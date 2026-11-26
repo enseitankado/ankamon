@@ -31,7 +31,7 @@ declare(strict_types=1);
 namespace Ankamon\Core;
 
 /**
- * Varlık grubu yetkileri (göç 063): users.asset_scope = 'groups' olan (yönetici olmayan) kullanıcı yalnız
+ * Varlık grubu yetkileri (göç 066): users.asset_scope = 'groups' olan (yönetici olmayan) kullanıcı yalnız
  * user_asset_group_grants'ta yetki verilmiş grupların üyesi varlıkları ve onlara bağlı veriyi görür/yönetir.
  *
  * Asıl uygulama VERİTABANINDADIR (yeni özellikler kendiliğinden kapsansın diye): apply() kapsam kümelerini oturum

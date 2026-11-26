@@ -31,7 +31,7 @@
  *   - Sürekli izleme türü: sıklık, bulgu düzeyi, anlık taranır (yalnız anlık yoklaması olan türde) —
  *     PUT /api/anomaly-kinds (bkz. backend AnomaliesApi::updateKind; worker anomaly._due sıklığı uygular).
  *   - SSH denetimi başlığı: otomatik denetim aralığı (gün). Bütün SSH başlıkları tek denetimde birlikte bakıldığından
- *     aralık hepsi için ortaktır; düzey sonuca göre değişir, anlık denetim her zaman Tara ▸ Tam SSH denetimi'nden —
+ *     aralık hepsi için ortaktır; düzey sonuca göre değişir, anlık denetim her zaman Denetle ▸ ② Tam denetim'den —
  *     PUT /api/diagnose/interval (bkz. DiagnoseApi::setInterval, worker tasks/diagnose_schedule).
  * Varsayılan değer seçeneklerde "(varsayılan)" diye işaretli; varsayılana dönülen alan sunucuda ayarsız (null) saklanır.
  */
@@ -134,7 +134,7 @@ qx.Class.define("ankamon.ui.health.CheckTypeWindow", {
         field("Sıklık", days, `gün: her cihaz en az bu kadar günde bir kendiliğinden denetlenir (varsayılan ${row.daysDefault} gün). ` +
           "<b>Bütün SSH denetimi başlıkları için ortaktır</b> (hepsine aynı bağlantıda bakılır).");
         info("Bulgu düzeyi", `${row.level} — denetimin sonucuna göre (ölçülen değer ve eşiklerle)`);
-        info("Anlık taranır", "Evet — Denetle sekmesinde ② \"Tam SSH denetimi\" ya da ③ SSH denetim raporları ▸ Şimdi tara");
+        info("Anlık taranır", "Evet — Denetle sekmesinde ② \"Tam denetim\" (seçili cihazlar) ya da ③ Sonuçlar ▸ Şimdi tara (açık tüm cihazlar)");
         collect = () => ({ path: "/diagnose/interval", body: { days: days.getValue() === row.daysDefault ? null : days.getValue() } });
         reset = () => days.setValue(row.daysDefault);
         days.setEnabled(canEdit);

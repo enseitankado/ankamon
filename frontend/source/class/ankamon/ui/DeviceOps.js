@@ -1123,7 +1123,14 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // Komut çalıştır ▸ Hazır / Serbest komut çalıştır, Web terminal (kullanıcı isteği: sıra ve etiket bu).
         const commands = sub();
         if (can("actions") || can("shell")) {
-          subAdd(commands, ICON.run, "Hazır / Serbest komut çalıştır" + count, () => this.run(devices, user));
+          // Serbest komut yetkisi ("shell") yoksa pencerede serbest komut kutusu çıkmaz: etiket de "Hazır komut çalıştır" (2026-11-26
+          // rol denetimi — Teknik servis rolünde "Serbest" yanıltıyordu). Menü anahtarı aynı kalır (araç çubuğu Komut düğmesi ve
+          // platforms/catalog.json bu anahtarla eşleşir).
+          const runButton = this.menuButton(ICON.run, (can("shell") ? "Hazır / Serbest komut çalıştır" : "Hazır komut çalıştır") + count,
+            () => this.run(devices, user));
+          runButton.setUserData("ankamon.menuKey", "Hazır / Serbest komut çalıştır");
+          runButton.setUserData("ankamon.menuText", can("shell") ? "Hazır / Serbest komut çalıştır" : "Hazır komut çalıştır");
+          commands.add(runButton);
         }
         if (can("shell")) {
           subAdd(commands, ICON.webshell, "Web terminal" + count, () =>

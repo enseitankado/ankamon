@@ -247,7 +247,7 @@ qx.Class.define("ankamon.ui.health.Status", {
         (paths.includes("watch") ? `${badge("watch")} Ankamon cihaza bağlanmadan, cihazın gönderdiği loglardan, kendi ` +
           "okuduğu ölçümlerden ve daha önce toplanmış verilerden (ör. ETAP kontrol sonucu) birkaç dakikada bir çıkarır — " +
           "verinin nereden geldiği Kaynak sütununda; burada yalnız şu an sürenler. " : "") +
-        (paths.includes("ssh") ? `${badge("ssh")} Ankamon cihaza SSH ile girip ölçer (haftada bir kendiliğinden ya da Tara ` +
+        (paths.includes("ssh") ? `${badge("ssh")} Ankamon cihaza SSH ile girip ölçer (haftada bir kendiliğinden ya da Denetle ` +
           "sekmesinden elle); her cihazın en son denetimi. " : "") +
         "Her denetimin ne olduğu, nasıl ve ne sıklıkla bakıldığı: <b>Yardım ▸ Denetim türleri</b>.</div>";
     },

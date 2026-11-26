@@ -39,7 +39,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .. import activity, db
 from ..executor import (accounts, backup, device_password, cast, diagnose, display, home_restore, hwfacts, screenlock, session_probe,
-                        tools, whoami, wol)
+                        target_steps, tools, whoami, wol)
 from ..anomaly import scan as anomaly_scan_mod
 from ..executor.jobs import _action_dir, _device_access, _claim, _targets, _write_one, _write_results
 from .. import platforms
@@ -382,7 +382,9 @@ def _run_job(job) -> None:
             def anomaly_scan(t):
                 wconn = _device_conn()
                 try:
-                    return anomaly_scan_mod.run(wconn, dict(t, hostname=hostnames.get(t["device_id"])), kinds, user, password)
+                    steps = target_steps.TargetSteps(wconn, job["id"], t["device_id"], anomaly_scan_mod.step_count(kinds))
+                    return anomaly_scan_mod.run(wconn, dict(t, hostname=hostnames.get(t["device_id"])), kinds, user, password,
+                                                steps=steps)
                 except Exception as e:  # noqa: BLE001 — bir cihazın hatası diğerlerini düşürmesin
                     log.exception("anomali taraması: cihaz %s", t["device_id"])
                     return {"status": "failed", "rc": None, "output": f"Hata: {e}"}
@@ -619,7 +621,8 @@ def _run_job(job) -> None:
                         ev.add("info", "Denetleniyor…")
                         ev.flush()
                         try:
-                            result = diagnose.run(wconn, t, user, password)
+                            steps = target_steps.TargetSteps(wconn, job["id"], t["device_id"], diagnose.STEP_COUNT)
+                            result = diagnose.run(wconn, t, user, password, steps=steps)
                         except Exception as e:  # bir cihazın hatası diğerlerinin taramasını düşürmesin
                             log.exception("bakım taraması: cihaz %s", t["device_id"])
                             result = {"status": "failed", "rc": None, "output": f"Denetim hatası: {e}"}

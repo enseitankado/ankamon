@@ -54,7 +54,7 @@ final class NtfyApi
     public function index(): array
     {
         $rules = Db::all(
-            "SELECT id, name, array_to_json(device_ids) AS device_ids, array_to_json(kinds) AS kinds, mode, interval_minutes, max_per_hour, enabled,
+            "SELECT id, name, all_devices, array_to_json(device_ids) AS device_ids, array_to_json(kinds) AS kinds, mode, interval_minutes, max_per_hour, enabled,
                     extract(epoch FROM last_run_at)::bigint AS last_run_at
              FROM ntfy_rules ORDER BY id"
         );
@@ -106,9 +106,16 @@ final class NtfyApi
             throw ApiError::badRequest('Bu çalışma biçimi için geçersiz aralık.');
         }
         $kinds = array_values(array_intersect(array_keys(AnomaliesApi::kinds()), array_map('strval', (array) $request->input('kinds', []))));
+        // all_devices: kimlik listesi değil bayrak — kural kurulduktan sonra eklenen cihazlar da kapsanır (göç 065).
+        $all = (bool) $request->input('all_devices', false);
+        $ids = $all ? [] : array_values(array_unique(array_filter(array_map('intval', (array) $request->input('device_ids', [])))));
+        if (!$all && !$ids) {
+            throw ApiError::badRequest('En az bir bilgisayar seçin ya da "Tüm cihazlar"ı işaretleyin.');
+        }
         return [
             $name,
-            '{' . implode(',', array_map('intval', (array) $request->input('device_ids', []))) . '}',
+            $all ? 'true' : 'false',
+            '{' . implode(',', $ids) . '}',
             '{' . implode(',', array_map(static fn(string $k) => '"' . $k . '"', $kinds)) . '}',
             $mode, $interval,
             max(1, min(600, (int) $request->input('max_per_hour', 20))),
@@ -120,8 +127,8 @@ final class NtfyApi
     {
         $values = $this->ruleInput($request);
         $id = Db::value(
-            'INSERT INTO ntfy_rules (name, device_ids, kinds, mode, interval_minutes, max_per_hour, enabled)
-             VALUES (?, ?::int[], ?::text[], ?, ?, ?, ?::boolean) RETURNING id', $values
+            'INSERT INTO ntfy_rules (name, all_devices, device_ids, kinds, mode, interval_minutes, max_per_hour, enabled)
+             VALUES (?, ?::boolean, ?::int[], ?::text[], ?, ?, ?, ?::boolean) RETURNING id', $values
         );
         Audit::log($user, $request, 'ntfy.rule.create', $values[0]);
         return ['id' => $id];
@@ -131,7 +138,7 @@ final class NtfyApi
     {
         $values = $this->ruleInput($request);
         $n = Db::exec(
-            'UPDATE ntfy_rules SET name = ?, device_ids = ?::int[], kinds = ?::text[], mode = ?, interval_minutes = ?, max_per_hour = ?,
+            'UPDATE ntfy_rules SET name = ?, all_devices = ?::boolean, device_ids = ?::int[], kinds = ?::text[], mode = ?, interval_minutes = ?, max_per_hour = ?,
                     enabled = ?::boolean, last_run_at = NULL WHERE id = ?',
             [...$values, $request->arg('id')]
         );

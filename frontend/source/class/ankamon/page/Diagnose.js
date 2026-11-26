@@ -85,7 +85,8 @@ qx.Class.define("ankamon.page.Diagnose", {
     top.add(this.__runBox);
     this.__started = new qx.ui.basic.Label("").set({ rich: true });
     top.add(this.__started);
-    this.__progress = new qx.ui.indicator.ProgressBar(0, 1).set({ width: 220, height: 14, visibility: "excluded" });
+    // Cihaz × ara adım, yumuşak ilerleme (kullanıcı isteği 2026-11-26; bkz. ui.StepProgressBar, worker diagnose._STEPS).
+    this.__progress = new ankamon.ui.StepProgressBar().set({ width: 220, height: 14, visibility: "excluded" });
     top.add(this.__progress);
     this.__status = new qx.ui.basic.Label("").set({ textColor: "app-muted", rich: true });
     top.add(this.__status, { flex: 1 });
@@ -267,8 +268,13 @@ qx.Class.define("ankamon.page.Diagnose", {
       const targets = res.job.targets;
       const done = targets.filter(t => !["queued", "running"].includes(t.status)).length;
       const running = ["queued", "running"].includes(res.job.status);
-      this.__progress.set({ maximum: Math.max(1, targets.length), value: done, visibility: running ? "visible" : "excluded" });
-      this.__status.setValue(running ? ankamon.ui.JobSpinner.label(`Denetleniyor: ${done} / ${targets.length} cihaz tamamlandı…`) : "");
+      const SP = ankamon.ui.StepProgressBar;
+      const m = SP.measure(targets);
+      this.__progress.setVisibility(running ? "visible" : "excluded");
+      this.__progress.track(running ? m.base : 1, running ? m.ceil : 1, res.job.id);
+      const step = running ? SP.stepText(m.running) : "";
+      this.__status.setValue(running ? ankamon.ui.JobSpinner.label(`Denetleniyor: ${done} / ${targets.length} cihaz tamamlandı…` +
+        (step ? ` <span style="opacity:.85">${qx.bom.String.escape(step)}</span>` : "")) : "");
       this.__render();
       if (running) {
         qx.event.Timer.once(() => this.__follow(jobId), this, 1000);
@@ -316,10 +322,11 @@ qx.Class.define("ankamon.page.Diagnose", {
       const F = ankamon.util.Format;
       const esc = s => qx.bom.String.escape(String(s ?? ""));
       const sc = this.__schedule;
-      let s = "<b>SSH denetimi</b>: Ankamon cihaza SSH ile girip donanım ve sistem sağlığını ölçer: disk (SMART) ve boş alan, " +
-        "işlemci ve kasa sıcaklığı, fan, RAM, güncellemeler, başarısız servisler… Her cihaz bir " +
-        "satırdır (sütunlar süzülür ve sıralanır); cihazı seçince bulguları ve önerileri altta görünür. <b>Şimdi tara</b> açık tüm cihazları hemen denetler " +
-        "(seçili cihazlar: üstte ① cihazları, ② <i>Tam SSH denetimi</i>ni seçip <b>Tara</b>). BIOS pili ve saat sürekli izlemededir.";
+      let s = "<b>Denetle</b>: seçili cihazlara şimdi bakar. ① cihazları, ② denetimleri seçip düğmeye basın (<i>Tam denetim</i> = " +
+        "uzak bağlantı/SSH denetimi: disk (SMART) ve boş alan, işlemci ve kasa sıcaklığı, fan, RAM, güncellemeler, başarısız " +
+        "servisler…; altındakiler sürekli izleme denetimlerinin anlık yoklaması). ③ Sonuçlar'da <b>Şimdi tara</b> açık tüm " +
+        "cihazları tam denetler; tabloda tam denetim, anlık yoklama ve süren sürekli izleme bulguları birlikte görünür (satıra " +
+        "çift tık: tamamı). BIOS pili ve saat sürekli izlemededir.";
       s += `<br><br><b>Otomatik tarama:</b> her cihaz en az ${esc(sc ? sc.interval_days : 7)} günde bir, sunucu yükü ve ` +
         "ağ trafiği düşükken; cihaz yalnız açıkken taranabilir. Her cihazın zamanı ayrı işlediğinden otomatik " +
         "taramalar çoğu kez yalnız birkaç cihazı kapsar.";

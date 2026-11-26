@@ -120,6 +120,8 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
     POLL_MS: 1000,
     /** Bu kadar saniyeden yeni sonuçlar ③'ün en üstünde (bkz. __renderResults). */
     FRESH_S: 600,
+    /** ② ortak ilerlemede bir cihazın Tam SSH denetiminin anlık yoklamaya göre ağırlığı (≈ 8 sn'ye 1,5-2 sn). */
+    DIAG_WEIGHT: 4,
     /** Üst bölümün (① | ②) yüksekliği, ilk yerleşimden önce (sonra ③ ile eşitlenir); kullanıcı sürükleyince kayıtlı değer. */
     TOP_HEIGHT: 290,
     /** Ayırıcı konumlarının ui_prefs anahtarı. */
@@ -254,7 +256,8 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
       this.__scanButton.addListener("execute", () => this.__start());
       run.add(this.__scanButton);
       // İnce çubuk (kullanıcı isteği 2026-11-24: yükseklik normal sınırda) — HBox satır yüksekliğine esnemesin.
-      this.__progress = new qx.ui.indicator.ProgressBar(0, 1).set({ width: 160, height: 8, minHeight: 8, maxHeight: 8,
+      // Ara adımlarla yumuşak ilerler (kullanıcı isteği 2026-11-26; bkz. ui.StepProgressBar).
+      this.__progress = new ankamon.ui.StepProgressBar().set({ width: 160, height: 8, minHeight: 8, maxHeight: 8,
         allowGrowY: false, alignY: "middle", visibility: "excluded" });
       run.add(this.__progress);
       this.__status = new qx.ui.basic.Label("").set({ rich: true, wrap: true, allowGrowX: true });
@@ -501,7 +504,8 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
       this.__selCount.setValue(`${devices.length} cihaz seçili` +
         (offline ? ` (${offline} tanesi çevrim dışı — taranamaz)` : ""));
       const kinds = this.__selectedKinds().length + (this.__sshSelected() ? 1 : 0);
-      const running = this.__job && ["queued", "running"].includes(this.__job.status);
+      // Bu Tara'nın Tam SSH denetimi sürerken de (yoklama bitmiş olsa bile) düğme "Taranıyor…" kalır.
+      const running = (this.__job && ["queued", "running"].includes(this.__job.status)) || this.__stepRunning;
       this.__scanButton.set({
         enabled: !running && devices.length > 0 && kinds > 0,
         // "7 cihazda 9 denetim yap" (kullanıcı isteği 2026-11-24) — seçim değiştikçe güncellenir.
@@ -519,6 +523,7 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
       if (this.__sshAllowed) {
         S.savePref(this.__page._user, "anomalies.scan.ssh", this.__sshSelected());
       }
+      let diagJobId = null;
       if (this.__sshSelected()) {
         // Kapalı cihaz SSH ile denetlenemez: yalnız çevrim içi olanlar.
         const online = (this.__devices || []).filter(b => this.__checked.has(b.id) && b.online).map(b => b.id);
@@ -528,7 +533,7 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
           this.__sshNote.setValue("Tam denetim: seçili cihazların hiçbiri açık değil; kapalı cihaz denetlenemez.");
         } else {
           try {
-            await ankamon.io.Api.post("/jobs", { type: "diagnose", device_ids: online });
+            diagJobId = (await ankamon.io.Api.post("/jobs", { type: "diagnose", device_ids: online })).id || null;
             this.showReport(); // süren denetim raporu ③'e gelsin
           } catch (e) {
             this.__sshRow.setVisibility("visible");
@@ -538,20 +543,89 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
       } else {
         this.__sshRow.setVisibility("excluded");
       }
-      if (!kinds.length) {
-        return;
+      let res = null;
+      if (kinds.length) {
+        try {
+          res = await ankamon.io.Api.post("/jobs", { type: "anomaly_scan", device_ids: ids, kinds });
+        } catch (e) {
+          ankamon.ui.Dialog.error(e);
+        }
       }
-      let res;
-      try {
-        res = await ankamon.io.Api.post("/jobs", { type: "anomaly_scan", device_ids: ids, kinds });
-      } catch (e) {
-        ankamon.ui.Dialog.error(e);
+      // ② ilerlemesi bu Tara'nın İKİ görevini birlikte izler (Tam SSH denetimi + anlık yoklama; runner sırayla çalıştırır).
+      this.__stepJobs = { diag: diagJobId, scan: res ? res.id : null, token: (this.__stepJobs ? this.__stepJobs.token : 0) + 1 };
+      this.__followSteps(this.__stepJobs.token);
+      if (!res) {
         return;
       }
       this.__lastJobShown = res.id;
       this.__ownJobId = res.id;
       this.__showQuick();
       this.__follow(res.id);
+    },
+
+    /** ② Tara'nın görevleri ({diag, scan, token}) ve süren adımın metni (bkz. __followSteps). */
+    __stepJobs: null,
+    __stepLine: "",
+    __stepRunning: false,
+
+    /**
+     * ② ilerleme çubuğu ve adım metni (kullanıcı isteği 2026-11-26): Tam SSH denetimi ve anlık yoklama görevlerinin
+     * cihaz × ara adım ilerlemesi (worker job_targets.progress) tek çubukta; denetim cihazı yoklamadan ağır sayılır.
+     */
+    async __followSteps(token) {
+      const jobs = this.__stepJobs;
+      if (!jobs || jobs.token !== token || this.isDisposed()) {
+        return;
+      }
+      const get = async id => {
+        if (!id) {
+          return null;
+        }
+        try {
+          return (await ankamon.io.Api.get(`/jobs/${id}`)).job;
+        } catch (e) {
+          return null;
+        }
+      };
+      const [diag, scan] = await Promise.all([get(jobs.diag), get(jobs.scan)]);
+      if (this.__stepJobs !== jobs || this.isDisposed()) {
+        return;
+      }
+      const SP = ankamon.ui.StepProgressBar;
+      const isRunning = j => !!j && ["queued", "running"].includes(j.status);
+      const running = isRunning(diag) || isRunning(scan);
+      const parts = [];
+      if (diag) {
+        parts.push({ targets: diag.targets, weight: ankamon.ui.anomaly.Scan.DIAG_WEIGHT });
+      }
+      if (scan) {
+        parts.push({ targets: scan.targets, weight: 1 });
+      }
+      const m = SP.combine(parts);
+      this.__progress.setVisibility(running ? "visible" : "excluded");
+      this.__progress.track(running ? m.base : 1, running ? m.ceil : 1, token);
+      // Adım metni: önce süren anlık yoklamanın, yoksa süren tam denetimin adımı.
+      const kindLabel = k => (this.__kindLabels || {})[k];
+      const scanStep = scan && isRunning(scan) ? SP.stepText(SP.measure(scan.targets).running, kindLabel) : "";
+      const diagStep = diag && isRunning(diag) ? SP.stepText(SP.measure(diag.targets).running) : "";
+      this.__stepLine = scanStep || (diagStep ? "Tam denetim: " + diagStep : "");
+      this.__stepRunning = running;
+      this.__updateButton();
+      if (scan) {
+        if (this.__job && this.__jobShownId === scan.id) {
+          this.__updateQuickStatus();
+        }
+      } else if (diag) {
+        const done = diag.targets.filter(t => !["queued", "running"].includes(t.status)).length;
+        const esc = qx.bom.String.escape;
+        this.__status.setValue(running
+          ? ankamon.ui.JobSpinner.label(`Tam denetim: ${done} / ${diag.targets.length} cihaz tamamlandı…` +
+            (diagStep ? ` <span style="opacity:.85">${esc(diagStep)}</span>` : ""))
+          : "Tam denetim bitti — sonuçlar ③'te.");
+      }
+      if (running) {
+        qx.event.Timer.once(() => this.__followSteps(token), this, ankamon.ui.anomaly.Scan.POLL_MS);
+      }
     },
 
     async __follow(jobId) {
@@ -569,11 +643,8 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
       }
       this.__job = res.job;
       this.__jobShownId = jobId;
-      const targets = res.job.targets;
-      const done = targets.filter(t => !["queued", "running"].includes(t.status)).length;
       const running = ["queued", "running"].includes(res.job.status);
-      const own = jobId === this.__ownJobId;
-      this.__progress.set({ maximum: Math.max(1, targets.length), value: done, visibility: running && own ? "visible" : "excluded" });
+      // ② ilerleme çubuğu __followSteps'te (bu Tara'nın görevleri birlikte); burada yalnız sonuçlar.
       this.__renderResults();
       this.__updateButton();
       if (running) {
@@ -750,11 +821,17 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
       const found = all.filter(r => r.state === "found").length;
       const unreachable = job.targets.filter(t => !["queued", "running", "ok"].includes(t.status)).length;
       const when = ankamon.util.Format.dateTime((job.finished_at || job.created_at) * 1000);
-      let html = pending ? ankamon.ui.JobSpinner.label(`Taranıyor: ${devices - pending} / ${devices} cihaz tamamlandı…`)
+      const step = pending ? this.__stepLine : "";
+      let html = pending ? ankamon.ui.JobSpinner.label(`Taranıyor: ${devices - pending} / ${devices} cihaz tamamlandı…` +
+        (step ? ` <span style="opacity:.85">${esc(step)}</span>` : ""))
         : `<span style="font-weight:bold;color:${found ? red : green}">` +
           (found ? `${foundDevices} cihazda ${found} anomali bulundu` : "Anomali bulunmadı") + "</span>";
       html += ` <span style="opacity:.75">· ${devices} cihaz` + (unreachable ? `, ${unreachable} tanesine ulaşılamadı` : "") +
         (pending ? "" : ` · ${esc(String(when))}`) + "</span>";
+      if (!pending && this.__stepLine) {
+        // Yoklama bitti, aynı Tara'nın Tam SSH denetimi sürüyor: onun adımı (bkz. __followSteps).
+        html += " · " + ankamon.ui.JobSpinner.label(esc(this.__stepLine));
+      }
       this.__status.setValue(html);
     },
 

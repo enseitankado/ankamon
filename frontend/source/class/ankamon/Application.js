@@ -88,6 +88,8 @@ qx.Class.define("ankamon.Application", {
       ankamon.ui.Dialog.installSlimWindowCaptions();
       // Ön plandaki pencere ESC ile kapanır (kaydedilmemiş değişiklik varsa onayla — bkz. ui.WindowEscClose).
       ankamon.ui.WindowEscClose.install();
+      // Bütün pencereler izlenir: alt çubukta "▣ N pencere" menüsü, Alt+Shift+W listesi, toplu açılış bildirimi.
+      ankamon.ui.winfleet.WinFleetTracker.install();
 
       const boot = document.getElementById("boot");
       if (boot) {

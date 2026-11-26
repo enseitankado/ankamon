@@ -47,10 +47,10 @@ qx.Class.define("ankamon.ui.health.Catalog", {
     this.setLayout(new qx.ui.layout.VBox(8));
     this.setPadding(8);
     this.add(new qx.ui.basic.Label(
-      "Ankamon'un cihazlara baktığı bütün denetimler. <b>Sürekli izleme</b> cihaza bağlanmaz: cihazın gönderdiği " +
-      "loglardan, Ankamon'un cihazdan okuduğu ölçümlerden ya da daha önce toplanmış verilerden kendiliğinden çıkarılır. " +
-      "<b>SSH denetimi</b> cihaza SSH ile girip yalnız okuma yapan komutlarla ölçer (cihazda hiçbir şey değiştirilmez). " +
-      "<b>Satıra çift tıklayın</b>: bütün ayrıntı" + (page._user.is_admin ? " ve ayarlar (sıklık, bulgu düzeyi, anlık taranır)." : ".")
+      "Ankamon'un cihazlara baktığı bütün denetimler. <b>Log / İzleme</b> yolu (sürekli izleme) cihaza bağlanmaz: cihazın " +
+      "gönderdiği loglardan, Ankamon'un cihazdan okuduğu ölçümlerden ya da daha önce toplanmış verilerden kendiliğinden çıkarılır. " +
+      "<b>Uzak bağlantı</b> yolu (SSH denetimi) cihaza SSH ile girip yalnız okuma yapan komutlarla ölçer (cihazda hiçbir şey değiştirilmez). " +
+      "<b>Satıra çift tıklayın</b>: bütün ayrıntı" + (page._user.is_admin ? " ve ayarlar (sıklık, bulgu düzeyi, anlık taranır; uzak bağlantıda otomatik denetim aralığı)." : ".")
     ).set({ rich: true, wrap: true, allowGrowX: true }));
     this.__columns = [
       { id: "check", label: "Denetim", width: 200 },
@@ -79,17 +79,20 @@ qx.Class.define("ankamon.ui.health.Catalog", {
   },
 
   statics: {
-    /** SSH denetiminin başlıkları (bkz. worker executor/diagnose.py — g = "…" grupları). */
+    /**
+     * SSH denetiminin başlıkları, olası düzeyleri ve eşikleri (bkz. worker executor/diagnose.py — g = "…" grupları ve
+     * evaluate()'teki eşikler, CASE_WARN_C, APT_LISTS_STALE_DAYS, CPU_INFO_PCT). Eşik değişirse burası da güncellenir.
+     */
     SSH_GROUPS: [
-      ["Donanım kapasitesi", "Dikkat", "RAM ve disk boyutu, cihazların ortalamasıyla kıyas."],
-      ["Disk sağlığı (SMART)", "Acil / Dikkat / Bilgi", "Diskin kendi sağlık testi, okunamayan sektörler, yıpranma işaretleri, eşiği aşan öznitelikler (Acil), SSD kalan ömrü, disk sıcaklığı, son 7 günde çekirdeğin bildirdiği disk hataları (cihaza takılan USB bellek / harici diskteki hatalar ayrı ve yalnız Bilgi düzeyinde: çoğu, bellek düzgün çıkarılmadan sökülünce olur)."],
-      ["İşlemci sıcaklığı", "Acil / Dikkat", "Son 24 saatin sıcaklık ölçümleri filonun geri kalanıyla kıyaslanır; ısı yüzünden işlemcinin yavaşlatılması. (Ani yükselmeler ayrıca sürekli izlemede: İşlemci sıcaklığı yüksek.)"],
-      ["Soğutma ve kasa", "Acil / Dikkat", "İşlemci fanı dönüyor mu, kasa içi sıcaklık."],
-      ["Boş disk alanı", "Acil / Dikkat", "Kök dosya sistemi doluluğu, dosya sayısı sınırı (inode)."],
-      ["Yazılım güncellemeleri", "Dikkat", "Bekleyen (güvenlik dahil) güncellemeler, paket listesinin yaşı."],
-      ["Sistem çalışma koşulları", "Acil / Dikkat", "Düşük RAM, takas alanı yok, mekanik disk, salt-okunur dosya sistemi, bellek yetersizliğinden kapatılan uygulamalar, başarısız servisler, yarım kalmış paket kurulumu, sürekli yüksek yük, yeniden başlatma bekliyor, uzun süredir açık."]
+      ["Donanım kapasitesi", "Dikkat / Bilgi", "RAM ve disk boyutu bütün cihazların ortalamasının %20'den fazla altındaysa Dikkat (kıyas için en az 2 cihazın donanım bilgisi gerekir; okunamazsa Bilgi)."],
+      ["Disk sağlığı (SMART)", "Acil / Dikkat / Bilgi", "Acil: diskin kendi sağlık testi geçemedi, okunamayan (bekleyen) sektör, yeniden atanmış sektör ya da düzeltilemeyen hata, eşiği aşan öznitelik, son 7 günde çekirdeğin bildirdiği disk (G/Ç) hataları; SSD kalan ömrü %10'un altında. Dikkat: SSD kalan ömrü %30'un altında, disk sıcaklığı 60 °C ve üstü, cihaza takılan USB bellek / harici diskteki G/Ç hataları (cihazın kendi diski değil; çoğu, bellek güvenle kaldırılmadan çıkarılınca olur). SMART okunamazsa Bilgi."],
+      ["İşlemci sıcaklığı", "Acil / Dikkat / Bilgi", "Son 24 saatin sıcaklık ölçümleri (Ankamon'un sürekli topladığı ölçümlerden): ortalama bütün cihazların ortalamasından %20'den fazla yüksekse Dikkat, en yüksek değer 90 °C ve üstüyse Acil; son 7 günde ısı yüzünden işlemcinin yavaşlatılması Dikkat. Ölçüm yoksa Bilgi. (Ani yükselmeler ayrıca sürekli izlemede: İşlemci sıcaklığı yüksek.)"],
+      ["Soğutma ve kasa", "Acil / Dikkat / Bilgi", "Daha önce dönen işlemci fanı duruyorsa (0 RPM) Acil; kasa içi sıcaklık (şu an ya da son 24 saatte en yüksek) 50 °C ve üstüyse Dikkat. Anakart sensör sürücüsü (Super I/O) yüklü değilse ya da sensör okunamazsa Bilgi."],
+      ["Boş disk alanı", "Acil / Dikkat", "Kök dosya sisteminde boş alan %5'in altında Acil, %15'in altında Dikkat; dosya sayısı sınırı (inode) %90 ve üstü dolu Dikkat."],
+      ["Yazılım güncellemeleri", "Dikkat / Bilgi", "Bekleyen (güvenlik dahil) güncelleme varsa Dikkat; cihazdaki paket listesi 7 günden eskiyse Bilgi (liste yenilenmez, cihazdaki okunur)."],
+      ["Sistem çalışma koşulları", "Acil / Dikkat / Bilgi", "Acil: kök dosya sistemi salt-okunur. Dikkat: RAM yaklaşık 4 GB'tan az, 8 GB'tan az RAM'de takas alanı yok, mekanik disk (HDD), son 7 günde bellek yetersizliğinden kapatılan uygulama, başarısız servisler, yarım kalmış paket kurulumu, 15 dk yük ortalaması iş parçacığı sayısını aşıyor. Bilgi: son 15 dk ortalama işlemci kullanımı %80 ve üstü, yeniden başlatma bekliyor, 30 günden uzun süredir açık."]
     ],
-    SSH_HOW: "Ankamon cihaza root olarak tek SSH bağlantısı açar, yalnız okuma yapan komutlar çalıştırır (cihaz başına 1-2 sn)."
+    SSH_HOW: "Ankamon cihaza root olarak tek SSH bağlantısı açar, yalnız okuma yapan komutlar çalıştırır (cihaz başına birkaç saniye)."
   },
 
   members: {

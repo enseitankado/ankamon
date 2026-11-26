@@ -165,7 +165,8 @@ qx.Class.define("ankamon.ui.devices.Platforms", {
         const label = String(item.getLabel() || "");
         const m = /\((\d+) cihaz\)\s*$/.exec(label.replace(/<[^>]+>/g, ""));
         if (m && Number(m[1]) === devices.length) {
-          const text = yes.length > 1 ? `${key} (${yes.length} cihaz)` : key;
+          const shown = item.getUserData("ankamon.menuText") || key;   // anahtardan farklı görünen ad (ör. "Hazır komut çalıştır")
+          const text = yes.length > 1 ? `${shown} (${yes.length} cihaz)` : shown;
           item.setLabel(`<span style="display:inline-block;width:1.4em;text-align:center">${icon || ""}</span>` + qx.bom.String.escape(text));
         }
       });

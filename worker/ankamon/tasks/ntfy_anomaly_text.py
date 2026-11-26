@@ -1,0 +1,173 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Ankamon — ETAP akıllı tahtaları için merkezi log, izleme ve yönetim sunucusu
+# Copyright (C) 2026 Özgür Koca <ozgurkoca@gmail.com>
+# https://github.com/enseitankado/ankamon
+#
+# Bu program özgür yazılımdır: Free Software Foundation tarafından yayımlanan
+# GNU Affero Genel Kamu Lisansı'nın 3. sürümü ya da (tercihinize bağlı olarak)
+# daha sonraki herhangi bir sürümü koşulları altında yeniden dağıtabilir ve/veya
+# değiştirebilirsiniz.
+#
+# Bu program yararlı olması umuduyla dağıtılmaktadır, ancak HİÇBİR GARANTİSİ
+# YOKTUR; satılabilirlik veya belirli bir amaca uygunluk garantisi dahi
+# verilmez. Ayrıntılar için GNU Affero Genel Kamu Lisansı'na bakınız.
+#
+# Bu programla birlikte GNU Affero Genel Kamu Lisansı'nın bir kopyasını (LICENSE
+# dosyası) almış olmalısınız. Almadıysanız <https://www.gnu.org/licenses/>
+# adresine bakınız.
+#
+# Bu dosyadan (sınıf, işlev ya da işlev içi kod bloğu dahil) alınan her türlü
+# parça da AGPL-3.0-or-later ile lisanslıdır: parçayı kullanan türev eser aynı
+# lisansla yayımlanmalı, bu telif/atıf bildirimi ve değişiklik notu
+# korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
+# kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
+
+"""Anomali bildiriminin (ntfy) başlık ve metni: telefonda okuyan soru sormadan anlasın (bkz. tasks/ntfy_notify.py).
+
+Metin: hangi cihaz (takma ad + bilgisayar adı + IP), konumu, anomalinin anlaşılır adı, ne zaman başladığı, ölçülen
+değer/eşik (anomali kaydının detail.text'i — kuralın kendi yazdığı özet), kısa açıklama, öneri ve Ankamon'da nereye
+bakılacağı. Açıklama/öneri burada kısa tutulur; ayrıntılı tanım Sağlık ▸ Yardım'dadır (backend AnomaliesApi::KINDS).
+Eklenti türlerinde (ext/*/anomaly_kinds.json) açıklama tanımın ilk cümlesidir.
+"""
+
+from __future__ import annotations
+
+import datetime
+import glob
+import json
+import re
+
+# tür → (ne demek, ne yapılmalı). Yeni çekirdek tür eklenince buraya da kısa bir satır eklenir (yoksa yalnız ad yazılır).
+EXPLAIN = {
+    "no_login": ("Cihaz en az 15 dakikadır açık ve kimse oturum açmamış.",
+                 "Kullanılmıyorsa kapatın; Ankamon'dan uzaktan kapatılabilir ya da otomatik kapanma ayarı kurulabilir."),
+    "ntp_unsynced": ("Cihazın saati NTP sunucusuyla eşitlenmiyor ya da sunucu saatinden sapıyor.",
+                     "Cihazda zaman eşitlemesini (timesyncd) ve NTP sunucusuna erişimi denetleyin."),
+    "cpu_temp_high": ("İşlemci sıcaklığı en az 15 dakikadır cihazın kendi ortalamasının %30 üzerinde.",
+                      "Havalandırma deliklerini, fanı ve tozu kontrol edin; yük yapan süreci Görev yöneticisinde arayın."),
+    "disk_temp_high": ("Disk sıcaklığı en az 15 dakikadır cihazın kendi ortalamasının %30 üzerinde.",
+                       "Cihazın havalandırmasını kontrol edin; sürerse diskin SMART değerlerine bakın."),
+    "net_link_lost": ("Cihaz açıkken ağa ulaşamadı: kablo çıkarılmış ya da ağ anahtarı/port kesilmiş olabilir.",
+                      "Ağ kablosunu ve bağlı olduğu ağ anahtarı portunu kontrol edin."),
+    "log_delayed": ("Cihaza ulaşılabildiği halde logları en az 10 dakika geç geldi (log iletim yolu sorunu).",
+                    "Cihazın log sunucusu adını çözebildiğini ve rsyslog servisini kontrol edin."),
+    "power_loss": ("Cihaz işletim sistemi kapatmadan güçsüz kaldı: elektrik kesildi ya da fiş/priz anahtarı çekildi.",
+                   "Prizi ve kullanıcıları uyarın; ani güç kaybı diske zarar verebilir."),
+    "power_outage_area": ("Aynı bina/kattaki birden çok cihaz aynı anda güçsüz kaldı.",
+                          "O bölgenin elektrik hattını ve sigortasını kontrol edin."),
+    "ssh_bruteforce": ("Aynı kaynaktan art arda en az 10 başarısız SSH girişi yapıldı.",
+                       "Kaynak adresi tanımıyorsanız ağdan ayırın; Ankamon'un kendisiyse cihaz parolasını Ayarlar'la eşitleyin."),
+    "dhcp_issue": ("Cihaz bir ağ arabiriminde DHCP ile adres alamadı.",
+                   "DHCP sunucusunu, kabloyu ya da Wi-Fi bağlantısını kontrol edin."),
+    "nic_error": ("Ağ kartı sürücüsü takılma/zaman aşımı bildirdi.",
+                  "Kabloyu değiştirip deneyin; sürerse ağ kartı ya da sürücü sorunu olabilir."),
+    "identity_conflict": ("Aynı bilgisayar adı birden çok IP'den log gönderiyor ya da iki cihaz kaydı aynı IP'yi taşıyor.",
+                          "Aynı kalıptan kurulmuş cihazların adını değiştirin ya da yinelenen kaydı düzeltin."),
+    "subnet_changed": ("Cihazın logları başka bir IP ağından gelmeye başladı.",
+                       "Cihaz taşındıysa konumunu güncelleyin; beklenmiyorsa ağ bağlantısını (VLAN/Wi-Fi) kontrol edin."),
+    "clock_skew": ("Cihazın saati sunucununkinden en az 10 dakika sapıyor.",
+                   "Cihazın saatini ve NTP eşitlemesini düzeltin; BIOS pili zayıf olabilir."),
+    "cmos_battery_low": ("BIOS (CMOS) pilinin gerilimi 2,4 V'un altında.",
+                         "BIOS pilini (CR2032) değiştirin; yoksa saat ve BIOS ayarları kaybolabilir."),
+    "uefi_nvram_high": ("UEFI değişken deposunun boş alanı %10'un altında; firmware yeni değişken yazamayabilir.",
+                        "Cihazın BIOS/UEFI kurulumuna girip ayar değiştirmeden \"Save & Exit\" yapın."),
+}
+
+_WHERE = "Ankamon ▸ Sağlık ▸ Geçmiş"
+
+
+def ext_explanations() -> dict:
+    """Eklenti türleri: tanımın ilk cümlesi açıklama olur (öneri yok)."""
+    out = {}
+    for path in glob.glob("/opt/ankamon/ext/*/anomaly_kinds.json"):
+        try:
+            with open(path, encoding="utf-8") as f:
+                for kind, item in json.load(f).items():
+                    first = re.split(r"(?<=[.!?])\s", str(item.get("description") or "").strip(), maxsplit=1)[0]
+                    if first:
+                        out.setdefault(kind, (first, ""))
+        except (OSError, ValueError, AttributeError):
+            continue
+    return out
+
+
+def _ago(started: datetime.datetime, now: datetime.datetime) -> str:
+    minutes = max(0, int((now - started).total_seconds() // 60))
+    if minutes < 1:
+        return "az önce"
+    if minutes < 60:
+        return f"{minutes} dk önce"
+    hours, minutes = divmod(minutes, 60)
+    if hours < 48:
+        return f"{hours} sa {minutes} dk önce" if minutes else f"{hours} sa önce"
+    return f"{hours // 24} gün önce"
+
+
+def device_text(a: dict) -> str:
+    """"Takma ad · bilgisayar adı · IP": boş ya da yinelenen parçalar atlanır; cihaz kaydı yoksa log'daki ad."""
+    parts = []
+    for part in (a.get("label"), a.get("device_name"), a.get("hostname"), a.get("ip"), a.get("host")):
+        part = str(part or "").strip()
+        if part and part.lower() not in (p.lower() for p in parts):
+            parts.append(part)
+    return " · ".join(parts) or "bilinmeyen cihaz"
+
+
+def short_name(a: dict) -> str:
+    return str(a.get("label") or a.get("device_name") or a.get("hostname") or a.get("host") or a.get("ip") or "?").strip()
+
+
+def _measure(a: dict) -> str:
+    detail = a.get("detail") or {}
+    if not isinstance(detail, dict):
+        return ""
+    text = str(detail.get("text") or "").strip()
+    if not text and a.get("kind") == "no_login" and detail.get("threshold_min"):
+        reason = "açılıştan beri" if detail.get("reason") == "boot" else "son oturum kapandıktan sonra"
+        text = f"{reason} en az {detail['threshold_min']} dk oturumsuz"
+    return text
+
+
+def live_message(a: dict, labels: dict, explain: dict, title_prefix: str, rule_name: str,
+                 now: datetime.datetime | None = None) -> tuple[str, str]:
+    """Tek anomalinin bildirimi → (başlık, metin). a: anomalies satırı + cihaz alanları (label, hostname, ip, location)."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    kind = a["kind"]
+    label = labels.get(kind, kind)
+    what, advice = explain.get(kind, ("", ""))
+    started = a["started_at"].astimezone()
+    lines = [f"Cihaz: {device_text(a)}"]
+    if str(a.get("location") or "").strip():
+        lines.append(f"Konum: {a['location'].strip()}")
+    lines.append(f"Sorun: {label}")
+    lines.append(f"Başladı: {started:%d.%m.%Y %H:%M} ({_ago(started, now)}), hâlâ sürüyor")
+    measure = _measure(a)
+    if measure:
+        lines.append(f"Ölçüm / ayrıntı: {measure}")
+    if what:
+        lines.append(f"Ne demek: {what}")
+    if advice:
+        lines.append(f"Öneri: {advice}")
+    lines.append(f"Bakılacak yer: {_WHERE} (süzgeç: {short_name(a)})")
+    lines.append(f"Kural: {rule_name}")
+    return f"{title_prefix}{label} — {short_name(a)}", "\n".join(lines)
+
+
+def summary_message(rows: list[dict], labels: dict, title_prefix: str, rule_name: str, since: datetime.datetime,
+                    now: datetime.datetime | None = None) -> tuple[str, str]:
+    """Özet bildirimi → (başlık, metin). rows: cihaz + tür başına sayı (device, ip, location, kind, n), çoktan aza."""
+    now = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone()
+    total = sum(r["n"] for r in rows)
+    devices = len({r["device"] for r in rows})
+    lines = [f"Dönem: {since.astimezone():%d.%m.%Y %H:%M} – {now:%d.%m.%Y %H:%M}",
+             f"{devices} cihazda {total} anomali kaydı:"]
+    for r in rows[:30]:
+        where = f" [{r['location'].strip()}]" if str(r.get("location") or "").strip() else ""
+        ip = f" ({r['ip']})" if r.get("ip") and str(r["ip"]) != r["device"] else ""
+        lines.append(f"• {r['device']}{ip}{where}: {labels.get(r['kind'], r['kind'])} × {r['n']}")
+    if len(rows) > 30:
+        lines.append(f"… ve {len(rows) - 30} satır daha")
+    lines.append(f"Bakılacak yer: {_WHERE}")
+    lines.append(f"Kural: {rule_name}")
+    return f"{title_prefix}Anomali özeti — {total} kayıt, {devices} cihaz", "\n".join(lines)

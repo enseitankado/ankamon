@@ -133,11 +133,13 @@ final class DiagnoseApi
         $job['auto'] = !empty($params['auto']);
         $job['targets'] = Db::all(
             "SELECT t.device_id, COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip)) AS device, host(b.ip) AS ip,
-                    t.status, t.output, extract(epoch FROM t.finished_at)::bigint AS finished_at
+                    t.status, t.output, extract(epoch FROM t.finished_at)::bigint AS finished_at,
+                    CASE WHEN t.status = 'running' THEN t.progress END AS progress
              FROM job_targets t JOIN devices b ON b.id = t.device_id
              WHERE t.job_id = ? ORDER BY device",
             [$job['id']]
         );
+        $job['targets'] = JobsApi::decodeProgress($job['targets']);
         return ['job' => $job];
     }
 
