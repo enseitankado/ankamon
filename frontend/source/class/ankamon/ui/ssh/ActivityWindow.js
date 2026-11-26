@@ -79,6 +79,8 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
 
     const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
     this.__filter = new qx.ui.form.TextField().set({ placeholder: "Süz (cihaz, IP, kaynak, komut …)", width: 280, minWidth: 120 });
+    // Dolu süzgeç kutusu vurgu tonuna boyanır (kullanıcı isteği 2026-11-26, bkz. ui.table.ActiveFilterTint).
+    ankamon.ui.table.ActiveFilterTint.attach(this.__filter);
     this.__filter.addListener("input", () => this.__renderAll());
     bar.add(this.__filter);
     // Varsayılan: yalnız açık bağlantılar (kullanıcı isteği 2026-11-11).

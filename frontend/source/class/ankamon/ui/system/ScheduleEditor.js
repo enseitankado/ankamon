@@ -416,6 +416,8 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(4));
       const top = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
       const search = new qx.ui.form.TextField().set({ placeholder: "Cihaz ara (ad, bilgisayar adı, IP)…", liveUpdate: true });
+      // Dolu süzgeç kutusu vurgu tonuna boyanır (kullanıcı isteği 2026-11-26, bkz. ui.table.ActiveFilterTint).
+      ankamon.ui.table.ActiveFilterTint.attach(search);
       top.add(search, { flex: 1 });
       const count = new qx.ui.basic.Label("").set({ textColor: "app-muted", minWidth: 70 });
       const btn = (label, fn) => {

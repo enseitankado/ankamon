@@ -84,6 +84,8 @@ qx.Class.define("ankamon.ui.winfleet.WinFleetManager", {
 
     const top = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
     this.__filter = new qx.ui.form.TextField().set({ placeholder: "Süz… (başlık ya da tür)", liveUpdate: true });
+    // Dolu süzgeç kutusu vurgu tonuna boyanır (kullanıcı isteği 2026-11-26, bkz. ui.table.ActiveFilterTint).
+    ankamon.ui.table.ActiveFilterTint.attach(this.__filter);
     this.__filter.addListener("changeValue", () => this.__refresh());
     this.__filter.addListener("keypress", e => {
       if (e.getKeyIdentifier() === "Down") {

@@ -116,6 +116,8 @@ qx.Class.define("ankamon.ui.taskmgr.TaskDevicePicker", {
       // bilgisayarlar gizlenir, "Tümü" yalnız görünenlere uygulanır.
       const shown = () => checks.filter(c => c.getUserData("row").isVisible());
       const search = new qx.ui.form.TextField().set({ placeholder: "Listede ara…", liveUpdate: true });
+      // Dolu süzgeç kutusu vurgu tonuna boyanır (kullanıcı isteği 2026-11-26, bkz. ui.table.ActiveFilterTint).
+      ankamon.ui.table.ActiveFilterTint.attach(search);
       search.addListener("changeValue", e => {
         const text = ankamon.page.Base.filterText(e.getData() || "").trim();
         checks.forEach(c => c.getUserData("row").setVisibility(!text || c.getUserData("text").includes(text) ? "visible" : "excluded"));

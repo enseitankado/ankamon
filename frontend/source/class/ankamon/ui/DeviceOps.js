@@ -1376,6 +1376,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       win.add(status);
       // Listenin üstünde süzme kutusu: ad ya da tam adda geçen metne göre (işaretli olanlar gizlense de seçili kalır).
       const filter = new qx.ui.form.TextField().set({ placeholder: "Süz… (kullanıcı adı ya da tam ad)", liveUpdate: true });
+      // Dolu süzgeç kutusu vurgu tonuna boyanır (kullanıcı isteği 2026-11-26, bkz. ui.table.ActiveFilterTint).
+      ankamon.ui.table.ActiveFilterTint.attach(filter);
       win.add(filter);
       const list = new qx.ui.container.Composite(new qx.ui.layout.VBox(4));
       // Scroll içeriği kadar büyümez: yükseklik hesaplar gelince satır sayısına göre verilir.
@@ -1537,6 +1539,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const status = new qx.ui.basic.Label("Hesaplar yükleniyor…").set({ rich: true, wrap: true, textColor: "app-muted" });
       pane.add(status);
       const filter = new qx.ui.form.TextField().set({ placeholder: "Süz… (kullanıcı adı ya da tam ad)", liveUpdate: true });
+      // Dolu süzgeç kutusu vurgu tonuna boyanır (kullanıcı isteği 2026-11-26, bkz. ui.table.ActiveFilterTint).
+      ankamon.ui.table.ActiveFilterTint.attach(filter);
       const all = new qx.ui.form.CheckBox("Görünenlerin tümü");
       const top = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "middle" }));
       top.add(filter, { flex: 1 });

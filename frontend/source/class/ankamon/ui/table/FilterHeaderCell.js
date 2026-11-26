@@ -79,6 +79,12 @@ qx.Class.define("ankamon.ui.table.FilterHeaderCell", {
     row.add(this.__filterField, { flex: 1 });
     row.add(this.__choiceButton);
     this._add(row, { row: 1, column: 0, colSpan: 3 });
+    // Dolu süzgeç kutusu (ve ▾ düğmesi) temanın vurgu tonuna boyanır, ipucuna "Bu sütun süzülüyor" eklenir — bütün grid'ler
+    // (eklentiler dahil) bu hücreyi kullandığından tek yer burası (kullanıcı isteği 2026-11-26, bkz. ui.table.ActiveFilterTint).
+    ankamon.ui.table.ActiveFilterTint.attach(this.__filterField, {
+      note: ankamon.ui.table.ActiveFilterTint.NOTE_COLUMN,
+      also: [this.__choiceButton]
+    });
     // Başlık yüksekliğinin fazlası etiket satırına değil kutunun satırına gitsin ve kutu etiketin
     // hemen altında (üste hizalı) dursun: aksi hâlde birçok temada (Açık/Koyu Mavi, Indigo, Simple…)
     // HeaderCell'in Grid'i etiket satırını esnetip kutuyu hücrenin dibine itiyordu — etiketle kutu

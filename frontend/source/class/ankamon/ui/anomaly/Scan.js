@@ -167,6 +167,8 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
       const box = ankamon.ui.StepBox.create(1, "Cihazları seç").set({ marginRight: 5 });
       const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(4).set({ alignY: "middle" }));
       this.__search = new qx.ui.form.TextField().set({ placeholder: "Ara: ad, konum, IP…", liveUpdate: true });
+      // Dolu süzgeç kutusu vurgu tonuna boyanır (kullanıcı isteği 2026-11-26, bkz. ui.table.ActiveFilterTint).
+      ankamon.ui.table.ActiveFilterTint.attach(this.__search);
       this.__search.addListener("changeValue", () => this.__renderDevices());
       bar.add(this.__search, { flex: 1 });
       [["Tümü", "Listede görünen tüm cihazları seç", b => true],

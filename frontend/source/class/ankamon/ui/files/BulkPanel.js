@@ -263,6 +263,8 @@ qx.Class.define("ankamon.ui.files.BulkPanel", {
       this.__deviceCount = new qx.ui.basic.Label("").set({ textColor: "app-muted" });
       col.add(this.__deviceCount);
       const filter = new qx.ui.form.TextField().set({ placeholder: "Süz…" });
+      // Dolu süzgeç kutusu vurgu tonuna boyanır (kullanıcı isteği 2026-11-26, bkz. ui.table.ActiveFilterTint).
+      ankamon.ui.table.ActiveFilterTint.attach(filter);
       col.add(filter);
       const list = this.__checkList(null);
       this.__deviceBoxes = devices.map(b => {

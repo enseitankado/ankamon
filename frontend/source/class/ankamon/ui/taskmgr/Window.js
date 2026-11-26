@@ -108,6 +108,8 @@ qx.Class.define("ankamon.ui.taskmgr.Window", {
       placeholder: this.__multi ? "Ad, PID, kullanıcı, komut ya da bilgisayar ara" : "Ad, PID, kullanıcı ya da komut ara",
       width: 280, liveUpdate: true
     });
+    // Dolu süzgeç kutusu vurgu tonuna boyanır (kullanıcı isteği 2026-11-26, bkz. ui.table.ActiveFilterTint).
+    ankamon.ui.table.ActiveFilterTint.attach(this.__search);
     this.__search.addListener("changeValue", () => this.__refresh());
     bar.add(this.__search);
     if (this.__multi) {

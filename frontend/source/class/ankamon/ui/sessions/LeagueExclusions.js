@@ -161,6 +161,8 @@ qx.Class.define("ankamon.ui.sessions.LeagueExclusions", {
         "Yanındaki süre bu eğitim-öğretim yılının toplamıdır."
       ).set({ rich: true, wrap: true, textColor: "app-muted" }));
       const search = new qx.ui.form.TextField().set({ placeholder: "Ara…", liveUpdate: true });
+      // Dolu süzgeç kutusu vurgu tonuna boyanır (kullanıcı isteği 2026-11-26, bkz. ui.table.ActiveFilterTint).
+      ankamon.ui.table.ActiveFilterTint.attach(search);
       win.add(search);
       const listBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(2));
       const scroll = new qx.ui.container.Scroll(listBox).set({ height: 360 });

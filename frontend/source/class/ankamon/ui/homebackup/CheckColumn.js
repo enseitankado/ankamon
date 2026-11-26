@@ -40,6 +40,8 @@ qx.Class.define("ankamon.ui.homebackup.CheckColumn", {
     super(new qx.ui.layout.VBox(6));
     const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(4).set({ alignY: "middle" }));
     this.__filter = new qx.ui.form.TextField().set({ placeholder: "Süz…", liveUpdate: true });
+    // Dolu süzgeç kutusu vurgu tonuna boyanır (kullanıcı isteği 2026-11-26, bkz. ui.table.ActiveFilterTint).
+    ankamon.ui.table.ActiveFilterTint.attach(this.__filter);
     this.__filter.addListener("changeValue", () => this.__applyFilter());
     bar.add(this.__filter, { flex: 1 });
     [["Tümü", true], ["Hiçbiri", false]].forEach(([label, value]) => {

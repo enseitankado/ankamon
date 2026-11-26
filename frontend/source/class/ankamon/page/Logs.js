@@ -215,6 +215,8 @@ qx.Class.define("ankamon.page.Logs", {
       this.__range = this.__select([["-1 hour", "Son 1 saat"], ["-24 hours", "Son 24 saat"], ["-7 days", "Son 7 gün"], ["-30 days", "Son 30 gün"]]);
       this.__range.setSelection([this.__range.getSelectables()[command ? 2 : 1]]);
       this.__query = new qx.ui.form.TextField().set({ placeholder: command ? "Komutta ara…" : "Mesajda ara…", width: 220 });
+      // Dolu süzgeç kutusu vurgu tonuna boyanır (kullanıcı isteği 2026-11-26, bkz. ui.table.ActiveFilterTint).
+      ankamon.ui.table.ActiveFilterTint.attach(this.__query);
       this.__query.addListener("keypress", e => { if (e.getKeyIdentifier() === "Enter") { this.__search(); } });
       bar.add(this.__device);
 

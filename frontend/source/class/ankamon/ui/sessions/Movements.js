@@ -54,6 +54,8 @@ qx.Class.define("ankamon.ui.sessions.Movements", {
       this.__period.add(new qx.ui.form.ListItem(label, null, days)));
     this.__period.setSelection([this.__period.getSelectables(true)[1]]);
     this.__text = labeled("Ara:", new qx.ui.form.TextField().set({ width: 180, placeholder: "olay ya da log metni" }));
+    // Dolu süzgeç kutusu vurgu tonuna boyanır (kullanıcı isteği 2026-11-26, bkz. ui.table.ActiveFilterTint).
+    ankamon.ui.table.ActiveFilterTint.attach(this.__text);
     this.__text.addListener("changeValue", () => this.load());
     this.__add(this.__device, "", "Tüm bilgisayarlar");
     this.__add(this.__user, "", "Tüm kullanıcılar");
