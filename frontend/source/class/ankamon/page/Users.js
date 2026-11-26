@@ -73,6 +73,7 @@ qx.Class.define("ankamon.page.Users", {
     __table: null,
     __users: null,
     __features: null,
+    __groups: null,
 
     /** Yalnız görünen sekmenin verisi okunur. */
     async _refresh() {
@@ -90,6 +91,7 @@ qx.Class.define("ankamon.page.Users", {
         { id: "full_name", label: "Ad soyad", width: 200 },
         { id: "role", label: "Rol", width: 100, choices: true },
         { id: "active", label: "Durum", width: 90, choices: true },
+        { id: "assets", label: "Varlık erişimi", width: 200 },
         { id: "features", label: "Yetkiler" },
         { id: "login", label: "Son giriş", width: 130 }
       ], { prefsKey: "users.columns", filterable: true });
@@ -104,17 +106,21 @@ qx.Class.define("ankamon.page.Users", {
     },
 
     async __loadUsers() {
-      const [users, features] = await Promise.all([
+      const [users, features, groups] = await Promise.all([
         ankamon.io.Api.get("/users"),
-        this.__features ? { features: this.__features } : ankamon.io.Api.get("/features")
+        this.__features ? { features: this.__features } : ankamon.io.Api.get("/features"),
+        ankamon.io.Api.get("/network/groups").catch(() => ({ groups: [] }))
       ]);
       this.__features = features.features;
+      this.__groups = groups.groups || [];
+      const groupNames = new Map(this.__groups.map(g => [g.id, g.name]));
       const labels = new Map(this.__features.map(feature => [feature.key, feature.label]));
       this.__users = new Map(users.users.map(user => [user.id, user]));
       this.__table.getTableModel().setData(users.users.map(user => [
         user.id, user.username, user.full_name,
         user.is_admin ? "Yönetici" : "Kullanıcı",
         user.is_active ? "Etkin" : "Kapalı",
+        ankamon.ui.users.AssetGroupAccess.summary(user, groupNames),
         user.is_admin ? "Tümü" : user.features.map(key => labels.get(key) || key).join(", "),
         ankamon.util.Format.ago(user.last_login_at)
       ]));
@@ -149,9 +155,13 @@ qx.Class.define("ankamon.page.Users", {
       // etapadmin her şeye yetkilidir ve kapatılamaz.
       let picker = null;
       let active = null;
+      let assets = null;
       if (!target.is_admin) {
         active = new qx.ui.form.CheckBox("Hesap etkin").set({ value: target.is_active });
         win.add(active);
+        // Varlık grubu yetkileri (kullanıcı isteği 2026-11-26): hangi varlık gruplarında hangi düzeyde yetkili.
+        assets = new ankamon.ui.users.AssetGroupAccess(target, this.__groups || []);
+        win.add(assets);
         // Hazır roller + konu gruplarına ayrılmış, katlanır yetki listesi; bağımlılıklar (feature.parent) orada
         // korunur — bkz. ui.users.FeatureRolePicker (kullanıcı isteği 2026-11-23).
         picker = new ankamon.ui.users.FeatureRolePicker(this.__features, target.features);
@@ -184,6 +194,7 @@ qx.Class.define("ankamon.page.Users", {
         if (!target.is_admin) {
           values.is_active = active.getValue();
           values.features = picker.getSelected();
+          Object.assign(values, assets.getValues());
         }
         try {
           if (isNew) {
@@ -200,7 +211,8 @@ qx.Class.define("ankamon.page.Users", {
       ankamon.ui.Dialog.buttons(win, [cancel, save]);
       // ESC'de onay (bkz. ui.WindowEscClose): rol/grup düğmeleri yetkileri toplu değiştirdiğinden yalnız dokunulan
       // alanlara bakan varsayılan denetim yetmez — form, "Hesap etkin" ve yetki seçimi açılıştakiyle karşılaştırılır.
-      const snapshot = () => JSON.stringify([form.values(), active && active.getValue(), picker && picker.getSelected()]);
+      const snapshot = () => JSON.stringify([form.values(), active && active.getValue(), picker && picker.getSelected(),
+        assets && assets.getValues()]);
       const initial = snapshot();
       win.setUserData("escDirty", () => (picker && picker.isDisposed() ? false : snapshot() !== initial));
       win.open();

@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\Request;
@@ -95,6 +96,7 @@ final class DeviceWebProxyApi
         if (!Auth::can($user, 'network')) {
             throw ApiError::forbidden();
         }
+        AssetGroupScope::apply($user); // aşağıdaki envanter sorgusu kapsam dışı varlığı görmez
         $parts = explode('|', (string) ($_COOKIE[self::COOKIE] ?? ''));
         if (count($parts) !== 4) {
             throw ApiError::forbidden();

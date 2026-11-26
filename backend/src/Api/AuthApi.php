@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\Request;
@@ -212,6 +213,10 @@ final class AuthApi
         if (!Auth::can($user, 'metrics')) {
             throw ApiError::forbidden();
         }
+        if (AssetGroupScope::restricted($user)) {
+            // Grafana veritabanını kendi rolüyle doğrudan okur; varlık grubu kapsamı orada uygulanamaz.
+            throw ApiError::forbidden('Varlık erişiminiz gruplarla sınırlı: Grafana panoları yalnız tüm varlıklara erişebilen kullanıcılara açıktır.');
+        }
         header('X-Auth-User: ' . $user['username']);
         header('X-Auth-Role: ' . ($user['is_admin'] ? 'Admin' : 'Viewer'));
         return ['ok' => true];
@@ -227,6 +232,8 @@ final class AuthApi
         if (!Auth::can($user, 'shell')) {
             throw ApiError::forbidden();
         }
+        AssetGroupScope::apply($user);
+        AssetGroupScope::guardProxiedUri(AssetGroupScope::MANAGE);
         return ['ok' => true];
     }
 
@@ -243,9 +250,15 @@ final class AuthApi
         if (!Auth::can($user, 'screen')) {
             throw ApiError::forbidden();
         }
+        // Varlık grubu yetkileri: izlemek için Okuma, müdahale için o cihazda Yönetme gerekir.
+        AssetGroupScope::apply($user);
+        AssetGroupScope::guardProxiedUri(AssetGroupScope::READ);
+        $device = AssetGroupScope::deviceFromProxiedUri();
+        $control = Auth::can($user, 'screen.control')
+            && ($device === null || AssetGroupScope::allowsDevice($device, AssetGroupScope::MANAGE));
         header('X-Auth-User: ' . $user['username']);
         // Müdahale (fare/klavye) ayrı yetkidir; ekran köprüsü control=1 isteğini yalnız bu başlık 1 ise kabul eder.
-        header('X-Auth-Control: ' . (Auth::can($user, 'screen.control') ? '1' : '0'));
+        header('X-Auth-Control: ' . ($control ? '1' : '0'));
         return ['ok' => true];
     }
 
@@ -262,6 +275,8 @@ final class AuthApi
         if (!Auth::can($user, 'taskmgr')) {
             throw ApiError::forbidden();
         }
+        AssetGroupScope::apply($user);
+        AssetGroupScope::guardProxiedUri(AssetGroupScope::MANAGE);
         header('X-Auth-User: ' . $user['username']);
         return ['ok' => true];
     }
@@ -276,6 +291,8 @@ final class AuthApi
         if (!Auth::can($user, 'devices.chat')) {
             throw ApiError::forbidden();
         }
+        AssetGroupScope::apply($user);
+        AssetGroupScope::guardProxiedUri(AssetGroupScope::MANAGE);
         header('X-Auth-User: ' . $user['username']);
         return ['ok' => true];
     }
@@ -293,6 +310,8 @@ final class AuthApi
         if (!Auth::can($user, 'cast')) {
             throw ApiError::forbidden();
         }
+        AssetGroupScope::apply($user);
+        AssetGroupScope::guardProxiedUri(AssetGroupScope::MANAGE);
         return ['ok' => true];
     }
 
@@ -309,6 +328,8 @@ final class AuthApi
         if (!Auth::can($user, 'filemanager')) {
             throw ApiError::forbidden();
         }
+        AssetGroupScope::apply($user);
+        AssetGroupScope::guardProxiedUri(AssetGroupScope::MANAGE);
         // FileBrowser 2.x'in yönetici hesap adları (varsayılan "admin" + services/filemanager.sh
         // auth.adminUsername): bu adla gelen proxy başlığı FileBrowser'da yönetici oturumu açar. Aynı adlı
         // bir Ankamon kullanıcısı dosya yöneticisine (FileBrowser hesabıyla) giremez.
@@ -330,6 +351,8 @@ final class AuthApi
         if (!Auth::can($user, 'devices.restore')) {
             throw ApiError::forbidden();
         }
+        AssetGroupScope::apply($user);
+        AssetGroupScope::guardProxiedUri(AssetGroupScope::MANAGE);
         header('X-Auth-User: ' . $user['username']);
         return ['ok' => true];
     }

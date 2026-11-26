@@ -60,6 +60,9 @@ final class Router
             }
             $request->args = array_filter($matches, 'is_string', ARRAY_FILTER_USE_KEY);
             $user = $this->authorize($request, $access);
+            // Varlık grubu yetkileri: kısıtlı kullanıcının isteği kapsamlı veritabanı rolüyle sürer (bkz. AssetGroupScope).
+            AssetGroupScope::apply($user);
+            AssetGroupScope::guard($request, $pattern);
             return (new $handler[0]())->{$handler[1]}($request, $user);
         }
         throw new ApiError($pathMatched ? 405 : 404, $pathMatched ? 'Bu yöntem desteklenmiyor.' : 'Böyle bir uç yok.');

@@ -40,7 +40,10 @@ use Ankamon\Core\Request;
 final class UsersApi
 {
     private const COLUMNS = 'id, username, full_name, is_admin, is_active, to_json(features) AS features,
-                             extract(epoch FROM last_login_at)::bigint AS last_login_at';
+                             extract(epoch FROM last_login_at)::bigint AS last_login_at, asset_scope,
+                             (SELECT COALESCE(json_agg(json_build_object(\'group_id\', g.group_id, \'level\', g.level)
+                                                       ORDER BY g.group_id), \'[]\')
+                              FROM user_asset_group_grants g WHERE g.user_id = users.id) AS asset_grants';
 
     public function features(): array
     {
@@ -77,6 +80,7 @@ final class UsersApi
              Db::textArray(self::cleanFeatures($request->input('features', []))),
              (bool) $request->input('is_active', true)]
         );
+        self::saveAssetScope((int) $id, $request, $admin);
         Audit::log($admin, $request, 'user.create', $username);
         return ['id' => $id];
     }
@@ -100,6 +104,9 @@ final class UsersApi
             if (!$active) {
                 Auth::revokeUserSessions((int) $target['id'], 'disabled', (string) $admin['username']);
             }
+        }
+        if (!$isRoot) {
+            self::saveAssetScope((int) $target['id'], $request, $admin);
         }
         if ($request->input('password')) {
             $password = (string) $request->input('password');
@@ -126,6 +133,41 @@ final class UsersApi
         Db::exec('DELETE FROM users WHERE id = ?', [$target['id']]);
         Audit::log($admin, $request, 'user.delete', $target['username']);
         return ['ok' => true];
+    }
+
+    /**
+     * Varlık grubu yetkileri (göç 063, bkz. Core\AssetGroupScope): asset_scope 'all' | 'groups' ve
+     * asset_grants [{group_id, level 1..3}] — gönderildiyse bütün liste yenisiyle değişir. Etkisi hemen başlar
+     * (kapsam her istekte yeniden hesaplanır); yöneticiye (is_admin) uygulanmaz.
+     */
+    private static function saveAssetScope(int $userId, Request $request, array $admin): void
+    {
+        if ($request->has('asset_scope')) {
+            $scope = (string) $request->input('asset_scope');
+            if (!in_array($scope, ['all', 'groups'], true)) {
+                throw ApiError::badRequest('Varlık erişimi "all" ya da "groups" olmalı.');
+            }
+            Db::exec('UPDATE users SET asset_scope = ? WHERE id = ?', [$scope, $userId]);
+        }
+        if (!$request->has('asset_grants')) {
+            return;
+        }
+        $grants = [];
+        foreach ((array) $request->input('asset_grants') as $g) {
+            $group = (int) ($g['group_id'] ?? 0);
+            $level = (int) ($g['level'] ?? 0);
+            if ($group > 0 && $level >= 1 && $level <= 3) {
+                $grants[$group] = $level;
+            }
+        }
+        Db::transaction(function () use ($userId, $grants, $admin): void {
+            Db::exec('DELETE FROM user_asset_group_grants WHERE user_id = ?', [$userId]);
+            foreach ($grants as $group => $level) {
+                Db::exec('INSERT INTO user_asset_group_grants (user_id, group_id, level, granted_by)
+                          SELECT ?, id, ?, ? FROM net_device_groups WHERE id = ?',
+                    [$userId, $level, (string) $admin['username'], $group]);
+            }
+        });
     }
 
     /** @return array<string,string> */
@@ -160,6 +202,7 @@ final class UsersApi
     private static function userRowForPanel(array $user): array
     {
         $user['features'] = json_decode((string) $user['features'], true) ?: [];
+        $user['asset_grants'] = json_decode((string) ($user['asset_grants'] ?? '[]'), true) ?: [];
         return $user;
     }
 }

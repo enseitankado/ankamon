@@ -26,3 +26,6 @@ SELECT remove_retention_policy('metrics_1h', if_exists => TRUE);
 SELECT add_retention_policy('metrics_1h', make_interval(days => :metrics_1h_days));
 SELECT remove_retention_policy('logs', if_exists => TRUE);
 SELECT add_retention_policy('logs', make_interval(days => :log_days));
+
+-- Varlık grubu yetkileri (göç 063): yeni eklenen çekirdek/eklenti tablolarına da kapsam ilkeleri/gölge görünümleri.
+SELECT ankamon_scope_sync();

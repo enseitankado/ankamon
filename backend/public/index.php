@@ -80,6 +80,12 @@ try {
     http_response_code($e->status);
     echo json_encode(['error' => $e->getMessage()] + $e->extra, JSON_UNESCAPED_UNICODE);
 } catch (Throwable $e) {
+    if (\Ankamon\Core\AssetGroupScope::isViolation($e)) {
+        // Kısıtlı kullanıcı yetki verilmemiş bir varlığa yazmaya/erişmeye çalıştı (RLS ilkesi ya da gölge görünüm).
+        http_response_code(403);
+        echo json_encode(['error' => 'Bu işlem yetki verilen varlık gruplarınızın dışındaki bir varlığa dokunuyor.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     error_log('ankamon api: ' . $e);
     http_response_code(500);
     echo json_encode(['error' => 'Sunucu hatası. Ayrıntı sunucu günlüğündedir.'], JSON_UNESCAPED_UNICODE);
