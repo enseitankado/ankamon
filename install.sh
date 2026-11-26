@@ -424,6 +424,78 @@ fi
 prepare_env
 check_ports
 
+# ------------------------------------------------------------------ Bilgisayar adı yardımcısı (ankamon-hostctl)
+# Ayarlar ▸ Ağ'da sunucunun bilgisayar adı değiştirilebilir (kullanıcı isteği 2026-11-26). Konteynerin kendi UTS ad alanı
+# vardır; host'un adını, /etc/hosts'u ve Avahi'yi (<ad>.local duyurusu) yalnız host değiştirebilir. Konteynerdeki root
+# netif-ops servisi isteği <DATA_DIR>/hostctl/request dosyasına yazar; bu systemd path birimi tetiklenir, yardımcı adı KATI
+# doğrular (RFC 1123 etiketi, küçük harf, ≤63), uygular, sonucu result'a yazar. Yardımcı açılışta da çalışır ve host'un
+# güncel adını current'a yazar (Ankamon adı buradan okur; dosya yoksa ad arayüzde değiştirilemez).
+# Kaldırmak için: sudo systemctl disable --now ankamon-hostctl.path ankamon-hostctl.service
+configure_hostctl() {
+    local data_dir dir helper=/usr/local/sbin/ankamon-hostctl
+    local path_unit=/etc/systemd/system/ankamon-hostctl.path svc_unit=/etc/systemd/system/ankamon-hostctl.service
+    have systemctl || { warn "systemd yok; bilgisayar adı arayüzden değiştirilemeyecek."; return 0; }
+    data_dir=$(env_value DATA_DIR); data_dir=${data_dir:-./data}
+    case "$data_dir" in /*) ;; *) data_dir="$INSTALL_DIR/${data_dir#./}" ;; esac
+    dir="$data_dir/hostctl"
+    local want_helper
+    want_helper='#!/bin/sh
+# ankamon (install.sh): Ayarlar ▸ Ağ ▸ Bilgisayar adı isteğini uygular. $1 = <DATA_DIR>/hostctl.
+set -u
+D=$1
+mkdir -p "$D" && chmod 755 "$D"
+if [ -f "$D/request" ]; then
+    name=$(head -n 1 "$D/request"); rm -f "$D/request"
+    if echo "$name" | grep -Eq "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\$"; then
+        if command -v hostnamectl >/dev/null 2>&1 && hostnamectl set-hostname "$name" 2>/dev/null; then :; else
+            printf "%s\n" "$name" > /etc/hostname && hostname "$name"
+        fi
+        if grep -q "^127\.0\.1\.1[[:space:]]" /etc/hosts; then
+            sed -i "s/^127\.0\.1\.1[[:space:]].*/127.0.1.1\t$name/" /etc/hosts
+        else
+            printf "127.0.1.1\t%s\n" "$name" >> /etc/hosts
+        fi
+        systemctl try-restart avahi-daemon 2>/dev/null || true
+        if [ "$(hostname)" = "$name" ]; then res=ok; else res="hata: ad uygulanamadı (şu an: $(hostname))"; fi
+    else
+        res="hata: geçersiz ad"
+    fi
+    printf "%s\n" "$res" > "$D/result.tmp" && mv "$D/result.tmp" "$D/result"
+fi
+hostname > "$D/current.tmp" && chmod 644 "$D/current.tmp" && mv "$D/current.tmp" "$D/current"'
+    local want_path="[Unit]
+Description=ankamon: bilgisayar adı değiştirme isteği (Ayarlar ▸ Ağ)
+
+[Path]
+PathExists=$dir/request
+
+[Install]
+WantedBy=paths.target"
+    local want_svc="[Unit]
+Description=ankamon: bilgisayar adı yardımcısı (hostname, /etc/hosts, Avahi)
+
+[Service]
+Type=oneshot
+ExecStart=$helper $dir
+
+[Install]
+WantedBy=multi-user.target"
+    as_root mkdir -p "$dir"
+    if [ "$(cat "$helper" 2>/dev/null)" != "$want_helper" ] || [ "$(cat "$path_unit" 2>/dev/null)" != "$want_path" ] \
+        || [ "$(cat "$svc_unit" 2>/dev/null)" != "$want_svc" ]; then
+        say "Bilgisayar adı yardımcısı kuruluyor (ankamon-hostctl — Ayarlar ▸ Ağ)…"
+        printf '%s\n' "$want_helper" | as_root tee "$helper" >/dev/null
+        as_root chmod 755 "$helper"
+        printf '%s\n' "$want_path" | as_root tee "$path_unit" >/dev/null
+        printf '%s\n' "$want_svc" | as_root tee "$svc_unit" >/dev/null
+        as_root systemctl daemon-reload
+    fi
+    as_root systemctl enable ankamon-hostctl.service ankamon-hostctl.path >/dev/null 2>&1 || true
+    as_root systemctl start ankamon-hostctl.service >/dev/null 2>&1 || true
+    as_root systemctl restart ankamon-hostctl.path || warn "ankamon-hostctl.path başlatılamadı (bkz. journalctl -u ankamon-hostctl)."
+}
+configure_hostctl || warn "Bilgisayar adı yardımcısı kurulamadı; ad arayüzden değiştirilemeyecek."
+
 # Yeni imaj, ESKİ sistem çalışırken derlenir: derleme başarısız olursa çalışan sisteme hiç dokunulmaz.
 say "İmaj derleniyor (bağımlılıklar asıl kaynaklarından indirilir; ilk kurulum birkaç dakika sürer)…"
 if ! compose build --pull; then

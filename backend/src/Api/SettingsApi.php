@@ -47,6 +47,9 @@ final class SettingsApi
             'screen_vnc_autoinstall' => (bool) Settings::get('screen_vnc_autoinstall'),
             'organization' => Settings::get('organization'),
             'interfaces' => self::interfaces(),
+            // Ayarlar ▸ Ağ: sunucunun bilgisayar adı {hostname, changeable} (kullanıcı isteği 2026-11-26).
+            'server_hostname' => NetifControl::hostname(),
+            'https_port' => (int) (getenv('HTTPS_PORT') ?: 443),
             'syslog_port' => (int) (getenv('SYSLOG_PORT') ?: 514),
             'scrape_interval' => getenv('SCRAPE_INTERVAL') ?: '60s',
         ];
@@ -163,6 +166,23 @@ final class SettingsApi
         NetifControl::setEnabled($name, $enabled);
         Audit::log($user, $request, 'settings.interface', $name . ($enabled ? ' etkin' : ' pasif'));
         return ['ok' => true, 'interfaces' => self::interfaces()];
+    }
+
+    /**
+     * Sunucunun bilgisayar adını değiştir (Ayarlar ▸ Ağ; kullanıcı isteği 2026-11-26). Gövde: {hostname}. Ad etkileri (katılım
+     * komutları, tahtaların log hedefi <ad>.local, TLS sertifikası) için onay arayüzdedir; burada ad doğrulanır, host
+     * yardımcısına iletilir (bkz. NetifControl::setHostname) ve denetim kaydı yazılır.
+     */
+    public function setHostname(Request $request, array $user): array
+    {
+        $name = strtolower(trim((string) $request->input('hostname')));
+        $old = NetifControl::hostname()['hostname'];
+        if ($name === $old) {
+            return ['ok' => true, 'server_hostname' => NetifControl::hostname()];
+        }
+        NetifControl::setHostname($name);
+        Audit::log($user, $request, 'settings.hostname', "$old → $name");
+        return ['ok' => true, 'server_hostname' => NetifControl::hostname()];
     }
 
     private static function redacted(array $access): array

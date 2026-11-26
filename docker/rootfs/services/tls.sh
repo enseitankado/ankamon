@@ -55,6 +55,10 @@ chmod 644 "$DIR/ca.crt"
 # Host ağındayız (network_mode: host): arayüz adresleri gerçek LAN adresleridir.
 ips=$(ip -4 -o addr show 2>/dev/null | awk '{ split($4, a, "/"); print a[1] }' | sort -u)
 host=$(hostname)
+# Host'un GÜNCEL adı (Ayarlar ▸ Ağ'dan değişebilir — kullanıcı isteği 2026-11-26): host yardımcısı ankamon-hostctl açılışta ve
+# her değişiklikte yazar; konteyner yeniden kurulmadan yeniden başlarsa Docker eski adı verdiğinden asıl kaynak bu dosyadır.
+cur=$(head -n 1 /data/hostctl/current 2>/dev/null || true)
+if echo "$cur" | grep -Eqi '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'; then host=$cur; fi
 # <ad>.local: istemciler sunucuya çoğunlukla mDNS adıyla (ör. https://okul-sunucu.local) ulaşır — SAN'da
 # yoksa tarayıcı sertifikayı o ada ait saymaz (NET::ERR_CERT_COMMON_NAME_INVALID). <ad>.localhost:
 # sunucunun kendi masaüstündeki tarayıcı (tarayıcılar *.localhost'u her zaman 127.0.0.1'e çözer).
