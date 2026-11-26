@@ -42,7 +42,9 @@ bağlandığımız için sorgunun kendisi listeye girmez. Boş çıktı: açık 
 
 from __future__ import annotations
 
+import errno
 import os
+import socket
 import subprocess
 
 _WHO_CMD = (
@@ -58,11 +60,78 @@ _SSH_OPTS = [
 ]
 
 
+# Kapalı cihaz teyidi (kullanıcı isteği 2026-11-26): kutucuk "Oturum sorgulanıyor…" yazıp SSH zaman aşımını (8 sn,
+# kuyrukla 7–17 sn ölçüldü) bekliyordu. Önce kısa canlılık yoklaması yapılır; ağda hiç yanıt yoksa SSH denenmez.
+# Ön yüz (page.Devices __startWhoamiQuery) bu metnin başıyla ("Cihaz kapalı") tanır — değiştirirken orayı da güncelle.
+WHOAMI_OFFLINE_TEXT = "Cihaz kapalı: ağda yanıt yok (SSH portu, ping ve ARP yanıtsız)."
+_LIVENESS_TCP_TIMEOUT = 1.5
+
+
+def _onlink_dev(ip: str) -> str | None:
+    """Hedef aynı ağ parçasındaysa (yönlendiricisiz) çıkış arabirimi, değilse None — ARP yalnız orada anlamlı."""
+    try:
+        out = subprocess.run(["ip", "-o", "route", "get", ip], capture_output=True, text=True, timeout=2).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    parts = out.split()
+    if " via " in out or "dev" not in parts:
+        return None
+    return parts[parts.index("dev") + 1]
+
+
+def _device_network_silent(ip: str, port: int = 22) -> bool:
+    """Cihaz ağda tamamen sessiz mi (kapalı teyidi). Yanlış pozitife karşı ihtiyatlı: SSH portuna bağlantı kurulur ya da
+    REDDEDİLİRSE (RST — makine açık, sshd kapalı) cihaz canlıdır; yalnız bağlantı zaman aşımına uğrar/hedefe yol yoksa
+    ping ve (aynı ağ parçasındaysa) ARP birlikte denenir; ikisi de yanıtsızsa sessiz sayılır — ping'i süzen güvenlik
+    duvarlı açık makine (ör. Windows) ARP'ye yine yanıt verir. Araç hatası (yok/izin/beklenmeyen çıkış) canlı sayılır."""
+    try:
+        with socket.create_connection((ip, port), timeout=_LIVENESS_TCP_TIMEOUT):
+            return False
+    except ConnectionRefusedError:
+        return False
+    except socket.timeout:
+        pass
+    except OSError as e:
+        if e.errno not in (errno.EHOSTUNREACH, errno.ENETUNREACH, errno.ETIMEDOUT, errno.EHOSTDOWN):
+            return False
+    cmds = [["ping", "-n", "-q", "-c", "2", "-i", "0.3", "-W", "1", ip]]
+    dev = _onlink_dev(ip)
+    if dev:
+        cmds.append(["arping", "-q", "-f", "-c", "2", "-w", "2", "-I", dev, ip])   # BusyBox arping: 0 yanıt, 1 yok
+    try:
+        procs = [subprocess.Popen(c, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for c in cmds]
+    except OSError:
+        return False
+    silent = True
+    for proc in procs:
+        try:
+            silent = proc.wait(timeout=4) == 1 and silent   # 1: yanıt yok; 0: yanıt var; 2+: hata (kanıt değil)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            silent = False
+    return silent
+
+
+def mark_device_offline(conn, device_id: int) -> None:
+    """Whoami'nin kapalı teyidini durum tablolarına yansıtır: listeler (Akıllı Tahtalar/Varlıklar, kutucuklar) ağ taraması
+    ve SSH yoklamasının histerezisini (≈3 dk) beklemeden çevrim dışı göstersin (bkz. DevicesApi alive/net_online,
+    tasks/device_status._mark_shut_down_offline ile aynı desen). Cihaz açılınca device_status (SSH) ve ağ taraması
+    kendiliğinden yeniden çevrim içi yazar; device_status çevrim dışı cihazı başarısız yoklamayla geri açmaz."""
+    conn.execute("UPDATE devices SET online = false, ssh_ok = false WHERE id = %s AND (online OR ssh_ok)", (device_id,))
+    cur = conn.execute(
+        """UPDATE net_devices nd SET online = false, state_changed_at = now()
+           FROM devices b WHERE b.id = %s AND (nd.mac = b.mac OR nd.mac = b.wifi_mac) AND nd.online""", (device_id,))
+    if cur.rowcount:
+        conn.execute("UPDATE netscan_state SET version = version + 1 WHERE id = 1")   # = netscan.store.bump
+
+
 def query(device: dict, user: str, password: str, timeout: int = 8) -> dict:
     """Döner: {"status": ok|unreachable|failed, "rc": int|None, "output": "ali, veli" (oturum açma
-    sırasıyla; boşsa açık oturum yok)}."""
+    sırasıyla; boşsa açık oturum yok)}; ağda yanıt yoksa ayrıca "offline": True (WHOAMI_OFFLINE_TEXT)."""
     if not device.get("ip"):
         return {"status": "unreachable", "rc": None, "output": "Cihazın IP adresi yok."}
+    if _device_network_silent(device["ip"]):
+        return {"status": "unreachable", "rc": None, "output": WHOAMI_OFFLINE_TEXT, "offline": True}
     target = f"{user}@{device['ip']}"
     cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, "-o", f"ConnectTimeout={min(timeout, 8)}", target, _WHO_CMD]
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}

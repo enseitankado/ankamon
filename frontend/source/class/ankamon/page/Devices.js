@@ -383,6 +383,11 @@ qx.Class.define("ankamon.page.Devices", {
     TILE_REFRESH_MS: 8000,
     // "Kapanıyor…" yazısı (bkz. __sessionOps shutdownSent) cihaz bu süre içinde kapanmadıysa kalkar.
     SHUTDOWN_NOTE_MS: 3 * 60 * 1000,
+    // Bilgisayarı aç (WoL) sonrası kapalı kutucuğun ortasında "Cihazın açılması bekleniyor… 3:42" geri sayımı bu süre
+    // sürer (kullanıcı isteği 2026-11-26; bkz. __wolWaitUntil, screen/index.html Tile.wolWaitText).
+    WOL_WAIT_MS: 4 * 60 * 1000,
+    // WoL zamanları sayfa yenilense de geri sayım sıfırlanmasın diye bu sekmede saklanır (sessionStorage).
+    WOL_WAIT_STORE: "ankamon.devices.wolSentAt",
     // Cihazın Wi-Fi radyosu değişti (Wi-Fi Monitör eklentisi geçici açıp kapattı): liste bir kez tazelenir. Ad eklentideki
     // ankamonext.wifi.WifiMonitor.RADIO_CHANGED ile aynı (çekirdek eklentiyi adıyla bilmez).
     WIFI_RADIO_CHANGED: "ankamon.wifimon.radio",
@@ -488,6 +493,8 @@ qx.Class.define("ankamon.page.Devices", {
     __fitResizeId: null,
     __shownDevices: null,
     __whoamiState: null,
+    __wolSentAt: null,
+    __offlineRefreshQueued: false,
     __liveQueue: null,
     __applyingPreview: false,
     __metrics: null,
@@ -1207,6 +1214,50 @@ qx.Class.define("ankamon.page.Devices", {
     /** "Kapanıyor…" yazıp kapanan cihazlar: id → kapandığı an (bkz. __previewList, __pushPreview closed). */
     __closedNotes: null,
 
+    /**
+     * WoL bekleme haritası (id → paketin gönderildiği an, epoch ms): sayfa içi bellek, ilk kullanımda bu sekmenin
+     * sessionStorage'ından yüklenir — sayfa yenilense de geri sayım sıfırlanmaz (kullanıcı isteği 2026-11-26).
+     */
+    __wolMap() {
+      if (!this.__wolSentAt) {
+        this.__wolSentAt = new Map();
+        try {
+          const saved = JSON.parse(window.sessionStorage.getItem(ankamon.page.Devices.WOL_WAIT_STORE) || "{}");
+          Object.keys(saved).forEach(id => this.__wolSentAt.set(Number(id), Number(saved[id])));
+        } catch (e) {
+          // sessionStorage yok/engelli: yalnız sayfa içi bellek
+        }
+      }
+      return this.__wolSentAt;
+    },
+
+    __saveWolMap() {
+      try {
+        window.sessionStorage.setItem(ankamon.page.Devices.WOL_WAIT_STORE, JSON.stringify(Object.fromEntries(this.__wolMap())));
+      } catch (e) {
+        // sessionStorage yok/engelli
+      }
+    },
+
+    /**
+     * Kutucuğun WoL geri sayımının bittiği an (epoch ms) ya da null: cihaz açılınca (SSH ile çevrim içi) ya da
+     * WOL_WAIT_MS dolunca kayıt silinir, kutucuk olağan görünümüne/"Cihaz kapalı"ya döner.
+     */
+    __wolWaitUntil(b) {
+      const map = this.__wolMap();
+      const at = map.get(b.id);
+      if (!at) {
+        return null;
+      }
+      const until = at + ankamon.page.Devices.WOL_WAIT_MS;
+      if (b.online || until <= Date.now()) {
+        map.delete(b.id);
+        this.__saveWolMap();
+        return null;
+      }
+      return until;
+    },
+
     __previewList() {
       const whoami = this.__whoamiState || new Map();
       const metrics = this.__metrics || {};
@@ -1238,6 +1289,8 @@ qx.Class.define("ankamon.page.Devices", {
           // Yönetilebilir (kararlı, manageableText): SSH anlık kopuksa kutucuk «yönetilemiyor» yerine «kapanıyor olabilir» der.
           sshKnown: ankamon.page.Devices.manageableText(b) === "Evet",
           whoami: whoami.get(b.id) || null,
+          // WoL sonrası "Cihazın açılması bekleniyor… m:ss" geri sayımının bittiği an (epoch ms) ya da null.
+          wolUntil: this.__wolWaitUntil(b),
           // "Oturumu açık kullanıcı yok (23 dk)": oturumsuz durumun başladığı an (epoch sn; bkz. DevicesApi
           // no_session_since) — kutucuk süreyi kendisi sayar.
           noSessionSince: b.online ? b.no_session_since || null : null,
@@ -1437,8 +1490,29 @@ qx.Class.define("ankamon.page.Devices", {
         // Kendiliğinden sorgu (kutucuk canlıya geçti) "Kapanıyor…" yazan cihazı atlar (bkz. __sessionOps shutdownSent).
         deviceIds = deviceIds.filter(id => !((this.__whoamiState && this.__whoamiState.get(id)) || {}).off);
       }
-      this.__sessionJob(deviceIds, { type: "whoami" }, () => "Oturum sorgulanıyor…",
-        t => (t.status === "ok" ? { status: "ok", text: t.output } : { status: "error", text: "Sorgulanamadı" }), quiet);
+      this.__sessionJob(deviceIds, { type: "whoami" }, () => "Oturum sorgulanıyor…", t => {
+        if (t.status === "ok") {
+          return { status: "ok", text: t.output };
+        }
+        // Worker önce kısa canlılık yoklaması yapar; ağda yanıt yoksa SSH zaman aşımını beklemeden "Cihaz kapalı…" döner
+        // ve cihazı durum tablolarında çevrim dışı yapar (worker executor/whoami.py WHOAMI_OFFLINE_TEXT, mark_device_offline
+        // — kullanıcı isteği 2026-11-26). Kutucuk liste tazelenmesini beklemeden olağan "Cihaz kapalı" görünümüne düşer.
+        if (t.status === "unreachable" && /^Cihaz kapalı/.test(t.output || "")) {
+          const device = this.__devices && this.__devices.get(t.device_id);
+          if (device) {
+            Object.assign(device, { online: false, alive: false, net_online: false });
+          }
+          if (!this.__offlineRefreshQueued) {   // aynı turda kapalı çıkan birden çok cihaz için tek tazeleme
+            this.__offlineRefreshQueued = true;
+            qx.event.Timer.once(() => {
+              this.__offlineRefreshQueued = false;
+              this._refresh().catch(() => {});
+            }, this, 300);
+          }
+          return null;
+        }
+        return { status: "error", text: "Sorgulanamadı" };
+      }, quiet);
     },
 
     /**
@@ -1483,6 +1557,10 @@ qx.Class.define("ankamon.page.Devices", {
           }
           const at = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
           devices.forEach(b => this.__whoamiState.set(b.id, { status: "ok", text: `${at} Magic paket gönderildi`, wol: true }));
+          // Kapalı kutucuğun ortasında WOL_WAIT_MS boyunca açılma geri sayımı (kullanıcı isteği 2026-11-26).
+          const now = Date.now();
+          devices.filter(b => !b.online).forEach(b => this.__wolMap().set(b.id, now));
+          this.__saveWolMap();
           this.__pushPreview();
         },
         // Bilgisayarı kapat: komut cihaza ulaşınca (iş hedefi "ok" — "Kapatma komutu verildi.") kutucuğun sol altında
