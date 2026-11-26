@@ -26,7 +26,7 @@
  */
 
 /**
- * Ağ ▸ Varlıklar'ın kendi araç çubuğu (kullanıcı isteği 2026-11-24): sayfanın işleri (Yenile, Şimdi tara, Servisler,
+ * Ağ ▸ Varlıklar'ın kendi araç çubuğu (kullanıcı isteği 2026-11-24): sayfanın işleri (Şimdi tara, Servisler,
  * Grup oluştur, Ağlar…) ayrı bir düğme satırında değil, cihaz araç çubuğunun (ui.devices.ActionBar) SOLUNDA, onunla aynı
  * satırda ve aynı görünümde ikinci bir panel olarak durur — dikey alan kazanılır. Görünüm ActionBar'ın ortak
  * yardımcılarından gelir (panelLook, flattenTool, toolHtml); simgeler ui.devices.ActionIcons. İşlev kodu sayfadadır.
@@ -47,12 +47,15 @@ qx.Class.define("ankamon.ui.network.AssetToolbar", {
     __flat: null,
 
     /**
-     * @param spec {Map} {label, icon (ActionIcons adı), tip?, handler: (düğme) → void, menu?: true (yazıya ▾ eklenir)}
-     * @return {qx.ui.toolbar.Button}
+     * @param spec {Map} {label, icon (ActionIcons adı), tip?, handler: (düğme) → void, menu?: true (yazıya ▾ eklenir),
+     *   toggle?: true (iki durumlu düğme: basılı / normal — handler (düğme, açık mı) değer değişince çağrılır; ilk değer
+     *   value ile verilir ve handler'ı tetiklemez)}
+     * @return {qx.ui.toolbar.Button|qx.ui.toolbar.CheckBox}
      */
     addTool(spec) {
       const Bar = ankamon.ui.devices.ActionBar;
-      const button = new qx.ui.toolbar.Button("").set({ rich: true, show: "label", center: true, padding: [4, 3], minWidth: 46 });
+      const button = (spec.toggle ? new qx.ui.toolbar.CheckBox("") : new qx.ui.toolbar.Button(""))
+        .set({ rich: true, show: "label", center: true, padding: [4, 3], minWidth: 46 });
       button.setUserData("ankamon.assetTool", spec);
       this.setToolLabel(button, spec.label);
       if (spec.tip) {
@@ -61,9 +64,32 @@ qx.Class.define("ankamon.ui.network.AssetToolbar", {
       Bar.flattenTool(button, this.__colors, this.__flat);
       // Kapalı düğme: ActionBar'daki gibi yazı rengi kalır, yalnız opaklık düşer (temanın soluk yazısıyla okunmuyordu).
       button.addListener("changeEnabled", e => button.setOpacity(e.getData() ? 1 : Bar.OFF_OPACITY));
-      button.addListener("execute", () => spec.handler(button));
+      if (spec.toggle) {
+        // İki durumlu düğme (kullanıcı isteği 2026-11-26, Servisler): basılıyken ActionBar görünüm düğmeleri
+        // (addViewControls) gibi temanın vurgu rengiyle dolu — temaların kendi "basılı" görünümü çoğunda belirgin değil.
+        button.setValue(!!spec.value);
+        this.__paintToggle(button);
+        button.addListener("changeValue", e => {
+          this.__paintToggle(button);
+          spec.handler(button, e.getData());
+        });
+      } else {
+        button.addListener("execute", () => spec.handler(button));
+      }
       this.add(button);
       return button;
+    },
+
+    /** İki durumlu düğmenin basılı / normal görünümü (bkz. ActionBar.addViewControls). */
+    __paintToggle(button) {
+      const mgr = qx.theme.manager.Color.getInstance();
+      const accent = ["primary", "background-selected"].find(n => mgr.isDynamic(n)) || "#0067c0";
+      const [r, g, b] = qx.util.ColorUtil.cssStringToRgb(mgr.resolve(accent));
+      const onAccent = (r * 299 + g * 587 + b * 114) / 1000 >= 130 ? "#111111" : "white";
+      const on = button.getValue();
+      button.setUserData("ankamon.checked", on);
+      button.setBackgroundColor(on ? accent : "transparent");
+      button.getChildControl("label").setTextColor(on ? onAccent : this.__colors.text);
     },
 
     /** Düğme yazısı (ör. işaretli sayısıyla "Grup oluştur (3)"); simge aynı kalır. */
