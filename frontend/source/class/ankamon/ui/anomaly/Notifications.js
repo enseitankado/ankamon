@@ -47,7 +47,7 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       "Telefona kurulan <b>ntfy</b> uygulamasından aynı konuya abone olduğunuzda bildirimler telefonunuza anında ulaştırılır. " +
       "Konu adı parola gibidir: adı bilen herkes bildirimleri görebilir. " +
       "<b>Öner</b>, Ayarlar ▸ Kuruluş'taki adın baş harfleri, kodun son 3 karakteri ve rastgele 2 karakterden kısa bir ad üretir (ör. afl456k7). " +
-      "Bildirim metni (bilgisayar adı ve anomali türü) seçilen sunucuya gönderilir."
+      "Bildirim metni (cihazın takma adı, bilgisayar adı, IP'si, konumu, anomali türü ve ölçüm ayrıntısı) seçilen sunucuya gönderilir."
     ).set({ rich: true, wrap: true, textColor: "app-muted", allowGrowX: true }));
     const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
     row.add(new qx.ui.basic.Label("Sunucu:").set({ alignY: "middle" }));
@@ -70,6 +70,9 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     this.add(box);
 
     const split = new qx.ui.splitpane.Pane("vertical");
+    // Kalın, kolay tutulan ayırıcı (kullanıcı isteği 2026-11-26): Sağlık'ın öteki sekmeleriyle aynı kalınlık (Status.SPLITTER).
+    const thick = ankamon.ui.health.Status.SPLITTER;
+    split.getChildControl("splitter").set({ height: thick, minHeight: thick, maxHeight: thick });
     const rulesBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
     const ruleBar = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
     ruleBar.add(new qx.ui.basic.Label("Kurallar").set({ font: "bold", alignY: "middle" }));
@@ -81,15 +84,18 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     this.__delBtn.addListener("execute", () => this.__deleteRule(this.__selectedRule()));
     [add, this.__editBtn, this.__delBtn].forEach(b => ruleBar.add(b));
     rulesBox.add(ruleBar);
-    this.__ruleTable = page._createTable([
+    // Birden çok bilgisayar/tür seçiliyse hücrede sayı, adların tamamı hücre ipucunda (kullanıcı isteği 2026-11-26).
+    const ruleColumns = [
       { id: "name", label: "Kural", width: 180 },
-      { id: "devices", label: "Bilgisayarlar", width: 200 },
-      { id: "kinds", label: "Anomali türleri" },
+      { id: "devices", label: "Bilgisayarlar", width: 160, cellHint: row => this.__ruleHint(row[0], "devices") },
+      { id: "kinds", label: "Anomali türleri", cellHint: row => this.__ruleHint(row[0], "kinds") },
       { id: "mode", label: "Gönderim", width: 130 },
       { id: "interval", label: "Sıklık / sınır", width: 190 },
       { id: "max", label: "Saatte en çok", width: 100 },
       { id: "on", label: "Durum", width: 70 }
-    ], { prefsKey: "ntfy.rules.columns", filterable: true });
+    ];
+    this.__ruleTable = page._createTable(ruleColumns, { prefsKey: "ntfy.rules.columns", filterable: true });
+    ankamon.page.Base.setCellHints(this.__ruleTable, ruleColumns);
     this.__ruleTable.getSelectionModel().addListener("changeSelection", () => {
       const has = !!this.__selectedRule() && canEdit;
       this.__editBtn.setEnabled(has);
@@ -129,6 +135,9 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       live: ["Anomali başlayınca", "Her yeni anomali için hemen bir bildirim gönderilir. Tekrar sınırı, aynı bilgisayar ve türde ne kadar sık bildirim gidebileceğidir.", "Tekrar sınırı:"],
       summary: ["Düzenli özet", "Anomaliler tek tek gönderilmez; seçilen aralıkta süren anomaliler bilgisayar ve tür başına sayılarak tek bildirimde gönderilir.", "Özet sıklığı:"]
     },
+
+    /** Yeni kuralda seçili gelen aralık (dakika): canlıda "aynı bilgisayar + tür, 1 günde 1". */
+    DEFAULT_INTERVAL: { live: 1440, summary: 180 },
 
     /** "15 dakikada bir", "1 saatte bir", "1 günde bir": ek, birime göre. */
     every(n) {
@@ -197,14 +206,47 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       return b ? b.label || b.hostname || b.ip : "#" + id;
     },
 
+    /** Kuralın bilgisayar / tür adları (ipucu ve tek öğeli hücre için). */
+    __ruleNames(rule, what) {
+      if (what === "devices") {
+        return rule.device_ids.map(id => this.__deviceName(id));
+      }
+      return rule.kinds.map(k => ((this.__data && this.__data.kinds[k]) || {}).label || k);
+    },
+
+    /** Hücre: tek öğe adıyla, birden çoğu sayıyla ("12 bilgisayar", "5 anomali türü"); bayrak/boş liste "Tüm …". */
+    __ruleCell(rule, what) {
+      if (what === "devices" && rule.all_devices) {
+        return "Tüm cihazlar";
+      }
+      const names = this.__ruleNames(rule, what);
+      if (!names.length) {
+        return what === "devices" ? "Hiçbiri" : "Tüm türler";
+      }
+      return names.length === 1 ? names[0] : `${names.length} ${what === "devices" ? "bilgisayar" : "anomali türü"}`;
+    },
+
+    __ruleHint(id, what) {
+      const rule = this.__data && this.__data.rules.find(r => r.id === id);
+      if (!rule) {
+        return null;
+      }
+      if (what === "devices" && rule.all_devices) {
+        return "Tüm cihazlar: kayıtlı bütün bilgisayarlar ve ileride eklenecek olanlar.";
+      }
+      const names = this.__ruleNames(rule, what);
+      if (!names.length) {
+        return what === "devices" ? null : "Bütün anomali türleri (ileride eklenecek türler dahil).";
+      }
+      return names.slice().sort((a, b) => a.localeCompare(b, "tr")).join("\n");
+    },
+
     __render() {
       const N = ankamon.ui.anomaly.Notifications;
       const F = ankamon.util.Format;
       const d = this.__data;
       this.__ruleTable.getTableModel().setData(d.rules.map(r => [
-        r.id, r.name,
-        r.device_ids.length ? r.device_ids.map(id => this.__deviceName(id)).join(", ") : "Tümü",
-        r.kinds.length ? r.kinds.map(k => (d.kinds[k] || {}).label || k).join(", ") : "Tümü",
+        r.id, r.name, this.__ruleCell(r, "devices"), this.__ruleCell(r, "kinds"),
         N.MODES[r.mode][0], N.intervalText(r.mode, r.interval_minutes), r.max_per_hour, r.enabled ? "Açık" : "Kapalı"
       ]));
       this.__msgTable.getTableModel().setData(d.messages.map(m => [
@@ -313,13 +355,29 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
         intervalLabel.setValue(N.MODES[key][2]);
         interval.removeAll().forEach(i => i.dispose());
         d.intervals[key].forEach(n => interval.add(new qx.ui.form.ListItem(N.intervalText(key, n), null, n)));
-        const hit = interval.getSelectables(true).find(i => i.getModel() === keep);
+        // Varsayılan: canlıda tekrar sınırı "aynı bilgisayar + tür, 1 günde 1" (kullanıcı isteği 2026-11-26), özette 2. seçenek.
+        const fallback = N.DEFAULT_INTERVAL[key];
+        const hit = interval.getSelectables(true).find(i => i.getModel() === keep) ||
+          interval.getSelectables(true).find(i => i.getModel() === fallback);
         interval.setSelection([hit || interval.getSelectables(true)[Math.min(1, d.intervals[key].length - 1)]]);
       };
-      const lists = new qx.ui.container.Composite(new qx.ui.layout.HBox(10)).set({ height: 300 });
-      const left = ankamon.ui.StepBox.create(1, "Bilgisayarlar", "hiçbiri işaretli değilse tümü");
+      const lists = new qx.ui.container.Composite(new qx.ui.layout.HBox(10)).set({ height: 320 });
+      const left = ankamon.ui.StepBox.create(1, "Bilgisayarlar", "tüm cihazlar ya da seçilenler");
+      // "Tüm cihazlar": kimlik listesi değil bayrak (all_devices, göç 065) — sonradan eklenen cihazlar da kapsanır.
+      const allDevices = new qx.ui.form.CheckBox("Tüm cihazlar (ileride eklenecekler dahil)").set({
+        value: rule ? !!rule.all_devices : true,
+        toolTipText: "İşaretliyse kural kayıtlı bütün bilgisayarları<br><b>ve ileride Ankamon'a eklenecek bilgisayarları da</b> kapsar;<br>" +
+          "yeni cihaz eklendiğinde kuralı düzenlemeniz gerekmez.<br>İşaretsizse yalnız aşağıda seçtiğiniz bilgisayarlar için bildirim gönderilir."
+      });
+      left.add(allDevices);
+      left.add(new qx.ui.basic.Label("Sonradan eklenen cihazlar da kendiliğinden kapsanır; seçmek için işareti kaldırın.").set({
+        textColor: "app-muted", rich: true, wrap: true, allowGrowX: true, marginLeft: 24
+      }));
       const deviceList = new ankamon.ui.homebackup.CheckColumn();
       left.add(deviceList, { flex: 1 });
+      const syncAll = () => deviceList.setEnabled(!allDevices.getValue());
+      allDevices.addListener("changeValue", syncAll);
+      syncAll();
       const right = ankamon.ui.StepBox.create(2, "Anomali türleri", "hiçbiri işaretli değilse tümü");
       const kindList = new ankamon.ui.homebackup.CheckColumn();
       right.add(kindList, { flex: 1 });
@@ -339,8 +397,13 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       ok.addListener("execute", async () => {
         const body = {
           name: name.getValue() || "", mode: mode.getSelection()[0].getModel(), interval_minutes: interval.getSelection()[0].getModel(),
-          max_per_hour: max.getValue(), enabled: enabled.getValue(), device_ids: deviceList.getChecked(), kinds: kindList.getChecked()
+          max_per_hour: max.getValue(), enabled: enabled.getValue(), all_devices: allDevices.getValue(),
+          device_ids: allDevices.getValue() ? [] : deviceList.getChecked(), kinds: kindList.getChecked()
         };
+        if (!body.all_devices && !body.device_ids.length) {
+          ankamon.ui.Dialog.alert("En az bir bilgisayar seçin ya da <b>Tüm cihazlar</b>ı işaretleyin.");
+          return;
+        }
         try {
           await (rule ? ankamon.io.Api.put(`/ntfy/rules/${rule.id}`, body) : ankamon.io.Api.post("/ntfy/rules", body));
           win.close();

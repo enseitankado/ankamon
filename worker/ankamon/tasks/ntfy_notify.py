@@ -29,6 +29,8 @@ Kural iki çalışma biçiminden birine bağlıdır (bkz. 038_ntfy_rule_modes.sq
   live    (Anomali başlayınca): süren yeni anomali görülünce; aynı cihaz + tür için tekrar sınırı seçilir.
   summary (Düzenli özet):       seçilen aralıkta süren anomalilerin cihaz ve tür başına sayısı.
 Saatlik üst sınır (max_per_hour) her kuralda geçerlidir: dolunca canlı bildirimler bekler, gürültü telefona taşmaz.
+Cihaz kapsamı: all_devices (göç 065) = bütün cihazlar, sonradan eklenenler dahil; değilse device_ids listesi.
+Başlık/metin tasks/ntfy_anomaly_text.py'de üretilir (cihaz, konum, ölçüm, açıklama, öneri, bakılacak yer).
 """
 
 from __future__ import annotations
@@ -40,6 +42,7 @@ import logging
 import time
 
 from ..executor import ntfy
+from . import ntfy_anomaly_text as text
 
 log = logging.getLogger(__name__)
 
@@ -94,20 +97,18 @@ def _where(rule) -> tuple[str, list]:
     if rule["kinds"]:
         sql += " AND a.kind = ANY(%s)"
         args.append(rule["kinds"])
-    if rule["device_ids"]:
+    if not rule.get("all_devices"):
+        # Göç 065 öncesi boş liste "tümü" idi; göç bunları all_devices'a çevirdi. Artık boş liste + bayraksız = hiçbiri.
         sql += " AND a.device_id = ANY(%s)"
-        args.append(rule["device_ids"])
+        args.append(rule["device_ids"] or [])
     return sql, args
 
 
-def _name(a) -> str:
-    return a["device"] or a["host"]
-
-
-def _live(conn, rule, cfg, labels, title_prefix) -> None:
+def _live(conn, rule, cfg, labels, title_prefix, explain) -> None:
     where, args = _where(rule)
     rows = conn.execute(
-        f"""SELECT a.id, a.kind, a.host, a.device_id, COALESCE(NULLIF(b.label, ''), NULLIF(a.device_name, '')) AS device, a.started_at
+        f"""SELECT a.id, a.kind, a.host, a.device_id, NULLIF(a.device_name, '') AS device_name, a.started_at, a.detail,
+                   NULLIF(b.label, '') AS label, b.hostname, host(b.ip) AS ip, b.location
             FROM anomalies a LEFT JOIN devices b ON b.id = a.device_id
             WHERE a.ended_at IS NULL {where}
               AND NOT EXISTS (SELECT 1 FROM ntfy_sent s WHERE s.rule_id = %s AND s.anomaly_id = a.id)
@@ -122,9 +123,8 @@ def _live(conn, rule, cfg, labels, title_prefix) -> None:
             continue
         if room <= 0:
             return
-        label = labels.get(a["kind"], a["kind"])
-        ok = ntfy.send_logged(conn, cfg, rule["id"], rule["name"], f"{title_prefix}{label}",
-                              f"{_name(a)}: {label} ({a['started_at']:%d.%m.%Y %H:%M} başladı)", a["device_id"], a["kind"])
+        title, body = text.live_message(a, labels, explain, title_prefix, rule["name"])
+        ok = ntfy.send_logged(conn, cfg, rule["id"], rule["name"], title, body, a["device_id"], a["kind"])
         if ok:
             room -= 1
             conn.execute("INSERT INTO ntfy_sent VALUES (%s, %s) ON CONFLICT DO NOTHING", (rule["id"], a["id"]))
@@ -132,19 +132,21 @@ def _live(conn, rule, cfg, labels, title_prefix) -> None:
             return      # sunucuya ulaşılamıyor: bir sonraki tura kalır
 
 
-def _summary(conn, rule, cfg, labels, title_prefix) -> None:
+def _summary(conn, rule, cfg, labels, title_prefix, explain) -> None:
     if not _due(conn, rule):
         return
     where, args = _where(rule)
     rows = conn.execute(
-        f"""SELECT COALESCE(NULLIF(b.label, ''), NULLIF(a.device_name, ''), a.host) AS device, a.kind, count(*) AS n
+        f"""SELECT COALESCE(NULLIF(b.label, ''), NULLIF(a.device_name, ''), a.host) AS device, host(b.ip) AS ip, b.location,
+                   a.kind, count(*) AS n
             FROM anomalies a LEFT JOIN devices b ON b.id = a.device_id
             WHERE (a.ended_at IS NULL OR a.ended_at >= %s) {where}
-            GROUP BY 1, 2 ORDER BY 3 DESC""", (rule["last_run_at"], *args)).fetchall()
+            GROUP BY 1, 2, 3, 4 ORDER BY 5 DESC""", (rule["last_run_at"], *args)).fetchall()
+    since = rule["last_run_at"]
     conn.execute("UPDATE ntfy_rules SET last_run_at = now() WHERE id = %s", (rule["id"],))
     if rows and _room(conn, rule) > 0:
-        lines = [f"{r['device']}: {labels.get(r['kind'], r['kind'])} × {r['n']}" for r in rows[:30]]
-        ntfy.send_logged(conn, cfg, rule["id"], rule["name"], f"{title_prefix}Anomali özeti ({sum(r['n'] for r in rows)} kayıt)", "\n".join(lines))
+        title, body = text.summary_message(rows, labels, title_prefix, rule["name"], since)
+        ntfy.send_logged(conn, cfg, rule["id"], rule["name"], title, body)
 
 
 _HANDLERS = {"live": _live, "summary": _summary}
@@ -167,10 +169,11 @@ def run(conn) -> None:
     if not rules:
         return
     labels = _labels()
+    explain = {**text.ext_explanations(), **text.EXPLAIN}
     org = _org(conn)
     prefix = f"{org}: " if org else "Ankamon: "
     for rule in rules:
         try:
-            _HANDLERS[rule["mode"]](conn, rule, cfg, labels, prefix)
+            _HANDLERS[rule["mode"]](conn, rule, cfg, labels, prefix, explain)
         except Exception:  # noqa: BLE001 — bir kuralın hatası ötekileri durdurmasın
             log.exception("ntfy kuralı çalışmadı: %s", rule["name"])
