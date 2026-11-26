@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Ses kontrolü (kullanıcı isteği 2026-11-24; eski sound-mute / sound-unmute / sound-volume-down tek işlemde birleşti).
-# ISLEM: mute | unmute | set | down | limit | unlimit; DUZEY: yüzde (set/limit) ya da puan (down), 0-100.
+# ISLEM: mute | unmute | set | down | limit | unlimit | status (yalnız oku); DUZEY: yüzde (set/limit) ya da puan (down), 0-100.
 #
 # Oturum açık kullanıcıların ses sunucuları (ETAP/Pardus: PipeWire'ın pulse soketi /run/user/<uid>/pulse/native). Root
 # bunlara PULSE_SERVER ile bağlanır (bkz. worker executor/cast.py). Sistem kullanıcıları (uid < 1000, ör. giriş ekranının
@@ -58,6 +58,32 @@ ses_alsa() {    # amixer sset Master değerleri ($@), oturum yokken
 ses_degistir() { # $1 pactl alt komutu, $2 pactl değeri, $3… amixer değerleri
     pa_cmd=$1; pa_val=$2; shift 2
     ses_pulse "$pa_cmd" "$pa_val" || ses_alsa "$@" || { echo "Bu cihazda değiştirilebilecek ses çıkışı bulunamadı." >&2; exit 1; }
+}
+
+ses_durum() {    # yalnız okur (ISLEM=status): oturum ses sunucuları, yoksa ALSA ana kanalı
+    bulundu=0
+    for p in /run/user/*/pulse/native; do
+        [ -S "$p" ] || continue
+        command -v pactl >/dev/null 2>&1 || break
+        uid=${p#/run/user/}; uid=${uid%%/*}
+        ad=$(id -nu "$uid" 2>/dev/null || echo "$uid")
+        [ "$uid" -ge 1000 ] 2>/dev/null || ad="$ad (giriş ekranı)"
+        s=$(PULSE_SERVER="unix:$p" timeout 5 pactl get-default-sink 2>/dev/null)
+        case "$s" in ''|auto_null) echo "$ad: ses çıkışı yok (ekran kapalı olabilir)."; continue ;; esac
+        m=$(PULSE_SERVER="unix:$p" timeout 5 pactl get-sink-mute "$s" 2>/dev/null | awk '{print $2}')
+        v=$(PULSE_SERVER="unix:$p" timeout 5 pactl get-sink-volume "$s" 2>/dev/null | grep -o '[0-9]*%' | head -n 1 | tr -d %)
+        echo "$ad: ses düzeyi %${v:-?}$([ "$m" = yes ] && echo ' — sessiz (kapalı)')"
+        bulundu=1
+    done
+    if [ "$bulundu" = 0 ] && command -v amixer >/dev/null 2>&1; then
+        for c in /proc/asound/card[0-9]*; do
+            [ -d "$c" ] || continue
+            n=${c##*card}
+            echo "Ses kartı $n ($(cat "$c/id" 2>/dev/null)): ana kanal $(amixer -c "$n" sget Master 2>/dev/null | grep -o '\[[0-9]*%\]\|\[on\]\|\[off\]' | head -n 2 | tr -d '[]' | sed 's/^off$/kapalı/; s/^on$/açık/' | xargs)"
+            bulundu=1
+        done
+    fi
+    [ "$bulundu" = 1 ] || echo "Okunabilecek ses çıkışı bulunamadı."
 }
 
 # Etkin sınır (yüzde) ya da boş.
@@ -189,7 +215,8 @@ case "${ISLEM:-}" in
         n=$(duzey_al) || exit 2
         sinir_kur "$n" ;;
     unlimit) sinir_kaldir ;;
-    *) echo "Geçersiz işlem: '${ISLEM:-}' (mute, unmute, set, down, limit, unlimit)." >&2; exit 2 ;;
+    status) ses_durum ;;
+    *) echo "Geçersiz işlem: '${ISLEM:-}' (mute, unmute, set, down, limit, unlimit, status)." >&2; exit 2 ;;
 esac
 
 L=$(sinir_oku)

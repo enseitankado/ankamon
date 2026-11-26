@@ -124,6 +124,42 @@ def known_ips(conn, network_id: int) -> list[str]:
         (network_id,)).fetchall()]
 
 
+# Başka ağdaki kaydın "hâlâ orada" sayıldığı süre: bu süre içinde kendi ağında görülmüş çevrim içi cihaz o ağda kalır
+# (aynı MAC aynı anda iki ağda: iki VLAN'a bacaklı yönlendirici, sunucunun kendisi); daha eskiyse cihaz taşınmıştır.
+MOVE_AFTER_MINUTES = 15
+
+
+def _adopt_moved(conn, net: dict, found: dict[str, str], existing: dict[str, dict]) -> int:
+    """Bir MAC adresi = tek varlık (göç 068, kullanıcı isteği 2026-11-26). Bu ağda bulunan ama kaydı BAŞKA ağda olan
+    cihaz: o ağda yakın zamanda görülmediyse (kablo/DHCP ile ağ değiştirdi) satır bu ağa taşınır — yeni satır açılmaz,
+    adı/grubu/notu korunur; o ağda hâlâ görülüyorsa (aynı anda iki ağda) dokunulmaz ve bu ağın listesinden çıkarılır.
+    `existing` ve `found` yerinde güncellenir; taşınan cihaz sayısını döner."""
+    foreign = [mac for mac in found if mac not in existing]
+    if not foreign:
+        return 0
+    rows = conn.execute(
+        "SELECT d.id, d.mac::text AS mac, host(d.ip) AS ip, d.online, d.misses, d.source, d.hostname, d.type_auto,"
+        " d.network_id, n.cidr::text AS cidr,"
+        " (d.online AND d.last_seen_at > now() - make_interval(mins => %s)) AS present"
+        " FROM net_devices d JOIN net_networks n ON n.id = d.network_id WHERE d.mac = ANY(%s::macaddr[])",
+        (MOVE_AFTER_MINUTES, foreign)).fetchall()
+    moved = 0
+    for r in rows:
+        mac = r["mac"]
+        if r["present"]:
+            found.pop(mac, None)   # aynı anda iki ağda: kayıt ilk ağında kalır
+            continue
+        ip = found[mac]
+        conn.execute(
+            "UPDATE net_devices SET network_id = %s, ip = %s, online = true, misses = 0, last_seen_at = now(),"
+            " state_changed_at = now() WHERE id = %s", (net["id"], ip, r["id"]))
+        activity.record(conn, f"Ağ: {mac} {r['hostname'] or ''} {r['cidr']} ağından {net['cidr']} ağına geçti ({r['ip'] or '?'} → {ip})"
+                        .replace("  ", " "))
+        existing[mac] = {**r, "ip": ip, "online": True, "misses": 0}
+        moved += 1
+    return moved
+
+
 def apply_sweep(conn, net: dict, found: dict[str, str]) -> int:
     """Tek ağın varlık taraması sonucunu işler. {mac: ip}. Değişen (yeni/durum/IP/ad) cihaz sayısını döner."""
     devices = _devices(conn)
@@ -134,6 +170,7 @@ def apply_sweep(conn, net: dict, found: dict[str, str]) -> int:
     found = dict(found)
     found.update(self_macs)
     first_scan = not existing
+    changes = _adopt_moved(conn, net, found, existing)
 
     new = [mac for mac in found if mac not in existing]
     # Yeni cihazların adları paralel çözülür (ilk taramada yüzlerce cihaz olabilir; her biri ≤3 sn).
@@ -143,7 +180,6 @@ def apply_sweep(conn, net: dict, found: dict[str, str]) -> int:
             for mac, name in zip(new, pool.map(lambda m: probe.reverse_dns(found[m]), new)):
                 names[mac] = name
 
-    changes = 0
     for mac in new:
         ip = found[mac]
         device = devices.get(mac)
@@ -155,7 +191,7 @@ def apply_sweep(conn, net: dict, found: dict[str, str]) -> int:
             """INSERT INTO net_devices (network_id, mac, ip, hostname, vendor, type_auto, model_auto, source,
                    online, first_seen_at, last_seen_at, state_changed_at)
                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, true, now(), now(), now())
-               ON CONFLICT (network_id, mac) DO NOTHING""",
+               ON CONFLICT (mac) DO NOTHING""",
             (net["id"], mac, ip, hostname, vendor, kind, device["model"] if device else "",
              "self" if mac in self_macs else "scan"),
         )

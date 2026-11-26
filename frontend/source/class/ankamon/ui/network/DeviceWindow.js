@@ -36,6 +36,7 @@
  *  - Cihaz: cihaz Cihazlar'da kayıtlıysa cihaza özel düzenlenebilir alanlar (kablosuz MAC, konum, sensör portu…;
  *    devices.manage). Alanlar ui.DeviceOps.deviceForm'dan gelir — cihaza eklenen yeni alan burada kendiliğinden görünür.
  *  - Portlar ve paylaşımlar: açık portlar/servisler ve ağ paylaşımları (varsa)
+ *  - Eklenti sekmeleri (ankamon.ext.Extensions.addAssetDetailsTab — ör. Envanter eklentisinin "Envanter" sekmesi)
  * Kaydet yalnız değişen kaydı (cihaz ve/veya cihaz) yazar.
  */
 qx.Class.define("ankamon.ui.network.DeviceWindow", {
@@ -238,6 +239,19 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         page.add(new qx.ui.container.Scroll(body), { flex: 1 });
         tabs.add(page);
       }
+      // Eklenti sekmeleri (ör. Envanter: cihaz kartı ilişkisi ve tesis envanter konumu — bkz. Extensions.addAssetDetailsTab).
+      ankamon.ext.Extensions.assetDetailsTabs().forEach(spec => {
+        try {
+          const content = spec.create({ asset, device, user, win });
+          if (content) {
+            const page = this.__page(spec.label);
+            page.add(content, { flex: 1 });
+            tabs.add(page);
+          }
+        } catch (e) {
+          qx.log.Logger.error(this, `Eklenti sekmesi kurulamadı (${spec.key}): ${e}`);
+        }
+      });
       if (!asset) {
         win.add(new qx.ui.basic.Label("Bu cihaz ağ taramasında henüz görülmedi; yalnız cihaz kaydı gösteriliyor.")
           .set({ textColor: "app-muted", rich: true, wrap: true, padding: [0, 0, 4, 0] }));

@@ -87,10 +87,11 @@ qx.Class.define("ankamon.page.Devices", {
       { id: "wifi", label: "Wi-Fi", width: 110 },
       // Cihaz yerel ağa kablolu kartıyla bağlı mı (internet değil) — bkz. Devices.cableText.
       { id: "cable", label: "Kablo", hint: "Yerel ağa kablolu ağ kartıyla bağlı mı", width: 100 },
-      // Ses durumu (kullanıcı isteği 2026-11-23; göç 059, worker executor/soundstate.py — oturum yoklamasında okunur):
-      // Kısa değer "🔊 65%", sessizde "🔇", ses sınırı varsa " ≤50" eki (göç 060; kullanıcı isteği 2026-11-26), ayrıntı hücre
-      // ipucunda; bilinmiyorsa boş (ipucu nedenini yazar). Bkz. Devices.soundText, ui.devices.SoundControl.tip.
-      { id: "sound", label: "Ses", hint: "Bilgisayarın sesi: 🔊 düzey, 🔇 sessiz, ≤50 = Yönet ▸ Ses kontrolü ▸ Sesi sınırla ile "
+      // Ses durumu (kullanıcı isteği 2026-11-23; göç 059/069, worker executor/soundstate.py): düzey sürekli yoklanmaz — her ses
+      // işleminden sonra ve "Ses durumunu oku" ile okunur (kullanıcı isteği 2026-11-26). Kısa değer "%65", sessizde "Sessiz", ses
+      // sınırı varsa " ≤50" eki (göç 060), ayrıntı ve okunma anı hücre ipucunda; bilinmiyorsa boş (ipucu nedenini yazar).
+      // Bkz. Devices.soundText, ui.devices.SoundControl.tip.
+      { id: "sound", label: "Ses", hint: "Bilgisayarın sesi: %65 = düzey, Sessiz = ses kapalı, ≤50 = Yönet ▸ Ses kontrolü ▸ Sesi sınırla ile "
         + "konan en yüksek düzey (ayrıntı hücre ipucunda)", width: 110, choices: true },
       // Donanım bilgisi (bkz. worker/ankamon/executor/hwfacts.py): cihaz ilk kez tanınırken (MAC
       // öğrenilirken) bir kez SSH ile toplanır; satır sağ menüsündeki "Bilgi kartı" bunu canlı
@@ -359,9 +360,9 @@ qx.Class.define("ankamon.page.Devices", {
     },
 
     /**
-     * "Ses" sütunu (kullanıcı isteği 2026-11-23): oturum açık kullanıcının (oturum yoksa giriş ekranının — 2026-11-26) ses
-     * sunucusunda varsayılan çıkış sessizdeyse "🔇", değilse "🔊 45%"; ses sınırı varsa " ≤70" eki (2026-11-24/26). Kaynak oturum yoklaması (30 sn — göç
-     * 059/060, worker executor/soundstate.py); bkz. ui.devices.SoundControl.text.
+     * "Ses" sütunu (kullanıcı isteği 2026-11-23): son okunan ses durumu — sessizse "Sessiz", değilse "%45"; ses sınırı varsa
+     * " ≤70" eki. Düzey sürekli yoklanmaz (2026-11-26: Ses kontrolü işleminden sonra / Ses durumunu oku — göç 069), sınır oturum
+     * yoklamasından (göç 060, worker executor/soundstate.py); bkz. ui.devices.SoundControl.text.
      */
     soundText(device) {
       return ankamon.ui.devices.SoundControl.text(device);

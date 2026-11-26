@@ -109,9 +109,9 @@ qx.Class.define("ankamon.page.Network", {
       // page.Devices.manageableText (cihaz kaydı + SSH ile root girişi biliniyor; anlık SSH kopukluğu Hayır yapmaz).
       // Cihaz kaydı olmayan varlık (yazıcı, kamera…) Hayır. Cihaz kayıtları okunamıyorsa (yetki yok) boş.
       { id: "manageable", label: "Yönetilebilir", width: 105, choices: true, hint: ankamon.page.Devices.MANAGEABLE_HINT },
-      // Ses (kullanıcı isteği 2026-11-26): Akıllı Tahtalar'daki Ses sütunuyla aynı kısa değer ("🔊 65%", "🔇", " ≤50") —
+      // Ses (kullanıcı isteği 2026-11-26): Akıllı Tahtalar'daki Ses sütunuyla aynı kısa değer ("%65", "Sessiz", " ≤50") —
       // tek kaynak ui.devices.SoundControl.text/tip; yalnız cihaz kaydı olan satırlarda, diğerlerinde boş.
-      { id: "sound", label: "Ses", hint: "Yönetilebilir cihazın sesi: 🔊 düzey, 🔇 sessiz, ≤50 = ses sınırı (ayrıntı hücre ipucunda)",
+      { id: "sound", label: "Ses", hint: "Yönetilebilir cihazın son okunan sesi: %65 = düzey, Sessiz = ses kapalı, ≤50 = ses sınırı (ayrıntı ve okunma anı hücre ipucunda)",
         width: 90, choices: true },
       { id: "name", label: "Takma ad / Ad", width: 200 },
       // IP/maske (ör. 10.255.187.23/24) ve sunucunun o ağa bağlı olduğu arabirim — kullanıcı isteği 2026-11-09.
@@ -143,7 +143,9 @@ qx.Class.define("ankamon.page.Network", {
       { id: "sensors", label: "Sensörler", hint: "Sensör verisi geliyor mu (son 24 saat)", width: 90, choices: true },
       // Fiziksel konum (kullanıcı isteği 2026-11-13): Tesis Envanteri kodu il.ilçe.tesis.bina.kat.salon ya da serbest metin
       // (bkz. ui.network.PhysicalLocation, göç 054). Sona eklendi: servis/paylaşım alt satırları sabit sütun sırası kullanır.
-      { id: "location", label: ankamon.ui.network.PhysicalLocation.LABEL, hint: ankamon.ui.network.PhysicalLocation.HINT, width: 150, choices: true }
+      { id: "location", label: ankamon.ui.network.PhysicalLocation.LABEL, hint: ankamon.ui.network.PhysicalLocation.HINT, width: 150, choices: true },
+      // Gruplar (kullanıcı isteği 2026-11-26): varlığın üye olduğu varlık grupları, virgülle. Sona eklendi (alt satırlar sabit sıra).
+      { id: "groups", label: "Gruplar", hint: "Varlığın üye olduğu varlık grupları", width: 180 }
       // Ayrı "Takma ad" (MAC kaydı) sütunu yok (kullanıcı isteği, 2026-10-19: "Takma ad / Ad" ile yineleniyordu);
       // MAC ↔ takma ad kaydı "Takma ad / Ad"ın kendisini besler — bkz. ui.network.Ops.deviceName (known_alias).
     ];
@@ -435,6 +437,12 @@ qx.Class.define("ankamon.page.Network", {
       if (this.__groupId && !this.__currentGroup()) {
         this.setGroup(0); // grup silinmiş (başka oturumda): Tüm Varlıklar
       }
+      // Grup oluştur/üye ekle-çıkar/ad değiştir sonrası "Gruplar" hücreleri tam tazelemeyi beklemeden güncellensin.
+      if (this.__rows) {
+        const col = 3 + this.__columns.findIndex(c => c.id === "groups") - 1;
+        this.__rows.forEach(r => { r.cells[col] = this.__groupsText(r.device.id); });
+        this.__apply();
+      }
       return this.__groups;
     },
 
@@ -456,6 +464,12 @@ qx.Class.define("ankamon.page.Network", {
         "<i>A-Blok Bilgisayarlar</i> vb.): satırların başındaki kutuları işaretleyip araç çubuğundaki " +
         "<b>Grup oluştur</b> düğmesiyle ya da sağ menüdeki <b>Gruba ekle ▸ Yeni grup…</b> ile. Her grup sol menüde kendi listesi, ekranları, oturumları ve sensörleriyle görünür.",
       "Varlık grupları");
+    },
+
+    /** "Gruplar" hücresi (kullanıcı isteği 2026-11-26): varlığın üye olduğu grupların adları, ada göre sıralı, virgülle. */
+    __groupsText(id) {
+      return this.__groups.filter(g => g.members.includes(id)).map(g => g.name)
+        .sort((a, b) => a.localeCompare(b, "tr")).join(", ");
     },
 
     __currentGroup() {
@@ -534,7 +548,8 @@ qx.Class.define("ankamon.page.Network", {
           d.notes || "",
           normNum(d), flowText(d),
           d.sensors_at ? "Var" : "Yok",
-          d.location || ""
+          d.location || "",
+          this.__groupsText(d.id)
         ]
       }));
       this.__apply();
@@ -931,7 +946,8 @@ qx.Class.define("ankamon.page.Network", {
       add(ICON.info, "Cihaz ayrıntıları", () => this.__showDetails(device));
       menu.add(new qx.ui.menu.Separator());
       if (device.services.length || (device.shares && device.shares.length)) {
-        add("▾", this.__expanded.has(device.id) ? "Ayrıntıları gizle" : "Ayrıntıları göster", () => this.__toggle(device.id));
+        // "Ağ servislerini göster/gizle" (kullanıcı isteği 2026-11-26; eski adı "Ayrıntıları göster"): açık port ve paylaşım alt satırları.
+        add("▾", this.__expanded.has(device.id) ? "Ağ servislerini gizle" : "Ağ servislerini göster", () => this.__toggle(device.id));
       }
       // NetBIOS/SMB portu açıksa ağ paylaşımlarını tara (ayrı kanal).
       const smb = device.services.some(s => [139, 445].includes(s.port));

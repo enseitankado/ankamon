@@ -69,6 +69,7 @@ qx.Class.define("ankamon.ext.Extensions", {
     __maintenanceTabs: [],  // eklentilerin Bakım sekmeleri (bkz. addMaintenanceTab)
     __pages: [],            // eklentilerin sol menü sayfaları (bkz. addPage)
     __wifiTrustedActions: [], // eklentilerin Wi-Fi Monitör güvenilir listesi düğmeleri (bkz. addWifiTrustedAction)
+    __assetDetailsTabs: [], // eklentilerin Cihaz ayrıntıları sekmeleri (bkz. addAssetDetailsTab)
     __deviceMenus: [],       // eklentilerin Cihazlar sağ menüsü maddeleri (bkz. addDeviceMenu)
     __diskUsageTabs: [],    // eklentilerin Disk kullanımı sekme tanımı üreticileri (bkz. addDiskUsageTab)
     __settingsTabs: {},     // {eklenti-adı: [{key, label, create}]} Sistem ▸ Eklentiler ek sekmeleri (bkz. addSettingsTab)
@@ -190,6 +191,21 @@ qx.Class.define("ankamon.ext.Extensions", {
      */
     addWifiTrustedAction(spec) {
       this.__wifiTrustedActions.push(spec);
+    },
+
+    /**
+     * Cihaz ayrıntıları penceresine (ui.network.DeviceWindow — Varlıklar, varlık grupları, Akıllı Tahtalar) sekme ekler
+     * (kullanıcı isteği 2026-11-26: Envanter eklentisinin cihaz kartı ilişkisi): {key, label, create({asset, device, user,
+     * win}) → qx widget | null}. asset ağ envanteri satırı (yoksa null), device cihaz kaydı (yoksa null). null dönen sekme
+     * eklenmez; hata veren eklenti atlanır. init() içinde yalnız eklenti etkin ve kullanıcı yetkiliyse çağrılmalı.
+     */
+    addAssetDetailsTab(spec) {
+      this.__assetDetailsTabs.push(spec);
+    },
+
+    /** @return {Array} eklentilerin Cihaz ayrıntıları sekmeleri (bkz. addAssetDetailsTab). */
+    assetDetailsTabs() {
+      return this.__assetDetailsTabs;
     },
 
     /** @return {Array} eklentilerin güvenilir listesi düğmeleri (bkz. addWifiTrustedAction). */

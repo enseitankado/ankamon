@@ -38,7 +38,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .. import activity, db
-from ..executor import (accounts, backup, device_password, cast, diagnose, display, home_restore, hwfacts, screenlock, session_probe,
+from ..executor import (accounts, backup, device_password, cast, diagnose, display, home_restore, hwfacts, screenlock, session_probe, soundstate,
                         target_steps, tools, whoami, wol)
 from ..anomaly import scan as anomaly_scan_mod
 from ..executor.jobs import _action_dir, _device_access, _claim, _targets, _write_one, _write_results
@@ -316,6 +316,10 @@ def _run_job(job) -> None:
                     # Wi-Fi aç/kapat: grid'in "Wi-Fi" sütunu ve Bilgi kartı yeni durumu hemen göstersin.
                     if action in hwfacts.WIFI_ACTIONS and result["status"] == "ok":
                         hwfacts.mark_wifi_radio(wconn, t["device_id"], hwfacts.WIFI_ACTIONS[action])
+                    # Ses kontrolü (her işlem ve "Ses durumunu oku"): ses durumu yalnız bu anda okunur — sürekli yoklanmaz
+                    # (kullanıcı isteği 2026-11-26; bkz. executor/soundstate.py, göç 069).
+                    if action == "sound-control" and result["status"] in ("ok", "failed"):
+                        soundstate.store(wconn, t["device_id"], soundstate.read(t, user, password))
                     # Kullanıcı ekle/sil: "Oturum aç"/"Yedekle"/"Kullanıcı sil" listeleri güncel hesapları
                     # göstersin (kısmi başarıda da — bazı hesaplar silinmiş olabilir).
                     if action in ("user-add", "user-delete"):

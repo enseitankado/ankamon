@@ -1,6 +1,6 @@
 {
   "title": "Ses kontrolü",
-  "description": "Bilgisayarın sesini kapatır/açar, düzeyini ayarlar ya da en yüksek ses sınırı koyar. Oturum açık kullanıcı varsa onun ses sunucusunda (PipeWire/PulseAudio) varsayılan çıkış değişir, yoksa ses kartının ana kanalı (ALSA Master). Sınır cihazda kalıcı bir bekçiyle (systemd) korunur: kullanıcı sesi sınırın üstüne çıkarırsa hemen geri çekilir; yeniden başlatmada da sürer. Sağ menü: Yönet ▸ Ses kontrolü.",
+  "description": "Bilgisayarın sesini kapatır/açar, düzeyini ayarlar ya da en yüksek ses sınırı koyar. Oturum açık kullanıcı varsa onun ses sunucusunda (PipeWire/PulseAudio) varsayılan çıkış değişir, yoksa ses kartının ana kanalı (ALSA Master). Sınır cihazda kalıcı bir bekçiyle (systemd) korunur: kullanıcı sesi sınırın üstüne çıkarırsa hemen geri çekilir; yeniden başlatmada da sürer. Ses durumu sürekli yoklanmaz: her işlemden sonra ve \"Ses durumunu oku\" ile okunur. Sağ menü: Yönet ▸ Ses kontrolü.",
   "category": "Ses",
   "feature": "devices.sound",
   "confirm": false,
@@ -18,7 +18,8 @@
         { "value": "set", "label": "Ses düzeyini ayarla (%)" },
         { "value": "down", "label": "Sesi kıs (puan)" },
         { "value": "limit", "label": "Ses sınırı koy (en yüksek %)" },
-        { "value": "unlimit", "label": "Ses sınırını kaldır" }
+        { "value": "unlimit", "label": "Ses sınırını kaldır" },
+        { "value": "status", "label": "Ses durumunu oku (değiştirmez)" }
       ]
     },
     {

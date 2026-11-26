@@ -55,10 +55,11 @@ set -- $(ps -eo args= | awk -v vt="vt${vt#tty}" '
     for (i = 2; i <= NF; i++) { if ($i ~ /^:[0-9]+$/) d = $i; if ($i == "-auth") a = $(i + 1); if ($i == vt) m = 1 }
     if (m && d != "") { print d, a; exit } }')
 [ -n "$1" ] && echo "M $(DISPLAY="$1" XAUTHORITY="$2" xset q 2>/dev/null | awk '/Monitor is/ { print $3 }')"
-""" + netif.SCRIPT + autoshutdown.SCRIPT + screenlock.SCRIPT + inputlock.SCRIPT + soundstate.SCRIPT
+""" + netif.SCRIPT + autoshutdown.SCRIPT + screenlock.SCRIPT + inputlock.SCRIPT + soundstate.LIMIT_SCRIPT
 # Aynı SSH turunda: ağ arabirimleri (NI/ND/NM/NW/NR satırları, bkz. executor/netif.py), TiHA otomatik
 # kapatma geri sayımı (SD satırı, bkz. executor/autoshutdown.py) — Ekranlar önizlemesinin alt barı için —
-# Ankamon ekran kilidi (L satırı, bkz. executor/screenlock.py) ve ses durumu (A satırı, bkz. executor/soundstate.py).
+# Ankamon ekran kilidi (L satırı, bkz. executor/screenlock.py) ve ses SINIRI (AL satırı, bkz. executor/soundstate.py — ses
+# düzeyi burada okunmaz: kullanıcı isteği 2026-11-26, yalnız istenince).
 
 _SSH_OPTS = [
     "-T",
@@ -121,18 +122,17 @@ def probe(device: dict, user: str, password: str, timeout: int = 8) -> dict:
 
 
 def store_extras(conn, device_id: int, res: dict) -> None:
-    """Ağ arabirimleri, otomatik kapatma, ekran kilidi ve ses durumunu (düzey, sessiz, sınır) yazar (bkz. göç 026, 035, 059, 060; None =
+    """Ağ arabirimleri, otomatik kapatma, ekran kilidi ve ses sınırını yazar (ses düzeyi/sessiz burada değil — soundstate.store) (bkz. göç 026, 035, 059, 060; None =
     bilinmiyor/yok). Wi-Fi kartının kalıcı MAC'i okunduysa Cihazlar ▸ Kablosuz MAC'e (devices.wifi_mac, göç 043)
     de yazılır — donanımdan okunan değer elle girileni günceller; kart okunamadıysa eski değer kalır."""
     sound = res.get("sound") or {}
     conn.execute(
         "UPDATE devices SET netifs = %s::jsonb, autoshutdown = %s::jsonb, screen_locked = %s, input_locks = %s,"
-        " wifi_mac = COALESCE(%s::macaddr, wifi_mac), sound_muted = %s, sound_volume = %s,"
-        " sound_limit = %s WHERE id = %s",
+        " wifi_mac = COALESCE(%s::macaddr, wifi_mac), sound_limit = %s WHERE id = %s",
         (json.dumps(res.get("netifs")) if res.get("netifs") else None,
          json.dumps(res.get("shutdown")) if res.get("shutdown") else None,
          bool(res.get("screen_locked")), res.get("input_locks") or [], netif.wifi_mac(res.get("netifs")),
-         sound.get("muted"), sound.get("volume"), sound.get("limit"), device_id))
+         sound.get("limit"), device_id))
 
 
 def store_screen_lock(conn, device_id: int, locked: bool) -> None:

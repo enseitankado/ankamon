@@ -26,7 +26,10 @@
 """Cihazın ses durumu (kullanıcı isteği 2026-11-23): oturum açık kullanıcının ses sunucusunda varsayılan çıkış
 sessizde mi, düzeyi kaç (%). Akıllı Tahtalar ▸ "Ses" sütunu ve Ekranlar kutucuğundaki sessiz hoparlör simgesi.
 
-Oturum yoklamasının (executor/session_probe.py, 30 sn) aynı SSH turunda okunur — ek bağlantı açılmaz. ETAP/Pardus'ta
+Ses DÜZEYİ ve sessiz bilgisi sürekli yoklanmaz (kullanıcı isteği 2026-11-26: 30 sn'de bir kullanıcının oturumundaki
+ses sunucusuna bağlanılmasın) — yalnız istenince okunur: Yönet ▸ Ses kontrolü işlemi bitince (her işlemden sonra) ve
+"Ses durumunu oku" (ISLEM=status) ile; okunma anı devices.sound_checked_at (göç 069). Cihazdaki dosyadan okunan SINIR
+("AL", oturuma dokunmaz) oturum yoklamasının (executor/session_probe.py, 30 sn) aynı SSH turunda kalır. ETAP/Pardus'ta
 ses sunucusu kullanıcının oturumunda çalışır (pipewire-pulse, /run/user/<uid>/pulse/native); root, PULSE_SERVER ile o
 sokete bağlanıp pactl ile okur (bkz. executor/cast.py — sesli yansıtma da aynı yolla düzey değiştirir). Seat0'daki
 kullanıcı oturumu seçilir (etkin olan önce; dm-tool lock ile kilitliyken pasif oturum). Kullanıcı oturumu yoksa giriş
@@ -42,8 +45,12 @@ Ses sınırı (kullanıcı isteği 2026-11-24, göç 060): sound-control "limit"
 
 from __future__ import annotations
 
-# "A <yes|no> <düzey>" satırı. if/fi ile biter: koşul tutmazsa da betik 0 koduyla sürer (bkz. screenlock.SCRIPT).
-SCRIPT = r"""
+import os
+import subprocess
+
+# "A <yes|no> <düzey>" satırı (yalnız istenince — bkz. read). if/fi ile biter: koşul tutmazsa da betik 0 koduyla sürer
+# (bkz. screenlock.SCRIPT).
+LEVEL_SCRIPT = r"""
 snd_uid=
 snd_gr=
 for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '$4 == "seat0" {print $1}'); do
@@ -61,6 +68,10 @@ if [ -n "$snd_uid" ] && [ -S "/run/user/$snd_uid/pulse/native" ] && command -v p
     echo "A $(PULSE_SERVER="unix:/run/user/$snd_uid/pulse/native" timeout 3 pactl get-sink-mute "$snd_s" 2>/dev/null | awk '{print $2}') $(PULSE_SERVER="unix:/run/user/$snd_uid/pulse/native" timeout 3 pactl get-sink-volume "$snd_s" 2>/dev/null | grep -o '[0-9]*%' | head -n 1 | tr -d %)" ;;
   esac
 fi
+"""
+
+# "AL <yüzde>" satırı: cihazdaki sınır dosyası — oturum yoklamasında (session_probe, 30 sn) okunur.
+LIMIT_SCRIPT = r"""
 if [ -s /var/lib/ankamon-sound-limit/limit ] && [ -e /etc/systemd/system/ankamon-sound-limit.service ]; then
   echo "AL $(head -c 4 /var/lib/ankamon-sound-limit/limit)"
 fi
@@ -85,3 +96,27 @@ def parse(output: str) -> dict | None:
     if muted is None and volume is None and limit is None:
         return None
     return {"muted": muted, "volume": volume, "limit": limit}
+
+
+def read(device: dict, user: str, password: str, timeout: int = 15) -> dict | None:
+    """Ses durumunu SSH ile hemen okur (Ses kontrolü işleminden sonra / "Ses durumunu oku"); okunamazsa None."""
+    from .session_probe import _SSH_OPTS
+    if not device.get("ip"):
+        return None
+    cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, "-o", "ConnectTimeout=6", f"{user}@{device['ip']}", LEVEL_SCRIPT + LIMIT_SCRIPT]
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None
+    if proc.returncode != 0:
+        return None
+    return parse(proc.stdout.decode("utf-8", "replace")) or {"muted": None, "volume": None, "limit": None}
+
+
+def store(conn, device_id: int, sound: dict | None) -> None:
+    """Okunan ses durumunu yazar; okuma anı sound_checked_at (göç 069). sound None = okunamadı: eski değer silinir
+    (bilinmiyor), an yine yazılır — arayüz "okunamadı" der."""
+    sound = sound or {}
+    conn.execute("UPDATE devices SET sound_muted = %s, sound_volume = %s, sound_limit = %s, sound_checked_at = now()"
+                 " WHERE id = %s", (sound.get("muted"), sound.get("volume"), sound.get("limit"), device_id))

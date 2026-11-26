@@ -208,8 +208,9 @@ final class NetworkApi
         if ($networkId === 0 || Db::value('SELECT 1 FROM net_networks WHERE id = ?', [$networkId]) === null) {
             throw ApiError::badRequest('Cihazın ekleneceği ağ seçilmedi (IP adresi de bilinen bir ağa ait değil).');
         }
-        if (Db::value('SELECT 1 FROM net_devices WHERE network_id = ? AND mac = ?::macaddr', [$networkId, $mac]) !== null) {
-            throw ApiError::badRequest('Bu MAC adresiyle bu ağda zaten bir cihaz kayıtlı.');
+        // Bir MAC adresi = tek varlık (göç 068): başka ağda kayıtlı olsa da yeniden eklenmez.
+        if (Db::value('SELECT 1 FROM net_devices WHERE mac = ?::macaddr', [$mac]) !== null) {
+            throw ApiError::badRequest('Bu MAC adresiyle zaten bir varlık kayıtlı (Varlıklar listesinde MAC ile arayın).');
         }
         $fields += ['network_id' => $networkId, 'mac' => $mac, 'source' => 'manual'];
         $columns = array_keys($fields);
