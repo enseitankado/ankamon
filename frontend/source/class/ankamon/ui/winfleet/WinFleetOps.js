@@ -181,6 +181,29 @@ qx.Class.define("ankamon.ui.winfleet.WinFleetOps", {
       if (height !== null) {
         props.height = Math.max(1, Math.round(height));
       }
+      // Pencerenin kendi en küçük boyutu hücreden büyükse (çok sayıda pencere döşenince) pencereler üst üste binmesin:
+      // en küçük boyut hücreye geçici indirilir, özgün değer saklanır; pencere yeniden o boyuta ya da üstüne
+      // yerleştirilince (basamakla, yan yana vb.) geri verilir.
+      const saved = win.getUserData("winfleet.min");
+      const orig = saved || [win.getMinWidth(), win.getMinHeight()];
+      const fits = (props.width === undefined || orig[0] === null || props.width >= orig[0])
+        && (props.height === undefined || orig[1] === null || props.height >= orig[1]);
+      if (fits) {
+        if (saved) {
+          win.set({ minWidth: saved[0], minHeight: saved[1] });
+          win.setUserData("winfleet.min", null);
+        }
+      } else {
+        if (!saved) {
+          win.setUserData("winfleet.min", orig);
+        }
+        if (props.width !== undefined && orig[0] !== null && props.width < orig[0]) {
+          props.minWidth = props.width;
+        }
+        if (props.height !== undefined && orig[1] !== null && props.height < orig[1]) {
+          props.minHeight = props.height;
+        }
+      }
       win.set(props);
       win.moveTo(Math.round(left), Math.round(top));
     },
