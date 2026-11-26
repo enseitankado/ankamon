@@ -75,6 +75,7 @@ qx.Class.define("ankamon.ext.Extensions", {
     __settingsTabs: {},     // {eklenti-adı: [{key, label, create}]} Sistem ▸ Eklentiler ek sekmeleri (bkz. addSettingsTab)
     __readyCommandSources: [], // eklentilerin hazır komut kaynakları ({name, list}) (bkz. addReadyCommandSource)
     __context: null,        // start() bağlamı ({user, app}) — readyCommands'ın varsayılan kullanıcısı
+    __initializing: null,   // init()'i o an çalışan eklentinin adı (kancanın sahibi — bkz. addWifiTrustedAction)
 
     /**
      * Oturum açıldığında BİR KEZ, Shell oluşturulmadan ÖNCE (bkz. ankamon.Application): önce eklentilerin
@@ -98,9 +99,12 @@ qx.Class.define("ankamon.ext.Extensions", {
         .filter(name => /^ankamonext\.[A-Za-z0-9_]+\.Extension$/.test(name))
         .forEach(name => {
           try {
+            this.__initializing = name.split(".")[1];
             qx.Class.getByName(name).init(context);
           } catch (e) {
             qx.log.Logger.error(this, `Eklenti başlatılamadı: ${name}: ${e}`);
+          } finally {
+            this.__initializing = null;
           }
         });
     },
@@ -188,9 +192,12 @@ qx.Class.define("ankamon.ext.Extensions", {
      * Wi-Fi Monitör ▸ Güvenilir listesi penceresine düğme ekler (ui.devices.WifimonFixedDialog): {label, hint?, run(rows)}.
      * run, işaretli kayıtlarla çağrılır — [{id, kind, value, label, device_id, device_name}] (kind: bssid erişim noktası,
      * probe Wi-Fi cihazı) — ve Promise döndürebilir. İşaret yoksa düğme uyarır, run çağrılmaz.
+     * Kaydı yapan eklentinin adı spec.ext'e yazılır (verilmemişse): pencere açılırken eklenti hâlâ yüklü ve etkin mi diye
+     * GET /extensions/active'e sorar, değilse düğmeyi göstermez (kullanıcı isteği 2026-11-26: oturum içinde pasif yapılan
+     * Envanter'in "Envantere ekle" düğmesi kalıyordu).
      */
     addWifiTrustedAction(spec) {
-      this.__wifiTrustedActions.push(spec);
+      this.__wifiTrustedActions.push(Object.assign({ ext: this.__initializing }, spec));
     },
 
     /**

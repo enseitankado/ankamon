@@ -145,17 +145,20 @@ qx.Class.define("ankamon.page.Base", {
      * ile ayrılmış terimlerden oluşabilir, biri tutarsa satır kalır (VEYA). Tırnaklı terim ("Kapalı") tam
      * eşleşmedir (hazır listeden seçilenler böyle yazılır; "" = boş hücre), tırnaksız terim içerir-eşleşmesi.
      * @param value {var} hücre değeri @param text {String} süzgeç kutusunun metni
+     * @param choiceOf {Function?} sütun tanımındaki choiceOf (hücre → hazır listedeki kategori): tırnaklı terim kategoriyle
+     *   de eşleşir (kullanıcı isteği 2026-11-26: Wi-Fi Monitör'ün birleşik "Tür ve kanıt" sütunu — hücre uzun, liste kısa)
      */
-    filterMatch(value, text) {
+    filterMatch(value, text, choiceOf) {
       const query = String(text ?? "").trim();
       if (!query) {
         return true;
       }
       const cell = ankamon.page.Base.filterText(value);
+      const category = choiceOf ? ankamon.page.Base.filterText(choiceOf(value)) : null;
       return query.split("|").some(raw => {
         const term = ankamon.page.Base.__fold(raw.trim());
         if (term.length >= 2 && term.startsWith('"') && term.endsWith('"')) {
-          return cell === term.slice(1, -1);
+          return cell === term.slice(1, -1) || category === term.slice(1, -1);
         }
         return term !== "" && cell.includes(term);
       });
@@ -967,7 +970,7 @@ qx.Class.define("ankamon.page.Base", {
       let fields = null;
       const shown = () => {
         const active = fields ? columns.map((c, i) => ({ i: i + offset, text: (fields[c.id].getValue() || "").trim() })).filter(f => f.text) : [];
-        return active.length ? all.filter(row => active.every(f => B.filterMatch(row[f.i], f.text))) : all;
+        return active.length ? all.filter(row => active.every(f => B.filterMatch(row[f.i], f.text, columns[f.i - offset].choiceOf))) : all;
       };
       model.setData = function(rows, clearSorting) {
         all = rows || [];
@@ -983,7 +986,9 @@ qx.Class.define("ankamon.page.Base", {
       const B = ankamon.page.Base;
       const buttons = {};
       const allRows = () => (opts.rows && opts.rows()) || [];
-      const valuesOf = (rows, index) => rows.map(cells => cells[offset + index]);
+      // choiceOf (sütun tanımında, isteğe bağlı): hazır liste hücrenin kendisi yerine ondan türeyen kategoriyle (bkz. filterMatch).
+      const choiceValue = (index, value) => (columns[index].choiceOf ? columns[index].choiceOf(value) : value);
+      const valuesOf = (rows, index) => rows.map(cells => choiceValue(index, cells[offset + index]));
       // ▾ düğmeleri yalnız uygun sütunlarda: veri değiştikçe yeniden değerlendirilir (tek turda bir kez).
       let pending = false;
       const refreshButtons = () => {
@@ -1014,10 +1019,11 @@ qx.Class.define("ankamon.page.Base", {
         const others = columns.map((c, i) => ({ i, text: c === column ? "" : (fields[c.id].getValue() || "") }))
           .filter(f => f.text.trim());
         const counts = new Map();
-        allRows().filter(cells => others.every(f => B.filterMatch(cells[offset + f.i], f.text)))
+        allRows().filter(cells => others.every(f => B.filterMatch(cells[offset + f.i], f.text, columns[f.i].choiceOf)))
           .forEach(cells => {
-            const key = B.filterText(cells[offset + index]);
-            const entry = counts.get(key) || { label: String(cells[offset + index] ?? "").replace(/<[^>]*>/g, "").trim(), n: 0 };
+            const value = choiceValue(index, cells[offset + index]);
+            const key = B.filterText(value);
+            const entry = counts.get(key) || { label: String(value ?? "").replace(/<[^>]*>/g, "").trim(), n: 0 };
             entry.n++;
             counts.set(key, entry);
           });
