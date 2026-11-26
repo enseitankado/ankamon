@@ -25,7 +25,7 @@
 # kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
 
 #
-# Ayarlar ▸ Ağ arabirimleri: sunucunun ağ kartını kablo çıkarmadan ETKİN / PASİF yapma (kullanıcı isteği 2026-11-10).
+# Ayarlar ▸ Ağ (eski adı Ağ arabirimleri): sunucunun ağ kartını kablo çıkarmadan ETKİN / PASİF yapma (kullanıcı isteği 2026-11-10).
 #
 # Konteyner host ağında çalışır (network_mode: host) ve NET_ADMIN yetkisiyle (docker-compose.yml cap_add) host'un kartını
 # `ip link set dev <ad> up|down` ile açıp kapatır. PHP (nobody) bunu yapamaz; API isteği /run/ankamon/netif-ops/<kimlik>.req
@@ -51,6 +51,49 @@ valid() {
     [ -e "/sys/class/net/$1" ]
 }
 
+# Bilgisayar adı (Ayarlar ▸ Ağ; kullanıcı isteği 2026-11-26): isteğin 1. satırı "hostname", 2. satırı yeni ad. Konteynerin
+# kendi UTS ad alanı vardır (network_mode: host yalnız ağı paylaşır) — host'un adını buradan değiştiremeyiz. İstek host'taki
+# ankamon-hostctl yardımcısına (install.sh kurar; systemd ankamon-hostctl.path, $HOSTCTL/request varken tetiklenir) iletilir:
+# yardımcı adı doğrular, hostnamectl + /etc/hosts 127.0.1.1 + avahi-daemon yeniden başlatma uygular, sonucu $HOSTCTL/result'a,
+# host'un güncel adını $HOSTCTL/current'a yazar. Başarılıysa konteynerin adı da (SYS_ADMIN ile kendi UTS'si) değişir, TLS
+# sertifikası yeni adla (SAN <ad>.local — tls.sh) yeniden üretilir ve nginx yeniden yüklenir; CA aynı kaldığından CA'yı
+# kurmuş tarayıcılarda yeniden bir şey gerekmez.
+HOSTCTL=/data/hostctl
+HOSTNAME_RE='^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
+
+# Konteyner yeniden kurulmadan yeniden başlarsa Docker eski adı verir: host'un güncel adını (yardımcının dosyası) uygula.
+sync_container_hostname() {
+    cur=$(head -n 1 "$HOSTCTL/current" 2>/dev/null || true)
+    if echo "$cur" | grep -Eqi "$HOSTNAME_RE" && [ "$cur" != "$(hostname)" ]; then
+        hostname "$cur" && log "konteyner adı host'la eşlendi: $cur"
+    fi
+}
+
+set_hostname() {
+    name=$1
+    echo "$name" | grep -Eq "$HOSTNAME_RE" || { echo "hata: geçersiz ad"; return; }
+    [ -s "$HOSTCTL/current" ] || { echo "hata: sunucudaki ad değiştirme yardımcısı (ankamon-hostctl) kurulu değil — install.sh --update çalıştırın"; return; }
+    rm -f "$HOSTCTL/result"
+    printf '%s\n' "$name" > "$HOSTCTL/request.tmp" && mv "$HOSTCTL/request.tmp" "$HOSTCTL/request"
+    i=0
+    while [ ! -f "$HOSTCTL/result" ] && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done
+    if [ ! -f "$HOSTCTL/result" ]; then
+        rm -f "$HOSTCTL/request"
+        echo "hata: sunucudaki yardımcı (ankamon-hostctl) 30 sn içinde yanıt vermedi — systemctl status ankamon-hostctl.path"
+        return
+    fi
+    res=$(head -n 1 "$HOSTCTL/result"); rm -f "$HOSTCTL/result"
+    [ "$res" = ok ] || { echo "$res"; return; }
+    hostname "$name" || log "konteyner adı değiştirilemedi (host değişti)" >&2
+    log "bilgisayar adı: $name" >&2
+    if [ "${HTTPS_PORT:-443}" != 0 ]; then
+        { /opt/ankamon/services/tls.sh && nginx -s reload; } >&2 2>&1 || log "TLS sertifikası/nginx yenilenemedi" >&2
+    fi
+    echo ok
+}
+
+sync_container_hostname
+
 # Açılışta: kayıtlı pasif kartları yeniden kapat (yoksa — kart çıkarılmış — atla).
 while read -r name; do
     [ -n "$name" ] && valid "$name" && ip link set dev "$name" down 2>/dev/null && log "pasif (kayıtlı): $name"
@@ -63,7 +106,9 @@ while true; do
         name=$(sed -n 2p "$req")
         rm -f "$req"
         result="ok"
-        if ! valid "$name"; then
+        if [ "$action" = hostname ]; then
+            result=$(set_hostname "$name")
+        elif ! valid "$name"; then
             result="hata: geçersiz ya da bulunamayan arabirim"
         elif [ "$action" = down ] || [ "$action" = up ]; then
             if out=$(ip link set dev "$name" "$action" 2>&1); then

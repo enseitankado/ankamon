@@ -286,7 +286,10 @@ qx.Class.define("ankamon.ui.Shell", {
       // depolarının yedek kapsamı (bkz. page.Backups). Dosyaların kendisi Disk kullanımı ▸ Yedekler'de.
       { id: "backups", label: "Yedekler", admin: true, parent: "system", retap: true, noIcon: true, create: u => new ankamon.page.Backups(u) },
       // Konteynerdeki kritik yazılımlar: sürüm, durum, Ankamon'daki işlevi (yalnız yönetici).
-      { id: "software", label: "Yazılımlar", admin: true, parent: "system", retap: true, noIcon: true, create: u => new ankamon.page.Software(u) },
+      // afterTab: ağaçta üst düğümün sekme yaprakları ARASINDA, o sekmenin hemen ardından (kullanıcı isteği 2026-11-26: Sistem ▸
+      // … Veritabanı, Yapılandırma, Yazılımlar, Eklentiler). Kendi sayfası olarak kalır; yol gösterimi ağaçtan türediği için doğru.
+      { id: "software", label: "Yazılımlar", admin: true, parent: "system", afterTab: "Yapılandırma", retap: true, noIcon: true,
+        create: u => new ankamon.page.Software(u) },
       // Kullanıcılar ▸ Kullanıcılar (yalnız yönetici) + Oturumlar ('logins'): features yöneticide her zaman
       // sağlanır; 'logins' yetkili kullanıcı sayfayı yalnız Oturumlar sekmesiyle görür (bkz. page.Users).
       { id: "users", label: "Kullanıcılar", features: ["logins"], parent: "system", noIcon: true, create: u => new ankamon.page.Users(u),
@@ -296,7 +299,8 @@ qx.Class.define("ankamon.ui.Shell", {
       // yalnız yöneticiye açık olduğundan diğer kullanıcılarda kökte görünür (bkz. __createTree).
       // Sekmeler yalnız yöneticide (diğer kullanıcı yalnız kendi temasını görür, sekme yok).
       { id: "settings", label: "Ayarlar", parent: "system", noIcon: true, create: u => new ankamon.page.Settings(u),
-        tabs: ["Görünüm", "Kuruluş", "Cihaz erişimi", "Ağ arabirimleri", "Ders saatleri"].map(label => ({ key: label, label, admin: true })) }
+        // "Ağ" (eski "Ağ arabirimleri" — kullanıcı isteği 2026-11-26; kayıtlı eski sekme anahtarı page.Settings'te eşlenir).
+        tabs: ["Görünüm", "Kuruluş", "Cihaz erişimi", "Ağ", "Ders saatleri"].map(label => ({ key: label, label, admin: true })) }
     ],
     LOG_KINDS: [
       { label: "Sistem logları", mode: "system" },
@@ -642,6 +646,9 @@ qx.Class.define("ankamon.ui.Shell", {
       // tab.group: aynı gruptaki sekmeler o adlı bir ara düğümün altında (ör. Ligler ▸ Teneffüsler ▸ Kullanıcılar); ara
       // düğüme tıklamak ilk sekmesini açar (selfLeaf gibi vurgu ona geçer).
       const groups = {};
+      // afterTab: alt sayfa düğümü bu sayfanın o sekme yaprağının hemen ardında (ör. Sistem ▸ Yapılandırma, Yazılımlar,
+      // Eklentiler — kullanıcı isteği 2026-11-26). Sekme kullanıcıya kapalıysa alt sayfa olağan yerinde (sonda) kalır.
+      const afterTab = children.filter(child => child.afterTab && !child.first && tabs.some(({ tab }) => tab.key === child.afterTab));
       tabs.concat(inlineTabs).forEach(({ page: owner, tab }) => {
         const leaf = new qx.ui.tree.TreeFile(tab.label);
         this.__hideThemeIcon(leaf);
@@ -650,6 +657,9 @@ qx.Class.define("ankamon.ui.Shell", {
         this.__addRetap(leaf);
         if (!tab.group) {
           (tab.underSelf && selfNode ? selfNode : node).add(leaf);
+          if (owner === page && !tab.underSelf) {
+            afterTab.filter(child => child.afterTab === tab.key).forEach(child => node.add(this.__buildNode(child, childrenOf)));
+          }
           return;
         }
         let group = groups[tab.group];
@@ -666,7 +676,7 @@ qx.Class.define("ankamon.ui.Shell", {
         group.add(leaf);
       });
       underSelf.forEach(child => selfNode.add(this.__buildNode(child, childrenOf)));
-      children.filter(child => !child.first && !underSelf.includes(child)).forEach(child => node.add(this.__buildNode(child, childrenOf)));
+      children.filter(child => !child.first && !underSelf.includes(child) && !afterTab.includes(child)).forEach(child => node.add(this.__buildNode(child, childrenOf)));
       if (branch) {
         this.__rememberOpen(node, page.id);
       }

@@ -34,12 +34,17 @@ namespace Ankamon\Core;
  * Sunucunun ağ kartını etkin/pasif yapma isteği (Ayarlar ▸ Ağ arabirimleri; kullanıcı isteği 2026-11-10). PHP (nobody)
  * `ip link` çalıştıramaz: istek root çalışan netif-ops servisine dosyayla iletilir ve sonucu beklenir (bkz.
  * docker/rootfs/services/netif-ops.sh — adı orada da katı doğrulanır; pasif kartlar /data/netif/disabled'da saklanır).
+ * Aynı kanal sunucunun bilgisayar adını da değiştirir (setHostname — Ayarlar ▸ Ağ, kullanıcı isteği 2026-11-26).
  */
 final class NetifControl
 {
     private const REQUESTS = '/run/ankamon/netif-ops';
     private const WAIT_SECONDS = 15;
     public const STATE_FILE = '/data/netif/disabled';
+    /** Host yardımcısının (ankamon-hostctl, install.sh) yazdığı güncel host adı. */
+    public const HOSTCTL_CURRENT = '/data/hostctl/current';
+    /** RFC 1123 etiketi, küçük harf, en çok 63 karakter, tire ile başlayıp bitmez (netif-ops.sh ve ankamon-hostctl'de de aynı). */
+    public const HOSTNAME_PATTERN = '/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/';
 
     /** @throws ApiError servis yoksa, zaman aşımında ya da `ip link` hata verirse */
     public static function setEnabled(string $name, bool $enabled): void
@@ -47,13 +52,53 @@ final class NetifControl
         if (!preg_match('/^[A-Za-z0-9_.:@-]{1,15}$/', $name) || preg_match('/^(lo|docker|br-|veth)/', $name)) {
             throw ApiError::badRequest('Geçersiz arabirim adı.');
         }
+        self::request(($enabled ? 'up' : 'down') . "\n$name\n", self::WAIT_SECONDS, "Arabirim değiştirilemedi ($name)");
+    }
+
+    /**
+     * Sunucunun güncel adı ve değiştirilebilir mi (Ayarlar ▸ Ağ; kullanıcı isteği 2026-11-26). Asıl kaynak host yardımcısının
+     * (ankamon-hostctl) açılışta ve her değişiklikte yazdığı dosyadır; yoksa (eski kurulum — install.sh --update gerekir) ad
+     * konteynerin adından okunur ve değiştirilemez.
+     * @return array{hostname: string, changeable: bool}
+     */
+    public static function hostname(): array
+    {
+        $current = is_readable(self::HOSTCTL_CURRENT) ? trim((string) file_get_contents(self::HOSTCTL_CURRENT)) : '';
+        return [
+            'hostname' => $current !== '' ? $current : (string) gethostname(),
+            'changeable' => $current !== '',
+        ];
+    }
+
+    /**
+     * Sunucunun bilgisayar adını değiştirir: konteynerin kendi UTS ad alanı vardır, host'un adını root servis de değiştiremez —
+     * netif-ops isteği host'taki ankamon-hostctl yardımcısına (install.sh kurar: systemd path birimi, /data/hostctl) iletir;
+     * yardımcı hostnamectl + /etc/hosts (127.0.1.1) + avahi-daemon'ı uygular, netif-ops ardından konteynerin adını ve TLS
+     * sertifikasını (SAN <ad>.local) yeniler, nginx'i yeniden yükler.
+     * @throws ApiError ad geçersizse, yardımcı yoksa, zaman aşımında ya da host değişikliği reddederse
+     */
+    public static function setHostname(string $name): void
+    {
+        if (!preg_match(self::HOSTNAME_PATTERN, $name)) {
+            throw ApiError::badRequest('Geçersiz bilgisayar adı: yalnız küçük harf (a-z), rakam ve tire; en çok 63 karakter; tire ile başlayıp bitemez.');
+        }
+        if (!self::hostname()['changeable']) {
+            throw new ApiError(503, 'Sunucudaki ad değiştirme yardımcısı (ankamon-hostctl) kurulu değil — sunucuda install.sh --update çalıştırın.');
+        }
+        // Host yardımcısı + avahi yeniden başlatma + TLS sertifikası üretimi: netif-ops kendi içinde 30 sn'ye kadar bekler.
+        self::request("hostname\n$name\n", 45, 'Bilgisayar adı değiştirilemedi');
+    }
+
+    /** İsteği root netif-ops servisine dosyayla iletir ve sonucunu bekler. @throws ApiError */
+    private static function request(string $body, int $waitSeconds, string $failPrefix): void
+    {
         if (!is_dir(self::REQUESTS) || !is_writable(self::REQUESTS)) {
             throw new ApiError(503, 'Arabirim servisi (netif-ops) istek kabul etmiyor — servis çalışmıyor olabilir.');
         }
         $id = self::REQUESTS . '/' . bin2hex(random_bytes(8));
-        file_put_contents("$id.tmp", ($enabled ? 'up' : 'down') . "\n$name\n");
+        file_put_contents("$id.tmp", $body);
         rename("$id.tmp", "$id.req");
-        $deadline = microtime(true) + self::WAIT_SECONDS;
+        $deadline = microtime(true) + $waitSeconds;
         while (!is_file("$id.done")) {
             if (microtime(true) > $deadline) {
                 @unlink("$id.req");
@@ -64,7 +109,7 @@ final class NetifControl
         $result = trim((string) file_get_contents("$id.done"));
         @unlink("$id.done");
         if ($result !== 'ok') {
-            throw new ApiError(500, "Arabirim değiştirilemedi ($name): " . preg_replace('/^hata:\s*/u', '', $result));
+            throw new ApiError(500, "$failPrefix: " . preg_replace('/^hata:\s*/u', '', $result));
         }
     }
 
