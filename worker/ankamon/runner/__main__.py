@@ -358,9 +358,15 @@ def _run_job(job) -> None:
                 for future in as_completed(futures):
                     t = futures[future]
                     result = future.result()
+                    if result.get("offline"):
+                        # Ağda yanıt yok (kapalı teyidi, kullanıcı isteği 2026-11-26): listeler hemen çevrim dışı göstersin.
+                        # Sonuçtan ÖNCE yazılır: ön yüz sonucu görünce listeyi tazeler, cihaz o an çevrim dışı olmalı.
+                        whoami.mark_device_offline(conn, t["device_id"])
                     _write_one(conn, job, t["device_id"], result, names.get(t["device_id"], ""))
                     results[t["device_id"]] = result
-                    if result["status"] != "ok":
+                    if result.get("offline"):
+                        _device_event(conn, job["id"], t["device_id"], "fail", result["output"])
+                    elif result["status"] != "ok":
                         _device_event(conn, job["id"], t["device_id"], "fail", f"Sorgulanamadı: {result['output']}")
                     elif result["output"]:
                         _device_event(conn, job["id"], t["device_id"], "ok", f"Açık oturum: {result['output']}")

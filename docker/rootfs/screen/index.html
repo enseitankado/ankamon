@@ -873,6 +873,7 @@ class Tile {
   refreshWanted() {
     const offline = this.device.online === false;
     this.el.classList.toggle("offline", offline);
+    this.wolWaiting = false;   // açık cihazda geri sayım yok (bkz. wolWaitText)
     if (offline) {
       this.wanted = false;
       this.disconnect();
@@ -880,7 +881,10 @@ class Tile {
       // Ağda canlı ama SSH yanıt vermiyor: kapalı DEĞİL. Yönetilebilir olduğu biliniyorsa (sshKnown — kullanıcı isteği
       // 2026-11-24: kapatılan bilgisayarda sshd önce durur) «kapanıyor olabilir»; hiç girilememişse yönetilemiyor.
       // "Kapandı" süresinde (bkz. showClosed) görünür alan değişimi vb. ile çağrılınca yazı ezilmesin.
+      // WoL sonrası (device.wolUntil, bkz. Devices.js __wolWaitUntil) "Cihaz kapalı" yerine açılma geri sayımı.
+      this.wolWaiting = !!this.wolWaitText();
       this.setState("offline", this.closedUntil > Date.now() ? "Kapandı"
+        : this.wolWaiting ? this.wolWaitText()
         : !this.device.alive ? "Cihaz kapalı"
           : this.device.sshKnown ? "Cihaz açık — SSH yanıt vermiyor (kapanıyor olabilir)"
             : "Cihaz açık — yönetilemiyor (SSH yanıt vermiyor)");
@@ -898,6 +902,25 @@ class Tile {
     }
     if (wasPopped && !this.frozen) this.setState("connecting", "Bağlanıyor…");
     this.setWanted(!document.hidden && !paused && this.inView);
+  }
+
+  /**
+   * "Cihazın açılması bekleniyor… 3:42": Bilgisayarı aç (WoL) paketinden sonra kapalı kutucuğun ortası (kullanıcı isteği
+   * 2026-11-26). Bitiş anı üst sayfadan (device.wolUntil, epoch ms — sayfa tazelense de sabit); süre dolunca ya da cihaz
+   * açılınca boş döner ve kutucuk olağan görünümüne döner (bkz. tickWolWait, refreshWanted).
+   */
+  wolWaitText() {
+    const left = Math.ceil(((this.device.wolUntil || 0) - Date.now()) / 1000);
+    if (left <= 0 || this.device.online !== false) return "";
+    return `Cihazın açılması bekleniyor… ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  }
+
+  /** Saniyede bir (bkz. aşağıdaki setInterval): geri sayımı yazar; süre dolunca olağan "Cihaz kapalı" yazısına döner. */
+  tickWolWait() {
+    if (!this.wolWaiting || this.closedUntil > Date.now()) return;
+    const text = this.wolWaitText();
+    if (text) this.setState("offline", text);
+    else this.refreshWanted();
   }
 
   setState(state, text) {
@@ -1588,7 +1611,7 @@ function netHint(it, radio) {
 }
 
 // TiHA otomatik kapatma geri sayımı (güç tasarrufu yazısının altında) — bkz. Tile.tickShutdown.
-setInterval(() => { if (!document.hidden) tiles.forEach(t => t.tickShutdown()); }, 1000);
+setInterval(() => { if (!document.hidden) tiles.forEach(t => { t.tickShutdown(); t.tickWolWait(); }); }, 1000);
 // "Oturumu açık kullanıcı yok (N dk)" süresi üst sayfa güncelleme göndermese de ilerlesin.
 setInterval(() => { if (!document.hidden) tiles.forEach(t => t.device.whoami && t.setWhoami(t.device.whoami)); }, 30000);
 

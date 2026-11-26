@@ -80,13 +80,14 @@ async def _probe_device_ssh_and_exporter(devices: list[dict]) -> list[tuple]:
 
 def run(conn) -> None:
     devices = conn.execute(
-        f"""SELECT id, host(ip) AS ip, exporter_port,
+        f"""SELECT id, host(ip) AS ip, exporter_port, online AS was_online,
                   (shutdown_at IS NOT NULL AND (last_seen_at IS NULL OR last_seen_at < shutdown_at + interval '{SHUTDOWN_GRACE}'))
                   AS shut_down
            FROM devices WHERE ip IS NOT NULL""").fetchall()
     if not devices:
         return
     shut_down = {b["id"] for b in devices if b["shut_down"]}
+    was_online = {b["id"] for b in devices if b["was_online"]}
     seen_ids = set()
     for device_id, ssh, exporter in asyncio.run(_probe_device_ssh_and_exporter(devices)):
         seen_ids.add(device_id)
@@ -97,7 +98,10 @@ def run(conn) -> None:
         else:
             _fails[device_id] = _fails.get(device_id, 0) + 1
             # Kapatma komutundan sonra ulaşılamıyorsa beklemeden çevrim dışı (kullanıcı isteği 2026-11-11).
-            online = _fails[device_id] < FAILS_BEFORE_OFFLINE and device_id not in shut_down
+            # Histerezis yalnız çevrim içi cihazı korur: çevrim dışı cihaz (whoami kapalı teyidi — executor/whoami
+            # mark_device_offline, ya da worker yeniden başlayıp sayaçlar sıfırlanınca) başarısız yoklamayla açık
+            # görünmez (kullanıcı isteği 2026-11-26).
+            online = _fails[device_id] < FAILS_BEFORE_OFFLINE and device_id in was_online and device_id not in shut_down
 
         if exporter:
             _exporter_fails[device_id] = 0
