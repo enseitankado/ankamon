@@ -70,6 +70,11 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
         "Ankamon'a yollar (syslog); hiç göndermeyen cihazda boş kalır.",
       discovery: "Cihazın listeye hangi yollarla girdiği: Ağ taraması (sunucu ağda buldu), Log gönderimi (cihaz kendisi " +
         "log yolladı), Elle eklendi (siz eklediniz), Ankamon sunucusu (sunucunun kendisi). İlk yazılan, ilk giriş yoludur.",
+      // Ses (kullanıcı isteği 2026-11-26): Akıllı Tahtalar'daki Ses sütunuyla aynı; yalnız yönetilebilir cihaz satırlarında dolu.
+      sound: "Yönetilebilir cihazın (cihaz kaydı olan) sesi — Akıllı Tahtalar'daki Ses sütunuyla aynıdır. Ankamon 30 " +
+        "saniyede bir SSH ile oturum açık kullanıcının (oturum yoksa giriş ekranının) ses ayarına bakar. '🔊 65%': ses " +
+        "açık, düzey %65; '🔇': sessizde; '≤50': Yönet ▸ Ses kontrolü ▸ Sesi sınırla ile konan en yüksek düzey. Yazıcı, " +
+        "kamera gibi cihaz kaydı olmayan varlıklarda boş kalır.",
       notes: "Bu cihaz için sizin yazdığınız serbest not (Düzenle penceresinden). Ankamon kendisi bir şey yazmaz.",
       activity: "Cihazın ağı ne kadar kullandığı, 0–100 arası göreli puan (şu an en yoğun cihaz = 100). Ankamon ağdaki " +
         "trafiği dışarıdan izleyerek ölçer; cihaza bir şey kurulmaz.",
@@ -105,10 +110,11 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
       wifi: "Cihazın Wi-Fi kartı açık mı, bir ağa bağlı mı. Donanım bilgisi toplanırken SSH ile cihaza sorulur.",
       cable: "Cihaz yerel ağa kabloyla bağlı mı. Cihazın ağ kartlarının durumu SSH ile okunur; okunamazsa logların " +
         "hangi karttan geldiğine bakılır.",
-      sound: "Bilgisayarın sesi açık mı, düzeyi kaç. Ankamon 30 saniyede bir SSH ile oturum açık kullanıcının ses ayarına bakar. " +
-        "'Kapalı': ses kapatılmış (sessizde). Oturum yoksa ya da ekran kapalıyken (ses çıkışı görünmez) boş kalır. " +
-        "'(sınır %70)': Yönet ▸ Ses kontrolü ▸ Sesi sınırla ile konan en yüksek düzey — cihazdaki kullanıcı sesi bunun " +
-        "üstüne çıkaramaz. Yönet ▸ Ses kontrolü ile kapatılır, ayarlanır, sınırlanır.",
+      sound: "Bilgisayarın sesi açık mı, düzeyi kaç. Ankamon 30 saniyede bir SSH ile oturum açık kullanıcının ses ayarına, " +
+        "oturum yoksa giriş ekranınınkine bakar. '🔊 65%': ses açık, düzey %65; '🔇': ses kapatılmış (sessizde). Ekran " +
+        "kapalıyken (ses çıkışı görünmez) ya da cihaz çevrim dışıyken boş kalır. '≤50': Yönet ▸ Ses kontrolü ▸ Sesi sınırla " +
+        "ile konan en yüksek düzey — cihazdaki kullanıcı sesi bunun üstüne çıkaramaz. Yönet ▸ Ses kontrolü ile kapatılır, " +
+        "ayarlanır, sınırlanır.",
       disk_total: "Cihazın disk kapasitesi. Cihaz ilk tanındığında SSH ile donanım bilgisi toplanırken okunur.",
       ram_total: "Cihazın bellek (RAM) miktarı. Donanım bilgisi toplanırken SSH ile okunur.",
       bios: "Anakartın yazılımı olan BIOS'un sürümü. Donanım bilgisi toplanırken cihazın kendisinden okunur.",
