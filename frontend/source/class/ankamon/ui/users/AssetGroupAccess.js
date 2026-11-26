@@ -108,7 +108,10 @@ qx.Class.define("ankamon.ui.users.AssetGroupAccess", {
       grid.add(new qx.ui.basic.Label("Henüz varlık grubu yok (Ağ ▸ Varlıklar'da grup kurun).").set({ textColor: "text-disabled" }),
         { row: 0, column: 0 });
     }
-    this.__scroll = new qx.ui.container.Scroll(grid).set({ maxHeight: 150 });
+    // Kullanıcı penceresinde yetki listesi esnek (flex) olduğundan bölüm sıkıştırılmasın: satır sayısına göre sabit
+    // yükseklik (en çok ~5 grup görünür, fazlası kaydırılır).
+    const rowsHeight = Math.max(1, groups.length) * 32 + 4;
+    this.__scroll = new qx.ui.container.Scroll(grid).set({ height: Math.min(164, rowsHeight), minHeight: Math.min(164, rowsHeight) });
     this.add(this.__scroll);
     const sync = () => this.__scroll.setEnabled(this.__scoped.getValue());
     radio.addListener("changeSelection", sync);
