@@ -83,6 +83,53 @@ final class Auth
         return $row;
     }
 
+    /**
+     * Bir kullanıcının açık oturumlarını hemen kapatır (kullanıcı isteği 2026-11-26: yönetici parolasını değiştirince, hesabı devre
+     * dışı bırakınca ya da silince). Önce oturum geçmişine neden yazılır (login_sessions.end_detail "<neden>|<yönetici>", göç
+     * 064), sonra sessions satırları silinir — karşı uçtaki tarayıcının sonraki isteği (alt çubuk saniyede bir sorar) 401 alır ve
+     * revokedNotice() iletisini gösterir. @param string $reason password | disabled | deleted
+     * @param string|null $keepSessionId bu oturum kapatılmaz (yöneticinin kendi parolasını değiştirdiği oturum)
+     */
+    public static function revokeUserSessions(int $userId, string $reason, string $by, ?string $keepSessionId = null): void
+    {
+        // Geçmiş satırı arayüz ilk yoklamayı yapınca açılır (LoginSessionsApi::active): henüz yoksa burada açılır ki neden yazılsın.
+        Db::exec("INSERT INTO login_sessions (session_hash, user_id, username, ip, user_agent, started_at, last_seen_at, expires_at,
+                                              ended_at, end_reason, end_detail)
+                  SELECT s.id, s.user_id, u.username, s.ip, s.user_agent, s.created_at, s.created_at, s.expires_at, now(), 'revoked', ?
+                    FROM sessions s JOIN users u ON u.id = s.user_id
+                   WHERE s.user_id = ? AND s.id IS DISTINCT FROM ?
+                  ON CONFLICT (session_hash) DO UPDATE
+                     SET end_reason = 'revoked', end_detail = excluded.end_detail, ended_at = now()
+                   WHERE login_sessions.ended_at IS NULL",
+            [$reason . '|' . $by, $userId, $keepSessionId]);
+        Db::exec('DELETE FROM sessions WHERE user_id = ? AND id IS DISTINCT FROM ?', [$userId, $keepSessionId]);
+    }
+
+    /**
+     * Çerezdeki oturum yönetici tarafından kapatıldıysa (revokeUserSessions) kullanıcıya gösterilecek ileti; değilse null.
+     * Yalnız son 24 saatte kapatılanlar (eski sekme günler sonra açılınca yine söylemesin).
+     */
+    public static function revokedNotice(): ?string
+    {
+        $token = $_COOKIE[self::COOKIE] ?? '';
+        if (!is_string($token) || $token === '') {
+            return null;
+        }
+        $row = Db::one("SELECT end_detail FROM login_sessions WHERE session_hash = ? AND end_reason = 'revoked'
+                         AND end_detail IS NOT NULL AND ended_at > now() - interval '1 day'", [hash('sha256', $token)]);
+        if ($row === null) {
+            return null;
+        }
+        [$reason, $by] = array_pad(explode('|', (string) $row['end_detail'], 2), 2, '');
+        $who = $by !== '' ? " ({$by})" : '';
+        return match ($reason) {
+            'password' => "Parolanız bir yönetici{$who} tarafından değiştirildi; bu oturum kapatıldı. Yeni parolanızla yeniden giriş yapın.",
+            'disabled' => "Hesabınız bir yönetici{$who} tarafından devre dışı bırakıldı; bu oturum kapatıldı.",
+            'deleted' => "Hesabınız bir yönetici{$who} tarafından silindi; bu oturum kapatıldı.",
+            default => "Oturumunuz bir yönetici{$who} tarafından kapatıldı.",
+        };
+    }
+
     /** @param array<string,mixed> $user */
     public static function can(array $user, string $feature): bool
     {

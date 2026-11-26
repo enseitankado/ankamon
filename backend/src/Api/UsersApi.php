@@ -98,7 +98,7 @@ final class UsersApi
             $active = (bool) $request->input('is_active');
             Db::exec('UPDATE users SET is_active = ? WHERE id = ?', [$active, $target['id']]);
             if (!$active) {
-                Db::exec('DELETE FROM sessions WHERE user_id = ?', [$target['id']]);
+                Auth::revokeUserSessions((int) $target['id'], 'disabled', (string) $admin['username']);
             }
         }
         if ($request->input('password')) {
@@ -107,7 +107,8 @@ final class UsersApi
                 throw ApiError::badRequest('Parola en az 8 karakter olmalı.');
             }
             Db::exec('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash($password, PASSWORD_DEFAULT), $target['id']]);
-            Db::exec('DELETE FROM sessions WHERE user_id = ? AND id <> ?', [$target['id'], $admin['session_id']]);
+            // Hedefin açık oturumları hemen kapanır ve karşı uçta nedeni söylenir (yöneticinin kendi bu oturumu hariç).
+            Auth::revokeUserSessions((int) $target['id'], 'password', (string) $admin['username'], (string) $admin['session_id']);
         }
         Audit::log($admin, $request, 'user.update', $target['username'], ['fields' => array_keys(array_diff_key($request->body(), ['password' => 1]))]);
         return ['ok' => true];
@@ -120,6 +121,8 @@ final class UsersApi
         if ($target['username'] === Auth::ADMIN_USERNAME) {
             throw ApiError::badRequest('etapadmin hesabı silinemez.');
         }
+        // Silinmeden önce oturumlar nedeniyle kapatılır (CASCADE de silerdi ama karşı uç "hesabınız silindi" iletisini alsın).
+        Auth::revokeUserSessions((int) $target['id'], 'deleted', (string) $admin['username']);
         Db::exec('DELETE FROM users WHERE id = ?', [$target['id']]);
         Audit::log($admin, $request, 'user.delete', $target['username']);
         return ['ok' => true];

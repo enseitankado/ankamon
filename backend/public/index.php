@@ -78,7 +78,7 @@ try {
     echo json_encode($result ?? ['ok' => true], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 } catch (ApiError $e) {
     http_response_code($e->status);
-    echo json_encode(['error' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+    echo json_encode(['error' => $e->getMessage()] + $e->extra, JSON_UNESCAPED_UNICODE);
 } catch (Throwable $e) {
     error_log('ankamon api: ' . $e);
     http_response_code(500);

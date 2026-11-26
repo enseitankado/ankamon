@@ -1062,7 +1062,9 @@ qx.Class.define("ankamon.page.Base", {
         }
         // İpucu sütun adını tekrarlamaz (etiket hemen üstte); kutunun ne işe yaradığını söyler.
         field.setPlaceholder("Süz…");
-        field.setToolTipText((column.hint || column.label) + " sütununda süz (birden çok değer: | ile ayırın)");
+        // Uzun (açıklama cümlesi) hint yalnız başlık ipucunda; süz kutusunda sütun adı (ör. "…Kaynak: … sütununda süz" olmasın).
+        const shortHint = column.hint && column.hint.length <= ankamon.page.Base.MENU_HINT_MAX ? column.hint : null;
+        field.setToolTipText((shortHint || column.label) + " sütununda süz (birden çok değer: | ile ayırın)");
         // Sütun tanımında hint varsa başlık etiketinin de ipucu olur (kutu → satır → FilterHeaderCell).
         const cell = field.getLayoutParent() && field.getLayoutParent().getLayoutParent();
         if (column.hint && cell instanceof ankamon.ui.table.FilterHeaderCell) {

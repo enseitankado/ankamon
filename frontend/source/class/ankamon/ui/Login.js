@@ -55,6 +55,14 @@ qx.Class.define("ankamon.ui.Login", {
     });
     card.add(this.__status);
 
+    // Yönetici oturumu kapattıysa nedeni (bkz. setNotice): kartın üstünde, girişten önce okunur.
+    this.__notice = new qx.ui.basic.Label("").set({
+      rich: true, wrap: true, allowGrowX: true, visibility: "excluded", padding: [10, 12],
+      backgroundColor: "#fff4e5", textColor: "#7a4100",
+      decorator: new qx.ui.decoration.Decorator().set({ radius: 6, width: 1, color: "#f0b35b" })
+    });
+    card.add(this.__notice);
+
     this.__username = new qx.ui.form.TextField().set({ placeholder: "Kullanıcı adı" });
     this.__password = new qx.ui.form.PasswordField().set({ placeholder: "Parola" });
     this.__message = new qx.ui.basic.Label("").set({ textColor: "error", rich: true, wrap: true, visibility: "excluded" });
@@ -142,6 +150,17 @@ qx.Class.define("ankamon.ui.Login", {
   },
 
   members: {
+    __notice: null,
+
+    /**
+     * Oturumun neden kapatıldığı (kullanıcı isteği 2026-11-26): "Parolanız bir yönetici (etapadmin) tarafından değiştirildi…"
+     * — sunucunun 401 iletisi (Auth::revokedNotice). Yeni girişte gizlenir.
+     */
+    setNotice(text) {
+      this.__notice.setValue(`<b>⚠ Oturumunuz kapatıldı</b><br>${qx.bom.String.escape(String(text || ""))}`);
+      this.__notice.show();
+    },
+
     __username: null,
     __password: null,
     __message: null,

@@ -64,7 +64,9 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       // seçenekleri açar (birincil yine menünün başında).
       { id: "watch", label: "Ekran", icon: "deviceDesktop", primary: "Ekranı göster", single: "primary", mirror: "Ekran",
         extra: ["Ekranı göster"], menuOnly: true },
-      { id: "manage", label: "Yönet", icon: "mouse", primary: "Bilgisayarı yönet", mirror: "Yönet" },
+      // Simge (kullanıcı isteği 2026-11-26): kaydırıcılar — alt menü uzaktan kumanda, ekran/giriş kilitleri, ses, web filtresi,
+      // Görev yöneticisi ve Sohbet gibi "denetim" işleri (fare simgesi yalnız uzaktan kumandayı anlatıyordu).
+      { id: "manage", label: "Yönet", icon: "adjustments", primary: "Bilgisayarı yönet", mirror: "Yönet" },
       // Kilit altında oturum ekranının kilidi de (kullanıcı isteği 2026-11-11): "Oturumu kilitle" Oturumlar'da kalır,
       // burada da görünür (extra — başka gruptaki madde).
       { id: "lock", label: "Kilit", icon: "lock", primary: "Ekranı kilitle", extra: ["Oturumu kilitle"] },
@@ -72,13 +74,12 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       // Sağ menüdeki grup "Kullanıcılar" → "Oturumlar" oldu (kullanıcı isteği, 2026-11-09); düğme de aynı adla.
       { id: "users", label: "Oturumlar", icon: "users" },
       { id: "files", label: "Dosyalar", icon: "folders", primary: "Dosya yöneticisi", menuOnly: true },
-      { id: "taskmgr", label: "Görevler", icon: "activity", primary: "Görev yöneticisi" },
       { id: "web", label: "Web sitesi", icon: "worldWww", primary: "Web sitesi aç…", sep: true },
       // "Wi-Fi" düğmesi ankamon-wifi eklentisinden gelir (yüklü ve etkinse — Extensions.addDeviceMenu bar).
-      { id: "chat", label: "Sohbet", icon: "messages", primary: "Sohbet" },
       { id: "power", label: "Güç", icon: "power", sep: true },
-      { id: "info", label: "Bilgi", icon: "infoCircle", primary: "Bilgi kartı" },
-      { id: "record", label: "Kayıt", icon: "edit", noSelection: ["Cihaz ekle…"] },
+      // Görevler ve Sohbet düğmeleri Yönet'e, Bilgi düğmesi "Varlık"a (eski "Kayıt") taşındı (kullanıcı isteği 2026-11-26):
+      // Varlık ▸ Bilgi kartı, Logları göster, Düzenle, Sil, Cihaz ekle…
+      { id: "record", label: "Varlık", icon: "edit", noSelection: ["Cihaz ekle…"] },
       { id: "other", label: "Diğer", icon: "dots" }
     ],
 
@@ -93,9 +94,9 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       "Ekranı kilitle": "lock", "Ekran kilidini aç": "lock", "Klavyeyi kilitle": "lock", "Klavye kilidini aç": "lock", "Fareyi kilitle": "lock",
       "Fare kilidini aç": "lock", "Dokunmatiği kilitle": "lock", "Dokunmatik kilidini aç": "lock",
       "Ekranımı yansıt": "watch", "Ekranı başka bilgisayara aktar…": "watch", "Ekran aktarımını durdur": "watch",
-      "Görev yöneticisi": "taskmgr", "Web sitesi aç…": "web", "Sohbet": "chat",
+      "Görev yöneticisi": "manage", "Web sitesi aç…": "web", "Sohbet": "manage",
       "Bilgisayarı aç (WoL)": "power", "Bilgisayarı kapat": "power", "Bilgisayarı yeniden başlat": "power",
-      "Bilgi kartı": "info", "Logları göster": "info",
+      "Bilgi kartı": "record", "Logları göster": "record",
       "Düzenle": "record", "Sil": "record", "Cihaz ekle…": "record",
       // Seçim düğmesi kalktı (kullanıcı isteği, 2026-11-05): işaretleme Ctrl+A / satır kutuları; bu maddeler çubukta yok.
       "Tümünü işaretle": "hidden", "İşaretleri kaldır": "hidden"

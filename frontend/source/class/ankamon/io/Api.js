@@ -94,7 +94,8 @@ qx.Class.define("ankamon.io.Api", {
         }
         const error = this.__error(method, path, status, data, text, attempt);
         if (status === 401 && !path.startsWith("/auth/")) {
-          qx.event.message.Bus.dispatchByName(this.UNAUTHORIZED);
+          // Veri: {revoked, message} — yönetici kapattıysa giriş ekranı nedeni gösterir (bkz. Application.__showLogin).
+          qx.event.message.Bus.dispatchByName(this.UNAUTHORIZED, error.revoked ? { revoked: true, message: error.message } : null);
         }
         throw error;
       }
@@ -107,6 +108,8 @@ qx.Class.define("ankamon.io.Api", {
       error.method = method;
       error.path = path;
       error.time = new Date();
+      // 401 + revoked: oturumu bir yönetici kapattı (parola değişti, hesap kapatıldı/silindi) — ileti nedeni söyler.
+      error.revoked = !!(data && data.revoked);
       // 4xx: kullanıcıya yönelik, sunucunun kendi açıklaması yeterli. Diğerlerinde tanı ayrıntısı eklenir.
       if (status === 0 || status >= 500) {
         const lines = [];

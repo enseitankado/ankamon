@@ -94,7 +94,7 @@ qx.Class.define("ankamon.Application", {
         boot.remove();
       }
 
-      qx.event.message.Bus.subscribe(ankamon.io.Api.UNAUTHORIZED, () => this.__showLogin());
+      qx.event.message.Bus.subscribe(ankamon.io.Api.UNAUTHORIZED, msg => this.__showLogin(msg.getData()));
       this.__start();
     },
 
@@ -113,17 +113,45 @@ qx.Class.define("ankamon.Application", {
           // ama giriş olmuyor" gibi görünüyordu (2026-11-13) — hata en azından tarayıcı konsolunda görünsün.
           console.error("Ankamon arayüzü kurulamadı:", e);
         }
-        this.__showLogin();
+        // Sayfa yeniden yüklenince de (ör. kapatılan oturumda F5) yöneticinin kapattığı söylenir.
+        this.__showLogin(e && e.revoked ? { revoked: true, message: e.message } : null);
       }
     },
 
-    __showLogin() {
+    /**
+     * Giriş ekranı. notice {revoked, message}: oturumu bir yönetici kapattı (kullanıcı isteği 2026-11-26 — parola değişti, hesap
+     * devre dışı bırakıldı ya da silindi): açık pencereler (iş, ekran, terminal…) kapanır, neden giriş kartında gösterilir.
+     */
+    __showLogin(notice) {
+      if (notice && notice.revoked) {
+        this.__closeAllWindows();
+      }
       if (this.__view instanceof ankamon.ui.Login) {
+        if (notice && notice.revoked) {
+          this.__view.setNotice(notice.message);
+        }
         return;
       }
       const login = new ankamon.ui.Login();
       login.addListener("login", () => this.__start());
       this.__show(login);
+      if (notice && notice.revoked) {
+        login.setNotice(notice.message);
+      }
+    },
+
+    /** Kökteki bütün qx pencereleri (Shell kapanınca kökte kalıyorlardı) kapatılır ve atılır. */
+    __closeAllWindows() {
+      this.getRoot().getChildren().filter(w => w instanceof qx.ui.window.Window).forEach(w => {
+        try {
+          w.close();
+        } catch (e) {
+          // pencerenin kapanış işleyicisi hata verse de ötekiler kapansın
+        }
+        if (!w.isDisposed()) {
+          w.destroy();
+        }
+      });
     },
 
     __show(view) {

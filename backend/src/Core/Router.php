@@ -77,7 +77,12 @@ final class Router
         }
         $user = Auth::user();
         if ($user === null) {
-            throw new ApiError(401, 'Oturum açmanız gerekiyor.');
+            // Yönetici oturumu kapattıysa (parola değişti, hesap kapatıldı/silindi) neden söylenir; arayüz açık pencereleri kapatıp
+            // giriş ekranında gösterir (kullanıcı isteği 2026-11-26 — bkz. Auth::revokeUserSessions).
+            $notice = Auth::revokedNotice();
+            throw $notice !== null
+                ? new ApiError(401, $notice, ['revoked' => true])
+                : new ApiError(401, 'Oturum açmanız gerekiyor.');
         }
         if ($access === 'admin' && !$user['is_admin']) {
             throw ApiError::forbidden();

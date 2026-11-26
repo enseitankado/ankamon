@@ -216,13 +216,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   /* Ses durumu (Devices.js __previewList / DeviceOps.screen "sound"; kullanıcı isteği 2026-11-23/24): klasörün ve Müdahale'nin
      solunda, müdahale kipinden bağımsız hep görünür. Sessiz kırmızı, düzey 0 / kısık / açık ayrı simge; sınır varsa "⤒70".
      Bilinmiyorsa (oturum yok, ekran kapalı) soluk. Basınca (yetki varsa) Yönet ▸ Ses kontrolü menüsü — bkz. "tm-soundmenu". */
-  .tile .title button.vol { display: inline-flex; align-items: center; gap: 1px; padding: 0 3px; color: #c9d1d9; flex: 0 0 auto; font-size: 11px; cursor: default; }
-  .tile .title button.vol.menu { cursor: pointer; }
-  .tile .title button.vol.menu:hover { color: #fff; }
-  .tile .title button.vol.muted { color: #ff6b5e; }
-  .tile .title button.vol.unknown { opacity: .4; }
-  .tile .title button.vol .lim { color: #ffc107; font-weight: 600; }
-  .tile.offline .title button.vol { display: none; }
+  /* Ses simgesi alt barda, ağ/Wi-Fi/USB simgelerinin sağında (kullanıcı isteği 2026-11-26); alt bar görünmüyorsa (sensörler
+     kapalı, tam ekran, ayrı pencere) başlıkta — bkz. Tile.placeVol. */
+  .tile .stats button.vol { border: 0; background: transparent; }
+  .tile .title button.vol, .tile .stats button.vol { display: inline-flex; align-items: center; gap: 1px; padding: 0 3px; color: #c9d1d9; flex: 0 0 auto; font-size: 11px; cursor: default; }
+  .tile button.vol.menu { cursor: pointer; }
+  .tile button.vol.menu:hover { color: #fff; }
+  .tile button.vol.muted { color: #ff6b5e; }
+  .tile button.vol.unknown { opacity: .4; }
+  .tile button.vol .lim { color: #ffc107; font-weight: 600; }
+  .tile.offline button.vol { display: none; }
   /* Sıra: ses, klasör, Müdahale (kullanıcı isteği 2026-11-23). Açık cihazda klasör sarısı; kapalıda soluk. */
   .tile .title button.fm { display: inline-flex; align-items: center; color: #f5c518; }
   .tile .title button.fm:hover { color: #ffd84d; }
@@ -347,7 +350,7 @@ class Tile {
     const fm = this.el.querySelector("button.fm");
     if (fm) fm.addEventListener("click", () => window.parent.postMessage({ type: "tm-files", id: this.device.id }, location.origin));
     // Ses simgesi: Yönet ▸ Ses kontrolü alt menüsü üst sayfada açılır (gömülüde seçimin parçasıysa bütün seçime).
-    const vol = this.el.querySelector("button.vol");
+    const vol = this.volEl = this.el.querySelector("button.vol");
     if (spec.sound) vol.addEventListener("click", e => {
       const r = vol.getBoundingClientRect();
       const ids = embed && selected.has(this.device.id) ? [...selected] : [this.device.id];
@@ -355,6 +358,7 @@ class Tile {
       e.stopPropagation();
     });
     this.showSound();
+    this.placeVol();
     this.showLocks();
     const ctl = this.el.querySelector("button.ctl");
     // Müdahale tam ekranda yapılır (kullanıcı isteği): Ekranlar sekmesinde (gömülü) kutucuğun kendisi değil,
@@ -685,6 +689,7 @@ class Tile {
     this.statsKey = key;
     this.statsEl.textContent = "";
     this.netIcons(net);
+    this.placeVol();
     if (!stats) {
       this.statsEl.insertAdjacentHTML("beforeend", `<span class="none">${this.device.online === false ? "Cihaz kapalı" : "Ölçüm yok"}</span>`);
       return;
@@ -707,6 +712,31 @@ class Tile {
       item("HDD:", show("disk_temp", val(stats.disk_temp, temp(stats.disk_temp ?? 0), 50, 60))) +
       item("Fan:", show("fan", val(stats.fan, Math.round(stats.fan ?? 0) + " RPM", Infinity, Infinity))) +
       item("Pil:", show("battery", val(stats.battery, (stats.battery ?? 0).toFixed(2) + " V", 2.8, 2.5, true))));
+  }
+
+  /**
+   * Ses simgesinin yeri (kullanıcı isteği 2026-11-26): alt bar görünürken ağ/Wi-Fi/USB simgelerinin hemen sağında, görünmüyorsa
+   * (Ekranlar'da sensörler kapalı, tam ekran, alt barsız ayrı pencere) eskisi gibi başlıkta klasör/Müdahale düğmesinin solunda.
+   * Düğme aynı öğe kalır (tıklama dinleyicisi korunur); setStats alt barı her yeniden kurduğunda ve görünürlük değişince çağrılır.
+   */
+  placeVol() {
+    const vol = this.volEl;
+    if (!vol) return;
+    // Sayfaya henüz eklenmemiş kutucukta hesaplanmış stil yok: CSS kuralının aynısı (gömülü, sensörler açık, tam ekran değil).
+    const html = document.documentElement;
+    const shown = this.el.isConnected ? getComputedStyle(this.statsEl).display !== "none"
+      : html.classList.contains("embed") && !html.classList.contains("nostats");
+    if (shown) {
+      const net = this.statsEl.querySelector(".net");
+      if (net) {
+        if (net.nextSibling !== vol) net.after(vol);
+      } else if (this.statsEl.firstChild !== vol) {
+        this.statsEl.prepend(vol);
+      }
+      return;
+    }
+    const title = this.el.querySelector(".title");
+    if (vol.parentNode !== title) title.insertBefore(vol, title.querySelector("button.fm, button.ctl, button.fs"));
   }
 
   /**
@@ -1638,6 +1668,7 @@ document.addEventListener("fullscreenchange", () => {
     }
     t.isFs = fs === t.el;
     t.applyQuality();
+    t.placeVol();   // tam ekranda alt bar gizli: ses simgesi başlığa (çıkınca geri alta)
   });
 });
 // Yalnız görünen kutucuklar bağlı kalır (onlarca cihazlık önizlemede kaydırılan kutucuklar akış tutmaz).
@@ -1683,6 +1714,7 @@ if (embed) {
       view.stats = e.data.stats !== false;
       view.perf = !!e.data.perf;
       document.documentElement.classList.toggle("nostats", !view.stats);
+      tiles.forEach(t => t.placeVol());   // alt bar açılıp kapandı: ses simgesi alta/başlığa
       tiles.forEach(t => t.syncPerf());
     }
   });

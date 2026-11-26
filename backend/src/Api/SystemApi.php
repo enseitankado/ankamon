@@ -67,6 +67,11 @@ final class SystemApi
             'disk_write_mbps' => null,
             'net_rx_mbit' => null,
             'net_tx_mbit' => null,
+            // Alt çubuğun en sağındaki sunucu saati (kullanıcı isteği 2026-11-26): sunucunun saati ve saat dilimi — tarayıcının
+            // saati yanlış olsa da sunucunun zamanı gösterilir (loglar/işler bu saatle damgalanır).
+            'server_time' => round($now, 3),
+            'server_tz' => date_default_timezone_get(),
+            'server_tz_offset' => (int) date('Z'),
         ];
 
         if ($valid) {

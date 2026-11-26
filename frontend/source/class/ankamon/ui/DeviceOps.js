@@ -1226,6 +1226,17 @@ qx.Class.define("ankamon.ui.DeviceOps", {
             screens.add(this.menuButton(ICON.webFilter, "Web filtresi", null, filter));
           }
         }
+        // Yönet ▸ Görev yöneticisi ve Sohbet (kullanıcı isteği 2026-11-26: eskiden menünün üst düzeyinde ve araç çubuğunda ayrı
+        // düğmeydiler). Görev yöneticisi: canlı SSH, çoklu seçimde bütün çevrim içi cihazlar TEK pencerede (ui.taskmgr.Window).
+        // Sohbet: tek cihazda o cihazın penceresi, çoklu seçimde hepsine tek pencere (karşı taraf varsayılan salt okur; ui.chat.Window).
+        if (can("taskmgr")) {
+          subAdd(screens, ICON.taskmgr, "Görev yöneticisi" + count, () => ankamon.ui.taskmgr.Window.open(os("Görev yöneticisi", online), user));
+        }
+        if (can("devices.chat")) {
+          const chatTargets = os("Sohbet", online);
+          const chatCount = chatTargets.length > 1 ? ` (${chatTargets.length} cihaz)` : "";
+          subAdd(screens, ICON.chat, "Sohbet" + chatCount, () => ankamon.ui.chat.Window.open(chatTargets.length ? chatTargets : [device]));
+        }
         group(ICON.screenControl, "Yönet" + count, screens);
         group(ICON.screen, "Ekran" + count, display);
 
@@ -1290,12 +1301,6 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           files.add(this.menuButton(ICON.backup, "Yedekle/Geri al" + count, () => ankamon.ui.homebackup.Window.open(os("Yedekle/Geri al", online), user)));
         }
         group(ICON.filemanager, "Dosyalar", files);
-        // Görev yöneticisi (Windows'taki gibi; canlı SSH, pencere kapanınca biter — bkz. ui.taskmgr.Window):
-        // "Dosyalar"ın hemen altında (kullanıcı isteği). Çoklu seçimde seçili çevrim içi cihazların HEPSİ tek pencerede
-        // (cihaz başına ayrı pencere değil; Bilgisayar sütunu/süzgeciyle — bkz. ui.taskmgr.Window).
-        if (can("taskmgr")) {
-          add(ICON.taskmgr, "Görev yöneticisi" + count, () => ankamon.ui.taskmgr.Window.open(os("Görev yöneticisi", online), user));
-        }
         // Web sitesi aç: seçili cihazlardan oturumu açık olanlarda varsayılan tarayıcıyla, tam ekran (bkz. worker executor/open_url.py).
         if (can("screen.web")) {
           const withSession = os("Web sitesi aç…", online).filter(b => b.session_username);
@@ -1305,13 +1310,6 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
         // Wi-Fi Monitör artık ankamon-wifi eklentisinde (kullanıcı isteği 2026-11-23): yüklü ve etkinse maddeyi kendisi ekler
         // (Extensions.addDeviceMenu — araç çubuğunda "Wi-Fi" düğmesiyle).
-        // Sohbet: tek cihazda o cihazın penceresi; çoklu seçimde seçili çevrim içi cihazların HEPSİNE tek pencere (kullanıcı isteği
-        // 2026-11-23 — karşı taraf varsayılan salt okur; bkz. ui.chat.Window).
-        if (can("devices.chat")) {
-          const chatTargets = os("Sohbet", online);
-          const chatCount = chatTargets.length > 1 ? ` (${chatTargets.length} cihaz)` : "";
-          add(ICON.chat, "Sohbet" + chatCount, () => ankamon.ui.chat.Window.open(chatTargets.length ? chatTargets : [device]));
-        }
       } else {
         // Kapalı cihazda en olası iş onu açmak: Bilgisayarı aç (WoL) ve güç seçenekleri EN ÜSTTE (kullanıcı
         // isteği). Geçmiş yine anlamlı: "Kullanıcılar" yalnız "Oturum geçmişi" ile, altında.

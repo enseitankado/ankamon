@@ -128,6 +128,13 @@ qx.Class.define("ankamon.ui.StatusBar", {
     this.__panelBox = new qx.ui.container.Composite(new qx.ui.layout.HBox(4).set({ alignY: "middle" })).set({ minWidth: 0 });
     head.add(this.__panelBox);
     this.__buildPanels();
+    // En sağda sunucunun tarihi ve saati (kullanıcı isteği 2026-11-26): /system/stats her saniye sunucu saatini ve saat dilimini
+    // verir (bkz. __pollStats); arada tarayıcı saatiyle tıkırdar — tarayıcı saati yanlışsa da sunucunun zamanı görünür.
+    this.__clock = new qx.ui.basic.Label("").set({ font: "app-mono", textColor: "app-muted", marginLeft: 8, rich: true });
+    head.add(this.__clock);
+    this.__clockTimer = new qx.event.Timer(1000);
+    this.__clockTimer.addListener("interval", this.__showClock, this);
+    this.__clockTimer.start();
     this.add(head);
     // Sağ menü (başlık çubuğunun her yerinde): hangi paneller görünsün, düzeni sıfırla.
     head.setContextMenu(this.__buildPanelMenu());
@@ -215,6 +222,10 @@ qx.Class.define("ankamon.ui.StatusBar", {
     if (this.__timer) {
       this.__timer.stop();
       this.__timer.dispose();
+    }
+    if (this.__clockTimer) {
+      this.__clockTimer.stop();
+      this.__clockTimer.dispose();
     }
     if (this.__statsTimer) {
       this.__statsTimer.stop();
@@ -562,6 +573,47 @@ qx.Class.define("ankamon.ui.StatusBar", {
     __scanTip: null,
     __timer: null,
     __statsTimer: null,
+    __clock: null,
+    __clockTimer: null,
+    __clockSkew: null,
+    __clockTz: null,
+    __clockTip: null,
+
+    /** Sunucu saati: yanıttaki sunucu zamanından tarayıcı saati farkı (skew) ve saat dilimi; gösterim __showClock. */
+    __takeServerTime(s) {
+      if (typeof s.server_time !== "number") {
+        return;
+      }
+      this.__clockSkew = s.server_time - Date.now() / 1000;
+      this.__clockTz = { name: s.server_tz || "", offset: s.server_tz_offset || 0 };
+      this.__showClock();
+    },
+
+    /** Sunucunun yerel saatiyle "26.11.2026 10:15:03" (saat dilimi sunucununki; UTC alanlarıyla kaydırılarak). */
+    __showClock() {
+      if (this.__clockSkew === null || !this.__clock) {
+        return;
+      }
+      const tz = this.__clockTz;
+      const at = new Date((Date.now() / 1000 + this.__clockSkew + tz.offset) * 1000);
+      const p2 = n => String(n).padStart(2, "0");
+      const date = `${p2(at.getUTCDate())}.${p2(at.getUTCMonth() + 1)}.${at.getUTCFullYear()}`;
+      const time = `${p2(at.getUTCHours())}:${p2(at.getUTCMinutes())}:${p2(at.getUTCSeconds())}`;
+      this.__clock.setValue(`${date} ${time}`);
+      const off = tz.offset;
+      const utc = `UTC${off < 0 ? "−" : "+"}${p2(Math.floor(Math.abs(off) / 3600))}:${p2(Math.floor(Math.abs(off) % 3600 / 60))}`;
+      const skew = Math.round(this.__clockSkew);
+      const tip = `Ankamon sunucusunun tarihi ve saati\nSaat dilimi: ${tz.name} (${utc})` +
+        (Math.abs(skew) >= 30 ? `\nDikkat: bu bilgisayarın saati sunucudan ${Math.abs(skew)} sn ${skew > 0 ? "geri" : "ileri"}` : "");
+      if (this.__clockTip !== tip) {
+        this.__clockTip = tip;
+        const old = this.__clock.getToolTip();
+        this.__clock.setToolTip(ankamon.ui.ToolTipPolicy.wrapped(tip));
+        if (old) {
+          old.dispose();
+        }
+      }
+    },
     __usersTimer: null,
     __usersLabel: null,
     __dock: null,
@@ -790,6 +842,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
       } catch (e) {
         return; // bir sonraki sn'de yeniden denenir; çubuğu eski değerde bırak.
       }
+      this.__takeServerTime(s);
       const F = ankamon.util.Format;
       const now = Date.now();
       const THRESHOLD = ankamon.ui.StatusBar.WARN_PERCENT;

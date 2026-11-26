@@ -105,15 +105,23 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
      * kurulu değilse ör. "envanter"). all: true → katalogdaki bütün yetkiler, except hariç.
      */
     ROLES: [
+      // Roller 2026-11-26'da her biri geçici bir kullanıcıyla gerçekten girilerek denetlendi (sol menü, cihaz sağ menüsü, API):
+      // öğretmen "network" olmadan Akıllı Tahtalar grubunu göremiyordu (grup düğümleri Varlıklar'ın altında, /network/groups
+      // "network" ister) — eklendi; ipuçları gördüklerine göre düzeltildi; salt izleme için "Nöbetçi / gözetmen" eklendi.
+      { id: "nobetci", label: "Nöbetçi / gözetmen (salt izleme)",
+        hint: "Yalnız bakar: genel bakış, cihaz listesi ve gruplar (Akıllı Tahtalar), ekranları canlı izleme. Cihazda hiçbir "
+          + "işlem yapamaz (yalnız ekranı uyandırıp uyutabilir ve oturumları sorgulayabilir); sohbet, kilit, komut yok.",
+        keys: ["dashboard", "devices", "network", "screen"] },
       { id: "ogretmen", label: "Ders öğretmeni",
-        hint: "Sınıftaki tahtayı izler ve öğrenciyle etkileşir: ekranı izleme ve görüntüsünü alma, sohbet, kendi ekranını "
-          + "yansıtma, web sitesi açma, ekran ve klavye/fare kilidi, sesi kapatma/ayarlama/sınırlama. Komut çalıştıramaz, cihazı "
-          + "kapatamaz, ayar değiştiremez.",
-        keys: ["dashboard", "devices", "screen", "screen.screenshot", "screen.web", "screen.lock", "screen.input",
+        hint: "Sınıftaki tahtayı izler ve öğrenciyle etkileşir: cihaz listesi ve gruplar (Akıllı Tahtalar), ekranı izleme ve "
+          + "görüntüsünü alma, sohbet, kendi ekranını yansıtma, web sitesi açma, ekran ve klavye/fare/dokunmatik kilidi, sesi "
+          + "kapatma/ayarlama/sınırlama. Komut çalıştıramaz, cihazı kapatamaz, ayar değiştiremez.",
+        keys: ["dashboard", "devices", "network", "screen", "screen.screenshot", "screen.web", "screen.lock", "screen.input",
           "devices.chat", "cast", "devices.sound"] },
       { id: "idareci", label: "İdareci / müdür yardımcısı",
-        hint: "Yalnız izleme ve raporlar: genel bakış, ekranları izleme, oturumlar / ligler / loglar, sağlık ve sensörler, "
-          + "Varlıklar, Ankamon oturum denetimi, envanter raporları ve arıza kaydı. Cihaza müdahale etmez.",
+        hint: "İzleme ve raporlar: genel bakış, ekranları izleme ve görüntü alma, oturumlar / ligler / loglar, sağlık ve "
+          + "sensörler, Varlıklar, Ankamon oturum denetimi, envanter raporları ve arıza kaydı. Cihaza müdahale etmez (yalnız "
+          + "ekranı uyandırıp uyutabilir ve oturumları sorgulayabilir).",
         keys: ["dashboard", "devices", "screen", "screen.screenshot", "logs", "anomalies", "metrics", "network", "logins",
           "envanter", "ariza"] },
       { id: "envanter", label: "Envanter ve arıza sorumlusu",
@@ -123,8 +131,9 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
           "ariza", "ariza.yonetim", "anomalies", "diagnose", "metrics"] },
       { id: "teknik", label: "Teknik servis / bakım",
         hint: "Donanım bakımı ve arıza giderme: aç/kapat, hazır işlemler, görev yöneticisi, sorun tespiti, uzaktan ekran "
-          + "müdahalesi, cihaz hesapları ve parolaları (etapadmin/root hariç), ev dizini yedek/geri al, loglar, envanter ve "
-          + "arıza kaydı. Serbest root komut, dosya sistemi, TiHA ve kalıcı silme yok.",
+          + "müdahalesi, ses kontrolü, cihazda parolasız oturum açma, cihaz hesapları ve parolaları (etapadmin/root hariç), ev "
+          + "dizini yedek/geri al, loglar, envanter ve arıza kaydı. Serbest root komut, web terminal, dosya sistemi, TiHA ve "
+          + "kalıcı silme yok.",
         keys: ["dashboard", "devices", "devices.manage", "power", "actions", "taskmgr", "diagnose", "anomalies", "metrics",
           "logs", "screen", "screen.control", "screen.screenshot", "network", "devices.backup", "devices.restore",
           "devices.users", "devices.passwords", "devices.login", "devices.sound", "envanter", "ariza"] },

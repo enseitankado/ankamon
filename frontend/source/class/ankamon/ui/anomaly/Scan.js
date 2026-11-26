@@ -118,6 +118,8 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
 
   statics: {
     POLL_MS: 1000,
+    /** Bu kadar saniyeden yeni sonuçlar ③'ün en üstünde (bkz. __renderResults). */
+    FRESH_S: 600,
     /** Üst bölümün (① | ②) yüksekliği, ilk yerleşimden önce (sonra ③ ile eşitlenir); kullanıcı sürükleyince kayıtlı değer. */
     TOP_HEIGHT: 290,
     /** Ayırıcı konumlarının ui_prefs anahtarı. */
@@ -320,6 +322,12 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
       results.add(this.__resultTable, { flex: 1 });
       // Gömülü rapor sayfası Denetle açılınca tazelenir (eskiden iç sekmesi seçilince).
       this.addListener("appear", () => this.__reports && this.__reports.activate());
+      // "biraz önce" / "N dk önce" yaşlansın ve 10 dk'yı geçen sonuç en üstten insin (görünürken 30 sn'de bir yeniden çizilir).
+      this.__ageTimer = new qx.event.Timer(30000);
+      this.__ageTimer.addListener("interval", () => this.isSeeable() && this.__mergedRows && this.__renderResults());
+      this.__ageTimer.start();
+      this.addListener("disappear", () => this.__ageTimer.stop());
+      this.addListener("appear", () => this.__ageTimer.start());
       return results;
     },
 
@@ -605,7 +613,8 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
           } else {
             text = t.status === "unreachable" ? "Cihaza ulaşılamadı (kapalı olabilir): " + (t.output || "") : (t.output || "Taranamadı");
           }
-          rows.push({ id: t.device_id + ":" + kind, device: t.device, kind, state, text, running: t.status === "running" });
+          rows.push({ id: t.device_id + ":" + kind, device: t.device, kind, state, text, running: t.status === "running",
+            finishedAt: t.finished_at || 0 });
         });
       });
       return rows;
@@ -625,10 +634,18 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
       const rows = [];
       // Süzgeç/hazır değer/dışa aktarım düz metinle çalışır (cells); grid'e renkli HTML (html/detailHtml) konur, Html çizicisiyle
       // çizilir (kullanıcı isteği 2026-11-23: Ayrıntı'da ham HTML görünüyordu — çizici yanlışlıkla yalnız Sonuç'taydı).
-      const add = (id, rank, plain, resultHtml, detailHtml) => {
+      // Zaman (kullanıcı isteği 2026-11-26): tarama "2 cihazda 2 anomali bulundu" deyip grid'de bulgu eski raporun satırları
+      // arasında kayboluyordu. Son FRESH_S saniyenin sonuçları en üstte; zaman hücresi yeni sonuçta "biraz önce" / "N dk önce"
+      // (30 sn'de bir tazelenir — bkz. __ageTimer), tam tarih çift tıklama ayrıntısında. Bu oturumda başlatılan taramanın süren
+      // satırları ("Taranıyor") "Yalnız sorunlular" açıkken de görünür: sonuçlar geldikçe grid'e düşer.
+      const nowS = Date.now() / 1000;
+      const FRESH_S = ankamon.ui.anomaly.Scan.FRESH_S;
+      const add = (id, rank, plain, resultHtml, detailHtml, ts, live) => {
         const detailText = qx.bom.String.unescape(String(detailHtml || "").replace(/<[^>]*>/g, ""));
-        rows.push({ rank, plain, problem: rank < 4,
-          cells: [id, plain.device, plain.check, plain.result, detailText, plain.source, plain.at],
+        const fresh = !!live || (!!ts && nowS - ts < FRESH_S);
+        const shownAt = ts && nowS - ts < 3600 ? this.__recent(nowS - ts) : plain.at;
+        rows.push({ rank, plain, fresh, problem: rank < 4 || !!live,
+          cells: [id, plain.device, plain.check, plain.result, detailText, plain.source, shownAt],
           html: resultHtml, detailHtml });
       };
       // 1) Tam denetim raporu (seçili rapor).
@@ -642,16 +659,17 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
             r = null;
           }
         }
-        const at = r && r.collected_at ? F.dateTime(r.collected_at * 1000) : (t.finished_at ? F.dateTime(t.finished_at * 1000) : "");
+        const ts = (r && r.collected_at) || t.finished_at || 0;
+        const at = ts ? F.dateTime(ts * 1000) : "";
         if (["queued", "running"].includes(t.status)) {
           add(`ssh:${t.device_id}:pending`, 5, { device: t.device, check: "Tam denetim", result: t.status === "running" ? "Denetleniyor" : "Sırada",
-            detail: "", source: SRC.ssh, at: "" }, null, "");
+            detail: "", source: SRC.ssh, at: "" }, t.status === "running" ? ankamon.ui.JobSpinner.label("Denetleniyor") : null, "", 0, true);
           return;
         }
         if (!r) {
           const why = String(t.output || "").replace(/\s+/g, " ").trim();
           add(`ssh:${t.device_id}:err`, 1, { device: t.device, check: "Tam denetim", result: "Ulaşılamadı", detail: why, source: SRC.ssh, at },
-            null, esc(why));
+            null, esc(why), ts);
           return;
         }
         (r.checks || []).forEach((c, i) => {
@@ -662,17 +680,21 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
           add(`ssh:${t.device_id}:${i}`, rank, { device: t.device, check: `${c.group} › ${c.title}`, result: level.text,
             detail: c.detail || "", advice: c.advice || "", source, at },
           level.color ? S.html(level.text, level.color) : null,
-          esc(c.detail || "") + (c.advice ? ` <span style="opacity:.65">— ${esc(c.advice)}</span>` : ""));
+          esc(c.detail || "") + (c.advice ? ` <span style="opacity:.65">— ${esc(c.advice)}</span>` : ""), ts);
         });
       });
       // 2) Son anlık yoklama.
       const label = { found: ["Var", red, 1], clear: ["Yok", green, 7], unknown: ["Taranamadı", null, 4], pending: ["Taranıyor", null, 5] };
-      const when = this.__job ? F.dateTime((this.__job.finished_at || this.__job.created_at) * 1000) : "";
+      const whenTs = this.__job ? (this.__job.finished_at || this.__job.created_at) : 0;
+      const when = whenTs ? F.dateTime(whenTs * 1000) : "";
+      const ownJob = !!this.__job && this.__jobShownId === this.__ownJobId;
       this.__resultRows().forEach(r => {
         const [text, color, rank] = label[r.state];
+        const pending = r.state === "pending";
         add(`quick:${r.id}`, rank, { device: r.device, check: (this.__kindLabels || {})[r.kind] || r.kind, result: text,
-          detail: r.text || "", source: SRC.quick, at: r.state === "pending" ? "" : when },
-        r.running ? ankamon.ui.JobSpinner.label("Taranıyor") : (color ? S.html(text, color) : null), esc(r.text || ""));
+          detail: r.text || "", source: SRC.quick, at: pending ? "" : when },
+        r.running ? ankamon.ui.JobSpinner.label("Taranıyor") : (color ? S.html(text, color) : null), esc(r.text || ""),
+        pending ? 0 : (r.finishedAt || whenTs), pending && ownJob);
       });
       // 3) Süren sürekli izleme bulguları.
       (this.__active || []).forEach(a => {
@@ -680,9 +702,10 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
         const source = { "Log": SRC.log, "Ölçüm": SRC.metric, "SSH verisi": SRC.facts }[a.source] || a.source || "";
         add(`watch:${a.id}`, 1, { device: a.device, check: a.kindLabel || a.kind, result: "Sürüyor",
           detail: a.text || "", advice: a.kindDesc || "", source, at: F.dateTime(a.started_at * 1000) },
-        S.html("Sürüyor", red), esc(a.text || ""));
+        S.html("Sürüyor", red), esc(a.text || ""), a.started_at);
       });
-      rows.sort((x, y) => x.rank - y.rank || String(x.plain.device).localeCompare(String(y.plain.device), "tr", { numeric: true }));
+      rows.sort((x, y) => (y.fresh - x.fresh) || x.rank - y.rank ||
+        String(x.plain.device).localeCompare(String(y.plain.device), "tr", { numeric: true }));
       this.__mergedRows = rows;
       this.__applyResults();
       // Özet yalnız bu oturumda buradan başlatılan taramada; sekmeye girişte yüklenen eski tarama ③'te kalır (bkz. __ownJobId).
@@ -735,6 +758,11 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
       this.__status.setValue(html);
     },
 
+    /** Yeni sonucun zaman hücresi: "biraz önce" (2 dk'ya dek), sonra "N dk önce". */
+    __recent(age) {
+      return age < 120 ? "biraz önce" : `${Math.floor(age / 60)} dk önce`;
+    },
+
     /** Bu oturumda Tara ile başlatılan son anlık yoklama görevi (ilerleme/özet yalnız onda). */
     __ownJobId: null,
     __jobShownId: null,
@@ -742,6 +770,7 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
     __resultFields: null,
     __resultNote: null,
     __mergedRows: null,
+    __ageTimer: null,
     __active: null
   }
 });
