@@ -42,6 +42,10 @@
  *    bölümü gösterilmez (yalnız arayüz; API yönetici yetkisiyle yine erişilebilir).
  *  - "statusBar.usersVisible" (): alt çubuktaki oturum açmış kullanıcılar göstergesi (👤 + ipucu).
  *    Varsayılan gizli; işlendi ise (true) görünür.
+ *  - "statusBar.logsVisible" (): alt çubuktaki "Ankamon logs" şeridi (ok düğmesi, başlık, tıklayınca açılan log listesi).
+ *    Varsayılan gizli ve kullanılamaz; işlendi ise (true) görünür.
+ *  - "ext.privilegedFeature" (işlev anahtarı, ör. "wifi.frames"): eklentilerin ayrıcalıklı kipe bağlı işlevleri. Eklenti
+ *    işlevi göstermeden/çalıştırmadan önce sorar; işlendi ise (true) gösterilir. Yanıtlayan yoksa işlev hiç görünmez.
  * Kanca dışındaki eklenti noktaları: addMaintenanceTab (Bakım sekmesi), addDeviceMenu (Cihazlar sağ menüsü
  * maddesi ve isteğe bağlı araç çubuğu düğmesi), addPage (sol menüde eklentinin kendi sayfası), addWifiTrustedAction
  * (Wi-Fi Monitör güvenilir listesinde işaretli kayıtlara düğme), addDiskUsageTab (Sistem ▸ Disk kullanımı'nda eklentinin

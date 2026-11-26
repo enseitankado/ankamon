@@ -50,6 +50,15 @@ qx.Class.define("ankamon.ui.network.Ops", {
       return net.name || `${net.cidr}${net.ifaces && net.ifaces.length ? " (" + net.ifaces.join(", ") + ")" : ""}`;
     },
 
+    /**
+     * MAC gösterimi — KALICI KURAL (kullanıcı isteği 2026-11-26): Ankamon'un çalıştığı bilgisayarın kendi kartının MAC'i
+     * kullanıcıya gösterilirken yanında parantez içinde "Ankamon:<arabirim>" yazar ("08:00:27:62:d1:c7 (Ankamon:eth0)").
+     * iface: arabirim adı (NetworkApi host_iface, SettingsApi interfaces name); yoksa MAC olduğu gibi.
+     */
+    macText(mac, iface) {
+      return mac ? (iface ? `${mac} (Ankamon:${iface})` : mac) : "";
+    },
+
     /** Cihazın görünen adı: etiket → MAC ↔ takma ad kaydı → bilgisayar adı → cihaz adı → IP → MAC. */
     deviceName(d) {
       return d.label || d.known_alias || d.hostname || d.device_name || d.ip || d.mac;
@@ -120,7 +129,7 @@ qx.Class.define("ankamon.ui.network.Ops", {
             networkId || (networks[0] && networks[0].id));
           form.text("mac", "MAC adresi", "", "ör. 00:1a:2b:3c:4d:5e (cihazın kimliği)");
         } else {
-          form.addField("mac_ro", "MAC adresi", new qx.ui.basic.Label(`${d.mac}${d.vendor ? " — " + d.vendor : ""}`));
+          form.addField("mac_ro", "MAC adresi", new qx.ui.basic.Label(`${this.macText(d.mac, d.host_iface)}${d.vendor ? " — " + d.vendor : ""}`));
         }
         form.text("label", "Takma ad", d.label, "ör. Müdür odası yazıcısı");
         form.text("ip", "IP adresi", d.ip);

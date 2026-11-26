@@ -145,13 +145,36 @@ final class NetworkApi
         unset($device);
         // Sensörler sütunu: bağlı cihaz kaydına son 24 saatte sensör verisi geldi mi (bkz. Core\DeviceSensors::lastSeenAll).
         $sensors = \Ankamon\Core\DeviceSensors::lastSeenAll();
+        // Ankamon'un kendi kartının MAC'i: arayüz "MAC (Ankamon:eth0)" yazar (kullanıcı isteği 2026-11-26, bkz. hostMacs).
+        $hostMacs = self::hostMacs();
         foreach ($devices as &$device) {
             $device['sensors_at'] = $device['device_id'] !== null ? ($sensors[(int) $device['device_id']] ?? null) : null;
+            $device['host_iface'] = $hostMacs[strtolower((string) $device['mac'])] ?? null;
         }
         unset($device);
         // ETAP faz bilgisi (bkz. migration 018, worker netscan/etap_phase.py); yoksa null.
         $devices = array_map(static fn(array $d) => ['etap' => $d['etap'] === null ? null : json_decode((string) $d['etap'], true)] + $d, $devices);
         return ['devices' => $devices] + $state;
+    }
+
+    /**
+     * Ankamon'un çalıştığı bilgisayarın ağ kartları: [mac => arabirim adı] (konteyner host ağında — /sys/class/net host'un
+     * kartlarıdır). Döngü ve Docker'ın iç arabirimleri atlanır. Arayüz bu MAC'leri "aa:bb:… (Ankamon:eth0)" diye gösterir.
+     */
+    public static function hostMacs(): array
+    {
+        $map = [];
+        foreach (glob('/sys/class/net/*/address') ?: [] as $file) {
+            $name = basename(dirname($file));
+            if ($name === 'lo' || preg_match('/^(docker|br-|veth)/', $name)) {
+                continue;
+            }
+            $mac = strtolower(trim((string) @file_get_contents($file)));
+            if ($mac !== '' && $mac !== '00:00:00:00:00:00' && !isset($map[$mac])) {
+                $map[$mac] = $name;
+            }
+        }
+        return $map;
     }
 
     /**

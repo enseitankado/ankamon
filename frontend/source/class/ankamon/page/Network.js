@@ -57,6 +57,7 @@ qx.Class.define("ankamon.page.Network", {
     this.__networkId = 0;
     this.__groupId = 0;
     this.__groups = [];
+    this.__groupTipShown = false;
     const Ops = ankamon.ui.network.Ops;
 
     // Sayfanın işleri ayrı bir düğme satırında değil: cihaz araç çubuğunun (ui.devices.ActionBar) SOLUNDA, aynı satırda
@@ -437,6 +438,26 @@ qx.Class.define("ankamon.page.Network", {
       return this.__groups;
     },
 
+    /**
+     * İlk kurulumda grup ipucu (kullanıcı isteği 2026-11-26): kullanıcı Varlıklar'ı açmış, ilk taramanın sonuçları gelmeye
+     * başlamış ve henüz kendi grubu yoksa (yalnız kurulumun açtığı Akıllı Tahtalar) bir kez bilgi penceresi gösterilir;
+     * görüldüğü kullanıcı tercihine (network.groupTip) yazılır, bir daha çıkmaz.
+     */
+    __maybeGroupTip(devices) {
+      const prefs = this._user.ui_prefs || {};
+      if (this.__groupTipShown || prefs["network.groupTip"] || this.__groupId || !this.isSeeable() ||
+          this.__groups.length > 1 || devices.filter(d => d.source !== "self").length < 2) {
+        return;
+      }
+      this.__groupTipShown = true;
+      ankamon.page.Base.savePref(this._user, "network.groupTip", 1);
+      ankamon.ui.Dialog.alert("Ağdaki varlıklar bulundukça bu listeye ekleniyor.<br><br>" +
+        "İstediğiniz varlıkları seçerek <b>gruplar</b> oluşturabilirsiniz (örneğin <i>Lab-1</i>, <i>Akıllı Tahtalar</i>, " +
+        "<i>A-Blok Bilgisayarlar</i> vb.): satırların başındaki kutuları işaretleyip araç çubuğundaki " +
+        "<b>Grup oluştur</b> düğmesiyle ya da sağ menüdeki <b>Gruba ekle ▸ Yeni grup…</b> ile. Her grup sol menüde kendi listesi, ekranları, oturumları ve sensörleriyle görünür.",
+      "Varlık grupları");
+    },
+
     __currentGroup() {
       return this.__groupId ? this.__groups.find(g => g.id === this.__groupId) || null : null;
     },
@@ -502,7 +523,7 @@ qx.Class.define("ankamon.page.Network", {
           d.online ? "Çevrim içi" : "Çevrim dışı",
           this.__manageableCell(d),
           this.__soundCell(d),
-          Ops.deviceName(d), d.ip_mask || "", d.mac, d.vendor || (d.mac && /^.[26ae]/i.test(d.mac) ? "(rastgele MAC)" : ""),
+          Ops.deviceName(d), d.ip_mask || "", Ops.macText(d.mac, d.host_iface), d.vendor || (d.mac && /^.[26ae]/i.test(d.mac) ? "(rastgele MAC)" : ""),
           d.device_type || "", d.model || "", d.hostname || "", d.os_guess || "",
           d.services_scanned_at ? String(d.services.length) : "",
           d.iface || "",
@@ -517,6 +538,7 @@ qx.Class.define("ankamon.page.Network", {
         ]
       }));
       this.__apply();
+      this.__maybeGroupTip(data.devices);
 
       const net = this.__networkId ? nets.networks.find(n => n.id === this.__networkId) : null;
       let note = "";

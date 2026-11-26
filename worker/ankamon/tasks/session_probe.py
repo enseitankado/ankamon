@@ -45,19 +45,28 @@ log = logging.getLogger(__name__)
 
 INTERVAL_SECONDS = int(os.environ.get("SESSION_PROBE_SECONDS", "30"))
 _last = 0.0
+_fresh: set = set()
 
 
 def run(conn) -> None:
-    global _last
+    global _last, _fresh
     now = time.monotonic()
-    if now - _last < INTERVAL_SECONDS:
-        return
-    _last = now
     devices = conn.execute(
         # Sensör toplaması kapalı cihazlar da (monitor_enabled): başarılı root girişi «Yönetilebilir»in tek ölçütü
         # (DevicesApi manageable — kullanıcı isteği 2026-11-10); SSH portu kapalı cihaza girilemez, yoklanmaz.
         "SELECT id AS device_id, host(ip) AS ip FROM devices WHERE online AND ip IS NOT NULL"
     ).fetchall()
+    # Yeni çevrim içi olan (açılan, ağ değiştiren, kaydı yeni açılan) cihaz aralığı beklemeden yoklanır (kullanıcı isteği
+    # 2026-11-26: Varlıklar'a giren cihazın «Yönetilebilir»i bir dakikaya yakın «Hayır» kalıyordu).
+    ids = {b["device_id"] for b in devices}
+    new = [b for b in devices if b["device_id"] not in _fresh]
+    _fresh = ids
+    if now - _last >= INTERVAL_SECONDS:
+        _last = now
+    elif new:
+        devices = new
+    else:
+        return
     if not devices:
         return
     user, password = _device_access(conn)

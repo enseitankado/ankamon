@@ -35,19 +35,22 @@ qx.Class.define("ankamon.ui.network.PhysicalLocation", {
   type: "static",
 
   statics: {
-    LABEL: "Fiziksel konum",
+    // Etiket "Konum açıklaması" (kullanıcı isteği 2026-11-26; eskiden "Fiziksel konum"): çoğu kullanıcı yeri tarif eder
+    // ("Lab-A 1. Bilgisayar"); Tesis Envanteri kodu da yazılabilir.
+    LABEL: "Konum açıklaması",
+    PLACEHOLDER: "Ör. Lab-A 1. Bilgisayar, Akıllı Tahta 1 vb.",
 
     /** Sütun başlığı / alan ipucu (düz metin). */
-    HINT: "Fiziksel konum — Tesis Envanteri Kodlama Sistemi (Hiyerarşik Fiziksel Lokasyon Kodlama ve Adresleme Sistemi): " +
-      "cihazın bulunduğu yer il.ilçe.tesis.bina.kat.salon biçiminde, noktayla ayrılmış sayılarla yazılır. " +
+    HINT: "Konum açıklaması — cihazın bulunduğu yer: serbest metin (ör. Lab-A 1. Bilgisayar, Akıllı Tahta 1) ya da Tesis Envanteri Kodlama Sistemi (Hiyerarşik Fiziksel Lokasyon Kodlama ve Adresleme Sistemi): " +
+      "kodu il.ilçe.tesis.bina.kat.salon biçiminde, noktayla ayrılmış sayılarla yazılır. " +
       "Ör. 55.11.165.1.2.15 = 55 il, 11 ilçe, 165 tesis (okul/kurum), 1. bina, 2. kat, 15. salon. " +
       "İl, ilçe ve tesis kodları Ayarlar ▸ Kuruluş'tan gelir: yalnız bina.kat.salon (ör. 1.2.15) yazarsanız önek kendiliğinden eklenir. " +
-      "Kod bilinmiyorsa serbest metin de yazılabilir (ör. B Blok 2. kat).",
+      "Kod bilinmiyorsa serbest metin yazılır.",
 
     /** Ayarlar ▸ Kuruluş açıklaması (HTML). */
     HINT_HTML: "<b>Tesis Envanteri Kodlama Sistemi</b> (Hiyerarşik Fiziksel Lokasyon Kodlama ve Adresleme Sistemi): bir yerin adresi " +
       "<b>il.ilçe.tesis.bina.kat.salon</b> biçiminde, noktayla ayrılmış sayılardır — ör. <b>55.11.165.1.2.15</b> = 55 il, 11 ilçe, " +
-      "165 tesis (okul/kurum), 1. bina, 2. kat, 15. salon. Ağdaki her cihazın <i>Fiziksel konum</i> alanı bu kodla yazılır.",
+      "165 tesis (okul/kurum), 1. bina, 2. kat, 15. salon. Ağdaki her cihazın <i>Konum açıklaması</i> alanına bu kod da yazılabilir.",
 
     __cache: null,
     __cacheAt: 0,
@@ -79,14 +82,11 @@ qx.Class.define("ankamon.ui.network.PhysicalLocation", {
      */
     field(value, placeholder = null) {
       const PL = ankamon.ui.network.PhysicalLocation;
-      const box = new qx.ui.form.ComboBox().set({ value: value || "", placeholder: placeholder || "ör. 55.11.165.1.2.15 ya da B Blok 2. kat",
+      const box = new qx.ui.form.ComboBox().set({ value: value || "", placeholder: placeholder || PL.PLACEHOLDER,
         toolTipText: PL.HINT });
       PL.load().then(res => {
         if (box.isDisposed()) {
           return;
-        }
-        if (!placeholder && res.prefix) {
-          box.setPlaceholder(`ör. ${res.prefix}1.2.15 — ya da yalnız bina.kat.salon: 1.2.15`);
         }
         (res.locations || []).forEach(l => {
           const item = new qx.ui.form.ListItem(l.value);

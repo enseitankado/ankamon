@@ -32,7 +32,8 @@
  * kaynak servis köşeli parantezde; ayrıntısı olan satırın üzerine gelince ayrıntı (ör. traceback) görünür.
  * Servis kayıtları yalnız yöneticiye gelir (bkz. backend ActivityApi).
  * Varsayılan olarak katlıdır (yalnız başlık satırı); baştaki ok düğmesine ya da başlık çubuğunun
- * herhangi bir yerine tıklamak açar/kapatır. Açıkken
+ * herhangi bir yerine tıklamak açar/kapatır. Log şeridi (ok, yazı, liste) yalnız "statusBar.logsVisible" eklenti kancası
+ * üstlenilince vardır (bkz. __updateLogsGate); yoksa çubukta yalnız pencereler, paneller ve saat görünür. Açıkken
  * üstteki tutamaç sürüklenerek yüksekliği ayarlanabilir; yükseklik tarayıcının localStorage'ında
  * tutulur (yalnız bu tarayıcıya özgüdür, sunucuya gitmez).
  *
@@ -102,7 +103,9 @@ qx.Class.define("ankamon.ui.StatusBar", {
     });
     this.__foldButton.addListener("execute", () => this.__setFolded(!this.__folded));
     head.add(this.__foldButton);
-    head.add(new qx.ui.basic.Label("Ankamon logs").set({ font: "app-mono", textColor: "app-muted" }));
+    this.__logsTitle = new qx.ui.basic.Label("Ankamon logs").set({ font: "app-mono", textColor: "app-muted" });
+    head.add(this.__logsTitle);
+    this.__head = head;
     // Küçültülmüş pencereler (bkz. ui.WindowDock): tıklanınca geri açılır. Boşluğu dolduran şerit (flex, kendi genişliği
     // 0): onlarca pencere küçültülünce düğmeler çubuğu/panelleri sağa, ekran dışına itmez; sığmayanlar "+N" menüsünde.
     // Bütün açık pencereler (bkz. ui.winfleet.WinFleetTracker): "▣ N pencere" — toplu kapat/küçült/döşe, türe göre.
@@ -125,6 +128,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
     this.__updateUsersVisibility();
     qx.event.message.Bus.subscribe(ankamon.ext.Extensions.CHANGED, this.__updateUsersVisibility, this);
     qx.event.message.Bus.subscribe(ankamon.ext.Extensions.CHANGED, this.__updatePanelGates, this);
+    qx.event.message.Bus.subscribe(ankamon.ext.Extensions.CHANGED, this.__updateLogsGate, this);
     // Mini paneller (CPU/RAM/Disk/Ağ trafiği, Ağ taraması, SSH), sağa hizalı — bkz. __buildPanels.
     // minWidth 0: panellerin toplamı (~960 px) çubuğa — dolayısıyla bütün arayüze — en küçük genişlik dayatıyordu; pencere
     // ondan darken arayüz taşıyor, Chrome kök katmanı sağa kaydırıp sol menüyü ekran dışına itiyordu (2026-11-24). Artık
@@ -145,7 +149,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
     // Çubuğun herhangi bir yerine tıklamak da aç/kapat yapar; ok düğmesinin kendi execute'ü zaten
     // çalışır, burada yalnız onun DIŞINDAKİ alana tıklanınca tetiklenir (paneller kendi tıklamasını kullanır).
     head.addListener("tap", e => {
-      if (e.getTarget() !== this.__foldButton && e.getTarget() !== this.__usersLabel &&
+      if (this.__logsAllowed && e.getTarget() !== this.__foldButton && e.getTarget() !== this.__usersLabel &&
           !this.__dock.ownsTarget(e.getTarget()) && e.getTarget() !== this.__winFleet &&
           !qx.ui.core.Widget.contains(this.__panelBox, e.getTarget())) {
         this.__setFolded(!this.__folded);
@@ -178,6 +182,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
 
     // Varsayılan: katlı. Akış yine de arka planda yoklanmaya devam eder; açılınca kayıtlar hazır olur.
     this.__setFolded(true);
+    this.__updateLogsGate();
 
     this.__lastId = 0;
     this.__timer = new qx.event.Timer(4000);
@@ -223,6 +228,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
   destruct() {
     qx.event.message.Bus.unsubscribe(ankamon.ext.Extensions.CHANGED, this.__updateUsersVisibility, this);
     qx.event.message.Bus.unsubscribe(ankamon.ext.Extensions.CHANGED, this.__updatePanelGates, this);
+    qx.event.message.Bus.unsubscribe(ankamon.ext.Extensions.CHANGED, this.__updateLogsGate, this);
     if (this.__timer) {
       this.__timer.stop();
       this.__timer.dispose();
@@ -474,6 +480,20 @@ qx.Class.define("ankamon.ui.StatusBar", {
     },
 
     /** Eklenti durumu değişti (aç/kapa): kancalı panelleri ve menü maddelerini yeniden uygula. */
+    /**
+     * Log şeridi (ok düğmesi, "Ankamon logs" yazısı, tıklayınca açılan liste) yalnız bir eklenti "statusBar.logsVisible"
+     * kancasını üstlenirse görünür ve kullanılır (kullanıcı isteği 2026-11-26); yoksa çubuk katlı kalır, tıklamak açmaz.
+     */
+    __updateLogsGate() {
+      const on = this.__logsAllowed = !!ankamon.ext.Extensions.handle("statusBar.logsVisible");
+      this.__foldButton.setVisibility(on ? "visible" : "excluded");
+      this.__logsTitle.setVisibility(on ? "visible" : "excluded");
+      this.__head.setCursor(on ? "pointer" : "default");
+      if (!on && !this.__folded) {
+        this.__setFolded(true);
+      }
+    },
+
     __updatePanelGates() {
       if (!this.__panels) {
         return;
@@ -706,6 +726,9 @@ qx.Class.define("ankamon.ui.StatusBar", {
     __height: null,
     __grip: null,
     __foldButton: null,
+    __logsTitle: null,
+    __head: null,
+    __logsAllowed: false,
     __dragStartY: null,
     __dragStartHeight: null,
     __cpuHighSince: null,

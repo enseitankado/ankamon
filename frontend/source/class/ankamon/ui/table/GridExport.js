@@ -183,7 +183,7 @@ qx.Class.define("ankamon.ui.table.GridExport", {
 
     /**
      * Görünen grid → {title, at, columns:[ad], rows:[[metin]], sort}
-     * @param opts {Map?} {onlyChecked}
+     * @param opts {Map?} {onlyChecked, rows: seçili satır sıraları (dizi) — verilirse yalnız onlar (ör. tablo seçimi)}
      */
     collect(table, opts = {}) {
       const tm = table.getTableModel();
@@ -197,8 +197,9 @@ qx.Class.define("ankamon.ui.table.GridExport", {
         }
       }
       const rows = [];
+      const rowSet = opts.rows ? new Set(opts.rows) : null;
       for (let row = 0; row < tm.getRowCount(); row++) {
-        if (opts.onlyChecked && !tm.getValue(1, row)) {
+        if ((opts.onlyChecked && !tm.getValue(1, row)) || (rowSet && !rowSet.has(row))) {
           continue;
         }
         const rowData = tm.getRowData ? tm.getRowData(row) : null;
@@ -217,7 +218,7 @@ qx.Class.define("ankamon.ui.table.GridExport", {
         sort = "";
       }
       return { title: this.title(table), at: new Date(), columns: pick(cols.map(c => c.name)), rows: rows.map(pick), sort,
-        onlyChecked: !!opts.onlyChecked };
+        onlyChecked: !!opts.onlyChecked, onlySelected: !!rowSet };
     },
 
     /** Hücrenin ekranda görünen metni: çizicinin içerik HTML'i düz metne çevrilir; çizemezse ham değer. */
@@ -275,7 +276,7 @@ qx.Class.define("ankamon.ui.table.GridExport", {
     /** Başlık altındaki bilgi satırı: "13.11.2026 15:30 · 42 satır · sıralama: Ad ↑ · yalnız işaretli". */
     meta(data) {
       return [data.at.toLocaleString("tr-TR"), `${data.rows.length} satır`, data.sort ? `sıralama: ${data.sort}` : "",
-        data.onlyChecked ? "yalnız işaretli satırlar" : ""].filter(Boolean).join(" · ");
+        data.onlyChecked ? "yalnız işaretli satırlar" : "", data.onlySelected ? "yalnız seçili satırlar" : ""].filter(Boolean).join(" · ");
     },
 
     /** @param format {String} FORMATS kimliği */
@@ -392,6 +393,11 @@ ${data.rows.map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join("")}</tr>`).jo
         frame.contentWindow.print();
         setTimeout(() => frame.isConnected && frame.remove(), 120000);
       }, 50);
+    },
+
+    /** Dışa aktarmanın kütüphanesi (eklentilerin içe aktarması da kullanır — ör. .xlsx okuma). @param kind {String} "pdfmake" | "exceljs" */
+    library(kind) {
+      return this.__load(kind);
     },
 
     /** Kütüphaneyi (bir kez) yükler. @param kind {String} "pdfmake" | "exceljs" */

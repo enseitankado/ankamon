@@ -79,8 +79,8 @@ qx.Class.define("ankamon.page.Settings", {
       facility.softPlaceholders();
       this.__section(orgPage, "Tesis Envanteri kodu",
         ankamon.ui.network.PhysicalLocation.HINT_HTML +
-        "<br><br>Buradaki il, ilçe ve tesis kodları kodun ilk üç parçasıdır ve tüm Ankamon'da <b>asıl kaynaktır</b>: Fiziksel konum " +
-        "alanları bu öneki önerir; Envanter eklentisi envanter numarasının önekini buradan alır (burası boşsa eklentinin kendi " +
+        "<br><br>Buradaki il, ilçe ve tesis kodları kodun ilk üç parçasıdır ve tüm Ankamon'da <b>asıl kaynaktır</b>: Konum açıklaması " +
+        "alanına yalnız bina.kat.salon yazılınca bu önek eklenir; Envanter eklentisi envanter numarasının önekini buradan alır (burası boşsa eklentinin kendi " +
         "ayarındaki kodlar kullanılır).", facility);
       tabs.add(orgPage);
 
@@ -417,7 +417,7 @@ qx.Class.define("ankamon.page.Settings", {
         grid.add(new qx.ui.basic.Label(KIND[i.kind] || ""), { row, column: 2 });
         const link = !i.enabled ? ["Pasif", "#c5221f"] : i.carrier ? ["Bağlı", "#1e8e3e"] : ["Bağlantı yok", "#e37400"];
         grid.add(new qx.ui.basic.Label(link[0]).set({ textColor: link[1] }), { row, column: 3 });
-        grid.add(new qx.ui.basic.Label(i.mac || "—").set({ selectable: true, font: "monospace" }), { row, column: 4 });
+        grid.add(new qx.ui.basic.Label(ankamon.ui.network.Ops.macText(i.mac, i.name) || "—").set({ selectable: true, font: "monospace" }), { row, column: 4 });
         grid.add(new qx.ui.basic.Label(i.speed ? (i.speed >= 1000 ? i.speed / 1000 + " Gbit/sn" : i.speed + " Mbit/sn") : "—"), { row, column: 5 });
         grid.add(new qx.ui.basic.Label(i.addresses.length ? i.addresses.map(qx.bom.String.escape).join("<br>")
           : "<span style='opacity:.6'>IPv4 adresi yok</span>").set({ rich: true, selectable: true }), { row, column: 6 });
