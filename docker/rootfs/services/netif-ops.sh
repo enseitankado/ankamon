@@ -64,14 +64,15 @@ HOSTNAME_RE='^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'
 # Konteyner yeniden kurulmadan yeniden başlarsa Docker eski adı verir: host'un güncel adını (yardımcının dosyası) uygula.
 sync_container_hostname() {
     cur=$(head -n 1 "$HOSTCTL/current" 2>/dev/null || true)
-    if echo "$cur" | grep -Eqi "$HOSTNAME_RE" && [ "$cur" != "$(hostname)" ]; then
+    if echo "$cur" | LC_ALL=C grep -Eqi "$HOSTNAME_RE" && [ "$cur" != "$(hostname)" ]; then
         hostname "$cur" && log "konteyner adı host'la eşlendi: $cur"
     fi
 }
 
 set_hostname() {
     name=$1
-    echo "$name" | grep -Eq "$HOSTNAME_RE" || { echo "hata: geçersiz ad"; return; }
+    # LC_ALL=C: Türkçe yerel ayarda [a-z] "i"yi kapsamaz (host'taki yardımcıda görüldü, 2026-11-26).
+    echo "$name" | LC_ALL=C grep -Eq "$HOSTNAME_RE" || { echo "hata: geçersiz ad"; return; }
     [ -s "$HOSTCTL/current" ] || { echo "hata: sunucudaki ad değiştirme yardımcısı (ankamon-hostctl) kurulu değil — install.sh --update çalıştırın"; return; }
     rm -f "$HOSTCTL/result"
     printf '%s\n' "$name" > "$HOSTCTL/request.tmp" && mv "$HOSTCTL/request.tmp" "$HOSTCTL/request"

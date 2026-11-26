@@ -442,6 +442,8 @@ configure_hostctl() {
     want_helper='#!/bin/sh
 # ankamon (install.sh): Ayarlar ▸ Ağ ▸ Bilgisayar adı isteğini uygular. $1 = <DATA_DIR>/hostctl.
 set -u
+# Türkçe yerel ayarda (LC_CTYPE=tr_TR) grep [a-z] "i"yi kapsamaz: "istiklal" gibi adlar geçersiz sayılıyordu.
+export LC_ALL=C
 D=$1
 mkdir -p "$D" && chmod 755 "$D"
 if [ -f "$D/request" ]; then
