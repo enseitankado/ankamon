@@ -64,7 +64,8 @@ qx.Class.define("ankamon.page.Network", {
     // Servisleri tara yok: Düzenle/Sil/Servisleri tara sağ menüde (Varlık ekle… de orada), servis taraması Şimdi tara'nın içinde.
     // "Tümünü işaretle"/"İşaretleri kaldır" yok (kullanıcı isteği 2026-11-10/11): başlıktaki onay kutusu işaretler.
     const bar = this.__assetBar = new ankamon.ui.network.AssetToolbar();
-    bar.addTool({ label: "Yenile", icon: "refresh", tip: "Listeyi hemen yeniden okur", handler: () => this.refresh() });
+    // Yenile yok (kullanıcı isteği 2026-11-26): liste kendiliğinden güncellenir — sayfa görünürken STATE_MS'de bir liste
+    // sürümü yoklanır (tarama/servis taraması yeni bilgi yazınca hemen), ayrıca LIST_MS'de bir koşulsuz (bkz. __pollState).
     if (this._can("network.manage")) {
       bar.addTool({ label: "Şimdi tara", icon: "radar",
         tip: "Bağlı BÜTÜN ağlarda varlık taramasını hemen başlatır; tarama bitince çevrim içi cihazların açık port ve " +
@@ -75,8 +76,13 @@ qx.Class.define("ankamon.page.Network", {
           this.__pollState();
         } });
     }
-    bar.addTool({ label: "Servisler", icon: "listTree", tip: "Bütün cihazların port/servis alt satırlarını açar ya da kapatır",
-      handler: () => this.__toggleAll() });
+    // Servisler iki durumlu (kullanıcı isteği 2026-11-26): basılıyken bütün cihazların port/servis/paylaşım alt satırları
+    // açık (sonradan servisi bulunan cihazlarınki de), normalde kapalı; durum kullanıcı tercihi (ui_prefs network.services).
+    this.__servicesOn = ((user && user.ui_prefs) || {})["network.services"] === true;
+    bar.addTool({ label: "Servisler", icon: "listTree", toggle: true, value: this.__servicesOn,
+      tip: "Basılıyken bütün cihazların port/servis ve paylaşım alt satırları açık gösterilir; tekrar basınca kapanır. " +
+        "Tek bir cihazınkini satır başındaki ▸ ile açıp kapatabilirsiniz.",
+      handler: (button, on) => this.__setServices(on) });
     if (this._can("network.manage")) {
       this.__groupButton = bar.addTool({ label: "Grup oluştur", icon: "categoryPlus",
         tip: "İşaretli varlıklardan adlı bir grup kurar; grup sol menüde Ağ altında görünür",
@@ -243,7 +249,14 @@ qx.Class.define("ankamon.page.Network", {
     STATE_MS: 3000,
     // Tarama sürerken ilerleme çubuğu akıcı ilerlesin diye daha sık okunur.
     STATE_FAST_MS: 700,
-    LIST_MS: 60000,
+    // Koşulsuz tazeleme aralığı: liste sürümü değişmeden değişen bilgiler (Yönetilebilir, "Son görülme" süreleri) için.
+    // Yenile düğmesi kalktığından 60 sn'den 30 sn'ye indi (kullanıcı isteği 2026-11-26).
+    LIST_MS: 30000,
+
+    /** Cihazın açılabilir alt satırı (servis/paylaşım) var mı. */
+    hasSub(d) {
+      return !!(d.services.length || (d.shares && d.shares.length));
+    },
 
     /** IPv4 → sıralanabilir sayı (boş en sona). */
     ipKey(ip) {
@@ -459,6 +472,13 @@ qx.Class.define("ankamon.page.Network", {
         }
         return (v != null || d.activity_pps != null) ? "sakin" : "";
       };
+      // Servisler basılıyken yeni servisi/paylaşımı görünen cihazın alt satırları da açılır; kullanıcının ▸ ile
+      // kapattığı (önceki tazelemede de alt satırı olan) cihaz kapalı kalır.
+      if (this.__servicesOn) {
+        const had = this.__devices || new Map();
+        data.devices.filter(d => ankamon.page.Network.hasSub(d) && !(had.has(d.id) && ankamon.page.Network.hasSub(had.get(d.id))))
+          .forEach(d => this.__expanded.add(d.id));
+      }
       this.__devices = new Map(data.devices.map(d => [d.id, d]));
       // cells: [kimlik, işaret, ▸, …sütunlar] — alt satırlar __apply'da eklenir.
       this.__rows = data.devices.map(d => ({
@@ -589,11 +609,12 @@ qx.Class.define("ankamon.page.Network", {
       this.__keepChecks(() => this.__apply());
     },
 
-    __toggleAll() {
-      const withSub = [...(this.__devices || new Map()).values()]
-        .filter(d => d.services.length || (d.shares && d.shares.length));
-      const allOpen = withSub.length && withSub.every(d => this.__expanded.has(d.id));
-      this.__expanded = allOpen ? new Set() : new Set(withSub.map(d => d.id));
+    /** Servisler düğmesi (iki durumlu): bütün alt satırları açar / kapatır, durumu kullanıcı tercihine yazar. */
+    __setServices(on) {
+      this.__servicesOn = on;
+      ankamon.page.Base.savePref(this._user, "network.services", on || null);
+      const withSub = [...(this.__devices || new Map()).values()].filter(ankamon.page.Network.hasSub);
+      this.__expanded = on ? new Set(withSub.map(d => d.id)) : new Set();
       this.__keepChecks(() => this.__apply());
     },
 

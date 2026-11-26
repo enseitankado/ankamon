@@ -157,7 +157,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
    * @param getMenu {Function} (cihaz, cihazlar) → qx.ui.menu.Menu|null: sağ menüyü kurar
    * @param getSelected {Function} () → seçili cihazlar
    * @param config {Map?} groups/items/containers/perDevice (eklenti araç çubuğu); getAll: () → tüm cihazlar (verilirse
-   *   durum yazısı iki satır: "● N çevrim içi (k seçili)" / "● M çevrim dışı (j seçili)"; ipucunda toplam);
+   *   durum yazısı üç satır: "● N çevrim içi (k seçili)" / "● M çevrim dışı (j seçili)" / "T toplam"; ipucunda ayrıntı);
    *   getListed: () → listede görünen bütün satırlar (cihaz kaydı olmayan pasif varlıklar dahil; verilirse sayılar
    *   bunlardan — grid'in Durum sütunuyla aynı —, ipucu kaçının yönetilebilir cihaz olduğunu söyler)
    */
@@ -289,6 +289,10 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
         const lines = this.__iconOnly
           ? [`${on} ${t.on}${t.onSel ? ` (${t.onSel})` : ""}`, `${off} ${t.off}${t.offSel ? ` (${t.offSel})` : ""}`]
           : [`${on} ${t.on} çevrim içi${sel(t.onSel)}`, `${off} ${t.off} çevrim dışı${sel(t.offSel)}`];
+        // Üçüncü satır toplam (kullanıcı isteği 2026-11-26): yazı başı noktalarla hizalı (görünmez nokta), 3 × 12 px
+        // satır panel düğmesinin (simge + yazı) yüksekliğini aşmaz — çubuk yükselmez.
+        const total = t.on + t.off;
+        lines.push(`<span style="visibility:hidden">●</span> ${this.__iconOnly ? total : `${total} toplam`}`);
         const value = `<div style="font-size:11px;line-height:12px;white-space:nowrap">${lines.join("<br>")}</div>`;
         const chosen = t.onSel + t.offSel;
         this.__count.set({

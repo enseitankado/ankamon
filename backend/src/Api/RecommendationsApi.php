@@ -105,17 +105,19 @@ final class RecommendationsApi
         if (!$rows) {
             return null;
         }
-        usort($rows, fn($a, $b) => [(int) !$a['online'], $a['label']] <=> [(int) !$b['online'], $b['label']]);
+        // Son kullanıcıya (teknik olmayan) yönelik sade metin, bilgisayar listesi yok (kullanıcı isteği 2026-11-26).
+        $n = count($rows);
+        $found = $n === 1
+            ? 'Ağınızda bir bilgisayarın varlığı algılandı, fakat bu bilgisayar Ankamon tarafından yönetilemiyor. '
+            : "Ağınızda birçok bilgisayarın ($n adet) varlığı algılandı, fakat bunlar Ankamon tarafından yönetilemiyor. ";
         return [
             'level' => 'info',
-            'title' => count($rows) . ' bilgisayar ağda görünüyor ama Ankamon yönetemiyor',
-            'text' => 'Bu bilgisayarlarda SSH erişimi yok. Bilgisayarda tek bir komut çalıştırmak yeterli: komut Ankamon\'dan ' .
-                'süreli bir betik çeker, OpenSSH\'i kurar ve root parolasını Cihaz erişimi\'ndeki parola yapar; cihaz kendini ' .
-                'Ankamon\'a bildirir.',
-            'count' => count($rows),
-            'assets' => array_map(fn($r) => ['label' => $r['label'], 'ip' => $r['ip'], 'mac' => $r['mac'],
-                'os' => $r['os_guess'], 'online' => (bool) $r['online']], array_slice($rows, 0, 200)),
-            'action' => ['type' => 'enroll', 'label' => 'Katılım komutunu al…'],
+            'title' => $n === 1 ? 'Ağda Ankamon tarafından algılanan ama yönetilemeyen bir cihaz var'
+                : 'Ağda Ankamon tarafından algılanan ama yönetilemeyen cihazlar var',
+            'text' => $found . 'Ankamon\'un yönetmesini istediğiniz bilgisayarlarda kurulum komutunu bir kez çalıştırmanız ' .
+                'yeterlidir. Bu komut, bilgisayarda parolayla korunan güvenli bir yönetim kanalı açar.',
+            'count' => $n,
+            'action' => ['type' => 'enroll', 'label' => 'Kurulum komutunu al…'],
         ];
     }
 

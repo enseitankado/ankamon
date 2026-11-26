@@ -76,7 +76,15 @@ qx.Class.define("ankamon.page.Dashboard", {
     this.__recoBox = this.__panel("Öneriler");
     this.__recoTitle = this.__recoBox.getChildren()[0].getChildren()[0];
     this.__recoList = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
-    this.__recoBox.add(this.__recoList);
+    // Panelin solunda sempatik bir amblem (kullanıcı isteği 2026-11-26: teknik olmayan son kullanıcı için): gülümseyen
+    // ampul — satır içi SVG, kendi yumuşak zemini olduğundan açık/koyu temada okunur. Öneri satırları sağında.
+    const recoBody = new qx.ui.container.Composite(new qx.ui.layout.HBox(12));
+    recoBody.add(new qx.ui.embed.Html(ankamon.page.Dashboard.RECO_EMBLEM).set({
+      width: 52, height: 52, allowGrowX: false, allowGrowY: false, alignY: "top", marginTop: 2,
+      toolTipText: "Öneriler: Ankamon'un sizin için fark ettikleri ve yapmanızı önerdikleri"
+    }));
+    recoBody.add(this.__recoList, { flex: 1 });
+    this.__recoBox.add(recoBody);
     this.__recoBox.exclude();
     this.add(this.__recoBox);
 
@@ -122,6 +130,31 @@ qx.Class.define("ankamon.page.Dashboard", {
   },
 
   statics: {
+    /**
+     * Öneriler panelinin amblemi (kullanıcı isteği 2026-11-26): yumuşak mavi daire zeminde gülümseyen sarı ampul ve
+     * çevresinde ışık çizgileri — "yardımsever asistan". Renkler sabit; zemin yarı saydam mavi olduğundan açık ve koyu
+     * temada da belirgin. Dış kaynak yok.
+     */
+    RECO_EMBLEM:
+      '<svg xmlns="http://www.w3.org/2000/svg" width="52" height="52" viewBox="0 0 52 52" role="img" aria-label="Öneriler">' +
+      '<defs><radialGradient id="ankamonRecoBulbGlass" cx="42%" cy="35%" r="65%">' +
+      '<stop offset="0" stop-color="#fff8d6"/><stop offset=".55" stop-color="#ffd966"/><stop offset="1" stop-color="#f5b82e"/>' +
+      '</radialGradient></defs>' +
+      '<circle cx="26" cy="26" r="25" fill="rgba(30,136,229,.16)" stroke="rgba(30,136,229,.38)" stroke-width="1"/>' +
+      '<g stroke="#f5a623" stroke-width="2.2" stroke-linecap="round">' +
+      '<path d="M26 4.5v3.2"/><path d="M11.5 10.5l2.3 2.3"/><path d="M40.5 10.5l-2.3 2.3"/>' +
+      '<path d="M6 23h3.2"/><path d="M46 23h-3.2"/></g>' +
+      '<path d="M26 10.5c-7.3 0-12.5 5.4-12.5 12.2 0 4.3 2.2 7.2 4.4 9.3 1.4 1.4 2.1 2.8 2.1 4.6h12c0-1.8.7-3.2 2.1-4.6 ' +
+      '2.2-2.1 4.4-5 4.4-9.3 0-6.8-5.2-12.2-12.5-12.2z" fill="url(#ankamonRecoBulbGlass)" stroke="#d99a17" stroke-width="1.3"/>' +
+      '<ellipse cx="20.5" cy="17.5" rx="2.6" ry="4" transform="rotate(30 20.5 17.5)" fill="#fff" opacity=".65"/>' +
+      '<circle cx="22.3" cy="23" r="1.6" fill="#5b4a1e"/><circle cx="29.7" cy="23" r="1.6" fill="#5b4a1e"/>' +
+      '<path d="M22.4 27.2c1.9 2.2 5.3 2.2 7.2 0" fill="none" stroke="#5b4a1e" stroke-width="1.6" stroke-linecap="round"/>' +
+      '<circle cx="19.6" cy="26.6" r="1.5" fill="#f28b82" opacity=".55"/><circle cx="32.4" cy="26.6" r="1.5" fill="#f28b82" opacity=".55"/>' +
+      '<rect x="20" y="37" width="12" height="3.4" rx="1.4" fill="#8fa3b8"/>' +
+      '<rect x="20.8" y="40.8" width="10.4" height="3.2" rx="1.4" fill="#7a8ea3"/>' +
+      '<path d="M23.5 44.6h5a2.5 2.5 0 0 1-5 0z" fill="#66798d"/>' +
+      '</svg>',
+
     /**
      * Genel bakış'ın disk grafiği (kullanıcı isteği 2026-11-10; Disk kullanımı ▸ Özet'inki AYRI — ui.DiskUsageSummary.html):
      * yalnız daire grafik — büyük dilimlerin (%8 ve üstü) üzerinde boyutu, altında toplam ve diskin toplam/boş alanı;
