@@ -547,7 +547,8 @@ qx.Class.define("ankamon.page.Devices", {
       const wasChecked = this.__table ? new Set(this._checkedIds(this.__table)) : new Set();
       this.__devices = new Map(devices.devices.map(b => [b.id, b]));
       this.__metrics = metrics.latest || {};
-      ankamon.ui.DeviceOps.syncScreenLocks(devices.devices);
+      ankamon.ui.DeviceOps.syncScreenLocks(devices.devices, { metrics: this.__metrics, hidden: this.__statsHidden(),
+        statsOn: (this.__screenView || this.__loadScreenView()).stats });
       const unit = (v, suffix) => v === null || v === undefined ? "" : v + suffix;
       const mbit = v => v === null || v === undefined ? "" : v.toFixed(v < 10 ? 2 : 1);   // birim sütun başlığında
       // cells[0]=kimlik, cells[1]=onay kutusu, cells[2..]=sütunlar.
