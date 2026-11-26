@@ -316,10 +316,11 @@ qx.Class.define("ankamon.page.Diagnose", {
       const F = ankamon.util.Format;
       const esc = s => qx.bom.String.escape(String(s ?? ""));
       const sc = this.__schedule;
-      let s = "<b>SSH denetimi</b>: Ankamon cihaza SSH ile girip donanım ve sistem sağlığını ölçer: disk (SMART) ve boş alan, " +
-        "işlemci ve kasa sıcaklığı, fan, RAM, güncellemeler, başarısız servisler… Her cihaz bir " +
-        "satırdır (sütunlar süzülür ve sıralanır); cihazı seçince bulguları ve önerileri altta görünür. <b>Şimdi tara</b> açık tüm cihazları hemen denetler " +
-        "(seçili cihazlar: üstte ① cihazları, ② <i>Tam SSH denetimi</i>ni seçip <b>Tara</b>). BIOS pili ve saat sürekli izlemededir.";
+      let s = "<b>Denetle</b>: seçili cihazlara şimdi bakar. ① cihazları, ② denetimleri seçip düğmeye basın (<i>Tam denetim</i> = " +
+        "uzak bağlantı/SSH denetimi: disk (SMART) ve boş alan, işlemci ve kasa sıcaklığı, fan, RAM, güncellemeler, başarısız " +
+        "servisler…; altındakiler sürekli izleme denetimlerinin anlık yoklaması). ③ Sonuçlar'da <b>Şimdi tara</b> açık tüm " +
+        "cihazları tam denetler; tabloda tam denetim, anlık yoklama ve süren sürekli izleme bulguları birlikte görünür (satıra " +
+        "çift tık: tamamı). BIOS pili ve saat sürekli izlemededir.";
       s += `<br><br><b>Otomatik tarama:</b> her cihaz en az ${esc(sc ? sc.interval_days : 7)} günde bir, sunucu yükü ve ` +
         "ağ trafiği düşükken; cihaz yalnız açıkken taranabilir. Her cihazın zamanı ayrı işlediğinden otomatik " +
         "taramalar çoğu kez yalnız birkaç cihazı kapsar.";
