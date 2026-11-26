@@ -105,6 +105,10 @@ qx.Class.define("ankamon.ui.StatusBar", {
     head.add(new qx.ui.basic.Label("Ankamon logs").set({ font: "app-mono", textColor: "app-muted" }));
     // Küçültülmüş pencereler (bkz. ui.WindowDock): tıklanınca geri açılır. Boşluğu dolduran şerit (flex, kendi genişliği
     // 0): onlarca pencere küçültülünce düğmeler çubuğu/panelleri sağa, ekran dışına itmez; sığmayanlar "+N" menüsünde.
+    // Bütün açık pencereler (bkz. ui.winfleet.WinFleetTracker): "▣ N pencere" — toplu kapat/küçült/döşe, türe göre.
+    this.__winFleet = new ankamon.ui.winfleet.WinFleetButton();
+    head.add(this.__winFleet);
+    ankamon.ui.winfleet.WinFleetTracker.setBottomWidget(this);
     this.__dock = new ankamon.ui.WindowDock();
     head.add(this.__dock, { flex: 1 });
     // Oturum açmış Ankamon kullanıcıları (kullanıcı isteği): sayı + üzerine gelince ayrıntı (bkz. __pollUsers).
@@ -142,7 +146,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
     // çalışır, burada yalnız onun DIŞINDAKİ alana tıklanınca tetiklenir (paneller kendi tıklamasını kullanır).
     head.addListener("tap", e => {
       if (e.getTarget() !== this.__foldButton && e.getTarget() !== this.__usersLabel &&
-          !this.__dock.ownsTarget(e.getTarget()) &&
+          !this.__dock.ownsTarget(e.getTarget()) && e.getTarget() !== this.__winFleet &&
           !qx.ui.core.Widget.contains(this.__panelBox, e.getTarget())) {
         this.__setFolded(!this.__folded);
       }
@@ -617,6 +621,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
     __usersTimer: null,
     __usersLabel: null,
     __dock: null,
+    __winFleet: null,
     __onFocusChange: null,
     __sentFocused: null,
     __viewTimer: null,

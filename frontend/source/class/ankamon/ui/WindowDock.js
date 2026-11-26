@@ -63,6 +63,8 @@ qx.Class.define("ankamon.ui.WindowDock", {
     this.__more.addListener("contextmenu", e => this.__openMenu(null, e));
     this.add(this.__more);
     this.addListener("resize", this.__fit, this);
+    // Yüzlerce pencere aynı anda küçültülünce (bkz. ui.winfleet.WinFleetOps) yerleşim her düğmede değil bir kez hesaplanır.
+    this.__fitLater = new qx.util.DeferredCall(this.__fit, this);
     const root = qx.core.Init.getApplication().getRoot();
     root.addListener("changeActiveWindow", e => {
       const win = e.getData();
@@ -91,6 +93,7 @@ qx.Class.define("ankamon.ui.WindowDock", {
     __more: null,
     __menus: null,
     __hidden: null,
+    __fitLater: null,
 
     /** Olay hedefi şeridin bir düğmesi mi (boş alan değil; bkz. ui.StatusBar tıklama ile aç/kapat). */
     ownsTarget(target) {
@@ -130,7 +133,7 @@ qx.Class.define("ankamon.ui.WindowDock", {
       button.addListener("contextmenu", e => this.__openMenu(win, e));
       this.__buttons.set(win, button);
       this.addBefore(button, this.__more);
-      this.__fit();
+      this.__fitLater.schedule();
     },
 
     __remove(win) {
@@ -138,7 +141,7 @@ qx.Class.define("ankamon.ui.WindowDock", {
       if (button) {
         this.__buttons.delete(win);
         button.destroy();
-        this.__fit();
+        this.__fitLater.schedule();
       }
     },
 
@@ -186,15 +189,9 @@ qx.Class.define("ankamon.ui.WindowDock", {
       this.setMinWidth(this.__more.getSizeHint().width);
     },
 
-    /** Pencerenin türü: açık verilen ya da başlığın "—", ":" ya da " (" öncesi. */
+    /** Pencerenin türü (bkz. ui.winfleet.WinFleetTracker.kindOf — alt çubuktaki pencere menüsüyle aynı gruplama). */
     __kindOf(win) {
-      const given = win.getUserData("ankamon.windowKind");
-      if (given) {
-        return String(given);
-      }
-      const caption = String(win.getCaption() || "").trim();
-      const head = caption.split(/\s+[—–-]\s+|:\s+|\s+\(/)[0].trim() || "Pencere";
-      return ankamon.ui.WindowDock.KIND_ALIASES[head] || head;
+      return ankamon.ui.winfleet.WinFleetTracker.kindOf(win);
     },
 
     __caption(win) {
@@ -278,36 +275,10 @@ qx.Class.define("ankamon.ui.WindowDock", {
 
     /**
      * Pencereleri kapatır; kaydedilmemiş değişikliği olanlar için (ESC kuralıyla aynı ölçüt) tek onay sorulur —
-     * vazgeçilirse yalnız onlar açık kalır. Kapatılamayan (allowClose: false) pencereye dokunulmaz.
+     * vazgeçilirse yalnız onlar açık kalır. Ortak uygulama: ui.winfleet.WinFleetOps.close (parça parça).
      */
-    async __closeAll(wins) {
-      let list = wins.filter(w => !w.isDisposed() && w.isAllowClose());
-      const dirty = list.filter(w => ankamon.ui.WindowEscClose.isDirty(w));
-      if (dirty.length) {
-        const names = dirty.slice(0, 5).map(w => qx.bom.String.escape(this.__caption(w))).join("<br>") +
-          (dirty.length > 5 ? `<br>… ve ${dirty.length - 5} pencere daha` : "");
-        const ok = await ankamon.ui.Dialog.confirm(
-          `${dirty.length} pencerede kaydedilmemiş değişiklikler var:<br><br>${names}<br><br>` +
-          "Bunlar da kaydedilmeden kapatılsın mı? (Vazgeç: bu pencereler açık kalır, ötekiler kapanır.)", "Hepsini kapat");
-        if (!ok) {
-          list = list.filter(w => !dirty.includes(w));
-        }
-      }
-      // qx close() gizli (küçültülmüş) pencerede hiçbir şey yapmaz: önce görünür yapılır (aynı adımda kapandığından
-      // ekrana çizilmez). Kendi beforeClose koruması kapanmayı durdurursa pencere yeniden küçültülür.
-      list.forEach(w => {
-        if (w.isDisposed()) {
-          return;
-        }
-        const hidden = !w.isVisible();
-        if (hidden) {
-          w.show();
-        }
-        w.close();
-        if (hidden && !w.isDisposed() && w.isVisible()) {
-          w.minimize();
-        }
-      });
+    __closeAll(wins) {
+      return ankamon.ui.winfleet.WinFleetOps.close(wins);
     },
 
     /**
@@ -316,7 +287,9 @@ qx.Class.define("ankamon.ui.WindowDock", {
      * (onları kurucudaki "blur" dinleyicisi karşılar).
      */
     __watchIframes(win) {
-      const el = win.getContentElement().getDomElement();
+      // Kapanırken bir an görünür yapılan (bkz. WinFleetOps.close) ve hemen yok edilen pencerede içerik öğesi kalmaz.
+      const content = !win.isDisposed() && win.getContentElement();
+      const el = content && content.getDomElement();
       if (!el) {
         return;
       }
