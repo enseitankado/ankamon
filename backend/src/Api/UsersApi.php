@@ -136,7 +136,7 @@ final class UsersApi
     }
 
     /**
-     * Varlık grubu yetkileri (göç 063, bkz. Core\AssetGroupScope): asset_scope 'all' | 'groups' ve
+     * Varlık grubu yetkileri (göç 066, bkz. Core\AssetGroupScope): asset_scope 'all' | 'groups' ve
      * asset_grants [{group_id, level 1..3}] — gönderildiyse bütün liste yenisiyle değişir. Etkisi hemen başlar
      * (kapsam her istekte yeniden hesaplanır); yöneticiye (is_admin) uygulanmaz.
      */

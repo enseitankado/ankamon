@@ -26,7 +26,7 @@
  */
 
 /**
- * Kullanıcı düzenleme penceresindeki "Varlık erişimi" bölümü (varlık grubu yetkileri, göç 063 — bkz.
+ * Kullanıcı düzenleme penceresindeki "Varlık erişimi" bölümü (varlık grubu yetkileri, göç 066 — bkz.
  * backend Core\AssetGroupScope): "Tüm varlıklar" ya da "Yalnız yetki verilen varlık grupları"; ikincisinde her
  * varlık grubu için Yok / Okuma / Yönetme / Değiştirme seçilir. Kısıtlı kullanıcı yetki verilmemiş grupların
  * varlıklarını ve onlara bağlı hiçbir veriyi (log, ölçüm, anomali, görev, oturum, ekran…) göremez.

@@ -78,12 +78,28 @@ final class JobsApi
         unset($job['created_by_id']);
         $job['targets'] = Db::all(
             "SELECT t.device_id, t.device_id AS board_id, COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip)) AS device, host(b.ip) AS ip,
-                    t.status, t.exit_code, t.output
+                    t.status, t.exit_code, t.output, CASE WHEN t.status = 'running' THEN t.progress END AS progress
              FROM job_targets t JOIN devices b ON b.id = t.device_id
              WHERE t.job_id = ? ORDER BY device",
             [$job['id']]
         );
+        $job['targets'] = self::decodeProgress($job['targets']);
         return ['job' => $job];
+    }
+
+    /**
+     * Süren hedefin ara adımı (job_targets.progress, göç 066 — bkz. worker executor/target_steps.py):
+     * {"i", "n", "text", "kind"?} nesnesine çevrilir; adım bildirmeyen görevde/biten hedefte null.
+     * @param list<array<string,mixed>> $targets
+     * @return list<array<string,mixed>>
+     */
+    public static function decodeProgress(array $targets): array
+    {
+        foreach ($targets as &$t) {
+            $t['progress'] = isset($t['progress']) ? json_decode((string) $t['progress'], true) : null;
+        }
+        unset($t);
+        return $targets;
     }
 
     /**

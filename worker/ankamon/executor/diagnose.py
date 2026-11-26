@@ -43,7 +43,7 @@ import os
 import subprocess
 import time
 
-from . import hwfacts
+from . import hwfacts, target_steps
 
 # Kernel günlüğü SON 7 GÜNDEN okunur (yalnız bu açılıştan değil): disk takılıp cihaz yeniden
 # başlatılınca hata kanıtı önceki açılışta kalır — yine de görünmeli.
@@ -167,7 +167,42 @@ echo "DG_UPTIME=$(cut -d. -f1 /proc/uptime)"
 echo "DG_EPOCH=$(date +%s)"
 """.replace("__IO__", _IO_RE).replace("__AWK__", _IO_AWK)
 
-SCRIPT = hwfacts.SCRIPT + CHECK_SCRIPT
+# Ara adımlar (kullanıcı isteği 2026-11-26: Denetle ▸ ② Tara ilerlemesi cihaz içindeki adımları da yansıtsın — bkz.
+# target_steps): cihaz betiği her bölümün başında "@@STEP <sıra> <ad>" basar, _ssh onu job_targets.progress'e yazar ve
+# çıktıdan ayıklar. Bağlantı (0) ve değerlendirme (son) sunucu tarafında. Çapa bulunamazsa (hwfacts betiği değişirse)
+# o işaret konmaz — sıra numarası yazıldığından sonraki adımlar kaymaz.
+_STEP_MARK = "@@STEP "
+_STEPS = [
+    (None, "Bağlanılıyor"),
+    ("", "Donanım bilgisi okunuyor"),
+    ("# SMART:", "Disk sağlığı (SMART) okunuyor"),
+    ("# --- Bilgi kartı", "Disk bölümleri ve UEFI okunuyor"),
+    ('echo "DG_FAILED_UNITS', "Başarısız servisler denetleniyor"),
+    ('k=$(journalctl -k', "Çekirdek günlüğü taranıyor (son 7 gün)"),
+    ('echo "DG_ROOT_RO', "Sistem durumu denetleniyor"),
+    ("u=$(apt list", "Bekleyen güncellemeler sayılıyor"),
+    ("for h in /sys/class/hwmon", "Donanım sensörleri okunuyor"),
+    ("top -b -n 2", "İşlemci kullanımı örnekleniyor"),
+    (None, "Bulgular değerlendiriliyor"),
+]
+STEP_COUNT = len(_STEPS)
+
+
+def _with_steps(script: str) -> str:
+    for index, (anchor, text) in enumerate(_STEPS):
+        if anchor is None:
+            continue
+        line = f'echo "{_STEP_MARK}{index} {text}"\n'
+        if anchor == "":
+            script = line + script
+            continue
+        pos = script.find("\n" + anchor)
+        if pos >= 0:
+            script = script[:pos + 1] + line + script[pos + 1:]
+    return script
+
+
+SCRIPT = _with_steps(hwfacts.SCRIPT + CHECK_SCRIPT)
 
 LEVELS = ["ok", "info", "warn", "bad"]
 
@@ -184,24 +219,33 @@ CPU_INFO_PCT = 80
 GIB = 1024 ** 3
 
 
-def _ssh(device: dict, user: str, password: str, timeout: int = 60) -> dict:
+def _on_step(steps, rest: str) -> None:
+    index, _, text = rest.partition(" ")
+    if steps and index.isdigit():
+        steps.step(text, index=int(index))
+
+
+def _ssh(device: dict, user: str, password: str, timeout: int = 60, steps=None) -> dict:
     if not device.get("ip"):
         return {"status": "unreachable", "rc": None, "output": "Cihazın IP adresi yok."}
     cmd = ["sshpass", "-e", "ssh", *hwfacts._SSH_OPTS, "-o", "ConnectTimeout=8",
            f"{user}@{device['ip']}", SCRIPT]
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
+    if steps:
+        steps.step(_STEPS[0][1], index=0)
     try:
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=timeout)
+        rc, stdout, stderr = target_steps.marked_run(cmd, env=env, timeout=timeout, marker=_STEP_MARK,
+                                                     on_marker=lambda rest: _on_step(steps, rest))
     except subprocess.TimeoutExpired:
         return {"status": "failed", "rc": None, "output": f"Zaman aşımı ({timeout} sn) — cihaz yanıt vermiyor."}
-    if proc.returncode == 5:
+    if rc == 5:
         return {"status": "unreachable", "rc": 5, "output": "SSH parolası reddedildi."}
-    if proc.returncode != 0:
-        err = proc.stderr.decode("utf-8", "replace").strip()
-        return {"status": "unreachable", "rc": proc.returncode, "output": err or f"ssh çıkış kodu {proc.returncode}"}
+    if rc != 0:
+        err = stderr.decode("utf-8", "replace").strip()
+        return {"status": "unreachable", "rc": rc, "output": err or f"ssh çıkış kodu {rc}"}
     # Sunucunun saati SSH döner dönmez (cihazın DG_EPOCH'u betiğin son satırı): fark = saat sapması.
     return {"status": "ok", "rc": 0,
-            "output": proc.stdout.decode("utf-8", "replace") + f"\nDG_SERVER_EPOCH={int(time.time())}\n"}
+            "output": stdout.decode("utf-8", "replace") + f"\nDG_SERVER_EPOCH={int(time.time())}\n"}
 
 
 def _extra(output: str) -> dict:
@@ -583,11 +627,14 @@ def evaluate(device_id: int, facts: dict, extra: dict, fl: dict, hist: dict | No
     return checks
 
 
-def run(conn, device: dict, user: str, password: str) -> dict:
-    """Tek cihazı denetler. Döner: {"status", "rc", "output"} — output bulguların JSON'u (başarılıysa)."""
-    res = _ssh(device, user, password)
+def run(conn, device: dict, user: str, password: str, steps: target_steps.TargetSteps | None = None) -> dict:
+    """Tek cihazı denetler. Döner: {"status", "rc", "output"} — output bulguların JSON'u (başarılıysa).
+    steps verilirse ara adımlar job_targets.progress'e yazılır (bkz. _STEPS)."""
+    res = _ssh(device, user, password, steps=steps)
     if res["status"] != "ok":
         return res
+    if steps:
+        steps.step(_STEPS[-1][1], index=len(_STEPS) - 1)
     now = int(time.time())
     facts = hwfacts.parse(res["output"])
     hwfacts.store(conn, device["device_id"], facts, now)
