@@ -29,7 +29,10 @@ sessizde mi, düzeyi kaç (%). Akıllı Tahtalar ▸ "Ses" sütunu ve Ekranlar k
 Oturum yoklamasının (executor/session_probe.py, 30 sn) aynı SSH turunda okunur — ek bağlantı açılmaz. ETAP/Pardus'ta
 ses sunucusu kullanıcının oturumunda çalışır (pipewire-pulse, /run/user/<uid>/pulse/native); root, PULSE_SERVER ile o
 sokete bağlanıp pactl ile okur (bkz. executor/cast.py — sesli yansıtma da aynı yolla düzey değiştirir). Seat0'daki
-kullanıcı oturumu seçilir (etkin olan önce; dm-tool lock ile kilitliyken pasif oturum). Oturum yoksa, ses sunucusu ya da
+kullanıcı oturumu seçilir (etkin olan önce; dm-tool lock ile kilitliyken pasif oturum). Kullanıcı oturumu yoksa giriş
+ekranının (lightdm greeter) ses sunucusu okunur — o da /run/user/<uid>/pulse/native'de çalışır ve çıkışı gerçek çıkıştır
+(kullanıcı isteği 2026-11-26: önizlemedeki oturumsuz tahtalarda "ses durumu bilinmiyor" kalıyordu; Arge 1/2'de denendi).
+Arayüz kaynağı session_username boşluğundan anlar ("giriş ekranı"). Ses sunucusu ya da
 gerçek çıkış yoksa (ekran DPMS ile kapalıyken HDMI çıkışı kaybolur, varsayılan "auto_null" kalır) satır yazılmaz:
 değer bilinmiyor (NULL) sayılır. Sesi değiştirmek: actions/sound-control (sağ menü Yönet ▸ Ses kontrolü).
 
@@ -42,14 +45,16 @@ from __future__ import annotations
 # "A <yes|no> <düzey>" satırı. if/fi ile biter: koşul tutmazsa da betik 0 koduyla sürer (bkz. screenlock.SCRIPT).
 SCRIPT = r"""
 snd_uid=
+snd_gr=
 for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '$4 == "seat0" {print $1}'); do
   i=$(loginctl show-session "$s" -p Active -p Class -p User -p Name 2>/dev/null)
-  case "$i" in *Class=user*) ;; *) continue ;; esac
-  case "$i" in *Name=lightdm*) continue ;; esac
   u=$(printf '%s\n' "$i" | sed -n 's/^User=//p')
+  case "$i" in *Class=greeter*|*Name=lightdm*) [ -n "$snd_gr" ] || snd_gr=$u; continue ;; esac
+  case "$i" in *Class=user*) ;; *) continue ;; esac
   [ -n "$snd_uid" ] || snd_uid=$u
   case "$i" in *Active=yes*) snd_uid=$u; break ;; esac
 done
+[ -n "$snd_uid" ] || snd_uid=$snd_gr
 if [ -n "$snd_uid" ] && [ -S "/run/user/$snd_uid/pulse/native" ] && command -v pactl >/dev/null 2>&1; then
   snd_s=$(PULSE_SERVER="unix:/run/user/$snd_uid/pulse/native" timeout 3 pactl get-default-sink 2>/dev/null)
   case "$snd_s" in ''|auto_null) ;; *)

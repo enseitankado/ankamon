@@ -618,7 +618,7 @@ class Tile {
 
   /**
    * Başlıktaki ses simgesi ve klasör düğmesinin ipucu (Devices.js __previewList / DeviceOps.screen: sound, session).
-   * sound: {muted, volume, limit} (bkz. ui.devices.SoundControl.state) ya da null (bilinmiyor).
+   * sound: {muted, volume, limit} (bkz. ui.devices.SoundControl.state) ya da null (bilinmiyor); soundTip: hazır ipucu (SoundControl.tip).
    */
   showSound() {
     const s = this.device.sound || null;
@@ -631,9 +631,11 @@ class Tile {
     vol.classList.toggle("unknown", !s || (!muted && v === null));
     vol.innerHTML = (muted || v === null ? SPEAKER_OFF : v === 0 ? SPEAKER_ZERO : v < 50 ? SPEAKER_LOW : SPEAKER_ON) +
       (lim !== null ? `<span class="lim">⤒${lim}</span>` : "");
-    const state = muted ? "Ses kapalı (sessizde)" : v !== null ? `Ses düzeyi %${v}` : "Ses durumu bilinmiyor (oturum yok ya da ekran kapalı)";
-    vol.title = state + (lim !== null ? ` · sınır %${lim} (kullanıcı bunun üstüne çıkaramaz)` : "") +
-      (spec.sound ? " — tıklayın: Ses kontrolü" : "");
+    // İpucu üst sayfadan hazır gelir (soundTip — ui.devices.SoundControl.tip: ayarlar, kaynak, veri yaşı ya da bilinmeme
+    // nedeni; kullanıcı isteği 2026-11-26); eski üst sayfa göndermezse kısa yedek metin.
+    const state = this.device.soundTip || (muted ? "Ses kapalı (sessizde)" : v !== null ? `Ses düzeyi %${v}` : "Ses durumu bilinmiyor") +
+      (lim !== null ? ` · sınır %${lim} (kullanıcı bunun üstüne çıkaramaz)` : "");
+    vol.title = state + (spec.sound ? "\n— tıklayın: Ses kontrolü" : "");
     const fm = this.el.querySelector("button.fm");
     if (fm) fm.title = this.device.session
       ? `Dosya yöneticisi — ${this.device.session} kullanıcısının masaüstünde açılır`
@@ -1691,7 +1693,7 @@ window.addEventListener("message", e => {
   } else if (e.data.type === "tm-sound" && tiles.has(e.data.id)) {
     // Ayrı ekran penceresi: ses durumu cihaz listesi tazelendikçe (bkz. DeviceOps.syncScreenLocks).
     const t = tiles.get(e.data.id);
-    t.device = Object.assign({}, t.device, { sound: e.data.sound || null });
+    t.device = Object.assign({}, t.device, { sound: e.data.sound || null, soundTip: e.data.soundTip || "" });
     t.showSound();
   }
 });

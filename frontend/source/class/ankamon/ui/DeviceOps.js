@@ -345,7 +345,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      */
     screen(devices, user, manage = false) {
       const list = devices.map(b => ({ id: b.id, name: b.label || b.hostname || b.ip || "#" + b.id, locks: b.input_locks || [],
-        session: b.session_username || "", sound: ankamon.ui.devices.SoundControl.state(b) }));
+        session: b.session_username || "", sound: ankamon.ui.devices.SoundControl.state(b),
+        soundTip: ankamon.ui.devices.SoundControl.tip(b) }));
       if (!list.length) {
         return;
       }
@@ -511,7 +512,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           target.postMessage({ type: "tm-locks", id, locks: device.input_locks || [] }, location.origin);
           // Başlıktaki ses simgesi (kullanıcı isteği 2026-11-24): durum her tazelemede; simgenin menüsü güncel cihazla açılır.
           open.device = device;
-          target.postMessage({ type: "tm-sound", id, sound: ankamon.ui.devices.SoundControl.state(device) }, location.origin);
+          target.postMessage({ type: "tm-sound", id, sound: ankamon.ui.devices.SoundControl.state(device),
+            soundTip: ankamon.ui.devices.SoundControl.tip(device) }, location.origin);
         }
       });
     },

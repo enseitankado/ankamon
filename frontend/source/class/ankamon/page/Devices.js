@@ -88,9 +88,10 @@ qx.Class.define("ankamon.page.Devices", {
       // Cihaz yerel ağa kablolu kartıyla bağlı mı (internet değil) — bkz. Devices.cableText.
       { id: "cable", label: "Kablo", hint: "Yerel ağa kablolu ağ kartıyla bağlı mı", width: 100 },
       // Ses durumu (kullanıcı isteği 2026-11-23; göç 059, worker executor/soundstate.py — oturum yoklamasında okunur):
-      // "Kapalı" (sessizde) ya da düzey "%45", ses sınırı varsa "(sınır %70)" (göç 060); oturum/ölçüm yoksa boş. Bkz. Devices.soundText.
-      { id: "sound", label: "Ses", hint: "Bilgisayarın sesi: Kapalı (sessizde) ya da ses düzeyi — oturum açık kullanıcının ses ayarından; "
-        + "Yönet ▸ Ses kontrolü ▸ Sesi sınırla ile konan en yüksek düzey parantez içinde", width: 110, choices: true },
+      // Kısa değer "🔊 65%", sessizde "🔇", ses sınırı varsa " ≤50" eki (göç 060; kullanıcı isteği 2026-11-26), ayrıntı hücre
+      // ipucunda; bilinmiyorsa boş (ipucu nedenini yazar). Bkz. Devices.soundText, ui.devices.SoundControl.tip.
+      { id: "sound", label: "Ses", hint: "Bilgisayarın sesi: 🔊 düzey, 🔇 sessiz, ≤50 = Yönet ▸ Ses kontrolü ▸ Sesi sınırla ile "
+        + "konan en yüksek düzey (ayrıntı hücre ipucunda)", width: 110, choices: true },
       // Donanım bilgisi (bkz. worker/ankamon/executor/hwfacts.py): cihaz ilk kez tanınırken (MAC
       // öğrenilirken) bir kez SSH ile toplanır; satır sağ menüsündeki "Bilgi kartı" bunu canlı
       // tazeler (60dk önbellekli). Değer yoksa (henüz toplanmadıysa) hücre boş kalır.
@@ -144,6 +145,11 @@ qx.Class.define("ankamon.page.Devices", {
     // Özel çiziciler (Durum, Oturum) atandıktan SONRA: onların kendi ipucu açıklamanın üstünde kalır.
     ankamon.ui.network.AssetCellHints.apply(this.__columns, ankamon.ui.network.AssetCellHints.DEVICES, {
       manageable: row => ankamon.page.Devices.manageableNote(this.__devices && this.__devices.get(row[0])),
+      // Ses: gerçek durum + veri yaşı ya da bilinmeme nedeni (kullanıcı isteği 2026-11-26; pasif satırda boş).
+      sound: row => {
+        const device = this.__devices && this.__devices.get(row[0]);
+        return device && !device.passive ? ankamon.ui.devices.SoundControl.tip(device) : null;
+      },
       sensors: row => {
         const device = this.__devices && this.__devices.get(row[0]);
         return device && device.sensors_at ? "Son sensör verisi: " + ankamon.util.Format.ago(device.sensors_at) : null;
@@ -353,8 +359,8 @@ qx.Class.define("ankamon.page.Devices", {
     },
 
     /**
-     * "Ses" sütunu (kullanıcı isteği 2026-11-23): oturum açık kullanıcının ses sunucusunda varsayılan çıkış sessizdeyse
-     * "Kapalı", değilse düzey ("%45"); ses sınırı varsa "(sınır %70)" eki (2026-11-24). Kaynak oturum yoklaması (30 sn — göç
+     * "Ses" sütunu (kullanıcı isteği 2026-11-23): oturum açık kullanıcının (oturum yoksa giriş ekranının — 2026-11-26) ses
+     * sunucusunda varsayılan çıkış sessizdeyse "🔇", değilse "🔊 45%"; ses sınırı varsa " ≤70" eki (2026-11-24/26). Kaynak oturum yoklaması (30 sn — göç
      * 059/060, worker executor/soundstate.py); bkz. ui.devices.SoundControl.text.
      */
     soundText(device) {
@@ -1249,6 +1255,8 @@ qx.Class.define("ankamon.page.Devices", {
           // Ses durumu (sessiz/düzey/sınır): başlıkta klasörün ve Müdahale'nin solunda ses simgesi, müdahale kipinden bağımsız
           // hep görünür (kullanıcı isteği 2026-11-23/24 — bkz. screen/index.html Tile.showSound); null = bilinmiyor.
           sound: ankamon.ui.devices.SoundControl.state(b),
+          // Ses simgesinin ipucu: ayarlar + veri yaşı ya da bilinmeme nedeni (kullanıcı isteği 2026-11-26; SoundControl.tip).
+          soundTip: ankamon.ui.devices.SoundControl.tip(b),
           // Başlıktaki klasör simgesinin ipucu: oturum açık kullanıcı varsa dosya yöneticisi onun masaüstünde açılır.
           session: b.online ? b.session_username || "" : "",
           // Alt bardaki ağ simgeleri ve güç tasarrufu yazısının altındaki TiHA otomatik kapatma geri sayımı

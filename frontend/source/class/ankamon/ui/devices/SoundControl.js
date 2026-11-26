@@ -57,15 +57,68 @@ qx.Class.define("ankamon.ui.devices.SoundControl", {
       return s.muted === null && s.volume === null && s.limit === null ? null : s;
     },
 
-    /** Ses sütununun metni: "Kapalı", "%60", "%60 (sınır %70)", oturum yokken "sınır %70"; bilinmiyorsa boş. */
+    /**
+     * Ses sütununun kısa metni (kullanıcı isteği 2026-11-26): "🔊 65%", sessizde "🔇", sınır varsa " ≤50" eki ("🔊 65% ≤50",
+     * oturum/çıkış okunamayıp yalnız sınır biliniyorsa "≤50"); bilinmiyorsa boş. Ayrıntı hücre ipucunda (tip()).
+     */
     text(device) {
       const s = this.state(device);
       if (!s) {
         return "";
       }
-      const level = s.muted ? "Kapalı" : s.volume === null ? "" : "%" + s.volume;
-      const limit = s.limit === null ? "" : "sınır %" + s.limit;
-      return level && limit ? `${level} (${limit})` : level || limit;
+      const level = s.muted ? this.ICON.mute : s.volume === null ? "" : `${this.ICON.sound} ${s.volume}%`;
+      const limit = s.limit === null ? "" : "≤" + s.limit;
+      return [level, limit].filter(Boolean).join(" ");
+    },
+
+    /**
+     * Ses durumu bilinmiyorsa nedeni (kullanıcı isteği 2026-11-26): çevrim dışı / henüz okunmadı / son okuma eski / ses
+     * çıkışı okunamadı; biliniyorsa null.
+     */
+    unknownReason(device) {
+      if (this.state(device)) {
+        return null;
+      }
+      if (!device || !device.online) {
+        return "cihaz çevrim dışı";
+      }
+      if (!device.session_checked_at) {
+        return "henüz okunmadı (Ankamon cihaza SSH ile bağlanamadı)";
+      }
+      if (Date.now() / 1000 - device.session_checked_at >= ankamon.page.Devices.CABLE_FRESH_S) {
+        return `son yoklama ${ankamon.util.Format.ago(device.session_checked_at)} — güncel değil (SSH yanıt vermiyor)`;
+      }
+      return device.session_username
+        ? "ses çıkışı okunamadı (ekran kapalıyken HDMI çıkışı kaybolur ya da ses sunucusu yanıt vermedi)"
+        : "oturum yok ve giriş ekranının ses çıkışı okunamadı (ekran kapalı olabilir)";
+    },
+
+    /**
+     * Ayrıntılı ipucu (kutucuk ses simgesi ve Ses sütunu hücresi — kullanıcı isteği 2026-11-26): "Ses: %65 (açık)" ya da
+     * "Sessiz (düzey %65)", "Sınır: en çok %50 — kullanıcı aşamaz" ya da "Sınır yok", kaynak (oturum/giriş ekranı) ve veri
+     * yaşı ("2 dk önce okundu"). Bilinmiyorsa nedeni.
+     */
+    tip(device) {
+      const s = this.state(device);
+      if (!s) {
+        return "Ses durumu bilinmiyor: " + this.unknownReason(device);
+      }
+      const lines = [];
+      if (s.muted) {
+        lines.push(s.volume === null ? "Sessiz" : `Sessiz (düzey %${s.volume})`);
+      } else if (s.volume !== null) {
+        lines.push(`Ses: %${s.volume} (açık)`);
+      } else {
+        lines.push("Ses düzeyi okunamadı (ses çıkışı bulunamadı — ekran kapalı olabilir)");
+      }
+      lines.push(s.limit === null ? "Sınır yok" : `Sınır: en çok %${s.limit} — kullanıcı aşamaz`);
+      if (s.muted !== null || s.volume !== null) {
+        lines.push(device.session_username
+          ? `Kaynak: ${device.session_username} oturumunun ses ayarı`
+          : "Kaynak: giriş ekranının ses ayarı (oturum açık değil)");
+      }
+      lines.push(ankamon.util.Format.ago(device.session_checked_at) + " okundu");
+      return lines.join("\n");
     },
 
     /**

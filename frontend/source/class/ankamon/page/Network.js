@@ -108,6 +108,10 @@ qx.Class.define("ankamon.page.Network", {
       // page.Devices.manageableText (cihaz kaydı + SSH ile root girişi biliniyor; anlık SSH kopukluğu Hayır yapmaz).
       // Cihaz kaydı olmayan varlık (yazıcı, kamera…) Hayır. Cihaz kayıtları okunamıyorsa (yetki yok) boş.
       { id: "manageable", label: "Yönetilebilir", width: 105, choices: true, hint: ankamon.page.Devices.MANAGEABLE_HINT },
+      // Ses (kullanıcı isteği 2026-11-26): Akıllı Tahtalar'daki Ses sütunuyla aynı kısa değer ("🔊 65%", "🔇", " ≤50") —
+      // tek kaynak ui.devices.SoundControl.text/tip; yalnız cihaz kaydı olan satırlarda, diğerlerinde boş.
+      { id: "sound", label: "Ses", hint: "Yönetilebilir cihazın sesi: 🔊 düzey, 🔇 sessiz, ≤50 = ses sınırı (ayrıntı hücre ipucunda)",
+        width: 90, choices: true },
       { id: "name", label: "Takma ad / Ad", width: 200 },
       // IP/maske (ör. 10.255.187.23/24) ve sunucunun o ağa bağlı olduğu arabirim — kullanıcı isteği 2026-11-09.
       { id: "ip_mask", label: "IP/Maske", width: 140 },
@@ -163,6 +167,10 @@ qx.Class.define("ankamon.page.Network", {
       manageable: row => {
         const d = deviceRow(row) && this.__devices && this.__devices.get(row[0]);
         return d ? ankamon.page.Devices.manageableNote(this.__managedFor(d)) : null;
+      },
+      sound: row => {
+        const b = deviceRow(row) && this.__devices && this.__managedFor(this.__devices.get(row[0]));
+        return b && !b.passive ? ankamon.ui.devices.SoundControl.tip(b) : null;
       },
       sensors: row => {
         const d = deviceRow(row) && this.__devices && this.__devices.get(row[0]);
@@ -364,6 +372,12 @@ qx.Class.define("ankamon.page.Network", {
       return this.__managed ? ankamon.page.Devices.manageableText(this.__managedFor(d)) : "";
     },
 
+    /** "Ses" hücresi (kullanıcı isteği 2026-11-26; ui.devices.SoundControl.text — tek kaynak); cihaz kaydı yoksa boş. */
+    __soundCell(d) {
+      const b = this.__managedFor(d);
+      return b && !b.passive ? ankamon.ui.devices.SoundControl.text(b) : "";
+    },
+
     /** Varlıklar → cihaz kayıtları (araç çubuğu; aynı kayıt bir kez). */
     __managedOf(assets) {
       const out = new Map();
@@ -487,6 +501,7 @@ qx.Class.define("ankamon.page.Network", {
           d.id, wasChecked.has(d.id), (d.services.length + (d.shares ? d.shares.length : 0)) ? "▸" : "",
           d.online ? "Çevrim içi" : "Çevrim dışı",
           this.__manageableCell(d),
+          this.__soundCell(d),
           Ops.deviceName(d), d.ip_mask || "", d.mac, d.vendor || (d.mac && /^.[26ae]/i.test(d.mac) ? "(rastgele MAC)" : ""),
           d.device_type || "", d.model || "", d.hostname || "", d.os_guess || "",
           d.services_scanned_at ? String(d.services.length) : "",
