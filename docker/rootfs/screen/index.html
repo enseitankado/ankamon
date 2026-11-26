@@ -171,8 +171,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
      işlemci/bellek kullanımı ve işlemci sıcaklığı (bkz. Tile.setStats, Devices.js __previewList).
      Eşik aşılınca değer turuncu/kırmızı olur. */
   .tile .stats { display: none; }
+  /* min-height: yalnız ağ simgeleri ya da boş bar da sensör yazılı barla aynı yükseklikte (kutucuklar hizalı kalsın). */
   html.embed .tile .stats { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 0 10px; align-items: center; padding: 2px 8px;
-    background: #1f2630; font-size: 12px; white-space: nowrap; overflow: hidden; }
+    min-height: 20px; box-sizing: border-box; background: #1f2630; font-size: 12px; white-space: nowrap; overflow: hidden; }
   html.embed .tile:fullscreen .stats { display: none; }
   .tile .stats .k { opacity: .65; margin-right: 3px; }
   .tile .stats .warn { color: #ffb74d; }
@@ -182,8 +183,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .tile .stats .net { display: inline-flex; gap: 6px; align-items: center; }
   .tile .stats .net svg { width: 15px; height: 15px; display: block; color: #6e7681; cursor: help; }
   .tile .stats .net svg.up { color: #3fb950; }
-  /* Ekranlar araç çubuğunun "Donanım" düğmesi kapalıyken alt bar gizlenir (bkz. tm-view). */
-  html.embed.nostats .tile .stats { display: none; }
+  /* Alt bar her zaman görünür (ağ/Wi-Fi/USB simgeleri — kullanıcı isteği 2026-11-26); Ekranlar araç çubuğunun
+     "Sensörler" düğmesi kapalıyken yalnız simgelerin sağındaki sensör verisi (.sens) gizlenir (bkz. tm-view). */
+  html.embed.nostats .tile .stats .sens { display: none; }
   /* "Başarım" görünümü: htop'un üst sol (çekirdek başına CPU, Mem, Swp) ve sağ (görevler, yük,
      çalışma süresi) panelleri ekran önizlemesinin üstünde, saniyelik (bkz. Tile.renderPerf,
      worker/ankamon/screen/perf.py). Yazı kutucukla ölçeklenir (container query); satır çoksa
@@ -271,9 +273,10 @@ try {
   spec = Object.assign(spec, JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(1))))));
 } catch (e) { /* boş/bozuk fragman */ }
 const embed = !!spec.embed;   // Cihazlar sayfasının "Ekranlar" sekmesi: liste üst sayfadan güncellenir
-// Ekranlar araç çubuğunun aç/kapa düğmeleri (üst sayfadan "tm-view"): alt donanım barı, başarım görünümü.
-// Gömülü (Ekranlar sekmesi) görünümde Sensörler barı varsayılan kapalı (kullanıcı isteği 2026-11-13); üst sayfa tm-ready
-// sonrası kullanıcının kayıtlı seçimini tm-view ile gönderir — bar açılışta bir an görünüp kaybolmasın.
+// Ekranlar araç çubuğunun aç/kapa düğmeleri (üst sayfadan "tm-view"): alt bardaki sensör verisi, başarım görünümü.
+// Gömülü (Ekranlar sekmesi) görünümde alt bar hep açık (ağ/Wi-Fi/USB simgeleri), sensör verisi varsayılan kapalı (kullanıcı
+// isteği 2026-11-13, 2026-11-26); üst sayfa tm-ready sonrası kullanıcının kayıtlı seçimini tm-view ile gönderir — sensör
+// verisi açılışta bir an görünüp kaybolmasın.
 const view = { stats: !embed, perf: false };
 if (embed) document.documentElement.classList.add("nostats");
 const single = !embed && spec.devices.length === 1;
@@ -691,7 +694,9 @@ class Tile {
     this.netIcons(net);
     this.placeVol();
     if (!stats) {
-      this.statsEl.insertAdjacentHTML("beforeend", `<span class="none">${this.device.online === false ? "Cihaz kapalı" : "Ölçüm yok"}</span>`);
+      // "Cihaz kapalı" sensör verisi değil, Sensörler kapalıyken de görünür; "Ölçüm yok" sensör verisine aittir.
+      this.statsEl.insertAdjacentHTML("beforeend", this.device.online === false
+        ? `<span class="none">Cihaz kapalı</span>` : `<span class="none sens">Ölçüm yok</span>`);
       return;
     }
     // Eşikler: warn/crit değerin üstünde ise renklenir; pilde ters (alt eşik) — CR2032 ~3 V, 2.5 V altı biter.
@@ -701,8 +706,9 @@ class Tile {
       return `<span class="${bad(value) ? "crit" : mid(value) ? "warn" : ""}">${text}</span>`;
     };
     // Gizlenen parçalar atlanır; bir göstergenin bütün parçaları gizliyse o gösterge hiç yazılmaz.
+    // .sens: Sensörler düğmesi kapalıyken CSS ile gizlenir (html.nostats), ağ simgeleri kalır.
     const item = (label, ...parts) => (parts = parts.filter(Boolean)).length
-      ? `<span><span class="k">${label}</span>${parts.join(" - ")}</span>` : "";
+      ? `<span class="sens"><span class="k">${label}</span>${parts.join(" - ")}</span>` : "";
     const show = (k, html) => hide.has(k) ? "" : html;
     const temp = v => Math.round(v) + " °C";
     this.statsEl.insertAdjacentHTML("beforeend",

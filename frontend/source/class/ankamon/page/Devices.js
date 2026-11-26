@@ -793,7 +793,8 @@ qx.Class.define("ankamon.page.Devices", {
     /**
      * Araç çubuğunun başındaki görünüm bölümü (bkz. ui.devices.ActionBar.addViewControls):
      *  - Ekranlar | Liste: iki durumlu; ekran kutucukları ya da grid (seçim kullanıcı başına kalıcı).
-     *  - Sensörler (her açılışta açık): kutucukların altındaki CPU/RAM/HDD/fan/pil barı.
+     *  - Sensörler (varsayılan kapalı, seçim hesapta): kutucukların alt barında, ağ/Wi-Fi/USB simgelerinin sağında
+     *    CPU/RAM/HDD/fan/pil verisi. Alt barın kendisi (simgeler) her zaman görünür (kullanıcı isteği 2026-11-26).
      *  - Başarım: kutucuğun ekran alanında htop'un üst panelleri, saniyelik (bkz. screen/index.html Tile.syncPerf,
      *    worker/ankamon/screen/perf.py — yalnız açıkken ve görünen cihazlar için SSH açılır; seçim tarayıcıda kalıcı).
      * Sensörler ve Başarım kutucuklara ait olduğundan Liste'deyken devre dışıdır.
@@ -806,7 +807,7 @@ qx.Class.define("ankamon.page.Devices", {
         // Sıra (kullanıcı isteği 2026-11-12): Liste · Ekranlar · Sensörler · Başarım.
         { id: "list", label: "Liste", icon: "list", group: true, tip: "Cihazları tablo olarak gösterir" },
         { id: "screens", label: "Ekranlar", icon: "layoutGrid", group: true, tip: "Cihazların canlı ekran kutucukları" },
-        { id: "stats", label: "Sensörler", icon: "temperature", tip: "Kutucukların altında işlemci, bellek, disk sıcaklığı, fan ve pil voltajı barı" },
+        { id: "stats", label: "Sensörler", icon: "temperature", tip: "Kutucukların alt barında, ağ simgelerinin sağında işlemci, bellek, disk sıcaklığı, fan ve pil voltajı" },
         { id: "perf", label: "Başarım", icon: "gauge", tip: "Ekran alanında cihazın anlık işlemci çekirdekleri, bellek, görevler ve yük (htop gibi, saniyelik)" }
       ], (id, on) => {
         if (!this.__viewReady) {
@@ -821,7 +822,7 @@ qx.Class.define("ankamon.page.Devices", {
           this.__screenView[id] = on;
           this.__saveScreenView();
           if (id === "stats") {
-            // Sensörler barı seçimi kullanıcı hesabında (sonraki oturumlarda ve başka tarayıcıda da hatırlanır).
+            // Sensör verisi seçimi kullanıcı hesabında (sonraki oturumlarda ve başka tarayıcıda da hatırlanır).
             ankamon.page.Base.savePref(this._user, "devices.screenStats", on);
           }
           this.__pushView();
@@ -889,7 +890,8 @@ qx.Class.define("ankamon.page.Devices", {
       } catch (e) {
         // localStorage erişilemiyor ya da bozuk — varsayılana düş.
       }
-      // Sensörler barı varsayılan KAPALI (kullanıcı isteği 2026-11-13); kullanıcı açarsa hesabında saklanır
+      // Sensör verisi varsayılan KAPALI (kullanıcı isteği 2026-11-13; alt bar ve ağ simgeleri hep açık — 2026-11-26);
+      // kullanıcı açarsa hesabında saklanır
       // (ui_prefs "devices.screenStats") ve sonraki oturumlarda açık gelir. Başarım seçimi tarayıcıda kalıcıdır.
       const prefs = this._user.ui_prefs || {};
       return { stats: prefs["devices.screenStats"] === true, perf: view.perf === true };
