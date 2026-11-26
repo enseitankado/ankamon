@@ -173,11 +173,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .tile .stats { display: none; }
   /* min-height: yalnız ağ simgeleri ya da boş bar da sensör yazılı barla aynı yükseklikte (kutucuklar hizalı kalsın). */
   /* Tek cihazlık "Ekranı göster" penceresinde (html.single) de aynı alt bar (kullanıcı isteği 2026-11-26); veriyi üst sayfa
-     tm-stats ile gönderir (bkz. DeviceOps.syncScreenLocks). Tam ekranda gizli. */
-  html.single:fullscreen .tile .stats { display: none !important; }
+     tm-stats ile gönderir (bkz. DeviceOps.syncScreenLocks). Tam ekranda da görünür (kullanıcı isteği 2026-11-26: ses simgesi
+     her durumda altta, ağ/Wi-Fi/USB'nin sağında — bkz. Tile.placeVol). */
   html.embed .tile .stats, html.single .tile .stats { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 0 10px; align-items: center; padding: 2px 8px;
     min-height: 20px; box-sizing: border-box; background: #1f2630; font-size: 12px; white-space: nowrap; overflow: hidden; }
-  html.embed .tile:fullscreen .stats { display: none; }
   .tile .stats .k { opacity: .65; margin-right: 3px; }
   .tile .stats .warn { color: #ffb74d; }
   .tile .stats .crit { color: #ff6b6b; font-weight: 600; }
@@ -1677,7 +1676,7 @@ document.addEventListener("fullscreenchange", () => {
     }
     t.isFs = fs === t.el;
     t.applyQuality();
-    t.placeVol();   // tam ekranda alt bar gizli: ses simgesi başlığa (çıkınca geri alta)
+    t.placeVol();   // tam ekrana girip çıkınca ses simgesinin yeri yeniden denetlenir
   });
 });
 // Yalnız görünen kutucuklar bağlı kalır (onlarca cihazlık önizlemede kaydırılan kutucuklar akış tutmaz).
