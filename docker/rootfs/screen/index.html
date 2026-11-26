@@ -172,7 +172,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
      Eşik aşılınca değer turuncu/kırmızı olur. */
   .tile .stats { display: none; }
   /* min-height: yalnız ağ simgeleri ya da boş bar da sensör yazılı barla aynı yükseklikte (kutucuklar hizalı kalsın). */
-  html.embed .tile .stats { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 0 10px; align-items: center; padding: 2px 8px;
+  /* Tek cihazlık "Ekranı göster" penceresinde (html.single) de aynı alt bar (kullanıcı isteği 2026-11-26); veriyi üst sayfa
+     tm-stats ile gönderir (bkz. DeviceOps.syncScreenLocks). Tam ekranda gizli. */
+  html.single:fullscreen .tile .stats { display: none !important; }
+  html.embed .tile .stats, html.single .tile .stats { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 0 10px; align-items: center; padding: 2px 8px;
     min-height: 20px; box-sizing: border-box; background: #1f2630; font-size: 12px; white-space: nowrap; overflow: hidden; }
   html.embed .tile:fullscreen .stats { display: none; }
   .tile .stats .k { opacity: .65; margin-right: 3px; }
@@ -185,7 +188,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .tile .stats .net svg.up { color: #3fb950; }
   /* Alt bar her zaman görünür (ağ/Wi-Fi/USB simgeleri — kullanıcı isteği 2026-11-26); Ekranlar araç çubuğunun
      "Sensörler" düğmesi kapalıyken yalnız simgelerin sağındaki sensör verisi (.sens) gizlenir (bkz. tm-view). */
-  html.embed.nostats .tile .stats .sens { display: none; }
+  html.nostats .tile .stats .sens { display: none; }
   /* "Başarım" görünümü: htop'un üst sol (çekirdek başına CPU, Mem, Swp) ve sağ (görevler, yük,
      çalışma süresi) panelleri ekran önizlemesinin üstünde, saniyelik (bkz. Tile.renderPerf,
      worker/ankamon/screen/perf.py). Yazı kutucukla ölçeklenir (container query); satır çoksa
@@ -680,7 +683,7 @@ class Tile {
   /**
    * Alt bar: `stats` {cpu, mem, temp, disk_temp, fan, battery} (yüzde/°C/RPM/V, her biri null
    * olabilir — fan/pil cihazda Super I/O sürücüsü yüklüyse gelir) ya da null (kapalı cihaz /
-   * son 5 dakikada ölçüm yok — bkz. backend MetricsApi::latest). Yalnız gömülü kipte görünür (CSS).
+   * son 5 dakikada ölçüm yok — bkz. backend MetricsApi::latest). Ekranlar kutucuklarında ve tek cihaz penceresinde görünür (CSS).
    */
   setStats(stats) {
     // device.hide: bu kullanıcının bu cihazda gizlediği göstergeler (cpu, temp, mem, disk_temp, fan, battery, net —
@@ -1688,6 +1691,13 @@ window.addEventListener("message", e => {
     tiles.forEach(t => t.applyQuality());
   } else if (e.data.type === "tm-locks" && tiles.has(e.data.id)) {
     tiles.get(e.data.id).setLocks(e.data.locks || [], !!e.data.done);
+  } else if (e.data.type === "tm-stats" && tiles.has(e.data.id) && !embed) {
+    // Ayrı ekran penceresinin alt barı: ağ/Wi-Fi/USB simgeleri ve (Ekranlar'ın Sensörler düğmesi açıksa) sensör verisi —
+    // cihaz listesi tazelendikçe (bkz. DeviceOps.syncScreenLocks).
+    const t = tiles.get(e.data.id);
+    t.device = Object.assign({}, t.device, { net: e.data.net || null, online: e.data.online, hide: e.data.hide || [] });
+    document.documentElement.classList.toggle("nostats", e.data.statsOn === false);
+    t.setStats(e.data.stats || null);
   } else if (e.data.type === "tm-sound" && tiles.has(e.data.id)) {
     // Ayrı ekran penceresi: ses durumu cihaz listesi tazelendikçe (bkz. DeviceOps.syncScreenLocks).
     const t = tiles.get(e.data.id);

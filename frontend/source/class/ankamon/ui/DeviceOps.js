@@ -345,7 +345,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      */
     screen(devices, user, manage = false) {
       const list = devices.map(b => ({ id: b.id, name: b.label || b.hostname || b.ip || "#" + b.id, locks: b.input_locks || [],
-        session: b.session_username || "", sound: ankamon.ui.devices.SoundControl.state(b) }));
+        session: b.session_username || "", sound: ankamon.ui.devices.SoundControl.state(b),
+        // Alt bar (tek cihaz penceresi): ağ/Wi-Fi/USB simgeleri hemen; sensör verisi ilk tazelemede (syncScreenLocks).
+        online: b.online, net: b.online ? b.netifs || null : null }));
       if (!list.length) {
         return;
       }
@@ -499,7 +501,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
     },
 
     /** Cihaz listesi tazelendi: açık ekran pencerelerindeki kilit düğmeleri güncel duruma gelsin. */
-    syncScreenLocks(devices) {
+    syncScreenLocks(devices, bar = null) {
       this.__screenWins.forEach((open, id) => {
         const device = devices.find(b => b.id === id);
         if (device) {
@@ -512,6 +514,15 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           // Başlıktaki ses simgesi (kullanıcı isteği 2026-11-24): durum her tazelemede; simgenin menüsü güncel cihazla açılır.
           open.device = device;
           target.postMessage({ type: "tm-sound", id, sound: ankamon.ui.devices.SoundControl.state(device) }, location.origin);
+          // Alt bar (kullanıcı isteği 2026-11-26): Ekranlar kutucuklarındaki gibi ağ/Wi-Fi/USB simgeleri; Ekranlar'ın Sensörler
+          // düğmesi açıksa sağında son ölçümler (bkz. Devices.__previewList — aynı alanlar).
+          if (bar) {
+            const m = device.online ? (bar.metrics || {})[id] : null;
+            target.postMessage({ type: "tm-stats", id, online: !!device.online, net: device.online ? device.netifs || null : null,
+              hide: (bar.hidden || {})[id] || [], statsOn: bar.statsOn !== false,
+              stats: m ? { cpu: m.cpu_percent ?? null, mem: m.mem_percent ?? null, temp: m.cpu_temp ?? m.temp_max ?? null,
+                disk_temp: m.disk_temp ?? null, fan: m.fan_rpm ?? null, battery: m.battery_v ?? null } : null }, location.origin);
+          }
         }
       });
     },
