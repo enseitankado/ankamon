@@ -78,15 +78,19 @@ _WHERE = "Ankamon ▸ Sağlık ▸ Geçmiş"
 
 
 def ext_explanations() -> dict:
-    """Eklenti türleri: tanımın ilk cümlesi açıklama olur (öneri yok)."""
+    """Eklenti türleri: tanımın ilk cümlesi açıklama, "advice" alanı öneri olur; öneri yazılmamışsa kataloğa yönlendirilir
+    (bildirim "ne yapmalıyım?" sorusunu açıkta bırakmasın — kullanıcı isteği 2026-11-26)."""
     out = {}
     for path in glob.glob("/opt/ankamon/ext/*/anomaly_kinds.json"):
         try:
             with open(path, encoding="utf-8") as f:
                 for kind, item in json.load(f).items():
                     first = re.split(r"(?<=[.!?])\s", str(item.get("description") or "").strip(), maxsplit=1)[0]
+                    advice = str(item.get("advice") or "").strip() or (
+                        f"Ne yapılacağı için Ankamon ▸ Sağlık ▸ Yardım ▸ Denetim türleri'nde «{item.get('label') or kind}» "
+                        "satırına bakın.")
                     if first:
-                        out.setdefault(kind, (first, ""))
+                        out.setdefault(kind, (first, advice))
         except (OSError, ValueError, AttributeError):
             continue
     return out
