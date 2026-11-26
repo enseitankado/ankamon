@@ -330,6 +330,7 @@ final class JobsApi
                 'down' => "Sesi kıs: $level puan",
                 'limit' => "Sesi sınırla: en çok %$level",
                 'unlimit' => 'Ses sınırını kaldır',
+                'status' => 'Ses durumunu oku',
                 default => throw ApiError::badRequest('Geçersiz ses işlemi.'),
             };
         }
