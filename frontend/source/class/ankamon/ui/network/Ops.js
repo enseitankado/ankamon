@@ -51,6 +51,57 @@ qx.Class.define("ankamon.ui.network.Ops", {
     },
 
     /**
+     * Ağın varsayılan adı (kullanıcı ad vermemişse ya da adı varsayılana döndürmüşse): sunucunun o ağa bağlı arabirim(ler)i
+     * ("eth0"), arabirim bilinmiyorsa CIDR. Varlıklar'ın Ağ sütunu da bunu yazar (backend NetworkApi::NETWORK_LABEL_SQL ile aynı).
+     */
+    networkDefaultName(net) {
+      return net.ifaces && net.ifaces.length ? net.ifaces.join(", ") : net.cidr;
+    },
+
+    /**
+     * Ağ adı penceresi (kullanıcı isteği 2026-11-27): kutu boşaltılıp kaydedilirse ya da "Varsayılana dön" ile ad silinir,
+     * ağ varsayılan adıyla (arabirim adı) anılır. @return {Promise<String|null>} yeni ad ("" = varsayılan), null = vazgeçildi
+     */
+    networkNamePrompt(net) {
+      const esc = qx.bom.String.escape;
+      const def = this.networkDefaultName(net);
+      return new Promise(resolve => {
+        const Dialog = ankamon.ui.Dialog;
+        const win = Dialog.window("Ağ adı", 440);
+        let answer = null;
+        win.add(new qx.ui.basic.Label(`<b>${esc(net.cidr)}</b> ağının adı (ör. "Tesis kablolu ağı").<br>` +
+          `Varsayılan ad: <b>${esc(def)}</b> — kutuyu boş bırakıp kaydederseniz ağ varsayılan adıyla anılır.`)
+          .set({ rich: true, wrap: true }));
+        const field = new qx.ui.form.TextField(net.name || "").set({ placeholder: def });
+        win.add(field);
+        const accept = value => {
+          answer = value;
+          win.close();
+        };
+        const save = () => accept(field.getValue() ? field.getValue().trim() : "");
+        const reset = new qx.ui.form.Button("Varsayılana dön").set({ enabled: !!net.name,
+          toolTipText: `Verilen adı siler; ağ "${def}" olarak anılır` });
+        reset.addListener("execute", () => accept(""));
+        const cancel = new qx.ui.form.Button("Vazgeç");
+        cancel.addListener("execute", () => win.close());
+        const ok = new qx.ui.form.Button("Kaydet");
+        ok.addListener("execute", save);
+        field.addListener("keypress", e => {
+          if (e.getKeyIdentifier() === "Enter") {
+            save();
+          }
+        });
+        win.addListener("close", () => resolve(answer));
+        Dialog.buttons(win, [reset, cancel, ok]);
+        win.open();
+        win.addListenerOnce("appear", () => {
+          field.focus();
+          field.selectAllText();
+        });
+      });
+    },
+
+    /**
      * MAC gösterimi — KALICI KURAL (kullanıcı isteği 2026-11-26): Ankamon'un çalıştığı bilgisayarın kendi kartının MAC'i
      * kullanıcıya gösterilirken yanında parantez içinde "Ankamon:<arabirim>" yazar ("08:00:27:62:d1:c7 (Ankamon:eth0)").
      * iface: arabirim adı (NetworkApi host_iface, SettingsApi interfaces name); yoksa MAC olduğu gibi.
@@ -279,13 +330,18 @@ qx.Class.define("ankamon.ui.network.Ops", {
         }
       };
       // Ağ başına "Şimdi tara" yok (kullanıcı isteği 2026-11-24): Varlıklar'daki Şimdi tara bütün ağları birlikte tarar.
-      item("✎ Yeniden adlandır…", async () => {
-        const name = await ankamon.ui.Dialog.prompt(
-          `<b>${qx.bom.String.escape(net.cidr)}</b> ağının adı (ör. "Tesis kablolu ağı"):`, net.name, "Kaydet", "Ağ adı");
-        if (name !== null) { // null: vazgeçildi ya da boş bırakıldı
+      // Menüde verilen ad ile varsayılan ad (arabirim adı) birlikte yazar; ad silinince/varsayılana dönülünce
+      // ağ varsayılan adıyla anılır (kullanıcı isteği 2026-11-27).
+      const def = this.networkDefaultName(net);
+      item(net.name ? `✎ Yeniden adlandır… (ad: ${net.name} · varsayılan: ${def})` : `✎ Yeniden adlandır… (varsayılan: ${def})`, async () => {
+        const name = await this.networkNamePrompt(net);
+        if (name !== null && name !== (net.name || "")) { // null: vazgeçildi; "": varsayılan ad
           patch({ name });
         }
       });
+      if (net.name) {
+        item(`↺ Varsayılan ada dön (${def})`, () => patch({ name: "" }));
+      }
       item(net.scan_enabled ? "⏸ Bu ağı taramayı durdur" : "▸ Bu ağı taramaya başla", () => patch({ scan_enabled: !net.scan_enabled }));
       if (!net.attached) {
         menu.add(new qx.ui.menu.Separator());

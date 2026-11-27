@@ -145,7 +145,10 @@ qx.Class.define("ankamon.page.Network", {
       // (bkz. ui.network.PhysicalLocation, göç 054). Sona eklendi: servis/paylaşım alt satırları sabit sütun sırası kullanır.
       { id: "location", label: ankamon.ui.network.PhysicalLocation.LABEL, hint: ankamon.ui.network.PhysicalLocation.HINT, width: 150, choices: true },
       // Gruplar (kullanıcı isteği 2026-11-26): varlığın üye olduğu varlık grupları, virgülle. Sona eklendi (alt satırlar sabit sıra).
-      { id: "groups", label: "Gruplar", hint: "Varlığın üye olduğu varlık grupları", width: 180 }
+      { id: "groups", label: "Gruplar", hint: "Varlığın üye olduğu varlık grupları", width: 180 },
+      // Ağ (kullanıcı isteği 2026-11-27): IP'nin düştüğü ağ — Ağlar ▸ Yeniden adlandır ile verilen ad, yoksa sunucunun
+      // o ağa bağlı arabirimi (backend NetworkApi network_name). Sona eklendi (alt satırlar sabit sıra).
+      { id: "net", label: "Ağ", hint: "Varlığın IP adresinin düştüğü ağ: Ağlar düğmesinden verilen ad, ad verilmemişse sunucunun o ağa bağlı arabirimi", width: 120, choices: true }
       // Ayrı "Takma ad" (MAC kaydı) sütunu yok (kullanıcı isteği, 2026-10-19: "Takma ad / Ad" ile yineleniyordu);
       // MAC ↔ takma ad kaydı "Takma ad / Ad"ın kendisini besler — bkz. ui.network.Ops.deviceName (known_alias).
     ];
@@ -545,7 +548,8 @@ qx.Class.define("ankamon.page.Network", {
           normNum(d), flowText(d),
           d.sensors_at ? "Var" : "Yok",
           d.location || "",
-          this.__groupsText(d.id)
+          this.__groupsText(d.id),
+          d.network_name || ""
         ]
       }));
       this.__apply();

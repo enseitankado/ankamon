@@ -69,6 +69,8 @@ final class DevicesApi
         (SELECT r.source_device_id FROM screen_relays r WHERE r.target_device_id = b.id) AS relay_source,
         EXISTS (SELECT 1 FROM screen_relays r WHERE r.source_device_id = b.id) AS relay_is_source,
         extract(epoch FROM b.last_seen_at)::bigint AS last_seen_at,
+        -- Ağ sütunu (kullanıcı isteği 2026-11-27): IP'nin düştüğü ağın adı (kullanıcının verdiği ad, yoksa arabirim adı).
+        " . NetworkApi::NETWORK_OF_IP_SQL . 'b.ip' . NetworkApi::NETWORK_OF_IP_END . " AS network_name,
         extract(epoch FROM GREATEST(b.last_log_at, rl.at))::bigint AS last_log_at,
         -- Kablo için logdan kanıt (Cihazlar ▸ Kablo, oturum yoklaması yokken/eskiyken): son 2 dk'da cihazın IP'sinden
         -- log geldi VE ağ taramasının o IP için gördüğü MAC cihazın kablolu kartının MAC'i (bkz. netifs) → loglar
@@ -169,6 +171,7 @@ final class DevicesApi
         $rows = Db::all(
             "SELECT -d.id AS id, d.hostname, d.mac::text AS mac, host(d.ip) AS ip,
                     COALESCE(NULLIF(d.label, ''), NULLIF(d.hostname, ''), host(d.ip), d.mac::text) AS label, d.location,
+                    " . NetworkApi::NETWORK_OF_IP_SQL . 'd.ip' . NetworkApi::NETWORK_OF_IP_END . " AS network_name,
                     COALESCE(NULLIF(d.device_type, ''), d.type_auto) AS device_type, d.os_guess AS os_name, d.online AS alive,
                     extract(epoch FROM d.last_seen_at)::bigint AS last_seen_at, extract(epoch FROM d.last_log_at)::bigint AS last_log_at
              FROM net_device_group_members m JOIN net_devices d ON d.id = m.device_id

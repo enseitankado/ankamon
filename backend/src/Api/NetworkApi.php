@@ -47,6 +47,16 @@ final class NetworkApi
 {
     // Arayüzdeki tür listesi ile worker/ankamon/netscan/classify.py adları aynı tutulur (serbest metin de kabul edilir).
     // location: Fiziksel konum (Tesis Envanteri kodu il.ilçe.tesis.bina.kat.salon ya da serbest metin; göç 054 — bağlı cihazla eş).
+    /**
+     * Ağ sütunu (kullanıcı isteği 2026-11-27): bir IP'nin düştüğü ağın görünen adı — kullanıcının verdiği ad, yoksa
+     * sunucunun o ağa bağlı arabirim(ler)i ("eth0"), o da yoksa CIDR. IP'yi içeren en dar ağ seçilir. Varlıklar
+     * (net_devices d) ve cihaz/grup listesi (devices b, DevicesApi) aynı ifadeyi kullanır; nw takma adı çakışmasın diye.
+     */
+    public const NETWORK_LABEL_SQL = "COALESCE(NULLIF(nw.name, ''), NULLIF(array_to_string(nw.ifaces, ', '), ''), nw.cidr::text)";
+    /** Kullanım: NETWORK_OF_IP_SQL . '<ip ifadesi>' . NETWORK_OF_IP_END (sabit ifadelerde de çalışsın diye iki parça). */
+    public const NETWORK_OF_IP_SQL = '(SELECT ' . self::NETWORK_LABEL_SQL . ' FROM net_networks nw WHERE nw.cidr >>= ';
+    public const NETWORK_OF_IP_END = ' ORDER BY masklen(nw.cidr) DESC LIMIT 1)';
+
     private const TEXT_LIMITS = ['label' => 120, 'device_type' => 60, 'model' => 160, 'notes' => 2000, 'hostname' => 160, 'location' => 120];
 
     public function index(): array
@@ -119,6 +129,9 @@ final class NetworkApi
                         CASE WHEN d.source = 'manual' OR b.source = 'manual' THEN 'manual' END
                     ], NULL)) AS discoveries,
                     k.label AS known_alias,
+                    -- Ağ sütunu: IP'nin düştüğü ağın adı; IP'si bilinmeyen satırda kaydın bağlı olduğu ağ.
+                    COALESCE(" . self::NETWORK_OF_IP_SQL . 'd.ip' . self::NETWORK_OF_IP_END . ",
+                             (SELECT " . self::NETWORK_LABEL_SQL . " FROM net_networks nw WHERE nw.id = d.network_id)) AS network_name,
                     COALESCE((SELECT json_agg(json_build_object('proto', s.proto, 'port', s.port, 'service', s.service,
                                   'product', s.product, 'version', s.version, 'extra', s.extra) ORDER BY s.port, s.proto)
                               FROM net_services s WHERE s.device_id = d.id), '[]') AS services,

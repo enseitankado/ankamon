@@ -125,7 +125,9 @@ qx.Class.define("ankamon.page.Devices", {
       { id: "seen", label: "Son görülme", width: 120 },
       { id: "log", label: "Son log", width: 120 },
       // Fiziksel konum (kullanıcı isteği 2026-11-13): Varlıklar'daki ile aynı değer (bkz. ui.network.PhysicalLocation, göç 054).
-      { id: "location", label: ankamon.ui.network.PhysicalLocation.LABEL, hint: ankamon.ui.network.PhysicalLocation.HINT, width: 150, choices: true }
+      { id: "location", label: ankamon.ui.network.PhysicalLocation.LABEL, hint: ankamon.ui.network.PhysicalLocation.HINT, width: 150, choices: true },
+      // Ağ (kullanıcı isteği 2026-11-27): Varlıklar'daki Ağ sütunuyla aynı — IP'nin düştüğü ağın adı, yoksa arabirim adı.
+      { id: "net", label: "Ağ", hint: "Cihazın IP adresinin düştüğü ağ: Varlıklar ▸ Ağlar düğmesinden verilen ad, ad verilmemişse sunucunun o ağa bağlı arabirimi", width: 120, choices: true }
     ];
     // storageKey: sütun genişliği + görünürlüğü localStorage'da kalıcı olur, sütun görünürlüğü
     // menüsü açılır (bkz. Base.js _createTable).
@@ -579,7 +581,8 @@ qx.Class.define("ankamon.page.Devices", {
             unit(m.fan_rpm, " RPM"), m.battery_v === null || m.battery_v === undefined ? "" : m.battery_v.toFixed(2) + " V",
             device.sensors_at ? "Var" : "Yok",
             F.ago(device.last_seen_at), F.ago(device.last_log_at),
-            device.location || ""
+            device.location || "",
+            device.network_name || ""
           ]
         };
       });
