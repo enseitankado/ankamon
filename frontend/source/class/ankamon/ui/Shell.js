@@ -280,8 +280,11 @@ qx.Class.define("ankamon.ui.Shell", {
       // Kullanıcılar ve Ayarlar "Sistem"in altında (kullanıcı isteği).
       // Disk kullanımı ve veri silme (eski açılır pencere — kullanıcı isteği: Sistem altında sayfa).
       // Sistem'in alt seçenekleri simgesiz (kullanıcı isteği 2026-11-10: noIcon).
+      // Sekmeleri ağaçta alt seçenek DEĞİL (kullanıcı isteği 2026-11-27): yalnız sayfanın içindeki sekme çubuğunda.
+      // defaultTab: menüden her açılışta Özet (hatırlanan son sekme değil); OPEN_PAGE {diskUsage: mode} yine o sekmeyi açar
+      // (page.DiskUsage.openWith).
       { id: "diskusage", label: "Disk kullanımı", feature: "logs.manage", parent: "system", retap: true, noIcon: true, create: u => new ankamon.page.DiskUsage(u),
-        tabs: () => [{ key: "summary", label: "Özet" }].concat(ankamon.ui.DiskUsage.specs().map(spec => ({ key: spec.mode, label: spec.label }))) },
+        defaultTab: "summary" },
       // Yedekler (kullanıcı isteği 2026-11-12): bütün yedeklemelerin kontrol paneli — plan, son sonuç, Şimdi al, veri
       // depolarının yedek kapsamı (bkz. page.Backups). Dosyaların kendisi Disk kullanımı ▸ Yedekler'de.
       { id: "backups", label: "Yedekler", admin: true, parent: "system", retap: true, noIcon: true, create: u => new ankamon.page.Backups(u) },
@@ -572,7 +575,7 @@ qx.Class.define("ankamon.ui.Shell", {
       const prefs = this.__user.ui_prefs || (this.__user.ui_prefs = {});
       const saved = (prefs["nav.open"] || {})[id];
       // Varsayılan (kullanıcı isteği): kök (1. seviye) klasörler açık; 2. seviye klasörler (alt sayfalar —
-      // sekmeleri alt seçenek olan Bakım, Loglar, Disk kullanımı, Kullanıcılar, Ayarlar…) kapalı, yani 2'den
+      // sekmeleri alt seçenek olan Bakım, Loglar, Kullanıcılar, Ayarlar…) kapalı, yani 2'den
       // derin menü seviyeleri katlı başlar.
       const page = ankamon.ui.Shell.PAGES.find(p => p.id === id);
       folder.setOpen(saved === undefined ? !(page && (page.parent || page.collapsed)) : !!saved);
