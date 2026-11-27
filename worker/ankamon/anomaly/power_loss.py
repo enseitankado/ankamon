@@ -25,6 +25,8 @@
 
 """Anomali: elektrik kesintisi / fişten çekme — cihaz işletim sistemi kapatmadan güçsüz kaldı.
 
+İki tür yazılır: «power_loss» (SMART ile teyitli) ve «power_loss_possible» (SMART teyidi yok — olası); bkz. possible_rule.
+
 Kullanıcılar bazen cihazı fişini çekerek (ya da priz anahtarından) kapatıyor (kullanıcı isteği 2026-11-13). Her açılış
 (yeniden açılan cihaz) için önceki çalışmanın nasıl bittiği üç kaynaktan değerlendirilir:
 
@@ -50,6 +52,7 @@ Toplu kesinti (aynı bina/katta birden çok cihaz) bu kayıtlardan ayrıca türe
 from __future__ import annotations
 
 import datetime
+from types import SimpleNamespace
 
 KIND = "power_loss"
 EVERY = 300
@@ -238,7 +241,7 @@ def _event_rows(conn, since):
     return rows
 
 
-def detect(conn, since):
+def _detect_all(conn, since):
     now = conn.execute("SELECT now() AS now").fetchone()["now"]
     tz = now.tzinfo
     since = max(since, now - HISTORY)
@@ -289,6 +292,22 @@ def detect(conn, since):
                 cuts.append(p["prev_started_at"])
         scopes.append((device["host"], min(cuts + [since]), now))
     return found, scopes
+
+
+# İki tür (kullanıcı isteği 2026-11-27 — teyitli fişten çekmelere bildirim kuralı): «power_loss» yalnız SMART ile teyitli
+# kayıtlar, «power_loss_possible» SMART teyidi olmayan ani kapanmalar. Hesap ortak; kapsamlar aynı — kayıt bir türden
+# ötekine geçince (yoklama gelip sayaç artışı görülünce) eski türdeki kaydı silinir.
+def detect(conn, since):
+    found, scopes = _detect_all(conn, since)
+    return [r for r in found if r["detail"].get("confirm") == "smart"], scopes
+
+
+def _detect_possible(conn, since):
+    found, scopes = _detect_all(conn, since)
+    return [r for r in found if r["detail"].get("confirm") != "smart"], scopes
+
+
+possible_rule = SimpleNamespace(KIND="power_loss_possible", EVERY=EVERY, WINDOW=WINDOW, detect=_detect_possible)
 
 
 def _evaluate(conn, device, at, b, p, dev_probes, now, tz, fleet_conf=None):

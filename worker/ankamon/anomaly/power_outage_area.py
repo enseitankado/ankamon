@@ -62,7 +62,7 @@ FROM devices WHERE location ~ '^[^.]+\\.[^.]+\\.[^.]+\\.[^.]+'
 
 _LOSSES = """
 SELECT device_id, started_at, ended_at, detail FROM anomalies
-WHERE kind = 'power_loss' AND device_id IS NOT NULL AND ended_at >= %s
+WHERE kind IN ('power_loss', 'power_loss_possible') AND device_id IS NOT NULL AND ended_at >= %s
 """
 
 _CLEAN_LOG = """

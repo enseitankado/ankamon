@@ -217,5 +217,32 @@ class AreaTest(unittest.TestCase):
         self.assertEqual(area._record(done, {}, T0, known)["started_at"], T0 - datetime.timedelta(minutes=1))
 
 
+class KindSplitAndNotifyTest(unittest.TestCase):
+    """Teyitli/olası tür ayrımı ve bitmiş doğan kaydın canlı bildirimi (kullanıcı isteği 2026-11-27)."""
+
+    def test_split(self):
+        found = [{"detail": {"confirm": "smart"}}, {"detail": {"confirm": "log"}}]
+        orig = power_loss._detect_all
+        power_loss._detect_all = lambda conn, since: (list(found), [("h", T0, T0)])
+        try:
+            self.assertEqual([r["detail"]["confirm"] for r in power_loss.detect(None, T0)[0]], ["smart"])
+            self.assertEqual([r["detail"]["confirm"] for r in power_loss.possible_rule.detect(None, T0)[0]], ["log"])
+            self.assertEqual(power_loss.possible_rule.KIND, "power_loss_possible")
+        finally:
+            power_loss._detect_all = orig
+
+    def test_live_message_for_ended_event(self):
+        from ankamon.tasks import ntfy_anomaly_text as text
+        a = {"kind": "power_loss", "label": "B Blok - Arge 2", "hostname": "etap-92b257", "ip": "192.168.23.160",
+             "started_at": T0, "ended_at": T0 + datetime.timedelta(minutes=2),
+             "detail": {"text": "Elektrik kesildi ya da fiş çekildi (SMART ile teyit edildi)"}}
+        title, body = text.live_message(a, {"power_loss": "Fişten çekme / elektrik kesintisi"}, text.EXPLAIN,
+                                        "Ankamon: ", "Fişten çekme (SMART teyitli)", now=T0 + datetime.timedelta(minutes=5))
+        self.assertEqual(title, "Ankamon: Fişten çekme / elektrik kesintisi — B Blok - Arge 2")
+        ended = (T0 + datetime.timedelta(minutes=2)).astimezone()
+        self.assertIn(f"{ended:%H:%M}'de bitti (2 dk)", body)
+        self.assertNotIn("hâlâ sürüyor", body)
+
+
 if __name__ == "__main__":
     unittest.main()

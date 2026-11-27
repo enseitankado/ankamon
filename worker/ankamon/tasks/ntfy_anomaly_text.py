@@ -52,8 +52,10 @@ EXPLAIN = {
                       "Ağ kablosunu ve bağlı olduğu ağ anahtarı portunu kontrol edin."),
     "log_delayed": ("Cihaza ulaşılabildiği halde logları en az 10 dakika geç geldi (log iletim yolu sorunu).",
                     "Cihazın log sunucusu adını çözebildiğini ve rsyslog servisini kontrol edin."),
-    "power_loss": ("Cihaz işletim sistemi kapatmadan güçsüz kaldı: elektrik kesildi ya da fiş/priz anahtarı çekildi.",
+    "power_loss": ("Cihaz işletim sistemi kapatmadan güçsüz kaldı (SMART ile teyitli): fiş/priz anahtarı çekildi ya da elektrik kesildi.",
                    "Prizi ve kullanıcıları uyarın; ani güç kaybı diske zarar verebilir."),
+    "power_loss_possible": ("Cihaz kapanış izi bırakmadan kapandı; SMART ile teyit edilemedi (olası elektrik kesintisi / fişten çekme).",
+                            "Tekrarlıyorsa prizi ve kullanıcıları kontrol edin."),
     "power_outage_area": ("Aynı bina/kattaki birden çok cihaz aynı anda güçsüz kaldı.",
                           "O bölgenin elektrik hattını ve sigortasını kontrol edin."),
     "ssh_bruteforce": ("Aynı kaynaktan art arda en az 10 başarısız SSH girişi yapıldı.",
@@ -145,7 +147,12 @@ def live_message(a: dict, labels: dict, explain: dict, title_prefix: str, rule_n
     if str(a.get("location") or "").strip():
         lines.append(f"Konum: {a['location'].strip()}")
     lines.append(f"Sorun: {label}")
-    lines.append(f"Başladı: {started:%d.%m.%Y %H:%M} ({_ago(started, now)}), hâlâ sürüyor")
+    if a.get("ended_at"):   # bitmiş doğan kayıt (ör. elektrik kesintisi — cihaz açılınca saptanır)
+        ended = a["ended_at"].astimezone()
+        lasted = _ago(started, ended).removesuffix(" önce").replace("az", "1 dk'dan kısa")
+        lines.append(f"Oldu: {started:%d.%m.%Y %H:%M} ({_ago(started, now)}); {ended:%H:%M}'de bitti ({lasted})")
+    else:
+        lines.append(f"Başladı: {started:%d.%m.%Y %H:%M} ({_ago(started, now)}), hâlâ sürüyor")
     measure = _measure(a)
     if measure:
         lines.append(f"Ölçüm / ayrıntı: {measure}")

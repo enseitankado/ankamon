@@ -56,7 +56,8 @@ _LABELS = {
     "net_link_lost": "Ağ bağlantısı koptu", "log_delayed": "Log iletimi gecikti", "ssh_bruteforce": "SSH kaba kuvvet",
     "dhcp_issue": "DHCP adres alamadı", "nic_error": "Ağ kartı hatası", "identity_conflict": "Ad / IP çakışması",
     "subnet_changed": "Cihaz başka ağda", "clock_skew": "Cihaz saati yanlış",
-    "power_loss": "Elektrik kesintisi / fişten çekme", "power_outage_area": "Toplu elektrik kesintisi",
+    "power_loss": "Fişten çekme / elektrik kesintisi", "power_loss_possible": "Ani kapanma (olası elektrik kesintisi)",
+    "power_outage_area": "Toplu elektrik kesintisi",
 }
 
 
@@ -104,15 +105,23 @@ def _where(rule) -> tuple[str, list]:
     return sql, args
 
 
+# Bitmiş doğan türler: kayıt olay bittikten sonra yazılır (elektrik kesintisi cihaz yeniden açılınca saptanır) — canlı
+# kuralda «sürüyor» şartı bunları hiç göndermezdi. Bir kez gönderilir; yalnız kural kurulduktan sonra yazılan ve son
+# EVENT_RECENT içinde başlayan kayıtlar (kurulur kurulmaz geçmiş döküm gönderilmesin).
+EVENT_KINDS = ["power_loss", "power_loss_possible"]
+EVENT_RECENT = "2 days"
+
+
 def _live(conn, rule, cfg, labels, title_prefix, explain) -> None:
     where, args = _where(rule)
     rows = conn.execute(
-        f"""SELECT a.id, a.kind, a.host, a.device_id, NULLIF(a.device_name, '') AS device_name, a.started_at, a.detail,
-                   NULLIF(b.label, '') AS label, b.hostname, host(b.ip) AS ip, b.location
+        f"""SELECT a.id, a.kind, a.host, a.device_id, NULLIF(a.device_name, '') AS device_name, a.started_at, a.ended_at,
+                   a.detail, NULLIF(b.label, '') AS label, b.hostname, host(b.ip) AS ip, b.location
             FROM anomalies a LEFT JOIN devices b ON b.id = a.device_id
-            WHERE a.ended_at IS NULL {where}
+            WHERE (a.ended_at IS NULL OR (a.kind = ANY(%s) AND a.updated_at >= %s
+                                          AND a.started_at > now() - interval '{EVENT_RECENT}')) {where}
               AND NOT EXISTS (SELECT 1 FROM ntfy_sent s WHERE s.rule_id = %s AND s.anomaly_id = a.id)
-            ORDER BY a.started_at""", (*args, rule["id"])).fetchall()
+            ORDER BY a.started_at""", (EVENT_KINDS, rule["created_at"], *args, rule["id"])).fetchall()
     room = _room(conn, rule)
     for a in rows:
         if rule["interval_minutes"] > 0 and conn.execute(
