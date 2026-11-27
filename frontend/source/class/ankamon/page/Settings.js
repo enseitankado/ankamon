@@ -64,10 +64,13 @@ qx.Class.define("ankamon.page.Settings", {
       tabs.add(view);
 
       const orgPage = this.__page("Kuruluş");
+      // Bina satırları sayfayı uzatabilir (en çok 50): Kuruluş sekmesinin içeriği kaydırılır.
+      const orgBody = new qx.ui.container.Composite(new qx.ui.layout.VBox(12)).set({ paddingRight: 8 });
+      orgPage.add(new qx.ui.container.Scroll(orgBody), { flex: 1 });
       const org = new ankamon.ui.Form();
       org.text("name", "Kuruluş adı", (settings.organization || {}).name || "");
       org.text("code", "Kuruluş kodu", (settings.organization || {}).code || "");
-      this.__section(orgPage, "Kuruluş",
+      this.__section(orgBody, "Kuruluş",
         "Tesisin ya da kurumun adı ve kodu (ör. MEB kurum kodu). Bildirim başlıklarında görünür; Sağlık ▸ Bildirimler'deki ntfy konu önerisi bunlardan türetilir.", org);
       // Tesis Envanteri kodunun kurum parçaları (kullanıcı isteği 2026-11-13): ASIL KAYNAK burası — cihazların Fiziksel konum
       // önerisi ve Envanter eklentisinin envanter numarası öneki (eklenti ayarı yalnız burası boşken kendi değerini kullanır).
@@ -77,11 +80,23 @@ qx.Class.define("ankamon.page.Settings", {
       facility.text("ilce_kodu", "İlçe kodu", o.ilce_kodu || "", "ör. 11 (en çok 2 basamak)");
       facility.text("tesis_kodu", "Tesis kodu", o.tesis_kodu || "", "ör. 165 (en çok 4 basamak)");
       facility.softPlaceholders();
-      this.__section(orgPage, "Tesis Envanteri kodu",
+      // Bağımsız binalar (kullanıcı isteği 2026-11-27): organization.buildings [{no, code, name}] — Envanter eklentisi de okur.
+      const buildings = new ankamon.ui.FacilityBuildingsEditor(o.buildings || [],
+        ["il_kodu", "ilce_kodu", "tesis_kodu"].map(key => facility.getField(key)));
+      const facilityBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(10));
+      facilityBox.add(facility);
+      facilityBox.add(new qx.ui.basic.Label(
+        "<b>Binalar:</b> tesiste birbirinden ayrı kaç bina varsa sayısını girin (tek binalı tesiste 1). Her binaya 1'den başlayarak " +
+        "bir numara verilir; bu numara kodun <b>4. parçasıdır</b> (il.ilçe.tesis.<b>bina</b>.kat.salon) — ör. 2. binanın kodu " +
+        "55.11.165.<b>2</b>, o binadaki bir salonunki 55.11.165.2.1.4 olur. <b>Kod adı</b> binanın kısa adıdır (ör. A Blok), " +
+        "<b>görünür ad</b> ekranlarda gösterilecek açık adıdır (ör. Ana bina)."
+      ).set({ rich: true, wrap: true, textColor: "app-muted", marginTop: 6 }));
+      facilityBox.add(buildings);
+      this.__section(orgBody, "Tesis Envanteri kodu",
         ankamon.ui.network.PhysicalLocation.HINT_HTML +
         "<br><br>Buradaki il, ilçe ve tesis kodları kodun ilk üç parçasıdır ve tüm Ankamon'da <b>asıl kaynaktır</b>: Konum açıklaması " +
         "alanına yalnız bina.kat.salon yazılınca bu önek eklenir; Envanter eklentisi envanter numarasının önekini buradan alır (burası boşsa eklentinin kendi " +
-        "ayarındaki kodlar kullanılır).", facility);
+        "ayarındaki kodlar kullanılır).", facilityBox, 760);
       tabs.add(orgPage);
 
       const access = this.__page("Cihaz erişimi");
@@ -155,7 +170,7 @@ qx.Class.define("ankamon.page.Settings", {
             ssh_access: ssh.values(),
             samba_access: samba.values(),
             screen_vnc_autoinstall: vncAuto.getValue(),
-            organization: Object.assign(org.values(), facility.values())
+            organization: Object.assign(org.values(), facility.values(), { buildings: buildings.getValue() })
           });
           await ankamon.io.Api.put("/lesson-times", lessons.getValue());
           ankamon.ui.Dialog.alert("Ayarlar kaydedildi.");

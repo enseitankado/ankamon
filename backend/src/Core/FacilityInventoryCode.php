@@ -23,6 +23,34 @@ final class FacilityInventoryCode
         'tesis_kodu' => ['Tesis kodu', 4],
     ];
 
+    /** Tesiste tanımlanabilecek en çok bağımsız bina (organization.buildings). */
+    public const MAX_BUILDINGS = 50;
+
+    /**
+     * Kuruluş'taki bağımsız binalar (Ayarlar ▸ Kuruluş ▸ Tesis Envanteri kodu): [['no' => 1..N, 'code' => kod adı,
+     * 'name' => görünür ad], …]. no, kodun 4. parçasıdır (il.ilçe.tesis.BİNA); binanın tam kodu prefix() . no.
+     * Eski (buildings anahtarı olmayan) ya da bozuk kayıtta boş dizi.
+     */
+    public static function buildings(): array
+    {
+        $raw = Settings::get('organization')['buildings'] ?? [];
+        if (!is_array($raw)) {
+            return [];
+        }
+        $buildings = [];
+        foreach ($raw as $item) {
+            if (!is_array($item) || count($buildings) >= self::MAX_BUILDINGS) {
+                continue;
+            }
+            $buildings[] = [
+                'no' => count($buildings) + 1,
+                'code' => mb_substr(trim((string) ($item['code'] ?? '')), 0, 40),
+                'name' => mb_substr(trim((string) ($item['name'] ?? '')), 0, 80),
+            ];
+        }
+        return $buildings;
+    }
+
     /**
      * Fiziksel konum değerini kaydetmeden önce tamamlar: yalnız bina.kat.salon (üç sayı) yazıldıysa ve Kuruluş'ta il/ilçe/tesis
      * kodları girilmişse başına önek eklenir ("1.2.15" → "55.11.165.1.2.15"). Serbest metin olduğu gibi kalır.

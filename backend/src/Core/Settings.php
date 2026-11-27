@@ -52,7 +52,8 @@ final class Settings
         // Kuruluş (Ayarlar ▸ Kuruluş): bildirim başlıklarında görünür, ntfy konu önerisi bundan türer. il/ilçe/tesis kodları
         // Tesis Envanteri Kodlama Sistemi'nin (il.ilçe.tesis.bina.kat.salon) önekidir: Fiziksel konum alanlarının önerisi ve
         // Envanter eklentisinin envanter numarası buradan (asıl kaynak; bkz. Core\FacilityInventoryCode).
-        'organization' => ['name' => '', 'code' => '', 'il_kodu' => '', 'ilce_kodu' => '', 'tesis_kodu' => ''],
+        // buildings: tesisin bağımsız binaları [{no: 1..N, code: kod adı, name: görünür ad}] — no, kodun 4. parçası (bina).
+        'organization' => ['name' => '', 'code' => '', 'il_kodu' => '', 'ilce_kodu' => '', 'tesis_kodu' => '', 'buildings' => []],
         // ntfy bildirimleri (Anomaliler ▸ Bildirimler; bkz. worker executor/ntfy.py).
         'ntfy' => ['server' => 'https://ntfy.sh', 'topic' => ''],
         // Cihaz sağlığı ▸ Yardım ▸ Denetim türleri (bkz. Api\AnomaliesApi::kinds/updateKind): sürekli izleme kurallarının

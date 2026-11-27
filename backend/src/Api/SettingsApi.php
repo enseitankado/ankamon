@@ -83,11 +83,49 @@ final class SettingsApi
                 }
                 $value[$key] = $part;
             }
+            // Bağımsız binalar (kullanıcı isteği 2026-11-27): istekte yoksa kayıtlı liste korunur.
+            $value['buildings'] = array_key_exists('buildings', $org)
+                ? self::buildingsInput($org['buildings'])
+                : \Ankamon\Core\FacilityInventoryCode::buildings();
             Settings::set('organization', $value);
             $changed[] = 'organization';
         }
         Audit::log($user, $request, 'settings.update', implode(',', $changed));
         return ['ok' => true];
+    }
+
+    /**
+     * organization.buildings doğrulaması: en çok 50 bina, sırayla no 1..N (istemcinin no'su yok sayılır), kod adı en çok 40,
+     * görünür ad en çok 80 karakter (kırpılmış). Envanter eklentisi bu biçimi okur: [{no, code, name}].
+     */
+    private static function buildingsInput(mixed $input): array
+    {
+        if ($input === null) {
+            return [];
+        }
+        if (!is_array($input) || !array_is_list($input)) {
+            throw ApiError::badRequest('Bina listesi geçersiz.');
+        }
+        if (count($input) > \Ankamon\Core\FacilityInventoryCode::MAX_BUILDINGS) {
+            throw ApiError::badRequest('Bina sayısı en çok ' . \Ankamon\Core\FacilityInventoryCode::MAX_BUILDINGS . ' olabilir.');
+        }
+        $buildings = [];
+        foreach ($input as $i => $item) {
+            if (!is_array($item)) {
+                throw ApiError::badRequest('Bina listesi geçersiz.');
+            }
+            $no = $i + 1;
+            $code = trim((string) ($item['code'] ?? ''));
+            $name = trim((string) ($item['name'] ?? ''));
+            if (mb_strlen($code) > 40) {
+                throw ApiError::badRequest("$no. binanın kod adı en çok 40 karakter olabilir.");
+            }
+            if (mb_strlen($name) > 80) {
+                throw ApiError::badRequest("$no. binanın görünür adı en çok 80 karakter olabilir.");
+            }
+            $buildings[] = ['no' => $no, 'code' => $code, 'name' => $name];
+        }
+        return $buildings;
     }
 
     private static function saveAccess(string $key, array $input): void
