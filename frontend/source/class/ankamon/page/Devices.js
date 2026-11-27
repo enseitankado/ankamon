@@ -167,9 +167,9 @@ qx.Class.define("ankamon.page.Devices", {
     this.__actionBar = new ankamon.ui.devices.ActionBar((device, devices) => this.__rowMenu(device, devices, this.__barSessionOps()),
       // Pasif satırlar (grubun cihaz kaydı olmayan üyeleri — bkz. setGroup) araç çubuğuna girmez: düğmeler yalnız
       // yönetilebilir varlıklarda kullanılabilir (kullanıcı isteği 2026-11-23).
-      () => this._checkedIds(this.__table).map(id => this.__devices && this.__devices.get(id)).filter(b => b && !b.passive),
-      { getAll: () => (this.__devices ? [...this.__devices.values()].filter(b => !b.passive) : []),
-        getListed: () => (this.__devices ? [...this.__devices.values()] : []) });
+      // getAll/getListed verilmez: çubukta çevrim içi/dışı/toplam sayacı yok (kullanıcı isteği 2026-11-27, Varlıklar'la aynı) —
+      // sayılar grid'in altındaki notta, o an görünen (süzülmüş) satırlardan; bkz. __updateNote.
+      () => this._checkedIds(this.__table).map(id => this.__devices && this.__devices.get(id)).filter(b => b && !b.passive));
     this.add(this.__actionBar);
     this.__table.addListener("cellDbltap", e => {
       const id = this.__table.getTableModel().getValue(0, e.getRow());
@@ -444,6 +444,8 @@ qx.Class.define("ankamon.page.Devices", {
     __timer: null,
     __table: null,
     __note: null,
+    __extraNote: "",
+    __shownDevices: null,
     __columns: null,
     __filterFields: null,
     __views: null,
@@ -593,6 +595,20 @@ qx.Class.define("ankamon.page.Devices", {
         note = `${passive} varlığın Ankamon'da cihaz kaydı yok (Yönetilebilir: Hayır): listede görünür, araç çubuğu ve sağ menü ` +
           "yalnız yönetilebilir varlıklarda çalışır; Ekranlar'da kutucukları yoktur. Ayrıntıları Ağ ▸ Varlıklar'da.";
       }
+      this.__extraNote = note;
+      this.__updateNote();
+    },
+
+    /**
+     * Alt not: grid'de O AN görünen (sütun süzgeçlerine uyan) satırların sayıları + boş liste / pasif varlık açıklaması.
+     * __apply her çalıştığında (süzgeç, veri yenileme) tazelenir (kullanıcı isteği 2026-11-27: araç çubuğundaki sayaç
+     * kaldırıldı, sayılar listede görünenle aynı olmalı). Çevrim içi = ağda canlı (alive), Durum sütunuyla aynı ölçü.
+     */
+    __updateNote() {
+      const shown = this.__shownDevices || [];
+      const online = shown.filter(b => !!(b.alive ?? b.online)).length;
+      const counts = shown.length ? `${shown.length} cihaz, ${online} çevrim içi, ${shown.length - online} çevrim dışı.` : "";
+      const note = [counts, this.__extraNote || ""].filter(Boolean).join(" ");
       this.__note.setValue(note);
       // Boş not yer kaplamasın: tablo pencerenin altına kadar uzansın (kullanıcı isteği).
       this.__note.setVisibility(note ? "visible" : "excluded");
@@ -628,6 +644,8 @@ qx.Class.define("ankamon.page.Devices", {
         this.__settingRows = false;
       }
       this.__syncShownOrder();
+      this.__shownDevices = shown.map(r => this.__devices && this.__devices.get(r.cells[0])).filter(Boolean);
+      this.__updateNote();
     },
 
     /**
