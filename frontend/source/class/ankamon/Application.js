@@ -97,6 +97,8 @@ qx.Class.define("ankamon.Application", {
       }
 
       qx.event.message.Bus.subscribe(ankamon.io.Api.UNAUTHORIZED, msg => this.__showLogin(msg.getData()));
+      // Oturum kilidi ve ekran zaman aşımı (kullanıcı isteği 2026-11-27): kilit ekranında oturum kapanırsa giriş ekranı.
+      ankamon.ui.profile.IdleLock.install(notice => this.__showLogin(notice));
       this.__start();
     },
 
@@ -109,7 +111,13 @@ qx.Class.define("ankamon.Application", {
         // Eklentiler Shell'den ÖNCE başlar: sekme/kanca kayıtları (ör. Bakım sekmesi) sol ağaç kurulurken hazır olsun.
         await ankamon.ext.Extensions.start({ user, app: this });
         this.__show(new ankamon.ui.Shell(user));
+        ankamon.ui.profile.IdleLock.start(user);
       } catch (e) {
+        if (!user && e && e.locked) {
+          // Sayfa kilitli oturumla açıldı (F5 kilidi kaldırmaz): kilit açılınca arayüz kurulur.
+          ankamon.ui.profile.IdleLock.bootLocked(e.locked, () => this.__start());
+          return;
+        }
         if (user) {
           // Oturum geçerli ama arayüz kurulamadı (bir sayfa/eklenti hatası): sessizce giriş ekranına dönmek "parola doğru
           // ama giriş olmuyor" gibi görünüyordu (2026-11-13) — hata en azından tarayıcı konsolunda görünsün.
@@ -125,6 +133,7 @@ qx.Class.define("ankamon.Application", {
      * devre dışı bırakıldı ya da silindi): açık pencereler (iş, ekran, terminal…) kapanır, neden giriş kartında gösterilir.
      */
     __showLogin(notice) {
+      ankamon.ui.profile.IdleLock.stop();
       if (notice && notice.revoked) {
         this.__closeAllWindows();
       }

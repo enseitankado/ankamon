@@ -34,7 +34,8 @@ namespace Ankamon\Core;
  * Yol tablosunu (config/routes.php) isteğe eşler ve yetkiyi denetler.
  *
  * Yol satırı: [METOD, '/api/devices/{id}', [Sınıf::class, 'metot'], erişim]
- * Erişim: 'public' | 'user' (oturum yeter) | 'admin' | bir özellik anahtarı (ör. 'logs').
+ * Erişim: 'public' | 'user' (oturum yeter) | 'locked' (oturum yeter, kilitliyken de — yalnız kilit/çıkış uçları) | 'admin' |
+ * bir özellik anahtarı (ör. 'logs').
  */
 final class Router
 {
@@ -78,7 +79,11 @@ final class Router
         if ($request->method !== 'GET' && $request->header('X-Requested-With') !== 'ankamon') {
             throw ApiError::forbidden('Geçersiz istek kaynağı.');
         }
-        $user = Auth::user();
+        $user = Auth::user($access === 'locked');
+        if ($user === null && ($lock = SessionLock::current()) !== null) {
+            // Oturum kilitli (kullanıcı isteği 2026-11-27): kilit açılana kadar bütün uçlar reddedilir; arayüz kilit ekranını gösterir.
+            throw new ApiError(423, 'Oturum kilitli. Devam etmek için parolanızla kilidi açın.', $lock);
+        }
         if ($user === null) {
             // Yönetici oturumu kapattıysa (parola değişti, hesap kapatıldı/silindi) neden söylenir; arayüz açık pencereleri kapatıp
             // giriş ekranında gösterir (kullanıcı isteği 2026-11-26 — bkz. Auth::revokeUserSessions).
@@ -90,7 +95,7 @@ final class Router
         if ($access === 'admin' && !$user['is_admin']) {
             throw ApiError::forbidden();
         }
-        if (!in_array($access, ['user', 'admin'], true) && !Auth::can($user, Auth::feature($access))) {
+        if (!in_array($access, ['user', 'locked', 'admin'], true) && !Auth::can($user, Auth::feature($access))) {
             throw ApiError::forbidden();
         }
         return $user;

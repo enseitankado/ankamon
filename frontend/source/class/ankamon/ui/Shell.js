@@ -1318,7 +1318,8 @@ qx.Class.define("ankamon.ui.Shell", {
       brand.add(this.__createBuildStampLabel());
       header.add(brand);
       header.add(new qx.ui.core.Spacer(), { flex: 1 });
-      header.add(new qx.ui.basic.Label(this.__user.full_name || this.__user.username).set({ textColor: "app-header-text" }));
+      // Kullanıcı adı tıklanınca menü: Profil…, Oturumu kilitle, Çıkış (kullanıcı isteği 2026-11-27 — ui.profile.UserMenu).
+      header.add(new ankamon.ui.profile.UserMenu(this.__user));
       const logout = new qx.ui.form.Button("Çıkış");
       logout.addListener("execute", async () => {
         await ankamon.io.Api.post("/auth/logout").catch(() => null);

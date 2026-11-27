@@ -78,7 +78,7 @@ final class AuthApi
 
     public function logout(Request $request): array
     {
-        $user = Auth::user();
+        $user = Auth::user(true); // kilitli oturumdan da çıkılabilir (kilit ekranı ▸ Çıkış)
         if ($user !== null) {
             Audit::log($user, $request, 'logout');
         }
@@ -101,6 +101,8 @@ final class AuthApi
             'screen_order' => $user['screen_order'],
             // Boşken JSON nesnesi ({}) dönsün, dizi ([]) değil: frontend anahtarla okur.
             'ui_prefs' => $user['ui_prefs'] ?: new \stdClass(),
+            // Ekran zaman aşımı (dakika, 0 = kapalı; göç 071): arayüzün boşta sayacı (ui.profile.IdleLock) kullanır.
+            'idle_lock_minutes' => (int) ($user['idle_lock_minutes'] ?? 15),
         ];
     }
 

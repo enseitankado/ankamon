@@ -123,10 +123,12 @@ qx.Class.define("ankamon.ui.users.LoginSessions", {
   statics: {
     STATUS: {
       active: "Aktif (sekme odakta)", open: "Açık (arka planda)", gone: "Bağlantı kesildi (çıkış yapılmadan)",
-      logout: "Çıkış yaptı", replaced: "Yeniden giriş yapıldı", expired: "Zaman aşımı", revoked: "Sonlandırıldı"
+      logout: "Çıkış yaptı", replaced: "Yeniden giriş yapıldı", expired: "Zaman aşımı", revoked: "Sonlandırıldı",
+      // Oturum kilidi (kullanıcı isteği 2026-11-27, göç 071).
+      locked: "Açık — kilitli", lock_failed: "Kapatıldı (kilit ekranında hatalı parola)"
     },
     /** Hâlâ bağlı olan durumlar (süre "sürüyor"). */
-    LIVE: ["active", "open"],
+    LIVE: ["active", "open", "locked"],
 
     /** User-Agent'tan kısa "Tarayıcı / işletim sistemi" (ör. "Chrome 141 / Windows"). */
     browser(ua) {

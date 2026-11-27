@@ -47,6 +47,13 @@ return [
     ['PUT',    '/api/auth/nav-order',    [Api\AuthApi::class, 'navOrder'],     'user'],
     ['PUT',    '/api/auth/screen-order', [Api\AuthApi::class, 'screenOrder'],  'user'],
     ['PUT',    '/api/auth/prefs',        [Api\AuthApi::class, 'prefs'],        'user'],
+    // Profil ve oturum kilidi (kullanıcı isteği 2026-11-27, bkz. Core\SessionLock): 'locked' = kilitliyken de çalışır.
+    ['GET',    '/api/auth/lock',         [Api\ProfileApi::class, 'lockState'], 'locked'],
+    ['POST',   '/api/auth/lock',         [Api\ProfileApi::class, 'lock'],      'locked'],
+    ['POST',   '/api/auth/unlock',       [Api\ProfileApi::class, 'unlock'],    'locked'],
+    ['GET',    '/api/auth/profile',      [Api\ProfileApi::class, 'show'],      'user'],
+    ['PATCH',  '/api/auth/profile',      [Api\ProfileApi::class, 'update'],    'user'],
+    ['GET',    '/api/auth/profile/sessions', [Api\ProfileApi::class, 'sessions'], 'user'],
     ['GET',    '/api/auth/grafana',      [Api\AuthApi::class, 'grafana'],      'public'],
     ['GET',    '/api/auth/shell',        [Api\AuthApi::class, 'shell'],        'public'],
     ['GET',    '/api/auth/devproxy',     [Api\DeviceWebProxyApi::class, 'proxyAuth'], 'public'],

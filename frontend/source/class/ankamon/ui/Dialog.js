@@ -108,6 +108,11 @@ qx.Class.define("ankamon.ui.Dialog", {
      * gösterilir: sunucunun açıklaması, istek, durum kodu, arka uç ve zaman (seçilip kopyalanabilir).
      */
     error(error) {
+      if (error && error.locked) {
+        // Oturum kilitli (423): kilit ekranı zaten açık; kilit sırasında düşen isteklerin hata pencereleri birikmesin
+        // (kullanıcı isteği 2026-11-27 — bkz. ui.profile.IdleLock).
+        return;
+      }
       const esc = qx.bom.String.escape;
       let html = esc(error && error.message ? error.message : String(error));
       if (error && error.details && error.details.length) {

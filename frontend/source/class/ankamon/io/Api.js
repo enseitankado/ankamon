@@ -35,6 +35,16 @@ qx.Class.define("ankamon.io.Api", {
   statics: {
     /** Oturum düştüğünde bu ad ile mesaj yayınlanır; Application giriş ekranına döner. */
     UNAUTHORIZED: "ankamon.unauthorized",
+    /** Sunucu oturumun kilitli olduğunu bildirdi (423); veri {locked, username, full_name, reason}. Bkz. ui.profile.IdleLock. */
+    LOCKED: "ankamon.locked",
+    /** Kilitliyken de gönderilen istekler (kilit durumu, kilitle, kilidi aç, çıkış). */
+    LOCK_FREE_PATHS: /^\/auth\/(lock|unlock|logout)\b/,
+    __clientLocked: false,
+
+    /** Kilit ekranı açıldı/kapandı (ui.profile.IdleLock): açıkken öteki istekler gönderilmez. */
+    setClientLocked(locked) {
+      this.__clientLocked = !!locked;
+    },
 
     /** Durum koduna göre, sunucu gövde göndermediğinde kullanılan açıklama. */
     STATUS_TEXT: {
@@ -54,6 +64,10 @@ qx.Class.define("ankamon.io.Api", {
      * (sunucunun "detail"i, istek, arka uç ve zaman — bkz. ui.Dialog.error).
      */
     async request(method, path, body) {
+      if (this.__clientLocked && !this.LOCK_FREE_PATHS.test(path)) {
+        // Kilit ekranı açıkken yoklamalar sunucuya hiç gitmez (zaten 423 alırlardı); hata Dialog.error'da gösterilmez.
+        throw this.__error(method, path, 423, { locked: true, error: "Oturum kilitli." }, "", 0);
+      }
       const options = {
         method,
         credentials: "same-origin",
@@ -62,6 +76,8 @@ qx.Class.define("ankamon.io.Api", {
       // Eklentiler isteğe ek başlık koyabilir (başlık nesnesini yerinde değiştirir); çekirdek başlığın
       // anlamını bilmez. Kayıtlı işleyici yoksa işlemsizdir. Eklenti yoksa da bu çağrı güvenlidir.
       ankamon.ext.Extensions.handle("api.headers", options.headers, method, path);
+      // Son kullanıcı etkinliğinin yaşı: sunucu ekran zaman aşımını buna göre sayar (kullanıcı isteği 2026-11-27, io.UserActivity).
+      ankamon.io.UserActivity.decorate(options.headers);
       if (body !== undefined) {
         options.headers["Content-Type"] = "application/json";
         options.body = JSON.stringify(body);
@@ -97,6 +113,10 @@ qx.Class.define("ankamon.io.Api", {
           // Veri: {revoked, message} — yönetici kapattıysa giriş ekranı nedeni gösterir (bkz. Application.__showLogin).
           qx.event.message.Bus.dispatchByName(this.UNAUTHORIZED, error.revoked ? { revoked: true, message: error.message } : null);
         }
+        if (status === 423 && !this.LOCK_FREE_PATHS.test(path)) {
+          // Oturum kilitli (menüden, başka sekmede ya da sunucu zaman aşımıyla — kullanıcı isteği 2026-11-27): kilit ekranı.
+          qx.event.message.Bus.dispatchByName(this.LOCKED, data || {});
+        }
         throw error;
       }
     },
@@ -110,6 +130,9 @@ qx.Class.define("ankamon.io.Api", {
       error.time = new Date();
       // 401 + revoked: oturumu bir yönetici kapattı (parola değişti, hesap kapatıldı/silindi) — ileti nedeni söyler.
       error.revoked = !!(data && data.revoked);
+      // 423: oturum kilitli; data kilit bilgisi (bkz. Core\SessionLock). Kilit ekranı açılışta bunu kullanır.
+      error.locked = status === 423 ? (data || { locked: true }) : null;
+      error.data = data;
       // 4xx: kullanıcıya yönelik, sunucunun kendi açıklaması yeterli. Diğerlerinde tanı ayrıntısı eklenir.
       if (status === 0 || status >= 500) {
         const lines = [];

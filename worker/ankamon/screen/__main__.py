@@ -56,6 +56,7 @@ from .. import activity, db
 from ..executor.jobs import _device_access
 from . import audio, chat, perf, remote, shared_feed, taskmgr
 from .. import ext
+from .. import session_lock_guard
 
 log = logging.getLogger("ankamon.screen")
 
@@ -345,6 +346,9 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
 
 async def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    # Kilitlenen/kapanan Ankamon oturumunun açık bağlantıları (ekran, görev yöneticisi, sohbet, ses, eklentiler) kesilir
+    # (kullanıcı isteği 2026-11-27 — bkz. session_lock_guard).
+    session_lock_guard.install()
     app = tornado.web.Application(
         [(r"/screen/ws/(\d+)", ScreenSocket),
          # Ekranlar sekmesinin "Başarım" görünümü (htop üst panelleri, saniyelik) — bkz. perf.py.

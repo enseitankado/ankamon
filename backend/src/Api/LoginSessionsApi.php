@@ -88,7 +88,8 @@ final class LoginSessionsApi
 
     /**
      * Oturum durumu: active (açık, sekme odakta) / open (açık, arka planda) / gone (çıkış yapılmadan tarayıcı
-     * kapandı) / logout / replaced (yeniden giriş) / revoked / expired.
+     * kapandı) / locked (açık ama kilitli — göç 071) / logout / replaced (yeniden giriş) / revoked / expired /
+     * lock_failed (kilit ekranında art arda hatalı parola).
      */
     private static function status(): string
     {
@@ -97,6 +98,7 @@ final class LoginSessionsApi
                      WHEN ls.expires_at IS NOT NULL AND ls.expires_at <= now() THEN 'expired'
                      WHEN s.id IS NULL THEN 'revoked'
                      WHEN NOT $present THEN 'gone'
+                     WHEN s.locked_at IS NOT NULL THEN 'locked'
                      WHEN ls.focused AND ls.focus_at > now() - make_interval(secs => " . self::FOCUS_STALE_SECONDS . ") THEN 'active'
                      ELSE 'open' END";
     }

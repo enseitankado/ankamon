@@ -42,8 +42,13 @@ final class Auth
     /** Bu istekte başlatılan oturumun login_sessions kimliği (giriş kaydı için; bkz. Audit::log). */
     private static ?int $startedLoginSession = null;
 
-    /** @return array<string,mixed>|null */
-    public static function user(): ?array
+    /**
+     * Çerezdeki oturumun sahibi; oturum yoksa ya da KİLİTLİYSE null (kullanıcı isteği 2026-11-27 — bkz. SessionLock: kilitli
+     * oturumla bütün uçlar ve nginx yetki uçları reddedilir; Router kilidi SessionLock::current() ile 423'e çevirir).
+     * @param bool $allowLocked kilitli oturum da kabul edilir (yalnız kilit durumu/kilitle/kilidi aç ve çıkış uçları)
+     * @return array<string,mixed>|null
+     */
+    public static function user(bool $allowLocked = false): ?array
     {
         $token = $_COOKIE[self::COOKIE] ?? '';
         if (!is_string($token) || $token === '') {
@@ -54,7 +59,9 @@ final class Auth
                     u.nav_order, u.screen_order, u.ui_prefs,
                     s.id AS session_id, s.expires_at < now() + interval \'6 hours\' AS renew,
                     ls.id AS login_session_id,
-                    (ls.last_seen_at IS NULL OR ls.last_seen_at < now() - interval \'1 minute\') AS seen_stale
+                    (ls.last_seen_at IS NULL OR ls.last_seen_at < now() - interval \'1 minute\') AS seen_stale,
+                    s.locked_at, s.lock_reason, s.unlock_failures, u.idle_lock_minutes,
+                    extract(epoch FROM now() - s.last_action_at) AS action_age
              FROM sessions s JOIN users u ON u.id = s.user_id
              LEFT JOIN login_sessions ls ON ls.session_hash = s.id
              WHERE s.id = ? AND s.expires_at > now() AND u.is_active',
@@ -63,16 +70,23 @@ final class Auth
         if ($row === null) {
             return null;
         }
-        if ($row['renew']) {
+        if ($row['login_session_id'] !== null && $row['seen_stale']) {
+            // "Son etkinlik" (Kullanıcılar ▸ Oturumlar): dakikada en çok bir yazma. Kilitliyken de (sekme açık).
+            Db::exec('UPDATE login_sessions SET last_seen_at = now() WHERE id = ?', [$row['login_session_id']]);
+        }
+        // Oturum kilidi / ekran zaman aşımı (kullanıcı isteği 2026-11-27): kilitliyken oturum uzamaz.
+        $locked = SessionLock::evaluate($row);
+        if ($locked && !$allowLocked) {
+            return null;
+        }
+        if ($row['renew'] && !$locked) {
             // Kullanıldıkça uzayan oturum.
             Db::exec('UPDATE sessions SET expires_at = now() + make_interval(hours => ?) WHERE id = ?',
                 [self::SESSION_HOURS, $row['session_id']]);
             self::setCookie($token);
         }
-        if ($row['login_session_id'] !== null && $row['seen_stale']) {
-            // "Son etkinlik" (Kullanıcılar ▸ Oturumlar): dakikada en çok bir yazma.
-            Db::exec('UPDATE login_sessions SET last_seen_at = now() WHERE id = ?', [$row['login_session_id']]);
-        }
+        $row['locked'] = $locked;
+        unset($row['locked_at'], $row['unlock_failures'], $row['action_age']);
         $row['login_session_id'] = $row['login_session_id'] === null ? null : (int) $row['login_session_id'];
         unset($row['seen_stale']);
         $row['features'] = json_decode((string) $row['features'], true) ?: [];
@@ -115,7 +129,7 @@ final class Auth
         if (!is_string($token) || $token === '') {
             return null;
         }
-        $row = Db::one("SELECT end_detail FROM login_sessions WHERE session_hash = ? AND end_reason = 'revoked'
+        $row = Db::one("SELECT end_detail FROM login_sessions WHERE session_hash = ? AND end_reason IN ('revoked', 'lock_failed')
                          AND end_detail IS NOT NULL AND ended_at > now() - interval '1 day'", [hash('sha256', $token)]);
         if ($row === null) {
             return null;
@@ -126,6 +140,9 @@ final class Auth
             'password' => "Parolanız bir yönetici{$who} tarafından değiştirildi; bu oturum kapatıldı. Yeni parolanızla yeniden giriş yapın.",
             'disabled' => "Hesabınız bir yönetici{$who} tarafından devre dışı bırakıldı; bu oturum kapatıldı.",
             'deleted' => "Hesabınız bir yönetici{$who} tarafından silindi; bu oturum kapatıldı.",
+            // Kilit ekranında art arda hatalı parola (SessionLock::unlock, kullanıcı isteği 2026-11-27).
+            'lock_failed' => 'Kilit ekranında ' . SessionLock::MAX_UNLOCK_FAILURES
+                . ' kez hatalı parola girildi; güvenlik için oturum kapatıldı. Yeniden giriş yapın.',
             default => "Oturumunuz bir yönetici{$who} tarafından kapatıldı.",
         };
     }

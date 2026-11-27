@@ -117,6 +117,21 @@ def closed(worker):
     )
 
 
+def _install_session_lock_guard():
+    """Kilitlenen/kapanan Ankamon oturumunun açık terminal bağlantıları kesilir (kullanıcı isteği 2026-11-27). Ortak modül
+    worker paketindedir; ankamon paketini (ağır bağımlılıklar) yüklememek için dosya yolundan alınır."""
+    try:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "ankamon_session_lock_guard", "/opt/ankamon/worker/ankamon/session_lock_guard.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.install()
+    except Exception as exc:  # noqa: BLE001 — kanca webssh'i bozmamalı
+        logging.warning("ankamon oturum kilidi bekçisi kurulamadı: %s", exc)
+
+
 def startup():
     """webssh (yeniden) başladı: önceki süreçteki açık oturumların hepsi kopmuştur."""
     _exec(
@@ -126,3 +141,4 @@ def startup():
 
 
 startup()
+_install_session_lock_guard()
