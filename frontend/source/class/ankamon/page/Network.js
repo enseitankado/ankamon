@@ -239,8 +239,9 @@ qx.Class.define("ankamon.page.Network", {
       this.__actionBar = new ankamon.ui.devices.ActionBar(
         (device, devices) => ankamon.ui.devices.Platforms.decorate(
           ankamon.ui.DeviceOps.managedDeviceMenuBody(device, this._user, devices), devices),
-        () => this.__managedOf(this.__checkedDevices()),
-        { getAll: () => this.__managedOf(this.__currentAssets()), getListed: () => this.__currentAssets() });
+        // getAll/getListed verilmez: çubukta çevrim içi/dışı sayacı yok (kullanıcı isteği 2026-11-27) — sayılar grid'in
+        // altındaki notta, o an görünen satırlardan (bkz. __updateNote); çubuk yalnız seçim sayısını gösterir.
+        () => this.__managedOf(this.__checkedDevices()));
       barRow.add(this.__actionBar, { flex: 1 });
     } else {
       barRow.add(new qx.ui.core.Spacer(), { flex: 1 });
@@ -320,6 +321,7 @@ qx.Class.define("ankamon.page.Network", {
     __filterFields: null,
     __devices: null,
     __rows: null,
+    __shownDevices: null,
     __expanded: null,
     __networkId: null,
     __networks: null,
@@ -391,12 +393,6 @@ qx.Class.define("ankamon.page.Network", {
         }
       });
       return [...out.values()];
-    },
-
-    /** Görünümdeki (grup görünümünde grubun) bütün varlıklar — araç çubuğunun çevrim içi/dışı sayısı için. */
-    __currentAssets() {
-      const group = this.__currentGroup();
-      return (this.__rows || []).map(r => r.device).filter(d => !group || group.members.includes(d.id));
     },
 
     /**
@@ -572,13 +568,17 @@ qx.Class.define("ankamon.page.Network", {
       this.__updateNote();
     },
 
-    /** Alt not: gösterilen (grup görünümünde grubun) cihaz sayıları + ağ notu. */
+    /**
+     * Alt not: grid'de O AN görünen cihazların sayıları (grup + sütun süzgeçleri uygulanmış; paylaşım/servis alt satırları
+     * sayılmaz) + ağ notu. __apply her çalıştığında (süzgeç, sıralama, veri yenileme) tazelenir (kullanıcı isteği
+     * 2026-11-27: sayılar listede görünenle aynı olmalı; araç çubuğundaki ayrı sayaç kaldırıldı).
+     */
     __updateNote() {
       if (!this.__rows) {
         return;
       }
       const group = this.__currentGroup();
-      const devices = this.__rows.map(r => r.device).filter(d => !group || group.members.includes(d.id));
+      const devices = this.__shownDevices || [];
       const online = devices.filter(d => d.online).length;
       this.__note.setValue((group ? `<b>${qx.bom.String.escape(group.name)}</b> grubu: ` : "") +
         `${devices.length} cihaz, ${online} çevrim içi, ${devices.length - online} çevrim dışı.` +
@@ -621,6 +621,7 @@ qx.Class.define("ankamon.page.Network", {
           (ankamon.page.Network.ipKey(a.device.ip) - ankamon.page.Network.ipKey(b.device.ip)));
       }
 
+      this.__shownDevices = shown.map(r => r.device);
       const out = [];
       const blank = this.__columns.map(() => "");
       const ix = id => 2 + this.__columns.findIndex(c => c.id === id); // alt satır hücreleri sütun kimliğiyle
@@ -650,6 +651,7 @@ qx.Class.define("ankamon.page.Network", {
         }
       });
       this.__model.setData(out, false);
+      this.__updateNote();
     },
 
     __toggle(id) {
