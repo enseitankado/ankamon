@@ -895,6 +895,9 @@ qx.Class.define("ankamon.ui.StatusBar", {
       const P = this.__panels;
       P.cpu.setText(part(cpuWarn, "CPU", cpuText));
       P.ram.setText(part(memWarn, "RAM", memText));
+      // Doluluk çubuğu (kullanıcı isteği 2026-11-27): yeşilden kırmızıya, kırmızı %75'ten sonra (bkz. MiniPanel.setProgress).
+      P.cpu.setProgress(s.cpu_percent);
+      P.ram.setProgress(s.mem_percent);
       P.disk.setText(`Disk ${disk}`);
       P.net.setText(`Ağ ${net}`);
 

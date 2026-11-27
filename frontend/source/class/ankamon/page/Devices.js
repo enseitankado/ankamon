@@ -1815,7 +1815,10 @@ qx.Class.define("ankamon.page.Devices", {
         tail.push(button(ICON.delete, "Sil" + (devices.length > 1 ? ` (${devices.length} cihaz)` : ""),
           () => this.__delete(devices)));
       }
-      const menu = ankamon.ui.DeviceOps.managedDeviceMenuBody(device, this._user, devices, sessionOps, tail);
+      // Kapsam (kullanıcı isteği 2026-11-27): eklenti maddeleri sayfanın o anki bütün cihazlarını sorabilsin — ör. Wi-Fi Monitör
+      // "çevrim içi sensörleri otomatik dahil et" (grubun sonradan çevrim içi olan cihazları). Pasif (cihaz kaydı olmayan) satırlar hariç.
+      const scope = { all: () => Array.from((this.__devices && this.__devices.values()) || []).filter(b => b && !b.passive) };
+      const menu = ankamon.ui.DeviceOps.managedDeviceMenuBody(device, this._user, devices, sessionOps, tail, scope);
       const add = (icon, label, handler) => menu.add(button(icon, label, handler));
       // "Tümünü işaretle / İşaretleri kaldır" sağ menüden kalktı (kullanıcı isteği 2026-11-11): başlıktaki onay kutusu
       // görünen satırların hepsini işaretler/kaldırır. Elle cihaz ekleme kalır.

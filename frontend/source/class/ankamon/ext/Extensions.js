@@ -130,7 +130,9 @@ qx.Class.define("ankamon.ext.Extensions", {
      * ekler; araç çubuğu menüden türediği için madde çubukta da görünür (bkz. ui.devices.ActionBar). init() içinde
      * yalnız eklenti etkinse çağrılmalı.
      * @param spec {Map} {
-     *   build: (device, devices, user) → qx.ui.menu.Button|null — maddeyi kurar (DeviceOps.menuButton ile; null: yok).
+     *   build: (device, devices, user, scope) → qx.ui.menu.Button|null — maddeyi kurar (DeviceOps.menuButton ile; null: yok).
+     *     scope (isteğe bağlı, null olabilir): {all: () → menünün açıldığı sayfanın o anki bütün cihazları} — ör. cihaz grubu
+     *     sayfası; madde sonradan değişen listeyi izleyebilsin (Wi-Fi Monitör "çevrim içi sensörleri otomatik dahil et").
      *     ActionBar yetkiyi sınamak için sentetik cihazla da çağırır ({id: 0, online, label: ""}).
      *   parent: isteğe bağlı çekirdek grubunun etiketi (ör. "Komut çalıştır"): madde o grubun alt menüsüne girer;
      *     araç çubuğunda da o grubun düğmesinde görünür (grup yoksa — yetki/çevrimdışı — eklentinin kendi bölümüne).
@@ -154,10 +156,10 @@ qx.Class.define("ankamon.ext.Extensions", {
 
     /** @return {Array} eklentilerin bu cihaz(lar) için kurduğu sağ menü maddeleri (hata veren eklenti atlanır); parent
      * verilen maddede userData "ankamon.menuParent" (bkz. page.Devices.__rowMenu). */
-    deviceMenuItems(device, devices, user) {
+    deviceMenuItems(device, devices, user, scope = null) {
       return this.__deviceMenus.map(spec => {
         try {
-          const item = spec.build(device, devices, user) || null;
+          const item = spec.build(device, devices, user, scope) || null;
           if (item && spec.parent) {
             item.setUserData("ankamon.menuParent", spec.parent);
           }

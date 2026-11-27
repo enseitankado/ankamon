@@ -1045,9 +1045,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      * @param tail {Array?} son bölüme, Bilgi kartı'nın ardına eklenecek menü maddeleri
      * @return {qx.ui.menu.Menu}
      */
-    managedDeviceMenuBody(device, user, devices = [device], sessionOps = null, tail = []) {
+    managedDeviceMenuBody(device, user, devices = [device], sessionOps = null, tail = [], scope = null) {
       const menu = this.menu(device, user, devices, sessionOps) || new qx.ui.menu.Menu();
-      const own = ankamon.ext.Extensions.deviceMenuItems(device, devices, user).filter(item => {
+      const own = ankamon.ext.Extensions.deviceMenuItems(device, devices, user, scope).filter(item => {
         const parent = item.getUserData("ankamon.menuParent");
         const host = parent && menu.getChildren().find(c => c instanceof qx.ui.menu.Button && c.getMenu()
           && c.getUserData("ankamon.menuKey") === parent);

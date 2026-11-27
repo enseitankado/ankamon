@@ -115,6 +115,32 @@ qx.Class.define("ankamon.ui.statusbar.MiniPanel", {
       }
     },
 
+    /**
+     * Doluluk çubuğu (kullanıcı isteği 2026-11-27: CPU ve RAM kutularında): metnin altında ince şerit; dolu kısmın rengi
+     * yeşilden kırmızıya giden degradenin o yüzdeye düşen yeri — renk geçişi bütün genişliğe göre (yüzde 40'ta yeşil-sarı,
+     * %75'te turuncu, kırmızı yalnız %75'ten sonra). Degrade, dolu kısmın kutusuna ölçeklenmesin diye durakları 100/p ile
+     * genişletilir (100'ü aşan duraklar CSS'te geçerlidir; kutu dışı kırpılır). null: çubuk yok.
+     * @param percent {Number|null} 0–100
+     */
+    setProgress(percent) {
+      const el = this.__label.getContentElement();
+      if (percent === null || percent === undefined || isNaN(percent)) {
+        el.setStyles({ backgroundImage: null });
+        return;
+      }
+      const p = Math.max(1, Math.min(100, percent));
+      const at = v => (v * 100 / p).toFixed(1) + "%";
+      const fill = `linear-gradient(90deg, #2ecc71 0%, #8bc34a ${at(35)}, #f1c40f ${at(55)}, #e67e22 ${at(75)}, ` +
+        `#e74c3c ${at(88)}, #c0392b ${at(100)})`;
+      const track = "linear-gradient(rgba(127,127,127,0.22), rgba(127,127,127,0.22))";
+      el.setStyles({
+        backgroundImage: `${fill}, ${track}`,
+        backgroundRepeat: "no-repeat, no-repeat",
+        backgroundPosition: "left bottom, left bottom",
+        backgroundSize: `${p}% 3px, 100% 3px`
+      });
+    },
+
     /** @param sign {Number} 1: sağ kenar (sağa çekince genişler), -1: sol kenar (sola çekince genişler) */
     __onGripDown(e, grip, sign) {
       if (!e.isLeftPressed()) {
