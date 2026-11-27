@@ -52,6 +52,9 @@ _USERS_CURSOR = "break_league.users"  # kullanıcı tablosu (göç 044) doldurul
 _FINAL_LAG = 2  # bu kadar günden eski günler kesinleşmiş sayılır
 
 # Ortak kısım: teneffüs pencereleri (win) ve cihazın gün başına teneffüste açık kaldığı aralıklar (up.on_mr).
+# Aralıklar GREATEST ile kurulur: cihaz saatinden gelen bitiş anı başlangıçtan birkaç saniye geride olabiliyor (ör. oturum
+# 14:11:19 başlayıp 14:10:20'de bitmiş görünüyordu) ve ters aralık bütün hesabı "range lower bound must be less than or
+# equal to range upper bound" ile düşürüyordu (2026-11-27) — böyle kayıt boş aralık sayılır.
 _BREAK_UP_CTE = r"""
 WITH brk AS (SELECT * FROM unnest(%(starts)s::time[], %(ends)s::time[]) AS b(s, e)),
 days AS (SELECT d::date AS day FROM generate_series(%(d1)s::date, %(d2)s::date, interval '1 day') d
@@ -60,14 +63,14 @@ win AS (SELECT d.day, range_agg(tstzrange((d.day + b.s)::timestamptz, (d.day + b
                sum(GREATEST(0, extract(epoch FROM LEAST((d.day + b.e)::timestamptz, now()) - (d.day + b.s)::timestamptz)))::int
                    AS break_seconds
         FROM days d CROSS JOIN brk b GROUP BY d.day),
-up AS (SELECT w.day, w.break_seconds, u.host, range_agg(tstzrange(u.started_at, u.last_at)) * w.w AS on_mr
+up AS (SELECT w.day, w.break_seconds, u.host, range_agg(tstzrange(u.started_at, GREATEST(u.started_at, u.last_at))) * w.w AS on_mr
        FROM win w JOIN device_uptime u ON u.started_at < (w.day + 1)::timestamptz AND u.last_at > w.day::timestamptz
        GROUP BY w.day, w.break_seconds, w.w, u.host)
 """
 
 _COMPUTE = _BREAK_UP_CTE + r""",
 sess AS (SELECT up.day, up.break_seconds, up.host, up.on_mr,
-                up.on_mr * COALESCE((SELECT range_agg(tstzrange(s.started_at, COALESCE(s.ended_at, now())))
+                up.on_mr * COALESCE((SELECT range_agg(tstzrange(s.started_at, GREATEST(s.started_at, COALESCE(s.ended_at, now()))))
                                      FROM device_sessions s
                                      WHERE lower(s.host) = lower(up.host)
                                        AND s.started_at < (up.day + 1)::timestamptz
@@ -91,7 +94,7 @@ FROM sess
 # etapadmin/root ve lig dışılar burada elenmez (API eler): son oturum etapadmin'inse parça etapadmin'e yazılır, sayılmaz.
 _COMPUTE_BREAK_USERS = _BREAK_UP_CTE + r""",
 upl AS (SELECT up.day, up.host, up.on_mr FROM up WHERE NOT isempty(up.on_mr)),
-sess_all AS (SELECT upl.*, COALESCE((SELECT range_agg(tstzrange(s.started_at, COALESCE(s.ended_at, now())))
+sess_all AS (SELECT upl.*, COALESCE((SELECT range_agg(tstzrange(s.started_at, GREATEST(s.started_at, COALESCE(s.ended_at, now()))))
                                      FROM device_sessions s
                                      WHERE lower(s.host) = lower(upl.host)
                                        AND s.started_at < (upl.day + 1)::timestamptz
@@ -99,7 +102,7 @@ sess_all AS (SELECT upl.*, COALESCE((SELECT range_agg(tstzrange(s.started_at, CO
                                     '{}'::tstzmultirange) AS s_mr
              FROM upl),
 user_on AS (SELECT upl.day, upl.host, s.username,
-                   range_agg(tstzrange(s.started_at, COALESCE(s.ended_at, now()))) AS u_mr
+                   range_agg(tstzrange(s.started_at, GREATEST(s.started_at, COALESCE(s.ended_at, now())))) AS u_mr
             FROM upl JOIN device_sessions s ON lower(s.host) = lower(upl.host)
                  AND s.started_at < (upl.day + 1)::timestamptz AND COALESCE(s.ended_at, now()) > upl.day::timestamptz
             GROUP BY upl.day, upl.host, s.username),
