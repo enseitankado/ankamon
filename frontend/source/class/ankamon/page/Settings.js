@@ -68,7 +68,7 @@ qx.Class.define("ankamon.page.Settings", {
       org.text("name", "Kuruluş adı", (settings.organization || {}).name || "");
       org.text("code", "Kuruluş kodu", (settings.organization || {}).code || "");
       this.__section(orgPage, "Kuruluş",
-        "Okul ya da kurumun adı ve kodu (ör. MEB kurum kodu). Bildirim başlıklarında görünür; Sağlık ▸ Bildirimler'deki ntfy konu önerisi bunlardan türetilir.", org);
+        "Tesisin ya da kurumun adı ve kodu (ör. MEB kurum kodu). Bildirim başlıklarında görünür; Sağlık ▸ Bildirimler'deki ntfy konu önerisi bunlardan türetilir.", org);
       // Tesis Envanteri kodunun kurum parçaları (kullanıcı isteği 2026-11-13): ASIL KAYNAK burası — cihazların Fiziksel konum
       // önerisi ve Envanter eklentisinin envanter numarası öneki (eklenti ayarı yalnız burası boşken kendi değerini kullanır).
       const facility = new ankamon.ui.Form();
@@ -131,7 +131,7 @@ qx.Class.define("ankamon.page.Settings", {
 
       const lessonsPage = this.__page("Ders saatleri");
       const lessons = new ankamon.ui.LessonTimesEditor(await ankamon.io.Api.get("/lesson-times"));
-      this.__section(lessonsPage, "Okulun ders saatleri",
+      this.__section(lessonsPage, "Tesisin ders saatleri",
         "Her dersin başlangıç ve bitiş saati (teneffüs ve öğle arası, dersler arasındaki boşluktur). " +
         "Oturumlar ▸ Kullanıcılar çizelgesinde bir oturumun üzerine gelince hangi derslere denk geldiği " +
         "(ör. \"1. ders: 5 dk sonra açıldı, bitimden 2 dk önce kapandı\") bu saatlere göre yazılır.", lessons);
@@ -228,7 +228,7 @@ qx.Class.define("ankamon.page.Settings", {
       const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
       row.add(new qx.ui.basic.Label("Bilgisayar adı"));
       const field = new qx.ui.form.TextField(info.hostname).set({ width: 260, maxLength: 63, enabled: !!info.changeable,
-        placeholder: "ör. okul-sunucu" });
+        placeholder: "ör. tesis-sunucu" });
       row.add(field);
       const apply = new qx.ui.form.Button("Adı değiştir").set({ enabled: false, allowGrowY: false });
       row.add(apply);

@@ -36,7 +36,7 @@ qx.Class.define("ankamon.ui.DeveloperContactWindow", {
     MAX_CHARS: 4096,
 
     INTRO:
-      "Ankamon; ETAP ve FATİH ağının gerçek koşulları düşünülerek, okullardaki akıllı tahtaların ve Pardus " +
+      "Ankamon; ETAP ve FATİH ağının gerçek koşulları düşünülerek, tesislerdeki akıllı tahtaların ve Pardus " +
       "bilgisayarların yönetimi, bakımı ve izlenmesi için geliştirilmiş kapsamlı bir yazılım. Uzun ve zorlu bir " +
       "geliştirme sürecinden geçti; özelliklerinin çoğu sahada karşılaşılan bir sorundan doğdu.<br><br>" +
       "Onu asıl geliştirecek olan sizin deneyiminiz. Bir eleştiri, bir öneri, karşılaştığınız bir hata, eksik " +

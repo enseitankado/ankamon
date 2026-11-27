@@ -138,7 +138,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
           "logs", "screen", "screen.control", "screen.screenshot", "network", "devices.backup", "devices.restore",
           "devices.users", "devices.passwords", "devices.login", "devices.sound", "envanter", "ariza"] },
       { id: "bt", label: "Bilişim öğretmeni / BT sorumlusu",
-        hint: "Okulun günlük işletmesi: cihaz ve ağ yönetiminin tamamı (root komut, dosya sistemi, TiHA, parolalar, web "
+        hint: "Tesisin günlük işletmesi: cihaz ve ağ yönetiminin tamamı (root komut, dosya sistemi, TiHA, parolalar, web "
           + "filtresi, bildirimler dahil). Kalıcı veri silme (loglar/oturum kayıtları/envanter ve arıza kayıtları) ve "
           + "Ankamon oturum denetimi hariç.",
         all: true, except: ["logs.manage", "sessions.manage", "sessions.hosts", "envanter.yonetim", "ariza.yonetim", "logins"] },

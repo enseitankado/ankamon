@@ -113,6 +113,9 @@ RUN python3 /tmp/webssh-race-fix.py && rm /tmp/webssh-race-fix.py
 # Web terminal penceresindeki A−/A+ için canlı yazı boyutu (oturumu koparmadan) — bkz. dosyanın açıklaması.
 COPY docker/rootfs/webssh-fontsize-patch.py /tmp/webssh-fontsize-patch.py
 RUN python3 /tmp/webssh-fontsize-patch.py && rm /tmp/webssh-fontsize-patch.py
+# Web terminalde Kopyala / Yapıştır (sağ tık menüsü, üst çubuk düğmeleri, Ctrl+Shift+C/V) — kullanıcı isteği 2026-11-27.
+COPY docker/rootfs/webssh-clipboard-patch.py /tmp/webssh-clipboard-patch.py
+RUN python3 /tmp/webssh-clipboard-patch.py && rm /tmp/webssh-clipboard-patch.py
 # Web terminal oturumlarının açılış/kapanışını webshell_sessions tablosuna yazan kanca (Oturumlar sayfası).
 COPY docker/rootfs/webssh-hook.py /usr/lib/python3.12/site-packages/webssh/ankamon_hook.py
 COPY docker/rootfs/webssh-hook-patch.py /tmp/webssh-hook-patch.py

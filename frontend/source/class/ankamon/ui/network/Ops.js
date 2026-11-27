@@ -281,7 +281,7 @@ qx.Class.define("ankamon.ui.network.Ops", {
       // Ağ başına "Şimdi tara" yok (kullanıcı isteği 2026-11-24): Varlıklar'daki Şimdi tara bütün ağları birlikte tarar.
       item("✎ Yeniden adlandır…", async () => {
         const name = await ankamon.ui.Dialog.prompt(
-          `<b>${qx.bom.String.escape(net.cidr)}</b> ağının adı (ör. "Okul kablolu ağı"):`, net.name, "Kaydet", "Ağ adı");
+          `<b>${qx.bom.String.escape(net.cidr)}</b> ağının adı (ör. "Tesis kablolu ağı"):`, net.name, "Kaydet", "Ağ adı");
         if (name !== null) { // null: vazgeçildi ya da boş bırakıldı
           patch({ name });
         }

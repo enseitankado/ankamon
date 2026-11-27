@@ -43,14 +43,14 @@ qx.Class.define("ankamon.ui.network.PhysicalLocation", {
     /** Sütun başlığı / alan ipucu (düz metin). */
     HINT: "Konum açıklaması — cihazın bulunduğu yer: serbest metin (ör. Lab-A 1. Bilgisayar, Akıllı Tahta 1) ya da Tesis Envanteri Kodlama Sistemi (Hiyerarşik Fiziksel Lokasyon Kodlama ve Adresleme Sistemi): " +
       "kodu il.ilçe.tesis.bina.kat.salon biçiminde, noktayla ayrılmış sayılarla yazılır. " +
-      "Ör. 55.11.165.1.2.15 = 55 il, 11 ilçe, 165 tesis (okul/kurum), 1. bina, 2. kat, 15. salon. " +
+      "Ör. 55.11.165.1.2.15 = 55 il, 11 ilçe, 165 tesis (kurum), 1. bina, 2. kat, 15. salon. " +
       "İl, ilçe ve tesis kodları Ayarlar ▸ Kuruluş'tan gelir: yalnız bina.kat.salon (ör. 1.2.15) yazarsanız önek kendiliğinden eklenir. " +
       "Kod bilinmiyorsa serbest metin yazılır.",
 
     /** Ayarlar ▸ Kuruluş açıklaması (HTML). */
     HINT_HTML: "<b>Tesis Envanteri Kodlama Sistemi</b> (Hiyerarşik Fiziksel Lokasyon Kodlama ve Adresleme Sistemi): bir yerin adresi " +
       "<b>il.ilçe.tesis.bina.kat.salon</b> biçiminde, noktayla ayrılmış sayılardır — ör. <b>55.11.165.1.2.15</b> = 55 il, 11 ilçe, " +
-      "165 tesis (okul/kurum), 1. bina, 2. kat, 15. salon. Ağdaki her cihazın <i>Konum açıklaması</i> alanına bu kod da yazılabilir.",
+      "165 tesis (kurum), 1. bina, 2. kat, 15. salon. Ağdaki her cihazın <i>Konum açıklaması</i> alanına bu kod da yazılabilir.",
 
     __cache: null,
     __cacheAt: 0,

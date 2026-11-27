@@ -227,7 +227,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
       };
       const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(4).set({ alignY: "middle" })).set({ padding: [3, 8] });
-      bar.add(new qx.ui.basic.Label("Yazı boyutu:").set({ alignY: "middle" }));
+      const sizeCaption = new qx.ui.basic.Label("Yazı boyutu:").set({ alignY: "middle" });
+      bar.add(sizeCaption);
       [["A−", -1, "Yazıyı küçült"], [null], ["A+", 1, "Yazıyı büyüt"]].forEach(([text, delta, tip]) => {
         if (!text) {
           bar.add(sizeLabel);
@@ -244,6 +245,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         bar.addAt(actionsBtn, 0);
         bar.addAt(new qx.ui.core.Spacer(12), 1);
       }
+      // Kopyala / Yapıştır (kullanıcı isteği 2026-11-27): yazı boyutu düğmelerinin hemen önünde; terminalde sağ tık
+      // menüsü de aynı işleri yapar (bkz. ui.ssh.TerminalClipboard).
+      ankamon.ui.ssh.TerminalClipboard.install(win, bar, bar.indexOf(sizeCaption), frame);
       win.add(bar);
       win.add(frame, { flex: 1 });
       win.addListener("close", () => {

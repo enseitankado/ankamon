@@ -44,7 +44,7 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
       exp: "Bu cihazın açık portları ve paylaşılan klasörleri varsa ▸ işaretine tıklayınca altında listelenir.",
       status: "Cihaz şu an ağda mı? Ankamon ağı birkaç dakikada bir tarar (ARP/ping ile 'orada mısın?' diye sorar). " +
         "Yanıt veren cihaz 'Çevrim içi', son taramalarda görülmeyen 'Çevrim dışı' olur.",
-      name: "Cihazı tanımamızı sağlayan ad. Sizin verdiğiniz takma ad varsa o, yoksa okul envanterindeki ad, o da " +
+      name: "Cihazı tanımamızı sağlayan ad. Sizin verdiğiniz takma ad varsa o, yoksa tesis envanterindeki ad, o da " +
         "yoksa cihazın kendi bilgisayar adı ya da IP adresi yazılır.",
       ip_mask: "Cihazın ağdaki adresi (IP) ve bağlı olduğu ağın büyüklüğü (/24 gibi maske). Adres, ağ taraması " +
         "sırasında cihazın verdiği yanıttan ya da gönderdiği loglardan öğrenilir; DHCP verdiği için zamanla değişebilir.",
@@ -86,8 +86,8 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
       sensors: "Bu cihazdan sensör verisi (işlemci, bellek, disk, sıcaklık, fan…) geliyor mu? Cihaza 'Metrik izlemeyi kur' " +
         "ile küçük bir ölçüm programı (node_exporter) kurulur; Ankamon onu dakikada bir okur. Var: son 24 saatte veri geldi. " +
         "Yok: veri gelmedi (program kurulu değil, cihaz kapalı ya da yönetilen bir cihaz değil).",
-      location: "Cihazın okulda durduğu yer. Tesis Envanteri kodu il.ilçe.tesis.bina.kat.salon ile yazılır (ör. 55.11.165.1.2.15 " +
-        "= 55 il, 11 ilçe, 165 okul, 1. bina, 2. kat, 15. salon); kod bilinmiyorsa düz yazı da olur. Ankamon bunu kendisi " +
+      location: "Cihazın tesiste durduğu yer. Tesis Envanteri kodu il.ilçe.tesis.bina.kat.salon ile yazılır (ör. 55.11.165.1.2.15 " +
+        "= 55 il, 11 ilçe, 165 tesis, 1. bina, 2. kat, 15. salon); kod bilinmiyorsa düz yazı da olur. Ankamon bunu kendisi " +
         "bulamaz: Cihaz ayrıntıları penceresinde elle girilir. Akıllı tahtada Varlıklar ve Akıllı Tahtalar aynı değeri gösterir."
     },
 
@@ -141,8 +141,8 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
         "kurulu değil ya da cihaz kapalı).",
       seen: "Cihazın en son görüldüğü an (ağ taraması, SSH ya da log ile).",
       log: "Cihazın Ankamon'a en son log (olay kaydı) gönderdiği an. Cihaz sistem loglarını ağ üzerinden Ankamon'a yollar.",
-      location: "Cihazın okulda durduğu yer. Tesis Envanteri kodu il.ilçe.tesis.bina.kat.salon ile yazılır (ör. 55.11.165.1.2.15 " +
-        "= 55 il, 11 ilçe, 165 okul, 1. bina, 2. kat, 15. salon); kod bilinmiyorsa düz yazı da olur. Ankamon bunu kendisi " +
+      location: "Cihazın tesiste durduğu yer. Tesis Envanteri kodu il.ilçe.tesis.bina.kat.salon ile yazılır (ör. 55.11.165.1.2.15 " +
+        "= 55 il, 11 ilçe, 165 tesis, 1. bina, 2. kat, 15. salon); kod bilinmiyorsa düz yazı da olur. Ankamon bunu kendisi " +
         "bulamaz: Cihaz ayrıntıları penceresinde elle girilir. Akıllı tahtada Varlıklar ve Akıllı Tahtalar aynı değeri gösterir."
     },
 
