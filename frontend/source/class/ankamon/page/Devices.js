@@ -607,7 +607,8 @@ qx.Class.define("ankamon.page.Devices", {
     __updateNote() {
       const shown = this.__shownDevices || [];
       const online = shown.filter(b => !!(b.alive ?? b.online)).length;
-      const counts = shown.length ? `${shown.length} cihaz, ${online} çevrim içi, ${shown.length - online} çevrim dışı.` : "";
+      // Süzgeç bütün satırları gizlese de "0 cihaz…" yazılır; yalnız grupta/listede hiç varlık yokken sayı yazılmaz.
+      const counts = (this.__rows || []).length ? `${shown.length} cihaz, ${online} çevrim içi, ${shown.length - online} çevrim dışı.` : "";
       const note = [counts, this.__extraNote || ""].filter(Boolean).join(" ");
       this.__note.setValue(note);
       // Boş not yer kaplamasın: tablo pencerenin altına kadar uzansın (kullanıcı isteği).
