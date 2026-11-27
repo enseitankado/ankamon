@@ -80,7 +80,7 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
      * yığması (stack: true) çubukların PİKSEL çakışmasına bakar: uzaklaşınca kısa oturumlar üst üste biniyor, satırlar 29 px'ten
      * 116 px'e büyüyordu; satır yüksekliği yalnız görünen çubuklara göre de hesaplanıyordu. Bunun yerine şeritler GERÇEK zaman
      * çakışmasından, bütün veri üzerinden bir kez atanır (item.subgroup "l<n>", stack: false + stackSubgroups) ve her satırın
-     * etiketine en çok şerit sayısına göre sabit en az yükseklik verilir (vis group.style → .vis-label) — yakınlaştırma ve
+     * etiketine en çok şerit sayısına göre sabit en az yükseklik verilir (vis group.style → --tm-row-min → .vis-inner) — yakınlaştırma ve
      * görünen aralık satır yüksekliğini değiştirmez. Arka plan öğeleri (cihaz kapalı) şeritsiz, bütün satırı kaplar.
      * @param groups {Array} {id, content} — style eklenir  @param items {Array} {group, start, end?, type?} — subgroup eklenir
      */
@@ -111,8 +111,14 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
         });
         lanesOf.set(group, ends.length);
       });
+      // En az yükseklik .vis-label'ın KENDİSİNE değil iç kutusuna (.vis-inner) verilir (bkz. CSS --tm-row-min): vis satır
+      // yüksekliğini dom.inner.clientHeight ile çubukların yüksekliğinden hesaplar ve aynı değeri hem etikete hem çubuk
+      // satırına (.vis-group) satır içi height olarak yazar (Group._didResize/_applyGroupHeight). Etiketteki min-height
+      // bu hesaba girmiyordu: çubukları alçak satırda etiket min-height'a büyüyor, sağdaki satır büyümüyordu — her satır
+      // birkaç piksel kayıyor, aşağı inildikçe bilgisayar adları kendi satırlarından uzaklaşıyordu (kullanıcı isteği
+      // 2026-11-27). İç kutuya verilen en az yükseklik ölçüme girer, iki taraf hep aynı yüksekliği alır.
       groups.forEach(g => {
-        g.style = `min-height: ${T.ROW_PX + (Math.max(1, lanesOf.get(g.id) || 1) - 1) * T.LANE_PX}px`;
+        g.style = `--tm-row-min: ${T.ROW_PX + (Math.max(1, lanesOf.get(g.id) || 1) - 1) * T.LANE_PX}px`;
       });
     },
 
@@ -149,7 +155,7 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       .vis-item { border-radius: 3px; border-width: 1px; font-size: 11px; }
       .vis-item.vis-selected { box-shadow: 0 0 0 2px #1a73e8; }
       .vis-item .vis-item-content { padding: 1px 4px; }
-      .vis-labelset .vis-label .vis-inner { padding: 4px 8px; }
+      .vis-labelset .vis-label .vis-inner { padding: 4px 8px; box-sizing: border-box; min-height: var(--tm-row-min, 0px); }
       .tm-group-header { position: absolute; top: 0; left: 0; z-index: 2; box-sizing: border-box;
         align-items: flex-end; padding: 0 8px 4px; font-weight: bold; overflow: hidden; white-space: nowrap; }
       .vis-item.tm-s-ok, .tm-legend.tm-s-ok { background: #ceead6; border-color: #34a853; color: #0d652d; }
