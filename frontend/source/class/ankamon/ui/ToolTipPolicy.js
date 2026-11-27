@@ -174,7 +174,10 @@ qx.Class.define("ankamon.ui.ToolTipPolicy", {
       let html = text;
       if (!rich) {
         if (text.length <= this.LINE_CHARS && text.indexOf("\n") < 0) {
-          return { html: text, rich: false, wrapped: false };
+          // Kısa düz metin de kaçışlanıp rich verilir: qx Label kipi ilk çizimden sonra değişemez; paylaşılan
+          // "title" ipucunda kısa → uzun geçişi "The label mode cannot be modified after initial creation"
+          // atıyordu (kullanıcı isteği 2026-11-27).
+          return { html: this.escapeText(text), rich: true, wrapped: false };
         }
         html = this.escapeText(text).replace(/\r?\n/g, "<br>");
       } else if (text.indexOf("\n") >= 0 && !/<(br|div|p|li|tr|table|pre)\b/i.test(text)) {
