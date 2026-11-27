@@ -101,6 +101,19 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       this.__editBtn.setEnabled(has);
       this.__delBtn.setEnabled(has);
     });
+    // Çift tıklama = Düzenle; sağ tık = Düzenle / Sil / Yeni kural (kullanıcı isteği 2026-11-27). Sağ menü önce
+    // imleç altındaki satırı seçer (UserSchedules.__runMenu kalıbı), sonra düğmelerle aynı işlevleri çağırır.
+    this.__ruleTable.addListener("cellDbltap", e => {
+      if (!canEdit || e.getRow() === null || e.getRow() === undefined) {
+        return;
+      }
+      this.__ruleTable.getSelectionModel().setSelectionInterval(e.getRow(), e.getRow());
+      const rule = this.__selectedRule();
+      if (rule) {
+        this.__edit(rule);
+      }
+    });
+    this.__ruleTable.addListener("cellContextmenu", e => this.__ruleMenu(e.getRow(), canEdit));
     rulesBox.add(this.__ruleTable, { flex: 1 });
 
     const msgBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(6)).set({ paddingTop: 6 });
@@ -116,6 +129,7 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     this.__msgTable = page._createTable([
       { id: "time", label: "Zaman", width: 150 },
       { id: "rule", label: "Kural", width: 160 },
+      { id: "device", label: "Cihaz", width: 160 },
       { id: "title", label: "Başlık", width: 240 },
       { id: "body", label: "Metin" },
       { id: "status", label: "Durum", width: 150 }
@@ -241,6 +255,14 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       return names.slice().sort((a, b) => a.localeCompare(b, "tr")).join("\n");
     },
 
+    /** Bildirimin gönderildiği cihaz: takma adı; cihaza bağlı olmayan (özet, deneme) bildirimde "—". */
+    __messageDevice(m) {
+      if (m.device_id === null || m.device_id === undefined) {
+        return "—";
+      }
+      return m.device_name || "(silinmiş cihaz)";
+    },
+
     __render() {
       const N = ankamon.ui.anomaly.Notifications;
       const F = ankamon.util.Format;
@@ -250,7 +272,7 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
         N.MODES[r.mode][0], N.intervalText(r.mode, r.interval_minutes), r.max_per_hour, r.enabled ? "Açık" : "Kapalı"
       ]));
       this.__msgTable.getTableModel().setData(d.messages.map(m => [
-        m.id, F.dateTime(m.sent_at * 1000), m.rule_name, m.title, m.body.replace(/\n/g, " · "),
+        m.id, F.dateTime(m.sent_at * 1000), m.rule_name, this.__messageDevice(m), m.title, m.body.replace(/\n/g, " · "),
         m.status === "ok" ? "Gönderildi" : "Hata: " + (m.error || "")
       ]));
       this.__showStrength();
@@ -326,6 +348,33 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       }
       const id = this.__ruleTable.getTableModel().getValue(0, sm.getSelectedRanges()[0].minIndex);
       return this.__data.rules.find(r => r.id === id) || null;
+    },
+
+    /** Kurallar satırı sağ menüsü: sağ tıklanan satır seçilir; boş alanda yalnız "Yeni kural". */
+    __ruleMenu(row, canEdit) {
+      const table = this.__ruleTable;
+      const old = table.getContextMenu();
+      if (old) {
+        qx.event.Timer.once(() => old.destroy(), null, 0);
+      }
+      const hasRow = row !== null && row !== undefined && row >= 0 && row < table.getTableModel().getRowCount();
+      if (hasRow) {
+        table.getSelectionModel().setSelectionInterval(row, row);
+      }
+      const rule = hasRow ? this.__selectedRule() : null;
+      const menu = new qx.ui.menu.Menu();
+      const item = (label, fn, enabled) => {
+        const b = new qx.ui.menu.Button(label).set({ enabled });
+        b.addListener("execute", fn);
+        menu.add(b);
+      };
+      if (rule) {
+        item("Düzenle", () => this.__edit(rule), canEdit);
+        item("Sil", () => this.__deleteRule(rule), canEdit);
+        menu.addSeparator();
+      }
+      item("Yeni kural", () => this.__edit(null), canEdit);
+      table.setContextMenu(menu);
     },
 
     __edit(rule) {

@@ -69,9 +69,13 @@ final class NtfyApi
             'rules' => $rules,
             'intervals' => self::INTERVALS,
             'kinds' => AnomaliesApi::kinds(),
+            // Bildirimin cihazı (Cihaz sütunu, kullanıcı isteği 2026-11-27): takma ad, yoksa bilgisayar adı / IP. Özet ve
+            // deneme bildiriminde device_id boştur. Kısıtlı kullanıcıda ntfy_messages ve devices RLS ile süzülür.
             'messages' => Db::all(
-                "SELECT id, extract(epoch FROM sent_at)::bigint AS sent_at, rule_name, topic, title, body, status, error
-                 FROM ntfy_messages ORDER BY sent_at DESC, id DESC LIMIT 1000"
+                "SELECT m.id, extract(epoch FROM m.sent_at)::bigint AS sent_at, m.rule_name, m.topic, m.title, m.body, m.status, m.error,
+                        m.device_id, COALESCE(NULLIF(d.label, ''), NULLIF(d.hostname, ''), host(d.ip), d.mac::text) AS device_name
+                 FROM ntfy_messages m LEFT JOIN devices d ON d.id = m.device_id
+                 ORDER BY m.sent_at DESC, m.id DESC LIMIT 1000"
             ),
         ];
     }
