@@ -64,7 +64,14 @@ function ankamon_routes(): array
 {
     $routes = require dirname(__DIR__) . '/config/routes.php';
     foreach (glob(EXT_DIR . '/*/backend/routes.php') ?: [] as $file) {
-        $routes = array_merge($routes, require $file);
+        // Rota hangi eklentinin: Router pasif eklentinin rotasını 403 ile reddeder (kullanıcı isteği 2026-11-27 — her eklenti
+        // bunu kendisi denetlemek zorunda kalmasın). Satırın 5. öğesi seçenekler: ['pasifken' => true] = eklenti kapalıyken de
+        // çalışır (yalnız 'admin' rotası olabilir; ör. veri yedeği/dışa aktarma — bkz. scripts/ankamon-rota-yetki-denetimi.py).
+        $name = basename(dirname($file, 2));
+        foreach ((array) require $file as $row) {
+            $row[4] = (is_array($row[4] ?? null) ? $row[4] : []) + ['ext' => $name];
+            $routes[] = $row;
+        }
     }
     return $routes;
 }

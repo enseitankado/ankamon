@@ -142,6 +142,20 @@ final class AssetGroupScope
         }
     }
 
+    /**
+     * İşleyici yardımcısı (kullanıcı isteği 2026-11-27): gövdede/sorguda guard()'ın tanımadığı adla (ör. "ids", "kaynak")
+     * cihaz kimliği alan ve onunla veritabanı DIŞINDA iş yapan (SSH, dosya, worker'a kuyruk) uç bunu çağırır. Kısıtsızda etkisiz.
+     * @param iterable<mixed> $ids devices.id değerleri (sayı olmayanlar atlanır)
+     */
+    public static function requireDevices(iterable $ids, int $level = self::MANAGE): void
+    {
+        foreach ($ids as $raw) {
+            if (is_numeric($raw)) {
+                self::requireDevice((int) $raw, $level);
+            }
+        }
+    }
+
     public static function requireNetDevice(int $id, int $level = self::READ): void
     {
         if (!self::allowsNetDevice($id, $level)) {
@@ -178,6 +192,18 @@ final class AssetGroupScope
         } elseif ($id !== null && str_starts_with($pattern, '/api/metrics/{id}')) {
             self::requireDevice($id);
         }
+        $network = str_starts_with($pattern, '/api/network');
+        // Sorgu dizgisindeki cihaz kimlikleri (kullanıcı isteği 2026-11-27 — önceden kör noktaydı): ?device_id=, ?device_ids=1,2 ve
+        // eski adları; GET'te Okuma, diğerlerinde Yönetme. Veritabanı okumaları RLS ile zaten süzülür, ama sorgudaki kimliği
+        // SSH/dosya gibi veritabanı dışı işe kullanan uç da korunsun.
+        foreach (['device_id', 'device_ids', 'board_id', 'board_ids'] as $key) {
+            foreach (preg_split('/\s*,\s*/', (string) $request->query($key, ''), -1, PREG_SPLIT_NO_EMPTY) as $raw) {
+                if (ctype_digit($raw)) {
+                    $network ? self::requireNetDevice((int) $raw, $get ? self::READ : self::MANAGE)
+                        : self::requireDevice((int) $raw, $get ? self::READ : self::MANAGE);
+                }
+            }
+        }
         if ($get) {
             return;
         }
@@ -187,12 +213,16 @@ final class AssetGroupScope
         if (($request->input('target_mode') ?? null) === 'all_online') {
             throw ApiError::forbidden('Varlık erişiminiz gruplarla sınırlı: "tüm çevrim içi cihazlar" hedefi kullanılamaz, cihazları seçin.');
         }
-        $network = str_starts_with($pattern, '/api/network');
         $level = $network && in_array($request->method, ['PUT', 'PATCH', 'DELETE'], true) ? self::MODIFY : self::MANAGE;
-        $ids = $request->input('device_ids');
-        $ids = is_array($ids) ? $ids : [];
-        if (is_numeric($request->input('device_id'))) {
-            $ids[] = $request->input('device_id');
+        // board_ids / board_id: eski adlar (JobsApi::create hâlâ kabul eder) — kapsam onlarda da sorulur (kullanıcı isteği
+        // 2026-11-27). Başka adla (ör. "ids" — uca göre anlamı değişir) cihaz alan ve veritabanı DIŞINDA iş yapan işleyici
+        // requireDevices()'ı kendisi çağırmalıdır; veritabanı yazmaları RLS ile zaten süzülür.
+        $ids = array_merge(...array_map(static fn($v) => is_array($v) ? array_values($v) : [],
+            [$request->input('device_ids'), $request->input('board_ids')]));
+        foreach (['device_id', 'board_id'] as $key) {
+            if (is_numeric($request->input($key))) {
+                $ids[] = $request->input($key);
+            }
         }
         foreach ($ids as $raw) {
             if (!is_numeric($raw)) {
@@ -204,21 +234,50 @@ final class AssetGroupScope
 
     /**
      * nginx yetki uçlarında asıl isteğin adresi (nginx: fastcgi_param HTTP_X_ORIGINAL_URI $request_uri) — ekran, ses,
-     * görev yöneticisi, sohbet ve başarım akışları cihaz kimliğini yolda taşır: /screen/ws/[tür/]<id>, /cast/ws/perf/<id>.
+     * görev yöneticisi, sohbet ve başarım akışları cihaz kimliğini yolda taşır: /screen/ws/[tür/]<id>, /cast/ws/perf/<id>;
+     * dosya yöneticisi bağlama: /filemanager-mount/mount/<id> (kullanıcı isteği 2026-11-27: önceden denetlenmiyordu —
+     * kısıtlı kullanıcı kapsam dışı cihazın dosya sistemini bağlayabiliyordu).
+     * $request_uri ham adrestir; nginx ise konumu ve rewrite'ı yüzde kodu çözülmüş, // ve ./.. ayıklanmış yolla eşler —
+     * aynı normalleştirme burada da yapılır (yoksa /filemanager-mount//mount/<id> denetimsiz geçerdi).
      */
     public static function deviceFromProxiedUri(?string $uri = null): ?int
     {
-        $uri ??= (string) ($_SERVER['HTTP_X_ORIGINAL_URI'] ?? '');
-        $path = (string) parse_url($uri, PHP_URL_PATH);
-        return preg_match('#^/(?:screen|cast)/ws/(?:[a-z]+/)?(\d+)(?:/|$)#', $path, $m) === 1 ? (int) $m[1] : null;
+        $path = self::normalizedProxiedPath($uri);
+        return preg_match('#^/(?:(?:screen|cast)/ws/(?:[a-z]+/)?|filemanager-mount/mount/)(\d+)(?:/|$)#', $path, $m) === 1
+            ? (int) $m[1] : null;
     }
 
-    /** nginx yetki ucu: adresteki cihaz bu düzeyde kapsamda değilse reddeder (adreste cihaz yoksa geçer). */
+    /** nginx'in konum eşlemesindeki gibi: yüzde kodu çözülmüş, ardışık / tekleşmiş, . ve .. bölümleri ayıklanmış yol. */
+    private static function normalizedProxiedPath(?string $uri): string
+    {
+        $uri ??= (string) ($_SERVER['HTTP_X_ORIGINAL_URI'] ?? '');
+        $parts = [];
+        foreach (explode('/', rawurldecode((string) parse_url($uri, PHP_URL_PATH))) as $part) {
+            if ($part === '' || $part === '.') {
+                continue;
+            }
+            if ($part === '..') {
+                array_pop($parts);
+                continue;
+            }
+            $parts[] = $part;
+        }
+        return '/' . implode('/', $parts);
+    }
+
+    /**
+     * nginx yetki ucu: adresteki cihaz bu düzeyde kapsamda değilse reddeder. Adreste cihaz yoksa geçer; ancak kısıtlı
+     * kullanıcıda cihaz taşıması gereken bir yol (/screen/ws/…, /cast/ws/…, /filemanager-mount/…) cihazsız ya da tanınmayan
+     * biçimdeyse reddedilir (kullanıcı isteği 2026-11-27 — tanınmayan biçim denetimsiz geçmesin).
+     */
     public static function guardProxiedUri(int $level): void
     {
         $id = self::deviceFromProxiedUri();
         if ($id !== null) {
             self::requireDevice($id, $level);
+        } elseif (self::$sets !== null
+            && preg_match('#^/(?:(?:screen|cast)/ws|filemanager-mount)(?:/|$)#', self::normalizedProxiedPath(null)) === 1) {
+            throw ApiError::forbidden('Varlık erişiminiz gruplarla sınırlı: bu adreste cihaz tanınamadı.');
         }
     }
 

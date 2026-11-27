@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 Özgür Koca <ozgurkoca@gmail.com>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Rota erişim düzeyi denetimi (kullanıcı isteği 2026-11-27): her rota geçerli bir erişim düzeyi taşır; 'public' / 'user' /
+# 'locked' rotalar gerekçesiyle izin listesindedir (scripts/ankamon-rota-yetki-denetimi.py). Yerelde aynı denetimi
+# scripts/git-hooks/pre-commit yapar. Dinamik eşi (çalışan backend gerekir): scripts/ankamon-rota-yetki-yoklama.py.
+name: rota-yetki-denetimi
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rota-yetki:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rota erişim düzeyleri ve izin listesi
+        run: python3 scripts/ankamon-rota-yetki-denetimi.py --eklentiler-kati

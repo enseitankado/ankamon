@@ -35,7 +35,8 @@ namespace Ankamon\Core;
  *
  * Yol satırı: [METOD, '/api/devices/{id}', [Sınıf::class, 'metot'], erişim]
  * Erişim: 'public' | 'user' (oturum yeter) | 'locked' (oturum yeter, kilitliyken de — yalnız kilit/çıkış uçları) | 'admin' |
- * bir özellik anahtarı (ör. 'logs').
+ * bir özellik anahtarı (ör. 'logs'). İsteğe bağlı 5. öğe seçenekler: ['ext' => ad] (index.php eklenti rotalarına koyar),
+ * ['pasifken' => true] (eklenti kapalıyken de çalışan yönetici rotası).
  */
 final class Router
 {
@@ -50,7 +51,8 @@ final class Router
         // Eski uç adları (terim geçişi 2026-11-12): /api/boards…, /api/board-… → /api/devices…, /api/device-… — eklentiler
         // ve açık kalmış eski sekmeler bozulmasın.
         $path = (string) preg_replace('#^/api/board(?=s?(/|-|$))#', '/api/device', $request->path);
-        foreach ($this->routes as [$method, $pattern, $handler, $access]) {
+        foreach ($this->routes as $route) {
+            [$method, $pattern, $handler, $access] = $route;
             $regex = '#^' . preg_replace('#\{(\w+)\}#', '(?P<$1>\d+)', $pattern) . '$#';
             if (!preg_match($regex, $path, $matches)) {
                 continue;
@@ -61,6 +63,12 @@ final class Router
             }
             $request->args = array_filter($matches, 'is_string', ARRAY_FILTER_USE_KEY);
             $user = $this->authorize($request, $access);
+            // Pasif eklentinin rotası (kullanıcı isteği 2026-11-27): eklenti kapalıyken uçları da kapalı — her eklentinin kendi
+            // denetimine bırakılmaz. 'pasifken' => true işaretli rota (veri yedeği/dışa aktarma gibi yönetici uçları) hariç.
+            $opts = is_array($route[4] ?? null) ? $route[4] : [];
+            if (isset($opts['ext']) && empty($opts['pasifken']) && !Extensions::active((string) $opts['ext'])) {
+                throw ApiError::forbidden('Bu eklenti devre dışı (Ayarlar ▸ Eklentiler).');
+            }
             // Varlık grubu yetkileri: kısıtlı kullanıcının isteği kapsamlı veritabanı rolüyle sürer (bkz. AssetGroupScope).
             AssetGroupScope::apply($user);
             AssetGroupScope::guard($request, $pattern);

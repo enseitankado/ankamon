@@ -8,5 +8,10 @@
 # Kurulum (depo kökünde, bir kez; pre-push ile birlikte): git config core.hooksPath scripts/git-hooks
 files=$(git diff --cached --name-only --diff-filter=AM)
 [ -z "$files" ] && exit 0
+# Rota erişim düzeyi güvencesi (kullanıcı isteği 2026-11-27): yeni rota = geçerli erişim düzeyi; 'public'/'user'/'locked'
+# rotalar gerekçesiyle izin listesinde (bkz. scripts/ankamon-rota-yetki-denetimi.py). Hızlıdır; rota/yetki dosyası değiştiyse.
+if echo "$files" | grep -qE '(^|/)(routes\.php|features\.php|action\.json|rota-yetki-izinleri\.json)$|^backend/src/Api/|^scripts/ankamon-rota-yetki-'; then
+  python3 "$(git rev-parse --show-toplevel)/scripts/ankamon-rota-yetki-denetimi.py" || exit 1
+fi
 # shellcheck disable=SC2086 # dosya adlarında boşluk yok (depo kuralı)
 exec python3 "$(git rev-parse --show-toplevel)/scripts/ankamon-lisans-basligi.py" --denetle $files

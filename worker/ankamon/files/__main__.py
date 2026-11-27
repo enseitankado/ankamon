@@ -63,6 +63,7 @@ import tornado.iostream
 import tornado.web
 
 from .. import activity, db
+from ..asset_scope_access import MANAGE, scope_denied_device_ids
 from ..executor import home_restore
 from ..executor.jobs import _device_access
 from . import bulk, copy, remote
@@ -73,8 +74,12 @@ log = logging.getLogger("ankamon.files")
 PORT = int(os.environ.get("FILES_PORT", "8895"))
 
 
-def _access(device_id: int) -> dict:
+def _access(device_id: int, username: str) -> dict:
     with db.connect() as conn:
+        # Varlık grubu kapsamı (kullanıcı isteği 2026-11-27): nginx yalnız "filemanager" atomunu denetler, cihaz gövdede
+        # geldiğinden kapsam burada — kısıtlı kullanıcı yetkisi olmayan cihazın dosyalarına dokunamaz (bkz. asset_scope_access).
+        if scope_denied_device_ids(conn, username, [device_id], MANAGE):
+            raise RemoteError("Bu cihaz yetki verilen varlık gruplarınızın dışında ya da cihazda \"Yönetme\" yetkiniz yok.")
         device = conn.execute(
             "SELECT id, host(ip) AS ip, coalesce(nullif(label, ''), hostname, host(ip)) AS name"
             " FROM devices WHERE id = %s", (device_id,),
@@ -126,7 +131,7 @@ class DeviceFilesRequestHandler(tornado.web.RequestHandler):
             device_id = int(value)
         except (TypeError, ValueError):
             raise RemoteError("Geçersiz cihaz.")
-        return await asyncio.to_thread(_access, device_id)
+        return await asyncio.to_thread(_access, device_id, self.user)
 
     def write_error(self, status_code, **kwargs):
         self.write({"error": "İzin verilmedi." if status_code == 403 else "Sunucu hatası."})
@@ -234,14 +239,14 @@ def _device_ids(data: dict) -> list[int]:
         raise RemoteError("Geçersiz cihaz.")
 
 
-async def _accesses(ids: list[int]) -> list[dict]:
-    return [await asyncio.to_thread(_access, i) for i in ids]
+async def _accesses(ids: list[int], username: str) -> list[dict]:
+    return [await asyncio.to_thread(_access, i, username) for i in ids]
 
 
 class BulkUsersHandler(DeviceFilesRequestHandler):
     async def post(self):
         async def work():
-            devices = await _accesses(_device_ids(self.device_request_json()))
+            devices = await _accesses(_device_ids(self.device_request_json()), self.user)
             sem = asyncio.Semaphore(bulk.parallel_limit())
 
             async def one(b):
@@ -361,7 +366,7 @@ class BulkDistributeHandler(DeviceFilesRequestHandler):
     async def post(self):
         async def work():
             data = self.device_request_json()
-            devices = await _accesses(_device_ids(data))
+            devices = await _accesses(_device_ids(data), self.user)
             users = bulk.check_selection(data.get("users"))
             location = bulk.check_location(data.get("location"))
             prepared = await asyncio.to_thread(bulk.prepare_distribute, self.user, str(data.get("token") or ""))
@@ -375,7 +380,7 @@ class BulkCollectHandler(DeviceFilesRequestHandler):
     async def post(self):
         async def work():
             data = self.device_request_json()
-            devices = await _accesses(_device_ids(data))
+            devices = await _accesses(_device_ids(data), self.user)
             users = bulk.check_selection(data.get("users"))
             location = bulk.check_location(data.get("location"))
             patterns = data.get("patterns") or []

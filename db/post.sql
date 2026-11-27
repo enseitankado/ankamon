@@ -29,3 +29,8 @@ SELECT add_retention_policy('logs', make_interval(days => :log_days));
 
 -- Varlık grubu yetkileri (göç 063): yeni eklenen çekirdek/eklenti tablolarına da kapsam ilkeleri/gölge görünümleri.
 SELECT ankamon_scope_sync();
+-- Derinlemesine savunma (kullanıcı isteği 2026-11-27): varlık erişimi gruplarla sınırlı kullanıcının veritabanı rolü kendi
+-- (ve başkasının) grup yetkilerini hiçbir kod yolundan yazamasın — yalnız yönetici (Kullanıcılar ▸ Hesaplar) yazar. Cihaz
+-- sütunu olmayan diğer tablolar (users, settings, sessions …) uygulama yolları gerektirdiğinden kapsamlı role açık kalır;
+-- onları rota erişim düzeyleri korur (bkz. scripts/ankamon-rota-yetki-denetimi.py).
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON user_asset_group_grants FROM ankamon_scoped;

@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\DevicePing;
 use Ankamon\Core\Request;
@@ -195,8 +196,14 @@ final class NetworkApi
      * cihazlar; en çok kullanılan önce) — düzenleme pencerelerindeki hazır değer listesi. prefix: Ayarlar ▸ Kuruluş'taki
      * il.ilçe.tesis kodlarından kodun öneki ("55.11.165."; kodlar eksikse boş).
      */
-    public function locations(): array
+    public function locations(Request $request, array $user): array
     {
+        // Rota 'user' düzeyinde (Cihaz ayrıntıları hem Varlıklar'dan hem Akıllı Tahtalar'dan, Envanter kartından da açılır);
+        // konum adları cihaz bilgisidir: bu ekranlardan birine yetkisi olmayan kullanıcıya verilmez (kullanıcı isteği
+        // 2026-11-27, en az yetki — arayüz ret alınca boş listeyle sürer, bkz. ui.network.PhysicalLocation.load).
+        if (!Auth::can($user, 'network') && !Auth::can($user, 'devices') && !Auth::can($user, 'envanter')) {
+            throw ApiError::forbidden();
+        }
         $rows = Db::all(
             "SELECT location AS value, count(*) AS count FROM (
                  SELECT location FROM net_devices WHERE location <> ''
