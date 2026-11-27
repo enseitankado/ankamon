@@ -505,7 +505,8 @@ qx.Class.define("ankamon.ui.sessions.Users", {
       if (byDevice) {
         items.push(...this.__offItems(new Set(groups.keys())));
       }
-      this.__timeline.setData([...groups.entries()].map(([id, content]) => ({ id, content: esc(content) })), items);
+      // Cihaz görünümünde her satır tek şerit: web terminal çubuğu ve 📷 oturum çubuğunun üstüne biner (bkz. Timeline.assignLanes).
+      this.__timeline.setData([...groups.entries()].map(([id, content]) => ({ id, content: esc(content) })), items, byDevice);
       // Satır adları sütununun başlığı: cihaz satırlarında kayıtlı cihazlar dışında, log gönderen ama
       // cihaz olarak eklenmemiş makineler (bilgisayar adıyla) de bulunabildiğinden "Bilgisayar".
       this.__timeline.setGroupHeader(byDevice ? "Bilgisayar" : "Kullanıcı");

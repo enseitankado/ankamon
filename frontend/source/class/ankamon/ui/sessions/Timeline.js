@@ -82,12 +82,28 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
      * çakışmasından, bütün veri üzerinden bir kez atanır (item.subgroup "l<n>", stack: false + stackSubgroups) ve her satırın
      * etiketine en çok şerit sayısına göre sabit en az yükseklik verilir (vis group.style → --tm-row-min → .vis-inner) — yakınlaştırma ve
      * görünen aralık satır yüksekliğini değiştirmez. Arka plan öğeleri (cihaz kapalı) şeritsiz, bütün satırı kaplar.
+     *
+     * Satırlar 2–3 şerit yüksekliğe çıkıyordu (kullanıcı isteği 2026-11-27, "bazı satırlar çift bazıları 3 satır"): süresiz ekran
+     * görüntüsü simgesi (type "box", 📷) oturum çubuğunun içine düştüğünden çakışma sayılıp ayrı şeride iniyordu; cihaz görünümünde
+     * de web terminal oturumu aynı cihazın açık oturumuyla çakışıp şerit açıyordu (cihaz oturumları kendi aralarında çakışmaz).
+     * Artık 📷 hiç şerit açmaz (hep ilk şeritte, çubuğun üstünde çizilir — CSS z-index); singleLane (cihaz görünümü) verilirse
+     * bütün öğeler tek şerittedir, web terminal çubuğu oturum çubuğunun üstüne biner. Kullanıcı görünümünde aynı kişinin aynı anda
+     * birden çok cihazdaki oturumu gerçek eşzamanlılıktır; orada şeritler kalır.
      * @param groups {Array} {id, content} — style eklenir  @param items {Array} {group, start, end?, type?} — subgroup eklenir
+     * @param singleLane {Boolean?} her satır tek şerit (cihaz görünümü)
      */
-    assignLanes(groups, items) {
+    assignLanes(groups, items, singleLane) {
       const T = ankamon.ui.sessions.Timeline;
       const byGroup = new Map();
-      items.filter(i => i.type !== "background").forEach(i => {
+      const laned = i => i.type !== "background" && i.type !== "box";
+      items.filter(i => !laned(i) && i.type !== "background").forEach(i => {
+        i.subgroup = "l0";
+      });
+      items.filter(laned).forEach(i => {
+        if (singleLane) {
+          i.subgroup = "l0";
+          return;
+        }
         if (!byGroup.has(i.group)) {
           byGroup.set(i.group, []);
         }
@@ -164,6 +180,7 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       .vis-item.tm-s-offline, .tm-legend.tm-s-offline { background: #fad2cf; border-color: #d93025; color: #a50e0e; }
       .vis-item.tm-s-superseded, .tm-legend.tm-s-superseded { background: #feefc3; border-color: #f29900; color: #8a4d00; }
       .vis-item.tm-s-web, .tm-legend.tm-s-web { background: #e8eaed; border-color: #80868b; color: #3c4043; }
+      .vis-item.vis-range.tm-s-web { z-index: 2; }
       .vis-item.vis-background.tm-off { background: repeating-linear-gradient(135deg,
         rgba(95,99,104,.16) 0 6px, rgba(95,99,104,.08) 6px 12px); }
       .tm-legend.tm-off { background: rgba(95,99,104,.22); border-color: #9aa0a6; }
@@ -290,10 +307,10 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
      * silinir — kullanıcının yakınlaştırdığı aralık ve kaydırma konumu korunur.
      * @param groups {Array} [{id, content, title?}]  @param items {Array} vis öğeleri
      */
-    setData(groups, items) {
-      ankamon.ui.sessions.Timeline.assignLanes(groups, items);
+    setData(groups, items, singleLane) {
+      ankamon.ui.sessions.Timeline.assignLanes(groups, items, singleLane);
       if (!this.__timeline) {
-        this.__pending = { groups, items };
+        this.__pending = { groups, items, singleLane };
         return;
       }
       this.__sync(this.__groups, groups);
@@ -419,7 +436,7 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       // "changed" çizim bitmeden gelir (panel konumları henüz yazılmamış): ölçüm bir tur sonra.
       this.__timeline.on("changed", () => qx.event.Timer.once(this.__placeHeader, this, 0));
       if (this.__pending) {
-        this.setData(this.__pending.groups, this.__pending.items);
+        this.setData(this.__pending.groups, this.__pending.items, this.__pending.singleLane);
         this.__pending = null;
       }
     }
