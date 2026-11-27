@@ -215,7 +215,10 @@ qx.Class.define("ankamon.page.Settings", {
      * mDNS hatırlatması (istemciler https://<ad>.local ile ulaşır — Avahi). "Adı değiştir" ayrı kaydedilir (sayfanın Kaydet'i
      * değil): ad değişince etkilenen istemci özellikleri onay penceresinde somut adlarla sayılır (__confirmHostname), onaylanırsa
      * POST /settings/hostname → root netif-ops → host yardımcısı ankamon-hostctl (install.sh). Yardımcı kurulu değilse alan
-     * salt okunur ve install.sh --update hatırlatılır.
+     * salt okunur ve güncelleme hatırlatılır (sunucuda `sudo ./install.sh --update` yardımcıyı kurar).
+     * Görünen metinler sade (kullanıcı isteği 2026-11-27: son kullanıcıya teknik ayrıntı — Avahi/mDNS, hostctl, TLS SAN,
+     * rsyslog dosya yolu — gösterilmez; ayrıntılar bu yorumlarda). Ad kuralı RFC 1123 etiketi: [a-z0-9-], ≤63, tireyle
+     * başlayıp bitmez (backend SettingsApi aynı kuralı denetler).
      */
     __addHostnameSection(target, settings) {
       const info = settings.server_hostname || { hostname: "", changeable: false };
@@ -228,7 +231,7 @@ qx.Class.define("ankamon.page.Settings", {
       const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
       row.add(new qx.ui.basic.Label("Bilgisayar adı"));
       const field = new qx.ui.form.TextField(info.hostname).set({ width: 260, maxLength: 63, enabled: !!info.changeable,
-        placeholder: "ör. tesis-sunucu" });
+        placeholder: "ör. ankamon-sunucu" });
       row.add(field);
       const apply = new qx.ui.form.Button("Adı değiştir").set({ enabled: false, allowGrowY: false });
       row.add(apply);
@@ -241,13 +244,14 @@ qx.Class.define("ankamon.page.Settings", {
         const ok = valid(name);
         apply.setEnabled(!!info.changeable && ok && name !== current);
         if (!ok && name) {
-          example.setValue("<span style='color:#c5221f'>Geçersiz ad: yalnız küçük harf (a-z), rakam ve tire; en çok 63 karakter; " +
-            "tire ile başlayıp bitemez (Türkçe karakter ve boşluk olmaz).</span>");
+          example.setValue("<span style='color:#c5221f'>Bu ad kullanılamaz. Yalnız küçük harf, rakam ve kısa çizgi (-) " +
+            "kullanın; Türkçe harf (ç, ğ, ı, ö, ş, ü) ve boşluk olmaz. Ad kısa çizgiyle başlayamaz ve bitemez.</span>");
           return;
         }
         const shown = ok ? name : current;
-        example.setValue(`İstemciler sunucuya ağda <b>${esc(shown)}.local</b> adıyla ulaşır (Avahi / mDNS), örneğin ` +
-          `<b>${esc(urlOf(shown))}</b>` + (ok && name !== current ? ` — şu an: ${esc(urlOf(current))}` : "") + ".");
+        // <ad>.local: Avahi/mDNS ile yerel ağda duyurulan ad (teknik ayrıntı metinde gösterilmez).
+        example.setValue(`Panelin adresi: <b>${esc(urlOf(shown))}</b>` +
+          (ok && name !== current ? ` (şu an: ${esc(urlOf(current))})` : ""));
       };
       field.addListener("input", update);
       update();
@@ -262,19 +266,20 @@ qx.Class.define("ankamon.page.Settings", {
           const res = await ankamon.io.Api.post("/settings/hostname", { hostname: name });
           current = (res.server_hostname || {}).hostname || name;
           field.setValue(current);
-          ankamon.ui.Dialog.alert(`Bilgisayar adı <b>${esc(current)}</b> oldu. Panele artık <b>${esc(urlOf(current))}</b> ile ` +
-            "ulaşılır; TLS sertifikası yeni adla yeniden üretildi.");
+          // Sunucu tarafında TLS sertifikası yeni adla (SAN) yeniden üretilir, nginx yeniden yüklenir.
+          ankamon.ui.Dialog.alert(`Bilgisayarın adı artık <b>${esc(current)}</b>. Panele bundan sonra ` +
+            `<b>${esc(urlOf(current))}</b> adresinden girin.`);
         } catch (err) {
           ankamon.ui.Dialog.error(err);
         }
         field.setEnabled(!!info.changeable);
         update();
       });
-      const hint = "Ankamon sunucusunun (bu bilgisayarın) ağdaki adı. Avahi bu adı yerel ağda <b>&lt;ad&gt;.local</b> olarak duyurur; " +
-        "panel, katılım komutları ve tahtaların log hedefi çoğunlukla bu adla verilir. Ad değişince bu adla bağlanan istemciler " +
-        "etkilenir — kaydetmeden önce ayrıntılı uyarı gösterilir." +
-        (info.changeable ? "" : "<br><br><b style='color:#e37400'>Ad buradan değiştirilemiyor:</b> sunucudaki ad değiştirme yardımcısı " +
-          "(ankamon-hostctl) kurulu değil. Sunucuda <code>install.sh --update</code> çalıştırınca etkinleşir.");
+      // Kurulu değilse (changeable=false): host yardımcısı ankamon-hostctl yok — `sudo ./install.sh --update` kurar.
+      const hint = "Ankamon'un çalıştığı bu bilgisayarın ağdaki adı. Tahtalar ve diğer bilgisayarlar panele bu adla ulaşır. " +
+        "Adı değiştirmeden önce nelerin etkileneceği gösterilir; değişiklik birkaç saniye sürebilir." +
+        (info.changeable ? "" : "<br><br><b style='color:#e37400'>Ad şu an buradan değiştirilemiyor.</b> Bu özellik, Ankamon " +
+          "sunucuda güncellendiğinde açılır.");
       this.__section(target, "Bilgisayar adı", hint, form, 900);
     },
 
@@ -291,31 +296,30 @@ qx.Class.define("ankamon.page.Settings", {
       const o = `<b>${esc(oldName)}.local</b>`;
       const n = `<b>${esc(newName)}.local</b>`;
       const viaName = window.location.hostname.toLowerCase() === `${oldName}.local`.toLowerCase();
+      // Görünen metin sade (kullanıcı isteği 2026-11-27); teknik karşılıkları sırasıyla: TiHA 90-tiha-remote.conf hedefi
+      // <ad>.local:<syslog_port> (rsyslog kuyruğu, log gecikmesi anomalisi); /k/<kod> katılım komutları (EnrollApi::base);
+      // mDNS önbelleği + Avahi yeniden başlatma; tls.sh SAN yenileme + nginx reload (ankamon-ca.crt kurulu tarayıcıda uyarı yok).
       const items = [
-        `<b>Tahtaların log gönderimi:</b> TiHA'nın merkezi log ayarında (<code>/etc/rsyslog.d/90-tiha-remote.conf</code>) hedef ` +
-          `ad ile verildiyse (ör. ${o}:${settings.syslog_port}) tahtalar loglarını eski ada göndermeye çalışır; loglar tahtada ` +
-          `kuyrukta bekler, Ankamon'a gelmez, "log gecikmesi" anomalileri çıkar. TiHA ▸ Merkezi log sunucusu adımını yeni adla ` +
-          `(${n}) ya da sunucunun IP adresiyle yeniden uygulayın; kuyruktaki loglar sonra topluca gelir.`,
-        `<b>Katılım / kurulum komutları (/k/&lt;kod&gt;):</b> komut, paneli açtığınız adresle üretilir; ${o} ile verilmiş ve ` +
-          `henüz çalıştırılmamış komutlar indirilemez, betik bittiğinde de sonucu aynı adrese bildirir. Panele yeni adla girip ` +
-          `yeni katılım komutu alın.`,
-        `<b>Panel adresi ve yer imleri:</b> ${esc(urlOf(oldName))} artık açılmaz, ${esc(urlOf(newName))} kullanılır. Ağdaki ` +
-          `bilgisayarların mDNS önbelleği eski adı birkaç dakika daha çözebilir; Avahi yeniden başlatılır.` +
-          (viaName ? ` <b style="color:#c5221f">Bu panele şu an eski adla bağlısınız:</b> işlemden sonra sayfayı yeni adla açın.` : ""),
-        `<b>TLS sertifikası:</b> yeni adla (SAN ${n}) yeniden üretilir ve nginx yeniden yüklenir. Ankamon kök sertifikasını ` +
-          `(ankamon-ca.crt) kurmuş tarayıcılarda bir şey gerekmez; kurmamış tarayıcılar yeni adda güvenlik uyarısını yeniden sorar.`,
-        "<b>Adı elle yazılmış diğer istemciler:</b> Ankamon'u ad ile kullanan başka cihaz/servis ayarları (ör. tahtalarda elle " +
-          "yazılmış adresler, yazıcı/kamera log hedefleri, tarayıcı kısayolları) yeni adla güncellenmelidir.",
-        "<span style='opacity:.8'>Etkilenmez (IP adresiyle çalışır): ekran izleme ve müdahale, ekran yansıtma, sohbet, görev " +
-          "yöneticisi, tahta sesi, sensör okuma, SSH/Samba ile cihaz yönetimi, ağ taraması, Wake-on-LAN.</span>"
+        `<b>Tahtaların logları:</b> tahtalar loglarını eski ada (${o}) gönderiyorsa loglar gelmez, tahtada bekler. ` +
+          `TiHA'daki "Merkezi log sunucusu" adımını yeni adla (${n}) yeniden uygulayın; bekleyen loglar sonra gelir.`,
+        "<b>Kurulum komutları:</b> daha önce alınmış ama çalıştırılmamış komutlar çalışmaz. Panele yeni adresle girip yeni " +
+          "komut alın.",
+        `<b>Panel adresi:</b> panele bundan sonra ${esc(urlOf(newName))} adresinden girin; kayıtlı yer imlerini güncelleyin. ` +
+          "Eski ad birkaç dakika daha çalışabilir." +
+          (viaName ? ` <b style="color:#c5221f">Panele şu an eski adla bağlısınız:</b> işlem bitince sayfayı yeni adresle açın.` : ""),
+        "<b>Güvenlik uyarısı:</b> Ankamon sertifikası yüklü olmayan tarayıcılar yeni adreste bir kez güvenlik uyarısı " +
+          "gösterebilir.",
+        "<b>Diğer cihazlar:</b> panele adıyla bağlanan başka cihazlar varsa (yazıcı, kamera vb.) ayarlarını yeni adla güncelleyin.",
+        "<span style='opacity:.8'>Etkilenmeyenler: ekran izleme ve müdahale, ekran yansıtma, sohbet, görev yöneticisi, tahta sesi, " +
+          "sensörler, tahta yönetimi ve ağ taraması aynen çalışır.</span>"
       ];
       return new Promise(resolve => {
         const D = ankamon.ui.Dialog;
         const win = D.window("Bilgisayar adı değişsin mi?", 640);
         let answer = false;
         win.add(new qx.ui.basic.Label(
-          `Sunucunun adı <b>${esc(oldName)}</b> → <b>${esc(newName)}</b> olacak. Ankamon'a ad ile otomatik bağlanan istemci ` +
-          "özellikleri olumsuz etkilenebilir:<ul style='margin:6px 0 0 0;padding-left:18px'>" +
+          `Bilgisayarın adı <b>${esc(oldName)}</b> yerine <b>${esc(newName)}</b> olacak. Şunlara dikkat edin:` +
+          "<ul style='margin:6px 0 0 0;padding-left:18px'>" +
           items.map(i => `<li style="margin-bottom:6px">${i}</li>`).join("") + "</ul>"
         ).set({ rich: true, wrap: true, selectable: true }));
         const cancel = new qx.ui.form.Button("Vazgeç");
