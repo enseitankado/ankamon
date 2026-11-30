@@ -140,5 +140,51 @@ def startup():
     )
 
 
+def _install_ssh_trust():
+    """Web terminal bağlantısı (kullanıcı isteği 2026-11-30): tarayıcının verdiği parola tek kullanımlık BİLETTİR; cihaz biletten
+    bulunur, sabitlenmiş kimlikle doğrulanır, anahtarla (ya da parolaya izinliyse parolayla) girilir. Biletsiz ya da başka
+    adrese bağlantı reddedilir. Hata yutulmaz: güvensiz bağlanmaktansa hizmet kalkmasın."""
+    import hashlib
+    import importlib.util
+
+    import paramiko
+    from paramiko.hostkeys import HostKeyEntry, HostKeys
+    from psycopg.rows import dict_row
+
+    spec = importlib.util.spec_from_file_location("ankamon_ssh_trust", "/opt/ankamon/worker/ankamon/ssh_trust.py")
+    trust = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(trust)
+    original = paramiko.SSHClient.connect
+
+    def connect(self, hostname, port=22, username=None, password=None, pkey=None, **kwargs):
+        with psycopg.connect(_DSN, autocommit=True, row_factory=dict_row) as conn:
+            row = conn.execute(
+                """UPDATE webshell_sessions w SET ticket_used_at = now() FROM devices b, device_ssh_trust t
+                    WHERE w.ticket_hash = %s AND w.ip = %s AND w.ticket_used_at IS NULL
+                      AND w.requested_at > now() - interval '2 minutes' AND b.id = w.device_id AND t.device_id = b.id
+                      AND t.auth <> 'none' AND cardinality(t.host_keys) > 0
+                RETURNING b.id, t.auth, t.host_keys""",
+                (hashlib.sha256((password or "").encode()).hexdigest(), str(hostname))).fetchone()
+            if not row or int(port) != 22:
+                raise paramiko.AuthenticationException("Ankamon bileti geçersiz")
+            access = (conn.execute("SELECT value FROM settings WHERE key = 'ssh_access'").fetchone() or {}).get("value") or {}
+            own = trust.root_password(conn, row["id"]) if row["auth"] == "password" else None
+        keys = HostKeys()
+        for line in row["host_keys"]:
+            entry = HostKeyEntry.from_line(f"{hostname} {line}")
+            if entry is not None:
+                keys._entries.append(entry)
+        self._system_host_keys, self._host_keys, self._host_keys_filename = HostKeys(), keys, None
+        self.set_missing_host_key_policy(paramiko.RejectPolicy())
+        if row["auth"] == "key":
+            password, pkey = None, paramiko.Ed25519Key.from_private_key_file(trust.KEY)
+        else:
+            password, pkey = own or access.get("password") or "", None
+        return original(self, hostname, port, access.get("user") or "root", password, pkey, **kwargs)
+
+    paramiko.SSHClient.connect = connect
+
+
 startup()
+_install_ssh_trust()
 _install_session_lock_guard()

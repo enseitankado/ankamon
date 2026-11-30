@@ -49,6 +49,8 @@ final class DataStores
     /** /data alt dizinleri: ad → [kısa ad, açıklama]. */
     private const KNOWN_DIRS = [
         'tls' => ['TLS sertifikaları', 'Sertifikalar ve yerel sertifika yetkilisinin (CA) anahtarı — kaybolursa cihazlardaki güven bozulur'],
+        'ssh' => ['SSH anahtarı', "Ankamon'un cihazlara giriş anahtarı (yedeğe açık girmez; şifreli kopyası SSH anahtarı kurtarma)"],
+        'ssh-recovery' => ['SSH anahtarı kurtarma', 'SSH anahtarının kurtarma parolasıyla şifreli kopyası'],
         'filemanager' => ['Dosya yöneticisi', 'FileBrowser kullanıcı ve ayar veritabanı'],
         'files' => ['Toplu dosya alanı', 'Toplu dosya dağıtma/toplama çalışma alanı'],
         'tools' => ['Dış araçlar', 'Cihazlara kurulan dış araçlar (TiHA, eta-112 vb.) ve sürüm bilgisi'],

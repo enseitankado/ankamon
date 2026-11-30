@@ -35,13 +35,14 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .. import db
-from ..executor import device_password, eta_kisit_webfilter, homesize, inputlock, ntfy, open_url, relay, screenshot, whoami
+from ..executor import device_password, eta_kisit_webfilter, homesize, inputlock, ntfy, open_url, relay, screenshot, ssh_key_jobs, whoami
 from ..executor.jobs import _device_access, _write_one
 from . import stream
 
 TYPES = ("screenshot", "input_lock", "relay_start", "relay_stop", "home_sizes",
          "password_status", "password_verify", "password_change", "open_url", "ntfy_test",
-         "webfilter_status", "webfilter_apply")
+         "webfilter_status", "webfilter_apply",
+         "ssh_key_install", "ssh_root_rotate", "ssh_hostkey_renew", "ssh_key_recovery", "ssh_key_restore")
 
 # Çıktısı JSON olan görevlerde canlı pencereye yazılmaz (arayüz okur, pencere açılmaz).
 _QUIET = ("home_sizes", "password_status", "webfilter_status")
@@ -93,6 +94,11 @@ def run(conn, job, targets, names, results) -> None:
             last = conn.execute("SELECT error FROM ntfy_messages ORDER BY id DESC LIMIT 1").fetchone()
             raise RuntimeError(last["error"] if last else "Gönderilemedi.")
         return
+    if kind in ("ssh_key_recovery", "ssh_key_restore"):
+        # Cihazsız (ssh_trust); kurtarma parolası görev bitince silinir (scrub).
+        fn = ssh_key_jobs.recovery_save if kind == "ssh_key_recovery" else ssh_key_jobs.recovery_load
+        fn(params.get("new") or "")
+        return
     user, password = _device_access(conn)
     if not password:
         raise RuntimeError("SSH parolası tanımlı değil (Ayarlar → SSH erişimi).")
@@ -133,6 +139,10 @@ def run(conn, job, targets, names, results) -> None:
             ev.close()
             _write_one(conn, job, t["device_id"], result, names.get(t["device_id"], ""))
             results[t["device_id"]] = result
+    elif kind in ("ssh_key_install", "ssh_root_rotate", "ssh_hostkey_renew"):
+        work = {"ssh_key_install": ssh_key_jobs.job_install, "ssh_root_rotate": ssh_key_jobs.rotate_root,
+                "ssh_hostkey_renew": ssh_key_jobs.renew_hostkey}[kind]
+        _parallel(conn, job, targets, names, results, _own_conn(lambda c, t: work(c, t, user, password)))
     elif kind == "home_sizes":
         _parallel(conn, job, targets, names, results, lambda t: homesize.query(t, user, password))
     elif kind == "password_status":
@@ -151,5 +161,5 @@ def run(conn, job, targets, names, results) -> None:
 
 def scrub(conn, job) -> None:
     """Yönetici parolası görevlerinin parolaları görev bitince silinir (bkz. JobsApi::adminPasswordJob)."""
-    if job["type"] in ("password_verify", "password_change"):
+    if job["type"] in ("password_verify", "password_change", "ssh_key_recovery", "ssh_key_restore"):
         conn.execute("UPDATE jobs SET params = params - 'current' - 'new' WHERE id = %s", (job["id"],))

@@ -105,7 +105,11 @@ qx.Class.define("ankamon.page.Settings", {
       ssh.password("password", "Parola", settings.ssh_access.password_set ? "kayıtlı — değiştirmek için yazın" : "henüz girilmedi");
       this.__section(access, "SSH erişimi",
         "Uzaktan işlemler, toplu komut ve web terminal cihazlara bu hesapla bağlanır. " +
-        "TiHA yalnız root ve etapadmin hesaplarına SSH izni verir.", ssh);
+        "TiHA yalnız root ve etapadmin hesaplarına SSH izni verir. Anahtara geçmiş cihazlarda parola kullanılmaz; parola yalnız " +
+        "onayladığınız ve SSH kimliği kaydedilmiş cihazlara gönderilir.", ssh);
+      const trust = new qx.ui.form.Button("SSH güveni…").set({ allowGrowX: false });
+      trust.addListener("execute", () => ankamon.ui.devices.SshTrustWindow.open());
+      this.__section(access, "SSH güveni", "Onay bekleyen cihazlar, cihazların SSH kimliği, anahtar ve cihaza özel root parolaları.", trust);
       const samba = new ankamon.ui.Form();
       samba.text("user", "Kullanıcı adı", settings.samba_access.user);
       samba.password("password", "Parola", settings.samba_access.password_set ? "kayıtlı — değiştirmek için yazın" : "henüz girilmedi");

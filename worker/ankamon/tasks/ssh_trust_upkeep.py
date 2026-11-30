@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Ankamon — ETAP akıllı tahtaları için merkezi log, izleme ve yönetim sunucusu
+# Copyright (C) 2026 Özgür Koca <ozgurkoca@gmail.com>
+# https://github.com/enseitankado/ankamon
+#
+# Bu program özgür yazılımdır: Free Software Foundation tarafından yayımlanan
+# GNU Affero Genel Kamu Lisansı'nın 3. sürümü ya da (tercihinize bağlı olarak)
+# daha sonraki herhangi bir sürümü koşulları altında yeniden dağıtabilir ve/veya
+# değiştirebilirsiniz.
+#
+# Bu program yararlı olması umuduyla dağıtılmaktadır, ancak HİÇBİR GARANTİSİ
+# YOKTUR; satılabilirlik veya belirli bir amaca uygunluk garantisi dahi
+# verilmez. Ayrıntılar için GNU Affero Genel Kamu Lisansı'na bakınız.
+#
+# Bu programla birlikte GNU Affero Genel Kamu Lisansı'nın bir kopyasını (LICENSE
+# dosyası) almış olmalısınız. Almadıysanız <https://www.gnu.org/licenses/>
+# adresine bakınız.
+#
+# Bu dosyadan (sınıf, işlev ya da işlev içi kod bloğu dahil) alınan her türlü
+# parça da AGPL-3.0-or-later ile lisanslıdır: parçayı kullanan türev eser aynı
+# lisansla yayımlanmalı, bu telif/atıf bildirimi ve değişiklik notu
+# korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
+# kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
+
+"""SSH güveni bakımı (kullanıcı isteği 2026-11-30; bkz. ankamon/ssh_trust.py, göç 072):
+  1. süzgecin dosyaları (sync),
+  2. onaylı ama kimliği bilinmeyen çevrimiçi cihazın SSH kimliği ilk görüşte sabitlenir (giriş yapılmadan, ssh-keyscan),
+  3. sabitlenmiş kimlik ara sıra denetlenir: cihaz başka kimlik gösteriyorsa pending_host_keys (yönetici onaylar),
+  4. parolaya izinli cihaza anahtar kurulur; anahtarla giriş doğrulanınca cihaz anahtara geçer (parola bir daha gitmez).
+Her turda az sayıda cihaz; SSH gerektirenler iş parçacığında.
+"""
+
+from __future__ import annotations
+
+import logging
+from concurrent.futures import ThreadPoolExecutor
+
+from .. import activity, ssh_trust
+from ..executor import ssh_key_jobs
+from ..executor.jobs import _device_access
+
+log = logging.getLogger(__name__)
+BATCH = 8
+
+
+def run(conn) -> None:
+    ssh_trust.ensure_keys()
+    _pin(conn)
+    _verify(conn)
+    ssh_trust.sync(conn)
+    _upgrade(conn)
+
+
+def _scan(rows) -> list:
+    with ThreadPoolExecutor(max_workers=BATCH) as pool:
+        return list(pool.map(lambda r: (r, ssh_trust.keyscan(r["ip"])), rows))
+
+
+def _pin(conn) -> None:
+    rows = conn.execute(
+        """SELECT t.device_id, host(b.ip) AS ip FROM device_ssh_trust t JOIN devices b ON b.id = t.device_id
+            WHERE t.auth <> 'none' AND cardinality(t.host_keys) = 0 AND b.ssh_ok AND b.ip IS NOT NULL
+              AND (t.scanned_at IS NULL OR t.scanned_at < now() - interval '1 minute')
+            ORDER BY t.scanned_at NULLS FIRST LIMIT %s""", (BATCH,)).fetchall()
+    for r, keys in _scan(rows) if rows else ():
+        conn.execute(
+            """UPDATE device_ssh_trust SET scanned_at = now(), host_keys = %s,
+                      host_keys_at = CASE WHEN cardinality(%s::text[]) > 0 THEN now() END WHERE device_id = %s""",
+            (keys, keys, r["device_id"]))
+
+
+def _verify(conn) -> None:
+    # Giriş tutmuyorsa (yoklama bayat) 2 dk'da, tutuyorsa 1 saatte bir.
+    rows = conn.execute(
+        """SELECT t.device_id, t.host_keys, t.pending_host_keys, host(b.ip) AS ip,
+                  COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip)) AS name
+             FROM device_ssh_trust t JOIN devices b ON b.id = t.device_id
+            WHERE t.auth <> 'none' AND cardinality(t.host_keys) > 0 AND b.ssh_ok AND b.ip IS NOT NULL
+              AND (t.scanned_at IS NULL OR t.scanned_at < now() - CASE
+                   WHEN b.session_checked_at > now() - interval '3 minutes' THEN interval '1 hour' ELSE interval '2 minutes' END)
+            ORDER BY t.scanned_at NULLS FIRST LIMIT %s""", (BATCH,)).fetchall()
+    for r, keys in _scan(rows) if rows else ():
+        if not keys:
+            conn.execute("UPDATE device_ssh_trust SET scanned_at = now() WHERE device_id = %s", (r["device_id"],))
+            continue
+        pending = [] if ssh_trust.same_identity(r["host_keys"], keys) else keys
+        conn.execute(
+            """UPDATE device_ssh_trust SET scanned_at = now(), pending_host_keys = %s,
+                      pending_at = CASE WHEN cardinality(%s::text[]) = 0 THEN NULL ELSE COALESCE(pending_at, now()) END
+                WHERE device_id = %s""", (pending, pending, r["device_id"]))
+        if pending and not r["pending_host_keys"]:
+            activity.record(conn, f"SSH kimliği değişti, bağlanılmıyor (onay bekliyor): {r['name']} ({r['ip']})", "warn")
+
+
+def _upgrade(conn) -> None:
+    rows = conn.execute(
+        """SELECT t.device_id, host(b.ip) AS ip, COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip)) AS name
+             FROM device_ssh_trust t JOIN devices b ON b.id = t.device_id
+            WHERE t.auth = 'password' AND cardinality(t.host_keys) > 0 AND cardinality(t.pending_host_keys) = 0
+              AND b.ssh_ok AND b.ip IS NOT NULL AND COALESCE(device_os_family(b.id), 'linux') = 'linux'
+              AND (t.key_tried_at IS NULL OR t.key_tried_at < now() - interval '1 hour')
+            ORDER BY t.key_tried_at NULLS FIRST LIMIT %s""", (BATCH,)).fetchall()
+    if not rows:
+        return
+    user, password = _device_access(conn)
+    with ThreadPoolExecutor(max_workers=BATCH) as pool:
+        for r, res in pool.map(lambda r: (r, ssh_key_jobs.install_key(dict(r), user, password)), rows):
+            ssh_key_jobs.store_install(conn, r["device_id"], res)
+            if res["status"] == "ok":
+                activity.record(conn, f"SSH anahtarına geçti: {r['name']} ({r['ip']})")
+    ssh_trust.sync(conn)

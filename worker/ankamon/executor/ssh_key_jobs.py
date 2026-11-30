@@ -1,0 +1,203 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Ankamon — ETAP akıllı tahtaları için merkezi log, izleme ve yönetim sunucusu
+# Copyright (C) 2026 Özgür Koca <ozgurkoca@gmail.com>
+# https://github.com/enseitankado/ankamon
+#
+# Bu program özgür yazılımdır: Free Software Foundation tarafından yayımlanan
+# GNU Affero Genel Kamu Lisansı'nın 3. sürümü ya da (tercihinize bağlı olarak)
+# daha sonraki herhangi bir sürümü koşulları altında yeniden dağıtabilir ve/veya
+# değiştirebilirsiniz.
+#
+# Bu program yararlı olması umuduyla dağıtılmaktadır, ancak HİÇBİR GARANTİSİ
+# YOKTUR; satılabilirlik veya belirli bir amaca uygunluk garantisi dahi
+# verilmez. Ayrıntılar için GNU Affero Genel Kamu Lisansı'na bakınız.
+#
+# Bu programla birlikte GNU Affero Genel Kamu Lisansı'nın bir kopyasını (LICENSE
+# dosyası) almış olmalısınız. Almadıysanız <https://www.gnu.org/licenses/>
+# adresine bakınız.
+#
+# Bu dosyadan (sınıf, işlev ya da işlev içi kod bloğu dahil) alınan her türlü
+# parça da AGPL-3.0-or-later ile lisanslıdır: parçayı kullanan türev eser aynı
+# lisansla yayımlanmalı, bu telif/atıf bildirimi ve değişiklik notu
+# korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
+# kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
+
+"""SSH güveni işleri (kullanıcı isteği 2026-11-30; bkz. ankamon/ssh_trust.py):
+  ssh_key_install   Ankamon'un açık anahtarını cihaza yazar, anahtarla girişi sınar; tutarsa cihaz yalnız anahtara geçer
+  ssh_root_rotate   anahtarlı cihazda root'a cihaza özel rastgele parola verir (şifreli saklanır)
+  ssh_hostkey_renew cihazın SSH kimliğini yeniden üretir (aynı imajdan çıkan tahtalarda kimlik kopyadır) ve yenisini sabitler
+  ssh_key_recovery  anahtarların kurtarma parolasıyla şifreli kopyası → /data/ssh-recovery (yedeklere girer)
+  ssh_key_restore   o kopyayı geri yükler
+Parolalar komut satırına yazılmaz (stdin).
+"""
+
+from __future__ import annotations
+
+import io
+import os
+import secrets
+import shlex
+import subprocess
+import tarfile
+
+from .. import ssh_trust
+from .accounts import _SSH_OPTS
+
+RECOVERY_DIR = "/data/ssh-recovery"
+RECOVERY = RECOVERY_DIR + "/ankamon-ssh.enc"
+_FILES = ("ankamon_ed25519", "ankamon_ed25519.pub", "cred.key")
+
+_INSTALL = r"""
+set -e; umask 077
+h=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f6); [ -n "$h" ] || h=$HOME
+mkdir -p "$h/.ssh"; chmod 700 "$h/.ssh"; f="$h/.ssh/authorized_keys"; touch "$f"; chmod 600 "$f"
+if ! grep -qxF "$K" "$f"; then
+  [ ! -s "$f" ] || [ -z "$(tail -c 1 "$f")" ] || echo >> "$f"
+  printf '%s\n' "$K" >> "$f"
+fi
+"""
+
+# Yeni anahtarlar yanda üretilir: yarıda kalırsa eskiler durur.
+_RENEW = r"""
+set -e; umask 077
+d=$(mktemp -d); mkdir -p "$d/etc/ssh"; ssh-keygen -A -f "$d" >/dev/null
+ls "$d"/etc/ssh/ssh_host_*_key >/dev/null
+mkdir "$d/eski"; cp -p /etc/ssh/ssh_host_* "$d/eski/"
+koy() { rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub; cp -p "$1"/ssh_host_* /etc/ssh/; chmod 600 /etc/ssh/ssh_host_*_key; chmod 644 /etc/ssh/ssh_host_*_key.pub; }
+koy "$d/etc/ssh"
+if systemctl restart ssh 2>/dev/null || systemctl restart sshd 2>/dev/null || service ssh restart >/dev/null 2>&1 \
+   || kill -HUP "$(cat /run/sshd.pid 2>/dev/null)" 2>/dev/null; then
+  cat /etc/ssh/ssh_host_*_key.pub; rm -rf "$d"
+else
+  koy "$d/eski"; rm -rf "$d"; echo "SSH servisi yeniden başlatılamadı; eski kimlik geri kondu." >&2; exit 1
+fi
+"""
+
+
+def _run(device: dict, user: str, password: str, remote: str, stdin: str = "", extra: dict | None = None, timeout: int = 30) -> dict:
+    if not device.get("ip"):
+        return {"status": "unreachable", "rc": None, "output": "Cihazın IP adresi yok."}
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password, **(extra or {})}
+    try:
+        p = subprocess.run(["sshpass", "-e", "ssh", *_SSH_OPTS, "-o", "ConnectTimeout=8", f"{user}@{device['ip']}", remote],
+                           input=stdin.encode(), capture_output=True, env=env, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return {"status": "failed", "rc": None, "output": f"Zaman aşımı ({timeout} sn)."}
+    out = p.stdout.decode("utf-8", "replace").strip()
+    err = p.stderr.decode("utf-8", "replace").strip()
+    if p.returncode == 0:
+        return {"status": "ok", "rc": 0, "output": out}
+    return {"status": "unreachable" if p.returncode in (5, 255) else "failed", "rc": p.returncode, "output": err or out or "Başarısız."}
+
+
+def install_key(device: dict, user: str, password: str) -> dict:
+    res = _run(device, user, password, "sh -c " + shlex.quote("K=" + shlex.quote(ssh_trust.public_key()) + "\n" + _INSTALL))
+    if res["status"] != "ok":
+        return res
+    test = _run(device, user, password, "true", extra={"ANKAMON_SSH_FORCE_KEY": "1"})
+    if test["status"] != "ok":
+        return {**test, "status": "failed", "output": "Anahtar yazıldı ama anahtarla girilemedi: " + test["output"]}
+    return {"status": "ok", "rc": 0, "output": "Anahtar kuruldu ve sınandı; cihaza artık yalnız anahtarla bağlanılır."}
+
+
+def store_install(conn, device_id: int, res: dict) -> None:
+    if res["status"] == "ok":
+        conn.execute(
+            """UPDATE device_ssh_trust SET auth = 'key', key_ok_at = now(), key_tried_at = now(), key_error = ''
+                WHERE device_id = %s AND auth <> 'none'""", (device_id,))
+    else:
+        conn.execute("UPDATE device_ssh_trust SET key_tried_at = now(), key_error = %s WHERE device_id = %s",
+                     (res["output"][:300], device_id))
+
+
+def job_install(conn, device: dict, user: str, password: str) -> dict:
+    res = install_key(device, user, password)
+    store_install(conn, device["device_id"], res)
+    ssh_trust.sync(conn)
+    return res
+
+
+def rotate_root(conn, device: dict, user: str, password: str) -> dict:
+    row = conn.execute("SELECT auth, root_secret, root_rotated_at FROM device_ssh_trust WHERE device_id = %s",
+                       (device["device_id"],)).fetchone()
+    if not row or row["auth"] != "key":
+        return {"status": "skipped", "rc": None, "output": "Atlandı: cihaz henüz anahtara geçmemiş."}
+    if user != "root":
+        return {"status": "skipped", "rc": None, "output": "Atlandı: SSH kullanıcısı root değil."}
+    new = secrets.token_urlsafe(18)
+    crypted = subprocess.run(["openssl", "passwd", "-6", "-stdin"], input=new.encode(), capture_output=True, check=True,
+                             timeout=20).stdout.decode().strip()
+    # Önce saklanır: parola cihazda değişip bağlantı koparsa kaybolmasın.
+    conn.execute("UPDATE device_ssh_trust SET root_secret = pgp_sym_encrypt(%s, %s) WHERE device_id = %s",
+                 (new, ssh_trust.cred_key(), device["device_id"]))
+    # Düz chpasswd ETAP'ın PAM zincirinde reddedilir: özet (-e). Sonra /etc/shadow'dan doğrulanır.
+    res = _run(device, user, password, "sh -c " + shlex.quote(
+        "IFS= read -r h; printf 'root:%s\\n' \"$h\" | chpasswd -e && [ \"$(getent shadow root | cut -d: -f2)\" = \"$h\" ]"), crypted + "\n")
+    if res["status"] == "ok":
+        conn.execute("UPDATE device_ssh_trust SET root_rotated_at = now() WHERE device_id = %s", (device["device_id"],))
+        conn.execute("DELETE FROM device_credentials WHERE device_id = %s", (device["device_id"],))
+        return {"status": "ok", "rc": 0, "output": "root'a bu cihaza özel rastgele parola verildi."}
+    if res["status"] == "failed" and res["rc"] is not None:   # cihazda açıkça reddedildi: eski parola geçerli
+        conn.execute("UPDATE device_ssh_trust SET root_secret = %s, root_rotated_at = %s WHERE device_id = %s",
+                     (row["root_secret"], row["root_rotated_at"], device["device_id"]))
+        return res
+    return {**res, "output": "Belirsiz: bağlantı koptu, parola değişmiş olabilir (yeni parola saklandı). " + res["output"]}
+
+
+def renew_hostkey(conn, device: dict, user: str, password: str) -> dict:
+    res = _run(device, user, password, "sh -c " + shlex.quote(_RENEW), timeout=60)
+    keys = ssh_trust.parse_host_keys(res["output"])
+    if res["status"] != "ok" or not keys:
+        return res if res["status"] != "ok" else {"status": "failed", "rc": None, "output": "Yeni kimlik okunamadı."}
+    # Kimlik doğrulanmış bağlantının içinden okundu: ağdan yeniden öğrenmeye gerek yok.
+    conn.execute(
+        """UPDATE device_ssh_trust SET host_keys = %s, host_keys_at = now(), pending_host_keys = '{}', pending_at = NULL
+            WHERE device_id = %s""", (keys, device["device_id"]))
+    ssh_trust.sync(conn)
+    return {"status": "ok", "rc": 0, "output": "SSH kimliği yenilendi ve kaydedildi."}
+
+
+def _openssl(args: list[str], data: bytes, phrase: str) -> bytes:
+    r, w = os.pipe()
+    try:
+        os.write(w, phrase.encode() + b"\n")
+        os.close(w)
+        p = subprocess.run(["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-iter", "600000", "-salt", "-pass", f"fd:{r}", *args],
+                           input=data, capture_output=True, pass_fds=(r,), timeout=60)
+    finally:
+        os.close(r)
+    if p.returncode:
+        raise RuntimeError("Kurtarma parolası yanlış ya da dosya bozuk.")
+    return p.stdout
+
+
+def recovery_save(phrase: str) -> str:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name in _FILES:
+            tar.add(os.path.join(ssh_trust.SSH_DIR, name), arcname=name)
+    os.makedirs(RECOVERY_DIR, mode=0o755, exist_ok=True)
+    fd = os.open(RECOVERY + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(_openssl(["-e"], buf.getvalue(), phrase))
+    os.rename(RECOVERY + ".tmp", RECOVERY)
+    return "Anahtarın şifreli kurtarma kopyası alındı; yedeklere girer."
+
+
+def recovery_load(phrase: str) -> str:
+    if not os.path.exists(RECOVERY):
+        raise RuntimeError("Kurtarma kopyası yok (/data/ssh-recovery).")
+    with open(RECOVERY, "rb") as f:
+        data = _openssl(["-d"], f.read(), phrase)
+    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+        files = {name: tar.extractfile(name).read() for name in _FILES}
+    for name, content in files.items():
+        path = os.path.join(ssh_trust.SSH_DIR, name)
+        if os.path.exists(path):
+            os.replace(path, path + ".onceki")
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(content)
+    ssh_trust.ensure_keys()
+    return "SSH anahtarı kurtarma kopyasından geri yüklendi."

@@ -1,0 +1,191 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Ankamon — ETAP akıllı tahtaları için merkezi log, izleme ve yönetim sunucusu
+# Copyright (C) 2026 Özgür Koca <ozgurkoca@gmail.com>
+# https://github.com/enseitankado/ankamon
+#
+# Bu program özgür yazılımdır: Free Software Foundation tarafından yayımlanan
+# GNU Affero Genel Kamu Lisansı'nın 3. sürümü ya da (tercihinize bağlı olarak)
+# daha sonraki herhangi bir sürümü koşulları altında yeniden dağıtabilir ve/veya
+# değiştirebilirsiniz.
+#
+# Bu program yararlı olması umuduyla dağıtılmaktadır, ancak HİÇBİR GARANTİSİ
+# YOKTUR; satılabilirlik veya belirli bir amaca uygunluk garantisi dahi
+# verilmez. Ayrıntılar için GNU Affero Genel Kamu Lisansı'na bakınız.
+#
+# Bu programla birlikte GNU Affero Genel Kamu Lisansı'nın bir kopyasını (LICENSE
+# dosyası) almış olmalısınız. Almadıysanız <https://www.gnu.org/licenses/>
+# adresine bakınız.
+#
+# Bu dosyadan (sınıf, işlev ya da işlev içi kod bloğu dahil) alınan her türlü
+# parça da AGPL-3.0-or-later ile lisanslıdır: parçayı kullanan türev eser aynı
+# lisansla yayımlanmalı, bu telif/atıf bildirimi ve değişiklik notu
+# korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
+# kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
+
+"""SSH güveni (kullanıcı isteği 2026-11-30; göç 072): Ankamon'un SSH anahtarı, cihaz kimlikleri ve süzgecin dosyaları.
+
+/data/ssh/ankamon_ed25519   özel anahtar (yalnız root) — sunucudan çıkmaz; .pub cihazlara dağıtılır
+/data/ssh/cred.key          cihaza özel root parolalarının şifreleme anahtarı (root:nobody 0640 — backend de okur)
+/run/ankamon/device-ssh/    sync() yazar, docker/rootfs/ankamon-sshpass.sh okur:
+    <ip>.auth   "password" | "key"  (yoksa cihaz onaysız: bağlanılmaz)
+    <ip>.hosts  sabitlenmiş kimlik (known_hosts, HostKeyAlias=ankamon-device)
+    <ip>        cihaza özel root parolası (varsa)
+
+Modül paket içi içe aktarma YAPMAZ: webssh kancası (ayrı süreç) dosya yolundan yükler.
+"""
+
+from __future__ import annotations
+
+import grp
+import os
+import re
+import secrets
+import subprocess
+
+SSH_DIR = "/data/ssh"
+KEY = SSH_DIR + "/ankamon_ed25519"
+CRED_KEY = SSH_DIR + "/cred.key"
+CRED_DIR = "/run/ankamon/device-ssh"
+HOST_ALIAS = "ankamon-device"
+# _device_access: genel parola tanımlı değilken anahtarlı cihazlar yine yönetilsin; süzgeç bunu parola olarak göndermez.
+NO_PASSWORD = "ankamon-parola-tanimsiz"
+
+_HOST_KEY_RE = re.compile(r"^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)) ([A-Za-z0-9+/]+={0,2})(?:\s|$)")
+KEY_OPTIONS = [
+    "-o", "IdentitiesOnly=yes", "-o", "PubkeyAuthentication=yes", "-o", "PreferredAuthentications=publickey",
+    "-o", "PasswordAuthentication=no", "-o", "KbdInteractiveAuthentication=no",
+]
+
+
+def ensure_keys() -> None:
+    """İlk açılışta anahtar çiftini ve şifreleme anahtarını üretir (varsa dokunmaz)."""
+    try:
+        gid = grp.getgrnam("nobody").gr_gid
+    except KeyError:
+        gid = 65534
+    os.makedirs(SSH_DIR, mode=0o750, exist_ok=True)
+    os.chown(SSH_DIR, 0, gid)
+    os.chmod(SSH_DIR, 0o750)
+    if not os.path.exists(KEY):
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "ankamon", "-f", KEY], check=True,
+                       stdin=subprocess.DEVNULL, timeout=30)
+    if not os.path.exists(CRED_KEY):
+        fd = os.open(CRED_KEY + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o640)
+        with os.fdopen(fd, "w", encoding="ascii") as f:
+            f.write(secrets.token_hex(32))
+        os.rename(CRED_KEY + ".tmp", CRED_KEY)
+    os.chown(CRED_KEY, 0, gid)
+    os.chmod(CRED_KEY, 0o640)
+    os.chmod(KEY, 0o600)
+    os.chmod(KEY + ".pub", 0o644)
+
+
+def public_key() -> str:
+    with open(KEY + ".pub", encoding="ascii") as f:
+        return f.read().strip()
+
+
+def cred_key() -> str:
+    with open(CRED_KEY, encoding="ascii") as f:
+        return f.read().strip()
+
+
+def root_password(conn, device_id: int) -> str | None:
+    """Cihaza özel root parolası: önce Ankamon'un verdiği (şifreli), yoksa yöneticinin girdiği (device_credentials)."""
+    row = conn.execute(
+        """SELECT CASE WHEN t.root_secret IS NOT NULL THEN pgp_sym_decrypt(t.root_secret, %s) END, c.root_password
+             FROM (SELECT %s::int AS id) d LEFT JOIN device_ssh_trust t ON t.device_id = d.id
+             LEFT JOIN device_credentials c ON c.device_id = d.id""", (cred_key(), device_id)).fetchone()
+    if row is None:
+        return None
+    vals = list(row.values()) if isinstance(row, dict) else list(row)
+    return vals[0] or vals[1]
+
+
+def parse_host_keys(text: str) -> list[str]:
+    """ssh-keyscan çıktısı ("ip tür anahtar") ya da .pub satırları → sıralı, yinelenmeyen "tür anahtar"."""
+    out = set()
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        m = _HOST_KEY_RE.match(line) or _HOST_KEY_RE.match(line.split(" ", 1)[-1])
+        if m:
+            out.add(f"{m.group(1)} {m.group(2)}")
+    return sorted(out)
+
+
+def keyscan(ip: str) -> list[str]:
+    """Cihazın SSH kimliği (giriş yapılmaz, parola gitmez)."""
+    try:
+        r = subprocess.run(["ssh-keyscan", "-T", "4", "-t", "ed25519,ecdsa,rsa", ip], stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, timeout=20)
+    except subprocess.TimeoutExpired:
+        return []
+    return parse_host_keys(r.stdout)
+
+
+def same_identity(pinned: list[str], seen: list[str]) -> bool:
+    """Aynı türden farklı anahtar varsa ya da ortak anahtar yoksa kimlik değişmiştir."""
+    p = {k.split(" ", 1)[0]: k for k in pinned}
+    common = [k for k in seen if k.split(" ", 1)[0] in p]
+    return bool(common) and all(p[k.split(" ", 1)[0]] == k for k in common)
+
+
+def _put(name: str, text: str) -> None:
+    path = os.path.join(CRED_DIR, name)
+    try:
+        with open(path, encoding="utf-8") as f:
+            if f.read() == text:
+                return
+    except OSError:
+        pass
+    fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.rename(path + ".tmp", path)
+
+
+def sync(conn) -> None:
+    """Süzgecin okuduğu dosyalar (/run açılışta boş gelir, adresler değişir). Aynı IP'de iki kayıt varsa son görülen geçerli."""
+    rows = conn.execute(
+        """SELECT DISTINCT ON (b.ip) host(b.ip) AS ip, t.auth, t.host_keys,
+                  CASE WHEN t.auth = 'password' THEN c.root_password END AS root_password
+             FROM devices b JOIN device_ssh_trust t ON t.device_id = b.id
+             LEFT JOIN device_credentials c ON c.device_id = b.id
+            WHERE b.ip IS NOT NULL
+            ORDER BY b.ip, b.online DESC, b.last_seen_at DESC NULLS LAST, b.id""").fetchall()
+    os.makedirs(CRED_DIR, mode=0o700, exist_ok=True)
+    wanted: dict[str, str] = {}
+    for r in rows:
+        if r["auth"] == "none":
+            continue
+        wanted[r["ip"] + ".auth"] = r["auth"]
+        if r["host_keys"]:
+            wanted[r["ip"] + ".hosts"] = "".join(f"{HOST_ALIAS} {k}\n" for k in r["host_keys"])
+        if r["root_password"]:
+            wanted[r["ip"]] = r["root_password"]
+    for name in os.listdir(CRED_DIR):
+        if name not in wanted and not name.endswith(".tmp"):
+            os.unlink(os.path.join(CRED_DIR, name))
+    for name, text in wanted.items():
+        _put(name, text)
+
+
+def ssh_options(conn, device_id: int) -> tuple[str, list[str]] | None:
+    """Süzgeçten geçmeyen bağlantılar (sshfs) için: (auth, ssh -o seçenekleri). Onaysız ya da kimliği bilinmeyen: None."""
+    row = conn.execute(
+        """SELECT t.auth, host(b.ip) AS ip FROM device_ssh_trust t JOIN devices b ON b.id = t.device_id
+            WHERE t.device_id = %s AND t.auth <> 'none' AND cardinality(t.host_keys) > 0""", (device_id,)).fetchone()
+    if not row:
+        return None
+    sync(conn)
+    hosts = os.path.join(CRED_DIR, row["ip"] + ".hosts")
+    if not os.path.exists(hosts):
+        return None
+    opts = ["-o", "StrictHostKeyChecking=yes", "-o", "UserKnownHostsFile=" + hosts, "-o", "GlobalKnownHostsFile=/dev/null",
+            "-o", "HostKeyAlias=" + HOST_ALIAS, "-o", "UpdateHostKeys=no"]
+    if row["auth"] == "key":
+        opts += ["-o", "IdentityFile=" + KEY, *KEY_OPTIONS]
+    return row["auth"], opts

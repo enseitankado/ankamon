@@ -78,6 +78,12 @@ return [
     ['POST',   '/api/enroll',             [Api\EnrollApi::class, 'create'],      'devices.manage'],
     ['POST',   '/api/enroll/revoke',      [Api\EnrollApi::class, 'revoke'],      'devices.manage'],
     ['GET',    '/api/enroll/script',      [Api\EnrollApi::class, 'script'],      'public'],
+    // SSH güveni: onay bekleyen cihazlar, kimlik ve anahtar durumu (kullanıcı isteği 2026-11-30).
+    ['GET',    '/api/ssh-trust',          [Api\SshTrustApi::class, 'index'],    'admin'],
+    ['POST',   '/api/ssh-trust/requests/{id}/approve', [Api\SshTrustApi::class, 'approve'], 'admin'],
+    ['POST',   '/api/ssh-trust/requests/{id}/reject',  [Api\SshTrustApi::class, 'reject'],  'admin'],
+    ['POST',   '/api/ssh-trust/devices',  [Api\SshTrustApi::class, 'devices'],  'admin'],
+    ['POST',   '/api/ssh-trust/devices/{id}/reveal', [Api\SshTrustApi::class, 'reveal'], 'admin'],
     ['POST',   '/api/enroll/done',        [Api\EnrollApi::class, 'done'],        'public'],
     ['GET',    '/api/devices/{id}',       [Api\DevicesApi::class, 'show'],       'devices'],
     ['PATCH',  '/api/devices/{id}',       [Api\DevicesApi::class, 'update'],     'devices.manage'],

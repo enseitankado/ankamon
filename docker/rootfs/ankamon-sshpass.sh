@@ -2,22 +2,88 @@
 # SPDX-FileCopyrightText: 2026 Özgür Koca <ozgurkoca@gmail.com>
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# Cihaza özel SSH parolası: konteynerdeki bütün "sshpass -e ssh|sftp … kullanıcı@ip" çağrıları PATH'te önce buraya
-# gelir. O adres için kayıt varsa (/run/ankamon/device-ssh/<ip>, worker executor/device_password.py yazar) parola onunla
-# değişir; yoksa çağıranın verdiği genel parola (Ayarlar ▸ SSH erişimi) kalır. ANKAMON_SSHPASS_DIRECT=1: tam verilen
-# parolayla bağlanılır (executor/device_password.py — parola doğrulama/değiştirme).
-[ "${ANKAMON_SSHPASS_DIRECT:-0}" = 1 ] || for a in "$@"; do
+# SSH güveni geçidi (kullanıcı isteği 2026-11-30; göç 072): konteynerdeki bütün "sshpass … ssh|sftp … ip" çağrıları PATH'te
+# önce buraya gelir. Ortak root parolası yalnız yöneticinin onayladığı VE kimliği sabitlenmiş cihaza gider:
+#   <ip>.auth yok      → cihaz onaysız: bağlanılmaz (çıkış 255). ANKAMON_SSH_PROBE=1 ise yalnız anahtarla denenir.
+#   <ip>.hosts yok     → kimliği henüz kaydedilmemiş: bağlanılmaz.
+#   auth = key         → yalnız anahtar; hiçbir durumda parolaya dönülmez.
+#   auth = password    → parola (cihaza özel <ip> dosyası varsa o), yalnız sabitlenmiş kimliğe.
+# Dosyaları worker ankamon/ssh_trust.py yazar. ANKAMON_SSHPASS_DIRECT=1: yöneticinin elle girdiği parola (yine yalnız
+# sabitlenmiş kimliğe). ANKAMON_SSH_FORCE_KEY=1: anahtar denemesi (kurulumdan sonra doğrulama).
+# ssh'te ilk geçen -o geçerlidir: seçenekler aracın hemen ardına eklenir, çağıranınkiler onları değiştiremez.
+G=/run/ankamon/device-ssh
+K=/data/ssh/ankamon_ed25519
+tm_ip="" tm_tool="" tm_opt=""
+for a in "$@"; do
+    if [ -n "$tm_opt" ]; then tm_opt=""; continue; fi
+    if [ -z "$tm_tool" ]; then
+        case "$a" in
+            -p|-f|-d|-P) tm_opt=1 ;;
+            -*) ;;
+            *) tm_tool=${a##*/} ;;
+        esac
+        continue
+    fi
     case "$a" in
-        *[!a-zA-Z0-9_.@-]*) continue ;;
-        *@*.*.*.*)
-            f="/run/ankamon/device-ssh/${a#*@}"
-            if [ -r "$f" ]; then
-                SSHPASS=$(cat "$f")
-                export SSHPASS
-            fi
-            break ;;
+        -W|-p|-P|-o|-i|-l|-F|-b|-c|-m|-J|-L|-R|-D|-E|-S|-O|-Q|-B|-e|-I|-w) tm_opt=1 ;;
+        -*) ;;
+        *) tm_ip=${a##*@}; break ;;
     esac
 done
+case "$tm_ip" in ""|*[!0-9.]*) tm_ip="" ;; esac
+case "$tm_tool" in
+    ssh|sftp|scp)
+        tm_auth=""
+        [ -n "$tm_ip" ] && [ -r "$G/$tm_ip.auth" ] && tm_auth=$(cat "$G/$tm_ip.auth")
+        tm_key="" tm_pin=1
+        if [ -z "$tm_auth" ]; then
+            if [ "${ANKAMON_SSH_PROBE:-0}" != 1 ]; then
+                echo "Ankamon: cihaz onaylanmamış (Ayarlar ▸ Cihaz erişimi ▸ SSH güveni); bağlanılmadı." >&2
+                exit 255
+            fi
+            tm_key=1 tm_pin=""
+        elif [ ! -s "$G/$tm_ip.hosts" ]; then
+            echo "Ankamon: cihazın SSH kimliği henüz kaydedilmemiş; birkaç saniye sonra yeniden deneyin." >&2
+            exit 255
+        fi
+        [ "$tm_auth" = password ] || { [ "${ANKAMON_SSHPASS_DIRECT:-0}" = 1 ] && [ -n "$tm_auth" ]; } || tm_key=1
+        [ "${ANKAMON_SSH_FORCE_KEY:-0}" = 1 ] && tm_key=1
+        if [ -n "$tm_key" ]; then
+            SSHPASS=-
+            export SSHPASS
+        elif [ "${ANKAMON_SSHPASS_DIRECT:-0}" != 1 ]; then
+            if [ -r "$G/$tm_ip" ]; then
+                SSHPASS=$(cat "$G/$tm_ip")
+                export SSHPASS
+            fi
+            if [ "${SSHPASS:-}" = ankamon-parola-tanimsiz ]; then
+                echo "Ankamon: SSH parolası tanımlı değil (Ayarlar ▸ Cihaz erişimi)." >&2
+                exit 255
+            fi
+        fi
+        tm_n=$# tm_done=""
+        while [ "$tm_n" -gt 0 ]; do
+            a=$1
+            shift
+            set -- "$@" "$a"
+            tm_n=$((tm_n - 1))
+            [ -n "$tm_done" ] && continue
+            case "${a##*/}" in
+                "$tm_tool")
+                    tm_done=1
+                    set -- "$@" -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no
+                    if [ -n "$tm_pin" ]; then
+                        set -- "$@" -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$G/$tm_ip.hosts" \
+                            -o HostKeyAlias=ankamon-device
+                    fi
+                    if [ -n "$tm_key" ]; then
+                        set -- "$@" -o "IdentityFile=$K" -o IdentitiesOnly=yes -o PubkeyAuthentication=yes \
+                            -o PreferredAuthentications=publickey -o PasswordAuthentication=no \
+                            -o KbdInteractiveAuthentication=no
+                    fi ;;
+            esac
+        done ;;
+esac
 
 # SSH etkinlik kaydı (kullanıcı isteği 2026-11-10: alt çubuk ▸ SSH paneli — Ankamon'un dışarıya açtığı bütün SSH
 # bağlantıları ve gönderdiği komutlar canlı). Her çağrı /run/ankamon/ssh-activity/log'a bir "start" JSON satırı yazar;

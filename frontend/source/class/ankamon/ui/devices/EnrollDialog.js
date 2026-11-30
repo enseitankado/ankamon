@@ -27,11 +27,10 @@
 
 /**
  * "Ankamon'a katılım komutu" penceresi (kullanıcı isteği 2026-11-24): ağda görünen ama Ankamon'un yönetemediği bir
- * bilgisayarda çalıştırılacak TEK kısa komut. Komut Ankamon'dan süreli bir betik çeker (bkz. backend Api/EnrollApi.php):
- * yönetici değilse sudo ister, OpenSSH'i kurar, SSH kullanıcısının (genelde root) parolasını Ayarlar ▸ Cihaz erişimi'ndeki
- * parola yapar, sonunda cihazı Ankamon'a bildirir. Kod belirli süre geçerlidir (betikte parola özeti var); iptal edilebilir.
+ * bilgisayarda çalıştırılacak TEK komut. Komut Ankamon'dan süreli bir betik çeker (bkz. backend Api/EnrollApi.php): yönetici
+ * değilse sudo ister, OpenSSH'i kurar, Ankamon'un açık anahtarını ekler (parola taşımaz), cihazı bildirir; cihaz yönetici
+ * onaylayınca yönetilir (ui.devices.SshTrustWindow). Kod süreli ve cihaz sayısı sınırlıdır; iptal edilebilir.
  *
- * Önşart (öncelikli): Cihaz erişimi parolası tanımlı olmalı — değilse pencere yalnız uyarı + "Cihaz erişimini aç" gösterir.
  * Açıkken 5 sn'de bir tazelenir: betiği kaç kez çekildiği ve katılan cihazlar canlı görünür.
  */
 qx.Class.define("ankamon.ui.devices.EnrollDialog", {
@@ -82,6 +81,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
     __timer: null,
     __sig: null,
     __minutes: 60,
+    __uses: 1,
 
     async __load(force) {
       let res;
@@ -113,28 +113,11 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       body.removeAll().forEach(w => w.dispose());
       const label = (html, extra = {}) => new qx.ui.basic.Label(html).set(Object.assign({ rich: true, wrap: true, selectable: true }, extra));
 
-      if (!res.password_set) {
-        const warn = new qx.ui.container.Composite(new qx.ui.layout.VBox(8)).set({
-          padding: 10, decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "#c62828", radius: 6 })
-        });
-        warn.add(label("<b style=\"color:#c62828\">Önce Cihaz erişimi parolasını tanımlayın (önşart).</b><br>" +
-          "Ankamon cihazlara SSH ile <b>Sistem ▸ Ayarlar ▸ Cihaz erişimi</b>'ndeki kullanıcı ve parolayla bağlanır. Katılım " +
-          "betiği bilgisayarın root parolasını o parola yapar; parola tanımlanmadan komut üretilemez."));
-        const go = new qx.ui.form.Button("Cihaz erişimini aç").set({ allowGrowX: false });
-        go.addListener("execute", () => {
-          this.__win.close();
-          qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "settings", tab: "Cihaz erişimi" });
-        });
-        warn.add(go);
-        body.add(warn);
-        return;
-      }
-
       body.add(label("Ağda görünen ama Ankamon'un yönetemediği bir bilgisayarı Ankamon'a katmak için o bilgisayarda bir " +
         "<b>terminal</b> açıp aşağıdaki komutu yazın. Komut Ankamon'dan bir betik çeker: gerekirse yönetici (sudo) parolası " +
-        `sorar, <b>OpenSSH</b>'i kurar, <b>${esc(res.ssh_user)}</b> parolasını Cihaz erişimi parolası yapar ve cihazı Ankamon'a ` +
-        "bildirir. Birkaç dakika içinde cihaz Ankamon'da yönetilebilir görünür.<br><span style=\"opacity:.75\">Betikte parola " +
-        "(Linux'ta yalnız özeti) bulunduğundan komut belirli süre geçerlidir; işiniz bitince iptal edebilirsiniz.</span>"));
+        `sorar, <b>OpenSSH</b>'i kurar, <b>${esc(res.ssh_user)}</b> hesabına Ankamon'un anahtarını ekler ve cihazı bildirir. ` +
+        "Yönetici onaylayınca cihaz yönetilebilir görünür.<br><span style=\"opacity:.75\">Komutta ve betikte parola yoktur; " +
+        "bilgisayarın parolasına dokunulmaz. Komutu tam olarak kopyalayın: baştaki parmak izi betiğin Ankamon'dan geldiğini doğrular.</span>"));
 
       const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
       bar.add(new qx.ui.basic.Label("Geçerlilik:"));
@@ -148,11 +131,15 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       });
       dur.addListener("changeSelection", e => (this.__minutes = e.getData()[0].getModel()));
       bar.add(dur);
+      bar.add(new qx.ui.basic.Label("Cihaz sayısı:"));
+      const uses = new qx.ui.form.Spinner(1, this.__uses, 200).set({ width: 70, toolTipText: "Bu komutla en çok kaç bilgisayar katılabilir" });
+      uses.addListener("changeValue", e => (this.__uses = e.getData()));
+      bar.add(uses);
       const make = new qx.ui.form.Button(res.tokens.length ? "Yeni komut üret" : "Komut üret");
       make.addListener("execute", async () => {
         make.setEnabled(false);
         try {
-          await ankamon.io.Api.post("/enroll", { minutes: this.__minutes });
+          await ankamon.io.Api.post("/enroll", { minutes: this.__minutes, max_uses: this.__uses });
           await this.__load(true);
         } catch (e) {
           ankamon.ui.Dialog.error(e);
@@ -160,6 +147,11 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         }
       });
       bar.add(make);
+      if (res.can_approve) {
+        const trust = new qx.ui.form.Button("Onay bekleyenler…");
+        trust.addListener("execute", () => ankamon.ui.devices.SshTrustWindow.open());
+        bar.add(trust);
+      }
       body.add(bar);
 
       res.tokens.forEach(t => {
@@ -168,9 +160,12 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         });
         const left = Math.max(0, t.expires_at - Math.floor(Date.now() / 1000));
         box.add(label(`<b>Kod ${esc(t.code)}</b> — ${left >= 3600 ? Math.floor(left / 3600) + " sa " : ""}${Math.ceil(left % 3600 / 60)} dk ` +
-          `daha geçerli (${F.dateTime(t.expires_at * 1000)}'e kadar) · betik ${t.fetches} kez çekildi` +
+          `daha geçerli (${F.dateTime(t.expires_at * 1000)}'e kadar) · ${t.uses}/${t.max_uses} cihaz katıldı · betik ${t.fetches} kez çekildi` +
           (t.created_by ? ` · üreten: ${esc(t.created_by)}` : "")));
         const line = (title, cmd, tip) => {
+          if (!cmd) {
+            return; // HTTPS kapalı: betiğin kaynağı doğrulanamaz, komut verilmez
+          }
           const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
           row.add(new qx.ui.basic.Label(title).set({ width: 150, toolTipText: tip }));
           const field = new qx.ui.form.TextField(cmd).set({ readOnly: true, font: "app-mono", toolTipText: tip });
@@ -187,12 +182,13 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         };
         line("Linux (Pardus, Ubuntu…)", t.commands.linux, "Terminalde yazın. curl yoksa alttaki wget satırını kullanın.");
         line("Linux (wget ile)", t.commands.linux_wget, "curl kurulu olmayan Linux'ta");
-        line("Windows", t.commands.windows, "PowerShell'de yazın (yönetici değilse yönetici penceresi açılır, onaylayın). " +
-          `Windows'ta '${res.ssh_user}' adlı yerel yönetici hesabı açılır/ayarlanır.`);
-        if (t.joined.length) {
-          box.add(label("<b>Katılan cihazlar:</b><br>" + t.joined.map(j =>
-            `• ${esc(j.hostname || j.ip)} (${esc(j.ip)}, ${esc(j.mac)}${j.os ? ", " + esc(j.os) : ""}) — ` +
-            `${j.created ? "Ankamon'a eklendi" : "zaten kayıtlıydı"}, ${F.dateTime(j.at * 1000)}`).join("<br>")));
+        line("Windows", t.commands.windows, "PowerShell'i \"Yönetici olarak çalıştır\" ile açıp yapıştırın. " +
+          `Windows'ta '${res.ssh_user}' adlı yerel yönetici hesabı (yoksa) rastgele parolayla açılır.`);
+        if (t.requests.length) {
+          const STATUS = { pending: "onay bekliyor", approved: "onaylandı", rejected: "reddedildi" };
+          box.add(label("<b>Bildiren cihazlar:</b><br>" + t.requests.map(j =>
+            `• ${esc(j.hostname || j.ip || "")} (${esc(j.ip || "")}, ${esc(j.mac || "")}${j.os ? ", " + esc(j.os) : ""}) — ` +
+            `${STATUS[j.status]}, ${F.dateTime(j.at * 1000)}`).join("<br>")));
         }
         const revoke = new qx.ui.form.Button("Kodu iptal et").set({ allowGrowX: false, toolTipText: "Bu komut artık betik çekemez" });
         revoke.addListener("execute", async () => {

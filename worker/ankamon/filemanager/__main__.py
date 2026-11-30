@@ -51,7 +51,7 @@ import time
 
 import tornado.web
 
-from .. import activity, db, sshactivity
+from .. import activity, db, ssh_trust, sshactivity
 from ..executor.jobs import _device_access
 from . import writes
 from .ownership import Fixer
@@ -119,9 +119,11 @@ def _lookup(device_id: int):
         if not device or not device["ip"]:
             return None
         ssh_user, password = _device_access(conn)
-        # sshfs parolayı stdin'den alır (sshpass süzgecinden geçmez): cihaza özel root parolası burada.
-        own = conn.execute("SELECT root_password FROM device_credentials WHERE device_id = %s", (device_id,)).fetchone()
-        return device, ssh_user, (own["root_password"] if own else password)
+        # sshfs sshpass süzgecinden geçmez: SSH güveni (anahtar, sabitlenmiş kimlik) burada uygulanır (bkz. ankamon/ssh_trust.py).
+        trust = ssh_trust.ssh_options(conn, device_id)
+        if trust is None:
+            return device, ssh_user, None, None
+        return device, ssh_user, ssh_trust.root_password(conn, device_id) or password, trust
 
 
 async def _mount(device_id: int, username: str) -> tuple[bool, str]:
@@ -130,7 +132,7 @@ async def _mount(device_id: int, username: str) -> tuple[bool, str]:
         looked_up = await asyncio.to_thread(_lookup, device_id)
         if looked_up is None:
             return False, "Cihaz bulunamadı ya da IP'si yok."
-        device, ssh_user, password = looked_up
+        device, ssh_user, password, trust = looked_up
 
         old = _mount_paths.get(device_id)
         if old and old == _mount_point(device_id, device["name"], device["ip"]) and _is_mounted(old):
@@ -141,16 +143,20 @@ async def _mount(device_id: int, username: str) -> tuple[bool, str]:
             await _unmount(device_id)
         path = _mount_point(device_id, device["name"], device["ip"])
 
-        if not password:
+        if not trust:
+            return False, "Cihaz onaylanmamış ya da SSH kimliği henüz kaydedilmemiş (Ayarlar ▸ Cihaz erişimi ▸ SSH güveni)."
+        auth, trust_opts = trust
+        if auth != "key" and password == ssh_trust.NO_PASSWORD:
             return False, "SSH parolası tanımlı değil (Ayarlar → SSH erişimi)."
 
         os.makedirs(path, exist_ok=True)
         proc = await asyncio.create_subprocess_exec(
-            "sshfs", "-o", _SSHFS_OPTS, f"{ssh_user}@{device['ip']}:/", path,
+            # İlk geçen -o geçerli: güven seçenekleri önce. Anahtarlı cihazda parola hiç verilmez.
+            "sshfs", *trust_opts, "-o", _SSHFS_OPTS if auth != "key" else _SSHFS_OPTS.replace("password_stdin,", ""), f"{ssh_user}@{device['ip']}:/", path,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
         )
         try:
-            out, _ = await asyncio.wait_for(proc.communicate(password.encode() + b"\n"), timeout=15)
+            out, _ = await asyncio.wait_for(proc.communicate((password if auth != "key" else "").encode() + b"\n"), timeout=15)
         except asyncio.TimeoutError:
             proc.kill()
             _rmdir_quiet(path)
@@ -283,7 +289,7 @@ async def _access(device_id: int):
     looked_up = await asyncio.to_thread(_lookup, device_id)
     if looked_up is None or not looked_up[2]:
         return None
-    device, ssh_user, password = looked_up
+    device, ssh_user, password, trust = looked_up
     return {"ip": device["ip"], "user": ssh_user, "password": password}
 
 

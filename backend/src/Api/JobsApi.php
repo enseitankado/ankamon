@@ -206,6 +206,12 @@ final class JobsApi
             // Sağ menü "Web Filtre" (bkz. worker executor/eta_kisit_webfilter.py, frontend ui/devices/EtaKisitWebFilter.js).
             'webfilter_status' => ['devices.webfilter', 'Web Filtre durumu', [], true],
             'webfilter_apply' => $this->webFilterJob($request),
+            // SSH güveni (bkz. worker executor/ssh_key_jobs.py, Api\SshTrustApi): yalnız yönetici (aşağıda).
+            'ssh_key_install' => ['devices.manage', 'SSH anahtarına geçir', [], true],
+            'ssh_root_rotate' => ['devices.manage', 'Cihaza özel root parolası ver', [], true],
+            'ssh_hostkey_renew' => ['devices.manage', 'SSH kimliğini yenile', [], true],
+            'ssh_key_recovery' => $this->sshRecoveryJob($request, 'SSH anahtarının kurtarma kopyası'),
+            'ssh_key_restore' => $this->sshRecoveryJob($request, 'SSH anahtarını geri yükle'),
             // Anomaliler ▸ Bildirimler ▸ Deneme gönder (cihazsız; bkz. worker executor/ntfy.py).
             'ntfy_test' => ['anomalies.notify', 'ntfy deneme bildirimi', [], false],
             // Anomaliler ▸ Tarama (bkz. worker/ankamon/anomaly/scan.py): seçilen kurallar seçilen cihazlarda anlık.
@@ -237,6 +243,9 @@ final class JobsApi
             }
         }
 
+        if (str_starts_with($type, 'ssh_') && !$user['is_admin']) {
+            throw ApiError::forbidden();
+        }
         if (in_array($type, ['password_verify', 'password_change'], true)
             && !Auth::can($user, 'devices.passwords.' . $params['account'])) {
             throw ApiError::forbidden($params['account'] . ' parolasını ayarlama yetkiniz yok.');
@@ -303,6 +312,16 @@ final class JobsApi
 
     /** Parolası ayrı yetkiyle ("devices.passwords.<hesap>") ayarlanabilen cihaz hesapları (bkz. create). */
     private const ADMIN_ACCOUNTS = ['etapadmin', 'root'];
+
+    /** Kurtarma parolası params.new'da taşınır: denetim kaydına yazılmaz, görev bitince silinir (worker scrub). */
+    private function sshRecoveryJob(Request $request, string $title): array
+    {
+        $phrase = (string) $request->input('passphrase', '');
+        if (mb_strlen($phrase) < 12 || strlen($phrase) > 200 || preg_match('/[\x00-\x1f]/', $phrase)) {
+            throw ApiError::badRequest('Kurtarma parolası en az 12 karakter olmalı.');
+        }
+        return ['devices.manage', $title, ['new' => $phrase], false];
+    }
 
     private function actionJob(Request $request, array $user): array
     {

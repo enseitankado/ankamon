@@ -37,18 +37,14 @@ use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
 
 /**
- * Yönetilemeyen cihazın Ankamon'a katılımı (kullanıcı isteği 2026-11-24). Ağda görünen ama Ankamon'un SSH ile
- * yönetemediği bir bilgisayarda kullanıcı TEK kısa komut yazar; komut Ankamon'dan bir betik çeker, betik:
- *   - yönetici değilse sudo ister (Windows'ta yönetici PowerShell'e yükselir),
- *   - OpenSSH sunucusunu kurar ve açılışta başlar yapar,
- *   - SSH kullanıcısının (Ayarlar ▸ Cihaz erişimi — genelde root) parolasını oradaki parola yapar ve parolayla girişe izin verir,
- *   - güvenlik duvarında 22/tcp'yi açar, sonunda kendini Ankamon'a bildirir (/k/<kod>/done — cihaz kaydı yoksa açılır).
- * Ankamon için gereken iki şey (OpenSSH + bilinen root parolası) bunlardır; gerisini (sensör, log …) Ankamon SSH ile kurar.
+ * Yönetilemeyen cihazın Ankamon'a katılımı (kullanıcı isteği 2026-11-24; anahtarlı katılım 2026-11-30). Cihazda TEK komut
+ * yazılır; komut Ankamon'dan bir betik çeker, betik OpenSSH'i kurar, Ankamon'un AÇIK anahtarını SSH kullanıcısına ekler
+ * (parolaya dokunmaz), güvenlik duvarında 22/tcp'yi açar ve cihazı SSH kimliğiyle birlikte bildirir (/k/<kod>/done). Cihaz
+ * yönetici onaylayana dek bekler (device_enroll_requests; onay: SshTrustApi).
  *
- * Güvenlik: betikte parola vardır (Linux'ta yalnız SHA-512 crypt özeti — `usermod -p`; Windows'ta yerel hesap için düz
- * parola gerekir). Bu yüzden betik yalnız yöneticinin ürettiği SÜRELİ kodla verilir (en çok 24 saat; iptal edilebilir);
- * kod tahmin edilemez (6 karakter, 32 harfli alfabe ≈ 1 milyar). Kısa adres nginx'te /k/<kod> → /api/enroll/script
- * (düz HTTP'de kalır: cihazda sertifika güveni gerekmesin). Önşart: Cihaz erişimi parolası tanımlı olmalı (yoksa kod üretilmez).
+ * Güvenlik: betikte gizli bilgi YOKTUR. Betiğin yolda değiştirilmemesi: Linux komutu HTTPS'te sunucu anahtarının parmak izini
+ * (--pinnedpubkey), Windows komutu betiğin SHA-256'sını taşır. Windows bildirimi yalnız komut satırında duran gizli değerle
+ * HMAC'lidir. Kod süreli ve cihaz sayısı sınırlıdır (varsayılan 1), iptal edilebilir.
  */
 final class EnrollApi
 {
@@ -59,10 +55,10 @@ final class EnrollApi
     /** GET /api/enroll — önşart durumu + etkin kodlar (arayüz penceresi). */
     public function status(Request $request, array $user): array
     {
-        $access = Settings::get('ssh_access');
         return [
-            'password_set' => ($access['password'] ?? '') !== '',
-            'ssh_user' => (string) ($access['user'] ?? 'root'),
+            'key_ready' => SshTrustApi::publicKey() !== '',
+            'can_approve' => (bool) $user['is_admin'],
+            'ssh_user' => self::sshUser(),
             'base' => self::base(),
             'tokens' => array_map([self::class, 'tokenOut'], Db::all(
                 "SELECT t.*, u.username AS created_by_name FROM device_enroll_tokens t LEFT JOIN users u ON u.id = t.created_by
@@ -74,11 +70,11 @@ final class EnrollApi
     /** POST /api/enroll — yeni süreli kod {minutes}. */
     public function create(Request $request, array $user): array
     {
-        $access = Settings::get('ssh_access');
-        if (($access['password'] ?? '') === '') {
-            throw ApiError::badRequest("Önce Sistem ▸ Ayarlar ▸ Cihaz erişimi'nde SSH (root) parolasını tanımlayın: katılım betiği cihazın root parolasını o parola yapar.");
+        if (SshTrustApi::publicKey() === '') {
+            throw ApiError::badRequest("Ankamon'un SSH anahtarı henüz üretilmedi; birkaç saniye sonra yeniden deneyin.");
         }
         $minutes = max(5, min(self::MAX_MINUTES, (int) ($request->input('minutes') ?? 60)));
+        $uses = max(1, min(200, (int) ($request->input('max_uses') ?? 1)));
         Db::exec("DELETE FROM device_enroll_tokens WHERE expires_at < now() - interval '30 days'");
         $code = '';
         for ($try = 0; $try < 10; $try++) {
@@ -91,10 +87,11 @@ final class EnrollApi
             }
         }
         Db::exec(
-            "INSERT INTO device_enroll_tokens (code, created_by, expires_at) VALUES (?, ?, now() + make_interval(mins => ?))",
-            [$code, $user['id'], $minutes]
+            "INSERT INTO device_enroll_tokens (code, created_by, expires_at, max_uses, secret)
+             VALUES (?, ?, now() + make_interval(mins => ?), ?, ?)",
+            [$code, $user['id'], $minutes, $uses, bin2hex(random_bytes(16))]
         );
-        Audit::log($user, $request, 'device.enroll.token', $code, ['minutes' => $minutes]);
+        Audit::log($user, $request, 'device.enroll.token', $code, ['minutes' => $minutes, 'max_uses' => $uses]);
         return self::tokenOut(Db::one(
             'SELECT t.*, ? AS created_by_name FROM device_enroll_tokens t WHERE code = ?', [$user['username'], $code]
         ));
@@ -125,44 +122,49 @@ final class EnrollApi
         Db::exec('UPDATE device_enroll_tokens SET fetches = fetches + 1, last_fetch_at = now(), last_fetch_ip = ? WHERE code = ?',
             [$request->ip(), $code]);
         Audit::log(null, $request, 'device.enroll.fetch', $code, ['os' => $windows ? 'windows' : 'linux']);
-        $access = Settings::get('ssh_access');
-        $url = self::base() . '/k/' . $code;
-        $vars = [
-            '__ANKAMON_URL__' => $url,
-            '__ANKAMON_SSH_USER__' => (string) ($access['user'] ?: 'root'),
-            '__ANKAMON_EXPIRES__' => (string) $token['expires_at'],
-        ];
-        if ($windows) {
-            $vars['__ANKAMON_PASSWORD_B64__'] = base64_encode((string) $access['password']);
-            $tpl = 'enroll-windows.ps1';
-        } else {
-            // Linux: düz parola değil, SHA-512 crypt özeti (usermod -p) — betik bir yere kopyalansa da parola görünmez.
-            $vars['__ANKAMON_HASH__'] = crypt((string) $access['password'], '$6$' . bin2hex(random_bytes(8)) . '$');
-            $tpl = 'enroll-linux.sh';
-        }
-        echo strtr((string) file_get_contents(dirname(__DIR__, 2) . '/config/enroll/' . $tpl), $vars);
+        echo self::scriptBody($windows, $code, (string) $token['expires_at']);
         exit;
+    }
+
+    /** Katılım betiği: aynı kod ve adres için hep aynı metin (Windows komutu SHA-256'sını taşır). */
+    private static function scriptBody(bool $windows, string $code, string $expires): string
+    {
+        $tpl = (string) file_get_contents(dirname(__DIR__, 2) . '/config/enroll/' . ($windows ? 'enroll-windows.ps1' : 'enroll-linux.sh'));
+        return strtr(str_replace("\r\n", "\n", $tpl), [
+            '__ANKAMON_URL__' => ($windows ? self::base() : self::secureBase()) . '/k/' . $code,
+            '__ANKAMON_PIN__' => self::tlsPin(),
+            '__ANKAMON_SSH_USER__' => self::sshUser(),
+            '__ANKAMON_PUBKEY__' => SshTrustApi::publicKey(),
+            '__ANKAMON_EXPIRES__' => $expires,
+        ]);
     }
 
     /**
      * POST /api/enroll/done?c=<kod> (herkese açık — betiğin sonu): cihaz kendini bildirir. Form alanları: hostname, os, family,
-     * macs ("ad=mac=w|e" virgüllü; w kablosuz). Cihaz kaydı (kablolu ya da kablosuz MAC'iyle) yoksa açılır; Ankamon
-     * SSH yoklamasıyla birkaç dakika içinde yönetilebilir görür. Yanıt düz metin (betik ekrana yazar).
+     * macs ("ad=mac=w|e" virgüllü), hostkeys (SSH açık kimlikleri, satır satır), sig (Windows). Cihaz kaydı açılmaz ve var olan
+     * kayda dokunulmaz: yönetici onaylar. Aynı imajdan kopya kimlik 409 + "KIMLIK-YENILE" (betik yeniler). Yanıt düz metin.
      */
     public function done(Request $request, ?array $user): never
     {
         header('Content-Type: text/plain; charset=utf-8');
         $code = strtolower((string) $request->query('c'));
-        if (self::valid($code) === null) {
-            http_response_code(410);
-            echo "Katılım kodu geçersiz ya da süresi dolmuş; cihaz bildirilemedi.\n";
-            exit;
+        $token = self::valid($code);
+        if ($token === null) {
+            self::plain(410, 'Katılım kodu geçersiz ya da süresi dolmuş; cihaz bildirilemedi.');
         }
-        $hostname = substr((string) preg_replace('/[^A-Za-z0-9._-]/', '', (string) ($_POST['hostname'] ?? '')), 0, 63);
-        $os = substr(trim((string) ($_POST['os'] ?? '')), 0, 120);
         $family = in_array($_POST['family'] ?? '', ['linux', 'windows', 'macos'], true) ? (string) $_POST['family'] : null;
+        $post = static fn(string $k): string => is_string($_POST[$k] ?? null) ? $_POST[$k] : '';
+        // HTTPS + sabitlenmiş anahtarla gelmeyen bildirim (Windows, düz HTTP) komut satırındaki gizli değerle imzalı olmalı.
+        if (($_SERVER['HTTPS'] ?? '') === '' || $family === 'windows') {
+            $want = hash_hmac('sha256', implode("\n", [$post('hostname'), $post('os'), $post('macs'), trim($post('hostkeys'))]), (string) $token['secret']);
+            if (!hash_equals($want, strtolower($post('sig')))) {
+                self::plain(403, 'Bildirim doğrulanamadı; Ankamon arayüzünden yeni komut alın.');
+            }
+        }
+        $hostname = substr((string) preg_replace('/[^A-Za-z0-9._-]/', '', $post('hostname')), 0, 63);
+        $os = mb_substr(trim($post('os')), 0, 120);
         $wired = $wireless = [];
-        foreach (explode(',', (string) ($_POST['macs'] ?? '')) as $item) {
+        foreach (explode(',', $post('macs')) as $item) {
             $parts = explode('=', trim($item));
             $mac = strtolower(str_replace('-', ':', $parts[1] ?? ''));
             if (!preg_match('/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/', $mac) || $mac === '00:00:00:00:00:00') {
@@ -174,43 +176,65 @@ final class EnrollApi
                 $wired[] = $mac;
             }
         }
-        $macs = array_values(array_unique(array_merge($wired, $wireless)));
-        if (!$macs) {
-            http_response_code(400);
-            echo "Cihazın MAC adresi okunamadı; Ankamon'da cihazı elle ekleyin (Varlıklar ▸ Cihaz ekle).\n";
-            exit;
+        $all = array_slice(array_values(array_unique(array_merge($wired, $wireless))), 0, 16);
+        if (!$all) {
+            self::plain(400, "Cihazın MAC adresi okunamadı; Ankamon'da cihazı elle ekleyin (Varlıklar ▸ Cihaz ekle).");
         }
-        $ip = $request->ip();
-        $found = Db::one(
-            "SELECT id, COALESCE(NULLIF(label, ''), hostname, host(ip)) AS name FROM devices
-              WHERE mac::text = ANY(?::text[]) OR wifi_mac::text = ANY(?::text[]) LIMIT 1",
-            ['{' . implode(',', $macs) . '}', '{' . implode(',', $macs) . '}']
-        );
-        $created = false;
-        if ($found) {
-            $id = (int) $found['id'];
-            Db::exec('UPDATE devices SET ip = COALESCE(?::inet, ip) WHERE id = ?', [$ip !== '' ? $ip : null, $id]);
-            $message = "Bu cihaz Ankamon'da zaten kayıtlı: {$found['name']}. SSH erişimi birkaç dakika içinde denetlenir.";
+        $keys = SshTrustApi::parseHostKeys($post('hostkeys'));
+        if (!$keys) {
+            self::plain(400, 'Cihazın SSH kimliği okunamadı; OpenSSH sunucusunun kurulduğunu denetleyin.');
+        }
+        $macSet = '{' . implode(',', $all) . '}';
+        $keySet = SshTrustApi::pgArray($keys);
+        // Kopya kimlik: aynı SSH kimliği başka bir cihazda sabitlenmişse Ankamon ikisini ayırt edemez.
+        if ($family === 'linux' && Db::value(
+            "SELECT 1 FROM device_ssh_trust t JOIN devices d ON d.id = t.device_id
+              WHERE t.host_keys && ?::text[] AND NOT (COALESCE(d.mac::text, '') = ANY(?::text[]) OR COALESCE(d.wifi_mac::text, '') = ANY(?::text[]))
+              UNION ALL SELECT 1 FROM device_enroll_requests WHERE status = 'pending' AND host_keys && ?::text[] AND NOT macs && ?::text[] LIMIT 1",
+            [$keySet, $macSet, $macSet, $keySet, $macSet])) {
+            self::plain(409, 'KIMLIK-YENILE');
+        }
+        $pdo = Db::pdo();
+        $pdo->beginTransaction();
+        Db::one('SELECT code FROM device_enroll_tokens WHERE code = ? FOR UPDATE', [$code]);  // sayaç yarışması olmasın
+        $mine = Db::one('SELECT id, status FROM device_enroll_requests WHERE code = ? AND macs && ?::text[] ORDER BY id DESC LIMIT 1', [$code, $macSet]);
+        if ($mine === null && self::uses($code) >= (int) $token['max_uses']) {
+            $pdo->rollBack();
+            self::plain(410, 'Bu katılım komutunun cihaz sayısı doldu; Ankamon arayüzünden yeni komut alın.');
+        }
+        if ($mine !== null && $mine['status'] !== 'pending') {
+            $pdo->rollBack();
+            self::plain(200, $mine['status'] === 'approved' ? 'Bu cihaz bu komutla zaten onaylandı.' : 'Bu cihazın katılımı yönetici tarafından reddedildi.');
+        }
+        $vals = [$hostname, $os, $family, '{' . implode(',', $wired) . '}', '{' . implode(',', $wireless) . '}', $request->ip() ?: null, $keySet];
+        if ($mine !== null) {
+            Db::exec('UPDATE device_enroll_requests SET hostname = ?, os = ?, family = ?, macs = ?::text[] || ?::text[], ip = ?::inet, host_keys = ?::text[],
+                      wifi_macs = ?::text[], updated_at = now() WHERE id = ?', [...$vals, '{' . implode(',', $wireless) . '}', $mine['id']]);
         } else {
-            $mac = $wired[0] ?? $wireless[0];
-            $wifi = $wired ? ($wireless[0] ?? null) : null;
-            $label = $hostname !== '' ? $hostname : $ip;
-            $id = (int) Db::value(
-                "INSERT INTO devices (label, hostname, mac, wifi_mac, ip, source, os_family) VALUES (?, ?, ?, ?, ?::inet, 'enroll', ?) RETURNING id",
-                [$label, $hostname !== '' ? $hostname : null, $mac, $wifi, $ip !== '' ? $ip : null, $family]
-            );
-            $created = true;
-            $message = "Cihaz Ankamon'a eklendi: {$label}. SSH erişimi birkaç dakika içinde denetlenir ve cihaz yönetilebilir görünür.";
+            Db::exec("INSERT INTO device_enroll_requests (source, hostname, os, family, macs, ip, host_keys, wifi_macs, code, key_ok)
+                      VALUES ('enroll', ?, ?, ?, ?::text[] || ?::text[], ?::inet, ?::text[], ?::text[], ?, true)",
+                [...$vals, '{' . implode(',', $wireless) . '}', $code]);
         }
-        Db::exec(
-            "UPDATE device_enroll_tokens SET joined = joined || jsonb_build_array(jsonb_build_object('at', extract(epoch FROM now())::bigint,
-                    'ip', ?::text, 'hostname', ?::text, 'mac', ?::text, 'os', ?::text, 'device_id', ?::int, 'created', ?::boolean))
-              WHERE code = ?",
-            [$ip, $hostname, $macs[0], $os, $id, $created, $code]
-        );
-        Audit::log(null, $request, 'device.enroll.join', $hostname . ' ' . $macs[0], ['code' => $code, 'device_id' => $id, 'created' => $created, 'os' => $os]);
-        echo $message . "\n";
+        Audit::log(null, $request, 'device.enroll.request', $hostname . ' ' . $all[0], ['code' => $code, 'os' => $os]);
+        $pdo->commit();
+        self::plain(200, "Cihaz Ankamon'a bildirildi. Yönetici onayladıktan sonra yönetilebilir görünür.");
+    }
+
+    private static function plain(int $status, string $text): never
+    {
+        http_response_code($status);
+        echo $text . "\n";
         exit;
+    }
+
+    private static function uses(string $code): int
+    {
+        return (int) Db::value('SELECT count(*) FROM device_enroll_requests WHERE code = ?', [$code]);
+    }
+
+    private static function sshUser(): string
+    {
+        return (string) (Settings::get('ssh_access')['user'] ?: 'root');
     }
 
     /** @return array<string,mixed>|null geçerli (süresi dolmamış, iptal edilmemiş) kod satırı */
@@ -220,7 +244,7 @@ final class EnrollApi
             return null;
         }
         return Db::one(
-            "SELECT code, expires_at FROM device_enroll_tokens WHERE code = ? AND NOT revoked AND expires_at > now()", [$code]
+            "SELECT code, expires_at, max_uses, secret FROM device_enroll_tokens WHERE code = ? AND NOT revoked AND expires_at > now()", [$code]
         );
     }
 
@@ -236,21 +260,59 @@ final class EnrollApi
         return 'http://' . $host . ($port !== 80 ? ':' . $port : '');
     }
 
+    /** Linux betiği HTTPS'ten çekilir (sunucu anahtarı sabitlenir). */
+    private static function secureBase(): string
+    {
+        $host = preg_replace('#^http://#', '', self::base());
+        $host = preg_replace('/:\d+$/', '', (string) $host);
+        $port = (int) (getenv('HTTPS_PORT') ?: 443);
+        return 'https://' . $host . ($port !== 443 ? ':' . $port : '');
+    }
+
+    /** Sunucu sertifikasının açık anahtarının parmak izi (curl/wget --pinnedpubkey); okunamazsa ''. */
+    private static function tlsPin(): string
+    {
+        static $pin = null;
+        if ($pin !== null) {
+            return $pin;
+        }
+        $pin = '';
+        $ctx = stream_context_create(['ssl' => ['capture_peer_cert' => true, 'verify_peer' => false, 'verify_peer_name' => false]]);
+        $c = @stream_socket_client('ssl://127.0.0.1:' . (int) (getenv('HTTPS_PORT') ?: 443), $e, $m, 3, STREAM_CLIENT_CONNECT, $ctx);
+        if ($c === false) {
+            return $pin;
+        }
+        $cert = stream_context_get_params($c)['options']['ssl']['peer_certificate'] ?? null;
+        fclose($c);
+        $key = $cert ? openssl_pkey_get_public($cert) : false;
+        $pem = $key ? (string) (openssl_pkey_get_details($key)['key'] ?? '') : '';
+        $der = base64_decode((string) preg_replace('/-----[A-Z ]+-----|\s/', '', $pem), true);
+        return $pin = $der ? 'sha256//' . base64_encode(hash('sha256', $der, true)) : '';
+    }
+
     private static function tokenOut(array $t): array
     {
-        $url = self::base() . '/k/' . $t['code'];
-        $short = preg_replace('#^http://#', '', $url);
+        $code = (string) $t['code'];
+        $surl = self::secureBase() . '/k/' . $code;
+        $url = self::base() . '/k/' . $code;
+        $pin = self::tlsPin();
+        $sha = hash('sha256', self::scriptBody(true, $code, (string) $t['expires_at']));
         return [
-            'code' => $t['code'],
+            'code' => $code,
             'created_at' => strtotime((string) $t['created_at']),
             'expires_at' => strtotime((string) $t['expires_at']),
             'created_by' => $t['created_by_name'] ?? null,
             'fetches' => (int) $t['fetches'],
-            'joined' => json_decode((string) $t['joined'], true) ?: [],
+            'max_uses' => (int) $t['max_uses'],
+            'uses' => self::uses($code),
+            'requests' => Db::all('SELECT hostname, host(ip) AS ip, macs[1] AS mac, os, status, extract(epoch FROM created_at)::bigint AS at
+                                     FROM device_enroll_requests WHERE code = ? ORDER BY id', [$code]),
+            // Parmak izi okunamazsa (HTTPS kapalı) Linux komutu verilmez: betiğin kaynağı doğrulanamaz.
             'commands' => [
-                'linux' => "curl -sL {$short} | sh",
-                'linux_wget' => "wget -qO- {$short} | sh",
-                'windows' => "irm {$url}.ps1 | iex",
+                'linux' => $pin === '' ? '' : "curl -sSk --pinnedpubkey '$pin' $surl | sh",
+                'linux_wget' => $pin === '' ? '' : "wget -qO- --no-check-certificate --pinnedpubkey='$pin' $surl | sh",
+                'windows' => "\$ankamonGizli='{$t['secret']}';\$s=irm $url.ps1;if((-join([Security.Cryptography.SHA256]::Create()." .
+                    "ComputeHash([Text.Encoding]::UTF8.GetBytes(\$s))|%{\$_.ToString('x2')})) -eq '$sha'){iex \$s}else{'Ankamon: betik dogrulanamadi'}",
             ],
         ];
     }

@@ -4,10 +4,11 @@
 
 Eskiden yalnız akıllı tahta türündeki varlıklara (netscan store.devices_from_devices), log gönderenlere ya da elle eklenenlere
 cihaz kaydı açılıyordu; SSH ile yönetilebilen başka bir bilgisayar Varlıklar'da hep «Yönetilebilir: Hayır» kalıyordu. Bu görev
-worker'ın hızlı döngüsünde (10 sn) cihaz kaydı OLMAYAN çevrim içi varlıkları alır: 22. port açıksa Ayarlar ▸ SSH erişimi
-bilgileriyle bir kez root girişi dener; başarılıysa cihaz kaydı açar (source 'scan') — device_status ve session_probe onu
-hemen yoklar, «Yönetilebilir» Evet olur. Sonuç net_devices.ssh_checked_at/ssh_check'e yazılır (göç 067): aynı varlık
-günde bir kezden sık denenmez, parola denemesi cihazda kilitlenme/gürültü yaratmaz.
+worker'ın hızlı döngüsünde (10 sn) cihaz kaydı OLMAYAN çevrim içi varlıkları alır: 22. port açıksa SSH kimliğini okur ve YALNIZ
+Ankamon'un anahtarıyla girişi dener. Ortak root parolası bilinmeyen cihaza ASLA gönderilmez (kullanıcı isteği 2026-11-30: ağa
+takılan sahte bir SSH sunucusu parolayı öğrenebiliyordu). Cihaz kaydı açılmaz; onay bekleyenlere yazılır
+(device_enroll_requests, source 'scan') — yönetici onaylayınca yönetilir. Sonuç net_devices.ssh_checked_at/ssh_check'e yazılır
+(göç 067): aynı varlık günde bir kezden sık denenmez.
 
 Kaydı OLAN cihazlar burada değil: ağ değiştiren cihazın kaydının IP'si tarama sonunda güncellenir (fill_device_ips),
 session_probe yeni çevrim içi olan kaydı beklemeden yoklar (bkz. session_probe._fresh).
@@ -21,7 +22,7 @@ import socket
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
-from .. import activity
+from .. import activity, ssh_trust
 from ..executor.jobs import _device_access
 from ..executor.session_probe import _SSH_OPTS
 
@@ -39,21 +40,27 @@ def _port_open(ip: str) -> bool:
         return False
 
 
-def _check(ip: str, user: str, password: str) -> str:
+def _check(ip: str, user: str) -> tuple[str, list[str]]:
+    """Yalnız anahtarla denenir (ANKAMON_SSH_PROBE — bkz. docker/rootfs/ankamon-sshpass.sh): bilinmeyen cihaza parola GİTMEZ."""
     if not _port_open(ip):
-        return "closed"
+        return "closed", []
+    keys = ssh_trust.keyscan(ip)
+    if not keys:
+        return "denied", []
     cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, "-o", "ConnectTimeout=5", f"{user}@{ip}", "true"]
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": "-", "ANKAMON_SSH_PROBE": "1"}
     try:
         proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, timeout=10)
     except subprocess.TimeoutExpired:
-        return "denied"
-    return "ok" if proc.returncode == 0 else "denied"
+        return "denied", keys
+    return ("ok" if proc.returncode == 0 else "denied"), keys
 
 
 def run(conn) -> None:
     rows = conn.execute(
-        f"""SELECT d.id, host(d.ip) AS ip, d.mac::text AS mac FROM net_devices d
+        f"""SELECT d.id, host(d.ip) AS ip, d.mac::text AS mac, COALESCE(NULLIF(d.hostname, ''), d.label, '') AS hostname,
+                   COALESCE(d.os_guess, '') AS os
+            FROM net_devices d
             WHERE d.online AND d.ip IS NOT NULL AND d.mac IS NOT NULL AND d.source <> 'self'
               AND (d.ssh_checked_at IS NULL OR d.ssh_checked_at < now() - interval '{RECHECK}')
               AND NOT EXISTS (SELECT 1 FROM devices b WHERE d.mac IN (b.mac, b.wifi_mac))
@@ -62,26 +69,22 @@ def run(conn) -> None:
     ).fetchall()
     if not rows:
         return
-    user, password = _device_access(conn)
-    if not password:
-        return
+    user, _ = _device_access(conn)
     with ThreadPoolExecutor(max_workers=min(8, len(rows))) as pool:
-        results = list(pool.map(lambda r: (r, _check(r["ip"], user, password)), rows))
-    created = 0
-    for r, res in results:
+        results = list(pool.map(lambda r: (r, *_check(r["ip"], user)), rows))
+    for r, res, keys in results:
         conn.execute("UPDATE net_devices SET ssh_checked_at = now(), ssh_check = %s WHERE id = %s", (res, r["id"]))
-        if res != "ok":
+        if res == "closed" or not keys:
             continue
-        new = conn.execute(
-            """INSERT INTO devices (mac, ip, label, hostname, source)
-               SELECT d.mac, d.ip, COALESCE(NULLIF(d.label, ''), k.label, ''), NULLIF(d.hostname, ''), 'scan'
-               FROM net_devices d LEFT JOIN net_known_aliases k ON k.mac = d.mac
-               WHERE d.id = %s AND NOT EXISTS (SELECT 1 FROM devices b WHERE d.mac IN (b.mac, b.wifi_mac))
-               RETURNING id""", (r["id"],)).fetchone()
-        if new:
-            created += 1
-            activity.record(conn, f"Yeni yönetilebilir cihaz (SSH ile root girişi başarılı): {r['mac']} ({r['ip']})")
-    if created:
-        # Varlıklar listesi sürümü: arayüz birkaç saniye içinde yeni kaydı (Yönetilebilir) görsün.
-        conn.execute("UPDATE netscan_state SET version = version + 1 WHERE id = 1")
-        log.info("SSH ile yönetilebilen %d varlık için cihaz kaydı açıldı", created)
+        # Cihaz kaydı açılmaz: yönetici onaylar (Ayarlar ▸ Cihaz erişimi ▸ SSH güveni). Reddedilen yeniden sorulmaz.
+        updated = conn.execute(
+            """UPDATE device_enroll_requests SET ip = %s, host_keys = %s, key_ok = %s, hostname = COALESCE(NULLIF(%s, ''), hostname),
+                      updated_at = now()
+                WHERE %s = ANY(macs) AND status IN ('pending', 'rejected') AND source = 'scan' RETURNING id""",
+            (r["ip"], keys, res == "ok", r["hostname"], r["mac"])).fetchone()
+        if updated:
+            continue
+        conn.execute(
+            """INSERT INTO device_enroll_requests (source, hostname, os, macs, ip, host_keys, key_ok)
+               VALUES ('scan', %s, %s, %s, %s, %s, %s)""", (r["hostname"], r["os"][:120], [r["mac"]], r["ip"], keys, res == "ok"))
+        activity.record(conn, f"SSH'i açık yeni cihaz onay bekliyor: {r['mac']} ({r['ip']})")

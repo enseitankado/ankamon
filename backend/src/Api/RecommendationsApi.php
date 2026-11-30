@@ -45,12 +45,13 @@ use Ankamon\Core\Settings;
  *  - settings: Sistem ▸ Ayarlar'ın sekmesini açar {tab}
  *  - ready: hazır işlemi devices için Komut çalıştır penceresinde seçili açar {id}
  *  - enroll: Ankamon'a katılım komutu penceresi (ui.devices.EnrollDialog)
+ *  - sshtrust: SSH güveni penceresi (ui.devices.SshTrustWindow)
  *  - page: sayfa açar {page, tab?, newRule?: {name, kinds} — Bildirimler'de hazır doldurulmuş kural penceresi}
  * Yetki: önerinin işlemi kullanıcının yetkisinde değilse öneri gösterilmez (ör. Cihaz erişimi yalnız yönetici).
  */
 final class RecommendationsApi
 {
-    private const RULES = ['accessPassword', 'unmanagedComputers', 'noSensorData', 'wakeOnLanOff', 'newNetDeviceRule'];
+    private const RULES = ['accessPassword', 'sshApproval', 'sshRecovery', 'unmanagedComputers', 'noSensorData', 'wakeOnLanOff', 'newNetDeviceRule'];
     /** Yönetilebilir: SSH ile oturum açılabiliyor ve yoklama taze (DevicesApi "manageable" ile aynı). */
     private const MANAGEABLE = "b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes'";
 
@@ -69,15 +70,55 @@ final class RecommendationsApi
     /** Önşart: cihazlara erişim (ve katılım betiği) için Cihaz erişimi parolası tanımlı olmalı. */
     private function accessPassword(array $user): ?array
     {
-        if (!$user['is_admin'] || (Settings::get('ssh_access')['password'] ?? '') !== '') {
+        if (!$user['is_admin'] || (Settings::get('ssh_access')['password'] ?? '') !== ''
+            || Db::value("SELECT 1 FROM device_ssh_trust WHERE auth = 'key' LIMIT 1")) {  // anahtarlı cihazda parola gerekmez
             return null;
         }
         return [
             'level' => 'warn',
             'title' => 'Cihaz erişimi parolası tanımlı değil',
-            'text' => "Ankamon cihazlara SSH ile bu parolayla bağlanır; tanımlanmadan cihazlar yönetilemez ve yönetilemeyen " .
-                'cihazlar için katılım komutu üretilemez. Önce bunu tanımlayın.',
+            'text' => "Ankamon cihazlara SSH ile bu parolayla bağlanır; katılım komutuyla eklenen cihazlarda gerekmez.",
             'action' => ['type' => 'settings', 'tab' => 'Cihaz erişimi', 'label' => 'Cihaz erişimini aç'],
+        ];
+    }
+
+    /** SSH güveni: onay bekleyen yeni cihazlar ve SSH kimliği değişmiş cihazlar (Ayarlar ▸ Cihaz erişimi ▸ SSH güveni). */
+    private function sshApproval(array $user): ?array
+    {
+        if (!$user['is_admin']) {
+            return null;
+        }
+        $new = (int) Db::value("SELECT count(*) FROM device_enroll_requests WHERE status = 'pending'");
+        $changed = (int) Db::value("SELECT count(*) FROM device_ssh_trust WHERE auth <> 'none' AND cardinality(pending_host_keys) > 0");
+        if ($new + $changed === 0) {
+            return null;
+        }
+        return [
+            'level' => $changed ? 'warn' : 'info',
+            'title' => implode(', ', array_filter([
+                $new ? "$new cihaz onayınızı bekliyor" : '',
+                $changed ? "$changed cihazın SSH kimliği değişti" : '',
+            ])),
+            'text' => 'Ankamon tanımadığı cihaza bağlanmaz. Kimliği değişen cihazın imajı yenilenmiş olabilir ya da yerine başka bir ' .
+                'cihaz geçmiştir; emin değilseniz onaylamayın.',
+            'count' => $new + $changed,
+            'action' => ['type' => 'sshtrust', 'label' => 'SSH güvenini aç…'],
+        ];
+    }
+
+    /** Anahtarın şifreli kurtarma kopyası alınmamış: sunucu kaybolursa anahtarlı cihazlara yeniden katılım gerekir. */
+    private function sshRecovery(array $user): ?array
+    {
+        if (!$user['is_admin'] || is_file('/data/ssh-recovery/ankamon-ssh.enc')
+            || !Db::value("SELECT 1 FROM device_ssh_trust WHERE auth = 'key' LIMIT 1")) {
+            return null;
+        }
+        return [
+            'level' => 'warn',
+            'title' => "Ankamon'un SSH anahtarının kurtarma kopyası yok",
+            'text' => 'Anahtar yedeklere açık olarak girmez. Sunucu bozulursa cihazlara yeniden erişebilmek için bir kurtarma parolası ' .
+                'belirleyip şifreli kopya alın; kopya dosya yedeğine girer.',
+            'action' => ['type' => 'sshtrust', 'label' => 'SSH güvenini aç…'],
         ];
     }
 
@@ -115,7 +156,7 @@ final class RecommendationsApi
             'title' => $n === 1 ? 'Ağda Ankamon tarafından algılanan ama yönetilemeyen bir cihaz var'
                 : 'Ağda Ankamon tarafından algılanan ama yönetilemeyen cihazlar var',
             'text' => $found . 'Ankamon\'un yönetmesini istediğiniz bilgisayarlarda kurulum komutunu bir kez çalıştırmanız ' .
-                'yeterlidir. Bu komut, bilgisayarda parolayla korunan güvenli bir yönetim kanalı açar.',
+                'yeterlidir. Bu komut, bilgisayarda anahtarla korunan güvenli bir yönetim kanalı açar.',
             'count' => $n,
             'action' => ['type' => 'enroll', 'label' => 'Kurulum komutunu al…'],
         ];

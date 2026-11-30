@@ -45,9 +45,10 @@ import os
 import shlex
 import subprocess
 
+from .. import ssh_trust
 from .accounts import _SSH_OPTS
 
-CRED_DIR = "/run/ankamon/device-ssh"
+CRED_DIR = ssh_trust.CRED_DIR
 ACCOUNTS = ("root", "etapadmin")
 
 # Cihazda stdin'den JSON okur; özetle karşılaştırma cihazdadır (libcrypt: $6$, $y$ …). Çıkış 3 = mevcut parola yanlış.
@@ -108,27 +109,8 @@ def _run(device: dict, user: str, password: str, request: dict, direct: bool = F
 
 
 def sync(conn) -> None:
-    """Cihaza özel parolaları süzgecin okuduğu dosyalara yazar (adres değişse de güncel kalır). Yalnız root okur."""
-    rows = conn.execute(
-        """SELECT host(b.ip) AS ip, c.root_password FROM device_credentials c JOIN devices b ON b.id = c.device_id
-           WHERE b.ip IS NOT NULL""").fetchall()
-    os.makedirs(CRED_DIR, mode=0o700, exist_ok=True)
-    wanted = {r["ip"]: r["root_password"] for r in rows}
-    for name in os.listdir(CRED_DIR):
-        if name not in wanted:
-            os.unlink(os.path.join(CRED_DIR, name))
-    for ip, secret in wanted.items():
-        path = os.path.join(CRED_DIR, ip)
-        try:
-            with open(path, encoding="utf-8") as f:
-                if f.read() == secret:
-                    continue
-        except OSError:
-            pass
-        fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(secret)
-        os.rename(path + ".tmp", path)
+    """Cihaza özel parolalar ve SSH güveni dosyaları: ankamon/ssh_trust.py."""
+    ssh_trust.sync(conn)
 
 
 def remember_root(conn, device: dict, secret: str, general: str) -> None:
@@ -139,6 +121,7 @@ def remember_root(conn, device: dict, secret: str, general: str) -> None:
             """INSERT INTO device_credentials (device_id, root_password) VALUES (%s, %s)
                ON CONFLICT (device_id) DO UPDATE SET root_password = EXCLUDED.root_password, updated_at = now()""",
             (device["device_id"], secret))
+    conn.execute("UPDATE device_ssh_trust SET root_secret = NULL, root_rotated_at = NULL WHERE device_id = %s", (device["device_id"],))
     sync(conn)
 
 
@@ -176,7 +159,9 @@ def verify(conn, device: dict, user: str, general: str, account: str, current: s
 
 
 def change(conn, device: dict, user: str, general: str, account: str, current: str, new: str) -> dict:
-    request = {"op": "change", "account": account, "current": current, "general": general, "new": new}
+    # Ankamon'un verdiği rastgele root parolası (varsa) bilinen paroladır: yöneticiye sorulmaz.
+    known = (ssh_trust.root_password(conn, device["device_id"]) if account == "root" else None) or general
+    request = {"op": "change", "account": account, "current": current, "general": known, "new": new}
     res = _run(device, user, general, request)
     if res["rc"] == 5 and account == "root" and user == "root" and current:
         res = _run(device, "root", current, request, direct=True)

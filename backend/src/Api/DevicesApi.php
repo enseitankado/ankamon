@@ -227,6 +227,11 @@ final class DevicesApi
             'INSERT INTO devices (' . implode(', ', $columns) . ') VALUES (' . implode(', ', array_fill(0, count($columns), '?')) . ') RETURNING id',
             array_values($fields)
         );
+        // Yöneticinin elle eklediği cihaz SSH için onaylıdır (kimliği ilk görüşte sabitlenir, sonra anahtara geçer).
+        if ($user['is_admin']) {
+            Db::exec("INSERT INTO device_ssh_trust (device_id, auth, approved_by, approved_at) VALUES (?, 'password', ?, now())
+                      ON CONFLICT DO NOTHING", [$id, $user['username']]);
+        }
         // Cihaz ekle = "bu cihaz akıllı tahtadır": Varlıklar'da bu MAC'lerle görülmüş cihazın türü başka bir şeyse
         // "Akıllı tahta" yapılır — yoksa liste (LISTED) yeni kaydı hemen gizlerdi.
         Db::exec(
@@ -288,10 +293,13 @@ final class DevicesApi
             throw ApiError::badRequest('Bu cihazın IP adresi yok; web terminal açılamaz.');
         }
         $access = Settings::get('ssh_access');
-        if (($access['password'] ?? '') === '') {
-            throw ApiError::badRequest('SSH parolası tanımlı değil (Ayarlar → SSH erişimi).');
+        if (!Db::value("SELECT 1 FROM device_ssh_trust WHERE device_id = ? AND auth <> 'none' AND cardinality(host_keys) > 0", [$device['id']])) {
+            throw ApiError::badRequest('Cihaz onaylanmamış ya da SSH kimliği henüz kaydedilmemiş (Ayarlar ▸ Cihaz erişimi ▸ SSH güveni).');
         }
 
+        // Tarayıcıya parola gitmez (kullanıcı isteği 2026-11-30): tek kullanımlık, 2 dakikalık bilet. Bağlantıyı anahtarla/parolayla
+        // webssh kancası kurar (docker/rootfs/webssh-hook.py).
+        $ticket = bin2hex(random_bytes(24));
         Db::exec(
             "INSERT INTO command_log (device_id, device_name, username, source, command, status)
              VALUES (?, ?, ?, 'webshell', 'web terminal oturumu açıldı', 'ok')",
@@ -300,8 +308,8 @@ final class DevicesApi
         // Oturumlar sayfası için bekleyen oturum: webssh kancası bağlantı kurulunca başlangıcını,
         // kapanınca bitişini yazar (bkz. db/migrations/011_webshell_sessions.sql).
         Db::exec(
-            'INSERT INTO webshell_sessions (device_id, device_name, username, ip) VALUES (?, ?, ?, ?)',
-            [$device['id'], $device['name'], $user['username'], $device['ip']]
+            'INSERT INTO webshell_sessions (device_id, device_name, username, ip, ticket_hash) VALUES (?, ?, ?, ?, ?)',
+            [$device['id'], $device['name'], $user['username'], $device['ip'], hash('sha256', $ticket)]
         );
         Audit::log($user, $request, 'device.shell', $device['name']);
 
@@ -309,11 +317,8 @@ final class DevicesApi
             'hostname' => $device['ip'],
             'port' => 22,
             'username' => $access['user'] ?: 'root',
-            // webssh URL parametresinde parolayı base64 bekler.
-            // Cihaza özel root parolası varsa o (bkz. worker executor/device_password.py).
-            'password' => base64_encode((string) (Db::value(
-                'SELECT root_password FROM device_credentials WHERE device_id = ?', [$device['id']]
-            ) ?: $access['password'])),
+            // webssh URL parametresinde parolayı base64 bekler; buradaki parola değil bilettir.
+            'password' => base64_encode($ticket),
         ];
     }
 
@@ -331,10 +336,6 @@ final class DevicesApi
         if (empty($device['ip'])) {
             throw ApiError::badRequest('Bu cihazın IP adresi yok; dosya yöneticisi açılamaz.');
         }
-        if ((Settings::get('ssh_access')['password'] ?? '') === '') {
-            throw ApiError::badRequest('SSH parolası tanımlı değil (Ayarlar → SSH erişimi).');
-        }
-
         // Kimlik bilgisi bilerek DÖNMEZ: bağlama köprüsü (worker/ankamon/filemanager) onu kendisi
         // veritabanından okur. Tarayıcıya (iframe URL'si) giden root parolası "filemanager" yetkisini
         // fiilen "shell"e çeviriyordu.

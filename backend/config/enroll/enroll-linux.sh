@@ -25,12 +25,13 @@
 # kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
 
 # Ankamon'a katılım betiği (Linux) — Ankamon sunucusu üretir (backend Api/EnrollApi.php), süreli kodla verilir.
-# Yaptıkları: OpenSSH sunucusunu kurar ve açılışta başlar yapar; __ANKAMON_SSH_USER__ hesabının parolasını Ankamon'un
-# Cihaz erişimi parolası yapar (betikte yalnız SHA-512 özeti var) ve SSH'de parolayla girişe izin verir; güvenlik
-# duvarında 22/tcp'yi açar; sonunda cihazı Ankamon'a bildirir. Kod geçerlilik sonu: __ANKAMON_EXPIRES__
+# Yaptıkları: OpenSSH sunucusunu kurar ve açılışta başlar yapar; Ankamon'un AÇIK anahtarını __ANKAMON_SSH_USER__ hesabına
+# ekler (parolaya dokunmaz, betikte gizli bilgi yoktur); güvenlik duvarında 22/tcp'yi açar; sonunda cihazı SSH kimliğiyle
+# Ankamon'a bildirir (yönetici onaylar). Kod geçerlilik sonu: __ANKAMON_EXPIRES__
 ANKAMON_URL='__ANKAMON_URL__'
+PIN='__ANKAMON_PIN__'
 SSH_USER='__ANKAMON_SSH_USER__'
-HASH='__ANKAMON_HASH__'
+PUBKEY='__ANKAMON_PUBKEY__'
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\n\033[1m▸ %s\033[0m\n' "$*"; }
@@ -38,7 +39,7 @@ ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 fail() { printf '\n\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 fetch() {
-  if command -v curl >/dev/null 2>&1; then curl -fsSL "$1"; elif command -v wget >/dev/null 2>&1; then wget -qO- "$1"; else return 127; fi
+  if command -v curl >/dev/null 2>&1; then curl -fsSk --pinnedpubkey "$PIN" "$1"; elif command -v wget >/dev/null 2>&1; then wget -qO- --no-check-certificate --pinnedpubkey="$PIN" "$1"; else return 127; fi
 }
 
 # Betik `curl … | sh` ile stdin'den okunur: gövde işlevin içinde (sh önce tamamını okur), komutlar stdin'i yemesin diye
@@ -49,14 +50,17 @@ main() {
   # Yönetici yetkisi: root değilse betik sudo (yoksa su) ile yeniden çekilip çalıştırılır.
   if [ "$(id -u)" != 0 ]; then
     say "Yönetici (root) yetkisi gerekiyor."
+    # Betik önce tamamen alınır: yarım inmiş ya da doğrulanamamış betik root ile çalışmasın.
+    body=$(fetch "$ANKAMON_URL") && [ -n "$body" ] || fail "Betik Ankamon'dan yeniden alınamadı."
     if command -v sudo >/dev/null 2>&1; then
       say "sudo parolanız sorulacak:"
-      fetch "$ANKAMON_URL" | sudo sh
+      printf '%s\n' "$body" | sudo sh
       exit $?
     fi
     say "sudo yok; root parolası sorulacak (su):"
-    fetch "$ANKAMON_URL" > /tmp/ankamon-katilim.$$ && su -c "sh /tmp/ankamon-katilim.$$"; rc=$?
-    rm -f /tmp/ankamon-katilim.$$
+    f=$(mktemp) || fail "Geçici dosya açılamadı."
+    printf '%s\n' "$body" > "$f"; su -c "sh '$f'" </dev/tty; rc=$?
+    rm -f "$f"
     exit $rc
   fi
   export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
@@ -78,24 +82,34 @@ main() {
     ok "kuruldu"
   fi
 
-  step "2/5 $SSH_USER parolası"
+  step "2/5 Ankamon'un anahtarı ($SSH_USER)"
   id "$SSH_USER" >/dev/null 2>&1 || fail "Bu bilgisayarda '$SSH_USER' hesabı yok."
-  usermod -p "$HASH" "$SSH_USER" 2>/dev/null || printf '%s:%s\n' "$SSH_USER" "$HASH" | chpasswd -e 2>/dev/null || fail "Parola ayarlanamadı."
-  passwd -u "$SSH_USER" >/dev/null 2>&1
-  ok "Ankamon'un Cihaz erişimi parolası ayarlandı"
+  home=$(getent passwd "$SSH_USER" | cut -d: -f6); [ -d "$home" ] || fail "'$SSH_USER' ev dizini yok."
+  (
+    umask 077
+    f=$home/.ssh/authorized_keys
+    mkdir -p "$home/.ssh" && touch "$f" || exit 1
+    if ! grep -qxF "$PUBKEY" "$f"; then
+      [ ! -s "$f" ] || [ -z "$(tail -c 1 "$f")" ] || echo >> "$f"
+      printf '%s\n' "$PUBKEY" >> "$f" || exit 1
+    fi
+    chmod 700 "$home/.ssh"; chmod 600 "$f"; chown "$SSH_USER" "$home/.ssh" "$f"
+    command -v restorecon >/dev/null 2>&1 && restorecon -R "$home/.ssh" >/dev/null 2>&1
+    :
+  ) || fail "Anahtar yazılamadı."
+  ok "eklendi (parolaya dokunulmadı)"
 
-  step "3/5 SSH ayarı (parolayla $SSH_USER girişi)"
+  step "3/5 SSH ayarı ($SSH_USER yalnız anahtarla)"
   CFG=/etc/ssh/sshd_config
   if [ -f "$CFG" ] && grep -qiE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/' "$CFG"; then
     mkdir -p /etc/ssh/sshd_config.d
     # sshd'de ilk geçen değer geçerlidir: 00- önce okunur.
-    printf '# Ankamon katılım betiği — Ankamon SSH ile yönetir\nPermitRootLogin yes\nPasswordAuthentication yes\n' > /etc/ssh/sshd_config.d/00-ankamon.conf
+    printf '# Ankamon katılım betiği — Ankamon SSH anahtarıyla yönetir\nPermitRootLogin prohibit-password\nPubkeyAuthentication yes\n' > /etc/ssh/sshd_config.d/00-ankamon.conf
     ok "/etc/ssh/sshd_config.d/00-ankamon.conf"
   elif [ -f "$CFG" ]; then
     cp -p "$CFG" "$CFG.ankamon-yedek" 2>/dev/null
-    sed -i -E 's/^[[:space:]]*#?[[:space:]]*PermitRootLogin[[:space:]].*/PermitRootLogin yes/; s/^[[:space:]]*#?[[:space:]]*PasswordAuthentication[[:space:]].*/PasswordAuthentication yes/' "$CFG"
-    grep -qE '^PermitRootLogin yes' "$CFG" || printf 'PermitRootLogin yes\n' >> "$CFG"
-    grep -qE '^PasswordAuthentication yes' "$CFG" || printf 'PasswordAuthentication yes\n' >> "$CFG"
+    sed -i -E 's/^[[:space:]]*#?[[:space:]]*PermitRootLogin[[:space:]].*/PermitRootLogin prohibit-password/; s/^[[:space:]]*#?[[:space:]]*PubkeyAuthentication[[:space:]].*/PubkeyAuthentication yes/' "$CFG"
+    grep -qE '^PermitRootLogin prohibit-password' "$CFG" || printf 'PermitRootLogin prohibit-password\n' >> "$CFG"
     ok "$CFG (yedek: $CFG.ankamon-yedek)"
   fi
   ssh-keygen -A >/dev/null 2>&1
@@ -153,25 +167,41 @@ main() {
   fi
   os=$(. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME")
   host=$(hostname 2>/dev/null)
-  bildirildi=
-  if command -v curl >/dev/null 2>&1; then
-    res=$(curl -sS -w '\n%{http_code}' -X POST --data-urlencode "hostname=$host" --data-urlencode "os=$os" \
-          --data-urlencode "family=linux" --data-urlencode "macs=$macs" "$ANKAMON_URL/done" 2>&1)
-    kod=$(printf '%s\n' "$res" | tail -n 1)
-    res=$(printf '%s\n' "$res" | sed '$d')
-    [ "$kod" = 200 ] && bildirildi=1
-  else
-    enc() { printf '%s' "$1" | sed 's/%/%25/g; s/ /%20/g; s/&/%26/g; s/+/%2B/g; s/=/%3D/g; s/,/%2C/g'; }
-    res=$(wget -qO- --post-data "hostname=$(enc "$host")&os=$(enc "$os")&family=linux&macs=$(enc "$macs")" \
-          "$ANKAMON_URL/done" 2>/dev/null) && bildirildi=1
+  notify() {
+    keys=$(cat /etc/ssh/ssh_host_*_key.pub 2>/dev/null)
+    if command -v curl >/dev/null 2>&1; then
+      res=$(curl -sSk --pinnedpubkey "$PIN" -w '\n%{http_code}' -X POST --data-urlencode "hostname=$host" --data-urlencode "os=$os" \
+            --data-urlencode "family=linux" --data-urlencode "macs=$macs" --data-urlencode "hostkeys=$keys" "$ANKAMON_URL/done" 2>&1)
+      kod=$(printf '%s\n' "$res" | tail -n 1)
+      res=$(printf '%s\n' "$res" | sed '$d')
+    else
+      enc() { printf '%s\n' "$1" | sed 's/%/%25/g; s/ /%20/g; s/&/%26/g; s/+/%2B/g; s/=/%3D/g; s/,/%2C/g; s,/,%2F,g' | awk '{ printf "%s%s", (NR > 1 ? "%0A" : ""), $0 }'; }
+      kod=0
+      res=$(wget -qO- --content-on-error --no-check-certificate --pinnedpubkey="$PIN" \
+            --post-data "hostname=$(enc "$host")&os=$(enc "$os")&family=linux&macs=$(enc "$macs")&hostkeys=$(enc "$keys")" "$ANKAMON_URL/done" 2>/dev/null) && kod=200
+    fi
+  }
+  notify
+  # Aynı imajdan çıkan bilgisayarlarda SSH kimliği kopyadır: Ankamon isterse bu bilgisayar için yenisi üretilir.
+  if [ "$res" = KIMLIK-YENILE ]; then
+    d=$(mktemp -d) && mkdir -p "$d/etc/ssh" && ssh-keygen -A -f "$d" >/dev/null 2>&1 && ls "$d"/etc/ssh/ssh_host_*_key >/dev/null 2>&1 && {
+      rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub; cp -p "$d"/etc/ssh/ssh_host_* /etc/ssh/
+      chmod 600 /etc/ssh/ssh_host_*_key; chmod 644 /etc/ssh/ssh_host_*_key.pub
+      { systemctl restart ssh || systemctl restart sshd || service ssh restart || service sshd restart || rc-service sshd restart || kill -HUP "$(cat /run/sshd.pid)"; } >/dev/null 2>&1
+      ok "bu bilgisayara özel SSH kimliği üretildi"
+    }
+    rm -rf "$d"
+    notify
   fi
+  bildirildi=
+  [ "$kod" = 200 ] && bildirildi=1
   if [ -n "$bildirildi" ]; then
     ok "$res"
   else
     warn "Ankamon'a bildirilemedi${res:+ ($res)}; cihazı Ankamon'da Varlıklar ▸ Cihaz ekle ile ekleyebilirsiniz."
   fi
   say ""
-  say "Bitti. Ankamon bu bilgisayara artık SSH ile erişebilir."
+  [ -n "$bildirildi" ] && say "Bitti. Yönetici Ankamon'da onaylayınca bu bilgisayar yönetilebilir."
 }
 main </dev/null
 exit $?
