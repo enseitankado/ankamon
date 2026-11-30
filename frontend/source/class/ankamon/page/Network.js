@@ -68,6 +68,12 @@ qx.Class.define("ankamon.page.Network", {
     // Yenile yok (kullanıcı isteği 2026-11-26): liste kendiliğinden güncellenir — sayfa görünürken STATE_MS'de bir liste
     // sürümü yoklanır (tarama/servis taraması yeni bilgi yazınca hemen), ayrıca LIST_MS'de bir koşulsuz (bkz. __pollState).
     if (this._can("network.manage")) {
+      // Ekle (kullanıcı isteği 2026-11-30): Genel bakış'taki "Ankamon'a katılım komutu" penceresini açar — ağda görünen
+      // ama Ankamon'un yönetemediği bir cihazda çalıştırılacak tek komutu üretir (bkz. ui.devices.EnrollDialog).
+      bar.addTool({ label: "Ekle", icon: "plus",
+        tip: "Ağda görünen ama yönetilemeyen bir cihazı Ankamon'a katmak için çalıştırılacak tek komutu üretir " +
+          "(«Ankamon'a katılım komutu» penceresi)",
+        handler: () => ankamon.ui.devices.EnrollDialog.open() });
       bar.addTool({ label: "Şimdi tara", icon: "radar",
         tip: "Bağlı BÜTÜN ağlarda varlık taramasını hemen başlatır; tarama bitince çevrim içi cihazların açık port ve " +
           "servisleri de taranır (son 1 saatte taranmış olanlar atlanır, makine çok yoğunsa ertelenir). İlerleme alt " +

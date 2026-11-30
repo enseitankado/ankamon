@@ -100,7 +100,9 @@ qx.Class.define("ankamon.ui.Jobs", {
       const split = new qx.ui.splitpane.Pane("horizontal");
       const list = new qx.ui.form.List().set({ width: 240 });
       // opts.intro görev kuyruğa alınırken de (çıktı gelmeden) görünsün.
-      const log = new qx.ui.form.TextArea(opts.intro || "").set({ readOnly: true, font: "app-mono", wrap: true });
+      // Satırlar sarılmaz (kullanıcı isteği 2026-11-30): uzun komut çıktıları/tablolar bozulmasın diye yatay kaydırma
+      // çubuğuyla kayar (wrap:false → native textarea'da yatay scrollbar).
+      const log = new qx.ui.form.TextArea(opts.intro || "").set({ readOnly: true, font: "app-mono", wrap: false });
       split.add(list, 0);
       split.add(log, 1);
       win.add(split, { flex: 1 });
