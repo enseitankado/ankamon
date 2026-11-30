@@ -31,12 +31,12 @@
  *   - Sürekli izleme denetimlerinin anlık yoklaması ("anomaly_scan" görevi — bkz. worker/ankamon/anomaly/scan.py): kuralın
  *     cihazda çalışan küçük betiği SSH ile o an çalışır; kayıt tutulmaz.
  *   - Tam denetim ("diagnose" görevi — bkz. worker/ankamon/executor/diagnose.py; yalnız "diagnose" yetkisiyle): haftalık
- *     otomatik denetimin aynısı; seçili cihazlarda ② ile ya da açık tüm cihazlarda "Şimdi tara" ile. Durum'a yansır.
+ *     otomatik denetimin aynısı; seçili cihazlarda ② ile. Durum'a yansır.
  * ②'de iki yolun ayrımı vurgulanmaz (kullanıcı isteği 2026-11-12) — her sonucun kaynağı ③'ün Kaynak sütununda.
  *
  * Yerleşim: üstte ① cihazlar (onay kutulu; arama, Tümü / Çevrim içi / Hiçbiri) | ② denetim türleri ve Tara; altta tam
- * genişlikte ③ Sonuçlar — TEK grid: tam denetim raporunun kontrolleri (gömülü page.Diagnose'un yalnız üst satırı: Yenile,
- * Şimdi tara, Rapor seçici), son anlık yoklama ve süren sürekli izleme bulguları; Kaynak sütunu (uzak bağlantı / cihazın
+ * genişlikte ③ Sonuçlar — TEK grid: tam denetim raporunun kontrolleri (gömülü page.Diagnose'un yalnız üst satırı:
+ * Rapor seçici), son anlık yoklama ve süren sürekli izleme bulguları; Kaynak sütunu (uzak bağlantı / cihazın
  * gönderdiği loglar), "Yalnız sorunlular" (varsayılan), çift tık → satırın tamamı (ui.anomaly.RowDetail). Son seçimler
  * ve ayırıcı konumları kullanıcı başına sunucuda hatırlanır. Son anlık yoklamanın sonucu sekme yeniden açılınca ③'te gösterilir;
  * ②'deki Tara düğmesinin sağındaki ilerleme ve özet ("N cihazda M anomali bulundu …") ise yalnız bu oturumda buradan başlatılan
@@ -336,13 +336,10 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
       return results;
     },
 
-    /** ③'te raporu gösterir; device verilirse grid o cihaza süzülür (Durum'dan bulguya çift tık — page.Anomalies.openFinding). */
-    showReport(device) {
+    /** ③'teki raporu tazeler (süren denetim görünsün). */
+    showReport() {
       if (this.__reports) {
         this.__reports.refresh();
-      }
-      if (device && this.__resultFields) {
-        this.__resultFields.device.setValue(`"${device}"`);
       }
     },
 

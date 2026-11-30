@@ -70,6 +70,8 @@ EXPLAIN = {
                        "Cihaz taşındıysa konumunu güncelleyin; beklenmiyorsa ağ bağlantısını (VLAN/Wi-Fi) kontrol edin."),
     "clock_skew": ("Cihazın saati sunucununkinden en az 10 dakika sapıyor.",
                    "Cihazın saatini ve NTP eşitlemesini düzeltin; BIOS pili zayıf olabilir."),
+    "net_new_device": ("Ağ taramasında bu cihaz (MAC adresi) ilk kez görüldü.",
+                       "Cihazı tanıyorsanız Ankamon ▸ Varlıklar'da ad verin; tanımıyorsanız hangi prize ya da kablosuz ağa bağlandığını araştırın."),
     "cmos_battery_low": ("BIOS (CMOS) pilinin gerilimi 2,4 V'un altında.",
                          "BIOS pilini (CR2032) değiştirin; yoksa saat ve BIOS ayarları kaybolabilir."),
     "uefi_nvram_high": ("UEFI değişken deposunun boş alanı %10'un altında; firmware yeni değişken yazamayabilir.",
@@ -146,8 +148,10 @@ def live_message(a: dict, labels: dict, explain: dict, title_prefix: str, rule_n
     lines = [f"Cihaz: {device_text(a)}"]
     if str(a.get("location") or "").strip():
         lines.append(f"Konum: {a['location'].strip()}")
-    lines.append(f"Sorun: {label}")
-    if a.get("ended_at"):   # bitmiş doğan kayıt (ör. elektrik kesintisi — cihaz açılınca saptanır)
+    lines.append(f"{'Olay' if kind == 'net_new_device' else 'Sorun'}: {label}")
+    if a.get("ended_at") and a["ended_at"] == a["started_at"]:   # anlık olay (ör. ağa yeni eklenen cihaz)
+        lines.append(f"Görüldü: {started:%d.%m.%Y %H:%M} ({_ago(started, now)})")
+    elif a.get("ended_at"):   # bitmiş doğan kayıt (ör. elektrik kesintisi — cihaz açılınca saptanır)
         ended = a["ended_at"].astimezone()
         lasted = _ago(started, ended).removesuffix(" önce").replace("az", "1 dk'dan kısa")
         lines.append(f"Oldu: {started:%d.%m.%Y %H:%M} ({_ago(started, now)}); {ended:%H:%M}'de bitti ({lasted})")
@@ -160,7 +164,8 @@ def live_message(a: dict, labels: dict, explain: dict, title_prefix: str, rule_n
         lines.append(f"Ne demek: {what}")
     if advice:
         lines.append(f"Öneri: {advice}")
-    lines.append(f"Bakılacak yer: {_WHERE} (süzgeç: {short_name(a)})")
+    lines.append("Bakılacak yer: Ankamon ▸ Varlıklar (MAC sütununda süzün)" if kind == "net_new_device"
+                 else f"Bakılacak yer: {_WHERE} (süzgeç: {short_name(a)})")
     lines.append(f"Kural: {rule_name}")
     return f"{title_prefix}{label} — {short_name(a)}", "\n".join(lines)
 

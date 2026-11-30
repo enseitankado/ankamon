@@ -87,7 +87,7 @@ qx.Class.define("ankamon.ui.anomaly.Summary", {
     });
     this.__table.setToolTipText("Bir satır seçin: aşağıda yalnız o cihazın o bulgusunun kayıtları görünür");
     this.__filterFields = page._addColumnFilters(this.__table, this.__columns, this.__apply.bind(this),
-      { rows: () => this.__rows || [], persist: true });
+      { rows: () => this.__rows || [] }); // saklanmaz: her girişte temiz (kullanıcı isteği 2026-11-30)
     this.add(this.__table, { flex: 1 });
     this.__count = new qx.ui.basic.Label("").set({ textColor: "app-muted" });
     this.add(this.__count);
@@ -131,10 +131,10 @@ qx.Class.define("ankamon.ui.anomaly.Summary", {
       this.__apply();
     },
 
-    /** Cihaz süzgecini verilen adla doldurur (Durum'dan çift tık). */
-    filterDevice(device) {
+    /** Bütün sütun süzgeçlerini ve satır seçimini temizler (sekmeye her giriş — bkz. ui.anomaly.Records). */
+    clearFilters() {
       this.__table.getSelectionModel().resetSelection();
-      this.__filterFields.device.setValue(device || "");
+      this.__columns.forEach(c => this.__filterFields[c.id].setValue(""));
       this.__apply();
     },
 

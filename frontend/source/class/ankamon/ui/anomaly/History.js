@@ -111,6 +111,12 @@ qx.Class.define("ankamon.ui.anomaly.History", {
       ]);
     },
 
+    /** Bütün sütun süzgeçlerini temizler (sekmeye her giriş — bkz. ui.anomaly.Records). */
+    clearFilters() {
+      this.__columns.forEach(c => this.__filterFields[c.id].setValue(""));
+      this.__apply();
+    },
+
     /** Cihaz ve Bulgu süzgeçlerini doldurur (özette satır seçimi; null: o süzgeç boş). */
     filterDeviceKind(device, kind) {
       this.__filterFields.device.setValue(device || "");

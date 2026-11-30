@@ -75,6 +75,8 @@ final class NtfyApi
                 "SELECT m.id, extract(epoch FROM m.sent_at)::bigint AS sent_at, m.rule_name, m.topic, m.title, m.body, m.status, m.error,
                         m.device_id, COALESCE(NULLIF(d.label, ''), NULLIF(d.hostname, ''), host(d.ip), d.mac::text) AS device_name
                  FROM ntfy_messages m LEFT JOIN devices d ON d.id = m.device_id
+                 -- Cihaz kaydı olmayan yeni varlığın bildirimi (MAC/IP içerir) varlık grubu kısıtlı kullanıcıya gösterilmez.
+                 WHERE m.kind IS DISTINCT FROM 'net_new_device' OR m.device_id IS NOT NULL OR CURRENT_USER <> 'ankamon_scoped'
                  ORDER BY m.sent_at DESC, m.id DESC LIMIT 1000"
             ),
         ];

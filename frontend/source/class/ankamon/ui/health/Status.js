@@ -37,8 +37,8 @@
  * Üst tablo cihaz başına bir satır (sadeleştirildi, kullanıcı isteği 2026-11-23): Durum = en kötü düzey VE o düzeyin uyarıları
  * ("Acil: SMART hatası"), iki yolun bulguları tek "Bulgular" sütununda; varsayılan Acil → Dikkat → Sorun yok sıralı; "Açık mı"
  * ve "Bulgu" (sayı) sütunları varsayılan gizli (sütun menüsünden açılır). Alttaki tablo seçili cihazın (seçim yoksa hepsinin)
- * bulguları: Yol, Kaynak, Nasıl bakıldı, Sıklık, Zaman. Çift tık: sürekli izleme bulgusu → o cihazın Geçmiş'i; SSH denetimi
- * bulgusu → Denetle (o cihaza süzülmüş). İki tablo da sütun süzgeçli (az çeşitli sütunlarda hazır değer listesi).
+ * bulguları: Yol, Kaynak, Nasıl bakıldı, Sıklık, Zaman. Çift tık: satırın bütün ayrıntısı pencerede — Denetle ▸ ③
+ * Sonuçlar'daki gibi (ui.anomaly.RowDetail; kullanıcı isteği 2026-11-30: eskiden Geçmiş / Denetle süzülmüş açılıyordu). İki tablo da sütun süzgeçli (az çeşitli sütunlarda hazır değer listesi).
  * İki yolun açıklaması yalnız ipucunda: sekme kulakçığı ve özet satırının solundaki "ⓘ Bulgular nereden gelir?" (kullanıcı
  * isteği: sayfada ikinci kez yazılmaz). İki tablo arasındaki ayırıcı kalın (SPLITTER px); üst ve alt bölmenin ayırıcıya
  * bakan iç boşlukları eşit (PANE_GAP — ayırıcı üst tablonun son satırını kesmesin). Alt tablo yalnız bir cihaz seçilince
@@ -119,10 +119,10 @@ qx.Class.define("ankamon.ui.health.Status", {
     this.__findingTable.addListener("cellDbltap", e => {
       const row = (this.__shownFindings || [])[e.getRow()];
       if (row) {
-        this.__page.openFinding(row.finding);
+        this.__showFinding(row);
       }
     });
-    this.__findingTable.setToolTipText("Çift tıklayın: sürekli izleme bulgusu → Geçmiş'te o cihaz; SSH denetimi bulgusu → Denetle (o cihaz)");
+    this.__findingTable.setToolTipText("Satıra çift tıklayın: satırın tamamı");
     const bottom = new qx.ui.container.Composite(new qx.ui.layout.VBox(4)).set({ paddingTop: gap });
     bottom.add(this.__findingTable, { flex: 1 });
     split.add(bottom, 1);
@@ -231,6 +231,18 @@ qx.Class.define("ankamon.ui.health.Status", {
       }
       const times = this.__rowTimes;
       table.getTableModel().setSortMethods(column, (a, b) => (times.get(a) || 0) - (times.get(b) || 0));
+    },
+
+    /** Bulgunun bütün alanları kipli pencerede (Denetle ▸ ③ Sonuçlar ile aynı alanlar; süren kuralda öneri = tür tanımı). */
+    __showFinding(row) {
+      const f = row.finding;
+      const kind = f.kind ? ((this.__data && this.__data.kinds) || {})[f.kind] : null;
+      ankamon.ui.anomaly.RowDetail.open(`${f.check} — ${f.device || "?"}`, [
+        ["Cihaz", f.device || "?"], ["Denetim", f.check], ["Sonuç", ankamon.ui.health.Status.levelText(f.level)],
+        ["Ayrıntı", f.text], ["Öneri", f.advice || (kind && kind.description) || ""],
+        ["Yol", ankamon.ui.health.Status.pathText(f.path, f.source)], ["Kaynak", f.source], ["Nasıl bakıldı", f.how],
+        ["Sıklık", f.every], ["Zaman", f.since ? ankamon.util.Format.dateTime(f.since * 1000) : ""]
+      ]);
     },
 
     /** Düzey sütunu renkli ve kalın — bkz. installLevelRenderer. */

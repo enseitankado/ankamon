@@ -59,6 +59,9 @@ qx.Class.define("ankamon.ui.anomaly.Records", {
     this.__history = new ankamon.ui.anomaly.History(page);
     this.__history.setPaddingTop(Status.PANE_GAP);
     split.add(this.__history, 1);
+    // Sekmeye her girişte bütün sütun süzgeçleri temiz (kullanıcı isteği 2026-11-30): önceki girişte yazılan ya da özetten
+    // satır seçmenin bıraktığı Cihaz/Bulgu süzgeci kalmaz.
+    this.addListener("appear", () => this.__clearFilters());
   },
 
   members: {
@@ -71,10 +74,10 @@ qx.Class.define("ankamon.ui.anomaly.Records", {
       this.__summary.setData(anomalies, from);
     },
 
-    /** Durum'dan çift tık: özet de kayıtlar da o cihaza süzülür. */
-    showDevice(device) {
-      this.__summary.filterDevice(device);
-      this.__history.filterDeviceKind(device, null);
+    /** İki tablonun bütün süzgeçlerini ve özetteki seçimi temizler. */
+    __clearFilters() {
+      this.__summary.clearFilters();
+      this.__history.clearFilters();
     }
   }
 });

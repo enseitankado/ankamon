@@ -156,8 +156,10 @@ qx.Class.define("ankamon.page.Network", {
     this.__table = this._createTable(this.__columns, { checkable: true, storageKey: "network.columns", model: this.__model, persistSort: true });
     // Yalnız cihaz satırları işaretlenir (başlıktaki onay kutusu ve Tümünü işaretle alt satırları saymaz).
     this.__table.setUserData("checkableRow", id => typeof id === "number");
-    // Servis/paylaşım (alt) satırları temaya uyumlu farklı zeminle (bkz. ui.table.GroupRowRenderer).
-    this.__table.setDataRowRenderer(new ankamon.ui.table.GroupRowRenderer(row => typeof row[0] !== "number"));
+    // Servis/paylaşım (alt) satırları yalnız farklı yazı rengiyle, zeminleri öteki satırlar gibi (kullanıcı isteği
+    // 2026-11-30; bkz. ui.table.GroupRowRenderer). ▸ sütunu: satırın açılabildiğini gösteren ok daha büyük.
+    this.__table.setDataRowRenderer(new ankamon.ui.table.GroupRowRenderer(row => typeof row[0] !== "number", true));
+    this.__table.getTableColumnModel().setDataCellRenderer(2, new ankamon.ui.table.ExpandArrowRenderer());
     // "Durum" sütunu: çevrim içi yeşil, çevrim dışı kırmızı (bkz. ui.table.StatusRenderer).
     // Sütun indeksi: id + onay kutusu (2) + "exp" (0) + "status" (1) = 3.
     // İpucu: satırın "Son görülme" hücresi (kullanıcı isteği 2026-11-10; varlık grupları da bu grid).
@@ -241,8 +243,10 @@ qx.Class.define("ankamon.page.Network", {
     if (this._can("devices")) {
       this.__actionBar = new ankamon.ui.devices.ActionBar(
         (device, devices) => ankamon.ui.devices.Platforms.decorate(
-          ankamon.ui.DeviceOps.managedDeviceMenuBody(device, this._user, devices), devices),
-        // getAll/getListed verilmez: çubukta çevrim içi/dışı sayacı yok (kullanıcı isteği 2026-11-27) — sayılar grid'in
+          ankamon.ui.DeviceOps.managedDeviceMenuBody(device, this._user, devices, null, [],
+            { all: () => this.__managedOf([...(this.__devices || new Map()).values()]) }), devices),
+        // scope (eklenti menüleri): sayfanın o anki bütün yönetilebilir varlıkları (ör. Wi-Fi Monitör'ün çevrim içileri kendiliğinden
+        // dahil etmesi). getAll/getListed verilmez: çubukta çevrim içi/dışı sayacı yok (kullanıcı isteği 2026-11-27) — sayılar grid'in
         // altındaki notta, o an görünen satırlardan (bkz. __updateNote); çubuk yalnız seçim sayısını gösterir.
         () => this.__managedOf(this.__checkedDevices()));
       barRow.add(this.__actionBar, { flex: 1 });

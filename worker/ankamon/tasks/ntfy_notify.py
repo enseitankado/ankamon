@@ -57,7 +57,7 @@ _LABELS = {
     "dhcp_issue": "DHCP adres alamadı", "nic_error": "Ağ kartı hatası", "identity_conflict": "Ad / IP çakışması",
     "subnet_changed": "Cihaz başka ağda", "clock_skew": "Cihaz saati yanlış",
     "power_loss": "Fişten çekme / elektrik kesintisi", "power_loss_possible": "Ani kapanma (olası elektrik kesintisi)",
-    "power_outage_area": "Toplu elektrik kesintisi",
+    "power_outage_area": "Toplu elektrik kesintisi", "net_new_device": "Ağa yeni eklenen cihaz",
 }
 
 
@@ -93,6 +93,11 @@ def _due(conn, rule) -> bool:
     return datetime.datetime.now(datetime.timezone.utc) - rule["last_run_at"] >= datetime.timedelta(minutes=rule["interval_minutes"])
 
 
+# Cihaz kaydına değil ağ varlığına ait türler: bilgisayar seçiminden ve "aynı bilgisayar + tür" tekrar sınırından bağımsız
+# (her varlık için kayıt zaten bir tane; sınır, art arda gelen farklı yeni cihazları tek bildirime düşürürdü).
+ASSET_KINDS = ["net_new_device"]
+
+
 def _where(rule) -> tuple[str, list]:
     sql, args = "", []
     if rule["kinds"]:
@@ -100,15 +105,17 @@ def _where(rule) -> tuple[str, list]:
         args.append(rule["kinds"])
     if not rule.get("all_devices"):
         # Göç 065 öncesi boş liste "tümü" idi; göç bunları all_devices'a çevirdi. Artık boş liste + bayraksız = hiçbiri.
-        sql += " AND a.device_id = ANY(%s)"
+        # Kuralda adıyla seçilmiş cihaza bağlı olmayan tür (ASSET_KINDS) bilgisayar seçiminden bağımsızdır.
+        sql += " AND (a.device_id = ANY(%s) OR a.kind = ANY(%s))"
         args.append(rule["device_ids"] or [])
+        args.append([k for k in ASSET_KINDS if k in (rule["kinds"] or [])])
     return sql, args
 
 
 # Bitmiş doğan türler: kayıt olay bittikten sonra yazılır (elektrik kesintisi cihaz yeniden açılınca saptanır) — canlı
 # kuralda «sürüyor» şartı bunları hiç göndermezdi. Bir kez gönderilir; yalnız kural kurulduktan sonra yazılan ve son
 # EVENT_RECENT içinde başlayan kayıtlar (kurulur kurulmaz geçmiş döküm gönderilmesin).
-EVENT_KINDS = ["power_loss", "power_loss_possible"]
+EVENT_KINDS = ["power_loss", "power_loss_possible", "net_new_device"]
 EVENT_RECENT = "2 days"
 
 
@@ -124,7 +131,7 @@ def _live(conn, rule, cfg, labels, title_prefix, explain) -> None:
             ORDER BY a.started_at""", (EVENT_KINDS, rule["created_at"], *args, rule["id"])).fetchall()
     room = _room(conn, rule)
     for a in rows:
-        if rule["interval_minutes"] > 0 and conn.execute(
+        if rule["interval_minutes"] > 0 and a["kind"] not in ASSET_KINDS and conn.execute(
                 """SELECT 1 FROM ntfy_messages WHERE rule_id = %s AND device_id IS NOT DISTINCT FROM %s AND kind = %s AND status = 'ok'
                    AND sent_at > now() - make_interval(mins => %s) LIMIT 1""",
                 (rule["id"], a["device_id"], a["kind"], rule["interval_minutes"])).fetchone():

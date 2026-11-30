@@ -215,6 +215,20 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       }
     },
 
+    /**
+     * Yeni kural penceresini hazır değerlerle açar (Genel bakış ▸ Öneriler bağlantısı — page.Anomalies.openWith newRule).
+     * @param preset {Map} {name, kinds, interval_minutes?}
+     */
+    async openNewRule(preset) {
+      if (!this.__page._can("anomalies.notify")) {
+        return;
+      }
+      await this.load();
+      if (this.__data && !this.isDisposed()) {
+        this.__edit(null, preset);
+      }
+    },
+
     __deviceName(id) {
       const b = (this.__devices || []).find(x => x.id === id);
       return b ? b.label || b.hostname || b.ip : "#" + id;
@@ -377,13 +391,13 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       table.setContextMenu(menu);
     },
 
-    __edit(rule) {
+    __edit(rule, preset) {
       const N = ankamon.ui.anomaly.Notifications;
       const d = this.__data;
       const win = ankamon.ui.Dialog.window(rule ? `Kural — ${rule.name}` : "Yeni bildirim kuralı", 820);
       const top = new qx.ui.container.Composite(new qx.ui.layout.Grid(10, 8));
       top.getLayout().setColumnFlex(1, 1);
-      const name = new qx.ui.form.TextField(rule ? rule.name : "");
+      const name = new qx.ui.form.TextField(rule ? rule.name : (preset && preset.name) || "");
       const mode = new qx.ui.form.SelectBox();
       Object.entries(N.MODES).forEach(([key, [label]]) => mode.add(new qx.ui.form.ListItem(label, null, key)));
       const interval = new qx.ui.form.SelectBox();
@@ -428,6 +442,8 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       allDevices.addListener("changeValue", syncAll);
       syncAll();
       const right = ankamon.ui.StepBox.create(2, "Anomali türleri", "hiçbiri işaretli değilse tümü");
+      right.add(new qx.ui.basic.Label("<b>Ağa yeni eklenen cihaz</b> bilgisayara bağlı değildir: işaretliyse soldaki seçim ne olursa " +
+        "olsun ağda ilk kez görülen her cihaz için gönderilir.").set({ textColor: "app-muted", rich: true, wrap: true, allowGrowX: true }));
       const kindList = new ankamon.ui.homebackup.CheckColumn();
       right.add(kindList, { flex: 1 });
       lists.add(left, { flex: 1 });
@@ -436,7 +452,10 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       deviceList.setItems(this.__devices.map(b => ({
         value: b.id, label: b.label || b.hostname || b.ip || "#" + b.id, checked: !!rule && rule.device_ids.includes(b.id)
       })), "Kayıtlı bilgisayar yok.");
-      kindList.setItems(Object.entries(d.kinds).map(([key, k]) => ({ value: key, label: k.label, checked: !!rule && rule.kinds.includes(key) })), "Tür yok.");
+      // Hazır kuralda (preset) seçili tür listenin başında görünsün.
+      const presetKinds = (preset && preset.kinds) || [];
+      const kindEntries = Object.entries(d.kinds).sort((a, b) => presetKinds.includes(b[0]) - presetKinds.includes(a[0]));
+      kindList.setItems(kindEntries.map(([key, k]) => ({ value: key, label: k.label, checked: ((rule || preset || {}).kinds || []).includes(key) })), "Tür yok.");
       if (rule) {
         mode.setSelection([mode.getSelectables(true).find(i => i.getModel() === rule.mode)]);
       }

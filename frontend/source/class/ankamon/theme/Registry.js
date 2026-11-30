@@ -91,6 +91,32 @@ qx.Class.define("ankamon.theme.Registry", {
       qx.Class.include(qx.ui.menu.AbstractButton, ville.theme.MEmbed);
       qx.Class.include(qx.ui.menu.Menu, ville.theme.MMenu);
       qx.Class.include(qx.ui.tabview.TabView, ville.theme.MTabView);
+      this.__pinTabMark();
+    },
+
+    /**
+     * Fluent sekme çubuğunda seçili sekmenin altındaki renkli çizgi (MTabView dynamicMark) çubuğa sıradan bir parça olarak
+     * eklenir; sekme yazısı sonradan değişince yerleşim onu son sekmenin sağına itiyordu (kullanıcı bildirimi 2026-11-30:
+     * Wi-Fi Monitör ilk açılışta Yardım'ın sağında mavi çizgi). Yerleşim her çalıştığında çizgi seçili sekmenin altına konur;
+     * çubukta yer kaplamaz.
+     */
+    __pinTabMark() {
+      const proto = qx.ui.tabview.TabView.prototype;
+      const apply = proto._applyDynamicMark;
+      proto._applyDynamicMark = function(mark, old) {
+        apply.call(this, mark, old);
+        const render = mark.renderLayout;
+        mark.set({ width: 1, minWidth: 0, allowGrowX: false });
+        mark.renderLayout = (left, top, width, height, ...rest) => {
+          const page = this.getSelection()[0];
+          const bounds = page && page.getButton().getBounds();
+          if (bounds) {
+            const thick = mark.getHeight() || height;
+            return render.call(mark, bounds.left, bounds.top + bounds.height - thick, bounds.width, thick, ...rest);
+          }
+          return render.call(mark, left, top, width, height, ...rest);
+        };
+      };
     }
   }
 });

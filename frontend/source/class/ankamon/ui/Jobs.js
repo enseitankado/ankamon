@@ -35,7 +35,8 @@
  *
  * Komut/hazır işlemde cihazlar PARALEL, kaynak yetmezse grup grup çalışır (bkz. runner/__main__.py):
  * liste duruma göre gruplanır ve renklenir — önce çalışanlar (mavi, dönen halka: ui.JobSpinner), sonra sırada bekleyenler
- * (gri ⏳), en sonda bitenler (yeşil ✓ / kırmızı ✕ / turuncu ⚠); üst satırda sayıları. "Tümü"
+ * (gri ⏳), en sonda bitenler (yeşil ✓ / kırmızı ✕ / turuncu ⚠). Üst satırda durum sayıları, adların sağında
+ * çıkış kodu yazmaz (kullanıcı isteği 2026-11-30). "Tümü"
  * görünümünde her satır [cihaz] önekli; bir cihaz bitmeden araya başkası girebildiğinden boş satırlı
  * ayraç yalnız önceki cihaz bitmişse konur (sıralı görevlerde eskisi gibi cihaz cihaz okunur).
  */
@@ -237,13 +238,12 @@ qx.Class.define("ankamon.ui.Jobs", {
             items.set(t.device_id, item);
             list.add(item);
           }
-          const code = t.exit_code === null || t.exit_code === undefined ? "" : ` (${t.exit_code})`;
           const pct = t.status === "running" && percent.has(t.device_id) ? ` — %${percent.get(t.device_id)}` : "";
           const color = ankamon.ui.Jobs.STATUS_COLOR[t.status] || "inherit";
           item.setRich(true);
           const mark = t.status === "running" ? ankamon.ui.JobSpinner.html() : (icon[t.status] || "•");
           item.setLabel(`<span style="color:${color}${t.status === "running" ? ";font-weight:600" : ""}">` +
-            `${mark} ${qx.bom.String.escape(t.device)}${code}${pct}</span>`);
+            `${mark} ${qx.bom.String.escape(t.device)}${pct}</span>`);
         });
         // Grup sırası: çalışanlar üstte, sonra sıradakiler, en altta bitenler (her grupta ad sırası).
         const rank = st => ankamon.ui.Jobs.STATUS_RANK[st] ?? 2;
@@ -327,19 +327,9 @@ qx.Class.define("ankamon.ui.Jobs", {
           barLabel.setValue(`Toplam: %${total}`);
         }
         const title = qx.bom.String.escape(res.job.title || "");
-        const count = st => res.targets.filter(t => t.status === st).length;
-        const C = ankamon.ui.Jobs.STATUS_COLOR;
-        const failed = count("failed") + count("unreachable");
-        const counts = res.targets.length > 1
-          ? ` — <span style="color:${C.running}">${ankamon.ui.JobSpinner.html()} ${count("running")} çalışıyor</span> · ` +
-            `<span style="color:${C.queued}">⏳ ${count("queued")} sırada</span> · ` +
-            `<span style="color:${C.ok}">✓ ${count("ok")} başarılı</span>` +
-            (failed ? ` · <span style="color:${C.failed}">✕ ${failed} başarısız</span>` : "") +
-            (count("skipped") ? ` · <span style="color:${C.skipped}" title="Bu işlevin o cihazların işletim sisteminde uygulaması yok">⤼ ${count("skipped")} atlandı (işletim sistemi)</span>` : "")
-          : "";
         status.setValue(running
-          ? `<b>${title}</b> — ${F.jobStatus(res.job.status)}: ${done}/${res.targets.length} cihaz bitti${counts}`
-          : `<b>${title}</b> — ${F.jobStatus(res.job.status)}. ${qx.bom.String.escape(res.job.summary || "")}${counts}`);
+          ? `<b>${title}</b> — ${F.jobStatus(res.job.status)}: ${done}/${res.targets.length} cihaz bitti`
+          : `<b>${title}</b> — ${F.jobStatus(res.job.status)}. ${qx.bom.String.escape(res.job.summary || "")}`);
         if (!running && opts.onDone && !doneNotified) {
           doneNotified = true;
           opts.onDone(res);

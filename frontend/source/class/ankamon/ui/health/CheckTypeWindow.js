@@ -134,7 +134,7 @@ qx.Class.define("ankamon.ui.health.CheckTypeWindow", {
         field("Sıklık", days, `gün: her cihaz en az bu kadar günde bir kendiliğinden denetlenir (varsayılan ${row.daysDefault} gün). ` +
           "<b>Bütün SSH denetimi başlıkları için ortaktır</b> (hepsine aynı bağlantıda bakılır).");
         info("Bulgu düzeyi", `${row.level} — denetimin sonucuna göre (ölçülen değer ve eşiklerle)`);
-        info("Anlık taranır", "Evet — Denetle sekmesinde ② \"Tam denetim\" (seçili cihazlar) ya da ③ Sonuçlar ▸ Şimdi tara (açık tüm cihazlar)");
+        info("Anlık taranır", "Evet — Denetle sekmesinde ② \"Tam denetim\" (seçili cihazlar)");
         collect = () => ({ path: "/diagnose/interval", body: { days: days.getValue() === row.daysDefault ? null : days.getValue() } });
         reset = () => days.setValue(row.daysDefault);
         days.setEnabled(canEdit);

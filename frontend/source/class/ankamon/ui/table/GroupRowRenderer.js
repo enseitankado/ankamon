@@ -35,14 +35,20 @@
 qx.Class.define("ankamon.ui.table.GroupRowRenderer", {
   extend: qx.ui.table.rowrenderer.Default,
 
-  /** @param isChild {Function} (rowData) → alt satır mı */
-  construct(isChild) {
+  /**
+   * @param isChild {Function} (rowData) → alt satır mı
+   * @param textOnly {Boolean?} true: zemin ve şerit yok, alt satır yalnız farklı YAZI rengiyle ayrılır (Varlıklar ▸
+   *   Servisler — kullanıcı isteği 2026-11-30)
+   */
+  construct(isChild, textOnly = false) {
     super();
     this.__isChild = isChild;
+    this.__textOnly = textOnly;
   },
 
   members: {
     __isChild: null,
+    __textOnly: false,
 
     __childStyle() {
       const c = this._colors;
@@ -51,6 +57,10 @@ qx.Class.define("ankamon.ui.table.GroupRowRenderer", {
       // Tanımsız adı resolve() olduğu gibi ("primary") döndürür → geçersiz CSS; önce isDynamic.
       const mgr = qx.theme.manager.Color.getInstance();
       const accent = mgr.isDynamic("primary") ? mgr.resolve("primary") : c.colSelected;
+      if (this.__textOnly) {
+        // Yazı, temanın yazı rengiyle vurgu renginin karışımı: hem açık hem koyu temada okunur, normal satırdan ayrılır.
+        return { color: `color-mix(in srgb, ${c.colNormal} 40%, ${accent})` };
+      }
       return {
         background: `color-mix(in srgb, ${accent} 14%, ${c.bgcolEven})`,
         color: `color-mix(in srgb, ${c.colNormal} 80%, ${accent})`,
@@ -69,7 +79,7 @@ qx.Class.define("ankamon.ui.table.GroupRowRenderer", {
         return style;
       }
       const s = this.__childStyle();
-      return `${style};background-color:${s.background};color:${s.color};box-shadow:${s.accent}`;
+      return s.background ? `${style};background-color:${s.background};color:${s.color};box-shadow:${s.accent}` : `${style};color:${s.color}`;
     },
 
     // overridden: seçim/odak değişince yerinde güncelleme
@@ -77,9 +87,11 @@ qx.Class.define("ankamon.ui.table.GroupRowRenderer", {
       super.updateDataRowElement(rowInfo, rowElem);
       if (this.__styled(rowInfo)) {
         const s = this.__childStyle();
-        rowElem.style.backgroundColor = s.background;
         rowElem.style.color = s.color;
-        rowElem.style.boxShadow = s.accent;
+        if (s.background) {
+          rowElem.style.backgroundColor = s.background;
+          rowElem.style.boxShadow = s.accent;
+        }
       } else {
         rowElem.style.boxShadow = "";
       }

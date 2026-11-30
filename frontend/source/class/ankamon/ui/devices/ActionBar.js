@@ -148,10 +148,14 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       button.addListener("pointerup", () => button.getEnabled() && paint(colors.hover));
     },
 
-    /** Panel düğmesinin içeriği: simge + altında küçük yazı. */
-    toolHtml(iconSvg, label) {
+    /**
+     * Panel düğmesinin içeriği: simge + altında küçük yazı. Yazıdaki "\n" satır böler (uzun etiket düğmeyi genişletmesin).
+     * @param lines {Integer?} yazıya ayrılan en az satır sayısı — iki satırlı çubukta tek satırlı düğmelerin simgeleri hizalı kalsın
+     */
+    toolHtml(iconSvg, label, lines = 1) {
       return `${iconSvg}` +
-        `<div style="margin-top:2px;font-size:11px;line-height:13px;text-align:center;white-space:nowrap">${qx.bom.String.escape(label)}</div>`;
+        `<div style="margin-top:2px;font-size:11px;line-height:13px;text-align:center;white-space:nowrap;min-height:${13 * lines}px">` +
+        `${qx.bom.String.escape(label).replace(/\n/g, "<br>")}</div>`;
     }
   },
 

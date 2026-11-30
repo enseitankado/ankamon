@@ -29,8 +29,9 @@
  * Sağlık ▸ Denetle (kimlik "reports"; eski "Denetim raporları", "Bakım ▸ Bakım", "Sorun tespiti"; bkz. page.Anomalies): SSH denetimi
  * raporları. YALNIZ tespit raporu (kullanıcı isteği — Cihazlar grid'i, Ekranlar vb. yok).
  *
- * Taramalar "diagnose" görevleridir (bkz. worker/ankamon/executor/diagnose.py): "Şimdi tara" o an
- * çevrimiçi TÜM cihazları paralel denetler (aynı anda kaç cihaz: konteynerin CPU/RAM boşluğuna göre); ayrıca worker kaynaklar müsaitken her cihazı haftada en az
+ * Taramalar "diagnose" görevleridir (bkz. worker/ankamon/executor/diagnose.py): Denetle ▸ ② "Tam denetim" seçili
+ * cihazları paralel denetler (aynı anda kaç cihaz: konteynerin CPU/RAM boşluğuna göre; ③'teki "Yenile" ve "Şimdi tara"
+ * düğmeleri kalktı — kullanıcı isteği 2026-11-30, sayfa kendiliğinden tazelenir); ayrıca worker kaynaklar müsaitken her cihazı haftada en az
  * bir kez kendiliğinden tarar (bkz. worker/ankamon/tasks/diagnose_schedule.py). Raporlar /api/diagnose'dan
  * gelir (bkz. backend DiagnoseApi); "Rapor" seçicisinden önceki taramalar da açılabilir.
  *
@@ -45,7 +46,7 @@
  * Acil, Dikkat, Bilgi'de liste her zaman — kullanıcı isteği, eski "Cihaz" seçicisinin yerine). Altta seçili cihazın
  * bulguları ve önerileri (cihaz seçilmeden boş, başlık satırı yok); ayırıcı Durum'daki gibi kalın. Düzeye göre süzme
  * grid'in Genel durum / Acil / Dikkat / Bilgi sütunlarında (üstteki eski "Göster" kutuları kalktı — kullanıcı isteği). Hepsi sunucuya gitmeden son rapor verisinden yeniden çizilir (bkz. __render / __apply).
- * Durum'daki SSH bulgusuna çift tık → showDevice(): "Son durum" + grid o cihaza süzülür.
+ * Durum'daki SSH bulgusuna çift tık satırın ayrıntı penceresini açar (ui.health.Status).
  */
 qx.Class.define("ankamon.page.Diagnose", {
   extend: ankamon.page.Base,
@@ -60,18 +61,7 @@ qx.Class.define("ankamon.page.Diagnose", {
     super(user, null);
     this._actions.exclude();
     const top = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "middle" }));
-    const button = (label, handler) => {
-      const b = new qx.ui.form.Button(label);
-      b.addListener("execute", handler);
-      top.add(b);
-      return b;
-    };
-    button("Yenile", () => this.refresh());
-    if (this._can("diagnose")) {
-      button("Şimdi tara", () => this.__start())
-        .set({ toolTipText: "O an çevrimiçi olan tüm cihazları denetler (sistem kaynaklarına göre birden çok cihaz aynı anda)" });
-    }
-    top.add(new qx.ui.basic.Label("Rapor:").set({ marginLeft: 8 }));
+    top.add(new qx.ui.basic.Label("Rapor:"));
     this.__runBox = new qx.ui.form.SelectBox().set({ width: 480 });
     // Seçili raporun yazısı (süren taramada dönen halka HTML'i) kutunun kendisinde de HTML çizilsin;
     // kip, etikete yazı konmadan verilmeli.
@@ -164,7 +154,7 @@ qx.Class.define("ankamon.page.Diagnose", {
 
     /**
      * Gömülü kip (Sağlık ▸ Denetle ▸ ③ Sonuçlar — kullanıcı isteği 2026-11-12: SSH denetim raporları ile anlık yoklama tek
-     * grid'de): yalnız üst satır (Yenile, Şimdi tara, Rapor seçici, ilerleme) görünür; rapor "reportLoaded" olayıyla
+     * grid'de): yalnız üst satır (Rapor seçici, ilerleme) görünür; rapor "reportLoaded" olayıyla
      * dışarı verilir, satırları ui.anomaly.Scan çizer.
      */
     setEmbedded(on) {
@@ -177,7 +167,6 @@ qx.Class.define("ankamon.page.Diagnose", {
     },
     __filters: null,
     __allRows: null,
-    __pendingDevice: null,
     __selKey: null,
     __restoring: false,
     __runBox: null,
@@ -238,18 +227,6 @@ qx.Class.define("ankamon.page.Diagnose", {
         this.__runBox.setSelection([pick]);
       }
       this.__silent = false;
-    },
-
-    async __start() {
-      let res;
-      try {
-        res = await ankamon.io.Api.post("/jobs", { type: "diagnose", all_online: true });
-      } catch (e) {
-        ankamon.ui.Dialog.error(e);
-        return;
-      }
-      this.__jobId = res.id;
-      this.refresh(); // listeye yeni taramayı al ve izle
     },
 
     async __follow(jobId) {
@@ -324,8 +301,8 @@ qx.Class.define("ankamon.page.Diagnose", {
       const sc = this.__schedule;
       let s = "<b>Denetle</b>: seçili cihazlara şimdi bakar. ① cihazları, ② denetimleri seçip düğmeye basın (<i>Tam denetim</i> = " +
         "uzak bağlantı/SSH denetimi: disk (SMART) ve boş alan, işlemci ve kasa sıcaklığı, fan, RAM, güncellemeler, başarısız " +
-        "servisler…; altındakiler sürekli izleme denetimlerinin anlık yoklaması). ③ Sonuçlar'da <b>Şimdi tara</b> açık tüm " +
-        "cihazları tam denetler; tabloda tam denetim, anlık yoklama ve süren sürekli izleme bulguları birlikte görünür (satıra " +
+        "servisler…; altındakiler sürekli izleme denetimlerinin anlık yoklaması). ③ Sonuçlar'daki " +
+        "tabloda tam denetim, anlık yoklama ve süren sürekli izleme bulguları birlikte görünür (satıra " +
         "çift tık: tamamı). BIOS pili ve saat sürekli izlemededir.";
       s += `<br><br><b>Otomatik tarama:</b> her cihaz en az ${esc(sc ? sc.interval_days : 7)} günde bir, sunucu yükü ve ` +
         "ağ trafiği düşükken; cihaz yalnız açıkken taranabilir. Her cihazın zamanı ayrı işlediğinden otomatik " +
@@ -337,22 +314,6 @@ qx.Class.define("ankamon.page.Diagnose", {
       }
       s += "<br><br>Ayrıntılar: <b>Yardım</b> sekmesi.";
       this.__tabButton.setToolTipText(`<div style="max-width:520px;white-space:normal">${s}</div>`);
-    },
-
-    /**
-     * Durum'daki SSH bulgusundan gelince: "Son durum" raporu (Durum her cihazın en son denetimini gösterir) ve grid o
-     * cihaza süzülür; satır gelince seçilir (bulguları altta açılsın).
-     */
-    showDevice(name) {
-      this.__pendingDevice = name;
-      const latest = this.__runBox.getChildren().find(it => it.getModel() === "latest");
-      if (latest && this.__jobId !== "latest") {
-        this.__runBox.setSelection([latest]);
-      } else {
-        this.__jobId = "latest";
-      }
-      this.__filters.device.setValue(`"${name}"`);
-      this.__apply();
     },
 
     __parse(t) {
@@ -435,7 +396,7 @@ qx.Class.define("ankamon.page.Diagnose", {
         return;
       }
       const B = ankamon.page.Base;
-      const selected = this.__pendingDevice === null ? this.__selKey : null;
+      const selected = this.__selKey;
       const filters = this.__columns.map((c, i) => ({ i: i + 1, text: (this.__filters[c.id].getValue() || "").trim() }))
         .filter(f => f.text);
       const shown = this.__allRows.filter(cells => filters.every(f => B.filterMatch(cells[f.i], f.text)));
@@ -444,14 +405,10 @@ qx.Class.define("ankamon.page.Diagnose", {
       let index = -1;
       for (let row = 0; row < tm.getRowCount(); row++) {
         const data = tm.getRowData(row);
-        if (this.__pendingDevice !== null ? data[1] === this.__pendingDevice : data[0] === selected) {
+        if (data[0] === selected) {
           index = row;
           break;
         }
-      }
-      // Bekleyen cihaz "Son durum" geldiğinde bulunduysa ya da o raporda hiç yoksa bırakılır.
-      if (this.__pendingDevice !== null && (index >= 0 || (this.__job && this.__job.latest))) {
-        this.__pendingDevice = null;
       }
       const sm = this.__table.getSelectionModel();
       if (index >= 0) {

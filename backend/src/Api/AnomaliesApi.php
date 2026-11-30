@@ -139,6 +139,16 @@ final class AnomaliesApi
             'source_detail' => 'Elektrik kesintisi kayıtları, cihazların çevrim içi yoklaması (10 sn) ve fiziksel konum kodları.',
             'every' => '5 dk',
         ],
+        'net_new_device' => [
+            'label' => 'Ağa yeni eklenen cihaz',
+            'description' => 'Ağ taramasında bir cihaz (MAC adresi) ilk kez görüldü: ağa yeni bir bilgisayar, telefon, yazıcı, kamera… bağlandı. Ankamon bir ağı 1 hafta izledikten (Varlıklar dolduktan) sonra çalışır; ilk hafta bulunan cihazlar, elle eklenen varlıklar ve başka ağa geçen cihazlar yeni sayılmaz. '
+                . 'Telefon ve tabletler rastgele MAC adresi kullanabildiğinden aynı cihaz yeni adresle yeniden görünebilir; ayrıntıda yazar. Bir olaydır (süren bir sorun değil): Geçmiş\'te görülür, bildirimi bir kez gider.',
+            'level' => 'info',
+            'scan' => false,
+            'source' => 'Ağ taraması',
+            'source_detail' => 'Varlıklar\'ı dolduran ağ taraması: MAC adresinin ilk görülme anı (cihaza bağlanılmaz).',
+            'every' => '60 sn',
+        ],
         'ssh_bruteforce' => [
             'label' => 'SSH kaba kuvvet',
             'description' => 'Aynı kaynaktan en az 10 başarısız SSH girişi (aralarında 10 dakikadan uzun ara yok). Kaynak adres ve denenen hesaplar ayrıntıda; kaynak Ankamon\'un kendisi de olabilir (ayarlardaki parola cihazınkinden farklıysa).',
@@ -359,7 +369,11 @@ final class AnomaliesApi
                     extract(epoch FROM a.ended_at)::bigint AS ended_at,
                     a.detail
              FROM anomalies a LEFT JOIN devices b ON b.id = a.device_id
-             WHERE a.ended_at IS NULL OR (a.ended_at >= to_timestamp(?) AND a.started_at <= to_timestamp(?))
+             WHERE (a.ended_at IS NULL OR (a.ended_at >= to_timestamp(?) AND a.started_at <= to_timestamp(?)))
+               -- Cihaz kaydı olmayan yeni varlığın kaydı (device_id boş) varlık grubu kısıtlı kullanıcıya yalnız varlığın
+               -- kendisini görebiliyorsa (net_devices RLS) açılır: kapsam dışı cihazın MAC/IP'si sızmasın.
+               AND (a.kind <> 'net_new_device' OR a.device_id IS NOT NULL OR CURRENT_USER <> 'ankamon_scoped'
+                    OR EXISTS (SELECT 1 FROM net_devices n WHERE n.mac::text = a.host))
              ORDER BY a.started_at DESC LIMIT ?",
             [$from, $to, $limit]
         );

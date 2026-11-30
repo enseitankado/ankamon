@@ -153,8 +153,7 @@ değiştirebilir); uzak bağlantı bulgularının düzeyi ölçülen değere gö
   <li>Bir cihazı seçin: alttaki tabloda yalnız onun bulguları görünür (seçim yokken boştur) — <b>Düzey, Bulgu, Yol,
       Kaynak, Nasıl bakıldı, Sıklık, Zaman, Ayrıntı</b>. Uzak bağlantı bulgularından burada yalnız Acil ve Dikkat
       olanlar gösterilir; Bilgi düzeyindekiler Denetle ▸ ③ Sonuçlar'dadır.</li>
-  <li>Bulguya çift tıklayın: kaydına gider — Log / İzleme bulgusu → <b>Geçmiş</b>'te o cihaz; Uzak bağlantı bulgusu →
-      <b>Denetle</b>, ③ Sonuçlar o cihaza süzülmüş.</li>
+  <li>Bulguya çift tıklayın: satırın bütün ayrıntısı (öneri, kaynak, nasıl ve ne sıklıkla bakıldığı) pencerede açılır.</li>
   <li>Sütun başlığına tıklamak sıralar, başlıktaki kutu süzer (elle yazın ya da ▾ ile hazır listeden seçin). Üst
       tablonun süzgeci ve sıralaması hatırlanır. İki tablo arasındaki kalın çubuk sürüklenerek boylar ayarlanır.</li>
 </ol>
@@ -185,8 +184,7 @@ değiştirebilir); uzak bağlantı bulgularının düzeyi ölçülen değere gö
 </ul>
 <h4>③ Sonuçlar</h4>
 <ul>
-  <li>Üst satır uzak bağlantı denetim raporlarını yönetir: <b>Yenile</b>, <b>Şimdi tara</b> (o an açık olan
-      <b>tüm</b> cihazları tam denetler), <b>Rapor</b> seçicisi ve süren denetimin ilerlemesi ("Denetleniyor: …" —
+  <li>Üst satır uzak bağlantı denetim raporlarını yönetir: <b>Rapor</b> seçicisi ve süren denetimin ilerlemesi ("Denetleniyor: …" —
       ② ile aynı ara adımlı gösterim).</li>
   <li><b>Rapor</b> seçicisinde önce <b>Son durum — tüm cihazlar</b> gelir: denetlenmiş her cihazın en son denetimi,
       hangi taramada yapılmış olursa olsun. Altında tek tek taramalar (en yeni 30): tarih, <i>otomatik</i> ya da
@@ -205,7 +203,8 @@ değiştirebilir); uzak bağlantı bulgularının düzeyi ölçülen değere gö
   <li>Üstteki <b>Rapor dönemi</b>ni seçin: Son 24 saat, Son 7 gün, Son 30 gün (varsayılan), Son 90 gün, Son 1 yıl, Tümü.</li>
   <li>Üst tablo cihaz × bulgu özetidir: <b>Cihaz, Anomali, Sayı, Toplam süre, En uzun, Son başlangıç, Şu an</b>.
       Başlığın ve hücrenin üzerine gelince ne anlama geldiği yazar. Toplam süre döneme kırpılır.</li>
-  <li>Bir özet satırı seçin: alt tablo o cihazın o bulgusuna süzülür; seçim kalkınca bütün kayıtlar görünür.</li>
+  <li>Bir özet satırı seçin: alt tablo o cihazın o bulgusuna süzülür; seçim kalkınca bütün kayıtlar görünür.
+      Süzgeçler saklanmaz: sekmeye her girişte bütün sütunların süzgeci temizdir.</li>
   <li>Alt tablo tek tek kayıtlardır: <b>Cihaz, Bulgu, Durum</b> (Sürüyor / Bitti)<b>, Kaynak, Başlangıç, Bitiş, Süre,
       Ayrıntı</b>. Satıra çift tıklayın: kaydın tamamı ve "Bu bulgu nedir?" açıklaması.</li>
 </ol>
@@ -234,7 +233,11 @@ ağ) varlık grubunun altındaki <b>Sensörler</b>'dedir.</p>
   <li>Bildirim ayrıntılıdır: cihaz (takma ad · bilgisayar adı · IP), konum, sorun, ne zaman başladığı, ölçüm /
       ayrıntı, ne demek olduğu, öneri, Ankamon'da bakılacak yer ve kural adı. Özet bildirimi dönemi ve cihaz başına
       tür × sayıyı listeler. Bu metin seçilen ntfy sunucusuna gönderilir.</li>
-  <li><b>Gönderilen bildirimler</b>: <b>Zaman, Kural, Başlık, Metin, Durum</b> (Gönderildi / Hata); <b>Seçilenleri sil</b>,
+  <li><b>Ağa yeni eklenen cihaz</b> türü tek bir bilgisayara bağlı değildir: kuralda bu tür işaretliyse ① Bilgisayarlar
+      seçimi ne olursa olsun ağda ilk kez görülen her cihaz için bir bildirim gider. Ankamon bir ağı <b>1 hafta</b>
+      izledikten sonra çalışır; ilk hafta bulunan cihazlar "yeni" sayılmaz. Genel bakış ▸ Öneriler'deki düğme bu kuralı
+      hazır doldurulmuş açar.</li>
+  <li><b>Gönderilen bildirimler</b>: <b>Zaman, Kural, Cihaz, Başlık, Metin, Durum</b> (Gönderildi / Hata); <b>Seçilenleri sil</b>,
       <b>Tümünü sil</b> yalnız buradaki kaydı siler, telefona ulaşmış bildirimi değil.</li>
 </ol>
 
@@ -250,8 +253,8 @@ ağ) varlık grubunun altındaki <b>Sensörler</b>'dedir.</p>
 
 <h3>Uzak bağlantı denetimi ne zaman yapılır?</h3>
 <table>
-  <tr><th>Elle</th><td><b>Denetle</b> ▸ ② <i>Tam denetim</i> seçili cihazları, ③'teki <b>Şimdi tara</b> o an açık olan
-    tüm cihazları denetler (aynı anda kaç cihaz: sunucunun boş işlemci/belleğine göre). <b>Sistem ▸ Zamanlanmış
+  <tr><th>Elle</th><td><b>Denetle</b> ▸ ② <i>Tam denetim</i> seçili cihazları (açık olanların hepsi için ①'de <b>Çevrim içi</b>)
+    denetler (aynı anda kaç cihaz: sunucunun boş işlemci/belleğine göre). <b>Sistem ▸ Zamanlanmış
     görevler</b>'den belli zamanlara da kurulabilir.</td></tr>
   <tr><th>Otomatik</th><td>Her cihaz <b>en az ${esc(days)} günde bir</b> kendiliğinden denetlenir. Saat cihaz başına
     işler: son başarılı denetimden ~${esc(early)} gün geçince sunucu boştayken (düşük işlemci yükü, yeterli boş bellek,

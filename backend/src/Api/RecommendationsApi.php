@@ -45,12 +45,12 @@ use Ankamon\Core\Settings;
  *  - settings: Sistem ▸ Ayarlar'ın sekmesini açar {tab}
  *  - ready: hazır işlemi devices için Komut çalıştır penceresinde seçili açar {id}
  *  - enroll: Ankamon'a katılım komutu penceresi (ui.devices.EnrollDialog)
- *  - page: sayfa açar {page, tab?}
+ *  - page: sayfa açar {page, tab?, newRule?: {name, kinds} — Bildirimler'de hazır doldurulmuş kural penceresi}
  * Yetki: önerinin işlemi kullanıcının yetkisinde değilse öneri gösterilmez (ör. Cihaz erişimi yalnız yönetici).
  */
 final class RecommendationsApi
 {
-    private const RULES = ['accessPassword', 'unmanagedComputers', 'noSensorData', 'wakeOnLanOff'];
+    private const RULES = ['accessPassword', 'unmanagedComputers', 'noSensorData', 'wakeOnLanOff', 'newNetDeviceRule'];
     /** Yönetilebilir: SSH ile oturum açılabiliyor ve yoklama taze (DevicesApi "manageable" ile aynı). */
     private const MANAGEABLE = "b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes'";
 
@@ -168,6 +168,39 @@ final class RecommendationsApi
             'count' => count($devices),
             'devices' => $devices,
             'action' => ['type' => 'ready', 'id' => 'wake-on-lan', 'label' => 'Uzaktan uyandırmayı etkinleştir…'],
+        ];
+    }
+
+    /**
+     * Ağa yeni eklenen cihaz bildirimi (kullanıcı isteği 2026-11-30): Ankamon en az 1 hafta çalışıp Varlıklar dolduktan sonra,
+     * bu türü gönderen açık kural yoksa önerilir; düğme Sağlık ▸ Bildirimler'de hazır doldurulmuş yeni kural penceresini açar.
+     */
+    private function newNetDeviceRule(array $user): ?array
+    {
+        if (!Auth::can($user, 'anomalies.notify') || !Auth::can($user, 'anomalies')) {
+            return null;
+        }
+        // Varlık grubu kısıtlı kullanıcının ağ geneli bildirimi kurması kapsamını aşar.
+        if (Db::value('SELECT CURRENT_USER') === 'ankamon_scoped') {
+            return null;
+        }
+        $ready = Db::value("SELECT 1 FROM net_networks WHERE created_at <= now() - interval '7 days' LIMIT 1");
+        if (!$ready || Db::value("SELECT 1 FROM ntfy_rules WHERE enabled AND (kinds = '{}' OR 'net_new_device' = ANY(kinds)) LIMIT 1")) {
+            return null;
+        }
+        $n = (int) Db::value("SELECT count(*) FROM anomalies WHERE kind = 'net_new_device' AND started_at > now() - interval '7 days'");
+        $topic = trim((string) (Settings::get('ntfy')['topic'] ?? ''));
+        return [
+            'level' => 'info',
+            'title' => 'Ağınıza yeni bir cihaz bağlandığında telefonunuza bildirim alabilirsiniz',
+            'text' => 'Ankamon ağınızdaki cihazları tanıyacak kadar (en az 1 hafta) çalıştı. Bundan sonra ağda ilk kez görülen her '
+                . 'bilgisayar, telefon, yazıcı ya da başka cihaz için size haber verebilir; böylece ağa izinsiz takılan bir cihazı hemen fark edersiniz. '
+                . ($n > 0 ? "Son 7 günde ağda $n yeni cihaz görüldü. " : 'Son 7 günde yeni cihaz görülmedi. ')
+                . 'Düğmeye basınca bildirim kuralı doldurulmuş olarak açılır; Kaydet\'e basmanız yeterlidir.'
+                . ($topic === '' ? ' Bildirim alabilmek için aynı sayfada önce ntfy konusunu da belirleyin.' : ''),
+            'count' => $n,
+            'action' => ['type' => 'page', 'page' => 'anomalies', 'tab' => 'notifications', 'label' => 'Bildirim kuralı oluştur…',
+                'newRule' => ['name' => 'Ağa yeni eklenen cihaz', 'kinds' => ['net_new_device']]],
         ];
     }
 

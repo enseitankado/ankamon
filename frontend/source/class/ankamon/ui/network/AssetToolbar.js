@@ -34,8 +34,13 @@
 qx.Class.define("ankamon.ui.network.AssetToolbar", {
   extend: qx.ui.container.Composite,
 
-  construct() {
-    super(new qx.ui.layout.HBox(1).set({ alignY: "middle" }));
+  /**
+   * @param opts {Map?} {lines: yazıya ayrılan satır sayısı (varsayılan 1; 2: etiketlerde "\n" ile iki satır),
+   *   wrap: true → dar pencerede düğmeler alt satıra geçer}
+   */
+  construct(opts = {}) {
+    super(opts.wrap ? new qx.ui.layout.Flow(1, 2).set({ alignY: "middle" }) : new qx.ui.layout.HBox(1).set({ alignY: "middle" }));
+    this.__lines = opts.lines || 1;
     this.__colors = ankamon.ui.devices.ActionBar.panelLook(this);
     this.__flat = new qx.ui.decoration.Decorator().set({ radius: 5 });
     // ActionBar'la aynı dolgu/kenar; sağ kenar boşluğu yanındaki çubuğun sol boşluğuyla birleşir.
@@ -45,6 +50,46 @@ qx.Class.define("ankamon.ui.network.AssetToolbar", {
   members: {
     __colors: null,
     __flat: null,
+    __lines: 1,
+
+    /**
+     * Sürgülü ayar (kullanıcı isteği 2026-11-30, Wi-Fi Monitör): üstte değerli yazı, altında sürgü; seçenekler sıralı listeden.
+     * @param spec {Map} {label, values: [değer, …], value, text: (değer) → yazı, tip?, handler: (değer) → void}
+     *   handler sürükleme durunca (~0,7 sn) bir kez çağrılır; ilk değer tetiklemez
+     * @return {qx.ui.container.Composite} userData "ankamon.slider": sürgü
+     */
+    addSlider(spec) {
+      const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(3)).set({ padding: [4, 8], width: 100, allowGrowY: false, backgroundColor: "transparent" });
+      const label = new qx.ui.basic.Label("").set({ rich: true, allowGrowX: true, textAlign: "center", textColor: this.__colors.text });
+      const slider = new qx.ui.form.Slider().set({ minimum: 0, maximum: spec.values.length - 1, singleStep: 1, pageStep: 1,
+        value: Math.max(0, spec.values.indexOf(spec.value)), height: 16 });
+      const show = () => label.setValue(`<div style="font-size:11px;line-height:13px;white-space:nowrap">${qx.bom.String.escape(spec.label)}<br>` +
+        `<b>${qx.bom.String.escape(spec.text(spec.values[slider.getValue()]))}</b></div>`);
+      show();
+      let timer = null;
+      let last = slider.getValue();
+      slider.addListener("changeValue", () => {
+        show();
+        if (timer) {
+          timer.stop();
+        }
+        timer = qx.event.Timer.once(() => {
+          timer = null;
+          if (!slider.isDisposed() && slider.getValue() !== last) {
+            last = slider.getValue();
+            spec.handler(spec.values[last]);
+          }
+        }, this, 700);
+      });
+      box.add(label);
+      box.add(slider);
+      if (spec.tip) {
+        [box, label, slider].forEach(w => w.setToolTipText(spec.tip));
+      }
+      box.setUserData("ankamon.slider", slider);
+      this.add(box);
+      return box;
+    },
 
     /**
      * @param spec {Map} {label, icon (ActionIcons adı), tip?, handler: (düğme) → void, menu?: true (yazıya ▾ eklenir),
@@ -96,7 +141,7 @@ qx.Class.define("ankamon.ui.network.AssetToolbar", {
     setToolLabel(button, label) {
       const spec = button.getUserData("ankamon.assetTool");
       button.setLabel(ankamon.ui.devices.ActionBar.toolHtml(ankamon.ui.devices.ActionIcons.svg(spec.icon),
-        label + (spec.menu ? " ▾" : "")));
+        label + (spec.menu ? " ▾" : ""), this.__lines));
     }
   }
 });

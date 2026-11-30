@@ -39,7 +39,7 @@
  *  - "Durum" (ui.health.Status): her cihazın şu anki sağlığı, iki yolun bulguları tek tabloda (GET /api/device-health).
  *  - "Denetle" (ui.anomaly.Scan; kimlik "reports"): eski "Denetle" ve "Tara" sekmeleri tek sekmede (kullanıcı isteği
  *    2026-11-12) — cihazları ve denetimleri seçip o an tarama (anlık yoklama + tam SSH denetimi), altta sonuçlar: SSH
- *    denetim raporları (gömülü page.Diagnose — rapor seçici, "Şimdi tara", grid, bulgular) ve anlık yoklama tablosu.
+ *    denetim raporları (gömülü page.Diagnose — rapor seçici) ve anlık yoklama tablosu.
  *    Durum'un hemen sağında.
  *  - "Geçmiş" (ui.anomaly.Records): sürekli izleme kayıtları, seçili dönem — üstte cihaz × bulgu özeti, altta kayıtlar
  *    (eski "Geçmiş" ve "Özet" sekmeleri birleşti — kullanıcı isteği 2026-11-10). "Rapor dönemi" seçicisi sekmenin içinde.
@@ -235,25 +235,10 @@ qx.Class.define("ankamon.page.Anomalies", {
       if (opts && opts.tab === "catalog") {
         this.__helpTabs.setSelection([this.__catalog]);
       }
-    },
-
-    /**
-     * Durum'da çift tık: sürekli izleme bulgusu → Geçmiş'te o cihaz; SSH denetimi bulgusu → Denetle, cihaz listesi o
-     * cihaza süzülmüş (Durum her cihazın en son denetimini gösterdiğinden Denetle "Son durum"a geçer).
-     */
-    openFinding(f) {
-      if (f.path === "watch" && this.__history) {
-        this.showDevice(f.device);
-      } else if (f.path === "ssh" && this.__reportsPage) {
-        this.__tabs.setSelection([this.__scan]);
-        this.__scan.showReport(f.device);
+      // Genel bakış ▸ Öneriler "Yeni bildirim kuralı…": Bildirimler sekmesinde hazır doldurulmuş kural penceresi.
+      if (opts && opts.newRule && this.__notifications) {
+        this.__notifications.openNewRule(opts.newRule);
       }
-    },
-
-    /** Durum'dan → o cihazın Geçmiş'i (çift tık). */
-    showDevice(device) {
-      this.__tabs.setSelection([this.__history]);
-      this.__history.showDevice(device);
     },
 
     /** Denetle sekmesinde SSH denetim raporlarını gösterir (eski bağlantılar için). */
