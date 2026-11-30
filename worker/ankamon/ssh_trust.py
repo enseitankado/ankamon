@@ -189,3 +189,18 @@ def ssh_options(conn, device_id: int) -> tuple[str, list[str]] | None:
     if row["auth"] == "key":
         opts += ["-o", "IdentityFile=" + KEY, *KEY_OPTIONS]
     return row["auth"], opts
+
+
+def identity_confirmed(conn, ip: str) -> bool:
+    """Bu adresteki cihaz onaylı ve kimliğini ŞU AN kanıtlıyor mu (Samba parolası denenmeden önce). Gerçek bağlantı kurulur:
+    ssh-keyscan imzayı doğrulamaz, açık kimliği kopyalayan cihaz onu yanıltabilir."""
+    if not os.path.exists(os.path.join(CRED_DIR, ip + ".hosts")):
+        return False
+    access = (conn.execute("SELECT value FROM settings WHERE key = 'ssh_access'").fetchone() or {}).get("value") or {}
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": access.get("password") or NO_PASSWORD}
+    try:
+        return subprocess.run(
+            ["sshpass", "-e", "ssh", "-T", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=6", f"{access.get('user') or 'root'}@{ip}", "true"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, timeout=20).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False

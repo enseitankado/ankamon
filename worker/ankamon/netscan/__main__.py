@@ -47,7 +47,7 @@ import select
 import threading
 import time
 
-from .. import db
+from .. import db, ssh_trust
 from . import activity, flows, ifaces, load, probe, store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -155,8 +155,8 @@ def _shares_loop() -> None:
                         continue
                     _set(conn, shares={"phase": "scanning", "pending": pending, "total": total, "target": dev["ip"]})
                     log.info("paylaşım taraması: %s (%s)", dev["ip"], dev["mac"])
-                    # Cihazların Samba parolası yalnız kayıtlı cihazlarda denenir (başka cihaza sızmasın).
-                    result = probe.smb_shares(dev["ip"], dev["hostname"], creds if dev["is_device"] else None)
+                    # Cihazların Samba parolası yalnız onaylı ve SSH kimliğini şu an kanıtlayan cihazda denenir (taklit eden cihaza sızmasın).
+                    result = probe.smb_shares(dev["ip"], dev["hostname"], creds if dev["is_device"] and ssh_trust.identity_confirmed(conn, dev["ip"]) else None)
                     store.apply_shares(conn, dev, result)
                     log.info("paylaşım taraması bitti: %s — %d paylaşım (%s)", dev["ip"],
                              len(result["shares"]), result["auth"])
