@@ -42,7 +42,7 @@ import os
 import re
 import subprocess
 
-from . import netif
+from . import memspd, netif
 
 CACHE_SECONDS = 3600  # "Bilgi kartı" aynı cihaza bu süre içinde tekrar bağlanmaz.
 
@@ -243,7 +243,7 @@ for t in /sys/class/tpm/tpm[0-9]*; do
     echo "TPM_INFO=$(cat "$t/tpm_version_major" 2>/dev/null)|$(cat "$t/device/enabled" 2>/dev/null)|$(cat "$t/device/active" 2>/dev/null)|$(cat "$t/device/owned" 2>/dev/null)|$(sed -n 's/^Manufacturer: *//p' "$t/device/caps" 2>/dev/null)|$(sed -n 's/^Firmware version: *//p' "$t/device/caps" 2>/dev/null)"
     break
 done
-"""
+""" + memspd.SCRIPT
 
 _FIELDS = {
     "DISK_TOTAL": "disk_total_bytes",
@@ -334,11 +334,12 @@ _SMART_FIELDS = [
     "smart_uncorrectable",   # düzeltilemeyen hata (ATA 187/198, NVMe media_errors)
     "smart_failing",         # eşiğin altına düşmüş öznitelik adları (virgüllü) ya da None
 ]
-# Çok değerli/yapılı alanlar (bkz. _disk_layout, _firmware_boot, _uefi_vars). Cihaz başına ~10-15 KB:
+# Çok değerli/yapılı alanlar (bkz. _disk_layout, _firmware_boot, _uefi_vars, memspd). Cihaz başına ~10-15 KB:
 # Cihazlar listesi (backend DevicesApi::COLUMNS) bunları facts'ten çıkarır, yalnız Bilgi kartı ("facts"
 # görevinin çıktısı) taşır.
-_DETAIL_FIELDS = ["disk_layout", "firmware_boot", "uefi_vars"]
-_ALL_FIELDS = list(_FIELDS.values()) + _SMART_FIELDS + _DETAIL_FIELDS
+_DETAIL_FIELDS = ["disk_layout", "firmware_boot", "uefi_vars", "mem_spd"]
+_MEM_SPD_FIELDS = ["mem_timing"]  # modülün SPD zamanlaması, kısa metin ("DDR3-1600 11-11-11-28"); okunamadıysa None
+_ALL_FIELDS = list(_FIELDS.values()) + _SMART_FIELDS + _MEM_SPD_FIELDS + _DETAIL_FIELDS
 
 # SMBIOS'ta doldurulmamış alanların üretici yer tutucuları — boş sayılır.
 _DMI_PLACEHOLDERS = {"to be filled by o.e.m.", "default string", "not specified", "system serial number",
@@ -374,6 +375,8 @@ def parse(output: str) -> dict:
     facts["uefi_vars"] = _uefi_vars(_multi(lines, "UEFI_VAR"), set(_multi(lines, "UEFI_IMMUTABLE")))
     facts["firmware_boot"] = _firmware_boot(values, _multi(lines, "FW_BOOTMGR"), facts["disk_layout"],
                                             facts["uefi_vars"], _multi(lines, "FW_ESP_FILE"))
+    facts["mem_spd"] = memspd.modules(_multi(lines, "MEM_SPD"))
+    facts["mem_timing"] = memspd.label(facts["mem_spd"])
     return facts
 
 

@@ -180,6 +180,16 @@ def static_info():
             ff = re.search(r"^\s*Form Factor:\s*(.+)$", block, re.M)
             form = form or (ff.group(1).strip() if ff else None)
     info["mem_hw"] = {"slots": slots or None, "used": used or None, "speed": speed, "form": form}
+    # SPD yongalarının ham baytları (salt okunur); sunucu çözer (taskmgr.py → executor/memspd.py) ve pencereye öyle iletir.
+    info["mem_spd"] = []
+    for path in sorted(glob.glob("/sys/bus/i2c/devices/*/eeprom")):
+        if read(os.path.dirname(path) + "/name").strip() not in ("spd", "ee1004"):
+            continue
+        try:
+            with open(path, "rb") as f:
+                info["mem_spd"].append(os.path.basename(os.path.dirname(path)) + " " + f.read(512).hex())
+        except OSError:
+            pass
     disks = []
     for name in sorted(os.listdir("/sys/block")):
         if not DISK_RE.match(name):

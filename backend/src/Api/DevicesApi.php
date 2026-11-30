@@ -51,7 +51,7 @@ final class DevicesApi
         device_os_family(b.id) AS os_family, device_os_source(b.id) AS os_source, b.os_family AS os_family_manual,
         COALESCE(NULLIF(b.facts->>'os_name', ''), (SELECT d.os_guess FROM net_devices d WHERE d.mac IN (b.mac, b.wifi_mac)
             AND COALESCE(d.os_guess, '') <> '' ORDER BY d.last_seen_at DESC NULLS LAST LIMIT 1)) AS os_name,
-        b.ssh_ok, b.exporter_ok, b.facts - '{disk_layout,firmware_boot,uefi_vars}'::text[] AS facts, b.etap,
+        b.ssh_ok, b.exporter_ok, b.facts - '{disk_layout,firmware_boot,uefi_vars,mem_spd}'::text[] AS facts, b.etap,
         b.session_username, b.session_locked, extract(epoch FROM b.session_checked_at)::bigint AS session_checked_at,
         -- Ekran kutucuğunda 'Oturumu açık kullanıcı yok (23 dk)': cihaz açık ve taze yoklama (5 dk, no_login
         -- anomalisiyle aynı) oturum görmüyorsa, oturumsuz durumun başı = cihazın son açık aralığının başı

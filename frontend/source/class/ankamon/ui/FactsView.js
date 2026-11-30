@@ -82,6 +82,16 @@ qx.Class.define("ankamon.ui.FactsView", {
       return f.mem_total_bytes ? ankamon.util.Format.bytes(f.mem_total_bytes) : "";
     },
 
+    /**
+     * Bellek modülünün SPD zamanlaması (worker executor/memspd.py; Bilgi kartı ve Görev yöneticisi ortak):
+     * "DDR3-1600 · CL 11 · tRCD 11 · tRP 11 · tRAS 28 · tRC 39 · tRFC 208".
+     */
+    memTimingText(m) {
+      const p = m.profiles[0];
+      return [`${m.type}-${m.rate}`, `CL ${p.cl}`, `tRCD ${p.rcd}`, `tRP ${p.rp}`, `tRAS ${p.ras}`, `tRC ${p.rc}`,
+        `tRFC ${p.rfc}`].join(" · ");
+    },
+
     /** devices.facts.wifi_monitor bu kadar saniyeden eskiyse "Monitör modu" gösterilmez (sürekli izlemede tur ~35 sn). */
     WIFI_MONITOR_FRESH_S: 120,
 
@@ -496,6 +506,18 @@ qx.Class.define("ankamon.ui.FactsView", {
           f.mem_installed_bytes && f.mem_total_bytes ? `sistemde ${bytes(f.mem_total_bytes)}` : null,
           f.mem_available_bytes ? `kullanılabilir ${bytes(f.mem_available_bytes)}` : null)
         : null);
+      // Modül zamanlamaları (hwfacts mem_spd — SPD yongası): modülün desteklediği değerler, denetleyicinin uyguladığı değil.
+      (f.mem_spd || []).forEach((m, i, all) => {
+        const no = all.length > 1 ? ` ${i + 1}` : "";
+        row("Modül" + no, join([m.maker, m.part].filter(Boolean).join(" ") || null, m.made ? `üretim ${m.made.replace("/", " / ")}. hafta` : null,
+          m.volts.length ? m.volts.map(v => v.replace(".", ",")).join(" / ") + " V" : null));
+        row("Zamanlama" + no + " (SPD)", ankamon.ui.FactsView.memTimingText(m));
+        row("Düşük hızlarda" + no, m.profiles.slice(1).map(p =>
+          `${m.type}-${p.rate}: ${p.cl}-${p.rcd}-${p.rp}-${p.ras}`).join(" · "));
+      });
+      if (f.mem_spd && !f.mem_spd.length && f.mem_installed_bytes) {
+        row("Zamanlama (SPD)", "okunamadı (bellek yongası çekirdek tarafından görülmüyor ya da türü desteklenmiyor)");
+      }
       row("Takas (swap)", f.swap_total_bytes === 0 ? "yok" : bytes(f.swap_total_bytes));
 
       section("Disk");

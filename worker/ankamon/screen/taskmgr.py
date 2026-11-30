@@ -47,6 +47,7 @@ import os
 import tornado.websocket
 
 from .. import db
+from ..executor import memspd
 
 log = logging.getLogger("ankamon.screen.taskmgr")
 
@@ -83,6 +84,16 @@ def _audit(username: str, ip: str, device: dict, cmd: dict, res: dict) -> None:
             )
     except Exception:  # noqa: BLE001 — kayıt hatası işlemi bozmasın
         log.exception("görev yöneticisi audit kaydı yazılamadı")
+
+
+def _decode_static(line: str) -> str:
+    """Ajanın "static" çerçevesindeki ham SPD baytları → çözülmüş modüller (mem_spd)."""
+    try:
+        info = json.loads(line)
+        info["mem_spd"] = memspd.modules(info.get("mem_spd") or [])
+    except (ValueError, TypeError, AttributeError):
+        return line
+    return json.dumps(info, ensure_ascii=False, separators=(",", ":"))
 
 
 class TaskMgrSocket(tornado.websocket.WebSocketHandler):
@@ -141,6 +152,8 @@ class TaskMgrSocket(tornado.websocket.WebSocketHandler):
                     cmd = self.pending.pop(res.get("id"), None)
                     if cmd and cmd.get("op") in _WRITE_OPS:
                         await asyncio.to_thread(_audit, self.user, self.client_ip, self.device, cmd, res)
+                elif '"t":"static"' in line[:40]:
+                    line = _decode_static(line)
                 await self.write_message(line)
         except tornado.websocket.WebSocketClosedError:
             pass

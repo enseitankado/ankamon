@@ -307,6 +307,8 @@ qx.Class.define("ankamon.ui.taskmgr.PerformanceTab", {
           [row("Hız", hw.speed ? hw.speed + " MT/sn" : "—"), row("Kullanılan yuvalar", hw.slots ? `${hw.used}/${hw.slots}` : "—"),
             row("Form faktörü", F.esc(hw.form || "—")), row("Takas (swap)", mm.swap_total ? `${F.sizeKb(mm.swap_total - mm.swap_free)}/${F.sizeKb(mm.swap_total)}` : "yok"),
             row("Paylaşılan", F.sizeKb(mm.shmem))]
+            .concat((st.mem_spd || []).map((mod, i, all) => row("Zamanlama" + (all.length > 1 ? ` ${i + 1}` : "") + " (SPD)",
+              F.esc(ankamon.ui.FactsView.memTimingText(mod)))))
         ]));
       } else if (sel.kind === "disk") {
         const name = sel.key.slice(5);
