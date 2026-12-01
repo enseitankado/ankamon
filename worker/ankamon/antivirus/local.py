@@ -297,10 +297,10 @@ systemctl set-property --runtime ankamonav.slice CPUQuota="$2" CPUWeight="$3" IO
 exit 0'''
 
 
-def control(access, scan: dict, level: int, stop: str = "") -> None:
-    """Kademe / duraklat / iptal: ajan 2 sn'de okur; CPU ve IO payı hemen systemd diliminde değişir."""
+def control(access, scan: dict, level: int, stop: str = "", effective: int | None = None) -> None:
+    """Kademe / duraklat / iptal: ajan 2 sn'de okur. Systemd dilimine uygulanan (ders/oturum nedeniyle düşürülmüş) kademe yazılır."""
     data = {"level": level, **({"stop": stop} if stop else {})}
-    remote.run(access, scan["ip"], _CONTROL, str(scan["id"]), *_quota(level), stdin=json.dumps(data).encode())
+    remote.run(access, scan["ip"], _CONTROL, str(scan["id"]), *_quota(effective or level), stdin=json.dumps(data).encode())
 
 
 _FINISH = r'''[ "$(cat /var/lib/ankamon-av/scan/id 2>/dev/null)" = "$1" ] || exit 0

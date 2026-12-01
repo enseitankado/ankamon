@@ -190,7 +190,7 @@ def run_local(conn, access, scan, cfg, opts, p) -> None:
     sid = scan["id"]
     if not (p.get("running") and p.get("scan") == str(sid)):
         local.start(conn, access, scan, cfg, opts, p)
-    sent, fails, crashes, hold = None, 0, 0, False
+    sent, fails, crashes, hold, eff = None, 0, 0, False, None
     while True:
         want, level, _session = wanted(conn, sid, cfg, scan["off_lesson"])
         stop = {"pause": "pause", "hold": "pause", "cancel": "cancel"}.get(want or "", "")
@@ -199,10 +199,12 @@ def run_local(conn, access, scan, cfg, opts, p) -> None:
         if scan is None:
             return
         try:
-            if sent != (level, stop):
-                local.control(access, scan, level, stop)
-                sent = (level, stop)
+            if sent != (level, stop, eff):
+                local.control(access, scan, level, stop, eff)
+                sent = (level, stop, eff)
             state, st = local.poll(conn, access, scan)
+            # Ajanın ders/oturum nedeniyle uyguladığı kademe dilimin CPU/IO payına da yansır.
+            eff = st.get("level_effective") if st.get("level_effective") in LEVELS else None
             fails = 0
         except remote.Unreachable:
             fails += 1
