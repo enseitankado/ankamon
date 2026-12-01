@@ -186,6 +186,27 @@ class LocalScanTest(unittest.TestCase):
         s.run()
         self.assertEqual((s.state["finished"], s.state["error"]), ("done", 1))
 
+    def test_yer_imi_grup_grup(self):
+        """Yığın bitmeden kapanan cihazda da ilerleme kaydedilir."""
+        for i in range(20):
+            self.put(f"d{i:02}", b"veri %d" % i)
+        self.config(levels={str(i): [1, 1] for i in range(1, 6)})
+        s = agent.LocalScan(self.dir)
+        real, saves = s.one, []
+
+        def one(item):
+            if len(self.clamd.seen) == 7:
+                raise RuntimeError("elektrik kesildi")
+            return real(item)
+        s.one = one
+        s.save = lambda force=False: (saves.append(1), agent.write_atomic(s.state_path, json.dumps(s.state)))
+        with self.assertRaises(RuntimeError):
+            s.run()
+        s.out.close()
+        s2 = agent.LocalScan(self.dir)
+        s2.run()
+        self.assertEqual((s2.state["finished"], s2.state["done"], len(self.clamd.seen)), ("done", 20, 20))
+
     def test_iptal(self):
         self.put("a", b"x")
         self.config()
@@ -223,6 +244,12 @@ class LevelTest(unittest.TestCase):
         self.assertTrue(agent.lesson_now(self.CFG, mon))
         self.assertFalse(agent.lesson_now(self.CFG, mon + 3600))
         self.assertFalse(agent.lesson_now(self.CFG, mon - 86400))
+
+    def test_iki_sinir_carpilmaz(self):
+        self.assertEqual(agent.pause_for(8, 1, 0.25, 0.25), 0.0)       # dilim zaten 0,25 çekirdek
+        self.assertEqual(agent.pause_for(2, 1, 0.25, 4.0), 6.0)        # dilim geniş: ajan uygular
+        self.assertEqual(agent.pause_for(2, 1, 0.25, None), 6.0)
+        self.assertEqual(agent.pause_for(2, 4, 4, 4.0), 0.0)
 
     def test_yanit(self):
         self.assertEqual(agent.parse_reply("fd[10]: OK"), ("clean", ""))

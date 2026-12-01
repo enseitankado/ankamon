@@ -391,6 +391,23 @@ def duty(levels, level, cpus):
     return max(1, min(threads, cpus)), min(float(share), float(cpus))
 
 
+def slice_limit():
+    """Systemd diliminin CPU sınırı (çekirdek); sınırsızsa None."""
+    try:
+        with open("/sys/fs/cgroup/ankamonav.slice/cpu.max", encoding="ascii") as f:
+            quota, period = f.read().split()
+        return None if quota == "max" else int(quota) / int(period)
+    except (OSError, ValueError):
+        return None
+
+
+def pause_for(used, threads, share, limit):
+    """Gruptan sonra beklenecek süre. Dilim payı zaten sınırlıyorsa beklenmez (iki sınır çarpılmasın); dilim daha genişse
+    (Ankamon'a ulaşılamadan ders başladı) payı ajan uygular: motor yalnız istek geldikçe çalışır."""
+    speed = min(float(threads), limit) if limit else float(threads)
+    return 0.0 if speed <= share * 1.05 else min(30.0, used * (speed / share - 1))
+
+
 # ---- Yerel tarama -------------------------------------------------------------------------------------------------
 
 def write_atomic(path, data):
@@ -496,7 +513,7 @@ class LocalScan:
     def wait_engine(self):
         self.phase = "imzalar yükleniyor"
         self.status(True)
-        end = time.monotonic() + 240
+        end = time.monotonic() + 900     # ders kademesinde (0,25 çekirdek) imza yükleme yavaş cihazda dakikalar sürer
         while time.monotonic() < end:
             try:
                 if clamd_cmd(b"PING") == "PONG":
@@ -577,8 +594,9 @@ class LocalScan:
         limits = {"big": 0, "encrypted": 0, "error": 0, "limit": 0}
         try:
             while not self.stop:
-                # Sıradaki küçük yığın: yer imi yığın sonunda ilerler.
-                batch, raw = [], 0
+                # Sıradaki küçük yığın; yer imi her dosya grubundan (iş parçacığı sayısı kadar) sonra ilerler: ağır dosyalarda
+                # cihaz yığın bitmeden kapansa da tarama aynı yerde takılıp kalmaz.
+                batch = []
                 while len(batch) < 24:
                     i = tail.find(b"\0")
                     if i < 0:
@@ -588,24 +606,29 @@ class LocalScan:
                         tail += more
                         continue
                     rec, tail = tail[:i], tail[i + 1:]
-                    raw += i + 1
                     n, _, p = rec.partition(b"\t")
-                    batch.append((int(n), os.fsdecode(p)))
+                    batch.append(((int(n), os.fsdecode(p)), i + 1))
                 if not batch:
                     break
                 self.read_control()
                 threads, share = duty(self.cfg["levels"], self.eff[0], self.cpus)
-                pending = []
-                for area, path in batch:
-                    if area in gone_areas:
+                k = 0
+                while k < len(batch):
+                    group = batch[k:k + threads]
+                    k += len(group)
+                    part = []
+                    for item, _n in group:
+                        if item[0] in gone_areas:
+                            continue
+                        if self.area_gone(item[0]):
+                            gone_areas.add(item[0])
+                            self.state["partial"].append(item[0])
+                            continue
+                        part.append(item)
+                    if not part:
+                        self.state["done"] += len(group)
+                        self.state["pos"] += sum(n for _i, n in group)
                         continue
-                    if self.area_gone(area):
-                        gone_areas.add(area)
-                        self.state["partial"].append(area)
-                        continue
-                    pending.append((area, path))
-                for k in range(0, len(pending), threads):
-                    part = pending[k:k + threads]
                     self.area = self.plan[part[0][0]][0]
                     self.current = part[0][1]
                     t0 = time.monotonic()
@@ -634,14 +657,18 @@ class LocalScan:
                             if limits[verdict] <= 500:
                                 self.result(t="skip", why=verdict, path=os.fsencode(item[1]).decode("utf-8", "replace"), detail=detail)
                     used = time.monotonic() - t0
-                    # Pay sistem sınırına ek olarak burada da uygulanır: motor yalnız istek geldikçe çalışır.
-                    if share < threads:
-                        time.sleep(min(10.0, used * (threads / share - 1)))
+                    rest = pause_for(used, threads, share, slice_limit())
+                    if rest:
+                        time.sleep(rest)
+                    self.state["done"] += len(group)
+                    self.state["pos"] += sum(n for _i, n in group)
+                    self.save()
                     self.status()
-                self.state["done"] += len(batch)
-                self.state["pos"] += raw
-                self.save()
-                self.status()
+                    # Grup arasında durdurma/kademe isteği: ağır dosyalarda yığının bitmesi beklenmez.
+                    self.read_control()
+                    if self.stop:
+                        break
+                    threads, share = duty(self.cfg["levels"], self.eff[0], self.cpus)
         finally:
             pool.shutdown(wait=False)
         if self.stop:
