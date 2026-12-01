@@ -161,6 +161,12 @@ final class EnrollApi
             // parmak izi güvenilir bir köktür; taşıt HTTP olsa bile sahte CA kurulamaz).
             '__ANKAMON_CA_URL__' => ($windows ? self::base() : self::secureBase()) . '/ankamon-ca.crt',
             '__ANKAMON_CA_SHA256__' => self::caSha(),
+            // Windows katılımı için tamponlanan OpenSSH kurulum paketi (yalnız Windows betiğinde kullanılır): yavaş ağda
+            // Windows Update yerine bu yerel kopya (LAN) çekilir. İndirilen zip, betiğe gömülü SHA-256 ile doğrulanır —
+            // betiğin kendisi SHA denetimli komutla geldiğinden bu parmak izi güvenilirdir. Paket yoksa SHA '' olur ve
+            // betik Ankamon'u hiç denemez (Windows Update'e düşer). Düz HTTP: /k/ gibi sertifika güveni gerekmesin.
+            '__ANKAMON_SSH_ZIP_URL__' => self::base() . '/ankamon-openssh-win64.zip',
+            '__ANKAMON_SSH_ZIP_SHA256__' => self::sshZipSha(),
         ]);
     }
 
@@ -336,6 +342,19 @@ final class EnrollApi
     {
         $ca = '/data/tls/ca.crt';  // bkz. docker/rootfs/services/tls.sh — nginx de /ankamon-ca.crt'yi bu dosyadan sunar
         return is_readable($ca) ? (string) hash_file('sha256', $ca) : '';
+    }
+
+    /** Windows için tamponlanan OpenSSH paketinin SHA-256'sı (katılım betiği indirdiği zip'i bununla doğrular); yoksa ''. */
+    private static function sshZipSha(): string
+    {
+        // bkz. Dockerfile opensshwin stage (build sırasında indirilip özetlenir); nginx /ankamon-openssh-win64.zip'i sunar.
+        $meta = '/opt/ankamon/openssh/openssh-win.json';
+        if (!is_readable($meta)) {
+            return '';
+        }
+        $j = json_decode((string) file_get_contents($meta), true);
+        $sha = is_array($j) ? (string) ($j['sha256'] ?? '') : '';
+        return preg_match('/^[0-9a-f]{64}$/i', $sha) ? strtolower($sha) : '';
     }
 
     private static function tokenOut(array $t): array

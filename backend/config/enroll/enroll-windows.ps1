@@ -2,15 +2,18 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Ankamon'a katılım betiği (Windows) — Ankamon sunucusu üretir (backend Api/EnrollApi.php), süreli kodla verilir; komut
-# betiğin SHA-256'sını denetler. Yaptıkları: OpenSSH sunucusunu kurar; yerel __ANKAMON_SSH_USER__ yönetici hesabını (yoksa
-# bu bilgisayarda üretilen rastgele parolayla) açar ve Ankamon'un AÇIK anahtarını ekler (betikte gizli bilgi yoktur);
-# 22/tcp'yi açar; Ankamon'un yerel CA'sını güvenilen köklere ekler (tarayıcı sertifika uyarısı kalkar); cihazı bildirir
-# (yönetici onaylar). Kod geçerlilik sonu: __ANKAMON_EXPIRES__
+# betiğin SHA-256'sını denetler. Yaptıkları: OpenSSH sunucusunu kurar (önce Windows Update; yavaş ağda süre dolarsa
+# Ankamon'daki yerel kopyadan — LAN, hızlı); yerel __ANKAMON_SSH_USER__ yönetici hesabını (yoksa bu bilgisayarda üretilen
+# rastgele parolayla) açar ve Ankamon'un AÇIK anahtarını ekler (betikte gizli bilgi yoktur); 22/tcp'yi açar; Ankamon'un
+# yerel CA'sını güvenilen köklere ekler (tarayıcı sertifika uyarısı kalkar); cihazı bildirir (yönetici onaylar).
+# Kod geçerlilik sonu: __ANKAMON_EXPIRES__
 $AnkamonUrl = '__ANKAMON_URL__'
 $SshUser = '__ANKAMON_SSH_USER__'
 $PubKey = '__ANKAMON_PUBKEY__'
 $CaUrl = '__ANKAMON_CA_URL__'       # Ankamon'un yerel CA'sı (http; icerik parmak iziyle dogrulanir)
 $CaSha = '__ANKAMON_CA_SHA256__'    # CA dosyasinin SHA-256'si — sunucu uretir, betikle birlikte dogrulanmis gelir
+$SshZipUrl = '__ANKAMON_SSH_ZIP_URL__'    # Windows OpenSSH kurulum paketi (http; icerik parmak iziyle dogrulanir)
+$SshZipSha = '__ANKAMON_SSH_ZIP_SHA256__' # paketin SHA-256'si; bos ise Ankamon kopyasi yok (yalniz Windows Update)
 $ErrorActionPreference = 'Stop'
 
 function Step($t) { Write-Host "`n> $t" -ForegroundColor Cyan }
@@ -25,9 +28,55 @@ if (-not $admin) {
 
 Write-Host "Ankamon'a katilim - $env:COMPUTERNAME"
 try {
+  # OpenSSH sunucusu. Normalde Windows'un kendi "OpenSSH.Server" ozelligi Windows Update'ten kurulur; ama yavas agda bu
+  # indirme cok uzun surer. Bu yuzden: zaten kuruluysa dokunulmaz; degilse once Windows Update belirli bir sure denenir,
+  # bu sure icinde bitmezse (ag yavas) ve Ankamon'da yerel kopya varsa oradan (LAN, hizli) kurulur. Yerel kopya yoksa
+  # Windows Update'in bitmesi beklenir. Ankamon'dan inen zip, betige gomulu SHA-256 ile dogrulanir (sahte paket kurulamaz).
   Step "1/5 OpenSSH sunucusu"
-  $cap = Get-WindowsCapability -Online | Where-Object Name -like 'OpenSSH.Server*' | Select-Object -First 1
-  if ($cap -and $cap.State -ne 'Installed') { Add-WindowsCapability -Online -Name $cap.Name | Out-Null; Ok "kuruldu" } else { Ok "zaten kurulu" }
+  if (Get-Service -Name sshd -ErrorAction SilentlyContinue) {
+    Ok "zaten kurulu"
+  } else {
+    $capName = Get-WindowsCapability -Online | Where-Object Name -like 'OpenSSH.Server*' | Select-Object -First 1 -ExpandProperty Name -ErrorAction SilentlyContinue
+    if ($SshZipSha -match '^[0-9a-fA-F]{64}$') {
+      # Yerel kopya var: Windows Update'i en cok 40 sn dene, bitmezse Ankamon kopyasina gec.
+      $job = Start-Job -ScriptBlock { param($n) if ($n) { Add-WindowsCapability -Online -Name $n | Out-Null } } -ArgumentList $capName
+      if (Wait-Job $job -Timeout 40) {
+        Receive-Job $job -ErrorAction SilentlyContinue | Out-Null
+        Remove-Job $job -Force -ErrorAction SilentlyContinue
+      } else {
+        Warn "Windows kaynagindan kurulum uzadi (ag yavas); Ankamon'daki yerel kopya kullanilacak"
+        Stop-Job $job -ErrorAction SilentlyContinue
+        Remove-Job $job -Force -ErrorAction SilentlyContinue
+      }
+      if (Get-Service -Name sshd -ErrorAction SilentlyContinue) {
+        Ok "kuruldu (Windows kaynagindan)"
+      } else {
+        $zip = Join-Path $env:TEMP 'ankamon-openssh.zip'
+        Invoke-WebRequest -Uri $SshZipUrl -OutFile $zip -UseBasicParsing -TimeoutSec 180
+        $got = -join ([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($zip)) | ForEach-Object { $_.ToString('x2') })
+        if ($got -ine $SshZipSha) { throw "Ankamon'daki OpenSSH kopyasi dogrulanamadi (parmak izi tutmadi)." }
+        $xdir = Join-Path $env:TEMP 'ankamon-openssh-x'
+        Remove-Item $xdir -Recurse -Force -ErrorAction SilentlyContinue
+        Expand-Archive -Path $zip -DestinationPath $xdir -Force
+        $src = (Get-ChildItem $xdir -Directory | Select-Object -First 1).FullName
+        $dest = Join-Path $env:ProgramFiles 'OpenSSH'
+        if (-not (Test-Path $dest)) { New-Item -ItemType Directory -Path $dest | Out-Null }
+        Copy-Item "$src\*" $dest -Recurse -Force
+        & (Join-Path $dest 'install-sshd.ps1') | Out-Null
+        & (Join-Path $dest 'ssh-keygen.exe') -A | Out-Null   # ana makine anahtarlari (yoksa) uretilsin; sshd baslayabilsin
+        $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+        if ($machinePath -notlike "*$dest*") { [Environment]::SetEnvironmentVariable('Path', ($machinePath.TrimEnd(';') + ';' + $dest), 'Machine') }
+        Remove-Item $zip, $xdir -Recurse -Force -ErrorAction SilentlyContinue
+        Ok "Ankamon'daki yerel kopyadan kuruldu"
+      }
+    } elseif ($capName) {
+      # Yerel kopya yok: Windows Update'ten kur (yavas agda uzun surebilir, lutfen bekleyin).
+      Add-WindowsCapability -Online -Name $capName | Out-Null
+      Ok "kuruldu (Windows kaynagindan)"
+    } else {
+      throw "Bu Windows surumunde OpenSSH sunucusu bulunamadi; guncelleyin ya da elle kurun."
+    }
+  }
   Set-Service -Name sshd -StartupType Automatic
   Start-Service sshd
   Ok "sshd calisiyor, acilista baslar"

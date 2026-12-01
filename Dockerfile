@@ -120,6 +120,25 @@ RUN C=4ac22863fcb053fa416ec9c65eb40a03a316ef14; SUM=ea8c7aee5a8498b1d749c4fc3bef
        && echo "$SUM  s.tgz" | sha256sum -c - && tar xzf s.tgz --strip-components=1 && make CFLAGS=-O2 llmnrd; \
     then cp llmnrd COPYING /out/; else echo "UYARI: llmnrd hazırlanamadı; LLMNR yanıtlayıcısı kapalı kalacak." >&2; fi
 
+# ---------------------------------------------------------------- 1f) Windows OpenSSH kurulum paketi (opensshwin):
+# Windows istemcilerine sunulan OpenSSH kurulum paketi (PowerShell/Win32-OpenSSH, resmi sürüm). Yavaş ağda Windows'un
+# kendi "OpenSSH.Server" özelliğini Windows Update'ten indirmesi çok uzun sürdüğünden, katılım betiği bu yerel kopyayı
+# Ankamon'dan (LAN, hızlı) çeker. İndirilen paketin özeti doğrulanır; indirilemez ya da özet tutmazsa paket boş kalır
+# (katılım betiği Windows Update'e düşer). Paket OpenSSH/BSD lisanslı, yeniden dağıtımı serbesttir.
+FROM alpine:3.23 AS opensshwin
+COPY docker/rootfs/certs/meb-ca.crt /tmp/meb-ca.crt
+RUN cat /tmp/meb-ca.crt >> /etc/ssl/certs/ca-certificates.crt \
+ && sed -i 's|https://|http://|' /etc/apk/repositories \
+ && apk add --no-cache curl
+RUN V=10.4.0.0p1-Preview; SUM=b67ff8becd203502190ec42ac7787c24c2cd3325ed7700485fe7a1c83d2a7957; \
+    mkdir -p /out; cd /tmp; \
+    if curl -fsSL --retry 3 --retry-delay 5 -o oss.zip https://github.com/PowerShell/Win32-OpenSSH/releases/download/$V/OpenSSH-Win64.zip \
+       && echo "$SUM  oss.zip" | sha256sum -c -; \
+    then cp oss.zip /out/OpenSSH-Win64.zip \
+      && printf 'Win32-OpenSSH %s — OpenSSH/BSD lisansı, https://github.com/PowerShell/Win32-OpenSSH (yeniden dağıtımı serbest).\n' "$V" > /out/LISANS.txt \
+      && printf '{"version":"%s","sha256":"%s","size":%s}\n' "$V" "$SUM" "$(stat -c %s /out/OpenSSH-Win64.zip)" > /out/openssh-win.json; \
+    else echo "UYARI: Windows OpenSSH paketi hazırlanamadı; katılımda Windows Update kullanılacak." >&2; echo '{}' > /out/openssh-win.json; fi
+
 # ---------------------------------------------------------------- 2) Çalışma imajı
 FROM timescale/timescaledb:2.31.0-pg17
 
@@ -190,6 +209,10 @@ COPY --from=llmnr /out /opt/ankamon/llmnr
 COPY --from=clamav /out /opt/ankamon/antivirus/central
 COPY --from=avdevice /out /opt/ankamon/antivirus/device
 RUN adduser -S -D -H -h /nonexistent -s /sbin/nologin ankamonav
+
+# Windows katılımı için tamponlanan OpenSSH kurulum paketi (yavaş ağda Windows Update yerine LAN'dan;
+# bkz. opensshwin stage, nginx /ankamon-openssh-win64.zip, backend Api/EnrollApi.php sshZipSha).
+COPY --from=opensshwin /out /opt/ankamon/openssh
 
 # Yapılandırmalar
 COPY docker/rootfs/nginx-default.conf /etc/nginx/http.d/default.conf
