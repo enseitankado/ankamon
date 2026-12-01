@@ -40,7 +40,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from ankamon.antivirus import device_agent as agent  # noqa: E402
-from ankamon.antivirus import engine, pool  # noqa: E402
+from ankamon.antivirus import defender, engine, pool, remote  # noqa: E402
 
 QUARANTINE = os.path.join(os.path.dirname(__file__), "..", "ankamon", "antivirus", "device_quarantine.py")
 
@@ -155,6 +155,28 @@ class LocalScanTest(unittest.TestCase):
         self.assertEqual(s2.state["finished"], "done")
         self.assertEqual(s2.state["done"], 100)
         self.assertEqual(len(self.clamd.seen), 100)          # hiçbir dosya iki kez taranmadı
+
+    def test_cikarilan_disk_yarim(self):
+        os.makedirs(self.t.name + "/usb")
+        for i in range(200):
+            with open(f"{self.t.name}/usb/u{i:03}", "wb") as f:
+                f.write(b"usb %d" % i)
+        self.put("a", b"iyi")
+        self.config()
+        usb = self.t.name + "/usb"
+        plan, ismount = agent.area_plan, agent.os.path.ismount
+        agent.area_plan = lambda cfg: [("Disk: usb", "user", [usb], usb), ("Kalan", "user", [self.root], None)]
+        agent.os.path.ismount = lambda p: len(self.clamd.seen) < 60 if p == usb else ismount(p)
+        try:
+            s = agent.LocalScan(self.dir)
+            s.run()
+        finally:
+            agent.area_plan, agent.os.path.ismount = plan, ismount
+        with open(self.dir + "/status.json") as f:
+            st = json.load(f)
+        self.assertEqual((st["finished"], st["partial_names"], st["error"]), ("partial", ["Disk: usb"], 0))
+        self.assertLess(len(self.clamd.seen), 120)
+        self.assertIn(b"iyi", self.clamd.seen)           # öteki alanlar taranmaya devam eder
 
     def test_motoru_dusuren_dosya_takilmaz(self):
         self.put("a", b"COK")
@@ -307,6 +329,23 @@ class QuarantineTest(unittest.TestCase):
         self.assertEqual(self.call("put", self.real + "/bag/f", sha)["code"], "path")
         self.assertEqual(self.call("put", self.real + "/dosyabag", sha)["code"], "open")
         self.assertTrue(os.path.exists(self.real + "/gercek/f"))
+
+
+class DefenderTest(unittest.TestCase):
+    def test_komutlar_windows_sinirinda_ve_temizlik_basarili_doner(self):
+        sent = []
+        real, remote._exec = remote._exec, lambda a, i, rem, *k: sent.append(rem) or b"aktif\n{}"
+        try:
+            scan = {"id": 1, "ip": "x", "level": 2}
+            defender.start(None, scan, {"lessons": [["08:30", "09:10"]] * 10, "lesson_days": [1, 2, 3]}, ["C:\\Users"])
+            defender.finish(None, scan)
+            defender.remediate(None, "x", "C:\\" + "uzun klasör\\" * 18 + "a.exe")
+        finally:
+            remote._exec = real
+        self.assertTrue(all(len(c) < 8000 for c in sent))
+        # PowerShell son komut başarısızsa 1 döner: silinecek dosya yokken biten tarama "Hata" olmasın.
+        import base64
+        self.assertTrue(base64.b64decode(sent[1].split()[-1]).decode("utf-16-le").rstrip().endswith("exit 0"))
 
 
 if __name__ == "__main__":

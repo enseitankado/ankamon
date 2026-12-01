@@ -253,7 +253,7 @@ def run_defender(conn, access, scan, cfg, opts, _p) -> None:
         defender.start(access, scan, cfg, scan["paths"] if scan["kind"] == "dir" else info["paths"])
     store.update(conn, sid, sig_version=str(info.get("sig", "")), engine_version=str(info.get("engine", "")),
                  note=f"Defender imzası {info['age']} günlük." if int(info.get("age") or 0) > opts["sig_warn_days"] else "")
-    sent, fails = None, 0
+    sent, fails, idle = None, 0, 0
     while True:
         want, level, _s = wanted(conn, sid, cfg, scan["off_lesson"])
         stop = {"pause": "pause", "hold": "pause", "cancel": "cancel"}.get(want or "", "")
@@ -274,6 +274,7 @@ def run_defender(conn, access, scan, cfg, opts, _p) -> None:
             time.sleep(POLL)
             continue
         if state == "aktif":
+            idle = 0
             continue
         fin = st.get("finished")
         if fin in ("done", "partial", "cancelled", "error"):
@@ -283,7 +284,10 @@ def run_defender(conn, access, scan, cfg, opts, _p) -> None:
             if want == "hold":
                 raise Hold("Ders saati: ara verildi, ders dışında sürecek.")
             return store.update(conn, sid, status="paused", phase="", control=None)
-        raise remote.RemoteError("Defender taraması beklenmedik biçimde durdu.")
+        # Görev henüz başlamamış olabilir (yavaş cihaz); art arda durmuş görünürse hata.
+        idle += 1
+        if idle >= 5:
+            raise remote.RemoteError("Defender taraması beklenmedik biçimde durdu.")
 
 
 # ---- Kuyruk -------------------------------------------------------------------------------------------------------

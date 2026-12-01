@@ -64,12 +64,13 @@ while($st.done -lt $st.total){
     try{ $pr.PriorityClass=@('Idle','Idle','Idle','BelowNormal','Normal','Normal')[$l] }catch{}
     Save 'status.json'; if($script:stop){ try{ $pr.Kill() }catch{}; break } }
   if($script:stop){ break }
-  $txt=$task.Result; $name=''; $res=$false
+  $txt=$task.Result; $name=''; $res=$false; $hit=$false
   foreach($line in $txt -split "`r?`n"){
     if($line -match '^\s*Threat\s*:\s*(.+)$'){ $name=$Matches[1].Trim(); $res=$false }
     elseif($line -match '^\s*Resources\s*:'){ $res=$true }
-    elseif($res -and $line -match '^\s*(file|containerfile|process|regkey|startup)\s*:\s*_?(.+)$'){ if($Matches[1] -eq 'file'){ $st.found+=@{ path=$Matches[2].Trim(); sig=$name } } } }
-  if($pr.ExitCode -notin 0,2){ $st.errors++ }
+    elseif($res -and $line -match '^\s*(file|containerfile|process|regkey|startup)\s*:\s*_?(.+)$'){ if($Matches[1] -eq 'file'){ $here=($Matches[2].Trim() -split '->')[0]; if(-not @($st.found | Where-Object { $_.path -eq $here -and $_.sig -eq $name }).Count){ $st.found+=@{ path=$here; sig=$name } }; $hit=$true } } }
+  # 2: zararlı bulundu YA DA tarama başarısız — bulgu okunamadıysa hata sayılır.
+  if($pr.ExitCode -notin 0,2 -or ($pr.ExitCode -eq 2 -and -not $hit)){ $st.errors++ }
   $st.done++; Save 'state.json'
 }
 $st.finished=if($script:stop -eq 'cancel'){'cancelled'}elseif($script:stop){'paused'}elseif($st.errors -and $st.errors -ge $st.total){'error'}elseif($st.errors){'partial'}else{'done'}
@@ -102,7 +103,7 @@ def start(access, scan: dict, cfg: dict, paths: list[str]) -> None:
         f"$d='{DIR}'; New-Item -ItemType Directory -Force $d | Out-Null\n"
         "icacls $d /inheritance:r /grant '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null\n"
         "Stop-ScheduledTask -TaskName AnkamonAntivirus -ErrorAction SilentlyContinue\n"
-        "Remove-Item \"$d\\control.json\" -ErrorAction SilentlyContinue\n"
+        "Remove-Item \"$d\\control.json\",\"$d\\status.json\" -ErrorAction SilentlyContinue\n"
         f"Set-Content \"$d\\plan.json\" -Encoding UTF8 -Value {_q(json.dumps(plan, ensure_ascii=False))}\n"
         f"Set-Content \"$d\\run.ps1\" -Encoding UTF8 -Value {_q(_RUNNER)}\n"
         "$a=New-ScheduledTaskAction -Execute powershell.exe -Argument \"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `\"$d\\run.ps1`\"\"\n"
@@ -141,7 +142,7 @@ def control(access, scan: dict, level: int, stop: str = "") -> None:
 
 def finish(access, scan: dict) -> None:
     remote.powershell(access, scan["ip"], "Unregister-ScheduledTask -TaskName AnkamonAntivirus -Confirm:$false -ErrorAction SilentlyContinue; "
-                      f"Remove-Item '{DIR}\\plan.json','{DIR}\\run.ps1','{DIR}\\status.json','{DIR}\\state.json','{DIR}\\control.json' -ErrorAction SilentlyContinue",
+                      f"Remove-Item '{DIR}\\plan.json','{DIR}\\run.ps1','{DIR}\\status.json','{DIR}\\state.json','{DIR}\\control.json' -ErrorAction SilentlyContinue; exit 0",
                       timeout=60)
 
 
