@@ -84,8 +84,8 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         hint: "Cihazda kullanıcı açma/silme, parola ayarlama, ev dizini yedekleme ve geri yükleme",
         keys: ["devices.users", "devices.passwords", "devices.passwords.etapadmin", "devices.passwords.root",
           "devices.backup", "devices.restore"] },
-      { id: "saglik", label: "Sağlık, bakım ve sensörler", hint: "Anomaliler, bildirimler, sorun tespiti (SMART, sıcaklık), sensör grafikleri",
-        keys: ["anomalies", "anomalies.notify", "diagnose", "metrics"] },
+      { id: "saglik", label: "Sağlık, bakım ve sensörler", hint: "Anomaliler, bildirimler, sorun tespiti (SMART, sıcaklık), antivirüs, sensör grafikleri",
+        keys: ["anomalies", "anomalies.notify", "diagnose", "antivirus", "antivirus.scan", "antivirus.quarantine", "metrics"] },
       { id: "kayit", label: "Oturumlar, ligler ve loglar",
         hint: "Cihaz oturumları, sohbet geçmişi, kullanım ligleri ve loglar ('Logları görüntüleme' bu sayfaları açar)",
         keys: ["logs", "logs.exclude", "leagues.exclude", "sessions.hosts", "sessions.manage"] },
@@ -130,11 +130,11 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         keys: ["dashboard", "devices", "devices.manage", "network", "network.manage", "envanter", "envanter.yonetim",
           "ariza", "ariza.yonetim", "anomalies", "diagnose", "metrics"] },
       { id: "teknik", label: "Teknik servis / bakım",
-        hint: "Donanım bakımı ve arıza giderme: aç/kapat, hazır işlemler, görev yöneticisi, sorun tespiti, uzaktan ekran "
+        hint: "Donanım bakımı ve arıza giderme: aç/kapat, hazır işlemler, görev yöneticisi, sorun tespiti, antivirüs taraması, uzaktan ekran "
           + "müdahalesi, ses kontrolü, cihazda parolasız oturum açma, cihaz hesapları ve parolaları (etapadmin/root hariç), ev "
           + "dizini yedek/geri al, loglar, envanter ve arıza kaydı. Serbest root komut, web terminal, dosya sistemi, TiHA ve "
           + "kalıcı silme yok.",
-        keys: ["dashboard", "devices", "devices.manage", "power", "actions", "taskmgr", "diagnose", "anomalies", "metrics",
+        keys: ["dashboard", "devices", "devices.manage", "power", "actions", "taskmgr", "diagnose", "antivirus", "antivirus.scan", "anomalies", "metrics",
           "logs", "screen", "screen.control", "screen.screenshot", "network", "devices.backup", "devices.restore",
           "devices.users", "devices.passwords", "devices.login", "devices.sound", "envanter", "ariza"] },
       { id: "bt", label: "Bilişim öğretmeni / BT sorumlusu",

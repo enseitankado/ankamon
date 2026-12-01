@@ -41,6 +41,7 @@
  *    2026-11-12) — cihazları ve denetimleri seçip o an tarama (anlık yoklama + tam SSH denetimi), altta sonuçlar: SSH
  *    denetim raporları (gömülü page.Diagnose — rapor seçici) ve anlık yoklama tablosu.
  *    Durum'un hemen sağında.
+ *  - "Antivirüs" (ui.health.Antivirus): taramalar, bulgular, karantina (yetki "antivirus").
  *  - "Geçmiş" (ui.anomaly.Records): sürekli izleme kayıtları, seçili dönem — üstte cihaz × bulgu özeti, altta kayıtlar
  *    (eski "Geçmiş" ve "Özet" sekmeleri birleşti — kullanıcı isteği 2026-11-10). "Rapor dönemi" seçicisi sekmenin içinde.
  *  - "Bildirimler" (ui.anomaly.Notifications).
@@ -59,14 +60,24 @@ qx.Class.define("ankamon.page.Anomalies", {
     // "Yenile" düğmesi yok (kullanıcı isteği 2026-11-13): sayfa her açıldığında ve ağaçta yeniden tıklanınca yenilenir.
 
     this.__tabs = new qx.ui.tabview.TabView();
-    this.__status = new ankamon.ui.health.Status(this);
-    this.__tabs.add(this.__status);
+    // Yalnız antivirüs yetkisi olan kullanıcıda Durum/Denetle kurulmaz.
+    const health = watch || ssh;
+    if (health) {
+      this.__status = new ankamon.ui.health.Status(this);
+      this.__tabs.add(this.__status);
+    }
     // Denetle = eski Denetle (SSH denetim raporları) + eski Tara tek sekmede; raporlar sekmenin ③ bölümüne gömülür.
     if (ssh) {
       this.__reportsPage = new ankamon.page.Diagnose(user);
     }
-    this.__scan = new ankamon.ui.anomaly.Scan(this, this.__reportsPage);
-    this.__tabs.add(this.__scan);
+    if (health) {
+      this.__scan = new ankamon.ui.anomaly.Scan(this, this.__reportsPage);
+      this.__tabs.add(this.__scan);
+    }
+    // Antivirüs (kullanıcı isteği 2026-12-01): taramalar ve bulgular; kendi verisini kendi tazeler.
+    if (this._can("antivirus")) {
+      this.__tabs.add(new ankamon.ui.health.Antivirus(this));
+    }
     if (this.__reportsPage && this.__reportsPage.bindTabButton) {
       this.__reportsPage.bindTabButton(this.__scan.getButton());
     }
@@ -86,8 +97,10 @@ qx.Class.define("ankamon.page.Anomalies", {
     const guide = new qx.ui.tabview.Page("Kılavuz").set({ layout: new qx.ui.layout.Grow(), padding: 4 });
     guide.add(guidePage);
     this.__helpTabs.add(guide);
-    this.__catalog = new ankamon.ui.health.Catalog(this);
-    this.__helpTabs.add(this.__catalog);
+    if (health) {
+      this.__catalog = new ankamon.ui.health.Catalog(this);
+      this.__helpTabs.add(this.__catalog);
+    }
     this.__help.setUserData("page", guidePage);
     this.__help.add(this.__helpTabs);
     this.__tabs.add(this.__help);
@@ -190,7 +203,19 @@ qx.Class.define("ankamon.page.Anomalies", {
       return row;
     },
 
+    /** Antivirüs sekmesinin yetki soruları (_can korumalı). */
+    canAntivirus(feature) {
+      return this._can(feature);
+    },
+
+    isAntivirusAdmin() {
+      return !!this._user.is_admin;
+    },
+
     async _refresh() {
+      if (!this.__status) {
+        return;
+      }
       const tasks = [ankamon.io.Api.get("/device-health")];
       if (this.__history) {
         const days = this.__days;
@@ -232,7 +257,7 @@ qx.Class.define("ankamon.page.Anomalies", {
       if (key) {
         this.selectTab(key);
       }
-      if (opts && opts.tab === "catalog") {
+      if (opts && opts.tab === "catalog" && this.__catalog) {
         this.__helpTabs.setSelection([this.__catalog]);
       }
       // Genel bakış ▸ Öneriler "Yeni bildirim kuralı…": Bildirimler sekmesinde hazır doldurulmuş kural penceresi.

@@ -58,6 +58,7 @@ final class ServicesApi
         'worker' => ['Arka plan görevleri: cihaz keşfi, durum, oturumlar, kimlik (dakikalık tur)', true, null],
         'runner' => ['Görev yürütücüsü: komut çalıştır, hazır işlemler, kapat/aç, yedekle', true, null],
         'netscan' => ['Ağ envanteri tarayıcısı: bağlı ağlardaki cihazlar (ARP) ve servisleri (nmap), yüke göre zamanlanır', true, null],
+        'antivirus' => ['Antivirüs taramaları: kuyruk, imza güncelleme, merkezi motor (Sağlık ▸ Antivirüs)', true, null],
         'backup' => ['Rutin veritabanı yedekleri (pg_dump → /data/backups)', true, null],
         'storage-ops' => ['Disk kullanımı penceresinin root gerektiren silmeleri', true, null],
         'webssh' => ['Web terminal (cihazlara SSH)', true, null],

@@ -89,6 +89,8 @@
       "note": "Hazır işlemler shutdown ve reboot üzerinden — betikleri aileye göre seçilir." },
     { "id": "info", "title": "Bilgi kartı", "menu": ["Bilgi kartı"], "jobs": ["facts"],
       "impl": { "linux": "donanım bilgisi toplayıcı (SSH)" } },
+    { "id": "antivirus", "title": "Antivirüs taraması", "menu": ["Antivirüs taraması…"], "jobs": ["av_scan"],
+      "impl": { "linux": "ClamAV — merkezde (SSH akışı) ya da cihazda korumalı systemd birimi", "windows": "Microsoft Defender (MpCmdRun, yalnız bildir)" } },
     { "id": "diagnose", "title": "Sorun tespiti", "jobs": ["diagnose", "anomaly_scan"],
       "impl": { "linux": "SSH denetimi" } },
     { "id": "record", "title": "Kayıt işlemleri", "menu": ["Logları göster", "Düzenle", "Sil", "Cihaz ekle…"],

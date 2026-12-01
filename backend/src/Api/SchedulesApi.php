@@ -51,6 +51,7 @@ final class SchedulesApi
         'command' => 'Serbest komut',
         'diagnose' => 'SSH denetimi (tam)',
         'anomaly_scan' => 'Anomali taraması',
+        'av_scan' => 'Antivirüs taraması',
         'wol' => 'Uyandır (Wake-on-LAN)',
         'wake' => 'Ekranı uyandır',
         'sleep' => 'Ekranı uyut',

@@ -57,7 +57,10 @@
     ["file_copy", "Kopyala…", "sel", "Seçili öğeleri başka bir klasöre kopyala"],
     ["forward", "Taşı…", "sel", "Seçili öğeleri başka bir klasöre taşı"],
     ["delete", "Sil", "sel", "Seçili öğeleri sil (onay sorulur)"],
-    ["info", "Bilgi", "sel", "Seçili öğenin boyutu, tarihi, izinleri"]
+    ["info", "Bilgi", "sel", "Seçili öğenin boyutu, tarihi, izinleri"],
+    null,
+    // Antivirüs (kullanıcı isteği 2026-12-01): FileBrowser menüsünde yok, ankamon-fb-antivirus.js yürütür.
+    ["security", "Antivirüs taraması", "av", "Seçili öğeleri (seçim yoksa bu klasörü) antivirüsle tara"]
   ];
 
   var style = document.createElement("style");
@@ -117,6 +120,12 @@
 
   /** FileBrowser'ın menüsünü açar ve simgesi "icon" olan öğesine tıklar. */
   function run(action) {
+    if (action[2] === "av") {
+      if (window.__ankamonFbAntivirus) {
+        window.__ankamonFbAntivirus.open();
+      }
+      return;
+    }
     var icon = action[0];
     var opener;
     if (action[2] === "create") {
@@ -209,6 +218,9 @@
       var single = b.getAttribute("data-ahi") === "edit" || b.getAttribute("data-ahi") === "info";
       b.disabled = n === 0 || (single && n > 1);
     });
+    var av = card.querySelector("button[data-kaynak='av']");
+    av.style.display = window.__ankamonFbAntivirus && window.__ankamonFbAntivirus.allowed ? "" : "none";
+    av.previousElementSibling.style.display = av.style.display;
     card.querySelector(".ahi-not").textContent = n === 0 ? "Seçili öğe işlemleri için listeden bir öğe seçin."
       : n + " öğe seçili";
   }
@@ -220,6 +232,7 @@
     }
   }
   function start() {
+    document.addEventListener("ankamon-av", sync);
     sync();
     new MutationObserver(later).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
   }

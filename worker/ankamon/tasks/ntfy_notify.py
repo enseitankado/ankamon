@@ -58,6 +58,7 @@ _LABELS = {
     "subnet_changed": "Cihaz başka ağda", "clock_skew": "Cihaz saati yanlış",
     "power_loss": "Fişten çekme / elektrik kesintisi", "power_loss_possible": "Ani kapanma (olası elektrik kesintisi)",
     "power_outage_area": "Toplu elektrik kesintisi", "net_new_device": "Ağa yeni eklenen cihaz",
+    "av_malware": "Zararlı yazılım bulundu", "av_signature_old": "Antivirüs imzaları eski",
 }
 
 

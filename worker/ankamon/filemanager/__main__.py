@@ -285,6 +285,19 @@ def _locate(fb_path: str):
     return None
 
 
+class LocateHandler(tornado.web.RequestHandler):
+    """GET /locate?path=/<bağlama dizini>/home/… → {device_id, path}: dosya yöneticisindeki yolun cihazdaki karşılığı
+    (antivirüs taraması). Cihaz yetkisini çağıranın kullandığı API denetler; burada dosya okunmaz."""
+
+    def get(self):
+        hit = _locate(self.get_argument("path", "", strip=False))
+        if hit is None:
+            self.set_status(404)
+            self.write({"error": "Cihaz bağlı değil; dosya yöneticisini yeniden açın."})
+            return
+        self.write({"device_id": hit[0], "path": hit[1]})
+
+
 async def _access(device_id: int):
     looked_up = await asyncio.to_thread(_lookup, device_id)
     if looked_up is None or not looked_up[2]:
@@ -315,6 +328,7 @@ def main() -> None:
     # FileBrowser yazmaları (sahiplik düzeltmesi, bkz. writes.py) — yollar nginx'teki /filemanager/ ile aynı.
     app = tornado.web.Application([
         (r"/mount/(\d+)", MountHandler),
+        (r"/locate", LocateHandler),
         (r"/filemanager/api/resources", writes.ResourcesProxy, proxy),
         (r"/filemanager/api/resources/(archive|unarchive)", writes.ResourcesProxy, proxy),
     ])

@@ -209,6 +209,18 @@ return [
     // Hazır komutu web terminalde uygula (cihaz başına tek satır; bkz. ActionsApi::terminal, ui/ssh/TerminalActions).
     ['POST',   '/api/actions/terminal',  [Api\ActionsApi::class, 'terminal'],  'shell'],
     ['GET',    '/api/platforms',         [Api\ActionsApi::class, 'platforms'], 'user'],
+    // Sağlık ▸ Antivirüs (kullanıcı isteği 2026-12-01; bkz. AntivirusApi, worker ankamon/antivirus).
+    ['GET',    '/api/antivirus',             [Api\AntivirusApi::class, 'index'],     'antivirus'],
+    ['POST',   '/api/antivirus/scans',       [Api\AntivirusApi::class, 'create'],    'antivirus.scan'],
+    ['GET',    '/api/antivirus/scans/{id}',  [Api\AntivirusApi::class, 'show'],      'antivirus'],
+    ['POST',   '/api/antivirus/scans/{id}/control', [Api\AntivirusApi::class, 'control'], 'antivirus.scan'],
+    ['DELETE', '/api/antivirus/scans/{id}',  [Api\AntivirusApi::class, 'delete'],    'antivirus.quarantine'],
+    ['POST',   '/api/antivirus/findings/{id}', [Api\AntivirusApi::class, 'decide'],  'antivirus.quarantine'],
+    ['GET',    '/api/antivirus/findings/{id}/devices', [Api\AntivirusApi::class, 'devices'], 'antivirus'],
+    ['POST',   '/api/antivirus/update',      [Api\AntivirusApi::class, 'updateSignatures'], 'antivirus.scan'],
+    ['POST',   '/api/antivirus/uninstall',   [Api\AntivirusApi::class, 'uninstall'], 'antivirus.scan'],
+    ['PUT',    '/api/antivirus/settings',    [Api\AntivirusApi::class, 'saveSettings'], 'admin'],
+    ['POST',   '/api/antivirus/reference',   [Api\AntivirusApi::class, 'reference'], 'admin'],
     ['GET',    '/api/diagnose',          [Api\DiagnoseApi::class, 'runs'],    'diagnose'],
     ['GET',    '/api/diagnose/latest',   [Api\DiagnoseApi::class, 'latest'],  'diagnose'],
     ['GET',    '/api/diagnose/{id}',     [Api\DiagnoseApi::class, 'show'],    'diagnose'],

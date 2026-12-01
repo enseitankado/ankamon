@@ -91,6 +91,8 @@ final class SoftwareApi
             'novnc', 'screen', 'https://novnc.com'],
         ['Uzaktan erişim', 'MediaMTX', 'Ekran yansıtma: tarayıcıdan gelen görüntüyü (WebRTC) cihazlara RTSP olarak dağıtır.',
             'mediamtx', 'mediamtx', 'https://github.com/bluenviron/mediamtx'],
+        ['Güvenlik', 'ClamAV', 'Antivirüs taramaları: merkezi motor ve cihazlara dağıtılan motor (GPL-2.0-only; RAR desteği UnRAR lisanslı).',
+            'clamav', 'antivirus', 'https://www.clamav.net'],
         ['Uzaktan erişim', 'FileBrowser Quantum', 'Dosya yöneticisi: cihazın dosya sisteminde gezinme, indirme, yükleme, kopyalama.',
             'filebrowser', 'filemanager', 'https://github.com/gtsteffaniak/filebrowser'],
         ['Uzaktan erişim', 'sshfs', 'Dosya yöneticisi için cihazın dosya sistemini sunucuya bağlar.',

@@ -41,6 +41,7 @@ from .. import activity, db
 from ..executor import (accounts, backup, device_password, cast, diagnose, display, home_restore, hwfacts, screenlock, session_probe, soundstate,
                         target_steps, tools, whoami, wol)
 from ..anomaly import scan as anomaly_scan_mod
+from ..antivirus import store as av_store
 from ..executor.jobs import _action_dir, _device_access, _claim, _targets, _write_one, _write_results
 from .. import platforms
 from . import device_media_jobs, stream
@@ -378,6 +379,16 @@ def _run_job(job) -> None:
                         _device_event(conn, job["id"], t["device_id"], "ok", "Açık kullanıcı oturumu yok (cihaz giriş ekranında).")
                     if result["status"] == "ok":   # grid'in "Oturum" sütunu (kilidi `who` bilmez: None)
                         session_probe.store(conn, t["device_id"], result["output"], None)
+        elif job["type"] == "av_scan":
+            # Antivirüs taraması (Sağlık ▸ Antivirüs): görev yalnız kuyruğa ekler; taramayı antivirüs süreci yürütür.
+            prm = job["params"] or {}
+            for t in targets:
+                sid, why = av_store.enqueue(conn, t["device_id"], prm.get("kind", "full"), list(prm.get("paths") or []), int(prm.get("level", 2)),
+                                            prm.get("engine", "auto"), bool(prm.get("off_lesson")), f"iş-{job['id']}", None, job["username"] or "Ankamon")
+                result = {"status": "ok", "rc": 0, "output": f"Tarama #{sid} sıraya alındı (Sağlık ▸ Antivirüs)."} if sid else \
+                    {"status": "failed", "rc": None, "output": why}
+                _write_one(conn, job, t["device_id"], result, names.get(t["device_id"], ""))
+                results[t["device_id"]] = result
         elif job["type"] == "anomaly_scan":
             # Anomaliler ▸ Tarama (bkz. anomaly/scan.py): seçilen kurallar seçilen cihazlarda anlık yoklanır.
             # whoami/facts deseni: cihazlar PARALEL (dinamik eşzamanlılık); her iş parçacığı evaluate'in

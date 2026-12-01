@@ -74,6 +74,38 @@ FROM gtstef/filebrowser:2.1.3-beta@sha256:c91fbf4b442ba14f5d45f8687b74cf71477e36
 # resmi imajdan yalnız statik Go ikilisi alınır (Alpine deposunda paketi yok). Sürüm sabit tutulur.
 FROM bluenviron/mediamtx:1.21.2 AS mediamtx
 
+# ---------------------------------------------------------------- 1d) Antivirüs motoru (ClamAV, GPL-2.0-only; RAR desteği
+# libclamunrar ayrı lisanslıdır: UnRAR lisansı). Resmi imajdan (imzasız "_base", sürüm digest ile sabit) çalışan dosyalar
+# kendi kitaplıkları ve musl yükleyicisiyle birlikte alınır: çalışma imajının Alpine sürümünden bağımsız çalışır
+# (bkz. worker/ankamon/antivirus/engine.py). Alpine deposundaki 1.4.4 bilinen açıkları taşıdığından kullanılmaz.
+FROM clamav/clamav:1.5.5_base@sha256:548d1393f9623108e24867107d0efe13ff29b9bff6a2a52efe7d9541f8d10a2b AS clamav
+RUN mkdir -p /out/bin /out/lib /out/certs \
+ && cp /usr/sbin/clamd /usr/bin/freshclam /out/bin/ \
+ && for f in /usr/sbin/clamd /usr/bin/freshclam /usr/lib/libclamunrar.so.12 /usr/lib/libclamunrar_iface.so.12; do \
+      ldd "$f" 2>/dev/null | sed -n 's/.*=> \(\/[^ ]*\) .*/\1/p'; done | sort -u | while read -r l; do cp -L "$l" /out/lib/; done \
+ && cp -L /usr/lib/libclamunrar.so.12 /usr/lib/libclamunrar_iface.so.12 /out/lib/ \
+ && cp -L /usr/lib/libclamunrar_iface.so.12.* /out/lib/ && cp -L /lib/ld-musl-*.so.1 /out/lib/ \
+ && cp /etc/clamav/certs/* /out/certs/
+
+# Cihazlara dağıtılan motor paketi (glibc, x86_64): ClamAV'ın resmi .deb'inden yalnız clamd ve kitaplıkları. İndirilen
+# paketin özeti doğrulanır; indirilemez ya da özet tutmazsa paket boş kalır (yerel tarama kapalı, merkezi tarama çalışır).
+FROM alpine:3.23 AS avdevice
+COPY docker/rootfs/certs/meb-ca.crt /tmp/meb-ca.crt
+RUN cat /tmp/meb-ca.crt >> /etc/ssl/certs/ca-certificates.crt \
+ && sed -i 's|https://|http://|' /etc/apk/repositories \
+ && apk add --no-cache curl binutils tar
+RUN V=1.5.5; SUM=fff17fb1f8917d1ea1308c9736dabe376077458aba000a5dadcce7193a8c538c; \
+    mkdir -p /out /w/p/lib /w/p/certs && cd /w; \
+    if curl -fsSL --retry 3 --retry-delay 5 -o c.deb https://github.com/Cisco-Talos/clamav/releases/download/clamav-$V/clamav-$V.linux.x86_64.deb \
+       && echo "$SUM  c.deb" | sha256sum -c - \
+       && ar x c.deb && mkdir x && tar xf data.tar.* -C x; \
+    then cp x/usr/local/sbin/clamd p/ && cp -a x/usr/local/lib/libclam*.so* p/lib/ && cp x/usr/local/etc/certs/* p/certs/ \
+      && strip p/clamd && find p/lib -type f -name '*.so.*' -exec strip --strip-unneeded {} + \
+      && printf 'ClamAV %s — GPL-2.0-only, https://www.clamav.net (kaynak: https://github.com/Cisco-Talos/clamav).\nlibclamunrar: UnRAR lisansı (RAR arşivlerini açmak için serbest; RAR sıkıştırmasını yeniden üretmek yasak).\n' "$V" > p/LISANS.txt \
+      && tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf /out/device-bundle.tar.gz -C p . \
+      && printf '{"version":"%s","sha256":"%s","size":%s,"arch":"x86_64"}\n' "$V" "$(sha256sum /out/device-bundle.tar.gz | cut -d' ' -f1)" "$(stat -c %s /out/device-bundle.tar.gz)" > /out/device-bundle.json; \
+    else echo "UYARI: ClamAV cihaz paketi hazırlanamadı; yerel tarama kapalı kalacak." >&2; echo '{}' > /out/device-bundle.json; fi
+
 # ---------------------------------------------------------------- 2) Çalışma imajı
 FROM timescale/timescaledb:2.31.0-pg17
 
@@ -136,6 +168,11 @@ COPY --from=filemanager /home/filebrowser/internal/web/dist /opt/ankamon/fileman
 
 # Ekran yansıtma aktarıcısı (bkz. docker/rootfs/services/mediamtx.sh).
 COPY --from=mediamtx --chmod=755 /mediamtx /opt/ankamon/mediamtx/mediamtx
+
+# Antivirüs: merkezi motor (kendi kitaplıklarıyla) ve cihaz paketi. "ankamonav": motorun yetkisiz hesabı.
+COPY --from=clamav /out /opt/ankamon/antivirus/central
+COPY --from=avdevice /out /opt/ankamon/antivirus/device
+RUN adduser -S -D -H -h /nonexistent -s /sbin/nologin ankamonav
 
 # Yapılandırmalar
 COPY docker/rootfs/nginx-default.conf /etc/nginx/http.d/default.conf

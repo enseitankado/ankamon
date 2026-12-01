@@ -151,10 +151,11 @@ ankamon_sshlog() {
     chmod 644 "$L" 2>/dev/null
     # Komut ÇIKTISI (kullanıcı isteği 2026-11-11: SSH etkinliği ▸ komut penceresinde sonuç): komutlu, tünelsiz ssh
     # çağrılarında stdout/stderr FIFO + tee ile çağırana AYNEN geçer, ilk 128 KB'ı out/<pid>-<ts>.out/.err'e yazılır.
-    # Uzun/ikili akışlar yakalanmaz: ekran (VNC/ses/sohbet akışları), dosya işlemleri, dosya yöneticisi, web terminal.
+    # Uzun/ikili akışlar yakalanmaz: ekran (VNC/ses/sohbet akışları), dosya işlemleri, dosya yöneticisi, web terminal,
+    # antivirüs (dosya içeriği ve kullanıcı dosya yolları taşır).
     ANKAMON_CAP=""
     case "$src" in
-        screen|files|filemanager|webssh) ;;
+        screen|files|filemanager|webssh|antivirus) ;;
         *)
             if [ "$tool" = ssh ] && [ -z "$tunnel" ] && [ -n "$cmd" ] && mkdir -p "$D/out" 2>/dev/null; then
                 b="$D/out/$pid-$now"

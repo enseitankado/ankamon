@@ -65,6 +65,7 @@ final class DataStores
         'home-backups' => ['Ev dizini yedekleri', 'Cihaz ev dizini yedekleri (Yedekle/Geri al)'],
         'rsyslog' => ['Log kuyruğu', 'Veritabanına yazılmayı bekleyen loglar'],
         '.exports' => ['Geçici indirmeler', 'Disk kullanımı ▸ İndir dosyaları'],
+        'antivirus' => ['Antivirüs', 'ClamAV imza veritabanı, cihaz özet envanteri ve geçici tarama dosyaları'],
         'ext' => ['Eklenti verileri', 'Eklentilerin kendi dosyaları (/data/ext/<eklenti>)'],
     ];
 

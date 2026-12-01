@@ -1324,6 +1324,15 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         if (can("devices.backup") || can("devices.restore")) {
           files.add(this.menuButton(ICON.backup, "Yedekle/Geri al" + count, () => ankamon.ui.homebackup.Window.open(os("Yedekle/Geri al", online), user)));
         }
+        // Antivirüs taraması…: dizin ya da tam tarama (bkz. ui.antivirus.ScanDialog; izleme Sağlık ▸ Antivirüs).
+        if (can("antivirus.scan")) {
+          subAdd(files, ICON.antivirus, "Antivirüs taraması…" + count, () => {
+            const targets = os("Antivirüs taraması…", devices);
+            if (targets.length) {
+              ankamon.ui.antivirus.ScanDialog.open(targets);
+            }
+          });
+        }
         group(ICON.filemanager, "Dosyalar", files);
         // Web sitesi aç: seçili cihazlardan oturumu açık olanlarda varsayılan tarayıcıyla, tam ekran (bkz. worker executor/open_url.py).
         if (can("screen.web")) {

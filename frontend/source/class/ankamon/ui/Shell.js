@@ -185,7 +185,7 @@ qx.Class.define("ankamon.ui.Shell", {
       webshell: "▭", screen: "▣", screenControl: "🖱", reboot: "↻", filemanager: "▦", run: "▸", shutdown: "■", wol: "▲", edit: "✎", delete: "✕",
       info: "ℹ", backup: "⬇", copy: "⧉", distribute: "⇉", collect: "⇇", bulk: "⇄", wakeScreen: "☀", sleepScreen: "☾", screenLock: "🔐", screenUnlock: "🔓", cast: "⇪", logout: "⏏", lock: "🔒", password: "🔑", diagnose: "⚕", system: "⚒", diskusage: "⛁", software: "⬢",
       network: "⇆", subnet: "▫", taskmgr: "☷", anomalies: "✚", leagues: "♛",
-      screenshot: "📷", keyboard: "⌨", mouse: "🖱", touch: "☝", unlockInput: "🔓", relay: "⇶", relayStop: "⏹", chat: "💬", web: "🌐", webFilter: "🛡", wifi: "📶", movements: "☰"
+      screenshot: "📷", keyboard: "⌨", mouse: "🖱", touch: "☝", unlockInput: "🔓", relay: "⇶", relayStop: "⏹", chat: "💬", web: "🌐", webFilter: "🛡", antivirus: "⛨", wifi: "📶", movements: "☰"
     },
 
     // Uzaktan işlemler kaldırıldı; işlevi Cihazlar sayfasına ve ağaç sağ menülerine taşındı.
@@ -234,11 +234,12 @@ qx.Class.define("ankamon.ui.Shell", {
       // ui.health.Status. Kimlik "anomalies" kalır (nav_order, hatırlanan sekme); features: ikisinden biri yeterli, sekme
       // başına yetki sayfanın içinde. Eski "Bakım ▸ Bakım/Yardım" bağlantıları __openPage'de buraya yönlenir.
       // Etiket "Sağlık" (kullanıcı isteği 2026-11-10).
-      { id: "anomalies", label: "Sağlık", features: ["anomalies", "diagnose"], collapsed: true, create: u => new ankamon.page.Anomalies(u),
+      { id: "anomalies", label: "Sağlık", features: ["anomalies", "diagnose", "antivirus"], collapsed: true, create: u => new ankamon.page.Anomalies(u),
         // defaultTab: Sağlık düğümüne basınca her zaman Durum açılır (kullanıcı isteği 2026-11-24).
         defaultTab: "status",
         // Denetle = eski Denetle + Tara tek sekmede (kullanıcı isteği 2026-11-12; eski "Tarama" kimliği buraya yönlenir).
-        tabs: [{ key: "status", label: "Durum" }, { key: "reports", label: "Denetle" },
+        tabs: [{ key: "status", label: "Durum", features: ["anomalies", "diagnose"] }, { key: "reports", label: "Denetle", features: ["anomalies", "diagnose"] },
+          { key: "antivirus", label: "Antivirüs", feature: "antivirus" },
           { key: "Geçmiş", label: "Geçmiş", feature: "anomalies" },
           { key: "notifications", label: "Bildirimler", feature: "anomalies" }, { key: "help", label: "Yardım" }] },
       // Bakım: "Sensörler" (Grafana) ve eklenti sekmeleri (ör. Ahenk) — bkz. page.Maintenance. Sorun tespiti raporu
@@ -355,7 +356,7 @@ qx.Class.define("ankamon.ui.Shell", {
     /** Sayfanın kullanıcıya açık sekmeleri (ağaçtaki alt seçenekler — bkz. PAGES tabs). */
     __tabsOf(page) {
       const tabs = typeof page.tabs === "function" ? page.tabs() : (page.tabs || []);
-      return tabs.filter(tab => (tab.admin ? this.__user.is_admin : !tab.feature || this.__can(tab.feature)));
+      return tabs.filter(tab => (tab.admin ? this.__user.is_admin : tab.features ? tab.features.some(f => this.__can(f)) : !tab.feature || this.__can(tab.feature)));
     },
 
     __allowed(page) {
