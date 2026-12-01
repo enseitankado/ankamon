@@ -141,8 +141,10 @@ try {
   # dolmus — 410) sunucunun acik mesajini goster ("(410) Gitti" gibi ham .NET hatasi degil) ve ne yapilacagini soyle.
   try {
     $res = Invoke-RestMethod -Method Post -Uri "$AnkamonUrl/done" -Body @{ hostname = $env:COMPUTERNAME; os = $os; family = 'windows'; macs = $macs; hostkeys = $keys; sig = $sig }
-    Ok $res
-    Write-Host "`nBitti. Yonetici Ankamon'da onaylayinca bu bilgisayar yonetilebilir." -ForegroundColor Green
+    # Sonuc mesajini SUNUCU verir, duruma gore: giris ekrani komutu otomatik onaylandiysa "Cihaz Ankamon'a eklendi ve
+    # artik yonetilebilir"; yonetici onayi gerekiyorsa "Cihaz Ankamon'a bildirildi... yonetici Varlıklar'dan onaylayabilir".
+    # Eskiden burada sabit "Yonetici onaylayinca..." cumlesi yazilip otomatik onayla celisiyordu; artik sunucunun mesaji basilir.
+    Write-Host "`n$(("$res").Trim())" -ForegroundColor Green
   } catch {
     $body = $null
     if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $body = $_.ErrorDetails.Message.Trim() }
