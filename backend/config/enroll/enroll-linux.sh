@@ -26,12 +26,15 @@
 
 # Ankamon'a katılım betiği (Linux) — Ankamon sunucusu üretir (backend Api/EnrollApi.php), süreli kodla verilir.
 # Yaptıkları: OpenSSH sunucusunu kurar ve açılışta başlar yapar; Ankamon'un AÇIK anahtarını __ANKAMON_SSH_USER__ hesabına
-# ekler (parolaya dokunmaz, betikte gizli bilgi yoktur); güvenlik duvarında 22/tcp'yi açar; sonunda cihazı SSH kimliğiyle
-# Ankamon'a bildirir (yönetici onaylar). Kod geçerlilik sonu: __ANKAMON_EXPIRES__
+# ekler (parolaya dokunmaz, betikte gizli bilgi yoktur); güvenlik duvarında 22/tcp'yi açar; Ankamon'un yerel CA'sını sistem
+# güven deposuna ve (varsa) tarayıcı NSS depolarına kurar (sertifika uyarısı kalkar); sonunda cihazı SSH kimliğiyle Ankamon'a
+# bildirir (yönetici onaylar). Kod geçerlilik sonu: __ANKAMON_EXPIRES__
 ANKAMON_URL='__ANKAMON_URL__'
 PIN='__ANKAMON_PIN__'
 SSH_USER='__ANKAMON_SSH_USER__'
 PUBKEY='__ANKAMON_PUBKEY__'
+CA_URL='__ANKAMON_CA_URL__'       # Ankamon'un yerel CA'sı (pinli HTTPS'ten iner; içerik ayrıca parmak iziyle doğrulanır)
+CA_SHA='__ANKAMON_CA_SHA256__'    # CA dosyasının SHA-256'sı — sunucu üretir, doğrulanmış betikle birlikte gelir
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\n\033[1m▸ %s\033[0m\n' "$*"; }
@@ -40,6 +43,62 @@ warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
 fail() { printf '\n\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 fetch() {
   if command -v curl >/dev/null 2>&1; then curl -fsSk --pinnedpubkey "$PIN" "$1"; elif command -v wget >/dev/null 2>&1; then wget -qO- --no-check-certificate --pinnedpubkey="$PIN" "$1"; else return 127; fi
+}
+
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
+  elif command -v openssl >/dev/null 2>&1; then openssl dgst -sha256 "$1" | awk '{print $NF}'
+  else echo ""; fi
+}
+
+# Ankamon'un yerel CA'sını güven depolarına kurar: bu cihazdaki tarayıcılar Ankamon arayüzüne sertifika uyarısı olmadan
+# girer. İndirilen CA betiğe gömülü SHA-256 ile doğrulanır (betik pinli/SHA denetimli kanaldan geldiği için güvenilir kök).
+# Sistem deposu çoğu aracı (curl/wget, Electron) kapsar; Chrome/Chromium ve Firefox KENDİ NSS depolarını okur, onlara da
+# (certutil varsa) best-effort eklenir. Hiçbir hata katılımı bozmaz.
+install_ca() {
+  # Boş (sunucu CA'yı okuyamadı) ya da yerine konmamış şablon (altçizgi hex değil): güven adımını atla. Asıl bütünlük
+  # denetimi aşağıdaki parmak izi karşılaştırmasıdır.
+  case "$CA_SHA" in '' | *[!0-9a-fA-F]*)
+    warn "sunucu sertifikası okunamadı; güven adımı atlandı"; return ;;
+  esac
+  tmp=$(mktemp) || { warn "geçici dosya açılamadı; güven adımı atlandı"; return; }
+  if ! fetch "$CA_URL" > "$tmp" 2>/dev/null || [ ! -s "$tmp" ]; then
+    warn "sertifika indirilemedi; güven adımı atlandı"; rm -f "$tmp"; return
+  fi
+  got=$(sha256_of "$tmp")
+  if [ -z "$got" ] || [ "$got" != "$(printf '%s' "$CA_SHA" | tr 'A-Z' 'a-z')" ]; then
+    warn "sertifika doğrulanamadı (parmak izi tutmadı); güven adımı atlandı"; rm -f "$tmp"; return
+  fi
+
+  sysdone=
+  if command -v update-ca-certificates >/dev/null 2>&1 && [ -d /usr/local/share/ca-certificates ]; then
+    cp "$tmp" /usr/local/share/ca-certificates/ankamon.crt 2>/dev/null &&
+      update-ca-certificates >/dev/null 2>&1 && sysdone="sistem güven deposu (update-ca-certificates)"
+  elif command -v update-ca-trust >/dev/null 2>&1 && [ -d /etc/pki/ca-trust/source/anchors ]; then
+    cp "$tmp" /etc/pki/ca-trust/source/anchors/ankamon.crt 2>/dev/null &&
+      update-ca-trust extract >/dev/null 2>&1 && sysdone="sistem güven deposu (update-ca-trust)"
+  elif command -v trust >/dev/null 2>&1 && [ -d /etc/ca-certificates/trust-source/anchors ]; then
+    cp "$tmp" /etc/ca-certificates/trust-source/anchors/ankamon.crt 2>/dev/null &&
+      trust extract-compat >/dev/null 2>&1 && sysdone="sistem güven deposu (trust)"
+  fi
+  [ -n "$sysdone" ] && ok "$sysdone" || warn "sistem güven deposu bulunamadı (elle kurmanız gerekebilir)"
+
+  # Tarayıcı NSS depoları (best-effort): Chromium ~/.pki/nssdb ve Firefox profilleri (cert9.db). certutil yoksa atlanır.
+  if command -v certutil >/dev/null 2>&1; then
+    nss=0
+    for db in /root/.pki/nssdb /home/*/.pki/nssdb; do
+      [ -d "$db" ] || continue
+      certutil -d "sql:$db" -D -n "Ankamon Yerel CA" >/dev/null 2>&1
+      certutil -d "sql:$db" -A -n "Ankamon Yerel CA" -t "C,," -i "$tmp" >/dev/null 2>&1 && nss=$((nss + 1))
+    done
+    for prof in /root/.mozilla/firefox/* /home/*/.mozilla/firefox/*; do
+      [ -d "$prof" ] && [ -f "$prof/cert9.db" ] || continue
+      certutil -d "sql:$prof" -D -n "Ankamon Yerel CA" >/dev/null 2>&1
+      certutil -d "sql:$prof" -A -n "Ankamon Yerel CA" -t "C,," -i "$tmp" >/dev/null 2>&1 && nss=$((nss + 1))
+    done
+    [ "$nss" -gt 0 ] && ok "tarayıcı güven deposu (NSS): $nss profile eklendi"
+  fi
+  rm -f "$tmp"
 }
 
 # Betik `curl … | sh` ile stdin'den okunur: gövde işlevin içinde (sh önce tamamını okur), komutlar stdin'i yemesin diye
@@ -65,7 +124,7 @@ main() {
   fi
   export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
 
-  step "1/5 OpenSSH sunucusu"
+  step "1/6 OpenSSH sunucusu"
   if command -v sshd >/dev/null 2>&1 || [ -x /usr/sbin/sshd ]; then
     ok "zaten kurulu"
   else
@@ -82,7 +141,7 @@ main() {
     ok "kuruldu"
   fi
 
-  step "2/5 Ankamon'un anahtarı ($SSH_USER)"
+  step "2/6 Ankamon'un anahtarı ($SSH_USER)"
   id "$SSH_USER" >/dev/null 2>&1 || fail "Bu bilgisayarda '$SSH_USER' hesabı yok."
   home=$(getent passwd "$SSH_USER" | cut -d: -f6); [ -d "$home" ] || fail "'$SSH_USER' ev dizini yok."
   (
@@ -99,7 +158,7 @@ main() {
   ) || fail "Anahtar yazılamadı."
   ok "eklendi (parolaya dokunulmadı)"
 
-  step "3/5 SSH ayarı ($SSH_USER yalnız anahtarla)"
+  step "3/6 SSH ayarı ($SSH_USER yalnız anahtarla)"
   CFG=/etc/ssh/sshd_config
   if [ -f "$CFG" ] && grep -qiE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/' "$CFG"; then
     mkdir -p /etc/ssh/sshd_config.d
@@ -117,7 +176,7 @@ main() {
   SSHD=$(command -v sshd || echo /usr/sbin/sshd)
   "$SSHD" -t 2>/dev/null || warn "sshd ayar denetimi uyarı verdi: $("$SSHD" -t 2>&1 | head -n 1)"
 
-  step "4/5 SSH servisi"
+  step "4/6 SSH servisi"
   if command -v systemctl >/dev/null 2>&1; then
     for s in ssh sshd; do
       if systemctl list-unit-files "$s.service" 2>/dev/null | grep -q "^$s.service"; then
@@ -144,7 +203,10 @@ main() {
     ss -ltn 2>/dev/null | grep -qE '[:.]22[[:space:]]' && ok "22. port dinleniyor" || warn "22. port dinlenmiyor görünüyor"
   fi
 
-  step "5/5 Ankamon'a bildirim"
+  step "5/6 Ankamon sertifikasına güven"
+  install_ca
+
+  step "6/6 Ankamon'a bildirim"
   macs=""
   for d in /sys/class/net/*; do
     n=${d##*/}; [ "$n" = lo ] && continue; [ -e "$d/device" ] || continue

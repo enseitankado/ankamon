@@ -153,6 +153,12 @@ final class EnrollApi
             '__ANKAMON_SSH_USER__' => self::sshUser(),
             '__ANKAMON_PUBKEY__' => SshTrustApi::publicKey(),
             '__ANKAMON_EXPIRES__' => $expires,
+            // Katılım aracı Ankamon'un yerel CA'sını cihazın güven deposuna da kurar: böylece o cihazdaki tarayıcılar
+            // Ankamon arayüzüne "güvenilmez sertifika" uyarısı olmadan girer. İndirilen sertifika betiğe gömülü SHA-256 ile
+            // doğrulanır (betiğin kendisi Linux'ta pinli HTTPS'ten, Windows'ta SHA denetimli komutla geldiği için bu
+            // parmak izi güvenilir bir köktür; taşıt HTTP olsa bile sahte CA kurulamaz).
+            '__ANKAMON_CA_URL__' => ($windows ? self::base() : self::secureBase()) . '/ankamon-ca.crt',
+            '__ANKAMON_CA_SHA256__' => self::caSha(),
         ]);
     }
 
@@ -305,6 +311,13 @@ final class EnrollApi
         $pem = $key ? (string) (openssl_pkey_get_details($key)['key'] ?? '') : '';
         $der = base64_decode((string) preg_replace('/-----[A-Z ]+-----|\s/', '', $pem), true);
         return $pin = $der ? 'sha256//' . base64_encode(hash('sha256', $der, true)) : '';
+    }
+
+    /** Yerel CA sertifikası dosyasının SHA-256'sı (katılım aracı indirdiği CA'yı bununla doğrular); okunamazsa ''. */
+    private static function caSha(): string
+    {
+        $ca = '/data/tls/ca.crt';  // bkz. docker/rootfs/services/tls.sh — nginx de /ankamon-ca.crt'yi bu dosyadan sunar
+        return is_readable($ca) ? (string) hash_file('sha256', $ca) : '';
     }
 
     private static function tokenOut(array $t): array
