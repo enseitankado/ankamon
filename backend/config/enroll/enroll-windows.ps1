@@ -99,11 +99,17 @@ try {
   icacls $ak /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null
   Ok "Ankamon'un anahtari eklendi"
 
+  # 22/tcp gelen baglanti. ONEMLI: OpenSSH'in Windows Update (FoD) kurulumu 'OpenSSH-Server-In-TCP' kuralini cogu kez
+  # yalniz Private/Domain profiline olusturur; makine "Public" agdaysa (okul/is agi cogu kez boyle siniflanir) kural
+  # uygulanmaz ve gelen 22 sessizce dusurulur (Ankamon baglanamaz, grid "SSH kapali"). Bu yuzden kurali VAR olsa da
+  # TUM profillere (Public dahil) acariz; yoksa tum profillerle olustururuz.
   Step "3/5 Guvenlik duvari"
-  if (-not (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue)) {
-    New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 | Out-Null
-  } else { Enable-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' }
-  Ok "22/tcp acik"
+  if (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue) {
+    Set-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -Enabled True -Profile Any -Action Allow -Direction Inbound -Protocol TCP -LocalPort 22
+  } else {
+    New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -Profile Any | Out-Null
+  }
+  Ok "22/tcp acik (tum profiller: Domain/Private/Public)"
 
   # Ankamon'un yerel CA'sini bu bilgisayarin GUVENILEN KOK deposuna ekler: Edge/Chrome gibi Windows deposunu
   # kullanan tarayicilar Ankamon arayuzune sertifika uyarisi olmadan girer. Indirilen CA, betige gomulu SHA-256 ile
