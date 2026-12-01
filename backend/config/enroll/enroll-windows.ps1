@@ -14,11 +14,20 @@ $CaUrl = '__ANKAMON_CA_URL__'       # Ankamon'un yerel CA'sı (http; icerik parm
 $CaSha = '__ANKAMON_CA_SHA256__'    # CA dosyasinin SHA-256'si — sunucu uretir, betikle birlikte dogrulanmis gelir
 $SshZipUrl = '__ANKAMON_SSH_ZIP_URL__'    # Windows OpenSSH kurulum paketi (http; icerik parmak iziyle dogrulanir)
 $SshZipSha = '__ANKAMON_SSH_ZIP_SHA256__' # paketin SHA-256'si; bos ise Ankamon kopyasi yok (yalniz Windows Update)
+$BindIp = '__ANKAMON_BIND_IP__'           # komutu ureten bilgisayarin adresi (giris ekrani); bos ise bagli degil
 $ErrorActionPreference = 'Stop'
 
-function Step($t) { Write-Host "`n> $t" -ForegroundColor Cyan }
-function Ok($t) { Write-Host "  + $t" -ForegroundColor Green }
-function Warn($t) { Write-Host "  ! $t" -ForegroundColor Yellow }
+# Ilerleme GUI'si: her adim ust tarafta bir ilerleme cubugu (Write-Progress) gosterir, altta temiz bir kontrol listesi
+# buyur. Step otomatik numaralar (1..5); Ok yesil onay, Warn sari uyari. Teknik ayrinti kullaniciya gosterilmez.
+$script:StepNo = 0
+$script:StepTotal = 5
+function Step($t) {
+  $script:StepNo++
+  Write-Progress -Activity "Bu bilgisayar Ankamon'a ekleniyor" -Status ("Adim {0}/{1}: {2}" -f $script:StepNo, $script:StepTotal, $t) -PercentComplete ([int](($script:StepNo - 1) / $script:StepTotal * 100))
+  Write-Host ("`n  [{0}/{1}]  {2}" -f $script:StepNo, $script:StepTotal, $t) -ForegroundColor Cyan
+}
+function Ok($t) { Write-Host ("          " + $t) -ForegroundColor Green }
+function Warn($t) { Write-Host ("          " + $t) -ForegroundColor Yellow }
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) {
@@ -26,13 +35,32 @@ if (-not $admin) {
   return
 }
 
-Write-Host "Bu bilgisayar ($env:COMPUTERNAME) Ankamon'a ekleniyor. Islem birkac dakika surebilir; lutfen pencereyi kapatmadan bekleyin."
+Clear-Host
+Write-Host ""
+Write-Host "   ==================================================" -ForegroundColor Cyan
+Write-Host "              ANKAMON  -  Bilgisayar Ekleme" -ForegroundColor Cyan
+Write-Host "   ==================================================" -ForegroundColor Cyan
+Write-Host ("     Bilgisayar : {0}" -f $env:COMPUTERNAME) -ForegroundColor Gray
+Write-Host "     Lutfen islem tamamlanana kadar bekleyin..." -ForegroundColor Gray
+
+# IP baglama (giris ekrani komutu): komut, onu ureten bilgisayarin adresine baglidir. Komut panodan calinip baska bir
+# makinede calistirilirsa bu denetim engeller (asil guvence sunucudadir; done() otomatik onayi ayni adrese baglar).
+if ($BindIp -match '^\d{1,3}(\.\d{1,3}){3}$') {
+  $localIps = @()
+  try { $localIps = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty IPAddress) } catch {}
+  if ($localIps.Count -and ($localIps -notcontains $BindIp)) {
+    Write-Host ""
+    Write-Host "  Bu komut baska bir bilgisayar icin olusturuldu; bu bilgisayarda calistirilamaz." -ForegroundColor Red
+    Write-Host "  Lutfen EKLEMEK ISTEDIGINIZ bilgisayarda Ankamon giris ekranindan yeni bir komut alin." -ForegroundColor Yellow
+    return
+  }
+}
 try {
   # OpenSSH sunucusu. Normalde Windows'un kendi "OpenSSH.Server" ozelligi Windows Update'ten kurulur; ama yavas agda bu
   # indirme cok uzun surer. Bu yuzden: zaten kuruluysa dokunulmaz; degilse once Windows Update belirli bir sure denenir,
   # bu sure icinde bitmezse (ag yavas) ve Ankamon'da yerel kopya varsa oradan (LAN, hizli) kurulur. Yerel kopya yoksa
   # Windows Update'in bitmesi beklenir. Ankamon'dan inen zip, betige gomulu SHA-256 ile dogrulanir (sahte paket kurulamaz).
-  Step "Adim 1/5: Gerekli bilesenler kuruluyor"
+  Step "Gerekli bilesenler kuruluyor"
   if (-not (Get-Service -Name sshd -ErrorAction SilentlyContinue)) {
     $capName = Get-WindowsCapability -Online | Where-Object Name -like 'OpenSSH.Server*' | Select-Object -First 1 -ExpandProperty Name -ErrorAction SilentlyContinue
     if ($SshZipSha -match '^[0-9a-fA-F]{64}$') {
@@ -75,7 +103,7 @@ try {
   Start-Service sshd
   Ok "tamam"
 
-  Step "Adim 2/5: Ankamon'un bu bilgisayari yonetmesi icin izin hazirlaniyor"
+  Step "Ankamon'un bu bilgisayari yonetmesi icin izin hazirlaniyor"
   if (-not (Get-LocalUser -Name $SshUser -ErrorAction SilentlyContinue)) {
     $b = New-Object byte[] 24
     [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
@@ -95,7 +123,7 @@ try {
   # yalniz Private/Domain profiline olusturur; makine "Public" agdaysa (okul/is agi cogu kez boyle siniflanir) kural
   # uygulanmaz ve gelen 22 sessizce dusurulur (Ankamon baglanamaz, grid "SSH kapali"). Bu yuzden kurali VAR olsa da
   # TUM profillere (Public dahil) acariz; yoksa tum profillerle olustururuz.
-  Step "Adim 3/5: Ag izinleri ayarlaniyor"
+  Step "Ag izinleri ayarlaniyor"
   if (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue) {
     Set-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -Enabled True -Profile Any -Action Allow -Direction Inbound -Protocol TCP -LocalPort 22
   } else {
@@ -106,7 +134,7 @@ try {
   # Ankamon'un yerel CA'sini bu bilgisayarin GUVENILEN KOK deposuna ekler: Edge/Chrome gibi Windows deposunu
   # kullanan tarayicilar Ankamon arayuzune sertifika uyarisi olmadan girer. Indirilen CA, betige gomulu SHA-256 ile
   # dogrulanir (sahte CA kurulamaz). Kendi hatasi katilimi bozmasin diye ayri try/catch icinde.
-  Step "Adim 4/5: Guvenlik sertifikasi taniniyor"
+  Step "Guvenlik sertifikasi taniniyor"
   if ($CaSha -match '^[0-9a-fA-F]{64}$') {
     try {
       $caFile = Join-Path $env:TEMP 'ankamon-ca.crt'
@@ -125,7 +153,7 @@ try {
     } catch { Warn "bu adim atlandi (onemli degil; daha sonra da yapilabilir)" }
   } else { Warn "bu adim atlandi (onemli degil; daha sonra da yapilabilir)" }
 
-  Step "Adim 5/5: Ankamon'a kaydediliyor"
+  Step "Ankamon'a kaydediliyor"
   $macs = (Get-NetAdapter -Physical | ForEach-Object {
     $k = if ($_.PhysicalMediaType -match '802\.11' -or $_.InterfaceDescription -match 'Wireless|Wi-?Fi|WLAN') { 'w' } else { 'e' }
     "$($_.Name -replace '[=,]', '_')=$($_.MacAddress -replace '-', ':')=$k"
@@ -143,9 +171,14 @@ try {
     # artik yonetilebilir"; yonetici onayi gerekiyorsa "Cihaz Ankamon'a bildirildi... yonetici Varlıklar'dan onaylayabilir".
     # Eskiden burada sabit "Yonetici onaylayinca..." cumlesi yazilip otomatik onayla celisiyordu; artik sunucunun mesaji basilir.
     Ok "tamam"
-    Write-Host "`n$(("$res").Trim())" -ForegroundColor Green
-    Write-Host "Islem tamamlandi. Bu pencereyi kapatabilirsiniz." -ForegroundColor Green
+    Write-Progress -Activity "Bu bilgisayar Ankamon'a ekleniyor" -Completed
+    Write-Host ""
+    Write-Host "   ==================================================" -ForegroundColor Green
+    Write-Host ("   {0}" -f ("$res").Trim()) -ForegroundColor Green
+    Write-Host "   Islem tamamlandi. Bu pencereyi kapatabilirsiniz." -ForegroundColor Green
+    Write-Host "   ==================================================" -ForegroundColor Green
   } catch {
+    Write-Progress -Activity "Bu bilgisayar Ankamon'a ekleniyor" -Completed
     $body = $null
     if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $body = $_.ErrorDetails.Message.Trim() }
     elseif ($_.Exception.Response) {
@@ -157,6 +190,7 @@ try {
     Write-Host "Diger adimlar tamam. Lutfen Ankamon giris ekranindan yeni bir komut alip yeniden calistirin (bu kez cok hizli olacak)." -ForegroundColor Yellow
   }
 } catch {
+  Write-Progress -Activity "Bu bilgisayar Ankamon'a ekleniyor" -Completed
   Write-Host "`nIslem tamamlanamadi: $($_.Exception.Message)" -ForegroundColor Red
   Write-Host "Lutfen Ankamon giris ekranindan yeni bir komut alip yeniden deneyin." -ForegroundColor Yellow
 }

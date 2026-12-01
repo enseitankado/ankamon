@@ -86,11 +86,14 @@ final class EnrollApi
         // Giriş ekranı komutu: sahibi parolasıyla ürettiği için cihaz bildirince otomatik onaylanır (auto_approve). Ömür 60 dk
         // (kullanıcı isteği 2026-12-01): teknisyen komutu üretip hedef makineye gidip çalıştırana dek — yavaş ağda kurulum da
         // sürer — 15 dk yetmiyor, son bildirim adımı "süresi doldu" (410) ile düşüyordu. Tek kullanımlık olduğundan güvenli.
-        $out = self::newToken($request, $owner, 60, 1, true);
+        // IP bağlama (göç 077): komutu üreten tarayıcının adresi token'a yazılır (bind_ip). Komut panodan çalınıp başka bir
+        // makinede çalıştırılırsa done() otomatik onay vermez (pending kalır). Böylece RAT/keylogger ile çalınan komut
+        // saldırganın makinesini sessizce güvenilir istemci yapamaz; betik de kendi adresini denetler (yamalanmadan çalışmaz).
+        $out = self::newToken($request, $owner, 60, 1, true, $request->ip() ?: null);
         return ['ssh_user' => self::sshUser(), 'code' => $out['code'], 'expires_at' => $out['expires_at'], 'commands' => $out['commands']];
     }
 
-    private static function newToken(Request $request, array $user, int $minutes, int $uses, bool $autoApprove = false): array
+    private static function newToken(Request $request, array $user, int $minutes, int $uses, bool $autoApprove = false, ?string $bindIp = null): array
     {
         if (SshTrustApi::publicKey() === '') {
             throw ApiError::badRequest("Ankamon'un SSH anahtarı henüz üretilmedi; birkaç saniye sonra yeniden deneyin.");
@@ -107,12 +110,12 @@ final class EnrollApi
             }
         }
         Db::exec(
-            "INSERT INTO device_enroll_tokens (code, created_by, expires_at, max_uses, secret, auto_approve)
-             VALUES (?, ?, now() + make_interval(mins => ?), ?, ?, ?)",
-            [$code, $user['id'], $minutes, $uses, bin2hex(random_bytes(16)), $autoApprove]
+            "INSERT INTO device_enroll_tokens (code, created_by, expires_at, max_uses, secret, auto_approve, bind_ip)
+             VALUES (?, ?, now() + make_interval(mins => ?), ?, ?, ?, ?::inet)",
+            [$code, $user['id'], $minutes, $uses, bin2hex(random_bytes(16)), $autoApprove, $bindIp]
         );
         Audit::log($user, $request, 'device.enroll.token', $code,
-            ['minutes' => $minutes, 'max_uses' => $uses, 'auto_approve' => $autoApprove]);
+            ['minutes' => $minutes, 'max_uses' => $uses, 'auto_approve' => $autoApprove, 'bind_ip' => $bindIp]);
         return self::tokenOut(Db::one(
             'SELECT t.*, ? AS created_by_name FROM device_enroll_tokens t WHERE code = ?', [$user['username'], $code]
         ));
@@ -143,12 +146,12 @@ final class EnrollApi
         Db::exec('UPDATE device_enroll_tokens SET fetches = fetches + 1, last_fetch_at = now(), last_fetch_ip = ? WHERE code = ?',
             [$request->ip(), $code]);
         Audit::log(null, $request, 'device.enroll.fetch', $code, ['os' => $windows ? 'windows' : 'linux']);
-        echo self::scriptBody($windows, $code, (string) $token['expires_at']);
+        echo self::scriptBody($windows, $code, (string) $token['expires_at'], $token['bind_ip'] ?? null);
         exit;
     }
 
     /** Katılım betiği: aynı kod ve adres için hep aynı metin (Windows komutu SHA-256'sını taşır). */
-    private static function scriptBody(bool $windows, string $code, string $expires): string
+    private static function scriptBody(bool $windows, string $code, string $expires, ?string $bindIp = null): string
     {
         $tpl = (string) file_get_contents(dirname(__DIR__, 2) . '/config/enroll/' . ($windows ? 'enroll-windows.ps1' : 'enroll-linux.sh'));
         return strtr(str_replace("\r\n", "\n", $tpl), [
@@ -169,6 +172,11 @@ final class EnrollApi
             // betik Ankamon'u hiç denemez (Windows Update'e düşer). Düz HTTP: /k/ gibi sertifika güveni gerekmesin.
             '__ANKAMON_SSH_ZIP_URL__' => self::base() . '/ankamon-openssh-win64.zip',
             '__ANKAMON_SSH_ZIP_SHA256__' => self::sshZipSha(),
+            // IP bağlama (göç 077; yalnız giriş ekranı komutunda dolu): komutu üreten bilgisayarın adresi. Betik önce
+            // kendi adresini denetler (başka makinede çalışmaz); asıl güvence sunucudadır (done() otomatik onayı aynı
+            // adrese bağlar). Boşsa (yönetici komutu) denetim yapılmaz. Değer SHA denetimli betiğe gömülü geldiği için
+            // saldırgan adresi değiştiremez — çalınan betiği yamalamadan farklı bir makinede otomatik onaylatamaz.
+            '__ANKAMON_BIND_IP__' => (string) ($bindIp ?? ''),
         ]);
     }
 
@@ -252,11 +260,23 @@ final class EnrollApi
         Audit::log(null, $request, 'device.enroll.request', $hostname . ' ' . $all[0], ['code' => $code, 'os' => $os]);
         $pdo->commit();
 
+        // IP bağlama (göç 077): giriş ekranı komutu, onu üreten tarayıcının adresini token'da taşır (bind_ip). Komut panodan
+        // çalınıp (RAT/keylogger) başka bir adresten çalıştırılırsa OTOMATİK onay verilmez: istek 'pending' kalır, yönetici
+        // Varlıklar'dan inceleyip onaylar. Böylece saldırgan bizden önce çalıştırsa bile sessizce güvenilir istemci olamaz.
+        // Betik de kendi adresini denetler; bu sunucu denetimi ise betik yamalansa dahi geçerlidir (asıl güvence budur).
+        $bindIp = isset($token['bind_ip']) && $token['bind_ip'] !== null && $token['bind_ip'] !== '' ? (string) $token['bind_ip'] : '';
+        $ipMatches = $bindIp === '' || $bindIp === $request->ip();
+        if (!$ipMatches) {
+            Audit::log(null, $request, 'device.enroll.bind_mismatch', $hostname . ' ' . $all[0],
+                ['code' => $code, 'beklenen_ip' => $bindIp, 'gelen_ip' => $request->ip()]);
+        }
+
         // Otomatik onay (kullanıcı isteği 2026-12-01): giriş ekranı İstemci ekle komutları auto_approve taşır — cihaz,
         // sahibinin parolasıyla üretilmiş tek kullanımlık komutu çalıştırıp Ankamon'un anahtarını kurduğunu kanıtladığı
         // (key_ok) için yöneticiyi beklemeden burada onaylanır. Boolean bazı sürücülerde 't'/1 gelebilir diye esnek okunur.
-        // İşlem herhangi bir nedenle (çakışma, hata) başarısız olursa istek 'pending' kalır: Varlıklar grid'inden elle onay.
-        $auto = in_array($token['auto_approve'], [true, 't', 1, '1'], true);
+        // Yalnız IP eşleşirse: işlem herhangi bir nedenle (çakışma, hata, IP uyuşmazlığı) otomatik onaya gitmezse istek
+        // 'pending' kalır ve Varlıklar grid'inden elle onaylanır.
+        $auto = in_array($token['auto_approve'], [true, 't', 1, '1'], true) && $ipMatches;
         if ($auto) {
             try {
                 SshTrustApi::approveRequest($request, null, $reqId, Auth::ADMIN_USERNAME);
@@ -264,6 +284,10 @@ final class EnrollApi
             } catch (\Throwable $e) {
                 // Onay başarısız: istek bekliyor olarak kalsın, yönetici Varlıklar'dan onaylasın.
             }
+        }
+        if ($bindIp !== '' && !$ipMatches) {
+            self::plain(200, "Cihaz Ankamon'a bildirildi; ancak bu komut başka bir bilgisayarda üretildiğinden güvenlik gereği "
+                . "otomatik onay verilmedi. Doğruysa yönetici Varlıklar listesinden onaylayabilir.");
         }
         self::plain(200, "Cihaz Ankamon'a bildirildi. Kısa süre içinde yönetilebilir olmazsa yönetici Varlıklar listesinden onaylayabilir.");
     }
@@ -292,7 +316,7 @@ final class EnrollApi
             return null;
         }
         return Db::one(
-            "SELECT code, expires_at, max_uses, secret, auto_approve, created_by FROM device_enroll_tokens
+            "SELECT code, expires_at, max_uses, secret, auto_approve, created_by, bind_ip FROM device_enroll_tokens
               WHERE code = ? AND NOT revoked AND expires_at > now()", [$code]
         );
     }
@@ -365,7 +389,7 @@ final class EnrollApi
         $surl = self::secureBase() . '/k/' . $code;
         $url = self::base() . '/k/' . $code;
         $pin = self::tlsPin();
-        $sha = hash('sha256', self::scriptBody(true, $code, (string) $t['expires_at']));
+        $sha = hash('sha256', self::scriptBody(true, $code, (string) $t['expires_at'], $t['bind_ip'] ?? null));
         return [
             'code' => $code,
             'created_at' => strtotime((string) $t['created_at']),
