@@ -43,7 +43,7 @@ export \
     GF_DATABASE_USER=grafana \
     GF_DATABASE_PASSWORD="$PG_GRAFANA_PASSWORD" \
     GF_DATABASE_SSL_MODE=disable \
-    GF_SECURITY_ADMIN_USER=etapadmin \
+    GF_SECURITY_ADMIN_USER=ankamon \
     GF_SECURITY_ADMIN_PASSWORD="$GRAFANA_ADMIN_PASSWORD" \
     GF_SECURITY_ALLOW_EMBEDDING=true \
     GF_AUTH_PROXY_ENABLED=true \
@@ -71,7 +71,7 @@ python3 - <<'PY' >/dev/null 2>&1 &
 import json, time, urllib.request
 API = "http://127.0.0.1:3000/api"
 def call(path, method="GET"):
-    req = urllib.request.Request(API + path, method=method, headers={"X-WEBAUTH-USER": "etapadmin"})
+    req = urllib.request.Request(API + path, method=method, headers={"X-WEBAUTH-USER": "ankamon"})
     with urllib.request.urlopen(req, timeout=10) as r:
         return json.loads(r.read() or b"null")
 for _ in range(20):

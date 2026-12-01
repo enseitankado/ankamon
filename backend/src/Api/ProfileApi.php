@@ -47,7 +47,7 @@ final class ProfileApi
     /** Ekran zaman aşımı için seçilebilecek en uzun süre (dakika; göç 071 CHECK ile aynı). */
     private const IDLE_MAX_MINUTES = 720;
     /** Dosya yöneticisinde (FileBrowser) yönetici hesabı sayılan adlar — bkz. AuthApi::filemanager. */
-    private const RESERVED_USERNAMES = ['admin', 'ankamon-fb-admin', 'root'];
+    private const RESERVED_USERNAMES = ['admin', 'ankamon-fb-admin', 'root', Auth::OLD_ADMIN_USERNAME];
 
     /** Kilit durumu (arayüz açılışta ve kilit ekranında sorar). */
     public function lockState(Request $request, array $user): array

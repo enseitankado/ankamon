@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
@@ -70,11 +71,27 @@ final class EnrollApi
     /** POST /api/enroll — yeni süreli kod {minutes}. */
     public function create(Request $request, array $user): array
     {
+        $minutes = max(5, min(self::MAX_MINUTES, (int) ($request->input('minutes') ?? 60)));
+        $uses = max(1, min(200, (int) ($request->input('max_uses') ?? 1)));
+        return self::newToken($request, $user, $minutes, $uses);
+    }
+
+    /**
+     * POST /api/enroll/login {password} (herkese açık — giriş ekranı ▸ "İstemci ekle", kullanıcı isteği 2026-12-01): sistem sahibinin
+     * (ankamon) parolasıyla, oturum açmadan, 15 dakikalık ve tek cihazlık komut. Hatalı parola giriş denemesi sayılır.
+     */
+    public function createFromLogin(Request $request, ?array $user): array
+    {
+        $owner = AuthApi::checkPassword($request, Auth::ADMIN_USERNAME, (string) $request->input('password', ''), 403);
+        $out = self::newToken($request, $owner, 15, 1);
+        return ['ssh_user' => self::sshUser(), 'code' => $out['code'], 'expires_at' => $out['expires_at'], 'commands' => $out['commands']];
+    }
+
+    private static function newToken(Request $request, array $user, int $minutes, int $uses): array
+    {
         if (SshTrustApi::publicKey() === '') {
             throw ApiError::badRequest("Ankamon'un SSH anahtarı henüz üretilmedi; birkaç saniye sonra yeniden deneyin.");
         }
-        $minutes = max(5, min(self::MAX_MINUTES, (int) ($request->input('minutes') ?? 60)));
-        $uses = max(1, min(200, (int) ($request->input('max_uses') ?? 1)));
         Db::exec("DELETE FROM device_enroll_tokens WHERE expires_at < now() - interval '30 days'");
         $code = '';
         for ($try = 0; $try < 10; $try++) {

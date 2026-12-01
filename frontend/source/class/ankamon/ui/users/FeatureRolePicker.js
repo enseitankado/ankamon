@@ -143,7 +143,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
           + "Ankamon oturum denetimi hariç.",
         all: true, except: ["logs.manage", "sessions.manage", "sessions.hosts", "envanter.yonetim", "ariza.yonetim", "logins"] },
       { id: "tam", label: "Tam yetki (yönetici olmadan)",
-        hint: "Listedeki bütün yetkiler. Kullanıcı hesapları ve Ayarlar yine yalnız etapadmin'dedir.",
+        hint: "Listedeki bütün yetkiler. Kullanıcı hesapları ve Ayarlar yine yalnız ankamon hesabındadır.",
         all: true }
     ]
   },

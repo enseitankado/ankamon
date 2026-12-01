@@ -27,7 +27,8 @@
   1. süzgecin dosyaları (sync),
   2. onaylı ama kimliği bilinmeyen çevrimiçi cihazın SSH kimliği ilk görüşte sabitlenir (giriş yapılmadan, ssh-keyscan),
   3. sabitlenmiş kimlik ara sıra denetlenir: cihaz başka kimlik gösteriyorsa pending_host_keys (yönetici onaylar),
-  4. parolaya izinli cihaza anahtar kurulur; anahtarla giriş doğrulanınca cihaz anahtara geçer (parola bir daha gitmez).
+  4. parolaya izinli cihaza anahtar kurulur; anahtarla giriş doğrulanınca cihaz anahtara geçer (parola bir daha gitmez),
+  5. ilk kez onaylanan cihazın SSH kimliği yenilenir (hostkey_renew_due, göç 073; kullanıcı isteği 2026-12-01).
 Her turda az sayıda cihaz; SSH gerektirenler iş parçacığında.
 """
 
@@ -50,6 +51,7 @@ def run(conn) -> None:
     _verify(conn)
     ssh_trust.sync(conn)
     _upgrade(conn)
+    _renew_first(conn)
 
 
 def _scan(rows) -> list:
@@ -110,3 +112,28 @@ def _upgrade(conn) -> None:
             if res["status"] == "ok":
                 activity.record(conn, f"SSH anahtarına geçti: {r['name']} ({r['ip']})")
     ssh_trust.sync(conn)
+
+
+def _renew_first(conn) -> None:
+    """Anahtara geçmiş cihazda (yenileme bağlantısı anahtarla kurulur); tutmazsa 10 dk sonra yine denenir."""
+    conn.execute("""UPDATE device_ssh_trust SET hostkey_renew_due = false
+                     WHERE hostkey_renew_due AND COALESCE(device_os_family(device_id), 'linux') <> 'linux'""")
+    rows = conn.execute(
+        """SELECT t.device_id, host(b.ip) AS ip, COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip)) AS name
+             FROM device_ssh_trust t JOIN devices b ON b.id = t.device_id
+            WHERE t.hostkey_renew_due AND t.auth = 'key' AND cardinality(t.host_keys) > 0 AND cardinality(t.pending_host_keys) = 0
+              AND b.ssh_ok AND b.ip IS NOT NULL AND COALESCE(device_os_family(b.id), 'linux') = 'linux'
+              AND (t.hostkey_renew_tried_at IS NULL OR t.hostkey_renew_tried_at < now() - interval '10 minutes')
+            ORDER BY t.hostkey_renew_tried_at NULLS FIRST LIMIT 2""").fetchall()
+    if not rows:
+        return
+    user, password = _device_access(conn)
+    if user != "root":
+        return
+    for r in rows:
+        conn.execute("UPDATE device_ssh_trust SET hostkey_renew_tried_at = now() WHERE device_id = %s", (r["device_id"],))
+        res = ssh_key_jobs.renew_hostkey(conn, dict(r), user, password)
+        if res["status"] == "ok":
+            activity.record(conn, f"İlk onayda SSH kimliği yenilendi: {r['name']} ({r['ip']})")
+        else:
+            log.warning("SSH kimliği yenilenemedi (%s): %s", r["ip"], res["output"][:200])

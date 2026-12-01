@@ -78,7 +78,7 @@ final class SystemInfoApi
         ['Cihaz erişimi', 'DEVICE_SMB_PASSWORD', 'Samba parolası (ilk değer)', true],
         ['Parolalar', 'POSTGRES_PASSWORD', 'Veritabanı parolası', true],
         ['Parolalar', 'GRAFANA_ADMIN_PASSWORD', 'Grafana yönetici parolası', true],
-        ['Parolalar', 'ETAPADMIN_PASSWORD', 'etapadmin ilk parolası', true],
+        ['Parolalar', 'ANKAMON_ADMIN_PASSWORD', 'ankamon hesabının ilk parolası', true],
     ];
 
     private const BACKUP_SUMMARY = '/run/ankamon/backups.json';

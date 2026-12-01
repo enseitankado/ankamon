@@ -99,13 +99,16 @@ qx.Class.define("ankamon.page.Settings", {
         "ayarındaki kodlar kullanılır).", facilityBox, 760);
       tabs.add(orgPage);
 
-      const access = this.__page("Cihaz erişimi");
+      // Bildirimle birlikte sayfa uzun: sekmenin içeriği kaydırılır.
+      const accessPage = this.__page("Cihaz erişimi");
+      const access = new qx.ui.container.Composite(new qx.ui.layout.VBox(12)).set({ paddingRight: 8 });
+      accessPage.add(new qx.ui.container.Scroll(access), { flex: 1 });
       const ssh = new ankamon.ui.Form();
       ssh.text("user", "Kullanıcı adı", settings.ssh_access.user);
       ssh.password("password", "Parola", settings.ssh_access.password_set ? "kayıtlı — değiştirmek için yazın" : "henüz girilmedi");
       this.__section(access, "SSH erişimi",
         "Uzaktan işlemler, toplu komut ve web terminal cihazlara bu hesapla bağlanır. " +
-        "TiHA yalnız root ve etapadmin hesaplarına SSH izni verir. Anahtara geçmiş cihazlarda parola kullanılmaz; parola yalnız " +
+        "Hesap, cihazlarda SSH ile girişe izin verilen yönetici yetkili bir hesap olmalıdır (genellikle root). Anahtara geçmiş cihazlarda parola kullanılmaz; parola yalnız " +
         "onayladığınız ve SSH kimliği kaydedilmiş cihazlara gönderilir.", ssh);
       const trust = new qx.ui.form.Button("SSH güveni…").set({ allowGrowX: false });
       trust.addListener("execute", () => ankamon.ui.devices.SshTrustWindow.open());
@@ -114,7 +117,7 @@ qx.Class.define("ankamon.page.Settings", {
       samba.text("user", "Kullanıcı adı", settings.samba_access.user);
       samba.password("password", "Parola", settings.samba_access.password_set ? "kayıtlı — değiştirmek için yazın" : "henüz girilmedi");
       this.__section(access, "Samba erişimi",
-        "TiHA'nın \"Dosya sunucusu\" adımıyla açtığı paylaşımın hesabı. SSH'tan bağımsız olarak saklanır.", samba);
+        "Cihazlardaki dosya paylaşımlarına (Samba) erişirken kullanılan hesap. SSH'tan bağımsız olarak saklanır.", samba);
       // Ekranlar: cihazda x11vnc yoksa "Ekran istemcisini kur" arka planda kendiliğinden çalışsın mı
       // (bkz. worker/ankamon/screen/__main__.py; kutucukta "İstemci yükleniyor…" görünür).
       const vncAuto = new qx.ui.form.CheckBox("Ekran istemcisini otomatik kur").set({
@@ -124,11 +127,12 @@ qx.Class.define("ankamon.page.Settings", {
         "Cihazlar sayfasındaki ekran önizlemesi ve fare/klavye ile müdahale için cihazda x11vnc gerekir. Bu seçenek " +
         "açıkken, ağda olan ama x11vnc'si kurulu olmayan cihaza hazır işlemlerdeki \"Ekran istemcisini (x11vnc) " +
         "kur\" arka planda kendiliğinden uygulanır; kurulum sürerken önizlemede \"İstemci yükleniyor…\" yazar.", vncAuto);
+      access.add(ankamon.ui.devices.EkranIzlemeKvkk.box());
       access.add(new qx.ui.basic.Label(
         `Cihazlar loglarını bu sunucunun <b>${settings.syslog_port}</b> numaralı portuna (TCP ya da UDP) gönderir. ` +
         `Sensör verisi cihazlardan <b>${settings.scrape_interval}</b> aralıkla okunur.`
       ).set({ rich: true, wrap: true, textColor: "app-muted" }));
-      tabs.add(access);
+      tabs.add(accessPage);
 
       // Ağ (eski adı "Ağ arabirimleri" — kullanıcı isteği 2026-11-26): önce sunucunun bilgisayar adı (mDNS <ad>.local), sonra
       // kartlar. Kartlar (kullanıcı isteği 2026-11-10): cihaz ağı / idari ağ ayrımı YOK — sunucunun bütün kartları listelenir

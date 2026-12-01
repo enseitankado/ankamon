@@ -40,6 +40,42 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
     __instance: null,
     DURATIONS: [[15, "15 dakika"], [60, "1 saat"], [240, "4 saat"], [1440, "24 saat"]],
 
+    /** Komutun ne yaptığını anlatan metin (giriş ekranındaki "İstemci ekle" de kullanır — ui.devices.EnrollLoginDialog). */
+    intro(sshUser) {
+      return new qx.ui.basic.Label("Ağda görünen ama Ankamon'un yönetemediği bir bilgisayarı Ankamon'a katmak için o bilgisayarda bir " +
+        "<b>terminal</b> açıp aşağıdaki komutu yazın. Komut Ankamon'dan bir betik çeker: gerekirse yönetici (sudo) parolası " +
+        `sorar, <b>OpenSSH</b>'i kurar, <b>${qx.bom.String.escape(sshUser)}</b> hesabına Ankamon'un anahtarını ekler ve cihazı bildirir. ` +
+        "Yönetici onaylayınca cihaz yönetilebilir görünür.<br><span style=\"opacity:.75\">Komutta ve betikte parola yoktur; " +
+        "bilgisayarın parolasına dokunulmaz. Komutu tam olarak kopyalayın: baştaki parmak izi betiğin Ankamon'dan geldiğini doğrular.</span>")
+        .set({ rich: true, wrap: true, selectable: true });
+    },
+
+    /** Komut satırları (Linux, wget, Windows) ve Kopyala düğmeleri. */
+    addCommands(box, commands, sshUser) {
+      const line = (title, cmd, tip) => {
+        if (!cmd) {
+          return; // HTTPS kapalı: betiğin kaynağı doğrulanamaz, komut verilmez
+        }
+        const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
+        row.add(new qx.ui.basic.Label(title).set({ width: 180, toolTipText: tip }));
+        const field = new qx.ui.form.TextField(cmd).set({ readOnly: true, font: "app-mono", toolTipText: tip });
+        field.addListener("focusin", () => field.selectAllText());
+        row.add(field, { flex: 1 });
+        const copy = new qx.ui.form.Button("Kopyala");
+        copy.addListener("execute", async () => {
+          await ankamon.util.Clipboard.copy(cmd);
+          copy.setLabel("Kopyalandı ✓");
+          qx.event.Timer.once(() => !copy.isDisposed() && copy.setLabel("Kopyala"), null, 1500);
+        });
+        row.add(copy);
+        box.add(row);
+      };
+      line("Linux (Pardus, Ubuntu…)", commands.linux, "Terminalde yazın. curl yoksa alttaki wget satırını kullanın.");
+      line("Linux (wget ile)", commands.linux_wget, "curl kurulu olmayan Linux'ta");
+      line("Windows", commands.windows, "PowerShell'i \"Yönetici olarak çalıştır\" ile açıp yapıştırın. " +
+        `Windows'ta '${sshUser}' adlı yerel yönetici hesabı (yoksa) rastgele parolayla açılır.`);
+    },
+
     open() {
       const W = ankamon.ui.devices.EnrollDialog;
       if (!W.__instance || W.__instance.isDisposed()) {
@@ -113,11 +149,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       body.removeAll().forEach(w => w.dispose());
       const label = (html, extra = {}) => new qx.ui.basic.Label(html).set(Object.assign({ rich: true, wrap: true, selectable: true }, extra));
 
-      body.add(label("Ağda görünen ama Ankamon'un yönetemediği bir bilgisayarı Ankamon'a katmak için o bilgisayarda bir " +
-        "<b>terminal</b> açıp aşağıdaki komutu yazın. Komut Ankamon'dan bir betik çeker: gerekirse yönetici (sudo) parolası " +
-        `sorar, <b>OpenSSH</b>'i kurar, <b>${esc(res.ssh_user)}</b> hesabına Ankamon'un anahtarını ekler ve cihazı bildirir. ` +
-        "Yönetici onaylayınca cihaz yönetilebilir görünür.<br><span style=\"opacity:.75\">Komutta ve betikte parola yoktur; " +
-        "bilgisayarın parolasına dokunulmaz. Komutu tam olarak kopyalayın: baştaki parmak izi betiğin Ankamon'dan geldiğini doğrular.</span>"));
+      body.add(ankamon.ui.devices.EnrollDialog.intro(res.ssh_user));
 
       const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
       bar.add(new qx.ui.basic.Label("Geçerlilik:"));
@@ -162,28 +194,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         box.add(label(`<b>Kod ${esc(t.code)}</b> — ${left >= 3600 ? Math.floor(left / 3600) + " sa " : ""}${Math.ceil(left % 3600 / 60)} dk ` +
           `daha geçerli (${F.dateTime(t.expires_at * 1000)}'e kadar) · ${t.uses}/${t.max_uses} cihaz katıldı · betik ${t.fetches} kez çekildi` +
           (t.created_by ? ` · üreten: ${esc(t.created_by)}` : "")));
-        const line = (title, cmd, tip) => {
-          if (!cmd) {
-            return; // HTTPS kapalı: betiğin kaynağı doğrulanamaz, komut verilmez
-          }
-          const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
-          row.add(new qx.ui.basic.Label(title).set({ width: 150, toolTipText: tip }));
-          const field = new qx.ui.form.TextField(cmd).set({ readOnly: true, font: "app-mono", toolTipText: tip });
-          field.addListener("focusin", () => field.selectAllText());
-          row.add(field, { flex: 1 });
-          const copy = new qx.ui.form.Button("Kopyala");
-          copy.addListener("execute", async () => {
-            await ankamon.util.Clipboard.copy(cmd);
-            copy.setLabel("Kopyalandı ✓");
-            qx.event.Timer.once(() => !copy.isDisposed() && copy.setLabel("Kopyala"), null, 1500);
-          });
-          row.add(copy);
-          box.add(row);
-        };
-        line("Linux (Pardus, Ubuntu…)", t.commands.linux, "Terminalde yazın. curl yoksa alttaki wget satırını kullanın.");
-        line("Linux (wget ile)", t.commands.linux_wget, "curl kurulu olmayan Linux'ta");
-        line("Windows", t.commands.windows, "PowerShell'i \"Yönetici olarak çalıştır\" ile açıp yapıştırın. " +
-          `Windows'ta '${res.ssh_user}' adlı yerel yönetici hesabı (yoksa) rastgele parolayla açılır.`);
+        ankamon.ui.devices.EnrollDialog.addCommands(box, t.commands, res.ssh_user);
         if (t.requests.length) {
           const STATUS = { pending: "onay bekliyor", approved: "onaylandı", rejected: "reddedildi" };
           box.add(label("<b>Bildiren cihazlar:</b><br>" + t.requests.map(j =>

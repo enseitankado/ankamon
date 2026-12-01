@@ -24,7 +24,7 @@
 # korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
 # kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
 
-# Postgres hazır olunca: veritabanı/rolleri (ilk açılış), şema göçlerini ve etapadmin hesabını kurar,
+# Postgres hazır olunca: veritabanı/rolleri (ilk açılış), şema göçlerini ve ankamon hesabını kurar,
 # sonra /run/ankamon/db-ready bayrağını bırakır. Diğer servisler bu bayrağı bekler. Tek sefer çalışır.
 set -eu
 
@@ -80,7 +80,7 @@ if [ "$(psql -d ankamon -tAc "SELECT extversion <> default_version FROM pg_exten
         || echo "ankamon: UYARI: TimescaleDB eklentisi yükseltilemedi; eski sürümle devam ediliyor." >&2
 fi
 
-# Göçler (migrations + roller + saklama süreleri) ve etapadmin hesabı. İkisi de yeniden çalıştırılabilir.
+# Göçler (migrations + roller + saklama süreleri) ve ankamon hesabı. İkisi de yeniden çalıştırılabilir.
 export PGDATABASE=ankamon
 PG_GRAFANA_PASSWORD="$PG_GRAFANA_PASSWORD" PG_READONLY_PASSWORD="$PG_READONLY_PASSWORD" \
     METRICS_RAW_DAYS="$METRICS_RAW_DAYS" METRICS_5M_DAYS="$METRICS_5M_DAYS" \
@@ -109,6 +109,11 @@ fi
 # kaynağını adıyla arar; bulamayıp aynı uid'le yenisini eklemeye kalkmasın diye ad önceden düzeltilir.
 psql -d grafana -q -c "UPDATE secrets SET namespace = 'Ankamon' WHERE type = 'datasource' AND namespace = 'TihaMon';
     UPDATE data_source SET name = 'Ankamon' WHERE uid = 'ankamon' AND name <> 'Ankamon'" 2>/dev/null || true
+# Grafana'nın yönetici kullanıcısı da etapadmin → ankamon (kullanıcı isteği 2026-12-01): tercihleri korunsun, ikinci kullanıcı açılmasın.
+psql -d grafana -q -c "UPDATE user_auth SET auth_id = 'ankamon' WHERE auth_module = 'authproxy' AND auth_id = 'etapadmin';
+    UPDATE \"user\" SET login = 'ankamon', name = CASE WHEN name = 'etapadmin' THEN 'ankamon' ELSE name END,
+                      email = CASE WHEN email = 'etapadmin' THEN 'ankamon' ELSE email END
+     WHERE login = 'etapadmin' AND NOT EXISTS (SELECT 1 FROM \"user\" WHERE login = 'ankamon')" 2>/dev/null || true
 # Ağ envanterinde sunucunun kendi kaydı (otomatik tür) eski adla kalmasın.
 psql -d ankamon -q -c "UPDATE net_devices SET type_auto = 'Ankamon sunucusu' WHERE type_auto = 'Tiha-Mon sunucusu'"
 

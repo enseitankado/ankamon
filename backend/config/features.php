@@ -6,7 +6,7 @@
 
 declare(strict_types=1);
 
-// etapadmin'in kullanıcılara tek tek açıp kapatabildiği arayüz özellikleri.
+// ankamon yöneticisinin kullanıcılara tek tek açıp kapatabildiği arayüz özellikleri.
 // Kullanıcı ve ayar yönetimi listede yoktur: yalnız yöneticiye açıktır.
 $ozellikKatalogu = [
     'dashboard' => 'Genel bakış',

@@ -344,6 +344,8 @@ prepare_env() {
         run cp .env.example .env
         run chmod 600 .env
     else
+        # Yönetici hesabı etapadmin → ankamon (2026-12-01): ayarın değeri korunur.
+        grep -q '^ANKAMON_ADMIN_PASSWORD=' .env || run sed -i 's/^ETAPADMIN_PASSWORD=/ANKAMON_ADMIN_PASSWORD=/' .env
         # Yeni sürümde eklenen ayarlar varsayılan değerleriyle sona eklenir; mevcut değerlere dokunulmaz.
         local key line added=""
         while IFS= read -r line; do
@@ -354,9 +356,9 @@ prepare_env() {
     fi
     NEW_ADMIN_PASSWORD=
     local k value
-    for k in POSTGRES_PASSWORD PG_GRAFANA_PASSWORD PG_READONLY_PASSWORD GRAFANA_ADMIN_PASSWORD ETAPADMIN_PASSWORD; do
+    for k in POSTGRES_PASSWORD PG_GRAFANA_PASSWORD PG_READONLY_PASSWORD GRAFANA_ADMIN_PASSWORD ANKAMON_ADMIN_PASSWORD; do
         if grep -q "^$k=\$" .env; then
-            if [ "$k" = ETAPADMIN_PASSWORD ]; then value=$(random 12); NEW_ADMIN_PASSWORD=$value; else value=$(random 36); fi
+            if [ "$k" = ANKAMON_ADMIN_PASSWORD ]; then value=$(random 12); NEW_ADMIN_PASSWORD=$value; else value=$(random 36); fi
             run sed -i "s|^$k=\$|$k=$value|" .env
         fi
     done
@@ -541,11 +543,11 @@ if [ -f /etc/avahi/avahi-daemon.conf ] && [ "$HTTPS_PORT" != 0 ]; then
     echo "                    https://$(hostname).local$([ "$HTTPS_PORT" = 443 ] || echo ":$HTTPS_PORT")  (ağdaki bilgisayarlardan adla)"
 fi
 [ "$HTTPS_PORT" = 0 ] || echo "    Sertifika     : $CA_URL — yönetici bilgisayarına \"güvenilen kök\" olarak kurun (tarayıcı uyarısı kalkar)"
-echo "    Kullanıcı     : etapadmin"
+echo "    Kullanıcı     : ankamon"
 if [ -n "$NEW_ADMIN_PASSWORD" ]; then
     echo "    Parola        : $NEW_ADMIN_PASSWORD   (ilk girişten sonra değiştirin)"
 else
-    echo "    Parola        : ilk kurulumda belirlenen (ilk değer: $INSTALL_DIR/.env → ETAPADMIN_PASSWORD)"
+    echo "    Parola        : ilk kurulumda belirlenen (ilk değer: $INSTALL_DIR/.env → ANKAMON_ADMIN_PASSWORD)"
 fi
 # Sunucu birden çok ağa bağlıysa (tahta + idari) her kartın adresi; tahtalar kendi ağındakini kullanır.
 ADDRESSES=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | grep -v -E '^172\.(1[6-9]|2[0-9]|3[01])\.' | paste -sd ' ' - || true)

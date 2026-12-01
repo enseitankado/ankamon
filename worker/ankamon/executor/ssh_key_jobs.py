@@ -152,7 +152,8 @@ def renew_hostkey(conn, device: dict, user: str, password: str) -> dict:
         return res if res["status"] != "ok" else {"status": "failed", "rc": None, "output": "Yeni kimlik okunamadı."}
     # Kimlik doğrulanmış bağlantının içinden okundu: ağdan yeniden öğrenmeye gerek yok.
     conn.execute(
-        """UPDATE device_ssh_trust SET host_keys = %s, host_keys_at = now(), pending_host_keys = '{}', pending_at = NULL
+        """UPDATE device_ssh_trust SET host_keys = %s, host_keys_at = now(), pending_host_keys = '{}', pending_at = NULL,
+                  hostkey_renew_due = false
             WHERE device_id = %s""", (keys, device["device_id"]))
     ssh_trust.sync(conn)
     return {"status": "ok", "rc": 0, "output": "SSH kimliği yenilendi ve kaydedildi."}

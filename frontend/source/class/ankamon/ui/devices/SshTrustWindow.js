@@ -92,7 +92,7 @@ qx.Class.define("ankamon.ui.devices.SshTrustWindow", {
     win.add(this.__devTable, { flex: 1 });
 
     const copy = new qx.ui.form.Button("Açık anahtarı kopyala").set({
-      toolTipText: "TiHA imajındaki /root/.ssh/authorized_keys'e eklenirse yeni tahtalar parolasız yönetilir"
+      toolTipText: "Kurulum imajındaki /root/.ssh/authorized_keys'e eklenirse yeni cihazlar parolasız yönetilir"
     });
     copy.addListener("execute", () => this.__data && ankamon.util.Clipboard.copy(this.__data.public_key));
     const save = new qx.ui.form.Button("Kurtarma kopyası…").set({
@@ -197,7 +197,7 @@ qx.Class.define("ankamon.ui.devices.SshTrustWindow", {
       fill(this.__devTable, res.devices.map(d => [d.id, d.name || "#" + d.id, d.ip || "",
         ankamon.ui.devices.SshTrustWindow.AUTH[d.auth],
         d.auth === "none" ? "—" : d.pending_fingerprint ? "Değişti — onay bekliyor" : !d.fingerprint ? "Henüz görülmedi"
-          : d.twins > 0 ? `Kopya (${d.twins} cihazla aynı)` : "Sabit",
+          : d.renew_due ? "Yenilenecek (ilk onay)" : d.twins > 0 ? `Kopya (${d.twins} cihazla aynı)` : "Sabit",
         d.pending_fingerprint ? `${d.pending_fingerprint} (yeni)` : d.fingerprint,
         d.root_rotated_at ? "Cihaza özel" : d.has_secret ? "Belirsiz" : "", d.key_error || ""]));
       this.__recoveryLabel.setValue(res.recovery_at ? `Kurtarma kopyası: ${F.dateTime(res.recovery_at * 1000)}`

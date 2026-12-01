@@ -285,11 +285,17 @@ qx.Class.define("ankamon.page.Devices", {
     /** "Durum" sütunu: ağda canlı (DevicesApi alive — Varlıklar'la aynı ölçü) → "Çevrimiçi", değilse "Kapalı". SSH erişimi
      * ayrı "Yönetilebilir" sütununda (device.online) — bkz. bellek smart-devices-online-vs-manageable. */
     /** "Yönetilebilir" sütununun başlık ipucu (Akıllı Tahtalar/grup grid'i ve Varlıklar aynı metni kullanır). */
-    MANAGEABLE_HINT: "Ankamon bu cihazı SSH ile root olarak yönetebildiği biliniyor mu. Evet: Ankamon cihaza SSH ile root " +
-      "olarak girebildi — komut, ekran, web terminali, oturum işlemleri yapılabilir; cihaz kapanırken ya da kapalıyken de Evet " +
-      "kalır (SSH o an yanıt vermiyorsa hücre ipucunda yazar). Hayır (parola): SSH portu açık ama giriş reddediliyor — cihazın " +
-      "root parolası Ayarlar ▸ SSH erişimi'ndekinden farklı (Oturumlar ▸ Parola ayarla… ▸ Yönetici hesapları'ndan cihazın " +
-      "parolası girilir). Hayır: Ankamon cihaza hiç SSH ile girememiş ya da cihaz kaydı yok.",
+    MANAGEABLE_HINT: "Ankamon bu cihazı SSH ile yönetebiliyor mu; parantezde nasıl bağlandığı ya da neden bağlanamadığı. " +
+      "Evet: Ankamon cihaza girebildi (anahtar: Ankamon'un SSH anahtarıyla; parola: genel parolayla; cihaza özel parola: yalnız bu " +
+      "cihazın parolasıyla) — cihaz kapanırken ya da kapalıyken de Evet kalır (SSH o an yanıt vermiyorsa hücre ipucunda yazar). " +
+      "Hayır (anahtar / parola / cihaza özel parola): SSH portu açık ama o yöntemle giriş kabul edilmiyor. Hayır (onaysız): cihaz " +
+      "Ayarlar ▸ Cihaz erişimi ▸ SSH güveni'nde onaylanmamış. Hayır (kimlik değişti): cihaz kayıtlı olandan başka bir SSH kimliği " +
+      "gösteriyor. Hayır (SSH kapalı): hiç girilemedi. Hayır (kayıt yok): Ankamon'da cihaz kaydı yok.",
+
+    /** Ankamon'un cihaza bağlanma yöntemi (kullanıcı isteği 2026-12-01; DevicesApi ssh_auth, ssh_own_password). */
+    sshMethodText(device) {
+      return device.ssh_auth === "key" ? "anahtar" : device.ssh_own_password ? "cihaza özel parola" : "parola";
+    },
 
     /**
      * "Yönetilebilir" sütunu — TEK KAYNAK (Akıllı Tahtalar/grup grid'i, Ağ ▸ Varlıklar, Cihaz ayrıntıları). Kararlı ölçü
@@ -297,25 +303,37 @@ qx.Class.define("ankamon.page.Devices", {
      * (DevicesApi manageable) ya da daha önce en az bir kez başarılı oturum yoklaması (session_checked_at; worker
      * tasks/session_probe yalnız başarılı girişte yazar). Anlık SSH kopukluğu «Hayır» yapmaz: kapatılan bilgisayarda sshd
      * önce durur, ağ taraması onu birkaç dakika daha çevrim içi görür — «çevrim içi + Hayır» görünüp sonra çevrim dışına
-     * düşüyordu. Anlık durum manageableNote ile hücre ipucunda. Giriş reddediliyorsa (ssh_login_failing) yine
-     * «Hayır (parola)». SSH isteyen işlemlerin etkinliği bu sütuna değil device.online'a bakar.
+     * düşüyordu. Anlık durum manageableNote ile hücre ipucunda. Giriş reddediliyorsa (ssh_login_failing) «Hayır (yöntem)».
+     * SSH isteyen işlemlerin etkinliği bu sütuna değil device.online'a bakar.
      */
     manageableText(device) {
       if (!device || device.passive) {
-        return "Hayır";
+        return "Hayır (kayıt yok)";
+      }
+      const method = this.sshMethodText(device);
+      if (device.ssh_auth === "none") {
+        return "Hayır (onaysız)";
+      }
+      if (device.ssh_identity_changed) {
+        return "Hayır (kimlik değişti)";
       }
       if (device.manageable ?? device.online) {
-        return "Evet";
+        return `Evet (${method})`;
       }
       if (device.ssh_login_failing) {
-        return "Hayır (parola)";
+        return `Hayır (${method})`;
       }
-      return device.session_checked_at ? "Evet" : "Hayır";
+      return device.session_checked_at ? `Evet (${method})` : "Hayır (SSH kapalı)";
+    },
+
+    /** manageableText "Evet" mi (yöntem parantezi sayılmadan). */
+    manageableYes(device) {
+      return this.manageableText(device).startsWith("Evet");
     },
 
     /** Yönetilebilir «Evet» ama SSH şu an yanıt vermiyorsa hücre ipucu (anlık durum); değilse null. */
     manageableNote(device) {
-      if (!device || device.passive || (device.manageable ?? device.online) || device.ssh_login_failing || !device.session_checked_at) {
+      if (!device || device.passive || (device.manageable ?? device.online) || !this.manageableYes(device)) {
         return null;
       }
       return "SSH şu an yanıt vermiyor (cihaz kapanıyor ya da kapalı olabilir). Son başarılı SSH girişi: " +
@@ -586,6 +604,7 @@ qx.Class.define("ankamon.page.Devices", {
           ]
         };
       });
+      this.__syncClassColumn(group, devices.devices);
       this.__apply();
       this.__actionBar.refresh();
       this.__syncScreensButton(devices.devices);
@@ -595,12 +614,33 @@ qx.Class.define("ankamon.page.Devices", {
         note = group ? "Bu grupta varlık yok. Ağ ▸ Varlıklar'da işaretleyip sağ menüden gruba ekleyebilirsiniz."
           : "Henüz kayıtlı cihaz yok. Cihazlar log göndermeye başladığında kendiliğinden listelenir; elle de ekleyebilirsiniz.";
       } else if (passive) {
-        note = `${passive} varlığın Ankamon'da cihaz kaydı yok (Yönetilebilir: Hayır): listede görünür, araç çubuğu ve sağ menü ` +
+        note = `${passive} varlığın Ankamon'da cihaz kaydı yok (Yönetilebilir: Hayır (kayıt yok)): listede görünür, araç çubuğu ve sağ menü ` +
           "yalnız yönetilebilir varlıklarda çalışır; Ekranlar'da kutucukları yoktur. Ayrıntıları Ağ ▸ Varlıklar'da.";
       }
       this.__extraNote = note;
       this.__updateNote();
     },
+
+    /**
+     * Varlık grubunda "Tahta sınıfı" sütunu grupta en az bir akıllı tahta varsa görünür, yoksa gizlidir (kullanıcı isteği
+     * 2026-12-01). Yalnız grup ya da durum değişince uygulanır: kullanıcı o sırada sütun menüsünden değiştirebilir.
+     */
+    __syncClassColumn(group, devices) {
+      const state = group ? `${group}:${devices.some(b => b.asset_is_board)}` : "";
+      if (state === this.__classColumnState) {
+        return;
+      }
+      this.__classColumnState = state;
+      if (group) {
+        this.__table.setUserData("visibilityAuto", true);
+        try {
+          this.__table.getTableColumnModel().setColumnVisible(2 + this.__columns.findIndex(c => c.id === "faz"), state.endsWith("true"));
+        } finally {
+          this.__table.setUserData("visibilityAuto", null);
+        }
+      }
+    },
+    __classColumnState: "",
 
     /**
      * Alt not: grid'de O AN görünen (sütun süzgeçlerine uyan) satırların sayıları + boş liste / pasif varlık açıklaması.
@@ -1319,7 +1359,7 @@ qx.Class.define("ankamon.page.Devices", {
         return {
           id: b.id, name: b.label || b.hostname || b.ip || ("#" + b.id), online: !!b.online, alive: !!(b.alive ?? b.online),
           // Yönetilebilir (kararlı, manageableText): SSH anlık kopuksa kutucuk «yönetilemiyor» yerine «kapanıyor olabilir» der.
-          sshKnown: ankamon.page.Devices.manageableText(b) === "Evet",
+          sshKnown: ankamon.page.Devices.manageableYes(b),
           whoami: whoami.get(b.id) || null,
           // WoL sonrası "Cihazın açılması bekleniyor… m:ss" geri sayımının bittiği an (epoch ms) ya da null.
           wolUntil: this.__wolWaitUntil(b),

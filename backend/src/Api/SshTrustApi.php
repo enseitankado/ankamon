@@ -85,7 +85,7 @@ final class SshTrustApi
                     COALESCE(t.auth, 'none') AS auth, array_to_json(COALESCE(t.host_keys, '{}')) AS host_keys,
                     array_to_json(COALESCE(t.pending_host_keys, '{}')) AS pending_host_keys,
                     (t.root_secret IS NOT NULL) AS has_secret, extract(epoch FROM t.root_rotated_at)::bigint AS root_rotated_at,
-                    t.key_error, t.approved_by,
+                    t.key_error, t.approved_by, COALESCE(t.hostkey_renew_due, false) AS renew_due,
                     (SELECT count(*) FROM device_ssh_trust o WHERE o.device_id <> b.id AND o.host_keys && t.host_keys) AS twins
                FROM devices b LEFT JOIN device_ssh_trust t ON t.device_id = b.id
               ORDER BY name, b.id"
@@ -143,11 +143,13 @@ final class SshTrustApi
         // Katılım komutuyla gelen ve anahtarla girilebilen: anahtar. Anahtarsız taranan cihaz: yöneticinin onayıyla parola.
         $auth = $r['key_ok'] ? 'key' : 'password';
         Db::exec(
-            "INSERT INTO device_ssh_trust (device_id, auth, host_keys, host_keys_at, approved_by, approved_at)
-             VALUES (?, ?, ?::text[], now(), ?, now())
+            "INSERT INTO device_ssh_trust (device_id, auth, host_keys, host_keys_at, approved_by, approved_at, first_approved_at, hostkey_renew_due)
+             VALUES (?, ?, ?::text[], now(), ?, now(), now(), true)
              ON CONFLICT (device_id) DO UPDATE SET auth = EXCLUDED.auth, host_keys = EXCLUDED.host_keys, host_keys_at = now(),
                pending_host_keys = '{}', pending_at = NULL, key_tried_at = NULL, key_error = '',
-               approved_by = EXCLUDED.approved_by, approved_at = now()",
+               approved_by = EXCLUDED.approved_by, approved_at = now(),
+               hostkey_renew_due = device_ssh_trust.hostkey_renew_due OR device_ssh_trust.first_approved_at IS NULL,
+               first_approved_at = COALESCE(device_ssh_trust.first_approved_at, now())",
             [$id, $auth, $r['host_keys'], $user['username']]
         );
         Db::exec(
@@ -176,7 +178,8 @@ final class SshTrustApi
         $op = (string) $request->input('op');
         Db::exec('INSERT INTO device_ssh_trust (device_id) SELECT id FROM devices WHERE id = ANY(?::int[]) ON CONFLICT DO NOTHING', [$ids]);
         $sql = [
-            'allow_password' => "auth = 'password', approved_by = ?, approved_at = now(), key_tried_at = NULL, key_error = ''",
+            'allow_password' => "auth = 'password', approved_by = ?, approved_at = now(), key_tried_at = NULL, key_error = '',
+                                 hostkey_renew_due = hostkey_renew_due OR first_approved_at IS NULL, first_approved_at = COALESCE(first_approved_at, now())",
             'block' => "auth = 'none', approved_by = ?, approved_at = now()",
             // Yeni kimlikte anahtar durmayabilir (imaj yenilendi): parola yolu yönetici ayrıca izin verince açılır.
             'accept_identity' => "host_keys = pending_host_keys, host_keys_at = now(), pending_host_keys = '{}', pending_at = NULL,

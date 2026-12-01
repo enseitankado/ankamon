@@ -55,6 +55,21 @@ final class AuthApi
         $username = strtolower(trim((string) $request->input('username', '')));
         $password = (string) $request->input('password', '');
 
+        $user = self::checkPassword($request, $username, $password);
+
+        Db::exec('UPDATE users SET last_login_at = now() WHERE id = ?', [$user['id']]);
+        Auth::start((int) $user['id'], $request);
+        Audit::log($user, $request, 'login');
+        return ['ok' => true];
+    }
+
+    /**
+     * Kullanıcı adı ve parolayı denetler (hız sınırıyla); tutmazsa kaydeder ve reddeder. Oturum açmaz (giriş ekranındaki "İstemci
+     * ekle" de kullanır — EnrollApi::createFromLogin).
+     * @return array{id: int, username: string, password_hash: string}
+     */
+    public static function checkPassword(Request $request, string $username, string $password, int $status = 401): array
+    {
         $failures = (int) Db::value(
             "SELECT count(*) FROM audit_log
              WHERE action = 'login.failed' AND time > now() - interval '10 minutes' AND (target = ? OR ip = ?)",
@@ -67,13 +82,9 @@ final class AuthApi
         $user = Db::one('SELECT id, username, password_hash FROM users WHERE username = ? AND is_active', [$username]);
         if ($user === null || !password_verify($password, $user['password_hash'])) {
             Audit::log(null, $request, 'login.failed', $username);
-            throw new ApiError(401, 'Kullanıcı adı ya da parola hatalı.');
+            throw new ApiError($status, $status === 401 ? 'Kullanıcı adı ya da parola hatalı.' : 'Parola hatalı.');
         }
-
-        Db::exec('UPDATE users SET last_login_at = now() WHERE id = ?', [$user['id']]);
-        Auth::start((int) $user['id'], $request);
-        Audit::log($user, $request, 'login');
-        return ['ok' => true];
+        return $user;
     }
 
     public function logout(Request $request): array

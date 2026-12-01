@@ -152,7 +152,7 @@ qx.Class.define("ankamon.page.Users", {
       form.password("password", "Parola", isNew ? "en az 8 karakter" : "değiştirmek için yazın");
       win.add(form);
 
-      // etapadmin her şeye yetkilidir ve kapatılamaz.
+      // ankamon hesabı her şeye yetkilidir ve kapatılamaz.
       let picker = null;
       let active = null;
       let assets = null;

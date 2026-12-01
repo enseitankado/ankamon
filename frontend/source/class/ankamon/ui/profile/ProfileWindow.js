@@ -27,7 +27,7 @@
 
 /**
  * Profil penceresi (kullanıcı isteği 2026-11-27; kullanıcı menüsü ▸ Profil…): kullanıcının kendi hesabıyla ilgili her şey —
- *  - Hesap: kullanıcı adı (benzersiz; değiştirmek mevcut parolayı ister; sistem sahibi etapadmin'in adı sabittir) ve ad soyad,
+ *  - Hesap: kullanıcı adı (benzersiz; değiştirmek mevcut parolayı ister; sistem sahibi ankamon'un adı sabittir) ve ad soyad,
  *  - Parola: mevcut parola + yeni parola (POST /auth/password; öteki oturumlar kapanır),
  *  - Güvenlik: ekran zaman aşımı (varsayılan etkin, 15 dk; sunucu da uygular — Core\SessionLock),
  *  - Görünüm: tema (Ayarlar ▸ Görünüm ile aynı tercih; Ayarlar yetkisi olmayan kullanıcı da buradan seçer),

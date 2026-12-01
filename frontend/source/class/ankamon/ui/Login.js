@@ -72,6 +72,12 @@ qx.Class.define("ankamon.ui.Login", {
     card.add(this.__password);
     card.add(this.__message);
     card.add(this.__button);
+    // Oturum açmadan istemci ekleme (kullanıcı isteği 2026-12-01): ankamon parolasıyla 15 dk'lık, tek cihazlık katılım komutu.
+    const enroll = new qx.ui.form.Button("İstemci ekle…").set({
+      toolTipText: "Yeni bir bilgisayarı Ankamon'a katmak için kurulum komutu verir (ankamon kullanıcısının parolası sorulur)"
+    });
+    enroll.addListener("execute", () => ankamon.ui.devices.EnrollLoginDialog.open());
+    card.add(enroll);
     // AGPLv3 madde 13: ağ üzerinden kullanan herkese (oturum açmadan da) kaynak koda ulaşma yolu sunulur.
     // Değiştirilmiş sürümü çalıştıran, bu bağlantıyı kendi kaynak koduna çevirmelidir; kaldırılmaz.
     card.add(new qx.ui.basic.Label(ankamon.ui.Login.agplKaynakBaglantisi()).set({
@@ -153,7 +159,7 @@ qx.Class.define("ankamon.ui.Login", {
     __notice: null,
 
     /**
-     * Oturumun neden kapatıldığı (kullanıcı isteği 2026-11-26): "Parolanız bir yönetici (etapadmin) tarafından değiştirildi…"
+     * Oturumun neden kapatıldığı (kullanıcı isteği 2026-11-26): "Parolanız bir yönetici (ankamon) tarafından değiştirildi…"
      * — sunucunun 401 iletisi (Auth::revokedNotice). Yeni girişte gizlenir.
      */
     setNotice(text) {

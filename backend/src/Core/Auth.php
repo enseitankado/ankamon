@@ -34,7 +34,9 @@ namespace Ankamon\Core;
 final class Auth
 {
     public const COOKIE = 'ankamon_sid';
-    public const ADMIN_USERNAME = 'etapadmin';
+    public const ADMIN_USERNAME = 'ankamon';
+    /** Sistem sahibinin 2026-12-01'den önceki adı (açılışta yenisine çevrilir: bin/bootstrap.php). */
+    public const OLD_ADMIN_USERNAME = 'etapadmin';
     private const SESSION_HOURS = 12;
     /** Oturum geçmişi (login_sessions, göç 019) bu kadar gün tutulur. */
     private const HISTORY_DAYS = 365;

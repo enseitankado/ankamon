@@ -107,7 +107,16 @@ final class DevicesApi
         -- «Evet» kalıyor, ekran kutucuğu ise «yönetilemiyor» diyordu (kullanıcı bildirimi 2026-11-10).
         COALESCE(b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes', false) AS manageable,
         COALESCE((b.ssh_ok AND (b.session_checked_at IS NULL OR b.session_checked_at < now() - interval '3 minutes')), false)
-            AS ssh_login_failing";
+            AS ssh_login_failing,
+        -- Bağlanma yöntemi (Yönetilebilir sütununun parantezi, kullanıcı isteği 2026-12-01): none / password / key; parola ise
+        -- cihaza özel mi; cihaz kayıtlı olandan farklı SSH kimliği gösteriyor mu.
+        COALESCE((SELECT t.auth FROM device_ssh_trust t WHERE t.device_id = b.id), 'none') AS ssh_auth,
+        (EXISTS (SELECT 1 FROM device_ssh_trust t WHERE t.device_id = b.id AND t.root_secret IS NOT NULL)
+         OR EXISTS (SELECT 1 FROM device_credentials c WHERE c.device_id = b.id AND c.root_password <> '')) AS ssh_own_password,
+        EXISTS (SELECT 1 FROM device_ssh_trust t WHERE t.device_id = b.id AND cardinality(t.pending_host_keys) > 0) AS ssh_identity_changed,
+        -- Varlık türü «Akıllı tahta» mı (grup listesinde Tahta sınıfı sütunu buna göre görünür; kullanıcı isteği 2026-12-01).
+        EXISTS (SELECT 1 FROM net_devices nd WHERE (nd.mac = b.mac OR nd.mac = b.wifi_mac)
+                AND COALESCE(NULLIF(nd.device_type, ''), nd.type_auto) = 'Akıllı tahta') AS asset_is_board";
 
     /**
      * devices + "şu anda log mu geliyor" (rl) — last_log_at'i hemen göstermek ve taze logu (rl.fresh) «Çevrimiçi»
@@ -180,7 +189,7 @@ final class DevicesApi
             [$group]
         );
         return array_map(static fn(array $r) => $r + [
-            'passive' => true, 'manageable' => false, 'online' => false, 'alive' => (bool) $r['alive'], 'net_online' => (bool) $r['alive'], 'wifi_mac' => null,
+            'asset_is_board' => $r['device_type'] === self::DEVICE_TYPE, 'passive' => true, 'manageable' => false, 'ssh_auth' => 'none', 'ssh_own_password' => false, 'ssh_identity_changed' => false, 'online' => false, 'alive' => (bool) $r['alive'], 'net_online' => (bool) $r['alive'], 'wifi_mac' => null,
             'notes' => '', 'source' => 'network', 'monitor_enabled' => false, 'smart_board' => false, 'exporter_port' => null,
             'os_family' => null, 'os_source' => null, 'os_family_manual' => null, 'ssh_ok' => false, 'exporter_ok' => false,
             'facts' => new \stdClass(), 'etap' => null, 'session_username' => null, 'session_locked' => false,
@@ -229,7 +238,8 @@ final class DevicesApi
         );
         // Yöneticinin elle eklediği cihaz SSH için onaylıdır (kimliği ilk görüşte sabitlenir, sonra anahtara geçer).
         if ($user['is_admin']) {
-            Db::exec("INSERT INTO device_ssh_trust (device_id, auth, approved_by, approved_at) VALUES (?, 'password', ?, now())
+            Db::exec("INSERT INTO device_ssh_trust (device_id, auth, approved_by, approved_at, first_approved_at, hostkey_renew_due)
+                      VALUES (?, 'password', ?, now(), now(), true)
                       ON CONFLICT DO NOTHING", [$id, $user['username']]);
         }
         // Cihaz ekle = "bu cihaz akıllı tahtadır": Varlıklar'da bu MAC'lerle görülmüş cihazın türü başka bir şeyse

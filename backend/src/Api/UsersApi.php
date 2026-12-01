@@ -36,7 +36,7 @@ use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\Request;
 
-/** Kullanıcı yönetimi — yalnız yönetici (etapadmin). */
+/** Kullanıcı yönetimi — yalnız yönetici (ankamon). */
 final class UsersApi
 {
     private const COLUMNS = 'id, username, full_name, is_admin, is_active, to_json(features) AS features,
@@ -126,7 +126,7 @@ final class UsersApi
         $target = Db::one('SELECT id, username FROM users WHERE id = ?', [$request->arg('id')])
             ?? throw ApiError::notFound();
         if ($target['username'] === Auth::ADMIN_USERNAME) {
-            throw ApiError::badRequest('etapadmin hesabı silinemez.');
+            throw ApiError::badRequest(Auth::ADMIN_USERNAME . ' hesabı silinemez.');
         }
         // Silinmeden önce oturumlar nedeniyle kapatılır (CASCADE de silerdi ama karşı uç "hesabınız silindi" iletisini alsın).
         Auth::revokeUserSessions((int) $target['id'], 'deleted', (string) $admin['username']);

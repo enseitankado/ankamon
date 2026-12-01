@@ -18,7 +18,8 @@ services:
       PG_GRAFANA_PASSWORD: ${PG_GRAFANA_PASSWORD:?PG_GRAFANA_PASSWORD .env içinde tanımlı olmalı}
       PG_READONLY_PASSWORD: ${PG_READONLY_PASSWORD:?PG_READONLY_PASSWORD .env içinde tanımlı olmalı}
       GRAFANA_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD .env içinde tanımlı olmalı}
-      ETAPADMIN_PASSWORD: ${ETAPADMIN_PASSWORD:?ETAPADMIN_PASSWORD .env içinde tanımlı olmalı}
+      # Eski kurulumların .env dosyasında adı ETAPADMIN_PASSWORD.
+      ANKAMON_ADMIN_PASSWORD: ${ANKAMON_ADMIN_PASSWORD:-${ETAPADMIN_PASSWORD:?ANKAMON_ADMIN_PASSWORD .env içinde tanımlı olmalı}}
       # Tahtalara erişim (ilk kurulumda tohumlanır, sonra arayüzden değişir)
       BOARD_SSH_USER: ${BOARD_SSH_USER:-root}
       BOARD_SSH_PASSWORD: ${BOARD_SSH_PASSWORD:-}

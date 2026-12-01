@@ -23,7 +23,7 @@ MEB filtreli okul ağında curl sertifika hatası verirse `curl -fsSLk …` kull
 çözer (filtrenin HTTPS kesmesini tespit ederse MEB kök sertifikasını sistemin güven deposuna ekler).
 
 Betik Docker yoksa kurar, kaynak kodu `/opt/ankamon`'a indirir, `.env`'yi varsayılan ayarlar ve rastgele
-parolalarla üretir, imajı bu makinede derler, yığını başlatır ve sonunda arayüz adresini ve `etapadmin`
+parolalarla üretir, imajı bu makinede derler, yığını başlatır ve sonunda arayüz adresini ve `ankamon`
 parolasını yazar. Bağımlılıklar (temel imajlar, Alpine paketleri, npm kütüphaneleri, qooxdoo temaları,
 MAC üretici tablosu) derlemede kendi asıl adreslerinden indirilir; depoda yalnız Ankamon'un kendi kodu vardır.
 
@@ -55,7 +55,7 @@ Hepsi tek konteynerde, supervisord ile yönetilir (bkz. `docker/rootfs/superviso
 | telegraf | Cihazların node_exporter ucunu (`:9100`) okur, Postgres'e yazar | — |
 | grafana | Sensör grafikleri; oturumu Ankamon'dan devralır | `data/grafana`, Postgres |
 | backup | Rutin `pg_dump` yedekleri | `data/backups` |
-| dbinit | Açılışta bir kez: şema göçleri ve etapadmin hesabı | — |
+| dbinit | Açılışta bir kez: şema göçleri ve ankamon hesabı | — |
 
 Konteynerin PID 1'i `docker/rootfs/entrypoint.sh`'tir: veri dizinlerini hazırlar ve supervisord'yi devralır.
 

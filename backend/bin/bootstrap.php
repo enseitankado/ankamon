@@ -28,7 +28,7 @@
 
 declare(strict_types=1);
 
-// Konteyner her başladığında çalışır: etapadmin hesabını ve cihaz erişim ayarını (yalnız yoksa) oluşturur.
+// Konteyner her başladığında çalışır: ankamon hesabını ve cihaz erişim ayarını (yalnız yoksa) oluşturur.
 
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
@@ -40,17 +40,35 @@ spl_autoload_register(static function (string $class): void {
     }
 });
 
+// Sistem sahibinin adı etapadmin idi (kullanıcı isteği 2026-12-01): hesap aynı kimlik, parola ve tercihlerle ankamon olur;
+// geçmiş kayıtlardaki ad değişmez. Bu adı sıradan bir kullanıcı almışsa o hesap ankamon-2, ankamon-3… olur (sahiplik ada bağlı).
+$namesake = Db::one('SELECT id, is_admin FROM users WHERE username = ?', [Auth::ADMIN_USERNAME]);
+if ($namesake !== null && !$namesake['is_admin']) {
+    $n = 2;
+    while (Db::value('SELECT 1 FROM users WHERE username = ?', [Auth::ADMIN_USERNAME . '-' . $n])) {
+        $n++;
+    }
+    Db::exec('UPDATE users SET username = ? WHERE id = ?', [Auth::ADMIN_USERNAME . '-' . $n, $namesake['id']]);
+    echo "Yönetici olmayan 'ankamon' hesabının adı 'ankamon-{$n}' oldu.\n";
+    $namesake = null;
+}
+if ($namesake === null && Db::exec(
+    "UPDATE users SET username = ?, full_name = CASE WHEN full_name = 'Etap Yönetici' THEN 'Ankamon Yöneticisi' ELSE full_name END
+      WHERE username = ? AND is_admin", [Auth::ADMIN_USERNAME, Auth::OLD_ADMIN_USERNAME])) {
+    echo "Yönetici hesabının adı etapadmin → ankamon oldu (parola aynı).\n";
+}
+
 if (!Db::value('SELECT 1 FROM users WHERE username = ?', [Auth::ADMIN_USERNAME])) {
-    $password = getenv('ETAPADMIN_PASSWORD') ?: '';
+    $password = getenv('ANKAMON_ADMIN_PASSWORD') ?: '';
     if (strlen($password) < 8) {
-        fwrite(STDERR, "ETAPADMIN_PASSWORD .env içinde en az 8 karakter olmalı; etapadmin oluşturulamadı.\n");
+        fwrite(STDERR, "ANKAMON_ADMIN_PASSWORD .env içinde en az 8 karakter olmalı; ankamon hesabı oluşturulamadı.\n");
         exit(1);
     }
     Db::exec(
         'INSERT INTO users (username, full_name, password_hash, is_admin) VALUES (?, ?, ?, true)',
-        [Auth::ADMIN_USERNAME, 'Etap Yönetici', password_hash($password, PASSWORD_DEFAULT)]
+        [Auth::ADMIN_USERNAME, 'Ankamon Yöneticisi', password_hash($password, PASSWORD_DEFAULT)]
     );
-    echo "etapadmin hesabı oluşturuldu.\n";
+    echo "ankamon hesabı oluşturuldu.\n";
 }
 
 // Eski tek-anahtarlı kurulumlardan geçiş: 'device_access' varsa ve 'ssh_access' yoksa taşı.

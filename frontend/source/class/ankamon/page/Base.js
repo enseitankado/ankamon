@@ -800,6 +800,9 @@ qx.Class.define("ankamon.page.Base", {
         this.__savePref(widthsKey, Object.assign({}, userWidths));
       });
       columnModel.addListener("visibilityChanged", () => {
+        if (table.getUserData("visibilityAuto")) {
+          return; // sayfa veriye göre kendisi gösterdi/gizledi (ör. page.Devices Tahta sınıfı): tercih değildir
+        }
         const now = columns
           .filter((column, index) => !columnModel.isColumnVisible(index + offset))
           .map(column => column.id);

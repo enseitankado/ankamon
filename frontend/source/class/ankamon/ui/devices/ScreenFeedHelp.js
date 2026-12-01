@@ -100,6 +100,9 @@ qx.Class.define("ankamon.ui.devices.ScreenFeedHelp", {
       </ul>
       <p>Bunlar yalnız açıkken çalışır, kapanınca biter. Aynı anda en çok 64 ekran akışı (paylaşılan yayınlar + müdahale
       bağlantıları) açılabilir; sınır dolarsa kutucuk “eşzamanlı izleme sınırı aşıldı” der.</p>
+
+      <h3>${ankamon.ui.devices.EkranIzlemeKvkk.TITLE}</h3>
+      ${ankamon.ui.devices.EkranIzlemeKvkk.html()}
       </div>`;
     }
   }

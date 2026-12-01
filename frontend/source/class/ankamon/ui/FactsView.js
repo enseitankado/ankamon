@@ -92,7 +92,7 @@ qx.Class.define("ankamon.ui.FactsView", {
         `tRFC ${p.rfc}`].join(" · ");
     },
 
-    /** devices.facts.wifi_monitor bu kadar saniyeden eskiyse "Monitör modu" gösterilmez (sürekli izlemede tur ~35 sn). */
+    /** devices.facts.wifi_monitor bu kadar saniyeden eskiyse "Sensör modu" gösterilmez (sürekli izlemede tur ~35 sn). */
     WIFI_MONITOR_FRESH_S: 120,
 
     /**
@@ -111,10 +111,10 @@ qx.Class.define("ankamon.ui.FactsView", {
       if (f.wifi_blocked === "hard") {
         return { text: "Devre dışı (donanım anahtarı/BIOS)", kind: "bad" };
       }
-      // Wi-Fi Monitör kartı dinleme için monitör kipine alıyor (worker screen/wifi.py yazar, pencere kapanınca siler). Damga
+      // Wi-Fi Monitör kartı dinleme için sensör moduna alıyor (worker screen/wifi.py yazar, pencere kapanınca siler). Damga
       // dinleme turlarında tazelenir; eskiyse (worker çöktü) gösterilmez — sütun kendiliğinden eski haline döner.
       if (f.wifi_monitor && Date.now() / 1000 - f.wifi_monitor < this.WIFI_MONITOR_FRESH_S) {
-        return { text: "Monitör modu", kind: "warn" };
+        return { text: "Sensör modu", kind: "warn" };
       }
       // Kalıcı erişim noktası ayarı (Wi-Fi eklentisinin «Kablosuz erişim noktası» işi başarıyla bitince facts.wifi_ap = ağ adı;
       // kaldırılınca silinir — ext/wifi worker/job_hooks.py): yayın o an görünmese de (yeniden başlıyor) ayarlı sayılır.
