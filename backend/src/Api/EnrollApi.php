@@ -83,11 +83,12 @@ final class EnrollApi
     public function createFromLogin(Request $request, ?array $user): array
     {
         $owner = AuthApi::checkPassword($request, Auth::ADMIN_USERNAME, (string) $request->input('password', ''), 403);
-        $out = self::newToken($request, $owner, 15, 1);
+        // Giriş ekranı komutu: sahibi parolasıyla ürettiği için cihaz bildirince otomatik onaylanır (auto_approve).
+        $out = self::newToken($request, $owner, 15, 1, true);
         return ['ssh_user' => self::sshUser(), 'code' => $out['code'], 'expires_at' => $out['expires_at'], 'commands' => $out['commands']];
     }
 
-    private static function newToken(Request $request, array $user, int $minutes, int $uses): array
+    private static function newToken(Request $request, array $user, int $minutes, int $uses, bool $autoApprove = false): array
     {
         if (SshTrustApi::publicKey() === '') {
             throw ApiError::badRequest("Ankamon'un SSH anahtarı henüz üretilmedi; birkaç saniye sonra yeniden deneyin.");
@@ -104,11 +105,12 @@ final class EnrollApi
             }
         }
         Db::exec(
-            "INSERT INTO device_enroll_tokens (code, created_by, expires_at, max_uses, secret)
-             VALUES (?, ?, now() + make_interval(mins => ?), ?, ?)",
-            [$code, $user['id'], $minutes, $uses, bin2hex(random_bytes(16))]
+            "INSERT INTO device_enroll_tokens (code, created_by, expires_at, max_uses, secret, auto_approve)
+             VALUES (?, ?, now() + make_interval(mins => ?), ?, ?, ?)",
+            [$code, $user['id'], $minutes, $uses, bin2hex(random_bytes(16)), $autoApprove]
         );
-        Audit::log($user, $request, 'device.enroll.token', $code, ['minutes' => $minutes, 'max_uses' => $uses]);
+        Audit::log($user, $request, 'device.enroll.token', $code,
+            ['minutes' => $minutes, 'max_uses' => $uses, 'auto_approve' => $autoApprove]);
         return self::tokenOut(Db::one(
             'SELECT t.*, ? AS created_by_name FROM device_enroll_tokens t WHERE code = ?', [$user['username'], $code]
         ));
@@ -233,14 +235,29 @@ final class EnrollApi
         if ($mine !== null) {
             Db::exec('UPDATE device_enroll_requests SET hostname = ?, os = ?, family = ?, macs = ?::text[] || ?::text[], ip = ?::inet, host_keys = ?::text[],
                       wifi_macs = ?::text[], updated_at = now() WHERE id = ?', [...$vals, '{' . implode(',', $wireless) . '}', $mine['id']]);
+            $reqId = (int) $mine['id'];
         } else {
-            Db::exec("INSERT INTO device_enroll_requests (source, hostname, os, family, macs, ip, host_keys, wifi_macs, code, key_ok)
-                      VALUES ('enroll', ?, ?, ?, ?::text[] || ?::text[], ?::inet, ?::text[], ?::text[], ?, true)",
+            $reqId = (int) Db::value("INSERT INTO device_enroll_requests (source, hostname, os, family, macs, ip, host_keys, wifi_macs, code, key_ok)
+                      VALUES ('enroll', ?, ?, ?, ?::text[] || ?::text[], ?::inet, ?::text[], ?::text[], ?, true) RETURNING id",
                 [...$vals, '{' . implode(',', $wireless) . '}', $code]);
         }
         Audit::log(null, $request, 'device.enroll.request', $hostname . ' ' . $all[0], ['code' => $code, 'os' => $os]);
         $pdo->commit();
-        self::plain(200, "Cihaz Ankamon'a bildirildi. Yönetici onayladıktan sonra yönetilebilir görünür.");
+
+        // Otomatik onay (kullanıcı isteği 2026-12-01): giriş ekranı İstemci ekle komutları auto_approve taşır — cihaz,
+        // sahibinin parolasıyla üretilmiş tek kullanımlık komutu çalıştırıp Ankamon'un anahtarını kurduğunu kanıtladığı
+        // (key_ok) için yöneticiyi beklemeden burada onaylanır. Boolean bazı sürücülerde 't'/1 gelebilir diye esnek okunur.
+        // İşlem herhangi bir nedenle (çakışma, hata) başarısız olursa istek 'pending' kalır: Varlıklar grid'inden elle onay.
+        $auto = in_array($token['auto_approve'], [true, 't', 1, '1'], true);
+        if ($auto) {
+            try {
+                SshTrustApi::approveRequest($request, null, $reqId, Auth::ADMIN_USERNAME);
+                self::plain(200, "Cihaz Ankamon'a eklendi ve artık yönetilebilir.");
+            } catch (\Throwable $e) {
+                // Onay başarısız: istek bekliyor olarak kalsın, yönetici Varlıklar'dan onaylasın.
+            }
+        }
+        self::plain(200, "Cihaz Ankamon'a bildirildi. Kısa süre içinde yönetilebilir olmazsa yönetici Varlıklar listesinden onaylayabilir.");
     }
 
     private static function plain(int $status, string $text): never
@@ -267,7 +284,8 @@ final class EnrollApi
             return null;
         }
         return Db::one(
-            "SELECT code, expires_at, max_uses, secret FROM device_enroll_tokens WHERE code = ? AND NOT revoked AND expires_at > now()", [$code]
+            "SELECT code, expires_at, max_uses, secret, auto_approve, created_by FROM device_enroll_tokens
+              WHERE code = ? AND NOT revoked AND expires_at > now()", [$code]
         );
     }
 

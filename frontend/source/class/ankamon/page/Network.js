@@ -83,6 +83,16 @@ qx.Class.define("ankamon.page.Network", {
           this.__pollState();
         } });
     }
+    // İstemcileri onayla (kullanıcı isteği 2026-12-01): katılım komutunu çalıştırıp "Onay bekliyor" durumunda kalan
+    // istemcileri güvenilir istemci (SSH güveni) yapar — yöneticinin Ayarlar ▸ Cihaz erişimi ▸ SSH güveni yoluna gitmesine
+    // gerek kalmadan. Onay yöneticiye özel (SshTrustWindow gibi), düğme de yalnız yöneticide. Sayı rozeti __updateActionState'te.
+    if (this._user && this._user.is_admin) {
+      this.__approveButton = bar.addTool({ label: "İstemcileri onayla", icon: "checkbox",
+        tip: "Katılım komutunu çalıştırıp onay bekleyen istemcileri, Ankamon'un uzaktan güvenle yönetebileceği (SSH) " +
+          "cihazlar olarak onaylar. İşaretli satır varsa yalnız onlar, yoksa onay bekleyen tüm istemciler onaylanır.",
+        handler: () => this.__approveClients() });
+      this.__approveButton.exclude();  // onay bekleyen istemci yokken gizli (bkz. __updateActionState).
+    }
     // Servisler iki durumlu (kullanıcı isteği 2026-11-26): basılıyken bütün cihazların port/servis/paylaşım alt satırları
     // açık (sonradan servisi bulunan cihazlarınki de), normalde kapalı; durum kullanıcı tercihi (ui_prefs network.services).
     this.__servicesOn = ((user && user.ui_prefs) || {})["network.services"] === true;
@@ -180,7 +190,16 @@ qx.Class.define("ankamon.page.Network", {
     ankamon.ui.network.AssetCellHints.apply(this.__columns, ankamon.ui.network.AssetCellHints.NETWORK, {
       manageable: row => {
         const d = deviceRow(row) && this.__devices && this.__devices.get(row[0]);
-        return d ? ankamon.page.Devices.manageableNote(this.__managedFor(d)) : null;
+        if (!d) {
+          return null;
+        }
+        const managed = this.__managedFor(d);
+        if (!managed && d.enroll_request_id) {
+          return "Bu bilgisayar Ankamon'a katılma komutunu çalıştırdı ve güvenilir istemci olarak onayınızı bekliyor. " +
+            "Onay, Ankamon'un bu bilgisayarı uzaktan güvenle yönetebilmesi (SSH) için gerekir. Onaylamak üzere bu satırı " +
+            "seçip üstteki araç çubuğundan «İstemcileri onayla» düğmesine tıklamanız yeterlidir.";
+        }
+        return managed ? ankamon.page.Devices.manageableNote(managed) : null;
       },
       sound: row => {
         const b = deviceRow(row) && this.__devices && this.__managedFor(this.__devices.get(row[0]));
@@ -385,9 +404,20 @@ qx.Class.define("ankamon.page.Network", {
         (d.mac && this.__managedByMac.get(String(d.mac).toLowerCase())) || null;
     },
 
-    /** "Yönetilebilir" hücresi (page.Devices.manageableText — tek kaynak); cihaz kayıtları okunamadıysa boş. */
+    /**
+     * "Yönetilebilir" hücresi (page.Devices.manageableText — tek kaynak); cihaz kayıtları okunamadıysa boş. Henüz cihaz
+     * kaydı olmayan ama katılım komutunu çalıştırıp onay bekleyen istemci (NetworkApi enroll_request_id) "Onay bekliyor"
+     * gösterir (kullanıcı isteği 2026-12-01) — üstteki «İstemcileri onayla» düğmesiyle onaylanır.
+     */
     __manageableCell(d) {
-      return this.__managed ? ankamon.page.Devices.manageableText(this.__managedFor(d)) : "";
+      if (!this.__managed) {
+        return "";
+      }
+      const managed = this.__managedFor(d);
+      if (!managed && d && d.enroll_request_id) {
+        return "Onay bekliyor";
+      }
+      return ankamon.page.Devices.manageableText(managed);
     },
 
     /** "Ses" hücresi (kullanıcı isteği 2026-11-26; ui.devices.SoundControl.text — tek kaynak); cihaz kaydı yoksa boş. */
@@ -564,6 +594,8 @@ qx.Class.define("ankamon.page.Network", {
       }));
       this.__apply();
       this.__maybeGroupTip(data.devices);
+      // "İstemcileri onayla" düğmesini tazele (onay bekleyen istemci sayısı değişmiş olabilir).
+      this.__updateActionState();
 
       const net = this.__networkId ? nets.networks.find(n => n.id === this.__networkId) : null;
       let note = "";
@@ -725,8 +757,60 @@ qx.Class.define("ankamon.page.Network", {
         this.__assetBar.setToolLabel(this.__groupButton, count ? `Grup oluştur (${count})` : "Grup oluştur");
         this.__groupButton.setEnabled(count >= 1);
       }
+      // "İstemcileri onayla": onay bekleyen istemci varken görünür, sayı rozetiyle; hiç yoksa gizli.
+      if (this.__approveButton) {
+        const pending = this.__pendingClients().length;
+        if (pending) {
+          this.__approveButton.show();
+          this.__assetBar.setToolLabel(this.__approveButton, `İstemcileri onayla (${pending})`);
+        } else {
+          this.__approveButton.exclude();
+        }
+      }
       if (this.__actionBar) {
         this.__actionBar.refresh();
+      }
+    },
+
+    /** Katılım komutunu çalıştırıp onay bekleyen (henüz cihaz kaydı olmayan) istemciler — NetworkApi enroll_request_id. */
+    __pendingClients() {
+      if (!this.__devices) {
+        return [];
+      }
+      return Array.from(this.__devices.values()).filter(d => d && d.enroll_request_id && !this.__managedFor(d));
+    },
+
+    /**
+     * İşaretli (varsa yalnız onlar, yoksa tümü) "Onay bekliyor" istemcilerini güvenilir istemci olarak onaylar
+     * (POST /ssh-trust/requests/{id}/approve). Onaydan sonra liste tazelenir; cihazlar "Evet (anahtar)" olur.
+     */
+    async __approveClients() {
+      const checked = this.__checkedDevices().filter(d => d.enroll_request_id && !this.__managedFor(d));
+      const list = checked.length ? checked : this.__pendingClients();
+      if (!list.length) {
+        ankamon.ui.Dialog.alert("Onay bekleyen istemci yok.");
+        return;
+      }
+      const names = list.map(d => "• " + qx.bom.String.escape(ankamon.ui.network.Ops.deviceName(d))).join("<br>");
+      const ok = await ankamon.ui.Dialog.confirm("Aşağıdaki " + list.length + " istemci Ankamon'a güvenilir cihaz olarak " +
+        "eklensin ve uzaktan yönetime (SSH) açılsın mı?<br><br>" + names, "Onayla");
+      if (!ok) {
+        return;
+      }
+      let done = 0;
+      const errors = [];
+      for (const d of list) {
+        try {
+          await ankamon.io.Api.post("/ssh-trust/requests/" + d.enroll_request_id + "/approve", {});
+          done++;
+        } catch (e) {
+          errors.push(ankamon.ui.network.Ops.deviceName(d) + ": " + e.message);
+        }
+      }
+      await this._refresh();
+      if (errors.length) {
+        ankamon.ui.Dialog.alert(done + " istemci onaylandı. Şu istemciler onaylanamadı:<br>" +
+          qx.bom.String.escape(errors.join("\n")).replace(/\n/g, "<br>"));
       }
     },
 

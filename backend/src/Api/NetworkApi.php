@@ -117,6 +117,10 @@ final class NetworkApi
                     extract(epoch FROM d.activity_at)::bigint AS activity_at, d.activity_pps,
                     extract(epoch FROM d.flow_at)::bigint AS flow_at, d.flow_pps, d.flow_kbps, d.flow_proto,
                     b.id AS device_id, COALESCE(NULLIF(b.label, ''), b.hostname) AS device_name,
+                    -- Onay bekleyen katılım isteği (kullanıcı isteği 2026-12-01): cihaz katılım komutunu çalıştırdı ama henüz
+                    -- güvenilir istemci olarak onaylanmadı. Varlıklar grid'i «Yönetilebilir» hücresinde «Onay bekliyor»
+                    -- gösterir ve bu id ile elle onay verir (POST /ssh-trust/requests/{id}/approve). MAC ile eşleşir.
+                    er.id AS enroll_request_id,
                     -- Keşif: satır listeye nasıl girdi (scan|syslog|manual|self). Taramayla açılmış ama cihaz daha önce
                     -- Cihazlar'a loglarından (syslog) ya da elle (manual) girmişse o ilk yol.
                     CASE WHEN d.source = 'scan' AND b.source IN ('syslog', 'manual') AND b.created_at < d.first_seen_at
@@ -147,6 +151,11 @@ final class NetworkApi
                                            ORDER BY (x.mac = d.mac) IS TRUE DESC, x.id LIMIT 1)
              -- MAC ↔ takma ad kaydı (göç 016; okul envanterinden): grid'in Takma ad sütunu.
              LEFT JOIN net_known_aliases k ON k.mac = d.mac
+             -- Bu varlığın (MAC'inin) bekleyen katılım isteği (göç 072 device_enroll_requests). macaddr metni küçük harf,
+             -- istek macs[] de küçük harf (EnrollApi::done). En yeni bekleyen istek alınır.
+             LEFT JOIN LATERAL (SELECT id FROM device_enroll_requests
+                               WHERE status = 'pending' AND macs && ARRAY[d.mac::text]
+                               ORDER BY id DESC LIMIT 1) er ON true
              WHERE (? = 0 OR d.network_id = ?) AND (? = 0 OR b.id = ?)
              ORDER BY d.online DESC, d.last_seen_at DESC NULLS LAST, d.ip NULLS LAST, d.mac",
             [$network, $network, $deviceFilter, $deviceFilter]

@@ -114,10 +114,21 @@ final class SshTrustApi
     /** POST …/requests/{id}/approve — cihaz kaydı açılır ya da (MAC'i tutuyorsa) var olan kayda kimlik ve IP yazılır. */
     public function approve(Request $request, array $user): array
     {
+        return ['id' => self::approveRequest($request, $user, (int) $request->arg('id'), (string) $user['username'])];
+    }
+
+    /**
+     * Bir bekleyen katılım isteğini onaylar: cihaz kaydını açar (ya da MAC'i tutan kayda IP yazar), SSH güvenini kurar ve
+     * isteği 'approved' yapar — hepsi tek işlemde. TEK KAYNAK: hem yönetici onayı (approve) hem giriş ekranı İstemci ekle
+     * komutlarının otomatik onayı (EnrollApi::done, kullanıcı isteği 2026-12-01) buradan geçer. $decidedBy onaylayanın
+     * kullanıcı adı (otomatikte sistem sahibi 'ankamon'); $user audit kaydı için (otomatikte null olabilir). Cihaz id döner.
+     */
+    public static function approveRequest(Request $request, ?array $user, int $requestId, string $decidedBy): int
+    {
         $pdo = Db::pdo();
         $pdo->beginTransaction();
         $r = Db::one("SELECT *, host(ip) AS ip_text, macs[1] AS mac1, wifi_macs[1] AS wifi1 FROM device_enroll_requests
-                       WHERE id = ? AND status = 'pending' FOR UPDATE", [$request->arg('id')]);
+                       WHERE id = ? AND status = 'pending' FOR UPDATE", [$requestId]);
         if (!$r) {
             $pdo->rollBack();
             throw ApiError::notFound();
@@ -150,15 +161,16 @@ final class SshTrustApi
                approved_by = EXCLUDED.approved_by, approved_at = now(),
                hostkey_renew_due = device_ssh_trust.hostkey_renew_due OR device_ssh_trust.first_approved_at IS NULL,
                first_approved_at = COALESCE(device_ssh_trust.first_approved_at, now())",
-            [$id, $auth, $r['host_keys'], $user['username']]
+            [$id, $auth, $r['host_keys'], $decidedBy]
         );
         Db::exec(
             "UPDATE device_enroll_requests SET status = 'approved', decided_at = now(), decided_by = ?, device_id = ? WHERE id = ?",
-            [$user['username'], $id, $r['id']]
+            [$decidedBy, $id, $r['id']]
         );
-        Audit::log($user, $request, 'device.ssh.approve', $r['hostname'] . ' ' . $r['mac1'], ['device_id' => $id, 'auth' => $auth]);
+        Audit::log($user, $request, 'device.ssh.approve', $r['hostname'] . ' ' . $r['mac1'],
+            ['device_id' => $id, 'auth' => $auth, 'by' => $decidedBy]);
         $pdo->commit();
-        return ['id' => $id];
+        return $id;
     }
 
     public function reject(Request $request, array $user): array
