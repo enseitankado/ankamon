@@ -262,7 +262,7 @@ def clamd_fd(fd):
     """Dosya tanıtıcısını clamd'ye verir; yanıt metni."""
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
-        s.settimeout(600)
+        s.settimeout(960)
         s.connect(SOCK)
         s.sendall(b"zFILDES\0")
         socket.send_fds(s, [b"\0"], [fd])

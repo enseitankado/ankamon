@@ -59,9 +59,10 @@ SOCK = RUN + "/clamd/clamd.sock"
 USER = "ankamonav"
 IDLE_STOP = 180
 MAX_THREADS = 4
-# Tarama ayarı: merkezi motor ve cihaz motoru aynı. Değişirse havuzdaki kararlar geçersiz olur (settings_key).
+# Tarama ayarı: merkezi motor ve cihaz motoru aynı. MaxScanTime (ms, duvar saati) uzun: «Çok düşük» kademede ağır dosya
+# varsayılan 2 dakikaya sığmıyordu; soket beklemesi (960 sn) bundan uzun olmalı. Değişirse havuzdaki kararlar geçersiz olur (settings_key).
 SCAN_OPTIONS = {
-    "MaxFileSize": "100M", "MaxScanSize": "400M", "MaxRecursion": "17", "MaxFiles": "10000", "AlertEncryptedArchive": "yes",
+    "MaxFileSize": "100M", "MaxScanSize": "400M", "MaxRecursion": "17", "MaxScanTime": "900000", "MaxFiles": "10000", "AlertEncryptedArchive": "yes",
     "AlertEncryptedDoc": "yes", "AlertExceedsMax": "yes", "DetectPUA": "no",
 }
 SETTINGS_KEY = hashlib.sha256(json.dumps(SCAN_OPTIONS, sort_keys=True).encode()).hexdigest()[:16]
@@ -313,7 +314,7 @@ class Central:
     def scan_fd(fd: int) -> tuple[str, str]:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         with s:
-            s.settimeout(600)
+            s.settimeout(960)
             s.connect(SOCK)
             s.sendall(b"zFILDES\0")
             socket.send_fds(s, [b"\0"], [fd])
