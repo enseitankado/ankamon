@@ -110,7 +110,7 @@ qx.Class.define("ankamon.ui.Login", {
 
   statics: {
     /** Giriş ekranındaki slogan (logonun altında). */
-    SLOGAN: "Pardus İzleme ve Yönetim Merkezi",
+    SLOGAN: "Ağ Varlıkları İzleme ve Yönetim Merkezi",
 
     /** Bu kurulumun kaynak kodu (AGPLv3 madde 13 bildirimi); değiştirilmiş sürümde kendi deponuzu yazın. */
     ANKAMON_KAYNAK_KODU_URL: "https://github.com/enseitankado/ankamon",

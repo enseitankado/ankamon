@@ -5,7 +5,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Ankamon
 
-**Pardus İzleme ve Yönetim Merkezi** — okuldaki akıllı tahtalar için merkezi log sunucusu, sensör izleme ve uzaktan yönetim.
+**Ağ Varlıkları İzleme ve Yönetim Merkezi** — tesisteki akıllı tahtalar, bilgisayarlar ve öteki ağ
+cihazları için merkezi log sunucusu, sensör izleme ve uzaktan yönetim.
 [TiHA](https://github.com/enseitankado/tiha) ile hazırlanmış cihazların karşı tarafıdır: cihazlar loglarını
 buraya gönderir, sensör verileri buradan okunur.
 

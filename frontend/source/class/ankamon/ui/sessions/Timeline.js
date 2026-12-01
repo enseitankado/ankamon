@@ -37,6 +37,9 @@
  * "hiddenDates", günlük tekrar) — gündüz blokları yan yana gelir, gün başları (07:00) koyu çizgiyle
  * ayrılır; geceye taşan çubuklar o kısmı görünmeden çizilir.
  *
+ * Dikey kaydırma çubuğu sağdadır (kullanıcı isteği 2026-12-01): vis onu satır adlarının soluna koyar; o çubuk gizlenir, yerine
+ * çizelgenin sağ kenarına SCROLLBAR_PX genişliğinde bir çubuk konur (bkz. __syncScrollbar). Satırlar sığıyorsa görünmez.
+ *
  * Olaylar: "changeRange" {start, end: Date} (kullanıcı kaydırma/yakınlaştırmayı bitirince ya da
  * setWindow/fit ile), "itemContextmenu" {item: öğe kimliği, event: DOM olayı}, "groupContextmenu"
  * {group: satır kimliği, event: DOM olayı} (soldaki satır adına sağ tıklama).
@@ -70,6 +73,9 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
      * ertesi gün `to`:00'a (yerel saat).
      */
     NIGHT_HOURS: { from: 18, to: 7 },
+
+    /** Sağdaki dikey kaydırma çubuğunun genişliği (px). */
+    SCROLLBAR_PX: 18,
 
     /** Satırın tek şeridinin ve her ek şeridin yüksekliği (px; tema/CSS ile ölçüldü — bkz. assignLanes). */
     ROW_PX: 31,
@@ -172,6 +178,13 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       .vis-item.vis-selected { box-shadow: 0 0 0 2px #1a73e8; }
       .vis-item .vis-item-content { padding: 1px 4px; }
       .vis-labelset .vis-label .vis-inner { padding: 4px 8px; box-sizing: border-box; min-height: var(--tm-row-min, 0px); }
+      .tm-mount .vis-panel.vis-vertical-scroll { scrollbar-width: none; }
+      .tm-mount .vis-panel.vis-vertical-scroll::-webkit-scrollbar { display: none; }
+      .tm-vscroll { position: absolute; right: 0; overflow-x: hidden; overflow-y: scroll; box-sizing: border-box; }
+      .tm-vscroll::-webkit-scrollbar { width: 18px; }
+      .tm-vscroll::-webkit-scrollbar-track { background: #f1f3f4; border: 1px solid #dadce0; }
+      .tm-vscroll::-webkit-scrollbar-thumb { background: #9aa0a6; border: 3px solid #f1f3f4; border-radius: 9px; min-height: 36px; }
+      .tm-vscroll::-webkit-scrollbar-thumb:hover { background: #5f6368; }
       .tm-group-header { position: absolute; top: 0; left: 0; z-index: 2; box-sizing: border-box;
         align-items: flex-end; padding: 0 8px 4px; font-weight: bold; overflow: hidden; white-space: nowrap; }
       .vis-item.tm-s-ok, .tm-legend.tm-s-ok { background: #ceead6; border-color: #34a853; color: #0d652d; }
@@ -239,6 +252,9 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
     __pendingFit: false,
     __header: "",
     __headerEl: null,
+    __mount: null,
+    __scroller: null,
+    __spacer: null,
     __nightsHidden: false,
 
     /**
@@ -300,6 +316,55 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
         height: top + "px",
         display: this.__header ? "flex" : "none"
       });
+    },
+
+    /** vis'in kabını ve sağdaki kaydırma çubuğunu içerik öğesine yerleştirir. @return {Element} vis'in kabı */
+    __buildMount() {
+      const root = this.getContentElement().getDomElement();
+      this.__mount = document.createElement("div");
+      this.__mount.className = "tm-mount";
+      // vis kabına position: relative yazar: boyut inset ile değil genişlik/yükseklikle verilir.
+      Object.assign(this.__mount.style, { width: "100%", height: "100%" });
+      this.__scroller = document.createElement("div");
+      this.__scroller.className = "tm-vscroll";
+      Object.assign(this.__scroller.style, { width: ankamon.ui.sessions.Timeline.SCROLLBAR_PX + "px", display: "none" });
+      this.__spacer = document.createElement("div");
+      this.__spacer.style.width = "1px";
+      this.__scroller.appendChild(this.__spacer);
+      root.append(this.__mount, this.__scroller);
+      this.__scroller.addEventListener("scroll", () => {
+        const t = this.__timeline;
+        const top = this.__scroller.scrollTop;
+        // Kesirli konumlar ve __syncScrollbar'ın kendi yazdığı değer yeniden çizim döngüsü başlatmasın.
+        if (t && Math.abs(top + t.props.scrollTop) >= 1) {
+          t._setScrollTop(-top);
+          t._redraw();
+        }
+      });
+      return this.__mount;
+    },
+
+    /** Sağdaki çubuğun boyutunu ve konumunu çizelgeye uydurur (her çizimden sonra). */
+    __syncScrollbar() {
+      if (!this.__timeline || this.isDisposed()) {
+        return;
+      }
+      const props = this.__timeline.props;
+      const view = props.centerContainer.height;
+      const content = props.center.height;
+      const needed = view > 0 && content > view + 1;
+      this.__mount.style.width = needed ? `calc(100% - ${ankamon.ui.sessions.Timeline.SCROLLBAR_PX}px)` : "100%";
+      this.__scroller.style.display = needed ? "block" : "none";
+      if (!needed) {
+        return;
+      }
+      this.__scroller.style.top = (parseFloat(this.__timeline.dom.leftContainer.style.top) || 0) + "px";
+      this.__scroller.style.height = view + "px";
+      // Kaydırılabilir mesafe vis'inkiyle aynı (scrollTopMin): çubuğun sonu son satırın sonudur.
+      this.__spacer.style.height = (view - props.scrollTopMin) + "px";
+      if (Math.abs(this.__scroller.scrollTop + props.scrollTop) >= 1) {
+        this.__scroller.scrollTop = -props.scrollTop;
+      }
     },
 
     /**
@@ -372,7 +437,7 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       this.__items = new vis.DataSet();
       this.__groups = new vis.DataSet();
       const now = Date.now();
-      this.__timeline = new vis.Timeline(this.getContentElement().getDomElement(), this.__items, this.__groups, {
+      this.__timeline = new vis.Timeline(this.__buildMount(), this.__items, this.__groups, {
         height: "100%",
         // Şeritler zaman çakışmasından atanır (bkz. assignLanes): vis'in piksel çakışmasına göre yığması kapalı.
         stack: false,
@@ -397,7 +462,10 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
           majorLabels: (date, scale) => label(date, scale, true)
         }
       });
+      // Soldaki çubuk gizli: vis satır adlarının yanında ona yer ayırmasın (değeri yeniden boyutlanınca yine ölçüp yazar).
+      Object.defineProperty(this.__timeline.props, "scrollbarWidth", { get: () => 0, set: () => {} });
       this.__timeline.dom.root.classList.toggle("tm-nights-hidden", this.__nightsHidden);
+      this.__timeline.on("changed", () => qx.event.Timer.once(this.__syncScrollbar, this, 0));
       this.__timeline.on("rangechanged", props => {
         if (props.byUser) {
           this.__fireRange();
@@ -447,5 +515,6 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       this.__timeline.destroy();
     }
     this.__timeline = this.__items = this.__groups = null;
+    this.__mount = this.__scroller = this.__spacer = null;
   }
 });

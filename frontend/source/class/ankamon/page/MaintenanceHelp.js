@@ -101,7 +101,7 @@ qx.Class.define("ankamon.page.MaintenanceHelp", {
 </style>
 
 <h3>Sağlık ne işe yarar?</h3>
-<p>Cihazlarda arızaya dönüşmeden önce fark edilmesi gereken donanım, yazılım ve ağ sorunlarını bulur ve
+<p><b>Ankamon — Ağ Varlıkları İzleme ve Yönetim Merkezi</b>'nin Sağlık bölümü, cihazlarda arızaya dönüşmeden önce fark edilmesi gereken donanım, yazılım ve ağ sorunlarını bulur ve
 "hangi cihazda ne yapmam gerekiyor?" sorusunu cevaplar. Sol menüde <b>Sağlık</b>'a basınca her zaman <b>Durum</b>
 açılır; sekmeler (<b>Durum, Denetle, Geçmiş, Bildirimler, Yardım</b>) sol menüde Sağlık'ın altında da durur. Sayfa
 açıkken 30 saniyede bir kendiliğinden tazelenir; ayrıca <i>Yenile</i> düğmesi yoktur.</p>
