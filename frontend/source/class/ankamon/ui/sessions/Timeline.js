@@ -38,7 +38,8 @@
  * ayrılır; geceye taşan çubuklar o kısmı görünmeden çizilir.
  *
  * Dikey kaydırma çubuğu sağdadır (kullanıcı isteği 2026-12-01): vis onu satır adlarının soluna koyar; o çubuk gizlenir, yerine
- * çizelgenin sağ kenarına SCROLLBAR_PX genişliğinde bir çubuk konur (bkz. __syncScrollbar). Satırlar sığıyorsa görünmez.
+ * çizelgenin sağ kenarına SCROLLBAR_PX genişliğinde bir çubuk çizilir (bkz. __syncScrollbar; tarayıcının kendi çubuğu
+ * değil: Firefox onun genişletilmesine izin vermez). Satırlar sığıyorsa görünmez.
  *
  * Olaylar: "changeRange" {start, end: Date} (kullanıcı kaydırma/yakınlaştırmayı bitirince ya da
  * setWindow/fit ile), "itemContextmenu" {item: öğe kimliği, event: DOM olayı}, "groupContextmenu"
@@ -180,11 +181,10 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       .vis-labelset .vis-label .vis-inner { padding: 4px 8px; box-sizing: border-box; min-height: var(--tm-row-min, 0px); }
       .tm-mount .vis-panel.vis-vertical-scroll { scrollbar-width: none; }
       .tm-mount .vis-panel.vis-vertical-scroll::-webkit-scrollbar { display: none; }
-      .tm-vscroll { position: absolute; right: 0; overflow-x: hidden; overflow-y: scroll; box-sizing: border-box; }
-      .tm-vscroll::-webkit-scrollbar { width: 18px; }
-      .tm-vscroll::-webkit-scrollbar-track { background: #f1f3f4; border: 1px solid #dadce0; }
-      .tm-vscroll::-webkit-scrollbar-thumb { background: #9aa0a6; border: 3px solid #f1f3f4; border-radius: 9px; min-height: 36px; }
-      .tm-vscroll::-webkit-scrollbar-thumb:hover { background: #5f6368; }
+      .tm-vscroll { position: absolute; right: 0; box-sizing: border-box; background: #f1f3f4; border: 1px solid #dadce0;
+        touch-action: none; }
+      .tm-vthumb { position: absolute; left: 2px; right: 2px; border-radius: 7px; background: #9aa0a6; }
+      .tm-vthumb:hover, .tm-vscroll.tm-dragging .tm-vthumb { background: #5f6368; }
       .tm-group-header { position: absolute; top: 0; left: 0; z-index: 2; box-sizing: border-box;
         align-items: flex-end; padding: 0 8px 4px; font-weight: bold; overflow: hidden; white-space: nowrap; }
       .vis-item.tm-s-ok, .tm-legend.tm-s-ok { background: #ceead6; border-color: #34a853; color: #0d652d; }
@@ -254,7 +254,7 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
     __headerEl: null,
     __mount: null,
     __scroller: null,
-    __spacer: null,
+    __thumb: null,
     __nightsHidden: false,
 
     /**
@@ -328,31 +328,66 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       this.__scroller = document.createElement("div");
       this.__scroller.className = "tm-vscroll";
       Object.assign(this.__scroller.style, { width: ankamon.ui.sessions.Timeline.SCROLLBAR_PX + "px", display: "none" });
-      this.__spacer = document.createElement("div");
-      this.__spacer.style.width = "1px";
-      this.__scroller.appendChild(this.__spacer);
+      this.__thumb = document.createElement("div");
+      this.__thumb.className = "tm-vthumb";
+      this.__scroller.appendChild(this.__thumb);
       root.append(this.__mount, this.__scroller);
-      this.__scroller.addEventListener("scroll", () => {
-        const t = this.__timeline;
-        const top = this.__scroller.scrollTop;
-        // Kesirli konumlar ve __syncScrollbar'ın kendi yazdığı değer yeniden çizim döngüsü başlatmasın.
-        if (t && Math.abs(top + t.props.scrollTop) >= 1) {
-          t._setScrollTop(-top);
-          t._redraw();
-        }
-      });
+      this.__bindScrollbar();
       return this.__mount;
     },
 
-    /** Sağdaki çubuğun boyutunu ve konumunu çizelgeye uydurur (her çizimden sonra). */
+    /** Satırları dikeyde `top` pikseline kaydırır (vis sınırları kendisi uygular). */
+    __scrollTo(top) {
+      this.__timeline._setScrollTop(-top);
+      this.__timeline._redraw();
+    },
+
+    /** Çubuğun fare/dokunma davranışı: tutamak sürüklenir, boş yere basınca bir ekran boyu kayar, tekerlek çalışır. */
+    __bindScrollbar() {
+      const bar = this.__scroller;
+      let grab = null;
+      bar.addEventListener("pointerdown", e => {
+        if (e.button !== 0 || !this.__timeline) {
+          return;
+        }
+        e.preventDefault();
+        const props = this.__timeline.props;
+        const box = this.__thumb.getBoundingClientRect();
+        if (e.target !== this.__thumb) {
+          this.__scrollTo(-props.scrollTop + (e.clientY < box.top ? -1 : 1) * props.centerContainer.height);
+          return;
+        }
+        grab = { y: e.clientY, from: -props.scrollTop };
+        bar.setPointerCapture(e.pointerId);
+        bar.classList.add("tm-dragging");
+      });
+      bar.addEventListener("pointermove", e => {
+        const room = bar.clientHeight - this.__thumb.offsetHeight;
+        if (grab && room > 0) {
+          this.__scrollTo(grab.from + (e.clientY - grab.y) * -this.__timeline.props.scrollTopMin / room);
+        }
+      });
+      const release = () => {
+        grab = null;
+        bar.classList.remove("tm-dragging");
+      };
+      bar.addEventListener("pointerup", release);
+      bar.addEventListener("pointercancel", release);
+      bar.addEventListener("wheel", e => {
+        e.preventDefault();
+        this.__scrollTo(-this.__timeline.props.scrollTop + e.deltaY * (e.deltaMode ? 40 : 1));
+      }, { passive: false });
+    },
+
+    /** Sağdaki çubuğun boyutunu ve tutamağın yerini çizelgeye uydurur (her çizimden sonra). */
     __syncScrollbar() {
       if (!this.__timeline || this.isDisposed()) {
         return;
       }
       const props = this.__timeline.props;
       const view = props.centerContainer.height;
-      const content = props.center.height;
-      const needed = view > 0 && content > view + 1;
+      const max = -props.scrollTopMin;
+      const needed = view > 0 && max > 1;
       this.__mount.style.width = needed ? `calc(100% - ${ankamon.ui.sessions.Timeline.SCROLLBAR_PX}px)` : "100%";
       this.__scroller.style.display = needed ? "block" : "none";
       if (!needed) {
@@ -360,20 +395,10 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       }
       this.__scroller.style.top = (parseFloat(this.__timeline.dom.leftContainer.style.top) || 0) + "px";
       this.__scroller.style.height = view + "px";
-      // Firefox ::-webkit-scrollbar tanımaz, çubuğu kendi genişliğinde (12 px) çizer: kutu o genişliğe indirilip yatayda
-      // SCROLLBAR_PX'e ölçeklenir. Chromium'da genişlik CSS'ten geldiğinden oran 1'dir; kaplama çubukta (0 px) ölçek yok.
-      const want = ankamon.ui.sessions.Timeline.SCROLLBAR_PX;
-      const own = this.__scroller.offsetWidth - this.__scroller.clientWidth;
-      if (own > 0 && own < want) {
-        Object.assign(this.__scroller.style, {
-          width: own + "px", transformOrigin: "right", transform: `scaleX(${want / own})`
-        });
-      }
-      // Kaydırılabilir mesafe vis'inkiyle aynı (scrollTopMin): çubuğun sonu son satırın sonudur.
-      this.__spacer.style.height = (view - props.scrollTopMin) + "px";
-      if (Math.abs(this.__scroller.scrollTop + props.scrollTop) >= 1) {
-        this.__scroller.scrollTop = -props.scrollTop;
-      }
+      const track = this.__scroller.clientHeight;
+      const size = Math.max(Math.min(36, track), track * view / (view + max));
+      this.__thumb.style.height = size + "px";
+      this.__thumb.style.top = (track - size) * -props.scrollTop / max + "px";
     },
 
     /**
@@ -524,6 +549,6 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       this.__timeline.destroy();
     }
     this.__timeline = this.__items = this.__groups = null;
-    this.__mount = this.__scroller = this.__spacer = null;
+    this.__mount = this.__scroller = this.__thumb = null;
   }
 });
