@@ -8,6 +8,8 @@
 #   <ip>.hosts yok     → kimliği henüz kaydedilmemiş: bağlanılmaz.
 #   auth = key         → yalnız anahtar; hiçbir durumda parolaya dönülmez.
 #   auth = password    → parola (cihaza özel <ip> dosyası varsa o), yalnız sabitlenmiş kimliğe.
+#   <ip>.user          → cihaza özel kullanıcı adı (göç 076): çağıranınkinin yerine geçer. ANKAMON_SSH_GENERAL_USER=1 ve
+#                        ANKAMON_SSHPASS_DIRECT=1'de geçmez (genel kullanıcıyla sınama / elle girilen root parolası).
 # Dosyaları worker ankamon/ssh_trust.py yazar. ANKAMON_SSHPASS_DIRECT=1: yöneticinin elle girdiği parola (yine yalnız
 # sabitlenmiş kimliğe). ANKAMON_SSH_FORCE_KEY=1: anahtar denemesi (kurulumdan sonra doğrulama).
 # ssh'te ilk geçen -o geçerlidir: seçenekler aracın hemen ardına eklenir, çağıranınkiler onları değiştiremez.
@@ -75,6 +77,10 @@ case "$tm_tool" in
                     if [ -n "$tm_pin" ]; then
                         set -- "$@" -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$G/$tm_ip.hosts" \
                             -o HostKeyAlias=ankamon-device
+                    fi
+                    if [ -n "$tm_pin" ] && [ -s "$G/$tm_ip.user" ] && [ "${ANKAMON_SSH_GENERAL_USER:-0}" != 1 ] \
+                        && [ "${ANKAMON_SSHPASS_DIRECT:-0}" != 1 ]; then
+                        set -- "$@" -o "User=$(cat "$G/$tm_ip.user")"
                     fi
                     if [ -n "$tm_key" ]; then
                         set -- "$@" -o "IdentityFile=$K" -o IdentitiesOnly=yes -o PubkeyAuthentication=yes \

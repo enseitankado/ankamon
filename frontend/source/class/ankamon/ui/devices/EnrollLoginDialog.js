@@ -26,7 +26,7 @@
  */
 
 /**
- * Giriş ekranı ▸ "İstemci ekle" (kullanıcı isteği 2026-12-01): oturum açmadan, sistem sahibinin (ankamon) parolasıyla 15 dakikalık
+ * Giriş ekranı ▸ "İstemci ekle" (kullanıcı isteği 2026-12-01): oturum açmadan, sistem sahibinin (ankamon) parolasıyla 60 dakikalık
  * katılım komutu (POST /enroll/login — backend EnrollApi::createFromLogin). Parola saklanmaz. Komut penceresi, ev hanımı bir
  * kullanıcının bile izleyebileceği sadelikte tutulur (kullanıcı isteği 2026-12-01): tarayıcıdan işletim sistemi tespit edilip
  * YALNIZ o işletim sistemine özgü komut ve adım adım çalıştırma talimatı gösterilir; teknik ayrıntı (OpenSSH, anahtar…) yazılmaz.
@@ -36,11 +36,16 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
   type: "static",
 
   statics: {
-    open() {
+    /** @param desktop {qx.ui.window.Desktop?} pencerelerin açılacağı yer (kilit ekranı); verilmezse uygulamanın kökü */
+    open(desktop = null) {
       const win = ankamon.ui.Dialog.window("İstemci ekle", 440);
+      if (desktop) {
+        desktop.add(win);
+        win.setShowMinimize(false); // küçültülen pencere kilit ekranının altında kalan alt çubuğa giderdi
+      }
       win.set({ contentPadding: 12, layout: new qx.ui.layout.VBox(10), resizable: true });
       const label = (html, extra) => new qx.ui.basic.Label(html).set(Object.assign({ rich: true, wrap: true, selectable: true }, extra));
-      win.add(label("Yeni bir bilgisayarı Ankamon'a katmak için <b>15 dakika</b> geçerli bir kurulum komutu verilir. " +
+      win.add(label("Yeni bir bilgisayarı Ankamon'a katmak için <b>60 dakika</b> geçerli bir kurulum komutu verilir. " +
         "Devam etmek için <b>ankamon</b> kullanıcısının parolasını yazın."));
       const password = new qx.ui.form.PasswordField().set({ placeholder: "ankamon kullanıcısının parolası" });
       const message = label("", { textColor: "error", visibility: "excluded" });
@@ -59,7 +64,7 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
           const res = await ankamon.io.Api.post("/enroll/login", { password: password.getValue() || "" });
           if (!win.isDisposed()) {
             win.close();
-            this.__show(res, label);
+            this.__show(res, label, desktop);
           }
         } catch (e) {
           if (!win.isDisposed()) {
@@ -78,8 +83,12 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
       win.open();
     },
 
-    __show(res, label) {
+    __show(res, label, desktop) {
       const win = ankamon.ui.Dialog.window("Bilgisayarı ekle", 620);
+      if (desktop) {
+        desktop.add(win);
+        win.setShowMinimize(false); // küçültülen pencere kilit ekranının altında kalan alt çubuğa giderdi
+      }
       win.set({ contentPadding: 16, layout: new qx.ui.layout.VBox(12), resizable: true, minWidth: 460 });
       const os = this.__detectOs();
       // Mac ve Linux aynı (curl) komutu kullanır; curl yoksa wget satırı. Windows ayrı PowerShell komutu.

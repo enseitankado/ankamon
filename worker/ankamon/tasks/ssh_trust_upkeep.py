@@ -106,8 +106,9 @@ def _upgrade(conn) -> None:
     if not rows:
         return
     user, password = _device_access(conn)
+    targets = [{**r, **ssh_key_jobs.login_of(conn, r["device_id"])} for r in rows]
     with ThreadPoolExecutor(max_workers=BATCH) as pool:
-        for r, res in pool.map(lambda r: (r, ssh_key_jobs.install_key(dict(r), user, password)), rows):
+        for r, res in pool.map(lambda r: (r, ssh_key_jobs.install_key(r, user, password)), targets):
             ssh_key_jobs.store_install(conn, r["device_id"], res)
             if res["status"] == "ok":
                 activity.record(conn, f"SSH anahtarına geçti: {r['name']} ({r['ip']})")

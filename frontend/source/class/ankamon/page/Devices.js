@@ -147,7 +147,10 @@ qx.Class.define("ankamon.page.Devices", {
     // Hücre ipuçları: sütunun görevi ve verinin kaynağı (kullanıcı isteği 2026-11-12; bkz. ui.network.AssetCellHints).
     // Özel çiziciler (Durum, Oturum) atandıktan SONRA: onların kendi ipucu açıklamanın üstünde kalır.
     ankamon.ui.network.AssetCellHints.apply(this.__columns, ankamon.ui.network.AssetCellHints.DEVICES, {
-      manageable: row => ankamon.page.Devices.manageableNote(this.__devices && this.__devices.get(row[0])),
+      manageable: row => {
+        const device = this.__devices && this.__devices.get(row[0]);
+        return device ? ankamon.page.Devices.manageableCellHint(device) : null;
+      },
       // Ses: gerçek durum + veri yaşı ya da bilinmeme nedeni (kullanıcı isteği 2026-11-26; pasif satırda boş).
       sound: row => {
         const device = this.__devices && this.__devices.get(row[0]);
@@ -224,6 +227,8 @@ qx.Class.define("ankamon.page.Devices", {
     this.__timer = new qx.event.Timer(ankamon.page.Devices.REFRESH_MS);
     this.__timer.addListener("interval", this.refresh, this);
     this.__timer.start();
+    // İstemci katıldı/onaylandı: yoklama beklenmeden tazelenir (kullanıcı isteği 2026-12-01).
+    qx.event.message.Bus.subscribe(ankamon.ui.network.JoinedClientNotices.CHANGED, this.__onClientsChanged, this);
 
     this.__updateActionState(); // başlangıçta hiç satır işaretli değil: ilgili düğmeler devre dışı.
 
@@ -284,13 +289,47 @@ qx.Class.define("ankamon.page.Devices", {
      */
     /** "Durum" sütunu: ağda canlı (DevicesApi alive — Varlıklar'la aynı ölçü) → "Çevrimiçi", değilse "Kapalı". SSH erişimi
      * ayrı "Yönetilebilir" sütununda (device.online) — bkz. bellek smart-devices-online-vs-manageable. */
-    /** "Yönetilebilir" sütununun başlık ipucu (Akıllı Tahtalar/grup grid'i ve Varlıklar aynı metni kullanır). */
-    MANAGEABLE_HINT: "Ankamon bu cihazı SSH ile yönetebiliyor mu; parantezde nasıl bağlandığı ya da neden bağlanamadığı. " +
-      "Evet: Ankamon cihaza girebildi (anahtar: Ankamon'un SSH anahtarıyla; parola: genel parolayla; cihaza özel parola: yalnız bu " +
-      "cihazın parolasıyla) — cihaz kapanırken ya da kapalıyken de Evet kalır (SSH o an yanıt vermiyorsa hücre ipucunda yazar). " +
-      "Hayır (anahtar / parola / cihaza özel parola): SSH portu açık ama o yöntemle giriş kabul edilmiyor. Hayır (onaysız): cihaz " +
-      "Ayarlar ▸ Cihaz erişimi ▸ SSH güveni'nde onaylanmamış. Hayır (kimlik değişti): cihaz kayıtlı olandan başka bir SSH kimliği " +
-      "gösteriyor. Hayır (SSH kapalı): hiç girilemedi. Hayır (kayıt yok): Ankamon'da cihaz kaydı yok.",
+    /** "Yönetilebilir" sütununun başlık ipucu (Akıllı Tahtalar/grup grid'i ve Varlıklar aynı metni kullanır): bütün durumlar.
+     * Hücre ipucu yalnız o hücrenin durumunu anlatır (manageableCellHint — kullanıcı isteği 2026-12-01). */
+    MANAGEABLE_HINT: "Ankamon bu cihazı uzaktan (SSH ile) yönetebiliyor mu?\n\n" +
+      "Evet — yönetebiliyor. Cihaz kapalıyken de Evet kalır. Parantezde bağlanma yolu yazar:\n" +
+      "• anahtar: parolasız, Ankamon'un kendi anahtarıyla\n" +
+      "• parola: bütün cihazlar için tanımlı genel parolayla\n" +
+      "• cihaza özel parola: yalnız bu cihaz için girilen parolayla\n\n" +
+      "Hayır — yönetemiyor. Parantezde nedeni yazar:\n" +
+      "• kayıt yok: Ankamon'a istemci olarak eklenmemiş\n" +
+      "• onaysız: yönetici henüz onaylamamış\n" +
+      "• kimlik değişti: kayıtlı olandan farklı bir SSH kimliği gösteriyor\n" +
+      "• anahtar / parola / cihaza özel parola: cihaz bu yolla girişi kabul etmiyor\n" +
+      "• SSH kapalı: bugüne dek bağlanılamadı\n\n" +
+      "Onay bekliyor — katılım komutu çalıştırılmış, yöneticinin onayı bekleniyor.",
+
+    /** "Yönetilebilir" hücresinin ipucu: yalnız bu hücredeki değerin anlamı (kullanıcı isteği 2026-12-01). */
+    manageableCellHint(device) {
+      const text = this.manageableText(device);
+      const note = this.manageableNote(device);
+      const yes = {
+        "anahtar": "Ankamon bu cihazı yönetebiliyor. Parola kullanmadan, kendi SSH anahtarıyla bağlanıyor.",
+        "parola": "Ankamon bu cihazı yönetebiliyor. Bütün cihazlar için tanımlı genel parolayla bağlanıyor.",
+        "cihaza özel parola": "Ankamon bu cihazı yönetebiliyor. Yalnız bu cihaz için tanımlı parolayla bağlanıyor."
+      };
+      const own = "Cihaz ayrıntıları ▸ Uzak bağlantı'dan bu cihaza özel kullanıcı adı ve parola girilebilir.";
+      const no = {
+        "kayıt yok": "Bu varlık Ankamon'a istemci olarak eklenmemiş; uzaktan yönetilemez. Eklemek için araç çubuğundaki «Ekle» ile " +
+          "katılım komutu alınır. " + own,
+        "onaysız": "Yönetici bu cihazı henüz onaylamadı; Ankamon bağlanmıyor. Ayarlar ▸ Cihaz erişimi ▸ SSH güveni'nden onaylanır. " + own,
+        "kimlik değişti": "Cihaz kayıtlı olandan farklı bir SSH kimliği gösteriyor; güvenlik için bağlanılmıyor. İmajı yenilendiyse yeni " +
+          "kimlik Ayarlar ▸ Cihaz erişimi ▸ SSH güveni'nden kabul edilir.",
+        "anahtar": "Cihaz açık ama Ankamon'un SSH anahtarını kabul etmiyor (imajı yenilenmiş olabilir). " + own,
+        "parola": "Cihaz açık ama genel parolayı kabul etmiyor. " + own,
+        "cihaza özel parola": "Cihaz açık ama bu cihaz için tanımlı kullanıcı adını ya da parolayı kabul etmiyor. Cihaz ayrıntıları ▸ " +
+          "Uzak bağlantı'dan düzeltilir.",
+        "SSH kapalı": "Ankamon bu cihaza bugüne dek SSH ile bağlanamadı: cihaz kapalı ya da SSH servisi çalışmıyor."
+      };
+      const m = /^(Evet|Hayır) \((.*)\)$/.exec(text);
+      const body = m ? (m[1] === "Evet" ? yes : no)[m[2]] : null;
+      return [note, body].filter(Boolean).join("\n\n") || null;
+    },
 
     /** Ankamon'un cihaza bağlanma yöntemi (kullanıcı isteği 2026-12-01; DevicesApi ssh_auth, ssh_own_password). */
     sshMethodText(device) {
@@ -432,6 +471,7 @@ qx.Class.define("ankamon.page.Devices", {
   },
 
   destruct() {
+    qx.event.message.Bus.unsubscribe(ankamon.ui.network.JoinedClientNotices.CHANGED, this.__onClientsChanged, this);
     if (this.__timer) {
       this.__timer.stop();
       this.__timer.dispose();
@@ -461,6 +501,12 @@ qx.Class.define("ankamon.page.Devices", {
   },
 
   members: {
+    __onClientsChanged() {
+      if (this.isSeeable()) {
+        this.refresh();
+      }
+    },
+
     __timer: null,
     __table: null,
     __note: null,

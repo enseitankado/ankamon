@@ -92,27 +92,46 @@ def _run(device: dict, user: str, password: str, remote: str, stdin: str = "", e
 
 
 def install_key(device: dict, user: str, password: str) -> dict:
-    res = _run(device, user, password, "sh -c " + shlex.quote("K=" + shlex.quote(ssh_trust.public_key()) + "\n" + _INSTALL))
+    """device["login_user"]: cihaza özel kullanıcı (göç 076; süzgeç onunla bağlanır). root değilse anahtar sudo ile genel
+    kullanıcıya (root) yazılır: Ankamon'un işlemleri root ister; sınama genel kullanıcıyla yapılır."""
+    script = "K=" + shlex.quote(ssh_trust.public_key()) + "\n" + _INSTALL
+    remote, stdin = "sh -c " + shlex.quote(script), ""
+    if device.get("login_user") and device["login_user"] != user:
+        # sudo parolayı stdin'den okur (komut satırına yazılmaz); zaten root ise (uid 0) sudo gerekmez.
+        remote = ("sh -c " + shlex.quote(
+            f'if [ "$(id -un)" = {shlex.quote(user)} ]; then exec sh -c {shlex.quote(script)}; fi; '
+            f"exec sudo -S -p '' -u {shlex.quote(user)} -H sh -c {shlex.quote(script)}"))
+        stdin = (device.get("login_password") or "") + "\n"
+    res = _run(device, user, password, remote, stdin)
     if res["status"] != "ok":
+        if stdin and res["status"] == "failed":
+            res["output"] = f"«{device['login_user']}» ile girildi ama yönetici (sudo) yetkisi alınamadı: " + res["output"].splitlines()[-1]
         return res
-    test = _run(device, user, password, "true", extra={"ANKAMON_SSH_FORCE_KEY": "1"})
+    test = _run(device, user, password, "true", extra={"ANKAMON_SSH_FORCE_KEY": "1", "ANKAMON_SSH_GENERAL_USER": "1"})
     if test["status"] != "ok":
         return {**test, "status": "failed", "output": "Anahtar yazıldı ama anahtarla girilemedi: " + test["output"]}
     return {"status": "ok", "rc": 0, "output": "Anahtar kuruldu ve sınandı; cihaza artık yalnız anahtarla bağlanılır."}
 
 
+def login_of(conn, device_id: int) -> dict:
+    user = ssh_trust.login_user(conn, device_id)
+    return {"login_user": user, "login_password": ssh_trust.root_password(conn, device_id) if user else None}
+
+
 def store_install(conn, device_id: int, res: dict) -> None:
     if res["status"] == "ok":
         conn.execute(
-            """UPDATE device_ssh_trust SET auth = 'key', key_ok_at = now(), key_tried_at = now(), key_error = ''
+            """UPDATE device_ssh_trust SET auth = 'key', key_ok_at = now(), key_tried_at = now(), key_error = '',
+                      login_user = '', login_secret = NULL
                 WHERE device_id = %s AND auth <> 'none'""", (device_id,))
+        conn.execute("UPDATE netscan_state SET version = version + 1 WHERE id = 1")  # açık grid'ler hemen tazelensin
     else:
         conn.execute("UPDATE device_ssh_trust SET key_tried_at = now(), key_error = %s WHERE device_id = %s",
                      (res["output"][:300], device_id))
 
 
 def job_install(conn, device: dict, user: str, password: str) -> dict:
-    res = install_key(device, user, password)
+    res = install_key({**device, **login_of(conn, device["device_id"])}, user, password)
     store_install(conn, device["device_id"], res)
     ssh_trust.sync(conn)
     return res

@@ -195,7 +195,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           ["Yönetilebilir", ankamon.page.Devices.manageableText(device) + (ankamon.page.Devices.manageableNote(device)
             ? " — " + ankamon.page.Devices.manageableNote(device)
             : device.ssh_login_failing && device.ssh_auth === "password"
-              ? " — SSH portu açık ama root girişi reddediliyor (cihazın parolası farklı; Oturumlar ▸ Parola ayarla… ▸ Yönetici hesapları)" : "")],
+              ? " — SSH portu açık ama root girişi reddediliyor (cihazın parolası farklı; Uzak bağlantı sekmesinden bu cihaza özel bilgi girilebilir)" : "")],
           ["Son log", device.last_log_at ? F.dateTime(device.last_log_at * 1000) : "—"],
           ["Model", facts.product || "—"],
           ["İşlemci", facts.cpu_model || "—"],
@@ -211,6 +211,15 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         body.add(new qx.ui.basic.Label("Cihaz bilgileri").set({ font: "bold", marginTop: 6 }));
         body.add(this.__htmlTable(null, ["Alan", "Değer"], info, [170, "1*"], plain));
         page.add(new qx.ui.container.Scroll(body), { flex: 1 });
+        tabs.add(page);
+      }
+
+      // Uzak bağlantı (kullanıcı isteği 2026-12-01): yönetilebilirliği Hayır olan cihaza özel kullanıcı adı/parola; kayıtlı bilgi varsa
+      // da görünür (değiştirme/silme). Ankamon'un kendi satırında yok.
+      if (user.is_admin && !(asset && (asset.source === "self" || asset.host_iface)) &&
+          (device || (asset && asset.ip)) && (!ankamon.page.Devices.manageableYes(device) || device.ssh_own_password)) {
+        const page = this.__page("Uzak bağlantı");
+        page.add(new qx.ui.container.Scroll(new ankamon.ui.network.DeviceLoginPanel(device, asset, onSaved)), { flex: 1 });
         tabs.add(page);
       }
 

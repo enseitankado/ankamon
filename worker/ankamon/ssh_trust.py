@@ -30,7 +30,8 @@
 /run/ankamon/device-ssh/    sync() yazar, docker/rootfs/ankamon-sshpass.sh okur:
     <ip>.auth   "password" | "key"  (yoksa cihaz onaysız: bağlanılmaz)
     <ip>.hosts  sabitlenmiş kimlik (known_hosts, HostKeyAlias=ankamon-device)
-    <ip>        cihaza özel root parolası (varsa)
+    <ip>        cihaza özel parola (varsa)
+    <ip>.user   cihaza özel kullanıcı adı (varsa; göç 076)
 
 Modül paket içi içe aktarma YAPMAZ: webssh kancası (ayrı süreç) dosya yolundan yükler.
 """
@@ -92,15 +93,24 @@ def cred_key() -> str:
 
 
 def root_password(conn, device_id: int) -> str | None:
-    """Cihaza özel root parolası: önce Ankamon'un verdiği (şifreli), yoksa yöneticinin girdiği (device_credentials)."""
+    """Cihaza özel parola: önce Cihaz ayrıntıları ▸ Uzak bağlantı'da girilen (göç 076), sonra Ankamon'un verdiği (ikisi şifreli),
+    yoksa yöneticinin girdiği root parolası (device_credentials)."""
+    key = cred_key()
     row = conn.execute(
-        """SELECT CASE WHEN t.root_secret IS NOT NULL THEN pgp_sym_decrypt(t.root_secret, %s) END, c.root_password
+        """SELECT CASE WHEN t.login_secret IS NOT NULL THEN pgp_sym_decrypt(t.login_secret, %s) END AS login,
+                  CASE WHEN t.root_secret IS NOT NULL THEN pgp_sym_decrypt(t.root_secret, %s) END AS root, c.root_password
              FROM (SELECT %s::int AS id) d LEFT JOIN device_ssh_trust t ON t.device_id = d.id
-             LEFT JOIN device_credentials c ON c.device_id = d.id""", (cred_key(), device_id)).fetchone()
+             LEFT JOIN device_credentials c ON c.device_id = d.id""", (key, key, device_id)).fetchone()
     if row is None:
         return None
     vals = list(row.values()) if isinstance(row, dict) else list(row)
-    return vals[0] or vals[1]
+    return vals[0] or vals[1] or vals[2]
+
+
+def login_user(conn, device_id: int) -> str:
+    """Cihaza özel SSH kullanıcı adı (göç 076); yoksa boş (genel kullanıcı)."""
+    row = conn.execute("SELECT login_user AS u FROM device_ssh_trust WHERE device_id = %s", (device_id,)).fetchone()
+    return (row["u"] if isinstance(row, dict) else row[0]) if row else ""
 
 
 def parse_host_keys(text: str) -> list[str]:
@@ -151,7 +161,8 @@ def sync(conn) -> None:
     """Süzgecin okuduğu dosyalar (/run açılışta boş gelir, adresler değişir). Aynı IP'de iki kayıt varsa son görülen geçerli."""
     rows = conn.execute(
         """SELECT DISTINCT ON (b.ip) host(b.ip) AS ip, t.auth, t.host_keys,
-                  CASE WHEN t.auth = 'password' THEN c.root_password END AS root_password
+                  CASE WHEN t.auth = 'password' THEN c.root_password END AS root_password, t.login_user, t.device_id,
+                  (t.auth = 'password' AND t.login_secret IS NOT NULL) AS own_login
              FROM devices b JOIN device_ssh_trust t ON t.device_id = b.id
              LEFT JOIN device_credentials c ON c.device_id = b.id
             WHERE b.ip IS NOT NULL
@@ -161,11 +172,20 @@ def sync(conn) -> None:
     for r in rows:
         if r["auth"] == "none":
             continue
+        if r["own_login"]:
+            # Çözülemeyen gizli değer (anahtar yenilenmiş) yalnız bu cihazı kapatır: genel parola yanlış kullanıcıyla denenmesin.
+            try:
+                with conn.transaction():
+                    r = {**r, "root_password": root_password(conn, r["device_id"])}
+            except Exception:  # noqa: BLE001
+                continue
         wanted[r["ip"] + ".auth"] = r["auth"]
         if r["host_keys"]:
             wanted[r["ip"] + ".hosts"] = "".join(f"{HOST_ALIAS} {k}\n" for k in r["host_keys"])
         if r["root_password"]:
             wanted[r["ip"]] = r["root_password"]
+        if r["login_user"]:
+            wanted[r["ip"] + ".user"] = r["login_user"]
     for name in os.listdir(CRED_DIR):
         if name not in wanted and not name.endswith(".tmp"):
             os.unlink(os.path.join(CRED_DIR, name))

@@ -42,7 +42,7 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
   },
 
   construct() {
-    super(new qx.ui.layout.HBox().set({ alignX: "center", alignY: "middle" }));
+    super(new qx.ui.layout.Canvas());
     // Pencerelerin (WindowManager ~1e5), menülerin ve ipuçlarının üstünde.
     this.set({ backgroundColor: "app-background", zIndex: 30000000 });
 
@@ -64,7 +64,29 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
     card.add(this.__unlockButton);
     const logout = new qx.ui.form.Button("Çıkış yap (başka kullanıcıyla gir)");
     card.add(logout);
-    this.add(card);
+    // İstemci ekleme (kullanıcı isteği 2026-12-01; giriş ekranındakiyle aynı): ankamon parolası ister, oturum kilidini açmaz.
+    const enroll = new qx.ui.form.Button("İstemci ekle…").set({
+      toolTipText: "Yeni bir bilgisayarı Ankamon'a katmak için kurulum komutu verir (ankamon kullanıcısının parolası sorulur)"
+    });
+    enroll.addListener("execute", () => ankamon.ui.devices.EnrollLoginDialog.open(this.__desktop));
+    card.add(enroll);
+    const center = new qx.ui.container.Composite(new qx.ui.layout.HBox().set({ alignX: "center", alignY: "middle" }));
+    center.add(card);
+    this.add(center, { edge: 0 });
+    // Kilit ekranının pencereleri kendi masaüstünde: uygulamanın pencereleri katmanın altında kalır, klavye yalıtımı bozulmaz.
+    this.__desktop = new qx.ui.window.Desktop(new qx.ui.window.Manager());
+    this.__desktop.setZIndex(20);
+    const toggle = () => {
+      const open = this.openWindows().length > 0;
+      this.__desktop.setVisibility(open ? "visible" : "excluded");
+    };
+    this.__desktop.addListener("windowAdded", e => {
+      this.__desktop.show();
+      e.getData().addListener("changeVisibility", () => qx.event.Timer.once(toggle, this, 0));
+    });
+    this.__desktop.addListener("windowRemoved", () => qx.event.Timer.once(toggle, this, 0));
+    this.__desktop.exclude();
+    this.add(this.__desktop, { edge: 0 });
 
     this.__unlockButton.addListener("execute", this.__submit, this);
     this.__password.addListener("keypress", e => {
@@ -114,6 +136,18 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
     __unlockButton: null,
     __timer: null,
     __keyGuard: null,
+    __desktop: null,
+
+    /** Kilit ekranında açık pencereler (İstemci ekle). */
+    openWindows() {
+      return this.__desktop.getWindows().filter(w => !w.isDisposed() && w.isVisible());
+    },
+
+    /** ESC'nin kapatacağı pencerelerin sahibi (ui.WindowEscClose). */
+    getDesktop() {
+      return this.__desktop;
+    },
+
     __busy: false,
 
     /** @param info {Map} {username, full_name, reason, failures_left} — sunucunun kilit bilgisi */
@@ -142,6 +176,7 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
 
     /** Katmanı kaldırır (olay yayınlamaz). */
     dismiss() {
+      this.__desktop.getWindows().slice().forEach(w => w.close());
       this.__timer.stop();
       window.removeEventListener("keydown", this.__keyGuard, true);
       ankamon.io.Api.setClientLocked(false);
@@ -182,7 +217,7 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
       } finally {
         this.__busy = false;
         this.__unlockButton.setEnabled(true);
-        if (this.isVisible()) {
+        if (this.isVisible() && !this.openWindows().length) {
           this.__password.focus();
         }
       }

@@ -103,6 +103,11 @@ qx.Class.define("ankamon.ui.profile.IdleLock", {
       return !!(this.__screen && this.__screen.getLayoutParent());
     },
 
+    /** Kilitliyken pencerelerin sahibi kilit ekranıdır (ESC arkadaki pencereleri kapatmasın — ui.WindowEscClose); değilse null. */
+    windowRoot() {
+      return this.isLocked() ? this.__screen.getDesktop() : null;
+    },
+
     /** Kullanıcı menüsü ▸ Oturumu kilitle / boşta sayacı. @param reason {String} manual | idle */
     async lock(reason) {
       if (this.isLocked()) {

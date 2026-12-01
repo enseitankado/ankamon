@@ -85,6 +85,10 @@ return [
     ['POST',   '/api/ssh-trust/requests/{id}/reject',  [Api\SshTrustApi::class, 'reject'],  'admin'],
     ['POST',   '/api/ssh-trust/devices',  [Api\SshTrustApi::class, 'devices'],  'admin'],
     ['POST',   '/api/ssh-trust/devices/{id}/reveal', [Api\SshTrustApi::class, 'reveal'], 'admin'],
+    // Cihaza özel uzak kullanıcı adı/parola (Cihaz ayrıntıları) ve sahibin açık arayüzüne yeni istemci bildirimi (2026-12-01).
+    ['GET',    '/api/ssh-trust/devices/{id}/login', [Api\SshTrustApi::class, 'login'],    'admin'],
+    ['POST',   '/api/ssh-trust/login',    [Api\SshTrustApi::class, 'saveLogin'], 'admin'],
+    ['GET',    '/api/ssh-trust/feed',     [Api\SshTrustApi::class, 'feed'],     'admin'],
     ['POST',   '/api/enroll/done',        [Api\EnrollApi::class, 'done'],        'public'],
     ['GET',    '/api/devices/{id}',       [Api\DevicesApi::class, 'show'],       'devices'],
     ['PATCH',  '/api/devices/{id}',       [Api\DevicesApi::class, 'update'],     'devices.manage'],

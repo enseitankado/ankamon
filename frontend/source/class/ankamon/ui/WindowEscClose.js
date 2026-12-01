@@ -109,6 +109,7 @@ qx.Class.define("ankamon.ui.WindowEscClose", {
      * görünür pencere. @return {Boolean} kapatılacak pencere vardı
      */
     __closeTop(root) {
+      root = ankamon.ui.profile.IdleLock.windowRoot() || root; // kilit ekranında yalnız onun pencereleri
       const shown = w => w && !w.isDisposed() && w.isVisible();
       const active = root.getActiveWindow();
       const win = shown(active) ? active : root.getWindows().filter(shown)

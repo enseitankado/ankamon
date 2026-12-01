@@ -169,6 +169,7 @@ def _install_ssh_trust():
                 raise paramiko.AuthenticationException("Ankamon bileti geçersiz")
             access = (conn.execute("SELECT value FROM settings WHERE key = 'ssh_access'").fetchone() or {}).get("value") or {}
             own = trust.root_password(conn, row["id"]) if row["auth"] == "password" else None
+            user = trust.login_user(conn, row["id"]) or access.get("user") or "root"
         keys = HostKeys()
         for line in row["host_keys"]:
             entry = HostKeyEntry.from_line(f"{hostname} {line}")
@@ -180,7 +181,7 @@ def _install_ssh_trust():
             password, pkey = None, paramiko.Ed25519Key.from_private_key_file(trust.KEY)
         else:
             password, pkey = own or access.get("password") or "", None
-        return original(self, hostname, port, access.get("user") or "root", password, pkey, **kwargs)
+        return original(self, hostname, port, user, password, pkey, **kwargs)
 
     paramiko.SSHClient.connect = connect
 

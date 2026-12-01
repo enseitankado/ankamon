@@ -134,6 +134,7 @@ qx.Class.define("ankamon.Application", {
      */
     __showLogin(notice) {
       ankamon.ui.profile.IdleLock.stop();
+      ankamon.ui.network.JoinedClientNotices.stop();
       if (notice && notice.revoked) {
         this.__closeAllWindows();
       }

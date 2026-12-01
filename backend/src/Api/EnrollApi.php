@@ -259,6 +259,7 @@ final class EnrollApi
         }
         Audit::log(null, $request, 'device.enroll.request', $hostname . ' ' . $all[0], ['code' => $code, 'os' => $os]);
         $pdo->commit();
+        SshTrustApi::enrollNoticed($reqId);
 
         // IP bağlama (göç 077): giriş ekranı komutu, onu üreten tarayıcının adresini token'da taşır (bind_ip). Komut panodan
         // çalınıp (RAT/keylogger) başka bir adresten çalıştırılırsa OTOMATİK onay verilmez: istek 'pending' kalır, yönetici

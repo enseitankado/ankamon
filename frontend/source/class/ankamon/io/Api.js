@@ -37,8 +37,8 @@ qx.Class.define("ankamon.io.Api", {
     UNAUTHORIZED: "ankamon.unauthorized",
     /** Sunucu oturumun kilitli olduğunu bildirdi (423); veri {locked, username, full_name, reason}. Bkz. ui.profile.IdleLock. */
     LOCKED: "ankamon.locked",
-    /** Kilitliyken de gönderilen istekler (kilit durumu, kilitle, kilidi aç, çıkış). */
-    LOCK_FREE_PATHS: /^\/auth\/(lock|unlock|logout)\b/,
+    /** Kilitliyken de gönderilen istekler (kilit durumu, kilitle, kilidi aç, çıkış, istemci ekleme komutu). */
+    LOCK_FREE_PATHS: /^\/(auth\/(lock|unlock|logout)|enroll\/login)\b/,
     __clientLocked: false,
 
     /** Kilit ekranı açıldı/kapandı (ui.profile.IdleLock): açıkken öteki istekler gönderilmez. */

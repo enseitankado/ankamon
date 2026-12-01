@@ -121,7 +121,7 @@ def remember_root(conn, device: dict, secret: str, general: str) -> None:
             """INSERT INTO device_credentials (device_id, root_password) VALUES (%s, %s)
                ON CONFLICT (device_id) DO UPDATE SET root_password = EXCLUDED.root_password, updated_at = now()""",
             (device["device_id"], secret))
-    conn.execute("UPDATE device_ssh_trust SET root_secret = NULL, root_rotated_at = NULL WHERE device_id = %s", (device["device_id"],))
+    conn.execute("UPDATE device_ssh_trust SET root_secret = NULL, root_rotated_at = NULL, login_user = '', login_secret = NULL WHERE device_id = %s", (device["device_id"],))
     sync(conn)
 
 

@@ -123,7 +123,8 @@ def _lookup(device_id: int):
         trust = ssh_trust.ssh_options(conn, device_id)
         if trust is None:
             return device, ssh_user, None, None
-        return device, ssh_user, ssh_trust.root_password(conn, device_id) or password, trust
+        # sshfs süzgeçten geçmez: cihaza özel kullanıcı adı/parola (göç 076) burada uygulanır.
+        return device, ssh_trust.login_user(conn, device_id) or ssh_user, ssh_trust.root_password(conn, device_id) or password, trust
 
 
 async def _mount(device_id: int, username: str) -> tuple[bool, str]:

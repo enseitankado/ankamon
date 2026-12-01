@@ -1734,7 +1734,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       Pins.refreshLabels(user, actions.map(pinEntry).concat(extEntries.map(e => pinEntry({ extEntry: e }))));
 
       // İşletim sistemine göre (kullanıcı isteği 2026-11-12; platforms/README.md): üstte hedeflerin aile dağılımı; hazır
-      // işlemler desteklediği aileleri gösterir, seçili cihazların hiçbirinde betiği olmayan işlem seçilemez; serbest
+      // işlemler desteklediği aileleri gösterir, seçili cihazların hiçbirinde betiği olmayan işlem listelenmez; serbest
       // komutta seçimde bulunan her aile için ayrı kutu (Linux/macOS bash, Windows PowerShell) — her cihaza kendi
       // ailesinin komutu gider (worker runner _command_for).
       const P = ankamon.ui.devices.Platforms;
@@ -1749,7 +1749,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         maxListHeight: Math.max(240, Math.round(qx.bom.Viewport.getHeight() * 0.55))
       });
       const ROW_PADDING = [2, 6];
-      if (canCommand) {
+      if (canCommand && present.some(f => P.supports("Hazır / Serbest komut çalıştır", f))) {
         select.add(new qx.ui.form.ListItem("— Serbest komut —", null, null).set({ padding: ROW_PADDING }));
       }
       const categoryColor = {};
@@ -1770,22 +1770,21 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       // Seçim satırının metni: sabitse başında ★ (sabitleme değişince yeniden yazılır — bkz. pinBtn).
       const itemText = (category, title, model) => `${Pins.isPinned(user, pinEntry(model).key) ? "★ " : ""}${category} — ${title}  [${famText(model.extEntry || model)}]`;
       const addItem = (category, title, model) => {
-        const usable = present.filter(f => ((model.extEntry || model).platforms || ["linux"]).includes(f));
+        // Hedeflerin hiçbirinin desteklemediği komut listede görünmez (kullanıcı isteği 2026-12-01).
+        if (!present.some(f => ((model.extEntry || model).platforms || ["linux"]).includes(f))) {
+          return;
+        }
         const item = new qx.ui.form.ListItem(itemText(category, title, model), null, model).set({ padding: ROW_PADDING });
         item.setUserData("ankamon.itemText", () => itemText(category, title, model));
         item.setUserData("ankamon.color", colorOf(category));
         // Renk etikete verilir: temalar (ör. Fluent) etiketin rengini kendisi atar, ListItem'ınki geçmez.
         item.getChildControl("label").setTextColor(colorOf(category));
-        if (!usable.length) {
-          // Açık renk verildiğinden temanın soluk "devre dışı" rengi geçmez: saydamlıkla soluklaştırılır.
-          item.set({ enabled: false, opacity: 0.5, toolTipText: `Seçili cihazların sisteminde (${present.map(f => P.label(f)).join(", ")}) bu işlemin uygulaması yok.` });
-        }
         select.add(item);
       };
       actions.forEach(a => addItem(a.category, a.title, a));
       extEntries.forEach(e => addItem(e.category || "Eklenti", e.label, { extEntry: e }));
       if (!select.getChildren().length) {
-        ankamon.ui.Dialog.alert("Çalıştırabileceğiniz hazır işlem ya da komut izniniz yok.");
+        ankamon.ui.Dialog.alert(`Seçili cihazlarda (${qx.bom.String.escape(P.summary(devices))}) çalıştırabileceğiniz komut yok.`);
         win.close();
         return;
       }

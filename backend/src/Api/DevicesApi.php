@@ -111,7 +111,7 @@ final class DevicesApi
         -- Bağlanma yöntemi (Yönetilebilir sütununun parantezi, kullanıcı isteği 2026-12-01): none / password / key; parola ise
         -- cihaza özel mi; cihaz kayıtlı olandan farklı SSH kimliği gösteriyor mu.
         COALESCE((SELECT t.auth FROM device_ssh_trust t WHERE t.device_id = b.id), 'none') AS ssh_auth,
-        (EXISTS (SELECT 1 FROM device_ssh_trust t WHERE t.device_id = b.id AND t.root_secret IS NOT NULL)
+        (EXISTS (SELECT 1 FROM device_ssh_trust t WHERE t.device_id = b.id AND (t.root_secret IS NOT NULL OR t.login_secret IS NOT NULL))
          OR EXISTS (SELECT 1 FROM device_credentials c WHERE c.device_id = b.id AND c.root_password <> '')) AS ssh_own_password,
         EXISTS (SELECT 1 FROM device_ssh_trust t WHERE t.device_id = b.id AND cardinality(t.pending_host_keys) > 0) AS ssh_identity_changed,
         -- Varlık türü «Akıllı tahta» mı (grup listesinde Tahta sınıfı sütunu buna göre görünür; kullanıcı isteği 2026-12-01).

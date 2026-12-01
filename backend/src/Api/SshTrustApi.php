@@ -170,6 +170,7 @@ final class SshTrustApi
         Audit::log($user, $request, 'device.ssh.approve', $r['hostname'] . ' ' . $r['mac1'],
             ['device_id' => $id, 'auth' => $auth, 'by' => $decidedBy]);
         $pdo->commit();
+        self::showAsset((string) $r['ip_text'], self::textArray((string) $r['macs']), (string) $r['hostname']);
         return $id;
     }
 
@@ -180,6 +181,7 @@ final class SshTrustApi
             [$user['username'], $request->arg('id')]
         );
         Audit::log($user, $request, 'device.ssh.reject', (string) $request->arg('id'));
+        self::listChanged();
         return ['ok' => true];
     }
 
@@ -200,6 +202,7 @@ final class SshTrustApi
         $where = $op === 'accept_identity' ? ' AND cardinality(pending_host_keys) > 0' : '';
         $n = Db::exec("UPDATE device_ssh_trust SET $sql WHERE device_id = ANY(?::int[])$where", [$user['username'], $ids]);
         Audit::log($user, $request, 'device.ssh.' . $op, $ids);
+        self::listChanged();
         return ['count' => $n];
     }
 
@@ -216,6 +219,159 @@ final class SshTrustApi
         ) ?? throw ApiError::notFound();
         Audit::log($user, $request, 'device.ssh.reveal', (string) $request->arg('id'));
         return ['password' => $password];
+    }
+
+    /** GET …/devices/{id}/login — cihaza özel uzak kullanıcı adı ve bağlantının son durumu (parola dönmez). */
+    public function login(Request $request, array $user): array
+    {
+        return Db::one(
+            "SELECT b.id, COALESCE(t.auth, 'none') AS auth, COALESCE(t.login_user, '') AS \"user\", (t.login_secret IS NOT NULL) AS password_set,
+                    COALESCE(t.key_error, '') AS key_error, extract(epoch FROM t.key_tried_at)::bigint AS key_tried_at,
+                    cardinality(COALESCE(t.host_keys, '{}')) > 0 AS identity_known,
+                    cardinality(COALESCE(t.pending_host_keys, '{}')) > 0 AS identity_changed, b.ssh_ok,
+                    COALESCE(b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes'
+                             AND (t.approved_at IS NULL OR b.session_checked_at > t.approved_at), false) AS connected
+               FROM devices b LEFT JOIN device_ssh_trust t ON t.device_id = b.id WHERE b.id = ?",
+            [$request->arg('id')]
+        ) ?? throw ApiError::notFound();
+    }
+
+    /**
+     * POST /api/ssh-trust/login {device_id | asset_id, user, password} ya da {device_id, clear: true}: cihaza özel uzak kullanıcı
+     * adı ve parola (kullanıcı isteği 2026-12-01; Cihaz ayrıntıları ▸ Uzak bağlantı). Girmek cihazı onaylar (auth = password):
+     * parola yalnız sabitlenmiş kimliğe gider; Linux'ta Ankamon bu hesapla anahtarını kurup anahtara geçer (worker
+     * tasks/ssh_trust_upkeep). Cihaz kaydı olmayan varlıkta (asset_id) kayıt açılır. Kimliği değişmiş cihazda kimlik kabulü
+     * ayrı adımdır (SSH güveni) — burada kendiliğinden kabul edilmez.
+     */
+    public function saveLogin(Request $request, array $user): array
+    {
+        $id = (int) $request->input('device_id', 0);
+        if ($request->input('clear')) {
+            // Genel parola izinsiz denenmesin: parolayla bağlanılan cihaz onaysıza döner (yönetici SSH güveni'nden yeniden izin verir).
+            $n = Db::exec("UPDATE device_ssh_trust SET login_user = '', login_secret = NULL,
+                           auth = CASE WHEN auth = 'password' THEN 'none' ELSE auth END WHERE device_id = ? AND login_secret IS NOT NULL", [$id]);
+            Audit::log($user, $request, 'device.ssh.login.clear', (string) $id);
+            self::listChanged();
+            return ['id' => $id, 'count' => $n];
+        }
+        $name = trim((string) $request->input('user', ''));
+        $password = (string) $request->input('password', '');
+        if (!preg_match('/^[\p{L}\p{N}_][\p{L}\p{N}_.@\\\\-]{0,63}$/u', $name)) {
+            throw ApiError::badRequest('Kullanıcı adı geçersiz (harf, rakam, . _ - @ \\ olabilir; boşluk olamaz).');
+        }
+        if ($password === '' || strlen($password) > 200 || preg_match('/[\x00-\x1f\x7f]/', $password)) {
+            throw ApiError::badRequest('Parola gerekli (en çok 200 karakter, tek satır).');
+        }
+        $key = trim((string) @file_get_contents(self::DIR . '/cred.key'));
+        if ($key === '') {
+            throw ApiError::badRequest('Şifreleme anahtarı okunamadı; birkaç saniye sonra yeniden deneyin.');
+        }
+        $pdo = Db::pdo();
+        $pdo->beginTransaction();
+        try {
+            if ($id <= 0) {
+                $a = Db::one('SELECT d.*, host(d.ip) AS ip_text FROM net_devices d WHERE d.id = ? FOR UPDATE', [(int) $request->input('asset_id', 0)])
+                    ?? throw ApiError::notFound();
+                if (empty($a['ip_text'])) {
+                    throw ApiError::badRequest('Bu varlığın IP adresi bilinmiyor; önce ağda görülmeli.');
+                }
+                $id = (int) (Db::value('SELECT id FROM devices WHERE mac = ?::macaddr OR wifi_mac = ?::macaddr ORDER BY id LIMIT 1', [$a['mac'], $a['mac']])
+                    ?? Db::value('INSERT INTO devices (label, hostname, mac, ip, source) VALUES (?, ?, ?::macaddr, ?::inet, ?) RETURNING id',
+                        [$a['label'] ?: ($a['hostname'] ?: $a['ip_text']), $a['hostname'] ?: null, $a['mac'], $a['ip_text'], 'manual']));
+            }
+            Db::value('SELECT 1 FROM devices WHERE id = ?', [$id]) ?? throw ApiError::notFound();
+            Db::exec(
+                "INSERT INTO device_ssh_trust (device_id, auth, login_user, login_secret, approved_by, approved_at, first_approved_at, hostkey_renew_due)
+                 VALUES (?, 'password', ?, pgp_sym_encrypt(?, ?), ?, now(), now(), true)
+                 ON CONFLICT (device_id) DO UPDATE SET auth = 'password', login_user = EXCLUDED.login_user, login_secret = EXCLUDED.login_secret,
+                   approved_by = EXCLUDED.approved_by, approved_at = now(), key_tried_at = NULL, key_error = '', scanned_at = NULL,
+                   hostkey_renew_due = device_ssh_trust.hostkey_renew_due OR device_ssh_trust.first_approved_at IS NULL,
+                   first_approved_at = COALESCE(device_ssh_trust.first_approved_at, now())",
+                [$id, $name, $password, $key, $user['username']]
+            );
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            $pdo->rollBack();
+            throw $e;
+        }
+        Audit::log($user, $request, 'device.ssh.login', (string) $id, ['user' => $name]);
+        self::listChanged();
+        return ['id' => $id];
+    }
+
+    /**
+     * GET /api/ssh-trust/feed?after=<unix> — o andan beri katılan istemciler (kullanıcı isteği 2026-12-01: sahibin açık arayüzünde
+     * sağ altta biriken bildirim): pending = katılım komutunu çalıştırdı, onay bekliyor; added = ilk kez onaylandı. after yoksa
+     * yalnız sunucu saati. Son 10 sn yinelenir (geç kapanan işlem kaçmasın); arayüz key ile eler.
+     */
+    public function feed(Request $request, array $user): array
+    {
+        $now = (float) Db::value('SELECT extract(epoch FROM clock_timestamp())');
+        $after = (float) ($request->query('after') ?? 0);
+        if ($after <= 0) {
+            return ['now' => $now, 'events' => []];
+        }
+        return ['now' => $now, 'events' => Db::all(
+            "SELECT 'pending:' || r.id AS key, 'pending' AS kind, r.id AS request_id, NULL::int AS device_id, r.hostname AS name, host(r.ip) AS ip,
+                    r.macs[1] AS mac, r.os, '' AS approved_by, extract(epoch FROM r.created_at)::bigint AS at
+               FROM device_enroll_requests r
+              WHERE r.status = 'pending' AND r.source = 'enroll' AND r.created_at > to_timestamp(?::float8 - 10)
+             UNION ALL
+             SELECT 'added:' || b.id || ':' || extract(epoch FROM t.first_approved_at)::bigint, 'added', NULL, b.id,
+                    COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip), ''), host(b.ip), COALESCE(b.mac, b.wifi_mac)::text,
+                    COALESCE((SELECT q.os FROM device_enroll_requests q WHERE q.device_id = b.id ORDER BY q.id DESC LIMIT 1), ''),
+                    t.approved_by, extract(epoch FROM t.first_approved_at)::bigint
+               FROM device_ssh_trust t JOIN devices b ON b.id = t.device_id
+              WHERE t.first_approved_at > to_timestamp(?::float8 - 10) AND t.auth <> 'none'
+              ORDER BY at LIMIT 100",
+            [$after, $after]
+        )];
+    }
+
+    /** Katılım bildirimi geldi (EnrollApi::done): istemci Varlıklar'da hemen görünür, açık grid'ler tazelenir. */
+    public static function enrollNoticed(int $requestId): void
+    {
+        $r = Db::one('SELECT host(ip) AS ip, macs, hostname FROM device_enroll_requests WHERE id = ?', [$requestId]);
+        if ($r) {
+            self::showAsset((string) $r['ip'], self::textArray((string) $r['macs']), (string) $r['hostname']);
+        }
+    }
+
+    /** "{a,b}" → ['a', 'b'] (MAC dizisi: tırnaksız). */
+    private static function textArray(string $pg): array
+    {
+        return array_values(array_filter(explode(',', trim($pg, '{}'))));
+    }
+
+    /**
+     * İstemcinin MAC'lerinden hiçbiri varlık olarak kayıtlı değilse satırını açar (ağ taraması beklenmez); liste sürümü artar.
+     * Sanal kartlar yüzünden MAC'lerin ilki ağdaki kart olmayabilir: sunucunun ARP tablosunda o IP'nin MAC'i tercih edilir.
+     */
+    private static function showAsset(string $ip, array $macs, string $hostname): void
+    {
+        if ($ip !== '' && $macs && !Db::value('SELECT 1 FROM net_devices WHERE mac::text = ANY(?::text[])', [self::pgArray($macs)])) {
+            $mac = $macs[0];
+            foreach (@file('/proc/net/arp') ?: [] as $line) {
+                $f = preg_split('/\s+/', trim($line)) ?: [];
+                if (($f[0] ?? '') === $ip && in_array(strtolower($f[3] ?? ''), $macs, true)) {
+                    $mac = strtolower($f[3]);
+                }
+            }
+            Db::exec(
+                "INSERT INTO net_devices (network_id, mac, ip, hostname, source, online, first_seen_at, last_seen_at, state_changed_at)
+                 SELECT n.id, ?::macaddr, ?::inet, ?, 'scan', true, now(), now(), now() FROM net_networks n WHERE ?::inet << n.cidr
+                  ORDER BY masklen(n.cidr) DESC LIMIT 1 ON CONFLICT (mac) DO NOTHING",
+                [$mac, $ip, $hostname, $ip]
+            );
+            Db::exec("SELECT pg_notify('ankamon_netscan', 'sweep')");  // üretici, tür ve öteki bilgiler taramayla dolar
+        }
+        self::listChanged();
+    }
+
+    /** Varlıklar sayfaları sürüm değişince listeyi hemen yeniden okur (NetworkApi::state). */
+    private static function listChanged(): void
+    {
+        Db::exec('UPDATE netscan_state SET version = version + 1 WHERE id = 1');
     }
 
     /** ssh-keygen -l ile aynı yazım; ed25519 varsa o, yoksa ilk anahtar. */

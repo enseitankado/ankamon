@@ -33,7 +33,7 @@
  * işletim sistemine göre komutu gider (Linux/macOS bash, Windows PowerShell).
  *
  * Terminalden uygulanamayanlar menüde soluk: cihaza araç kopyalayan işlemler ("tools" — Komut çalıştır ile görev
- * olarak çalışır) ve seçili cihazların sisteminde uygulaması olmayanlar. Kendi arayüzü olan hazır komut ("ui", ör.
+ * olarak çalışır). Terminaldeki cihazların sisteminde uygulaması olmayanlar hiç listelenmez (kullanıcı isteği 2026-12-01). Kendi arayüzü olan hazır komut ("ui", ör.
  * Disk editörü) terminale yazılmaz, tek cihazlı terminalde o pencereyi açar.
  *
  * Gönderim: webssh sayfası pencere düzeyinde "wssh" nesnesi bırakır (bkz. docker/rootfs/multishell/index.html);
@@ -77,19 +77,20 @@ qx.Class.define("ankamon.ui.ssh.TerminalActions", {
       const present = [...new Set(devices.map(d => P.familyOf(d)))];
       const groups = new Map();
       actions.forEach(a => {
+        const families = a.platforms || ["linux"];
+        if (!present.some(f => families.includes(f))) {
+          return;
+        }
         if (!groups.has(a.category)) {
           groups.set(a.category, new qx.ui.menu.Menu());
           menu.add(new qx.ui.menu.Button(a.category, null, null, groups.get(a.category)));
         }
         const item = new qx.ui.menu.Button(a.title + (a.params.length || a.ui ? "…" : ""));
-        const families = a.platforms || ["linux"];
         let why = null;
         if (a.ui) {
           why = devices.length !== 1 ? "Tek cihazda çalışır — bu cihazın tekli terminalinden ya da Komut çalıştır'dan açın." : null;
         } else if (a.tools && a.tools.length) {
           why = "Cihaza araç kopyaladığı için terminalden uygulanamaz — Komut çalıştır ile görev olarak çalıştırın.";
-        } else if (!present.some(f => families.includes(f))) {
-          why = `Terminaldeki cihazların sisteminde (${present.map(f => P.label(f)).join(", ")}) uygulaması yok.`;
         }
         item.set({ enabled: !why, toolTipText: why || a.description || null });
         item.addListener("execute", () => this.__pick(a, devices, frame));

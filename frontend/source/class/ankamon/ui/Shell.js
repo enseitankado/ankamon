@@ -137,6 +137,8 @@ qx.Class.define("ankamon.ui.Shell", {
     } else {
       qx.event.Timer.once(() => this.__syncAssetGroups([]), this, 0);
     }
+    // Yeni katılan istemciler: sahibin ekranında sağ altta biriken bildirimler (kullanıcı isteği 2026-12-01).
+    ankamon.ui.network.JoinedClientNotices.start(user);
     // Sekmeli sayfa sekmesini kendisi değiştirince (ör. Disk kullanımı ▸ Özet'te dilime tıklama) ağaçtaki
     // vurgu da o sekmenin yaprağına geçer.
     qx.event.message.Bus.subscribe(ankamon.page.Base.TAB_CHANGED, msg => {

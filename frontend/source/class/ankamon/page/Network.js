@@ -199,7 +199,7 @@ qx.Class.define("ankamon.page.Network", {
             "Onay, Ankamon'un bu bilgisayarı uzaktan güvenle yönetebilmesi (SSH) için gerekir. Onaylamak üzere bu satırı " +
             "seçip üstteki araç çubuğundan «İstemcileri onayla» düğmesine tıklamanız yeterlidir.";
         }
-        return managed ? ankamon.page.Devices.manageableNote(managed) : null;
+        return this.__managed ? ankamon.page.Devices.manageableCellHint(managed) : null;
       },
       sound: row => {
         const b = deviceRow(row) && this.__devices && this.__managedFor(this.__devices.get(row[0]));
@@ -286,6 +286,8 @@ qx.Class.define("ankamon.page.Network", {
     this.__timer = new qx.event.Timer(ankamon.page.Network.STATE_MS);
     this.__timer.addListener("interval", this.__pollState, this);
     this.__timer.start();
+    // İstemci katıldı/onaylandı: yoklama beklenmeden tazelenir (kullanıcı isteği 2026-12-01).
+    qx.event.message.Bus.subscribe(ankamon.ui.network.JoinedClientNotices.CHANGED, this.__onClientsChanged, this);
     this.__updateActionState();
   },
 
@@ -340,6 +342,7 @@ qx.Class.define("ankamon.page.Network", {
   },
 
   destruct() {
+    qx.event.message.Bus.unsubscribe(ankamon.ui.network.JoinedClientNotices.CHANGED, this.__onClientsChanged, this);
     if (this.__timer) {
       this.__timer.stop();
       this.__timer.dispose();
@@ -347,6 +350,12 @@ qx.Class.define("ankamon.page.Network", {
   },
 
   members: {
+    __onClientsChanged() {
+      if (this.isSeeable()) {
+        this.refresh();
+      }
+    },
+
     __model: null,
     __table: null,
     __columns: null,

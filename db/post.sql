@@ -16,6 +16,9 @@ GRANT CONNECT ON DATABASE ankamon TO ankamon_ro;
 GRANT USAGE ON SCHEMA public TO ankamon_ro;
 GRANT SELECT ON logs, metrics, metrics_tag, metrics_5m, metrics_1h,
                 v_metrics, v_metrics_5m, v_metrics_1h, v_devices TO ankamon_ro;
+-- v_devices çağıranın yetkisiyle çalışır (göç 063 security_invoker): alttaki tabloda yalnız görünümün sütunları okunur. Bu yetki
+-- yokken Grafana panoları boş kalıyordu (kullanıcı bildirimi 2026-12-01).
+GRANT SELECT (id, label, hostname, ip, mac, location, online, exporter_ok, last_seen_at) ON devices TO ankamon_ro;
 
 -- Saklama süreleri: ham veri → 5 dk özet → saatlik özet; loglar.
 SELECT remove_retention_policy('metrics', if_exists => TRUE);
