@@ -357,7 +357,7 @@
           "format": "time_series",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "SELECT time, device AS metric, sum(r) AS value\nFROM (SELECT $__timeGroup(time, '5m') AS time, device, device, avg(rate) AS r\n      FROM (SELECT m.time, b.name AS device, m.device,\n             (m.value - lag(m.value) OVER w) / NULLIF(extract(epoch FROM m.time - lag(m.time) OVER w), 0) AS rate\n      FROM v_metrics m JOIN v_devices b ON b.id = m.device_id AND b.online\n      WHERE $__timeFilter(m.time) AND m.name = 'node_network_receive_bytes_total' AND m.device <> 'lo'\n      WINDOW w AS (PARTITION BY m.device_id, m.device ORDER BY m.time)) s\n      WHERE rate >= 0 GROUP BY 1, 2, 3) t\nGROUP BY 1, 2 ORDER BY 1"
+          "rawSql": "SELECT time, cihaz AS metric, sum(r) AS value\nFROM (SELECT $__timeGroup(time, '5m') AS time, cihaz, device, avg(rate) AS r\n      FROM (SELECT m.time, b.name AS cihaz, m.device,\n             (m.value - lag(m.value) OVER w) / NULLIF(extract(epoch FROM m.time - lag(m.time) OVER w), 0) AS rate\n      FROM v_metrics m JOIN v_devices b ON b.id = m.device_id AND b.online\n      WHERE $__timeFilter(m.time) AND m.name = 'node_network_receive_bytes_total' AND m.device <> 'lo'\n      WINDOW w AS (PARTITION BY m.device_id, m.device ORDER BY m.time)) s\n      WHERE rate >= 0 GROUP BY 1, 2, 3) t\nGROUP BY 1, 2 ORDER BY 1"
         }
       ]
     },
@@ -414,7 +414,7 @@
           "format": "time_series",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "SELECT time, device AS metric, sum(r) AS value\nFROM (SELECT $__timeGroup(time, '5m') AS time, device, device, avg(rate) AS r\n      FROM (SELECT m.time, b.name AS device, m.device,\n             (m.value - lag(m.value) OVER w) / NULLIF(extract(epoch FROM m.time - lag(m.time) OVER w), 0) AS rate\n      FROM v_metrics m JOIN v_devices b ON b.id = m.device_id AND b.online\n      WHERE $__timeFilter(m.time) AND m.name = 'node_network_transmit_bytes_total' AND m.device <> 'lo'\n      WINDOW w AS (PARTITION BY m.device_id, m.device ORDER BY m.time)) s\n      WHERE rate >= 0 GROUP BY 1, 2, 3) t\nGROUP BY 1, 2 ORDER BY 1"
+          "rawSql": "SELECT time, cihaz AS metric, sum(r) AS value\nFROM (SELECT $__timeGroup(time, '5m') AS time, cihaz, device, avg(rate) AS r\n      FROM (SELECT m.time, b.name AS cihaz, m.device,\n             (m.value - lag(m.value) OVER w) / NULLIF(extract(epoch FROM m.time - lag(m.time) OVER w), 0) AS rate\n      FROM v_metrics m JOIN v_devices b ON b.id = m.device_id AND b.online\n      WHERE $__timeFilter(m.time) AND m.name = 'node_network_transmit_bytes_total' AND m.device <> 'lo'\n      WINDOW w AS (PARTITION BY m.device_id, m.device ORDER BY m.time)) s\n      WHERE rate >= 0 GROUP BY 1, 2, 3) t\nGROUP BY 1, 2 ORDER BY 1"
         }
       ]
     }
