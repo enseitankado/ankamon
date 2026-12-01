@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Ankamon — ETAP akıllı tahtaları için merkezi log, izleme ve yönetim sunucusu
+ * Ankamon — Ağ Varlıkları İzleme ve Yönetim Merkezi
  * Copyright (C) 2026 Özgür Koca <ozgurkoca@gmail.com>
  * https://github.com/enseitankado/ankamon
  *
@@ -360,6 +360,15 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       }
       this.__scroller.style.top = (parseFloat(this.__timeline.dom.leftContainer.style.top) || 0) + "px";
       this.__scroller.style.height = view + "px";
+      // Firefox ::-webkit-scrollbar tanımaz, çubuğu kendi genişliğinde (12 px) çizer: kutu o genişliğe indirilip yatayda
+      // SCROLLBAR_PX'e ölçeklenir. Chromium'da genişlik CSS'ten geldiğinden oran 1'dir; kaplama çubukta (0 px) ölçek yok.
+      const want = ankamon.ui.sessions.Timeline.SCROLLBAR_PX;
+      const own = this.__scroller.offsetWidth - this.__scroller.clientWidth;
+      if (own > 0 && own < want) {
+        Object.assign(this.__scroller.style, {
+          width: own + "px", transformOrigin: "right", transform: `scaleX(${want / own})`
+        });
+      }
       // Kaydırılabilir mesafe vis'inkiyle aynı (scrollTopMin): çubuğun sonu son satırın sonudur.
       this.__spacer.style.height = (view - props.scrollTopMin) + "px";
       if (Math.abs(this.__scroller.scrollTop + props.scrollTop) >= 1) {

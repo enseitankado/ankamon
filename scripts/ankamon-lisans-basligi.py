@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Ankamon — ETAP akıllı tahtaları için merkezi log, izleme ve yönetim sunucusu
+# Ankamon — Ağ Varlıkları İzleme ve Yönetim Merkezi
 # Copyright (C) 2026 Özgür Koca <ozgurkoca@gmail.com>
 # https://github.com/enseitankado/ankamon
 #
@@ -49,7 +49,7 @@ import tomllib
 
 # Eklenti depoları (ext/<ad>) aynı aracı kendi proje satırı ve adresiyle kullanır (ortam değişkenleri).
 ANKAMON_PROJE_SATIRI = os.environ.get(
-    "ANKAMON_PROJE_SATIRI", "Ankamon — ETAP akıllı tahtaları için merkezi log, izleme ve yönetim sunucusu")
+    "ANKAMON_PROJE_SATIRI", "Ankamon — Ağ Varlıkları İzleme ve Yönetim Merkezi")
 ANKAMON_TELIF_SAHIBI = "Özgür Koca <ozgurkoca@gmail.com>"
 ANKAMON_DEPO_URL = os.environ.get("ANKAMON_DEPO_URL", "https://github.com/enseitankado/ankamon")
 ANKAMON_SPDX = "AGPL-3.0-or-later"

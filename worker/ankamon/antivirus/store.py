@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Ankamon — ETAP akıllı tahtaları için merkezi log, izleme ve yönetim sunucusu
+# Ankamon — Ağ Varlıkları İzleme ve Yönetim Merkezi
 # Copyright (C) 2026 Özgür Koca <ozgurkoca@gmail.com>
 # https://github.com/enseitankado/ankamon
 #
