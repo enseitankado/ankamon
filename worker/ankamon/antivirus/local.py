@@ -32,7 +32,7 @@ Cihazda: /opt/ankamon-av/<sürüm>/ (motor; Pardus'un clamav paketiyle çakışm
 İkisi de ankamonav.slice'ta: CPU/IO kademesi orada uygulanır ve çalışırken değişir. Cihaz yeniden başlarsa birimler
 kaybolur; Ankamon cihazı yeniden görünce taramayı aynı listeden ve aynı imza sürümüyle sürdürür.
 
-Betiklerdeki silmeler bilerek sabit mutlak yollarladır (değişken boş kalsa da başka yeri silemez).
+Önce ajan, sonra motor durdurulur (ajan elindeki dosyayı motorsuz kalıp okunamadı saymasın). Betiklerdeki silmeler bilerek sabit mutlak yollarladır (değişken boş kalsa da başka yeri silemez).
 """
 
 from __future__ import annotations
@@ -145,7 +145,7 @@ _PREPARE = r'''umask 077
 mkdir -p /var/lib/ankamon-av/scan
 chmod 755 /var/lib/ankamon-av
 if [ "$(cat /var/lib/ankamon-av/scan/id 2>/dev/null)" != "$1" ]; then
-  systemctl stop ankamon-av-scan ankamon-av-engine 2>/dev/null
+  systemctl stop ankamon-av-scan 2>/dev/null; systemctl stop ankamon-av-engine 2>/dev/null
   rm -rf /var/lib/ankamon-av/scan
   mkdir -p /var/lib/ankamon-av/scan
   printf %s "$1" > /var/lib/ankamon-av/scan/id
@@ -184,7 +184,8 @@ json.dump(cfg, open(d + "/config.json", "w"))
 
 _START = r'''set -e
 v=$1
-systemctl stop ankamon-av-scan ankamon-av-engine 2>/dev/null || true
+systemctl stop ankamon-av-scan 2>/dev/null || true
+systemctl stop ankamon-av-engine 2>/dev/null || true
 systemctl reset-failed ankamon-av-scan ankamon-av-engine 2>/dev/null || true
 umask 077
 printf %s "$5" | python3 -I -
@@ -304,7 +305,7 @@ def control(access, scan: dict, level: int, stop: str = "", effective: int | Non
 
 
 _FINISH = r'''[ "$(cat /var/lib/ankamon-av/scan/id 2>/dev/null)" = "$1" ] || exit 0
-systemctl stop ankamon-av-scan ankamon-av-engine 2>/dev/null
+systemctl stop ankamon-av-scan 2>/dev/null; systemctl stop ankamon-av-engine 2>/dev/null
 rm -rf /var/lib/ankamon-av/scan /var/lib/ankamon-av/engine
 exit 0'''
 
@@ -319,10 +320,10 @@ def finish(conn, access, scan: dict, ok: bool) -> None:
 
 def stop(access, scan: dict) -> None:
     remote.run(access, scan["ip"], r'''[ "$(cat /var/lib/ankamon-av/scan/id 2>/dev/null)" = "$1" ] || exit 0
-systemctl stop ankamon-av-scan ankamon-av-engine 2>/dev/null; exit 0''', str(scan["id"]), timeout=90)
+systemctl stop ankamon-av-scan 2>/dev/null; systemctl stop ankamon-av-engine 2>/dev/null; exit 0''', str(scan["id"]), timeout=90)
 
 
-_UNINSTALL = r'''systemctl stop ankamon-av-scan ankamon-av-engine 2>/dev/null
+_UNINSTALL = r'''systemctl stop ankamon-av-scan 2>/dev/null; systemctl stop ankamon-av-engine 2>/dev/null
 rm -rf /opt/ankamon-av /var/lib/ankamon-av/db /var/lib/ankamon-av/scan /var/lib/ankamon-av/engine
 rmdir /var/lib/ankamon-av/quarantine /var/lib/ankamon-av 2>/dev/null
 [ -d /var/lib/ankamon-av/quarantine ] && echo karantina

@@ -207,6 +207,25 @@ class LocalScanTest(unittest.TestCase):
         s2.run()
         self.assertEqual((s2.state["finished"], s2.state["done"], len(self.clamd.seen)), ("done", 20, 20))
 
+    def test_durdurulurken_motor_kapanirsa_hata_sayilmaz(self):
+        for i in range(10):
+            self.put(f"d{i}", b"veri %d" % i)
+        self.config(levels={str(i): [1, 1] for i in range(1, 6)})
+        s = agent.LocalScan(self.dir)
+        real = s.one
+
+        def one(item):
+            if len(self.clamd.seen) >= 4:
+                s.stop = "pause"
+                return "crash", "", 0, None, 0.0
+            return real(item)
+        s.one = one
+        s.run()
+        self.assertEqual((s.phase, s.state["error"], s.state["done"]), ("duraklatıldı", 0, 4))
+        s2 = agent.LocalScan(self.dir)
+        s2.run()
+        self.assertEqual((s2.state["finished"], s2.state["done"], s2.state["error"], len(self.clamd.seen)), ("done", 10, 0, 10))
+
     def test_iptal(self):
         self.put("a", b"x")
         self.config()

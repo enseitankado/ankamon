@@ -254,6 +254,10 @@ class EngineGone(Exception):
     pass
 
 
+class StopRequested(Exception):
+    """Durdurma sırasında motor da kapandı: eldeki dosyalar okunamadı sayılmaz, sürdürülünce yeniden taranır."""
+
+
 def clamd_fd(fd):
     """Dosya tanıtıcısını clamd'ye verir; yanıt metni."""
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -461,9 +465,9 @@ class LocalScan:
             self.hashes.flush()
             write_atomic(self.state_path, json.dumps(self.state))
 
-    def read_control(self):
+    def read_control(self, force=False):
         now = time.monotonic()
-        if now - self.last_control < 2:
+        if not force and now - self.last_control < 2:
             return
         self.last_control = now
         try:
@@ -561,12 +565,20 @@ class LocalScan:
     def retry(self, item):
         """Motor durduysa (bozuk/zararlı dosya): yeniden açılması beklenir, dosya tek başına bir kez daha denenir; yine
         durdurursa okunamadı sayılır — tarama aynı dosyada takılıp kalmaz."""
+        for _attempt in (1, 2):
+            self.read_control(True)
+            if self.stop:
+                raise StopRequested
+            self.wait_engine()
+            if self.stop:
+                raise StopRequested
+            self.phase = "taranıyor"
+            res = self.one(item)
+            if res[0] != "crash":
+                return res
         self.wait_engine()
-        self.phase = "taranıyor"
-        res = self.one(item)
-        if res[0] != "crash":
-            return res
-        self.wait_engine()
+        if self.stop:
+            raise StopRequested
         self.phase = "taranıyor"
         return ("error",) + res[1:]
 
@@ -632,8 +644,9 @@ class LocalScan:
                     self.area = self.plan[part[0][0]][0]
                     self.current = part[0][1]
                     t0 = time.monotonic()
-                    for item, res in zip(part, list(pool.map(self.one, part))):
-                        verdict, detail, size, digest, _t = self.retry(item) if res[0] == "crash" else res
+                    # Önce grubun bütün sonuçları: durdurma araya girerse hiçbiri sayılmaz, yer imi ilerlemez.
+                    results = [self.retry(item) if res[0] == "crash" else res for item, res in zip(part, list(pool.map(self.one, part)))]
+                    for item, (verdict, detail, size, digest, _t) in zip(part, results):
                         if verdict == "gone":
                             if self.area_gone(item[0]) and item[0] not in gone_areas:
                                 gone_areas.add(item[0])
@@ -669,6 +682,8 @@ class LocalScan:
                     if self.stop:
                         break
                     threads, share = duty(self.cfg["levels"], self.eff[0], self.cpus)
+        except StopRequested:
+            pass
         finally:
             pool.shutdown(wait=False)
         if self.stop:
