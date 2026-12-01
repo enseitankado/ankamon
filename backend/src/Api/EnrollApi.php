@@ -78,13 +78,15 @@ final class EnrollApi
 
     /**
      * POST /api/enroll/login {password} (herkese açık — giriş ekranı ▸ "İstemci ekle", kullanıcı isteği 2026-12-01): sistem sahibinin
-     * (ankamon) parolasıyla, oturum açmadan, 15 dakikalık ve tek cihazlık komut. Hatalı parola giriş denemesi sayılır.
+     * (ankamon) parolasıyla, oturum açmadan, 60 dakikalık ve tek cihazlık komut. Hatalı parola giriş denemesi sayılır.
      */
     public function createFromLogin(Request $request, ?array $user): array
     {
         $owner = AuthApi::checkPassword($request, Auth::ADMIN_USERNAME, (string) $request->input('password', ''), 403);
-        // Giriş ekranı komutu: sahibi parolasıyla ürettiği için cihaz bildirince otomatik onaylanır (auto_approve).
-        $out = self::newToken($request, $owner, 15, 1, true);
+        // Giriş ekranı komutu: sahibi parolasıyla ürettiği için cihaz bildirince otomatik onaylanır (auto_approve). Ömür 60 dk
+        // (kullanıcı isteği 2026-12-01): teknisyen komutu üretip hedef makineye gidip çalıştırana dek — yavaş ağda kurulum da
+        // sürer — 15 dk yetmiyor, son bildirim adımı "süresi doldu" (410) ile düşüyordu. Tek kullanımlık olduğundan güvenli.
+        $out = self::newToken($request, $owner, 60, 1, true);
         return ['ssh_user' => self::sshUser(), 'code' => $out['code'], 'expires_at' => $out['expires_at'], 'commands' => $out['commands']];
     }
 

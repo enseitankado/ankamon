@@ -137,9 +137,22 @@ try {
   # $ankamonGizli: yalniz komut satirinda duran deger; bildirim onunla imzalanir (duz HTTP'de degistirilemesin).
   $h = New-Object Security.Cryptography.HMACSHA256 (,[Text.Encoding]::UTF8.GetBytes($ankamonGizli))
   $sig = -join ($h.ComputeHash([Text.Encoding]::UTF8.GetBytes("$env:COMPUTERNAME`n$os`n$macs`n$keys")) | ForEach-Object { $_.ToString('x2') })
-  $res = Invoke-RestMethod -Method Post -Uri "$AnkamonUrl/done" -Body @{ hostname = $env:COMPUTERNAME; os = $os; family = 'windows'; macs = $macs; hostkeys = $keys; sig = $sig }
-  Ok $res
-  Write-Host "`nBitti. Yonetici Ankamon'da onaylayinca bu bilgisayar yonetilebilir." -ForegroundColor Green
+  # Bildirim ayri try/catch: kurulum adimlari (1-4) tamamken yalniz bu son adim basarisizsa (orn. komutun suresi
+  # dolmus — 410) sunucunun acik mesajini goster ("(410) Gitti" gibi ham .NET hatasi degil) ve ne yapilacagini soyle.
+  try {
+    $res = Invoke-RestMethod -Method Post -Uri "$AnkamonUrl/done" -Body @{ hostname = $env:COMPUTERNAME; os = $os; family = 'windows'; macs = $macs; hostkeys = $keys; sig = $sig }
+    Ok $res
+    Write-Host "`nBitti. Yonetici Ankamon'da onaylayinca bu bilgisayar yonetilebilir." -ForegroundColor Green
+  } catch {
+    $body = $null
+    if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $body = $_.ErrorDetails.Message.Trim() }
+    elseif ($_.Exception.Response) {
+      try { $sr = New-Object IO.StreamReader($_.Exception.Response.GetResponseStream()); $body = $sr.ReadToEnd().Trim() } catch {}
+    }
+    if (-not $body) { $body = $_.Exception.Message }
+    Warn "Bildirim yapilamadi: $body"
+    Write-Host "Kurulum adimlari tamam; yalniz son bildirim gerekiyor. Ankamon giris ekranindan YENI komut alip yeniden calistirin (OpenSSH zaten kurulu oldugundan cok hizli olacak)." -ForegroundColor Yellow
+  }
 } catch {
   Write-Host "`nHata: $($_.Exception.Message)" -ForegroundColor Red
 }
