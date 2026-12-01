@@ -213,6 +213,19 @@ publish-aaaa-on-ipv4=no"
     done
     as_root systemctl restart avahi-daemon 2>/dev/null || warn "avahi-daemon yeniden başlatılamadı."
 }
+# Avahi yoksa <ad>.local hiç duyurulmaz: kurulur (kullanıcı isteği 2026-12-01). 5353'ü başka bir servis dinliyorsa ya da
+# paket yöneticisi apt değilse dokunulmaz; kurulum başarısız olsa da devam edilir (sunucuya IP adresiyle ulaşılır).
+# Windows'un sorduğu LLMNR'ye konteynerdeki llmnrd yanıt verir (docker/rootfs/services/llmnr-yanitlayici.sh).
+install_avahi() {
+    [ ! -f /etc/avahi/avahi-daemon.conf ] || return 0
+    have apt-get || { warn "Avahi kurulu değil; istemciler $(hostname).local yerine IP adresini kullanmalı."; return 0; }
+    if have ss && ss -Hlun "sport = :5353" 2>/dev/null | grep -q .; then return 0; fi
+    say "Avahi (mDNS) kuruluyor: ağdaki bilgisayarlar sunucuyu $(hostname).local adıyla bulsun…"
+    as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -q avahi-daemon >/dev/null 2>&1 \
+        || warn "Avahi kurulamadı; istemciler sunucuya IP adresiyle bağlanabilir."
+    as_root systemctl enable --now avahi-daemon >/dev/null 2>&1 || true
+}
+install_avahi || true
 configure_avahi || warn "Avahi ayarlanamadı; istemciler sunucuya IP adresiyle bağlanabilir."
 
 # ------------------------------------------------------------------ Ağlar arası yalıtım
@@ -548,6 +561,10 @@ if [ -n "$NEW_ADMIN_PASSWORD" ]; then
     echo "    Parola        : $NEW_ADMIN_PASSWORD   (ilk girişten sonra değiştirin)"
 else
     echo "    Parola        : ilk kurulumda belirlenen (ilk değer: $INSTALL_DIR/.env → ANKAMON_ADMIN_PASSWORD)"
+fi
+echo "    Ad çözülmezse : sunucunun IP adresini DHCP'de sabitleyin; adımlar README ▸ Sunucuyu adıyla bulma"
+if have ufw && as_root ufw status 2>/dev/null | grep -q '^Status: active'; then
+    warn "Güvenlik duvarı (ufw) açık: adla bulunmak için izin verin — sudo ufw allow 5353/udp; sudo ufw allow 5355/udp"
 fi
 # Sunucu birden çok ağa bağlıysa (tahta + idari) her kartın adresi; tahtalar kendi ağındakini kullanır.
 ADDRESSES=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | grep -v -E '^172\.(1[6-9]|2[0-9]|3[01])\.' | paste -sd ' ' - || true)

@@ -106,6 +106,20 @@ RUN V=1.5.5; SUM=fff17fb1f8917d1ea1308c9736dabe376077458aba000a5dadcce7193a8c538
       && printf '{"version":"%s","sha256":"%s","size":%s,"arch":"x86_64"}\n' "$V" "$(sha256sum /out/device-bundle.tar.gz | cut -d' ' -f1)" "$(stat -c %s /out/device-bundle.tar.gz)" > /out/device-bundle.json; \
     else echo "UYARI: ClamAV cihaz paketi hazırlanamadı; yerel tarama kapalı kalacak." >&2; echo '{}' > /out/device-bundle.json; fi
 
+# ---------------------------------------------------------------- 1e) LLMNR yanıtlayıcısı (llmnrd v0.7, GPL-2.0, ayrı program):
+# kaynak sürümün commit'iyle indirilir, özeti doğrulanır. İndirilemezse imaj onsuz derlenir (Windows bilgisayarlar adı yalnız
+# mDNS/NetBIOS ile bulur — bkz. docker/rootfs/services/llmnr-yanitlayici.sh).
+FROM alpine:3.23 AS llmnr
+COPY docker/rootfs/certs/meb-ca.crt /tmp/meb-ca.crt
+RUN cat /tmp/meb-ca.crt >> /etc/ssl/certs/ca-certificates.crt \
+ && sed -i 's|https://|http://|' /etc/apk/repositories \
+ && apk add --no-cache curl gcc make musl-dev linux-headers
+RUN C=4ac22863fcb053fa416ec9c65eb40a03a316ef14; SUM=ea8c7aee5a8498b1d749c4fc3befaa0b345b8044f5ae708283cb95ac757320dd; \
+    mkdir -p /out /w && cd /w; \
+    if curl -fsSL --retry 3 --retry-delay 5 -o s.tgz https://github.com/tklauser/llmnrd/archive/$C.tar.gz \
+       && echo "$SUM  s.tgz" | sha256sum -c - && tar xzf s.tgz --strip-components=1 && make CFLAGS=-O2 llmnrd; \
+    then cp llmnrd COPYING /out/; else echo "UYARI: llmnrd hazırlanamadı; LLMNR yanıtlayıcısı kapalı kalacak." >&2; fi
+
 # ---------------------------------------------------------------- 2) Çalışma imajı
 FROM timescale/timescaledb:2.31.0-pg17
 
@@ -168,6 +182,9 @@ COPY --from=filemanager /home/filebrowser/internal/web/dist /opt/ankamon/fileman
 
 # Ekran yansıtma aktarıcısı (bkz. docker/rootfs/services/mediamtx.sh).
 COPY --from=mediamtx --chmod=755 /mediamtx /opt/ankamon/mediamtx/mediamtx
+
+# LLMNR yanıtlayıcısı ve lisansı (bkz. docker/rootfs/services/llmnr-yanitlayici.sh).
+COPY --from=llmnr /out /opt/ankamon/llmnr
 
 # Antivirüs: merkezi motor (kendi kitaplıklarıyla) ve cihaz paketi. "ankamonav": motorun yetkisiz hesabı.
 COPY --from=clamav /out /opt/ankamon/antivirus/central

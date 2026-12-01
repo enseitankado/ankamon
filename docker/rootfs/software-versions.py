@@ -79,6 +79,7 @@ try:
 except (OSError, ValueError):
     versions["clamav"] = "1.5.5"
 versions["mediamtx"] = first_version(run("/opt/ankamon/mediamtx/mediamtx", "--version"))
+versions["llmnrd"] = first_version(run("/opt/ankamon/llmnr/llmnrd", "-V"))
 fb = "/opt/ankamon/filemanager/filebrowser"
 versions["filebrowser"] = first_version(run(fb, "version") or "") or first_version(run(fb, "--version"))
 try:  # noVNC kurulmaz, yalnız istemci dosyaları açılır; sürüm paket adından (bkz. Dockerfile)

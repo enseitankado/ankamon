@@ -42,6 +42,25 @@ ayarları ekler (mevcut değerlere dokunmaz) → yeni imajı **eski sistem çal�
 olursa çalışan sistem etkilenmez) → yeni sürüme geçer; yeni sürüm sağlıklı açılmazsa önceki sürüme kendiliğinden
 döner. Veritabanı şeması açılışta göçlerle (`db/migrations/`) güncellenir. `.env` ve `data/` depo dışındadır.
 
+### Sunucuyu adıyla bulma (`<ad>.local`)
+
+Kurulum, ağdaki bilgisayarların sunucuyu adıyla bulması için şunları kendiliğinden yapar:
+
+| Yol | Kim kullanır | Nerede |
+|---|---|---|
+| mDNS (UDP 5353) | Pardus/Linux, macOS, Windows | Host'ta Avahi (`install.sh` yoksa kurar; yalnız fiziksel kartlardan ve IPv4 ile duyurur) |
+| LLMNR (UDP 5355) | Windows | Konteynerde `llmnrd` (`docker/rootfs/services/llmnr-yanitlayici.sh`) |
+
+Kurulumdan sonra, sunucudan **farklı bir anahtara bağlı** bir bilgisayarda sınayın: Windows'ta `ping -4 <ad>.local`,
+Linux'ta `getent hosts <ad>.local`. Ad çözülmüyorsa sırayla:
+
+1. **Ağ:** iki yol da yönlendirici (VLAN/alt ağ) geçmez. Başka ağdaki istemci IP ya da DNS kaydı kullanmalı.
+2. **Güvenlik duvarı:** sunucuda UDP 5353 ve 5355 açık olmalı (ufw açıksa kurulum uyarır, kuralı eklemez).
+3. **Anahtarda multicast süzme:** SSH/ping çalışıyor, sunucuyla aynı anahtardaki cihazlar adı çözüyor, başka anahtardakiler
+   çözemiyorsa anahtarlarda IGMP snooping'i denetleyin: kapatın ya da 224.0.0.0/24'ü bütün portlara yayın.
+4. **Anahtara erişilemiyorsa:** sunucunun IP'sini DHCP'de sabitleyin ve istemcinin hosts dosyasına `<IP> <ad>.local` ekleyin.
+   Linux tahtalarda hosts dosyası mDNS'ten önce okunur; log gönderimi (`<ad>.local:514`) de böylece düzelir.
+
 ## Bileşenler
 
 Hepsi tek konteynerde, supervisord ile yönetilir (bkz. `docker/rootfs/supervisord.conf`):
@@ -54,6 +73,7 @@ Hepsi tek konteynerde, supervisord ile yönetilir (bkz. `docker/rootfs/superviso
 | postgres | PostgreSQL 17 + TimescaleDB: bütün veriler | `data/postgres` |
 | rsyslog | Cihazlardan syslog alır (TCP/UDP 514), Postgres'e yazar | `data/rsyslog` (disk kuyruğu) |
 | telegraf | Cihazların node_exporter ucunu (`:9100`) okur, Postgres'e yazar | — |
+| llmnr | Windows bilgisayarların ad sorusunu (LLMNR, UDP 5355) yanıtlar | — |
 | grafana | Sensör grafikleri; oturumu Ankamon'dan devralır | `data/grafana`, Postgres |
 | backup | Rutin `pg_dump` yedekleri | `data/backups` |
 | dbinit | Açılışta bir kez: şema göçleri ve ankamon hesabı | — |

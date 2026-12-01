@@ -97,6 +97,8 @@ final class SoftwareApi
             'filebrowser', 'filemanager', 'https://github.com/gtsteffaniak/filebrowser'],
         ['Uzaktan erişim', 'sshfs', 'Dosya yöneticisi için cihazın dosya sistemini sunucuya bağlar.',
             'sshfs', 'filemanager-bridge', 'https://github.com/libfuse/sshfs'],
+        ['Ağ', 'llmnrd', 'Windows bilgisayarların sunucuyu adıyla bulması için ad yanıtlayıcısı (GPL-2.0).',
+            'llmnrd', 'llmnr', 'https://github.com/tklauser/llmnrd'],
         ['Ağ', 'ss (iproute2)', 'SSH etkinliği penceresi: Ankamon süreçlerinin açık bağlantıları ve bağlantı başına anlık trafik.',
             'iproute2-ss', null, 'https://wiki.linuxfoundation.org/networking/iproute2'],
         ['Ağ', 'arp-scan', 'Ağ envanteri: bağlı ağlardaki cihazları (çevrim içi/dışı) bulur; ağ etkinliği örneklemesi.',
