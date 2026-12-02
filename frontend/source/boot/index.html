@@ -51,6 +51,18 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <div class="bar" role="progressbar" aria-label="Yükleniyor"></div>
     <div class="lbl">yükleniyor…</div>
   </div>
-  <noscript>Ankamon arayüzü için JavaScript gereklidir.</noscript>
+  <!-- JavaScript çalıştıramayan METİN TARAYICILAR (lynx, w3m…) için giriş geri çekimi (kullanıcı isteği 2026-12-02):
+       tam arayüz yüklenemediğinden yalnız "İstemci ekle" (parola doğrulamalı) sunulur; form sunucuda düz HTML döndüren
+       uca POST eder (bkz. backend Api/EnrollApi.php textEnroll). Metin tarayıcılar CSS'i yoksaydığından sade tutulmuştur. -->
+  <noscript>
+    <div style="max-width:640px;margin:40px auto;padding:0 16px">
+      <h1>Ankamon</h1>
+      <p>Bu tarayıcı Ankamon arayüzünü çalıştıramıyor (JavaScript gerekir). Yine de bu bilgisayarı Ankamon'a ekleyebilirsiniz:</p>
+      <form method="post" action="/api/enroll/text">
+        <p>Yönetici parolası: <input type="password" name="password"></p>
+        <p><button type="submit">İstemci kurulum komutu üret</button></p>
+      </form>
+    </div>
+  </noscript>
 </body>
 </html>

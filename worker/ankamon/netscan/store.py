@@ -184,7 +184,10 @@ def apply_sweep(conn, net: dict, found: dict[str, str]) -> int:
         ip = found[mac]
         device = devices.get(mac)
         vendor = oui.vendor(mac)
-        kind = classify.guess_type(vendor=vendor, mac_random=oui.is_random(mac), is_device=bool(device) or _etap_device(mac),
+        # is_device (tür/OS tahmini için) = GERÇEK ETAP akıllı tahtası kanıtı; yalnız "yönetiliyor" (devices kaydı var) olması
+        # yetmez (kullanıcı isteği 2026-12-02): yoksa enroll edilen her cihaz (ör. Raspberry Pi, Windows PC) "Akıllı tahta" +
+        # "Pardus ETAP" sanılıyordu. Gerçek ETAP tahtaları faz veritabanında (_etap_device) ve Vestel OUI kuralında yakalanır.
+        kind = classify.guess_type(vendor=vendor, mac_random=oui.is_random(mac), is_device=_etap_device(mac),
                                    is_gateway=ip == net.get("gateway"), is_self=mac in self_macs, scan=None)
         hostname = names.get(mac) or (device["hostname"] if device else "") or ""
         conn.execute(
@@ -448,12 +451,14 @@ def apply_services(conn, dev: dict, scan: dict | None) -> None:
         bump(conn)
         return
     device = _devices(conn).get(dev["mac"])
+    # is_device = GERÇEK ETAP akıllı tahtası kanıtı (_etap_device), yalnız yönetiliyor olması değil (bkz. yukarıdaki not,
+    # kullanıcı isteği 2026-12-02): enroll edilen Raspberry Pi/PC "Akıllı tahta"/"Pardus ETAP" sanılmasın.
     kind = classify.guess_type(vendor=dev["vendor"], mac_random=oui.is_random(dev["mac"]),
-                               is_device=bool(device) or _etap_device(dev["mac"]),
+                               is_device=_etap_device(dev["mac"]),
                                is_gateway=dev["ip"] == dev.get("gateway"), is_self=False, scan=scan)
     model = classify.guess_model(scan, device["model"] if device else "")
     # İşletim sistemi: bu taramada bulunamazsa önceki tahmin korunur (yenisi gelene kadar hatırlanır — bkz. osguess).
-    os_name = osguess.guess(scan, is_device=bool(device) or _etap_device(dev["mac"]))
+    os_name = osguess.guess(scan, is_device=_etap_device(dev["mac"]))
     with conn.transaction():
         conn.execute(
             "DELETE FROM net_services WHERE device_id = %s AND NOT (proto || '/' || port = ANY(%s))",

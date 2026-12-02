@@ -162,21 +162,27 @@ final class RecommendationsApi
         ];
     }
 
-    /** Yönetilebilir ama sensör verisi (node_exporter) gelmeyen cihazlar → "Metrik izlemeyi kur" hazır işlemi. */
+    /**
+     * Yönetilebilir ama sensör verisi gelmeyen cihazlar → "Metrik izlemeyi kur" hazır işlemi. Yalnız Ankamon'un sensör/metrik
+     * kurulumunu SAĞLADIĞI işletim sistemleri için önerilir (bugün: Linux ailesi — Pardus ETAP/Debian/Ubuntu…); Windows gibi
+     * hazır kurulum komutu bulunmayan cihazlar için öneri verilmez (kullanıcı isteği 2026-12-02): yoksa "Metrik izlemeyi kur"
+     * penceresi o cihazın OS'una uygulanabilir komut içermeden açılırdı. Yeni bir OS ailesine metrik kurulumu eklenince
+     * aşağıdaki koşul genişletilir (device_os_family). Kullanıcıya dönük metinde "SSH" ve "node_exporter" terimleri geçmez.
+     */
     private function noSensorData(array $user): ?array
     {
         if (!Auth::can($user, 'actions')) {
             return null;
         }
-        $devices = self::devices("NOT b.exporter_ok");
+        $devices = self::devices("NOT b.exporter_ok AND COALESCE(device_os_family(b.id), 'linux') = 'linux'");
         if (!$devices) {
             return null;
         }
         return [
             'level' => 'warn',
             'title' => count($devices) . ' yönetilebilir cihazdan sensör verisi gelmiyor',
-            'text' => 'SSH ile erişilebiliyor ama sensör (sıcaklık, CPU, disk…) verisi toplanamıyor: cihazda metrik izleme ' .
-                '(node_exporter) kurulu değil ya da çalışmıyor. Sağlık uyarıları ve Sensörler sayfası bu cihazlarda boş kalır.',
+            'text' => 'Bu cihazlar yönetilebilir durumda ama sensör (sıcaklık, işlemci, disk…) verisi toplanamıyor: cihazda ' .
+                'metrik izleme kurulu değil ya da çalışmıyor. Sağlık uyarıları ve Sensörler sayfası bu cihazlarda boş kalır.',
             'count' => count($devices),
             'devices' => $devices,
             'action' => ['type' => 'ready', 'id' => 'node-exporter', 'label' => 'Metrik izlemeyi kur…'],

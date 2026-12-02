@@ -93,6 +93,63 @@ final class EnrollApi
         return ['ssh_user' => self::sshUser(), 'code' => $out['code'], 'expires_at' => $out['expires_at'], 'commands' => $out['commands']];
     }
 
+    /**
+     * GET/POST /api/enroll/text (herkese açık): JavaScript çalıştıramayan METİN TARAYICI (lynx, w3m, links…) için giriş
+     * geri çekimi (kullanıcı isteği 2026-12-02). qooxdoo arayüzü yüklenemediğinden boot/index.html'in <noscript> formu
+     * buraya POST eder; yanıt düz HTML'dir. Tek işlev: sistem sahibinin (ankamon) parolasıyla "İstemci ekle" komutu üretmek
+     * (başka hiçbir giriş/özellik sunulmaz). Parola ve hız sınırı createFromLogin ile AYNI yoldan (AuthApi::checkPassword)
+     * denetlenir; üretilen komut üreten bilgisayarın IP'sine bağlanır (bind_ip). Yanıt düz HTTP'de kalır (bkz. nginx: metin
+     * tarayıcılar HTTPS'e yönlendirilmez — yerel CA'ya güvenemezler).
+     */
+    public function textEnroll(Request $request, ?array $user): never
+    {
+        header('Content-Type: text/html; charset=utf-8');
+        header('X-Content-Type-Options: nosniff');
+        $pw = is_string($_POST['password'] ?? null) ? (string) $_POST['password'] : '';
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $pw !== '') {
+            try {
+                $owner = AuthApi::checkPassword($request, Auth::ADMIN_USERNAME, $pw, 403);
+            } catch (\Throwable $e) {
+                self::textPage(403, 'Parola doğrulanamadı', self::textForm('Parola hatalı. Lütfen yeniden deneyin.'));
+            }
+            $out = self::newToken($request, $owner, 60, 1, true, $request->ip() ?: null);
+            $esc = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
+            $lin = (string) ($out['commands']['linux'] ?? '');
+            $win = (string) ($out['commands']['windows'] ?? '');
+            $body = '<p>Komut üretildi. <b>Eklemek istediğiniz bilgisayarda</b> aşağıdaki komutu yönetici terminalinde '
+                . 'çalıştırın. Komut 60 dakika ve tek bilgisayar için geçerlidir.</p>'
+                . ($lin !== '' ? '<p><b>Linux / macOS</b> (terminal):</p><pre>' . $esc($lin) . '</pre>' : '')
+                . ($win !== '' ? '<p><b>Windows</b> (PowerShell — "Yönetici olarak çalıştır"):</p><pre>' . $esc($win) . '</pre>' : '')
+                . '<p>Komut çalıştıktan sonra bu bilgisayar kısa süre içinde Ankamon\'a eklenir.</p>'
+                . '<p><a href="/api/enroll/text">Yeni bir komut üret</a></p>';
+            self::textPage(200, "İstemci kurulum komutu", $body);
+        }
+        self::textPage(200, 'Bilgisayar ekle', self::textForm(''));
+    }
+
+    /** Metin tarayıcı geri çekimi: parola formu (hata varsa üstte). Yalnız "İstemci ekle" sunulur. */
+    private static function textForm(string $error): string
+    {
+        $err = $error === '' ? '' : '<p><b>' . htmlspecialchars($error, ENT_QUOTES, 'UTF-8') . '</b></p>';
+        return $err
+            . '<form method="post" action="/api/enroll/text">'
+            . '<p>Bu bilgisayarı Ankamon\'a eklemek için yönetici parolasını girin:</p>'
+            . '<p>Parola: <input type="password" name="password" autofocus></p>'
+            . '<p><button type="submit">İstemci kurulum komutu üret</button></p>'
+            . '</form>';
+    }
+
+    /** Metin tarayıcı geri çekimi: tam, sade HTML sayfası (CSS/JS olmadan da okunur). */
+    private static function textPage(int $status, string $title, string $body): never
+    {
+        http_response_code($status);
+        $t = htmlspecialchars($title, ENT_QUOTES, 'UTF-8');
+        echo "<!DOCTYPE html>\n<html lang=\"tr\"><head><meta charset=\"utf-8\">"
+            . "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+            . "<title>Ankamon — {$t}</title></head><body><h1>Ankamon</h1><h2>{$t}</h2>{$body}</body></html>\n";
+        exit;
+    }
+
     private static function newToken(Request $request, array $user, int $minutes, int $uses, bool $autoApprove = false, ?string $bindIp = null): array
     {
         if (SshTrustApi::publicKey() === '') {
