@@ -140,7 +140,7 @@ RUN V=10.4.0.0p1-Preview; SUM=b67ff8becd203502190ec42ac7787c24c2cd3325ed7700485f
     else echo "UYARI: Windows OpenSSH paketi hazırlanamadı; katılımda Windows Update kullanılacak." >&2; echo '{}' > /out/openssh-win.json; fi
 
 # ---------------------------------------------------------------- 2) Çalışma imajı
-FROM timescale/timescaledb:2.31.0-pg17
+FROM timescale/timescaledb:2.32.1-pg17
 
 # Okul ağındaki filtre HTTPS'i kendi sertifikasıyla keser; depolar HTTP üzerinden kullanılır
 # (paketler imzalı olduğundan bütünlük apk tarafından doğrulanır). pip/composer kullanılmaz.
