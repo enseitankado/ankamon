@@ -109,9 +109,16 @@ jB12iv+M0D3N9kmIxeFN6yH7k9rtHUUuXWTSjSB99Fdv6qA=
 MEB_CA_INSTALLED=
 
 ensure_tls() {
-    local rc=0 probe=https://github.com tmp
-    curl -sS -o /dev/null --max-time 20 "$probe" 2>/dev/null || rc=$?
-    [ "$rc" = 60 ] || return 0          # 60: sertifika doğrulanamadı — başka her durumda dokunma
+    # Filtre her adresi kesmeyebilir (2026-12-02: github.com geçti, get.docker.com kesildi): kurulumun eriştiği bütün
+    # adresler yoklanır; herhangi biri sertifika hatası (60) verirse kesme var sayılır.
+    local rc probe found= tmp
+    for probe in https://github.com https://get.docker.com https://registry-1.docker.io/v2/ https://dl-cdn.alpinelinux.org; do
+        rc=0
+        curl -sS -o /dev/null --max-time 20 "$probe" 2>/dev/null || rc=$?
+        [ "$rc" != 60 ] || { found=$probe; break; }   # 60: sertifika doğrulanamadı — başka her durumda dokunma
+    done
+    [ -n "$found" ] || return 0
+    probe=$found
     tmp=$(mktemp)
     printf '%s\n' "$MEB_CA" > "$tmp"
     if ! curl -sS -o /dev/null --max-time 20 --cacert "$tmp" "$probe" 2>/dev/null; then
@@ -140,7 +147,8 @@ install_docker() {
     have apt-get || die "Docker kurulu değil ve bu sistemde apt yok. Docker'ı elle kurup betiği yeniden çalıştırın."
     as_root apt-get update -q
     # Önce Docker'ın kendi betiği; dağıtımı tanımazsa (ör. Pardus) dağıtımın paketine düş.
-    if ! (curl -fsSL https://get.docker.com | as_root sh); then
+    # download.docker.com ara sıra geçici hata (503) verir (2026-12-02): bir kez daha denenir.
+    if ! (curl -fsSL https://get.docker.com | as_root sh) && ! (sleep 15; curl -fsSL https://get.docker.com | as_root sh); then
         warn "get.docker.com betiği bu dağıtımda çalışmadı; dağıtım paketleri kuruluyor."
         as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io
     fi
@@ -149,22 +157,77 @@ install_docker() {
 
 install_compose() {
     say "Docker Compose eklentisi kuruluyor…"
-    if have apt-get && as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y docker-compose-plugin 2>/dev/null; then
+    # Sıra: Docker deposundaki eklenti → GitHub'daki sabit sürüm ($COMPOSE_VERSION) → dağıtımın docker-compose paketi
+    # (Debian/Ubuntu/Pardus, docker.io ile gelir). Dağıtım paketi son çaredir: Debian 13'teki 2.26 iç içe değişken ifadesini
+    # yanlış değerlendiriyordu (2026-12-02).
+    compose_ok() { docker compose version >/dev/null 2>&1 || as_root docker compose version >/dev/null 2>&1; }
+    if have apt-get && as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -q docker-compose-plugin >/dev/null 2>&1 \
+        && compose_ok; then
         return
     fi
     local arch plugin_dir=/usr/local/lib/docker/cli-plugins
     case "$(uname -m)" in
         x86_64) arch=x86_64 ;;
-        aarch64) arch=aarch64 ;;
+        aarch64|arm64) arch=aarch64 ;;
         *) die "Desteklenmeyen mimari: $(uname -m)" ;;
     esac
     as_root mkdir -p "$plugin_dir"
-    as_root curl -fsSL -o "$plugin_dir/docker-compose" \
-        "https://github.com/docker/compose/releases/download/$COMPOSE_VERSION/docker-compose-linux-$arch"
-    as_root chmod +x "$plugin_dir/docker-compose"
+    if as_root curl -fsSL --retry 3 -o "$plugin_dir/docker-compose.tmp" \
+        "https://github.com/docker/compose/releases/download/$COMPOSE_VERSION/docker-compose-linux-$arch"; then
+        as_root chmod +x "$plugin_dir/docker-compose.tmp"
+        as_root mv "$plugin_dir/docker-compose.tmp" "$plugin_dir/docker-compose"
+        compose_ok && return
+    fi
+    as_root rm -f "$plugin_dir/docker-compose.tmp"
+    if have apt-get && as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -q docker-compose >/dev/null 2>&1 && compose_ok; then
+        warn "Docker Compose dağıtım paketinden kuruldu (GitHub'dan indirilemedi)."
+        return
+    fi
+    die "Docker Compose kurulamadı (github.com'a erişilemedi). İnternet bağlantısını ve saat ayarını denetleyip betiği yeniden çalıştırın."
 }
 
 have curl || die "curl gerekli."
+# İmaj yalnız 64 bit Intel/AMD (amd64) ve 64 bit ARM (arm64) için derlenebilir; 32 bit sistemde (ör. 32 bit Raspberry Pi OS)
+# derleme çok sonra anlaşılmaz bir hatayla kırılırdı.
+case "$(uname -m)" in
+    x86_64) HOST_ARCH=amd64 ;;
+    aarch64|arm64) HOST_ARCH=arm64 ;;
+    *) die "Bu işlemci mimarisi ($(uname -m)) desteklenmiyor: 64 bit (amd64 ya da arm64) bir işletim sistemi gerekir." ;;
+esac
+[ "$(getconf LONG_BIT 2>/dev/null || echo 64)" = 64 ] \
+    || die "İşletim sistemi 32 bit; Ankamon 64 bit işletim sistemi gerektirir (çekirdek 64 bit olsa da kullanıcı alanı 32 bit)."
+# Disk: imaj (~3 GB) + derleme önbelleği + veri. Yer biterse derleme yarıda anlaşılmaz bir hatayla kırılır.
+free_gb=$(df -Pk /var/lib 2>/dev/null | awk 'NR==2 {printf "%d", $4/1048576}')
+if [ -n "$free_gb" ] && [ "$free_gb" -lt 6 ]; then
+    die "Diskte yeterli boş yer yok (/var/lib: ${free_gb} GB boş, en az 6 GB gerekir; önerilen 20 GB ve üstü)."
+elif [ -n "$free_gb" ] && [ "$free_gb" -lt 15 ]; then
+    warn "Diskte ${free_gb} GB boş yer var; kurulum için yeter ama log ve sensör verisi için 20 GB ve üstü önerilir."
+fi
+
+# Bellek: imaj derlemesi (arayüz derleyicisi ~1,2 GB) ve çalışan yığın, 1–2 GB RAM'li sunucuda takassız (swap) bellek
+# öldürücüsüne takılır. RAM + takas 3 GB'tan azsa eksik kadar (en çok 2 GB) kalıcı takas dosyası açılır; zaten yeterliyse
+# ya da dosya sistemi takas dosyasını desteklemiyorsa (ör. btrfs) dokunulmaz.
+ensure_swap() {
+    local swapfile=/var/swap-ankamon mem_mb swap_mb need_mb
+    grep -q "^$swapfile " /proc/swaps && return 0
+    mem_mb=$(awk '/^MemTotal:/ {print int($2/1024)}' /proc/meminfo)
+    swap_mb=$(awk '/^SwapTotal:/ {print int($2/1024)}' /proc/meminfo)
+    need_mb=$((3072 - mem_mb - swap_mb))
+    [ "$need_mb" -gt 256 ] || return 0
+    [ "$need_mb" -le 2048 ] || need_mb=2048
+    as_root rm -f "$swapfile"     # önceki kurulumdan kalan, etkin olmayan dosya yeniden oluşturulur
+    say "Bellek az (RAM ${mem_mb} MB, takas ${swap_mb} MB): ${need_mb} MB takas dosyası açılıyor ($swapfile)…"
+    if as_root fallocate -l "${need_mb}M" "$swapfile" 2>/dev/null || as_root dd if=/dev/zero of="$swapfile" bs=1M count="$need_mb" status=none; then
+        as_root chmod 600 "$swapfile"
+        if as_root mkswap "$swapfile" >/dev/null 2>&1 && as_root swapon "$swapfile" 2>/dev/null; then
+            grep -q "^$swapfile " /etc/fstab || printf '%s none swap sw 0 0\n' "$swapfile" | as_root tee -a /etc/fstab >/dev/null
+            return 0
+        fi
+    fi
+    as_root rm -f "$swapfile"
+    warn "Takas dosyası açılamadı; az bellekli sunucuda imaj derlemesi bellek yetersizliğinden kesilebilir."
+}
+ensure_swap || true
 ensure_tls
 have docker || install_docker
 # Güven deposu az önce değiştiyse Docker servisi yeni kökü ancak yeniden başlayınca görür.
@@ -176,6 +239,29 @@ if docker info >/dev/null 2>&1; then DOCKER=(docker); else DOCKER=(as_root docke
 "${DOCKER[@]}" info >/dev/null 2>&1 || die "Docker servisine erişilemiyor."
 # Sunucu yeniden açıldığında (ör. elektrik kesintisi sonrası) yığın kendiliğinden kalksın.
 as_root systemctl enable docker >/dev/null 2>&1 || warn "Docker açılışta başlayacak şekilde ayarlanamadı."
+
+# ------------------------------------------------------------------ Docker imaj deposu (kesilen indirmeler)
+# MEB filtresi bazı imaj katmanlarını içerik denetiminde yarıda bırakır (bağlantı açık kalır, veri gelmez). Docker'ın klasik
+# deposu (overlay2) yeniden denemede katmanı KALDIĞI YERDEN sürdürür ve geçer; Docker 29'un yeni kurulumlarda varsayılanı olan
+# containerd deposu her denemede baştan başlar ve aynı noktada takılır (ölçüm 2026-12-02, arm64 sınama sunucusu: clamav-debian katmanı
+# hep ~6,5 MB'ta durdu, klasik depoda 214 sn'de indi). Bu yüzden Docker'da HENÜZ hiç imaj/konteyner yoksa (yeni kurulum)
+# klasik depoya geçilir ve indirme deneme sayısı artırılır. İçinde imaj olan Docker'a ve elle yazılmış daemon.json'a dokunulmaz.
+configure_docker_store() {
+    local conf=/etc/docker/daemon.json
+    "${DOCKER[@]}" info --format '{{.DriverStatus}}' 2>/dev/null | grep -q containerd.snapshotter || return 0
+    [ -z "$("${DOCKER[@]}" images -aq 2>/dev/null)" ] && [ -z "$("${DOCKER[@]}" ps -aq 2>/dev/null)" ] || return 0
+    if [ -s "$conf" ]; then
+        warn "Docker containerd imaj deposunu kullanıyor ve $conf elle ayarlanmış; dokunulmadı. MEB ağında imaj indirme"
+        warn "takılırsa bu dosyaya \"features\": {\"containerd-snapshotter\": false} ekleyip Docker'ı yeniden başlatın."
+        return 0
+    fi
+    say "Docker imaj deposu klasik (overlay2) yapılıyor: kesilen indirmeler kaldığı yerden sürsün…"
+    as_root mkdir -p /etc/docker
+    printf '%s\n' '{ "features": { "containerd-snapshotter": false }, "max-download-attempts": 20 }' | as_root tee "$conf" >/dev/null
+    as_root systemctl restart docker
+    "${DOCKER[@]}" info >/dev/null 2>&1 || die "Docker yeniden başlatılamadı ($conf); dosyayı silip betiği yeniden çalıştırın."
+}
+configure_docker_store
 
 # ------------------------------------------------------------------ mDNS (<ad>.local)
 # İstemciler sunucuya çoğunlukla https://<ad>.local ile ulaşır. Avahi varsayılan olarak adı TÜM
@@ -375,8 +461,16 @@ prepare_env() {
             run sed -i "s|^$k=\$|$k=$value|" .env
         fi
     done
+    # İmajın derleneceği mimari (Dockerfile ANKAMON_ARCH); sunucu değiştirilip veri taşınmışsa da doğru değer yazılır.
+    if [ "$(env_value ANKAMON_ARCH)" != "$HOST_ARCH" ]; then
+        if grep -q '^ANKAMON_ARCH=' .env; then
+            run sed -i "s/^ANKAMON_ARCH=.*/ANKAMON_ARCH=$HOST_ARCH/" .env
+        else
+            printf 'ANKAMON_ARCH=%s\n' "$HOST_ARCH" | run tee -a .env >/dev/null
+        fi
+    fi
     if grep -q '^BOARD_SSH_PASSWORD=$' .env; then
-        warn "Tahta erişim parolası (.env → BOARD_SSH_PASSWORD) boş. Kurulumdan sonra arayüzde Ayarlar'dan girebilirsiniz."
+        warn "Cihazlara SSH erişim parolası (.env → BOARD_SSH_PASSWORD) boş. Kurulumdan sonra arayüzde Ayarlar'dan girebilirsiniz."
     fi
 }
 
@@ -513,9 +607,39 @@ WantedBy=multi-user.target"
 }
 configure_hostctl || warn "Bilgisayar adı yardımcısı kurulamadı; ad arayüzden değiştirilemeyecek."
 
+# Temel imajlar derlemeden ÖNCE docker pull ile çekilir: klasik depoda yarıda kesilen katman yeniden denemede kaldığı yerden
+# sürer (derleyicinin kendi çekişi bunu yapmaz). Yalnız bu makinenin mimarisine ait aşamalar (Dockerfile'da "-amd64"/"-arm64"
+# ile biten aşama adları) çekilir. Çekilemeyen imajı derleme kendisi yeniden dener.
+pull_base_images() {
+    local arch=$HOST_ARCH img stage n
+    awk 'toupper($1)=="FROM" && $2 !~ /\$/ {print $2, (toupper($3)=="AS" ? $4 : "")}' Dockerfile | sort -u | while read -r img stage; do
+        case "$stage" in *-amd64|*-arm64) [ "${stage##*-}" = "$arch" ] || continue ;; esac
+        # Aynı dosyadaki bir aşamanın adıysa (FROM <aşama>) çekilecek imaj değildir.
+        grep -qiE "^FROM .* AS $img\$" Dockerfile && continue
+        for n in 1 2 3; do
+            "${DOCKER[@]}" pull -q "$img" >/dev/null 2>&1 && break
+            if [ "$n" = 3 ]; then warn "$img çekilemedi; derleme yeniden deneyecek."; else warn "$img çekilirken bağlantı kesildi; yeniden deneniyor ($n/3)…"; fi
+            sleep 5
+        done
+    done
+}
+
 # Yeni imaj, ESKİ sistem çalışırken derlenir: derleme başarısız olursa çalışan sisteme hiç dokunulmaz.
+say "Temel imajlar indiriliyor (yavaş ya da filtreli ağda birkaç dakika sürebilir)…"
+pull_base_images
 say "İmaj derleniyor (bağımlılıklar asıl kaynaklarından indirilir; ilk kurulum birkaç dakika sürer)…"
-if ! compose build --pull; then
+# Yalnız ağ kaynaklı kesintide yeniden denenir (tamamlanan adımlar önbellekte kalır); kalıcı hatada üç kez beklemek boşa olur.
+build_ok=
+build_log=$(mktemp /tmp/ankamon-build.XXXXXX)
+for attempt in 1 2 3; do
+    if compose build 2>&1 | tee "$build_log"; [ "${PIPESTATUS[0]}" = 0 ]; then build_ok=1; break; fi
+    [ "$attempt" != 3 ] || break
+    grep -qiE 'timed? ?out|timeout|connection (reset|refused|closed)|could not resolve|temporary failure|unexpected EOF|TLS handshake|fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|failed to (copy|fetch|do request)' "$build_log" || break
+    warn "Derleme ağ kesintisi yüzünden yarıda kaldı; tamamlanan adımlar korunarak yeniden deneniyor ($attempt/3)…"
+    sleep 10
+done
+rm -f "$build_log"
+if [ -z "$build_ok" ]; then
     if [ "$MODE" = update ] && [ "$OLD_REV" != "$NEW_REV" ]; then
         git_ reset -q --hard "$OLD_REV"
         die "Yeni sürüm derlenemedi; kod önceki sürüme ($(git_ log -1 --format='%h' HEAD)) döndürüldü, çalışan sistem etkilenmedi."
@@ -569,7 +693,6 @@ fi
 # Sunucu birden çok ağa bağlıysa (tahta + idari) her kartın adresi; tahtalar kendi ağındakini kullanır.
 ADDRESSES=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | grep -v -E '^172\.(1[6-9]|2[0-9]|3[01])\.' | paste -sd ' ' - || true)
 echo "    Log sunucusu  : ${ADDRESSES:-${ADDRESS:-bu sunucu}} — port $SYSLOG_PORT (TCP/UDP); TiHA'nın \"Merkezi log sunucusu\" adımına tahtaların ağındaki adresi yazın"
-echo "    Ağ arabirimleri: birden çok ağa bağlıysa Ayarlar ▸ Ağ arabirimleri'nden tahta ağını seçin"
 echo "    Veri ve yedek : $INSTALL_DIR/data"
 echo "    Güncelleme    : sudo $INSTALL_DIR/install.sh --update"
 exit 0

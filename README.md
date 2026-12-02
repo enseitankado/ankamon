@@ -20,8 +20,18 @@ yalnız `data/` dizinindedir. Dışarıya yalnız iki port açılır: arayüz i�
 curl -fsSL https://raw.githubusercontent.com/enseitankado/ankamon/main/install.sh | sudo bash
 ```
 
-MEB filtreli okul ağında curl sertifika hatası verirse `curl -fsSLk …` kullanın; betik gerisini kendisi
-çözer (filtrenin HTTPS kesmesini tespit ederse MEB kök sertifikasını sistemin güven deposuna ekler).
+MEB filtreli okul ağında komut `curl: (60) SSL certificate problem` yazıp hiçbir şey kurmadan biter; o ağda
+şunu kullanın (yalnız fark `-k`):
+
+```bash
+curl -fsSLk https://raw.githubusercontent.com/enseitankado/ankamon/main/install.sh | sudo bash
+```
+
+Betik gerisini kendisi çözer: filtrenin HTTPS kesmesini tespit ederse MEB kök sertifikasını sistemin güven
+deposuna ekler; filtrenin yarıda kestiği imaj indirmelerini kaldığı yerden sürdürür.
+
+**Gereksinimler:** 64 bit Linux (amd64 ya da arm64; ör. Debian 12/13, Ubuntu 22.04+, Pardus, 64 bit
+Raspberry Pi OS), systemd, en az 6 GB (önerilen 20 GB+) boş disk, internet erişimi. Docker yoksa betik kurar.
 
 Betik Docker yoksa kurar, kaynak kodu `/opt/ankamon`'a indirir, `.env`'yi varsayılan ayarlar ve rastgele
 parolalarla üretir, imajı bu makinede derler, yığını başlatır ve sonunda arayüz adresini ve `ankamon`

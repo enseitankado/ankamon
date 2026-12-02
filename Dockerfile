@@ -5,6 +5,10 @@
 # nginx, PHP-FPM, Python worker+Ansible, MediaMTX) tek imajda; supervisord yönetir. Dışarı açık: 80/443
 # (arayüz), 514 (log), 8554 + 8189 (ekran yansıtma: tahtaların RTSP okuması, tarayıcının WebRTC medyası).
 
+# Sunucunun mimarisi (amd64/arm64): docker-compose.yml .env'deki değeri verir (install.sh yazar). Mimariye göre aşama
+# seçimi için (bkz. 1d). BuildKit'in TARGETARCH'ı kullanılmaz: eski Docker/Compose ikililerinde boş geliyordu.
+ARG ANKAMON_ARCH=amd64
+
 # ---------------------------------------------------------------- 1) Arayüzü derle (qooxdoo)
 FROM node:24-alpine AS frontend
 WORKDIR /src
@@ -59,7 +63,11 @@ RUN node -e 'const v = p => require("/src/node_modules/" + p + "/package.json").
         "vis-timeline": v("vis-timeline"), "highlight.js": v("@highlightjs/cdn-assets"), \
         pdfmake: v("pdfmake"), exceljs: v("exceljs"), node: process.versions.node, \
         manuf: m.size > 0 ? m.mtime.toISOString().slice(0, 10) : "" }))'
-RUN npx qx compile --target=build \
+# Derleme ~1 GB yığın ister (ölçüm 2026-12-02: 768 MB sınırla geçer, 501 MB'ta "heap out of memory"). Node varsayılan sınırı
+# RAM'e göre seçer: 1 GB RAM'li sunucuda ~500 MB'ta kalır. Sınır en az 1024 MB yapılır; büyük makinede varsayılan zaten büyüktür.
+RUN H=$(node -e 'console.log(Math.round(require("v8").getHeapStatistics().heap_size_limit / 1048576))'); \
+    if [ "$H" -lt 1024 ]; then export NODE_OPTIONS="--max-old-space-size=1024"; fi; \
+    npx qx compile --target=build \
  && rm -rf compiled/build/transpiled compiled/build/db.json compiled/build/resource-db.json
 
 # ---------------------------------------------------------------- 1b) Dosya yöneticisi (FileBrowser
@@ -78,17 +86,25 @@ FROM bluenviron/mediamtx:1.21.2 AS mediamtx
 # libclamunrar ayrı lisanslıdır: UnRAR lisansı). Resmi imajdan (imzasız "_base", sürüm digest ile sabit) çalışan dosyalar
 # kendi kitaplıkları ve musl yükleyicisiyle birlikte alınır: çalışma imajının Alpine sürümünden bağımsız çalışır
 # (bkz. worker/ankamon/antivirus/engine.py). Alpine deposundaki 1.4.4 bilinen açıkları taşıdığından kullanılmaz.
-FROM clamav/clamav:1.5.5_base@sha256:548d1393f9623108e24867107d0efe13ff29b9bff6a2a52efe7d9541f8d10a2b AS clamav
+# ClamAV'ın Alpine (musl) imajı yalnız amd64 için yayımlanıyor; arm64 sunucuda (ör. tek kart bilgisayar) aynı sürümün resmi
+# Debian (glibc) imajı kullanılır — dosya yolları aynı, yalnız yükleyici ld-linux-*.so.1 olur (engine.py ikisini de tanır).
+# Hangi imajın çekileceğini sunucunun mimarisi (ANKAMON_ARCH) seçer; kullanılmayan aşama hiç indirilmez.
+FROM clamav/clamav:1.5.5_base@sha256:548d1393f9623108e24867107d0efe13ff29b9bff6a2a52efe7d9541f8d10a2b AS clamav-kaynak-amd64
+FROM clamav/clamav-debian:1.5.5_base@sha256:ef1f3c00021476174e1218ee50b19b5b5c958296525d5e63fc053c9381fff0da AS clamav-kaynak-arm64
+FROM clamav-kaynak-${ANKAMON_ARCH} AS clamav
 RUN mkdir -p /out/bin /out/lib /out/certs \
  && cp /usr/sbin/clamd /usr/bin/freshclam /out/bin/ \
  && for f in /usr/sbin/clamd /usr/bin/freshclam /usr/lib/libclamunrar.so.12 /usr/lib/libclamunrar_iface.so.12; do \
       ldd "$f" 2>/dev/null | sed -n 's/.*=> \(\/[^ ]*\) .*/\1/p'; done | sort -u | while read -r l; do cp -L "$l" /out/lib/; done \
  && cp -L /usr/lib/libclamunrar.so.12 /usr/lib/libclamunrar_iface.so.12 /out/lib/ \
- && cp -L /usr/lib/libclamunrar_iface.so.12.* /out/lib/ && cp -L /lib/ld-musl-*.so.1 /out/lib/ \
+ && cp -L /usr/lib/libclamunrar_iface.so.12.* /out/lib/ \
+ && for l in /lib/ld-musl-*.so.1 /lib/ld-linux-*.so.1; do [ ! -e "$l" ] || cp -L "$l" /out/lib/; done \
+ && ls /out/lib/ld-* >/dev/null \
  && cp /etc/clamav/certs/* /out/certs/
 
 # Cihazlara dağıtılan motor paketi (glibc, x86_64): ClamAV'ın resmi .deb'inden yalnız clamd ve kitaplıkları. İndirilen
 # paketin özeti doğrulanır; indirilemez ya da özet tutmazsa paket boş kalır (yerel tarama kapalı, merkezi tarama çalışır).
+# Ankamon arm64 sunucuda derleniyorsa oradaki strip x86_64 dosyasını tanımaz: paket o zaman küçültülmeden (strip'siz) hazırlanır.
 FROM alpine:3.23 AS avdevice
 COPY docker/rootfs/certs/meb-ca.crt /tmp/meb-ca.crt
 RUN cat /tmp/meb-ca.crt >> /etc/ssl/certs/ca-certificates.crt \
@@ -100,7 +116,7 @@ RUN V=1.5.5; SUM=fff17fb1f8917d1ea1308c9736dabe376077458aba000a5dadcce7193a8c538
        && echo "$SUM  c.deb" | sha256sum -c - \
        && ar x c.deb && mkdir x && tar xf data.tar.* -C x; \
     then cp x/usr/local/sbin/clamd p/ && cp -a x/usr/local/lib/libclam*.so* p/lib/ && cp x/usr/local/etc/certs/* p/certs/ \
-      && strip p/clamd && find p/lib -type f -name '*.so.*' -exec strip --strip-unneeded {} + \
+      && if [ "$(uname -m)" = x86_64 ]; then strip p/clamd && find p/lib -type f -name '*.so.*' -exec strip --strip-unneeded {} +; fi \
       && printf 'ClamAV %s — GPL-2.0-only, https://www.clamav.net (kaynak: https://github.com/Cisco-Talos/clamav).\nlibclamunrar: UnRAR lisansı (RAR arşivlerini açmak için serbest; RAR sıkıştırmasını yeniden üretmek yasak).\n' "$V" > p/LISANS.txt \
       && tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf /out/device-bundle.tar.gz -C p . \
       && printf '{"version":"%s","sha256":"%s","size":%s,"arch":"x86_64"}\n' "$V" "$(sha256sum /out/device-bundle.tar.gz | cut -d' ' -f1)" "$(stat -c %s /out/device-bundle.tar.gz)" > /out/device-bundle.json; \

@@ -25,7 +25,7 @@
 
 """Ankamon'daki motor: imza güncelleme (freshclam) ve istendiğinde açılan merkezi clamd.
 
-ClamAV dosyaları /opt/ankamon/antivirus/central altında kendi kitaplıkları ve musl yükleyicisiyle durur (Dockerfile).
+ClamAV dosyaları /opt/ankamon/antivirus/central altında kendi kitaplıkları ve yükleyicisiyle (amd64: musl, arm64: glibc) durur (Dockerfile).
 clamd ayrı ağ ad alanında (ağsız) ve yetkisiz "ankamonav" hesabıyla çalışır; dosyalar TANITICI olarak verilir, motorun
 /data'ya erişmesi gerekmez. Boşta IDLE_STOP saniye sonra kapanır (imzalar bellekte ~1 GB tutar). İmza yenilenirse çalışan
 taramalar başladıkları sürümde kalır: motor ancak tarama kalmayınca yeni imzayla açılır.
@@ -69,7 +69,8 @@ SETTINGS_KEY = hashlib.sha256(json.dumps(SCAN_OPTIONS, sort_keys=True).encode())
 
 
 def _loader(binary: str) -> list[str]:
-    ld = sorted(glob.glob(CENTRAL + "/lib/ld-musl-*.so.1"))
+    # amd64: ClamAV Alpine imajından musl yükleyicisi; arm64: Debian imajından glibc yükleyicisi (bkz. Dockerfile 1d).
+    ld = sorted(glob.glob(CENTRAL + "/lib/ld-musl-*.so.1") + glob.glob(CENTRAL + "/lib/ld-linux-*.so.1"))
     return [ld[0], "--library-path", CENTRAL + "/lib", f"{CENTRAL}/bin/{binary}"] if ld else [binary]
 
 
