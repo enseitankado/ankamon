@@ -75,8 +75,16 @@ Kurulumdan sonra, sunucudan **farklı bir anahtara bağlı** bir bilgisayarda s�
 3. **Anahtarda multicast süzme:** SSH/ping çalışıyor, sunucuyla aynı anahtardaki cihazlar adı çözüyor, başka anahtardakiler
    çözemiyorsa anahtarlarda IGMP/MLD snooping'i denetleyin: kapatın ya da 224.0.0.0/24 ile ff02::/16'yı bütün portlara
    yayın. Bazı anahtarlar yalnız IPv4 yayınını süzer; o ağda istemci adı IPv6 mDNS ile yine çözebilir.
-4. **Anahtara erişilemiyorsa:** sunucunun IP'sini DHCP'de sabitleyin ve istemcinin hosts dosyasına `<IP> <ad>.local` ekleyin.
-   Linux tahtalarda hosts dosyası mDNS'ten önce okunur; log gönderimi (`<ad>.local:514`) de böylece düzelir.
+4. **mDNS'e özgü süzme:** istemcide `dig -p 5353 @<sunucu-IP> <ad>.local` sunucunun IP'sini döndürüyor ama
+   `getent hosts <ad>.local` çözmüyorsa sunucu sağlamdır, ağ çok noktaya mDNS'i taşımıyordur. Bazı ağ cihazları (mDNS ağ
+   geçidi / servis keşfi süzgeci ya da ACL) kaynak ve hedef portu 5353 olan gerçek mDNS trafiğini IPv4'te de IPv6'da da
+   düşürür; aynı gruba başka porttan giden paketler, LLMNR ve tek noktaya trafik geçer. IGMP/MLD ayarı bunu çözmez: ağ
+   yöneticisinden o ağda UDP 5353'ün serbest bırakılması istenir. Windows istemci sunucuya adıyla (`<ad>`) LLMNR üzerinden
+   yine ulaşır; Linux istemcide (Avahi/nss-mdns hep 5353'ten sorar, LLMNR istemcisi yoktur) 5. madde gerekir.
+5. **Anahtara erişilemiyorsa:** sunucunun IP'sini DHCP'de sabitleyin ve istemcinin hosts dosyasına `<IP> <ad> <ad>.local`
+   ekleyin. Linux tahtalarda hosts dosyası mDNS'ten önce okunur; log gönderimi (`<ad>.local:514`) de böylece düzelir. Hosts
+   dosyasını cloud-init yönetiyorsa (dosya başında `manage_etc_hosts` notu; ör. Raspberry Pi) satırı
+   `/etc/cloud/templates/hosts.debian.tmpl` dosyasına da ekleyin, yoksa açılışta silinir.
 
 ## Bileşenler
 
