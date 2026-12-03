@@ -43,6 +43,7 @@ from __future__ import annotations
 import re
 import shlex
 
+from .. import platforms
 from ..executor import display
 
 # Görüntü profilleri. max_width: cihaz ekranı bundan genişse x11vnc cihazda küçültür (ağ ve
@@ -105,11 +106,32 @@ _CONTROL_POST = """
 _PORT = re.compile(r"^PORT=(\d+)\s*$", re.M)
 _DIM = re.compile(r"^DIM=(\d+x\d+)\s*$", re.M)
 
+# Windows istemci (kullanıcı isteği 2026-12-03): cihazda x11vnc yerine TightVNC hizmeti (tvnserver) 127.0.0.1:5900'de,
+# kimlik doğrulamasız loopback (bkz. actions/vnc-install/run.ps1) çalışır. Burada yalnız hizmetin AYAKTA olduğu doğrulanır
+# ve port + gerçek çözünürlük bildirilir; yoksa EXIT_NO_X11VNC (127) ile otomatik kurulum (vnc-install) tetiklenir.
+# Müdahale/izleme ayrımı Windows'ta burada değil: salt izleme Ankamon'daki yansıtıcıda (x11vnc -reflect viewonly),
+# müdahale doğrudan tünelle sağlanır — tıpkı Linux paylaşılan yayın modeli gibi.
+WIN_VNC_PORT = 5900
+_WIN_SCRIPT = r"""
+$ErrorActionPreference = 'SilentlyContinue'
+$up = $false
+$svc = Get-Service -Name 'tvnserver'
+if ($svc -and $svc.Status -eq 'Running') { $up = $true }
+if (-not $up) { try { if (Get-NetTCPConnection -State Listen -LocalPort 5900) { $up = $true } } catch {} }
+if (-not $up) { [Environment]::Exit(127) }
+Add-Type -AssemblyName System.Windows.Forms | Out-Null
+$b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+Write-Output 'PORT=5900'
+Write-Output ('DIM={0}x{1}' -f [int]$b.Width, [int]$b.Height)
+"""
 
-def start_command(profile: str, control: bool = False) -> str:
+
+def start_command(profile: str, control: bool = False, family: str = "linux") -> str:
     """1. adımın uzak komutu. Profilin sayıları dışında betiğe dışarıdan gelen metin girmez.
     control: fare/klavye girdisine izin verilir (-viewonly yok; -xkb Türkçe klavye düzeninde
-    tuşların doğru karşılığını bulur). Varsayılan salt izlemedir."""
+    tuşların doğru karşılığını bulur). Varsayılan salt izlemedir. family='windows' için TightVNC yolu."""
+    if family == "windows":
+        return platforms.powershell_command(_WIN_SCRIPT)
     p = PROFILES[profile]
     script = _SCRIPT.replace("MAXW", str(int(p["max_width"]))).replace("WAIT", str(int(p["wait"])))
     script = script.replace("INPUT", "-xkb" if control else "-viewonly")

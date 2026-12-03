@@ -53,6 +53,7 @@ import tornado.websocket
 from psycopg.types.json import Jsonb
 
 from .. import activity, db
+from .. import ssh_trust
 from ..executor import inputlock
 from ..executor.jobs import _device_access
 from . import audio, chat, perf, remote, shared_feed, taskmgr
@@ -65,29 +66,48 @@ PORT = int(os.environ.get("SCREEN_PORT", "8890"))
 # Aynı anda açık akış sınırı: her akış bu makinede bir ssh süreci (~5 MB) demektir.
 MAX_STREAMS = int(os.environ.get("SCREEN_MAX_STREAMS", "64"))
 
-_SSH_OPTS = [
-    "-T",
-    "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
-    "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=20", "-o", "ServerAliveCountMax=3",
+_COMMON_OPTS = [
+    "-T", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=8",
+    "-o", "ServerAliveInterval=20", "-o", "ServerAliveCountMax=3",
     # RFB (tight/JPEG) zaten sıkıştırılmış; SSH sıkıştırması yalnız işlemci harcar.
     "-o", "Compression=no",
+]
+# Eski (ssh-trust öncesi) yol: host-key doğrulaması kapalı + yalnız parola. ssh_trust.ssh_options None dönerse
+# (cihaz onaysız / kimliği sabitlenmemiş) bu kullanılır; mevcut (Linux) davranış korunur.
+_SSH_OPTS = _COMMON_OPTS + [
+    "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
     "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password,keyboard-interactive",
 ]
+
+
+def _ssh_prefix(trust) -> list[str]:
+    """Cihaza göre ssh argv öneki (kullanıcı isteği 2026-12-03 — Windows anahtar auth + sabitlenmiş host-key için).
+    trust = ssh_trust.ssh_options(...) sonucu (auth, opts) ya da None. Anahtar auth'ta sshpass yoktur (parola kullanılmaz);
+    parola auth'ta ve eski yolda sshpass -e (SSHPASS env). Böylece Windows (anahtarlı) ve güveni sabitlenmiş Linux cihazlar
+    host-key doğrulamasıyla, güveni kurulmamış cihazlar eski yolla bağlanır."""
+    if trust is None:
+        return ["sshpass", "-e", "ssh", *_SSH_OPTS]
+    auth, opts = trust
+    if auth == "key":
+        return ["ssh", *_COMMON_OPTS, *opts]
+    return ["sshpass", "-e", "ssh", *_COMMON_OPTS, *opts]
 
 _streams = 0
 
 
 def _lookup(device_id: int):
-    """Cihaz adresi + SSH erişimi."""
+    """Cihaz adresi + SSH erişimi + işletim sistemi ailesi + güven (ssh_trust) seçenekleri."""
     with db.connect() as conn:
         device = conn.execute(
-            "SELECT host(ip) AS ip, coalesce(nullif(label, ''), hostname, host(ip)) AS name FROM devices WHERE id = %s",
+            "SELECT host(ip) AS ip, coalesce(nullif(label, ''), hostname, host(ip)) AS name,"
+            " device_os_family(id) AS os_family FROM devices WHERE id = %s",
             (device_id,),
         ).fetchone()
         if not device or not device["ip"]:
             return None
         ssh_user, password = _device_access(conn)
-        return device, ssh_user, password
+        trust = ssh_trust.ssh_options(conn, device_id)   # (auth, opts) | None (onaysız/kimliği sabitlenmemiş)
+        return dict(device), ssh_user, password, trust
 
 
 def _record(device_id: int, name: str, user: str, control: bool) -> None:
@@ -156,6 +176,9 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
     writer: asyncio.StreamWriter | None = None
     # Müdahale sırasında uzak fare+dokunmatiği tutan, bu oturuma bağlı ayrı SSH süreci (kullanıcı isteği 2026-12-03).
     lockproc: asyncio.subprocess.Process | None = None
+    # Cihaza göre ssh argv öneki ve işletim sistemi ailesi (open() hesaplar; Windows = TightVNC yolu).
+    __ssh: list | None = None
+    __family = "linux"
 
     async def open(self, device_id: str):
         self.set_nodelay(True)
@@ -173,9 +196,11 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
         if found is None:
             self.close(4001, "device")
             return
-        device, ssh_user, password = found
+        device, ssh_user, password, trust = found
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
         target = f"{ssh_user}@{device['ip']}"
+        self.__ssh = _ssh_prefix(trust)
+        self.__family = device.get("os_family") or "linux"
         # Önizleme kutucukları (onlarca cihaz) günlüğü doldurmasın; yalnız tek cihaz izlemesi ve
         # müdahale yazılır — ve yalnız ekran paylaşımı gerçekten başladıysa (başarısız denemeler değil).
         # nolog=1: Cihazlar sayfasının "Ekranlar" önizleme sekmesi (kullanıcı isteği: önizleme komut
@@ -191,7 +216,7 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
                 raise shared_feed.FeedRefused(4029, "limit")
             port, dim = await self._start_remote(int(device_id), device, user, env, target, profile, False)
             await feed.start(port, remote.PROFILES[profile]["wait"], dim,
-                             ["sshpass", "-e", "ssh", *_SSH_OPTS, "-W", f"127.0.0.1:{port}", target], env)
+                             [*self.__ssh, "-W", f"127.0.0.1:{port}", target], env)
 
         try:
             feed = await shared_feed.join(int(device_id), profile, self.get_argument("fresh", "0") == "1",
@@ -216,9 +241,10 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
 
     async def _start_remote(self, device_id: int, device: dict, user: str, env: dict, target: str,
                             profile: str, control: bool) -> tuple[int, str | None]:
-        """Cihazda x11vnc'yi 127.0.0.1'inde başlatır; (port, gerçek çözünürlük) döner. Hata: FeedRefused."""
+        """Cihazda ekran sunucusunu 127.0.0.1'inde hazırlar (Linux: x11vnc başlatır; Windows: TightVNC'yi doğrular);
+        (port, gerçek çözünürlük) döner. Hata: FeedRefused."""
         start = await asyncio.create_subprocess_exec(
-            "sshpass", "-e", "ssh", *_SSH_OPTS, target, remote.start_command(profile, control),
+            *self.__ssh, target, remote.start_command(profile, control, self.__family),
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             env=env,
         )
@@ -256,23 +282,25 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
         if self.ws_connection is None:  # tarayıcı bu arada kapattı; x11vnc -timeout ile kendisi biter
             return
         await asyncio.to_thread(_record, device_id, device["name"], user, True)
-        # Standart SSH tüneli: stdin/stdout doğrudan x11vnc'nin TCP bağlantısıdır.
+        # Standart SSH tüneli: stdin/stdout doğrudan ekran sunucusunun (x11vnc / TightVNC) TCP bağlantısıdır.
         self.proc = await asyncio.create_subprocess_exec(
-            "sshpass", "-e", "ssh", *_SSH_OPTS, "-W", f"127.0.0.1:{port}", target,
+            *self.__ssh, "-W", f"127.0.0.1:{port}", target,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             env=env,
         )
         # Müdahale sırasında uzak fare + dokunmatiği otomatik kilitle (kullanıcı isteği 2026-12-03): yerel kullanıcı
         # yöneticiyle çekişmesin. Bu kilit, bu müdahale SSH'ına bağlı AYRI bir süreçtir (inputlock.session_grab_cmd);
         # oturum/köprü biter, çöker ya da ağ koparsa SSH düşer → betik çıkar → çekirdek grab'i bırakır (iade garantisi).
-        try:
-            self.lockproc = await asyncio.create_subprocess_exec(
-                "sshpass", "-e", "ssh", *_SSH_OPTS, target, *inputlock.session_grab_cmd(),
-                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
-                env=env,
-            )
-        except Exception as e:  # kilit kurulamazsa müdahale yine çalışsın (kilit en iyi çabadır)
-            log.info("%s: müdahale giriş kilidi başlatılamadı: %s", device["name"], e)
+        # Yalnız Linux: grab EVIOCGRAB'e dayanır; Windows'ta müdahale giriş kilidi henüz yoktur (gelecek iş).
+        if self.__family == "linux":
+            try:
+                self.lockproc = await asyncio.create_subprocess_exec(
+                    *self.__ssh, target, *inputlock.session_grab_cmd(),
+                    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                    env=env,
+                )
+            except Exception as e:  # kilit kurulamazsa müdahale yine çalışsın (kilit en iyi çabadır)
+                log.info("%s: müdahale giriş kilidi başlatılamadı: %s", device["name"], e)
         asyncio.ensure_future(self._pump(device["name"]))
 
     async def _pump_shared(self, reader: asyncio.StreamReader, name: str):

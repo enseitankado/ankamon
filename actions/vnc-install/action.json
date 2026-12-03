@@ -1,6 +1,6 @@
 {
-  "title": "Ekran istemcisini (x11vnc) kur",
-  "description": "Ekranlar sekmesindeki canlı önizleme ve fare/klavye ile müdahale için cihazda gereken x11vnc paketini kurar; kuruluysa yeniden kurmaz. Cihazda kalıcı bir VNC servisi ya da ağa açık port oluşturulmaz: x11vnc yalnız izleme istendiğinde SSH tüneli üzerinden, cihazın kendi içinde başlatılır; sshd'de TCP yönlendirme kapalıysa açılır. Ayarlarda \"Ekran istemcisini otomatik kur\" açıksa Ekranlar sekmesi bu işlemi gerektiğinde kendiliğinden, arka planda çalıştırır. Paket deposuna erişim gerekir.",
+  "title": "Ekran istemcisini kur",
+  "description": "Ekranlar sekmesindeki canlı önizleme ve fare/klavye ile müdahale için cihazda gereken ekran (VNC) istemcisini kurar; kuruluysa yeniden kurmaz. Linux: x11vnc paketi — kalıcı servis ya da ağa açık port açılmaz, yalnız izleme istendiğinde SSH tüneli üzerinden cihazın içinde başlatılır (gerekirse sshd'de TCP yönlendirme açılır). Windows: TightVNC hizmeti, yalnız 127.0.0.1'de ve kimlik doğrulamasız (loopback) kurulur — erişim yalnız Ankamon'un SSH tüneli üzerindendir, ağa açık VNC portu yoktur. Ayarlarda \"Ekran istemcisini otomatik kur\" açıksa Ekranlar sekmesi bu işlemi gerektiğinde kendiliğinden, arka planda çalıştırır. Paket deposuna / kurulum paketine erişim gerekir.",
   "category": "Ekran",
   "feature": "actions",
   "confirm": false,
