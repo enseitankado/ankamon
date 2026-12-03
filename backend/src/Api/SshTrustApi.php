@@ -312,13 +312,13 @@ final class SshTrustApi
             return ['now' => $now, 'events' => []];
         }
         return ['now' => $now, 'events' => Db::all(
-            "SELECT 'pending:' || r.id AS key, 'pending' AS kind, r.id AS request_id, NULL::int AS device_id, r.hostname AS name, host(r.ip) AS ip,
+            "SELECT 'pending:' || r.id AS key, 'pending' AS kind, r.id AS request_id, NULL::int AS device_id, r.hostname AS name, r.hostname, host(r.ip) AS ip,
                     r.macs[1] AS mac, r.os, '' AS approved_by, extract(epoch FROM r.created_at)::bigint AS at
                FROM device_enroll_requests r
               WHERE r.status = 'pending' AND r.source = 'enroll' AND r.created_at > to_timestamp(?::float8 - 10)
              UNION ALL
              SELECT 'added:' || b.id || ':' || extract(epoch FROM t.first_approved_at)::bigint, 'added', NULL, b.id,
-                    COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip), ''), host(b.ip), COALESCE(b.mac, b.wifi_mac)::text,
+                    COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip), ''), COALESCE(b.hostname, ''), host(b.ip), COALESCE(b.mac, b.wifi_mac)::text,
                     COALESCE((SELECT q.os FROM device_enroll_requests q WHERE q.device_id = b.id ORDER BY q.id DESC LIMIT 1), ''),
                     t.approved_by, extract(epoch FROM t.first_approved_at)::bigint
                FROM device_ssh_trust t JOIN devices b ON b.id = t.device_id

@@ -42,7 +42,7 @@ qx.Class.define("ankamon.ui.network.JoinedClientNotices", {
     POLL_MS: 4000,
     WIDTH: 330,
     /** Bir kartın yaklaşık yüksekliği (ekrana kaç kart sığar). */
-    CARD_HEIGHT: 190,
+    CARD_HEIGHT: 215,
 
     __timer: null,
     __after: 0,
@@ -130,8 +130,11 @@ qx.Class.define("ankamon.ui.network.JoinedClientNotices", {
       head.add(close);
       card.add(head);
       const time = new Date(e.at * 1000).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
-      const line = [e.ip, e.mac, e.os].filter(Boolean).map(esc).join(" · ");
-      card.add(new qx.ui.basic.Label(`<b>${esc(e.name || e.ip || e.mac || "adsız")}</b><br>${line}<br>` +
+      // Kullanıcı isteği 2026-12-03: kart, istemcinin Ankamon'a hangi takma ad, bilgisayar adı ve MAC ile eklendiğini açıkça söyler.
+      const line = [e.ip, e.os].filter(Boolean).map(esc).join(" · ");
+      const field = (label, value) => value ? `${label}: <b>${esc(value)}</b><br>` : "";
+      card.add(new qx.ui.basic.Label(field(pending ? "Takma ad (onaylanınca)" : "Takma ad", e.name || e.ip || "adsız") +
+        field("Bilgisayar adı", e.hostname) + field("MAC", e.mac) + (line ? line + "<br>" : "") +
         `<span style="opacity:.75">${time}${!pending && e.approved_by ? " · onaylayan: " + esc(e.approved_by) : ""}</span>`)
         .set({ rich: true, wrap: true, selectable: true, textColor: "text" }));
       const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(6));

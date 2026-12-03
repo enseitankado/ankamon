@@ -174,7 +174,8 @@ try {
     Write-Progress -Activity "Bu bilgisayar Ankamon'a ekleniyor" -Completed
     Write-Host ""
     Write-Host "   ==================================================" -ForegroundColor Green
-    Write-Host ("   {0}" -f ("$res").Trim()) -ForegroundColor Green
+    # Sunucu yanitinin ilk satiri sonuc cumlesi, sonrakiler kaydin ozeti (bilgisayar adi, takma ad, MAC); her satir hizali basilir.
+    foreach ($satir in (("$res").Trim() -split "`r?`n")) { Write-Host ("   {0}" -f $satir) -ForegroundColor Green }
     Write-Host "   Islem tamamlandi. Bu pencereyi kapatabilirsiniz." -ForegroundColor Green
     Write-Host "   ==================================================" -ForegroundColor Green
   } catch {

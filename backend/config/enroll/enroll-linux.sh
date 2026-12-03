@@ -258,7 +258,8 @@ main() {
   bildirildi=
   [ "$kod" = 200 ] && bildirildi=1
   if [ -n "$bildirildi" ]; then
-    ok "$res"
+    # İlk satır sonuç cümlesi, sonrakiler kaydın özeti (bilgisayar adı, takma ad, MAC): her satır hizalı basılır.
+    printf '%s\n' "$res" | { IFS= read -r ilk; ok "$ilk"; while IFS= read -r satir; do say "    $satir"; done; }
   else
     warn "Ankamon'a bildirilemedi${res:+ ($res)}; cihazı Ankamon'da Varlıklar ▸ Cihaz ekle ile ekleyebilirsiniz."
   fi

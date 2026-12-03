@@ -295,14 +295,16 @@ final class EnrollApi
         $pdo = Db::pdo();
         $pdo->beginTransaction();
         Db::one('SELECT code FROM device_enroll_tokens WHERE code = ? FOR UPDATE', [$code]);  // sayaç yarışması olmasın
-        $mine = Db::one('SELECT id, status FROM device_enroll_requests WHERE code = ? AND macs && ?::text[] ORDER BY id DESC LIMIT 1', [$code, $macSet]);
+        $mine = Db::one('SELECT id, status, device_id FROM device_enroll_requests WHERE code = ? AND macs && ?::text[] ORDER BY id DESC LIMIT 1', [$code, $macSet]);
         if ($mine === null && self::uses($code) >= (int) $token['max_uses']) {
             $pdo->rollBack();
             self::plain(410, 'Bu katılım komutunun cihaz sayısı doldu; Ankamon arayüzünden yeni komut alın.');
         }
         if ($mine !== null && $mine['status'] !== 'pending') {
             $pdo->rollBack();
-            self::plain(200, $mine['status'] === 'approved' ? 'Bu cihaz bu komutla zaten onaylandı.' : 'Bu cihazın katılımı yönetici tarafından reddedildi.');
+            self::plain(200, $mine['status'] === 'approved'
+                ? "Bu cihaz bu komutla zaten onaylandı.\n" . self::recordSummary($hostname, $mine['device_id'] !== null ? (int) $mine['device_id'] : null, $wired, $wireless)
+                : 'Bu cihazın katılımı yönetici tarafından reddedildi.');
         }
         $vals = [$hostname, $os, $family, '{' . implode(',', $wired) . '}', '{' . implode(',', $wireless) . '}', $request->ip() ?: null, $keySet];
         if ($mine !== null) {
@@ -337,17 +339,45 @@ final class EnrollApi
         $auto = in_array($token['auto_approve'], [true, 't', 1, '1'], true) && $ipMatches;
         if ($auto) {
             try {
-                SshTrustApi::approveRequest($request, null, $reqId, Auth::ADMIN_USERNAME);
-                self::plain(200, "Cihaz Ankamon'a eklendi ve artık yönetilebilir.");
+                $deviceId = SshTrustApi::approveRequest($request, null, $reqId, Auth::ADMIN_USERNAME);
+                self::plain(200, "Cihaz Ankamon'a eklendi ve artık yönetilebilir.\n" . self::recordSummary($hostname, $deviceId, $wired, $wireless));
             } catch (\Throwable $e) {
                 // Onay başarısız: istek bekliyor olarak kalsın, yönetici Varlıklar'dan onaylasın.
             }
         }
         if ($bindIp !== '' && !$ipMatches) {
             self::plain(200, "Cihaz Ankamon'a bildirildi; ancak bu komut başka bir bilgisayarda üretildiğinden güvenlik gereği "
-                . "otomatik onay verilmedi. Doğruysa yönetici Varlıklar listesinden onaylayabilir.");
+                . "otomatik onay verilmedi. Doğruysa yönetici Varlıklar listesinden onaylayabilir.\n" . self::recordSummary($hostname, null, $wired, $wireless));
         }
-        self::plain(200, "Cihaz Ankamon'a bildirildi. Kısa süre içinde yönetilebilir olmazsa yönetici Varlıklar listesinden onaylayabilir.");
+        self::plain(200, "Cihaz Ankamon'a bildirildi. Kısa süre içinde yönetilebilir olmazsa yönetici Varlıklar listesinden onaylayabilir.\n"
+            . self::recordSummary($hostname, null, $wired, $wireless));
+    }
+
+    /**
+     * Katılım sonu özeti (kullanıcı isteği 2026-12-03): betik bitince kullanıcı, cihazın Ankamon'a hangi bilgisayar adı, takma ad ve
+     * MAC ile eklendiğini görsün. Onaylanmış cihazda değerler cihaz kaydından okunur (aynı MAC ile önceden kayıtlıysa onun takma adı
+     * korunur); onay bekleyende takma ad, onayda verilecek ad olur (SshTrustApi::approveRequest: bilgisayar adı, yoksa IP).
+     * Satırlar betikte olduğu gibi basılır (Windows ve Linux betikleri yanıtı satır satır yazar).
+     */
+    private static function recordSummary(string $hostname, ?int $deviceId, array $wired, array $wireless): string
+    {
+        $d = $deviceId !== null
+            ? Db::one('SELECT label, hostname, mac::text AS mac, wifi_mac::text AS wifi_mac FROM devices WHERE id = ?', [$deviceId])
+            : null;
+        $name = $d ? (string) ($d['hostname'] ?: $hostname) : $hostname;
+        $alias = $d ? (string) $d['label'] : ($hostname !== '' ? $hostname . ' (onaylanınca)' : '');
+        $wiredMac = $d ? (string) ($d['mac'] ?? '') : ($wired[0] ?? '');
+        $wifiMac = $d ? (string) ($d['wifi_mac'] ?? '') : ($wireless[0] ?? '');
+        $lines = ["Ankamon'daki kaydı:"];
+        $lines[] = '  Bilgisayar adı : ' . ($name !== '' ? $name : '-');
+        $lines[] = '  Takma ad       : ' . ($alias !== '' ? $alias : '-');
+        if ($wiredMac !== '') {
+            $lines[] = '  MAC (kablolu)  : ' . $wiredMac;
+        }
+        if ($wifiMac !== '' && $wifiMac !== $wiredMac) {
+            $lines[] = '  MAC (kablosuz) : ' . $wifiMac;
+        }
+        return implode("\n", $lines);
     }
 
     private static function plain(int $status, string $text): never
