@@ -62,7 +62,8 @@ qx.Class.define("ankamon.theme.Registry", {
       "darktheme": { theme: ankamon.theme.ThemeDark, label: "Dark (koyu degrade)" },
       "bernstein": { theme: ankamon.theme.ThemeBernstein, label: "Bernstein (koyu amber)" }
     },
-    DEFAULT: "blue-light",
+    // Yeni hesapların ve giriş ekranının teması: Fluent Açık (Windows 11) — kullanıcı isteği 2026-12-03 (göç 079).
+    DEFAULT: "fluent-light",
 
     /** Verilen anahtara karşılık gelen temayı anında uygular; bilinmeyen/boş anahtar varsayılana düşer. */
     apply(key) {

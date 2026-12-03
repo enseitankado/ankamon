@@ -123,6 +123,11 @@ qx.Class.define("ankamon.Application", {
           // ama giriş olmuyor" gibi görünüyordu (2026-11-13) — hata en azından tarayıcı konsolunda görünsün.
           console.error("Ankamon arayüzü kurulamadı:", e);
         }
+        if (!user) {
+          // Oturum yokken giriş ekranı da varsayılan temayla (Fluent Açık) çizilir; derleme teması (ankamon.theme.Theme)
+          // yalnız ilk yüklemenin iskeletidir (kullanıcı isteği 2026-12-03).
+          ankamon.theme.Registry.apply(ankamon.theme.Registry.DEFAULT);
+        }
         // Sayfa yeniden yüklenince de (ör. kapatılan oturumda F5) yöneticinin kapattığı söylenir.
         this.__showLogin(e && e.revoked ? { revoked: true, message: e.message } : null);
       }

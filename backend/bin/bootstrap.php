@@ -78,17 +78,20 @@ if ($legacy !== null && Db::value("SELECT 1 FROM settings WHERE key = 'ssh_acces
     echo "Eski 'device_access' ayarı 'ssh_access' olarak taşındı.\n";
 }
 
+// Cihaz erişim bilgisi .env'den: docker-compose.yml BOARD_SSH_* / BOARD_SMB_* adıyla geçirir (install.sh de o adla uyarır);
+// DEVICE_* adları terim geçişinden kalan yedek. Önceden yalnız DEVICE_* okunduğundan .env'ye yazılan parola yok sayılıyordu
+// (2026-12-03). Ayar bir kez yazılır; sonrası Ayarlar'dan.
 if (Db::value("SELECT 1 FROM settings WHERE key = 'ssh_access'") === null) {
     Settings::set('ssh_access', [
-        'user' => getenv('DEVICE_SSH_USER') ?: 'root',
-        'password' => getenv('DEVICE_SSH_PASSWORD') ?: '',
+        'user' => getenv('BOARD_SSH_USER') ?: getenv('DEVICE_SSH_USER') ?: 'root',
+        'password' => getenv('BOARD_SSH_PASSWORD') ?: getenv('DEVICE_SSH_PASSWORD') ?: '',
     ]);
     echo "SSH erişim bilgileri ayarlara yazıldı.\n";
 }
 if (Db::value("SELECT 1 FROM settings WHERE key = 'samba_access'") === null) {
     Settings::set('samba_access', [
-        'user' => getenv('DEVICE_SMB_USER') ?: 'root',
-        'password' => getenv('DEVICE_SMB_PASSWORD') ?: '',
+        'user' => getenv('BOARD_SMB_USER') ?: getenv('DEVICE_SMB_USER') ?: 'root',
+        'password' => getenv('BOARD_SMB_PASSWORD') ?: getenv('DEVICE_SMB_PASSWORD') ?: '',
     ]);
     echo "Samba erişim bilgileri ayarlara yazıldı.\n";
 }

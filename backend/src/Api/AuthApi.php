@@ -41,6 +41,9 @@ final class AuthApi
 {
     private const MAX_FAILURES = 8;   // 10 dakikada, kullanıcı adı ya da adres başına
 
+    /** Varsayılan tema (Registry.DEFAULT ve users.theme sütun varsayılanı, göç 079 ile aynı; kullanıcı isteği 2026-12-03). */
+    private const DEFAULT_THEME = 'fluent-light';
+
     /** frontend/source/class/ankamon/theme/Registry.js ile birebir eşleşmeli anahtarlar. */
     private const THEMES = [
         'blue-light', 'blue-dark', 'green-light', 'purple-dark',
@@ -104,7 +107,7 @@ final class AuthApi
             'username' => $user['username'],
             'full_name' => $user['full_name'],
             'is_admin' => $user['is_admin'],
-            'theme' => in_array($user['theme'], self::THEMES, true) ? $user['theme'] : self::THEMES[0],
+            'theme' => in_array($user['theme'], self::THEMES, true) ? $user['theme'] : self::DEFAULT_THEME,
             'features' => $user['is_admin']
                 ? array_keys(require dirname(__DIR__, 2) . '/config/features.php')
                 : $user['features'],

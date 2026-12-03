@@ -43,7 +43,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   function syncTheme() {
     var json = function (r) { if (!r.ok) throw new Error(r.status); return r.json(); };
     return fetch("/api/auth/me", { headers: { "X-Requested-With": "ankamon" } }).then(json).then(function (me) {
-      var theme = (me.user || me).theme || "blue-light";
+      var theme = (me.user || me).theme || "fluent-light";
       var key = theme === "blue-light" ? "default" : theme;
       var dark = DARK.indexOf(theme) !== -1;
       // FileBrowser 2.x: kendi hesabı ?username=self ile okunur, sorgusuz PATCH oturumdaki kullanıcıyı günceller.
