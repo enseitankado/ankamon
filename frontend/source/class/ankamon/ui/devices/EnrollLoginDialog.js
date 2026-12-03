@@ -148,6 +148,56 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
 
       win.add(label("Komutu çalıştırdıktan sonra bilgisayar kısa süre içinde kendiliğinden eklenir. Görünmezse yöneticiniz " +
         "Ankamon'daki Varlıklar listesinden onaylayabilir.", { textColor: "app-muted" }));
+
+      // Komut penceresi, cihaz bu komutla katılınca "başarıyla eklendi"ye dönüşür (kullanıcı isteği 2026-12-03).
+      // Giriş ekranından (kimliksiz) yoklama: GET /enroll/login/status?code — cihaz ayrıntısı yalnız komutu üreten tarayıcıya gelir.
+      let poll = null;
+      const stopPoll = () => {
+        if (poll) {
+          poll.stop();
+          poll.dispose();
+          poll = null;
+        }
+      };
+      const finish = (caption, headHtml, info, extra) => {
+        stopPoll();
+        timer.stop();
+        win.removeAll();
+        win.setCaption(caption);
+        win.add(label(headHtml));
+        const who = [info && info.name, info && info.ip, info && info.mac].filter(Boolean)
+          .map(t => qx.bom.String.escape(t)).join(" · ");
+        if (who) {
+          win.add(label(who, { textColor: "app-muted" }));
+        }
+        if (extra) {
+          win.add(label(extra, { textColor: "app-muted" }));
+        }
+        const done = new qx.ui.form.Button("Kapat");
+        done.addListener("execute", () => win.close());
+        ankamon.ui.Dialog.buttons(win, [done]);
+      };
+      poll = new qx.event.Timer(4000);
+      poll.addListener("interval", () => {
+        ankamon.io.Api.get("/enroll/login/status", { code: res.code }).then(st => {
+          if (win.isDisposed()) {
+            stopPoll();
+            return;
+          }
+          if (st.state === "added") {
+            finish("Bilgisayar eklendi", '<b style="font-size:15px">✅ Bilgisayar Ankamon\'a başarıyla eklendi.</b>', st,
+              "Artık bu bilgisayarı Ankamon'da yönetebilirsiniz; giriş yaptıktan sonra Varlıklar listesinde görünür.");
+          } else if (st.state === "pending") {
+            // Komut başka bir bilgisayarda çalıştırıldıysa otomatik onay verilmez (bind_ip): cihaz katıldı, onay bekliyor.
+            finish("Cihaz katıldı — onay bekliyor", "<b>Bir cihaz bu komutla katıldı, ancak otomatik onaylanmadı</b> " +
+              "(komut büyük olasılıkla başka bir bilgisayarda çalıştırıldı).", st,
+              "Yöneticiniz Ankamon'daki Varlıklar listesinden bu cihazı onaylayabilir.");
+          }
+        }).catch(() => { /* geçici hata / süre doldu: sonraki yoklama ya da süre sayacı */ });
+      });
+      poll.start();
+      win.addListener("close", stopPoll);
+
       const close = new qx.ui.form.Button("Kapat");
       close.addListener("execute", () => win.close());
       ankamon.ui.Dialog.buttons(win, [close]);

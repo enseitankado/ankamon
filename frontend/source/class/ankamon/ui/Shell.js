@@ -59,8 +59,10 @@ qx.Class.define("ankamon.ui.Shell", {
     const prefs = user.ui_prefs || (user.ui_prefs = {});
     const NAV = ankamon.ui.Shell;
     const navWidth = Math.min(NAV.NAV_MAX, Math.max(NAV.NAV_MIN, Number(prefs["nav.width"]) || NAV.NAV_DEFAULT));
-    this.__navPane = new qx.ui.container.Composite(new qx.ui.layout.Grow()).set({ width: navWidth });
-    this.__navPane.add(this.__createTree());
+    this.__navPane = new qx.ui.container.Composite(new qx.ui.layout.VBox()).set({ width: navWidth, backgroundColor: "app-nav" });
+    const navTree = this.__createTree();
+    this.__navPane.add(this.__createNavFilter());   // üstte menü arama kutusu (kullanıcı isteği 2026-12-03)
+    this.__navPane.add(navTree, { flex: 1 });
     this.__stack = new qx.ui.container.Stack().set({ padding: [4, 10, 10, 10] }); // üstte az boşluk (kullanıcı isteği 2026-11-13: görünür alan)
     // flex ÇIPLAK SAYI olarak verilemez (qx.ui.core.Widget.__addHelper options'ı doğrudan
     // setLayoutProperties()'e geçirir, obje bekler) — bare "1" sessizce yok sayılıyordu, Stack
@@ -332,6 +334,8 @@ qx.Class.define("ankamon.ui.Shell", {
     __stack: null,
     __tree: null,
     __navPane: null,
+    __navFilter: null,
+    __navOpenSaved: null,
     __nodes: null,
     __revealing: false,
     __silentTree: false,
@@ -391,6 +395,73 @@ qx.Class.define("ankamon.ui.Shell", {
       });
       pages.forEach(p => { if (byId[p.id]) { ordered.push(p); } });
       return ordered;
+    },
+
+    /** Sol menünün üstündeki arama kutusu (kullanıcı isteği 2026-12-03): yazdıkça ağaç o metne göre süzülür. */
+    __createNavFilter() {
+      const f = new qx.ui.form.TextField().set({
+        placeholder: "Menüde ara…",
+        liveUpdate: true,
+        margin: [6, 8, 4, 8]
+      });
+      f.addListener("changeValue", e => this.__filterTree((e.getData() || "").trim()));
+      f.addListener("keydown", e => { if (e.getKeyIdentifier() === "Escape") { f.setValue(""); } });
+      this.__navFilter = f;
+      return f;
+    },
+
+    /**
+     * Sol menü ağacını arama metnine göre süzer (büyük/küçük harf ve Türkçe duyarsız). Eşleşmeyen yapraklar gizlenir;
+     * bir klasör, kendisi ya da altındakilerden biri eşleştiğinde görünür ve açılır. Metin boşalınca ağaç eski
+     * (kullanıcının) açıklık durumuna döner. Açma/kapama __revealing ile korunur → nav.open tercihleri KİRLENMEZ.
+     */
+    __filterTree(q) {
+      if (!this.__tree) {
+        return;
+      }
+      const needle = (q || "").toLocaleLowerCase("tr");
+      const root = this.__tree.getRoot();
+      if (needle && !this.__navOpenSaved) {
+        // Filtre başlangıcında mevcut açıklık durumunu bir kez sakla (temizlenince geri yüklenir).
+        this.__navOpenSaved = new Map();
+        const save = n => (n.getChildren ? n.getChildren() : []).forEach(c => {
+          if (c.setOpen) {
+            this.__navOpenSaved.set(c, c.getOpen());
+          }
+          save(c);
+        });
+        save(root);
+      }
+      const match = n => ((n.getLabel && n.getLabel()) || "").toLocaleLowerCase("tr").indexOf(needle) !== -1;
+      const wasRevealing = this.__revealing;
+      this.__revealing = true; // programatik açma/kapama kullanıcı tercihi sayılmasın (nav.open'a yazılmaz)
+      const visit = n => {
+        const isRoot = n === root;
+        let anyChild = false;
+        (n.getChildren ? n.getChildren() : []).forEach(c => {
+          if (visit(c)) {
+            anyChild = true;
+          }
+        });
+        const show = needle === "" || anyChild || (!isRoot && match(n));
+        if (!isRoot) {
+          n.setVisibility(show ? "visible" : "excluded");
+        }
+        if (needle && anyChild && n.setOpen) {
+          n.setOpen(true);
+        }
+        return show;
+      };
+      visit(root);
+      if (!needle && this.__navOpenSaved) {
+        this.__navOpenSaved.forEach((open, n) => {
+          if (n !== root && n.setOpen) {
+            n.setOpen(open);
+          }
+        });
+        this.__navOpenSaved = null;
+      }
+      this.__revealing = wasRevealing;
     },
 
     __createTree() {

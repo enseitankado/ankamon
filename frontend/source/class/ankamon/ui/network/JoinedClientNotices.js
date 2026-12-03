@@ -153,7 +153,8 @@ qx.Class.define("ankamon.ui.network.JoinedClientNotices", {
         row.add(approve);
       }
       const show = new qx.ui.form.Button("Varlıklar'da göster");
-      show.addListener("execute", () => qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "network" }));
+      // Varlıklar grid'ini açıp bu istemcinin satırını seçip görünür kılar (kullanıcı isteği 2026-12-03; bkz. page.Network openWith).
+      show.addListener("execute", () => qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "network", focusMac: e.mac }));
       row.add(show);
       card.add(row);
       this.__cards.set(e.key, { card, mac: e.mac });

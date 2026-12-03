@@ -363,6 +363,7 @@ qx.Class.define("ankamon.page.Network", {
     __devices: null,
     __rows: null,
     __shownDevices: null,
+    __focusMac: null,
     __expanded: null,
     __networkId: null,
     __networks: null,
@@ -706,7 +707,56 @@ qx.Class.define("ankamon.page.Network", {
         }
       });
       this.__model.setData(out, false);
+      // Katılan istemci bildirimi "Varlıklar'da göster" (kullanıcı isteği 2026-12-03): ilgili satırı seçip görünür kıl.
+      if (this.__focusMac && this.__focusRowByMac(this.__focusMac)) {
+        this.__focusMac = null;
+      }
       this.__updateNote();
+    },
+
+    /**
+     * OPEN_PAGE yükü ile açılış (bkz. ui.Shell __openPage → widget.openWith): {focusMac} verilirse o MAC'li varlık
+     * satırı seçilip görünür kılınır (katılan istemci bildiriminden "Varlıklar'da göster", kullanıcı isteği 2026-12-03).
+     */
+    openWith(data) {
+      if (!data || !data.focusMac) {
+        return;
+      }
+      this.__focusMac = String(data.focusMac).toLowerCase();
+      if (this.__rows) {
+        // Veri yüklü: hemen dene (bulunmazsa aşağıdaki refresh sonrası __apply tekrar dener).
+        if (this.__focusRowByMac(this.__focusMac)) {
+          this.__focusMac = null;
+          return;
+        }
+      }
+      this.refresh();
+      // Bulunamazsa (süzgeçli/henüz gelmedi) odak takılı kalmasın: kısa süre sonra bırak.
+      qx.event.Timer.once(() => { this.__focusMac = null; }, this, 6000);
+    },
+
+    /** Verilen MAC'li varlık satırını seçip görünür kılar. Satır o an listede yoksa false döner (süzgeç/gruba takılı). */
+    __focusRowByMac(mac) {
+      if (!mac || !this.__table) {
+        return false;
+      }
+      const m = String(mac).toLowerCase();
+      const dev = (this.__shownDevices || []).find(d => d.mac && String(d.mac).toLowerCase() === m);
+      if (!dev) {
+        return false;
+      }
+      const model = this.__table.getTableModel();
+      const n = model.getRowCount();
+      for (let i = 0; i < n; i++) {
+        if (model.getValue(0, i) === dev.id) {
+          const sel = this.__table.getSelectionModel();
+          sel.resetSelection();
+          sel.setSelectionInterval(i, i);
+          this.__table.scrollCellVisible(0, i);
+          return true;
+        }
+      }
+      return false;
     },
 
     __toggle(id) {

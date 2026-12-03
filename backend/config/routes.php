@@ -78,6 +78,7 @@ return [
     ['POST',   '/api/enroll',             [Api\EnrollApi::class, 'create'],      'devices.manage'],
     ['POST',   '/api/enroll/revoke',      [Api\EnrollApi::class, 'revoke'],      'devices.manage'],
     ['POST',   '/api/enroll/login',       [Api\EnrollApi::class, 'createFromLogin'], 'public'],
+    ['GET',    '/api/enroll/login/status', [Api\EnrollApi::class, 'loginStatus'],  'public'],
     ['GET',    '/api/enroll/text',        [Api\EnrollApi::class, 'textEnroll'],  'public'],
     ['POST',   '/api/enroll/text',        [Api\EnrollApi::class, 'textEnroll'],  'public'],
     ['GET',    '/api/enroll/script',      [Api\EnrollApi::class, 'script'],      'public'],

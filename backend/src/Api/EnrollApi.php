@@ -94,6 +94,41 @@ final class EnrollApi
     }
 
     /**
+     * GET /api/enroll/login/status (herkese açık): Giriş ekranı "İstemci ekle" penceresi, ürettiği katılım komutuyla bir
+     * cihazın katılıp katılmadığını yoklar (kullanıcı isteği 2026-12-03: komut penceresi başarıyla eklenince "eklendi"ye
+     * dönüşsün). Yalnız KODLA sorgulanır; cihaz ayrıntısı (ad/MAC/IP/OS) YALNIZ komutu üreten tarayıcıya (bind_ip) verilir —
+     * kod ele geçse bile başka bir adresten gelen yoklamaya yalnız durum döner, cihaz bilgisi sızmaz.
+     * Döner: state = waiting | pending | added | rejected | expired (+ bind_ip eşleşiyorsa name/mac/os/ip).
+     */
+    public function loginStatus(Request $request, ?array $user): array
+    {
+        $code = strtolower((string) $request->query('code'));
+        if (!preg_match('/^[a-z0-9]{6}$/', $code)) {
+            return ['state' => 'expired'];
+        }
+        $token = Db::one('SELECT host(bind_ip) AS bind_ip, expires_at, revoked FROM device_enroll_tokens WHERE code = ?', [$code]);
+        if ($token === null) {
+            return ['state' => 'expired'];
+        }
+        $req = Db::one(
+            "SELECT hostname, os, status, macs[1] AS mac, host(ip) AS ip FROM device_enroll_requests
+              WHERE code = ? ORDER BY id DESC LIMIT 1",
+            [$code]
+        );
+        $expired = $token['revoked'] || strtotime((string) $token['expires_at']) <= time();
+        if ($req === null) {
+            return ['state' => $expired ? 'expired' : 'waiting'];
+        }
+        $state = $req['status'] === 'approved' ? 'added' : ($req['status'] === 'rejected' ? 'rejected' : 'pending');
+        $bind = $token['bind_ip'];
+        if ($bind !== null && $bind !== '' && $request->ip() !== $bind) {
+            return ['state' => $state]; // komutu üreten tarayıcı değil: ayrıntı verme
+        }
+        return ['state' => $state, 'name' => $req['hostname'] ?: null, 'mac' => $req['mac'] ?: null,
+                'os' => $req['os'] ?: null, 'ip' => $req['ip'] ?: null];
+    }
+
+    /**
      * GET/POST /api/enroll/text (herkese açık): JavaScript çalıştıramayan METİN TARAYICI (lynx, w3m, links…) için giriş
      * geri çekimi (kullanıcı isteği 2026-12-02). qooxdoo arayüzü yüklenemediğinden boot/index.html'in <noscript> formu
      * buraya POST eder; yanıt düz HTML'dir. Tek işlev: sistem sahibinin (ankamon) parolasıyla "İstemci ekle" komutu üretmek
