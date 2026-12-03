@@ -965,9 +965,21 @@ qx.Class.define("ankamon.ui.Shell", {
         this.__applyPendingNav();
         return;
       }
+      // Alt gruplar (kullanıcı isteği 2026-12-03): yalnız kök gruplar Ağ'ın altına düz eklenir; her kökün altına 1 düzey
+      // alt grubu iç içe girer (çocukları __groupNode içinde eklenir). Üst düzey "old" yalnız kök düğümleri bulur.
+      const kids = new Map();
+      groups.filter(g => g.parent_id).forEach(g => {
+        if (!kids.has(g.parent_id)) {
+          kids.set(g.parent_id, []);
+        }
+        kids.get(g.parent_id).push(g);
+      });
+      const childrenOf = g => (kids.get(g.id) || []).slice().sort((a, b) => a.name.localeCompare(b.name, "tr"));
+      const roots = groups.filter(g => !g.parent_id);
+      const sigOf = g => this.__groupSig(g) + "|" + childrenOf(g).map(c => this.__groupSig(c)).join(";");
       const old = folder.getChildren().filter(n => n.getUserData("assetGroup"));
       const have = new Set(old.map(n => n.getUserData("groupSig")));
-      const sameList = old.length === groups.length && groups.every(g => have.has(this.__groupSig(g)));
+      const sameList = old.length === roots.length && roots.every(g => have.has(sigOf(g)));
       if (sameList) {
         this.__applyPendingNav();
         return;
@@ -984,21 +996,25 @@ qx.Class.define("ankamon.ui.Shell", {
         });
         let at = folder.getChildren().indexOf(network) + 1;
         const devicesPage = ankamon.ui.Shell.PAGES.find(p => p.id === "devices");
-        groups.forEach(group => {
-          const node = this.__groupNode(group, devicesPage);
+        roots.forEach(group => {
+          const node = this.__groupNode(group, devicesPage, childrenOf(group));
+          node.setUserData("groupSig", sigOf(group));  // çocukları da içeren imza (yeniden kurma tetikleyici)
           folder.addAt(node, at++);
           this.__makeChildReorderable(node);
-          if (group.id === selectedId) {
-            const again = [node].concat(node.getItems ? node.getItems(true) : [])
-              .find(n => n.getUserData("page") === selectedPage && (n.getUserData("tab") || null) === (selectedTab || null)) || node;
+        });
+        // Seçim geri getirme: seçili grup (kök ya da alt grup) ağacın herhangi bir düzeyinde olabilir.
+        if (selectedId) {
+          const match = this.__tree.getRoot().getItems(true).filter(n => n.getUserData("assetGroup") === selectedId);
+          const again = match.find(n => n.getUserData("page") === selectedPage && (n.getUserData("tab") || null) === (selectedTab || null))
+            || match[0];
+          if (again) {
             this.__reveal(again);
             this.__tree.setSelection([again]);
+          } else if (!groups.some(g => g.id === selectedId)) {
+            this.__tree.setSelection([network]);
           }
-        });
-        this.__applyChildOrder(folder);
-        if (selectedId && !groups.some(g => g.id === selectedId)) {
-          this.__tree.setSelection([network]);
         }
+        this.__applyChildOrder(folder);
       } finally {
         this.__silentTree = false;
       }
@@ -1018,11 +1034,12 @@ qx.Class.define("ankamon.ui.Shell", {
      * taşır (assetGroup): seçilince sayfa o grubun cihazlarına süzülür. "Yönetilebilir" = Ankamon'da cihaz kaydı var (anlık SSH
      * durumu değil — akşam tahtalar kapanınca menüler kaybolmasın).
      */
-    __groupNode(group, devicesPage) {
+    __groupNode(group, devicesPage, children) {
       const S = ankamon.ui.Shell;
       const pageOf = id => S.PAGES.find(p => p.id === id);
       const allowed = p => p && this.__allowed(p);
       const managed = (group.devices || []).length > 0;
+      children = children || [];
       const subs = [];
       const leaf = (page, key, label) => {
         const n = new qx.ui.tree.TreeFile(label);
@@ -1050,7 +1067,7 @@ qx.Class.define("ankamon.ui.Shell", {
       if (metrics && (group.sensors || 0) > 0) {
         subs.push(leaf(diag, metrics.key, metrics.label));
       }
-      const node = subs.length ? new qx.ui.tree.TreeFolder(group.name) : new qx.ui.tree.TreeFile(group.name);
+      const node = (subs.length || children.length) ? new qx.ui.tree.TreeFolder(group.name) : new qx.ui.tree.TreeFile(group.name);
       this.__hideThemeIcon(node);
       node.setUserData("page", devicesPage);
       node.setUserData("assetGroup", group.id);
@@ -1075,7 +1092,9 @@ qx.Class.define("ankamon.ui.Shell", {
         node.add(sub);
         [sub].concat(sub.getItems ? sub.getItems(true) : []).forEach(n => n.setUserData("assetGroup", group.id));
       });
-      if (subs.length) {
+      // Alt gruplar (kullanıcı isteği 2026-12-03): kök grubun altına 1 düzey alt grup düğümleri (kendi alt sayfalarıyla).
+      children.forEach(child => node.add(this.__groupNode(child, devicesPage, [])));
+      if (subs.length || children.length) {
         this.__rememberOpen(node, `group.${group.id}`);
       }
       return node;

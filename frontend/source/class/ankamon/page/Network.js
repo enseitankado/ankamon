@@ -996,6 +996,34 @@ qx.Class.define("ankamon.page.Network", {
     },
 
     /**
+     * "İşaretlilerden alt grup oluştur": seçili bir KÖK grubu 1 alt düzey alt gruplara ayırmak için, işaretli varlıklarla
+     * bu grubun altında yeni bir alt grup kurar (POST /network/groups parent_id). Üyeler bağımsızdır; aynı varlık hem
+     * grupta hem alt grupta olabilir (ayırma üyeliği taşımaz, yeni bir alt liste ekler).
+     */
+    async __createSubgroup(parent, devices) {
+      const name = await ankamon.ui.Dialog.prompt(
+        `<b>${qx.bom.String.escape(parent.name)}</b> grubunun altında, işaretli <b>${devices.length}</b> varlıktan alt grup ` +
+        "oluşturulacak. Alt grup adı:", "", "Oluştur", "Yeni alt grup");
+      if (!name) {
+        return;
+      }
+      const log = new ankamon.ui.network.GroupBuildLog(`Alt grup oluşturuluyor: ${name}`);
+      try {
+        const res = await log.step(`Alt grup kaydı ve ${devices.length} varlık üyeliği yazılıyor`,
+          () => ankamon.io.Api.post("/network/groups", { name, ids: devices.map(d => d.id), parent_id: parent.id }),
+          r => `grup no ${r.id}`);
+        this._checkAll(this.__table, false);
+        await log.step("Gruplar yeniden okunuyor, sol menü güncelleniyor", () => this.__loadGroups());
+        await log.step("Alt grup açılıyor", async () => {
+          qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "network", group: res.id });
+        });
+        log.finish(`«${name}» alt grubu «${parent.name}» altında oluşturuldu.`);
+      } catch (e) {
+        log.fail("Alt grup oluşturulamadı. Ayrıntı yukarıdaki kırmızı satırda.");
+      }
+    },
+
+    /**
      * Seçimin o anki TÜM varlıklarını kapsadığı tür(ler): seçimde geçen her etkin tür T için, Varlıklar'daki T türündeki
      * bütün cihazlar seçime dahilse T döner. (Etkin tür = backend'in verdiği d.device_type; COALESCE device_type/type_auto.)
      */
@@ -1098,6 +1126,11 @@ qx.Class.define("ankamon.page.Network", {
       };
       add(`İşaretlileri gruptan çıkar${checked.length ? ` (${checked.length})` : ""}`,
         () => this.__changeMembers(group, checked, true), checked.length > 0);
+      // Alt gruplara ayırma (kullanıcı isteği 2026-12-03): yalnız kök grupta (1 düzey) ve işaretli varlıklarla.
+      if (!group.parent_id) {
+        add(`İşaretlilerden alt grup oluştur…${checked.length ? ` (${checked.length})` : ""}`,
+          () => this.__createSubgroup(group, checked), checked.length > 0);
+      }
       add("Grubu yeniden adlandır…", () => this.__renameGroup(group));
       add("Grubu sil…", () => this.__deleteGroup(group));
       menu.setOpener(button);

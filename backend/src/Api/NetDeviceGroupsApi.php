@@ -55,7 +55,7 @@ final class NetDeviceGroupsApi
     public function deviceGroups(): array
     {
         $rows = Db::all(
-            "SELECT g.id, g.name, to_json(g.auto_device_types) AS auto_types,
+            "SELECT g.id, g.name, g.parent_id, to_json(g.auto_device_types) AS auto_types,
                     COALESCE(array_agg(DISTINCT m.device_id) FILTER (WHERE m.device_id IS NOT NULL), '{}') AS members,
                     COALESCE(array_agg(DISTINCT b.id) FILTER (WHERE b.id IS NOT NULL), '{}') AS devices,
                     count(DISTINCT d.id) FILTER (WHERE COALESCE(NULLIF(d.device_type, ''), d.type_auto) = 'Akıllı tahta') AS smart
@@ -72,6 +72,7 @@ final class NetDeviceGroupsApi
             return [
                 'id' => (int) $r['id'],
                 'name' => $r['name'],
+                'parent_id' => $r['parent_id'] !== null ? (int) $r['parent_id'] : null,
                 'auto_types' => array_values(array_filter((array) json_decode((string) $r['auto_types'], true), 'is_string')),
                 'members' => $ids($r['members']),
                 'devices' => $devices,
@@ -82,43 +83,54 @@ final class NetDeviceGroupsApi
     }
 
     /**
-     * Gövde: {name, ids:[…], auto_types?:[tür…]} — ids Tüm Varlıklar'da işaretli varlıklar.
+     * Gövde: {name, ids:[…], auto_types?:[tür…], parent_id?:int} — ids Tüm Varlıklar'da işaretli varlıklar.
      * auto_types verilirse (o tür(ler)in tüm varlıkları seçime dahil olduğunda frontend sorar), o tür(ler)den sonradan
      * eklenen varlıklar gruba otomatik eklenir (göç 078 tetikleyici); kurulumda o türdeki mevcut varlıklar da doldurulur.
+     * parent_id verilirse grup, o kök grubun 1 alt düzey alt grubu olur (göç 079; yalnız tek düzey — DB tetikleyici denetler).
      */
     public function createDeviceGroup(Request $request, array $user): array
     {
         $name = self::groupName($request->input('name'));
         $ids = self::deviceIds($request->input('ids'), false);
         $autoTypes = self::autoTypes($request->input('auto_types'));
-        $id = Db::transaction(function () use ($name, $ids, $autoTypes, $user) {
-            self::assertFreeName($name, 0);
+        $parentId = self::parentId($request->input('parent_id'), 0);
+        $id = Db::transaction(function () use ($name, $ids, $autoTypes, $parentId, $user) {
+            self::assertFreeName($name, 0, $parentId);
             $id = (int) Db::value(
-                "INSERT INTO net_device_groups (name, created_by, auto_device_types)
-                 VALUES (?, ?, COALESCE((SELECT array_agg(x) FROM jsonb_array_elements_text(?::jsonb) x), '{}'))
+                "INSERT INTO net_device_groups (name, created_by, auto_device_types, parent_id)
+                 VALUES (?, ?, COALESCE((SELECT array_agg(x) FROM jsonb_array_elements_text(?::jsonb) x), '{}'), ?)
                  RETURNING id",
-                [$name, (string) ($user['username'] ?? ''), json_encode($autoTypes)]);
+                [$name, (string) ($user['username'] ?? ''), json_encode($autoTypes), $parentId]);
             self::addMembers($id, $ids);
             self::addMembersByAutoTypes($id);
             return $id;
         });
         Audit::log($user, $request, 'network.group.create', "$id $name (" . count($ids) . ' varlık' .
-            ($autoTypes ? ', otomatik: ' . implode(', ', $autoTypes) : '') . ')');
+            ($parentId ? ", alt grup (üst $parentId)" : '') . ($autoTypes ? ', otomatik: ' . implode(', ', $autoTypes) : '') . ')');
         return ['ok' => true, 'id' => $id];
     }
 
-    /** Gövde: {name?, add?:[…], remove?:[…], auto_types?:[tür…]} — yeniden adlandırma, üye ekle/çıkar, otomatik tür ayarı. */
+    /** Gövde: {name?, add?:[…], remove?:[…], auto_types?:[tür…], parent_id?:int|null} — ad, üye, otomatik tür, üst grup. */
     public function updateDeviceGroup(Request $request, array $user): array
     {
         $id = $request->arg('id');
-        Db::value('SELECT 1 FROM net_device_groups WHERE id = ?', [$id]) ?? throw ApiError::notFound();
+        $curParent = Db::value('SELECT COALESCE(parent_id, 0) FROM net_device_groups WHERE id = ?', [$id]);
+        if ($curParent === null) {
+            throw ApiError::notFound();
+        }
         $name = $request->has('name') ? self::groupName($request->input('name')) : null;
         $add = $request->has('add') ? self::deviceIds($request->input('add'), true) : [];
         $remove = $request->has('remove') ? self::deviceIds($request->input('remove'), true) : [];
         $autoTypes = $request->has('auto_types') ? self::autoTypes($request->input('auto_types')) : null;
-        Db::transaction(function () use ($id, $name, $add, $remove, $autoTypes) {
+        $parentId = $request->has('parent_id') ? self::parentId($request->input('parent_id'), $id) : false;
+        // Ad tekilliği, grubun (değişecekse yeni) üst grubuna göre denetlenir.
+        $scopeParent = $parentId !== false ? $parentId : (int) $curParent;
+        Db::transaction(function () use ($id, $name, $add, $remove, $autoTypes, $parentId, $scopeParent) {
+            if ($parentId !== false) {
+                Db::exec('UPDATE net_device_groups SET parent_id = ? WHERE id = ?', [$parentId ?: null, $id]);
+            }
             if ($name !== null) {
-                self::assertFreeName($name, $id);
+                self::assertFreeName($name, $id, $scopeParent);
                 Db::exec('UPDATE net_device_groups SET name = ? WHERE id = ?', [$name, $id]);
             }
             if ($autoTypes !== null) {
@@ -137,7 +149,8 @@ final class NetDeviceGroupsApi
         });
         Audit::log($user, $request, 'network.group.update', "$id" . ($name !== null ? " ad=$name" : '') .
             ($add ? ' +' . implode(',', $add) : '') . ($remove ? ' -' . implode(',', $remove) : '') .
-            ($autoTypes !== null ? ' otomatik=[' . implode(',', $autoTypes) . ']' : ''));
+            ($autoTypes !== null ? ' otomatik=[' . implode(',', $autoTypes) . ']' : '') .
+            ($parentId !== false ? ' üst=' . ($parentId ?: 'yok') : ''));
         return ['ok' => true];
     }
 
@@ -162,9 +175,36 @@ final class NetDeviceGroupsApi
         return $name;
     }
 
-    private static function assertFreeName(string $name, int $exceptId): void
+    /**
+     * Üst gruba göre varlık çözümü (göç 079): değer yoksa/0/null → kök grup (0 döner); aksi halde var olan ve KÖK bir
+     * grubun id'si olmalı (1 düzey). $selfId grubun kendisi (kendine üst olamaz; güncellemede verilir, oluşturmada 0).
+     */
+    private static function parentId(mixed $value, int $selfId): int
     {
-        if (Db::value('SELECT 1 FROM net_device_groups WHERE lower(name) = lower(?) AND id <> ?', [$name, $exceptId]) !== null) {
+        if ($value === null || $value === '' || $value === 0 || $value === '0') {
+            return 0;
+        }
+        if (!is_int($value) && !(is_string($value) && ctype_digit($value))) {
+            throw ApiError::badRequest('Geçersiz üst grup kimliği.');
+        }
+        $pid = (int) $value;
+        if ($pid === $selfId) {
+            throw ApiError::badRequest('Bir grup kendisinin alt grubu olamaz.');
+        }
+        $parent = Db::value('SELECT COALESCE(parent_id, -1) FROM net_device_groups WHERE id = ?', [$pid]);
+        if ($parent === null) {
+            throw ApiError::badRequest('Üst grup bulunamadı.');
+        }
+        if ((int) $parent !== -1) {
+            throw ApiError::badRequest('Yalnız bir alt düzey desteklenir: seçilen üst grup zaten bir alt gruptur.');
+        }
+        return $pid;
+    }
+
+    private static function assertFreeName(string $name, int $exceptId, int $parentId = 0): void
+    {
+        if (Db::value('SELECT 1 FROM net_device_groups WHERE lower(name) = lower(?) AND COALESCE(parent_id, 0) = ? AND id <> ?',
+                [$name, $parentId, $exceptId]) !== null) {
             throw ApiError::badRequest("\"$name\" adlı bir grup zaten var.");
         }
     }
