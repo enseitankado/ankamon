@@ -41,6 +41,8 @@ satırıyla durumu okur (devices.input_locks — göç 036).
 
 from __future__ import annotations
 
+import base64
+
 from .accounts import _ssh
 
 DIR = "/var/lib/ankamon-input"
@@ -246,6 +248,96 @@ def apply(device: dict, user: str, password: str, input_device: str, lock: bool)
     script = _LOCK.replace("__DAEMON__", _DAEMON) if lock else _UNLOCK
     script = script.replace("__DEVICE__", input_device).replace("__TITLE__", _TITLES[input_device])
     return _ssh(device, user, password, script, timeout=30)
+
+
+# ----------------------------------------------------------------------------------------------------
+# Müdahale (ekran yönetme) sırasında OTOMATİK giriş kilidi — kullanıcı isteği 2026-12-03.
+# ----------------------------------------------------------------------------------------------------
+# Yukarıdaki kalıcı kilitten (systemd, Restart=always) FARKLI: bu grab, müdahale SSH oturumuna bağlı ÖN PLAN bir
+# süreçtir. Ankamon ekran köprüsü, müdahale (control) bağlantısıyla BİRLİKTE ikinci bir SSH başlatır ve bu betiği
+# çalıştırır; betik yalnız fare + dokunmatiği EVIOCGRAB ile tutar (klavye DOKUNULMAZ). Köprü kapanır, çöker, Ankamon
+# kilitlenir ya da ağ koparsa: SSH oturumu düşer → betik SIGHUP alır ya da stdin'de EOF görür → çıkar → çekirdek
+# grab'leri (açık fd'ler kapanınca) OTOMATİK bırakır. Böylece "yönetim sırasında Ankamon çökse bile uzak istemcinin
+# fare/dokunmatiği kilitli kalmaz" GARANTİSİ yapısaldır (kalıcı systemd kilidinin aksine). Oturum bitince (on_close)
+# köprü süreci öldürür / stdin'i kapatır → aynı yoldan hemen bırakılır.
+_SESSION_GRAB = r'''
+import fcntl, glob, os, select, signal, sys
+EVIOCGRAB = 0x40044590
+BTN_LEFT, BTN_TOUCH = 0x110, 0x14a
+ABS_X, ABS_MT_X = 0x00, 0x35
+REL_X = 0x00
+PROP_DIRECT = 0
+WANT = {"mouse", "touch"}   # yalnız fare + dokunmatik (klavye kilitlenmez)
+
+
+def bits(path):
+    try:
+        with open(path) as f:
+            words = f.read().split()
+    except OSError:
+        return 0
+    v = 0
+    for w in words:
+        v = (v << 64) | int(w, 16)
+    return v
+
+
+def has(mask, bit):
+    return bool(mask >> bit & 1)
+
+
+def classes(node):
+    base = "/sys/class/input/%s/device/" % node
+    key = bits(base + "capabilities/key")
+    rel = bits(base + "capabilities/rel")
+    abs_ = bits(base + "capabilities/abs")
+    prop = bits(base + "properties")
+    out = set()
+    if has(rel, REL_X) and has(key, BTN_LEFT):
+        out.add("mouse")
+    if has(abs_, ABS_MT_X) or (has(abs_, ABS_X) and (has(prop, PROP_DIRECT) or has(key, BTN_TOUCH) or has(key, BTN_LEFT))):
+        out.add("touch")
+    return out
+
+
+stop = []
+for _s in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+    signal.signal(_s, lambda *_a: stop.append(1))
+held = {}
+sys.stdout.write("GRAB-READY\n")
+sys.stdout.flush()
+while not stop:
+    paths = glob.glob("/dev/input/event*")
+    for path in paths:
+        node = os.path.basename(path)
+        if (classes(node) & WANT) and path not in held:
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+                fcntl.ioctl(fd, EVIOCGRAB, 1)
+                held[path] = (fd, os.stat(path).st_rdev)
+            except OSError:
+                pass
+    for path in list(held):
+        try:
+            same = os.stat(path).st_rdev == held[path][1]
+        except OSError:
+            same = False
+        if not same:
+            os.close(held.pop(path)[0])
+    # stdin'de EOF ya da kopan bağlantı: Ankamon köprüsü bitti/çöktü → grab'i bırak (çöküşte iade garantisi).
+    r, _, _ = select.select([0], [], [], 2)
+    if r and not os.read(0, 1):
+        break
+for fd, _ in held.values():
+    os.close(fd)
+'''
+
+
+def session_grab_cmd() -> list[str]:
+    """Müdahale SSH'ında çalıştırılacak UZAK komut (fare+dokunmatik grab). Köprü buna sshpass/ssh/opts + hedef ekler.
+    Betik base64 ile tek argümanda; stdin açık tutulur (kapanınca betik EOF görüp grab'i bırakır — çöküşte iade)."""
+    blob = base64.b64encode(_SESSION_GRAB.encode()).decode()
+    return ["python3", "-c", "import base64,sys;exec(base64.b64decode(sys.argv[1]))", blob]
 
 
 def parse(output: str) -> list[str]:

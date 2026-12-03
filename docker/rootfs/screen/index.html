@@ -68,6 +68,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   /* noVNC cihazın imlecini tuvale satır içi stil olarak yazar (salt izlemede de); müdahale kapalıyken
      görüntü alanında fare imleci değişmesin (kullanıcı isteği) — !important satır içi stili ezer. */
   .tile:not(.control) .view, .tile:not(.control) .view * { cursor: default !important; }
+  /* Müdahale bilgi bandı (kullanıcı isteği 2026-12-03): yönetirken uzak fare/dokunmatik kilitli olduğunu operatöre bildirir. */
+  .tile .ctlbanner { position: absolute; top: 0; left: 0; right: 0; z-index: 5; padding: 3px 8px; font-size: 11px; line-height: 1.3;
+    background: rgba(180,40,40,0.92); color: #fff; text-align: center; pointer-events: none; }
   .tile .msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 12px; font-size: 13px; color: #bbb; pointer-events: none; }
   .tile .msg a { pointer-events: auto; color: #6af; }
   .tile.live .msg { display: none; }
@@ -1217,6 +1220,16 @@ class Tile {
     const ctl = this.el.querySelector("button.ctl");
     if (ctl) ctl.classList.toggle("on", on);
     this.el.classList.toggle("control", on); // görünüm değişmez; yalnız imleç kuralı (bkz. CSS)
+    // Operatöre bilgi (kullanıcı isteği 2026-12-03): müdahale sırasında uzak fare + dokunmatik otomatik kilitlenir;
+    // yönetim bitince (müdahale kapanınca / pencere kapanınca) hemen iade edilir (bkz. worker screen __main__ lockproc).
+    let banner = this.el.querySelector(".ctlbanner");
+    if (on && !banner) {
+      banner = document.createElement("div");
+      banner.className = "ctlbanner";
+      banner.textContent = "Müdahale modu — uzak fare ve dokunmatik kilitli (yönetim bitince iade edilir)";
+      this.el.appendChild(banner);
+    }
+    if (banner) banner.style.display = on ? "" : "none";
     if (on) this.q = "view";
     if (!noReconnect) this.reconnect();
   }

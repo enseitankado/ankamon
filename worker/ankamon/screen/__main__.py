@@ -53,6 +53,7 @@ import tornado.websocket
 from psycopg.types.json import Jsonb
 
 from .. import activity, db
+from ..executor import inputlock
 from ..executor.jobs import _device_access
 from . import audio, chat, perf, remote, shared_feed, taskmgr
 from .. import ext
@@ -153,6 +154,8 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
     counted = False
     feed: shared_feed.ScreenFeed | None = None
     writer: asyncio.StreamWriter | None = None
+    # Müdahale sırasında uzak fare+dokunmatiği tutan, bu oturuma bağlı ayrı SSH süreci (kullanıcı isteği 2026-12-03).
+    lockproc: asyncio.subprocess.Process | None = None
 
     async def open(self, device_id: str):
         self.set_nodelay(True)
@@ -259,6 +262,17 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             env=env,
         )
+        # Müdahale sırasında uzak fare + dokunmatiği otomatik kilitle (kullanıcı isteği 2026-12-03): yerel kullanıcı
+        # yöneticiyle çekişmesin. Bu kilit, bu müdahale SSH'ına bağlı AYRI bir süreçtir (inputlock.session_grab_cmd);
+        # oturum/köprü biter, çöker ya da ağ koparsa SSH düşer → betik çıkar → çekirdek grab'i bırakır (iade garantisi).
+        try:
+            self.lockproc = await asyncio.create_subprocess_exec(
+                "sshpass", "-e", "ssh", *_SSH_OPTS, target, *inputlock.session_grab_cmd(),
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                env=env,
+            )
+        except Exception as e:  # kilit kurulamazsa müdahale yine çalışsın (kilit en iyi çabadır)
+            log.info("%s: müdahale giriş kilidi başlatılamadı: %s", device["name"], e)
         asyncio.ensure_future(self._pump(device["name"]))
 
     async def _pump_shared(self, reader: asyncio.StreamReader, name: str):
@@ -342,6 +356,16 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
         proc = self.proc
         if proc and proc.returncode is None:
             proc.kill()  # SSH kapanınca cihazdaki x11vnc stdin'i kapanır ve kendiliğinden çıkar
+        # Müdahale giriş kilidini HEMEN iade et (kullanıcı isteği 2026-12-03): stdin'i kapat (uzak betik EOF görür) +
+        # yerel ssh'ı öldür (uzak betik SIGHUP alır) → grab bırakılır. İkisi de uzak süreci sonlandırır (garanti).
+        lock = self.lockproc
+        if lock and lock.returncode is None:
+            try:
+                if lock.stdin and not lock.stdin.is_closing():
+                    lock.stdin.close()
+            except Exception:
+                pass
+            lock.kill()
 
 
 async def main():
