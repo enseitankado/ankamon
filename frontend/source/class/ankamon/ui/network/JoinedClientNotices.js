@@ -122,7 +122,9 @@ qx.Class.define("ankamon.ui.network.JoinedClientNotices", {
           shadowBlurRadius: 10, shadowVerticalLength: 2, shadowColor: "rgba(0,0,0,0.25)" })
       });
       const head = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
-      head.add(new qx.ui.basic.Label(`<b>${pending ? "⏳ Yeni istemci onay bekliyor" : "✅ Yeni istemci eklendi"}</b>`)
+      // again: zaten kayıtlı bilgisayar katılım komutunu yeniden çalıştırdı (kayıt güncellendi; kullanıcı isteği 2026-12-03).
+      const title = pending ? "⏳ Yeni istemci onay bekliyor" : e.again ? "✅ İstemci yeniden eklendi" : "✅ Yeni istemci eklendi";
+      head.add(new qx.ui.basic.Label(`<b>${title}</b>`)
         .set({ rich: true, textColor: "text" }));
       head.add(new qx.ui.core.Spacer(), { flex: 1 });
       const close = new qx.ui.form.Button("×").set({ padding: [0, 6], toolTipText: "Bu bildirimi kapat" });
@@ -133,7 +135,8 @@ qx.Class.define("ankamon.ui.network.JoinedClientNotices", {
       // Kullanıcı isteği 2026-12-03: kart, istemcinin Ankamon'a hangi takma ad, bilgisayar adı ve MAC ile eklendiğini açıkça söyler.
       const line = [e.ip, e.os].filter(Boolean).map(esc).join(" · ");
       const field = (label, value) => value ? `${label}: <b>${esc(value)}</b><br>` : "";
-      card.add(new qx.ui.basic.Label(field(pending ? "Takma ad (onaylanınca)" : "Takma ad", e.name || e.ip || "adsız") +
+      card.add(new qx.ui.basic.Label((e.again ? `<span style="opacity:.75">Bu bilgisayar zaten kayıtlıydı; kaydı güncellendi.</span><br>` : "") +
+        field(pending ? "Takma ad (onaylanınca)" : "Takma ad", e.name || e.ip || "adsız") +
         field("Bilgisayar adı", e.hostname) + field("MAC", e.mac) + (line ? line + "<br>" : "") +
         `<span style="opacity:.75">${time}${!pending && e.approved_by ? " · onaylayan: " + esc(e.approved_by) : ""}</span>`)
         .set({ rich: true, wrap: true, selectable: true, textColor: "text" }));

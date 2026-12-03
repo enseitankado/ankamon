@@ -171,6 +171,7 @@ final class SshTrustApi
             ['device_id' => $id, 'auth' => $auth, 'by' => $decidedBy]);
         $pdo->commit();
         self::showAsset((string) $r['ip_text'], self::textArray((string) $r['macs']), (string) $r['hostname']);
+        self::applyReportedOs((string) $r['macs'], (string) ($r['os'] ?? ''), (string) ($r['family'] ?? ''));
         return $id;
     }
 
@@ -301,8 +302,11 @@ final class SshTrustApi
 
     /**
      * GET /api/ssh-trust/feed?after=<unix> — o andan beri katılan istemciler (kullanıcı isteği 2026-12-01: sahibin açık arayüzünde
-     * sağ altta biriken bildirim): pending = katılım komutunu çalıştırdı, onay bekliyor; added = ilk kez onaylandı. after yoksa
+     * sağ altta biriken bildirim): pending = katılım komutunu çalıştırdı, onay bekliyor; added = onaylandı. after yoksa
      * yalnız sunucu saati. Son 10 sn yinelenir (geç kapanan işlem kaçmasın); arayüz key ile eler.
+     * 2026-12-03 (kullanıcı isteği): "added" her ONAYLANAN katılım isteğinden de üretilir — zaten kayıtlı bir bilgisayar komutu
+     * yeniden çalıştırdığında istemci "eklendi" derken arayüzde kart çıkmıyordu (yalnız ilk onay sayılıyordu). again = cihaz
+     * bu katılımdan önce de kayıtlıydı. İstek dışı ilk onaylar (taramadan elle onay) eskisi gibi güven kaydından gelir.
      */
     public function feed(Request $request, array $user): array
     {
@@ -313,18 +317,28 @@ final class SshTrustApi
         }
         return ['now' => $now, 'events' => Db::all(
             "SELECT 'pending:' || r.id AS key, 'pending' AS kind, r.id AS request_id, NULL::int AS device_id, r.hostname AS name, r.hostname, host(r.ip) AS ip,
-                    r.macs[1] AS mac, r.os, '' AS approved_by, extract(epoch FROM r.created_at)::bigint AS at
+                    r.macs[1] AS mac, r.os, '' AS approved_by, extract(epoch FROM r.created_at)::bigint AS at, false AS again
                FROM device_enroll_requests r
               WHERE r.status = 'pending' AND r.source = 'enroll' AND r.created_at > to_timestamp(?::float8 - 10)
+             UNION ALL
+             SELECT 'added:r' || r.id, 'added', r.id, b.id,
+                    COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip), ''), COALESCE(b.hostname, ''), host(b.ip), COALESCE(b.mac, b.wifi_mac)::text,
+                    r.os, COALESCE(r.decided_by, ''), extract(epoch FROM r.decided_at)::bigint,
+                    COALESCE(t.first_approved_at < r.decided_at - interval '5 seconds', false)
+               FROM device_enroll_requests r JOIN devices b ON b.id = r.device_id
+               LEFT JOIN device_ssh_trust t ON t.device_id = b.id
+              WHERE r.status = 'approved' AND r.decided_at > to_timestamp(?::float8 - 10)
              UNION ALL
              SELECT 'added:' || b.id || ':' || extract(epoch FROM t.first_approved_at)::bigint, 'added', NULL, b.id,
                     COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip), ''), COALESCE(b.hostname, ''), host(b.ip), COALESCE(b.mac, b.wifi_mac)::text,
                     COALESCE((SELECT q.os FROM device_enroll_requests q WHERE q.device_id = b.id ORDER BY q.id DESC LIMIT 1), ''),
-                    t.approved_by, extract(epoch FROM t.first_approved_at)::bigint
+                    t.approved_by, extract(epoch FROM t.first_approved_at)::bigint, false
                FROM device_ssh_trust t JOIN devices b ON b.id = t.device_id
               WHERE t.first_approved_at > to_timestamp(?::float8 - 10) AND t.auth <> 'none'
+                AND NOT EXISTS (SELECT 1 FROM device_enroll_requests q WHERE q.device_id = b.id AND q.status = 'approved'
+                                  AND q.decided_at > to_timestamp(?::float8 - 10))
               ORDER BY at LIMIT 100",
-            [$after, $after]
+            [$after, $after, $after, $after]
         )];
     }
 
@@ -335,6 +349,30 @@ final class SshTrustApi
         if ($r) {
             self::showAsset((string) $r['ip'], self::textArray((string) $r['macs']), (string) $r['hostname']);
         }
+    }
+
+    /**
+     * Onaylanan katılımda cihazın KENDİ bildirdiği işletim sistemi Varlıklar'a hemen yazılır (kullanıcı isteği 2026-12-03): ağ
+     * taraması MAC bloğuna bakıp (ör. ETAP tahtalarıyla aynı Clevo bloğundaki Windows dizüstü) "Akıllı tahta" / "Pardus ETAP"
+     * diyordu. Windows/macOS → "Bilgisayar"; Linux'ta tür, akıllı tahta tahmini ise "Bilgisayar" olur, değilse taramaya kalır.
+     * Kendini ETAP olarak bildiren cihaza dokunulmaz. Elle seçilmiş tür (device_type) ezilmez. Worker tarafı aynı kuralı
+     * sonraki taramalarda korur (netscan store.self_reported).
+     */
+    private static function applyReportedOs(string $macs, string $os, string $family): void
+    {
+        $os = trim($os);
+        if ($os === '' || stripos($os, 'etap') !== false) {
+            return;
+        }
+        $pc = in_array($family, ['windows', 'macos'], true);
+        Db::exec(
+            "UPDATE net_devices SET os_guess = ?, os_guess_at = now(), etap = NULL,
+                    type_auto = CASE WHEN ?::boolean OR type_auto IN ('', 'Akıllı tahta') THEN 'Bilgisayar' ELSE type_auto END
+              WHERE mac::text = ANY(?::text[])",
+            [$os, $pc ? 'true' : 'false', $macs]
+        );
+        Db::exec('UPDATE devices SET etap = NULL WHERE mac::text = ANY(?::text[]) OR wifi_mac::text = ANY(?::text[])', [$macs, $macs]);
+        self::listChanged();
     }
 
     /** "{a,b}" → ['a', 'b'] (MAC dizisi: tırnaksız). */
