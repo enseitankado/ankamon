@@ -1023,7 +1023,7 @@ qx.Class.define("ankamon.ui.Shell", {
       node.setUserData("memberCount", group.members.length);
       node.setUserData("groupSig", this.__groupSig(group));
       node.setToolTipText(`${group.name}: ${group.members.length} varlık, ${(group.devices || []).length} yönetilebilir ` +
-        "(Varlıklar'dan türer; sürükleyerek yeri değişir)");
+        "(Varlıklar'dan türer; sürükleyerek yeri değişir)" + this.__groupMissingSubsHint(group, { sessions, leagues, diag, metrics }));
       this.__addRetap(node);
       // Grup işlemleri (gruptan çıkar, yeniden adlandır, sil) Varlıklar'ın grup görünümünde: sağ menüden oraya. Silme
       // buradan da (kullanıcı isteği 2026-11-23) — Varlıklar'daki "Grubu sil…" ile aynı yetki (network.manage).
@@ -1045,6 +1045,30 @@ qx.Class.define("ankamon.ui.Shell", {
         this.__rememberOpen(node, `group.${group.id}`);
       }
       return node;
+    },
+
+    /**
+     * Grup düğümü ipucunun "çıkmayan alt seçenekler" bölümü (kullanıcı isteği 2026-12-03): koşulu sağlanmadığı için
+     * düğümün altında görünmeyen Oturumlar / Ligler / Ahenk (eklenti sekmeleri) / Sensörler ve nedenleri. Yalnız kullanıcının
+     * yetkisi olan seçenekler anılır (yetkisizlik ayrıca söylenmez); hepsi görünüyorsa boş dizgi döner.
+     */
+    __groupMissingSubsHint(group, { sessions, leagues, diag, metrics }) {
+      const allowed = p => p && this.__allowed(p);
+      const lines = [];
+      const managedNames = [allowed(sessions) && "Oturumlar", allowed(leagues) && "Ligler"].filter(Boolean);
+      if (!(group.devices || []).length && managedNames.length) {
+        lines.push(`• ${managedNames.join(" ve ")}: gruptaki varlıkların hiçbiri Ankamon'a eklenmemiş (yönetilebilir değil). ` +
+          "Bilgisayarı giriş ekranındaki «İstemci ekle» komutuyla ekleyip onaylayınca kendiliğinden çıkar.");
+      }
+      const diagTabs = allowed(diag) ? this.__tabsOf(diag).filter(t => t.key !== "metrics") : [];
+      if (!(group.smart || 0) && diagTabs.length) {
+        lines.push(`• ${diagTabs.map(t => t.label).join(", ")}: grupta akıllı tahta yok.`);
+      }
+      if (metrics && !(group.sensors || 0)) {
+        lines.push(`• ${metrics.label}: grubun cihazlarından henüz sensör verisi gelmedi` +
+          ((group.devices || []).length ? "." : " (sensör verisi yalnız Ankamon'a eklenmiş cihazlardan okunur)."));
+      }
+      return lines.length ? "\n\nAlt seçenekler neden yok:\n" + lines.join("\n") : "";
     },
 
     /**

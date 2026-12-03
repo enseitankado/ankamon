@@ -193,7 +193,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .tile .stats .warn { color: #ffb74d; }
   .tile .stats .crit { color: #ff6b6b; font-weight: 600; }
   .tile .stats .none { opacity: .55; }
-  /* Ağ arabirimleri (bkz. Tile.netIcons): barın solunda; etkin yeşil, değilse gri; ipucunda özellikler/yapılandırma. */
+  /* Ağ arabirimleri (bkz. Tile.netIcons): barın solunda; etkin olan bulunduğu ağın renginde (yoksa yeşil), değilse gri;
+     ipucunda ağ, özellikler ve yapılandırma. */
   .tile .stats .net { display: inline-flex; gap: 6px; align-items: center; }
   .tile .stats .net svg { width: 15px; height: 15px; display: block; color: #6e7681; cursor: help; }
   .tile .stats .net svg.up { color: #3fb950; }
@@ -788,6 +789,10 @@ class Tile {
       tmp.innerHTML = NET_ICON[it.kind] || NET_ICON.other;
       const svg = tmp.firstElementChild;
       svg.classList.toggle("up", !!it.up);
+      // Etkin arabirim bulunduğu ağın renginde (kullanıcı isteği 2026-12-03 — Varlıklar ▸ Ağlar menüsündeki ağ simgesiyle aynı
+      // renk; üst sayfa ui.network.Ops.colorNetifs ile verir; ağı listede yoksa nötr açık gri). Renk gelmediyse (ağ listesini
+      // görme yetkisi yok) eskisi gibi yeşil; etkin değilse gri.
+      if (it.up && /^#[0-9a-f]{6}$/i.test(it.color || "")) svg.style.color = it.color;
       const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
       title.textContent = netHint(it, net.wifi_radio);
       svg.appendChild(title);
@@ -1652,6 +1657,7 @@ function netHint(it, radio) {
     state = it.up ? "Bağlı" : !it.carrier ? "Bağlı değil (kablo takılı değil)" : "Bağlı değil";
   }
   const lines = [`${NET_KIND[it.kind] || NET_KIND.other} — ${it.name}`, `Durum: ${state}`];
+  if (it.network) lines.push(`Ağ: ${it.network}`);
   if (it.ssid) lines.push(`Ağ (SSID): ${it.ssid}` + (it.signal != null ? `, sinyal %${it.signal}` : "") + (it.rate ? `, ${it.rate}` : ""));
   if (it.connection) lines.push(`Bağlantı: ${it.connection}`);
   if (it.method) lines.push(`Yapılandırma: ${NET_METHOD[it.method] || it.method}`);

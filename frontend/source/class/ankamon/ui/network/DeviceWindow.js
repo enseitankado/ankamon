@@ -108,21 +108,49 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       ].map(([k, v]) => [k, String(v ?? "").replace(/<[^>]+>/g, "").trim() || "—"]);
     },
 
-    /** Seçilebilir HTML tablo (qx tablo hücreleri fareyle seçilemiyordu); plain'e düz metin karşılığı eklenir. */
-    __htmlTable(title, columns, rows, widths, plain) {
+    /**
+     * Seçilebilir HTML tablo (qx tablo hücreleri fareyle seçilemiyordu); plain'e düz metin karşılığı eklenir. copy: { "satır
+     * adı": değer } — o satırın değer hücresine simgeli "panoya kopyala" düğmesi (kullanıcı isteği 2026-12-03: IP ve MAC
+     * kutuları formdan kalktı, kopyala düğmeleri buraya indi). Değer boşsa düğme konmaz.
+     */
+    __htmlTable(title, columns, rows, widths, plain, copy = null) {
       const esc = qx.bom.String.escape;
+      const icon = ankamon.ui.Shell.ICON.copy;
       const cell = "padding:4px 8px;border-bottom:1px solid rgba(128,128,128,.25);vertical-align:top;overflow-wrap:anywhere;text-align:left";
+      const copyButton = value => ` <span data-ankamon-copy="${esc(String(value))}" title="Panoya kopyala" ` +
+        'style="cursor:pointer;padding:0 5px;margin-left:4px;border:1px solid rgba(128,128,128,.45);border-radius:3px;' +
+        `user-select:none;white-space:nowrap">${icon}</span>`;
       const html = '<table style="border-collapse:collapse;width:100%;font:inherit;table-layout:fixed">' +
         "<colgroup>" + widths.map(w => (typeof w === "number" ? `<col style="width:${w}px">` : "<col>")).join("") + "</colgroup>" +
         (title ? "<tr>" + columns.map(c => `<th style="${cell};font-weight:bold">${esc(c)}</th>`).join("") + "</tr>" : "") +
         rows.map(r => "<tr>" + r.map((v, i) =>
-          `<td style="${cell}${!title && i === 0 ? ";opacity:.75" : ""}">${esc(String(v ?? ""))}</td>`).join("") + "</tr>").join("") +
+          `<td style="${cell}${!title && i === 0 ? ";opacity:.75" : ""}">${esc(String(v ?? ""))}` +
+          (copy && i === 1 && copy[r[0]] ? copyButton(copy[r[0]]) : "") + "</td>").join("") + "</tr>").join("") +
         "</table>";
       if (title) {
         plain.push("", title, columns.join("\t"));
       }
       rows.forEach(r => plain.push(title ? r.join("\t") : `${r[0]}: ${r[1]}`));
-      return new qx.ui.basic.Label(html).set({ rich: true, wrap: true, selectable: true, allowGrowX: true });
+      const label = new qx.ui.basic.Label(html).set({ rich: true, wrap: true, selectable: true, allowGrowX: true });
+      if (copy) {
+        // Başarıda simge 1,5 sn ✓ olur (ui.Form.addCopyButton ile aynı davranış).
+        label.addListener("click", async e => {
+          const target = e.getOriginalTarget();
+          const span = target && target.closest ? target.closest("[data-ankamon-copy]") : null;
+          if (!span) {
+            return;
+          }
+          const value = span.getAttribute("data-ankamon-copy");
+          const ok = await ankamon.util.Clipboard.copy(value);
+          span.textContent = ok ? "✓" : "✗";
+          span.title = ok ? `Kopyalandı: ${value}` : "Kopyalanamadı (tarayıcı izin vermedi)";
+          qx.event.Timer.once(() => {
+            span.textContent = icon;
+            span.title = "Panoya kopyala";
+          }, null, 1500);
+        });
+      }
+      return label;
     },
 
     __page(label) {
@@ -154,12 +182,8 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           // ikisine de yazılır (Varlıklar ve Akıllı Tahtalar aynı adı gösterir).
           assetForm.text("label", "Takma ad", device ? (device.label || asset.label) : asset.label, "ör. Müdür odası yazıcısı")
             .setToolTipText(device ? "Varlıklar ve Akıllı Tahtalar'da aynı ad (ikisine de kaydedilir)" : null);
-          // Salt okunur (kullanıcı isteği 2026-11-11): keşiften gelir, Kaydet göndermez.
-          assetForm.text("ip", "IP adresi", asset.ip).set({ readOnly: true, toolTipText:
-            "En son keşifte (ağ taraması ya da cihazın logları) görülen adres; cihaz yeni adreste görülünce kendiliğinden güncellenir." });
-          // MAC (kullanıcı isteği 2026-12-03 — kopyalanabilsin diye formda da): salt okunur, Kaydet göndermez.
-          assetForm.text("mac", "MAC adresi", asset.mac).set({ readOnly: true, toolTipText:
-            "Ağ kartının MAC adresi (keşiften); değiştirilemez." });
+          // IP ve MAC kutusu yok (kullanıcı isteği 2026-12-03): salt okunurdular ve aşağıdaki Bilgiler tablosunda zaten var;
+          // panoya kopyala düğmeleri de oradaki satırlarda (bkz. __htmlTable copy).
           assetForm.text("hostname", "Bilgisayar adı", asset.hostname);
           // Fiziksel konum (kullanıcı isteği 2026-11-13): Tesis Envanteri kodu il.ilçe.tesis.bina.kat.salon ya da serbest metin;
           // daha önce girilmiş konumlar hazır listeden seçilir. Cihaza bağlı varlıkta tek değer (sunucuda iki kayıt eşlenir — göç 054).
@@ -172,15 +196,15 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           assetForm.addField("device_type", "Varlık türü", typeBox);
           assetForm.text("model", "Marka / model", asset.model_manual, asset.model_auto ? `otomatik: ${asset.model_auto}` : "ör. HP LaserJet M402dn");
           assetForm.text("notes", "Not", asset.notes);
-          // Takma ad ve konum açıklaması çok hafif öne çıkar; takma ad, IP ve MAC'in yanında simgeli kopyala düğmesi
-          // (kullanıcı isteği 2026-12-03 — bkz. ui.Form emphasize/addCopyButton).
+          // Takma ad ve konum açıklaması çok hafif öne çıkar (kullanıcı isteği 2026-12-03 — bkz. ui.Form emphasize). Takma ad
+          // kutusunun yanındaki kopyala düğmesi kalktı (aynı gün ikinci istek).
           assetForm.emphasize("label");
           assetForm.emphasize("location");
-          ["label", "ip", "mac"].forEach(key => assetForm.addCopyButton(key));
           body.add(assetForm);
         }
         body.add(new qx.ui.basic.Label("Bilgiler").set({ font: "bold", marginTop: 6 }));
-        body.add(this.__htmlTable(null, ["Alan", "Değer"], this.infoRows(asset), [170, "1*"], plain));
+        body.add(this.__htmlTable(null, ["Alan", "Değer"], this.infoRows(asset), [170, "1*"], plain,
+          { "IP/Maske": asset.ip, "MAC": asset.mac }));
         general.add(new qx.ui.container.Scroll(body), { flex: 1 });
         tabs.add(general);
       }
@@ -191,16 +215,17 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         const page = this.__page("Cihaz");
         const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
         if (can("devices.manage")) {
-          deviceFields = ankamon.ui.DeviceOps.deviceForm(device, { noLabel: !!assetForm, noLocation: !!assetForm });
-          // Genel sekmesi yoksa takma ad / konum burada: aynı hafif vurgu; takma ad, IP ve MAC'lerin yanında kopyala düğmesi.
+          // IP / MAC kutuları yok (kayıtlı cihazda salt okunurdular — kullanıcı isteği 2026-12-03): aşağıdaki Cihaz bilgileri
+          // tablosunda kopyala düğmeli satırlar. Genel sekmesi yoksa takma ad / konum burada, aynı hafif vurguyla.
+          deviceFields = ankamon.ui.DeviceOps.deviceForm(device, { noLabel: !!assetForm, noLocation: !!assetForm, noAddresses: true });
           const deviceForm = deviceFields.form;
           ["label", "location"].filter(key => deviceForm.getField(key)).forEach(key => deviceForm.emphasize(key));
-          ["label", "ip", "mac", "wifi_mac"].filter(key => deviceForm.getField(key)).forEach(key => deviceForm.addCopyButton(key));
           body.add(deviceForm);
         }
         const F = ankamon.util.Format;
         const facts = device.facts || {};
-        const info = [
+        // IP / kablolu MAC satırları yalnız Genel sekmesi yokken (varsa oradaki Bilgiler tablosunda); Wi-Fi MAC her zaman.
+        const info = (asset ? [] : [["IP adresi", device.ip || "—"], ["Kablolu MAC", device.mac || "—"]]).concat([
           ["Bilgisayar adı", device.hostname || "—"],
           ["Durum", (device.alive ?? device.online) ? "Çevrim içi" : "Çevrim dışı"],
           // Kararlı ölçü + anlık not (tek kaynak page.Devices.manageableText/manageableNote — kullanıcı isteği 2026-11-24).
@@ -219,9 +244,10 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           ["Wi-Fi MAC", device.wifi_mac || facts.wifi_mac || "—"],
           ["Wi-Fi kartı", [facts.wifi_chip, facts.wifi_driver ? `(${facts.wifi_driver} sürücüsü)` : ""].filter(Boolean).join(" ") || "—"],
           ["Wi-Fi bantları", ankamon.ui.network.DeviceWindow.bands(facts)]
-        ];
+        ]);
         body.add(new qx.ui.basic.Label("Cihaz bilgileri").set({ font: "bold", marginTop: 6 }));
-        body.add(this.__htmlTable(null, ["Alan", "Değer"], info, [170, "1*"], plain));
+        body.add(this.__htmlTable(null, ["Alan", "Değer"], info, [170, "1*"], plain,
+          { "IP adresi": device.ip, "Kablolu MAC": device.mac, "Wi-Fi MAC": device.wifi_mac || facts.wifi_mac }));
         page.add(new qx.ui.container.Scroll(body), { flex: 1 });
         tabs.add(page);
       }
@@ -313,8 +339,6 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
             let location = null;
             if (assetForm) {
               const values = assetForm.values();
-              delete values.ip; // salt okunur
-              delete values.mac;
               values.device_type = (typeBox.getValue() || "").trim();
               label = values.label;
               location = values.location;

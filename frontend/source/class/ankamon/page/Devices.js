@@ -606,7 +606,9 @@ qx.Class.define("ankamon.page.Devices", {
       const group = this.__group;
       const [devices, metrics] = await Promise.all([
         ankamon.io.Api.get("/devices" + (group ? `?group=${group}` : "")),
-        ankamon.io.Api.get("/metrics/latest")
+        ankamon.io.Api.get("/metrics/latest"),
+        // Kutucuklardaki ağ simgelerinin renkleri (bkz. ui.network.Ops.colorNetifs); 2 dk önbellekli, hata tazelemeyi bozmaz.
+        ankamon.ui.network.Ops.ensureNetworks(this._user)
       ]);
       if (group !== this.__group) {
         return; // yanıt gelene dek başka gruba geçildi: eski grubun listesi yenisini ezmesin
@@ -1424,7 +1426,8 @@ qx.Class.define("ankamon.page.Devices", {
           session: b.online ? b.session_username || "" : "",
           // Alt bardaki ağ simgeleri ve güç tasarrufu yazısının altındaki TiHA otomatik kapatma geri sayımı
           // (bkz. migration 026, worker executor/netif.py + autoshutdown.py) — yalnız çevrimiçi cihazda.
-          net: b.online ? b.netifs || null : null,
+          // Simgeler bulundukları ağın renginde (kullanıcı isteği 2026-12-03 — Varlıklar ▸ Ağlar menüsüyle aynı renkler).
+          net: b.online ? ankamon.ui.network.Ops.colorNetifs(b.netifs || null) : null,
           autoshutdown: b.online ? b.autoshutdown || null : null,
           hide: this.__statsHidden()[b.id] || [],
           hw: this.__hwSummary(b.facts),

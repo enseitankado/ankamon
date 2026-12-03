@@ -234,7 +234,18 @@ final class EnrollApi
             // adrese bağlar). Boşsa (yönetici komutu) denetim yapılmaz. Değer SHA denetimli betiğe gömülü geldiği için
             // saldırgan adresi değiştiremez — çalınan betiği yamalamadan farklı bir makinede otomatik onaylatamaz.
             '__ANKAMON_BIND_IP__' => (string) ($bindIp ?? ''),
+            // Uzaktan açma (WoL) hazırlığı (kullanıcı isteği 2026-12-03): Windows betiği ilk adımda hazır işlem
+            // wake-on-lan'ın Windows betiğini çalıştırır — tek kaynak, kayıtlı cihazlarda Komut çalıştır ile aynı iş.
+            '__ANKAMON_WOL_PS1__' => $windows ? self::wolScript() : '',
         ]);
+    }
+
+    /** actions/wake-on-lan/run.ps1 (yoksa tek satırlık hata; katılım betiği o adımı "tamamlanamadı" diye geçer). */
+    private static function wolScript(): string
+    {
+        $dir = \Ankamon\Core\Actions::dir('wake-on-lan');
+        $body = $dir !== null ? (string) @file_get_contents($dir . '/run.ps1') : '';
+        return $body !== '' ? str_replace("\r\n", "\n", $body) : "throw 'WoL betigi yok'";
     }
 
     /**

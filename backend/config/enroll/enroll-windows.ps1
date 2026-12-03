@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Ankamon'a katılım betiği (Windows) — Ankamon sunucusu üretir (backend Api/EnrollApi.php), süreli kodla verilir; komut
-# betiğin SHA-256'sını denetler. Yaptıkları: OpenSSH sunucusunu kurar (önce Windows Update; yavaş ağda süre dolarsa
-# Ankamon'daki yerel kopyadan — LAN, hızlı); yerel __ANKAMON_SSH_USER__ yönetici hesabını (yoksa bu bilgisayarda üretilen
-# rastgele parolayla) açar ve Ankamon'un AÇIK anahtarını ekler (betikte gizli bilgi yoktur); 22/tcp'yi açar; Ankamon'un
-# yerel CA'sını güvenilen köklere ekler (tarayıcı sertifika uyarısı kalkar); cihazı bildirir (yönetici onaylar).
+# betiğin SHA-256'sını denetler. Yaptıkları: ilk iş uzaktan açmayı (Wake-on-LAN — kapalı/uyku/hazırda bekleme) hazırlar;
+# OpenSSH sunucusunu kurar (Ankamon'daki yerel kopya varsa doğrudan ondan — LAN, saniyeler; yoksa Windows Update) ve
+# başlamazsa kendisi onarır; yerel __ANKAMON_SSH_USER__ yönetici hesabını (yoksa bu bilgisayarda üretilen rastgele
+# parolayla) açar ve Ankamon'un AÇIK anahtarını ekler (betikte gizli bilgi yoktur); 22/tcp'yi açar; Ankamon'un yerel CA'sını
+# güvenilen köklere ekler (tarayıcı sertifika uyarısı kalkar); cihazı bildirir (yönetici onaylar).
+# Ekranda yalnız sade adımlar görünür (kullanıcı isteği 2026-12-03); teknik ayrıntı %ProgramData%\Ankamon\katilim-kaydi.txt'ye.
 # Kod geçerlilik sonu: __ANKAMON_EXPIRES__
 $AnkamonUrl = '__ANKAMON_URL__'
 $SshUser = '__ANKAMON_SSH_USER__'
@@ -17,17 +19,32 @@ $SshZipSha = '__ANKAMON_SSH_ZIP_SHA256__' # paketin SHA-256'si; bos ise Ankamon 
 $BindIp = '__ANKAMON_BIND_IP__'           # komutu ureten bilgisayarin adresi (giris ekrani); bos ise bagli degil
 $ErrorActionPreference = 'Stop'
 
-# Ilerleme GUI'si: her adim ust tarafta bir ilerleme cubugu (Write-Progress) gosterir, altta temiz bir kontrol listesi
-# buyur. Step otomatik numaralar (1..5); Ok yesil onay, Warn sari uyari. Teknik ayrinti kullaniciya gosterilmez.
+# Ilerleme GUI'si: ust tarafta ilerleme cubugu (Write-Progress -Id 1; indirmede alt cubuk -Id 2), altta temiz bir kontrol
+# listesi. Step otomatik numaralar; Ok yesil onay, Warn sari uyari, Now ayni satirda guncellenen durum (yuzde, sure).
+# Ekrana yalniz ev kullanicisinin anlayacagi cumleler yazilir (ASCII: eski konsol yazi tiplerinde Turkce harf bozulur).
 $script:StepNo = 0
-$script:StepTotal = 5
+$script:StepTotal = 6
+$script:Activity = "Bu bilgisayar Ankamon'a ekleniyor"
 function Step($t) {
   $script:StepNo++
-  Write-Progress -Activity "Bu bilgisayar Ankamon'a ekleniyor" -Status ("Adim {0}/{1}: {2}" -f $script:StepNo, $script:StepTotal, $t) -PercentComplete ([int](($script:StepNo - 1) / $script:StepTotal * 100))
+  Write-Progress -Id 1 -Activity $script:Activity -Status ("Adim {0}/{1}: {2}" -f $script:StepNo, $script:StepTotal, $t) -PercentComplete ([int](($script:StepNo - 1) / $script:StepTotal * 100))
   Write-Host ("`n  [{0}/{1}]  {2}" -f $script:StepNo, $script:StepTotal, $t) -ForegroundColor Cyan
+  Log "=== Adim $($script:StepNo): $t"
 }
-function Ok($t) { Write-Host ("          " + $t) -ForegroundColor Green }
-function Warn($t) { Write-Host ("          " + $t) -ForegroundColor Yellow }
+function Now($t) { Write-Host -NoNewline ("`r          " + $t.PadRight(64)) -ForegroundColor Gray }
+function Done() { Write-Host ("`r" + (' ' * 76) + "`r") -NoNewline }
+function Ok($t) { Done; Write-Host ("          " + $t) -ForegroundColor Green }
+function Warn($t) { Done; Write-Host ("          " + $t) -ForegroundColor Yellow }
+
+# Teknik kayit (komut ciktilari, hata ayrintilari): sorun olursa yonetici bu dosyaya bakar.
+$LogFile = Join-Path $env:ProgramData 'Ankamon\katilim-kaydi.txt'
+function Log($t) {
+  try {
+    $d = Split-Path $LogFile
+    if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
+    Add-Content -Path $LogFile -Value ("{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), "$t".TrimEnd()) -Encoding UTF8
+  } catch {}
+}
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) {
@@ -42,6 +59,7 @@ Write-Host "              ANKAMON  -  Bilgisayar Ekleme" -ForegroundColor Cyan
 Write-Host "   ==================================================" -ForegroundColor Cyan
 Write-Host ("     Bilgisayar : {0}" -f $env:COMPUTERNAME) -ForegroundColor Gray
 Write-Host "     Lutfen islem tamamlanana kadar bekleyin..." -ForegroundColor Gray
+Log "Katilim basladi: $env:COMPUTERNAME, $((Get-CimInstance Win32_OperatingSystem).Caption), PowerShell $($PSVersionTable.PSVersion)"
 
 # IP baglama (giris ekrani komutu): komut, onu ureten bilgisayarin adresine baglidir. Komut panodan calinip baska bir
 # makinede calistirilirsa bu denetim engeller (asil guvence sunucudadir; done() otomatik onayi ayni adrese baglar).
@@ -55,52 +73,198 @@ if ($BindIp -match '^\d{1,3}(\.\d{1,3}){3}$') {
     return
   }
 }
-try {
-  # OpenSSH sunucusu. Normalde Windows'un kendi "OpenSSH.Server" ozelligi Windows Update'ten kurulur; ama yavas agda bu
-  # indirme cok uzun surer. Bu yuzden: zaten kuruluysa dokunulmaz; degilse once Windows Update belirli bir sure denenir,
-  # bu sure icinde bitmezse (ag yavas) ve Ankamon'da yerel kopya varsa oradan (LAN, hizli) kurulur. Yerel kopya yoksa
-  # Windows Update'in bitmesi beklenir. Ankamon'dan inen zip, betige gomulu SHA-256 ile dogrulanir (sahte paket kurulamaz).
-  Step "Gerekli bilesenler kuruluyor"
-  if (-not (Get-Service -Name sshd -ErrorAction SilentlyContinue)) {
-    $capName = Get-WindowsCapability -Online | Where-Object Name -like 'OpenSSH.Server*' | Select-Object -First 1 -ExpandProperty Name -ErrorAction SilentlyContinue
-    if ($SshZipSha -match '^[0-9a-fA-F]{64}$') {
-      # Yerel kopya var: Windows Update'i en cok 40 sn dene, bitmezse Ankamon kopyasina gec.
-      $job = Start-Job -ScriptBlock { param($n) if ($n) { Add-WindowsCapability -Online -Name $n | Out-Null } } -ArgumentList $capName
-      if (Wait-Job $job -Timeout 40) {
-        Receive-Job $job -ErrorAction SilentlyContinue | Out-Null
-        Remove-Job $job -Force -ErrorAction SilentlyContinue
-      } else {
-        Warn "Internet biraz yavas; dosyalar Ankamon'dan aliniyor (daha hizli). Lutfen bekleyin..."
-        Stop-Job $job -ErrorAction SilentlyContinue
-        Remove-Job $job -Force -ErrorAction SilentlyContinue
+
+# Ankamon'dan (LAN) dosya indirir; her ~0,25 sn yuzde ve MB gosterir (kullanici islemin kilitlendigini sanmasin).
+# Eskiden Invoke-WebRequest kullaniliyordu: Windows PowerShell 5.1'de kendi ilerleme cubugu indirmeyi kat kat yavaslatir ve
+# sistem vekil sunucusu (WPAD) aramasi baslangici geciktirir. Burada vekil kullanilmaz (Ankamon ayni yerel agdadir).
+function Save-AnkamonFile($Url, $OutFile, $What) {
+  $req = [Net.HttpWebRequest]::Create($Url)
+  $req.Proxy = $null
+  $req.Timeout = 15000
+  $req.ReadWriteTimeout = 30000
+  $res = $req.GetResponse()
+  $total = [long]$res.ContentLength
+  $in = $res.GetResponseStream()
+  $fs = [IO.File]::Create($OutFile)
+  try {
+    $buf = New-Object byte[] 262144
+    $got = [long]0
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $next = 0
+    while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) {
+      $fs.Write($buf, 0, $n)
+      $got += $n
+      if ($sw.ElapsedMilliseconds -ge $next -and $What) {
+        $next = $sw.ElapsedMilliseconds + 250
+        $pct = if ($total -gt 0) { [int]($got * 100 / $total) } else { 0 }
+        $txt = if ($total -gt 0) { "{0}  %{1}  ({2:N1} / {3:N1} MB)" -f $What, $pct, ($got / 1MB), ($total / 1MB) } else { "{0}  ({1:N1} MB)" -f $What, ($got / 1MB) }
+        Write-Progress -Id 2 -ParentId 1 -Activity $What -Status $txt -PercentComplete $pct
+        Now $txt
       }
-      if (-not (Get-Service -Name sshd -ErrorAction SilentlyContinue)) {
-        $zip = Join-Path $env:TEMP 'ankamon-openssh.zip'
-        Invoke-WebRequest -Uri $SshZipUrl -OutFile $zip -UseBasicParsing -TimeoutSec 180
-        $got = -join ([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($zip)) | ForEach-Object { $_.ToString('x2') })
-        if ($got -ine $SshZipSha) { throw "Guvenlik dogrulamasi gecemedi; islem guvenlik icin durduruldu. Lutfen yeniden deneyin." }
-        $xdir = Join-Path $env:TEMP 'ankamon-openssh-x'
-        Remove-Item $xdir -Recurse -Force -ErrorAction SilentlyContinue
-        Expand-Archive -Path $zip -DestinationPath $xdir -Force
-        $src = (Get-ChildItem $xdir -Directory | Select-Object -First 1).FullName
-        $dest = Join-Path $env:ProgramFiles 'OpenSSH'
-        if (-not (Test-Path $dest)) { New-Item -ItemType Directory -Path $dest | Out-Null }
-        Copy-Item "$src\*" $dest -Recurse -Force
-        & (Join-Path $dest 'install-sshd.ps1') | Out-Null
-        & (Join-Path $dest 'ssh-keygen.exe') -A | Out-Null   # ana makine anahtarlari (yoksa) uretilsin; sshd baslayabilsin
-        $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
-        if ($machinePath -notlike "*$dest*") { [Environment]::SetEnvironmentVariable('Path', ($machinePath.TrimEnd(';') + ';' + $dest), 'Machine') }
-        Remove-Item $zip, $xdir -Recurse -Force -ErrorAction SilentlyContinue
-      }
-    } elseif ($capName) {
-      # Yerel kopya yok: Windows Update'ten kur (yavas agda uzun surebilir, lutfen bekleyin).
-      Add-WindowsCapability -Online -Name $capName | Out-Null
-    } else {
-      throw "Bu bilgisayar bu islem icin uygun degil. Lutfen Windows guncellemelerini yapip yeniden deneyin."
     }
+    Log ("Indirildi: {0} ({1:N0} bayt, {2:N1} sn)" -f $Url, $got, ($sw.ElapsedMilliseconds / 1000))
+  } finally {
+    $fs.Close(); $in.Close(); $res.Close()
+    if ($What) { Write-Progress -Id 2 -ParentId 1 -Activity $What -Completed }
   }
-  Set-Service -Name sshd -StartupType Automatic
-  Start-Service sshd
+}
+
+function Get-FileSha($Path) {
+  -join ([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($Path)) | ForEach-Object { $_.ToString('x2') })
+}
+
+# Dosyayi yalniz SYSTEM ve Yoneticiler gorebilsin (sahibi Yoneticiler, devralma kapali). sshd, ana makine anahtarina ya da
+# administrators_authorized_keys'e baska hesaplarin erisebildigini gorurse calismaz ("Failed to start service"):
+# %ProgramData%\ssh dizini "Authenticated Users" okumasini devrettigi icin ssh-keygen'in urettigi anahtarlar boyle kalabiliyordu.
+function Set-AnkamonPrivateAcl($Path) {
+  $admins = New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544'
+  $system = New-Object Security.Principal.SecurityIdentifier 'S-1-5-18'
+  $acl = New-Object Security.AccessControl.FileSecurity
+  $acl.SetOwner($admins)
+  $acl.SetAccessRuleProtection($true, $false)
+  foreach ($sid in $system, $admins) { $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($sid, 'FullControl', 'Allow'))) }
+  Set-Acl -Path $Path -AclObject $acl
+}
+
+# Kurulu sshd.exe'nin yolu (hizmet kaydindan); hizmet yoksa $null.
+function Get-SshdExe {
+  $svc = Get-CimInstance Win32_Service -Filter "Name='sshd'" -ErrorAction SilentlyContinue
+  if (-not $svc -or -not $svc.PathName) { return $null }
+  $p = $svc.PathName.Trim()
+  if ($p.StartsWith('"')) { return $p.Substring(1, $p.IndexOf('"', 1) - 1) }
+  return ($p -split ' ')[0]
+}
+
+# Hizmeti baslatip 20 sn'ye kadar "Running" olmasini bekler; olursa $true.
+function Start-AnkamonSshd {
+  try {
+    Set-Service -Name sshd -StartupType Automatic
+    Start-Service -Name sshd
+    (Get-Service -Name sshd).WaitForStatus('Running', [TimeSpan]::FromSeconds(20))
+    return $true
+  } catch {
+    Log "sshd baslatilamadi: $($_.Exception.Message)"
+    return $false
+  }
+}
+
+# sshd'nin calisamamasinin bilinen nedenlerini giderir: eksik ayar dosyasi ve ana makine anahtarlari, fazla acik anahtar
+# izinleri; 22. kapiyi baska bir program tutuyorsa kayda yazar. sshd -t (ayar denetimi) ve OpenSSH olay gunlugu da kayda.
+function Repair-AnkamonSshd($Exe) {
+  $ErrorActionPreference = 'Continue'   # sshd -t / ssh-keygen stderr'i kayda yazilsin, betigi durdurmasin
+  $dir = Split-Path $Exe
+  $sshDir = Join-Path $env:ProgramData 'ssh'
+  if (-not (Test-Path $sshDir)) { New-Item -ItemType Directory -Path $sshDir -Force | Out-Null }
+  $cfg = Join-Path $sshDir 'sshd_config'
+  $def = Join-Path $dir 'sshd_config_default'
+  if (-not (Test-Path $cfg) -and (Test-Path $def)) { Copy-Item $def $cfg; Log "sshd_config varsayilandan olusturuldu" }
+  if (-not (Get-ChildItem $sshDir -Filter 'ssh_host_*_key' -ErrorAction SilentlyContinue)) {
+    Push-Location $sshDir
+    try { Log ((& (Join-Path $dir 'ssh-keygen.exe') -A 2>&1) | Out-String) } catch { Log "ssh-keygen: $($_.Exception.Message)" } finally { Pop-Location }
+  }
+  foreach ($k in @(Get-ChildItem $sshDir -Filter 'ssh_host_*_key' -ErrorAction SilentlyContinue) + @(Get-Item (Join-Path $sshDir 'administrators_authorized_keys') -ErrorAction SilentlyContinue)) {
+    try { Set-AnkamonPrivateAcl $k.FullName } catch { Log "izin duzeltilemedi: $($k.FullName): $($_.Exception.Message)" }
+  }
+  $fix = Join-Path $dir 'FixHostFilePermissions.ps1'
+  if (Test-Path $fix) { try { Log ((& $fix -Confirm:$false *>&1) | Out-String) } catch { Log "FixHostFilePermissions: $($_.Exception.Message)" } }
+  try {
+    $l = Get-NetTCPConnection -LocalPort 22 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($l) { Log ("22. kapiyi dinleyen: {0} (pid {1})" -f (Get-Process -Id $l.OwningProcess -ErrorAction SilentlyContinue).ProcessName, $l.OwningProcess) }
+  } catch {}
+  try { Log ("sshd -t: " + ((& $Exe -t 2>&1) | Out-String)) } catch { Log "sshd -t: $($_.Exception.Message)" }
+  try { Get-WinEvent -LogName 'OpenSSH/Operational' -MaxEvents 5 -ErrorAction SilentlyContinue | ForEach-Object { Log "olay: $($_.TimeCreated) $($_.Message)" } } catch {}
+}
+
+# Ankamon'daki OpenSSH paketini indirip kurar (Program Files\OpenSSH). install-sshd.ps1 var olan sshd hizmetini silip
+# yenisini kaydeder; ciktisi (kayit defteri, izin onarimi satirlari) yalniz kayda gider.
+function Install-AnkamonOpenSsh {
+  $zip = Join-Path $env:TEMP 'ankamon-openssh.zip'
+  Save-AnkamonFile $SshZipUrl $zip "Dosyalar Ankamon'dan indiriliyor"
+  if ((Get-FileSha $zip) -ine $SshZipSha) { throw "Guvenlik dogrulamasi gecemedi; islem guvenlik icin durduruldu. Lutfen yeniden deneyin." }
+  Now "Kuruluyor..."
+  $xdir = Join-Path $env:TEMP 'ankamon-openssh-x'
+  Remove-Item $xdir -Recurse -Force -ErrorAction SilentlyContinue
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  [IO.Compression.ZipFile]::ExtractToDirectory($zip, $xdir)   # Expand-Archive'den cok hizli, ilerleme cubugu yok
+  $src = (Get-ChildItem $xdir -Directory | Select-Object -First 1).FullName
+  $dest = Join-Path $env:ProgramFiles 'OpenSSH'
+  if (Get-Service -Name sshd -ErrorAction SilentlyContinue) { Stop-Service -Name sshd -Force -ErrorAction SilentlyContinue }
+  if (-not (Test-Path $dest)) { New-Item -ItemType Directory -Path $dest | Out-Null }
+  Copy-Item "$src\*" $dest -Recurse -Force
+  Log ((& (Join-Path $dest 'install-sshd.ps1') *>&1) | Out-String)
+  $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+  if ($machinePath -notlike "*$dest*") { [Environment]::SetEnvironmentVariable('Path', ($machinePath.TrimEnd(';') + ';' + $dest), 'Machine') }
+  Remove-Item $zip, $xdir -Recurse -Force -ErrorAction SilentlyContinue
+  return (Join-Path $dest 'sshd.exe')
+}
+
+# Windows Update'ten (FoD) kurar; arka planda calisirken her saniye gecen sureyi gosterir (yavas agda dakikalar surebilir).
+function Install-WindowsOpenSsh {
+  Now "Windows Update'e baglaniliyor..."
+  $capName = Get-WindowsCapability -Online | Where-Object Name -like 'OpenSSH.Server*' | Select-Object -First 1 -ExpandProperty Name
+  if (-not $capName) { throw "Bu bilgisayar bu islem icin uygun degil. Lutfen Windows guncellemelerini yapip yeniden deneyin." }
+  $job = Start-Job -ScriptBlock { param($n) Add-WindowsCapability -Online -Name $n | Out-Null } -ArgumentList $capName
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  while (-not (Wait-Job $job -Timeout 1)) {
+    $s = [int]$sw.Elapsed.TotalSeconds
+    Write-Progress -Id 2 -ParentId 1 -Activity "Windows Update" -Status ("Indiriliyor... {0} dk {1:00} sn" -f [int][Math]::Floor($s / 60), ($s % 60))
+    Now ("Windows Update'ten indiriliyor... {0} dk {1:00} sn (internet hizina bagli)" -f [int][Math]::Floor($s / 60), ($s % 60))
+  }
+  Write-Progress -Id 2 -ParentId 1 -Activity "Windows Update" -Completed
+  try { Receive-Job $job -ErrorAction Stop | Out-Null } finally { Remove-Job $job -Force -ErrorAction SilentlyContinue }
+  Log ("Windows Update kurulumu {0:N0} sn" -f $sw.Elapsed.TotalSeconds)
+}
+
+# Uzaktan acma (Wake-on-LAN) hazirligi: actions/wake-on-lan/run.ps1 (EnrollApi bu betige gomer). Hata katilimi bozmaz.
+# Yerel komutlarin (powercfg) stderr'i Stop altinda Windows PowerShell 5.1'de sonlandirici hata olur: burada Continue.
+function Enable-AnkamonWol {
+  $ErrorActionPreference = 'Continue'
+__ANKAMON_WOL_PS1__
+}
+
+try {
+  # Ilk is (kullanici istegi 2026-12-03): bilgisayar ileride Ankamon'dan acilabilsin — kapaliyken, uykuda ya da hazirda
+  # beklemedeyken. Kablolu kart yoksa (yalniz Wi-Fi) uyari verilir, katilim surer.
+  Step "Uzaktan acma ozelligi hazirlaniyor"
+  try {
+    Log ((Enable-AnkamonWol *>&1) | Out-String)
+    Ok "tamam (bilgisayar Ankamon'dan acilabilecek)"
+  } catch {
+    Log "WoL: $($_.Exception.Message)"
+    if ($_.Exception.Message -like 'Kablolu*') { Warn "kablolu ag karti yok; bu bilgisayar agdan acilamaz (onemli degil)" }
+    else { Warn "bu adim tamamlanamadi (onemli degil)" }
+  }
+
+  # OpenSSH sunucusu. Zaten calisiyorsa dokunulmaz. Ankamon'da yerel kopya varsa DOGRUDAN ondan kurulur (yerel ag,
+  # saniyeler): eskiden once 40 sn Windows Update denenip bekleniyordu; yarida birakilan Windows Update kurulumu da arka
+  # planda surup ayni hizmeti yeniden kaydedebiliyor, sshd'yi baslamaz hale getirebiliyordu. Yerel kopya yoksa Windows
+  # Update. Hizmet baslamazsa: onar (Repair-AnkamonSshd) → yeniden dene → olmadiysa Ankamon kopyasiyla temiz kurulum.
+  Step "Gerekli bilesenler kuruluyor"
+  $haveZip = $SshZipSha -match '^[0-9a-fA-F]{64}$'
+  $fresh = $false
+  $exe = Get-SshdExe
+  if ($exe -and -not (Test-Path $exe)) { Log "sshd hizmeti var ama dosyasi yok: $exe"; $exe = $null }
+  if (-not $exe) {
+    if ($haveZip) { $exe = Install-AnkamonOpenSsh } else { Install-WindowsOpenSsh; $exe = Get-SshdExe }
+    $fresh = $true
+  }
+  if (-not $exe) { throw "Gerekli bilesen kurulamadi." }
+  Now "Baslatiliyor..."
+  # Ana makine anahtarlari ve izinler her durumda denetlenir (ucuz); sonra baslat.
+  Repair-AnkamonSshd $exe
+  $running = Start-AnkamonSshd
+  if (-not $running -and $haveZip -and -not ($fresh -and $exe -like "$env:ProgramFiles*")) {
+    # Bozuk ya da yarim kalmis kurulum (orn. onceki denemeden): Ankamon kopyasiyla temiz kurulum.
+    Now "Onariliyor..."
+    Log "Temiz kurulum deneniyor (onceki: $exe)"
+    $exe = Install-AnkamonOpenSsh
+    Repair-AnkamonSshd $exe
+    $running = Start-AnkamonSshd
+  }
+  if (-not $running) {
+    Repair-AnkamonSshd $exe   # son durumu kayda yaz
+    throw "Uzaktan erisim hizmeti baslatilamadi (bilgisayari yeniden baslatmak cogu kez sorunu cozer)."
+  }
   Ok "tamam"
 
   Step "Ankamon'un bu bilgisayari yonetmesi icin izin hazirlaniyor"
@@ -116,7 +280,7 @@ try {
   $ak = "$env:ProgramData\ssh\administrators_authorized_keys"
   $old = @(if (Test-Path $ak) { Get-Content $ak })
   if ($old -notcontains $PubKey) { [IO.File]::WriteAllLines($ak, [string[]]($old + $PubKey)) }
-  icacls $ak /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null
+  Set-AnkamonPrivateAcl $ak
   Ok "tamam"
 
   # 22/tcp gelen baglanti. ONEMLI: OpenSSH'in Windows Update (FoD) kurulumu 'OpenSSH-Server-In-TCP' kuralini cogu kez
@@ -138,19 +302,19 @@ try {
   if ($CaSha -match '^[0-9a-fA-F]{64}$') {
     try {
       $caFile = Join-Path $env:TEMP 'ankamon-ca.crt'
-      Invoke-WebRequest -Uri $CaUrl -OutFile $caFile -UseBasicParsing -TimeoutSec 20
-      $got = -join ([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($caFile)) | ForEach-Object { $_.ToString('x2') })
-      if ($got -ieq $CaSha) {
+      Save-AnkamonFile $CaUrl $caFile $null
+      if ((Get-FileSha $caFile) -ieq $CaSha) {
         $store = New-Object Security.Cryptography.X509Certificates.X509Store 'Root', 'LocalMachine'
         $store.Open('ReadWrite')
         $store.Add((New-Object Security.Cryptography.X509Certificates.X509Certificate2 $caFile))
         $store.Close()
         Ok "tamam (Ankamon'a girerken artik uyari cikmayacak)"
       } else {
+        Log "CA parmak izi tutmadi"
         Warn "bu adim atlandi (onemli degil; daha sonra da yapilabilir)"
       }
       Remove-Item $caFile -ErrorAction SilentlyContinue
-    } catch { Warn "bu adim atlandi (onemli degil; daha sonra da yapilabilir)" }
+    } catch { Log "CA: $($_.Exception.Message)"; Warn "bu adim atlandi (onemli degil; daha sonra da yapilabilir)" }
   } else { Warn "bu adim atlandi (onemli degil; daha sonra da yapilabilir)" }
 
   Step "Ankamon'a kaydediliyor"
@@ -163,15 +327,15 @@ try {
   # $ankamonGizli: yalniz komut satirinda duran deger; bildirim onunla imzalanir (duz HTTP'de degistirilemesin).
   $h = New-Object Security.Cryptography.HMACSHA256 (,[Text.Encoding]::UTF8.GetBytes($ankamonGizli))
   $sig = -join ($h.ComputeHash([Text.Encoding]::UTF8.GetBytes("$env:COMPUTERNAME`n$os`n$macs`n$keys")) | ForEach-Object { $_.ToString('x2') })
-  # Bildirim ayri try/catch: kurulum adimlari (1-4) tamamken yalniz bu son adim basarisizsa (orn. komutun suresi
+  # Bildirim ayri try/catch: kurulum adimlari tamamken yalniz bu son adim basarisizsa (orn. komutun suresi
   # dolmus — 410) sunucunun acik mesajini goster ("(410) Gitti" gibi ham .NET hatasi degil) ve ne yapilacagini soyle.
   try {
     $res = Invoke-RestMethod -Method Post -Uri "$AnkamonUrl/done" -Body @{ hostname = $env:COMPUTERNAME; os = $os; family = 'windows'; macs = $macs; hostkeys = $keys; sig = $sig }
     # Sonuc mesajini SUNUCU verir, duruma gore: giris ekrani komutu otomatik onaylandiysa "Cihaz Ankamon'a eklendi ve
     # artik yonetilebilir"; yonetici onayi gerekiyorsa "Cihaz Ankamon'a bildirildi... yonetici Varlıklar'dan onaylayabilir".
-    # Eskiden burada sabit "Yonetici onaylayinca..." cumlesi yazilip otomatik onayla celisiyordu; artik sunucunun mesaji basilir.
     Ok "tamam"
-    Write-Progress -Activity "Bu bilgisayar Ankamon'a ekleniyor" -Completed
+    Write-Progress -Id 1 -Activity $script:Activity -Completed
+    Log "Bildirildi: $(("$res").Trim() -replace "`r?`n", ' | ')"
     Write-Host ""
     Write-Host "   ==================================================" -ForegroundColor Green
     # Sunucu yanitinin ilk satiri sonuc cumlesi, sonrakiler kaydin ozeti (bilgisayar adi, takma ad, MAC); her satir hizali basilir.
@@ -179,19 +343,24 @@ try {
     Write-Host "   Islem tamamlandi. Bu pencereyi kapatabilirsiniz." -ForegroundColor Green
     Write-Host "   ==================================================" -ForegroundColor Green
   } catch {
-    Write-Progress -Activity "Bu bilgisayar Ankamon'a ekleniyor" -Completed
+    Write-Progress -Id 1 -Activity $script:Activity -Completed
     $body = $null
     if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $body = $_.ErrorDetails.Message.Trim() }
     elseif ($_.Exception.Response) {
       try { $sr = New-Object IO.StreamReader($_.Exception.Response.GetResponseStream()); $body = $sr.ReadToEnd().Trim() } catch {}
     }
+    Log "Bildirim hatasi: $($_.Exception.Message) $body"
     # Sunucunun govde mesaji son kullaniciya uygun Turkce bir aciklamadir; dogrudan gosterilir.
     if (-not $body) { $body = "Son adim tamamlanamadi." }
     Warn $body
     Write-Host "Diger adimlar tamam. Lutfen Ankamon giris ekranindan yeni bir komut alip yeniden calistirin (bu kez cok hizli olacak)." -ForegroundColor Yellow
   }
 } catch {
-  Write-Progress -Activity "Bu bilgisayar Ankamon'a ekleniyor" -Completed
+  Write-Progress -Id 2 -ParentId 1 -Activity " " -Completed
+  Write-Progress -Id 1 -Activity $script:Activity -Completed
+  Done
+  Log "HATA: $($_.Exception.Message)`n$($_.ScriptStackTrace)"
   Write-Host "`nIslem tamamlanamadi: $($_.Exception.Message)" -ForegroundColor Red
   Write-Host "Lutfen Ankamon giris ekranindan yeni bir komut alip yeniden deneyin." -ForegroundColor Yellow
+  Write-Host "Sorun surerse yoneticiye su dosyayi iletin: $LogFile" -ForegroundColor Gray
 }

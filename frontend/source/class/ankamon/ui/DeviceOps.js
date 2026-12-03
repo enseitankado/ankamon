@@ -104,15 +104,20 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // Fiziksel konum: Tesis Envanteri kodu (il.ilçe.tesis.bina.kat.salon) ya da serbest metin, hazır değer listeli.
         form.addField("location", ankamon.ui.network.PhysicalLocation.LABEL, ankamon.ui.network.PhysicalLocation.field(device.location));
       }
-      form.text("ip", "IP adresi", device.ip).setToolTipText(
-        "Cihazın bilinen adresi. Ağ taraması cihazın MAC'ini başka adreste görürse ya da cihaz yeni adresinden log " +
-        "gönderirse kendiliğinden güncellenir.");
-      form.text("mac", "Kablolu MAC" + mark, device.mac, "de:ad:de:ad:de:ad").setToolTipText(
-        "Kablolu ağ kartının MAC adresi: iki nokta üst üste ile ayrılmış altı onaltılık çift (ör. de:ad:de:ad:de:ad). " +
-        "Uzaktan uyandırma ve ağ taramasında cihazı bulmak için kullanılır.");
-      form.text("wifi_mac", "Kablosuz MAC", device.wifi_mac, "de:ad:de:ad:de:ad").setToolTipText(
-        "Wi-Fi kartının kalıcı (fabrika) MAC adresi — isteğe bağlı. Cihaz açıkken Ankamon karttan okuyup kendiliğinden " +
-        "doldurur. Cihaz Wi-Fi ile bağlıyken ağ taramasında tanınmasını sağlar; uzaktan uyandırma kablolu MAC ile yapılır.");
+      // opts.noAddresses (kayıtlı cihaz, Cihaz ayrıntıları — kullanıcı isteği 2026-12-03): IP/MAC kutuları yok; salt okunurdular,
+      // pencerenin bilgi tablosunda kopyala düğmeli satır olarak gösterilir.
+      const addresses = adding || !opts.noAddresses;
+      if (addresses) {
+        form.text("ip", "IP adresi", device.ip).setToolTipText(
+          "Cihazın bilinen adresi. Ağ taraması cihazın MAC'ini başka adreste görürse ya da cihaz yeni adresinden log " +
+          "gönderirse kendiliğinden güncellenir.");
+        form.text("mac", "Kablolu MAC" + mark, device.mac, "de:ad:de:ad:de:ad").setToolTipText(
+          "Kablolu ağ kartının MAC adresi: iki nokta üst üste ile ayrılmış altı onaltılık çift (ör. de:ad:de:ad:de:ad). " +
+          "Uzaktan uyandırma ve ağ taramasında cihazı bulmak için kullanılır.");
+        form.text("wifi_mac", "Kablosuz MAC", device.wifi_mac, "de:ad:de:ad:de:ad").setToolTipText(
+          "Wi-Fi kartının kalıcı (fabrika) MAC adresi — isteğe bağlı. Cihaz açıkken Ankamon karttan okuyup kendiliğinden " +
+          "doldurur. Cihaz Wi-Fi ile bağlıyken ağ taramasında tanınmasını sağlar; uzaktan uyandırma kablolu MAC ile yapılır.");
+      }
       form.text("exporter_port", "Sensör portu", String(device.exporter_port ?? 9100));
       // İşletim sistemi (kullanıcı isteği 2026-11-12): sağ menü / araç çubuğu / Komut çalıştır işlevleri buna göre seçilir
       // (platforms/README.md). Boş = kendiliğinden (SSH bilgisi, yoksa ağ taraması tahmini).
@@ -124,7 +129,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           "sistemde uygulaması olmayan işlev bu cihazda devre dışı olur. Kendiliğinden: SSH ile toplanan bilgi, yoksa ağ taraması tahmini.");
       // Kayıtlı cihazda IP ve MAC'ler SALT OKUNUR (kullanıcı isteği 2026-11-11): ağ taramasından / cihazın kendisinden
       // öğrenilir; Kaydet bunları göndermez (pencere açıkken tarayıcının güncellediği değer eskisiyle ezilmesin).
-      const locked = adding ? [] : ["ip", "mac", "wifi_mac"];
+      const locked = adding || !addresses ? [] : ["ip", "mac", "wifi_mac"];
       locked.forEach(key => form.getField(key).set({ readOnly: true }));
       form.check("monitor_enabled", "Sensör verisi toplansın", device.monitor_enabled !== false)
         .setToolTipText("Sensör verisi bilgisayar ağda ulaşılabilir olduğunda toplanır.");
@@ -524,7 +529,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           // düğmesi açıksa sağında son ölçümler (bkz. Devices.__previewList — aynı alanlar).
           if (bar) {
             const m = device.online ? (bar.metrics || {})[id] : null;
-            target.postMessage({ type: "tm-stats", id, online: !!device.online, net: device.online ? device.netifs || null : null,
+            target.postMessage({ type: "tm-stats", id, online: !!device.online, net: device.online ? ankamon.ui.network.Ops.colorNetifs(device.netifs || null) : null,
               hide: (bar.hidden || {})[id] || [], statsOn: bar.statsOn !== false,
               stats: m ? { cpu: m.cpu_percent ?? null, mem: m.mem_percent ?? null, temp: m.cpu_temp ?? m.temp_max ?? null,
                 disk_temp: m.disk_temp ?? null, fan: m.fan_rpm ?? null, battery: m.battery_v ?? null } : null }, location.origin);

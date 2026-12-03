@@ -45,6 +45,112 @@ qx.Class.define("ankamon.ui.network.Ops", {
     // Varlık grupları değişti (sol menüdeki Varlıklar ▸ <grup> düğümleri — bkz. ui.Shell): payload {groups:[…]}
     GROUPS_CHANGED: "ankamon.netDeviceGroupsChanged",
 
+    // Ağ renkleri (kullanıcı isteği 2026-12-03): Varlıklar ▸ Ağlar menüsündeki ağ simgeleri ile Ekranlar kutucuklarının ve ekran
+    // penceresinin alt barındaki ağ arabirimi simgeleri aynı renkte. En çok cihazı olan ağ yeşil, sonrakiler mavi, turuncu,
+    // mor… — olumsuz çağrışım yapan kırmızı/sarı yok. Tek kaynak networkColors; kutucuklara colorNetifs ile iner.
+    NET_COLORS: ["#3fb950", "#4493f8", "#f0883e", "#a371f7", "#2fb5c4", "#db61a2", "#8f9c3a", "#6e8fd8"],
+    // Etkin ama Ankamon'un ağ listesinde olmayan (ya da IP'siz — ör. açık ama bağlı olmayan Wi-Fi) arabirim: nötr açık gri.
+    // Eskiden etkin simge hep yeşildi; artık yeşil en kalabalık ağın rengi, karışmasın. Etkin olmayan simge koyu gri kalır.
+    NET_UNKNOWN_COLOR: "#c9d1d9",
+    // Kablolu ağ simgesi (docker/rootfs/screen/index.html NET_ICON.ethernet ile aynı çizim).
+    NET_SVG_PATH: "M3 4h18v11h-4v3h-3v2h-4v-2H7v-3H3zm4 3v4h2V7zm4 0v4h2V7zm4 0v4h2V7z",
+    // Son okunan ağ listesi (GET /network — page.Network her tazelemede, page.Devices ensureNetworks ile yazar).
+    __netCache: null,
+    __netCacheAt: 0,
+    __netLoading: null,
+
+    /** Ağ kimliği → renk: cihaz sayısı çoktan aza (eşitlikte küçük kimlik önce), NET_COLORS sırasıyla. */
+    networkColors(nets) {
+      const order = (nets || []).slice().sort((a, b) => (Number(b.devices) || 0) - (Number(a.devices) || 0) || a.id - b.id);
+      return new Map(order.map((n, i) => [n.id, this.NET_COLORS[i % this.NET_COLORS.length]]));
+    },
+
+    /** Menü maddesinin solundaki renkli ağ simgesi (DeviceOps.menuButton'a simge HTML'i olarak verilir). */
+    networkIcon(color) {
+      return `<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" style="vertical-align:-3px;color:${color}">` +
+        `<path fill-rule="evenodd" d="${this.NET_SVG_PATH}"/></svg>`;
+    },
+
+    rememberNetworks(nets) {
+      this.__netCache = nets || [];
+      this.__netCacheAt = Date.now();
+    },
+
+    /**
+     * Ağ listesi 2 dakikadan eskiyse (ya da hiç okunmadıysa) arka planda okur — Ekranlar kutucuklarının renkleri için. Ağ
+     * envanterini görme yetkisi (network) olmayan kullanıcıda okunmaz; simgeler eskisi gibi yeşil/gri kalır.
+     */
+    ensureNetworks(user) {
+      if (!user || !(user.is_admin || (user.features || []).includes("network"))) {
+        return Promise.resolve(null);
+      }
+      if (this.__netCache && Date.now() - this.__netCacheAt < 120000) {
+        return Promise.resolve(this.__netCache);
+      }
+      if (!this.__netLoading) {
+        this.__netLoading = ankamon.io.Api.get("/network")
+          .then(res => {
+            this.rememberNetworks(res.networks);
+            return res.networks;
+          })
+          .catch(() => null)
+          .finally(() => {
+            this.__netLoading = null;
+          });
+      }
+      return this.__netLoading;
+    },
+
+    /** "a.b.c.d" ya da "a.b.c.d/nn" adresinin bulunduğu bilinen ağ (en uzun önek); yoksa null. */
+    networkOfIp(ip) {
+      const num = s => {
+        const p = String(s).split("/")[0].split(".").map(Number);
+        return p.length === 4 && p.every(x => x >= 0 && x <= 255) ? ((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]) >>> 0 : null;
+      };
+      const addr = num(ip);
+      if (addr === null) {
+        return null;
+      }
+      let best = null;
+      let bestLen = -1;
+      (this.__netCache || []).forEach(net => {
+        const [base, len] = String(net.cidr || "").split("/");
+        const bits = Number(len);
+        const start = num(base);
+        if (start === null || !(bits >= 0 && bits <= 32) || bits <= bestLen) {
+          return;
+        }
+        const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+        if (((addr & mask) >>> 0) === ((start & mask) >>> 0)) {
+          best = net;
+          bestLen = bits;
+        }
+      });
+      return best;
+    },
+
+    /**
+     * Kutucuğa giden ağ arabirimi bilgisinin (worker executor/netif.py: {ifaces:[{ipv4:[…]}]}) kopyası: IPv4'ü bilinen bir ağda
+     * olan arabirime o ağın rengi (color) ve adı (network) eklenir (bkz. screen/index.html Tile.netIcons). Ağ listesi yoksa
+     * olduğu gibi döner.
+     */
+    colorNetifs(netifs) {
+      if (!netifs || !this.__netCache || !this.__netCache.length) {
+        return netifs;
+      }
+      const colors = this.networkColors(this.__netCache);
+      return Object.assign({}, netifs, {
+        ifaces: (netifs.ifaces || []).map(it => {
+          const net = (it.ipv4 || []).map(a => this.networkOfIp(a)).find(Boolean);
+          if (net) {
+            return Object.assign({}, it, { color: colors.get(net.id), network: `${this.networkLabel(net)} (${net.cidr})` });
+          }
+          return Object.assign({}, it, { color: this.NET_UNKNOWN_COLOR },
+            (it.ipv4 || []).length ? { network: "Ankamon'un ağ listesinde yok" } : {});
+        })
+      });
+    },
+
     /** Ağın görünen adı: kullanıcı adı verdiyse o, yoksa CIDR (+ arabirimler). */
     networkLabel(net) {
       return net.name || `${net.cidr}${net.ifaces && net.ifaces.length ? " (" + net.ifaces.join(", ") + ")" : ""}`;

@@ -534,6 +534,7 @@ qx.Class.define("ankamon.page.Network", {
         this.__loadManaged()
       ]);
       this.__networks = nets.networks;
+      Ops.rememberNetworks(nets.networks); // ağ renkleri (Ekranlar kutucukları da kullanır)
       qx.event.message.Bus.dispatchByName(Ops.NETWORKS_CHANGED, { networks: nets.networks });
       this.__version = data.version;
       this.__loadedAt = Date.now();
@@ -1036,10 +1037,14 @@ qx.Class.define("ankamon.page.Network", {
         this.__netsMenu.destroy();
       }
       const menu = this.__netsMenu = new qx.ui.menu.Menu();
+      // Her ağın solunda kendi renginde ağ simgesi (kullanıcı isteği 2026-12-03): en kalabalık ağ yeşil; Ekranlar
+      // kutucuklarındaki ağ simgeleri aynı renkleri kullanır (bkz. Ops.networkColors / colorNetifs).
+      const colors = Ops.networkColors(nets);
       nets.forEach(net => {
         const label = `${Ops.networkLabel(net)} (${net.online}/${net.devices})` + (net.attached ? "" : " — bağlı değil") +
           (net.scan_enabled ? "" : " — tarama kapalı");
-        const item = new qx.ui.menu.Button(label, null, null, Ops.networkMenu(net, () => this.refresh()));
+        const item = ankamon.ui.DeviceOps.menuButton(Ops.networkIcon(colors.get(net.id)), label, null,
+          Ops.networkMenu(net, () => this.refresh()));
         item.setToolTipText(`${net.cidr} · arabirim: ${(net.ifaces || []).join(", ") || "—"} · ağ geçidi: ${net.gateway || "—"}`);
         menu.add(item);
       });
