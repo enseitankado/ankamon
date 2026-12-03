@@ -109,7 +109,7 @@ def _devices(conn) -> dict[str, dict]:
     cihaza düşer — cihaz ağa Wi-Fi ile de çıkabilir. Aynı adres iki cihazda varsa kablolu eşleşme kazanır."""
     rows = conn.execute(
         "SELECT mac::text AS mac, wifi_mac::text AS wifi_mac, coalesce(nullif(label, ''), hostname, '') AS name,"
-        " hostname, coalesce(facts->>'motherboard_model', '') AS model, coalesce(os_family, '') AS os_family,"
+        " hostname, coalesce(facts->>'motherboard_model', '') AS model, coalesce(os_family, '') AS os_family, smart_board,"
         " coalesce((SELECT q.os FROM device_enroll_requests q WHERE q.device_id = devices.id AND q.status = 'approved'"
         "           AND q.os <> '' ORDER BY q.id DESC LIMIT 1), '') AS enroll_os FROM devices"
         " WHERE mac IS NOT NULL OR wifi_mac IS NOT NULL"
@@ -137,8 +137,12 @@ def self_reported(device: dict | None) -> tuple[str, str] | None:
 
 
 def _is_etap(mac: str, device: dict | None) -> bool:
-    """Tür/OS tahmini için akıllı tahta kanıtı: MAC ETAP faz veritabanında ve cihaz kendini başka bir OS olarak bildirmemiş."""
-    return _etap_device(mac) and self_reported(device) is None
+    """Tür/OS tahmini için akıllı tahta kanıtı (kullanıcı isteği 2026-12-03): cihaz kendini başka bir OS olarak bildirmediyse,
+    Cihazlar'da "Bu bir akıllı tahtadır" işaretli (devices.smart_board, göç 046) ya da MAC'i ETAP faz veritabanında. Yalnız
+    Cihazlar'da kaydı olması YETMEZ — eskiden kayıtlı her cihaz (taramadan onaylanan Raspberry Pi dahil) tahta yapılıyordu."""
+    if self_reported(device) is not None:
+        return False
+    return bool(device and device.get("smart_board")) or _etap_device(mac)
 
 
 def _kind_for(kind: str, reported: tuple[str, str] | None) -> str:
@@ -256,7 +260,19 @@ def apply_sweep(conn, net: dict, found: dict[str, str]) -> int:
             # Sonradan Ankamon'a cihaz olarak kaydedilen cihaz: türü/modeli cihazdan gelsin. Katılım betiğiyle eklenen ve
             # OS'unu kendisi bildiren cihaz (Windows PC, Raspberry Pi…) akıllı tahta yapılmaz; OS'u bildirdiği addır.
             reported = self_reported(device)
-            want = _kind_for(dev["type_auto"] or "", reported) if reported else classify.DEVICE
+            if reported:
+                want = _kind_for(dev["type_auto"] or "", reported)
+            elif device and _is_etap(mac, device):
+                want = classify.DEVICE
+            elif device and dev["type_auto"] == classify.DEVICE:
+                # Kayıtlı ama akıllı tahta olmayan cihaz eskiden zorla tahta yapılmıştı: MAC/üreticiden yeniden tahmin edilir.
+                want = classify.guess_type(vendor=oui.vendor(mac), mac_random=oui.is_random(mac), is_device=False,
+                                           is_gateway=ip == net.get("gateway"), is_self=False, scan=None)
+                if want != classify.DEVICE and dev["os_guess"] == osguess.guess({}, is_device=True):
+                    sets.append("os_guess = ''")  # "Pardus ETAP" de aynı yanlış kuralın ürünüydü; servis taraması yeniden bulur
+                    sets.append("services_requested_at = now()")
+            else:
+                want = dev["type_auto"]
             if device and dev["type_auto"] != want:
                 sets += ["type_auto = %s", "model_auto = %s"]
                 args += [want, device["model"]]
