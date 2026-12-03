@@ -55,7 +55,7 @@ final class NetDeviceGroupsApi
     public function deviceGroups(): array
     {
         $rows = Db::all(
-            "SELECT g.id, g.name,
+            "SELECT g.id, g.name, to_json(g.auto_device_types) AS auto_types,
                     COALESCE(array_agg(DISTINCT m.device_id) FILTER (WHERE m.device_id IS NOT NULL), '{}') AS members,
                     COALESCE(array_agg(DISTINCT b.id) FILTER (WHERE b.id IS NOT NULL), '{}') AS devices,
                     count(DISTINCT d.id) FILTER (WHERE COALESCE(NULLIF(d.device_type, ''), d.type_auto) = 'Akıllı tahta') AS smart
@@ -72,6 +72,7 @@ final class NetDeviceGroupsApi
             return [
                 'id' => (int) $r['id'],
                 'name' => $r['name'],
+                'auto_types' => array_values(array_filter((array) json_decode((string) $r['auto_types'], true), 'is_string')),
                 'members' => $ids($r['members']),
                 'devices' => $devices,
                 'smart' => (int) $r['smart'],
@@ -80,23 +81,33 @@ final class NetDeviceGroupsApi
         }, $rows)];
     }
 
-    /** Gövde: {name, ids:[…]} — ids Tüm Varlıklar'da işaretli varlıklar. */
+    /**
+     * Gövde: {name, ids:[…], auto_types?:[tür…]} — ids Tüm Varlıklar'da işaretli varlıklar.
+     * auto_types verilirse (o tür(ler)in tüm varlıkları seçime dahil olduğunda frontend sorar), o tür(ler)den sonradan
+     * eklenen varlıklar gruba otomatik eklenir (göç 078 tetikleyici); kurulumda o türdeki mevcut varlıklar da doldurulur.
+     */
     public function createDeviceGroup(Request $request, array $user): array
     {
         $name = self::groupName($request->input('name'));
         $ids = self::deviceIds($request->input('ids'), false);
-        $id = Db::transaction(function () use ($name, $ids, $user) {
+        $autoTypes = self::autoTypes($request->input('auto_types'));
+        $id = Db::transaction(function () use ($name, $ids, $autoTypes, $user) {
             self::assertFreeName($name, 0);
-            $id = (int) Db::value('INSERT INTO net_device_groups (name, created_by) VALUES (?, ?) RETURNING id',
-                [$name, (string) ($user['username'] ?? '')]);
+            $id = (int) Db::value(
+                "INSERT INTO net_device_groups (name, created_by, auto_device_types)
+                 VALUES (?, ?, COALESCE((SELECT array_agg(x) FROM jsonb_array_elements_text(?::jsonb) x), '{}'))
+                 RETURNING id",
+                [$name, (string) ($user['username'] ?? ''), json_encode($autoTypes)]);
             self::addMembers($id, $ids);
+            self::addMembersByAutoTypes($id);
             return $id;
         });
-        Audit::log($user, $request, 'network.group.create', "$id $name (" . count($ids) . ' varlık)');
+        Audit::log($user, $request, 'network.group.create', "$id $name (" . count($ids) . ' varlık' .
+            ($autoTypes ? ', otomatik: ' . implode(', ', $autoTypes) : '') . ')');
         return ['ok' => true, 'id' => $id];
     }
 
-    /** Gövde: {name?, add?:[…], remove?:[…]} — yeniden adlandırma ve üye ekleme/çıkarma. */
+    /** Gövde: {name?, add?:[…], remove?:[…], auto_types?:[tür…]} — yeniden adlandırma, üye ekle/çıkar, otomatik tür ayarı. */
     public function updateDeviceGroup(Request $request, array $user): array
     {
         $id = $request->arg('id');
@@ -104,10 +115,19 @@ final class NetDeviceGroupsApi
         $name = $request->has('name') ? self::groupName($request->input('name')) : null;
         $add = $request->has('add') ? self::deviceIds($request->input('add'), true) : [];
         $remove = $request->has('remove') ? self::deviceIds($request->input('remove'), true) : [];
-        Db::transaction(function () use ($id, $name, $add, $remove) {
+        $autoTypes = $request->has('auto_types') ? self::autoTypes($request->input('auto_types')) : null;
+        Db::transaction(function () use ($id, $name, $add, $remove, $autoTypes) {
             if ($name !== null) {
                 self::assertFreeName($name, $id);
                 Db::exec('UPDATE net_device_groups SET name = ? WHERE id = ?', [$name, $id]);
+            }
+            if ($autoTypes !== null) {
+                Db::exec(
+                    "UPDATE net_device_groups
+                     SET auto_device_types = COALESCE((SELECT array_agg(x) FROM jsonb_array_elements_text(?::jsonb) x), '{}')
+                     WHERE id = ?",
+                    [json_encode($autoTypes), $id]);
+                self::addMembersByAutoTypes($id);  // yeni ayarlanan tür(ler)deki mevcut varlıkları da doldur
             }
             self::addMembers($id, $add);
             if ($remove) {
@@ -116,7 +136,8 @@ final class NetDeviceGroupsApi
             }
         });
         Audit::log($user, $request, 'network.group.update', "$id" . ($name !== null ? " ad=$name" : '') .
-            ($add ? ' +' . implode(',', $add) : '') . ($remove ? ' -' . implode(',', $remove) : ''));
+            ($add ? ' +' . implode(',', $add) : '') . ($remove ? ' -' . implode(',', $remove) : '') .
+            ($autoTypes !== null ? ' otomatik=[' . implode(',', $autoTypes) . ']' : ''));
         return ['ok' => true];
     }
 
@@ -172,5 +193,40 @@ final class NetDeviceGroupsApi
                       SELECT ?, d.id FROM net_devices d WHERE d.id = ANY(?::int[]) ON CONFLICT DO NOTHING',
                 [$groupId, '{' . implode(',', $ids) . '}']);
         }
+    }
+
+    /** Otomatik tür(ler) listesi: boş olmayan metinler (serbest tür adları, Varlıklar'daki tür değerleriyle aynı). */
+    private static function autoTypes(mixed $value): array
+    {
+        if ($value === null || $value === '') {
+            return [];
+        }
+        if (!is_array($value) || count($value) > 50) {
+            throw ApiError::badRequest('Geçersiz otomatik tür listesi.');
+        }
+        $types = [];
+        foreach ($value as $t) {
+            if (!is_string($t)) {
+                throw ApiError::badRequest('Geçersiz tür.');
+            }
+            $t = trim(preg_replace('/\s+/u', ' ', $t) ?? '');
+            if ($t !== '' && mb_strlen($t) <= self::NAME_LIMIT) {
+                $types[$t] = true;  // büyük/küçük harf duyarsız tekilleştirme için ayrı tutulmaz; tür adları kanoniktir
+            }
+        }
+        return array_keys($types);
+    }
+
+    /** Grubun auto_device_types'ındaki tür(ler)e şu an uyan tüm varlıkları gruba doldurur (tetikleyici yalnız yeni/değişende çalışır). */
+    private static function addMembersByAutoTypes(int $groupId): void
+    {
+        Db::exec(
+            "INSERT INTO net_device_group_members (group_id, device_id)
+             SELECT g.id, d.id FROM net_device_groups g, net_devices d
+             WHERE g.id = ?
+               AND EXISTS (SELECT 1 FROM unnest(g.auto_device_types) x
+                           WHERE lower(x) = lower(COALESCE(NULLIF(d.device_type, ''), d.type_auto)))
+             ON CONFLICT DO NOTHING",
+            [$groupId]);
     }
 }

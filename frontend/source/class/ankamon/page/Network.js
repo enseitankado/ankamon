@@ -961,13 +961,23 @@ qx.Class.define("ankamon.page.Network", {
       if (!name) {
         return;
       }
+      // Otomatik üyelik (kullanıcı isteği 2026-12-03): seçim bir ya da birden çok türün o anki TÜM varlıklarını
+      // kapsıyorsa, o tür(ler)den sonradan eklenenlerin de gruba otomatik eklenip eklenmeyeceğini sor.
+      const covered = this.__coveredTypes(devices);
+      const autoTypes = covered.length ? await this.__askAutoTypes(covered) : [];
+      if (autoTypes === null) {
+        return;  // kullanıcı otomatik üyelik penceresini iptal etti
+      }
       const log = new ankamon.ui.network.GroupBuildLog(`Grup oluşturuluyor: ${name}`);
       const managed = this.__managedOf(devices).length;
       log.info(`${devices.length} varlık seçili` + (this.__managed ? `; ${managed} tanesinin cihaz kaydı var (yönetilebilir), ` +
         `${devices.length - managed} tanesi pasif üye olacak` : ""));
+      if (autoTypes.length) {
+        log.info(`Otomatik üyelik: ${autoTypes.join(", ")} türünden sonradan eklenenler de gruba girecek.`);
+      }
       try {
         const res = await log.step(`Grup kaydı ve ${devices.length} varlık üyeliği yazılıyor`,
-          () => ankamon.io.Api.post("/network/groups", { name, ids: devices.map(d => d.id) }), r => `grup no ${r.id}`);
+          () => ankamon.io.Api.post("/network/groups", { name, ids: devices.map(d => d.id), auto_types: autoTypes }), r => `grup no ${r.id}`);
         this._checkAll(this.__table, false);
         const group = await log.step("Gruplar yeniden okunuyor, sol menü güncelleniyor",
           async () => (await this.__loadGroups()).find(g => g.id === res.id),
@@ -983,6 +993,49 @@ qx.Class.define("ankamon.page.Network", {
       } catch (e) {
         log.fail("Grup oluşturulamadı. Ayrıntı yukarıdaki kırmızı satırda.");
       }
+    },
+
+    /**
+     * Seçimin o anki TÜM varlıklarını kapsadığı tür(ler): seçimde geçen her etkin tür T için, Varlıklar'daki T türündeki
+     * bütün cihazlar seçime dahilse T döner. (Etkin tür = backend'in verdiği d.device_type; COALESCE device_type/type_auto.)
+     */
+    __coveredTypes(selected) {
+      const all = [...(this.__devices || new Map()).values()];
+      const sel = new Set(selected.map(d => d.id));
+      const typeOf = d => (d.device_type || "").trim();
+      const types = [...new Set(selected.map(typeOf).filter(Boolean))];
+      return types.filter(t => all.filter(d => typeOf(d) === t).every(d => sel.has(d.id))).sort((a, b) => a.localeCompare(b, "tr"));
+    },
+
+    /**
+     * Otomatik üyelik penceresi: kapsanan her tür için (varsayılan işaretli) bir onay kutusu. Döner: seçilen tür dizisi
+     * (boş olabilir) ya da iptal edilirse null. Grup oluşturma iptal edilsin diye null ile normal boş diziyi ayırır.
+     */
+    __askAutoTypes(covered) {
+      return new Promise(resolve => {
+        const D = ankamon.ui.Dialog;
+        const win = D.window("Otomatik üyelik", 460);
+        win.add(new qx.ui.basic.Label(
+          "Seçtiğiniz varlıklar aşağıdaki tür(ler)in şu anki bütün varlıklarını içeriyor. İşaretlerseniz, bu tür(ler)den " +
+          "Varlıklar'a <b>sonradan</b> eklenen cihazlar da bu gruba otomatik eklenir:").set({ rich: true, wrap: true }));
+        const boxes = covered.map(t => {
+          const cb = new qx.ui.form.CheckBox(t);
+          cb.setValue(true);
+          win.add(cb);
+          return { type: t, cb };
+        });
+        let answer = null;
+        const cancel = new qx.ui.form.Button("Vazgeç");
+        const ok = new qx.ui.form.Button("Devam");
+        cancel.addListener("execute", () => win.close());
+        ok.addListener("execute", () => {
+          answer = boxes.filter(b => b.cb.getValue()).map(b => b.type);
+          win.close();
+        });
+        win.addListener("close", () => resolve(answer));
+        D.buttons(win, [cancel, ok]);
+        win.open();
+      });
     },
 
     /** Varlıkları gruba ekler (sağ menü ▸ Gruba ekle) ya da çıkarır. */
