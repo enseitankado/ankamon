@@ -8,7 +8,9 @@
 -- Varlıklar'dan elle eklenir (gruplar seçimle kurulur).
 INSERT INTO net_device_groups (name, created_by)
 SELECT 'Akıllı Tahtalar', 'göç 058'
-WHERE NOT EXISTS (SELECT 1 FROM net_device_groups WHERE lower(name) = lower('Akıllı Tahtalar'));
+WHERE NOT EXISTS (SELECT 1 FROM net_device_groups WHERE lower(name) = lower('Akıllı Tahtalar'))
+  -- Yalnız geçişte: o anda akıllı tahta kaydı yoksa (yeni kurulum) grup açılmaz (kullanıcı isteği 2026-12-03; bkz. göç 078).
+  AND EXISTS (SELECT 1 FROM net_devices d WHERE COALESCE(NULLIF(d.device_type, ''), d.type_auto) = 'Akıllı tahta');
 
 INSERT INTO net_device_group_members (group_id, device_id)
 SELECT g.id, d.id
