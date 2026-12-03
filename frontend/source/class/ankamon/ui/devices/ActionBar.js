@@ -56,48 +56,42 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
      * menünün başka yerindeki maddeler. Kilit ve Güç düğmeleri Yönet'teki kilit/uyandırma maddelerinin kısayoludur.
      */
     GROUPS: [
-      // single: true — kullanıcı isteği (2026-11-05): "Ekran düğmesi yalnızca tek cihaz seçili olduğunda kullanılabilir olsun";
-      // Yansıt maddeleri bu düğmede birleşti, çoklu cihazda yansıtma/aktarma sağ menü "Ekran" grubundan yapılır.
-      // Kullanıcı kararı (2026-11-05, iki istek çelişince soruldu): çoklu seçimde de açık — yansıt/görüntü al/aktar çoklu
-      // cihazda; yalnız Ekranı göster tek cihaz seçiliyken (single: "primary").
-      // menuOnly (kullanıcı isteği 2026-11-11): Ekran, Komut ve Dosyalar düğmesine basmak birincil işi çalıştırmaz, alt
-      // seçenekleri açar (birincil yine menünün başında).
+      // Düğme sırası (kullanıcı isteği 2026-12-03): Varlık, Ekran, Yönet, Güç, Komut, Oturumlar, Dosyalar, Diğer.
+      // Varlık (eski "Kayıt") Ekran'ın soluna alındı — ilk iş düğmesi: Bilgi kartı/Detaylı bilgi kartı, Logları göster,
+      // Düzenle, Sil, Cihaz ekle…
+      { id: "record", label: "Varlık", icon: "edit", noSelection: ["Cihaz ekle…"] },
+      // single: "primary" (kullanıcı isteği 2026-11-05): Ekranı göster yalnız tek cihaz; menü çoklu seçimde de açılır.
+      // menuOnly (2026-11-11): düğmeye basmak birincil işi çalıştırmaz, alt seçenekleri açar.
       { id: "watch", label: "Ekran", icon: "deviceDesktop", primary: "Ekranı göster", single: "primary", mirror: "Ekran",
         extra: ["Ekranı göster"], menuOnly: true },
-      // Simge (kullanıcı isteği 2026-11-26): kaydırıcılar — alt menü uzaktan kumanda, ekran/giriş kilitleri, ses, web filtresi,
-      // Görev yöneticisi ve Sohbet gibi "denetim" işleri (fare simgesi yalnız uzaktan kumandayı anlatıyordu).
-      // Yönet ve Kilit de menuOnly (kullanıcı isteği 2026-11-27): düğme tek başına iş yapmaz, alt seçenekleri açar.
+      // Yönet (menuOnly): uzaktan kumanda, giriş/ekran kilitleri (Kilit alt menüsü), ses, web filtresi, web sitesi, görev
+      // yöneticisi, sohbet. Kilit ve Web sitesi düğmeleri Yönet altına taşındı (kullanıcı isteği 2026-12-03).
       { id: "manage", label: "Yönet", icon: "adjustments", primary: "Bilgisayarı yönet", mirror: "Yönet", menuOnly: true },
-      // Kilit altında oturum ekranının kilidi de (kullanıcı isteği 2026-11-11): "Oturumu kilitle" Oturumlar'da kalır,
-      // burada da görünür (extra — başka gruptaki madde).
-      { id: "lock", label: "Kilit", icon: "lock", primary: "Ekranı kilitle", extra: ["Oturumu kilitle"], menuOnly: true },
+      // Güç Yönet'in sağına alındı (kullanıcı isteği 2026-12-03). Tek basışta tehlikeli iş olduğundan primary yoktur.
+      { id: "power", label: "Güç", icon: "power" },
       { id: "command", label: "Komut", icon: "terminal2", primary: "Hazır / Serbest komut çalıştır", sep: true, menuOnly: true },
       // Sağ menüdeki grup "Kullanıcılar" → "Oturumlar" oldu (kullanıcı isteği, 2026-11-09); düğme de aynı adla.
       { id: "users", label: "Oturumlar", icon: "users" },
       { id: "files", label: "Dosyalar", icon: "folders", primary: "Dosya yöneticisi", menuOnly: true },
-      { id: "web", label: "Web sitesi", icon: "worldWww", primary: "Web sitesi aç…", sep: true },
       // "Wi-Fi" düğmesi ankamon-wifi eklentisinden gelir (yüklü ve etkinse — Extensions.addDeviceMenu bar).
-      { id: "power", label: "Güç", icon: "power", sep: true },
-      // Görevler ve Sohbet düğmeleri Yönet'e, Bilgi düğmesi "Varlık"a (eski "Kayıt") taşındı (kullanıcı isteği 2026-11-26):
-      // Varlık ▸ Bilgi kartı, Logları göster, Düzenle, Sil, Cihaz ekle…
-      { id: "record", label: "Varlık", icon: "edit", noSelection: ["Cihaz ekle…"] },
+      // WinFix düğmesi artık ayrı değil: Komut düğmesinin alt menüsündedir (ext/winfix parent:"Komut çalıştır").
       { id: "other", label: "Diğer", icon: "dots" }
     ],
 
-    /** Alt menüsü düğmelere dağıtılan üst maddeler → içindeki bilinmeyen maddenin grubu. */
+    /** Alt menüsü düğmelere dağıtılan üst maddeler → içindeki bilinmeyen maddenin grubu.
+     * "Kilit" BİLEREK yok: Yönet altında tek bir alt menü (yaprak) olarak kalır, maddeleri dağıtılmaz. */
     CONTAINERS: { "Komut çalıştır": "command", "Yönet": "manage", "Ekran": "watch", "Oturumlar": "users", "Dosyalar": "files",
       "Web filtresi": "manage", "Ses kontrolü": "manage" },
 
-    /** Menü maddesi → grup (menüdeki etiket, cihaz sayısı eki olmadan — bkz. DeviceOps.menuButton). */
+    /** Menü maddesi → grup (menüdeki etiket, cihaz sayısı eki olmadan — bkz. DeviceOps.menuButton).
+     * Kilit maddeleri (Ekranı/Klavye/Fare/Dokunmatik kilitle/aç) burada yok: Yönet ▸ Kilit alt menüsünde iç içedir. */
     ITEMS: {
       "Ekranı göster": "watch", "Ekran görüntüsü al": "watch", "Bilgisayarı yönet": "manage",
       "Ekranı uyandır": "power", "Ekranı uyut": "power",
-      "Ekranı kilitle": "lock", "Ekran kilidini aç": "lock", "Klavyeyi kilitle": "lock", "Klavye kilidini aç": "lock", "Fareyi kilitle": "lock",
-      "Fare kilidini aç": "lock", "Dokunmatiği kilitle": "lock", "Dokunmatik kilidini aç": "lock",
       "Ekranımı yansıt": "watch", "Ekranı başka bilgisayara aktar…": "watch", "Ekran aktarımını durdur": "watch",
-      "Görev yöneticisi": "manage", "Web sitesi aç…": "web", "Sohbet": "manage",
+      "Görev yöneticisi": "manage", "Web sitesi aç…": "manage", "Sohbet": "manage",
       "Bilgisayarı aç (WoL)": "power", "Bilgisayarı kapat": "power", "Bilgisayarı yeniden başlat": "power",
-      "Bilgi kartı": "record", "Logları göster": "record",
+      "Detaylı bilgi kartı": "record", "Logları göster": "record",
       "Düzenle": "record", "Sil": "record", "Cihaz ekle…": "record",
       // Seçim düğmesi kalktı (kullanıcı isteği, 2026-11-05): işaretleme Ctrl+A / satır kutuları; bu maddeler çubukta yok.
       "Tümünü işaretle": "hidden", "İşaretleri kaldır": "hidden"

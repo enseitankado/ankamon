@@ -21,3 +21,8 @@ Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | ForEach-Object {
 ""
 "Saat dilimi    : $((Get-TimeZone).DisplayName)"
 "Yerel saat     : $(Get-Date -Format "yyyy-MM-dd HH:mm:ss")"
+""
+# Windows'un kendi ayrıntılı sistem raporu (kullanıcı isteği 2026-12-03): yukarıdaki özetin ardına systeminfo çıktısı
+# da eklenir (yamalar, ağ kartları, sanal bellek vb.). Türkçe karakterler wrapper'daki chcp 65001 + UTF-8 ile düzgün gelir.
+"=== systeminfo (Windows ayrıntılı sistem raporu) ==="
+systeminfo

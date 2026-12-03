@@ -92,8 +92,15 @@ def _wrapper(body: str, env: dict | None) -> str:
 
 def _wrapper_powershell(body: str, env: dict | None) -> str:
     """Windows (PowerShell) karşılığı: hazır işareti, $env: atamaları (tek tırnak kaçışıyla), betik ve çıkış kodu."""
+    # Türkçe karakterler (kullanıcı isteği 2026-12-03): hem PowerShell'in kendi çıktısı hem systeminfo/ipconfig gibi
+    # YEREL komutların çıktısı UTF-8 (BOM'suz) olsun. Tek başına [Console]::OutputEncoding yetmez; systeminfo gibi
+    # native komutlar konsol kod sayfasına (OEM, ör. cp857) yazar → Türkçe harfler boş/bozuk gelir. chcp 65001 kod
+    # sayfasını UTF-8'e alır. BOM'suz UTF8Encoding($false) ile ilk satırda ﻿ çöpü oluşmaz.
     lines = [f"Write-Output '{_READY}'", "$ErrorActionPreference = 'Continue'",
-             "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8"]
+             "try { chcp 65001 > $null } catch {}",
+             "$OutputEncoding = New-Object System.Text.UTF8Encoding $false",
+             "try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch {}",
+             "try { [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false } catch {}"]
     for key, value in (env or {}).items():
         lines.append(f"$env:{key} = '" + str(value).replace("'", "''") + "'")
     lines.append(body)

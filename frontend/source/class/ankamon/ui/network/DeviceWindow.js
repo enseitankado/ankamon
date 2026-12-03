@@ -278,6 +278,18 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         });
         buttons.push(logs);
       }
+      // Bilgi kartı (kullanıcı isteği 2026-12-03): sağ menüdeki "Detaylı bilgi kartı"nın bu penceredeki kısayolu.
+      // Diğer düğmelerden ayrışsın diye belirgin (farklı) renkte. Yalnız çevrim içi ve yetkili cihazda.
+      if (device && device.online && (can("devices") || can("screen"))) {
+        const card = new qx.ui.form.Button("Bilgi kartı").set({
+          toolTipText: "Bu bilgisayarın donanım ve durum özetini bilgi kartı olarak gösterir",
+          decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "#0d47a1", radius: 4 }),
+          backgroundColor: "#1565c0"
+        });
+        card.getChildControl("label").setTextColor("#ffffff");
+        card.addListener("execute", () => ankamon.ui.DeviceOps.infoCard([device]));
+        buttons.push(card);
+      }
       const copyAll = new qx.ui.form.Button("Tümünü kopyala").set({ toolTipText: "Tüm ayrıntıları düz metin olarak panoya kopyalar" });
       copyAll.addListener("execute", () => ankamon.util.Clipboard.copy(`Cihaz ayrıntıları — ${name}\n` + plain.join("\n")));
       buttons.push(copyAll);

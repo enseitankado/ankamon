@@ -87,7 +87,7 @@
     { "id": "power_off", "title": "Kapat / yeniden başlat", "menu": ["Bilgisayarı kapat", "Bilgisayarı yeniden başlat"],
       "impl": { "linux": "systemctl poweroff / reboot", "windows": "shutdown /s | /r", "macos": "shutdown -h | -r" },
       "note": "Hazır işlemler shutdown ve reboot üzerinden — betikleri aileye göre seçilir." },
-    { "id": "info", "title": "Bilgi kartı", "menu": ["Bilgi kartı"], "jobs": ["facts"],
+    { "id": "info", "title": "Detaylı bilgi kartı", "menu": ["Detaylı bilgi kartı"], "jobs": ["facts"],
       "impl": { "linux": "donanım bilgisi toplayıcı (SSH)" } },
     { "id": "antivirus", "title": "Antivirüs taraması", "menu": ["Antivirüs taraması…"], "jobs": ["av_scan"],
       "impl": { "linux": "ClamAV — merkezde (SSH akışı) ya da cihazda korumalı systemd birimi", "windows": "Microsoft Defender (MpCmdRun, yalnız bildir)" } },

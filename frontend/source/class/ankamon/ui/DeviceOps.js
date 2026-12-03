@@ -617,7 +617,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           }
         }, () => {});
       }
-      const caption = devices.length > 1 ? `Bilgi kartı (${devices.length} cihaz)` : "Bilgi kartı — " + name(devices[0]);
+      const caption = devices.length > 1 ? `Detaylı bilgi kartı (${devices.length} cihaz)` : "Detaylı bilgi kartı — " + name(devices[0]);
       // Geniş pencere: GUID'li satırlar, açılış girdisi denetimleri ve UEFI değişken değerleri tek satıra sığsın
       // (ekran darsa ekranın genişliğine iner, satırlar o zaman kırılır).
       const rootBounds = qx.core.Init.getApplication().getRoot().getBounds() || { width: 1280, height: 700 };
@@ -743,8 +743,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           (facts ? ankamon.ui.FactsView.html(facts, sensors.get(t.device_id)) : `<p>${esc(t.output || "Okunamadı")}</p>`) +
           "</section>";
       }).join("");
-      const title = targets.length === 1 ? `Bilgi kartı — ${esc((deviceById.get(targets[0].device_id) || {}).label || targets[0].device)}`
-        : `Bilgi kartı (${targets.length} cihaz)`;
+      const title = targets.length === 1 ? `Detaylı bilgi kartı — ${esc((deviceById.get(targets[0].device_id) || {}).label || targets[0].device)}`
+        : `Detaylı bilgi kartı (${targets.length} cihaz)`;
       const html = `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title>
         <style>
           body{font-family:sans-serif;margin:16px;color:#111;font-size:12px}
@@ -1031,7 +1031,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       }
       if (device.online && (can("devices") || can("screen"))) {
         const count = devices.length > 1 ? ` (${devices.length} cihaz)` : "";
-        items.push(this.menuButton(ICON.info, "Bilgi kartı" + count, () => this.infoCard(ankamon.ui.devices.Platforms.only("Bilgi kartı", devices))));
+        items.push(this.menuButton(ICON.info, "Detaylı bilgi kartı" + count, () => this.infoCard(ankamon.ui.devices.Platforms.only("Detaylı bilgi kartı", devices))));
       }
       return items;
     },
@@ -1162,6 +1162,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // Araç çubuğu (ui.devices.ActionBar) aynı maddeleri kendi düğmelerine dağıtır — değişiklik orada da gözden geçirilir.
         const screens = sub();
         const display = sub();
+        // Yönet ▸ Kilit (kullanıcı isteği 2026-12-03): ekran + klavye/fare/dokunmatik kilitleri tek alt menüde toplanır.
+        const lock = sub();
         if (can("screen")) {
           subAdd(screens, ICON.screen, "Ekranı göster" + count, () => this.screen(os("Ekranı göster", devices), user));
         }
@@ -1188,11 +1190,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           // Kapat/yeniden başlat gibi çıktı penceresinin altında "Bu pencereyi bir daha gösterme" kutusu
           // (kullanıcı isteği; __powerJob ile — kutu işaretliyse kilitleme yine yapılır, pencere açılmaz).
           // Durumu bilinmeyen cihaz (screen_locked gelmeyen çağıran) iki maddede de sayılır.
-          stateAdd(display, ICON.screenLock, "Ekranı kilitle" + count, online.filter(b => b.screen_locked !== true), list => (sessionOps && sessionOps.screenLock
+          stateAdd(lock, ICON.screenLock, "Ekranı kilitle" + count, online.filter(b => b.screen_locked !== true), list => (sessionOps && sessionOps.screenLock
             ? sessionOps.screenLock(list, true)
             : this.__powerJob({ type: "screen_lock", device_ids: list.map(b => b.id) }, "Ekranı kilitle",
                 "screen_lock", "kilitleme", user)));
-          stateAdd(display, ICON.screenUnlock, "Ekran kilidini aç" + count, online.filter(b => b.screen_locked !== false), list => (sessionOps && sessionOps.screenLock
+          stateAdd(lock, ICON.screenUnlock, "Ekran kilidini aç" + count, online.filter(b => b.screen_locked !== false), list => (sessionOps && sessionOps.screenLock
             ? sessionOps.screenLock(list, false)
             : this.__job({ type: "screen_unlock", device_ids: list.map(b => b.id) }, "Ekran kilidini aç")));
         }
@@ -1223,11 +1225,15 @@ qx.Class.define("ankamon.ui.DeviceOps", {
             ["touch", ICON.touch, "Dokunmatiği kilitle", "Dokunmatik kilidini aç", "Dokunmatik kilitle"]].forEach(([inputDev, icon, on, off, caption]) => {
             const lockable = online.filter(b => !known(b) || !held(b, inputDev));
             const unlockable = online.filter(b => !known(b) || locks(b).includes(inputDev));
-            stateAdd(screens, icon, on + n(lockable), lockable, list => this.__powerJob(
+            stateAdd(lock, icon, on + n(lockable), lockable, list => this.__powerJob(
               { type: "input_lock", device: inputDev, lock: true, device_ids: list.map(b => b.id) }, caption, "input_lock", "kilitleme", user));
-            stateAdd(screens, ICON.unlockInput, off + n(unlockable), unlockable, list => this.__job(
+            stateAdd(lock, ICON.unlockInput, off + n(unlockable), unlockable, list => this.__job(
               { type: "input_lock", device: inputDev, lock: false, device_ids: list.map(b => b.id) }, off));
           });
+        }
+        // Kilit alt menüsü Yönet'e eklenir (kullanıcı isteği 2026-12-03): ekran ve giriş kilitleri tek "Kilit" seçeneği altında.
+        if (lock.getChildren().length) {
+          screens.add(this.menuButton(ICON.lock, "Kilit" + count, null, lock));
         }
         // Yönet ▸ Ses kontrolü (kullanıcı isteği 2026-11-24): sessize al/aç, düzey, en yüksek düzey sınırı (cihazda bekçi) —
         // bkz. ui.devices.SoundControl. Ekranlar kutucuğundaki ses simgesi aynı alt menüyü açar; araç çubuğunda Yönet aynası.
@@ -1260,6 +1266,14 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           const chatTargets = os("Sohbet", online);
           const chatCount = chatTargets.length > 1 ? ` (${chatTargets.length} cihaz)` : "";
           subAdd(screens, ICON.chat, "Sohbet" + chatCount, () => ankamon.ui.chat.Window.open(chatTargets.length ? chatTargets : [device]));
+        }
+        // Web sitesi aç (kullanıcı isteği 2026-12-03: Yönet altına taşındı): oturumu açık cihazlarda tam ekran tarayıcı (executor/open_url.py).
+        if (can("screen.web")) {
+          const withSession = os("Web sitesi aç…", online).filter(b => b.session_username);
+          const webCount = withSession.length > 1 ? ` (${withSession.length} cihaz)` : "";
+          const webBtn = this.menuButton(ICON.web, "Web sitesi aç…" + webCount, () => this.openWebsite(withSession));
+          webBtn.setEnabled(withSession.length > 0);
+          screens.add(webBtn);
         }
         group(ICON.screenControl, "Yönet" + count, screens);
         group(ICON.screen, "Ekran" + count, display);
@@ -1334,13 +1348,6 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           });
         }
         group(ICON.filemanager, "Dosyalar", files);
-        // Web sitesi aç: seçili cihazlardan oturumu açık olanlarda varsayılan tarayıcıyla, tam ekran (bkz. worker executor/open_url.py).
-        if (can("screen.web")) {
-          const withSession = os("Web sitesi aç…", online).filter(b => b.session_username);
-          const webCount = withSession.length > 1 ? ` (${withSession.length} cihaz)` : "";
-          add(ICON.web, "Web sitesi aç…" + webCount, () => this.openWebsite(withSession));
-          menu.getChildren()[menu.getChildren().length - 1].setEnabled(withSession.length > 0);
-        }
         // Wi-Fi Monitör artık ankamon-wifi eklentisinde (kullanıcı isteği 2026-11-23): yüklü ve etkinse maddeyi kendisi ekler
         // (Extensions.addDeviceMenu — araç çubuğunda "Wi-Fi" düğmesiyle).
       } else {
@@ -1767,8 +1774,13 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           i.getChildControl("label").setTextColor(sel.includes(i) ? null : i.getUserData("ankamon.color")));
       });
       const famText = a => (a.platforms || ["linux"]).map(f => P.label(f)).join(", ");
+      // Satır sonundaki rozet: uzun "Linux, Windows, macOS" yerine kısa L/W/M harfleri (kullanıcı isteği 2026-12-03).
+      // Hint'te (ipucu) harflerin açılımı + komutun tanımlı olduğu sistemler yazar.
+      const FAM_LETTER = { linux: "L", windows: "W", macos: "M" };
+      const famBadge = a => (a.platforms || ["linux"]).map(f => FAM_LETTER[f] || (f[0] || "?").toUpperCase()).join("/");
+      const famHint = a => `L/W/M = Linux / Windows / macOS. Bu komut şu sistem(ler)de çalışır: ${famText(a)}.`;
       // Seçim satırının metni: sabitse başında ★ (sabitleme değişince yeniden yazılır — bkz. pinBtn).
-      const itemText = (category, title, model) => `${Pins.isPinned(user, pinEntry(model).key) ? "★ " : ""}${category} — ${title}  [${famText(model.extEntry || model)}]`;
+      const itemText = (category, title, model) => `${Pins.isPinned(user, pinEntry(model).key) ? "★ " : ""}${category} — ${title}  [${famBadge(model.extEntry || model)}]`;
       const addItem = (category, title, model) => {
         // Hedeflerin hiçbirinin desteklemediği komut listede görünmez (kullanıcı isteği 2026-12-01).
         if (!present.some(f => ((model.extEntry || model).platforms || ["linux"]).includes(f))) {
@@ -1777,6 +1789,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         const item = new qx.ui.form.ListItem(itemText(category, title, model), null, model).set({ padding: ROW_PADDING });
         item.setUserData("ankamon.itemText", () => itemText(category, title, model));
         item.setUserData("ankamon.color", colorOf(category));
+        item.setToolTipText(famHint(model.extEntry || model));   // L/W/M açıklaması (kullanıcı isteği 2026-12-03)
         // Renk etikete verilir: temalar (ör. Fluent) etiketin rengini kendisi atar, ListItem'ınki geçmez.
         item.getChildControl("label").setTextColor(colorOf(category));
         select.add(item);
