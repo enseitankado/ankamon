@@ -6,7 +6,8 @@
 # (arayüz), 514 (log), 8554 + 8189 (ekran yansıtma: tahtaların RTSP okuması, tarayıcının WebRTC medyası).
 
 # Sunucunun mimarisi (amd64/arm64): docker-compose.yml .env'deki değeri verir (install.sh yazar). Mimariye göre aşama
-# seçimi için (bkz. 1d). BuildKit'in TARGETARCH'ı kullanılmaz: eski Docker/Compose ikililerinde boş geliyordu.
+# seçimi gerektiğinde kullanılır (FROM <aşama>-${ANKAMON_ARCH}). BuildKit'in TARGETARCH'ı kullanılmaz: eski Docker/Compose
+# ikililerinde boş geliyordu.
 ARG ANKAMON_ARCH=amd64
 
 # ---------------------------------------------------------------- 1) Arayüzü derle (qooxdoo)
@@ -82,47 +83,7 @@ FROM gtstef/filebrowser:2.1.3-beta@sha256:c91fbf4b442ba14f5d45f8687b74cf71477e36
 # resmi imajdan yalnız statik Go ikilisi alınır (Alpine deposunda paketi yok). Sürüm sabit tutulur.
 FROM bluenviron/mediamtx:1.21.2 AS mediamtx
 
-# ---------------------------------------------------------------- 1d) Antivirüs motoru (ClamAV, GPL-2.0-only; RAR desteği
-# libclamunrar ayrı lisanslıdır: UnRAR lisansı). Resmi imajdan (imzasız "_base", sürüm digest ile sabit) çalışan dosyalar
-# kendi kitaplıkları ve musl yükleyicisiyle birlikte alınır: çalışma imajının Alpine sürümünden bağımsız çalışır
-# (bkz. worker/ankamon/antivirus/engine.py). Alpine deposundaki 1.4.4 bilinen açıkları taşıdığından kullanılmaz.
-# ClamAV'ın Alpine (musl) imajı yalnız amd64 için yayımlanıyor; arm64 sunucuda (ör. tek kart bilgisayar) aynı sürümün resmi
-# Debian (glibc) imajı kullanılır — dosya yolları aynı, yalnız yükleyici ld-linux-*.so.1 olur (engine.py ikisini de tanır).
-# Hangi imajın çekileceğini sunucunun mimarisi (ANKAMON_ARCH) seçer; kullanılmayan aşama hiç indirilmez.
-FROM clamav/clamav:1.5.5_base@sha256:548d1393f9623108e24867107d0efe13ff29b9bff6a2a52efe7d9541f8d10a2b AS clamav-kaynak-amd64
-FROM clamav/clamav-debian:1.5.5_base@sha256:ef1f3c00021476174e1218ee50b19b5b5c958296525d5e63fc053c9381fff0da AS clamav-kaynak-arm64
-FROM clamav-kaynak-${ANKAMON_ARCH} AS clamav
-RUN mkdir -p /out/bin /out/lib /out/certs \
- && cp /usr/sbin/clamd /usr/bin/freshclam /out/bin/ \
- && for f in /usr/sbin/clamd /usr/bin/freshclam /usr/lib/libclamunrar.so.12 /usr/lib/libclamunrar_iface.so.12; do \
-      ldd "$f" 2>/dev/null | sed -n 's/.*=> \(\/[^ ]*\) .*/\1/p'; done | sort -u | while read -r l; do cp -L "$l" /out/lib/; done \
- && cp -L /usr/lib/libclamunrar.so.12 /usr/lib/libclamunrar_iface.so.12 /out/lib/ \
- && cp -L /usr/lib/libclamunrar_iface.so.12.* /out/lib/ \
- && for l in /lib/ld-musl-*.so.1 /lib/ld-linux-*.so.1; do [ ! -e "$l" ] || cp -L "$l" /out/lib/; done \
- && ls /out/lib/ld-* >/dev/null \
- && cp /etc/clamav/certs/* /out/certs/
-
-# Cihazlara dağıtılan motor paketi (glibc, x86_64): ClamAV'ın resmi .deb'inden yalnız clamd ve kitaplıkları. İndirilen
-# paketin özeti doğrulanır; indirilemez ya da özet tutmazsa paket boş kalır (yerel tarama kapalı, merkezi tarama çalışır).
-# Ankamon arm64 sunucuda derleniyorsa oradaki strip x86_64 dosyasını tanımaz: paket o zaman küçültülmeden (strip'siz) hazırlanır.
-FROM alpine:3.23 AS avdevice
-COPY docker/rootfs/certs/meb-ca.crt /tmp/meb-ca.crt
-RUN cat /tmp/meb-ca.crt >> /etc/ssl/certs/ca-certificates.crt \
- && sed -i 's|https://|http://|' /etc/apk/repositories \
- && apk add --no-cache curl binutils tar
-RUN V=1.5.5; SUM=fff17fb1f8917d1ea1308c9736dabe376077458aba000a5dadcce7193a8c538c; \
-    mkdir -p /out /w/p/lib /w/p/certs && cd /w; \
-    if curl -fsSL --retry 3 --retry-delay 5 -o c.deb https://github.com/Cisco-Talos/clamav/releases/download/clamav-$V/clamav-$V.linux.x86_64.deb \
-       && echo "$SUM  c.deb" | sha256sum -c - \
-       && ar x c.deb && mkdir x && tar xf data.tar.* -C x; \
-    then cp x/usr/local/sbin/clamd p/ && cp -a x/usr/local/lib/libclam*.so* p/lib/ && cp x/usr/local/etc/certs/* p/certs/ \
-      && if [ "$(uname -m)" = x86_64 ]; then strip p/clamd && find p/lib -type f -name '*.so.*' -exec strip --strip-unneeded {} +; fi \
-      && printf 'ClamAV %s — GPL-2.0-only, https://www.clamav.net (kaynak: https://github.com/Cisco-Talos/clamav).\nlibclamunrar: UnRAR lisansı (RAR arşivlerini açmak için serbest; RAR sıkıştırmasını yeniden üretmek yasak).\n' "$V" > p/LISANS.txt \
-      && tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf /out/device-bundle.tar.gz -C p . \
-      && printf '{"version":"%s","sha256":"%s","size":%s,"arch":"x86_64"}\n' "$V" "$(sha256sum /out/device-bundle.tar.gz | cut -d' ' -f1)" "$(stat -c %s /out/device-bundle.tar.gz)" > /out/device-bundle.json; \
-    else echo "UYARI: ClamAV cihaz paketi hazırlanamadı; yerel tarama kapalı kalacak." >&2; echo '{}' > /out/device-bundle.json; fi
-
-# ---------------------------------------------------------------- 1e) LLMNR yanıtlayıcısı (llmnrd v0.7, GPL-2.0, ayrı program):
+# ---------------------------------------------------------------- 1d) LLMNR yanıtlayıcısı (llmnrd v0.7, GPL-2.0, ayrı program):
 # kaynak sürümün commit'iyle indirilir, özeti doğrulanır. İndirilemezse imaj onsuz derlenir (Windows bilgisayarlar adı yalnız
 # mDNS/NetBIOS ile bulur — bkz. docker/rootfs/services/llmnr-yanitlayici.sh).
 FROM alpine:3.23 AS llmnr
@@ -136,7 +97,7 @@ RUN C=4ac22863fcb053fa416ec9c65eb40a03a316ef14; SUM=ea8c7aee5a8498b1d749c4fc3bef
        && echo "$SUM  s.tgz" | sha256sum -c - && tar xzf s.tgz --strip-components=1 && make CFLAGS=-O2 llmnrd; \
     then cp llmnrd COPYING /out/; else echo "UYARI: llmnrd hazırlanamadı; LLMNR yanıtlayıcısı kapalı kalacak." >&2; fi
 
-# ---------------------------------------------------------------- 1f) Windows OpenSSH kurulum paketi (opensshwin):
+# ---------------------------------------------------------------- 1e) Windows OpenSSH kurulum paketi (opensshwin):
 # Windows istemcilerine sunulan OpenSSH kurulum paketi (PowerShell/Win32-OpenSSH, resmi sürüm). Yavaş ağda Windows'un
 # kendi "OpenSSH.Server" özelliğini Windows Update'ten indirmesi çok uzun sürdüğünden, katılım betiği bu yerel kopyayı
 # Ankamon'dan (LAN, hızlı) çeker. İndirilen paketin özeti doğrulanır; indirilemez ya da özet tutmazsa paket boş kalır
@@ -221,11 +182,6 @@ COPY --from=mediamtx --chmod=755 /mediamtx /opt/ankamon/mediamtx/mediamtx
 # LLMNR yanıtlayıcısı ve lisansı (bkz. docker/rootfs/services/llmnr-yanitlayici.sh).
 COPY --from=llmnr /out /opt/ankamon/llmnr
 
-# Antivirüs: merkezi motor (kendi kitaplıklarıyla) ve cihaz paketi. "ankamonav": motorun yetkisiz hesabı.
-COPY --from=clamav /out /opt/ankamon/antivirus/central
-COPY --from=avdevice /out /opt/ankamon/antivirus/device
-RUN adduser -S -D -H -h /nonexistent -s /sbin/nologin ankamonav
-
 # Windows katılımı için tamponlanan OpenSSH kurulum paketi (yavaş ağda Windows Update yerine LAN'dan;
 # bkz. opensshwin stage, nginx /ankamon-openssh-win64.zip, backend Api/EnrollApi.php sshZipSha).
 COPY --from=opensshwin /out /opt/ankamon/openssh
@@ -273,6 +229,12 @@ COPY --from=frontend /src/compiled/build /var/www/ankamon
 
 RUN chmod +x /opt/ankamon/entrypoint.sh /opt/ankamon/services/*.sh \
  && ln -sf /opt/ankamon/supervisord.conf /etc/supervisord.conf
+
+# Eklentilerin dosya yöneticisi betikleri (ext/<ad>/filemanager/*.js) tek dosyada: nginx FileBrowser sayfasına ekler
+# (bkz. nginx-default.conf location /filemanager/). Eklenti yoksa dosya yalnız açıklama satırıdır.
+RUN { echo "/* Ankamon eklentilerinin dosya yöneticisi betikleri (ext/<ad>/filemanager/*.js) — imaj derlenirken birleşir. */"; \
+      for f in /opt/ankamon/ext/*/filemanager/*.js; do [ -f "$f" ] || continue; printf '\n;/* %s */\n' "${f#/opt/ankamon/}"; cat "$f"; done; \
+    } > /var/www/filemanager-open/ankamon-fb-ext.js
 
 # Sistem ▸ Yazılımlar: bileşen sürümleri imaj üretilirken bir kez toplanır (bkz. docker/rootfs/software-versions.py).
 COPY --from=frontend /out/frontend-versions.json /opt/ankamon/frontend-versions.json

@@ -41,7 +41,8 @@
  *    2026-11-12) — cihazları ve denetimleri seçip o an tarama (anlık yoklama + tam SSH denetimi), altta sonuçlar: SSH
  *    denetim raporları (gömülü page.Diagnose — rapor seçici) ve anlık yoklama tablosu.
  *    Durum'un hemen sağında.
- *  - "Antivirüs" (ui.health.Antivirus): taramalar, bulgular, karantina (yetki "antivirus").
+ *  - Eklentilerin sekmeleri (ankamon.ext.Extensions.addPageTab "anomalies" — ör. bir eklentinin tarama sekmesi), before
+ *    verilmişse o sekmeden önce, yoksa Yardım'dan önce.
  *  - "Geçmiş" (ui.anomaly.Records): sürekli izleme kayıtları, seçili dönem — üstte cihaz × bulgu özeti, altta kayıtlar
  *    (eski "Geçmiş" ve "Özet" sekmeleri birleşti — kullanıcı isteği 2026-11-10). "Rapor dönemi" seçicisi sekmenin içinde.
  *  - "Bildirimler" (ui.anomaly.Notifications).
@@ -60,7 +61,7 @@ qx.Class.define("ankamon.page.Anomalies", {
     // "Yenile" düğmesi yok (kullanıcı isteği 2026-11-13): sayfa her açıldığında ve ağaçta yeniden tıklanınca yenilenir.
 
     this.__tabs = new qx.ui.tabview.TabView();
-    // Yalnız antivirüs yetkisi olan kullanıcıda Durum/Denetle kurulmaz.
+    // Yalnız bir eklenti sekmesinin yetkisi olan kullanıcıda Durum/Denetle kurulmaz.
     const health = watch || ssh;
     if (health) {
       this.__status = new ankamon.ui.health.Status(this);
@@ -73,10 +74,6 @@ qx.Class.define("ankamon.page.Anomalies", {
     if (health) {
       this.__scan = new ankamon.ui.anomaly.Scan(this, this.__reportsPage);
       this.__tabs.add(this.__scan);
-    }
-    // Antivirüs (kullanıcı isteği 2026-12-01): taramalar ve bulgular; kendi verisini kendi tazeler.
-    if (this._can("antivirus")) {
-      this.__tabs.add(new ankamon.ui.health.Antivirus(this));
     }
     if (this.__reportsPage && this.__reportsPage.bindTabButton) {
       this.__reportsPage.bindTabButton(this.__scan.getButton());
@@ -104,6 +101,7 @@ qx.Class.define("ankamon.page.Anomalies", {
     this.__help.setUserData("page", guidePage);
     this.__help.add(this.__helpTabs);
     this.__tabs.add(this.__help);
+    this.__addExtensionTabs();
     this._rememberTab(this.__tabs, "anomalies");
     // Gömülü sayfalar (Denetle, Yardım) kendi verilerini sekmeye geçilince tazeler.
     this.__tabs.addListener("changeSelection", e => {
@@ -203,13 +201,41 @@ qx.Class.define("ankamon.page.Anomalies", {
       return row;
     },
 
-    /** Antivirüs sekmesinin yetki soruları (_can korumalı). */
-    canAntivirus(feature) {
-      return this._can(feature);
-    },
-
-    isAntivirusAdmin() {
-      return !!this._user.is_admin;
+    /**
+     * Eklentilerin sekmeleri (ankamon.ext.Extensions.addPageTab "anomalies"): yetkili kullanıcıda kurulur, before verilen
+     * sekmeden (key ya da etiket) önce, yoksa Yardım'dan önce durur. Sekme kendi verisini kendi tazeler; eklentinin hatası
+     * sayfayı bozmaz.
+     */
+    __addExtensionTabs() {
+      ankamon.ext.Extensions.pageTabs("anomalies").forEach(spec => {
+        if (spec.feature && !this._can(spec.feature)) {
+          return;
+        }
+        let tab;
+        try {
+          tab = spec.create(this);
+        } catch (e) {
+          qx.log.Logger.error(this, `Eklenti sekmesi kurulamadı: ${spec.key}: ${e}`);
+          return;
+        }
+        if (!(tab instanceof qx.ui.tabview.Page)) {
+          return;
+        }
+        if (!tab.getUserData("key")) {
+          tab.setUserData("key", spec.key);
+        }
+        const pages = this.__tabs.getChildren();
+        const key = p => p.getUserData("key") || p.getLabel();
+        let at = spec.before ? pages.findIndex(p => key(p) === spec.before || p.getLabel() === spec.before) : -1;
+        if (at < 0) {
+          at = pages.indexOf(this.__help);
+        }
+        if (at < 0) {
+          this.__tabs.add(tab);
+        } else {
+          this.__tabs.addAt(tab, at);
+        }
+      });
     },
 
     async _refresh() {

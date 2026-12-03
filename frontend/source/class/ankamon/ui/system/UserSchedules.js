@@ -119,12 +119,13 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
     async load() {
       const d = await ankamon.io.Api.get("/schedules");
       this.__types = d.types;
+      const ext = d.ext_types || {}; // eklentilerin zamanlanabilen görev türleri (yalnız ad)
       this.__schedules = d.schedules;
       this.__runsData = d.runs;
       const F = ankamon.util.Format;
       const at = sec => (sec ? F.dateTime(sec * 1000) : "");
       this.__table.getTableModel().setData(d.schedules.map((s, i) => [
-        i, s.name, d.types[s.job_type] || s.job_type, this.__what(s),
+        i, s.name, d.types[s.job_type] || ext[s.job_type] || s.job_type, this.__what(s),
         s.target_mode === "all_online" ? "Çevrimiçi bütün cihazlar" : `${s.device_ids.length} cihaz: ${s.device_names || ""}`,
         this.__when(s), s.run_requested ? "şimdi (elle)…" : !s.enabled ? "—" : s.repeat === "when_online"
           ? `cihaz çevrimiçi olunca (${s.device_ids.length - (s.fired_device_ids || []).length} bekliyor)`
@@ -132,7 +133,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
         at(s.last_run_at), s.last_status ? F.jobStatus(s.last_status) + (s.last_summary ? " · " + s.last_summary : "") : "",
         s.enabled ? "Etkin" : "Durdu"
       ]));
-      const typeName = t => d.types[t] || { diagnose: "SSH denetimi (tam)", anomaly_scan: "Anomali taraması" }[t] || t || "";
+      const typeName = t => d.types[t] || ext[t] || { diagnose: "SSH denetimi (tam)", anomaly_scan: "Anomali taraması" }[t] || t || "";
       this.__runs.getTableModel().setData(d.runs.map((r, i) => [
         i, at(r.fired_at), r.source === "auto" ? r.title : r.name,
         r.source === "auto" ? "Ankamon (otomatik)" : r.manual ? "Zamanlanmış (elle)" : "Zamanlanmış",
@@ -166,7 +167,8 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       if (s.job_type === "anomaly_scan") {
         return `${(r.kinds || []).length} denetim`;
       }
-      return "";
+      // Eklenti türünün başlığını eklentinin kendisi verir (Core\JobTypes spec — ör. "…: tam").
+      return this.__types && !this.__types[s.job_type] ? s.job_title || "" : "";
     },
 
     __when(s) {

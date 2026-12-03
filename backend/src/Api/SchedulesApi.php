@@ -34,6 +34,7 @@ use Ankamon\Core\Actions;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Db;
+use Ankamon\Core\JobTypes;
 use Ankamon\Core\Request;
 
 /**
@@ -51,7 +52,6 @@ final class SchedulesApi
         'command' => 'Serbest komut',
         'diagnose' => 'SSH denetimi (tam)',
         'anomaly_scan' => 'Anomali taraması',
-        'av_scan' => 'Antivirüs taraması',
         'wol' => 'Uyandır (Wake-on-LAN)',
         'wake' => 'Ekranı uyandır',
         'sleep' => 'Ekranı uyut',
@@ -87,7 +87,9 @@ final class SchedulesApi
             $s['fired_device_ids'] = self::intArray($s['fired_device_ids']);
         }
         unset($s);
-        return ['schedules' => $schedules, 'runs' => self::runs(), 'types' => self::TYPES];
+        // ext_types: eklentilerin zamanlanabilen görev türleri (Core\JobTypes) — formlarını eklentinin hazır komut kaynağı verir
+        // (ScheduleEditor: Hazır işlem ▸ eklenti komutu); liste yalnız adlarını göstermek için okur.
+        return ['schedules' => $schedules, 'runs' => self::runs(), 'types' => self::TYPES, 'ext_types' => JobTypes::schedulable() ?: new \stdClass()];
     }
 
     /**
@@ -127,7 +129,7 @@ final class SchedulesApi
             throw ApiError::badRequest('Görev adı boş olamaz (en çok 120 karakter).');
         }
         $job = $request->input('job', []);
-        if (!is_array($job) || !array_key_exists((string) ($job['type'] ?? ''), self::TYPES)) {
+        if (!is_array($job) || !array_key_exists((string) ($job['type'] ?? ''), self::TYPES + JobTypes::schedulable())) {
             throw ApiError::badRequest('Zamanlanamayan görev türü.');
         }
         unset($job['device_ids'], $job['board_ids'], $job['all_online']);

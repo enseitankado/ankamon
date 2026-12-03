@@ -57,11 +57,17 @@
     ["file_copy", "Kopyala…", "sel", "Seçili öğeleri başka bir klasöre kopyala"],
     ["forward", "Taşı…", "sel", "Seçili öğeleri başka bir klasöre taşı"],
     ["delete", "Sil", "sel", "Seçili öğeleri sil (onay sorulur)"],
-    ["info", "Bilgi", "sel", "Seçili öğenin boyutu, tarihi, izinleri"],
-    null,
-    // Antivirüs (kullanıcı isteği 2026-12-01): FileBrowser menüsünde yok, ankamon-fb-antivirus.js yürütür.
-    ["security", "Antivirüs taraması", "av", "Seçili öğeleri (seçim yoksa bu klasörü) antivirüsle tara"]
+    ["info", "Bilgi", "sel", "Seçili öğenin boyutu, tarihi, izinleri"]
   ];
+
+  /**
+   * Eklentilerin eylemleri (ext/<ad>/filemanager/*.js — imaj derlenirken ankamon-fb-ext.js'te birleşir, bu betikten önce
+   * yüklenir): window.__ankamonFbActions = [{icon (Material Symbols adı), label, hint, visible() → Boolean, run()}].
+   * Kartın sonunda ayraçtan sonra durur; görünürlük değişince eklenti document'a "ankamon-fb-actions" olayı gönderir.
+   */
+  function extActions() {
+    return Array.isArray(window.__ankamonFbActions) ? window.__ankamonFbActions : [];
+  }
 
   var style = document.createElement("style");
   style.textContent =
@@ -120,10 +126,10 @@
 
   /** FileBrowser'ın menüsünü açar ve simgesi "icon" olan öğesine tıklar. */
   function run(action) {
-    if (action[2] === "av") {
-      if (window.__ankamonFbAntivirus) {
-        window.__ankamonFbAntivirus.open();
-      }
+    if (action[2] === "ext") {
+      try {
+        action[4].run();
+      } catch (e) { /* eklentinin hatası kartı bozmasın */ }
       return;
     }
     var icon = action[0];
@@ -167,7 +173,9 @@
     head.className = "ahi-baslik";
     head.textContent = "Hızlı işlemler";
     card.appendChild(head);
-    ACTIONS.forEach(function (a) {
+    var ext = extActions().map(function (x) { return [x.icon, x.label, "ext", x.hint || "", x]; });
+    card.setAttribute("data-ext", String(ext.length));
+    ACTIONS.concat(ext.length ? [null] : [], ext).forEach(function (a) {
       if (!a) {
         var sep = document.createElement("div");
         sep.className = "ahi-ayrac";
@@ -203,6 +211,10 @@
     if (!sidebar) {
       return;
     }
+    if (card && card.getAttribute("data-ext") !== String(extActions().length)) {
+      card.remove();      // sonradan eylem kaydeden eklenti: kart yeniden kurulur
+      card = null;
+    }
     if (!card) {
       card = build();
     }
@@ -218,9 +230,20 @@
       var single = b.getAttribute("data-ahi") === "edit" || b.getAttribute("data-ahi") === "info";
       b.disabled = n === 0 || (single && n > 1);
     });
-    var av = card.querySelector("button[data-kaynak='av']");
-    av.style.display = window.__ankamonFbAntivirus && window.__ankamonFbAntivirus.allowed ? "" : "none";
-    av.previousElementSibling.style.display = av.style.display;
+    var shown = 0;
+    card.querySelectorAll("button[data-kaynak='ext']").forEach(function (b, i) {
+      var x = extActions()[i];
+      var on = false;
+      try {
+        on = !!x && (typeof x.visible !== "function" || !!x.visible());
+      } catch (e) { on = false; }
+      b.style.display = on ? "" : "none";
+      shown += on ? 1 : 0;
+    });
+    var first = card.querySelector("button[data-kaynak='ext']");
+    if (first && first.previousElementSibling) {
+      first.previousElementSibling.style.display = shown ? "" : "none";     // eklenti eylemlerinden önceki ayraç
+    }
     card.querySelector(".ahi-not").textContent = n === 0 ? "Seçili öğe işlemleri için listeden bir öğe seçin."
       : n + " öğe seçili";
   }
@@ -232,7 +255,7 @@
     }
   }
   function start() {
-    document.addEventListener("ankamon-av", sync);
+    document.addEventListener("ankamon-fb-actions", sync);
     sync();
     new MutationObserver(later).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
   }

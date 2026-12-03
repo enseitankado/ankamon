@@ -62,8 +62,6 @@ final class Settings
         // SSH denetiminin otomatik aralığı (gün); null = DIAGNOSE_INTERVAL_DAYS ortam değişkeni (vars. 7). worker
         // tasks/diagnose_schedule ve Api\DiagnoseApi okur.
         'diagnose_interval_days' => null,
-        // Antivirüs (Sağlık ▸ Antivirüs ▸ Ayarlar): varsayılanlar Api\AntivirusApi::DEFAULTS (worker antivirus/__init__.py ile aynı).
-        'antivirus' => [],
     ];
 
     public static function get(string $key): mixed

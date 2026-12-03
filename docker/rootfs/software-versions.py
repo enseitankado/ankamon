@@ -73,11 +73,6 @@ except OSError:
     pass
 versions["postgres"] = first_version(run("postgres", "--version"))
 versions["webssh"] = run("python3", "-c", "import importlib.metadata as m; print(m.version('webssh'))").strip()
-try:
-    with open("/opt/ankamon/antivirus/device/device-bundle.json") as f:
-        versions["clamav"] = __import__("json").load(f).get("version", "") or "1.5.5"
-except (OSError, ValueError):
-    versions["clamav"] = "1.5.5"
 versions["mediamtx"] = first_version(run("/opt/ankamon/mediamtx/mediamtx", "--version"))
 versions["llmnrd"] = first_version(run("/opt/ankamon/llmnr/llmnrd", "-V"))
 fb = "/opt/ankamon/filemanager/filebrowser"

@@ -39,7 +39,8 @@ namespace Ankamon\Core;
  *  - /data altında açılan her yeni dizin dosya yedeğine girer (docker/backup/files-exclude.conf'ta yoksa).
  * Yeni bir /data dizini ya da veritabanı açılırsa KNOWN_DIRS'e açıklaması yazılır (yoksa tabloda "tanımsız" görünür);
  * yedek dışı kalması gerekiyorsa nedeniyle files-exclude.conf'a eklenir. Ayrı bir veritabanı (grafana gibi) eklenirse
- * backup.sh'a dökümü ve buraya satırı eklenir.
+ * backup.sh'a dökümü ve buraya satırı eklenir. Eklentinin yedek dışı yolları ext/<ad>/files-exclude.conf'ta (yol /data
+ * altına göre, ör. ext/<ad>/cache — backup.sh tar --exclude ile atlar); tabloda ayrı satır olarak görünür.
  */
 final class DataStores
 {
@@ -65,7 +66,6 @@ final class DataStores
         'home-backups' => ['Ev dizini yedekleri', 'Cihaz ev dizini yedekleri (Yedekle/Geri al)'],
         'rsyslog' => ['Log kuyruğu', 'Veritabanına yazılmayı bekleyen loglar'],
         '.exports' => ['Geçici indirmeler', 'Disk kullanımı ▸ İndir dosyaları'],
-        'antivirus' => ['Antivirüs', 'ClamAV imza veritabanı, cihaz özet envanteri ve geçici tarama dosyaları'],
         'ext' => ['Eklenti verileri', 'Eklentilerin kendi dosyaları (/data/ext/<eklenti>)'],
     ];
 
@@ -101,14 +101,40 @@ final class DataStores
                 'unknown' => $known === null,
             ];
         }
+        foreach (self::extExcluded() as $path => [$why, $title]) {
+            if (is_dir(self::DATA . "/$path")) {
+                $rows[] = ['store' => $title . ' (eklenti)', 'location' => self::DATA . "/$path", 'kind' => 'dir', 'backups' => [],
+                    'note' => 'Yedek dışı: ' . $why, 'unknown' => false];
+            }
+        }
         return $rows;
     }
 
     /** files-exclude.conf: dizin adı → neden. */
     public static function excluded(): array
     {
+        return self::readExclude(self::EXCLUDE);
+    }
+
+    /** Eklentilerin yedek dışı yolları (ext/<ad>/files-exclude.conf): /data'ya göre yol → [neden, eklentinin başlığı]. */
+    public static function extExcluded(): array
+    {
         $out = [];
-        foreach (@file(self::EXCLUDE, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+        foreach (glob(Extensions::dir() . '/*/files-exclude.conf') ?: [] as $file) {
+            $title = (string) (Extensions::get(basename(dirname($file)))['title'] ?? basename(dirname($file)));
+            foreach (self::readExclude($file) as $path => $why) {
+                if ($path !== '' && $path[0] !== '/' && !str_contains($path, '..')) {
+                    $out[$path] = [$why, $title];
+                }
+            }
+        }
+        return $out;
+    }
+
+    private static function readExclude(string $file): array
+    {
+        $out = [];
+        foreach (@file($file, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
             if ($line === '' || $line[0] === '#' || !str_contains($line, "\t")) {
                 continue;
             }

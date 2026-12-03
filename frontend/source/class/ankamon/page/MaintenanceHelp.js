@@ -75,6 +75,9 @@ qx.Class.define("ankamon.page.MaintenanceHelp", {
       const lv = k => badge(L[k].color, L[k].text);
       const P = ankamon.ui.health.Status.PATH;
       const path = k => badge(P[k].color, P[k].text);
+      // Eklentilerin Sağlık sekmelerinin yardım bölümleri (Extensions.addPageTab help — yalnız sekmeye yetkili kullanıcıya).
+      const ext = ankamon.ext.Extensions.pageTabs("anomalies")
+        .filter(t => t.help && (!t.feature || this._can(t.feature))).map(t => t.help + "\n\n").join("");
       let now = "";
       if (sc) {
         now = `<div class="v"><span class="t">Şu an</span>${esc(sc.devices)} kayıtlı cihaz; ` +
@@ -198,27 +201,7 @@ değiştirebilir); uzak bağlantı bulgularının düzeyi ölçülen değere gö
       (öneri dahil) pencerede.</li>
 </ul>
 
-<h3>Antivirüs — cihazlarda zararlı taraması</h3>
-<ul>
-<li><b>Nereden başlatılır?</b> Bu sekmede <b>Tarama başlat…</b>, cihazın sağ menüsünde <b>Dosyalar ▸ Antivirüs taraması…</b>, dosya yöneticisinde soldaki
- kart ya da sağ tık menüsü (seçili öğeler ya da görüntülenen klasör), <b>Sistem ▸ Zamanlanmış görevler</b>.</li>
-<li><b>Nerede taranır?</b> Küçük dizin ve belleği az cihaz <b>merkezde</b> (dosyalar şifreli bağlantıyla Ankamon'a akar, cihaza kurulum yok); büyük dizin ve tam
- tarama <b>cihazda</b> (motor ve imzalar Ankamon'dan dağıtılır, ağsız ve yalnız okuma yetkili birimde çalışır); Windows'ta <b>Microsoft Defender</b>.</li>
-<li><b>Sıra (tam tarama):</b> kullanıcı dosyaları, takılı ve ek diskler, geçici yerler, çalışan süreçler, başlangıç yerleri (cron, systemd, autostart, /usr/local),
- paket dışı sistem dosyaları, en son paket dosyaları. Bağlı olmayan disk bağlanmaz, ağ paylaşımı taranmaz.</li>
-<li><b>Durumlar:</b> Sırada, Sürüyor, Duraklatıldı, Cihaz kapandı (açılınca kaldığı dosyadan sürer), Yarım (tarama sürerken disk çıkarıldı), Bitti, Hata, İptal edildi.
- Cihaz başına tek tarama. Ankamon ya da bu sayfa kapansa da cihazdaki tarama sürer.</li>
-<li><b>Kaynak kullanımı:</b> beş kademe, çalışırken değişir; ders saatinde ya da açık oturumda «Çok düşük»e iner. Yerel taramada bellek (yaklaşık 1–1,2 GB)
- kademeyle azalmaz; yeterli boş bellek yoksa yerel tarama başlamaz.</li>
-<li><b>Bulunursa:</b> dosyaya dokunulmaz, bildirilir. <b>Karantinaya al</b> onaylıdır ve geri alınır; sistem paketine ait dosyada ayrıca uyarılır. Dosya taramadan
- sonra değiştiyse karantinaya alınmaz. <b>Hangi cihazlarda?</b> aynı içeriğin görüldüğü cihazları listeler.</li>
-<li><b>Özet havuzu:</b> Ankamon'un kendi taradığı sistem dosyaları başka cihazda yeniden taranmaz. Yeni imza çıkınca karar belirlenen gün boyunca «yeniden taranacak»
- olarak geçerlidir; yalnız <b>referans cihazdaki</b> kopya yeniden taranır. Kullanıcı dosyalarının özetleri havuza girmez.</li>
-<li><b>Sınırlar:</b> 100 MB üstü dosya, parolalı arşiv ve okunamayan dosya taranmaz, ayrı sayılır. «Zararlı bulunmadı» cihazın temiz olduğunu kanıtlamaz (2022
- ölçümünde tespit yaklaşık %60). Tamamen ele geçirilmiş cihaz yanlış bilgi verebilir.</li>
-</ul>
-
-<h3>Geçmiş — sürekli izleme kayıtları</h3>
+${ext}<h3>Geçmiş — sürekli izleme kayıtları</h3>
 <ol>
   <li>Üstteki <b>Rapor dönemi</b>ni seçin: Son 24 saat, Son 7 gün, Son 30 gün (varsayılan), Son 90 gün, Son 1 yıl, Tümü.</li>
   <li>Üst tablo cihaz × bulgu özetidir: <b>Cihaz, Anomali, Sayı, Toplam süre, En uzun, Son başlangıç, Şu an</b>.

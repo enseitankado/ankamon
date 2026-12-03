@@ -134,10 +134,12 @@ ankamon_sshlog() {
         cmd="$cmd${cmd:+ }$a"
     done
     [ -n "$target" ] || return 0
-    # Çağıran servis: üst sürecin komut satırı ("python3 -m ankamon.screen" → screen, ansible …).
+    # Çağıran servis: üst sürecin komut satırı ("python3 -m ankamon.screen" → screen, eklentinin süreci
+    # "python3 -m ankamon_<ad>" → <ad>, ansible …).
     src=$(tr '\0' ' ' < "/proc/$PPID/cmdline" 2>/dev/null | head -c 300)
     case "$src" in
         *"-m ankamon."*) src=${src#*-m ankamon.}; src=${src%% *} ;;
+        *"-m ankamon_"*) src=${src#*-m ankamon_}; src=${src%% *} ;;
         *"-m ankamon"*) src=worker ;;
         *ansible*) src=ansible ;;
         *) src=${src%% *}; src=${src##*/} ;;
@@ -157,11 +159,12 @@ ankamon_sshlog() {
     chmod 644 "$L" 2>/dev/null
     # Komut ÇIKTISI (kullanıcı isteği 2026-11-11: SSH etkinliği ▸ komut penceresinde sonuç): komutlu, tünelsiz ssh
     # çağrılarında stdout/stderr FIFO + tee ile çağırana AYNEN geçer, ilk 128 KB'ı out/<pid>-<ts>.out/.err'e yazılır.
-    # Uzun/ikili akışlar yakalanmaz: ekran (VNC/ses/sohbet akışları), dosya işlemleri, dosya yöneticisi, web terminal,
-    # antivirüs (dosya içeriği ve kullanıcı dosya yolları taşır).
+    # Uzun/ikili akışlar yakalanmaz: ekran (VNC/ses/sohbet akışları), dosya işlemleri, dosya yöneticisi, web terminal ve
+    # ANKAMON_SSH_NOCAPTURE=1 veren süreçler (ör. dosya içeriği ya da kullanıcı dosya yolları taşıyan eklenti süreçleri).
     ANKAMON_CAP=""
-    case "$src" in
-        screen|files|filemanager|webssh|antivirus) ;;
+    [ "${ANKAMON_SSH_NOCAPTURE:-}" = 1 ] && src_nocap=1 || src_nocap=""
+    case "$src_nocap$src" in
+        1*|screen|files|filemanager|webssh) ;;
         *)
             if [ "$tool" = ssh ] && [ -z "$tunnel" ] && [ -n "$cmd" ] && mkdir -p "$D/out" 2>/dev/null; then
                 b="$D/out/$pid-$now"

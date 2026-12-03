@@ -46,8 +46,7 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
     /** Çağıran servis → okunur ad. */
     SOURCES: {
       runner: "Görev çalıştırıcı", worker: "Worker", screen: "Ekran/canlı akış", files: "Dosya işlemleri",
-      filemanager: "Dosya yöneticisi", webssh: "Web terminal", ansible: "Ansible", files_bridge: "Dosya işlemleri",
-      antivirus: "Antivirüs"
+      filemanager: "Dosya yöneticisi", webssh: "Web terminal", ansible: "Ansible", files_bridge: "Dosya işlemleri"
     },
 
     /** Pencereyi açar (açıksa öne getirir / küçültülmüşse geri açar). */

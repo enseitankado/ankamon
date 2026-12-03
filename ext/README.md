@@ -32,10 +32,19 @@ ext/<ad>/
 ├── worker/
 │   ├── tasks.py                   TASKS = [run(conn) tanımlayan modüller]
 │   ├── job_hooks.py               JOB_DONE / JOB_FINISHED = {hazır işlem id: fn}
+│   ├── job_types.py               JOB_TYPES = {görev türü: fn(conn, job, hedef)} (runner)
+│   ├── anomaly_rules.py           RULES = [sürekli izleme kuralları] (tür adları anomaly_kinds.json'da)
 │   └── tools.json                 cihazlara taşınan dış araçlar
 ├── actions/<id>/                  hazır işlemler (action.json + run.sh)
 ├── db/migrations/*.sql            eklentinin tabloları (ext:<ad>:<dosya> olarak bir kez)
 ├── features.php, feature_deps.php eklentinin yetkileri
+├── supervisor.conf                eklentinin kendi süreç(ler)i ([program:<ad>])
+├── services.json                  Sistem ▸ Servisler'deki açıklaması, yönetilebilir mi
+├── software.json                  Sistem ▸ Yazılımlar satırları
+├── platforms.json                 işletim sistemine göre işlevleri ({"functions": [...]}, catalog.json biçimi)
+├── anomaly_kinds.json             Sağlık türleri (etiket, açıklama, düzey, öneri)
+├── files-exclude.conf             dosya yedeğinin dışında kalan yollar (/data altına göre)
+├── filemanager/*.js               dosya yöneticisi (FileBrowser) sayfasına eklenen betikler
 └── extension.json                 Ayarlar ▸ Eklentiler (başlık, açıklama, ayarlar)
 ```
 
@@ -53,6 +62,25 @@ ext/<ad>/
   bkz. arayüz `io.Api`) gibi hep genel adlıdır; kanca hiçbir eklentiyi adıyla anmaz.
 - **Worker:** `worker/tasks.py`'deki görevler çekirdek periyodik görevleriyle aynı turda çalışır.
   Eklentinin `worker/` dizini import yoluna eklenir.
+- **Kendi süreci:** `supervisor.conf` (`[program:<ad>]`, çekirdek `supervisord.conf` `[include]` ile okur; "Ankamon logs" için
+  `stdout/stderr_events_enabled=true`). Python süreci `python3 -m ankamon_<ad>` adıyla çalışırsa SSH etkinliği penceresinde
+  kaynak `<ad>` görünür; dosya içeriği ya da kullanıcı dosya yolları taşıyan SSH çağrılarının çıktısı kaydedilmesin diye süreç
+  `ANKAMON_SSH_NOCAPTURE=1` verir. `services.json` `{program: {description, controllable, locked_reason?}}` Sistem ▸
+  Servisler'de gösterir/yönetir; `software.json` `[{category, name, role, version | version_file, service, url}]` Sistem ▸
+  Yazılımlar'a satır ekler (`version_file`: eklentinin çalışırken yazdığı JSON'un `version` alanı).
+- **Görev türü:** sunucuda `backend/boot.php`'den `Core\JobTypes::add(tür, spec, zamanlama adı?)` — `spec(Request, user)`
+  JobsApi::spec biçiminde `[yetki, başlık, parametreler, cihaz gerekir mi]` döndürür (elle görev ve zamanlanmış görev aynı
+  denetimden geçer); worker'da `worker/job_types.py` `JOB_TYPES = {tür: fn(conn, job, hedef) → {status, rc, output}}`.
+  Hangi işletim sistemlerinde çalıştığı `platforms.json`'da (`"jobs": [tür]`). Zamanlanabilen türün formunu eklentinin hazır
+  komutu verir (`schedule` — aşağıda).
+- **Sağlık türleri:** `anomaly_kinds.json` `{tür: {label, description, level, scan, source, source_detail, every, advice}}`
+  Sağlık kataloğu, Durum/Geçmiş ve ntfy bildirimleri için; kuralları `worker/anomaly_rules.py` `RULES`.
+- **Veri ve yedek:** eklentinin dosyaları `/data/ext/<ad>` altında (dosya yedeğine girer); yedek dışı kalacak yollar
+  `files-exclude.conf`'ta (`<yol><TAB><neden>`, yol `/data`'ya göre, ör. `ext/<ad>/cache`) — `backup.sh` atlar, Sistem ▸
+  Yedekler tabloda gösterir.
+- **Dosya yöneticisi:** `filemanager/*.js` imaj derlenirken `ankamon-fb-ext.js`'te birleşir, FileBrowser sayfasına eklenir.
+  Hızlı işlemler kartına eylem: `window.__ankamonFbActions.push({icon, label, hint, visible(), run()})`; görünürlük değişince
+  `document.dispatchEvent(new Event("ankamon-fb-actions"))`.
 - **Hazır işlemler:** `actions/<id>/action.json` + `run.sh` (çekirdek actions/ ile aynı biçim; id'ler geneldir,
   eklentiye özgü önek kullanın). `worker/job_hooks.py`: `JOB_DONE = {id: fn}` işlem 'ok' bitince,
   `JOB_FINISHED = {id: fn}` betik cihazda bittiğinde (başarısız olsa da; fn'e sonuç da verilir) çağrılır —
@@ -72,6 +100,10 @@ ext/<ad>/
   `schedule` ({matches(jobRequest), form(box, jobRequest)}) verilirse Sistem ▸ Zamanlanmış görevler'de zamanlanır.
   Sunucuda bir hazır işlemin görev isteğine ek doğrulama `backend/boot.php`'den `Core\Actions::addJobCheck(id, fn)`
   ile bağlanır (JobsApi::spec — elle görev ve zamanlanmış görev kaydı aynı denetimden geçer).
+
+- **Çekirdek sayfasına sekme:** `ankamon.ext.Extensions.addPageTab(sayfa, {key, label, feature, before?, help?, create(page)})`
+  — şimdilik `"anomalies"` (Sağlık). Sekme yetkili kullanıcıda kurulur; ağaç yaprağı ve sayfanın görünürlüğü (yalnız bu
+  sekmeye yetkili kullanıcı da sayfayı görür) kendiliğinden gelir; `help` Sağlık ▸ Yardım ▸ Kılavuz'a eklenen HTML bölümü.
 
 - **Sol menü sayfası:** `ankamon.ext.Extensions.addPage({id, label, icon, feature, parent?, tabs?, create(user)})` —
   `ui.Shell` PAGES biçimi; `create` bir `ankamon.page.Base` döndürür. `parent` yoksa sayfa kökte "Sistem"den önce durur;

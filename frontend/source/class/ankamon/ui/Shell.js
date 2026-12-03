@@ -159,7 +159,8 @@ qx.Class.define("ankamon.ui.Shell", {
      */
     mergeExtensionPages() {
       const S = ankamon.ui.Shell;
-      ankamon.ext.Extensions.pages().forEach(spec => {
+      const E = ankamon.ext.Extensions;
+      E.pages().forEach(spec => {
         if (!spec || !spec.id || typeof spec.create !== "function" || S.PAGES.some(p => p.id === spec.id)) {
           return;
         }
@@ -168,6 +169,36 @@ qx.Class.define("ankamon.ui.Shell", {
         }
         const system = S.PAGES.findIndex(p => p.id === "system");
         S.PAGES.splice(spec.parent || system < 0 ? S.PAGES.length : system, 0, spec);
+      });
+      // Eklentilerin çekirdek sayfalarına sekmeleri (Extensions.addPageTab): ağaçta sayfanın sekme yaprağı olur, yetkisi
+      // sayfanın features'ına katılır (yalnız o sekmeye yetkili kullanıcı da sayfayı görür). Sayfa başına bir kez sarılır.
+      S.PAGES.forEach(page => {
+        if (page.__extTabsMerged || !E.pageTabs(page.id).length) {
+          return;
+        }
+        page.__extTabsMerged = true;
+        const base = page.tabs;
+        page.tabs = () => {
+          const list = (typeof base === "function" ? base() : (base || [])).slice();
+          E.pageTabs(page.id).forEach(t => {
+            let at = t.before ? list.findIndex(x => x.key === t.before || x.label === t.before) : -1;
+            if (at < 0) {
+              at = list.findIndex(x => x.key === "help");
+            }
+            list.splice(at < 0 ? list.length : at, 0, { key: t.key, label: t.label, feature: t.feature });
+          });
+          return list;
+        };
+        const features = page.features || (page.feature ? [page.feature] : null);
+        if (features) {
+          E.pageTabs(page.id).forEach(t => {
+            if (t.feature && !features.includes(t.feature)) {
+              features.push(t.feature);
+            }
+          });
+          page.features = features;
+          delete page.feature;
+        }
       });
     },
 
@@ -187,7 +218,7 @@ qx.Class.define("ankamon.ui.Shell", {
       webshell: "▭", screen: "▣", screenControl: "🖱", reboot: "↻", filemanager: "▦", run: "▸", shutdown: "■", wol: "▲", edit: "✎", delete: "✕",
       info: "ℹ", backup: "⬇", copy: "⧉", distribute: "⇉", collect: "⇇", bulk: "⇄", wakeScreen: "☀", sleepScreen: "☾", screenLock: "🔐", screenUnlock: "🔓", cast: "⇪", logout: "⏏", lock: "🔒", password: "🔑", diagnose: "⚕", system: "⚒", diskusage: "⛁", software: "⬢",
       network: "⇆", subnet: "▫", taskmgr: "☷", anomalies: "✚", leagues: "♛",
-      screenshot: "📷", keyboard: "⌨", mouse: "🖱", touch: "☝", unlockInput: "🔓", relay: "⇶", relayStop: "⏹", chat: "💬", web: "🌐", webFilter: "🛡", antivirus: "⛨", wifi: "📶", movements: "☰"
+      screenshot: "📷", keyboard: "⌨", mouse: "🖱", touch: "☝", unlockInput: "🔓", relay: "⇶", relayStop: "⏹", chat: "💬", web: "🌐", webFilter: "🛡", wifi: "📶", movements: "☰"
     },
 
     // Uzaktan işlemler kaldırıldı; işlevi Cihazlar sayfasına ve ağaç sağ menülerine taşındı.
@@ -236,12 +267,12 @@ qx.Class.define("ankamon.ui.Shell", {
       // ui.health.Status. Kimlik "anomalies" kalır (nav_order, hatırlanan sekme); features: ikisinden biri yeterli, sekme
       // başına yetki sayfanın içinde. Eski "Bakım ▸ Bakım/Yardım" bağlantıları __openPage'de buraya yönlenir.
       // Etiket "Sağlık" (kullanıcı isteği 2026-11-10).
-      { id: "anomalies", label: "Sağlık", features: ["anomalies", "diagnose", "antivirus"], collapsed: true, create: u => new ankamon.page.Anomalies(u),
+      // Eklentiler sekme ekleyebilir (Extensions.addPageTab "anomalies"; yetkisi features'a katılır — bkz. mergeExtensionPages).
+      { id: "anomalies", label: "Sağlık", features: ["anomalies", "diagnose"], collapsed: true, create: u => new ankamon.page.Anomalies(u),
         // defaultTab: Sağlık düğümüne basınca her zaman Durum açılır (kullanıcı isteği 2026-11-24).
         defaultTab: "status",
         // Denetle = eski Denetle + Tara tek sekmede (kullanıcı isteği 2026-11-12; eski "Tarama" kimliği buraya yönlenir).
         tabs: [{ key: "status", label: "Durum", features: ["anomalies", "diagnose"] }, { key: "reports", label: "Denetle", features: ["anomalies", "diagnose"] },
-          { key: "antivirus", label: "Antivirüs", feature: "antivirus" },
           { key: "Geçmiş", label: "Geçmiş", feature: "anomalies" },
           { key: "notifications", label: "Bildirimler", feature: "anomalies" }, { key: "help", label: "Yardım" }] },
       // Bakım: "Sensörler" (Grafana) ve eklenti sekmeleri (ör. Ahenk) — bkz. page.Maintenance. Sorun tespiti raporu

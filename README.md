@@ -148,12 +148,6 @@ açılışta kendiliğinden yenilenir. Tarayıcı uyarısını kaldırmak için 
 dosyasını yönetici bilgisayarına bir kez "Güvenilen kök sertifika yetkilileri" deposuna kurun
 (Windows: dosyaya çift tık → Sertifika yükle → Yerel makine; Firefox: Ayarlar → Sertifikalar → İçe aktar).
 
-**Antivirüs** (Sağlık ▸ Antivirüs; yetkiler: `antivirus`, `antivirus.scan`, `antivirus.quarantine`): küçük dizinler
-Ankamon'da, tam taramalar cihazda [ClamAV](https://www.clamav.net) ile (motor ve imzalar Ankamon'dan dağıtılır; korumalı
-systemd birimleri), Windows'ta Microsoft Defender ile taranır. Bulgular yalnız bildirilir; karantina onaylı ve geri alınabilir.
-ClamAV GPL-2.0-only, içindeki libclamunrar UnRAR lisanslıdır; ikisi de ayrı program olarak çalışır. İmzalar `data/antivirus`
-altında tutulur (yedeğe girmez, yeniden indirilir); internet erişimi `database.clamav.net` içindir.
-
 **Ekranımı yansıt** (yetki: `cast`): Cihazlar sayfasında cihazları işaretleyip **Yansıt** ya da sağ menüden
 "Ekranımı yansıt" seçilir; açılan pencerede ekran, pencere ya da sekme seçilip paylaşılır. Görüntü tarayıcıdan
 WebRTC (WHIP) ile konteynerdeki [MediaMTX](https://github.com/bluenviron/mediamtx)'e gider, cihazlar onu RTSP ile
@@ -202,6 +196,14 @@ Okul ağındaki MEB filtresi bazı HTTPS bağlantılarını (GitHub, Docker Hub,
 sertifikasıyla keser. `install.sh` bunu tespit ederse kökü sistemin güven deposuna ekler (Docker imaj
 çekebilsin, git çalışsın). İmaj içinde Alpine paketleri imzalı depolardan HTTP ile kurulur; temalar ve MAC
 tablosu yalnız geçici derleme aşamasında MEB köküne güvenilerek indirilir (son imaja bu güven geçmez).
+
+## Eklentiler
+
+Çekirdeğe dokunmadan özellik ekleyen eklentiler ayrı git depolarıdır; `ext/<ad>` altına klonlanıp imaj yeniden derlenir
+(yapı ve kancalar: [`ext/README.md`](ext/README.md)). Herkese açık eklenti:
+
+- [ankamon-antivirus](https://github.com/enseitankado/ankamon-antivirus) — cihazlarda zararlı taraması (ClamAV; Windows'ta
+  Microsoft Defender), Sağlık ▸ Antivirüs: `git clone https://github.com/enseitankado/ankamon-antivirus ext/antivirus`
 
 ## Geliştirme
 

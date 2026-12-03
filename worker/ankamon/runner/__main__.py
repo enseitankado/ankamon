@@ -41,7 +41,6 @@ from .. import activity, db
 from ..executor import (accounts, backup, device_password, cast, diagnose, display, home_restore, hwfacts, screenlock, session_probe, soundstate,
                         target_steps, tools, whoami, wol)
 from ..anomaly import scan as anomaly_scan_mod
-from ..antivirus import store as av_store
 from ..executor.jobs import _action_dir, _device_access, _claim, _targets, _write_one, _write_results
 from .. import platforms
 from . import device_media_jobs, stream
@@ -80,6 +79,33 @@ def _load_job_done_hooks() -> tuple[dict, dict]:
 
 
 _JOB_DONE_HOOKS, _JOB_FINISHED_HOOKS = _load_job_done_hooks()
+
+
+def _load_ext_job_types() -> dict:
+    """Eklentilerin görev türleri: ext/<ad>/worker/job_types.py içindeki JOB_TYPES = {tür: fn(conn, job, hedef) → sonuç}
+    ({status, rc, output}). Hedefler sırayla çalışır; uzun işi eklenti kendi sürecine bırakmalı (ör. kuyruğa ekleme). Türün
+    API tarafı Core\\JobTypes'tır (eklentinin backend/boot.php'si). Eklentinin worker/ dizini import yoluna eklenir; çekirdek
+    hiçbir eklentiyi adıyla bilmez."""
+    import glob
+    import importlib.util
+    import sys
+    types: dict = {}
+    for path in sorted(glob.glob("/opt/ankamon/ext/*/worker/job_types.py")):
+        worker_dir = os.path.dirname(path)
+        if worker_dir not in sys.path:
+            sys.path.insert(0, worker_dir)
+        try:
+            spec = importlib.util.spec_from_file_location(
+                "ext_job_types_" + os.path.basename(os.path.dirname(worker_dir)), path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            types.update(getattr(mod, "JOB_TYPES", {}) or {})
+        except Exception:
+            log.exception("eklenti görev türleri yüklenemedi: %s", path)
+    return types
+
+
+_EXT_JOB_TYPES = _load_ext_job_types()
 
 
 def _legacy_target(t: dict) -> dict:
@@ -379,14 +405,15 @@ def _run_job(job) -> None:
                         _device_event(conn, job["id"], t["device_id"], "ok", "Açık kullanıcı oturumu yok (cihaz giriş ekranında).")
                     if result["status"] == "ok":   # grid'in "Oturum" sütunu (kilidi `who` bilmez: None)
                         session_probe.store(conn, t["device_id"], result["output"], None)
-        elif job["type"] == "av_scan":
-            # Antivirüs taraması (Sağlık ▸ Antivirüs): görev yalnız kuyruğa ekler; taramayı antivirüs süreci yürütür.
-            prm = job["params"] or {}
+        elif job["type"] in _EXT_JOB_TYPES:
+            # Eklentinin görev türü (bkz. _load_ext_job_types): hedef başına eklentinin işlevi; bir hedefin hatası ötekileri durdurmaz.
+            run_one = _EXT_JOB_TYPES[job["type"]]
             for t in targets:
-                sid, why = av_store.enqueue(conn, t["device_id"], prm.get("kind", "full"), list(prm.get("paths") or []), int(prm.get("level", 2)),
-                                            prm.get("engine", "auto"), bool(prm.get("off_lesson")), f"iş-{job['id']}", None, job["username"] or "Ankamon")
-                result = {"status": "ok", "rc": 0, "output": f"Tarama #{sid} sıraya alındı (Sağlık ▸ Antivirüs)."} if sid else \
-                    {"status": "failed", "rc": None, "output": why}
+                try:
+                    result = run_one(conn, job, _legacy_target(t))
+                except Exception as e:  # noqa: BLE001
+                    log.exception("eklenti görevi %s: cihaz %s", job["type"], t["device_id"])
+                    result = {"status": "failed", "rc": None, "output": f"Eklenti hatası: {e}"}
                 _write_one(conn, job, t["device_id"], result, names.get(t["device_id"], ""))
                 results[t["device_id"]] = result
         elif job["type"] == "anomaly_scan":

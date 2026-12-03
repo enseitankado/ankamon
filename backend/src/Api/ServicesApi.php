@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\Extensions;
 use Ankamon\Core\Request;
 use Ankamon\Core\Supervisor;
 
@@ -58,7 +59,6 @@ final class ServicesApi
         'worker' => ['Arka plan görevleri: cihaz keşfi, durum, oturumlar, kimlik (dakikalık tur)', true, null],
         'runner' => ['Görev yürütücüsü: komut çalıştır, hazır işlemler, kapat/aç, yedekle', true, null],
         'netscan' => ['Ağ envanteri tarayıcısı: bağlı ağlardaki cihazlar (ARP) ve servisleri (nmap), yüke göre zamanlanır', true, null],
-        'antivirus' => ['Antivirüs taramaları: kuyruk, imza güncelleme, merkezi motor (Sağlık ▸ Antivirüs)', true, null],
         'backup' => ['Rutin veritabanı yedekleri (pg_dump → /data/backups)', true, null],
         'storage-ops' => ['Disk kullanımı penceresinin root gerektiren silmeleri', true, null],
         'webssh' => ['Web terminal (cihazlara SSH)', true, null],
@@ -68,11 +68,33 @@ final class ServicesApi
         'mediamtx' => ['Ekran yansıtma aktarıcısı (WHIP → RTSP)', true, null],
     ];
 
+    /**
+     * Çekirdeğin programları + eklentilerinkiler: ext/<ad>/services.json {program: {description, controllable, locked_reason?}}
+     * (program eklentinin supervisor.conf'unda — bkz. supervisord.conf [include]). Çekirdeğin adı eklentiyle ezilmez.
+     * @return array<string, array{0: string, 1: bool, 2: ?string}>
+     */
+    private static function services(): array
+    {
+        $out = self::SERVICES;
+        foreach (glob(Extensions::dir() . '/*/services.json') ?: [] as $file) {
+            $data = json_decode((string) @file_get_contents($file), true);
+            foreach (is_array($data) ? $data : [] as $name => $def) {
+                if (is_string($name) && is_array($def) && !isset(self::SERVICES[$name])) {
+                    $control = (bool) ($def['controllable'] ?? false);
+                    $out[$name] = [(string) ($def['description'] ?? ''), $control,
+                        $control ? null : (string) ($def['locked_reason'] ?? 'eklenti yönetilmesine izin vermiyor')];
+                }
+            }
+        }
+        return $out;
+    }
+
     public function index(Request $request): array
     {
         $now = time();
-        $rows = array_map(function (array $p) use ($now) {
-            $def = self::SERVICES[$p['name']] ?? null;
+        $services = self::services();
+        $rows = array_map(function (array $p) use ($now, $services) {
+            $def = $services[$p['name']] ?? null;
             $running = $p['statename'] === 'RUNNING';
             return [
                 'name' => $p['name'],
@@ -98,7 +120,7 @@ final class ServicesApi
     {
         $name = (string) $request->input('name', '');
         $action = (string) $request->input('action', '');
-        $def = self::SERVICES[$name] ?? throw ApiError::notFound('Bilinmeyen servis.');
+        $def = self::services()[$name] ?? throw ApiError::notFound('Bilinmeyen servis.');
         if (!$def[1]) {
             throw ApiError::forbidden("$name buradan yönetilemez: {$def[2]}.");
         }

@@ -31,6 +31,7 @@ declare(strict_types=1);
 namespace Ankamon\Api;
 
 use Ankamon\Core\Db;
+use Ankamon\Core\Extensions;
 use Ankamon\Core\Request;
 use Ankamon\Core\Supervisor;
 
@@ -91,8 +92,6 @@ final class SoftwareApi
             'novnc', 'screen', 'https://novnc.com'],
         ['Uzaktan erişim', 'MediaMTX', 'Ekran yansıtma: tarayıcıdan gelen görüntüyü (WebRTC) cihazlara RTSP olarak dağıtır.',
             'mediamtx', 'mediamtx', 'https://github.com/bluenviron/mediamtx'],
-        ['Güvenlik', 'ClamAV', 'Antivirüs taramaları: merkezi motor ve cihazlara dağıtılan motor (GPL-2.0-only; RAR desteği UnRAR lisanslı).',
-            'clamav', 'antivirus', 'https://www.clamav.net'],
         ['Uzaktan erişim', 'FileBrowser Quantum', 'Dosya yöneticisi: cihazın dosya sisteminde gezinme, indirme, yükleme, kopyalama.',
             'filebrowser', 'filemanager', 'https://github.com/gtsteffaniak/filebrowser'],
         ['Uzaktan erişim', 'sshfs', 'Dosya yöneticisi için cihazın dosya sistemini sunucuya bağlar.',
@@ -141,6 +140,31 @@ final class SoftwareApi
                 'state' => $service !== null ? ($states[$service] ?? 'UNKNOWN') : ($version !== '' ? 'INSTALLED' : 'MISSING'),
                 'url' => $url,
             ];
+        }
+        // Eklentilerin yazılımları: ext/<ad>/software.json [{category, name, role, version | version_file, service, url}]
+        // (version_file: eklentinin çalışırken yazdığı JSON, "version" alanı — ör. ilk açılışta indirdiği bileşen).
+        foreach (glob(Extensions::dir() . '/*/software.json') ?: [] as $file) {
+            $list = json_decode((string) @file_get_contents($file), true);
+            foreach (is_array($list) ? $list : [] as $c) {
+                if (!is_array($c) || empty($c['name'])) {
+                    continue;
+                }
+                $version = (string) ($c['version'] ?? '');
+                if (!empty($c['version_file'])) {
+                    $info = json_decode((string) @file_get_contents((string) $c['version_file']), true);
+                    $version = is_array($info) ? (string) ($info['version'] ?? '') : '';
+                }
+                $service = isset($c['service']) ? (string) $c['service'] : null;
+                $rows[] = [
+                    'category' => (string) ($c['category'] ?? 'Eklenti'),
+                    'name' => (string) $c['name'],
+                    'role' => (string) ($c['role'] ?? ''),
+                    'version' => $version,
+                    'service' => $service,
+                    'state' => $service !== null ? ($states[$service] ?? 'UNKNOWN') : ($version !== '' ? 'INSTALLED' : 'MISSING'),
+                    'url' => (string) ($c['url'] ?? ''),
+                ];
+            }
         }
         return ['components' => $rows, 'built_at' => $build['built_at'] ?? null];
     }

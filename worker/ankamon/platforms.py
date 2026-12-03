@@ -56,6 +56,20 @@ def _catalog_path() -> str:
     return os.path.join(os.path.dirname(actions.rstrip("/")), "platforms", "catalog.json")
 
 
+def _extension_functions() -> list:
+    """Eklentilerin işlevleri: ext/<ad>/platforms.json {"functions": [...]} (katalogla aynı biçim — ör. eklentinin görev türü
+    "jobs" ile hangi ailelerde çalışır). Backend Core\\Platforms da aynı dosyaları birleştirir; çekirdek eklentiyi adıyla bilmez."""
+    import glob
+    out: list = []
+    for path in sorted(glob.glob(os.path.join(os.environ.get("EXT_DIR", "/opt/ankamon/ext"), "*", "platforms.json"))):
+        try:
+            with open(path, encoding="utf-8") as f:
+                out += [fn for fn in (json.load(f).get("functions") or []) if isinstance(fn, dict)]
+        except (OSError, ValueError, AttributeError):
+            log.exception("eklenti platform tanımı okunamadı: %s", path)
+    return out
+
+
 def catalog() -> dict:
     global _catalog
     if _catalog is None:
@@ -64,7 +78,8 @@ def catalog() -> dict:
                 _catalog = json.load(f)
         except (OSError, ValueError):
             log.exception("platform kataloğu okunamadı (%s); yalnız Linux varsayılıyor", _catalog_path())
-            _catalog = _FALLBACK
+            _catalog = dict(_FALLBACK)
+        _catalog["functions"] = list(_catalog.get("functions") or []) + _extension_functions()
     return _catalog
 
 

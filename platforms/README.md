@@ -34,8 +34,9 @@ Cihazın ailesi şu sırayla belirlenir (SQL `device_os_family(id)`, göç 052 �
 Her işlev: `id`, `title`, `menu` (sağ menü / araç çubuğu madde adları — `DeviceOps.menuButton` anahtarı, cihaz sayısı eki
 olmadan), `jobs` (worker görev türleri) ve `impl` (aile → uygulamanın kısa tanımı). `impl`'de adı olmayan aile o işlevi
 **desteklemez**. Katalogda hiç geçmeyen menü maddesi / görev türü `unknown_function_families` ailelerinde (Linux) çalışır —
-eklentilerin eski maddeleri böylece güvenle Linux'ta kalır; eklenti, maddesinin `ankamon.menuKey`'ini katalogdaki bir işleve
-bağlamak için kataloğa yeni işlev ekler.
+eklentilerin eski maddeleri böylece güvenle Linux'ta kalır. Eklenti kendi işlevlerini `ext/<ad>/platforms.json`'da
+(`{"functions": [...]}`, aynı biçim) tanımlar: backend (`Core\Platforms`) ve worker (`ankamon/platforms.py`) kataloğa ekler —
+böylece eklentinin menü maddesi ve görev türü (ör. `Core\JobTypes` ile kaydettiği) hangi ailelerde çalıştığını bildirir.
 
 Yeni bir aile için bir işlevi uygulamak:
 

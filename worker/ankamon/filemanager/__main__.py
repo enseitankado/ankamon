@@ -288,7 +288,8 @@ def _locate(fb_path: str):
 
 class LocateHandler(tornado.web.RequestHandler):
     """GET /locate?path=/<bağlama dizini>/home/… → {device_id, path}: dosya yöneticisindeki yolun cihazdaki karşılığı
-    (antivirüs taraması). Cihaz yetkisini çağıranın kullandığı API denetler; burada dosya okunmaz."""
+    (dosya yöneticisi sayfasına eklenen eklenti eylemleri — ör. seçili dosyaları taratma; bkz. ext/README.md). Cihaz yetkisini
+    çağıranın kullandığı API denetler; burada dosya okunmaz."""
 
     def get(self):
         hit = _locate(self.get_argument("path", "", strip=False))

@@ -139,6 +139,18 @@ files_dirs() {
     done
 }
 
+# Eklentilerin yedek dışı yolları (ext/<ad>/files-exclude.conf — aynı biçim, yol /data altına göre, ör. ext/<ad>/cache):
+# tar --exclude seçenekleri. Çekirdek eklentiyi adıyla bilmez; /data/ext bütün olarak yedeğe girer, bunlar hariç.
+ext_excludes() {
+    for f in /opt/ankamon/ext/*/files-exclude.conf; do
+        [ -f "$f" ] || continue
+        grep -v '^#' "$f" | cut -f1 | while read -r p; do
+            case "$p" in ''|/*|*..*|*' '*) continue ;; esac
+            echo "--exclude=$p"
+        done
+    done
+}
+
 files_backup() {
     ts=$(date +%Y%m%d-%H%M%S)
     out="$DIR/files-$ts.tar.gz"
@@ -147,8 +159,8 @@ files_backup() {
         ERR="yedeklenecek dosya deposu yok"
         return 1
     fi
-    # shellcheck disable=SC2086
-    if tar -czf "$out.tmp" -C /data $list 2>/tmp/tar.err; then
+    # shellcheck disable=SC2086,SC2046
+    if tar -czf "$out.tmp" $(ext_excludes) -C /data $list 2>/tmp/tar.err; then
         sync "$out.tmp" 2>/dev/null || sync
         mv "$out.tmp" "$out"
         log "tamam: $(basename "$out") ($(du -h "$out" | cut -f1)): $(echo $list)"

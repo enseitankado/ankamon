@@ -35,6 +35,7 @@ use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
+use Ankamon\Core\JobTypes;
 use Ankamon\Core\Request;
 
 /** Görev kuyruğu: API yalnız kuyruğa yazar; cihazlara bağlanan worker'dır. */
@@ -216,9 +217,8 @@ final class JobsApi
             'ntfy_test' => ['anomalies.notify', 'ntfy deneme bildirimi', [], false],
             // Anomaliler ▸ Tarama (bkz. worker/ankamon/anomaly/scan.py): seçilen kurallar seçilen cihazlarda anlık.
             'anomaly_scan' => $this->anomalyScanJob($request),
-            // Antivirüs taraması (zamanlanmış görev; bkz. AntivirusApi, runner av_scan): hedefler antivirüs kuyruğuna girer.
-            'av_scan' => $this->avScanJob($request),
-            default => throw ApiError::badRequest('Bilinmeyen görev türü.'),
+            // Eklentilerin görev türleri (Core\JobTypes; eklentinin backend/boot.php'si kaydeder).
+            default => JobTypes::spec($type, $request, $user) ?? throw ApiError::badRequest('Bilinmeyen görev türü.'),
         };
         if ($type === 'facts') {
             if (!Auth::can($user, 'devices') && !Auth::can($user, 'screen')) {
@@ -554,12 +554,6 @@ final class JobsApi
         }
         $labels = implode(', ', array_map(static fn(string $k) => $known[$k]['label'], $kinds));
         return ['anomalies', "Anomali taraması: $labels", ['kinds' => $kinds], true];
-    }
-
-    private function avScanJob(Request $request): array
-    {
-        $spec = AntivirusApi::spec($request);
-        return ['antivirus.scan', 'Antivirüs taraması: ' . ($spec['kind'] === 'full' ? 'tam' : implode(', ', $spec['paths'])), $spec, true];
     }
 
     /** Kullanıcı adı cihazda betiğe gömülür: loginJob ve worker accounts.USERNAME_RE ile AYNI kural. */

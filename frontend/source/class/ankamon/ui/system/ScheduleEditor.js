@@ -44,7 +44,6 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
     /** Türlerin pencerede gösterilen açıklaması (ayar istemeyen türler için). */
     HINTS: {
       diagnose: "Haftalık otomatik SSH denetiminin aynısı: sonuç Sağlık ▸ Denetle (SSH denetim raporları) ve Sağlık ▸ Durum'a yansır. Kapalı cihazlar denetlenemez.",
-      av_scan: "Taramalar Sağlık ▸ Antivirüs kuyruğuna girer (aynı anda çalışan cihaz sınırıyla); cihazda bitmemiş tarama varsa atlanır.",
       anomaly_scan: "Seçilen sürekli izleme denetimlerinin cihazda anlık yoklaması: sonuç Sağlık ▸ Denetle'ye yansır.",
       wol: "Kapalı cihazları Wake-on-LAN ile açar (cihazın BIOS'unda WoL açık olmalı).",
       wake: "Güç tasarrufuna girmiş (kararmış) ekranı uyandırır.",
@@ -56,7 +55,8 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
 
     /**
      * @param schedule {Map|null} düzenlenecek zamanlama (null: yeni)
-     * @param types {Map} tür → ad (SchedulesApi::TYPES)
+     * @param types {Map} tür → ad (SchedulesApi::TYPES). Eklentilerin görev türleri (Core\JobTypes) burada yoktur: formlarını
+     *   eklentinin hazır komutu verir (Hazır işlem ▸ eklenti komutu, schedule.form); kayıtlı böyle bir görev "Hazır işlem" altında açılır.
      * @param onSaved {Function} kaydedildikten sonra
      */
     async open(schedule, types, onSaved) {
@@ -104,7 +104,7 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       Object.entries(types).forEach(([key, label]) => {
         const item = new qx.ui.form.ListItem(label, null, key);
         typeBox.add(item);
-        if (key === (s.job_type || "action")) {
+        if (key === (s.job_type && types[s.job_type] ? s.job_type : "action")) {
           typeBox.setSelection([item]);
         }
       });
@@ -116,15 +116,14 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       const drawType = () => {
         typeBody.removeAll().forEach(w => w.dispose());
         const type = typeBox.getSelection()[0].getModel();
-        const same = type === req.type;
+        // Eklenti türü (ör. bir eklentinin kendi görevi): "Hazır işlem" altındaki eklenti komutu tanır (schedule.matches).
+        const same = type === req.type || (type === "action" && !!req.type && !types[req.type]);
         if (type === "action") {
           current = this.__actionBody(typeBody, actions, same ? req : null, extEntries);
         } else if (type === "command") {
           current = this.__commandBody(typeBody, same ? req : null);
         } else if (type === "anomaly_scan") {
           current = this.__kindsBody(typeBody, kinds, same ? req : null);
-        } else if (type === "av_scan") {
-          current = this.__antivirusBody(typeBody, same ? req : null);
         } else {
           typeBody.add(new qx.ui.basic.Label(esc(this.HINTS[type] || "")).set({ rich: true, wrap: true, textColor: "app-muted" }));
           current = { values: () => ({ type }) };
@@ -387,27 +386,6 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
           }
           return { type: "command", commands };
         }
-      };
-    },
-
-    /** Antivirüs taraması: dizin(ler) ya da tam tarama, kaynak kademesi, ders dışı. */
-    __antivirusBody(box, req) {
-      const r = req || {};
-      box.add(new qx.ui.basic.Label(qx.bom.String.escape(this.HINTS.av_scan)).set({ rich: true, wrap: true, textColor: "app-muted" }));
-      const full = new qx.ui.form.CheckBox("Cihazın tamamı (uzun sürer)").set({ value: r.kind === "full" });
-      box.add(full);
-      const paths = new qx.ui.form.TextArea((r.paths || ["/home"]).join("\n")).set({ height: 60, font: "app-mono", toolTipText: "Her satıra bir dizin" });
-      box.add(paths);
-      const level = ankamon.ui.antivirus.ScanDialog.levelBox(r.level || 2);
-      box.add(level);
-      const off = new qx.ui.form.CheckBox("Yalnız ders dışı saatlerde").set({ value: r.off_lesson !== false });
-      box.add(off);
-      const sync = () => paths.setVisibility(full.getValue() ? "excluded" : "visible");
-      full.addListener("changeValue", sync);
-      sync();
-      return {
-        values: () => ({ type: "av_scan", kind: full.getValue() ? "full" : "dir", level: level.getSelection()[0].getModel(), off_lesson: off.getValue(),
-          paths: full.getValue() ? [] : (paths.getValue() || "").split("\n").map(p => p.trim()).filter(Boolean) })
       };
     },
 

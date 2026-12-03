@@ -46,7 +46,8 @@
  *    Varsayılan gizli ve kullanılamaz; işlendi ise (true) görünür.
  *  - "ext.privilegedFeature" (işlev anahtarı, ör. "wifi.frames"): eklentilerin ayrıcalıklı kipe bağlı işlevleri. Eklenti
  *    işlevi göstermeden/çalıştırmadan önce sorar; işlendi ise (true) gösterilir. Yanıtlayan yoksa işlev hiç görünmez.
- * Kanca dışındaki eklenti noktaları: addMaintenanceTab (Bakım sekmesi), addDeviceMenu (Cihazlar sağ menüsü
+ * Kanca dışındaki eklenti noktaları: addMaintenanceTab (Bakım sekmesi), addPageTab (çekirdek sayfasına sekme — Sağlık),
+ * addDeviceMenu (Cihazlar sağ menüsü
  * maddesi ve isteğe bağlı araç çubuğu düğmesi), addPage (sol menüde eklentinin kendi sayfası), addWifiTrustedAction
  * (Wi-Fi Monitör güvenilir listesinde işaretli kayıtlara düğme), addDiskUsageTab (Sistem ▸ Disk kullanımı'nda eklentinin
  * verisi için sekme), addSettingsTab (Sistem ▸ Eklentiler'de eklentinin bölümüne ayar formunun yanında ek sekme),
@@ -68,6 +69,7 @@ qx.Class.define("ankamon.ext.Extensions", {
     __enabled: {},          // {eklenti-adı: etkin mi} — start()'ta GET /extensions/active'ten
     __maintenanceTabs: [],  // eklentilerin Bakım sekmeleri (bkz. addMaintenanceTab)
     __pages: [],            // eklentilerin sol menü sayfaları (bkz. addPage)
+    __pageTabs: {},         // eklentilerin çekirdek sayfalarına eklediği sekmeler: {sayfa id: [spec]} (bkz. addPageTab)
     __wifiTrustedActions: [], // eklentilerin Wi-Fi Monitör güvenilir listesi düğmeleri (bkz. addWifiTrustedAction)
     __assetDetailsTabs: [], // eklentilerin Cihaz ayrıntıları sekmeleri (bkz. addAssetDetailsTab)
     __deviceMenus: [],       // eklentilerin Cihazlar sağ menüsü maddeleri (bkz. addDeviceMenu)
@@ -123,6 +125,27 @@ qx.Class.define("ankamon.ext.Extensions", {
     /** @return {Array} kayıtlı Bakım sekmesi tanımları ({key,label,feature,create}). */
     maintenanceTabs() {
       return this.__maintenanceTabs;
+    },
+
+    /**
+     * Bir eklenti çekirdeğin bir sayfasına sekme ekler: {key, label, feature, before?, help?, create(page)}.
+     * Destekleyen sayfa: "anomalies" (Sağlık — page.Anomalies). create(page) bir qx.ui.tabview.Page döndürür (sayfa, sekmeyi
+     * kuran kullanıcıya feature yetkisi varsa ekler; page._can/_user/_createTable sekmeye açıktır). before: hangi sekmeden
+     * önce durur (sekmenin key'i ya da etiketi; yoksa Yardım'dan önce). Sol ağaçtaki yaprak ve sayfanın görünürlüğü (yalnız
+     * bu sekmenin yetkisi olan kullanıcı da sayfayı görür) ui.Shell.mergeExtensionPages'ten gelir. help: sayfanın Yardım ▸
+     * Kılavuz'una eklenecek HTML bölümü (yetkili kullanıcıya). Aynı sayfaya aynı key ikinci kez kaydedilmez.
+     * init() içinde yalnız enabled(ad) ise çağrılmalı.
+     */
+    addPageTab(pageId, spec) {
+      const list = this.__pageTabs[pageId] = this.__pageTabs[pageId] || [];
+      if (spec && spec.key && typeof spec.create === "function" && !list.some(t => t.key === spec.key)) {
+        list.push(spec);
+      }
+    },
+
+    /** @return {Array} bir çekirdek sayfasına eklentilerin eklediği sekmeler (bkz. addPageTab). */
+    pageTabs(pageId) {
+      return this.__pageTabs[pageId] || [];
     },
 
     /**

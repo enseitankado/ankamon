@@ -52,6 +52,15 @@ final class Platforms
                 'family_order' => ['linux'], 'default_family' => 'linux', 'unknown_function_families' => ['linux'], 'functions' => []];
         }
         unset($data['_comment']);
+        // Eklentilerin işlevleri: ext/<ad>/platforms.json {"functions": [...]} (worker ankamon/platforms.py da birleştirir).
+        foreach (glob(Extensions::dir() . '/*/platforms.json') ?: [] as $file) {
+            $extra = json_decode((string) @file_get_contents($file), true);
+            foreach ((array) ($extra['functions'] ?? []) as $fn) {
+                if (is_array($fn)) {
+                    $data['functions'][] = $fn;
+                }
+            }
+        }
         return self::$catalog = $data;
     }
 
