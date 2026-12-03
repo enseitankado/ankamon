@@ -4,7 +4,8 @@
 set -u
 
 # Kullanıcı adları API'de action.json "pattern" ile doğrulandı (küçük harf, rakam, _ . -); yine de burada
-# tek tek denetlenir. Sıra: oturumu/süreçleri kapat → (tum ise) ev dizini dışındaki dosyalarını sil →
+# tek tek denetlenir. Sıra: oturumu/süreçleri kapat → sistem alanındaki (/etc /opt /srv /usr /var/lib /var/cache)
+# dosyalarını root'a devret → (tum ise) ev dizini dışındaki diğer dosyalarını sil →
 # hesabı sil (tum ise userdel -r: ev dizini + posta kutusu) → AccountsService/kilit ekranı artıkları.
 ADLAR=$(printf '%s' "${KULLANICILAR:-}" | tr ',' ' ')
 TUM=0
@@ -73,9 +74,15 @@ for U in $ADLAR; do
     fi
 
     disari=0
+    # Sistem alanlarındaki dosyaları SİLİNMEZ, root'a devredilir (2026-12-03): ETAP'ın pam_etap.py'si ortak wine önekini
+    # (/var/lib/wine-prefix, imajda boş, root:root 1777) her girişte giren kullanıcıya devreder; aşağıdaki silme onu da
+    # siliyordu (Metal Dış'ta yaşandı). Sahipsiz (UID'si boşa düşen, sonra aynı UID'yi alan hesaba geçen) kalmasınlar diye
+    # root:root yapılır; dosyalar korunur seçeneğinde de aynı.
+    devir=$(find /etc /opt /srv /usr /var/lib /var/cache -xdev -uid "$uid" -exec chown -h root:root {} + -print 2>/dev/null | wc -l)
     if [ "$tum_bu" = 1 ]; then
         # Ev dizini dışında kalan dosyalar (ortak alan, /tmp, /var/tmp …): kök dosya sisteminde ve ev
-        # dizininin bulunduğu dosya sisteminde UID'ye ait her şey. Sanal sistemler (-xdev) gezilmez.
+        # dizininin bulunduğu dosya sisteminde UID'ye ait her şey (sistem alanları yukarıda root'a devredildi).
+        # Sanal sistemler (-xdev) gezilmez.
         for fs in $(printf '%s\n' / "$(df --output=target "$home" 2>/dev/null | tail -1)" /tmp /var/tmp /dev/shm | sort -u); do
             [ -d "$fs" ] || continue
             n=$(find "$fs" -xdev -depth -uid "$uid" ! -path "$home" ! -path "$home/*" -print -delete 2>/dev/null | wc -l)
@@ -106,6 +113,7 @@ for U in $ADLAR; do
     else
         echo "✓ $U silindi (dosyaları korundu: $home)"
     fi
+    [ "$devir" -eq 0 ] || echo "  $U: sistem alanındaki $devir dosya/klasör silinmedi, root'a devredildi (ör. ETAP ortak wine öneki)"
     silinen=$((silinen + 1))
 done
 
