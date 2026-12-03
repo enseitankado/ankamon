@@ -44,6 +44,7 @@ from __future__ import annotations
 import base64
 
 from .accounts import _ssh
+from .cast import _FIND_DISPLAY
 
 DIR = "/var/lib/ankamon-input"
 UNIT = "ankamon-input-lock.service"
@@ -338,6 +339,70 @@ def session_grab_cmd() -> list[str]:
     Betik base64 ile tek argümanda; stdin açık tutulur (kapanınca betik EOF görüp grab'i bırakır — çöküşte iade)."""
     blob = base64.b64encode(_SESSION_GRAB.encode()).decode()
     return ["python3", "-c", "import base64,sys;exec(base64.b64decode(sys.argv[1]))", blob]
+
+
+# Müdahale sırasında UZAK kullanıcıya (tahtanın başındaki kişiye) ekranda bilgi (kullanıcı isteği 2026-12-03): üstte
+# kırmızı bir bant "Bu bilgisayar uzaktan yönetiliyor — fare ve dokunmatik geçici olarak kilitlendi". Chat/cast ile aynı
+# kanıtlanmış yol: etkin VT'nin DISPLAY/XAUTHORITY'si (cast._FIND_DISPLAY) + GTK3 (gi). En iyi çaba: GTK yoksa sessizce
+# çıkar (grab yine çalışır). stdin EOF'ta (müdahale bitti/köprü çöktü/ağ koptu) pencere kapanır — grab ile aynı yaşam süresi.
+_NOTICE_AGENT = r'''import os, sys, threading
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk, Gdk, GLib
+
+win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+win.set_decorated(False)
+win.set_keep_above(True)
+win.set_accept_focus(False)
+win.set_focus_on_map(False)
+win.set_skip_taskbar_hint(True)
+win.set_skip_pager_hint(True)
+win.set_type_hint(Gdk.WindowTypeHint.NOTIFICATION)
+win.stick()
+screen = Gdk.Screen.get_default()
+width = screen.get_width() if screen else 1920
+win.move(0, 0)
+win.set_default_size(width, 38)
+box = Gtk.EventBox()
+box.override_background_color(Gtk.StateFlags.NORMAL, Gdk.RGBA(0.70, 0.16, 0.16, 0.96))
+label = Gtk.Label()
+label.set_markup('<span foreground="#ffffff" weight="bold" size="large">'
+                 'Bu bilgisayar uzaktan yoneticiniz tarafindan yonetiliyor — '
+                 'fare ve dokunmatik gecici olarak kilitlendi. Yonetim bitince geri verilecek.</span>')
+label.set_line_wrap(True)
+box.add(label)
+win.add(box)
+win.show_all()
+try:
+    win.get_window().set_override_redirect(True)
+except Exception:
+    pass
+
+
+def _wait_eof():
+    try:
+        while sys.stdin.buffer.read(4096):
+            pass
+    except Exception:
+        pass
+    GLib.idle_add(Gtk.main_quit)
+
+
+threading.Thread(target=_wait_eof, daemon=True).start()
+Gtk.main()
+'''
+
+
+def session_notice_cmd() -> str:
+    """Müdahale SSH'ında çalıştırılacak UZAK komut: tahta ekranında bilgi bandı. Köprü buna sshpass/ssh/opts + hedef ekler
+    (tek metin; _FIND_DISPLAY shell + GTK python). GTK yoksa sessizce çıkar. stdin açık tutulur → kapanınca bant kalkar."""
+    blob = base64.b64encode(_NOTICE_AGENT.encode()).decode()
+    return (_FIND_DISPLAY + '\n'
+            'python3 -c \'import gi; gi.require_version("Gtk","3.0"); from gi.repository import Gtk\' 2>/dev/null '
+            '|| exit 0\n'
+            'export DISPLAY="$D" HOME=/tmp NO_AT_BRIDGE=1\n'
+            '[ -n "$A" ] && export XAUTHORITY="$A"\n'
+            'exec python3 -u -c "import base64,sys;exec(base64.b64decode(sys.argv[1]))" ' + blob + '\n')
 
 
 def parse(output: str) -> list[str]:

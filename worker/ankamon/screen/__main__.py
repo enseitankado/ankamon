@@ -176,6 +176,8 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
     writer: asyncio.StreamWriter | None = None
     # Müdahale sırasında uzak fare+dokunmatiği tutan, bu oturuma bağlı ayrı SSH süreci (kullanıcı isteği 2026-12-03).
     lockproc: asyncio.subprocess.Process | None = None
+    # Müdahale sırasında tahta ekranında "uzaktan yönetiliyor" bilgi bandını gösteren, oturuma bağlı SSH süreci.
+    noticeproc: asyncio.subprocess.Process | None = None
     # Cihaza göre ssh argv öneki ve işletim sistemi ailesi (open() hesaplar; Windows = TightVNC yolu).
     __ssh: list | None = None
     __family = "linux"
@@ -301,6 +303,16 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
                 )
             except Exception as e:  # kilit kurulamazsa müdahale yine çalışsın (kilit en iyi çabadır)
                 log.info("%s: müdahale giriş kilidi başlatılamadı: %s", device["name"], e)
+            # Uzak kullanıcıya tahta ekranında bilgi bandı (en iyi çaba; GTK yoksa sessizce çıkar). Yaşam süresi grab ile
+            # aynı: stdin EOF / SIGHUP'ta (müdahale bitti/çöktü/ağ koptu) kalkar.
+            try:
+                self.noticeproc = await asyncio.create_subprocess_exec(
+                    *self.__ssh, target, inputlock.session_notice_cmd(),
+                    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                    env=env,
+                )
+            except Exception as e:
+                log.info("%s: müdahale ekran bilgisi başlatılamadı: %s", device["name"], e)
         asyncio.ensure_future(self._pump(device["name"]))
 
     async def _pump_shared(self, reader: asyncio.StreamReader, name: str):
@@ -386,14 +398,14 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             proc.kill()  # SSH kapanınca cihazdaki x11vnc stdin'i kapanır ve kendiliğinden çıkar
         # Müdahale giriş kilidini HEMEN iade et (kullanıcı isteği 2026-12-03): stdin'i kapat (uzak betik EOF görür) +
         # yerel ssh'ı öldür (uzak betik SIGHUP alır) → grab bırakılır. İkisi de uzak süreci sonlandırır (garanti).
-        lock = self.lockproc
-        if lock and lock.returncode is None:
-            try:
-                if lock.stdin and not lock.stdin.is_closing():
-                    lock.stdin.close()
-            except Exception:
-                pass
-            lock.kill()
+        for aux in (self.lockproc, self.noticeproc):
+            if aux and aux.returncode is None:
+                try:
+                    if aux.stdin and not aux.stdin.is_closing():
+                        aux.stdin.close()
+                except Exception:
+                    pass
+                aux.kill()
 
 
 async def main():
