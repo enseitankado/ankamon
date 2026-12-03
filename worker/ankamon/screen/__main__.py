@@ -37,7 +37,7 @@ Tek cihaz izleme ve müdahale oturumları komut loglarına (source=screen) ve et
 Kapanış kodları (tarayıcıdaki /screen/ sayfası bunları Türkçe iletiye çevirir):
   4001 cihaz yok/IP'si yok · 4002 SSH ile ulaşılamadı · 4003 SSH girişi reddedildi
   4004 cihazda x11vnc kurulu değil (otomatik kurulum kapalı) · 4005 x11vnc hatası
-  4006 x11vnc otomatik kuruluyor ("job <id>") · 4007 otomatik kurulum yakın zamanda başarısız oldu
+  4006 x11vnc otomatik kuruluyor ("job <id>[ <yüzde> <aşama>]") · 4007 otomatik kurulum yakın zamanda başarısız oldu
   4010 paylaşılan yayın bitti/tazelendi (tarayıcı hemen yeniden bağlanır)
   4029 eşzamanlı izleme sınırı aşıldı (paylaşılan yayın + müdahale bağlantısı sayısı) · 4030 müdahale yetkisi yok
 """
@@ -47,6 +47,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 
 import tornado.web
 import tornado.websocket
@@ -106,6 +107,20 @@ VNC_ACTION = "vnc-install"          # actions/vnc-install — "Ekran istemcisini
 VNC_RETRY_AFTER_FAIL_MIN = 10       # başarısız otomatik kurulum bu kadar dakika yeniden denenmez
 
 
+_PROGRESS_RE = re.compile(r"^İlerleme %(\d{1,3}) \(([a-z]+)\)$")
+
+
+def _install_progress(conn, job_id: int, device_id: int) -> str:
+    """Süren kurulumun kapanış nedeni: "job <id>[ <yüzde> <aşama>]" — vnc-install betiğinin son "İlerleme %40 (indirme)"
+    satırı (job_events, canlı). İzleme penceresi bunu ev kullanıcısının anlayacağı bir ilerleme olarak gösterir
+    (bkz. docker/rootfs/screen/index.html INSTALL_STAGES). WebSocket kapanış nedeni en çok 123 bayt: aşama ASCII kısa ad."""
+    row = conn.execute(
+        """SELECT text FROM job_events WHERE job_id = %s AND device_id = %s AND kind = 'out' AND text LIKE 'İlerleme %%'
+           ORDER BY id DESC LIMIT 1""", (job_id, device_id)).fetchone()
+    match = _PROGRESS_RE.match(row["text"].strip()) if row else None
+    return f"job {job_id} {match.group(1)} {match.group(2)}" if match else f"job {job_id}"
+
+
 def _autoinstall(device_id: int, name: str, username: str) -> tuple[int, str]:
     """Cihazda x11vnc yok (4004): ayar açıksa kurulumu arka plan görevi olarak başlatır.
 
@@ -128,7 +143,7 @@ def _autoinstall(device_id: int, name: str, username: str) -> tuple[int, str]:
                    ORDER BY j.id DESC LIMIT 1""",
                 (VNC_RETRY_AFTER_FAIL_MIN, VNC_ACTION, device_id)).fetchone()
             if last and last["status"] in ("queued", "running"):
-                return 4006, f"job {last['id']}"
+                return 4006, _install_progress(conn, last["id"], device_id)
             if last and last["status"] in ("failed", "unreachable") and last["recent"]:
                 return 4007, f"job {last['id']}"
             user = conn.execute("SELECT id FROM users WHERE username = %s", (username,)).fetchone()

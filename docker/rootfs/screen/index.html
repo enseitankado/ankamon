@@ -71,6 +71,18 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .tile .msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 12px; font-size: 13px; color: #bbb; pointer-events: none; }
   .tile .msg a { pointer-events: auto; color: #6af; }
   .tile.live .msg { display: none; }
+  /* x11vnc otomatik kurulurken (4006): ev kullanıcısının anlayacağı sade açıklama + ilerleme çubuğu (bkz. Tile.showInstall). */
+  .tile .msg .inst { max-width: 360px; line-height: 1.4; }
+  .tile .msg .inst b { color: #fff; font-weight: 600; }
+  .tile .msg .inst .bar { height: 6px; margin: 8px auto 4px; max-width: 240px; border-radius: 3px; background: rgba(255, 255, 255, .15); overflow: hidden; }
+  .tile .msg .inst .bar > div { height: 100%; background: #4a9eff; border-radius: 3px; transition: width .6s ease; }
+  .tile .msg .inst .bar.wait > div { width: 30% !important; animation: inst-wait 1.6s ease-in-out infinite alternate; }
+  @keyframes inst-wait { from { margin-left: 0; } to { margin-left: 70%; } }
+  .tile .msg .inst .st { font-size: 12px; color: #aaa; }
+  /* Önizleme kutucukları küçük: ikinci cümle gizlenir, yazı biraz küçülür. */
+  html.embed .tile .msg .inst { font-size: 12px; }
+  html.embed .tile .msg .inst .sub { display: none; }
+  html.embed .tile .msg .inst .bar { margin: 5px auto 3px; }
   /* Ekran güç tasarrufunda: cihazın monitörü DPMS ile kapalı (üst sayfadan "powersave" — periyodik SSH
      yoklaması, bkz. Devices.js __previewList) ya da bağlı görüntü tümüyle siyah (bkz. Tile.checkBlank).
      DPMS'te x11vnc son görüntüyü vermeye devam eder: yazı koyu zeminle görüntünün üstünde; zemin arkadaki
@@ -261,12 +273,25 @@ const MESSAGES = {
   4003: "SSH girişi reddedildi — Ayarlar'daki SSH kullanıcı/parolasını denetleyin.",
   4004: "Cihazda ekran istemcisi (x11vnc) kurulu değil. Hazır işlemlerden \"Ekran istemcisini (x11vnc) kur\"u çalıştırın ya da Ayarlar → Cihaz erişimi'nde otomatik kurulumu açın.",
   4005: "Ekran paylaşımı başlatılamadı",
-  // Köprü x11vnc yokken kurulumu arka planda başlattı (ayar: "Ekran istemcisini otomatik kur").
-  4006: "İstemci yükleniyor…",
+  // Köprü x11vnc yokken kurulumu arka planda başlattı (ayar: "Ekran istemcisini otomatik kur"). Kutucukta bunun yerine
+  // sade açıklama + ilerleme gösterilir (bkz. Tile.showInstall, INSTALL_STAGES); bu metin yedek.
+  4006: "Ekranı gösterebilmek için bu bilgisayara küçük bir yardımcı program kuruluyor…",
   4007: "Ekran istemcisi (x11vnc) otomatik kurulamadı — ayrıntı Arka plan işlemleri'nde. Bir süre sonra yeniden denenecek.",
   4029: "Eşzamanlı izleme sınırına ulaşıldı.",
   4030: "Fare/klavye ile müdahale yetkiniz yok (yönetici \"Cihaz ekranını uzaktan yönetme\" yetkisini verebilir).",
   4900: "Bağlantı zaman aşımına uğradı. Yeniden deneniyor…"   // istemci tarafı (bkz. Tile.CONNECT_TIMEOUT_MS)
+};
+// x11vnc kurulum aşamaları (actions/vnc-install/run.sh "İlerleme %<yüzde> (<aşama>)" — köprü kapanış nedeninde iletir,
+// bkz. worker screen/__main__.py _install_progress). Teknik ad (paket/x11vnc) yerine ev kullanıcısının anlayacağı dil
+// (kullanıcı isteği 2026-12-03).
+const INSTALL_STAGES = {
+  "": "Başlatılıyor…",
+  hazirlik: "Hazırlanıyor…",
+  bekleme: "Bilgisayar başka bir kurulumu bitiriyor, sıra bekleniyor…",
+  liste: "Program listesi yenileniyor…",
+  indirme: "Gerekli dosyalar indiriliyor…",
+  kurulum: "Kuruluyor…",
+  bitti: "Tamamlandı, ekrana bağlanılıyor…"
 };
 const FINAL = new Set([4001, 4003, 4004, 4029, 4030]);   // kendiliğinden yeniden denenmez
 
@@ -925,7 +950,31 @@ class Tile {
     else this.refreshWanted();
   }
 
+  /**
+   * x11vnc otomatik kurulumu sürüyor (4006, neden "job <id>[ <yüzde> <aşama>]"): sade açıklama, aşama ve ilerleme çubuğu.
+   * Yüzde yoksa (görev sırada / kilit bekleniyor) çubuk belirsiz ilerleme olarak kayar. Yoklamalar arasında çubuk
+   * yeniden çizilmez (yalnız genişlik/aşama güncellenir — geçiş animasyonu bozulmasın).
+   */
+  showInstall(reason) {
+    const m = /^job \d+(?: (\d{1,3}) ([a-z]+))?/.exec(reason || "");
+    const pct = m && m[1] ? Math.min(100, +m[1]) : null;
+    const stage = INSTALL_STAGES[(m && m[2]) || ""] || INSTALL_STAGES[""];
+    this.quietRetry = true;
+    this.el.classList.remove("live", "error");
+    let box = this.msg.querySelector(".inst");
+    if (!box) {
+      this.msg.innerHTML = '<div class="inst"><b>Ekranı gösterebilmek için bu bilgisayara küçük bir yardımcı program kuruluyor.</b>' +
+        '<span class="sub"><br>Bu yalnız bir kez yapılır; birkaç dakika sürebilir.</span><div class="bar"><div></div></div><div class="st"></div></div>';
+      box = this.msg.querySelector(".inst");
+    }
+    const bar = box.querySelector(".bar");
+    bar.classList.toggle("wait", pct === null);
+    bar.firstChild.style.width = (pct === null ? 0 : pct) + "%";
+    box.querySelector(".st").textContent = stage + (pct === null ? "" : ` %${pct}`);
+  }
+
   setState(state, text) {
+    if (state === "live") this.quietRetry = false;
     this.el.classList.toggle("live", state === "live");
     this.el.classList.toggle("error", state === "error");
     if (text !== undefined) this.msg.innerHTML = text;
@@ -1008,7 +1057,9 @@ class Tile {
     });
     this.rfb = rfb;
     this.wrap = wrap;
-    if (!prev) this.setState("connecting", "Bağlanıyor…");
+    // Kurulum sürerken (4006) ya da kurulum başarısızken (4007) her yoklamada "Bağlanıyor…"a dönülmez (kullanıcı isteği
+    // 2026-12-03: kutucuk "Bağlanıyor…" ile "İstemci yükleniyor…" arasında gidip geliyordu) — son durum ekranda kalır.
+    if (!prev && !this.quietRetry) this.setState("connecting", "Bağlanıyor…");
     // El sıkışma bir yerde takılırsa (ör. cihaz yeni açılmış, X/x11vnc hazır değil) "Bağlanıyor…"da
     // süresiz kalmasın: süre dolunca bu akış bırakılır ve olağan yeniden deneme yoluna girilir.
     this.timer = setTimeout(() => {
@@ -1117,14 +1168,16 @@ class Tile {
     if (code === 4010) { this.connect(); return; }  // paylaşılan yayın bitti/tazelendi: yenisine hemen bağlan
     if (code === 4006) {
       // x11vnc arka planda kuruluyor: hata değil — kısa aralıkla yeniden bağlanılır, kurulum bitince açılır.
-      this.setState("connecting", MESSAGES[4006]);
+      this.showInstall(reason);
       this.timer = setTimeout(() => this.connect(), Tile.INSTALL_POLL_MS);
       return;
     }
+    this.quietRetry = false;
     if (code === 4007) {
       // Son kurulum başarısız: köprü bir süre yeniden kurmaz; seyrek denenir (ağ/depo düzelince kurar).
       const job = /job (\d+)/.exec(reason || "");
       this.setState("error", MESSAGES[4007] + (job ? ` (görev #${job[1]})` : ""));
+      this.quietRetry = true;
       this.timer = setTimeout(() => this.connect(), Tile.INSTALL_FAILED_RETRY_MS);
       return;
     }
