@@ -347,9 +347,9 @@ def _run_job(job) -> None:
                     # (kullanıcı isteği 2026-11-26; bkz. executor/soundstate.py, göç 069).
                     if action == "sound-control" and result["status"] in ("ok", "failed"):
                         soundstate.store(wconn, t["device_id"], soundstate.read(t, user, password))
-                    # Kullanıcı ekle/sil: "Oturum aç"/"Yedekle"/"Kullanıcı sil" listeleri güncel hesapları
-                    # göstersin (kısmi başarıda da — bazı hesaplar silinmiş olabilir).
-                    if action in ("user-add", "user-delete"):
+                    # Kullanıcı ekle/sil/kilitle/kilidini aç: "Oturum aç"/"Yedekle"/"Kullanıcı sil" listeleri güncel hesapları
+                    # (ve kilit işaretini — bkz. executor/accounts.py) göstersin (kısmi başarıda da).
+                    if action in ("user-add", "user-delete", "user-lock", "user-unlock"):
                         accounts.invalidate(wconn, t["device_id"])
                     # Parola ayarla ile root değişti: Ankamon'un bağlantısı kopmasın, cihaza özel kaydedilir.
                     if action == "user-password" and result["status"] == "ok" and user == "root":

@@ -1,0 +1,14 @@
+{
+  "title": "Kullanıcı hesabının kilidini aç",
+  "description": "Ankamon'un kilitlediği (Kullanıcı hesabını kilitle) hesapların kilidini açar ve kilitten önceki durumu geri getirir: hesap süresi, parola kilidi (kilitten önce de kilitliyse öyle kalır) ve Samba hesabı (Windows: hesap yeniden etkinleşir, kilitten önce devre dışıysa öyle kalır). Ankamon'un kilitlemediği hesaplara dokunulmaz. Birden fazla kullanıcı boşluk ya da virgülle ayrılarak yazılabilir.",
+  "category": "Kullanıcılar",
+  "feature": "devices.users",
+  "confirm": true,
+  "timeout": 120,
+  "params": [
+    {"key": "KULLANICILAR", "label": "Kullanıcı adları (boşluk ya da virgülle)", "type": "text", "default": "",
+     "required": true,
+     "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}([ ,]+[A-Za-z0-9_][A-Za-z0-9_.-]{0,31})*[ ,]*$",
+     "pattern_error": "kullanıcı adları harf, rakam, _ . - içerebilir; boşluk ya da virgülle ayrılır"}
+  ]
+}

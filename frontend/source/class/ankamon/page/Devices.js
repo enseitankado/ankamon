@@ -777,7 +777,7 @@ qx.Class.define("ankamon.page.Devices", {
      * başka bir sayfa) SCREENS_STOP_MS sonra akışlar duraklatılır (yük tasarrufu; bkz. __pausePreview) —
      * iframe ve kutucuklar son görüntüleriyle yerinde kalır, yeniden kurulmaz; dönülünce akışlar sürer.
      * Kutucuklar alttaki slider'la topluca, kenarlarından sürükleyerek tek tek boyutlandırılır.
-     * Kutucuk sağ menüsü grid satırınınkiyle AYNI (__rowMenu); "Kullanıcılar ▸ Oturumları sorgula" (bkz.
+     * Kutucuk sağ menüsü grid satırınınkiyle AYNI (__rowMenu); "Kullanıcı/oturum ▸ Oturumları sorgula" (bkz.
      * __openPreviewMenu, DeviceOps.menu) — SSH ile anlık sorgu sonucu (bkz. __whoamiState, worker/ankamon/executor/
      * whoami.py) sol altta gösterilir (bkz. __previewList, docker/rootfs/screen'de Tile.setWhoami).
      * "Oturum aç"/"Oturumu kapat" da önizlemeden açılınca iş penceresi açmaz; ilerleme ve sonuç aynı

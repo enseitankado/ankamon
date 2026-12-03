@@ -1272,8 +1272,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // "Bilgi kartı" burada değil: Cihazlar sayfasındaki "Logları göster"in hemen altında (kullanıcı
         // isteği) — bkz. page.Devices __rowMenu.
 
-        // Oturumlar (eski etiketi "Kullanıcılar" — kullanıcı isteği 2026-11-09) ▸ Oturum aç ▸ <hesap>, Oturumu kapat, Oturumu
-        // kilitle, Oturumları sorgula, Oturum geçmişi, Oturum hareketleri, Parola ayarla…, Kullanıcı ekle…, Kullanıcı sil…
+        // Kullanıcı/oturum (eski etiketleri "Kullanıcılar", "Oturumlar" — kullanıcı isteği 2026-11-09, 2026-12-03; araç çubuğu
+        // düğmesi de bu adla — ui.devices.ActionBar) ▸ Oturum aç ▸ <hesap>, Oturumu kapat, Oturumu kilitle, Oturumları sorgula,
+        // Oturum geçmişi, Oturum hareketleri, Parola ayarla…, Kullanıcı ekle…, Kullanıcı sil…, Hesabı kilitle…, Kilitli hesaplar…
         const sessions = sub();
         if (can("devices.login")) {
           sessions.add(this.menuButton(ICON.sessions, "Oturum aç" + count, null,
@@ -1311,8 +1312,13 @@ qx.Class.define("ankamon.ui.DeviceOps", {
             subAdd(sessions, "＋", "Kullanıcı ekle…" + count, () => this.run(online, user, "user-add"));
           }
           subAdd(sessions, ICON.delete, "Kullanıcı sil…" + count, () => this.deleteUsers(os("Kullanıcı sil…", online)));
+          // Hesap kilidi (kullanıcı isteği 2026-12-03): parola/PIN/USB/QR ile girişi kapatır, istenirse açık oturumu da; kilitliler
+          // görülüp açılır (bkz. ui.devices.AccountLock; işi hazır işlemler user-lock / user-unlock / user-lock-list yapar).
+          const AccountLock = ankamon.ui.devices.AccountLock;
+          subAdd(sessions, AccountLock.ICON.lock, "Hesabı kilitle…" + count, () => AccountLock.lock(os("Hesabı kilitle…", online), user));
+          subAdd(sessions, AccountLock.ICON.locked, "Kilitli hesaplar…" + count, () => AccountLock.openLocked(os("Kilitli hesaplar…", online), user));
         }
-        group(ICON.sessions, "Oturumlar", sessions);
+        group(ICON.sessions, "Kullanıcı/oturum", sessions);
 
         // Dosyalar ▸ Dosya yöneticisi, Bilgisayarlar arasında kopyala, Dosyaları dağıt/topla, Yedekle/Geri al (kullanıcı isteği: eski
         // "Yedekle" + "Dosya yöneticisi" tek grupta; Dosya yöneticisi ilk sırada). Bilgisayarı aç/kapat
@@ -1341,11 +1347,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // (Extensions.addDeviceMenu — araç çubuğunda "Wi-Fi" düğmesiyle).
       } else {
         // Kapalı cihazda en olası iş onu açmak: Bilgisayarı aç (WoL) ve güç seçenekleri EN ÜSTTE (kullanıcı
-        // isteği). Geçmiş yine anlamlı: "Kullanıcılar" yalnız "Oturum geçmişi" ile, altında.
+        // isteği). Geçmiş yine anlamlı: "Kullanıcı/oturum" yalnız "Oturum geçmişi" ile, altında.
         power();
         const sessions = sub();
         sessionHistory(sessions);
-        group(ICON.sessions, "Oturumlar", sessions);
+        group(ICON.sessions, "Kullanıcı/oturum", sessions);
       }
       if (device.online) {
         power();
@@ -2058,7 +2064,12 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
         list.forEach(acc => {
           const label = acc.full_name && acc.full_name !== acc.name ? `${acc.full_name} (${acc.name})` : acc.name;
-          const btn = new qx.ui.menu.Button(label);
+          // Kilitli hesap (Kullanıcı/oturum ▸ Hesabı kilitle… — worker accounts "locked") oturum açamaz: işaretli ve devre dışı.
+          const btn = new qx.ui.menu.Button(acc.locked ? `🔒 ${label} — kilitli` : label);
+          if (acc.locked) {
+            btn.set({ enabled: false, showToolTipWhenDisabled: true,
+              toolTipText: "Hesap kilitli: oturum açamaz. Kilidi Kullanıcı/oturum ▸ Kilitli hesaplar… ile açılır." });
+          }
           btn.addListener("execute", () => onPick(acc, label));
           sub.add(btn);
         });

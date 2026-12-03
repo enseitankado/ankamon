@@ -68,12 +68,13 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       // Görev yöneticisi ve Sohbet gibi "denetim" işleri (fare simgesi yalnız uzaktan kumandayı anlatıyordu).
       // Yönet ve Kilit de menuOnly (kullanıcı isteği 2026-11-27): düğme tek başına iş yapmaz, alt seçenekleri açar.
       { id: "manage", label: "Yönet", icon: "adjustments", primary: "Bilgisayarı yönet", mirror: "Yönet", menuOnly: true },
-      // Kilit altında oturum ekranının kilidi de (kullanıcı isteği 2026-11-11): "Oturumu kilitle" Oturumlar'da kalır,
+      // Kilit altında oturum ekranının kilidi de (kullanıcı isteği 2026-11-11): "Oturumu kilitle" Kullanıcı/oturum'da kalır,
       // burada da görünür (extra — başka gruptaki madde).
       { id: "lock", label: "Kilit", icon: "lock", primary: "Ekranı kilitle", extra: ["Oturumu kilitle"], menuOnly: true },
       { id: "command", label: "Komut", icon: "terminal2", primary: "Hazır / Serbest komut çalıştır", sep: true, menuOnly: true },
-      // Sağ menüdeki grup "Kullanıcılar" → "Oturumlar" oldu (kullanıcı isteği, 2026-11-09); düğme de aynı adla.
-      { id: "users", label: "Oturumlar", icon: "users" },
+      // Sağ menüdeki grup "Kullanıcılar" → "Oturumlar" (kullanıcı isteği, 2026-11-09) → "Kullanıcı/oturum" (2026-12-03: Hesabı
+      // kilitle…, Kilitli hesaplar… eklendi); düğme de aynı adla.
+      { id: "users", label: "Kullanıcı/oturum", icon: "users" },
       { id: "files", label: "Dosyalar", icon: "folders", primary: "Dosya yöneticisi", menuOnly: true },
       { id: "web", label: "Web sitesi", icon: "worldWww", primary: "Web sitesi aç…", sep: true },
       // "Wi-Fi" düğmesi ankamon-wifi eklentisinden gelir (yüklü ve etkinse — Extensions.addDeviceMenu bar).
@@ -85,7 +86,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
     ],
 
     /** Alt menüsü düğmelere dağıtılan üst maddeler → içindeki bilinmeyen maddenin grubu. */
-    CONTAINERS: { "Komut çalıştır": "command", "Yönet": "manage", "Ekran": "watch", "Oturumlar": "users", "Dosyalar": "files",
+    CONTAINERS: { "Komut çalıştır": "command", "Yönet": "manage", "Ekran": "watch", "Kullanıcı/oturum": "users", "Dosyalar": "files",
       "Web filtresi": "manage", "Ses kontrolü": "manage" },
 
     /** Menü maddesi → grup (menüdeki etiket, cihaz sayısı eki olmadan — bkz. DeviceOps.menuButton). */

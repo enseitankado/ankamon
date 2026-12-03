@@ -1,0 +1,10 @@
+{
+  "title": "Kilitli hesapları listele",
+  "description": "Cihazdaki kilitlenebilir kullanıcı hesaplarını ve kilit durumlarını (Ankamon'un kilitledikleri kilit tarihiyle, Ankamon dışında kilitlenmiş ya da devre dışı olanlar) listeler. Sağ menü Kullanıcı/oturum ▸ Hesabı kilitle… ve Kilitli hesaplar… pencerelerinin veri kaynağıdır.",
+  "category": "Kullanıcılar",
+  "feature": "devices.users",
+  "hidden": true,
+  "confirm": false,
+  "timeout": 60,
+  "params": []
+}

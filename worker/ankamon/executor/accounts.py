@@ -27,8 +27,9 @@
 
 Cihazlar/Ekranlar sağ menüsü "Oturum aç" (bkz. frontend ui/DeviceOps.js loginMenu) iki görev türü kullanır:
   - "accounts": tek cihazdan hesap listesi (UID 1000-59999, kabuğu nologin/false olmayan yerel
-    hesaplar; GECOS'un ilk alanı tam ad). Sonuç devices.facts'e (accounts + accounts_at) yazılır,
-    CACHE_SECONDS boyunca aynı cihaza tekrar bağlanılmaz. Çoklu seçimde menü listeyi ilk cihazdan alır.
+    hesaplar; GECOS'un ilk alanı tam ad; Ankamon'ca kilitli hesapta "locked": true — bkz. actions/user-lock).
+    Sonuç devices.facts'e (accounts + accounts_at) yazılır, CACHE_SECONDS boyunca aynı cihaza tekrar
+    bağlanılmaz. Çoklu seçimde menü listeyi ilk cihazdan alır.
   - "logout" ("Oturumu kapat"): seat0'daki kullanıcı oturumunu loginctl ile sonlandırır (kullanıcı adı
     verilirse o kullanıcının oturumunu — Oturumlar grid'i; verilmezse etkin olanı).
   - "lock" ("Oturumu kilitle"): LightDM'in Seat.Lock'u (= ETAP'ın `dm-tool lock`'u): kullanıcı oturumu
@@ -54,8 +55,10 @@ CACHE_SECONDS = 24 * 3600
 
 USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_.-]{0,31}$")
 
+# Üçüncü sütun: hesap Ankamon'ca kilitli mi (kilit kaydı var mı — bkz. actions/user-lock); "Oturum aç" listesi kilitliyi işaretler.
 _LIST_SCRIPT = r"""
-getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 && $7 !~ /(nologin|false)$/ {split($5, g, ","); print $1 "\t" g[1]}'
+L=" $(ls /var/lib/ankamon/kilitli-hesaplar 2>/dev/null | tr '\n' ' ') "
+getent passwd | awk -F: -v l="$L" '$3 >= 1000 && $3 < 60000 && $7 !~ /(nologin|false)$/ {split($5, g, ","); print $1 "\t" g[1] "\t" (index(l, " " $1 " ") ? 1 : 0)}'
 """
 
 # seat0'daki kullanıcı oturumlarından birini seçer: U verilmişse onunkini, yoksa ETKİN olanı (birden çok
@@ -243,9 +246,13 @@ def list_accounts(device: dict, user: str, password: str) -> dict:
         return res
     accounts = []
     for line in res["output"].splitlines():
-        name, _, full = line.partition("\t")
+        name, _, rest = line.partition("\t")
+        full, _, locked = rest.partition("\t")
         if USERNAME_RE.match(name):
-            accounts.append({"name": name, "full_name": full.strip() or None})
+            acc = {"name": name, "full_name": full.strip() or None}
+            if locked.strip() == "1":
+                acc["locked"] = True
+            accounts.append(acc)
     accounts.sort(key=lambda a: (a["full_name"] or a["name"]).casefold())
     return {"status": "ok", "rc": 0, "output": json.dumps(accounts, ensure_ascii=False)}
 

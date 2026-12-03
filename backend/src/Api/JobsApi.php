@@ -37,6 +37,7 @@ use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\JobTypes;
 use Ankamon\Core\Request;
+use Ankamon\Core\Settings;
 
 /** Görev kuyruğu: API yalnız kuyruğa yazar; cihazlara bağlanan worker'dır. */
 final class JobsApi
@@ -312,6 +313,9 @@ final class JobsApi
     /** "Kullanıcı sil" ile asla silinmeyen cihaz hesapları (bkz. actionJob, actions/user-delete/run.sh). */
     private const UNDELETABLE_USERS = ['etapadmin', 'root'];
 
+    /** "Hesabı kilitle" ile asla kilitlenmeyen cihaz hesapları; Ankamon'un bağlandığı hesaplar da (bkz. actionJob, actions/user-lock). */
+    private const UNLOCKABLE_USERS = ['etapadmin', 'root'];
+
     /** Parolası ayrı yetkiyle ("devices.passwords.<hesap>") ayarlanabilen cihaz hesapları (bkz. create). */
     private const ADMIN_ACCOUNTS = ['etapadmin', 'root'];
 
@@ -351,6 +355,18 @@ final class JobsApi
                 if ($blocked) {
                     throw ApiError::badRequest(implode(', ', $blocked) . ' hesabının ayarlarına dokunulmaz (cihaz yönetimi için korunur).');
                 }
+            }
+        }
+        if ($action['id'] === 'user-lock') {
+            // Aynı barikat kilitte (kullanıcı isteği 2026-12-03): yönetici hesapları ve Ankamon'un cihazlara bağlandığı
+            // hesaplar (genel SSH kullanıcısı + cihaza özel giriş hesapları) kilitlenemez — kilitlenirse cihaz yönetilemez.
+            // Cihazda actions/user-lock/run.sh de bunları ve UID 1000'in altını ayrıca reddeder.
+            $names = preg_split('/[\s,]+/', strtolower((string) ($values['KULLANICILAR'] ?? '')), -1, PREG_SPLIT_NO_EMPTY);
+            $protected = array_merge(self::UNLOCKABLE_USERS, [strtolower((string) (Settings::get('ssh_access')['user'] ?? '') ?: 'root')],
+                array_column(Db::all("SELECT DISTINCT lower(login_user) AS u FROM device_ssh_trust WHERE login_user <> ''"), 'u'));
+            $blocked = array_values(array_unique(array_intersect($names, $protected)));
+            if ($blocked) {
+                throw ApiError::badRequest(implode(', ', $blocked) . ' hesabı kilitlenemez (cihaz yönetimi için korunur).');
             }
         }
         // Eklentinin bu işleme bağladığı ek doğrulama (ör. TiHA adımı şemada var mı, ayarlar) — bkz. Actions::addJobCheck.

@@ -295,7 +295,7 @@ ${now}
 <h3>Sık karşılaşılan durumlar</h3>
 <div class="q">Bir cihaz hep "denetlenemedi — SSH parolası reddedildi" görünüyor.</div>
 <p>Ankamon cihaza genel root parolasıyla (Ayarlar ▸ SSH erişimi) giremiyor: o cihazda root parolası değiştirilmiş.
-Cihazın şu anki root parolasını biliyorsanız cihazın sağ menüsünden <b>Oturumlar ▸ Parola ayarla… ▸ Yönetici
+Cihazın şu anki root parolasını biliyorsanız cihazın sağ menüsünden <b>Kullanıcı/oturum ▸ Parola ayarla… ▸ Yönetici
 hesapları</b> ile kaydedin; Ankamon o cihaza bundan sonra bu parolayla girer ve bir sonraki denemede (en geç
 ${esc(retry)} saat içinde ya da hemen <b>Denetle</b>'den) durum düzelir.</p>
 <div class="q">"SSH ile ulaşılamadı / zaman aşımı".</div>
