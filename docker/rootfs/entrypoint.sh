@@ -37,8 +37,10 @@ mkdir -p /data/postgres /data/grafana /data/rsyslog /data/telegraf /data/backups
 # Ekran görüntüleri: PHP (nobody) siler, nginx verir (bkz. worker executor/screenshot.py, ScreenshotsApi).
 mkdir -p /data/screenshots && chown nobody:nginx /data/screenshots && chmod 0750 /data/screenshots
 # Eklentilerin kalıcı dosyaları (ör. veri paketi yedekleri): /data/ext/<ad>/ — PHP (nobody) yazar/siler, worker (root)
-# de yazabilir (dosyayı nobody'ye devreder). Çekirdek eklentiyi adıyla bilmez; alt dizini eklenti açar.
-mkdir -p /data/ext && chown nobody:nobody /data/ext && chmod 0750 /data/ext
+# de yazabilir (dosyayı nobody'ye devreder). Çekirdek eklentiyi adıyla bilmez; alt dizini eklenti açar ve iznini kendi
+# belirler (gizli olanı 0750/0700 açar). Diğerlerine yalnız GEÇİŞ (x, liste yok): eklentinin yetkisiz hesapla çalışan
+# alt süreci (ör. dosya ayrıştıran bir motor) kendi alt dizinine ulaşabilsin — /data'nın geri kalanı zaten 0755.
+mkdir -p /data/ext && chown nobody:nobody /data/ext && chmod 0751 /data/ext
 # Yeniden başlatmada eski hazır bayrağı kalmasın; göçler yeniden denetlensin.
 rm -f /run/ankamon/db-ready
 
