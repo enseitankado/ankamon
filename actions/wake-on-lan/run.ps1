@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Windows: kablolu kartta sihirli paketle uyandırma — kapalı, uyku ve hazırda beklemeden (kullanıcı isteği 2026-12-03).
-# Katılım betiği ilk adımda bunu çalıştırır (EnrollApi __ANKAMON_WOL_PS1__): exit kullanılmaz, hata throw ile.
+# Katılım betiği ilk adımda bunu çalıştırır (EnrollApi::wolScript ile gömülür): exit kullanılmaz, hata throw ile.
 $ProgressPreference = 'SilentlyContinue'   # NetAdapter ilerleme kayıtları SSH çıktısına CLIXML olarak düşmesin
 $n = 0
 foreach ($a in @(Get-NetAdapter -Physical | ? { "$($_.PhysicalMediaType) $($_.InterfaceDescription)" -notmatch '802\.11|Wireless|Wi-?Fi|WLAN|Bluetooth' })) {
