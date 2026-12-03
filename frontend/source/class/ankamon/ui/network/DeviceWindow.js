@@ -157,6 +157,9 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           // Salt okunur (kullanıcı isteği 2026-11-11): keşiften gelir, Kaydet göndermez.
           assetForm.text("ip", "IP adresi", asset.ip).set({ readOnly: true, toolTipText:
             "En son keşifte (ağ taraması ya da cihazın logları) görülen adres; cihaz yeni adreste görülünce kendiliğinden güncellenir." });
+          // MAC (kullanıcı isteği 2026-12-03 — kopyalanabilsin diye formda da): salt okunur, Kaydet göndermez.
+          assetForm.text("mac", "MAC adresi", asset.mac).set({ readOnly: true, toolTipText:
+            "Ağ kartının MAC adresi (keşiften); değiştirilemez." });
           assetForm.text("hostname", "Bilgisayar adı", asset.hostname);
           // Fiziksel konum (kullanıcı isteği 2026-11-13): Tesis Envanteri kodu il.ilçe.tesis.bina.kat.salon ya da serbest metin;
           // daha önce girilmiş konumlar hazır listeden seçilir. Cihaza bağlı varlıkta tek değer (sunucuda iki kayıt eşlenir — göç 054).
@@ -169,6 +172,11 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           assetForm.addField("device_type", "Varlık türü", typeBox);
           assetForm.text("model", "Marka / model", asset.model_manual, asset.model_auto ? `otomatik: ${asset.model_auto}` : "ör. HP LaserJet M402dn");
           assetForm.text("notes", "Not", asset.notes);
+          // Takma ad ve konum açıklaması çok hafif öne çıkar; takma ad, IP ve MAC'in yanında simgeli kopyala düğmesi
+          // (kullanıcı isteği 2026-12-03 — bkz. ui.Form emphasize/addCopyButton).
+          assetForm.emphasize("label");
+          assetForm.emphasize("location");
+          ["label", "ip", "mac"].forEach(key => assetForm.addCopyButton(key));
           body.add(assetForm);
         }
         body.add(new qx.ui.basic.Label("Bilgiler").set({ font: "bold", marginTop: 6 }));
@@ -184,7 +192,11 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
         if (can("devices.manage")) {
           deviceFields = ankamon.ui.DeviceOps.deviceForm(device, { noLabel: !!assetForm, noLocation: !!assetForm });
-          body.add(deviceFields.form);
+          // Genel sekmesi yoksa takma ad / konum burada: aynı hafif vurgu; takma ad, IP ve MAC'lerin yanında kopyala düğmesi.
+          const deviceForm = deviceFields.form;
+          ["label", "location"].filter(key => deviceForm.getField(key)).forEach(key => deviceForm.emphasize(key));
+          ["label", "ip", "mac", "wifi_mac"].filter(key => deviceForm.getField(key)).forEach(key => deviceForm.addCopyButton(key));
+          body.add(deviceForm);
         }
         const F = ankamon.util.Format;
         const facts = device.facts || {};
@@ -302,6 +314,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
             if (assetForm) {
               const values = assetForm.values();
               delete values.ip; // salt okunur
+              delete values.mac;
               values.device_type = (typeBox.getValue() || "").trim();
               label = values.label;
               location = values.location;

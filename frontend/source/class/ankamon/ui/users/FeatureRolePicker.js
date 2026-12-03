@@ -28,11 +28,16 @@
 /**
  * Kullanıcı ekle / düzenle penceresinin yetki seçicisi (kullanıcı isteği 2026-11-23: "çok fazla özellik seçeneği var;
  * kullanım senaryolarına göre hazır seçim sağlayan gruplara ayır"):
- *  - Üstte HAZIR ROLLER (ROLES): okuldaki tipik görevler için yetki ön ayarları. Tıklama seçimi o rolle DEĞİŞTİRİR
- *    ("yalnız bu"); Ctrl ya da Shift ile tıklama rolün yetkilerini mevcut seçime EKLER (roller birleşir). Değişiklik
- *    durum satırında "+n / −n" olarak yazılır ve "Geri al" ile önceki seçime dönülür.
+ *  - Üstte HAZIR ROLLER (ROLES): okuldaki tipik görevler için yetki ön ayarları — çoklu seçimli, işaret kutulu açılır
+ *    liste (kullanıcı isteği 2026-12-03; önce düğme sırasıydı). Rol işaretlenince yetkileri mevcut seçime EKLENİR (roller
+ *    birleşir); işaret kaldırılınca o rolün, işaretli kalan başka bir rolde olmayan yetkileri (ve onlara bağlı alt yetkiler)
+ *    kalkar. İşaretler kullanıcının seçtiği rollerdir (__checkedRoles): açılışta bütün yetkileri seçili olan EN GENİŞ roller
+ *    işaretli gelir (başka bir işaretli rolün alt kümesi olan rol ayrıca işaretlenmez); elle yapılan değişiklikten sonra
+ *    yetkileri artık tam seçili olmayan rolün işareti kalkar. Değişiklik durum satırında "+n / −n" olarak yazılır ve
+ *    "Geri al" ile önceki seçime dönülür.
  *  - Altta KONU GRUPLARI (GROUPS): başlıklı, katlanır bölümler; başlıktaki üç durumlu kutu grubun hepsini seçer/kaldırır,
- *    sayaç (seçili/toplam) katlıyken de görünür. Tabloda olmayan yetki (yeni çekirdek ya da eklenti yetkisi) "Diğer"e düşer.
+ *    sayaç (seçili/toplam) katlıyken de görünür. Pencere açılınca bütün gruplar katlıdır (kullanıcı isteği 2026-12-03 —
+ *    collapseAllGroups); rol uygulamak grupları açmaz, değişim sayaçlarda görünür. Tabloda olmayan yetki (yeni çekirdek ya da eklenti yetkisi) "Diğer"e düşer.
  *  - Bağımlılıklar (feature.parent, bkz. backend/config/feature_deps.php): alt yetki seçilince üstü de seçilir, üst
  *    kaldırılınca altları da kalkar (sunucu da kaydederken üstü ekler — UsersApi). Üstü başka grupta olan alt yetkinin
  *    yanında "gerektirir: …" yazar.
@@ -156,12 +161,15 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
     __groups: null,
     __roleBar: null,
     __roleButtons: null,
+    __roleDrop: null,
+    __rolePopup: null,
+    __checkedRoles: null,
+    __unchecking: null,
     __status: null,
     __undo: null,
     __undoButton: null,
     __list: null,
     __quiet: false,
-    __additive: false,
 
     /** Pencerenin üstüne konacak rol düğmeleri + durum satırı. */
     getRoleBar() {
@@ -178,9 +186,9 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       return this.__features.map(f => f.key).filter(key => this.__boxes.get(key).getValue());
     },
 
-    /** İçeriği seçili olmayan grupları katlar (pencere ölçüldükten sonra çağrılır: liste açıkken ölçülür). */
-    collapseEmptyGroups() {
-      this.__groups.forEach(group => this.__setOpen(group, group.keys.some(key => this.__boxes.get(key).getValue())));
+    /** Bütün grupları katlar (pencere açılışında — kullanıcı isteği 2026-12-03: liste her zaman katlı gelsin). */
+    collapseAllGroups() {
+      this.__groups.forEach(group => this.__setOpen(group, false));
     },
 
     /** Rolün yetki kümesi (yalnız katalogdakiler, üstleri dahil). */
@@ -205,32 +213,37 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       this.__roleBar = new qx.ui.container.Composite(new qx.ui.layout.VBox(4));
       const head = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
       head.add(new qx.ui.basic.Label("Hazır roller").set({ font: "bold" }));
-      head.add(new qx.ui.basic.Label("tıklama: seçimi bu rolle değiştirir · Ctrl/Shift + tıklama: mevcut seçime ekler")
-        .set({ textColor: "text-placeholder" }));
+      // Çoklu seçimli açılır liste (kullanıcı isteği 2026-12-03): düğme seçili rolleri yazar, basınca işaret kutulu rol
+      // listesi açılır; liste dışına tıklayınca kapanır.
+      this.__roleDrop = new qx.ui.form.Button("").set({ allowGrowX: true, alignX: "left", minWidth: 320 });
+      this.__roleDrop.getChildControl("label").set({ allowGrowX: true });
+      this.__roleDrop.setToolTip(Policy.wrapped("Hazır rolleri seçin (birden çok rol işaretlenebilir; yetkileri birleşir)."));
+      this.__roleDrop.addListener("execute", () => this.__openRoles());
+      head.add(this.__roleDrop, { flex: 1 });
       this.__roleBar.add(head);
-      const flow = new qx.ui.container.Composite(new qx.ui.layout.Flow(6, 6));
+      this.__roleBar.add(new qx.ui.basic.Label("İşaretlenen rolün yetkileri seçime eklenir; işaret kaldırılınca o rolün (başka işaretli "
+        + "rolde olmayan) yetkileri kalkar.").set({ textColor: "text-placeholder" }));
+
+      this.__rolePopup = new qx.ui.popup.Popup(new qx.ui.layout.VBox(4)).set({ padding: [6, 10], minWidth: 320, autoHide: true });
       this.__roleButtons = [];
-      const tail = "\n\nTıklama: seçimi bu rolle DEĞİŞTİRİR (yalnız bu rol).\nCtrl ya da Shift ile tıklama: rolün yetkilerini mevcut "
-        + "seçime EKLER (birden çok rol birleşir).\nDüğme basılı görünüyorsa rolün bütün yetkileri seçili demektir.";
       this.constructor.ROLES.forEach(role => {
-        const button = new qx.ui.form.ToggleButton(role.label).set({ focusable: true });
-        button.setToolTip(Policy.wrapped(role.hint + tail, 460));
-        // execute'ta tuş bilgisi yok: basıştaki Ctrl/Shift saklanır (klavyeyle basış = değiştir).
-        button.addListener("pointerdown", e => {
-          this.__additive = e.isCtrlPressed() || e.isShiftPressed();
+        const box = new qx.ui.form.CheckBox(role.label);
+        box.setToolTip(Policy.wrapped(role.hint + "\n\nİşaretlemek: rolün yetkileri mevcut seçime EKLENİR (birden çok rol "
+          + "birleşir).\nİşareti kaldırmak: bu rolün, işaretli kalan başka rolde olmayan yetkileri kalkar.\nİşaretli görünüyorsa "
+          + "rolün bütün yetkileri seçili demektir.", 460));
+        box.addListener("changeValue", e => {
+          if (!this.__quiet) {
+            this.__toggleRole(role, e.getData());
+          }
         });
-        button.addListener("execute", () => {
-          this.__applyRole(role, this.__additive);
-          this.__additive = false;
-        });
-        this.__roleButtons.push({ role, button });
-        flow.add(button);
+        this.__roleButtons.push({ role, button: box });
+        this.__rolePopup.add(box);
       });
-      const none = new qx.ui.form.Button("Hiçbiri");
+      this.__rolePopup.add(new qx.ui.core.Spacer(1, 2));
+      const none = new qx.ui.form.Button("Hiçbiri (bütün yetkileri kaldır)").set({ alignX: "left", allowGrowX: false, padding: [2, 8] });
       none.setToolTip(Policy.wrapped("Bütün yetki işaretlerini kaldırır (\"Geri al\" ile dönülebilir)."));
       none.addListener("execute", () => this.__applySet(new Set(), "Bütün yetkiler kaldırıldı"));
-      flow.add(none);
-      this.__roleBar.add(flow);
+      this.__rolePopup.add(none);
 
       const statusRow = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
       this.__status = new qx.ui.basic.Label("").set({ rich: true });
@@ -368,13 +381,46 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       this.__update();
     },
 
-    __applyRole(role, additive) {
-      const next = additive ? new Set(this.getSelected()) : new Set();
-      this.roleKeys(role).forEach(key => next.add(key));
-      this.__applySet(next, `«${role.label}» ${additive ? "mevcut seçime eklendi" : "uygulandı"}`);
+    __openRoles() {
+      this.__rolePopup.setMinWidth(Math.max(320, (this.__roleDrop.getBounds() || {}).width || 0));
+      this.__rolePopup.placeToWidget(this.__roleDrop, false);
+      this.__rolePopup.show();
     },
 
-    /** Seçimi topluca değiştirir; değişen grupları açar, farkı ve "Geri al"ı gösterir. */
+    /**
+     * Açılır listede rol işaretlendi/işareti kaldırıldı. Ekleme: rolün yetkileri (üstleriyle) seçime eklenir. Kaldırma: rolün,
+     * işaretli kalan başka bir rolde olmayan yetkileri ve onlara bağlı alt yetkiler kalkar.
+     */
+    __toggleRole(role, on) {
+      const next = new Set(this.getSelected());
+      if (on) {
+        this.__checkedRoles.add(role);
+        this.roleKeys(role).forEach(key => next.add(key));
+      } else {
+        this.__checkedRoles.delete(role);
+        const keep = new Set();
+        this.__checkedRoles.forEach(other => this.roleKeys(other).forEach(key => keep.add(key)));
+        const drop = new Set([...this.roleKeys(role)].filter(key => !keep.has(key)));
+        this.__features.forEach(f => {
+          for (let p = this.__parentOf.get(f.key); p; p = this.__parentOf.get(p)) {
+            if (drop.has(p)) {
+              drop.add(f.key);
+              break;
+            }
+          }
+        });
+        drop.forEach(key => next.delete(key));
+      }
+      // İşareti kaldırılan rol, yetkileri başka işaretli rollerce tam kapsansa da yeniden işaretlenmez (bkz. __update).
+      this.__unchecking = on ? null : role;
+      try {
+        this.__applySet(next, `«${role.label}» ${on ? "seçime eklendi" : "kaldırıldı"}`);
+      } finally {
+        this.__unchecking = null;
+      }
+    },
+
+    /** Seçimi topluca değiştirir; farkı ve "Geri al"ı gösterir (gruplar katlı kalır — sayaçları değişimi gösterir). */
     __applySet(next, what) {
       const before = new Set(this.getSelected());
       const added = [...next].filter(key => !before.has(key));
@@ -384,12 +430,6 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         this.__undoButton.show();
       }
       this.__setSelection(next);
-      const changed = new Set(added.concat(removed));
-      this.__groups.forEach(group => {
-        if (group.keys.some(key => changed.has(key))) {
-          this.__setOpen(group, true);
-        }
-      });
       const diff = added.length || removed.length
         ? `<b>+${added.length}</b> eklendi, <b>−${removed.length}</b> kaldırıldı` : "seçim zaten böyleydi";
       this.__update(`${qx.bom.String.escape(what)}: ${diff}.`);
@@ -415,14 +455,31 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
           group.all.setValue(n === 0 ? false : n === group.keys.length ? true : null);
         });
         const exact = [];
-        this.__roleButtons.forEach(({ role, button }) => {
+        const contained = new Set();
+        this.__roleButtons.forEach(({ role }) => {
           const keys = this.roleKeys(role);
-          const contained = [...keys].every(key => selected.has(key));
-          button.setValue(contained && keys.size > 0);
-          if (contained && keys.size === selected.size) {
-            exact.push(role.label);
+          if (keys.size > 0 && [...keys].every(key => selected.has(key))) {
+            contained.add(role);
+            if (keys.size === selected.size) {
+              exact.push(role.label);
+            }
           }
         });
+        // İşaretli roller: kullanıcının seçtikleri (yetkileri hâlâ tam seçili olanlar) + tam seçili olup başka bir tam seçili
+        // rolün alt kümesi OLMAYAN roller (açılış ve elle yapılan değişiklikler — bkz. sınıf notu).
+        const subsetOf = (a, b) => a !== b && [...this.roleKeys(a)].every(key => this.roleKeys(b).has(key));
+        const widest = [...contained].filter(role => role !== this.__unchecking && ![...contained].some(other => subsetOf(role, other)));
+        this.__checkedRoles = new Set([...(this.__checkedRoles || [])].filter(role => contained.has(role)).concat(widest));
+        const checked = [];
+        this.__roleButtons.forEach(({ role, button }) => {
+          button.setValue(this.__checkedRoles.has(role));
+          if (this.__checkedRoles.has(role)) {
+            checked.push(role.label);
+          }
+        });
+        // Açılır liste düğmesi: işaretli roller (çoksa ilk ikisi + sayı).
+        const shown = checked.length > 2 ? `${checked.slice(0, 2).join(", ")} +${checked.length - 2}` : checked.join(", ");
+        this.__roleDrop.setLabel(`${shown || "Rol seçin…"} ▾`);
         const summary = exact.length ? `Seçim: <b>${qx.bom.String.escape(exact[0])}</b> rolüyle aynı`
           : `Seçim: özel (${selected.size} yetki)`;
         this.__status.setValue(message ? `${message} ${summary}.` : summary + ".");
@@ -430,5 +487,12 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         this.__quiet = false;
       }
     }
+  },
+
+  destruct() {
+    if (this.__rolePopup) {
+      this.__rolePopup.destroy(); // köke eklenen açılır liste pencereyle birlikte gitmez
+    }
+    this.__rolePopup = null;
   }
 });

@@ -168,17 +168,17 @@ qx.Class.define("ankamon.page.Users", {
         win.add(picker.getRoleBar());
         win.add(new qx.ui.basic.Label("Kullanabileceği özellikler").set({ font: "bold" }));
         const list = picker.getList();
-        // Liste tamamı (bütün gruplar açık) görünecek yükseklikte (kullanıcı isteği); pencere ekrana sığmazsa — kalan
-        // yer kadar — kaydırılır. Scroll kendiliğinden içeriği kadar büyümez ve uzun etiketler satır kaydırdığından
-        // boyut ipucu gerçek boyu vermez: pencere göründükten sonra listenin GERÇEK yüksekliği ölçülüp uygulanır;
-        // seçimi olmayan gruplar ölçümden SONRA katlanır (açıldıklarında pencere boyu oynamasın).
-        const scroll = new qx.ui.container.Scroll(list).set({ height: 200 });
+        // Bütün gruplar katlı gelir (kullanıcı isteği 2026-12-03: "kullanılabilir özellikler listesi her zaman folded
+        // gelsin"); grup açılınca liste kaydırılır. Liste alanı katlı listenin boyu kadar, en az 240 px (bir grup açılınca
+        // birkaç satır sığsın) ve ekrana sığacak kadar; pencere boyutlandırılınca alan da büyür (flex). Scroll
+        // kendiliğinden içeriği kadar büyümediğinden ölçüm pencere göründükten sonra yapılır.
+        picker.collapseAllGroups();
+        const scroll = new qx.ui.container.Scroll(list).set({ height: 240 });
         win.addListenerOnce("appear", () => qx.event.Timer.once(() => {
           const listHeight = (list.getBounds() || {}).height || 0;
           const winHeight = (win.getBounds() || {}).height || 0;
           const rest = winHeight - ((scroll.getBounds() || {}).height || 0); // form + düğmeler + çerçeve
-          scroll.setHeight(Math.max(160, Math.min(listHeight + 4, rootBounds.height - 24 - rest)));
-          picker.collapseEmptyGroups();
+          scroll.setHeight(Math.max(160, Math.min(Math.max(listHeight + 4, 240), rootBounds.height - 24 - rest)));
           qx.ui.core.queue.Manager.flush();
           win.center();
         }, this, 0));

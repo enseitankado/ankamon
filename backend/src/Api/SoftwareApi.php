@@ -36,7 +36,7 @@ use Ankamon\Core\Request;
 use Ankamon\Core\Supervisor;
 
 /**
- * Sistem ▸ Yazılımlar (yalnız yönetici): konteynerdeki kritik yazılımlar, sürümleri, durumları ve
+ * Sistem ▸ Altyapı ▸ Yazılımlar (yalnız yönetici): konteynerdeki kritik yazılımlar, sürümleri, durumları ve
  * Ankamon'da hangi işlevi sağladıkları. Sürümler imaj üretilirken toplanır
  * (docker/rootfs/software-versions.py → /opt/ankamon/software-versions.json); veritabanı sunucusu ve
  * TimescaleDB eklentisinin sürümü canlı okunur (imaj güncellenip eklenti henüz yükseltilmediyse farkı
@@ -50,7 +50,7 @@ final class SoftwareApi
     private const COMPONENTS = [
         ['Temel', 'Alpine Linux', 'Konteynerin işletim sistemi; paketler (PHP, nginx, Grafana…) onun deposundan gelir.',
             'alpine', null, 'https://alpinelinux.org'],
-        ['Temel', 'supervisord', 'Konteyner içindeki tüm servisleri başlatır, çökeni yeniden başlatır (Sistem ▸ Servisler).',
+        ['Temel', 'supervisord', 'Konteyner içindeki tüm servisleri başlatır, çökeni yeniden başlatır (Sistem ▸ Altyapı ▸ Servisler).',
             'supervisor', null, 'http://supervisord.org'],
         ['Veri', 'PostgreSQL', 'Ana veritabanı: cihazlar, loglar, sensör verisi, oturumlar, görevler, kullanıcılar ve ayarlar.',
             'db:server', 'postgres', 'https://www.postgresql.org'],

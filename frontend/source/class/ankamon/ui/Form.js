@@ -102,6 +102,91 @@ qx.Class.define("ankamon.ui.Form", {
       return this;
     },
 
+    /**
+     * Alanın sağına yalnız simgeli "panoya kopyala" düğmesi koyar (kullanıcı isteği 2026-12-03, Cihaz ayrıntıları: takma ad,
+     * IP, MAC). Kopyalanan, alanın o anki değeridir; başarıda simge kısa süre ✓ olur. Alan ızgaradaki yerinden alınıp
+     * [alan | düğme] satırına konur (values()/getField aynı alanı döner).
+     * @return {qx.ui.form.Button} düğme
+     */
+    addCopyButton(key) {
+      const field = this.__fields[key];
+      const props = field.getLayoutProperties();
+      this.remove(field);
+      const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(4).set({ alignY: "middle" }));
+      row.add(field, { flex: 1 });
+      const icon = ankamon.ui.Shell.ICON.copy;
+      const button = new qx.ui.form.Button(icon).set({ padding: [1, 6], focusable: false, toolTipText: "Panoya kopyala" });
+      button.addListener("execute", async () => {
+        const value = String(field.getValue() || "").trim();
+        if (!value) {
+          return;
+        }
+        const ok = await ankamon.util.Clipboard.copy(value);
+        if (!button.isDisposed()) {
+          button.setLabel(ok ? "✓" : "✗");
+          button.setToolTipText(ok ? `Kopyalandı: ${value}` : "Kopyalanamadı (tarayıcı izin vermedi)");
+          qx.event.Timer.once(() => {
+            if (!button.isDisposed()) {
+              button.setLabel(icon);
+              button.setToolTipText("Panoya kopyala");
+            }
+          }, null, 1500);
+        }
+      });
+      row.add(button);
+      this.add(row, props);
+      return button;
+    },
+
+    /**
+     * Alanı çok hafifçe öne çıkarır (kullanıcı isteği 2026-12-03, Cihaz ayrıntıları: takma ad ve konum açıklaması): arka plan
+     * temanın vurgu renginin (primary) çok hafif tonu ve solda ince vurgu çizgisi. Ton kutunun yazı rengine göre seçilir
+     * (koyu yazıya açık, açık yazıya koyu — bkz. ui.table.ActiveFilterTint.color); dolu süzgeç tonundan belirgin biçimde
+     * daha hafiftir, karışmaz. ComboBox'ta iç metin kutusu boyanır.
+     */
+    emphasize(key) {
+      const widget = this.__fields[key];
+      const field = widget instanceof qx.ui.form.ComboBox ? widget.getChildControl("textfield") : widget;
+      const paint = () => {
+        if (field.isDisposed()) {
+          return;
+        }
+        const C = qx.util.ColorUtil;
+        const M = qx.theme.manager.Color.getInstance();
+        const rgb = (name, fallback) => {
+          try {
+            return C.stringToRgb(M.resolve(name) || fallback).slice(0, 3);
+          } catch (e) {
+            return C.cssStringToRgb(fallback).slice(0, 3);
+          }
+        };
+        const lum = c => (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+        const el = field.getContentElement().getDomElement();
+        const text = el ? window.getComputedStyle(el).color : null;
+        const darkText = lum(text ? C.cssStringToRgb(text).slice(0, 3) : rgb("text", "#202020")) < 0.5;
+        let bg = rgb("app-background", "#ffffff");
+        if (darkText && lum(bg) < 0.5) {
+          bg = [255, 255, 255];
+        } else if (!darkText && lum(bg) >= 0.5) {
+          bg = [32, 32, 32];
+        }
+        const accent = rgb("primary", "#0067c0");
+        const mix = darkText ? 0.07 : 0.13;
+        const tint = C.rgbToHexString(bg.map((v, i) => Math.round(v * (1 - mix) + accent[i] * mix)));
+        field.setBackgroundColor(tint);
+        if (widget !== field) {
+          widget.setBackgroundColor(tint); // ComboBox: açma oku bölümü de aynı tonda
+        }
+        field.getContentElement().setStyle("boxShadow", `inset 3px 0 0 rgba(${accent.join(",")},.55)`);
+      };
+      if (field.getContentElement().getDomElement()) {
+        paint();
+      } else {
+        field.addListenerOnce("appear", paint);
+      }
+      return widget;
+    },
+
     /** Daha önce eklenmiş alan. */
     getField(key) {
       return this.__fields[key];

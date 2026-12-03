@@ -25,7 +25,7 @@
  * kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
  */
 
-/** Sistem → Veritabanı (/api/system/database): boyut, bağlantılar, hypertable'lar (sıkıştırma kazancı), tablolar. */
+/** Sistem ▸ Altyapı ▸ Veritabanı (/api/system/database): boyut, bağlantılar, hypertable'lar (sıkıştırma kazancı), tablolar. */
 qx.Class.define("ankamon.ui.system.Database", {
   extend: ankamon.ui.system.Tab,
 

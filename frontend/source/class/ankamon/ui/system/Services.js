@@ -26,7 +26,7 @@
  */
 
 /**
- * Sistem → Servisler: konteynerdeki arka plan bileşenleri (supervisord programları, /api/system/services).
+ * Sistem ▸ Altyapı ▸ Servisler: konteynerdeki arka plan bileşenleri (supervisord programları, /api/system/services).
  * Seçilenler başlatılır/durdurulur/yeniden başlatılır; arayüzü taşıyan servisler (nginx, php-fpm,
  * postgres) kilitlidir — nedeni satırda yazar. Sekme ekrandayken 5 sn'de bir kendiliğinden tazelenir.
  */

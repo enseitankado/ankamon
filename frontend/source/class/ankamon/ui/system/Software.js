@@ -26,14 +26,15 @@
  */
 
 /**
- * Sistem ▸ Yazılımlar (yalnız yönetici): konteynerdeki kritik yazılımlar — sürüm, durum ve Ankamon'da
+ * Sistem ▸ Altyapı ▸ Yazılımlar (yalnız yönetici): konteynerdeki kritik yazılımlar — sürüm, durum ve Ankamon'da
  * hangi işlevi sağladığı (backend Api/SoftwareApi.php, GET /api/system/software). Sürümler imaj
  * üretilirken toplanır; veritabanı ve TimescaleDB sürümü canlıdır. Durum: bileşen bir servis olarak
- * çalışıyorsa o servisin anlık durumu (Sistem ▸ Servisler ile aynı kaynak), değilse kurulu olup olmadığı.
- * Satıra çift tıklama projenin sayfasını yeni sekmede açar.
+ * çalışıyorsa o servisin anlık durumu (Altyapı ▸ Servisler ile aynı kaynak), değilse kurulu olup olmadığı.
+ * Satıra çift tıklama projenin sayfasını yeni sekmede açar. Eskiden ayrı sayfaydı (page.Software); 2026-12-03
+ * kullanıcı isteğiyle Altyapı sayfasının sekmesi (bkz. page.Infrastructure).
  */
-qx.Class.define("ankamon.page.Software", {
-  extend: ankamon.page.Base,
+qx.Class.define("ankamon.ui.system.Software", {
+  extend: ankamon.ui.system.Tab,
 
   statics: {
     STATE: {
@@ -43,11 +44,9 @@ qx.Class.define("ankamon.page.Software", {
     }
   },
 
-  construct(user) {
-    super(user, "Yazılımlar");
-    this.__summary = new qx.ui.basic.Label("").set({ rich: true, textColor: "app-muted", selectable: true });
-    this.add(this.__summary);
-    this.__table = this._createTable([
+  construct(page) {
+    super(page, "Yazılımlar");
+    this.__table = page._createTable([
       { id: "name", label: "Yazılım", width: 210 },
       { id: "version", label: "Sürüm", width: 150 },
       { id: "state", label: "Durum", width: 140 },
@@ -66,24 +65,29 @@ qx.Class.define("ankamon.page.Software", {
   },
 
   members: {
-    __summary: null,
     __table: null,
     __rows: null,
+    __summary: "",
 
-    async _refresh() {
+    async _load() {
       const data = await ankamon.io.Api.get("/system/software");
-      const STATE = ankamon.page.Software.STATE;
+      const STATE = ankamon.ui.system.Software.STATE;
       this.__rows = data.components;
       this.__table.getTableModel().setData(data.components.map((c, i) => [
         i, c.name, c.version || "bilinmiyor", STATE[c.state] || c.state, c.role, c.service || "—", c.category
       ]));
       const bad = data.components.filter(c => ["FATAL", "BACKOFF", "UNKNOWN", "MISSING", "STOPPED", "EXITED"].includes(c.state));
       const esc = qx.bom.String.escape;
-      this.__summary.setValue(
+      this.__summary =
         `${data.components.length} bileşen` +
         (bad.length ? ` · <span style="color:#c42b1c">Dikkat: ${esc(bad.map(c => c.name).join(", "))}</span>` : " · hepsi çalışıyor/kurulu") +
         (data.built_at ? ` · sürümler imajın üretildiği an okundu: ${esc(ankamon.util.Format.dateTime(data.built_at * 1000))}` : "") +
-        " · veritabanı ve TimescaleDB sürümü canlı");
+        " · veritabanı ve TimescaleDB sürümü canlı";
+    },
+
+    /** Durum satırı (ui.system.Tab): özet. */
+    _statusText() {
+      return this.__summary;
     }
   }
 });

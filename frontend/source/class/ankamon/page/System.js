@@ -26,9 +26,9 @@
  */
 
 /**
- * Sistem (yalnız yönetici): Ankamon konteynerinin kendisini izleme ve bakım — arka plan servisleri,
- * zamanlanmış veritabanı işleri, veritabanı, yapılandırma. Her sekme ayrı bir ui.system.* sınıfıdır;
- * backend: ServicesApi, SystemInfoApi (/api/system/*).
+ * Sistem (yalnız yönetici): Ankamon konteynerinin kendisini izleme ve bakım — genel durum, zamanlanmış görevler,
+ * eklentiler. Her sekme ayrı bir ui.system.* sınıfıdır; backend: ServicesApi, SystemInfoApi (/api/system/*).
+ * Servisler, Veritabanı ve Yapılandırma 2026-12-03'ten beri Sistem ▸ Altyapı'nın sekmeleri (bkz. page.Infrastructure).
  */
 qx.Class.define("ankamon.page.System", {
   extend: ankamon.page.Base,
@@ -38,8 +38,7 @@ qx.Class.define("ankamon.page.System", {
     // "Yenile" düğmesi yok (kullanıcı isteği): sayfa her açıldığında (ya da ağaçta yeniden tıklanınca)
     // görünen sekme yüklenir — bkz. page.Base.activate, ui.Shell.__addRetap; sekme geçişinde de (ui.system.Tab).
     this.__tabs = new qx.ui.tabview.TabView();
-    [ankamon.ui.system.Overview, ankamon.ui.system.Services, ankamon.ui.system.Schedules,
-      ankamon.ui.system.Database, ankamon.ui.system.Config]
+    [ankamon.ui.system.Overview, ankamon.ui.system.Schedules]
       .forEach(Tab => this.__tabs.add(new Tab(this)));
     // Eklentiler (ext/<ad>; Ayarlar'dan taşındı — kullanıcı isteği 2026-11-23): yüklü eklentiler, etkinleştirme ve ayar
     // şemalarının formu (ui.ExtensionsSettings görününce kendini yükler, kendi "Kaydet"i vardır).
@@ -54,11 +53,9 @@ qx.Class.define("ankamon.page.System", {
   members: {
     __tabs: null,
 
-    /** Shell OPEN_PAGE: {tab: "database"} → Veritabanı sekmesini seçer (Genel bakış "Veritabanı" kartı). */
+    /** Shell OPEN_PAGE: {tab: <sekme etiketi>} → o sekmeyi seçer (altyapı sekmeleri Shell.__openPage'de Altyapı'ya yönlenir). */
     openWith(opts) {
-      const Tab = { database: ankamon.ui.system.Database }[opts.tab];
-      const tab = Tab ? this.__tabs.getChildren().find(t => t instanceof Tab)
-        : this.__tabs.getChildren().find(t => t.getLabel() === opts.tab);
+      const tab = this.__tabs.getChildren().find(t => t.getLabel() === opts.tab);
       if (tab) {
         this.__tabs.setSelection([tab]); // sekme görününce kendini yükler (ui.system.Tab "appear")
       }

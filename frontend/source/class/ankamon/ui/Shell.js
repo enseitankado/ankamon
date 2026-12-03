@@ -294,8 +294,10 @@ qx.Class.define("ankamon.ui.Shell", {
         tabs: () => [{ key: "metrics", label: "Sensörler", feature: "metrics" }]
           .concat(ankamon.ext.Extensions.maintenanceTabs().map(t => ({ key: t.key, label: t.label, feature: t.feature }))) },
       // Loglar Sistem'in altında (kullanıcı isteği 2026-11-06); Sistem'e yetkisi olmayanlarda kökte (bkz. __createTree).
-      { id: "logs", label: "Loglar", feature: "logs", parent: "system", collapsed: true, noIcon: true, create: u => new ankamon.page.Logs(u),
-        tabs: () => ankamon.ui.Shell.LOG_KINDS.map(kind => ({ key: kind.mode, label: kind.label })) },
+      // Sekmeleri (Sistem logları / Komut logları) ağaçta alt seçenek DEĞİL (kullanıcı isteği 2026-12-03): yalnız sayfanın sekme
+      // çubuğunda; menüden her açılışta Sistem logları (defaultTab). OPEN_LOGS_MODE yine istenen sekmeyi açar (__openLogsPage).
+      { id: "logs", label: "Loglar", feature: "logs", parent: "system", noIcon: true, create: u => new ankamon.page.Logs(u),
+        defaultTab: "system" },
       // Ağ envanteri: bütün ağların cihazları tek listede (kullanıcı isteği 2026-11-09: ağ başına alt düğüm yok; ağ
       // işlemleri sayfadaki "Ağlar" düğmesinde — bkz. page.Network). Üst menü "Ağ"ın (devices) altında (kullanıcı isteği
       // 2026-11-09); o kullanıcıya kapalıysa kökte.
@@ -307,10 +309,11 @@ qx.Class.define("ankamon.ui.Shell", {
       // değişir (bkz. __makeChildReorderable).
       { id: "network", label: "Varlıklar", feature: "network", parent: "devices", first: true, noIcon: true,
         create: u => new ankamon.page.Network(u) },
-      // Ankamon'un kendi bakımı (servisler, zamanlanmış işler, veritabanı, yapılandırma) — yalnız yönetici.
+      // Ankamon'un kendi bakımı (genel durum, zamanlanmış görevler, eklentiler) — yalnız yönetici.
       // Sistem sayfasının sekmeleri ağaçta da alt seçenek (kullanıcı isteği 2026-11-13); anahtar = sekme etiketi (Base._rememberTab).
+      // Servisler, Veritabanı, Yapılandırma (ve Yazılımlar) Altyapı'ya taşındı (kullanıcı isteği 2026-12-03 — aşağıda "infra").
       { id: "system", label: "Sistem", admin: true, retap: true, create: u => new ankamon.page.System(u),
-        tabs: ["Genel", "Servisler", "Zamanlanmış görevler", "Veritabanı", "Yapılandırma", "Eklentiler"].map(label => ({ key: label, label })) },
+        tabs: ["Genel", "Zamanlanmış görevler", "Eklentiler"].map(label => ({ key: label, label })) },
       // Kullanıcılar ve Ayarlar "Sistem"in altında (kullanıcı isteği).
       // Disk kullanımı ve veri silme (eski açılır pencere — kullanıcı isteği: Sistem altında sayfa).
       // Sistem'in alt seçenekleri simgesiz (kullanıcı isteği 2026-11-10: noIcon).
@@ -322,15 +325,18 @@ qx.Class.define("ankamon.ui.Shell", {
       // Yedekler (kullanıcı isteği 2026-11-12): bütün yedeklemelerin kontrol paneli — plan, son sonuç, Şimdi al, veri
       // depolarının yedek kapsamı (bkz. page.Backups). Dosyaların kendisi Disk kullanımı ▸ Yedekler'de.
       { id: "backups", label: "Yedekler", admin: true, parent: "system", retap: true, noIcon: true, create: u => new ankamon.page.Backups(u) },
-      // Konteynerdeki kritik yazılımlar: sürüm, durum, Ankamon'daki işlevi (yalnız yönetici).
-      // afterTab: ağaçta üst düğümün sekme yaprakları ARASINDA, o sekmenin hemen ardından (kullanıcı isteği 2026-11-26: Sistem ▸
-      // … Veritabanı, Yapılandırma, Yazılımlar, Eklentiler). Kendi sayfası olarak kalır; yol gösterimi ağaçtan türediği için doğru.
-      { id: "software", label: "Yazılımlar", admin: true, parent: "system", afterTab: "Yapılandırma", retap: true, noIcon: true,
-        create: u => new ankamon.page.Software(u) },
-      // Kullanıcılar ▸ Kullanıcılar (yalnız yönetici) + Oturumlar ('logins'): features yöneticide her zaman
+      // Altyapı (kullanıcı isteği 2026-12-03): Servisler, Veritabanı, Yapılandırma, Yazılımlar tek menü seçeneğinde sekmeli
+      // (bkz. page.Infrastructure). Sekmeleri ağaçta alt seçenek DEĞİL, yalnız sayfanın sekme çubuğunda. Eski {page: "software"} ve
+      // {page: "system", tab: Servisler/Veritabanı/Yapılandırma} bağlantıları __openPage'de buraya yönlenir.
+      // afterTab: ağaçta Sistem'in sekme yaprakları ARASINDA, "Zamanlanmış görevler"in hemen ardından (Eklentiler'den önce).
+      { id: "infra", label: "Altyapı", admin: true, parent: "system", afterTab: "Zamanlanmış görevler", retap: true, noIcon: true,
+        create: u => new ankamon.page.Infrastructure(u) },
+      // Kullanıcılar: Hesaplar (yalnız yönetici) + Oturumlar ('logins'): features yöneticide her zaman
       // sağlanır; 'logins' yetkili kullanıcı sayfayı yalnız Oturumlar sekmesiyle görür (bkz. page.Users).
+      // Sekmeleri ağaçta alt seçenek DEĞİL (kullanıcı isteği 2026-12-03): yalnız sayfanın sekme çubuğunda; menüden her
+      // açılışta Hesaplar (defaultTab — sekme yoksa, ör. yalnız 'logins' yetkilide, sayfanın ilk sekmesi kalır).
       { id: "users", label: "Kullanıcılar", features: ["logins"], parent: "system", noIcon: true, create: u => new ankamon.page.Users(u),
-        tabs: [{ key: "users", label: "Hesaplar", admin: true }, { key: "logins", label: "Oturumlar", feature: "logins" }] },
+        defaultTab: "users" },
       // admin/feature yok: herkese açık (kendi tema tercihini herkes değiştirebilir); sayfa içinde
       // sistem ayarları (SSH/Samba/keşif) yalnız admin'e gösterilir — bkz. page.Settings. Sistem
       // yalnız yöneticiye açık olduğundan diğer kullanıcılarda kökte görünür (bkz. __createTree).
@@ -683,7 +689,7 @@ qx.Class.define("ankamon.ui.Shell", {
       // tab.group: aynı gruptaki sekmeler o adlı bir ara düğümün altında (ör. Ligler ▸ Teneffüsler ▸ Kullanıcılar); ara
       // düğüme tıklamak ilk sekmesini açar (selfLeaf gibi vurgu ona geçer).
       const groups = {};
-      // afterTab: alt sayfa düğümü bu sayfanın o sekme yaprağının hemen ardında (ör. Sistem ▸ Yapılandırma, Yazılımlar,
+      // afterTab: alt sayfa düğümü bu sayfanın o sekme yaprağının hemen ardında (ör. Sistem ▸ Zamanlanmış görevler, Altyapı,
       // Eklentiler — kullanıcı isteği 2026-11-26). Sekme kullanıcıya kapalıysa alt sayfa olağan yerinde (sonda) kalır.
       const afterTab = children.filter(child => child.afterTab && !child.first && tabs.some(({ tab }) => tab.key === child.afterTab));
       tabs.concat(inlineTabs).forEach(({ page: owner, tab }) => {
@@ -1152,6 +1158,13 @@ qx.Class.define("ankamon.ui.Shell", {
       if (data.page === "diagnose" && (!data.tab || data.tab === "diagnose" || data.tab === "help")) {
         data = { ...data, page: "anomalies", tab: data.tab === "help" ? "help" : "reports" }; // sorun tespiti Sağlık'ta
       }
+      // Altyapı (2026-12-03): eski Yazılımlar sayfası ve Sistem'in Servisler/Veritabanı/Yapılandırma sekmeleri (saklı son
+      // sayfa, Genel bakış kartları, eklentiler).
+      if (data.page === "software") {
+        data = { ...data, page: "infra", tab: "software" };
+      } else if (data.page === "system" && ["Servisler", "Veritabanı", "Yapılandırma", "database"].includes(data.tab)) {
+        data = { ...data, page: "infra" };
+      }
       const page = ankamon.ui.Shell.PAGES.find(p => p.id === data.page);
       if (!page || !this.__allowed(page)) {
         return;
@@ -1273,6 +1286,10 @@ qx.Class.define("ankamon.ui.Shell", {
           leaf = item;
         }
       });
+      if (!leaf) {
+        // Loglar'ın sekmeleri ağaçta yaprak değil (2026-12-03): vurgu sayfanın kendi düğümüne.
+        leaf = this.__tree.getRoot().getItems(true).find(item => item.getUserData("page") === page && !item.getUserData("tab")) || null;
+      }
       if (leaf) {
         // Yalnız ağaçtaki vurguyu taşır; sayfanın kendi modu/süzgeci çağıran tarafından kurulur
         // (changeSelection'ın kendi setMode'u ayrıca bir yenileme daha başlatmasın).

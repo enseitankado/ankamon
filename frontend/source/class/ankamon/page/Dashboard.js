@@ -689,7 +689,7 @@ qx.Class.define("ankamon.page.Dashboard", {
         case "errors": return logs("Hata düzeyindeki sistem logları", send(Shell.OPEN_LOGS, { deviceId: null, severity: "3" }));
         case "metrics": return disk("Disk kullanımı — Sensör verileri", "metrics") || page("Sensörler", { page: "metrics" }, "metrics");
         case "queue": return disk("Disk kullanımı — Log kuyruğu", "queue");
-        case "db": return page("Sistem — Veritabanı", { page: "system", tab: "database" }, true);
+        case "db": return page("Altyapı — Veritabanı", { page: "infra", tab: "database" }, true);
         case "backups": return disk("Disk kullanımı — Yedekler", "backups");
         case "disk": return disk("Disk kullanımı — Özet", "summary");
         default: return null;

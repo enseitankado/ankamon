@@ -26,7 +26,7 @@
  */
 
 /**
- * Sistem → Yapılandırma (/api/system/config): .env'den gelen ayarlar (gruplu, açıklamalı; parolalar
+ * Sistem ▸ Altyapı ▸ Yapılandırma (/api/system/config): .env'den gelen ayarlar (gruplu, açıklamalı; parolalar
  * yalnız "tanımlı/tanımsız") ve veritabanında gerçekten etkin saklama/sıkıştırma politikaları.
  * Salt-okunurdur: ayarlar .env'de değiştirilip konteyner yeniden başlatılınca uygulanır.
  */
