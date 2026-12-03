@@ -263,41 +263,67 @@ configure_docker_store() {
 }
 configure_docker_store
 
-# ------------------------------------------------------------------ mDNS (<ad>.local)
-# İstemciler sunucuya çoğunlukla https://<ad>.local ile ulaşır. Avahi varsayılan olarak adı TÜM
-# arayüzlerden duyurur: Docker'ın sanal bağlantılarının (veth*, docker0, br-*) LAN'dan ulaşılamayan
-# IPv6 adresleri de yayınlanır, tarayıcı IPv6'yı tercih edip o adreste takılıp kalır (sayfa "dönüp
-# durur", sunucuya hiç istek gelmez). Ayrıca nginx yalnız IPv4'te dinler. Bu yüzden: ad yalnız
-# fiziksel ağ kartlarından (sysfs'te "device" bağı olanlar) ve yalnız IPv4 adresiyle duyurulur.
+# ------------------------------------------------------------------ Ad çözümü: mDNS (<ad>.local) ve LLMNR (<ad>)
+# İstemciler sunucuya çoğunlukla https://<ad>.local ile ulaşır: Linux/macOS mDNS (Avahi, UDP 5353), Windows mDNS'in yanında
+# LLMNR (UDP/TCP 5355; konteynerdeki llmnrd yanıtlar) ile sorar. İkisi de IPv4'te ve IPv6'da çalışır (kullanıcı isteği
+# 2026-12-03): bazı ağlarda anahtar IPv4 mDNS yayınını (224.0.0.251) süzerken IPv6'yı (ff02::fb) geçiriyor (ölçüm 2026-12-01).
+# Avahi varsayılan olarak adı TÜM arayüzlerden duyurur: Docker'ın sanal bağlantılarının (veth*, docker0, br-*) LAN'dan
+# ulaşılamayan IPv6 adresleri de yayınlanır, tarayıcı o adreste takılıp kalırdı. Bu yüzden ad yalnız fiziksel ağ
+# kartlarından (sysfs'te "device" bağı olanlar) duyurulur. Sunucuda IPv6 varsa (nginx [::]'de de dinler) A ve AAAA kayıtları
+# iki taşıma üzerinden de yayımlanır: IPv6 mDNS ile soran istemci IPv4 adresini de öğrenir. IPv6 yoksa yalnız IPv4.
 # Avahi yoksa hiçbir şey yapılmaz; ayar zaten doğruysa dosyaya dokunulmaz.
-configure_avahi() {
-    local conf=/etc/avahi/avahi-daemon.conf ifaces="" d
-    [ -f "$conf" ] || return 0
+host_has_ipv6() {
+    local d
+    [ -e /proc/net/if_inet6 ] || return 1
     for d in /sys/class/net/*; do
-        [ -e "$d/device" ] && ifaces="$ifaces${ifaces:+,}${d##*/}"
+        [ -e "$d/device" ] && ip -6 -o addr show dev "${d##*/}" 2>/dev/null | grep -q inet6 && return 0
     done
+    return 1
+}
+physical_ifaces() {
+    local d
+    for d in /sys/class/net/*; do [ -e "$d/device" ] && printf '%s\n' "${d##*/}"; done
+}
+configure_avahi() {
+    local conf=/etc/avahi/avahi-daemon.conf ifaces v6=no
+    [ -f "$conf" ] || return 0
+    ifaces=$(physical_ifaces | paste -sd, -)
     [ -n "$ifaces" ] || { warn "Fiziksel ağ kartı bulunamadı; Avahi ayarına dokunulmadı."; return 0; }
+    host_has_ipv6 && v6=yes
 
-    local want="allow-interfaces=$ifaces
-use-ipv6=no
-publish-aaaa-on-ipv4=no"
+    # anahtar=değer bölüm — publish-* anahtarları [publish], ötekiler [server] bölümündedir.
+    local want="allow-interfaces=$ifaces server
+use-ipv4=yes server
+use-ipv6=$v6 server
+publish-addresses=yes publish
+publish-aaaa-on-ipv4=$v6 publish
+publish-a-on-ipv6=$v6 publish"
     local have_now
-    have_now=$(grep -E '^(allow-interfaces|use-ipv6|publish-aaaa-on-ipv4)=' "$conf" | sort)
-    [ "$have_now" = "$(printf '%s\n' "$want" | sort)" ] && return 0
-
-    say "Avahi (mDNS): $(hostname).local yalnız fiziksel kartlardan ($ifaces) ve IPv4 ile duyurulacak…"
-    as_root cp -n "$conf" "$conf.bak-ankamon"
-    local key
-    for key in allow-interfaces use-ipv6 publish-aaaa-on-ipv4; do
-        local line
-        line=$(printf '%s\n' "$want" | grep "^$key=")
-        if grep -qE "^#?$key=" "$conf"; then
-            as_root sed -i "s|^#\?$key=.*|$line|" "$conf"
+    have_now=$(grep -E '^(allow-interfaces|use-ipv4|use-ipv6|publish-addresses|publish-aaaa-on-ipv4|publish-a-on-ipv6)=' "$conf" | sort)
+    if [ "$have_now" != "$(printf '%s\n' "$want" | cut -d' ' -f1 | sort)" ]; then
+        if [ "$v6" = yes ]; then
+            say "Avahi (mDNS): $(hostname).local fiziksel kartlardan ($ifaces), IPv4 ve IPv6 ile duyurulacak…"
         else
-            as_root sed -i "/^\[server\]/a $line" "$conf"
+            say "Avahi (mDNS): $(hostname).local fiziksel kartlardan ($ifaces) IPv4 ile duyurulacak (sunucuda IPv6 yok)…"
         fi
-    done
-    as_root systemctl restart avahi-daemon 2>/dev/null || warn "avahi-daemon yeniden başlatılamadı."
+        as_root cp -n "$conf" "$conf.bak-ankamon"
+        local line section key
+        while read -r line section; do
+            key=${line%%=*}
+            if grep -qE "^#? *$key=" "$conf"; then
+                as_root sed -i "s|^#\? *$key=.*|$line|" "$conf"
+            elif grep -q "^\[$section\]" "$conf"; then
+                as_root sed -i "/^\[$section\]/a $line" "$conf"
+            else
+                printf '\n[%s]\n%s\n' "$section" "$line" | as_root tee -a "$conf" >/dev/null
+            fi
+        done <<< "$want"
+        as_root systemctl restart avahi-daemon 2>/dev/null || warn "avahi-daemon yeniden başlatılamadı."
+    fi
+    # Kurulu ama kapalı/devre dışı Avahi ad duyurmaz.
+    as_root systemctl is-active --quiet avahi-daemon 2>/dev/null \
+        || as_root systemctl enable --now avahi-daemon >/dev/null 2>&1 \
+        || warn "avahi-daemon başlatılamadı (bkz. journalctl -u avahi-daemon); <ad>.local çözülmeyebilir."
 }
 # Avahi yoksa <ad>.local hiç duyurulmaz: kurulur (kullanıcı isteği 2026-12-01). 5353'ü başka bir servis dinliyorsa ya da
 # paket yöneticisi apt değilse dokunulmaz; kurulum başarısız olsa da devam edilir (sunucuya IP adresiyle ulaşılır).
@@ -313,6 +339,35 @@ install_avahi() {
 }
 install_avahi || true
 configure_avahi || warn "Avahi ayarlanamadı; istemciler sunucuya IP adresiyle bağlanabilir."
+
+# Sunucuda güvenlik duvarı (ufw ya da firewalld) etkinse ad çözümü sorguları içeri alınır: mDNS 5353/udp, LLMNR 5355/udp ve
+# 5355/tcp (IPv4 ve IPv6; iki araç da kuralı iki aileye birden uygular). Etkin duvar yoksa ya da kural varsa dokunulmaz.
+configure_name_firewall() {
+    if have ufw && as_root ufw status 2>/dev/null | grep -q '^Status: active'; then
+        local rule rules
+        rules=$(as_root ufw status 2>/dev/null)
+        for rule in 5353/udp 5355/udp 5355/tcp; do
+            printf '%s\n' "$rules" | grep -q "^$rule .*ALLOW" && continue
+            say "Güvenlik duvarı (ufw): ad çözümü için $rule açılıyor…"
+            as_root ufw allow "$rule" comment 'ankamon: ad cozumu (mDNS/LLMNR)' >/dev/null 2>&1 \
+                || as_root ufw allow "$rule" >/dev/null 2>&1 || warn "ufw kuralı eklenemedi: $rule"
+        done
+    fi
+    if have firewall-cmd && as_root firewall-cmd --state >/dev/null 2>&1; then
+        local changed= port
+        as_root firewall-cmd --permanent --query-service=mdns >/dev/null 2>&1 \
+            || { as_root firewall-cmd --permanent --add-service=mdns >/dev/null && changed=1; }
+        for port in 5355/udp 5355/tcp; do
+            as_root firewall-cmd --permanent --query-port="$port" >/dev/null 2>&1 \
+                || { as_root firewall-cmd --permanent --add-port="$port" >/dev/null && changed=1; }
+        done
+        if [ -n "$changed" ]; then
+            say "Güvenlik duvarı (firewalld): ad çözümü için mDNS ve 5355 (LLMNR) açıldı."
+            as_root firewall-cmd --reload >/dev/null 2>&1 || warn "firewalld yeniden yüklenemedi."
+        fi
+    fi
+}
+configure_name_firewall || warn "Güvenlik duvarında ad çözümü portları açılamadı; istemciler sunucuya IP adresiyle bağlanabilir."
 
 # ------------------------------------------------------------------ Ağlar arası yalıtım
 # Sunucu tahta ağına ve idari ağa ayrı kartlarla bağlı olabilir; bu ağlar switch'te yalıtılmıştır ve
@@ -663,6 +718,39 @@ fi
 # Yeniden derlemelerden kalan adsız (dangling) imaj katmanları disk doldurmasın.
 "${DOCKER[@]}" image prune -f >/dev/null 2>&1 || true
 
+# Ad çözümü denetimi: sunucu kendi adını her fiziksel kartta mDNS (<ad>.local) ve LLMNR (<ad>) ile, IPv4 ve IPv6 üzerinden
+# sorar (docker/rootfs/services/ankamon-ad-cozumu-denetimi.py). Yanıt gelmeyen yol için neden aranacağı yazılır. Bu denetim
+# sunucunun yanıt verdiğini kanıtlar; anahtarın çok noktaya yayını süzmesi gibi ağ sorunlarını göremez (README ▸ Sunucuyu
+# adıyla bulma). llmnrd ve Avahi yeni açılmış olabilir: yanıtsız yol varsa iki kez daha denenir.
+NAME_STATUS=
+check_name_resolution() {
+    local ifaces out n v6=1 paths="mdns4 llmnr4"
+    ifaces=$(physical_ifaces | tr '\n' ' ')
+    [ -n "$ifaces" ] || return 0
+    if host_has_ipv6; then paths="$paths mdns6 llmnr6"; else v6=; fi
+    for n in 1 2 3; do
+        # shellcheck disable=SC2086 # kart listesi bilerek bölünür
+        out=$(compose exec -T ankamon python3 /opt/ankamon/services/ankamon-ad-cozumu-denetimi.py "$(hostname)" $ifaces 2>/dev/null) || out=
+        [ -n "$out" ] || break
+        printf '%s\n' "$out" | grep -E "^($(echo $paths | tr ' ' '|')) yok" -q || break
+        [ "$n" = 3 ] || sleep 10
+    done
+    [ -n "$out" ] || { NAME_STATUS="denetlenemedi"; return 0; }
+    mark() {
+        if printf '%s\n' "$out" | grep -q "^$1 ok"; then echo "✓"
+        elif [ -z "$v6" ] && [ "${1: -1}" = 6 ]; then echo "— (sunucuda IPv6 yok)"
+        else echo "✗"; fi
+    }
+    NAME_STATUS="mDNS ($(hostname).local) IPv4 $(mark mdns4), IPv6 $(mark mdns6) · LLMNR ($(hostname), Windows) IPv4 $(mark llmnr4), IPv6 $(mark llmnr6)"
+    if printf '%s\n' "$out" | grep -qE "^mdns4 yok" || { [ -n "$v6" ] && printf '%s\n' "$out" | grep -qE "^mdns6 yok"; }; then
+        warn "mDNS yanıtı yok: Avahi çalışıyor mu (systemctl status avahi-daemon), 5353/udp'yi başka servis mi tutuyor (ss -ulpn 'sport = :5353')?"
+    fi
+    if printf '%s\n' "$out" | grep -qE "^llmnr4 yok" || { [ -n "$v6" ] && printf '%s\n' "$out" | grep -qE "^llmnr6 yok"; }; then
+        warn "LLMNR yanıtı yok: cd $INSTALL_DIR && docker compose logs ankamon | grep llmnr; 5355'i tutan servis: ss -ulpn 'sport = :5355'"
+    fi
+}
+check_name_resolution || true
+
 ADDRESS=$( (hostname -I 2>/dev/null || ip -4 -o route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p') | awk '{print $1}' || true)
 URL="http://${ADDRESS:-localhost}$([ "$HTTP_PORT" = 80 ] || echo ":$HTTP_PORT")"
 CA_URL="$URL/ankamon-ca.crt"
@@ -671,6 +759,7 @@ echo
 if [ "$MODE" = update ]; then
     say "Güncelleme tamam: $(git_ log -1 --format='%h %s (%cd)' --date=short HEAD)"
     echo "    Arayüz        : $URL"
+    [ -z "$NAME_STATUS" ] || echo "    Ad çözümü     : $NAME_STATUS"
     echo "    Önceki yedek  : $INSTALL_DIR/data/backups/pre-update-*"
     exit 0
 fi
@@ -686,10 +775,8 @@ if [ -n "$NEW_ADMIN_PASSWORD" ]; then
 else
     echo "    Parola        : ilk kurulumda belirlenen (ilk değer: $INSTALL_DIR/.env → ANKAMON_ADMIN_PASSWORD)"
 fi
+[ -z "$NAME_STATUS" ] || echo "    Ad çözümü     : $NAME_STATUS"
 echo "    Ad çözülmezse : sunucunun IP adresini DHCP'de sabitleyin; adımlar README ▸ Sunucuyu adıyla bulma"
-if have ufw && as_root ufw status 2>/dev/null | grep -q '^Status: active'; then
-    warn "Güvenlik duvarı (ufw) açık: adla bulunmak için izin verin — sudo ufw allow 5353/udp; sudo ufw allow 5355/udp"
-fi
 # Sunucu birden çok ağa bağlıysa (tahta + idari) her kartın adresi; tahtalar kendi ağındakini kullanır.
 ADDRESSES=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | grep -v -E '^172\.(1[6-9]|2[0-9]|3[01])\.' | paste -sd ' ' - || true)
 echo "    Log sunucusu  : ${ADDRESSES:-${ADDRESS:-bu sunucu}} — port $SYSLOG_PORT (TCP/UDP); TiHA'nın \"Merkezi log sunucusu\" adımına tahtaların ağındaki adresi yazın"

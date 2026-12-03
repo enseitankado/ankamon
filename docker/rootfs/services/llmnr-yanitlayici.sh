@@ -28,8 +28,10 @@
 # Windows adı mDNS'in yanında LLMNR ile de (UDP 5355, 224.0.0.252) sorar; yalnız Avahi yanıtladığında, mDNS'in IPv4
 # yayınını (224.0.0.251) süzen anahtarların arkasında ad çözülmüyordu (kullanıcı isteği 2026-12-01).
 #
-# Her ağ kartı için ayrı süreç çalışır: yanıt yalnız sorunun geldiği kartın IPv4 adresidir (nginx yalnız IPv4 dinler).
-# Kart takılıp çıkarılınca (ya da süreç düşünce) 30 sn içinde eşitlenir; ad değişimini llmnrd kendisi izler.
+# Her ağ kartı için ayrı süreç çalışır: yanıt yalnız sorunun geldiği kartın adresleridir. Kartta IPv6 adresi varsa
+# llmnrd -6 ile başlar: IPv6 üzerinden (ff02::1:3) sorulan ad da yanıtlanır, AAAA kaydı verilir (nginx [::]'de de dinler;
+# kullanıcı isteği 2026-12-03). Kart takılıp çıkarılınca, IPv6 adresi gelip gidince ya da süreç düşünce 30 sn içinde
+# eşitlenir; ad değişimini llmnrd kendisi izler.
 # 5355'i host'ta başka bir servis (ör. systemd-resolved) tutuyorsa dokunulmaz: yanıtı o servis verir.
 set -u
 
@@ -48,15 +50,23 @@ llmnr_kartlari() {
     for d in /sys/class/net/*; do
         n=${d##*/}
         case "$n" in lo|docker*|br-*|veth*|virbr*|tun*|tap*) continue ;; esac
-        ip -4 -o addr show dev "$n" 2>/dev/null | grep -q inet && echo "$n"
+        ip -o addr show dev "$n" 2>/dev/null | grep -Eq ' inet6? ' && echo "$n"
     done
+}
+
+# Kartta IPv6 var mı (çekirdek IPv6'sız açıldıysa /proc/net/if_inet6 yoktur)? "6" ya da "4" yazar.
+llmnr_kip() {
+    if [ -e /proc/net/if_inet6 ] && ip -6 -o addr show dev "$1" 2>/dev/null | grep -q inet6; then echo 6; else echo 4; fi
 }
 
 # Port başkasında mı? Yalnız bizim süreçlerimiz yokken anlamlıdır.
 llmnr_port_dolu() { ss -Hlun 2>/dev/null | grep -Eq ':5355[[:space:]]'; }
 
 llmnr_dur() {
-    for f in "$RUN"/*; do [ -f "$f" ] && kill "$(cat "$f")" 2>/dev/null; done
+    for f in "$RUN"/*; do
+        case "$f" in *.kip) continue ;; esac
+        [ -f "$f" ] && kill "$(cat "$f")" 2>/dev/null
+    done
     exit 0
 }
 trap llmnr_dur TERM INT
@@ -70,7 +80,8 @@ while :; do
     calisan=""
     for f in "$RUN"/*; do
         [ -f "$f" ] || continue
-        if kill -0 "$(cat "$f")" 2>/dev/null; then calisan=1; else rm -f "$f"; fi
+        case "$f" in *.kip) continue ;; esac
+        if kill -0 "$(cat "$f")" 2>/dev/null; then calisan=1; else rm -f "$f" "$f.kip"; fi
     done
     if [ -z "$calisan" ] && llmnr_port_dolu; then
         [ -n "$bildirildi" ] || say "5355 portu sunucudaki başka bir serviste; LLMNR yanıtını o servis verir."
@@ -80,12 +91,19 @@ while :; do
         kartlar=$(llmnr_kartlari)
         for f in "$RUN"/*; do
             [ -f "$f" ] || continue
-            echo "$kartlar" | grep -qxF "${f##*/}" || { kill "$(cat "$f")" 2>/dev/null; rm -f "$f"; }
+            case "$f" in *.kip) continue ;; esac
+            n=${f##*/}
+            # Kart gitti ya da IPv6 durumu değişti: süreç kapatılır, aşağıda doğru kiple yeniden açılır.
+            if ! echo "$kartlar" | grep -qxF "$n" || [ "$(cat "$f.kip" 2>/dev/null)" != "$(llmnr_kip "$n")" ]; then
+                kill "$(cat "$f")" 2>/dev/null; rm -f "$f" "$f.kip"
+            fi
         done
         for n in $kartlar; do
             [ -f "$RUN/$n" ] && continue
-            $ONEK "$BIN" -i "$n" &
+            kip=$(llmnr_kip "$n")
+            if [ "$kip" = 6 ]; then $ONEK "$BIN" -i "$n" -6 & else $ONEK "$BIN" -i "$n" & fi
             echo $! > "$RUN/$n"
+            echo "$kip" > "$RUN/$n.kip"
         done
     fi
     sleep 30 &

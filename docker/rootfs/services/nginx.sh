@@ -34,4 +34,9 @@ if [ "$DEVPROXY_PORT" != 0 ]; then
     fi
 fi
 
+# Çekirdek IPv6'sız açıldıysa (ipv6.disable=1) [::] adresine bağlanılamaz, nginx hiç açılmazdı: IPv6 satırları silinir.
+if [ ! -e /proc/net/if_inet6 ]; then
+    sed -i '/#ipv6/d' "$CONF"
+    [ ! -f /etc/nginx/http.d/devproxy.conf ] || sed -i '/#ipv6/d' /etc/nginx/http.d/devproxy.conf
+fi
 exec nginx -g 'daemon off;'

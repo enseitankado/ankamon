@@ -58,16 +58,23 @@ Kurulum, ağdaki bilgisayarların sunucuyu adıyla bulması için şunları kend
 
 | Yol | Kim kullanır | Nerede |
 |---|---|---|
-| mDNS (UDP 5353) | Pardus/Linux, macOS, Windows | Host'ta Avahi (`install.sh` yoksa kurar; yalnız fiziksel kartlardan ve IPv4 ile duyurur) |
-| LLMNR (UDP 5355) | Windows | Konteynerde `llmnrd` (`docker/rootfs/services/llmnr-yanitlayici.sh`) |
+| mDNS (UDP 5353), IPv4 + IPv6 | Pardus/Linux, macOS, Windows | Host'ta Avahi (`install.sh` yoksa kurar, kapalıysa açar; yalnız fiziksel kartlardan duyurur, sunucuda IPv6 varsa A ve AAAA kayıtlarını iki taşıma üzerinden de yayımlar) |
+| LLMNR (UDP/TCP 5355), IPv4 + IPv6 | Windows | Konteynerde `llmnrd` (`docker/rootfs/services/llmnr-yanitlayici.sh`; kartta IPv6 varsa `-6` ile) |
 
-Kurulumdan sonra, sunucudan **farklı bir anahtara bağlı** bir bilgisayarda sınayın: Windows'ta `ping -4 <ad>.local`,
-Linux'ta `getent hosts <ad>.local`. Ad çözülmüyorsa sırayla:
+Arayüz (nginx) IPv4 ve IPv6'da dinler: istemci adı AAAA kaydına çözüp IPv6'yı seçse de bağlanır. Sunucuda güvenlik
+duvarı (ufw ya da firewalld) etkinse kurulum 5353/udp, 5355/udp ve 5355/tcp'yi açar. Kurulumun sonunda sunucu kendi adını
+dört yoldan sorar ve sonucu yazar (`Ad çözümü : mDNS … IPv4 ✓, IPv6 ✓ · LLMNR … IPv4 ✓, IPv6 ✓`); yanıtsız yol için nereye
+bakılacağını uyarı olarak verir. Bu denetim sunucunun yanıt verdiğini gösterir, ağın sorguyu taşıyıp taşımadığını değil.
+
+Kurulumdan sonra, sunucudan **farklı bir anahtara bağlı** bir bilgisayarda sınayın: Windows'ta `ping -4 <ad>.local` ve
+`ping -6 <ad>.local`, Linux'ta `getent ahosts <ad>.local`. Ad çözülmüyorsa sırayla:
 
 1. **Ağ:** iki yol da yönlendirici (VLAN/alt ağ) geçmez. Başka ağdaki istemci IP ya da DNS kaydı kullanmalı.
-2. **Güvenlik duvarı:** sunucuda UDP 5353 ve 5355 açık olmalı (ufw açıksa kurulum uyarır, kuralı eklemez).
+2. **Güvenlik duvarı:** ufw/firewalld dışında bir duvar (ör. elle yazılmış nftables kuralları) varsa UDP 5353, UDP/TCP 5355
+   elle açılmalı.
 3. **Anahtarda multicast süzme:** SSH/ping çalışıyor, sunucuyla aynı anahtardaki cihazlar adı çözüyor, başka anahtardakiler
-   çözemiyorsa anahtarlarda IGMP snooping'i denetleyin: kapatın ya da 224.0.0.0/24'ü bütün portlara yayın.
+   çözemiyorsa anahtarlarda IGMP/MLD snooping'i denetleyin: kapatın ya da 224.0.0.0/24 ile ff02::/16'yı bütün portlara
+   yayın. Bazı anahtarlar yalnız IPv4 yayınını süzer; o ağda istemci adı IPv6 mDNS ile yine çözebilir.
 4. **Anahtara erişilemiyorsa:** sunucunun IP'sini DHCP'de sabitleyin ve istemcinin hosts dosyasına `<IP> <ad>.local` ekleyin.
    Linux tahtalarda hosts dosyası mDNS'ten önce okunur; log gönderimi (`<ad>.local:514`) de böylece düzelir.
 
