@@ -339,6 +339,20 @@ final class JobsApi
                 throw ApiError::badRequest(implode(', ', $blocked) . ' hesabı silinemez (cihaz yönetimi için korunur).');
             }
         }
+        if (in_array($action['id'], ['user-settings-reset', 'user-settings-restore'], true)) {
+            // Kullanıcı ayarlarını sıfırla / geri al: korunan hesaplara aynı barikat (cihazdaki run.sh de reddeder);
+            // "Bütün kullanıcılar" seçilmediyse en az bir kullanıcı adı gerekir.
+            $names = preg_split('/[\s,]+/', strtolower((string) ($values['KULLANICILAR'] ?? '')), -1, PREG_SPLIT_NO_EMPTY);
+            if (($values['HEDEF'] ?? 'liste') !== 'hepsi') {
+                if (!$names) {
+                    throw ApiError::badRequest('Kullanıcı adı yazın ya da «Oturum açabilen bütün kullanıcılar»ı seçin.');
+                }
+                $blocked = array_values(array_intersect($names, self::UNDELETABLE_USERS));
+                if ($blocked) {
+                    throw ApiError::badRequest(implode(', ', $blocked) . ' hesabının ayarlarına dokunulmaz (cihaz yönetimi için korunur).');
+                }
+            }
+        }
         // Eklentinin bu işleme bağladığı ek doğrulama (ör. TiHA adımı şemada var mı, ayarlar) — bkz. Actions::addJobCheck.
         [$values, $title] = Actions::checkJob($action, $values, $user);
         if ($action['id'] === 'sound-control') {

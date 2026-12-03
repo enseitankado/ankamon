@@ -1,0 +1,31 @@
+{
+  "title": "Kullanıcı ayarlarını geri al",
+  "description": "«Kullanıcı ayarlarını varsayılana sıfırla» işleminin kullanıcının ev dizininde (~/.ankamon-geri-al/) bıraktığı arşivi geri yükler. Arşiv adı boşsa en son, henüz geri yüklenmemiş arşiv kullanılır. Geri yüklemeden önce o anki ayarlar yeni bir arşive alınır: bu işlemi yeniden (arşiv adı boş) çalıştırmak son geri almayı geri alır. «Yalnız arşivleri listele» hiçbir şeyi değiştirmeden arşivleri gösterir. Oturumu açık kullanıcı öntanımlı olarak atlanır. root, etapadmin ve sistem hesaplarına dokunulmaz. Yalnız Linux.",
+  "category": "Kullanıcılar",
+  "feature": "devices.users",
+  "confirm": true,
+  "timeout": 900,
+  "params": [
+    {"key": "KULLANICILAR", "label": "Kullanıcı adları (boşluk ya da virgülle)", "type": "text", "default": "",
+     "pattern": "^[a-z_][a-z0-9_.-]{0,31}([ ,]+[a-z_][a-z0-9_.-]{0,31})*[ ,]*$",
+     "pattern_error": "kullanıcı adları küçük harf, rakam, _ . - içerebilir; boşluk ya da virgülle ayrılır"},
+    {"key": "HEDEF", "label": "Hesaplar", "type": "select", "default": "liste",
+     "options": [
+       {"value": "liste", "label": "Yalnız yazılan kullanıcılar"},
+       {"value": "hepsi", "label": "Oturum açabilen bütün kullanıcılar (yazılanlar yok sayılır)"}
+     ]},
+    {"key": "ISLEM", "label": "İşlem", "type": "select", "default": "geri-yukle",
+     "options": [
+       {"value": "geri-yukle", "label": "Geri yükle"},
+       {"value": "listele", "label": "Yalnız arşivleri listele (değişiklik yapma)"}
+     ]},
+    {"key": "ARSIV", "label": "Arşiv adı (boşsa en son arşiv)", "type": "text", "default": "",
+     "pattern": "^[0-9]{8}-[0-9]{6}-[a-z0-9-]{1,40}$",
+     "pattern_error": "arşiv adı «20261203-154012-sifirlama» biçiminde olmalı («Yalnız arşivleri listele» ile görülür)"},
+    {"key": "OTURUM", "label": "Açık oturum", "type": "select", "default": "atla",
+     "options": [
+       {"value": "atla", "label": "Oturumu açık kullanıcıyı atla (önce oturumu kapatın)"},
+       {"value": "kapat", "label": "Açık oturumu kapatıp geri al (kaydedilmemiş işler kaybolur)"}
+     ]}
+  ]
+}
