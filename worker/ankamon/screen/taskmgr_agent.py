@@ -32,18 +32,22 @@ basar, stdin'den satır başına bir JSON komut okur; stdin kapanınca (SSH/WebS
   {"t":"static", ...}  bir kez: işlemci/bellek/disk/ağ/GPU donanım bilgisi
   {"t":"snap", ...}    her `interval` sn: süreçler, CPU/bellek/disk/ağ/GPU ölçümleri, pencereler, oturumlar
   {"t":"services"|"startup", "items":[...]}  istenen sekme açıkken (bkz. "want") seyrek
+  {"t":"network", "conns":[...], ...}  Ağ sekmesi açıkken (want: "network"; "rdns" ile uzak adlar) her `interval` sn
   {"t":"res","id":n,"ok":bool,"msg":"...", ...}  komut yanıtı
 Komutlar (op): kill, killtree, renice, affinity, getaffinity, efficiency, svc, startup, logout, lock, run,
-props, interval, want.
+props, netclose, interval, want.
 """
 
 import glob
+import ipaddress
 import json
 import os
 import pwd
 import re
 import select
 import shlex
+import socket
+import struct
 import subprocess
 import sys
 import time
@@ -237,6 +241,7 @@ class Sampler:
         self.prev = None
         self.cmd_cache = {}
         self.tcp_prev = {}
+        self.sock_bytes = {}
         self.win = {}
         self.win_at = 0
         self.sess = None
@@ -259,19 +264,30 @@ class Sampler:
         return round(100.0 * (total - idle) / total, 1), total
 
     def _tcp(self):
-        """Süreç başına TCP aktarımı (bayt): ss -tinp — soket başına bytes_sent/received toplamı."""
-        rc, out, _ = run(["ss", "-tinpH"], timeout=5)
+        """Süreç başına TCP aktarımı (bayt): ss -tinp — soket başına bytes_sent/received toplamı.
+
+        -e ile satırda soketin inode'u da gelir ("ino:N"): aynı çıktıdan soket başına (gönderilen, alınan) bayt
+        self.sock_bytes'a yazılır — Ağ sekmesinin bağlantı satırları (bkz. NetScan) ek komut çalıştırmadan okur."""
+        rc, out, _ = run(["ss", "-tinpHe"], timeout=5)
         per = {}
+        socks = {}
         pids = []
+        ino = None
         for line in out.splitlines():
             if not line.startswith((" ", "\t")):
                 pids = [int(x) for x in re.findall(r"pid=(\d+)", line)]
+                m = re.search(r"\bino:(\d+)", line)
+                ino = int(m.group(1)) if m else None
                 continue
             sent = re.search(r"bytes_sent:(\d+)", line) or re.search(r"bytes_acked:(\d+)", line)
             recv = re.search(r"bytes_received:(\d+)", line)
-            total = (int(sent.group(1)) if sent else 0) + (int(recv.group(1)) if recv else 0)
+            sent = int(sent.group(1)) if sent else 0
+            recv = int(recv.group(1)) if recv else 0
+            if ino:
+                socks[ino] = (sent, recv)
             for pid in set(pids):
-                per[pid] = per.get(pid, 0) + total
+                per[pid] = per.get(pid, 0) + sent + recv
+        self.sock_bytes = socks
         return per
 
     def _windows(self):
@@ -515,6 +531,239 @@ def sessions():
     return items
 
 
+# ---------------------------------------------------------------- ağ bağlantıları (Ağ sekmesi)
+# Process Hacker'ın "Network" sekmesi gibi: her soket bir satır, sahibi olan süreçle. Yalnız Ağ sekmesi açıkken
+# (want: "network") her `interval` sn hesaplanır; başka sekmede hiçbir maliyeti yoktur. Kaynak /proc/net/* (komut
+# çalıştırılmaz); soket inode → PID eşlemesi /proc/<pid>/fd bağlarından, önbellekli: tam tarama yalnız tanınmayan
+# bir soket görülünce, eşlenen süreç ölünce ya da NET_RESCAN sn'de bir yapılır. TCP bayt sayaçları zaten her turda
+# çalışan ss -tinpHe çıktısından gelir (Sampler.sock_bytes).
+NET_TABLES = (("tcp", "/proc/net/tcp", False), ("tcp6", "/proc/net/tcp6", True),
+              ("udp", "/proc/net/udp", False), ("udp6", "/proc/net/udp6", True))
+NET_TCP_STATE = {1: "ESTABLISHED", 2: "SYN_SENT", 3: "SYN_RECV", 4: "FIN_WAIT1", 5: "FIN_WAIT2", 6: "TIME_WAIT",
+                 7: "CLOSE", 8: "CLOSE_WAIT", 9: "LAST_ACK", 10: "LISTEN", 11: "CLOSING", 12: "NEW_SYN_RECV"}
+NET_RESCAN = 15
+NET_WILDCARD = ("0.0.0.0", "::")
+
+
+def _net_unmap(ip):
+    """IPv4 eşlemeli IPv6 (::ffff:10.0.0.5) → 10.0.0.5 (karşılaştırma ve ad çözümü için)."""
+    return ip[7:] if ip.startswith("::ffff:") and "." in ip else ip
+
+
+def _net_ssh_self():
+    """Ajanın kendi SSH bağlantısı (Ankamon → cihaz): (yerel ip, yerel port, uzak ip, uzak port) ya da None."""
+    p = os.environ.get("SSH_CONNECTION", "").split()
+    if len(p) != 4 or not (p[1].isdigit() and p[3].isdigit()):
+        return None
+    return (_net_unmap(p[2]), int(p[3]), _net_unmap(p[0]), int(p[1]))
+
+
+class NetScan:
+    """Ağ sekmesinin bağlantı listesi: /proc/net/{tcp,tcp6,udp,udp6} + soket sahibi süreçler + uzak ad önbelleği."""
+
+    def __init__(self):
+        self.owner = {}     # soket inode → [pid, ...] (boş: sahipsiz, ör. çekirdeğin kendi soketi)
+        self.scan_at = 0
+        self.addr = {}      # /proc/net onaltılık adres → (ip, port) önbelleği
+        self.names = {}     # uzak ip → ad ("" çözülemedi, None kuyrukta)
+        self.sent_names = set()
+        self.queue = None
+        self.self_conn = _net_ssh_self()
+
+    def idle(self):
+        """Ağ sekmesi kapandı: önbellekler boşaltılır (bellek)."""
+        self.owner = {}
+        self.addr = {}
+        self.scan_at = 0
+
+    @staticmethod
+    def _scan_owners():
+        """Bütün süreçlerin fd bağlarından soket inode → PID'ler (tek tur; root olduğumuz için hepsi okunur)."""
+        owner = {}
+        for d in os.listdir("/proc"):
+            if not d.isdigit():
+                continue
+            base = "/proc/" + d + "/fd/"
+            try:
+                fds = os.listdir(base)
+            except OSError:
+                continue
+            pid = int(d)
+            for fd in fds:
+                try:
+                    link = os.readlink(base + fd)
+                except OSError:
+                    continue
+                if link.startswith("socket:["):
+                    pids = owner.setdefault(int(link[8:-1]), [])
+                    if pid not in pids:
+                        pids.append(pid)
+        return owner
+
+    def _addr(self, field, v6):
+        hit = self.addr.get(field)
+        if hit is None:
+            host, _, port = field.partition(":")
+            # Çekirdek her 32 bitlik sözcüğü bellekteki (yerel bayt) sırasıyla %08X yazar → yerel sırayla geri paketle.
+            raw = b"".join(struct.pack("=I", int(host[i:i + 8], 16)) for i in range(0, len(host), 8))
+            hit = (socket.inet_ntop(socket.AF_INET6 if v6 else socket.AF_INET, raw), int(port, 16))
+            if len(self.addr) > 8192:
+                self.addr = {}
+            self.addr[field] = hit
+        return hit
+
+    def table(self, proto, path, v6):
+        """Bir /proc/net tablosunun satırları: (ip, port, uzak ip, uzak port, durum kodu, txq, rxq, uid, inode)."""
+        out = []
+        for line in read(path).splitlines()[1:]:
+            p = line.split()
+            if len(p) < 10:
+                continue
+            try:
+                lip, lport = self._addr(p[1], v6)
+                rip, rport = self._addr(p[2], v6)
+                txq, _, rxq = p[4].partition(":")
+                out.append((lip, lport, rip, rport, int(p[3], 16), int(txq, 16), int(rxq, 16), int(p[7]), int(p[9])))
+            except (ValueError, OSError, struct.error):
+                continue
+        return out
+
+    def _resolver(self):
+        while True:
+            ip = self.queue.get()
+            try:
+                name = socket.gethostbyaddr(_net_unmap(ip))[0]
+            except (OSError, UnicodeError, ValueError):
+                name = ""
+            self.names[ip] = name
+
+    def _resolve(self, ips):
+        """Uzak adlar (ters DNS) arka planda tek iş parçacığıyla çözülür; çerçeveye yalnız yeni çözülenler girer."""
+        if self.queue is None:
+            import queue
+            import threading
+            self.queue = queue.Queue()
+            threading.Thread(target=self._resolver, name="ankamon-taskmgr-rdns", daemon=True).start()
+        if len(self.names) > 4096:
+            self.names = {}
+            self.sent_names = set()
+        fresh = {}
+        for ip in ips:
+            name = self.names.get(ip, False)
+            if name is False:
+                if self.queue.qsize() < 256:
+                    self.names[ip] = None
+                    self.queue.put(ip)
+            elif name is not None and ip not in self.sent_names:
+                self.sent_names.add(ip)
+                fresh[ip] = name
+        return fresh
+
+    def collect(self, sampler, rdns):
+        """{"t":"network", "conns":[[proto, durum, yerel ip, yerel port, uzak ip, uzak port, txq, rxq, inode,
+        kullanıcı, [pid…], gönderilen, alınan, kendi bağlantımız mı], …], "procs":{pid:[ad, kullanıcı]}, "names":{ip:ad}}"""
+        rows = []
+        for proto, path, v6 in NET_TABLES:
+            for r in self.table(proto, path, v6):
+                rows.append((proto,) + r)
+        alive = (sampler.prev or {}).get("procs") or {}
+        now = time.time()
+        stale = now - self.scan_at > NET_RESCAN
+        if not stale:
+            for r in rows:
+                pids = self.owner.get(r[9]) if r[9] else []
+                if pids is None or any(pid not in alive for pid in pids):
+                    stale = True
+                    break
+        if stale:
+            self.owner = self._scan_owners()
+            self.scan_at = now
+            for r in rows:
+                if r[9] and r[9] not in self.owner:
+                    self.owner[r[9]] = []  # sahipsiz: bir sonraki tam taramaya dek yeniden aranmaz
+        conns = []
+        procs = {}
+        remotes = set()
+        for proto, lip, lport, rip, rport, st, txq, rxq, uid, inode in rows:
+            pids = sorted(self.owner.get(inode) or []) if inode else []
+            if proto.startswith("udp"):
+                state_name = "ESTABLISHED" if st == 1 else "UNCONN"
+            else:
+                state_name = NET_TCP_STATE.get(st, str(st))
+            sent = recv = None
+            if proto.startswith("tcp") and inode in sampler.sock_bytes:
+                sent, recv = sampler.sock_bytes[inode]
+            own = 1 if self.self_conn and (_net_unmap(lip), lport, _net_unmap(rip), rport) == self.self_conn else 0
+            conns.append([proto, state_name, lip, lport, rip, rport, txq, rxq, inode, uname(uid), pids, sent, recv, own])
+            for pid in pids:
+                if str(pid) not in procs:
+                    p = alive.get(pid)
+                    comm = p["comm"] if p else read("/proc/%d/comm" % pid).strip()
+                    procs[str(pid)] = [comm, uname(p["uid"]) if p else ""]
+            if rport and rip not in NET_WILDCARD:
+                remotes.add(rip)
+        frame = {"t": "network", "conns": conns, "procs": procs}
+        if rdns:
+            frame["names"] = self._resolve(sorted(remotes))
+        return frame
+
+    def find_tcp(self, proto, lip, lport, rip, rport):
+        """Verilen TCP bağlantısının şu anki durum adı (yoksa None) — bağlantı kapatma öncesi/sonrası denetim."""
+        want = (ipaddress.ip_address(lip), lport, ipaddress.ip_address(rip), rport)
+        path = "/proc/net/tcp6" if proto == "tcp6" else "/proc/net/tcp"
+        for a, ap, b, bp, st, _, _, _, _ in self.table(proto, path, proto == "tcp6"):
+            if (ipaddress.ip_address(a), ap, ipaddress.ip_address(b), bp) == want:
+                return NET_TCP_STATE.get(st, str(st))
+        return None
+
+
+def netclose(scan, cmd):
+    """Bir TCP bağlantısını kapatır: ss -K (çekirdekte SOCK_DESTROY — CONFIG_INET_DIAG_DESTROY gerekir)."""
+    proto = cmd.get("proto")
+    if proto not in ("tcp", "tcp6"):
+        raise ValueError("Yalnız TCP bağlantıları kapatılabilir (UDP'de kapatılacak bir bağlantı yoktur).")
+    try:
+        lip = ipaddress.ip_address(str(cmd.get("lip", "")))
+        rip = ipaddress.ip_address(str(cmd.get("rip", "")))
+        lport, rport = int(cmd.get("lport")), int(cmd.get("rport"))
+    except (ValueError, TypeError):
+        raise ValueError("Geçersiz bağlantı bilgisi.")
+    if lip.version != rip.version or (lip.version == 6) != (proto == "tcp6") or not (0 < lport < 65536):
+        raise ValueError("Geçersiz bağlantı bilgisi.")
+    if rip.is_unspecified or not (0 < rport < 65536):
+        raise ValueError("Dinleyen soket kapatılamaz; bağlantı kabulünü durdurmak için sahibi olan süreci sonlandırın.")
+    if scan.self_conn and (_net_unmap(str(lip)), lport, _net_unmap(str(rip)), rport) == scan.self_conn:
+        raise ValueError("Bu, görev yöneticisinin kendi bağlantısı; kapatılamaz (pencereyi kapatın).")
+    state_now = scan.find_tcp(proto, str(lip), lport, str(rip), rport)
+    if state_now is None:
+        return {"ok": True, "msg": "Bağlantı zaten kapanmış."}
+    if state_now in ("LISTEN", "TIME_WAIT"):
+        raise ValueError("Bu soket kapatılamaz (%s): TIME_WAIT bağlantısını çekirdek kendisi kısa sürede siler." % state_now)
+
+    def spec(ip, port):
+        return ("[%s]:%d" if ip.version == 6 else "%s:%d") % (ip, port)
+
+    # Süzgeç her zaman tam dörtlü (kaynak ve hedef adres:port): ss -K süzgeçsiz çağrılırsa bütün soketleri kapatır.
+    rc, out, err = run(["ss", "-K", "-6" if proto == "tcp6" else "-4", "-tnH",
+                        "src", spec(lip, lport), "dst", spec(rip, rport)], timeout=10)
+    if rc == 127:
+        raise ValueError("Cihazda ss (iproute2) yok: bağlantı kapatılamıyor.")
+    if rc:
+        raise ValueError(err or "ss -K başarısız (%d)" % rc)
+    if out.strip() or scan.find_tcp(proto, str(lip), lport, str(rip), rport) is None:
+        return {"ok": True, "msg": "Bağlantı kapatıldı."}
+    # ss, çekirdek SOCK_DESTROY'u desteklemeyince (EOPNOTSUPP) sessizce geçer: çekirdek yapılandırmasından açıkla.
+    release = os.uname().release
+    config = read("/boot/config-" + release)
+    if "CONFIG_INET_DIAG_DESTROY=y" in config:
+        raise ValueError("Bağlantı kapatılamadı: çekirdek isteği reddetti (bağlantı bu arada durum değiştirmiş olabilir; "
+                         "yeniden deneyin ya da sahibi olan süreci sonlandırın).")
+    raise ValueError("Bağlantı kapatılamadı: cihazın çekirdeği soket kapatmayı desteklemiyor%s. Bağlantıyı kesmek için "
+                     "sahibi olan süreci sonlandırabilirsiniz." %
+                     (" (CONFIG_INET_DIAG_DESTROY kapalı)" if "CONFIG_INET_DIAG_DESTROY" in config else
+                      " (büyük olasılıkla CONFIG_INET_DIAG_DESTROY kapalı)"))
+
+
 # ---------------------------------------------------------------- komutlar
 def _tasks(pid):
     return [int(t) for t in os.listdir("/proc/%d/task" % pid)] if os.path.isdir("/proc/%d/task" % pid) else [pid]
@@ -541,9 +790,11 @@ def _guard(pid):
         raise ValueError("Bu süreç sonlandırılamaz/değiştirilemez (sistem ya da görev yöneticisinin kendisi).")
 
 
-def command(cmd, sampler):
+def command(cmd, sampler, netscan=None):
     op = cmd.get("op")
     pid = int(cmd.get("pid") or 0)
+    if op == "netclose":
+        return netclose(netscan or NetScan(), cmd)
     if op == "interval":
         state["interval"] = float(cmd.get("sec", 1))
         return {"ok": True}
@@ -717,6 +968,7 @@ def main():
     buf = b""
     next_at = time.time() + 0.5
     slow_at = {"services": 0, "startup": 0, "users": 0}
+    netscan = NetScan()
     while True:
         timeout = max(0.0, next_at - time.time()) if state["interval"] > 0 else 1.0
         r, _, _ = select.select([sys.stdin.buffer], [], [], timeout)
@@ -734,7 +986,7 @@ def main():
                 except ValueError:
                     continue
                 try:
-                    res = command(cmd, sampler)
+                    res = command(cmd, sampler, netscan)
                 except Exception as e:  # noqa: BLE001 — her hata kullanıcıya iletilir
                     res = {"ok": False, "msg": str(e)}
                 # "t" önde: köprü (taskmgr.py) yanıtları buradan tanır ve değişiklikleri audit_log'a yazar.
@@ -742,6 +994,8 @@ def main():
                 if cmd.get("op") == "want":
                     slow_at = {k: 0 for k in slow_at}
                     next_at = time.time()
+                    if "network" not in state["want"]:
+                        netscan.idle()
             continue
         if state["interval"] <= 0:
             continue
@@ -760,6 +1014,8 @@ def main():
                 if "startup" in state["want"] and now - slow_at["startup"] >= 10:
                     emit(startup(sampler.sess))
                     slow_at["startup"] = now
+                if "network" in state["want"]:
+                    emit(netscan.collect(sampler, "rdns" in state["want"]))
         except Exception as e:  # noqa: BLE001 — bir turdaki hata ajanı düşürmesin
             emit({"t": "error", "msg": "ölçüm hatası: %s" % e})
 

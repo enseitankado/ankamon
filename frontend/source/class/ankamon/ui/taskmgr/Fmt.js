@@ -81,6 +81,19 @@ qx.Class.define("ankamon.ui.taskmgr.Fmt", {
       return bps >= 1048576 ? F.num(bps / 1048576, 1) + " MB/sn" : F.num((bps || 0) / 1024, 0) + " KB/sn";
     },
 
+    /** Bayt → "512 B" / "12,3 KB" / "4,5 MB" / "1,2 GB" (Ağ sekmesi: gönderilen/alınan, kuyruklar). */
+    transferBytes(b) {
+      const F = ankamon.ui.taskmgr.Fmt;
+      const v = Number(b) || 0;
+      if (v < 1024) {
+        return v + " B";
+      }
+      if (v < 1048576) {
+        return F.num(v / 1024, 1) + " KB";
+      }
+      return v < 1073741824 ? F.num(v / 1048576, 1) + " MB" : F.num(v / 1073741824, 2) + " GB";
+    },
+
     /** Saniye → "1:02:03:04" (gün:sa:dk:sn — Windows "Çalışma süresi"). */
     uptime(sec) {
       const d = Math.floor(sec / 86400);

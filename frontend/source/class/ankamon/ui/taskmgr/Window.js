@@ -28,7 +28,8 @@
 /**
  * Görev yöneticisi penceresi (Cihazlar/Ekranlar sağ menüsü ve araç çubuğu "Görev yöneticisi" — kullanıcı isteği:
  * Windows Görev Yöneticisi'nin özellikleri ve görünümü). Sekmeler (Windows 11 gibi solda): İşlemler, Performans,
- * Uygulama geçmişi, Başlangıç uygulamaları, Kullanıcılar, Ayrıntılar, Hizmetler, Ayarlar. Üstte arama, Yeni görev
+ * Uygulama geçmişi, Başlangıç uygulamaları, Kullanıcılar, Ayrıntılar, Hizmetler, Ağ (Process Hacker'ın Network
+ * sekmesi gibi bağlantılar ve sahibi süreçler — ui.taskmgr.NetworkTab), Ayarlar. Üstte arama, Yeni görev
  * çalıştır, Görevi sonlandır, Verimlilik modu, Görünüm (güncelleme hızı, her zaman üstte).
  *
  * Çoklu cihaz (kullanıcı isteği: seçili her cihaz için ayrı pencere değil, tek pencerede süzme ile): pencere seçili
@@ -46,7 +47,7 @@ qx.Class.define("ankamon.ui.taskmgr.Window", {
   statics: {
     TABS: [["processes", "İşlemler"], ["performance", "Performans"], ["history", "Uygulama geçmişi"],
       ["startup", "Başlangıç uygulamaları"], ["users", "Kullanıcılar"], ["details", "Ayrıntılar"],
-      ["services", "Hizmetler"], ["settings", "Ayarlar"]],
+      ["services", "Hizmetler"], ["network", "Ağ"], ["settings", "Ayarlar"]],
     PREF: "taskmgr.settings",
     /** Çok cihazda bağlantılar arka arkaya bu aralıkla (ms) açılır — 30 SSH'nin aynı anda başlamaması için. */
     CONNECT_STAGGER: 120,
@@ -105,7 +106,7 @@ qx.Class.define("ankamon.ui.taskmgr.Window", {
     // --- üst çubuk (Windows 11: arama + komutlar) ---------------------------------------------------------
     const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
     this.__search = new qx.ui.form.TextField().set({
-      placeholder: this.__multi ? "Ad, PID, kullanıcı, komut ya da bilgisayar ara" : "Ad, PID, kullanıcı ya da komut ara",
+      placeholder: this.__multi ? "Ad, PID, kullanıcı, komut, adres ya da bilgisayar ara" : "Ad, PID, kullanıcı, komut ya da adres ara",
       width: 280, liveUpdate: true
     });
     // Dolu süzgeç kutusu vurgu tonuna boyanır (kullanıcı isteği 2026-11-26, bkz. ui.table.ActiveFilterTint).
@@ -154,7 +155,7 @@ qx.Class.define("ankamon.ui.taskmgr.Window", {
     // (T.ProcessesTab) yazılınca sınıflar build paketine girmiyor, pencere "e is not a constructor" ile açılmıyordu.
     [ankamon.ui.taskmgr.ProcessesTab, ankamon.ui.taskmgr.PerformanceTab, ankamon.ui.taskmgr.AppHistoryTab,
       ankamon.ui.taskmgr.StartupTab, ankamon.ui.taskmgr.UsersTab, ankamon.ui.taskmgr.DetailsTab,
-      ankamon.ui.taskmgr.ServicesTab, ankamon.ui.taskmgr.SettingsTab]
+      ankamon.ui.taskmgr.ServicesTab, ankamon.ui.taskmgr.NetworkTab, ankamon.ui.taskmgr.SettingsTab]
       .forEach(Cls => {
         const tab = new Cls(this);
         this.__tabMap.set(tab.getUserData("key"), tab);
@@ -387,7 +388,8 @@ qx.Class.define("ankamon.ui.taskmgr.Window", {
         return;
       }
       const key = this.__currentKey();
-      if ((kind === "services" && key !== "services" && key !== "details") || (kind === "startup" && key !== "startup")) {
+      if ((kind === "services" && key !== "services" && key !== "details") || (kind === "startup" && key !== "startup") ||
+        (kind === "network" && key !== "network")) {
         return;
       }
       this.__scheduleRefresh();
@@ -511,7 +513,10 @@ qx.Class.define("ankamon.ui.taskmgr.Window", {
       return tab ? tab.getUserData("key") : "";
     },
 
-    /** Ajandan istenen seyrek bölümler: yalnız görünen sekmenin gerektirdikleri (bütün cihazlara aynı). */
+    /**
+     * Ajandan istenen seyrek bölümler: yalnız görünen sekmenin gerektirdikleri (bütün cihazlara aynı). Ağ sekmesi:
+     * bağlantı listesi ("network") ve — "Uzak adları çözümle" açıksa — uzak adlar ("rdns").
+     */
     __want() {
       const key = this.__currentKey();
       const want = [];
@@ -521,7 +526,18 @@ qx.Class.define("ankamon.ui.taskmgr.Window", {
       if (key === "startup") {
         want.push("startup");
       }
+      if (key === "network") {
+        want.push("network");
+        if (this.__settings.netResolve !== false) {
+          want.push("rdns");
+        }
+      }
       return want;
+    },
+
+    /** İstenen seyrek bölümler değişti (ör. Ağ ▸ Uzak adları çözümle): bütün ajanlara yeniden bildirilir. */
+    updateWant() {
+      this.__sendAll("want", { what: this.__want() });
     },
 
     /** Sekme değişti: ajanlardan yalnız gereken seyrek bölümler istenir (hizmetler, başlangıç), sekme tazelenir. */
@@ -660,6 +676,11 @@ qx.Class.define("ankamon.ui.taskmgr.Window", {
         win.setAlwaysOnTop(true);
       }
       return win;
+    },
+
+    /** Onay penceresi (sekmeler için): "her zaman üstte" iken de pencerenin önünde açılır. */
+    confirm(text, ok) {
+      return this.__confirm(text, ok);
     },
 
     __confirm(text, ok) {

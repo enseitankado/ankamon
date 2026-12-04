@@ -154,11 +154,13 @@ qx.Class.define("ankamon.ui.taskmgr.Tab", {
       if (ids.length) {
         sel.setBatchMode(true);
         sel.resetSelection();
-        rows.forEach((row, i) => {
-          if (ids.includes(row[0])) {
+        // Satır numaraları modelin GÖSTERDİĞİ satırlardan: sütun süzgeci doluyken model `rows`un süzülmüş alt
+        // kümesini tutar (bkz. page.Base._makeFilterable) — `rows` sırasıyla seçmek başka satırları seçerdi.
+        for (let i = 0, n = tm.getRowCount(); i < n; i++) {
+          if (ids.includes(tm.getValue(0, i))) {
             sel.addSelectionInterval(i, i);
           }
-        });
+        }
         sel.setBatchMode(false);
       }
       scroller.setScrollY(top);

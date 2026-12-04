@@ -35,7 +35,7 @@ qx.Class.define("ankamon.ui.taskmgr.Connection", {
   extend: qx.core.Object,
 
   events: {
-    /** ajan çerçevesi: {t: "static"|"snap"|"services"|"startup"|"error", ...} */
+    /** ajan çerçevesi: {t: "static"|"snap"|"services"|"startup"|"network"|"error", ...} */
     frame: "qx.event.type.Data",
     /** bağlantı kapandı: {code, text} */
     closed: "qx.event.type.Data",

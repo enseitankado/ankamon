@@ -83,7 +83,8 @@ qx.Class.define("ankamon.ui.taskmgr.SettingsTab", {
       "Görev yöneticisi açık kaldıkça her cihaza tek bir canlı SSH bağlantısı tutulur ve cihazda küçük bir ölçüm ajanı çalışır " +
       "(normal hızda cihaz işlemcisinin yaklaşık %1–3'ü). Pencere kapanınca ya da sayfa yenilenince bütün bağlantılar ve ajanlar sonlanır. " +
       "Birden çok cihazla açılan pencerede tablolar güncelleme aralığında bir kez tazelenir; çok cihazda \"Düşük\" hız tarayıcıyı ve ağı daha az yorar. " +
-      "Değişiklik yapan her işlem (sonlandırma, öncelik, hizmet, başlangıç, oturum) kim tarafından yapıldığıyla işlem kaydına yazılır."
+      "Ağ sekmesinin bağlantı listesi yalnız o sekme açıkken toplanır. " +
+      "Değişiklik yapan her işlem (sonlandırma, öncelik, hizmet, başlangıç, oturum, bağlantı kapatma) kim tarafından yapıldığıyla işlem kaydına yazılır."
     ).set({ rich: true, textColor: "app-muted", maxWidth: 640, marginTop: 16 }));
   },
 

@@ -28,7 +28,8 @@
 Cihazlar/Ekranlar sağ menüsündeki "Görev yöneticisi" penceresi (frontend ui/taskmgr/) bu WebSocket'i açar.
 Pencere açık kaldıkça cihaza TEK bir canlı SSH bağlantısı tutulur ve cihazda taskmgr_agent.py (yalnız standart
 kitaplık; kurulum yok) çalışır: her `interval` sn bir ölçüm çerçevesi (süreçler, CPU/bellek/disk/ağ/GPU,
-pencereler, oturumlar) basar, komutları (sonlandır, öncelik, hizmet, başlangıç…) stdin'den alır. Pencere
+pencereler, oturumlar; Ağ sekmesi açıkken bağlantılar) basar, komutları (sonlandır, öncelik, hizmet, başlangıç,
+bağlantıyı kapat…) stdin'den alır. Pencere
 kapanınca / sayfa yenilenince WebSocket kapanır → SSH süreci öldürülür → ajanın stdin'i kapanır, ajan çıkar.
 
 Komutlar burada süzülür (izinli işlemler) ve değişiklik yapanlar audit_log'a yazılır (kim, hangi cihazda, ne).
@@ -61,11 +62,13 @@ _REMOTE = ("command -v python3 >/dev/null 2>&1 || { echo NO_PYTHON >&2; exit 44;
 
 # Okuma/görünüm komutları (audit'e yazılmaz) ve değişiklik yapan komutlar (audit'e yazılır).
 _READ_OPS = {"interval", "want", "props", "getaffinity"}
-_WRITE_OPS = {"kill", "killtree", "renice", "affinity", "efficiency", "svc", "startup", "logout", "lock", "run"}
+_WRITE_OPS = {"kill", "killtree", "renice", "affinity", "efficiency", "svc", "startup", "logout", "lock", "run",
+              "netclose"}
 _ACTION_TITLE = {
     "kill": "Görevi sonlandır", "killtree": "İşlem ağacını sonlandır", "renice": "Öncelik ayarla",
     "affinity": "Benzeşim ayarla", "efficiency": "Verimlilik modu", "svc": "Hizmet", "startup": "Başlangıç uygulaması",
     "logout": "Oturumu kapat", "lock": "Oturumu kilitle", "run": "Yeni görev çalıştır",
+    "netclose": "Bağlantıyı kapat",
 }
 
 _sessions = 0

@@ -29,14 +29,14 @@
  * Görev yöneticisinde TEK cihazın canlı bağı: cihaza Connection (WebSocket → SSH → cihaz ajanı) ve ajan
  * çerçevelerinden kurulan model (süreç haritası, ağaç, uygulamalar, toplamlar, 60 sn geçmiş). Pencere (ui.taskmgr.Window)
  * seçili her cihaz için bir bağ tutar — çoklu seçimde tek pencere, cihaz başına bir bağ. Durum: "connecting" |
- * "open" | "closed" (closed'da getError() kapanış nedeni). Model değişince "updated" ({kind: snap|services|startup}),
- * bağlantı durumu değişince "changeLinkState" yayılır.
+ * "open" | "closed" (closed'da getError() kapanış nedeni). Model değişince "updated" ({kind: snap|services|startup|
+ * network}), bağlantı durumu değişince "changeLinkState" yayılır.
  */
 qx.Class.define("ankamon.ui.taskmgr.TaskDeviceLink", {
   extend: qx.core.Object,
 
   events: {
-    /** model tazelendi: {kind: "snap"|"services"|"startup"} */
+    /** model tazelendi: {kind: "snap"|"services"|"startup"|"network"} */
     updated: "qx.event.type.Data",
     /** bağlantı durumu değişti (getState / getError) */
     changeLinkState: "qx.event.type.Event"
@@ -140,7 +140,9 @@ qx.Class.define("ankamon.ui.taskmgr.TaskDeviceLink", {
         appRoots: [], appOf: new Map(), session: null, users: null, services: null, startup: null,
         memTotal: 0, totals: { cpu: 0, memUsed: 0, diskBusy: 0, netPct: 0 },
         hist: { cpu: [], cores: [], mem: [], disks: {}, nets: {}, gpus: [] },
-        netAcc: new Map(), netSince: Date.now()
+        netAcc: new Map(), netSince: Date.now(),
+        // Ağ sekmesi (bkz. __onNetwork): son bağlantı listesi ve çözülmüş uzak adlar (ip → ad; "" çözülemedi).
+        net: null, netNames: new Map()
       };
       m.descendants = root => {
         const out = [];
@@ -172,6 +174,60 @@ qx.Class.define("ankamon.ui.taskmgr.TaskDeviceLink", {
       }
     },
 
+    /**
+     * Ağ sekmesi çerçevesi (ajan NetScan.collect) → m.net {at, gap, hold, conns: Map(anahtar → bağlantı)}.
+     * Bağlantının anahtarı protokol|yerel|uzak|inode; önceki çerçeveyle karşılaştırılır (Process Hacker gibi):
+     * yeni gelen `isNew` zamanını (yeşil), kaybolan `gone` zamanını (kırmızı) alır ve `hold` ms tutulup düşer.
+     * Sekme kapalıyken çerçeve gelmez — uzun aradan sonraki ilk çerçevede hiçbir satır yeni sayılmaz. TCP bayt
+     * sayaçlarının farkından gönderme/alma hızı (bayt/sn).
+     */
+    __onNetwork(f) {
+      const m = this.__model;
+      const now = Date.now();
+      const old = m.net;
+      const gap = old ? now - old.at : Infinity;
+      const fresh = !old || gap > Math.max(6000, 3 * old.gap);
+      const hold = Math.max(2000, 2 * Math.min(gap, 5000));
+      const dt = gap / 1000;
+      Object.entries(f.names || {}).forEach(([ip, name]) => m.netNames.set(ip, name));
+      const procs = f.procs || {};
+      const conns = new Map();
+      (f.conns || []).forEach(r => {
+        const c = {
+          proto: r[0], state: r[1], lip: r[2], lport: r[3], rip: r[4], rport: r[5], txq: r[6], rxq: r[7], inode: r[8],
+          sockUser: r[9], pids: r[10] || [], sent: r[11], recv: r[12], self: !!r[13], gone: 0
+        };
+        c.key = `${c.proto}|${c.lip}|${c.lport}|${c.rip}|${c.rport}|${c.inode}`;
+        // Sahip: soketi tutan süreçlerden PID 1 olmayan ilki (systemd soket etkinleştirmesinde soketi hem systemd hem
+        // hizmet tutar — sahibi hizmettir); paylaşan öteki süreçler `pids`te kalır.
+        c.pid = c.pids.find(p => p !== 1) || c.pids[0] || 0;
+        const owner = c.pid ? procs[c.pid] : null;
+        c.pname = owner ? owner[0] : "";
+        c.puser = owner ? owner[1] : "";
+        const kept = old && old.conns.get(c.key);
+        const live = kept && !kept.gone ? kept : null;
+        c.seen = live ? live.seen : now;
+        c.seenText = live ? live.seenText : new Date(now).toLocaleTimeString("tr-TR"); // "İlk görülme" (bir kez biçimlenir)
+        c.isNew = live && !fresh ? live.isNew : (fresh ? 0 : now);
+        const rate = (cur, prev) => (!fresh && live && cur != null && prev != null && dt > 0 ? Math.max(0, cur - prev) / dt : null);
+        c.srate = rate(c.sent, live ? live.sent : null);
+        c.rrate = rate(c.recv, live ? live.recv : null);
+        conns.set(c.key, c);
+      });
+      if (old && !fresh) {
+        old.conns.forEach((c, key) => {
+          if (!conns.has(key)) {
+            const gone = c.gone || now;
+            if (now - gone < hold) {
+              conns.set(key, Object.assign({}, c, { gone, srate: null, rrate: null }));
+            }
+          }
+        });
+      }
+      m.net = { at: now, gap: Number.isFinite(gap) ? Math.min(gap, 10000) : 1000, hold, conns };
+      this.fireDataEvent("updated", { kind: "network" });
+    },
+
     __onFrame(f) {
       const m = this.__model;
       if (f.t === "static") {
@@ -187,6 +243,10 @@ qx.Class.define("ankamon.ui.taskmgr.TaskDeviceLink", {
       if (f.t === "startup") {
         m.startup = f;
         this.fireDataEvent("updated", { kind: "startup" });
+        return;
+      }
+      if (f.t === "network") {
+        this.__onNetwork(f);
         return;
       }
       if (f.t === "error") {
