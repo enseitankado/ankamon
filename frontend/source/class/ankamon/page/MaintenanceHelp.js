@@ -217,7 +217,9 @@ ağ) varlık grubunun altındaki <b>Sensörler</b>'dedir.</p>
 <h3>Bildirimler — telefona ntfy bildirimi</h3>
 <ol>
   <li><b>ntfy konusu</b>: <b>Sunucu</b> (varsayılan https://ntfy.sh) ve <b>Konu</b> girin; <b>Öner</b> kuruluş adı ve
-      kodundan kısa bir konu üretir. <b>Kaydet</b>, sonra telefondaki ntfy uygulamasında ▸ + ▸ aynı konuya abone olun
+      kodundan kısa bir konu üretir. <b>Kaydet</b>, sonra telefondaki ntfy uygulamasında
+      (<a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener noreferrer">Google Play</a>,
+      <a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener noreferrer">App Store</a>) ▸ + ▸ aynı konuya abone olun
       ve <b>Deneme gönder</b>. Konu adı parola gibidir: bilen herkes bildirimleri okuyabilir; kısa konu için uyarı çıkar.</li>
   <li><b>Kurallar</b> ▸ <b>Yeni kural</b> (ya da satırı seçip <b>Düzenle</b> / <b>Sil</b>). Pencerede:
     <ul>

@@ -103,16 +103,21 @@ qx.Class.define("ankamon.page.Settings", {
       const accessPage = this.__page("Cihaz erişimi");
       const access = new qx.ui.container.Composite(new qx.ui.layout.VBox(12)).set({ paddingRight: 8 });
       accessPage.add(new qx.ui.container.Scroll(access), { flex: 1 });
+      // "root" yerine "yönetici" (kullanıcı isteği 2026-12-04): hesap işletim sistemine göre değişir; ipucu açıklar.
+      const adminHint = ankamon.ui.ToolTipPolicy.wrapped("Uzak istemcinin yönetici hesabı: Linux'larda root, " +
+        "Windows'larda Administrator (ya da yönetici yetkili başka bir hesap).");
       const ssh = new ankamon.ui.Form();
-      ssh.text("user", "Kullanıcı adı", settings.ssh_access.user);
-      ssh.password("password", "Parola", settings.ssh_access.password_set ? "kayıtlı — değiştirmek için yazın" : "henüz girilmedi");
+      ssh.text("user", "Yönetici hesabı", settings.ssh_access.user, "Linux'ta root, Windows'ta Administrator").setToolTip(adminHint);
+      ssh.password("password", "Yönetici parolası", settings.ssh_access.password_set ? "kayıtlı — değiştirmek için yazın" : "henüz girilmedi")
+        .setToolTip(adminHint);
       this.__section(access, "SSH erişimi",
-        "Uzaktan işlemler, toplu komut ve web terminal cihazlara bu hesapla bağlanır. " +
-        "Hesap, cihazlarda SSH ile girişe izin verilen yönetici yetkili bir hesap olmalıdır (genellikle root). Anahtara geçmiş cihazlarda parola kullanılmaz; parola yalnız " +
+        "Uzak istemcilere otomatik bağlanmak için yönetici parolasını tanımlayınız. Uzaktan işlemler, toplu komut ve web " +
+        "terminal cihazlara bu hesapla bağlanır. Hesap, cihazlarda SSH ile girişe izin verilen yönetici hesabı olmalıdır " +
+        "(Linux'larda root, Windows'larda Administrator). Anahtara geçmiş cihazlarda parola kullanılmaz; parola yalnız " +
         "onayladığınız ve SSH kimliği kaydedilmiş cihazlara gönderilir.", ssh);
       const trust = new qx.ui.form.Button("SSH güveni…").set({ allowGrowX: false });
       trust.addListener("execute", () => ankamon.ui.devices.SshTrustWindow.open());
-      this.__section(access, "SSH güveni", "Onay bekleyen cihazlar, cihazların SSH kimliği, anahtar ve cihaza özel root parolaları.", trust);
+      this.__section(access, "SSH güveni", "Onay bekleyen cihazlar, cihazların SSH kimliği, anahtar ve cihaza özel yönetici parolaları.", trust);
       const samba = new ankamon.ui.Form();
       samba.text("user", "Kullanıcı adı", settings.samba_access.user);
       samba.password("password", "Parola", settings.samba_access.password_set ? "kayıtlı — değiştirmek için yazın" : "henüz girilmedi");

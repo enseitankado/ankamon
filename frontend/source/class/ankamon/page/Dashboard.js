@@ -490,7 +490,8 @@ qx.Class.define("ankamon.page.Dashboard", {
         const text = new qx.ui.basic.Label(`<b>${esc(item.title)}</b><br><span style="opacity:.85">${esc(item.text)}</span>` +
           (shown ? `<br><span style="opacity:.7">${shown}</span>` : "")).set({
           rich: true, wrap: true, selectable: true,
-          toolTipText: names.length > 6 ? names.map(esc).join("<br>") : null
+          // Önerinin açıklayıcı ipucu (hint, ör. yönetici hesabı Linux'ta root, Windows'ta Administrator) + uzun cihaz listesi.
+          toolTipText: [item.hint ? esc(item.hint) : "", names.length > 6 ? names.map(esc).join("<br>") : ""].filter(Boolean).join("<br><br>") || null
         });
         row.add(text, { flex: 1 });
         const action = this.__recoAction(item);

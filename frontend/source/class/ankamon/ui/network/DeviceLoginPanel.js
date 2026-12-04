@@ -48,7 +48,9 @@ qx.Class.define("ankamon.ui.network.DeviceLoginPanel", {
     const form = this.__form = new ankamon.ui.Form();
     form.text("user", "Kullanıcı adı", "", "ör. root, etapadmin, Administrator");
     form.password("password", "Parola", "o hesabın parolası");
-    ["user", "password"].forEach(k => form.getField(k).getContentElement().setAttribute("autocomplete", "new-password"));
+    // Tarayıcı kendiliğinden doldurmasın ve kaydetmeyi önermesin. Metin kutusuna "new-password" verilmez: tarayıcı onu parola
+    // alanı sayıp kaydetmeyi önerir (bkz. ui.PasswordSavePolicy — parola kutusunu o yönetir).
+    form.getField("user").getContentElement().setAttribute("autocomplete", "off");
     this.add(form);
     const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
     this.__save = new qx.ui.form.Button("Bağlantı bilgisini kaydet");

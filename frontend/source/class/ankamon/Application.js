@@ -71,6 +71,9 @@ qx.Class.define("ankamon.Application", {
       ankamon.ui.table.GridExport.install();
       // İpuçları süreyle kapanmaz, fare hareket edince kapanır.
       ankamon.ui.ToolTipPolicy.install();
+      // Tarayıcı hiçbir parola kutusu için "parola kaydedilsin mi?" diye sormaz — giriş formu dahil, ilk parola kutusu
+      // kurulmadan önce (bkz. ui.PasswordSavePolicy).
+      ankamon.ui.PasswordSavePolicy.install();
       // Terim geçişi (2026-11-12): tarayıcıda saklı "boards" anahtarlı tercihler "devices" adına bir kez taşınır
       // (ör. ankamon.boards.screenView, sütun genişlikleri) — sunucudaki tercihleri göç 053 taşır.
       try {

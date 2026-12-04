@@ -43,12 +43,16 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     const canEdit = page._can("anomalies.notify");
 
     const box = new qx.ui.groupbox.GroupBox("ntfy konusu").set({ layout: new qx.ui.layout.VBox(6) });
+    // Kullanıcı isteği 2026-12-04: "Öner…" cümlesi açıklamadan kalktı (düğmenin ipucuna taşındı); ntfy uygulamasının
+    // Google Play ve App Store sayfalarına bağlantı (resmî uygulama: io.heckel.ntfy / App Store id1625396347).
+    const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`;
     box.add(new qx.ui.basic.Label(
       "Telefona kurulan <b>ntfy</b> uygulamasından aynı konuya abone olduğunuzda bildirimler telefonunuza anında ulaştırılır. " +
+      "Uygulamayı indirin: " + link("https://play.google.com/store/apps/details?id=io.heckel.ntfy", "Android (Google Play)") +
+      " · " + link("https://apps.apple.com/app/ntfy/id1625396347", "iPhone / iPad (App Store)") + ". " +
       "Konu adı parola gibidir: adı bilen herkes bildirimleri görebilir. " +
-      "<b>Öner</b>, Ayarlar ▸ Kuruluş'taki adın baş harfleri, kodun son 3 karakteri ve rastgele 2 karakterden kısa bir ad üretir (ör. afl456k7). " +
       "Bildirim metni (cihazın takma adı, bilgisayar adı, IP'si, konumu, anomali türü ve ölçüm ayrıntısı) seçilen sunucuya gönderilir."
-    ).set({ rich: true, wrap: true, textColor: "app-muted", allowGrowX: true }));
+    ).set({ rich: true, wrap: true, textColor: "app-muted", allowGrowX: true, selectable: true }));
     const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
     row.add(new qx.ui.basic.Label("Sunucu:").set({ alignY: "middle" }));
     this.__server = new qx.ui.form.TextField("https://ntfy.sh").set({ width: 190 });
@@ -57,7 +61,8 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     this.__topic = new qx.ui.form.TextField("").set({ liveUpdate: true, placeholder: "ör. afl456k7" });
     this.__topic.addListener("changeValue", () => this.__showStrength());
     row.add(this.__topic, { flex: 1 });
-    const suggest = new qx.ui.form.Button("Öner");
+    const suggest = new qx.ui.form.Button("Öner").set({ toolTipText: "Ayarlar ▸ Kuruluş'taki adın baş harfleri, kodun son 3 " +
+      "karakteri ve rastgele 2 karakterden kısa bir konu adı üretir (ör. afl456k7)." });
     suggest.addListener("execute", () => this.__suggest());
     const save = new qx.ui.form.Button("Kaydet");
     save.addListener("execute", () => this.__saveConfig());

@@ -74,11 +74,15 @@ final class RecommendationsApi
             || Db::value("SELECT 1 FROM device_ssh_trust WHERE auth = 'key' LIMIT 1")) {  // anahtarlı cihazda parola gerekmez
             return null;
         }
+        // İlk kurulumda Genel bakış'ta görünür (kullanıcı isteği 2026-12-04): "root" yerine "yönetici" — hesap işletim
+        // sistemine göre değişir (Linux'ta root, Windows'ta Administrator); ipucu (hint) arayüzde başlığın üzerinde gösterilir.
         return [
             'level' => 'warn',
-            'title' => 'Cihaz erişimi parolası tanımlı değil',
-            'text' => "Ankamon cihazlara SSH ile bu parolayla bağlanır; katılım komutuyla eklenen cihazlarda gerekmez.",
-            'action' => ['type' => 'settings', 'tab' => 'Cihaz erişimi', 'label' => 'Cihaz erişimini aç'],
+            'title' => 'Uzak istemcilere otomatik bağlanmak için yönetici parolasını tanımlayınız',
+            'text' => "Ankamon uzak istemcilere SSH ile bu yönetici hesabı ve parolasıyla bağlanır (Linux'larda root, Windows'larda "
+                . "Administrator). Giriş ekranındaki İstemci ekle komutuyla katılan bilgisayarlarda parola gerekmez.",
+            'hint' => "Yönetici hesabı: Linux'larda root, Windows'larda Administrator (ya da yönetici yetkili başka bir hesap).",
+            'action' => ['type' => 'settings', 'tab' => 'Cihaz erişimi', 'label' => 'Yönetici parolasını tanımla'],
         ];
     }
 
