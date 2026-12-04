@@ -90,7 +90,7 @@ def ankamon_yorum_bicimi(yol):
     ad, uz = os.path.basename(yol), os.path.splitext(yol)[1]
     if ad in _NOKTALI_VIRGUL_DOSYALAR:
         return _NOKTALI_VIRGUL
-    # .mjs/.cjs: ES/CommonJS modülü — JS yorumu (ör. ext/bina geliştirme sunucusu ve testleri)
+    # .mjs/.cjs: ES/CommonJS modülü — JS yorumu (ör. ext/mimari geliştirme sunucusu ve testleri)
     if uz in (".js", ".mjs", ".cjs", ".css", ".php"):
         return _C_BLOK
     if uz == ".sql":
