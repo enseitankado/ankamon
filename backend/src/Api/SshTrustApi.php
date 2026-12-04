@@ -167,6 +167,13 @@ final class SshTrustApi
             "UPDATE device_enroll_requests SET status = 'approved', decided_at = now(), decided_by = ?, device_id = ? WHERE id = ?",
             [$decidedBy, $id, $r['id']]
         );
+        // Aynı bilgisayarın daha ESKİ bekleyen istekleri de kapanır (vaka 2026-12-04: yarıda kalan katılım yeni komutla
+        // yinelenince eskisi Varlıklar'da «Onay bekliyor» diye asılı kalıyordu). Daha yeni istek yeni kimlik taşıyabilir: dokunulmaz.
+        Db::exec(
+            "UPDATE device_enroll_requests SET status = 'approved', decided_at = now(), decided_by = ?, device_id = ?
+              WHERE status = 'pending' AND id < ? AND macs && ?::text[]",
+            [$decidedBy, $id, $r['id'], $r['macs']]
+        );
         Audit::log($user, $request, 'device.ssh.approve', $r['hostname'] . ' ' . $r['mac1'],
             ['device_id' => $id, 'auth' => $auth, 'by' => $decidedBy]);
         $pdo->commit();

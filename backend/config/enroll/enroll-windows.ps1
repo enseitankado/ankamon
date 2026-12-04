@@ -7,7 +7,8 @@
 # başlamazsa kendisi onarır; yerel __ANKAMON_SSH_USER__ yönetici hesabını (yoksa bu bilgisayarda üretilen rastgele
 # parolayla) açar ve Ankamon'un AÇIK anahtarını ekler (betikte gizli bilgi yoktur); 22/tcp'yi açar; Ankamon'un yerel CA'sını
 # güvenilen köklere ekler (tarayıcı sertifika uyarısı kalkar); cihazı bildirir (yönetici onaylar).
-# Ekranda yalnız sade adımlar görünür (kullanıcı isteği 2026-12-03); teknik ayrıntı %ProgramData%\Ankamon\katilim-kaydi.txt'ye.
+# Ekranda yalnız sade adımlar görünür (kullanıcı isteği 2026-12-03); teknik ayrıntı diske yazılmaz (bkz. Log).
+# Betik yeniden çalıştırılmaya dayanıklıdır: yapılmış adım hata vermeden geçilir.
 # Kod geçerlilik sonu: __ANKAMON_EXPIRES__
 $AnkamonUrl = '__ANKAMON_URL__'
 $SshUser = '__ANKAMON_SSH_USER__'
@@ -36,15 +37,11 @@ function Done() { Write-Host ("`r" + (' ' * 76) + "`r") -NoNewline }
 function Ok($t) { Done; Write-Host ("          " + $t) -ForegroundColor Green }
 function Warn($t) { Done; Write-Host ("          " + $t) -ForegroundColor Yellow }
 
-# Teknik kayit (komut ciktilari, hata ayrintilari): sorun olursa yonetici bu dosyaya bakar.
-$LogFile = Join-Path $env:ProgramData 'Ankamon\katilim-kaydi.txt'
-function Log($t) {
-  try {
-    $d = Split-Path $LogFile
-    if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null }
-    Add-Content -Path $LogFile -Value ("{0:yyyy-MM-dd HH:mm:ss}  {1}" -f (Get-Date), "$t".TrimEnd()) -Encoding UTF8
-  } catch {}
-}
+# Teknik ayrinti (komut ciktilari, hata ayrintilari) diske YAZILMAZ (kullanici istegi 2026-12-04: katilim-kaydi.txt
+# olusturulmasin); yalniz sorun ayiklarken, komuttan once $env:ANKAMON_KATILIM_AYRINTI = 1 verilirse ekrana basilir.
+# Onceki surumlerin biraktigi kayit dosyasi silinir.
+Remove-Item (Join-Path $env:ProgramData 'Ankamon\katilim-kaydi.txt') -Force -ErrorAction SilentlyContinue
+function Log($t) { if ($env:ANKAMON_KATILIM_AYRINTI) { Write-Host ("      | " + "$t".TrimEnd()) -ForegroundColor DarkGray } }
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) {
@@ -149,9 +146,9 @@ function Start-AnkamonSshd {
 }
 
 # sshd'nin calisamamasinin bilinen nedenlerini giderir: eksik ayar dosyasi ve ana makine anahtarlari, fazla acik anahtar
-# izinleri; 22. kapiyi baska bir program tutuyorsa kayda yazar. sshd -t (ayar denetimi) ve OpenSSH olay gunlugu da kayda.
+# izinleri. Teknik ayrinti (22. kapiyi tutan program, sshd -t, OpenSSH olay gunlugu) yalniz Log ile (bkz. ANKAMON_KATILIM_AYRINTI).
 function Repair-AnkamonSshd($Exe) {
-  $ErrorActionPreference = 'Continue'   # sshd -t / ssh-keygen stderr'i kayda yazilsin, betigi durdurmasin
+  $ErrorActionPreference = 'Continue'   # sshd -t / ssh-keygen stderr'i betigi durdurmasin
   $dir = Split-Path $Exe
   $sshDir = Join-Path $env:ProgramData 'ssh'
   if (-not (Test-Path $sshDir)) { New-Item -ItemType Directory -Path $sshDir -Force | Out-Null }
@@ -176,7 +173,7 @@ function Repair-AnkamonSshd($Exe) {
 }
 
 # Ankamon'daki OpenSSH paketini indirip kurar (Program Files\OpenSSH). install-sshd.ps1 var olan sshd hizmetini silip
-# yenisini kaydeder; ciktisi (kayit defteri, izin onarimi satirlari) yalniz kayda gider.
+# yenisini kaydeder; ciktisi (kayit defteri, izin onarimi satirlari) ekrana basilmaz.
 function Install-AnkamonOpenSsh {
   $zip = Join-Path $env:TEMP 'ankamon-openssh.zip'
   Save-AnkamonFile $SshZipUrl $zip "Dosyalar Ankamon'dan indiriliyor"
@@ -262,7 +259,7 @@ try {
     $running = Start-AnkamonSshd
   }
   if (-not $running) {
-    Repair-AnkamonSshd $exe   # son durumu kayda yaz
+    Repair-AnkamonSshd $exe   # son durum (ANKAMON_KATILIM_AYRINTI verilmisse ekrana)
     throw "Uzaktan erisim hizmeti baslatilamadi (bilgisayari yeniden baslatmak cogu kez sorunu cozer)."
   }
   Ok "tamam"
@@ -275,7 +272,23 @@ try {
     New-LocalUser -Name $SshUser -Password $pw -PasswordNeverExpires -Description 'Ankamon yonetim hesabi' | Out-Null
   }
   $grp = (Get-LocalGroup -SID 'S-1-5-32-544').Name
-  if (-not (Get-LocalGroupMember -Group $grp -Member $SshUser -ErrorAction SilentlyContinue)) { Add-LocalGroupMember -Group $grp -Member $SshUser }
+  # Uyelik onceden SORULMAZ: Get-LocalGroupMember, grupta cozumlenemeyen (silinmis/Azure AD) bir hesap varsa sessizce bos
+  # doner; betik yeniden calistirilinca "zaten uye" hatasiyla duruyordu (YAPAYZEKAOGRETM, 2026-12-04). Eklemeyi deneriz;
+  # "zaten uye" basaridir. Hata turune bakilir, iletiye degil (Turkce Windows'ta ileti farklidir).
+  try { Add-LocalGroupMember -Group $grp -Member $SshUser -ErrorAction Stop }
+  catch {
+    if ("$($_.FullyQualifiedErrorId) $($_.Exception.GetType().Name)" -notmatch 'MemberExists') {
+      # Yedek yol: net.exe (eski yerel hesap API'si). Stop altinda Windows PowerShell 5.1 yerel komutun stderr'ini
+      # (1378 "zaten uye" dahil) sonlandirici hataya cevirir: alt kapsamda Continue. Olcu cikis kodu degil, grubun listesi.
+      $err = $_
+      $inGroup = & {
+        $ErrorActionPreference = 'Continue'
+        $null = & net.exe localgroup $grp $SshUser /add 2>&1
+        [bool](& net.exe localgroup $grp 2>$null | Where-Object { "$_".Trim() -ieq $SshUser })
+      }
+      if (-not $inGroup) { throw $err }
+    }
+  }
   # Yoneticilerin anahtarlari bu dosyadan okunur; izinleri yalniz SYSTEM ve Yoneticiler olmali (yoksa sshd yok sayar).
   $ak = "$env:ProgramData\ssh\administrators_authorized_keys"
   $old = @(if (Test-Path $ak) { Get-Content $ak })
@@ -362,5 +375,4 @@ try {
   Log "HATA: $($_.Exception.Message)`n$($_.ScriptStackTrace)"
   Write-Host "`nIslem tamamlanamadi: $($_.Exception.Message)" -ForegroundColor Red
   Write-Host "Lutfen Ankamon giris ekranindan yeni bir komut alip yeniden deneyin." -ForegroundColor Yellow
-  Write-Host "Sorun surerse yoneticiye su dosyayi iletin: $LogFile" -ForegroundColor Gray
 }
