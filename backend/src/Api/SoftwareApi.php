@@ -41,6 +41,8 @@ use Ankamon\Core\Supervisor;
  * (docker/rootfs/software-versions.py → /opt/ankamon/software-versions.json); veritabanı sunucusu ve
  * TimescaleDB eklentisinin sürümü canlı okunur (imaj güncellenip eklenti henüz yükseltilmediyse farkı
  * göstersin diye). Durum: bileşen bir supervisord servisiyse onun anlık durumu, değilse kurulu olup olmadığı.
+ * Eklenti sütunu: çekirdeğin bileşenleri "Çekirdek"; eklentilerin kullandığı harici yazılımlar (ext/<ad>/software.json)
+ * eklentinin adıyla — eklenti kapalıysa durum "Eklenti kapalı" (kullanıcı isteği 2026-12-04).
  */
 final class SoftwareApi
 {
@@ -111,6 +113,21 @@ final class SoftwareApi
         ['Güvenlik', 'OpenSSL', 'HTTPS sertifikası ve yerel sertifika yetkilisinin üretimi.', 'openssl', null, 'https://www.openssl.org'],
     ];
 
+    /**
+     * Çekirdeğin Ankamon'da önbellekleyip cihazlara dağıttığı harici araçlar (eklentilerin software.json'uyla aynı biçim,
+     * bkz. extensionSoftware); sürüm, aracı güncelleyen görevin yazdığı dosyadan.
+     */
+    private const CORE_TOOLS = [
+        ['category' => 'Uzaktan erişim', 'name' => 'Win32-OpenSSH (Windows)', 'where' => 'cache',
+            'role' => 'Windows istemci katılımı: cihaza SSH sunucusu olarak kurulur. Ankamon\'da önbelleklenir, aylık zamanlanmış görevle güncellenir.',
+            'version_file' => ['/data/openssh-win/openssh-win.json', '/opt/ankamon/openssh/openssh-win.json'],
+            'url' => 'https://github.com/PowerShell/Win32-OpenSSH'],
+        ['category' => 'Akıllı tahta', 'name' => 'eta-112', 'where' => 'cache',
+            'role' => 'BIOS parolası oku / ayarla / temizle hazır işlemleri: tahtaya kopyalanıp orada çalışır. Ankamon\'da önbelleklenir.',
+            'version_file' => '/data/tools/eta-112/state.json', 'version_key' => 'commit', 'checked_key' => 'checked',
+            'url' => 'https://github.com/enseitankado/eta-112'],
+    ];
+
     public function index(Request $request): array
     {
         $file = @file_get_contents(self::VERSIONS_FILE);
@@ -139,33 +156,104 @@ final class SoftwareApi
                 'service' => $service,
                 'state' => $service !== null ? ($states[$service] ?? 'UNKNOWN') : ($version !== '' ? 'INSTALLED' : 'MISSING'),
                 'url' => $url,
+                'ext' => null,
+                'extension' => 'Çekirdek',
             ];
         }
-        // Eklentilerin yazılımları: ext/<ad>/software.json [{category, name, role, version | version_file, service, url}]
-        // (version_file: eklentinin çalışırken yazdığı JSON, "version" alanı — ör. ilk açılışta indirdiği bileşen).
-        foreach (glob(Extensions::dir() . '/*/software.json') ?: [] as $file) {
-            $list = json_decode((string) @file_get_contents($file), true);
-            foreach (is_array($list) ? $list : [] as $c) {
-                if (!is_array($c) || empty($c['name'])) {
-                    continue;
-                }
-                $version = (string) ($c['version'] ?? '');
-                if (!empty($c['version_file'])) {
-                    $info = json_decode((string) @file_get_contents((string) $c['version_file']), true);
-                    $version = is_array($info) ? (string) ($info['version'] ?? '') : '';
-                }
-                $service = isset($c['service']) ? (string) $c['service'] : null;
-                $rows[] = [
-                    'category' => (string) ($c['category'] ?? 'Eklenti'),
-                    'name' => (string) $c['name'],
-                    'role' => (string) ($c['role'] ?? ''),
-                    'version' => $version,
-                    'service' => $service,
-                    'state' => $service !== null ? ($states[$service] ?? 'UNKNOWN') : ($version !== '' ? 'INSTALLED' : 'MISSING'),
-                    'url' => (string) ($c['url'] ?? ''),
-                ];
+        foreach (self::CORE_TOOLS as $c) {
+            $rows[] = self::fileRow(null, 'Çekirdek', $c, $states);
+        }
+        foreach (Extensions::all() as $ext => $meta) {
+            // Sütunda kısa ad: "Windows — bakım ve iyileştirme" → "Windows".
+            $title = trim(explode(' — ', (string) ($meta['title'] ?? $ext))[0]) ?: $ext;
+            foreach (self::extensionSoftware($ext) as $c) {
+                $rows[] = self::fileRow($ext, $title, $c, $states);
             }
         }
         return ['components' => $rows, 'built_at' => $build['built_at'] ?? null];
+    }
+
+    /**
+     * Eklentinin bildirdiği harici yazılımlar: ext/<ad>/software.json
+     * [{category, name, role, url, license?, where?, service?, version? | version_file + version_key?}]
+     *  - where: "container" (varsayılan — Ankamon konteynerinde çalışır), "cache" (Ankamon'da önbelleklenir,
+     *    cihazlarda çalışır), "device" (cihazda kullanılır/kurulur; sürümü cihaza göre değişir).
+     *  - version_file: eklentinin çalışırken yazdığı JSON (ya da sırayla denenecek dosyalar — düz yol ya da
+     *    {file, key, checked_key}); version_key o dosyadaki yol: noktalı metin ("winutil.version") ya da parça dizisi
+     *    (["sophia11.zip", "version"] — anahtarda nokta varsa); varsayılan "version". checked_key (isteğe bağlı): son
+     *    güncelleme denetiminin tarihi, sürümün yanına "· denetim GG.AA.YYYY" olarak eklenir.
+     * @return list<array<string,mixed>>
+     */
+    private static function extensionSoftware(string $ext): array
+    {
+        $list = json_decode((string) @file_get_contents(Extensions::dir() . "/$ext/software.json"), true);
+        return is_array($list) ? array_values(array_filter($list, fn ($c) => is_array($c) && !empty($c['name']))) : [];
+    }
+
+    /**
+     * @param string|null $ext eklenti adı (çekirdeğin aracıysa null)
+     * @param string $title Eklenti sütununda görünen ad ("Çekirdek" ya da eklentinin kısa adı)
+     * @param array<string,mixed> $c software.json maddesi
+     * @param array<string,string> $states supervisord program → durum
+     * @return array<string,mixed>
+     */
+    private static function fileRow(?string $ext, string $title, array $c, array $states): array
+    {
+        $version = (string) ($c['version'] ?? '');
+        if (!empty($c['version_file'])) {
+            $version = '';
+            // Sırayla denenir; madde düz yol (anahtar version_key) ya da {file, key, checked_key}.
+            foreach ((array) $c['version_file'] as $src) {
+                $src = is_array($src) ? $src : ['file' => $src];
+                $info = json_decode((string) @file_get_contents((string) ($src['file'] ?? '')), true);
+                $found = self::jsonPath($info, $src['key'] ?? ($c['version_key'] ?? 'version'));
+                if (is_scalar($found) && (string) $found !== '') {
+                    // Dal izleyen araçların sürümü commit'tir: kısa biçimi (git log --oneline gibi).
+                    $version = preg_match('/^[0-9a-f]{40}$/', (string) $found) ? substr((string) $found, 0, 7) : (string) $found;
+                    $checked = self::jsonPath($info, $src['checked_key'] ?? ($c['checked_key'] ?? null));
+                    if (is_string($checked) && $checked !== '') {
+                        $version .= ' · denetim ' . (preg_match('/^(\d{4})-(\d\d)-(\d\d)/', $checked, $m)
+                            ? "$m[3].$m[2].$m[1]" : $checked);
+                    }
+                    break;
+                }
+            }
+        }
+        $service = isset($c['service']) ? (string) $c['service'] : null;
+        $where = (string) ($c['where'] ?? 'container');
+        $state = match (true) {
+            $ext !== null && !Extensions::active($ext) => 'EXT_OFF',
+            $service !== null => $states[$service] ?? 'UNKNOWN',
+            $where === 'device' => 'DEVICE',
+            $where === 'cache' => $version !== '' ? 'CACHED' : 'NOT_CACHED',
+            default => $version !== '' ? 'INSTALLED' : 'MISSING',
+        };
+        $role = (string) ($c['role'] ?? '');
+        if (!empty($c['license'])) {
+            $role .= ($role !== '' ? ' ' : '') . 'Lisans: ' . $c['license'] . '.';
+        }
+        return [
+            'category' => (string) ($c['category'] ?? $title),
+            'name' => (string) $c['name'],
+            'role' => $role,
+            'version' => $version,
+            'service' => $service,
+            'state' => $state,
+            'url' => (string) ($c['url'] ?? ''),
+            'ext' => $ext,
+            'extension' => $title,
+        ];
+    }
+
+    /** JSON içinde yol: "a.b" ya da ["a.b", "c"] (anahtarda nokta varsa); yol yoksa/bulunamazsa null. */
+    private static function jsonPath(mixed $data, mixed $path): mixed
+    {
+        if ($path === null || $path === '' || $path === []) {
+            return null;
+        }
+        foreach (is_array($path) ? $path : explode('.', (string) $path) as $part) {
+            $data = is_array($data) ? ($data[(string) $part] ?? null) : null;
+        }
+        return $data;
     }
 }

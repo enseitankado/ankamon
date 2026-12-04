@@ -32,6 +32,8 @@
  * çalışıyorsa o servisin anlık durumu (Altyapı ▸ Servisler ile aynı kaynak), değilse kurulu olup olmadığı.
  * Satıra çift tıklama projenin sayfasını yeni sekmede açar. Eskiden ayrı sayfaydı (page.Software); 2026-12-03
  * kullanıcı isteğiyle Altyapı sayfasının sekmesi (bkz. page.Infrastructure).
+ * Eklenti sütunu (kullanıcı isteği 2026-12-04): çekirdeğin bileşenleri "Çekirdek", eklentilerin kullandığı harici
+ * araçlar (ext/<ad>/software.json) eklentinin adıyla; cihazlarda çalışan araçların durumu "Cihazda"/"Önbellekte".
  */
 qx.Class.define("ankamon.ui.system.Software", {
   extend: ankamon.ui.system.Tab,
@@ -40,7 +42,8 @@ qx.Class.define("ankamon.ui.system.Software", {
     STATE: {
       RUNNING: "✓ Çalışıyor", STARTING: "… Başlıyor", STOPPING: "… Duruyor", BACKOFF: "✗ Tekrar deneniyor",
       STOPPED: "■ Durduruldu", EXITED: "■ Bitti", FATAL: "✗ Başlatılamadı", UNKNOWN: "? Bilinmiyor",
-      INSTALLED: "✓ Kurulu", MISSING: "✗ Bulunamadı"
+      INSTALLED: "✓ Kurulu", MISSING: "✗ Bulunamadı",
+      CACHED: "✓ Önbellekte", NOT_CACHED: "… Henüz indirilmedi", DEVICE: "◇ Cihazda", EXT_OFF: "— Eklenti kapalı"
     }
   },
 
@@ -48,6 +51,7 @@ qx.Class.define("ankamon.ui.system.Software", {
     super(page, "Yazılımlar");
     this.__table = page._createTable([
       { id: "name", label: "Yazılım", width: 210 },
+      { id: "extension", label: "Eklenti", width: 110, choices: true },
       { id: "version", label: "Sürüm", width: 150 },
       { id: "state", label: "Durum", width: 140 },
       { id: "role", label: "Ankamon'daki işlevi" },
@@ -74,12 +78,15 @@ qx.Class.define("ankamon.ui.system.Software", {
       const STATE = ankamon.ui.system.Software.STATE;
       this.__rows = data.components;
       this.__table.getTableModel().setData(data.components.map((c, i) => [
-        i, c.name, c.version || "bilinmiyor", STATE[c.state] || c.state, c.role, c.service || "—", c.category
+        i, c.name, c.extension || "Çekirdek", c.version || (c.state === "DEVICE" ? "cihaza göre" : "bilinmiyor"),
+        STATE[c.state] || c.state, c.role, c.service || "—", c.category
       ]));
       const bad = data.components.filter(c => ["FATAL", "BACKOFF", "UNKNOWN", "MISSING", "STOPPED", "EXITED"].includes(c.state));
       const esc = qx.bom.String.escape;
+      const fromExt = data.components.filter(c => c.ext).length;
       this.__summary =
         `${data.components.length} bileşen` +
+        (fromExt ? ` (${fromExt} tanesi eklentilerden)` : "") +
         (bad.length ? ` · <span style="color:#c42b1c">Dikkat: ${esc(bad.map(c => c.name).join(", "))}</span>` : " · hepsi çalışıyor/kurulu") +
         (data.built_at ? ` · sürümler imajın üretildiği an okundu: ${esc(ankamon.util.Format.dateTime(data.built_at * 1000))}` : "") +
         " · veritabanı ve TimescaleDB sürümü canlı";
