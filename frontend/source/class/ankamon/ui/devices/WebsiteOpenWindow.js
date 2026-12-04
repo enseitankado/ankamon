@@ -42,6 +42,9 @@
  *    allow-same-origin yok — sitenin betikleri Ankamon'a dokunamaz) gösterilir; bazı öğeler eksik görünebilir;
  *  - unverified: sunucu denetleyemedi (yerel ağ adresi vb.; sunucu yerel ağa istek atmaz) → bu tarayıcıdan doğrudan denenir;
  *  - none: ön izleme yok, neden yazılır — "Aç" yine çalışır.
+ * Site çerçeveye izin vermiyorsa (proxy/none) ya da sunucu denetleyemediyse (unverified) bu durum ön izleme ALANININ İÇİNDE,
+ * üstte bir uyarı şeridiyle açıkça yazılır (kullanıcı isteği 2026-12-04: yalıtılmış kopya boş/bozuk görünebiliyor, alttaki
+ * küçük durum satırı gözden kaçıyordu); şerit "×" ile gizlenir, sonraki ön izlemede yeniden çıkar.
  */
 qx.Class.define("ankamon.ui.devices.WebsiteOpenWindow", {
   type: "static",
@@ -120,7 +123,13 @@ qx.Class.define("ankamon.ui.devices.WebsiteOpenWindow", {
         "border-radius:3px;box-shadow:0 0 0 1px rgba(128,128,128,.55)'>" +
         "<div data-wpv='msg' style='position:absolute;left:0;top:0;right:0;bottom:0;z-index:1;display:flex;align-items:center;" +
         "justify-content:center;text-align:center;padding:12px;box-sizing:border-box;color:#d0d0d0;font-size:13px;line-height:1.5;" +
-        "background:rgba(27,27,27,.88)'></div></div>"
+        "background:rgba(27,27,27,.88)'></div>" +
+        "<div data-wpv='note' style='position:absolute;left:0;top:0;right:0;z-index:2;display:none;align-items:flex-start;gap:8px;" +
+        "padding:7px 30px 7px 10px;box-sizing:border-box;background:#fff4ce;color:#3d2e00;font-size:12.5px;line-height:1.45;" +
+        "border-bottom:1px solid #e0b400;box-shadow:0 1px 4px rgba(0,0,0,.35)'>" +
+        "<span style='font-size:16px;line-height:1.1'>⚠</span><div data-wpv='notetext'></div>" +
+        "<span data-wpv='noteclose' title='Uyarıyı gizle' style='position:absolute;right:8px;top:5px;cursor:pointer;" +
+        "font-size:15px;color:#6b5500'>✕</span></div></div>"
       ).set({ overflowX: "hidden", overflowY: "hidden", minWidth: 320, minHeight: 180, height: 310 });
       win.add(stage, { flex: 1 });
 
@@ -148,6 +157,16 @@ qx.Class.define("ankamon.ui.devices.WebsiteOpenWindow", {
           msg.style.display = html ? "flex" : "none";
         }
       };
+      // Ön izleme alanının üstündeki uyarı şeridi (çerçeve yasağı / denetlenemeyen adres); boş metin şeridi kaldırır.
+      let noteHtml = "";
+      const showNote = html => {
+        noteHtml = html || "";
+        const note = node("note");
+        if (note) {
+          node("notetext").innerHTML = noteHtml;
+          note.style.display = noteHtml ? "flex" : "none";
+        }
+      };
       const layout = () => {
         const screen = node("screen");
         const size = stage.getInnerSize();
@@ -166,6 +185,11 @@ qx.Class.define("ankamon.ui.devices.WebsiteOpenWindow", {
       };
       stage.addListener("appear", () => {
         showMessage(messageText);
+        showNote(noteHtml);
+        const close = node("noteclose");
+        if (close && !close.onclick) {
+          close.onclick = () => (node("note").style.display = "none");
+        }
         layout();
       });
       stage.addListener("resize", layout);
@@ -233,6 +257,7 @@ qx.Class.define("ankamon.ui.devices.WebsiteOpenWindow", {
         field.setValue(url);
         const mine = ++seq;
         clearFrame();
+        showNote("");
         showMessage("Site denetleniyor…");
         setStatus("");
         previewButton.setEnabled(false);
@@ -261,8 +286,10 @@ qx.Class.define("ankamon.ui.devices.WebsiteOpenWindow", {
           setStatus(esc(sizeNote + httpNote));
         } else if (res.mode === "proxy") {
           loadFrame("/api/website-preview/page?url=" + encodeURIComponent(res.final_url || url), true);
-          setStatus(esc(`${res.reason || ""} Ön izleme Ankamon üzerinden, yalıtılmış kipte gösteriliyor: bazı öğeler eksik ya da ` +
-            `farklı görünebilir; cihazlarda site olağan biçimde açılır.${httpNote}`));
+          showNote("<b>Bu site çerçeve içinde görüntülenmeye izin vermiyor.</b> " + esc(res.reason || "") +
+            "<br>Aşağıdaki görünüm Ankamon üzerinden alınmış yaklaşık bir kopyadır: boş, eksik ya da farklı görünebilir. " +
+            "<b>Aç</b> ile cihazlarda site olağan biçimde, tam olarak açılır.");
+          setStatus(esc(sizeNote + httpNote));
         } else if (res.mode === "unverified") {
           const target = res.frame_url || url;
           const why = String(res.reason || "bilinmeyen neden").replace(/\.$/, "");
@@ -273,12 +300,16 @@ qx.Class.define("ankamon.ui.devices.WebsiteOpenWindow", {
             setStatus(esc(`Ankamon bu adresi sunucudan denetlemedi: ${why}.`));
           } else {
             loadFrame(target, false);
-            setStatus(esc(`Ankamon bu adresi sunucudan denetlemedi (${why}); ön izleme bu tarayıcıdan doğrudan deneniyor — site ` +
-              "çerçevede gösterilmeye izin vermiyorsa boş ya da hata sayfası görünür."));
+            showNote("<b>Sitenin çerçeve içinde görüntülenmeye izin verip vermediği denetlenemedi</b> (" + esc(why) + "). " +
+              "Aşağıda boş ya da «bağlanmayı reddetti» sayfası görünüyorsa site çerçeveye izin vermiyordur; <b>Aç</b> ile " +
+              "cihazlarda yine de açılabilir.");
+            setStatus(esc(sizeNote));
           }
         } else {
-          showMessage("Bu site ön izlemeye izin vermiyor; <b>Aç</b> ile cihazlarda yine de açılabilir.");
-          setStatus(esc(res.reason || ""));
+          showMessage("<b>Bu adres çerçeve içinde görüntülenmeye izin vermiyor</b> ve bir web sayfası değil" +
+            (res.type ? ` (${esc(res.type)})` : "") + "; ön izlenemez.<br>" + esc(res.reason || "") +
+            "<br><b>Aç</b> ile cihazlarda yine de açılabilir.");
+          setStatus("");
         }
       };
 
