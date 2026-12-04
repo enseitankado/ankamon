@@ -1060,20 +1060,42 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       devices = view;
       const menu = this.menu(device, user, devices, sessionOps) || new qx.ui.menu.Menu();
       const reachable = devices.some(b => b.online);
-      const own = ankamon.ext.Extensions.deviceMenuItems(device, devices, user, scope).filter(item => {
+      // Eklentinin kendi grupları (parent çekirdekte bir grup değilse — ör. "Wi-Fi"): ad → alt menülü üst madde.
+      const extGroups = new Map();
+      const own = ankamon.ext.Extensions.deviceMenuItems(device, devices, user, scope).map(item => {
         const parent = item.getUserData("ankamon.menuParent");
         const host = parent && menu.getChildren().find(c => c instanceof qx.ui.menu.Button && c.getMenu()
           && c.getUserData("ankamon.menuKey") === parent);
         if (host) {
           host.getMenu().add(item);
-        } else if (parent && !reachable && this.SSH_GROUPS.includes(parent)) {
-          // SSH isteyen gruba asılan eklenti maddesi (ör. Dosyalar ▸ Antivirüs taraması) grup yokken "Diğer"e düşüyordu ve
-          // kapalı/yönetilemeyen cihazda da açık kalıyordu (kullanıcı isteği 2026-12-04): seçimde açık, yönetilebilir cihaz yoksa kapalı.
-          item.setEnabled(false);
-          item.setToolTipText("Seçili cihaz kapalı ya da şu an yönetilemiyor (Ankamon SSH ile giriş yapamıyor)");
+          return null;
         }
-        return !host;
-      });
+        if (parent && this.SSH_GROUPS.includes(parent)) {
+          if (!reachable) {
+            // SSH isteyen gruba asılan eklenti maddesi (ör. Dosyalar ▸ Antivirüs taraması) grup yokken "Diğer"e düşüyordu ve
+            // kapalı/yönetilemeyen cihazda da açık kalıyordu (kullanıcı isteği 2026-12-04): seçimde açık, yönetilebilir cihaz yoksa kapalı.
+            item.setEnabled(false);
+            item.setToolTipText("Seçili cihaz kapalı ya da şu an yönetilemiyor (Ankamon SSH ile giriş yapamıyor)");
+          }
+          return item;
+        }
+        if (parent) {
+          // Çekirdekte olmayan grup (kullanıcı isteği 2026-12-04: Wi-Fi maddeleri sağ menüde tek "Wi-Fi ▸" altında): ilk
+          // maddenin yerinde kurulur, simgesi o maddenin simgesi; aynı adlı öteki maddeler altına toplanır. Araç çubuğu bu
+          // alt menüye iner (ankamon.extGroup — bkz. ui.devices.ActionBar.__collect).
+          const group = extGroups.get(parent);
+          if (group) {
+            group.getMenu().add(item);
+            return null;
+          }
+          const created = this.menuButton(item.getUserData("ankamon.menuIcon"), parent, null, new qx.ui.menu.Menu());
+          created.setUserData("ankamon.extGroup", true);
+          created.getMenu().add(item);
+          extGroups.set(parent, created);
+          return created;
+        }
+        return item;
+      }).filter(Boolean);
       if (own.length) {
         if (menu.getChildren().length) {
           menu.add(new qx.ui.menu.Separator());
@@ -1167,16 +1189,15 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       };
       if (device.online) {
         const online = devices.filter(b => b.online);
-        // Komut çalıştır ▸ Hazır / Serbest komut çalıştır, Web terminal (kullanıcı isteği: sıra ve etiket bu).
+        // Komut çalıştır ▸ Komut çalıştır, Web terminal (kullanıcı isteği: sıra bu).
         const commands = sub();
         if (can("actions") || can("shell")) {
-          // Serbest komut yetkisi ("shell") yoksa pencerede serbest komut kutusu çıkmaz: etiket de "Hazır komut çalıştır" (2026-11-26
-          // rol denetimi — Teknik servis rolünde "Serbest" yanıltıyordu). Menü anahtarı aynı kalır (araç çubuğu Komut düğmesi ve
-          // platforms/catalog.json bu anahtarla eşleşir).
-          const runButton = this.menuButton(ICON.run, (can("shell") ? "Hazır / Serbest komut çalıştır" : "Hazır komut çalıştır") + count,
-            () => this.run(devices, user));
+          // Görünen ad "Komut çalıştır" (kullanıcı isteği 2026-12-04; önce "Hazır / Serbest komut çalıştır", serbest komut yetkisi —
+          // "shell" — olmayanda "Hazır komut çalıştır"). Menü anahtarı ESKİ ADIYLA kalır: araç çubuğu Komut düğmesi, sabitlenen komutlar
+          // ve platforms/catalog.json bu anahtarla eşleşir; grubun adıyla ("Komut çalıştır") aynı olsaydı grup da işlev sanılırdı.
+          const runButton = this.menuButton(ICON.run, "Komut çalıştır" + count, () => this.run(devices, user));
           runButton.setUserData("ankamon.menuKey", "Hazır / Serbest komut çalıştır");
-          runButton.setUserData("ankamon.menuText", can("shell") ? "Hazır / Serbest komut çalıştır" : "Hazır komut çalıştır");
+          runButton.setUserData("ankamon.menuText", "Komut çalıştır");
           commands.add(runButton);
         }
         if (can("shell")) {
@@ -1194,6 +1215,25 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // Araç çubuğu (ui.devices.ActionBar) aynı maddeleri kendi düğmelerine dağıtır — değişiklik orada da gözden geçirilir.
         const screens = sub();
         const display = sub();
+        // Web sitesi aç: seçili cihazlardan oturumu açık olanlarda varsayılan tarayıcıyla, tam ekran; pencerede önce ön izlenebilir
+        // (bkz. ui.devices.WebsiteOpenWindow, worker executor/open_url.py). Windows'ta oturum yoklaması yok (session_username hep
+        // boş): çevrimiçi Windows cihazlar listeye girer, oturum yoksa görev "açık oturum yok" der (executor/open_url_windows.py).
+        // Yönet ve Ekran alt menülerinin İKİSİNDE de (kullanıcı isteği 2026-12-04: araç çubuğundaki ayrı "Web sitesi" düğmesi kalktı;
+        // Ekran ve Yönet düğmeleri bu alt menülerin aynasıdır).
+        const website = target => {
+          if (!can("screen.web")) {
+            return;
+          }
+          const withSession = os("Web sitesi aç…", online).filter(b => b.session_username || P.familyOf(b) === "windows");
+          const webCount = withSession.length > 1 ? ` (${withSession.length} cihaz)` : "";
+          const button = this.menuButton(ICON.web, "Web sitesi aç…" + webCount, () => this.openWebsite(withSession));
+          button.setEnabled(withSession.length > 0);
+          if (!withSession.length) {
+            button.setShowToolTipWhenDisabled(true);
+            button.setToolTipText("Seçili cihazlarda açık oturum yok: site, oturumu açık bir kullanıcının ekranında açılır");
+          }
+          target.add(button);
+        };
         if (can("screen")) {
           subAdd(screens, ICON.screen, "Ekranı göster" + count, () => this.screen(os("Ekranı göster", devices), user));
         }
@@ -1242,6 +1282,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           stateAdd(display, ICON.relayStop, "Ekran aktarımını durdur", online.filter(b => b.relay_source || b.relay_is_source || b.relay_source === undefined),
             list => this.__powerJob({ type: "relay_stop", device_ids: list.map(b => b.id) }, "Ekran aktarımını durdur", "relay_stop", "durdurma", user));
         }
+        website(display);
         // Klavye/fare/dokunmatik kilidi: seçili cihazların yalnız uygun olanlarına (bkz. worker executor/inputlock.py). Klavye
         // kilidi ekran klavyesini, fare kilidi dokunmayı da kapatır. Durumu bilinmeyen cihaz iki maddede de sayılır.
         if (can("screen.input")) {
@@ -1281,6 +1322,13 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           if (filter.getChildren().length) {
             screens.add(this.menuButton(ICON.webFilter, "Web filtresi", null, filter));
           }
+        }
+        website(screens);
+        // Yönet ▸ PIN anahtarları… (kullanıcı isteği 2026-12-04): seçimde çevrim içi bir Pardus ETAP tahtası varsa; bir tahtanın PIN
+        // anahtarları karşılaştırılıp başka tahtalara yazılır, hedefte zaten olanlar için ne yapılacağı pencerede sorulur
+        // (bkz. ui.devices.EtapPinCopy). PIN bir giriş bilgisi: Parola ayarla ile aynı yetki.
+        if (can("devices.passwords") && ankamon.ui.devices.EtapPinCopy.applies(os("PIN anahtarları…", online))) {
+          subAdd(screens, ankamon.ui.devices.EtapPinCopy.ICON, "PIN anahtarları…", () => ankamon.ui.devices.EtapPinCopy.open(devices));
         }
         // Yönet ▸ Görev yöneticisi ve Sohbet (kullanıcı isteği 2026-11-26: eskiden menünün üst düzeyinde ve araç çubuğunda ayrı
         // düğmeydiler). Görev yöneticisi: canlı SSH, çoklu seçimde bütün çevrim içi cihazlar TEK pencerede (ui.taskmgr.Window).
@@ -1363,15 +1411,6 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           files.add(this.menuButton(ICON.backup, "Yedekle/Geri al" + count, () => ankamon.ui.homebackup.Window.open(os("Yedekle/Geri al", online), user)));
         }
         group(ICON.filemanager, "Dosyalar", files);
-        // Web sitesi aç: seçili cihazlardan oturumu açık olanlarda varsayılan tarayıcıyla, tam ekran; pencerede önce ön izlenebilir
-        // (bkz. ui.devices.WebsiteOpenWindow, worker executor/open_url.py). Windows'ta oturum yoklaması yok (session_username hep
-        // boş): çevrimiçi Windows cihazlar listeye girer, oturum yoksa görev "açık oturum yok" der (executor/open_url_windows.py).
-        if (can("screen.web")) {
-          const withSession = os("Web sitesi aç…", online).filter(b => b.session_username || P.familyOf(b) === "windows");
-          const webCount = withSession.length > 1 ? ` (${withSession.length} cihaz)` : "";
-          add(ICON.web, "Web sitesi aç…" + webCount, () => this.openWebsite(withSession));
-          menu.getChildren()[menu.getChildren().length - 1].setEnabled(withSession.length > 0);
-        }
         // Wi-Fi Monitör artık ankamon-wifi eklentisinde (kullanıcı isteği 2026-11-23): yüklü ve etkinse maddeyi kendisi ekler
         // (Extensions.addDeviceMenu — araç çubuğunda "Wi-Fi" düğmesiyle).
       } else {
@@ -1719,16 +1758,17 @@ qx.Class.define("ankamon.ui.DeviceOps", {
 
     /**
      * Tek pencerede hem hazır işlem kataloğunu hem serbest komutu sunar (eski ayrı "Uzaktan işlemler" /
-     * "Toplu komut" birleştirildi). Seçim kutusunun ilk satırı "— Serbest komut —"; o seçiliyken bir
-     * komut kutusu, bir hazır işlem seçiliyken onun açıklaması + parametre formu gösterilir.
+     * "Toplu komut" birleştirildi). Üstte serbest komut kutusu (işletim sistemi ailesi başına), altında hazır komutlar
+     * ağacı (kategori klasörleri, kategori renginde — kullanıcı isteği 2026-12-04); ağaçtan komut seçilince komut kutusu
+     * kapanır, seçilen hazır işlemin açıklaması + parametre formu gösterilir.
      * @param devices {Array} hedef cihazlar
      * @param user {Map} oturum sahibi — hangi seçeneklerin sunulacağını (actions/shell yetkisi) belirler
      * @param preselect {String?} pencere bu hazır işlem (actions/<id>) seçili açılır — ör. Bakım ▸ Sensörler
      *   uyarısındaki kurulum bağlantıları; işlem listede yoksa (yetki) ilk satır kalır
      *
      * Eklentilerin hazır komutları (ankamon.ext.Extensions.addReadyCommandSource — ör. TiHA adımları) listenin sonunda
-     * kendi başlıklarıyla; seçilip Çalıştır'a basılınca eklentinin kendi yolu (penceresi/onayı) çalışır. Seçim kutusunun
-     * yanındaki "Sabitle" düğmesi seçili hazır komutu Komut menüsüne sabitler (ui.devices.ReadyCommandPins — kullanıcı
+     * kendi kategorileriyle; seçilip Çalıştır'a basılınca eklentinin kendi yolu (penceresi/onayı) çalışır. Listenin üstündeki
+     * "Sabitle" düğmesi seçili hazır komutu Komut menüsüne sabitler (ui.devices.ReadyCommandPins — kullanıcı
      * isteği 2026-11-23); sabit olanların başında ★.
      */
     async run(devices, user, preselect = null) {
@@ -1763,19 +1803,31 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const P = ankamon.ui.devices.Platforms;
       await P.load().catch(() => {});
       const present = P.counts(devices).map(([f]) => f);
-      const win = ankamon.ui.Dialog.window(`Komut çalıştır — ${ids.length} cihaz`, 620);
+      const win = ankamon.ui.Dialog.window(`Komut çalıştır — ${ids.length} cihaz`, 680);
       win.add(new qx.ui.basic.Label(`<b>Hedefler:</b> ${qx.bom.String.escape(P.summary(devices))}`)
         .set({ rich: true, toolTipText: "Cihazların işletim sistemi ailesi: komutlar ve hazır işlemler her cihaza kendi sistemine göre gönderilir." }));
-      // Liste görünümü (kullanıcı isteği 2026-11-24): satırlar daha alçak (tema dolgusu yerine 2 px), açılan liste ekran
-      // yüksekliğine göre daha uzun (varsayılan 200 px yerine görünür yüksekliğin ~%55'i), her kategori kendi renginde.
-      const select = new qx.ui.form.SelectBox().set({
-        maxListHeight: Math.max(240, Math.round(qx.bom.Viewport.getHeight() * 0.55))
-      });
-      const ROW_PADDING = [2, 6];
-      if (canCommand && present.some(f => P.supports("Hazır / Serbest komut çalıştır", f))) {
-        const free = new qx.ui.form.ListItem("— Serbest komut —", null, null).set({ padding: ROW_PADDING });
-        free.setUserData("ankamon.search", "serbest komut");
-        select.add(free);
+      // Düzen (kullanıcı isteği 2026-12-04): üstte komut yazım kutusu (serbest komut), altında hazır komutlar AĞACI — kategoriler
+      // kendi renklerinde klasör, komutlar altlarında aynı renkte. Ağaçtan bir komut seçilince yazım kutusu kapanır (çalışacak olan
+      // seçili hazır komuttur); "Seçimi kaldır" kutuyu yeniden açar. Önce: tek açılır liste, ilk satırı "— Serbest komut —".
+      const shells = canCommand ? present.filter(f => P.supports("Hazır / Serbest komut çalıştır", f)) : [];
+      const commandArea = {};
+      if (shells.length) {
+        // Aile başına komut kutusu (yalnız seçimde bulunan ve serbest komutu destekleyen aileler).
+        const other = present.filter(f => !shells.includes(f));
+        win.add(new qx.ui.basic.Label("<b>Komut yazın</b> — her cihaza kendi işletim sisteminin kutusundaki komut gider; boş bırakılan " +
+          "sistemdeki cihazlar atlanır." + (other.length ? ` ${other.map(f => P.label(f)).join(", ")} cihazlarda serbest komut tanımlı değil.` : ""))
+          .set({ rich: true, wrap: true }));
+        const hint = { linux: "ör. systemctl restart prometheus-node-exporter", windows: "ör. Get-Service | Where-Object Status -eq 'Running'",
+          macos: "ör. softwareupdate -l" };
+        shells.forEach(f => {
+          const fam = P.catalog().families[f] || {};
+          const n = P.counts(devices).find(([x]) => x === f)[1];
+          win.add(new qx.ui.basic.Label(`<b>${qx.bom.String.escape(P.label(f))}</b> — ${n} cihaz · ${fam.shell === "powershell" ? "PowerShell" : "bash"}`)
+            .set({ rich: true, marginTop: 2 }));
+          commandArea[f] = new qx.ui.form.TextArea("").set({ font: "app-mono", height: shells.length > 1 ? 70 : 100, placeholder: hint[f] || "",
+            showToolTipWhenDisabled: true });
+          win.add(commandArea[f]);
+        });
       }
       const categoryColor = {};
       const colorOf = category => {
@@ -1785,121 +1837,167 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
         return categoryColor[category];
       };
-      // Seçili/üzerine gelinen satır temanın seçim rengine döner (renkli yazı seçim zemininde okunmaz).
-      select.getChildControl("list").addListener("changeSelection", e => {
-        const sel = e.getData();
-        select.getChildren().forEach(i => i.getUserData("ankamon.color") &&
-          i.getChildControl("label").setTextColor(sel.includes(i) ? null : i.getUserData("ankamon.color")));
-      });
       const famText = a => (a.platforms || ["linux"]).map(f => P.label(f)).join(", ");
-      // Seçim satırının metni: sabitse başında ★ (sabitleme değişince yeniden yazılır — bkz. pinBtn). Sağda işletim sistemi
-      // adı yerine harfi (kullanıcı isteği 2026-12-04: L/W/M, anlamı satırın ipucunda — P.lettersHint).
-      const itemText = (category, title, model) => `${Pins.isPinned(user, pinEntry(model).key) ? "★ " : ""}${category} — ${title}  [${P.letters((model.extEntry || model).platforms)}]`;
+      // Komut satırının metni: sabitse başında ★ (sabitleme değişince yeniden yazılır — bkz. pinBtn). Kategori satırda yazmaz (üstündeki
+      // klasör); sağda işletim sistemi adı yerine harfi (kullanıcı isteği 2026-12-04: L/W/M, anlamı satırın ipucunda — P.lettersHint).
+      const itemText = (title, model) => `${Pins.isPinned(user, pinEntry(model).key) ? "★ " : ""}${title}  [${P.letters((model.extEntry || model).platforms)}]`;
       // Arama (kullanıcı isteği 2026-12-04): kategori, ad ve açıklamada Türkçe büyük/küçük harf duyarsız geçer.
       const fold = s => String(s || "").toLocaleLowerCase("tr");
+      const tree = new qx.ui.tree.Tree().set({ hideRoot: true, rootOpenClose: true, selectionMode: "single", minHeight: 160,
+        height: shells.length ? 230 : 320 });
+      const root = new qx.ui.tree.TreeFolder("");
+      root.setOpen(true);
+      tree.setRoot(root);
+      const noIcon = item => item.getChildControl("icon").exclude(); // ui.Shell gibi: tema klasör/dosya resmi yok
+      const folders = new Map();
+      const leaves = [];
+      const folderOf = category => {
+        let folder = folders.get(category);
+        if (!folder) {
+          folder = new qx.ui.tree.TreeFolder(category);
+          noIcon(folder);
+          folder.getChildControl("label").set({ textColor: colorOf(category), rich: true });
+          folder.setUserData("ankamon.color", colorOf(category));
+          folders.set(category, folder);
+          root.add(folder);
+        }
+        return folder;
+      };
       const addItem = (category, title, model) => {
         // Hedeflerin hiçbirinin desteklemediği komut listede görünmez (kullanıcı isteği 2026-12-01; 2026-12-04 yinelendi).
         if (!present.some(f => ((model.extEntry || model).platforms || ["linux"]).includes(f))) {
           return;
         }
-        const item = new qx.ui.form.ListItem(itemText(category, title, model), null, model).set({ padding: ROW_PADDING,
-          toolTipText: P.lettersHint((model.extEntry || model).platforms) });
-        item.setUserData("ankamon.itemText", () => itemText(category, title, model));
-        item.setUserData("ankamon.search", fold([category, title, model.extEntry ? model.extEntry.hint : model.description].join(" ")));
-        item.setUserData("ankamon.color", colorOf(category));
-        // Renk etikete verilir: temalar (ör. Fluent) etiketin rengini kendisi atar, ListItem'ınki geçmez.
-        item.getChildControl("label").setTextColor(colorOf(category));
-        select.add(item);
+        const leaf = new qx.ui.tree.TreeFile(itemText(title, model)).set({ toolTipText: P.lettersHint((model.extEntry || model).platforms) });
+        noIcon(leaf);
+        leaf.setUserData("ankamon.model", model);
+        leaf.setUserData("ankamon.itemText", () => itemText(title, model));
+        leaf.setUserData("ankamon.search", fold([category, title, model.extEntry ? model.extEntry.hint : model.description].join(" ")));
+        leaf.setUserData("ankamon.color", colorOf(category));
+        // Renk etikete verilir: temalar (ör. Fluent) etiketin rengini kendisi atar, öğeninki geçmez.
+        leaf.getChildControl("label").setTextColor(colorOf(category));
+        folderOf(category).add(leaf);
+        leaves.push(leaf);
       };
       actions.forEach(a => addItem(a.category, a.title, a));
       extEntries.forEach(e => addItem(e.category || "Eklenti", e.label, { extEntry: e }));
-      if (!select.getChildren().length) {
+      if (!leaves.length && !shells.length) {
         ankamon.ui.Dialog.alert(`Seçili cihazlarda (${qx.bom.String.escape(P.summary(devices))}) çalıştırabileceğiniz komut yok.`);
         win.close();
         return;
       }
+      // Kategori klasörünün adında komut sayısı; tek kategori varsa açık başlar, yoksa kapalı (kategoriler bir bakışta görünsün).
+      folders.forEach((folder, category) => {
+        folder.setLabel(`<b>${qx.bom.String.escape(category)}</b> <span style="opacity:.75">(${folder.getChildren().length})</span>`);
+        folder.setOpen(folders.size === 1);
+      });
+      // Seçili/üzerine gelinen satır temanın seçim rengine döner (renkli yazı seçim zemininde okunmaz).
+      tree.addListener("changeSelection", e => {
+        const sel = e.getData();
+        leaves.concat([...folders.values()]).forEach(i => i.getChildControl("label").setTextColor(sel.includes(i) ? null : i.getUserData("ankamon.color")));
+      });
+      const current = () => {
+        const item = tree.getSelection()[0];
+        return (item && item.getUserData("ankamon.model")) || null;
+      };
+
       // Seçili hazır komutu Komut menüsüne (sağ menü Komut çalıştır ▸ ve araç çubuğu Komut düğmesi) sabitle / kaldır.
       const pinBtn = new qx.ui.form.Button("").set({ padding: [2, 8] });
-      const selectRow = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
-      selectRow.add(select, { flex: 1 });
-      selectRow.add(pinBtn);
-      // Aranabilir liste (kullanıcı isteği 2026-12-04): yazdıkça eşleşmeyen satırlar listeden çıkar, ilk eşleşen seçilir ve
-      // liste açılır; ↓/Enter listeyi açar, Esc aramayı temizler. Sayaç kaç komutun kaldığını söyler.
-      const total = select.getChildren().length;
+      const clearBtn = new qx.ui.form.Button("Seçimi kaldır").set({ padding: [2, 8], visibility: shells.length ? "visible" : "excluded",
+        toolTipText: "Hazır komut seçimini kaldırır; yukarıdaki komut kutusu yeniden yazılabilir olur." });
+      clearBtn.addListener("execute", () => tree.resetSelection());
+      // Aranabilir liste (kullanıcı isteği 2026-12-04): yazdıkça eşleşmeyen komutlar ve boş kalan kategoriler gizlenir, eşleşenlerin
+      // kategorileri açılır; ↓/Enter ağaca geçer (ilk eşleşen seçilir), Esc aramayı temizler. Sayaç kaç komutun kaldığını söyler.
+      const total = leaves.length;
       const search = new qx.ui.form.TextField().set({ placeholder: "Hazır komut ara (ad, kategori, açıklama)…", liveUpdate: true,
-        toolTipText: "Yazdıkça liste süzülür. ↓ ya da Enter listeyi açar, Esc aramayı temizler." });
+        toolTipText: "Yazdıkça liste süzülür. ↓ ya da Enter listeye geçer, Esc aramayı temizler." });
       const found = new qx.ui.basic.Label(`${total} komut`).set({ textColor: "app-muted", minWidth: 70, textAlign: "right" });
-      const searchRow = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
-      searchRow.add(search, { flex: 1 });
-      searchRow.add(found);
-      win.add(searchRow);
-      win.add(selectRow);
-      const applySearch = open => {
+      const listHead = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" })).set({ marginTop: shells.length ? 8 : 0 });
+      listHead.add(new qx.ui.basic.Label("<b>Hazır komutlar</b>").set({ rich: true }));
+      listHead.add(search, { flex: 1 });
+      listHead.add(found);
+      listHead.add(pinBtn);
+      listHead.add(clearBtn);
+      if (leaves.length) {
+        win.add(listHead);
+        win.add(tree, { flex: 1 });
+      }
+      const visibleLeaves = () => leaves.filter(l => l.getVisibility() === "visible");
+      const applySearch = () => {
         const words = fold(search.getValue()).split(/\s+/).filter(Boolean);
-        const visible = [];
-        select.getChildren().forEach(i => {
-          const hit = words.every(w => (i.getUserData("ankamon.search") || "").includes(w));
-          i.setVisibility(hit ? "visible" : "excluded");
-          hit && visible.push(i);
+        leaves.forEach(l => l.setVisibility(words.every(w => (l.getUserData("ankamon.search") || "").includes(w)) ? "visible" : "excluded"));
+        folders.forEach(folder => {
+          const any = folder.getChildren().some(l => l.getVisibility() === "visible");
+          folder.setVisibility(any ? "visible" : "excluded");
+          if (words.length && any) {
+            folder.setOpen(true);
+          }
         });
-        found.set({ value: words.length ? `${visible.length} / ${total} komut` : `${total} komut`,
-          textColor: words.length && !visible.length ? "app-warn" : "app-muted" });
-        const sel = select.getSelection()[0];
-        if (visible.length && (!sel || !visible.includes(sel))) {
-          select.setSelection([visible[0]]);
-        }
-        if (open && words.length && visible.length) {
-          select.open();
+        const shown = visibleLeaves().length;
+        found.set({ value: words.length ? `${shown} / ${total} komut` : `${total} komut`,
+          textColor: words.length && !shown ? "app-warn" : "app-muted" });
+        const sel = tree.getSelection()[0];
+        if (sel && sel.getVisibility() !== "visible") {
+          tree.resetSelection();
         }
       };
-      search.addListener("changeValue", () => applySearch(true));
+      search.addListener("changeValue", applySearch);
       // keypress: pencereyi kapatan ESC dinleyicisi de keypress'tedir (ui.WindowEscClose); burada durdurulursa ona ulaşmaz.
       search.addListener("keypress", e => {
         const key = e.getKeyIdentifier();
         if (key === "Down" || key === "Enter") {
           e.stop();
-          select.open();
-          select.focus();
+          const first = (tree.getSelection()[0] && tree.getSelection()[0].getVisibility() === "visible" && tree.getSelection()[0]) || visibleLeaves()[0];
+          if (first) {
+            first.getParent().setOpen(true);
+            tree.setSelection([first]);
+          }
+          tree.focus();
         } else if (key === "Escape" && search.getValue()) {
           e.stop(); // pencere ESC ile kapanmasın (ui.WindowEscClose): önce arama temizlenir
           search.setValue("");
         }
       });
       const syncPin = () => {
-        const sel = select.getSelection()[0];
-        const model = sel ? sel.getModel() : null;
+        const model = current();
         const pinned = !!model && Pins.isPinned(user, pinEntry(model).key);
         pinBtn.set({
           label: pinned ? "★ Sabitlendi" : "☆ Sabitle", enabled: !!model,
-          toolTipText: !model ? "Serbest komut sabitlenemez; bir hazır komut seçin."
+          toolTipText: !model ? "Sabitlemek için listeden bir hazır komut seçin (serbest komut sabitlenemez)."
             : pinned ? "Komut menüsünde sabit — tıklayınca sabitleme kalkar."
               : "Komut menüsüne sabitle: sağ menüde Komut çalıştır ▸ altında ve araç çubuğundaki Komut düğmesinde doğrudan madde olur."
         });
       };
       pinBtn.addListener("execute", () => {
-        const sel = select.getSelection()[0];
-        if (!sel || !sel.getModel()) {
+        const sel = tree.getSelection()[0];
+        if (!sel || !current()) {
           return;
         }
-        Pins.toggle(user, pinEntry(sel.getModel()));
+        Pins.toggle(user, pinEntry(current()));
         sel.setLabel(sel.getUserData("ankamon.itemText")());
         syncPin();
       });
       const desc = new qx.ui.basic.Label("").set({ rich: true, wrap: true, textColor: "app-muted" });
       win.add(desc);
       const body = new qx.ui.container.Composite(new qx.ui.layout.VBox());
-      win.add(body, { flex: 1 });
+      win.add(body);
 
       let form = null;
-      let commandArea = null;
       const showSel = () => {
-        const sel = select.getSelection()[0];
-        const action = sel ? sel.getModel() : null;
+        const action = current();
         body.removeAll().forEach(w => w.dispose());
         form = null;
-        commandArea = null;
         syncPin();
-        if (action && action.extEntry) {
+        clearBtn.setEnabled(!!action);
+        // Hazır komut seçiliyken komut kutusu kapalı: çalışacak olan seçili komuttur (kullanıcı isteği 2026-12-04).
+        Object.values(commandArea).forEach(area => area.set({ enabled: !action,
+          toolTipText: action ? "Listeden bir hazır komut seçili — serbest komut yazmak için «Seçimi kaldır»." : null }));
+        if (!action) {
+          desc.setValue(shells.length && leaves.length ? "Yukarıya bir komut yazın ya da aşağıdaki listeden bir hazır komut seçin."
+            : leaves.length ? "Listeden bir hazır komut seçin." : "");
+          return;
+        }
+        if (action.extEntry) {
           const entry = action.extEntry;
           const fams = entry.platforms || ["linux"];
           const skipped = devices.filter(b => !fams.includes(P.familyOf(b)));
@@ -1907,46 +2005,30 @@ qx.Class.define("ankamon.ui.DeviceOps", {
             `<br><span style="opacity:.8">Tanımlı olduğu sistemler: ${qx.bom.String.escape(famText(entry))}` +
             (skipped.length ? ` — <b>${skipped.length} cihaz (${qx.bom.String.escape(P.summary(skipped))}) atlanır</b>` : "") + "</span>" +
             `<br><b>${qx.bom.String.escape(entry.runNote || "Çalıştır, komutun kendi penceresini açar (ayarlar ve onay orada).")}</b>`);
-        } else if (action === null) {
-          // Aile başına komut kutusu (yalnız seçimde bulunan ve serbest komutu destekleyen aileler).
-          const shells = present.filter(f => P.supports("Hazır / Serbest komut çalıştır", f));
-          const other = present.filter(f => !shells.includes(f));
-          desc.setValue("İşaretli cihazlarda çalıştırılacak komut — her cihaza kendi işletim sisteminin kutusundaki komut gider; " +
-            "boş bırakılan sistemdeki cihazlar atlanır." + (other.length ? ` ${other.map(f => P.label(f)).join(", ")} cihazlarda serbest komut tanımlı değil.` : ""));
-          commandArea = {};
-          const hint = { linux: "ör. systemctl restart prometheus-node-exporter", windows: "ör. Get-Service | Where-Object Status -eq 'Running'",
-            macos: "ör. softwareupdate -l" };
-          shells.forEach(f => {
-            const fam = P.catalog().families[f] || {};
-            const n = P.counts(devices).find(([x]) => x === f)[1];
-            body.add(new qx.ui.basic.Label(`<b>${qx.bom.String.escape(P.label(f))}</b> — ${n} cihaz · ${fam.shell === "powershell" ? "PowerShell" : "bash"}`)
-              .set({ rich: true, marginTop: 4 }));
-            commandArea[f] = new qx.ui.form.TextArea("").set({ font: "app-mono", height: shells.length > 1 ? 90 : 140, placeholder: hint[f] || "" });
-            body.add(commandArea[f]);
-          });
+          return;
+        }
+        const usable = present.filter(f => (action.platforms || ["linux"]).includes(f));
+        const skipped = devices.filter(b => !usable.includes(P.familyOf(b)));
+        desc.setValue(qx.bom.String.escape(action.description) +
+          `<br><span style="opacity:.8">Tanımlı olduğu sistemler: ${qx.bom.String.escape(famText(action))}` +
+          (skipped.length ? ` — <b>${skipped.length} cihaz (${qx.bom.String.escape(P.summary(skipped))}) atlanır</b>` : "") + "</span>");
+        if (action.ui) {
+          // Kendi arayüzü olan hazır komut (ör. Disk editörü): Çalıştır o pencereyi açar.
+          desc.setValue(desc.getValue() + `<br><b>${ids.length === 1 ? "Çalıştır, işlemin penceresini açar."
+            : "Bu hazır komut tek cihazda çalışır — yalnız bir cihaz işaretleyin."}</b>`);
         } else {
-          const usable = present.filter(f => (action.platforms || ["linux"]).includes(f));
-          const skipped = devices.filter(b => !usable.includes(P.familyOf(b)));
-          desc.setValue(qx.bom.String.escape(action.description) +
-            `<br><span style="opacity:.8">Tanımlı olduğu sistemler: ${qx.bom.String.escape(famText(action))}` +
-            (skipped.length ? ` — <b>${skipped.length} cihaz (${qx.bom.String.escape(P.summary(skipped))}) atlanır</b>` : "") + "</span>");
-          if (action.ui) {
-            // Kendi arayüzü olan hazır komut (ör. Disk editörü): Çalıştır o pencereyi açar.
-            desc.setValue(desc.getValue() + `<br><b>${ids.length === 1 ? "Çalıştır, işlemin penceresini açar."
-              : "Bu hazır komut tek cihazda çalışır — yalnız bir cihaz işaretleyin."}</b>`);
-          } else {
-            form = this.actionForm(action);
-            if (form) {
-              body.add(form);
-            }
+          form = this.actionForm(action);
+          if (form) {
+            body.add(form);
           }
         }
       };
-      const pre = preselect && select.getChildren().find(i => i.getModel() && i.getModel().id === preselect);
+      const pre = preselect && leaves.find(l => l.getUserData("ankamon.model").id === preselect);
       if (pre) {
-        select.setSelection([pre]);
+        pre.getParent().setOpen(true);
+        tree.setSelection([pre]);
       }
-      select.addListener("changeSelection", showSel);
+      tree.addListener("changeSelection", showSel);
       showSel();
 
       // Vazgeç düğmesi yok: pencerenin kendi kapatma (×) düğmesi yeterli (kullanıcı isteği).
@@ -1954,22 +2036,23 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       // penceresi açılır (bkz. ui.Jobs) — seçim + Çalıştır zaten bilinçli bir onaydır.
       const runBtn = new qx.ui.form.Button("Çalıştır");
       runBtn.addListener("execute", () => {
-        const sel = select.getSelection()[0];
-        const action = sel ? sel.getModel() : null;
+        const action = current();
         if (action && action.extEntry) {
           win.close();
           action.extEntry.run(devices, user);
           return;
         }
-        if (action === null) {
+        if (!action) {
           const commands = {};
-          Object.entries(commandArea || {}).forEach(([f, area]) => {
+          Object.entries(commandArea).forEach(([f, area]) => {
             const text = (area.getValue() || "").trim();
             if (text) {
               commands[f] = text;
             }
           });
           if (!Object.keys(commands).length) {
+            ankamon.ui.Dialog.alert(shells.length ? "Çalıştırmak için yukarıya bir komut yazın ya da listeden bir hazır komut seçin."
+              : "Çalıştırmak için listeden bir hazır komut seçin.");
             return;
           }
           win.close();
@@ -1992,7 +2075,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       ankamon.ui.Dialog.buttons(win, [runBtn]);
       win.open();
       if (!pre) {
-        win.addListenerOnce("appear", () => search.focus());
+        win.addListenerOnce("appear", () => (shells.length ? commandArea[shells[0]] : search).focus());
       }
     },
 

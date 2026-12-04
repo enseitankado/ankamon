@@ -208,6 +208,8 @@ qx.Class.define("ankamon.ext.Extensions", {
      * currentTab çağırır). parent verilmezse sayfa kökte "Sistem"den önce durur; yol gösterimi ve ağaç sekmeleri
      * kendiliğinden gelir. icon: ağaçtaki metin simgesi (ui.Shell ICON gibi tek karakter). id çekirdek sayfalarla
      * çakışmamalı (çakışan yok sayılır). init() içinde yalnız enabled(ad) ise çağrılmalı.
+     * tabsInPathOnly: true → sekmeler sol menüde alt seçenek olarak görünmez, yalnız üst yol gösteriminde (Ankamon > Envanter >
+     * Cihazlar) ve sayfanın sekme çubuğunda (ui.Shell __buildNode).
      */
     addPage(spec) {
       this.__pages.push(spec);

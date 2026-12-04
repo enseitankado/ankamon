@@ -185,11 +185,12 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
             .setToolTipText(device ? "Varlıklar ve Akıllı Tahtalar'da aynı ad (ikisine de kaydedilir)" : null);
           // IP ve MAC kutusu yok (kullanıcı isteği 2026-12-03): salt okunurdular ve aşağıdaki Bilgiler tablosunda zaten var;
           // panoya kopyala düğmeleri de oradaki satırlarda (bkz. __htmlTable copy).
-          assetForm.text("hostname", "Bilgisayar adı", asset.hostname);
           // Fiziksel konum (kullanıcı isteği 2026-11-13): Tesis Envanteri kodu il.ilçe.tesis.bina.kat.salon ya da serbest metin;
           // daha önce girilmiş konumlar hazır listeden seçilir. Cihaza bağlı varlıkta tek değer (sunucuda iki kayıt eşlenir — göç 054).
+          // Takma adın hemen altında, Bilgisayar adı ondan sonra (kullanıcı isteği 2026-12-04: iki kutunun yeri değişti).
           assetForm.addField("location", ankamon.ui.network.PhysicalLocation.LABEL,
             ankamon.ui.network.PhysicalLocation.field(device ? (device.location || asset.location) : asset.location));
+          assetForm.text("hostname", "Bilgisayar adı", asset.hostname);
           typeBox = new qx.ui.form.ComboBox().set({ value: asset.device_type_manual || "",
             placeholder: asset.type_auto ? `otomatik: ${asset.type_auto}` : "otomatik" });
           Ops.TYPES.forEach(t => typeBox.add(new qx.ui.form.ListItem(t)));
@@ -201,6 +202,8 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           // kutusunun yanındaki kopyala düğmesi kalktı (aynı gün ikinci istek).
           assetForm.emphasize("label");
           assetForm.emphasize("location");
+          // Örnek/otomatik değer yazıları ("ör. …", "otomatik: …") soluk ve eğik: girilmiş değer sanılmasın (kullanıcı isteği 2026-12-04).
+          assetForm.softPlaceholders();
           body.add(assetForm);
         }
         body.add(new qx.ui.basic.Label("Bilgiler").set({ font: "bold", marginTop: 6 }));

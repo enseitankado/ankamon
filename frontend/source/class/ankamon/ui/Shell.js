@@ -271,6 +271,9 @@ qx.Class.define("ankamon.ui.Shell", {
       { id: "anomalies", label: "Sağlık", features: ["anomalies", "diagnose"], collapsed: true, create: u => new ankamon.page.Anomalies(u),
         // defaultTab: Sağlık düğümüne basınca her zaman Durum açılır (kullanıcı isteği 2026-11-24).
         defaultTab: "status",
+        // Sekmeleri sol menüde görünmez, yalnız üst yol gösteriminde ve sayfanın sekme çubuğunda (kullanıcı isteği 2026-12-04 —
+        // bkz. __buildNode tabsInPathOnly). Eklenti sayfaları da aynı bayrağı verebilir (Extensions.addPage).
+        tabsInPathOnly: true,
         // Denetle = eski Denetle + Tara tek sekmede (kullanıcı isteği 2026-11-12; eski "Tarama" kimliği buraya yönlenir).
         tabs: [{ key: "status", label: "Durum", features: ["anomalies", "diagnose"] }, { key: "reports", label: "Denetle", features: ["anomalies", "diagnose"] },
           { key: "Geçmiş", label: "Geçmiş", feature: "anomalies" },
@@ -378,6 +381,7 @@ qx.Class.define("ankamon.ui.Shell", {
     __dropLine: null,
     __dragGhost: null,
     __navPath: null,
+    __pathOnlyHost: null,
 
     /**
      * Ağaç düğümünün temadan gelen klasör/dosya resmini gizler: düğümde yalnız etiketteki kendi
@@ -413,8 +417,10 @@ qx.Class.define("ankamon.ui.Shell", {
 
     /**
      * İzin verilen sayfaları kullanıcının kayıtlı sırasına (bkz. nav_order) göre dizer: önce kayıtlı
-     * sıradaki id'ler o sırayla, ardından kayıtta hiç olmayanlar (yeni eklenen sayfa ya da kullanıcı
-     * hiç sıralamadıysa hepsi) PAGES'teki varsayılan sırayla sona eklenir.
+     * sıradaki id'ler o sırayla; kayıtta hiç olmayanlar (yeni eklenen sayfa — ör. sonradan kurulan bir eklentinin
+     * sayfası — ya da kullanıcı hiç sıralamadıysa hepsi) PAGES'teki varsayılan yerlerine: PAGES'te kendilerinden sonra
+     * gelen ilk kayıtlı sayfanın önüne, yoksa sona (kullanıcı isteği 2026-12-04: Mimari "Sistem"den önce — eskiden
+     * kayıtlı sırası olan kullanıcıda yeni sayfa hep Sistem'in arkasına düşüyordu).
      */
     __orderedPages(pages) {
       const byId = {};
@@ -426,7 +432,14 @@ qx.Class.define("ankamon.ui.Shell", {
           delete byId[id];
         }
       });
-      pages.forEach(p => { if (byId[p.id]) { ordered.push(p); } });
+      const saved = new Set(ordered);
+      pages.forEach((p, i) => {
+        if (!byId[p.id]) {
+          return;
+        }
+        const next = pages.slice(i + 1).find(q => saved.has(q));
+        ordered.splice(next ? ordered.indexOf(next) : ordered.length, 0, p);
+      });
       return ordered;
     },
 
@@ -498,6 +511,7 @@ qx.Class.define("ankamon.ui.Shell", {
 
       // Seçili düğüm (sayfa + sekme/grup) sekme oturumunda saklanır: tarayıcı yenilenince oraya dönülür (bkz. construct).
       this.__tree.addListener("changeSelection", e => this.__rememberNav(e.getData()[0]));
+      this.__tree.addListener("changeSelection", e => this.__markPathOnlyHost(e.getData()));
       this.__tree.addListener("changeSelection", e => {
         const item = e.getData()[0];
         if (this.__silentTree || !item || !item.getUserData("page")) {
@@ -661,6 +675,21 @@ qx.Class.define("ankamon.ui.Shell", {
       const node = branch ? new qx.ui.tree.TreeFolder(label) : new qx.ui.tree.TreeFile(label);
       this.__hideThemeIcon(node);
       node.setUserData("page", page);
+      // tabsInPathOnly (kullanıcı isteği 2026-12-04 — Sağlık, Arıza ve servis, Envanter): sekme yaprakları ağaçta durur ama
+      // sol menüde GÖRÜNMEZ — düğüm hep kapalı, aç/kapa oku yok. Yaprakları üst başlıktaki yol gösterimi okur (ui.ShellNavPath:
+      // "Ankamon > Sağlık > Durum", Sağlık'a tıklayınca sekmeler listelenir); sekme seçilince soldaki vurgu düğümün kendisinde
+      // (bkz. __markPathOnlyHost). Alt sayfası olan düğümde uygulanmaz (alt sayfalar da gizlenirdi).
+      const pathOnly = !!page.tabsInPathOnly && !children.length && !page.selfLeaf && (tabs.length || inlineTabs.length) > 0;
+      if (pathOnly) {
+        node.setUserData("pathOnlyHost", true);
+        node.setOpenSymbolMode("never");
+        node.setOpen(false);
+        node.addListener("changeOpen", e => {
+          if (e.getData()) {
+            node.setOpen(false); // qx seçimde üst klasörleri açar (Tree._onChangeSelection), __reveal de: hep kapalı kalır
+          }
+        });
+      }
       if (page.retap) {
         this.__addRetap(node);
       }
@@ -697,6 +726,9 @@ qx.Class.define("ankamon.ui.Shell", {
         this.__hideThemeIcon(leaf);
         leaf.setUserData("page", owner);
         leaf.setUserData("tab", tab.key);
+        if (pathOnly) {
+          leaf.setUserData("pathOnly", true);
+        }
         this.__addRetap(leaf);
         if (!tab.group) {
           (tab.underSelf && selfNode ? selfNode : node).add(leaf);
@@ -720,10 +752,26 @@ qx.Class.define("ankamon.ui.Shell", {
       });
       underSelf.forEach(child => selfNode.add(this.__buildNode(child, childrenOf)));
       children.filter(child => !child.first && !underSelf.includes(child) && !afterTab.includes(child)).forEach(child => node.add(this.__buildNode(child, childrenOf)));
-      if (branch) {
+      if (branch && !pathOnly) {
         this.__rememberOpen(node, page.id);
       }
       return node;
+    },
+
+    /**
+     * Seçim sol menüde görünmeyen bir sekme yaprağındaysa (tabsInPathOnly — bkz. __buildNode) vurgu yaprağın düğümüne verilir
+     * (qx'in seçim görünümü "selected" durumudur); seçim başka yere geçince kaldırılır.
+     */
+    __markPathOnlyHost(selection) {
+      const item = selection[0];
+      const host = item && item.getUserData("pathOnly") ? item.getParent() : null;
+      if (this.__pathOnlyHost && this.__pathOnlyHost !== host && !selection.includes(this.__pathOnlyHost) && !this.__pathOnlyHost.isDisposed()) {
+        this.__pathOnlyHost.removeState("selected");
+      }
+      this.__pathOnlyHost = host;
+      if (host) {
+        host.addState("selected");
+      }
     },
 
     /** Ağ ▸ Varlıklar: hep ilk alt seçenek, sürüklenemez ve önüne bir şey bırakılamaz (kullanıcı isteği 2026-11-10). */

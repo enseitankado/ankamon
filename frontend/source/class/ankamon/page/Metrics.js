@@ -163,7 +163,7 @@ qx.Class.define("ankamon.page.Metrics", {
       this.__noticeTargets = {};
       if (steps.length) {
         const path = st => {
-          const text = `Komut çalıştır ▸ Hazır / Serbest komut çalıştır ▸ Sensörler — ${esc(st.title)}`;
+          const text = `Komut çalıştır ▸ Komut çalıştır ▸ Sensörler — ${esc(st.title)}`;
           this.__noticeTargets[st.key] = st.devices.map(b => b.id);
           return canRun ? link(`data-sensor-run="${st.key}"`, text) : `<b>${text}</b>`;
         };

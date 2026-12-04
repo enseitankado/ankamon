@@ -32,20 +32,21 @@ bağlantısını açar.
 
 from __future__ import annotations
 
+import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .. import db, platforms
-from ..executor import device_password, eta_kisit_webfilter, homesize, inputlock, ntfy, open_url, relay, screenshot, ssh_key_jobs, whoami
+from ..executor import accounts, device_password, eta_kisit_webfilter, etap_pin_copy, homesize, inputlock, ntfy, open_url, relay, screenshot, ssh_key_jobs, whoami
 from ..executor.jobs import _device_access, _write_one
 from . import stream
 
 TYPES = ("screenshot", "input_lock", "relay_start", "relay_stop", "home_sizes",
          "password_status", "password_verify", "password_change", "open_url", "ntfy_test",
-         "webfilter_status", "webfilter_apply",
+         "webfilter_status", "webfilter_apply", "etap_pin_scan", "etap_pin_copy",
          "ssh_key_install", "ssh_root_rotate", "ssh_hostkey_renew", "ssh_key_recovery", "ssh_key_restore")
 
 # Çıktısı JSON olan görevlerde canlı pencereye yazılmaz (arayüz okur, pencere açılmaz).
-_QUIET = ("home_sizes", "password_status", "webfilter_status")
+_QUIET = ("home_sizes", "password_status", "webfilter_status", "etap_pin_scan")
 
 
 def _parallel(conn, job, targets, names, results, work, after=None) -> None:
@@ -119,6 +120,8 @@ def run(conn, job, targets, names, results) -> None:
         mode, deny, allow = params.get("mode", ""), params.get("denylist"), params.get("allowlist")
         _parallel(conn, job, targets, names, results,
                   lambda t: eta_kisit_webfilter.apply(t, user, password, mode, deny, allow))
+    elif kind in ("etap_pin_scan", "etap_pin_copy"):
+        _etap_pins(conn, job, targets, names, results, params, user, password)
     elif kind == "input_lock":
         input_device, lock = params.get("device", ""), bool(params.get("lock", True))
         _parallel(conn, job, targets, names, results, lambda t: inputlock.apply(t, user, password, input_device, lock),
@@ -160,6 +163,40 @@ def run(conn, job, targets, names, results) -> None:
                   _own_conn(lambda c, t: device_password.change(c, t, user, password, account, current, new)))
     else:
         raise RuntimeError(f"Bilinmeyen görev türü: {kind}")
+
+
+def _etap_pins(conn, job, targets, names, results, params, user, password) -> None:
+    """Yönet ▸ PIN anahtarları (bkz. executor/etap_pin_copy.py): kaynak BİR KEZ okunur, değerleri yalnız bu işlevin belleğinde
+    kalır (görev parametresine/çıktısına girmez); hedefler paralel taranır ya da yazılır."""
+    source_id = int(params.get("source_device_id") or 0)
+    source = etap_pin_copy.source_device(conn, source_id)
+    src, error = etap_pin_copy.read_source(source, user, password) if source else (None, "Kaynak tahta bulunamadı.")
+    if error:
+        _parallel(conn, job, targets, names, results, lambda t: {"status": "failed", "rc": None, "output": error})
+        return
+    try:
+        if job["type"] == "etap_pin_scan":
+            salt = etap_pin_copy.new_salt()
+            hashes = etap_pin_copy.source_hashes(src, salt)
+            summary = json.dumps(etap_pin_copy.source_summary(src), ensure_ascii=False)
+            _parallel(conn, job, targets, names, results,
+                      lambda t: {"status": "ok", "rc": 0, "output": summary} if t["device_id"] == source_id
+                      else etap_pin_copy.scan_target(t, user, password, salt, hashes))
+            return
+        exact = bool(params.get("exact"))
+        incoming = etap_pin_copy.selection(src, params.get("names"), exact)
+        if not incoming:
+            _parallel(conn, job, targets, names, results,
+                      lambda t: {"status": "failed", "rc": None, "output": "Seçilen anahtarlar kaynak tahtada yok."})
+            return
+        overwrite = bool(params.get("overwrite"))
+        _parallel(conn, job, targets, names, results,
+                  lambda t: {"status": "ok", "rc": 0, "output": "Kaynak tahta: dokunulmadı."} if t["device_id"] == source_id
+                  else etap_pin_copy.write_target(t, user, password, incoming, overwrite, exact),
+                  after=lambda t, r: accounts.invalidate(conn, t["device_id"]))  # ETAP hesapları özeti yeniden okunsun
+        incoming.clear()
+    finally:
+        src["keys"].clear()
 
 
 def scrub(conn, job) -> None:

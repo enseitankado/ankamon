@@ -129,7 +129,7 @@ qx.Class.define("ankamon.ui.devices.ReadyCommandPins", {
         item.setUserData("ankamon.menuKey", pin.label);
         item.setUserData("ankamon.platforms", pin.platforms || ["linux"]);
         item.setUserData("ankamon.commandPin", pin.key);
-        item.setToolTipText("Komut menüsüne sabitlenmiş hazır komut (Hazır / Serbest komut çalıştır penceresinden sabitlenir ya da kaldırılır).");
+        item.setToolTipText("Komut menüsüne sabitlenmiş hazır komut (Komut çalıştır penceresinden sabitlenir ya da kaldırılır).");
         menu.add(item);
       });
     },

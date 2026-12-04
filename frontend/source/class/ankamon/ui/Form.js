@@ -81,10 +81,12 @@ qx.Class.define("ankamon.ui.Form", {
      * Cihaz ekle: örnek değerler girilmiş değer sanılmasın). Renk temanın "text-placeholder"ının yarı saydamı — açık
      * temada açılır, koyu temada söner; tema değişince pencere yeniden açıldığında yeni renk. Firefox'un ::placeholder
      * opacity'si (0.54) sıfırlanır ki iki tarayıcıda aynı görünsün.
+     * 2026-12-04 (kullanıcı isteği, Cihaz ayrıntıları: "renkler çok canlı, girilmiş değer gibi algılanıyor"): daha soluk (%45) ve
+     * eğik yazı; açılır kutuların (ComboBox — Konum açıklaması, Varlık türü) iç metin kutusu da kapsanır.
      */
     softPlaceholders() {
       const color = qx.theme.manager.Color.getInstance().resolve("text-placeholder") || "#888";
-      const rule = `color:color-mix(in srgb, ${color} 65%, transparent) !important;opacity:1`;
+      const rule = `color:color-mix(in srgb, ${color} 45%, transparent) !important;opacity:1;font-style:italic`;
       const sheet = ankamon.ui.Form.__softSheet || (ankamon.ui.Form.__softSheet = qx.bom.Stylesheet.createElement(""));
       qx.bom.Stylesheet.removeAllRules(sheet);
       ["::placeholder", "::-webkit-input-placeholder"].forEach(pseudo => {
@@ -95,8 +97,9 @@ qx.Class.define("ankamon.ui.Form", {
         }
       });
       Object.values(this.__fields).forEach(widget => {
-        if (widget instanceof qx.ui.form.AbstractField) {
-          widget.getContentElement().addClass("ankamon-soft-placeholder");
+        const field = widget instanceof qx.ui.form.ComboBox ? widget.getChildControl("textfield") : widget;
+        if (field instanceof qx.ui.form.AbstractField) {
+          field.getContentElement().addClass("ankamon-soft-placeholder");
         }
       });
       return this;

@@ -98,7 +98,7 @@ GOREV_MATRISI = {
     "wol": ["power"], "whoami": ["screen"], "wake": ["screen"], "sleep": ["screen"], "facts": ["devices", "screen"],
     "diagnose": ["diagnose"], "screen_lock": ["screen.lock"], "cast_stop": ["cast"], "screenshot": ["screen.screenshot"],
     "relay_stop": ["screen.relay"], "home_sizes": ["devices.backup"], "password_status": ["devices.passwords"],
-    "webfilter_status": ["devices.webfilter"],
+    "webfilter_status": ["devices.webfilter"], "etap_pin_scan": ["devices.passwords"], "etap_pin_copy": ["devices.passwords"],
     "accounts": ["devices.login", "devices.backup", "devices.users", "devices.passwords"],
 }
 

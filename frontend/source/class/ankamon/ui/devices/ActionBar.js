@@ -76,7 +76,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       // kilitle…, Kilitli hesaplar… eklendi); düğme de aynı adla.
       { id: "users", label: "Kullanıcı/oturum", icon: "users" },
       { id: "files", label: "Dosyalar", icon: "folders", primary: "Dosya yöneticisi", menuOnly: true },
-      { id: "web", label: "Web sitesi", icon: "worldWww", primary: "Web sitesi aç…", sep: true },
+      // "Web sitesi" düğmesi kalktı (kullanıcı isteği 2026-12-04): "Web sitesi aç…" Ekran ve Yönet menülerinde (aynalar).
       // "Wi-Fi" düğmesi ankamon-wifi eklentisinden gelir (yüklü ve etkinse — Extensions.addDeviceMenu bar).
       { id: "power", label: "Güç", icon: "power", sep: true },
       // Görevler ve Sohbet düğmeleri Yönet'e, Bilgi düğmesi "Varlık"a (eski "Kayıt") taşındı (kullanıcı isteği 2026-11-26):
@@ -96,7 +96,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       "Ekranı kilitle": "lock", "Ekran kilidini aç": "lock", "Klavyeyi kilitle": "lock", "Klavye kilidini aç": "lock", "Fareyi kilitle": "lock",
       "Fare kilidini aç": "lock", "Dokunmatiği kilitle": "lock", "Dokunmatik kilidini aç": "lock",
       "Ekranımı yansıt": "watch", "Ekranı başka bilgisayara aktar…": "watch", "Ekran aktarımını durdur": "watch",
-      "Görev yöneticisi": "manage", "Web sitesi aç…": "web", "Sohbet": "manage",
+      "Görev yöneticisi": "manage", "Sohbet": "manage", "PIN anahtarları…": "manage",
       "Bilgisayarı aç (WoL)": "power", "Bilgisayarı kapat": "power", "Bilgisayarı yeniden başlat": "power",
       "Bilgi kartı": "record", "Logları göster": "record",
       "Düzenle": "record", "Sil": "record", "Cihaz ekle…": "record",
@@ -472,6 +472,10 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
         if (item.getMenu() && this.__containers[name]) {
           groups.containers[name] = item.getMenu();
           walk(item.getMenu(), this.__containers[name]);
+        } else if (item.getMenu() && item.getUserData("ankamon.extGroup")) {
+          // Eklentinin sağ menüde kendi grubu (ör. "Wi-Fi ▸" — DeviceOps.managedDeviceMenuBody): maddeleri eklentinin
+          // düğmesine (bar items/primary) dağıtılır, grubun kendisi düğme olmaz.
+          walk(item.getMenu(), fallback);
         } else {
           push(this.__items[name] || fallback || "other", item);
         }
