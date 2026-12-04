@@ -34,6 +34,7 @@ use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
+use Ankamon\Core\NeighborMacLookup;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
 
@@ -303,6 +304,21 @@ final class EnrollApi
             [$keySet, $macSet, $macSet, $keySet, $macSet])) {
             self::plain(409, 'KIMLIK-YENILE');
         }
+        // IP bağlama (göç 077): giriş ekranı komutu, onu üreten tarayıcının adresini token'da taşır (bind_ip). Komut panodan
+        // çalınıp (RAT/keylogger) başka bir adresten çalıştırılırsa OTOMATİK onay verilmez: istek 'pending' kalır, yönetici
+        // Varlıklar'dan inceleyip onaylar. Böylece saldırgan bizden önce çalıştırsa bile sessizce güvenilir istemci olamaz.
+        // Betik de kendi adresini denetler; bu sunucu denetimi ise betik yamalansa dahi geçerlidir (asıl güvence budur).
+        // Aynı bilgisayar farklı adres ailesinden gelebilir (vaka 2026-12-04: tarayıcı IPv4, betik "<ad>.local" → IPv6
+        // fe80::…): metin tutmazsa komşu tablosundaki MAC'ler karşılaştırılır (NeighborMacLookup; yalnız aynı yerel ağda).
+        // Denetim işlemden (transaction) önce: komşu çözümlemesi en çok ~0,3 sn sürebilir.
+        $bindIp = isset($token['bind_ip']) && $token['bind_ip'] !== null && $token['bind_ip'] !== '' ? (string) $token['bind_ip'] : '';
+        $ipMatches = $bindIp === '' || NeighborMacLookup::sameHost($bindIp, $request->ip());
+        // Cihaz kaydına IPv4 yazılır: onay bu adresi cihazın adresi yapar (SshTrustApi::approveRequest) ve SSH/ekran/tarama
+        // IPv4 kullanır; bölge kimliği olmadan fe80::… ile bağlanılamaz. Aynı kartın IPv4'ü bulunamazsa gelen adres kalır.
+        $peerIp = $request->ip() ?: null;
+        if ($peerIp !== null && str_contains($peerIp, ':')) {
+            $peerIp = ($ipMatches && filter_var($bindIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) ? $bindIp : NeighborMacLookup::ipv4Of($peerIp)) ?? $peerIp;
+        }
         $pdo = Db::pdo();
         $pdo->beginTransaction();
         Db::one('SELECT code FROM device_enroll_tokens WHERE code = ? FOR UPDATE', [$code]);  // sayaç yarışması olmasın
@@ -317,7 +333,7 @@ final class EnrollApi
                 ? "Bu cihaz bu komutla zaten onaylandı.\n" . self::recordSummary($hostname, $mine['device_id'] !== null ? (int) $mine['device_id'] : null, $wired, $wireless)
                 : 'Bu cihazın katılımı yönetici tarafından reddedildi.');
         }
-        $vals = [$hostname, $os, $family, '{' . implode(',', $wired) . '}', '{' . implode(',', $wireless) . '}', $request->ip() ?: null, $keySet];
+        $vals = [$hostname, $os, $family, '{' . implode(',', $wired) . '}', '{' . implode(',', $wireless) . '}', $peerIp, $keySet];
         if ($mine !== null) {
             Db::exec('UPDATE device_enroll_requests SET hostname = ?, os = ?, family = ?, macs = ?::text[] || ?::text[], ip = ?::inet, host_keys = ?::text[],
                       wifi_macs = ?::text[], updated_at = now() WHERE id = ?', [...$vals, '{' . implode(',', $wireless) . '}', $mine['id']]);
@@ -330,13 +346,6 @@ final class EnrollApi
         Audit::log(null, $request, 'device.enroll.request', $hostname . ' ' . $all[0], ['code' => $code, 'os' => $os]);
         $pdo->commit();
         SshTrustApi::enrollNoticed($reqId);
-
-        // IP bağlama (göç 077): giriş ekranı komutu, onu üreten tarayıcının adresini token'da taşır (bind_ip). Komut panodan
-        // çalınıp (RAT/keylogger) başka bir adresten çalıştırılırsa OTOMATİK onay verilmez: istek 'pending' kalır, yönetici
-        // Varlıklar'dan inceleyip onaylar. Böylece saldırgan bizden önce çalıştırsa bile sessizce güvenilir istemci olamaz.
-        // Betik de kendi adresini denetler; bu sunucu denetimi ise betik yamalansa dahi geçerlidir (asıl güvence budur).
-        $bindIp = isset($token['bind_ip']) && $token['bind_ip'] !== null && $token['bind_ip'] !== '' ? (string) $token['bind_ip'] : '';
-        $ipMatches = $bindIp === '' || $bindIp === $request->ip();
         if (!$ipMatches) {
             Audit::log(null, $request, 'device.enroll.bind_mismatch', $hostname . ' ' . $all[0],
                 ['code' => $code, 'beklenen_ip' => $bindIp, 'gelen_ip' => $request->ip()]);
