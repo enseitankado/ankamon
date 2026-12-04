@@ -31,6 +31,7 @@ declare(strict_types=1);
 namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
+use Ankamon\Core\OutboundTlsCa;
 use Ankamon\Core\Request;
 
 /**
@@ -49,8 +50,6 @@ final class DeveloperContactApi
     private const PART_BYTES = 3900;
     /** Aynı kullanıcının iki gönderimi arasında en az (saniye): yanlışlıkla çift gönderim ve kötüye kullanım önlemi. */
     private const COOLDOWN = 60;
-    // MEB filtresi HTTPS'i kendi sertifikasıyla keser: kök sertifikası da güvenilir (bkz. worker executor/ntfy.py).
-    private const MEB_CA = '/opt/ankamon/certs/meb-ca.crt';
 
     public function send(Request $request, array $user): array
     {
@@ -91,10 +90,8 @@ final class DeveloperContactApi
             CURLOPT_CONNECTTIMEOUT => 10,
             CURLOPT_TIMEOUT => 20,
         ]);
-        if (is_readable(self::MEB_CA)) {
-            // CAINFO tek dosya ister: sistem kökleri ile MEB kökü birleştirilmiş paket verilir.
-            curl_setopt($curl, CURLOPT_CAINFO, self::caBundle());
-        }
+        // MEB filtresi HTTPS'i kendi sertifikasıyla keser: sistem kökleri + MEB kökü (bkz. Core\OutboundTlsCa).
+        OutboundTlsCa::apply($curl);
         $body = curl_exec($curl);
         $code = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
         $error = curl_error($curl);
@@ -121,23 +118,5 @@ final class DeveloperContactApi
             $parts[] = $text;
         }
         return $parts;
-    }
-
-    /** Sistem CA paketi + MEB kökü (bir kez birleştirilir, geçici dizinde). */
-    private static function caBundle(): string
-    {
-        $bundle = sys_get_temp_dir() . '/ankamon-ca-with-meb.pem';
-        if (!is_file($bundle) || filemtime($bundle) < filemtime(self::MEB_CA)) {
-            $system = '';
-            foreach (['/etc/ssl/certs/ca-certificates.crt', '/etc/ssl/cert.pem'] as $path) {
-                if (is_readable($path)) {
-                    $system = (string) file_get_contents($path);
-                    break;
-                }
-            }
-            file_put_contents($bundle . '.tmp', $system . "\n" . file_get_contents(self::MEB_CA));
-            rename($bundle . '.tmp', $bundle);
-        }
-        return $bundle;
     }
 }

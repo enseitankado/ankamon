@@ -1363,9 +1363,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           files.add(this.menuButton(ICON.backup, "Yedekle/Geri al" + count, () => ankamon.ui.homebackup.Window.open(os("Yedekle/Geri al", online), user)));
         }
         group(ICON.filemanager, "Dosyalar", files);
-        // Web sitesi aç: seçili cihazlardan oturumu açık olanlarda varsayılan tarayıcıyla, tam ekran (bkz. worker executor/open_url.py).
+        // Web sitesi aç: seçili cihazlardan oturumu açık olanlarda varsayılan tarayıcıyla, tam ekran; pencerede önce ön izlenebilir
+        // (bkz. ui.devices.WebsiteOpenWindow, worker executor/open_url.py). Windows'ta oturum yoklaması yok (session_username hep
+        // boş): çevrimiçi Windows cihazlar listeye girer, oturum yoksa görev "açık oturum yok" der (executor/open_url_windows.py).
         if (can("screen.web")) {
-          const withSession = os("Web sitesi aç…", online).filter(b => b.session_username);
+          const withSession = os("Web sitesi aç…", online).filter(b => b.session_username || P.familyOf(b) === "windows");
           const webCount = withSession.length > 1 ? ` (${withSession.length} cihaz)` : "";
           add(ICON.web, "Web sitesi aç…" + webCount, () => this.openWebsite(withSession));
           menu.getChildren()[menu.getChildren().length - 1].setEnabled(withSession.length > 0);
@@ -1386,18 +1388,10 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       return menu.getChildren().length ? menu : null;
     },
 
-    /** Web sitesi aç: adres sorar, açık oturumlu cihazlarda iş başlatır. */
-    async openWebsite(devices) {
-      const raw = await ankamon.ui.Dialog.prompt(
-        `<b>${devices.length} bilgisayarda</b> varsayılan tarayıcıyla, ekranı kaplayarak açılacak site:`, "https://", "Aç", "Web sitesi aç");
-      let url = (raw || "").trim();
-      if (!url || url === "https://") {
-        return;
-      }
-      if (!/^https?:\/\//i.test(url)) {
-        url = "https://" + url;
-      }
-      this.__job({ type: "open_url", url, device_ids: devices.map(b => b.id) }, "Web sitesi aç");
+    /** Web sitesi aç: ön izlemeli pencere (ui.devices.WebsiteOpenWindow); "Aç" açık oturumlu cihazlarda görev başlatır. */
+    openWebsite(devices) {
+      ankamon.ui.devices.WebsiteOpenWindow.open(devices,
+        url => this.__job({ type: "open_url", url, device_ids: devices.map(b => b.id) }, "Web sitesi aç"));
     },
 
     /**

@@ -223,6 +223,10 @@ return [
     ['GET',    '/api/jobs/{id}',         [Api\JobsApi::class, 'show'],         'user'],
     ['GET',    '/api/home-backups/{id}', [Api\HomeBackupApi::class, 'download'], 'devices.backup'],
     ['GET',    '/api/jobs/{id}/events',  [Api\JobsApi::class, 'events'],       'user'],
+    // Cihazlar ▸ Web sitesi aç ▸ Ön izle (kullanıcı isteği 2026-12-04): görevle aynı yetki; sunucu yalnız genel İnternet adreslerini
+    // okur (SSRF koruması), page yalıtılmış (CSP sandbox, opak köken) HTML döndürür — bkz. Api/WebsitePreviewApi.php.
+    ['GET',    '/api/website-preview/check', [Api\WebsitePreviewApi::class, 'check'], 'screen.web'],
+    ['GET',    '/api/website-preview/page',  [Api\WebsitePreviewApi::class, 'page'],  'screen.web'],
 
     ['GET',    '/api/features',          [Api\UsersApi::class, 'features'],    'admin'],
     ['GET',    '/api/users',             [Api\UsersApi::class, 'index'],       'admin'],

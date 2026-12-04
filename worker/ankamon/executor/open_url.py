@@ -29,6 +29,7 @@ Tarayıcı oturum kullanıcısı olarak `xdg-open` ile başlatılır (kullanıc�
 tam ekranına geçilir (XTEST ile F11). Pencere yöneticisinin tam ekranı (EWMH) yetmez: Chrome'da sekme ve adres çubuğu kalır
 (Arge 1'de görüldü). Kiosk kipinin aksine kullanıcı F11 ile çıkabilir; XTEST giriş kilidinden etkilenmez. Tarayıcı zaten
 tam ekransa F11 basılmaz (yoksa çıkardı). Oturum yoksa işlem yapılmaz (giriş ekranında tarayıcı açılmaz).
+Windows cihazlarda aynı iş kullanıcının oturumunda tek seferlik zamanlanmış görevle yapılır (bkz. open_url_windows.py).
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ from __future__ import annotations
 import re
 import shlex
 
+from . import open_url_windows
 from .accounts import _ssh
 from .cast import _FIND_DISPLAY
 
@@ -87,9 +89,11 @@ name=$(python3 -c __FULLSCREEN__ "${before:-0}" 2>&1) && echo "Açıldı ($U otu
 """
 
 
-def open_site(device: dict, user: str, password: str, url: str) -> dict:
-    """Döner: {"status", "rc", "output"} (bkz. accounts._ssh)."""
+def open_site(device: dict, user: str, password: str, url: str, family: str = "linux") -> dict:
+    """Döner: {"status", "rc", "output"} (bkz. accounts._ssh). family: hedefin işletim sistemi ailesi (platforms.families)."""
     if not URL_RE.match(url or ""):
         return {"status": "failed", "rc": None, "output": "Geçersiz adres."}
+    if family == "windows":
+        return open_url_windows.open_site(device, user, password, url)
     script = _SCRIPT.replace("__URL__", shlex.quote(url)).replace("__FULLSCREEN__", shlex.quote(_FULLSCREEN))
     return _ssh(device, user, password, script, timeout=40)

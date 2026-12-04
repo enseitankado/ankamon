@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from .. import db
+from .. import db, platforms
 from ..executor import device_password, eta_kisit_webfilter, homesize, inputlock, ntfy, open_url, relay, screenshot, ssh_key_jobs, whoami
 from ..executor.jobs import _device_access, _write_one
 from . import stream
@@ -109,7 +109,10 @@ def run(conn, job, targets, names, results) -> None:
                   _own_conn(lambda c, t: screenshot.take(c, t, user, password, taken_by)))
     elif kind == "open_url":
         url = params.get("url", "")
-        _parallel(conn, job, targets, names, results, lambda t: open_url.open_site(t, user, password, url))
+        # Linux: xdg-open + F11 (X oturumu); Windows: kullanıcının oturumunda zamanlanmış görev (bkz. executor/open_url_windows.py).
+        families = platforms.families(conn, [t["device_id"] for t in targets])
+        _parallel(conn, job, targets, names, results,
+                  lambda t: open_url.open_site(t, user, password, url, families.get(t["device_id"], "linux")))
     elif kind == "webfilter_status":
         _parallel(conn, job, targets, names, results, lambda t: eta_kisit_webfilter.read_status(t, user, password))
     elif kind == "webfilter_apply":

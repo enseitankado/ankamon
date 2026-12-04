@@ -226,14 +226,16 @@ _SSH_OPTS = [
 ]
 
 
-def _ssh(device: dict, user: str, password: str, script: str, timeout: int) -> dict:
+def _ssh(device: dict, user: str, password: str, script: str, timeout: int, stdin: bytes | None = None) -> dict:
+    """stdin: uzak komutun standart girdisi (ör. Windows'ta komut satırına sığmayan betik — executor/open_url_windows.py);
+    verilmezse eskisi gibi dokunulmaz."""
     if not device.get("ip"):
         return {"status": "unreachable", "rc": None, "output": "Cihazın IP adresi yok."}
     cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, "-o", f"ConnectTimeout={min(timeout, 8)}",
            f"{user}@{device['ip']}", script]
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
     try:
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=timeout)
+        proc = subprocess.run(cmd, input=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=timeout)
     except subprocess.TimeoutExpired:
         return {"status": "failed", "rc": None, "output": f"Zaman aşımı ({timeout} sn)."}
     out = proc.stdout.decode("utf-8", "replace").strip()
