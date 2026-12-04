@@ -41,6 +41,7 @@ from .. import activity, db
 from ..executor import (accounts, backup, device_password, cast, diagnose, display, home_restore, hwfacts, screenlock, session_probe, soundstate,
                         target_steps, tools, whoami, wol)
 from ..anomaly import scan as anomaly_scan_mod
+from ..executor import openssh_win
 from ..executor.jobs import _action_dir, _device_access, _claim, _targets, _write_one, _write_results
 from .. import platforms
 from . import device_media_jobs, stream
@@ -221,7 +222,8 @@ def _run_job(job) -> None:
     try:
         targets = _targets(conn, job["id"])
         names = {t["device_id"]: t["name"] for t in targets}
-        general.add("info", f"Görev başladı: {job['title']} — {len(targets)} cihaz")
+        where = "Ankamon sunucusunda" if job["type"] == "openssh_win_update" else f"{len(targets)} cihaz"
+        general.add("info", f"Görev başladı: {job['title']} — {where}")
         # İşletim sistemine göre (kullanıcı isteği 2026-11-12; platforms/README.md): işlevin hedefin ailesinde uygulaması
         # yoksa o hedef çalıştırılmaz, "Atlandı" yazılır; kalanlar aşağıdaki dallarda kendi ailelerine göre çalışır.
         families = platforms.families(conn, [t["device_id"] for t in targets])
@@ -647,6 +649,12 @@ def _run_job(job) -> None:
                     results[t["device_id"]] = result
         elif job["type"] in device_media_jobs.TYPES:
             device_media_jobs.run(conn, job, targets, names, results)
+        elif job["type"] == "openssh_win_update":
+            # Cihazsız (Sistem ▸ Zamanlanmış görevler, aylık): Windows katılımının OpenSSH paketini GitHub'dan günceller.
+            def say(kind, msg):
+                general.add(kind, msg)
+                general.flush()
+            job["summary"] = openssh_win.update(say)
         elif job["type"] == "diagnose":
             # "Bakım" taraması (bkz. executor/diagnose.py; elle "Şimdi tara" ya da haftalık otomatik): cihazlar
             # PARALEL, aynı anda en çok `n` cihaz — n konteynerin o anki CPU/RAM boşluğuna göre

@@ -472,14 +472,20 @@ final class EnrollApi
     /** Windows için tamponlanan OpenSSH paketinin SHA-256'sı (katılım betiği indirdiği zip'i bununla doğrular); yoksa ''. */
     private static function sshZipSha(): string
     {
-        // bkz. Dockerfile opensshwin stage (build sırasında indirilip özetlenir); nginx /ankamon-openssh-win64.zip'i sunar.
-        $meta = '/opt/ankamon/openssh/openssh-win.json';
-        if (!is_readable($meta)) {
-            return '';
+        // İki kopya (kullanıcı isteği 2026-12-04): /data/openssh-win = aylık zamanlanmış görevin GitHub'dan indirdiği güncel
+        // kopya (worker executor/openssh_win.py), /opt/ankamon/openssh = imajdaki (Dockerfile opensshwin stage). nginx
+        // /ankamon-openssh-win64.zip için AYNI sırayla zipi arar (try_files): güncel kopyanın zipi varsa ikisi de onu seçer.
+        foreach (['/data/openssh-win', '/opt/ankamon/openssh'] as $dir) {
+            if (!is_file("$dir/OpenSSH-Win64.zip") || !is_readable("$dir/openssh-win.json")) {
+                continue;
+            }
+            $j = json_decode((string) file_get_contents("$dir/openssh-win.json"), true);
+            $sha = is_array($j) ? (string) ($j['sha256'] ?? '') : '';
+            if (preg_match('/^[0-9a-f]{64}$/i', $sha)) {
+                return strtolower($sha);
+            }
         }
-        $j = json_decode((string) file_get_contents($meta), true);
-        $sha = is_array($j) ? (string) ($j['sha256'] ?? '') : '';
-        return preg_match('/^[0-9a-f]{64}$/i', $sha) ? strtolower($sha) : '';
+        return '';
     }
 
     private static function tokenOut(array $t): array

@@ -58,11 +58,18 @@ final class SchedulesApi
         'logout' => 'Oturumu kapat',
         'screen_lock' => 'Ekranı kilitle',
         'screen_unlock' => 'Ekran kilidini aç',
+        'openssh_win_update' => 'Windows OpenSSH paketini güncelle',
     ];
+
+    /**
+     * Cihazda değil Ankamon sunucusunda çalışan türler (hedef seçilmez, target_mode none). openssh_win_update: Windows
+     * katılımının OpenSSH paketini GitHub'dan güncel tutar (kullanıcı isteği 2026-12-04; varsayılan aylık zamanlama göç 080).
+     */
+    public const SERVER_TYPES = ['openssh_win_update'];
 
     // when_online: cihaz çevrimiçi olunca, cihaz başına bir kez (göç 061; worker tasks/user_schedules.py).
     private const REPEATS = ['once', 'interval', 'weekly', 'when_online'];
-    private const TARGETS = ['devices', 'all_online'];
+    private const TARGETS = ['devices', 'all_online', 'none'];
 
     public function index(Request $request, array $user): array
     {
@@ -89,7 +96,8 @@ final class SchedulesApi
         unset($s);
         // ext_types: eklentilerin zamanlanabilen görev türleri (Core\JobTypes) — formlarını eklentinin hazır komut kaynağı verir
         // (ScheduleEditor: Hazır işlem ▸ eklenti komutu); liste yalnız adlarını göstermek için okur.
-        return ['schedules' => $schedules, 'runs' => self::runs(), 'types' => self::TYPES, 'ext_types' => JobTypes::schedulable() ?: new \stdClass()];
+        return ['schedules' => $schedules, 'runs' => self::runs(), 'types' => self::TYPES, 'server_types' => self::SERVER_TYPES,
+            'ext_types' => JobTypes::schedulable() ?: new \stdClass()];
     }
 
     /**
@@ -152,8 +160,10 @@ final class SchedulesApi
         // Elle başlatılan görevin AYNI doğrulaması ve yetki denetimi.
         [$type, , $title, $params, $needsDevices] = (new JobsApi())->spec(Request::fromBody($job), $user);
 
-        $mode = (string) $request->input('target_mode', 'devices');
-        if (!in_array($mode, self::TARGETS, true)) {
+        // Sunucuda çalışan türün hedefi yoktur; cihaz türü "hedefsiz" kaydedilemez.
+        $server = in_array($type, self::SERVER_TYPES, true);
+        $mode = $server ? 'none' : (string) $request->input('target_mode', 'devices');
+        if (!in_array($mode, self::TARGETS, true) || ($mode === 'none' && !$server)) {
             throw ApiError::badRequest('Geçersiz hedef.');
         }
         $deviceIds = array_values(array_unique(array_filter(array_map('intval', (array) $request->input('device_ids', [])))));
@@ -179,6 +189,9 @@ final class SchedulesApi
         $timeOfDay = null;
         $weekdays = [1, 2, 3, 4, 5, 6, 7];
         if ($repeat === 'when_online') {
+            if ($server) {
+                throw ApiError::badRequest('Bu görev Ankamon sunucusunda çalışır; "Çevrimiçi olunca" yinelemesi seçilemez.');
+            }
             if ($mode !== 'devices' || !$deviceIds) {
                 throw ApiError::badRequest('"Çevrimiçi olunca" için hedef cihazları seçin.');
             }

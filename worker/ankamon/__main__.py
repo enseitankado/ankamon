@@ -38,6 +38,7 @@ import logging
 import time
 
 from . import config, db
+from .executor import openssh_win
 from .tasks import TASKS, asset_ssh_check, device_sessions, device_status, session_probe, ssh_trust_upkeep, telegraf_targets, user_schedules
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -62,6 +63,12 @@ def main() -> None:
         "worker başladı (hızlı %d görev %d sn, diğer %d görev %d sn aralık)",
         len(_FAST_TASKS), config.STATUS_TICK_SECONDS, len(_OTHER_TASKS), config.TICK_SECONDS,
     )
+    # Build sonrası: imaja daha yeni bir Windows OpenSSH paketi geldiyse /data'daki eski güncel kopya kaldırılır
+    # (katılım daima en yeni kopyayı kullansın — bkz. executor/openssh_win.py).
+    try:
+        openssh_win.prune_outdated(log.info)
+    except Exception:  # noqa: BLE001
+        log.exception("Windows OpenSSH paketi denetlenemedi")
     next_tick = 0.0
     while True:
         now = time.monotonic()

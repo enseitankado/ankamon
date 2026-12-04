@@ -55,6 +55,8 @@ final class DataStores
         'filemanager' => ['Dosya yöneticisi', 'FileBrowser kullanıcı ve ayar veritabanı'],
         'files' => ['Toplu dosya alanı', 'Toplu dosya dağıtma/toplama çalışma alanı'],
         'tools' => ['Dış araçlar', 'Cihazlara kurulan dış araçlar (TiHA, eta-112 vb.) ve sürüm bilgisi'],
+        // Windows katılımının OpenSSH paketi (kullanıcı isteği 2026-12-04, worker executor/openssh_win.py): yedeğe girmez.
+        'openssh-win' => ['Windows OpenSSH paketi', 'Aylık zamanlanmış görevin GitHub\'dan indirdiği güncel Windows OpenSSH kurulum paketi — yoksa kurulumla gelen kopya kullanılır'],
         'screenshots' => ['Ekran görüntüleri', 'Cihazlardan alınan ekran görüntüleri'],
         'telegraf' => ['Sensör toplayıcı ayarı', 'Telegraf hedef listesi'],
         'netif' => ['Ağ arabirimleri', 'Ağ arabirimi ayarları'],

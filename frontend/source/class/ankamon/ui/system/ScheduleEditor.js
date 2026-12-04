@@ -50,7 +50,11 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       sleep: "Ekranı DPMS ile kapatır; dokunulunca açılır.",
       logout: "Cihazda açık kullanıcı oturumunu kapatır.",
       screen_lock: "Cihaz ekranını 'Kilidi aç'a dek kilitler (klavye/fare/dokunmatik yakalanır).",
-      screen_unlock: "Ekran kilidini açar."
+      screen_unlock: "Ekran kilidini açar.",
+      openssh_win_update: "Windows istemci eklerken (giriş ekranı ▸ İstemci ekle) kurulan OpenSSH paketinin Ankamon'daki " +
+        "kopyasını GitHub'daki (PowerShell/Win32-OpenSSH) en son kararlı sürüme günceller. Paket, GitHub'ın yayımladığı SHA-256 " +
+        "özetiyle doğrulanmadan kullanılmaz; indirme başarısız olursa eldeki kopya aynen kalır. Görev cihazlarda değil Ankamon " +
+        "sunucusunda çalışır (hedef seçilmez). Varsayılan olarak 30 günde bir çalışır."
     },
 
     /**
@@ -58,8 +62,9 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
      * @param types {Map} tür → ad (SchedulesApi::TYPES). Eklentilerin görev türleri (Core\JobTypes) burada yoktur: formlarını
      *   eklentinin hazır komutu verir (Hazır işlem ▸ eklenti komutu, schedule.form); kayıtlı böyle bir görev "Hazır işlem" altında açılır.
      * @param onSaved {Function} kaydedildikten sonra
+     * @param serverTypes {Array?} cihazda değil Ankamon sunucusunda çalışan türler (SchedulesApi::SERVER_TYPES): hedef seçilmez
      */
-    async open(schedule, types, onSaved) {
+    async open(schedule, types, onSaved, serverTypes) {
       let loaded;
       try {
         loaded = await Promise.all([
@@ -134,15 +139,21 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
 
       // --- Hedef --------------------------------------------------------------------------------------------------
       section("Hedef");
+      const isServer = () => (serverTypes || []).includes(typeBox.getSelection()[0].getModel());
+      const serverNote = new qx.ui.basic.Label("Ankamon sunucusu — bu görev cihazlarda değil Ankamon'un kendisinde çalışır.")
+        .set({ textColor: "app-muted" });
+      body.add(serverNote);
+      const targetBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
+      body.add(targetBox);
       const targetAll = new qx.ui.form.RadioButton("Çalışma anında çevrimiçi olan bütün cihazlar");
       const targetSel = new qx.ui.form.RadioButton("Seçili cihazlar");
       new qx.ui.form.RadioGroup(targetSel, targetAll);
       (s.target_mode === "all_online" ? targetAll : targetSel).setValue(true);
-      body.add(targetSel);
+      targetBox.add(targetSel);
       const picker = this.__devicePicker(devices, new Set(s.device_ids || []));
       picker.box.set({ marginLeft: 22 });
-      body.add(picker.box);
-      body.add(targetAll);
+      targetBox.add(picker.box);
+      targetBox.add(targetAll);
       const syncTarget = () => picker.box.setEnabled(targetSel.getValue());
       targetSel.addListener("changeValue", syncTarget);
       syncTarget();
@@ -219,6 +230,19 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       repeatBox.addListener("changeSelection", drawWhen);
       drawWhen();
 
+      // Sunucuda çalışan tür: hedef yok, "Cihaz çevrimiçi olunca" yinelemesi anlamsız (SchedulesApi de reddeder).
+      const syncServer = () => {
+        const server = isServer();
+        serverNote.setVisibility(server ? "visible" : "excluded");
+        targetBox.setVisibility(server ? "excluded" : "visible");
+        repeatBox.getChildren().forEach(item => item.setEnabled(!server || item.getModel() !== "when_online"));
+        if (server && repeatBox.getSelection()[0].getModel() === "when_online") {
+          repeatBox.setModelSelection(["interval"]);
+        }
+      };
+      typeBox.addListener("changeSelection", syncServer);
+      syncServer();
+
       const enabled = new qx.ui.form.CheckBox("Etkin (zamanı gelince çalışır)").set({ value: s.enabled !== false, marginTop: 6 });
       body.add(enabled);
 
@@ -238,9 +262,11 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
           const x = new Date(d.getFullYear(), d.getMonth(), d.getDate(), Number(m[1]), Number(m[2]), 0);
           return Math.floor(x.getTime() / 1000);
         };
+        const server = isServer();
         const payload = {
           id: s.id || undefined, name: (name.getValue() || "").trim(), enabled: enabled.getValue(), job,
-          target_mode: targetAll.getValue() ? "all_online" : "devices", device_ids: [...picker.chosen()], repeat
+          target_mode: server ? "none" : targetAll.getValue() ? "all_online" : "devices",
+          device_ids: server ? [] : [...picker.chosen()], repeat
         };
         if (repeat === "once") {
           payload.run_at = stamp(date.getValue(), onceTime.getValue());

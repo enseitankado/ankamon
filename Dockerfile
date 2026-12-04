@@ -102,6 +102,8 @@ RUN C=4ac22863fcb053fa416ec9c65eb40a03a316ef14; SUM=ea8c7aee5a8498b1d749c4fc3bef
 # kendi "OpenSSH.Server" özelliğini Windows Update'ten indirmesi çok uzun sürdüğünden, katılım betiği bu yerel kopyayı
 # Ankamon'dan (LAN, hızlı) çeker. İndirilen paketin özeti doğrulanır; indirilemez ya da özet tutmazsa paket boş kalır
 # (katılım betiği Windows Update'e düşer). Paket OpenSSH/BSD lisanslı, yeniden dağıtımı serbesttir.
+# Build'ler arasında güncel kalması için varsayılan olarak etkin aylık zamanlanmış görev (göç 080, worker
+# executor/openssh_win.py) GitHub'daki daha yeni sürümü /data/openssh-win'e indirir; nginx ve EnrollApi önce onu kullanır.
 FROM alpine:3.23 AS opensshwin
 COPY docker/rootfs/certs/meb-ca.crt /tmp/meb-ca.crt
 RUN cat /tmp/meb-ca.crt >> /etc/ssl/certs/ca-certificates.crt \

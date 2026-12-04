@@ -55,6 +55,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
     __schedules: null,
     __runsData: null,
     __types: null,
+    __serverTypes: null,
     __buttons: null,
     __timer: null,
 
@@ -119,6 +120,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
     async load() {
       const d = await ankamon.io.Api.get("/schedules");
       this.__types = d.types;
+      this.__serverTypes = d.server_types || []; // cihazda değil Ankamon sunucusunda çalışan türler (hedefsiz)
       const ext = d.ext_types || {}; // eklentilerin zamanlanabilen görev türleri (yalnız ad)
       this.__schedules = d.schedules;
       this.__runsData = d.runs;
@@ -126,7 +128,8 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       const at = sec => (sec ? F.dateTime(sec * 1000) : "");
       this.__table.getTableModel().setData(d.schedules.map((s, i) => [
         i, s.name, d.types[s.job_type] || ext[s.job_type] || s.job_type, this.__what(s),
-        s.target_mode === "all_online" ? "Çevrimiçi bütün cihazlar" : `${s.device_ids.length} cihaz: ${s.device_names || ""}`,
+        s.target_mode === "none" ? "Ankamon sunucusu" : s.target_mode === "all_online" ? "Çevrimiçi bütün cihazlar"
+          : `${s.device_ids.length} cihaz: ${s.device_names || ""}`,
         this.__when(s), s.run_requested ? "şimdi (elle)…" : !s.enabled ? "—" : s.repeat === "when_online"
           ? `cihaz çevrimiçi olunca (${s.device_ids.length - (s.fired_device_ids || []).length} bekliyor)`
           : s.next_run_at ? at(s.next_run_at) : "hesaplanıyor…",
@@ -217,7 +220,8 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       if (!this.__types) {
         return;
       }
-      ankamon.ui.system.ScheduleEditor.open(s, this.__types, () => this.load().catch(e => ankamon.ui.Dialog.error(e)));
+      ankamon.ui.system.ScheduleEditor.open(s, this.__types, () => this.load().catch(e => ankamon.ui.Dialog.error(e)),
+        this.__serverTypes);
     },
 
     async __runNow() {

@@ -118,7 +118,8 @@ def fire(conn, s: dict, manual: bool, ids: list[int] | None = None) -> int | Non
                      (s["id"], s["name"], job_id, manual))
         conn.execute("UPDATE user_schedules SET last_run_at = now(), last_job_id = %s WHERE id = %s", (job_id, s["id"]))
         conn.execute("SELECT pg_notify('ankamon_jobs', %s)", (str(job_id),))
-    activity.record(conn, f"Zamanlanmış görev çalıştı: {s['name']} ({len(ids)} cihaz{', elle' if manual else ''})")
+    where = "Ankamon sunucusunda" if s["target_mode"] == "none" else f"{len(ids)} cihaz"
+    activity.record(conn, f"Zamanlanmış görev çalıştı: {s['name']} ({where}{', elle' if manual else ''})")
     log.info("zamanlanmış görev #%s (%s) → iş #%s, %d cihaz%s", s["id"], s["name"], job_id, len(ids), " (elle)" if manual else "")
     return job_id
 
