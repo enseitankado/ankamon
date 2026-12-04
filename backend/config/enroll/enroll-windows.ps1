@@ -310,8 +310,11 @@ try {
     Log ((Enable-AnkamonWol *>&1) | Out-String)
     Ok "tamam (bilgisayar Ankamon'dan acilabilecek)"
   } catch {
+    # Hazir tutma gorevi yalniz bu adim basariliysa kurulur (6. adim): ayar hic uygulanamadiysa (kablolu kart yok, WoL betigi
+    # yok — Windows eklentisi kurulu degil — ya da baska hata) her acilista ayni hatayi veren gorev birakilmaz.
+    $script:WolWired = $false
     Log "WoL: $($_.Exception.Message)"
-    if ($_.Exception.Message -like 'Kablolu*') { $script:WolWired = $false; Warn "kablolu ag karti yok; bu bilgisayar agdan acilamaz (onemli degil)" }
+    if ($_.Exception.Message -like 'Kablolu*') { Warn "kablolu ag karti yok; bu bilgisayar agdan acilamaz (onemli degil)" }
     else { Warn "bu adim tamamlanamadi (onemli degil)" }
   }
 
