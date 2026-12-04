@@ -27,6 +27,7 @@
 
 from __future__ import annotations
 
+import html
 import os
 import queue
 import re
@@ -38,6 +39,40 @@ import time
 _READY = "__ANKAMON_READY__"
 # PowerShell 7 hata metnindeki ANSI renk/biçim kodları (iş çıktısında okunmuyordu) — yalnız PowerShell hedefinde silinir.
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+# Makine satırı: "##ETİKET {json}" (ör. Windows eklentisinin agent'ı "##ANKW {...}" ile adım/ilerleme bildirir). Olay türü
+# "data" olarak saklanır; eklentinin izleme penceresi okur, ham çıktı penceresi (ui/Jobs.js) göstermez, cihazın sonuç metnine
+# (job_targets.output) girmez, çıktı satırı sınırına sayılmaz. Tek satır sınırı daha geniştir (JSON yarıda kesilmesin).
+_DATA_RE = re.compile(r"^##[A-Z][A-Z0-9]{1,15} \{")
+_MAX_DATA_LINE = 16000
+# Windows PowerShell 5.1, uzak/yönlendirilmiş oturumda hata, uyarı ve İLERLEME kayıtlarını stderr'e tek satırlık CLIXML olarak
+# yazar ("#< CLIXML" + "<Objs …>…</Objs>"). İlerleme kayıtları (Invoke-WebRequest indirmesi) binlerce karakterlik bir satır
+# olup asıl hatayı gömüyordu (kullanıcı bildirdi 2026-12-04, WinFix işleri). Kayıtlar okunur metne çevrilir: hata/uyarı/bilgi
+# metni satır satır, ilerleme atılır.
+_CLIXML_MARK = "#< CLIXML"
+_CLIXML_TEXT_RE = re.compile(r'<S S="(Error|Warning|Verbose|Debug|Information)">(.*?)</S>', re.S)
+_CLIXML_ESC_RE = re.compile(r"_x([0-9A-Fa-f]{4})_")
+_CLIXML_PREFIX = {"Warning": "UYARI: ", "Verbose": "AYRINTI: ", "Debug": "HATA AYIKLAMA: "}
+
+
+def clixml_lines(line: str) -> list[str] | None:
+    """PowerShell CLIXML stderr satırını okunur satırlara çevirir; CLIXML değilse None. İlerleme kayıtları atılır
+    (yalnız ilerleme içeren satır için boş liste döner)."""
+    text = line.strip()
+    if text.startswith(_CLIXML_MARK):
+        text = text[len(_CLIXML_MARK):].strip()
+        if not text:
+            return []
+    if not text.startswith("<Objs "):
+        return None if line.strip() == text else [text]
+    out: list[str] = []
+    for stream, raw in _CLIXML_TEXT_RE.findall(text):
+        value = _CLIXML_ESC_RE.sub(lambda m: chr(int(m.group(1), 16)), html.unescape(raw))
+        for part in value.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+            if part.strip():
+                out.append(_CLIXML_PREFIX.get(stream, "") + part.rstrip())
+    return out
+
+
 _MAX_LINES = 20000          # cihaz başına saklanan en çok çıktı satırı (sonrası sayılır, saklanmaz)
 _MAX_LINE = 2000            # tek satırın en çok uzunluğu
 _FLUSH_SECONDS = 0.3        # olaylar en geç bu kadar bekletilip topluca yazılır (veritabanı yükü)
@@ -92,7 +127,8 @@ def _wrapper(body: str, env: dict | None) -> str:
 
 def _wrapper_powershell(body: str, env: dict | None) -> str:
     """Windows (PowerShell) karşılığı: hazır işareti, $env: atamaları (tek tırnak kaçışıyla), betik ve çıkış kodu."""
-    lines = [f"Write-Output '{_READY}'", "$ErrorActionPreference = 'Continue'",
+    # İlerleme kayıtları kapalı: uzak oturumda ekrana değil stderr'e CLIXML olarak akıyorlar (bkz. clixml_lines).
+    lines = [f"Write-Output '{_READY}'", "$ErrorActionPreference = 'Continue'", "$ProgressPreference = 'SilentlyContinue'",
              "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8"]
     for key, value in (env or {}).items():
         lines.append(f"$env:{key} = '" + str(value).replace("'", "''") + "'")
@@ -117,13 +153,19 @@ def remote_command(body: str, env: dict | None, shell: str = "bash") -> str:
     return "bash -c " + shlex.quote(_wrapper(body, env))
 
 
-def _reader(pipe, kind: str, out: queue.Queue) -> None:
+def _reader(pipe, kind: str, out: queue.Queue, powershell: bool = False) -> None:
     for raw in iter(pipe.readline, b""):
         line = raw.decode("utf-8", errors="replace").rstrip("\n")
         # İlerleme çubukları (\r ile aynı satırı yeniden yazanlar): yalnız son hâli tutulur.
         if "\r" in line:
             line = line.rstrip("\r").split("\r")[-1]
-        out.put((kind, line[:_MAX_LINE]))
+        if powershell and kind == "err":
+            decoded = clixml_lines(line)  # kesmeden ÖNCE: CLIXML satırı sınırdan uzun olabilir
+            if decoded is not None:
+                for part in decoded:
+                    out.put((kind, part[:_MAX_LINE]))
+                continue
+        out.put((kind, line[:_MAX_DATA_LINE] if _DATA_RE.match(line) else line[:_MAX_LINE]))
     out.put((kind, None))
 
 
@@ -147,7 +189,7 @@ def run(device: dict, user: str, password: str, *, body: str, env: dict | None, 
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=penv)
     q: queue.Queue = queue.Queue()
     for pipe, kind in ((proc.stdout, "out"), (proc.stderr, "err")):
-        threading.Thread(target=_reader, args=(pipe, kind, q), daemon=True).start()
+        threading.Thread(target=_reader, args=(pipe, kind, q, shell == "powershell"), daemon=True).start()
 
     ready = False
     open_pipes = 2
@@ -172,6 +214,9 @@ def run(device: dict, user: str, password: str, *, body: str, env: dict | None, 
         if kind == "out" and not ready and line.strip() == _READY:
             ready = True
             events.add("info", f"Bağlandı ({time.monotonic() - started:.1f} sn) — komut çalıştırılıyor")
+            continue
+        if kind == "out" and _DATA_RE.match(line):
+            events.add("data", line)  # makine satırı (bkz. _DATA_RE): sonuç metnine ve satır sınırına girmez
             continue
         if kind == "err":
             err_tail = (err_tail + [line])[-5:]

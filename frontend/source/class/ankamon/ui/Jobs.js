@@ -268,6 +268,11 @@ qx.Class.define("ankamon.ui.Jobs", {
           after = Math.max(after, ev.id);
           const key = ev.device_id === null ? null : ev.device_id;
           const name = key === null ? "Görev" : (names.get(key) || "#" + key);
+          // Makine satırı ("##ETİKET {json}", runner "data" türü — ör. Windows eklentisinin adım bildirimleri): eklentinin
+          // kendi izleme penceresi okur, ham çıktıda gösterilmez.
+          if (ev.kind === "data") {
+            return;
+          }
           // Makine olayları (yedekleme): metin olarak gösterilmez, çubuğu/indirme listesini besler.
           if (ev.kind === "progress" || ev.kind === "file") {
             let data = null;
