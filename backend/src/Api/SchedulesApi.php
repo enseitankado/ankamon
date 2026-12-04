@@ -99,8 +99,14 @@ final class SchedulesApi
         unset($s);
         // ext_types: eklentilerin zamanlanabilen görev türleri (Core\JobTypes) — formlarını eklentinin hazır komut kaynağı verir
         // (ScheduleEditor: Hazır işlem ▸ eklenti komutu); liste yalnız adlarını göstermek için okur.
-        return ['schedules' => $schedules, 'runs' => self::runs(), 'types' => self::TYPES, 'server_types' => self::SERVER_TYPES,
-            'ext_types' => JobTypes::schedulable() ?: new \stdClass()];
+        return ['schedules' => $schedules, 'runs' => self::runs(), 'types' => self::TYPES, 'server_types' => self::serverTypes(),
+            'ext_types' => JobTypes::schedulable() ?: new \stdClass(), 'ext_hints' => JobTypes::hints() ?: new \stdClass()];
+    }
+
+    /** @return list<string> sunucuda çalışan bütün türler: çekirdeğinkiler + eklentilerin sunucu görevleri (Core\JobTypes). */
+    public static function serverTypes(): array
+    {
+        return array_values(array_unique(array_merge(self::SERVER_TYPES, JobTypes::serverTypes())));
     }
 
     /**
@@ -164,7 +170,7 @@ final class SchedulesApi
         [$type, , $title, $params, $needsDevices] = (new JobsApi())->spec(Request::fromBody($job), $user);
 
         // Sunucuda çalışan türün hedefi yoktur; cihaz türü "hedefsiz" kaydedilemez.
-        $server = in_array($type, self::SERVER_TYPES, true);
+        $server = in_array($type, self::serverTypes(), true);
         $mode = $server ? 'none' : (string) $request->input('target_mode', 'devices');
         if (!in_array($mode, self::TARGETS, true) || ($mode === 'none' && !$server)) {
             throw ApiError::badRequest('Geçersiz hedef.');

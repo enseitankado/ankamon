@@ -258,7 +258,7 @@ final class JobsApi
             }
         }
 
-        if ((str_starts_with($type, 'ssh_') || in_array($type, SchedulesApi::SERVER_TYPES, true)) && !$user['is_admin']) {
+        if ((str_starts_with($type, 'ssh_') || in_array($type, SchedulesApi::serverTypes(), true)) && !$user['is_admin']) {
             throw ApiError::forbidden();
         }
         if (in_array($type, ['password_verify', 'password_change'], true)

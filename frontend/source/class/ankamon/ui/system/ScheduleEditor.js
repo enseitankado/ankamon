@@ -68,12 +68,14 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
      *   eklentinin hazır komutu verir (Hazır işlem ▸ eklenti komutu, schedule.form); kayıtlı böyle bir görev "Hazır işlem" altında açılır.
      * @param onSaved {Function} kaydedildikten sonra
      * @param serverTypes {Array?} cihazda değil Ankamon sunucusunda çalışan türler (SchedulesApi::SERVER_TYPES): hedef seçilmez
+     * @param extHints {Map?} eklenti türlerinin açıklamaları: tür → metin (SchedulesApi ext_hints ← Core\JobTypes::hints); formu
+     *   olmayan eklenti sunucu görevinde (serverTypes'ta) gösterilir.
      * @param extTypes {Map?} eklentilerin zamanlanabilen türleri: tür → ad (SchedulesApi ext_types ← Core\JobTypes::schedulable,
      *   ör. av_scan → "Antivirüs taraması"). Kullanıcı isteği 2026-12-04: "Görev türü" listesinde ayrı seçenek olarak görünürler
      *   (önceden yalnız Hazır işlem listesinin sonundaydı, bulunmuyordu); formu eklentinin hazır komutu verir (schedule.form,
      *   schedule.matches({type})). Eklentinin arayüz tarafı yoksa/pasifse seçenek açıklamayla durur, kaydedilemez.
      */
-    async open(schedule, types, onSaved, serverTypes, extTypes = {}) {
+    async open(schedule, types, onSaved, serverTypes, extTypes = {}, extHints = {}) {
       let loaded;
       try {
         loaded = await Promise.all([
@@ -152,6 +154,10 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
             typeBody.add(fields);
             const extForm = entry.schedule.form(fields, same ? req : null);
             current = { values: () => extForm.values() };
+          } else if ((serverTypes || []).includes(type)) {
+            // Eklentinin sunucu görevi (ör. Windows araçlarını haftada bir güncelleme): formu yok, açıklaması sunucudan gelir.
+            typeBody.add(new qx.ui.basic.Label(esc(extHints[type] || "")).set({ rich: true, wrap: true, textColor: "app-muted" }));
+            current = { values: () => ({ type }) };
           } else {
             typeBody.add(new qx.ui.basic.Label("Bu görev türünü sağlayan eklentinin arayüzü yüklü değil ya da bu işlem için " +
               "yetkiniz yok; görev buradan tanımlanamaz.").set({ rich: true, wrap: true, textColor: "app-warn" }));

@@ -82,15 +82,17 @@ def _load_job_done_hooks() -> tuple[dict, dict]:
 _JOB_DONE_HOOKS, _JOB_FINISHED_HOOKS = _load_job_done_hooks()
 
 
-def _load_ext_job_types() -> dict:
+def _load_ext_job_types() -> tuple[dict, dict]:
     """Eklentilerin görev türleri: ext/<ad>/worker/job_types.py içindeki JOB_TYPES = {tür: fn(conn, job, hedef) → sonuç}
     ({status, rc, output}). Hedefler sırayla çalışır; uzun işi eklenti kendi sürecine bırakmalı (ör. kuyruğa ekleme). Türün
     API tarafı Core\\JobTypes'tır (eklentinin backend/boot.php'si). Eklentinin worker/ dizini import yoluna eklenir; çekirdek
-    hiçbir eklentiyi adıyla bilmez."""
+    hiçbir eklentiyi adıyla bilmez. SERVER_JOB_TYPES = {tür: fn(conn, job, say) → özet}: cihazsız, Ankamon sunucusunda çalışan
+    türler (JobTypes::add(..., ['server' => true]); say(kind, metin) işin genel satırına yazar). Döner: (JOB_TYPES, SERVER_JOB_TYPES)."""
     import glob
     import importlib.util
     import sys
     types: dict = {}
+    server_types: dict = {}
     for path in sorted(glob.glob("/opt/ankamon/ext/*/worker/job_types.py")):
         worker_dir = os.path.dirname(path)
         if worker_dir not in sys.path:
@@ -101,12 +103,13 @@ def _load_ext_job_types() -> dict:
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             types.update(getattr(mod, "JOB_TYPES", {}) or {})
+            server_types.update(getattr(mod, "SERVER_JOB_TYPES", {}) or {})
         except Exception:
             log.exception("eklenti görev türleri yüklenemedi: %s", path)
-    return types
+    return types, server_types
 
 
-_EXT_JOB_TYPES = _load_ext_job_types()
+_EXT_JOB_TYPES, _EXT_SERVER_JOB_TYPES = _load_ext_job_types()
 
 
 def _legacy_target(t: dict) -> dict:
@@ -216,8 +219,9 @@ def _device_event(conn, job_id: int, device_id: int, kind: str, text: str) -> No
     ev.close()
 
 
-# Cihazda değil Ankamon sunucusunda çalışan görev türleri (backend SchedulesApi::SERVER_TYPES ile aynı).
-_SERVER_JOB_TYPES = ("openssh_win_update", "linux_pkg_cache_update")
+# Cihazda değil Ankamon sunucusunda çalışan görev türleri (backend SchedulesApi::serverTypes() ile aynı): çekirdeğinkiler +
+# eklentilerin sunucu görevleri (SERVER_JOB_TYPES).
+_SERVER_JOB_TYPES = ("openssh_win_update", "linux_pkg_cache_update") + tuple(_EXT_SERVER_JOB_TYPES)
 
 
 def _run_job(job) -> None:
@@ -663,6 +667,12 @@ def _run_job(job) -> None:
                 general.add(kind, msg)
                 general.flush()
             job["summary"] = openssh_win.update(say)
+        elif job["type"] in _EXT_SERVER_JOB_TYPES:
+            # Eklentinin cihazsız görevi (ör. Windows eklentisinin haftalık araç güncellemesi): özetini kendisi verir.
+            def say(kind, msg):
+                general.add(kind, msg)
+                general.flush()
+            job["summary"] = _EXT_SERVER_JOB_TYPES[job["type"]](conn, job, say)
         elif job["type"] == "linux_pkg_cache_update":
             # Cihazsız (Sistem ▸ Zamanlanmış görevler, aylık): Linux katılımının OpenSSH/ethtool paket önbelleğini
             # (/data/apt-cache, nginx /ankamon-apt/) üst depolardan günceller; iş alt süreçte (bkz. executor/linux_pkg_cache.py).

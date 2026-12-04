@@ -35,10 +35,15 @@ namespace Ankamon\Core;
  * JobsApi::spec bilinmeyen türü buraya sorar (elle /api/jobs ve zamanlanmış görev kaydı — SchedulesApi — aynı denetimden
  * geçer). Worker tarafında türü eklentinin worker/job_types.py'si yürütür (JOB_TYPES = {tür: fn(conn, iş, hedef) → sonuç},
  * bkz. worker runner). İşletim sistemine göre hangi cihazlarda çalıştığı eklentinin platforms.json'unda ("jobs").
+ *
+ * Sunucu görevi (cihazsız; kullanıcı isteği 2026-12-04 — ör. eklentinin araçlarını haftada bir güncelleyen zamanlanmış görev):
+ * add(..., ['server' => true, 'hint' => '…']) — hedef seçilmez (SchedulesApi target_mode none, yalnız yönetici), worker'da
+ * eklentinin job_types.py'sindeki SERVER_JOB_TYPES = {tür: fn(conn, iş, say) → özet} çalışır; 'hint' Zamanlanmış görevler
+ * penceresinde türün açıklamasıdır (formu olmayan türde gösterilen tek bilgi).
  */
 final class JobTypes
 {
-    /** @var array<string, array{spec: callable, schedule: ?string}> */
+    /** @var array<string, array{spec: callable, schedule: ?string, server: bool, hint: string}> */
     private static array $types = [];
 
     /**
@@ -46,10 +51,31 @@ final class JobTypes
      *        [yetki, başlık, parametreler, cihaz gerekir mi] (JobsApi::spec biçimi; geçersiz istekte ApiError atar).
      * @param ?string $scheduleLabel zamanlanabiliyorsa Sistem ▸ Zamanlanmış görevler'deki adı (formu eklentinin hazır komut
      *        kaynağı verir — ankamon.ext.Extensions.addReadyCommandSource schedule); null: zamanlanamaz.
+     * @param array{server?: bool, hint?: string} $options server: cihazda değil Ankamon sunucusunda çalışır (hedefsiz);
+     *        hint: Zamanlanmış görevler'de türün açıklaması.
      */
-    public static function add(string $type, callable $spec, ?string $scheduleLabel = null): void
+    public static function add(string $type, callable $spec, ?string $scheduleLabel = null, array $options = []): void
     {
-        self::$types[$type] = ['spec' => $spec, 'schedule' => $scheduleLabel];
+        self::$types[$type] = ['spec' => $spec, 'schedule' => $scheduleLabel, 'server' => !empty($options['server']),
+            'hint' => (string) ($options['hint'] ?? '')];
+    }
+
+    /** @return list<string> sunucuda (cihazsız) çalışan eklenti türleri. */
+    public static function serverTypes(): array
+    {
+        return array_keys(array_filter(self::$types, static fn(array $def): bool => $def['server']));
+    }
+
+    /** @return array<string, string> zamanlanabilen eklenti türlerinin açıklamaları: tür → açıklama (boşlar yok). */
+    public static function hints(): array
+    {
+        $out = [];
+        foreach (self::$types as $type => $def) {
+            if ($def['schedule'] !== null && $def['hint'] !== '') {
+                $out[$type] = $def['hint'];
+            }
+        }
+        return $out;
     }
 
     /** @return ?array [yetki, başlık, parametreler, cihaz gerekir mi]; tür kayıtlı değilse null. */

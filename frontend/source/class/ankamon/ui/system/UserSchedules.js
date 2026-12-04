@@ -122,6 +122,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       this.__types = d.types;
       this.__serverTypes = d.server_types || []; // cihazda değil Ankamon sunucusunda çalışan türler (hedefsiz)
       const ext = this.__extTypes = d.ext_types || {}; // eklentilerin zamanlanabilen görev türleri (yalnız ad; ör. av_scan)
+      this.__extHints = d.ext_hints || {}; // eklenti türlerinin açıklamaları (formu olmayan sunucu görevinde gösterilir)
       this.__schedules = d.schedules;
       this.__runsData = d.runs;
       const F = ankamon.util.Format;
@@ -221,7 +222,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
         return;
       }
       ankamon.ui.system.ScheduleEditor.open(s, this.__types, () => this.load().catch(e => ankamon.ui.Dialog.error(e)),
-        this.__serverTypes, this.__extTypes || {});
+        this.__serverTypes, this.__extTypes || {}, this.__extHints || {});
     },
 
     async __runNow() {
