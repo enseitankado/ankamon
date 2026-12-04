@@ -259,7 +259,9 @@ qx.Class.define("ankamon.page.Network", {
     });
     // Grup sayfalarındaki (page.Devices) araç çubuğunun aynısı, aynı kurallarla (kullanıcı isteği 2026-11-23): düğmeler
     // yalnız YÖNETİLEBİLİR varlıklarda — cihaz kaydı olan (MAC'i devices satırına düşen) işaretli varlıklar; kaydı
-    // olmayan varlık (yazıcı, kamera…) çubuğa girmez, yalnız onlar seçiliyse düğmeler devre dışı. Menü page.Devices
+    // olmayan varlık (yazıcı, kamera…) çubuğa girmez, yalnız onlar seçiliyse düğmeler devre dışı. Kaydı olup da açıkken
+    // yönetilemeyen cihaz (Yönetilebilir «Hayır» — SSH girişi reddediliyor, onaysız…) SSH isteyen işlerde kapalı sayılır
+    // (kullanıcı isteği 2026-12-04, vaka b8:27:eb:c3:a5:90; page.Devices.sshBlocked → ui.DeviceOps.sshView). Menü page.Devices
     // satır menüsünün ortak gövdesi (ui.DeviceOps.managedDeviceMenuBody); Düzenle/Sil/Cihaz ekle bu sayfada yok — Varlıklar'ın
     // kendi sağ menüsü (__rowMenu) ayrı kalır. Cihaz kayıtları: /devices?all=1 (bkz. __loadManaged).
     // Tek satır: solda sayfanın çubuğu (AssetToolbar), sağda cihaz araç çubuğu (kullanıcı isteği 2026-11-24).

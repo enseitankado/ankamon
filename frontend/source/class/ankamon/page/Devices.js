@@ -370,6 +370,21 @@ qx.Class.define("ankamon.page.Devices", {
       return this.manageableText(device).startsWith("Evet");
     },
 
+    /**
+     * SSH isteyen işler bu cihazda ŞU AN yapılamıyor mu (kullanıcı isteği 2026-12-04, vaka b8:27:eb:c3:a5:90 — Raspberry Pi 3):
+     * cihaz açık (SSH/sensör portu yanıt veriyor: device.online) ama «Yönetilebilir» Hayır — Ankamon root girişi yapamıyor
+     * (anahtar/parola reddediliyor), cihaz onaysız ya da SSH kimliği değişmiş. Böyle cihazda araç çubuğu ve sağ menünün SSH isteyen
+     * maddeleri kapalıdır (ui.DeviceOps.sshView — menü gövdesi cihazı kapalı sayar). Çevrim dışı cihazda null (menü zaten kapalı
+     * cihaz menüsü). @return {String|null} «Yönetilebilir» metni (ör. "Hayır (anahtar)") ya da null
+     */
+    sshBlocked(device) {
+      if (!device || !device.online || device.passive) {
+        return null;
+      }
+      const text = this.manageableText(device);
+      return text.startsWith("Hayır") ? text : null;
+    },
+
     /** Yönetilebilir «Evet» ama SSH şu an yanıt vermiyorsa hücre ipucu (anlık durum); değilse null. */
     manageableNote(device) {
       if (!device || device.passive || (device.manageable ?? device.online) || !this.manageableYes(device)) {

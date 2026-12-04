@@ -1047,17 +1047,30 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      * maddeleri (ankamon.ext.Extensions.addDeviceMenu; parent verilen madde o çekirdek grubunun alt menüsüne) +
      * logsAndInfo (Logları göster yok — Cihaz ayrıntıları ▸ Loglar). Sayfaya özgü maddeler `tail` ile son bölüme eklenir
      * (Cihazlar: Düzenle / Sil). İşletim sistemine göre devre dışı bırakma (ui.devices.Platforms.decorate) çağıranda.
+     * Yönetilemeyen cihaz (açık ama Ankamon SSH ile giriş yapamıyor — page.Devices.sshBlocked) menüye KAPALI cihaz olarak girer
+     * (sshView; kullanıcı isteği 2026-12-04): SSH isteyen maddeler o cihaza uygulanmaz, yalnız o seçiliyse kapalıdır.
      * @param tail {Array?} son bölüme, Bilgi kartı'nın ardına eklenecek menü maddeleri
      * @return {qx.ui.menu.Menu}
      */
     managedDeviceMenuBody(device, user, devices = [device], sessionOps = null, tail = [], scope = null) {
+      const view = devices.map(b => this.sshView(b));
+      const anchor = view[devices.indexOf(device)] || this.sshView(device);
+      // Çapa (menünün açık/kapalı cihaz dalı) yönetilemiyorsa seçimde yönetilebilir bir açık cihaz varsa o olur: işler ona uygulanır.
+      device = anchor.online ? anchor : view.find(b => b.online) || anchor;
+      devices = view;
       const menu = this.menu(device, user, devices, sessionOps) || new qx.ui.menu.Menu();
+      const reachable = devices.some(b => b.online);
       const own = ankamon.ext.Extensions.deviceMenuItems(device, devices, user, scope).filter(item => {
         const parent = item.getUserData("ankamon.menuParent");
         const host = parent && menu.getChildren().find(c => c instanceof qx.ui.menu.Button && c.getMenu()
           && c.getUserData("ankamon.menuKey") === parent);
         if (host) {
           host.getMenu().add(item);
+        } else if (parent && !reachable && this.SSH_GROUPS.includes(parent)) {
+          // SSH isteyen gruba asılan eklenti maddesi (ör. Dosyalar ▸ Antivirüs taraması) grup yokken "Diğer"e düşüyordu ve
+          // kapalı/yönetilemeyen cihazda da açık kalıyordu (kullanıcı isteği 2026-12-04): seçimde açık, yönetilebilir cihaz yoksa kapalı.
+          item.setEnabled(false);
+          item.setToolTipText("Seçili cihaz kapalı ya da şu an yönetilemiyor (Ankamon SSH ile giriş yapamıyor)");
         }
         return !host;
       });
@@ -1075,6 +1088,19 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         last.forEach(item => menu.add(item));
       }
       return menu;
+    },
+
+    /** Yalnız açık ve yönetilebilir cihazda kurulan (SSH isteyen) menü grupları — eklenti maddelerinin "parent" adları. */
+    SSH_GROUPS: ["Komut çalıştır", "Yönet", "Ekran", "Dosyalar", "Web filtresi", "Ses kontrolü"],
+
+    /**
+     * Menünün gördüğü cihaz: yönetilemeyen açık cihaz (page.Devices.sshBlocked — ör. SSH anahtarı/parolası reddediliyor) kapalı
+     * (online: false) ve ssh_blocked: «Yönetilebilir» metniyle kopyalanır — SSH isteyen bütün maddeler (eklentilerinkiler dahil,
+     * hepsi device.online'a bakar) onu atlar; Bilgisayarı aç (WoL) da sunulmaz (cihaz zaten açık). Diğer cihaz olduğu gibi döner.
+     */
+    sshView(device) {
+      const blocked = ankamon.page.Devices.sshBlocked(device);
+      return blocked ? Object.assign({}, device, { online: false, ssh_blocked: blocked }) : device;
     },
 
     /** Devre dışı sağ menü maddelerinin opaklığı (bkz. menuButton). */
@@ -1121,7 +1147,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         if (!can("power")) {
           return;
         }
-        const off = devices.filter(b => !b.online);
+        // Yönetilemeyen açık cihaz (ssh_blocked — sshView) ne açılır ne kapatılır: açık ama SSH girişi yok.
+        const off = devices.filter(b => !b.online && !b.ssh_blocked);
         const on = devices.filter(b => b.online);
         const n = list => (list.length > 1 ? ` (${list.length} cihaz)` : "");
         add(ICON.wol, "Bilgisayarı aç (WoL)" + n(off), () => this.wol(off, user, sessionOps));

@@ -523,12 +523,21 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
         this.__totals = { on: online.length, off: listed.length - online.length, managed: all.length,
           onSel: all.filter(b => isOn(b) && chosen.has(b.id)).length, offSel: all.filter(b => !isOn(b) && chosen.has(b.id)).length };
       }
+      // Yönetilebilirlik de anahtarda (kullanıcı isteği 2026-12-04): SSH girişi düşen/dönen cihazda düğmeler tazelensin.
       const key = JSON.stringify([this.__totals, devices.map(b => [b.id, b.online, b.session_username, b.session_locked, b.screen_locked, b.input_locks,
-        b.display_state, b.relay_source, b.relay_is_source])]);
+        b.display_state, b.relay_source, b.relay_is_source, b.manageable, b.ssh_login_failing, b.ssh_auth, b.ssh_identity_changed])]);
       if (key === this.__stateKey) {
         return;
       }
       this.__stateKey = key;
+      // Seçilenlerin hepsi açık ama yönetilemiyorsa (page.Devices.sshBlocked; menü gövdesi onları kapalı sayar — ui.DeviceOps.sshView)
+      // kapalı düğmenin ipucu nedenini söyler (kullanıcı isteği 2026-12-04, vaka b8:27:eb:c3:a5:90).
+      const blocked = devices.map(b => ankamon.page.Devices.sshBlocked(b));
+      const blockedTip = devices.length && blocked.every(Boolean)
+        ? `seçili ${devices.length > 1 ? "cihazların hiçbiri" : "cihaz"} şu an yönetilemiyor (Yönetilebilir: ${[...new Set(blocked)].join(", ")}) — ` +
+          "cihaz açık ama Ankamon SSH ile giriş yapamıyor; bu işler yapılamaz. Nedeni Yönetilebilir hücresinin ipucunda; giriş bilgileri " +
+          "Cihaz ayrıntıları ▸ Uzak bağlantı'dan düzeltilir."
+        : null;
       const cur = this.__current();
       const groups = cur.menu ? this.__collect(cur.menu) : new Map();
       this.__groups.forEach(group => {
@@ -556,6 +565,9 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
         } else if (!single) {
           w.main.setToolTip(null);
           w.main.setToolTipText(`${group.label}: yalnız tek cihaz seçiliyken`);
+        } else if (!on && blockedTip) {
+          w.main.setToolTip(null);
+          w.main.setToolTipText(`${group.label}: ${blockedTip}`);
         } else if (rich) {
           w.tip = w.tip || new qx.ui.tooltip.ToolTip().set({ rich: true, maxWidth: 460 });
           w.tip.setLabel(rich);
