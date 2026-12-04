@@ -480,10 +480,12 @@ def _run_job(job) -> None:
                         _write_one(conn, job, t["device_id"], result, names.get(t["device_id"], ""))
                         results[t["device_id"]] = result
         elif job["type"] == "accounts":
-            # "Oturum aç" alt menüsünün hesap listesi (bkz. executor/accounts.py): 24 saat önbellek.
+            # "Oturum aç" alt menüsünün hesap listesi (bkz. executor/accounts.py): 24 saat önbellek. "refresh" (Cihaz
+            # ayrıntıları ▸ ETAP hesapları ▸ Yenile) önbelleği atlar, cihazdan yeniden okur.
             now_ts = int(time.time())
+            refresh = (job["params"] or {}).get("refresh") is True
             for t in targets:
-                listed = accounts.cached(conn, t["device_id"], now_ts - accounts.CACHE_SECONDS)
+                listed = None if refresh else accounts.cached(conn, t["device_id"], now_ts - accounts.CACHE_SECONDS)
                 if listed is not None:
                     result = {"status": "ok", "rc": 0, "output": json.dumps(listed, ensure_ascii=False)}
                 else:
@@ -491,8 +493,9 @@ def _run_job(job) -> None:
                     if not password:
                         raise RuntimeError("SSH parolası tanımlı değil (Ayarlar → SSH erişimi).")
                     result = accounts.list_accounts(t, user, password)
+                    etap = result.pop("etap", None)
                     if result["status"] == "ok":
-                        accounts.store(conn, t["device_id"], json.loads(result["output"]), now_ts)
+                        accounts.store(conn, t["device_id"], json.loads(result["output"]), now_ts, etap)
                 _write_one(conn, job, t["device_id"], result, names.get(t["device_id"], ""))
                 results[t["device_id"]] = result
         elif job["type"] in ("login", "logout", "lock", "wake", "sleep", "screen_lock", "screen_unlock"):

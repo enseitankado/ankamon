@@ -35,6 +35,7 @@
  *    seçilip kopyalanabilir)
  *  - Cihaz: cihaz Cihazlar'da kayıtlıysa cihaza özel düzenlenebilir alanlar (kablosuz MAC, konum, sensör portu…;
  *    devices.manage). Alanlar ui.DeviceOps.deviceForm'dan gelir — cihaza eklenen yeni alan burada kendiliğinden görünür.
+ *    Pardus ETAP'ta altında "ETAP hesapları" (hesap / PIN kodu sayıları — bkz. ui.network.EtapAccounts).
  *  - Portlar ve paylaşımlar: açık portlar/servisler ve ağ paylaşımları (varsa)
  *  - Eklenti sekmeleri (ankamon.ext.Extensions.addAssetDetailsTab — ör. Envanter eklentisinin "Envanter" sekmesi)
  * Kaydet yalnız değişen kaydı (cihaz ve/veya cihaz) yazar.
@@ -248,6 +249,10 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         body.add(new qx.ui.basic.Label("Cihaz bilgileri").set({ font: "bold", marginTop: 6 }));
         body.add(this.__htmlTable(null, ["Alan", "Değer"], info, [170, "1*"], plain,
           { "IP adresi": device.ip, "Kablolu MAC": device.mac, "Wi-Fi MAC": device.wifi_mac || facts.wifi_mac }));
+        // ETAP hesapları (kullanıcı isteği 2026-12-04): yalnız Pardus ETAP'ta — hesap sayısı, PIN kodu tanımlı hesaplar vb.
+        if (ankamon.ui.network.EtapAccounts.isEtap(device)) {
+          body.add(ankamon.ui.network.EtapAccounts.create(device, user, plain));
+        }
         page.add(new qx.ui.container.Scroll(body), { flex: 1 });
         tabs.add(page);
       }

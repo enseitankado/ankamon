@@ -159,8 +159,9 @@ final class JobsApi
             'facts' => ['devices', 'Donanım bilgisi', [], true],
             // Sağ menü "Oturum aç" (bkz. frontend ui/DeviceOps.js loginMenu, worker executor/accounts.py):
             // hesap listesi (24 sa önbellek, çoklu seçimde ilk cihazdan) ve seçilen hesapla oturum açma.
-            // Hesap listesi hem "Oturum aç" hem "Yedekle" alt menüsünü besler: yetki aşağıda özel.
-            'accounts' => ['devices.login', 'Cihazdaki hesaplar', [], true],
+            // Hesap listesi hem "Oturum aç" hem "Yedekle" alt menüsünü besler: yetki aşağıda özel. refresh: önbelleği atla
+            // (Cihaz ayrıntıları ▸ ETAP hesapları ▸ Yenile — PIN bilgisi de aynı turda okunur, bkz. executor/etap_accounts.py).
+            'accounts' => ['devices.login', 'Cihazdaki hesaplar', $request->input('refresh') === true ? ['refresh' => true] : [], true],
             // "Sorun tespiti" sayfası (bkz. frontend page/Diagnose.js, worker executor/diagnose.py).
             'diagnose' => ['diagnose', 'Sorun tespiti', [], true],
             'login' => $this->loginJob($request),

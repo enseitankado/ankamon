@@ -2155,13 +2155,20 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       return sub;
     },
 
-    /** Hesap listesi: tarayıcı önbelleği → yoksa "accounts" görevi (sonucunu bekler). */
-    async __accounts(device) {
+    /**
+     * Hesap listesi: tarayıcı önbelleği → yoksa "accounts" görevi (sonucunu bekler). refresh: iki önbelleği de (tarayıcı ve
+     * sunucunun 24 saatlik önbelleği) atlayıp cihazdan yeniden okur — Cihaz ayrıntıları ▸ ETAP hesapları ▸ Yenile.
+     */
+    async __accounts(device, refresh = false) {
       const hit = this.__accountsCache[device.id];
-      if (hit && Date.now() - hit.at < this.ACCOUNTS_TTL_MS) {
+      if (!refresh && hit && Date.now() - hit.at < this.ACCOUNTS_TTL_MS) {
         return hit.list;
       }
-      const jobId = (await ankamon.io.Api.post("/jobs", { type: "accounts", device_ids: [device.id] })).id;
+      const body = { type: "accounts", device_ids: [device.id] };
+      if (refresh) {
+        body.refresh = true;
+      }
+      const jobId = (await ankamon.io.Api.post("/jobs", body)).id;
       for (let i = 0; i < 60; i++) {
         const res = await ankamon.io.Api.get(`/jobs/${jobId}`);
         const t = ((res.job && res.job.targets) || [])[0];
@@ -2178,9 +2185,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       throw new Error("zaman aşımı");
     },
 
-    /** Cihazın hesap listesi (önbellekli — bkz. __accounts); Yedekle/Geri al penceresi de kullanır. */
-    accountsOf(device) {
-      return this.__accounts(device);
+    /** Cihazın hesap listesi (önbellekli — bkz. __accounts; refresh: önbelleksiz); Yedekle/Geri al penceresi de kullanır. */
+    accountsOf(device, refresh = false) {
+      return this.__accounts(device, refresh);
     },
 
     /** Cihazların hesap listesi önbelleğini düşürür (hesap eklenip silinince). */
