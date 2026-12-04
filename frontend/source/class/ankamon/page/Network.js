@@ -174,7 +174,9 @@ qx.Class.define("ankamon.page.Network", {
     this.__table.setUserData("checkableRow", id => typeof id === "number");
     // Servis/paylaşım (alt) satırları yalnız farklı yazı rengiyle, zeminleri öteki satırlar gibi (kullanıcı isteği
     // 2026-11-30; bkz. ui.table.GroupRowRenderer). ▸ sütunu: satırın açılabildiğini gösteren ok daha büyük.
-    this.__table.setDataRowRenderer(new ankamon.ui.table.GroupRowRenderer(row => typeof row[0] !== "number", true));
+    // Açılan grup tek blok: aralarında yatay çizgi yok, alt satırlar üst satırın zemininde; onay kutusu da yok (checkableRow
+    // → ui.table.CheckRenderer) — kullanıcı isteği 2026-12-04.
+    this.__table.setDataRowRenderer(new ankamon.ui.table.GroupRowRenderer(row => typeof row[0] !== "number", true, true));
     this.__table.getTableColumnModel().setDataCellRenderer(2, new ankamon.ui.table.ExpandArrowRenderer());
     // "Durum" sütunu: çevrim içi yeşil, çevrim dışı kırmızı (bkz. ui.table.StatusRenderer).
     // Sütun indeksi: id + onay kutusu (2) + "exp" (0) + "status" (1) = 3.

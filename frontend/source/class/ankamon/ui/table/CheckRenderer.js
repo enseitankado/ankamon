@@ -14,13 +14,25 @@ qx.Class.define("ankamon.ui.table.CheckRenderer", {
   extend: qx.ui.table.cellrenderer.Default,
 
   members: {
+    /**
+     * Tablonun "checkableRow" userData'sı (kimlik → Boolean, bkz. page.Base._checkAll) satırı işaretlenemez sayıyorsa
+     * kutu hiç çizilmez (ör. Varlıklar'da kulakçıkla açılan ağ servisi/paylaşım alt satırları — kullanıcı isteği 2026-12-04).
+     */
+    __uncheckable(cellInfo) {
+      const can = cellInfo.table && cellInfo.table.getUserData("checkableRow");
+      return !!(can && cellInfo.rowData && !can(cellInfo.rowData[0]));
+    },
+
     // overridden
     _formatValue(cellInfo) {
-      return cellInfo.value ? "✓" : "";
+      return cellInfo.value && !this.__uncheckable(cellInfo) ? "✓" : "";
     },
 
     // overridden
     _getCellStyle(cellInfo) {
+      if (this.__uncheckable(cellInfo)) {
+        return super._getCellStyle(cellInfo);
+      }
       // Beyaz, hafif kenarlıklı kare: bir onay kutusu olduğu ilk bakışta anlaşılsın (yalnız metin
       // yüzmesin). Kare ortalanacak şekilde üstten/soldan küçük bir boşluk bırakılır.
       return super._getCellStyle(cellInfo) +
