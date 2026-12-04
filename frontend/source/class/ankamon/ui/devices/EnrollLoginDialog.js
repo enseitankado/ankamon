@@ -46,6 +46,7 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
       win.set({ contentPadding: 12, layout: new qx.ui.layout.VBox(10), resizable: true });
       const label = (html, extra) => new qx.ui.basic.Label(html).set(Object.assign({ rich: true, wrap: true, selectable: true }, extra));
       win.add(label("Yeni bir bilgisayarı Ankamon'a katmak için <b>60 dakika</b> geçerli bir kurulum komutu verilir. " +
+        "Bu komutla eklenen bilgisayar <b>Varlıklar listesine otomatik olarak eklenir</b> (yönetici onayı beklenmez). " +
         "Devam etmek için <b>ankamon</b> kullanıcısının parolasını yazın."));
       const password = new qx.ui.form.PasswordField().set({ placeholder: "ankamon kullanıcısının parolası" });
       const message = label("", { textColor: "error", visibility: "excluded" });
@@ -96,6 +97,17 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
 
       win.add(label("Bu bilgisayarı Ankamon'a eklemek için aşağıdaki adımları izleyin. Bilgisayarınızın parolasına " +
         "dokunulmaz; işlem bitince bu pencereyi kapatabilirsiniz."));
+      // Otomatik ekleme bilgisi (kullanıcı isteği 2026-12-04): ankamon parolasıyla alınan komut auto_approve taşır
+      // (EnrollApi::createFromLogin → done otomatik onay); bilgisayar yönetici onayı beklemeden Varlıklar'a girer.
+      // Komut bu bilgisayarın adresine bağlıdır (bind_ip): başka bilgisayarda çalıştırılırsa onay yöneticiye kalır.
+      const auto = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" })).set({ padding: [8, 10],
+        decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "app-header", radius: 6 }) });
+      auto.add(new qx.ui.basic.Label("ℹ").set({ font: "app-title", textColor: "app-header" }));
+      auto.add(label("Komut çalışıp bitince bu bilgisayar <b>yönetici onayı beklemeden Ankamon'un Varlıklar listesine " +
+        "otomatik olarak eklenir</b> ve Ankamon'dan yönetilebilir olur.", { toolTipText:
+        "Ankamon parolasıyla alınan komut otomatik onay taşır. Komut yalnız bu pencereyi açtığınız bilgisayar için geçerlidir; " +
+        "başka bir bilgisayarda çalıştırılırsa güvenlik gereği otomatik eklenmez, yönetici Varlıklar listesinden onaylar." }), { flex: 1 });
+      win.add(auto);
 
       if (os === "other" || !cmd) {
         // İşletim sistemi tanınmadı (telefon/tablet ya da bilinmiyor): tüm komutları göster, kullanıcı kendi satırını seçsin.
@@ -146,8 +158,8 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
       timer.start();
       win.addListener("close", () => timer.dispose());
 
-      win.add(label("Komutu çalıştırdıktan sonra bilgisayar kısa süre içinde kendiliğinden eklenir. Görünmezse yöneticiniz " +
-        "Ankamon'daki Varlıklar listesinden onaylayabilir.", { textColor: "app-muted" }));
+      win.add(label("Komutu çalıştırdıktan sonra bilgisayar kısa süre içinde Varlıklar listesine kendiliğinden eklenir. " +
+        "Görünmezse yöneticiniz Ankamon'daki Varlıklar listesinden onaylayabilir.", { textColor: "app-muted" }));
       const close = new qx.ui.form.Button("Kapat");
       close.addListener("execute", () => win.close());
       ankamon.ui.Dialog.buttons(win, [close]);

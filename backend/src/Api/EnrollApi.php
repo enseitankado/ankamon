@@ -53,6 +53,11 @@ final class EnrollApi
     private const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
     private const CODE_LEN = 6;
     private const MAX_MINUTES = 1440;
+    /**
+     * Ön denetimde geçerli bulunan bilgisayarın bildirimi (done), kodun süresi dolduktan sonra bu kadar dakika daha kabul
+     * edilir: Windows Update'ten OpenSSH kurulumu yavaş ağda uzun sürebilir. Cihaz sayısı sınırında ayrılan yer de bu süre tutulur.
+     */
+    private const PRECHECK_GRACE_MIN = 180;
 
     /** GET /api/enroll — önşart durumu + etkin kodlar (arayüz penceresi). */
     public function status(Request $request, array $user): array
@@ -238,6 +243,11 @@ final class EnrollApi
             // Uzaktan açma (WoL) hazırlığı (kullanıcı isteği 2026-12-03): Windows betiği ilk adımda hazır işlem
             // wake-on-lan'ın Windows betiğini çalıştırır — tek kaynak, kayıtlı cihazlarda Komut çalıştır ile aynı iş.
             '__ANKAMON_WOL_PS1__' => $windows ? self::wolScript() : '',
+            // Linux paket önbelleği (kullanıcı isteği 2026-12-04; yalnız Linux betiği): worker'ın aylık güncellediği düz apt
+            // depoları (/data/apt-cache → nginx /ankamon-apt/<ID>/<sürüm adı>/<mimari>/). Betik OpenSSH'i (ve WoL için
+            // ethtool'u) önce buradan kurar — internete ulaşamayan bilgisayar da katılabilir; depo yoksa internete düşer.
+            // Pinli HTTPS: Packages (içindeki SHA-256'larla her .deb) betikle aynı güvenilir kanaldan gelir.
+            '__ANKAMON_APT_URL__' => $windows ? '' : self::secureBase() . '/ankamon-apt',
         ]);
     }
 
@@ -261,13 +271,19 @@ final class EnrollApi
     public function done(Request $request, ?array $user): never
     {
         header('Content-Type: text/plain; charset=utf-8');
+        if (($_POST['phase'] ?? '') === 'check') {
+            self::precheck($request);
+        }
         $code = strtolower((string) $request->query('c'));
-        $token = self::valid($code);
+        $family = in_array($_POST['family'] ?? '', ['linux', 'windows', 'macos'], true) ? (string) $_POST['family'] : null;
+        $post = static fn(string $k): string => is_string($_POST[$k] ?? null) ? $_POST[$k] : '';
+        [$wired, $wireless, $all] = self::parseMacs($post('macs'));
+        $macSet = '{' . implode(',', $all) . '}';
+        // Ön denetimde yer ayrılmış bilgisayarın bildirimi, kurulum sürerken kodun süresi dolsa da kabul edilir (precheck).
+        $token = self::valid($code) ?? ($all ? self::reservedToken($code, $macSet) : null);
         if ($token === null) {
             self::plain(410, 'Katılım kodu geçersiz ya da süresi dolmuş; cihaz bildirilemedi.');
         }
-        $family = in_array($_POST['family'] ?? '', ['linux', 'windows', 'macos'], true) ? (string) $_POST['family'] : null;
-        $post = static fn(string $k): string => is_string($_POST[$k] ?? null) ? $_POST[$k] : '';
         // HTTPS + sabitlenmiş anahtarla gelmeyen bildirim (Windows, düz HTTP) komut satırındaki gizli değerle imzalı olmalı.
         if (($_SERVER['HTTPS'] ?? '') === '' || $family === 'windows') {
             $want = hash_hmac('sha256', implode("\n", [$post('hostname'), $post('os'), $post('macs'), trim($post('hostkeys'))]), (string) $token['secret']);
@@ -277,20 +293,6 @@ final class EnrollApi
         }
         $hostname = substr((string) preg_replace('/[^A-Za-z0-9._-]/', '', $post('hostname')), 0, 63);
         $os = mb_substr(trim($post('os')), 0, 120);
-        $wired = $wireless = [];
-        foreach (explode(',', $post('macs')) as $item) {
-            $parts = explode('=', trim($item));
-            $mac = strtolower(str_replace('-', ':', $parts[1] ?? ''));
-            if (!preg_match('/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/', $mac) || $mac === '00:00:00:00:00:00') {
-                continue;
-            }
-            if (($parts[2] ?? 'e') === 'w') {
-                $wireless[] = $mac;
-            } else {
-                $wired[] = $mac;
-            }
-        }
-        $all = array_slice(array_values(array_unique(array_merge($wired, $wireless))), 0, 16);
         if (!$all) {
             self::plain(400, "Cihazın MAC adresi okunamadı; Ankamon'da cihazı elle ekleyin (Varlıklar ▸ Cihaz ekle).");
         }
@@ -298,7 +300,6 @@ final class EnrollApi
         if (!$keys) {
             self::plain(400, 'Cihazın SSH kimliği okunamadı; OpenSSH sunucusunun kurulduğunu denetleyin.');
         }
-        $macSet = '{' . implode(',', $all) . '}';
         $keySet = SshTrustApi::pgArray($keys);
         // Kopya kimlik: aynı SSH kimliği başka bir cihazda sabitlenmişse Ankamon ikisini ayırt edemez.
         if ($family === 'linux' && Db::value(
@@ -327,7 +328,7 @@ final class EnrollApi
         $pdo->beginTransaction();
         Db::one('SELECT code FROM device_enroll_tokens WHERE code = ? FOR UPDATE', [$code]);  // sayaç yarışması olmasın
         $mine = Db::one('SELECT id, status, device_id FROM device_enroll_requests WHERE code = ? AND macs && ?::text[] ORDER BY id DESC LIMIT 1', [$code, $macSet]);
-        if ($mine === null && self::uses($code) >= (int) $token['max_uses']) {
+        if ($mine === null && self::taken($code, $macSet) >= (int) $token['max_uses']) {
             $pdo->rollBack();
             self::plain(410, 'Bu katılım komutunun cihaz sayısı doldu; Ankamon arayüzünden yeni komut alın.');
         }
@@ -402,6 +403,134 @@ final class EnrollApi
             $lines[] = '  MAC (kablosuz) : ' . $wifiMac;
         }
         return implode("\n", $lines);
+    }
+
+    /**
+     * Katılım ön denetimi (kullanıcı isteği 2026-12-04) — POST /k/<kod>/done, phase=check, hostname, family, macs[, sig]:
+     * betik kurulum adımlarına başlamadan önce sorar. Eskiden betik bütün adımları yapıp ancak sonda "Bu cihaz bu komutla zaten
+     * onaylandı" ya da "süresi dolmuş" diyordu. Yanıt düz metin, hep 200 (imza hatası 403): ilk satır betiğin karar verdiği
+     * ASCII anahtar sözcük, sonrakiler kullanıcıya gösterilecek Türkçe cümleler:
+     *   OK            → kuruluma devam; bu bilgisayar için yer ayrılır (device_enroll_checks — göç 081): kurulum sürerken kodun
+     *                   süresi dolsa da bildirim PRECHECK_GRACE_MIN kabul edilir, sınırlı cihaz sayısında başkası yeri kapamaz.
+     *   ONAYLI        → bu bilgisayar bu komutla zaten eklendi; kurulum yapılmaz (kayıt özeti eklenir).
+     *   REDDEDILDI    → yönetici bu bilgisayarın katılımını reddetti.
+     *   SURESI-DOLDU  → komutun süresi doldu (yer ayrılmamışsa).
+     *   DOLDU         → komutun cihaz sayısı doldu.
+     *   GECERSIZ      → kod yok ya da iptal edilmiş.
+     *   MAC-YOK       → ağ kartı okunamadı (Ankamon bilgisayarı tanıyamaz; bildirim zaten kabul edilmezdi).
+     * Windows (düz HTTP) isteği komut satırındaki gizli değerle imzalıdır: "check\n<bilgisayar adı>\n<macs>".
+     */
+    private static function precheck(Request $request): never
+    {
+        $code = strtolower((string) $request->query('c'));
+        $post = static fn(string $k): string => is_string($_POST[$k] ?? null) ? $_POST[$k] : '';
+        $t = preg_match('/^[a-z0-9]{6}$/', $code) ? Db::one(
+            "SELECT code, max_uses, secret, revoked, expires_at > now() AS live, expires_at > now() - make_interval(mins => ?) AS in_grace,
+                    to_char(expires_at, 'DD.MM.YYYY HH24:MI') AS until FROM device_enroll_tokens WHERE code = ?",
+            [self::PRECHECK_GRACE_MIN, $code]
+        ) : null;
+        $yes = static fn($v): bool => in_array($v, [true, 't', 1, '1'], true);
+        $again = "Lütfen EKLEMEK İSTEDİĞİNİZ bilgisayarda Ankamon giriş ekranından (İstemci ekle) yeni bir komut alıp çalıştırın.";
+        if ($t === null || $yes($t['revoked'])) {
+            self::plain(200, "GECERSIZ\nBu katılım komutu geçersiz ya da iptal edilmiş; kurulum yapılmadı.\n$again");
+        }
+        $family = (string) ($_POST['family'] ?? '');
+        if (($_SERVER['HTTPS'] ?? '') === '' || $family === 'windows') {
+            $want = hash_hmac('sha256', implode("\n", ['check', $post('hostname'), $post('macs')]), (string) $t['secret']);
+            if (!hash_equals($want, strtolower($post('sig')))) {
+                self::plain(403, 'Komut doğrulanamadı; Ankamon arayüzünden yeni komut alın.');
+            }
+        }
+        $hostname = substr((string) preg_replace('/[^A-Za-z0-9._-]/', '', $post('hostname')), 0, 63);
+        [$wired, $wireless, $all] = self::parseMacs($post('macs'));
+        if (!$all) {
+            self::plain(200, "MAC-YOK\nBu bilgisayarın ağ kartı (MAC adresi) okunamadı; Ankamon bu bilgisayarı tanıyamaz, kurulum yapılmadı.\n"
+                . "Yöneticiden bilgisayarı Ankamon'da elle eklemesini isteyin (Varlıklar ▸ Cihaz ekle).");
+        }
+        $macSet = '{' . implode(',', $all) . '}';
+        $mine = Db::one('SELECT status, device_id FROM device_enroll_requests WHERE code = ? AND macs && ?::text[] ORDER BY id DESC LIMIT 1',
+            [$code, $macSet]);
+        if ($mine !== null && $mine['status'] === 'approved') {
+            self::plain(200, "ONAYLI\nBu bilgisayar bu komutla zaten Ankamon'a eklendi; kurulumu yinelemeye gerek yok.\n"
+                . "Bir sorun varsa Ankamon giriş ekranından (İstemci ekle) yeni bir komut alıp çalıştırın.\n"
+                . self::recordSummary($hostname, $mine['device_id'] !== null ? (int) $mine['device_id'] : null, $wired, $wireless));
+        }
+        if ($mine !== null && $mine['status'] === 'rejected') {
+            self::plain(200, "REDDEDILDI\nBu bilgisayarın Ankamon'a katılımı yönetici tarafından reddedildi; kurulum yapılmadı.\n"
+                . 'Yanlışlık olduğunu düşünüyorsanız Ankamon yöneticisine başvurun.');
+        }
+        // Yer zaten ayrılmışsa (betik yeniden çalıştırıldı) ve kod o sırada geçerliyse süresi dolmuş olsa da devam edilir.
+        $reserved = (bool) Db::value(
+            'SELECT 1 FROM device_enroll_checks c JOIN device_enroll_tokens t ON t.code = c.code
+              WHERE c.code = ? AND c.macs && ?::text[] AND c.checked_at <= t.expires_at LIMIT 1', [$code, $macSet]);
+        if (!$yes($t['live']) && !($reserved && $yes($t['in_grace']))) {
+            self::plain(200, "SURESI-DOLDU\nBu katılım komutunun süresi {$t['until']} itibarıyla doldu; kurulum yapılmadı.\n$again");
+        }
+        $max = (int) $t['max_uses'];
+        if ($mine === null && !$reserved && self::taken($code, $macSet) >= $max) {
+            self::plain(200, "DOLDU\nBu katılım komutu $max bilgisayar için üretilmişti ve hepsi kullanıldı; kurulum yapılmadı.\n$again");
+        }
+        if (!$reserved) {
+            Db::exec('INSERT INTO device_enroll_checks (code, macs, hostname, ip) VALUES (?, ?::text[], ?, ?::inet)',
+                [$code, $macSet, $hostname, $request->ip() ?: null]);
+            Audit::log(null, $request, 'device.enroll.check', $hostname . ' ' . $all[0], ['code' => $code]);
+        }
+        self::plain(200, 'OK');
+    }
+
+    /**
+     * Betiğin gönderdiği kart listesi ("ad=mac=w|e" virgüllü): [kablolu, kablosuz, hepsi (en çok 16)]; geçersiz ve sıfır MAC atılır.
+     * @return array{0: list<string>, 1: list<string>, 2: list<string>}
+     */
+    private static function parseMacs(string $raw): array
+    {
+        $wired = $wireless = [];
+        foreach (explode(',', $raw) as $item) {
+            $parts = explode('=', trim($item));
+            $mac = strtolower(str_replace('-', ':', $parts[1] ?? ''));
+            if (!preg_match('/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/', $mac) || $mac === '00:00:00:00:00:00') {
+                continue;
+            }
+            if (($parts[2] ?? 'e') === 'w') {
+                $wireless[] = $mac;
+            } else {
+                $wired[] = $mac;
+            }
+        }
+        return [$wired, $wireless, array_slice(array_values(array_unique(array_merge($wired, $wireless))), 0, 16)];
+    }
+
+    /**
+     * Süresi dolmuş ama bu bilgisayar için ön denetimde (kod henüz geçerliyken) yer ayrılmış kod: PRECHECK_GRACE_MIN boyunca
+     * bildirim kabul edilir. İptal edilmiş kod kabul edilmez. Dönen satır valid() ile aynı biçimdedir.
+     * @return array<string,mixed>|null
+     */
+    private static function reservedToken(string $code, string $macSet): ?array
+    {
+        if (!preg_match('/^[a-z0-9]{6}$/', $code)) {
+            return null;
+        }
+        return Db::one(
+            "SELECT t.code, t.expires_at, t.max_uses, t.secret, t.auto_approve, t.created_by, t.bind_ip FROM device_enroll_tokens t
+              WHERE t.code = ? AND NOT t.revoked AND t.expires_at > now() - make_interval(mins => ?)
+                AND EXISTS (SELECT 1 FROM device_enroll_checks c WHERE c.code = t.code AND c.macs && ?::text[] AND c.checked_at <= t.expires_at)",
+            [$code, self::PRECHECK_GRACE_MIN, $macSet]
+        );
+    }
+
+    /**
+     * Bu koddan BAŞKA bilgisayarların kullandığı yer: bildirimi gelmiş istekler + ön denetimde yer ayırıp henüz bildirmemiş
+     * (PRECHECK_GRACE_MIN içinde) bilgisayarlar. Bu bilgisayarın kendi isteği/yeri sayılmaz.
+     */
+    private static function taken(string $code, string $macSet): int
+    {
+        return (int) Db::value(
+            "SELECT (SELECT count(*) FROM device_enroll_requests WHERE code = ? AND NOT macs && ?::text[])
+                  + (SELECT count(*) FROM device_enroll_checks c WHERE c.code = ? AND NOT c.macs && ?::text[]
+                        AND c.checked_at > now() - make_interval(mins => ?)
+                        AND NOT EXISTS (SELECT 1 FROM device_enroll_requests r WHERE r.code = c.code AND r.macs && c.macs))",
+            [$code, $macSet, $code, $macSet, self::PRECHECK_GRACE_MIN]
+        );
     }
 
     private static function plain(int $status, string $text): never

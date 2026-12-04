@@ -25,10 +25,12 @@
 # kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
 
 # Ankamon'a katılım betiği (Linux) — Ankamon sunucusu üretir (backend Api/EnrollApi.php), süreli kodla verilir.
-# Yaptıkları: ilk iş uzaktan açmayı (Wake-on-LAN — kapalı ve uykudan) hazırlar; OpenSSH sunucusunu kurar ve açılışta başlar
-# yapar; Ankamon'un AÇIK anahtarını __ANKAMON_SSH_USER__ hesabına ekler (parolaya dokunmaz, betikte gizli bilgi yoktur);
-# güvenlik duvarında 22/tcp'yi açar; Ankamon'un yerel CA'sını sistem güven deposuna ve (varsa) tarayıcı NSS depolarına kurar
-# (sertifika uyarısı kalkar); sonunda cihazı SSH kimliğiyle Ankamon'a bildirir (yönetici onaylar).
+# Yaptıkları: hiçbir şeye dokunmadan önce komutun geçerliliğini sorar (süre, cihaz sayısı, bu bilgisayar zaten eklenmiş mi —
+# geçersizse durur); ilk iş uzaktan açmayı (Wake-on-LAN — kapalı ve uykudan) hazırlar; OpenSSH sunucusunu kurar (Ankamon'daki
+# paket önbelleğinden, yoksa internetteki depolardan) ve açılışta başlar yapar; Ankamon'un AÇIK anahtarını
+# __ANKAMON_SSH_USER__ hesabına ekler (parolaya dokunmaz, betikte gizli bilgi yoktur); güvenlik duvarında 22/tcp'yi açar;
+# Ankamon'un yerel CA'sını sistem güven deposuna ve (varsa) tarayıcı NSS depolarına kurar (sertifika uyarısı kalkar); sonunda
+# cihazı SSH kimliğiyle Ankamon'a bildirir (yönetici onaylar); bildirim başarılıysa uzaktan açmayı hazır tutan hizmeti kurar.
 # Ekranda Windows betiğiyle aynı sade adımlar görünür (kullanıcı isteği 2026-12-03: ev kullanıcısının anlayacağı dil);
 # teknik ayrıntı /var/log/ankamon-katilim.log'a yazılır. Kod geçerlilik sonu: __ANKAMON_EXPIRES__
 ANKAMON_URL='__ANKAMON_URL__'
@@ -37,6 +39,7 @@ SSH_USER='__ANKAMON_SSH_USER__'
 PUBKEY='__ANKAMON_PUBKEY__'
 CA_URL='__ANKAMON_CA_URL__'       # Ankamon'un yerel CA'sı (pinli HTTPS'ten iner; içerik ayrıca parmak iziyle doğrulanır)
 CA_SHA='__ANKAMON_CA_SHA256__'    # CA dosyasının SHA-256'sı — sunucu üretir, doğrulanmış betikle birlikte gelir
+APT_URL='__ANKAMON_APT_URL__'     # Ankamon'un Linux paket önbelleği (düz apt depoları: <ID>/<sürüm adı>/<mimari>/)
 LOG=/var/log/ankamon-katilim.log
 STEP=0
 STEPS=6
@@ -78,6 +81,153 @@ sha256_of() {
   else echo ""; fi
 }
 
+# wget'in --post-data'sı için URL kodlama (çok satırlı değer %0A ile birleşir).
+enc() { printf '%s\n' "$1" | sed 's/%/%25/g; s/ /%20/g; s/&/%26/g; s/+/%2B/g; s/=/%3D/g; s/,/%2C/g; s,/,%2F,g' | awk '{ printf "%s%s", (NR > 1 ? "%0A" : ""), $0 }'; }
+
+# Ankamon'a form gönderir (POST /k/<kod>/done, pinli HTTPS): bağımsız değişkenler "ad=değer". Yanıt gövdesi $res'e, HTTP kodu
+# $kod'a (wget'te başarı 200, hata 0) yazılır. Bağlantı hatasında $res "curl:"/"wget:" ile başlar ya da boştur.
+post_done() {
+  if command -v curl >/dev/null 2>&1; then
+    n=$#
+    while [ "$n" -gt 0 ]; do kv=$1; shift; set -- "$@" --data-urlencode "$kv"; n=$((n - 1)); done
+    res=$(curl -sSk --pinnedpubkey "$PIN" -w '\n%{http_code}' -X POST "$@" "$ANKAMON_URL/done" 2>&1)
+    kod=$(printf '%s\n' "$res" | tail -n 1)
+    res=$(printf '%s\n' "$res" | sed '$d')
+  else
+    body=
+    for kv in "$@"; do body="$body${body:+&}${kv%%=*}=$(enc "${kv#*=}")"; done
+    kod=0
+    res=$(wget -qO- --content-on-error --no-check-certificate --pinnedpubkey="$PIN" --post-data "$body" "$ANKAMON_URL/done" 2>/dev/null) && kod=200
+  fi
+}
+
+# Bilgisayarın kartları "ad=mac=w|e" (w kablosuz, e kablolu), virgüllü — ön denetim ve bildirim aynı listeyi gönderir.
+collect_macs() {
+  out=""
+  for d in /sys/class/net/*; do
+    n=${d##*/}; [ "$n" = lo ] && continue; [ -e "$d/device" ] || continue
+    m=$(cat "$d/address" 2>/dev/null); [ -n "$m" ] || continue
+    k=e; { [ -e "$d/wireless" ] || [ -e "$d/phy80211" ]; } && k=w
+    # Wi-Fi'nin kalıcı (fabrika) adresi: bağlantı rastgele adres kullanabilir.
+    if [ $k = w ] && command -v ethtool >/dev/null 2>&1; then
+      p=$(ethtool -P "$n" 2>/dev/null | awk '{print $NF}'); case "$p" in ??:??:??:??:??:??) [ "$p" != 00:00:00:00:00:00 ] && m=$p ;; esac
+    fi
+    out="$out${out:+,}$n=$m=$k"
+  done
+  # Fiziksel kart görünmüyorsa (sanal makine/konteyner) sanal arabirimler (köprü/veth/tünel hariç).
+  if [ -z "$out" ]; then
+    for d in /sys/class/net/*; do
+      n=${d##*/}
+      case "$n" in lo|docker*|br-*|virbr*|veth*|tun*|tap*|wg*) continue ;; esac
+      m=$(cat "$d/address" 2>/dev/null)
+      case "$m" in ??:??:??:??:??:??) [ "$m" != 00:00:00:00:00:00 ] && out="$out${out:+,}$n=$m=e" ;; esac
+    done
+  fi
+  printf '%s' "$out"
+}
+
+# Paketleri Ankamon'un Linux paket önbelleğinden kurar (kullanıcı isteği 2026-12-04: internete ulaşamayan bilgisayar da katılabilsin;
+# sunucuda worker executor'ı aylık zamanlanmış görevle günceller). Bu dağıtım/sürüm/mimari için düz apt deposu varsa önce
+# Packages, sonra apt'nin istediği .deb'ler pinli HTTPS'ten geçici dizine iner; apt yalnız bu depoyu görür (sistem depoları ve
+# listeleri değişmez), her .deb'i Packages'taki SHA-256 ile doğrular (Packages pinli kanaldan geldiği için güvenilirdir) ve yalnız
+# eksik olanları kurar. Depo yoksa ya da kurulum olmazsa 1 döner: çağıran internetteki depolara düşer.
+apt_from_ankamon() {
+  command -v apt-get >/dev/null 2>&1 && command -v dpkg >/dev/null 2>&1 || return 1
+  case "$APT_URL" in https://*) ;; *) return 1 ;; esac
+  pkgs=$*
+  os_id=$(. /etc/os-release 2>/dev/null; printf '%s' "$ID"); os_cn=$(. /etc/os-release 2>/dev/null; printf '%s' "$VERSION_CODENAME")
+  os_ar=$(dpkg --print-architecture 2>/dev/null)
+  [ -n "$os_id" ] && [ -n "$os_cn" ] && [ -n "$os_ar" ] || return 1
+  base="$APT_URL/$os_id/$os_cn/$os_ar"
+  T=$(mktemp -d) || return 1
+  if ! fetch "$base/Packages" > "$T/Packages" 2>/dev/null || ! grep -q '^Package: ' "$T/Packages"; then
+    log "Ankamon paket önbelleği: $os_id/$os_cn/$os_ar yok"; rm -rf "$T"; return 1
+  fi
+  printf 'deb [trusted=yes] file:%s ./\n' "$T" > "$T/sources.list"
+  mkdir -p "$T/lists/partial" "$T/archives/partial"
+  set -- -o Dir::Etc::SourceList="$T/sources.list" -o Dir::Etc::SourceParts=/nonexistent -o Dir::State::Lists="$T/lists" \
+    -o Dir::Cache::Archives="$T/archives" -o APT::Get::List-Cleanup=0 -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confold
+  rc=1
+  if apt-get "$@" -q update >> "$LOG" 2>&1; then
+    # Kurulacaklar (benzetim): yalnız onların .deb'leri Ankamon'dan indirilir.
+    need=$(apt-get "$@" -s install $pkgs 2>>"$LOG" | awk '/^Inst /{print $2}')
+    ok_dl=1
+    for p in $need; do
+      fn=$(awk -v p="$p" '/^Package: /{cur=$2} /^Filename: /{ if (cur == p) { print $2; exit } }' "$T/Packages")
+      case "$fn" in ''|*..*|/*) log "Ankamon paket önbelleği: $p için dosya yok"; ok_dl=; break ;; esac
+      now "İndiriliyor: $p"
+      fetch "$base/$fn" > "$T/$fn" 2>/dev/null || { log "Ankamon paket önbelleği: $fn indirilemedi"; ok_dl=; break; }
+    done
+    if [ -n "$ok_dl" ]; then
+      wait_run "Kuruluyor..." apt-get "$@" -q -y install $pkgs && rc=0
+    fi
+  fi
+  log "Ankamon paket önbelleği ($os_id/$os_cn/$os_ar): $pkgs → $([ $rc = 0 ] && echo kuruldu || echo kurulamadı)"
+  rm -rf "$T"
+  return $rc
+}
+
+# Uzaktan açmayı HAZIR TUTMA (kullanıcı isteği 2026-12-04): katılım başarılı olunca kurulan systemd hizmeti, kablolu kartlarda
+# sihirli paketle uyandırmayı açılışta, kapanırken ve uykuya geçerken yeniden açar (bazı sürücüler kapanışta ya da güncellemeden
+# sonra sıfırlar; NetworkManager bağlantı ayarı da kendiliğinden geri döner). Böylece BIOS'ta Wake on LAN açık olduğu sürece
+# bilgisayar ağdan açılmaya hep hazırdır (BIOS'a yazılımdan dokunulmaz). systemd yoksa 1. adımdaki udev kuralı/NM ayarı kalır.
+# Yeniden çalıştırmada dosyalar yenilenir. Kuruldu ise 0 döner.
+wol_keeper() {
+  command -v systemctl >/dev/null 2>&1 && [ -d /etc/systemd/system ] || return 1
+  K=/usr/local/sbin/ankamon-wol-hazir-tut
+  mkdir -p /usr/local/sbin || return 1
+  cat > "$K" <<'ANKAMON_WOL_EOF' || return 1
+#!/bin/sh
+# Ankamon: kablolu kartlarda Wake-on-LAN'ı (sihirli paket) hazır tutar. Katılım betiği yazdı; çalıştıran:
+# ankamon-wol-hazir-tut.service (açılış: start, kapanış: stop) ve systemd uyku kancası (sleep). $1: start|stop|sleep
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+for d in /sys/class/net/*; do
+  i=${d##*/}
+  [ -e "$d/device" ] || continue
+  { [ -e "$d/wireless" ] || [ -e "$d/phy80211" ]; } && continue
+  if command -v ethtool >/dev/null 2>&1; then
+    case "$(ethtool "$i" 2>/dev/null | awk -F: '/Supports Wake-on/ {gsub(/[ \t]/, "", $2); print $2}')" in
+      *g*) ethtool -s "$i" wol g 2>/dev/null && logger -t ankamon-wol "$i: Wake-on-LAN hazır ($1)" 2>/dev/null ;;
+    esac
+  fi
+  # NetworkManager bağlantı ayarı (yalnız açılışta: kapanışta/uykuda NetworkManager durmuş olabilir).
+  if [ "$1" = start ] && command -v nmcli >/dev/null 2>&1; then
+    con=$(nmcli -g GENERAL.CONNECTION device show "$i" 2>/dev/null)
+    if [ -n "$con" ] && [ "$(nmcli -g 802-3-ethernet.wake-on-lan connection show "$con" 2>/dev/null)" != magic ]; then
+      nmcli connection modify "$con" 802-3-ethernet.wake-on-lan magic 2>/dev/null
+    fi
+  fi
+done
+exit 0
+ANKAMON_WOL_EOF
+  chmod 755 "$K"
+  cat > /etc/systemd/system/ankamon-wol-hazir-tut.service <<'ANKAMON_WOL_EOF' || return 1
+# Ankamon katılım betiği: uzaktan açmayı (Wake-on-LAN) açılışta ve kapanırken hazır tutar.
+[Unit]
+Description=Ankamon - Wake-on-LAN'i acilista ve kapanirken hazir tut
+After=network.target NetworkManager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/ankamon-wol-hazir-tut start
+ExecStop=/usr/local/sbin/ankamon-wol-hazir-tut stop
+
+[Install]
+WantedBy=multi-user.target
+ANKAMON_WOL_EOF
+  for sd in /usr/lib/systemd/system-sleep /lib/systemd/system-sleep; do
+    [ -d "$sd" ] || continue
+    printf '%s\n' '#!/bin/sh' '# Ankamon katılım betiği: uykuya geçerken Wake-on-LAN hazır kalsın.' \
+      '[ "$1" = pre ] && /usr/local/sbin/ankamon-wol-hazir-tut sleep' 'exit 0' > "$sd/ankamon-wol" && chmod 755 "$sd/ankamon-wol"
+    break
+  done
+  systemctl daemon-reload >> "$LOG" 2>&1
+  systemctl enable ankamon-wol-hazir-tut.service >> "$LOG" 2>&1 || return 1
+  systemctl restart ankamon-wol-hazir-tut.service >> "$LOG" 2>&1
+  log "WoL hazır tutma hizmeti kuruldu (ankamon-wol-hazir-tut.service)"
+}
+
 # Uzaktan açma (Wake-on-LAN; kullanıcı isteği 2026-12-03 — katılımın ilk işi): kablolu kartlarda sihirli paketle uyandırma
 # şimdi (ethtool) ve kalıcı olarak açılır — NetworkManager varsa bağlantı ayarıyla (802-3-ethernet.wake-on-lan magic; ETAP/
 # Pardus), yoksa udev kuralıyla (açılışta ethtool). Sihirli paketle uyandırma kartta açıkken uykudan uyandırma da çalışır
@@ -93,7 +243,7 @@ wol_setup() {
   # ethtool ETAP'ta kurulu gelmez: kurulursa ayar ŞİMDİ de geçerli olur (NetworkManager ayarı ancak bir sonraki
   # bağlantıda devreye girer). Kurulamazsa (depo erişimi yok/kilitli) yalnız kalıcı ayar yapılır.
   if ! command -v ethtool >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
-    wait_run "Gerekli araç kuruluyor..." apt-get install -y -q ethtool || log "WoL: ethtool kurulamadı"
+    apt_from_ankamon ethtool || wait_run "Gerekli araç kuruluyor..." apt-get install -y -q ethtool || log "WoL: ethtool kurulamadı"
   fi
   n=0
   for d in /sys/class/net/*; do
@@ -234,16 +384,45 @@ main() {
   printf '     \033[90mBilgisayar : %s\033[0m\n' "$host"
   printf '     \033[90mLütfen işlem tamamlanana kadar bekleyin...\033[0m\n'
 
+  # Ön denetim (kullanıcı isteği 2026-12-04): kurulumdan ÖNCE komutun geçerliliği sorulur — süresi dolmuş mu, iptal mi, kaç
+  # bilgisayar için üretilmiş ve dolmuş mu, bu bilgisayar bu komutla zaten eklenmiş/reddedilmiş mi (EnrollApi::precheck).
+  # Eskiden bütün adımlar yapılıp ancak sonda "Bu cihaz bu komutla zaten onaylandı" ya da "süresi dolmuş" deniyordu.
+  # Geçersizse hiçbir şey kurulmadan durulur; geçerliyse Ankamon bu bilgisayara yer ayırır (kurulum uzun sürüp kodun süresi
+  # arada dolsa da kayıt kabul edilir). Yanıtın ilk satırı karar (OK, ONAYLI, REDDEDILDI, SURESI-DOLDU, DOLDU, GECERSIZ, MAC-YOK).
+  macs=$(collect_macs)
+  log "Kartlar: $macs"
+  now "Komut denetleniyor..."
+  post_done "phase=check" "hostname=$host" "family=linux" "macs=$macs"
+  clr
+  log "Ön denetim: HTTP $kod $(printf '%s' "$res" | tr '\n' '|')"
+  karar=$(printf '%s\n' "$res" | head -n 1)
+  case "$kod:$karar" in
+    200:OK) printf '     \033[90mKomut      : geçerli\033[0m\n' ;;
+    200:ONAYLI|200:REDDEDILDI|200:SURESI-DOLDU|200:DOLDU|200:GECERSIZ|200:MAC-YOK)
+      renk=33; [ "$karar" = ONAYLI ] && renk=32
+      printf '\n'
+      printf '%s\n' "$res" | sed '1d' | while IFS= read -r satir; do printf '   \033[%sm%s\033[0m\n' "$renk" "$satir"; done
+      [ "$karar" = ONAYLI ] && exit 0
+      exit 1 ;;
+    *)
+      case "$res" in '' | curl:* | wget:*) res="Ankamon'a ulaşılamadı; bu bilgisayarın Ankamon ile aynı ağda olduğunu denetleyin." ;; esac
+      [ "$kod" = 200 ] && res="Ankamon'dan beklenmeyen yanıt geldi."
+      printf '\n  \033[31mİşlem başlatılamadı: %s\033[0m\n  \033[33mHiçbir değişiklik yapılmadı.\033[0m\n' "$res" >&2
+      exit 1 ;;
+  esac
+
   step "Uzaktan açma özelliği hazırlanıyor"
   if wol_setup; then ok "tamam (bilgisayar Ankamon'dan açılabilecek)"
   else warn "bu bilgisayar ağdan açılamıyor (kablolu ağ kartı yok ya da desteklemiyor); önemli değil"; fi
+  WOL_WIRED=$wired   # wol_setup kablolu kart bulduysa dolu: katılım sonunda hazır tutma hizmeti kurulur
 
   step "Gerekli bileşenler kuruluyor"
   if command -v sshd >/dev/null 2>&1 || [ -x /usr/sbin/sshd ]; then
     log "OpenSSH sunucusu zaten kurulu"
   else
+    # Önce Ankamon'daki paket önbelleği (yerel ağ, internet gerekmez); yoksa ya da olmazsa internetteki depolar.
     if command -v apt-get >/dev/null 2>&1; then
-      wait_run "Kuruluyor..." apt-get install -y -q openssh-server ||
+      apt_from_ankamon openssh-server || wait_run "Kuruluyor..." apt-get install -y -q openssh-server ||
         { wait_run "Paket listesi güncelleniyor..." apt-get update -q; wait_run "Kuruluyor..." apt-get install -y -q openssh-server; }
     elif command -v dnf >/dev/null 2>&1; then wait_run "Kuruluyor..." dnf install -y -q openssh-server
     elif command -v yum >/dev/null 2>&1; then wait_run "Kuruluyor..." yum install -y -q openssh-server
@@ -307,40 +486,12 @@ main() {
   else warn "bu adım atlandı (önemli değil; daha sonra da yapılabilir)"; fi
 
   step "Ankamon'a kaydediliyor"
-  macs=""
-  for d in /sys/class/net/*; do
-    n=${d##*/}; [ "$n" = lo ] && continue; [ -e "$d/device" ] || continue
-    m=$(cat "$d/address" 2>/dev/null); [ -n "$m" ] || continue
-    k=e; { [ -e "$d/wireless" ] || [ -e "$d/phy80211" ]; } && k=w
-    # Wi-Fi'nin kalıcı (fabrika) adresi: bağlantı rastgele adres kullanabilir.
-    if [ $k = w ] && command -v ethtool >/dev/null 2>&1; then
-      p=$(ethtool -P "$n" 2>/dev/null | awk '{print $NF}'); case "$p" in ??:??:??:??:??:??) [ "$p" != 00:00:00:00:00:00 ] && m=$p ;; esac
-    fi
-    macs="$macs${macs:+,}$n=$m=$k"
-  done
-  # Fiziksel kart görünmüyorsa (sanal makine/konteyner) sanal arabirimler (köprü/veth/tünel hariç).
-  if [ -z "$macs" ]; then
-    for d in /sys/class/net/*; do
-      n=${d##*/}
-      case "$n" in lo|docker*|br-*|virbr*|veth*|tun*|tap*|wg*) continue ;; esac
-      m=$(cat "$d/address" 2>/dev/null)
-      case "$m" in ??:??:??:??:??:??) [ "$m" != 00:00:00:00:00:00 ] && macs="$macs${macs:+,}$n=$m=e" ;; esac
-    done
-  fi
+  # Kartlar yeniden okunur: 1. adımda ethtool kurulduysa Wi-Fi'nin kalıcı (fabrika) adresi artık okunabilir.
+  macs=$(collect_macs)
   log "Kartlar: $macs"
   notify() {
     keys=$(cat /etc/ssh/ssh_host_*_key.pub 2>/dev/null)
-    if command -v curl >/dev/null 2>&1; then
-      res=$(curl -sSk --pinnedpubkey "$PIN" -w '\n%{http_code}' -X POST --data-urlencode "hostname=$host" --data-urlencode "os=$os" \
-            --data-urlencode "family=linux" --data-urlencode "macs=$macs" --data-urlencode "hostkeys=$keys" "$ANKAMON_URL/done" 2>&1)
-      kod=$(printf '%s\n' "$res" | tail -n 1)
-      res=$(printf '%s\n' "$res" | sed '$d')
-    else
-      enc() { printf '%s\n' "$1" | sed 's/%/%25/g; s/ /%20/g; s/&/%26/g; s/+/%2B/g; s/=/%3D/g; s/,/%2C/g; s,/,%2F,g' | awk '{ printf "%s%s", (NR > 1 ? "%0A" : ""), $0 }'; }
-      kod=0
-      res=$(wget -qO- --content-on-error --no-check-certificate --pinnedpubkey="$PIN" \
-            --post-data "hostname=$(enc "$host")&os=$(enc "$os")&family=linux&macs=$(enc "$macs")&hostkeys=$(enc "$keys")" "$ANKAMON_URL/done" 2>/dev/null) && kod=200
-    fi
+    post_done "hostname=$host" "os=$os" "family=linux" "macs=$macs" "hostkeys=$keys"
     log "Bildirim: HTTP $kod $(printf '%s' "$res" | tr '\n' '|')"
   }
   notify
@@ -357,6 +508,11 @@ main() {
   fi
   if [ "$kod" = 200 ]; then
     ok "tamam"
+    # Katılım başarılı: uzaktan açmayı hazır tutan hizmet (kablolu kart varsa). Hatası katılımı bozmaz.
+    if [ -n "$WOL_WIRED" ]; then
+      if wol_keeper; then ok "uzaktan açma her açılışta hazır tutulacak"
+      else log "WoL hazır tutma hizmeti kurulamadı (systemd yok ya da hata)"; fi
+    fi
     printf '\n   \033[32m==================================================\033[0m\n'
     # Sunucu yanıtının ilk satırı sonuç cümlesi (otomatik onay / yönetici onayı bekliyor), sonrakiler kaydın özeti.
     printf '%s\n' "$res" | while IFS= read -r satir; do printf '   \033[32m%s\033[0m\n' "$satir"; done

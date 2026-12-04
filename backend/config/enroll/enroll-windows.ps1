@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Ankamon'a katılım betiği (Windows) — Ankamon sunucusu üretir (backend Api/EnrollApi.php), süreli kodla verilir; komut
-# betiğin SHA-256'sını denetler. Yaptıkları: ilk iş uzaktan açmayı (Wake-on-LAN — kapalı/uyku/hazırda bekleme) hazırlar;
+# betiğin SHA-256'sını denetler. Yaptıkları: hiçbir şeye dokunmadan önce komutun geçerliliğini sorar (süre, cihaz sayısı,
+# bu bilgisayar zaten eklenmiş mi — geçersizse durur); ilk iş uzaktan açmayı (Wake-on-LAN — kapalı/uyku/hazırda bekleme) hazırlar;
 # OpenSSH sunucusunu kurar (Ankamon'daki yerel kopya varsa doğrudan ondan — LAN, saniyeler; yoksa Windows Update) ve
 # başlamazsa kendisi onarır; yerel __ANKAMON_SSH_USER__ yönetici hesabını (yoksa bu bilgisayarda üretilen rastgele
 # parolayla) açar ve Ankamon'un AÇIK anahtarını ekler (betikte gizli bilgi yoktur); 22/tcp'yi açar; Ankamon'un yerel CA'sını
-# güvenilen köklere ekler (tarayıcı sertifika uyarısı kalkar); cihazı bildirir (yönetici onaylar).
+# güvenilen köklere ekler (tarayıcı sertifika uyarısı kalkar); cihazı bildirir (yönetici onaylar); bildirim başarılıysa
+# uzaktan açmayı her açılışta hazır tutan zamanlanmış görevi kurar.
 # Ekranda yalnız sade adımlar görünür (kullanıcı isteği 2026-12-03); teknik ayrıntı diske yazılmaz (bkz. Log).
 # Betik yeniden çalıştırılmaya dayanıklıdır: yapılmış adım hata vermeden geçilir.
 # Kod geçerlilik sonu: __ANKAMON_EXPIRES__
@@ -70,6 +72,57 @@ if ($BindIp -match '^\d{1,3}(\.\d{1,3}){3}$') {
     return
   }
 }
+
+# Bilgisayarin kartlari "ad=mac=w|e" (w kablosuz, e kablolu), virgullu — on denetim ve bildirim ayni listeyi gonderir.
+function Get-AnkamonMacs {
+  (Get-NetAdapter -Physical | ForEach-Object {
+    $k = if ($_.PhysicalMediaType -match '802\.11' -or $_.InterfaceDescription -match 'Wireless|Wi-?Fi|WLAN') { 'w' } else { 'e' }
+    "$($_.Name -replace '[=,]', '_')=$($_.MacAddress -replace '-', ':')=$k"
+  }) -join ','
+}
+# $ankamonGizli: yalniz komut satirinda duran deger; Ankamon'a gidenler onunla imzalanir (duz HTTP'de degistirilemesin).
+function Get-AnkamonSig($Text) {
+  $h = New-Object Security.Cryptography.HMACSHA256 (,[Text.Encoding]::UTF8.GetBytes("$ankamonGizli"))
+  -join ($h.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text)) | ForEach-Object { $_.ToString('x2') })
+}
+# Ankamon'un hata yanitindaki aciklama (Turkce, son kullaniciya uygun); yoksa bos.
+function Get-AnkamonErrorBody($Err) {
+  if ($Err.ErrorDetails -and $Err.ErrorDetails.Message) { return $Err.ErrorDetails.Message.Trim() }
+  if ($Err.Exception.Response) {
+    try { return (New-Object IO.StreamReader($Err.Exception.Response.GetResponseStream())).ReadToEnd().Trim() } catch {}
+  }
+  ''
+}
+
+# On denetim (kullanici istegi 2026-12-04): kurulumdan ONCE komutun gecerliligi sorulur — suresi dolmus mu, iptal mi, kac
+# bilgisayar icin uretilmis ve dolmus mu, bu bilgisayar bu komutla zaten eklenmis/reddedilmis mi (EnrollApi::precheck).
+# Eskiden butun adimlar yapilip ancak sonda "Bu cihaz bu komutla zaten onaylandi" ya da "suresi dolmus" deniyordu. Gecersizse
+# hicbir sey kurulmadan durulur; gecerliyse Ankamon bu bilgisayara yer ayirir: kurulum uzun surup kodun suresi arada dolsa da
+# kayit kabul edilir. Yanitin ilk satiri karar (OK, ONAYLI, REDDEDILDI, SURESI-DOLDU, DOLDU, GECERSIZ, MAC-YOK), sonrakiler ileti.
+Now "Komut denetleniyor..."
+try {
+  $m = Get-AnkamonMacs
+  $chk = @(("$(Invoke-RestMethod -Method Post -Uri "$AnkamonUrl/done" -Body @{ phase = 'check'; hostname = $env:COMPUTERNAME; family = 'windows'; macs = $m; sig = (Get-AnkamonSig "check`n$env:COMPUTERNAME`n$m") })").Trim() -split "`r?`n")
+} catch {
+  $body = Get-AnkamonErrorBody $_
+  Log "On denetim hatasi: $($_.Exception.Message) $body"
+  Done
+  if (-not $body) { $body = "Ankamon'a ulasilamadi; bu bilgisayarin Ankamon ile ayni agda oldugunu denetleyin." }
+  Write-Host "`n  Islem baslatilamadi: $body" -ForegroundColor Red
+  Write-Host "  Hicbir degisiklik yapilmadi." -ForegroundColor Yellow
+  return
+}
+Log "On denetim: $($chk -join ' | ')"
+Done
+if ($chk[0].Trim() -ne 'OK') {
+  $known = 'ONAYLI', 'REDDEDILDI', 'SURESI-DOLDU', 'DOLDU', 'GECERSIZ', 'MAC-YOK'
+  $color = if ($chk[0].Trim() -eq 'ONAYLI') { 'Green' } else { 'Yellow' }
+  $msg = if ($known -contains $chk[0].Trim()) { @($chk | Select-Object -Skip 1) } else { @("Ankamon'dan beklenmeyen yanit geldi; hicbir degisiklik yapilmadi.") }
+  Write-Host ""
+  foreach ($satir in $msg) { Write-Host ("   {0}" -f $satir) -ForegroundColor $color }
+  return
+}
+Write-Host "     Komut      : gecerli" -ForegroundColor Gray
 
 # Ankamon'dan (LAN) dosya indirir; her ~0,25 sn yuzde ve MB gosterir (kullanici islemin kilitlendigini sanmasin).
 # Eskiden Invoke-WebRequest kullaniliyordu: Windows PowerShell 5.1'de kendi ilerleme cubugu indirmeyi kat kat yavaslatir ve
@@ -220,16 +273,45 @@ function Enable-AnkamonWol {
 __ANKAMON_WOL_PS1__
 }
 
+# Uzaktan acmayi HAZIR TUTMA (kullanici istegi 2026-12-04): katilim basarili olunca kurulan zamanlanmis gorev (SYSTEM)
+# yukaridaki WoL ayarlarini her acilista, her gun ve kapanis baslarken yeniden uygular. Surucu/Windows guncellemesi kartin
+# uyandirma ayarlarini sifirlarsa ya da hizli baslatma yeniden acilirsa kendiliginden duzelir; boylece BIOS'ta Wake on LAN
+# acik oldugu surece bilgisayar agdan acilmaya hep hazirdir (BIOS ayarina yazilimdan dokunulmaz). Gorev dosyasini yalniz
+# SYSTEM ve Yoneticiler degistirebilir (SYSTEM olarak calistigi icin). Yeniden calistirmada gorev ve dosya yenilenir.
+function Install-AnkamonWolKeeper {
+  $dir = Join-Path $env:ProgramData 'Ankamon'
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  $file = Join-Path $dir 'wol-hazir-tut.ps1'
+  $body = "# Ankamon: uzaktan acma (Wake-on-LAN) ayarlarini hazir tutar. Katilim betigi yazdi; calistiran zamanlanmis gorev:`r`n" +
+          "# \Ankamon\Ankamon WoL hazir tutma (SYSTEM; acilista, her gun, kapanis baslarken).`r`n" + ${function:Enable-AnkamonWol}.ToString()
+  [IO.File]::WriteAllText($file, $body, (New-Object Text.UTF8Encoding $true))
+  Set-AnkamonPrivateAcl $file
+  $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$file`""
+  $trg = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Daily -At '12:00'))
+  try {
+    # Kapanis/yeniden baslatma basladi (System gunlugu, User32 1074): en son ayar kapanmadan once de yazilsin (en iyi caba).
+    $ev = New-CimInstance -CimClass (Get-CimClass -Namespace 'ROOT\Microsoft\Windows\TaskScheduler' -ClassName MSFT_TaskEventTrigger) -ClientOnly
+    $ev.Enabled = $true
+    $ev.Subscription = '<QueryList><Query Id="0" Path="System"><Select Path="System">*[System[Provider[@Name=''User32''] and EventID=1074]]</Select></Query></QueryList>'
+    $trg += $ev
+  } catch { Log "WoL hazir tutma: kapanis tetikleyicisi eklenemedi: $($_.Exception.Message)" }
+  $pr = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+  $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+  Register-ScheduledTask -TaskPath '\Ankamon\' -TaskName 'Ankamon WoL hazir tutma' -Action $act -Trigger $trg -Principal $pr -Settings $set `
+    -Description "Ankamon: ag kartinin uzaktan acma (Wake-on-LAN) ayarlarini acilista, her gun ve kapanirken yeniden uygular." -Force | Out-Null
+}
+
 try {
   # Ilk is (kullanici istegi 2026-12-03): bilgisayar ileride Ankamon'dan acilabilsin — kapaliyken, uykuda ya da hazirda
   # beklemedeyken. Kablolu kart yoksa (yalniz Wi-Fi) uyari verilir, katilim surer.
   Step "Uzaktan acma ozelligi hazirlaniyor"
+  $script:WolWired = $true
   try {
     Log ((Enable-AnkamonWol *>&1) | Out-String)
     Ok "tamam (bilgisayar Ankamon'dan acilabilecek)"
   } catch {
     Log "WoL: $($_.Exception.Message)"
-    if ($_.Exception.Message -like 'Kablolu*') { Warn "kablolu ag karti yok; bu bilgisayar agdan acilamaz (onemli degil)" }
+    if ($_.Exception.Message -like 'Kablolu*') { $script:WolWired = $false; Warn "kablolu ag karti yok; bu bilgisayar agdan acilamaz (onemli degil)" }
     else { Warn "bu adim tamamlanamadi (onemli degil)" }
   }
 
@@ -332,15 +414,10 @@ try {
   } else { Warn "bu adim atlandi (onemli degil; daha sonra da yapilabilir)" }
 
   Step "Ankamon'a kaydediliyor"
-  $macs = (Get-NetAdapter -Physical | ForEach-Object {
-    $k = if ($_.PhysicalMediaType -match '802\.11' -or $_.InterfaceDescription -match 'Wireless|Wi-?Fi|WLAN') { 'w' } else { 'e' }
-    "$($_.Name -replace '[=,]', '_')=$($_.MacAddress -replace '-', ':')=$k"
-  }) -join ','
+  $macs = Get-AnkamonMacs
   $os = (Get-CimInstance Win32_OperatingSystem).Caption
   $keys = ((Get-ChildItem "$env:ProgramData\ssh\ssh_host_*_key.pub" | ForEach-Object { (Get-Content $_.FullName -Raw).Trim() }) -join "`n").Trim()
-  # $ankamonGizli: yalniz komut satirinda duran deger; bildirim onunla imzalanir (duz HTTP'de degistirilemesin).
-  $h = New-Object Security.Cryptography.HMACSHA256 (,[Text.Encoding]::UTF8.GetBytes($ankamonGizli))
-  $sig = -join ($h.ComputeHash([Text.Encoding]::UTF8.GetBytes("$env:COMPUTERNAME`n$os`n$macs`n$keys")) | ForEach-Object { $_.ToString('x2') })
+  $sig = Get-AnkamonSig "$env:COMPUTERNAME`n$os`n$macs`n$keys"
   # Bildirim ayri try/catch: kurulum adimlari tamamken yalniz bu son adim basarisizsa (orn. komutun suresi
   # dolmus — 410) sunucunun acik mesajini goster ("(410) Gitti" gibi ham .NET hatasi degil) ve ne yapilacagini soyle.
   try {
@@ -348,6 +425,11 @@ try {
     # Sonuc mesajini SUNUCU verir, duruma gore: giris ekrani komutu otomatik onaylandiysa "Cihaz Ankamon'a eklendi ve
     # artik yonetilebilir"; yonetici onayi gerekiyorsa "Cihaz Ankamon'a bildirildi... yonetici Varlıklar'dan onaylayabilir".
     Ok "tamam"
+    # Katilim basarili: uzaktan acmayi hazir tutan gorev (kablolu kart varsa). Hatasi katilimi bozmaz.
+    if ($script:WolWired) {
+      try { Install-AnkamonWolKeeper; Ok "uzaktan acma her acilista hazir tutulacak" }
+      catch { Log "WoL hazir tutma: $($_.Exception.Message)"; Warn "uzaktan acmayi hazir tutma gorevi kurulamadi (onemli degil)" }
+    }
     Write-Progress -Id 1 -Activity $script:Activity -Completed
     Log "Bildirildi: $(("$res").Trim() -replace "`r?`n", ' | ')"
     Write-Host ""
@@ -358,11 +440,7 @@ try {
     Write-Host "   ==================================================" -ForegroundColor Green
   } catch {
     Write-Progress -Id 1 -Activity $script:Activity -Completed
-    $body = $null
-    if ($_.ErrorDetails -and $_.ErrorDetails.Message) { $body = $_.ErrorDetails.Message.Trim() }
-    elseif ($_.Exception.Response) {
-      try { $sr = New-Object IO.StreamReader($_.Exception.Response.GetResponseStream()); $body = $sr.ReadToEnd().Trim() } catch {}
-    }
+    $body = Get-AnkamonErrorBody $_
     Log "Bildirim hatasi: $($_.Exception.Message) $body"
     # Sunucunun govde mesaji son kullaniciya uygun Turkce bir aciklamadir; dogrudan gosterilir.
     if (-not $body) { $body = "Son adim tamamlanamadi." }
