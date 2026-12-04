@@ -751,6 +751,40 @@ check_name_resolution() {
 }
 check_name_resolution || true
 
+# Ağ, sunucunun adını taşıyor mu (kullanıcı isteği 2026-12-04)? Yukarıdaki denetim yalnız sunucunun yanıt verdiğini gösterir.
+# Bu denetim ağdaki komşulara aynı soruyu gerçek mDNS (5353 portundan) ve legacy yoluyla sorar
+# (docker/rootfs/services/ankamon-mdns-ag-denetimi.py): bazı ağ cihazları gerçek mDNS'i süzer; o ağdaki Linux istemciler sunucuyu
+# ne <ad> ne <ad>.local ile bulur (2026-12-03 ölçümü). Çare kurulumdan sonra kendiliğinden işler: Ankamon yönettiği Linux
+# cihazların hosts dosyasına adını yazar, ad ya da adres değişince günceller (Ayarlar ▸ Ağ ▸ Bilgisayar adı; worker
+# tasks/server_name_hosts). Komşu yoksa (yeni kurulum, boş ağ) sonuç "belirlenemedi"dir; Ankamon denetimi 6 saatte bir yineler.
+NET_STATUS=
+check_name_network() {
+    local ifaces out line iface status legacy filtered text blocked=
+    ifaces=$(physical_ifaces | tr '\n' ' ')
+    [ -n "$ifaces" ] || return 0
+    # shellcheck disable=SC2086 # kart listesi bilerek bölünür
+    out=$(compose exec -T ankamon python3 /opt/ankamon/services/ankamon-mdns-ag-denetimi.py $ifaces 2>/dev/null) || out=
+    [ -n "$out" ] || return 0
+    while read -r line; do
+        # shellcheck disable=SC2086 # satır alanlara bilerek bölünür
+        set -- $line
+        [ "${1:-}" = ag ] || continue
+        iface=${2:-} status=${4:-} legacy=${5:-} filtered=${7:-}
+        legacy=${legacy#legacy=} filtered=${filtered#suzulen_sayi=}
+        case "$status" in
+            tasiyor) text="$iface ✓" ;;
+            kismen) text="$iface ⚠ kısmen engelliyor ($filtered/$legacy cihaz adı ağdan öğrenemiyor)"; blocked=1 ;;
+            suzuyor) text="$iface ✗ engelliyor ($filtered/$legacy cihaz)"; blocked=1 ;;
+            *) text="$iface — belirlenemedi (yanıt veren cihaz yok)" ;;
+        esac
+        NET_STATUS="${NET_STATUS:+$NET_STATUS · }$text"
+    done <<< "$out"
+    if [ -n "$blocked" ]; then
+        warn "Ağ, bilgisayarların ad duyurularını (mDNS) engelliyor: o ağdaki Linux istemciler sunucuyu adıyla bulamaz. Ankamon yönettiği Linux cihazların hosts dosyasına adını kendisi yazar (Ayarlar ▸ Ağ ▸ Bilgisayar adı); yönetilmeyen istemciler için README ▸ Sunucuyu adıyla bulma."
+    fi
+}
+check_name_network || true
+
 ADDRESS=$( (hostname -I 2>/dev/null || ip -4 -o route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p') | awk '{print $1}' || true)
 URL="http://${ADDRESS:-localhost}$([ "$HTTP_PORT" = 80 ] || echo ":$HTTP_PORT")"
 CA_URL="$URL/ankamon-ca.crt"
@@ -760,6 +794,7 @@ if [ "$MODE" = update ]; then
     say "Güncelleme tamam: $(git_ log -1 --format='%h %s (%cd)' --date=short HEAD)"
     echo "    Arayüz        : $URL"
     [ -z "$NAME_STATUS" ] || echo "    Ad çözümü     : $NAME_STATUS"
+    [ -z "$NET_STATUS" ] || echo "    Ağda ad       : $NET_STATUS"
     echo "    Önceki yedek  : $INSTALL_DIR/data/backups/pre-update-*"
     exit 0
 fi
@@ -776,7 +811,8 @@ else
     echo "    Parola        : ilk kurulumda belirlenen (ilk değer: $INSTALL_DIR/.env → ANKAMON_ADMIN_PASSWORD)"
 fi
 [ -z "$NAME_STATUS" ] || echo "    Ad çözümü     : $NAME_STATUS"
-echo "    Ad çözülmezse : sunucunun IP adresini DHCP'de sabitleyin; adımlar README ▸ Sunucuyu adıyla bulma"
+[ -z "$NET_STATUS" ] || echo "    Ağda ad       : $NET_STATUS"
+echo "    Ad çözülmezse : yönetilen Linux cihazlara Ankamon adını kendisi yazar; diğerleri için README ▸ Sunucuyu adıyla bulma"
 # Sunucu birden çok ağa bağlıysa (tahta + idari) her kartın adresi; tahtalar kendi ağındakini kullanır.
 ADDRESSES=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | grep -v -E '^172\.(1[6-9]|2[0-9]|3[01])\.' | paste -sd ' ' - || true)
 echo "    Log sunucusu  : ${ADDRESSES:-${ADDRESS:-bu sunucu}} — port $SYSLOG_PORT (TCP/UDP); TiHA'nın \"Merkezi log sunucusu\" adımına tahtaların ağındaki adresi yazın"

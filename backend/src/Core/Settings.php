@@ -62,6 +62,11 @@ final class Settings
         // SSH denetiminin otomatik aralığı (gün); null = DIAGNOSE_INTERVAL_DAYS ortam değişkeni (vars. 7). worker
         // tasks/diagnose_schedule ve Api\DiagnoseApi okur.
         'diagnose_interval_days' => null,
+        // Ayarlar ▸ Ağ ▸ Bilgisayar adı (kullanıcı isteği 2026-12-04): sunucunun adı yönetilen Linux cihazların hosts dosyasına
+        // yazılsın mı — auto (cihaz adı ağdan bulamıyorsa), always, off. worker tasks/server_name_hosts okur.
+        'server_name_hosts' => ['mode' => 'auto'],
+        // Ağ gerçek mDNS'i taşıyor mu — worker tasks/server_name_network yazar {checked_at, ifaces[], requested_at?}.
+        'server_name_network' => [],
     ];
 
     public static function get(string $key): mixed

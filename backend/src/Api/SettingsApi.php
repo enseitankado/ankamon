@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\Db;
 use Ankamon\Core\NetifControl;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
@@ -49,6 +50,8 @@ final class SettingsApi
             'interfaces' => self::interfaces(),
             // Ayarlar ▸ Ağ: sunucunun bilgisayar adı {hostname, changeable} (kullanıcı isteği 2026-11-26).
             'server_hostname' => NetifControl::hostname(),
+            // Ayarlar ▸ Ağ ▸ Bilgisayar adı: ağda adla bulunma + Linux cihazlara adın tanıtılması (kullanıcı isteği 2026-12-04).
+            ...self::nameStatusData(),
             'https_port' => (int) (getenv('HTTPS_PORT') ?: 443),
             'syslog_port' => (int) (getenv('SYSLOG_PORT') ?: 514),
             'scrape_interval' => getenv('SCRAPE_INTERVAL') ?: '60s',
@@ -67,6 +70,14 @@ final class SettingsApi
         if ($request->input('screen_vnc_autoinstall') !== null) {
             Settings::set('screen_vnc_autoinstall', (bool) $request->input('screen_vnc_autoinstall'));
             $changed[] = 'screen_vnc_autoinstall';
+        }
+        if (is_array($snh = $request->input('server_name_hosts'))) {
+            $mode = (string) ($snh['mode'] ?? '');
+            if (!in_array($mode, self::SERVER_NAME_HOSTS_MODES, true)) {
+                throw ApiError::badRequest('Geçersiz seçim.');
+            }
+            Settings::set('server_name_hosts', ['mode' => $mode]);
+            $changed[] = 'server_name_hosts:' . $mode;
         }
         if (is_array($org = $request->input('organization'))) {
             $current = Settings::get('organization');
@@ -221,6 +232,59 @@ final class SettingsApi
         NetifControl::setHostname($name);
         Audit::log($user, $request, 'settings.hostname', "$old → $name");
         return ['ok' => true, 'server_hostname' => NetifControl::hostname()];
+    }
+
+    /** Sunucu adının Linux cihazlara tanıtılma kipleri (worker tasks/server_name_hosts.MODES ile aynı). */
+    private const SERVER_NAME_HOSTS_MODES = ['auto', 'always', 'off'];
+
+    /**
+     * Ayarlar ▸ Ağ ▸ Bilgisayar adı durumu (kullanıcı isteği 2026-12-04; arayüz "Şimdi denetle"den sonra bunu yoklar):
+     * server_name_network = ağ gerçek mDNS'i taşıyor mu (worker tasks/server_name_network, kart başına tasiyor | kismen |
+     * suzuyor | belirsiz); server_name_hosts = {mode, counts: {durum: cihaz sayısı}, conflicts, issues: [{name, status, msg}]}
+     * — cihaz başına durum devices.facts.server_name_hosts'ta (worker tasks/server_name_hosts).
+     */
+    public function nameStatus(): array
+    {
+        return self::nameStatusData();
+    }
+
+    /** "Şimdi denetle": ağ denetimini iste; worker hızlı turda (≤10 sn) çalıştırır, requested_at'tan yeni checked_at yazar. */
+    public function nameCheck(Request $request, array $user): array
+    {
+        $network = Settings::get('server_name_network');
+        $network['requested_at'] = time();
+        Settings::set('server_name_network', $network);
+        return self::nameStatusData();
+    }
+
+    private static function nameStatusData(): array
+    {
+        $counts = [];
+        $conflicts = 0;
+        foreach (Db::all(
+            "SELECT facts->'server_name_hosts'->>'status' AS status, count(*) AS n,
+                    count(*) FILTER (WHERE facts->'server_name_hosts'->>'conflict' = 'true') AS conflicts
+               FROM devices WHERE facts->'server_name_hosts' IS NOT NULL GROUP BY 1"
+        ) as $row) {
+            $counts[(string) $row['status']] = (int) $row['n'];
+            $conflicts += (int) $row['conflicts'];
+        }
+        $issues = Db::all(
+            "SELECT COALESCE(NULLIF(label, ''), hostname, host(ip)) AS name, facts->'server_name_hosts'->>'status' AS status,
+                    facts->'server_name_hosts'->>'conflict' = 'true' AS conflict, facts->'server_name_hosts'->>'msg' AS msg
+               FROM devices
+              WHERE facts->'server_name_hosts'->>'status' = 'failed' OR facts->'server_name_hosts'->>'conflict' = 'true'
+              ORDER BY 1 LIMIT 10"
+        );
+        return [
+            'server_name_hosts' => [
+                'mode' => Settings::get('server_name_hosts')['mode'] ?? 'auto',
+                'counts' => $counts,
+                'conflicts' => $conflicts,
+                'issues' => $issues,
+            ],
+            'server_name_network' => Settings::get('server_name_network'),
+        ];
     }
 
     private static function redacted(array $access): array

@@ -235,6 +235,9 @@ return [
     ['POST',   '/api/settings/interface', [Api\SettingsApi::class, 'setInterface'], 'admin'],
     // Ayarlar ▸ Ağ: sunucunun bilgisayar adı (kullanıcı isteği 2026-11-26; host yardımcısı ankamon-hostctl).
     ['POST',   '/api/settings/hostname', [Api\SettingsApi::class, 'setHostname'], 'admin'],
+    // Ayarlar ▸ Ağ ▸ Bilgisayar adı: ağda adla bulunma durumu ve "Şimdi denetle" (kullanıcı isteği 2026-12-04).
+    ['GET',    '/api/settings/name-status', [Api\SettingsApi::class, 'nameStatus'], 'admin'],
+    ['POST',   '/api/settings/name-check',  [Api\SettingsApi::class, 'nameCheck'],  'admin'],
     // Eklentiler (ext/<ad>): çekirdek adlarını bilmez, EXT_DIR taranır (bkz. Core\Extensions). Ad gövdede
     // taşınır; Router'daki {id} yalnız rakam eşlediğinden yola konmaz.
     ['GET',    '/api/extensions',          [Api\ExtensionsApi::class, 'list'],         'admin'],

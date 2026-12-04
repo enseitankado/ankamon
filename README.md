@@ -66,6 +66,28 @@ duvarı (ufw ya da firewalld) etkinse kurulum 5353/udp, 5355/udp ve 5355/tcp'yi 
 dört yoldan sorar ve sonucu yazar (`Ad çözümü : mDNS … IPv4 ✓, IPv6 ✓ · LLMNR … IPv4 ✓, IPv6 ✓`); yanıtsız yol için nereye
 bakılacağını uyarı olarak verir. Bu denetim sunucunun yanıt verdiğini gösterir, ağın sorguyu taşıyıp taşımadığını değil.
 
+Ağın adı taşıyıp taşımadığını ikinci bir denetim ölçer (`Ağda ad : eth0 ✓` ya da `eth0 ⚠ kısmen engelliyor (28/30 …)`;
+`docker/rootfs/services/ankamon-mdns-ag-denetimi.py`): sunucu, kartının ağındaki komşulara aynı soruyu gerçek mDNS
+(5353 portundan) ve legacy mDNS (geçici porttan) ile sorar. Legacy'ye yanıt verip gerçek mDNS'e vermeyen komşu, ağın gerçek
+mDNS'i süzdüğünü gösterir (aşağıda 4. madde). Ankamon bu denetimi 6 saatte bir yineler; sonucu ve **Şimdi denetle** düğmesi
+**Ayarlar ▸ Ağ ▸ Bilgisayar adı ▸ Ağda adla bulunma**'dadır. Ağda yanıt veren komşu yoksa sonuç "belirlenemedi"dir.
+
+**Yönetilen Linux cihazlara ad kaydı:** Ankamon, yönettiği (SSH güveni onaylı, açık) Linux cihazların hosts dosyasına
+kendi adını ve o cihazdan görünen adresini yazar (`<IP> <ad> <ad>.local # ankamon-sunucu-adi …`; gizli hazır işlem
+`actions/server-name-hosts`, worker `tasks/server_name_hosts`). Hosts dosyasını cloud-init yönetiyorsa satır dağıtımın
+şablonuna da (`/etc/cloud/templates/hosts.<dağıtım>.tmpl`) yazılır. Seçim aynı yerdedir:
+
+| Seçim | Davranış |
+|---|---|
+| Otomatik (varsayılan) | Cihaz Ankamon'un adını ağdan (mDNS) doğru adrese çözemiyorsa satırı yazar; çözebiliyorsa Ankamon'un önceki satırını kaldırır |
+| Her zaman | Bütün yönetilen Linux cihazlara yazar |
+| Kapalı | Ankamon'un yazdığı satırları kaldırır, yenisini yazmaz |
+
+Sunucunun adı, cihazdan görünen adresi ya da seçim değişince satırlar birkaç dakika içinde kendiliğinden güncellenir;
+kapalı cihazlar açılınca işlenir, ayrıca 12 saatte bir yeniden denetlenir. Elle yazılmış satırlara dokunulmaz; elle yazılmış
+bir satır adı başka bir adrese yönlendiriyorsa (hosts'ta ilk eşleşen satır geçerlidir) Ayarlar'da o cihaz uyarıyla
+listelenir. Windows ve macOS cihazlara yazılmaz: Windows sunucuyu LLMNR ile adından bulur.
+
 Kurulumdan sonra, sunucudan **farklı bir anahtara bağlı** bir bilgisayarda sınayın: Windows'ta `ping -4 <ad>.local` ve
 `ping -6 <ad>.local`, Linux'ta `getent ahosts <ad>.local`. Ad çözülmüyorsa sırayla:
 
@@ -80,11 +102,12 @@ Kurulumdan sonra, sunucudan **farklı bir anahtara bağlı** bir bilgisayarda s�
    geçidi / servis keşfi süzgeci ya da ACL) kaynak ve hedef portu 5353 olan gerçek mDNS trafiğini IPv4'te de IPv6'da da
    düşürür; aynı gruba başka porttan giden paketler, LLMNR ve tek noktaya trafik geçer. IGMP/MLD ayarı bunu çözmez: ağ
    yöneticisinden o ağda UDP 5353'ün serbest bırakılması istenir. Windows istemci sunucuya adıyla (`<ad>`) LLMNR üzerinden
-   yine ulaşır; Linux istemcide (Avahi/nss-mdns hep 5353'ten sorar, LLMNR istemcisi yoktur) 5. madde gerekir.
-5. **Anahtara erişilemiyorsa:** sunucunun IP'sini DHCP'de sabitleyin ve istemcinin hosts dosyasına `<IP> <ad> <ad>.local`
-   ekleyin. Linux tahtalarda hosts dosyası mDNS'ten önce okunur; log gönderimi (`<ad>.local:514`) de böylece düzelir. Hosts
-   dosyasını cloud-init yönetiyorsa (dosya başında `manage_etc_hosts` notu; ör. Raspberry Pi) satırı
-   `/etc/cloud/templates/hosts.debian.tmpl` dosyasına da ekleyin, yoksa açılışta silinir.
+   yine ulaşır; Linux istemcide (Avahi/nss-mdns hep 5353'ten sorar, LLMNR istemcisi yoktur) 5. madde gerekir. Ankamon'un
+   yönettiği Linux cihazlarda 5. madde kendiliğinden yapılır (yukarıda **Yönetilen Linux cihazlara ad kaydı**).
+5. **Anahtara erişilemiyorsa:** sunucunun IP'sini DHCP'de sabitleyin; Ankamon'un yönetmediği Linux istemcinin hosts
+   dosyasına `<IP> <ad> <ad>.local` ekleyin. Linux tahtalarda hosts dosyası mDNS'ten önce okunur; log gönderimi
+   (`<ad>.local:514`) de böylece düzelir. Hosts dosyasını cloud-init yönetiyorsa (dosya başında `manage_etc_hosts` notu;
+   ör. Raspberry Pi) satırı `/etc/cloud/templates/hosts.debian.tmpl` dosyasına da ekleyin, yoksa açılışta silinir.
 
 ## Bileşenler
 

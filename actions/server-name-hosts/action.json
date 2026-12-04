@@ -1,0 +1,22 @@
+{
+  "title": "Ankamon'un adını cihaza tanıt",
+  "description": "Cihazın Ankamon'u adıyla (ör. sunucu ve sunucu.local) bulabilmesi için adı ve Ankamon'un bu cihazdan görünen adresini cihazın hosts dosyasına yazar. Bazı ağlar bilgisayarların ad duyurularını engeller; o ağlardaki Linux cihazlar Ankamon'u adıyla bulamaz, loglarını gönderemez. Ankamon bu işlemi Ayarlar ▸ Ağ ▸ Bilgisayar adı'ndaki seçime göre yönettiği Linux cihazlarda kendiliğinden çalıştırır, adı ya da adresi değişince kaydı günceller. Otomatik: ad ağdan bulunabiliyorsa kayıt yazılmaz. Her zaman: kayıt her durumda yazılır. Kapalı: Ankamon'un yazdığı kayıt kaldırılır. Elle yazılmış satırlara dokunulmaz.",
+  "category": "Ağ",
+  "feature": "actions",
+  "hidden": true,
+  "confirm": false,
+  "timeout": 60,
+  "params": [
+    {"key": "ANKAMON_NAMES", "label": "Adlar", "type": "text", "default": "", "required": true,
+     "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.local)?( [a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.local)?){0,3}$",
+     "pattern_error": "Adlar küçük harf, rakam ve kısa çizgiden oluşur; boşlukla ayrılır (ör. sunucu sunucu.local)."},
+    {"key": "ANKAMON_MODE", "label": "Kip", "type": "select", "default": "auto",
+     "options": [
+       {"value": "auto", "label": "Otomatik (ad ağdan bulunamıyorsa yaz)"},
+       {"value": "always", "label": "Her zaman yaz"},
+       {"value": "off", "label": "Kaldır"}
+     ]},
+    {"key": "ANKAMON_IP", "label": "Ankamon adresi (boşsa bu bağlantının geldiği adres)", "type": "text", "default": "",
+     "pattern": "^$|^([0-9]{1,3}\\.){3}[0-9]{1,3}$", "pattern_error": "IPv4 adresi girin ya da boş bırakın."}
+  ]
+}
