@@ -128,8 +128,11 @@ def _wrapper(body: str, env: dict | None) -> str:
 def _wrapper_powershell(body: str, env: dict | None) -> str:
     """Windows (PowerShell) karşılığı: hazır işareti, $env: atamaları (tek tırnak kaçışıyla), betik ve çıkış kodu."""
     # İlerleme kayıtları kapalı: uzak oturumda ekrana değil stderr'e CLIXML olarak akıyorlar (bkz. clixml_lines).
-    lines = [f"Write-Output '{_READY}'", "$ErrorActionPreference = 'Continue'", "$ProgressPreference = 'SilentlyContinue'",
-             "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8"]
+    # Kodlama İLK çıktıdan önce: PowerShell'in çıktı yazıcısı ilk yazımda o anki kodlamayla kurulur ve sonra değişmez —
+    # hazır işaretinden sonra ayarlanınca betiğin Türkçe çıktısı OEM (cp857) gidip "��letim sistemi" oluyordu
+    # (Konferans Salonu'nda ölçüldü 2026-12-04; yerel komutların çıktısı ise ikisinde de UTF-8).
+    lines = ["[Console]::OutputEncoding = [System.Text.Encoding]::UTF8", f"Write-Output '{_READY}'",
+             "$ErrorActionPreference = 'Continue'", "$ProgressPreference = 'SilentlyContinue'"]
     for key, value in (env or {}).items():
         lines.append(f"$env:{key} = '" + str(value).replace("'", "''") + "'")
     lines.append(body)
