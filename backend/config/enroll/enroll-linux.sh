@@ -149,17 +149,28 @@ apt_from_ankamon() {
     -o Dir::Cache::Archives="$T/archives" -o APT::Get::List-Cleanup=0 -o DPkg::Lock::Timeout=120 -o Dpkg::Options::=--force-confold
   rc=1
   if apt-get "$@" -q update >> "$LOG" 2>&1; then
-    # Kurulacaklar (benzetim): yalnız onların .deb'leri Ankamon'dan indirilir.
-    need=$(apt-get "$@" -s install $pkgs 2>>"$LOG" | awk '/^Inst /{print $2}')
+    # Kurulacaklar (benzetim): yalnız onların .deb'leri Ankamon'dan indirilir. Inst satırı "Inst ad[:mimari] [eski] (sürüm
+    # kaynak [mimari]) [ek]": ad + sürüm + mimariyle (parantez İÇİNDEN; sondaki "[]" eki mimari değildir) eşlenir — Pardus
+    # amd64 deposunda aynı adlı i386 kaydı da vardır (Multi-Arch: same kitaplıklar; ETAP'ta wine yüzünden i386 kurulu),
+    # yalnız adla eşlemek yanlış .deb'i seçerdi. Önerilenler (Recommends) önbellekte yok: kurulmaz (gerekli değiller).
+    need=$(apt-get "$@" -s --no-install-recommends install $pkgs 2>>"$LOG" | awk '/^Inst / {
+      n = $2; sub(/:.*/, "", n); p = $0; sub(/^[^(]*\(/, "", p); sub(/\).*/, "", p)
+      v = p; sub(/ .*/, "", v); a = p; sub(/.*\[/, "", a); sub(/\].*/, "", a); print n "|" v "|" a }')
     ok_dl=1
     for p in $need; do
-      fn=$(awk -v p="$p" '/^Package: /{cur=$2} /^Filename: /{ if (cur == p) { print $2; exit } }' "$T/Packages")
+      fn=$(awk -v want="$p" 'BEGIN { RS = "" } {
+        pk = ve = ar = fl = ""; k = split($0, L, "\n")
+        for (i = 1; i <= k; i++) {
+          if (L[i] ~ /^Package: /) pk = substr(L[i], 10); else if (L[i] ~ /^Version: /) ve = substr(L[i], 10)
+          else if (L[i] ~ /^Architecture: /) ar = substr(L[i], 15); else if (L[i] ~ /^Filename: /) fl = substr(L[i], 11)
+        }
+        if (pk "|" ve "|" ar == want) { print fl; exit } }' "$T/Packages")
       case "$fn" in ''|*..*|/*) log "Ankamon paket önbelleği: $p için dosya yok"; ok_dl=; break ;; esac
-      now "İndiriliyor: $p"
+      now "İndiriliyor: ${p%%|*}"
       fetch "$base/$fn" > "$T/$fn" 2>/dev/null || { log "Ankamon paket önbelleği: $fn indirilemedi"; ok_dl=; break; }
     done
     if [ -n "$ok_dl" ]; then
-      wait_run "Kuruluyor..." apt-get "$@" -q -y install $pkgs && rc=0
+      wait_run "Kuruluyor..." apt-get "$@" -q -y --no-install-recommends install $pkgs && rc=0
     fi
   fi
   log "Ankamon paket önbelleği ($os_id/$os_cn/$os_ar): $pkgs → $([ $rc = 0 ] && echo kuruldu || echo kurulamadı)"
