@@ -99,6 +99,10 @@ echo "BIOS_DATE=$(cat /sys/class/dmi/id/bios_date 2>/dev/null)"
 echo "KERNEL_VERSION=$(uname -r)"
 echo "ARCH=$(uname -m)"
 echo "OS_NAME=$(. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME")"
+# Linux paket önbelleğinin depo yolu (/ankamon-apt/<ID>/<VERSION_CODENAME>/<mimari>/ — bkz. executor/linux_pkg_cache.py).
+echo "OS_ID=$(. /etc/os-release 2>/dev/null; echo "$ID")"
+echo "OS_CODENAME=$(. /etc/os-release 2>/dev/null; echo "$VERSION_CODENAME")"
+echo "DPKG_ARCH=$(dpkg --print-architecture 2>/dev/null)"
 echo "UPTIME=$(awk '{printf "%.0f", $1}' /proc/uptime)"
 echo "BOARD_MODEL=$(cat /sys/class/dmi/id/board_vendor 2>/dev/null) $(cat /sys/class/dmi/id/board_name 2>/dev/null)"
 echo "PRODUCT=$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null) $(cat /sys/class/dmi/id/product_name 2>/dev/null)"
@@ -266,6 +270,9 @@ _FIELDS = {
     "KERNEL_VERSION": "kernel_version",
     "ARCH": "arch",
     "OS_NAME": "os_name",
+    "OS_ID": "os_id",
+    "OS_CODENAME": "os_codename",
+    "DPKG_ARCH": "dpkg_arch",
     "UPTIME": "uptime_seconds",
     "BOARD_MODEL": "motherboard_model",
     "PRODUCT": "product",

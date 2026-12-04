@@ -54,7 +54,12 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       openssh_win_update: "Windows istemci eklerken (giriş ekranı ▸ İstemci ekle) kurulan OpenSSH paketinin Ankamon'daki " +
         "kopyasını GitHub'daki (PowerShell/Win32-OpenSSH) en son kararlı sürüme günceller. Paket, GitHub'ın yayımladığı SHA-256 " +
         "özetiyle doğrulanmadan kullanılmaz; indirme başarısız olursa eldeki kopya aynen kalır. Görev cihazlarda değil Ankamon " +
-        "sunucusunda çalışır (hedef seçilmez). Varsayılan olarak 30 günde bir çalışır."
+        "sunucusunda çalışır (hedef seçilmez). Varsayılan olarak 30 günde bir çalışır.",
+      linux_pkg_cache_update: "Linux istemci eklerken internete ulaşılamazsa kurulan OpenSSH sunucusu ve ethtool paketlerinin " +
+        "(bağımlılıklarıyla) Ankamon'daki kopyasını dağıtımların resmi depolarından günceller: Pardus ETAP 23/25, Pardus 23/25, " +
+        "Debian 12/13, Ubuntu 22.04/24.04, Raspberry Pi OS ve yönetilen Linux cihazlarda görülen diğer sürümler. Her paket depo " +
+        "dizinindeki SHA-256 özetiyle doğrulanmadan kullanılmaz; bir depo indirilemezse onun eldeki kopyası aynen kalır. Görev " +
+        "cihazlarda değil Ankamon sunucusunda çalışır (hedef seçilmez). Varsayılan olarak 30 günde bir çalışır."
     },
 
     /**

@@ -41,7 +41,7 @@ from .. import activity, db
 from ..executor import (accounts, backup, device_password, cast, diagnose, display, home_restore, hwfacts, screenlock, session_probe, soundstate,
                         target_steps, tools, whoami, wol)
 from ..anomaly import scan as anomaly_scan_mod
-from ..executor import openssh_win
+from ..executor import linux_pkg_cache, openssh_win
 from ..executor.jobs import _action_dir, _device_access, _claim, _targets, _write_one, _write_results
 from .. import platforms
 from . import device_media_jobs, stream
@@ -216,13 +216,17 @@ def _device_event(conn, job_id: int, device_id: int, kind: str, text: str) -> No
     ev.close()
 
 
+# Cihazda değil Ankamon sunucusunda çalışan görev türleri (backend SchedulesApi::SERVER_TYPES ile aynı).
+_SERVER_JOB_TYPES = ("openssh_win_update", "linux_pkg_cache_update")
+
+
 def _run_job(job) -> None:
     conn = db.connect()
     general = stream.Events(conn, job["id"], None)
     try:
         targets = _targets(conn, job["id"])
         names = {t["device_id"]: t["name"] for t in targets}
-        where = "Ankamon sunucusunda" if job["type"] == "openssh_win_update" else f"{len(targets)} cihaz"
+        where = "Ankamon sunucusunda" if job["type"] in _SERVER_JOB_TYPES else f"{len(targets)} cihaz"
         general.add("info", f"Görev başladı: {job['title']} — {where}")
         # İşletim sistemine göre (kullanıcı isteği 2026-11-12; platforms/README.md): işlevin hedefin ailesinde uygulaması
         # yoksa o hedef çalıştırılmaz, "Atlandı" yazılır; kalanlar aşağıdaki dallarda kendi ailelerine göre çalışır.
@@ -659,6 +663,13 @@ def _run_job(job) -> None:
                 general.add(kind, msg)
                 general.flush()
             job["summary"] = openssh_win.update(say)
+        elif job["type"] == "linux_pkg_cache_update":
+            # Cihazsız (Sistem ▸ Zamanlanmış görevler, aylık): Linux katılımının OpenSSH/ethtool paket önbelleğini
+            # (/data/apt-cache, nginx /ankamon-apt/) üst depolardan günceller; iş alt süreçte (bkz. executor/linux_pkg_cache.py).
+            def say(kind, msg):
+                general.add(kind, msg)
+                general.flush()
+            job["summary"] = linux_pkg_cache.run_job(conn, say)
         elif job["type"] == "diagnose":
             # "Bakım" taraması (bkz. executor/diagnose.py; elle "Şimdi tara" ya da haftalık otomatik): cihazlar
             # PARALEL, aynı anda en çok `n` cihaz — n konteynerin o anki CPU/RAM boşluğuna göre

@@ -57,6 +57,8 @@ final class DataStores
         'tools' => ['Dış araçlar', 'Cihazlara kurulan dış araçlar (TiHA, eta-112 vb.) ve sürüm bilgisi'],
         // Windows katılımının OpenSSH paketi (kullanıcı isteği 2026-12-04, worker executor/openssh_win.py): yedeğe girmez.
         'openssh-win' => ['Windows OpenSSH paketi', 'Aylık zamanlanmış görevin GitHub\'dan indirdiği güncel Windows OpenSSH kurulum paketi — yoksa kurulumla gelen kopya kullanılır'],
+        // Linux katılımının paket önbelleği (kullanıcı isteği 2026-12-04, worker executor/linux_pkg_cache.py): yedeğe girmez.
+        'apt-cache' => ['Linux paket önbelleği', 'Linux istemci eklerken internet yoksa kurulan OpenSSH sunucusu ve ethtool paketleri (dağıtım/sürüm/mimari başına apt deposu; aylık zamanlanmış görev günceller)'],
         'screenshots' => ['Ekran görüntüleri', 'Cihazlardan alınan ekran görüntüleri'],
         'telegraf' => ['Sensör toplayıcı ayarı', 'Telegraf hedef listesi'],
         'netif' => ['Ağ arabirimleri', 'Ağ arabirimi ayarları'],

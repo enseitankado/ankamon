@@ -59,13 +59,16 @@ final class SchedulesApi
         'screen_lock' => 'Ekranı kilitle',
         'screen_unlock' => 'Ekran kilidini aç',
         'openssh_win_update' => 'Windows OpenSSH paketini güncelle',
+        'linux_pkg_cache_update' => 'Linux paket önbelleğini güncelle',
     ];
 
     /**
      * Cihazda değil Ankamon sunucusunda çalışan türler (hedef seçilmez, target_mode none). openssh_win_update: Windows
      * katılımının OpenSSH paketini GitHub'dan güncel tutar (kullanıcı isteği 2026-12-04; varsayılan aylık zamanlama göç 080).
+     * linux_pkg_cache_update: Linux katılımının OpenSSH/ethtool paket önbelleğini üst depolardan günceller (kullanıcı isteği
+     * 2026-12-04; varsayılan aylık zamanlama göç 082). Bu türler yalnız yöneticiye açıktır (JobsApi::spec).
      */
-    public const SERVER_TYPES = ['openssh_win_update'];
+    public const SERVER_TYPES = ['openssh_win_update', 'linux_pkg_cache_update'];
 
     // when_online: cihaz çevrimiçi olunca, cihaz başına bir kez (göç 061; worker tasks/user_schedules.py).
     private const REPEATS = ['once', 'interval', 'weekly', 'when_online'];

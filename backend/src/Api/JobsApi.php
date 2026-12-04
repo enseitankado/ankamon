@@ -222,6 +222,9 @@ final class JobsApi
             // Windows katılımının OpenSSH paketini GitHub'dan güncelle (cihazsız; Sistem ▸ Zamanlanmış görevler'de varsayılan
             // olarak aylık — göç 080, worker executor/openssh_win.py). Yalnız yönetici (aşağıda).
             'openssh_win_update' => ['devices.manage', "Windows OpenSSH paketini güncelle", [], false],
+            // Linux katılımının OpenSSH/ethtool paket önbelleğini (/data/apt-cache, nginx /ankamon-apt/) üst depolardan
+            // güncelle (cihazsız; varsayılan aylık — göç 082, worker executor/linux_pkg_cache.py). Yalnız yönetici (aşağıda).
+            'linux_pkg_cache_update' => ['devices.manage', 'Linux paket önbelleğini güncelle', [], false],
             // Eklentilerin görev türleri (Core\JobTypes; eklentinin backend/boot.php'si kaydeder).
             default => JobTypes::spec($type, $request, $user) ?? throw ApiError::badRequest('Bilinmeyen görev türü.'),
         };
@@ -250,7 +253,7 @@ final class JobsApi
             }
         }
 
-        if ((str_starts_with($type, 'ssh_') || $type === 'openssh_win_update') && !$user['is_admin']) {
+        if ((str_starts_with($type, 'ssh_') || in_array($type, SchedulesApi::SERVER_TYPES, true)) && !$user['is_admin']) {
             throw ApiError::forbidden();
         }
         if (in_array($type, ['password_verify', 'password_change'], true)
