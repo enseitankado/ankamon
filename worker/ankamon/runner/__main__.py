@@ -150,7 +150,7 @@ def _command_for(params: dict, family: str) -> str | None:
     return legacy if legacy and platforms.shell(family) == "bash" else None
 
 
-def _job_text(job, family: str = "linux") -> tuple[str, dict | None, int]:
+def _job_text(job, family: str = "linux", disabled: frozenset[str] = frozenset()) -> tuple[str, dict | None, int]:
     """Görev türüne ve hedefin işletim sistemi ailesine göre cihazda çalışacak betik, ortam değişkenleri ve zaman aşımı
     (kullanıcı isteği 2026-11-12: işlev adı aynı, uygulaması aileye göre — run.sh | run.ps1 | run.macos.sh)."""
     params = job["params"] or {}
@@ -159,7 +159,7 @@ def _job_text(job, family: str = "linux") -> tuple[str, dict | None, int]:
     action_dir = _action_dir(params["action"])  # çekirdek ya da eklenti (ext/<ad>/actions)
     with open(os.path.join(action_dir, "action.json"), encoding="utf-8") as f:
         timeout = int(json.load(f).get("timeout", 120))
-    path = platforms.action_script(action_dir, family)
+    path = platforms.action_script(action_dir, family, disabled)   # eklentinin sağladığı aile betiği dahil
     if path is None:
         raise ValueError(f"işlemin {platforms.label(family)} betiği yok")
     with open(path, encoding="utf-8") as f:
@@ -167,7 +167,7 @@ def _job_text(job, family: str = "linux") -> tuple[str, dict | None, int]:
     return script, {k: str(v) for k, v in (params.get("values") or {}).items()}, timeout
 
 
-def _platform_skip(job, family: str) -> str | None:
+def _platform_skip(job, family: str, disabled: frozenset[str] = frozenset()) -> str | None:
     """Hedef bu ailede bu görevi çalıştıramıyorsa "Atlandı: …" metni; çalıştırabiliyorsa None."""
     params = job["params"] or {}
     if job["type"] == "command":
@@ -179,7 +179,7 @@ def _platform_skip(job, family: str) -> str | None:
         return None
     if job["type"] == "action":
         try:
-            path = platforms.action_script(_action_dir(params.get("action", "")), family)
+            path = platforms.action_script(_action_dir(params.get("action", "")), family, disabled)
         except OSError:
             path = None
         return None if path else platforms.unsupported_text(job["title"], family)
@@ -227,10 +227,11 @@ def _run_job(job) -> None:
         # İşletim sistemine göre (kullanıcı isteği 2026-11-12; platforms/README.md): işlevin hedefin ailesinde uygulaması
         # yoksa o hedef çalıştırılmaz, "Atlandı" yazılır; kalanlar aşağıdaki dallarda kendi ailelerine göre çalışır.
         families = platforms.families(conn, [t["device_id"] for t in targets])
+        disabled = platforms.disabled_extensions(conn)   # kapalı eklentinin sağladığı aile betiği kullanılmaz
         skipped_results: dict[int, dict] = {}
         runnable = []
         for t in targets:
-            text = _platform_skip(job, families[t["device_id"]])
+            text = _platform_skip(job, families[t["device_id"]], disabled)
             if text is None:
                 runnable.append(t)
                 continue
@@ -268,7 +269,7 @@ def _run_job(job) -> None:
             if not password:
                 raise RuntimeError("SSH parolası tanımlı değil (Ayarlar → SSH erişimi).")
             # Betik/komut hedefin ailesine göre (Linux: bash run.sh, Windows: PowerShell run.ps1, macOS: bash run.macos.sh).
-            texts = {f: _job_text(job, f) for f in {families[t["device_id"]] for t in targets}}
+            texts = {f: _job_text(job, f, disabled) for f in {families[t["device_id"]] for t in targets}}
             env = next(iter(texts.values()))[1] if texts else None
             # SSH etkinlik kaydında (alt çubuk ▸ SSH) "password" türü parametrelerin değerleri görünmesin: komut satırında
             # export AD='değer' olarak gider; sshpass sarmalayıcısı bunları kayda yazmadan önce *** yapar.

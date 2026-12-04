@@ -53,11 +53,26 @@ final class Platforms
         }
         unset($data['_comment']);
         // Eklentilerin işlevleri: ext/<ad>/platforms.json {"functions": [...]} (worker ankamon/platforms.py da birleştirir).
+        // Kimliği kataloğda olan işlev yeni madde değil, o işleve aile ekidir (kullanıcı isteği 2026-12-04: Windows'a özel
+        // betikler Windows eklentisinde): yalnız eklenti ETKİNKEN impl'ine eklentinin aileleri eklenir, var olan tanım ezilmez.
+        $index = [];
+        foreach ($data['functions'] as $i => $fn) {
+            if (isset($fn['id'])) {
+                $index[(string) $fn['id']] = $i;
+            }
+        }
         foreach (glob(Extensions::dir() . '/*/platforms.json') ?: [] as $file) {
             $extra = json_decode((string) @file_get_contents($file), true);
             foreach ((array) ($extra['functions'] ?? []) as $fn) {
-                if (is_array($fn)) {
+                if (!is_array($fn)) {
+                    continue;
+                }
+                $at = $index[(string) ($fn['id'] ?? '')] ?? null;
+                if ($at === null) {
                     $data['functions'][] = $fn;
+                } elseif (Extensions::active(basename(dirname($file)))) {
+                    $data['functions'][$at]['impl'] = (array) ($data['functions'][$at]['impl'] ?? [])
+                        + (array) ($fn['impl'] ?? []);
                 }
             }
         }
@@ -65,17 +80,43 @@ final class Platforms
     }
 
     /**
-     * Hazır işlem dizininde betiği bulunan aileler (run.sh → linux, run.ps1 → windows, run.macos.sh → macos).
+     * Hazır işlemin betiği bulunan aileleri (run.sh → linux, run.ps1 → windows, run.macos.sh → macos) — eklentinin
+     * sağladığı aile betikleri dahil (bkz. actionScript).
      * @return string[]
      */
     public static function actionFamilies(string $actionDir): array
     {
         $families = [];
-        foreach (self::catalog()['families'] as $family => $def) {
-            if (!empty($def['script']) && is_file($actionDir . '/' . $def['script'])) {
+        foreach (array_keys(self::catalog()['families']) as $family) {
+            if (self::actionScript($actionDir, (string) $family) !== null) {
                 $families[] = $family;
             }
         }
         return $families;
+    }
+
+    /**
+     * Hazır işlemin bu aile için betiğinin yolu; yoksa null. Önce işlemin kendi dizini; orada yoksa ETKİN bir eklentinin
+     * ext/<ad>/actions/<kimlik>/<betik> dosyası — action.json'u olmayan bu dizin yeni işlem değil, başka yerde tanımlı
+     * işleme aile betiği ekler (kullanıcı isteği 2026-12-04: ör. reboot'un Windows betiği Windows eklentisinde). Worker
+     * ankamon/platforms.py action_script aynı sırayla arar.
+     */
+    public static function actionScript(string $actionDir, string $family): ?string
+    {
+        $name = (string) (self::catalog()['families'][$family]['script'] ?? '');
+        if ($name === '') {
+            return null;
+        }
+        if (is_file($actionDir . '/' . $name)) {
+            return $actionDir . '/' . $name;
+        }
+        $id = basename($actionDir);
+        foreach (glob(Extensions::dir() . '/*/actions/' . $id . '/' . $name) ?: [] as $file) {
+            $dir = dirname($file);
+            if ($dir !== $actionDir && !is_file($dir . '/action.json') && Extensions::active(basename(dirname($dir, 2)))) {
+                return $file;
+            }
+        }
+        return null;
     }
 }

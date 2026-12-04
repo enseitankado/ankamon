@@ -79,7 +79,17 @@ def catalog() -> dict:
         except (OSError, ValueError):
             log.exception("platform kataloğu okunamadı (%s); yalnız Linux varsayılıyor", _catalog_path())
             _catalog = dict(_FALLBACK)
-        _catalog["functions"] = list(_catalog.get("functions") or []) + _extension_functions()
+        functions = list(_catalog.get("functions") or [])
+        index = {fn.get("id"): fn for fn in functions if fn.get("id")}
+        for fn in _extension_functions():
+            base = index.get(fn.get("id"))
+            if base is None:
+                functions.append(fn)
+            else:
+                # Kataloğdaki işleve eklentinin aile eki (Core\Platforms ile aynı; var olan tanım ezilmez). Worker eklentinin
+                # etkinliğini burada bilmez — işlev yalnız menüyü ilgilendirir; hazır işlemin betiği action_script'te süzülür.
+                base["impl"] = {**(fn.get("impl") or {}), **(base.get("impl") or {})}
+        _catalog["functions"] = functions
     return _catalog
 
 
@@ -122,13 +132,32 @@ def shell(family: str) -> str | None:
     return fam.get("shell")
 
 
-def action_script(action_dir: str, family: str) -> str | None:
-    """Hazır işlemin bu aile için betiğinin yolu; yoksa None (işlem o ailede tanımlı değil)."""
+def disabled_extensions(conn) -> frozenset[str]:
+    """Kapatılmış eklentilerin adları (settings ext.<ad>.enabled = false — PHP Extensions::active ile aynı ölçüt)."""
+    rows = conn.execute("SELECT key FROM settings WHERE key LIKE 'ext.%%.enabled' AND value = 'false'::jsonb").fetchall()
+    return frozenset(r["key"][4:-8] for r in rows)
+
+
+def action_script(action_dir: str, family: str, disabled: frozenset[str] | set[str] = frozenset()) -> str | None:
+    """Hazır işlemin bu aile için betiğinin yolu; yoksa None (işlem o ailede tanımlı değil). Önce işlemin kendi dizini;
+    orada yoksa kapalı olmayan bir eklentinin ext/<ad>/actions/<kimlik>/<betik> dosyası — action.json'u olmayan bu dizin
+    başka yerde tanımlı işleme aile betiği ekler (kullanıcı isteği 2026-12-04: ör. reboot'un Windows betiği Windows
+    eklentisinde). Backend Core\\Platforms::actionScript aynı sırayla arar."""
+    import glob
     name = script_name(family)
     if not name:
         return None
     path = os.path.join(action_dir, name)
-    return path if os.path.isfile(path) else None
+    if os.path.isfile(path):
+        return path
+    own = os.path.normpath(action_dir)
+    ext_dir = os.environ.get("EXT_DIR", "/opt/ankamon/ext")
+    for path in sorted(glob.glob(os.path.join(ext_dir, "*", "actions", os.path.basename(own), name))):
+        d = os.path.dirname(path)
+        ext_name = os.path.basename(os.path.dirname(os.path.dirname(d)))
+        if os.path.normpath(d) != own and not os.path.isfile(os.path.join(d, "action.json")) and ext_name not in disabled:
+            return path
+    return None
 
 
 def unsupported_text(what: str, family: str) -> str:

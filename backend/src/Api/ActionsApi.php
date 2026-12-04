@@ -81,8 +81,8 @@ final class ActionsApi
             }
             $family = (string) $device['family'];
             $def = $families[$family] ?? [];
-            $file = !empty($def['script']) ? $dir . '/' . $def['script'] : null;
-            if ($file === null || !is_file($file)) {
+            $file = Platforms::actionScript($dir, $family);   // eklentinin sağladığı aile betiği dahil
+            if ($file === null) {
                 $out[] = ['device_id' => $deviceId, 'family' => $family,
                     'skipped' => 'Bu işlemin ' . ($def['label'] ?? $family) . ' uygulaması yok.'];
                 continue;

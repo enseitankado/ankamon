@@ -212,7 +212,8 @@ function Install-WindowsOpenSsh {
   Log ("Windows Update kurulumu {0:N0} sn" -f $sw.Elapsed.TotalSeconds)
 }
 
-# Uzaktan acma (Wake-on-LAN) hazirligi: actions/wake-on-lan/run.ps1 (EnrollApi bu betige gomer). Hata katilimi bozmaz.
+# Uzaktan acma (Wake-on-LAN) hazirligi: hazir islem wake-on-lan'in Windows betigi (Windows eklentisi saglar, EnrollApi bu
+# betige gomer; eklenti yoksa adim "tamamlanamadi" gecer). Hata katilimi bozmaz.
 # Yerel komutlarin (powercfg) stderr'i Stop altinda Windows PowerShell 5.1'de sonlandirici hata olur: burada Continue.
 function Enable-AnkamonWol {
   $ErrorActionPreference = 'Continue'

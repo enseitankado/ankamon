@@ -241,11 +241,15 @@ final class EnrollApi
         ]);
     }
 
-    /** actions/wake-on-lan/run.ps1 (yoksa tek satırlık hata; katılım betiği o adımı "tamamlanamadı" diye geçer). */
+    /**
+     * Hazır işlem wake-on-lan'ın Windows betiği — Windows eklentisi sağlar (ext/windows/actions/wake-on-lan/run.ps1,
+     * kullanıcı isteği 2026-12-04); eklenti yoksa/kapalıysa tek satırlık hata, katılım betiği o adımı "tamamlanamadı" geçer.
+     */
     private static function wolScript(): string
     {
         $dir = \Ankamon\Core\Actions::dir('wake-on-lan');
-        $body = $dir !== null ? (string) @file_get_contents($dir . '/run.ps1') : '';
+        $file = $dir !== null ? \Ankamon\Core\Platforms::actionScript($dir, 'windows') : null;
+        $body = $file !== null ? (string) @file_get_contents($file) : '';
         return $body !== '' ? str_replace("\r\n", "\n", $body) : "throw 'WoL betigi yok'";
     }
 

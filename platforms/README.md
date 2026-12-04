@@ -42,6 +42,13 @@ Yeni bir aile için bir işlevi uygulamak:
 
 - **Hazır işlem** (actions/<kimlik>/): o ailenin betiğini ekle (`run.ps1`, `run.macos.sh`). Worker hedefin ailesine göre
   betiği seçer; betiği olmayan ailedeki hedef "Atlandı" olur. `GET /api/actions` her işlemin `platforms` listesini verir.
+- **Eklentiden aile eki** (kullanıcı isteği 2026-12-04): eklenti, başka yerde tanımlı (çekirdek) hazır işleme bir ailenin
+  betiğini `ext/<ad>/actions/<kimlik>/run.ps1` olarak ekler — bu dizinde `action.json` OLMAZ (yeni işlem değildir). Betik
+  önce işlemin kendi dizininde aranır, yoksa ETKİN eklentilerde (`Core\Platforms::actionScript`, worker
+  `platforms.action_script`; web terminal ve katılım betiği de aynı yoldan alır). Menü işlevine aile eklemek için
+  eklentinin `platforms.json`'unda aynı `id` ile yalnız `impl` verilir: kataloğdaki işleve eklenir, var olan tanım
+  ezilmez. Örnek: Windows betikleri (sistem bilgisi, kapat/yeniden başlat, hesap kilidi, WoL hazırlığı) Windows
+  eklentisindedir (`ext/windows`); eklenti yoksa bu işlevler Windows cihazlarda devre dışıdır.
 - **Serbest komut**: Komut çalıştır penceresinde seçili cihazlarda bulunan HER aile için ayrı komut kutusu açılır
   (Linux/macOS: bash, Windows: PowerShell); her cihaza kendi ailesinin komutu gider.
 - **Özel görev türü** (screen_lock, whoami…): worker'daki uygulamayı aileye göre dallandır ve `impl`'e aileyi ekle.

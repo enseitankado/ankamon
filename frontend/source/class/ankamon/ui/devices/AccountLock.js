@@ -29,7 +29,7 @@
  * Cihazda kullanıcı hesabı kilidi (kullanıcı isteği 2026-12-03): sağ menü (ve araç çubuğu) Kullanıcı/oturum ▸ Hesabı kilitle…
  * ve Kilitli hesaplar…. Kilitlenen hesap kilit açılana dek parola, PIN, USB anahtarı, QR kod, otomatik oturum ya da SSH ile
  * oturum açamaz; istenirse açık oturumu da kapatılır. İşi hazır işlemler yapar (actions/user-lock, user-unlock,
- * user-lock-list — Linux run.sh, Windows run.ps1): kilitten önceki durum cihazdaki kilit kaydında tutulur, kilit açılınca
+ * user-lock-list — Linux run.sh; Windows run.ps1 Windows eklentisinde): kilitten önceki durum cihazdaki kilit kaydında tutulur, kilit açılınca
  * geri gelir. Hesap listesi ve kilit durumları her pencere açılışında cihazdan taze okunur (user-lock-list; önbellek yok,
  * Windows'ta da çalışır). "Oturum aç" listesi kilitli hesabı işaretler (worker executor/accounts.py "locked").
  * Yetki: devices.users. Korunan hesaplar (root, etapadmin, Ankamon'un bağlandığı hesap, sistem hesapları) listelenmez;

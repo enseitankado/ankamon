@@ -1,6 +1,6 @@
 {
   "title": "Kullanıcı hesabını kilitle",
-  "description": "Cihazdaki yerel kullanıcı hesaplarını kilitler: kilit açılana dek hesap parola, PIN, USB anahtarı, QR kod, otomatik oturum ya da SSH ile oturum açamaz (Linux: hesap süresi geçmişe çekilir ve parola kilitlenir; Windows: hesap devre dışı bırakılır). Kilitten önceki durum cihazda kaydedilir, kilit açılınca geri getirilir. \"Açık oturumu da kapat\" seçiliyse hesabın açık oturumu kapatılır (kaydedilmemiş işler kaybolur); seçili değilse açık oturum sürer, kapanınca yeniden açılamaz. root, etapadmin, Ankamon'un cihaza bağlandığı hesap ve sistem hesapları kilitlenmez. Birden fazla kullanıcı boşluk ya da virgülle ayrılarak yazılabilir; cihazda olmayan kullanıcı atlanır.",
+  "description": "Cihazdaki yerel kullanıcı hesaplarını kilitler: kilit açılana dek hesap parola, PIN, USB anahtarı, QR kod, otomatik oturum ya da SSH ile oturum açamaz (Linux: hesap süresi geçmişe çekilir ve parola kilitlenir; Windows — Windows eklentisiyle: hesap devre dışı bırakılır). Kilitten önceki durum cihazda kaydedilir, kilit açılınca geri getirilir. \"Açık oturumu da kapat\" seçiliyse hesabın açık oturumu kapatılır (kaydedilmemiş işler kaybolur); seçili değilse açık oturum sürer, kapanınca yeniden açılamaz. root, etapadmin, Ankamon'un cihaza bağlandığı hesap ve sistem hesapları kilitlenmez. Birden fazla kullanıcı boşluk ya da virgülle ayrılarak yazılabilir; cihazda olmayan kullanıcı atlanır.",
   "category": "Kullanıcılar",
   "feature": "devices.users",
   "confirm": true,
