@@ -41,6 +41,9 @@ qx.Class.define("ankamon.ui.devices.Platforms", {
   type: "static",
 
   statics: {
+    /** Hazır komut listelerindeki işletim sistemi harfleri (letters / lettersHint). */
+    LETTERS: { linux: "L", windows: "W", macos: "M" },
+
     /** Katalog gelmeden önce: bugüne dek olduğu gibi her şey Linux. */
     FALLBACK: {
       families: { linux: { label: "Linux", shell: "bash", script: "run.sh" } },
@@ -81,6 +84,27 @@ qx.Class.define("ankamon.ui.devices.Platforms", {
     label(family) {
       const fam = this.catalog().families[family];
       return fam ? fam.label : family || "bilinmiyor";
+    },
+
+    /**
+     * Hazır komut listelerindeki kısa işletim sistemi işareti (kullanıcı isteği 2026-12-04: sistem adı yerine L/W/M harfi,
+     * anlamı ipucunda): ["linux","windows"] → "L W". Katalogda olmayan aile adının ilk harfiyle yazılır.
+     */
+    letters(families) {
+      const order = this.catalog().family_order || [];
+      return [...new Set(families || ["linux"])]
+        .sort((a, b) => order.indexOf(a) - order.indexOf(b))
+        .map(f => this.LETTERS[f] || String(this.label(f)).charAt(0).toUpperCase())
+        .join(" ");
+    },
+
+    /** letters()'ın ipucu: "L = Linux, W = Windows — bu komutun tanımlı olduğu işletim sistemleri". */
+    lettersHint(families) {
+      const order = this.catalog().family_order || [];
+      return [...new Set(families || ["linux"])]
+        .sort((a, b) => order.indexOf(a) - order.indexOf(b))
+        .map(f => `${this.LETTERS[f] || String(this.label(f)).charAt(0).toUpperCase()} = ${this.label(f)}`)
+        .join(", ") + " — bu komutun tanımlı olduğu işletim sistemleri (L: Linux, W: Windows, M: macOS)";
     },
 
     /** Menü anahtarının (etiketi, cihaz sayısı eki olmadan) katalogdaki işlevi; yoksa null. */

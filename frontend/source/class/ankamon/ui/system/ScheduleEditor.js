@@ -63,8 +63,12 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
      *   eklentinin hazır komutu verir (Hazır işlem ▸ eklenti komutu, schedule.form); kayıtlı böyle bir görev "Hazır işlem" altında açılır.
      * @param onSaved {Function} kaydedildikten sonra
      * @param serverTypes {Array?} cihazda değil Ankamon sunucusunda çalışan türler (SchedulesApi::SERVER_TYPES): hedef seçilmez
+     * @param extTypes {Map?} eklentilerin zamanlanabilen türleri: tür → ad (SchedulesApi ext_types ← Core\JobTypes::schedulable,
+     *   ör. av_scan → "Antivirüs taraması"). Kullanıcı isteği 2026-12-04: "Görev türü" listesinde ayrı seçenek olarak görünürler
+     *   (önceden yalnız Hazır işlem listesinin sonundaydı, bulunmuyordu); formu eklentinin hazır komutu verir (schedule.form,
+     *   schedule.matches({type})). Eklentinin arayüz tarafı yoksa/pasifse seçenek açıklamayla durur, kaydedilemez.
      */
-    async open(schedule, types, onSaved, serverTypes) {
+    async open(schedule, types, onSaved, serverTypes, extTypes = {}) {
       let loaded;
       try {
         loaded = await Promise.all([
@@ -106,10 +110,13 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       const name = new qx.ui.form.TextField(s.name || "").set({ placeholder: "ör. Her akşam tahtaları kapat", maxLength: 120 });
       row("Görev adı", name);
       const typeBox = new qx.ui.form.SelectBox();
-      Object.entries(types).forEach(([key, label]) => {
+      // Eklenti türünün formunu veren hazır komut (schedule.matches({type})); yoksa null.
+      const extEntryOf = type => extEntries.find(e => e.schedule && e.schedule.matches({ type })) || null;
+      const initialType = s.job_type && (types[s.job_type] || extTypes[s.job_type]) ? s.job_type : "action";
+      Object.entries(types).concat(Object.entries(extTypes).filter(([key]) => !types[key])).forEach(([key, label]) => {
         const item = new qx.ui.form.ListItem(label, null, key);
         typeBox.add(item);
-        if (key === (s.job_type && types[s.job_type] ? s.job_type : "action")) {
+        if (key === initialType) {
           typeBox.setSelection([item]);
         }
       });
@@ -129,6 +136,22 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
           current = this.__commandBody(typeBody, same ? req : null);
         } else if (type === "anomaly_scan") {
           current = this.__kindsBody(typeBody, kinds, same ? req : null);
+        } else if (extTypes[type] && !types[type]) {
+          // Eklentinin görev türü (ör. Antivirüs taraması): alanları eklentinin hazır komutu çizer, gövdeyi o verir.
+          const entry = extEntryOf(type);
+          if (entry) {
+            if (entry.hint) {
+              typeBody.add(new qx.ui.basic.Label(esc(String(entry.hint).slice(0, 600))).set({ rich: true, wrap: true, textColor: "app-muted" }));
+            }
+            const fields = new qx.ui.container.Composite(new qx.ui.layout.VBox());
+            typeBody.add(fields);
+            const extForm = entry.schedule.form(fields, same ? req : null);
+            current = { values: () => extForm.values() };
+          } else {
+            typeBody.add(new qx.ui.basic.Label("Bu görev türünü sağlayan eklentinin arayüzü yüklü değil ya da bu işlem için " +
+              "yetkiniz yok; görev buradan tanımlanamaz.").set({ rich: true, wrap: true, textColor: "app-warn" }));
+            current = { values: () => { ankamon.ui.Dialog.alert("Bu görev türü şu an tanımlanamıyor."); return null; } };
+          }
         } else {
           typeBody.add(new qx.ui.basic.Label(esc(this.HINTS[type] || "")).set({ rich: true, wrap: true, textColor: "app-muted" }));
           current = { values: () => ({ type }) };
@@ -307,8 +330,11 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       const secret = a => (a.params || []).some(p => p.type === "password");
       const tip = (item, text) => item.set({ enabled: false, toolTipText: text });
       // Bütün hazır komutlar görünür; zamanlanamayanlar gerekçesiyle soluk (sunucu da reddeder — SchedulesApi).
+      // Sağda tanımlı olduğu işletim sistemlerinin harfi (L/W/M — Komut çalıştır listesiyle aynı, anlamı ipucunda).
+      const P = ankamon.ui.devices.Platforms;
       actions.forEach(a => {
-        const item = new qx.ui.form.ListItem(`${a.category} — ${a.title}`, null, a);
+        const item = new qx.ui.form.ListItem(`${a.category} — ${a.title}  [${P.letters(a.platforms)}]`, null, a)
+          .set({ toolTipText: P.lettersHint(a.platforms) });
         if (a.ui) {
           tip(item, `${a.title} kendi penceresinde çalışır; zamanlanamaz.`);
         } else if (secret(a)) {
@@ -320,7 +346,8 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
         }
       });
       extEntries.forEach(e => {
-        const item = new qx.ui.form.ListItem(`${e.category || "Eklenti"} — ${e.label}`, null, { extEntry: e });
+        const item = new qx.ui.form.ListItem(`${e.category || "Eklenti"} — ${e.label}  [${P.letters(e.platforms)}]`, null, { extEntry: e })
+          .set({ toolTipText: P.lettersHint(e.platforms) });
         if (!e.schedule) {
           tip(item, "Bu hazır komut zamanlanamaz (yalnız kendi penceresinden çalışır).");
         }

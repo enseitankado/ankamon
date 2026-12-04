@@ -111,7 +111,11 @@ qx.Class.define("ankamon.ui.devices.ReadyCommandPins", {
      * @param devices {Array} uygulanacak cihazlar
      */
     addMenuItems(menu, devices, user) {
-      const pins = this.list(user).filter(p => this.__available(p, user));
+      // Hedeflerin hiçbirinin işletim sisteminde tanımlı olmayan sabit komut menüde gösterilmez (kullanıcı isteği 2026-12-04;
+      // önceden soluk görünüyordu). Kısmen desteklenende Platforms.decorate sayıyı/ipucunu desteklenenlere göre yazar.
+      const P = ankamon.ui.devices.Platforms;
+      const fits = p => devices.some(d => (p.platforms || ["linux"]).includes(P.familyOf(d)));
+      const pins = this.list(user).filter(p => this.__available(p, user) && fits(p));
       if (!pins.length) {
         return;
       }

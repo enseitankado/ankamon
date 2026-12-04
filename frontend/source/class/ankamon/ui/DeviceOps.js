@@ -1779,7 +1779,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       });
       const ROW_PADDING = [2, 6];
       if (canCommand && present.some(f => P.supports("Hazır / Serbest komut çalıştır", f))) {
-        select.add(new qx.ui.form.ListItem("— Serbest komut —", null, null).set({ padding: ROW_PADDING }));
+        const free = new qx.ui.form.ListItem("— Serbest komut —", null, null).set({ padding: ROW_PADDING });
+        free.setUserData("ankamon.search", "serbest komut");
+        select.add(free);
       }
       const categoryColor = {};
       const colorOf = category => {
@@ -1796,15 +1798,20 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           i.getChildControl("label").setTextColor(sel.includes(i) ? null : i.getUserData("ankamon.color")));
       });
       const famText = a => (a.platforms || ["linux"]).map(f => P.label(f)).join(", ");
-      // Seçim satırının metni: sabitse başında ★ (sabitleme değişince yeniden yazılır — bkz. pinBtn).
-      const itemText = (category, title, model) => `${Pins.isPinned(user, pinEntry(model).key) ? "★ " : ""}${category} — ${title}  [${famText(model.extEntry || model)}]`;
+      // Seçim satırının metni: sabitse başında ★ (sabitleme değişince yeniden yazılır — bkz. pinBtn). Sağda işletim sistemi
+      // adı yerine harfi (kullanıcı isteği 2026-12-04: L/W/M, anlamı satırın ipucunda — P.lettersHint).
+      const itemText = (category, title, model) => `${Pins.isPinned(user, pinEntry(model).key) ? "★ " : ""}${category} — ${title}  [${P.letters((model.extEntry || model).platforms)}]`;
+      // Arama (kullanıcı isteği 2026-12-04): kategori, ad ve açıklamada Türkçe büyük/küçük harf duyarsız geçer.
+      const fold = s => String(s || "").toLocaleLowerCase("tr");
       const addItem = (category, title, model) => {
-        // Hedeflerin hiçbirinin desteklemediği komut listede görünmez (kullanıcı isteği 2026-12-01).
+        // Hedeflerin hiçbirinin desteklemediği komut listede görünmez (kullanıcı isteği 2026-12-01; 2026-12-04 yinelendi).
         if (!present.some(f => ((model.extEntry || model).platforms || ["linux"]).includes(f))) {
           return;
         }
-        const item = new qx.ui.form.ListItem(itemText(category, title, model), null, model).set({ padding: ROW_PADDING });
+        const item = new qx.ui.form.ListItem(itemText(category, title, model), null, model).set({ padding: ROW_PADDING,
+          toolTipText: P.lettersHint((model.extEntry || model).platforms) });
         item.setUserData("ankamon.itemText", () => itemText(category, title, model));
+        item.setUserData("ankamon.search", fold([category, title, model.extEntry ? model.extEntry.hint : model.description].join(" ")));
         item.setUserData("ankamon.color", colorOf(category));
         // Renk etikete verilir: temalar (ör. Fluent) etiketin rengini kendisi atar, ListItem'ınki geçmez.
         item.getChildControl("label").setTextColor(colorOf(category));
@@ -1822,7 +1829,48 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const selectRow = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
       selectRow.add(select, { flex: 1 });
       selectRow.add(pinBtn);
+      // Aranabilir liste (kullanıcı isteği 2026-12-04): yazdıkça eşleşmeyen satırlar listeden çıkar, ilk eşleşen seçilir ve
+      // liste açılır; ↓/Enter listeyi açar, Esc aramayı temizler. Sayaç kaç komutun kaldığını söyler.
+      const total = select.getChildren().length;
+      const search = new qx.ui.form.TextField().set({ placeholder: "Hazır komut ara (ad, kategori, açıklama)…", liveUpdate: true,
+        toolTipText: "Yazdıkça liste süzülür. ↓ ya da Enter listeyi açar, Esc aramayı temizler." });
+      const found = new qx.ui.basic.Label(`${total} komut`).set({ textColor: "app-muted", minWidth: 70, textAlign: "right" });
+      const searchRow = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
+      searchRow.add(search, { flex: 1 });
+      searchRow.add(found);
+      win.add(searchRow);
       win.add(selectRow);
+      const applySearch = open => {
+        const words = fold(search.getValue()).split(/\s+/).filter(Boolean);
+        const visible = [];
+        select.getChildren().forEach(i => {
+          const hit = words.every(w => (i.getUserData("ankamon.search") || "").includes(w));
+          i.setVisibility(hit ? "visible" : "excluded");
+          hit && visible.push(i);
+        });
+        found.set({ value: words.length ? `${visible.length} / ${total} komut` : `${total} komut`,
+          textColor: words.length && !visible.length ? "app-warn" : "app-muted" });
+        const sel = select.getSelection()[0];
+        if (visible.length && (!sel || !visible.includes(sel))) {
+          select.setSelection([visible[0]]);
+        }
+        if (open && words.length && visible.length) {
+          select.open();
+        }
+      };
+      search.addListener("changeValue", () => applySearch(true));
+      // keypress: pencereyi kapatan ESC dinleyicisi de keypress'tedir (ui.WindowEscClose); burada durdurulursa ona ulaşmaz.
+      search.addListener("keypress", e => {
+        const key = e.getKeyIdentifier();
+        if (key === "Down" || key === "Enter") {
+          e.stop();
+          select.open();
+          select.focus();
+        } else if (key === "Escape" && search.getValue()) {
+          e.stop(); // pencere ESC ile kapanmasın (ui.WindowEscClose): önce arama temizlenir
+          search.setValue("");
+        }
+      });
       const syncPin = () => {
         const sel = select.getSelection()[0];
         const model = sel ? sel.getModel() : null;
@@ -1949,6 +1997,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       });
       ankamon.ui.Dialog.buttons(win, [runBtn]);
       win.open();
+      if (!pre) {
+        win.addListenerOnce("appear", () => search.focus());
+      }
     },
 
     /**
