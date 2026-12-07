@@ -131,7 +131,7 @@ qx.Class.define("ankamon.ui.sessions.BreakLeague", {
         ? "Kullanıcı bazında: oturum açık = teneffüste kullanıcının kendi oturumu. Oturum kapalı = cihaz giriş " +
           "ekranında açık kalırken, cihazın o açılışında oturumu en son kapatan kullanıcıya yazılan süre (cihazı " +
           "kapatmadan çıkan). Açıldığından beri kimsenin oturum açmadığı cihazın süresi kimseye yazılmaz. " +
-          "etapadmin ve root sayılmaz."
+          "cihazların yönetici hesapları sayılmaz."
         : null);
     },
 

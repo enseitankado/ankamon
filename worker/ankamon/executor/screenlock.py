@@ -428,19 +428,13 @@ if [ -n "$was" ]; then echo "Ekran kilidi açıldı."; else echo "Cihazda ekran 
 def identities(conn, device_ids: list[int]) -> dict[int, dict]:
     """Kilit ekranında yazacak kimlik: {device_id: {"code", "rows": [[ad, değer], …]}} (boş değerler atlanır)."""
     rows = conn.execute(
-        "SELECT id, label, hostname, mac::text AS mac, wifi_mac::text AS wifi_mac, host(ip) AS ip, etap"
+        "SELECT id, label, hostname, mac::text AS mac, wifi_mac::text AS wifi_mac, host(ip) AS ip"
         " FROM devices WHERE id = ANY(%s)",
         (device_ids,)).fetchall()
     out = {}
     for r in rows:
-        etap = r["etap"] or {}
-        model = ""
-        if etap.get("tahta"):
-            # util.Format.etap ile aynı ad: model (yoksa marka) ve FATİH fazı.
-            model = " · ".join(x for x in (etap.get("ad") or etap.get("marka") or "",
-                                            f"Faz {etap['faz']}" if etap.get("faz") else "") if x)
         out[r["id"]] = {"code": (r["label"] or "").strip(),
-                        "rows": [["Bilgisayar adı", r["hostname"] or ""], ["ETAP", model],
+                        "rows": [["Bilgisayar adı", r["hostname"] or ""],
                                  ["Kablolu MAC", (r["mac"] or "").upper()],
                                  ["Kablosuz MAC", (r["wifi_mac"] or "").upper()], ["IP", r["ip"] or ""]]}
     # Eklentilerin kimlik satırları (ör. envanter numarası) kod adının hemen altına; çekirdek eklentiyi adıyla bilmez.

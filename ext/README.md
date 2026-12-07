@@ -32,8 +32,11 @@ ext/<ad>/
 ├── worker/
 │   ├── tasks.py                   TASKS = [run(conn) tanımlayan modüller]
 │   ├── job_hooks.py               JOB_DONE / JOB_FINISHED = {hazır işlem id: fn}
-│   ├── job_types.py               JOB_TYPES = {görev türü: fn(conn, job, hedef)} (runner)
+│   ├── job_types.py               JOB_TYPES = {görev türü: fn(conn, job, hedef)}, JOB_RUNNERS (runner)
 │   ├── anomaly_rules.py           RULES = [sürekli izleme kuralları] (tür adları anomaly_kinds.json'da)
+│   ├── device_probes.py           cihaz yoklamalarına parçalar (ACCOUNT_PROBES, SESSION_PARTS, FACT_PARTS)
+│   ├── hw_identity.py             donanım sınıfı sağlayıcısı (MAC/anakart → bilinen akıllı tahta modeli)
+│   ├── device_identity.py         kilit ekranı kimlik satırları (ROWS)
 │   └── tools.json                 cihazlara taşınan dış araçlar
 ├── actions/<id>/                  hazır işlemler (action.json + run.sh)
 ├── db/migrations/*.sql            eklentinin tabloları (ext:<ad>:<dosya> olarak bir kez)
@@ -72,7 +75,18 @@ ext/<ad>/
   JobsApi::spec biçiminde `[yetki, başlık, parametreler, cihaz gerekir mi]` döndürür (elle görev ve zamanlanmış görev aynı
   denetimden geçer); worker'da `worker/job_types.py` `JOB_TYPES = {tür: fn(conn, job, hedef) → {status, rc, output}}`.
   Hangi işletim sistemlerinde çalıştığı `platforms.json`'da (`"jobs": [tür]`). Zamanlanabilen türün formunu eklentinin hazır
-  komutu verir (`schedule` — aşağıda).
+  komutu verir (`schedule` — aşağıda). Hedefleri birlikte yürüten tür (ör. kaynağı bir kez okuyup hedeflere paralel yazma):
+  `JOB_RUNNERS = {tür: fn(conn, job, hedefler, adlar, sonuçlar)}` — çekirdeğin `runner.device_media_jobs.parallel`
+  yardımcısıyla (eşzamanlılık konteynerin boşluğuna göre; her hedefin sonucunu yazar). Sunucuda hedef süzgeci:
+  `JobTypes::add(..., ['targets' => fn(cihazlar, parametreler) → cihazlar])` (ör. kaynak cihaz hedef olmaz).
+- **Cihaz yoklamalarına parça:** `worker/device_probes.py` — `ACCOUNT_PROBES = [{marker, shell, fact, parse(metin, ad_re) →
+  (özet, {hesap: bayraklar})}]` hesap listesi betiğine eklenir (özet `devices.facts.<fact>`'e, bayraklar — pin/pw_change/admin —
+  hesap öğelerine); `SESSION_PARTS = [{script, shutdown?(çıktı)}]` 30 sn'lik oturum yoklamasına (shutdown: otomatik kapanma
+  geri sayımı); `FACT_PARTS = [{script, keys: {SATIR_ADI: fact_anahtarı}}]` donanım bilgisine (`KEY=değer` satırları). Betikler
+  read-only olmalı ve `exit` etmemeli; parça eklenti devre dışıyken de çalışır (gösterim arayüzde süzülür).
+- **Donanım sınıfı:** `worker/hw_identity.py` — `lookup(mac)`, `dedicated_oui(mac)`, `resolve(mac, anakart)`, `os_label(mac)`,
+  `OS_LABELS`; ağ keşfi MAC'in akıllı tahta olup olmadığına, `devices.etap`/`net_devices.etap` değerine ve tahtanın OS
+  tahminine bununla karar verir (bkz. worker `netscan/hwclass.py`). Eklenti devre dışıyken sorulmaz.
 - **Sağlık türleri:** `anomaly_kinds.json` `{tür: {label, description, level, scan, source, source_detail, every, advice}}`
   Sağlık kataloğu, Durum/Geçmiş ve ntfy bildirimleri için; kuralları `worker/anomaly_rules.py` `RULES`.
 - **Veri ve yedek:** eklentinin dosyaları `/data/ext/<ad>` altında (dosya yedeğine girer); yedek dışı kalacak yollar
@@ -93,6 +107,11 @@ ext/<ad>/
 - **Cihazlar sağ menüsü / araç çubuğu:** `ankamon.ext.Extensions.addDeviceMenu({build, bar})` — madde grid
   satırı ve ekran kutucuğu menüsüne eklenir; `bar` verilirse araç çubuğunda düğme olur (`mirror`: maddenin alt
   menüsü düğmenin menüsüdür).
+- **Cihazlar sütunu ve Cihaz ayrıntıları:** `addDeviceColumn({column, after?, value(device), boardsOnly?})` grid'e sütun;
+  `addAssetInfoRows({rows(asset)})` Genel tablosuna satır; `addDeviceDetailsSection({create(device, user, plain)})` Cihaz
+  bilgileri altına bölüm (cihaza uygun değilse null); `addFactsRows({section: "system", rows(facts)})` Bilgi kartına satır.
+- **İşletim sistemine özgü hazır işlem:** `action.json` `"os_match"` (+ `"os_label"`) ve `"os_notes"` — bkz. `actions/README.md`
+  (ör. yalnız Pardus ETAP'ta anlamlı işlemler başka dağıtımda listelenmez).
 
 - **Hazır komutlar:** `ankamon.ext.Extensions.addReadyCommandSource({name, list(user)})` — `list` eklentinin hazır
   komutlarını döndürür (`[{id, label, category, hint, platforms?, run(devices, user), schedule?}]`); Komut çalıştır

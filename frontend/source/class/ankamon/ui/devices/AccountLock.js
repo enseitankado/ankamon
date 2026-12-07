@@ -194,7 +194,10 @@ qx.Class.define("ankamon.ui.devices.AccountLock", {
       const esc = qx.bom.String.escape;
       const where = this.__where(devices);
       const win = ankamon.ui.Dialog.window(`Hesabı kilitle — ${where}`, 580);
-      win.add(new qx.ui.basic.Label("Kilitlenen hesap, kilidi açılana dek <b>parola, PIN, USB anahtarı ya da QR kodla</b> oturum " +
+      // PIN, USB anahtarı ve QR kodla giriş ile etapadmin hesabı Pardus ETAP'a özgüdür: yalnız seçimde ETAP varken anılır.
+      const etap = ankamon.ui.DeviceOps.etapIn(devices);
+      const ways = etap ? "parola, PIN, USB anahtarı ya da QR kodla" : "parolayla ya da başka bir yolla";
+      win.add(new qx.ui.basic.Label(`Kilitlenen hesap, kilidi açılana dek <b>${ways}</b> oturum ` +
         "açamaz. Kilidi açmak için: Kullanıcı/oturum ▸ Kilitli hesaplar…").set({ rich: true, wrap: true }));
       // Süren okuma dönen halkayla (KALICI KURAL — ui.JobSpinner).
       const spin = text => ankamon.ui.JobSpinner.label(text);
@@ -257,7 +260,7 @@ qx.Class.define("ankamon.ui.devices.AccountLock", {
       pane.fit();
       status.setValue((pane.boxes.length
         ? "Kilitlenecek hesapları işaretleyin."
-        : "Kilitlenebilecek kullanıcı hesabı bulunamadı (root, etapadmin, Ankamon'un bağlandığı hesap ve sistem hesapları listelenmez).") +
+        : `Kilitlenebilecek kullanıcı hesabı bulunamadı (root, ${etap ? "etapadmin, " : ""}Ankamon'un bağlandığı hesap ve sistem hesapları listelenmez).`) +
         (this.__problems(results) ? "<br>" + this.__problems(results) : ""));
 
       go.addListener("execute", async () => {
@@ -265,7 +268,7 @@ qx.Class.define("ankamon.ui.devices.AccountLock", {
         const close = closeSessions.getValue();
         const ok = await ankamon.ui.Dialog.confirm(
           `<b>${esc(where)}</b> üzerinde ${names.length} hesap kilitlensin mi?<br><br>${names.map(n => "• " + esc(n)).join("<br>")}<br><br>` +
-          "Kilidi açılana dek bu hesaplar parola, PIN, USB anahtarı ya da QR kodla oturum açamaz. " +
+          `Kilidi açılana dek bu hesaplar ${ways} oturum açamaz. ` +
           (close ? "<b>Açık oturumları kapatılacak</b>; kaydedilmemiş işler kaybolur."
             : "Açık oturumları kapatılmaz; oturum kapanınca yeniden açılamaz."), "Kilitle");
         if (!ok) {

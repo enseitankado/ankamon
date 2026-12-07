@@ -141,7 +141,7 @@ qx.Class.define("ankamon.ui.sessions.ChampionsLeague", {
           this.__leaguePage.groupQuery());
         this.__out.setInfo(data.excluded);
         this.__renderLeague(data.periods || [], by === "devices");
-        this.__status.setValue("Cihazlarda açık kalınan toplam oturum süresine göre · etapadmin ve root sayılmaz · " +
+        this.__status.setValue("Cihazlarda açık kalınan toplam oturum süresine göre · cihazların yönetici hesapları sayılmaz · " +
           "güncelleme: " + new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }));
       } catch (e) {
         this.__status.setValue("Yüklenemedi: " + (e.message || e));

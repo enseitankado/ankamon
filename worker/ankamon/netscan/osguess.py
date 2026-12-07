@@ -26,7 +26,8 @@
 """Ağ envanteri: cihazın işletim sistemi tahmini (servis taramasının sonucundan).
 
 Kanıtlar, güvenilirlik sırasıyla (ilk bulunan kazanır):
-  0. Ankamon'da kayıtlı ETAP cihazı → Pardus (ETAP) (kesin bilgi; nmap yalnız "Linux 4.x" der)
+  0. Akıllı tahta kanıtı olan cihazda donanım sınıfı sağlayıcısının bildirdiği işletim sistemi (netscan/hwclass.board_os —
+     ör. ETAP eklentisi "Linux (Pardus ETAP)"; nmap yalnız "Linux 4.x" der). Etiket yoksa olağan kanıtlara geçilir.
   1. nmap -O eşleşmesi, doğruluk ≥ %85 (TCP/IP parmak izi)
   2. SMB keşfi (smb-os-discovery betiği; Windows ve Samba sürümünü adıyla verir)
   3. Servis imzaları: servisin bildirdiği ostype (ör. "Windows", "Linux"), Microsoft'a özgü servisler
@@ -71,10 +72,10 @@ def _from_services(ports: list[dict]) -> str:
     return ""
 
 
-def guess(scan: dict, is_device: bool = False) -> str:
-    """scan: probe.service_scan sonucu. Bulunamazsa ''."""
-    if is_device:
-        return "Linux (Pardus ETAP)"
+def guess(scan: dict, is_device: bool = False, device_os: str | None = None) -> str:
+    """scan: probe.service_scan sonucu; device_os: akıllı tahtanın sağlayıcıdan gelen OS etiketi. Bulunamazsa ''."""
+    if is_device and device_os:
+        return device_os
     os_name = scan.get("os") or ""
     accuracy = int(scan.get("os_accuracy") or 0)
     if os_name and accuracy >= _STRONG:

@@ -202,7 +202,7 @@ def _with_steps(script: str) -> str:
     return script
 
 
-SCRIPT = _with_steps(hwfacts.SCRIPT + CHECK_SCRIPT)
+SCRIPT = _with_steps(hwfacts.script() + CHECK_SCRIPT)
 
 LEVELS = ["ok", "info", "warn", "bad"]
 

@@ -93,7 +93,7 @@ qx.Class.define("ankamon.ui.ssh.TerminalActions", {
             : a.ui ? (devices.length !== 1 ? "Tek cihazda çalışır — bu cihazın tekli terminalinden açın." : "İşlemin penceresi açılır.")
               : a.tools && a.tools.length ? "Cihaza araç kopyaladığı için terminale yazılmaz: görev olarak çalışır, çıktısı ayrı pencerede görünür."
                 : "Terminale yazılıp çalıştırılır; çıktısı terminalde görünür.";
-          const description = Catalog.description(model);
+          const description = Catalog.description(model, devices);
           item.setToolTipText([description, how, P.lettersHint(Catalog.platforms(model))].filter(Boolean).join(" "));
           item.addListener("execute", () => this.__choose(model, devices, frame, user));
           sub.add(item);
@@ -124,13 +124,13 @@ qx.Class.define("ankamon.ui.ssh.TerminalActions", {
         ankamon.ui.DeviceOps.openActionUi(action, devices[0]);
         return;
       }
-      const form = ankamon.ui.DeviceOps.actionForm(action);
+      const form = ankamon.ui.DeviceOps.actionForm(action, devices);
       if (!form && !action.confirm) {
         this.__send(action, {}, devices, frame);
         return;
       }
       const win = ankamon.ui.Dialog.window(`Terminalde çalıştır — ${action.title}`, 520);
-      win.add(new qx.ui.basic.Label(qx.bom.String.escape(action.description || "") +
+      win.add(new qx.ui.basic.Label(qx.bom.String.escape(ankamon.ui.devices.ReadyCommandCatalog.description(action, devices)) +
         `<br><span style="opacity:.8">Hedef: ${devices.length > 1 ? devices.length + " pano (her birine kendi cihazının komutu)" : "bu terminal"}` +
         " — komut terminale yazılıp çalıştırılır, çıktısı terminalde görünür.</span>").set({ rich: true, wrap: true }));
       if (form) {

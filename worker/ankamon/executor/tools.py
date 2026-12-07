@@ -23,9 +23,10 @@
 # korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
 # kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
 
-"""Cihazlara taşınan dış araçlar (ör. eta-112): sunucuda önbellek + günlük sürüm denetimi + SFTP ile kopyalama.
+"""Cihazlara taşınan dış araçlar: sunucuda önbellek + günlük sürüm denetimi + SFTP ile kopyalama.
 
-Bir hazır işlem action.json'da "tools": ["eta-112"] derse runner işlemden ÖNCE:
+Araçları eklentiler tanımlar (ext/<ad>/worker/tools.json — bkz. _load_ext_tools); çekirdeğin kendi aracı yok.
+Bir hazır işlem action.json'da "tools": ["<araç>"] derse runner işlemden ÖNCE:
   1. ensure(): aracın sunucudaki kopyasını hazırlar (/data/tools/<ad>/). Günün ilk kullanımında
      (TOOLS'ta "check_every_run" ise her kullanımda) GitHub'da yeni sürüm (son commit) var mı bakar,
      varsa indirir. Cihaz her seferinde internetten
@@ -57,17 +58,9 @@ MEB_CA = "/opt/ankamon/certs/meb-ca.crt"
 _HTTP_TIMEOUT = 20
 
 # ad → kaynak depo, taşınacak dosya ve cihazdaki yeri. remote_dir: cihazda kalıcı, yerel olarak
-# yönetilen yazılımlar için FHS'nin öngördüğü /opt/<paket> (aracın kendi başlatıcısı baslat.sh her
-# çalıştırmada /tmp'ye geçici kopya açar; biz kalıcı tutup yalnız sürüm değişince yeniden kopyalarız).
-TOOLS = {
-    "eta-112": {
-        "title": "ETA-112",
-        "repo": "enseitankado/eta-112",
-        "branch": "main",
-        "file": "eta-112.py",
-        "remote_dir": "/opt/eta-112",
-    },
-}
+# yönetilen yazılımlar için FHS'nin öngördüğü /opt/<paket> (aracın kendi başlatıcısı her çalıştırmada
+# /tmp'ye geçici kopya açabilir; biz kalıcı tutup yalnız sürüm değişince yeniden kopyalarız).
+TOOLS: dict[str, dict] = {}
 
 
 # Eklentiler kendi dış araçlarını ext/<ad>/worker/tools.json ile ekleyebilir (çekirdek hiçbir eklentiyi

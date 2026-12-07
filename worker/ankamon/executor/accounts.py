@@ -28,10 +28,10 @@
 Cihazlar/Ekranlar sağ menüsü "Oturum aç" (bkz. frontend ui/DeviceOps.js loginMenu) iki görev türü kullanır:
   - "accounts": tek cihazdan hesap listesi (UID 1000-59999, kabuğu nologin/false olmayan yerel
     hesaplar; GECOS'un ilk alanı tam ad; Ankamon'ca kilitli hesapta "locked": true — bkz. actions/user-lock).
-    Pardus ETAP'ta aynı turda PIN/grup PIN'i, parola değiştirme işareti ve sudo üyeliği de okunur (öğelerde
-    "pin"/"pw_change"/"admin", özet facts.accounts_etap — bkz. executor/etap_accounts.py; anahtar değerleri okunmaz).
-    Sonuç devices.facts'e (accounts + accounts_at + accounts_etap) yazılır, CACHE_SECONDS boyunca aynı cihaza tekrar
-    bağlanılmaz (görevin "refresh" parametresi önbelleği atlar — Cihaz ayrıntıları ▸ ETAP hesapları ▸ Yenile).
+    Eklentiler betiğe kendi parçalarını ekleyebilir (ankamon.ext.account_probes — ör. dağıtıma özgü PIN/hesap
+    durumları): öğelere bayrak, devices.facts'e özet anahtarı. Sonuç devices.facts'e (accounts + accounts_at +
+    eklenti özetleri) yazılır, CACHE_SECONDS boyunca aynı cihaza tekrar bağlanılmaz (görevin "refresh" parametresi
+    önbelleği atlar).
     Çoklu seçimde menü listeyi ilk cihazdan alır.
   - "logout" ("Oturumu kapat"): seat0'daki kullanıcı oturumunu loginctl ile sonlandırır (kullanıcı adı
     verilirse o kullanıcının oturumunu — Oturumlar grid'i; verilmezse etkin olanı).
@@ -54,18 +54,32 @@ import os
 import re
 import subprocess
 
-from . import etap_accounts
+from .. import ext
 
 CACHE_SECONDS = 24 * 3600
 
 USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_.-]{0,31}$")
 
 # Üçüncü sütun: hesap Ankamon'ca kilitli mi (kilit kaydı var mı — bkz. actions/user-lock); "Oturum aç" listesi kilitliyi işaretler.
-# Ardından yalnız Pardus ETAP'ta tek özet satırı (etap_accounts.MARKER — PIN ve hesap durumları).
+# Ardından eklentilerin parçaları (ext.account_probes): her biri kendi önekli tek satırını yazar.
 _LIST_SCRIPT = r"""
 L=" $(ls /var/lib/ankamon/kilitli-hesaplar 2>/dev/null | tr '\n' ' ') "
 getent passwd | awk -F: -v l="$L" '$3 >= 1000 && $3 < 60000 && $7 !~ /(nologin|false)$/ {split($5, g, ","); print $1 "\t" g[1] "\t" (index(l, " " $1 " ") ? 1 : 0)}'
-""" + etap_accounts.SHELL_PART
+"""
+
+# Eklentilerin öğelere ekleyebileceği bayraklar (cihazdan gelen veri güvenilmez: yalnız bunlar; değer True ya da kısa
+# küçük harfli bir sözcük — ör. pin: "own" | "group").
+_PROBE_FLAGS = ("pin", "pw_change", "admin")
+_FLAG_WORD_RE = re.compile(r"^[a-z_]{1,16}$")
+
+
+def _list_script() -> str:
+    return _LIST_SCRIPT + "".join(p.get("shell") or "" for p in ext.account_probes())
+
+
+def probe_facts() -> list[str]:
+    """Eklentilerin hesap listesiyle yazdığı facts anahtarları (önbellek bunlar da varsa geçerli)."""
+    return [p["fact"] for p in ext.account_probes()]
 
 # seat0'daki kullanıcı oturumlarından birini seçer: U verilmişse onunkini, yoksa ETKİN olanı (birden çok
 # oturum olabilir — kullanıcı değiştirilince öncekiler arka planda kalır), o da yoksa ilkini. Kilitliyken
@@ -248,16 +262,22 @@ def _ssh(device: dict, user: str, password: str, script: str, timeout: int, stdi
 
 
 def list_accounts(device: dict, user: str, password: str) -> dict:
-    """Döner: {"status", "rc", "output", "etap"} — başarılıysa output [{name, full_name, locked?, pin?, pw_change?, admin?}]
-    JSON'u (ada göre sıralı); etap: Pardus ETAP özeti (bkz. etap_accounts.parse) ya da ETAP değilse/okunamadıysa None."""
-    res = _ssh(device, user, password, _LIST_SCRIPT, timeout=15)
+    """Döner: {"status", "rc", "output", "extra_facts"} — başarılıysa output [{name, full_name, locked?, pin?, pw_change?,
+    admin?}] JSON'u (ada göre sıralı); extra_facts: eklenti parçalarının özetleri {facts anahtarı: özet | None} (parça
+    satırını yazmadıysa — ör. dağıtım uymuyor — None)."""
+    probes = ext.account_probes()
+    res = _ssh(device, user, password, _list_script(), timeout=15)
     if res["status"] != "ok":
         return res
     accounts = []
-    etap = None
+    parsed: dict[str, tuple] = {}
     for line in res["output"].splitlines():
-        if line.startswith(etap_accounts.MARKER):
-            etap = etap_accounts.parse(line[len(etap_accounts.MARKER):], USERNAME_RE)
+        probe = next((p for p in probes if line.startswith(p["marker"])), None)
+        if probe is not None:
+            try:
+                parsed[probe["fact"]] = probe["parse"](line[len(probe["marker"]):], USERNAME_RE)
+            except Exception:  # noqa: BLE001 — eklentinin çözümleyici hatası hesap listesini düşürmesin
+                parsed[probe["fact"]] = None
             continue
         name, _, rest = line.partition("\t")
         full, _, locked = rest.partition("\t")
@@ -267,33 +287,45 @@ def list_accounts(device: dict, user: str, password: str) -> dict:
                 acc["locked"] = True
             accounts.append(acc)
     accounts.sort(key=lambda a: (a["full_name"] or a["name"]).casefold())
-    summary = None
-    if etap is not None:
-        summary, flags = etap
-        etap_accounts.annotate(accounts, flags)
-    return {"status": "ok", "rc": 0, "output": json.dumps(accounts, ensure_ascii=False), "etap": summary}
+    extra = {p["fact"]: None for p in probes}
+    by_name = {a["name"]: a for a in accounts}
+    for fact, result in parsed.items():
+        if not result:
+            continue
+        summary, flags = result
+        extra[fact] = summary
+        for name, values in (flags or {}).items():
+            acc = by_name.get(name)
+            if acc is None:
+                continue
+            for key in _PROBE_FLAGS:
+                value = values.get(key)
+                if value is True or (isinstance(value, str) and _FLAG_WORD_RE.match(value)):
+                    acc[key] = value
+    return {"status": "ok", "rc": 0, "output": json.dumps(accounts, ensure_ascii=False), "extra_facts": extra}
 
 
 def cached(conn, device_id: int, cutoff_ts: int) -> list | None:
-    """Önbellekteki hesap listesi; yoksa/eskiyse None. accounts_etap anahtarı olmayan kayıt (2026-12-04 öncesi sürümün
-    yazdığı) da eski sayılır: ETAP PIN bilgisi bir kez cihazdan okunsun (ETAP olmayan cihazda değeri null'dur)."""
+    """Önbellekteki hesap listesi; yoksa/eskiyse None. Eklenti özet anahtarlarından biri eksik kayıt (eklenti sonradan
+    kurulduysa) da eski sayılır: eklentinin bilgisi bir kez cihazdan okunsun (uymayan cihazda değeri null'dur)."""
     row = conn.execute("SELECT facts FROM devices WHERE id = %s", (device_id,)).fetchone()
     facts = (row or {}).get("facts") or {}
     if ((facts.get("accounts_at") or 0) < cutoff_ts or not isinstance(facts.get("accounts"), list)
-            or "accounts_etap" not in facts):
+            or any(key not in facts for key in probe_facts())):
         return None
     return facts["accounts"]
 
 
 def invalidate(conn, device_id: int) -> None:
     """Hesap listesi önbelleğini düşürür (ör. "Kullanıcı sil" sonrası): sonraki istek cihazdan yeniden okur."""
-    conn.execute("UPDATE devices SET facts = facts - 'accounts' - 'accounts_at' - 'accounts_etap' WHERE id = %s", (device_id,))
+    keys = ["accounts", "accounts_at", *probe_facts()]
+    conn.execute("UPDATE devices SET facts = facts - %s::text[] WHERE id = %s", (keys, device_id))
 
 
-def store(conn, device_id: int, accounts: list, ts: int, etap: dict | None = None) -> None:
-    """etap: list_accounts'un "etap" özeti (ETAP değilse None — anahtar yine yazılır, bkz. cached)."""
+def store(conn, device_id: int, accounts: list, ts: int, extra_facts: dict | None = None) -> None:
+    """extra_facts: list_accounts'un eklenti özetleri (uymayan cihazda None — anahtar yine yazılır, bkz. cached)."""
     conn.execute("UPDATE devices SET facts = facts || %s::jsonb WHERE id = %s",
-                 (json.dumps({"accounts": accounts, "accounts_at": ts, "accounts_etap": etap}, ensure_ascii=False), device_id))
+                 (json.dumps({"accounts": accounts, "accounts_at": ts, **(extra_facts or {})}, ensure_ascii=False), device_id))
 
 
 def login(device: dict, user: str, password: str, username: str) -> dict:

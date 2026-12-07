@@ -1,19 +1,41 @@
 {
   "title": "Kullanıcı hesabını kilitle",
-  "description": "Cihazdaki yerel kullanıcı hesaplarını kilitler: kilit açılana dek hesap parola, PIN, USB anahtarı, QR kod, otomatik oturum ya da SSH ile oturum açamaz (Linux: hesap süresi geçmişe çekilir ve parola kilitlenir; Windows — Windows eklentisiyle: hesap devre dışı bırakılır). Kilitten önceki durum cihazda kaydedilir, kilit açılınca geri getirilir. \"Açık oturumu da kapat\" seçiliyse hesabın açık oturumu kapatılır (kaydedilmemiş işler kaybolur); seçili değilse açık oturum sürer, kapanınca yeniden açılamaz. root, etapadmin, Ankamon'un cihaza bağlandığı hesap ve sistem hesapları kilitlenmez. Birden fazla kullanıcı boşluk ya da virgülle ayrılarak yazılabilir; cihazda olmayan kullanıcı atlanır.",
+  "description": "Cihazdaki yerel kullanıcı hesaplarını kilitler: kilit açılana dek hesap parola, otomatik oturum ya da SSH ile oturum açamaz (Linux: hesap süresi geçmişe çekilir ve parola kilitlenir; Windows — Windows eklentisiyle: hesap devre dışı bırakılır). Kilitten önceki durum cihazda kaydedilir, kilit açılınca geri getirilir. \"Açık oturumu da kapat\" seçiliyse hesabın açık oturumu kapatılır (kaydedilmemiş işler kaybolur); seçili değilse açık oturum sürer, kapanınca yeniden açılamaz. root, Ankamon'un cihaza bağlandığı hesap ve sistem hesapları kilitlenmez. Birden fazla kullanıcı boşluk ya da virgülle ayrılarak yazılabilir; cihazda olmayan kullanıcı atlanır.",
+  "os_notes": [
+    {
+      "os_match": "etap",
+      "text": "Pardus ETAP'ta PIN, USB anahtarı ve QR kodla giriş de kapanır; cihazın yönetici hesabı etapadmin kilitlenmez."
+    }
+  ],
   "category": "Kullanıcılar",
   "feature": "devices.users",
   "confirm": true,
   "timeout": 180,
   "params": [
-    {"key": "KULLANICILAR", "label": "Kullanıcı adları (boşluk ya da virgülle)", "type": "text", "default": "",
-     "required": true,
-     "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}([ ,]+[A-Za-z0-9_][A-Za-z0-9_.-]{0,31})*[ ,]*$",
-     "pattern_error": "kullanıcı adları harf, rakam, _ . - içerebilir; boşluk ya da virgülle ayrılır"},
-    {"key": "OTURUM", "label": "Açık oturum", "type": "select", "default": "koru",
-     "options": [
-       {"value": "koru", "label": "Açık oturum sürsün (kapanınca yeniden açamaz)"},
-       {"value": "kapat", "label": "Açık oturumu da kapat"}
-     ]}
+    {
+      "key": "KULLANICILAR",
+      "label": "Kullanıcı adları (boşluk ya da virgülle)",
+      "type": "text",
+      "default": "",
+      "required": true,
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,31}([ ,]+[A-Za-z0-9_][A-Za-z0-9_.-]{0,31})*[ ,]*$",
+      "pattern_error": "kullanıcı adları harf, rakam, _ . - içerebilir; boşluk ya da virgülle ayrılır"
+    },
+    {
+      "key": "OTURUM",
+      "label": "Açık oturum",
+      "type": "select",
+      "default": "koru",
+      "options": [
+        {
+          "value": "koru",
+          "label": "Açık oturum sürsün (kapanınca yeniden açamaz)"
+        },
+        {
+          "value": "kapat",
+          "label": "Açık oturumu da kapat"
+        }
+      ]
+    }
   ]
 }

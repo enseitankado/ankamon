@@ -257,7 +257,7 @@ qx.Class.define("ankamon.ui.health.Status", {
       return `<div style="max-width:560px;white-space:normal;line-height:1.5">` +
         "Bulgular iki yoldan gelir; her satırda hangisinden geldiği yazar. " +
         (paths.includes("watch") ? `${badge("watch")} Ankamon cihaza bağlanmadan, cihazın gönderdiği loglardan, kendi ` +
-          "okuduğu ölçümlerden ve daha önce toplanmış verilerden (ör. ETAP kontrol sonucu) birkaç dakikada bir çıkarır — " +
+          "okuduğu ölçümlerden ve daha önce toplanmış verilerden (ör. eklentilerin denetim sonuçları) birkaç dakikada bir çıkarır — " +
           "verinin nereden geldiği Kaynak sütununda; burada yalnız şu an sürenler. " : "") +
         (paths.includes("ssh") ? `${badge("ssh")} Ankamon cihaza SSH ile girip ölçer (haftada bir kendiliğinden ya da Denetle ` +
           "sekmesinden elle); her cihazın en son denetimi. " : "") +

@@ -167,7 +167,7 @@ qx.Class.define("ankamon.page.Settings", {
         `log alımı (port ${settings.syslog_port}), sensör okuma, SSH/Samba ile cihaz yönetimi, ağ taraması ve görülen akış ` +
         "gözlemi, servis/paylaşım/etkinlik taramaları, loglardan cihaz kaydı, Wake-on-LAN (cihazın bulunduğu ağa), ekran " +
         "yansıtma ve yerel ad duyurusu (Avahi). Bir cihazın cihaz olup olmadığına hangi ağda görüldüğü değil MAC adresi karar " +
-        "verir (ETAP cihaz önekleri; uymayan cihazın Cihaz ayrıntıları'nda varlık türü \"Akıllı tahta\" seçilir). Yeni bir " +
+        "verir (eklentilerin tanıdığı akıllı tahta MAC önekleri; uymayan cihazın Cihaz ayrıntıları'nda varlık türü \"Akıllı tahta\" seçilir). Yeni bir " +
         "kart takılınca ya da adresi değişince bir sonraki ağ taramasında kendiliğinden kullanılmaya başlar; ağ başına taramayı " +
         "durdurmak için Ağ ▸ Varlıklar ▸ <i>Ağlar</i> düğmesi. Kartlar arasında IP yönlendirmesi yapılmaz (ağlar birbirine " +
         "açılmaz).", this.__ifaceTable(settings.interfaces), 900);

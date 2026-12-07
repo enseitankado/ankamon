@@ -150,7 +150,21 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       return { form, read };
     },
 
-    /** Cihazda açılışta parola sıfırlama servisi uyarısı: parola kutusunun yanındaki kısa not ve ipucu. */
+    /**
+     * Cihaz Pardus ETAP mı (işletim sistemi adından — facts.os_name). ETAP'a özgü görünür ayrıntılar (etapadmin yönetici
+     * hesabı, açılışta parola sıfırlama, PIN/QR girişi) yalnız seçimde ETAP cihaz varken gösterilir: başka bir Linux
+     * dağıtımında kullanıcı bu farkı görmez (kullanıcı isteği 2026-12-07).
+     */
+    isEtap(device) {
+      return /etap/i.test((device && (device.os_name || (device.facts || {}).os_name)) || "");
+    },
+
+    /** @return {Boolean} cihazlardan en az biri Pardus ETAP mı (bkz. isEtap). */
+    etapIn(devices) {
+      return (devices || []).some(d => this.isEtap(d));
+    },
+
+    /** Cihazda açılışta parola sıfırlama servisi uyarısı (yalnız Pardus ETAP): parola kutusunun yanındaki kısa not ve ipucu. */
     BOOT_WIPE_NOTE: "⚠ Açılışta sıfırlanabilir",
     BOOT_WIPE_HINT: "Cihazda açılışta parola sıfırlama servisi etkinse etapadmin dışındaki hesapların parolası her açılışta " +
       "rastgele bir değerle değişir: bu parola yalnız bir sonraki açılışa kadar geçerli olur, sonrasında giriş EBA-QR, PIN " +
@@ -1106,7 +1120,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
     },
 
     /** Yalnız açık ve yönetilebilir cihazda kurulan (SSH isteyen) menü grupları — eklenti maddelerinin "parent" adları. */
-    SSH_GROUPS: ["Komut çalıştır", "Yönet", "Ekran", "Dosyalar", "Web filtresi", "Ses kontrolü"],
+    SSH_GROUPS: ["Komut çalıştır", "Yönet", "Ekran", "Dosyalar", "Ses kontrolü"],
 
     /**
      * Menünün gördüğü cihaz: yönetilemeyen açık cihaz (page.Devices.sshBlocked — ör. SSH anahtarı/parolası reddediliyor) kapalı
@@ -1301,28 +1315,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         if (sound) {
           screens.add(this.menuButton(ankamon.ui.devices.SoundControl.ICON.sound, "Ses kontrolü", null, sound));
         }
-        // Yönet ▸ Web filtresi (kullanıcı isteği): ETAP Pardus'taki eta-kisit ile kara/beyaz liste ve DNS sayıları (bkz.
-        // ui.devices.EtaKisitWebFilter). Maddeler ne yaptıklarını söyler (kullanıcı: "kara liste" tek başına anlaşılmıyordu);
-        // araç çubuğunda da Yönet ▸ Web filtresi alt menüsü olarak görünür (ActionBar mirror).
-        if (can("devices.webfilter")) {
-          const webFilter = ankamon.ui.devices.EtaKisitWebFilter;
-          const online = os("Web filtresi", devices.filter(b => b.online));
-          const filter = sub();
-          subAdd(filter, ICON.webFilter, "Listedeki siteleri engelle (kara liste)…" + count, () => webFilter.open(online, devices, "denylist"));
-          subAdd(filter, ICON.webFilter, "Yalnız listedeki sitelere izin ver (beyaz liste)…" + count, () => webFilter.open(online, devices, "allowlist"));
-          subAdd(filter, ICON.webFilter, "Web filtresini kapat" + count, () => webFilter.turnOff(online));
-          subAdd(filter, ICON.info, "Web filtresi durumu ve site sayıları…" + count, () => webFilter.open(online, devices));
-          if (filter.getChildren().length) {
-            screens.add(this.menuButton(ICON.webFilter, "Web filtresi", null, filter));
-          }
-        }
         website(screens);
-        // Yönet ▸ PIN anahtarları… (kullanıcı isteği 2026-12-04): seçimde çevrim içi bir Pardus ETAP tahtası varsa; bir tahtanın PIN
-        // anahtarları karşılaştırılıp başka tahtalara yazılır, hedefte zaten olanlar için ne yapılacağı pencerede sorulur
-        // (bkz. ui.devices.EtapPinCopy). PIN bir giriş bilgisi: Parola ayarla ile aynı yetki.
-        if (can("devices.passwords") && ankamon.ui.devices.EtapPinCopy.applies(os("PIN anahtarları…", online))) {
-          subAdd(screens, ankamon.ui.devices.EtapPinCopy.ICON, "PIN anahtarları…", () => ankamon.ui.devices.EtapPinCopy.open(devices));
-        }
         // Yönet ▸ Görev yöneticisi ve Sohbet (kullanıcı isteği 2026-11-26: eskiden menünün üst düzeyinde ve araç çubuğunda ayrı
         // düğmeydiler). Görev yöneticisi: canlı SSH, çoklu seçimde bütün çevrim içi cihazlar TEK pencerede (ui.taskmgr.Window).
         // Sohbet: tek cihazda o cihazın penceresi, çoklu seçimde hepsine tek pencere (karşı taraf varsayılan salt okur; ui.chat.Window).
@@ -1516,7 +1509,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
 
     /**
      * Kullanıcılar ▸ Parola ayarla…: seçili (çevrimiçi) cihazlardaki hesaplar tek listede (bkz. deleteUsers);
-     * işaretlenen hesaplara ortak bir parola verilir. Cihazın yönetici hesapları (etapadmin, root) bu
+     * işaretlenen hesaplara ortak bir parola verilir. Cihazın yönetici hesapları (root; seçimde Pardus ETAP varsa etapadmin) bu
      * listede YOKTUR — gözden kaçıp öğrenci hesaplarıyla aynı parolayı almasınlar diye ayrı bir bölümde,
      * varsayılan kapalı, her biri kendi parolasıyla ve kendi yetkisiyle ("devices.passwords.<hesap>")
      * ayarlanır. Her parola iki kutuya yazılır; sonunda onay alınır. Her parola grubu ayrı bir görevdir
@@ -1530,7 +1523,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       }
       const esc = qx.bom.String.escape;
       const can = feature => user.is_admin || user.features.includes(feature);
-      const ADMIN = ["etapadmin", "root"];
+      // etapadmin Pardus ETAP'ın yönetici hesabıdır: bölümü yalnız seçimde ETAP cihaz varken (kullanıcı isteği 2026-12-07).
+      const etap = this.etapIn(devices);
+      const ADMIN = etap ? ["etapadmin", "root"] : ["root"];
       const where = devices.length > 1 ? `${devices.length} cihaz` : esc(devices[0].label || devices[0].hostname || devices[0].ip);
       const win = ankamon.ui.Dialog.window(`Parola ayarla — ${devices.length > 1 ? devices.length + " cihaz" : devices[0].label || devices[0].hostname || devices[0].ip}`, 560);
       // İki sekme: "Kullanıcılar" (toplu) ve yönetici hesapları (tek bilgisayarda, bkz. ui.devices.AdminPasswordPanel).
@@ -1617,7 +1612,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const list = new qx.ui.container.Composite(new qx.ui.layout.VBox(4));
       const scroll = new qx.ui.container.Scroll(list).set({ height: 60 });
       pane.add(scroll, { flex: 1 });
-      const users = pairBox(true);
+      const users = pairBox(etap);
       pane.add(users.box);
 
       // 2) Yönetici hesapları: yalnız yetkisi olanlar; her biri ayrı onay kutusu ve ayrı çift kutulu parola.
@@ -1899,8 +1894,10 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           return;
         }
         const usable = present.filter(f => (action.platforms || ["linux"]).includes(f));
-        const skipped = devices.filter(b => !usable.includes(P.familyOf(b)));
-        desc.setValue(qx.bom.String.escape(action.description) +
+        // os_match (ör. yalnız Pardus ETAP): işletim sistemi adı bilinen ve eşleşmeyen cihazı worker da atlar.
+        const skipped = devices.filter(b => !usable.includes(P.familyOf(b)) ||
+          (b.os_name && !Catalog.osFits(action, [b])));
+        desc.setValue(qx.bom.String.escape(Catalog.description(action, devices)) +
           `<br><span style="opacity:.8">Tanımlı olduğu sistemler: ${qx.bom.String.escape(famText(action))}` +
           (skipped.length ? ` — <b>${skipped.length} cihaz (${qx.bom.String.escape(P.summary(skipped))}) atlanır</b>` : "") + "</span>");
         if (action.ui) {
@@ -1908,7 +1905,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           desc.setValue(desc.getValue() + `<br><b>${ids.length === 1 ? "Çalıştır, işlemin penceresini açar."
             : "Bu hazır komut tek cihazda çalışır — yalnız bir cihaz işaretleyin."}</b>`);
         } else {
-          form = this.actionForm(action);
+          form = this.actionForm(action, devices);
           if (form) {
             body.add(form);
           }
@@ -1963,7 +1960,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       });
       ankamon.ui.Dialog.buttons(win, [runBtn]);
       win.open();
-      if (!pre) {
+      if (!(preselect && picker.getChoice())) {
         win.addListenerOnce("appear", () => (shells.length ? commandArea[shells[0]] : picker).focus());
       }
     },
@@ -1972,9 +1969,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      * Hazır işlemin parametre formu (parametresi yoksa null) — Komut çalıştır ve web terminalin Hazır komutlar menüsü
      * (ui.ssh.TerminalActions) ortak kullanır.
      * @param action {Map} /api/actions öğesi
+     * @param devices {Array?} hedef cihazlar — ETAP'a özgü not (açılışta parola sıfırlama) yalnız seçimde ETAP varsa
      * @return {ankamon.ui.Form|null}
      */
-    actionForm(action) {
+    actionForm(action, devices = []) {
+      const bootWipe = this.etapIn(devices);
       if (!action.params.length) {
         return null;
       }
@@ -1985,7 +1984,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         } else if (p.type === "password") {
           // Gizli değer (ör. BIOS parolası): maskeli; tarayıcı kayıtlı oturum parolasını buraya
           // kendiliğinden doldurmasın diye "new-password" (Ankamon parolası BIOS'a yazılmasın).
-          const field = form.password(p.key, p.label, null, p.boot_wipe_note ? { note: this.BOOT_WIPE_NOTE, hint: this.BOOT_WIPE_HINT } : null);
+          const field = form.password(p.key, p.label, null, p.boot_wipe_note && bootWipe ? { note: this.BOOT_WIPE_NOTE, hint: this.BOOT_WIPE_HINT } : null);
           field.getContentElement().setAttribute("autocomplete", "new-password");
         } else {
           form.text(p.key, p.label, p.default);
@@ -2022,11 +2021,12 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         return;
       }
       const caption = `Komut çıktısı — ${action.title}`;
-      const form = this.actionForm(action);
+      const form = this.actionForm(action, devices);
+      const description = ankamon.ui.devices.ReadyCommandCatalog.description(action, devices);
       if (!form) {
         if (action.confirm && !await ankamon.ui.Dialog.confirm(
           `<b>${esc(action.title)}</b> ${ids.length > 1 ? `<b>${ids.length} cihazda</b>` : "seçili cihazda"} çalıştırılsın mı?` +
-          (action.description ? `<br><br>${esc(action.description)}` : ""), "Çalıştır")) {
+          (description ? `<br><br>${esc(description)}` : ""), "Çalıştır")) {
           return;
         }
         this.__job({ type: "action", action: action.id, device_ids: ids, values: {} }, caption);
@@ -2035,7 +2035,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const P = ankamon.ui.devices.Platforms;
       const win = ankamon.ui.Dialog.window(`${action.title} — ${ids.length} cihaz`, 560);
       win.add(new qx.ui.basic.Label(`<b>Hedefler:</b> ${esc(P.summary(devices))}`).set({ rich: true }));
-      win.add(new qx.ui.basic.Label(esc(action.description || "")).set({ rich: true, wrap: true, textColor: "app-muted" }));
+      win.add(new qx.ui.basic.Label(esc(description)).set({ rich: true, wrap: true, textColor: "app-muted" }));
       win.add(form);
       const runBtn = new qx.ui.form.Button("Çalıştır");
       runBtn.addListener("execute", () => {

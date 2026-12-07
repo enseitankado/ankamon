@@ -72,36 +72,6 @@ qx.Class.define("ankamon.util.Format", {
       return reason ? (this.SESSION_END_REASON[reason] || reason) : "Açık";
     },
 
-    /**
-     * Akıllı Tahtalar "Tahta sınıfı" metni (bkz. worker netscan/etap_phase.py, migration 017): "FATİH Faz 2 · Vestel",
-     * "FATİH Faz 3 · Arçelik? (tahmin)", ETAP'a kayıtlı ama akıllı tahta olduğu bilinmeyen cihazda "ETAP cihazı".
-     * "(tahmin)": faz eşlemesi çıkarım (doğrulanmadı) ya da yalnız MAC önekinden (donanım okunmadı).
-     * Faz 2'de marka yerine işlemci üreticisi yazılır (kullanıcı isteği): "FATİH Faz 2 - Intel" / "… - AMD" —
-     * Faz 2 cihazlarının Intel ve AMD sürümleri ayrı bakım/sürücü ister. Kaynak önce cihazın okunan
-     * işlemcisi (cpu: devices.facts.cpu_model), yoksa faz kaydındaki işlemci; ikisi de yoksa marka.
-     * @param info {Map|null} devices.etap / net_devices.etap
-     * @param cpu {String?} okunan işlemci adı
-     */
-    etap(info, cpu) {
-      if (!info) {
-        return "";
-      }
-      if (!info.tahta) {
-        return "ETAP cihazı";
-      }
-      // "Tahta sınıfı" (kullanıcı isteği 2026-11-13): sınıfın kaynağı FATİH projesi alım fazı → "FATİH Faz 2 · …".
-      const faz = info.faz ? `FATİH Faz ${info.faz}` : "FATİH Faz ?";
-      const vendor = String(info.faz) === "2" ? this.cpuVendor(cpu || info.islemci) : null;
-      const text = vendor ? `${faz} - ${vendor}` : (info.marka ? `${faz} · ${info.marka}` : faz);
-      return text + (info.guven === "cikarim" ? " (tahmin)" : "");
-    },
-
-    /** İşlemci adından üretici: "Intel" / "AMD" ya da null. */
-    cpuVendor(cpu) {
-      const c = String(cpu || "");
-      return /\bintel\b|intel\(r\)/i.test(c) ? "Intel" : (/\bamd\b/i.test(c) ? "AMD" : null);
-    },
-
     /** @param seconds {Number} süre (saniye); "2 sa 14 dk" / "37 dk" / "12 sn" biçiminde döner */
     duration(seconds) {
       seconds = Math.max(0, Math.round(seconds));

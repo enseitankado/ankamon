@@ -40,10 +40,13 @@ namespace Ankamon\Core;
  * add(..., ['server' => true, 'hint' => '…']) — hedef seçilmez (SchedulesApi target_mode none, yalnız yönetici), worker'da
  * eklentinin job_types.py'sindeki SERVER_JOB_TYPES = {tür: fn(conn, iş, say) → özet} çalışır; 'hint' Zamanlanmış görevler
  * penceresinde türün açıklamasıdır (formu olmayan türde gösterilen tek bilgi).
+ *
+ * Hedef süzgeci: add(..., ['targets' => fn(array $deviceIds, array $params): array]) — görev yazılmadan önce seçilen cihaz
+ * kimliklerini düzeltir (ör. kaynak cihazı hedeflerden çıkarmak); boş dönerse "en az bir hedef" hatası verilir.
  */
 final class JobTypes
 {
-    /** @var array<string, array{spec: callable, schedule: ?string, server: bool, hint: string}> */
+    /** @var array<string, array{spec: callable, schedule: ?string, server: bool, hint: string, targets: ?callable}> */
     private static array $types = [];
 
     /**
@@ -51,13 +54,25 @@ final class JobTypes
      *        [yetki, başlık, parametreler, cihaz gerekir mi] (JobsApi::spec biçimi; geçersiz istekte ApiError atar).
      * @param ?string $scheduleLabel zamanlanabiliyorsa Sistem ▸ Zamanlanmış görevler'deki adı (formu eklentinin hazır komut
      *        kaynağı verir — ankamon.ext.Extensions.addReadyCommandSource schedule); null: zamanlanamaz.
-     * @param array{server?: bool, hint?: string} $options server: cihazda değil Ankamon sunucusunda çalışır (hedefsiz);
-     *        hint: Zamanlanmış görevler'de türün açıklaması.
+     * @param array{server?: bool, hint?: string, targets?: callable} $options server: cihazda değil Ankamon sunucusunda
+     *        çalışır (hedefsiz); hint: Zamanlanmış görevler'de türün açıklaması; targets: hedef süzgeci (bkz. sınıf notu).
      */
     public static function add(string $type, callable $spec, ?string $scheduleLabel = null, array $options = []): void
     {
         self::$types[$type] = ['spec' => $spec, 'schedule' => $scheduleLabel, 'server' => !empty($options['server']),
-            'hint' => (string) ($options['hint'] ?? '')];
+            'hint' => (string) ($options['hint'] ?? ''),
+            'targets' => isset($options['targets']) && is_callable($options['targets']) ? $options['targets'] : null];
+    }
+
+    /**
+     * Eklenti türünün hedef süzgecinden geçmiş cihaz kimlikleri (süzgeç yoksa aynen).
+     * @param list<int> $deviceIds
+     * @return list<int>
+     */
+    public static function targets(string $type, array $deviceIds, array $params): array
+    {
+        $filter = self::$types[$type]['targets'] ?? null;
+        return $filter === null ? $deviceIds : array_values(array_map('intval', $filter($deviceIds, $params)));
     }
 
     /** @return list<string> sunucuda (cihazsız) çalışan eklenti türleri. */

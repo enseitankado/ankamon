@@ -32,24 +32,28 @@ bağlantısını açar.
 
 from __future__ import annotations
 
-import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .. import db, platforms
-from ..executor import accounts, device_password, eta_kisit_webfilter, etap_pin_copy, homesize, inputlock, ntfy, open_url, relay, screenshot, ssh_key_jobs, whoami
+from ..executor import device_password, homesize, inputlock, ntfy, open_url, relay, screenshot, ssh_key_jobs, whoami
 from ..executor.jobs import _device_access, _write_one
 from . import stream
 
 TYPES = ("screenshot", "input_lock", "relay_start", "relay_stop", "home_sizes",
          "password_status", "password_verify", "password_change", "open_url", "ntfy_test",
-         "webfilter_status", "webfilter_apply", "etap_pin_scan", "etap_pin_copy",
          "ssh_key_install", "ssh_root_rotate", "ssh_hostkey_renew", "ssh_key_recovery", "ssh_key_restore")
 
 # Çıktısı JSON olan görevlerde canlı pencereye yazılmaz (arayüz okur, pencere açılmaz).
-_QUIET = ("home_sizes", "password_status", "webfilter_status", "etap_pin_scan")
+_QUIET = ("home_sizes", "password_status")
 
 
-def _parallel(conn, job, targets, names, results, work, after=None) -> None:
+def parallel(conn, job, targets, names, results, work, after=None, quiet=None) -> None:
+    """Hedefleri paralel yürütür (eşzamanlılık konteynerin boşluğuna göre — whoami.dynamic_concurrency): work(hedef) →
+    {status, rc, output}; sonuç bitene dek canlı pencereye satır satır yazılır (quiet: çıktısı JSON olan görev — yazılmaz,
+    arayüz okur), job_targets'a kaydedilir; after(hedef, sonuç) başarılı hedefte çağrılır. Eklentilerin toplu görev türleri
+    de (job_types.py JOB_RUNNERS) bunu kullanır."""
+    if quiet is None:
+        quiet = job["type"] in _QUIET
     n = max(1, min(whoami.dynamic_concurrency(), len(targets)))
     with ThreadPoolExecutor(max_workers=n) as pool:
         futures = {pool.submit(work, t): t for t in targets}
@@ -57,7 +61,7 @@ def _parallel(conn, job, targets, names, results, work, after=None) -> None:
             t = futures[future]
             result = future.result()
             ev = stream.Events(conn, job["id"], t["device_id"])
-            if job["type"] not in _QUIET:
+            if not quiet:
                 for line in (result.get("output") or "").splitlines():
                     if line.strip() and not (job["type"] == "input_lock" and line.startswith("I")):
                         ev.add("out", line)
@@ -69,7 +73,10 @@ def _parallel(conn, job, targets, names, results, work, after=None) -> None:
                 after(t, result)
 
 
-def _own_conn(fn):
+_parallel = parallel
+
+
+def own_conn(fn):
     """Veritabanı da gereken iş: iş parçacığı kendi bağlantısıyla çalışır, hata cihazı başarısız sayar."""
     def run(t):
         conn = db.connect()
@@ -107,21 +114,13 @@ def run(conn, job, targets, names, results) -> None:
     if kind == "screenshot":
         taken_by = job["username"] or "?"
         _parallel(conn, job, targets, names, results,
-                  _own_conn(lambda c, t: screenshot.take(c, t, user, password, taken_by)))
+                  own_conn(lambda c, t: screenshot.take(c, t, user, password, taken_by)))
     elif kind == "open_url":
         url = params.get("url", "")
         # Linux: xdg-open + F11 (X oturumu); Windows: kullanıcının oturumunda zamanlanmış görev (bkz. executor/open_url_windows.py).
         families = platforms.families(conn, [t["device_id"] for t in targets])
         _parallel(conn, job, targets, names, results,
                   lambda t: open_url.open_site(t, user, password, url, families.get(t["device_id"], "linux")))
-    elif kind == "webfilter_status":
-        _parallel(conn, job, targets, names, results, lambda t: eta_kisit_webfilter.read_status(t, user, password))
-    elif kind == "webfilter_apply":
-        mode, deny, allow = params.get("mode", ""), params.get("denylist"), params.get("allowlist")
-        _parallel(conn, job, targets, names, results,
-                  lambda t: eta_kisit_webfilter.apply(t, user, password, mode, deny, allow))
-    elif kind in ("etap_pin_scan", "etap_pin_copy"):
-        _etap_pins(conn, job, targets, names, results, params, user, password)
     elif kind == "input_lock":
         input_device, lock = params.get("device", ""), bool(params.get("lock", True))
         _parallel(conn, job, targets, names, results, lambda t: inputlock.apply(t, user, password, input_device, lock),
@@ -148,7 +147,7 @@ def run(conn, job, targets, names, results) -> None:
     elif kind in ("ssh_key_install", "ssh_root_rotate", "ssh_hostkey_renew"):
         work = {"ssh_key_install": ssh_key_jobs.job_install, "ssh_root_rotate": ssh_key_jobs.rotate_root,
                 "ssh_hostkey_renew": ssh_key_jobs.renew_hostkey}[kind]
-        _parallel(conn, job, targets, names, results, _own_conn(lambda c, t: work(c, t, user, password)))
+        _parallel(conn, job, targets, names, results, own_conn(lambda c, t: work(c, t, user, password)))
     elif kind == "home_sizes":
         _parallel(conn, job, targets, names, results, lambda t: homesize.query(t, user, password))
     elif kind == "password_status":
@@ -156,47 +155,13 @@ def run(conn, job, targets, names, results) -> None:
     elif kind == "password_verify":
         account, current = params.get("account", ""), params.get("current", "")
         _parallel(conn, job, targets, names, results,
-                  _own_conn(lambda c, t: device_password.verify(c, t, user, password, account, current)))
+                  own_conn(lambda c, t: device_password.verify(c, t, user, password, account, current)))
     elif kind == "password_change":
         account, current, new = params.get("account", ""), params.get("current", ""), params.get("new", "")
         _parallel(conn, job, targets, names, results,
-                  _own_conn(lambda c, t: device_password.change(c, t, user, password, account, current, new)))
+                  own_conn(lambda c, t: device_password.change(c, t, user, password, account, current, new)))
     else:
         raise RuntimeError(f"Bilinmeyen görev türü: {kind}")
-
-
-def _etap_pins(conn, job, targets, names, results, params, user, password) -> None:
-    """Yönet ▸ PIN anahtarları (bkz. executor/etap_pin_copy.py): kaynak BİR KEZ okunur, değerleri yalnız bu işlevin belleğinde
-    kalır (görev parametresine/çıktısına girmez); hedefler paralel taranır ya da yazılır."""
-    source_id = int(params.get("source_device_id") or 0)
-    source = etap_pin_copy.source_device(conn, source_id)
-    src, error = etap_pin_copy.read_source(source, user, password) if source else (None, "Kaynak tahta bulunamadı.")
-    if error:
-        _parallel(conn, job, targets, names, results, lambda t: {"status": "failed", "rc": None, "output": error})
-        return
-    try:
-        if job["type"] == "etap_pin_scan":
-            salt = etap_pin_copy.new_salt()
-            hashes = etap_pin_copy.source_hashes(src, salt)
-            summary = json.dumps(etap_pin_copy.source_summary(src), ensure_ascii=False)
-            _parallel(conn, job, targets, names, results,
-                      lambda t: {"status": "ok", "rc": 0, "output": summary} if t["device_id"] == source_id
-                      else etap_pin_copy.scan_target(t, user, password, salt, hashes))
-            return
-        exact = bool(params.get("exact"))
-        incoming = etap_pin_copy.selection(src, params.get("names"), exact)
-        if not incoming:
-            _parallel(conn, job, targets, names, results,
-                      lambda t: {"status": "failed", "rc": None, "output": "Seçilen anahtarlar kaynak tahtada yok."})
-            return
-        overwrite = bool(params.get("overwrite"))
-        _parallel(conn, job, targets, names, results,
-                  lambda t: {"status": "ok", "rc": 0, "output": "Kaynak tahta: dokunulmadı."} if t["device_id"] == source_id
-                  else etap_pin_copy.write_target(t, user, password, incoming, overwrite, exact),
-                  after=lambda t, r: accounts.invalidate(conn, t["device_id"]))  # ETAP hesapları özeti yeniden okunsun
-        incoming.clear()
-    finally:
-        src["keys"].clear()
 
 
 def scrub(conn, job) -> None:

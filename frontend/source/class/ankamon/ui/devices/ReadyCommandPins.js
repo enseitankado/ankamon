@@ -72,7 +72,8 @@ qx.Class.define("ankamon.ui.devices.ReadyCommandPins", {
           ankamon.ui.Dialog.alert(`Komut menüsüne en çok ${this.MAX} hazır komut sabitlenebilir; önce birinin sabitlemesini kaldırın.`);
           return false;
         }
-        pins.push({ key: entry.key, label: String(entry.label || entry.key).slice(0, 160), platforms: entry.platforms || null });
+        pins.push({ key: entry.key, label: String(entry.label || entry.key).slice(0, 160), platforms: entry.platforms || null,
+          os_match: entry.os_match || null });
       }
       ankamon.page.Base.savePref(user, this.PREF_KEY, pins.length ? pins : null);
       return at < 0;
@@ -84,9 +85,11 @@ qx.Class.define("ankamon.ui.devices.ReadyCommandPins", {
       let changed = false;
       pins.forEach(p => {
         const e = entries.find(x => x.key === p.key);
-        if (e && (e.label !== p.label || JSON.stringify(e.platforms || null) !== JSON.stringify(p.platforms || null))) {
+        if (e && (e.label !== p.label || JSON.stringify(e.platforms || null) !== JSON.stringify(p.platforms || null) ||
+            (e.os_match || null) !== (p.os_match || null))) {
           p.label = e.label;
           p.platforms = e.platforms || null;
+          p.os_match = e.os_match || null;
           changed = true;
         }
       });
@@ -114,7 +117,8 @@ qx.Class.define("ankamon.ui.devices.ReadyCommandPins", {
       // Hedeflerin hiçbirinin işletim sisteminde tanımlı olmayan sabit komut menüde gösterilmez (kullanıcı isteği 2026-12-04;
       // önceden soluk görünüyordu). Kısmen desteklenende Platforms.decorate sayıyı/ipucunu desteklenenlere göre yazar.
       const P = ankamon.ui.devices.Platforms;
-      const fits = p => devices.some(d => (p.platforms || ["linux"]).includes(P.familyOf(d)));
+      const fits = p => devices.some(d => (p.platforms || ["linux"]).includes(P.familyOf(d))) &&
+        ankamon.ui.devices.ReadyCommandCatalog.osFits(p, devices);
       const pins = this.list(user).filter(p => this.__available(p, user) && fits(p));
       if (!pins.length) {
         return;

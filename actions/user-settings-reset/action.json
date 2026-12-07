@@ -1,33 +1,88 @@
 {
   "title": "Kullanıcı ayarlarını varsayılana sıfırla",
-  "description": "Kullanıcının oturum ve program ayarlarını (masaüstü, panel, menü, saat ve küçük uygulamalar, duvar kâğıdı, varsayılan uygulamalar, başlangıç programları, tarayıcı ve diğer programların ayarları) yeni açılmış bir hesabın varsayılanlarına döndürür: ev dizinindeki gizli ayar dosyaları silinmez, kullanıcının ev dizinindeki geri alma arşivine (~/.ankamon-geri-al/) taşınır, yerine /etc/skel varsayılanları konur; «Kullanıcı ayarlarını geri al» ile geri yüklenir. Belgelere ve görünür klasörlere (Masaüstü, Belgeler, İndirilenler…), çöp kutusuna, SSH anahtarlarına ve kullanıcının kurduğu programlara (Flatpak, Wine) dokunulmaz. Oturumu açık kullanıcı öntanımlı olarak atlanır. root, etapadmin ve sistem hesapları sıfırlanmaz. Yalnız Linux.",
+  "description": "Kullanıcının oturum ve program ayarlarını (masaüstü, panel, menü, saat ve küçük uygulamalar, duvar kâğıdı, varsayılan uygulamalar, başlangıç programları, tarayıcı ve diğer programların ayarları) yeni açılmış bir hesabın varsayılanlarına döndürür: ev dizinindeki gizli ayar dosyaları silinmez, kullanıcının ev dizinindeki geri alma arşivine (~/.ankamon-geri-al/) taşınır, yerine /etc/skel varsayılanları konur; «Kullanıcı ayarlarını geri al» ile geri yüklenir. Belgelere ve görünür klasörlere (Masaüstü, Belgeler, İndirilenler…), çöp kutusuna, SSH anahtarlarına ve kullanıcının kurduğu programlara (Flatpak, Wine) dokunulmaz. Oturumu açık kullanıcı öntanımlı olarak atlanır. root ve sistem hesapları sıfırlanmaz. Yalnız Linux.",
+  "os_notes": [
+    {
+      "os_match": "etap",
+      "text": "Pardus ETAP'ta etapadmin de sıfırlanmaz."
+    }
+  ],
   "category": "Kullanıcılar",
   "feature": "devices.users",
   "confirm": true,
   "timeout": 900,
   "params": [
-    {"key": "KULLANICILAR", "label": "Kullanıcı adları (boşluk ya da virgülle)", "type": "text", "default": "",
-     "pattern": "^[a-z_][a-z0-9_.-]{0,31}([ ,]+[a-z_][a-z0-9_.-]{0,31})*[ ,]*$",
-     "pattern_error": "kullanıcı adları küçük harf, rakam, _ . - içerebilir; boşluk ya da virgülle ayrılır"},
-    {"key": "HEDEF", "label": "Hesaplar", "type": "select", "default": "liste",
-     "options": [
-       {"value": "liste", "label": "Yalnız yazılan kullanıcılar"},
-       {"value": "hepsi", "label": "Oturum açabilen bütün kullanıcılar (yazılanlar yok sayılır)"}
-     ]},
-    {"key": "KAPSAM", "label": "Kapsam", "type": "select", "default": "tumu",
-     "options": [
-       {"value": "tumu", "label": "Her şey (tarayıcı yer imleri, geçmişi ve kayıtlı parolaları dahil)"},
-       {"value": "tarayici-koru", "label": "Tarayıcı/e-posta profilleri ve kayıtlı parolalar korunsun"}
-     ]},
-    {"key": "OTURUM", "label": "Açık oturum", "type": "select", "default": "atla",
-     "options": [
-       {"value": "atla", "label": "Oturumu açık kullanıcıyı atla (önce oturumu kapatın)"},
-       {"value": "kapat", "label": "Açık oturumu kapatıp sıfırla (kaydedilmemiş işler kaybolur)"}
-     ]},
-    {"key": "ONIZLEME", "label": "Çalıştırma", "type": "select", "default": "hayir",
-     "options": [
-       {"value": "hayir", "label": "Sıfırla"},
-       {"value": "evet", "label": "Yalnız önizle: neyin taşınacağını listele, değişiklik yapma"}
-     ]}
+    {
+      "key": "KULLANICILAR",
+      "label": "Kullanıcı adları (boşluk ya da virgülle)",
+      "type": "text",
+      "default": "",
+      "pattern": "^[a-z_][a-z0-9_.-]{0,31}([ ,]+[a-z_][a-z0-9_.-]{0,31})*[ ,]*$",
+      "pattern_error": "kullanıcı adları küçük harf, rakam, _ . - içerebilir; boşluk ya da virgülle ayrılır"
+    },
+    {
+      "key": "HEDEF",
+      "label": "Hesaplar",
+      "type": "select",
+      "default": "liste",
+      "options": [
+        {
+          "value": "liste",
+          "label": "Yalnız yazılan kullanıcılar"
+        },
+        {
+          "value": "hepsi",
+          "label": "Oturum açabilen bütün kullanıcılar (yazılanlar yok sayılır)"
+        }
+      ]
+    },
+    {
+      "key": "KAPSAM",
+      "label": "Kapsam",
+      "type": "select",
+      "default": "tumu",
+      "options": [
+        {
+          "value": "tumu",
+          "label": "Her şey (tarayıcı yer imleri, geçmişi ve kayıtlı parolaları dahil)"
+        },
+        {
+          "value": "tarayici-koru",
+          "label": "Tarayıcı/e-posta profilleri ve kayıtlı parolalar korunsun"
+        }
+      ]
+    },
+    {
+      "key": "OTURUM",
+      "label": "Açık oturum",
+      "type": "select",
+      "default": "atla",
+      "options": [
+        {
+          "value": "atla",
+          "label": "Oturumu açık kullanıcıyı atla (önce oturumu kapatın)"
+        },
+        {
+          "value": "kapat",
+          "label": "Açık oturumu kapatıp sıfırla (kaydedilmemiş işler kaybolur)"
+        }
+      ]
+    },
+    {
+      "key": "ONIZLEME",
+      "label": "Çalıştırma",
+      "type": "select",
+      "default": "hayir",
+      "options": [
+        {
+          "value": "hayir",
+          "label": "Sıfırla"
+        },
+        {
+          "value": "evet",
+          "label": "Yalnız önizle: neyin taşınacağını listele, değişiklik yapma"
+        }
+      ]
+    }
   ]
 }

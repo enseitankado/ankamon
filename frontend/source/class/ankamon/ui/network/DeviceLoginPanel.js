@@ -46,7 +46,7 @@ qx.Class.define("ankamon.ui.network.DeviceLoginPanel", {
       "anahtarını kurar; bundan sonra parola kullanılmaz ve buradaki bilgi silinir.")
       .set({ rich: true, wrap: true, textColor: "app-muted" }));
     const form = this.__form = new ankamon.ui.Form();
-    form.text("user", "Kullanıcı adı", "", "ör. root, etapadmin, Administrator");
+    form.text("user", "Kullanıcı adı", "", "ör. root, Administrator");
     form.password("password", "Parola", "o hesabın parolası");
     // Tarayıcı kendiliğinden doldurmasın ve kaydetmeyi önermesin. Metin kutusuna "new-password" verilmez: tarayıcı onu parola
     // alanı sayıp kaydetmeyi önerir (bkz. ui.PasswordSavePolicy — parola kutusunu o yönetir).

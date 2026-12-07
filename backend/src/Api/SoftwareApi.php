@@ -122,10 +122,6 @@ final class SoftwareApi
             'role' => 'Windows istemci katılımı: cihaza SSH sunucusu olarak kurulur. Ankamon\'da önbelleklenir, aylık zamanlanmış görevle güncellenir.',
             'version_file' => ['/data/openssh-win/openssh-win.json', '/opt/ankamon/openssh/openssh-win.json'],
             'url' => 'https://github.com/PowerShell/Win32-OpenSSH'],
-        ['category' => 'Akıllı tahta', 'name' => 'eta-112', 'where' => 'cache',
-            'role' => 'BIOS parolası oku / ayarla / temizle hazır işlemleri: tahtaya kopyalanıp orada çalışır. Ankamon\'da önbelleklenir.',
-            'version_file' => '/data/tools/eta-112/state.json', 'version_key' => 'commit', 'checked_key' => 'checked',
-            'url' => 'https://github.com/enseitankado/eta-112'],
     ];
 
     public function index(Request $request): array

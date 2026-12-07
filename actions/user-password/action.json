@@ -1,16 +1,34 @@
 {
   "title": "Kullanıcı parolası ayarla",
-  "description": "Cihazdaki yerel kullanıcı hesaplarının (Linux oturum) parolasını ayarlar; tüm seçili hesaplara aynı parola verilir. Hesabın açık oturumu kapanmaz. Cihazda olmayan kullanıcı atlanır; sistem hesapları (UID 1000'in altı) değiştirilmez. Yönetici hesapları etapadmin ve root için ayrı yetki gerekir (Kullanıcılar ▸ yetkiler). Dikkat: Ankamon cihazlara root ile bağlanır; root parolası değişen cihaza Ayarlar'daki SSH parolası da aynı yapılmadıkça erişilemez. Samba parolası değişmez.",
+  "description": "Cihazdaki yerel kullanıcı hesaplarının (Linux oturum) parolasını ayarlar; tüm seçili hesaplara aynı parola verilir. Hesabın açık oturumu kapanmaz. Cihazda olmayan kullanıcı atlanır; sistem hesapları (UID 1000'in altı) değiştirilmez. Yönetici hesabı root için ayrı yetki gerekir (Kullanıcılar ▸ yetkiler). Dikkat: Ankamon cihazlara root ile bağlanır; root parolası değişen cihaza Ayarlar'daki SSH parolası da aynı yapılmadıkça erişilemez. Samba parolası değişmez.",
+  "os_notes": [
+    {
+      "os_match": "etap",
+      "text": "Pardus ETAP'ta yönetici hesabı etapadmin için de ayrı yetki gerekir; tahtada açılışta parola sıfırlama servisi etkinse etapadmin dışındaki hesapların parolası yalnız bir sonraki açılışa kadar geçerlidir."
+    }
+  ],
   "category": "Kullanıcılar",
   "feature": "boards.passwords",
   "confirm": true,
   "timeout": 120,
   "params": [
-    {"key": "KULLANICILAR", "label": "Kullanıcı adları (boşluk ya da virgülle)", "type": "text", "default": "",
-     "required": true,
-     "pattern": "^[a-z_][a-z0-9_.-]{0,31}([ ,]+[a-z_][a-z0-9_.-]{0,31})*[ ,]*$",
-     "pattern_error": "kullanıcı adları küçük harf, rakam, _ . - içerebilir; boşluk ya da virgülle ayrılır"},
-    {"key": "PAROLA", "label": "Yeni parola", "type": "password", "required": true, "boot_wipe_note": true,
-     "pattern": "^.{1,128}$", "pattern_error": "en çok 128 karakter olmalı"}
+    {
+      "key": "KULLANICILAR",
+      "label": "Kullanıcı adları (boşluk ya da virgülle)",
+      "type": "text",
+      "default": "",
+      "required": true,
+      "pattern": "^[a-z_][a-z0-9_.-]{0,31}([ ,]+[a-z_][a-z0-9_.-]{0,31})*[ ,]*$",
+      "pattern_error": "kullanıcı adları küçük harf, rakam, _ . - içerebilir; boşluk ya da virgülle ayrılır"
+    },
+    {
+      "key": "PAROLA",
+      "label": "Yeni parola",
+      "type": "password",
+      "required": true,
+      "boot_wipe_note": true,
+      "pattern": "^.{1,128}$",
+      "pattern_error": "en çok 128 karakter olmalı"
+    }
   ]
 }

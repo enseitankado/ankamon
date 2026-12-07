@@ -42,6 +42,7 @@ import os
 import re
 import subprocess
 
+from .. import ext
 from . import memspd, netif
 
 CACHE_SECONDS = 3600  # "Bilgi kartı" aynı cihaza bu süre içinde tekrar bağlanmaz.
@@ -121,8 +122,6 @@ for c in /sys/class/drm/card*-*; do
 done
 echo "SCREENS=$screens"
 echo "TOUCH=$(awk -F'"' '/^N: Name=/ && tolower($2) ~ /touch|ilitek|egalax|goodix|elan/ {print $2; exit}' /proc/bus/input/devices)"
-echo "TIHA_VERSION=$(sed -n 's/.*"tiha_version": *"\([^"]*\)".*/\1/p' /etc/tiha-image-info.json 2>/dev/null | head -n 1)"
-echo "TIHA_PREPARED_AT=$(sed -n 's/.*"prepared_at": *"\([^"]*\)".*/\1/p' /etc/tiha-image-info.json 2>/dev/null | head -n 1)"
 eth=""; wifi=""
 for d in /sys/class/net/*; do
     [ -e "$d/device" ] || continue
@@ -293,8 +292,6 @@ _FIELDS = {
     "GPU": "gpu",
     "SCREENS": "screens",
     "TOUCH": "touch",
-    "TIHA_VERSION": "tiha_version",
-    "TIHA_PREPARED_AT": "tiha_prepared_at",
     "ETH_IFACE": "eth_iface",
     "ETH_MAC": "eth_mac",
     "ETH_STATE": "eth_state",
@@ -348,6 +345,25 @@ _DETAIL_FIELDS = ["disk_layout", "firmware_boot", "uefi_vars", "mem_spd"]
 _MEM_SPD_FIELDS = ["mem_timing"]  # modülün SPD zamanlaması, kısa metin ("DDR3-1600 11-11-11-28"); okunamadıysa None
 _ALL_FIELDS = list(_FIELDS.values()) + _SMART_FIELDS + _MEM_SPD_FIELDS + _DETAIL_FIELDS
 
+
+def _ext_keys() -> dict:
+    """Eklentilerin donanım bilgisi parçalarının satır adı → facts anahtarı eşlemesi (bkz. ankamon.ext.fact_parts)."""
+    keys: dict = {}
+    for part in ext.fact_parts():
+        for var, field in part["keys"].items():
+            if isinstance(var, str) and isinstance(field, str) and field not in _ALL_FIELDS:
+                keys.setdefault(var, field)
+    return keys
+
+
+def _all_fields() -> list:
+    return _ALL_FIELDS + [f for f in _ext_keys().values() if f not in _ALL_FIELDS]
+
+
+def script() -> str:
+    """Cihazda çalışan betik: SCRIPT + eklentilerin parçaları (ör. dağıtıma özgü imaj bilgisi)."""
+    return SCRIPT + "".join(p["script"] for p in ext.fact_parts())
+
 # SMBIOS'ta doldurulmamış alanların üretici yer tutucuları — boş sayılır.
 _DMI_PLACEHOLDERS = {"to be filled by o.e.m.", "default string", "not specified", "system serial number",
                      "none", "n/a", "0", "123456789", "03000200-0400-0500-0006-000700080009"}
@@ -384,6 +400,8 @@ def parse(output: str) -> dict:
                                             facts["uefi_vars"], _multi(lines, "FW_ESP_FILE"))
     facts["mem_spd"] = memspd.modules(_multi(lines, "MEM_SPD"))
     facts["mem_timing"] = memspd.label(facts["mem_spd"])
+    for var, field in _ext_keys().items():   # eklenti parçaları: metin, boşsa None
+        facts[field] = (values.get(var) or "").strip()[:200] or None
     return facts
 
 
@@ -687,7 +705,7 @@ def query(device: dict, user: str, password: str, timeout: int = 25) -> dict:
     if not device.get("ip"):
         return {"status": "unreachable", "rc": None, "output": "Cihazın IP adresi yok."}
     target = f"{user}@{device['ip']}"
-    cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, "-o", f"ConnectTimeout={min(timeout, 8)}", target, SCRIPT]
+    cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, "-o", f"ConnectTimeout={min(timeout, 8)}", target, script()]
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
     try:
         proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=timeout)
@@ -709,15 +727,16 @@ def cached(conn, device_id: int, cutoff_ts: int) -> dict | None:
     facts = (row or {}).get("facts") or {}
     collected_at = facts.get("hw_collected_at")
     # Alanlardan biri hiç yoksa kayıt eski bir sürümle toplanmıştır: bayat sayılır, canlı toplanır.
-    if not collected_at or collected_at < cutoff_ts or any(f not in facts for f in _ALL_FIELDS):
+    fields = _all_fields()
+    if not collected_at or collected_at < cutoff_ts or any(f not in facts for f in fields):
         return None
-    return {field: facts.get(field) for field in _ALL_FIELDS}
+    return {field: facts.get(field) for field in fields}
 
 
 def store(conn, device_id: int, facts: dict, ts: int) -> None:
     """Toplanan facts'i devices.facts'e (mevcut diğer anahtarları — ör. identity_failed_at — KORUYARAK)
     yazar. Yalnız _FIELDS alanları yazılır; eski sürümden kalan, artık toplanmayan anahtar yoktur."""
-    data = {field: facts.get(field) for field in _ALL_FIELDS}
+    data = {field: facts.get(field) for field in _all_fields()}
     data["hw_collected_at"] = ts
     # Wi-Fi kartının kalıcı MAC'i Cihazlar ▸ Kablosuz MAC'e de (devices.wifi_mac, göç 043; rastgele adres yazılmaz).
     conn.execute("UPDATE devices SET facts = facts || %s::jsonb, wifi_mac = COALESCE(%s::macaddr, wifi_mac) WHERE id = %s",

@@ -87,7 +87,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
 
     /** Alt menüsü düğmelere dağıtılan üst maddeler → içindeki bilinmeyen maddenin grubu. */
     CONTAINERS: { "Komut çalıştır": "command", "Yönet": "manage", "Ekran": "watch", "Kullanıcı/oturum": "users", "Dosyalar": "files",
-      "Web filtresi": "manage", "Ses kontrolü": "manage" },
+      "Ses kontrolü": "manage" },
 
     /** Menü maddesi → grup (menüdeki etiket, cihaz sayısı eki olmadan — bkz. DeviceOps.menuButton). */
     ITEMS: {
@@ -96,7 +96,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       "Ekranı kilitle": "lock", "Ekran kilidini aç": "lock", "Klavyeyi kilitle": "lock", "Klavye kilidini aç": "lock", "Fareyi kilitle": "lock",
       "Fare kilidini aç": "lock", "Dokunmatiği kilitle": "lock", "Dokunmatik kilidini aç": "lock",
       "Ekranımı yansıt": "watch", "Ekranı başka bilgisayara aktar…": "watch", "Ekran aktarımını durdur": "watch",
-      "Görev yöneticisi": "manage", "Sohbet": "manage", "PIN anahtarları…": "manage",
+      "Görev yöneticisi": "manage", "Sohbet": "manage",
       "Bilgisayarı aç (WoL)": "power", "Bilgisayarı kapat": "power", "Bilgisayarı yeniden başlat": "power",
       "Bilgi kartı": "record", "Logları göster": "record",
       "Düzenle": "record", "Sil": "record", "Cihaz ekle…": "record",

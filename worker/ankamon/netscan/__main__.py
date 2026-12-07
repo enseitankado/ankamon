@@ -289,10 +289,10 @@ def _sweep(conn) -> None:
         log.info("cihaz IP'si cihazın güncel (log) adresiyle güncellendi: %d", moved)
     if ips:
         log.info("cihaz IP'si ağ taramasından dolduruldu: %d kayıt", ips)
-    # ETAP faz bilgisi (Cihazlar + Ağ grid'leri "Faz" sütunu; bkz. etap_phase.py).
+    # Donanım sınıfı (etap sütunu; bkz. hwclass.py — eklentilerin sağlayıcıları; sütunu sağlayıcının eklentisi çizer).
     updated = store.update_etap(conn)
     if updated:
-        log.info("ETAP faz bilgisi güncellendi: %d kayıt", updated)
+        log.info("donanım sınıfı güncellendi: %d kayıt", updated)
 
 
 def main() -> None:

@@ -35,7 +35,7 @@
  *    seçilip kopyalanabilir)
  *  - Cihaz: cihaz Cihazlar'da kayıtlıysa cihaza özel düzenlenebilir alanlar (kablosuz MAC, konum, sensör portu…;
  *    devices.manage). Alanlar ui.DeviceOps.deviceForm'dan gelir — cihaza eklenen yeni alan burada kendiliğinden görünür.
- *    Pardus ETAP'ta altında "ETAP hesapları" (hesap / PIN kodu sayıları — bkz. ui.network.EtapAccounts).
+ *    Altında eklentilerin bölümleri (ankamon.ext.Extensions.addDeviceDetailsSection).
  *  - Portlar ve paylaşımlar: açık portlar/servisler ve ağ paylaşımları (varsa)
  *  - Eklenti sekmeleri (ankamon.ext.Extensions.addAssetDetailsTab — ör. Envanter eklentisinin "Envanter" sekmesi)
  * Kaydet yalnız değişen kaydı (cihaz ve/veya cihaz) yazar.
@@ -103,7 +103,8 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         ["Son görülme", d.online ? "şimdi (çevrim içi)" : when(d.last_seen_at)],
         ["Son log", d.last_log_at ? F.dateTime(d.last_log_at * 1000) : "log gelmedi"],
         ["Keşif", discovery || "—"],
-        ["Tahta sınıfı", F.etap(d.etap) || "—"],
+        // Eklentilerin satırları (ankamon.ext.Extensions.addAssetInfoRows — ör. ETAP eklentisinin Tahta sınıfı).
+        ...ankamon.ext.Extensions.assetInfoRows(d),
         ["Cihaz kaydı", d.device_name ? `${d.device_name} (Akıllı Tahtalar'da kayıtlı)` : "yok"],
         ["Not", d.notes || "—"]
       ].map(([k, v]) => [k, String(v ?? "").replace(/<[^>]+>/g, "").trim() || "—"]);
@@ -252,10 +253,9 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         body.add(new qx.ui.basic.Label("Cihaz bilgileri").set({ font: "bold", marginTop: 6 }));
         body.add(this.__htmlTable(null, ["Alan", "Değer"], info, [170, "1*"], plain,
           { "IP adresi": device.ip, "Kablolu MAC": device.mac, "Wi-Fi MAC": device.wifi_mac || facts.wifi_mac }));
-        // ETAP hesapları (kullanıcı isteği 2026-12-04): yalnız Pardus ETAP'ta — hesap sayısı, PIN kodu tanımlı hesaplar vb.
-        if (ankamon.ui.network.EtapAccounts.isEtap(device)) {
-          body.add(ankamon.ui.network.EtapAccounts.create(device, user, plain));
-        }
+        // Eklentilerin bölümleri (ankamon.ext.Extensions.addDeviceDetailsSection — ör. ETAP eklentisinin ETAP hesapları, yalnız
+        // Pardus ETAP'ta); cihaza uygun olmayan bölüm hiç eklenmez.
+        ankamon.ext.Extensions.deviceDetailsSections(device, user, plain).forEach(section => body.add(section));
         page.add(new qx.ui.container.Scroll(body), { flex: 1 });
         tabs.add(page);
       }
@@ -360,7 +360,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
                 deviceValues.location = location; // tek fiziksel konum
               }
               // Varlık türü "Akıllı tahta" → cihaz kaydı da cihaz sayılır (eski "Bu bir akıllı tahtadır" işaretinin yerine;
-              // MAC'i ETAP öneklerine uymayan cihazın IP'si loglarından güncellensin — worker tasks/devices_from_logs).
+              // MAC'i bilinen tahta öneklerine uymayan cihazın IP'si loglarından güncellensin — worker tasks/devices_from_logs).
               if (typeBox && (typeBox.getValue() || "").trim() === "Akıllı tahta") {
                 deviceValues.smart_board = true;
               }

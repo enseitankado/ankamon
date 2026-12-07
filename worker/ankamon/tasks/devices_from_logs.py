@@ -109,13 +109,13 @@ def _device_source(conn):
     return accept
 
 
-def _ip_trusted(device: dict, ip: str, mac: str | None, from_device_net) -> bool:
+def _ip_trusted(conn, device: dict, ip: str, mac: str | None, from_device_net) -> bool:
     """Kayıtlı cihazın IP'si bu kaynaktan güncellenebilir mi (bkz. modül başı)."""
     if mac:
         own = {m for m in (device["mac"], device["wifi_mac"]) if m}
         if own:
             return mac in own
-        return device["smart_board"] or devicemac.is_device_mac(mac)
+        return device["smart_board"] or devicemac.is_device_mac(mac, conn)
     return from_device_net(ip)
 
 
@@ -130,7 +130,7 @@ def run(conn) -> None:
         mac = macs.get(ip) if ip else None
         device = devices.get((row["host"] or "").lower())
         if device:
-            trusted = not ip or _ip_trusted(device, ip, mac, from_device_net)
+            trusted = not ip or _ip_trusted(conn, device, ip, mac, from_device_net)
             if not trusted:
                 log.debug("IP güncellenmedi (MAC eşleşmiyor): %s %s (%s)", row["host"], ip, mac)
             conn.execute(
@@ -139,7 +139,7 @@ def run(conn) -> None:
                 dict(row, trusted=trusted, id=device["id"]),
             )
             continue
-        device_mac = devicemac.is_device_mac(mac)
+        device_mac = devicemac.is_device_mac(mac, conn)
         # Bilgisayar adı değişmiş kayıtlı cihaz (TiHA dinamik adı): MAC'iyle bulunur, IP'si güncellenir (ad
         # device_identity görevinde bağlanır). Kayıtta bilgisayar adı HİÇ yoksa (ağ taramasıyla ya da elle açılmış kayıt —
         # device_identity yalnız MAC'siz kayıtları okur, bunlara hiç bakmaz) logdaki ad yazılır: yoksa Cihazlar listesinde

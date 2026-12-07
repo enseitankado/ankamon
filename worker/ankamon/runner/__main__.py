@@ -30,6 +30,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import select
 import subprocess
 import threading
@@ -82,17 +83,21 @@ def _load_job_done_hooks() -> tuple[dict, dict]:
 _JOB_DONE_HOOKS, _JOB_FINISHED_HOOKS = _load_job_done_hooks()
 
 
-def _load_ext_job_types() -> tuple[dict, dict]:
+def _load_ext_job_types() -> tuple[dict, dict, dict]:
     """Eklentilerin görev türleri: ext/<ad>/worker/job_types.py içindeki JOB_TYPES = {tür: fn(conn, job, hedef) → sonuç}
     ({status, rc, output}). Hedefler sırayla çalışır; uzun işi eklenti kendi sürecine bırakmalı (ör. kuyruğa ekleme). Türün
     API tarafı Core\\JobTypes'tır (eklentinin backend/boot.php'si). Eklentinin worker/ dizini import yoluna eklenir; çekirdek
     hiçbir eklentiyi adıyla bilmez. SERVER_JOB_TYPES = {tür: fn(conn, job, say) → özet}: cihazsız, Ankamon sunucusunda çalışan
-    türler (JobTypes::add(..., ['server' => true]); say(kind, metin) işin genel satırına yazar). Döner: (JOB_TYPES, SERVER_JOB_TYPES)."""
+    türler (JobTypes::add(..., ['server' => true]); say(kind, metin) işin genel satırına yazar). JOB_RUNNERS = {tür: fn(conn,
+    job, hedefler, adlar, sonuçlar)}: bütün hedefleri eklenti birlikte yürütür (ör. kaynağı bir kez okuyup hedeflere paralel
+    yazma — runner.device_media_jobs.parallel ile; her hedefin sonucunu yazar ve sonuçlar'a koyar).
+    Döner: (JOB_TYPES, SERVER_JOB_TYPES, JOB_RUNNERS)."""
     import glob
     import importlib.util
     import sys
     types: dict = {}
     server_types: dict = {}
+    runners: dict = {}
     for path in sorted(glob.glob("/opt/ankamon/ext/*/worker/job_types.py")):
         worker_dir = os.path.dirname(path)
         if worker_dir not in sys.path:
@@ -104,12 +109,13 @@ def _load_ext_job_types() -> tuple[dict, dict]:
             spec.loader.exec_module(mod)
             types.update(getattr(mod, "JOB_TYPES", {}) or {})
             server_types.update(getattr(mod, "SERVER_JOB_TYPES", {}) or {})
+            runners.update(getattr(mod, "JOB_RUNNERS", {}) or {})
         except Exception:
             log.exception("eklenti görev türleri yüklenemedi: %s", path)
-    return types, server_types
+    return types, server_types, runners
 
 
-_EXT_JOB_TYPES, _EXT_SERVER_JOB_TYPES = _load_ext_job_types()
+_EXT_JOB_TYPES, _EXT_SERVER_JOB_TYPES, _EXT_JOB_RUNNERS = _load_ext_job_types()
 
 
 def _legacy_target(t: dict) -> dict:
@@ -197,6 +203,32 @@ def _action_def(job) -> dict:
         return json.load(f)
 
 
+def _os_match_skips(conn, job, device_ids: list[int]) -> dict[int, str]:
+    """Hazır işlemin action.json "os_match" süzgeci (büyük/küçük harf duyarsız düzenli ifade; "os_label" gösterilecek ad —
+    ör. yalnız Pardus ETAP'ta anlamlı işlemler, kullanıcı isteği 2026-12-07): işletim sistemi adı (facts.os_name) BİLİNEN ve
+    eşleşmeyen cihaz çalıştırılmaz → {cihaz: "Atlandı: …"}. Adı bilinmeyen cihaz engellenmez (betik kendisi denetler).
+    Komut çalıştır listesi de aynı süzgeçle gösterir (ui.devices.ReadyCommandCatalog)."""
+    try:
+        spec = _action_def(job)
+    except (OSError, ValueError, KeyError):
+        return {}
+    pattern = str(spec.get("os_match") or "").strip()
+    if not pattern or not device_ids:
+        return {}
+    try:
+        rx = re.compile(pattern, re.I)
+    except re.error:
+        log.warning("geçersiz os_match: %s (%s)", pattern, job["title"])
+        return {}
+    label = str(spec.get("os_label") or pattern)
+    out = {}
+    for row in conn.execute("SELECT id, facts->>'os_name' AS os FROM devices WHERE id = ANY(%s)", (device_ids,)).fetchall():
+        name = (row["os"] or "").strip()
+        if name and not rx.search(name):
+            out[row["id"]] = f"Atlandı: bu işlem yalnız {label} cihazlarda çalışır (bu cihaz: {name})."
+    return out
+
+
 def _scrub_secrets(conn, job) -> None:
     """"password" türündeki parametre değerlerini (ör. BIOS parolası) görev bitince jobs.params'tan siler:
     yalnız görev beklerken/çalışırken saklanır (API ve audit_log zaten maskeli görür — Core\\Actions::redactParams)."""
@@ -238,8 +270,14 @@ def _run_job(job) -> None:
         disabled = platforms.disabled_extensions(conn)   # kapalı eklentinin sağladığı aile betiği kullanılmaz
         skipped_results: dict[int, dict] = {}
         runnable = []
+        os_skips = _os_match_skips(conn, job, [t["device_id"] for t in targets])
+        family_skipped: set[int] = set()
         for t in targets:
             text = _platform_skip(job, families[t["device_id"]], disabled)
+            if text is not None:
+                family_skipped.add(t["device_id"])
+            else:
+                text = os_skips.get(t["device_id"])
             if text is None:
                 runnable.append(t)
                 continue
@@ -248,12 +286,15 @@ def _run_job(job) -> None:
             ev.close()
             skipped_results[t["device_id"]] = {"status": "skipped", "rc": None, "output": text}
             _write_one(conn, job, t["device_id"], skipped_results[t["device_id"]], names.get(t["device_id"], ""))
-        if skipped_results:
+        if family_skipped:
             by_family: dict[str, int] = {}
-            for bid in skipped_results:
+            for bid in family_skipped:
                 by_family[families[bid]] = by_family.get(families[bid], 0) + 1
             general.add("info", "İşletim sistemine göre atlanan: " + ", ".join(
                 f"{n} {platforms.label(f)}" for f, n in by_family.items()) + " cihaz (bu işlevin o sistemde uygulaması yok)")
+        if len(skipped_results) > len(family_skipped):
+            general.add("info", f"İşletim sistemi adına göre atlanan: {len(skipped_results) - len(family_skipped)} cihaz "
+                        "(işlem o sistem için değil)")
         targets = runnable
         general.flush()
         # Komut/hazır işlemde cihazlar grup grup çalışır: sıra gelene kadar "queued" kalır, her cihaz
@@ -488,8 +529,8 @@ def _run_job(job) -> None:
                         _write_one(conn, job, t["device_id"], result, names.get(t["device_id"], ""))
                         results[t["device_id"]] = result
         elif job["type"] == "accounts":
-            # "Oturum aç" alt menüsünün hesap listesi (bkz. executor/accounts.py): 24 saat önbellek. "refresh" (Cihaz
-            # ayrıntıları ▸ ETAP hesapları ▸ Yenile) önbelleği atlar, cihazdan yeniden okur.
+            # "Oturum aç" alt menüsünün hesap listesi (bkz. executor/accounts.py): 24 saat önbellek. "refresh" (ör. Cihaz
+            # ayrıntıları'ndaki eklenti bölümünün Yenile'si) önbelleği atlar, cihazdan yeniden okur.
             now_ts = int(time.time())
             refresh = (job["params"] or {}).get("refresh") is True
             for t in targets:
@@ -501,9 +542,9 @@ def _run_job(job) -> None:
                     if not password:
                         raise RuntimeError("SSH parolası tanımlı değil (Ayarlar → SSH erişimi).")
                     result = accounts.list_accounts(t, user, password)
-                    etap = result.pop("etap", None)
+                    extra = result.pop("extra_facts", None)
                     if result["status"] == "ok":
-                        accounts.store(conn, t["device_id"], json.loads(result["output"]), now_ts, etap)
+                        accounts.store(conn, t["device_id"], json.loads(result["output"]), now_ts, extra)
                 _write_one(conn, job, t["device_id"], result, names.get(t["device_id"], ""))
                 results[t["device_id"]] = result
         elif job["type"] in ("login", "logout", "lock", "wake", "sleep", "screen_lock", "screen_unlock"):
@@ -661,6 +702,9 @@ def _run_job(job) -> None:
                     results[t["device_id"]] = result
         elif job["type"] in device_media_jobs.TYPES:
             device_media_jobs.run(conn, job, targets, names, results)
+        elif job["type"] in _EXT_JOB_RUNNERS:
+            # Eklentinin toplu görev türü (bkz. _load_ext_job_types JOB_RUNNERS): hedefleri eklenti birlikte yürütür.
+            _EXT_JOB_RUNNERS[job["type"]](conn, job, targets, names, results)
         elif job["type"] == "openssh_win_update":
             # Cihazsız (Sistem ▸ Zamanlanmış görevler, aylık): Windows katılımının OpenSSH paketini GitHub'dan günceller.
             def say(kind, msg):

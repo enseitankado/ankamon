@@ -50,7 +50,7 @@ log = logging.getLogger(__name__)
 RETRY_SECONDS = 1800
 
 # Önce kablolu fiziksel arayüz (TiHA'nın dinamik adı da bunun MAC'inden üretilir), yoksa varsayılan rota.
-# hwfacts.SCRIPT'in eklenmesiyle donanım bilgisi de AYNI SSH turunda toplanır (ikinci bir bağlantı gerekmez).
+# hwfacts.script()'in eklenmesiyle donanım bilgisi de AYNI SSH turunda toplanır (ikinci bir bağlantı gerekmez).
 SCRIPT = r"""
 iface=""
 for d in /sys/class/net/*; do
@@ -59,7 +59,7 @@ done
 [ -n "$iface" ] || iface=$(ip -o route show default 2>/dev/null | awk '{print $5; exit}')
 echo "HOSTNAME=$(hostname)"
 echo "MAC=$(cat /sys/class/net/$iface/address 2>/dev/null)"
-""" + hwfacts.SCRIPT
+""" + hwfacts.script()
 
 _MAC_RE = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
 

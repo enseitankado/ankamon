@@ -711,7 +711,7 @@ qx.Class.define("ankamon.ui.files.BulkPanel", {
       const flags = new qx.ui.container.Composite(new qx.ui.layout.HBox(16));
       this.__deep = new qx.ui.form.CheckBox("Alt klasörlerin içindekiler de (klasör yapısı korunur)").set({ value: true });
       this.__skipJunk = new qx.ui.form.CheckBox("Kısayolları (.desktop) ve gizli dosyaları alma").set({
-        value: true, toolTipText: "ETAP masaüstündeki uygulama kısayolları ve nokta ile başlayan ayar dosyaları/klasörleri"
+        value: true, toolTipText: "Masaüstündeki uygulama kısayolları ve nokta ile başlayan ayar dosyaları/klasörleri"
       });
       flags.add(this.__deep);
       flags.add(this.__skipJunk);

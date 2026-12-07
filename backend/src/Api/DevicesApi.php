@@ -423,7 +423,7 @@ final class DevicesApi
     private static function deviceRowForPanel(array $device): array
     {
         $device['facts'] = json_decode((string) $device['facts'], true) ?: new \stdClass();
-        // ETAP faz bilgisi (bkz. migration 018, worker netscan/etap_phase.py); yoksa null.
+        // Donanım sınıfı (bkz. migration 018, worker netscan/hwclass.py — eklentinin sağlayıcısı doldurur); yoksa null.
         $device['etap'] = isset($device['etap']) ? json_decode((string) $device['etap'], true) : null;
         // Ekranlar alt barı: ağ arabirimleri ve TiHA otomatik kapatma geri sayımı (bkz. migration 026); yoksa null.
         $device['netifs'] = isset($device['netifs']) ? json_decode((string) $device['netifs'], true) : null;

@@ -31,7 +31,6 @@ declare(strict_types=1);
 namespace Ankamon\Api;
 
 use Ankamon\Core\Actions;
-use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
@@ -207,13 +206,6 @@ final class JobsApi
             'password_change' => $this->adminPasswordJob($request, true),
             // Sağ menü "Web sitesi aç" (bkz. worker executor/open_url.py).
             'open_url' => $this->openUrlJob($request),
-            // Sağ menü "Web Filtre" (bkz. worker executor/eta_kisit_webfilter.py, frontend ui/devices/EtaKisitWebFilter.js).
-            'webfilter_status' => ['devices.webfilter', 'Web Filtre durumu', [], true],
-            'webfilter_apply' => $this->webFilterJob($request),
-            // Yönet ▸ PIN anahtarları (kullanıcı isteği 2026-12-04 — worker executor/etap_pin_copy.py, frontend
-            // ui/devices/EtapPinCopy.js): bir Pardus ETAP tahtasının PIN anahtarlarını karşılaştırma ve başka tahtalara yazma.
-            'etap_pin_scan' => $this->etapPinJob($request, $user, false),
-            'etap_pin_copy' => $this->etapPinJob($request, $user, true),
             // SSH güveni (bkz. worker executor/ssh_key_jobs.py, Api\SshTrustApi): yalnız yönetici (aşağıda).
             'ssh_key_install' => ['devices.manage', 'SSH anahtarına geçir', [], true],
             'ssh_root_rotate' => ['devices.manage', 'Cihaza özel root parolası ver', [], true],
@@ -289,11 +281,11 @@ final class JobsApi
         if (in_array($type, ['password_verify', 'password_change'], true) && count($deviceIds) !== 1) {
             throw ApiError::badRequest('Yönetici parolası cihaz başına ayrı ayarlanır: tek cihaz seçin.');
         }
-        if ($type === 'etap_pin_copy') {
-            // Kaynak tahta hedef olmaz (kendine yazmak anlamsız); taramada kaynak da hedeflerdedir (özeti onun satırına yazılır).
-            $deviceIds = array_values(array_diff($deviceIds, [$params['source_device_id']]));
+        if ($needsDevices && $deviceIds) {
+            // Eklenti türünün hedef süzgeci (Core\JobTypes targets — ör. kaynak cihaz hedef olmaz).
+            $deviceIds = JobTypes::targets($type, $deviceIds, $params);
             if (!$deviceIds) {
-                throw ApiError::badRequest('Kaynak tahtadan başka en az bir hedef bilgisayar seçin.');
+                throw ApiError::badRequest('Kaynak cihazdan başka en az bir hedef bilgisayar seçin.');
             }
         }
         if ($type === 'relay_start') {
@@ -501,43 +493,6 @@ final class JobsApi
         return ['screen.web', 'Web sitesi aç: ' . mb_strimwidth($url, 0, 80, '…'), ['url' => $url], true];
     }
 
-    /** Alan adları cihaza gider: worker eta_kisit_webfilter.DOMAIN_RE ile AYNI kural. Verilmeyen liste cihazda korunur. */
-    private function webFilterJob(Request $request): array
-    {
-        $mode = (string) $request->input('mode', '');
-        $labels = ['off' => 'Kapat', 'denylist' => 'Kara liste', 'allowlist' => 'Beyaz liste'];
-        if (!isset($labels[$mode])) {
-            throw ApiError::badRequest('Geçersiz filtre modu.');
-        }
-        $params = ['mode' => $mode, 'denylist' => null, 'allowlist' => null];
-        foreach (['denylist', 'allowlist'] as $key) {
-            $list = $request->input($key);
-            if ($list === null) {
-                continue;
-            }
-            if (!is_array($list)) {
-                throw ApiError::badRequest('Geçersiz adres listesi.');
-            }
-            $clean = [];
-            foreach ($list as $domain) {
-                $domain = is_string($domain) ? strtolower(trim($domain)) : '';
-                if (!preg_match('/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/D', $domain)) {
-                    throw ApiError::badRequest('Geçersiz alan adı: ' . mb_strimwidth($domain, 0, 80, '…'));
-                }
-                $clean[$domain] = true;
-            }
-            if (count($clean) > 500) {
-                throw ApiError::badRequest('Listede en çok 500 adres olabilir.');
-            }
-            $params[$key] = array_keys($clean);
-        }
-        if ($mode !== 'off' && !$params[$mode]) {
-            throw ApiError::badRequest('Adres listesi boş.');
-        }
-        $title = 'Web Filtre: ' . $labels[$mode] . ($mode === 'off' ? '' : ' (' . count($params[$mode]) . ' adres)');
-        return ['devices.webfilter', $title, $params, true];
-    }
-
     /** Klavye/fare/dokunmatik kilidi: aygıt ve yön (bkz. worker executor/inputlock.py). */
     private function inputLockJob(Request $request): array
     {
@@ -561,56 +516,6 @@ final class JobsApi
         }
         return ['screen.relay', 'Ekranı aktar: ' . $device['name'],
             ['source_device_id' => $source, 'stream' => 'r-' . bin2hex(random_bytes(16))], true];
-    }
-
-    /**
-     * Yönet ▸ PIN anahtarları (kullanıcı isteği 2026-12-04): kaynak Pardus ETAP tahtasının /etc/otp-secrets.json anahtarları.
-     * Tarama (etap_pin_scan) anahtar adlarını ve hedeflerdeki farkları verir; kopyalama (etap_pin_copy) pencerede sorulan
-     * seçeneklerle yazar: overwrite — hedefte farklı değerli anahtar kaynaktakiyle değişir; exact — hedef kaynağın birebir aynısı
-     * olur (kaynakta olmayanlar silinir, names yok sayılır); names — yalnız bu anahtarlar (null: hepsi). Anahtar DEĞERLERİ
-     * görev parametresine girmez: worker kaynaktan kendisi okur. PIN bir giriş bilgisi olduğundan parola ayarlama yetkisiyle.
-     * Yetki, kaynak sorgulanmadan ÖNCE sorulur (match kolu spec()'in genel yetki denetiminden önce çalışır): yetkisiz kullanıcı
-     * cihazın varlığını/durumunu öğrenemez. Kaynak kimliği guard()'ın tanımadığı adla gelir: anahtarları okunacağı için Yönetme
-     * düzeyi burada denetlenir (kapsam dışı cihaz RLS ile zaten görünmez — "bulunamadı").
-     */
-    private function etapPinJob(Request $request, array $user, bool $copy): array
-    {
-        if (!Auth::can($user, 'devices.passwords')) {
-            throw ApiError::forbidden();
-        }
-        $source = (int) $request->input('source_device_id', 0);
-        $device = Db::one("SELECT id, COALESCE(NULLIF(label, ''), hostname, host(ip)) AS name, online FROM devices WHERE id = ?", [$source])
-            ?? throw ApiError::badRequest('Kaynak tahta bulunamadı.');
-        AssetGroupScope::requireDevice($source, AssetGroupScope::MANAGE);
-        if (!$device['online']) {
-            throw ApiError::badRequest('Kaynak tahta çevrimdışı.');
-        }
-        if (!$copy) {
-            return ['devices.passwords', 'PIN anahtarlarını karşılaştır: ' . $device['name'], ['source_device_id' => $source], true];
-        }
-        $exact = $request->input('exact') === true;
-        $names = $request->input('names');
-        if ($names !== null && !$exact) {
-            if (!is_array($names) || count($names) > 5000) {
-                throw ApiError::badRequest('Geçersiz anahtar listesi.');
-            }
-            $clean = [];
-            foreach ($names as $name) {
-                // worker etap_pin_copy.NAME_RE ile aynı: kullanıcı adı ya da "@" + grup adı.
-                if (!is_string($name) || !preg_match('/^@?[a-z_][a-z0-9_.-]{0,31}$/', $name)) {
-                    throw ApiError::badRequest('Geçersiz anahtar adı.');
-                }
-                $clean[$name] = true;
-            }
-            if (!$clean) {
-                throw ApiError::badRequest('Yazılacak en az bir anahtar seçin.');
-            }
-            $names = array_keys($clean);
-        } else {
-            $names = null;
-        }
-        return ['devices.passwords', 'PIN anahtarlarını kopyala: ' . $device['name'],
-            ['source_device_id' => $source, 'names' => $names, 'overwrite' => $exact || $request->input('overwrite') === true, 'exact' => $exact], true];
     }
 
     /**

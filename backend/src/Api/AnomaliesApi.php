@@ -112,7 +112,7 @@ final class AnomaliesApi
         'power_loss' => [
             'label' => 'Fişten çekme / elektrik kesintisi',
             'description' => 'Cihaz işletim sistemi kapatmadan güçsüz kaldı ve bu SMART ile TEYİT EDİLDİ: fişi ya da priz anahtarı çekildi, elektrik kesildi (güç düğmesine basılı tutarak kapatma da aynı görünür). Cihaz yeniden açılınca saptanır: önceki çalışmanın sonunda kapanış logu gelmemiş, cihazın kendi günlüğü kapanış izi olmadan bitmiş ve sistem diskinin SMART ani güç kaybı sayacı iki açılış arasında artmış. '
-                . 'ETAP\'ın "Zorla kapat" düğmesi ve otomatik kapanması da günlükte iz bırakmaz ama diski düzgün durdurur, sayaç artmaz — bunlar sayılmaz. SMART teyidi olmayan ani kapanmalar ayrı türdür (Ani kapanma — olası). Kayıt kesinti anından yeniden açılışa kadar sürer.',
+                . 'Tahtanın "Zorla kapat" düğmesi ve otomatik kapanma ayarı da günlükte iz bırakmaz ama diski düzgün durdurur, sayaç artmaz — bunlar sayılmaz. SMART teyidi olmayan ani kapanmalar ayrı türdür (Ani kapanma — olası). Kayıt kesinti anından yeniden açılışa kadar sürer.',
             'level' => 'bad',
             'scan' => true,
             'source' => 'Log + SSH verisi',
@@ -122,7 +122,7 @@ final class AnomaliesApi
         'power_loss_possible' => [
             'label' => 'Ani kapanma (olası elektrik kesintisi)',
             'description' => 'Cihaz kapanış izi bırakmadan kapandı ama SMART ile teyit edilemedi: disk ani güç kaybı sayacı sunmuyor ya da karşılaştırılacak önceki ölçüm yok. Elektrik kesintisi, fişten çekme ya da güç düğmesine basılı tutarak kapatma olabilir. '
-                . 'Cihazın ETAP otomatik kapanma ayarı (saatli ya da boşta kapanma) kapanışı açıklayabiliyorsa kayıt yazılmaz. Cihaz bir sonraki açılışında SMART ile teyit edilirse kayıt «Fişten çekme / elektrik kesintisi» türüne geçer.',
+                . 'Cihazın otomatik kapanma ayarı (saatli ya da boşta kapanma) kapanışı açıklayabiliyorsa kayıt yazılmaz. Cihaz bir sonraki açılışında SMART ile teyit edilirse kayıt «Fişten çekme / elektrik kesintisi» türüne geçer.',
             'level' => 'warn',
             'scan' => false,
             'source' => 'Log + SSH verisi',

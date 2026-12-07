@@ -178,7 +178,7 @@ final class NetworkApi
             $device['host_iface'] = $hostMacs[strtolower((string) $device['mac'])] ?? null;
         }
         unset($device);
-        // ETAP faz bilgisi (bkz. migration 018, worker netscan/etap_phase.py); yoksa null.
+        // Donanım sınıfı (bkz. migration 018, worker netscan/hwclass.py — eklentinin sağlayıcısı doldurur); yoksa null.
         $devices = array_map(static fn(array $d) => ['etap' => $d['etap'] === null ? null : json_decode((string) $d['etap'], true)] + $d, $devices);
         return ['devices' => $devices] + $state;
     }

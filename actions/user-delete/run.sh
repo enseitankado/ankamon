@@ -113,7 +113,7 @@ for U in $ADLAR; do
     else
         echo "✓ $U silindi (dosyaları korundu: $home)"
     fi
-    [ "$devir" -eq 0 ] || echo "  $U: sistem alanındaki $devir dosya/klasör silinmedi, root'a devredildi (ör. ETAP ortak wine öneki)"
+    [ "$devir" -eq 0 ] || echo "  $U: sistem alanındaki $devir dosya/klasör silinmedi, root'a devredildi (ör. ortak wine öneki)"
     silinen=$((silinen + 1))
 done
 

@@ -141,7 +141,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
           "ariza", "ariza.yonetim", "anomalies", "diagnose", "metrics", "mimari.edit"] },
       { id: "teknik", label: "Teknik servis / bakım",
         hint: "Donanım bakımı ve arıza giderme: aç/kapat, hazır işlemler, görev yöneticisi, sorun tespiti, antivirüs taraması, uzaktan ekran "
-          + "müdahalesi, ses kontrolü, cihazda parolasız oturum açma, cihaz hesapları ve parolaları (etapadmin/root hariç), ev "
+          + "müdahalesi, ses kontrolü, cihazda parolasız oturum açma, cihaz hesapları ve parolaları (yönetici hesapları hariç), ev "
           + "dizini yedek/geri al, loglar, envanter ve arıza kaydı, bina planları (Mimari). Serbest root komut, web terminal, dosya sistemi, TiHA ve "
           + "kalıcı silme yok.",
         keys: ["dashboard", "devices", "devices.manage", "power", "actions", "taskmgr", "diagnose", "antivirus", "antivirus.scan", "anomalies", "metrics",

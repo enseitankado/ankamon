@@ -26,11 +26,10 @@
 """Bir cihazın akıllı tahta olup olmadığını MAC adresinden belirleme ve IP → MAC eşlemesi (kullanıcı isteği 2026-11-09:
 cihazlar sunucunun BÜTÜN ağ bağdaştırıcılarından algılanır; cihaz olup olmadığına MAC karar verir).
 
-Cihaz MAC'i:
-  - ETAP faz veritabanında bir akıllı tahta modeline düşen önek (bkz. etap_phase — "tahta" alanı: akıllı tahta modeli mi), ya da
-  - MEB cihazlarına AYRILMIŞ bir OUI'deki MAC (ulusal ETAP envanterinin üretici özeti — etap_vendors.json "ayrik",
-    scripts/build-etap-vendors.py: Vestel 00:09:DF, Decenta / Shiyuan(MAINBRD) / Cultraview OPS blokları …; kullanıcı
-    isteği 2026-11-10). Genel PC üreticisi OUI'lerinde (GIGABYTE OPS vb.) yalnız önek bloğu karar verir.
+Cihaz MAC'i (bkz. hwclass — bilgiyi eklentilerin donanım kimliği sağlayıcıları verir):
+  - bir sağlayıcının bildiği akıllı tahta modeline düşen önek, ya da
+  - yönetilen cihazlara AYRILMIŞ bir üretici bloğundaki MAC (kullanıcı isteği 2026-11-10). Genel PC üreticisi bloklarında
+    yalnız önek bloğu karar verir.
 Bunlara uymayan bir cihaz, Cihazlar'da "Bu bir akıllı tahtadır" işaretiyle (devices.smart_board, göç 046) cihaz sayılır.
 
 IP → MAC: sunucunun ARP tablosu (/proc/net/arp — konteyner ana makinenin ağını kullanır; gerçek L2 bilgisi)
@@ -39,18 +38,11 @@ IP → MAC: sunucunun ARP tablosu (/proc/net/arp — konteyner ana makinenin ağ
 
 from __future__ import annotations
 
-from . import etap_phase
-
-_ZERO = "00:00:00:00:00:00"
+from . import hwclass
 
 
-def is_device_mac(mac: str | None) -> bool:
-    if not mac or mac == _ZERO:
-        return False
-    info = etap_phase.lookup(mac)
-    if info and info.get("tahta"):
-        return True
-    return etap_phase.dedicated_oui(mac)
+def is_device_mac(mac: str | None, conn=None) -> bool:
+    return hwclass.is_device_mac(mac, conn)
 
 
 def arp_table() -> dict[str, str]:

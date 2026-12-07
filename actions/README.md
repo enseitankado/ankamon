@@ -18,10 +18,20 @@ Yeni işlem eklemek için yeni bir dizin açmak yeterlidir; API ve worker katalo
 `hidden: true`: işlem "Komut çalıştır" listesinde görünmez (kendi sayfasından başlatılır, ör. ahenk-check →
 Bakım ▸ Ahenk); görev olarak yine çalıştırılabilir.
 
+`os_match` (büyük/küçük harf duyarsız düzenli ifade, ör. `"etap"`) + isteğe bağlı `os_label` (ör. `"Pardus ETAP"`): işlem
+yalnız işletim sistemi adı (Bilgi kartı ▸ İşletim sistemi) eşleşen cihazlar içindir — Komut çalıştır listesinde ve sabit
+komut menüsünde hedeflerden biri eşleşmedikçe görünmez; worker adı bilinen, eşleşmeyen cihazı "Atlandı" yazıp çalıştırmaz
+(adı henüz bilinmeyen cihazda betik kendisi denetler).
+
+`os_notes` (ör. `[{"os_match": "etap", "text": "Pardus ETAP'ta etapadmin de silinmez."}]`): işletim sistemine özgü ek
+açıklama — yalnız hedeflerden birinin işletim sistemi adı eşleşirse açıklamanın sonuna eklenir; başka dağıtımda
+görünmez (`description` o dağıtıma özgü ayrıntı içermemeli).
+
 Parametre türleri: `text`, `number`, `select` (`options: [{value, label}]`), `password` (gizli: maskeli
 alan; API yanıtlarına ve denetim kaydına `***` yazılır, değer görev bitince jobs.params'tan silinir).
 İsteğe bağlı `pattern` (düzenli ifade) + `pattern_error`: değer cihaza gitmeden sunucuda denetlenir.
 
-`tools` (ör. `["eta-112"]`): işlemden önce cihaza taşınacak dış araçlar — sunucuda `/data/tools/<ad>/`
-altında tutulur, günün ilk kullanımında GitHub'da yeni sürüm denetlenir, cihaza yalnız değişmişse SFTP
-ile kopyalanır (bkz. `worker/ankamon/executor/tools.py`; eta-112 cihazda `/opt/eta-112/`).
+`tools` (ör. `["ahenk-debug"]`): işlemden önce cihaza taşınacak dış araçlar (eklentinin `worker/tools.json`'u
+tanımlar) — sunucuda `/data/tools/<ad>/` altında tutulur, günün ilk kullanımında GitHub'da yeni sürüm denetlenir,
+cihaza yalnız değişmişse SFTP ile kopyalanır (bkz. `worker/ankamon/executor/tools.py`; cihazda tanımdaki
+`remote_dir` altında, ör. `/opt/<araç>/`).

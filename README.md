@@ -207,11 +207,9 @@ o an kapalı olanlar "Çevrim dışı" olarak kalır. Cihaz kimliği MAC adresid
   üretici + açık portlar + nmap cihaz sınıfı + Ankamon cihaz kaydından tahmin edilir; elle de seçilebilir.
 - Takma ad: her tarama sonunda boş takma adlar Cihazlar'daki adla ve `net_known_aliases` tablosundaki
   MAC → ad kayıtlarıyla (ör. eski envanterden aktarılmış) doldurulur; elle girilen ad ezilmez.
-- ETAP faz veritabanı (`worker/ankamon/netscan/etap_phase.py`): MAC'ten akıllı tahta modeli ve FATİH fazı.
-  `etap_prefixes.tsv` yalnız maskelenmiş önekler tutar (6–10 onaltılık hane, en dar 256 adres; tam MAC ve
-  okul bilgisi yok) → anakart modeli; `etap_models.json` model → faz/marka/işlemci ve güven düzeyi (kaynaklı /
-  veri / çıkarım — elle düzeltilebilir). Önekler ülke çapı ETAP envanterinden `scripts/build-etap-phases.py`
-  ile üretilir (envanter depoda değildir); dışarıda bırakılan %20 üzerinde kapsama %99,6, doğruluk %99,9.
+- Donanım sınıfı (`worker/ankamon/netscan/hwclass.py`): bir MAC'in / anakart modelinin bilinen bir akıllı tahta
+  modeline düşüp düşmediği. Bilgiyi eklentiler verir (`ext/<ad>/worker/hw_identity.py`; ör. ankamon-etap eklentisinin
+  FATİH tahta sınıfı veritabanı); eklenti yoksa cihazlar "Bu bir akıllı tahtadır" işaretiyle ya da elle eklenir.
 - **Ağ paylaşımları**: NetBIOS/SMB portu (139/445) açık cihazlarda, varlık/servis taramasıyla EŞ ZAMANLI
   AYRI bir kanal (`_shares_loop`) `smbclient` ile paylaşımları bulur — önce anonim (guest), reddedilirse
   kayıtlı Samba kimliğiyle (Ayarlar → Samba erişimi). Gezilemeyen `$` sonlu (IPC$, ADMIN$, C$) paylaşımlar

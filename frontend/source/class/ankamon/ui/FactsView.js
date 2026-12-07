@@ -474,9 +474,8 @@ qx.Class.define("ankamon.ui.FactsView", {
       section("Sistem");
       row("İşletim sistemi", join(f.os_name, f.arch));
       row("Çekirdek sürümü", f.kernel_version);
-      row("TiHA imajı", f.tiha_version
-        ? join("sürüm " + f.tiha_version, f.tiha_prepared_at ? "hazırlanma " + F.dateTime(Date.parse(f.tiha_prepared_at)) : null)
-        : null);
+      // Eklentilerin satırları (ankamon.ext.Extensions.addFactsRows — ör. ETAP eklentisinin TiHA imajı).
+      ankamon.ext.Extensions.factsRows("system", f).forEach(([label, value]) => row(label, value));
       row("Açık kalma süresi", f.uptime_seconds ? this.__uptime(f.uptime_seconds) : null);
       row("Ürün", f.product);
       row("Seri numarası", f.serial);

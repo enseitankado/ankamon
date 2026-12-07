@@ -73,10 +73,6 @@ qx.Class.define("ankamon.page.Devices", {
       // yazar; NetworkManager'ın taramadaki rastgele adresi değil).
       { id: "mac", label: "Kablolu MAC", hint: "Kablolu ağ kartının MAC adresi (uzaktan uyandırma bununla)", width: 140 },
       { id: "wifi_mac", label: "Kablosuz MAC", hint: "Wi-Fi kartının kalıcı (fabrika) MAC adresi", width: 140 },
-      // Tahta sınıfı (kullanıcı isteği 2026-11-13; eski adı "Faz"): verinin kaynağı FATİH projesinin ülke çapı ETAP tahta
-      // envanteri (anakart modeli → alım fazı/marka/işlemci) — sınıf bu kaynağa göre: "FATİH Faz 2 · Intel", "ETAP cihazı"…
-      // Kimlik "faz" kalır (kullanıcıların kayıtlı sütun sırası/genişliği/süzgeci korunur). Bkz. util.Format.etap.
-      { id: "faz", label: "Tahta sınıfı", hint: "FATİH projesindeki alım sınıfı (faz) ve marka/işlemci — anakart modelinden ya da MAC'ten", width: 150 },
       // İşletim sistemi ailesi + adı (göç 052; kullanıcı isteği 2026-11-12): işlevler buna göre seçilir (platforms/README.md).
       { id: "os", label: "İşletim sistemi", hint: "Cihazın işletim sistemi — sağ menü ve araç çubuğu işlevleri buna göre uygulanır (Düzenle ▸ İşletim sistemi ile değiştirilebilir)", width: 170 },
       // Anlık oturum (bkz. worker executor/session_probe.py — 30 sn'de bir SSH ile yoklanır; Oturum aç/
@@ -133,6 +129,17 @@ qx.Class.define("ankamon.page.Devices", {
       { id: "mac_vendor", label: "Marka (MAC)", hint: "Ağ kartını üreten firma — MAC adresinden bulunur; cihazın kendi markası olmayabilir", width: 170, hidden: true, choices: true },
       { id: "brand_model", label: "Marka / model", hint: "Cihazın kendi markası ve modeli (Cihaz ayrıntıları ▸ Marka / model): elle yazılan, yoksa otomatik bulunan, o da yoksa cihazın donanım bilgisi", width: 170, hidden: true }
     ];
+    // Eklentilerin sütunları (ankamon.ext.Extensions.addDeviceColumn — ör. ETAP eklentisinin Tahta sınıfı): "after" sütununun
+    // hemen sağına; hücre değeri __load'da spec.value(device) ile aynı konuma girer (bkz. __extCells).
+    this.__extColumns = ankamon.ext.Extensions.deviceColumns().filter(spec => spec && spec.column && spec.column.id &&
+      !this.__columns.some(c => c.id === spec.column.id));
+    this.__extColumns.forEach(spec => {
+      const at = this.__columns.findIndex(c => c.id === spec.after);
+      // Döngüsel başvuru kurulmaz (sütun tanımları JSON'a çevrilebilir): yalnız değer işlevi ve görünürlük bayrağı.
+      spec.column.extValue = spec.value;
+      spec.column.extBoardsOnly = !!spec.boardsOnly;
+      this.__columns.splice(at < 0 ? this.__columns.length : at + 1, 0, spec.column);
+    });
     // storageKey: sütun genişliği + görünürlüğü localStorage'da kalıcı olur, sütun görünürlüğü
     // menüsü açılır (bkz. Base.js _createTable).
     this.__table = this._createTable(this.__columns, { checkable: true, storageKey: "devices.columns" });
@@ -673,7 +680,7 @@ qx.Class.define("ankamon.page.Devices", {
             ankamon.page.Devices.statusText(device),
             ankamon.page.Devices.manageableText(device),
             device.label || device.hostname || device.ip,
-            device.hostname, device.ip, device.mac, device.wifi_mac || "", F.etap(device.etap, device.facts.cpu_model), device.passive ? device.os_name || "" : ankamon.ui.devices.Platforms.label(ankamon.ui.devices.Platforms.familyOf(device)) + (device.os_name ? " — " + device.os_name : ""),
+            device.hostname, device.ip, device.mac, device.wifi_mac || "", device.passive ? device.os_name || "" : ankamon.ui.devices.Platforms.label(ankamon.ui.devices.Platforms.familyOf(device)) + (device.os_name ? " — " + device.os_name : ""),
             ankamon.page.Devices.sessionText(device),
             ankamon.page.Devices.wifiText(device),
             ankamon.page.Devices.cableText(device),
@@ -695,6 +702,7 @@ qx.Class.define("ankamon.page.Devices", {
           ]
         };
       });
+      this.__rows.forEach(row => this.__extCells(row));
       this.__syncClassColumn(group, devices.devices);
       this.__apply();
       this.__actionBar.refresh();
@@ -713,8 +721,29 @@ qx.Class.define("ankamon.page.Devices", {
     },
 
     /**
-     * Varlık grubunda "Tahta sınıfı" sütunu grupta en az bir akıllı tahta varsa görünür, yoksa gizlidir (kullanıcı isteği
-     * 2026-12-01). Yalnız grup ya da durum değişince uygulanır: kullanıcı o sırada sütun menüsünden değiştirebilir.
+     * Eklenti sütunlarının hücreleri (bkz. constructor __extColumns): satırın çekirdek hücreleri arasına, sütunun __columns'taki
+     * konumuna girer (soldan sağa — önceki eklentilerin hücreleri sonrakilerin konumunu zaten kaydırmıştır). Hata veren eklenti
+     * hücresi boş kalır.
+     */
+    __extCells(row) {
+      this.__columns.forEach((column, index) => {
+        if (typeof column.extValue !== "function") {
+          return;
+        }
+        let value = "";
+        try {
+          value = column.extValue(row.device) ?? "";
+        } catch (e) {
+          qx.log.Logger.error(this, `Eklenti sütunu (${column.id}) değeri alınamadı: ${e}`);
+        }
+        row.cells.splice(2 + index, 0, value);
+      });
+    },
+
+    /**
+     * Varlık grubunda yalnız akıllı tahtalara ait eklenti sütunları (addDeviceColumn boardsOnly — ör. Tahta sınıfı) grupta en az
+     * bir akıllı tahta varsa görünür, yoksa gizlidir (kullanıcı isteği 2026-12-01). Yalnız grup ya da durum değişince uygulanır:
+     * kullanıcı o sırada sütun menüsünden değiştirebilir.
      */
     __syncClassColumn(group, devices) {
       const state = group ? `${group}:${devices.some(b => b.asset_is_board)}` : "";
@@ -725,13 +754,18 @@ qx.Class.define("ankamon.page.Devices", {
       if (group) {
         this.__table.setUserData("visibilityAuto", true);
         try {
-          this.__table.getTableColumnModel().setColumnVisible(2 + this.__columns.findIndex(c => c.id === "faz"), state.endsWith("true"));
+          this.__columns.forEach((column, index) => {
+            if (column.extBoardsOnly) {
+              this.__table.getTableColumnModel().setColumnVisible(2 + index, state.endsWith("true"));
+            }
+          });
         } finally {
           this.__table.setUserData("visibilityAuto", null);
         }
       }
     },
     __classColumnState: "",
+    __extColumns: null,
 
     /**
      * Alt not: grid'de O AN görünen (sütun süzgeçlerine uyan) satırların sayıları + boş liste / pasif varlık açıklaması.

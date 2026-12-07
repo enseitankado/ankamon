@@ -72,6 +72,10 @@ qx.Class.define("ankamon.ext.Extensions", {
     __pageTabs: {},         // eklentilerin çekirdek sayfalarına eklediği sekmeler: {sayfa id: [spec]} (bkz. addPageTab)
     __wifiTrustedActions: [], // eklentilerin Wi-Fi Monitör güvenilir listesi düğmeleri (bkz. addWifiTrustedAction)
     __assetDetailsTabs: [], // eklentilerin Cihaz ayrıntıları sekmeleri (bkz. addAssetDetailsTab)
+    __deviceColumns: [],    // eklentilerin Cihazlar grid sütunları (bkz. addDeviceColumn)
+    __assetInfoRows: [],    // eklentilerin Cihaz ayrıntıları ▸ Genel satırları (bkz. addAssetInfoRows)
+    __deviceSections: [],   // eklentilerin Cihaz ayrıntıları ▸ Cihaz bilgileri bölümleri (bkz. addDeviceDetailsSection)
+    __factsRows: [],        // eklentilerin Bilgi kartı satırları (bkz. addFactsRows)
     __deviceMenus: [],       // eklentilerin Cihazlar sağ menüsü maddeleri (bkz. addDeviceMenu)
     __diskUsageTabs: [],    // eklentilerin Disk kullanımı sekme tanımı üreticileri (bkz. addDiskUsageTab)
     __settingsTabs: {},     // {eklenti-adı: [{key, label, create}]} Sistem ▸ Eklentiler ek sekmeleri (bkz. addSettingsTab)
@@ -240,6 +244,83 @@ qx.Class.define("ankamon.ext.Extensions", {
     /** @return {Array} eklentilerin Cihaz ayrıntıları sekmeleri (bkz. addAssetDetailsTab). */
     assetDetailsTabs() {
       return this.__assetDetailsTabs;
+    },
+
+    /**
+     * Cihazlar grid'ine (page.Devices — Akıllı Tahtalar, varlık grupları) sütun ekler (kullanıcı isteği 2026-12-07: ETAP'a özgü
+     * Tahta sınıfı sütunu ETAP eklentisine taşındı): {column: {id, label, hint?, width?, hidden?, choices?, cellHint?},
+     * after?: çekirdek sütun kimliği (sütun onun hemen sağına; yoksa sona), value(device) → hücre metni, boardsOnly?: true →
+     * varlık grubunda yalnız grupta akıllı tahta varsa görünür}. column.id çekirdek sütunlarla çakışmamalı; kullanıcının kayıtlı
+     * sütun sırası/genişliği/süzgeci bu kimlikle tutulur. Sayfa açılırken okunur: init() içinde yalnız eklenti etkinse çağrılmalı.
+     */
+    addDeviceColumn(spec) {
+      this.__deviceColumns.push(spec);
+    },
+
+    /** @return {Array} eklentilerin Cihazlar sütunları (bkz. addDeviceColumn). */
+    deviceColumns() {
+      return this.__deviceColumns;
+    },
+
+    /**
+     * Cihaz ayrıntıları ▸ Genel tablosuna satır ekler: {rows(asset) → [[ad, değer], …]} (asset: ağ envanteri satırı). Satırlar
+     * "Cihaz kaydı" satırından önce durur; boş değer "—" yazılır. Hata veren eklenti atlanır.
+     */
+    addAssetInfoRows(spec) {
+      this.__assetInfoRows.push(spec);
+    },
+
+    /** @return {Array} [[ad, değer], …] — eklentilerin bu varlık için Genel satırları (bkz. addAssetInfoRows). */
+    assetInfoRows(asset) {
+      return this.__assetInfoRows.flatMap(spec => {
+        try {
+          return spec.rows(asset) || [];
+        } catch (e) {
+          qx.log.Logger.error(this, `Eklenti Genel satırları kurulamadı: ${e}`);
+          return [];
+        }
+      });
+    },
+
+    /**
+     * Cihaz ayrıntıları ▸ Cihaz bilgileri sekmesinin altına bölüm ekler (ör. ETAP hesapları — yalnız Pardus ETAP'ta):
+     * {create(device, user, plain) → qx widget | null}. plain: panoya kopyalanacak düz metin satırları dizisi (bölüm kendi
+     * satırlarını ekleyebilir). null dönen bölüm eklenmez — bölüm cihaza uygun değilse (ör. başka işletim sistemi) null döner.
+     */
+    addDeviceDetailsSection(spec) {
+      this.__deviceSections.push(spec);
+    },
+
+    /** @return {Array} eklentilerin bu cihaz için kurduğu bölümler (bkz. addDeviceDetailsSection). */
+    deviceDetailsSections(device, user, plain) {
+      return this.__deviceSections.map(spec => {
+        try {
+          return spec.create(device, user, plain) || null;
+        } catch (e) {
+          qx.log.Logger.error(this, `Eklenti Cihaz bilgileri bölümü kurulamadı: ${e}`);
+          return null;
+        }
+      }).filter(Boolean);
+    },
+
+    /**
+     * Bilgi kartına (ui.FactsView) satır ekler: {section: "system", rows(facts) → [[ad, değer], …]} — "system": Sistem
+     * bölümünde Çekirdek sürümü satırının ardından. Boş değerli satır yazılmaz (değer düz metin; HTML kaçırılır).
+     */
+    addFactsRows(spec) {
+      this.__factsRows.push(spec);
+    },
+
+    /** @return {Array} [[ad, değer], …] — eklentilerin bu bölüm için Bilgi kartı satırları (bkz. addFactsRows). */
+    factsRows(section, facts) {
+      return this.__factsRows.filter(spec => (spec.section || "system") === section).flatMap(spec => {
+        try {
+          return spec.rows(facts || {}) || [];
+        } catch (e) {
+          qx.log.Logger.error(this, `Eklenti Bilgi kartı satırları kurulamadı: ${e}`);
+          return [];
+        }
+      });
     },
 
     /** @return {Array} eklentilerin güvenilir listesi düğmeleri (bkz. addWifiTrustedAction). */

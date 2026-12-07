@@ -116,7 +116,7 @@ qx.Class.define("ankamon.ui.devices.AdminPasswordPanel", {
       group.add(row);
       this.add(group);
 
-      const sec = { name, state, current, currentLabel, verify, verifyNote, first, second, note, apply, differs: null, verified: false, busy: false };
+      const sec = { name, group, state, current, currentLabel, verify, verifyNote, first, second, note, apply, differs: null, verified: false, busy: false };
       const red = t => `<span style="color:#c42b1c">${qx.bom.String.escape(t)}</span>`;
       const green = t => `<span style="color:#2fa84a">${qx.bom.String.escape(t)}</span>`;
       sec.red = red;
@@ -163,6 +163,9 @@ qx.Class.define("ankamon.ui.devices.AdminPasswordPanel", {
     async __loadStatus() {
       const seq = ++this.__seq;
       const device = this.__device();
+      // etapadmin Pardus ETAP'ın yönetici hesabıdır: başka işletim sistemindeki bilgisayar seçiliyken bölümü görünmez.
+      const etap = ankamon.ui.DeviceOps.isEtap(device);
+      this.__sections.forEach(sec => sec.group.setVisibility(sec.name !== "etapadmin" || etap ? "visible" : "excluded"));
       this.__sections.forEach(sec => {
         sec.differs = null;
         sec.verified = false;

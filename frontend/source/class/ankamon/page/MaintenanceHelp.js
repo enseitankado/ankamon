@@ -115,7 +115,7 @@ açıkken 30 saniyede bir kendiliğinden tazelenir; ayrıca <i>Yenile</i> düğm
   <tr><td>${path("watch")}<br>${path("watchOther")}</td>
     <td><b>Sürekli izleme.</b> Ankamon cihaza <b>bağlanmaz</b>: cihazın gönderdiği loglardan, cihazın 9100 portundan
     okuduğu ölçümlerden ya da daha önce toplanmış bilgiden çıkarır. Logdan beslenmeyen kurallarda (ör. sensör ölçümü,
-    ETAP sunucusu kaydı) Yol <i>İzleme</i> yazar.</td>
+    eklentilerin topladığı kayıtlar) Yol <i>İzleme</i> yazar.</td>
     <td>Sürekli; kurala göre dakikada bir ya da birkaç dakikada bir (her kuralın sıklığı Denetim türleri'nde).</td>
     <td>Başlangıcı ve bitişi olan kayıt: ne zaman başladı, sürüyor mu, ne zaman bitti.</td></tr>
   <tr><td>${path("ssh")}</td>

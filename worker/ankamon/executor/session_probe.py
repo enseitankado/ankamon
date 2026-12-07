@@ -40,7 +40,8 @@ import json
 import os
 import subprocess
 
-from . import autoshutdown, inputlock, netif, screenlock, soundstate
+from .. import ext
+from . import inputlock, netif, screenlock, soundstate
 
 # Son satır: etkin VT'deki X'in monitör güç durumu ("M On|Off|Standby|Suspend" — bkz. 025_device_display_state.sql;
 # X seçimi screen/remote.py ile aynı).
@@ -55,11 +56,29 @@ set -- $(ps -eo args= | awk -v vt="vt${vt#tty}" '
     for (i = 2; i <= NF; i++) { if ($i ~ /^:[0-9]+$/) d = $i; if ($i == "-auth") a = $(i + 1); if ($i == vt) m = 1 }
     if (m && d != "") { print d, a; exit } }')
 [ -n "$1" ] && echo "M $(DISPLAY="$1" XAUTHORITY="$2" xset q 2>/dev/null | awk '/Monitor is/ { print $3 }')"
-""" + netif.SCRIPT + autoshutdown.SCRIPT + screenlock.SCRIPT + inputlock.SCRIPT + soundstate.LIMIT_SCRIPT
-# Aynı SSH turunda: ağ arabirimleri (NI/ND/NM/NW/NR satırları, bkz. executor/netif.py), TiHA otomatik
-# kapatma geri sayımı (SD satırı, bkz. executor/autoshutdown.py) — Ekranlar önizlemesinin alt barı için —
-# Ankamon ekran kilidi (L satırı, bkz. executor/screenlock.py) ve ses SINIRI (AL satırı, bkz. executor/soundstate.py — ses
-# düzeyi burada okunmaz: kullanıcı isteği 2026-11-26, yalnız istenince).
+""" + netif.SCRIPT + screenlock.SCRIPT + inputlock.SCRIPT + soundstate.LIMIT_SCRIPT
+# Aynı SSH turunda: ağ arabirimleri (NI/ND/NM/NW/NR satırları, bkz. executor/netif.py), Ankamon ekran kilidi (L satırı,
+# bkz. executor/screenlock.py), ses SINIRI (AL satırı, bkz. executor/soundstate.py — ses düzeyi burada okunmaz: kullanıcı
+# isteği 2026-11-26, yalnız istenince) ve eklentilerin parçaları (ext.session_parts — ör. dağıtımın otomatik kapatma
+# geri sayımı; Ekranlar önizlemesinin alt barı için).
+
+
+def _script() -> str:
+    return _SCRIPT + "".join(p["script"] for p in ext.session_parts())
+
+
+def _shutdown(output: str) -> dict | None:
+    """Eklenti parçalarının ilk otomatik kapanma geri sayımı (yoksa None)."""
+    for part in ext.session_parts():
+        fn = part.get("shutdown")
+        if callable(fn):
+            try:
+                value = fn(output)
+            except Exception:  # noqa: BLE001 — eklenti hatası yoklamayı düşürmesin
+                value = None
+            if value:
+                return value
+    return None
 
 _SSH_OPTS = [
     "-T",
@@ -105,7 +124,7 @@ def probe(device: dict, user: str, password: str, timeout: int = 8) -> dict:
     if not device.get("ip"):
         return {"ok": False, "user": None, "locked": False, "error": "IP yok"}
     cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, "-o", f"ConnectTimeout={min(timeout, 6)}",
-           f"{user}@{device['ip']}", _SCRIPT]
+           f"{user}@{device['ip']}", _script()]
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
     try:
         proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=timeout)
@@ -116,7 +135,7 @@ def probe(device: dict, user: str, password: str, timeout: int = 8) -> dict:
     out = proc.stdout.decode("utf-8", "replace")
     name, locked = parse(out)
     return {"ok": True, "user": name, "locked": locked, "display": display_state(out),
-            "netifs": netif.parse(out), "shutdown": autoshutdown.parse(out),
+            "netifs": netif.parse(out), "shutdown": _shutdown(out),
             "screen_locked": "L 1" in out.splitlines(), "input_locks": inputlock.parse(out),
             "sound": soundstate.parse(out), "error": ""}
 

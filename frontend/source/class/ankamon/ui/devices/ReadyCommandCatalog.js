@@ -61,7 +61,7 @@ qx.Class.define("ankamon.ui.devices.ReadyCommandCatalog", {
       const present = P.counts(devices).map(([f]) => f);
       const out = new Map();
       const add = (category, title, model) => {
-        if (!present.some(f => this.platforms(model).includes(f))) {
+        if (!present.some(f => this.platforms(model).includes(f)) || !this.osFits(model, devices)) {
           return;
         }
         if (!out.has(category)) {
@@ -79,16 +79,43 @@ qx.Class.define("ankamon.ui.devices.ReadyCommandCatalog", {
       return (model.extEntry || model).platforms || ["linux"];
     },
 
-    /** Komutun açıklaması (arama ve ipucu). */
-    description(model) {
-      return (model.extEntry ? model.extEntry.hint : model.description) || "";
+    /**
+     * Komutun işletim sistemi ADI süzgeci (action.json "os_match": büyük/küçük harf duyarsız düzenli ifade — ör. yalnız
+     * Pardus ETAP'ta anlamlı işlemler, kullanıcı isteği 2026-12-07): hedeflerden en az birinin os_name'i eşleşmiyorsa komut
+     * listede/menüde görünmez. Süzgeci olmayan komut her zaman uyar. Worker da adı bilinen, eşleşmeyen cihazı atlar.
+     * @param model {Map} hazır işlem ya da sabit kaydı (os_match taşıyabilir)
+     */
+    osFits(model, devices) {
+      const pattern = (model.extEntry || model).os_match;
+      if (!pattern) {
+        return true;
+      }
+      let rx;
+      try {
+        rx = new RegExp(pattern, "i");
+      } catch (e) {
+        return true;
+      }
+      return (devices || []).some(d => rx.test(d.os_name || ""));
+    },
+
+    /**
+     * Komutun açıklaması (arama, ipucu, çalıştırma penceresi). action.json "os_notes": [{os_match, text}] — işletim sistemine
+     * özgü ek not (ör. Pardus ETAP'ta etapadmin'e dokunulmadığı): yalnız hedeflerden birinin os_name'i eşleşirse açıklamanın
+     * sonuna eklenir (kullanıcı isteği 2026-12-07: başka dağıtımda ETAP ayrıntısı görünmesin). devices verilmezse yalnız temel.
+     */
+    description(model, devices = null) {
+      const base = (model.extEntry ? model.extEntry.hint : model.description) || "";
+      const notes = model.extEntry || !devices ? [] : (model.os_notes || [])
+        .filter(n => n && n.text && this.osFits({ os_match: n.os_match }, devices)).map(n => n.text);
+      return [base, ...notes].filter(Boolean).join(" ");
     },
 
     /** Komut menüsüne sabitleme kaydı (ui.devices.ReadyCommandPins). */
     pinEntry(model) {
       return model.extEntry
         ? { key: model.extEntry.key, label: model.extEntry.label, platforms: model.extEntry.platforms || null }
-        : { key: "action:" + model.id, label: model.title, platforms: model.platforms || null };
+        : { key: "action:" + model.id, label: model.title, platforms: model.platforms || null, os_match: model.os_match || null };
     },
 
     /** Liste satırının metni: sabitse başında ★, sağda işletim sistemi harfleri (L/W/M — anlamı ipucunda). */

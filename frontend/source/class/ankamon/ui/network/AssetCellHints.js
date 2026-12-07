@@ -108,10 +108,6 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
       brand_model: "Cihazın kendi markası ve modeli — Cihaz ayrıntıları penceresindeki Marka / model. Elle yazıldıysa o; yoksa " +
         "Ankamon'un bulduğu değer (tahta modeli, cihazın tarama sırasında kendini tanıtması); o da yoksa cihazın donanım bilgisinden " +
         "okunan üretici ve ürün adı.",
-      faz: "Tahtanın sınıfı: MEB'in FATİH projesinde hangi alım aşamasında (faz) alındığı ve markası (Faz 2'de işlemci " +
-        "üreticisi Intel/AMD — bakım ve sürücüleri ayrıdır). Ankamon bunu anakart modelinden, o okunamadıysa MAC adresinin " +
-        "ilk kısmından, ülke çapındaki ETAP tahta envanterine bakarak bulur. '(tahmin)': eşleme kesin değil. " +
-        "'ETAP cihazı': ETAP kurulu ama akıllı tahta olduğu bilinmeyen cihaz (ör. laboratuvar bilgisayarı).",
       session: "Cihazda şu an kim oturum açmış. Ankamon 30 saniyede bir SSH ile cihaza sorar. '(kilitli)': ekran kilitli; " +
         "'Oturum kapalı': giriş ekranında bekliyor.",
       wifi: "Cihazın Wi-Fi kartı açık mı, bir ağa bağlı mı. Donanım bilgisi toplanırken SSH ile cihaza sorulur.",

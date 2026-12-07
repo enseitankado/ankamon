@@ -13,6 +13,19 @@ görevi değeri şöyle okur:
 Cihaz kimliği satırları (device_identity_rows): ext/<ad>/worker/device_identity.py içinde
 ROWS(conn, device_ids) → {device_id: [[ad, değer], …]} tanımlayan eklenti, cihazın kilit ekranındaki kimlik
 bilgisine satır ekler (ör. envanter numarası). Çekirdek hiçbir eklentiyi adıyla bilmez.
+
+Cihaz yoklamalarına eklenti parçaları (ext/<ad>/worker/device_probes.py — hepsi isteğe bağlı):
+  - ACCOUNT_PROBES = [{"marker", "shell", "fact", "parse"}]: hesap listesi betiğine (executor/accounts.py) eklenen kabuk
+    parçası; çıktıda "marker" ile başlayan satırı parse(metin, USERNAME_RE) → (özet, {hesap adı: {alan: değer}}) | None
+    çözer; özet devices.facts.<fact>'e yazılır, bayraklar hesap listesinin öğelerine eklenir.
+  - SESSION_PARTS = [{"script", "shutdown"}]: oturum yoklamasına (executor/session_probe.py) eklenen kabuk parçası;
+    shutdown(çıktı) → otomatik kapanma geri sayımı ({"phase", "kind", "countdown", "dialog_at", "off_at"}) | None —
+    Ekranlar önizlemesinin alt barı ve devices.autoshutdown.
+  - FACT_PARTS = [{"script", "keys"}]: donanım bilgisi betiğine (executor/hwfacts.py) eklenen kabuk parçası; "KEY=değer"
+    satırları keys = {KEY: facts anahtarı} ile devices.facts'e yazılır.
+Donanım kimliği (ext/<ad>/worker/hw_identity.py — lookup(mac), dedicated_oui(mac), resolve(mac, anakart)): MAC'in /
+anakart modelinin bilinen bir cihaz sınıfına (ör. akıllı tahta modeli) düşüp düşmediği — ağ keşfi bununla karar verir
+(bkz. netscan/hwclass.py). Eklenti devre dışıysa (ext.<ad>.enabled false) kimlik sağlayıcısı sorulmaz.
 """
 
 from __future__ import annotations
@@ -21,8 +34,82 @@ import glob
 import importlib.util
 import logging
 import os
+import time
 
 log = logging.getLogger(__name__)
+
+# dosya adı → [(eklenti adı, modül)] (bir kez yüklenir; hatalı eklenti atlanır).
+_modules: dict[str, list] = {}
+# eklenti adı → (etkin mi, okunma anı): her yoklamada ayarlar tablosuna gidilmesin.
+_active_cache: dict[str, tuple[bool, float]] = {}
+_ACTIVE_TTL = 60.0
+
+
+def modules(filename: str) -> list[tuple[str, object]]:
+    """ext/*/worker/<filename> modülleri: [(eklenti adı, modül)] — ada göre sıralı, bir kez yüklenir. Eklentinin worker/
+    dizini import yoluna eklenir (kendi paketini taşıyabilsin)."""
+    import sys
+
+    if filename not in _modules:
+        loaded = []
+        for path in sorted(glob.glob(os.path.join(EXT_DIR, "*", "worker", filename))):
+            name = os.path.basename(os.path.dirname(os.path.dirname(path)))
+            worker_dir = os.path.dirname(path)
+            if worker_dir not in sys.path:
+                sys.path.insert(0, worker_dir)
+            try:
+                spec = importlib.util.spec_from_file_location(f"ext_{os.path.splitext(filename)[0]}_{name}", path)
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                loaded.append((name, mod))
+            except Exception:
+                log.exception("eklenti modülü yüklenemedi: %s", path)
+        _modules[filename] = loaded
+    return _modules[filename]
+
+
+def active(conn, name: str) -> bool:
+    """Eklenti etkin mi (ext.<ad>.enabled; yoksa etkin) — 60 sn önbellekli. conn yoksa etkin sayılır."""
+    hit = _active_cache.get(name)
+    if hit and time.monotonic() - hit[1] < _ACTIVE_TTL:
+        return hit[0]
+    if conn is None:
+        return True
+    try:
+        value = setting(conn, name, "enabled", True) is not False
+    except Exception:  # noqa: BLE001 — ayar okunamazsa önceki değer, o da yoksa etkin
+        return hit[0] if hit else True
+    _active_cache[name] = (value, time.monotonic())
+    return value
+
+
+def _probe_parts(attr: str) -> list[dict]:
+    out = []
+    for name, mod in modules("device_probes.py"):
+        for part in getattr(mod, attr, None) or []:
+            if isinstance(part, dict):
+                out.append(dict(part, ext=name))
+    return out
+
+
+def account_probes() -> list[dict]:
+    """Hesap listesi betiğine eklenti parçaları (bkz. modül notu ACCOUNT_PROBES)."""
+    return [p for p in _probe_parts("ACCOUNT_PROBES") if p.get("marker") and p.get("fact") and callable(p.get("parse"))]
+
+
+def session_parts() -> list[dict]:
+    """Oturum yoklamasına eklenti parçaları (bkz. modül notu SESSION_PARTS)."""
+    return [p for p in _probe_parts("SESSION_PARTS") if isinstance(p.get("script"), str)]
+
+
+def fact_parts() -> list[dict]:
+    """Donanım bilgisi betiğine eklenti parçaları (bkz. modül notu FACT_PARTS)."""
+    return [p for p in _probe_parts("FACT_PARTS") if isinstance(p.get("script"), str) and isinstance(p.get("keys"), dict)]
+
+
+def hw_identities(conn=None) -> list:
+    """Etkin eklentilerin donanım kimliği modülleri (hw_identity.py) — bkz. netscan/hwclass.py."""
+    return [mod for name, mod in modules("hw_identity.py") if active(conn, name)]
 
 # Eklentilerin kurulu olduğu dizin (backend Core\Extensions::dir ile aynı).
 EXT_DIR = os.environ.get("EXT_DIR", "/opt/ankamon/ext")
