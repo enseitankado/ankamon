@@ -113,6 +113,11 @@ def install_key(device: dict, user: str, password: str) -> dict:
     return {"status": "ok", "rc": 0, "output": "Anahtar kuruldu ve sınandı; cihaza artık yalnız anahtarla bağlanılır."}
 
 
+
+def test_key(device: dict, user: str) -> dict:
+    """Ankamon'un anahtarıyla giriş sınaması: parola gönderilmez (bkz. tasks/ssh_trust_upkeep._key_check)."""
+    return _run(device, user, "", "true", extra={"ANKAMON_SSH_FORCE_KEY": "1", "ANKAMON_SSH_GENERAL_USER": "1"}, timeout=15)
+
 def login_of(conn, device_id: int) -> dict:
     user = ssh_trust.login_user(conn, device_id)
     return {"login_user": user, "login_password": ssh_trust.root_password(conn, device_id) if user else None}

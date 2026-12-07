@@ -45,13 +45,13 @@ use Ankamon\Core\Settings;
  *  - settings: Sistem ▸ Ayarlar'ın sekmesini açar {tab}
  *  - ready: hazır işlemi devices için Komut çalıştır penceresinde seçili açar {id}
  *  - enroll: Ankamon'a katılım komutu penceresi (ui.devices.EnrollDialog)
- *  - sshtrust: SSH güveni penceresi (ui.devices.SshTrustWindow)
+ *  - sshtrust: SSH güveni penceresi (ui.devices.SshTrustWindow); devices verilirse o cihazlar seçili açılır
  *  - page: sayfa açar {page, tab?, newRule?: {name, kinds} — Bildirimler'de hazır doldurulmuş kural penceresi}
  * Yetki: önerinin işlemi kullanıcının yetkisinde değilse öneri gösterilmez (ör. Cihaz erişimi yalnız yönetici).
  */
 final class RecommendationsApi
 {
-    private const RULES = ['accessPassword', 'sshApproval', 'sshRecovery', 'unmanagedComputers', 'noSensorData', 'wakeOnLanOff', 'newNetDeviceRule'];
+    private const RULES = ['accessPassword', 'sshApproval', 'sshKeyRejected', 'sshRecovery', 'unmanagedComputers', 'noSensorData', 'wakeOnLanOff', 'newNetDeviceRule'];
     /** Yönetilebilir: SSH ile oturum açılabiliyor ve yoklama taze (DevicesApi "manageable" ile aynı). */
     private const MANAGEABLE = "b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes'";
 
@@ -106,6 +106,49 @@ final class RecommendationsApi
             'text' => 'Ankamon tanımadığı cihaza bağlanmaz. Kimliği değişen cihazın imajı yenilenmiş olabilir ya da yerine başka bir ' .
                 'cihaz geçmiştir; emin değilseniz onaylamayın.',
             'count' => $new + $changed,
+            'action' => ['type' => 'sshtrust', 'label' => 'SSH güvenini aç…'],
+        ];
+    }
+
+    /**
+     * Cihaz Ankamon'un SSH anahtarını reddediyor (kullanıcı isteği 2026-12-07, vaka etap-8ac2b4). Tahtaya imaj yüklenince
+     * imajdaki authorized_keys gelir ve anahtar silinir. SSH kimliği imajla birçok tahtada ortak olduğundan «kimlik değişti»
+     * uyarısı çıkmaz, cihaz da kendiliğinden düzelmez. Ret anahtarla yapılan sınamayla kesinleşir: worker
+     * tasks/ssh_trust_upkeep._key_check key_error'a "Anahtar reddediliyor" notunu yazar. Bu önek orada da tanımlı
+     * (KEY_REJECTED); metni iki yerde birlikte değiştir. Çaresi yalnız Linux'ta kendiliğinden işler: «Parolaya izin ver»
+     * denir, _upgrade anahtarı ortak parolayla yeniden kurar. Windows'ta yeniden katılım gerekir, bu öneri onu kapsamaz.
+     */
+    private function sshKeyRejected(array $user): ?array
+    {
+        if (!$user['is_admin']) {
+            return null;
+        }
+        $rows = Db::all(
+            "SELECT b.id, COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip)) AS label, b.hostname, host(b.ip) AS ip,
+                    device_os_family(b.id) AS os_family
+               FROM devices b JOIN device_ssh_trust t ON t.device_id = b.id
+              WHERE t.auth = 'key' AND t.key_error LIKE 'Anahtar reddediliyor%' AND cardinality(t.pending_host_keys) = 0
+                AND b.online AND b.ssh_ok AND NOT COALESCE(b.session_checked_at > now() - interval '3 minutes', false)
+                AND COALESCE(device_os_family(b.id), 'linux') = 'linux'
+              ORDER BY 2"
+        );
+        if (!$rows) {
+            return null;
+        }
+        $n = count($rows);
+        return [
+            'level' => 'warn',
+            'title' => $n === 1 ? 'Bir cihaz Ankamon\'un SSH anahtarını kabul etmiyor' : "$n cihaz Ankamon'un SSH anahtarını kabul etmiyor",
+            'text' => ($n === 1
+                    ? 'Cihaz açık ve SSH kimliği değişmemiş, ama Ankamon\'un anahtarıyla girişe izin vermiyor; bu yüzden yönetilemiyor. '
+                    : 'Cihazlar açık ve SSH kimlikleri değişmemiş, ama Ankamon\'un anahtarıyla girişe izin vermiyorlar; bu yüzden '
+                      . 'yönetilemiyorlar. ')
+                . 'Genellikle cihaza imaj yüklendiği için olur: imaj Ankamon\'un anahtarını siler. SSH güveni '
+                . 'penceresinde «Parolaya izin ver» derseniz Ankamon cihaza ortak parolayla bir kez girer, anahtarını yeniden '
+                . 'kurar ve yeniden anahtarla bağlanır. Cihazı yeniden kurmadıysanız önce kimin değiştirdiğini öğrenin.',
+            'count' => $n,
+            'devices' => array_map(fn($r) => ['id' => (int) $r['id'], 'label' => $r['label'], 'hostname' => $r['hostname'],
+                'ip' => $r['ip'], 'online' => true, 'os_family' => $r['os_family']], $rows),
             'action' => ['type' => 'sshtrust', 'label' => 'SSH güvenini aç…'],
         ];
     }

@@ -327,7 +327,8 @@ qx.Class.define("ankamon.page.Devices", {
         "onaysız": "Yönetici bu cihazı henüz onaylamadı; Ankamon bağlanmıyor. Ayarlar ▸ Cihaz erişimi ▸ SSH güveni'nden onaylanır. " + own,
         "kimlik değişti": "Cihaz kayıtlı olandan farklı bir SSH kimliği gösteriyor; güvenlik için bağlanılmıyor. İmajı yenilendiyse yeni " +
           "kimlik Ayarlar ▸ Cihaz erişimi ▸ SSH güveni'nden kabul edilir.",
-        "anahtar": "Cihaz açık ama Ankamon'un SSH anahtarını kabul etmiyor (imajı yenilenmiş olabilir). " + own,
+        "anahtar": "Cihaz açık ama Ankamon'un SSH anahtarını kabul etmiyor (imajı yenilenmiş olabilir). Ayarlar ▸ Cihaz erişimi ▸ " +
+          "SSH güveni'nde «Parolaya izin ver» denirse Ankamon anahtarını ortak parolayla yeniden kurar. " + own,
         "parola": "Cihaz açık ama genel parolayı kabul etmiyor. " + own,
         "cihaza özel parola": "Cihaz açık ama bu cihaz için tanımlı kullanıcı adını ya da parolayı kabul etmiyor. Cihaz ayrıntıları ▸ " +
           "Uzak bağlantı'dan düzeltilir.",

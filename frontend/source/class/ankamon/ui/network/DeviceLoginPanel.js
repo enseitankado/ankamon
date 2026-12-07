@@ -118,7 +118,8 @@ qx.Class.define("ankamon.ui.network.DeviceLoginPanel", {
       } else {
         text = "Durum: " + (s.auth === "key" ? "anahtarla girilemedi." : "bağlantı bekleniyor ya da giriş kabul edilmedi.");
       }
-      if (s.key_error && s.auth === "password") {
+      // Anahtar kipinde de: cihaz anahtarı reddediyorsa nedeni ve çaresi (worker ssh_trust_upkeep._key_check, 2026-12-07).
+      if (s.key_error && (s.auth === "password" || (s.auth === "key" && !s.connected))) {
         text += "<br>Son deneme: " + esc(s.key_error);
       }
       this.__status.setValue(text);

@@ -28,7 +28,9 @@
   2. onaylı ama kimliği bilinmeyen çevrimiçi cihazın SSH kimliği ilk görüşte sabitlenir (giriş yapılmadan, ssh-keyscan),
   3. sabitlenmiş kimlik ara sıra denetlenir: cihaz başka kimlik gösteriyorsa pending_host_keys (yönetici onaylar),
   4. parolaya izinli cihaza anahtar kurulur; anahtarla giriş doğrulanınca cihaz anahtara geçer (parola bir daha gitmez),
-  5. ilk kez onaylanan cihazın SSH kimliği yenilenir (hostkey_renew_due, göç 073; kullanıcı isteği 2026-12-01).
+  5. ilk kez onaylanan cihazın SSH kimliği yenilenir (hostkey_renew_due, göç 073; kullanıcı isteği 2026-12-01),
+  6. anahtara geçmiş ama oturum yoklaması tutmayan cihazda anahtar sınanır; cihaz reddediyorsa key_error'a KEY_REJECTED
+     notu yazılır (kullanıcı isteği 2026-12-07).
 Her turda az sayıda cihaz; SSH gerektirenler iş parçacığında.
 """
 
@@ -43,6 +45,9 @@ from ..executor.jobs import _device_access
 
 log = logging.getLogger(__name__)
 BATCH = 8
+# key_error'un bu notla başlaması = cihaz Ankamon'un anahtarını reddediyor. Genel bakış ▸ Öneriler (RecommendationsApi
+# sshKeyRejected) bu öneki arar: metni değiştirirsen orayı da değiştir.
+KEY_REJECTED = "Anahtar reddediliyor"
 
 
 def run(conn) -> None:
@@ -52,6 +57,7 @@ def run(conn) -> None:
     ssh_trust.sync(conn)
     _upgrade(conn)
     _renew_first(conn)
+    _key_check(conn)
 
 
 def _scan(rows) -> list:
@@ -138,3 +144,38 @@ def _renew_first(conn) -> None:
             activity.record(conn, f"İlk onayda SSH kimliği yenilendi: {r['name']} ({r['ip']})")
         else:
             log.warning("SSH kimliği yenilenemedi (%s): %s", r["ip"], res["output"][:200])
+
+
+def _key_check(conn) -> None:
+    """Anahtarı reddeden cihazı bulur (kullanıcı isteği 2026-12-07, vaka etap-8ac2b4). İmajı yenilenen tahtada
+    /root/.ssh/authorized_keys imajdakine döner ve Ankamon'un anahtarı silinir. SSH kimliği ise imajdan gelir ve birçok
+    tahtada aynıdır; bu yüzden «kimlik değişti» uyarısı da çıkmaz. Sonuç: cihaz anahtar kipinde kalır, parola tasarım
+    gereği gönderilmez, «Yönetilebilir» Hayır (anahtar) olur ve kendiliğinden düzelmez. Oturum yoklaması 3 dakikadır
+    tutmuyorsa anahtarla (parola göndermeden) 10 dakikada bir sınanır. Yalnız Linux: çare (_upgrade) yalnız orada işler. Ret notu SSH güveni penceresinde (Not), Cihaz
+    ayrıntıları ▸ Uzak bağlantı'da ve Öneriler'de görünür. Çaresi yöneticinin «Parolaya izin ver» demesidir: _upgrade
+    anahtarı yeniden kurar ve notu siler. Giriş yeniden tutarsa (anahtar elle eklendi) not burada silinir."""
+    conn.execute(
+        """UPDATE device_ssh_trust t SET key_error = '' FROM devices b
+            WHERE b.id = t.device_id AND t.auth = 'key' AND t.key_error LIKE %s
+              AND b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes'""", (KEY_REJECTED + "%",))
+    rows = conn.execute(
+        """SELECT t.device_id, host(b.ip) AS ip FROM device_ssh_trust t JOIN devices b ON b.id = t.device_id
+            WHERE t.auth = 'key' AND cardinality(t.host_keys) > 0 AND cardinality(t.pending_host_keys) = 0
+              AND b.online AND b.ssh_ok AND b.ip IS NOT NULL AND COALESCE(device_os_family(b.id), 'linux') = 'linux'
+              AND (b.session_checked_at IS NULL OR b.session_checked_at < now() - interval '3 minutes')
+              AND (t.key_tried_at IS NULL OR t.key_tried_at < now() - interval '10 minutes')
+            ORDER BY t.key_tried_at NULLS FIRST LIMIT %s""", (BATCH,)).fetchall()
+    if not rows:
+        return
+    user = _device_access(conn)[0] or "root"
+    with ThreadPoolExecutor(max_workers=BATCH) as pool:
+        for r, res in pool.map(lambda r: (r, ssh_key_jobs.test_key(dict(r), user)), rows):
+            if res["status"] == "ok":
+                error = ""
+            elif "Permission denied" in res["output"]:
+                error = (f"{KEY_REJECTED}: cihazın imajı yenilenmiş olabilir. «Parolaya izin ver» denirse anahtar ortak "
+                         "parolayla yeniden kurulur.")
+            else:
+                error = None  # kapanıyor, zaman aşımı…: karar verilmez
+            conn.execute("UPDATE device_ssh_trust SET key_tried_at = now(), key_error = COALESCE(%s, key_error) WHERE device_id = %s",
+                         (error, r["device_id"]))

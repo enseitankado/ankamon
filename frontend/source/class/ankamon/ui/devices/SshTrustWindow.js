@@ -36,10 +36,17 @@ qx.Class.define("ankamon.ui.devices.SshTrustWindow", {
     __instance: null,
     AUTH: { none: "Onaysız", password: "Parola", key: "Anahtar" },
 
-    open() {
+    /**
+     * @param ids {Array?} Cihazlar tablosunda seçili gelecek cihazlar. Öneriler ▸ «… SSH anahtarını kabul etmiyor» bunu
+     *   kullanır: yönetici «Parolaya izin ver»e doğrudan basabilir (kullanıcı isteği 2026-12-07).
+     */
+    open(ids) {
       const W = ankamon.ui.devices.SshTrustWindow;
       if (!W.__instance || W.__instance.isDisposed()) {
         W.__instance = new W();
+      }
+      if (ids && ids.length) {
+        W.__instance.__selectDevices(ids);
       }
       W.__instance.__win.open();
       W.__instance.__win.setActive(true);
@@ -125,7 +132,7 @@ qx.Class.define("ankamon.ui.devices.SshTrustWindow", {
   },
 
   members: {
-    __win: null, __timer: null, __data: null, __sig: null,
+    __win: null, __timer: null, __data: null, __sig: null, __want: null,
     __reqTable: null, __devTable: null, __approve: null, __reject: null, __devButtons: null, __reveal: null, __recoveryLabel: null,
 
     __grid(columns, widths, height) {
@@ -142,6 +149,32 @@ qx.Class.define("ankamon.ui.devices.SshTrustWindow", {
         columns: columns.map((label, i) => ({ id: model.getColumnId(i), label })).slice(1), offset: 1
       });
       return table;
+    },
+
+    /** Cihazlar tablosunda verilen cihazları seçer; veri henüz gelmediyse ilk yüklemede (__load) seçilir. */
+    __selectDevices(ids) {
+      this.__want = new Set(ids);
+      if (this.__data) {
+        this.__applyWanted();
+      }
+    },
+
+    __applyWanted() {
+      const table = this.__devTable;
+      const sm = table.getSelectionModel();
+      const model = table.getTableModel();
+      let first = -1;
+      sm.resetSelection();
+      for (let i = 0; i < model.getRowCount(); i++) {
+        if (this.__want.has(model.getValue(0, i))) {
+          sm.addSelectionInterval(i, i);
+          first = first < 0 ? i : first;
+        }
+      }
+      this.__want = null;
+      if (first >= 0) {
+        table.scrollCellVisible(1, first);
+      }
     },
 
     __ids(table) {
@@ -200,6 +233,9 @@ qx.Class.define("ankamon.ui.devices.SshTrustWindow", {
           : d.renew_due ? "Yenilenecek (ilk onay)" : d.twins > 0 ? `Kopya (${d.twins} cihazla aynı)` : "Sabit",
         d.pending_fingerprint ? `${d.pending_fingerprint} (yeni)` : d.fingerprint,
         d.root_rotated_at ? "Cihaza özel" : d.has_secret ? "Belirsiz" : "", d.key_error || ""]));
+      if (this.__want) {
+        this.__applyWanted();
+      }
       this.__recoveryLabel.setValue(res.recovery_at ? `Kurtarma kopyası: ${F.dateTime(res.recovery_at * 1000)}`
         : "<span style=\"color:#c62828\">Anahtarın kurtarma kopyası yok</span>");
       this.__update();

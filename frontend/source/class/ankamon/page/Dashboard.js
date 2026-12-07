@@ -517,7 +517,7 @@ qx.Class.define("ankamon.page.Dashboard", {
         } else if (a.type === "enroll") {
           ankamon.ui.devices.EnrollDialog.open();
         } else if (a.type === "sshtrust") {
-          ankamon.ui.devices.SshTrustWindow.open();
+          ankamon.ui.devices.SshTrustWindow.open((item.devices || []).map(d => d.id));
         } else if (a.type === "ready") {
           ankamon.ui.DeviceOps.run(item.devices || [], this._user, a.id);
         }
