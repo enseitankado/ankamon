@@ -40,6 +40,9 @@ from __future__ import annotations
 
 from . import hwclass
 
+# ARP tablosunda çözülmemiş girdinin MAC'i (c0b352c sabiti hwclass'a taşırken arp_table'daki kullanımı tanımsız kalmıştı).
+_ZERO = "00:00:00:00:00:00"
+
 
 def is_device_mac(mac: str | None, conn=None) -> bool:
     return hwclass.is_device_mac(mac, conn)
