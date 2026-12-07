@@ -501,13 +501,24 @@ try {
   # yalniz Private/Domain profiline olusturur; makine "Public" agdaysa (okul/is agi cogu kez boyle siniflanir) kural
   # uygulanmaz ve gelen 22 sessizce dusurulur (Ankamon baglanamaz, grid "SSH kapali"). Bu yuzden kurali VAR olsa da
   # TUM profillere (Public dahil) acariz; yoksa tum profillerle olustururuz.
+  # Windows Guvenlik Duvari hizmeti (MpsSvc) calismiyorsa NetSecurity komutlari ona ulasamaz: 1753 "Son nokta
+  # eslestiricisinden kullanilabilecek baska hicbir son nokta yok" (kullanici bildirimi 2026-12-07, LGOGRETMEN - Windows 10
+  # 1511). Hizmet kapaliyken Windows gelen baglantiyi suzmez: kural gerekmez, katilim surer. Hizmet calisiyorsa hata
+  # gercektir ve yukari iletilir.
   Step "Ag izinleri ayarlaniyor"
-  if (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue) {
-    Set-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -Enabled True -Profile Any -Action Allow -Direction Inbound -Protocol TCP -LocalPort 22
-  } else {
-    New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -Profile Any | Out-Null
+  try {
+    if (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue) {
+      Set-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -Enabled True -Profile Any -Action Allow -Direction Inbound -Protocol TCP -LocalPort 22
+    } else {
+      New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -Profile Any | Out-Null
+    }
+    Ok "tamam"
+  } catch {
+    $fw = Get-Service -Name MpsSvc -ErrorAction SilentlyContinue
+    if ($fw -and $fw.Status -eq 'Running') { throw }
+    Log ("Guvenlik duvari: {0} (MpsSvc: {1})" -f $_.Exception.Message, $(if ($fw) { "$($fw.Status), $($fw.StartType)" } else { 'yok' }))
+    Warn "Windows guvenlik duvari kapali, ayar gerekmedi (baska bir guvenlik programi varsa Ankamon'a izin vermesi gerekebilir)"
   }
-  Ok "tamam"
 
   # Ankamon'un yerel CA'sini bu bilgisayarin GUVENILEN KOK deposuna ekler: Edge/Chrome gibi Windows deposunu
   # kullanan tarayicilar Ankamon arayuzune sertifika uyarisi olmadan girer. Indirilen CA, betige gomulu SHA-256 ile
