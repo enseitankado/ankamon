@@ -35,12 +35,11 @@ use Ankamon\Core\Audit;
 use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
+use Ankamon\Core\PasswordRetryBackoff;
 use Ankamon\Core\Request;
 
 final class AuthApi
 {
-    private const MAX_FAILURES = 8;   // 10 dakikada, kullanıcı adı ya da adres başına
-
     /** Varsayılan tema (Registry.DEFAULT ve users.theme sütun varsayılanı, göç 079 ile aynı; kullanıcı isteği 2026-12-03). */
     private const DEFAULT_THEME = 'fluent-light';
 
@@ -67,26 +66,36 @@ final class AuthApi
     }
 
     /**
-     * Kullanıcı adı ve parolayı denetler (hız sınırıyla); tutmazsa kaydeder ve reddeder. Oturum açmaz (giriş ekranındaki "İstemci
-     * ekle" de kullanır — EnrollApi::createFromLogin).
+     * Kullanıcı adı ve parolayı denetler; tutmazsa kaydeder ve reddeder. Oturum açmaz (giriş ekranındaki "İstemci ekle" de
+     * kullanır — EnrollApi::createFromLogin).
+     *
+     * Artan bekleme (kullanıcı isteği 2026-12-07; önce 10 dakikada 8 hatada süresi söylenmeyen 429): ilk 3 hata serbest, sonra
+     * her hata beklemeyi iki katına çıkarır — Core\PasswordRetryBackoff. Bekleme sürerken parola denetlenmez (429 + retry_after);
+     * beklemeyi başlatan hatalı denemenin yanıtında da retry_after vardır, arayüz geri sayımı hemen başlatır.
      * @return array{id: int, username: string, password_hash: string}
      */
     public static function checkPassword(Request $request, string $username, string $password, int $status = 401): array
     {
-        $failures = (int) Db::value(
-            "SELECT count(*) FROM audit_log
-             WHERE action = 'login.failed' AND time > now() - interval '10 minutes' AND (target = ? OR ip = ?)",
-            [$username, $request->ip()]
-        );
-        if ($failures >= self::MAX_FAILURES) {
-            throw new ApiError(429, 'Çok fazla hatalı deneme. Birkaç dakika sonra yeniden deneyin.');
+        $keys = PasswordRetryBackoff::keys($username, $request->ip());
+        $wait = PasswordRetryBackoff::remaining($keys);
+        if ($wait > 0) {
+            Audit::log(null, $request, 'login.throttled', $username, ['wait' => $wait]);
+            throw PasswordRetryBackoff::blocked($wait);
         }
 
         $user = Db::one('SELECT id, username, password_hash FROM users WHERE username = ? AND is_active', [$username]);
         if ($user === null || !password_verify($password, $user['password_hash'])) {
             Audit::log(null, $request, 'login.failed', $username);
-            throw new ApiError($status, $status === 401 ? 'Kullanıcı adı ya da parola hatalı.' : 'Parola hatalı.');
+            $wait = PasswordRetryBackoff::fail($keys);
+            $message = $status === 401 ? 'Kullanıcı adı ya da parola hatalı.' : 'Parola hatalı.';
+            if ($wait > 0) {
+                header('Retry-After: ' . $wait);
+                throw new ApiError($status, $message . ' Çok sayıda hatalı deneme: güvenlik için yeniden denemeden önce '
+                    . PasswordRetryBackoff::text($wait) . ' bekleyin.', ['retry_after' => $wait]);
+            }
+            throw new ApiError($status, $message);
         }
+        PasswordRetryBackoff::clear($username, $request->ip());
         return $user;
     }
 

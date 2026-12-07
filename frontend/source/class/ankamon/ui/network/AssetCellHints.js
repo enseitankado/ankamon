@@ -47,8 +47,12 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
         "sırasında cihazın verdiği yanıttan ya da gönderdiği loglardan öğrenilir; DHCP verdiği için zamanla değişebilir.",
       mac: "Ağ kartının fabrikada verilen kimlik numarası (MAC). IP değişse de bu değişmez; Ankamon cihazları bununla " +
         "tanır. Ağ taramasında cihazın yanıtından okunur.",
-      vendor: "Ağ kartını üreten firma. MAC adresinin ilk yarısı üreticiye ayrılmıştır; Ankamon bu kısmı üretici " +
-        "listesinde (IEEE OUI) arar. '(rastgele MAC)': telefon gibi cihazlar gizlilik için uydurma adres kullanır, üretici bilinemez.",
+      vendor: "Ağ kartını üreten firma (Marka (MAC)). MAC adresinin ilk yarısı üreticiye ayrılmıştır; Ankamon bu kısmı üretici " +
+        "listesinde (IEEE OUI) arar — cihazın kendi markası olmayabilir (o, Marka / model sütununda). '(rastgele MAC)': telefon gibi " +
+        "cihazlar gizlilik için uydurma adres kullanır, üretici bilinemez.",
+      brand_model: "Cihazın kendi markası ve modeli — Cihaz ayrıntıları penceresindeki Marka / model. Elle yazıldıysa o; yoksa " +
+        "Ankamon'un bulduğu değer (tahta modeli, cihazın tarama sırasında kendini tanıtması); o da yoksa cihazın donanım bilgisinden " +
+        "okunan üretici ve ürün adı.",
       type: "Cihazın ne olduğu (akıllı tahta, yazıcı, kamera, telefon…). Elle seçtiyseniz o; yoksa Ankamon üreticiye, " +
         "açık portlara ve cihazın kendini tanıtma biçimine bakarak tahmin eder.",
       model: "Cihazın modeli. Elle yazıldıysa o; yoksa cihazın tarama sırasında kendini tanıttığı bilgiden " +
@@ -99,6 +103,11 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
       mac: "Kablolu ağ kartının fabrika kimliği. Cihaz bu adresle tanınır; kapalı cihazı uzaktan açmak (Wake-on-LAN) da bununla yapılır.",
       wifi_mac: "Kablosuz (Wi-Fi) kartın fabrika kimliği. Cihaza SSH ile bağlanılıp kartın kalıcı adresi okunur " +
         "(Wi-Fi taramalarında görünen rastgele adres değil).",
+      mac_vendor: "Ağ kartını üreten firma (Varlıklar'daki Marka (MAC)). MAC adresinin ilk yarısı üreticiye ayrılmıştır; Ankamon " +
+        "bu kısmı üretici listesinde (IEEE OUI) arar — cihazın kendi markası olmayabilir (o, Marka / model sütununda).",
+      brand_model: "Cihazın kendi markası ve modeli — Cihaz ayrıntıları penceresindeki Marka / model. Elle yazıldıysa o; yoksa " +
+        "Ankamon'un bulduğu değer (tahta modeli, cihazın tarama sırasında kendini tanıtması); o da yoksa cihazın donanım bilgisinden " +
+        "okunan üretici ve ürün adı.",
       faz: "Tahtanın sınıfı: MEB'in FATİH projesinde hangi alım aşamasında (faz) alındığı ve markası (Faz 2'de işlemci " +
         "üreticisi Intel/AMD — bakım ve sürücüleri ayrıdır). Ankamon bunu anakart modelinden, o okunamadıysa MAC adresinin " +
         "ilk kısmından, ülke çapındaki ETAP tahta envanterine bakarak bulur. '(tahmin)': eşleme kesin değil. " +

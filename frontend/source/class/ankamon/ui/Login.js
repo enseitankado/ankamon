@@ -66,11 +66,13 @@ qx.Class.define("ankamon.ui.Login", {
     this.__username = new qx.ui.form.TextField().set({ placeholder: "Kullanıcı adı" });
     this.__password = new qx.ui.form.PasswordField().set({ placeholder: "Parola" });
     this.__message = new qx.ui.basic.Label("").set({ textColor: "error", rich: true, wrap: true, visibility: "excluded" });
+    this.__waitLine = new qx.ui.basic.Label("").set({ rich: true, wrap: true, visibility: "excluded", textColor: "app-muted" });
     this.__button = new qx.ui.form.Button("Giriş yap");
 
     card.add(this.__username);
     card.add(this.__password);
     card.add(this.__message);
+    card.add(this.__waitLine);
     card.add(this.__button);
     // Oturum açmadan istemci ekleme (kullanıcı isteği 2026-12-01): ankamon parolasıyla 15 dk'lık, tek cihazlık katılım komutu.
     const enroll = new qx.ui.form.Button("İstemci ekle…").set({
@@ -93,6 +95,19 @@ qx.Class.define("ankamon.ui.Login", {
         }
       });
     });
+    // Hatalı parola beklemesi (kullanıcı isteği 2026-12-07; bkz. ui.PasswordRetryWait): süre dolana kadar Giriş yap kapalı, kalan
+    // süre saniye saniye yazar. Süre kullanıcı adıyla tarayıcıda saklanır: o adla sayfa yenilense de geri sayım sürer.
+    this.__wait = new ankamon.ui.PasswordRetryWait(left => {
+      this.__button.set({ enabled: false, label: `Bekleyin (${ankamon.ui.PasswordRetryWait.clock(left)})` });
+      this.__waitLine.setValue(`Çok sayıda hatalı deneme yapıldı. Güvenlik için yeniden denemeden önce <b>${ankamon.ui.PasswordRetryWait.clock(left)}</b> ` +
+        "bekleyin (her yeni hatalı denemede bekleme süresi iki katına çıkar).");
+      this.__waitLine.show();
+    }, () => {
+      this.__button.set({ enabled: true, label: "Giriş yap" });
+      this.__waitLine.setValue("Bekleme süresi doldu — yeniden deneyebilirsiniz.");
+    });
+    this.__username.set({ liveUpdate: true });
+    this.__username.addListener("changeValue", () => this.__resumeWait());
     this.addListenerOnce("appear", () => this.__username.focus());
     // Giriş ekranı açık kaldıkça dakikada bir tazelenir.
     this.__timer = new qx.event.Timer(60000);
@@ -105,7 +120,7 @@ qx.Class.define("ankamon.ui.Login", {
   },
 
   destruct() {
-    this._disposeObjects("__timer");
+    this._disposeObjects("__timer", "__wait");
   },
 
   statics: {
@@ -170,6 +185,8 @@ qx.Class.define("ankamon.ui.Login", {
     __username: null,
     __password: null,
     __message: null,
+    __waitLine: null,
+    __wait: null,
     __button: null,
     __status: null,
     __timer: null,
@@ -194,22 +211,51 @@ qx.Class.define("ankamon.ui.Login", {
       this.__status.show();
     },
 
+    /** Yazılan kullanıcı adı için saklanmış bekleme varsa geri sayımı sürdürür; başka ada geçilince durdurur. */
+    __resumeWait() {
+      const W = ankamon.ui.PasswordRetryWait;
+      const left = W.stored(this.__username.getValue());
+      if (left > 0) {
+        this.__wait.start(left);
+      } else if (this.__wait.isWaiting()) {
+        this.__wait.stop();
+        this.__button.set({ enabled: true, label: "Giriş yap" });
+        this.__waitLine.exclude();
+      }
+    },
+
     async __submit() {
+      if (this.__wait.isWaiting() || !this.__button.getEnabled()) {
+        return; // bekleme sürüyor (ya da istek yolda): sunucu zaten reddederdi
+      }
+      const W = ankamon.ui.PasswordRetryWait;
+      const username = this.__username.getValue() || "";
       this.__button.setEnabled(false);
       this.__message.exclude();
+      this.__waitLine.exclude();
       try {
         await ankamon.io.Api.post("/auth/login", {
-          username: this.__username.getValue() || "",
+          username,
           password: this.__password.getValue() || ""
         });
+        W.forget();
         this.fireEvent("login");
       } catch (e) {
-        this.__message.setValue(qx.bom.String.escape(e.message));
+        // Bekleme bilgisi ayrı satırda geri sayılır; sunucunun iletisindeki süre cümlesi yinelenmesin.
+        const wait = W.seconds(e);
+        this.__message.setValue(qx.bom.String.escape(wait ? String(e.message).replace(/\s*(Çok sayıda hatalı|Güvenlik için).*$/, "")
+          || "Çok sayıda hatalı parola denemesi." : e.message));
         this.__message.show();
         this.__password.setValue("");
         this.__password.focus();
+        if (wait) {
+          W.store(username, wait);
+          this.__wait.start(wait);
+        }
       } finally {
-        this.__button.setEnabled(true);
+        if (!this.__wait.isWaiting()) {
+          this.__button.setEnabled(true);
+        }
       }
     }
   }

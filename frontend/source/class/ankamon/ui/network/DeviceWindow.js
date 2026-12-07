@@ -90,7 +90,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         ["Takma ad / Ad", Ops.deviceName(d)],
         ["IP/Maske", d.ip_mask || d.ip || "—"],
         ["MAC", Ops.macText(d.mac, d.host_iface) || "—"],
-        ["Marka (üretici)", d.vendor || "—"],
+        ["Marka (MAC)", d.vendor || "—"],
         ["Varlık türü", d.device_type || "—"],
         ["Model", d.model || "—"],
         ["Bilgisayar adı", d.hostname || "—"],

@@ -60,8 +60,22 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
     card.add(this.__password);
     this.__message = new qx.ui.basic.Label("").set({ textColor: "error", rich: true, wrap: true, visibility: "excluded" });
     card.add(this.__message);
+    // Hatalı parola beklemesi (kullanıcı isteği 2026-12-07; giriş ekranıyla aynı sayaç — bkz. ui.PasswordRetryWait): süre dolana kadar
+    // Kilidi aç kapalı ve kalan süre saniye saniye yazar; sayfa yenilenirse süre sunucunun kilit bilgisinden (retry_after) gelir.
+    this.__waitLine = new qx.ui.basic.Label("").set({ rich: true, wrap: true, visibility: "excluded", textColor: "app-muted" });
+    card.add(this.__waitLine);
     this.__unlockButton = new qx.ui.form.Button("Kilidi aç");
     card.add(this.__unlockButton);
+    this.__wait = new ankamon.ui.PasswordRetryWait(left => {
+      const clock = ankamon.ui.PasswordRetryWait.clock(left);
+      this.__unlockButton.set({ enabled: false, label: `Bekleyin (${clock})` });
+      this.__waitLine.setValue(`Çok sayıda hatalı deneme yapıldı. Güvenlik için yeniden denemeden önce <b>${clock}</b> bekleyin ` +
+        "(her yeni hatalı denemede bekleme süresi iki katına çıkar).");
+      this.__waitLine.show();
+    }, () => {
+      this.__unlockButton.set({ enabled: true, label: "Kilidi aç" });
+      this.__waitLine.setValue("Bekleme süresi doldu — yeniden deneyebilirsiniz.");
+    });
     const logout = new qx.ui.form.Button("Çıkış yap (başka kullanıcıyla gir)");
     card.add(logout);
     // İstemci ekleme (kullanıcı isteği 2026-12-01; giriş ekranındakiyle aynı): ankamon parolası ister, oturum kilidini açmaz.
@@ -116,7 +130,7 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
   },
 
   destruct() {
-    this._disposeObjects("__timer");
+    this._disposeObjects("__timer", "__wait");
     window.removeEventListener("keydown", this.__keyGuard, true);
   },
 
@@ -133,6 +147,8 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
     __reason: null,
     __password: null,
     __message: null,
+    __waitLine: null,
+    __wait: null,
     __unlockButton: null,
     __timer: null,
     __keyGuard: null,
@@ -163,6 +179,14 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
       this.__showMessage(info.failures_left !== undefined && info.failures_left < 5
         ? `Kalan deneme: ${info.failures_left}` : null);
       this.__password.setValue("");
+      // Sunucuda süren hatalı parola beklemesi (sayfa yenilendiyse ya da başka sekmede denendiyse) burada da geri sayılır.
+      this.__waitLine.exclude();
+      if (info.retry_after > 0) {
+        this.__wait.start(info.retry_after);
+      } else if (this.__wait.isWaiting()) {
+        this.__wait.stop();
+        this.__unlockButton.set({ enabled: true, label: "Kilidi aç" });
+      }
       ankamon.io.Api.setClientLocked(true);
       const root = qx.core.Init.getApplication().getRoot();
       if (this.getLayoutParent() !== root) {
@@ -178,6 +202,9 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
     dismiss() {
       this.__desktop.getWindows().slice().forEach(w => w.close());
       this.__timer.stop();
+      this.__wait.stop();
+      this.__unlockButton.set({ enabled: true, label: "Kilidi aç" });
+      this.__waitLine.exclude();
       window.removeEventListener("keydown", this.__keyGuard, true);
       ankamon.io.Api.setClientLocked(false);
       const parent = this.getLayoutParent();
@@ -192,8 +219,8 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
     },
 
     async __submit() {
-      if (this.__busy) {
-        return;
+      if (this.__busy || this.__wait.isWaiting()) {
+        return; // bekleme sürüyor: sunucu zaten reddederdi
       }
       const password = this.__password.getValue() || "";
       if (!password) {
@@ -202,9 +229,12 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
       }
       this.__busy = true;
       this.__unlockButton.setEnabled(false);
+      this.__waitLine.exclude();
       try {
         await ankamon.io.Api.post("/auth/unlock", { password });
         ankamon.io.UserActivity.touch();
+        this.__wait.stop();
+        this.__unlockButton.set({ label: "Kilidi aç" });
         this.dismiss();
         this.fireEvent("unlocked");
       } catch (e) {
@@ -212,11 +242,19 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
         if (e.status === 401) {
           this.fireDataEvent("closed", e.revoked ? { revoked: true, message: e.message } : null);
         } else {
-          this.__showMessage(e.message || String(e));
+          const wait = ankamon.ui.PasswordRetryWait.seconds(e);
+          const left = e.data && e.data.failures_left;
+          // Süre ayrı satırda geri sayılır; iletinin süre cümlesi yinelenmesin.
+          this.__showMessage(wait ? (e.status === 429 ? "Parola denenmedi." : "Parola hatalı.") +
+            (left !== undefined ? ` Kalan deneme: ${left} — sonra güvenlik için oturum kapatılır.` : "")
+            : e.message || String(e));
+          if (wait) {
+            this.__wait.start(wait);
+          }
         }
       } finally {
         this.__busy = false;
-        this.__unlockButton.setEnabled(true);
+        this.__unlockButton.setEnabled(!this.__wait.isWaiting());
         if (this.isVisible() && !this.openWindows().length) {
           this.__password.focus();
         }

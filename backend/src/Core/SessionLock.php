@@ -90,6 +90,9 @@ final class SessionLock
                 'full_name' => $row['full_name'],
                 'reason' => $row['lock_reason'],
                 'failures_left' => max(0, self::MAX_UNLOCK_FAILURES - (int) ($row['unlock_failures'] ?? 0)),
+                // Hatalı parola beklemesi sürüyorsa kalan saniye (sayfa yeniden yüklense de kilit ekranı geri sayımı sürdürür).
+                'retry_after' => PasswordRetryBackoff::remaining(
+                    PasswordRetryBackoff::keys((string) $row['username'], (new Request())->ip(), false)),
             ];
             return true;
         }
@@ -123,13 +126,23 @@ final class SessionLock
 
     /**
      * Kilit ekranındaki parola denemesi. Doğruysa kilit kalkar; yanlışsa sayaç artar, MAX_UNLOCK_FAILURES'ta oturum kapatılır.
+     * Artan bekleme (kullanıcı isteği 2026-12-07): giriş ekranıyla aynı sayaç (kullanıcı adı + adres — Core\PasswordRetryBackoff);
+     * ilk 3 hata serbest, sonra her hata beklemeyi iki katına çıkarır. Bekleme sürerken gelen deneme parolası denetlenmeden ve
+     * kapatma sayacına eklenmeden reddedilir (wait).
      * @param array<string,mixed> $user Auth::user(true) satırı
-     * @return array{ok:bool, closed?:bool, failures_left?:int}
+     * @return array{ok:bool, closed?:bool, failures_left?:int, wait?:int, retry_after?:int}
      */
     public static function unlock(array $user, string $password, Request $request): array
     {
+        $keys = PasswordRetryBackoff::keys((string) $user['username'], $request->ip(), false);
+        $wait = PasswordRetryBackoff::remaining($keys);
+        if ($wait > 0) {
+            $used = (int) Db::value('SELECT unlock_failures FROM sessions WHERE id = ?', [$user['session_id']]);
+            return ['ok' => false, 'wait' => $wait, 'failures_left' => max(0, self::MAX_UNLOCK_FAILURES - $used)];
+        }
         $hash = (string) Db::value('SELECT password_hash FROM users WHERE id = ?', [$user['id']]);
         if ($password !== '' && password_verify($password, $hash)) {
+            PasswordRetryBackoff::clear((string) $user['username'], $request->ip());
             Db::exec('UPDATE sessions SET locked_at = NULL, lock_reason = NULL, unlock_failures = 0, last_action_at = now()
                       WHERE id = ?', [$user['session_id']]);
             Db::exec('UPDATE login_sessions SET locked_at = NULL WHERE session_hash = ?', [$user['session_id']]);
@@ -139,6 +152,7 @@ final class SessionLock
         $failures = (int) Db::value('UPDATE sessions SET unlock_failures = unlock_failures + 1 WHERE id = ? RETURNING unlock_failures',
             [$user['session_id']]);
         Audit::log($user, $request, 'session.unlock_failed', '', ['failures' => $failures]);
+        $retry = PasswordRetryBackoff::fail($keys);
         if ($failures >= self::MAX_UNLOCK_FAILURES) {
             // Önce neden yazılır (silme tetikleyicisi boş nedeni 'revoked' sayar); geçmiş satırı yoksa açılır.
             Db::exec("INSERT INTO login_sessions (session_hash, user_id, username, ip, user_agent, started_at, last_seen_at, expires_at,
@@ -153,6 +167,6 @@ final class SessionLock
             Db::exec('DELETE FROM sessions WHERE id = ?', [$user['session_id']]);
             return ['ok' => false, 'closed' => true];
         }
-        return ['ok' => false, 'failures_left' => self::MAX_UNLOCK_FAILURES - $failures];
+        return ['ok' => false, 'failures_left' => self::MAX_UNLOCK_FAILURES - $failures, 'retry_after' => $retry];
     }
 }

@@ -101,6 +101,9 @@ final class NetworkApi
                     d.label, d.vendor, COALESCE(NULLIF(d.device_type, ''), d.type_auto) AS device_type,
                     d.device_type AS device_type_manual, d.type_auto,
                     COALESCE(NULLIF(d.model, ''), d.model_auto) AS model, d.model AS model_manual, d.model_auto,
+                    -- Bağlı cihaz kaydının donanım bilgisi (üretici + ürün adı — Cihaz ayrıntıları ▸ Cihaz ▸ Model): Varlıklar'ın
+                    -- «Marka / model» sütunu elle/otomatik değer yoksa bunu gösterir (kullanıcı isteği 2026-12-07).
+                    NULLIF(btrim(b.facts->>'product'), '') AS hw_product,
                     d.os_guess, extract(epoch FROM d.os_guess_at)::bigint AS os_guess_at, d.notes, d.location, d.source, d.online, d.etap,
                     -- IP/maske ve sunucunun o ağa bağlı olduğu arabirim(ler) (kullanıcı isteği 2026-11-09: tek listede iki sütun).
                     CASE WHEN d.ip IS NULL THEN NULL ELSE host(d.ip) || '/' || masklen(n.cidr) END AS ip_mask,

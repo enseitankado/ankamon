@@ -31,6 +31,7 @@ declare(strict_types=1);
 namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
+use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Db;
 use Ankamon\Core\Request;
@@ -52,10 +53,10 @@ final class NetDeviceGroupsApi
      * Sol menüde grubun altındaki düğümlerin görünürlüğü bunlara bağlı (kullanıcı isteği 2026-11-23: Ligler ve Oturumlar
      * ≥1 yönetilebilir, Ahenk ≥1 akıllı tahta, Sensörler ≥1 veri gelen cihaz) — bkz. ui.Shell __syncAssetGroups.
      */
-    public function deviceGroups(): array
+    public function deviceGroups(Request $request, array $user): array
     {
         $rows = Db::all(
-            "SELECT g.id, g.name,
+            "SELECT g.id, g.name, g.auto_vendor,
                     COALESCE(array_agg(DISTINCT m.device_id) FILTER (WHERE m.device_id IS NOT NULL), '{}') AS members,
                     COALESCE(array_agg(DISTINCT b.id) FILTER (WHERE b.id IS NOT NULL), '{}') AS devices,
                     count(DISTINCT d.id) FILTER (WHERE COALESCE(NULLIF(d.device_type, ''), d.type_auto) = 'Akıllı tahta') AS smart
@@ -76,27 +77,49 @@ final class NetDeviceGroupsApi
                 'devices' => $devices,
                 'smart' => (int) $r['smart'],
                 'sensors' => count(array_filter($devices, static fn(int $id) => !empty($sensors[$id]))),
+                // Marka grubuna otomatik üyelik açıksa Marka (MAC) değeri (göç 085), kapalıysa null.
+                'auto_vendor' => $r['auto_vendor'],
             ];
-        }, $rows)];
+        }, $rows),
+            // Otomatik üyeliği yalnız kısıtsız kullanıcı açabilir (bkz. autoVendor) — arayüz seçeneği buna göre gösterir.
+            'can_auto_vendor' => !AssetGroupScope::restricted($user)];
     }
 
-    /** Gövde: {name, ids:[…]} — ids Tüm Varlıklar'da işaretli varlıklar. */
+    /**
+     * Gövde: {name, ids:[…], auto_vendor?} — ids Tüm Varlıklar'da işaretli varlıklar. auto_vendor (kullanıcı isteği 2026-12-07):
+     * işaretlilerin hepsi aynı Marka (MAC) üreticisindense o üreticinin adı — bu markanın bütün istemcileri gruba kendiliğinden
+     * eklenir (göç 085 tetikleyicileri; var olanlar grup kurulurken eklenir).
+     */
     public function createDeviceGroup(Request $request, array $user): array
     {
         $name = self::groupName($request->input('name'));
         $ids = self::deviceIds($request->input('ids'), false);
-        $id = Db::transaction(function () use ($name, $ids, $user) {
+        $vendor = self::autoVendor($request->input('auto_vendor'), $user);
+        $id = Db::transaction(function () use ($name, $ids, $user, $vendor) {
             self::assertFreeName($name, 0);
+            if ($vendor !== null) {
+                self::assertSingleVendor($vendor, 'SELECT DISTINCT vendor FROM net_devices WHERE id = ANY(?::int[])',
+                    ['{' . implode(',', $ids) . '}']);
+            }
             $id = (int) Db::value('INSERT INTO net_device_groups (name, created_by) VALUES (?, ?) RETURNING id',
                 [$name, (string) ($user['username'] ?? '')]);
             self::addMembers($id, $ids);
+            if ($vendor !== null) {
+                // Üyelerden SONRA: dolduran tetikleyici markanın öteki varlıklarını ekler.
+                Db::exec('UPDATE net_device_groups SET auto_vendor = ? WHERE id = ?', [$vendor, $id]);
+            }
             return $id;
         });
-        Audit::log($user, $request, 'network.group.create', "$id $name (" . count($ids) . ' varlık)');
+        Audit::log($user, $request, 'network.group.create', "$id $name (" . count($ids) . ' varlık)' .
+            ($vendor !== null ? " otomatik üyelik: $vendor" : ''));
         return ['ok' => true, 'id' => $id];
     }
 
-    /** Gövde: {name?, add?:[…], remove?:[…]} — yeniden adlandırma ve üye ekleme/çıkarma. */
+    /**
+     * Gövde: {name?, add?:[…], remove?:[…], auto_vendor?} — yeniden adlandırma, üye ekleme/çıkarma, marka grubuna otomatik
+     * üyeliği açma (Marka (MAC) adı) / kapatma (null). Kullanıcının çıkardığı varlığın MAC'i dışlanır: otomatik üyelik onu bu
+     * gruba bir daha eklemez; elle yeniden eklenirse dışlama kalkar (kullanıcı isteği 2026-12-07).
+     */
     public function updateDeviceGroup(Request $request, array $user): array
     {
         $id = $request->arg('id');
@@ -104,20 +127,71 @@ final class NetDeviceGroupsApi
         $name = $request->has('name') ? self::groupName($request->input('name')) : null;
         $add = $request->has('add') ? self::deviceIds($request->input('add'), true) : [];
         $remove = $request->has('remove') ? self::deviceIds($request->input('remove'), true) : [];
-        Db::transaction(function () use ($id, $name, $add, $remove) {
+        $setVendor = $request->has('auto_vendor');
+        $vendor = $setVendor ? self::autoVendor($request->input('auto_vendor'), $user) : null;
+        $by = (string) ($user['username'] ?? '');
+        Db::transaction(function () use ($id, $name, $add, $remove, $setVendor, $vendor, $by) {
             if ($name !== null) {
                 self::assertFreeName($name, $id);
                 Db::exec('UPDATE net_device_groups SET name = ? WHERE id = ?', [$name, $id]);
             }
+            if ($add) {
+                Db::exec('DELETE FROM net_device_group_exclusions x USING net_devices d
+                           WHERE x.group_id = ? AND d.id = ANY(?::int[]) AND x.mac = d.mac',
+                    [$id, '{' . implode(',', $add) . '}']);
+            }
             self::addMembers($id, $add);
             if ($remove) {
+                Db::exec('INSERT INTO net_device_group_exclusions (group_id, mac, excluded_by)
+                          SELECT m.group_id, d.mac, ? FROM net_device_group_members m JOIN net_devices d ON d.id = m.device_id
+                           WHERE m.group_id = ? AND m.device_id = ANY(?::int[]) AND d.mac IS NOT NULL
+                          ON CONFLICT (group_id, mac) DO UPDATE SET excluded_at = now(), excluded_by = EXCLUDED.excluded_by',
+                    [$by, $id, '{' . implode(',', $remove) . '}']);
                 Db::exec('DELETE FROM net_device_group_members WHERE group_id = ? AND device_id = ANY(?::int[])',
                     [$id, '{' . implode(',', $remove) . '}']);
             }
+            if ($setVendor) {
+                if ($vendor !== null) {
+                    self::assertSingleVendor($vendor, 'SELECT DISTINCT d.vendor FROM net_device_group_members m
+                                                       JOIN net_devices d ON d.id = m.device_id WHERE m.group_id = ?', [$id]);
+                }
+                Db::exec('UPDATE net_device_groups SET auto_vendor = ? WHERE id = ?', [$vendor, $id]);
+            }
         });
         Audit::log($user, $request, 'network.group.update', "$id" . ($name !== null ? " ad=$name" : '') .
-            ($add ? ' +' . implode(',', $add) : '') . ($remove ? ' -' . implode(',', $remove) : ''));
+            ($add ? ' +' . implode(',', $add) : '') . ($remove ? ' -' . implode(',', $remove) : '') .
+            ($setVendor ? ' otomatik üyelik: ' . ($vendor ?? 'kapalı') : ''));
         return ['ok' => true];
+    }
+
+    /**
+     * auto_vendor girdisi: boş/null = kapalı. Açmak kapsamı genişletir (markanın bütün varlıkları gruba girer, gruba yetkili
+     * kısıtlı kullanıcılar onları görür): kısıtlı kullanıcı açamaz.
+     */
+    private static function autoVendor(mixed $value, array $user): ?string
+    {
+        $vendor = is_string($value) ? trim($value) : '';
+        if ($vendor === '') {
+            return null;
+        }
+        if (AssetGroupScope::restricted($user)) {
+            throw ApiError::forbidden('Marka grubuna otomatik üyeliği yalnız bütün varlıkları görebilen kullanıcı açabilir '
+                . '(otomatik eklenen varlıklar yetki kapsamınızın dışında kalabilir).');
+        }
+        if (mb_strlen($vendor) > 200) {
+            throw ApiError::badRequest('Geçersiz marka.');
+        }
+        return $vendor;
+    }
+
+    /** Grubun (ya da kurulacak grubun) bütün üyeleri bu Marka (MAC) üreticisinden olmalı. @param list<mixed> $args */
+    private static function assertSingleVendor(string $vendor, string $sql, array $args): void
+    {
+        $vendors = array_column(Db::all($sql, $args), 'vendor');
+        if (count($vendors) !== 1 || $vendors[0] !== $vendor) {
+            throw ApiError::badRequest('Otomatik üyelik yalnız bütün üyeleri aynı markadan (Marka (MAC): ' . $vendor
+                . ') olan grupta açılabilir.');
+        }
     }
 
     /** Grubu siler; varlıklar Tüm Varlıklar'da kalır. */

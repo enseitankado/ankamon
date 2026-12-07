@@ -32,9 +32,12 @@
  * terminale yazılıp Enter'lanır; çıktı terminalde akar. Toplu (çoklu) terminalde her panoya kendi cihazının
  * işletim sistemine göre komutu gider (Linux/macOS bash, Windows PowerShell).
  *
- * Terminalden uygulanamayanlar menüde soluk: cihaza araç kopyalayan işlemler ("tools" — Komut çalıştır ile görev
- * olarak çalışır). Terminaldeki cihazların sisteminde uygulaması olmayanlar hiç listelenmez (kullanıcı isteği 2026-12-01). Kendi arayüzü olan hazır komut ("ui", ör.
- * Disk editörü) terminale yazılmaz, tek cihazlı terminalde o pencereyi açar.
+ * Liste Komut çalıştır penceresindekiyle AYNIDIR (kullanıcı isteği 2026-12-07): aynı kaynak (ui.devices.ReadyCommandCatalog —
+ * çekirdek hazır işlemleri + eklentilerin hazır komutları), aynı kategoriler, sıra, ★ sabit işareti ve L/W/M harfleri; terminaldeki
+ * cihazların sisteminde uygulaması olmayanlar hiç listelenmez (kullanıcı isteği 2026-12-01). Terminale yazılamayanlar Komut
+ * çalıştır'daki gibi çalışır: eklenti komutu kendi penceresini açar, cihaza araç kopyalayan işlem ("tools") görev olarak çalışır
+ * (çıktısı ayrı pencerede — önceden menüde soluktu), kendi arayüzü olan hazır komut ("ui", ör. Disk editörü) tek cihazda o
+ * pencereyi açar.
  *
  * Gönderim: webssh sayfası pencere düzeyinde "wssh" nesnesi bırakır (bkz. docker/rootfs/multishell/index.html);
  * JSON dizgesi {data} ham iletilir. Tekli terminalde iframe'in kendisi, çoklu terminalde multishell'in iç
@@ -58,44 +61,61 @@ qx.Class.define("ankamon.ui.ssh.TerminalActions", {
           : "Seçilen hazır komut terminale yazılıp çalıştırılır; çıktısı terminalde görünür." });
       const info = text => menu.add(new qx.ui.menu.Button(text).set({ enabled: false }));
       info("Yükleniyor…");
-      Promise.all([ankamon.io.Api.get("/actions"), ankamon.ui.devices.Platforms.load().catch(() => null)]).then(([res]) => {
+      (async () => {
+        const user = await ankamon.io.Api.get("/auth/me");
+        const catalog = await ankamon.ui.devices.ReadyCommandCatalog.load(devices, user);
         menu.removeAll().forEach(w => w.dispose());
-        this.__fill(menu, res.actions || [], devices, frame);
+        this.__fill(menu, catalog.groups, devices, frame, user);
         if (!menu.getChildren().length) {
           info("Çalıştırabileceğiniz hazır komut yok");
         }
-      }).catch(e => {
+      })().catch(e => {
         menu.removeAll().forEach(w => w.dispose());
         info("Hazır komutlar alınamadı: " + (e.message || e));
       });
       return button;
     },
 
-    /** Kategori alt menüleri; her madde uygunluğuna göre etkin/soluk. */
-    __fill(menu, actions, devices, frame) {
+    /**
+     * Kategori alt menüleri — Komut çalıştır listesiyle aynı gruplar, aynı satır metni (ReadyCommandCatalog.itemText) ve ipucu.
+     * @param groups {Array} ReadyCommandCatalog.groups çıktısı
+     */
+    __fill(menu, groups, devices, frame, user) {
+      const Catalog = ankamon.ui.devices.ReadyCommandCatalog;
       const P = ankamon.ui.devices.Platforms;
-      const present = [...new Set(devices.map(d => P.familyOf(d)))];
-      const groups = new Map();
-      actions.forEach(a => {
-        const families = a.platforms || ["linux"];
-        if (!present.some(f => families.includes(f))) {
-          return;
-        }
-        if (!groups.has(a.category)) {
-          groups.set(a.category, new qx.ui.menu.Menu());
-          menu.add(new qx.ui.menu.Button(a.category, null, null, groups.get(a.category)));
-        }
-        const item = new qx.ui.menu.Button(a.title + (a.params.length || a.ui ? "…" : ""));
-        let why = null;
-        if (a.ui) {
-          why = devices.length !== 1 ? "Tek cihazda çalışır — bu cihazın tekli terminalinden ya da Komut çalıştır'dan açın." : null;
-        } else if (a.tools && a.tools.length) {
-          why = "Cihaza araç kopyaladığı için terminalden uygulanamaz — Komut çalıştır ile görev olarak çalıştırın.";
-        }
-        item.set({ enabled: !why, toolTipText: why || a.description || null });
-        item.addListener("execute", () => this.__pick(a, devices, frame));
-        groups.get(a.category).add(item);
+      groups.forEach(({ category, items }) => {
+        const sub = new qx.ui.menu.Menu();
+        menu.add(new qx.ui.menu.Button(`${category} (${items.length})`, null, null, sub));
+        items.forEach(({ title, model }) => {
+          const item = new qx.ui.menu.Button(Catalog.itemText(user, title, model));
+          const a = model.extEntry ? null : model;
+          const how = model.extEntry ? "Eklenti komutu: kendi penceresi açılır (ayarlar ve onay orada)."
+            : a.ui ? (devices.length !== 1 ? "Tek cihazda çalışır — bu cihazın tekli terminalinden açın." : "İşlemin penceresi açılır.")
+              : a.tools && a.tools.length ? "Cihaza araç kopyaladığı için terminale yazılmaz: görev olarak çalışır, çıktısı ayrı pencerede görünür."
+                : "Terminale yazılıp çalıştırılır; çıktısı terminalde görünür.";
+          const description = Catalog.description(model);
+          item.setToolTipText([description, how, P.lettersHint(Catalog.platforms(model))].filter(Boolean).join(" "));
+          item.addListener("execute", () => this.__choose(model, devices, frame, user));
+          sub.add(item);
+        });
       });
+    },
+
+    /** Menüden seçilen hazır komut: terminale yazılabiliyorsa terminalde, değilse Komut çalıştır'daki yoldan çalışır. */
+    __choose(model, devices, frame, user) {
+      if (model.extEntry) {
+        model.extEntry.run(devices, user);
+        return;
+      }
+      if (model.ui && devices.length !== 1) {
+        ankamon.ui.Dialog.alert(`${qx.bom.String.escape(model.title)} tek cihazda çalışır — bu cihazın tekli terminalinden açın.`);
+        return;
+      }
+      if (!model.ui && model.tools && model.tools.length) {
+        ankamon.ui.DeviceOps.runReadyAction(model, devices, user);
+        return;
+      }
+      this.__pick(model, devices, frame);
     },
 
     /** Parametreleri sorar (yoksa ve onay istemiyorsa doğrudan gönderir). */

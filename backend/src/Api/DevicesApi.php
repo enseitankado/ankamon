@@ -51,6 +51,12 @@ final class DevicesApi
         device_os_family(b.id) AS os_family, device_os_source(b.id) AS os_source, b.os_family AS os_family_manual,
         COALESCE(NULLIF(b.facts->>'os_name', ''), (SELECT d.os_guess FROM net_devices d WHERE d.mac IN (b.mac, b.wifi_mac)
             AND COALESCE(d.os_guess, '') <> '' ORDER BY d.last_seen_at DESC NULLS LAST LIMIT 1)) AS os_name,
+        -- Varlıklar'daki Marka (MAC) ve Marka / model (elle > otomatik) — grup grid'lerinin başta gizli sütunları (kullanıcı isteği
+        -- 2026-12-07; Varlıklar'la aynı değerler). Kablolu MAC'in varlığı önce.
+        (SELECT NULLIF(d.vendor, '') FROM net_devices d WHERE d.mac IN (b.mac, b.wifi_mac)
+            ORDER BY (d.mac = b.mac) IS TRUE DESC LIMIT 1) AS mac_vendor,
+        (SELECT COALESCE(NULLIF(d.model, ''), NULLIF(d.model_auto, '')) FROM net_devices d WHERE d.mac IN (b.mac, b.wifi_mac)
+            ORDER BY (d.mac = b.mac) IS TRUE DESC LIMIT 1) AS asset_model,
         b.ssh_ok, b.exporter_ok, b.facts - '{disk_layout,firmware_boot,uefi_vars,mem_spd}'::text[] AS facts, b.etap,
         b.session_username, b.session_locked, extract(epoch FROM b.session_checked_at)::bigint AS session_checked_at,
         -- Ekran kutucuğunda 'Oturumu açık kullanıcı yok (23 dk)': cihaz açık ve taze yoklama (5 dk, no_login
@@ -182,6 +188,7 @@ final class DevicesApi
                     COALESCE(NULLIF(d.label, ''), NULLIF(d.hostname, ''), host(d.ip), d.mac::text) AS label, d.location,
                     " . NetworkApi::NETWORK_OF_IP_SQL . 'd.ip' . NetworkApi::NETWORK_OF_IP_END . " AS network_name,
                     COALESCE(NULLIF(d.device_type, ''), d.type_auto) AS device_type, d.os_guess AS os_name, d.online AS alive,
+                    NULLIF(d.vendor, '') AS mac_vendor, COALESCE(NULLIF(d.model, ''), NULLIF(d.model_auto, '')) AS asset_model,
                     extract(epoch FROM d.last_seen_at)::bigint AS last_seen_at, extract(epoch FROM d.last_log_at)::bigint AS last_log_at
              FROM net_device_group_members m JOIN net_devices d ON d.id = m.device_id
              WHERE m.group_id = ? AND NOT EXISTS (SELECT 1 FROM devices b WHERE d.mac IN (b.mac, b.wifi_mac))

@@ -34,6 +34,7 @@ use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
+use Ankamon\Core\PasswordRetryBackoff;
 use Ankamon\Core\Request;
 use Ankamon\Core\SessionLock;
 
@@ -82,8 +83,18 @@ final class ProfileApi
             throw new ApiError(401, (string) Auth::revokedNotice(), ['revoked' => true]);
         }
         $left = (int) $result['failures_left'];
-        throw new ApiError(403, "Parola hatalı. Kalan deneme: {$left} — sonra güvenlik için oturum kapatılır.",
-            ['failures_left' => $left]);
+        if (!empty($result['wait'])) {
+            // Artan bekleme sürüyor (Core\PasswordRetryBackoff): parola denetlenmedi, kalan deneme hakkı azalmadı.
+            $blocked = PasswordRetryBackoff::blocked((int) $result['wait']);
+            throw new ApiError(429, $blocked->getMessage(), $blocked->extra + ['failures_left' => $left]);
+        }
+        $retry = (int) ($result['retry_after'] ?? 0);
+        if ($retry > 0) {
+            header('Retry-After: ' . $retry);
+        }
+        throw new ApiError(403, "Parola hatalı. Kalan deneme: {$left} — sonra güvenlik için oturum kapatılır."
+            . ($retry > 0 ? ' Yeniden denemeden önce ' . PasswordRetryBackoff::text($retry) . ' bekleyin.' : ''),
+            ['failures_left' => $left] + ($retry > 0 ? ['retry_after' => $retry] : []));
     }
 
     public function show(Request $request, array $user): array

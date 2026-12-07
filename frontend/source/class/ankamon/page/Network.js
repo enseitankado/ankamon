@@ -133,7 +133,9 @@ qx.Class.define("ankamon.page.Network", {
       // IP/maske (ör. 10.255.187.23/24) ve sunucunun o ağa bağlı olduğu arabirim — kullanıcı isteği 2026-11-09.
       { id: "ip_mask", label: "IP/Maske", width: 140 },
       { id: "mac", label: "MAC", width: 140 },
-      { id: "vendor", label: "Marka (üretici)", width: 180 },
+      // "Marka (MAC)" (kullanıcı isteği 2026-12-07; önce "Marka (üretici)"): ağ kartının MAC adresinden bulunan üretici — cihazın
+      // kendi markası olmayabilir. Cihazın markası/modeli ayrı, başta gizli "Marka / model" sütununda (brand_model).
+      { id: "vendor", label: "Marka (MAC)", width: 180 },
       { id: "type", label: "Varlık türü", width: 140 },
       { id: "model", label: "Model", width: 180 },
       { id: "hostname", label: "Bilgisayar adı", width: 150 },
@@ -164,7 +166,11 @@ qx.Class.define("ankamon.page.Network", {
       { id: "groups", label: "Gruplar", hint: "Varlığın üye olduğu varlık grupları", width: 180 },
       // Ağ (kullanıcı isteği 2026-11-27): IP'nin düştüğü ağ — Ağlar ▸ Yeniden adlandır ile verilen ad, yoksa sunucunun
       // o ağa bağlı arabirimi (backend NetworkApi network_name). Sona eklendi (alt satırlar sabit sıra).
-      { id: "net", label: "Ağ", hint: "Varlığın IP adresinin düştüğü ağ: Ağlar düğmesinden verilen ad, ad verilmemişse sunucunun o ağa bağlı arabirimi", width: 120, choices: true }
+      { id: "net", label: "Ağ", hint: "Varlığın IP adresinin düştüğü ağ: Ağlar düğmesinden verilen ad, ad verilmemişse sunucunun o ağa bağlı arabirimi", width: 120, choices: true },
+      // Marka / model (kullanıcı isteği 2026-12-07): Cihaz ayrıntıları penceresindeki "Marka / model" bilgisi — elle yazılan, yoksa
+      // otomatik bulunan değer, o da yoksa bağlı cihaz kaydının donanım bilgisi (Cihaz ▸ Model). Başta gizli (sütun menüsünden
+      // açılır). Sona eklendi (alt satırlar sabit sıra).
+      { id: "brand_model", label: "Marka / model", hint: "Cihazın kendi markası ve modeli (Cihaz ayrıntıları ▸ Marka / model): elle yazılan, yoksa otomatik bulunan, o da yoksa cihazın donanım bilgisi", width: 180, hidden: true }
       // Ayrı "Takma ad" (MAC kaydı) sütunu yok (kullanıcı isteği, 2026-10-19: "Takma ad / Ad" ile yineleniyordu);
       // MAC ↔ takma ad kaydı "Takma ad / Ad"ın kendisini besler — bkz. ui.network.Ops.deviceName (known_alias).
     ];
@@ -317,6 +323,14 @@ qx.Class.define("ankamon.page.Network", {
         return Number.MAX_SAFE_INTEGER;
       }
       return ip.split(".").reduce((acc, part) => acc * 256 + (parseInt(part, 10) || 0), 0);
+    },
+
+    /**
+     * "Marka / model" (kullanıcı isteği 2026-12-07): Cihaz ayrıntıları penceresindeki Marka / model — elle yazılan, yoksa otomatik
+     * bulunan (pencerede "otomatik: …"), o da yoksa bağlı cihaz kaydının donanım bilgisi (Cihaz ▸ Model; NetworkApi hw_product).
+     */
+    brandModel(d) {
+      return String(d.model_manual || d.model_auto || d.hw_product || "").trim();
     },
 
     /** "Son log" hücresi: son 24 saatte "SS:DD", daha eskiyse "GG.AA.YYYY SS:DD"; log yoksa boş. */
@@ -504,6 +518,8 @@ qx.Class.define("ankamon.page.Network", {
         if (load !== this.__groupsLoad) {
           return this.__groupsLoad;
         }
+        // Marka grubuna otomatik üyeliği yalnız kısıtsız kullanıcı açabilir (NetDeviceGroupsApi::autoVendor).
+        this.__canAutoVendor = data.can_auto_vendor !== false;
         return this.__takeGroups(data.groups || []);
       })();
       this.__groupsLoad = load;
@@ -631,7 +647,8 @@ qx.Class.define("ankamon.page.Network", {
           d.sensors_at ? "Var" : "Yok",
           d.location || "",
           this.__groupsText(d.id),
-          d.network_name || ""
+          d.network_name || "",
+          ankamon.page.Network.brandModel(d)
         ]
       }));
       this.__apply();
@@ -670,6 +687,8 @@ qx.Class.define("ankamon.page.Network", {
       const online = devices.filter(d => d.online).length;
       this.__note.setValue((group ? `<b>${qx.bom.String.escape(group.name)}</b> grubu: ` : "") +
         `${devices.length} cihaz, ${online} çevrim içi, ${devices.length - online} çevrim dışı.` +
+        (group && group.auto_vendor ? ` <span title="Grup ▾ ▸ Otomatik üyelik ile kapatılabilir">Otomatik üyelik açık: ` +
+          `<b>${qx.bom.String.escape(group.auto_vendor)}</b> markalı her istemci bulunduğu an gruba eklenir.</span>` : "") +
         (this.__netNote ? " " + this.__netNote : ""));
     },
 
@@ -939,23 +958,29 @@ qx.Class.define("ankamon.page.Network", {
      * olursa açık kalır (ui.network.GroupBuildLog — kullanıcı isteği 2026-11-24).
      */
     async __createGroup(devices) {
-      const name = await ankamon.ui.Dialog.prompt(
-        `İşaretli <b>${devices.length}</b> varlıktan grup oluşturulacak. Grup adı:`, "", "Oluştur", "Grup oluştur");
-      if (!name) {
+      const answer = await this.__askGroupName(devices);
+      if (!answer) {
         return;
       }
+      const { name, autoVendor } = answer;
       const log = new ankamon.ui.network.GroupBuildLog(`Grup oluşturuluyor: ${name}`);
       const managed = this.__managedOf(devices).length;
       log.info(`${devices.length} varlık seçili` + (this.__managed ? `; ${managed} tanesinin cihaz kaydı var (yönetilebilir), ` +
         `${devices.length - managed} tanesi pasif üye olacak` : ""));
+      if (autoVendor) {
+        log.info(`Otomatik üyelik açık: «${autoVendor}» markalı bütün istemciler (şimdi ve ileride bulunanlar) gruba eklenecek`);
+      }
       try {
         const res = await log.step(`Grup kaydı ve ${devices.length} varlık üyeliği yazılıyor`,
-          () => ankamon.io.Api.post("/network/groups", { name, ids: devices.map(d => d.id) }), r => `grup no ${r.id}`);
+          () => ankamon.io.Api.post("/network/groups", { name, ids: devices.map(d => d.id), auto_vendor: autoVendor }),
+          r => `grup no ${r.id}`);
         this._checkAll(this.__table, false);
         const group = await log.step("Gruplar yeniden okunuyor, sol menü güncelleniyor",
           async () => (await this.__loadGroups()).find(g => g.id === res.id),
           g => (g ? `${g.members.length} üye` : "grup listede görünmedi"));
-        if (group && group.members.length !== devices.length) {
+        if (group && autoVendor && group.members.length > devices.length) {
+          log.info(`Aynı markalı ${group.members.length - devices.length} varlık daha otomatik eklendi`);
+        } else if (group && group.members.length !== devices.length) {
           log.info(`Uyarı: ${devices.length} varlık gönderildi, grupta ${group.members.length} üye var ` +
             "(bu arada silinmiş varlıklar olabilir).");
         }
@@ -965,6 +990,92 @@ qx.Class.define("ankamon.page.Network", {
         log.finish(`«${name}» grubu oluşturuldu.`);
       } catch (e) {
         log.fail("Grup oluşturulamadı. Ayrıntı yukarıdaki kırmızı satırda.");
+      }
+    },
+
+    /** Varlıkların hepsinin ortak Marka (MAC) üreticisi; boş ya da karışıksa null. */
+    __singleVendor(devices) {
+      const vendors = [...new Set(devices.map(d => d && d.vendor || ""))];
+      return vendors.length === 1 && vendors[0] ? vendors[0] : null;
+    },
+
+    /** Varlıklar'da bu Marka (MAC) üreticisinden kaç varlık var. */
+    __vendorCount(vendor) {
+      return this.__devices ? [...this.__devices.values()].filter(d => d.vendor === vendor).length : 0;
+    },
+
+    /**
+     * Grup oluştur penceresi: grup adı + (işaretlilerin hepsi aynı markadansa) seçimlik «bu markanın bütün istemcileri gruba
+     * otomatik eklensin» — varsayılan kapalı (kullanıcı isteği 2026-12-07; göç 085).
+     * @return {Promise<Map|null>} {name, autoVendor (marka ya da null)} ya da vazgeçilince null
+     */
+    __askGroupName(devices) {
+      const esc = qx.bom.String.escape;
+      const vendor = this.__canAutoVendor !== false ? this.__singleVendor(devices) : null;
+      return new Promise(resolve => {
+        const win = ankamon.ui.Dialog.window("Grup oluştur", 460);
+        let answer = null;
+        win.add(new qx.ui.basic.Label(`İşaretli <b>${devices.length}</b> varlıktan grup oluşturulacak. Grup adı:`)
+          .set({ rich: true, wrap: true }));
+        const field = new qx.ui.form.TextField("");
+        win.add(field);
+        let auto = null;
+        if (vendor) {
+          const total = this.__vendorCount(vendor);
+          auto = new qx.ui.form.CheckBox(`Bu markanın bütün istemcileri bu gruba otomatik eklensin`).set({ value: false, marginTop: 6 });
+          win.add(auto);
+          win.add(new qx.ui.basic.Label(`Marka (MAC): <b>${esc(vendor)}</b> — Varlıklar'da şu an bu markadan ${total} varlık var` +
+            (total > devices.length ? ` (işaretlilerin dışında ${total - devices.length})` : "") + ". Açıksa bu markanın yönetilebilir " +
+            "olsun olmasın bütün istemcileri gruba girer; ağda yeni bulunanlar da bulundukları an eklenir. Gruptan elle çıkardığınız " +
+            "bir istemci bir daha otomatik eklenmez.").set({ rich: true, wrap: true, textColor: "app-muted", marginLeft: 22 }));
+        }
+        const cancel = new qx.ui.form.Button("Vazgeç");
+        const ok = new qx.ui.form.Button("Oluştur");
+        const accept = () => {
+          const name = (field.getValue() || "").trim();
+          if (!name) {
+            field.focus();
+            return;
+          }
+          answer = { name, autoVendor: auto && auto.getValue() ? vendor : null };
+          win.close();
+        };
+        cancel.addListener("execute", () => win.close());
+        ok.addListener("execute", accept);
+        field.addListener("keypress", e => {
+          if (e.getKeyIdentifier() === "Enter") {
+            accept();
+          }
+        });
+        win.addListener("close", () => resolve(answer));
+        ankamon.ui.Dialog.buttons(win, [cancel, ok]);
+        win.open();
+        win.addListenerOnce("appear", () => field.focus());
+      });
+    },
+
+    /**
+     * Grup ▾ ▸ Otomatik üyelik: marka grubunda (bütün üyeler aynı Marka (MAC) üreticisinden) o markanın bütün istemcilerini
+     * kendiliğinden ekleme seçeneğini açar/kapatır (kullanıcı isteği 2026-12-07; göç 085).
+     */
+    async __toggleAutoVendor(group, vendor, on) {
+      const esc = qx.bom.String.escape;
+      if (on) {
+        const missing = this.__devices ? [...this.__devices.values()].filter(d => d.vendor === vendor && !group.members.includes(d.id)).length : 0;
+        if (!await ankamon.ui.Dialog.confirm(`<b>${esc(group.name)}</b> grubunda otomatik üyelik açılsın mı?<br><br>` +
+          `<b>${esc(vendor)}</b> markalı bütün istemciler (yönetilebilir olsun olmasın) gruba eklenir — şu an gruba girecek ` +
+          `${missing} varlık var; ağda yeni bulunanlar da bulundukları an eklenir. Bu gruptan daha önce elle çıkardığınız istemciler ` +
+          "eklenmez.", "Otomatik üyeliği aç")) {
+          return;
+        }
+      }
+      try {
+        await ankamon.io.Api.patch("/network/groups/" + group.id, { auto_vendor: on ? vendor : null });
+        await this.__loadGroups();
+        this.__keepChecks(() => this.__apply());
+        this.__updateNote();
+      } catch (e) {
+        ankamon.ui.Dialog.error(e);
       }
     },
 
@@ -990,8 +1101,11 @@ qx.Class.define("ankamon.page.Network", {
     async __leaveGroups(groups, devices) {
       const names = groups.map(g => "<b>" + qx.bom.String.escape(g.name) + "</b>").join(", ");
       const what = devices.length > 1 ? `Seçili ${devices.length} varlık` : `<b>${qx.bom.String.escape(ankamon.ui.network.Ops.deviceName(devices[0]))}</b>`;
+      const autos = groups.filter(g => g.auto_vendor).map(g => "<b>" + qx.bom.String.escape(g.name) + "</b>");
       if (!await ankamon.ui.Dialog.confirm(`${what} şu gruplardan çıkarılsın mı?<br>${names}<br><br>` +
-        "Varlıklar Varlıklar'da kalır; yalnız grup üyelikleri silinir.", "Bütün gruplarından çıkar")) {
+        "Varlıklar Varlıklar'da kalır; yalnız grup üyelikleri silinir." +
+        (autos.length ? `<br>Otomatik üyeliği açık ${autos.join(", ")} grubu çıkarılan varlıkları bir daha kendiliğinden eklemez.` : ""),
+      "Bütün gruplarından çıkar")) {
         return;
       }
       const errors = [];
@@ -1056,6 +1170,20 @@ qx.Class.define("ankamon.page.Network", {
       };
       add(`İşaretlileri gruptan çıkar${checked.length ? ` (${checked.length})` : ""}`,
         () => this.__changeMembers(group, checked, true), checked.length > 0);
+      // Otomatik üyelik (kullanıcı isteği 2026-12-07): yalnız bütün üyeleri aynı Marka (MAC) üreticisinden olan grupta açılabilir;
+      // açıkken her zaman kapatılabilir. Kısıtlı kullanıcı açamaz (kapsam genişler).
+      const members = group.members.map(id => this.__devices && this.__devices.get(id)).filter(Boolean);
+      const vendor = group.auto_vendor || this.__singleVendor(members);
+      const autoItem = new qx.ui.menu.CheckBox(vendor ? `Otomatik üyelik: ${vendor} markalı bütün istemciler`
+        : "Otomatik üyelik (yalnız tek markalı grupta)").set({ value: !!group.auto_vendor });
+      autoItem.setEnabled(!!group.auto_vendor || (!!vendor && this.__canAutoVendor !== false));
+      autoItem.setToolTipText(group.auto_vendor
+        ? "Açık: bu markanın ağda bulunan her istemcisi bulunduğu an gruba eklenir. Gruptan elle çıkarılan istemci bir daha eklenmez. Tıklayınca kapanır."
+        : !vendor ? "Grubun üyeleri farklı markalardan (Marka (MAC)); otomatik üyelik yalnız tek markalı grupta açılabilir."
+          : this.__canAutoVendor === false ? "Otomatik üyeliği yalnız bütün varlıkları görebilen kullanıcı açabilir."
+            : "Bu markanın yönetilebilir olsun olmasın bütün istemcilerini gruba ekler; ağda yeni bulunanlar da bulundukları an eklenir.");
+      autoItem.addListener("execute", () => this.__toggleAutoVendor(group, vendor, !group.auto_vendor));
+      menu.add(autoItem);
       add("Grubu yeniden adlandır…", () => this.__renameGroup(group));
       add("Grubu sil…", () => this.__deleteGroup(group));
       menu.setOpener(button);
