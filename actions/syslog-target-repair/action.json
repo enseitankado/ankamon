@@ -1,0 +1,9 @@
+{
+  "title": "Log iletim ayarını onar",
+  "description": "Merkezi log ayarındaki (/etc/rsyslog.d/90-tiha-remote.conf) cihazdaki rsyslog sürümünün tanımadığı parametreleri düzeltir: eski TiHA'nın (Kasım 2026 öncesi) yazdığı action.resumeintervalmultiplier satırı silinir, UDP.RebindInterval → RebindInterval. Bu satırlar her rsyslog başlangıcında «parameter … not known» hatası bastırıyor ve tam yapılandırma doğrulamasını (rsyslogd -N1) bozuyordu; log iletimi etkilenmez. Ayar düzgünse hiçbir şey değiştirmez. Dosya önce yedeklenir, düzeltilmiş hali doğrulanmazsa eskiye dönülür; değişiklik olursa rsyslog yeniden başlatılır.",
+  "category": "Loglar",
+  "feature": "actions",
+  "confirm": true,
+  "timeout": 120,
+  "params": []
+}

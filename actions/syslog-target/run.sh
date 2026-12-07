@@ -14,7 +14,10 @@ case "${PROFILE:-bakim}" in
     *) PROFILE=bakim
        SELECTORS='auth,authpriv.* kern.warning daemon.notice syslog.* local0,local1,local2,local3,local4,local5,local6,local7.*' ;;
 esac
-if [ "${PROTO:-tcp}" = udp ]; then REBIND='UDP.RebindInterval="60"'; else PROTO=tcp; REBIND='RebindInterval="60"'; fi
+# omfwd action() söz diziminde parametre TCP ve UDP için aynıdır: «UDP.RebindInterval» rsyslog 8.2302'de (Pardus ETAP 23) yok —
+# yazıldığında aşağıdaki doğrulama hep düşüyor, UDP seçimi her seferinde geri dönüyordu (2026-12-07, cihazda rsyslogd -N1 ile).
+[ "${PROTO:-tcp}" = udp ] || PROTO=tcp
+REBIND='RebindInterval="60"'
 
 command -v rsyslogd >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y rsyslog
 mkdir -p /var/lib/rsyslog
