@@ -56,7 +56,7 @@ final class NetDeviceGroupsApi
     public function deviceGroups(Request $request, array $user): array
     {
         $rows = Db::all(
-            "SELECT g.id, g.name, g.auto_vendor,
+            "SELECT g.id, g.name, g.auto_vendor, g.auto_type,
                     COALESCE(array_agg(DISTINCT m.device_id) FILTER (WHERE m.device_id IS NOT NULL), '{}') AS members,
                     COALESCE(array_agg(DISTINCT b.id) FILTER (WHERE b.id IS NOT NULL), '{}') AS devices,
                     count(DISTINCT d.id) FILTER (WHERE COALESCE(NULLIF(d.device_type, ''), d.type_auto) = 'Akıllı tahta') AS smart
@@ -79,6 +79,8 @@ final class NetDeviceGroupsApi
                 'sensors' => count(array_filter($devices, static fn(int $id) => !empty($sensors[$id]))),
                 // Marka grubuna otomatik üyelik açıksa Marka (MAC) değeri (göç 085), kapalıysa null.
                 'auto_vendor' => $r['auto_vendor'],
+                // Otomatik üyelikte grubun türü (göç 089): türü elle bundan başka seçilmiş varlık otomatik eklenmez; null = tür denetimi yok.
+                'auto_type' => $r['auto_type'],
             ];
         }, $rows),
             // Otomatik üyeliği yalnız kısıtsız kullanıcı açabilir (bkz. autoVendor) — arayüz seçeneği buna göre gösterir.
@@ -88,7 +90,8 @@ final class NetDeviceGroupsApi
     /**
      * Gövde: {name, ids:[…], auto_vendor?} — ids Tüm Varlıklar'da işaretli varlıklar. auto_vendor (kullanıcı isteği 2026-12-07):
      * işaretlilerin hepsi aynı Marka (MAC) üreticisindense o üreticinin adı — bu markanın bütün istemcileri gruba kendiliğinden
-     * eklenir (göç 085 tetikleyicileri; var olanlar grup kurulurken eklenir).
+     * eklenir (göç 085 tetikleyicileri; var olanlar grup kurulurken eklenir). Grubun türü işaretlilerin yarıdan çoğunun türüdür;
+     * Varlıklar'da türü elle başka bir şey seçilmiş varlık otomatik eklenmez — elle seçilen tür bütün otomatik kuralları ezer (göç 089).
      */
     public function createDeviceGroup(Request $request, array $user): array
     {
@@ -238,12 +241,16 @@ final class NetDeviceGroupsApi
         return array_values(array_unique($ids));
     }
 
-    /** Yalnız Tüm Varlıklar'da var olan varlıklar eklenir (silinmiş kimlik sessizce atlanır). */
+    /**
+     * Yalnız Tüm Varlıklar'da var olan varlıklar eklenir (silinmiş kimlik sessizce atlanır). Kullanıcının eklediği üyelik otomatik
+     * değildir (auto = false; zaten otomatik eklenmiş varlık elle yeniden eklenince de): türü sonradan değişse de gruptan düşmez (göç 089).
+     */
     private static function addMembers(int $groupId, array $ids): void
     {
         if ($ids) {
             Db::exec('INSERT INTO net_device_group_members (group_id, device_id)
-                      SELECT ?, d.id FROM net_devices d WHERE d.id = ANY(?::int[]) ON CONFLICT DO NOTHING',
+                      SELECT ?, d.id FROM net_devices d WHERE d.id = ANY(?::int[])
+                      ON CONFLICT (group_id, device_id) DO UPDATE SET auto = false WHERE net_device_group_members.auto',
                 [$groupId, '{' . implode(',', $ids) . '}']);
         }
     }

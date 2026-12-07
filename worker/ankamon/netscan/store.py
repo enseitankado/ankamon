@@ -42,8 +42,9 @@ MISSES_BEFORE_OFFLINE = 2
 # Aday sorgularında: cihazın ağı cihaz ağı mı (Ayarlar ▸ Ağ arabirimleri; bkz. netroles) YA DA cihazın kendisi cihaz
 # (MAC'iyle sınıflandırılmış, elle cihaz seçilmiş ya da Cihazlar'da kayıtlı). Ayrıntılı taramalar (servis, paylaşım,
 # etkinlik, ad) idari ağdaki sıradan bilgisayarlara yapılmaz ama cihazlar hangi ağda olursa olsun taranır
-# (kullanıcı isteği 2026-11-09: cihazlar bütün ağ bağdaştırıcılarından algılanır).
-_DEVICE_NET = ("(" + netroles.device_net_sql("n") + f" OR d.type_auto = '{classify.DEVICE}' OR d.device_type = '{classify.DEVICE}'"
+# (kullanıcı isteği 2026-11-09: cihazlar bütün ağ bağdaştırıcılarından algılanır). Tür Varlıklar'daki gibidir: elle seçilen tür
+# otomatik türü ezer (kullanıcı isteği 2026-12-07 — MAC'i tahta diyen ama elle «Bilgisayar» yapılan varlık cihaz sayılmaz).
+_DEVICE_NET = ("(" + netroles.device_net_sql("n") + f" OR COALESCE(NULLIF(d.device_type, ''), d.type_auto) = '{classify.DEVICE}'"
               " OR EXISTS (SELECT 1 FROM devices bb WHERE bb.mac = d.mac OR bb.wifi_mac = d.mac))")
 
 

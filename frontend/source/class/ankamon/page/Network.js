@@ -688,7 +688,9 @@ qx.Class.define("ankamon.page.Network", {
       this.__note.setValue((group ? `<b>${qx.bom.String.escape(group.name)}</b> grubu: ` : "") +
         `${devices.length} cihaz, ${online} çevrim içi, ${devices.length - online} çevrim dışı.` +
         (group && group.auto_vendor ? ` <span title="Grup ▾ ▸ Otomatik üyelik ile kapatılabilir">Otomatik üyelik açık: ` +
-          `<b>${qx.bom.String.escape(group.auto_vendor)}</b> markalı her istemci bulunduğu an gruba eklenir.</span>` : "") +
+          `<b>${qx.bom.String.escape(group.auto_vendor)}</b> markalı her istemci bulunduğu an gruba eklenir` +
+          (group.auto_type ? ` (türü Varlıklar'da elle «${qx.bom.String.escape(group.auto_type)}» dışında bir şey seçilmiş olanlar hariç)` : "") +
+          ".</span>" : "") +
         (this.__netNote ? " " + this.__netNote : ""));
     },
 
@@ -999,6 +1001,25 @@ qx.Class.define("ankamon.page.Network", {
       return vendors.length === 1 && vendors[0] ? vendors[0] : null;
     },
 
+    /**
+     * Varlıkların yarıdan çoğunun türü (Varlıklar'daki tür: elle seçilen, yoksa otomatik); yoksa null. Otomatik üyelik açılınca
+     * grubun türü üyelerden böyle hesaplanır (göç 089 ankamon_group_majority_type).
+     */
+    __majorityType(devices) {
+      const counts = new Map();
+      devices.forEach(d => counts.set(d && d.device_type || "", (counts.get(d && d.device_type || "") || 0) + 1));
+      return [...counts].find(([t, n]) => t && n * 2 > devices.length)?.[0] || null;
+    },
+
+    /**
+     * Otomatik üyelik bu varlığı alır mı: türü Varlıklar'da elle grubun türünden başka bir şey seçilmişse almaz — elle seçilen tür
+     * bütün otomatik kuralları ezer (kullanıcı isteği 2026-12-07; göç 089 ankamon_group_auto_type_ok).
+     */
+    __autoTypeOk(type, d) {
+      const manual = d.device_type_manual || "";
+      return !type || !manual || manual === type;
+    },
+
     /** Varlıklar'da bu Marka (MAC) üreticisinden kaç varlık var. */
     __vendorCount(vendor) {
       return this.__devices ? [...this.__devices.values()].filter(d => d.vendor === vendor).length : 0;
@@ -1012,6 +1033,7 @@ qx.Class.define("ankamon.page.Network", {
     __askGroupName(devices) {
       const esc = qx.bom.String.escape;
       const vendor = this.__canAutoVendor !== false ? this.__singleVendor(devices) : null;
+      const type = vendor ? this.__majorityType(devices) : null;
       return new Promise(resolve => {
         const win = ankamon.ui.Dialog.window("Grup oluştur", 460);
         let answer = null;
@@ -1027,7 +1049,9 @@ qx.Class.define("ankamon.page.Network", {
           win.add(new qx.ui.basic.Label(`Marka (MAC): <b>${esc(vendor)}</b> — Varlıklar'da şu an bu markadan ${total} varlık var` +
             (total > devices.length ? ` (işaretlilerin dışında ${total - devices.length})` : "") + ". Açıksa bu markanın yönetilebilir " +
             "olsun olmasın bütün istemcileri gruba girer; ağda yeni bulunanlar da bulundukları an eklenir. Gruptan elle çıkardığınız " +
-            "bir istemci bir daha otomatik eklenmez.").set({ rich: true, wrap: true, textColor: "app-muted", marginLeft: 22 }));
+            "bir istemci bir daha otomatik eklenmez." + (type ? ` Türü Varlıklar'da elle «${esc(type)}» dışında bir şey seçilmiş ` +
+            "varlık da eklenmez (elle seçilen tür otomatik kuralları ezer)." : ""))
+            .set({ rich: true, wrap: true, textColor: "app-muted", marginLeft: 22 }));
         }
         const cancel = new qx.ui.form.Button("Vazgeç");
         const ok = new qx.ui.form.Button("Oluştur");
@@ -1061,11 +1085,15 @@ qx.Class.define("ankamon.page.Network", {
     async __toggleAutoVendor(group, vendor, on) {
       const esc = qx.bom.String.escape;
       if (on) {
-        const missing = this.__devices ? [...this.__devices.values()].filter(d => d.vendor === vendor && !group.members.includes(d.id)).length : 0;
+        const members = group.members.map(id => this.__devices && this.__devices.get(id)).filter(Boolean);
+        const type = this.__majorityType(members);
+        const missing = this.__devices ? [...this.__devices.values()].filter(d => d.vendor === vendor && !group.members.includes(d.id) &&
+          this.__autoTypeOk(type, d)).length : 0;
         if (!await ankamon.ui.Dialog.confirm(`<b>${esc(group.name)}</b> grubunda otomatik üyelik açılsın mı?<br><br>` +
           `<b>${esc(vendor)}</b> markalı bütün istemciler (yönetilebilir olsun olmasın) gruba eklenir — şu an gruba girecek ` +
           `${missing} varlık var; ağda yeni bulunanlar da bulundukları an eklenir. Bu gruptan daha önce elle çıkardığınız istemciler ` +
-          "eklenmez.", "Otomatik üyeliği aç")) {
+          "eklenmez." + (type ? ` Türü Varlıklar'da elle «${esc(type)}» dışında bir şey seçilmiş varlıklar da eklenmez (elle ` +
+          "seçilen tür otomatik kuralları ezer)." : ""), "Otomatik üyeliği aç")) {
           return;
         }
       }
@@ -1178,7 +1206,9 @@ qx.Class.define("ankamon.page.Network", {
         : "Otomatik üyelik (yalnız tek markalı grupta)").set({ value: !!group.auto_vendor });
       autoItem.setEnabled(!!group.auto_vendor || (!!vendor && this.__canAutoVendor !== false));
       autoItem.setToolTipText(group.auto_vendor
-        ? "Açık: bu markanın ağda bulunan her istemcisi bulunduğu an gruba eklenir. Gruptan elle çıkarılan istemci bir daha eklenmez. Tıklayınca kapanır."
+        ? "Açık: bu markanın ağda bulunan her istemcisi bulunduğu an gruba eklenir. Gruptan elle çıkarılan istemci bir daha eklenmez." +
+          (group.auto_type ? ` Türü Varlıklar'da elle «${group.auto_type}» dışında bir şey seçilmiş varlık eklenmez; otomatik eklenmiş ` +
+            "varlığın türü sonradan elle değiştirilirse gruptan çıkar." : "") + " Tıklayınca kapanır."
         : !vendor ? "Grubun üyeleri farklı markalardan (Marka (MAC)); otomatik üyelik yalnız tek markalı grupta açılabilir."
           : this.__canAutoVendor === false ? "Otomatik üyeliği yalnız bütün varlıkları görebilen kullanıcı açabilir."
             : "Bu markanın yönetilebilir olsun olmasın bütün istemcilerini gruba ekler; ağda yeni bulunanlar da bulundukları an eklenir.");
