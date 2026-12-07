@@ -34,6 +34,7 @@ use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
+use Ankamon\Core\EnrollPlatform;
 use Ankamon\Core\NeighborMacLookup;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
@@ -44,9 +45,18 @@ use Ankamon\Core\Settings;
  * (parolaya dokunmaz), güvenlik duvarında 22/tcp'yi açar ve cihazı SSH kimliğiyle birlikte bildirir (/k/<kod>/done). Cihaz
  * yönetici onaylayana dek bekler (device_enroll_requests; onay: SshTrustApi).
  *
- * Güvenlik: betikte gizli bilgi YOKTUR. Betiğin yolda değiştirilmemesi: Linux komutu HTTPS'te sunucu anahtarının parmak izini
- * (--pinnedpubkey), Windows komutu betiğin SHA-256'sını taşır. Windows bildirimi yalnız komut satırında duran gizli değerle
- * HMAC'lidir. Kod süreli ve cihaz sayısı sınırlıdır (varsayılan 1), iptal edilebilir.
+ * İstemci teşhisi (kullanıcı isteği 2026-12-07, teshis.htm; bkz. Core\EnrollPlatform): komutu üreten tarayıcının başlıkları
+ * YALNIZ talimatı seçer (createFromLogin → client/howto); paket kararını betiğin hedefte yaptığı yoklama verir — betik
+ * olguları ön denetimle gönderir, sunucu paket anahtarını (biçim/dağıtım/sürüm/mimari) ve Ankamon'daki önbellek deposunu
+ * döndürür ya da kurulumu durdurur (DESTEKSIZ, BELIRSIZ).
+ *
+ * Güvenlik: betikte gizli bilgi YOKTUR. Tek satırlık komut (Windows'ta cmd ve PowerShell'de aynı; Linux'ta POSIX sh, curl
+ * yoksa wget, root değilse sudo, o da yoksa doas) betiği düz HTTP'den çeker ve SHA-256'sını komuttaki değerle karşılaştırır:
+ * yolda değiştirilen betik çalışmaz. Düz HTTP bilinçli: Windows 7/2008 R2, Server 2012 R2/2016 (TLS 1.2 kapalı) ve eski curl
+ * (CentOS 7, --pinnedpubkey yok) ile busybox wget (Alpine, sabitleme yok) yerel CA'ya güvenemez. Betiğin indirdiği her şey
+ * betiğe gömülü özetle (CA, Windows OpenSSH paketi), pinli HTTPS'le (deb önbelleği) ya da dağıtımın paket imzasıyla
+ * (rpm/apk/pacman önbelleği) doğrulanır. Ankamon'a gönderilenler (ön denetim, bildirim) yalnız komut satırında duran gizli
+ * değerle HMAC'lidir. Kod süreli ve cihaz sayısı sınırlıdır (varsayılan 1), iptal edilebilir.
  */
 final class EnrollApi
 {
@@ -96,7 +106,11 @@ final class EnrollApi
         // makinede çalıştırılırsa done() otomatik onay vermez (pending kalır). Böylece RAT/keylogger ile çalınan komut
         // saldırganın makinesini sessizce güvenilir istemci yapamaz; betik de kendi adresini denetler (yamalanmadan çalışmaz).
         $out = self::newToken($request, $owner, 60, 1, true, $request->ip() ?: null);
-        return ['ssh_user' => self::sshUser(), 'code' => $out['code'], 'expires_at' => $out['expires_at'], 'commands' => $out['commands']];
+        // Talimat sınıfı (teshis.htm): komutu üreten tarayıcı eklenecek bilgisayarın kendisidir (bind_ip). Başlık yalnız hangi
+        // talimatın gösterileceğini seçer; aile bilinmiyorsa pencere Windows ve Linux talimatlarının ikisini de gösterir.
+        $client = EnrollPlatform::fromHeaders($_SERVER);
+        return ['ssh_user' => self::sshUser(), 'code' => $out['code'], 'expires_at' => $out['expires_at'], 'commands' => $out['commands'],
+            'client' => $client, 'howto' => EnrollPlatform::howto($client)];
     }
 
     /**
@@ -120,12 +134,17 @@ final class EnrollApi
             }
             $out = self::newToken($request, $owner, 60, 1, true, $request->ip() ?: null);
             $esc = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
-            $lin = (string) ($out['commands']['linux'] ?? '');
-            $win = (string) ($out['commands']['windows'] ?? '');
-            $body = '<p>Komut üretildi. <b>Eklemek istediğiniz bilgisayarda</b> aşağıdaki komutu yönetici terminalinde '
-                . 'çalıştırın. Komut 60 dakika ve tek bilgisayar için geçerlidir.</p>'
-                . ($lin !== '' ? '<p><b>Linux / macOS</b> (terminal):</p><pre>' . $esc($lin) . '</pre>' : '')
-                . ($win !== '' ? '<p><b>Windows</b> (PowerShell — "Yönetici olarak çalıştır"):</p><pre>' . $esc($win) . '</pre>' : '')
+            // Metin tarayıcı (Lynx, w3m…) işletim sistemi bildirmez: talimat sınıfı çoğu kez "bilinmiyor" → iki talimat.
+            $how = EnrollPlatform::howto(EnrollPlatform::fromHeaders($_SERVER));
+            $list = static fn(array $lines): string => '<ol>' . implode('', array_map(static fn($l) => '<li>' . $esc((string) $l) . '</li>', $lines)) . '</ol>';
+            $body = '<p>Komut üretildi. <b>Eklemek istediğiniz bilgisayarda</b> çalıştırın. Komut 60 dakika ve tek bilgisayar için geçerlidir.</p>';
+            foreach ($how['show'] as $fam) {
+                $cmd = (string) ($out['commands'][$fam] ?? '');
+                if ($cmd !== '') {
+                    $body .= '<h3>' . ($fam === 'windows' ? 'Windows' : 'Linux') . '</h3>' . $list($how[$fam]) . '<pre>' . $esc($cmd) . '</pre>';
+                }
+            }
+            $body .= '<p>' . implode('<br>', array_map($esc, $how['notes'])) . '</p>'
                 . '<p>Komut çalıştıktan sonra bu bilgisayar kısa süre içinde Ankamon\'a eklenir.</p>'
                 . '<p><a href="/api/enroll/text">Yeni bir komut üret</a></p>';
             self::textPage(200, "İstemci kurulum komutu", $body);
@@ -213,28 +232,28 @@ final class EnrollApi
         exit;
     }
 
-    /** Katılım betiği: aynı kod ve adres için hep aynı metin (Windows komutu SHA-256'sını taşır). */
+    /** Katılım betiği: aynı kod ve adres için hep aynı metin (komut, betiğin SHA-256'sını taşır — bkz. tokenOut). */
     private static function scriptBody(bool $windows, string $code, string $expires, ?string $bindIp = null): string
     {
         $tpl = (string) file_get_contents(dirname(__DIR__, 2) . '/config/enroll/' . ($windows ? 'enroll-windows.ps1' : 'enroll-linux.sh'));
         return strtr(str_replace("\r\n", "\n", $tpl), [
-            '__ANKAMON_URL__' => ($windows ? self::base() : self::secureBase()) . '/k/' . $code,
+            // Düz HTTP (/k/ HTTPS'e yönlenmez): betik komuttaki SHA-256 ile, ön denetim/bildirim gizli değerle (HMAC) korunur.
+            '__ANKAMON_URL__' => self::base() . '/k/' . $code,
             '__ANKAMON_PIN__' => self::tlsPin(),
             '__ANKAMON_SSH_USER__' => self::sshUser(),
             '__ANKAMON_PUBKEY__' => SshTrustApi::publicKey(),
             '__ANKAMON_EXPIRES__' => $expires,
             // Katılım aracı Ankamon'un yerel CA'sını cihazın güven deposuna da kurar: böylece o cihazdaki tarayıcılar
             // Ankamon arayüzüne "güvenilmez sertifika" uyarısı olmadan girer. İndirilen sertifika betiğe gömülü SHA-256 ile
-            // doğrulanır (betiğin kendisi Linux'ta pinli HTTPS'ten, Windows'ta SHA denetimli komutla geldiği için bu
-            // parmak izi güvenilir bir köktür; taşıt HTTP olsa bile sahte CA kurulamaz).
-            '__ANKAMON_CA_URL__' => ($windows ? self::base() : self::secureBase()) . '/ankamon-ca.crt',
+            // doğrulanır (betiğin kendisi SHA denetimli komutla geldiği için — 2026-12-07'den beri Linux'ta da — bu parmak
+            // izi güvenilir bir köktür; taşıt HTTP olsa bile sahte CA kurulamaz).
+            '__ANKAMON_CA_URL__' => self::base() . '/ankamon-ca.crt',
             '__ANKAMON_CA_SHA256__' => self::caSha(),
-            // Windows katılımı için tamponlanan OpenSSH kurulum paketi (yalnız Windows betiğinde kullanılır): yavaş ağda
-            // Windows Update yerine bu yerel kopya (LAN) çekilir. İndirilen zip, betiğe gömülü SHA-256 ile doğrulanır —
-            // betiğin kendisi SHA denetimli komutla geldiğinden bu parmak izi güvenilirdir. Paket yoksa SHA '' olur ve
-            // betik Ankamon'u hiç denemez (Windows Update'e düşer). Düz HTTP: /k/ gibi sertifika güveni gerekmesin.
-            '__ANKAMON_SSH_ZIP_URL__' => self::base() . '/ankamon-openssh-win64.zip',
-            '__ANKAMON_SSH_ZIP_SHA256__' => self::sshZipSha(),
+            // Windows katılımı için tamponlanan OpenSSH kurulum paketleri (yalnız Windows betiğinde): mimari başına (x64,
+            // x86, arm64) adres + SHA-256 tablosu. Betik ön denetimde sunucunun seçtiği mimarinin (PAKET win/<mimari>)
+            // paketini çeker ve buradaki özetle doğrular — betik SHA denetimli komutla geldiğinden tablo güvenilirdir. O
+            // mimarinin paketi yoksa betik Windows Update'e düşer. Düz HTTP: /k/ gibi sertifika güveni gerekmesin.
+            '__ANKAMON_SSH_ZIPS__' => $windows ? self::sshZipsPs() : '',
             // IP bağlama (göç 077; yalnız giriş ekranı komutunda dolu): komutu üreten bilgisayarın adresi. Betik önce
             // kendi adresini denetler (başka makinede çalışmaz); asıl güvence sunucudadır (done() otomatik onayı aynı
             // adrese bağlar). Boşsa (yönetici komutu) denetim yapılmaz. Değer SHA denetimli betiğe gömülü geldiği için
@@ -243,6 +262,9 @@ final class EnrollApi
             // Uzaktan açma (WoL) hazırlığı (kullanıcı isteği 2026-12-03): Windows betiği ilk adımda hazır işlem
             // wake-on-lan'ın Windows betiğini çalıştırır — tek kaynak, kayıtlı cihazlarda Komut çalıştır ile aynı iş.
             '__ANKAMON_WOL_PS1__' => $windows ? self::wolScript() : '',
+            // rpm/apk/pacman paket önbelleği (kullanıcı isteği 2026-12-07; yalnız Linux betiği): düz HTTP — depoyu cihaz
+            // dağıtımın imzasıyla doğrular (bkz. worker executor/linux_pkg_cache_multi.py). Asıl adres ön denetimden (DEPO).
+            '__ANKAMON_PKG_URL__' => $windows ? '' : self::base() . '/ankamon-pkg',
             // Linux paket önbelleği (kullanıcı isteği 2026-12-04; yalnız Linux betiği): worker'ın aylık güncellediği düz apt
             // depoları (/data/apt-cache → nginx /ankamon-apt/<ID>/<sürüm adı>/<mimari>/). Betik OpenSSH'i (ve WoL için
             // ethtool'u) önce buradan kurar — internete ulaşamayan bilgisayar da katılabilir; depo yoksa internete düşer.
@@ -260,17 +282,26 @@ final class EnrollApi
         $dir = \Ankamon\Core\Actions::dir('wake-on-lan');
         $file = $dir !== null ? \Ankamon\Core\Platforms::actionScript($dir, 'windows') : null;
         $body = $file !== null ? (string) @file_get_contents($file) : '';
-        return $body !== '' ? str_replace("\r\n", "\n", $body) : "throw 'WoL betigi yok'";
+        $body = str_replace("\r\n", "\n", $body);
+        // Windows betiğinin ana gövdesi tek tırnaklı here-string içindedir (PowerShell 2.0'da ayrıştırılmasın diye): satır
+        // başındaki '@ gövdeyi erken kapatırdı.
+        if ($body === '' || preg_match("/^'@/m", $body)) {
+            return "throw 'WoL betigi yok'";
+        }
+        return $body;
     }
 
     /**
      * POST /api/enroll/done?c=<kod> (herkese açık — betiğin sonu): cihaz kendini bildirir. Form alanları: hostname, os, family,
      * macs ("ad=mac=w|e" virgüllü), hostkeys (SSH açık kimlikleri, satır satır), sig (Windows). Cihaz kaydı açılmaz ve var olan
      * kayda dokunulmaz: yönetici onaylar. Aynı imajdan kopya kimlik 409 + "KIMLIK-YENILE" (betik yeniler). Yanıt düz metin.
+     * yanit=satir (Linux betiği, 2026-12-07): yanıt hep HTTP 200, ilk satır "KOD <durum>" — busybox wget (Alpine) hata
+     * yanıtının gövdesini veremez, GNU wget'in --content-on-error'ı da onda yok; böylece her indirici iletiyi okur.
      */
     public function done(Request $request, ?array $user): never
     {
         header('Content-Type: text/plain; charset=utf-8');
+        self::$statusLine = ($_POST['yanit'] ?? '') === 'satir';
         if (($_POST['phase'] ?? '') === 'check') {
             self::precheck($request);
         }
@@ -418,7 +449,14 @@ final class EnrollApi
      *   DOLDU         → komutun cihaz sayısı doldu.
      *   GECERSIZ      → kod yok ya da iptal edilmiş.
      *   MAC-YOK       → ağ kartı okunamadı (Ankamon bilgisayarı tanıyamaz; bildirim zaten kabul edilmezdi).
-     * Windows (düz HTTP) isteği komut satırındaki gizli değerle imzalıdır: "check\n<bilgisayar adı>\n<macs>".
+     *   DESTEKSIZ     → bu sistem desteklenmiyor (Windows 7 / Server 2008 R2, PowerShell 3 / .NET 4.5 öncesi); kurulum yapılmaz.
+     *   BELIRSIZ      → teşhis kesin değil (paket biçimi ile araç çelişiyor, os-release yok, mimari okunamadı); kurulum yapılmaz.
+     * İstemci teşhisi (kullanıcı isteği 2026-12-07, teshis.htm): betik yoklama olgularını "facts" alanında gönderir (anahtar=değer
+     * satırları; Core\EnrollPlatform). OK yanıtında sonraki satırlar betiğe kurulum yolunu söyler (eski betikler yalnız ilk
+     * satırı okur): "PAKET <anahtar>" (biçim/dağıtım/sürüm/mimari ya da -), "DEPO <adres>" (Ankamon'daki önbellek deposu ya
+     * da - : yoksa internet / Windows Update), "SISTEM <tanım>" (ekranda gösterilir). DESTEKSIZ/BELIRSIZ'de de SISTEM satırı
+     * son satırdır. Olgular ve anahtar yer ayırma satırına yazılır (göç 084).
+     * Düz HTTP isteği komut satırındaki gizli değerle imzalıdır: "check\n<bilgisayar adı>\n<macs>[\n<facts>]".
      */
     private static function precheck(Request $request): never
     {
@@ -436,7 +474,11 @@ final class EnrollApi
         }
         $family = (string) ($_POST['family'] ?? '');
         if (($_SERVER['HTTPS'] ?? '') === '' || $family === 'windows') {
-            $want = hash_hmac('sha256', implode("\n", ['check', $post('hostname'), $post('macs')]), (string) $t['secret']);
+            $signed = ['check', $post('hostname'), $post('macs')];
+            if (isset($_POST['facts'])) {
+                $signed[] = $post('facts');
+            }
+            $want = hash_hmac('sha256', implode("\n", $signed), (string) $t['secret']);
             if (!hash_equals($want, strtolower($post('sig')))) {
                 self::plain(403, 'Komut doğrulanamadı; Ankamon arayüzünden yeni komut alın.');
             }
@@ -470,12 +512,54 @@ final class EnrollApi
         if ($mine === null && !$reserved && self::taken($code, $macSet) >= $max) {
             self::plain(200, "DOLDU\nBu katılım komutu $max bilgisayar için üretilmişti ve hepsi kullanıldı; kurulum yapılmadı.\n$again");
         }
-        if (!$reserved) {
-            Db::exec('INSERT INTO device_enroll_checks (code, macs, hostname, ip) VALUES (?, ?::text[], ?, ?::inet)',
-                [$code, $macSet, $hostname, $request->ip() ?: null]);
-            Audit::log(null, $request, 'device.enroll.check', $hostname . ' ' . $all[0], ['code' => $code]);
+        // Paket kararı (yoklama olgularından; olgusuz eski betikte karar yok, betik kendi yolunu izler).
+        $facts = isset($_POST['facts']) ? EnrollPlatform::parseFacts($post('facts')) : [];
+        $facts['family'] = $family === 'windows' ? 'windows' : 'linux';
+        $plan = isset($_POST['facts']) ? EnrollPlatform::decide($facts) : null;
+        if ($plan !== null && $plan['status'] !== 'OK') {
+            Audit::log(null, $request, 'device.enroll.unsupported', $hostname . ' ' . $all[0],
+                ['code' => $code, 'karar' => $plan['status'], 'sistem' => $plan['system'], 'olgular' => $facts]);
+            self::plain(200, $plan['status'] . "\n" . implode("\n", $plan['lines']) . "\nSISTEM " . $plan['system']);
         }
-        self::plain(200, 'OK');
+        $key = $plan['key'] ?? null;
+        $factsJson = json_encode($facts, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}';
+        if (!$reserved) {
+            Db::exec('INSERT INTO device_enroll_checks (code, macs, hostname, ip, facts, pkg_key) VALUES (?, ?::text[], ?, ?::inet, ?::jsonb, ?)',
+                [$code, $macSet, $hostname, $request->ip() ?: null, $factsJson, $key]);
+            Audit::log(null, $request, 'device.enroll.check', $hostname . ' ' . $all[0],
+                ['code' => $code] + ($plan !== null ? ['sistem' => $plan['system'], 'paket' => $key] : []));
+        } elseif ($plan !== null) {
+            Db::exec('UPDATE device_enroll_checks SET facts = ?::jsonb, pkg_key = ? WHERE code = ? AND macs && ?::text[]',
+                [$factsJson, $key, $code, $macSet]);
+        }
+        if ($plan === null) {
+            self::plain(200, 'OK');
+        }
+        self::plain(200, "OK\nPAKET " . ($key ?? '-') . "\nDEPO " . (self::pkgRepo($key) ?? '-') . "\nSISTEM " . $plan['system']);
+    }
+
+    /**
+     * Paket anahtarının Ankamon'daki önbellek deposu (yoksa null → betik internetteki depolara / Windows Update'e gider):
+     * deb → pinli HTTPS /ankamon-apt/<ID>/<kod adı>/<mimari> (worker linux_pkg_cache), rpm/apk/pacman → düz HTTP
+     * /ankamon-pkg/<anahtar>/ (linux_pkg_cache_multi), win/<mimari> → o mimarinin OpenSSH paketi (sshZips).
+     */
+    private static function pkgRepo(?string $key): ?string
+    {
+        $p = explode('/', (string) $key);
+        if ($key === null || !preg_match('#^[a-z0-9][a-z0-9._+-]*(/[a-z0-9][a-z0-9._+-]*)*$#', $key)) {
+            return null;
+        }
+        if ($p[0] === 'win' && count($p) === 2) {
+            return self::sshZips()[$p[1]]['url'] ?? null;
+        }
+        if ($p[0] === 'deb' && count($p) === 4) {
+            return is_file("/data/apt-cache/{$p[1]}/{$p[2]}/{$p[3]}/Packages") && self::tlsPin() !== ''
+                ? self::secureBase() . "/ankamon-apt/{$p[1]}/{$p[2]}/{$p[3]}" : null;
+        }
+        if (in_array($p[0], ['rpm', 'apk', 'pacman'], true) && count($p) === 4) {
+            return is_file("/data/pkg-cache/$key/ankamon-pkg.json") ? self::base() . "/ankamon-pkg/$key/" : null;
+        }
+        return null;
     }
 
     /**
@@ -533,8 +617,16 @@ final class EnrollApi
         );
     }
 
+    /** done(): yanıt "KOD <durum>" satırıyla, hep HTTP 200 (yanit=satir). */
+    private static bool $statusLine = false;
+
     private static function plain(int $status, string $text): never
     {
+        if (self::$statusLine) {
+            http_response_code(200);
+            echo "KOD $status\n" . $text . "\n";
+            exit;
+        }
         http_response_code($status);
         echo $text . "\n";
         exit;
@@ -611,32 +703,56 @@ final class EnrollApi
         return is_readable($ca) ? (string) hash_file('sha256', $ca) : '';
     }
 
-    /** Windows için tamponlanan OpenSSH paketinin SHA-256'sı (katılım betiği indirdiği zip'i bununla doğrular); yoksa ''. */
-    private static function sshZipSha(): string
+    /** Win32-OpenSSH paket adları (Dockerfile opensshwin, worker executor/openssh_win.py ASSETS, nginx /ankamon-openssh-*.zip). */
+    private const SSH_ZIPS = ['x64' => 'OpenSSH-Win64.zip', 'x86' => 'OpenSSH-Win32.zip', 'arm64' => 'OpenSSH-ARM64.zip'];
+
+    /**
+     * Windows için tamponlanan OpenSSH paketleri: mimari → {url, sha}. Katılım betiği indirdiği zip'i bu özetle doğrular.
+     * @return array<string, array{url:string, sha:string}>
+     */
+    private static function sshZips(): array
     {
         // İki kopya (kullanıcı isteği 2026-12-04): /data/openssh-win = aylık zamanlanmış görevin GitHub'dan indirdiği güncel
         // kopya (worker executor/openssh_win.py), /opt/ankamon/openssh = imajdaki (Dockerfile opensshwin stage). nginx
-        // /ankamon-openssh-win64.zip için AYNI sırayla zipi arar (try_files): güncel kopyanın zipi varsa ikisi de onu seçer.
-        foreach (['/data/openssh-win', '/opt/ankamon/openssh'] as $dir) {
-            if (!is_file("$dir/OpenSSH-Win64.zip") || !is_readable("$dir/openssh-win.json")) {
-                continue;
-            }
-            $j = json_decode((string) file_get_contents("$dir/openssh-win.json"), true);
-            $sha = is_array($j) ? (string) ($j['sha256'] ?? '') : '';
-            if (preg_match('/^[0-9a-f]{64}$/i', $sha)) {
-                return strtolower($sha);
+        // /ankamon-openssh-<ad>.zip için AYNI sırayla zipi arar (try_files): bir mimarinin zipi güncel kopyada varsa ikisi de
+        // onu seçer. Bilgi dosyasında mimari başına "assets" vardır; eski biçimde (yalnız Win64) üst düzey sha256 Win64'ündür.
+        $out = [];
+        foreach (self::SSH_ZIPS as $arch => $file) {
+            foreach (['/data/openssh-win', '/opt/ankamon/openssh'] as $dir) {
+                if (!is_file("$dir/$file") || !is_readable("$dir/openssh-win.json")) {
+                    continue;
+                }
+                $j = json_decode((string) file_get_contents("$dir/openssh-win.json"), true);
+                $a = is_array($j) && is_array($j['assets'] ?? null) ? ($j['assets'][$arch] ?? null)
+                    : ($arch === 'x64' && is_array($j) ? ['file' => $file, 'sha256' => $j['sha256'] ?? ''] : null);
+                $sha = is_array($a) && ($a['file'] ?? '') === $file ? (string) ($a['sha256'] ?? '') : '';
+                if (preg_match('/^[0-9a-f]{64}$/i', $sha)) {
+                    $out[$arch] = ['url' => self::base() . '/ankamon-' . strtolower(str_replace('OpenSSH-', 'openssh-', $file)), 'sha' => strtolower($sha)];
+                }
+                break;   // nginx de bu klasördeki zipi sunar: özet yoksa öteki klasöre geçilmez (tutarlılık)
             }
         }
-        return '';
+        return $out;
+    }
+
+    /** sshZips() → PowerShell 2.0 uyumlu tablo: @{ 'x64' = @('<url>', '<sha>'); … } (değerlerde tırnak yok). */
+    private static function sshZipsPs(): string
+    {
+        $items = [];
+        foreach (self::sshZips() as $arch => $z) {
+            $items[] = "'$arch' = @('{$z['url']}', '{$z['sha']}')";
+        }
+        return '@{ ' . implode('; ', $items) . ' }';
     }
 
     private static function tokenOut(array $t): array
     {
         $code = (string) $t['code'];
-        $surl = self::secureBase() . '/k/' . $code;
         $url = self::base() . '/k/' . $code;
-        $pin = self::tlsPin();
-        $sha = hash('sha256', self::scriptBody(true, $code, (string) $t['expires_at'], $t['bind_ip'] ?? null));
+        $secret = (string) $t['secret'];
+        $winSha = hash('sha256', self::scriptBody(true, $code, (string) $t['expires_at'], $t['bind_ip'] ?? null));
+        // Linux: $(…) betiğin sondaki satır sonlarını atar, printf '%s\n' bir tane ekler — özet o metnin özetidir.
+        $linSha = hash('sha256', rtrim(self::scriptBody(false, $code, (string) $t['expires_at'], $t['bind_ip'] ?? null), "\n") . "\n");
         return [
             'code' => $code,
             'created_at' => strtotime((string) $t['created_at']),
@@ -647,13 +763,41 @@ final class EnrollApi
             'uses' => self::uses($code),
             'requests' => Db::all('SELECT hostname, host(ip) AS ip, macs[1] AS mac, os, status, extract(epoch FROM created_at)::bigint AS at
                                      FROM device_enroll_requests WHERE code = ? ORDER BY id', [$code]),
-            // Parmak izi okunamazsa (HTTPS kapalı) Linux komutu verilmez: betiğin kaynağı doğrulanamaz.
             'commands' => [
-                'linux' => $pin === '' ? '' : "curl -sSk --pinnedpubkey '$pin' $surl | sh",
-                'linux_wget' => $pin === '' ? '' : "wget -qO- --no-check-certificate --pinnedpubkey='$pin' $surl | sh",
-                'windows' => "\$ankamonGizli='{$t['secret']}';\$s=irm $url.ps1;if((-join([Security.Cryptography.SHA256]::Create()." .
-                    "ComputeHash([Text.Encoding]::UTF8.GetBytes(\$s))|%{\$_.ToString('x2')})) -eq '$sha'){iex \$s}else{'Ankamon: betik dogrulanamadi'}",
+                'linux' => self::linuxCommand($url, $linSha, $secret),
+                'windows' => self::windowsCommand($url . '.ps1', $winSha, $secret),
             ],
         ];
+    }
+
+    /**
+     * Linux komutu (teshis.htm önerisi + doğrulama; POSIX sh, 10/10 Linux'ta ölçülen biçim): curl yoksa wget (busybox wget
+     * dahil), betik önce tamamen alınır ve SHA-256'sı denetlenir; gizli değer betiğin önüne "G=…" satırı olarak eklenir (sudo
+     * ortamı temizlese de betiğe ulaşır, süreç listesinde görünmez). Root değilse sudo, o da yoksa doas; ikisi de yoksa
+     * "önce su - ile root olun" denir.
+     */
+    private static function linuxCommand(string $url, string $sha, string $secret): string
+    {
+        return "u='$url'; s=\$(if command -v curl >/dev/null 2>&1; then curl -fsSL \"\$u\"; else wget -qO- \"\$u\"; fi); "
+            . "if [ \"\$(printf '%s\\n' \"\$s\" | sha256sum | cut -c1-64)\" = '$sha' ]; then printf 'G=$secret\\n%s\\n' \"\$s\" | "
+            . "if [ \"\$(id -u)\" -eq 0 ]; then sh; elif command -v sudo >/dev/null 2>&1; then sudo sh; "
+            . "elif command -v doas >/dev/null 2>&1; then doas sh; "
+            . "else echo \"Ankamon: once 'su -' yazip root olun, sonra komutu yeniden yapistirin.\" >&2; fi; "
+            . "else echo 'Ankamon: betik dogrulanamadi (Ankamon ile ayni agda oldugunuzu denetleyin).' >&2; fi";
+    }
+
+    /**
+     * Windows komutu (teshis.htm önerisi + doğrulama): cmd.exe'de ve PowerShell'de AYNI satır, PowerShell 2.0'dan itibaren
+     * (Net.WebClient). Satırda $ ve % yoktur — PowerShell çift tırnak içindeki $değişkeni, cmd %değişken%'i açardı; değişkenler
+     * Set-Variable/Get-Variable ile. -bor 3072 TLS 1.2'yi açar (.NET 4.5/4.6'da varsayılan kapalı; 3.5'te yok → catch).
+     */
+    private static function windowsCommand(string $url, string $sha, string $secret): string
+    {
+        return 'powershell -NoProfile -ExecutionPolicy Bypass -Command "'
+            . 'try{[Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor 3072}catch{}; '
+            . "Set-Variable ankamonGizli '$secret'; "
+            . "Set-Variable s ((New-Object Net.WebClient).DownloadString('$url')); "
+            . 'if([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes((Get-Variable s -ValueOnly)))).Replace(\'-\',\'\') '
+            . "-eq '$sha'){iex (Get-Variable s -ValueOnly)}else{'Ankamon: betik dogrulanamadi'}\"";
     }
 }

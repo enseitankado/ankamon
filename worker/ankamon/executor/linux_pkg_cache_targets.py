@@ -46,6 +46,7 @@ DEFAULT_TARGETS = (
     ("pardus", "yirmibes", "amd64"),        # Pardus 25
     ("debian", "bookworm", "amd64"),
     ("debian", "trixie", "amd64"),
+    ("ubuntu", "focal", "amd64"),           # Ubuntu 20.04 (teshis.htm ölçüm matrisi, 2026-12-07)
     ("ubuntu", "jammy", "amd64"),
     ("ubuntu", "noble", "amd64"),
     ("debian", "bookworm", "arm64"),        # Raspberry Pi OS 64 bit da ID=debian
@@ -134,11 +135,21 @@ def target_from_facts(facts: dict) -> tuple[str, str, str] | None:
 
 
 def wanted_targets(conn) -> list[tuple[str, str, str]]:
-    """DEFAULT_TARGETS + yönetilen Linux cihazların desteklenen (ID, kod adı, mimari) değerleri (varsayılanlar önde)."""
+    """DEFAULT_TARGETS + yönetilen Linux cihazların ve son 180 günde katılım yoklamasının seçtiği deb anahtarlarının
+    ("deb/<ID>/<kod adı>/<mimari>", göç 084) desteklenen (ID, kod adı, mimari) değerleri (varsayılanlar önde)."""
     extra = set()
     for row in conn.execute(
             "SELECT facts FROM devices WHERE device_os_family(id) = 'linux' AND facts <> '{}'::jsonb").fetchall():
         t = target_from_facts(row["facts"] or {})
         if t and t not in DEFAULT_TARGETS and sources_for(*t):
+            extra.add(t)
+    try:
+        rows = conn.execute("SELECT DISTINCT pkg_key FROM device_enroll_checks WHERE pkg_key LIKE 'deb/%' "
+                            "AND checked_at > now() - interval '180 days'").fetchall()
+    except Exception:  # noqa: BLE001 — göç 084 öncesi veritabanı
+        rows = []
+    for row in rows:
+        t = tuple(str(row["pkg_key"]).split("/")[1:])
+        if valid_target(t) and t not in DEFAULT_TARGETS and sources_for(*t):
             extra.add(t)
     return list(DEFAULT_TARGETS) + sorted(extra)

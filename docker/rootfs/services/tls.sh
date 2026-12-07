@@ -63,7 +63,10 @@ if echo "$cur" | grep -Eqi '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$'; then host=$cu
 # yoksa tarayıcı sertifikayı o ada ait saymaz (NET::ERR_CERT_COMMON_NAME_INVALID). <ad>.localhost:
 # sunucunun kendi masaüstündeki tarayıcı (tarayıcılar *.localhost'u her zaman 127.0.0.1'e çözer).
 sans="DNS:localhost,DNS:$host,DNS:$host.local,DNS:$host.localhost"
-for ip in $ips; do sans="$sans,IP:$ip"; done
+# Adres hem IP hem DNS olarak (kullanıcı isteği 2026-12-07, teshis.htm): .NET Framework 3.5 ve öncesi (Windows 7'deki
+# PowerShell 2.0, eski WebClient) adresle bağlanırken iPAddress SAN'ını tanımaz, yalnız dNSName'e bakar; modern
+# istemciler IP SAN'ını kullanır, DNS biçimindeki adres onlara zarar vermez.
+for ip in $ips; do sans="$sans,IP:$ip,DNS:$ip"; done
 
 renew=
 [ -s "$DIR/server.crt" ] && [ -s "$DIR/server.key" ] || renew="yok"

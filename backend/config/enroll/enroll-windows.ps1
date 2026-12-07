@@ -2,13 +2,18 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Ankamon'a katılım betiği (Windows) — Ankamon sunucusu üretir (backend Api/EnrollApi.php), süreli kodla verilir; komut
-# betiğin SHA-256'sını denetler. Yaptıkları: hiçbir şeye dokunmadan önce komutun geçerliliğini sorar (süre, cihaz sayısı,
-# bu bilgisayar zaten eklenmiş mi — geçersizse durur); ilk iş uzaktan açmayı (Wake-on-LAN — kapalı/uyku/hazırda bekleme) hazırlar;
-# OpenSSH sunucusunu kurar (Ankamon'daki yerel kopya varsa doğrudan ondan — LAN, saniyeler; yoksa Windows Update) ve
-# başlamazsa kendisi onarır; yerel __ANKAMON_SSH_USER__ yönetici hesabını (yoksa bu bilgisayarda üretilen rastgele
-# parolayla) açar ve Ankamon'un AÇIK anahtarını ekler (betikte gizli bilgi yoktur); 22/tcp'yi açar; Ankamon'un yerel CA'sını
-# güvenilen köklere ekler (tarayıcı sertifika uyarısı kalkar); cihazı bildirir (yönetici onaylar); bildirim başarılıysa
-# uzaktan açmayı her açılışta hazır tutan zamanlanmış görevi kurar.
+# betiğin SHA-256'sını denetler (cmd.exe'de ve PowerShell'de aynı satır). Yaptıkları: önce bilgisayarı yoklar (yapı numarası,
+# istemci/sunucu, gerçek mimari, PowerShell/.NET — teshis.htm) ve hiçbir şeye dokunmadan komutun geçerliliğini sorar (süre,
+# cihaz sayısı, bu bilgisayar zaten eklenmiş mi); Ankamon yoklama olgularından hangi OpenSSH paketinin kurulacağını söyler
+# (ya da sistem desteklenmiyorsa — Windows 7 / Server 2008 R2, PowerShell 3 / .NET 4.5 öncesi — ya da teşhis kesin değilse
+# durdurur). Sonra uzaktan açmayı (Wake-on-LAN) hazırlar; OpenSSH sunucusunu kurar (Ankamon'daki bu mimariye uygun yerel kopya
+# varsa ondan — LAN, saniyeler; yoksa Windows Update) ve başlamazsa kendisi onarır; yerel __ANKAMON_SSH_USER__ yönetici
+# hesabını (yoksa bu bilgisayarda üretilen rastgele parolayla) açar ve Ankamon'un AÇIK anahtarını ekler (betikte gizli bilgi
+# yoktur); 22/tcp'yi açar; Ankamon'un yerel CA'sını güvenilen köklere ekler; cihazı bildirir (yönetici onaylar); bildirim
+# başarılıysa uzaktan açmayı her açılışta hazır tutan zamanlanmış görevi kurar.
+# İKİ BÖLÜM: bu üst bölüm (yoklama + ön denetim) PowerShell 2.0'da da ayrıştırılıp çalışır (Windows 7'de de olguları gösterip
+# "desteklenmiyor" diyebilsin); kurulum adımları aşağıdaki tek tırnaklı metin içindedir ve yalnız ön denetim OK derse çalışır
+# (PowerShell 3+ söz dizimi orada serbest; PowerShell 2.0 o metni hiç ayrıştırmaz).
 # Ekranda yalnız sade adımlar görünür (kullanıcı isteği 2026-12-03); teknik ayrıntı diske yazılmaz (bkz. Log).
 # Betik yeniden çalıştırılmaya dayanıklıdır: yapılmış adım hata vermeden geçilir.
 # Kod geçerlilik sonu: __ANKAMON_EXPIRES__
@@ -17,8 +22,9 @@ $SshUser = '__ANKAMON_SSH_USER__'
 $PubKey = '__ANKAMON_PUBKEY__'
 $CaUrl = '__ANKAMON_CA_URL__'       # Ankamon'un yerel CA'sı (http; icerik parmak iziyle dogrulanir)
 $CaSha = '__ANKAMON_CA_SHA256__'    # CA dosyasinin SHA-256'si — sunucu uretir, betikle birlikte dogrulanmis gelir
-$SshZipUrl = '__ANKAMON_SSH_ZIP_URL__'    # Windows OpenSSH kurulum paketi (http; icerik parmak iziyle dogrulanir)
-$SshZipSha = '__ANKAMON_SSH_ZIP_SHA256__' # paketin SHA-256'si; bos ise Ankamon kopyasi yok (yalniz Windows Update)
+# Ankamon'daki Windows OpenSSH paketleri: mimari -> (adres, SHA-256). Sunucu ureter, betikle birlikte dogrulanmis gelir; on
+# denetimin sectigi mimarinin paketi yoksa Windows Update kullanilir.
+$SshZips = __ANKAMON_SSH_ZIPS__
 $BindIp = '__ANKAMON_BIND_IP__'           # komutu ureten bilgisayarin adresi (giris ekrani); bos ise bagli degil
 $ErrorActionPreference = 'Stop'
 
@@ -47,7 +53,7 @@ function Log($t) { if ($env:ANKAMON_KATILIM_AYRINTI) { Write-Host ("      | " + 
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) {
-  Write-Host "Bu islem icin yonetici izni gerekiyor. Lutfen bu pencereyi kapatin; Baslat menusunde 'PowerShell' yazin, uzerine SAG tiklayip 'Yonetici olarak calistir' secin ve komutu yeniden yapistirin." -ForegroundColor Yellow
+  Write-Host "Bu islem icin yonetici izni gerekiyor. Lutfen bu pencereyi kapatin; Baslat menusunde 'cmd' ya da 'PowerShell' yazin, uzerine SAG tiklayip 'Yonetici olarak calistir' secin ve komutu yeniden yapistirin." -ForegroundColor Yellow
   return
 }
 
@@ -57,14 +63,21 @@ Write-Host "   ==================================================" -ForegroundCo
 Write-Host "              ANKAMON  -  Bilgisayar Ekleme" -ForegroundColor Cyan
 Write-Host "   ==================================================" -ForegroundColor Cyan
 Write-Host ("     Bilgisayar : {0}" -f $env:COMPUTERNAME) -ForegroundColor Gray
-Write-Host "     Lutfen islem tamamlanana kadar bekleyin..." -ForegroundColor Gray
-Log "Katilim basladi: $env:COMPUTERNAME, $((Get-CimInstance Win32_OperatingSystem).Caption), PowerShell $($PSVersionTable.PSVersion)"
+Write-Host "     Lutfen islem tamamlanana kadar bekleyin (birkac dakika surebilir; pencereyi kapatmayin)..." -ForegroundColor Gray
+
+# IPv4 adresleri: Get-NetIPAddress (Windows 8+), yoksa WMI (Windows 7 / PowerShell 2.0).
+function Get-AnkamonIPv4 {
+  if (Get-Command Get-NetIPAddress -ErrorAction SilentlyContinue) {
+    return @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object { $_.IPAddress })
+  }
+  @(Get-WmiObject Win32_NetworkAdapterConfiguration -Filter 'IPEnabled=True' -ErrorAction SilentlyContinue | ForEach-Object { $_.IPAddress } | Where-Object { $_ -match '^\d{1,3}(\.\d{1,3}){3}$' })
+}
 
 # IP baglama (giris ekrani komutu): komut, onu ureten bilgisayarin adresine baglidir. Komut panodan calinip baska bir
 # makinede calistirilirsa bu denetim engeller (asil guvence sunucudadir; done() otomatik onayi ayni adrese baglar).
 if ($BindIp -match '^\d{1,3}(\.\d{1,3}){3}$') {
   $localIps = @()
-  try { $localIps = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty IPAddress) } catch {}
+  try { $localIps = @(Get-AnkamonIPv4) } catch {}
   if ($localIps.Count -and ($localIps -notcontains $BindIp)) {
     Write-Host ""
     Write-Host "  Bu komut baska bir bilgisayar icin olusturuldu; bu bilgisayarda calistirilamaz." -ForegroundColor Red
@@ -74,64 +87,135 @@ if ($BindIp -match '^\d{1,3}(\.\d{1,3}){3}$') {
 }
 
 # Bilgisayarin kartlari "ad=mac=w|e" (w kablosuz, e kablolu), virgullu — on denetim ve bildirim ayni listeyi gonderir.
+# Get-NetAdapter (Windows 8+), yoksa WMI'nin fiziksel kartlari (Windows 7 / PowerShell 2.0).
 function Get-AnkamonMacs {
-  (Get-NetAdapter -Physical | ForEach-Object {
-    $k = if ($_.PhysicalMediaType -match '802\.11' -or $_.InterfaceDescription -match 'Wireless|Wi-?Fi|WLAN') { 'w' } else { 'e' }
-    "$($_.Name -replace '[=,]', '_')=$($_.MacAddress -replace '-', ':')=$k"
-  }) -join ','
+  if (Get-Command Get-NetAdapter -ErrorAction SilentlyContinue) {
+    return (@(Get-NetAdapter -Physical | ForEach-Object {
+      $k = if ($_.PhysicalMediaType -match '802\.11' -or $_.InterfaceDescription -match 'Wireless|Wi-?Fi|WLAN') { 'w' } else { 'e' }
+      "$($_.Name -replace '[=,]', '_')=$($_.MacAddress -replace '-', ':')=$k"
+    }) -join ',')
+  }
+  (@(Get-WmiObject Win32_NetworkAdapter -Filter 'PhysicalAdapter=True' -ErrorAction SilentlyContinue | Where-Object { $_.MACAddress } | ForEach-Object {
+    $k = if ("$($_.Name) $($_.NetConnectionID)" -match 'Wireless|Wi-?Fi|WLAN|802\.11') { 'w' } else { 'e' }
+    $n = if ($_.NetConnectionID) { $_.NetConnectionID } else { $_.Name }
+    "$($n -replace '[=,]', '_')=$($_.MACAddress)=$k"
+  }) -join ',')
 }
+
+# Yoklama (teshis.htm "Windows yoklama imzalari"): gorunen ad ProductName'den DEGIL yapi numarasindan (Windows 11'de
+# ProductName hala "Windows 10" der — adi sunucu tablosundan verir); istemci/sunucu ProductType'tan (ayni yapi numarasi
+# ikisinde de var); gercek mimari PROCESSOR_ARCHITEW6432 oncelikli (64 bit Windows'ta 32 bit PowerShell x86 der); PowerShell
+# surumu; .NET 4 Release (378389+ = 4.5: TLS 1.2 ve zip acma); curl.exe (1803+). Satirlar "anahtar=deger".
+function Get-AnkamonFacts {
+  $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+  $ptype = ''
+  try { $ptype = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\ProductOptions').ProductType } catch {}
+  $arch = $env:PROCESSOR_ARCHITECTURE
+  if ($env:PROCESSOR_ARCHITEW6432) { $arch = $env:PROCESSOR_ARCHITEW6432 }
+  $net = 0
+  try { $net = [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full').Release } catch {}
+  $dver = $cv.DisplayVersion
+  if (-not $dver) { $dver = $cv.ReleaseId }
+  $curl = '0'
+  if (Test-Path (Join-Path $env:SystemRoot 'System32\curl.exe')) { $curl = '1' }
+  $v = $PSVersionTable.PSVersion
+  @("build=$($cv.CurrentBuildNumber)", "ubr=$($cv.UBR)", "ptype=$ptype", "dver=$dver", "edition=$($cv.EditionID)", "arch=$arch",
+    "ps=$($v.Major).$($v.Minor)", "net=$net", "curl=$curl", "name=$($cv.ProductName)", "kern=$env:PROCESSOR_ARCHITECTURE") -join "`n"
+}
+
 # $ankamonGizli: yalniz komut satirinda duran deger; Ankamon'a gidenler onunla imzalanir (duz HTTP'de degistirilemesin).
 function Get-AnkamonSig($Text) {
   $h = New-Object Security.Cryptography.HMACSHA256 (,[Text.Encoding]::UTF8.GetBytes("$ankamonGizli"))
   -join ($h.ComputeHash([Text.Encoding]::UTF8.GetBytes($Text)) | ForEach-Object { $_.ToString('x2') })
 }
-# Ankamon'un hata yanitindaki aciklama (Turkce, son kullaniciya uygun); yoksa bos.
-function Get-AnkamonErrorBody($Err) {
-  if ($Err.ErrorDetails -and $Err.ErrorDetails.Message) { return $Err.ErrorDetails.Message.Trim() }
-  if ($Err.Exception.Response) {
-    try { return (New-Object IO.StreamReader($Err.Exception.Response.GetResponseStream())).ReadToEnd().Trim() } catch {}
-  }
-  ''
+
+# Ankamon'a form gonderir (POST /k/<kod>/done, duz HTTP — icerik imzali). PowerShell 2.0'da da calisir (Invoke-RestMethod
+# yok); vekil sunucu kullanilmaz (Ankamon ayni yerel agdadir), zaman asimi 5 dk (acilistan hemen sonraki ilk calistirma
+# yavas olabilir). yanit=satir: sunucu hep 200 doner, ilk satir "KOD <durum>". Doner: @{ Code = durum; Lines = satirlar }.
+function Send-AnkamonForm($Fields) {
+  $Fields['yanit'] = 'satir'
+  $pairs = @()
+  foreach ($k in $Fields.Keys) { $pairs += ([Uri]::EscapeDataString([string]$k) + '=' + [Uri]::EscapeDataString([string]$Fields[$k])) }
+  $data = [Text.Encoding]::UTF8.GetBytes(($pairs -join '&'))
+  $req = [Net.HttpWebRequest]::Create("$AnkamonUrl/done")
+  $req.Method = 'POST'
+  $req.ContentType = 'application/x-www-form-urlencoded'
+  $req.Proxy = $null
+  $req.Timeout = 300000
+  $req.ReadWriteTimeout = 300000
+  $s = $req.GetRequestStream()
+  try { $s.Write($data, 0, $data.Length) } finally { $s.Close() }
+  $res = $req.GetResponse()
+  try { $body = (New-Object IO.StreamReader($res.GetResponseStream(), [Text.Encoding]::UTF8)).ReadToEnd() } finally { $res.Close() }
+  $lines = @(($body.Trim()) -split "`r?`n")
+  if ($lines[0] -notmatch '^KOD (\d+)$') { throw "Ankamon'dan beklenmeyen yanit geldi." }
+  @{ Code = [int]$matches[1]; Lines = @($lines | Select-Object -Skip 1) }
 }
 
-# On denetim (kullanici istegi 2026-12-04): kurulumdan ONCE komutun gecerliligi sorulur — suresi dolmus mu, iptal mi, kac
-# bilgisayar icin uretilmis ve dolmus mu, bu bilgisayar bu komutla zaten eklenmis/reddedilmis mi (EnrollApi::precheck).
-# Eskiden butun adimlar yapilip ancak sonda "Bu cihaz bu komutla zaten onaylandi" ya da "suresi dolmus" deniyordu. Gecersizse
-# hicbir sey kurulmadan durulur; gecerliyse Ankamon bu bilgisayara yer ayirir: kurulum uzun surup kodun suresi arada dolsa da
-# kayit kabul edilir. Yanitin ilk satiri karar (OK, ONAYLI, REDDEDILDI, SURESI-DOLDU, DOLDU, GECERSIZ, MAC-YOK), sonrakiler ileti.
-Now "Komut denetleniyor..."
+# On denetim (kullanici istegi 2026-12-04) + teshis (2026-12-07): kurulumdan ONCE komutun gecerliligi sorulur ve yoklama
+# olgulari gonderilir (EnrollApi::precheck). Yanitin ilk satiri karar (OK, ONAYLI, REDDEDILDI, SURESI-DOLDU, DOLDU, GECERSIZ,
+# MAC-YOK, DESTEKSIZ, BELIRSIZ); OK'de PAKET (win/<mimari>), DEPO, SISTEM (bilgisayarin tanimi). Gecersizse hicbir sey
+# kurulmadan durulur; gecerliyse Ankamon bu bilgisayara yer ayirir (kurulum uzun surup kodun suresi dolsa da kayit kabul edilir).
+Now "Bilgisayar taniniyor ve komut denetleniyor..."
 try {
+  $facts = Get-AnkamonFacts
   $m = Get-AnkamonMacs
-  $chk = @(("$(Invoke-RestMethod -Method Post -Uri "$AnkamonUrl/done" -Body @{ phase = 'check'; hostname = $env:COMPUTERNAME; family = 'windows'; macs = $m; sig = (Get-AnkamonSig "check`n$env:COMPUTERNAME`n$m") })").Trim() -split "`r?`n")
+  $chk = Send-AnkamonForm @{ phase = 'check'; hostname = $env:COMPUTERNAME; family = 'windows'; macs = $m; facts = $facts; sig = (Get-AnkamonSig "check`n$env:COMPUTERNAME`n$m`n$facts") }
 } catch {
-  $body = Get-AnkamonErrorBody $_
-  Log "On denetim hatasi: $($_.Exception.Message) $body"
+  Log "On denetim hatasi: $($_.Exception.Message)"
   Done
-  if (-not $body) { $body = "Ankamon'a ulasilamadi; bu bilgisayarin Ankamon ile ayni agda oldugunu denetleyin." }
-  Write-Host "`n  Islem baslatilamadi: $body" -ForegroundColor Red
+  Write-Host "`n  Islem baslatilamadi: Ankamon'a ulasilamadi; bu bilgisayarin Ankamon ile ayni agda oldugunu denetleyin." -ForegroundColor Red
   Write-Host "  Hicbir degisiklik yapilmadi." -ForegroundColor Yellow
   return
 }
-Log "On denetim: $($chk -join ' | ')"
+Log "On denetim: KOD $($chk.Code) $($chk.Lines -join ' | ')"
 Done
-if ($chk[0].Trim() -ne 'OK') {
-  $known = 'ONAYLI', 'REDDEDILDI', 'SURESI-DOLDU', 'DOLDU', 'GECERSIZ', 'MAC-YOK'
-  $color = if ($chk[0].Trim() -eq 'ONAYLI') { 'Green' } else { 'Yellow' }
-  $msg = if ($known -contains $chk[0].Trim()) { @($chk | Select-Object -Skip 1) } else { @("Ankamon'dan beklenmeyen yanit geldi; hicbir degisiklik yapilmadi.") }
+$karar = ''
+if ($chk.Lines.Count) { $karar = "$($chk.Lines[0])".Trim() }
+$sistem = ''
+$paket = ''
+foreach ($satir in $chk.Lines) {
+  if ($satir -match '^SISTEM (.*)$') { $sistem = $matches[1] }
+  if ($satir -match '^PAKET (.*)$') { $paket = $matches[1] }
+}
+if ($chk.Code -ne 200 -or $karar -ne 'OK') {
+  $known = 'ONAYLI', 'REDDEDILDI', 'SURESI-DOLDU', 'DOLDU', 'GECERSIZ', 'MAC-YOK', 'DESTEKSIZ', 'BELIRSIZ'
+  $color = 'Yellow'
+  if ($karar -eq 'ONAYLI') { $color = 'Green' }
+  if ($chk.Code -eq 200 -and $known -contains $karar) { $msg = @($chk.Lines | Select-Object -Skip 1 | Where-Object { $_ -notmatch '^SISTEM ' }) }
+  elseif ($chk.Lines.Count) { $msg = @($chk.Lines) }
+  else { $msg = @("Ankamon'dan beklenmeyen yanit geldi; hicbir degisiklik yapilmadi.") }
   Write-Host ""
   foreach ($satir in $msg) { Write-Host ("   {0}" -f $satir) -ForegroundColor $color }
+  if ($karar -eq 'DESTEKSIZ' -or $karar -eq 'BELIRSIZ') {
+    # Sistem desteklenmiyor ya da teshis kesin degil: hicbir sey kurulmaz, olgular gosterilir (yoneticiye iletilir).
+    Write-Host ""
+    Write-Host ("   Bilgisayar  : {0}" -f $sistem) -ForegroundColor Gray
+    Write-Host "   Teshis bilgileri:" -ForegroundColor Gray
+    foreach ($satir in ($facts -split "`n")) { Write-Host ("     {0}" -f $satir) -ForegroundColor Gray }
+  }
   return
 }
+if ($sistem) { Write-Host ("     Sistem     : {0}" -f $sistem) -ForegroundColor Gray }
 Write-Host "     Komut      : gecerli" -ForegroundColor Gray
 
+# Sunucunun sectigi paket (win/<mimari>): bu mimarinin Ankamon kopyasi varsa o kurulur, yoksa Windows Update.
+$SshZipUrl = ''
+$SshZipSha = ''
+$zipArch = ($paket -replace '^win/', '')
+if ($SshZips.ContainsKey($zipArch)) { $SshZipUrl = $SshZips[$zipArch][0]; $SshZipSha = $SshZips[$zipArch][1] }
+Log "Paket: $paket ($SshZipUrl)"
+
+# --- Kurulum adimlari (PowerShell 3+; yalniz on denetim OK dediyse calisir) ---
+$AnkamonKurulum = @'
 # Ankamon'dan (LAN) dosya indirir; her ~0,25 sn yuzde ve MB gosterir (kullanici islemin kilitlendigini sanmasin).
 # Eskiden Invoke-WebRequest kullaniliyordu: Windows PowerShell 5.1'de kendi ilerleme cubugu indirmeyi kat kat yavaslatir ve
 # sistem vekil sunucusu (WPAD) aramasi baslangici geciktirir. Burada vekil kullanilmaz (Ankamon ayni yerel agdadir).
 function Save-AnkamonFile($Url, $OutFile, $What) {
   $req = [Net.HttpWebRequest]::Create($Url)
   $req.Proxy = $null
-  $req.Timeout = 15000
-  $req.ReadWriteTimeout = 30000
+  $req.Timeout = 300000
+  $req.ReadWriteTimeout = 300000
   $res = $req.GetResponse()
   $total = [long]$res.ContentLength
   $in = $res.GetResponseStream()
@@ -225,8 +309,8 @@ function Repair-AnkamonSshd($Exe) {
   try { Get-WinEvent -LogName 'OpenSSH/Operational' -MaxEvents 5 -ErrorAction SilentlyContinue | ForEach-Object { Log "olay: $($_.TimeCreated) $($_.Message)" } } catch {}
 }
 
-# Ankamon'daki OpenSSH paketini indirip kurar (Program Files\OpenSSH). install-sshd.ps1 var olan sshd hizmetini silip
-# yenisini kaydeder; ciktisi (kayit defteri, izin onarimi satirlari) ekrana basilmaz.
+# Ankamon'daki OpenSSH paketini (bu bilgisayarin mimarisine uygun: Win64, Win32 ya da ARM64) indirip kurar (Program
+# Files\OpenSSH). install-sshd.ps1 var olan sshd hizmetini silip yenisini kaydeder; ciktisi ekrana basilmaz.
 function Install-AnkamonOpenSsh {
   $zip = Join-Path $env:TEMP 'ankamon-openssh.zip'
   Save-AnkamonFile $SshZipUrl $zip "Dosyalar Ankamon'dan indiriliyor"
@@ -248,10 +332,14 @@ function Install-AnkamonOpenSsh {
   return (Join-Path $dest 'sshd.exe')
 }
 
-# Windows Update'ten (FoD) kurar; arka planda calisirken her saniye gecen sureyi gosterir (yavas agda dakikalar surebilir).
+# Windows Update'ten (FoD; Windows 10 1809 / Server 2019 ve sonrasi) kurar; arka planda calisirken her saniye gecen sureyi
+# gosterir (yavas agda dakikalar surebilir).
 function Install-WindowsOpenSsh {
+  if (-not (Get-Command Get-WindowsCapability -ErrorAction SilentlyContinue)) {
+    throw "Ankamon'da bu bilgisayara uygun kurulum paketi yok ve bu Windows surumu gerekli bileseni Windows Update'ten kuramiyor. Lutfen Ankamon yoneticisine bildirin."
+  }
   Now "Windows Update'e baglaniliyor..."
-  $capName = Get-WindowsCapability -Online | Where-Object Name -like 'OpenSSH.Server*' | Select-Object -First 1 -ExpandProperty Name
+  $capName = Get-WindowsCapability -Online | Where-Object { $_.Name -like 'OpenSSH.Server*' } | Select-Object -First 1 -ExpandProperty Name
   if (-not $capName) { throw "Bu bilgisayar bu islem icin uygun degil. Lutfen Windows guncellemelerini yapip yeniden deneyin." }
   $job = Start-Job -ScriptBlock { param($n) Add-WindowsCapability -Online -Name $n | Out-Null } -ArgumentList $capName
   $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -263,6 +351,26 @@ function Install-WindowsOpenSsh {
   Write-Progress -Id 2 -ParentId 1 -Activity "Windows Update" -Completed
   try { Receive-Job $job -ErrorAction Stop | Out-Null } finally { Remove-Job $job -Force -ErrorAction SilentlyContinue }
   Log ("Windows Update kurulumu {0:N0} sn" -f $sw.Elapsed.TotalSeconds)
+}
+
+# Yerel yonetici hesabi: Get-LocalUser/New-LocalUser (PowerShell 5.1), yoksa ADSI (Windows 8 / 8.1 / Server 2012 / 2012 R2:
+# PowerShell 3/4'te yerel hesap komutlari yok). Hesap varsa dokunulmaz (parolasi degismez).
+function New-AnkamonLocalUser($Name) {
+  if (Get-Command Get-LocalUser -ErrorAction SilentlyContinue) {
+    if (Get-LocalUser -Name $Name -ErrorAction SilentlyContinue) { return }
+  } elseif ([ADSI]::Exists("WinNT://$env:COMPUTERNAME/$Name,user")) { return }
+  $b = New-Object byte[] 24
+  [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+  $plain = [Convert]::ToBase64String($b) + 'aA1!'
+  if (Get-Command New-LocalUser -ErrorAction SilentlyContinue) {
+    New-LocalUser -Name $Name -Password (ConvertTo-SecureString $plain -AsPlainText -Force) -PasswordNeverExpires -Description 'Ankamon yonetim hesabi' | Out-Null
+  } else {
+    $u = ([ADSI]"WinNT://$env:COMPUTERNAME").Create('User', $Name)
+    $u.SetPassword($plain)
+    $u.Put('Description', 'Ankamon yonetim hesabi')
+    $u.Put('UserFlags', 0x10000)   # ADS_UF_DONT_EXPIRE_PASSWD
+    $u.SetInfo()
+  }
 }
 
 # Uzaktan acma (Wake-on-LAN) hazirligi: hazir islem wake-on-lan'in Windows betigi (Windows eklentisi saglar, EnrollApi bu
@@ -318,9 +426,9 @@ try {
     else { Warn "bu adim tamamlanamadi (onemli degil)" }
   }
 
-  # OpenSSH sunucusu. Zaten calisiyorsa dokunulmaz. Ankamon'da yerel kopya varsa DOGRUDAN ondan kurulur (yerel ag,
-  # saniyeler): eskiden once 40 sn Windows Update denenip bekleniyordu; yarida birakilan Windows Update kurulumu da arka
-  # planda surup ayni hizmeti yeniden kaydedebiliyor, sshd'yi baslamaz hale getirebiliyordu. Yerel kopya yoksa Windows
+  # OpenSSH sunucusu. Zaten calisiyorsa dokunulmaz. Ankamon'da bu mimariye uygun yerel kopya varsa DOGRUDAN ondan kurulur
+  # (yerel ag, saniyeler): eskiden once 40 sn Windows Update denenip bekleniyordu; yarida birakilan Windows Update kurulumu da
+  # arka planda surup ayni hizmeti yeniden kaydedebiliyor, sshd'yi baslamaz hale getirebiliyordu. Yerel kopya yoksa Windows
   # Update. Hizmet baslamazsa: onar (Repair-AnkamonSshd) → yeniden dene → olmadiysa Ankamon kopyasiyla temiz kurulum.
   Step "Gerekli bilesenler kuruluyor"
   $haveZip = $SshZipSha -match '^[0-9a-fA-F]{64}$'
@@ -351,16 +459,13 @@ try {
   Ok "tamam"
 
   Step "Ankamon'un bu bilgisayari yonetmesi icin izin hazirlaniyor"
-  if (-not (Get-LocalUser -Name $SshUser -ErrorAction SilentlyContinue)) {
-    $b = New-Object byte[] 24
-    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
-    $pw = ConvertTo-SecureString ([Convert]::ToBase64String($b) + 'aA1!') -AsPlainText -Force
-    New-LocalUser -Name $SshUser -Password $pw -PasswordNeverExpires -Description 'Ankamon yonetim hesabi' | Out-Null
-  }
-  $grp = (Get-LocalGroup -SID 'S-1-5-32-544').Name
+  New-AnkamonLocalUser $SshUser
+  # Yoneticiler grubunun adi dile gore degisir (Administrators / Yoneticiler): SID'den cozulur (Get-LocalGroup PowerShell 5.1'de).
+  $grp = ((New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544').Translate([Security.Principal.NTAccount]).Value -split '\\')[-1]
   # Uyelik onceden SORULMAZ: Get-LocalGroupMember, grupta cozumlenemeyen (silinmis/Azure AD) bir hesap varsa sessizce bos
   # doner; betik yeniden calistirilinca "zaten uye" hatasiyla duruyordu (YAPAYZEKAOGRETM, 2026-12-04). Eklemeyi deneriz;
-  # "zaten uye" basaridir. Hata turune bakilir, iletiye degil (Turkce Windows'ta ileti farklidir).
+  # "zaten uye" basaridir. Hata turune bakilir, iletiye degil (Turkce Windows'ta ileti farklidir). Add-LocalGroupMember
+  # olmayan surumde (PowerShell 3/4) dogrudan net.exe yoluna gecilir.
   try { Add-LocalGroupMember -Group $grp -Member $SshUser -ErrorAction Stop }
   catch {
     if ("$($_.FullyQualifiedErrorId) $($_.Exception.GetType().Name)" -notmatch 'MemberExists') {
@@ -421,12 +526,13 @@ try {
   $os = (Get-CimInstance Win32_OperatingSystem).Caption
   $keys = ((Get-ChildItem "$env:ProgramData\ssh\ssh_host_*_key.pub" | ForEach-Object { (Get-Content $_.FullName -Raw).Trim() }) -join "`n").Trim()
   $sig = Get-AnkamonSig "$env:COMPUTERNAME`n$os`n$macs`n$keys"
-  # Bildirim ayri try/catch: kurulum adimlari tamamken yalniz bu son adim basarisizsa (orn. komutun suresi
-  # dolmus — 410) sunucunun acik mesajini goster ("(410) Gitti" gibi ham .NET hatasi degil) ve ne yapilacagini soyle.
-  try {
-    $res = Invoke-RestMethod -Method Post -Uri "$AnkamonUrl/done" -Body @{ hostname = $env:COMPUTERNAME; os = $os; family = 'windows'; macs = $macs; hostkeys = $keys; sig = $sig }
-    # Sonuc mesajini SUNUCU verir, duruma gore: giris ekrani komutu otomatik onaylandiysa "Cihaz Ankamon'a eklendi ve
-    # artik yonetilebilir"; yonetici onayi gerekiyorsa "Cihaz Ankamon'a bildirildi... yonetici Varlıklar'dan onaylayabilir".
+  # Bildirim ayri try/catch: kurulum adimlari tamamken yalniz bu son adim basarisizsa (orn. komutun suresi dolmus — 410)
+  # sunucunun acik mesajini goster ve ne yapilacagini soyle. Sonuc mesajini SUNUCU verir, duruma gore: giris ekrani komutu
+  # otomatik onaylandiysa "Cihaz Ankamon'a eklendi ve artik yonetilebilir"; yonetici onayi gerekiyorsa "...onaylayabilir".
+  $res = $null
+  try { $res = Send-AnkamonForm @{ hostname = $env:COMPUTERNAME; os = $os; family = 'windows'; macs = $macs; hostkeys = $keys; sig = $sig } }
+  catch { Log "Bildirim hatasi: $($_.Exception.Message)" }
+  if ($res -and $res.Code -eq 200) {
     Ok "tamam"
     # Katilim basarili: uzaktan acmayi hazir tutan gorev (kablolu kart varsa). Hatasi katilimi bozmaz.
     if ($script:WolWired) {
@@ -434,19 +540,18 @@ try {
       catch { Log "WoL hazir tutma: $($_.Exception.Message)"; Warn "uzaktan acmayi hazir tutma gorevi kurulamadi (onemli degil)" }
     }
     Write-Progress -Id 1 -Activity $script:Activity -Completed
-    Log "Bildirildi: $(("$res").Trim() -replace "`r?`n", ' | ')"
+    Log "Bildirildi: $($res.Lines -join ' | ')"
     Write-Host ""
     Write-Host "   ==================================================" -ForegroundColor Green
     # Sunucu yanitinin ilk satiri sonuc cumlesi, sonrakiler kaydin ozeti (bilgisayar adi, takma ad, MAC); her satir hizali basilir.
-    foreach ($satir in (("$res").Trim() -split "`r?`n")) { Write-Host ("   {0}" -f $satir) -ForegroundColor Green }
+    foreach ($satir in $res.Lines) { Write-Host ("   {0}" -f $satir) -ForegroundColor Green }
     Write-Host "   Islem tamamlandi. Bu pencereyi kapatabilirsiniz." -ForegroundColor Green
     Write-Host "   ==================================================" -ForegroundColor Green
-  } catch {
+  } else {
     Write-Progress -Id 1 -Activity $script:Activity -Completed
-    $body = Get-AnkamonErrorBody $_
-    Log "Bildirim hatasi: $($_.Exception.Message) $body"
     # Sunucunun govde mesaji son kullaniciya uygun Turkce bir aciklamadir; dogrudan gosterilir.
-    if (-not $body) { $body = "Son adim tamamlanamadi." }
+    $body = "Son adim tamamlanamadi."
+    if ($res -and $res.Lines.Count) { $body = ($res.Lines -join ' ') }
     Warn $body
     Write-Host "Diger adimlar tamam. Lutfen Ankamon giris ekranindan yeni bir komut alip yeniden calistirin (bu kez cok hizli olacak)." -ForegroundColor Yellow
   }
@@ -458,3 +563,5 @@ try {
   Write-Host "`nIslem tamamlanamadi: $($_.Exception.Message)" -ForegroundColor Red
   Write-Host "Lutfen Ankamon giris ekranindan yeni bir komut alip yeniden deneyin." -ForegroundColor Yellow
 }
+'@
+Invoke-Expression $AnkamonKurulum

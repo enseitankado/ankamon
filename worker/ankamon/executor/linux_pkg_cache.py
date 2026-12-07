@@ -59,6 +59,8 @@ bir kez hemen). Görev cihazsızdır (target_mode none); iş, belleği yürütü
 Elle sınama (konteyner dışında da çalışır, veritabanı gerekmez):
 
     PYTHONPATH=worker python3 -m ankamon.executor.linux_pkg_cache --out /tmp/apt-cache [--target pardus/etap-yirmiuc/amd64 …]
+
+rpm/apk/pacman (teshis.htm matrisi, 2026-12-07) aynı görevle /data/pkg-cache'e kurulur: bkz. linux_pkg_cache_multi.
 """
 
 from __future__ import annotations
@@ -567,16 +569,25 @@ _JOB_TIMEOUT = 3 * 3600
 
 
 def run_job(conn, say) -> str:
-    """Zamanlanmış/elle görev (runner): hedefler veritabanından (varsayılanlar + yönetilen Linux cihazlar); iş ayrı bir alt
-    süreçte düşük öncelikle (nice) yapılır — dizin ayrıştırmanın belleği (~60 MB) iş bitince işletim sistemine döner,
-    yürütücü şişmez. Döner: görev özeti; hata RuntimeError."""
+    """Zamanlanmış/elle görev (runner): hedefler veritabanından (varsayılanlar + yönetilen Linux cihazlar + katılım
+    yoklamalarının seçtiği paket anahtarları); deb depoları /data/apt-cache'e, rpm/apk/pacman depoları /data/pkg-cache'e
+    (executor/linux_pkg_cache_multi.py). İş ayrı bir alt süreçte düşük öncelikle (nice) yapılır — dizin ayrıştırmanın
+    belleği (deb ~60 MB, Fedora primary ~300 MB) iş bitince işletim sistemine döner, yürütücü şişmez. Döner: görev özeti;
+    hata RuntimeError."""
+    from . import linux_pkg_cache_multi as multi
     targets = lpt.wanted_targets(conn)
     for t in targets[len(lpt.DEFAULT_TARGETS):]:
-        say("info", f"Yönetilen cihazlardan: {'/'.join(t)}")
+        say("info", f"Yönetilen cihazlardan / katılım yoklamalarından: {'/'.join(t)}")
+    others = multi.wanted_targets(conn)
+    for t in others[len(multi.DEFAULT_TARGETS):]:
+        say("info", f"Katılım yoklamalarından: {t.key}")
     worker_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    cmd = ["nice", "-n", "10", sys.executable, "-m", "ankamon.executor.linux_pkg_cache", "--out", DATA_DIR]
+    cmd = ["nice", "-n", "10", sys.executable, "-m", "ankamon.executor.linux_pkg_cache", "--out", DATA_DIR,
+           "--pkg-out", multi.PKG_DIR]
     for t in targets:
         cmd += ["--target", "/".join(t)]
+    for t in others:
+        cmd += ["--target", t.key]
     result, error = "", ""
     with subprocess.Popen(cmd, cwd=worker_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                           encoding="utf-8", errors="replace") as proc:
@@ -605,22 +616,42 @@ def run_job(conn, say) -> str:
 
 def main() -> None:
     import argparse
+    from . import linux_pkg_cache_multi as multi
     ap = argparse.ArgumentParser(description="Linux paket önbelleğini kurar/günceller (veritabanı gerekmez).")
-    ap.add_argument("--out", required=True, help="önbellek kök dizini (ör. /tmp/apt-cache)")
+    ap.add_argument("--out", help="deb önbelleğinin kök dizini (ör. /tmp/apt-cache)")
+    ap.add_argument("--pkg-out", help="rpm/apk/pacman önbelleğinin kök dizini (ör. /tmp/pkg-cache)")
     ap.add_argument("--target", action="append", default=[],
-                    help="ID/KODADI/MİMARİ, ör. pardus/etap-yirmiuc/amd64 (yoksa varsayılan liste; listede olmayan eski "
-                         "depolar silinir)")
+                    help="deb: ID/KODADI/MİMARİ (ör. pardus/etap-yirmiuc/amd64); diğerleri: BİÇİM/DAĞITIM/SÜRÜM/MİMARİ "
+                         "(ör. rpm/almalinux/9/x86_64). Hiç verilmezse varsayılan listeler; verilirse yalnız verilen "
+                         "türün listesi değişir (listede olmayan eski depolar silinir), öteki türe dokunulmaz.")
     args = ap.parse_args()
-    targets = [tuple(t.split("/")) for t in args.target] or None
-    for t in targets or []:
-        if len(t) != 3:
-            ap.error(f"geçersiz hedef: {'/'.join(t)}")
-    try:
-        summary = update(lambda kind, msg: print(f"[{kind}] {_one_line(msg)}", flush=True), os.path.abspath(args.out), targets)
-    except RuntimeError as e:
-        print(f"##HATA {_one_line(str(e))}", flush=True)
+    if not args.out and not args.pkg_out:
+        ap.error("--out ya da --pkg-out gerekli")
+    debs, others = [], []
+    for raw in args.target:
+        parts = tuple(raw.split("/"))
+        if len(parts) == 3:
+            debs.append(parts)
+        elif multi.parse_key(raw):
+            others.append(multi.parse_key(raw))
+        else:
+            ap.error(f"geçersiz hedef: {raw}")
+    say = lambda kind, msg: print(f"[{kind}] {_one_line(msg)}", flush=True)  # noqa: E731
+    jobs = []
+    if args.out and (debs or not args.target):
+        jobs.append(lambda: update(say, os.path.abspath(args.out), debs or None))
+    if args.pkg_out and (others or not args.target):
+        jobs.append(lambda: multi.update(say, os.path.abspath(args.pkg_out), others or None))
+    summaries, errors = [], []
+    for job in jobs:
+        try:
+            summaries.append(job())
+        except RuntimeError as e:
+            errors.append(str(e))
+    if errors:
+        print(f"##HATA {_one_line('; '.join(summaries + errors))}", flush=True)
         sys.exit(1)
-    print(f"##ÖZET {_one_line(summary)}", flush=True)
+    print(f"##ÖZET {_one_line('; '.join(summaries))}", flush=True)
 
 
 def _one_line(text: str) -> str:

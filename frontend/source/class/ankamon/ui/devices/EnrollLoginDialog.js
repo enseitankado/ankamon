@@ -28,8 +28,12 @@
 /**
  * Giriş ekranı ▸ "İstemci ekle" (kullanıcı isteği 2026-12-01): oturum açmadan, sistem sahibinin (ankamon) parolasıyla 60 dakikalık
  * katılım komutu (POST /enroll/login — backend EnrollApi::createFromLogin). Parola saklanmaz. Komut penceresi, ev hanımı bir
- * kullanıcının bile izleyebileceği sadelikte tutulur (kullanıcı isteği 2026-12-01): tarayıcıdan işletim sistemi tespit edilip
- * YALNIZ o işletim sistemine özgü komut ve adım adım çalıştırma talimatı gösterilir; teknik ayrıntı (OpenSSH, anahtar…) yazılmaz.
+ * kullanıcının bile izleyebileceği sadelikte tutulur (kullanıcı isteği 2026-12-01): YALNIZ bu bilgisayarın işletim sistemine
+ * özgü komut ve adım adım çalıştırma talimatı gösterilir; teknik ayrıntı (OpenSSH, anahtar…) yazılmaz.
+ * Talimat sunucudan gelir (kullanıcı isteği 2026-12-07, teshis.htm — backend Core/EnrollPlatform::howto): sunucu istek
+ * başlıklarından (User-Agent, HTTPS'te Client Hints: Windows sürümü ve mimarisi) hangi talimatın gösterileceğini seçer —
+ * Windows 7/8/8.1/10/11'de yönetici penceresini açma yolu farklıdır. İşletim sistemi kesin değilse Windows ve Linux talimatı
+ * birlikte gösterilir. Hangi paketin kurulacağına bu tahmin değil, komutun hedefte yaptığı yoklama karar verir.
  * Bu komutla katılan cihaz ayrıca otomatik onaylanır (auto_approve), gerekirse Varlıklar grid'inden elle onaylanır.
  */
 qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
@@ -85,15 +89,16 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
     },
 
     __show(res, label, desktop) {
-      const win = ankamon.ui.Dialog.window("Bilgisayarı ekle", 620);
+      const win = ankamon.ui.Dialog.window("Bilgisayarı ekle", 640);
       if (desktop) {
         desktop.add(win);
         win.setShowMinimize(false); // küçültülen pencere kilit ekranının altında kalan alt çubuğa giderdi
       }
       win.set({ contentPadding: 16, layout: new qx.ui.layout.VBox(12), resizable: true, minWidth: 460 });
-      const os = this.__detectOs();
-      // Mac ve Linux aynı (curl) komutu kullanır; curl yoksa wget satırı. Windows ayrı PowerShell komutu.
-      const cmd = os === "windows" ? res.commands.windows : (res.commands.linux || res.commands.linux_wget);
+      const esc = qx.bom.String.escape;
+      const how = res.howto || { show: ["windows", "linux"], windows: [], linux: [], notes: [] };
+      const client = res.client || { family: "unknown", label: "bilinmiyor" };
+      const NAMES = { windows: "Windows", linux: "Linux" };
 
       win.add(label("Bu bilgisayarı Ankamon'a eklemek için aşağıdaki adımları izleyin. Bilgisayarınızın parolasına " +
         "dokunulmaz; işlem bitince bu pencereyi kapatabilirsiniz."));
@@ -109,29 +114,29 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
         "başka bir bilgisayarda çalıştırılırsa güvenlik gereği otomatik eklenmez, yönetici Varlıklar listesinden onaylar." }), { flex: 1 });
       win.add(auto);
 
-      if (os === "other" || !cmd) {
-        // İşletim sistemi tanınmadı (telefon/tablet ya da bilinmiyor): tüm komutları göster, kullanıcı kendi satırını seçsin.
-        win.add(label("Bu işlem bir bilgisayarda (Windows, Mac ya da Linux) yapılır. Eklemek istediğiniz bilgisayarda, " +
-          "o bilgisayarın işletim sistemine uygun satırı kopyalayıp çalıştırın.", { textColor: "app-muted" }));
-        const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(6)).set({ padding: 10,
-          decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "app-border", radius: 6 }) });
-        ankamon.ui.devices.EnrollDialog.addCommands(box, res.commands, res.ssh_user);
-        win.add(box);
+      // Bir işletim sisteminin talimatı: numaralı adımlar (sunucunun düz metni) + komut satırı.
+      const section = (fam, withTitle) => {
+        const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(8));
+        if (withTitle) {
+          box.add(label(`<b>${NAMES[fam]}</b>`));
+        }
+        (how[fam] || []).forEach((s, i) => box.add(label(`<b>${i + 1}.</b> ${esc(s)}`)));
+        if (res.commands[fam]) {
+          box.add(this.__commandRow(res.commands[fam]));
+        }
+        return box;
+      };
+
+      if (how.show.length !== 1) {
+        // İşletim sistemi kesin tanınmadı (telefon/tablet, metin tarayıcı, Mac ya da bilinmeyen): iki talimat birlikte.
+        win.add(label("Bu işlem eklemek istediğiniz bilgisayarda (Windows ya da Linux) yapılır. O bilgisayarın işletim " +
+          "sistemine uygun bölümdeki adımları izleyin.", { textColor: "app-muted" }));
+        how.show.forEach(fam => win.add(section(fam, true).set({ padding: 10,
+          decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "app-border", radius: 6 }) })));
       } else {
-        const osName = os === "windows" ? "Windows" : (os === "mac" ? "Mac" : "Linux");
-        win.add(label(`Bu bilgisayarın işletim sistemi: <b>${osName}</b>`, { textColor: "app-muted" }));
-        const steps = os === "windows"
-          ? ["<b>1.</b> <b>Başlat</b> düğmesine sağ tıklayın; açılan listeden «<b>Terminal (Yönetici)</b>» ya da " +
-             "«<b>Windows PowerShell (Yönetici)</b>» seçin. Çıkan izin penceresine <b>Evet</b> deyin.",
-             "<b>2.</b> Aşağıdaki satırı <b>Kopyala</b> düğmesiyle alıp açılan koyu renkli pencereye yapıştırın " +
-             "(sağ tık ya da Ctrl+V) ve klavyeden <b>Enter</b>'a basın.",
-             "<b>3.</b> Birkaç dakika bekleyin; işlem bitince bu bilgisayar Ankamon'a kendiliğinden eklenir."]
-          : ["<b>1.</b> Bu bilgisayarda <b>Terminal</b> uygulamasını açın.",
-             "<b>2.</b> Aşağıdaki satırı <b>Kopyala</b> düğmesiyle alıp Terminal'e yapıştırın ve <b>Enter</b>'a basın. " +
-             "Sorulursa bu bilgisayarın (yönetici) parolasını yazın.",
-             "<b>3.</b> Birkaç dakika bekleyin; işlem bitince bu bilgisayar Ankamon'a kendiliğinden eklenir."];
-        steps.forEach(s => win.add(label(s)));
-        win.add(this.__commandRow(cmd));
+        const fam = how.show[0];
+        win.add(label(`Bu bilgisayarın işletim sistemi: <b>${esc(client.label || NAMES[fam])}</b>`, { textColor: "app-muted" }));
+        win.add(section(fam, false));
         // Nadiren: tespit yanlışsa ya da başka bir işletim sistemi gerekiyorsa tüm komutlar istenince açılır.
         const moreBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(6)).set({ padding: 10, visibility: "excluded",
           decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "app-border", radius: 6 }) });
@@ -143,6 +148,10 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
         });
         win.add(more);
         win.add(moreBox);
+      }
+      // Notlar (her durumda): komut önce bilgisayarı tanır; açılıştan hemen sonra ilk çalıştırma uzun sürebilir.
+      if ((how.notes || []).length) {
+        win.add(label(how.notes.map(esc).join("<br>"), { textColor: "app-muted" }));
       }
 
       const status = label("", { textColor: "app-muted" });
@@ -179,24 +188,6 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
       });
       row.add(copy);
       return row;
-    },
-
-    /** Tarayıcıdan işletim sistemini kaba tespit: "windows" | "mac" | "linux" | "other" (telefon/tablet/bilinmeyen). */
-    __detectOs() {
-      const s = ((navigator.userAgent || "") + " " + (navigator.platform || "")).toLowerCase();
-      if (/android|iphone|ipad|ipod|mobile/.test(s)) {
-        return "other";  // Android UA'sı "linux" içerir; mobil cihazlar katılım için uygun değil, önce elenir.
-      }
-      if (/windows|win32|win64/.test(s)) {
-        return "windows";
-      }
-      if (/mac os x|macintosh|macintel/.test(s)) {
-        return "mac";
-      }
-      if (/linux|x11/.test(s)) {
-        return "linux";
-      }
-      return "other";
     }
   }
 });

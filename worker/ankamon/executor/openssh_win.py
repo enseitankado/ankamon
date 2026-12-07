@@ -41,6 +41,10 @@ doğrular. MEB filtresi HTTPS'i kestiğinden yalnız bu bağlantılarda MEB kök
 
 Zamanlama: Sistem ▸ Zamanlanmış görevler'de varsayılan olarak etkin, 30 günde bir (göç 080). Görev cihazsızdır
 (target_mode none); elle "Şimdi çalıştır" ile de çalışır.
+
+Mimariler (kullanıcı isteği 2026-12-07, teshis.htm): x64 (OpenSSH-Win64.zip), x86 (OpenSSH-Win32.zip — 32 bit Windows),
+arm64 (OpenSSH-ARM64.zip). Bilgi dosyası her birini "assets" altında tutar; üst düzey sha256/size Win64'tür (eski okuyucular
+için). Katılım betiği bilgisayarın gerçek mimarisini yoklar, sunucu ona göre paketi seçer (backend Core/EnrollPlatform.php).
 """
 
 from __future__ import annotations
@@ -58,6 +62,7 @@ import zipfile
 IMAGE_DIR = "/opt/ankamon/openssh"
 DATA_DIR = "/data/openssh-win"
 ZIP_NAME = "OpenSSH-Win64.zip"
+ASSETS = {"x64": "OpenSSH-Win64.zip", "x86": "OpenSSH-Win32.zip", "arm64": "OpenSSH-ARM64.zip"}
 META_NAME = "openssh-win.json"
 REPO = "PowerShell/Win32-OpenSSH"
 MEB_CA = "/opt/ankamon/certs/meb-ca.crt"
@@ -101,6 +106,23 @@ def _read_meta(directory: str) -> dict | None:
     return meta
 
 
+def assets_of(directory: str, meta: dict | None) -> dict[str, dict]:
+    """Klasördeki paketlerin mimariye göre bilgisi (yalnız dosyası diskte olanlar): {"x64": {"file", "sha256", "size"}, …}.
+    "assets" alanı olmayan eski bilgi dosyasında üst düzey sha256 Win64'ündür."""
+    if not meta:
+        return {}
+    raw = meta.get("assets")
+    if not isinstance(raw, dict):
+        raw = {"x64": {"file": ZIP_NAME, "sha256": meta.get("sha256"), "size": meta.get("size")}}
+    out = {}
+    for arch, fname in ASSETS.items():
+        a = raw.get(arch)
+        if (isinstance(a, dict) and a.get("file") == fname and re.fullmatch(r"[0-9a-f]{64}", str(a.get("sha256", "")))
+                and os.path.isfile(os.path.join(directory, fname))):
+            out[arch] = {"file": fname, "sha256": a["sha256"], "size": a.get("size")}
+    return out
+
+
 def current() -> tuple[str, dict | None]:
     """Katılımda kullanılan paket: (kaynak, bilgi). kaynak 'data' (güncellenmiş) | 'image' (imajdaki) | 'none'."""
     meta = _read_meta(DATA_DIR)
@@ -111,8 +133,8 @@ def current() -> tuple[str, dict | None]:
 
 
 def _remove_data_copy() -> None:
-    # Önce zip, sonra bilgi dosyası: arada okuyan (nginx/EnrollApi) zipi bulamaz ve ikisi de imajdaki kopyaya döner.
-    for name in (ZIP_NAME, META_NAME):
+    # Önce zipler, sonra bilgi dosyası: arada okuyan (nginx/EnrollApi) zipi bulamaz ve ikisi de imajdaki kopyaya döner.
+    for name in (*ASSETS.values(), META_NAME):
         try:
             os.remove(os.path.join(DATA_DIR, name))
         except FileNotFoundError:
@@ -120,28 +142,33 @@ def _remove_data_copy() -> None:
 
 
 def prune_outdated(log=lambda _m: None) -> bool:
-    """İmajdaki sürüm güncel kopyayla aynı ya da daha yeniyse güncel kopyayı siler (build sonrası). Sildiyse True."""
+    """İmajdaki sürüm güncel kopyayla aynı ya da daha yeniyse VE imaj güncel kopyadaki bütün mimarileri içeriyorsa güncel
+    kopyayı siler (build sonrası). Sildiyse True. (Yalnız Win64'lü eski imajla aynı sürümdeki Win32/ARM64 kopyası korunur.)"""
     data, image = _read_meta(DATA_DIR), _read_meta(IMAGE_DIR)
-    if data and image and version_key(image.get("version", "")) >= version_key(data.get("version", "")):
+    if data and image and version_key(image.get("version", "")) >= version_key(data.get("version", "")) \
+            and set(assets_of(IMAGE_DIR, image)) >= set(assets_of(DATA_DIR, data)):
         _remove_data_copy()
         log(f"Windows OpenSSH: imajdaki {image['version']} güncel kopyadan ({data['version']}) eski değil; güncel kopya kaldırıldı.")
         return True
     return False
 
 
-def _latest() -> tuple[str, str, str, int]:
-    """GitHub'daki en son kararlı sürüm: (sürüm, indirme adresi, sha256, boyut)."""
+def _latest() -> tuple[str, dict[str, tuple[str, str, int]]]:
+    """GitHub'daki en son kararlı sürüm: (sürüm, {mimari: (indirme adresi, sha256, boyut)}). Win64 zorunlu; Win32/ARM64
+    özeti yayımlanmışsa eklenir."""
     rel = json.loads(_get(f"https://api.github.com/repos/{REPO}/releases/latest", "application/vnd.github+json", 4 << 20))
     tag = str(rel.get("tag_name") or "")
     if not tag or rel.get("draft") or rel.get("prerelease"):
         raise RuntimeError("GitHub'da kararlı bir OpenSSH sürümü bulunamadı.")
-    asset = next((a for a in rel.get("assets") or [] if a.get("name") == ZIP_NAME), None)
-    if not asset:
-        raise RuntimeError(f"{tag} sürümünde {ZIP_NAME} yok.")
-    m = re.fullmatch(r"sha256:([0-9a-f]{64})", str(asset.get("digest") or ""))
-    if not m:
-        raise RuntimeError(f"{tag} sürümü için GitHub dosya özeti (SHA-256) yayımlamamış; doğrulanamayan paket kurulmaz.")
-    return tag, str(asset["browser_download_url"]), m.group(1), int(asset.get("size") or 0)
+    found: dict[str, tuple[str, str, int]] = {}
+    for arch, fname in ASSETS.items():
+        asset = next((a for a in rel.get("assets") or [] if a.get("name") == fname), None)
+        m = re.fullmatch(r"sha256:([0-9a-f]{64})", str((asset or {}).get("digest") or ""))
+        if asset and m:
+            found[arch] = (str(asset["browser_download_url"]), m.group(1), int(asset.get("size") or 0))
+        elif arch == "x64":
+            raise RuntimeError(f"{tag} sürümünde {fname} ya da GitHub dosya özeti (SHA-256) yok; doğrulanamayan paket kurulmaz.")
+    return tag, found
 
 
 def _check_zip(path: str) -> None:
@@ -164,53 +191,64 @@ def update(say=lambda _kind, _msg: None) -> str:
     where = {"data": "güncellenmiş kopya", "image": "kurulumla gelen kopya", "none": "kopya yok"}[source]
     say("info", f"Ankamon'daki paket: {have or '—'} ({where})")
     say("info", "GitHub'daki en son sürüm soruluyor (PowerShell/Win32-OpenSSH)…")
+    have_assets = set(assets_of(DATA_DIR if source == "data" else IMAGE_DIR, meta))
     try:
-        tag, url, sha, size = _latest()
+        tag, found = _latest()
     except RuntimeError:
         raise
     except Exception as e:  # noqa: BLE001 — ağ/TLS/JSON hataları tek iletiyle
         raise RuntimeError(f"GitHub'a ulaşılamadı: {e}") from e
-    say("info", f"GitHub'daki en son sürüm: {tag}")
-    if have and version_key(tag) <= version_key(have):
+    say("info", f"GitHub'daki en son sürüm: {tag} ({', '.join(ASSETS[a] for a in found)})")
+    if have and version_key(tag) <= version_key(have) and set(found) <= have_assets:
         _touch_checked(source)
-        return f"Güncel: {have} (GitHub'daki en son sürüm {tag})."
+        return f"Güncel: {have} (GitHub'daki en son sürüm {tag}; {', '.join(sorted(have_assets))})."
+    if have and version_key(tag) <= version_key(have):
+        say("info", f"Eksik mimari paketi var ({', '.join(sorted(set(found) - have_assets))}); hepsi güncel kopyaya indirilecek.")
 
     os.makedirs(DATA_DIR, mode=0o755, exist_ok=True)
-    fd, tmp_zip = tempfile.mkstemp(prefix=".indiriliyor-", suffix=".zip", dir=DATA_DIR)
-    os.close(fd)
-    tmp_meta = tmp_zip + ".json"
+    tmp: dict[str, str] = {}
+    tmp_meta = os.path.join(DATA_DIR, f".bilgi-indiriliyor-{os.getpid()}.json")
+    assets: dict[str, dict] = {}
     try:
-        say("info", f"İndiriliyor: {url} ({size / 1048576:.1f} MB)")
-        try:
-            data = _get(url, "application/octet-stream", _MAX_ZIP)
-        except RuntimeError:
-            raise
-        except Exception as e:  # noqa: BLE001
-            raise RuntimeError(f"Paket indirilemedi: {e}") from e
-        got = hashlib.sha256(data).hexdigest()
-        if got != sha:
-            raise RuntimeError(f"Dosya özeti tutmadı (beklenen {sha[:12]}…, gelen {got[:12]}…); paket kullanılmadı.")
-        with open(tmp_zip, "wb") as f:
-            f.write(data)
-        _check_zip(tmp_zip)
-        say("ok", f"Doğrulandı: SHA-256 {sha[:12]}… GitHub'ın yayımladığı özetle aynı, paket içeriği tam.")
+        for arch, (url, sha, size) in found.items():
+            fd, path = tempfile.mkstemp(prefix=".indiriliyor-", suffix=".zip", dir=DATA_DIR)
+            os.close(fd)
+            tmp[arch] = path
+            say("info", f"İndiriliyor: {url} ({size / 1048576:.1f} MB)")
+            try:
+                data = _get(url, "application/octet-stream", _MAX_ZIP)
+            except RuntimeError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                raise RuntimeError(f"Paket indirilemedi ({ASSETS[arch]}): {e}") from e
+            got = hashlib.sha256(data).hexdigest()
+            if got != sha:
+                raise RuntimeError(f"{ASSETS[arch]}: dosya özeti tutmadı (beklenen {sha[:12]}…, gelen {got[:12]}…); paket kullanılmadı.")
+            with open(path, "wb") as f:
+                f.write(data)
+            _check_zip(path)
+            os.chmod(path, 0o644)
+            assets[arch] = {"file": ASSETS[arch], "sha256": sha, "size": len(data), "source": url}
+            say("ok", f"Doğrulandı: {ASSETS[arch]} SHA-256 {sha[:12]}… GitHub'ın yayımladığı özetle aynı, paket içeriği tam.")
         now = dt.datetime.now().astimezone().isoformat(timespec="seconds")
         with open(tmp_meta, "w", encoding="utf-8") as f:
-            json.dump({"version": tag, "sha256": sha, "size": len(data), "source": url,
-                       "downloaded_at": now, "checked_at": now}, f, ensure_ascii=False)
-        os.chmod(tmp_zip, 0o644)
+            json.dump({"version": tag, "sha256": assets["x64"]["sha256"], "size": assets["x64"]["size"],
+                       "source": assets["x64"]["source"], "downloaded_at": now, "checked_at": now, "assets": assets},
+                      f, ensure_ascii=False)
         os.chmod(tmp_meta, 0o644)
-        # Yerine koyma sırası: eski zip kalkar (okuyanlar imajdaki kopyaya döner), yeni bilgi, sonra yeni zip.
+        # Yerine koyma sırası: eski zipler kalkar (okuyanlar imajdaki kopyaya döner), yeni bilgi, sonra yeni zipler — bir
+        # mimarinin zipi henüz yerinde değilse nginx de EnrollApi de o mimari için imajdaki kopyayı kullanır (özet tutarlı).
         _remove_data_copy()
         os.replace(tmp_meta, os.path.join(DATA_DIR, META_NAME))
-        os.replace(tmp_zip, os.path.join(DATA_DIR, ZIP_NAME))
+        for arch, path in tmp.items():
+            os.replace(path, os.path.join(DATA_DIR, ASSETS[arch]))
     finally:
-        for p in (tmp_zip, tmp_meta):
+        for path in (*tmp.values(), tmp_meta):
             try:
-                os.remove(p)
+                os.remove(path)
             except FileNotFoundError:
                 pass
-    return f"Güncellendi: {have or '—'} → {tag}. Yeni katılımlar bu sürümü kurar."
+    return f"Güncellendi: {have or '—'} → {tag} ({', '.join(ASSETS[a] for a in assets)}). Yeni katılımlar bu sürümü kurar."
 
 
 def _touch_checked(source: str) -> None:

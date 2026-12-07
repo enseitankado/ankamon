@@ -44,17 +44,19 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
     intro(sshUser) {
       return new qx.ui.basic.Label("Ağda görünen ama Ankamon'un yönetemediği bir bilgisayarı Ankamon'a katmak için o bilgisayarda bir " +
         "<b>terminal</b> açıp aşağıdaki komutu yazın. Komut Ankamon'dan bir betik çeker: gerekirse yönetici (sudo) parolası " +
-        `sorar, <b>OpenSSH</b>'i kurar, <b>${qx.bom.String.escape(sshUser)}</b> hesabına Ankamon'un anahtarını ekler ve cihazı bildirir. ` +
+        "sorar, önce bilgisayarı tanır (sürüm, mimari, paket yöneticisi; tanıyamazsa ya da sistem desteklenmiyorsa hiçbir şey " +
+        "kurmadan durur), uygun <b>OpenSSH</b> paketini Ankamon'daki önbellekten (yoksa internetten) kurar, " +
+        `<b>${qx.bom.String.escape(sshUser)}</b> hesabına Ankamon'un anahtarını ekler ve cihazı bildirir. ` +
         "Yönetici onaylayınca cihaz yönetilebilir görünür.<br><span style=\"opacity:.75\">Komutta ve betikte parola yoktur; " +
-        "bilgisayarın parolasına dokunulmaz. Komutu tam olarak kopyalayın: baştaki parmak izi betiğin Ankamon'dan geldiğini doğrular.</span>")
+        "bilgisayarın parolasına dokunulmaz. Komutu tam olarak kopyalayın: içindeki parmak izi betiğin Ankamon'dan geldiğini doğrular.</span>")
         .set({ rich: true, wrap: true, selectable: true });
     },
 
-    /** Komut satırları (Linux, wget, Windows) ve Kopyala düğmeleri. */
+    /** Komut satırları (Linux, Windows) ve Kopyala düğmeleri. */
     addCommands(box, commands, sshUser) {
       const line = (title, cmd, tip) => {
         if (!cmd) {
-          return; // HTTPS kapalı: betiğin kaynağı doğrulanamaz, komut verilmez
+          return;
         }
         const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
         row.add(new qx.ui.basic.Label(title).set({ width: 180, toolTipText: tip }));
@@ -70,9 +72,12 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         row.add(copy);
         box.add(row);
       };
-      line("Linux (Pardus, Ubuntu…)", commands.linux, "Terminalde yazın. curl yoksa alttaki wget satırını kullanın.");
-      line("Linux (wget ile)", commands.linux_wget, "curl kurulu olmayan Linux'ta");
-      line("Windows", commands.windows, "PowerShell'i \"Yönetici olarak çalıştır\" ile açıp yapıştırın. " +
+      // Tek Linux satırı (2026-12-07): curl yoksa wget'i kendisi seçer; root değilse sudo, o da yoksa doas — ikisi de yoksa
+      // önce «su -» denmesini söyler. Pardus/Debian/Ubuntu, RHEL ailesi, Fedora, openSUSE, Alpine, Arch.
+      line("Linux", commands.linux, "Terminale yapıştırın. curl ya da wget ile çalışır; root değilseniz sudo (ya da doas) " +
+        "parolası sorulur. Debian/Ubuntu/Pardus, RHEL/AlmaLinux/Rocky/CentOS, Fedora, openSUSE, Alpine ve Arch'ta çalışır.");
+      line("Windows (cmd / PowerShell)", commands.windows, "Komut İstemi'ni ya da PowerShell'i \"Yönetici olarak çalıştır\" ile " +
+        "açıp yapıştırın (aynı satır ikisinde de çalışır). Windows 8 / Server 2012 ve sonrası. " +
         `Windows'ta '${sshUser}' adlı yerel yönetici hesabı (yoksa) rastgele parolayla açılır.`);
     },
 

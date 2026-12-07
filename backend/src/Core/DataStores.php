@@ -59,6 +59,8 @@ final class DataStores
         'openssh-win' => ['Windows OpenSSH paketi', 'Aylık zamanlanmış görevin GitHub\'dan indirdiği güncel Windows OpenSSH kurulum paketi — yoksa kurulumla gelen kopya kullanılır'],
         // Linux katılımının paket önbelleği (kullanıcı isteği 2026-12-04, worker executor/linux_pkg_cache.py): yedeğe girmez.
         'apt-cache' => ['Linux paket önbelleği', 'Linux istemci eklerken internet yoksa kurulan OpenSSH sunucusu ve ethtool paketleri (dağıtım/sürüm/mimari başına apt deposu; aylık zamanlanmış görev günceller)'],
+        // rpm/apk/pacman dağıtımları için aynı önbellek (kullanıcı isteği 2026-12-07, executor/linux_pkg_cache_multi.py).
+        'pkg-cache' => ['Linux paket önbelleği (rpm/apk/pacman)', 'CentOS, AlmaLinux, Fedora, openSUSE, Alpine ve Arch istemcileri eklerken internet yoksa kurulan OpenSSH sunucusu ve ethtool paketleri (aylık zamanlanmış görev günceller)'],
         'screenshots' => ['Ekran görüntüleri', 'Cihazlardan alınan ekran görüntüleri'],
         'telegraf' => ['Sensör toplayıcı ayarı', 'Telegraf hedef listesi'],
         'netif' => ['Ağ arabirimleri', 'Ağ arabirimi ayarları'],
