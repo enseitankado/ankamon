@@ -130,6 +130,15 @@ qx.Class.define("ankamon.ui.Shell", {
     // Varlık grupları: Varlıklar ▸ <grup> düğümleri sunucudaki gruplarla eşitlenir (açılışta ve grup değişince).
     qx.event.message.Bus.subscribe(ankamon.ui.network.Ops.GROUPS_CHANGED, msg => this.__syncAssetGroups(msg.getData().groups));
     const networkPage = ankamon.ui.Shell.PAGES.find(p => p.id === "network");
+    // Üyelik/grup/grup yetkisi bu ya da başka bir oturumda değişti (ui.StatusBar sayacı, kullanıcı isteği 2026-12-07): sol menüdeki
+    // grup düğümleri (üye sayısı, Oturumlar/Ligler/Sensörler koşulları, yetkisi kalkan grup) beklemeden eşitlenir.
+    qx.event.message.Bus.subscribe(ankamon.ui.network.Ops.MEMBERSHIP_CHANGED, () => {
+      if (this.__allowed(networkPage)) {
+        ankamon.io.Api.get("/network/groups")
+          .then(data => qx.event.message.Bus.dispatchByName(ankamon.ui.network.Ops.GROUPS_CHANGED, { groups: data.groups || [] }))
+          .catch(() => {});
+      }
+    });
     if (this.__allowed(networkPage)) {
       // Hata olsa da eşitlenir (boş): gruba bağlı, bekleyen sayfa (bkz. __pendingNav) yine açılsın.
       ankamon.io.Api.get("/network/groups").then(data => this.__syncAssetGroups(data.groups || []))

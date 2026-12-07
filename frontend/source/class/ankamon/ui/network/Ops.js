@@ -44,6 +44,11 @@ qx.Class.define("ankamon.ui.network.Ops", {
     NETWORKS_CHANGED: "ankamon.networksChanged",
     // Varlık grupları değişti (sol menüdeki Varlıklar ▸ <grup> düğümleri — bkz. ui.Shell): payload {groups:[…]}
     GROUPS_CHANGED: "ankamon.netDeviceGroupsChanged",
+    // Varlık grubu üyelikleri, grupları ya da grup yetkileri sunucuda değişti — bu ya da BAŞKA bir oturumda (göç 083 sayacı;
+    // ui.StatusBar __pollStats saniyede bir okur, kullanıcı isteği 2026-12-07). Sol menü (ui.Shell), Varlıklar (page.Network)
+    // ve grup listesi (page.Devices) beklemeden tazelenir: kısıtlı kullanıcının grid'ine yetkili olduğu gruba eklenen varlık
+    // anında girer, gruptan çıkarılan anında düşer. payload {rev}
+    MEMBERSHIP_CHANGED: "ankamon.assetGroupMembershipChanged",
 
     // Ağ renkleri (kullanıcı isteği 2026-12-03): Varlıklar ▸ Ağlar menüsündeki ağ simgeleri ile Ekranlar kutucuklarının ve ekran
     // penceresinin alt barındaki ağ arabirimi simgeleri aynı renkte. En çok cihazı olan ağ yeşil, sonrakiler mavi, turuncu,

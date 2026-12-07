@@ -72,6 +72,9 @@ final class SystemApi
             'server_time' => round($now, 3),
             'server_tz' => date_default_timezone_get(),
             'server_tz_offset' => (int) date('Z'),
+            // Varlık grubu değişiklik sayacı (göç 083, kullanıcı isteği 2026-12-07): üyelik, grup ya da grup yetkisi değişince
+            // ilerler; arayüz değişince grupları ve listeleri hemen tazeler (ui.StatusBar → ui.network.Ops.MEMBERSHIP_CHANGED).
+            'asset_groups_rev' => self::assetGroupsRevision(),
         ];
 
         if ($valid) {
@@ -92,6 +95,17 @@ final class SystemApi
         ]);
 
         return $result;
+    }
+
+    /** Göç 083'ün dizisi; dizi yoksa (göç öncesi) ya da okunamazsa null — arayüz tazelemeyi tetiklemez. */
+    private static function assetGroupsRevision(): ?int
+    {
+        try {
+            $v = \Ankamon\Core\Db::value('SELECT last_value FROM public.asset_group_revision');
+            return $v === null ? null : (int) $v;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     private static function readCpuUsec(): int

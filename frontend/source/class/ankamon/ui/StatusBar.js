@@ -597,6 +597,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
     __scanTip: null,
     __timer: null,
     __statsTimer: null,
+    __groupsRev: null,
     __clock: null,
     __clockTimer: null,
     __clockSkew: null,
@@ -853,6 +854,24 @@ qx.Class.define("ankamon.ui.StatusBar", {
       this.__saveHeight();
     },
 
+    /**
+     * Varlık grubu değişiklik sayacı (göç 083; kullanıcı isteği 2026-12-07): bir varlık bir gruba eklenince/gruptan
+     * çıkarılınca, grup ya da kullanıcının grup yetkisi değişince — hangi oturumda olursa olsun — sunucuda ilerler. Değişince
+     * MEMBERSHIP_CHANGED yayılır; sol menü, Varlıklar ve grup listeleri hemen tazelenir (yetkili hesap açıksa grid'e anında
+     * girer/düşer). İlk okuma yalnız başlangıç değeridir; sayaç yoksa (eski sunucu) null, hiçbir şey yapılmaz.
+     * @param rev {Integer|null|undefined}
+     */
+    __takeGroupsRevision(rev) {
+      if (rev === null || rev === undefined) {
+        return;
+      }
+      const changed = this.__groupsRev !== null && rev !== this.__groupsRev;
+      this.__groupsRev = rev;
+      if (changed) {
+        qx.event.message.Bus.dispatchByName(ankamon.ui.network.Ops.MEMBERSHIP_CHANGED, { rev });
+      }
+    },
+
     /** @param mb {Number} megabayt; 1024'ü geçince GB'a döner. */
     __formatMb(mb) {
       return mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : Math.round(mb) + " MB";
@@ -871,6 +890,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
         return; // bir sonraki sn'de yeniden denenir; çubuğu eski değerde bırak.
       }
       this.__takeServerTime(s);
+      this.__takeGroupsRevision(s.asset_groups_rev);
       const F = ankamon.util.Format;
       const now = Date.now();
       const THRESHOLD = ankamon.ui.StatusBar.WARN_PERCENT;

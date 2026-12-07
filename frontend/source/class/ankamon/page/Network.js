@@ -292,6 +292,9 @@ qx.Class.define("ankamon.page.Network", {
     this.__timer.start();
     // İstemci katıldı/onaylandı: yoklama beklenmeden tazelenir (kullanıcı isteği 2026-12-01).
     qx.event.message.Bus.subscribe(ankamon.ui.network.JoinedClientNotices.CHANGED, this.__onClientsChanged, this);
+    // Varlık grubu üyeliği/yetkisi bu ya da başka bir oturumda değişti (kullanıcı isteği 2026-12-07): gruplar, "Gruplar" sütunu,
+    // grup görünümü ve — kısıtlı kullanıcıda — görünen varlıklar hemen tazelenir (bkz. ui.network.Ops.MEMBERSHIP_CHANGED).
+    qx.event.message.Bus.subscribe(Ops.MEMBERSHIP_CHANGED, this.__onClientsChanged, this);
     this.__updateActionState();
   },
 
@@ -347,6 +350,7 @@ qx.Class.define("ankamon.page.Network", {
 
   destruct() {
     qx.event.message.Bus.unsubscribe(ankamon.ui.network.JoinedClientNotices.CHANGED, this.__onClientsChanged, this);
+    qx.event.message.Bus.unsubscribe(ankamon.ui.network.Ops.MEMBERSHIP_CHANGED, this.__onClientsChanged, this);
     if (this.__timer) {
       this.__timer.stop();
       this.__timer.dispose();
@@ -354,6 +358,7 @@ qx.Class.define("ankamon.page.Network", {
   },
 
   members: {
+    /** İstemci katıldı/onaylandı ya da grup üyeliği değişti: sayfa görünürse hemen tazelenir (görünmüyorsa açılınca). */
     __onClientsChanged() {
       if (this.isSeeable()) {
         this.refresh();
@@ -955,6 +960,34 @@ qx.Class.define("ankamon.page.Network", {
       }
     },
 
+    /**
+     * Varlıkları üye oldukları bütün gruplardan çıkarır (sağ menü ▸ Gruptan çıkar ▸ Bütün gruplarından çıkar): grup başına
+     * bir PATCH; hata veren grup yazılır, ötekiler yine çıkarılır. Varlıklar Varlıklar'da kalır.
+     */
+    async __leaveGroups(groups, devices) {
+      const names = groups.map(g => "<b>" + qx.bom.String.escape(g.name) + "</b>").join(", ");
+      const what = devices.length > 1 ? `Seçili ${devices.length} varlık` : `<b>${qx.bom.String.escape(ankamon.ui.network.Ops.deviceName(devices[0]))}</b>`;
+      if (!await ankamon.ui.Dialog.confirm(`${what} şu gruplardan çıkarılsın mı?<br>${names}<br><br>` +
+        "Varlıklar Varlıklar'da kalır; yalnız grup üyelikleri silinir.", "Bütün gruplarından çıkar")) {
+        return;
+      }
+      const errors = [];
+      for (const g of groups) {
+        try {
+          await ankamon.io.Api.patch("/network/groups/" + g.id, { remove: devices.filter(d => g.members.includes(d.id)).map(d => d.id) });
+        } catch (e) {
+          errors.push(g.name + ": " + e.message);
+        }
+      }
+      this._checkAll(this.__table, false);
+      await this.__loadGroups().catch(() => {});
+      this.__keepChecks(() => this.__apply());
+      this.__updateNote();
+      if (errors.length) {
+        ankamon.ui.Dialog.alert("Şu gruplardan çıkarılamadı:<br>" + qx.bom.String.escape(errors.join("\n")).replace(/\n/g, "<br>"));
+      }
+    },
+
     async __renameGroup(group) {
       const name = await ankamon.ui.Dialog.prompt("Grubun yeni adı:", group.name, "Kaydet", "Grubu yeniden adlandır");
       if (!name || name === group.name) {
@@ -1106,10 +1139,31 @@ qx.Class.define("ankamon.page.Network", {
         fresh.addListener("execute", () => this.__createGroup(devices));
         groupMenu.add(fresh);
         menu.add(new qx.ui.menu.Button("Gruba ekle" + count, null, null, groupMenu));
-        const group = this.__currentGroup();
-        if (group) {
-          add("⊖", `Gruptan çıkar (${group.name})` + count, () => this.__changeMembers(group, devices, true));
+        // Gruptan çıkar ▸ (kullanıcı isteği 2026-12-07 — Gruba ekle'nin tersi, Tüm Varlıklar'da da): seçili varlıklardan en az
+        // birinin üyesi olduğu gruplar (grup görünümündeyken o grup en üstte); birden çok grup varsa "Bütün gruplarından çıkar".
+        // Çıkarma bütün açık oturumlara hemen yansır (göç 083 sayacı → ui.network.Ops.MEMBERSHIP_CHANGED).
+        const current = this.__currentGroup();
+        const holding = this.__groups.filter(g => devices.some(d => g.members.includes(d.id)))
+          .sort((a, b) => (b === current) - (a === current));
+        const leaveMenu = new qx.ui.menu.Menu();
+        holding.forEach(g => {
+          const n = devices.filter(d => g.members.includes(d.id)).length;
+          const item = new qx.ui.menu.Button(g.name + (g === current ? " (bu grup)" : "") + (devices.length > 1 ? ` — ${n} üye` : ""));
+          item.addListener("execute", () => this.__changeMembers(g, devices.filter(d => g.members.includes(d.id)), true));
+          leaveMenu.add(item);
+        });
+        if (holding.length > 1) {
+          leaveMenu.add(new qx.ui.menu.Separator());
+          const every = new qx.ui.menu.Button(`Bütün gruplarından çıkar (${holding.length} grup)`);
+          every.addListener("execute", () => this.__leaveGroups(holding, devices));
+          leaveMenu.add(every);
         }
+        const leave = new qx.ui.menu.Button("Gruptan çıkar" + count, null, null, holding.length ? leaveMenu : null);
+        leave.setEnabled(holding.length > 0);
+        if (!holding.length) {
+          leave.setToolTipText(devices.length > 1 ? "Seçili varlıkların hiçbiri bir grupta değil." : "Bu varlık hiçbir grupta değil.");
+        }
+        menu.add(leave);
         add(ICON.edit, "Düzenle" + count, () => this.__editMany(devices));
         add(ICON.delete, "Sil" + count, () => this.__remove(devices));
         // Elle varlık ekleme üst çubuktan buraya taşındı (kullanıcı isteği 2026-11-24: üstte Ekle düğmesi yok).

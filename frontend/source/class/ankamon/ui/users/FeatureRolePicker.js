@@ -98,6 +98,11 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         keys: ["network", "network.manage"] },
       { id: "envanter", label: "Envanter ve arıza", hint: "Cihaz kartları, arıza künyeleri, dış servis çağrıları, raporlar (eklenti)",
         keys: ["envanter", "envanter.yonetim", "ariza", "ariza.yonetim"] },
+      // Mimari eklentisinin düzenleme yetkisi (kullanıcı isteği 2026-12-07): cihaz yetkisi gerektirmez — Varlıklar ağacını
+      // göremeyen kullanıcıya da verilebilir; sayfa bu yetkiyle de görünür.
+      { id: "mimari", label: "Mimari (bina planları)",
+        hint: "Tesis binalarının kat planları, tahtaların ve erişim noktalarının yeri (eklenti); cihaz yetkisi gerektirmez",
+        keys: ["mimari.edit"] },
       { id: "sistem", label: "Sistem", hint: "Ankamon oturum denetimi, kalıcı veri silme (Disk kullanımı)",
         keys: ["logins", "logs.manage"] }
     ],
@@ -131,17 +136,17 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
           "envanter", "ariza"] },
       { id: "envanter", label: "Envanter ve arıza sorumlusu",
         hint: "Demirbaş ve arıza takibi: cihaz ve varlık kayıtlarını düzenleme, envanter kartları, arıza künyeleri ve dış "
-          + "servis (silme dahil), sağlık / sorun tespiti ve sensörler. Ekran izleme ve komut yok.",
+          + "servis (silme dahil), sağlık / sorun tespiti ve sensörler, bina planları (Mimari). Ekran izleme ve komut yok.",
         keys: ["dashboard", "devices", "devices.manage", "network", "network.manage", "envanter", "envanter.yonetim",
-          "ariza", "ariza.yonetim", "anomalies", "diagnose", "metrics"] },
+          "ariza", "ariza.yonetim", "anomalies", "diagnose", "metrics", "mimari.edit"] },
       { id: "teknik", label: "Teknik servis / bakım",
         hint: "Donanım bakımı ve arıza giderme: aç/kapat, hazır işlemler, görev yöneticisi, sorun tespiti, antivirüs taraması, uzaktan ekran "
           + "müdahalesi, ses kontrolü, cihazda parolasız oturum açma, cihaz hesapları ve parolaları (etapadmin/root hariç), ev "
-          + "dizini yedek/geri al, loglar, envanter ve arıza kaydı. Serbest root komut, web terminal, dosya sistemi, TiHA ve "
+          + "dizini yedek/geri al, loglar, envanter ve arıza kaydı, bina planları (Mimari). Serbest root komut, web terminal, dosya sistemi, TiHA ve "
           + "kalıcı silme yok.",
         keys: ["dashboard", "devices", "devices.manage", "power", "actions", "taskmgr", "diagnose", "antivirus", "antivirus.scan", "anomalies", "metrics",
           "logs", "screen", "screen.control", "screen.screenshot", "network", "devices.backup", "devices.restore",
-          "devices.users", "devices.passwords", "devices.login", "devices.sound", "envanter", "ariza"] },
+          "devices.users", "devices.passwords", "devices.login", "devices.sound", "envanter", "ariza", "mimari.edit"] },
       { id: "bt", label: "Bilişim öğretmeni / BT sorumlusu",
         hint: "Tesisin günlük işletmesi: cihaz ve ağ yönetiminin tamamı (root komut, dosya sistemi, TiHA, parolalar, web "
           + "filtresi, bildirimler dahil). Kalıcı veri silme (loglar/oturum kayıtları/envanter ve arıza kayıtları) ve "
