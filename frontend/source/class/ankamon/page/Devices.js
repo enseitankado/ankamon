@@ -812,8 +812,9 @@ qx.Class.define("ankamon.page.Devices", {
       } finally {
         this.__settingRows = false;
       }
+      // __shownDevices'ı __syncShownOrder tablonun satır sırasıyla kurar; burada süzgeç sırasıyla (sırasız) yeniden
+      // yazmak, sütunla sıralı listede bir sonraki kutucuk güncellemesinde Ekranlar'ı sürükle-bırak sırasına döndürüyordu.
       this.__syncShownOrder();
-      this.__shownDevices = shown.map(r => this.__devices && this.__devices.get(r.cells[0])).filter(Boolean);
       this.__updateNote();
     },
 
