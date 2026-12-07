@@ -51,7 +51,7 @@ use Ankamon\Core\Settings;
  */
 final class RecommendationsApi
 {
-    private const RULES = ['accessPassword', 'sshApproval', 'sshKeyRejected', 'sshRecovery', 'unmanagedComputers', 'noSensorData', 'wakeOnLanOff', 'newNetDeviceRule'];
+    private const RULES = ['accessPassword', 'sshApproval', 'sshKeyRejected', 'sshRecovery', 'unmanagedComputers', 'noSensorData', 'wakeOnLanOff', 'syslogUnknownParam', 'newNetDeviceRule'];
     /** Yönetilebilir: SSH ile oturum açılabiliyor ve yoklama taze (DevicesApi "manageable" ile aynı). */
     private const MANAGEABLE = "b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes'";
 
@@ -262,6 +262,50 @@ final class RecommendationsApi
             'count' => count($devices),
             'devices' => $devices,
             'action' => ['type' => 'ready', 'id' => 'wake-on-lan', 'label' => 'Uzaktan uyandırmayı etkinleştir…'],
+        ];
+    }
+
+    /**
+     * Log iletim ayarında rsyslog'un tanımadığı parametre (kullanıcı isteği 2026-12-07). Eski TiHA (m06, Kasım 2026 öncesi)
+     * 90-tiha-remote.conf'a action.resumeintervalmultiplier (UDP'de ayrıca UDP.RebindInterval) yazıyordu. Rsyslog 8.2302
+     * (Pardus ETAP 23) bunları tanımaz: her başlangıçta hata basar, tam rsyslogd -N1 hep düşer, log iletimi yine çalışır.
+     * Tahta imajları bu dosyayı eski haliyle taşıyor. Cihazın son 24 saatteki en son rsyslog başlangıcı bu hatayla
+     * geldiyse (hata satırı başlangıçla aynı anda) önerilir. «Log iletim ayarını onar» (actions/syslog-target-repair)
+     * düzeltip rsyslog'u yeniden başlatır; sonraki başlangıç temiz geldiğinden öneri kendiliğinden kalkar. Kapalı cihaz
+     * açılınca, eski imaj yüklenen tahta yeniden kurulunca öneri yeniden çıkar. Tarama yalnız rsyslogd satırlarına bakar
+     * (24 saat ≈ 65 ms, 2026-12-07 canlı).
+     */
+    private function syslogUnknownParam(array $user): ?array
+    {
+        if (!Auth::can($user, 'actions')) {
+            return null;
+        }
+        $devices = self::devices(
+            "lower(b.hostname) IN (
+                 SELECT r.host FROM (
+                     SELECT lower(host) AS host,
+                            max(received_at) FILTER (WHERE message LIKE '[origin%] start') AS started,
+                            max(received_at) FILTER (WHERE message LIKE '%resumeintervalmultiplier%not known%'
+                                                        OR message ILIKE '%udp.rebindinterval%not known%') AS bad
+                       FROM logs WHERE received_at > now() - interval '24 hours' AND program = 'rsyslogd'
+                      GROUP BY 1) r
+                  WHERE r.bad >= r.started - interval '10 seconds')
+             AND COALESCE(device_os_family(b.id), 'linux') = 'linux'"
+        );
+        if (!$devices) {
+            return null;
+        }
+        $n = count($devices);
+        return [
+            'level' => 'info',
+            'title' => ($n === 1 ? 'Bir cihazın' : "$n cihazın") . ' log iletim ayarında rsyslog\'un tanımadığı bir parametre var',
+            'text' => 'Eski TiHA\'nın yazdığı merkezi log ayarı (/etc/rsyslog.d/90-tiha-remote.conf), cihazdaki rsyslog sürümünün ' .
+                'tanımadığı bir parametre içeriyor. Bu yüzden rsyslog her başlangıçta hata basıyor ve yapılandırma doğrulaması ' .
+                '(rsyslogd -N1) hep başarısız oluyor. Loglar yine de geliyor. «Log iletim ayarını onar» parametreyi kaldırır; tahta ' .
+                'eski imajla yeniden kurulursa öneri yeniden çıkar.',
+            'count' => $n,
+            'devices' => $devices,
+            'action' => ['type' => 'ready', 'id' => 'syslog-target-repair', 'label' => 'Log iletim ayarını onar…'],
         ];
     }
 
