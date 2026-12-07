@@ -790,14 +790,20 @@ final class EnrollApi
      * Windows komutu (teshis.htm önerisi + doğrulama): cmd.exe'de ve PowerShell'de AYNI satır, PowerShell 2.0'dan itibaren
      * (Net.WebClient). Satırda $ ve % yoktur — PowerShell çift tırnak içindeki $değişkeni, cmd %değişken%'i açardı; değişkenler
      * Set-Variable/Get-Variable ile. -bor 3072 TLS 1.2'yi açar (.NET 4.5/4.6'da varsayılan kapalı; 3.5'te yok → catch).
+     * Betik HAM BAYT olarak indirilir (DownloadData), özet o baytlardan hesaplanır, iex'e UTF-8 çözülmüş metin verilir.
+     * DownloadString KULLANILMAZ (kullanıcı bildirimi 2026-12-07, «betik dogrulanamadi»). .NET Framework WebClient karakter
+     * kümesini yanıtın değil isteğin ContentType'ından okur, GET'te o boş olduğundan metni sistemin ANSI kod sayfasıyla
+     * (Türkçe Windows'ta 1254) çözer. Betikteki ASCII dışı karakterler bozulur ve özet hiç tutmaz. Konferans Salonu'nda
+     * (PS 5.1) ölçüldü: ham bayt özeti winSha'ya eşit, DownloadString'inki farklı. pwsh 7 (.NET Core) charset'e uyduğu için
+     * hata orada görünmez.
      */
     private static function windowsCommand(string $url, string $sha, string $secret): string
     {
         return 'powershell -NoProfile -ExecutionPolicy Bypass -Command "'
             . 'try{[Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor 3072}catch{}; '
             . "Set-Variable ankamonGizli '$secret'; "
-            . "Set-Variable s ((New-Object Net.WebClient).DownloadString('$url')); "
-            . 'if([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes((Get-Variable s -ValueOnly)))).Replace(\'-\',\'\') '
-            . "-eq '$sha'){iex (Get-Variable s -ValueOnly)}else{'Ankamon: betik dogrulanamadi'}\"";
+            . "Set-Variable b ((New-Object Net.WebClient).DownloadData('$url')); "
+            . 'if([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash((Get-Variable b -ValueOnly))).Replace(\'-\',\'\') '
+            . "-eq '$sha'){iex ([Text.Encoding]::UTF8.GetString((Get-Variable b -ValueOnly)))}else{'Ankamon: betik dogrulanamadi'}\"";
     }
 }
