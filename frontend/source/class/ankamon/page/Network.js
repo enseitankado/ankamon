@@ -294,7 +294,7 @@ qx.Class.define("ankamon.page.Network", {
     qx.event.message.Bus.subscribe(ankamon.ui.network.JoinedClientNotices.CHANGED, this.__onClientsChanged, this);
     // Varlık grubu üyeliği/yetkisi bu ya da başka bir oturumda değişti (kullanıcı isteği 2026-12-07): gruplar, "Gruplar" sütunu,
     // grup görünümü ve — kısıtlı kullanıcıda — görünen varlıklar hemen tazelenir (bkz. ui.network.Ops.MEMBERSHIP_CHANGED).
-    qx.event.message.Bus.subscribe(Ops.MEMBERSHIP_CHANGED, this.__onClientsChanged, this);
+    qx.event.message.Bus.subscribe(Ops.MEMBERSHIP_CHANGED, this.__onMembershipChanged, this);
     this.__updateActionState();
   },
 
@@ -350,7 +350,7 @@ qx.Class.define("ankamon.page.Network", {
 
   destruct() {
     qx.event.message.Bus.unsubscribe(ankamon.ui.network.JoinedClientNotices.CHANGED, this.__onClientsChanged, this);
-    qx.event.message.Bus.unsubscribe(ankamon.ui.network.Ops.MEMBERSHIP_CHANGED, this.__onClientsChanged, this);
+    qx.event.message.Bus.unsubscribe(ankamon.ui.network.Ops.MEMBERSHIP_CHANGED, this.__onMembershipChanged, this);
     if (this.__timer) {
       this.__timer.stop();
       this.__timer.dispose();
@@ -358,7 +358,12 @@ qx.Class.define("ankamon.page.Network", {
   },
 
   members: {
-    /** İstemci katıldı/onaylandı ya da grup üyeliği değişti: sayfa görünürse hemen tazelenir (görünmüyorsa açılınca). */
+    /** Grup üyeliği/yetkisi değişti: görünürse hemen, art arda gelenler birleştirilerek tazelenir (bkz. Ops.refreshOnMembership). */
+    __onMembershipChanged() {
+      ankamon.ui.network.Ops.refreshOnMembership(this);
+    },
+
+    /** İstemci katıldı/onaylandı: sayfa görünürse hemen tazelenir (görünmüyorsa açılınca). */
     __onClientsChanged() {
       if (this.isSeeable()) {
         this.refresh();
@@ -385,6 +390,7 @@ qx.Class.define("ankamon.page.Network", {
     __netsMenu: null,
     __groupId: 0,
     __groups: null,
+    __groupsLoad: null,
     __groupButton: null,
     __groupMenuButton: null,
     __netNote: "",
@@ -486,10 +492,27 @@ qx.Class.define("ankamon.page.Network", {
       }
     },
 
-    /** Gruplar (bkz. NetDeviceGroupsApi); sol menü düğümleri GROUPS_CHANGED ile eşitlenir. */
-    async __loadGroups() {
-      const data = await ankamon.io.Api.get("/network/groups");
-      this.__groups = data.groups || [];
+    /**
+     * Gruplar (bkz. NetDeviceGroupsApi); sol menü düğümleri GROUPS_CHANGED ile eşitlenir. En son başlatılan okuma kazanır:
+     * eş zamanlı iki okumadan eskisinin yanıtı geç dönerse yenisinin üstüne yazılmaz, eski çağıran da en yeni okumayı bekler.
+     * Yoksa art arda üyelik değişikliklerinde (başka oturumdan «Bütün gruplarından çıkar») gruptan çıkarılan varlık eski
+     * listeyle grid'e geri dönüp sonraki tazelemeye kadar kalıyordu (2026-12-07 canlı sınama).
+     */
+    __loadGroups() {
+      const load = (async () => {
+        const data = await ankamon.io.Api.get("/network/groups");
+        if (load !== this.__groupsLoad) {
+          return this.__groupsLoad;
+        }
+        return this.__takeGroups(data.groups || []);
+      })();
+      this.__groupsLoad = load;
+      return load;
+    },
+
+    /** Okunan grup listesini uygular: sol menü, silinmiş grup görünümü, "Gruplar" hücreleri (bkz. __loadGroups). */
+    __takeGroups(groups) {
+      this.__groups = groups;
       qx.event.message.Bus.dispatchByName(ankamon.ui.network.Ops.GROUPS_CHANGED, { groups: this.__groups });
       if (this.__groupId && !this.__currentGroup()) {
         this.setGroup(0); // grup silinmiş (başka oturumda): Tüm Varlıklar

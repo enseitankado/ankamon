@@ -231,7 +231,7 @@ qx.Class.define("ankamon.page.Devices", {
     qx.event.message.Bus.subscribe(ankamon.ui.network.JoinedClientNotices.CHANGED, this.__onClientsChanged, this);
     // Varlık grubu üyeliği/yetkisi bu ya da başka bir oturumda değişti (kullanıcı isteği 2026-12-07): grup görünümünde gruba
     // eklenen varlık hemen listeye girer, çıkarılan düşer; kısıtlı kullanıcının cihaz listesi de kapsamla birlikte değişir.
-    qx.event.message.Bus.subscribe(ankamon.ui.network.Ops.MEMBERSHIP_CHANGED, this.__onClientsChanged, this);
+    qx.event.message.Bus.subscribe(ankamon.ui.network.Ops.MEMBERSHIP_CHANGED, this.__onMembershipChanged, this);
 
     this.__updateActionState(); // başlangıçta hiç satır işaretli değil: ilgili düğmeler devre dışı.
 
@@ -490,7 +490,7 @@ qx.Class.define("ankamon.page.Devices", {
 
   destruct() {
     qx.event.message.Bus.unsubscribe(ankamon.ui.network.JoinedClientNotices.CHANGED, this.__onClientsChanged, this);
-    qx.event.message.Bus.unsubscribe(ankamon.ui.network.Ops.MEMBERSHIP_CHANGED, this.__onClientsChanged, this);
+    qx.event.message.Bus.unsubscribe(ankamon.ui.network.Ops.MEMBERSHIP_CHANGED, this.__onMembershipChanged, this);
     if (this.__timer) {
       this.__timer.stop();
       this.__timer.dispose();
@@ -524,6 +524,11 @@ qx.Class.define("ankamon.page.Devices", {
       if (this.isSeeable()) {
         this.refresh();
       }
+    },
+
+    /** Grup üyeliği/yetkisi değişti: görünürse hemen, art arda gelenler birleştirilerek tazelenir (bkz. Ops.refreshOnMembership). */
+    __onMembershipChanged() {
+      ankamon.ui.network.Ops.refreshOnMembership(this);
     },
 
     __timer: null,

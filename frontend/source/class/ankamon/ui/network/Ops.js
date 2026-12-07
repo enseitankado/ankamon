@@ -49,6 +49,38 @@ qx.Class.define("ankamon.ui.network.Ops", {
     // ve grup listesi (page.Devices) beklemeden tazelenir: kısıtlı kullanıcının grid'ine yetkili olduğu gruba eklenen varlık
     // anında girer, gruptan çıkarılan anında düşer. payload {rev}
     MEMBERSHIP_CHANGED: "ankamon.assetGroupMembershipChanged",
+    // refreshOnMembership: sayfa başına süren tazeleme {again} (WeakMap — sayfa yok edilince kendiliğinden düşer)
+    __membershipRefresh: new WeakMap(),
+
+    /**
+     * MEMBERSHIP_CHANGED gelince sayfayı tazeler (page.Network, page.Devices): görünmüyorsa iş yok — açılınca zaten tazelenir.
+     * Tazeleme sürerken gelen yeni değişiklikler birleştirilir, bittiğinde bir kez daha tazelenir: art arda değişikliklerde
+     * («Bütün gruplarından çıkar» grup başına bir istek) eş zamanlı iki tazelemenin eski yanıtı yenisinin üstüne yazılıp
+     * çıkarılan varlık birkaç saniye geri gelmesin (2026-12-07 canlı sınamada görüldü).
+     * @param page {ankamon.page.Base}
+     */
+    refreshOnMembership(page) {
+      if (!page.isSeeable()) {
+        return;
+      }
+      const running = this.__membershipRefresh.get(page);
+      if (running) {
+        running.again = true;
+        return;
+      }
+      const state = { again: false };
+      this.__membershipRefresh.set(page, state);
+      (async () => {
+        try {
+          do {
+            state.again = false;
+            await page.refresh();
+          } while (state.again && page.isSeeable());
+        } finally {
+          this.__membershipRefresh.delete(page);
+        }
+      })();
+    },
 
     // Ağ renkleri (kullanıcı isteği 2026-12-03): Varlıklar ▸ Ağlar menüsündeki ağ simgeleri ile Ekranlar kutucuklarının ve ekran
     // penceresinin alt barındaki ağ arabirimi simgeleri aynı renkte. En çok cihazı olan ağ yeşil, sonrakiler mavi, turuncu,
