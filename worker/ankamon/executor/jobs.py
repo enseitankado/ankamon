@@ -67,7 +67,8 @@ def _claim(conn):
            WHERE id = (SELECT id FROM jobs WHERE status = 'queued' ORDER BY id LIMIT 1
                        FOR UPDATE SKIP LOCKED)
            RETURNING id, type, params, title,
-                     (SELECT username FROM users WHERE id = created_by) AS username""").fetchone()
+                     -- sütunlar nitelenir: users'ın da created_by'ı var (göç 087), nitelenmemiş ad iç tabloya çözülür
+                     (SELECT u.username FROM users u WHERE u.id = jobs.created_by) AS username""").fetchone()
 
 
 def _targets(conn, job_id: int) -> list[dict]:
