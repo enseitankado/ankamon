@@ -45,6 +45,14 @@ Kullanıcılar bazen cihazı fişini çekerek (ya da priz anahtarından) kapatı
      eta-shutdown ayarı (saatli ya da boşta otomatik kapanma) kapanışı açıklayabiliyorsa yazılmaz (session_end ile
      aynı ölçüt; tahtalarda 20 dk boşta kapanma yaygın, aksi halde çoğu kayıt yanlış alarm olurdu).
 
+Açılış = rsyslogd «start» satırı; ama rsyslog hizmeti cihaz açıkken de yeniden başlatılır (paket güncellemesi, TiHA/Ankamon log
+ayarı, Kablosuz erişim noktası işleri…): eski süreç «exiting on signal 15» yazar, aynı saniyede yenisi «start» der. Bu çift açılış
+sayılmaz, «exiting» satırı da kapanış izi sayılmaz (_is_restart: yakın «exiting» ya da açılışta olamayacak büyük PID). Ayrıca
+cihaz yoklaması bu andan önce başlamış açılışı (aynı boot_id) bu andan sonra da görmüşse arada açılış yoktur (_same_boot_continues).
+Kullanıcı bildirimi 2026-12-07: Arge 2 (etap-92b257) 06.12 09:04'te «olası elektrik kesintisi» kaydı aldı; cihaz 04.12'den beri
+açıktı, yalnız rsyslog yeniden başlamıştı — iki satır aynı saniyede gelince sıralama rastgeleydi, 11 yeniden başlatmanın 4'ü kayıt
+olmuştu (filoda son 30 günde 6 yanlış kayıt).
+
 Kayıt: started_at = kesinti anı (journal'ın son satırı, yoksa sunucuya gelen son log), ended_at = yeniden açılış.
 Toplu kesinti (aynı bina/katta birden çok cihaz) bu kayıtlardan ayrıca türetilir (bkz. power_outage_area.py).
 """
@@ -62,6 +70,8 @@ HISTORY = datetime.timedelta(days=7)          # ilk çalışmada geriye dönük 
 LOOKBACK = datetime.timedelta(days=14)        # önceki açılışı/ölçümü bulmak için geriye bakış
 MATCH = datetime.timedelta(minutes=3)         # logdaki açılış ile yoklamanın açılış anı eşleşme payı
 PROBE_WAIT = datetime.timedelta(minutes=20)   # yeni açılışın yoklaması bu kadar beklenir (SMART teyidi gelsin)
+RESTART_GAP = datetime.timedelta(seconds=10)  # «exiting on signal» ile «start» arası bundan kısaysa hizmet yeniden başlatıldı
+RESTART_PID = 20000   # açılışta rsyslogd'un PID'i yüzlerdedir (tahtalarda 400–500); bundan büyüğü yeniden başlatmadır
 _EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
 
 _DEVICES = """
@@ -75,8 +85,11 @@ WHERE (program = 'rsyslogd' AND (message LIKE '[origin%%] start' OR message LIKE
    OR (program = 'systemd-logind' AND (message LIKE 'System is powering down%%' OR message LIKE 'System is rebooting%%'
        OR message LIKE 'The system will %%' OR message LIKE 'Powering off%%'))
 """
-_EVENT_COLUMNS = """SELECT host AS raw_host, lower(host) AS host, from_ip, device_time, received_at,
-       (program = 'rsyslogd' AND message LIKE '[origin%%] start') AS boot FROM l"""
+_PID = "substring(message from 'x-pid=\"([0-9]+)\"')::bigint"
+_EXTRA_COLUMNS = f"""(program = 'rsyslogd' AND message LIKE '%%exiting on signal%%') AS rs_exit,
+       CASE WHEN program = 'rsyslogd' AND message LIKE '[origin%%] start' THEN {_PID} END AS pid"""
+_EVENT_COLUMNS = f"""SELECT host AS raw_host, lower(host) AS host, from_ip, device_time, received_at,
+       (program = 'rsyslogd' AND message LIKE '[origin%%] start') AS boot, {_EXTRA_COLUMNS} FROM l"""
 
 _EVENTS = f"""
 WITH l AS MATERIALIZED (
@@ -85,16 +98,16 @@ WITH l AS MATERIALIZED (
       AND program IN ('rsyslogd', 'systemd-logind')
 )
 {_EVENT_COLUMNS} {_EVENT_FILTER}
-ORDER BY 2, 3, 4
+ORDER BY 2, 3, 4, 6
 """
 
 # Penceredeki ilk açılıştan öncesi, iki adımda (tek cihaz, (host, received_at) dizini geriye doğru): önce önceki açılış
 # (LIMIT 1 — ilk eşleşmede durur), sonra yalnız o açılıştan pencereye kadar olan olaylar. Tek sorguda LIMIT, seyrek
 # eşleşmede 14 günün tamamını tarıyordu (~0,7 sn/cihaz).
-_PREV_BOOT = """
+_PREV_BOOT = f"""
 SELECT received_at FROM logs
 WHERE host = %(host)s AND received_at >= %(r0)s AND received_at < %(r1)s AND from_ip = %(ip)s
-  AND program = 'rsyslogd' AND message LIKE '[origin%%] start'
+  AND program = 'rsyslogd' AND message LIKE '[origin%%] start' AND COALESCE({_PID}, 0) < {RESTART_PID}
 ORDER BY received_at DESC LIMIT 1
 """
 
@@ -107,9 +120,9 @@ ORDER BY started_at DESC LIMIT 8
 """
 _AROUND = datetime.timedelta(minutes=10)
 
-_BEFORE = """
+_BEFORE = f"""
 SELECT host AS raw_host, lower(host) AS host, from_ip, device_time, received_at,
-       (program = 'rsyslogd' AND message LIKE '[origin%%] start') AS boot
+       (program = 'rsyslogd' AND message LIKE '[origin%%] start') AS boot, {_EXTRA_COLUMNS}
 FROM logs
 WHERE host = %(host)s AND received_at >= %(r0)s AND received_at < %(r1)s
   AND from_ip = %(ip)s AND device_time IS NOT NULL AND (
@@ -127,7 +140,7 @@ WHERE host = %(host)s AND from_ip = %(ip)s AND received_at BETWEEN %(r0)s AND %(
 """
 
 _PROBES = """
-SELECT device_id, boot_id, booted_at, first_probed_at, power_cycles, unsafe_shutdowns, unsafe_attr, disk_model, disk_serial,
+SELECT device_id, boot_id, booted_at, first_probed_at, probed_at, power_cycles, unsafe_shutdowns, unsafe_attr, disk_model, disk_serial,
        prev_started_at, prev_ended_at, prev_clean, prev_last_line, eta_shutdown
 FROM device_power_probes WHERE booted_at >= %s ORDER BY device_id, booted_at
 """
@@ -188,25 +201,47 @@ def _smart_delta(probe, baseline):
     return u1 - u0, cycles, f"SMART {probe['unsafe_attr']}: {u0} → {u1}"
 
 
+def _is_restart(row, markers) -> bool:
+    """rsyslogd «start» satırı açılış değil de hizmetin yeniden başlatılması mı: hemen önünde (RESTART_GAP) rsyslogd'un kendi
+    «exiting on signal» satırı var ya da PID'i açılışta olamayacak kadar büyük (RESTART_PID)."""
+    if (row.get("pid") or 0) >= RESTART_PID:
+        return True
+    return any(m.get("rs_exit") and datetime.timedelta(0) <= row["device_time"] - m["device_time"] <= RESTART_GAP
+               for m in markers)
+
+
 def _boots(rows, devices_by_key, devices_by_host):
-    """Log satırları → {device_id: [{"at", "received", "prev_at", "prev_received", "clean", "host", "ip"}]}."""
+    """Log satırları → {device_id: [{"at", "received", "prev_at", "prev_received", "clean", "host", "ip"}]}.
+    Satırlar (ad, IP, cihaz zamanı, açılış mı) sırasında gelir: aynı saniyedeki kapanış izi açılıştan önce işlenir."""
     out: dict = {}
     current = None
-    prev_boot, markers = None, False
+    prev_boot, markers = None, []
     for r in rows:
         key = (r["host"], r["from_ip"])
         if key != current:
-            current, prev_boot, markers = key, None, False
+            current, prev_boot, markers = key, None, []
         if not r["boot"]:
-            markers = True
+            markers.append(r)
+            continue
+        if _is_restart(r, markers):
+            # Cihaz açık kaldı, yalnız rsyslog yeniden başladı: açılış değil; eşi olan «exiting» de kapanış izi değil.
+            markers = [m for m in markers if not (m.get("rs_exit") and datetime.timedelta(0)
+                                                  <= r["device_time"] - m["device_time"] <= RESTART_GAP)]
             continue
         device = devices_by_key.get(key) or devices_by_host.get(r["host"])
         if device and prev_boot is not None:
             out.setdefault(device["id"], []).append({
                 "at": r["device_time"], "received": r["received_at"], "prev_at": prev_boot["device_time"],
-                "prev_received": prev_boot["received_at"], "clean": markers, "host": r["host"], "ip": r["from_ip"]})
-        prev_boot, markers = r, False
+                "prev_received": prev_boot["received_at"], "clean": bool(markers), "host": r["host"], "ip": r["from_ip"]})
+        prev_boot, markers = r, []
     return out
+
+
+def _same_boot_continues(dev_probes, at, received) -> bool:
+    """Cihaz yoklaması bu andan önce başlamış bir açılışı (aynı boot_id) bu log geldikten sonra da görmüş mü — öyleyse arada
+    açılış yoktur. Açılış anları cihaz saatiyle (booted_at ~ at), yoklama ve log varışı sunucu saatiyle karşılaştırılır."""
+    return any(q["booted_at"] < at - MATCH and q.get("probed_at") is not None and q["probed_at"] > received
+               for q in dev_probes)
 
 
 def _event_rows(conn, since):
@@ -227,17 +262,14 @@ def _event_rows(conn, since):
                                                      r1=min(start, u["started_at"] + _AROUND))).fetchone()
                 if prev:
                     break
-            before = []
             if prev is None:
                 rows.extend(events)
                 continue
-            for e in conn.execute(_BEFORE, dict(args, r0=prev["received_at"])).fetchall():
-                before.append(e)
-                if e["boot"]:
-                    break
-            rows.extend(sorted(before, key=lambda e: e["device_time"]))
+            # r0 önceki açılıştır: arası (rsyslog yeniden başlatmaları dahil — _boots ayıklar) bütünüyle alınır.
+            before = conn.execute(_BEFORE, dict(args, r0=prev["received_at"])).fetchall()
+            rows.extend(before)
         rows.extend(events)
-    rows.sort(key=lambda e: (e["host"], e["from_ip"], e["device_time"]))
+    rows.sort(key=lambda e: (e["host"], e["from_ip"], e["device_time"], e["boot"]))
     return rows
 
 
@@ -314,6 +346,8 @@ def _evaluate(conn, device, at, b, p, dev_probes, now, tz, fleet_conf=None):
     """Tek açılış → kayıt, None (anomali değil / bilinmiyor) ya da "wait" (yoklama bekleniyor)."""
     if (b and b["clean"]) or (p and p["prev_clean"]):
         return None   # düzenli kapanış izi var
+    if b is not None and p is None and _same_boot_continues(dev_probes, at, b["received"]):
+        return None   # cihaz yoklaması aynı açılışı bu andan sonra da gördü: açılış yok (ör. rsyslog yeniden başlatıldı)
     log_unclean = b is not None
     journal_unclean = p is not None and p["prev_clean"] is False
     if not log_unclean and not journal_unclean:

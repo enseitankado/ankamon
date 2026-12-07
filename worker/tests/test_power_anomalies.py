@@ -144,6 +144,56 @@ class ScanEvaluateTest(unittest.TestCase):
         self.assertIsNone(r["anomaly"])
 
 
+class RsyslogRestartTest(unittest.TestCase):
+    """Kullanıcı bildirimi 2026-12-07: rsyslog yeniden başlatması (aynı saniyede «exiting» + «start») açılış sayılmaz."""
+    DEV = {"id": 1}
+
+    def _row(self, sec, boot=False, rs_exit=False, pid=None, marker=True):
+        at = T0 + datetime.timedelta(seconds=sec)
+        return {"host": "etap-92b257", "from_ip": "10.0.0.1", "device_time": at, "received_at": at, "boot": boot,
+                "rs_exit": rs_exit, "pid": pid}
+
+    def _boots(self, rows):
+        rows = sorted(rows, key=lambda e: (e["host"], e["from_ip"], e["device_time"], e["boot"]))
+        return power_loss._boots(rows, {("etap-92b257", "10.0.0.1"): self.DEV}, {})
+
+    def test_same_second_restart_is_not_boot(self):
+        # Açılış (PID 405) → iki gün sonra aynı saniyede exiting + start (PID 3079559): açılış yok, kayıt yok.
+        rows = [self._row(0, boot=True, pid=405), self._row(172800, boot=True, pid=3079559),
+                self._row(172800, rs_exit=True)]
+        self.assertEqual(self._boots(rows), {})
+
+    def test_restart_with_small_pid_but_exit_before(self):
+        rows = [self._row(0, boot=True, pid=405), self._row(600, rs_exit=True), self._row(601, boot=True, pid=4100)]
+        self.assertEqual(self._boots(rows), {})
+
+    def test_restart_exit_does_not_hide_later_power_cut(self):
+        # Yeniden başlatmanın «exiting» satırı sonraki gerçek açılışın (fiş çekme) kapanış izi sayılmamalı.
+        rows = [self._row(0, boot=True, pid=405), self._row(600, rs_exit=True), self._row(600, boot=True, pid=54906),
+                self._row(9000, boot=True, pid=411)]
+        boots = self._boots(rows)[1]
+        self.assertEqual(len(boots), 1)
+        self.assertFalse(boots[0]["clean"])
+        self.assertEqual(boots[0]["prev_at"], T0)
+
+    def test_real_clean_reboot_still_clean(self):
+        rows = [self._row(0, boot=True, pid=405), self._row(5000, rs_exit=True), self._row(5060, boot=True, pid=420)]
+        boots = self._boots(rows)[1]
+        self.assertTrue(boots[0]["clean"])
+
+    def test_same_boot_continues(self):
+        at = T0 + datetime.timedelta(days=2)
+        probes = [{"booted_at": T0, "probed_at": at + datetime.timedelta(days=1)}]
+        self.assertTrue(power_loss._same_boot_continues(probes, at, at))
+        # Yeni açılıştan önce son yoklanan eski açılış: arada gerçekten açılış var.
+        probes = [{"booted_at": T0, "probed_at": at - datetime.timedelta(minutes=5)}]
+        self.assertFalse(power_loss._same_boot_continues(probes, at, at))
+        b = {"received": at, "at": at}
+        self.assertIsNone(power_loss._evaluate(None, {"id": 1}, at, dict(b, clean=False), None,
+                                               [{"booted_at": T0, "probed_at": at + datetime.timedelta(hours=1)}],
+                                               at + datetime.timedelta(hours=2), TZ))
+
+
 class ProbeParseTest(unittest.TestCase):
     def test_parse(self):
         out = "\n".join([
