@@ -311,7 +311,7 @@ final class DevicesApi
         }
         $access = Settings::get('ssh_access');
         if (!Db::value("SELECT 1 FROM device_ssh_trust WHERE device_id = ? AND auth <> 'none' AND cardinality(host_keys) > 0", [$device['id']])) {
-            throw ApiError::badRequest('Cihaz onaylanmamış ya da SSH kimliği henüz kaydedilmemiş (Ayarlar ▸ Cihaz erişimi ▸ SSH güveni).');
+            throw ApiError::badRequest('Cihaz onaylanmamış ya da SSH kimliği henüz kaydedilmemiş (Sistem ▸ Ayarlar ▸ SSH güveni).');
         }
 
         // Tarayıcıya parola gitmez (kullanıcı isteği 2026-11-30): tek kullanımlık, 2 dakikalık bilet. Bağlantıyı anahtarla/parolayla

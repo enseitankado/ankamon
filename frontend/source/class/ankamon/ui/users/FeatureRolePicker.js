@@ -103,8 +103,8 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       { id: "mimari", label: "Mimari (bina planları)",
         hint: "Tesis binalarının kat planları, tahtaların ve erişim noktalarının yeri (eklenti); cihaz yetkisi gerektirmez",
         keys: ["mimari.edit"] },
-      { id: "sistem", label: "Sistem", hint: "Ankamon oturum denetimi, kalıcı veri silme (Disk kullanımı)",
-        keys: ["logins", "logs.manage"] }
+      { id: "sistem", label: "Sistem", hint: "Ankamon oturum denetimi, kalıcı veri silme (Disk kullanımı), Ankamon'a kullanıcı ekleme",
+        keys: ["logins", "logs.manage", "users.create"] }
     ],
 
     /** Tabloda olmayan yetkilerin grubu. */
@@ -151,9 +151,10 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         hint: "Tesisin günlük işletmesi: cihaz ve ağ yönetiminin tamamı (root komut, dosya sistemi, TiHA, parolalar, web "
           + "filtresi, bildirimler dahil). Kalıcı veri silme (loglar/oturum kayıtları/envanter ve arıza kayıtları) ve "
           + "Ankamon oturum denetimi hariç.",
-        all: true, except: ["logs.manage", "sessions.manage", "sessions.hosts", "envanter.yonetim", "ariza.yonetim", "logins"] },
+        all: true, except: ["logs.manage", "sessions.manage", "sessions.hosts", "envanter.yonetim", "ariza.yonetim", "logins", "users.create"] },
       { id: "tam", label: "Tam yetki (yönetici olmadan)",
-        hint: "Listedeki bütün yetkiler. Kullanıcı hesapları ve Ayarlar yine yalnız ankamon hesabındadır.",
+        hint: "Listedeki bütün yetkiler (kendi yetkileri kadarıyla kullanıcı ekleme dahil). Var olan hesapları düzenleme/silme ve " +
+          "Ayarlar yine yalnız ankamon hesabındadır.",
         all: true }
     ]
   },

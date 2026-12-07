@@ -1820,6 +1820,13 @@ if (embed) {
   // Kutucuklara tıklayınca üst sayfadaki açık sağ menü kapansın (tıklama iframe'den dışarı çıkmaz).
   document.addEventListener("pointerdown", () =>
     window.parent.postMessage({ type: "tm-click" }, location.origin));
+  // Boş alana sağ tık (kullanıcı isteği 2026-12-07): Liste ile ortak süzme ve sıralama menüsü (Devices.__openAreaMenu). Kutucuğun
+  // kendi sağ tığı yakalama aşamasında durdurulur (Tile); buraya yalnız kutucuk dışındaki tıklar gelir.
+  document.addEventListener("contextmenu", e => {
+    if (e.target.closest && e.target.closest(".tile")) return;
+    e.preventDefault();
+    window.parent.postMessage({ type: "tm-areamenu", x: e.clientX, y: e.clientY }, location.origin);
+  });
   // Hazırım: üst sayfa güncel listeyi göndersin (yükleme sırasında gelen güncelleme kaybolmasın).
   window.parent.postMessage({ type: "tm-ready" }, location.origin);
 }

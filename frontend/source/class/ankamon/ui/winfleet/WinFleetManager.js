@@ -33,6 +33,10 @@
  *
  * Liste pencereler açılıp kapandıkça kendini tazeler (seçim korunur). Tek örnek; filonun kendi penceresi olduğundan
  * sayılmaz ve toplu işlemlerden etkilenmez (userData "ankamon.winfleet.ignore").
+ *
+ * Kullanıcı isteği 2026-12-07: bütün pencerelerin her zaman üstünde durur (alwaysOnTop — öne getirilen pencereler de altında
+ * kalır; onay kutuları gibi kipli pencereler qx'te yine bunun üstündedir) ve öteki pencerelerden kolay ayrılsın diye içi ile
+ * başlık çubuğu temanın vurgu renginin arka plana hafifçe karıştırılmış tonundadır (__tint; tema değişince yeniden hesaplanır).
  */
 qx.Class.define("ankamon.ui.winfleet.WinFleetManager", {
   extend: qx.ui.window.Window,
@@ -78,8 +82,10 @@ qx.Class.define("ankamon.ui.winfleet.WinFleetManager", {
     this.setUserData("ankamon.winfleet.ignore", true);
     this.set({
       layout: new qx.ui.layout.VBox(8), contentPadding: 10, width: 620, height: 460,
-      showMaximize: true, allowMaximize: true, showMinimize: true, allowMinimize: true
+      showMaximize: true, allowMaximize: true, showMinimize: true, allowMinimize: true, alwaysOnTop: true
     });
+    this.__tint();
+    qx.theme.manager.Color.getInstance().addListener("changeTheme", this.__retint, this);
     const T = ankamon.ui.winfleet.WinFleetTracker;
 
     const top = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
@@ -158,6 +164,9 @@ qx.Class.define("ankamon.ui.winfleet.WinFleetManager", {
   },
 
   members: {
+    // İç alanın ve başlık çubuğunun vurgu karışımı: açık temada hafif, koyu temada biraz daha güçlü (koyu tonlar az ayrışır).
+    __TINT_PANE: [0.07, 0.16],
+    __TINT_CAPTION: [0.2, 0.32],
     __filter: null,
     __kind: null,
     __table: null,
@@ -165,6 +174,30 @@ qx.Class.define("ankamon.ui.winfleet.WinFleetManager", {
     __onChange: null,
     __fillingKinds: false,
     __kindWanted: null,
+
+    /** Tema rengi karışımları: vurgu rengi (primary) app-background'a karıştırılır (bkz. ui.table.ActiveFilterTint.color). */
+    __tint() {
+      const C = qx.util.ColorUtil;
+      const M = qx.theme.manager.Color.getInstance();
+      const rgbOf = (name, fallback) => {
+        try {
+          return C.stringToRgb(M.resolve(name) || fallback).slice(0, 3);
+        } catch (e) {
+          return C.cssStringToRgb(fallback).slice(0, 3);
+        }
+      };
+      const bg = rgbOf("app-background", "#ffffff");
+      const accent = rgbOf("primary", "#0067c0");
+      const dark = (0.2126 * bg[0] + 0.7152 * bg[1] + 0.0722 * bg[2]) / 255 < 0.5 ? 1 : 0;
+      const mix = ratio => C.rgbToHexString(bg.map((v, i) => Math.round(v * (1 - ratio[dark]) + accent[i] * ratio[dark])));
+      this.getChildControl("pane").setBackgroundColor(mix(this.__TINT_PANE));
+      this.getChildControl("captionbar").setBackgroundColor(mix(this.__TINT_CAPTION));
+    },
+
+    /** Renk teması Meta.setTheme'in ilk adımı: görünüm teması da yerleşince yeniden boyanır. */
+    __retint() {
+      qx.event.Timer.once(() => !this.isDisposed() && this.__tint(), this, 0);
+    },
 
     focusFilter() {
       qx.event.Timer.once(() => !this.isDisposed() && this.__filter.focus(), this, 0);
@@ -306,6 +339,7 @@ qx.Class.define("ankamon.ui.winfleet.WinFleetManager", {
 
   destruct() {
     qx.event.message.Bus.unsubscribe(ankamon.ui.winfleet.WinFleetTracker.CHANGED, this.__changed, this);
+    qx.theme.manager.Color.getInstance().removeListener("changeTheme", this.__retint, this);
     this._disposeObjects("__onChange");
   }
 });

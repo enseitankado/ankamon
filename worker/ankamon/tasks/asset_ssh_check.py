@@ -76,7 +76,7 @@ def run(conn) -> None:
         conn.execute("UPDATE net_devices SET ssh_checked_at = now(), ssh_check = %s WHERE id = %s", (res, r["id"]))
         if res == "closed" or not keys:
             continue
-        # Cihaz kaydı açılmaz: yönetici onaylar (Ayarlar ▸ Cihaz erişimi ▸ SSH güveni). Reddedilen yeniden sorulmaz.
+        # Cihaz kaydı açılmaz: yönetici onaylar (Sistem ▸ Ayarlar ▸ SSH güveni). Reddedilen yeniden sorulmaz.
         updated = conn.execute(
             """UPDATE device_enroll_requests SET ip = %s, host_keys = %s, key_ok = %s, hostname = COALESCE(NULLIF(%s, ''), hostname),
                       updated_at = now()

@@ -78,6 +78,8 @@ return [
     ['POST',   '/api/enroll',             [Api\EnrollApi::class, 'create'],      'devices.manage'],
     ['POST',   '/api/enroll/revoke',      [Api\EnrollApi::class, 'revoke'],      'devices.manage'],
     ['POST',   '/api/enroll/login',       [Api\EnrollApi::class, 'createFromLogin'], 'public'],
+    // Giriş ekranı İstemci ekle penceresinin canlı izlemesi (kullanıcı isteği 2026-12-07): yalnız izleme değeriyle (göç 088).
+    ['POST',   '/api/enroll/login/watch', [Api\EnrollApi::class, 'loginWatch'], 'public'],
     ['GET',    '/api/enroll/text',        [Api\EnrollApi::class, 'textEnroll'],  'public'],
     ['POST',   '/api/enroll/text',        [Api\EnrollApi::class, 'textEnroll'],  'public'],
     ['GET',    '/api/enroll/script',      [Api\EnrollApi::class, 'script'],      'public'],
@@ -228,9 +230,11 @@ return [
     ['GET',    '/api/website-preview/check', [Api\WebsitePreviewApi::class, 'check'], 'screen.web'],
     ['GET',    '/api/website-preview/page',  [Api\WebsitePreviewApi::class, 'page'],  'screen.web'],
 
-    ['GET',    '/api/features',          [Api\UsersApi::class, 'features'],    'admin'],
-    ['GET',    '/api/users',             [Api\UsersApi::class, 'index'],       'admin'],
-    ['POST',   '/api/users',             [Api\UsersApi::class, 'create'],      'admin'],
+    // Kullanıcı ekleyebilir (users.create, kullanıcı isteği 2026-12-07): yönetici olmayan yalnız kendi eklediklerini görür ve
+    // kendinden fazla yetki veremez (UsersApi::enforceCreatorLimits); düzenleme ve silme yöneticide kalır.
+    ['GET',    '/api/features',          [Api\UsersApi::class, 'features'],    'users.create'],
+    ['GET',    '/api/users',             [Api\UsersApi::class, 'index'],       'users.create'],
+    ['POST',   '/api/users',             [Api\UsersApi::class, 'create'],      'users.create'],
     ['PATCH',  '/api/users/{id}',        [Api\UsersApi::class, 'update'],      'admin'],
     ['DELETE', '/api/users/{id}',        [Api\UsersApi::class, 'delete'],      'admin'],
 

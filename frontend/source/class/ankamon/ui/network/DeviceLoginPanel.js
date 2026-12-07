@@ -108,7 +108,7 @@ qx.Class.define("ankamon.ui.network.DeviceLoginPanel", {
       if (s.auth === "none") {
         text = "Durum: cihaz onaysız, Ankamon bağlanmıyor.";
       } else if (s.identity_changed) {
-        text = "Durum: cihazın SSH kimliği değişmiş, bağlanılmıyor. Önce Ayarlar ▸ Cihaz erişimi ▸ SSH güveni'nden yeni kimliği kabul edin.";
+        text = "Durum: cihazın SSH kimliği değişmiş, bağlanılmıyor. Önce Sistem ▸ Ayarlar ▸ SSH güveni sekmesinden yeni kimliği kabul edin.";
       } else if (s.connected) {
         text = "Durum: <b>bağlandı</b> (" + (s.auth === "key" ? "anahtarla" : s.password_set ? "bu cihaza özel bilgiyle" : "genel parolayla") + ").";
       } else if (!s.ssh_ok) {
@@ -149,7 +149,7 @@ qx.Class.define("ankamon.ui.network.DeviceLoginPanel", {
 
     async __remove() {
       const ok = await ankamon.ui.Dialog.confirm("Bu cihaza özel kullanıcı adı ve parola silinsin mi? Cihaz onaysıza döner; genel parolayla " +
-        "bağlanılması için Ayarlar ▸ Cihaz erişimi ▸ SSH güveni'nden yeniden izin verilir.", "Sil");
+        "bağlanılması için Sistem ▸ Ayarlar ▸ SSH güveni sekmesinden yeniden izin verilir.", "Sil");
       if (!ok) {
         return;
       }

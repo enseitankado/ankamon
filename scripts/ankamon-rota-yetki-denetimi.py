@@ -70,6 +70,7 @@ ZAYIF_ROTA_IZINLERI: dict[str, dict[str, str]] = {
     "POST /api/auth/login": {"neden": "Giriş: oturum henüz yok; parola denetimi ve hız sınırı işleyicide."},
     "POST /api/auth/logout": {"neden": "Çıkış: oturum yoksa etkisiz; kilitli oturumdan da çıkılabilmeli."},
     "POST /api/enroll/login": {"neden": "Giriş ekranı ▸ İstemci ekle: sistem sahibinin parolası ve hız sınırı işleyicide (AuthApi::checkPassword)."},
+    "POST /api/enroll/login/watch": {"neden": "Giriş ekranı İstemci ekle penceresinin canlı izlemesi: yalnız komutu üreten tarayıcıya verilen 128 bit izleme değeriyle (göç 088, watch_hash); başarıda yalnız o komutu iptal eder (EnrollApi::loginWatch)."},
     "GET /api/enroll/text": {"neden": "Metin tarayıcı (lynx…) giriş geri çekimi: parolasız boş form; gizli veri dönmez."},
     "POST /api/enroll/text": {"neden": "Metin tarayıcı ▸ İstemci ekle: sistem sahibinin parolası ve hız sınırı işleyicide (AuthApi::checkPassword), enroll/login ile aynı."},
     "GET /api/enroll/script": {"neden": "Katılım betiği: yetki süreli tek kullanımlık katılım kodundadır (EnrollApi)."},

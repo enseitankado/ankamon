@@ -44,12 +44,21 @@ from ..executor.jobs import _device_access
 log = logging.getLogger(__name__)
 
 INTERVAL_SECONDS = int(os.environ.get("SESSION_PROBE_SECONDS", "30"))
+# soon() sonrası en erken bu kadar saniye sonra (art arda uyandırmalar her cihaza art arda SSH açtırmasın).
+SOON_MIN_GAP_SECONDS = 5
 _last = 0.0
+_soon = False
 _fresh: set = set()
 
 
+def soon() -> None:
+    """Bir sonraki turda aralığı beklemeden bütün cihazları yokla (SSH güveni değişti — worker ankamon/__main__.py uyandırması)."""
+    global _soon
+    _soon = True
+
+
 def run(conn) -> None:
-    global _last, _fresh
+    global _last, _fresh, _soon
     now = time.monotonic()
     devices = conn.execute(
         # Sensör toplaması kapalı cihazlar da (monitor_enabled): başarılı root girişi «Yönetilebilir»in tek ölçütü
@@ -61,8 +70,9 @@ def run(conn) -> None:
     ids = {b["device_id"] for b in devices}
     new = [b for b in devices if b["device_id"] not in _fresh]
     _fresh = ids
-    if now - _last >= INTERVAL_SECONDS:
+    if now - _last >= INTERVAL_SECONDS or (_soon and now - _last >= SOON_MIN_GAP_SECONDS):
         _last = now
+        _soon = False
     elif new:
         devices = new
     else:

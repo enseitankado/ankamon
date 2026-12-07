@@ -44,6 +44,7 @@ $ozellikKatalogu = [
     'devices.login' =>'Cihazda seçilen hesapla parolasız oturum açma (sağ menü "Oturum aç" — açık oturum kapanır)',
     'network' => 'Ağ envanteri: bağlı ağlardaki çevrim içi/dışı cihazları ve açık servislerini görüntüleme',
     'network.manage' => 'Ağ envanterinde cihaz ekleme, düzenleme, silme; ağ adı/tarama ayarı; taramayı hemen başlatma',
+    'users.create' => 'Ankamon\'a yeni kullanıcı ekleme (Sistem ▸ Kullanıcılar ▸ Hesaplar ▸ Ekle): eklenen kullanıcıya yalnız kendi yetkileri ve kendi varlık erişimi kadarı verilebilir; yönetici (ankamon düzeyinde) kullanıcı eklenemez, bu yetki başkasına verilemez; yalnız kendi eklediği hesapları görür, var olan hesapları düzenleme ve silme yöneticidedir',
     'logins' => 'Ankamon oturumlarını görme (Kullanıcılar ▸ Oturumlar): kim, ne zaman, hangi IP\'den giriş/çıkış yaptı, hangi işlemleri yaptı; alt çubukta oturum açmış kullanıcıların ayrıntısı',
     'sessions.manage' => 'Kullanıcı oturum kayıtlarını silme (Kullanıcı oturumları sayfasında, süzgece göre)',
     'leagues.exclude' => 'Ligler ▸ Kullanım sıralaması / Ders arası sıralaması: görev gereği sürekli açık kalan cihazları ve kullanıcıları sıralama dışı bırakma, listeyi düzenleme (herkesin sıralama görünümünü değiştirir, veri silinmez)',

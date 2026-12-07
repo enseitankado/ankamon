@@ -35,11 +35,17 @@
  * Windows 7/8/8.1/10/11'de yönetici penceresini açma yolu farklıdır. İşletim sistemi kesin değilse Windows ve Linux talimatı
  * birlikte gösterilir. Hangi paketin kurulacağına bu tahmin değil, komutun hedefte yaptığı yoklama karar verir.
  * Bu komutla katılan cihaz ayrıca otomatik onaylanır (auto_approve), gerekirse Varlıklar grid'inden elle onaylanır.
+ *
+ * Canlı izleme (kullanıcı isteği 2026-12-07): komut penceresi WATCH_MS'de bir katılımın durumunu sorar (POST /enroll/login/watch —
+ * yalnız bu tarayıcıya verilen izleme değeriyle, backend EnrollApi::loginWatch). Bilgisayar tanınınca / bildirilince durum satırı
+ * değişir; başarıyla eklenince sunucu komutu iptal eder ve pencere kendiliğinden «<istemci> başarıyla eklendi» görünümüne döner.
  */
 qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
   type: "static",
 
   statics: {
+    WATCH_MS: 3000,
+
     /** @param desktop {qx.ui.window.Desktop?} pencerelerin açılacağı yer (kilit ekranı); verilmezse uygulamanın kökü */
     open(desktop = null) {
       const win = ankamon.ui.Dialog.window("İstemci ekle", 440);
@@ -155,15 +161,42 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
       }
 
       const status = label("", { textColor: "app-muted" });
+      // Katılımın canlı durumu (izleme değeri varsa): durum satırının üstünde; başarıda pencere başarı görünümüne döner.
+      const progress = label("", { visibility: "excluded" });
+      win.add(progress);
       win.add(status);
+      let state = "waiting";
+      let asking = false;
       const tick = () => {
         const left = Math.max(0, Math.round(res.expires_at - Date.now() / 1000));
         status.setValue(left ? `Bu komut <b>${Math.ceil(left / 60)} dakika</b> daha geçerli.`
           : "<b>Bu komutun süresi doldu.</b> Giriş ekranından yeniden alın.");
       };
+      const ask = async () => {
+        if (!res.watch || asking || win.isDisposed() || ["approved", "expired", "rejected"].includes(state)) {
+          return;
+        }
+        asking = true;
+        try {
+          const w = await ankamon.io.Api.post("/enroll/login/watch", { code: res.code, watch: res.watch });
+          if (!win.isDisposed()) {
+            state = w.state;
+            this.__progress(win, progress, w, label);
+          }
+        } catch (e) {
+          state = "expired"; // komut bulunamadı (sunucu yenilendi vb.): izleme durur, talimat ekranda kalır
+        } finally {
+          asking = false;
+        }
+      };
       tick();
-      const timer = new qx.event.Timer(5000);
-      timer.addListener("interval", tick);
+      const timer = new qx.event.Timer(this.WATCH_MS);
+      timer.addListener("interval", () => {
+        if (state !== "approved") {
+          tick();
+          ask();
+        }
+      });
       timer.start();
       win.addListener("close", () => timer.dispose());
 
@@ -173,6 +206,49 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
       close.addListener("execute", () => win.close());
       ankamon.ui.Dialog.buttons(win, [close]);
       win.open();
+    },
+
+    /**
+     * İzleme yanıtını pencereye yansıtır. approved: pencerenin bütün içeriği başarı görünümüyle değişir (komut sunucuda iptal edildi).
+     * @param w {Map} POST /enroll/login/watch yanıtı ({state, hostname, system, device})
+     */
+    __progress(win, progress, w, label) {
+      const esc = qx.bom.String.escape;
+      const host = w.hostname ? `<b>${esc(w.hostname)}</b>` : "Bilgisayar";
+      const text = {
+        checked: ankamon.ui.JobSpinner.label(`${host} tanındı, kurulum sürüyor… Bu işlem birkaç dakika sürebilir.`),
+        pending: `<b>ⓘ</b> ${host} Ankamon'a bildirildi, ancak komut başka bir bilgisayarda çalıştırıldığından güvenlik gereği ` +
+          "otomatik eklenmedi. Yönetici Varlıklar listesinden onaylayınca eklenir.",
+        rejected: `<b>✕</b> ${host} için katılım yönetici tarafından reddedildi.`,
+        unsupported: `<b>✕</b> ${host} desteklenmiyor${w.system ? " (" + esc(w.system) + ")" : ""}; kurulum yapılmadı. Ayrıntı ` +
+          "komutun çalıştığı pencerede yazıyor."
+      }[w.state];
+      if (w.state !== "approved") {
+        progress.setValue(text || "");
+        progress.setVisibility(text ? "visible" : "excluded");
+        return;
+      }
+      const d = w.device || {};
+      const name = d.name || d.hostname || "Bilgisayar";
+      win.setCaption("İstemci eklendi");
+      win.removeAll().forEach(child => child.dispose());
+      const head = new qx.ui.container.Composite(new qx.ui.layout.HBox(12).set({ alignY: "middle" }));
+      head.add(new qx.ui.basic.Label("✓").set({ font: "app-title", textColor: "app-header" }));
+      head.add(label(`<b>${esc(name)}</b> başarıyla Ankamon'a eklendi.`, { font: "app-title" }), { flex: 1 });
+      win.add(head);
+      const rows = [["Takma ad", d.name], ["Bilgisayar adı", d.hostname], ["IP adresi", d.ip], ["MAC adresi", d.mac],
+        ["Kablosuz MAC", d.wifi_mac && d.wifi_mac !== d.mac ? d.wifi_mac : ""]].filter(row => row[1]);  // qx derleyicisi [, v] desenini ayrıştıramıyor
+      if (rows.length) {
+        win.add(label(rows.map(([k, v]) => `${k}: <b>${esc(v)}</b>`).join("<br>")));
+      }
+      win.add(label("Bilgisayar Varlıklar listesinde ve artık Ankamon'dan yönetilebilir. Kullanılan kurulum komutu iptal edildi; " +
+        "başka bir bilgisayarda çalışmaz. Yeni bir bilgisayar eklemek için giriş ekranından yeni komut alın.", { textColor: "app-muted" }));
+      const close = new qx.ui.form.Button("Kapat");
+      close.addListener("execute", () => win.close());
+      ankamon.ui.Dialog.buttons(win, [close]);
+      qx.ui.core.queue.Manager.flush();
+      win.center();
+      close.focus();
     },
 
     /** Komut satırı: salt okunur tek satırlık alan + "Kopyala" düğmesi (kullanıcı kod yazmaz, kopyalar). */

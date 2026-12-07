@@ -324,11 +324,14 @@ qx.Class.define("ankamon.page.Devices", {
       const no = {
         "kayıt yok": "Bu varlık Ankamon'a istemci olarak eklenmemiş; uzaktan yönetilemez. Eklemek için araç çubuğundaki «Ekle» ile " +
           "katılım komutu alınır. " + own,
-        "onaysız": "Yönetici bu cihazı henüz onaylamadı; Ankamon bağlanmıyor. Ayarlar ▸ Cihaz erişimi ▸ SSH güveni'nden onaylanır. " + own,
+        "onaysız": "Yönetici bu cihazı henüz onaylamadı; Ankamon bağlanmıyor. Sistem ▸ Ayarlar ▸ SSH güveni sekmesinden onaylanır. " + own,
         "kimlik değişti": "Cihaz kayıtlı olandan farklı bir SSH kimliği gösteriyor; güvenlik için bağlanılmıyor. İmajı yenilendiyse yeni " +
-          "kimlik Ayarlar ▸ Cihaz erişimi ▸ SSH güveni'nden kabul edilir.",
-        "anahtar": "Cihaz açık ama Ankamon'un SSH anahtarını kabul etmiyor (imajı yenilenmiş olabilir). Ayarlar ▸ Cihaz erişimi ▸ " +
-          "SSH güveni'nde «Parolaya izin ver» denirse Ankamon anahtarını ortak parolayla yeniden kurar. " + own,
+          "kimlik Sistem ▸ Ayarlar ▸ SSH güveni sekmesinden «Kimliği onayla» ile kabul edilir.",
+        // Kullanıcı isteği 2026-12-07: ortak parolayla yönetilebilecek cihazın SSH güveninde onay beklediği ve onayın yolu açıkça yazılır.
+        "anahtar": "Cihaz açık ama Ankamon'un SSH anahtarını kabul etmiyor (imajı yenilenince Ankamon'un anahtarı silinmiş olabilir). " +
+          "Cihaz ortak parolayla yönetilebilir, ancak SSH güveninde bu cihaza parolayla bağlanma onayı yok.\n\n" +
+          "Onay vermek için: Sistem ▸ Ayarlar ▸ SSH güveni sekmesinde cihazı seçip «Parolaya izin ver»e basın. Ankamon ortak " +
+          "parolayla bağlanır, anahtarını yeniden kurar ve cihaz «Evet (anahtar)» olur. " + own,
         "parola": "Cihaz açık ama genel parolayı kabul etmiyor. " + own,
         "cihaza özel parola": "Cihaz açık ama bu cihaz için tanımlı kullanıcı adını ya da parolayı kabul etmiyor. Cihaz ayrıntıları ▸ " +
           "Uzak bağlantı'dan düzeltilir.",
@@ -871,6 +874,8 @@ qx.Class.define("ankamon.page.Devices", {
           this.__checkFromPreview(e.data.ids || []);
         } else if (e.data.type === "tm-click") {
           qx.ui.menu.Manager.getInstance().hideAll();
+        } else if (e.data.type === "tm-areamenu") {
+          this.__openAreaMenu(e.data.x, e.data.y);
         } else if (e.data.type === "tm-menu") {
           this.__openPreviewMenu(e.data.id, e.data.x, e.data.y, e.data.ids);
         } else if (e.data.type === "tm-soundmenu") {
@@ -1587,6 +1592,122 @@ qx.Class.define("ankamon.page.Devices", {
       if (!el) {
         return;
       }
+      const rect = el.getBoundingClientRect();
+      menu.openAtPoint({ left: Math.round(rect.left + x), top: Math.round(rect.top + y) });
+    },
+
+    /**
+     * Ekranlar'da boş alana sağ tık (kullanıcı isteği 2026-12-07; screen/index.html "tm-areamenu"): süzme ve sıralama. Kutucuklar
+     * Liste'nin satırlarından ve sırasından türediği için (bkz. __syncShownOrder) değişiklik Liste'nin KENDİ süzgeç kutularına
+     * (__filterFields — kalıcı süzgeç kaydı dahil) ve tablo sıralamasına (rememberSort kaydı dahil) yazılır: iki görünüm hep aynı.
+     * Süz ▸ <sütun>: Liste'deki ▾ hazır listesiyle aynı değerler (öteki süzgeçlere uyan satırlardan, sayılarıyla); bir değere
+     * basmak onu seçime ekler/çıkarır. Sırala ▸ <sütun>: artan; seçili sütuna yeniden basmak yönü çevirir.
+     */
+    __openAreaMenu(x, y) {
+      const B = ankamon.page.Base;
+      const el = this.__iframeEl();
+      if (!el || !this.__rows) {
+        return;
+      }
+      const offset = this.__table.getUserData("offset") ?? 2;
+      const model = this.__table.getTableModel();
+      const columnModel = this.__table.getTableColumnModel();
+      const fields = this.__filterFields || {};
+      const valueOf = id => ((fields[id] && fields[id].getValue()) || "").trim();
+      const strip = v => String(v ?? "").replace(/<[^>]*>/g, "").trim();
+      // Liste hiç çizilmediyse (Ekranlar'la açılan sayfa) kutular başlık hücresine bağlanmamış yedektir, dinleyicisi yoktur:
+      // süzme burada ayrıca uygulanır (gerçek kutu çizilince değeri devralır ve kaydeder — bkz. Base._addColumnFilters).
+      const setFilter = (id, value) => {
+        fields[id].setValue(value);
+        this.__apply();
+      };
+      // Aynı etiketli sütunlar (üç "Disk") menüde ipucuyla ayrılır.
+      const labelOf = column => this.__columns.filter(c => c.label === column.label).length > 1 && column.hint &&
+        column.hint.length <= B.MENU_HINT_MAX ? column.hint : column.label;
+      const visible = this.__columns.map((column, i) => ({ column, i })).filter(({ i }) => columnModel.isColumnVisible(i + offset));
+      const menu = new qx.ui.menu.Menu();
+
+      // Süz
+      const filterMenu = new qx.ui.menu.Menu();
+      const active = this.__columns.filter(c => valueOf(c.id));
+      visible.forEach(({ column, i }) => {
+        const others = this.__columns.map((c, j) => ({ j, text: c === column ? "" : valueOf(c.id) })).filter(f => f.text);
+        const counts = new Map();
+        this.__rows.map(r => r.cells).filter(cells => others.every(f => B.filterMatch(cells[f.j + offset], f.text)))
+          .forEach(cells => {
+            const label = strip(cells[i + offset]);
+            const key = B.filterText(label);
+            const entry = counts.get(key) || { label, n: 0 };
+            entry.n++;
+            counts.set(key, entry);
+          });
+        const suitable = column.choices === undefined ? B.choicesSuitable([...counts.values()].map(e => e.label)) : !!column.choices;
+        const current = valueOf(column.id);
+        if (!column.label || (!suitable && !current)) {
+          return;
+        }
+        const chosen = new Set((B.parseChoices(current) || []).map(v => B.filterText(v)));
+        const sub = new qx.ui.menu.Menu();
+        const keys = [...counts.keys()].filter(k => !/["|]/.test(counts.get(k).label))
+          .sort((a, b) => (a === "") - (b === "") || a.localeCompare(b, "tr", { numeric: true }));
+        keys.forEach(k => {
+          const item = new qx.ui.menu.CheckBox(`${counts.get(k).label || "(Boş)"} (${counts.get(k).n})`).set({ value: chosen.has(k) });
+          item.addListener("execute", () => {
+            const next = new Set(chosen);
+            next.has(k) ? next.delete(k) : next.add(k);
+            const labels = keys.filter(key => next.has(key)).map(key => `"${counts.get(key).label}"`);
+            setFilter(column.id, labels.join(" | "));
+          });
+          sub.add(item);
+        });
+        if (current) {
+          if (keys.length) {
+            sub.add(new qx.ui.menu.Separator());
+          }
+          const clear = new qx.ui.menu.Button(`Bu süzgeci kaldır («${current.length > 40 ? current.slice(0, 40) + "…" : current}»)`);
+          clear.addListener("execute", () => setFilter(column.id, ""));
+          sub.add(clear);
+        }
+        filterMenu.add(new qx.ui.menu.Button((current ? "● " : "") + labelOf(column), null, null, sub));
+      });
+      if (active.length) {
+        filterMenu.add(new qx.ui.menu.Separator());
+        const clearAll = new qx.ui.menu.Button(`Bütün süzgeçleri kaldır (${active.length})`);
+        clearAll.addListener("execute", () => active.forEach(c => setFilter(c.id, "")));
+        filterMenu.add(clearAll);
+      }
+      if (!filterMenu.getChildren().length) {
+        filterMenu.add(new qx.ui.menu.Button("Hazır değer listesi olan görünür sütun yok").set({ enabled: false }));
+      }
+      menu.add(new qx.ui.menu.Button(active.length ? `Süz (${active.length} süzgeç etkin)` : "Süz", null, null, filterMenu));
+
+      // Sırala
+      const sortMenu = new qx.ui.menu.Menu();
+      const sortCol = model.getSortColumnIndex();
+      const asc = model.isSortAscending();
+      visible.filter(({ column }) => column.label).forEach(({ column, i }) => {
+        const on = sortCol === i + offset;
+        const item = new qx.ui.menu.Button((on ? (asc ? "▲ " : "▼ ") : "") + labelOf(column));
+        item.addListener("execute", () => model.sortByColumn(i + offset, on ? !asc : true));
+        sortMenu.add(item);
+      });
+      sortMenu.add(new qx.ui.menu.Separator());
+      const unsort = new qx.ui.menu.Button("Sıralamayı kaldır (kutucukların sürükle-bırak sırası)").set({ enabled: sortCol >= 0 });
+      unsort.addListener("execute", () => {
+        model.clearSorting();
+        this.__apply();
+      });
+      sortMenu.add(unsort);
+      const sortedBy = sortCol >= offset && this.__columns[sortCol - offset];
+      menu.add(new qx.ui.menu.Button(sortedBy ? `Sırala (${labelOf(sortedBy)} ${asc ? "▲" : "▼"})` : "Sırala", null, null, sortMenu));
+      menu.add(new qx.ui.menu.Separator());
+      menu.add(new qx.ui.menu.Button("Süzme ve sıralama Liste görünümüyle ortaktır.").set({ enabled: false }));
+
+      if (this.__previewMenu) {
+        const old = this.__previewMenu;
+        qx.event.Timer.once(() => old.destroy(), null, 0);
+      }
+      this.__previewMenu = menu;
       const rect = el.getBoundingClientRect();
       menu.openAtPoint({ left: Math.round(rect.left + x), top: Math.round(rect.top + y) });
     },

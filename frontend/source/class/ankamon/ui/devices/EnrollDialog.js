@@ -29,7 +29,7 @@
  * "Ankamon'a katılım komutu" penceresi (kullanıcı isteği 2026-11-24): ağda görünen ama Ankamon'un yönetemediği bir
  * bilgisayarda çalıştırılacak TEK komut. Komut Ankamon'dan süreli bir betik çeker (bkz. backend Api/EnrollApi.php): yönetici
  * değilse sudo ister, OpenSSH'i kurar, Ankamon'un açık anahtarını ekler (parola taşımaz), cihazı bildirir; cihaz yönetici
- * onaylayınca yönetilir (ui.devices.SshTrustWindow). Kod süreli ve cihaz sayısı sınırlıdır; iptal edilebilir.
+ * onaylayınca yönetilir (Sistem ▸ Ayarlar ▸ SSH güveni — ui.devices.SshTrustPanel). Kod süreli ve cihaz sayısı sınırlıdır; iptal edilebilir.
  *
  * Açıkken 5 sn'de bir tazelenir: betiği kaç kez çekildiği ve katılan cihazlar canlı görünür.
  */
@@ -186,7 +186,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       bar.add(make);
       if (res.can_approve) {
         const trust = new qx.ui.form.Button("Onay bekleyenler…");
-        trust.addListener("execute", () => ankamon.ui.devices.SshTrustWindow.open());
+        trust.addListener("execute", () => ankamon.ui.devices.SshTrustPanel.show());
         bar.add(trust);
       }
       body.add(bar);

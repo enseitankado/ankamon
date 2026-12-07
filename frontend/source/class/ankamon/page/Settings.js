@@ -27,7 +27,8 @@
 
 /**
  * Ayarlar: herkese açık "Görünüm" (tema) sekmesi + yalnız yöneticiye görünen "Cihaz erişimi"
- * (SSH + Samba + ekran istemcisinin otomatik kurulumu), "Ağ" (sunucunun bilgisayar adı + kartları) ve
+ * (SSH + Samba + ekran istemcisinin otomatik kurulumu), "SSH güveni" (ui.devices.SshTrustPanel — onay bekleyen cihazlar,
+ * bağlanma yöntemi, SSH kimliği; kullanıcı isteği 2026-12-07), "Ağ" (sunucunun bilgisayar adı + kartları) ve
  * "Ders saatleri" (ui.LessonTimesEditor, /api/lesson-times)
  * sekmeleri. Sayfa herkese açıktır (bkz. ui.Shell.PAGES); admin
  * olmayan kullanıcı yalnız kendi tema tercihini görür (sekme yok, tek bölüm doğrudan), `/settings`
@@ -46,10 +47,18 @@ qx.Class.define("ankamon.page.Settings", {
     this.add(this.__body, { flex: 1 });
   },
 
+  destruct() {
+    this.__disposeTrust();
+  },
+
   members: {
     __body: null,
+    __trust: null,
 
     async _refresh() {
+      // SSH güveni paneli kendi zamanlayıcısıyla tabloyu okur: sekmeler yeniden kurulmadan önce açıkça kapatılır (TabView'un
+      // dispose'u alt öğeleri kapatmaz).
+      this.__disposeTrust();
       this.__body.removeAll().forEach(widget => widget.dispose());
       if (!this._user.is_admin) {
         this.__addThemeSection(this.__body);
@@ -115,9 +124,12 @@ qx.Class.define("ankamon.page.Settings", {
         "terminal cihazlara bu hesapla bağlanır. Hesap, cihazlarda SSH ile girişe izin verilen yönetici hesabı olmalıdır " +
         "(Linux'larda root, Windows'larda Administrator). Anahtara geçmiş cihazlarda parola kullanılmaz; parola yalnız " +
         "onayladığınız ve SSH kimliği kaydedilmiş cihazlara gönderilir.", ssh);
-      const trust = new qx.ui.form.Button("SSH güveni…").set({ allowGrowX: false });
-      trust.addListener("execute", () => ankamon.ui.devices.SshTrustWindow.open());
-      this.__section(access, "SSH güveni", "Onay bekleyen cihazlar, cihazların SSH kimliği, anahtar ve cihaza özel yönetici parolaları.", trust);
+      // SSH güveni ayrı sekmede (kullanıcı isteği 2026-12-07; eskiden buradaki düğme pencere açıyordu).
+      const trustPage = this.__page(ankamon.ui.devices.SshTrustPanel.TAB);
+      const trust = new qx.ui.form.Button("SSH güveni sekmesine geç").set({ allowGrowX: false });
+      trust.addListener("execute", () => tabs.setSelection([trustPage]));
+      this.__section(access, "SSH güveni", "Onay bekleyen cihazlar, cihazların MAC adresi ve SSH kimliği, anahtar ve cihaza özel yönetici " +
+        "parolaları Sistem ▸ Ayarlar ▸ <b>SSH güveni</b> sekmesindedir.", trust);
       const samba = new ankamon.ui.Form();
       samba.text("user", "Kullanıcı adı", settings.samba_access.user);
       samba.password("password", "Parola", settings.samba_access.password_set ? "kayıtlı — değiştirmek için yazın" : "henüz girilmedi");
@@ -138,6 +150,10 @@ qx.Class.define("ankamon.page.Settings", {
         `Sensör verisi cihazlardan <b>${settings.scrape_interval}</b> aralıkla okunur.`
       ).set({ rich: true, wrap: true, textColor: "app-muted" }));
       tabs.add(accessPage);
+
+      this.__trust = new ankamon.ui.devices.SshTrustPanel();
+      trustPage.add(this.__trust, { flex: 1 });
+      tabs.add(trustPage);
 
       // Ağ (eski adı "Ağ arabirimleri" — kullanıcı isteği 2026-11-26): önce sunucunun bilgisayar adı (mDNS <ad>.local), sonra
       // kartlar. Kartlar (kullanıcı isteği 2026-11-10): cihaz ağı / idari ağ ayrımı YOK — sunucunun bütün kartları listelenir
@@ -193,6 +209,17 @@ qx.Class.define("ankamon.page.Settings", {
         }
       });
       this.__body.add(save);
+      // SSH güveninin işlemleri anında uygulanır, Kaydet'e bağlı değil: o sekmede düğme gizlenir.
+      const syncSave = () => save.setVisibility(tabs.getSelection()[0] === trustPage ? "excluded" : "visible");
+      tabs.addListener("changeSelection", syncSave);
+      syncSave();
+    },
+
+    __disposeTrust() {
+      if (this.__trust && !this.__trust.isDisposed()) {
+        this.__trust.dispose();
+      }
+      this.__trust = null;
     },
 
     __addThemeSection(target) {

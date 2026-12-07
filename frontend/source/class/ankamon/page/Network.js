@@ -84,8 +84,8 @@ qx.Class.define("ankamon.page.Network", {
         } });
     }
     // İstemcileri onayla (kullanıcı isteği 2026-12-01): katılım komutunu çalıştırıp "Onay bekliyor" durumunda kalan
-    // istemcileri güvenilir istemci (SSH güveni) yapar — yöneticinin Ayarlar ▸ Cihaz erişimi ▸ SSH güveni yoluna gitmesine
-    // gerek kalmadan. Onay yöneticiye özel (SshTrustWindow gibi), düğme de yalnız yöneticide. Sayı rozeti __updateActionState'te.
+    // istemcileri güvenilir istemci (SSH güveni) yapar — yöneticinin Sistem ▸ Ayarlar ▸ SSH güveni sekmesine gitmesine
+    // gerek kalmadan. Onay yöneticiye özel (SshTrustPanel gibi), düğme de yalnız yöneticide. Sayı rozeti __updateActionState'te.
     if (this._user && this._user.is_admin) {
       this.__approveButton = bar.addTool({ label: "İstemcileri onayla", icon: "checkbox",
         tip: "Katılım komutunu çalıştırıp onay bekleyen istemcileri, Ankamon'un uzaktan güvenle yönetebileceği (SSH) " +

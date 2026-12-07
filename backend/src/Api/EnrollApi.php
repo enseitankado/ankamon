@@ -106,11 +106,70 @@ final class EnrollApi
         // makinede çalıştırılırsa done() otomatik onay vermez (pending kalır). Böylece RAT/keylogger ile çalınan komut
         // saldırganın makinesini sessizce güvenilir istemci yapamaz; betik de kendi adresini denetler (yamalanmadan çalışmaz).
         $out = self::newToken($request, $owner, 60, 1, true, $request->ip() ?: null);
+        // Canlı izleme (kullanıcı isteği 2026-12-07, göç 088): yalnız bu tarayıcıya verilen izleme değeri; sunucuda özeti durur.
+        $watch = bin2hex(random_bytes(16));
+        Db::exec('UPDATE device_enroll_tokens SET watch_hash = ? WHERE code = ?', [hash('sha256', $watch), $out['code']]);
         // Talimat sınıfı (teshis.htm): komutu üreten tarayıcı eklenecek bilgisayarın kendisidir (bind_ip). Başlık yalnız hangi
         // talimatın gösterileceğini seçer; aile bilinmiyorsa pencere Windows ve Linux talimatlarının ikisini de gösterir.
         $client = EnrollPlatform::fromHeaders($_SERVER);
         return ['ssh_user' => self::sshUser(), 'code' => $out['code'], 'expires_at' => $out['expires_at'], 'commands' => $out['commands'],
-            'client' => $client, 'howto' => EnrollPlatform::howto($client)];
+            'client' => $client, 'howto' => EnrollPlatform::howto($client), 'watch' => $watch];
+    }
+
+    /**
+     * POST /api/enroll/login/watch {code, watch} (herkese açık — giriş ekranında oturum yok): giriş ekranı ▸ İstemci ekle penceresi
+     * katılımın durumunu sorar (kullanıcı isteği 2026-12-07). Yalnız createFromLogin'in o tarayıcıya verdiği izleme değeriyle
+     * yanıt verir (göç 088; yanlış değer = 404, komut metnindeki gizli değer işe yaramaz). Durumlar:
+     *   waiting     — komut henüz çalıştırılmadı
+     *   checked     — bilgisayar tanındı (ön denetim, yer ayrıldı), kurulum sürüyor
+     *   unsupported — bilgisayar desteklenmiyor (ön denetim kararı; kurulum yapılmadı)
+     *   pending     — bilgisayar bildirildi ama otomatik onaylanmadı (komut başka bilgisayarda çalıştı: bind_ip) — yönetici onaylar
+     *   rejected    — yönetici reddetti
+     *   approved    — bilgisayar eklendi: komut burada iptal edilir (revoked) ve ön denetim yer ayırması silinir (tek bilgisayarlık
+     *                 komut başka yerde yeniden kullanılamasın, «DOLDU» sayacı kaymasın); yanıt cihazın adını, IP'sini, MAC'ini taşır
+     *   expired     — komutun süresi doldu ya da iptal edildi, bilgisayar eklenmedi
+     */
+    public function loginWatch(Request $request, ?array $user): array
+    {
+        $code = strtolower(trim((string) $request->input('code', '')));
+        $watch = (string) $request->input('watch', '');
+        $t = $code === '' || $watch === '' ? null : Db::one(
+            'SELECT code, watch_hash, revoked, expires_at > now() AS live, created_at FROM device_enroll_tokens WHERE code = ?', [$code]);
+        if ($t === null || (string) $t['watch_hash'] === '' || !hash_equals((string) $t['watch_hash'], hash('sha256', $watch))) {
+            throw ApiError::notFound('Bu katılım komutu bulunamadı.');
+        }
+        $yes = static fn($v): bool => in_array($v, [true, 't', 1, '1'], true);
+        $r = Db::one(
+            "SELECT status, device_id, hostname FROM device_enroll_requests WHERE code = ?
+              ORDER BY (status = 'approved') DESC, id DESC LIMIT 1", [$code]);
+        if ($r !== null && $r['status'] === 'approved' && $r['device_id'] !== null) {
+            $d = Db::one(
+                "SELECT COALESCE(NULLIF(label, ''), hostname, host(ip)) AS name, hostname, host(ip) AS ip, mac::text AS mac,
+                        wifi_mac::text AS wifi_mac FROM devices WHERE id = ?", [(int) $r['device_id']]) ?? [];
+            if (!$yes($t['revoked'])) {
+                Db::exec('UPDATE device_enroll_tokens SET revoked = true WHERE code = ?', [$code]);
+                Db::exec('DELETE FROM device_enroll_checks WHERE code = ?', [$code]);
+                Audit::log(null, $request, 'device.enroll.revoke', $code, ['neden' => 'katılım başarılı', 'device_id' => (int) $r['device_id']]);
+            }
+            return ['state' => 'approved', 'device' => [
+                'name' => (string) ($d['name'] ?? $r['hostname'] ?? ''), 'hostname' => (string) ($d['hostname'] ?? $r['hostname'] ?? ''),
+                'ip' => (string) ($d['ip'] ?? ''), 'mac' => (string) ($d['mac'] ?? ''), 'wifi_mac' => (string) ($d['wifi_mac'] ?? '')]];
+        }
+        if ($r !== null && in_array($r['status'], ['pending', 'rejected'], true)) {
+            return ['state' => $r['status'], 'hostname' => (string) $r['hostname']];
+        }
+        $u = Db::one(
+            "SELECT target, detail->>'sistem' AS sistem FROM audit_log
+              WHERE action = 'device.enroll.unsupported' AND detail->>'code' = ? AND time >= ? ORDER BY id DESC LIMIT 1",
+            [$code, $t['created_at']]);
+        if ($u !== null) {
+            return ['state' => 'unsupported', 'system' => (string) ($u['sistem'] ?? ''), 'hostname' => strtok((string) $u['target'], ' ') ?: ''];
+        }
+        $c = Db::one('SELECT hostname FROM device_enroll_checks WHERE code = ? ORDER BY id DESC LIMIT 1', [$code]);
+        if ($c !== null) {
+            return ['state' => 'checked', 'hostname' => (string) $c['hostname']];
+        }
+        return ['state' => $yes($t['live']) && !$yes($t['revoked']) ? 'waiting' : 'expired'];
     }
 
     /**

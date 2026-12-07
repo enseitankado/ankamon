@@ -62,10 +62,16 @@ qx.Class.define("ankamon.ui.users.AssetGroupAccess", {
   /**
    * @param user {Map} {asset_scope, asset_grants}
    * @param groups {Array} GET /network/groups satırları ({id, name, members})
+   * @param limits {Map?} yönetici olmayan ekleyicinin sınırı (GET /users limits — kullanıcı isteği 2026-12-07, users.create):
+   *   grants null değilse ekleyici grup kısıtlıdır — "Tüm varlıklar" kapalı, yalnız kendi grupları ve en çok kendi düzeyi seçilir
    */
-  construct(user, groups) {
+  construct(user, groups, limits) {
     this.base(arguments, new qx.ui.layout.VBox(4));
     const grants = new Map((user.asset_grants || []).map(g => [g.group_id, g.level]));
+    const cap = limits && limits.grants ? new Map(Object.entries(limits.grants).map(([id, level]) => [Number(id), level])) : null;
+    if (cap) {
+      groups = groups.filter(g => cap.has(g.id));
+    }
 
     const head = new qx.ui.container.Composite(new qx.ui.layout.HBox(12).set({ alignY: "middle" }));
     head.add(new qx.ui.basic.Label("Varlık erişimi").set({ font: "bold" }));
@@ -77,7 +83,11 @@ qx.Class.define("ankamon.ui.users.AssetGroupAccess", {
         "Bir varlığın birden çok grubu varsa en yüksek düzey geçerlidir. Gruba sonradan eklenen varlık kendiliğinden kapsanır."
     });
     const radio = new qx.ui.form.RadioGroup(this.__all, this.__scoped);
-    radio.setSelection([user.asset_scope === "groups" ? this.__scoped : this.__all]);
+    radio.setSelection([user.asset_scope === "groups" || cap ? this.__scoped : this.__all]);
+    if (cap) {
+      this.__all.set({ enabled: false, toolTipText: "Sizin varlık erişiminiz gruplarla sınırlı: yeni kullanıcıya da yalnız kendi " +
+        "gruplarınızdan, en çok kendi düzeyinizde erişim verebilirsiniz." });
+    }
     head.add(this.__all);
     head.add(this.__scoped);
     const help = new qx.ui.basic.Label("ⓘ").set({ rich: true, toolTipText: this.self(arguments).LEVEL_HINT, cursor: "help" });
@@ -92,7 +102,7 @@ qx.Class.define("ankamon.ui.users.AssetGroupAccess", {
       grid.add(new qx.ui.basic.Label(`${g.name} <span style="opacity:.6">(${count} varlık)</span>`).set({ rich: true }),
         { row: i, column: 0 });
       const box = new qx.ui.form.SelectBox().set({ width: 130 });
-      this.self(arguments).LEVELS.forEach(([level, label]) => {
+      this.self(arguments).LEVELS.filter(([level]) => !cap || level <= cap.get(g.id)).forEach(([level, label]) => {
         const item = new qx.ui.form.ListItem(label);
         item.setModel(level);
         box.add(item);

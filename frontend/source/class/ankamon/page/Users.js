@@ -27,7 +27,9 @@
 
 /**
  * Kullanıcılar (Sistem altında), iki sekme (kullanıcı isteği):
- *  - "Hesaplar" (yalnız yönetici): hesaplar ve hangi özellikleri kullanabilecekleri.
+ *  - "Hesaplar" (yönetici): hesaplar ve hangi özellikleri kullanabilecekleri. Kullanıcı ekleyebilir yetkisi (users.create,
+ *    kullanıcı isteği 2026-12-07) olan kullanıcı da görür: yalnız kendi eklediği hesaplar listelenir, yalnız «Ekle» vardır ve
+ *    yeni hesaba yalnız kendi yetkilerinden / varlık erişiminden verebilir (sunucu da denetler — Api\UsersApi).
  *  - "Oturumlar" ('logins' yetkisi): Ankamon oturum geçmişi — bkz. ui.users.LoginSessions.
  * Sayfa 'logins' yetkisi olan yönetici olmayan kullanıcıya da açıktır (yalnız Oturumlar sekmesiyle; bkz. Shell.PAGES).
  */
@@ -40,19 +42,23 @@ qx.Class.define("ankamon.page.Users", {
     this._actions.exclude();
     this.__tabs = new qx.ui.tabview.TabView();
 
-    if (user.is_admin) {
+    if (user.is_admin || this._can("users.create")) {
       // "Hesaplar" (kullanıcı isteği; eski adı "Kullanıcılar" — kimlik "users" kalır, kayıtlı sekme tercihi bozulmasın).
       const tab = new qx.ui.tabview.Page("Hesaplar").set({ layout: new qx.ui.layout.VBox(8), padding: 8 });
       tab.setUserData("key", "users");
-      const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8));
+      const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
       [["Yenile", () => this.__loadUsers()],
-        ["Ekle", () => this.__edit(null)],
+        ["Ekle", () => this.__edit(null)]].concat(user.is_admin ? [
         ["Düzenle", () => this.__withSelected(target => this.__edit(target))],
-        ["Sil", () => this.__withSelected(target => this.__delete(target))]].forEach(([label, handler]) => {
+        ["Sil", () => this.__withSelected(target => this.__delete(target))]] : []).forEach(([label, handler]) => {
         const button = new qx.ui.form.Button(label);
         button.addListener("execute", handler);
         bar.add(button);
       });
+      if (!user.is_admin) {
+        bar.add(new qx.ui.basic.Label("Yalnız sizin eklediğiniz hesaplar listelenir; düzenleme ve silme yöneticidedir.")
+          .set({ textColor: "app-muted" }));
+      }
       tab.add(bar);
       this.__createUsersTable();
       tab.add(this.__table, { flex: 1 });
@@ -74,6 +80,7 @@ qx.Class.define("ankamon.page.Users", {
     __users: null,
     __features: null,
     __groups: null,
+    __limits: null,
 
     /** Yalnız görünen sekmenin verisi okunur. */
     async _refresh() {
@@ -93,10 +100,14 @@ qx.Class.define("ankamon.page.Users", {
         { id: "active", label: "Durum", width: 90, choices: true },
         { id: "assets", label: "Varlık erişimi", width: 200 },
         { id: "features", label: "Yetkiler" },
+        { id: "creator", label: "Ekleyen", width: 110, choices: true },
         { id: "login", label: "Son giriş", width: 130 }
       ], { prefsKey: "users.columns", filterable: true });
       // Satıra çift tıklama = Düzenle (Cihazlar'daki gibi).
       this.__table.addListener("cellDbltap", e => {
+        if (!this._user.is_admin) {
+          return; // ekleyici var olan hesabı düzenleyemez
+        }
         const row = e.getRow();
         const target = row === null ? null : this.__users && this.__users.get(this.__table.getTableModel().getValue(0, row));
         if (target) {
@@ -113,6 +124,7 @@ qx.Class.define("ankamon.page.Users", {
       ]);
       this.__features = features.features;
       this.__groups = groups.groups || [];
+      this.__limits = users.limits || null;
       const groupNames = new Map(this.__groups.map(g => [g.id, g.name]));
       const labels = new Map(this.__features.map(feature => [feature.key, feature.label]));
       this.__users = new Map(users.users.map(user => [user.id, user]));
@@ -122,6 +134,7 @@ qx.Class.define("ankamon.page.Users", {
         user.is_active ? "Etkin" : "Kapalı",
         ankamon.ui.users.AssetGroupAccess.summary(user, groupNames),
         user.is_admin ? "Tümü" : user.features.map(key => labels.get(key) || key).join(", "),
+        user.created_by || "",
         ankamon.util.Format.ago(user.last_login_at)
       ]));
     },
@@ -140,6 +153,12 @@ qx.Class.define("ankamon.page.Users", {
       // Yeni kullanıcının varsayılan yetkileri (kullanıcı isteği): açma/kapatma/yeniden başlatma ve ekran
       // yansıtma işaretli; Sensörler (metrics) işaretsiz.
       target = target || { is_active: true, features: ["dashboard", "devices", "logs", "power", "cast"] };
+      // Yönetici olmayan ekleyici (users.create): katalog kendi yetkileriyle sınırlı, varsayılanlar da onlardan.
+      const limits = isNew && !this._user.is_admin ? this.__limits : null;
+      const catalog = limits ? this.__features.filter(f => limits.features.includes(f.key)) : this.__features;
+      if (limits) {
+        target.features = target.features.filter(key => limits.features.includes(key));
+      }
       // Geniş: özellik etiketleri uzun (bkz. backend/config/features.php); liste aşağıda boyuna göre büyür.
       const rootBounds = qx.core.Init.getApplication().getRoot().getBounds() || { width: 1280, height: 800 };
       const win = ankamon.ui.Dialog.window(isNew ? "Kullanıcı ekle" : "Kullanıcıyı düzenle: " + target.username,
@@ -160,13 +179,17 @@ qx.Class.define("ankamon.page.Users", {
         active = new qx.ui.form.CheckBox("Hesap etkin").set({ value: target.is_active });
         win.add(active);
         // Varlık grubu yetkileri (kullanıcı isteği 2026-11-26): hangi varlık gruplarında hangi düzeyde yetkili.
-        assets = new ankamon.ui.users.AssetGroupAccess(target, this.__groups || []);
+        assets = new ankamon.ui.users.AssetGroupAccess(target, this.__groups || [], limits);
         win.add(assets);
         // Hazır roller + konu gruplarına ayrılmış, katlanır yetki listesi; bağımlılıklar (feature.parent) orada
         // korunur — bkz. ui.users.FeatureRolePicker (kullanıcı isteği 2026-11-23).
-        picker = new ankamon.ui.users.FeatureRolePicker(this.__features, target.features);
+        picker = new ankamon.ui.users.FeatureRolePicker(catalog, target.features);
         win.add(picker.getRoleBar());
         win.add(new qx.ui.basic.Label("Kullanabileceği özellikler").set({ font: "bold" }));
+        if (limits) {
+          win.add(new qx.ui.basic.Label("Listede yalnız sizin yetkileriniz var: yeni kullanıcıya kendinizde olmayan yetki, yönetici " +
+            "yetkisi ya da kullanıcı ekleme yetkisi verilemez.").set({ textColor: "app-muted", rich: true }));
+        }
         const list = picker.getList();
         // Bütün gruplar katlı gelir (kullanıcı isteği 2026-12-03: "kullanılabilir özellikler listesi her zaman folded
         // gelsin"); grup açılınca liste kaydırılır. Liste alanı katlı listenin boyu kadar, en az 240 px (bir grup açılınca

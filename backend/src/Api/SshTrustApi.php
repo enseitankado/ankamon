@@ -82,6 +82,7 @@ final class SshTrustApi
         );
         $devices = Db::all(
             "SELECT b.id, COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip), b.mac::text) AS name, host(b.ip) AS ip, b.ssh_ok,
+                    b.mac::text AS mac, b.wifi_mac::text AS wifi_mac,
                     COALESCE(t.auth, 'none') AS auth, array_to_json(COALESCE(t.host_keys, '{}')) AS host_keys,
                     array_to_json(COALESCE(t.pending_host_keys, '{}')) AS pending_host_keys,
                     (t.root_secret IS NOT NULL) AS has_secret, extract(epoch FROM t.root_rotated_at)::bigint AS root_rotated_at,
@@ -413,10 +414,21 @@ final class SshTrustApi
         self::listChanged();
     }
 
-    /** Varlıklar sayfaları sürüm değişince listeyi hemen yeniden okur (NetworkApi::state). */
+    /** Varlıklar sayfaları sürüm değişince listeyi hemen yeniden okur (NetworkApi::state); worker da hemen uyanır. */
     private static function listChanged(): void
     {
         Db::exec('UPDATE netscan_state SET version = version + 1 WHERE id = 1');
+        self::wakeWorker();
+    }
+
+    /**
+     * Worker'ın hızlı görevleri (SSH güveni bakımı: süzgeç dosyaları, kimlik sabitleme, anahtara geçiş; oturum yoklaması) beklemeden
+     * çalışsın (kullanıcı isteği 2026-12-07: onay/işlem «Yönetilebilir»e ve SSH güveni tablosuna hemen yansısın — önceden bir sonraki
+     * worker turunu, ~10 sn ve üstü, bekliyordu). Bildirim işlem içindeyse commit'te gider (bkz. worker ankamon/__main__.py LISTEN).
+     */
+    public static function wakeWorker(): void
+    {
+        Db::exec("SELECT pg_notify('ankamon_worker', 'ssh_trust')");
     }
 
     /** ssh-keygen -l ile aynı yazım; ed25519 varsa o, yoksa ilk anahtar. */

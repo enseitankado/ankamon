@@ -45,7 +45,7 @@ use Ankamon\Core\Settings;
  *  - settings: Sistem ▸ Ayarlar'ın sekmesini açar {tab}
  *  - ready: hazır işlemi devices için Komut çalıştır penceresinde seçili açar {id}
  *  - enroll: Ankamon'a katılım komutu penceresi (ui.devices.EnrollDialog)
- *  - sshtrust: SSH güveni penceresi (ui.devices.SshTrustWindow); devices verilirse o cihazlar seçili açılır
+ *  - sshtrust: Sistem ▸ Ayarlar ▸ SSH güveni sekmesi (ui.devices.SshTrustPanel.show); devices verilirse o cihazlar seçili açılır
  *  - page: sayfa açar {page, tab?, newRule?: {name, kinds} — Bildirimler'de hazır doldurulmuş kural penceresi}
  * Yetki: önerinin işlemi kullanıcının yetkisinde değilse öneri gösterilmez (ör. Cihaz erişimi yalnız yönetici).
  */
@@ -86,7 +86,7 @@ final class RecommendationsApi
         ];
     }
 
-    /** SSH güveni: onay bekleyen yeni cihazlar ve SSH kimliği değişmiş cihazlar (Ayarlar ▸ Cihaz erişimi ▸ SSH güveni). */
+    /** SSH güveni: onay bekleyen yeni cihazlar ve SSH kimliği değişmiş cihazlar (Sistem ▸ Ayarlar ▸ SSH güveni). */
     private function sshApproval(array $user): ?array
     {
         if (!$user['is_admin']) {

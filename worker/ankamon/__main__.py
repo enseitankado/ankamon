@@ -31,10 +31,12 @@ oturumları VE bir cihazın sensör kaydına başlaması "anında" yansısın di
 içerik değişmediyse dosyaya dokunmaz, bkz. o dosya). Diğer görevler (cihaz keşfi, MAC/kimlik) daha
 ağır olduğundan TICK_SECONDS'ta bir araya girer. STATUS_TICK_SECONDS, TICK_SECONDS'ı tam bölmek
 zorunda değildir — diğer görevler yalnızca üzerinden TICK_SECONDS kadar zaman geçtiğinde çalışır,
-bir sonraki fırsatta değil.
+bir sonraki fırsatta değil. Hızlı tur, STATUS_TICK_SECONDS beklenmeden de başlar: API 'ankamon_worker' kanalına
+bildirim gönderince (SSH güveni değişikliği — bkz. _wait).
 """
 
 import logging
+import select
 import time
 
 from . import config, db
@@ -60,6 +62,48 @@ def _run_tasks(conn, tasks) -> None:
             log.exception("görev başarısız: %s", task.__name__)
 
 
+# Uyandırma kanalı (kullanıcı isteği 2026-12-07): API SSH güveni değişince (onay, parolaya izin, engelleme, kimlik kabulü…)
+# pg_notify('ankamon_worker', 'ssh_trust') gönderir (Api\SshTrustApi::wakeWorker); döngü STATUS_TICK_SECONDS'ı beklemeden hızlı
+# görevleri çalıştırır, oturum yoklaması da 30 sn aralığını beklemez — «Yönetilebilir» ve SSH güveni tablosu hemen değişir.
+WAKE_CHANNEL = "ankamon_worker"
+_woken: list = []
+
+
+def _listen():
+    try:
+        conn = db.connect()
+        conn.add_notify_handler(lambda n: _woken.append(n.payload))
+        conn.execute(f"LISTEN {WAKE_CHANNEL}")
+        return conn
+    except Exception:  # noqa: BLE001
+        log.exception("uyandırma kanalı açılamadı; döngü yalnız aralıkla çalışacak")
+        return None
+
+
+def _wait(listen, seconds: float):
+    """STATUS_TICK_SECONDS kadar ya da uyandırma bildirimi gelene dek bekler; kanal düşerse yeniden açılır (dönen değer)."""
+    if listen is None:
+        time.sleep(seconds)
+        return _listen()
+    try:
+        readable, _, _ = select.select([listen.fileno()], [], [], seconds)
+        if readable:
+            listen.execute("SELECT 1")  # bekleyen bildirimleri al (işleyici _woken'a yazar)
+    except Exception:  # noqa: BLE001
+        log.warning("uyandırma kanalı koptu; yeniden açılacak")
+        try:
+            listen.close()
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+    if _woken:
+        reasons = set(_woken)
+        _woken.clear()
+        if "ssh_trust" in reasons:
+            session_probe.soon()
+    return listen
+
+
 def main() -> None:
     log.info(
         "worker başladı (hızlı %d görev %d sn, diğer %d görev %d sn aralık)",
@@ -72,6 +116,7 @@ def main() -> None:
     except Exception:  # noqa: BLE001
         log.exception("Windows OpenSSH paketi denetlenemedi")
     next_tick = 0.0
+    listen = _listen()
     while True:
         now = time.monotonic()
         try:
@@ -82,7 +127,7 @@ def main() -> None:
                     next_tick = now + config.TICK_SECONDS
         except Exception:
             log.exception("veritabanına bağlanılamadı")
-        time.sleep(config.STATUS_TICK_SECONDS)
+        listen = _wait(listen, config.STATUS_TICK_SECONDS)
 
 
 if __name__ == "__main__":

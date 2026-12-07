@@ -347,7 +347,8 @@ qx.Class.define("ankamon.ui.Shell", {
       // sağlanır; 'logins' yetkili kullanıcı sayfayı yalnız Oturumlar sekmesiyle görür (bkz. page.Users).
       // Sekmeleri ağaçta alt seçenek DEĞİL (kullanıcı isteği 2026-12-03): yalnız sayfanın sekme çubuğunda; menüden her
       // açılışta Hesaplar (defaultTab — sekme yoksa, ör. yalnız 'logins' yetkilide, sayfanın ilk sekmesi kalır).
-      { id: "users", label: "Kullanıcılar", features: ["logins"], parent: "system", noIcon: true, create: u => new ankamon.page.Users(u),
+      // users.create (kullanıcı isteği 2026-12-07): kullanıcı ekleyebilir yetkisi olan da görür (yalnız Hesaplar ▸ Ekle).
+      { id: "users", label: "Kullanıcılar", features: ["logins", "users.create"], parent: "system", noIcon: true, create: u => new ankamon.page.Users(u),
         defaultTab: "users" },
       // admin/feature yok: herkese açık (kendi tema tercihini herkes değiştirebilir); sayfa içinde
       // sistem ayarları (SSH/Samba/keşif) yalnız admin'e gösterilir — bkz. page.Settings. Sistem
@@ -355,7 +356,8 @@ qx.Class.define("ankamon.ui.Shell", {
       // Sekmeler yalnız yöneticide (diğer kullanıcı yalnız kendi temasını görür, sekme yok).
       { id: "settings", label: "Ayarlar", parent: "system", noIcon: true, create: u => new ankamon.page.Settings(u),
         // "Ağ" (eski "Ağ arabirimleri" — kullanıcı isteği 2026-11-26; kayıtlı eski sekme anahtarı page.Settings'te eşlenir).
-        tabs: ["Görünüm", "Kuruluş", "Cihaz erişimi", "Ağ", "Ders saatleri"].map(label => ({ key: label, label, admin: true })) }
+        // "SSH güveni" (kullanıcı isteği 2026-12-07): eskiden Cihaz erişimi'nden açılan pencere, artık sekme (ui.devices.SshTrustPanel).
+        tabs: ["Görünüm", "Kuruluş", "Cihaz erişimi", "SSH güveni", "Ağ", "Ders saatleri"].map(label => ({ key: label, label, admin: true })) }
     ],
     LOG_KINDS: [
       { label: "Sistem logları", mode: "system" },
@@ -1073,7 +1075,11 @@ qx.Class.define("ankamon.ui.Shell", {
       if (metrics && (group.sensors || 0) > 0) {
         subs.push(leaf(diag, metrics.key, metrics.label));
       }
-      const node = subs.length ? new qx.ui.tree.TreeFolder(group.name) : new qx.ui.tree.TreeFile(group.name);
+      // Grup adının sağında üye sayısı (kullanıcı isteği 2026-12-07: «Akıllı Tahtalar (63)»); sayı değişince düğüm yeniden kurulur
+      // (__groupSig üye sayısını içerir). Üstteki yol gösterimi (ShellNavPath) sayısız adı kullanır.
+      const label = `${group.name} (${group.members.length})`;
+      const node = subs.length ? new qx.ui.tree.TreeFolder(label) : new qx.ui.tree.TreeFile(label);
+      node.setUserData("ankamon.navText", group.name);
       this.__hideThemeIcon(node);
       node.setUserData("page", devicesPage);
       node.setUserData("assetGroup", group.id);
