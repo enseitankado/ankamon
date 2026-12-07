@@ -353,22 +353,32 @@ function Install-WindowsOpenSsh {
   Log ("Windows Update kurulumu {0:N0} sn" -f $sw.Elapsed.TotalSeconds)
 }
 
-# Yerel yonetici hesabi: Get-LocalUser/New-LocalUser (PowerShell 5.1), yoksa ADSI (Windows 8 / 8.1 / Server 2012 / 2012 R2:
-# PowerShell 3/4'te yerel hesap komutlari yok). Hesap varsa dokunulmaz (parolasi degismez).
+# Yerel yonetici hesabi: Get-LocalUser/New-LocalUser (PowerShell 5.1), yoksa ADSI (Windows 8 / 8.1 / Server 2012 / 2012 R2
+# ve PowerShell 5.0'li Windows 10 1507/1511: yerel hesap komutlari yok). Hesap varsa dokunulmaz (parolasi degismez).
+# [ADSI]::Exists hesap yokken $false DONMEZ, 0x800708AD (NERR_UserNotFound, "Kullanici adi bulunamadi") firlatir: o hata
+# "hesap yok" demektir, digerleri yukari iletilir (kullanici bildirimi 2026-12-07, LGOGRETMEN - Windows 10 1511 / PS 5.0;
+# Konferans Salonu'nda da ayni).
 function New-AnkamonLocalUser($Name) {
   if (Get-Command Get-LocalUser -ErrorAction SilentlyContinue) {
     if (Get-LocalUser -Name $Name -ErrorAction SilentlyContinue) { return }
-  } elseif ([ADSI]::Exists("WinNT://$env:COMPUTERNAME/$Name,user")) { return }
+  } else {
+    try { if ([ADSI]::Exists("WinNT://$env:COMPUTERNAME/$Name,user")) { return } }
+    catch { if ($_.Exception.InnerException.ErrorCode -ne -2147022675) { throw } }
+  }
   $b = New-Object byte[] 24
   [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
   $plain = [Convert]::ToBase64String($b) + 'aA1!'
   if (Get-Command New-LocalUser -ErrorAction SilentlyContinue) {
     New-LocalUser -Name $Name -Password (ConvertTo-SecureString $plain -AsPlainText -Force) -PasswordNeverExpires -Description 'Ankamon yonetim hesabi' | Out-Null
   } else {
+    # Once hesap olusur (Windows varsayilan bayraklari UF_SCRIPT | UF_NORMAL_ACCOUNT ile), sonra "parola suresi dolmaz"
+    # bayragi mevcut bayraklara EKLENIR: UserFlags'i ilk kayitta dogrudan 0x10000 yapmak varsayilanlari silip SetInfo'yu
+    # "parametre yanlis" ile dusurebilir.
     $u = ([ADSI]"WinNT://$env:COMPUTERNAME").Create('User', $Name)
     $u.SetPassword($plain)
     $u.Put('Description', 'Ankamon yonetim hesabi')
-    $u.Put('UserFlags', 0x10000)   # ADS_UF_DONT_EXPIRE_PASSWD
+    $u.SetInfo()
+    $u.Put('UserFlags', ([int]$u.Get('UserFlags') -bor 0x10000))   # ADS_UF_DONT_EXPIRE_PASSWD
     $u.SetInfo()
   }
 }
