@@ -1821,189 +1821,35 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         });
       }
       const famText = a => (a.platforms || ["linux"]).map(f => P.label(f)).join(", ");
-      // Komut satırının metni: sabitse başında ★ (sabitleme değişince yeniden yazılır — bkz. pinBtn). Kategori satırda yazmaz (üstündeki
-      // klasör); sağda işletim sistemi adı yerine harfi (kullanıcı isteği 2026-12-04: L/W/M, anlamı satırın ipucunda — P.lettersHint).
-      const itemText = (title, model) => Catalog.itemText(user, title, model);
-      // Arama (kullanıcı isteği 2026-12-04): kategori, ad ve açıklamada Türkçe büyük/küçük harf duyarsız geçer.
-      const fold = s => String(s || "").toLocaleLowerCase("tr");
-      // Hazır komutlar AÇILIR LİSTE (kullanıcı isteği 2026-12-07; önce pencerede sürekli açık, renkli ağaç): düğmeye basınca açılan
-      // katmanda arama kutusu + kategori ağacı (klasör = kategori, altında komutları — ağaç yapısı korunur, renk yok). Seçilen komut
-      // düğmenin üstünde yazar; ağaçta yalnız gezinmek (ok tuşları) seçmez — tıklama ya da Enter seçer.
-      const tree = new qx.ui.tree.Tree().set({ hideRoot: true, rootOpenClose: true, selectionMode: "single", openMode: "tap",
-        minHeight: 160, height: 340 });
-      const root = new qx.ui.tree.TreeFolder("");
-      root.setOpen(true);
-      tree.setRoot(root);
-      const noIcon = item => item.getChildControl("icon").exclude(); // ui.Shell gibi: tema klasör/dosya resmi yok
-      const folders = new Map();
-      const leaves = [];
-      let chosen = null; // seçilmiş (Çalıştır'ın uygulayacağı) hazır komutun yaprağı
-      let commit = () => {}; // aşağıda tanımlanır (açılır katman kurulduktan sonra)
-      // Hedeflerin hiçbirinin desteklemediği komut listede görünmez (kullanıcı isteği 2026-12-01; 2026-12-04 yinelendi) —
-      // süzme ve sıra ReadyCommandCatalog.groups'ta (web terminal menüsüyle aynı).
-      catalog.groups.forEach(({ category, items }) => {
-        const folder = new qx.ui.tree.TreeFolder("");
-        noIcon(folder);
-        folder.getChildControl("label").set({ rich: true });
-        folders.set(category, folder);
-        root.add(folder);
-        items.forEach(({ title, model }) => {
-          const leaf = new qx.ui.tree.TreeFile(itemText(title, model)).set({ toolTipText: P.lettersHint(Catalog.platforms(model)) });
-          noIcon(leaf);
-          leaf.setUserData("ankamon.model", model);
-          leaf.setUserData("ankamon.category", category);
-          leaf.setUserData("ankamon.itemText", () => itemText(title, model));
-          leaf.setUserData("ankamon.search", fold([category, title, Catalog.description(model)].join(" ")));
-          leaf.addListener("tap", () => commit(leaf));
-          folder.add(leaf);
-          leaves.push(leaf);
-        });
-      });
-      if (!leaves.length && !shells.length) {
+      // Hazır komutlar AÇILIR LİSTE (kullanıcı isteği 2026-12-07; önce pencerede sürekli açık, renkli ağaç): arama + kategori ağacı
+      // ortak bileşende (ui.devices.ReadyCommandPicker — görev yöneticisinin Yeni görev çalıştır penceresi de kullanır). Hedeflerin
+      // hiçbirinin desteklemediği komut listede görünmez (kullanıcı isteği 2026-12-01; 2026-12-04 yinelendi) — süzme ve sıra
+      // ReadyCommandCatalog.groups'ta (web terminal menüsüyle aynı).
+      const picker = new ankamon.ui.devices.ReadyCommandPicker(catalog.groups, user,
+        shells.length ? "— Hazır komut seçin (seçilmezse yukarıya yazılan komut çalışır) —" : "— Hazır komut seçin —");
+      const listed = picker.getCount() > 0;
+      if (!listed && !shells.length) {
+        picker.destroy();
         ankamon.ui.Dialog.alert(`Seçili cihazlarda (${qx.bom.String.escape(P.summary(devices))}) çalıştırabileceğiniz komut yok.`);
         win.close();
         return;
       }
-      // Kategori klasörünün adında komut sayısı; tek kategori varsa açık başlar, yoksa kapalı (kategoriler bir bakışta görünsün).
-      folders.forEach((folder, category) => {
-        folder.setLabel(`<b>${qx.bom.String.escape(category)}</b> <span style="opacity:.75">(${folder.getChildren().length})</span>`);
-        folder.setOpen(folders.size === 1);
-      });
-      const current = () => (chosen && chosen.getUserData("ankamon.model")) || null;
+      win.addListener("close", () => picker.destroy()); // açılır katmanı köke eklidir
+      const current = () => picker.getChoice();
 
       // Seçili hazır komutu Komut menüsüne (sağ menü Komut çalıştır ▸ ve araç çubuğu Komut düğmesi) sabitle / kaldır.
       const pinBtn = new qx.ui.form.Button("").set({ padding: [2, 8] });
       const clearBtn = new qx.ui.form.Button("Seçimi kaldır").set({ padding: [2, 8], visibility: shells.length ? "visible" : "excluded",
         toolTipText: "Hazır komut seçimini kaldırır; yukarıdaki komut kutusu yeniden yazılabilir olur." });
-      clearBtn.addListener("execute", () => commit(null));
-      // Aranabilir liste (kullanıcı isteği 2026-12-04): yazdıkça eşleşmeyen komutlar ve boş kalan kategoriler gizlenir, eşleşenlerin
-      // kategorileri açılır; Enter ilk eşleşeni seçer, ↓ ağaca geçer, Esc önce aramayı temizler sonra listeyi kapatır.
-      const total = leaves.length;
-      const search = new qx.ui.form.TextField().set({ placeholder: "Hazır komut ara (ad, kategori, açıklama)…", liveUpdate: true,
-        toolTipText: "Yazdıkça liste süzülür. Enter ilk eşleşen komutu seçer, ↓ listeye geçer, Esc aramayı temizler / listeyi kapatır." });
-      const found = new qx.ui.basic.Label(`${total} komut`).set({ textColor: "app-muted", minWidth: 70, textAlign: "right" });
-      // Açılır liste: düğme seçili komutu gösterir; açılan katman (qx Popup) arama + kategori ağacını taşır, dışına tıklayınca kapanır.
-      const picker = new qx.ui.form.Button("").set({ center: false, allowGrowX: true, padding: [3, 8],
-        toolTipText: "Hazır komut listesini açar: kategorilere ayrılmış ve aranabilir. Bir komuta tıklayın ya da Enter'a basın." });
-      const pickerText = () => (chosen ? `${chosen.getUserData("ankamon.category")} ▸ ${chosen.getUserData("ankamon.itemText")()}`
-        : shells.length ? "— Hazır komut seçin (seçilmezse yukarıya yazılan komut çalışır) —" : "— Hazır komut seçin —") + "   ▾";
-      const popup = new qx.ui.popup.Popup(new qx.ui.layout.VBox(4)).set({ padding: 6, autoHide: true });
-      const popupHead = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
-      popupHead.add(search, { flex: 1 });
-      popupHead.add(found);
-      popup.add(popupHead);
-      popup.add(tree, { flex: 1 });
-      let hiddenAt = 0; // katman düğmeye tıklanınca autoHide ile kapanır; aynı tıklama onu yeniden açmasın
-      popup.addListener("disappear", () => { hiddenAt = Date.now(); });
-      const openPopup = () => {
-        const bounds = picker.getBounds();
-        popup.setWidth(Math.max(bounds ? bounds.width : 0, 460));
-        if (chosen && chosen.getVisibility() === "visible") {
-          chosen.getParent().setOpen(true);
-          tree.setSelection([chosen]);
-        }
-        popup.placeToWidget(picker, true);
-        popup.show();
-        qx.event.Timer.once(() => {
-          search.focus();
-          const sel = tree.getSelection()[0];
-          if (sel) {
-            tree.scrollChildIntoView(sel);
-          }
-        }, this, 30);
-      };
-      picker.addListener("execute", () => {
-        if (popup.isVisible()) {
-          popup.hide();
-        } else if (Date.now() - hiddenAt > 250) {
-          openPopup();
-        }
-      });
-      // Seçim: yaprak tıklanınca ya da Enter'da komut seçilir, katman kapanır; klasör tıklanınca yalnız açılıp kapanır.
-      commit = leaf => {
-        chosen = leaf || null;
-        if (leaf) {
-          tree.setSelection([leaf]);
-        } else {
-          tree.resetSelection();
-        }
-        popup.hide();
-        picker.setLabel(pickerText());
-        showSel();
-      };
-      tree.addListener("keypress", e => {
-        const key = e.getKeyIdentifier();
-        const sel = tree.getSelection()[0];
-        if (key === "Enter" && sel) {
-          e.stop();
-          if (sel.getUserData("ankamon.model")) {
-            commit(sel);
-          } else {
-            sel.setOpen(!sel.isOpen());
-          }
-        } else if (key === "Escape") {
-          e.stop(); // pencere ESC ile kapanmasın (ui.WindowEscClose): önce liste kapanır
-          popup.hide();
-          picker.focus();
-        }
-      });
-      win.addListener("close", () => popup.destroy());
+      clearBtn.addListener("execute", () => picker.clear());
       const listHead = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" })).set({ marginTop: shells.length ? 8 : 0 });
       listHead.add(new qx.ui.basic.Label("<b>Hazır komutlar</b>").set({ rich: true }));
       listHead.add(picker, { flex: 1 });
       listHead.add(pinBtn);
       listHead.add(clearBtn);
-      if (leaves.length) {
+      if (listed) {
         win.add(listHead);
       }
-      const visibleLeaves = () => leaves.filter(l => l.getVisibility() === "visible");
-      const applySearch = () => {
-        const words = fold(search.getValue()).split(/\s+/).filter(Boolean);
-        leaves.forEach(l => l.setVisibility(words.every(w => (l.getUserData("ankamon.search") || "").includes(w)) ? "visible" : "excluded"));
-        folders.forEach(folder => {
-          const any = folder.getChildren().some(l => l.getVisibility() === "visible");
-          folder.setVisibility(any ? "visible" : "excluded");
-          if (words.length && any) {
-            folder.setOpen(true);
-          }
-        });
-        const shown = visibleLeaves().length;
-        found.set({ value: words.length ? `${shown} / ${total} komut` : `${total} komut`,
-          textColor: words.length && !shown ? "app-warn" : "app-muted" });
-        const sel = tree.getSelection()[0];
-        if (sel && sel.getVisibility() !== "visible") {
-          tree.resetSelection(); // yalnız katmandaki vurgu; seçilmiş komut (chosen) aramayla değişmez
-        }
-      };
-      search.addListener("changeValue", applySearch);
-      // keypress: pencereyi kapatan ESC dinleyicisi de keypress'tedir (ui.WindowEscClose); burada durdurulursa ona ulaşmaz.
-      search.addListener("keypress", e => {
-        const key = e.getKeyIdentifier();
-        const highlighted = tree.getSelection()[0];
-        const first = (highlighted && highlighted.getVisibility() === "visible" && highlighted.getUserData("ankamon.model") && highlighted) ||
-          visibleLeaves()[0];
-        if (key === "Enter") {
-          e.stop();
-          if (first) {
-            commit(first);
-          }
-        } else if (key === "Down") {
-          e.stop();
-          if (first) {
-            first.getParent().setOpen(true);
-            tree.setSelection([first]);
-          }
-          tree.focus();
-        } else if (key === "Escape") {
-          e.stop(); // pencere ESC ile kapanmasın (ui.WindowEscClose): önce arama temizlenir, sonra liste kapanır
-          if (search.getValue()) {
-            search.setValue("");
-          } else {
-            popup.hide();
-            picker.focus();
-          }
-        }
-      });
       const syncPin = () => {
         const model = current();
         const pinned = !!model && Pins.isPinned(user, pinEntry(model).key);
@@ -2015,12 +1861,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         });
       };
       pinBtn.addListener("execute", () => {
-        if (!chosen || !current()) {
+        if (!current()) {
           return;
         }
         Pins.toggle(user, pinEntry(current()));
-        chosen.setLabel(chosen.getUserData("ankamon.itemText")());
-        picker.setLabel(pickerText());
+        picker.refresh();
         syncPin();
       });
       const desc = new qx.ui.basic.Label("").set({ rich: true, wrap: true, textColor: "app-muted" });
@@ -2039,8 +1884,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         Object.values(commandArea).forEach(area => area.set({ enabled: !action,
           toolTipText: action ? "Listeden bir hazır komut seçili — serbest komut yazmak için «Seçimi kaldır»." : null }));
         if (!action) {
-          desc.setValue(shells.length && leaves.length ? "Yukarıya bir komut yazın ya da Hazır komutlar listesini açıp bir hazır komut seçin."
-            : leaves.length ? "Hazır komutlar listesini açıp bir hazır komut seçin." : "");
+          desc.setValue(shells.length && listed ? "Yukarıya bir komut yazın ya da Hazır komutlar listesini açıp bir hazır komut seçin."
+            : listed ? "Hazır komutlar listesini açıp bir hazır komut seçin." : "");
           return;
         }
         if (action.extEntry) {
@@ -2069,13 +1914,10 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           }
         }
       };
-      const pre = preselect && leaves.find(l => l.getUserData("ankamon.model").id === preselect);
-      if (pre) {
-        pre.getParent().setOpen(true);
-        chosen = pre;
-        tree.setSelection([pre]);
+      if (preselect) {
+        picker.choose(preselect); // işlem listede yoksa (yetki) seçimsiz açılır
       }
-      picker.setLabel(pickerText());
+      picker.addListener("changeChoice", showSel);
       showSel();
 
       // Vazgeç düğmesi yok: pencerenin kendi kapatma (×) düğmesi yeterli (kullanıcı isteği).

@@ -37,7 +37,8 @@ qx.Class.define("ankamon.ui.taskmgr.TaskDialogs", {
     /**
      * Yeni görev çalıştır. Çok cihazda hangi cihazda çalışacağı seçilir: varsayılan, Bilgisayar süzgecinde tek
      * cihaz seçiliyse o (ya da süzgeçte tek bağlı cihaz varsa o); değilse seçim istenir. "Süzgeçteki bütün bağlı
-     * cihazlar" da seçilebilir (her birine ayrı "run" komutu; başlatılamayanlar sonra listelenir).
+     * cihazlar" da seçilebilir (her birine ayrı "run" komutu; başlatılamayanlar sonra listelenir). Program kutusunun
+     * altında Komut çalıştır'daki hazır komut açılır listesi (kullanıcı isteği 2026-12-07) — seçilirse o çalışır.
      * @param win {ankamon.ui.taskmgr.Window}
      */
     runTask(win) {
@@ -96,12 +97,66 @@ qx.Class.define("ankamon.ui.taskmgr.TaskDialogs", {
       dlg.add(row);
       const admin = new qx.ui.form.CheckBox("Bu görevi yönetici (root) ayrıcalıklarıyla oluştur");
       dlg.add(admin);
+      // Hazır komutlar (kullanıcı isteği 2026-12-07): Komut çalıştır penceresindeki açılır liste (aynı bileşen ve katalog —
+      // ui.devices.ReadyCommandPicker / ReadyCommandCatalog); serbest program kutusu da kalır. Seçilen hazır komut Komut çalıştır'daki
+      // yoldan çalışır (parametre/onay penceresi, çıktı görev penceresinde; eklenti komutu kendi penceresini açar).
+      const readyRow = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" })).set({ marginTop: 6, visibility: "excluded" });
+      readyRow.add(new qx.ui.basic.Label("Hazır komut:"));
+      const readyNote = new qx.ui.basic.Label("").set({ rich: true, wrap: true, textColor: "app-muted", visibility: "excluded" });
+      dlg.add(readyRow);
+      dlg.add(readyNote);
+      let ready = null;
+      const user = win.getUser();
+      const syncReady = () => {
+        const model = ready && ready.getChoice();
+        field.set({ enabled: !model, toolTipText: model ? "Hazır komut seçili — program yazmak için «Seçimi kaldır»." : null });
+        admin.setEnabled(!model);
+        if (!model) {
+          readyNote.exclude();
+          return;
+        }
+        const C = ankamon.ui.devices.ReadyCommandCatalog;
+        const how = model.extEntry ? (model.extEntry.runNote || "Tamam, komutun kendi penceresini açar (ayarlar ve onay orada).")
+          : model.ui ? "Tamam, işlemin penceresini açar (tek cihazda)."
+            : "Tamam, Komut çalıştır'daki gibi çalıştırır: gerekirse parametre/onay sorulur, çıktı görev penceresinde görünür.";
+        readyNote.setValue(F.esc(C.description(model)) + `<br><b>${F.esc(how)}</b>`);
+        readyNote.show();
+      };
+      let closed = false;
+      dlg.addListener("close", () => {
+        closed = true;
+        if (ready) {
+          ready.destroy(); // açılır katmanı köke eklidir
+        }
+      });
+      ankamon.ui.devices.ReadyCommandCatalog.load(win.getLinks().map(l => l.getDevice()), user).then(catalog => {
+        if (closed) {
+          return;
+        }
+        ready = new ankamon.ui.devices.ReadyCommandPicker(catalog.groups, user, "— Seçilmezse yukarıya yazılan program açılır —");
+        if (!ready.getCount()) {
+          ready.destroy();
+          ready = null;
+          return;
+        }
+        const clear = new qx.ui.form.Button("Seçimi kaldır").set({ padding: [2, 8], enabled: false,
+          toolTipText: "Hazır komut seçimini kaldırır; program kutusu yeniden yazılabilir olur." });
+        clear.addListener("execute", () => ready.clear());
+        ready.addListener("changeChoice", e => {
+          clear.setEnabled(!!e.getData());
+          syncReady();
+        });
+        readyRow.add(ready, { flex: 1 });
+        readyRow.add(clear);
+        readyRow.show();
+      }).catch(() => {}); // liste alınamazsa yalnız program kutusu kalır
       const ok = new qx.ui.form.Button("Tamam");
       const cancel = new qx.ui.form.Button("İptal");
       cancel.addListener("execute", () => dlg.close());
       const go = async () => {
+        const model = ready && ready.getChoice();
         const cmd = (field.getValue() || "").trim();
-        if (!cmd) {
+        if (!cmd && !model) {
           return;
         }
         if (!target) {
@@ -109,6 +164,16 @@ qx.Class.define("ankamon.ui.taskmgr.TaskDialogs", {
           return;
         }
         const links = target === ALL ? targets.filter(l => l.isOpen()) : [win.getLink(target)].filter(Boolean);
+        if (model) {
+          const devices = links.map(l => l.getDevice());
+          dlg.close();
+          if (model.extEntry) {
+            model.extEntry.run(devices, user);
+          } else {
+            ankamon.ui.DeviceOps.runReadyAction(model, devices, user);
+          }
+          return;
+        }
         const results = await Promise.allSettled(links.map(l => l.send("run", { cmd, admin: admin.getValue() })));
         const failed = results.map((r, i) => (r.status === "rejected" ? `${links[i].getDisplay()}: ${r.reason.message}` : null)).filter(Boolean);
         if (!failed.length) {
