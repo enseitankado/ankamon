@@ -404,19 +404,49 @@ function Install-AnkamonWolKeeper {
           "# \Ankamon\Ankamon WoL hazir tutma (SYSTEM; acilista, her gun, kapanis baslarken).`r`n" + ${function:Enable-AnkamonWol}.ToString()
   [IO.File]::WriteAllText($file, $body, (New-Object Text.UTF8Encoding $true))
   Set-AnkamonPrivateAcl $file
-  $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$file`""
-  $trg = @((New-ScheduledTaskTrigger -AtStartup), (New-ScheduledTaskTrigger -Daily -At '12:00'))
-  try {
-    # Kapanis/yeniden baslatma basladi (System gunlugu, User32 1074): en son ayar kapanmadan once de yazilsin (en iyi caba).
-    $ev = New-CimInstance -CimClass (Get-CimClass -Namespace 'ROOT\Microsoft\Windows\TaskScheduler' -ClassName MSFT_TaskEventTrigger) -ClientOnly
-    $ev.Enabled = $true
-    $ev.Subscription = '<QueryList><Query Id="0" Path="System"><Select Path="System">*[System[Provider[@Name=''User32''] and EventID=1074]]</Select></Query></QueryList>'
-    $trg += $ev
-  } catch { Log "WoL hazir tutma: kapanis tetikleyicisi eklenemedi: $($_.Exception.Message)" }
-  $pr = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
-  $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
-  Register-ScheduledTask -TaskPath '\Ankamon\' -TaskName 'Ankamon WoL hazir tutma' -Action $act -Trigger $trg -Principal $pr -Settings $set `
-    -Description "Ankamon: ag kartinin uzaktan acma (Wake-on-LAN) ayarlarini acilista, her gun ve kapanirken yeniden uygular." -Force | Out-Null
+  # Son tetikleyici: kapanis/yeniden baslatma basladi (System gunlugu, User32 1074); en son ayar kapanmadan once de yazilsin.
+  Register-AnkamonSystemTask 'Ankamon WoL hazir tutma' $file `
+    "Ankamon: ag kartinin uzaktan acma (Wake-on-LAN) ayarlarini acilista, her gun ve kapanirken yeniden uygular." `
+    @('boot', 'daily 12:00', 'event <QueryList><Query Id="0" Path="System"><Select Path="System">*[System[Provider[@Name=''User32''] and EventID=1074]]</Select></Query></QueryList>')
+}
+
+# Hazir tutma gorevlerini (SYSTEM, en yuksek yetki, \Ankamon\ klasoru) Gorev Zamanlayici'nin COM arabirimiyle kaydeder;
+# ayni adli gorev varsa yenilenir. ScheduledTasks komutlari (New-ScheduledTaskTrigger...) kullanilmaz: Windows 10 1511'in
+# (LGOGRETMEN, 2026-12-07) WMI saglayicisinda tetikleyici yontemleri yok ("NewTriggerByStartup yontemi bulunamadi");
+# COM arabirimi her surumde ayni calisir. $Triggers: 'boot' (acilista), 'daily SS:dd' (her gun), 'hourly' (saatte bir,
+# suresiz), 'event <XML sorgu>' (olay gunlugu kaydi).
+function Register-AnkamonSystemTask([string]$Name, [string]$File, [string]$Description, [string[]]$Triggers) {
+  $svc = New-Object -ComObject Schedule.Service
+  $svc.Connect()
+  $d = $svc.NewTask(0)
+  $d.RegistrationInfo.Author = 'Ankamon'
+  $d.RegistrationInfo.Description = $Description
+  $d.Principal.UserId = 'S-1-5-18'
+  $d.Principal.LogonType = 5                      # TASK_LOGON_SERVICE_ACCOUNT
+  $d.Principal.RunLevel = 1                       # TASK_RUNLEVEL_HIGHEST
+  $d.Settings.DisallowStartIfOnBatteries = $false
+  $d.Settings.StopIfGoingOnBatteries = $false
+  $d.Settings.StartWhenAvailable = $true
+  $d.Settings.ExecutionTimeLimit = 'PT5M'
+  $now = Get-Date
+  foreach ($t in $Triggers) {
+    $kind, $arg = $t -split ' ', 2
+    switch ($kind) {
+      'boot'   { $null = $d.Triggers.Create(8) }  # TASK_TRIGGER_BOOT
+      'daily'  { $x = $d.Triggers.Create(2); $x.DaysInterval = 1; $x.StartBoundary = $now.Date.Add([TimeSpan]::Parse($arg)).ToString('s') }
+      'hourly' { $x = $d.Triggers.Create(1); $x.StartBoundary = $now.ToString('s'); $x.Repetition.Interval = 'PT1H' }
+      'event'  { $x = $d.Triggers.Create(0); $x.Subscription = $arg }
+      default  { throw "Register-AnkamonSystemTask: bilinmeyen tetikleyici '$t'" }
+    }
+  }
+  $a = $d.Actions.Create(0)                       # TASK_ACTION_EXEC
+  $a.Path = 'powershell.exe'
+  $a.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$File`""
+  $null = (Get-AnkamonTaskFolder $svc).RegisterTaskDefinition($Name, $d, 6, $null, $null, 5)   # TASK_CREATE_OR_UPDATE
+}
+
+function Get-AnkamonTaskFolder($svc) {
+  try { $svc.GetFolder('\Ankamon') } catch { $svc.GetFolder('\').CreateFolder('Ankamon') }
 }
 
 # 22/tcp (OpenSSH) gelen baglanti kurali: yoksa olusturulur; kapali, engelleyici ya da yalniz bazi profillerdeyse tum
@@ -446,13 +476,9 @@ function Install-AnkamonSshKeeper {
           "if (`$fw -and `$fw.Status -eq 'Running') {" + ${function:Set-AnkamonSshFirewall}.ToString() + "}`r`n"
   [IO.File]::WriteAllText($file, $body, (New-Object Text.UTF8Encoding $true))
   Set-AnkamonPrivateAcl $file
-  $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$file`""
-  $trg = @((New-ScheduledTaskTrigger -AtStartup),
-           (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 1) -RepetitionDuration (New-TimeSpan -Days 3650)))
-  $pr = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
-  $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
-  Register-ScheduledTask -TaskPath '\Ankamon\' -TaskName 'Ankamon SSH izni hazir tutma' -Action $act -Trigger $trg -Principal $pr -Settings $set `
-    -Description "Ankamon: guvenlik duvari acikken uzaktan yonetim (OpenSSH, 22/tcp) gelen baglanti iznini acilista ve saatte bir yerinde tutar." -Force | Out-Null
+  Register-AnkamonSystemTask 'Ankamon SSH izni hazir tutma' $file `
+    "Ankamon: guvenlik duvari acikken uzaktan yonetim (OpenSSH, 22/tcp) gelen baglanti iznini acilista ve saatte bir yerinde tutar." `
+    @('boot', 'hourly')
 }
 
 try {
