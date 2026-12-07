@@ -419,6 +419,42 @@ function Install-AnkamonWolKeeper {
     -Description "Ankamon: ag kartinin uzaktan acma (Wake-on-LAN) ayarlarini acilista, her gun ve kapanirken yeniden uygular." -Force | Out-Null
 }
 
+# 22/tcp (OpenSSH) gelen baglanti kurali: yoksa olusturulur; kapali, engelleyici ya da yalniz bazi profillerdeyse tum
+# profillere (Public dahil) acilir. Katilimin 4. adimi ve SSH izni hazir tutma gorevi (Install-AnkamonSshKeeper) bunu kullanir.
+function Set-AnkamonSshFirewall {
+  $r = Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue
+  if (-not $r) {
+    New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -Profile Any | Out-Null
+  } elseif ("$($r.Enabled)" -ne 'True' -or "$($r.Action)" -ne 'Allow' -or "$($r.Profile)" -ne 'Any') {
+    Set-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -Enabled True -Profile Any -Action Allow -Direction Inbound -Protocol TCP -LocalPort 22
+  }
+}
+
+# 22/tcp iznini HAZIR TUTMA (kullanici istegi 2026-12-07, LGOGRETMEN): katilimda Windows Guvenlik Duvari hizmeti kapaliysa
+# kural olusturulamaz (4. adim). Guvenlik duvari sonradan acilirsa (Windows Update, grup ilkesi, kullanici) gelen 22
+# dusurulur ve Ankamon baglanamaz; grup ilkesi kurali sonradan kapatabilir de. Bu gorev (SYSTEM; acilista ve saatte bir)
+# guvenlik duvari calisiyorsa kurali yerinde tutar, kapaliyken hicbir sey yapmaz. Katilim basarili olunca her bilgisayara
+# kurulur; yeniden calistirmada gorev ve dosya yenilenir.
+function Install-AnkamonSshKeeper {
+  $dir = Join-Path $env:ProgramData 'Ankamon'
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  $file = Join-Path $dir 'ssh-izni-hazir-tut.ps1'
+  $body = "# Ankamon: guvenlik duvari acikken uzaktan yonetim (OpenSSH, 22/tcp) gelen baglanti iznini yerinde tutar. Katilim`r`n" +
+          "# betigi yazdi; calistiran zamanlanmis gorev: \Ankamon\Ankamon SSH izni hazir tutma (SYSTEM; acilista ve saatte bir).`r`n" +
+          "`$ErrorActionPreference = 'Continue'`r`n" +
+          "`$fw = Get-Service -Name MpsSvc -ErrorAction SilentlyContinue`r`n" +
+          "if (`$fw -and `$fw.Status -eq 'Running') {" + ${function:Set-AnkamonSshFirewall}.ToString() + "}`r`n"
+  [IO.File]::WriteAllText($file, $body, (New-Object Text.UTF8Encoding $true))
+  Set-AnkamonPrivateAcl $file
+  $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$file`""
+  $trg = @((New-ScheduledTaskTrigger -AtStartup),
+           (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 1) -RepetitionDuration (New-TimeSpan -Days 3650)))
+  $pr = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+  $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+  Register-ScheduledTask -TaskPath '\Ankamon\' -TaskName 'Ankamon SSH izni hazir tutma' -Action $act -Trigger $trg -Principal $pr -Settings $set `
+    -Description "Ankamon: guvenlik duvari acikken uzaktan yonetim (OpenSSH, 22/tcp) gelen baglanti iznini acilista ve saatte bir yerinde tutar." -Force | Out-Null
+}
+
 try {
   # Ilk is (kullanici istegi 2026-12-03): bilgisayar ileride Ankamon'dan acilabilsin — kapaliyken, uykuda ya da hazirda
   # beklemedeyken. Kablolu kart yoksa (yalniz Wi-Fi) uyari verilir, katilim surer.
@@ -504,18 +540,17 @@ try {
   # Windows Guvenlik Duvari hizmeti (MpsSvc) calismiyorsa NetSecurity komutlari ona ulasamaz: 1753 "Son nokta
   # eslestiricisinden kullanilabilecek baska hicbir son nokta yok" (kullanici bildirimi 2026-12-07, LGOGRETMEN - Windows 10
   # 1511). Hizmet kapaliyken Windows gelen baglantiyi suzmez: kural gerekmez, katilim surer. Hizmet calisiyorsa hata
-  # gercektir ve yukari iletilir.
+  # gercektir ve yukari iletilir. Guvenlik duvari sonradan acilirsa izni katilim sonunda kurulan gorev ekler
+  # (Install-AnkamonSshKeeper).
   Step "Ag izinleri ayarlaniyor"
+  $script:FwSkipped = $false
   try {
-    if (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue) {
-      Set-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -Enabled True -Profile Any -Action Allow -Direction Inbound -Protocol TCP -LocalPort 22
-    } else {
-      New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 -Profile Any | Out-Null
-    }
+    Set-AnkamonSshFirewall
     Ok "tamam"
   } catch {
     $fw = Get-Service -Name MpsSvc -ErrorAction SilentlyContinue
     if ($fw -and $fw.Status -eq 'Running') { throw }
+    $script:FwSkipped = $true
     Log ("Guvenlik duvari: {0} (MpsSvc: {1})" -f $_.Exception.Message, $(if ($fw) { "$($fw.Status), $($fw.StartType)" } else { 'yok' }))
     Warn "Windows guvenlik duvari kapali, ayar gerekmedi (baska bir guvenlik programi varsa Ankamon'a izin vermesi gerekebilir)"
   }
@@ -559,6 +594,15 @@ try {
     if ($script:WolWired) {
       try { Install-AnkamonWolKeeper; Ok "uzaktan acma her acilista hazir tutulacak" }
       catch { Log "WoL hazir tutma: $($_.Exception.Message)"; Warn "uzaktan acmayi hazir tutma gorevi kurulamadi (onemli degil)" }
+    }
+    # Guvenlik duvarinda 22/tcp iznini hazir tutan gorev (her bilgisayarda). Hatasi katilimi bozmaz; guvenlik duvari
+    # kapaliyken (4. adim atlandi) kullaniciya soylenir, cunku o zaman guvenlik duvari acilinca izni yalniz bu gorev ekler.
+    try {
+      Install-AnkamonSshKeeper
+      if ($script:FwSkipped) { Ok "guvenlik duvari sonradan acilirsa Ankamon'un izni kendiliginden eklenecek" }
+    } catch {
+      Log "SSH izni hazir tutma: $($_.Exception.Message)"
+      if ($script:FwSkipped) { Warn "guvenlik duvari sonradan acilirsa Ankamon baglanamayabilir (izin gorevi kurulamadi)" }
     }
     Write-Progress -Id 1 -Activity $script:Activity -Completed
     Log "Bildirildi: $($res.Lines -join ' | ')"
