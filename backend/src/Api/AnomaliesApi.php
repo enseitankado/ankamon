@@ -75,7 +75,7 @@ final class AnomaliesApi
         ],
         'cpu_temp_high' => [
             'label' => 'İşlemci sıcaklığı yüksek',
-            'description' => 'İşlemci sıcaklığı en az 15 dakikadır cihazın kendi ortalamasının %30 üzerinde (ortalama: son 30 günün saatlik ortalamaları; en az 24 saatlik geçmiş gerekir).',
+            'description' => 'İşlemci sıcaklığı en az 15 dakikadır cihazın grubundaki (Ağ ▸ Varlıklar grupları) diğer cihazların sıcaklık ortalamasının %25 üzerinde. Grup ortalaması: diğer cihazların son 30 gündeki saatlik ölçümleri; grup son 30 günde en az 24 saat açık kalmadıysa ölçüm olan son 30 gün. Cihaz birden çok gruptaysa ölçümü olan en çok cihazı bulunan grup; hiçbir grupta olmayan ya da grubunda ölçümü olan başka cihaz bulunmayan cihaz değerlendirilmez.',
             'level' => 'warn',
             'scan' => true,
             'source' => 'Ölçüm',

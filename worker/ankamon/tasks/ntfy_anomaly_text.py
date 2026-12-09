@@ -44,7 +44,7 @@ EXPLAIN = {
                  "Kullanılmıyorsa kapatın; Ankamon'dan uzaktan kapatılabilir ya da otomatik kapanma ayarı kurulabilir."),
     "ntp_unsynced": ("Cihazın saati NTP sunucusuyla eşitlenmiyor ya da sunucu saatinden sapıyor.",
                      "Cihazda zaman eşitlemesini (timesyncd) ve NTP sunucusuna erişimi denetleyin."),
-    "cpu_temp_high": ("İşlemci sıcaklığı en az 15 dakikadır cihazın kendi ortalamasının %30 üzerinde.",
+    "cpu_temp_high": ("İşlemci sıcaklığı en az 15 dakikadır cihazın grubundaki diğer cihazların ortalamasının %25 üzerinde.",
                       "Havalandırma deliklerini, fanı ve tozu kontrol edin; yük yapan süreci Görev yöneticisinde arayın."),
     "disk_temp_high": ("Disk sıcaklığı en az 15 dakikadır cihazın kendi ortalamasının %30 üzerinde.",
                        "Cihazın havalandırmasını kontrol edin; sürerse diskin SMART değerlerine bakın."),
