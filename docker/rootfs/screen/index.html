@@ -280,6 +280,8 @@ const MESSAGES = {
   4007: "Ekran istemcisi (x11vnc) otomatik kurulamadı — ayrıntı Arka plan işlemleri'nde. Bir süre sonra yeniden denenecek.",
   4029: "Eşzamanlı izleme sınırına ulaşıldı.",
   4030: "Fare/klavye ile müdahale yetkiniz yok (yönetici \"Cihaz ekranını uzaktan yönetme\" yetkisini verebilir).",
+  // İşlev cihazın işletim sisteminde tanımlı değil (köprü SSH açmadan kapatır; neden "unsupported <aile>", bkz. unsupportedText).
+  4031: "Bu cihazın işletim sisteminde ekran izleme henüz desteklenmiyor.",
   4900: "Bağlantı zaman aşımına uğradı. Yeniden deneniyor…"   // istemci tarafı (bkz. Tile.CONNECT_TIMEOUT_MS)
 };
 // x11vnc kurulum aşamaları (actions/vnc-install/run.sh "İlerleme %<yüzde> (<aşama>)" — köprü kapanış nedeninde iletir,
@@ -294,7 +296,17 @@ const INSTALL_STAGES = {
   kurulum: "Kuruluyor…",
   bitti: "Tamamlandı, ekrana bağlanılıyor…"
 };
-const FINAL = new Set([4001, 4003, 4004, 4029, 4030]);   // kendiliğinden yeniden denenmez
+const FINAL = new Set([4001, 4003, 4004, 4029, 4030, 4031]);   // kendiliğinden yeniden denenmez
+
+/**
+ * 4031 (köprü: "unsupported Windows"): işlev cihazın işletim sisteminde tanımlı değil — örn. Windows cihazda x11vnc
+ * betiği cmd.exe'de «… operable program or batch file» diye düşüyordu (kullanıcı bildirimi 2026-12-09). Hata değil,
+ * sınır: kutucuk kırmızıya dönmez, yeniden deneme bağlantısı konmaz.
+ */
+function unsupportedText(reason, tail) {
+  const family = String(reason || "").replace(/^unsupported\s*/, "").replace(/[<>&]/g, "");
+  return family ? `${family} cihazlarda ${tail}.` : MESSAGES[4031];
+}
 
 let spec = { devices: [], q: "view" };
 try {
@@ -1178,6 +1190,10 @@ class Tile {
       return;
     }
     this.quietRetry = false;
+    if (code === 4031) {
+      this.setState("unsupported", unsupportedText(reason, "ekran izleme henüz desteklenmiyor"));
+      return;
+    }
     if (code === 4007) {
       // Son kurulum başarısız: köprü bir süre yeniden kurmaz; seyrek denenir (ağ/depo düzelince kurar).
       const job = /job (\d+)/.exec(reason || "");
@@ -1217,13 +1233,23 @@ class Tile {
       return;
     }
     if (this.perfWs || this.perfTimer) return;
+    // Cihazın işletim sisteminde başarım verisi yok (köprü 4031): sayfa ömrünce yeniden bağlanılmaz.
+    if (this.perfNote) {
+      this.perfIn.innerHTML = `<div class="wait">${this.perfNote}</div>`;
+      return;
+    }
     if (!this.perfIn.firstChild) this.perfIn.innerHTML = '<div class="wait">Başarım verisi bekleniyor…</div>';
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     const ws = this.perfWs = new WebSocket(`${proto}//${location.host}/screen/ws/perf/${this.device.id}`);
     ws.addEventListener("message", e => this.renderPerf(JSON.parse(e.data)));
-    ws.addEventListener("close", () => {
+    ws.addEventListener("close", e => {
       if (this.perfWs !== ws) return;           // bilerek kapatıldı (perfStop)
       this.perfWs = null;
+      if (e.code === 4031) {
+        this.perfNote = unsupportedText(e.reason, "başarım verisi henüz alınamıyor");
+        this.perfIn.innerHTML = `<div class="wait">${this.perfNote}</div>`;
+        return;
+      }
       this.perfTimer = setTimeout(() => { this.perfTimer = null; this.syncPerf(); }, 5000);
     });
   }

@@ -50,6 +50,9 @@ import os
 
 import tornado.websocket
 
+from .. import platforms
+from .remote import CLOSE_UNSUPPORTED
+
 log = logging.getLogger("ankamon.screen.perf")
 
 # Aynı anda açık başarım akışı sınırı (her biri bu makinede bir ssh süreci).
@@ -172,6 +175,11 @@ class PerfSocket(tornado.websocket.WebSocketHandler):
             self.close(4001, "device")
             return
         device, ssh_user, password = found
+        # /proc okuyan döngü Linux'a özgü; Windows'ta 5 sn'de bir boşuna SSH girişi yapıyordu (bkz. __main__ ScreenSocket).
+        why = platforms.unsupported_reason("taskmgr", device.get("os_family"))
+        if why:
+            self.close(CLOSE_UNSUPPORTED, why)
+            return
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
         self.proc = await asyncio.create_subprocess_exec(
             "sshpass", "-e", "ssh", *self._ssh_opts, f"{ssh_user}@{device['ip']}", _REMOTE_LOOP,

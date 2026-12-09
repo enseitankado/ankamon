@@ -102,6 +102,10 @@ _CONTROL_POST = """
       >/dev/null 2>&1 </dev/null &
     """
 
+# İşlev cihazın işletim sisteminde tanımlı değil (platforms.unsupported_reason): ekran ve başarım soketleri SSH açmadan bu
+# kodla kapanır; /screen/ sayfası yeniden denemez.
+CLOSE_UNSUPPORTED = 4031
+
 _PORT = re.compile(r"^PORT=(\d+)\s*$", re.M)
 _DIM = re.compile(r"^DIM=(\d+x\d+)\s*$", re.M)
 

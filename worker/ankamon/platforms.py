@@ -122,6 +122,26 @@ def job_supported(job_type: str, family: str) -> bool:
     return family in (fn.get("impl") or {})
 
 
+def function_supported(function_id: str, family: str | None) -> bool:
+    """Kataloğun ``functions[].id`` işlevi bu ailede tanımlı mı (impl'de adı var mı). Katalogda olmayan işlev yalnız
+    ``unknown_function_families``'de (Linux) çalışır — ön yüz Platforms.supports ile aynı ölçüt. Aile bilinmiyorsa
+    kataloğun ``default_family``'si."""
+    cat = catalog()
+    family = family or cat.get("default_family", "linux")
+    for fn in cat.get("functions", []):
+        if fn.get("id") == function_id:
+            return family in (fn.get("impl") or {})
+    return family in cat.get("unknown_function_families", ["linux"])
+
+
+def unsupported_reason(function_id: str, family: str | None) -> str | None:
+    """İşlev bu ailede tanımlı değilse ekran köprüsünün kapanış nedeni ("unsupported Windows" — /screen/ sayfası aile
+    adını iletiye koyar), tanımlıysa None."""
+    if function_supported(function_id, family):
+        return None
+    return "unsupported " + label(family or catalog().get("default_family", "linux"))
+
+
 def script_name(family: str) -> str | None:
     fam = catalog()["families"].get(family) or {}
     return fam.get("script")

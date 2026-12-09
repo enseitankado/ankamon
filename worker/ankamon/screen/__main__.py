@@ -40,6 +40,7 @@ Kapanış kodları (tarayıcıdaki /screen/ sayfası bunları Türkçe iletiye �
   4006 x11vnc otomatik kuruluyor ("job <id>[ <yüzde> <aşama>]") · 4007 otomatik kurulum yakın zamanda başarısız oldu
   4010 paylaşılan yayın bitti/tazelendi (tarayıcı hemen yeniden bağlanır)
   4029 eşzamanlı izleme sınırı aşıldı (paylaşılan yayın + müdahale bağlantısı sayısı) · 4030 müdahale yetkisi yok
+  4031 işlev cihazın işletim sisteminde tanımlı değil (neden "unsupported <aile adı>"; platforms/catalog.json) — SSH açılmaz
 """
 
 from __future__ import annotations
@@ -53,7 +54,7 @@ import tornado.web
 import tornado.websocket
 from psycopg.types.json import Jsonb
 
-from .. import activity, db
+from .. import activity, db, platforms
 from ..executor.jobs import _device_access
 from . import audio, chat, perf, remote, shared_feed, taskmgr
 from .. import ext
@@ -78,10 +79,11 @@ _streams = 0
 
 
 def _lookup(device_id: int):
-    """Cihaz adresi + SSH erişimi."""
+    """Cihaz adresi + SSH erişimi. Satırda işletim sistemi ailesi de var (os_family — bkz. unsupported)."""
     with db.connect() as conn:
         device = conn.execute(
-            "SELECT host(ip) AS ip, coalesce(nullif(label, ''), hostname, host(ip)) AS name FROM devices WHERE id = %s",
+            "SELECT host(ip) AS ip, coalesce(nullif(label, ''), hostname, host(ip)) AS name,"
+            " device_os_family(id) AS os_family FROM devices WHERE id = %s",
             (device_id,),
         ).fetchone()
         if not device or not device["ip"]:
@@ -186,6 +188,13 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             self.close(4001, "device")
             return
         device, ssh_user, password = found
+        # Köprünün uzak betikleri Linux'a özgü: Windows'ta SSH'in açtığı cmd.exe x11vnc betiğini tanımayıp «… is not
+        # recognized as an internal or external command, operable program or batch file» diyordu (Windows grubunun
+        # Ekranlar sekmesi, kullanıcı bildirimi 2026-12-09). İşlev cihazın ailesinde tanımlı değilse SSH açılmaz.
+        why = platforms.unsupported_reason("screen_view", device.get("os_family"))
+        if why:
+            self.close(remote.CLOSE_UNSUPPORTED, why)
+            return
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
         target = f"{ssh_user}@{device['ip']}"
         # Önizleme kutucukları (onlarca cihaz) günlüğü doldurmasın; yalnız tek cihaz izlemesi ve
