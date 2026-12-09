@@ -83,12 +83,13 @@ FROM gtstef/filebrowser:2.1.0-stable@sha256:17de8d0ac6a6bcfd5ef9aca43d6c0aa2fd03
 
 # ---------------------------------------------------------------- 1c) Ekran yansıtma aktarıcısı (MediaMTX):
 # resmi imajdan yalnız statik Go ikilisi alınır (Alpine deposunda paketi yok). Sürüm sabit tutulur.
-FROM bluenviron/mediamtx:1.21.2 AS mediamtx
+FROM bluenviron/mediamtx:1.22.1 AS mediamtx
 
 # ---------------------------------------------------------------- 1d) LLMNR yanıtlayıcısı (llmnrd v0.7, GPL-2.0, ayrı program):
 # kaynak sürümün commit'iyle indirilir, özeti doğrulanır. İndirilemezse imaj onsuz derlenir (Windows bilgisayarlar adı yalnız
-# mDNS/NetBIOS ile bulur — bkz. docker/rootfs/services/llmnr-yanitlayici.sh).
-FROM alpine:3.23 AS llmnr
+# mDNS/NetBIOS ile bulur — bkz. docker/rootfs/services/llmnr-yanitlayici.sh). İkili musl'e dinamik bağlıdır: bu aşamanın
+# Alpine'i, çalışma imajının (timescaledb etiketinin taşıdığı Alpine) musl sürümünden YENİ olmamalı (3.24 ve 3.25: musl 1.2.6).
+FROM alpine:3.25 AS llmnr
 COPY docker/rootfs/certs/meb-ca.crt /tmp/meb-ca.crt
 RUN cat /tmp/meb-ca.crt >> /etc/ssl/certs/ca-certificates.crt \
  && sed -i 's|https://|http://|' /etc/apk/repositories \
@@ -106,7 +107,7 @@ RUN C=4ac22863fcb053fa416ec9c65eb40a03a316ef14; SUM=ea8c7aee5a8498b1d749c4fc3bef
 # (katılım betiği Windows Update'e düşer). Paket OpenSSH/BSD lisanslı, yeniden dağıtımı serbesttir.
 # Build'ler arasında güncel kalması için varsayılan olarak etkin aylık zamanlanmış görev (göç 080, worker
 # executor/openssh_win.py) GitHub'daki daha yeni sürümü /data/openssh-win'e indirir; nginx ve EnrollApi önce onu kullanır.
-FROM alpine:3.23 AS opensshwin
+FROM alpine:3.25 AS opensshwin
 COPY docker/rootfs/certs/meb-ca.crt /tmp/meb-ca.crt
 RUN cat /tmp/meb-ca.crt >> /etc/ssl/certs/ca-certificates.crt \
  && sed -i 's|https://|http://|' /etc/apk/repositories \
@@ -130,7 +131,7 @@ RUN V=10.4.0.0p1-Preview; mkdir -p /out; cd /tmp; assets=""; \
     else echo "UYARI: Windows OpenSSH paketi hazırlanamadı; katılımda Windows Update kullanılacak." >&2; echo '{}' > /out/openssh-win.json; fi
 
 # ---------------------------------------------------------------- 2) Çalışma imajı
-FROM timescale/timescaledb:2.31.0-pg17
+FROM timescale/timescaledb:2.32.2-pg17
 
 # Okul ağındaki filtre HTTPS'i kendi sertifikasıyla keser; depolar HTTP üzerinden kullanılır
 # (paketler imzalı olduğundan bütünlük apk tarafından doğrulanır). pip/composer kullanılmaz.
@@ -172,9 +173,9 @@ RUN python3 /tmp/webssh-fontsize-patch.py && rm /tmp/webssh-fontsize-patch.py
 COPY docker/rootfs/webssh-clipboard-patch.py /tmp/webssh-clipboard-patch.py
 RUN python3 /tmp/webssh-clipboard-patch.py && rm /tmp/webssh-clipboard-patch.py
 # Web terminal oturumlarının açılış/kapanışını webshell_sessions tablosuna yazan kanca (Oturumlar sayfası).
-COPY docker/rootfs/webssh-hook.py /usr/lib/python3.12/site-packages/webssh/ankamon_hook.py
+COPY docker/rootfs/webssh-hook.py /tmp/webssh-hook.py
 COPY docker/rootfs/webssh-hook-patch.py /tmp/webssh-hook-patch.py
-RUN python3 /tmp/webssh-hook-patch.py && rm /tmp/webssh-hook-patch.py
+RUN python3 /tmp/webssh-hook-patch.py && rm /tmp/webssh-hook-patch.py /tmp/webssh-hook.py
 
 # noVNC (tarayıcıdaki VNC istemcisi, canlı tahta ekranı): yalnız istemci JS dosyaları alınır. Paketin
 # bağımlılığı websockify (+numpy…) gerekmez — akışı kendi SSH köprümüz taşır (worker/ankamon/screen).

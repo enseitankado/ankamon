@@ -323,6 +323,10 @@ def _cleanup_stale() -> None:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    # Olay döngüsü tornado'dan önce açıkça kurulur: Python 3.14'te asyncio.get_event_loop() döngü yokken
+    # yenisini açmıyor, RuntimeError veriyor (Alpine 3.24 = python3.14).
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
     os.makedirs(ROOT, exist_ok=True)
     _cleanup_stale()
     fixer = Fixer(_access)
@@ -337,7 +341,6 @@ def main() -> None:
     # Düzenleyiciden kaydedilen dosyalar (PUT) gövdeyle gelir; büyük yüklemeler köprüden geçmez.
     app.listen(PORT, address="127.0.0.1", max_body_size=256 * 1024 * 1024)
     log.info("dosya yöneticisi köprüsü 127.0.0.1:%d (boşta %d dk sonra ayrılır)", PORT, IDLE_MINUTES)
-    loop = asyncio.get_event_loop()
     loop.create_task(_sweep())
     loop.run_until_complete(writes.listen_uploads(_locate, fixer))
     loop.run_forever()

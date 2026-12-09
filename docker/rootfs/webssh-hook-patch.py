@@ -6,9 +6,14 @@ kaynağı docker/rootfs/webssh-hook.py) çağrı noktalarını ekler — web ter
 açılış/kapanışı Oturumlar sayfasında listelensin diye (bkz. db/migrations/011_webshell_sessions.sql).
 """
 
+import importlib.util
 import pathlib
+import shutil
 
-base = pathlib.Path("/usr/lib/python3.12/site-packages/webssh")
+# webssh'in kurulu olduğu dizin (Python sürümünden bağımsız: Alpine 3.23 = python3.12, 3.24 = python3.14).
+base = pathlib.Path(importlib.util.find_spec("webssh").origin).parent
+# Kancanın kendisi (Dockerfile /tmp'ye kopyalar; hedef dizin Python sürümüne bağlı olduğundan COPY ile yazılamaz).
+shutil.copyfile("/tmp/webssh-hook.py", base / "ankamon_hook.py")
 
 
 def patch(name, before, after):

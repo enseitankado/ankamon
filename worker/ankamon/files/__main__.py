@@ -515,6 +515,10 @@ class BulkArchiveHandler(BulkJobHandler):
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    # Olay döngüsü tornado'dan önce açıkça kurulur: Python 3.14'te asyncio.get_event_loop() döngü yokken
+    # yenisini açmıyor, RuntimeError veriyor (Alpine 3.24 = python3.14).
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
     os.makedirs(remote.CM_DIR, mode=0o700, exist_ok=True)
     app = tornado.web.Application([
         (r"/list", DeviceDirListHandler),
@@ -544,7 +548,7 @@ def main() -> None:
     tornado.ioloop.PeriodicCallback(bulk.cleanup, 600_000).start()
     app.listen(PORT, address="127.0.0.1")
     log.info("dosya gezgini servisi 127.0.0.1:%d", PORT)
-    asyncio.get_event_loop().run_forever()
+    loop.run_forever()
 
 
 if __name__ == "__main__":

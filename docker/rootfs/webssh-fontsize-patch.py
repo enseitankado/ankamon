@@ -10,9 +10,13 @@ sütun sayısını sunucuya bildirir (oturum sürer). Ankamon'un web terminal pe
 düğmeleri bunu çağırır (bkz. frontend ui/DeviceOps.js __terminalWindow).
 """
 
+import importlib.util
 import pathlib
 
-path = pathlib.Path("/usr/lib/python3.12/site-packages/webssh/static/js/main.js")
+# webssh'in kurulu olduğu dizin (Python sürümünden bağımsız: Alpine 3.23 = python3.12, 3.24 = python3.14).
+WEBSSH = pathlib.Path(importlib.util.find_spec("webssh").origin).parent
+
+path = WEBSSH / "static/js/main.js"
 src = path.read_text()
 
 anchor = "    wssh.default_font = function() {\n      reset_font_family(term);\n    };\n"

@@ -41,7 +41,11 @@ gider (Kopyala düğmesinin etkinliği, çoklu terminalde etkin pano). Klavye: C
 Ctrl+Shift+V tarayıcının yerel yapıştırmasını xterm'e bırakır (pano izni gerekmez).
 """
 
+import importlib.util
 import pathlib
+
+# webssh'in kurulu olduğu dizin (Python sürümünden bağımsız: Alpine 3.23 = python3.12, 3.24 = python3.14).
+WEBSSH = pathlib.Path(importlib.util.find_spec("webssh").origin).parent
 
 ANCHOR = "    wssh.default_font = function() {\n      reset_font_family(term);\n    };\n"
 
@@ -136,6 +140,6 @@ def ankamon_webssh_clipboard_apply(src):
 
 
 if __name__ == "__main__":
-    path = pathlib.Path("/usr/lib/python3.12/site-packages/webssh/static/js/main.js")
+    path = WEBSSH / "static/js/main.js"
     path.write_text(ankamon_webssh_clipboard_apply(path.read_text()))
     print("ankamon: webssh main.js pano yaması uygulandı")

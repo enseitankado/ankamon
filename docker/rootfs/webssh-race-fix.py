@@ -15,9 +15,13 @@ Düzeltme: `clients.setdefault(ip, {})` ile sözlüğü `yield`'den ÖNCE, tek s
 IP'den gelen eşzamanlı istekler aynı sözlük nesnesini paylaşır, yarış ortadan kalkar.
 """
 
+import importlib.util
 import pathlib
 
-path = pathlib.Path("/usr/lib/python3.12/site-packages/webssh/handler.py")
+# webssh'in kurulu olduğu dizin (Python sürümünden bağımsız: Alpine 3.23 = python3.12, 3.24 = python3.14).
+WEBSSH = pathlib.Path(importlib.util.find_spec("webssh").origin).parent
+
+path = WEBSSH / "handler.py"
 src = path.read_text()
 
 before = "        workers = clients.get(ip, {})"
