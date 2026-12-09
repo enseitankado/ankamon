@@ -39,13 +39,43 @@ use Ankamon\Core\Db;
  * Acil sorun: her cihazın EN SON başarılı otomatik sorun tespiti taramasının genel düzeyi "bad"
  * olan cihaz sayısı (bkz. worker executor/diagnose.py, tasks/diagnose_schedule.py). Elle yapılan
  * taramalar sayılmaz; cihaz başına yalnız son otomatik sonuç önemlidir (düzelen sorun kalkar).
+ *
+ * Çevrim içi / çevrim dışı (kullanıcı isteği 2026-12-09): sayılar YALNIZ yönetilebilir cihazlardan — arayüzdeki «Yönetilebilir:
+ * Evet» ile aynı kural (page.Devices.manageableText): SSH güveninde onaylı, SSH kimliği değişmemiş, son 3 dakikada SSH ile
+ * oturum açılabilmiş ya da daha önce açılmış ve şu an giriş reddedilmiyor. «Çevrim içi» Genel bakış'taki ölçüt (DashboardApi:
+ * SSH yanıtı, ağ taramasında MAC'i çevrim içi ya da taze log). all_online / all_offline: yönetilemeyenlerle birlikte bütün
+ * cihazlar (Varlıklar'daki varlıklar + varlık satırı olmayan cihaz kayıtları) — giriş ekranında ipucunda gösterilir.
  */
 final class LoginStatusApi
 {
     public function status(): array
     {
         $devices = Db::one(
-            "SELECT count(*) AS total, count(*) FILTER (WHERE online) AS online FROM devices"
+            "WITH dev AS (
+                 SELECT b.mac, b.wifi_mac,
+                        (b.online OR EXISTS (SELECT 1 FROM net_devices nd
+                                              WHERE (nd.mac = b.mac OR nd.mac = b.wifi_mac) AND nd.online
+                                                AND (b.last_seen_at IS NULL OR nd.last_seen_at >= b.last_seen_at))
+                                 OR EXISTS (SELECT 1 FROM logs l WHERE l.received_at > now() - interval '45 seconds'
+                                              AND l.device_time > now() - interval '45 seconds'
+                                              AND l.received_at - l.device_time < interval '1 minute'
+                                              AND (lower(l.host) = lower(b.hostname) OR l.from_ip = host(b.ip)))) AS alive,
+                        (COALESCE(t.auth, 'none') <> 'none' AND COALESCE(cardinality(t.pending_host_keys), 0) = 0
+                         AND ((COALESCE(b.ssh_ok, false) AND b.session_checked_at > now() - interval '3 minutes')
+                              OR (NOT COALESCE(b.ssh_ok, false) AND b.session_checked_at IS NOT NULL))) AS manageable
+                   FROM devices b LEFT JOIN device_ssh_trust t ON t.device_id = b.id
+             ),
+             assets AS (
+                 SELECT nd.online OR EXISTS (SELECT 1 FROM dev WHERE dev.alive AND nd.mac IN (dev.mac, dev.wifi_mac)) AS alive
+                   FROM net_devices nd
+                 UNION ALL
+                 SELECT dev.alive FROM dev
+                  WHERE NOT EXISTS (SELECT 1 FROM net_devices nd WHERE nd.mac IN (dev.mac, dev.wifi_mac))
+             )
+             SELECT (SELECT count(*) FROM dev WHERE manageable AND alive) AS online,
+                    (SELECT count(*) FROM dev WHERE manageable AND NOT alive) AS offline,
+                    (SELECT count(*) FROM assets WHERE alive) AS all_online,
+                    (SELECT count(*) FROM assets WHERE NOT alive) AS all_offline"
         );
         $urgent = Db::one(
             "SELECT count(*) FILTER (WHERE level = 'bad') AS devices, max(finished_at) AS last
@@ -59,11 +89,11 @@ final class LoginStatusApi
                  ORDER BY t.device_id, j.id DESC
              ) last_scan"
         );
-        $total = (int) $devices['total'];
-        $online = (int) $devices['online'];
         return [
-            'online' => $online,
-            'offline' => $total - $online,
+            'online' => (int) $devices['online'],
+            'offline' => (int) $devices['offline'],
+            'all_online' => (int) $devices['all_online'],
+            'all_offline' => (int) $devices['all_offline'],
             'urgent' => (int) $urgent['devices'],
             'scanned_at' => $urgent['last'] !== null ? (int) $urgent['last'] : null,
         ];

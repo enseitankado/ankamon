@@ -48,7 +48,8 @@ qx.Class.define("ankamon.ui.Login", {
 
     card.add(new qx.ui.basic.Label(ankamon.ui.Logo.svg(60)).set({ rich: true, textColor: "text", alignX: "center" }));
     card.add(new qx.ui.basic.Label(ankamon.ui.Login.SLOGAN).set({ textColor: "app-muted", alignX: "center" }));
-    // Oturum açmadan görülen durum şeridi: çevrim içi / çevrim dışı cihaz ve son otomatik taramalarda
+    // Oturum açmadan görülen durum şeridi: çevrim içi / çevrim dışı yönetilebilir cihaz (ipucunda yönetilemeyenlerle
+    // birlikte toplam) ve son otomatik taramalarda
     // acil sorunlu cihaz sayısı (yalnız sayılar — bkz. backend LoginStatusApi).
     this.__status = new qx.ui.basic.Label("").set({
       rich: true, wrap: true, allowGrowX: true, visibility: "excluded", textColor: "text", marginBottom: 6
@@ -202,9 +203,14 @@ qx.Class.define("ankamon.ui.Login", {
       const S = ankamon.ui.Login;
       const when = d.scanned_at ? "son otomatik tarama: " + ankamon.util.Format.dateTime(d.scanned_at * 1000) : "";
       const urgent = d.urgent > 0;
+      // Sayılar yalnız yönetilebilir cihazlardan; ipucu yönetilemeyenlerle birlikte toplamı da verir (kullanıcı isteği 2026-12-09,
+      // LoginStatusApi). Eski sunucu all_* göndermezse ipucu eskisi gibi kalır.
+      const total = (all, label) => (all === undefined ? "" : ` Yönetilemeyenlerle birlikte (Varlıklar'daki bütün cihazlar) ${label}: ${all}.`);
       this.__status.setValue(S.statusStrip([
-        S.statusCell("#1e8e3e", d.online, "çevrim içi cihaz", "Şu an açık ve yanıt veren cihazlar"),
-        S.statusCell("#9aa0a6", d.offline, "çevrim dışı cihaz", "Kapalı ya da yanıt vermeyen cihazlar"),
+        S.statusCell("#1e8e3e", d.online, "çevrim içi cihaz", `Ankamon'un yönetebildiği cihazlardan şu an açık ve yanıt veren: ` +
+          `${d.online}.` + total(d.all_online, "çevrim içi")),
+        S.statusCell("#9aa0a6", d.offline, "çevrim dışı cihaz", `Ankamon'un yönetebildiği cihazlardan kapalı ya da yanıt vermeyen: ` +
+          `${d.offline}.` + total(d.all_offline, "çevrim dışı")),
         S.statusCell(urgent ? "#d93025" : "#1e8e3e", urgent ? d.urgent : null, urgent ? "acil sorunlu cihaz" : "acil sorun yok",
           "Son otomatik sorun tespiti taramasında acil sorun bulunan cihaz sayısı", urgent ? S.ICON.urgent : S.ICON.ok)
       ], when));
