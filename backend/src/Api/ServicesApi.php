@@ -71,9 +71,10 @@ final class ServicesApi
     /**
      * Çekirdeğin programları + eklentilerinkiler: ext/<ad>/services.json {program: {description, controllable, locked_reason?}}
      * (program eklentinin supervisor.conf'unda — bkz. supervisord.conf [include]). Çekirdeğin adı eklentiyle ezilmez.
+     * Alt çubuğun kaynak kullanımı penceresi de süreçlerin servis açıklamasını buradan alır (bkz. ServerUsageApi).
      * @return array<string, array{0: string, 1: bool, 2: ?string}>
      */
-    private static function services(): array
+    public static function services(): array
     {
         $out = self::SERVICES;
         foreach (glob(Extensions::dir() . '/*/services.json') ?: [] as $file) {

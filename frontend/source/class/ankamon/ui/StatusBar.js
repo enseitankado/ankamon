@@ -40,10 +40,11 @@
  * /api/activity ucunu artımlı (last_id) yoklar; en yeni satırlar altta birikir. Üst bar sağda MİNİ PANELLER
  * (kullanıcı isteği 2026-11-10; ui.statusbar.MiniPanel): CPU, RAM, Disk, Ağ trafiği (/api/system/stats, 1 sn'de bir),
  * Ağ taraması (/network/state — eskiden Ağ grid'lerinin başındaydı) ve SSH (Ankamon'un dışarıya açtığı bağlantılar —
- * tıklayınca ui.ssh.ActivityWindow). Sağ menüden hangilerinin görüneceği seçilir; panel fareyle sürüklenerek yeri
- * (canlı), sağ kenarından genişliği değiştirilir; düzen kullanıcı başına (ui_prefs "statusbar.panels"). Satırlar tek tek ya da
- * çoklu (Ctrl/Shift) seçilip panoya kopyalanır (sağ menü Kopyala ya da Ctrl+C); sağ menüde Tümünü seç ve
- * Temizle (eskiden başlıktaki ayrı düğmeydi) de var.
+ * tıklayınca ui.ssh.ActivityWindow). CPU/RAM/Disk/Ağ paneline tıklamak (yalnız yönetici; kullanıcı isteği 2026-12-09)
+ * tüketime/kullanıma göre sıralı ayrıntıyı açar (ui.statusbar.ServerUsageWindow). Sağ menüden hangilerinin görüneceği
+ * seçilir; panel fareyle sürüklenerek yeri (canlı), sağ kenarından genişliği değiştirilir; düzen kullanıcı başına
+ * (ui_prefs "statusbar.panels"). Satırlar tek tek ya da çoklu (Ctrl/Shift) seçilip panoya kopyalanır (sağ menü Kopyala
+ * ya da Ctrl+C); sağ menüde Tümünü seç ve Temizle (eskiden başlıktaki ayrı düğmeydi) de var.
  */
 qx.Class.define("ankamon.ui.StatusBar", {
   extend: qx.ui.container.Composite,
@@ -74,7 +75,14 @@ qx.Class.define("ankamon.ui.StatusBar", {
       ["disk", "Disk", 168, null],
       ["net", "Ağ trafiği", 180, null]
     ],
-    PREFS_KEY: "statusbar.panels"
+    PREFS_KEY: "statusbar.panels",
+    /** Panele tıklanınca açılan kaynak kullanımı ayrıntısı (ui.statusbar.ServerUsageWindow; yalnız yönetici) — ipucu satırı. */
+    USAGE_HINTS: {
+      cpu: "en çok CPU kullanan süreçler",
+      ram: "en çok bellek kullanan süreçler",
+      disk: "diske en çok okuyup yazan süreçler ve veri depolarının kapladığı alan",
+      net: "ağ arabirimlerinin ve bağlantıların trafiği (en yoğun üstte)"
+    }
   },
 
   /** @param user {Map?} oturum sahibi (panel düzeni ui_prefs'te; yetkiye göre paneller) */
@@ -463,7 +471,16 @@ qx.Class.define("ankamon.ui.StatusBar", {
         ankamon.ui.ssh.ActivityWindow.open();
       } else if (id === "scan") {
         qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "network" });
+      } else if (ankamon.ui.StatusBar.USAGE_HINTS[id] && this.__user.is_admin) {
+        // Kaynak kullanımı ayrıntısı (kullanıcı isteği 2026-12-09): panelin sekmesi, tüketime/kullanıma göre sıralı.
+        ankamon.ui.statusbar.ServerUsageWindow.open(this.__user, id);
       }
+    },
+
+    /** Panel ipucu + (yöneticiye) "Tıklayın: …" satırı — ayrıntı penceresi yalnız yöneticiye açık (bkz. backend ServerUsageApi). */
+    __usageTip(id, text) {
+      const hint = ankamon.ui.StatusBar.USAGE_HINTS[id];
+      return this.__user.is_admin && hint ? `${text}\nTıklayın: ${hint}` : text;
     },
 
     /**
@@ -928,10 +945,11 @@ qx.Class.define("ankamon.ui.StatusBar", {
       if (memWarn) {
         warnings.push(`RAM %${Math.round(s.mem_percent)} — ${SUSTAIN / 1000} sn'den uzun süredir %${THRESHOLD} üzerinde`);
       }
-      P.cpu.setToolTipText(cpuWarn ? warnings[0] : "Sunucunun (Ankamon konteyneri) CPU kullanımı");
-      P.ram.setToolTipText(memWarn ? warnings[warnings.length - 1] : "Sunucunun bellek kullanımı (kullanılan / toplam)");
-      P.disk.setToolTipText("Disk okuma (↓) / yazma (↑) hızı");
-      P.net.setToolTipText("Ağ alma (↓) / gönderme (↑) hızı");
+      P.cpu.setToolTipText(this.__usageTip("cpu", cpuWarn ? warnings[0] : "Sunucunun (Ankamon konteyneri) CPU kullanımı"));
+      P.ram.setToolTipText(this.__usageTip("ram",
+        memWarn ? warnings[warnings.length - 1] : "Sunucunun bellek kullanımı (kullanılan / toplam)"));
+      P.disk.setToolTipText(this.__usageTip("disk", "Disk okuma (↓) / yazma (↑) hızı"));
+      P.net.setToolTipText(this.__usageTip("net", "Ağ alma (↓) / gönderme (↑) hızı"));
       // SSH panelinin "son 1 dk" sayısı yeni olay gelmese de azalsın.
       if (this.__panelOn("ssh")) {
         this.__showSsh();

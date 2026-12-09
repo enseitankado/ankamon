@@ -42,6 +42,8 @@ import re
 import subprocess
 import time
 
+from . import serverusage
+
 DIR = "/run/ankamon/ssh-activity"
 WANT = os.path.join(DIR, "want")
 OUT = os.path.join(DIR, "conns.json")
@@ -184,6 +186,9 @@ def main() -> None:
         log.warning("want dosyası: %s", exc)
     prev, prev_ts = {}, None
     while True:
+        # Alt çubuğun CPU/RAM/Disk/Ağ panellerinin ayrıntı penceresi (kullanıcı isteği 2026-12-09): kendi `want`
+        # dosyasıyla, yalnız pencere açıkken örnekler — ayrı Python süreci tutulmasın diye bu döngüde (hata fırlatmaz).
+        serverusage.tick()
         try:
             fresh = time.time() - os.path.getmtime(WANT) < WANT_SECONDS
         except OSError:

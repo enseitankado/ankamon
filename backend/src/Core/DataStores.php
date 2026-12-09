@@ -116,6 +116,16 @@ final class DataStores
         return $rows;
     }
 
+    /**
+     * /data alt dizininin kısa adı ve açıklaması (KNOWN_DIRS; tanımsızsa [dizin adı, null]) — alt çubuğun kaynak kullanımı
+     * penceresinin Disk ▸ Disk alanı tablosu da bu adlarla gösterir (bkz. Api\ServerUsageApi).
+     * @return array{0: string, 1: ?string}
+     */
+    public static function dirLabel(string $name): array
+    {
+        return self::KNOWN_DIRS[$name] ?? [$name, null];
+    }
+
     /** files-exclude.conf: dizin adı → neden. */
     public static function excluded(): array
     {

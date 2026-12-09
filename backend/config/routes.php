@@ -191,6 +191,12 @@ return [
     // Sistem ▸ Yedekler: yedekleme planı, son sonuçlar, Şimdi al, veri depoları (bkz. BackupsApi).
     ['GET',    '/api/backups',           [Api\BackupsApi::class, 'index'],      'admin'],
     ['PUT',    '/api/backups/policy',    [Api\BackupsApi::class, 'update'],     'admin'],
+    // Alt çubuğun CPU/RAM/Disk/Ağ panellerine tıklanınca açılan kaynak kullanımı penceresi (kullanıcı isteği 2026-12-09):
+    // süreçlerin komut satırları ve bağlantıların uzak uçları görünür — yalnız yönetici (bkz. Api/ServerUsageApi.php).
+    ['GET',    '/api/system/usage/processes',  [Api\ServerUsageApi::class, 'processes'],  'admin'],
+    ['GET',    '/api/system/usage/network',    [Api\ServerUsageApi::class, 'network'],    'admin'],
+    ['GET',    '/api/system/usage/disk-space', [Api\ServerUsageApi::class, 'diskSpace'],  'admin'],
+    ['POST',   '/api/system/usage/disk-space', [Api\ServerUsageApi::class, 'recomputeDiskSpace'], 'admin'],
     ['POST',   '/api/backups/run',       [Api\BackupsApi::class, 'run'],        'admin'],
     ['GET',    '/api/system/overview',   [Api\SystemInfoApi::class, 'overview'], 'admin'],
     ['GET',    '/api/system/services',   [Api\ServicesApi::class, 'index'],     'admin'],
