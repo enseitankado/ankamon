@@ -58,7 +58,10 @@ http:
   listen: "127.0.0.1"
   baseURL: "/filemanager"
   # Yalnız nginx'ten gelir (127.0.0.1); istemci adresi nginx'in X-Real-IP/X-Forwarded-For'undan alınır.
+  # 2.1.0-stable'dan beri başlıklar yalnız trustedProxies'teki eşten gelirse dikkate alınır (boşsa yok sayılır,
+  # etkinlik kaydı ve hatalı giriş sınırı herkesi 127.0.0.1 görür). nginx ve yazma köprüsü (8894) 127.0.0.1'den bağlanır.
   trustProxyHeaders: true
+  trustedProxies: ["127.0.0.1"]
   # Kullanılmıyor; açık kalsa /filemanager/dav/ nginx üzerinden erişilebilir olurdu.
   disableWebDAV: true
 server:
@@ -117,13 +120,14 @@ frontend:
       ubuntu: { description: "Ubuntu (Yaru, Linux)", css: "$THEMES/ubuntu.css" }
       filebrowser: { description: "FileBrowser (özgün)", css: "$THEMES/filebrowser.css" }
 auth:
-  # 2.x açılışta bu adla yönetici hesabı açar; varsayılan "admin" proxy başlığıyla (X-Auth-User: admin)
-  # "admin" adlı bir Ankamon kullanıcısına FileBrowser yöneticiliği verirdi. Hem bu ad hem eski "admin"
-  # Ankamon tarafında dosya yöneticisine kapalıdır (bkz. backend AuthApi::filemanager).
-  adminUsername: "ankamon-fb-admin"
   methods:
     password:
       enabled: false
+      # 2.x açılışta bu adla yönetici hesabı açar; varsayılan "admin" proxy başlığıyla (X-Auth-User: admin)
+      # "admin" adlı bir Ankamon kullanıcısına FileBrowser yöneticiliği verirdi. Hem bu ad hem eski "admin"
+      # Ankamon tarafında dosya yöneticisine kapalıdır (bkz. backend AuthApi::filemanager). Eski yeri
+      # auth.adminUsername 2.1.0-stable'da kullanımdan kalktı (uyarı basar).
+      adminUsername: "ankamon-fb-admin"
     proxy:
       enabled: true
       header: "X-Auth-User"
