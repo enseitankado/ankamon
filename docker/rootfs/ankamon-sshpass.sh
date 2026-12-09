@@ -40,7 +40,7 @@ case "$tm_tool" in
         tm_key="" tm_pin=1
         if [ -z "$tm_auth" ]; then
             if [ "${ANKAMON_SSH_PROBE:-0}" != 1 ]; then
-                echo "Ankamon: cihaz onaylanmamış (Ayarlar ▸ Cihaz erişimi ▸ SSH güveni); bağlanılmadı." >&2
+                echo "Ankamon: cihaz onaylanmamış (Sistem ▸ Ayarlar ▸ SSH güveni); bağlanılmadı." >&2
                 exit 255
             fi
             tm_key=1 tm_pin=""
@@ -59,7 +59,7 @@ case "$tm_tool" in
                 export SSHPASS
             fi
             if [ "${SSHPASS:-}" = ankamon-parola-tanimsiz ]; then
-                echo "Ankamon: SSH parolası tanımlı değil (Ayarlar ▸ Cihaz erişimi)." >&2
+                echo "Ankamon: cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi)." >&2
                 exit 255
             fi
         fi

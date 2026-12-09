@@ -37,6 +37,10 @@ final class Settings
     public const DEFAULTS = [
         // SSH: Ansible (uzaktan işlemler, toplu komut) ve web terminal bu hesabı kullanır.
         'ssh_access' => ['user' => 'root', 'password' => ''],
+        // Windows cihaz yönetici hesabı (kullanıcı isteği 2026-12-09): ssh_access Linux (ve macOS) cihazlarınki. Ankamon parolayla
+        // bağlandığı Windows cihazda bunu kullanır (worker ssh_trust.sync cihaz başına yazar). Katılım komutuyla anahtar almış
+        // Windows cihazlar bu ayardan etkilenmez: katılım betiğinin açtığı hesapla (ssh_access.user) anahtarla bağlanılır.
+        'windows_admin_access' => ['user' => 'Administrator', 'password' => ''],
         // Samba: şu an yalnız saklanır; TiHA'nın "Dosya sunucusu" adımıyla aynı hesabı tutmak içindir.
         'samba_access' => ['user' => 'root', 'password' => ''],
         // Okulun ders saatleri (bkz. Api\LessonTimesApi): hangi günler ders var (1=Pzt … 7=Paz) ve

@@ -88,8 +88,9 @@ qx.Class.define("ankamon.page.Network", {
     // gerek kalmadan. Onay yöneticiye özel (SshTrustPanel gibi), düğme de yalnız yöneticide. Sayı rozeti __updateActionState'te.
     if (this._user && this._user.is_admin) {
       this.__approveButton = bar.addTool({ label: "İstemcileri onayla", icon: "checkbox",
-        tip: "Katılım komutunu çalıştırıp onay bekleyen istemcileri, Ankamon'un uzaktan güvenle yönetebileceği (SSH) " +
-          "cihazlar olarak onaylar. İşaretli satır varsa yalnız onlar, yoksa onay bekleyen tüm istemciler onaylanır.",
+        tip: "Onay bekleyen istemcileri (katılım komutunu çalıştıranlar ve ağ taramasında yönetim servisi açık bulunan " +
+          "bilgisayarlar), Ankamon'un uzaktan güvenle yönetebileceği cihazlar olarak onaylar. İşaretli satır varsa yalnız onlar, " +
+          "yoksa onay bekleyen tüm istemciler onaylanır.",
         handler: () => this.__approveClients() });
       this.__approveButton.exclude();  // onay bekleyen istemci yokken gizli (bkz. __updateActionState).
     }
@@ -203,9 +204,14 @@ qx.Class.define("ankamon.page.Network", {
         }
         const managed = this.__managedFor(d);
         if (!managed && d.enroll_request_id) {
-          return "Bu bilgisayar Ankamon'a katılma komutunu çalıştırdı ve güvenilir istemci olarak onayınızı bekliyor. " +
-            "Onay, Ankamon'un bu bilgisayarı uzaktan güvenle yönetebilmesi (SSH) için gerekir. Onaylamak üzere bu satırı " +
-            "seçip üstteki araç çubuğundan «İstemcileri onayla» düğmesine tıklamanız yeterlidir.";
+          // Ağ taramasıyla gelen istek (kullanıcı isteği 2026-12-09): yönetim servisi açık bilgisayar; onay = cihaz yönetici hesabıyla bağlanma.
+          return (d.enroll_request_source === "scan"
+            ? "Ağ taramasında bu bilgisayarın yönetim servisi açık bulundu. Onaylarsanız Ankamon ona Sistem ▸ Ayarlar ▸ Cihaz " +
+              "erişimi'ndeki cihaz yönetici hesabıyla bağlanmayı dener; cihazdaki parola farklıysa yönetilemez. Yönetmeyeceğiniz " +
+              "cihazı Sistem ▸ Ayarlar ▸ SSH güveni sekmesinden reddedin; bir daha sorulmaz. "
+            : "Bu bilgisayar Ankamon'a katılma komutunu çalıştırdı ve güvenilir istemci olarak onayınızı bekliyor. Onay, " +
+              "Ankamon'un bu bilgisayarı uzaktan güvenle yönetebilmesi için gerekir. ") +
+            "Onaylamak üzere bu satırı seçip üstteki araç çubuğundan «İstemcileri onayla» düğmesine tıklamanız yeterlidir.";
         }
         return this.__managed ? ankamon.page.Devices.manageableCellHint(managed) : null;
       },
@@ -855,8 +861,14 @@ qx.Class.define("ankamon.page.Network", {
         return;
       }
       const names = list.map(d => "• " + qx.bom.String.escape(ankamon.ui.network.Ops.deviceName(d))).join("<br>");
+      // Ağ taramasıyla gelenlere Ankamon cihaz yönetici hesabıyla bağlanmayı dener (kullanıcı isteği 2026-12-09: onay bunu söyler).
+      const scanned = list.filter(d => d.enroll_request_source === "scan").length;
       const ok = await ankamon.ui.Dialog.confirm("Aşağıdaki " + list.length + " istemci Ankamon'a güvenilir cihaz olarak " +
-        "eklensin ve uzaktan yönetime (SSH) açılsın mı?<br><br>" + names, "Onayla");
+        "eklensin ve uzaktan yönetime açılsın mı?<br><br>" + names + (scanned
+        ? "<br><br>Ağ taramasıyla bulunan cihazlara Ankamon, Sistem ▸ Ayarlar ▸ Cihaz erişimi'ndeki cihaz yönetici hesabıyla " +
+          "bağlanmayı dener (parola cihaza gönderilir). Cihazdaki parola farklıysa cihaz yönetilemez; yönetmeyeceğiniz cihazı " +
+          "(modem, başkasına ait bilgisayar…) onaylamayın."
+        : ""), "Onayla");
       if (!ok) {
         return;
       }

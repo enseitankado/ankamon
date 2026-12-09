@@ -237,7 +237,10 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           ["Yönetilebilir", ankamon.page.Devices.manageableText(device) + (ankamon.page.Devices.manageableNote(device)
             ? " — " + ankamon.page.Devices.manageableNote(device)
             : device.ssh_login_failing && device.ssh_auth === "password"
-              ? " — SSH portu açık ama root girişi reddediliyor (cihazın parolası farklı; Uzak bağlantı sekmesinden bu cihaza özel bilgi girilebilir)" : "")],
+              ? (device.admin_password_missing
+                ? " — cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi)"
+                : " — yönetim servisi açık ama cihaz yönetici hesabıyla giriş reddediliyor (cihazın parolası farklı; Uzak bağlantı " +
+                  "sekmesinden bu cihaza özel bilgi girilebilir)") : "")],
           ["Son log", device.last_log_at ? F.dateTime(device.last_log_at * 1000) : "—"],
           ["Model", facts.product || "—"],
           ["İşlemci", facts.cpu_model || "—"],

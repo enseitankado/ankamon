@@ -127,7 +127,7 @@ def _dispatch(conn, job, params, targets) -> dict[int, dict]:
 
     user, password = _device_access(conn)
     if not password:
-        raise RuntimeError("SSH parolası tanımlı değil (Ayarlar → SSH erişimi).")
+        raise RuntimeError("Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi).")
     hosts = [{"id": t["device_id"], "ip": t["ip"]} for t in targets if t["ip"]]
     if not hosts:
         raise RuntimeError("Seçilen cihazların IP adresi yok.")

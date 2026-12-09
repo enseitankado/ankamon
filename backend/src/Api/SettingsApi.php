@@ -44,6 +44,7 @@ final class SettingsApi
     {
         return [
             'ssh_access' => self::redacted(Settings::get('ssh_access')),
+            'windows_admin_access' => self::redacted(Settings::get('windows_admin_access')),
             'samba_access' => self::redacted(Settings::get('samba_access')),
             'screen_vnc_autoinstall' => (bool) Settings::get('screen_vnc_autoinstall'),
             'organization' => Settings::get('organization'),
@@ -61,7 +62,7 @@ final class SettingsApi
     public function update(Request $request, array $user): array
     {
         $changed = [];
-        foreach (['ssh_access', 'samba_access'] as $key) {
+        foreach (['ssh_access', 'windows_admin_access', 'samba_access'] as $key) {
             if (is_array($input = $request->input($key))) {
                 self::saveAccess($key, $input);
                 $changed[] = $key;
@@ -143,7 +144,9 @@ final class SettingsApi
     {
         $access = Settings::get($key);
         $name = trim((string) ($input['user'] ?? $access['user']));
-        if (!preg_match('/^[a-z_][a-z0-9_.-]{0,31}$/', $name)) {
+        // Windows kullanıcı adı büyük harf ve Türkçe harf taşıyabilir (Administrator, Öğretmen); Linux'unki POSIX biçimi.
+        $pattern = $key === 'windows_admin_access' ? '/^[\p{L}_][\p{L}\p{N}_.-]{0,31}$/u' : '/^[a-z_][a-z0-9_.-]{0,31}$/';
+        if (!preg_match($pattern, $name)) {
             throw ApiError::badRequest('Geçersiz kullanıcı adı.');
         }
         $access['user'] = $name;

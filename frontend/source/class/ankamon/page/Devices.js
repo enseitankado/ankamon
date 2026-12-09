@@ -305,17 +305,18 @@ qx.Class.define("ankamon.page.Devices", {
      * ayrı "Yönetilebilir" sütununda (device.online) — bkz. bellek smart-devices-online-vs-manageable. */
     /** "Yönetilebilir" sütununun başlık ipucu (Akıllı Tahtalar/grup grid'i ve Varlıklar aynı metni kullanır): bütün durumlar.
      * Hücre ipucu yalnız o hücrenin durumunu anlatır (manageableCellHint — kullanıcı isteği 2026-12-01). */
-    MANAGEABLE_HINT: "Ankamon bu cihazı uzaktan (SSH ile) yönetebiliyor mu?\n\n" +
+    // Kullanıcı isteği 2026-12-09: «SSH» yerine «yönetim servisi», genel parola = cihaz yönetici hesabı (Linux / Windows ayrı).
+    MANAGEABLE_HINT: "Ankamon bu cihazı uzaktan (yönetim servisi üzerinden) yönetebiliyor mu?\n\n" +
       "Evet — yönetebiliyor. Cihaz kapalıyken de Evet kalır. Parantezde bağlanma yolu yazar:\n" +
       "• anahtar: parolasız, Ankamon'un kendi anahtarıyla\n" +
-      "• parola: bütün cihazlar için tanımlı genel parolayla\n" +
+      "• parola: Cihaz erişimi'nde tanımlı cihaz yönetici hesabıyla\n" +
       "• cihaza özel parola: yalnız bu cihaz için girilen parolayla\n\n" +
       "Hayır — yönetemiyor. Parantezde nedeni yazar:\n" +
       "• kayıt yok: Ankamon'a istemci olarak eklenmemiş\n" +
       "• onaysız: yönetici henüz onaylamamış\n" +
       "• kimlik değişti: kayıtlı olandan farklı bir SSH kimliği gösteriyor\n" +
       "• anahtar / parola / cihaza özel parola: cihaz bu yolla girişi kabul etmiyor\n" +
-      "• SSH kapalı: bugüne dek bağlanılamadı\n\n" +
+      "• servis kapalı: yönetim servisine bugüne dek bağlanılamadı\n\n" +
       "Onay bekliyor — katılım komutu çalıştırılmış, yöneticinin onayı bekleniyor.",
 
     /** "Yönetilebilir" hücresinin ipucu: yalnız bu hücredeki değerin anlamı (kullanıcı isteği 2026-12-01). */
@@ -324,7 +325,7 @@ qx.Class.define("ankamon.page.Devices", {
       const note = this.manageableNote(device);
       const yes = {
         "anahtar": "Ankamon bu cihazı yönetebiliyor. Parola kullanmadan, kendi SSH anahtarıyla bağlanıyor.",
-        "parola": "Ankamon bu cihazı yönetebiliyor. Bütün cihazlar için tanımlı genel parolayla bağlanıyor.",
+        "parola": "Ankamon bu cihazı yönetebiliyor. Sistem ▸ Ayarlar ▸ Cihaz erişimi'nde tanımlı cihaz yönetici hesabıyla bağlanıyor.",
         "cihaza özel parola": "Ankamon bu cihazı yönetebiliyor. Yalnız bu cihaz için tanımlı parolayla bağlanıyor."
       };
       const own = "Cihaz ayrıntıları ▸ Uzak bağlantı'dan bu cihaza özel kullanıcı adı ve parola girilebilir.";
@@ -339,10 +340,14 @@ qx.Class.define("ankamon.page.Devices", {
           "Cihaz ortak parolayla yönetilebilir, ancak SSH güveninde bu cihaza parolayla bağlanma onayı yok.\n\n" +
           "Onay vermek için: Sistem ▸ Ayarlar ▸ SSH güveni sekmesinde cihazı seçip «Parolaya izin ver»e basın. Ankamon ortak " +
           "parolayla bağlanır, anahtarını yeniden kurar ve cihaz «Evet (anahtar)» olur. " + own,
-        "parola": "Cihaz açık ama genel parolayı kabul etmiyor. " + own,
+        "parola": device && device.admin_password_missing
+          ? `${device.os_family === "windows" ? "Windows" : "Linux"} cihazlar için cihaz yönetici parolası tanımlı değil; Ankamon bu ` +
+            "cihaza bağlanamıyor. Sistem ▸ Ayarlar ▸ Cihaz erişimi'nden tanımlayın. " + own
+          : "Cihaz açık ama Sistem ▸ Ayarlar ▸ Cihaz erişimi'nde tanımlı cihaz yönetici hesabını kabul etmiyor (cihazdaki parola " +
+            "farklı). " + own,
         "cihaza özel parola": "Cihaz açık ama bu cihaz için tanımlı kullanıcı adını ya da parolayı kabul etmiyor. Cihaz ayrıntıları ▸ " +
           "Uzak bağlantı'dan düzeltilir.",
-        "SSH kapalı": "Ankamon bu cihaza bugüne dek SSH ile bağlanamadı: cihaz kapalı ya da SSH servisi çalışmıyor."
+        "servis kapalı": "Ankamon bu cihazın yönetim servisine bugüne dek bağlanamadı: cihaz kapalı ya da yönetim servisi çalışmıyor."
       };
       const m = /^(Evet|Hayır) \((.*)\)$/.exec(text);
       const body = m ? (m[1] === "Evet" ? yes : no)[m[2]] : null;
@@ -380,7 +385,7 @@ qx.Class.define("ankamon.page.Devices", {
       if (device.ssh_login_failing) {
         return `Hayır (${method})`;
       }
-      return device.session_checked_at ? `Evet (${method})` : "Hayır (SSH kapalı)";
+      return device.session_checked_at ? `Evet (${method})` : "Hayır (servis kapalı)";
     },
 
     /** manageableText "Evet" mi (yöntem parantezi sayılmadan). */

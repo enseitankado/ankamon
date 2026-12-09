@@ -10,6 +10,13 @@ takılan sahte bir SSH sunucusu parolayı öğrenebiliyordu). Cihaz kaydı açı
 (device_enroll_requests, source 'scan') — yönetici onaylayınca yönetilir. Sonuç net_devices.ssh_checked_at/ssh_check'e yazılır
 (göç 067): aynı varlık günde bir kezden sık denenmez.
 
+Kullanıcı isteği 2026-12-09 (yeni kurulumda yönetim servisi açık modem «onayınızı bekliyor» diye listelenmiş, onaylanınca
+Ankamon ona ortak parolayla girmeyi denemeye başlamıştı):
+- Yalnız bilgisayar türündeki varlıklar sorulur (SQL device_scan_enroll_type_ok, göç 091; elle seçilen tür geçerli). Türü
+  sonradan uymaz olan varlığın bekleyen isteği silinir.
+- Cihaz yönetici parolası tanımlı değilse süreç HİÇ işlemez: Windows görünen varlık için Windows hesabının, ötekiler için
+  Linux hesabının parolası gerekir (ssh_trust.admin_access). İkisi de yoksa görev hiçbir varlığa bakmaz.
+
 Kaydı OLAN cihazlar burada değil: ağ değiştiren cihazın kaydının IP'si tarama sonunda güncellenir (fill_device_ips),
 session_probe yeni çevrim içi olan kaydı beklemeden yoklar (bkz. session_probe._fresh).
 """
@@ -56,16 +63,30 @@ def _check(ip: str, user: str) -> tuple[str, list[str]]:
     return ("ok" if proc.returncode == 0 else "denied"), keys
 
 
+_EFFECTIVE_TYPE = "COALESCE(NULLIF(d.device_type, ''), d.type_auto)"
+
+
 def run(conn) -> None:
+    conn.execute(
+        f"""DELETE FROM device_enroll_requests r
+            WHERE r.source = 'scan' AND r.status = 'pending'
+              AND NOT EXISTS (SELECT 1 FROM net_devices d WHERE d.mac::text = ANY (r.macs)
+                                AND device_scan_enroll_type_ok({_EFFECTIVE_TYPE}))""")
+    linux_ok = bool(ssh_trust.admin_access(conn, None)[1])
+    windows_ok = bool(ssh_trust.admin_access(conn, "windows")[1])
+    if not (linux_ok or windows_ok):
+        return
     rows = conn.execute(
         f"""SELECT d.id, host(d.ip) AS ip, d.mac::text AS mac, COALESCE(NULLIF(d.hostname, ''), d.label, '') AS hostname,
                    COALESCE(d.os_guess, '') AS os
             FROM net_devices d
             WHERE d.online AND d.ip IS NOT NULL AND d.mac IS NOT NULL AND d.source <> 'self'
+              AND device_scan_enroll_type_ok({_EFFECTIVE_TYPE})
+              AND CASE WHEN device_os_family_of(d.os_guess) = 'windows' THEN %(windows)s ELSE %(linux)s END
               AND (d.ssh_checked_at IS NULL OR d.ssh_checked_at < now() - interval '{RECHECK}')
               AND NOT EXISTS (SELECT 1 FROM devices b WHERE d.mac IN (b.mac, b.wifi_mac))
             ORDER BY d.ssh_checked_at NULLS FIRST, d.first_seen_at DESC
-            LIMIT {BATCH}"""
+            LIMIT {BATCH}""", {"windows": windows_ok, "linux": linux_ok}
     ).fetchall()
     if not rows:
         return
@@ -87,4 +108,4 @@ def run(conn) -> None:
         conn.execute(
             """INSERT INTO device_enroll_requests (source, hostname, os, macs, ip, host_keys, key_ok)
                VALUES ('scan', %s, %s, %s, %s, %s, %s)""", (r["hostname"], r["os"][:120], [r["mac"]], r["ip"], keys, res == "ok"))
-        activity.record(conn, f"SSH'i açık yeni cihaz onay bekliyor: {r['mac']} ({r['ip']})")
+        activity.record(conn, f"Yönetim servisi açık yeni cihaz onay bekliyor: {r['mac']} ({r['ip']})")

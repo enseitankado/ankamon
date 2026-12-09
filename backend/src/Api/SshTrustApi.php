@@ -34,6 +34,7 @@ use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Db;
 use Ankamon\Core\Request;
+use Ankamon\Core\Settings;
 
 /**
  * SSH güveni (kullanıcı isteği 2026-11-30; göç 072, worker ankamon/ssh_trust.py): onay bekleyen cihazlar, cihazların SSH
@@ -68,17 +69,44 @@ final class SshTrustApi
         return '{' . implode(',', array_map(static fn($v) => '"' . addcslashes((string) $v, '"\\') . '"', $items)) . '}';
     }
 
+    /** Cihaz yönetici parolası tanımlı mı: Windows için windows_admin_access, öteki aileler için ssh_access (kullanıcı isteği 2026-12-09). */
+    public static function adminPasswordSet(bool $windows): bool
+    {
+        return (Settings::get($windows ? 'windows_admin_access' : 'ssh_access')['password'] ?? '') !== '';
+    }
+
+    /**
+     * Onay bekleyen isteklerden gösterilecekler (SQL koşulu, $alias = device_enroll_requests). Ağ taramasıyla gelen istek
+     * (source 'scan') yalnız ilgili cihaz yönetici parolası tanımlıyken işler (kullanıcı isteği 2026-12-09): parola yokken
+     * onay süreci hiç işlemez — worker tasks/asset_ssh_check de o durumda yeni istek açmaz. Katılım komutuyla gelen istek
+     * (anahtarla girilir) parolaya bağlı değildir.
+     */
+    public static function shownRequestSql(string $alias = 'r'): string
+    {
+        $windows = "(device_os_family_of($alias.os) = 'windows' OR $alias.family = 'windows')";
+        $linuxOk = self::adminPasswordSet(false) ? 'true' : 'false';
+        $windowsOk = self::adminPasswordSet(true) ? 'true' : 'false';
+        return "($alias.status = 'pending' AND ($alias.source <> 'scan' OR CASE WHEN $windows THEN $windowsOk ELSE $linuxOk END))";
+    }
+
     /** GET /api/ssh-trust — pencere verisi. */
     public function index(Request $request, array $user): array
     {
+        // Onay bekleyenler (kullanıcı isteği 2026-12-09): varlığın Varlıklar'daki adı, bilgisayar adı ve ağda son görülme zamanı
+        // (varlık kaydı yoksa isteğin son güncellenme anı); onay penceresi cihaz yönetici parolasının tanımlı olup olmadığını bilir.
         $requests = Db::all(
             "SELECT r.id, r.source, r.hostname, r.os, r.family, array_to_json(r.macs) AS macs, host(r.ip) AS ip, r.key_ok, r.code,
                     array_to_json(r.host_keys) AS host_keys, extract(epoch FROM r.updated_at)::bigint AS at,
+                    extract(epoch FROM GREATEST(n.last_seen_at, r.updated_at))::bigint AS seen_at,
+                    COALESCE(NULLIF(n.label, ''), NULLIF(n.hostname, ''), NULLIF(r.hostname, ''), n.vendor, host(r.ip)) AS asset_name,
+                    (device_os_family_of(r.os) = 'windows' OR r.family = 'windows') AS windows,
                     d.id AS device_id, COALESCE(NULLIF(d.label, ''), d.hostname) AS device_name, host(d.ip) AS device_ip
                FROM device_enroll_requests r
                LEFT JOIN LATERAL (SELECT * FROM devices x WHERE COALESCE(x.mac::text, '') = ANY(r.macs)
                                      OR COALESCE(x.wifi_mac::text, '') = ANY(r.macs) ORDER BY x.id LIMIT 1) d ON true
-              WHERE r.status = 'pending' ORDER BY r.updated_at DESC"
+               LEFT JOIN LATERAL (SELECT nd.label, nd.hostname, nd.vendor, nd.last_seen_at FROM net_devices nd
+                                   WHERE nd.mac::text = ANY(r.macs) ORDER BY nd.last_seen_at DESC NULLS LAST LIMIT 1) n ON true
+              WHERE " . self::shownRequestSql() . " ORDER BY r.updated_at DESC"
         );
         $devices = Db::all(
             "SELECT b.id, COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip), b.mac::text) AS name, host(b.ip) AS ip, b.ssh_ok,
@@ -98,6 +126,7 @@ final class SshTrustApi
         }
         unset($d);
         foreach ($requests as &$r) {
+            $r['admin_password_set'] = self::adminPasswordSet((bool) $r['windows']);
             $r['fingerprint'] = self::fingerprint(json_decode((string) $r['host_keys'], true) ?: []);
             $r['macs'] = json_decode((string) $r['macs'], true) ?: [];
             unset($r['host_keys']);

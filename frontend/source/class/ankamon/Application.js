@@ -117,6 +117,8 @@ qx.Class.define("ankamon.Application", {
         await ankamon.ext.Extensions.start({ user, app: this });
         this.__show(new ankamon.ui.Shell(user));
         ankamon.ui.profile.IdleLock.start(user);
+        // İlk kurulum: cihaz yönetici parolası tanımlı değilse uyarı → Sistem ▸ Ayarlar ▸ Cihaz erişimi (kullanıcı isteği 2026-12-09).
+        ankamon.ui.devices.DeviceAdminPasswordNotice.check(user);
       } catch (e) {
         if (!user && e && e.locked) {
           // Sayfa kilitli oturumla açıldı (F5 kilidi kaldırmaz): kilit açılınca arayüz kurulur.

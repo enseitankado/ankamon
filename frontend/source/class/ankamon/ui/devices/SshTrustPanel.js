@@ -80,8 +80,9 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
     this.__approve = button(top, "Onayla", "Seçili cihazlar Ankamon'a eklenir ve SSH kimlikleri sabitlenir", () => this.__decide("approve"));
     this.__reject = button(top, "Reddet", "Seçili cihazlara bağlanılmaz; aynı cihaz yeniden sorulmaz", () => this.__decide("reject"));
     this.add(top);
-    this.__reqTable = this.__grid(["id", "Cihaz", "IP adresi", "MAC adresi", "Nereden", "Kayıtlı cihaz", "SSH kimliği", "İşletim sistemi"],
-      [0, 150, 115, 135, 130, 170, 230, 160], 150);
+    // Kullanıcı isteği 2026-12-09: bilgisayar adı ve görülme zamanı ayrı sütun; Cihaz = Varlıklar'daki adı.
+    this.__reqTable = this.__grid(["id", "Cihaz", "Bilgisayar adı", "IP adresi", "MAC adresi", "Görülme zamanı", "Nereden",
+      "Kayıtlı cihaz", "SSH kimliği", "İşletim sistemi"], [0, 150, 140, 115, 135, 125, 130, 170, 230, 160], 150);
     this.add(this.__reqTable);
 
     this.add(new qx.ui.basic.Label("<b>Cihazlar</b>").set({ rich: true, marginTop: 4 }));
@@ -95,22 +96,25 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
         "değişmiş (Kimlik durumu «Değişti — onay bekliyor») cihaz seçiliyken açılır.", () => this.__op("accept_identity",
         "Seçili cihazların YENİ SSH kimliği kabul edilsin mi? Cihazın imajını siz yenilemediyseniz onaylamayın: yerine başka bir cihaz " +
         "geçmiş olabilir.")), has(d => !!d.pending_fingerprint)],
-      [button(mid, "Parolaya izin ver", "Cihaza (yalnız sabitlenmiş kimliğine) parolayla bağlanılır; sonra kendiliğinden anahtara geçer. " +
-        "İmajı yenilenen ya da ilk kez eklenen cihaz için.", () => this.__op("allow_password",
-        "Seçili cihazlara ortak SSH parolasıyla bağlanılsın mı?")), has(d => d.auth !== "password")],
-      [button(mid, "Bağlantıyı engelle", "Ankamon seçili cihazlara SSH ile bağlanmaz", () => this.__op("block",
-        "Seçili cihazlara SSH ile bağlanılmasın mı?")), has(d => d.auth !== "none")],
-      [button(mid, "Cihaza özel root parolası ver", "Anahtara geçmiş cihazlarda root'a rastgele, cihaza özel parola verir (şifreli saklanır)",
-        () => this.__job("ssh_root_rotate", "Cihaza özel root parolası",
-          "Seçili cihazlarda root parolası değişecek; eski ortak parola bu cihazlarda geçmez olur. Devam edilsin mi?")), has(d => d.auth === "key")],
+      [button(mid, "Parolaya izin ver", "Cihaza (yalnız sabitlenmiş kimliğine) cihaz yönetici hesabıyla bağlanılır; sonra kendiliğinden " +
+        "anahtara geçer. İmajı yenilenen ya da ilk kez eklenen cihaz için.", () => this.__op("allow_password",
+        "Seçili cihazlara Sistem ▸ Ayarlar ▸ Cihaz erişimi'ndeki cihaz yönetici hesabıyla bağlanılsın mı?")), has(d => d.auth !== "password")],
+      [button(mid, "Bağlantıyı engelle", "Ankamon seçili cihazların yönetim servisine bağlanmaz (bir daha sorulmaz)", () => this.__op("block",
+        "Ankamon seçili cihazlara bağlanmasın mı?")), has(d => d.auth !== "none")],
+      [button(mid, "Cihaza özel parola ver", "Anahtara geçmiş Linux cihazlarda cihaz yönetici kullanıcısına rastgele, cihaza özel parola " +
+        "verir (şifreli saklanır)", () => this.__job("ssh_root_rotate", "Cihaza özel parola",
+          "Seçili cihazlarda cihaz yönetici parolası değişecek; eski ortak parola bu cihazlarda geçmez olur. Devam edilsin mi?")),
+      has(d => d.auth === "key")],
       [button(mid, "SSH kimliğini yenile", "Aynı imajdan çıkan cihazlarda kimlik kopyadır; cihaza özel yenisi üretilir",
         () => this.__job("ssh_hostkey_renew", "SSH kimliğini yenile", "Seçili cihazların SSH kimliği yeniden üretilsin mi?")),
       has(d => d.auth !== "none")]
     ];
-    this.__reveal = button(mid, "Root parolasını göster", "Tek cihaz seçin (gösterim denetim kaydına yazılır)", () => this.__showPassword());
+    this.__reveal = button(mid, "Cihaz yönetici parolasını göster", "Tek cihaz seçin (gösterim denetim kaydına yazılır)",
+      () => this.__showPassword());
     this.add(mid);
-    this.__devTable = this.__grid(["id", "Cihaz", "IP adresi", "MAC adresi", "Bağlanma", "Kimlik durumu", "SSH kimliği", "Root parolası", "Not"],
-      [0, 170, 115, 135, 85, 150, 230, 110, 220], 220);
+    // «Root parolası» → «Cihaz yönetici parolası» (kullanıcı isteği 2026-12-09: Windows cihazlar da yönetiliyor).
+    this.__devTable = this.__grid(["id", "Cihaz", "IP adresi", "MAC adresi", "Bağlanma", "Kimlik durumu", "SSH kimliği",
+      "Cihaz yönetici parolası", "Not"], [0, 170, 115, 135, 85, 150, 230, 150, 220], 220);
     this.__devTable.getTableColumnModel().setDataCellRenderer(8, new qx.ui.table.cellrenderer.Html());
     this.add(this.__devTable, { flex: 1 });
 
@@ -252,8 +256,9 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
       this.__reqNone.setVisibility(hasRequests ? "excluded" : "visible");
       this.__reqBar.setVisibility(hasRequests ? "visible" : "excluded");
       this.__reqTable.setVisibility(hasRequests ? "visible" : "excluded");
-      fill(this.__reqTable, res.requests.map(r => [r.id, r.hostname || r.ip || "", r.ip || "", r.macs.join(", "),
-        r.source === "enroll" ? `Katılım komutu (${r.code})` : (r.key_ok ? "Ağda görüldü, anahtar var" : "Ağda görüldü"),
+      fill(this.__reqTable, res.requests.map(r => [r.id, r.asset_name || r.hostname || r.ip || "", r.hostname || "", r.ip || "",
+        r.macs.join(", "), r.seen_at ? F.dateTime(r.seen_at * 1000) : "",
+        r.source === "enroll" ? `Katılım komutu (${r.code})` : (r.key_ok ? "Ağ taraması, anahtar var" : "Ağ taraması"),
         r.device_id ? `${r.device_name || "#" + r.device_id} (${r.device_ip || "IP yok"})` : "Yeni cihaz", r.fingerprint, r.os]));
       const busy = this.__busy || new Map();
       fill(this.__devTable, res.devices.map(d => [d.id, d.name || "#" + d.id, d.ip || "",
@@ -284,10 +289,20 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
 
     async __decide(what) {
       const ids = this.__ids(this.__reqTable);
-      const names = this.__data.requests.filter(r => ids.includes(r.id)).map(r =>
-        `• ${qx.bom.String.escape(r.hostname || r.ip || "")} (${qx.bom.String.escape(r.ip || "")}) ${r.fingerprint}`).join("<br>");
+      const chosen = this.__data.requests.filter(r => ids.includes(r.id));
+      const names = chosen.map(r =>
+        `• ${qx.bom.String.escape(r.asset_name || r.hostname || r.ip || "")} (${qx.bom.String.escape(r.ip || "")}) ${r.fingerprint}`).join("<br>");
+      // Anahtarla girilemeyen cihazda onay = cihaz yönetici hesabıyla bağlanma (kullanıcı isteği 2026-12-09: onay penceresi bunu söyler).
+      const byPassword = chosen.filter(r => !r.key_ok);
+      const noPassword = byPassword.filter(r => !r.admin_password_set);
+      const warn = !byPassword.length ? "" : "<br><br>" + (noPassword.length
+        ? `<b>${noPassword.length} cihazın cihaz yönetici parolası tanımlı değil:</b> onaylasanız da Ankamon bu cihazlara bağlanamaz. ` +
+          "Önce Sistem ▸ Ayarlar ▸ Cihaz erişimi'nden parolayı tanımlayın."
+        : "Ankamon'un anahtarı bu cihazlarda yok. Onaylarsanız Ankamon onlara Sistem ▸ Ayarlar ▸ Cihaz erişimi'ndeki cihaz " +
+          "yönetici hesabıyla bağlanmayı dener (parola cihaza gönderilir). Cihazdaki parola farklıysa cihaz yönetilemez; " +
+          "yönetmeyeceğiniz cihazı (modem, başkasına ait bilgisayar…) onaylamayın, reddedin.");
       if (what === "approve" && !await ankamon.ui.Dialog.confirm("Bu cihazlar Ankamon'a eklensin mi? Ad, IP ve MAC'i tanıdığınızdan " +
-        "emin olun.<br><br>" + names, "Onayla")) {
+        "emin olun.<br><br>" + names + warn, "Onayla")) {
         return;
       }
       const approved = [];
@@ -352,7 +367,7 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
     async __showPassword() {
       try {
         const res = await ankamon.io.Api.post(`/ssh-trust/devices/${this.__ids(this.__devTable)[0]}/reveal`, {});
-        ankamon.ui.Dialog.alert(`<code style="font-size:16px;user-select:text">${qx.bom.String.escape(res.password)}</code>`, "Root parolası");
+        ankamon.ui.Dialog.alert(`<code style="font-size:16px;user-select:text">${qx.bom.String.escape(res.password)}</code>`, "Cihaz yönetici parolası");
       } catch (e) {
         ankamon.ui.Dialog.error(e);
       }

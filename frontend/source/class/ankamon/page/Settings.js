@@ -112,29 +112,39 @@ qx.Class.define("ankamon.page.Settings", {
       const accessPage = this.__page("Cihaz erişimi");
       const access = new qx.ui.container.Composite(new qx.ui.layout.VBox(12)).set({ paddingRight: 8 });
       accessPage.add(new qx.ui.container.Scroll(access), { flex: 1 });
-      // "root" yerine "yönetici" (kullanıcı isteği 2026-12-04): hesap işletim sistemine göre değişir; ipucu açıklar.
-      const adminHint = ankamon.ui.ToolTipPolicy.wrapped("Uzak istemcinin yönetici hesabı: Linux'larda root, " +
-        "Windows'larda Administrator (ya da yönetici yetkili başka bir hesap).");
-      const ssh = new ankamon.ui.Form();
-      ssh.text("user", "Yönetici hesabı", settings.ssh_access.user, "Linux'ta root, Windows'ta Administrator").setToolTip(adminHint);
-      ssh.password("password", "Yönetici parolası", settings.ssh_access.password_set ? "kayıtlı — değiştirmek için yazın" : "henüz girilmedi")
-        .setToolTip(adminHint);
-      this.__section(access, "SSH erişimi",
-        "Uzak istemcilere otomatik bağlanmak için yönetici parolasını tanımlayınız. Uzaktan işlemler, toplu komut ve web " +
-        "terminal cihazlara bu hesapla bağlanır. Hesap, cihazlarda SSH ile girişe izin verilen yönetici hesabı olmalıdır " +
-        "(Linux'larda root, Windows'larda Administrator). Anahtara geçmiş cihazlarda parola kullanılmaz; parola yalnız " +
-        "onayladığınız ve SSH kimliği kaydedilmiş cihazlara gönderilir.", ssh);
-      // SSH güveni ayrı sekmede (kullanıcı isteği 2026-12-07; eskiden buradaki düğme pencere açıyordu).
+      // Cihaz yönetici hesabı (kullanıcı isteği 2026-12-09): Linux ve Windows cihazlar için ayrı kullanıcı adı ve parola; bu
+      // sekmede «SSH» ve «root» geçmez (kullanıcıya «cihaz yönetici hesabı»). Linux hesabı settings.ssh_access (Linux ve macOS),
+      // Windows hesabı settings.windows_admin_access (varsayılan Administrator; worker ssh_trust.admin_access). Parola tanımlı
+      // değilse ağ taramasından onay isteği açılmaz (worker tasks/asset_ssh_check).
+      const saved = set => set ? "kayıtlı — değiştirmek için yazın" : "henüz girilmedi";
+      const linuxAdmin = new ankamon.ui.Form();
+      linuxAdmin.text("user", "Kullanıcı adı", settings.ssh_access.user);
+      linuxAdmin.password("password", "Parola", saved(settings.ssh_access.password_set));
+      this.__section(access, "Linux cihaz yönetici hesabı",
+        "Ankamon Linux (ve macOS) cihazlara bu hesapla bağlanarak uzaktan işlemleri, toplu komutları ve web terminali çalıştırır. " +
+        "Hesap, cihazda tam yetkili yönetici hesabı olmalıdır. Ankamon'un anahtarını almış cihazlarda parola kullanılmaz; " +
+        "parola yalnız onayladığınız ve kimliği kaydedilmiş cihazlara gönderilir. Parola tanımlanmadan ağda bulunan Linux " +
+        "cihazlar onaya sunulmaz.", linuxAdmin);
+      const windowsAccess = settings.windows_admin_access || { user: "Administrator", password_set: false };
+      const windowsAdmin = new ankamon.ui.Form();
+      windowsAdmin.text("user", "Kullanıcı adı", windowsAccess.user || "Administrator");
+      windowsAdmin.password("password", "Parola", saved(windowsAccess.password_set));
+      this.__section(access, "Windows cihaz yönetici hesabı",
+        "Ankamon parolayla bağlandığı Windows cihazlarda bu hesabı kullanır. Varsayılan kullanıcı adı Administrator'dır; " +
+        "Windows'ta bu hesap çoğu zaman kapalı gelir — cihazlarınızda açık değilse yönetici yetkili başka bir hesabın adını " +
+        "yazın. Giriş ekranındaki İstemci ekle komutuyla katılan Windows bilgisayarlar Ankamon'un anahtarıyla yönetilir, bu " +
+        "hesabı kullanmaz. Parola tanımlanmadan ağda bulunan Windows cihazlar onaya sunulmaz.", windowsAdmin);
+      // Onay ve kimlikler ayrı sekmede (kullanıcı isteği 2026-12-07; eskiden buradaki düğme pencere açıyordu).
       const trustPage = this.__page(ankamon.ui.devices.SshTrustPanel.TAB);
-      const trust = new qx.ui.form.Button("SSH güveni sekmesine geç").set({ allowGrowX: false });
+      const trust = new qx.ui.form.Button("Onaylar ve kimlikler sekmesine geç").set({ allowGrowX: false });
       trust.addListener("execute", () => tabs.setSelection([trustPage]));
-      this.__section(access, "SSH güveni", "Onay bekleyen cihazlar, cihazların MAC adresi ve SSH kimliği, anahtar ve cihaza özel yönetici " +
-        "parolaları Sistem ▸ Ayarlar ▸ <b>SSH güveni</b> sekmesindedir.", trust);
+      this.__section(access, "Cihaz onayları ve kimlikleri", "Onay bekleyen cihazlar, cihazların MAC adresi ve kimliği, anahtar ve " +
+        "cihaza özel parolalar bir sonraki sekmededir.", trust);
       const samba = new ankamon.ui.Form();
       samba.text("user", "Kullanıcı adı", settings.samba_access.user);
-      samba.password("password", "Parola", settings.samba_access.password_set ? "kayıtlı — değiştirmek için yazın" : "henüz girilmedi");
+      samba.password("password", "Parola", saved(settings.samba_access.password_set));
       this.__section(access, "Samba erişimi",
-        "Cihazlardaki dosya paylaşımlarına (Samba) erişirken kullanılan hesap. SSH'tan bağımsız olarak saklanır.", samba);
+        "Cihazlardaki dosya paylaşımlarına (Samba) erişirken kullanılan hesap.", samba);
       // Ekranlar: cihazda x11vnc yoksa "Ekran istemcisini kur" arka planda kendiliğinden çalışsın mı
       // (bkz. worker/ankamon/screen/__main__.py; kutucukta "İstemci yükleniyor…" görünür).
       const vncAuto = new qx.ui.form.CheckBox("Ekran istemcisini otomatik kur").set({
@@ -196,7 +206,8 @@ qx.Class.define("ankamon.page.Settings", {
       save.addListener("execute", async () => {
         try {
           await ankamon.io.Api.put("/settings", {
-            ssh_access: ssh.values(),
+            ssh_access: linuxAdmin.values(),
+            windows_admin_access: windowsAdmin.values(),
             samba_access: samba.values(),
             screen_vnc_autoinstall: vncAuto.getValue(),
             organization: Object.assign(org.values(), facility.values(), { buildings: buildings.getValue() })

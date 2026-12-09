@@ -163,13 +163,15 @@ def _install_ssh_trust():
                     WHERE w.ticket_hash = %s AND w.ip = %s AND w.ticket_used_at IS NULL
                       AND w.requested_at > now() - interval '2 minutes' AND b.id = w.device_id AND t.device_id = b.id
                       AND t.auth <> 'none' AND cardinality(t.host_keys) > 0
-                RETURNING b.id, t.auth, t.host_keys""",
+                RETURNING b.id, t.auth, t.host_keys, device_os_family(b.id) AS family""",
                 (hashlib.sha256((password or "").encode()).hexdigest(), str(hostname))).fetchone()
             if not row or int(port) != 22:
                 raise paramiko.AuthenticationException("Ankamon bileti geçersiz")
-            access = (conn.execute("SELECT value FROM settings WHERE key = 'ssh_access'").fetchone() or {}).get("value") or {}
+            # Cihaz yönetici hesabı (kullanıcı isteği 2026-12-09): parolayla bağlanılan Windows cihazda Windows hesabı; anahtarla
+            # bağlanılan Windows cihazda katılım betiğinin açtığı genel hesap (ssh_trust.admin_access).
+            general_user, general_password = trust.admin_access(conn, row["family"] if row["auth"] == "password" else None)
             own = trust.root_password(conn, row["id"]) if row["auth"] == "password" else None
-            user = trust.login_user(conn, row["id"]) or access.get("user") or "root"
+            user = trust.login_user(conn, row["id"]) or general_user
         keys = HostKeys()
         for line in row["host_keys"]:
             entry = HostKeyEntry.from_line(f"{hostname} {line}")
@@ -180,7 +182,7 @@ def _install_ssh_trust():
         if row["auth"] == "key":
             password, pkey = None, paramiko.Ed25519Key.from_private_key_file(trust.KEY)
         else:
-            password, pkey = own or access.get("password") or "", None
+            password, pkey = own or general_password, None
         return original(self, hostname, port, user, password, pkey, **kwargs)
 
     paramiko.SSHClient.connect = connect

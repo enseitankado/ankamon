@@ -67,22 +67,26 @@ final class RecommendationsApi
         return ['items' => $out, 'at' => time()];
     }
 
-    /** Önşart: cihazlara erişim (ve katılım betiği) için Cihaz erişimi parolası tanımlı olmalı. */
+    /**
+     * Önşart: cihazlara erişim için cihaz yönetici parolası tanımlı olmalı. İlk kurulumda (hiçbir parola yok, anahtarla
+     * yönetilen cihaz da yok) Genel bakış'ta görünür; arayüz girişte ayrıca uyarı penceresi açar (ui.devices.DeviceAdminPasswordNotice
+     * bu kuralın anahtarına — accessPassword — bakar). Kullanıcı isteği 2026-12-09: «root» ve «SSH» geçmez; Linux ve Windows
+     * cihazlar için ayrı cihaz yönetici hesabı; parola yokken ağ taramasından onay isteği de açılmaz.
+     */
     private function accessPassword(array $user): ?array
     {
-        if (!$user['is_admin'] || (Settings::get('ssh_access')['password'] ?? '') !== ''
+        if (!$user['is_admin'] || SshTrustApi::adminPasswordSet(false) || SshTrustApi::adminPasswordSet(true)
             || Db::value("SELECT 1 FROM device_ssh_trust WHERE auth = 'key' LIMIT 1")) {  // anahtarlı cihazda parola gerekmez
             return null;
         }
-        // İlk kurulumda Genel bakış'ta görünür (kullanıcı isteği 2026-12-04): "root" yerine "yönetici" — hesap işletim
-        // sistemine göre değişir (Linux'ta root, Windows'ta Administrator); ipucu (hint) arayüzde başlığın üzerinde gösterilir.
         return [
             'level' => 'warn',
-            'title' => 'Uzak istemcilere otomatik bağlanmak için yönetici parolasını tanımlayınız',
-            'text' => "Ankamon uzak istemcilere SSH ile bu yönetici hesabı ve parolasıyla bağlanır (Linux'larda root, Windows'larda "
-                . "Administrator). Giriş ekranındaki İstemci ekle komutuyla katılan bilgisayarlarda parola gerekmez.",
-            'hint' => "Yönetici hesabı: Linux'larda root, Windows'larda Administrator (ya da yönetici yetkili başka bir hesap).",
-            'action' => ['type' => 'settings', 'tab' => 'Cihaz erişimi', 'label' => 'Yönetici parolasını tanımla'],
+            'title' => 'Cihazları yönetebilmek için cihaz yönetici parolasını tanımlayın',
+            'text' => 'Ankamon ağdaki cihazlara cihaz yönetici hesabıyla bağlanarak onları yönetir. Hesap ve parola Sistem ▸ Ayarlar ▸ '
+                . 'Cihaz erişimi sekmesinde Linux ve Windows cihazlar için ayrı ayrı tanımlanır. Parola tanımlanmadan ağda bulunan '
+                . 'cihazlar onaya sunulmaz. Giriş ekranındaki İstemci ekle komutuyla katılan bilgisayarlarda parola gerekmez.',
+            'hint' => 'Cihaz yönetici hesabı: cihazda tam yetkili yönetici hesabı (Windows cihazlarda varsayılan Administrator).',
+            'action' => ['type' => 'settings', 'tab' => 'Cihaz erişimi', 'label' => 'Cihaz yönetici parolasını tanımla'],
         ];
     }
 
@@ -92,20 +96,36 @@ final class RecommendationsApi
         if (!$user['is_admin']) {
             return null;
         }
-        $new = (int) Db::value("SELECT count(*) FROM device_enroll_requests WHERE status = 'pending'");
+        // Taramayla gelen istek yalnız cihaz yönetici parolası tanımlıyken sayılır (SshTrustApi::shownRequestSql, kullanıcı isteği
+        // 2026-12-09); «SSH'i açık» denmez, «yönetim servisi açık» denir.
+        $pending = Db::one("SELECT count(*) FILTER (WHERE r.source = 'scan') AS scan, count(*) FILTER (WHERE r.source <> 'scan') AS enroll
+                              FROM device_enroll_requests r WHERE " . SshTrustApi::shownRequestSql());
+        $scan = (int) $pending['scan'];
+        $enroll = (int) $pending['enroll'];
         $changed = (int) Db::value("SELECT count(*) FROM device_ssh_trust WHERE auth <> 'none' AND cardinality(pending_host_keys) > 0");
-        if ($new + $changed === 0) {
+        if ($scan + $enroll + $changed === 0) {
             return null;
         }
+        $text = [];
+        if ($scan) {
+            $text[] = 'Ağ taramasında yönetim servisi açık bilgisayar bulundu. Onaylarsanız Ankamon bu cihazlara cihaz yönetici ' .
+                'hesabıyla (Sistem ▸ Ayarlar ▸ Cihaz erişimi) bağlanmayı dener; cihazdaki parola farklıysa cihaz yönetilemez. ' .
+                'Yönetmeyeceğiniz cihazı reddedin; bir daha sorulmaz.';
+        }
+        if ($enroll) {
+            $text[] = 'Katılım komutunu çalıştıran bilgisayarlar onayınızı bekliyor.';
+        }
+        $text[] = 'Ankamon tanımadığı cihaza bağlanmaz.' . ($changed ? ' Kimliği değişen cihazın imajı yenilenmiş olabilir ya da yerine ' .
+            'başka bir cihaz geçmiştir; emin değilseniz onaylamayın.' : '');
         return [
             'level' => $changed ? 'warn' : 'info',
             'title' => implode(', ', array_filter([
-                $new ? "$new cihaz onayınızı bekliyor" : '',
+                $scan ? "Ağda yönetim servisi açık $scan yeni cihaz bulundu" : '',
+                $enroll ? "$enroll cihaz katılım onayınızı bekliyor" : '',
                 $changed ? "$changed cihazın SSH kimliği değişti" : '',
             ])),
-            'text' => 'Ankamon tanımadığı cihaza bağlanmaz. Kimliği değişen cihazın imajı yenilenmiş olabilir ya da yerine başka bir ' .
-                'cihaz geçmiştir; emin değilseniz onaylamayın.',
-            'count' => $new + $changed,
+            'text' => implode(' ', $text),
+            'count' => $scan + $enroll + $changed,
             'action' => ['type' => 'sshtrust', 'label' => 'SSH güvenini aç…'],
         ];
     }

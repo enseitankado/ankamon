@@ -120,6 +120,14 @@ final class DevicesApi
         (EXISTS (SELECT 1 FROM device_ssh_trust t WHERE t.device_id = b.id AND (t.root_secret IS NOT NULL OR t.login_secret IS NOT NULL))
          OR EXISTS (SELECT 1 FROM device_credentials c WHERE c.device_id = b.id AND c.root_password <> '')) AS ssh_own_password,
         EXISTS (SELECT 1 FROM device_ssh_trust t WHERE t.device_id = b.id AND cardinality(t.pending_host_keys) > 0) AS ssh_identity_changed,
+        -- Parolayla bağlanılan cihazın ailesine göre cihaz yönetici parolası (Windows: windows_admin_access, öteki: ssh_access)
+        -- tanımlı değil (kullanıcı isteği 2026-12-09): «Hayır (parola)» ipucu «cihaz parolayı kabul etmiyor» yerine bunu söyler.
+        (EXISTS (SELECT 1 FROM device_ssh_trust t WHERE t.device_id = b.id AND t.auth = 'password' AND t.login_secret IS NULL
+                   AND t.root_secret IS NULL)
+         AND NOT EXISTS (SELECT 1 FROM device_credentials c WHERE c.device_id = b.id AND c.root_password <> '')
+         AND COALESCE((SELECT s.value->>'password' FROM settings s
+                        WHERE s.key = CASE WHEN device_os_family(b.id) = 'windows' THEN 'windows_admin_access' ELSE 'ssh_access' END),
+                      '') = '') AS admin_password_missing,
         -- Varlık türü «Akıllı tahta» mı (grup listesinde Tahta sınıfı sütunu buna göre görünür; kullanıcı isteği 2026-12-01).
         EXISTS (SELECT 1 FROM net_devices nd WHERE (nd.mac = b.mac OR nd.mac = b.wifi_mac)
                 AND COALESCE(NULLIF(nd.device_type, ''), nd.type_auto) = 'Akıllı tahta') AS asset_is_board";

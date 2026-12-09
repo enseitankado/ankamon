@@ -51,6 +51,8 @@ CRED_DIR = "/run/ankamon/device-ssh"
 HOST_ALIAS = "ankamon-device"
 # _device_access: genel parola tanımlı değilken anahtarlı cihazlar yine yönetilsin; süzgeç bunu parola olarak göndermez.
 NO_PASSWORD = "ankamon-parola-tanimsiz"
+# Windows cihaz yönetici hesabının varsayılan kullanıcı adı (kullanıcı isteği 2026-12-09; settings.windows_admin_access).
+WINDOWS_ADMIN_USER = "Administrator"
 
 _HOST_KEY_RE = re.compile(r"^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(?:256|384|521)) ([A-Za-z0-9+/]+={0,2})(?:\s|$)")
 KEY_OPTIONS = [
@@ -157,18 +159,31 @@ def _put(name: str, text: str) -> None:
     os.rename(path + ".tmp", path)
 
 
+def admin_access(conn, family: str | None) -> tuple[str, str]:
+    """Cihaz yönetici hesabı (kullanıcı, parola; parola tanımlı değilse ''). Kullanıcı isteği 2026-12-09: Linux ve Windows
+    cihazlar için ayrı hesap — Windows'ta settings.windows_admin_access (varsayılan Administrator), öteki ailelerde (Linux,
+    macOS, bilinmeyen) settings.ssh_access. Windows hesabı yalnız PAROLAYLA bağlanılan Windows cihazda kullanılır; katılım
+    komutuyla anahtar almış Windows cihaza katılım betiğinin açtığı hesapla (ssh_access.user) anahtarla bağlanılır."""
+    key, default = ("windows_admin_access", WINDOWS_ADMIN_USER) if family == "windows" else ("ssh_access", "root")
+    row = conn.execute("SELECT value FROM settings WHERE key = %s", (key,)).fetchone()
+    value = (row["value"] if row else None) or {}
+    return value.get("user") or default, value.get("password") or ""
+
+
 def sync(conn) -> None:
     """Süzgecin okuduğu dosyalar (/run açılışta boş gelir, adresler değişir). Aynı IP'de iki kayıt varsa son görülen geçerli."""
     rows = conn.execute(
         """SELECT DISTINCT ON (b.ip) host(b.ip) AS ip, t.auth, t.host_keys,
                   CASE WHEN t.auth = 'password' THEN c.root_password END AS root_password, t.login_user, t.device_id,
-                  (t.auth = 'password' AND t.login_secret IS NOT NULL) AS own_login
+                  (t.auth = 'password' AND t.login_secret IS NOT NULL) AS own_login,
+                  (t.auth = 'password' AND device_os_family(b.id) = 'windows') AS windows_password
              FROM devices b JOIN device_ssh_trust t ON t.device_id = b.id
              LEFT JOIN device_credentials c ON c.device_id = b.id
             WHERE b.ip IS NOT NULL
             ORDER BY b.ip, b.online DESC, b.last_seen_at DESC NULLS LAST, b.id""").fetchall()
     os.makedirs(CRED_DIR, mode=0o700, exist_ok=True)
     wanted: dict[str, str] = {}
+    windows_user, windows_password = admin_access(conn, "windows")
     for r in rows:
         if r["auth"] == "none":
             continue
@@ -186,6 +201,11 @@ def sync(conn) -> None:
             wanted[r["ip"]] = r["root_password"]
         if r["login_user"]:
             wanted[r["ip"] + ".user"] = r["login_user"]
+        elif r["windows_password"]:
+            # Parolayla bağlanılan Windows cihaz: çağıranın verdiği genel (Linux) hesabın yerine Windows cihaz yönetici hesabı.
+            # Windows parolası tanımlı değilse süzgeç bağlanmaz («parola tanımlı değil»): Linux parolası Windows'a gitmez.
+            wanted[r["ip"] + ".user"] = windows_user
+            wanted.setdefault(r["ip"], windows_password or NO_PASSWORD)
     for name in os.listdir(CRED_DIR):
         if name not in wanted and not name.endswith(".tmp"):
             os.unlink(os.path.join(CRED_DIR, name))

@@ -373,7 +373,9 @@ final class JobsApi
             // hesaplar (genel SSH kullanıcısı + cihaza özel giriş hesapları) kilitlenemez — kilitlenirse cihaz yönetilemez.
             // Cihazda actions/user-lock/run.sh de bunları ve UID 1000'in altını ayrıca reddeder.
             $names = preg_split('/[\s,]+/', strtolower((string) ($values['KULLANICILAR'] ?? '')), -1, PREG_SPLIT_NO_EMPTY);
-            $protected = array_merge(self::UNLOCKABLE_USERS, [strtolower((string) (Settings::get('ssh_access')['user'] ?? '') ?: 'root')],
+            // Windows cihaz yönetici hesabı da korunur (kullanıcı isteği 2026-12-09; settings.windows_admin_access).
+            $protected = array_merge(self::UNLOCKABLE_USERS, [strtolower((string) (Settings::get('ssh_access')['user'] ?? '') ?: 'root'),
+                    mb_strtolower((string) (Settings::get('windows_admin_access')['user'] ?? '') ?: 'administrator')],
                 array_column(Db::all("SELECT DISTINCT lower(login_user) AS u FROM device_ssh_trust WHERE login_user <> ''"), 'u'));
             $blocked = array_values(array_unique(array_intersect($names, $protected)));
             if ($blocked) {
