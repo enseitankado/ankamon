@@ -222,7 +222,7 @@ qx.Class.define("ankamon.page.Logs", {
 
       let columns;
       if (command) {
-        this.__extra = this.__select([["", "Tüm kaynaklar"], ["action", "Hazır işlem"], ["command", "Serbest komut"], ["webshell", "Web terminal"], ["screen", "Ekran izleme / yönetim"],
+        this.__extra = this.__select([["", "Tüm kaynaklar"], ["action", "Hazır komut"], ["command", "Serbest komut"], ["webshell", "Web terminal"], ["screen", "Ekran izleme / yönetim"],
           // Cihazdaki kullanıcının kendi çalıştırdığı sudo/pkexec/su (syslog'dan kopyalanır — bkz. db/migrations/028).
           ["local", "Cihazda yerel (sudo/pkexec/su)"]]);
         bar.add(this.__extra);

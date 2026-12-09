@@ -272,7 +272,9 @@ const MESSAGES = {
   4001: "Cihaz kaydı ya da IP adresi bulunamadı.",
   4002: "Cihaza uzaktan yönetim bağlantısıyla ulaşılamadı (kapalı ya da ağda değil). Yeniden deneniyor…",
   4003: "Uzaktan yönetim bağlantısında giriş reddedildi — Ayarlar ▸ Cihaz erişimi'ndeki cihaz yönetici hesabını denetleyin.",
-  4004: "Cihazda ekran istemcisi (x11vnc) kurulu değil. Hazır işlemlerden \"Ekran istemcisini kur\"u çalıştırın ya da Ayarlar → Cihaz erişimi'nde otomatik kurulumu açın.",
+  // Kullanıcıya teknik ad (x11vnc, UltraVNC) gösterilmez; hazır komutların yeri «Komut çalıştır ▸ Hazır komutlar» (kullanıcı
+  // isteği 2026-12-09).
+  4004: "Bu cihazda ekran paylaşım programı kurulu değil. Komut çalıştır ▸ Hazır komutlar'dan \"Ekran istemcisini kur\"u çalıştırın ya da Ayarlar ▸ Cihaz erişimi'nde otomatik kurulumu açın.",
   4005: "Ekran paylaşımı başlatılamadı",
   // Köprü x11vnc yokken kurulumu arka planda başlattı (ayar: "Ekran istemcisini otomatik kur"). Kutucukta bunun yerine
   // sade açıklama + ilerleme gösterilir (bkz. Tile.showInstall, INSTALL_STAGES); bu metin yedek.
@@ -296,16 +298,18 @@ const INSTALL_STAGES = {
   kurulum: "Kuruluyor…",
   bitti: "Tamamlandı, ekrana bağlanılıyor…"
 };
-const FINAL = new Set([4001, 4003, 4004, 4029, 4030, 4031]);   // kendiliğinden yeniden denenmez
+// Kendiliğinden yeniden denenmez. 4004 (program yok) burada değil: seyrek denenir (Tile.NOT_INSTALLED_RETRY_MS) — otomatik
+// kurulum sonradan açılırsa ya da program elle kurulursa kutucuk sayfa yenilenmeden açılır.
+const FINAL = new Set([4001, 4003, 4029, 4030, 4031]);
 
 // Windows (UltraVNC, kullanıcı isteği 2026-12-09): köprünün kapanış nedenleri ASCII kısa addır (ext/windows/screen/start.ps1
 // stderr'i, worker screen/vncauth.py) — kullanıcıya Türkçe karşılığı gösterilir.
-const WINDOWS_4004 = "Bu Windows bilgisayarda ekran sunucusu (UltraVNC) kurulu değil. Hazır işlemlerden \"Ekran istemcisini kur\"u " +
-  "çalıştırın ya da Ayarlar → Cihaz erişimi'nde Windows için otomatik kurulumu açın.";
+const WINDOWS_4004 = "Bu Windows bilgisayarda ekran paylaşım programı kurulu değil. Komut çalıştır ▸ Hazır komutlar'dan " +
+  "\"Ekran istemcisini kur\"u çalıştırın ya da Ayarlar ▸ Cihaz erişimi'nde Windows için otomatik kurulumu açın.";
 const REASONS = {
-  "ultravnc-not-listening": "UltraVNC hizmeti çalışıyor ama ekranı paylaşmıyor (oturum açılırken olabilir)",
-  "ultravnc-not-loopback": "UltraVNC ağa açık dinliyordu; güvenlik için durduruldu — \"Ekran istemcisini kur\" ayarları düzeltir",
-  "ultravnc-broken": "UltraVNC kurulumu eksik — \"Ekran istemcisini kur\" onarır",
+  "ultravnc-not-listening": "ekran paylaşım hizmeti çalışıyor ama ekranı paylaşmıyor (oturum açılırken olabilir)",
+  "ultravnc-not-loopback": "ekran paylaşım hizmeti ağa açık dinliyordu; güvenlik için durduruldu — \"Ekran istemcisini kur\" ayarları düzeltir",
+  "ultravnc-broken": "ekran paylaşım programının kurulumu eksik — \"Ekran istemcisini kur\" onarır",
   "port-5900-busy": "cihazda 5900 portunu başka bir VNC programı kullanıyor",
   "vnc-password": "cihazdaki ekran sunucusu parolayı kabul etmedi",
   "vnc-timeout": "cihazdaki ekran sunucusu yanıt vermedi",
@@ -1259,8 +1263,15 @@ class Tile {
       this.timer = setTimeout(() => this.connect(), Tile.INSTALL_FAILED_RETRY_MS);
       return;
     }
+    if (code === 4004) {
+      // Program yok ve otomatik kurulum kapalı: yönerge kalır, seyrek ve sessizce yeniden denenir (ayar açılınca kurulur).
+      this.setState("error", (reason === "ultravnc" ? WINDOWS_4004 : MESSAGES[4004]) + ' <br><a href="#" data-retry>Yeniden dene</a>');
+      this.msg.querySelector("[data-retry]").addEventListener("click", ev => { ev.preventDefault(); clearTimeout(this.timer); this.connect(); });
+      this.quietRetry = true;
+      this.timer = setTimeout(() => this.connect(), Tile.NOT_INSTALLED_RETRY_MS);
+      return;
+    }
     let text = MESSAGES[code] || "Bağlantı kesildi. Yeniden deneniyor…";
-    if (code === 4004 && reason === "ultravnc") text = WINDOWS_4004;
     if (code === 4005 && reason) text += ": " + reasonText(reason);
     if (code === 1006 && !this.el.classList.contains("live")) text = "Bağlantı kurulamadı (yetki ya da sunucu). Yeniden deneniyor…";
     this.setState("error", text + (FINAL.has(code) ? ' <br><a href="#" data-retry>Yeniden dene</a>' : ""));
@@ -1435,6 +1446,8 @@ Tile.CONNECT_TIMEOUT_MS = 40000;
 Tile.INSTALL_POLL_MS = 5000;
 // Otomatik kurulum başarısızsa (4007) seyrek deneme — köprü zaten 10 dk boyunca yeniden kurmaz.
 Tile.INSTALL_FAILED_RETRY_MS = 60000;
+// Ekran programı yokken (4004) seyrek deneme: her deneme cihaza bir uzaktan yönetim bağlantısıdır.
+Tile.NOT_INSTALLED_RETRY_MS = 120000;
 // Kenardan boyutlandırmada en küçük kutucuk genişliği / görüntü yüksekliği (slider'ın alt sınırıyla uyumlu).
 Tile.MIN_W = 140;
 

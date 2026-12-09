@@ -69,7 +69,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
         return b;
       };
       this.__buttons = {
-        add: B("＋ Yeni görev", () => this.__edit(null), "Hazır işlem, komut, uzak bağlantı denetimi, anomali taraması… zamanla"),
+        add: B("＋ Yeni görev", () => this.__edit(null), "Hazır komut, serbest komut, uzak bağlantı denetimi, anomali taraması… zamanla"),
         edit: B("Düzenle", () => this.__edit(this.__selected())),
         run: B("▸ Şimdi çalıştır", () => this.__runNow(), "Zamanlamaya dokunmadan bir kez çalıştırır"),
         toggle: B("Durdur", () => this.__toggle()),

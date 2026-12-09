@@ -111,8 +111,9 @@ VNC_ACTION = "vnc-install"          # actions/vnc-install — Linux'ta x11vnc, W
 # Otomatik kurulum ayarı aileye göre (kullanıcı isteği 2026-12-09): Linux'ta x11vnc yalnız izlenirken çalışan küçük bir
 # pakettir, ayar varsayılan açık; Windows'ta UltraVNC kalıcı bir hizmettir — öğretmen/personel bilgisayarına Ekranlar
 # sekmesi açıldı diye sessizce kurulmasın: Windows ayarı varsayılan KAPALI, yönetici Ayarlar ▸ Cihaz erişimi'nden açar.
-VNC_AUTOINSTALL = {"linux": ("screen_vnc_autoinstall", True, "x11vnc", "Ekran istemcisini (x11vnc) kur — otomatik"),
-                   "windows": ("screen_vnc_autoinstall_windows", False, "ultravnc", "Ekran sunucusunu (UltraVNC) kur — otomatik")}
+# Görev başlığı kullanıcıya görünür: teknik ad yok (kullanıcı isteği 2026-12-09); program adı kapanış nedeninde (tarayıcı metni seçer).
+VNC_AUTOINSTALL = {"linux": ("screen_vnc_autoinstall", True, "x11vnc", "Ekran istemcisini kur — otomatik"),
+                   "windows": ("screen_vnc_autoinstall_windows", False, "ultravnc", "Ekran istemcisini kur — otomatik")}
 VNC_RETRY_AFTER_FAIL_MIN = 10       # başarısız otomatik kurulum bu kadar dakika yeniden denenmez
 
 
@@ -164,8 +165,7 @@ def _autoinstall(device_id: int, name: str, username: str, family: str = "linux"
             ).fetchone()["id"]
             conn.execute("INSERT INTO job_targets (job_id, device_id) VALUES (%s, %s)", (job_id, device_id))
             conn.execute("SELECT pg_notify('ankamon_jobs', %s)", (str(job_id),))
-            activity.record(conn, f"Ekranlar: {name} cihazında {'UltraVNC' if program == 'ultravnc' else 'x11vnc'} yok — "
-                                  "ekran programı otomatik kuruluyor")
+            activity.record(conn, f"Ekranlar: {name} cihazında ekran paylaşım programı yok — otomatik kuruluyor")
     log.info("%s: %s yok, otomatik kurulum görevi #%s başlatıldı", name, program, job_id)
     return 4006, f"job {job_id}"
 

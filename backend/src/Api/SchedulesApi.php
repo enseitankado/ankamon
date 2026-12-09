@@ -48,7 +48,7 @@ final class SchedulesApi
 {
     /** Zamanlanabilen görev türleri → arayüzdeki ad (cihazla çalışan, onay/etkileşim istemeyen görevler). */
     public const TYPES = [
-        'action' => 'Hazır işlem',
+        'action' => 'Hazır komut',
         'command' => 'Serbest komut',
         'diagnose' => 'SSH denetimi (tam)',
         'anomaly_scan' => 'Anomali taraması',
