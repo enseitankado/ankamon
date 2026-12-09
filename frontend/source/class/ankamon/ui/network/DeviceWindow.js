@@ -69,7 +69,8 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         }
         const deviceId = (device && device.id) || (asset && asset.device_id);
         if (deviceId) {
-          device = (await ankamon.io.Api.get("/devices/" + deviceId)).device;
+          // feeds: log ve sensör verisi alınıyor mu (pencerenin üstündeki durum satırları — ui.network.LogSensorStatus).
+          device = (await ankamon.io.Api.get("/devices/" + deviceId, { feeds: 1 })).device;
         }
       } catch (e) {
         ankamon.ui.Dialog.error(e);
@@ -170,6 +171,13 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       win.set({ height: Math.min(760, root.height - 40) });
       const tabs = new qx.ui.tabview.TabView().set({ contentPadding: 0 });
       const plain = [];
+      // Log ve sensör verisi alınıyor mu — cihaz bu işlevler için yapılandırılmış mı (kullanıcı isteği 2026-12-09): sekmelerin
+      // üstünde, her sekmede görünür; ipucu kurulum için hazır komutları söyler. «Son log» satırları da aynı ölçütten (eski
+      // alan, ağdaki tarama araçlarının 514. porta yolladığı bozuk satırları da sayabiliyordu).
+      const LogSensorStatus = ankamon.ui.network.LogSensorStatus;
+      const feedStatus = LogSensorStatus.widget(asset, device, plain);
+      const lastLog = LogSensorStatus.lastLog(device);
+      const F = ankamon.util.Format;
 
       // Genel: düzenlenebilir cihaz alanları + bilgiler.
       let assetForm = null;
@@ -208,7 +216,15 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           body.add(assetForm);
         }
         body.add(new qx.ui.basic.Label("Bilgiler").set({ font: "bold", marginTop: 6 }));
-        body.add(this.__htmlTable(null, ["Alan", "Değer"], this.infoRows(asset), [170, "1*"], plain,
+        const rows = this.infoRows(asset);
+        if (lastLog !== null) {
+          rows.forEach(r => {
+            if (r[0] === "Son log") {
+              r[1] = lastLog ? F.dateTime(lastLog * 1000) : "log gelmedi";
+            }
+          });
+        }
+        body.add(this.__htmlTable(null, ["Alan", "Değer"], rows, [170, "1*"], plain,
           { "IP/Maske": asset.ip, "MAC": asset.mac }));
         general.add(new qx.ui.container.Scroll(body), { flex: 1 });
         tabs.add(general);
@@ -227,7 +243,6 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           ["label", "location"].filter(key => deviceForm.getField(key)).forEach(key => deviceForm.emphasize(key));
           body.add(deviceForm);
         }
-        const F = ankamon.util.Format;
         const facts = device.facts || {};
         // IP / kablolu MAC satırları yalnız Genel sekmesi yokken (varsa oradaki Bilgiler tablosunda); Wi-Fi MAC her zaman.
         const info = (asset ? [] : [["IP adresi", device.ip || "—"], ["Kablolu MAC", device.mac || "—"]]).concat([
@@ -241,7 +256,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
                 ? " — cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi)"
                 : " — yönetim servisi açık ama cihaz yönetici hesabıyla giriş reddediliyor (cihazın parolası farklı; Uzak bağlantı " +
                   "sekmesinden bu cihaza özel bilgi girilebilir)") : "")],
-          ["Son log", device.last_log_at ? F.dateTime(device.last_log_at * 1000) : "—"],
+          ["Son log", (lastLog ?? device.last_log_at) ? F.dateTime((lastLog ?? device.last_log_at) * 1000) : "—"],
           ["Model", facts.product || "—"],
           ["İşlemci", facts.cpu_model || "—"],
           ["İşletim sistemi", facts.os_name || "—"],
@@ -313,6 +328,9 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       if (!asset) {
         win.add(new qx.ui.basic.Label("Bu cihaz ağ taramasında henüz görülmedi; yalnız cihaz kaydı gösteriliyor.")
           .set({ textColor: "app-muted", rich: true, wrap: true, padding: [0, 0, 4, 0] }));
+      }
+      if (feedStatus) {
+        win.add(feedStatus);
       }
       win.add(tabs, { flex: 1 });
 

@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
+use Ankamon\Core\DeviceLogSensorStatus;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
 
@@ -51,7 +52,7 @@ use Ankamon\Core\Settings;
  */
 final class RecommendationsApi
 {
-    private const RULES = ['accessPassword', 'sshApproval', 'sshKeyRejected', 'sshRecovery', 'unmanagedComputers', 'noSensorData', 'wakeOnLanOff', 'syslogUnknownParam', 'newNetDeviceRule'];
+    private const RULES = ['accessPassword', 'sshApproval', 'sshKeyRejected', 'sshRecovery', 'unmanagedComputers', 'noLogForwarding', 'noSensorData', 'wakeOnLanOff', 'syslogUnknownParam', 'newNetDeviceRule'];
     /** Yönetilebilir: SSH ile oturum açılabiliyor ve yoklama taze (DevicesApi "manageable" ile aynı). */
     private const MANAGEABLE = "b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes'";
 
@@ -230,18 +231,63 @@ final class RecommendationsApi
     }
 
     /**
+     * Yönetilebilir ama log göndermeyen cihazlar → «Log sunucusunu ayarla» hazır işlemi (kullanıcı isteği 2026-12-09). Ölçüt
+     * Cihaz ayrıntıları penceresindeki «Log» satırıyla aynı (Core\DeviceLogSensorStatus): cihaz şu an yönetilebilir, açılışının
+     * üstünden yarım saat geçmiş ve son 24 saatte bilgisayar adıyla (yedek: IP'siyle) hiç log gelmemiş. Gün bazlı: kapsamı dar
+     * profildeki cihaz saatlerce sessiz kalabilir, ama yönetilen cihaz Ankamon'un oturum yoklaması yüzünden her gün güvenlik
+     * logu üretir. Yalnız hazır işlemin betiği olan işletim sistemleri (bugün Linux): Windows cihazlar öneriye girmez, onlara
+     * Linux betiği gitmez; Windows betiği eklenince kendiliğinden kapsanır. Metinde «SSH» ve «root» geçmez.
+     */
+    private function noLogForwarding(array $user): ?array
+    {
+        if (!Auth::can($user, 'actions')) {
+            return null;
+        }
+        $ids = array_map('intval', array_column(Db::all(
+            'SELECT b.id FROM devices b WHERE ' . self::MANAGEABLE
+            . ' AND ' . DeviceLogSensorStatus::familySql(DeviceLogSensorStatus::LOG_ACTION)
+            . ' AND ' . DeviceLogSensorStatus::SETTLED_SQL
+        ), 'id'));
+        $silent = DeviceLogSensorStatus::silentLogIds($ids);
+        $devices = $silent ? self::devices('b.id IN (' . implode(',', $silent) . ')') : [];
+        if (!$devices) {
+            return null;
+        }
+        $n = count($devices);
+        $one = $n === 1;
+        return [
+            'level' => 'warn',
+            'title' => "$n yönetilebilir cihazdan log gelmiyor",
+            'text' => ($one ? 'Bu cihaz açık ve yönetilebilir durumda ama' : 'Bu cihazlar açık ve yönetilebilir durumda ama')
+                . ' son 24 saatte Ankamon\'a hiç log (sistem kaydı) göndermedi: log iletimi ayarlanmamış ya da Ankamon\'a ulaşamıyor. '
+                . 'Oturum açma, elektrik kesintisi, ağ kopukluğu gibi olaylar ' . ($one ? 'bu cihazda' : 'bu cihazlarda')
+                . ' görülmez. «Log sunucusunu ayarla» ' . ($one ? 'cihazı' : 'cihazları')
+                . ', loglarını Ankamon\'un adına (514. port) gönderecek şekilde ayarlar.',
+            'hint' => 'Komut çalıştır ▸ Hazır komutlar ▸ Loglar ▸ «Log sunucusunu ayarla»: Linux cihazlarda TiHA\'nın «Merkezi log '
+                . 'sunucusu» adımının yaptığı ayarı uygular; Ankamon\'un adı ve 514. port hazır gelir, cihaz adı çözemezse Ankamon\'un '
+                . 'IP adresi yazılır. Sensör verisi için aynı listede Sensörler ▸ «Metrik izlemeyi kur» var. Windows cihazlarda log '
+                . 'iletimi henüz desteklenmiyor.',
+            'count' => $n,
+            'devices' => $devices,
+            'action' => ['type' => 'ready', 'id' => DeviceLogSensorStatus::LOG_ACTION, 'label' => 'Log sunucusunu ayarla…'],
+        ];
+    }
+
+    /**
      * Yönetilebilir ama sensör verisi gelmeyen cihazlar → "Metrik izlemeyi kur" hazır işlemi. Yalnız Ankamon'un sensör/metrik
-     * kurulumunu SAĞLADIĞI işletim sistemleri için önerilir (bugün: Linux ailesi — Pardus ETAP/Debian/Ubuntu…); Windows gibi
-     * hazır kurulum komutu bulunmayan cihazlar için öneri verilmez (kullanıcı isteği 2026-12-02): yoksa "Metrik izlemeyi kur"
-     * penceresi o cihazın OS'una uygulanabilir komut içermeden açılırdı. Yeni bir OS ailesine metrik kurulumu eklenince
-     * aşağıdaki koşul genişletilir (device_os_family). Kullanıcıya dönük metinde "SSH" ve "node_exporter" terimleri geçmez.
+     * kurulumunu SAĞLADIĞI işletim sistemleri için önerilir (kullanıcı isteği 2026-12-02): yoksa "Metrik izlemeyi kur" penceresi
+     * o cihazın OS'una uygulanabilir komut içermeden açılırdı. Destek hazır işlemin betiklerinden okunur
+     * (DeviceLogSensorStatus::familySql — bugün Linux; bir eklenti Windows betiği getirince kendiliğinden genişler).
+     * «Sensör verisi toplansın» kapalı cihaz (devices.monitor_enabled) bilerek dışarıda bırakılmıştır, önerilmez (2026-12-09).
+     * Kullanıcıya dönük metinde "SSH" ve "node_exporter" terimleri geçmez.
      */
     private function noSensorData(array $user): ?array
     {
         if (!Auth::can($user, 'actions')) {
             return null;
         }
-        $devices = self::devices("NOT b.exporter_ok AND COALESCE(device_os_family(b.id), 'linux') = 'linux'");
+        $devices = self::devices('NOT b.exporter_ok AND b.monitor_enabled AND '
+            . DeviceLogSensorStatus::familySql(DeviceLogSensorStatus::SENSOR_ACTION));
         if (!$devices) {
             return null;
         }
@@ -250,9 +296,12 @@ final class RecommendationsApi
             'title' => count($devices) . ' yönetilebilir cihazdan sensör verisi gelmiyor',
             'text' => 'Bu cihazlar yönetilebilir durumda ama sensör (sıcaklık, işlemci, disk…) verisi toplanamıyor: cihazda ' .
                 'metrik izleme kurulu değil ya da çalışmıyor. Sağlık uyarıları ve Sensörler sayfası bu cihazlarda boş kalır.',
+            'hint' => 'Komut çalıştır ▸ Hazır komutlar ▸ Sensörler ▸ «Metrik izlemeyi kur»: sıcaklık, fan, CMOS pili, disk gibi '
+                . 'sensörlerin verisini Ankamon\'a açar; kurulu cihazda yeniden çalıştırmak güvenlidir. Log için aynı listede '
+                . 'Loglar ▸ «Log sunucusunu ayarla» var.',
             'count' => count($devices),
             'devices' => $devices,
-            'action' => ['type' => 'ready', 'id' => 'node-exporter', 'label' => 'Metrik izlemeyi kur…'],
+            'action' => ['type' => 'ready', 'id' => DeviceLogSensorStatus::SENSOR_ACTION, 'label' => 'Metrik izlemeyi kur…'],
         ];
     }
 

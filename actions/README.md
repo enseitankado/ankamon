@@ -30,6 +30,9 @@ görünmez (`description` o dağıtıma özgü ayrıntı içermemeli).
 Parametre türleri: `text`, `number`, `select` (`options: [{value, label}]`), `password` (gizli: maskeli
 alan; API yanıtlarına ve denetim kaydına `***` yazılır, değer görev bitince jobs.params'tan silinir).
 İsteğe bağlı `pattern` (düzenli ifade) + `pattern_error`: değer cihaza gitmeden sunucuda denetlenir.
+İsteğe bağlı `default_from`: varsayılan değer sunucudan doldurulur (formda hazır gelir; bulunamazsa `default` kalır —
+bkz. `backend/src/Core/Actions.php` serverDefault): `ankamon_mdns_name` → Ankamon'un adı `<ad>.local`,
+`ankamon_syslog_port` → Ankamon'un log alma portu (`.env` SYSLOG_PORT, varsayılan 514). Ör. syslog-target.
 
 `tools` (ör. `["ahenk-debug"]`): işlemden önce cihaza taşınacak dış araçlar (eklentinin `worker/tools.json`'u
 tanımlar) — sunucuda `/data/tools/<ad>/` altında tutulur, günün ilk kullanımında GitHub'da yeni sürüm denetlenir,

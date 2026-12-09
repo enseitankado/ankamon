@@ -1,13 +1,15 @@
 {
   "title": "Log sunucusunu ayarla",
-  "description": "Cihazın sistem kayıtlarını merkezi log sunucusuna yönlendirir (TiHA'nın \"Merkezi log sunucusu\" adımıyla aynı yapılandırma: sunucu kapalıyken kayıtlar cihazda birikir, dönünce gönderilir). Sunucu adresi boş bırakılırsa bu Ankamon sunucusu kullanılır.",
+  "description": "Cihazın sistem kayıtlarını (loglarını) Ankamon'a gönderecek şekilde ayarlar. Linux cihazlarda TiHA'nın «Merkezi log sunucusu» adımının yaptığı ayarı uygular: aynı dosya, aynı biçim (TiHA bu ayarı tanır). Sunucu olarak Ankamon'un adı ve 514. port hazır gelir. Cihaz Ankamon'un adını çözemezse (bazı ağlar ad duyurularını engeller) Ankamon'un bu cihazdan görünen IP adresi yazılır; görev çıktısı hangisinin yazıldığını söyler. Ankamon'a ulaşılamadığı sürece loglar cihazda birikir, bağlantı gelince gönderilir. Kurulu cihazda yeniden çalıştırmak güvenlidir.",
   "category": "Loglar",
   "feature": "actions",
   "confirm": true,
   "timeout": 180,
   "params": [
-    {"key": "HOST", "label": "Sunucu adresi", "type": "text", "default": ""},
-    {"key": "PORT", "label": "Port", "type": "number", "default": "514", "required": true},
+    {"key": "HOST", "label": "Log sunucusu (ad ya da IP)", "type": "text", "default": "", "default_from": "ankamon_mdns_name",
+     "pattern": "^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$|^[0-9A-Fa-f:.]+$",
+     "pattern_error": "Bilgisayar adı (ör. sunucu.local) ya da IP adresi yazın; boş bırakılırsa Ankamon'un IP adresi yazılır."},
+    {"key": "PORT", "label": "Port", "type": "number", "default": "514", "default_from": "ankamon_syslog_port", "required": true},
     {"key": "PROTO", "label": "Protokol", "type": "select", "default": "tcp",
      "options": [{"value": "tcp", "label": "TCP"}, {"value": "udp", "label": "UDP"}]},
     {"key": "PROFILE", "label": "Kapsam", "type": "select", "default": "bakim",

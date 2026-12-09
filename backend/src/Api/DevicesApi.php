@@ -33,6 +33,7 @@ namespace Ankamon\Api;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Db;
+use Ankamon\Core\DeviceLogSensorStatus;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
 use Ankamon\Core\Storage;
@@ -218,7 +219,13 @@ final class DevicesApi
     {
         $device = Db::one('SELECT ' . self::COLUMNS . ' ' . self::FROM . ' WHERE b.id = ?', [$request->arg('id')])
             ?? throw ApiError::notFound();
-        return ['device' => self::deviceRowForPanel($device)];
+        $row = self::deviceRowForPanel($device);
+        // ?feeds=1 (Cihaz ayrıntıları penceresi, kullanıcı isteği 2026-12-09): cihazdan log ve sensör verisi alınıyor mu
+        // (Core\DeviceLogSensorStatus — log tablosuna bakar; ~60 ms, logu gelmeyen cihazda ~0,2 sn). Başka çağıranlar ödemez.
+        if ($request->query('feeds')) {
+            $row['feeds'] = DeviceLogSensorStatus::forDevice($device);
+        }
+        return ['device' => $row];
     }
 
     public function create(Request $request, array $user): array
@@ -319,7 +326,7 @@ final class DevicesApi
         }
         $access = Settings::get('ssh_access');
         if (!Db::value("SELECT 1 FROM device_ssh_trust WHERE device_id = ? AND auth <> 'none' AND cardinality(host_keys) > 0", [$device['id']])) {
-            throw ApiError::badRequest('Cihaz onaylanmamış ya da SSH kimliği henüz kaydedilmemiş (Sistem ▸ Ayarlar ▸ SSH güveni).');
+            throw ApiError::badRequest('Cihaz onaylanmamış ya da kimliği henüz kaydedilmemiş (Sistem ▸ Ayarlar ▸ SSH güveni).');
         }
 
         // Tarayıcıya parola gitmez (kullanıcı isteği 2026-11-30): tek kullanımlık, 2 dakikalık bilet. Bağlantıyı anahtarla/parolayla

@@ -382,6 +382,13 @@ final class JobsApi
                 throw ApiError::badRequest(implode(', ', $blocked) . ' hesabı kilitlenemez (cihaz yönetimi için korunur).');
             }
         }
+        if ($action['id'] === 'syslog-target') {
+            // Log sunucusunu ayarla (kullanıcı isteği 2026-12-09): cihaz hedef adı çözemezse betik Ankamon'un bu bağlantıdaki
+            // adresine düşer — yalnız hedef Ankamon'un kendi adıysa (başka bir log sunucusunun adı yerine Ankamon yazılmasın).
+            // Adlar formda alan değil, betiğe ek ortam değişkeniyle gider (actions/syslog-target/run.sh).
+            $name = Actions::serverName();
+            $values['ANKAMON_NAMES'] = $name !== null ? "$name $name.local" : '';
+        }
         // Eklentinin bu işleme bağladığı ek doğrulama (ör. TiHA adımı şemada var mı, ayarlar) — bkz. Actions::addJobCheck.
         [$values, $title] = Actions::checkJob($action, $values, $user);
         if ($action['id'] === 'sound-control') {

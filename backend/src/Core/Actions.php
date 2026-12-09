@@ -96,9 +96,43 @@ final class Actions
             // platforms/README.md): Komut çalıştır'da
             // işlemin hangi cihazlarda çalışacağı gösterilir; worker betiği hedefin ailesine göre seçer.
             $actions[$id]['platforms'] = Platforms::actionFamilies(dirname($file));
+            // Sunucuya göre dolan varsayılan (action.json "default_from"; kullanıcı isteği 2026-12-09, Log sunucusunu ayarla:
+            // Ankamon'un adı ve log portu formda hazır gelsin). Formlar (/api/actions) ve values() aynı değeri görür; bulunamazsa
+            // action.json'daki "default" kalır.
+            foreach ($actions[$id]['params'] as $i => $param) {
+                $dynamic = isset($param['default_from']) ? self::serverDefault((string) $param['default_from']) : null;
+                if ($dynamic !== null) {
+                    $actions[$id]['params'][$i]['default'] = $dynamic;
+                }
+            }
         }
         uasort($actions, static fn($a, $b) => [$a['category'], $a['title']] <=> [$b['category'], $b['title']]);
         return $actions;
+    }
+
+    /**
+     * Ankamon'un ağdaki adı, küçük harfle (Sistem ▸ Ayarlar ▸ Ağ ▸ Bilgisayar adı — NetifControl::hostname; alan adı kısmı
+     * atılır). Ad olarak kullanılamıyorsa null.
+     */
+    public static function serverName(): ?string
+    {
+        $name = explode('.', strtolower(trim(NetifControl::hostname()['hostname'])))[0];
+        return preg_match('/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/', $name) ? $name : null;
+    }
+
+    /**
+     * action.json "default_from" kaynakları:
+     *  - ankamon_mdns_name: "<ad>.local" — Linux'ta düz <ad> ad duyurusuyla (mDNS) çözülmez, nss-mdns yalnız .local'i sorar;
+     *    duyuruyu süzen ağlarda Ankamon iki adı da Linux cihazların hosts dosyasına yazar (actions/server-name-hosts).
+     *  - ankamon_syslog_port: Ankamon'un log alma portu (.env SYSLOG_PORT, varsayılan 514).
+     */
+    private static function serverDefault(string $source): ?string
+    {
+        return match ($source) {
+            'ankamon_mdns_name' => ($name = self::serverName()) !== null ? $name . '.local' : null,
+            'ankamon_syslog_port' => (string) (int) (getenv('SYSLOG_PORT') ?: 514),
+            default => null,
+        };
     }
 
     /** Hazır işlemin dizini (çekirdek ACTIONS_DIR ya da eklenti ext/<ad>/actions/<kimlik>); yoksa null. */
