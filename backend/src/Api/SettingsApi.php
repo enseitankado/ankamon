@@ -47,7 +47,6 @@ final class SettingsApi
             'windows_admin_access' => self::redacted(Settings::get('windows_admin_access')),
             'samba_access' => self::redacted(Settings::get('samba_access')),
             'screen_vnc_autoinstall' => (bool) Settings::get('screen_vnc_autoinstall'),
-            'screen_vnc_autoinstall_windows' => (bool) Settings::get('screen_vnc_autoinstall_windows'),
             'organization' => Settings::get('organization'),
             'interfaces' => self::interfaces(),
             // Ayarlar ▸ Ağ: sunucunun bilgisayar adı {hostname, changeable} (kullanıcı isteği 2026-11-26).
@@ -69,11 +68,9 @@ final class SettingsApi
                 $changed[] = $key;
             }
         }
-        foreach (['screen_vnc_autoinstall', 'screen_vnc_autoinstall_windows'] as $key) {
-            if ($request->input($key) !== null) {
-                Settings::set($key, (bool) $request->input($key));
-                $changed[] = $key;
-            }
+        if ($request->input('screen_vnc_autoinstall') !== null) {
+            Settings::set('screen_vnc_autoinstall', (bool) $request->input('screen_vnc_autoinstall'));
+            $changed[] = 'screen_vnc_autoinstall';
         }
         if (is_array($snh = $request->input('server_name_hosts'))) {
             $mode = (string) ($snh['mode'] ?? '');

@@ -108,12 +108,12 @@ def _record(device_id: int, name: str, user: str, control: bool) -> None:
 
 
 VNC_ACTION = "vnc-install"          # actions/vnc-install — Linux'ta x11vnc, Windows'ta UltraVNC (ext/windows) kurar
-# Otomatik kurulum ayarı aileye göre (kullanıcı isteği 2026-12-09): Linux'ta x11vnc yalnız izlenirken çalışan küçük bir
-# pakettir, ayar varsayılan açık; Windows'ta UltraVNC kalıcı bir hizmettir — öğretmen/personel bilgisayarına Ekranlar
-# sekmesi açıldı diye sessizce kurulmasın: Windows ayarı varsayılan KAPALI, yönetici Ayarlar ▸ Cihaz erişimi'nden açar.
-# Görev başlığı kullanıcıya görünür: teknik ad yok (kullanıcı isteği 2026-12-09); program adı kapanış nedeninde (tarayıcı metni seçer).
-VNC_AUTOINSTALL = {"linux": ("screen_vnc_autoinstall", True, "x11vnc", "Ekran istemcisini kur — otomatik"),
-                   "windows": ("screen_vnc_autoinstall_windows", False, "ultravnc", "Ekran istemcisini kur — otomatik")}
+# Otomatik kurulum ayarı Linux ve Windows için TEK (Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme; kullanıcı isteği 2026-12-09 —
+# önceki ayrı, varsayılan kapalı Windows anahtarı kaldırıldı). Program adı yalnız kapanış nedeninde (tarayıcı aileye göre
+# metin seçer); görev başlığı kullanıcıya görünür, teknik ad yok.
+VNC_AUTOINSTALL_KEY = "screen_vnc_autoinstall"
+VNC_AUTOINSTALL_TITLE = "Ekran istemcisini kur — otomatik"
+VNC_PROGRAM = {"linux": "x11vnc", "windows": "ultravnc"}
 VNC_RETRY_AFTER_FAIL_MIN = 10       # başarısız otomatik kurulum bu kadar dakika yeniden denenmez
 
 
@@ -140,10 +140,10 @@ def _autoinstall(device_id: int, name: str, username: str, family: str = "linux"
     altında, tek transaction'da açılır — yinelenen kurulum olmaz. Görev olağan "action" görevidir
     (runner çalıştırır; Görevler/komut loglarında görünür) ama arayüzde çıktı penceresi açılmaz.
     """
-    key, default, program, title = VNC_AUTOINSTALL.get(family, VNC_AUTOINSTALL["linux"])
+    program, title = VNC_PROGRAM.get(family, VNC_PROGRAM["linux"]), VNC_AUTOINSTALL_TITLE
     with db.connect() as conn:
-        row = conn.execute("SELECT value FROM settings WHERE key = %s", (key,)).fetchone()
-        if (row["value"] if row is not None else default) is not True:
+        row = conn.execute("SELECT value FROM settings WHERE key = %s", (VNC_AUTOINSTALL_KEY,)).fetchone()
+        if (row["value"] if row is not None else True) is not True:
             return 4004, program
         with conn.transaction():
             conn.execute("SELECT pg_advisory_xact_lock(hashtext('screen.vnc-install'), %s)", (device_id,))

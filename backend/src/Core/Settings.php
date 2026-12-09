@@ -50,12 +50,10 @@ final class Settings
         // Eğitim-öğretim yılı term1_start'ta başlar, 1. dönem term2_start'a dek sürer, 2. dönem term2_end'de biter
         // (yaz tatilinde "dönem" biten 2. dönemdir). Arayüzü yok; MEB takvimi farklıysa settings tablosuna yazılır.
         'school_calendar' => ['term1_start' => '09-01', 'term2_start' => '02-01', 'term2_end' => '06-30'],
-        // Ekranlar: cihazda x11vnc yoksa "Ekran istemcisini kur" (actions/vnc-install) arka planda
-        // kendiliğinden çalıştırılsın mı (bkz. worker/ankamon/screen/__main__.py). Varsayılan: evet.
+        // Ekranlar: cihazda ekran paylaşım programı yoksa (Linux x11vnc, Windows UltraVNC) "Ekran istemcisini kur"
+        // (actions/vnc-install) arka planda kendiliğinden çalıştırılsın mı (bkz. worker/ankamon/screen/__main__.py).
+        // Linux ve Windows için TEK ayar (kullanıcı isteği 2026-12-09; önceki ayrı Windows anahtarı kaldırıldı). Varsayılan: evet.
         'screen_vnc_autoinstall' => true,
-        // Windows cihazlarda ekran sunucusu (UltraVNC, Windows eklentisi) otomatik kurulsun mu — kalıcı bir Windows hizmeti
-        // olduğundan öğretmen/personel bilgisayarına sessizce kurulmasın: varsayılan HAYIR (kullanıcı isteği 2026-12-09).
-        'screen_vnc_autoinstall_windows' => false,
         // Kuruluş (Ayarlar ▸ Kuruluş): bildirim başlıklarında görünür, ntfy konu önerisi bundan türer. il/ilçe/tesis kodları
         // Tesis Envanteri Kodlama Sistemi'nin (il.ilçe.tesis.bina.kat.salon) önekidir: Fiziksel konum alanlarının önerisi ve
         // Envanter eklentisinin envanter numarası buradan (asıl kaynak; bkz. Core\FacilityInventoryCode).

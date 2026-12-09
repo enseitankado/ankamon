@@ -161,25 +161,19 @@ qx.Class.define("ankamon.page.Settings", {
       samba.password("password", "Parola", saved(settings.samba_access.password_set));
       this.__section(access, "Samba erişimi",
         "Cihazlardaki dosya paylaşımlarına (Samba) erişirken kullanılan hesap.", samba);
-      // Ekranlar: cihazda x11vnc yoksa "Ekran istemcisini kur" arka planda kendiliğinden çalışsın mı
-      // (bkz. worker/ankamon/screen/__main__.py; kutucukta "İstemci yükleniyor…" görünür).
-      const vncAuto = new qx.ui.form.CheckBox("Linux cihazlarda ekran istemcisini (x11vnc) otomatik kur").set({
+      // Ekranlar: cihazda ekran paylaşım programı yoksa "Ekran istemcisini kur" arka planda kendiliğinden çalışsın mı
+      // (bkz. worker/ankamon/screen/__main__.py; kutucukta "İstemci yükleniyor…" görünür). Linux ve Windows için tek ayar;
+      // görünen metinde program adı (x11vnc, UltraVNC) yok (kullanıcı isteği 2026-12-09).
+      const vncAuto = new qx.ui.form.CheckBox("Ekran paylaşım programını cihazlara otomatik kur").set({
         value: settings.screen_vnc_autoinstall !== false
       });
-      // Windows: UltraVNC kalıcı bir hizmet — ayrı seçenek, varsayılan kapalı (kullanıcı isteği 2026-12-09).
-      const vncAutoWin = new qx.ui.form.CheckBox("Windows cihazlarda ekran sunucusunu (UltraVNC) otomatik kur").set({
-        value: settings.screen_vnc_autoinstall_windows === true
-      });
-      const vncBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
-      vncBox.add(vncAuto);
-      vncBox.add(vncAutoWin);
       this.__section(access, "Ekran izleme",
-        "Cihazlar sayfasındaki ekran önizlemesi ve fare/klavye ile müdahale için cihazda bir ekran programı gerekir: Linux'ta " +
-        "x11vnc (yalnız izlenirken çalışır), Windows'ta UltraVNC (Windows eklentisi; kalıcı bir Windows hizmeti olarak kurulur, " +
-        "yalnız bilgisayarın kendi içinden bağlantı kabul eder, kullanıcının açık oturumu kapanmaz). Seçenek açıkken ağda olan ama " +
-        "ekran programı kurulu olmayan cihaza hazır işlemlerdeki \"Ekran istemcisini kur\" arka planda kendiliğinden uygulanır; " +
-        "kurulum sürerken önizlemede \"İstemci yükleniyor…\" yazar. Windows seçeneği kapalıyken UltraVNC yalnız hazır işlemle, " +
-        "seçtiğiniz bilgisayarlara kurulur.", vncBox);
+        "Cihazlar sayfasındaki ekran önizlemesi ve fare/klavye ile müdahale için cihazda bir ekran paylaşım programı gerekir. " +
+        "Linux'ta yalnız izlenirken çalışır; Windows'ta kalıcı bir hizmet olarak kurulur, yalnız bilgisayarın kendi içinden " +
+        "bağlantı kabul eder ve kullanıcının açık oturumu kapanmaz. Seçenek açıkken ağda olan ama programı kurulu olmayan " +
+        "Linux ve Windows cihazlara Komut çalıştır ▸ Hazır komutlar'daki \"Ekran istemcisini kur\" arka planda kendiliğinden " +
+        "uygulanır; kurulum sürerken önizlemede \"İstemci yükleniyor…\" yazar. Kapalıyken program yalnız hazır komutla, " +
+        "seçtiğiniz cihazlara kurulur.", vncAuto);
       access.add(ankamon.ui.devices.EkranIzlemeKvkk.box());
       access.add(new qx.ui.basic.Label(
         `Cihazlar loglarını bu sunucunun <b>${settings.syslog_port}</b> numaralı portuna (TCP ya da UDP) gönderir. ` +
@@ -242,7 +236,6 @@ qx.Class.define("ankamon.page.Settings", {
             windows_admin_access: windowsAdmin.values(),
             samba_access: samba.values(),
             screen_vnc_autoinstall: vncAuto.getValue(),
-            screen_vnc_autoinstall_windows: vncAutoWin.getValue(),
             organization: Object.assign(org.values(), facility.values(), { buildings: buildings.getValue(), work_hours: workHours.getValue() })
           });
           await ankamon.io.Api.put("/lesson-times", lessons.getValue());

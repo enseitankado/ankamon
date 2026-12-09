@@ -253,6 +253,9 @@ class ExtScriptTest(unittest.TestCase):
         self.assertEqual(from_start, from_agent)
         self.assertEqual(from_start["poll"], {"EnableDriver": "0"})
         self.assertEqual(from_start["admin"]["LoopbackOnly"], "1")
+        # noVNC imleç konumu (PointerPos) istemez; bu ayar olmadan UltraVNC imleç biçimini sunucu genelinde kapatıp imleci
+        # kareye çiziyordu (fare geç ilerler, iz bırakır; 2026-12-09).
+        self.assertEqual(from_start["admin"]["ForceCursorShape"], "1")
 
     def test_ini_merge_in_powershell(self):
         # Betiğin ini birleştirmesini gerçek PowerShell'de çalıştırır (pwsh varsa): Python'la okumak PowerShell'in işleç
@@ -285,6 +288,7 @@ class ExtScriptTest(unittest.TestCase):
         self.assertEqual(sections["UltraVNC"], {"passwd": "0011"})
         self.assertEqual((sections["admin"]["LoopbackOnly"], sections["admin"]["PortNumber"]), ("1", "5900"))
         self.assertNotIn("EnableDriver", sections["admin"])
+        self.assertEqual(sections["admin"]["ForceCursorShape"], "1")
 
     def test_rejects_odd_password(self):
         with tempfile.NamedTemporaryFile("w", suffix=".ps1", delete=False) as f:
@@ -294,6 +298,35 @@ class ExtScriptTest(unittest.TestCase):
                 remote.ext_start_command(f.name, "windows", ("a'; x", "Zx9wV8uT"))
         finally:
             os.unlink(f.name)
+
+
+class AutoinstallSettingTest(unittest.TestCase):
+    """Ekran paylaşım programının otomatik kurulumu Linux ve Windows için TEK ayar (kullanıcı isteği 2026-12-09)."""
+
+    def _run(self, family, value):
+        from ankamon.screen import __main__ as screen_main
+        queries = []
+
+        class Conn:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def execute(self, sql, params=None):
+                queries.append((sql, params))
+                return mock.Mock(fetchone=lambda: {"value": value})
+
+        with mock.patch.object(screen_main.db, "connect", return_value=Conn()):
+            result = screen_main._autoinstall(1, "cihaz", "ankamon", family)
+        return result, queries
+
+    def test_windows_reads_shared_setting(self):
+        for family, program in (("windows", "ultravnc"), ("linux", "x11vnc")):
+            (code, reason), queries = self._run(family, False)
+            self.assertEqual((code, reason), (4004, program))
+            self.assertEqual(queries[0][1], ("screen_vnc_autoinstall",))
 
 
 if __name__ == "__main__":
