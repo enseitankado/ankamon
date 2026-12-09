@@ -42,7 +42,7 @@ import time
 
 from .. import activity
 from .. import ssh_trust
-from ..executor import hwfacts, ssh_script_batch
+from ..executor import ansible_gate, hwfacts
 from ..executor.jobs import _device_access
 
 log = logging.getLogger(__name__)
@@ -115,7 +115,7 @@ def _assign(conn, device_id: int, mac: str, hostname: str | None, facts: dict) -
 
 
 def run(conn) -> None:
-    # Yalnız onaylı cihaz (SSH güveni; kullanıcı isteği 2026-12-09) — bağlantı süzgeçten geçer (executor/ssh_script_batch).
+    # Yalnız onaylı cihaz (SSH güveni; kullanıcı isteği 2026-12-09) — bağlantı Ansible ile süzgeçten geçer (executor/ansible_gate).
     devices = conn.execute(
         f"""SELECT b.id, host(b.ip) AS ip FROM devices b
            WHERE b.mac IS NULL AND b.ssh_ok AND b.ip IS NOT NULL AND {ssh_trust.approved_sql("b")}
@@ -128,7 +128,7 @@ def run(conn) -> None:
     user, password = _device_access(conn)
     if not password:
         return
-    results = ssh_script_batch.run([dict(b) for b in devices], user, password, body=SCRIPT, timeout=30)
+    results = ansible_gate.run([dict(b) for b in devices], user, password, body=SCRIPT, timeout=30)
     for device in devices:
         res = results.get(device["id"], {})
         mac, hostname = _parse(res.get("output", "")) if res.get("status") == "ok" else (None, None)

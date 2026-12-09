@@ -37,7 +37,7 @@ import logging
 import os
 import traceback
 
-from . import ssh_script_batch, wol
+from . import ansible_gate, wol
 from .. import activity, ssh_trust
 
 log = logging.getLogger(__name__)
@@ -106,7 +106,7 @@ def run(conn) -> None:
 
 def _dispatch(conn, job, params, targets) -> dict[int, dict]:
     """Hedeflerde işi çalıştırır. Her cihazın sonucu hazır olur olmaz (en yavaş cihazı beklemeden)
-    `_write_one` ile hemen `job_targets`'a yazılır — bkz. ssh_script_batch.run()'daki on_result; Jobs.js
+    `_write_one` ile hemen `job_targets`'a yazılır — bkz. ansible_gate.run()'daki on_result; Jobs.js
     bunu polling ile canlı yakalar."""
     if not targets:
         return {}
@@ -136,7 +136,7 @@ def _dispatch(conn, job, params, targets) -> dict[int, dict]:
         _write_one(conn, job, device_id, result, names.get(device_id, ""))
 
     if job["type"] == "command":
-        return ssh_script_batch.run(hosts, user, password, body=params["command"], timeout=120, on_result=on_result)
+        return ansible_gate.run(hosts, user, password, body=params["command"], timeout=120, on_result=on_result)
     if job["type"] == "action":
         return _run_action(hosts, user, password, params, on_result)
     raise RuntimeError(f"Bilinmeyen görev türü: {job['type']}")
@@ -162,7 +162,7 @@ def _run_action(hosts, user, password, params, on_result) -> dict[int, dict]:
     with open(os.path.join(action_dir, "run.sh"), encoding="utf-8") as f:
         script = f.read()
     env = {k: str(v) for k, v in (params.get("values") or {}).items()}
-    return ssh_script_batch.run(hosts, user, password, body=script, env=env, timeout=timeout, on_result=on_result)
+    return ansible_gate.run(hosts, user, password, body=script, env=env, timeout=timeout, on_result=on_result)
 
 
 def _wol_result(ok: bool, msg: str) -> dict:
@@ -170,7 +170,7 @@ def _wol_result(ok: bool, msg: str) -> dict:
 
 
 def _write_one(conn, job, device_id: int, result: dict, name: str) -> None:
-    """Tek bir cihazın sonucunu hemen yazar — `_dispatch` içinden (ssh_script_batch on_result veya wol döngüsü)
+    """Tek bir cihazın sonucunu hemen yazar — `_dispatch` içinden (ansible_gate on_result veya wol döngüsü)
     o cihaz bitince anında çağrılır, en yavaş cihazı beklemeden; `conn` autocommit olduğundan
     `/api/jobs/{id}` bunu hemen görür (Jobs.js'in 2 sn'lik polling'i canlı akış hissi verir)."""
     conn.execute(

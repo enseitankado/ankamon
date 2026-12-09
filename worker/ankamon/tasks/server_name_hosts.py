@@ -49,7 +49,7 @@ import time
 
 from .. import activity
 from .. import ssh_trust
-from ..executor import ssh_script_batch
+from ..executor import ansible_gate
 from ..executor.cast import server_address
 from ..executor.jobs import _action_dir, _device_access
 
@@ -61,7 +61,7 @@ HOSTCTL_CURRENT = "/data/hostctl/current"   # host yardımcısının yazdığı 
 NAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 RECHECK_SECONDS = 12 * 3600
 RETRY_SECONDS = 1800
-BATCH = 30            # tur başına en çok cihaz (ssh_script_batch 20 paralel; auto kipinde cihaz mDNS yanıtını ≤8 sn bekler)
+BATCH = 30            # tur başına en çok cihaz (Ansible 20 paralel; auto kipinde cihaz mDNS yanıtını ≤8 sn bekler)
 TIMEOUT_SECONDS = 60
 _WRITTEN = ("yazildi", "guncel")
 _STATE_RE = re.compile(r"^DURUM=(\w+) ADRES=(\S+) CAKISMA=([01])\s*$", re.M)
@@ -111,7 +111,7 @@ def run(conn) -> None:
         return
     names = f"{name} {name}.local"
     mode = mode_of(conn)
-    # Yalnız onaylı cihaz (SSH güveni; kullanıcı isteği 2026-12-09) — bağlantı süzgeçten geçer (executor/ssh_script_batch).
+    # Yalnız onaylı cihaz (SSH güveni; kullanıcı isteği 2026-12-09) — bağlantı Ansible ile süzgeçten geçer (executor/ansible_gate).
     devices = conn.execute(
         f"""SELECT d.id, host(d.ip) AS ip, d.facts->'server_name_hosts' AS state,
                   (SELECT max(p.booted_at) FROM device_power_probes p WHERE p.device_id = d.id) AS booted_at
@@ -147,7 +147,7 @@ def run(conn) -> None:
     failed = 0
     for addr, hosts in due.items():
         env = {"ANKAMON_NAMES": names, "ANKAMON_MODE": mode, "ANKAMON_IP": addr}
-        results = ssh_script_batch.run([{"id": h["id"], "ip": h["ip"]} for h in hosts], user, password, body=script, env=env,
+        results = ansible_gate.run([{"id": h["id"], "ip": h["ip"]} for h in hosts], user, password, body=script, env=env,
                               timeout=TIMEOUT_SECONDS)
         for h in hosts:
             res = results.get(h["id"], {})

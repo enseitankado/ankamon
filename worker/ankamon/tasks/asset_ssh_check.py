@@ -24,14 +24,12 @@ session_probe yeni çevrim içi olan kaydı beklemeden yoklar (bkz. session_prob
 from __future__ import annotations
 
 import logging
-import os
 import socket
-import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
 from .. import activity, ssh_trust
+from ..executor import ansible_gate
 from ..executor.jobs import _device_access
-from ..executor.session_probe import _SSH_OPTS
 
 log = logging.getLogger(__name__)
 
@@ -47,20 +45,21 @@ def _port_open(ip: str) -> bool:
         return False
 
 
-def _check(ip: str, user: str) -> tuple[str, list[str]]:
-    """Yalnız anahtarla denenir (ANKAMON_SSH_PROBE — bkz. docker/rootfs/ankamon-sshpass.sh): bilinmeyen cihaza parola GİTMEZ."""
+def _scan(ip: str) -> tuple[str | None, list[str]]:
+    """Yönetim servisi portu ve kimliği (kimlik doğrulamasız). Döner: ("closed"|"denied"|None, anahtarlar); None = denenecek."""
     if not _port_open(ip):
         return "closed", []
     keys = ssh_trust.keyscan(ip)
-    if not keys:
-        return "denied", []
-    cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, "-o", "ConnectTimeout=5", f"{user}@{ip}", "true"]
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": "-", "ANKAMON_SSH_PROBE": "1"}
-    try:
-        proc = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, timeout=10)
-    except subprocess.TimeoutExpired:
-        return "denied", keys
-    return ("ok" if proc.returncode == 0 else "denied"), keys
+    return (None if keys else "denied"), keys
+
+
+def _check_keys(rows: list[dict], user: str) -> dict:
+    """Anahtarla giriş denemesi — tek Ansible çalıştırması, SSH güveni süzgecinden (executor/ansible_gate; kullanıcı isteği
+    2026-12-09). Yalnız anahtarla denenir (ANKAMON_SSH_PROBE — bkz. docker/rootfs/ankamon-sshpass.sh): bilinmeyen cihaza
+    parola GİTMEZ ("-" süzgeçte anahtar kipinin parola yer tutucusu). Döner: id → "ok"|"denied"."""
+    res = ansible_gate.run([{"id": r["id"], "ip": r["ip"]} for r in rows], user, "-", command="true", timeout=10,
+                           connect_timeout=5, extra_env={"ANKAMON_SSH_PROBE": "1"}, forks=8)
+    return {r["id"]: ("ok" if res[r["id"]]["rc"] == 0 else "denied") for r in rows}
 
 
 _EFFECTIVE_TYPE = "COALESCE(NULLIF(d.device_type, ''), d.type_auto)"
@@ -92,7 +91,10 @@ def run(conn) -> None:
         return
     user, _ = _device_access(conn)
     with ThreadPoolExecutor(max_workers=min(8, len(rows))) as pool:
-        results = list(pool.map(lambda r: (r, *_check(r["ip"], user)), rows))
+        scans = list(pool.map(lambda r: (r, *_scan(r["ip"])), rows))
+    to_try = [r for r, state, _ in scans if state is None]
+    tried = _check_keys(to_try, user) if to_try else {}
+    results = [(r, state or tried[r["id"]], keys) for r, state, keys in scans]
     for r, res, keys in results:
         conn.execute("UPDATE net_devices SET ssh_checked_at = now(), ssh_check = %s WHERE id = %s", (res, r["id"]))
         if res == "closed" or not keys:

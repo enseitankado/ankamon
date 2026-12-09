@@ -33,16 +33,16 @@ diye bilgiler JPEG'in yorum (COM) bölümüne JSON olarak gömülür: hangi bilg
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import pwd
 import secrets
 import shlex
 import struct
-import subprocess
 from datetime import datetime
 
-from .accounts import _SSH_OPTS
+from . import ansible_gate
 from .display import _ACTIVE_X
 
 BASE_DIR = os.environ.get("SCREENSHOT_DIR", "/data/screenshots")
@@ -50,7 +50,8 @@ META_KEY = "ankamon_screenshot"
 
 _CAPTURE = _ACTIVE_X + r"""
 command -v ffmpeg >/dev/null 2>&1 || { echo "Cihazda ffmpeg yok." >&2; exit 4; }
-exec ffmpeg -nostdin -hide_banner -loglevel error -f x11grab -i "$DISPLAY" -frames:v 1 -q:v 3 -f image2pipe -c:v mjpeg -
+# Ansible çıktıyı metin taşır: JPEG base64 ile gelir (bkz. take). ffmpeg hatası boş çıktı + stderr olarak görünür.
+ffmpeg -nostdin -hide_banner -loglevel error -f x11grab -i "$DISPLAY" -frames:v 1 -q:v 3 -f image2pipe -c:v mjpeg - | base64
 """
 
 
@@ -106,17 +107,21 @@ def take(conn, device: dict, user: str, password: str, taken_by: str) -> dict:
     """Görüntüyü alır, kimliği gömüp kaydeder. Döner: {"status", "rc", "output"} (bkz. accounts._ssh)."""
     if not device.get("ip"):
         return {"status": "unreachable", "rc": None, "output": "Cihazın IP adresi yok."}
-    cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, "-o", "ConnectTimeout=8", f"{user}@{device['ip']}", "sh -c " + shlex.quote(_CAPTURE)]
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
-    try:
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=30)
-    except subprocess.TimeoutExpired:
+    # Ansible ile, SSH güveni süzgecinden (executor/ansible_gate; kullanıcı isteği 2026-12-09).
+    res = ansible_gate.run_one(device, user, password, command="sh -c " + shlex.quote(_CAPTURE), timeout=30,
+                               connect_timeout=8)
+    if res["status"] == "timeout":
         return {"status": "failed", "rc": None, "output": "Zaman aşımı (30 sn)."}
-    if proc.returncode in (5, 255):
-        return {"status": "unreachable", "rc": proc.returncode, "output": "Uzaktan yönetim bağlantısıyla ulaşılamadı."}
-    if proc.returncode != 0 or proc.stdout[:2] != b"\xff\xd8":
-        text = (proc.stderr or proc.stdout[:300]).decode("utf-8", "replace").strip()
-        return {"status": "failed", "rc": proc.returncode, "output": text or "Görüntü alınamadı."}
+    rc = res["rc"]
+    if rc in (5, 255) or res["status"] == "unreachable":
+        return {"status": "unreachable", "rc": rc, "output": "Uzaktan yönetim bağlantısıyla ulaşılamadı."}
+    try:
+        jpeg = base64.b64decode(res["stdout"]) if rc == 0 else b""
+    except ValueError:
+        jpeg = b""
+    if rc != 0 or jpeg[:2] != b"\xff\xd8":
+        text = (res["stderr"] or res["stdout"][:300]).strip()
+        return {"status": "failed", "rc": rc, "output": text or "Görüntü alınamadı."}
 
     now = datetime.now().astimezone()
     extra = conn.execute("SELECT hostname, host(ip) AS ip, mac::text AS mac FROM devices WHERE id = %s", (device["device_id"],)).fetchone() or {}
@@ -129,7 +134,7 @@ def take(conn, device: dict, user: str, password: str, taken_by: str) -> dict:
         "taken_by": taken_by,
     }
     rel = f"{device['device_id']}/{now.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(4)}.jpg"
-    data = embed_meta(proc.stdout, meta)
+    data = embed_meta(jpeg, meta)
     _store(os.path.join(BASE_DIR, rel), data)
     conn.execute(
         """INSERT INTO screenshots (device_id, device_name, session_id, session_username, taken_at, taken_by, file, bytes)

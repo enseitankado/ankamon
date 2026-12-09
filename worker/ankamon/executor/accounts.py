@@ -50,11 +50,10 @@ Kullanıcı adı betiğe metin olarak gömülür: hem API'de hem burada USERNAME
 from __future__ import annotations
 
 import json
-import os
 import re
-import subprocess
 
 from .. import ext
+from . import ansible_gate
 
 CACHE_SECONDS = 24 * 3600
 
@@ -241,24 +240,29 @@ _SSH_OPTS = [
 
 
 def _ssh(device: dict, user: str, password: str, script: str, timeout: int, stdin: bytes | None = None) -> dict:
-    """stdin: uzak komutun standart girdisi (ör. Windows'ta komut satırına sığmayan betik — executor/open_url_windows.py);
-    verilmezse eskisi gibi dokunulmaz."""
+    """Tek cihazda tek seferlik komut — Ansible ile, SSH güveni süzgecinden (executor/ansible_gate; kullanıcı isteği
+    2026-12-09). stdin: uzak komutun standart girdisi (ör. Windows'ta komut satırına sığmayan betik —
+    executor/open_url_windows.py); verilirse ankamon_stdin_raw eylemiyle gider."""
     if not device.get("ip"):
         return {"status": "unreachable", "rc": None, "output": "Cihazın IP adresi yok."}
-    cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, "-o", f"ConnectTimeout={min(timeout, 8)}",
-           f"{user}@{device['ip']}", script]
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
-    try:
-        proc = subprocess.run(cmd, input=stdin, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=timeout)
-    except subprocess.TimeoutExpired:
+    res = ansible_gate.run_one(device, user, password, command=script, timeout=timeout, connect_timeout=min(timeout, 8),
+                               stdin=stdin)
+    return gate_result(res, timeout)
+
+
+def gate_result(res: dict, timeout: int) -> dict:
+    """ansible_gate sonucunu bu modülün eski sözleşmesine çevirir: {"status", "rc", "output"}; rc 5 = parola reddedildi,
+    255 = bağlantı kurulamadı (stderr), aksi hâlde output = stdout."""
+    if res["status"] == "timeout":
         return {"status": "failed", "rc": None, "output": f"Zaman aşımı ({timeout} sn)."}
-    out = proc.stdout.decode("utf-8", "replace").strip()
-    if proc.returncode == 5:
+    rc = res["rc"]
+    if rc == 5:
         return {"status": "unreachable", "rc": 5, "output": "Uzaktan yönetim bağlantısında parola reddedildi."}
-    if proc.returncode == 255:
-        err = proc.stderr.decode("utf-8", "replace").strip()
-        return {"status": "unreachable", "rc": 255, "output": err or "Uzaktan yönetim bağlantısı kurulamadı."}
-    return {"status": "ok" if proc.returncode == 0 else "failed", "rc": proc.returncode, "output": out}
+    if rc == 255 or res["status"] == "unreachable":
+        return {"status": "unreachable", "rc": 255, "output": res["stderr"] or "Uzaktan yönetim bağlantısı kurulamadı."}
+    if rc is None:
+        return {"status": "failed", "rc": None, "output": res["output"]}
+    return {"status": "ok" if rc == 0 else "failed", "rc": rc, "output": res["stdout"].strip()}
 
 
 def list_accounts(device: dict, user: str, password: str) -> dict:

@@ -38,12 +38,10 @@ kart bunları toplanma zamanıyla birlikte gösterir.
 from __future__ import annotations
 
 import json
-import os
 import re
-import subprocess
 
 from .. import ext
-from . import memspd, netif
+from . import ansible_gate, memspd, netif
 
 CACHE_SECONDS = 3600  # "Bilgi kartı" aynı cihaza bu süre içinde tekrar bağlanmaz.
 
@@ -691,6 +689,7 @@ def _smart(raw: str) -> dict:
     return out
 
 
+# diagnose.py (canlı ilerlemeli, doğrudan sshpass) kullanır.
 _SSH_OPTS = [
     "-T",
     "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
@@ -699,24 +698,20 @@ _SSH_OPTS = [
 
 
 def query(device: dict, user: str, password: str, timeout: int = 25) -> dict:
-    """Tek cihaza bağlanıp donanım bilgisini okur (whoami.query ile aynı hafif ssh+sshpass deseni —
-    tek, sabit betik olduğundan ansible gerekmez). Döner: {"status","rc","output"} — başarılıysa
-    output, ayrıştırılmış facts'in JSON metni (job_targets.output, frontend bunu ayrıştırır)."""
+    """Tek cihaza bağlanıp donanım bilgisini okur — Ansible ile, SSH güveni süzgecinden (executor/ansible_gate; kullanıcı
+    isteği 2026-12-09). Döner: {"status","rc","output"} — başarılıysa output, ayrıştırılmış facts'in JSON metni
+    (job_targets.output, frontend bunu ayrıştırır)."""
     if not device.get("ip"):
         return {"status": "unreachable", "rc": None, "output": "Cihazın IP adresi yok."}
-    target = f"{user}@{device['ip']}"
-    cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, "-o", f"ConnectTimeout={min(timeout, 8)}", target, script()]
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
-    try:
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=timeout)
-    except subprocess.TimeoutExpired:
+    res = ansible_gate.run_one(device, user, password, command=script(), timeout=timeout, connect_timeout=min(timeout, 8))
+    if res["status"] == "timeout":
         return {"status": "failed", "rc": None, "output": f"Zaman aşımı ({timeout} sn)."}
-    if proc.returncode != 0:
-        err = proc.stderr.decode("utf-8", "replace").strip()
-        if proc.returncode == 5:
-            return {"status": "unreachable", "rc": 5, "output": "Uzaktan yönetim bağlantısında parola reddedildi."}
-        return {"status": "unreachable", "rc": proc.returncode, "output": err or f"ssh çıkış kodu {proc.returncode}"}
-    facts = parse(proc.stdout.decode("utf-8", "replace"))
+    rc = res["rc"]
+    if rc != 0:
+        if rc == 5:
+            return {"status": "unreachable", "rc": 5, "output": "SSH parolası reddedildi."}
+        return {"status": "unreachable", "rc": rc, "output": res["stderr"].strip() or f"ssh çıkış kodu {rc}"}
+    facts = parse(res["stdout"])
     return {"status": "ok", "rc": 0, "output": json.dumps(facts, ensure_ascii=False)}
 
 

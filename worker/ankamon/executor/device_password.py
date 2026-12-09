@@ -41,12 +41,10 @@ Görevler (parolalar komut satırına yazılmaz: cihazda `ps`'te görünürdü, 
 from __future__ import annotations
 
 import json
-import os
 import shlex
-import subprocess
 
 from .. import ssh_trust
-from .accounts import _SSH_OPTS
+from . import ansible_gate
 
 CRED_DIR = ssh_trust.CRED_DIR
 ACCOUNTS = ("root", "etapadmin")
@@ -83,29 +81,24 @@ elif op == "change":
 
 
 def _run(device: dict, user: str, password: str, request: dict, direct: bool = False, timeout: int = 20) -> dict:
-    """direct: süzgeci atlayarak tam bu parolayla bağlan (bkz. ankamon-sshpass.sh)."""
+    """direct: süzgeci atlayarak tam bu parolayla bağlan (bkz. ankamon-sshpass.sh). Ansible ile (executor/ansible_gate;
+    kullanıcı isteği 2026-12-09): istek (parolalar) ssh'in standart girdisinden gider, komut satırına/diske yazılmaz."""
     if not device.get("ip"):
         return {"status": "unreachable", "rc": None, "output": "Cihazın IP adresi yok."}
-    cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, "-o", "ConnectTimeout=8",
-           f"{user}@{device['ip']}", "python3 -c " + shlex.quote(_REMOTE)]
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
-    if direct:
-        # Sarmalayıcı yine çalışır (SSH etkinlik kaydı) ama cihaza özel parolayla değiştirmez.
-        env["ANKAMON_SSHPASS_DIRECT"] = "1"
-    try:
-        proc = subprocess.run(cmd, input=(json.dumps(request) + "\n").encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              env=env, timeout=timeout)
-    except subprocess.TimeoutExpired:
+    # Sarmalayıcı yine çalışır (SSH etkinlik kaydı) ama direct'te cihaza özel parolayla değiştirmez.
+    res = ansible_gate.run_one(device, user, password, command="python3 -c " + shlex.quote(_REMOTE),
+                               stdin=json.dumps(request) + "\n", timeout=timeout, connect_timeout=8,
+                               extra_env={"ANKAMON_SSHPASS_DIRECT": "1"} if direct else None)
+    if res["status"] == "timeout":
         return {"status": "failed", "rc": None, "output": f"Zaman aşımı ({timeout} sn)."}
-    out = proc.stdout.decode("utf-8", "replace").strip()
-    err = proc.stderr.decode("utf-8", "replace").strip()
-    if proc.returncode == 0:
+    out, err, rc = res["stdout"].strip(), res["stderr"].strip(), res["rc"]
+    if rc == 0:
         return {"status": "ok", "rc": 0, "output": out}
-    if proc.returncode == 5:
+    if rc == 5:
         return {"status": "unreachable", "rc": 5, "output": "Uzaktan yönetim bağlantısında parola reddedildi."}
-    if proc.returncode == 255:
+    if rc == 255 or res["status"] == "unreachable":
         return {"status": "unreachable", "rc": 255, "output": err or "Uzaktan yönetim bağlantısıyla ulaşılamadı."}
-    return {"status": "failed", "rc": proc.returncode, "output": out or err or "Başarısız."}
+    return {"status": "failed", "rc": rc, "output": out or err or "Başarısız."}
 
 
 def sync(conn) -> None:

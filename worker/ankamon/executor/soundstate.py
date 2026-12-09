@@ -45,8 +45,6 @@ Ses sınırı (kullanıcı isteği 2026-11-24, göç 060): sound-control "limit"
 
 from __future__ import annotations
 
-import os
-import subprocess
 
 # "A <yes|no> <düzey>" satırı (yalnız istenince — bkz. read). if/fi ile biter: koşul tutmazsa da betik 0 koduyla sürer
 # (bkz. screenlock.SCRIPT).
@@ -100,18 +98,15 @@ def parse(output: str) -> dict | None:
 
 def read(device: dict, user: str, password: str, timeout: int = 15) -> dict | None:
     """Ses durumunu SSH ile hemen okur (Ses kontrolü işleminden sonra / "Ses durumunu oku"); okunamazsa None."""
-    from .session_probe import _SSH_OPTS
+    from . import ansible_gate
     if not device.get("ip"):
         return None
-    cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, "-o", "ConnectTimeout=6", f"{user}@{device['ip']}", LEVEL_SCRIPT + LIMIT_SCRIPT]
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
-    try:
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=timeout)
-    except subprocess.TimeoutExpired:
+    # Ansible ile, SSH güveni süzgecinden (executor/ansible_gate; kullanıcı isteği 2026-12-09).
+    res = ansible_gate.run_one(device, user, password, command=LEVEL_SCRIPT + LIMIT_SCRIPT, timeout=timeout,
+                               connect_timeout=6)
+    if res["rc"] != 0:
         return None
-    if proc.returncode != 0:
-        return None
-    return parse(proc.stdout.decode("utf-8", "replace")) or {"muted": None, "volume": None, "limit": None}
+    return parse(res["stdout"]) or {"muted": None, "volume": None, "limit": None}
 
 
 def store(conn, device_id: int, sound: dict | None) -> None:

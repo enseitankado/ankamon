@@ -82,8 +82,9 @@ final class SoftwareApi
         ['Görevler', 'psycopg', 'Python servislerinin veritabanı bağlantısı.', 'py3-psycopg', null, 'https://www.psycopg.org'],
         ['Görevler', 'Tornado', 'Ekran izleme, görev yöneticisi, dosya yöneticisi köprüleri ve dosya gezgini servisi (HTTP/WebSocket).',
             'py3-tornado', 'screen', 'https://www.tornadoweb.org'],
-        ['Görevler', 'Ansible (ansible-core)', 'Seçili cihazlarda komut ve betikleri paralel çalıştırma (Komut çalıştır).',
-            'ansible-core', 'runner', 'https://www.ansible.com'],
+        ['Görevler', 'Ansible (ansible-core)', 'Canlı çıktı gerektirmeyen bütün cihaz işleri: oturum, güç ve donanım yoklamaları, '
+            . 'hesap ve anahtar işlemleri, ekran görüntüsü, araç kopyalama (uzaktan yönetim bağlantısının güven süzgecinden geçer).',
+            'ansible-core', 'worker', 'https://www.ansible.com'],
         ['Uzaktan erişim', 'OpenSSH istemcisi', 'Cihazlara tüm SSH bağlantıları: komutlar, hazır işlemler, oturum yoklaması, ekran ve dosya erişimi.',
             'openssh-client-default', null, 'https://www.openssh.com'],
         ['Uzaktan erişim', 'sshpass', 'SSH parolasını etkileşimsiz verme (görev yürütücü, yedekleme, araç kopyalama).',

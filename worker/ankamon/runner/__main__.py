@@ -328,7 +328,7 @@ def _run_job(job) -> None:
                 secret_keys = []
             secrets = [env[k] for k in secret_keys if env and env.get(k)]
             # Cihaza taşınacak dış araçlar (action.json "tools", ör. eta-112): sunucu kopyası bir kez
-            # hazırlanır (günün ilk kullanımında sürüm denetimi), her cihaza gerekirse SFTP ile gider.
+            # hazırlanır (günün ilk kullanımında sürüm denetimi), her cihaza gerekirse Ansible (copy) ile gider.
             try:
                 # Dış araçlar Linux ikilileridir (ör. eta-112): yalnız Linux hedef varsa hazırlanır ve yalnız onlara gider.
                 need_tools = any(families[t["device_id"]] == "linux" for t in targets)

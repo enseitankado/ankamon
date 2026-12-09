@@ -42,11 +42,9 @@ Samsung MZ7TE256 (PM851): 235 POR_Recovery_Count. Sayacı olmayan disk (ör. Twi
 from __future__ import annotations
 
 import json
-import os
 import re
-import subprocess
 
-from .session_probe import _SSH_OPTS
+from . import ansible_gate
 
 SCRIPT = r"""
 echo "BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
@@ -162,17 +160,15 @@ def parse(output: str) -> dict | None:
 
 def probe(device: dict, user: str, password: str, timeout: int = 20) -> dict | None:
     """Cihazı yoklar; başarısızsa None."""
-    if not device.get("ip"):
-        return None
-    cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, "-o", "ConnectTimeout=6", f"{user}@{device['ip']}", SCRIPT]
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
-    try:
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return None
-    if proc.returncode != 0:
-        return None
-    return parse(proc.stdout.decode("utf-8", "replace"))
+    return probe_many([device], user, password, timeout=timeout, forks=1).get(device.get("id"))
+
+
+def probe_many(devices: list[dict], user: str, password: str, timeout: int = 20, forks: int = 20) -> dict:
+    """Birçok cihazı tek Ansible çalıştırmasıyla yoklar (SSH güveni süzgecinden; executor/ansible_gate, kullanıcı isteği
+    2026-12-09). devices: [{"id", "ip"}]. Döner: id → parse() sonucu ya da None (başarısız)."""
+    res = ansible_gate.run([{"id": d.get("id"), "ip": d.get("ip")} for d in devices], user, password, command=SCRIPT,
+                           timeout=timeout, connect_timeout=6, forks=forks)
+    return {d.get("id"): (parse(res[d.get("id")]["stdout"]) if res[d.get("id")]["rc"] == 0 else None) for d in devices}
 
 
 def store(conn, device_id: int, rec: dict) -> None:

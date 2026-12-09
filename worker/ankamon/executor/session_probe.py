@@ -37,11 +37,9 @@ LockedHint'i (başka bir kilit programı kullanılırsa) "yes". Uzak (SSH, Seat 
 from __future__ import annotations
 
 import json
-import os
-import subprocess
 
 from .. import ext
-from . import inputlock, netif, screenlock, soundstate
+from . import ansible_gate, inputlock, netif, screenlock, soundstate
 
 # Son satır: etkin VT'deki X'in monitör güç durumu ("M On|Off|Standby|Suspend" — bkz. 025_device_display_state.sql;
 # X seçimi screen/remote.py ile aynı).
@@ -80,11 +78,6 @@ def _shutdown(output: str) -> dict | None:
                 return value
     return None
 
-_SSH_OPTS = [
-    "-T",
-    "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
-    "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password,keyboard-interactive",
-]
 
 
 def display_state(output: str) -> str:
@@ -120,19 +113,29 @@ def parse(output: str) -> tuple[str | None, bool]:
 
 def probe(device: dict, user: str, password: str, timeout: int = 8) -> dict:
     """Döner: {"ok": bool, "user": str|None, "locked": bool, "display": str, "netifs": dict|None,
-    "shutdown": dict|None, "screen_locked": bool, "error": str}."""
-    if not device.get("ip"):
+    "shutdown": dict|None, "screen_locked": bool, "error": str}. device: {"device_id" ya da "id", "ip"}."""
+    device_id = device.get("device_id", device.get("id")) or 0
+    return probe_many([{"device_id": device_id, "ip": device.get("ip")}], user, password, timeout=timeout,
+                      forks=1)[device_id]
+
+
+def probe_many(devices: list[dict], user: str, password: str, timeout: int = 8, forks: int = 20) -> dict:
+    """Birçok cihazı tek Ansible çalıştırmasıyla yoklar (SSH güveni süzgecinden; executor/ansible_gate, kullanıcı isteği
+    2026-12-09). devices: [{"device_id", "ip"}]. Döner: device_id → probe() sonucu."""
+    hosts = [{"id": d["device_id"], "ip": d.get("ip")} for d in devices]
+    res = ansible_gate.run(hosts, user, password, command=_script(), timeout=timeout, connect_timeout=min(timeout, 6),
+                           forks=forks)
+    return {h["id"]: _result(res[h["id"]]) for h in hosts}
+
+
+def _result(res: dict) -> dict:
+    if res["status"] == "unreachable" and res["output"] == "Cihazın IP adresi yok.":
         return {"ok": False, "user": None, "locked": False, "error": "IP yok"}
-    cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, "-o", f"ConnectTimeout={min(timeout, 6)}",
-           f"{user}@{device['ip']}", _script()]
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
-    try:
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=timeout)
-    except subprocess.TimeoutExpired:
+    if res["status"] == "timeout":
         return {"ok": False, "user": None, "locked": False, "error": "zaman aşımı"}
-    if proc.returncode != 0:
-        return {"ok": False, "user": None, "locked": False, "error": f"ssh çıkış kodu {proc.returncode}"}
-    out = proc.stdout.decode("utf-8", "replace")
+    if res["rc"] != 0:
+        return {"ok": False, "user": None, "locked": False, "error": f"ssh çıkış kodu {res['rc']}"}
+    out = res["stdout"]
     name, locked = parse(out)
     return {"ok": True, "user": name, "locked": locked, "display": display_state(out),
             "netifs": netif.parse(out), "shutdown": _shutdown(out),

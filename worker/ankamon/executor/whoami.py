@@ -47,17 +47,13 @@ import os
 import socket
 import subprocess
 
+from . import ansible_gate
+
 _WHO_CMD = (
     "LC_ALL=C ps -eo uid=,etimes=,user:64= | awk '$1 > 1000 && $1 < 60000 "
     "{ if (!($3 in t) || $2 > t[$3]) t[$3] = $2 } END { for (u in t) print t[u], u }' "
     "| sort -rn | awk '{ printf \"%s%s\", (NR > 1 ? \", \" : \"\"), $2 }'"
 )
-
-_SSH_OPTS = [
-    "-T",
-    "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
-    "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password,keyboard-interactive",
-]
 
 
 # Kapalı cihaz teyidi (kullanıcı isteği 2026-11-26): kutucuk "Oturum sorgulanıyor…" yazıp SSH zaman aşımını (8 sn,
@@ -132,19 +128,16 @@ def query(device: dict, user: str, password: str, timeout: int = 8) -> dict:
         return {"status": "unreachable", "rc": None, "output": "Cihazın IP adresi yok."}
     if _device_network_silent(device["ip"]):
         return {"status": "unreachable", "rc": None, "output": WHOAMI_OFFLINE_TEXT, "offline": True}
-    target = f"{user}@{device['ip']}"
-    cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, "-o", f"ConnectTimeout={min(timeout, 8)}", target, _WHO_CMD]
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
-    try:
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=timeout)
-    except subprocess.TimeoutExpired:
+    # Ansible ile, SSH güveni süzgecinden (executor/ansible_gate; kullanıcı isteği 2026-12-09).
+    res = ansible_gate.run_one(device, user, password, command=_WHO_CMD, timeout=timeout, connect_timeout=min(timeout, 8))
+    if res["status"] == "timeout":
         return {"status": "failed", "rc": None, "output": f"Zaman aşımı ({timeout} sn)."}
-    if proc.returncode != 0:
-        err = proc.stderr.decode("utf-8", "replace").strip()
-        if proc.returncode == 5:
+    rc = res["rc"]
+    if rc != 0:
+        if rc == 5:
             return {"status": "unreachable", "rc": 5, "output": "Uzaktan yönetim bağlantısında parola reddedildi."}
-        return {"status": "unreachable", "rc": proc.returncode, "output": err or f"ssh çıkış kodu {proc.returncode}"}
-    return {"status": "ok", "rc": 0, "output": proc.stdout.decode("utf-8", "replace").strip()}
+        return {"status": "unreachable", "rc": rc, "output": res["stderr"].strip() or f"ssh çıkış kodu {rc}"}
+    return {"status": "ok", "rc": 0, "output": res["stdout"].strip()}
 
 
 def dynamic_concurrency(min_n: int = 2, max_n: int = 20) -> int:

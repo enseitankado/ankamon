@@ -42,7 +42,7 @@ import subprocess
 import tarfile
 
 from .. import ssh_trust
-from .accounts import _SSH_OPTS
+from . import ansible_gate
 
 RECOVERY_DIR = "/data/ssh-recovery"
 RECOVERY = RECOVERY_DIR + "/ankamon-ssh.enc"
@@ -76,19 +76,18 @@ fi
 
 
 def _run(device: dict, user: str, password: str, remote: str, stdin: str = "", extra: dict | None = None, timeout: int = 30) -> dict:
+    """Ansible ile, SSH güveni süzgecinden (executor/ansible_gate; kullanıcı isteği 2026-12-09). sudo parolası stdin'den
+    gider (komut satırına, SSH etkinlik kaydına yazılmaz); extra: süzgeç ortamı (ANKAMON_SSH_FORCE_KEY…)."""
     if not device.get("ip"):
         return {"status": "unreachable", "rc": None, "output": "Cihazın IP adresi yok."}
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password, **(extra or {})}
-    try:
-        p = subprocess.run(["sshpass", "-e", "ssh", *_SSH_OPTS, "-o", "ConnectTimeout=8", f"{user}@{device['ip']}", remote],
-                           input=stdin.encode(), capture_output=True, env=env, timeout=timeout)
-    except subprocess.TimeoutExpired:
+    res = ansible_gate.run_one(device, user, password, command=remote, stdin=stdin or None, extra_env=extra,
+                               timeout=timeout, connect_timeout=8)
+    if res["status"] == "timeout":
         return {"status": "failed", "rc": None, "output": f"Zaman aşımı ({timeout} sn)."}
-    out = p.stdout.decode("utf-8", "replace").strip()
-    err = p.stderr.decode("utf-8", "replace").strip()
-    if p.returncode == 0:
+    out, err, rc = res["stdout"].strip(), res["stderr"].strip(), res["rc"]
+    if rc == 0:
         return {"status": "ok", "rc": 0, "output": out}
-    return {"status": "unreachable" if p.returncode in (5, 255) else "failed", "rc": p.returncode, "output": err or out or "Başarısız."}
+    return {"status": "unreachable" if rc in (5, 255) else "failed", "rc": rc, "output": err or out or "Başarısız."}
 
 
 def install_key(device: dict, user: str, password: str) -> dict:

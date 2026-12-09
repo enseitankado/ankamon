@@ -23,7 +23,7 @@
 # korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
 # kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
 
-"""Cihazlara taşınan dış araçlar: sunucuda önbellek + günlük sürüm denetimi + SFTP ile kopyalama.
+"""Cihazlara taşınan dış araçlar: sunucuda önbellek + günlük sürüm denetimi + Ansible ile kopyalama.
 
 Araçları eklentiler tanımlar (ext/<ad>/worker/tools.json — bkz. _load_ext_tools); çekirdeğin kendi aracı yok.
 Bir hazır işlem action.json'da "tools": ["<araç>"] derse runner işlemden ÖNCE:
@@ -31,8 +31,8 @@ Bir hazır işlem action.json'da "tools": ["<araç>"] derse runner işlemden ÖN
      (TOOLS'ta "check_every_run" ise her kullanımda) GitHub'da yeni sürüm (son commit) var mı bakar,
      varsa indirir. Cihaz her seferinde internetten
      indirmez — kopya ana makinede durur.
-  2. upload(): her cihazda uzak kopyanın sha256'sını karşılaştırır; farklıysa (ya da yoksa) SSH
-     üzerinden SFTP ile kopyalar (geçici ad → atomik yeniden adlandırma), aynıysa atlar.
+  2. upload(): Ansible'ın copy modülüyle (SSH güveni süzgecinden, executor/ansible_gate) uzak kopyanın
+     özetini karşılaştırır; farklıysa (ya da yoksa) geçici adla yazıp atomik olarak yerine taşır, aynıysa atlar.
 Her adım görev olayına yazılır (kullanıcı canlı çıktı penceresinde görür).
 
 GitHub erişimi: MEB filtresi github.com / api.github.com / raw.githubusercontent.com HTTPS'ini kendi
@@ -49,9 +49,11 @@ import datetime as _dt
 import hashlib
 import json
 import os
+import shlex
 import ssl
-import subprocess
 import urllib.request
+
+from . import ansible_gate
 
 BASE_DIR = "/data/tools"
 MEB_CA = "/opt/ankamon/certs/meb-ca.crt"
@@ -81,6 +83,7 @@ def _load_ext_tools() -> None:
 
 _load_ext_tools()
 
+# Eski eklenti sürümleri (job_hooks) içe aktarıyordu; çekirdek kullanmıyor.
 _SSH_OPTS = [
     "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
     "-o", "ConnectTimeout=10", "-o", "PubkeyAuthentication=no",
@@ -209,38 +212,33 @@ def _write_version(name: str, state: dict) -> None:
 
 
 def upload(device: dict, user: str, password: str, name: str, local: dict, events, timeout: int = 60) -> None:
-    """Aracı cihaza kopyalar (yalnız gerekiyorsa). Hata olursa ToolError."""
+    """Aracı cihaza kopyalar (yalnız gerekiyorsa). Hata olursa ToolError. Ansible'ın copy modülüyle, SSH güveni süzgecinden
+    (executor/ansible_gate; kullanıcı isteği 2026-12-09): cihazdaki kopyanın özeti aynıysa aktarmaz, yenisini geçici adla
+    yazıp atomik olarak yerine taşır. Aynı anda birçok cihaza giden kopyalama tek Ansible çalıştırmasında birleşir."""
     tool = TOOLS[name]
     if tool.get("kind") == "archive":
         return _upload_archive(device, user, password, name, local, events, timeout)
     dst = remote_path(name)
-    target = f"{user}@{device['ip']}"
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
-    probe = subprocess.run(
-        ["sshpass", "-e", "ssh", "-T", *_SSH_OPTS, target, f"sha256sum {dst} 2>/dev/null | cut -d' ' -f1"],
-        stdin=subprocess.DEVNULL, capture_output=True, env=env, timeout=timeout)
-    if probe.returncode != 0:
-        raise ToolError(f"cihaza bağlanılamadı: {probe.stderr.decode('utf-8', 'replace').strip() or probe.returncode}")
-    if probe.stdout.decode().strip() == local["sha256"]:
+    version = os.path.join(os.path.dirname(local["path"]), "VERSION")
+    res = ansible_gate.run_one(device, user, password, timeout=timeout, connect_timeout=10, tasks=[
+        {"module": "ansible.builtin.copy", "args": {"src": local["path"], "dest": dst, "mode": "0755"}},
+        {"module": "ansible.builtin.copy", "args": {"src": version, "dest": f"{tool['remote_dir']}/VERSION", "mode": "0644"}},
+    ])
+    if res["status"] != "ok":
+        raise _gate_error(res, "kopyalama")
+    if res["changed"]:
+        events.add("info", f"{tool['title']}: kopyalandı → {dst} (sürüm {local['commit'][:7]}, "
+                           f"{os.path.getsize(local['path']) // 1024} KB)")
+    else:
         events.add("info", f"{tool['title']}: cihazdaki kopya güncel ({dst}, sürüm {local['commit'][:7]}) — kopyalama atlandı")
-        return
 
-    events.add("info", f"{tool['title']}: SFTP ile kopyalanıyor → {dst} (sürüm {local['commit'][:7]})")
-    events.flush()
-    part = dst + ".part"
-    batch = "\n".join([
-        f"-mkdir {tool['remote_dir']}",
-        f"put {local['path']} {part}",
-        f"chmod 755 {part}",
-        f"rename {part} {dst}",  # OpenSSH, sunucu destekliyorsa posix-rename (üzerine yazan) kullanır
-        f"put {os.path.join(os.path.dirname(local['path']), 'VERSION')} {tool['remote_dir']}/VERSION",
-    ]) + "\n"
-    # sftp -b toplu kipte BatchMode=yes'i zorlar (parola sorulmaz) — sshpass için açıkça kapatılır.
-    r = subprocess.run(["sshpass", "-e", "sftp", "-q", "-o", "BatchMode=no", *_SSH_OPTS, "-b", "-", target],
-                       input=batch.encode(), capture_output=True, env=env, timeout=timeout)
-    if r.returncode != 0:
-        raise ToolError("SFTP kopyalama başarısız: " + (r.stderr.decode("utf-8", "replace").strip() or str(r.returncode)))
-    events.add("info", f"{tool['title']}: kopyalandı ({os.path.getsize(local['path']) // 1024} KB)")
+
+def _gate_error(res: dict, what: str) -> ToolError:
+    if res["status"] == "unreachable":
+        return ToolError(f"cihaza bağlanılamadı: {res['output'] or res['rc']}")
+    if res["status"] == "timeout":
+        return ToolError(f"{what}: zaman aşımı")
+    return ToolError(f"{what} başarısız: " + (res["output"] or str(res["rc"])))
 
 
 # --- Çok dosyalı araçlar ("kind": "archive") ------------------------------------------------------------
@@ -373,35 +371,30 @@ def _ensure_archive(name: str, events) -> dict:
 
 
 def _upload_archive(device: dict, user: str, password: str, name: str, local: dict, events, timeout: int) -> None:
-    """Arşivi cihaza kopyalayıp remote_dir'i atomik olarak değiştirir (yalnız arşiv özeti farklıysa)."""
+    """Arşivi cihaza kopyalayıp remote_dir'i atomik olarak değiştirir (yalnız arşiv özeti farklıysa). Ansible ile, SSH güveni
+    süzgecinden (executor/ansible_gate): önce özet okunur (raw); farklıysa arşiv copy modülüyle gider ve aynı çalıştırmada
+    yeni dizine açılıp eskisiyle yer değiştirir."""
     tool = TOOLS[name]
     dst = tool["remote_dir"].rstrip("/")
-    target = f"{user}@{device['ip']}"
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
-
-    def ssh(command: str) -> subprocess.CompletedProcess:
-        return subprocess.run(["sshpass", "-e", "ssh", "-T", *_SSH_OPTS, target, command],
-                              stdin=subprocess.DEVNULL, capture_output=True, env=env, timeout=timeout)
-
-    probe = ssh(f"cat {dst}/{_ARCHIVE_MARK} 2>/dev/null; true")
-    if probe.returncode != 0:
-        raise ToolError(f"cihaza bağlanılamadı: {probe.stderr.decode('utf-8', 'replace').strip() or probe.returncode}")
-    if probe.stdout.decode().strip() == local["sha256"]:
+    probe = ansible_gate.run_one(device, user, password, command=f"cat {dst}/{_ARCHIVE_MARK} 2>/dev/null; true",
+                                 timeout=timeout, connect_timeout=10)
+    if probe["status"] != "ok":
+        raise _gate_error(probe, "özet okuma")
+    if probe["stdout"].strip() == local["sha256"]:
         events.add("info", f"{tool['title']}: cihazdaki kopya güncel ({dst}, sürüm {local['commit']}) — kopyalama atlandı")
         return
 
-    events.add("info", f"{tool['title']}: SFTP ile kopyalanıyor → {dst} (sürüm {local['commit']})")
+    events.add("info", f"{tool['title']}: kopyalanıyor → {dst} (sürüm {local['commit']})")
     events.flush()
     part = f"/var/tmp/ankamon-{name}.tar.gz.part"
-    r = subprocess.run(["sshpass", "-e", "sftp", "-q", "-o", "BatchMode=no", *_SSH_OPTS, "-b", "-", target],
-                       input=f"put {local['path']} {part}\n".encode(), capture_output=True, env=env, timeout=timeout)
-    if r.returncode != 0:
-        raise ToolError("SFTP kopyalama başarısız: " + (r.stderr.decode("utf-8", "replace").strip() or str(r.returncode)))
     # Yeni dizine açılır, sonra eskisiyle yer değiştirir: yarım kopya hiçbir zaman çalıştırılmaz.
     swap = (f'set -e; d={dst}; t={part}; rm -rf "$d.new" "$d.old"; mkdir -p "$d.new"; '
             f'tar -xzf "$t" -C "$d.new" --no-same-owner; echo {local["sha256"]} > "$d.new/{_ARCHIVE_MARK}"; '
             f'if [ -d "$d" ]; then mv "$d" "$d.old"; fi; mv "$d.new" "$d"; rm -rf "$d.old" "$t"')
-    r = ssh(swap)
-    if r.returncode != 0:
-        raise ToolError("arşiv cihazda açılamadı: " + (r.stderr.decode("utf-8", "replace").strip() or str(r.returncode)))
+    res = ansible_gate.run_one(device, user, password, timeout=timeout, connect_timeout=10, tasks=[
+        {"module": "ansible.builtin.copy", "args": {"src": local["path"], "dest": part, "mode": "0600"}},
+        {"module": "ansible.builtin.raw", "args": "sh -c " + shlex.quote(swap)},
+    ])
+    if res["status"] != "ok":
+        raise _gate_error(res, "arşivin cihaza kopyalanıp açılması")
     events.add("info", f"{tool['title']}: kopyalandı ({os.path.getsize(local['path']) // 1024} KB)")

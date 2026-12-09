@@ -52,7 +52,8 @@ import os
 import re
 import shlex
 import socket
-import subprocess
+
+from . import ansible_gate
 
 RTSP_PORT = int(os.environ.get("CAST_RTSP_PORT", "8554"))
 # c-: "Ekranımı yansıt" (tarayıcıdan yayın); r-: ekran aktarımı (cihazdan yayın, bkz. executor/relay.py).
@@ -112,13 +113,6 @@ DIR=/run/ankamon-cast
 PULSE_SERVER="unix:$AP" pactl set-sink-mute "$AS" 0 2>/dev/null
 PULSE_SERVER="unix:$AP" pactl set-sink-volume "$AS" "$VOL%" && echo "Cihaz ses düzeyi: %$VOL"
 """
-
-_SSH_OPTS = [
-    "-T",
-    "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
-    "-o", "ConnectTimeout=8",
-    "-o", "PubkeyAuthentication=no", "-o", "PreferredAuthentications=password,keyboard-interactive",
-]
 
 # Etkin VT'deki Xorg ve o ekranın oturum kullanıcısı (bkz. screen/remote.py ile aynı mantık). Oturum
 # açılmamışsa kullanıcı giriş ekranının (lightdm) kendisidir.
@@ -306,23 +300,21 @@ def stream_url(device_ip: str, stream: str) -> str:
 
 
 def _ssh(device: dict, user: str, password: str, script: str, timeout: int) -> dict:
+    """Tek seferlik komut (oynatıcı cihazda ayrık başlar, komut hemen döner) — Ansible ile, SSH güveni süzgecinden
+    (executor/ansible_gate; kullanıcı isteği 2026-12-09)."""
     if not device.get("ip"):
         return {"status": "unreachable", "rc": None, "output": "Cihazın IP adresi yok."}
-    cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, f"{user}@{device['ip']}", "sh -c " + shlex.quote(script)]
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
-    try:
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=timeout)
-    except subprocess.TimeoutExpired:
+    res = ansible_gate.run_one(device, user, password, command="sh -c " + shlex.quote(script), timeout=timeout)
+    if res["status"] == "timeout":
         return {"status": "failed", "rc": None, "output": f"Zaman aşımı ({timeout} sn)."}
-    out = proc.stdout.decode("utf-8", "replace").strip()
-    err = proc.stderr.decode("utf-8", "replace").strip()
-    if proc.returncode == 0:
+    out, err, rc = res["stdout"].strip(), res["stderr"].strip(), res["rc"]
+    if rc == 0:
         return {"status": "ok", "rc": 0, "output": out}
-    if proc.returncode == 5:
+    if rc == 5:
         return {"status": "unreachable", "rc": 5, "output": "Uzaktan yönetim bağlantısında parola reddedildi."}
-    if proc.returncode == 255:
+    if rc == 255 or res["status"] == "unreachable":
         return {"status": "unreachable", "rc": 255, "output": err or "Uzaktan yönetim bağlantısıyla ulaşılamadı."}
-    return {"status": "failed", "rc": proc.returncode, "output": "\n".join(x for x in (out, err) if x)}
+    return {"status": "failed", "rc": rc, "output": "\n".join(x for x in (out, err) if x)}
 
 
 def start(device: dict, user: str, password: str, stream: str, audio: bool, volume: int | None = None) -> dict:

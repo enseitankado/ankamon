@@ -245,10 +245,8 @@ def identity_confirmed(conn, ip: str) -> bool:
     if not os.path.exists(os.path.join(CRED_DIR, ip + ".hosts")):
         return False
     access = (conn.execute("SELECT value FROM settings WHERE key = 'ssh_access'").fetchone() or {}).get("value") or {}
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": access.get("password") or NO_PASSWORD}
-    try:
-        return subprocess.run(
-            ["sshpass", "-e", "ssh", "-T", "-o", "LogLevel=ERROR", "-o", "ConnectTimeout=6", f"{access.get('user') or 'root'}@{ip}", "true"],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, timeout=20).returncode == 0
-    except subprocess.TimeoutExpired:
-        return False
+    # Ansible ile, süzgeçten (executor/ansible_gate; kullanıcı isteği 2026-12-09): kimlik sabitlenmiş dosyaya karşı denenir.
+    from .executor import ansible_gate
+    res = ansible_gate.run_one({"id": 0, "ip": ip}, access.get("user") or "root", access.get("password") or NO_PASSWORD,
+                               command="true", timeout=20, connect_timeout=6)
+    return res["rc"] == 0

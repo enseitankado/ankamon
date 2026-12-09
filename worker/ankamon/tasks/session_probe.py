@@ -36,7 +36,6 @@ from __future__ import annotations
 import logging
 import os
 import time
-from concurrent.futures import ThreadPoolExecutor
 
 from ..executor import session_probe, whoami
 from ..executor.jobs import _device_access
@@ -82,9 +81,9 @@ def run(conn) -> None:
     user, password = _device_access(conn)
     if not password:
         return
+    # Tek Ansible çalıştırması, eşzamanlılık makinenin anlık yüküne göre (kullanıcı isteği 2026-12-09).
     n = max(1, min(whoami.dynamic_concurrency(), len(devices)))
-    with ThreadPoolExecutor(max_workers=n) as pool:
-        results = list(pool.map(lambda b: (b["device_id"], session_probe.probe(dict(b), user, password)), devices))
+    results = session_probe.probe_many([dict(b) for b in devices], user, password, forks=n).items()
     for device_id, res in results:
         if res["ok"]:
             session_probe.store(conn, device_id, res["user"], res["locked"])

@@ -37,7 +37,6 @@ veritabanına yazma ana iş parçacığında.
 from __future__ import annotations
 
 import logging
-from concurrent.futures import ThreadPoolExecutor
 
 from ..executor import power_probe, whoami
 from ..executor.jobs import _device_access
@@ -81,8 +80,8 @@ def run(conn) -> None:
     if not password:
         return
     n = max(1, min(whoami.dynamic_concurrency(), len(devices)))
-    with ThreadPoolExecutor(max_workers=n) as pool:
-        results = list(pool.map(lambda d: (d["id"], power_probe.probe(dict(d), user, password)), devices))
+    # Tek Ansible çalıştırması, eşzamanlılık makinenin anlık yüküne göre (kullanıcı isteği 2026-12-09).
+    results = list(power_probe.probe_many([dict(d) for d in devices], user, password, forks=n).items())
     for device_id, rec in results:
         if rec:
             _pending.discard(device_id)

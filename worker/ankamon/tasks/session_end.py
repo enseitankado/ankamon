@@ -52,7 +52,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from .. import ssh_trust
-from ..executor import ssh_script_batch
+from ..executor import ansible_gate
 from ..executor.jobs import _device_access
 
 log = logging.getLogger(__name__)
@@ -123,7 +123,7 @@ def _check_offline(conn) -> None:
     if not password:
         return
     hosts = {r["device_id"]: r["ip"] for r in rows}
-    results = ssh_script_batch.run([{"id": i, "ip": ip} for i, ip in hosts.items()], user, password, body=SCRIPT, timeout=90)
+    results = ansible_gate.run([{"id": i, "ip": ip} for i, ip in hosts.items()], user, password, body=SCRIPT, timeout=90)
     for r in rows:
         res = results.get(r["device_id"]) or {}
         if res.get("status") != "ok":

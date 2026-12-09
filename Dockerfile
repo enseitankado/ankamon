@@ -207,6 +207,9 @@ COPY docker/rootfs/multishell /var/www/multishell
 COPY docker/rootfs/screen /var/www/screen
 # Tahtaya özel SSH parolası: sshpass çağrılarının önüne geçen süzgeç (bkz. worker executor/board_password.py).
 COPY --chmod=755 docker/rootfs/ankamon-sshpass.sh /usr/local/bin/sshpass
+# Ansible (cihaz işleri, worker/ankamon/executor/ansible_gate.py): ssh'i süzgeçten geçen sarmalayıcı + konteyner geneli ayar.
+COPY --chmod=755 docker/rootfs/ankamon-ansible-ssh.sh /usr/local/bin/ankamon-ansible-ssh
+COPY docker/rootfs/ansible.cfg /etc/ansible/ansible.cfg
 COPY docker/rootfs/cast /var/www/cast
 COPY docker/rootfs/filemanager-open /var/www/filemanager-open
 COPY docker/rootfs/filemanager/ankamon.css /opt/ankamon/filemanager/ankamon.css
