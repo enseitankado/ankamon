@@ -30,6 +30,8 @@ python3 -m unittest discover -s worker/tests"""
 import asyncio
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -162,6 +164,11 @@ class NoneGateTest(unittest.TestCase):
             vncauth.NoneGate().feed(b"RFB 003.008\n\x02")
 
 
+def _read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
 def _set_encodings(*encs):
     return b"\x02\x00" + len(encs).to_bytes(2, "big") + b"".join(e.to_bytes(4, "big", signed=True) for e in encs)
 
@@ -224,6 +231,60 @@ class ExtScriptTest(unittest.TestCase):
         self.assertIn("'Ab3dE6gH' 'Zx9wV8uT'", body)
         self.assertNotIn("@PW", body)
         self.assertFalse(re.search(r"(?m)^\s*#", body))
+
+    def test_ini_lists_match_agent(self):
+        # UltraVNC ayarları iki yerde yazılır: her yayından önce screen/start.ps1, kurulumda ajanın $UvncIni'si — aynı olmalı.
+        ext = os.path.join(ROOT, "ext", "windows")
+        if not os.path.exists(os.path.join(ext, "screen", "start.ps1")):
+            self.skipTest("ext/windows yok (ayrı depo)")
+        start = _read(os.path.join(ext, "screen", "start.ps1"))
+        block = re.search(r"foreach \(\$g in \((.*?)\)\) \{", start, re.S).group(1)
+        # Birleştirilen metin parantez içinde olmalı (virgül + işlecinden önce gelir; yoksa tek grup olurdu).
+        self.assertRegex(block, r"^\('admin\|[^()]*\), 'poll\|")
+        groups = re.findall(r"'([^']*)'", re.sub(r"'\s*\+\s*'", "", block))
+        from_start = {g.split("|")[0]: dict(kv.split("=") for kv in g.split("|")[1].split()) for g in groups}
+        agent = _read(os.path.join(ext, "agent", "windows-agent.ps1"))
+
+        def table(name):
+            body = re.search(r"^\$" + name + r" = \[ordered\]@\{(.*?)\}", agent, re.S | re.M).group(1)
+            return dict((k.strip(), v.strip()) for k, v in (p.split("=") for p in re.split(r"[;\n]", body) if "=" in p))
+        sections = table("UvncIni")
+        from_agent = {sec: table(var.lstrip("$")) for sec, var in sections.items()}
+        self.assertEqual(from_start, from_agent)
+        self.assertEqual(from_start["poll"], {"EnableDriver": "0"})
+        self.assertEqual(from_start["admin"]["LoopbackOnly"], "1")
+
+    def test_ini_merge_in_powershell(self):
+        # Betiğin ini birleştirmesini gerçek PowerShell'de çalıştırır (pwsh varsa): Python'la okumak PowerShell'in işleç
+        # önceliğini (virgül > +) göremez — bölümler tek metne karışıp [admin]'e «poll» anahtarı yazılmıştı (2026-12-09).
+        pwsh = shutil.which("pwsh")
+        script = os.path.join(ROOT, "ext", "windows", "screen", "start.ps1")
+        if not pwsh or not os.path.exists(script):
+            self.skipTest("pwsh ya da ext/windows yok")
+        lines = [ln.strip() for ln in _read(script).splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+        start = lines.index("$t = $o")
+        end = next(i for i, ln in enumerate(lines) if ln.startswith("if ($t -ne $o)"))
+        before = "[UltraVNC]\r\npasswd=0011\r\n[admin]\r\nLoopbackOnly=0\r\nPortNumber=5901\r\n"
+        code = f'$o = "{before.replace(chr(92) + "r", "`r").replace(chr(92) + "n", "`n")}"\n' + "\n".join(lines[start:end]) + "\n$t"
+        out = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", code], capture_output=True, text=True,
+                             timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        sections, cur = {}, None
+        for ln in out.stdout.splitlines():
+            ln = ln.strip()
+            if not ln:
+                continue
+            m = re.fullmatch(r"\[(\w+)\]", ln)
+            if m:
+                cur = sections.setdefault(m.group(1), {})
+                continue
+            self.assertIn("=", ln, f"anahtarsız satır: {ln!r}")
+            k, v = ln.split("=", 1)
+            cur[k] = v
+        self.assertEqual(sections["poll"], {"EnableDriver": "0"})
+        self.assertEqual(sections["UltraVNC"], {"passwd": "0011"})
+        self.assertEqual((sections["admin"]["LoopbackOnly"], sections["admin"]["PortNumber"]), ("1", "5900"))
+        self.assertNotIn("EnableDriver", sections["admin"])
 
     def test_rejects_odd_password(self):
         with tempfile.NamedTemporaryFile("w", suffix=".ps1", delete=False) as f:
