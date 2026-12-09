@@ -26,10 +26,11 @@
 
 # Ankamon kurulum ve güncelleme betiği.
 #
-#   İlk kurulum : curl -fsSL https://raw.githubusercontent.com/enseitankado/ankamon/main/install.sh | sudo bash
+#   İlk kurulum : README'deki tek komut (her ağda aynı): betiği indirir; MEB filtresi GitHub sertifikasını
+#                 kestiği için ilk deneme düşerse MEB kökünü sertifika.meb.gov.tr'den alıp betiği onunla doğrulayarak
+#                 yeniden indirir (curl -k yok), sonra «sudo bash ankamon-kurulum.sh». Filtreli ağda gerisini
+#                 bu betik çözer (ensure_tls: MEB kökü sistemin güven deposuna).
 #   Güncelleme  : sudo /opt/ankamon/install.sh --update
-#                 (ya da: curl -fsSL …/install.sh | sudo bash -s -- --update)
-#   MEB ağında curl sertifika hatası verirse ilk komutta curl'e -k ekleyin (betik gerisini kendisi çözer).
 #
 # Gerekli her şey (Docker, kaynak kod, temel imajlar, kütüphaneler, temalar) kurulumda kendi asıl
 # adreslerinden indirilir ve imaj bu makinede derlenir. Kuruluma özel her şey depo DIŞINDADIR:
@@ -56,7 +57,8 @@ have() { command -v "$1" >/dev/null 2>&1; }
 as_root() { if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo "$@"; fi; }
 
 usage() {
-    sed -n '2,16p' "${BASH_SOURCE[0]:-$0}" 2>/dev/null | sed 's/^# \{0,1\}//'
+    # Başlıktaki kullanım notu (lisans bildiriminden sonraki yorum bloğu; sabit satır aralığı lisansa denk geliyordu).
+    sed -n '/^# Ankamon kurulum ve güncelleme betiği/,/^set -euo/p' "${BASH_SOURCE[0]:-$0}" 2>/dev/null | sed '$d; s/^# \{0,1\}//'
     exit 0
 }
 

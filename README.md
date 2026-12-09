@@ -16,19 +16,20 @@ yalnız `data/` dizinindedir. Dışarıya yalnız iki port açılır: arayüz i�
 
 ## Kurulum
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/enseitankado/ankamon/main/install.sh | sudo bash
-```
-
-MEB filtreli okul ağında komut `curl: (60) SSL certificate problem` yazıp hiçbir şey kurmadan biter; o ağda
-şunu kullanın (yalnız fark `-k`):
+Her ağda aynı komut (MEB filtreli tesis ağı dahil) — iki satırı birlikte yapıştırın:
 
 ```bash
-curl -fsSLk https://raw.githubusercontent.com/enseitankado/ankamon/main/install.sh | sudo bash
+u=https://raw.githubusercontent.com/enseitankado/ankamon/main/install.sh
+{ curl -fsSLo ankamon-kurulum.sh "$u" 2>/dev/null || curl -fsSLo ankamon-kurulum.sh "$u" --cacert <(curl -fsSL https://sertifika.meb.gov.tr/MEB_SERTIFIKASI.cer | openssl x509 -inform der); } && sudo bash ankamon-kurulum.sh
 ```
 
+Komut kurulum betiğini bulunduğunuz dizine `ankamon-kurulum.sh` adıyla indirip çalıştırır. MEB filtresi
+GitHub'ın sertifikasını kendi sertifikasıyla değiştirdiği için ilk deneme orada sertifika hatasıyla düşer;
+komut o zaman MEB kök sertifikasını Bakanlığın kendi sitesinden (genel bir sertifikayla korunur) alır ve
+betiği bu kökle **doğrulayarak** yeniden indirir. Sertifika denetimi hiçbir ağda kapatılmaz (`curl -k` yok).
 Betik gerisini kendisi çözer: filtrenin HTTPS kesmesini tespit ederse MEB kök sertifikasını sistemin güven
-deposuna ekler; filtrenin yarıda kestiği imaj indirmelerini kaldığı yerden sürdürür.
+deposuna ekler; filtrenin yarıda kestiği imaj indirmelerini kaldığı yerden sürdürür. Kurulum yarıda kalırsa
+`sudo bash ankamon-kurulum.sh` ile yeniden başlatılır.
 
 **Gereksinimler:** 64 bit Linux (amd64 ya da arm64; ör. Debian 12/13, Ubuntu 22.04+, Pardus, 64 bit
 Raspberry Pi OS), systemd, en az 6 GB (önerilen 20 GB+) boş disk, internet erişimi. Docker yoksa betik kurar.
