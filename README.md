@@ -76,13 +76,16 @@ mDNS'i süzdüğünü gösterir (aşağıda 4. madde). Ankamon bu denetimi 6 saa
 **Yönetilen Linux cihazlara ad kaydı:** Ankamon, yönettiği (SSH güveni onaylı, açık) Linux cihazların hosts dosyasına
 kendi adını ve o cihazdan görünen adresini yazar (`<IP> <ad> <ad>.local # ankamon-sunucu-adi …`; gizli hazır işlem
 `actions/server-name-hosts`, worker `tasks/server_name_hosts`). Hosts dosyasını cloud-init yönetiyorsa satır dağıtımın
-şablonuna da (`/etc/cloud/templates/hosts.<dağıtım>.tmpl`) yazılır. Seçim aynı yerdedir:
+şablonuna da (`/etc/cloud/templates/hosts.<dağıtım>.tmpl`) yazılır. Aynı yerdeki **Linux cihazlara Ankamon'un adını otomatik
+tanıt** işareti (yanındaki **?** düğmesi sade bir açıklama açar) bunu yönetir:
 
-| Seçim | Davranış |
+| İşaret | Davranış |
 |---|---|
-| Otomatik (varsayılan) | Cihaz Ankamon'un adını ağdan (mDNS) doğru adrese çözemiyorsa satırı yazar; çözebiliyorsa Ankamon'un önceki satırını kaldırır |
-| Her zaman | Bütün yönetilen Linux cihazlara yazar |
-| Kapalı | Ankamon'un yazdığı satırları kaldırır, yenisini yazmaz |
+| İşaretli (varsayılan) | Cihaz Ankamon'un adını ağdan (mDNS) doğru adrese çözemiyorsa satırı yazar; çözebiliyorsa Ankamon'un önceki satırını kaldırır |
+| İşaretsiz | Ankamon'un yazdığı satırları kaldırır, yenisini yazmaz (kaldırırken onay sorulur) |
+
+Bütün yönetilen Linux cihazlara koşulsuz yazan üçüncü kip (`always`) arayüzde yoktur; yalnız API'den verilir
+(`PUT /api/settings` `{"server_name_hosts": {"mode": "always"}}`), kayıtlıysa işaret işaretli görünür.
 
 Sunucunun adı, cihazdan görünen adresi ya da seçim değişince satırlar birkaç dakika içinde kendiliğinden güncellenir;
 kapalı cihazlar açılınca işlenir, ayrıca 12 saatte bir yeniden denetlenir. Elle yazılmış satırlara dokunulmaz; elle yazılmış

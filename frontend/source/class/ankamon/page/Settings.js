@@ -387,7 +387,8 @@ qx.Class.define("ankamon.page.Settings", {
      * Ağda adla bulunma (kullanıcı isteği 2026-12-04). Bazı ağlar gerçek mDNS'i (UDP 5353→5353) süzer; o ağdaki Linux cihazlar
      * sunucuyu ne <ad> ne <ad>.local ile bulur (Avahi/nss-mdns hep 5353'ten sorar, LLMNR istemcisi yok). Durum: SettingsApi
      * server_name_network (worker tasks/server_name_network: kart başına tasiyor | kismen | suzuyor | belirsiz). Çare: adın
-     * yönetilen Linux cihazların hosts dosyasına yazılması, server_name_hosts.mode auto | always | off (worker
+     * yönetilen Linux cihazların hosts dosyasına yazılması, server_name_hosts.mode auto | always | off (arayüzde tek işaret:
+     * auto/off, «?» → ui.system.ServerNameReachHelp; worker
      * tasks/server_name_hosts → actions/server-name-hosts; ad, adres ya da kip değişince kayıtlar kendiliğinden güncellenir).
      * "Şimdi denetle": POST /settings/name-check, sonra GET /settings/name-status checked_at ≥ requested_at olana dek yoklanır.
      * Görünen metin sade (2026-11-27 kuralı): mDNS/Avahi/hosts yerine "ad duyurusu", "ad kaydı".
@@ -409,18 +410,20 @@ qx.Class.define("ankamon.page.Settings", {
       checkRow.add(check);
       box.add(checkRow);
 
-      const modeRow = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
-      modeRow.add(new qx.ui.basic.Label("Linux cihazlara adı tanıt"));
-      const mode = new qx.ui.form.SelectBox().set({ width: 380 });
-      [["auto", "Otomatik — adı ağdan bulamayan cihazlara (önerilen)"],
-        ["always", "Her zaman — bütün yönetilen Linux cihazlara"],
-        ["off", "Kapalı — Ankamon'un yazdığı kayıtlar kaldırılır"]].forEach(([value, label]) =>
-        mode.add(new qx.ui.form.ListItem(label, null, value)));
-      mode.setToolTipText("Ankamon, yönettiği Linux cihazların ad kayıtlarına (hosts dosyası) kendi adını ve o cihazdan " +
-        "görünen adresini yazar; böylece cihaz Ankamon'u ağ ad duyurularını engellese de adıyla bulur ve loglarını gönderir. " +
-        "Ad, adres ya da bu seçim değişince kayıtlar birkaç dakika içinde kendiliğinden güncellenir; elle yazılmış satırlara " +
-        "dokunulmaz.");
-      modeRow.add(mode);
+      // Tek işaret (kullanıcı isteği 2026-12-09; önceden Otomatik/Her zaman/Kapalı seçim listesi): işaretli = auto (varsayılan),
+      // işaretsiz = off. «always» kipi yalnız API'de kaldı (PUT /settings server_name_hosts.mode); kayıtlıysa işaretli görünür.
+      const modeRow = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
+      const auto = new qx.ui.form.CheckBox("Linux cihazlara Ankamon'un adını otomatik tanıt (önerilen)").set({
+        toolTipText: "Ankamon'u adıyla bulamayan Linux cihazlara Ankamon nerede olduğunu kendisi öğretir; böylece o cihazlar " +
+          "loglarını gönderebilir. Ayrıntı için yandaki ? düğmesine tıklayın."
+      });
+      modeRow.add(auto);
+      const help = new qx.ui.form.Button("?").set({
+        width: 26, minWidth: 26, padding: [1, 0], font: "bold", allowGrowY: false,
+        toolTipText: "Bu seçenek ne işe yarar?"
+      });
+      help.addListener("execute", () => ankamon.ui.system.ServerNameReachHelp.open(name));
+      modeRow.add(help);
       box.add(modeRow);
       const summary = new qx.ui.basic.Label().set({ rich: true, wrap: true, selectable: true });
       box.add(summary);
@@ -442,6 +445,12 @@ qx.Class.define("ankamon.page.Settings", {
         }
       };
       let modeLock = false;
+      const setAuto = on => {
+        modeLock = true;
+        auto.setValue(on);
+        modeLock = false;
+      };
+      let writtenNow = 0;   // işaret kaldırma onayında «şu an N cihaz»
       const render = data => {
         const net = data.server_name_network || {};
         const ifaces = net.ifaces || [];
@@ -454,14 +463,13 @@ qx.Class.define("ankamon.page.Settings", {
         checked.setValue(net.checked_at ? `Son denetim: ${esc(F.ago(net.checked_at))}` : "");
 
         const h = data.server_name_hosts || {};
-        modeLock = true;
-        mode.getSelectables().forEach(item => item.getModel() === (h.mode || "auto") && mode.setSelection([item]));
-        modeLock = false;
+        setAuto((h.mode || "auto") !== "off");
         const c = h.counts || {};
         const issues = h.issues || [];
         const named = list => list.slice(0, 5).map(i => esc(i.name)).join(", ") + (list.length > 5 ? "…" : "");
         const parts = [];
         const written = (c.yazildi || 0) + (c.guncel || 0);
+        writtenNow = written;
         if (written) {
           parts.push(`Adı tanıtılan: <b>${written}</b> cihaz`);
         }
@@ -484,19 +492,31 @@ qx.Class.define("ankamon.page.Settings", {
       };
       render(settings);
 
-      mode.addListener("changeSelection", async e => {
-        const item = e.getData()[0];
-        if (modeLock || !item) {
+      auto.addListener("changeValue", async e => {
+        const on = e.getData();
+        if (modeLock) {
           return;
         }
-        mode.setEnabled(false);
+        // Kaldırmak cihazlardaki kayıtları siler: önce sorulur.
+        if (!on && !(await ankamon.ui.Dialog.confirm("İşaret kaldırılırsa Ankamon, Linux cihazlara yazdığı ad kayıtlarını " +
+          `siler${writtenNow ? ` (şu an <b>${writtenNow}</b> cihazda var)` : ""} ve yenisini yazmaz. Ankamon'u kendisi bulamayan ` +
+          "cihazlar loglarını gönderemez.<br><br>İşaret kaldırılsın mı?", "İşareti kaldır"))) {
+          setAuto(true);
+          return;
+        }
+        auto.setEnabled(false);
         try {
-          await ankamon.io.Api.put("/settings", { server_name_hosts: { mode: item.getModel() } });
-          render(await ankamon.io.Api.get("/settings/name-status"));
+          await ankamon.io.Api.put("/settings", { server_name_hosts: { mode: on ? "auto" : "off" } });
+          if (!box.isDisposed()) {
+            render(await ankamon.io.Api.get("/settings/name-status"));
+          }
         } catch (err) {
+          setAuto(!on);
           ankamon.ui.Dialog.error(err);
         }
-        mode.setEnabled(true);
+        if (!box.isDisposed()) {
+          auto.setEnabled(true);
+        }
       });
       check.addListener("execute", async () => {
         check.setEnabled(false);
