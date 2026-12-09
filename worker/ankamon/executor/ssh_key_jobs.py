@@ -48,6 +48,10 @@ RECOVERY_DIR = "/data/ssh-recovery"
 RECOVERY = RECOVERY_DIR + "/ankamon-ssh.enc"
 _FILES = ("ankamon_ed25519", "ankamon_ed25519.pub", "cred.key")
 
+# Anahtar kurulurken cihaz giriş parolasını reddetti (sshpass çıkış kodu 5): key_error bu notla başlar. Genel bakış ▸
+# Öneriler (RecommendationsApi passwordRejected) bu öneki arar: metni değiştirirsen orayı da değiştir.
+PASSWORD_REJECTED = "Parola reddediliyor"
+
 _INSTALL = r"""
 set -e; umask 077
 h=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f6); [ -n "$h" ] || h=$HOME
@@ -102,6 +106,8 @@ def install_key(device: dict, user: str, password: str) -> dict:
             f"exec sudo -S -p '' -u {shlex.quote(user)} -H sh -c {shlex.quote(script)}"))
         stdin = (device.get("login_password") or "") + "\n"
     res = _run(device, user, password, remote, stdin)
+    if res["rc"] == 5:
+        return {**res, "output": f"{PASSWORD_REJECTED}: {res['output']}"}
     if res["status"] != "ok":
         if stdin and res["status"] == "failed":
             res["output"] = f"«{device['login_user']}» ile girildi ama yönetici (sudo) yetkisi alınamadı: " + res["output"].splitlines()[-1]

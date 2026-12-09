@@ -53,7 +53,7 @@ use Ankamon\Core\Settings;
  */
 final class RecommendationsApi
 {
-    private const RULES = ['initialPassword', 'accessPassword', 'sshApproval', 'sshKeyRejected', 'sshRecovery', 'unmanagedComputers', 'noLogForwarding', 'noSensorData', 'wakeOnLanOff', 'syslogUnknownParam', 'newNetDeviceRule'];
+    private const RULES = ['initialPassword', 'accessPassword', 'sshApproval', 'sshKeyRejected', 'passwordRejected', 'sshRecovery', 'unmanagedComputers', 'noLogForwarding', 'noSensorData', 'wakeOnLanOff', 'syslogUnknownParam', 'newNetDeviceRule'];
     /** Yönetilebilir: SSH ile oturum açılabiliyor ve yoklama taze (DevicesApi "manageable" ile aynı). */
     private const MANAGEABLE = "b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes'";
 
@@ -149,6 +149,49 @@ final class RecommendationsApi
             'text' => implode(' ', $text),
             'count' => $scan + $enroll + $changed,
             'action' => ['type' => 'sshtrust', 'label' => 'SSH güvenini aç…'],
+        ];
+    }
+
+    /**
+     * Onaylanan cihaz Ankamon'un cihaz yönetici parolasını kabul etmiyor (kullanıcı isteği 2026-12-09): taramadan onaylanmış,
+     * anahtarı henüz kurulmamış cihazda ortak parola cihazdakinden farklı. «Yönetilemeyen bilgisayar» önerisi bu cihazı
+     * göstermez (yönetim portu açık, ssh_ok), «anahtar reddediliyor» önerisi de yalnız anahtarlı cihaza bakar. Ret, anahtar
+     * kurma denemesinde kesinleşir: worker executor/ssh_key_jobs.install_key giriş parolası reddedilince (sshpass çıkış kodu
+     * 5) key_error'a "Parola reddediliyor" notunu yazar; önek orada da tanımlı (PASSWORD_REJECTED), metni iki yerde birlikte
+     * değiştir. Çaresi cihazda kurulum komutunu bir kez çalıştırmak: anahtar cihaz tarafından kurulur, parola gerekmez.
+     */
+    private function passwordRejected(array $user): ?array
+    {
+        if (!$user['is_admin']) {
+            return null;
+        }
+        $rows = Db::all(
+            "SELECT b.id, COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip)) AS label, b.hostname, host(b.ip) AS ip,
+                    device_os_family(b.id) AS os_family
+               FROM devices b JOIN device_ssh_trust t ON t.device_id = b.id
+              WHERE t.auth = 'password' AND t.key_error LIKE 'Parola reddediliyor%' AND cardinality(t.pending_host_keys) = 0
+                AND b.online AND b.ssh_ok AND NOT COALESCE(b.session_checked_at > now() - interval '3 minutes', false)
+              ORDER BY 2"
+        );
+        if (!$rows) {
+            return null;
+        }
+        $n = count($rows);
+        return [
+            'level' => 'warn',
+            'title' => $n === 1 ? 'Onayladığınız bir cihaz Ankamon\'un cihaz yönetici parolasını kabul etmiyor'
+                : "Onayladığınız $n cihaz Ankamon'un cihaz yönetici parolasını kabul etmiyor",
+            'text' => ($n === 1
+                    ? 'Cihaz açık, ama cihazdaki yönetici parolası Sistem ▸ Ayarlar ▸ Cihaz erişimi\'nde tanımlı olandan farklı; '
+                      . 'bu yüzden Ankamon bağlanamıyor ve cihaz yönetilemiyor. '
+                    : 'Cihazlar açık, ama cihazlardaki yönetici parolası Sistem ▸ Ayarlar ▸ Cihaz erişimi\'nde tanımlı olandan '
+                      . 'farklı; bu yüzden Ankamon bağlanamıyor ve cihazlar yönetilemiyor. ')
+                . 'Cihazda kurulum komutunu bir kez çalıştırırsanız Ankamon parolaya gerek kalmadan, anahtarla bağlanır. '
+                . 'Yönetmeyeceğiniz bir cihazsa (başkasına ait bilgisayar…) onayını kaldırın.',
+            'count' => $n,
+            'devices' => array_map(fn($r) => ['id' => (int) $r['id'], 'label' => $r['label'], 'hostname' => $r['hostname'],
+                'ip' => $r['ip'], 'online' => true, 'os_family' => $r['os_family']], $rows),
+            'action' => ['type' => 'enroll', 'label' => 'Kurulum komutunu al…'],
         ];
     }
 

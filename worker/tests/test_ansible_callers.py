@@ -126,6 +126,16 @@ class OneShotTest(unittest.TestCase):
         self.assertEqual(calls[0]["stdin"], "sudo-gizli\n")
         self.assertNotIn("sudo-gizli", calls[0]["command"])
 
+    def test_ssh_key_install_marks_rejected_password(self):
+        # Öneriler ▸ passwordRejected key_error'da bu öneki arar; başka başarısızlık işaretlenmez.
+        for rc, marked in ((5, True), (255, False), (1, False)):
+            with mock.patch.object(ansible_gate, "run_one", return_value=_res(status="failed", rc=rc,
+                                                                               stderr="Permission denied, please try again.")), \
+                    mock.patch.object(ssh_trust, "public_key", return_value="ssh-ed25519 AAAA ankamon"):
+                res = ssh_key_jobs.install_key({"ip": "192.0.2.12"}, "root", "p")
+            self.assertEqual(res["output"].startswith(ssh_key_jobs.PASSWORD_REJECTED + ": "), marked, rc)
+            self.assertNotEqual(res["status"], "ok")
+
 
 class BatchTest(unittest.TestCase):
     def test_session_probe_many(self):
