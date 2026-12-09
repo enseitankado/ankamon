@@ -74,6 +74,14 @@ qx.Class.define("ankamon.page.Dashboard", {
     // Öneriler (kullanıcı isteği 2026-11-24): kullanıcıya gerektiğinde bilgi verilen yer — öneri yoksa görünmez.
     // Kurallar sunucuda (backend Api/RecommendationsApi.php RULES); bkz. __refreshRecommendations.
     this.__recoBox = this.__panel("Öneriler");
+    // Kullanıcı parolasını Profil'den değiştirince «ankamon hesabının parolasını değiştirin» önerisi hemen kalksın.
+    this.__onPasswordChanged = () => {
+      if (!this.isDisposed()) {
+        this.__recoSig = null;
+        this.__refreshRecommendations();
+      }
+    };
+    qx.event.message.Bus.subscribe(ankamon.ui.profile.ProfileWindow.PASSWORD_CHANGED, this.__onPasswordChanged, this);
     this.__recoTitle = this.__recoBox.getChildren()[0].getChildren()[0];
     this.__recoList = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
     // Panelin solunda sempatik bir amblem (kullanıcı isteği 2026-11-26: teknik olmayan son kullanıcı için): gülümseyen
@@ -236,6 +244,7 @@ qx.Class.define("ankamon.page.Dashboard", {
     __recoTitle: null,
     __recoList: null,
     __recoSig: null,
+    __onPasswordChanged: null,
     __dashData: null,
     __healthRow: null,
     __holder: null,
@@ -520,6 +529,9 @@ qx.Class.define("ankamon.page.Dashboard", {
           ankamon.ui.devices.SshTrustPanel.show((item.devices || []).map(d => d.id));
         } else if (a.type === "ready") {
           ankamon.ui.DeviceOps.run(item.devices || [], this._user, a.id);
+        } else if (a.type === "password") {
+          // Kurulumdaki rastgele parolayı değiştirme (kullanıcı isteği 2026-12-09): Profil ▸ Parola.
+          ankamon.ui.profile.ProfileWindow.open(this._user, null, { tab: "password" });
         }
       });
       return button;
@@ -888,5 +900,9 @@ qx.Class.define("ankamon.page.Dashboard", {
       card.add(new qx.ui.basic.Label(sub || " ").set({ textColor: "app-muted", font: "small" }));
       return card;
     }
+  },
+
+  destruct() {
+    qx.event.message.Bus.unsubscribe(ankamon.ui.profile.ProfileWindow.PASSWORD_CHANGED, this.__onPasswordChanged, this);
   }
 });

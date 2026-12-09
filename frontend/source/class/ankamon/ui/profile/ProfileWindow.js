@@ -33,23 +33,38 @@
  *  - Görünüm: tema (Ayarlar ▸ Görünüm ile aynı tercih; Ayarlar yetkisi olmayan kullanıcı da buradan seçer),
  *  - Oturum geçmişi: kendi Ankamon oturumları (giriş/çıkış, süre, çıkış nedeni, kilit sayısı, IP, tarayıcı).
  * Backend: ProfileApi (/auth/profile…).
+ * open(user, onChange, {tab: "password", onClose}) doğrudan Parola sekmesiyle açar (kullanıcı isteği 2026-12-09: kurulumdaki
+ * rastgele parolayı değiştirme — ui.profile.InitialPasswordNotice, Genel bakış ▸ Öneriler). Parola değişince
+ * PASSWORD_CHANGED yayımlanır (Genel bakış önerileri tazeler) ve user.password_initial false olur.
  */
 qx.Class.define("ankamon.ui.profile.ProfileWindow", {
   type: "static",
 
   statics: {
     __win: null,
+    __tabs: null,
+    __pages: null,
+
+    /** Bus iletisi: kullanıcı kendi parolasını değiştirdi (veri yok). */
+    PASSWORD_CHANGED: "ankamon.ui.profile.ProfileWindow.passwordChanged",
 
     /** STATUS (ui.users.LoginSessions) dışındaki kendi durumları. */
     STATUS_EXTRA: {
       open: "Açık"
     },
 
-    /** @param user {Map} /auth/me nesnesi (değişiklikler buna da yazılır) @param onChange {Function?} ad değişince */
-    async open(user, onChange) {
+    /**
+     * @param user {Map} /auth/me nesnesi (değişiklikler buna da yazılır) @param onChange {Function?} ad değişince
+     * @param opts {Map?} {tab: "password" — o sekmeyle açılır, onClose: Function — pencere kapanınca}
+     */
+    async open(user, onChange, opts = {}) {
       if (this.__win && !this.__win.isDisposed()) {
         this.__win.open();
         this.__win.setActive(true);
+        this.__selectTab(opts.tab);
+        if (opts.onClose) {
+          this.__win.addListenerOnce("close", opts.onClose);
+        }
         return;
       }
       let profile;
@@ -57,6 +72,9 @@ qx.Class.define("ankamon.ui.profile.ProfileWindow", {
         profile = await ankamon.io.Api.get("/auth/profile");
       } catch (e) {
         ankamon.ui.Dialog.error(e);
+        if (opts.onClose) {
+          opts.onClose();
+        }
         return;
       }
       const root = qx.core.Init.getApplication().getRoot().getBounds() || { width: 1280, height: 800 };
@@ -65,10 +83,18 @@ qx.Class.define("ankamon.ui.profile.ProfileWindow", {
       this.__win = win;
       win.addListener("close", () => {
         this.__win = null;
+        this.__tabs = null;
+        this.__pages = null;
       });
+      if (opts.onClose) {
+        win.addListenerOnce("close", opts.onClose);
+      }
       const tabs = new qx.ui.tabview.TabView();
+      const password = this.__passwordPage(user);
+      this.__tabs = tabs;
+      this.__pages = { password };
       tabs.add(this.__accountPage(profile, user, win, onChange));
-      tabs.add(this.__passwordPage());
+      tabs.add(password);
       tabs.add(this.__securityPage(profile, user));
       tabs.add(this.__appearancePage(user));
       tabs.add(this.__sessionsPage());
@@ -77,6 +103,22 @@ qx.Class.define("ankamon.ui.profile.ProfileWindow", {
       close.addListener("execute", () => win.close());
       ankamon.ui.Dialog.buttons(win, [close]);
       win.open();
+      // Sekme pencere yerleştikten sonra seçilir: tema TabView'ı (ville MTabView) yerleşmemiş sekme düğmesinin konumunu okur.
+      if (opts.tab) {
+        win.addListenerOnce("appear", () => qx.event.Timer.once(() => this.__selectTab(opts.tab), this, 0));
+      }
+    },
+
+    /** Açık pencerede sekme seç ("password"); öyle sekme yoksa bir şey yapmaz. */
+    __selectTab(tab) {
+      const page = tab && this.__pages && this.__pages[tab];
+      if (page && this.__tabs && !this.__tabs.isDisposed()) {
+        this.__tabs.setSelection([page]);
+        const focus = page.getUserData("ankamon.focus");
+        if (focus) {
+          focus.focus();
+        }
+      }
     },
 
     __page(label) {
@@ -154,7 +196,7 @@ qx.Class.define("ankamon.ui.profile.ProfileWindow", {
       return page;
     },
 
-    __passwordPage() {
+    __passwordPage(user) {
       const page = this.__page("Parola");
       const add = this.__grid(page);
       const current = new qx.ui.form.PasswordField();
@@ -163,6 +205,11 @@ qx.Class.define("ankamon.ui.profile.ProfileWindow", {
       add("Mevcut parola", current);
       add("Yeni parola", next);
       add("Yeni parola (tekrar)", again);
+      page.setUserData("ankamon.focus", current);
+      if (user && user.password_initial) {
+        page.add(this.__note("Bu hesabın parolası hâlâ kurulumda atanan rastgele parola (kurulum çıktısında ve sunucudaki .env " +
+          "dosyasında yazılı). «Mevcut parola»ya onu yazın, ardından yalnız sizin bildiğiniz yeni bir parola belirleyin."));
+      }
       page.add(this.__note("Yeni parola en az 8 karakter olmalı. Değiştirince bu oturum açık kalır, başka tarayıcılardaki oturumlarınız kapanır."));
       const save = new qx.ui.form.Button("Parolayı değiştir").set({ allowGrowX: false });
       save.addListener("execute", async () => {
@@ -181,6 +228,10 @@ qx.Class.define("ankamon.ui.profile.ProfileWindow", {
           return;
         }
         [current, next, again].forEach(f => f.setValue(""));
+        if (user) {
+          user.password_initial = false;
+        }
+        qx.event.message.Bus.dispatchByName(ankamon.ui.profile.ProfileWindow.PASSWORD_CHANGED, null);
         ankamon.ui.Dialog.alert("Parolanız değiştirildi.");
       });
       page.add(save);

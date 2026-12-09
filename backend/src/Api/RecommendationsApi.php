@@ -48,11 +48,12 @@ use Ankamon\Core\Settings;
  *  - enroll: Ankamon'a katılım komutu penceresi (ui.devices.EnrollDialog)
  *  - sshtrust: Sistem ▸ Ayarlar ▸ SSH güveni sekmesi (ui.devices.SshTrustPanel.show); devices verilirse o cihazlar seçili açılır
  *  - page: sayfa açar {page, tab?, newRule?: {name, kinds} — Bildirimler'de hazır doldurulmuş kural penceresi}
+ *  - password: Profil penceresinin Parola sekmesi (ui.profile.ProfileWindow)
  * Yetki: önerinin işlemi kullanıcının yetkisinde değilse öneri gösterilmez (ör. Cihaz erişimi yalnız yönetici).
  */
 final class RecommendationsApi
 {
-    private const RULES = ['accessPassword', 'sshApproval', 'sshKeyRejected', 'sshRecovery', 'unmanagedComputers', 'noLogForwarding', 'noSensorData', 'wakeOnLanOff', 'syslogUnknownParam', 'newNetDeviceRule'];
+    private const RULES = ['initialPassword', 'accessPassword', 'sshApproval', 'sshKeyRejected', 'sshRecovery', 'unmanagedComputers', 'noLogForwarding', 'noSensorData', 'wakeOnLanOff', 'syslogUnknownParam', 'newNetDeviceRule'];
     /** Yönetilebilir: SSH ile oturum açılabiliyor ve yoklama taze (DevicesApi "manageable" ile aynı). */
     private const MANAGEABLE = "b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes'";
 
@@ -66,6 +67,26 @@ final class RecommendationsApi
             }
         }
         return ['items' => $out, 'at' => time()];
+    }
+
+    /**
+     * ankamon hesabının parolası hâlâ kurulumdaki rastgele parola (kullanıcı isteği 2026-12-09; AuthApi::initialPassword): yalnız
+     * ankamon'un kendi oturumunda görünür (parolayı kendisi değiştirir); düğmesi Profil ▸ Parola sekmesini açar. Parola
+     * değişince öneri kalkar. Girişte ayrıca soru penceresi açılır (ui.profile.InitialPasswordNotice).
+     */
+    private function initialPassword(array $user): ?array
+    {
+        if (!AuthApi::initialPassword($user)) {
+            return null;
+        }
+        return [
+            'level' => 'warn',
+            'title' => 'ankamon hesabının parolasını değiştirin',
+            'text' => 'Ankamon kurulurken ankamon hesabına rastgele bir parola atandı; bu parola kurulum çıktısında gösterildi ve '
+                . 'sunucudaki .env dosyasında açık metin olarak duruyor. Yalnız sizin bildiğiniz bir parolayla değiştirin.',
+            'hint' => 'Profil ▸ Parola sekmesinden değiştirilir; değiştirince bu öneri kalkar. Parola en az 8 karakter olmalı.',
+            'action' => ['type' => 'password', 'label' => 'Parolayı değiştir…'],
+        ];
     }
 
     /**

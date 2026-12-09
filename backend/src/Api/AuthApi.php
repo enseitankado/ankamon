@@ -126,7 +126,27 @@ final class AuthApi
             'ui_prefs' => $user['ui_prefs'] ?: new \stdClass(),
             // Ekran zaman aşımı (dakika, 0 = kapalı; göç 071): arayüzün boşta sayacı (ui.profile.IdleLock) kullanır.
             'idle_lock_minutes' => (int) ($user['idle_lock_minutes'] ?? 15),
+            // ankamon hesabının parolası hâlâ kurulumdaki parola mı (ui.profile.InitialPasswordNotice girişte sorar).
+            'password_initial' => self::initialPassword($user),
         ];
+    }
+
+    /**
+     * ankamon hesabının parolası hâlâ kurulumda .env'ye yazılan parola mı (ANKAMON_ADMIN_PASSWORD — install.sh ilk kurulumda
+     * rastgele üretir, bootstrap hesabı onunla açar; kullanıcı isteği 2026-12-09). Ayrı bir bayrak tutulmaz: parolanın özeti
+     * .env'deki parolayla doğrulanıyorsa değiştirilmemiştir — eski kurulumlarda da doğru sonuç verir, parolayı değiştiren
+     * hiçbir yolun bayrağı unutması söz konusu olmaz. Yalnız ankamon hesabı için bakılır (bcrypt denetimi bir kez).
+     * Girişte soru (ui.profile.InitialPasswordNotice) ve Genel bakış ▸ Öneriler (RecommendationsApi::initialPassword).
+     * @param array<string,mixed> $user
+     */
+    public static function initialPassword(array $user): bool
+    {
+        $initial = (string) (getenv('ANKAMON_ADMIN_PASSWORD') ?: '');
+        if ($initial === '' || ($user['username'] ?? '') !== Auth::ADMIN_USERNAME) {
+            return false;
+        }
+        $hash = (string) Db::value('SELECT password_hash FROM users WHERE id = ?', [$user['id']]);
+        return $hash !== '' && password_verify($initial, $hash);
     }
 
     /**
