@@ -272,12 +272,12 @@ const MESSAGES = {
   4001: "Cihaz kaydı ya da IP adresi bulunamadı.",
   4002: "Cihaza SSH ile ulaşılamadı (kapalı ya da ağda değil). Yeniden deneniyor…",
   4003: "SSH girişi reddedildi — Ayarlar'daki SSH kullanıcı/parolasını denetleyin.",
-  4004: "Cihazda ekran istemcisi (x11vnc) kurulu değil. Hazır işlemlerden \"Ekran istemcisini (x11vnc) kur\"u çalıştırın ya da Ayarlar → Cihaz erişimi'nde otomatik kurulumu açın.",
+  4004: "Cihazda ekran istemcisi (x11vnc) kurulu değil. Hazır işlemlerden \"Ekran istemcisini kur\"u çalıştırın ya da Ayarlar → Cihaz erişimi'nde otomatik kurulumu açın.",
   4005: "Ekran paylaşımı başlatılamadı",
   // Köprü x11vnc yokken kurulumu arka planda başlattı (ayar: "Ekran istemcisini otomatik kur"). Kutucukta bunun yerine
   // sade açıklama + ilerleme gösterilir (bkz. Tile.showInstall, INSTALL_STAGES); bu metin yedek.
   4006: "Ekranı gösterebilmek için bu bilgisayara küçük bir yardımcı program kuruluyor…",
-  4007: "Ekran istemcisi (x11vnc) otomatik kurulamadı — ayrıntı Arka plan işlemleri'nde. Bir süre sonra yeniden denenecek.",
+  4007: "Ekran programı otomatik kurulamadı — ayrıntı Arka plan işlemleri'nde. Bir süre sonra yeniden denenecek.",
   4029: "Eşzamanlı izleme sınırına ulaşıldı.",
   4030: "Fare/klavye ile müdahale yetkiniz yok (yönetici \"Cihaz ekranını uzaktan yönetme\" yetkisini verebilir).",
   // İşlev cihazın işletim sisteminde tanımlı değil (köprü SSH açmadan kapatır; neden "unsupported <aile>", bkz. unsupportedText).
@@ -297,6 +297,26 @@ const INSTALL_STAGES = {
   bitti: "Tamamlandı, ekrana bağlanılıyor…"
 };
 const FINAL = new Set([4001, 4003, 4004, 4029, 4030, 4031]);   // kendiliğinden yeniden denenmez
+
+// Windows (UltraVNC, kullanıcı isteği 2026-12-09): köprünün kapanış nedenleri ASCII kısa addır (ext/windows/screen/start.ps1
+// stderr'i, worker screen/vncauth.py) — kullanıcıya Türkçe karşılığı gösterilir.
+const WINDOWS_4004 = "Bu Windows bilgisayarda ekran sunucusu (UltraVNC) kurulu değil. Hazır işlemlerden \"Ekran istemcisini kur\"u " +
+  "çalıştırın ya da Ayarlar → Cihaz erişimi'nde Windows için otomatik kurulumu açın.";
+const REASONS = {
+  "ultravnc-not-listening": "UltraVNC hizmeti çalışıyor ama ekranı paylaşmıyor (oturum açılırken olabilir)",
+  "ultravnc-not-loopback": "UltraVNC ağa açık dinliyordu; güvenlik için durduruldu — \"Ekran istemcisini kur\" ayarları düzeltir",
+  "ultravnc-broken": "UltraVNC kurulumu eksik — \"Ekran istemcisini kur\" onarır",
+  "port-5900-busy": "cihazda 5900 portunu başka bir VNC programı kullanıyor",
+  "vnc-password": "cihazdaki ekran sunucusu parolayı kabul etmedi",
+  "vnc-timeout": "cihazdaki ekran sunucusu yanıt vermedi",
+  "vnc-closed": "cihazdaki ekran sunucusu bağlantıyı kapattı",
+  "vnc-refused": "cihazdaki ekran sunucusu bağlantıyı reddetti"
+};
+function reasonText(reason) {
+  const r = String(reason || "").replace(/[<>&]/g, "");
+  const known = REASONS[r.split(" ")[0]];
+  return known ? known + (r.includes(" ") ? ` (${r.slice(r.indexOf(" ") + 1)})` : "") : r;
+}
 
 /**
  * 4031 (köprü: "unsupported Windows"): işlev cihazın işletim sisteminde tanımlı değil — örn. Windows cihazda x11vnc
@@ -360,9 +380,11 @@ class Tile {
     this.el.className = "tile";
     this.el._deviceId = device.id;   // orderedIds() DOM sırasını buradan okur
     this.control = false;     // fare/klavye ile müdahale (yalnız "screen.control" yetkisiyle; sunucu da denetler)
+    // caps: cihazın ailesinde tanımlı işlevler (DeviceOps.screen; yoksa hepsi var sayılır) — Windows'ta giriş kilidi ve ses aktarımı yok.
+    const caps = device.caps || {};
     this.el.innerHTML = `<div class="title"><span class="dot"></span><span class="name"></span>
-      ${embed ? "" : `<button class="snd" title="Cihazın sesini bu bilgisayara aktar (kapalı)">${SPEAKER_OFF}</button>`}
-      ${!embed && spec.input ? `<button class="lk" data-device="keyboard">${KEYBOARD_ICON}</button><button class="lk" data-device="mouse">${MOUSE_ICON}</button>` : ""}
+      ${embed || caps.audio === false ? "" : `<button class="snd" title="Cihazın sesini bu bilgisayara aktar (kapalı)">${SPEAKER_OFF}</button>`}
+      ${!embed && spec.input && caps.input !== false ? `<button class="lk" data-device="keyboard">${KEYBOARD_ICON}</button><button class="lk" data-device="mouse">${MOUSE_ICON}</button>` : ""}
       <button class="vol${spec.sound ? " menu" : ""}"></button>
       ${embed && spec.files ? `<button class="fm">${FOLDER_ICON}</button>` : ""}
       ${spec.control ? '<button class="ctl" title="Fare ve klavye ile cihazı yönet (aç/kapat)">🖱 Müdahale</button>' : ""}
@@ -1203,7 +1225,8 @@ class Tile {
       return;
     }
     let text = MESSAGES[code] || "Bağlantı kesildi. Yeniden deneniyor…";
-    if (code === 4005 && reason) text += ": " + reason.replace(/[<>&]/g, "");
+    if (code === 4004 && reason === "ultravnc") text = WINDOWS_4004;
+    if (code === 4005 && reason) text += ": " + reasonText(reason);
     if (code === 1006 && !this.el.classList.contains("live")) text = "Bağlantı kurulamadı (yetki ya da sunucu). Yeniden deneniyor…";
     this.setState("error", text + (FINAL.has(code) ? ' <br><a href="#" data-retry>Yeniden dene</a>' : ""));
     const retry = this.msg.querySelector("[data-retry]");

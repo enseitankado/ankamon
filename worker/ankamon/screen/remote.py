@@ -43,6 +43,7 @@ from __future__ import annotations
 import re
 import shlex
 
+from .. import platforms
 from ..executor import display
 
 # Görüntü profilleri. max_width: cihaz ekranı bundan genişse x11vnc cihazda küçültür (ağ ve
@@ -120,6 +121,25 @@ def start_command(profile: str, control: bool = False) -> str:
     script = script.replace("CONTROL_PRE", _CONTROL_PRE if control else "")
     script = script.replace("CONTROL_POST", _CONTROL_POST if control else "")
     return "sh -c " + shlex.quote(script)
+
+
+# Eklentinin denetim betiğine (ör. ext/windows/screen/start.ps1) yalnız bu biçimde parola girer (bkz. vncauth.passwords).
+_VNC_PASSWORD = re.compile(r"[A-Za-z0-9]{8}")
+
+
+def ext_start_command(script_path: str, family: str, passwords: tuple[str, str]) -> str:
+    """Linux dışı ailenin 1. adım komutu: eklentinin denetim betiği (platforms.ext_screen_script) — tam satır yorumlar ve
+    boş satırlar atılır (Windows'ta komut satırı 8191 karakterle sınırlı), @PW@ / @PW2@ yerine cihaza özel tam yetki ve salt
+    izleme parolaları konur. Betik remote.py'deki gibi PORT=<n> ve DIM=<g>x<y> yazar, ekran sunucusu yoksa 127 ile çıkar."""
+    full, view = passwords
+    if not (_VNC_PASSWORD.fullmatch(full) and _VNC_PASSWORD.fullmatch(view)):
+        raise ValueError("VNC parolası beklenen biçimde değil")
+    with open(script_path, encoding="utf-8-sig") as f:
+        lines = [ln.strip() for ln in f if ln.strip() and not ln.lstrip().startswith("#")]
+    body = "\n".join(lines).replace("@PW2@", view).replace("@PW@", full)
+    if platforms.shell(family) != "powershell":
+        raise ValueError(f"{family}: ekran betiği için kabuk tanımlı değil")
+    return platforms.powershell_command(body)
 
 
 def parse_port(output: str) -> int | None:

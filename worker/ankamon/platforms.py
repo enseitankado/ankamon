@@ -180,6 +180,21 @@ def action_script(action_dir: str, family: str, disabled: frozenset[str] | set[s
     return None
 
 
+def ext_screen_script(family: str, disabled: frozenset[str] | set[str] = frozenset()) -> str | None:
+    """Linux dışı ailenin Ekranlar denetim betiği: kapalı olmayan bir eklentinin ext/<ad>/screen/start.<uzantı> dosyası;
+    uzantı ailenin hazır işlem betiğinden (run.ps1 → start.ps1). Yoksa None (ekran izleme o ailede yok — köprü 4031).
+    Kullanıcı isteği 2026-12-09: Windows'un ekran sunucusu (UltraVNC) ve betiği Windows eklentisinde."""
+    import glob
+    name = script_name(family)
+    if not name or "." not in name:
+        return None
+    ext_dir = os.environ.get("EXT_DIR", "/opt/ankamon/ext")
+    for path in sorted(glob.glob(os.path.join(ext_dir, "*", "screen", "start" + os.path.splitext(name)[1]))):
+        if os.path.basename(os.path.dirname(os.path.dirname(path))) not in disabled:
+            return path
+    return None
+
+
 def unsupported_text(what: str, family: str) -> str:
     return (f"Atlandı: «{what}» işlevinin {label(family)} için uygulaması tanımlı değil "
             "(bkz. platforms/catalog.json — işletim sistemi Düzenle ▸ İşletim sistemi ile değiştirilebilir).")

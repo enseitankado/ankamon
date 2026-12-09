@@ -364,7 +364,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         session: b.session_username || "", sound: ankamon.ui.devices.SoundControl.state(b),
         soundTip: ankamon.ui.devices.SoundControl.tip(b),
         // Alt bar (tek cihaz penceresi): ağ/Wi-Fi/USB simgeleri hemen; sensör verisi ilk tazelemede (syncScreenLocks).
-        online: b.online, net: b.online ? b.netifs || null : null }));
+        online: b.online, net: b.online ? b.netifs || null : null,
+        // Başlıktaki giriş kilidi ve ses aktarımı düğmeleri yalnız işlevin tanımlı olduğu ailede (Windows'ta ekran izlenir ama
+        // bunlar yok — kullanıcı isteği 2026-12-09; bkz. platforms/catalog.json input_lock, sound_control).
+        caps: { input: ankamon.ui.devices.Platforms.supports("Klavyeyi kilitle", ankamon.ui.devices.Platforms.familyOf(b)),
+          audio: ankamon.ui.devices.Platforms.supports("Ses kontrolü", ankamon.ui.devices.Platforms.familyOf(b)) } }));
       if (!list.length) {
         return;
       }

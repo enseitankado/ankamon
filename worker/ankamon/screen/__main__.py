@@ -56,7 +56,7 @@ from psycopg.types.json import Jsonb
 
 from .. import activity, db, platforms
 from ..executor.jobs import _device_access
-from . import audio, chat, perf, remote, shared_feed, taskmgr
+from . import audio, chat, perf, remote, shared_feed, taskmgr, vncauth
 from .. import ext
 from .. import session_lock_guard
 
@@ -88,6 +88,8 @@ def _lookup(device_id: int):
         ).fetchone()
         if not device or not device["ip"]:
             return None
+        # Linux dışı ailenin ekran betiği kapalı olmayan eklentiden gelir (platforms.ext_screen_script).
+        device["ext_off"] = platforms.disabled_extensions(conn)
         ssh_user, password = _device_access(conn)
         return device, ssh_user, password
 
@@ -105,7 +107,12 @@ def _record(device_id: int, name: str, user: str, control: bool) -> None:
                         "warn" if control else "info")
 
 
-VNC_ACTION = "vnc-install"          # actions/vnc-install — "Ekran istemcisini (x11vnc) kur"
+VNC_ACTION = "vnc-install"          # actions/vnc-install — Linux'ta x11vnc, Windows'ta UltraVNC (ext/windows) kurar
+# Otomatik kurulum ayarı aileye göre (kullanıcı isteği 2026-12-09): Linux'ta x11vnc yalnız izlenirken çalışan küçük bir
+# pakettir, ayar varsayılan açık; Windows'ta UltraVNC kalıcı bir hizmettir — öğretmen/personel bilgisayarına Ekranlar
+# sekmesi açıldı diye sessizce kurulmasın: Windows ayarı varsayılan KAPALI, yönetici Ayarlar ▸ Cihaz erişimi'nden açar.
+VNC_AUTOINSTALL = {"linux": ("screen_vnc_autoinstall", True, "x11vnc", "Ekran istemcisini (x11vnc) kur — otomatik"),
+                   "windows": ("screen_vnc_autoinstall_windows", False, "ultravnc", "Ekran sunucusunu (UltraVNC) kur — otomatik")}
 VNC_RETRY_AFTER_FAIL_MIN = 10       # başarısız otomatik kurulum bu kadar dakika yeniden denenmez
 
 
@@ -123,7 +130,7 @@ def _install_progress(conn, job_id: int, device_id: int) -> str:
     return f"job {job_id} {match.group(1)} {match.group(2)}" if match else f"job {job_id}"
 
 
-def _autoinstall(device_id: int, name: str, username: str) -> tuple[int, str]:
+def _autoinstall(device_id: int, name: str, username: str, family: str = "linux") -> tuple[int, str]:
     """Cihazda x11vnc yok (4004): ayar açıksa kurulumu arka plan görevi olarak başlatır.
 
     Döner: (4006, "job <id>") kurulum sürüyor/başlatıldı · (4007, "job <id>") son
@@ -132,10 +139,11 @@ def _autoinstall(device_id: int, name: str, username: str) -> tuple[int, str]:
     altında, tek transaction'da açılır — yinelenen kurulum olmaz. Görev olağan "action" görevidir
     (runner çalıştırır; Görevler/komut loglarında görünür) ama arayüzde çıktı penceresi açılmaz.
     """
+    key, default, program, title = VNC_AUTOINSTALL.get(family, VNC_AUTOINSTALL["linux"])
     with db.connect() as conn:
-        row = conn.execute("SELECT value FROM settings WHERE key = 'screen_vnc_autoinstall'").fetchone()
-        if row is not None and row["value"] is False:
-            return 4004, "x11vnc"
+        row = conn.execute("SELECT value FROM settings WHERE key = %s", (key,)).fetchone()
+        if (row["value"] if row is not None else default) is not True:
+            return 4004, program
         with conn.transaction():
             conn.execute("SELECT pg_advisory_xact_lock(hashtext('screen.vnc-install'), %s)", (device_id,))
             last = conn.execute(
@@ -151,13 +159,14 @@ def _autoinstall(device_id: int, name: str, username: str) -> tuple[int, str]:
             user = conn.execute("SELECT id FROM users WHERE username = %s", (username,)).fetchone()
             job_id = conn.execute(
                 """INSERT INTO jobs (type, title, params, created_by)
-                   VALUES ('action', 'Ekran istemcisini (x11vnc) kur — otomatik', %s, %s) RETURNING id""",
-                (Jsonb({"action": VNC_ACTION, "values": {}, "auto": True}), user["id"] if user else None),
+                   VALUES ('action', %s, %s, %s) RETURNING id""",
+                (title, Jsonb({"action": VNC_ACTION, "values": {}, "auto": True}), user["id"] if user else None),
             ).fetchone()["id"]
             conn.execute("INSERT INTO job_targets (job_id, device_id) VALUES (%s, %s)", (job_id, device_id))
             conn.execute("SELECT pg_notify('ankamon_jobs', %s)", (str(job_id),))
-            activity.record(conn, f"Ekranlar: {name} cihazında x11vnc yok — ekran istemcisi otomatik kuruluyor")
-    log.info("%s: x11vnc yok, otomatik kurulum görevi #%s başlatıldı", name, job_id)
+            activity.record(conn, f"Ekranlar: {name} cihazında {'UltraVNC' if program == 'ultravnc' else 'x11vnc'} yok — "
+                                  "ekran programı otomatik kuruluyor")
+    log.info("%s: %s yok, otomatik kurulum görevi #%s başlatıldı", name, program, job_id)
     return 4006, f"job {job_id}"
 
 
@@ -170,6 +179,10 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
     counted = False
     feed: shared_feed.ScreenFeed | None = None
     writer: asyncio.StreamWriter | None = None
+    gate: vncauth.NoneGate | None = None       # Windows müdahalesi: tarayıcıyla el sıkışma (bkz. _open_private)
+    family = "linux"
+    ext_script: str | None = None
+    vnc_passwords: tuple[str, str] | None = None
 
     async def open(self, device_id: str):
         self.set_nodelay(True)
@@ -191,10 +204,20 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
         # Köprünün uzak betikleri Linux'a özgü: Windows'ta SSH'in açtığı cmd.exe x11vnc betiğini tanımayıp «… is not
         # recognized as an internal or external command, operable program or batch file» diyordu (Windows grubunun
         # Ekranlar sekmesi, kullanıcı bildirimi 2026-12-09). İşlev cihazın ailesinde tanımlı değilse SSH açılmaz.
-        why = platforms.unsupported_reason("screen_view", device.get("os_family"))
+        family = device.get("os_family") or platforms.catalog().get("default_family", "linux")
+        why = platforms.unsupported_reason("screen_view", family)
+        # Linux dışı aile (Windows): ekran sunucusu ve denetim betiği eklentiden (ext/windows/screen/start.ps1); eklenti
+        # kapalıysa işlev yok sayılır. Sunucu parolalı — köprü cihaza özel parolayla kendisi oturum açar (bkz. vncauth.py).
+        self.family = family
+        self.ext_script = None
+        if not why and family != "linux":
+            self.ext_script = platforms.ext_screen_script(family, device.get("ext_off") or frozenset())
+            if not self.ext_script:
+                why = "unsupported " + platforms.label(family)
         if why:
             self.close(remote.CLOSE_UNSUPPORTED, why)
             return
+        self.vnc_passwords = vncauth.passwords(int(device_id)) if self.ext_script else None
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
         target = f"{ssh_user}@{device['ip']}"
         # Önizleme kutucukları (onlarca cihaz) günlüğü doldurmasın; yalnız tek cihaz izlemesi ve
@@ -212,7 +235,9 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
                 raise shared_feed.FeedRefused(4029, "limit")
             port, dim = await self._start_remote(int(device_id), device, user, env, target, profile, False)
             await feed.start(port, remote.PROFILES[profile]["wait"], dim,
-                             ["sshpass", "-e", "ssh", *_SSH_OPTS, "-W", f"127.0.0.1:{port}", target], env)
+                             ["sshpass", "-e", "ssh", *_SSH_OPTS, "-W", f"127.0.0.1:{port}", target], env,
+                             vnc_password=self.vnc_passwords[1] if self.vnc_passwords else None,
+                             scale=self._reflect_scale(profile, dim) if self.vnc_passwords else None)
 
         try:
             feed = await shared_feed.join(int(device_id), profile, self.get_argument("fresh", "0") == "1",
@@ -235,11 +260,24 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             await asyncio.to_thread(_record, int(device_id), device["name"], user, False)
         asyncio.ensure_future(self._pump_shared(reader, device["name"]))
 
+    @staticmethod
+    def _reflect_scale(profile: str, dim: str | None) -> str | None:
+        """Windows'ta ekran sunucusu görüntüyü küçültmez (Linux'ta x11vnc -scale cihazda küçültür): profilin en büyük
+        genişliğinden genişse çoğaltıcı küçültür — önizleme kutucuğu tarayıcıya tam çözünürlük taşımasın."""
+        width = int(dim.split("x")[0]) if dim else 0
+        limit = int(remote.PROFILES[profile]["max_width"])
+        return f"{limit}/{width}" if width > limit else None
+
     async def _start_remote(self, device_id: int, device: dict, user: str, env: dict, target: str,
                             profile: str, control: bool) -> tuple[int, str | None]:
-        """Cihazda x11vnc'yi 127.0.0.1'inde başlatır; (port, gerçek çözünürlük) döner. Hata: FeedRefused."""
+        """Cihazda ekran sunucusunu hazırlar (Linux: x11vnc'yi 127.0.0.1'inde başlatır; Windows: UltraVNC hizmetini denetler);
+        (port, gerçek çözünürlük) döner. Hata: FeedRefused."""
+        if self.ext_script:
+            command = remote.ext_start_command(self.ext_script, self.family, self.vnc_passwords)
+        else:
+            command = remote.start_command(profile, control)
         start = await asyncio.create_subprocess_exec(
-            "sshpass", "-e", "ssh", *_SSH_OPTS, target, remote.start_command(profile, control),
+            "sshpass", "-e", "ssh", *_SSH_OPTS, target, command,
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             env=env,
         )
@@ -254,8 +292,8 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             err_text = err.decode(errors="replace").strip()
             code, reason = self._close_reason(start.returncode or 4, err_text)
             if code == 4004:
-                # Cihaz ağda ve SSH çalışıyor ama x11vnc yok: ayara göre arka planda kur (bkz. _autoinstall).
-                code, reason = await asyncio.to_thread(_autoinstall, device_id, device["name"], user)
+                # Cihaz ağda ve SSH çalışıyor ama ekran programı (x11vnc / UltraVNC) yok: ayara göre arka planda kur.
+                code, reason = await asyncio.to_thread(_autoinstall, device_id, device["name"], user, self.family)
             else:
                 log.info("%s: ekran paylaşımı başlatılamadı (çıkış %s): %s", device["name"], start.returncode, err_text[-200:])
             raise shared_feed.FeedRefused(code, reason)
@@ -283,6 +321,24 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             env=env,
         )
+        if self.vnc_passwords:
+            # Windows: cihazdaki parolalı sunucuya tam yetki parolasıyla köprü oturum açar; tarayıcıya «güvenlik yok»
+            # sunulur (NoneGate, on_message) — parola tarayıcıya hiç gitmez.
+            try:
+                await vncauth.upstream_login(self.proc.stdout, self.proc.stdin, self.vnc_passwords[0])
+            except (vncauth.VncAuthError, ConnectionError, OSError) as e:
+                code, reason = (e.code, e.reason) if isinstance(e, vncauth.VncAuthError) else (4005, "vnc-closed")
+                log.info("%s: cihazdaki VNC sunucusuna oturum açılamadı: %s", device["name"], reason)
+                if self.proc.returncode is None:
+                    self.proc.kill()
+                if self.ws_connection is not None:
+                    self.close(code, reason)
+                return
+            if self.ws_connection is None:
+                self.proc.kill()
+                return
+            self.gate = vncauth.NoneGate()
+            await self.write_message(self.gate.greeting(), binary=True)
         asyncio.ensure_future(self._pump(device["name"]))
 
     async def _pump_shared(self, reader: asyncio.StreamReader, name: str):
@@ -341,6 +397,16 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
 
     def on_message(self, message):
         data = message if isinstance(message, bytes) else message.encode()
+        if self.gate is not None and not self.gate.done:
+            try:
+                reply, data = self.gate.feed(data)
+            except vncauth.VncAuthError as e:
+                self.close(e.code, e.reason)
+                return
+            if reply:
+                self.write_message(reply, binary=True)
+            if not data:
+                return
         if self.writer is not None:
             if not self.writer.is_closing():
                 self.writer.write(data)   # izleyicinin RFB istekleri (çoğaltıcı salt izlemedir)

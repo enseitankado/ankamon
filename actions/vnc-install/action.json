@@ -1,6 +1,6 @@
 {
-  "title": "Ekran istemcisini (x11vnc) kur",
-  "description": "Ekranlar sekmesindeki canlı önizleme ve fare/klavye ile müdahale için cihazda gereken x11vnc paketini kurar; kuruluysa yeniden kurmaz. Cihazda kalıcı bir VNC servisi ya da ağa açık port oluşturulmaz: x11vnc yalnız izleme istendiğinde SSH tüneli üzerinden, cihazın kendi içinde başlatılır; sshd'de TCP yönlendirme kapalıysa açılır. Ayarlarda \"Ekran istemcisini otomatik kur\" açıksa Ekranlar sekmesi bu işlemi gerektiğinde kendiliğinden, arka planda çalıştırır. Paket deposuna erişim gerekir.",
+  "title": "Ekran istemcisini kur (Linux: x11vnc, Windows: UltraVNC)",
+  "description": "Ekranlar sekmesindeki canlı önizleme ve fare/klavye ile müdahale için cihazda gereken ekran programını kurar; kuruluysa yeniden kurmaz. Linux: x11vnc paketi — cihazda kalıcı bir VNC servisi ya da ağa açık port oluşturulmaz, x11vnc yalnız izleme istendiğinde SSH tüneli üzerinden, cihazın kendi içinde başlatılır; sshd'de TCP yönlendirme kapalıysa açılır. Paket deposuna erişim gerekir. Windows (Windows eklentisi): UltraVNC sunucusu (GPL-3.0) Windows hizmeti olarak kurulur, kullanıcının açık oturumu kapanmadan masaüstüne katılınır; yalnız bilgisayarın kendi içinden (127.0.0.1) bağlantı kabul eder, ağa açık port ve güvenlik duvarı kuralı bırakılmaz, parola cihaza özeldir. Kurulum paketi Ankamon'un önbelleğinden gelir. Ayarlar ▸ Cihaz erişimi'nde otomatik kurulum açıksa (Linux varsayılan açık, Windows varsayılan kapalı) Ekranlar sekmesi bu işlemi gerektiğinde kendiliğinden, arka planda çalıştırır.",
   "category": "Ekran",
   "feature": "actions",
   "confirm": false,

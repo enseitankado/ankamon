@@ -53,6 +53,9 @@ final class Settings
         // Ekranlar: cihazda x11vnc yoksa "Ekran istemcisini kur" (actions/vnc-install) arka planda
         // kendiliğinden çalıştırılsın mı (bkz. worker/ankamon/screen/__main__.py). Varsayılan: evet.
         'screen_vnc_autoinstall' => true,
+        // Windows cihazlarda ekran sunucusu (UltraVNC, Windows eklentisi) otomatik kurulsun mu — kalıcı bir Windows hizmeti
+        // olduğundan öğretmen/personel bilgisayarına sessizce kurulmasın: varsayılan HAYIR (kullanıcı isteği 2026-12-09).
+        'screen_vnc_autoinstall_windows' => false,
         // Kuruluş (Ayarlar ▸ Kuruluş): bildirim başlıklarında görünür, ntfy konu önerisi bundan türer. il/ilçe/tesis kodları
         // Tesis Envanteri Kodlama Sistemi'nin (il.ilçe.tesis.bina.kat.salon) önekidir: Fiziksel konum alanlarının önerisi ve
         // Envanter eklentisinin envanter numarası buradan (asıl kaynak; bkz. Core\FacilityInventoryCode).

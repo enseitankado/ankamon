@@ -52,6 +52,8 @@ import logging
 import os
 import re
 
+from . import vncauth
+
 log = logging.getLogger("ankamon.screen.shared")
 
 LINGER_SECONDS = int(os.environ.get("SCREEN_SHARED_LINGER", "15"))
@@ -86,9 +88,14 @@ class ScreenFeed:
         self._tunnels: set[asyncio.subprocess.Process] = set()
         self._linger: asyncio.TimerHandle | None = None
         self._writers: set[asyncio.StreamWriter] = set()
+        self.login_error: vncauth.VncAuthError | None = None
 
-    async def start(self, upstream, wait_ms: int, dim: str | None, ssh_argv: list[str], env: dict) -> None:
-        """upstream: cihazdaki x11vnc'nin portu. ssh_argv: `ssh -W 127.0.0.1:<port> hedef` komutu."""
+    async def start(self, upstream, wait_ms: int, dim: str | None, ssh_argv: list[str], env: dict,
+                    vnc_password: str | None = None, scale: str | None = None) -> None:
+        """upstream: cihazdaki VNC sunucusunun portu. ssh_argv: `ssh -W 127.0.0.1:<port> hedef` komutu.
+        vnc_password: cihazdaki sunucu parolalıysa (Windows UltraVNC) tünel cihaza bu parolayla oturum açar, çoğaltıcıya
+        «güvenlik yok» sunar (bkz. vncauth.py). scale: çoğaltıcının küçültmesi (x11vnc -scale; Windows'ta sunucu
+        küçültmediğinden önizleme kutucukları burada küçültülür)."""
 
         async def tunnel(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
             # Yerel uca yalnız çoğaltıcı bağlanır (tek bağlantı; cihazdaki x11vnc -once).
@@ -96,6 +103,20 @@ class ScreenFeed:
                 *ssh_argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL, env=env)
             self._tunnels.add(proc)
+            if vnc_password is not None:
+                try:
+                    await vncauth.upstream_login(proc.stdout, proc.stdin, vnc_password)
+                    rest = await vncauth.serve_none(reader, writer)
+                    if rest:
+                        proc.stdin.write(rest)
+                except (vncauth.VncAuthError, ConnectionError, OSError) as e:
+                    self.login_error = e if isinstance(e, vncauth.VncAuthError) else vncauth.VncAuthError(4005, "vnc-closed")
+                    log.info("%s: cihazdaki VNC sunucusuna oturum açılamadı: %s", self.name, self.login_error.reason)
+                    if proc.returncode is None:
+                        proc.kill()
+                    self._tunnels.discard(proc)
+                    writer.close()
+                    return   # çoğaltıcı bağlanamaz, port yazmadan çıkar: start() login_error ile reddeder
 
             async def down():
                 while data := await proc.stdout.read(65536):
@@ -130,6 +151,8 @@ class ScreenFeed:
         if dim:
             # Tarayıcı kutucuğun en-boy oranını ve gerçek çözünürlüğü masaüstü adından okur (bkz. remote.py).
             argv += ["-desktop", f"ankamon-{dim}"]
+        if scale:
+            argv += ["-scale", scale]
         self._reflector = await asyncio.create_subprocess_exec(
             *argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT, env={"PATH": env["PATH"], "HOME": "/tmp"})
@@ -145,6 +168,8 @@ class ScreenFeed:
             m = None
         if not m:
             await self.stop()
+            if self.login_error is not None:   # asıl neden cihaz tarafında (parola, sunucu yanıt vermedi)
+                raise FeedRefused(self.login_error.code, self.login_error.reason)
             hint = seen.decode(errors="replace").strip().splitlines()[-1:] or ["reflect"]
             raise FeedRefused(4005, hint[0].encode("ascii", "replace").decode()[:100])
         self.port = int(m.group(1))

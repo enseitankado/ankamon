@@ -1,0 +1,201 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Ankamon — Ağ Varlıkları İzleme ve Yönetim Merkezi
+# Copyright (C) 2026 Özgür Koca <ozgurkoca@gmail.com>
+# https://github.com/enseitankado/ankamon
+#
+# Bu program özgür yazılımdır: Free Software Foundation tarafından yayımlanan
+# GNU Affero Genel Kamu Lisansı'nın 3. sürümü ya da (tercihinize bağlı olarak)
+# daha sonraki herhangi bir sürümü koşulları altında yeniden dağıtabilir ve/veya
+# değiştirebilirsiniz.
+#
+# Bu program yararlı olması umuduyla dağıtılmaktadır, ancak HİÇBİR GARANTİSİ
+# YOKTUR; satılabilirlik veya belirli bir amaca uygunluk garantisi dahi
+# verilmez. Ayrıntılar için GNU Affero Genel Kamu Lisansı'na bakınız.
+#
+# Bu programla birlikte GNU Affero Genel Kamu Lisansı'nın bir kopyasını (LICENSE
+# dosyası) almış olmalısınız. Almadıysanız <https://www.gnu.org/licenses/>
+# adresine bakınız.
+#
+# Bu dosyadan (sınıf, işlev ya da işlev içi kod bloğu dahil) alınan her türlü
+# parça da AGPL-3.0-or-later ile lisanslıdır: parçayı kullanan türev eser aynı
+# lisansla yayımlanmalı, bu telif/atıf bildirimi ve değişiklik notu
+# korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
+# kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
+
+"""Windows ekran izleme (kullanıcı isteği 2026-12-09): cihaza özel VNC parolası, köprünün UltraVNC'ye parolayla oturum açması
+ve tarayıcıya «güvenlik yok» sunması (screen/vncauth.py), eklentinin denetim betiğinin komut satırına sığması (remote.py).
+python3 -m unittest discover -s worker/tests"""
+
+import asyncio
+import os
+import re
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "worker"))
+
+os.environ.setdefault("PLATFORMS_DIR", os.path.join(ROOT, "platforms"))   # aile tanımları (run.ps1, powershell) depodan
+from ankamon import platforms  # noqa: E402
+from ankamon.screen import remote, vncauth  # noqa: E402
+
+SECRET = "0f" * 32
+
+
+class PasswordTest(unittest.TestCase):
+    def test_per_device_stable(self):
+        a = vncauth.passwords(7, SECRET)
+        self.assertEqual(a, vncauth.passwords(7, SECRET))
+        self.assertNotEqual(a, vncauth.passwords(8, SECRET))
+        self.assertNotEqual(a, vncauth.passwords(7, "1e" * 32))
+        self.assertNotEqual(a[0], a[1])
+        for pw in a:
+            self.assertRegex(pw, r"^[A-Za-z0-9]{8}$")
+
+    def test_des_response_vector(self):
+        # Sabit örnek (bit sırası ters anahtar + DES-ECB); x11vnc -passwd ile canlı doğrulandı (2026-12-09).
+        challenge = bytes(range(16))
+        self.assertEqual(vncauth.des_response("Ab3dE6gH", challenge).hex(), DES_VECTOR)
+        self.assertEqual(vncauth._des_key("a"), bytes([0x86, 0, 0, 0, 0, 0, 0, 0]))
+
+
+DES_VECTOR = "2a2f91f0a6111a9506a76d625e59fe88"
+
+
+class FakeServer:
+    """UltraVNC 1.8 gibi davranan sunucu: RFB 3.8, güvenlik türleri [17, 0x75, kind]; doğru yanıtta ServerInit yerine b'OK'."""
+
+    def __init__(self, kind: int, password: str, version: bytes = b"RFB 003.008\n"):
+        self.kind, self.password, self.version = kind, password, version
+        self.client_init = None
+
+    async def handle(self, reader, writer):
+        writer.write(self.version)
+        await reader.readexactly(12)
+        minor = int(self.version[8:11])
+        if minor >= 7:
+            writer.write(bytes([3, 17, 0x75, self.kind]))
+            chosen = (await reader.readexactly(1))[0]
+            assert chosen == self.kind, chosen
+        else:
+            writer.write(self.kind.to_bytes(4, "big"))
+        ok = True
+        if self.kind == 2:
+            challenge = os.urandom(16)
+            writer.write(challenge)
+            ok = await reader.readexactly(16) == vncauth.des_response(self.password, challenge)
+        if self.kind == 2 or minor >= 8:
+            writer.write((0 if ok else 1).to_bytes(4, "big"))
+        if ok:
+            self.client_init = await reader.readexactly(1)
+            writer.write(b"OK")
+        await writer.drain()
+        writer.close()
+
+
+async def _login(server: FakeServer, password: str):
+    srv = await asyncio.start_server(server.handle, "127.0.0.1", 0)
+    port = srv.sockets[0].getsockname()[1]
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    try:
+        await vncauth.upstream_login(reader, writer, password, timeout=5)
+        writer.write(b"\x01")   # ClientInit (paylaşımlı)
+        await writer.drain()
+        return await reader.read(2)
+    finally:
+        writer.close()
+        srv.close()
+
+
+class UpstreamLoginTest(unittest.TestCase):
+    def test_vnc_auth(self):
+        server = FakeServer(2, "Ab3dE6gH")
+        self.assertEqual(asyncio.run(_login(server, "Ab3dE6gH")), b"OK")
+        self.assertEqual(server.client_init, b"\x01")
+
+    def test_wrong_password(self):
+        with self.assertRaises(vncauth.VncAuthError) as cm:
+            asyncio.run(_login(FakeServer(2, "Ab3dE6gH"), "Zz9zZz9z"))
+        self.assertEqual(cm.exception.reason, "vnc-password")
+
+    def test_no_password_server(self):
+        self.assertEqual(asyncio.run(_login(FakeServer(1, ""), "Ab3dE6gH")), b"OK")
+
+    def test_rfb33(self):
+        self.assertEqual(asyncio.run(_login(FakeServer(2, "Ab3dE6gH", b"RFB 003.003\n"), "Ab3dE6gH")), b"OK")
+
+    def test_unknown_types(self):
+        with self.assertRaises(vncauth.VncAuthError) as cm:
+            asyncio.run(_login(FakeServer(19, ""), "x"))
+        self.assertTrue(cm.exception.reason.startswith("vnc-auth-type"))
+
+
+class NoneGateTest(unittest.TestCase):
+    def test_rfb38_byte_by_byte(self):
+        gate = vncauth.NoneGate()
+        self.assertEqual(gate.greeting(), b"RFB 003.008\n")
+        replies, passed = b"", b""
+        for b in b"RFB 003.008\n" + b"\x01" + b"\x01" + b"\x03\x00":
+            r, p = gate.feed(bytes([b]))
+            replies += r
+            passed += p
+        self.assertEqual(replies, b"\x01\x01" + b"\0\0\0\0")
+        self.assertEqual(passed, b"\x01\x03\x00")   # ClientInit ve ardından gelenler olduğu gibi
+        self.assertTrue(gate.done)
+
+    def test_rfb33(self):
+        gate = vncauth.NoneGate()
+        r, p = gate.feed(b"RFB 003.003\n\x01")
+        self.assertEqual((r, p, gate.done), ((1).to_bytes(4, "big"), b"\x01", True))
+
+    def test_rfb37_no_security_result(self):
+        r, p = vncauth.NoneGate().feed(b"RFB 003.007\n\x01\x01")
+        self.assertEqual((r, p), (b"\x01\x01", b"\x01"))
+
+    def test_bad_client(self):
+        with self.assertRaises(vncauth.VncAuthError):
+            vncauth.NoneGate().feed(b"GET / HTTP/1.1\r\n")
+        with self.assertRaises(vncauth.VncAuthError):
+            vncauth.NoneGate().feed(b"RFB 003.008\n\x02")
+
+
+class ExtScriptTest(unittest.TestCase):
+    def test_lookup_skips_disabled(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "windows", "screen"))
+            path = os.path.join(d, "windows", "screen", "start.ps1")
+            open(path, "w").close()
+            with mock.patch.dict(os.environ, {"EXT_DIR": d}):
+                self.assertEqual(platforms.ext_screen_script("windows"), path)
+                self.assertIsNone(platforms.ext_screen_script("windows", frozenset({"windows"})))
+                self.assertIsNone(platforms.ext_screen_script("other"))
+
+    def test_command_fits_cmd_line(self):
+        # Windows'ta SSH komutu cmd.exe'den geçer: satır en çok 8191 karakter (-EncodedCommand betiğin ~2,7 katı).
+        script = os.path.join(ROOT, "ext", "windows", "screen", "start.ps1")
+        if not os.path.exists(script):
+            self.skipTest("ext/windows yok (ayrı depo)")
+        pw = ("Ab3dE6gH", "Zx9wV8uT")
+        cmd = remote.ext_start_command(script, "windows", pw)
+        self.assertLess(len(cmd), 8191)
+        import base64
+        body = base64.b64decode(cmd.rsplit(" ", 1)[1]).decode("utf-16-le")
+        self.assertIn("'Ab3dE6gH' 'Zx9wV8uT'", body)
+        self.assertNotIn("@PW", body)
+        self.assertFalse(re.search(r"(?m)^\s*#", body))
+
+    def test_rejects_odd_password(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".ps1", delete=False) as f:
+            f.write("'@PW@'\n")
+        try:
+            with self.assertRaises(ValueError):
+                remote.ext_start_command(f.name, "windows", ("a'; x", "Zx9wV8uT"))
+        finally:
+            os.unlink(f.name)
+
+
+if __name__ == "__main__":
+    unittest.main()
