@@ -118,6 +118,8 @@ return [
     ['POST',   '/api/network/groups',        [Api\NetDeviceGroupsApi::class, 'createDeviceGroup'], 'network.manage'],
     ['PATCH',  '/api/network/groups/{id}',   [Api\NetDeviceGroupsApi::class, 'updateDeviceGroup'], 'network.manage'],
     ['DELETE', '/api/network/groups/{id}',   [Api\NetDeviceGroupsApi::class, 'deleteDeviceGroup'], 'network.manage'],
+    // Aynı adla silinmiş grubun yetkisi düşen kullanıcıları (Grup oluştur «yetkileri geri ver» sorusu); yetkileri yönetici düzenler.
+    ['GET',    '/api/network/groups/lost-grants', [Api\NetDeviceGroupsApi::class, 'lostGrants'], 'admin'],
     ['POST',   '/api/network/scan',         [Api\NetworkApi::class, 'scan'],           'network.manage'],
     ['POST',   '/api/network/ping',          [Api\NetworkApi::class, 'ping'],           'network.manage'],
 

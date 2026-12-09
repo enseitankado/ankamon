@@ -524,8 +524,10 @@ qx.Class.define("ankamon.page.Network", {
         if (load !== this.__groupsLoad) {
           return this.__groupsLoad;
         }
-        // Marka grubuna otomatik üyeliği yalnız kısıtsız kullanıcı açabilir (NetDeviceGroupsApi::autoVendor).
-        this.__canAutoVendor = data.can_auto_vendor !== false;
+        // Otomatik üyeliği yalnız kısıtsız kullanıcı açabilir (NetDeviceGroupsApi::autoRules); silinen grubun yetkilerini
+        // yalnız yönetici geri verir (lostGrants).
+        this.__canAutoRules = data.can_auto_rules !== false;
+        this.__canRestoreGrants = !!data.can_restore_grants;
         return this.__takeGroups(data.groups || []);
       })();
       this.__groupsLoad = load;
@@ -693,10 +695,8 @@ qx.Class.define("ankamon.page.Network", {
       const online = devices.filter(d => d.online).length;
       this.__note.setValue((group ? `<b>${qx.bom.String.escape(group.name)}</b> grubu: ` : "") +
         `${devices.length} cihaz, ${online} çevrim içi, ${devices.length - online} çevrim dışı.` +
-        (group && group.auto_vendor ? ` <span title="Grup ▾ ▸ Otomatik üyelik ile kapatılabilir">Otomatik üyelik açık: ` +
-          `<b>${qx.bom.String.escape(group.auto_vendor)}</b> markalı her istemci bulunduğu an gruba eklenir` +
-          (group.auto_type ? ` (türü Varlıklar'da elle «${qx.bom.String.escape(group.auto_type)}» dışında bir şey seçilmiş olanlar hariç)` : "") +
-          ".</span>" : "") +
+        (group && ankamon.ui.network.GroupAutoRules.ofGroup(group) ? ` <span title="Grup ▾ ▸ Otomatik üyelik… ile değiştirilebilir">` +
+          `Otomatik üyelik açık: ${ankamon.ui.network.GroupAutoRules.summaryHtml(group)}.</span>` : "") +
         (this.__netNote ? " " + this.__netNote : ""));
     },
 
@@ -967,113 +967,147 @@ qx.Class.define("ankamon.page.Network", {
     },
 
     /**
-     * "Grup oluştur": ad sorulur, işaretli varlıklarla grup kurulur ve sol menüde o grup açılır. Aşamalar, yapılan işler
-     * ve sonuçlar modal günlük penceresinde satır satır görünür; başarıda pencere birkaç saniye sonra solup kapanır, hata
-     * olursa açık kalır (ui.network.GroupBuildLog — kullanıcı isteği 2026-11-24).
+     * "Grup oluştur": ad ve otomatik üyelik kuralları sorulur, işaretli varlıklarla grup kurulur ve sol menüde o grup açılır.
+     * Aşamalar modal günlük penceresinde yüzdelik ilerleme çubuğu, süren aşamanın açıklaması ve satır satır sonuçlarla görünür;
+     * başarıda pencere birkaç saniye sonra solup kapanır, hata olursa açık kalır (ui.network.GroupBuildLog — kullanıcı isteği
+     * 2026-11-24, yüzde 2026-12-09). Her aşama ayrı istektir: kurallar ya da yetkiler yazılamazsa grup yine kurulmuş olur ve
+     * günlük bunu söyler (Grup ▾ ▸ Otomatik üyelik… / Kullanıcılar'dan tamamlanabilir).
+     * Aynı adla silinmiş grupta yetkisi olan kullanıcılar varsa (yönetici) yetkilerin yeni gruba tanımlanması sorulur
+     * (kullanıcı isteği 2026-12-09; NetDeviceGroupsApi::lostGrants).
      */
     async __createGroup(devices) {
       const answer = await this.__askGroupName(devices);
       if (!answer) {
         return;
       }
-      const { name, autoVendor } = answer;
-      const log = new ankamon.ui.network.GroupBuildLog(`Grup oluşturuluyor: ${name}`);
+      const { name, rules, lostGrants } = answer;
+      const Rules = ankamon.ui.network.GroupAutoRules;
+      const stages = 3 + (rules ? 1 : 0) + (lostGrants ? 1 : 0);
+      const log = new ankamon.ui.network.GroupBuildLog(`Grup oluşturuluyor: ${name}`, stages);
       const managed = this.__managedOf(devices).length;
       log.info(`${devices.length} varlık seçili` + (this.__managed ? `; ${managed} tanesinin cihaz kaydı var (yönetilebilir), ` +
         `${devices.length - managed} tanesi pasif üye olacak` : ""));
-      if (autoVendor) {
-        log.info(`Otomatik üyelik açık: «${autoVendor}» markalı bütün istemciler (şimdi ve ileride bulunanlar) gruba eklenecek`);
+      let res = null;
+      try {
+        res = await log.step(`Grup kaydı ve ${devices.length} varlık üyeliği yazılıyor`,
+          () => ankamon.io.Api.post("/network/groups", { name, ids: devices.map(d => d.id) }),
+          r => `grup no ${r.id}`,
+          "Grup adı kaydediliyor ve işaretli varlıklar gruba üye yapılıyor. Varlıklar Varlıklar'da kalır; grup yalnız onlara bağlantıdır.");
+        this._checkAll(this.__table, false);
+      } catch (e) {
+        log.fail("Grup oluşturulamadı. Ayrıntı yukarıdaki kırmızı satırda.");
+        return;
+      }
+      const problems = [];
+      if (rules) {
+        try {
+          await log.step("Otomatik üyelik kuralları uygulanıyor",
+            () => ankamon.io.Api.patch("/network/groups/" + res.id, { auto: rules }),
+            r => (r.auto_added > 0 ? `kurala uyan ${r.auto_added} varlık daha eklendi` : "şu an kurala uyan başka varlık yok"),
+            (rules.vendors && rules.type_rule ? "Marka ve türü tutan varlıklar" : rules.vendors ? "Aynı markadaki varlıklar"
+              : "Aynı türdeki varlıklar") + " aranıp gruba ekleniyor; bundan sonra ağda bulunan ya da türü değiştirilen varlıklar " +
+            "da kendiliğinden eklenecek.");
+        } catch (e) {
+          problems.push("otomatik üyelik kuralları yazılamadı (Grup ▾ ▸ Otomatik üyelik… ile yeniden deneyin)");
+        }
+      }
+      if (lostGrants) {
+        try {
+          await log.step(lostGrants.restore ? `${lostGrants.users.length} kullanıcıya önceki yetkileri geri veriliyor`
+            : "Önceki yetkiler unutuluyor",
+          () => ankamon.io.Api.patch("/network/groups/" + res.id, { lost_grants: lostGrants.restore ? "restore" : "forget" }),
+          r => (lostGrants.restore ? `${r.grants_restored} kullanıcının yetkisi tanımlandı` : "bir daha sorulmayacak"),
+          lostGrants.restore ? "Aynı adla silinmiş gruptaki Okuma / Yönetme / Değiştirme yetkileri aynı düzeylerle bu gruba yazılıyor."
+            : "Silinmiş gruptaki yetkiler yeni gruba verilmiyor; kayıtları siliniyor.");
+        } catch (e) {
+          problems.push("önceki yetkiler geri verilemedi (Kullanıcılar'dan elle verilebilir)");
+        }
       }
       try {
-        const res = await log.step(`Grup kaydı ve ${devices.length} varlık üyeliği yazılıyor`,
-          () => ankamon.io.Api.post("/network/groups", { name, ids: devices.map(d => d.id), auto_vendor: autoVendor }),
-          r => `grup no ${r.id}`);
-        this._checkAll(this.__table, false);
         const group = await log.step("Gruplar yeniden okunuyor, sol menü güncelleniyor",
           async () => (await this.__loadGroups()).find(g => g.id === res.id),
-          g => (g ? `${g.members.length} üye` : "grup listede görünmedi"));
-        if (group && autoVendor && group.members.length > devices.length) {
-          log.info(`Aynı markalı ${group.members.length - devices.length} varlık daha otomatik eklendi`);
-        } else if (group && group.members.length !== devices.length) {
+          g => (g ? `${g.members.length} üye` : "grup listede görünmedi"),
+          "Grup listesi sunucudan yeniden alınıyor; sol menüde grubun düğümü ve altındaki sayfalar kuruluyor.");
+        if (group && !Rules.ofGroup(group) && group.members.length !== devices.length) {
           log.info(`Uyarı: ${devices.length} varlık gönderildi, grupta ${group.members.length} üye var ` +
             "(bu arada silinmiş varlıklar olabilir).");
         }
         await log.step("Grup sayfası açılıyor", async () => {
           qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "network", group: res.id });
-        });
-        log.finish(`«${name}» grubu oluşturuldu.`);
+        }, null, "Varlıklar grubun üyeleriyle süzülerek açılıyor.");
       } catch (e) {
-        log.fail("Grup oluşturulamadı. Ayrıntı yukarıdaki kırmızı satırda.");
+        problems.push("grup kuruldu ama sayfası açılamadı (sol menüden açılabilir)");
+      }
+      if (problems.length) {
+        log.fail(`«${name}» grubu oluşturuldu, ancak ${problems.join("; ")}.`);
+      } else {
+        log.finish(`«${name}» grubu oluşturuldu.`);
       }
     },
 
-    /** Varlıkların hepsinin ortak Marka (MAC) üreticisi; boş ya da karışıksa null. */
-    __singleVendor(devices) {
-      const vendors = [...new Set(devices.map(d => d && d.vendor || ""))];
-      return vendors.length === 1 && vendors[0] ? vendors[0] : null;
-    },
-
     /**
-     * Varlıkların yarıdan çoğunun türü (Varlıklar'daki tür: elle seçilen, yoksa otomatik); yoksa null. Otomatik üyelik açılınca
-     * grubun türü üyelerden böyle hesaplanır (göç 089 ankamon_group_majority_type).
+     * Aynı adla silinmiş grupta yetkisi olan kullanıcılar (yalnız yönetici; NetDeviceGroupsApi::lostGrants). Varsa yetkilerin
+     * yeni gruba tanımlanması sorulur. @return {Promise<Map|null>} {restore: Boolean, users} ya da null (soru yok / okunamadı)
      */
-    __majorityType(devices) {
-      const counts = new Map();
-      devices.forEach(d => counts.set(d && d.device_type || "", (counts.get(d && d.device_type || "") || 0) + 1));
-      return [...counts].find(([t, n]) => t && n * 2 > devices.length)?.[0] || null;
+    async __askLostGrants(name) {
+      if (!this.__canRestoreGrants) {
+        return null;
+      }
+      let users = [];
+      try {
+        users = (await ankamon.io.Api.get("/network/groups/lost-grants?name=" + encodeURIComponent(name))).users || [];
+      } catch (e) {
+        return null;
+      }
+      if (!users.length) {
+        return null;
+      }
+      const esc = qx.bom.String.escape;
+      const LEVELS = { 1: "Okuma", 2: "Yönetme", 3: "Değiştirme" };
+      const list = users.slice(0, 12).map(u => `<li><b>${esc(u.username)}</b>${u.full_name ? " (" + esc(u.full_name) + ")" : ""} — ` +
+        `${LEVELS[u.level] || u.level}${u.is_active ? "" : " · hesap pasif"}</li>`).join("") +
+        (users.length > 12 ? `<li>… ve ${users.length - 12} kullanıcı daha</li>` : "");
+      const restore = await ankamon.ui.Dialog.confirm(`Daha önce <b>${esc(name)}</b> adlı bir grup vardı ve silindi. O grupta yetkisi ` +
+        `olan <b>${users.length}</b> kullanıcı grubun silinmesiyle bu yetkiyi kaybetti:<ul style="margin:4px 0 4px 18px;padding:0">` +
+        list + "</ul>Bu kullanıcılara yeni grupta aynı yetkiler tanımlansın mı? «Vazgeç» derseniz yetkiler verilmez ve bir daha " +
+        "sorulmaz; Kullanıcılar'dan elle verebilirsiniz.", "Aynı yetkileri tanımla");
+      return { restore, users };
     },
 
     /**
-     * Otomatik üyelik bu varlığı alır mı: türü Varlıklar'da elle grubun türünden başka bir şey seçilmişse almaz — elle seçilen tür
-     * bütün otomatik kuralları ezer (kullanıcı isteği 2026-12-07; göç 089 ankamon_group_auto_type_ok).
-     */
-    __autoTypeOk(type, d) {
-      const manual = d.device_type_manual || "";
-      return !type || !manual || manual === type;
-    },
-
-    /** Varlıklar'da bu Marka (MAC) üreticisinden kaç varlık var. */
-    __vendorCount(vendor) {
-      return this.__devices ? [...this.__devices.values()].filter(d => d.vendor === vendor).length : 0;
-    },
-
-    /**
-     * Grup oluştur penceresi: grup adı + (işaretlilerin hepsi aynı markadansa) seçimlik «bu markanın bütün istemcileri gruba
-     * otomatik eklensin» — varsayılan kapalı (kullanıcı isteği 2026-12-07; göç 085).
-     * @return {Promise<Map|null>} {name, autoVendor (marka ya da null)} ya da vazgeçilince null
+     * Grup oluştur penceresi: grup adı + otomatik üyelik kuralları (işaretlilerin hepsi aynı türdeyse markaya ve/veya türe göre;
+     * hepsi tek markadansa markaya göre — kullanıcı isteği 2026-12-09, ui.network.GroupAutoRules). Oluştur'a basılınca aynı adla
+     * silinmiş grubun yetkileri sorulur.
+     * @return {Promise<Map|null>} {name, rules (kural ya da null), lostGrants ({restore, users} ya da null)} / vazgeçilince null
      */
     __askGroupName(devices) {
-      const esc = qx.bom.String.escape;
-      const vendor = this.__canAutoVendor !== false ? this.__singleVendor(devices) : null;
-      const type = vendor ? this.__majorityType(devices) : null;
       return new Promise(resolve => {
-        const win = ankamon.ui.Dialog.window("Grup oluştur", 460);
+        const win = ankamon.ui.Dialog.window("Grup oluştur", 500);
         let answer = null;
         win.add(new qx.ui.basic.Label(`İşaretli <b>${devices.length}</b> varlıktan grup oluşturulacak. Grup adı:`)
           .set({ rich: true, wrap: true }));
         const field = new qx.ui.form.TextField("");
         win.add(field);
-        let auto = null;
-        if (vendor) {
-          const total = this.__vendorCount(vendor);
-          auto = new qx.ui.form.CheckBox(`Bu markanın bütün istemcileri bu gruba otomatik eklensin`).set({ value: false, marginTop: 6 });
-          win.add(auto);
-          win.add(new qx.ui.basic.Label(`Marka (MAC): <b>${esc(vendor)}</b> — Varlıklar'da şu an bu markadan ${total} varlık var` +
-            (total > devices.length ? ` (işaretlilerin dışında ${total - devices.length})` : "") + ". Açıksa bu markanın yönetilebilir " +
-            "olsun olmasın bütün istemcileri gruba girer; ağda yeni bulunanlar da bulundukları an eklenir. Gruptan elle çıkardığınız " +
-            "bir istemci bir daha otomatik eklenmez." + (type ? ` Türü Varlıklar'da elle «${esc(type)}» dışında bir şey seçilmiş ` +
-            "varlık da eklenmez (elle seçilen tür otomatik kuralları ezer)." : ""))
-            .set({ rich: true, wrap: true, textColor: "app-muted", marginLeft: 22 }));
-        }
+        const rules = this.__canAutoRules !== false ? ankamon.ui.network.GroupAutoRules.build(win, {
+          members: devices, all: this.__devices ? this.__devices.values() : [] }) : null;
         const cancel = new qx.ui.form.Button("Vazgeç");
         const ok = new qx.ui.form.Button("Oluştur");
-        const accept = () => {
+        let busy = false;
+        const accept = async () => {
           const name = (field.getValue() || "").trim();
           if (!name) {
             field.focus();
             return;
           }
-          answer = { name, autoVendor: auto && auto.getValue() ? vendor : null };
+          if (busy) {
+            return;
+          }
+          busy = true;
+          ok.setEnabled(false);
+          const lostGrants = await this.__askLostGrants(name);
+          busy = false;
+          ok.setEnabled(true);
+          answer = { name, rules: rules ? rules.get() : null, lostGrants };
           win.close();
         };
         cancel.addListener("execute", () => win.close());
@@ -1091,26 +1125,18 @@ qx.Class.define("ankamon.page.Network", {
     },
 
     /**
-     * Grup ▾ ▸ Otomatik üyelik: marka grubunda (bütün üyeler aynı Marka (MAC) üreticisinden) o markanın bütün istemcilerini
-     * kendiliğinden ekleme seçeneğini açar/kapatır (kullanıcı isteği 2026-12-07; göç 085).
+     * Grup ▾ ▸ Otomatik üyelik…: grubun markaya ve/veya türe göre otomatik üyelik kurallarını açar, değiştirir ya da kapatır
+     * (kullanıcı isteği 2026-12-07, 2026-12-09; ui.network.GroupAutoRules, göç 092).
      */
-    async __toggleAutoVendor(group, vendor, on) {
-      const esc = qx.bom.String.escape;
-      if (on) {
-        const members = group.members.map(id => this.__devices && this.__devices.get(id)).filter(Boolean);
-        const type = this.__majorityType(members);
-        const missing = this.__devices ? [...this.__devices.values()].filter(d => d.vendor === vendor && !group.members.includes(d.id) &&
-          this.__autoTypeOk(type, d)).length : 0;
-        if (!await ankamon.ui.Dialog.confirm(`<b>${esc(group.name)}</b> grubunda otomatik üyelik açılsın mı?<br><br>` +
-          `<b>${esc(vendor)}</b> markalı bütün istemciler (yönetilebilir olsun olmasın) gruba eklenir — şu an gruba girecek ` +
-          `${missing} varlık var; ağda yeni bulunanlar da bulundukları an eklenir. Bu gruptan daha önce elle çıkardığınız istemciler ` +
-          "eklenmez." + (type ? ` Türü Varlıklar'da elle «${esc(type)}» dışında bir şey seçilmiş varlıklar da eklenmez (elle ` +
-          "seçilen tür otomatik kuralları ezer)." : ""), "Otomatik üyeliği aç")) {
-          return;
-        }
+    async __editAutoRules(group) {
+      const members = group.members.map(id => this.__devices && this.__devices.get(id)).filter(Boolean);
+      const rules = await ankamon.ui.network.GroupAutoRules.ask(group, members, this.__devices ? this.__devices.values() : [],
+        this.__canAutoRules !== false);
+      if (rules === undefined) {
+        return;
       }
       try {
-        await ankamon.io.Api.patch("/network/groups/" + group.id, { auto_vendor: on ? vendor : null });
+        await ankamon.io.Api.patch("/network/groups/" + group.id, { auto: rules });
         await this.__loadGroups();
         this.__keepChecks(() => this.__apply());
         this.__updateNote();
@@ -1141,7 +1167,7 @@ qx.Class.define("ankamon.page.Network", {
     async __leaveGroups(groups, devices) {
       const names = groups.map(g => "<b>" + qx.bom.String.escape(g.name) + "</b>").join(", ");
       const what = devices.length > 1 ? `Seçili ${devices.length} varlık` : `<b>${qx.bom.String.escape(ankamon.ui.network.Ops.deviceName(devices[0]))}</b>`;
-      const autos = groups.filter(g => g.auto_vendor).map(g => "<b>" + qx.bom.String.escape(g.name) + "</b>");
+      const autos = groups.filter(g => ankamon.ui.network.GroupAutoRules.ofGroup(g)).map(g => "<b>" + qx.bom.String.escape(g.name) + "</b>");
       if (!await ankamon.ui.Dialog.confirm(`${what} şu gruplardan çıkarılsın mı?<br>${names}<br><br>` +
         "Varlıklar Varlıklar'da kalır; yalnız grup üyelikleri silinir." +
         (autos.length ? `<br>Otomatik üyeliği açık ${autos.join(", ")} grubu çıkarılan varlıkları bir daha kendiliğinden eklemez.` : ""),
@@ -1210,21 +1236,18 @@ qx.Class.define("ankamon.page.Network", {
       };
       add(`İşaretlileri gruptan çıkar${checked.length ? ` (${checked.length})` : ""}`,
         () => this.__changeMembers(group, checked, true), checked.length > 0);
-      // Otomatik üyelik (kullanıcı isteği 2026-12-07): yalnız bütün üyeleri aynı Marka (MAC) üreticisinden olan grupta açılabilir;
-      // açıkken her zaman kapatılabilir. Kısıtlı kullanıcı açamaz (kapsam genişler).
-      const members = group.members.map(id => this.__devices && this.__devices.get(id)).filter(Boolean);
-      const vendor = group.auto_vendor || this.__singleVendor(members);
-      const autoItem = new qx.ui.menu.CheckBox(vendor ? `Otomatik üyelik: ${vendor} markalı bütün istemciler`
-        : "Otomatik üyelik (yalnız tek markalı grupta)").set({ value: !!group.auto_vendor });
-      autoItem.setEnabled(!!group.auto_vendor || (!!vendor && this.__canAutoVendor !== false));
-      autoItem.setToolTipText(group.auto_vendor
-        ? "Açık: bu markanın ağda bulunan her istemcisi bulunduğu an gruba eklenir. Gruptan elle çıkarılan istemci bir daha eklenmez." +
-          (group.auto_type ? ` Türü Varlıklar'da elle «${group.auto_type}» dışında bir şey seçilmiş varlık eklenmez; otomatik eklenmiş ` +
-            "varlığın türü sonradan elle değiştirilirse gruptan çıkar." : "") + " Tıklayınca kapanır."
-        : !vendor ? "Grubun üyeleri farklı markalardan (Marka (MAC)); otomatik üyelik yalnız tek markalı grupta açılabilir."
-          : this.__canAutoVendor === false ? "Otomatik üyeliği yalnız bütün varlıkları görebilen kullanıcı açabilir."
-            : "Bu markanın yönetilebilir olsun olmasın bütün istemcilerini gruba ekler; ağda yeni bulunanlar da bulundukları an eklenir.");
-      autoItem.addListener("execute", () => this.__toggleAutoVendor(group, vendor, !group.auto_vendor));
+      // Otomatik üyelik… (kullanıcı isteği 2026-12-07, 2026-12-09): markaya ve/veya türe göre kuralları açan pencere; açıkken
+      // her zaman kapatılabilir. Kısıtlı kullanıcı açamaz (kapsam genişler) — pencere bunu söyler.
+      const Rules = ankamon.ui.network.GroupAutoRules;
+      const shortName = Rules.shortName(group);
+      const autoItem = new qx.ui.menu.Button(`Otomatik üyelik…${shortName ? ` (açık: ${shortName})` : ""}`);
+      autoItem.setEnabled(!!shortName || this.__canAutoRules !== false);
+      autoItem.setToolTipText(shortName ? "Açık: " + qx.bom.String.unescape(Rules.summaryHtml(group).replace(/<[^>]+>/g, "")) +
+        ". Gruptan elle çıkarılan varlık bir daha eklenmez. Değiştirmek ya da kapatmak için tıklayın."
+        : this.__canAutoRules === false ? "Otomatik üyeliği yalnız bütün varlıkları görebilen kullanıcı açabilir."
+          : "Aynı markadaki ve/veya aynı türdeki varlıkları (ör. akıllı tahtalar) gruba kendiliğinden ekler; ağda yeni bulunanlar " +
+            "da bulundukları an eklenir.");
+      autoItem.addListener("execute", () => this.__editAutoRules(group));
       menu.add(autoItem);
       add("Grubu yeniden adlandır…", () => this.__renameGroup(group));
       add("Grubu sil…", () => this.__deleteGroup(group));

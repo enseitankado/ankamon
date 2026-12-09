@@ -56,7 +56,7 @@ final class NetDeviceGroupsApi
     public function deviceGroups(Request $request, array $user): array
     {
         $rows = Db::all(
-            "SELECT g.id, g.name, g.auto_vendor, g.auto_type,
+            "SELECT g.id, g.name, to_json(g.auto_vendors) AS auto_vendors, g.auto_type, g.auto_type_rule,
                     COALESCE(array_agg(DISTINCT m.device_id) FILTER (WHERE m.device_id IS NOT NULL), '{}') AS members,
                     COALESCE(array_agg(DISTINCT b.id) FILTER (WHERE b.id IS NOT NULL), '{}') AS devices,
                     count(DISTINCT d.id) FILTER (WHERE COALESCE(NULLIF(d.device_type, ''), d.type_auto) = 'Akıllı tahta') AS smart
@@ -77,51 +77,82 @@ final class NetDeviceGroupsApi
                 'devices' => $devices,
                 'smart' => (int) $r['smart'],
                 'sensors' => count(array_filter($devices, static fn(int $id) => !empty($sensors[$id]))),
-                // Marka grubuna otomatik üyelik açıksa Marka (MAC) değeri (göç 085), kapalıysa null.
-                'auto_vendor' => $r['auto_vendor'],
-                // Otomatik üyelikte grubun türü (göç 089): türü elle bundan başka seçilmiş varlık otomatik eklenmez; null = tür denetimi yok.
+                // Otomatik üyelik (göç 092): markaya göre açıksa Marka (MAC) değerleri, kapalıysa null.
+                'auto_vendors' => $r['auto_vendors'] !== null ? json_decode((string) $r['auto_vendors'], true) : null,
+                // Türe göre otomatik üyelik açık mı (türü auto_type olan varlıklar eklenir; marka da açıksa ikisi birlikte aranır).
+                'auto_type_rule' => (bool) $r['auto_type_rule'],
+                // Otomatik üyelikte grubun türü (göç 089/092): türe göre kuralda aranan tür; yalnız markaya göre kuralda türü elle
+                // bundan başka seçilmiş varlık eklenmez. null = tür denetimi yok.
                 'auto_type' => $r['auto_type'],
             ];
         }, $rows),
-            // Otomatik üyeliği yalnız kısıtsız kullanıcı açabilir (bkz. autoVendor) — arayüz seçeneği buna göre gösterir.
-            'can_auto_vendor' => !AssetGroupScope::restricted($user)];
+            // Otomatik üyeliği yalnız kısıtsız kullanıcı açabilir (bkz. autoRules) — arayüz seçeneği buna göre gösterir.
+            'can_auto_rules' => !AssetGroupScope::restricted($user),
+            // Silinen grubun yetkilerini aynı adlı yeni gruba geri vermeyi yalnız yönetici yapar (kullanıcı yetkilerini o düzenler).
+            'can_restore_grants' => !empty($user['is_admin'])];
     }
 
     /**
-     * Gövde: {name, ids:[…], auto_vendor?} — ids Tüm Varlıklar'da işaretli varlıklar. auto_vendor (kullanıcı isteği 2026-12-07):
-     * işaretlilerin hepsi aynı Marka (MAC) üreticisindense o üreticinin adı — bu markanın bütün istemcileri gruba kendiliğinden
-     * eklenir (göç 085 tetikleyicileri; var olanlar grup kurulurken eklenir). Grubun türü işaretlilerin yarıdan çoğunun türüdür;
-     * Varlıklar'da türü elle başka bir şey seçilmiş varlık otomatik eklenmez — elle seçilen tür bütün otomatik kuralları ezer (göç 089).
+     * Gövde: {name, ids:[…], auto?:{vendors:[…]|null, type_rule:bool}, lost_grants?:'restore'|'forget'} — ids Tüm Varlıklar'da
+     * işaretli varlıklar. auto: otomatik üyelik kuralları (bkz. autoRules; göç 092) — üyeler yazıldıktan SONRA uygulanır, grubun
+     * türü işaretlilerin yarıdan çoğunun türüdür. lost_grants: bu adla silinmiş grubun yetkileri (bkz. lostGrants). Arayüz grubu
+     * aşama aşama kurar (ilerleme çubuğu): önce yalnız ad + üyeler, sonra PATCH ile kurallar ve yetkiler.
      */
     public function createDeviceGroup(Request $request, array $user): array
     {
         $name = self::groupName($request->input('name'));
         $ids = self::deviceIds($request->input('ids'), false);
-        $vendor = self::autoVendor($request->input('auto_vendor'), $user);
-        $id = Db::transaction(function () use ($name, $ids, $user, $vendor) {
+        $rules = self::autoRules($request, $user);
+        $lost = self::lostGrantsChoice($request, $user);
+        $by = (string) ($user['username'] ?? '');
+        [$id, $added, $restored] = Db::transaction(function () use ($name, $ids, $by, $rules, $lost) {
             self::assertFreeName($name, 0);
-            if ($vendor !== null) {
-                self::assertSingleVendor($vendor, 'SELECT DISTINCT vendor FROM net_devices WHERE id = ANY(?::int[])',
-                    ['{' . implode(',', $ids) . '}']);
-            }
-            $id = (int) Db::value('INSERT INTO net_device_groups (name, created_by) VALUES (?, ?) RETURNING id',
-                [$name, (string) ($user['username'] ?? '')]);
+            $id = (int) Db::value('INSERT INTO net_device_groups (name, created_by) VALUES (?, ?) RETURNING id', [$name, $by]);
             self::addMembers($id, $ids);
-            if ($vendor !== null) {
-                // Üyelerden SONRA: dolduran tetikleyici markanın öteki varlıklarını ekler.
-                Db::exec('UPDATE net_device_groups SET auto_vendor = ? WHERE id = ?', [$vendor, $id]);
-            }
-            return $id;
+            $added = $rules !== null ? self::applyAutoRules($id, $rules) : 0;
+            $restored = $lost !== null ? self::settleLostGrants($id, $lost, $by) : 0;
+            return [$id, $added, $restored];
         });
         Audit::log($user, $request, 'network.group.create', "$id $name (" . count($ids) . ' varlık)' .
-            ($vendor !== null ? " otomatik üyelik: $vendor" : ''));
-        return ['ok' => true, 'id' => $id];
+            ($rules !== null ? ' otomatik üyelik: ' . self::rulesText($rules) : '') .
+            ($lost === 'restore' ? " önceki yetkiler geri verildi: $restored kullanıcı" : ''));
+        return ['ok' => true, 'id' => $id, 'auto_added' => $added, 'grants_restored' => $restored];
     }
 
     /**
-     * Gövde: {name?, add?:[…], remove?:[…], auto_vendor?} — yeniden adlandırma, üye ekleme/çıkarma, marka grubuna otomatik
-     * üyeliği açma (Marka (MAC) adı) / kapatma (null). Kullanıcının çıkardığı varlığın MAC'i dışlanır: otomatik üyelik onu bu
-     * gruba bir daha eklemez; elle yeniden eklenirse dışlama kalkar (kullanıcı isteği 2026-12-07).
+     * GET ?name=<grup adı> — bu adla (büyük/küçük harf ayrımsız) silinmiş grupta yetkisi olan, hâlâ var olan kullanıcılar ve
+     * düzeyleri (göç 093 arşivi): {users:[{id, username, full_name, level, is_active, deleted_at}]}. Aynı adlı grup şu an varsa
+     * boş liste. Yalnız yönetici (rota 'admin'): kullanıcı yetkilerini yönetici düzenler (kullanıcı isteği 2026-12-09).
+     */
+    public function lostGrants(Request $request, array $user): array
+    {
+        $name = self::groupName($request->query('name', ''));
+        if (Db::value('SELECT 1 FROM net_device_groups WHERE lower(name) = lower(?)', [$name]) !== null) {
+            return ['users' => []];
+        }
+        $rows = Db::all(
+            'SELECT u.id, u.username, u.full_name, a.level, u.is_active, extract(epoch FROM a.deleted_at)::bigint AS deleted_at
+               FROM asset_group_grant_archive a JOIN users u ON u.id = a.user_id
+              WHERE lower(a.group_name) = lower(?) AND NOT u.is_admin
+              ORDER BY u.username',
+            [$name]
+        );
+        return ['users' => array_map(static fn(array $r) => [
+            'id' => (int) $r['id'],
+            'username' => $r['username'],
+            'full_name' => $r['full_name'],
+            'level' => (int) $r['level'],
+            'is_active' => (bool) $r['is_active'],
+            'deleted_at' => (int) $r['deleted_at'],
+        ], $rows)];
+    }
+
+    /**
+     * Gövde: {name?, add?:[…], remove?:[…], auto?:{vendors, type_rule}|null, lost_grants?:'restore'|'forget'} — yeniden
+     * adlandırma, üye ekleme/çıkarma, otomatik üyelik kurallarını açma/değiştirme/kapatma (null), bu adla silinmiş grubun
+     * yetkilerini geri verme/unutma. Kullanıcının çıkardığı varlığın MAC'i dışlanır: otomatik üyelik onu bu gruba hiçbir kuralla
+     * bir daha eklemez; elle yeniden eklenirse dışlama kalkar (kullanıcı isteği 2026-12-07, 2026-12-09).
+     * Yanıt: {ok, auto_added: kuralların o an eklediği varlık sayısı, grants_restored: yetkisi geri verilen kullanıcı sayısı}.
      */
     public function updateDeviceGroup(Request $request, array $user): array
     {
@@ -130,10 +161,11 @@ final class NetDeviceGroupsApi
         $name = $request->has('name') ? self::groupName($request->input('name')) : null;
         $add = $request->has('add') ? self::deviceIds($request->input('add'), true) : [];
         $remove = $request->has('remove') ? self::deviceIds($request->input('remove'), true) : [];
-        $setVendor = $request->has('auto_vendor');
-        $vendor = $setVendor ? self::autoVendor($request->input('auto_vendor'), $user) : null;
+        $setRules = $request->has('auto') || $request->has('auto_vendor');
+        $rules = $setRules ? self::autoRules($request, $user) : null;
+        $lost = self::lostGrantsChoice($request, $user);
         $by = (string) ($user['username'] ?? '');
-        Db::transaction(function () use ($id, $name, $add, $remove, $setVendor, $vendor, $by) {
+        [$added, $restored] = Db::transaction(function () use ($id, $name, $add, $remove, $setRules, $rules, $lost, $by) {
             if ($name !== null) {
                 self::assertFreeName($name, $id);
                 Db::exec('UPDATE net_device_groups SET name = ? WHERE id = ?', [$name, $id]);
@@ -153,55 +185,165 @@ final class NetDeviceGroupsApi
                 Db::exec('DELETE FROM net_device_group_members WHERE group_id = ? AND device_id = ANY(?::int[])',
                     [$id, '{' . implode(',', $remove) . '}']);
             }
-            if ($setVendor) {
-                if ($vendor !== null) {
-                    self::assertSingleVendor($vendor, 'SELECT DISTINCT d.vendor FROM net_device_group_members m
-                                                       JOIN net_devices d ON d.id = m.device_id WHERE m.group_id = ?', [$id]);
+            $added = 0;
+            if ($setRules) {
+                if ($rules !== null) {
+                    $added = self::applyAutoRules($id, $rules);
+                } else {
+                    Db::exec('UPDATE net_device_groups SET auto_vendors = NULL, auto_type_rule = false WHERE id = ?', [$id]);
                 }
-                Db::exec('UPDATE net_device_groups SET auto_vendor = ? WHERE id = ?', [$vendor, $id]);
             }
+            $restored = $lost !== null ? self::settleLostGrants($id, $lost, $by) : 0;
+            return [$added, $restored];
         });
         Audit::log($user, $request, 'network.group.update', "$id" . ($name !== null ? " ad=$name" : '') .
             ($add ? ' +' . implode(',', $add) : '') . ($remove ? ' -' . implode(',', $remove) : '') .
-            ($setVendor ? ' otomatik üyelik: ' . ($vendor ?? 'kapalı') : ''));
-        return ['ok' => true];
+            ($setRules ? ' otomatik üyelik: ' . ($rules !== null ? self::rulesText($rules) : 'kapalı') : '') .
+            ($lost === 'restore' ? " önceki yetkiler geri verildi: $restored kullanıcı" : ($lost === 'forget' ? ' önceki yetkiler unutuldu' : '')));
+        return ['ok' => true, 'auto_added' => $added, 'grants_restored' => $restored];
     }
 
     /**
-     * auto_vendor girdisi: boş/null = kapalı. Açmak kapsamı genişletir (markanın bütün varlıkları gruba girer, gruba yetkili
-     * kısıtlı kullanıcılar onları görür): kısıtlı kullanıcı açamaz.
+     * Otomatik üyelik kuralları (kullanıcı isteği 2026-12-09; göç 092): gövdede auto = {vendors:[Marka (MAC)…]|null,
+     * type_rule:bool} ya da null (kapalı); eski istemcinin auto_vendor'ı (tek marka) «yalnız markaya göre» sayılır.
+     * Markaya göre: listelenen markalardan her varlık; türe göre: türü grubun türü olan her varlık; ikisi birlikte: ikisine de uyan.
+     * Açmak kapsamı genişletir (eklenen varlıkları gruba yetkili kısıtlı kullanıcılar görür): kısıtlı kullanıcı açamaz.
+     * @return array{vendors: list<string>|null, type_rule: bool}|null
      */
-    private static function autoVendor(mixed $value, array $user): ?string
+    private static function autoRules(Request $request, array $user): ?array
     {
-        $vendor = is_string($value) ? trim($value) : '';
-        if ($vendor === '') {
+        if ($request->has('auto')) {
+            $auto = $request->input('auto');
+            if ($auto === null || $auto === false) {
+                return null;
+            }
+            if (!is_array($auto)) {
+                throw ApiError::badRequest('Geçersiz otomatik üyelik kuralı.');
+            }
+            $vendors = $auto['vendors'] ?? null;
+            $typeRule = !empty($auto['type_rule']);
+        } else {
+            $legacy = $request->input('auto_vendor');
+            $vendors = is_string($legacy) && trim($legacy) !== '' ? [$legacy] : null;
+            $typeRule = false;
+        }
+        if ($vendors !== null) {
+            if (!is_array($vendors) || count($vendors) > 50) {
+                throw ApiError::badRequest('Geçersiz marka listesi.');
+            }
+            $clean = [];
+            foreach ($vendors as $v) {
+                $v = is_string($v) ? trim($v) : '';
+                if ($v === '' || mb_strlen($v) > 200) {
+                    throw ApiError::badRequest('Geçersiz marka.');
+                }
+                $clean[$v] = true;
+            }
+            $vendors = $clean ? array_map('strval', array_keys($clean)) : null;
+        }
+        if ($vendors === null && !$typeRule) {
             return null;
         }
         if (AssetGroupScope::restricted($user)) {
-            throw ApiError::forbidden('Marka grubuna otomatik üyeliği yalnız bütün varlıkları görebilen kullanıcı açabilir '
+            throw ApiError::forbidden('Otomatik üyeliği yalnız bütün varlıkları görebilen kullanıcı açabilir '
                 . '(otomatik eklenen varlıklar yetki kapsamınızın dışında kalabilir).');
         }
-        if (mb_strlen($vendor) > 200) {
-            throw ApiError::badRequest('Geçersiz marka.');
-        }
-        return $vendor;
+        return ['vendors' => $vendors, 'type_rule' => $typeRule];
     }
 
-    /** Grubun (ya da kurulacak grubun) bütün üyeleri bu Marka (MAC) üreticisinden olmalı. @param list<mixed> $args */
-    private static function assertSingleVendor(string $vendor, string $sql, array $args): void
+    /**
+     * Kuralları gruba yazar; tetikleyiciler (göç 092) grubun türünü üyelerden hesaplar, artık uymayan otomatik üyeleri çıkarır ve
+     * uyan varlıkları ekler. Önce denetim: her marka grubun en az bir üyesinin markası olmalı; birden çok marka ya da türe göre
+     * kural için üyelerin yarıdan çoğu aynı türde olmalı (yoksa «hangi tür?» belirsiz, kural çok geniş olur).
+     * @param array{vendors: list<string>|null, type_rule: bool} $rules
+     * @return int kuralların o an eklediği üye sayısı (çıkanlar düşülmüş)
+     */
+    private static function applyAutoRules(int $groupId, array $rules): int
     {
-        $vendors = array_column(Db::all($sql, $args), 'vendor');
-        if (count($vendors) !== 1 || $vendors[0] !== $vendor) {
-            throw ApiError::badRequest('Otomatik üyelik yalnız bütün üyeleri aynı markadan (Marka (MAC): ' . $vendor
-                . ') olan grupta açılabilir.');
+        $memberVendors = array_column(Db::all('SELECT DISTINCT d.vendor FROM net_device_group_members m
+                                                 JOIN net_devices d ON d.id = m.device_id WHERE m.group_id = ?', [$groupId]), 'vendor');
+        $type = Db::value('SELECT ankamon_group_majority_type(?)', [$groupId]);
+        foreach ($rules['vendors'] ?? [] as $v) {
+            if (!in_array($v, $memberVendors, true)) {
+                throw ApiError::badRequest("Otomatik üyelik: «{$v}» markası grubun üyelerinde yok; yalnız üyelerin markaları seçilebilir.");
+            }
         }
+        if (($rules['type_rule'] || count($rules['vendors'] ?? []) > 1) && ($type === null || $type === '')) {
+            throw ApiError::badRequest(($rules['type_rule'] ? 'Türe göre' : 'Birden çok markayla')
+                . ' otomatik üyelik için grubun üyelerinin yarıdan çoğu aynı türde olmalı (Varlıklar ▸ Tür).');
+        }
+        $before = (int) Db::value('SELECT count(*) FROM net_device_group_members WHERE group_id = ?', [$groupId]);
+        Db::exec('UPDATE net_device_groups SET auto_vendors = ?::text[], auto_type_rule = ?::boolean WHERE id = ?', [
+            $rules['vendors'] !== null ? Db::textArray($rules['vendors']) : null,
+            $rules['type_rule'] ? 'true' : 'false',
+            $groupId,
+        ]);
+        return (int) Db::value('SELECT count(*) FROM net_device_group_members WHERE group_id = ?', [$groupId]) - $before;
     }
 
-    /** Grubu siler; varlıklar Tüm Varlıklar'da kalır. */
+    /** Denetim kaydı için kuralların kısa metni. @param array{vendors: list<string>|null, type_rule: bool} $rules */
+    private static function rulesText(array $rules): string
+    {
+        $parts = [];
+        if ($rules['vendors'] !== null) {
+            $parts[] = 'marka=' . implode('|', $rules['vendors']);
+        }
+        if ($rules['type_rule']) {
+            $parts[] = 'tür';
+        }
+        return implode(' + ', $parts);
+    }
+
+    /** lost_grants girdisi: 'restore' | 'forget' | yok (null). Yalnız yönetici. */
+    private static function lostGrantsChoice(Request $request, array $user): ?string
+    {
+        if (!$request->has('lost_grants')) {
+            return null;
+        }
+        $choice = $request->input('lost_grants');
+        if (!in_array($choice, ['restore', 'forget'], true)) {
+            throw ApiError::badRequest('lost_grants "restore" ya da "forget" olmalı.');
+        }
+        if (empty($user['is_admin'])) {
+            throw ApiError::forbidden('Silinen grubun kullanıcı yetkilerini yalnız yönetici geri verebilir.');
+        }
+        return $choice;
+    }
+
+    /**
+     * Bu grubun adıyla silinmiş grubun yetkileri (göç 093 arşivi): 'restore' → aynı düzeylerle bu gruba yazılır (kullanıcının
+     * bu grupta zaten yetkisi varsa dokunulmaz), 'forget' → yazılmaz. İki durumda da arşiv kaydı silinir (bir daha sorulmaz).
+     * Yöneticiler atlanır (yetki kapsamı onlara uygulanmaz). @return int yetkisi geri verilen kullanıcı sayısı
+     */
+    private static function settleLostGrants(int $groupId, string $choice, string $by): int
+    {
+        $name = (string) Db::value('SELECT name FROM net_device_groups WHERE id = ?', [$groupId]);
+        $restored = 0;
+        if ($choice === 'restore') {
+            $restored = count(Db::all(
+                'INSERT INTO user_asset_group_grants (user_id, group_id, level, granted_by)
+                 SELECT a.user_id, ?, a.level, ? FROM asset_group_grant_archive a JOIN users u ON u.id = a.user_id
+                  WHERE lower(a.group_name) = lower(?) AND NOT u.is_admin
+                 ON CONFLICT (user_id, group_id) DO NOTHING
+                 RETURNING user_id',
+                [$groupId, $by, $name]
+            ));
+        }
+        Db::exec('DELETE FROM asset_group_grant_archive WHERE lower(group_name) = lower(?)', [$name]);
+        return $restored;
+    }
+
+    /**
+     * Grubu siler; varlıklar Tüm Varlıklar'da kalır. Gruba verilmiş kullanıcı yetkileri düşer; tetikleyici (göç 093) onları grubun
+     * adıyla arşivler — aynı adla grup yeniden kurulurken yönetici geri vermeyi seçebilir. Silen kullanıcı ankamon.actor'a yazılır.
+     */
     public function deleteDeviceGroup(Request $request, array $user): array
     {
         $id = $request->arg('id');
-        $name = Db::value('DELETE FROM net_device_groups WHERE id = ? RETURNING name', [$id]) ?? throw ApiError::notFound();
+        $name = Db::transaction(static function () use ($id, $user) {
+            Db::value("SELECT set_config('ankamon.actor', ?, true)", [(string) ($user['username'] ?? '')]);
+            return Db::value('DELETE FROM net_device_groups WHERE id = ? RETURNING name', [$id]) ?? throw ApiError::notFound();
+        });
         Audit::log($user, $request, 'network.group.delete', "$id $name");
         return ['ok' => true];
     }
