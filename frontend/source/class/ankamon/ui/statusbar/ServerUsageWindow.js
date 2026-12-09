@@ -33,9 +33,13 @@
  *  - Disk → "Disk": son 1 dakikada diske okuyan/yazan süreçler (G/Ç hızına göre) + disk alanı (/data'daki veri depoları
  *    boyuta göre; du ölçümü önbellekli, en çok 10 dakikada bir — "Yeniden hesapla" ile hemen);
  *  - Ağ → "Ağ": arabirim başına trafik + Ankamon süreçlerinin açık TCP bağlantıları (trafiğe göre).
+ * Üstte, her sekmede: ana makinenin tamamı ile Ankamon konteyneri yan yana — CPU, RAM (önbellek hariç), disk meşguliyeti
+ * ve hızı, /data diskinin doluluğu, ağ (bağlantı hızına göre doluluk) yüzdeleri (kullanıcı isteği 2026-12-09: "pencerede
+ * host'un kullanım yüzdeleri de gözüksün"; alt çubuk yalnız konteyneri gösterir, ağ hariç).
  * Veri: GET /api/system/usage/{processes,disk-space,network} (yalnız yönetici; bkz. backend Api/ServerUsageApi). Pencere
- * görünürken ve görünen sekmenin verisi POLL_MS'de bir yoklanır; kapanınca/küçültülünce yoklama durur, sunucudaki ölçüm
- * de (worker serverusage.py — `want` dosyası eskir) kendiliğinden biter. Sütun sıralaması tazelemede korunur, seçili satır
+ * görünürken görünen sekmenin verisi POLL_MS'de bir (saniyede 2 kez — kullanıcı isteği 2026-12-09) yoklanır; sunucudaki
+ * ölçücü de pencere açıkken o sıklıkta örnekler. Kapanınca/küçültülünce yoklama durur, sunucudaki ölçüm de (worker
+ * serverusage.py — `want` dosyası eskir) kendiliğinden biter. Sütun sıralaması tazelemede korunur, seçili satır
  * kimliğiyle geri seçilir; "Duraklat" listeyi dondurur.
  */
 qx.Class.define("ankamon.ui.statusbar.ServerUsageWindow", {
@@ -43,9 +47,11 @@ qx.Class.define("ankamon.ui.statusbar.ServerUsageWindow", {
 
   statics: {
     __instance: null,
-    POLL_MS: 2000,
-    // Disk alanı (du önbelleği + doluluk) daha seyrek değişir.
+    POLL_MS: 500,
+    // Disk alanı (du önbelleği; en çok 10 dakikada bir yeniden ölçülür) daha seyrek yoklanır; ölçüm sürerken biraz daha
+    // sık. Diskin anlık doluluk yüzdesi üstteki özette POLL_MS'de bir tazelenir.
     SPACE_POLL_MS: 6000,
+    SPACE_WAIT_MS: 2000,
     // Disk sekmesinin süreç tablosu: son bu kadar sürede diske okuyan/yazan süreçler kalır.
     DISK_ACTIVE_MS: 60000,
     /** Alt çubuk paneli → [sekme, Süreçler'de sıralanacak sütun]. */
@@ -70,6 +76,22 @@ qx.Class.define("ankamon.ui.statusbar.ServerUsageWindow", {
       const F = ankamon.ui.taskmgr.Fmt;
       const b = (Number(bps) || 0) * 8;
       return b >= 1e6 ? F.num(b / 1e6, 1) + " Mbit/sn" : F.num(b / 1e3, 0) + " Kbit/sn";
+    },
+
+    /**
+     * Yüzde çubuğu (HTML): alt çubuğun mini panelleriyle aynı renk geçişi (yeşilden kırmızıya; bkz. MiniPanel.setProgress).
+     * @param percent {Number|null} 0-100; null: boş iz
+     */
+    meter(percent) {
+      const track = "background:rgba(127,127,127,0.22);height:3px;border-radius:2px;margin-top:2px;overflow:hidden";
+      if (percent === null || percent === undefined || isNaN(percent)) {
+        return `<div style="${track}"></div>`;
+      }
+      const p = Math.max(1, Math.min(100, percent));
+      const at = v => (v * 100 / p).toFixed(1) + "%";
+      const fill = `linear-gradient(90deg, #2ecc71 0%, #8bc34a ${at(35)}, #f1c40f ${at(55)}, #e67e22 ${at(75)}, ` +
+        `#e74c3c ${at(88)}, #c0392b ${at(100)})`;
+      return `<div style="${track}"><div style="width:${p}%;height:3px;background:${fill}"></div></div>`;
     },
 
     /** Bağlantı hızı (Mbit/sn) → "1 Gbit/sn" / "100 Mbit/sn". */
@@ -105,6 +127,11 @@ qx.Class.define("ankamon.ui.statusbar.ServerUsageWindow", {
     });
     bar.add(this.__pause);
     win.add(bar);
+
+    // Ana makine ↔ Ankamon karşılaştırması (her sekmede görünür; bkz. __takeSummary).
+    this.__summary = new qx.ui.embed.Html("").set({ height: 76, minHeight: 76, allowGrowY: false, textColor: "text",
+      overflowX: "auto", overflowY: "hidden" });
+    win.add(this.__summary);
 
     const tabs = this.__tabs = new qx.ui.tabview.TabView().set({ contentPadding: 4 });
     tabs.add(this.__buildProcsPage());
@@ -158,6 +185,7 @@ qx.Class.define("ankamon.ui.statusbar.ServerUsageWindow", {
     __diskSeen: null,
     __memTotalKb: 0,
     __fsTotal: 0,
+    __summary: null,
 
     /** Panelin sekmesine geçer; CPU/RAM'de Süreçler o sütuna göre (çoktan aza) sıralanır. */
     showView(view) {
@@ -429,7 +457,7 @@ qx.Class.define("ankamon.ui.statusbar.ServerUsageWindow", {
           this.__takeProcs(await Api.get("/system/usage/processes", key === "procs" ? { net: 1 } : {}));
         }
         if (key === "disk" && !this.isDisposed() &&
-            Date.now() - this.__spaceAt >= (this.__spaceReady ? W.SPACE_POLL_MS : W.POLL_MS)) {
+            Date.now() - this.__spaceAt >= (this.__spaceReady ? W.SPACE_POLL_MS : W.SPACE_WAIT_MS)) {
           this.__spaceAt = Date.now();
           this.__takeSpace(await Api.get("/system/usage/disk-space"));
         }
@@ -447,7 +475,72 @@ qx.Class.define("ankamon.ui.statusbar.ServerUsageWindow", {
 
     __stamp(ts) {
       const at = ts ? new Date(ts * 1000).toLocaleTimeString("tr-TR") : "—";
-      this.__status.setValue(`Son ölçüm: ${at} · ${ankamon.ui.statusbar.ServerUsageWindow.POLL_MS / 1000} sn'de bir tazelenir`);
+      this.__status.setValue(`Son ölçüm: ${at} · saniyede ${Math.round(1000 / ankamon.ui.statusbar.ServerUsageWindow.POLL_MS)} ` +
+        "kez tazelenir");
+    },
+
+    /**
+     * Üstteki karşılaştırma: ana makinenin tamamı (CPU, RAM önbellek hariç, disk meşguliyeti ve hızı, /data diskinin
+     * doluluğu, ağ — en yoğun kartın bağlantı hızına göre) ve Ankamon konteyneri (alt çubuktaki değerler).
+     * @param sum {Map|null} worker serverusage._summary: {host, ankamon, ncpu}
+     */
+    __takeSummary(sum) {
+      if (this.isDisposed()) {
+        return;
+      }
+      const esc = qx.bom.String.escape;
+      const muted = qx.theme.manager.Color.getInstance().resolve("app-muted");
+      if (!sum || !sum.host) {
+        this.__summary.setHtml(`<div style="padding:4px;color:${muted}">Ana makinenin kullanımı ölçülüyor …</div>`);
+        return;
+      }
+      const F = ankamon.ui.taskmgr.Fmt;
+      const W = ankamon.ui.statusbar.ServerUsageWindow;
+      const h = sum.host;
+      const a = sum.ankamon || {};
+      const has = v => v !== null && v !== undefined;
+      const pct = v => (has(v) ? F.pct(v, v < 10 ? 1 : 0) : "—");
+      const rate = (rd, wr, fmt) => (has(rd) && has(wr) ? `↓${fmt(rd)} ↑${fmt(wr)}` : "");
+      const td = "padding:1px 12px 4px 0;vertical-align:top;white-space:nowrap";
+      // Yüzdeli hücre: kalın yüzde + ayrıntı + çubuk; title üzerine gelince açıklama.
+      const cell = (p, detail, title) => `<td style="${td}" title="${esc(title || "")}"><b>${pct(p)}</b>` +
+        (detail ? ` <span style="color:${muted}">${esc(detail)}</span>` : "") + W.meter(p) + "</td>";
+      // Yüzdesiz hücre (konteynerde ölçülemeyen/ortak değerler).
+      const plain = (text, title, dim) => `<td style="${td}" title="${esc(title || "")}">` +
+        `<span style="${dim ? "color:" + muted : ""}">${esc(text || "—")}</span></td>`;
+      const head = ["", "CPU", "RAM (önbellek hariç)", "Disk G/Ç", "Disk alanı (/data)", "Ağ"]
+        .map(t => `<td style="${td};color:${muted};font-size:11px">${esc(t)}</td>`).join("");
+      const ncpu = sum.ncpu || 1;
+      const hostCache = has(h.mem_cache) ? ` Ayrıca ${F.sizeB(h.mem_cache)} önbellek (gerektiğinde boşaltılır).` : "";
+      const hostRow = [
+        `<td style="${td}"><b>Ana makine</b> <span style="color:${muted};font-size:11px">(tamamı)</span></td>`,
+        cell(h.cpu, `${ncpu} çekirdek`, `Ana makinenin bütün çekirdeklerinin (${ncpu}) toplam kullanımı — Ankamon ve öteki programlar`),
+        cell(h.mem_pct, has(h.mem_used) ? `${F.sizeB(h.mem_used)} / ${F.sizeB(h.mem_total)}` : "",
+          "Ana makinede kullanılan bellek (toplam − kullanılabilir), önbellek hariç." + hostCache),
+        cell(h.disk_busy, (has(h.disk_busy) ? "meşgul · " : "") + rate(h.disk_rd, h.disk_wr, F.bytesRate),
+          "Disk meşguliyeti: diskin ölçüm aralığında okuma/yazmayla geçen süresinin oranı" +
+          (h.disk_name ? ` (en meşgul disk: ${h.disk_name})` : "") + ". Hız: ana makinedeki bütün fiziksel disklerin toplamı."),
+        cell(h.fs_pct, has(h.fs_used) ? `${F.sizeB(h.fs_used)} / ${F.sizeB(h.fs_size)}` : "",
+          "Ankamon'un veri dizininin (/data) bulunduğu diskin doluluğu — diskteki bütün dosyalar"),
+        cell(h.net_pct, rate(h.net_rx, h.net_tx, W.bitRate),
+          "Ana makinenin bütün ağ kartlarının alma (↓) / gönderme (↑) hızı" +
+          (h.net_iface ? `; yüzde en yoğun kartın (${h.net_iface}) bağlantı hızına (${W.linkSpeed(h.net_speed)}) göre` +
+            " — alma ya da göndermeden büyüğü" : "; kartların bağlantı hızı okunamadığından yüzde yok"))
+      ].join("");
+      const memDenom = a.mem_limit ? "konteynere ayrılan bellek sınırına" : "ana makinenin toplam belleğine";
+      const ankRow = [
+        `<td style="${td}" title="Alt çubuktaki CPU, RAM ve Disk panelleri bu satırdır"><b>Ankamon</b> ` +
+          `<span style="color:${muted};font-size:11px">(konteyner)</span></td>`,
+        cell(a.cpu, "", `Ankamon konteynerinin CPU kullanımı — ana makinenin ${ncpu} çekirdeğinin toplamına göre (alt çubuktaki CPU)`),
+        cell(a.mem_pct, has(a.mem_used) ? F.sizeB(a.mem_used) + (a.mem_limit ? " / " + F.sizeB(a.mem_limit) : "") : "",
+          `Ankamon konteynerinin belleği, önbellek hariç; yüzde ${memDenom} göre (alt çubuktaki RAM).` +
+          (has(a.mem_cache) ? ` Ayrıca ${F.sizeB(a.mem_cache)} önbellek.` : "")),
+        plain(rate(a.disk_rd, a.disk_wr, F.bytesRate), "Ankamon konteynerinin diske okuma (↓) / yazma (↑) hızı (alt çubuktaki Disk)"),
+        plain("ana makineyle aynı disk", "Konteynerin kendi diski yok; veri dizini ana makinenin diskindedir — kapladığı alan aşağıda", true),
+        plain("ana makineyle ortak", "Ankamon ana makinenin ağını kullanır; alt çubuktaki Ağ ana makinenin tamamıdır", true)
+      ].join("");
+      this.__summary.setHtml(`<table style="border-collapse:collapse;font-size:12px;line-height:15px">` +
+        `<tr>${head}</tr><tr>${hostRow}</tr><tr>${ankRow}</tr></table>`);
     },
 
     __takeProcs(res) {
@@ -460,6 +553,7 @@ qx.Class.define("ankamon.ui.statusbar.ServerUsageWindow", {
       }
       const F = ankamon.ui.taskmgr.Fmt;
       const mem = res.mem || {};
+      this.__takeSummary(res.summary);
       this.__memTotalKb = (mem.host_total || 0) / 1024;
       res.procs.forEach(p => {
         if (p.service_note) {
@@ -490,13 +584,15 @@ qx.Class.define("ankamon.ui.statusbar.ServerUsageWindow", {
       const mb = bytes => F.sizeB(bytes || 0);
       const parts = [`${res.procs.length} süreç`, `toplam CPU ${F.pct(sum("cpu"))} (${res.ncpu} çekirdeğin toplamına göre)`,
         `süreçlerin özel belleği ${F.memKb(sum("mem"))}`];
-      if (mem.current) {
-        parts.push(`konteynerin belleği ${mb(mem.current)}: özel ${mb(mem.anon)}, paylaşılan ${mb(mem.shmem)}, ` +
-          `dosya önbelleği ${mb(mem.file)}` + (mem.kernel ? `, çekirdek ${mb(mem.kernel)}` : ""));
+      if (mem.used !== null && mem.used !== undefined) {
+        const kernel = Math.max(0, (mem.kernel || 0) - (mem.slab_reclaimable || 0));
+        parts.push(`konteynerin belleği önbellek hariç ${mb(mem.used)}: özel ${mb(mem.anon)}, paylaşılan ${mb(mem.shmem)}` +
+          (kernel ? `, çekirdek ${mb(kernel)}` : "") + (mem.cache ? ` (ayrıca önbellek ${mb(mem.cache)})` : ""));
       }
       this.__procNote.setValue(parts.join(" · ") + "<br>CPU: bütün çekirdeklerin toplamına göre. Disk: okuma + yazma hızı. " +
         "Ağ: sürecin açık TCP bağlantılarının trafiği. Bellek: sürecin yalnız kendine ait belleği — paylaşılan bellek " +
-        "(ör. veritabanı tamponları) ve dosya önbelleği süreçlere bölünemez; alt çubuktaki RAM bunları da içerir. " +
+        "(ör. veritabanı tamponları) ve çekirdek belleği süreçlere bölünemez; alt çubuktaki RAM bunları da içerir " +
+        "(önbelleği içermez). " +
         "Boş Disk hücresi: sürecin sayaçları okunamıyor (ör. PHP işçileri)." +
         (res.net_ready || this.__currentKey() !== "procs" ? "" : " Ağ sütunu ölçülüyor …"));
       this.__stamp(res.ts);
@@ -529,6 +625,7 @@ qx.Class.define("ankamon.ui.statusbar.ServerUsageWindow", {
         return;
       }
       const W = ankamon.ui.statusbar.ServerUsageWindow;
+      this.__takeSummary(res.summary);
       if (!res.ready) {
         this.__status.setValue(`${ankamon.ui.JobSpinner.html()} Ölçülüyor … (ilk ölçüm birkaç saniye sürer)`);
       } else {

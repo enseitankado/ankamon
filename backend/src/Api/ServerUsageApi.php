@@ -44,6 +44,8 @@ use Ankamon\Core\Supervisor;
  * PHP'den ("nobody") okunamaz, CPU/G/Ç oranları iki örnek arasındaki farktan hesaplanır. Her istek ilgili `want` dosyasına
  * dokunur; pencere kapanınca (istek gelmeyince) örnekleme kendiliğinden durur. Burada yalnız okunur, sunuma çevrilir:
  * süreç adı (komut satırından), servis (supervisord programı — süreç zincirinde yukarı çıkılarak), açıklamalar.
+ * Süreçler ve Ağ uçları ölçücünün özetini de (summary: ana makinenin tamamı ve Ankamon konteyneri yan yana) döndürür —
+ * pencerenin üstündeki karşılaştırma her sekmede görünür. Pencere 0,5 sn'de bir yoklar; ölçücü de açıkken o sıklıkta örnekler.
  */
 final class ServerUsageApi
 {
@@ -119,6 +121,7 @@ final class ServerUsageApi
             'interval' => $data['dt'] ?? null,
             'ncpu' => (int) ($data['ncpu'] ?? 1),
             'mem' => $data['mem'] ?? [],
+            'summary' => $data['summary'] ?? null,
             'net_ready' => $net !== null,
             'procs' => $rows,
         ];
@@ -134,6 +137,7 @@ final class ServerUsageApi
         return [
             'ready' => $data !== null,
             'ts' => $data['ts'] ?? null,
+            'summary' => $data['summary'] ?? null,
             'ifaces' => $data['ifaces'] ?? [],
             'conns_ready' => (bool) ($conns['ready'] ?? false),
             'conns' => $conns['conns'] ?? [],

@@ -33,6 +33,11 @@ panellerine tıklanınca açılan pencerenin (frontend ui.statusbar.ServerUsageW
   (backend SystemApi::readNetwork — lo/docker/br-/veth sayılmaz) → procs.json "ifaces".
 - Disk alanı: /data alt dizinlerinin boyutu (du). Pahalı olduğundan yalnız Disk sekmesi açıkken, SPACE_MAX_AGE'den
   eskiyse ya da "Yeniden hesapla" istenince, en düşük öncelikli ayrı bir süreçte (döngüyü bekletmeden) → space.json.
+- Özet (kullanıcı isteği 2026-12-09: "pencerede host'un kullanım yüzdeleri de gözüksün"): ana makinenin tamamı ile Ankamon
+  konteyneri yan yana → procs.json "summary". Ana makine: CPU /proc/stat, bellek /proc/meminfo (MemTotal − MemAvailable),
+  disk meşguliyeti ve hızı /proc/diskstats (fiziksel diskler), /data diskinin doluluğu (statvfs), ağ /proc/net/dev — bunlar
+  konteynerde de ana makinenin değerleridir (procfs bu dosyaları ad alanına ayırmaz; konteyner ana makinenin ağında).
+  Ankamon: kendi cgroup'u (cpu.stat, memory.*, io.stat) — alt çubuğun panelleriyle aynı hesap (backend SystemApi).
 
 Neden worker'da (PHP'de değil): /proc/<pid>/io başka kullanıcının sürecinde okunamaz — PHP "nobody"; konteynerin root'u da
 CAP_SYS_PTRACE'siz (Docker varsayılanı) olduğundan postgres/grafana/nginx süreçlerininkini okuyamaz. Çekirdek bu denetimi
@@ -42,8 +47,9 @@ karışık (setuid programı) ya da "dumpable" olmayan süreçlerin (ör. kimli�
 okunamaz → null ("—").
 
 Yalnız pencere açıkken çalışır: API (backend Api/ServerUsageApi) her istekte `want` (Disk sekmesinde ayrıca `want-space`)
-dosyasına dokunur; WANT_SECONDS'tan eskiyse hiçbir şey okunmaz. Ayrı bir süreç değildir: connwatch'ın döngüsü (2 sn) her
-turda tick() çağırır — bellekte ikinci bir Python süreci tutulmasın (minimal kaynak tüketimi kuralı).
+dosyasına dokunur; WANT_SECONDS'tan eskiyse hiçbir şey okunmaz. Ayrı bir süreç değildir: connwatch'ın döngüsü her turda
+tick() çağırır — bellekte ikinci bir Python süreci tutulmasın (minimal kaynak tüketimi kuralı). Pencere açıkken (active())
+döngü FAST_INTERVAL'de bir döner (pencere saniyede 2 kez tazelenir), kapalıyken connwatch'ın kendi 2 sn'sinde.
 """
 
 import ctypes
@@ -63,9 +69,9 @@ SPACE_REQUEST = os.path.join(DIR, "space-request")
 OUT_PROCS = os.path.join(DIR, "procs.json")
 OUT_SPACE = os.path.join(DIR, "space.json")
 WANT_SECONDS = 15
-# Uyanışta (pencere yeni açıldı) ilk iki örnek arası: oranlar (CPU, disk, ağ) ikinci örnekle hesaplanır, kullanıcı bir
-# döngü turu (2 sn) daha beklemesin.
-WAKE_GAP_SECONDS = 0.7
+# Pencere açıkken örnekleme aralığı (kullanıcı isteği 2026-12-09: "pencerenin güncelleme sıklığı saniyede 2 kez olsun");
+# arayüz de bu sıklıkta yoklar (frontend ServerUsageWindow.POLL_MS). Bir tur ~90 süreçte birkaç ms sürer.
+FAST_INTERVAL = 0.5
 # Disk alanı (du) pencere açık kaldıkça en çok bu sıklıkta yeniden hesaplanır; "Yeniden hesapla" beklemez.
 SPACE_MAX_AGE = 600
 # du bundan uzun sürerse durdurulur (çok büyük /data'da döngü ve disk boşuna yorulmasın).
@@ -73,11 +79,16 @@ SPACE_DU_TIMEOUT = 300
 DATA_DIR = "/data"
 CMD_MAX = 400
 ADDR_REFRESH_SECONDS = 30
+# /proc/diskstats'ta 512 baytlık kesim sayılır (diskin gerçek kesim boyundan bağımsız).
+DISKSTATS_SECTOR = 512
 # Aynı hata her turda (2 sn) yeniden loglanıp "Ankamon logs"u doldurmasın.
 ERROR_LOG_EVERY = 600
 
 # Alt çubuğun Ağ paneliyle aynı süzgeç (backend SystemApi::readNetwork): sanal/köprü arabirimleri sayılmaz.
 _VIRTUAL_IFACE = re.compile(r"^(lo$|docker|br-|veth|cni|flannel)")
+# Ana makinenin disk özeti yalnız fiziksel diskleri sayar (/sys/block/<ad>/device olanlar): bölümler, loop, LVM (dm-),
+# RAID (md) ve zram aynı G/Ç'yi ikinci kez sayardı. CD sürücüsü ayrıca atlanır.
+_SKIP_DISK = re.compile(r"^(sr|fd)\d")
 
 # Komut satırındaki gizli değerler (pencere komut satırını gösterir): parola=… / --password … biçimleri, ortam değişkeni
 # ataması (export YENI_PASS='…', PGPASSWORD=…) ve smbclient -U kullanıcı%parola.
@@ -116,14 +127,18 @@ def _write_json(path: str, data: dict) -> None:
     os.replace(tmp, path)
 
 
+# /proc/<pid>/status'un ~55 satırından yalnız gerekenler — tek düzenli ifade taraması (pencere açıkken saniyede 2 tur ×
+# bütün süreçler: satır satır Python döngüsü turun en pahalı kısmıydı).
+_STATUS_LINE = re.compile(r"^(Uid|Gid|VmRSS|RssAnon|RssShmem):[ \t]*([^\n]*)", re.M)
+
+
 def _status_fields(text: str) -> dict:
     """/proc/<pid>/status'tan gereken satırlar: Uid/Gid (gerçek, etkin, saklı, fs) ve bellek (KiB)."""
     out = {"Uid": None, "Gid": None, "VmRSS": 0, "RssAnon": 0, "RssShmem": 0}
-    for line in text.splitlines():
-        key, _, rest = line.partition(":")
+    for key, rest in _STATUS_LINE.findall(text):
         if key in ("Uid", "Gid"):
             out[key] = tuple(int(x) for x in rest.split()[:4])
-        elif key in ("VmRSS", "RssAnon", "RssShmem"):
+        else:
             parts = rest.split()
             out[key] = int(parts[0]) if parts else 0
     return out
@@ -166,6 +181,70 @@ def _read_proc_io(pid: int) -> tuple[int, int] | None:
     return (rb, wb) if rb is not None and wb is not None else None
 
 
+def memory_without_cache(current: int | None, stat: dict) -> int | None:
+    """Konteynerin önbellek hariç belleği — alt çubuğun RAM paneliyle aynı hesap (backend SystemApi::readMemory):
+    memory.current − (dosya önbelleği − paylaşılan bellek) − geri kazanılabilir çekirdek önbelleği (slab_reclaimable: dizin
+    ve dosya düğümü önbelleği). Paylaşılan bellek (tmpfs, PostgreSQL tamponları) cgroup'ta dosya önbelleğinin içinde sayılır
+    ama boşaltılamaz → kullanılan sayılır. Ana makinedeki karşılığı MemTotal − MemAvailable. (docker stats yalnız etkin
+    olmayan dosya önbelleğini düşer; çekirdek önbelleği büyükken onunkinden belirgin düşük çıkar.)"""
+    if current is None:
+        return None
+    cache = max(0, stat.get("file", 0) - stat.get("shmem", 0)) + stat.get("slab_reclaimable", 0)
+    return max(0, current - cache)
+
+
+def _cgroup_cpu_usec() -> int | None:
+    m = re.search(r"^usage_usec (\d+)", _read_text("/sys/fs/cgroup/cpu.stat"), re.M)
+    return int(m.group(1)) if m else None
+
+
+def _cgroup_io() -> tuple[int, int]:
+    text = _read_text("/sys/fs/cgroup/io.stat")
+    return (sum(int(x) for x in re.findall(r"\brbytes=(\d+)", text)),
+            sum(int(x) for x in re.findall(r"\bwbytes=(\d+)", text)))
+
+
+def _host_cpu() -> tuple[int, int] | None:
+    """/proc/stat ilk satırı → (toplam tik, boşta tik); boşta = idle + iowait. guest/guest_nice user'ın içinde sayılır."""
+    first = _read_text("/proc/stat").split("\n", 1)[0].split()
+    if len(first) < 9 or first[0] != "cpu":
+        return None
+    v = [int(x) for x in first[1:9]]  # user nice system idle iowait irq softirq steal
+    return sum(v), v[3] + v[4]
+
+
+def _host_memory() -> dict:
+    """Ana makinenin belleği (bayt): kullanılan = MemTotal − MemAvailable (önbellek hariç; free'nin "available"ı)."""
+    info = {}
+    for line in _read_text("/proc/meminfo").splitlines():
+        key, _, rest = line.partition(":")
+        parts = rest.split()
+        if key in ("MemTotal", "MemAvailable", "Buffers", "Cached", "SReclaimable", "Shmem") and parts:
+            info[key] = int(parts[0]) * 1024
+    total, avail = info.get("MemTotal"), info.get("MemAvailable")
+    if not total or avail is None:
+        return {}
+    cache = info.get("Buffers", 0) + max(0, info.get("Cached", 0) - info.get("Shmem", 0)) + info.get("SReclaimable", 0)
+    return {"used": total - avail, "total": total, "cache": cache}
+
+
+def _host_disks() -> dict[str, tuple[int, int, int]]:
+    """Fiziksel diskler: ad → (okunan bayt, yazılan bayt, G/Ç'de geçen ms) — /proc/diskstats sayaçları."""
+    out = {}
+    for line in _read_text("/proc/diskstats").splitlines():
+        f = line.split()
+        if len(f) < 14 or _SKIP_DISK.match(f[2]) or not os.path.exists(f"/sys/block/{f[2]}/device"):
+            continue
+        out[f[2]] = (int(f[5]) * DISKSTATS_SECTOR, int(f[9]) * DISKSTATS_SECTOR, int(f[12]))
+    return out
+
+
+def _rate(cur: int | None, prev: int | None, dt: float | None) -> int | None:
+    if cur is None or prev is None or not dt or dt <= 0:
+        return None
+    return int(max(0, cur - prev) / dt)
+
+
 class ServerUsageSampler:
     """connwatch döngüsünde yaşayan örnekleyici: önceki örnek (oranlar için), komut satırı ve kullanıcı adı önbelleği,
     süren du süreci."""
@@ -174,6 +253,7 @@ class ServerUsageSampler:
         self.prev: dict[int, tuple] = {}  # pid -> (başlangıç tiki, CPU tiki, read_bytes|None, write_bytes|None)
         self.prev_t: float | None = None
         self.prev_net: dict[str, tuple[int, int]] = {}
+        self.prev_sum: dict = {}  # özet sayaçları (ana makine CPU/disk, cgroup CPU/G/Ç) — bkz. _summary
         self.cmd_cache: dict[tuple[int, int], str] = {}
         self.user_names: dict[int, str] = {}
         self.addrs: dict[str, list[str]] = {}
@@ -264,19 +344,84 @@ class ServerUsageSampler:
 
     @staticmethod
     def _cgroup_memory() -> dict:
-        """Konteynerin bellek dökümü (alt çubuğun RAM paneli memory.current'ı gösterir; süreçlerin toplamıyla farkı:
-        dosya önbelleği ve çekirdek belleği süreçlere bölünemez)."""
+        """Konteynerin bellek dökümü. "used" alt çubuğun RAM panelindeki değerdir (önbellek hariç — memory_without_cache);
+        süreçlerin toplamıyla farkı: paylaşılan bellek ve çekirdek belleği süreçlere bölünemez."""
         out = {}
         current = _read_text("/sys/fs/cgroup/memory.current").strip()
         out["current"] = int(current) if current.isdigit() else None
         for line in _read_text("/sys/fs/cgroup/memory.stat").splitlines():
             key, _, value = line.partition(" ")
-            if key in ("anon", "file", "shmem", "kernel", "sock") and value.strip().isdigit():
+            if key in ("anon", "file", "shmem", "kernel", "sock", "slab_reclaimable") and value.strip().isdigit():
                 out[key] = int(value)
+        out["used"] = memory_without_cache(out["current"], out)
+        out["cache"] = out["current"] - out["used"] if out["used"] is not None else None
+        limit = _read_text("/sys/fs/cgroup/memory.max").strip()
+        out["limit"] = int(limit) if limit.isdigit() else None
         meminfo = _read_text("/proc/meminfo")
         m = re.search(r"^MemTotal:\s+(\d+) kB", meminfo, re.M)
         out["host_total"] = int(m.group(1)) * 1024 if m else None
         return out
+
+    def _summary(self, dt: float | None, mem: dict, ifaces: list[dict]) -> dict:
+        """Ana makinenin tamamı ve Ankamon konteyneri yan yana (yüzdeler 0-100; oranlar bayt/sn; ilk örnekte oranlar None).
+        CPU yüzdeleri bütün çekirdeklerin toplamına göredir (alt çubuktaki gibi)."""
+        prev = self.prev_sum
+        cur: dict = {"cpu": _host_cpu(), "disks": _host_disks(), "cg_cpu": _cgroup_cpu_usec(), "cg_io": _cgroup_io()}
+        self.prev_sum = cur
+        ok = bool(prev) and dt is not None and dt > 0
+
+        host: dict = {"cpu": None, "disk_busy": None, "disk_name": None, "disk_rd": None, "disk_wr": None}
+        if ok and cur["cpu"] and prev.get("cpu"):
+            total = cur["cpu"][0] - prev["cpu"][0]
+            idle = cur["cpu"][1] - prev["cpu"][1]
+            host["cpu"] = round(100.0 * max(0, total - idle) / total, 1) if total > 0 else None
+        if ok:
+            rd = wr = 0
+            for name, (r, w, ticks) in cur["disks"].items():
+                old = prev["disks"].get(name)
+                if old is None:
+                    continue
+                rd += max(0, r - old[0])
+                wr += max(0, w - old[1])
+                busy = min(100.0, max(0, ticks - old[2]) / (dt * 1000) * 100)
+                if host["disk_busy"] is None or busy > host["disk_busy"]:
+                    host["disk_busy"], host["disk_name"] = round(busy, 1), name
+            host["disk_rd"], host["disk_wr"] = int(rd / dt), int(wr / dt)
+        hm = _host_memory()
+        host["mem_used"], host["mem_total"], host["mem_cache"] = hm.get("used"), hm.get("total"), hm.get("cache")
+        host["mem_pct"] = round(100.0 * hm["used"] / hm["total"], 1) if hm else None
+        try:
+            vfs = os.statvfs(DATA_DIR)
+            used = (vfs.f_blocks - vfs.f_bfree) * vfs.f_frsize
+            avail = vfs.f_bavail * vfs.f_frsize
+            # df'in Kullanım%'si: kök için ayrılmış bloklar payda dışında.
+            host["fs_used"], host["fs_size"] = used, vfs.f_blocks * vfs.f_frsize
+            host["fs_pct"] = round(100.0 * used / (used + avail), 1) if used + avail else None
+        except OSError:
+            host["fs_used"] = host["fs_size"] = host["fs_pct"] = None
+        # Ağ: gerçek arabirimlerin toplamı (alt çubuğun Ağ paneli); yüzde = en yoğun arabirimin bağlantı hızına göre
+        # (tam çift yönlü: alma ve göndermeden büyüğü), hızı okunamayan arabirimde yüzde yok.
+        rx = [i["rx"] for i in ifaces if i["rx"] is not None]
+        tx = [i["tx"] for i in ifaces if i["tx"] is not None]
+        host["net_rx"] = sum(rx) if rx else None
+        host["net_tx"] = sum(tx) if tx else None
+        host["net_pct"] = host["net_iface"] = host["net_speed"] = None
+        for i in ifaces:
+            if i["speed"] and i["rx"] is not None and i["tx"] is not None:
+                pct = round(min(100.0, max(i["rx"], i["tx"]) * 8 / (i["speed"] * 1e6) * 100), 2)
+                if host["net_pct"] is None or pct > host["net_pct"]:
+                    host["net_pct"], host["net_iface"], host["net_speed"] = pct, i["name"], i["speed"]
+
+        ank: dict = {"cpu": None, "disk_rd": None, "disk_wr": None}
+        if ok and cur["cg_cpu"] is not None and prev.get("cg_cpu") is not None:
+            ank["cpu"] = round(max(0, cur["cg_cpu"] - prev["cg_cpu"]) / 1e6 / dt / self.ncpu * 100, 1)
+        if ok and prev.get("cg_io"):
+            ank["disk_rd"] = _rate(cur["cg_io"][0], prev["cg_io"][0], dt)
+            ank["disk_wr"] = _rate(cur["cg_io"][1], prev["cg_io"][1], dt)
+        ank["mem_used"], ank["mem_cache"], ank["mem_limit"] = mem.get("used"), mem.get("cache"), mem.get("limit")
+        denom = mem.get("limit") or mem.get("host_total")
+        ank["mem_pct"] = round(100.0 * mem["used"] / denom, 1) if denom and mem.get("used") is not None else None
+        return {"host": host, "ankamon": ank, "ncpu": self.ncpu}
 
     # ------------------------------------------------------------------ örnekler
     def _sample(self, write: bool) -> None:
@@ -329,11 +474,13 @@ class ServerUsageSampler:
         for key in [k for k in self.cmd_cache if k not in alive]:
             del self.cmd_cache[key]
         ifaces = self._sample_ifaces(now, dt)
+        mem = self._cgroup_memory()
+        summary = self._summary(dt, mem, ifaces)
         self.prev, self.prev_t = current, now
         if write:
             _write_json(OUT_PROCS, {
                 "ts": now, "dt": round(dt, 3) if dt else None, "ncpu": self.ncpu,
-                "mem": self._cgroup_memory(), "procs": procs, "ifaces": ifaces,
+                "mem": mem, "procs": procs, "ifaces": ifaces, "summary": summary,
             })
 
     def _sample_ifaces(self, now: float, dt: float | None) -> list[dict]:
@@ -418,19 +565,25 @@ class ServerUsageSampler:
         now = time.time()
         if now - _mtime(WANT) < WANT_SECONDS:
             if self.prev_t is None or now - self.prev_t > WANT_SECONDS:
-                # Uyanış: önceki (bayat) örnek atılır; kısa arayla iki örnek — oranlar hemen hazır.
-                self.prev, self.prev_t, self.prev_net = {}, None, {}
+                # Uyanış: önceki (bayat) örnek atılır, yalnız sayaçlar alınır; oranlar (CPU, disk, ağ) bir sonraki turda
+                # (FAST_INTERVAL sonra — connwatch döngüsü pencere açıkken o sıklıkta döner) hesaplanıp yazılır.
+                self.prev, self.prev_t, self.prev_net, self.prev_sum = {}, None, {}, {}
                 self._sample(write=False)
-                time.sleep(WAKE_GAP_SECONDS)
-            self._sample(write=True)
+            else:
+                self._sample(write=True)
         elif self.prev_t is not None:
             # Pencere kapandı: bellekte örnek tutulmaz.
-            self.prev, self.prev_t, self.prev_net, self.cmd_cache = {}, None, {}, {}
+            self.prev, self.prev_t, self.prev_net, self.prev_sum, self.cmd_cache = {}, None, {}, {}, {}
         self._space_tick(time.time())
 
 
 _sampler: ServerUsageSampler | None = None
 _last_error_at = 0.0
+
+
+def active() -> bool:
+    """Pencere açık mı (API `want`a WANT_SECONDS içinde dokunmuş mu) — connwatch döngüsü buna göre FAST_INTERVAL'de döner."""
+    return time.time() - _mtime(WANT) < WANT_SECONDS
 
 
 def tick() -> None:

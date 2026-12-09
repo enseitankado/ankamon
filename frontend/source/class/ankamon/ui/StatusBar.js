@@ -38,7 +38,8 @@
  * tutulur (yalnız bu tarayıcıya özgüdür, sunucuya gitmez).
  *
  * /api/activity ucunu artımlı (last_id) yoklar; en yeni satırlar altta birikir. Üst bar sağda MİNİ PANELLER
- * (kullanıcı isteği 2026-11-10; ui.statusbar.MiniPanel): CPU, RAM, Disk, Ağ trafiği (/api/system/stats, 1 sn'de bir),
+ * (kullanıcı isteği 2026-11-10; ui.statusbar.MiniPanel): CPU, RAM, Disk, Ağ trafiği (/api/system/stats, 1 sn'de bir;
+ * CPU/RAM/Disk Ankamon konteynerinin, RAM önbellek hariç; Ağ ana makinenin tamamı — ipuçları bunu açık söyler),
  * Ağ taraması (/network/state — eskiden Ağ grid'lerinin başındaydı) ve SSH (Ankamon'un dışarıya açtığı bağlantılar —
  * tıklayınca ui.ssh.ActivityWindow). CPU/RAM/Disk/Ağ paneline tıklamak (yalnız yönetici; kullanıcı isteği 2026-12-09)
  * tüketime/kullanıma göre sıralı ayrıntıyı açar (ui.statusbar.ServerUsageWindow). Sağ menüden hangilerinin görüneceği
@@ -78,10 +79,10 @@ qx.Class.define("ankamon.ui.StatusBar", {
     PREFS_KEY: "statusbar.panels",
     /** Panele tıklanınca açılan kaynak kullanımı ayrıntısı (ui.statusbar.ServerUsageWindow; yalnız yönetici) — ipucu satırı. */
     USAGE_HINTS: {
-      cpu: "en çok CPU kullanan süreçler",
-      ram: "en çok bellek kullanan süreçler",
-      disk: "diske en çok okuyup yazan süreçler ve veri depolarının kapladığı alan",
-      net: "ağ arabirimlerinin ve bağlantıların trafiği (en yoğun üstte)"
+      cpu: "en çok CPU kullanan süreçler ve ana makinenin toplam kullanımı",
+      ram: "en çok bellek kullanan süreçler ve ana makinenin toplam kullanımı",
+      disk: "diske en çok okuyup yazan süreçler, veri depolarının kapladığı alan ve ana makinenin disk kullanımı",
+      net: "ağ arabirimlerinin ve bağlantıların trafiği (en yoğun üstte), bağlantı hızına göre doluluk"
     }
   },
 
@@ -947,11 +948,25 @@ qx.Class.define("ankamon.ui.StatusBar", {
       if (memWarn) {
         warnings.push(`RAM %${Math.round(s.mem_percent)} — ${SUSTAIN / 1000} sn'den uzun süredir %${THRESHOLD} üzerinde`);
       }
-      P.cpu.setToolTipText(this.__usageTip("cpu", cpuWarn ? warnings[0] : "Sunucunun (Ankamon konteyneri) CPU kullanımı"));
+      // İpuçları neyin ölçüldüğünü açık söyler (kullanıcı isteği 2026-12-09): CPU/RAM/Disk yalnız Ankamon konteyneri,
+      // Ağ ana makinenin tamamı (konteyner ana makinenin ağını kullanır) — bkz. backend SystemApi.
+      const warnLine = text => (text ? `\n⚠ ${text}` : "");
+      const ncpu = s.ncpu || 1;
+      P.cpu.setToolTipText(this.__usageTip("cpu",
+        `Ankamon'un (konteynerin) CPU kullanımı — ana makinenin ${ncpu} çekirdeğinin toplamına göre. ` +
+        "Ana makinedeki öteki programlar dahil değil." + warnLine(cpuWarn ? warnings[0] : "")));
+      const denom = s.mem_limited ? "konteynere ayrılan bellek sınırı" : "ana makinenin toplam belleği";
       P.ram.setToolTipText(this.__usageTip("ram",
-        memWarn ? warnings[warnings.length - 1] : "Sunucunun bellek kullanımı (kullanılan / toplam)"));
-      P.disk.setToolTipText(this.__usageTip("disk", "Disk okuma (↓) / yazma (↑) hızı"));
-      P.net.setToolTipText(this.__usageTip("net", "Ağ alma (↓) / gönderme (↑) hızı"));
+        `Ankamon'un (konteynerin) bellek kullanımı, önbellek hariç (kullanılan / ${denom}). ` +
+        "Ana makinedeki öteki programlar dahil değil." +
+        (s.mem_cache_mb ? `\nAyrıca ${this.__formatMb(s.mem_cache_mb)} önbellek (gerektiğinde kendiliğinden boşaltılır).` : "") +
+        warnLine(memWarn ? warnings[warnings.length - 1] : "")));
+      P.disk.setToolTipText(this.__usageTip("disk",
+        "Ankamon'un (konteynerin) diske okuma (↓) / yazma (↑) hızı. Ana makinedeki öteki programlar dahil değil."));
+      const ifaces = (s.net_ifaces || []).join(", ");
+      P.net.setToolTipText(this.__usageTip("net",
+        `Ana makinenin bütün ağ kartlarının${ifaces ? " (" + ifaces + ")" : ""} alma (↓) / gönderme (↑) hızı. ` +
+        "Ankamon ana makinenin ağını paylaştığından öteki programların trafiği de dahildir."));
       // SSH panelinin "son 1 dk" sayısı yeni olay gelmese de azalsın.
       if (this.__panelOn("ssh")) {
         this.__showSsh();

@@ -131,13 +131,24 @@ def _loopback(ip: str) -> bool:
     return ip.startswith("127.") or ip in ("::1", "::ffff:127.0.0.1")
 
 
+# Dinlenen portlar seyrek değişir: kaynak kullanımı penceresi açıkken döngü 0,5 sn'de bir döndüğünden her turda ikinci bir
+# `ss` çalıştırılmasın.
+LISTEN_REFRESH_SECONDS = 5.0
+_listen_cache: tuple[float, set[int]] = (0.0, set())
+
+
 def _listening() -> set[int]:
+    global _listen_cache
+    now = time.time()
+    if now - _listen_cache[0] < LISTEN_REFRESH_SECONDS:
+        return _listen_cache[1]
     out = subprocess.run(["ss", "-tlnH"], capture_output=True, text=True, timeout=5).stdout
     ports = set()
     for line in out.splitlines():
         parts = line.split()
         if len(parts) >= 4:
             ports.add(_split(parts[3])[1])
+    _listen_cache = (now, ports)
     return ports
 
 
@@ -186,28 +197,31 @@ def main() -> None:
         log.warning("want dosyası: %s", exc)
     prev, prev_ts = {}, None
     while True:
+        started = time.time()
         # Alt çubuğun CPU/RAM/Disk/Ağ panellerinin ayrıntı penceresi (kullanıcı isteği 2026-12-09): kendi `want`
         # dosyasıyla, yalnız pencere açıkken örnekler — ayrı Python süreci tutulmasın diye bu döngüde (hata fırlatmaz).
+        # O pencere açıkken döngü serverusage.FAST_INTERVAL'de bir döner (pencere saniyede 2 kez tazelenir; Süreçler'in Ağ
+        # sütunu ve Ağ sekmesinin bağlantıları da buradan), yalnız SSH etkinliği penceresi açıkken INTERVAL'de.
         serverusage.tick()
+        interval = serverusage.FAST_INTERVAL if serverusage.active() else INTERVAL
         try:
             fresh = time.time() - os.path.getmtime(WANT) < WANT_SECONDS
         except OSError:
             fresh = False
         if not fresh:
             prev, prev_ts = {}, None
-            time.sleep(INTERVAL)
-            continue
-        try:
-            seen, conns = sample(prev, prev_ts)
-            prev, prev_ts = seen, time.time()
-            tmp = OUT + ".tmp"
-            with open(tmp, "w") as f:
-                json.dump({"ts": prev_ts, "conns": conns}, f, ensure_ascii=False)
-            os.chmod(tmp, 0o644)
-            os.replace(tmp, OUT)
-        except Exception:  # noqa: BLE001 — izleyici düşmesin
-            log.exception("örnek alınamadı")
-        time.sleep(INTERVAL)
+        else:
+            try:
+                seen, conns = sample(prev, prev_ts)
+                prev, prev_ts = seen, time.time()
+                tmp = OUT + ".tmp"
+                with open(tmp, "w") as f:
+                    json.dump({"ts": prev_ts, "conns": conns}, f, ensure_ascii=False)
+                os.chmod(tmp, 0o644)
+                os.replace(tmp, OUT)
+            except Exception:  # noqa: BLE001 — izleyici düşmesin
+                log.exception("örnek alınamadı")
+        time.sleep(max(0.05, interval - (time.time() - started)))
 
 
 if __name__ == "__main__":

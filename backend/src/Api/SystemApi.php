@@ -35,9 +35,11 @@ namespace Ankamon\Api;
  *
  * Oranlar (CPU, disk, ağ) iki ardışık istek arasındaki farktan hesaplanır; bu yüzden önceki
  * örnek /run/ankamon/sysstat-prev.json'da tutulur (PHP-FPM istekler arası durum tutmaz).
- * Veriler cgroup v2'den okunur (Docker varsayılanı) — konteynerin KENDİ kullanımıdır, host'un
- * tamamı değil. Ağ yalnız gerçek arabirimleri sayar (lo/docker/br-/veth hariç); host ağı
- * kullanıldığından (network_mode: host) bu host'un fiziksel arabirimleriyle aynıdır.
+ * CPU, RAM ve Disk cgroup v2'den okunur (Docker varsayılanı) — konteynerin KENDİ kullanımıdır, ana makinenin
+ * tamamı değil: CPU ana makinenin bütün çekirdeklerinin toplamına göre, RAM önbellek hariç (bkz. readMemory) ve sınır
+ * yoksa ana makinenin toplam belleğine göre. Ağ ise ANA MAKİNENİN tamamıdır: konteyner ana makinenin ağını kullandığından
+ * (network_mode: host) /proc/net/dev ana makinenin kartlarını gösterir; yalnız gerçek arabirimler sayılır
+ * (lo/docker/br-/veth hariç). Ana makinenin CPU/RAM/disk yüzdeleri panele tıklanınca açılan pencerede (ServerUsageApi).
  */
 final class SystemApi
 {
@@ -60,9 +62,15 @@ final class SystemApi
         $valid = $elapsed !== null && $elapsed > 0 && $elapsed <= self::MAX_GAP_SECONDS;
 
         $result = [
+            // Önbellek hariç (kullanıcı isteği 2026-12-09); mem_cache_mb ipucunda ayrıca gösterilir.
             'mem_used_mb' => round($mem['used'] / 1048576, 1),
+            'mem_cache_mb' => round($mem['cache'] / 1048576, 1),
             'mem_total_mb' => $mem['total'] !== null ? round($mem['total'] / 1048576, 1) : null,
+            // true: payda konteynere konmuş bellek sınırı; false: ana makinenin toplam belleği.
+            'mem_limited' => $mem['limited'],
             'mem_percent' => $mem['total'] ? round($mem['used'] / $mem['total'] * 100, 1) : null,
+            'ncpu' => self::nproc(),
+            'net_ifaces' => $net['names'],
             'cpu_percent' => null,
             'disk_read_mbps' => null,
             'disk_write_mbps' => null,
@@ -122,22 +130,44 @@ final class SystemApi
         return $v1 !== false ? intdiv((int) trim($v1), 1000) : 0;
     }
 
-    /** @return array{used:int, total:int|null} bayt */
+    /**
+     * Konteynerin belleği, önbellek hariç (kullanıcı isteği 2026-12-09) — worker serverusage.memory_without_cache ile aynı
+     * hesap: memory.current − (dosya önbelleği − paylaşılan bellek) − geri kazanılabilir çekirdek önbelleği
+     * (slab_reclaimable: dizin/dosya düğümü önbelleği). Paylaşılan bellek (tmpfs, PostgreSQL tamponları) cgroup'ta dosya
+     * önbelleğinin içinde sayılır ama boşaltılamaz → kullanılan sayılır. docker stats yalnız etkin olmayan dosya önbelleğini
+     * düştüğünden çekirdek önbelleği büyükken bundan yüksek gösterir.
+     * @return array{used:int, cache:int, total:int|null, limited:bool} bayt
+     */
     private static function readMemory(): array
     {
-        $used = @file_get_contents('/sys/fs/cgroup/memory.current');
-        if ($used === false) {
-            $used = @file_get_contents('/sys/fs/cgroup/memory/memory.usage_in_bytes') ?: '0';
+        $current = @file_get_contents('/sys/fs/cgroup/memory.current');
+        $stat = [];
+        if ($current !== false) {
+            foreach (explode("\n", (string) @file_get_contents('/sys/fs/cgroup/memory.stat')) as $line) {
+                $parts = explode(' ', trim($line));
+                if (count($parts) === 2 && ctype_digit($parts[1])) {
+                    $stat[$parts[0]] = (int) $parts[1];
+                }
+            }
+            $cache = max(0, ($stat['file'] ?? 0) - ($stat['shmem'] ?? 0)) + ($stat['slab_reclaimable'] ?? 0);
+        } else {
+            // cgroup v1: dosya önbelleği memory.stat'ta "total_cache" (paylaşılan bellek dahil — v1'de ayrılamaz).
+            $current = @file_get_contents('/sys/fs/cgroup/memory/memory.usage_in_bytes') ?: '0';
+            $cache = preg_match('/^total_cache (\d+)/m', (string) @file_get_contents('/sys/fs/cgroup/memory/memory.stat'), $m)
+                ? (int) $m[1] : 0;
         }
+        $current = (int) trim((string) $current);
+        $cache = min($cache, $current);
         $maxRaw = trim((string) (@file_get_contents('/sys/fs/cgroup/memory.max') ?: ''));
-        if ($maxRaw === '' || $maxRaw === 'max') {
-            // Sınırsız (ya da okunamadı): host toplam belleği payda olarak kullanılır.
+        $limited = $maxRaw !== '' && $maxRaw !== 'max' && ctype_digit($maxRaw);
+        if (!$limited) {
+            // Sınırsız (ya da okunamadı): ana makinenin toplam belleği payda olarak kullanılır.
             $meminfo = @file_get_contents('/proc/meminfo') ?: '';
             $total = preg_match('/^MemTotal:\s+(\d+) kB/m', $meminfo, $m) ? ((int) $m[1]) * 1024 : null;
         } else {
             $total = (int) $maxRaw;
         }
-        return ['used' => (int) trim((string) $used), 'total' => $total];
+        return ['used' => $current - $cache, 'cache' => $cache, 'total' => $total, 'limited' => $limited];
     }
 
     /** @return array{rbytes:int, wbytes:int} tüm aygıtların toplamı */
@@ -159,12 +189,13 @@ final class SystemApi
         return ['rbytes' => $rbytes, 'wbytes' => $wbytes];
     }
 
-    /** @return array{rx:int, tx:int} gerçek arabirimlerin (lo/docker/br-/veth hariç) toplamı */
+    /** @return array{rx:int, tx:int, names:list<string>} gerçek arabirimlerin (lo/docker/br-/veth hariç) toplamı ve adları */
     private static function readNetwork(): array
     {
         $s = @file_get_contents('/proc/net/dev') ?: '';
         $rx = 0;
         $tx = 0;
+        $names = [];
         foreach (explode("\n", $s) as $line) {
             if (!str_contains($line, ':')) {
                 continue;
@@ -178,16 +209,22 @@ final class SystemApi
             if (count($fields) >= 9) {
                 $rx += (int) $fields[0];
                 $tx += (int) $fields[8];
+                $names[] = $iface;
             }
         }
-        return ['rx' => $rx, 'tx' => $tx];
+        return ['rx' => $rx, 'tx' => $tx, 'names' => $names];
     }
 
+    /**
+     * Ana makinenin çekirdek sayısı (/proc/cpuinfo'daki "processor" satırları). Satır başı (^, m) ile sayılır: dosya ilk
+     * "processor" satırıyla başladığından önceki "\nprocessor" sayımı bir eksik çıkıyor, CPU yüzdesi 6 çekirdekte 6/5 kat
+     * yüksek görünüyordu (düzeltme 2026-12-09; worker serverusage os.cpu_count() ile aynı sayıyı verir).
+     */
     private static function nproc(): int
     {
         static $n = null;
         if ($n === null) {
-            $n = max(1, substr_count((string) @file_get_contents('/proc/cpuinfo'), "\nprocessor\t:"));
+            $n = max(1, (int) preg_match_all('/^processor\s*:/m', (string) @file_get_contents('/proc/cpuinfo')));
         }
         return $n;
     }
