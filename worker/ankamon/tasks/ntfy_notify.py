@@ -55,7 +55,7 @@ _last = 0.0
 _LABELS = {
     "no_login": "Oturumsuz açık", "ntp_unsynced": "NTP eşitlenmemiş", "cpu_temp_high": "İşlemci sıcaklığı yüksek",
     "disk_temp_high": "Disk sıcaklığı yüksek", "cmos_battery_low": "BIOS pili zayıf", "uefi_nvram_high": "UEFI NVRAM dolu",
-    "net_link_lost": "Ağ bağlantısı koptu", "log_delayed": "Log iletimi gecikti", "ssh_bruteforce": "SSH kaba kuvvet",
+    "net_link_lost": "Ağ bağlantısı koptu", "log_delayed": "Log iletimi gecikti", "ssh_bruteforce": "Uzak giriş kaba kuvvet denemesi",
     "dhcp_issue": "DHCP adres alamadı", "nic_error": "Ağ kartı hatası", "identity_conflict": "Ad / IP çakışması",
     "subnet_changed": "Cihaz başka ağda", "clock_skew": "Cihaz saati yanlış",
     "power_loss": "Fişten çekme / elektrik kesintisi", "power_loss_possible": "Ani kapanma (olası elektrik kesintisi)",

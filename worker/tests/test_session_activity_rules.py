@@ -63,8 +63,8 @@ KEPT = [
     ("su", "FAILED SU (to root) ali on pts/1", ("yetki", "su başarısız: root hesabı", "ali")),
     ("pkexec", "ogretmen: Error executing command as another user: Not authorized [USER=root] [TTY=unknown] [CWD=/home/ogretmen] "
                "[COMMAND=/usr/bin/eta-shutdown]", ("yetki", "Yetki isteği reddedildi: /usr/bin/eta-shutdown", "ogretmen")),
-    ("sshd", "Accepted password for ali from 10.0.0.5 port 22 ssh2", ("ssh", "SSH girişi: ali (10.0.0.5)", "ali")),
-    ("sshd", "Disconnected from user ali 10.0.0.5 port 22", ("ssh", "SSH oturumu kapandı: ali (10.0.0.5)", "ali")),
+    ("sshd", "Accepted password for ali from 10.0.0.5 port 22 ssh2", ("ssh", "Uzak giriş: ali (10.0.0.5)", "ali")),
+    ("sshd", "Disconnected from user ali 10.0.0.5 port 22", ("ssh", "Uzak oturum kapandı: ali (10.0.0.5)", "ali")),
     ("systemd-logind", "New seat seat0.", ("guc", "Bilgisayar açıldı", None)),
     ("kernel", "[  236.1] usb 1-2: Product: Basic Optical Mouse", ("usb", "USB aygıtı takıldı: Basic Optical Mouse", None)),
     ("kernel", "[ 3000.1] usb 4-4: USB disconnect, device number 2", ("usb", "USB aygıtı çıkarıldı", None)),

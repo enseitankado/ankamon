@@ -40,7 +40,7 @@ from __future__ import annotations
 import re
 
 KINDS = {
-    "oturum": "Oturum", "yetki": "Yetki", "usb": "USB", "ag": "Ağ", "uygulama": "Uygulama", "ssh": "SSH",
+    "oturum": "Oturum", "yetki": "Yetki", "usb": "USB", "ag": "Ağ", "uygulama": "Uygulama", "ssh": "Uzak giriş",
     "guc": "Güç", "hesap": "Hesap", "sistem": "Sistem", "komut": "Komut", "ankamon": "Ankamon", "sensor": "Sensör",
 }
 
@@ -201,10 +201,10 @@ def classify(program: str, message: str):
         hit = re.match(r"(Accepted|Failed) \S+ for (?:invalid user )?(\S+) from (\S+)", m)
         if hit:
             good = hit.group(1) == "Accepted"
-            return "ssh", f"SSH {'girişi' if good else 'girişi başarısız'}: {hit.group(2)} ({hit.group(3)})", hit.group(2)
+            return "ssh", f"Uzak giriş{'' if good else ' başarısız'}: {hit.group(2)} ({hit.group(3)})", hit.group(2)
         hit = re.match(r"Disconnected from user (\S+) (\S+) port", m)
         if hit:
-            return "ssh", f"SSH oturumu kapandı: {hit.group(1)} ({hit.group(2)})", hit.group(1)
+            return "ssh", f"Uzak oturum kapandı: {hit.group(1)} ({hit.group(2)})", hit.group(1)
         return None
     if program == "smbd":
         # "nobody": kimliksiz bağlantı; yalnız kapanış satırı gelir, birkaç cihazda aynı saniyede (ağ taraması) — hareket değil.

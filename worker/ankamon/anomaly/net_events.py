@@ -61,7 +61,7 @@ def _ssh_text(events, count):
     mac = next((e.get("mac") for e in reversed(events) if e.get("mac")), None)
     vendor = next((e.get("vendor") for e in reversed(events) if e.get("vendor")), None)
     who = f"MAC {mac}" + (f", {vendor}" if vendor else "") if mac else "MAC bilinmiyor (ağ envanterinde yok)"
-    return (f"{source} adresinden ({who}) {count} başarısız SSH girişi (hesaplar: {', '.join(users[:5]) or '?'})",
+    return (f"{source} adresinden ({who}) {count} başarısız uzak giriş (hesaplar: {', '.join(users[:5]) or '?'})",
             {"source": source, "mac": mac, "vendor": vendor, "users": users[:10]})
 
 

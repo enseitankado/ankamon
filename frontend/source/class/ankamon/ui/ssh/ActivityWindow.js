@@ -68,7 +68,7 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
   construct() {
     super();
     const store = ankamon.ui.ssh.ActivityStore.getInstance();
-    const win = this.__win = ankamon.ui.Dialog.window("SSH etkinliği — Ankamon'un dışarıya açtığı bağlantılar", 1250,
+    const win = this.__win = ankamon.ui.Dialog.window("Uzaktan yönetim etkinliği — Ankamon'un dışarıya açtığı bağlantılar", 1250,
       { maximizable: true });
     // Fareyle rahat boyutlandırma (kullanıcı bildirimi 2026-11-11: kenarlar zor tutuluyordu): tutma payı 5 → 10 piksel,
     // pencere ekrana sığarak açılır (sabit 1250×580 küçük ekranda sağ/alt kenarı dışarı taşırıyordu), içerik daralabilir
@@ -106,7 +106,7 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
 
     const tabs = new qx.ui.tabview.TabView().set({ contentPadding: 4 });
     // --- SSH bağlantıları
-    const sshPage = new qx.ui.tabview.Page("SSH bağlantıları").set({ layout: new qx.ui.layout.VBox(4) });
+    const sshPage = new qx.ui.tabview.Page("Uzaktan yönetim bağlantıları").set({ layout: new qx.ui.layout.VBox(4) });
     const columns = [
       ["start", "Başlangıç", 80], ["state", "Durum", 66], ["dur", "Süre", 62], ["name", "Cihaz", 160],
       ["target", "Hedef", 145], ["src", "Kaynak", 125], ["tool", "Araç", 46], ["extra", "Port / tünel", 100],
@@ -296,7 +296,7 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
       });
       this.__hasOpen = open > 0;
       this.__model.setData(rows);
-      this.__count.setValue(`${rows.length} SSH bağlantısı gösteriliyor · <b>${open}</b> açık` +
+      this.__count.setValue(`${rows.length} uzaktan yönetim bağlantısı gösteriliyor · <b>${open}</b> açık` +
         (store.hasFailed() ? " · <span style=\"color:#e74c3c\">sunucuya ulaşılamadı</span>" : ""));
     },
 

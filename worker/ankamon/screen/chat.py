@@ -169,7 +169,7 @@ class Hub:
             if rc == EXIT_NO_GUI or "NO_GUI" in err:
                 self.set_status("offline", "Cihazda sohbet penceresi açılamıyor (python3-gi yok).")
             elif rc == 5:
-                self.set_status("offline", "SSH girişi reddedildi.")
+                self.set_status("offline", "Uzaktan yönetim bağlantısında giriş reddedildi.")
             else:
                 self.set_status("offline", "Cihaza ulaşılamıyor; yeniden deneniyor…")
             await asyncio.sleep(RETRY_SECONDS)

@@ -130,10 +130,10 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
     RESULT_TAB_PREF: "anomalies.denetle.results",
     /** Kaynak sütunu metinleri (sonucun nereden elde edildiği). */
     SOURCE: {
-      ssh: "Uzak bağlantı (SSH ile cihazdan okundu)",
-      quick: "Uzak bağlantı (SSH, anlık yoklama)",
+      ssh: "Uzak bağlantı (cihazdan okundu)",
+      quick: "Uzak bağlantı (anlık yoklama)",
       metric: "Uzak bağlantı (Ankamon'un topladığı sensör ölçümleri)",
-      facts: "Uzak bağlantı (SSH ile toplanan donanım bilgisi)",
+      facts: "Uzak bağlantı (cihazdan toplanan donanım bilgisi)",
       log: "Cihazın gönderdiği loglar"
     }
   },
@@ -769,7 +769,7 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
       // 3) Süren sürekli izleme bulguları.
       (this.__active || []).forEach(a => {
         // Kural verisinin kaynağı (AnomaliesApi KINDS source): Log / Ölçüm / SSH verisi (daha önce SSH ile toplanan donanım bilgisi).
-        const source = { "Log": SRC.log, "Ölçüm": SRC.metric, "SSH verisi": SRC.facts }[a.source] || a.source || "";
+        const source = { "Log": SRC.log, "Ölçüm": SRC.metric, "Cihaz verisi": SRC.facts, "SSH verisi": SRC.facts }[a.source] || a.source || "";
         add(`watch:${a.id}`, 1, { device: a.device, check: a.kindLabel || a.kind, result: "Sürüyor",
           detail: a.text || "", advice: a.kindDesc || "", source, at: F.dateTime(a.started_at * 1000) },
         S.html("Sürüyor", red), esc(a.text || ""), a.started_at);

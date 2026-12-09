@@ -58,7 +58,7 @@ EXPLAIN = {
                             "Tekrarlıyorsa prizi ve kullanıcıları kontrol edin."),
     "power_outage_area": ("Aynı bina/kattaki birden çok cihaz aynı anda güçsüz kaldı.",
                           "O bölgenin elektrik hattını ve sigortasını kontrol edin."),
-    "ssh_bruteforce": ("Aynı kaynaktan art arda en az 10 başarısız SSH girişi yapıldı.",
+    "ssh_bruteforce": ("Aynı kaynaktan art arda en az 10 başarısız uzak giriş (yönetim servisine) yapıldı.",
                        "Kaynak adresi tanımıyorsanız ağdan ayırın; Ankamon'un kendisiyse cihaz parolasını Ayarlar'la eşitleyin."),
     "dhcp_issue": ("Cihaz bir ağ arabiriminde DHCP ile adres alamadı.",
                    "DHCP sunucusunu, kabloyu ya da Wi-Fi bağlantısını kontrol edin."),

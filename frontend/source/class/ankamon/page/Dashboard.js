@@ -755,7 +755,7 @@ qx.Class.define("ankamon.page.Dashboard", {
             (bt.total ? ` (%${Math.round(bt.online * 100 / bt.total)})` : "") + `, kapalı: ${n(off)}<br><br>` +
             "Bir cihaz şu durumda çevrimiçi sayılır:<br>" +
             "├ son 2 dakikada log geldiyse, ya da<br>" +
-            "└ SSH / sensör portu yoklamasına yanıt veriyorsa (yaklaşık 10 sn'de bir).<br>" +
+            "└ yönetim servisi / sensör portu yoklamasına yanıt veriyorsa (yaklaşık 10 sn'de bir).<br>" +
             "Kapalıya dönmesi için üst üste 2 yoklamanın başarısız olması gerekir (anlık kopmalar sayılmaz).<br>" +
             "Kapalı cihazlar Cihazlar sayfasından \"Uyandır\" (WoL) ile açılabilir.";
           break;

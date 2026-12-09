@@ -94,7 +94,7 @@ qx.Class.define("ankamon.ui.sessions.Movements", {
   },
 
   statics: {
-    KINDS: { oturum: "Oturum", yetki: "Yetki", usb: "USB", ag: "Ağ", uygulama: "Uygulama", ssh: "SSH", guc: "Güç", hesap: "Hesap",
+    KINDS: { oturum: "Oturum", yetki: "Yetki", usb: "USB", ag: "Ağ", uygulama: "Uygulama", ssh: "Uzak giriş", guc: "Güç", hesap: "Hesap",
       sistem: "Sistem", komut: "Komut", ankamon: "Ankamon", sensor: "Sensör" }
   },
 

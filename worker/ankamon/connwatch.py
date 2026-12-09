@@ -116,7 +116,7 @@ def _owner(pid: int, name: str) -> dict:
                 break
         cur = _ppid(cur)
     if name in ("ssh", "sshpass"):
-        info["service"] = "SSH · " + info["service"] if info["service"] else "SSH"
+        info["service"] = f"Uzaktan yönetim bağlantısı ({info['service']})" if info["service"] else "Uzaktan yönetim bağlantısı"
     elif not info["service"]:
         info["service"] = _NAMES.get(name, name)
     return info

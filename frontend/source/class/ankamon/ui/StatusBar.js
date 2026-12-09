@@ -69,7 +69,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
      */
     PANELS: [
       ["scan", "Ağ taraması", 190, "network"],
-      ["ssh", "SSH bağlantıları", 120, "admin"],
+      ["ssh", "Uzaktan yönetim bağlantıları", 120, "admin"],
       ["cpu", "CPU", 64, null],
       ["ram", "RAM", 190, null],
       ["disk", "Disk", 168, null],
@@ -340,7 +340,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
         this.__panelBox.add(panel);
       });
       if (this.__panels.ssh) {
-        this.__panels.ssh.setToolTipText("Ankamon'un dışarıya açtığı SSH bağlantıları (açık / son 1 dk'da başlayan). Tıklayın: canlı liste");
+        this.__panels.ssh.setToolTipText("Ankamon'un cihazlara açtığı uzaktan yönetim bağlantıları (açık / son 1 dk'da başlayan). Tıklayın: canlı liste");
       }
       if (this.__panels.scan) {
         this.__panels.scan.setText("Ağ taraması …");
@@ -567,7 +567,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
       const conns = store.getConnections();
       const open = conns.filter(c => !c.end).length;
       const recent = conns.filter(c => c.start > now - 60).length;
-      panel.setText(store.hasFailed() ? "SSH —" : `SSH ${open} açık · ${recent}/dk`);
+      panel.setText(store.hasFailed() ? "Bağlantı —" : `Bağlantı ${open} · ${recent}/dk`);
     },
 
     /** Ağ taraması paneli: kısa durum; ipucu tarayıcının tam durumu (bkz. ui.network.Ops.status). */

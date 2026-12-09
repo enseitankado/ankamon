@@ -80,7 +80,7 @@ qx.Class.define("ankamon.ui.ssh.CommandView", {
     const store = ankamon.ui.ssh.ActivityStore.getInstance();
     const esc = qx.bom.String.escape;
     const name = store.nameOf(conn.target);
-    const win = this.__win = ankamon.ui.Dialog.window(`SSH komutu — ${name || conn.target}`, 900, { maximizable: true });
+    const win = this.__win = ankamon.ui.Dialog.window(`Uzaktan yönetim komutu — ${name || conn.target}`, 900, { maximizable: true });
     win.set({ height: 620, resizable: true, contentPadding: 8, layout: new qx.ui.layout.VBox(6) });
     win.add(new qx.ui.basic.Label(
       `<b>${esc(conn.target)}</b>${conn.port ? ":" + esc(conn.port) : ""} · ${esc(W.SOURCES[conn.src] || conn.src)} · ` +
