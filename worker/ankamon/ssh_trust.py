@@ -159,6 +159,14 @@ def _put(name: str, text: str) -> None:
     os.rename(path + ".tmp", path)
 
 
+def approved_sql(alias: str = "b") -> str:
+    """SQL koşulu (devices takma adı verilir): süzgecin bağlanacağı cihaz — onaylı, kimliği sabitlenmiş, kimliği değişmemiş.
+    Arka plan görevleri cihaz seçerken kullanır (kullanıcı isteği 2026-12-09): süzgeç onaysız cihazı zaten reddeder, bu koşul
+    her turda boşa bağlantı denenmesini önler."""
+    return (f"EXISTS (SELECT 1 FROM device_ssh_trust t WHERE t.device_id = {alias}.id AND t.auth <> 'none' "
+            f"AND cardinality(t.host_keys) > 0 AND cardinality(t.pending_host_keys) = 0)")
+
+
 def admin_access(conn, family: str | None) -> tuple[str, str]:
     """Cihaz yönetici hesabı (kullanıcı, parola; parola tanımlı değilse ''). Kullanıcı isteği 2026-12-09: Linux ve Windows
     cihazlar için ayrı hesap — Windows'ta settings.windows_admin_access (varsayılan Administrator), öteki ailelerde (Linux,

@@ -51,7 +51,8 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta, timezone
 
-from ..executor import ansible
+from .. import ssh_trust
+from ..executor import ssh_script_batch
 from ..executor.jobs import _device_access
 
 log = logging.getLogger(__name__)
@@ -111,6 +112,8 @@ def _check_offline(conn) -> None:
         FROM device_sessions s JOIN devices b ON b.id = s.device_id
         WHERE s.end_reason = 'offline' AND s.end_checked_at IS NULL
           AND b.online AND b.ssh_ok AND b.ip IS NOT NULL
+          -- Onaylı Linux cihaz (kullanıcı isteği 2026-12-09): bağlantı SSH güveni süzgecinden geçer; betik bash/journalctl.
+          AND {ssh_trust.approved_sql("b")} AND COALESCE(device_os_family(b.id), 'linux') = 'linux'
           AND s.started_at > now() - interval '{_LOOKBACK_DAYS} days'
         ORDER BY s.started_at LIMIT {_BATCH}
     """).fetchall()
@@ -120,7 +123,7 @@ def _check_offline(conn) -> None:
     if not password:
         return
     hosts = {r["device_id"]: r["ip"] for r in rows}
-    results = ansible.run([{"id": i, "ip": ip} for i, ip in hosts.items()], user, password, body=SCRIPT, timeout=90)
+    results = ssh_script_batch.run([{"id": i, "ip": ip} for i, ip in hosts.items()], user, password, body=SCRIPT, timeout=90)
     for r in rows:
         res = results.get(r["device_id"]) or {}
         if res.get("status") != "ok":

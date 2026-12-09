@@ -35,7 +35,7 @@ final class Settings
 {
     /** Varsayılanlar; tabloda olmayan anahtarlar için kullanılır. */
     public const DEFAULTS = [
-        // SSH: Ansible (uzaktan işlemler, toplu komut) ve web terminal bu hesabı kullanır.
+        // SSH: uzaktan işlemler, toplu komut, arka plan görevleri ve web terminal bu hesabı kullanır.
         'ssh_access' => ['user' => 'root', 'password' => ''],
         // Windows cihaz yönetici hesabı (kullanıcı isteği 2026-12-09): ssh_access Linux (ve macOS) cihazlarınki. Ankamon parolayla
         // bağlandığı Windows cihazda bunu kullanır (worker ssh_trust.sync cihaz başına yazar). Katılım komutuyla anahtar almış
