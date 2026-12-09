@@ -253,6 +253,17 @@ class NotifyTest(unittest.TestCase):
         _, last = notify.compose(rows, cfg, now, 3, None, "", "k")
         self.assertIn("son bildirimi", last)
 
+    def test_compose_same_name_shows_ip(self):
+        # Aynı imajdan kurulmuş bilgisayarlar aynı adı taşır: bildirimde IP ile ayrılır; tekil adda IP yazılmaz.
+        cfg = fh.parse_work_hours(SPLIT)
+        rows = [{"name": "LAB-PC", "ip": "192.0.2.11", "started_at": at(9, 17, 30)},
+                {"name": "LAB-PC", "ip": "192.0.2.12", "started_at": at(9, 17, 30)},
+                {"name": "Kütüphane PC", "ip": "192.0.2.13", "started_at": at(9, 17, 30)}]
+        _, body = notify.compose(rows, cfg, at(9, 18), 1, None, "", "k")
+        self.assertIn("• LAB-PC (192.0.2.11, ", body)
+        self.assertIn("• LAB-PC (192.0.2.12, ", body)
+        self.assertNotIn("192.0.2.13", body)
+
     def test_compose_truncates(self):
         cfg = fh.parse_work_hours(SPLIT)
         rows = [{"name": f"Çok uzun adlı bir cihaz {i:03d}", "started_at": at(9, 17, 30)} for i in range(300)]

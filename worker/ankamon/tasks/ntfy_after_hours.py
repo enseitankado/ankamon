@@ -64,7 +64,8 @@ _BODY_LIMIT = 3600
 _OPEN = """
 SELECT a.id, a.host, a.device_id, a.started_at,
        COALESCE(NULLIF(n.label, ''), NULLIF(b.label, ''), NULLIF(k.label, ''), NULLIF(n.hostname, ''), NULLIF(b.hostname, ''),
-                NULLIF(a.device_name, ''), a.host) AS name
+                NULLIF(a.device_name, ''), a.host) AS name,
+       COALESCE(host(n.ip), a.detail->>'ip') AS ip
 FROM anomalies a
 LEFT JOIN devices b ON b.id = a.device_id
 LEFT JOIN net_devices n ON n.mac::text = a.host
@@ -114,9 +115,12 @@ def compose(rows: list[dict], hours: dict, now: datetime.datetime, nth: int, las
             f"Kural: {rule_name}"]
     budget = _BODY_LIMIT - len("\n".join(head + [""] + tail).encode())
     lines, used = [], 0
+    # Aynı adı taşıyan ayrı cihazlar (ör. aynı imajdan kurulmuş bilgisayarlar) IP adresiyle ayrılır.
+    names = [r["name"] for r in rows]
     for i, r in enumerate(rows):
         new = last_sent is not None and r["started_at"] > last_sent
-        line = f"• {r['name']} ({_since_text(r['started_at'], now)}{', yeni' if new else ''})"
+        ip = f"{r['ip']}, " if names.count(r["name"]) > 1 and r.get("ip") else ""
+        line = f"• {r['name']} ({ip}{_since_text(r['started_at'], now)}{', yeni' if new else ''})"
         # Son satır değilse ardından gelebilecek "… ve N cihaz daha" satırına da yer kalmalı.
         reserve = 0 if i == count - 1 else len(f"… ve {count - i - 1} cihaz daha".encode()) + 1
         if used + len(line.encode()) + 1 + reserve > budget:
