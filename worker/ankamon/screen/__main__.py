@@ -180,6 +180,7 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
     feed: shared_feed.ScreenFeed | None = None
     writer: asyncio.StreamWriter | None = None
     gate: vncauth.NoneGate | None = None       # Windows müdahalesi: tarayıcıyla el sıkışma (bkz. _open_private)
+    cfilter: vncauth.ClientFilter | None = None   # ve tarayıcı → cihaz iletilerinin süzgeci (UltraVNC ilk kare tuzağı)
     family = "linux"
     ext_script: str | None = None
     vnc_passwords: tuple[str, str] | None = None
@@ -338,6 +339,7 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
                 self.proc.kill()
                 return
             self.gate = vncauth.NoneGate()
+            self.cfilter = vncauth.ClientFilter()
             await self.write_message(self.gate.greeting(), binary=True)
         asyncio.ensure_future(self._pump(device["name"]))
 
@@ -413,7 +415,7 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             return
         proc = self.proc
         if proc and proc.returncode is None and proc.stdin and not proc.stdin.is_closing():
-            proc.stdin.write(data)
+            proc.stdin.write(self.cfilter.feed(data) if self.cfilter else data)
 
     def _leave(self):
         feed, self.feed = self.feed, None

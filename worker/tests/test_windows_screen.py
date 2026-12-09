@@ -162,6 +162,44 @@ class NoneGateTest(unittest.TestCase):
             vncauth.NoneGate().feed(b"RFB 003.008\n\x02")
 
 
+def _set_encodings(*encs):
+    return b"\x02\x00" + len(encs).to_bytes(2, "big") + b"".join(e.to_bytes(4, "big", signed=True) for e in encs)
+
+
+class ClientFilterTest(unittest.TestCase):
+    PIXFMT = b"\x00\0\0\0" + bytes(16)
+    FUR = b"\x03\x00" + bytes(8)
+    KEY = b"\x04\x01\0\0\0\0\xff\x0d"
+    POINTER = b"\x05\x01\x00\x10\x00\x20"
+
+    def test_strips_size_encodings_byte_by_byte(self):
+        stream = (b"\x01" + self.PIXFMT + _set_encodings(1, 7, -223, 16, -308, 0, -224)
+                  + self.FUR + self.KEY + self.POINTER)
+        f = vncauth.ClientFilter()
+        out = b"".join(f.feed(bytes([b])) for b in stream)
+        self.assertEqual(out, b"\x01" + self.PIXFMT + _set_encodings(1, 7, -223, 16, 0, -224)
+                         + self.FUR + self.KEY + self.POINTER)
+        self.assertFalse(f.passthrough)
+
+    def test_complete_messages_pass_without_waiting(self):
+        f = vncauth.ClientFilter()
+        self.assertEqual(f.feed(b"\x01" + self.KEY + self.POINTER[:3]), b"\x01" + self.KEY)
+        self.assertEqual(f.feed(self.POINTER[3:]), self.POINTER)
+
+    def test_extended_clipboard_and_fence(self):
+        cut = b"\x06\0\0\0" + (-5).to_bytes(4, "big", signed=True) + b"abcde"
+        fence = b"\xf8\0\0\0" + bytes(4) + b"\x02xy"
+        f = vncauth.ClientFilter()
+        self.assertEqual(f.feed(b"\x01" + cut + fence + _set_encodings(-308)), b"\x01" + cut + fence + _set_encodings())
+
+    def test_unknown_type_falls_back_to_passthrough(self):
+        f = vncauth.ClientFilter()
+        later = _set_encodings(-223)
+        self.assertEqual(f.feed(b"\x01\x63whatever" + later), b"\x01\x63whatever" + later)
+        self.assertTrue(f.passthrough)
+        self.assertEqual(f.feed(later), later)
+
+
 class ExtScriptTest(unittest.TestCase):
     def test_lookup_skips_disabled(self):
         with tempfile.TemporaryDirectory() as d:

@@ -103,12 +103,14 @@ class ScreenFeed:
                 *ssh_argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL, env=env)
             self._tunnels.add(proc)
+            cfilter = None
             if vnc_password is not None:
                 try:
                     await vncauth.upstream_login(proc.stdout, proc.stdin, vnc_password)
                     rest = await vncauth.serve_none(reader, writer)
+                    cfilter = vncauth.ClientFilter()
                     if rest:
-                        proc.stdin.write(rest)
+                        proc.stdin.write(cfilter.feed(rest))
                 except (vncauth.VncAuthError, ConnectionError, OSError) as e:
                     self.login_error = e if isinstance(e, vncauth.VncAuthError) else vncauth.VncAuthError(4005, "vnc-closed")
                     log.info("%s: cihazdaki VNC sunucusuna oturum açılamadı: %s", self.name, self.login_error.reason)
@@ -125,7 +127,7 @@ class ScreenFeed:
 
             async def up():
                 while data := await reader.read(65536):
-                    proc.stdin.write(data)
+                    proc.stdin.write(cfilter.feed(data) if cfilter else data)
                     await proc.stdin.drain()
 
             try:

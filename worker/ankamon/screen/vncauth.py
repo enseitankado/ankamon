@@ -197,3 +197,74 @@ async def serve_none(reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
     except TimeoutError:
         raise VncAuthError(4005, "client-timeout") from None
     return rest
+
+
+# İstemci ExtendedDesktopSize (-308) bildirirse UltraVNC bağlantının ilk tam güncellemesinde görüntü yerine yalnız boyut
+# bildirimi gönderir, kareyi atar ve istemcinin yeniden tam güncelleme istemesini bekler (UltraVNC görüntüleyicisi öyle
+# yapar). noVNC ve x11vnc -reflect ardından yalnız artımlı güncelleme ister: ekran siyah kalır (gerçek Windows 10
+# sınaması, 2026-12-09). Süzülünce ilk kare gelir; DesktopSize (-223) kalır, oturum sırasında çözünürlük değişirse
+# (ör. projeksiyon takıldı) boyut bildirimi ondan gelir ve UltraVNC ardından tam kareyi kendisi yeniden gönderir.
+UPSTREAM_DROP_ENCODINGS = frozenset({-308})
+
+
+def _client_msg_len(buf: bytes, i: int) -> int | None:
+    """buf[i:]'deki istemci iletisinin bayt uzunluğu (gövde henüz gelmemiş olabilir); uzunluğu belirleyen başlık
+    eksikse None, tanınmayan türde -1 (RFC 6143 §7.5 ve rfbproto genişletmeleri)."""
+    avail = len(buf) - i
+    t = buf[i]
+    fixed = {0: 20, 3: 10, 4: 8, 5: 6, 150: 10, 250: 4}.get(t)
+    if fixed is not None:
+        return fixed if avail >= fixed else None
+    if t == 2:                                   # SetEncodings: sayı × 4 bayt
+        return 4 + 4 * int.from_bytes(buf[i + 2:i + 4], "big") if avail >= 4 else None
+    if t == 6:                                   # ClientCutText; eksi uzunluk = genişletilmiş pano
+        return 8 + abs(int.from_bytes(buf[i + 4:i + 8], "big", signed=True)) if avail >= 8 else None
+    if t == 248:                                 # ClientFence
+        return 9 + buf[i + 8] if avail >= 9 else None
+    if t == 251:                                 # SetDesktopSize: ekran sayısı × 16 bayt
+        return 8 + 16 * buf[i + 6] if avail >= 8 else None
+    if t == 255:                                 # QEMU: yalnız genişletilmiş tuş olayı (alt tür 0) bilinir
+        if avail < 2:
+            return None
+        return 12 if buf[i + 1] == 0 else -1
+    return -1
+
+
+class ClientFilter:
+    """İstemci → cihaz baytlarında (ilk bayt ClientInit) SetEncodings'ten UPSTREAM_DROP_ENCODINGS'i çıkarır; tam
+    iletiler beklemeden geçer, yarım ileti sonraki parçayı bekler. Tanımadığı ileti türünde süzmeyi bırakır ve kalanı
+    olduğu gibi geçirir (akış hiç bozulmaz)."""
+
+    def __init__(self, drop: frozenset[int] = UPSTREAM_DROP_ENCODINGS):
+        self._drop = drop
+        self._buf = b""
+        self._init = True
+        self.passthrough = False
+
+    def feed(self, data: bytes) -> bytes:
+        if self.passthrough:
+            return data
+        buf = self._buf + data
+        out = bytearray()
+        i = 0
+        if self._init and buf:
+            out += buf[:1]
+            i, self._init = 1, False
+        while i < len(buf):
+            n = _client_msg_len(buf, i)
+            if n is None or (n > 0 and i + n > len(buf)):   # başlık ya da gövde henüz tamamlanmadı
+                break
+            if n < 0:
+                self.passthrough = True
+                out += buf[i:]
+                i = len(buf)
+                break
+            msg = buf[i:i + n]
+            i += n
+            if msg[0] == 2:
+                encs = [msg[k:k + 4] for k in range(4, n, 4)]
+                keep = [e for e in encs if int.from_bytes(e, "big", signed=True) not in self._drop]
+                msg = msg[:2] + len(keep).to_bytes(2, "big") + b"".join(keep)
+            out += msg
+        self._buf = buf[i:]
+        return bytes(out)
