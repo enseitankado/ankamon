@@ -88,7 +88,7 @@ FROM bluenviron/mediamtx:1.21.2 AS mediamtx
 # ---------------------------------------------------------------- 1d) LLMNR yanıtlayıcısı (llmnrd v0.7, GPL-2.0, ayrı program):
 # kaynak sürümün commit'iyle indirilir, özeti doğrulanır. İndirilemezse imaj onsuz derlenir (Windows bilgisayarlar adı yalnız
 # mDNS/NetBIOS ile bulur — bkz. docker/rootfs/services/llmnr-yanitlayici.sh).
-FROM alpine:3.23 AS llmnr
+FROM alpine:3.25 AS llmnr
 COPY docker/rootfs/certs/meb-ca.crt /tmp/meb-ca.crt
 RUN cat /tmp/meb-ca.crt >> /etc/ssl/certs/ca-certificates.crt \
  && sed -i 's|https://|http://|' /etc/apk/repositories \
@@ -106,7 +106,7 @@ RUN C=4ac22863fcb053fa416ec9c65eb40a03a316ef14; SUM=ea8c7aee5a8498b1d749c4fc3bef
 # (katılım betiği Windows Update'e düşer). Paket OpenSSH/BSD lisanslı, yeniden dağıtımı serbesttir.
 # Build'ler arasında güncel kalması için varsayılan olarak etkin aylık zamanlanmış görev (göç 080, worker
 # executor/openssh_win.py) GitHub'daki daha yeni sürümü /data/openssh-win'e indirir; nginx ve EnrollApi önce onu kullanır.
-FROM alpine:3.23 AS opensshwin
+FROM alpine:3.25 AS opensshwin
 COPY docker/rootfs/certs/meb-ca.crt /tmp/meb-ca.crt
 RUN cat /tmp/meb-ca.crt >> /etc/ssl/certs/ca-certificates.crt \
  && sed -i 's|https://|http://|' /etc/apk/repositories \
