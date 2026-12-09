@@ -73,7 +73,8 @@ final class SoftwareApi
             'https://github.com/exceljs/exceljs'],
         ['Log ve sensör', 'rsyslog', 'Merkezi log sunucusu: cihazların sistem loglarını 514/tcp+udp\'den alıp veritabanına yazar.',
             'rsyslog', 'rsyslog', 'https://www.rsyslog.com'],
-        ['Log ve sensör', 'Telegraf', 'Cihazlardaki node_exporter\'dan sensör verisini (işlemci, bellek, sıcaklık, disk, ağ) toplar.',
+        ['Log ve sensör', 'Telegraf', 'Cihazlardaki node_exporter\'dan sensör verisini (işlemci, bellek, sıcaklık, disk, ağ) toplar '
+            . 've veritabanına yazar (Prometheus sunucusunun yerine).',
             'telegraf', 'telegraf', 'https://www.influxdata.com/time-series-platform/telegraf/'],
         ['Log ve sensör', 'Grafana', 'Bakım ▸ Sensörler grafikleri (çevrim içi cihazlar ve cihaz ayrıntısı panoları).',
             'grafana', 'grafana', 'https://grafana.com'],
@@ -115,14 +116,27 @@ final class SoftwareApi
     ];
 
     /**
-     * Çekirdeğin Ankamon'da önbellekleyip cihazlara dağıttığı harici araçlar (eklentilerin software.json'uyla aynı biçim,
-     * bkz. extensionSoftware); sürüm, aracı güncelleyen görevin yazdığı dosyadan.
+     * Çekirdeğin cihazlarda kullandığı harici araçlar (eklentilerin software.json'uyla aynı biçim, bkz. extensionSoftware):
+     * Ankamon'da önbellekleyip dağıttıkları (where cache; sürüm, aracı güncelleyen görevin yazdığı dosyadan) ve cihaza
+     * kurdurdukları (where device; sürüm cihaza göre, «◇ Cihazda»).
      */
     private const CORE_TOOLS = [
         ['category' => 'Uzaktan erişim', 'name' => 'Win32-OpenSSH (Windows)', 'where' => 'cache',
             'role' => 'Windows istemci katılımı: cihaza SSH sunucusu olarak kurulur. Ankamon\'da önbelleklenir, aylık zamanlanmış görevle güncellenir.',
             'version_file' => ['/data/openssh-win/openssh-win.json', '/opt/ankamon/openssh/openssh-win.json'],
             'url' => 'https://github.com/PowerShell/Win32-OpenSSH'],
+        // Sensör verisinin cihaz tarafı (kullanıcı isteği 2026-12-09: Prometheus sunucusu kullanılmaz, Telegraf bu exporter'ı
+        // okuyup TimescaleDB'ye yazar). Kuran: actions/node-exporter (--no-install-recommends) ya da TiHA'nın metrik izleme adımı.
+        ['category' => 'Log ve sensör', 'name' => 'prometheus-node-exporter (Linux cihaz)', 'where' => 'device',
+            'role' => 'Cihazın sensör verisini (işlemci, bellek, disk, ağ, sıcaklık, fan) sensör portundan (varsayılan 9100) sunar; '
+                . 'Telegraf buradan dakikada bir okur. Ayrı bir Prometheus sunucusu kullanılmaz. Cihaza Komut çalıştır ▸ Hazır '
+                . 'komutlar ▸ «Metrik izlemeyi kur» ya da TiHA\'nın metrik izleme adımı kurar. Disk sıcaklığı yalnız cihazda '
+                . 'prometheus-node-exporter-collectors paketi de kuruluysa okunur.',
+            'url' => 'https://github.com/prometheus/node_exporter'],
+        ['category' => 'Log ve sensör', 'name' => 'lm-sensors (Linux cihaz)', 'where' => 'device',
+            'role' => 'Cihazın sıcaklık, fan ve gerilim yongalarını tanır (sensors-detect); node_exporter bu sensörleri sunar. '
+                . '«Metrik izlemeyi kur» hazır komutuyla birlikte kurulur.',
+            'url' => 'https://github.com/lm-sensors/lm-sensors'],
     ];
 
     public function index(Request $request): array
