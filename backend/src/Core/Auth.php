@@ -142,6 +142,10 @@ final class Auth
             'password' => "Parolanız bir yönetici{$who} tarafından değiştirildi; bu oturum kapatıldı. Yeni parolanızla yeniden giriş yapın.",
             'disabled' => "Hesabınız bir yönetici{$who} tarafından devre dışı bırakıldı; bu oturum kapatıldı.",
             'deleted' => "Hesabınız bir yönetici{$who} tarafından silindi; bu oturum kapatıldı.",
+            // Kontrollü kapatma (Sistem ▸ Kapat, kullanıcı isteği 2026-12-09): geri sayım bitince kapatma yürütücüsü
+            // (worker/ankamon/shutdown) kapatanınki dışındaki bütün oturumları bu nedenle kapatır.
+            'shutdown' => "Ankamon bir yönetici{$who} tarafından kapatıldığı için bu oturum kapatıldı. Ankamon yeniden açıldığında "
+                . 'giriş yapabilirsiniz.',
             // Kilit ekranında art arda hatalı parola (SessionLock::unlock, kullanıcı isteği 2026-11-27).
             'lock_failed' => 'Kilit ekranında ' . SessionLock::MAX_UNLOCK_FAILURES
                 . ' kez hatalı parola girildi; güvenlik için oturum kapatıldı. Yeniden giriş yapın.',

@@ -596,6 +596,9 @@ check_ports
 # netif-ops servisi isteği <DATA_DIR>/hostctl/request dosyasına yazar; bu systemd path birimi tetiklenir, yardımcı adı KATI
 # doğrular (RFC 1123 etiketi, küçük harf, ≤63), uygular, sonucu result'a yazar. Yardımcı açılışta da çalışır ve host'un
 # güncel adını current'a yazar (Ankamon adı buradan okur; dosya yoksa ad arayüzde değiştirilemez).
+# Kontrollü kapatma (Sistem ▸ Kapat, kullanıcı isteği 2026-12-09): Ankamon servislerini ve veritabanını temiz kapattıktan sonra
+# <DATA_DIR>/hostctl/power'a "poweroff <boot_id>" yazar; yardımcı YALNIZ kimlik bu açılışınkiyle eşleşirse bilgisayarı kapatır
+# (kapanırken diske kalmış istek sonraki açılışta yeniden kapatamaz), sonucu power-result'a yazar. Desteklediği işler features'ta.
 # Kaldırmak için: sudo systemctl disable --now ankamon-hostctl.path ankamon-hostctl.service
 configure_hostctl() {
     local data_dir dir helper=/usr/local/sbin/ankamon-hostctl
@@ -606,7 +609,7 @@ configure_hostctl() {
     dir="$data_dir/hostctl"
     local want_helper
     want_helper='#!/bin/sh
-# ankamon (install.sh): Ayarlar ▸ Ağ ▸ Bilgisayar adı isteğini uygular. $1 = <DATA_DIR>/hostctl.
+# ankamon (install.sh): Ayarlar ▸ Ağ ▸ Bilgisayar adı ve Sistem ▸ Kapat güç kapatma isteğini uygular. $1 = <DATA_DIR>/hostctl.
 set -u
 # Türkçe yerel ayarda (LC_CTYPE=tr_TR) grep [a-z] "i"yi kapsamaz: "istiklal" gibi adlar geçersiz sayılıyordu.
 export LC_ALL=C
@@ -630,17 +633,31 @@ if [ -f "$D/request" ]; then
     fi
     printf "%s\n" "$res" > "$D/result.tmp" && mv "$D/result.tmp" "$D/result"
 fi
-hostname > "$D/current.tmp" && chmod 644 "$D/current.tmp" && mv "$D/current.tmp" "$D/current"'
+hostname > "$D/current.tmp" && chmod 644 "$D/current.tmp" && mv "$D/current.tmp" "$D/current"
+printf "hostname poweroff\n" > "$D/features.tmp" && chmod 644 "$D/features.tmp" && mv "$D/features.tmp" "$D/features"
+if [ -f "$D/power" ]; then
+    act=""; bid=""
+    read -r act bid rest < "$D/power" || true
+    rm -f "$D/power"
+    if [ "$act" = poweroff ] && [ -n "$bid" ] && [ "$bid" = "$(cat /proc/sys/kernel/random/boot_id)" ]; then
+        printf "ok\n" > "$D/power-result.tmp" && mv "$D/power-result.tmp" "$D/power-result"
+        sync
+        systemctl --no-block poweroff
+    else
+        printf "hata: geçersiz ya da eski güç isteği\n" > "$D/power-result.tmp" && mv "$D/power-result.tmp" "$D/power-result"
+    fi
+fi'
     local want_path="[Unit]
-Description=ankamon: bilgisayar adı değiştirme isteği (Ayarlar ▸ Ağ)
+Description=ankamon: bilgisayar adı değiştirme ve güç kapatma isteği (Ayarlar ▸ Ağ, Sistem ▸ Kapat)
 
 [Path]
 PathExists=$dir/request
+PathExists=$dir/power
 
 [Install]
 WantedBy=paths.target"
     local want_svc="[Unit]
-Description=ankamon: bilgisayar adı yardımcısı (hostname, /etc/hosts, Avahi)
+Description=ankamon: bilgisayar adı ve güç yardımcısı (hostname, /etc/hosts, Avahi, kontrollü kapatma)
 
 [Service]
 Type=oneshot

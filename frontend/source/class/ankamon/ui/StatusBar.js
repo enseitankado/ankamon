@@ -908,6 +908,8 @@ qx.Class.define("ankamon.ui.StatusBar", {
       }
       this.__takeServerTime(s);
       this.__takeGroupsRevision(s.asset_groups_rev);
+      // Kontrollü kapatma (Sistem ▸ Kapat): öteki oturumlarda geri sayımlı uyarı, başlatanda ilerleme penceresi.
+      ankamon.ui.system.ShutdownNotice.take(s.shutdown || null);
       const F = ankamon.util.Format;
       const now = Date.now();
       const THRESHOLD = ankamon.ui.StatusBar.WARN_PERCENT;

@@ -65,7 +65,7 @@ final class DataStores
         'telegraf' => ['Sensör toplayıcı ayarı', 'Telegraf hedef listesi'],
         'netif' => ['Ağ arabirimleri', 'Ağ arabirimi ayarları'],
         // Ayarlar ▸ Ağ ▸ Bilgisayar adı (kullanıcı isteği 2026-11-26): host yardımcısıyla (install.sh ankamon-hostctl) konuşma dizini.
-        'hostctl' => ['Bilgisayar adı', 'Sunucunun güncel adı ve ad değiştirme isteği (host yardımcısı ankamon-hostctl)'],
+        'hostctl' => ['Bilgisayar adı', 'Sunucunun güncel adı, ad değiştirme ve güç kapatma isteği (host yardımcısı ankamon-hostctl)'],
         'grafana' => ['Grafana dosyaları', 'Grafana eklenti/oturum dosyaları (panolar grafana veritabanında)'],
         'postgres' => ['Veritabanı dosyaları', 'PostgreSQL veri dizini'],
         'backups' => ['Yedekler', 'Yedek dosyaları'],

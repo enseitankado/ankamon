@@ -61,6 +61,8 @@ final class ServicesApi
         'netscan' => ['Ağ envanteri tarayıcısı: bağlı ağlardaki cihazlar (ARP) ve servisleri (nmap), yüke göre zamanlanır', true, null],
         'backup' => ['Rutin veritabanı yedekleri (pg_dump → /data/backups)', true, null],
         'storage-ops' => ['Disk kullanımı penceresinin root gerektiren silmeleri', true, null],
+        'shutdown-ops' => ['Kontrollü kapatma yürütücüsü (Sistem ▸ Kapat): oturumları, yedekleri, servisleri ve veritabanını sırayla kapatır',
+            false, 'Sistem ▸ Kapat bu servisle çalışır; kapatma sırasında öteki servisleri o durdurur'],
         'webssh' => ['Web terminal (cihazlara SSH)', true, null],
         'screen' => ['Cihaz ekranı izleme köprüsü (VNC)', true, null],
         'filemanager' => ['Cihaz dosya yöneticisi (web)', true, null],

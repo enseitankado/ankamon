@@ -115,6 +115,7 @@ qx.Class.define("ankamon.ui.Login", {
     this.__timer.addListener("interval", this.__loadStatus, this);
     this.addListener("appear", () => {
       this.__loadStatus();
+      this.__checkShutdown();
       this.__timer.start();
     });
     this.addListener("disappear", () => this.__timer.stop());
@@ -180,6 +181,23 @@ qx.Class.define("ankamon.ui.Login", {
      */
     setNotice(text) {
       this.__notice.setValue(`<b>⚠ Oturumunuz kapatıldı</b><br>${qx.bom.String.escape(String(text || ""))}`);
+      this.__notice.show();
+    },
+
+    /**
+     * Kontrollü kapatma sürüyorsa (Sistem ▸ Kapat) giriş ekranı baştan söyler — giriş zaten reddedilir (503). Durum nginx'ten
+     * oturumsuz okunur (/shutdown-status): PHP durmuş olsa da çalışır. Oturumu kapatılmışsa (setNotice) o ileti yeter.
+     */
+    async __checkShutdown() {
+      const r = await ankamon.ui.system.ShutdownProgress.fetchStatus();
+      const d = r.ok ? r.data : null;
+      if (!d || !ankamon.ui.system.ShutdownProgress.ACTIVE.includes(d.phase) || this.__notice.isVisible()) {
+        return;
+      }
+      const text = ["poweroff", "done"].includes(d.phase)
+        ? "Ankamon kapatıldı. Yeniden açıldığında giriş yapabilirsiniz."
+        : "Ankamon şu an bakım için kapatılıyor; giriş yapılamaz. Yeniden açıldığında giriş yapabilirsiniz.";
+      this.__notice.setValue(`<b>⚠ Ankamon kapatılıyor</b><br>${text}`);
       this.__notice.show();
     },
 

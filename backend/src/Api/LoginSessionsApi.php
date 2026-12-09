@@ -174,6 +174,30 @@ final class LoginSessionsApi
     }
 
     /**
+     * Şu an bağlı oturumlar, kullanıcı+IP başına tek satır (Sistem ▸ Kapat: kimlere geri sayımlı uyarı gidecek — kullanıcı isteği
+     * 2026-12-09). active() ile aynı tanım (PRESENT) ve bilgisayar eşlemesi (COMPUTER_JOIN); mine = gruptaki bir oturum çağıranın
+     * kendi oturumu (sessions satırı kimliği). Kapatma yürütücüsü de aynı tanımla sayar (worker/ankamon/shutdown/dbsteps.py).
+     * @return list<array<string,mixed>>
+     */
+    public static function connected(string $mySessionId): array
+    {
+        return Db::all(
+            "SELECT ls.username, max(u.full_name) AS full_name, ls.ip, count(*) AS sessions,
+                    bool_or(s.id = ?) AS mine,
+                    bool_or(ls.focused AND ls.focus_at > now() - make_interval(secs => ?)) AS active,
+                    (extract(epoch FROM max(ls.last_seen_at)) * 1000)::bigint AS last_seen_ts,
+                    CASE WHEN ls.ip IN ('127.0.0.1', '::1') THEN 'Ankamon sunucusu' ELSE max(pa.alias) END AS computer
+             FROM sessions s
+             JOIN login_sessions ls ON ls.session_hash = s.id
+             LEFT JOIN users u ON u.id = ls.user_id" . self::COMPUTER_JOIN . "
+             WHERE " . sprintf(self::PRESENT, self::PRESENCE_MINUTES) . "
+             GROUP BY ls.username, ls.ip
+             ORDER BY mine DESC, active DESC, max(ls.last_seen_at) DESC",
+            [$mySessionId, self::FOCUS_STALE_SECONDS]
+        );
+    }
+
+    /**
      * Alt çubuk: şu an BAĞLI (belirteci geçerli VE son isteği PRESENCE_MINUTES'tan taze — çıkış yapmadan
      * kapatılan tarayıcılar sayılmaz, göç 021) kullanıcı sayısı (her oturum sahibi görür) + 'logins' yetkisi
      * olana liste. Liste kullanıcı+IP başına TEK satır (aynı tarayıcıdan çıkış yapmadan tekrar tekrar girilince

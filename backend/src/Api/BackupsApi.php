@@ -114,7 +114,9 @@ final class BackupsApi
         }
         $pending = Settings::get('backup_run');
         $kinds = array_values(array_unique(array_merge(is_array($pending) ? ($pending['kinds'] ?? []) : [], [$kind])));
-        Settings::set('backup_run', ['kinds' => $kinds]);
+        // Bekleyen isteğin kimliği (Sistem ▸ Kapat'ın yedek isteği — bkz. backup.sh DONE_REQUEST) korunur.
+        $request = is_array($pending) && isset($pending['request']) ? ['request' => $pending['request']] : [];
+        Settings::set('backup_run', ['kinds' => $kinds] + $request);
         Audit::log($user, $request, 'backups.run', $kind);
         return ['ok' => true, 'queued' => $kinds];
     }

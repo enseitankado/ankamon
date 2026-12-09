@@ -43,6 +43,10 @@ mkdir -p /data/screenshots && chown nobody:nginx /data/screenshots && chmod 0750
 mkdir -p /data/ext && chown nobody:nobody /data/ext && chmod 0751 /data/ext
 # Yeniden başlatmada eski hazır bayrağı kalmasın; göçler yeniden denetlensin.
 rm -f /run/ankamon/db-ready
+# Kontrollü kapatmanın (Sistem ▸ Kapat) önceki açılıştan kalan durumu: kalırsa giriş «Ankamon kapatılıyor» diye engellenirdi.
+# Host'a yazılmış ama alınmamış güç isteği de silinir (yardımcı zaten yalnız kendi açılışının isteğini uygular).
+rm -rf /run/ankamon/shutdown /run/ankamon/shutdown-req
+rm -f /data/hostctl/power /data/hostctl/power.tmp
 
 # PGDATA yalnız postgres kullanıcısına açık olmalı (initdb aksi halde reddeder).
 chown postgres:postgres /data/postgres

@@ -46,6 +46,8 @@ qx.Class.define("ankamon.page.System", {
     ext.add(new ankamon.ui.ExtensionsSettings(user), { flex: 1 });
     ext.load = () => null; // _refresh seçili sekmenin load'unu çağırır
     this.__tabs.add(ext);
+    // Kapat (kullanıcı isteği 2026-12-09): Ankamon'u bakım için kontrollü kapatma — en sonda.
+    this.__tabs.add(new ankamon.ui.system.Shutdown(this));
     this._rememberTab(this.__tabs, "system"); // son seçili sekme (bkz. Base._rememberTab)
     this.add(this.__tabs, { flex: 1 });
   },

@@ -205,6 +205,11 @@ return [
     ['PUT',    '/api/backups/policy',    [Api\BackupsApi::class, 'update'],     'admin'],
     ['POST',   '/api/backups/run',       [Api\BackupsApi::class, 'run'],        'admin'],
     ['GET',    '/api/system/overview',   [Api\SystemInfoApi::class, 'overview'], 'admin'],
+    // Sistem ▸ Kapat (kullanıcı isteği 2026-12-09): kontrollü kapatma — önizleme, başlat, vazgeç (bkz. ShutdownApi, Core\Shutdown).
+    ['GET',    '/api/system/shutdown',   [Api\ShutdownApi::class, 'preview'],   'admin'],
+    ['POST',   '/api/system/shutdown',   [Api\ShutdownApi::class, 'start'],     'admin'],
+    ['POST',   '/api/system/shutdown/cancel', [Api\ShutdownApi::class, 'cancel'], 'admin'],
+    ['POST',   '/api/system/shutdown/skip-wait', [Api\ShutdownApi::class, 'skipWait'], 'admin'],
     ['GET',    '/api/system/services',   [Api\ServicesApi::class, 'index'],     'admin'],
     ['POST',   '/api/system/services',   [Api\ServicesApi::class, 'control'],   'admin'],
     ['GET',    '/api/system/jobs',       [Api\SystemInfoApi::class, 'jobs'],     'admin'],

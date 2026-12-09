@@ -46,7 +46,8 @@ final class SystemApi
     // Önceki örnek bundan daha eskiyse oran hesaplanmaz (sayfa yeni açıldı ya da uzun duraklama).
     private const MAX_GAP_SECONDS = 10.0;
 
-    public function stats(): array
+    /** @param array<string,mixed>|null $user */
+    public function stats(?\Ankamon\Core\Request $request = null, ?array $user = null): array
     {
         $now = microtime(true);
         $cpuUsec = self::readCpuUsec();
@@ -75,6 +76,9 @@ final class SystemApi
             // Varlık grubu değişiklik sayacı (göç 083, kullanıcı isteği 2026-12-07): üyelik, grup ya da grup yetkisi değişince
             // ilerler; arayüz değişince grupları ve listeleri hemen tazeler (ui.StatusBar → ui.network.Ops.MEMBERSHIP_CHANGED).
             'asset_groups_rev' => self::assetGroupsRevision(),
+            // Kontrollü kapatma duyurusu (Sistem ▸ Kapat, kullanıcı isteği 2026-12-09): açık her oturum saniyede bir sorduğundan
+            // geri sayım penceresi (ui.system.ShutdownNotice) ~1 sn'de açılır; kapatmayı yapan oturumda mine=true.
+            'shutdown' => \Ankamon\Core\Shutdown::notice($user),
         ];
 
         if ($valid) {

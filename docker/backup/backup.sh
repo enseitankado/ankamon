@@ -51,14 +51,18 @@ read_policy() {
 }
 
 # Tür başına son sonuç: <tür>_AT (epoch), <tür>_OK (1/0), <tür>_MSG; çalışan tür RUNNING.
+# DONE_REQUEST: türlerinin hepsi biten son "Şimdi al" isteğinin kimliği (settings.backup_run.request) — isteyen (Sistem ▸ Kapat'ın
+# kapatma yürütücüsü, worker/ankamon/shutdown) kendi isteğinin bittiğini buradan anlar; sonuç zamanına bakmak, o sırada biten
+# zamanlanmış bir yedeği kendi isteği sanabiliyordu.
 RUNNING=""
+DONE_REQUEST=""
 for k in config full files home; do eval "${k}_AT=0 ${k}_OK=1 ${k}_MSG=''"; done
 
 json_str() { printf '%s' "$1" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()), end="")'; }
 
 write_status() {
     {
-        printf '{"updated":%s,"running":%s' "$(date +%s)" "$(json_str "$RUNNING")"
+        printf '{"updated":%s,"running":%s,"request":%s' "$(date +%s)" "$(json_str "$RUNNING")" "$(json_str "$DONE_REQUEST")"
         for k in config full files home; do
             eval "at=\$${k}_AT ok=\$${k}_OK msg=\$${k}_MSG"
             printf ',"%s":{"at":%s,"ok":%s,"message":%s}' "$k" "$at" "$([ "$ok" = 1 ] && echo true || echo false)" "$(json_str "$msg")"
@@ -208,18 +212,29 @@ write_status
 tick=0
 while true; do
     read_policy
-    # "Şimdi al" istekleri (Sistem ▸ Yedekler): settings.backup_run = {"kinds": [...]} — okunurken silinir.
-    kinds=$(sql "DELETE FROM settings WHERE key = 'backup_run' RETURNING value::text" | python3 -c '
+    # "Şimdi al" istekleri (Sistem ▸ Yedekler, Sistem ▸ Kapat): settings.backup_run = {"kinds": [...], "request": "<kimlik>"?}
+    # — okunurken silinir. Kimlik varsa türlerin hepsi bitince durum dosyasına yazılır (DONE_REQUEST).
+    pending=$(sql "DELETE FROM settings WHERE key = 'backup_run' RETURNING value::text")
+    kinds=$(printf '%s' "$pending" | python3 -c '
 import json, sys
 t = sys.stdin.read().strip()
 kinds = (json.loads(t).get("kinds") or []) if t else []
 print(" ".join(k for k in kinds if k in ("config", "full", "files", "home")))' 2>/dev/null)
+    request=$(printf '%s' "$pending" | python3 -c '
+import json, re, sys
+t = sys.stdin.read().strip()
+r = str((json.loads(t).get("request") or "") if t else "")
+print(r if re.fullmatch(r"[A-Za-z0-9-]{1,64}", r) else "")' 2>/dev/null)
     for k in $kinds; do
         log "elle istenen yedek: $k"
         run "$k"
         case $k in full) last_full_day=$(date +%Y%m%d) ;; files) last_files_day=$(date +%Y%m%d) ;; esac
         write_summary
     done
+    if [ -n "$request" ]; then
+        DONE_REQUEST=$request
+        write_status
+    fi
     if [ $((tick % 6)) -eq 0 ]; then
         now=$(date +%s)
         today=$(date +%Y%m%d)

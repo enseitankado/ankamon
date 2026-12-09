@@ -324,8 +324,9 @@ qx.Class.define("ankamon.ui.Shell", {
       // Ankamon'un kendi bakımı (genel durum, zamanlanmış görevler, eklentiler) — yalnız yönetici.
       // Sistem sayfasının sekmeleri ağaçta da alt seçenek (kullanıcı isteği 2026-11-13); anahtar = sekme etiketi (Base._rememberTab).
       // Servisler, Veritabanı, Yapılandırma (ve Yazılımlar) Altyapı'ya taşındı (kullanıcı isteği 2026-12-03 — aşağıda "infra").
+      // "Kapat" (kullanıcı isteği 2026-12-09): kontrollü kapatma (ui.system.Shutdown).
       { id: "system", label: "Sistem", admin: true, retap: true, create: u => new ankamon.page.System(u),
-        tabs: ["Genel", "Zamanlanmış görevler", "Eklentiler"].map(label => ({ key: label, label })) },
+        tabs: ["Genel", "Zamanlanmış görevler", "Eklentiler", "Kapat"].map(label => ({ key: label, label })) },
       // Kullanıcılar ve Ayarlar "Sistem"in altında (kullanıcı isteği).
       // Disk kullanımı ve veri silme (eski açılır pencere — kullanıcı isteği: Sistem altında sayfa).
       // Sistem'in alt seçenekleri simgesiz (kullanıcı isteği 2026-11-10: noIcon).

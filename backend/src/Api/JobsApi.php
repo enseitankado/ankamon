@@ -38,6 +38,7 @@ use Ankamon\Core\Db;
 use Ankamon\Core\JobTypes;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
+use Ankamon\Core\Shutdown;
 
 /** Görev kuyruğu: API yalnız kuyruğa yazar; cihazlara bağlanan worker'dır. */
 final class JobsApi
@@ -262,6 +263,8 @@ final class JobsApi
 
     public function create(Request $request, array $user): array
     {
+        // Kontrollü kapatma sürerken (Sistem ▸ Kapat) yeni görev yok: yürütücü süren görevleri bekleyip duruyor.
+        Shutdown::guard('yeni görev başlatılamaz.');
         [$type, , $title, $params, $needsDevices] = $this->spec($request, $user);
 
         // board_ids: eski ad (terim geçişi 2026-11-12) — eklentiler ve eski sekmeler.

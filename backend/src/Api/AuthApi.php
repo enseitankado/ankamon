@@ -37,6 +37,7 @@ use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\PasswordRetryBackoff;
 use Ankamon\Core\Request;
+use Ankamon\Core\Shutdown;
 
 final class AuthApi
 {
@@ -56,6 +57,8 @@ final class AuthApi
     {
         $username = strtolower(trim((string) $request->input('username', '')));
         $password = (string) $request->input('password', '');
+        // Kontrollü kapatma sürerken (Sistem ▸ Kapat) yeni oturum açılmaz: açılanlar zaten kapatılıyor.
+        Shutdown::guard('şu an giriş yapılamaz. Ankamon yeniden açıldığında giriş yapabilirsiniz.');
 
         $user = self::checkPassword($request, $username, $password);
 
