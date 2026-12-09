@@ -1119,8 +1119,9 @@ qx.Class.define("ankamon.page.Network", {
         });
         win.addListener("close", () => resolve(answer));
         ankamon.ui.Dialog.buttons(win, [cancel, ok]);
-        win.open();
+        // open()'dan önce: "appear" open() içinde eşzamanlı tetiklenir (bkz. ui.profile.ProfileWindow.open).
         win.addListenerOnce("appear", () => field.focus());
+        win.open();
       });
     },
 

@@ -102,11 +102,13 @@ qx.Class.define("ankamon.ui.profile.ProfileWindow", {
       const close = new qx.ui.form.Button("Kapat");
       close.addListener("execute", () => win.close());
       ankamon.ui.Dialog.buttons(win, [close]);
-      win.open();
       // Sekme pencere yerleştikten sonra seçilir: tema TabView'ı (ville MTabView) yerleşmemiş sekme düğmesinin konumunu okur.
+      // Dinleyici open()'dan ÖNCE eklenir: Window.open() odaklanırken kuyruğu eşzamanlı boşaltır, "appear" open() içinde
+      // tetiklenir — sonra eklenen dinleyici hiç çalışmıyordu (pencere Hesap sekmesinde açılıyordu; sınamada bulundu).
       if (opts.tab) {
         win.addListenerOnce("appear", () => qx.event.Timer.once(() => this.__selectTab(opts.tab), this, 0));
       }
+      win.open();
     },
 
     /** Açık pencerede sekme seç ("password"); öyle sekme yoksa bir şey yapmaz. */

@@ -219,9 +219,11 @@ qx.Class.define("ankamon.ui.network.GroupAutoRules", {
         const rules = { vendors: brand.getValue() ? vendors : null, type_rule: byType.getValue() };
         return this.active(rules) ? rules : null;
       };
+      // Bir kez diziye: çağıranlar Map.values() yineleyicisi verir, her tazelemede yayılınca ilkinden sonra boş kalıyordu
+      // (kutu işaretlenince «Şu an 0 varlık daha eklenecek»; sınamada bulundu).
+      const all = [...(opts.all || [])];
       const refresh = () => {
         const rules = get();
-        const all = [...(opts.all || [])];
         const count = rules ? all.filter(d => !memberIds.has(d.id) && this.matches(d, rules, groupType(rules))).length : null;
         note.setValue(this.describe(rules, groupType(rules), count, !!opts.existing));
       };
