@@ -162,7 +162,8 @@ qx.Class.define("ankamon.ui.Dialog", {
         const win = this.window("Onay", undefined, opts);
         let answer = false;
         win.add(new qx.ui.basic.Label(message).set({ rich: true, wrap: true }));
-        const cancel = new qx.ui.form.Button("Vazgeç");
+        // opts.cancelLabel: olumsuz düğmenin etiketi (varsayılan «Vazgeç»; ör. ertelenebilen soruda «Sonra»).
+        const cancel = new qx.ui.form.Button((opts && opts.cancelLabel) || "Vazgeç");
         const ok = new qx.ui.form.Button(okLabel || "Evet");
         cancel.addListener("execute", () => win.close());
         ok.addListener("execute", () => {

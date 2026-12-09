@@ -53,7 +53,7 @@ qx.Class.define("ankamon.ui.profile.InitialPasswordNotice", {
       const go = await ankamon.ui.Dialog.confirm("<b>ankamon hesabının parolasını değiştirin</b><br><br>Ankamon kurulurken bu " +
         "hesaba rastgele bir parola atandı. Bu parola kurulum çıktısında gösterildi ve sunucudaki .env dosyasında açık metin olarak " +
         "duruyor. Güvenliğiniz için yalnız sizin bildiğiniz bir parola belirleyin.<br><br>Şimdi değiştirmezseniz Genel bakış ▸ " +
-        "Öneriler'de hatırlatılır.", "Parolayı şimdi değiştir");
+        "Öneriler'de hatırlatılır.", "Parolayı şimdi değiştir", { cancelLabel: "Sonra" });
       if (!go) {
         return;
       }
