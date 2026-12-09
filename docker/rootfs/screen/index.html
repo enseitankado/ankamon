@@ -270,8 +270,8 @@ const PROFILE = {
 };
 const MESSAGES = {
   4001: "Cihaz kaydı ya da IP adresi bulunamadı.",
-  4002: "Cihaza SSH ile ulaşılamadı (kapalı ya da ağda değil). Yeniden deneniyor…",
-  4003: "SSH girişi reddedildi — Ayarlar'daki SSH kullanıcı/parolasını denetleyin.",
+  4002: "Cihaza uzaktan yönetim bağlantısıyla ulaşılamadı (kapalı ya da ağda değil). Yeniden deneniyor…",
+  4003: "Uzaktan yönetim bağlantısında giriş reddedildi — Ayarlar ▸ Cihaz erişimi'ndeki cihaz yönetici hesabını denetleyin.",
   4004: "Cihazda ekran istemcisi (x11vnc) kurulu değil. Hazır işlemlerden \"Ekran istemcisini kur\"u çalıştırın ya da Ayarlar → Cihaz erişimi'nde otomatik kurulumu açın.",
   4005: "Ekran paylaşımı başlatılamadı",
   // Köprü x11vnc yokken kurulumu arka planda başlattı (ayar: "Ekran istemcisini otomatik kur"). Kutucukta bunun yerine
@@ -387,7 +387,7 @@ class Tile {
       ${!embed && spec.input && caps.input !== false ? `<button class="lk" data-device="keyboard">${KEYBOARD_ICON}</button><button class="lk" data-device="mouse">${MOUSE_ICON}</button>` : ""}
       <button class="vol${spec.sound ? " menu" : ""}"></button>
       ${embed && spec.files ? `<button class="fm">${FOLDER_ICON}</button>` : ""}
-      ${spec.control ? '<button class="ctl" title="Fare ve klavye ile cihazı yönet (aç/kapat)">🖱 Müdahale</button>' : ""}
+      ${spec.control ? '<button class="ctl" title="Fare ve klavye ile cihazı yönet (aç/kapat). Kutucuk tam ekrandaysa yerinde, değilse büyütülmüş pencerede açılır.">🖱 Müdahale</button>' : ""}
       <button class="fs" title="Tam ekran">⛶</button></div><div class="view"><div class="perf" hidden><div class="in"></div></div><div class="msg">Bağlanıyor…</div><div class="sleep"><div>Ekran güç tasarrufu kipinde<div class="sd"></div>${embed ? '<div class="wk">Uyandırmak için tıklayın</div>' : ""}</div></div>
       <div class="whoami" hidden></div></div><div class="stats"></div>`;
     this.el.querySelector(".name").textContent = device.name || ("#" + device.id);
@@ -429,13 +429,17 @@ class Tile {
     // Müdahale tam ekranda yapılır (kullanıcı isteği): Ekranlar sekmesinde (gömülü) kutucuğun kendisi değil,
     // o cihazın "Ekranı yönet" penceresi büyütülmüş açılır (üst sayfa — bkz. Devices.js "tm-manage"); ekran
     // penceresinin içinde açılınca pencere büyütülür (bkz. DeviceOps.screen "tm-maximize").
+    // Kutucuk tam ekrandaysa (⛶) müdahale yerinde açılır (kullanıcı isteği 2026-12-09): ayrı pencere tam ekranın arkasında
+    // kalıyor, kutucuk da "Ayrı pencerede izleniyor"a düşüyordu. Tam ekrandan çıkınca müdahale kendiliğinden kapanır
+    // (bkz. fullscreenchange) — küçük kutucukta fare/klavye cihaza gitmesin.
     if (ctl) ctl.addEventListener("click", () => {
-      if (embed) {
+      if (embed && document.fullscreenElement !== this.el) {
         window.parent.postMessage({ type: "tm-manage", id: this.device.id }, location.origin);
         return;
       }
       this.setControl(!this.control);
-      if (this.control) window.parent.postMessage({ type: "tm-maximize" }, location.origin);
+      if (this.control && !embed) window.parent.postMessage({ type: "tm-maximize" }, location.origin);
+      if (this.control && this.rfb) this.rfb.focus();
     });
     // Güç tasarrufundaki ekrana basmak onu uyandırır (gömülü kip; seçim/çift tıklama da aynen sürer).
     if (embed) {
@@ -903,7 +907,7 @@ class Tile {
     };
     sock.onclose = e => {
       this.audioWs = null;
-      const why = { 4008: "Cihazda ses sunucusu yok (oturum yok ya da ses kapalı).", 4002: "Cihaza ulaşılamadı.", 4003: "SSH girişi reddedildi." };
+      const why = { 4008: "Cihazda ses sunucusu yok (oturum yok ya da ses kapalı).", 4002: "Cihaza ulaşılamadı.", 4003: "Uzaktan yönetim bağlantısında giriş reddedildi." };
       this.setAudio(false, why[e.code] || "Ses aktarımı kesildi.");
     };
   }
@@ -946,14 +950,16 @@ class Tile {
       this.syncPerf();
       // Ağda canlı ama SSH yanıt vermiyor: kapalı DEĞİL. Yönetilebilir olduğu biliniyorsa (sshKnown — kullanıcı isteği
       // 2026-11-24: kapatılan bilgisayarda sshd önce durur) «kapanıyor olabilir»; hiç girilememişse yönetilemiyor.
+      // Kapatma/yeniden başlatma komutu Ankamon'dan gittiyse kesin bilgi var: "Kapanıyor…" (bkz. closingText).
       // "Kapandı" süresinde (bkz. showClosed) görünür alan değişimi vb. ile çağrılınca yazı ezilmesin.
       // WoL sonrası (device.wolUntil, bkz. Devices.js __wolWaitUntil) "Cihaz kapalı" yerine açılma geri sayımı.
       this.wolWaiting = !!this.wolWaitText();
       this.setState("offline", this.closedUntil > Date.now() ? "Kapandı"
         : this.wolWaiting ? this.wolWaitText()
+        : this.closingText() ? this.closingText()
         : !this.device.alive ? "Cihaz kapalı"
-          : this.device.sshKnown ? "Cihaz açık — SSH yanıt vermiyor (kapanıyor olabilir)"
-            : "Cihaz açık — yönetilemiyor (SSH yanıt vermiyor)");
+          : this.device.sshKnown ? "Cihaz açık — uzaktan yönetim bağlantısı yanıt vermiyor (kapanıyor olabilir)"
+            : "Cihaz açık — yönetilemiyor (uzaktan yönetim bağlantısı yanıt vermiyor)");
       return;
     }
     // Ekranı ayrı pencerede açık (bkz. "tm-popped"): aynı cihaza ikinci akış açılmaz; pencere kapanınca döner.
@@ -1012,7 +1018,24 @@ class Tile {
     box.querySelector(".st").textContent = stage + (pct === null ? "" : ` %${pct}`);
   }
 
+  /**
+   * Kapatma/yeniden başlatma komutu cihaza ulaştı (üst sayfadan device.closing — bkz. Devices.js __previewList): kutucuğun
+   * ortasında "Kapanıyor…"/"Yeniden başlatılıyor…" (kullanıcı isteği 2026-12-09). Cihaz kapanırken akış kopar, köprü yeniden
+   * bağlanamaz; bu sürede "ulaşılamadı", "Bağlanıyor…" ya da «bağlantı yanıt vermiyor» yazıları yanıltıcıydı.
+   * @return {String} gösterilecek yazı ya da "" (kapanış yok)
+   */
+  closingText() {
+    const c = this.device && this.device.closing;
+    return c === "reboot" ? "Yeniden başlatılıyor…" : c === "shutdown" ? "Kapanıyor…" : "";
+  }
+
   setState(state, text) {
+    // Kapanış/yeniden başlatma sürerken bağlantı hataları ve "Bağlanıyor…" yerine kapanış yazısı (bkz. closingText);
+    // yeniden deneme olağan biçimde sürer (komut cihazda işlemediyse cihaz kapanmaz, akış kendiliğinden döner).
+    if ((state === "error" || state === "connecting") && this.closingText()) {
+      state = "closing";
+      text = this.closingText();
+    }
     if (state === "live") this.quietRetry = false;
     this.el.classList.toggle("live", state === "live");
     this.el.classList.toggle("error", state === "error");
@@ -1807,7 +1830,13 @@ document.addEventListener("fullscreenchange", () => {
       // giren kutucuk için görünürlüğü burada kesin olarak doğru işaretle.
       t.inView = true;
     }
+    const wasFs = t.isFs;
     t.isFs = fs === t.el;
+    // Tam ekranda açılan müdahale (bkz. ctl tıklaması) tam ekrandan çıkınca kapanır; applyQuality kip değişimini bağlar.
+    if (embed && wasFs && !t.isFs && t.control) {
+      t.setControl(false, true);
+      t.q = null;   // kalite aynı kalsa da girdi kabul eden akış bırakılsın: applyQuality yeniden bağlar
+    }
     t.applyQuality();
     t.placeVol();   // tam ekrana girip çıkınca ses simgesinin yeri yeniden denetlenir
   });

@@ -53,7 +53,8 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
      * mirror: düğmenin menüsü sağ menüdeki o grubun alt menüsünün AYNISIDIR (alt menüler dahil, sıra korunur) —
      * KALICI KURAL (kullanıcı, 2026-11-05): sağ menü ↔ araç çubuğu senkron: "Yönet" ↔ Yönet düğmesi, "Ekran" ↔ Ekran
      * düğmesi (+ Ekranı göster). Menüye eklenen madde düğmede kendiliğinden görünür. extra: aynanın başına eklenen,
-     * menünün başka yerindeki maddeler. Kilit ve Güç düğmeleri Yönet'teki kilit/uyandırma maddelerinin kısayoludur.
+     * menünün başka yerindeki maddeler. Güç düğmesi Yönet'teki uyandırma maddelerinin kısayoludur (Kilit düğmesi 2026-12-09'da
+     * Yönet ▸ Kilit alt menüsüne alındı).
      */
     GROUPS: [
       // single: true — kullanıcı isteği (2026-11-05): "Ekran düğmesi yalnızca tek cihaz seçili olduğunda kullanılabilir olsun";
@@ -66,11 +67,10 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
         extra: ["Ekranı göster"], menuOnly: true },
       // Simge (kullanıcı isteği 2026-11-26): kaydırıcılar — alt menü uzaktan kumanda, ekran/giriş kilitleri, ses, web filtresi,
       // Görev yöneticisi ve Sohbet gibi "denetim" işleri (fare simgesi yalnız uzaktan kumandayı anlatıyordu).
-      // Yönet ve Kilit de menuOnly (kullanıcı isteği 2026-11-27): düğme tek başına iş yapmaz, alt seçenekleri açar.
+      // Yönet de menuOnly (kullanıcı isteği 2026-11-27): düğme tek başına iş yapmaz, alt seçenekleri açar.
       { id: "manage", label: "Yönet", icon: "adjustments", primary: "Bilgisayarı yönet", mirror: "Yönet", menuOnly: true },
-      // Kilit altında oturum ekranının kilidi de (kullanıcı isteği 2026-11-11): "Oturumu kilitle" Kullanıcı/oturum'da kalır,
-      // burada da görünür (extra — başka gruptaki madde).
-      { id: "lock", label: "Kilit", icon: "lock", primary: "Ekranı kilitle", extra: ["Oturumu kilitle"], menuOnly: true },
+      // Ayrı "Kilit" düğmesi kalktı (kullanıcı isteği 2026-12-09): maddeleri (ekran/giriş kilitleri, Oturumu kilitle) Yönet ▸ Kilit
+      // alt menüsünde — Yönet sağ menünün aynası olduğundan alt menü düğmede kendiliğinden görünür (bkz. DeviceOps.menu locks).
       { id: "command", label: "Komut", icon: "terminal2", primary: "Hazır / Serbest komut çalıştır", sep: true, menuOnly: true },
       // Sağ menüdeki grup "Kullanıcılar" → "Oturumlar" (kullanıcı isteği, 2026-11-09) → "Kullanıcı/oturum" (2026-12-03: Hesabı
       // kilitle…, Kilitli hesaplar… eklendi); düğme de aynı adla.
@@ -93,8 +93,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
     ITEMS: {
       "Ekranı göster": "watch", "Ekran görüntüsü al": "watch", "Bilgisayarı yönet": "manage",
       "Ekranı uyandır": "power", "Ekranı uyut": "power",
-      "Ekranı kilitle": "lock", "Ekran kilidini aç": "lock", "Klavyeyi kilitle": "lock", "Klavye kilidini aç": "lock", "Fareyi kilitle": "lock",
-      "Fare kilidini aç": "lock", "Dokunmatiği kilitle": "lock", "Dokunmatik kilidini aç": "lock",
+      "Ekranı kilitle": "watch", "Ekran kilidini aç": "watch",
       "Ekranımı yansıt": "watch", "Ekranı başka bilgisayara aktar…": "watch", "Ekran aktarımını durdur": "watch",
       "Görev yöneticisi": "manage", "Sohbet": "manage",
       "Bilgisayarı aç (WoL)": "power", "Bilgisayarı kapat": "power", "Bilgisayarı yeniden başlat": "power",
@@ -539,7 +538,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       const blocked = devices.map(b => ankamon.page.Devices.sshBlocked(b));
       const blockedTip = devices.length && blocked.every(Boolean)
         ? `seçili ${devices.length > 1 ? "cihazların hiçbiri" : "cihaz"} şu an yönetilemiyor (Yönetilebilir: ${[...new Set(blocked)].join(", ")}) — ` +
-          "cihaz açık ama Ankamon SSH ile giriş yapamıyor; bu işler yapılamaz. Nedeni Yönetilebilir hücresinin ipucunda; giriş bilgileri " +
+          "cihaz açık ama Ankamon uzaktan yönetim bağlantısıyla giriş yapamıyor; bu işler yapılamaz. Nedeni Yönetilebilir hücresinin ipucunda; giriş bilgileri " +
           "Cihaz ayrıntıları ▸ Uzak bağlantı'dan düzeltilir."
         : null;
       const cur = this.__current();

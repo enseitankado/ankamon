@@ -31,7 +31,7 @@
  * Bulgular iki yoldan gelir ve her satırda hangisinden geldiği yazar:
  *   - Sürekli izleme: Ankamon cihaza BAĞLANMADAN, cihazın gönderdiği loglardan, kendi okuduğu ölçümlerden ve daha önce
  *     toplanmış verilerden birkaç dakikada bir çıkarır (anomali kuralları). Yalnız şu an SÜRENLER.
- *   - SSH denetimi: Ankamon cihaza SSH ile girip ölçer (haftalık otomatik ya da Denetle sekmesinden elle). Her cihazın EN SON
+ *   - SSH denetimi: Ankamon cihaza uzaktan yönetim bağlantısıyla girip ölçer (haftalık otomatik ya da Denetle sekmesinden elle). Her cihazın EN SON
  *     denetiminin Acil/Dikkat bulguları ve denetlenemeyen cihazlar.
  *
  * Üst tablo cihaz başına bir satır (sadeleştirildi, kullanıcı isteği 2026-11-23): Durum = en kötü düzey VE o düzeyin uyarıları
@@ -76,10 +76,10 @@ qx.Class.define("ankamon.ui.health.Status", {
       // Durum = iki yolun EN KÖTÜSÜ ve o düzeydeki uyarılar ("Acil: SMART hatası, Disk doluluğu") — kullanıcı isteği 2026-11-23.
       { id: "level", label: "Durum", width: "3*", minWidth: 160, hint: "En kötü düzey ve o düzeydeki uyarılar (Log ya da Uzak bağlantı yolundan)" },
       // İki yolun (Log = sürekli izleme şu an, Uzak bağlantı = en son SSH denetimi) bulguları tek sütunda (eskiden iki sütun).
-      { id: "findings", label: "Bulgular", width: "4*", minWidth: 180, hint: "Cihazın Log (sürekli izleme) ve Uzak bağlantı (son SSH denetimi) bulguları, düzeyleriyle" },
+      { id: "findings", label: "Bulgular", width: "4*", minWidth: 180, hint: "Cihazın Log (sürekli izleme) ve Uzak bağlantı (son uzak bağlantı denetimi) bulguları, düzeyleriyle" },
       // İki yolun en yeni bakışı (SSH denetimi zamanı ya da sürekli izlemenin en yeni bulgusu); acil/dikkat sayıları
       // yazılmaz (kullanıcı isteği 2026-11-24 — Durum sütunu zaten söylüyor). Biçim: bkz. when. Zamana göre sıralanır.
-      { id: "last", label: "Son denetim / bulgu", width: "2*", minWidth: 120, hint: "Son SSH denetimi ya da sürekli izlemenin en yeni bulgusu" },
+      { id: "last", label: "Son denetim / bulgu", width: "2*", minWidth: 120, hint: "Son uzak bağlantı denetimi ya da sürekli izlemenin en yeni bulgusu" },
       { id: "count", label: "Bulgu", width: "1*", minWidth: 50, hidden: true }
     ];
     this.__deviceTable = page._createTable(this.__deviceColumns, { prefsKey: "health.status.devices.columns", persistSort: true });
@@ -259,7 +259,7 @@ qx.Class.define("ankamon.ui.health.Status", {
         (paths.includes("watch") ? `${badge("watch")} Ankamon cihaza bağlanmadan, cihazın gönderdiği loglardan, kendi ` +
           "okuduğu ölçümlerden ve daha önce toplanmış verilerden (ör. eklentilerin denetim sonuçları) birkaç dakikada bir çıkarır — " +
           "verinin nereden geldiği Kaynak sütununda; burada yalnız şu an sürenler. " : "") +
-        (paths.includes("ssh") ? `${badge("ssh")} Ankamon cihaza SSH ile girip ölçer (haftada bir kendiliğinden ya da Denetle ` +
+        (paths.includes("ssh") ? `${badge("ssh")} Ankamon cihaza uzaktan yönetim bağlantısıyla girip ölçer (haftada bir kendiliğinden ya da Denetle ` +
           "sekmesinden elle); her cihazın en son denetimi. " : "") +
         "Her denetimin ne olduğu, nasıl ve ne sıklıkla bakıldığı: <b>Yardım ▸ Denetim türleri</b>.</div>";
     },
@@ -357,9 +357,9 @@ qx.Class.define("ankamon.ui.health.Status", {
     __lastText(at, ssh, when) {
       const parts = [at ? when(at) : ""];
       if (ssh === false) {
-        parts.push("SSH: hiç denetlenmedi");
+        parts.push("Uzak bağlantı: hiç denetlenmedi");
       } else if (ssh && ssh.status !== "ok") {
-        parts.push("SSH: denetlenemedi");
+        parts.push("Uzak bağlantı: denetlenemedi");
       }
       return parts.filter(Boolean).join(" · ");
     },

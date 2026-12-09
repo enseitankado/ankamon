@@ -63,7 +63,7 @@ qx.Class.define("ankamon.page.Devices", {
     // gizleme menüsünde ve süzgeç ipucunda o görünür (bkz. Base _createTable/_addColumnFilters).
     this.__columns = [
       // KALICI KURAL (kullanıcı 2026-11-10): Durum = ağda canlı mı (Varlıklar'la aynı); SSH erişimi ayrı "Yönetilebilir".
-      { id: "status", label: "Durum", width: 100, hint: "Çevrimiçi: cihaz ağda canlı (Varlıklar'daki durumla aynı — ağ taraması görüyor ya da SSH yanıt veriyor). Kapalı: ağda görülmüyor." },
+      { id: "status", label: "Durum", width: 100, hint: "Çevrimiçi: cihaz ağda canlı (Varlıklar'daki durumla aynı — ağ taraması görüyor ya da uzaktan yönetim bağlantısı yanıt veriyor). Kapalı: ağda görülmüyor." },
       { id: "manageable", label: "Yönetilebilir", width: 120, choices: true, hint: ankamon.page.Devices.MANAGEABLE_HINT },
       { id: "name", label: "Takma ad / Ad" },
       { id: "hostname", label: "Bilgisayar adı", width: 150 },
@@ -216,8 +216,12 @@ qx.Class.define("ankamon.page.Devices", {
 
     // Süzgeç kutuları artık her sütunun kendi başlık hücresinin içinde (bkz. Base.js
     // _addColumnFilters) — ayrı bir satır/widget olarak sayfaya eklenmesi gerekmez.
+    // Süzgeçler görünüm başına saklanır (kullanıcı isteği 2026-12-09): her varlık grubu (sol menüde bu sayfayı açan grup
+    // düğümleri — bkz. setGroup) kendi süzgeciyle açılır. Bir grupta yazılan süzgeç öteki grupların grid'ine sızıyordu: sayfa
+    // tek widget, anahtar tekti ("devices.columns.filters"). Grupsuz görünüm eski anahtarı korur.
     this.__filterFields = this._addColumnFilters(this.__table, this.__columns, this.__apply,
-      { rows: () => (this.__rows || []).map(r => r.cells), persist: true });
+      { rows: () => (this.__rows || []).map(r => r.cells),
+        persist: () => "devices.columns" + (this.__group ? ".group." + this.__group : "") });
 
     // Tek ekran, iki görünüm (sekme yok, kullanıcı isteği): grid'deki cihazların canlı ekran önizlemeleri (varsayılan) ya da
     // "Liste" seçiliyken grid (araç çubuğunun başındaki görünüm bölümü). Sağ menü işlemleri işaretli cihazlara ikisinden de uygulanır. "screen" yetkisi yoksa yalnız grid.
@@ -314,7 +318,7 @@ qx.Class.define("ankamon.page.Devices", {
       "Hayır — yönetemiyor. Parantezde nedeni yazar:\n" +
       "• kayıt yok: Ankamon'a istemci olarak eklenmemiş\n" +
       "• onaysız: yönetici henüz onaylamamış\n" +
-      "• kimlik değişti: kayıtlı olandan farklı bir SSH kimliği gösteriyor\n" +
+      "• kimlik değişti: kayıtlı olandan farklı bir cihaz kimliği gösteriyor\n" +
       "• anahtar / parola / cihaza özel parola: cihaz bu yolla girişi kabul etmiyor\n" +
       "• servis kapalı: yönetim servisine bugüne dek bağlanılamadı\n\n" +
       "Onay bekliyor — katılım komutu çalıştırılmış, yöneticinin onayı bekleniyor.",
@@ -324,7 +328,7 @@ qx.Class.define("ankamon.page.Devices", {
       const text = this.manageableText(device);
       const note = this.manageableNote(device);
       const yes = {
-        "anahtar": "Ankamon bu cihazı yönetebiliyor. Parola kullanmadan, kendi SSH anahtarıyla bağlanıyor.",
+        "anahtar": "Ankamon bu cihazı yönetebiliyor. Parola kullanmadan, kendi anahtarıyla bağlanıyor.",
         "parola": "Ankamon bu cihazı yönetebiliyor. Sistem ▸ Ayarlar ▸ Cihaz erişimi'nde tanımlı cihaz yönetici hesabıyla bağlanıyor.",
         "cihaza özel parola": "Ankamon bu cihazı yönetebiliyor. Yalnız bu cihaz için tanımlı parolayla bağlanıyor."
       };
@@ -333,10 +337,10 @@ qx.Class.define("ankamon.page.Devices", {
         "kayıt yok": "Bu varlık Ankamon'a istemci olarak eklenmemiş; uzaktan yönetilemez. Eklemek için araç çubuğundaki «Ekle» ile " +
           "katılım komutu alınır. " + own,
         "onaysız": "Yönetici bu cihazı henüz onaylamadı; Ankamon bağlanmıyor. Sistem ▸ Ayarlar ▸ SSH güveni sekmesinden onaylanır. " + own,
-        "kimlik değişti": "Cihaz kayıtlı olandan farklı bir SSH kimliği gösteriyor; güvenlik için bağlanılmıyor. İmajı yenilendiyse yeni " +
+        "kimlik değişti": "Cihaz kayıtlı olandan farklı bir kimlik gösteriyor; güvenlik için bağlanılmıyor. İmajı yenilendiyse yeni " +
           "kimlik Sistem ▸ Ayarlar ▸ SSH güveni sekmesinden «Kimliği onayla» ile kabul edilir.",
         // Kullanıcı isteği 2026-12-07: ortak parolayla yönetilebilecek cihazın SSH güveninde onay beklediği ve onayın yolu açıkça yazılır.
-        "anahtar": "Cihaz açık ama Ankamon'un SSH anahtarını kabul etmiyor (imajı yenilenince Ankamon'un anahtarı silinmiş olabilir). " +
+        "anahtar": "Cihaz açık ama Ankamon'un anahtarını kabul etmiyor (imajı yenilenince Ankamon'un anahtarı silinmiş olabilir). " +
           "Cihaz ortak parolayla yönetilebilir, ancak SSH güveninde bu cihaza parolayla bağlanma onayı yok.\n\n" +
           "Onay vermek için: Sistem ▸ Ayarlar ▸ SSH güveni sekmesinde cihazı seçip «Parolaya izin ver»e basın. Ankamon ortak " +
           "parolayla bağlanır, anahtarını yeniden kurar ve cihaz «Evet (anahtar)» olur. " + own,
@@ -413,7 +417,7 @@ qx.Class.define("ankamon.page.Devices", {
       if (!device || device.passive || (device.manageable ?? device.online) || !this.manageableYes(device)) {
         return null;
       }
-      return "SSH şu an yanıt vermiyor (cihaz kapanıyor ya da kapalı olabilir). Son başarılı SSH girişi: " +
+      return "Uzaktan yönetim bağlantısı şu an yanıt vermiyor (cihaz kapanıyor ya da kapalı olabilir). Son başarılı giriş: " +
         ankamon.util.Format.ago(device.session_checked_at) + ". Komut, ekran gibi işlemler cihaz yeniden yanıt verince çalışır.";
     },
 
@@ -496,6 +500,11 @@ qx.Class.define("ankamon.page.Devices", {
     TILE_REFRESH_MS: 8000,
     // "Kapanıyor…" yazısı (bkz. __sessionOps shutdownSent) cihaz bu süre içinde kapanmadıysa kalkar.
     SHUTDOWN_NOTE_MS: 3 * 60 * 1000,
+    // "Yeniden başlatılıyor…" (bkz. __sessionOps rebootSent) en çok bu süre; cihaz kapanıp açılınca daha önce kalkar.
+    REBOOT_NOTE_MS: 5 * 60 * 1000,
+    // Yeniden başlatmada kutucuk bu süreden sonra yeniden canlıya geçerse cihaz açılmış sayılır (cihaz listesi kısa
+    // yeniden başlatmada çevrim dışını hiç görmeyebilir — oturum yoklaması 30 sn'de bir; bkz. __queueLiveWhoami).
+    REBOOT_LIVE_MS: 20 * 1000,
     // Bilgisayarı aç (WoL) sonrası kapalı kutucuğun ortasında "Cihazın açılması bekleniyor… 3:42" geri sayımı bu süre
     // sürer (kullanıcı isteği 2026-11-26; bkz. __wolWaitUntil, screen/index.html Tile.wolWaitText).
     WOL_WAIT_MS: 4 * 60 * 1000,
@@ -645,6 +654,10 @@ qx.Class.define("ankamon.page.Devices", {
       if (this.__table) {
         this.__devices = new Map();
         this.__rows = [];
+        // Bu grubun kayıtlı süzgeçleri; önceki grubun kutulardaki değerleri bu gruba taşınmaz (kullanıcı isteği 2026-12-09).
+        if (this.__filterFields && this.__filterFields.restoreSaved) {
+          this.__filterFields.restoreSaved();
+        }
         this.__apply();
       }
     },
@@ -1468,9 +1481,23 @@ qx.Class.define("ankamon.page.Devices", {
       const metrics = this.__metrics || {};
       // "Kapanıyor…" (shutdownSent) yazan cihaz kapandı: BÜTÜN cihazlarda bakılır — kapanan cihaz süzgeçle (ör. yalnız
       // çevrimiçi) listeden düşse de kutucuğu kalkmadan önce "Kapandı" gösterir (bkz. __pushPreview closed).
+      // Kapanış yalnız cihaz ağda da görünmeyince (alive) sayılır (kullanıcı isteği 2026-12-09): uzaktan yönetim bağlantısı
+      // kapanışta ağdan önce düşer; o arada kutucuk "Kapanıyor…" demeyi sürdürür, «bağlantı yanıt vermiyor» demez.
+      // Yeniden başlatma (w.reboot) "Kapandı" göstermez: cihaz bir kez çevrim dışı görülür (down), açılınca yazı kalkar.
       whoami.forEach((w, id) => {
         const device = this.__devices && this.__devices.get(id);
-        if (w.off && device && !device.online) {
+        if (!w.off || !device) {
+          return;
+        }
+        if (w.reboot) {
+          if (!device.online) {
+            w.down = true;
+          } else if (w.down) {
+            whoami.delete(id);
+          }
+          return;
+        }
+        if (!device.online && !(device.alive ?? device.online)) {
           whoami.delete(id);
           if (!this.__closedNotes) {
             this.__closedNotes = new Map();
@@ -1483,9 +1510,11 @@ qx.Class.define("ankamon.page.Devices", {
         // WoL yazısı (bkz. __sessionOps wolSent) cihaz açılınca kalkar; "Kapanıyor…" (shutdownSent) cihaz kapanınca
         // (yukarıda) ya da kapanmadıysa SHUTDOWN_NOTE_MS sonra.
         const w = whoami.get(b.id);
-        if (w && ((w.wol && b.online) || (w.off && Date.now() - w.off > ankamon.page.Devices.SHUTDOWN_NOTE_MS))) {
+        const noteMs = w && w.reboot ? ankamon.page.Devices.REBOOT_NOTE_MS : ankamon.page.Devices.SHUTDOWN_NOTE_MS;
+        if (w && ((w.wol && b.online) || (w.off && Date.now() - w.off > noteMs))) {
           whoami.delete(b.id);
         }
+        const closing = whoami.get(b.id) && whoami.get(b.id).off ? (whoami.get(b.id).reboot ? "reboot" : "shutdown") : null;
         // Kutucuğun alt barı (bkz. screen/index.html Tile.setStats): grid'in İşlemci/Bellek/sensör
         // sütunlarıyla aynı son ölçümler — yalnız çevrimiçi cihazda (eski ölçüm kapalı cihazda yanıltır).
         const m = b.online ? metrics[b.id] : null;
@@ -1494,6 +1523,9 @@ qx.Class.define("ankamon.page.Devices", {
           // Yönetilebilir (kararlı, manageableText): SSH anlık kopuksa kutucuk «yönetilemiyor» yerine «kapanıyor olabilir» der.
           sshKnown: ankamon.page.Devices.manageableYes(b),
           whoami: whoami.get(b.id) || null,
+          // Kapatma/yeniden başlatma komutu cihaza ulaştı ("shutdown" | "reboot" | null): kutucuk bu sürede akış hatası,
+          // "Bağlanıyor…" ya da «bağlantı yanıt vermiyor» yerine "Kapanıyor…"/"Yeniden başlatılıyor…" gösterir (kullanıcı isteği 2026-12-09).
+          closing,
           // WoL sonrası "Cihazın açılması bekleniyor… m:ss" geri sayımının bittiği an (epoch ms) ya da null.
           wolUntil: this.__wolWaitUntil(b),
           // "Oturumu açık kullanıcı yok (23 dk)": oturumsuz durumun başladığı an (epoch sn; bkz. DevicesApi
@@ -1836,7 +1868,7 @@ qx.Class.define("ankamon.page.Devices", {
           return null;
         }
         return { status: "error", text: "Sorgulanamadı" };
-      }, quiet);
+      }, quiet, "Oturum sorgulama komutu gönderildi");
     },
 
     /**
@@ -1847,8 +1879,14 @@ qx.Class.define("ankamon.page.Devices", {
     __queueLiveWhoami(id) {
       const device = this.__devices.get(id);
       const st = this.__whoamiState && this.__whoamiState.get(id);
+      // Yeniden başlatılan cihazın ekranı yeniden canlı: açıldı, "Yeniden başlatılıyor…" kalkar (bkz. rebootSent).
+      if (st && st.reboot && (st.down || Date.now() - st.off > ankamon.page.Devices.REBOOT_LIVE_MS)) {
+        this.__whoamiState.delete(id);
+        this.__pushPreview();
+      }
+      const cur = this.__whoamiState && this.__whoamiState.get(id);
       // "Kapanıyor…" (bkz. __sessionOps shutdownSent) kapanana dek kalır: kendiliğinden oturum sorgusu üstüne yazmaz.
-      if (!device || !device.online || !this._can("screen") || (st && (st.status === "querying" || st.off))) {
+      if (!device || !device.online || !this._can("screen") || (cur && (cur.status === "querying" || cur.off))) {
         return;
       }
       if (!this.__liveQueue) {
@@ -1898,13 +1936,26 @@ qx.Class.define("ankamon.page.Devices", {
           this.__pollSession(jobId, new Set(devices.map(b => b.id)),
             t => (t.status === "ok" ? { status: "ok", text: "Kapanıyor…", off: Date.now() } : before.get(t.device_id)));
         },
+        // Bilgisayarı yeniden başlat: kapatmanın eşi (kullanıcı isteği 2026-12-09) — komut ulaşınca kutucukta "Yeniden
+        // başlatılıyor…"; cihaz kapanıp açılana dek kutucuk bağlantı hatası ("ulaşılamadı", "Bağlanıyor…") göstermez. Cihaz bir kez
+        // çevrim dışı görülüp yeniden çevrimiçi olunca (ya da REBOOT_NOTE_MS sonra) yazı kalkar (bkz. __previewList).
+        rebootSent: (jobId, devices) => {
+          if (!this.__whoamiState) {
+            this.__whoamiState = new Map();
+          }
+          const before = new Map(devices.map(b => [b.id, this.__whoamiState.get(b.id)]));
+          this.__pollSession(jobId, new Set(devices.map(b => b.id)),
+            t => (t.status === "ok" ? { status: "ok", text: "Yeniden başlatılıyor…", off: Date.now(), reboot: true } : before.get(t.device_id)));
+        },
         query: devices => this.__startWhoamiQuery(devices.map(b => b.id)),
         login: (devices, acc) => this.__sessionJob(devices.map(b => b.id), { type: "login", username: acc.name },
           () => `${acc.name} oturumu açılıyor…`,
-          t => (t.status === "ok" ? { status: "ok", text: acc.name } : { status: "error", text: "Oturum açılamadı" })),
+          t => (t.status === "ok" ? { status: "ok", text: acc.name } : { status: "error", text: "Oturum açılamadı" }),
+          false, `${acc.name} oturumunu açma komutu gönderildi`),
         logout: devices => this.__sessionJob(devices.map(b => b.id), { type: "logout" },
           id => (known(id) ? `${known(id)} oturumu kapatılıyor…` : "Oturum kapatılıyor…"),
-          t => (t.status === "ok" ? { status: "ok", text: "" } : { status: "error", text: "Oturum kapatılamadı" })),
+          t => (t.status === "ok" ? { status: "ok", text: "" } : { status: "error", text: "Oturum kapatılamadı" }),
+          false, "Oturumu kapatma komutu gönderildi"),
         // Ekran ▸ Uyandır: kutucukta geçici "Ekran uyandırılıyor…"; bitince önceki oturum bilgisi geri gelir
         // (uyandırma oturumu değiştirmez), hata olursa "Uyandırılamadı".
         wake: devices => {
@@ -1920,7 +1971,7 @@ qx.Class.define("ankamon.page.Devices", {
                 device.display_state = "On";
               }
               return before.get(t.device_id) || { status: "ok", text: known(t.device_id) };
-            });
+            }, false, "Ekranı uyandırma komutu gönderildi");
         },
         // Ekran ▸ Uyut: Uyandır'ın eşi; başarılıysa kutucuk hemen "güç tasarrufu" yazısına geçer.
         sleep: devices => {
@@ -1935,7 +1986,7 @@ qx.Class.define("ankamon.page.Devices", {
                 device.display_state = "Off";
               }
               return before.get(t.device_id) || { status: "ok", text: known(t.device_id) };
-            });
+            }, false, "Ekranı uyutma komutu gönderildi");
         },
         // Ekran ▸ Kilitle / Kilidi aç: cihaz işi teyit edene dek kutucukta "Kilitleniyor…"; teyitten sonra akış
         // yeniden kurulur (kilit görseli görünür), yeni görüntü gelince önceki oturum bilgisi geri döner (ekran
@@ -1965,7 +2016,7 @@ qx.Class.define("ankamon.page.Devices", {
                 this.__pushPreview();
               });
               return { status: "querying", text: pending };
-            });
+            }, false, on ? "Ekranı kilitleme komutu gönderildi" : "Ekran kilidini açma komutu gönderildi");
         },
         // Kilitte oturum açık kalır: kutucukta kullanıcı adı "(kilitli)" ile görünür (çıktının ilk satırı).
         lock: devices => this.__sessionJob(devices.map(b => b.id), { type: "lock" },
@@ -1973,7 +2024,7 @@ qx.Class.define("ankamon.page.Devices", {
           t => {
             const user = ((t.output || "").split("\n")[0] || "").trim();
             return t.status === "ok" ? { status: "ok", text: user ? `${user} (kilitli)` : "" } : { status: "error", text: "Kilitlenemedi" };
-          })
+          }, false, "Oturumu kilitleme komutu gönderildi")
       };
     },
 
@@ -2007,7 +2058,7 @@ qx.Class.define("ankamon.page.Devices", {
      * hemen `pendingText(id)` durumuna geçer, sonuçlar __pollSession ile bitirdikçe `resultOf(target)`
      * ile kutucuklara yansır (bkz. __whoamiState, __previewList).
      */
-    async __sessionJob(deviceIds, body, pendingText, resultOf, quiet = false) {
+    async __sessionJob(deviceIds, body, pendingText, resultOf, quiet = false, badge = null) {
       if (!deviceIds.length) {
         return;
       }
@@ -2026,6 +2077,11 @@ qx.Class.define("ankamon.page.Devices", {
           ankamon.ui.Dialog.error(e);
         }
         return;
+      }
+      // Pencere açmayan iş: komutun gittiği ekranın ortasında beliren, kendiliğinden solan rozetle bildirilir (kullanıcı isteği
+      // 2026-12-09); kendiliğinden yapılan sorgu (quiet — kutucuk canlıya geçti) rozet göstermez.
+      if (!quiet && badge) {
+        ankamon.ui.CommandBadge.show(badge, { sub: ankamon.ui.CommandBadge.target(deviceIds.map(id => this.__devices.get(id) || { id })) });
       }
       this.__pollSession(res.id, new Set(deviceIds), resultOf);
     },

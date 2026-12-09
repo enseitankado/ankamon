@@ -148,7 +148,7 @@ async def _mount(device_id: int, username: str) -> tuple[bool, str]:
             return False, "Cihaz onaylanmamış ya da SSH kimliği henüz kaydedilmemiş (Sistem ▸ Ayarlar ▸ SSH güveni)."
         auth, trust_opts = trust
         if auth != "key" and password == ssh_trust.NO_PASSWORD:
-            return False, "SSH parolası tanımlı değil (Ayarlar → SSH erişimi)."
+            return False, "Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi)."
 
         os.makedirs(path, exist_ok=True)
         proc = await asyncio.create_subprocess_exec(

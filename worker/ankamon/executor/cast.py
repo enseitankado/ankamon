@@ -319,9 +319,9 @@ def _ssh(device: dict, user: str, password: str, script: str, timeout: int) -> d
     if proc.returncode == 0:
         return {"status": "ok", "rc": 0, "output": out}
     if proc.returncode == 5:
-        return {"status": "unreachable", "rc": 5, "output": "SSH parolası reddedildi."}
+        return {"status": "unreachable", "rc": 5, "output": "Uzaktan yönetim bağlantısında parola reddedildi."}
     if proc.returncode == 255:
-        return {"status": "unreachable", "rc": 255, "output": err or "SSH ile ulaşılamadı."}
+        return {"status": "unreachable", "rc": 255, "output": err or "Uzaktan yönetim bağlantısıyla ulaşılamadı."}
     return {"status": "failed", "rc": proc.returncode, "output": "\n".join(x for x in (out, err) if x)}
 
 

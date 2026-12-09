@@ -181,6 +181,6 @@ async def _relay(job: dict, src: dict, dst: dict) -> None:
 
 def _fail(side: str, rc: int, err: str) -> RemoteError:
     if rc == 255:
-        return RemoteError(f"{side} cihaza SSH ile ulaşılamadı.")
+        return RemoteError(f"{side} cihaza uzaktan yönetim bağlantısıyla ulaşılamadı.")
     lines = [line for line in err.strip().splitlines() if line.strip()]
     return RemoteError(f"{side}: " + (lines[-1][:250] if lines else f"çıkış {rc}"))

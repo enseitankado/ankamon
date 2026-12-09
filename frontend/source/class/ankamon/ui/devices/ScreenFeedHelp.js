@@ -85,7 +85,7 @@ qx.Class.define("ankamon.ui.devices.ScreenFeedHelp", {
       <table>
         <tr><th>Veri</th><th>Nasıl toplanır</th></tr>
         <tr><td>Metrikler ve sensörler (işlemci, bellek, disk, ağ, sıcaklık, fan, pil)</td><td>Sunucu cihazın sensör portunu dakikada bir okur, veritabanına yazar.</td></tr>
-        <tr><td>Oturum açmış kullanıcı, kilit, ekran uykusu</td><td>30 sn'de bir cihaz başına tek SSH yoklaması.</td></tr>
+        <tr><td>Oturum açmış kullanıcı, kilit, ekran uykusu</td><td>30 sn'de bir cihaz başına tek uzaktan yönetim bağlantısı yoklaması.</td></tr>
         <tr><td>Açık/kapalı durumu</td><td>Birkaç saniyede bir kısa bağlantı denemesi.</td></tr>
         <tr><td>Loglar</td><td>Cihazlar kendileri gönderir.</td></tr>
       </table>

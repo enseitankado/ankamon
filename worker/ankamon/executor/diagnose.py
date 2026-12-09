@@ -239,7 +239,7 @@ def _ssh(device: dict, user: str, password: str, timeout: int = 60, steps=None) 
     except subprocess.TimeoutExpired:
         return {"status": "failed", "rc": None, "output": f"Zaman aşımı ({timeout} sn) — cihaz yanıt vermiyor."}
     if rc == 5:
-        return {"status": "unreachable", "rc": 5, "output": "SSH parolası reddedildi."}
+        return {"status": "unreachable", "rc": 5, "output": "Uzaktan yönetim bağlantısında parola reddedildi."}
     if rc != 0:
         err = stderr.decode("utf-8", "replace").strip()
         return {"status": "unreachable", "rc": rc, "output": err or f"ssh çıkış kodu {rc}"}

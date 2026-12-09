@@ -192,8 +192,49 @@ qx.Class.define("ankamon.ui.devices.SoundControl", {
       }
       const captions = { mute: "Sesi devre dışı bırak", unmute: "Sesi etkinleştir", set: `Sesi ayarla — %${level}`,
         limit: `Sesi sınırla — en çok %${level}`, unlimit: "Ses sınırını kaldır", status: "Ses durumunu oku" };
-      ankamon.ui.Jobs.show(ankamon.io.Api.post("/jobs", { type: "action", action: this.ACTION, device_ids: devices.map(b => b.id), values })
-        .then(res => res.id), captions[islem] || "Ses kontrolü");
+      const job = ankamon.io.Api.post("/jobs", { type: "action", action: this.ACTION, device_ids: devices.map(b => b.id), values })
+        .then(res => res.id);
+      if (islem === "status") {
+        this.__readStatus(job, devices);
+        return;
+      }
+      ankamon.ui.Jobs.show(job, captions[islem] || "Ses kontrolü");
+    },
+
+    /**
+     * "Ses durumunu oku" çıktı penceresi açmaz (kullanıcı isteği 2026-12-09): ekranın ortasında "Ses durumu okunuyor" rozeti
+     * belirip kaybolur; okunan değer grid'in Ses sütununa ve kutucuğun ses simgesine sayfanın olağan tazelenmesiyle (5 sn)
+     * yansır. İş bitince okunamayan cihaz varsa yalnız o zaman bir hata rozeti çıkar (ayrıntı Arka plan işlemleri'nde).
+     */
+    async __readStatus(job, devices) {
+      const Badge = ankamon.ui.CommandBadge;
+      let jobId;
+      try {
+        jobId = await job;
+      } catch (e) {
+        ankamon.ui.Dialog.error(e);
+        return;
+      }
+      Badge.show("Ses durumu okunuyor", { sub: Badge.target(devices), kind: "busy" });
+      for (let i = 0; i < 120; i++) {
+        await new Promise(r => setTimeout(r, 1000));
+        let res;
+        try {
+          res = await ankamon.io.Api.get(`/jobs/${jobId}`);
+        } catch (e) {
+          return;
+        }
+        const targets = (res.job && res.job.targets) || [];
+        if (targets.length && targets.every(t => !["queued", "running"].includes(t.status))) {
+          const failed = targets.filter(t => t.status !== "ok");
+          if (failed.length) {
+            const names = new Map(devices.map(b => [b.id, b]));
+            Badge.show("Ses durumu okunamadı", { kind: "error",
+              sub: Badge.target(failed.map(t => names.get(t.device_id) || { id: t.device_id })) });
+          }
+          return;
+        }
+      }
     },
 
     /**

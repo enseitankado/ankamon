@@ -45,8 +45,8 @@ qx.Class.define("ankamon.ui.taskmgr.Connection", {
   statics: {
     CLOSE_TEXT: {
       4001: "Cihaz bulunamadı ya da IP adresi yok.",
-      4002: "Cihaza SSH ile ulaşılamadı.",
-      4003: "Cihaz SSH girişini reddetti (Ayarlar → SSH erişimi).",
+      4002: "Cihaza uzaktan yönetim bağlantısıyla ulaşılamadı.",
+      4003: "Cihaz girişi reddetti (Ayarlar ▸ Cihaz erişimi).",
       4004: "Cihazda python3 yok — görev yöneticisi çalışamıyor.",
       4005: "Cihazdaki görev yöneticisi ajanı beklenmedik biçimde kapandı.",
       4029: "Aynı anda açık görev yöneticisi sınırına ulaşıldı.",

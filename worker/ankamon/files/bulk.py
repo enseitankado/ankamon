@@ -269,9 +269,9 @@ def _ssh(access: dict, script: str, *args: str, data: bytes | None = None, timeo
 
 def _ssh_error(rc: int, err: str) -> RemoteError:
     if rc == 5:
-        return RemoteError("SSH parolası reddedildi.")
+        return RemoteError("Uzaktan yönetim bağlantısında parola reddedildi.")
     if rc == 255:
-        return RemoteError("Cihaza SSH ile ulaşılamadı.")
+        return RemoteError("Cihaza uzaktan yönetim bağlantısıyla ulaşılamadı.")
     lines = [line for line in err.strip().splitlines() if line.strip()]
     return RemoteError(lines[-1][:300] if lines else f"İşlem başarısız (çıkış {rc}).")
 

@@ -108,13 +108,13 @@ qx.Class.define("ankamon.ui.network.DeviceLoginPanel", {
       if (s.auth === "none") {
         text = "Durum: cihaz onaysız, Ankamon bağlanmıyor.";
       } else if (s.identity_changed) {
-        text = "Durum: cihazın SSH kimliği değişmiş, bağlanılmıyor. Önce Sistem ▸ Ayarlar ▸ SSH güveni sekmesinden yeni kimliği kabul edin.";
+        text = "Durum: cihazın kimliği değişmiş, bağlanılmıyor. Önce Sistem ▸ Ayarlar ▸ SSH güveni sekmesinden yeni kimliği kabul edin.";
       } else if (s.connected) {
         text = "Durum: <b>bağlandı</b> (" + (s.auth === "key" ? "anahtarla" : s.password_set ? "bu cihaza özel bilgiyle" : "genel parolayla") + ").";
       } else if (!s.ssh_ok) {
-        text = "Durum: cihaz kapalı ya da SSH servisi yanıt vermiyor; açılınca denenecek.";
+        text = "Durum: cihaz kapalı ya da yönetim servisi yanıt vermiyor; açılınca denenecek.";
       } else if (!s.identity_known) {
-        text = "Durum: cihazın SSH kimliği kaydediliyor…";
+        text = "Durum: cihazın kimliği kaydediliyor…";
       } else {
         text = "Durum: " + (s.auth === "key" ? "anahtarla girilemedi." : "bağlantı bekleniyor ya da giriş kabul edilmedi.");
       }

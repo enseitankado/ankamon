@@ -172,7 +172,7 @@ qx.Class.define("ankamon.ui.network.DeviceBulkEdit", {
         const commonOs = this.__common(devices, b => b.os_family_manual || "");
         const osBox = new qx.ui.form.SelectBox().set({ toolTipText: "İşlevler (ekran, kilit, komut, kapat…) cihazın işletim sistemine göre uygulanır" });
         const osItems = (commonOs === undefined ? [[null, "— farklı; değiştirme —"]] : [])
-          .concat([["", "Kendiliğinden (SSH bilgisi / ağ taraması)"]], (P.catalog().family_order || ["linux"]).map(f => [f, P.label(f)]));
+          .concat([["", "Kendiliğinden (cihazdan okunan bilgi / ağ taraması)"]], (P.catalog().family_order || ["linux"]).map(f => [f, P.label(f)]));
         osItems.forEach(([value, label]) => {
           const item = new qx.ui.form.ListItem(label, null, value);
           osBox.add(item);

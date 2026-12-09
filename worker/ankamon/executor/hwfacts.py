@@ -714,7 +714,7 @@ def query(device: dict, user: str, password: str, timeout: int = 25) -> dict:
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", "replace").strip()
         if proc.returncode == 5:
-            return {"status": "unreachable", "rc": 5, "output": "SSH parolası reddedildi."}
+            return {"status": "unreachable", "rc": 5, "output": "Uzaktan yönetim bağlantısında parola reddedildi."}
         return {"status": "unreachable", "rc": proc.returncode, "output": err or f"ssh çıkış kodu {proc.returncode}"}
     facts = parse(proc.stdout.decode("utf-8", "replace"))
     return {"status": "ok", "rc": 0, "output": json.dumps(facts, ensure_ascii=False)}

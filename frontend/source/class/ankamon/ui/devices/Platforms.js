@@ -141,7 +141,7 @@ qx.Class.define("ankamon.ui.devices.Platforms", {
 
     /** Cihazın OS'ini anlatan kısa metin (grid hücresi / ipucu): "Windows — Microsoft Windows 10 (ağ taraması)". */
     describe(device) {
-      const source = { manual: "elle seçildi", ssh: "SSH bilgisi", scan: "ağ taraması tahmini" }[device.os_source] || "varsayılan";
+      const source = { manual: "elle seçildi", ssh: "cihazdan okunan bilgi", scan: "ağ taraması tahmini" }[device.os_source] || "varsayılan";
       return `${this.label(this.familyOf(device))}${device.os_name ? " — " + device.os_name : ""} (${source})`;
     },
 

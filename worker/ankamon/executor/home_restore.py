@@ -438,9 +438,9 @@ def restore_home(device: dict, user: str, password: str, archive: str, meta: dic
         events.add("ok", text)
         return {"status": "ok", "rc": rc, "output": text}
     if rc == 5:
-        status, text = "unreachable", "Bağlanılamadı: SSH parolası reddedildi (Ayarlar → SSH erişimi)."
+        status, text = "unreachable", "Bağlanılamadı: parola reddedildi (Sistem ▸ Ayarlar ▸ Cihaz erişimi)."
     elif rc == 255:
-        status, text = "unreachable", "Bağlanılamadı: " + (last_error or "SSH bağlantısı kurulamadı.")
+        status, text = "unreachable", "Bağlanılamadı: " + (last_error or "Uzaktan yönetim bağlantısı kurulamadı.")
     else:
         status, text = "failed", last_error or f"Geri alma başarısız: çıkış kodu {rc}"
     events.add("fail", text)

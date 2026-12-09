@@ -428,6 +428,45 @@ qx.Class.define("ankamon.page.Base", {
       };
     },
 
+    /**
+     * Saklanmayan (bellekteki) süzgeçleri görünüm başına ayırır (kullanıcı isteği 2026-12-09): varlık grubunun altında açılan
+     * sayfa (ör. Oturumlar) her grupta AYNI widget'tır; bir grupta yazılan süzgeç öteki grubun grid'ine de uygulanıyordu.
+     * Görünüm değişince kutulardaki değerler eski görünüme ayrılır, yeni görünümün (bu oturumda daha önce yazılmış) değerleri
+     * geri konur — ilk kez açılan görünüm süzgeçsiz başlar. Kalıcı süzgeçlerde bunun yerine persist anahtarı görünüme bağlanır
+     * (bkz. _addColumnFilters opts.persist, page.Devices/page.Network setGroup).
+     * @param fields {Map} _addColumnFilters'ın döndürdüğü kutular
+     * @param scope {String|Integer} görünüm (ör. grup kimliği; 0 = grupsuz)
+     */
+    scopeFilters(fields, scope) {
+      if (!fields) {
+        return;
+      }
+      if (!fields.__filterScopes) {
+        Object.defineProperty(fields, "__filterScopes", { value: { saved: new Map(), current: 0 }, enumerable: false });
+      }
+      const state = fields.__filterScopes;
+      scope = scope || 0;
+      if (scope === state.current) {
+        return;
+      }
+      const values = {};
+      Object.keys(fields).forEach(id => {
+        const text = fields[id].getValue() || "";
+        if (text.trim()) {
+          values[id] = text;
+        }
+      });
+      state.saved.set(state.current, values);
+      state.current = scope;
+      const next = state.saved.get(scope) || {};
+      Object.keys(fields).forEach(id => {
+        const value = next[id] || "";
+        if ((fields[id].getValue() || "") !== value) {
+          fields[id].setValue(value);
+        }
+      });
+    },
+
     /** Tek bir arayüz tercihini sunucuya yazar (bkz. AuthApi::prefs); null anahtarı siler. */
     savePref(user, name, value) {
       const prefs = user.ui_prefs || (user.ui_prefs = {});

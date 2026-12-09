@@ -280,9 +280,9 @@ def backup(device: dict, user: str, password: str, username: str, job_id: int, e
         events.add("info", f"{username}: bu cihazda böyle bir hesap yok, atlandı.")
         return {"status": "skipped", "rc": rc, "output": f"{username} hesabı yok"}
     if rc == 5:
-        status, text = "unreachable", "Bağlanılamadı: SSH parolası reddedildi (Ayarlar → SSH erişimi)."
+        status, text = "unreachable", "Bağlanılamadı: parola reddedildi (Sistem ▸ Ayarlar ▸ Cihaz erişimi)."
     elif rc == 255 and not home:
-        status, text = "unreachable", "Bağlanılamadı: " + (err_tail[-1] if err_tail else "SSH bağlantısı kurulamadı.")
+        status, text = "unreachable", "Bağlanılamadı: " + (err_tail[-1] if err_tail else "Uzaktan yönetim bağlantısı kurulamadı.")
     elif elapsed > TIMEOUT_SECONDS:
         status, text = "failed", f"Zaman aşımı: {TIMEOUT_SECONDS // 3600} saatte bitmedi, durduruldu."
     else:

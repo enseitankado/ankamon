@@ -119,7 +119,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       form.select("os_family", "İşletim sistemi", [{ value: "", label: "Kendiliğinden" + (device.os_source !== "manual" ? detected : "") }]
         .concat((P.catalog().family_order || ["linux"]).map(f => ({ value: f, label: P.label(f) }))), device.os_family_manual || "")
         .setToolTipText("Cihazın işletim sistemi ailesi: işlevler (ekran, kilit, komut, kapat…) bu sisteme göre uygulanır; " +
-          "sistemde uygulaması olmayan işlev bu cihazda devre dışı olur. Kendiliğinden: SSH ile toplanan bilgi, yoksa ağ taraması tahmini.");
+          "sistemde uygulaması olmayan işlev bu cihazda devre dışı olur. Kendiliğinden: uzaktan yönetim bağlantısıyla toplanan bilgi, yoksa ağ taraması tahmini.");
       // Kayıtlı cihazda IP ve MAC'ler SALT OKUNUR (kullanıcı isteği 2026-11-11): ağ taramasından / cihazın kendisinden
       // öğrenilir; Kaydet bunları göndermez (pencere açıkken tarayıcının güncellediği değer eskisiyle ezilmesin).
       const locked = adding || !addresses ? [] : ["ip", "mac", "wifi_mac"];
@@ -560,6 +560,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       try {
         for (const dev of inputDevs) {
           const jobId = (await ankamon.io.Api.post("/jobs", { type: "input_lock", device: dev, lock, device_ids: [id] })).id;
+          if (dev === inputDev) {
+            // Pencere açmayan iş: ekran ortasında kendiliğinden solan rozet (kullanıcı isteği 2026-12-09).
+            const name = inputDev === "mouse" ? "Fare ve dokunmatik" : inputDev === "touch" ? "Dokunmatik" : "Klavye";
+            ankamon.ui.CommandBadge.show(`${name} ${lock ? "kilitleme" : "kilidini açma"} komutu gönderildi`);
+          }
           let target = null;
           for (let i = 0; i < 60 && !target; i++) {
             const res = await ankamon.io.Api.get(`/jobs/${jobId}`);
@@ -848,19 +853,24 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       }
       if (ids.length > 1) {
         const ok = await ankamon.ui.Dialog.confirm(
-          `<b>${ids.length} cihaz</b> kapatılsın mı? Her biri SSH ile tek tek kapatılacak.`, "Kapat");
+          `<b>${ids.length} cihaz</b> kapatılsın mı? Her biri uzaktan yönetim bağlantısıyla tek tek kapatılacak.`, "Kapat");
         if (!ok) {
           return;
         }
       }
-      const job = this.__powerJob({ type: "action", action: "shutdown", device_ids: ids }, "Kapatma çıktısı", "shutdown", "kapatma", user);
+      const job = this.__powerJob({ type: "action", action: "shutdown", device_ids: ids }, "Kapatma çıktısı", "shutdown", "kapatma", user,
+        { devices });
       if (sessionOps && sessionOps.shutdownSent) {
         job.then(jobId => sessionOps.shutdownSent(jobId, devices)).catch(() => {});
       }
     },
 
-    /** Seçili cihazları yeniden başlatır (hazır işlem "reboot"). Birden fazlaysa önce onay alır. @param user {Map?} */
-    async reboot(devices, user) {
+    /**
+     * Seçili cihazları yeniden başlatır (hazır işlem "reboot"). Birden fazlaysa önce onay alır. @param user {Map?}
+     * @param sessionOps {Map?} Cihazlar sayfasının işleyicileri: komut cihaza ulaşınca kutucukta "Yeniden başlatılıyor…"
+     *   (rebootSent — kapanırken kutucuk bağlantı hatası göstermez, kullanıcı isteği 2026-12-09).
+     */
+    async reboot(devices, user, sessionOps) {
       const ids = devices.map(b => b.id);
       if (!ids.length) {
         return;
@@ -872,8 +882,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           return;
         }
       }
-      this.__powerJob({ type: "action", action: "reboot", device_ids: ids }, "Yeniden başlatma çıktısı", "reboot",
-        "yeniden başlatma", user);
+      const job = this.__powerJob({ type: "action", action: "reboot", device_ids: ids }, "Yeniden başlatma çıktısı", "reboot",
+        "yeniden başlatma", user, { devices });
+      if (sessionOps && sessionOps.rebootSent) {
+        job.then(jobId => sessionOps.rebootSent(jobId, devices)).catch(() => {});
+      }
     },
 
     // "Bu pencereyi bir daha gösterme" (kullanıcı isteği) bu kadar süre geçerli; sonra pencere yeniden
@@ -891,7 +904,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
     wol(devices, user, sessionOps) {
       const ids = devices.map(b => b.id);
       if (ids.length) {
-        const job = this.__powerJob({ type: "wol", device_ids: ids }, "Uyandırma (WoL)", "wol", "uyandırma", user, { intro: this.WOL_INTRO });
+        const job = this.__powerJob({ type: "wol", device_ids: ids }, "Uyandırma (WoL)", "wol", "uyandırma", user,
+          { intro: this.WOL_INTRO, devices });
         if (sessionOps && sessionOps.wolSent) {
           job.then(() => sessionOps.wolSent(devices)).catch(() => {});
         }
@@ -910,13 +924,33 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       this.__powerJob(body, caption, kind, verb, user);
     },
 
-    /** @return {Promise} görev kimliği (başlatılamazsa reddedilir; hata zaten gösterilir) */
+    // Çıktı penceresi gizlenmiş işin ekran ortasındaki rozeti (bkz. __powerJob, ui.CommandBadge); listede olmayan iş için
+    // "<Fiil> komutu gönderildi".
+    POWER_BADGE: {
+      wol: "Uyandırma paketi gönderildi",
+      shutdown: "Kapatma komutu gönderildi",
+      reboot: "Yeniden başlatma komutu gönderildi",
+      screen_lock: "Ekranı kilitleme komutu gönderildi",
+      screenshot: "Ekran görüntüsü alma komutu gönderildi",
+      relay_stop: "Ekran aktarımını durdurma komutu gönderildi"
+    },
+
+    /**
+     * @param opts {Map?} {devices: Array — hedef cihaz kayıtları (rozetin ikinci satırında ad/sayı), badge: String — rozet metni}
+     * @return {Promise} görev kimliği (başlatılamazsa reddedilir; hata zaten gösterilir)
+     */
     __powerJob(body, caption, kind, verb, user, opts = {}) {
       const job = ankamon.io.Api.post("/jobs", body).then(res => res.id);
       const key = kind + ".hideUntil";
       const prefs = user ? user.ui_prefs || (user.ui_prefs = {}) : {};
       if ((prefs[key] || 0) > Date.now()) {
-        job.catch(e => ankamon.ui.Dialog.error(e));
+        // Pencere gizli: komutun gittiği ekranın ortasında beliren, kendiliğinden solan rozetle bildirilir (kullanıcı isteği
+        // 2026-12-09 — kapat komutu verilince hiçbir iz kalmıyordu). Rozet iş kuyruğa alınınca; başlatma hatası her durumda pencerede.
+        job.then(() => {
+          const text = opts.badge || this.POWER_BADGE[kind] || `${verb.charAt(0).toLocaleUpperCase("tr-TR")}${verb.slice(1)} komutu gönderildi`;
+          ankamon.ui.CommandBadge.show(text, { sub: opts.devices ? ankamon.ui.CommandBadge.target(opts.devices)
+            : (body.device_ids && body.device_ids.length > 1 ? `${body.device_ids.length} cihaz` : "") });
+        }, e => ankamon.ui.Dialog.error(e));
         return job;
       }
       let footer = null;
@@ -1086,7 +1120,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
             // SSH isteyen gruba asılan eklenti maddesi (ör. Dosyalar ▸ Antivirüs taraması) grup yokken "Diğer"e düşüyordu ve
             // kapalı/yönetilemeyen cihazda da açık kalıyordu (kullanıcı isteği 2026-12-04): seçimde açık, yönetilebilir cihaz yoksa kapalı.
             item.setEnabled(false);
-            item.setToolTipText("Seçili cihaz kapalı ya da şu an yönetilemiyor (Ankamon SSH ile giriş yapamıyor)");
+            item.setToolTipText("Seçili cihaz kapalı ya da şu an yönetilemiyor (uzaktan yönetim bağlantısıyla giriş yapılamıyor)");
           }
           return item;
         }
@@ -1188,7 +1222,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         menu.getChildren()[menu.getChildren().length - 1].setEnabled(off.length > 0);
         add(ICON.shutdown, "Bilgisayarı kapat" + n(on), () => this.shutdown(on, user, sessionOps));
         menu.getChildren()[menu.getChildren().length - 1].setEnabled(on.length > 0);
-        add(ICON.reboot, "Bilgisayarı yeniden başlat" + n(on), () => this.reboot(on, user));
+        add(ICON.reboot, "Bilgisayarı yeniden başlat" + n(on), () => this.reboot(on, user, sessionOps));
         menu.getChildren()[menu.getChildren().length - 1].setEnabled(on.length > 0);
       };
       const group = (icon, label, submenu) => {
@@ -1267,17 +1301,24 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // Ekranı kilitle: "Ekran kilidini aç"a dek cihazda tam ekran "Kilitli"; klavye, fare ve dokunmatik çalışmaz, yeniden
         // açılışta da sürer (bkz. worker executor/screenlock.py). Oturumu kilitle'den (parolayla açılır) ayrı. Ekran grubunda
         // (kullanıcı isteği 2026-11-11: Yönet'e taşınınca "artık yok" sanılıyordu); araç çubuğunda Ekran ve Kilit düğmelerinde.
+        // Yönet ▸ Kilit (kullanıcı isteği 2026-12-09): araç çubuğundaki ayrı Kilit düğmesi Yönet'in altına alındı; alt menüde
+        // eski Kilit düğmesinin maddeleri — ekran kilidi, klavye/fare/dokunmatik kilitleri ve Oturumu kilitle. Giriş kilitleri artık
+        // Yönet'in doğrudan altında değil, yalnız burada. Ekran kilidi Ekran grubunda da kalır (2026-11-11 isteği); Oturumu kilitle
+        // Kullanıcı/oturum'da da.
+        const locks = sub();
         if (can("screen.lock")) {
           // Kapat/yeniden başlat gibi çıktı penceresinin altında "Bu pencereyi bir daha gösterme" kutusu
           // (kullanıcı isteği; __powerJob ile — kutu işaretliyse kilitleme yine yapılır, pencere açılmaz).
           // Durumu bilinmeyen cihaz (screen_locked gelmeyen çağıran) iki maddede de sayılır.
-          stateAdd(display, ICON.screenLock, "Ekranı kilitle" + count, online.filter(b => b.screen_locked !== true), list => (sessionOps && sessionOps.screenLock
-            ? sessionOps.screenLock(list, true)
-            : this.__powerJob({ type: "screen_lock", device_ids: list.map(b => b.id) }, "Ekranı kilitle",
-                "screen_lock", "kilitleme", user)));
-          stateAdd(display, ICON.screenUnlock, "Ekran kilidini aç" + count, online.filter(b => b.screen_locked !== false), list => (sessionOps && sessionOps.screenLock
-            ? sessionOps.screenLock(list, false)
-            : this.__job({ type: "screen_unlock", device_ids: list.map(b => b.id) }, "Ekran kilidini aç")));
+          [display, locks].forEach(target => {
+            stateAdd(target, ICON.screenLock, "Ekranı kilitle" + count, online.filter(b => b.screen_locked !== true), list => (sessionOps && sessionOps.screenLock
+              ? sessionOps.screenLock(list, true)
+              : this.__powerJob({ type: "screen_lock", device_ids: list.map(b => b.id) }, "Ekranı kilitle",
+                  "screen_lock", "kilitleme", user, { devices: list })));
+            stateAdd(target, ICON.screenUnlock, "Ekran kilidini aç" + count, online.filter(b => b.screen_locked !== false), list => (sessionOps && sessionOps.screenLock
+              ? sessionOps.screenLock(list, false)
+              : this.__job({ type: "screen_unlock", device_ids: list.map(b => b.id) }, "Ekran kilidini aç")));
+          });
         }
         if (can("cast")) {
           display.add(this.menuButton(ICON.cast, "Ekranımı yansıt" + count, null, this.__castMenu(os("Ekranımı yansıt", online))));
@@ -1285,33 +1326,53 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // Ekran görüntüsü: Oturumlar ▸ Zaman çizelgesi'nde işaret olarak görünür (bkz. worker executor/screenshot.py).
         if (can("screen.screenshot")) {
           subAdd(display, ICON.screenshot, "Ekran görüntüsü al" + count, () => this.__powerJob(
-            { type: "screenshot", device_ids: online.map(b => b.id) }, "Ekran görüntüsü", "screenshot", "görüntü alma", user));
+            { type: "screenshot", device_ids: online.map(b => b.id) }, "Ekran görüntüsü", "screenshot", "görüntü alma", user,
+            { devices: online }));
         }
         // Ekran aktarımı: sağ tıklanan cihazın ekranı başka cihazlarda (bkz. ui.devices.RelayDialog, executor/relay.py).
         if (can("screen.relay")) {
           subAdd(display, ICON.relay, "Ekranı başka bilgisayara aktar…", () => ankamon.ui.devices.RelayDialog.open(device, os("Ekranı başka bilgisayara aktar…", online), user));
           stateAdd(display, ICON.relayStop, "Ekran aktarımını durdur", online.filter(b => b.relay_source || b.relay_is_source || b.relay_source === undefined),
-            list => this.__powerJob({ type: "relay_stop", device_ids: list.map(b => b.id) }, "Ekran aktarımını durdur", "relay_stop", "durdurma", user));
+            list => this.__powerJob({ type: "relay_stop", device_ids: list.map(b => b.id) }, "Ekran aktarımını durdur", "relay_stop", "durdurma", user,
+              { devices: list }));
         }
         website(display);
         // Klavye/fare/dokunmatik kilidi: seçili cihazların yalnız uygun olanlarına (bkz. worker executor/inputlock.py). Klavye
         // kilidi ekran klavyesini, fare kilidi dokunmayı da kapatır. Durumu bilinmeyen cihaz iki maddede de sayılır.
         if (can("screen.input")) {
-          const locks = b => b.input_locks || [];
+          if (locks.getChildren().length) {
+            locks.add(new qx.ui.menu.Separator());
+          }
+          const inputLocks = b => b.input_locks || [];
           const known = b => b.input_locks !== undefined;
           // Fare kilidi dokunmayı da tuttuğundan dokunmatik "kilitli" sayılır; kendi kilidi yoksa açılacak bir şey de yoktur.
-          const held = (b, d) => locks(b).includes(d) || (d === "touch" && locks(b).includes("mouse"));
+          const held = (b, d) => inputLocks(b).includes(d) || (d === "touch" && inputLocks(b).includes("mouse"));
           const n = list => (list.length > 1 ? ` (${list.length} cihaz)` : "");
           [["keyboard", ICON.keyboard, "Klavyeyi kilitle", "Klavye kilidini aç", "Klavye kilitle"],
             ["mouse", ICON.mouse, "Fareyi kilitle", "Fare kilidini aç", "Fare kilitle"],
             ["touch", ICON.touch, "Dokunmatiği kilitle", "Dokunmatik kilidini aç", "Dokunmatik kilitle"]].forEach(([inputDev, icon, on, off, caption]) => {
             const lockable = online.filter(b => !known(b) || !held(b, inputDev));
-            const unlockable = online.filter(b => !known(b) || locks(b).includes(inputDev));
-            stateAdd(screens, icon, on + n(lockable), lockable, list => this.__powerJob(
-              { type: "input_lock", device: inputDev, lock: true, device_ids: list.map(b => b.id) }, caption, "input_lock", "kilitleme", user));
-            stateAdd(screens, ICON.unlockInput, off + n(unlockable), unlockable, list => this.__job(
+            const unlockable = online.filter(b => !known(b) || inputLocks(b).includes(inputDev));
+            stateAdd(locks, icon, on + n(lockable), lockable, list => this.__powerJob(
+              { type: "input_lock", device: inputDev, lock: true, device_ids: list.map(b => b.id) }, caption, "input_lock", "kilitleme", user,
+              { devices: list, badge: `${caption}me komutu gönderildi` }));
+            stateAdd(locks, ICON.unlockInput, off + n(unlockable), unlockable, list => this.__job(
               { type: "input_lock", device: inputDev, lock: false, device_ids: list.map(b => b.id) }, off));
           });
+        }
+        // Oturumu kilitle (Kullanıcı/oturum'daki maddenin eşi — eski Kilit düğmesinde de vardı).
+        if (can("devices.login")) {
+          const lockableSessions = online.filter(b => (b.session_username === undefined || !!b.session_username) && b.session_locked !== true);
+          if (locks.getChildren().length) {
+            locks.add(new qx.ui.menu.Separator());
+          }
+          stateAdd(locks, ICON.lock, "Oturumu kilitle" + (lockableSessions.length > 1 ? ` (${lockableSessions.length} cihaz)` : ""),
+            lockableSessions, list => this.sessionAction("lock", list, sessionOps));
+        }
+        if (locks.getChildren().length) {
+          screens.add(this.menuButton(ICON.lock, "Kilit", null, locks));
+        } else {
+          locks.dispose();
         }
         // Yönet ▸ Ses kontrolü (kullanıcı isteği 2026-11-24): sessize al/aç, düzey, en yüksek düzey sınırı (cihazda bekçi) —
         // bkz. ui.devices.SoundControl. Ekranlar kutucuğundaki ses simgesi aynı alt menüyü açar; araç çubuğunda Yönet aynası.
@@ -1627,7 +1688,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         group.add(box);
         if (name === "root") {
           group.add(new qx.ui.basic.Label('<span style="color:#c42b1c">Ankamon cihazlara root ile bağlanır: yeni parola bu cihazlar ' +
-            "için kaydedilir, bağlantı onunla sürer. Genel parola (Ayarlar ▸ SSH erişimi) değişmez.</span>")
+            "için kaydedilir, bağlantı onunla sürer. Genel parola (Ayarlar ▸ Cihaz erişimi) değişmez.</span>")
             .set({ rich: true, wrap: true }));
         }
         const pair = pairBox();

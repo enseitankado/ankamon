@@ -254,10 +254,10 @@ def _ssh(device: dict, user: str, password: str, script: str, timeout: int, stdi
         return {"status": "failed", "rc": None, "output": f"Zaman aşımı ({timeout} sn)."}
     out = proc.stdout.decode("utf-8", "replace").strip()
     if proc.returncode == 5:
-        return {"status": "unreachable", "rc": 5, "output": "SSH parolası reddedildi."}
+        return {"status": "unreachable", "rc": 5, "output": "Uzaktan yönetim bağlantısında parola reddedildi."}
     if proc.returncode == 255:
         err = proc.stderr.decode("utf-8", "replace").strip()
-        return {"status": "unreachable", "rc": 255, "output": err or "SSH bağlantısı kurulamadı."}
+        return {"status": "unreachable", "rc": 255, "output": err or "Uzaktan yönetim bağlantısı kurulamadı."}
     return {"status": "ok" if proc.returncode == 0 else "failed", "rc": proc.returncode, "output": out}
 
 

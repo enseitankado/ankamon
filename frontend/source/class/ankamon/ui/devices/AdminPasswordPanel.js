@@ -51,7 +51,7 @@ qx.Class.define("ankamon.ui.devices.AdminPasswordPanel", {
     this.__select.addListener("changeSelection", () => this.__loadStatus());
     top.add(this.__select, { flex: 1 });
     this.add(top);
-    this.add(new qx.ui.basic.Label("Parola yalnız bu bilgisayarda değişir. Genel parola (Ayarlar ▸ SSH erişimi) ve öteki bilgisayarlar etkilenmez.")
+    this.add(new qx.ui.basic.Label("Parola yalnız bu bilgisayarda değişir. Genel parola (Ayarlar ▸ Cihaz erişimi) ve öteki bilgisayarlar etkilenmez.")
       .set({ rich: true, wrap: true, textColor: "app-muted" }));
 
     this.__sections = accounts.map(name => this.__section(name));

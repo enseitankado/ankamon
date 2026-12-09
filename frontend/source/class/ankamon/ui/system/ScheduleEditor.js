@@ -43,7 +43,7 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
 
     /** Türlerin pencerede gösterilen açıklaması (ayar istemeyen türler için). */
     HINTS: {
-      diagnose: "Haftalık otomatik SSH denetiminin aynısı: sonuç Sağlık ▸ Denetle (SSH denetim raporları) ve Sağlık ▸ Durum'a yansır. Kapalı cihazlar denetlenemez.",
+      diagnose: "Haftalık otomatik uzak bağlantı denetiminin aynısı: sonuç Sağlık ▸ Denetle (denetim raporları) ve Sağlık ▸ Durum'a yansır. Kapalı cihazlar denetlenemez.",
       anomaly_scan: "Seçilen sürekli izleme denetimlerinin cihazda anlık yoklaması: sonuç Sağlık ▸ Denetle'ye yansır.",
       wol: "Kapalı cihazları Wake-on-LAN ile açar (cihazın BIOS'unda WoL açık olmalı).",
       wake: "Güç tasarrufuna girmiş (kararmış) ekranı uyandırır.",
@@ -246,7 +246,7 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
           when.add(line("Tarih", date, "Saat", onceTime));
         } else if (repeat === "when_online") {
           // Saatle değil cihaz durumuyla (göç 061): yalnız "Seçili cihazlar" hedefiyle.
-          when.add(new qx.ui.basic.Label("Seçili cihazlardan her biri çevrimiçi (ve SSH ile erişilebilir) olduğunda görev o " +
+          when.add(new qx.ui.basic.Label("Seçili cihazlardan her biri çevrimiçi (ve uzaktan yönetim bağlantısıyla erişilebilir) olduğunda görev o " +
             "cihazda bir kez çalışır; şu an çevrimiçi olanlarda hemen. Hepsinde çalışınca görev kendiliğinden durur.")
             .set({ rich: true, wrap: true, textColor: "app-muted" }));
           targetSel.setValue(true);

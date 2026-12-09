@@ -316,7 +316,7 @@ def _run_job(job) -> None:
         elif job["type"] in ("command", "action"):
             user, password = _device_access(conn)
             if not password:
-                raise RuntimeError("SSH parolası tanımlı değil (Ayarlar → SSH erişimi).")
+                raise RuntimeError("Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi).")
             # Betik/komut hedefin ailesine göre (Linux: bash run.sh, Windows: PowerShell run.ps1, macOS: bash run.macos.sh).
             texts = {f: _job_text(job, f, disabled) for f in {families[t["device_id"]] for t in targets}}
             env = next(iter(texts.values()))[1] if texts else None
@@ -424,7 +424,7 @@ def _run_job(job) -> None:
         elif job["type"] == "whoami":
             user, password = _device_access(conn)
             if not password:
-                raise RuntimeError("SSH parolası tanımlı değil (Ayarlar → SSH erişimi).")
+                raise RuntimeError("Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi).")
             # Burada (command/action'ın aksine) cihazlar PARALEL sorgulanır: her cihaz bağımsız,
             # tek satırlık bir sonuç üretir — sırayla okunacak bir çıktı akışı yok, önizleme
             # kutucuklarının hepsi aynı anda "sorgulanıyor" göstermesi de bunu gerektiriyor (bkz.
@@ -474,7 +474,7 @@ def _run_job(job) -> None:
             # okumaları için kendi bağlantısını açar, job_targets'a yazmak ana iş parçacığında sırayla.
             user, password = _device_access(conn)
             if not password:
-                raise RuntimeError("SSH parolası tanımlı değil (Ayarlar → SSH erişimi).")
+                raise RuntimeError("Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi).")
             kinds = list((job["params"] or {}).get("kinds") or [])
             hostnames = {r["id"]: r["hostname"] for r in conn.execute(
                 "SELECT id, hostname FROM devices WHERE id = ANY(%s)", ([t["device_id"] for t in targets],)).fetchall()}
@@ -517,7 +517,7 @@ def _run_job(job) -> None:
             if pending:
                 user, password = _device_access(conn)
                 if not password:
-                    raise RuntimeError("SSH parolası tanımlı değil (Ayarlar → SSH erişimi).")
+                    raise RuntimeError("Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi).")
                 n = whoami.dynamic_concurrency()
                 with ThreadPoolExecutor(max_workers=max(1, min(n, len(pending)))) as pool:
                     futures = {pool.submit(hwfacts.query, t, user, password): t for t in pending}
@@ -540,7 +540,7 @@ def _run_job(job) -> None:
                 else:
                     user, password = _device_access(conn)
                     if not password:
-                        raise RuntimeError("SSH parolası tanımlı değil (Ayarlar → SSH erişimi).")
+                        raise RuntimeError("Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi).")
                     result = accounts.list_accounts(t, user, password)
                     extra = result.pop("extra_facts", None)
                     if result["status"] == "ok":
@@ -554,7 +554,7 @@ def _run_job(job) -> None:
             username = (job["params"] or {}).get("username", "")
             user, password = _device_access(conn)
             if not password:
-                raise RuntimeError("SSH parolası tanımlı değil (Ayarlar → SSH erişimi).")
+                raise RuntimeError("Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi).")
             if job["type"] == "login":
                 def work(t):
                     return accounts.login(t, user, password, username)
@@ -630,7 +630,7 @@ def _run_job(job) -> None:
             usernames = (job["params"] or {}).get("usernames") or []
             user, password = _device_access(conn)
             if not password:
-                raise RuntimeError("SSH parolası tanımlı değil (Ayarlar → SSH erişimi).")
+                raise RuntimeError("Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi).")
             keep = backup.keep_hours(conn)
             removed = backup.cleanup(keep_job=keep)
             if removed:
@@ -650,7 +650,7 @@ def _run_job(job) -> None:
             params = job["params"] or {}
             user, password = _device_access(conn)
             if not password:
-                raise RuntimeError("SSH parolası tanımlı değil (Ayarlar → SSH erişimi).")
+                raise RuntimeError("Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi).")
             backup.cleanup(keep_job=backup.keep_hours(conn))
             try:
                 row = conn.execute("SELECT is_admin FROM users WHERE username = %s", (job["username"],)).fetchone()
@@ -675,7 +675,7 @@ def _run_job(job) -> None:
             params = job["params"] or {}
             user, password = _device_access(conn)
             if not password:
-                raise RuntimeError("SSH parolası tanımlı değil (Ayarlar → SSH erişimi).")
+                raise RuntimeError("Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi).")
             if job["type"] == "cast_start":
                 def work(t):
                     return cast.start(t, user, password, params.get("stream", ""), bool(params.get("audio")),
@@ -732,7 +732,7 @@ def _run_job(job) -> None:
             # ilerler). Her iş parçacığı KENDİ veritabanı bağlantısını açar (command/action'daki not).
             user, password = _device_access(conn)
             if not password:
-                raise RuntimeError("SSH parolası tanımlı değil (Ayarlar → SSH erişimi).")
+                raise RuntimeError("Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi).")
             # Görev başında hepsi "running" işaretlendi; sırası gelmeyenler "Sırada" görünsün.
             conn.execute("UPDATE job_targets SET status = 'queued' WHERE job_id = %s", (job["id"],))
 

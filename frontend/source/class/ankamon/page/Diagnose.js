@@ -300,7 +300,7 @@ qx.Class.define("ankamon.page.Diagnose", {
       const esc = s => qx.bom.String.escape(String(s ?? ""));
       const sc = this.__schedule;
       let s = "<b>Denetle</b>: seçili cihazlara şimdi bakar. ① cihazları, ② denetimleri seçip düğmeye basın (<i>Tam denetim</i> = " +
-        "uzak bağlantı/SSH denetimi: disk (SMART) ve boş alan, işlemci ve kasa sıcaklığı, fan, RAM, güncellemeler, başarısız " +
+        "uzak bağlantı denetimi: disk (SMART) ve boş alan, işlemci ve kasa sıcaklığı, fan, RAM, güncellemeler, başarısız " +
         "servisler…; altındakiler sürekli izleme denetimlerinin anlık yoklaması). ③ Sonuçlar'daki " +
         "tabloda tam denetim, anlık yoklama ve süren sürekli izleme bulguları birlikte görünür (satıra " +
         "çift tık: tamamı). BIOS pili ve saat sürekli izlemededir.";

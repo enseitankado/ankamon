@@ -69,7 +69,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
         return b;
       };
       this.__buttons = {
-        add: B("＋ Yeni görev", () => this.__edit(null), "Hazır işlem, komut, SSH denetimi, anomali taraması… zamanla"),
+        add: B("＋ Yeni görev", () => this.__edit(null), "Hazır işlem, komut, uzak bağlantı denetimi, anomali taraması… zamanla"),
         edit: B("Düzenle", () => this.__edit(this.__selected())),
         run: B("▸ Şimdi çalıştır", () => this.__runNow(), "Zamanlamaya dokunmadan bir kez çalıştırır"),
         toggle: B("Durdur", () => this.__toggle()),
@@ -97,7 +97,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
     __buildResults() {
       const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
       box.add(new qx.ui.basic.Label("Zamanlanmış görevlerin ve Ankamon'un otomatik görevlerinin son 30 günlük çalıştırmaları. " +
-        "Çift tık: görev çıktısı. SSH denetimi ve anomali taraması sonuçları Sağlık ekranlarına da yansır (sağ menü ▸ Sağlık ▸ Denetle).")
+        "Çift tık: görev çıktısı. Uzak bağlantı denetimi ve anomali taraması sonuçları Sağlık ekranlarına da yansır (sağ menü ▸ Sağlık ▸ Denetle).")
         .set({ rich: true, wrap: true, textColor: "app-muted" }));
       this.__runs = this.__page._createTable([
         { id: "time", label: "Zaman", width: 140 },
@@ -137,7 +137,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
         at(s.last_run_at), s.last_status ? F.jobStatus(s.last_status) + (s.last_summary ? " · " + s.last_summary : "") : "",
         s.enabled ? "Etkin" : "Durdu"
       ]));
-      const typeName = t => d.types[t] || ext[t] || { diagnose: "SSH denetimi (tam)", anomaly_scan: "Anomali taraması" }[t] || t || "";
+      const typeName = t => d.types[t] || ext[t] || { diagnose: "Uzak bağlantı denetimi (tam)", anomaly_scan: "Anomali taraması" }[t] || t || "";
       this.__runs.getTableModel().setData(d.runs.map((r, i) => [
         i, at(r.fired_at), r.source === "auto" ? r.title : r.name,
         r.source === "auto" ? "Ankamon (otomatik)" : r.manual ? "Zamanlanmış (elle)" : "Zamanlanmış",

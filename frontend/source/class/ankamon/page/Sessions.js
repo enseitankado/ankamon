@@ -99,6 +99,8 @@ qx.Class.define("ankamon.page.Sessions", {
      * grubun cihazlarına süzülür. @param id {Integer} grup (0: hepsi) @param devices {Array} grubun cihaz kaydı kimlikleri
      */
     setGroup(id, devices) {
+      // Her grubun kendi süzgeçleri (kullanıcı isteği 2026-12-09): sekmeler her grupta aynı widget, değerler grup başına ayrılır.
+      [this.__list, this.__movements, this.__chats].forEach(tab => tab.scopeFilters(id));
       this.__groupDevices = id ? new Set(devices || []) : null;
       // Hareketler ve Sohbet geçmişi de aynı grubun cihazlarıyla (satırlar device_id'ye göre süzülür).
       this.__movements.setGroupDevices(this.__groupDevices);

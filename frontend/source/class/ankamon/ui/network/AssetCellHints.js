@@ -94,24 +94,24 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
 
     /** Ağ ▸ Akıllı Tahtalar (page.Devices) — Varlıklar'ın akıllı tahta alt kümesi. */
     DEVICES: {
-      status: "Cihaz şu an ağda mı? Varlıklar'daki durumla aynıdır: ağ taraması cihazı görüyorsa ya da SSH yanıt " +
+      status: "Cihaz şu an ağda mı? Varlıklar'daki durumla aynıdır: ağ taraması cihazı görüyorsa ya da uzaktan yönetim bağlantısı yanıt " +
         "veriyorsa 'Çevrimiçi', görülmüyorsa 'Kapalı'.",
       // manageable yok: hücre ipucu yalnız o hücrenin durumunu anlatır (page.Devices.manageableCellHint — kullanıcı isteği 2026-12-01).
       name: "Cihazın adı: verdiğiniz takma ad, yoksa cihazın bilgisayar adı ya da IP adresi.",
-      hostname: "Cihazın kendine verdiği ad (ör. etap-8ab8fb). Cihazın gönderdiği loglardan ya da SSH ile sorularak öğrenilir.",
+      hostname: "Cihazın kendine verdiği ad (ör. etap-8ab8fb). Cihazın gönderdiği loglardan ya da uzaktan yönetim bağlantısıyla sorularak öğrenilir.",
       ip: "Cihazın ağdaki şu anki adresi. Cihazın MAC'i ağ taramasında hangi adreste görülürse o yazılır (DHCP adresi değiştirebilir).",
       mac: "Kablolu ağ kartının fabrika kimliği. Cihaz bu adresle tanınır; kapalı cihazı uzaktan açmak (Wake-on-LAN) da bununla yapılır.",
-      wifi_mac: "Kablosuz (Wi-Fi) kartın fabrika kimliği. Cihaza SSH ile bağlanılıp kartın kalıcı adresi okunur " +
+      wifi_mac: "Kablosuz (Wi-Fi) kartın fabrika kimliği. Cihaza uzaktan yönetim bağlantısıyla bağlanılıp kartın kalıcı adresi okunur " +
         "(Wi-Fi taramalarında görünen rastgele adres değil).",
       mac_vendor: "Ağ kartını üreten firma (Varlıklar'daki Marka (MAC)). MAC adresinin ilk yarısı üreticiye ayrılmıştır; Ankamon " +
         "bu kısmı üretici listesinde (IEEE OUI) arar — cihazın kendi markası olmayabilir (o, Marka / model sütununda).",
       brand_model: "Cihazın kendi markası ve modeli — Cihaz ayrıntıları penceresindeki Marka / model. Elle yazıldıysa o; yoksa " +
         "Ankamon'un bulduğu değer (tahta modeli, cihazın tarama sırasında kendini tanıtması); o da yoksa cihazın donanım bilgisinden " +
         "okunan üretici ve ürün adı.",
-      session: "Cihazda şu an kim oturum açmış. Ankamon 30 saniyede bir SSH ile cihaza sorar. '(kilitli)': ekran kilitli; " +
+      session: "Cihazda şu an kim oturum açmış. Ankamon 30 saniyede bir uzaktan yönetim bağlantısıyla cihaza sorar. '(kilitli)': ekran kilitli; " +
         "'Oturum kapalı': giriş ekranında bekliyor.",
-      wifi: "Cihazın Wi-Fi kartı açık mı, bir ağa bağlı mı. Donanım bilgisi toplanırken SSH ile cihaza sorulur.",
-      cable: "Cihaz yerel ağa kabloyla bağlı mı. Cihazın ağ kartlarının durumu SSH ile okunur; okunamazsa logların " +
+      wifi: "Cihazın Wi-Fi kartı açık mı, bir ağa bağlı mı. Donanım bilgisi toplanırken uzaktan yönetim bağlantısıyla cihaza sorulur.",
+      cable: "Cihaz yerel ağa kabloyla bağlı mı. Cihazın ağ kartlarının durumu uzaktan yönetim bağlantısıyla okunur; okunamazsa logların " +
         "hangi karttan geldiğine bakılır.",
       sound: "Bilgisayarın sesi açık mı, düzeyi kaç. Ankamon sesi sürekli yoklamaz: her ses işleminden sonra ve sağ menü " +
         "Yönet ▸ Ses kontrolü ▸ Ses durumunu oku ile oturum açık kullanıcının (oturum yoksa giriş ekranının) ses ayarına bakar; " +
@@ -119,10 +119,10 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
         "açık, düzey %65; 'Sessiz': ses kapatılmış. Hiç okunmamışsa, ekran kapalıyken (ses çıkışı görünmez) ya da cihaz " +
         "çevrim dışıyken boş kalır. '≤50': Yönet ▸ Ses kontrolü ▸ Sesi sınırla ile konan en yüksek düzey — cihazdaki " +
         "kullanıcı sesi bunun üstüne çıkaramaz (sınır 30 saniyede bir okunur). Yönet ▸ Ses kontrolü ile kapatılır, ayarlanır, sınırlanır.",
-      disk_total: "Cihazın disk kapasitesi. Cihaz ilk tanındığında SSH ile donanım bilgisi toplanırken okunur.",
-      ram_total: "Cihazın bellek (RAM) miktarı. Donanım bilgisi toplanırken SSH ile okunur.",
+      disk_total: "Cihazın disk kapasitesi. Cihaz ilk tanındığında uzaktan yönetim bağlantısıyla donanım bilgisi toplanırken okunur.",
+      ram_total: "Cihazın bellek (RAM) miktarı. Donanım bilgisi toplanırken uzaktan yönetim bağlantısıyla okunur.",
       bios: "Anakartın yazılımı olan BIOS'un sürümü. Donanım bilgisi toplanırken cihazın kendisinden okunur.",
-      kernel: "Cihazdaki Linux çekirdeğinin (işletim sisteminin kalbi) sürümü. SSH ile cihaza sorulur.",
+      kernel: "Cihazdaki Linux çekirdeğinin (işletim sisteminin kalbi) sürümü. Uzaktan yönetim bağlantısıyla cihaza sorulur.",
       board_model: "Cihazın içindeki anakartın modeli. Donanım bilgisi toplanırken cihazın kendisinden okunur.",
       cpu_model: "Cihazın işlemci modeli. Donanım bilgisi toplanırken cihazın kendisinden okunur.",
       cpu_phys_cores: "İşlemcinin gerçek (fiziksel) çekirdek sayısı. Donanım bilgisi toplanırken okunur.",
@@ -139,7 +139,7 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
       sensors: "Bu cihazdan sensör verisi (işlemci, bellek, disk, sıcaklık, fan…) geliyor mu? 'Metrik izlemeyi kur' ile cihaza " +
         "kurulan ölçüm programı (node_exporter) dakikada bir okunur. Var: son 24 saatte veri geldi. Yok: gelmedi (program " +
         "kurulu değil ya da cihaz kapalı).",
-      seen: "Cihazın en son görüldüğü an (ağ taraması, SSH ya da log ile).",
+      seen: "Cihazın en son görüldüğü an (ağ taraması, uzaktan yönetim bağlantısı ya da log ile).",
       log: "Cihazın Ankamon'a en son log (olay kaydı) gönderdiği an. Cihaz sistem loglarını ağ üzerinden Ankamon'a yollar.",
       location: "Cihazın tesiste durduğu yer. Tesis Envanteri kodu il.ilçe.tesis.bina.kat.salon ile yazılır (ör. 55.11.165.1.2.15 " +
         "= 55 il, 11 ilçe, 165 tesis, 1. bina, 2. kat, 15. salon); kod bilinmiyorsa düz yazı da olur. Ankamon bunu kendisi " +

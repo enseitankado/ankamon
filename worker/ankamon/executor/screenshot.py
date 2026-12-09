@@ -113,7 +113,7 @@ def take(conn, device: dict, user: str, password: str, taken_by: str) -> dict:
     except subprocess.TimeoutExpired:
         return {"status": "failed", "rc": None, "output": "Zaman aşımı (30 sn)."}
     if proc.returncode in (5, 255):
-        return {"status": "unreachable", "rc": proc.returncode, "output": "SSH ile ulaşılamadı."}
+        return {"status": "unreachable", "rc": proc.returncode, "output": "Uzaktan yönetim bağlantısıyla ulaşılamadı."}
     if proc.returncode != 0 or proc.stdout[:2] != b"\xff\xd8":
         text = (proc.stderr or proc.stdout[:300]).decode("utf-8", "replace").strip()
         return {"status": "failed", "rc": proc.returncode, "output": text or "Görüntü alınamadı."}

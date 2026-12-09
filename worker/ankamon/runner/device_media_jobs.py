@@ -109,7 +109,7 @@ def run(conn, job, targets, names, results) -> None:
         return
     user, password = _device_access(conn)
     if not password:
-        raise RuntimeError("SSH parolası tanımlı değil (Ayarlar → SSH erişimi).")
+        raise RuntimeError("Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi).")
 
     if kind == "screenshot":
         taken_by = job["username"] or "?"

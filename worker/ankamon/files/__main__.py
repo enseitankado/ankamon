@@ -88,7 +88,7 @@ def _access(device_id: int, username: str) -> dict:
             raise RemoteError("Cihaz bulunamadı ya da IP adresi yok.")
         user, password = _device_access(conn)
     if not password:
-        raise RemoteError("SSH parolası tanımlı değil (Ayarlar → SSH erişimi).")
+        raise RemoteError("Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi).")
     return {"id": device["id"], "ip": device["ip"], "name": device["name"], "user": user, "password": password}
 
 

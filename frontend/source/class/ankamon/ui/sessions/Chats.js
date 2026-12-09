@@ -71,6 +71,11 @@ qx.Class.define("ankamon.ui.sessions.Chats", {
     /** Sol menüde grubun altından açıldıysa o grubun cihaz kayıtları (Set); null: bütün cihazlar (bkz. page.Sessions setGroup). */
     __groupDevices: null,
 
+    /** Grup değişince süzgeçler grup başına ayrılır (bkz. page.Sessions setGroup, Base.scopeFilters). */
+    scopeFilters(scope) {
+      ankamon.page.Base.scopeFilters(this.__fields, scope);
+    },
+
     setGroupDevices(set) {
       const changed = String(set ? [...set] : null) !== String(this.__groupDevices ? [...this.__groupDevices] : null);
       this.__groupDevices = set;

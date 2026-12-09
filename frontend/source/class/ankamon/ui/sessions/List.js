@@ -87,6 +87,11 @@ qx.Class.define("ankamon.ui.sessions.List", {
   },
 
   members: {
+    /** Grup değişince süzgeçler grup başına ayrılır (bkz. page.Sessions setGroup, Base.scopeFilters). */
+    scopeFilters(scope) {
+      ankamon.page.Base.scopeFilters(this.__filterFields, scope);
+    },
+
     __page: null,
     __table: null,
     __columns: null,
