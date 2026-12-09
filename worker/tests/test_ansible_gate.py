@@ -89,6 +89,8 @@ class UnitTest(unittest.TestCase):
         to = ansible_gate.to_result({"status": "failed", "rc": None, "msg": "Task failed: Timed out after 3 second(s)."})
         self.assertEqual((to["status"], to["rc"]), ("timeout", None))
         self.assertIn("zaman aşımı", to["output"])
+        bare = ansible_gate.to_result({"status": "failed", "rc": 3, "stdout": "", "stderr": "", "msg": "non-zero return code"})
+        self.assertEqual((bare["status"], bare["rc"], bare["output"]), ("failed", 3, ""))
 
     def test_stdin_playbook(self):
         play = ansible_gate._playbook(30, stdin=True)

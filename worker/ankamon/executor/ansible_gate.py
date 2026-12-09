@@ -200,8 +200,8 @@ def to_result(line: dict) -> dict:
         return {"status": "timeout" if timed_out else "failed", "rc": None, "stdout": stdout, "stderr": stderr or text,
                 "output": ((stdout.strip() + "\n") if stdout.strip() else "") + text, "changed": bool(line.get("changed"))}
     output = (stdout.strip() + ("\n" + stderr if stderr else "")).strip()
-    if not output and status != "ok":
-        output = msg
+    # Çıkış kodu olan başarısızlıkta Ansible'ın iletisi («non-zero return code») metne konmaz: çağıran kendi iletisini
+    # (ör. «çıkış kodu 3») kurar. Modül hatası (rc yok) yukarıda Ansible iletisiyle döner.
     return {"status": "ok" if status == "ok" and rc == 0 else "failed", "rc": rc, "stdout": stdout, "stderr": stderr,
             "output": output, "changed": bool(line.get("changed"))}
 
