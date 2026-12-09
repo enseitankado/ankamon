@@ -6,9 +6,9 @@
 # Alpine sürümünden gelir; yamalı paketleri yakalamak haftalık güvenlik taramasının işidir.
 version: 2
 updates:
-  # Dockerfile'lardaki FROM etiketleri (timescaledb, node, filebrowser, mediamtx) ve Trivy.
+  # Dockerfile'lardaki FROM etiketleri (timescaledb, node, filebrowser, mediamtx), Trivy ve gitleaks.
   - package-ecosystem: docker
-    directories: ["/", "/docker/rsyslog", "/.github/trivy"]
+    directories: ["/", "/docker/rsyslog", "/.github/trivy", "/.github/gitleaks"]
     schedule: { interval: weekly, day: monday }
     open-pull-requests-limit: 5
     labels: [dependencies]

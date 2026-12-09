@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 Özgür Koca <ozgurkoca@gmail.com>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# gitleaks yapılandırması (bkz. .github/workflows/gizli-bilgi-taramasi.yml): gitleaks'in varsayılan kuralları
+# (parola, özel anahtar, erişim jetonu …) aynen kullanılır; aşağıda yalnız doğrulanmış yanlış alarmlar elenir.
+# Eleme dar tutulur (dosya + değer birlikte): aynı değer başka bir dosyada yine yakalanır.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Parola maskeleme kurallarının testindeki uydurma parola (curl -u ali:gizli123 …)"
+condition = "AND"
+# Geçmiş taramasında yol depo köküne göredir; klasör taramasında (gitleaks dir) başa tarama yolu eklenir.
+paths = ['''(^|/)worker/tests/test_session_activity_rules\.py$''']
+# Kuralın yakaladığı değer "kullanıcı:parola" biçimindedir (ali:gizli123).
+regexes = ['''(^|:)gizli123$''']

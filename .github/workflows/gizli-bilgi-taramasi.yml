@@ -1,0 +1,47 @@
+# SPDX-FileCopyrightText: 2026 Özgür Koca <ozgurkoca@gmail.com>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Gizli bilgi taraması (gitleaks): depo geçmişinin tamamında parola, özel anahtar, erişim jetonu … aranır. Bulgu
+# varsa iş kırmızı olur. Push edilmiş bir sır geçmişte kalır: önce o sır geçersiz kılınır (parola/anahtar
+# değiştirilir); yanlış alarmsa .gitleaks.toml'a dar bir eleme yazılır. Depo public, iş günlükleri de herkese açık:
+# bulgular --redact ile maskeli yazılır. Yerelde aynı tarama (ana depo dizininde; worktree'nin .git dosyası
+# konteynerde çözülmez):
+#   docker build -q -t gitleaks-pinned .github/gitleaks && docker run --rm --user "$(id -u):$(id -g)" \
+#     -v "$PWD:/repo:ro" gitleaks-pinned git /repo --redact --no-banner --verbose
+# gitleaks yalnız sır biçimlerini tanır; commit mesajındaki hostname/IP gibi ortam bilgisini yakalamaz
+# (onun için yerelde scripts/git-hooks/pre-push + .git/info/private-words).
+name: gizli-bilgi-taramasi
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "41 3 * * 1"   # her pazartesi 03:41 UTC: yeni gitleaks kurallarıyla bütün geçmiş yeniden taranır
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gizli-bilgi-taramasi-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0          # bütün geçmiş (yalnız son commit değil)
+          persist-credentials: false
+
+      - name: gitleaks imajı
+        run: docker build -q -t gitleaks-pinned .github/gitleaks
+
+      - name: Bütün geçmişi tara
+        # Konteyner, çalışma dizininin sahibi olan runner kullanıcısıyla çalışır: git başka kullanıcının deposunu
+        # "dubious ownership" diye reddederdi; konteyner root yetkisi de almamış olur.
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" \
+            gitleaks-pinned git /repo --redact --no-banner --verbose
