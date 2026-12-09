@@ -393,6 +393,7 @@ class Tile {
     this.el.querySelector(".name").textContent = device.name || ("#" + device.id);
     this.view = this.el.querySelector(".view");
     this.msg = this.el.querySelector(".msg");
+    this.state = "connecting";   // ilk yazı "Bağlanıyor…" (bkz. setState)
     this.whoamiEl = this.el.querySelector(".whoami");
     this.statsEl = this.el.querySelector(".stats");
     this.sdEl = this.el.querySelector(".sleep .sd");
@@ -675,6 +676,15 @@ class Tile {
     this.showSound();
     this.tickShutdown();
     this.refreshWanted();
+    // Kapanış komutu, kutucuk zaten bağlantı hatası ya da "Bağlanıyor…" gösterirken geldiyse (yeniden deneme beklenmeden)
+    // yazı hemen "Kapanıyor…" olur; kapanış yazısı cihaz kapanmadan kalkarsa (komut işlemedi) önceki durum geri gelir.
+    if (this.closingText() && (this.state === "error" || this.state === "connecting")) {
+      this.setState(this.state, this.msg.innerHTML);
+    } else if (this.state === "closing" && !this.closingText() && this.preClosing) {
+      const prev = this.preClosing;
+      this.preClosing = null;
+      this.setState(prev.state, prev.text);
+    }
     if ((device.refresh || 0) !== this.refreshNonce) {
       this.refreshNonce = device.refresh || 0;
       this.refreshStream();
@@ -1033,9 +1043,11 @@ class Tile {
     // Kapanış/yeniden başlatma sürerken bağlantı hataları ve "Bağlanıyor…" yerine kapanış yazısı (bkz. closingText);
     // yeniden deneme olağan biçimde sürer (komut cihazda işlemediyse cihaz kapanmaz, akış kendiliğinden döner).
     if ((state === "error" || state === "connecting") && this.closingText()) {
+      this.preClosing = { state, text };   // kapanış yazısı kalkınca (komut işlemedi) yerine konacak durum
       state = "closing";
       text = this.closingText();
     }
+    this.state = state;
     if (state === "live") this.quietRetry = false;
     this.el.classList.toggle("live", state === "live");
     this.el.classList.toggle("error", state === "error");
