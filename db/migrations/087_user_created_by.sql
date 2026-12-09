@@ -1,3 +1,4 @@
+-- SPDX-FileCopyrightText: 2026 Özgür Koca <ozgurkoca@gmail.com>
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 
 -- Kullanıcı ekleyebilir yetkisi (users.create — kullanıcı isteği 2026-12-07): yönetici olmayan bir kullanıcı Sistem ▸ Kullanıcılar ▸

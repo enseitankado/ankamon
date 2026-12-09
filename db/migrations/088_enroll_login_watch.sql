@@ -1,3 +1,4 @@
+-- SPDX-FileCopyrightText: 2026 Özgür Koca <ozgurkoca@gmail.com>
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 
 -- Giriş ekranı ▸ İstemci ekle penceresinin canlı izlemesi (kullanıcı isteği 2026-12-07): komutu üreten tarayıcıya yalnız bir kez
