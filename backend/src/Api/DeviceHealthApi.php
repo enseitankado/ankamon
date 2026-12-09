@@ -72,7 +72,9 @@ final class DeviceHealthApi
                 "SELECT a.id, a.kind, a.device_id, COALESCE(NULLIF(b.label, ''), NULLIF(a.device_name, ''), a.host) AS device,
                         extract(epoch FROM a.started_at)::bigint AS since, a.detail
                  FROM anomalies a LEFT JOIN devices b ON b.id = a.device_id
-                 WHERE a.ended_at IS NULL ORDER BY a.started_at DESC"
+                 -- Cihaz kaydına bağlı olmayan varlık kaydı (ör. Açık kalan cihaz — bir yazıcı) kısıtlı kullanıcıya yalnız
+                 -- varlığı görebiliyorsa (bkz. AnomaliesApi::assetScopeSql).
+                 WHERE a.ended_at IS NULL AND " . AnomaliesApi::assetScopeSql('a') . " ORDER BY a.started_at DESC"
             );
             foreach ($rows as $r) {
                 $k = $kinds[$r['kind']] ?? [];
@@ -91,8 +93,8 @@ final class DeviceHealthApi
         if ($ssh) {
             foreach ((new DiagnoseApi())->latest()['job']['targets'] as $t) {
                 $bid = (int) $t['device_id'];
-                $how = ($t['run_auto'] === true || $t['run_auto'] === 't' ? 'Haftalık otomatik SSH denetimi'
-                    : 'Elle başlatılan SSH denetimi' . ($t['run_by'] ? ' (' . $t['run_by'] . ')' : ''));
+                $how = ($t['run_auto'] === true || $t['run_auto'] === 't' ? 'Haftalık otomatik uzak bağlantı denetimi'
+                    : 'Elle başlatılan uzak bağlantı denetimi' . ($t['run_by'] ? ' (' . $t['run_by'] . ')' : ''));
                 $lastRuns[$bid] = ['at' => $t['finished_at'] === null ? null : (int) $t['finished_at'],
                     'status' => $t['status'], 'run_id' => (int) $t['run_id'], 'how' => $how];
                 $base = ['device_id' => $bid, 'device' => $t['device'], 'path' => 'ssh', 'source' => 'SSH denetimi',
@@ -100,7 +102,7 @@ final class DeviceHealthApi
                     'run_id' => (int) $t['run_id'], 'origin' => null];
                 if ($t['status'] !== 'ok') {
                     $findings[] = $base + ['how' => $how, 'check' => 'Denetlenemedi', 'level' => 'info',
-                        'text' => trim((string) $t['output']) ?: 'Cihaza SSH ile bağlanılamadı.', 'advice' => null];
+                        'text' => trim((string) $t['output']) ?: 'Cihaza uzaktan yönetim bağlantısıyla bağlanılamadı.', 'advice' => null];
                     continue;
                 }
                 $report = json_decode((string) $t['output'], true) ?: [];

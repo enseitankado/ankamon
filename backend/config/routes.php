@@ -136,6 +136,10 @@ return [
     ['GET',    '/api/anomalies',         [Api\AnomaliesApi::class, 'index'],   'anomalies'],
     // Cihaz sağlığı ▸ Yardım ▸ Denetim türleri: tür ayarları (sıklık, düzey, anlık taranır) ve SSH denetimi aralığı.
     ['PUT',    '/api/anomaly-kinds',     [Api\AnomaliesApi::class, 'updateKind'], 'admin'],
+    // Denetim türleri ▸ Açık kalan cihaz: denetlenecek varlıklar (dışlama listesi) ve etkinlik — yalnız yönetici (bütün ağın
+    // varlık listesini verir; bkz. AfterHoursWatchApi).
+    ['GET',    '/api/after-hours-watch', [Api\AfterHoursWatchApi::class, 'show'],   'admin'],
+    ['PUT',    '/api/after-hours-watch', [Api\AfterHoursWatchApi::class, 'update'], 'admin'],
     ['PUT',    '/api/diagnose/interval', [Api\DiagnoseApi::class, 'setInterval'], 'admin'],
     // Cihaz sağlığı ▸ Durum: sürekli izleme + SSH denetimi bulguları tek biçimde (yetki içeride: anomalies / diagnose).
     ['GET',    '/api/device-health',      [Api\DeviceHealthApi::class, 'index'], 'user'],
@@ -187,16 +191,16 @@ return [
     ['DELETE', '/api/storage/logqueue',  [Api\LogQueueStatsApi::class, 'delete'], 'logs.manage'],
     ['GET',    '/api/activity',          [Api\ActivityApi::class, 'index'],    'user'],
     ['GET',    '/api/system/stats',      [Api\SystemApi::class, 'stats'],      'user'],
-    // Sistem sayfası (yalnız yönetici): servisler, zamanlanmış işler, veritabanı, yapılandırma.
-    // Sistem ▸ Yedekler: yedekleme planı, son sonuçlar, Şimdi al, veri depoları (bkz. BackupsApi).
-    ['GET',    '/api/backups',           [Api\BackupsApi::class, 'index'],      'admin'],
-    ['PUT',    '/api/backups/policy',    [Api\BackupsApi::class, 'update'],     'admin'],
     // Alt çubuğun CPU/RAM/Disk/Ağ panellerine tıklanınca açılan kaynak kullanımı penceresi (kullanıcı isteği 2026-12-09):
     // süreçlerin komut satırları ve bağlantıların uzak uçları görünür — yalnız yönetici (bkz. Api/ServerUsageApi.php).
     ['GET',    '/api/system/usage/processes',  [Api\ServerUsageApi::class, 'processes'],  'admin'],
     ['GET',    '/api/system/usage/network',    [Api\ServerUsageApi::class, 'network'],    'admin'],
     ['GET',    '/api/system/usage/disk-space', [Api\ServerUsageApi::class, 'diskSpace'],  'admin'],
     ['POST',   '/api/system/usage/disk-space', [Api\ServerUsageApi::class, 'recomputeDiskSpace'], 'admin'],
+    // Sistem sayfası (yalnız yönetici): servisler, zamanlanmış işler, veritabanı, yapılandırma.
+    // Sistem ▸ Yedekler: yedekleme planı, son sonuçlar, Şimdi al, veri depoları (bkz. BackupsApi).
+    ['GET',    '/api/backups',           [Api\BackupsApi::class, 'index'],      'admin'],
+    ['PUT',    '/api/backups/policy',    [Api\BackupsApi::class, 'update'],     'admin'],
     ['POST',   '/api/backups/run',       [Api\BackupsApi::class, 'run'],        'admin'],
     ['GET',    '/api/system/overview',   [Api\SystemInfoApi::class, 'overview'], 'admin'],
     ['GET',    '/api/system/services',   [Api\ServicesApi::class, 'index'],     'admin'],

@@ -29,7 +29,8 @@
  * Ayarlar: herkese açık "Görünüm" (tema) sekmesi + yalnız yöneticiye görünen "Cihaz erişimi"
  * (SSH + Samba + ekran istemcisinin otomatik kurulumu), "SSH güveni" (ui.devices.SshTrustPanel — onay bekleyen cihazlar,
  * bağlanma yöntemi, SSH kimliği; kullanıcı isteği 2026-12-07), "Ağ" (sunucunun bilgisayar adı + kartları) ve
- * "Ders saatleri" (ui.LessonTimesEditor, /api/lesson-times)
+ * "Ders saatleri" (ui.LessonTimesEditor, /api/lesson-times). Kuruluş sekmesinde tesisin mesai saatleri de
+ * (ui.FacilityWorkHoursEditor → organization.work_hours; Açık kalan cihaz anomalisi)
  * sekmeleri. Sayfa herkese açıktır (bkz. ui.Shell.PAGES); admin
  * olmayan kullanıcı yalnız kendi tema tercihini görür (sekme yok, tek bölüm doğrudan), `/settings`
  * admin uç noktasına hiç istek atılmaz. Admin'de bölümler dikey uzamak yerine kategori başına bir
@@ -106,6 +107,21 @@ qx.Class.define("ankamon.page.Settings", {
         "<br><br>Buradaki il, ilçe ve tesis kodları kodun ilk üç parçasıdır ve tüm Ankamon'da <b>asıl kaynaktır</b>: Konum açıklaması " +
         "alanına yalnız bina.kat.salon yazılınca bu önek eklenir; Envanter eklentisi envanter numarasının önekini buradan alır (burası boşsa eklentinin kendi " +
         "ayarındaki kodlar kullanılır).", facilityBox, 760);
+      // Mesai saatleri (kullanıcı isteği 2026-12-09): organization.work_hours — Açık kalan cihaz anomalisi (worker
+      // anomaly/after_hours) bu saatlerin dışında çevrim içi görülen varlıkları bulur; tanımsızken o denetim çalışmaz.
+      const workHours = new ankamon.ui.FacilityWorkHoursEditor(o.work_hours || null);
+      const workBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(10));
+      workBox.add(workHours);
+      const afterHours = new qx.ui.form.Button("Açık kalan cihaz denetimini yapılandır…").set({
+        allowGrowX: false, toolTipText: "Hangi varlıkların denetleneceği ve denetimin açılıp kapanması (kayıtlı mesai saatleriyle)."
+      });
+      afterHours.addListener("execute", () => ankamon.ui.anomaly.AfterHoursWindow.open());
+      workBox.add(afterHours);
+      this.__section(orgBody, "Mesai saatleri",
+        "Tesisin açılış ve kapanış saati: her gün aynı ya da hafta içi (Pzt–Cum) ve hafta sonu (Cmt–Paz) ayrı; hafta sonu kapalı " +
+        "da olabilir. <b>Açık kalan cihaz</b> denetimi bu saatlerin dışında açık görülen cihazları bulur ve toplu bildirim gönderir; " +
+        "mesai saatleri girilmeden çalışmaz. Hangi varlıkların denetleneceği aşağıdaki düğmeyle seçilir (önce bu sayfayı kaydedin).",
+        workBox);
       tabs.add(orgPage);
 
       // Bildirimle birlikte sayfa uzun: sekmenin içeriği kaydırılır.
@@ -214,6 +230,12 @@ qx.Class.define("ankamon.page.Settings", {
 
       const save = new qx.ui.form.Button("Kaydet").set({ allowGrowX: false, marginTop: 12 });
       save.addListener("execute", async () => {
+        const hoursError = workHours.validate();
+        if (hoursError) {
+          tabs.setSelection([orgPage]);
+          ankamon.ui.Dialog.alert(qx.bom.String.escape(hoursError));
+          return;
+        }
         try {
           await ankamon.io.Api.put("/settings", {
             ssh_access: linuxAdmin.values(),
@@ -221,7 +243,7 @@ qx.Class.define("ankamon.page.Settings", {
             samba_access: samba.values(),
             screen_vnc_autoinstall: vncAuto.getValue(),
             screen_vnc_autoinstall_windows: vncAutoWin.getValue(),
-            organization: Object.assign(org.values(), facility.values(), { buildings: buildings.getValue() })
+            organization: Object.assign(org.values(), facility.values(), { buildings: buildings.getValue(), work_hours: workHours.getValue() })
           });
           await ankamon.io.Api.put("/lesson-times", lessons.getValue());
           ankamon.ui.Dialog.alert("Ayarlar kaydedildi.");

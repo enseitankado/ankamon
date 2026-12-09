@@ -149,6 +149,22 @@ final class AnomaliesApi
             'source_detail' => 'Varlıklar\'ı dolduran ağ taraması: MAC adresinin ilk görülme anı (cihaza bağlanılmaz).',
             'every' => '60 sn',
         ],
+        // Kullanıcının yapılandırması gereken tür (kullanıcı isteği 2026-12-09): configurable — Denetim türleri penceresinde
+        // "Yapılandır…" (ui.anomaly.AfterHoursWindow, Api\AfterHoursWatchApi); kinds() çalışma durumunu ekler. Sayılar
+        // AfterHoursWatchApi::LIMITS ve worker anomaly/after_hours.py, tasks/ntfy_after_hours.py ile aynı.
+        'after_hours_on' => [
+            'label' => 'Açık kalan cihaz',
+            'description' => 'Tesisin mesai saatleri dışında çevrim içi görülen varlık: kapanıştan sonra açık bırakılan ya da mesai dışında açılan bilgisayar, akıllı tahta, yazıcı… '
+                . 'Yapılandırma gerektirir: tesisin açılış ve kapanış saatleri Sistem ▸ Ayarlar ▸ Kuruluş\'ta girilir (her gün aynı ya da hafta içi / hafta sonu ayrı), denetlenecek varlıklar bu satırın ayarlarında seçilir — başlangıçta bütün varlıklar seçilidir, istenmeyenler çıkarılır; sonradan eklenen varlıklar kendiliğinden denetlenir, Ankamon sunucusu sayılmaz. Yalnız yönetici yapılandırır. '
+                . 'Denetim kapanıştan 30 dakika sonra başlar (kapanma işlemleri için pay). Varlık ağ taramasında görülürse, log gönderirse ya da yönetilen cihazın Ankamon yoklamasına yanıt verirse açık sayılır; 15 dakika hiçbir yoldan görülmezse kayıt kapanır, mesai başlayınca bütün kayıtlar kapanır. '
+                . 'Bildirim topludur: bir bildirimde açık kalan cihazların sayısı ve adları yazar; aynı gün en çok 3 bildirim gider (ilki denetim başladıktan 10 dakika sonra — her açık cihaz bir kez görülsün diye —, sonrakiler en az 2 saat arayla ve cihazlar hâlâ açıksa). Gün tesisin açılış saatinde başlar: akşam kapanıştan ertesi sabah açılışa kadarki süre tek gün sayılır.',
+            'level' => 'warn',
+            'scan' => false,
+            'source' => 'Ağ taraması + Log',
+            'source_detail' => 'Varlıklar\'ı dolduran ağ taraması (son görülme), cihazların gönderdiği loglar ve yönetilen cihazlarda Ankamon\'un 10 sn\'lik çevrim içi yoklaması (cihazda komut çalışmaz).',
+            'every' => '60 sn',
+            'configurable' => true,
+        ],
         'ssh_bruteforce' => [
             'label' => 'SSH kaba kuvvet',
             'description' => 'Aynı kaynaktan en az 10 başarısız SSH girişi (aralarında 10 dakikadan uzun ara yok). Kaynak adres ve denenen hesaplar ayrıntıda; kaynak Ankamon\'un kendisi de olabilir (ayarlardaki parola cihazınkinden farklıysa).',
@@ -261,7 +277,28 @@ final class AnomaliesApi
             $k['overridden'] = array_keys($o);
         }
         unset($k);
+        // Yapılandırılması gereken tür: çalışıyor mu (configured) ve durum metni (Denetim türleri listesi ve penceresi).
+        if (isset($kinds[AfterHoursWatchApi::KIND])) {
+            $status = AfterHoursWatchApi::status();
+            $kinds[AfterHoursWatchApi::KIND]['configured'] = $status['active'];
+            $kinds[AfterHoursWatchApi::KIND]['config_text'] = $status['text'];
+        }
         return $kinds;
+    }
+
+    /**
+     * Cihaz kaydına değil ağ varlığına (host = MAC) bağlı türler: kayıt yönetilen bir cihaza bağlı değilse device_id boştur.
+     * device_id boş kayıt RLS'te herkese açık olduğundan varlık grubu kısıtlı kullanıcıya yalnız varlığın kendisini
+     * görebiliyorsa (net_devices RLS) açılır — kapsam dışı varlığın adı/MAC'i/IP'si sızmasın (bkz. assetScopeSql).
+     */
+    public const ASSET_KINDS = ['net_new_device', AfterHoursWatchApi::KIND];
+
+    /** Anomali satırı süzgeci (WHERE'e AND ile eklenir); $a: anomalies tablosunun takma adı. */
+    public static function assetScopeSql(string $a): string
+    {
+        $kinds = "'" . implode("', '", self::ASSET_KINDS) . "'";
+        return "($a.kind NOT IN ($kinds) OR $a.device_id IS NOT NULL OR CURRENT_USER <> 'ankamon_scoped'
+                 OR EXISTS (SELECT 1 FROM net_devices n WHERE n.mac::text = $a.host))";
     }
 
     /** "60 sn" / "5 dk" / "1 saat" → saniye (worker kuralının EVERY'si; bilinmiyorsa her tur = 60 sn). */
@@ -370,10 +407,9 @@ final class AnomaliesApi
                     a.detail
              FROM anomalies a LEFT JOIN devices b ON b.id = a.device_id
              WHERE (a.ended_at IS NULL OR (a.ended_at >= to_timestamp(?) AND a.started_at <= to_timestamp(?)))
-               -- Cihaz kaydı olmayan yeni varlığın kaydı (device_id boş) varlık grubu kısıtlı kullanıcıya yalnız varlığın
+               -- Cihaz kaydı olmayan varlığın kaydı (device_id boş) varlık grubu kısıtlı kullanıcıya yalnız varlığın
                -- kendisini görebiliyorsa (net_devices RLS) açılır: kapsam dışı cihazın MAC/IP'si sızmasın.
-               AND (a.kind <> 'net_new_device' OR a.device_id IS NOT NULL OR CURRENT_USER <> 'ankamon_scoped'
-                    OR EXISTS (SELECT 1 FROM net_devices n WHERE n.mac::text = a.host))
+               AND " . self::assetScopeSql('a') . "
              ORDER BY a.started_at DESC LIMIT ?",
             [$from, $to, $limit]
         );

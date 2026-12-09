@@ -102,6 +102,11 @@ final class SettingsApi
             $value['buildings'] = array_key_exists('buildings', $org)
                 ? self::buildingsInput($org['buildings'])
                 : \Ankamon\Core\FacilityInventoryCode::buildings();
+            // Mesai saatleri (kullanıcı isteği 2026-12-09): Açık kalan cihaz anomalisi bunlara göre çalışır; null = tanımsız.
+            // İstekte yoksa kayıtlı değer korunur (bkz. Core\FacilityWorkHours).
+            $value['work_hours'] = array_key_exists('work_hours', $org)
+                ? \Ankamon\Core\FacilityWorkHours::input($org['work_hours'])
+                : \Ankamon\Core\FacilityWorkHours::get();
             Settings::set('organization', $value);
             $changed[] = 'organization';
         }

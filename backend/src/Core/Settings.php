@@ -60,7 +60,9 @@ final class Settings
         // Tesis Envanteri Kodlama Sistemi'nin (il.ilçe.tesis.bina.kat.salon) önekidir: Fiziksel konum alanlarının önerisi ve
         // Envanter eklentisinin envanter numarası buradan (asıl kaynak; bkz. Core\FacilityInventoryCode).
         // buildings: tesisin bağımsız binaları [{no: 1..N, code: kod adı, name: görünür ad}] — no, kodun 4. parçası (bina).
-        'organization' => ['name' => '', 'code' => '', 'il_kodu' => '', 'ilce_kodu' => '', 'tesis_kodu' => '', 'buildings' => []],
+        // work_hours: tesisin mesai saatleri (null = tanımsız; biçim Core\FacilityWorkHours) — Açık kalan cihaz anomalisi.
+        'organization' => ['name' => '', 'code' => '', 'il_kodu' => '', 'ilce_kodu' => '', 'tesis_kodu' => '', 'buildings' => [],
+                           'work_hours' => null],
         // ntfy bildirimleri (Anomaliler ▸ Bildirimler; bkz. worker executor/ntfy.py).
         'ntfy' => ['server' => 'https://ntfy.sh', 'topic' => ''],
         // Cihaz sağlığı ▸ Yardım ▸ Denetim türleri (bkz. Api\AnomaliesApi::kinds/updateKind): sürekli izleme kurallarının

@@ -49,8 +49,9 @@ qx.Class.define("ankamon.ui.health.Catalog", {
     this.add(new qx.ui.basic.Label(
       "Ankamon'un cihazlara baktığı bütün denetimler. <b>Log / İzleme</b> yolu (sürekli izleme) cihaza bağlanmaz: cihazın " +
       "gönderdiği loglardan, Ankamon'un cihazdan okuduğu ölçümlerden ya da daha önce toplanmış verilerden kendiliğinden çıkarılır. " +
-      "<b>Uzak bağlantı</b> yolu (SSH denetimi) cihaza SSH ile girip yalnız okuma yapan komutlarla ölçer (cihazda hiçbir şey değiştirilmez). " +
-      "<b>Satıra çift tıklayın</b>: bütün ayrıntı" + (page._user.is_admin ? " ve ayarlar (sıklık, bulgu düzeyi, anlık taranır; uzak bağlantıda otomatik denetim aralığı)." : ".")
+      "<b>Uzak bağlantı</b> yolu (uzak bağlantı denetimi) cihaza uzaktan yönetim bağlantısıyla girip yalnız okuma yapan komutlarla ölçer (cihazda hiçbir şey değiştirilmez). " +
+      "<b>Satıra çift tıklayın</b>: bütün ayrıntı" + (page._user.is_admin ? " ve ayarlar (sıklık, bulgu düzeyi, anlık taranır; uzak bağlantıda otomatik denetim aralığı; " +
+        "<b>Açık kalan cihaz</b>'da denetlenecek varlıklar)." : ".")
     ).set({ rich: true, wrap: true, allowGrowX: true }));
     this.__columns = [
       { id: "check", label: "Denetim", width: 200 },
@@ -92,7 +93,7 @@ qx.Class.define("ankamon.ui.health.Catalog", {
       ["Yazılım güncellemeleri", "Dikkat / Bilgi", "Bekleyen (güvenlik dahil) güncelleme varsa Dikkat; cihazdaki paket listesi 7 günden eskiyse Bilgi (liste yenilenmez, cihazdaki okunur)."],
       ["Sistem çalışma koşulları", "Acil / Dikkat / Bilgi", "Acil: kök dosya sistemi salt-okunur. Dikkat: RAM yaklaşık 4 GB'tan az, 8 GB'tan az RAM'de takas alanı yok, mekanik disk (HDD), son 7 günde bellek yetersizliğinden kapatılan uygulama, başarısız servisler, yarım kalmış paket kurulumu, 15 dk yük ortalaması iş parçacığı sayısını aşıyor. Bilgi: son 15 dk ortalama işlemci kullanımı %80 ve üstü, yeniden başlatma bekliyor, 30 günden uzun süredir açık."]
     ],
-    SSH_HOW: "Ankamon cihaza root olarak tek SSH bağlantısı açar, yalnız okuma yapan komutlar çalıştırır (cihaz başına birkaç saniye)."
+    SSH_HOW: "Ankamon cihaz yönetici hesabıyla tek bir uzaktan yönetim bağlantısı açar, yalnız okuma yapan komutlar çalıştırır (cihaz başına birkaç saniye)."
   },
 
   members: {
@@ -114,7 +115,9 @@ qx.Class.define("ankamon.ui.health.Catalog", {
       if (paths.includes("watch")) {
         Object.entries(health.kinds || {}).forEach(([kind, k]) => {
           const origin = k.origin ? ` (${k.origin} eklentisi)` : "";
-          const cells = [kind, k.label + origin, ankamon.ui.health.Status.pathText("watch", k.source || "Log"), k.source || "Log", mark(k, "every_s", k.every || ""),
+          // Yapılandırılması gereken tür (Açık kalan cihaz): yapılandırılmadan çalışmaz — adın yanında yazar.
+          const unset = k.configurable && !k.configured ? " (yapılandırılmamış)" : "";
+          const cells = [kind, k.label + origin + unset, ankamon.ui.health.Status.pathText("watch", k.source || "Log"), k.source || "Log", mark(k, "every_s", k.every || ""),
             mark(k, "level", text(k.level || "warn")), mark(k, "scan", k.scan ? "Evet" : "Hayır"), k.source_detail || "", k.description || ""];
           rows.push({ cells, meta: { type: "watch", kind, k, check: cells[1], path: cells[2], source: cells[3], how: cells[7], what: cells[8] } });
         });
@@ -124,7 +127,7 @@ qx.Class.define("ankamon.ui.health.Catalog", {
         const def = health.ssh_interval_default;
         const every = (health.ssh_every || "Haftada bir + elle") + (days !== def ? " (ayarlı)" : "");
         ankamon.ui.health.Catalog.SSH_GROUPS.forEach(([group, level, what]) => {
-          const cells = ["ssh:" + group, group, P.ssh.text, "SSH denetimi", every, level, "Evet", ankamon.ui.health.Catalog.SSH_HOW, what];
+          const cells = ["ssh:" + group, group, P.ssh.text, "Uzak bağlantı denetimi", every, level, "Evet", ankamon.ui.health.Catalog.SSH_HOW, what];
           rows.push({ cells, meta: { type: "ssh", group, level, check: group, path: cells[2], source: cells[3], how: cells[7],
             what, days, daysDefault: def } });
         });

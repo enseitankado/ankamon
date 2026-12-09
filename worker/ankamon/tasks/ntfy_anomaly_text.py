@@ -72,6 +72,8 @@ EXPLAIN = {
                    "Cihazın saatini ve NTP eşitlemesini düzeltin; BIOS pili zayıf olabilir."),
     "net_new_device": ("Ağ taramasında bu cihaz (MAC adresi) ilk kez görüldü.",
                        "Cihazı tanıyorsanız Ankamon ▸ Varlıklar'da ad verin; tanımıyorsanız hangi prize ya da kablosuz ağa bağlandığını araştırın."),
+    "after_hours_on": ("Cihaz tesisin mesai saatleri dışında çevrim içi görüldü (açık bırakılmış ya da mesai dışında açılmış).",
+                       "Kullanılmıyorsa kapatın; yönetilen cihazlar Ankamon'dan uzaktan kapatılabilir."),
     "cmos_battery_low": ("BIOS (CMOS) pilinin gerilimi 2,4 V'un altında.",
                          "BIOS pilini (CR2032) değiştirin; yoksa saat ve BIOS ayarları kaybolabilir."),
     "uefi_nvram_high": ("UEFI değişken deposunun boş alanı %10'un altında; firmware yeni değişken yazamayabilir.",

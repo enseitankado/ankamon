@@ -31,6 +31,7 @@ Kural iki çalışma biçiminden birine bağlıdır (bkz. 038_ntfy_rule_modes.sq
 Saatlik üst sınır (max_per_hour) her kuralda geçerlidir: dolunca canlı bildirimler bekler, gürültü telefona taşmaz.
 Cihaz kapsamı: all_devices (göç 065) = bütün cihazlar, sonradan eklenenler dahil; değilse device_ids listesi.
 Başlık/metin tasks/ntfy_anomaly_text.py'de üretilir (cihaz, konum, ölçüm, açıklama, öneri, bakılacak yer).
+Açık kalan cihaz (after_hours_on) canlı kuralda kayıt başına değil toplu ve günde en çok 3 kez gider: tasks/ntfy_after_hours.py.
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ import logging
 import time
 
 from ..executor import ntfy
+from . import ntfy_after_hours
 from . import ntfy_anomaly_text as text
 
 log = logging.getLogger(__name__)
@@ -58,6 +60,7 @@ _LABELS = {
     "subnet_changed": "Cihaz başka ağda", "clock_skew": "Cihaz saati yanlış",
     "power_loss": "Fişten çekme / elektrik kesintisi", "power_loss_possible": "Ani kapanma (olası elektrik kesintisi)",
     "power_outage_area": "Toplu elektrik kesintisi", "net_new_device": "Ağa yeni eklenen cihaz",
+    "after_hours_on": "Açık kalan cihaz",
 }
 
 
@@ -94,8 +97,9 @@ def _due(conn, rule) -> bool:
 
 
 # Cihaz kaydına değil ağ varlığına ait türler: bilgisayar seçiminden ve "aynı bilgisayar + tür" tekrar sınırından bağımsız
-# (her varlık için kayıt zaten bir tane; sınır, art arda gelen farklı yeni cihazları tek bildirime düşürürdü).
-ASSET_KINDS = ["net_new_device"]
+# (her varlık için kayıt zaten bir tane; sınır, art arda gelen farklı yeni cihazları tek bildirime düşürürdü). Açık kalan
+# cihazın kapsamı kendi yapılandırmasındadır (Denetim türleri ▸ Açık kalan cihaz — dışlanan varlıklar).
+ASSET_KINDS = ["net_new_device", ntfy_after_hours.KIND]
 
 
 def _where(rule) -> tuple[str, list]:
@@ -121,14 +125,17 @@ EVENT_RECENT = "2 days"
 
 def _live(conn, rule, cfg, labels, title_prefix, explain) -> None:
     where, args = _where(rule)
+    # Açık kalan cihaz: toplu bildirim, kendi aralığı ve günlük sınırıyla (kayıt başına döngüye girmez).
+    ntfy_after_hours.send_if_due(conn, rule, cfg, title_prefix, where, args, _room(conn, rule))
     rows = conn.execute(
         f"""SELECT a.id, a.kind, a.host, a.device_id, NULLIF(a.device_name, '') AS device_name, a.started_at, a.ended_at,
                    a.detail, NULLIF(b.label, '') AS label, b.hostname, host(b.ip) AS ip, b.location
             FROM anomalies a LEFT JOIN devices b ON b.id = a.device_id
             WHERE (a.ended_at IS NULL OR (a.kind = ANY(%s) AND a.updated_at >= %s
                                           AND a.started_at > now() - interval '{EVENT_RECENT}')) {where}
+              AND a.kind <> %s
               AND NOT EXISTS (SELECT 1 FROM ntfy_sent s WHERE s.rule_id = %s AND s.anomaly_id = a.id)
-            ORDER BY a.started_at""", (EVENT_KINDS, rule["created_at"], *args, rule["id"])).fetchall()
+            ORDER BY a.started_at""", (EVENT_KINDS, rule["created_at"], *args, ntfy_after_hours.KIND, rule["id"])).fetchall()
     room = _room(conn, rule)
     for a in rows:
         if rule["interval_minutes"] > 0 and a["kind"] not in ASSET_KINDS and conn.execute(

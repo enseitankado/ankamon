@@ -29,7 +29,8 @@
  * Sağlık ▸ Yardım ▸ Denetim türleri: satıra çift tıklayınca açılan pencere. Grid'de sığmayan uzun metinler (nasıl
  * bakılır, ne arar) burada tam okunur; yönetici denetimin ayarlarını değiştirebilir (kullanıcı isteği):
  *   - Sürekli izleme türü: sıklık, bulgu düzeyi, anlık taranır (yalnız anlık yoklaması olan türde) —
- *     PUT /api/anomaly-kinds (bkz. backend AnomaliesApi::updateKind; worker anomaly._due sıklığı uygular).
+ *     PUT /api/anomaly-kinds (bkz. backend AnomaliesApi::updateKind; worker anomaly._due sıklığı uygular). Yapılandırılması
+ *     gereken türde (k.configurable — Açık kalan cihaz) durum ve "Yapılandır…" düğmesi (ui.anomaly.AfterHoursWindow).
  *   - SSH denetimi başlığı: otomatik denetim aralığı (gün). Bütün SSH başlıkları tek denetimde birlikte bakıldığından
  *     aralık hepsi için ortaktır; düzey sonuca göre değişir, anlık denetim her zaman Denetle ▸ ② Tam denetim'den —
  *     PUT /api/diagnose/interval (bkz. DiagnoseApi::setInterval, worker tasks/diagnose_schedule).
@@ -129,10 +130,36 @@ qx.Class.define("ankamon.ui.health.CheckTypeWindow", {
           scan.setValue(def.scan);
         };
         [every, level, scan].forEach(w => w.setEnabled(canEdit && (w !== scan || !!k.scan_supported)));
+        // Kullanıcının yapılandırması gereken tür (kullanıcı isteği 2026-12-09 — Açık kalan cihaz): durum + "Yapılandır…"
+        // (yalnız yönetici; bkz. ui.anomaly.AfterHoursWindow, backend AfterHoursWatchApi).
+        if (k.configurable && row.kind === ankamon.ui.anomaly.AfterHoursWindow.KIND) {
+          const state = new qx.ui.basic.Label(esc(k.config_text || "")).set({
+            rich: true, wrap: true, allowGrowX: true, textColor: k.configured ? null : "#c5221f"
+          });
+          const configure = new qx.ui.form.Button("Yapılandır…").set({
+            enabled: canEdit, allowGrowX: false, alignY: "middle",
+            toolTipText: canEdit ? "Denetimin açılıp kapanması ve hangi varlıkların denetleneceği (mesai saatleri Ayarlar ▸ Kuruluş'ta)."
+              : "Yalnız yönetici yapılandırabilir."
+          });
+          configure.addListener("execute", () => ankamon.ui.anomaly.AfterHoursWindow.open(status => {
+            if (status && !state.isDisposed()) {
+              state.setValue(esc(status.text));
+              state.setTextColor(status.active ? null : "#c5221f");
+            }
+            if (onSaved) {
+              onSaved();
+            }
+          }));
+          const box = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "middle" }));
+          box.add(state, { flex: 1 });
+          box.add(configure);
+          grid.add(new qx.ui.basic.Label("Yapılandırma").set({ font: "bold", alignY: "middle" }), { row: r, column: 0 });
+          grid.add(box, { row: r++, column: 1 });
+        }
       } else {
         const days = new qx.ui.form.Spinner(1, row.days || row.daysDefault || 7, 60).set({ width: 90 });
         field("Sıklık", days, `gün: her cihaz en az bu kadar günde bir kendiliğinden denetlenir (varsayılan ${row.daysDefault} gün). ` +
-          "<b>Bütün SSH denetimi başlıkları için ortaktır</b> (hepsine aynı bağlantıda bakılır).");
+          "<b>Bütün uzak bağlantı denetimi başlıkları için ortaktır</b> (hepsine aynı bağlantıda bakılır).");
         info("Bulgu düzeyi", `${row.level} — denetimin sonucuna göre (ölçülen değer ve eşiklerle)`);
         info("Anlık taranır", "Evet — Denetle sekmesinde ② \"Tam denetim\" (seçili cihazlar)");
         collect = () => ({ path: "/diagnose/interval", body: { days: days.getValue() === row.daysDefault ? null : days.getValue() } });

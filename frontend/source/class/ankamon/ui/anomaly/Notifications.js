@@ -447,8 +447,13 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       allDevices.addListener("changeValue", syncAll);
       syncAll();
       const right = ankamon.ui.StepBox.create(2, "Anomali türleri", "hiçbiri işaretli değilse tümü");
-      right.add(new qx.ui.basic.Label("<b>Ağa yeni eklenen cihaz</b> bilgisayara bağlı değildir: işaretliyse soldaki seçim ne olursa " +
-        "olsun ağda ilk kez görülen her cihaz için gönderilir.").set({ textColor: "app-muted", rich: true, wrap: true, allowGrowX: true }));
+      // Açık kalan cihaz (kullanıcı isteği 2026-12-09): kapsamı kendi yapılandırmasında, bildirimi toplu ve günde en çok 3
+      // (worker tasks/ntfy_after_hours.py).
+      right.add(new qx.ui.basic.Label("<b>Ağa yeni eklenen cihaz</b> ve <b>Açık kalan cihaz</b> bilgisayara bağlı değildir: işaretliyse " +
+        "soldaki seçim ne olursa olsun gönderilir (yeni cihaz: ağda ilk kez görülen her cihaz için; açık kalan cihaz: kendi " +
+        "yapılandırmasında seçili varlıklar için). <b>Açık kalan cihaz</b> bildirimi topludur — mesai dışında açık kalan " +
+        "cihazların sayısı ve adları tek bildirimde — ve günde en çok 3 kez gider; tekrar sınırı ona uygulanmaz.")
+        .set({ textColor: "app-muted", rich: true, wrap: true, allowGrowX: true }));
       const kindList = new ankamon.ui.homebackup.CheckColumn();
       right.add(kindList, { flex: 1 });
       lists.add(left, { flex: 1 });

@@ -242,6 +242,12 @@ ağ) varlık grubunun altındaki <b>Sensörler</b>'dedir.</p>
       seçimi ne olursa olsun ağda ilk kez görülen her cihaz için bir bildirim gider. Ankamon bir ağı <b>1 hafta</b>
       izledikten sonra çalışır; ilk hafta bulunan cihazlar "yeni" sayılmaz. Genel bakış ▸ Öneriler'deki düğme bu kuralı
       hazır doldurulmuş açar.</li>
+  <li><b>Açık kalan cihaz</b> yapılandırılması gereken bir türdür: tesisin mesai saatleri Sistem ▸ Ayarlar ▸ Kuruluş'ta
+      girilir, denetlenecek varlıklar Yardım ▸ Denetim türleri ▸ Açık kalan cihaz ▸ <b>Yapılandır…</b> ile seçilir (yalnız
+      yönetici; başlangıçta bütün varlıklar seçilidir, istenmeyenlerin işareti kaldırılır). Mesai dışında açık görülen
+      cihazlar için bildirim <b>topludur</b>: sayıları ve adları tek bildirimde; aynı gün en çok <b>3</b> bildirim (ilki
+      kapanıştan yaklaşık 40 dk sonra, sonrakiler en az 2 saat arayla ve cihazlar hâlâ açıksa). Gün tesisin açılış saatinde
+      başlar, gece bildirim yağmaz.</li>
   <li><b>Gönderilen bildirimler</b>: <b>Zaman, Kural, Cihaz, Başlık, Metin, Durum</b> (Gönderildi / Hata); <b>Seçilenleri sil</b>,
       <b>Tümünü sil</b> yalnız buradaki kaydı siler, telefona ulaşmış bildirimi değil.</li>
 </ol>
@@ -268,7 +274,7 @@ ağ) varlık grubunun altındaki <b>Sensörler</b>'dedir.</p>
   <tr><th>Neden çoğu otomatik<br>tarama 1-2 cihazlık?</th><td>Otomatik tarama yalnız zamanı gelen cihazları kapsar ve
     cihazlar farklı günlerde açıldığından zamanları farklıdır. "Son durum — tüm cihazlar" hepsini birlikte gösterir.</td></tr>
   <tr><th>Kapalı cihaz</th><td>Denetlenemez; açıldığı ilk uygun anda denetlenir.</td></tr>
-  <tr><th>Denetlenemeyen cihaz</th><td>Bağlanılamayan cihaz (ör. "SSH parolası reddedildi") <b>${esc(retry)} saatte bir</b>
+  <tr><th>Denetlenemeyen cihaz</th><td>Bağlanılamayan cihaz (ör. "parola reddedildi") <b>${esc(retry)} saatte bir</b>
     yeniden denenir; düzelene dek Durum'da "Uzak bağlantı: denetlenemedi", raporda <i>Bağlanılamadı</i> görünür.</td></tr>
 </table>
 ${now}
@@ -295,12 +301,12 @@ ${now}
 </ul>
 
 <h3>Sık karşılaşılan durumlar</h3>
-<div class="q">Bir cihaz hep "denetlenemedi — SSH parolası reddedildi" görünüyor.</div>
+<div class="q">Bir cihaz hep "denetlenemedi — parola reddedildi" görünüyor.</div>
 <p>Ankamon cihaza genel root parolasıyla (Ayarlar ▸ SSH erişimi) giremiyor: o cihazda root parolası değiştirilmiş.
 Cihazın şu anki root parolasını biliyorsanız cihazın sağ menüsünden <b>Kullanıcı/oturum ▸ Parola ayarla… ▸ Yönetici
 hesapları</b> ile kaydedin; Ankamon o cihaza bundan sonra bu parolayla girer ve bir sonraki denemede (en geç
 ${esc(retry)} saat içinde ya da hemen <b>Denetle</b>'den) durum düzelir.</p>
-<div class="q">"SSH ile ulaşılamadı / zaman aşımı".</div>
+<div class="q">"Uzaktan yönetim bağlantısıyla ulaşılamadı / zaman aşımı".</div>
 <p>Cihaz o anda ağdan düşmüş ya da kapanıyor olabilir; bir sonraki denemede genellikle düzelir. Sürüyorsa cihazın ağ
 bağlantısını ve SSH servisini denetleyin.</p>
 <div class="q">Bir cihaz raporda hiç yok.</div>
