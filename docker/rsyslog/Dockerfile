@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Özgür Koca <ozgurkoca@gmail.com>
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 # Depolar HTTP üzerinden: okul ağındaki filtre HTTPS'i kendi sertifikasıyla araya girerek keser,
 # konteyner o sertifikayı tanımaz. Paketler imzalı olduğundan bütünlük apk tarafından doğrulanır.
