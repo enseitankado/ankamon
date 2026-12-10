@@ -167,6 +167,10 @@ def run(conn) -> None:
         if _looks_fake(row["host"], ip):
             log.info("şüpheli kaynak yok sayıldı (otomatik kayıt açılmadı): %s (%s)", row["host"], ip)
             continue
+        # «İstemciyi kaldır» ile çıkarılmış cihaz (göç 096) log göndermeyi sürdürse de sessizce geri eklenmez.
+        if conn.execute("SELECT device_unenrolled(%s::macaddr) AS u", (mac,)).fetchone()["u"]:
+            log.debug("Ankamon'dan çıkarılmış istemcinin logu (kayıt açılmadı): %s (%s, MAC %s)", row["host"], ip, mac)
+            continue
         conn.execute(
             """INSERT INTO devices (hostname, ip, mac, source, last_log_at)
                VALUES (%(host)s, %(ip)s::inet, %(mac)s::macaddr, 'syslog', %(last_log_at)s)

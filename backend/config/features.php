@@ -15,6 +15,7 @@ $ozellikKatalogu = [
     'dashboard' => 'Genel bakış',
     'devices' => 'Cihazları görüntüleme',
     'devices.manage' => 'Cihaz kayıtlarını ekleme, düzenleme ve silme',
+    'devices.unenroll' => 'İstemciyi Ankamon\'dan çıkarma (sağ menü "İstemciyi kaldır…"): seçilen Ankamon izleri (ekran izleme, log yönlendirme, sensör toplama, bağlantı anahtarı, yönetim servisi…) cihazdan kaldırılır, cihaz kaydı ve cihaza özel parolası silinir; varlık standart ağ varlığı olarak kalır',
     // Kayıtların temel yetkisi: Oturumlar, Ligler, sohbet geçmişi, ekran görüntüleri ve eklentilerin günlük okuması. Loglar
     // sayfasının sekmeleri ayrı yetkilerdir (logs.system / logs.command — kullanıcı isteği 2026-12-10, göç 094).
     'logs' => 'Logları ve kayıtları görüntüleme: Oturumlar, Ligler, sohbet geçmişi, ekran görüntüleri (Loglar sayfasının sekmeleri aşağıda ayrıca seçilir)',

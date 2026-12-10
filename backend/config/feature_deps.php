@@ -12,6 +12,7 @@ declare(strict_types=1);
 // üstünün altında girintili gösterir ve üstü kapalıyken devre dışı bırakır.
 $ozellikBagimliliklari = [
     'devices.manage' => 'devices',
+    'devices.unenroll' => 'devices.manage',
     'actions' => 'devices',
     'power' => 'devices',
     'shell' => 'devices',

@@ -42,7 +42,7 @@ from .. import activity, db
 from ..executor import (accounts, backup, device_password, cast, diagnose, display, home_restore, hwfacts, screenlock, session_probe, soundstate,
                         target_steps, tools, whoami, wol)
 from ..anomaly import scan as anomaly_scan_mod
-from ..executor import linux_pkg_cache, openssh_win, screen_client_cache
+from ..executor import client_unenroll, linux_pkg_cache, openssh_win, screen_client_cache
 from ..executor.jobs import _action_dir, _device_access, _claim, _targets, _write_one, _write_results
 from .. import platforms
 from . import device_media_jobs, stream
@@ -864,6 +864,11 @@ def _run_job(job) -> None:
                 futures = {pool.submit(scan, t): t for t in targets}
                 for future in as_completed(futures):
                     results[futures[future]["device_id"]] = future.result()
+        elif job["type"] == client_unenroll.JOB_TYPE:
+            # İstemciyi kaldır (kullanıcı isteği 2026-12-10; bkz. executor/client_unenroll.py, göç 096): seçilen izler cihazdan
+            # kaldırılır, sonra cihaz kaydı silinir (job_targets satırı CASCADE gider; sonuç device_unenrollments'ta).
+            client_unenroll.run(conn, job, targets, names, results, families, disabled,
+                                write_one=_write_one, open_conn=_device_conn, close_conn=_device_conn_close)
         else:
             raise RuntimeError(f"Bilinmeyen görev türü: {job['type']}")
 

@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Ankamon — Ağ Varlıkları İzleme ve Yönetim Merkezi
+# Copyright (C) 2026 Özgür Koca <ozgurkoca@gmail.com>
+# https://github.com/enseitankado/ankamon
+#
+# Bu program özgür yazılımdır: Free Software Foundation tarafından yayımlanan
+# GNU Affero Genel Kamu Lisansı'nın 3. sürümü ya da (tercihinize bağlı olarak)
+# daha sonraki herhangi bir sürümü koşulları altında yeniden dağıtabilir ve/veya
+# değiştirebilirsiniz.
+#
+# Bu program yararlı olması umuduyla dağıtılmaktadır, ancak HİÇBİR GARANTİSİ
+# YOKTUR; satılabilirlik veya belirli bir amaca uygunluk garantisi dahi
+# verilmez. Ayrıntılar için GNU Affero Genel Kamu Lisansı'na bakınız.
+#
+# Bu programla birlikte GNU Affero Genel Kamu Lisansı'nın bir kopyasını (LICENSE
+# dosyası) almış olmalısınız. Almadıysanız <https://www.gnu.org/licenses/>
+# adresine bakınız.
+#
+# Bu dosyadan (sınıf, işlev ya da işlev içi kod bloğu dahil) alınan her türlü
+# parça da AGPL-3.0-or-later ile lisanslıdır: parçayı kullanan türev eser aynı
+# lisansla yayımlanmalı, bu telif/atıf bildirimi ve değişiklik notu
+# korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
+# kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
+
+# İstemciyi kaldır ▸ Ankamon'un bağlantı anahtarı (Linux; son adımlardan). Ankamon'un açık anahtarı (ANKAMON_PUBKEY — katılım
+# betiği ve worker executor/ssh_key_jobs.install_key ekler) bütün hesapların authorized_keys dosyalarından silinir: anahtar
+# gövdesiyle eşleşir, satırın seçenekleri ya da açıklaması farklı olsa da. Katılımın yazdığı sshd_config.d/00-ankamon.conf
+# kaldırılır; katılım sshd_config'i doğrudan düzenlediyse (Include satırı olmayan sürümler) yedeği yalnız aradaki fark Ankamon'un
+# iki satırıysa (PermitRootLogin, PubkeyAuthentication) geri konur, yoksa bırakılır. Yeni ayar sshd -t ile doğrulanmazsa eskisi
+# geri konur. Yönetim servisi yeniden yüklenir: süren bağlantılar (bu betiğinki dahil) kopmaz.
+set -u
+blob=$(printf '%s\n' "${ANKAMON_PUBKEY:-}" | awk '{ for (i = 1; i < NF; i++) if ($i ~ /^(ssh-|ecdsa-|sk-)/) { print $(i + 1); exit } }')
+[ -n "$blob" ] || { echo "Ankamon'un anahtarı bilinmiyor; anahtar kaldırılamadı." >&2; exit 2; }
+n=0
+for h in /root $(getent passwd 2>/dev/null | awk -F: '$6 ~ /^\// { print $6 }' | sort -u); do
+    for f in "$h/.ssh/authorized_keys" "$h/.ssh/authorized_keys2"; do
+        [ -f "$f" ] && grep -qF -- "$blob" "$f" || continue
+        t=$(mktemp "$f.XXXXXX") || continue
+        awk -v b="$blob" '{ for (i = 1; i <= NF; i++) if ($i == b) next; print }' "$f" > "$t"
+        chmod --reference="$f" "$t" 2>/dev/null
+        chown --reference="$f" "$t" 2>/dev/null
+        mv -f "$t" "$f"
+        command -v restorecon >/dev/null 2>&1 && restorecon "$f" >/dev/null 2>&1
+        n=$((n + 1))
+    done
+done
+if [ "$n" -gt 0 ]; then
+    echo "Ankamon'un bağlantı anahtarı $n anahtar dosyasından silindi."
+else
+    echo "Cihazda Ankamon'un bağlantı anahtarı yok."
+fi
+
+D=/etc/ssh/sshd_config.d/00-ankamon.conf
+CFG=/etc/ssh/sshd_config
+geri=$(mktemp -d)
+degisti=
+if [ -e "$D" ]; then
+    cp -p "$D" "$geri/"
+    rm -f "$D"
+    degisti=1
+fi
+if [ -e "$CFG.ankamon-yedek" ] && [ -e "$CFG" ]; then
+    fark='^[[:space:]]*#?[[:space:]]*(PermitRootLogin|PubkeyAuthentication)[[:space:]]'
+    if [ "$(grep -vE "$fark" "$CFG")" = "$(grep -vE "$fark" "$CFG.ankamon-yedek")" ]; then
+        cp -p "$CFG" "$geri/sshd_config"
+        cp -p "$CFG.ankamon-yedek" "$CFG"
+        rm -f "$CFG.ankamon-yedek"
+        degisti=1
+    else
+        echo "Yönetim servisi ayarı katılımdan sonra başka değişiklikler de görmüş; katılım öncesi yedeği ($CFG.ankamon-yedek) bırakıldı."
+    fi
+fi
+if [ -n "$degisti" ]; then
+    if command -v sshd >/dev/null 2>&1 || [ -x /usr/sbin/sshd ]; then
+        if ! "$(command -v sshd || echo /usr/sbin/sshd)" -t >/dev/null 2>&1; then
+            [ -e "$geri/00-ankamon.conf" ] && cp -p "$geri/00-ankamon.conf" "$D"
+            [ -e "$geri/sshd_config" ] && cp -p "$CFG" "$CFG.ankamon-yedek" && cp -p "$geri/sshd_config" "$CFG"
+            rm -rf "$geri"
+            echo "Yönetim servisinin yeni ayarı doğrulanamadı; Ankamon'un ayarı geri kondu." >&2
+            exit 1
+        fi
+    fi
+    systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || service ssh reload >/dev/null 2>&1 \
+        || kill -HUP "$(cat /run/sshd.pid 2>/dev/null)" 2>/dev/null || true
+    echo "Katılımda yazılan yönetim servisi ayarı kaldırıldı."
+fi
+rm -rf "$geri"

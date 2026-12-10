@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: 2026 Özgür Koca <ozgurkoca@gmail.com>
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# İstemciyi kaldır ▸ Ankamon yönetim hesabı (Windows; son adımlardan, bağlantı anahtarından önce). Katılım betiğinin
+# (New-AnkamonLocalUser) açtığı yerel yönetici hesabı — adı ANKAMON_USER, açıklaması tam 'Ankamon yonetim hesabi' — ve profili
+# silinir. Ankamon bu hesapla bağlı olduğundan iş bağlantı kapandıktan sonra yapılır: SYSTEM olarak bir kez, ~60 sn sonra çalışan
+# zamanlanmış görev (Görev Zamanlayıcı COM arabirimi; betik dosyaya yazılmaz, -EncodedCommand ile görevin içindedir — Temp'teki
+# dosyayı yetkisiz bir hesap değiştiremesin) hesabı ve profilini siler, sonra kendini siler. Açıklaması farklı hesaba (Ankamon
+# açmamış) ve yerleşik Administrator'a (RID 500) dokunulmaz.
+$ad = "" + $env:ANKAMON_USER
+if ($ad -notmatch '^[A-Za-z0-9._-]{1,20}$') { "Ankamon yönetim hesabının adı ($ad) beklenen biçimde değil; hesaba dokunulmadı."; exit 0 }
+$acc = Get-CimInstance Win32_UserAccount -Filter "LocalAccount=True AND Name='$ad'" -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $acc) { "Ankamon yönetim hesabı ($ad) bu cihazda yok."; exit 0 }
+if ($acc.Description -ne 'Ankamon yonetim hesabi' -or $acc.SID -like '*-500') { "«$ad» hesabını Ankamon açmamış; dokunulmadı."; exit 0 }
+$task = 'Ankamon kaldirma - yonetim hesabi'
+$body = @'
+$ErrorActionPreference = 'Continue'
+& net.exe user "__AD__" /delete | Out-Null
+for ($i = 0; $i -lt 6; $i++) {
+  $p = Get-CimInstance Win32_UserProfile -Filter "SID='__SID__'" -ErrorAction SilentlyContinue
+  if (-not $p) { break }
+  $p | Remove-CimInstance -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 20
+}
+& schtasks.exe /Delete /TN "\__TASK__" /F | Out-Null
+'@
+$body = $body.Replace('__AD__', $ad).Replace('__SID__', $acc.SID).Replace('__TASK__', $task)
+$svc = New-Object -ComObject Schedule.Service
+$svc.Connect()
+$d = $svc.NewTask(0)
+$d.RegistrationInfo.Author = 'Ankamon'
+$d.Principal.UserId = 'S-1-5-18'
+$d.Principal.LogonType = 5
+$d.Principal.RunLevel = 1
+$d.Settings.DisallowStartIfOnBatteries = $false
+$d.Settings.StopIfGoingOnBatteries = $false
+$d.Settings.StartWhenAvailable = $true
+$d.Settings.ExecutionTimeLimit = 'PT10M'
+$t = $d.Triggers.Create(1)
+$t.StartBoundary = (Get-Date).AddSeconds(60).ToString('s')
+$a = $d.Actions.Create(0)
+$a.Path = 'powershell.exe'
+$a.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ' +
+  [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($body))
+$null = $svc.GetFolder('\').RegisterTaskDefinition($task, $d, 6, $null, $null, 5)
+"Ankamon yönetim hesabı ($ad) ve profili, bu bağlantı kapandıktan yaklaşık bir dakika sonra silinecek."

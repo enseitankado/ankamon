@@ -346,12 +346,16 @@ def devices_from_devices(conn) -> int:
 
     Önce sahiplenme: MAC'i boş eski bir kayıt (loglardan açılmış — yalnız bilgisayar adı/IP bilinir) aynı cihazsa
     (bilgisayar adı büyük/küçük harf duyarsız ya da IP eşleşir) yeni kayıt AÇILMAZ, MAC o kayda yazılır. Kullanıcı bildirimi
-    2026-11-10: "A1-1" (etap-973494, MAC'siz) varken aynı cihaz için ikinci kayıt ("A Blok - 10C") açılmıştı."""
+    2026-11-10: "A1-1" (etap-973494, MAC'siz) varken aynı cihaz için ikinci kayıt ("A Blok - 10C") açılmıştı.
+
+    «İstemciyi kaldır» ile Ankamon'dan çıkarılmış MAC'e (göç 096 device_unenrolled) ikisi de yapılmaz: varlık standart ağ
+    varlığı kalır, ancak açıkça yeniden eklenince (katılım onayı, Cihaz ekle) engel kalkar."""
     adopted = conn.execute(
         f"""UPDATE devices b SET mac = d.mac, updated_at = now()
             FROM (SELECT DISTINCT ON (d.mac) d.mac, d.ip, d.hostname FROM net_devices d
                   WHERE COALESCE(NULLIF(d.device_type, ''), d.type_auto) = '{classify.DEVICE}' AND d.source <> 'self'
                     AND NOT EXISTS (SELECT 1 FROM devices x WHERE x.mac = d.mac OR x.wifi_mac = d.mac)
+                    AND NOT device_unenrolled(d.mac)
                   ORDER BY d.mac, d.online DESC, d.last_seen_at DESC NULLS LAST) d
             WHERE b.mac IS NULL AND b.id = (
                 SELECT y.id FROM devices y
@@ -367,6 +371,8 @@ def devices_from_devices(conn) -> int:
             FROM net_devices d LEFT JOIN net_known_aliases k ON k.mac = d.mac
             WHERE COALESCE(NULLIF(d.device_type, ''), d.type_auto) = '{classify.DEVICE}' AND d.source <> 'self'
               AND NOT EXISTS (SELECT 1 FROM devices b WHERE b.mac = d.mac OR b.wifi_mac = d.mac)
+              -- «İstemciyi kaldır» ile çıkarılan cihaz (göç 096) türü «Akıllı tahta» olsa da sessizce geri eklenmez.
+              AND NOT device_unenrolled(d.mac)
             ORDER BY d.mac, d.online DESC, d.last_seen_at DESC NULLS LAST
             RETURNING id, host(ip) AS ip, mac::text AS mac"""
     ).fetchall()

@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\ClientUnenrollItems;
 use Ankamon\Core\Db;
 use Ankamon\Core\DeviceLogSensorStatus;
 use Ankamon\Core\Request;
@@ -289,6 +290,8 @@ final class DevicesApi
             "UPDATE net_devices SET device_type = ? WHERE mac IN (?, ?) AND COALESCE(NULLIF(device_type, ''), type_auto) <> ?",
             [self::DEVICE_TYPE, $fields['mac'], $fields['wifi_mac'] ?? $fields['mac'], self::DEVICE_TYPE]
         );
+        // Cihaz ekle açık yeniden eklemedir: «İstemciyi kaldır» ile çıkarılmış MAC'in engeli kalkar (göç 096).
+        ClientUnenrollItems::readmit((int) $id, (string) $user['username']);
         Audit::log($user, $request, 'device.create', $fields['label'] . ' ' . $fields['mac']);
         return ['id' => $id];
     }

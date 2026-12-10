@@ -284,7 +284,9 @@ qx.Class.define("ankamon.page.Network", {
     if (this._can("devices")) {
       this.__actionBar = new ankamon.ui.devices.ActionBar(
         (device, devices) => ankamon.ui.devices.Platforms.decorate(
-          ankamon.ui.DeviceOps.managedDeviceMenuBody(device, this._user, devices, null, [],
+          ankamon.ui.DeviceOps.managedDeviceMenuBody(device, this._user, devices, null,
+            // İstemciyi kaldır… (kullanıcı isteği 2026-12-10): satır menüsündeki maddenin aynası («Varlık» düğmesinde).
+            [ankamon.ui.network.ClientUnenrollWindow.menuButton(devices, this._user, () => this.refresh())].filter(Boolean),
             { all: () => this.__managedOf([...(this.__devices || new Map()).values()]) }), devices),
         // scope (eklenti menüleri): sayfanın o anki bütün yönetilebilir varlıkları (ör. Wi-Fi Monitör'ün çevrim içileri kendiliğinden
         // dahil etmesi). getAll/getListed verilmez: çubukta çevrim içi/dışı sayacı yok (kullanıcı isteği 2026-11-27) — sayılar grid'in
@@ -1448,6 +1450,10 @@ qx.Class.define("ankamon.page.Network", {
       const ICON = ankamon.ui.Shell.ICON;
       const add = (icon, label, handler) => menu.add(ankamon.ui.DeviceOps.menuButton(icon, label, handler));
       const count = devices.length > 1 ? ` (${devices.length} cihaz)` : "";
+      // İstemciyi kaldır… (kullanıcı isteği 2026-12-10): yalnız cihaz kaydı olan (yönetilen istemci) satırlarda; seçimde kaydı olmayan
+      // varlıklar atlanır. Ankamon izleri cihazdan kaldırılır, kayıt silinir, varlık standart ağ varlığı olarak kalır.
+      const unenroll = this.__managed
+        ? ankamon.ui.network.ClientUnenrollWindow.menuButton(this.__managedOf(devices), this._user, () => this.refresh()) : null;
       add(ICON.info, "Cihaz ayrıntıları", () => this.__showDetails(device));
       menu.add(new qx.ui.menu.Separator());
       if (device.services.length || (device.shares && device.shares.length)) {
@@ -1539,9 +1545,15 @@ qx.Class.define("ankamon.page.Network", {
         menu.add(leave);
         add(ICON.edit, "Düzenle" + count, () => this.__editMany(devices));
         add(ICON.delete, "Sil" + count, () => this.__remove(devices));
+        if (unenroll) {
+          menu.add(unenroll);
+        }
         // Elle varlık ekleme üst çubuktan buraya taşındı (kullanıcı isteği 2026-11-24: üstte Ekle düğmesi yok).
         menu.add(new qx.ui.menu.Separator());
         add(ICON.add || "＋", "Varlık ekle…", () => this.__edit(null));
+      } else if (unenroll) {
+        menu.add(new qx.ui.menu.Separator());
+        menu.add(unenroll);
       }
       return menu;
     }

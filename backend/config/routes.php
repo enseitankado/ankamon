@@ -101,6 +101,9 @@ return [
     ['DELETE', '/api/devices/{id}',       [Api\DevicesApi::class, 'delete'],     'devices.manage'],
     ['GET',    '/api/devices/{id}/shell', [Api\DevicesApi::class, 'shell'],      'shell'],
     ['GET',    '/api/devices/{id}/filemanager', [Api\DevicesApi::class, 'filemanager'], 'filemanager'],
+    // İstemciyi kaldır onay penceresi (kullanıcı isteği 2026-12-10; göç 096): seçilen cihazlar ve kaldırılabilecek maddeler.
+    // İşin kendisi POST /api/jobs {type: 'client_unenroll'} (aynı yetki — JobsApi::spec).
+    ['GET',    '/api/client-unenroll',    [Api\ClientUnenrollApi::class, 'index'], 'devices.unenroll'],
 
     // Ağ envanteri (sol menü "Ağ") — bkz. NetworkApi, worker/ankamon/netscan.
     ['GET',    '/api/network',               [Api\NetworkApi::class, 'index'],          'network'],

@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\ClientUnenrollItems;
 use Ankamon\Core\Db;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
@@ -204,6 +205,8 @@ final class SshTrustApi
               WHERE status = 'pending' AND id < ? AND macs && ?::text[]",
             [$decidedBy, $id, $r['id'], $r['macs']]
         );
+        // Açık onay: «İstemciyi kaldır» ile çıkarılmış bilgisayarsa yeniden eklenme engeli kalkar (göç 096).
+        ClientUnenrollItems::readmit($id, $decidedBy);
         Audit::log($user, $request, 'device.ssh.approve', $r['hostname'] . ' ' . $r['mac1'],
             ['device_id' => $id, 'auth' => $auth, 'by' => $decidedBy]);
         $pdo->commit();
@@ -316,6 +319,8 @@ final class SshTrustApi
                 $id = (int) (Db::value('SELECT id FROM devices WHERE mac = ?::macaddr OR wifi_mac = ?::macaddr ORDER BY id LIMIT 1', [$a['mac'], $a['mac']])
                     ?? Db::value('INSERT INTO devices (label, hostname, mac, ip, source) VALUES (?, ?, ?::macaddr, ?::inet, ?) RETURNING id',
                         [$a['label'] ?: ($a['hostname'] ?: $a['ip_text']), $a['hostname'] ?: null, $a['mac'], $a['ip_text'], 'manual']));
+                // Varlığa uzak bağlantı bilgisi girmek açık yeniden eklemedir: «İstemciyi kaldır» engeli kalkar (göç 096).
+                ClientUnenrollItems::readmit($id, (string) $user['username']);
             }
             Db::value('SELECT 1 FROM devices WHERE id = ?', [$id]) ?? throw ApiError::notFound();
             Db::exec(

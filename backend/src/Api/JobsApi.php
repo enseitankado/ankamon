@@ -34,6 +34,7 @@ use Ankamon\Core\Actions;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
+use Ankamon\Core\ClientUnenrollItems;
 use Ankamon\Core\Db;
 use Ankamon\Core\ExternalToolUpdates;
 use Ankamon\Core\JobTypes;
@@ -88,11 +89,23 @@ final class JobsApi
             "SELECT t.device_id, t.device_id AS board_id, COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip)) AS device, host(b.ip) AS ip,
                     t.status, t.exit_code, t.output, CASE WHEN t.status = 'running' THEN t.progress END AS progress
              FROM job_targets t JOIN devices b ON b.id = t.device_id
-             WHERE t.job_id = ? ORDER BY device",
-            [$job['id']]
+             WHERE t.job_id = ?" . self::unenrolledTargets(true) . " ORDER BY device",
+            [$job['id'], $job['id']]
         );
         $job['targets'] = self::decodeProgress($job['targets']);
         return ['job' => $job];
+    }
+
+    /**
+     * «İstemciyi kaldır» görevinin (göç 096) Ankamon'dan çıkarılmış hedefleri: cihaz kaydı silinince job_targets satırı
+     * CASCADE gider; hedef görev penceresinde adıyla ve sonucuyla kalsın diye device_unenrollments'tan eklenir (UNION; yer
+     * tutucu: görev kimliği). $full: show() sütunları (çıktı, ilerleme), değilse events() sütunları.
+     */
+    private static function unenrolledTargets(bool $full): string
+    {
+        return " UNION ALL SELECT u.former_device_id, u.former_device_id, COALESCE(NULLIF(u.name, ''), host(u.ip)), host(u.ip),
+                    u.status, NULL::int" . ($full ? ', u.output, NULL::jsonb' : '') . '
+             FROM device_unenrollments u WHERE u.job_id = ?';
     }
 
     /**
@@ -139,8 +152,8 @@ final class JobsApi
             "SELECT t.device_id, t.device_id AS board_id, COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip)) AS device, host(b.ip) AS ip,
                     t.status, t.exit_code
              FROM job_targets t JOIN devices b ON b.id = t.device_id
-             WHERE t.job_id = ? ORDER BY device",
-            [$job['id']]
+             WHERE t.job_id = ?" . self::unenrolledTargets(false) . " ORDER BY device",
+            [$job['id'], $job['id']]
         );
         return ['job' => $job, 'targets' => $targets, 'events' => $events];
     }
@@ -243,6 +256,10 @@ final class JobsApi
             'screen_client_cache_update' => ['devices.manage', 'Ekran istemcisi paketlerini güncelle', [], false],
             // Cihazlara taşınan GitHub araçlarının (eklenti tools.json) sunucu kopyaları; günlük — göç 097, executor/tools.py.
             'device_tools_update' => ['devices.manage', 'Cihaz araçlarını güncelle', [], false],
+            // Varlıklar / Akıllı Tahtalar sağ menüsü «İstemciyi kaldır…» (kullanıcı isteği 2026-12-10; göç 096): seçilen izler
+            // cihazdan kaldırılır, cihaz kaydı silinir (Core\ClientUnenrollItems, worker executor/client_unenroll.py). Grup
+            // kapsamında Yönetme düzeyi: device_ids gövdede (AssetGroupScope::guard).
+            ClientUnenrollItems::JOB_TYPE => ['devices.unenroll', 'İstemciyi kaldır', ClientUnenrollItems::jobParams($request), true],
             // Eklentilerin görev türleri (Core\JobTypes; eklentinin backend/boot.php'si kaydeder).
             default => JobTypes::spec($type, $request, $user) ?? throw ApiError::badRequest('Bilinmeyen görev türü.'),
         };

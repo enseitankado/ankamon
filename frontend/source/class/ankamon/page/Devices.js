@@ -2206,6 +2206,13 @@ qx.Class.define("ankamon.page.Devices", {
         tail.push(button(ICON.delete, "Sil" + (devices.length > 1 ? ` (${devices.length} cihaz)` : ""),
           () => this.__delete(devices)));
       }
+      // İstemciyi kaldır… (kullanıcı isteği 2026-12-10): Sil'in yanında; Ankamon izlerini cihazdan kaldırıp kaydı siler, cihaz
+      // Varlıklar'da standart ağ varlığı olarak kalır (ui.network.ClientUnenrollWindow; Varlıklar'ın sağ menüsünde de).
+      const unenroll = ankamon.ui.network.ClientUnenrollWindow.menuButton(devices.filter(b => !b.passive), this._user,
+        () => this.refresh());
+      if (unenroll) {
+        tail.push(unenroll);
+      }
       // Kapsam (kullanıcı isteği 2026-11-27): eklenti maddeleri sayfanın o anki bütün cihazlarını sorabilsin — ör. Wi-Fi Monitör
       // "çevrim içi sensörleri otomatik dahil et" (grubun sonradan çevrim içi olan cihazları). Pasif (cihaz kaydı olmayan) satırlar hariç.
       const scope = { all: () => Array.from((this.__devices && this.__devices.values()) || []).filter(b => b && !b.passive) };

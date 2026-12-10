@@ -70,3 +70,22 @@ Yeni bir aile için bir işlevi uygulamak:
 - `frontend ankamon.ui.devices.Platforms` — sağ menü ve araç çubuğu maddelerini seçili cihazların ailesine göre süzer:
   hiçbir cihaz desteklemiyorsa madde devre dışı (ipucu hangi ailede tanımsız olduğunu söyler), kısmen destekliyorsa yalnız
   destekleyen cihazlara uygulanır.
+
+## 4. İstemciyi kaldır — `client-unenroll/`
+
+Varlıklar / Akıllı Tahtalar sağ menüsü «İstemciyi kaldır…» (göç 096) yönetilen istemciyi Ankamon'dan çıkarır: seçilen
+Ankamon izleri cihazdan kaldırılır, sonra cihaz kaydı silinir; cihaz standart ağ varlığı olarak kalır ve kendiliğinden
+yeniden istemci yapılmaz (`device_unenrolled(mac)`; katılım onayı, Cihaz ekle ve varlığa uzak bağlantı bilgisi girmek engeli
+kaldırır).
+
+- `client-unenroll/items.json` — maddeler (kimlik, sıra, `phase` remote/final, varsayılan, uyarı, ipucu, aileye göre ipucu,
+  `action`, `env`, `requires_env`); alanların anlamı dosyanın `_comment`'inde. Tek kaynak: backend `Core\ClientUnenrollItems`
+  (onay penceresi, görev doğrulaması) ve worker `executor/client_unenroll.py` (yürütme).
+- Madde betiği aile ekiyle: `<id>.sh` (Linux), `<id>.ps1` (Windows), `<id>.macos.sh` (macOS). Madde yalnız betiği (ya da
+  `action`'ının aile betiği) olan ailelerde sunulur.
+- **Eklenti kancası:** etkin eklenti `ext/<ad>/client-unenroll/items.json` ile kendi maddesini ekler, aynı dizine koyduğu
+  `<id><ek>` betiğiyle çekirdek maddeye yeni bir aile ekler (ör. Windows ekran izleme programı Windows eklentisinde);
+  çekirdekte aynı kimlikli maddenin yalnız `hints`'ine katkı yapar. Çekirdek eklenti adını bilmez.
+- Her madde ayrı bir uzaktan yönetim bağlantısıdır: bağlantı anahtarı en son silinir; hesap ve yönetim servisi bağlantı
+  kapandıktan ~60 sn sonra çalışacak biçimde ayrık kurulur. Windows betikleri `-EncodedCommand` ile gider (8000 karakter;
+  yorumlar gönderilmeden atılır — `worker/tests/test_client_unenroll.py` sığdığını denetler).

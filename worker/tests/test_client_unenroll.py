@@ -1,0 +1,221 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Ankamon — Ağ Varlıkları İzleme ve Yönetim Merkezi
+# Copyright (C) 2026 Özgür Koca <ozgurkoca@gmail.com>
+# https://github.com/enseitankado/ankamon
+#
+# Bu program özgür yazılımdır: Free Software Foundation tarafından yayımlanan
+# GNU Affero Genel Kamu Lisansı'nın 3. sürümü ya da (tercihinize bağlı olarak)
+# daha sonraki herhangi bir sürümü koşulları altında yeniden dağıtabilir ve/veya
+# değiştirebilirsiniz.
+#
+# Bu program yararlı olması umuduyla dağıtılmaktadır, ancak HİÇBİR GARANTİSİ
+# YOKTUR; satılabilirlik veya belirli bir amaca uygunluk garantisi dahi
+# verilmez. Ayrıntılar için GNU Affero Genel Kamu Lisansı'na bakınız.
+#
+# Bu programla birlikte GNU Affero Genel Kamu Lisansı'nın bir kopyasını (LICENSE
+# dosyası) almış olmalısınız. Almadıysanız <https://www.gnu.org/licenses/>
+# adresine bakınız.
+#
+# Bu dosyadan (sınıf, işlev ya da işlev içi kod bloğu dahil) alınan her türlü
+# parça da AGPL-3.0-or-later ile lisanslıdır: parçayı kullanan türev eser aynı
+# lisansla yayımlanmalı, bu telif/atıf bildirimi ve değişiklik notu
+# korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
+# kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
+
+"""İstemciyi kaldır (kullanıcı isteği 2026-12-10; göç 096): madde kataloğu, aileye göre betik seçimi, Windows komut satırı
+sınırı ve hedef akışı (sıra, başarısızlıkta kaydın korunması, «yine de çıkar»). Cihaza bağlanılmaz, veritabanı sahtedir.
+python3 -m unittest discover -s worker/tests"""
+
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.environ.setdefault("PLATFORMS_DIR", os.path.join(ROOT, "platforms"))
+os.environ.setdefault("ACTIONS_DIR", os.path.join(ROOT, "actions"))
+sys.path.insert(0, os.path.join(ROOT, "worker"))
+
+from ankamon import platforms  # noqa: E402
+from ankamon.executor import client_unenroll as cu  # noqa: E402
+from ankamon.runner import stream  # noqa: E402
+
+PUBKEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFua2Ftb24tc2luYW1hLWFuYWh0YXJpLW9ybmVrMTIz ankamon@ornek"
+ENV = {"ANKAMON_NAMES": "ankamon ankamon.local", "ANKAMON_IP": "192.0.2.10", "ANKAMON_PUBKEY": PUBKEY,
+       "ANKAMON_USER": "ankamon-yonetici", "ANKAMON_CA_THUMBPRINT": "A" * 40}
+
+
+# executor.jobs.ACTIONS_DIR içe aktarılırken okunur: başka bir sınama modülü önce içe aktarmışsa ortam değişkeni geç kalır.
+_ACTIONS = mock.patch.object(cu, "ACTIONS_DIR", os.path.join(ROOT, "actions"))
+
+
+def setUpModule():
+    _ACTIONS.start()
+
+
+def tearDownModule():
+    _ACTIONS.stop()
+
+
+def _empty_ext():
+    d = tempfile.mkdtemp(prefix="ankamon-ext-")
+    return mock.patch.dict(os.environ, {"EXT_DIR": d})
+
+
+class CatalogTest(unittest.TestCase):
+    def test_items_order_key_last(self):
+        with _empty_ext():
+            items = cu.load_items()
+        ids = [i["id"] for i in items]
+        self.assertEqual(ids[-1], "key", "bağlantı anahtarı en son silinmeli: sonrasında yeni bağlantı kurulamaz")
+        self.assertTrue(all(i.get("phase") == "final" for i in items[ids.index("account"):]))
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_family_scripts(self):
+        with _empty_ext():
+            items = {i["id"]: i for i in cu.load_items()}
+            linux = {k for k, it in items.items() if cu.body_for(it, "linux") is not None}
+            windows = {k for k, it in items.items() if cu.body_for(it, "windows") is not None}
+            self.assertEqual(linux, {"screen", "screen_program", "logs", "sensors", "hosts", "locks", "accounts", "keepers",
+                                     "ca", "files", "service", "key"})
+            # Windows'un ekran ve hesap kilidi betikleri Windows eklentisinde: eklentisiz çekirdekte yok.
+            self.assertEqual(windows, {"keepers", "ca", "account", "service", "key"})
+            self.assertEqual({k for k, it in items.items() if cu.body_for(it, "other") is not None}, set())
+
+    def test_prefix_and_action(self):
+        with _empty_ext():
+            items = {i["id"]: i for i in cu.load_items()}
+            locks = cu.body_for(items["locks"], "linux")
+            self.assertTrue(locks.index("ankamon-screen-lock.service") < locks.index("ankamon-input-lock.service"))
+            sensors = cu.body_for(items["sensors"], "linux")
+            self.assertIn("prometheus-node-exporter", sensors)
+            accounts = cu.body_for(items["accounts"], "linux")
+            self.assertTrue(accounts.index("export KULLANICILAR") < accounts.index("ADLAR="))
+
+    def test_extension_hook(self):
+        d = tempfile.mkdtemp(prefix="ankamon-ext-")
+        os.makedirs(os.path.join(d, "ornek", "client-unenroll"))
+        with open(os.path.join(d, "ornek", "client-unenroll", "items.json"), "w", encoding="utf-8") as f:
+            f.write('{"items": [{"id": "ornek_iz", "order": 5, "phase": "remote", "title": "Örnek"},'
+                    ' {"id": "screen", "hints": {"windows": "eklenti ipucu", "linux": "ezilmemeli"}}]}')
+        for name in ("ornek_iz.ps1", "screen.ps1"):
+            with open(os.path.join(d, "ornek", "client-unenroll", name), "w", encoding="utf-8") as f:
+                f.write("# yorum\n'tamam'\n")
+        with mock.patch.dict(os.environ, {"EXT_DIR": d}):
+            items = {i["id"]: i for i in cu.load_items()}
+            self.assertEqual(items["ornek_iz"]["ext"], "ornek")
+            self.assertEqual(items["screen"]["hints"]["windows"], "eklenti ipucu")
+            self.assertNotEqual(items["screen"]["hints"]["linux"], "ezilmemeli")
+            self.assertEqual(cu.body_for(items["screen"], "windows"), "'tamam'")
+            # Kapalı eklenti: maddesi de aile eki de yok.
+            off = {i["id"]: i for i in cu.load_items({"ornek"})}
+            self.assertNotIn("ornek_iz", off)
+            self.assertIsNone(cu.body_for(off["screen"], "windows", {"ornek"}))
+
+    def test_windows_bodies_fit_command_line(self):
+        """Her madde ayrı bağlantıda PowerShell -EncodedCommand ile gider (runner/stream 8000 karakter): eklentiler dahil
+        (EXT_DIR verilmişse ya da depo kökünde ext/ varsa) her Windows betiği sığmalı."""
+        ext = os.environ.get("EXT_DIR") or os.path.join(ROOT, "ext")
+        with mock.patch.dict(os.environ, {"EXT_DIR": ext}):
+            for item in cu.load_items():
+                body = cu.body_for(item, "windows")
+                if body is None:
+                    continue
+                cmd = stream.remote_command(body, {**ENV, **(item.get("env") or {})}, "powershell")
+                self.assertLess(len(cmd), 8000, item["id"])
+
+    def test_requires_env(self):
+        with _empty_ext():
+            items = cu.load_items()
+            fake = [dict(items[0], id="screen", requires_env=["ANKAMON_NAMES"])]
+            self.assertEqual(cu.plan(fake, {"screen"}, "linux", frozenset(), {**ENV, "ANKAMON_NAMES": ""}), [])
+            self.assertEqual(len(cu.plan(fake, {"screen"}, "linux", frozenset(), ENV)), 1)
+
+
+class _Conn:
+    def __init__(self):
+        self.sql = []
+
+    def execute(self, sql, params=None):
+        self.sql.append(sql)
+        return mock.Mock(fetchone=lambda: None, fetchall=lambda: [])
+
+
+class _Ev:
+    def __init__(self):
+        self.lines = []
+
+    def add(self, kind, text):
+        self.lines.append((kind, text))
+
+    def flush(self):
+        pass
+
+    def close(self):
+        pass
+
+
+DEVICE = {"id": 7, "name": "etap-0a0b0c", "hostname": "etap-0a0b0c", "ip": "192.0.2.21", "mac": "00:00:5e:00:53:21",
+          "wifi_mac": None, "family": "linux"}
+
+
+class FlowTest(unittest.TestCase):
+    def _run(self, wanted, results, force=False):
+        """results: madde kimliği → stream.run durumu (verilmeyen ok)."""
+        ran = []
+
+        def fake_run(t, user, password, *, body, env, timeout, events, secrets=(), shell="bash"):
+            item = next(i for i, b in plan if b == body)
+            ran.append(item["id"])
+            status = results.get(item["id"], "ok")
+            return {"status": status, "rc": 0 if status == "ok" else None, "output": status}
+
+        with _empty_ext():
+            items = cu.load_items()
+            plan = cu.plan(items, set(wanted), "linux", frozenset(), ENV)
+            job = {"id": 1, "params": {"items": wanted, "force": force}, "username": "ankamon"}
+            with mock.patch.object(cu, "_device_row", return_value=dict(DEVICE)), \
+                    mock.patch.object(cu, "common_env", return_value=dict(ENV)), \
+                    mock.patch.object(cu, "_remove_record") as remove, \
+                    mock.patch.object(stream, "run", side_effect=fake_run):
+                res = cu.unenroll_one(_Conn(), job, {"device_id": 7, "ip": DEVICE["ip"]}, "linux", items, frozenset(),
+                                      "root", "-", _Ev())
+        return res, ran, remove
+
+    def test_all_ok_removes_record_key_last(self):
+        res, ran, remove = self._run(["key", "service", "screen", "logs"], {})
+        self.assertEqual(ran, ["screen", "logs", "service", "key"])
+        self.assertTrue(res["removed"])
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(remove.call_args.args[3:6], (["key", "logs", "screen", "service"], "done", "ok"))
+
+    def test_remote_failure_keeps_record(self):
+        res, ran, remove = self._run(["screen", "logs", "key"], {"logs": "failed"})
+        self.assertEqual(ran, ["screen", "logs"])   # anahtar silinmez: Ankamon yeniden deneyebilsin
+        self.assertFalse(res["removed"])
+        self.assertEqual(res["status"], "failed")
+        remove.assert_not_called()
+
+    def test_unreachable_force_removes(self):
+        res, ran, remove = self._run(["screen", "logs", "key"], {"screen": "unreachable"}, force=True)
+        self.assertEqual(ran, ["screen"])
+        self.assertTrue(res["removed"])
+        self.assertEqual(remove.call_args.args[4], "skipped")
+
+    def test_unreachable_without_force(self):
+        res, ran, remove = self._run(["screen", "key"], {"screen": "unreachable"})
+        self.assertEqual(res["status"], "unreachable")
+        self.assertFalse(res["removed"])
+        remove.assert_not_called()
+
+    def test_nothing_selected_server_only(self):
+        res, ran, remove = self._run([], {})
+        self.assertEqual(ran, [])
+        self.assertTrue(res["removed"])
+        self.assertEqual(remove.call_args.args[4], "skipped")
+
+
+if __name__ == "__main__":
+    unittest.main()

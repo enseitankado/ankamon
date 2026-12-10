@@ -84,6 +84,8 @@ def run(conn) -> None:
               AND CASE WHEN device_os_family_of(d.os_guess) = 'windows' THEN %(windows)s ELSE %(linux)s END
               AND (d.ssh_checked_at IS NULL OR d.ssh_checked_at < now() - interval '{RECHECK}')
               AND NOT EXISTS (SELECT 1 FROM devices b WHERE d.mac IN (b.mac, b.wifi_mac))
+              -- «İstemciyi kaldır» ile çıkarılan cihaz (göç 096): yönetim servisi açık kalsa da yeniden onaya sorulmaz.
+              AND NOT device_unenrolled(d.mac)
             ORDER BY d.ssh_checked_at NULLS FIRST, d.first_seen_at DESC
             LIMIT {BATCH}""", {"windows": windows_ok, "linux": linux_ok}
     ).fetchall()

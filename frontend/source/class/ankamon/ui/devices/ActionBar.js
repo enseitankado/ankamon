@@ -80,7 +80,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       // "Wi-Fi" düğmesi ankamon-wifi eklentisinden gelir (yüklü ve etkinse — Extensions.addDeviceMenu bar).
       { id: "power", label: "Güç", icon: "power", sep: true },
       // Görevler ve Sohbet düğmeleri Yönet'e, Bilgi düğmesi "Varlık"a (eski "Kayıt") taşındı (kullanıcı isteği 2026-11-26):
-      // Varlık ▸ Bilgi kartı, Logları göster, Gruptan çıkar (grup görünümünde), Düzenle, Sil, Cihaz ekle…
+      // Varlık ▸ Bilgi kartı, Logları göster, Gruptan çıkar (grup görünümünde), Düzenle, Sil, İstemciyi kaldır…, Cihaz ekle…
       { id: "record", label: "Varlık", icon: "edit", noSelection: ["Cihaz ekle…"] },
       { id: "other", label: "Diğer", icon: "dots" }
     ],
@@ -98,7 +98,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       "Görev yöneticisi": "manage", "Sohbet": "manage",
       "Bilgisayarı aç (WoL)": "power", "Bilgisayarı kapat": "power", "Bilgisayarı yeniden başlat": "power",
       "Bilgi kartı": "record", "Logları göster": "record",
-      "Düzenle": "record", "Sil": "record", "Cihaz ekle…": "record",
+      "Düzenle": "record", "Sil": "record", "İstemciyi kaldır…": "record", "Cihaz ekle…": "record",
       // Grup görünümünde (kullanıcı isteği 2026-12-10 — ui.network.GroupMemberRemoval).
       "Gruptan çıkar": "record",
       // Seçim düğmesi kalktı (kullanıcı isteği, 2026-11-05): işaretleme Ctrl+A / satır kutuları; bu maddeler çubukta yok.
