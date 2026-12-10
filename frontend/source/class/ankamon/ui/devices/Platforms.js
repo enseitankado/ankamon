@@ -179,8 +179,11 @@ qx.Class.define("ankamon.ui.devices.Platforms", {
         item.setShowToolTipWhenDisabled(true);
         if (!yes.length) {
           item.setEnabled(false);
-          item.setToolTipText(`«${key}» işlevinin ${missing} için uygulaması tanımlı değil (işletim sistemine göre — bkz. ` +
-            "Komut ▸ işletim sistemi tanımı). Düzenle ▸ İşletim sistemi ile cihazın sistemi değiştirilebilir.");
+          // Eklentinin nedeni anlatan cümlesi (Extensions.addDeviceMenu platformsNote) — yalnız beyanın sahibi maddede.
+          const note = item.getUserData("ankamon.platformsNote");
+          item.setToolTipText(note ? `${note} Seçili ${missing} cihazda kullanılamaz.`
+            : `«${key}» işlevinin ${missing} için uygulaması tanımlı değil (işletim sistemine göre — bkz. ` +
+              "Komut ▸ işletim sistemi tanımı). Düzenle ▸ İşletim sistemi ile cihazın sistemi değiştirilebilir.");
           return;
         }
         item.setToolTipText(`Yalnız ${this.summary(yes)} cihazda uygulanır; ${missing} cihazda bu işlev tanımlı değil, atlanır.`);

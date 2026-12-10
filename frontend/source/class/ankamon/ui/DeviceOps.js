@@ -1168,12 +1168,23 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const reachable = devices.some(b => b.online);
       // Eklentinin kendi grupları (parent çekirdekte bir grup değilse — ör. "Wi-Fi"): ad → alt menülü üst madde.
       const extGroups = new Map();
+      // "after" verilen maddeler (Extensions.addDeviceMenu) bütün eklenti maddeleri yerleşince kardeşinin ardına girer: kayıt
+      // sırası eklentilerin yüklenme sırasıdır, kardeş henüz eklenmemiş olabilir.
+      const afterOthers = [];
       const own = ankamon.ext.Extensions.deviceMenuItems(device, devices, user, scope).map(item => {
         const parent = item.getUserData("ankamon.menuParent");
         const host = parent && menu.getChildren().find(c => c instanceof qx.ui.menu.Button && c.getMenu()
           && c.getUserData("ankamon.menuKey") === parent);
         if (host) {
-          host.getMenu().add(item);
+          if (item.getUserData("ankamon.menuAfter")) {
+            afterOthers.push([item, host.getMenu()]);
+          } else {
+            host.getMenu().add(item);
+          }
+          return null;
+        }
+        if (parent && item.getUserData("ankamon.menuParentOnly")) {
+          item.destroy();   // grup yok: bu kopya gösterilmez (asıl madde başka grupta ya da eklentinin bölümünde)
           return null;
         }
         if (parent && this.SSH_GROUPS.includes(parent)) {
@@ -1202,6 +1213,15 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
         return item;
       }).filter(Boolean);
+      afterOthers.forEach(([item, target]) => {
+        const after = item.getUserData("ankamon.menuAfter");
+        const anchor = target.getChildren().find(c => c.getUserData("ankamon.menuKey") === after);
+        if (anchor) {
+          target.addAfter(item, anchor);
+        } else {
+          target.add(item);
+        }
+      });
       if (own.length) {
         if (menu.getChildren().length) {
           menu.add(new qx.ui.menu.Separator());

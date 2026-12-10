@@ -106,7 +106,9 @@ ext/<ad>/
   birleşir; kullanıcılara Kullanıcılar penceresinden verilir. Rotada erişim düzeyi olarak kullanılır.
 - **Cihazlar sağ menüsü / araç çubuğu:** `ankamon.ext.Extensions.addDeviceMenu({build, bar})` — madde grid
   satırı ve ekran kutucuğu menüsüne eklenir; `bar` verilirse araç çubuğunda düğme olur (`mirror`: maddenin alt
-  menüsü düğmenin menüsüdür).
+  menüsü düğmenin menüsüdür). `parent` çekirdek grubuna (ör. "Komut çalıştır") koyar; `after` o grupta bir kardeşin
+  hemen ardına, `parentOnly` grup yoksa maddeyi hiç eklemez (aynı maddenin ikinci bir gruptaki kopyası için);
+  `platforms` (+ `platformsNote`: uyan cihaz yokken kapalı maddenin ipucu) işletim sistemine göre.
 - **Cihazlar sütunu ve Cihaz ayrıntıları:** `addDeviceColumn({column, after?, value(device), boardsOnly?})` grid'e sütun;
   `addAssetInfoRows({rows(asset)})` Genel tablosuna satır; `addDeviceDetailsSection({create(device, user, plain)})` Cihaz
   bilgileri altına bölüm (cihaza uygun değilse null); `addFactsRows({section: "system", rows(facts)})` Bilgi kartına satır.

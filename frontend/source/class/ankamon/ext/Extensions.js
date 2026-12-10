@@ -166,6 +166,10 @@ qx.Class.define("ankamon.ext.Extensions", {
      *     ActionBar yetkiyi sınamak için sentetik cihazla da çağırır ({id: 0, online, label: ""}).
      *   parent: isteğe bağlı çekirdek grubunun etiketi (ör. "Komut çalıştır"): madde o grubun alt menüsüne girer;
      *     araç çubuğunda da o grubun düğmesinde görünür (grup yoksa — yetki/çevrimdışı — eklentinin kendi bölümüne).
+     *   after: isteğe bağlı — parent grubunda hemen ardına girilecek kardeş maddenin menü anahtarı (ör. "TiHA"; eklenti
+     *     kayıt sırasından bağımsız). O madde grupta yoksa grubun sonuna.
+     *   parentOnly: true → parent grubu menüde yoksa madde hiç eklenmez (eklentinin kendi bölümüne düşmez). Aynı maddenin
+     *     ikinci bir gruptaki kopyası için (ör. Yönet ▸ Windows'un Komut çalıştır altındaki aynısı): grup yokken çift görünmesin.
      *   bar: {id, label, iconSvg|icon, mirror?, primary?, items?, menuOnly?, sep?, single?, hint?} — isteğe bağlı ayrı araç
      *     çubuğu düğmesi; mirror maddenin etiketiyse düğmenin menüsü maddenin alt menüsünün aynısıdır. items: eklentinin başka
      *     addDeviceMenu kayıtlarıyla eklediği maddelerin etiketleri — onlar da bu düğmenin menüsünde durur ("Diğer"e düşmez).
@@ -176,6 +180,8 @@ qx.Class.define("ankamon.ext.Extensions", {
      *   assetMenu: isteğe bağlı true → madde Varlıklar'ın kendi satır sağ menüsünde de (yönetilebilir varlıkta, parent adlı alt
      *     menünün altında — ör. "Wi-Fi ▸") görünür; o sayfanın araç çubuğundaki düğmesinin sağ menü karşılığı (bkz.
      *     ui.DeviceOps.assetMenuItems, page.Network __rowMenu).
+     *   platformsNote: isteğe bağlı — seçimde platforms'a uyan cihaz yokken kapalı maddenin ipucunda genel metin yerine
+     *     nedeni anlatan cümle (ör. aracın hangi sistem için yazıldığı).
      * }
      */
     addDeviceMenu(spec) {
@@ -188,7 +194,8 @@ qx.Class.define("ankamon.ext.Extensions", {
     },
 
     /** @return {Array} eklentilerin bu cihaz(lar) için kurduğu sağ menü maddeleri (hata veren eklenti atlanır); parent
-     * verilen maddede userData "ankamon.menuParent" (bkz. page.Devices.__rowMenu).
+     * verilen maddede userData "ankamon.menuParent" (+ "ankamon.menuAfter", "ankamon.menuParentOnly" — bkz.
+     * page.Devices.__rowMenu, ui.DeviceOps.managedDeviceMenuBody).
      * @param opts {Map?} {assetMenu: true} — yalnız Varlıklar sağ menüsüne de açılan kayıtlar (bkz. addDeviceMenu assetMenu) */
     deviceMenuItems(device, devices, user, scope = null, opts = null) {
       return this.__deviceMenus.map(spec => {
@@ -199,9 +206,12 @@ qx.Class.define("ankamon.ext.Extensions", {
           const item = spec.build(device, devices, user, scope) || null;
           if (item && spec.parent) {
             item.setUserData("ankamon.menuParent", spec.parent);
+            item.setUserData("ankamon.menuAfter", spec.after || null);
+            item.setUserData("ankamon.menuParentOnly", !!spec.parentOnly);
           }
           if (item && spec.platforms) {
             item.setUserData("ankamon.platforms", spec.platforms);
+            item.setUserData("ankamon.platformsNote", spec.platformsNote || null);
           }
           return item;
         } catch (e) {
