@@ -270,6 +270,7 @@ SESSION_QUIET = 40
 
 _SESSION_GRAB = r'''import base64, fcntl, glob, os, select, signal, subprocess, sys, time
 EVIOCGRAB = 0x40044590
+EVIOCGID = 0x80084502
 KEY_ENTER, KEY_A, KEY_Z = 28, 30, 44
 BTN_LEFT, BTN_TOUCH = 0x110, 0x14a
 ABS_X, ABS_MT_X = 0x00, 0x35
@@ -319,6 +320,17 @@ held = {}
 last = time.monotonic()
 told = False
 while not stop:
+    # Önce ölü tanıtıcılar bırakılır: aygıt yeniden tanınırsa (USB sıfırlanması — tahtada dokunmatik kilit başlarken bunu
+    # yapabiliyor) düğüm aynı ad ve numarayla geri gelir; stat farkı görmez, eski tanıtıcı ölüdür ve yeni aygıt SERBEST kalır.
+    # Kaldırılmış aygıtın tanıtıcısı ioctl'de ENODEV verir → kapatılır ve aşağıda aynı turda yeniden tutulur.
+    for path in list(held):
+        try:
+            same = os.stat(path).st_rdev == held[path][1]
+            fcntl.ioctl(held[path][0], EVIOCGID, bytes(8))
+        except OSError:
+            same = False
+        if not same:
+            os.close(held.pop(path)[0])
     for path in glob.glob("/dev/input/event*"):
         if path in held or not pointer(os.path.basename(path)):
             continue
@@ -331,13 +343,6 @@ while not stop:
             held[path] = (fd, os.stat(path).st_rdev)
         except OSError:
             os.close(fd)
-    for path in list(held):
-        try:
-            same = os.stat(path).st_rdev == held[path][1]
-        except OSError:
-            same = False
-        if not same:
-            os.close(held.pop(path)[0])
     if not told:
         told = True
         try:
@@ -346,7 +351,7 @@ while not stop:
         except OSError:
             pass
     try:
-        ready = select.select([0], [], [], 2)[0]
+        ready = select.select([0], [], [], 1)[0]   # 1 sn'de bir tarama: yeniden tanınan aygıt en geç ~1 sn serbest kalır
     except (OSError, ValueError):
         break
     if ready:

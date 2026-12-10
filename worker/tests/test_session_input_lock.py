@@ -74,6 +74,14 @@ class SessionLockCommandTest(unittest.TestCase):
         grab = base64.b64decode(_parts()[5]).decode()
         self.assertIn("has(key, KEY_A) and has(key, KEY_Z) and has(key, KEY_ENTER)", grab)
 
+    def test_reenumerated_device_regrabbed(self):
+        # Aygıt yeniden tanınıp aynı ad/numarayla dönerse eski tanıtıcı ölüdür: EVIOCGID (_IOR('E', 0x02, struct input_id))
+        # ENODEV verir, tanıtıcı bırakılır ve AYNI turda yeniden tutulur (denetim tutma döngüsünden önce gelir).
+        grab = base64.b64decode(_parts()[5]).decode()
+        self.assertIn("EVIOCGID = 0x%08x" % ((2 << 30) | (8 << 16) | (ord("E") << 8) | 0x02), grab)
+        loop = grab[grab.index("while not stop:"):]
+        self.assertLess(loop.index("EVIOCGID, bytes(8)"), loop.index('glob.glob("/dev/input/event*")'))
+
     def test_beat_shorter_than_quiet(self):
         self.assertLess(inputlock.SESSION_BEAT * 2, inputlock.SESSION_QUIET)
         self.assertLessEqual(inputlock.SESSION_QUIET, 60)   # ağ koparsa en geç ~60 sn'de kalkar
