@@ -131,7 +131,10 @@ qx.Class.define("ankamon.ui.network.ClientUnenrollWindow", {
         body.add(new qx.ui.basic.Label("Bu cihazın işletim sisteminde cihazdan kaldırılacak Ankamon izi tanımlı değil: " +
           "yalnız Ankamon tarafındaki kayıt silinir.").set({ rich: true, wrap: true, textColor: "app-muted" }));
       }
-      const scroll = new qx.ui.container.Scroll(body).set({ minHeight: 120 });
+      // Kaydırma alanı içeriğine göre küçülmesin (önerilen boyu ~2 madde kalıyordu): ekrana göre yükseklik; pencere en çok
+      // ekran boyu olduğundan alan gerekirse yine kısalır.
+      const scroll = new qx.ui.container.Scroll(body).set({ minHeight: 160,
+        height: Math.max(200, Math.min(460, (qx.bom.Viewport.getHeight() || 800) - 440)) });
       win.add(scroll, { flex: 1 });
 
       // Ankamon'da silinecekler (sabit liste — worker _remove_record).
