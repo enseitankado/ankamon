@@ -29,6 +29,12 @@ Cihazın ailesi şu sırayla belirlenir (SQL `device_os_family(id)`, göç 052 �
 3. **Ağ taraması tahmini** — Varlıklar'daki `os_guess` (nmap; ör. "Microsoft Windows 10 1709 - 21H2"),
 4. hiçbiri yoksa `default_family` (`linux` — Akıllı Tahtalar bugüne dek ETAP'tı).
 
+**İstemci ekleme (katılım) ailesi:** Linux katılımı çekirdektedir; öteki ailelerin katılımını (betik, komut, paket kararı,
+talimat) o aileyi sağlayan eklenti verir (`backend/src/Core/EnrollFamilyProviders.php`; kullanıcı isteği 2026-12-10 — Windows:
+ankamon-windows). Ailenin `enroll_ext` alanı o eklentinin adıdır: eklenti yüklü değilken ya da kapalıyken bilgisayar yine
+tanınır (işletim sistemi tespiti çekirdekte) ve «<enroll_ext> eklentisi Ankamon'da yüklü değil veya etkin değil; bu nedenle
+Ankamon'a bir <label> cihazını ekleyemezsiniz» iletisi gösterilir.
+
 ## 2. İşlev kataloğu — `catalog.json`
 
 Her işlev: `id`, `title`, `menu` (sağ menü / araç çubuğu madde adları — `DeviceOps.menuButton` anahtarı, cihaz sayısı eki

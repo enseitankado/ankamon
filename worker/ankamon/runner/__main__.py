@@ -42,7 +42,7 @@ from .. import activity, db
 from ..executor import (accounts, backup, device_password, cast, diagnose, display, home_restore, hwfacts, screenlock, session_probe, soundstate,
                         target_steps, tools, whoami, wol)
 from ..anomaly import scan as anomaly_scan_mod
-from ..executor import client_unenroll, linux_pkg_cache, openssh_win, screen_client_cache
+from ..executor import client_unenroll, linux_pkg_cache, screen_client_cache
 from ..executor.jobs import _action_dir, _device_access, _claim, _targets, _write_one, _write_results
 from .. import platforms
 from . import device_media_jobs, stream
@@ -298,7 +298,7 @@ def _device_event(conn, job_id: int, device_id: int, kind: str, text: str) -> No
 
 # Cihazda değil Ankamon sunucusunda çalışan görev türleri (backend SchedulesApi::serverTypes() ile aynı): çekirdeğinkiler +
 # eklentilerin sunucu görevleri (SERVER_JOB_TYPES).
-_SERVER_JOB_TYPES = ("openssh_win_update", "linux_pkg_cache_update", "screen_client_cache_update",
+_SERVER_JOB_TYPES = ("linux_pkg_cache_update", "screen_client_cache_update",
                      "device_tools_update") + tuple(_EXT_SERVER_JOB_TYPES)
 
 # action.json "server_env": ["<sağlayıcı>"] — sunucunun hazır işleme verdiği ortam değişkenleri (cihaza uzaktan yönetim
@@ -769,14 +769,9 @@ def _run_job(job) -> None:
         elif job["type"] in _EXT_JOB_RUNNERS:
             # Eklentinin toplu görev türü (bkz. _load_ext_job_types JOB_RUNNERS): hedefleri eklenti birlikte yürütür.
             _EXT_JOB_RUNNERS[job["type"]](conn, job, targets, names, results)
-        elif job["type"] == "openssh_win_update":
-            # Cihazsız (Sistem ▸ Zamanlanmış görevler, aylık): Windows katılımının OpenSSH paketini GitHub'dan günceller.
-            def say(kind, msg):
-                general.add(kind, msg)
-                general.flush()
-            job["summary"] = openssh_win.update(say)
         elif job["type"] in _EXT_SERVER_JOB_TYPES:
-            # Eklentinin cihazsız görevi (ör. Windows eklentisinin haftalık araç güncellemesi): özetini kendisi verir.
+            # Eklentinin cihazsız görevi (ör. Windows eklentisinin haftalık araç güncellemesi ve aylık yönetim servisi paketi
+            # güncellemesi — openssh_win_update, 2026-12-10'a dek çekirdekteydi): özetini kendisi verir.
             def say(kind, msg):
                 general.add(kind, msg)
                 general.flush()

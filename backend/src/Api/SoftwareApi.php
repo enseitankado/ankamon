@@ -121,10 +121,6 @@ final class SoftwareApi
      * kurdurdukları (where device; sürüm cihaza göre, «◇ Cihazda»).
      */
     private const CORE_TOOLS = [
-        ['category' => 'Uzaktan erişim', 'name' => 'Win32-OpenSSH (Windows)', 'where' => 'cache',
-            'role' => 'Windows istemci katılımı: cihaza yönetim servisi olarak kurulur. Ankamon\'da önbelleklenir, aylık zamanlanmış görevle güncellenir.',
-            'version_file' => ['/data/openssh-win/openssh-win.json', '/opt/ankamon/openssh/openssh-win.json'],
-            'url' => 'https://github.com/PowerShell/Win32-OpenSSH'],
         // Sensör verisinin cihaz tarafı (kullanıcı isteği 2026-12-09: Prometheus sunucusu kullanılmaz, Telegraf bu exporter'ı
         // okuyup TimescaleDB'ye yazar). Kuran: actions/node-exporter (--no-install-recommends) ya da TiHA'nın metrik izleme adımı.
         ['category' => 'Log ve sensör', 'name' => 'prometheus-node-exporter (Linux cihaz)', 'where' => 'device',

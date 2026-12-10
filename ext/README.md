@@ -92,6 +92,20 @@ ext/<ad>/
 - **Veri ve yedek:** eklentinin dosyaları `/data/ext/<ad>` altında (dosya yedeğine girer); yedek dışı kalacak yollar
   `files-exclude.conf`'ta (`<yol><TAB><neden>`, yol `/data`'ya göre, ör. `ext/<ad>/cache`) — `backup.sh` atlar, Sistem ▸
   Yedekler tabloda gösterir.
+- **Kimliksiz HTTP dosyaları:** `/data/ext/<ad>/http/<yol>` nginx'te `/ankamon-ext/<ad>/<yol>` olarak düz HTTP'de de sunulur
+  (kullanıcı isteği 2026-12-10; en çok iki düzey yol, her parça harf/rakamla başlar — gizli ve çalışma dosyaları sunulmaz,
+  dizin listesi ve sembolik bağ yok). Yalnız herkese açık olabilecek dosya (özgür yazılım paketi vb.) konur; bütünlüğünü
+  kullanan taraf doğrular (ör. katılım betiğine gömülü SHA-256). Dizin yedek dışıysa `files-exclude.conf`'a yazılır.
+- **İstemci ekleme (katılım) ailesi:** Linux katılımı çekirdektedir; Linux dışı bir işletim sistemi ailesinin katılımını eklenti
+  `backend/boot.php`'den `Core\EnrollFamilyProviders::add(aile, [...])` ile verir — `ext` (eklenti adı; etkin değilse kayıt
+  yok sayılır), `template` (betik şablonu), `url_suffix` (ör. `.ps1`; nginx `/k/<kod>.ps1` → `os=windows`), `placeholders(base)`
+  (aileye özgü yer tutucular; çekirdeğinkiler önce gelir), `command(url, sha256, gizli)` (tek satırlık komut), `decide(olgular)`
+  (paket kararı — çekirdek `EnrollPlatform::decide` biçimi), `howto(istemci)` (adımlar), `repo(anahtar, base)` (paket adresi).
+  İşletim sistemi tespiti (istek başlıkları, yoklama olguları, sistem adı) çekirdekte kalır. Platform kataloğunda ailenin
+  `enroll_ext` alanı eklentinin adıdır: eklenti yüklü değilken/kapalıyken bilgisayar yine tanınır ve «<enroll_ext> eklentisi
+  Ankamon'da yüklü değil veya etkin değil; bu nedenle Ankamon'a bir <aile> cihazını ekleyemezsiniz» iletisi giriş ekranı ▸
+  İstemci ekle, metin tarayıcı sayfası, yöneticinin katılım komutu penceresi ve betiğin kendisinde gösterilir. Örnek:
+  ankamon-windows (`backend/src/Enroll/WindowsEnroll.php`).
 - **Dosya yöneticisi:** `filemanager/*.js` imaj derlenirken `ankamon-fb-ext.js`'te birleşir, FileBrowser sayfasına eklenir.
   Hızlı işlemler kartına eylem: `window.__ankamonFbActions.push({icon, label, hint, visible(), run()})`; görünürlük değişince
   `document.dispatchEvent(new Event("ankamon-fb-actions"))`.

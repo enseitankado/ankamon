@@ -34,8 +34,10 @@ use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
+use Ankamon\Core\EnrollFamilyProviders;
 use Ankamon\Core\EnrollPlatform;
 use Ankamon\Core\NeighborMacLookup;
+use Ankamon\Core\Platforms;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
 
@@ -49,6 +51,12 @@ use Ankamon\Core\Settings;
  * YALNIZ talimatı seçer (createFromLogin → client/howto); paket kararını betiğin hedefte yaptığı yoklama verir — betik
  * olguları ön denetimle gönderir, sunucu paket anahtarını (biçim/dağıtım/sürüm/mimari) ve Ankamon'daki önbellek deposunu
  * döndürür ya da kurulumu durdurur (DESTEKSIZ, BELIRSIZ).
+ *
+ * Aileler (kullanıcı isteği 2026-12-10): Linux katılımı çekirdektedir (config/enroll/enroll-linux.sh). Öteki ailelerin betiği,
+ * komutu, paket kararı ve talimatı o aileyi sağlayan eklentinin katılım sağlayıcısındadır (Core\EnrollFamilyProviders — Windows:
+ * Windows eklentisi). Sağlayıcı yoksa (eklenti yüklü değil ya da kapalı) o ailenin komutu verilmez; bilgisayar yine tanınır ve
+ * giriş ekranı, metin tarayıcı sayfası, yönetici penceresi, ön denetim ve bildirim «eklenti yüklü değil veya etkin değil»
+ * iletisini verir (EnrollFamilyProviders::missingMessage).
  *
  * Güvenlik: betikte gizli bilgi YOKTUR. Tek satırlık komut (Windows'ta cmd ve PowerShell'de aynı; Linux'ta POSIX sh, curl
  * yoksa wget, root değilse sudo, o da yoksa doas) betiği düz HTTP'den çeker ve SHA-256'sını komuttaki değerle karşılaştırır:
@@ -77,6 +85,8 @@ final class EnrollApi
             'can_approve' => (bool) $user['is_admin'],
             'ssh_user' => self::sshUser(),
             'base' => self::base(),
+            // Komutu verilemeyen aileler (sağlayıcı eklentisi yok ya da kapalı): aile → ileti; pencere komut yerine gösterir.
+            'missing' => EnrollFamilyProviders::missing() ?: new \stdClass(),
             'tokens' => array_map([self::class, 'tokenOut'], Db::all(
                 "SELECT t.*, u.username AS created_by_name FROM device_enroll_tokens t LEFT JOIN users u ON u.id = t.created_by
                   WHERE NOT t.revoked AND t.expires_at > now() ORDER BY t.created_at DESC"
@@ -159,11 +169,13 @@ final class EnrollApi
             return ['state' => $r['status'], 'hostname' => (string) $r['hostname']];
         }
         $u = Db::one(
-            "SELECT target, detail->>'sistem' AS sistem FROM audit_log
+            "SELECT target, detail->>'sistem' AS sistem, detail->>'neden' AS neden FROM audit_log
               WHERE action = 'device.enroll.unsupported' AND detail->>'code' = ? AND time >= ? ORDER BY id DESC LIMIT 1",
             [$code, $t['created_at']]);
         if ($u !== null) {
-            return ['state' => 'unsupported', 'system' => (string) ($u['sistem'] ?? ''), 'hostname' => strtok((string) $u['target'], ' ') ?: ''];
+            // reason: kurulumun neden yapılmadığı, pencerede gösterilecekse (ör. Windows eklentisi yüklü değil ya da kapalı).
+            return ['state' => 'unsupported', 'system' => (string) ($u['sistem'] ?? ''), 'hostname' => strtok((string) $u['target'], ' ') ?: '',
+                'reason' => (string) ($u['neden'] ?? '')];
         }
         $c = Db::one('SELECT hostname FROM device_enroll_checks WHERE code = ? ORDER BY id DESC LIMIT 1', [$code]);
         if ($c !== null) {
@@ -199,8 +211,12 @@ final class EnrollApi
             $body = '<p>Komut üretildi. <b>Eklemek istediğiniz bilgisayarda</b> çalıştırın. Komut 60 dakika ve tek bilgisayar için geçerlidir.</p>';
             foreach ($how['show'] as $fam) {
                 $cmd = (string) ($out['commands'][$fam] ?? '');
+                $title = '<h3>' . $esc((string) (Platforms::catalog()['families'][$fam]['label'] ?? $fam)) . '</h3>';
                 if ($cmd !== '') {
-                    $body .= '<h3>' . ($fam === 'windows' ? 'Windows' : 'Linux') . '</h3>' . $list($how[$fam]) . '<pre>' . $esc($cmd) . '</pre>';
+                    $body .= $title . $list($how[$fam] ?? []) . '<pre>' . $esc($cmd) . '</pre>';
+                } elseif (isset($how['missing'][$fam])) {
+                    // Sağlayıcı eklentisi yok ya da kapalı (ör. Windows): komut yerine ileti (kullanıcı isteği 2026-12-10).
+                    $body .= $title . '<p><b>' . $esc((string) $how['missing'][$fam]) . '</b></p>';
                 }
             }
             $body .= '<p>' . implode('<br>', array_map($esc, $how['notes'])) . '</p>'
@@ -271,31 +287,55 @@ final class EnrollApi
         return ['ok' => true];
     }
 
-    /** GET /api/enroll/script?c=<kod>[&os=windows] (herkese açık — /k/<kod>): katılım betiği, düz metin. */
+    /**
+     * GET /api/enroll/script?c=<kod>[&os=<aile>] (herkese açık — /k/<kod>; nginx /k/<kod>.ps1 → os=windows): katılım betiği,
+     * düz metin. Linux dışı ailenin betiği sağlayıcısından (Windows eklentisi); sağlayıcı yoksa yalnız ileti döner — komut
+     * betiğin özetini denetlediğinden çalıştırılmaz, komut zaten eklenti etkinken üretilmiş eski bir komuttur.
+     */
     public function script(Request $request, ?array $user): never
     {
-        $windows = $request->query('os') === 'windows';
+        $family = (string) ($request->query('os') ?? '');
+        $family = $family === '' || $family === 'linux' ? 'linux' : $family;
         header('Content-Type: text/plain; charset=utf-8');
         $code = strtolower((string) $request->query('c'));
         $token = self::valid($code);
         if ($token === null) {
-            echo $windows
-                ? "Write-Host 'Ankamon: katılım kodu geçersiz ya da süresi dolmuş. Ankamon arayüzünden yeni komut alın.' -ForegroundColor Red\n"
-                : "echo 'Ankamon: katılım kodu geçersiz ya da süresi dolmuş. Ankamon arayüzünden yeni komut alın.' >&2; exit 1\n";
+            echo $family === 'linux'
+                ? "echo 'Ankamon: katılım kodu geçersiz ya da süresi dolmuş. Ankamon arayüzünden yeni komut alın.' >&2; exit 1\n"
+                // Linux dışı ailenin komutu özeti tutmayan metni çalıştırmaz; «Ankamon:» ile başlıyorsa yalnız yazdırır.
+                : "Ankamon: katılım kodu geçersiz ya da süresi dolmuş. Ankamon arayüzünden yeni komut alın.\n";
+            exit;
+        }
+        if ($family !== 'linux' && EnrollFamilyProviders::get($family) === null) {
+            // Komut eklenti etkinken üretilmiş, eklenti sonradan kapatılmış/kaldırılmış: yalnız ileti (sağlayıcının komutu
+            // «Ankamon:» ile başlayan doğrulanmamış metni yalnız yazdırır); giriş ekranının izlemesi de görsün (loginWatch).
+            $why = EnrollFamilyProviders::missingMessage($family) ?? 'Bu işletim sistemi için Ankamon\'a katılım desteklenmiyor.';
+            $label = (string) (Platforms::catalog()['families'][$family]['label'] ?? '');
+            Audit::log(null, $request, 'device.enroll.unsupported', $request->ip(),
+                ['code' => $code, 'karar' => 'DESTEKSIZ', 'sistem' => $label, 'neden' => $why]);
+            echo "Ankamon: $why\n";
             exit;
         }
         Db::exec('UPDATE device_enroll_tokens SET fetches = fetches + 1, last_fetch_at = now(), last_fetch_ip = ? WHERE code = ?',
             [$request->ip(), $code]);
-        Audit::log(null, $request, 'device.enroll.fetch', $code, ['os' => $windows ? 'windows' : 'linux']);
-        echo self::scriptBody($windows, $code, (string) $token['expires_at'], $token['bind_ip'] ?? null);
+        Audit::log(null, $request, 'device.enroll.fetch', $code, ['os' => $family]);
+        echo self::scriptBody($family, $code, (string) $token['expires_at'], $token['bind_ip'] ?? null);
         exit;
     }
 
-    /** Katılım betiği: aynı kod ve adres için hep aynı metin (komut, betiğin SHA-256'sını taşır — bkz. tokenOut). */
-    private static function scriptBody(bool $windows, string $code, string $expires, ?string $bindIp = null): string
+    /**
+     * Katılım betiği: aynı kod ve adres için hep aynı metin (komut, betiğin SHA-256'sını taşır — bkz. tokenOut). Linux şablonu
+     * çekirdekte, öteki ailelerinki sağlayıcısında (çağıran sağlayıcının varlığını denetler); aileye özgü yer tutucuları
+     * (Windows: OpenSSH paket tablosu, Wake-on-LAN betiği) sağlayıcı verir.
+     */
+    private static function scriptBody(string $family, string $code, string $expires, ?string $bindIp = null): string
     {
-        $tpl = (string) file_get_contents(dirname(__DIR__, 2) . '/config/enroll/' . ($windows ? 'enroll-windows.ps1' : 'enroll-linux.sh'));
-        return strtr(str_replace("\r\n", "\n", $tpl), [
+        $linux = $family === 'linux';
+        $provider = $linux ? null : EnrollFamilyProviders::get($family);
+        $tpl = (string) @file_get_contents($linux ? dirname(__DIR__, 2) . '/config/enroll/enroll-linux.sh' : (string) ($provider['template'] ?? ''));
+        $extra = $provider !== null ? (array) ($provider['placeholders'])(self::base()) : [];
+        // Çekirdeğin yer tutucuları sağlayıcınınkileri ezer (adres, anahtar, CA gibi güvenlik değerlerini eklenti değiştiremez).
+        return strtr(str_replace("\r\n", "\n", $tpl), array_merge($extra, [
             // Düz HTTP (/k/ HTTPS'e yönlenmez): betik komuttaki SHA-256 ile, ön denetim/bildirim gizli değerle (HMAC) korunur.
             '__ANKAMON_URL__' => self::base() . '/k/' . $code,
             '__ANKAMON_PIN__' => self::tlsPin(),
@@ -308,46 +348,20 @@ final class EnrollApi
             // izi güvenilir bir köktür; taşıt HTTP olsa bile sahte CA kurulamaz).
             '__ANKAMON_CA_URL__' => self::base() . '/ankamon-ca.crt',
             '__ANKAMON_CA_SHA256__' => self::caSha(),
-            // Windows katılımı için tamponlanan OpenSSH kurulum paketleri (yalnız Windows betiğinde): mimari başına (x64,
-            // x86, arm64) adres + SHA-256 tablosu. Betik ön denetimde sunucunun seçtiği mimarinin (PAKET win/<mimari>)
-            // paketini çeker ve buradaki özetle doğrular — betik SHA denetimli komutla geldiğinden tablo güvenilirdir. O
-            // mimarinin paketi yoksa betik Windows Update'e düşer. Düz HTTP: /k/ gibi sertifika güveni gerekmesin.
-            '__ANKAMON_SSH_ZIPS__' => $windows ? self::sshZipsPs() : '',
             // IP bağlama (göç 077; yalnız giriş ekranı komutunda dolu): komutu üreten bilgisayarın adresi. Betik önce
             // kendi adresini denetler (başka makinede çalışmaz); asıl güvence sunucudadır (done() otomatik onayı aynı
             // adrese bağlar). Boşsa (yönetici komutu) denetim yapılmaz. Değer SHA denetimli betiğe gömülü geldiği için
             // saldırgan adresi değiştiremez — çalınan betiği yamalamadan farklı bir makinede otomatik onaylatamaz.
             '__ANKAMON_BIND_IP__' => (string) ($bindIp ?? ''),
-            // Uzaktan açma (WoL) hazırlığı (kullanıcı isteği 2026-12-03): Windows betiği ilk adımda hazır işlem
-            // wake-on-lan'ın Windows betiğini çalıştırır — tek kaynak, kayıtlı cihazlarda Komut çalıştır ile aynı iş.
-            '__ANKAMON_WOL_PS1__' => $windows ? self::wolScript() : '',
             // rpm/apk/pacman paket önbelleği (kullanıcı isteği 2026-12-07; yalnız Linux betiği): düz HTTP — depoyu cihaz
             // dağıtımın imzasıyla doğrular (bkz. worker executor/linux_pkg_cache_multi.py). Asıl adres ön denetimden (DEPO).
-            '__ANKAMON_PKG_URL__' => $windows ? '' : self::base() . '/ankamon-pkg',
+            '__ANKAMON_PKG_URL__' => $linux ? self::base() . '/ankamon-pkg' : '',
             // Linux paket önbelleği (kullanıcı isteği 2026-12-04; yalnız Linux betiği): worker'ın aylık güncellediği düz apt
             // depoları (/data/apt-cache → nginx /ankamon-apt/<ID>/<sürüm adı>/<mimari>/). Betik OpenSSH'i (ve WoL için
             // ethtool'u) önce buradan kurar — internete ulaşamayan bilgisayar da katılabilir; depo yoksa internete düşer.
             // Pinli HTTPS: Packages (içindeki SHA-256'larla her .deb) betikle aynı güvenilir kanaldan gelir.
-            '__ANKAMON_APT_URL__' => $windows ? '' : self::secureBase() . '/ankamon-apt',
-        ]);
-    }
-
-    /**
-     * Hazır işlem wake-on-lan'ın Windows betiği — Windows eklentisi sağlar (ext/windows/actions/wake-on-lan/run.ps1,
-     * kullanıcı isteği 2026-12-04); eklenti yoksa/kapalıysa tek satırlık hata, katılım betiği o adımı "tamamlanamadı" geçer.
-     */
-    private static function wolScript(): string
-    {
-        $dir = \Ankamon\Core\Actions::dir('wake-on-lan');
-        $file = $dir !== null ? \Ankamon\Core\Platforms::actionScript($dir, 'windows') : null;
-        $body = $file !== null ? (string) @file_get_contents($file) : '';
-        $body = str_replace("\r\n", "\n", $body);
-        // Windows betiğinin ana gövdesi tek tırnaklı here-string içindedir (PowerShell 2.0'da ayrıştırılmasın diye): satır
-        // başındaki '@ gövdeyi erken kapatırdı.
-        if ($body === '' || preg_match("/^'@/m", $body)) {
-            return "throw 'WoL betigi yok'";
-        }
-        return $body;
+            '__ANKAMON_APT_URL__' => $linux ? self::secureBase() . '/ankamon-apt' : '',
+        ]));
     }
 
     /**
@@ -380,6 +394,12 @@ final class EnrollApi
             if (!hash_equals($want, strtolower($post('sig')))) {
                 self::plain(403, 'Bildirim doğrulanamadı; Ankamon arayüzünden yeni komut alın.');
             }
+        }
+        // Ailenin sağlayıcısı (Windows: Windows eklentisi) bu arada kaldırıldı ya da kapatıldıysa cihaz eklenmez (kullanıcı
+        // isteği 2026-12-10: «eklenti yüklü değil veya etkin değil; Windows cihazını ekleyemezsiniz»).
+        if ($family !== null && $family !== 'linux' && EnrollFamilyProviders::get($family) === null
+            && ($missing = EnrollFamilyProviders::missingMessage($family)) !== null) {
+            self::plain(403, $missing);
         }
         $hostname = substr((string) preg_replace('/[^A-Za-z0-9._-]/', '', $post('hostname')), 0, 63);
         $os = mb_substr(trim($post('os')), 0, 120);
@@ -532,7 +552,8 @@ final class EnrollApi
             self::plain(200, "GECERSIZ\nBu katılım komutu geçersiz ya da iptal edilmiş; kurulum yapılmadı.\n$again");
         }
         $family = (string) ($_POST['family'] ?? '');
-        if (($_SERVER['HTTPS'] ?? '') === '' || $family === 'windows') {
+        // Düz HTTP'de ve Linux dışı ailenin betiğinde (Windows: her zaman imzalı) gizli değerle imza zorunlu.
+        if (($_SERVER['HTTPS'] ?? '') === '' || ($family !== '' && $family !== 'linux')) {
             $signed = ['check', $post('hostname'), $post('macs')];
             if (isset($_POST['facts'])) {
                 $signed[] = $post('facts');
@@ -549,6 +570,21 @@ final class EnrollApi
                 . "Yöneticiden bilgisayarı Ankamon'da elle eklemesini isteyin (Varlıklar ▸ Cihaz ekle).");
         }
         $macSet = '{' . implode(',', $all) . '}';
+        // Aile: katılımı tanınan Linux dışı aile (sağlayıcısı var ya da eklentisi eksik — ör. windows) ya da Linux. Yoklama
+        // olguları her durumda çekirdekte okunur (işletim sistemi tespiti çekirdekte kalır — kullanıcı isteği 2026-12-10).
+        $family = in_array($family, EnrollFamilyProviders::known(), true) ? $family : 'linux';
+        $facts = isset($_POST['facts']) ? EnrollPlatform::parseFacts($post('facts')) : [];
+        $facts['family'] = $family;
+        // Ailenin katılım sağlayıcısı yok (Windows eklentisi yüklü değil ya da kapalı): bilgisayar tanınır, hiçbir şey kurulmaz,
+        // betik iletiyi gösterir (DESTEKSIZ — eski ve yeni betiklerin tanıdığı karar). Giriş ekranı penceresi de aynı iletiyi
+        // gösterir (loginWatch reason).
+        if ($family !== 'linux' && EnrollFamilyProviders::get($family) === null) {
+            $why = EnrollFamilyProviders::missingMessage($family) ?? 'Bu işletim sistemi için Ankamon\'a katılım desteklenmiyor.';
+            $system = EnrollPlatform::systemLabel($facts);
+            Audit::log(null, $request, 'device.enroll.unsupported', $hostname . ' ' . $all[0],
+                ['code' => $code, 'karar' => 'DESTEKSIZ', 'sistem' => $system, 'neden' => $why, 'olgular' => $facts]);
+            self::plain(200, "DESTEKSIZ\n$why\nBu bilgisayarda hiçbir değişiklik yapılmadı.\nSISTEM $system");
+        }
         $mine = Db::one('SELECT status, device_id FROM device_enroll_requests WHERE code = ? AND macs && ?::text[] ORDER BY id DESC LIMIT 1',
             [$code, $macSet]);
         if ($mine !== null && $mine['status'] === 'approved') {
@@ -572,8 +608,6 @@ final class EnrollApi
             self::plain(200, "DOLDU\nBu katılım komutu $max bilgisayar için üretilmişti ve hepsi kullanıldı; kurulum yapılmadı.\n$again");
         }
         // Paket kararı (yoklama olgularından; olgusuz eski betikte karar yok, betik kendi yolunu izler).
-        $facts = isset($_POST['facts']) ? EnrollPlatform::parseFacts($post('facts')) : [];
-        $facts['family'] = $family === 'windows' ? 'windows' : 'linux';
         $plan = isset($_POST['facts']) ? EnrollPlatform::decide($facts) : null;
         if ($plan !== null && $plan['status'] !== 'OK') {
             Audit::log(null, $request, 'device.enroll.unsupported', $hostname . ' ' . $all[0],
@@ -594,22 +628,25 @@ final class EnrollApi
         if ($plan === null) {
             self::plain(200, 'OK');
         }
-        self::plain(200, "OK\nPAKET " . ($key ?? '-') . "\nDEPO " . (self::pkgRepo($key) ?? '-') . "\nSISTEM " . $plan['system']);
+        self::plain(200, "OK\nPAKET " . ($key ?? '-') . "\nDEPO " . (self::pkgRepo($key, $family) ?? '-') . "\nSISTEM " . $plan['system']);
     }
 
     /**
      * Paket anahtarının Ankamon'daki önbellek deposu (yoksa null → betik internetteki depolara / Windows Update'e gider):
      * deb → pinli HTTPS /ankamon-apt/<ID>/<kod adı>/<mimari> (worker linux_pkg_cache), rpm/apk/pacman → düz HTTP
-     * /ankamon-pkg/<anahtar>/ (linux_pkg_cache_multi), win/<mimari> → o mimarinin OpenSSH paketi (sshZips).
+     * /ankamon-pkg/<anahtar>/ (linux_pkg_cache_multi); Linux dışı ailede ailenin sağlayıcısı söyler (Windows eklentisi:
+     * win/<mimari> → o mimarinin OpenSSH paketi).
      */
-    private static function pkgRepo(?string $key): ?string
+    private static function pkgRepo(?string $key, string $family = 'linux'): ?string
     {
         $p = explode('/', (string) $key);
         if ($key === null || !preg_match('#^[a-z0-9][a-z0-9._+-]*(/[a-z0-9][a-z0-9._+-]*)*$#', $key)) {
             return null;
         }
-        if ($p[0] === 'win' && count($p) === 2) {
-            return self::sshZips()[$p[1]]['url'] ?? null;
+        if ($family !== 'linux') {
+            $provider = EnrollFamilyProviders::get($family);
+            $url = $provider !== null ? ($provider['repo'])($key, self::base()) : null;
+            return is_string($url) && $url !== '' ? $url : null;
         }
         if ($p[0] === 'deb' && count($p) === 4) {
             return is_file("/data/apt-cache/{$p[1]}/{$p[2]}/{$p[3]}/Packages") && self::tlsPin() !== ''
@@ -762,56 +799,20 @@ final class EnrollApi
         return is_readable($ca) ? (string) hash_file('sha256', $ca) : '';
     }
 
-    /** Win32-OpenSSH paket adları (Dockerfile opensshwin, worker executor/openssh_win.py ASSETS, nginx /ankamon-openssh-*.zip). */
-    private const SSH_ZIPS = ['x64' => 'OpenSSH-Win64.zip', 'x86' => 'OpenSSH-Win32.zip', 'arm64' => 'OpenSSH-ARM64.zip'];
-
-    /**
-     * Windows için tamponlanan OpenSSH paketleri: mimari → {url, sha}. Katılım betiği indirdiği zip'i bu özetle doğrular.
-     * @return array<string, array{url:string, sha:string}>
-     */
-    private static function sshZips(): array
-    {
-        // İki kopya (kullanıcı isteği 2026-12-04): /data/openssh-win = aylık zamanlanmış görevin GitHub'dan indirdiği güncel
-        // kopya (worker executor/openssh_win.py), /opt/ankamon/openssh = imajdaki (Dockerfile opensshwin stage). nginx
-        // /ankamon-openssh-<ad>.zip için AYNI sırayla zipi arar (try_files): bir mimarinin zipi güncel kopyada varsa ikisi de
-        // onu seçer. Bilgi dosyasında mimari başına "assets" vardır; eski biçimde (yalnız Win64) üst düzey sha256 Win64'ündür.
-        $out = [];
-        foreach (self::SSH_ZIPS as $arch => $file) {
-            foreach (['/data/openssh-win', '/opt/ankamon/openssh'] as $dir) {
-                if (!is_file("$dir/$file") || !is_readable("$dir/openssh-win.json")) {
-                    continue;
-                }
-                $j = json_decode((string) file_get_contents("$dir/openssh-win.json"), true);
-                $a = is_array($j) && is_array($j['assets'] ?? null) ? ($j['assets'][$arch] ?? null)
-                    : ($arch === 'x64' && is_array($j) ? ['file' => $file, 'sha256' => $j['sha256'] ?? ''] : null);
-                $sha = is_array($a) && ($a['file'] ?? '') === $file ? (string) ($a['sha256'] ?? '') : '';
-                if (preg_match('/^[0-9a-f]{64}$/i', $sha)) {
-                    $out[$arch] = ['url' => self::base() . '/ankamon-' . strtolower(str_replace('OpenSSH-', 'openssh-', $file)), 'sha' => strtolower($sha)];
-                }
-                break;   // nginx de bu klasördeki zipi sunar: özet yoksa öteki klasöre geçilmez (tutarlılık)
-            }
-        }
-        return $out;
-    }
-
-    /** sshZips() → PowerShell 2.0 uyumlu tablo: @{ 'x64' = @('<url>', '<sha>'); … } (değerlerde tırnak yok). */
-    private static function sshZipsPs(): string
-    {
-        $items = [];
-        foreach (self::sshZips() as $arch => $z) {
-            $items[] = "'$arch' = @('{$z['url']}', '{$z['sha']}')";
-        }
-        return '@{ ' . implode('; ', $items) . ' }';
-    }
-
     private static function tokenOut(array $t): array
     {
         $code = (string) $t['code'];
         $url = self::base() . '/k/' . $code;
         $secret = (string) $t['secret'];
-        $winSha = hash('sha256', self::scriptBody(true, $code, (string) $t['expires_at'], $t['bind_ip'] ?? null));
         // Linux: $(…) betiğin sondaki satır sonlarını atar, printf '%s\n' bir tane ekler — özet o metnin özetidir.
-        $linSha = hash('sha256', rtrim(self::scriptBody(false, $code, (string) $t['expires_at'], $t['bind_ip'] ?? null), "\n") . "\n");
+        $linSha = hash('sha256', rtrim(self::scriptBody('linux', $code, (string) $t['expires_at'], $t['bind_ip'] ?? null), "\n") . "\n");
+        $commands = ['linux' => self::linuxCommand($url, $linSha, $secret)];
+        // Öteki aileler (Windows: Windows eklentisi) yalnız sağlayıcısı etkinse: komut, betiğin ham baytlarının özetini taşır.
+        foreach (EnrollFamilyProviders::families() as $family) {
+            $provider = EnrollFamilyProviders::get($family);
+            $sha = hash('sha256', self::scriptBody($family, $code, (string) $t['expires_at'], $t['bind_ip'] ?? null));
+            $commands[$family] = (string) ($provider['command'])($url . $provider['url_suffix'], $sha, $secret);
+        }
         return [
             'code' => $code,
             'created_at' => strtotime((string) $t['created_at']),
@@ -822,10 +823,7 @@ final class EnrollApi
             'uses' => self::uses($code),
             'requests' => Db::all('SELECT hostname, host(ip) AS ip, macs[1] AS mac, os, status, extract(epoch FROM created_at)::bigint AS at
                                      FROM device_enroll_requests WHERE code = ? ORDER BY id', [$code]),
-            'commands' => [
-                'linux' => self::linuxCommand($url, $linSha, $secret),
-                'windows' => self::windowsCommand($url . '.ps1', $winSha, $secret),
-            ],
+            'commands' => $commands,
         ];
     }
 
@@ -843,26 +841,5 @@ final class EnrollApi
             . "elif command -v doas >/dev/null 2>&1; then doas sh; "
             . "else echo \"Ankamon: once 'su -' yazip cihaz yonetici hesabina gecin, sonra komutu yeniden yapistirin.\" >&2; fi; "
             . "else echo 'Ankamon: betik dogrulanamadi (Ankamon ile ayni agda oldugunuzu denetleyin).' >&2; fi";
-    }
-
-    /**
-     * Windows komutu (teshis.htm önerisi + doğrulama): cmd.exe'de ve PowerShell'de AYNI satır, PowerShell 2.0'dan itibaren
-     * (Net.WebClient). Satırda $ ve % yoktur — PowerShell çift tırnak içindeki $değişkeni, cmd %değişken%'i açardı; değişkenler
-     * Set-Variable/Get-Variable ile. -bor 3072 TLS 1.2'yi açar (.NET 4.5/4.6'da varsayılan kapalı; 3.5'te yok → catch).
-     * Betik HAM BAYT olarak indirilir (DownloadData), özet o baytlardan hesaplanır, iex'e UTF-8 çözülmüş metin verilir.
-     * DownloadString KULLANILMAZ (kullanıcı bildirimi 2026-12-07, «betik dogrulanamadi»). .NET Framework WebClient karakter
-     * kümesini yanıtın değil isteğin ContentType'ından okur, GET'te o boş olduğundan metni sistemin ANSI kod sayfasıyla
-     * (Türkçe Windows'ta 1254) çözer. Betikteki ASCII dışı karakterler bozulur ve özet hiç tutmaz. Konferans Salonu'nda
-     * (PS 5.1) ölçüldü: ham bayt özeti winSha'ya eşit, DownloadString'inki farklı. pwsh 7 (.NET Core) charset'e uyduğu için
-     * hata orada görünmez.
-     */
-    private static function windowsCommand(string $url, string $sha, string $secret): string
-    {
-        return 'powershell -NoProfile -ExecutionPolicy Bypass -Command "'
-            . 'try{[Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor 3072}catch{}; '
-            . "Set-Variable ankamonGizli '$secret'; "
-            . "Set-Variable b ((New-Object Net.WebClient).DownloadData('$url')); "
-            . 'if([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash((Get-Variable b -ValueOnly))).Replace(\'-\',\'\') '
-            . "-eq '$sha'){iex ([Text.Encoding]::UTF8.GetString((Get-Variable b -ValueOnly)))}else{'Ankamon: betik dogrulanamadi'}\"";
     }
 }

@@ -100,36 +100,6 @@ RUN C=4ac22863fcb053fa416ec9c65eb40a03a316ef14; SUM=ea8c7aee5a8498b1d749c4fc3bef
        && echo "$SUM  s.tgz" | sha256sum -c - && tar xzf s.tgz --strip-components=1 && make CFLAGS=-O2 llmnrd; \
     then cp llmnrd COPYING /out/; else echo "UYARI: llmnrd hazırlanamadı; LLMNR yanıtlayıcısı kapalı kalacak." >&2; fi
 
-# ---------------------------------------------------------------- 1e) Windows OpenSSH kurulum paketi (opensshwin):
-# Windows istemcilerine sunulan OpenSSH kurulum paketi (PowerShell/Win32-OpenSSH, resmi sürüm). Yavaş ağda Windows'un
-# kendi "OpenSSH.Server" özelliğini Windows Update'ten indirmesi çok uzun sürdüğünden, katılım betiği bu yerel kopyayı
-# Ankamon'dan (LAN, hızlı) çeker. İndirilen paketin özeti doğrulanır; indirilemez ya da özet tutmazsa paket boş kalır
-# (katılım betiği Windows Update'e düşer). Paket OpenSSH/BSD lisanslı, yeniden dağıtımı serbesttir.
-# Build'ler arasında güncel kalması için varsayılan olarak etkin aylık zamanlanmış görev (göç 080, worker
-# executor/openssh_win.py) GitHub'daki daha yeni sürümü /data/openssh-win'e indirir; nginx ve EnrollApi önce onu kullanır.
-FROM alpine:3.25 AS opensshwin
-COPY docker/rootfs/certs/meb-ca.crt /tmp/meb-ca.crt
-RUN cat /tmp/meb-ca.crt >> /etc/ssl/certs/ca-certificates.crt \
- && sed -i 's|https://|http://|' /etc/apk/repositories \
- && apk add --no-cache curl
-# Üç mimari (teshis.htm, 2026-12-07): x64 (Win64), x86 (Win32 — ör. 32 bit Windows), arm64; katılım betiği bilgisayarın
-# gerçek mimarisine (PROCESSOR_ARCHITEW6432 öncelikli) göre sunucunun seçtiğini çeker. Win64 zorunlu, ötekiler iyi niyetle.
-RUN V=10.4.0.0p1-Preview; mkdir -p /out; cd /tmp; assets=""; \
-    for spec in x64:OpenSSH-Win64.zip:b67ff8becd203502190ec42ac7787c24c2cd3325ed7700485fe7a1c83d2a7957 \
-                x86:OpenSSH-Win32.zip:4f7218ec8f1df9217ed17fbfaf16057d7d40559a04eeae710ce234feabbd618b \
-                arm64:OpenSSH-ARM64.zip:d2b1928225479fec9e0c938f527fdb5ed676446cca1bbcc5af84aca1f272842e; do \
-      k=${spec%%:*}; rest=${spec#*:}; f=${rest%%:*}; sum=${rest#*:}; \
-      if curl -fsSL --retry 3 --retry-delay 5 -o "$f" "https://github.com/PowerShell/Win32-OpenSSH/releases/download/$V/$f" \
-         && echo "$sum  $f" | sha256sum -c - >/dev/null; then \
-        cp "$f" "/out/$f"; assets="$assets${assets:+,}\"$k\":{\"file\":\"$f\",\"sha256\":\"$sum\",\"size\":$(stat -c %s "/out/$f")}"; \
-      else echo "UYARI: Windows OpenSSH paketi ($f) hazırlanamadı." >&2; rm -f "/out/$f"; fi; \
-    done; \
-    if [ -f /out/OpenSSH-Win64.zip ]; then \
-      printf 'Win32-OpenSSH %s — OpenSSH/BSD lisansı, https://github.com/PowerShell/Win32-OpenSSH (yeniden dağıtımı serbest).\n' "$V" > /out/LISANS.txt \
-      && printf '{"version":"%s","sha256":"%s","size":%s,"assets":{%s}}\n' "$V" b67ff8becd203502190ec42ac7787c24c2cd3325ed7700485fe7a1c83d2a7957 \
-           "$(stat -c %s /out/OpenSSH-Win64.zip)" "$assets" > /out/openssh-win.json; \
-    else echo "UYARI: Windows OpenSSH paketi hazırlanamadı; katılımda Windows Update kullanılacak." >&2; echo '{}' > /out/openssh-win.json; fi
-
 # ---------------------------------------------------------------- 2) Çalışma imajı
 FROM timescale/timescaledb:2.32.2-pg17
 
@@ -195,10 +165,6 @@ COPY --from=mediamtx --chmod=755 /mediamtx /opt/ankamon/mediamtx/mediamtx
 
 # LLMNR yanıtlayıcısı ve lisansı (bkz. docker/rootfs/services/llmnr-yanitlayici.sh).
 COPY --from=llmnr /out /opt/ankamon/llmnr
-
-# Windows katılımı için tamponlanan OpenSSH kurulum paketi (yavaş ağda Windows Update yerine LAN'dan;
-# bkz. opensshwin stage, nginx /ankamon-openssh-win64.zip, backend Api/EnrollApi.php sshZipSha).
-COPY --from=opensshwin /out /opt/ankamon/openssh
 
 # Yapılandırmalar
 COPY docker/rootfs/nginx-default.conf /etc/nginx/http.d/default.conf

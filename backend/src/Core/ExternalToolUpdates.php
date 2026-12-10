@@ -48,7 +48,6 @@ final class ExternalToolUpdates
 {
     /** Çekirdeğin harici araç güncelleme görevleri (worker runner'da aynı adlar — runner/__main__.py _SERVER_JOB_TYPES). */
     public const CORE_TYPES = [
-        'openssh_win_update',          // Windows katılımının OpenSSH paketi (göç 080, aylık)
         'linux_pkg_cache_update',      // Linux katılımının paket önbelleği (göç 082, aylık)
         'screen_client_cache_update',  // ekran izleme istemcisi paketleri (göç 098, haftalık)
         'device_tools_update',         // cihazlara taşınan GitHub araçları (eklentilerin tools.json'u; göç 097, günlük)

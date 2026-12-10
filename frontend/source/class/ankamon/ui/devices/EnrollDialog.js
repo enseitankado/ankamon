@@ -52,8 +52,25 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         .set({ rich: true, wrap: true, selectable: true });
     },
 
-    /** Komut satırları (Linux, Windows) ve Kopyala düğmeleri. */
-    addCommands(box, commands, sshUser) {
+    /**
+     * Eklentisi yüklü olmayan ya da kapalı olan işletim sisteminin satırı (kullanıcı isteği 2026-12-10: Windows katılımı
+     * Windows eklentisinde): komut yerine sunucunun iletisi (backend Core/EnrollFamilyProviders::missing), uyarı renginde.
+     * @param title {String} satır başlığı (ör. "Windows")
+     * @param text {String} sunucunun düz metin iletisi
+     */
+    missingRow(title, text) {
+      const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
+      row.add(new qx.ui.basic.Label(qx.bom.String.escape(title)).set({ rich: true, width: 180 }));
+      row.add(new qx.ui.basic.Label("⚠ " + qx.bom.String.escape(text)).set({ rich: true, wrap: true, selectable: true,
+        textColor: "error" }), { flex: 1 });
+      return row;
+    },
+
+    /**
+     * Komut satırları (Linux, Windows) ve Kopyala düğmeleri.
+     * @param missing {Map?} komutu verilemeyen aileler: aile → ileti (eklentisi yok/kapalı; backend EnrollFamilyProviders)
+     */
+    addCommands(box, commands, sshUser, missing = null) {
       const line = (title, cmd, tip) => {
         if (!cmd) {
           return;
@@ -79,6 +96,13 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       line("Windows (cmd / PowerShell)", commands.windows, "Komut İstemi'ni ya da PowerShell'i \"Yönetici olarak çalıştır\" ile " +
         "açıp yapıştırın (aynı satır ikisinde de çalışır). Windows 8 / Server 2012 ve sonrası. " +
         `Windows'ta '${sshUser}' adlı yerel yönetici hesabı (yoksa) rastgele parolayla açılır.`);
+      // Katılımı eklentide olan ama eklentisi yüklü olmayan/kapalı aileler (ör. Windows): komut yok, neden yazılır.
+      const NAMES = { windows: "Windows", macos: "macOS" };
+      Object.entries(missing || {}).forEach(([fam, text]) => {
+        if (!commands[fam] && text) {
+          box.add(ankamon.ui.devices.EnrollDialog.missingRow(NAMES[fam] || fam, text));
+        }
+      });
     },
 
     open() {
@@ -199,7 +223,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         box.add(label(`<b>Kod ${esc(t.code)}</b> — ${left >= 3600 ? Math.floor(left / 3600) + " sa " : ""}${Math.ceil(left % 3600 / 60)} dk ` +
           `daha geçerli (${F.dateTime(t.expires_at * 1000)}'e kadar) · ${t.uses}/${t.max_uses} cihaz katıldı · betik ${t.fetches} kez çekildi` +
           (t.created_by ? ` · üreten: ${esc(t.created_by)}` : "")));
-        ankamon.ui.devices.EnrollDialog.addCommands(box, t.commands, res.ssh_user);
+        ankamon.ui.devices.EnrollDialog.addCommands(box, t.commands, res.ssh_user, res.missing);
         if (t.requests.length) {
           const STATUS = { pending: "onay bekliyor", approved: "onaylandı", rejected: "reddedildi" };
           box.add(label("<b>Bildiren cihazlar:</b><br>" + t.requests.map(j =>

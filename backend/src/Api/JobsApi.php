@@ -245,9 +245,6 @@ final class JobsApi
             'ntfy_test' => ['anomalies.notify.manage', 'ntfy deneme bildirimi', [], false],
             // Anomaliler ▸ Tarama (bkz. worker/ankamon/anomaly/scan.py): seçilen kurallar seçilen cihazlarda anlık.
             'anomaly_scan' => $this->anomalyScanJob($request),
-            // Windows katılımının OpenSSH paketini GitHub'dan güncelle (cihazsız; Sistem ▸ Zamanlanmış görevler'de varsayılan
-            // olarak aylık — göç 080, worker executor/openssh_win.py). Yalnız yönetici (aşağıda).
-            'openssh_win_update' => ['devices.manage', "Windows yönetim servisi paketini güncelle", [], false],
             // Linux katılımının OpenSSH/ethtool paket önbelleğini (/data/apt-cache, nginx /ankamon-apt/) üst depolardan
             // güncelle (cihazsız; varsayılan aylık — göç 082, worker executor/linux_pkg_cache.py). Yalnız yönetici (aşağıda).
             'linux_pkg_cache_update' => ['devices.manage', 'Linux paket önbelleğini güncelle', [], false],

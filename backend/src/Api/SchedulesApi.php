@@ -67,22 +67,20 @@ final class SchedulesApi
         'logout' => 'Oturumu kapat',
         'screen_lock' => 'Ekranı kilitle',
         'screen_unlock' => 'Ekran kilidini aç',
-        'openssh_win_update' => 'Windows yönetim servisi paketini güncelle',
         'linux_pkg_cache_update' => 'Linux paket önbelleğini güncelle',
         'screen_client_cache_update' => 'Ekran istemcisi paketlerini güncelle',
         'device_tools_update' => 'Cihaz araçlarını güncelle',
     ];
 
     /**
-     * Cihazda değil Ankamon sunucusunda çalışan türler (hedef seçilmez, target_mode none). openssh_win_update: Windows
-     * katılımının OpenSSH paketini GitHub'dan güncel tutar (kullanıcı isteği 2026-12-04; varsayılan aylık zamanlama göç 080).
-     * linux_pkg_cache_update: Linux katılımının OpenSSH/ethtool paket önbelleğini üst depolardan günceller (kullanıcı isteği
+     * Cihazda değil Ankamon sunucusunda çalışan türler (hedef seçilmez, target_mode none). Windows katılımının OpenSSH
+     * paketini güncelleyen openssh_win_update 2026-12-10'dan beri Windows eklentisinin türüdür (Core\JobTypes). linux_pkg_cache_update: Linux katılımının OpenSSH/ethtool paket önbelleğini üst depolardan günceller (kullanıcı isteği
      * 2026-12-04; varsayılan aylık zamanlama göç 082). screen_client_cache_update: ekran izleme istemcisi paketleri — Linux
      * x11vnc deposu + eklentilerin katkısı (Windows: UltraVNC), haftalık (göç 098). device_tools_update: cihazlara taşınan
      * GitHub araçları (eklenti tools.json), günlük (göç 097). Bu türler yalnız yöneticiye açıktır (JobsApi::spec); harici
      * araç güncellemeleri ayrıca yalnız sistem sahibine (Core\ExternalToolUpdates).
      */
-    public const SERVER_TYPES = ['openssh_win_update', 'linux_pkg_cache_update', 'screen_client_cache_update',
+    public const SERVER_TYPES = ['linux_pkg_cache_update', 'screen_client_cache_update',
         'device_tools_update'];
 
     // when_online: cihaz çevrimiçi olunca, cihaz başına bir kez (göç 061; worker tasks/user_schedules.py).

@@ -49,6 +49,11 @@ namespace Ankamon\Core;
  * Windows'ta görünen ad CurrentBuildNumber tablosundan (ProductName Windows 11'de hâlâ "Windows 10" der), istemci/sunucu
  * ProductType'tan okunur; paket kararı ada değil yeteneğe bağlıdır (yapı, mimari, PowerShell, .NET). Yeni bir yapı adı
  * bozar ama paket seçimini bozmaz — tabloya eklenmesi yeter (buildName).
+ *
+ * Windows katılım parçaları Windows eklentisinde (kullanıcı isteği 2026-12-10): betik, tek satırlık komut, Windows paket kararı
+ * ve Windows talimatı eklentinin katılım sağlayıcısındadır (Core\EnrollFamilyProviders). İşletim sistemi TESPİTİ burada,
+ * çekirdekte kalır (fromHeaders, parseFacts, systemLabel, buildName): eklenti yüklü değilken ya da kapalıyken de Windows
+ * bilgisayar tanınır ve kullanıcıya «eklenti yok» iletisi gösterilir (EnrollFamilyProviders::missingMessage).
  */
 final class EnrollPlatform
 {
@@ -56,17 +61,14 @@ final class EnrollPlatform
     private const FACT_KEYS = [
         // ortak
         'family', 'kern',
-        // Windows (enroll-windows.ps1)
+        // Windows (Windows eklentisinin katılım betiği)
         'build', 'ubr', 'ptype', 'dver', 'edition', 'arch', 'ps', 'net', 'curl',
         // Linux (enroll-linux.sh)
         'id', 'like', 'ver', 'cn', 'name', 'fmt', 'fe', 'parch', 'libc', 'init', 'dl',
     ];
 
-    /** PROCESSOR_ARCHITECTURE → paket mimarisi (Win32-OpenSSH paket adları: Win64, Win32, ARM64). */
-    private const WIN_ARCH = ['AMD64' => 'x64', 'X86' => 'x86', 'ARM64' => 'arm64'];
-
-    /** .NET Framework 4.5'in en küçük Release değeri: TLS 1.2 ve System.IO.Compression.ZipFile bununla gelir. */
-    public const NET45_RELEASE = 378389;
+    /** PROCESSOR_ARCHITECTURE → paket mimarisi (Win32-OpenSSH paket adları: Win64, Win32, ARM64); eklentinin kararı da kullanır. */
+    public const WIN_ARCH = ['AMD64' => 'x64', 'X86' => 'x86', 'ARM64' => 'arm64'];
 
     /**
      * Başlıklardan talimat sınıfı. Dönen: family (windows | linux | unknown), nt (6.1 | 6.2 | 6.3 | 10.0 | null), win11
@@ -141,49 +143,37 @@ final class EnrollPlatform
 
     /**
      * Talimat metinleri (giriş ekranı penceresi, metin tarayıcı sayfası — tek kaynak). show: gösterilecek talimatlar
-     * (aile bilinmiyorsa ikisi); windows/linux: adım cümleleri; notes: her durumda gösterilen notlar.
+     * (aile bilinmiyorsa hepsi); <aile>: adım cümleleri (Linux çekirdekte; öteki ailelerinki katılım sağlayıcısından —
+     * Windows eklentisi); notes: her durumda gösterilen notlar; missing: sağlayıcısı olmadığı için komutu verilemeyen
+     * ailelerin iletisi (aile → ileti; kullanıcı isteği 2026-12-10: Windows eklentisi yoksa «eklenti yüklü değil veya etkin
+     * değil» denir — talimat ve komut yerine bu ileti gösterilir).
      * @param array{family:string, nt:?string, win11:?bool} $client fromHeaders()
-     * @return array{show: list<string>, windows: list<string>, linux: list<string>, notes: list<string>}
+     * @return array<string, mixed> {show: list<string>, <aile>: list<string>, linux: list<string>, notes: list<string>, missing: array<string,string>}
      */
     public static function howto(array $client): array
     {
-        $open = match ($client['nt'] ?? null) {
-            '6.1' => 'Başlat menüsünü açın, arama kutusuna «cmd» yazın; çıkan «cmd» ya da «Komut İstemi»ne SAĞ tıklayıp «Yönetici olarak çalıştır»ı seçin.',
-            '6.2', '6.3' => 'Klavyede Windows tuşu + X\'e birlikte basın ve açılan menüden «Komut İstemi (Yönetici)»ni seçin.',
-            '10.0' => match ($client['win11'] ?? null) {
-                true => 'Klavyede Windows tuşu + X\'e birlikte basın ve açılan menüden «Terminal (Yönetici)»yi seçin.',
-                false => 'Klavyede Windows tuşu + X\'e birlikte basın ve açılan menüden «Windows PowerShell (Yönetici)»yi seçin.',
-                default => 'Klavyede Windows tuşu + X\'e birlikte basın ve açılan menüden «Terminal (Yönetici)» ya da «Windows PowerShell (Yönetici)»yi seçin.',
-            },
-            default => 'Başlat menüsünde «PowerShell» (ya da «cmd») yazın, çıkan sonuca SAĞ tıklayıp «Yönetici olarak çalıştır»ı seçin.',
-        };
-        $windows = [
-            $open,
-            '«Bu uygulamanın cihazınızda değişiklik yapmasına izin vermek istiyor musunuz?» sorusuna «Evet» deyin.',
-            'Aşağıdaki Windows komutunu kopyalayıp açılan pencereye yapıştırın ve Enter\'a basın (komut hem Komut İstemi\'nde hem PowerShell\'de çalışır).',
-        ];
-        if (($client['nt'] ?? null) === '6.1') {
-            $windows[] = 'Not: Bu bilgisayar Windows 7 ya da Windows Server 2008 R2 görünüyor. Ankamon bu sürümlere uzaktan yönetim bileşenini kuramaz; komut yalnız bilgisayarı denetler, hiçbir değişiklik yapmaz.';
-        }
         $linux = [
             'Bir terminal açın (çoğu masaüstünde Ctrl+Alt+T).',
             'Aşağıdaki Linux komutunu kopyalayıp terminale yapıştırın ve Enter\'a basın. Parola sorulursa kendi giriş parolanızı yazın (yazarken ekranda görünmez).',
             'Bilgisayarda sudo ya da doas yoksa önce «su -» yazıp cihaz yönetici parolasıyla cihaz yönetici hesabına geçin, sonra komutu yapıştırın.',
         ];
-        $show = match ($client['family'] ?? 'unknown') {
-            'windows' => ['windows'],
-            'linux' => ['linux'],
-            default => ['windows', 'linux'],
-        };
-        return [
-            'show' => $show,
-            'windows' => $windows,
-            'linux' => $linux,
-            'notes' => [
-                'Komut önce bilgisayarı tanır (sürüm, mimari, paket yöneticisi), sonra uygun bileşeni Ankamon\'dan kurar.',
-                'İşlem birkaç dakika sürebilir; bilgisayar yeni açıldıysa ilk çalıştırma 3 dakikayı bulabilir. Pencereyi kapatmadan bekleyin.',
-            ],
+        // Linux dışında tanınan aileler (sağlayıcısı olan ya da yokluğu iletiyle bildirilen — ör. Windows). Tespit edilen aile
+        // bunlardan biriyse yalnız onun talimatı (ya da iletisi), bilinmiyorsa hepsi ve Linux birlikte gösterilir.
+        $known = EnrollFamilyProviders::known();
+        $family = (string) ($client['family'] ?? 'unknown');
+        $show = $family === 'linux' ? ['linux'] : (in_array($family, $known, true) ? [$family] : [...$known, 'linux']);
+        $out = ['show' => $show];
+        foreach ($known as $fam) {
+            $provider = EnrollFamilyProviders::get($fam);
+            $out[$fam] = $provider !== null ? array_values(array_map('strval', (array) ($provider['howto'])($client))) : [];
+        }
+        $out['linux'] = $linux;
+        $out['notes'] = [
+            'Komut önce bilgisayarı tanır (sürüm, mimari, paket yöneticisi), sonra uygun bileşeni Ankamon\'dan kurar.',
+            'İşlem birkaç dakika sürebilir; bilgisayar yeni açıldıysa ilk çalıştırma 3 dakikayı bulabilir. Pencereyi kapatmadan bekleyin.',
         ];
+        $out['missing'] = EnrollFamilyProviders::missing();
+        return $out;
     }
 
     /**
@@ -217,41 +207,40 @@ final class EnrollPlatform
      */
     public static function decide(array $f): array
     {
-        return ($f['family'] ?? '') === 'windows' ? self::decideWindows($f) : self::decideLinux($f);
+        $family = (string) ($f['family'] ?? '');
+        if ($family === '' || $family === 'linux') {
+            return self::decideLinux($f);
+        }
+        // Linux dışı ailenin kararı katılım sağlayıcısında (Windows: Windows eklentisi). Sağlayıcı yoksa bilgisayar yine tanınır
+        // (systemLabel) ama kurulum yapılmaz: ileti eklentinin yüklü ya da etkin olmadığını söyler.
+        $provider = EnrollFamilyProviders::get($family);
+        if ($provider === null) {
+            return ['status' => 'DESTEKSIZ', 'key' => null, 'system' => self::systemLabel($f), 'lines' => [
+                EnrollFamilyProviders::missingMessage($family) ?? 'Bu işletim sistemi için Ankamon\'a katılım desteklenmiyor.',
+                'Bu bilgisayarda hiçbir değişiklik yapılmadı.',
+            ]];
+        }
+        $plan = (array) ($provider['decide'])($f);
+        $status = in_array($plan['status'] ?? '', ['OK', 'DESTEKSIZ', 'BELIRSIZ'], true) ? (string) $plan['status'] : 'BELIRSIZ';
+        return ['status' => $status, 'key' => isset($plan['key']) && $plan['key'] !== '' ? (string) $plan['key'] : null,
+            'system' => (string) ($plan['system'] ?? self::systemLabel($f)),
+            'lines' => array_values(array_map('strval', (array) ($plan['lines'] ?? [])))];
     }
 
-    /** @param array<string,string> $f @return array{status:string, key:?string, system:string, lines:list<string>} */
-    private static function decideWindows(array $f): array
+    /**
+     * Yoklama olgularından kullanıcıya bir satırlık sistem tanımı — işletim sistemi tespiti çekirdekte kalır (eklenti yüklü
+     * değilken de Windows bilgisayar adıyla tanınır). "Windows 11 Pro 23H2 (yapı 22631.4317), x64, PowerShell 5.1" ya da
+     * "AlmaLinux 9.5 (Teal Serval) — rpm/dnf, x86_64, glibc 2.34, systemd".
+     * @param array<string,string> $f parseFacts() (+ family)
+     */
+    public static function systemLabel(array $f): string
     {
+        if (($f['family'] ?? '') !== 'windows') {
+            return self::linuxLabel($f);
+        }
         $build = ctype_digit($f['build'] ?? '') ? (int) $f['build'] : 0;
         $server = in_array($f['ptype'] ?? '', ['ServerNT', 'LanmanNT'], true);
-        $arch = self::WIN_ARCH[strtoupper($f['arch'] ?? '')] ?? null;
-        $ps = preg_match('/^(\d+)(?:\.(\d+))?/', $f['ps'] ?? '', $m) ? (int) $m[1] : 0;
-        $net = ctype_digit($f['net'] ?? '') ? (int) $f['net'] : 0;
-        $system = self::windowsLabel($f, $build, $server, $arch);
-        $none = 'Bu bilgisayarda hiçbir değişiklik yapılmadı.';
-        if ($build === 0 || $arch === null || !in_array($f['ptype'] ?? '', ['WinNT', 'ServerNT', 'LanmanNT'], true)) {
-            return ['status' => 'BELIRSIZ', 'key' => null, 'system' => $system, 'lines' => [
-                'Bu bilgisayarın Windows sürümü ya da işlemci mimarisi kesin tanınamadı; yanlış bileşen kurmamak için işlem durduruldu.',
-                $none, 'Aşağıdaki bilgileri Ankamon yöneticisine iletin.',
-            ]];
-        }
-        if ($build < 9200) {
-            return ['status' => 'DESTEKSIZ', 'key' => null, 'system' => $system, 'lines' => [
-                'Windows 7 ve Windows Server 2008 R2 desteklenmiyor: Ankamon\'un kurduğu uzaktan yönetim bileşeni ve '
-                . 'kullandığı ağ, güvenlik duvarı ve görev araçları Windows 8 / Server 2012 ve sonrasında bulunur.',
-                $none, 'Bu bilgisayarı yönetmek için Windows\'u güncel bir sürüme yükseltin ya da Ankamon\'a elle ekleyin (Varlıklar ▸ Cihaz ekle).',
-            ]];
-        }
-        if ($ps < 3 || $net < self::NET45_RELEASE) {
-            return ['status' => 'DESTEKSIZ', 'key' => null, 'system' => $system, 'lines' => [
-                'Bu bilgisayarda gerekli Windows bileşenleri eksik: PowerShell 3.0 ve .NET Framework 4.5 ya da sonrası gerekir '
-                . '(bu bilgisayarda: PowerShell ' . (($f['ps'] ?? '') !== '' ? $f['ps'] : '?') . ', .NET Framework 4.5 '
-                . ($net >= self::NET45_RELEASE ? 'var' : 'yok') . ').',
-                $none, 'Windows Update ile .NET Framework ve Windows Management Framework güncellemelerini kurup komutu yeniden çalıştırın.',
-            ]];
-        }
-        return ['status' => 'OK', 'key' => 'win/' . $arch, 'system' => $system, 'lines' => []];
+        return self::windowsLabel($f, $build, $server, self::WIN_ARCH[strtoupper($f['arch'] ?? '')] ?? null);
     }
 
     /** "Windows 11 Pro 23H2 (yapı 22631.4317), x64" */

@@ -58,8 +58,8 @@ def _php_list(src: str, const: str) -> list[str]:
 class CoreTypesConsistencyTest(unittest.TestCase):
     def test_owner_only_core_types_are_server_types_everywhere(self):
         core = _php_list(_read("backend/src/Core/ExternalToolUpdates.php"), "CORE_TYPES")
-        self.assertEqual(set(core), {"openssh_win_update", "linux_pkg_cache_update", "screen_client_cache_update",
-                                     "device_tools_update"})
+        # openssh_win_update 2026-12-10'dan beri Windows eklentisinin türü (çekirdek göç 101 → ext:windows:004).
+        self.assertEqual(set(core), {"linux_pkg_cache_update", "screen_client_cache_update", "device_tools_update"})
         schedules = _read("backend/src/Api/SchedulesApi.php")
         self.assertEqual(set(core), set(_php_list(schedules, "SERVER_TYPES")))
         jobs = _read("backend/src/Api/JobsApi.php")
@@ -81,6 +81,16 @@ class CoreTypesConsistencyTest(unittest.TestCase):
             self.assertIn("'none'", sql)                   # cihazsız
             self.assertIn(f"{minutes}, {now}", sql)        # aralık + kurulumda hemen çalışma
             self.assertIn(f"WHERE NOT EXISTS (SELECT 1 FROM user_schedules WHERE job_type = '{job_type}')", sql)
+
+    def test_windows_openssh_update_left_core(self):
+        # Windows katılım parçaları Windows eklentisine taşındı (kullanıcı isteği 2026-12-10): çekirdekte türün izi kalmaz,
+        # eski çekirdek zamanlaması silinir (eklenti kendi göçüyle yeniden açar).
+        for rel in ("backend/src/Api/JobsApi.php", "backend/src/Api/SchedulesApi.php", "worker/ankamon/runner/__main__.py",
+                    "backend/src/Core/ExternalToolUpdates.php"):
+            self.assertNotIn("'openssh_win_update' =>", _read(rel), rel)
+            self.assertNotIn('"openssh_win_update"', _read(rel), rel)
+        sql = _read("db/migrations/101_openssh_win_schedule_to_ext.sql")
+        self.assertIn("DELETE FROM user_schedules WHERE job_type = 'openssh_win_update'", sql)
 
     def test_vnc_install_asks_for_screen_cache_env(self):
         action = json.loads(_read("actions/vnc-install/action.json"))

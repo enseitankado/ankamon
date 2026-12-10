@@ -104,10 +104,28 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
       const esc = qx.bom.String.escape;
       const how = res.howto || { show: ["windows", "linux"], windows: [], linux: [], notes: [] };
       const client = res.client || { family: "unknown", label: "bilinmiyor" };
-      const NAMES = { windows: "Windows", linux: "Linux" };
+      const NAMES = { windows: "Windows", linux: "Linux", macos: "macOS" };
+      // Katılımı eklentide olan aile (kullanıcı isteği 2026-12-10 — Windows: Windows eklentisi) eklentisi yüklü değilse ya da
+      // kapalıysa komutu yoktur; sunucu nedenini verir (backend EnrollFamilyProviders::missing → howto.missing).
+      const missing = how.missing || {};
+      const missingOf = fam => (!res.commands[fam] && missing[fam]) || "";
+      const blocked = how.show.length === 1 ? missingOf(how.show[0]) : "";
+      const missingBox = text => {
+        const box = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" })).set({ padding: [8, 10],
+          decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "error", radius: 6 }) });
+        box.add(new qx.ui.basic.Label("⚠").set({ font: "app-title", textColor: "error" }));
+        box.add(label(`<b>${esc(text)}</b>`, { textColor: "error" }), { flex: 1 });
+        return box;
+      };
 
-      win.add(label("Bu bilgisayarı Ankamon'a eklemek için aşağıdaki adımları izleyin. Bilgisayarınızın parolasına " +
-        "dokunulmaz; işlem bitince bu pencereyi kapatabilirsiniz."));
+      if (blocked) {
+        // Bu bilgisayar tanındı ama ailesinin katılımı Ankamon'da yok: adım ve komut yerine yalnız neden (tespit yanlışsa
+        // aşağıdaki «Tüm komutları göster» öbür işletim sistemlerininkini açar).
+        win.add(label("Bu bilgisayar şu an Ankamon'a eklenemiyor."));
+      } else {
+        win.add(label("Bu bilgisayarı Ankamon'a eklemek için aşağıdaki adımları izleyin. Bilgisayarınızın parolasına " +
+          "dokunulmaz; işlem bitince bu pencereyi kapatabilirsiniz."));
+      }
       // Otomatik ekleme bilgisi (kullanıcı isteği 2026-12-04): ankamon parolasıyla alınan komut auto_approve taşır
       // (EnrollApi::createFromLogin → done otomatik onay); bilgisayar yönetici onayı beklemeden Varlıklar'a girer.
       // Komut bu bilgisayarın adresine bağlıdır (bind_ip): başka bilgisayarda çalıştırılırsa onay yöneticiye kalır.
@@ -118,17 +136,21 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
         "otomatik olarak eklenir</b> ve Ankamon'dan yönetilebilir olur.", { toolTipText:
         "Ankamon parolasıyla alınan komut otomatik onay taşır. Komut yalnız bu pencereyi açtığınız bilgisayar için geçerlidir; " +
         "başka bir bilgisayarda çalıştırılırsa güvenlik gereği otomatik eklenmez, yönetici Varlıklar listesinden onaylar." }), { flex: 1 });
-      win.add(auto);
+      if (!blocked) {
+        win.add(auto);
+      }
 
-      // Bir işletim sisteminin talimatı: numaralı adımlar (sunucunun düz metni) + komut satırı.
+      // Bir işletim sisteminin talimatı: numaralı adımlar (sunucunun düz metni) + komut satırı; komutu yoksa nedeni.
       const section = (fam, withTitle) => {
         const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(8));
         if (withTitle) {
-          box.add(label(`<b>${NAMES[fam]}</b>`));
+          box.add(label(`<b>${esc(NAMES[fam] || fam)}</b>`));
         }
         (how[fam] || []).forEach((s, i) => box.add(label(`<b>${i + 1}.</b> ${esc(s)}`)));
         if (res.commands[fam]) {
           box.add(this.__commandRow(res.commands[fam]));
+        } else if (missingOf(fam)) {
+          box.add(missingBox(missingOf(fam)));
         }
         return box;
       };
@@ -141,7 +163,7 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
           decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "app-border", radius: 6 }) })));
       } else {
         const fam = how.show[0];
-        win.add(label(`Bu bilgisayarın işletim sistemi: <b>${esc(client.label || NAMES[fam])}</b>`, { textColor: "app-muted" }));
+        win.add(label(`Bu bilgisayarın işletim sistemi: <b>${esc(client.label || NAMES[fam] || fam)}</b>`, { textColor: "app-muted" }));
         win.add(section(fam, false));
         // Nadiren: tespit yanlışsa ya da başka bir işletim sistemi gerekiyorsa tüm komutlar istenince açılır.
         const moreBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(6)).set({ padding: 10, visibility: "excluded",
@@ -149,7 +171,7 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
         const more = new qx.ui.form.Button("Başka bir işletim sistemi mi? Tüm komutları göster");
         let built = false;
         more.addListener("execute", () => {
-          if (!built) { ankamon.ui.devices.EnrollDialog.addCommands(moreBox, res.commands, res.ssh_user); built = true; }
+          if (!built) { ankamon.ui.devices.EnrollDialog.addCommands(moreBox, res.commands, res.ssh_user, missing); built = true; }
           moreBox.setVisibility(moreBox.getVisibility() === "excluded" ? "visible" : "excluded");
         });
         win.add(more);
@@ -200,8 +222,10 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
       timer.start();
       win.addListener("close", () => timer.dispose());
 
-      win.add(label("Komutu çalıştırdıktan sonra bilgisayar kısa süre içinde Varlıklar listesine kendiliğinden eklenir. " +
-        "Görünmezse yöneticiniz Ankamon'daki Varlıklar listesinden onaylayabilir.", { textColor: "app-muted" }));
+      if (!blocked) {
+        win.add(label("Komutu çalıştırdıktan sonra bilgisayar kısa süre içinde Varlıklar listesine kendiliğinden eklenir. " +
+          "Görünmezse yöneticiniz Ankamon'daki Varlıklar listesinden onaylayabilir.", { textColor: "app-muted" }));
+      }
       const close = new qx.ui.form.Button("Kapat");
       close.addListener("execute", () => win.close());
       ankamon.ui.Dialog.buttons(win, [close]);
@@ -210,7 +234,8 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
 
     /**
      * İzleme yanıtını pencereye yansıtır. approved: pencerenin bütün içeriği başarı görünümüyle değişir (komut sunucuda iptal edildi).
-     * @param w {Map} POST /enroll/login/watch yanıtı ({state, hostname, system, device})
+     * @param w {Map} POST /enroll/login/watch yanıtı ({state, hostname, system, reason, device}); reason: desteklenmeme nedeni
+     *   (ör. «… eklentisi Ankamon'da yüklü değil veya etkin değil …» — backend EnrollApi::precheck)
      */
     __progress(win, progress, w, label) {
       const esc = qx.bom.String.escape;
@@ -220,8 +245,10 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
         pending: `<b>ⓘ</b> ${host} Ankamon'a bildirildi, ancak komut başka bir bilgisayarda çalıştırıldığından güvenlik gereği ` +
           "otomatik eklenmedi. Yönetici Varlıklar listesinden onaylayınca eklenir.",
         rejected: `<b>✕</b> ${host} için katılım yönetici tarafından reddedildi.`,
-        unsupported: `<b>✕</b> ${host} desteklenmiyor${w.system ? " (" + esc(w.system) + ")" : ""}; kurulum yapılmadı. Ayrıntı ` +
-          "komutun çalıştığı pencerede yazıyor."
+        unsupported: w.reason
+          ? `<b>✕</b> ${host}${w.system ? " (" + esc(w.system) + ")" : ""}: <b>${esc(w.reason)}</b> Kurulum yapılmadı.`
+          : `<b>✕</b> ${host} desteklenmiyor${w.system ? " (" + esc(w.system) + ")" : ""}; kurulum yapılmadı. Ayrıntı ` +
+            "komutun çalıştığı pencerede yazıyor."
       }[w.state];
       if (w.state !== "approved") {
         progress.setValue(text || "");

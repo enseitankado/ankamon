@@ -55,8 +55,9 @@ final class DataStores
         'filemanager' => ['Dosya yöneticisi', 'FileBrowser kullanıcı ve ayar veritabanı'],
         'files' => ['Toplu dosya alanı', 'Toplu dosya dağıtma/toplama çalışma alanı'],
         'tools' => ['Dış araçlar', 'Cihazlara kurulan dış araçlar (eklentilerin tanımladığı) ve sürüm bilgisi'],
-        // Windows katılımının OpenSSH paketi (kullanıcı isteği 2026-12-04, worker executor/openssh_win.py): yedeğe girmez.
-        'openssh-win' => ['Windows yönetim servisi paketi', 'Aylık zamanlanmış görevin GitHub\'dan indirdiği güncel Windows yönetim servisi kurulum paketi — yoksa kurulumla gelen kopya kullanılır'],
+        // Windows katılımının OpenSSH paketinin ESKİ yeri (2026-12-04 – 2026-12-10): paket Windows eklentisine taşındı
+        // (/data/ext/windows/http/openssh-win); eklenti açılışta bu dizini oraya taşır. Eklentisiz kurulumda kalırsa silinebilir.
+        'openssh-win' => ['Windows yönetim servisi paketi (eski yer)', 'Windows istemci katılımı Windows eklentisine taşındı; eklenti bu eski kopyayı kendi dizinine taşır. Eklenti yüklü değilse kullanılmaz, silinebilir'],
         // Linux katılımının paket önbelleği (kullanıcı isteği 2026-12-04, worker executor/linux_pkg_cache.py): yedeğe girmez.
         'apt-cache' => ['Linux paket önbelleği', 'Linux istemci eklerken internet yoksa kurulan yönetim servisi ve ethtool paketleri (dağıtım/sürüm/mimari başına apt deposu; aylık zamanlanmış görev günceller)'],
         // rpm/apk/pacman dağıtımları için aynı önbellek (kullanıcı isteği 2026-12-07, executor/linux_pkg_cache_multi.py).

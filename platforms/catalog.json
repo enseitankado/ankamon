@@ -13,7 +13,8 @@
       "detail": "Windows 10/11 — OpenSSH Sunucusu + PowerShell",
       "shell": "powershell",
       "script": "run.ps1",
-      "icon": "⊞"
+      "icon": "⊞",
+      "enroll_ext": "ankamon-windows"
     },
     "macos": {
       "label": "macOS",
