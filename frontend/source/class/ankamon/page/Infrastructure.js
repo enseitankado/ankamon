@@ -40,8 +40,11 @@ qx.Class.define("ankamon.page.Infrastructure", {
   construct(user) {
     super(user, "Altyapı");
     this.__tabs = new qx.ui.tabview.TabView();
-    const S = ankamon.ui.system;
-    [[S.Services, "infra.services"], [S.Database, "infra.database"], [S.Config, "infra.config"], [S.Software, "infra.software"]]
+    // Sınıflar TAM adlarıyla yazılır: qx derleyicisi bağımlılığı yalnız tam addan görür. Takma adla (const S =
+    // ankamon.ui.system; S.Services) yazılınca dört sekme sınıfı da derlenmiş pakete girmedi, Altyapı sekmesiz açıldı ve
+    // temanın sekme çubuğu boş seçimde hata verdi (2026-12-10).
+    [[ankamon.ui.system.Services, "infra.services"], [ankamon.ui.system.Database, "infra.database"],
+      [ankamon.ui.system.Config, "infra.config"], [ankamon.ui.system.Software, "infra.software"]]
       .filter(([Tab, feature]) => Tab && this._can(feature))
       .forEach(([Tab]) => this.__tabs.add(new Tab(this)));
     this._rememberTab(this.__tabs, "infra"); // son seçili sekme (bkz. Base._rememberTab)
