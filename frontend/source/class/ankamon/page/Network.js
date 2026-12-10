@@ -459,6 +459,13 @@ qx.Class.define("ankamon.page.Network", {
       sel.resetSelection();
       sel.setSelectionInterval(index, index);
       this.__table.scrollCellVisible(2, index);
+      // Satır görünür alanın ortasına: kenarda kalırsa sağ alttaki bildirim kartı (JoinedClientNotices) onu örtebiliyordu.
+      const scroller = this.__table.getPaneScroller(0);
+      const pane = scroller.getPaneClipper().getBounds();
+      if (pane) {
+        const rowHeight = this.__table.getRowHeight();
+        scroller.setScrollY(Math.max(0, index * rowHeight - Math.round((pane.height - rowHeight) / 2)));
+      }
       this.__updateActionState();
       return true;
     },
