@@ -799,6 +799,13 @@ qx.Class.define("ankamon.page.Network", {
 
     /** Süzgeçleri ve sıralamayı uygular, açık cihazların servis satırlarını altlarına ekler. */
     __apply() {
+      // Eklenti kancası: Durum kutusuna yazılan metni bir eklenti üstlenebilir (bkz. ankamon.ext.Extensions "network.statusFilter").
+      const status = this.__filterFields && this.__filterFields.status;
+      const statusText = status ? (status.getValue() || "").trim() : "";
+      if (statusText && ankamon.ext.Extensions.handle("network.statusFilter", statusText, this)) {
+        status.setValue("");
+        return;
+      }
       if (!this.__rows) {
         return;
       }

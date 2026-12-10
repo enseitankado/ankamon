@@ -97,7 +97,7 @@
       "impl": { "linux": "donanım bilgisi toplayıcı (SSH)" } },
     { "id": "diagnose", "title": "Sorun tespiti", "jobs": ["diagnose", "anomaly_scan"],
       "impl": { "linux": "SSH denetimi" } },
-    { "id": "record", "title": "Kayıt işlemleri", "menu": ["Logları göster", "Düzenle", "Sil", "Cihaz ekle…"],
+    { "id": "record", "title": "Kayıt işlemleri", "menu": ["Logları göster", "Düzenle", "Sil", "Cihaz ekle…", "Gruptan çıkar"],
       "impl": { "linux": "Ankamon", "windows": "Ankamon", "macos": "Ankamon", "other": "Ankamon" } }
   ]
 }

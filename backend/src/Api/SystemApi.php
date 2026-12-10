@@ -84,6 +84,9 @@ final class SystemApi
             // Varlık grubu değişiklik sayacı (göç 083, kullanıcı isteği 2026-12-07): üyelik, grup ya da grup yetkisi değişince
             // ilerler; arayüz değişince grupları ve listeleri hemen tazeler (ui.StatusBar → ui.network.Ops.MEMBERSHIP_CHANGED).
             'asset_groups_rev' => self::assetGroupsRevision(),
+            // Varlıkların çevrim içi durumu imzası (kullanıcı isteği 2026-12-10): bir varlık açılınca/kapanınca değişir; arayüz sol
+            // menüdeki grup sayılarını («Grup (çevrim içi/toplam)») beklemeden tazeler (ui.StatusBar → ui.network.Ops.ONLINE_CHANGED).
+            'assets_online_sig' => self::assetsOnlineSignature($user),
             // Kontrollü kapatma duyurusu (Sistem ▸ Kapat, kullanıcı isteği 2026-12-09): açık her oturum saniyede bir sorduğundan
             // geri sayım penceresi (ui.system.ShutdownNotice) ~1 sn'de açılır; kapatmayı yapan oturumda mine=true.
             'shutdown' => \Ankamon\Core\Shutdown::notice($user),
@@ -115,6 +118,26 @@ final class SystemApi
         try {
             $v = \Ankamon\Core\Db::value('SELECT last_value FROM public.asset_group_revision');
             return $v === null ? null : (int) $v;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Çevrim içi varlık sayısı ve son durum değişikliği zamanı ("12:1765370000"): ağ taraması bir varlığı açık/kapalı yazınca
+     * (netscan store, tasks/device_status — hepsi state_changed_at'i de yazar) değişir. Varlıklar yetkisi (network) olmayan
+     * oturumda ya da okunamazsa null — arayüz tazeleme yapmaz. Kısıtlı kullanıcıda RLS yalnız kapsamındaki varlıkları sayar.
+     * @param array<string,mixed>|null $user
+     */
+    private static function assetsOnlineSignature(?array $user): ?string
+    {
+        if ($user === null || !\Ankamon\Core\Auth::can($user, 'network')) {
+            return null;
+        }
+        try {
+            $v = \Ankamon\Core\Db::value("SELECT count(*) FILTER (WHERE online) || ':' ||
+                COALESCE(extract(epoch FROM max(state_changed_at))::bigint, 0) FROM net_devices");
+            return $v === null ? null : (string) $v;
         } catch (\Throwable) {
             return null;
         }

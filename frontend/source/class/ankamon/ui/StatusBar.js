@@ -683,6 +683,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
     __timer: null,
     __statsTimer: null,
     __groupsRev: null,
+    __onlineSig: null,
     __clock: null,
     __clockTimer: null,
     __clockSkew: null,
@@ -957,6 +958,23 @@ qx.Class.define("ankamon.ui.StatusBar", {
       }
     },
 
+    /**
+     * Varlıkların çevrim içi durumu imzası (GET /system/stats assets_online_sig — kullanıcı isteği 2026-12-10): bir varlık
+     * açılınca/kapanınca değişir; ONLINE_CHANGED yayılır, sol menüdeki grup düğümlerinin «(çevrim içi/toplam)» sayısı tazelenir.
+     * İlk okuma yalnız başlangıç değeridir; imza yoksa (Varlıklar yetkisi yok, eski sunucu) hiçbir şey yapılmaz.
+     * @param sig {String|null|undefined}
+     */
+    __takeOnlineSignature(sig) {
+      if (sig === null || sig === undefined) {
+        return;
+      }
+      const changed = this.__onlineSig !== null && sig !== this.__onlineSig;
+      this.__onlineSig = sig;
+      if (changed) {
+        qx.event.message.Bus.dispatchByName(ankamon.ui.network.Ops.ONLINE_CHANGED, { sig });
+      }
+    },
+
     /** @param mb {Number} megabayt; 1024'ü geçince GB'a döner. */
     __formatMb(mb) {
       return mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : Math.round(mb) + " MB";
@@ -976,6 +994,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
       }
       this.__takeServerTime(s);
       this.__takeGroupsRevision(s.asset_groups_rev);
+      this.__takeOnlineSignature(s.assets_online_sig);
       // Kontrollü kapatma (Sistem ▸ Kapat): öteki oturumlarda geri sayımlı uyarı, başlatanda ilerleme penceresi.
       ankamon.ui.system.ShutdownNotice.take(s.shutdown || null);
       const F = ankamon.util.Format;

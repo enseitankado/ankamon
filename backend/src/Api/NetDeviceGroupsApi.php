@@ -47,7 +47,7 @@ final class NetDeviceGroupsApi
     private const NAME_LIMIT = 80;
 
     /**
-     * Bütün gruplar, ada göre: {groups:[{id, name, members:[varlık id…], devices:[cihaz kaydı id…], smart, sensors}]}.
+     * Bütün gruplar, ada göre: {groups:[{id, name, members:[varlık id…], devices:[cihaz kaydı id…], smart, online, sensors}]}.
      * devices: üyelerin Ankamon cihaz kayıtları (MAC'i — kablolu ya da kablosuz — eşleşen devices satırı) = yönetilebilir
      * varlıklar; smart: Varlıklar'da türü "Akıllı tahta" olan üye sayısı; sensors: sensör verisi gelmiş cihaz kaydı sayısı.
      * Sol menüde grubun altındaki düğümlerin görünürlüğü bunlara bağlı (kullanıcı isteği 2026-11-23: Ligler ve Oturumlar
@@ -59,7 +59,8 @@ final class NetDeviceGroupsApi
             "SELECT g.id, g.name, g.parent_id, to_json(g.auto_vendors) AS auto_vendors, g.auto_type, g.auto_type_rule,
                     COALESCE(array_agg(DISTINCT m.device_id) FILTER (WHERE m.device_id IS NOT NULL), '{}') AS members,
                     COALESCE(array_agg(DISTINCT b.id) FILTER (WHERE b.id IS NOT NULL), '{}') AS devices,
-                    count(DISTINCT d.id) FILTER (WHERE COALESCE(NULLIF(d.device_type, ''), d.type_auto) = 'Akıllı tahta') AS smart
+                    count(DISTINCT d.id) FILTER (WHERE COALESCE(NULLIF(d.device_type, ''), d.type_auto) = 'Akıllı tahta') AS smart,
+                    count(DISTINCT d.id) FILTER (WHERE d.online) AS online
              FROM net_device_groups g
              LEFT JOIN net_device_group_members m ON m.group_id = g.id
              LEFT JOIN net_devices d ON d.id = m.device_id
@@ -78,6 +79,9 @@ final class NetDeviceGroupsApi
                 'members' => $ids($r['members']),
                 'devices' => $devices,
                 'smart' => (int) $r['smart'],
+                // Çevrim içi üye sayısı (kullanıcı isteği 2026-12-10: sol menüde «Grup (çevrim içi/toplam)»): Varlıklar'ın Durum
+                // sütunuyla aynı ölçü — net_devices.online (ağ taraması); cihaz kaydı ya da yönetim bağlantısı aranmaz.
+                'online' => (int) $r['online'],
                 'sensors' => count(array_filter($devices, static fn(int $id) => !empty($sensors[$id]))),
                 // Otomatik üyelik (göç 092): markaya göre açıksa Marka (MAC) değerleri, kapalıysa null.
                 'auto_vendors' => $r['auto_vendors'] !== null ? json_decode((string) $r['auto_vendors'], true) : null,

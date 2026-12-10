@@ -36,8 +36,10 @@
  *
  * Kancalar: on(ad, işleyici) ile kaydolunur; çekirdek handle(ad, ...) ile sorar. İşleyicilerden biri true
  * döndürürse olay "işlendi" sayılır ve çekirdek kendi varsayılan davranışını atlar. Kancalar:
- *  - "devices.statusFilter" (metin, sayfa): Cihazlar grid'inin Durum süzgeç kutusuna yazılan metin.
- *    İşlendi ise kutu temizlenir, süzme yapılmaz.
+ *  - "network.statusFilter" (metin, sayfa): Ağ ▸ Varlıklar grid'inin (grup süzmesi açıkken de) Durum süzgeç kutusuna yazılan
+ *    boş olmayan metin. İşlendi ise kutu temizlenir, süzme yapılmaz.
+ *  - "devices.statusFilter" (metin, sayfa): grup sayfalarındaki (Akıllı Tahtalar vb.) cihaz grid'inin Durum süzgeç kutusuna
+ *    yazılan metin. İşlendi ise kutu temizlenir, süzme yapılmaz. (Eski kanca; yeni eklentiler "network.statusFilter"ı kullanır.)
  *  - "settings.extensionHidden" (eklenti adı): Sistem ▸ Eklentiler listesi. İşlendi ise (true) o eklentinin
  *    bölümü gösterilmez (yalnız arayüz; API yönetici yetkisiyle yine erişilebilir).
  *  - "statusBar.usersVisible" (): alt çubuktaki oturum açmış kullanıcılar göstergesi (👤 + ipucu).
@@ -241,7 +243,7 @@ qx.Class.define("ankamon.ext.Extensions", {
 
     /**
      * Cihaz ayrıntıları penceresine (ui.network.DeviceWindow — Varlıklar, varlık grupları, Akıllı Tahtalar) sekme ekler
-     * (kullanıcı isteği 2026-11-26: Envanter eklentisinin cihaz kartı ilişkisi): {key, label, create({asset, device, user,
+     * (kullanıcı isteği 2026-11-26: Envanter eklentisinin envanter kartı ilişkisi): {key, label, create({asset, device, user,
      * win}) → qx widget | null}. asset ağ envanteri satırı (yoksa null), device cihaz kaydı (yoksa null). null dönen sekme
      * eklenmez; hata veren eklenti atlanır. init() içinde yalnız eklenti etkin ve kullanıcı yetkiliyse çağrılmalı.
      */

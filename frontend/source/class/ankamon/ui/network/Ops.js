@@ -49,6 +49,9 @@ qx.Class.define("ankamon.ui.network.Ops", {
     // ve grup listesi (page.Devices) beklemeden tazelenir: kısıtlı kullanıcının grid'ine yetkili olduğu gruba eklenen varlık
     // anında girer, gruptan çıkarılan anında düşer. payload {rev}
     MEMBERSHIP_CHANGED: "ankamon.assetGroupMembershipChanged",
+    // Bir varlık çevrim içi/dışı oldu (GET /system/stats assets_online_sig; ui.StatusBar saniyede bir okur, kullanıcı isteği
+    // 2026-12-10): sol menüdeki grup düğümlerinin «(çevrim içi/toplam)» sayısı tazelenir (ui.Shell). payload {sig}
+    ONLINE_CHANGED: "ankamon.assetOnlineChanged",
     // refreshOnMembership: sayfa başına süren tazeleme {again} (WeakMap — sayfa yok edilince kendiliğinden düşer)
     __membershipRefresh: new WeakMap(),
 

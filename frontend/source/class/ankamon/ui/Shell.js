@@ -143,6 +143,13 @@ qx.Class.define("ankamon.ui.Shell", {
           .catch(() => {});
       }
     });
+    // Bir varlık açıldı/kapandı (ui.StatusBar imzası, kullanıcı isteği 2026-12-10): grup düğümlerindeki «(çevrim içi/toplam)»
+    // sayısı tazelenir. Okuma sürerken gelen değişiklikler birleştirilir (tarama turu art arda yazabilir).
+    qx.event.message.Bus.subscribe(ankamon.ui.network.Ops.ONLINE_CHANGED, () => {
+      if (this.__allowed(networkPage)) {
+        this.__refreshGroupOnlineCounts();
+      }
+    });
     if (this.__allowed(networkPage)) {
       // Hata olsa da eşitlenir (boş): gruba bağlı, bekleyen sayfa (bkz. __pendingNav) yine açılsın.
       ankamon.io.Api.get("/network/groups").then(data => this.__syncAssetGroups(data.groups || []))
@@ -404,6 +411,7 @@ qx.Class.define("ankamon.ui.Shell", {
     __dragGhost: null,
     __navPath: null,
     __pathOnlyHost: null,
+    __groupCountsLoad: null,
 
     /**
      * Ağaç düğümünün temadan gelen klasör/dosya resmini gizler: düğümde yalnız etiketteki kendi
@@ -699,9 +707,15 @@ qx.Class.define("ankamon.ui.Shell", {
           qx.event.Timer.once(() => this.__selectTabLeaf(item.getUserData("page"), widget.currentTab(), group), this, 0);
         }
       });
+      // Varlıklar zaten seçiliyken ona yeniden tıklamak bütün varlıkları gösterir (bkz. __showAllAssets).
+      root.getItems(true).filter(n => this.__pinnedChild(n)).forEach(n => n.addListener("tap", () => this.__showAllAssets(n)));
       // Üst başlıktaki yol gösterimi ağacı izler: yeni sayfa/sekme ağaca girince orada da kendiliğinden görünür.
       this.__navPath.attach(this.__tree, item => {
         this.__reveal(item);
+        if (this.__pinnedChild(item) && this.__tree.isSelected(item)) {
+          this.__showAllAssets(item); // seçim değişmez, changeSelection gelmez
+          return;
+        }
         this.__tree.setSelection([item]);
       });
       // Seviyeye göre yazı: tema yazı tipleri ağaç görününce uygulanmış olur; tema değişince yeniden hesaplanır.
@@ -913,6 +927,19 @@ qx.Class.define("ankamon.ui.Shell", {
     /** Ağ ▸ Varlıklar: hep ilk alt seçenek, sürüklenemez ve önüne bir şey bırakılamaz (kullanıcı isteği 2026-11-10). */
     __pinnedChild(n) {
       return !!n && !n.getUserData("assetGroup") && !!n.getUserData("page") && n.getUserData("page").id === "network";
+    },
+
+    /**
+     * Zaten seçili Varlıklar düğümüne yeniden tıklamak (ya da üst yol menüsünden seçmek) BÜTÜN varlıkları gösterir (kullanıcı
+     * isteği 2026-12-10): grup düğümünün «Grubu düzenle (Varlıklar'da)…» maddesi sayfayı o gruba süzer ama ağaçta Varlıklar
+     * seçili kalır — seçim değişmediğinden changeSelection gelmiyor, sayfa grupta kalıyordu. Varlıklar görünümünün kayıtlı sütun
+     * süzgeçleri yine uygulanır (page.Network setGroup).
+     */
+    __showAllAssets(item) {
+      const widget = this.__pages[item.getUserData("page").id];
+      if (widget && typeof widget.setGroup === "function" && this.__tree.isSelected(item)) {
+        widget.setGroup(0);
+      }
     },
 
     /**
@@ -1128,6 +1155,8 @@ qx.Class.define("ankamon.ui.Shell", {
       const have = new Set(old.map(n => n.getUserData("groupSig")));
       const sameList = old.length === roots.length && roots.every(g => have.has(sigOf(g)));
       if (sameList) {
+        // Düğümler aynı: yalnız çevrim içi sayısı değişmiş olabilir — etiket yerinde (seçim ve açık/kapalı durumu korunur).
+        old.forEach(n => this.__labelGroupNode(n, this.__groupInfo.get(n.getUserData("assetGroup"))));
         this.__applyPendingNav();
         return;
       }
@@ -1217,21 +1246,23 @@ qx.Class.define("ankamon.ui.Shell", {
         subs.push(leaf(diag, metrics.key, metrics.label));
       }
       // Grup adının sağında üye sayısı (kullanıcı isteği 2026-12-07: «Akıllı Tahtalar (63)»); sayı değişince düğüm yeniden kurulur
-      // (__groupSig üye sayısını içerir). Üstteki yol gösterimi (ShellNavPath) sayısız adı kullanır.
-      const label = `${group.name} (${group.members.length})`;
-      const node = subs.length || children.length ? new qx.ui.tree.TreeFolder(label) : new qx.ui.tree.TreeFile(label);
+      // (__groupSig üye sayısını içerir). Üstteki yol gösterimi (ShellNavPath) sayısız adı kullanır. 2026-12-10 (kullanıcı isteği):
+      // «Akıllı Tahtalar (41/63)» = çevrim içi/toplam; çevrim içi sayısı değişince yalnız etiket yenilenir (bkz. __labelGroupNode).
+      const node = subs.length || children.length ? new qx.ui.tree.TreeFolder("") : new qx.ui.tree.TreeFile("");
       node.setUserData("ankamon.navText", group.name);
       this.__hideThemeIcon(node);
       node.setUserData("page", devicesPage);
       node.setUserData("assetGroup", group.id);
       node.setUserData("memberCount", group.members.length);
       node.setUserData("groupSig", this.__groupSig(group));
+      // İpucunun sabit kısımları (üst grup, alt gruplar, eksik alt seçenekler) düğümde saklanır; sayılı kısmı __labelGroupNode
+      // her etiket tazelemesinde yeniden yazar.
       const parent = group.parent_id && this.__groupInfo ? this.__groupInfo.get(group.parent_id) : null;
-      node.setToolTipText((parent ? `${parent.name} grubunun alt grubu — ` : "") +
-        `${group.name}: ${group.members.length} varlık, ${(group.devices || []).length} yönetilebilir ` +
-        (parent ? "(Varlıklar'dan türer)" : "(Varlıklar'dan türer; sürükleyerek yeri değişir)") +
+      node.setUserData("groupTipPrefix", parent ? `${parent.name} grubunun alt grubu — ` : "");
+      node.setUserData("groupTipSuffix", (parent ? "(Varlıklar'dan türer)" : "(Varlıklar'dan türer; sürükleyerek yeri değişir)") +
         (children.length ? `\nAlt grupları: ${children.map(c => c.name).join(", ")}` : "") +
         this.__groupMissingSubsHint(group, { sessions, leagues, diag, metrics }));
+      this.__labelGroupNode(node, group);
       this.__addRetap(node);
       // Grup işlemleri (gruptan çıkar, yeniden adlandır, sil) Varlıklar'ın grup görünümünde: sağ menüden oraya. Silme
       // buradan da (kullanıcı isteği 2026-11-23) — Varlıklar'daki "Grubu sil…" ile aynı yetki (network.manage).
@@ -1256,6 +1287,46 @@ qx.Class.define("ankamon.ui.Shell", {
         this.__rememberOpen(node, `group.${group.id}`);
       }
       return node;
+    },
+
+    /**
+     * Grup düğümünün etiketi ve ipucu: «Ad (çevrim içi/toplam)» (kullanıcı isteği 2026-12-10). Çevrim içi = Varlıklar'ın Durum
+     * sütunuyla aynı ölçü (ağda canlı — NetDeviceGroupsApi online; yönetim bağlantısı aranmaz). Sunucu sayıyı vermiyorsa (eski
+     * arka uç) yalnız toplam yazılır.
+     */
+    __labelGroupNode(node, group) {
+      const total = group.members.length;
+      const online = typeof group.online === "number" ? group.online : null;
+      const label = `${group.name} (${online === null ? total : `${online}/${total}`})`;
+      if (node.getLabel() !== label) {
+        node.setLabel(label);
+      }
+      node.setToolTipText((node.getUserData("groupTipPrefix") || "") + `${group.name}: ${total} varlık` +
+        (online === null ? "" : `, ${online} çevrim içi`) + `, ${(group.devices || []).length} yönetilebilir ` +
+        (node.getUserData("groupTipSuffix") || "(Varlıklar'dan türer; sürükleyerek yeri değişir)"));
+    },
+
+    /**
+     * Çevrim içi sayıları tazeler (bkz. ui.network.Ops.ONLINE_CHANGED): grup listesi yeniden okunur, GROUPS_CHANGED ile düğümler
+     * eşitlenir (yalnız sayı değiştiyse etiketler yerinde). Okuma sürerken gelen istek, okuma bitince bir kez daha okutur.
+     */
+    async __refreshGroupOnlineCounts() {
+      if (this.__groupCountsLoad) {
+        this.__groupCountsLoad.again = true;
+        return;
+      }
+      const state = this.__groupCountsLoad = { again: false };
+      try {
+        do {
+          state.again = false;
+          const data = await ankamon.io.Api.get("/network/groups");
+          qx.event.message.Bus.dispatchByName(ankamon.ui.network.Ops.GROUPS_CHANGED, { groups: data.groups || [] });
+        } while (state.again);
+      } catch (e) {
+        // bir sonraki değişiklikte yeniden denenir
+      } finally {
+        this.__groupCountsLoad = null;
+      }
     },
 
     /**

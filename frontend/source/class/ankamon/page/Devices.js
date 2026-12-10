@@ -204,7 +204,16 @@ qx.Class.define("ankamon.page.Devices", {
       const id = this.__table.getTableModel().getValue(0, e.getRow());
       const device = this.__devices.get(id);
       if (!device || device.passive) {
-        this.__table.setContextMenu(null); // yönetilemeyen varlık (cihaz kaydı yok): menü yok — Varlıklar'da düzenlenir
+        // Yönetilemeyen varlık (cihaz kaydı yok): işleri Varlıklar'da; grup görünümünde yalnız «Gruptan çıkar» (kullanıcı
+        // isteği 2026-12-10 — bkz. ui.network.GroupMemberRemoval).
+        const leave = device && ankamon.ui.network.GroupMemberRemoval.menuButton(this.__group,
+          this.__groupLeaveRows(device, [device]), this._user, () => this.__afterGroupLeave());
+        let menu = null;
+        if (leave) {
+          menu = new qx.ui.menu.Menu();
+          menu.add(leave);
+        }
+        this.__table.setContextMenu(menu);
         return;
       }
       const checkedIds = this._checkedIds(this.__table);
@@ -2152,6 +2161,24 @@ qx.Class.define("ankamon.page.Devices", {
     },
 
     /**
+     * «Gruptan çıkar»ın satırları: sağ tıklanan satır işaretli çoklu seçimin parçasıysa işaretli BÜTÜN satırlar (cihaz kaydı
+     * olmayan pasif satırlar dahil — araç çubuğu ve sağ menü onları dışarıda bırakır), değilse verilenler.
+     */
+    __groupLeaveRows(device, devices) {
+      const checked = this.__table && this.__devices
+        ? this._checkedIds(this.__table).map(id => this.__devices.get(id)).filter(Boolean) : [];
+      return checked.length > 1 && checked.some(b => b.id === device.id) ? checked : devices;
+    },
+
+    /** Gruptan çıkarıldı: işaretler kalkar, liste hemen tazelenir (sol menü sunucu sayacıyla eşitlenir). */
+    __afterGroupLeave() {
+      if (this.__table) {
+        this._checkAll(this.__table, false);
+      }
+      this.refresh();
+    },
+
+    /**
      * Satır sağ menüsü: DeviceOps.menu() çevrimiçi/çevrimdışına göre Komut çalıştır / Ekran / … ve
      * yan yana Bilgisayarı aç (WoL) + Bilgisayarı kapat ekler (bkz. ui.DeviceOps) — burada bu sayfaya
      * özgü kayıt işlemleri (Düzenle / Sil), Logları göster (Loglar sayfasını bu cihaza süzülmüş
@@ -2164,6 +2191,13 @@ qx.Class.define("ankamon.page.Devices", {
       // (bkz. ui.DeviceOps.managedDeviceMenuBody). Bilgisayarı aç (WoL) DeviceOps.menu'de "Bilgisayarı kapat"ın yanında.
       // Bu sayfaya özgü: Düzenle / Sil (Bilgi kartı'yla aynı bölümde) ve Cihaz ekle….
       const tail = [];
+      // Grup görünümünde «Gruptan çıkar» (kullanıcı isteği 2026-12-10; yetki network.manage — ui.network.GroupMemberRemoval).
+      // Araç çubuğunda Varlık düğmesinde (ActionBar ITEMS), Ekranlar kutucuğunda da (aynı menü).
+      const leave = ankamon.ui.network.GroupMemberRemoval.menuButton(this.__group, this.__groupLeaveRows(device, devices),
+        this._user, () => this.__afterGroupLeave());
+      if (leave) {
+        tail.push(leave);
+      }
       if (this._can("devices.manage")) {
         // Çoklu seçimde toplu düzenleme (ui.network.DeviceBulkEdit — kullanıcı isteği 2026-11-10).
         tail.push(button(ICON.edit, "Düzenle" + (devices.length > 1 ? ` (${devices.length} cihaz)` : ""), () => (devices.length > 1

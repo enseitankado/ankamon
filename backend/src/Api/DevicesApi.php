@@ -182,7 +182,26 @@ final class DevicesApi
         // Sensörler sütunu (Varlıklar'la aynı ölçüt — bkz. Core\DeviceSensors::lastSeenAll).
         $sensors = \Ankamon\Core\DeviceSensors::lastSeenAll();
         $rows = array_map(static fn(array $b) => self::deviceRowForPanel($b) + ['sensors_at' => $sensors[(int) $b['id']] ?? null], $devices);
+        if ($group > 0) {
+            $assets = self::groupAssetsOfDevices($group);
+            $rows = array_map(static fn(array $b) => $b + ['group_assets' => $assets[(int) $b['id']] ?? []], $rows);
+        }
         return ['devices' => $group > 0 ? array_merge($rows, self::passiveGroupRows($group)) : $rows];
+    }
+
+    /**
+     * Grup görünümünün «Gruptan çıkar» maddesi için (kullanıcı isteği 2026-12-10): cihaz kaydı → o kaydın bu gruptaki varlık
+     * kimlikleri (kablolu ve kablosuz MAC ayrı varlık olabilir). Arayüz PATCH /network/groups/{id} {remove: […]} ile çıkarır —
+     * Varlıklar'daki «Gruptan çıkar ▸» ile aynı uç. @return array<int, list<int>>
+     */
+    private static function groupAssetsOfDevices(int $group): array
+    {
+        $out = [];
+        foreach (Db::all('SELECT b.id, m.device_id FROM net_device_group_members m JOIN net_devices d ON d.id = m.device_id
+                          JOIN devices b ON d.mac IN (b.mac, b.wifi_mac) WHERE m.group_id = ? ORDER BY m.device_id', [$group]) as $r) {
+            $out[(int) $r['id']][] = (int) $r['device_id'];
+        }
+        return $out;
     }
 
     /**
@@ -211,7 +230,7 @@ final class DevicesApi
             'facts' => new \stdClass(), 'etap' => null, 'session_username' => null, 'session_locked' => false,
             'session_checked_at' => null, 'no_session_since' => null, 'display_state' => null, 'netifs' => null,
             'autoshutdown' => null, 'screen_locked' => false, 'input_locks' => [], 'relay_source' => null, 'sound_muted' => null, 'sound_volume' => null, 'sound_limit' => null, 'sound_checked_at' => null,
-            'relay_is_source' => false, 'sensors_at' => null,
+            'relay_is_source' => false, 'sensors_at' => null, 'group_assets' => [-(int) $r['id']],
         ], $rows);
     }
 

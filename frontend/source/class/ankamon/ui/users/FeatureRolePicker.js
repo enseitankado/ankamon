@@ -96,7 +96,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         keys: ["logs", "logs.exclude", "leagues.exclude", "sessions.hosts", "sessions.manage"] },
       { id: "ag", label: "Ağ ve varlıklar", hint: "Ağ envanteri (Varlıklar): ağdaki bütün cihazlar ve servisleri",
         keys: ["network", "network.manage"] },
-      { id: "envanter", label: "Envanter ve arıza", hint: "Cihaz kartları, arıza künyeleri, dış servis çağrıları, raporlar (eklenti)",
+      { id: "envanter", label: "Envanter ve arıza", hint: "Envanter kartları, arıza künyeleri, dış servis çağrıları, raporlar (eklenti)",
         keys: ["envanter", "envanter.yonetim", "ariza", "ariza.yonetim"] },
       // Mimari eklentisinin düzenleme yetkisi (kullanıcı isteği 2026-12-07): cihaz yetkisi gerektirmez — Varlıklar ağacını
       // göremeyen kullanıcıya da verilebilir; sayfa bu yetkiyle de görünür.

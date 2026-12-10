@@ -313,7 +313,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         page.add(new qx.ui.container.Scroll(body), { flex: 1 });
         tabs.add(page);
       }
-      // Eklenti sekmeleri (ör. Envanter: cihaz kartı ilişkisi ve tesis envanter konumu — bkz. Extensions.addAssetDetailsTab).
+      // Eklenti sekmeleri (ör. Envanter: envanter kartı ilişkisi ve tesis envanter konumu — bkz. Extensions.addAssetDetailsTab).
       ankamon.ext.Extensions.assetDetailsTabs().forEach(spec => {
         try {
           const content = spec.create({ asset, device, user, win });
