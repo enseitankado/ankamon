@@ -177,8 +177,9 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
         win.add(more);
         win.add(moreBox);
       }
-      // Notlar (her durumda): komut önce bilgisayarı tanır; açılıştan hemen sonra ilk çalıştırma uzun sürebilir.
-      if ((how.notes || []).length) {
+      // Notlar: komut önce bilgisayarı tanır; açılıştan hemen sonra ilk çalıştırma uzun sürebilir. Bu bilgisayar eklenemiyorsa
+      // («bekleyin» yanıltır) gösterilmez.
+      if (!blocked && (how.notes || []).length) {
         win.add(label(how.notes.map(esc).join("<br>"), { textColor: "app-muted" }));
       }
 
