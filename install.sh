@@ -491,7 +491,20 @@ if [ ! -f "$INSTALL_DIR/docker-compose.yml" ]; then
     [ "$MODE" = install ] || die "$INSTALL_DIR altında kurulum yok; önce --update OLMADAN kurun."
     have git || as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y git
     say "Kaynak kod indiriliyor: $REPO_URL → $INSTALL_DIR"
-    as_root git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$INSTALL_DIR"
+    if [ -n "$(as_root ls -A "$INSTALL_DIR" 2>/dev/null)" ]; then
+        # Dizin var ama kurulum yok: önceki kurulumdan kalan ankamon-hostctl birimi her açılışta <dizin>/data/hostctl'i yeniden
+        # oluşturuyor; /opt/ankamon silinip yeniden kurulunca "git clone" dolu dizine klonlayamıyordu (2026-12-11). Kod yerinde
+        # indirilir: data/ ve .env depo dışında (.gitignore) olduğundan dokunulmaz.
+        say "$INSTALL_DIR boş değil (ör. önceki kurulumdan data/); kod yerinde indiriliyor…"
+        as_root git -C "$INSTALL_DIR" init -q
+        as_root git -C "$INSTALL_DIR" remote remove origin 2>/dev/null || true
+        as_root git -C "$INSTALL_DIR" remote add origin "$REPO_URL"
+        as_root git -C "$INSTALL_DIR" fetch -q --depth 1 origin "$BRANCH"
+        as_root git -C "$INSTALL_DIR" checkout -q -B "$BRANCH" FETCH_HEAD
+        as_root git -C "$INSTALL_DIR" branch -q --set-upstream-to="origin/$BRANCH" "$BRANCH" 2>/dev/null || true
+    else
+        as_root git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$INSTALL_DIR"
+    fi
 elif [ "$MODE" = install ]; then
     say "Mevcut kurulum bulundu: $INSTALL_DIR (kod güncellemek için: $INSTALL_DIR/install.sh --update)"
 fi
