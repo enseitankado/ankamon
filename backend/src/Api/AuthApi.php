@@ -140,12 +140,16 @@ final class AuthApi
      * .env'deki parolayla doğrulanıyorsa değiştirilmemiştir — eski kurulumlarda da doğru sonuç verir, parolayı değiştiren
      * hiçbir yolun bayrağı unutması söz konusu olmaz. Yalnız ankamon hesabı için bakılır (bcrypt denetimi bir kez).
      * Girişte soru (ui.profile.InitialPasswordNotice) ve Genel bakış ▸ Öneriler (RecommendationsApi::initialPassword).
+     * Yalnız parolayı kurulum betiği kendisi ürettiyse (.env ANKAMON_ADMIN_PASSWORD_GENERATED=1) sorulur: parolası .env'ye elle
+     * yazılmış kurulumda (yönetici kendi seçtiği parolayı kullanıyor) «kurulurken rastgele parola atandı» uyarısı yanlıştı
+     * (kullanıcı bildirdi 2026-12-10). İşareti olmayan eski kurulumlarda da sorulmaz — parolanın kaynağı bilinmiyor.
      * @param array<string,mixed> $user
      */
     public static function initialPassword(array $user): bool
     {
         $initial = (string) (getenv('ANKAMON_ADMIN_PASSWORD') ?: '');
-        if ($initial === '' || ($user['username'] ?? '') !== Auth::ADMIN_USERNAME) {
+        if ($initial === '' || getenv('ANKAMON_ADMIN_PASSWORD_GENERATED') !== '1'
+            || ($user['username'] ?? '') !== Auth::ADMIN_USERNAME) {
             return false;
         }
         $hash = (string) Db::value('SELECT password_hash FROM users WHERE id = ?', [$user['id']]);

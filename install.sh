@@ -518,6 +518,15 @@ prepare_env() {
             run sed -i "s|^$k=\$|$k=$value|" .env
         fi
     done
+    # Parolayı kurulum ürettiyse işaretlenir (AuthApi::initialPassword): girişteki «kurulumdaki rastgele parolayı değiştirin»
+    # sorusu yalnız bu durumda çıkar — elle yazılmış parolada yanlış uyarı vermesin (kullanıcı isteği 2026-12-10).
+    if [ -n "$NEW_ADMIN_PASSWORD" ]; then
+        if grep -q '^ANKAMON_ADMIN_PASSWORD_GENERATED=' .env; then
+            run sed -i 's/^ANKAMON_ADMIN_PASSWORD_GENERATED=.*/ANKAMON_ADMIN_PASSWORD_GENERATED=1/' .env
+        else
+            printf 'ANKAMON_ADMIN_PASSWORD_GENERATED=1\n' | run tee -a .env >/dev/null
+        fi
+    fi
     # İmajın derleneceği mimari (Dockerfile ANKAMON_ARCH); sunucu değiştirilip veri taşınmışsa da doğru değer yazılır.
     if [ "$(env_value ANKAMON_ARCH)" != "$HOST_ARCH" ]; then
         if grep -q '^ANKAMON_ARCH=' .env; then

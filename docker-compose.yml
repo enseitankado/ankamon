@@ -25,6 +25,8 @@ services:
       # Eski kurulumların .env dosyasında adı ETAPADMIN_PASSWORD (install.sh yeni ada taşır). İç ifade zorunlu (:?) yazılmaz:
       # eski Compose sürümleri (Debian 13'teki 2.26) dış değişken doluyken de iç zorunluluğu denetleyip hata veriyordu.
       ANKAMON_ADMIN_PASSWORD: ${ANKAMON_ADMIN_PASSWORD:-${ETAPADMIN_PASSWORD:-}}
+      # 1 = ilk parolayı kurulum betiği üretti (AuthApi::initialPassword; elle yazılmış parolada değiştirme sorusu çıkmaz).
+      ANKAMON_ADMIN_PASSWORD_GENERATED: ${ANKAMON_ADMIN_PASSWORD_GENERATED:-}
       # Tahtalara erişim (ilk kurulumda tohumlanır, sonra arayüzden değişir)
       BOARD_SSH_USER: ${BOARD_SSH_USER:-root}
       BOARD_SSH_PASSWORD: ${BOARD_SSH_PASSWORD:-}
