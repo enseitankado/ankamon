@@ -367,8 +367,13 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
 
     /** Çubuk sarılınca satır başına ya da sonuna düşen ayırıcı gizlenir. Yeri korunur: yerleşim değişmez, boyut döngüsü olmaz. */
     __tidySeparators() {
-      const shown = this.getChildren().filter(w => w.isVisible() || this.__separators.includes(w));
-      this.__separators.forEach(line => {
+      // Az yetkili kullanıcıda çubukta tek küme kalabilir: hiç ayırıcı kurulmamışsa liste yoktur (null).
+      const lines = this.__separators || [];
+      if (!lines.length) {
+        return;
+      }
+      const shown = this.getChildren().filter(w => w.isVisible() || lines.includes(w));
+      lines.forEach(line => {
         const at = shown.indexOf(line);
         const own = line.getBounds();
         const prev = (shown[at - 1] || line).getBounds();
