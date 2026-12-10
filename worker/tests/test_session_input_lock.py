@@ -55,7 +55,7 @@ class SessionLockCommandTest(unittest.TestCase):
         parts = _parts()
         self.assertEqual(parts[:4], ["exec", "python3", "-u", "-c"])
         self.assertEqual(parts[4], LOADER)
-        self.assertEqual(len(parts), 7)
+        self.assertEqual(len(parts), 8)   # yükleyici + kilit + bant + X düzeyi kilit
         self.assertLess(len(inputlock.session_grab_command()), 64 * 1024)
 
     def test_embedded_scripts_compile(self):
@@ -68,6 +68,21 @@ class SessionLockCommandTest(unittest.TestCase):
         agent = base64.b64decode(notice.strip().split()[-1]).decode()
         compile(agent, "agent", "exec")
         self.assertIn(repr(inputlock._NOTICE_TEXT), agent)
+        xlock = base64.b64decode(parts[7]).decode()
+        self.assertEqual(subprocess.run(["sh", "-n", "-c", xlock]).returncode, 0)
+        compile(base64.b64decode(xlock.strip().split()[-1]).decode(), "xlock", "exec")
+
+    def test_tainted_driver_not_kernel_grabbed(self):
+        # Dışarıdan eklenmiş (O) / tescilli (P) sürücülü aygıt çekirdek düzeyinde tutulmaz (sıfırlanınca kapatma çekirdek
+        # hatası doğurabiliyor); X düzeyi ajan XTEST dışındaki bütün slave pointer aygıtlarını tutar.
+        parts = _parts()
+        grab = base64.b64decode(parts[5]).decode()
+        self.assertIn("unsafe(os.path.basename(path))", grab)
+        self.assertIn('set("OP")', grab)
+        agent = base64.b64decode(base64.b64decode(parts[7]).decode().strip().split()[-1]).decode()
+        self.assertIn("dev.use != xinput.SlavePointer", agent)
+        self.assertIn('"XTEST" in name', agent)
+        self.assertIn("os.read(0, 64)", agent)   # kilit betiği bitince (EOF) çıkar → X tutmaları bırakır
 
     def test_keyboard_never_grabbed(self):
         # Sınıflama yalnız fare/dokunmatik düğümü seçer: harf + Enter tuşları olan düğüm (klavye) asla tutulmaz.

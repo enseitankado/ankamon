@@ -306,16 +306,39 @@ def pointer(node):
             or (has(abs_, ABS_X) and (has(prop, PROP_DIRECT) or has(key, BTN_TOUCH) or has(key, BTN_LEFT))))
 
 
+def unsafe(node):
+    """Sürücü zincirinde çekirdeğe dışarıdan eklenmiş (taint O) ya da tescilli (P) modül var mı. Böyle aygıtta çekirdek tutması
+    güvenli değil: aygıt sıfırlanınca tutulan tanıtıcıyı kapatmak sürücünün serbest bıraktığı belleğe dokunur (tahtada OtdDrv
+    dokunmatikte çekirdek hatası görüldü). Bu aygıtlar yalnız X düzeyinde (XInput2, ayrı ajan) tutulur."""
+    path = os.path.realpath("/sys/class/input/%s/device" % node)
+    for _ in range(8):
+        path = os.path.dirname(path)
+        if len(path) <= len("/sys/devices"):
+            break
+        mod = os.path.join(path, "driver", "module")
+        if os.path.exists(mod):
+            try:
+                with open("/sys/module/%s/taint" % os.path.basename(os.path.realpath(mod))) as f:
+                    if set(f.read()) & set("OP"):
+                        return True
+            except OSError:
+                pass
+    return False
+
+
+def spawn(arg):
+    """Kabuk betiği alt süreç olarak (bant, X düzeyi kilit): stdin'i bu betiğe bağlı — bu betik ölünce EOF görüp kapanır."""
+    try:
+        return subprocess.Popen(["sh", "-c", base64.b64decode(arg).decode()], stdin=subprocess.PIPE,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, ValueError):
+        return None
+
+
 stop = []
 for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT, signal.SIGPIPE):
     signal.signal(sig, lambda *_a: stop.append(1))
-notice = None
-if len(sys.argv) > 2:
-    try:
-        notice = subprocess.Popen(["sh", "-c", base64.b64decode(sys.argv[2]).decode()], stdin=subprocess.PIPE,
-                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except OSError:
-        notice = None
+children = [c for c in (spawn(arg) for arg in sys.argv[2:4]) if c is not None]
 held = {}
 last = time.monotonic()
 told = False
@@ -332,7 +355,7 @@ while not stop:
         if not same:
             os.close(held.pop(path)[0])
     for path in glob.glob("/dev/input/event*"):
-        if path in held or not pointer(os.path.basename(path)):
+        if path in held or not pointer(os.path.basename(path)) or unsafe(os.path.basename(path)):
             continue
         try:
             fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
@@ -366,18 +389,23 @@ while not stop:
         break
 for fd, _rdev in held.values():
     os.close(fd)
-# Bant da kalkar: stdin kapanır (EOF), SIGTERM; 2 sn'de çıkmazsa SIGKILL — tahtada «uzaktan yönetiliyor» bandı asılı kalmasın.
-if notice is not None:
+# Bant ve X düzeyi kilit de kalkar: stdin kapanır (EOF), SIGTERM; 2 sn'de çıkmazsa SIGKILL — tahtada «uzaktan yönetiliyor»
+# bandı ya da X tutması asılı kalmasın (X sunucusu ölen istemcinin tutmalarını kendisi bırakır).
+for child in children:
     try:
-        notice.stdin.close()
+        child.stdin.close()
     except OSError:
         pass
     try:
-        notice.terminate()
-        notice.wait(timeout=2)
+        child.terminate()
+    except OSError:
+        pass
+for child in children:
+    try:
+        child.wait(timeout=2)
     except Exception:
         try:
-            notice.kill()
+            child.kill()
         except OSError:
             pass
 # Hemen çık: ağ kopukken çıkış sırasında ssh kanalına yazma/boşaltma beklemesin.
@@ -445,13 +473,65 @@ def _notice_script() -> str:
             "exec python3 -u -c 'import base64,sys;exec(base64.b64decode(sys.argv[1]))' " + blob + "\n")
 
 
+# X düzeyi kilit (XInput2): XTEST dışındaki bütün «slave pointer» aygıtları (fare, dokunmatik, sağ tık yardımcısı gibi uinput
+# aygıtları) tutulur. X sunucusu tutulan slave aygıtı tutma boyunca ana imleçten ayırır (floating); yöneticinin girdisi XTEST
+# aygıtından geldiği için etkilenmez. Çekirdek tanıtıcısı tutulmaz: sürücü aygıtı sıfırlasa da çekirdekte risk yok; X yeni
+# aygıt kimliği verir, 1 sn'lik taramada yeniden tutulur. stdin EOF (kilit betiği bitti/öldü) → çıkış → X tutmaları bırakır.
+_XLOCK_AGENT = r'''import os, select
+from Xlib import X, display
+from Xlib.ext import xinput
+
+d = display.Display()
+d.xinput_query_version()
+root = d.screen().root
+held = set()
+
+
+def scan():
+    live = set()
+    for dev in d.xinput_query_device(xinput.AllDevices).devices:
+        live.add(dev.deviceid)
+        name = dev.name.decode("utf-8", "replace") if isinstance(dev.name, bytes) else str(dev.name)
+        if dev.use != xinput.SlavePointer or "XTEST" in name or dev.deviceid in held:
+            continue
+        try:
+            if root.xinput_grab_device(dev.deviceid, X.CurrentTime, X.GrabModeAsync, X.GrabModeAsync, False,
+                                       xinput.ButtonPressMask).status == 0:
+                held.add(dev.deviceid)
+        except Exception:
+            pass
+    held.intersection_update(live)
+
+
+while True:
+    scan()
+    d.flush()
+    ready = select.select([0, d.fileno()], [], [], 1)[0]
+    if 0 in ready and not os.read(0, 64):
+        break
+    while d.pending_events():
+        d.next_event()
+'''
+
+
+def _xlock_script() -> str:
+    """X düzeyi kilidi açan kabuk betiği (kilit betiği sh -c ile çalıştırır). python3-xlib yoksa sessizce çıkar."""
+    blob = base64.b64encode(_XLOCK_AGENT.encode()).decode()
+    return (_FIND_DISPLAY + "\n"
+            "python3 -c 'from Xlib.ext import xinput' 2>/dev/null || exit 0\n"
+            'export DISPLAY="$D" HOME=/tmp\n'
+            '[ -n "$A" ] && export XAUTHORITY="$A"\n'
+            "exec python3 -u -c 'import base64,sys;exec(base64.b64decode(sys.argv[1]))' " + blob + "\n")
+
+
 def session_grab_command() -> str:
     """Müdahale SSH'ında çalıştırılacak TEK uzak komut (ssh argümanları boşlukla birleştirip uzak kabuğa verir — bu yüzden
     tırnaklı tek metin): fare + dokunmatik kilidi ve tahtadaki bilgi bandı. stdin açık tutulup SESSION_BEAT'te bir yazılmalı."""
     grab = base64.b64encode(_SESSION_GRAB.replace("__QUIET__", str(SESSION_QUIET)).encode()).decode()
     notice = base64.b64encode(_notice_script().encode()).decode()
+    xlock = base64.b64encode(_xlock_script().encode()).decode()
     return ("exec python3 -u -c " + shlex.quote("import base64,sys;exec(base64.b64decode(sys.argv[1]))")
-            + f" {grab} {notice}")
+            + f" {grab} {notice} {xlock}")
 
 
 def parse(output: str) -> list[str]:
