@@ -31,7 +31,9 @@ kişilerle çağırır ve erişim düzeyinden beklenen sonucu denetler:
   - oturumsuz (anonim): 'public' dışındaki her rota 401;
   - 'admin' rotaları: yönetici olmayan her kişiye 403;
   - atom rotaları: atomu olmayana 403, olana yetki reddi YOK (GET'te 401/403 dönmemeli);
-  - 'user' rotaları: oturum yeter; iç denetimli olanlar (IC_DENETIM) atoma göre;
+  - 'user' rotaları: oturum yeter; iç denetimli olanlar (IC_DENETIM; eklentininkiler ext/<ad>/backend/rota-yetki-izinleri.json'da
+    "tur": "ic" ve "atomlar": [...] ile — en az biri gerekir) atoma göre; atom rotasında işleyicinin istediği ek yetkiler
+    EK_ATOMLAR'da (eklentininkiler aynı dosyada "ek_atomlar": [[...]] ile);
   - nginx auth_request uçları (/api/auth/screen …): atoma göre 200/403; kısıtlı (varlık grubu) kişide X-Original-URI ile
     kapsam içi/dışı cihaz adresleri (--kapsam İÇ,DIŞ);
   - POST /api/jobs: bilinmeyen görev türü reddedilir; cihazsız görev matrisinde atomu olmayana 403, olana 400 (cihaz
@@ -141,7 +143,28 @@ def sahip(kisi: dict, atomlar: list) -> bool:
     return bool(kisi.get("yonetici")) or any(statik.atom(a) in {statik.atom(x) for x in kisi["atomlar"]} for a in atomlar)
 
 
+def eklenti_denetimleri(ext: Path | None) -> tuple[dict[str, list], dict[str, list]]:
+    """Eklentinin işleyicide yaptığı atom denetimleri, ext/<ad>/backend/rota-yetki-izinleri.json'dan (çekirdek eklenti yollarını
+    bilmez — 2026-12-10: Mimari «mimari», Arıza künyesi sekme yetkisi; yoklama bunları bilmeden yanlış uyumsuzluk veriyordu):
+      - "tur": "ic" + "atomlar": 'user' düzeyindeki uç → IC_DENETIM (en az biri; liste listesi = her alt listeden en az biri);
+      - "ek_atomlar": atom rotasında işleyicinin rota atomuna EK istediği → EK_ATOMLAR (her alt listeden en az biri)."""
+    ic: dict[str, list] = {}
+    ek: dict[str, list] = {}
+    for f in sorted(ext.glob("*/backend/rota-yetki-izinleri.json")) if ext else []:
+        for anahtar, v in json.loads(f.read_text(encoding="utf-8")).items():
+            if not isinstance(v, dict):
+                continue
+            if v.get("tur") == "ic" and v.get("atomlar"):
+                ic[anahtar] = v["atomlar"]
+            if v.get("ek_atomlar"):
+                ek[anahtar] = v["ek_atomlar"]
+    return ic, ek
+
+
 def rotalar(ext: Path | None) -> list[dict]:
+    ic, ek = eklenti_denetimleri(ext)
+    IC_DENETIM.update({k: v for k, v in ic.items() if k not in IC_DENETIM})
+    EK_ATOMLAR.update({k: v for k, v in ek.items() if k not in EK_ATOMLAR})
     dosyalar = [KOK / "backend/config/routes.php"] + (sorted(ext.glob("*/backend/routes.php")) if ext else [])
     out = []
     for d in dosyalar:
@@ -192,7 +215,9 @@ def yokla(a) -> int:
 
     def calistir(is_):
         r, k, b = is_
-        yol = r["p"].replace("{id}", "999999")
+        # Router her yol parametresini \d+ ile eşler: {id} dışındakiler de (ör. {shot}) sayıyla doldurulur, yoksa yol
+        # eşleşmez ve yetki denetiminden önce 404 döner.
+        yol = re.sub(r"\{\w+\}", "999999", r["p"])
         if r["p"] == "/api/auth/devproxy" and b == "izin":
             return r, k, "atla", 0  # imzalı hedef çerezi olmadan 403 döner; atom denetimi ret yönünde yoklanır
         durum, _ = istek(a.temel, r["m"], yol, k["cerez"])
