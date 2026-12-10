@@ -45,7 +45,7 @@ qx.Class.define("ankamon.ui.taskmgr.ProcessHierarchy", {
     /** Görünen ad + açıklama (gösterge ipucu). */
     KINDS: [
       ["kernel", "Çekirdek", "Çekirdek iş parçacıkları (kthreadd ve altındakiler; Ayrıntılar'da «Çekirdek iş parçacıklarını göster» ile)"],
-      ["system", "Sistem", "Sistem süreçleri: root ve hizmet hesapları (kullanıcı kimliği 1000'in altında ya da nobody)"],
+      ["system", "Sistem", "Sistem süreçleri: cihaz yönetici kullanıcısı ve hizmet hesapları (kullanıcı kimliği 1000'in altında ya da nobody)"],
       ["user", "Kullanıcı", "Kullanıcı süreçleri: oturum açan kişilerin hesapları (kullanıcı kimliği 1000 ve üstü)"]
     ],
     /** Tür → [açık zemin rengi, koyu zemin rengi]. */
@@ -187,7 +187,7 @@ qx.Class.define("ankamon.ui.taskmgr.ProcessHierarchy", {
         `<span style="color:${H.color(l.getUserData("kind"))}">●&nbsp;${l.getUserData("text")}</span>`));
       paint();
       box.addListener("appear", paint);
-      box.setToolTipText("Süreç adlarının rengi türünü gösterir: çekirdek iş parçacığı, sistem (root ve hizmet hesapları) ya da kullanıcı süreci.");
+      box.setToolTipText("Süreç adlarının rengi türünü gösterir: çekirdek iş parçacığı, sistem (cihaz yönetici kullanıcısı ve hizmet hesapları) ya da kullanıcı süreci.");
       return box;
     },
 

@@ -29,7 +29,7 @@
  * Ekranlar görünümünün kişisel verilerin korunması (KVKK) ve yetki uyarısı (kullanıcı isteği 2026-12-10): kullanıcı Ekranlar'ı her
  * açtığında (Liste → Ekranlar, başka sayfadan / sol menüdeki bir gruptan Ekranlar'ı seçili sayfaya geçiş — bkz. page.Devices
  * __checkScreens) kipli bir bilgilendirme penceresi çıkar. Altındaki «Bir daha gösterme» işaretlenip pencere kapanınca (Tamam ya
- * da ESC) seçim SUNUCUDA yalnız o kullanıcı adına saklanır (PUT /api/auth/privacy-notice, göç 099 — ui_prefs'te değil: tercihlerin
+ * da ESC) seçim SUNUCUDA yalnız o kullanıcı adına saklanır (PUT /api/auth/privacy-notice, göç 100 — ui_prefs'te değil: tercihlerin
  * toptan yazılması onu silmesin); /api/auth/me privacy_notices_dismissed ile gelir. Kurum ve üretici sorumluluğunu anlatan uzun
  * bildirim ayrıdır (ui.devices.EkranIzlemeKvkk — Ayarlar ▸ Cihaz erişimi ve Ekranlar ▸ ?); bu pencere izleyen kişiye kısa uyarıdır.
  */

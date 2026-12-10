@@ -97,7 +97,7 @@ ZAYIF_ROTA_IZINLERI: dict[str, dict[str, str]] = {
     "PUT /api/auth/nav-order": {"neden": "Kendi sol menü sırası."},
     "PUT /api/auth/screen-order": {"neden": "Kendi Ekranlar sırası."},
     "PUT /api/auth/prefs": {"neden": "Kendi arayüz tercihleri (ui_prefs)."},
-    "PUT /api/auth/privacy-notice": {"neden": "Kendi KVKK/yetki uyarısı «bir daha gösterme» kaydı (göç 099); başka kullanıcıya yazamaz."},
+    "PUT /api/auth/privacy-notice": {"neden": "Kendi KVKK/yetki uyarısı «bir daha gösterme» kaydı (göç 100); başka kullanıcıya yazamaz."},
     "GET /api/auth/profile": {"neden": "Kendi profili."},
     "PATCH /api/auth/profile": {"neden": "Kendi profili (ad değişikliği mevcut parola ister)."},
     "GET /api/auth/profile/sessions": {"neden": "Kendi oturum geçmişi."},

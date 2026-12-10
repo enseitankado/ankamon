@@ -36,7 +36,7 @@ use Ankamon\Core\Db;
 use Ankamon\Core\Request;
 
 /**
- * Kişisel verilerin korunması (KVKK) ve yetki uyarılarının kullanıcı başına «bir daha gösterme» kaydı (göç 099, kullanıcı isteği
+ * Kişisel verilerin korunması (KVKK) ve yetki uyarılarının kullanıcı başına «bir daha gösterme» kaydı (göç 100, kullanıcı isteği
  * 2026-12-10). İlk uyarı «screens»: Ekranlar görünümü her açıldığında gösterilir (frontend ui.devices.EkranlarKvkkUyarisi).
  * Kullanıcı yalnız KENDİ kaydını yazar/siler; hangi uyarıları kapattığı /api/auth/me'nin privacy_notices_dismissed alanıyla gelir.
  * Kayıt ui_prefs'te değil ayrı tabloda tutulur: tercihlerin toptan yazılması/sıfırlanması onu silmesin, kabul anı saklansın.

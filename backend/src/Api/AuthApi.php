@@ -131,7 +131,7 @@ final class AuthApi
             'idle_lock_minutes' => (int) ($user['idle_lock_minutes'] ?? 15),
             // ankamon hesabının parolası hâlâ kurulumdaki parola mı (ui.profile.InitialPasswordNotice girişte sorar).
             'password_initial' => self::initialPassword($user),
-            // KVKK/yetki uyarılarından «bir daha gösterme» dedikleri (göç 099; ör. "screens" — ui.devices.EkranlarKvkkUyarisi).
+            // KVKK/yetki uyarılarından «bir daha gösterme» dedikleri (göç 100; ör. "screens" — ui.devices.EkranlarKvkkUyarisi).
             'privacy_notices_dismissed' => PrivacyNoticeApi::dismissedFor((int) $user['id']),
         ];
     }
