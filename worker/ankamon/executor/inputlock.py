@@ -475,8 +475,9 @@ def _notice_script() -> str:
 
 # X düzeyi kilit (XInput2): XTEST dışındaki bütün «slave pointer» aygıtları (fare, dokunmatik, sağ tık yardımcısı gibi uinput
 # aygıtları) tutulur. X sunucusu tutulan slave aygıtı tutma boyunca ana imleçten ayırır (floating); yöneticinin girdisi XTEST
-# aygıtından geldiği için etkilenmez. Çekirdek tanıtıcısı tutulmaz: sürücü aygıtı sıfırlasa da çekirdekte risk yok; X yeni
-# aygıt kimliği verir, 1 sn'lik taramada yeniden tutulur. stdin EOF (kilit betiği bitti/öldü) → çıkış → X tutmaları bırakır.
+# aygıtından geldiği için etkilenmez. Çekirdek tanıtıcısı tutulmaz: sürücü aygıtı sıfırlasa da çekirdekte risk yok. Bağlı
+# (attached) görünen her pointer tutulmamış demektir → tutulur; aygıt eklenince/açılınca (HierarchyChanged) hemen, yoksa
+# 1 sn'de bir taranır. stdin EOF (kilit betiği bitti/öldü) → çıkış → X sunucusu tutmaları kendisi bırakır.
 _XLOCK_AGENT = r'''import os, select
 from Xlib import X, display
 from Xlib.ext import xinput
@@ -484,23 +485,19 @@ from Xlib.ext import xinput
 d = display.Display()
 d.xinput_query_version()
 root = d.screen().root
-held = set()
+root.xinput_select_events([(xinput.AllDevices, xinput.HierarchyChangedMask)])
 
 
 def scan():
-    live = set()
     for dev in d.xinput_query_device(xinput.AllDevices).devices:
-        live.add(dev.deviceid)
         name = dev.name.decode("utf-8", "replace") if isinstance(dev.name, bytes) else str(dev.name)
-        if dev.use != xinput.SlavePointer or "XTEST" in name or dev.deviceid in held:
+        if dev.use != xinput.SlavePointer or not dev.enabled or "XTEST" in name:
             continue
         try:
-            if root.xinput_grab_device(dev.deviceid, X.CurrentTime, X.GrabModeAsync, X.GrabModeAsync, False,
-                                       xinput.ButtonPressMask).status == 0:
-                held.add(dev.deviceid)
+            root.xinput_grab_device(dev.deviceid, X.CurrentTime, X.GrabModeAsync, X.GrabModeAsync, False,
+                                    xinput.ButtonPressMask)
         except Exception:
             pass
-    held.intersection_update(live)
 
 
 while True:

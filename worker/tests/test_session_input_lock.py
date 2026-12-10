@@ -81,6 +81,7 @@ class SessionLockCommandTest(unittest.TestCase):
         self.assertIn('set("OP")', grab)
         agent = base64.b64decode(base64.b64decode(parts[7]).decode().strip().split()[-1]).decode()
         self.assertIn("dev.use != xinput.SlavePointer", agent)
+        self.assertIn("HierarchyChangedMask", agent)   # yeniden tanınan aygıt beklemeden tutulur
         self.assertIn('"XTEST" in name', agent)
         self.assertIn("os.read(0, 64)", agent)   # kilit betiği bitince (EOF) çıkar → X tutmaları bırakır
 
