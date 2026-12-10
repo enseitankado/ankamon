@@ -46,6 +46,8 @@
  * seçilir; panel fareyle sürüklenerek yeri (canlı), sağ kenarından genişliği değiştirilir; düzen kullanıcı başına
  * (ui_prefs "statusbar.panels"). Satırlar tek tek ya da çoklu (Ctrl/Shift) seçilip panoya kopyalanır (sağ menü Kopyala
  * ya da Ctrl+C); sağ menüde Tümünü seç ve Temizle (eskiden başlıktaki ayrı düğmeydi) de var.
+ * Eklentilerin süren iş simgeleri (ext.Extensions.addStatusIndicator — ör. antivirüs taraması; kullanıcı isteği 2026-12-10)
+ * küçültülmüş pencerelerin sağında, iş yokken gizli; tıklanınca eklentinin sayfası açılır.
  */
 qx.Class.define("ankamon.ui.StatusBar", {
   extend: qx.ui.container.Composite,
@@ -134,6 +136,9 @@ qx.Class.define("ankamon.ui.StatusBar", {
     });
     this.__usersLabel.addListener("tap", () => ankamon.ui.LoginPresenceWindow.open());
     head.add(this.__usersLabel);
+    // Eklentilerin süren iş simgeleri (ext.Extensions.addStatusIndicator — ör. antivirüs taraması): dönen halka + kısa metin,
+    // iş yokken gizli; tıklanınca eklentinin sayfası (kullanıcı isteği 2026-12-10).
+    this.__indicators = ankamon.ext.Extensions.statusIndicators().map(spec => this.__createIndicator(head, spec));
     this.__updateUsersVisibility();
     qx.event.message.Bus.subscribe(ankamon.ext.Extensions.CHANGED, this.__updateUsersVisibility, this);
     qx.event.message.Bus.subscribe(ankamon.ext.Extensions.CHANGED, this.__updatePanelGates, this);
@@ -159,6 +164,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
     // çalışır, burada yalnız onun DIŞINDAKİ alana tıklanınca tetiklenir (paneller kendi tıklamasını kullanır).
     head.addListener("tap", e => {
       if (this.__logsAllowed && e.getTarget() !== this.__foldButton && e.getTarget() !== this.__usersLabel &&
+          !this.__indicators.some(ind => ind.label === e.getTarget()) &&
           !this.__dock.ownsTarget(e.getTarget()) && e.getTarget() !== this.__winFleet &&
           !qx.ui.core.Widget.contains(this.__panelBox, e.getTarget())) {
         this.__setFolded(!this.__folded);
@@ -242,6 +248,10 @@ qx.Class.define("ankamon.ui.StatusBar", {
       this.__timer.stop();
       this.__timer.dispose();
     }
+    (this.__indicators || []).forEach(ind => {
+      ind.timer.stop();
+      ind.timer.dispose();
+    });
     if (this.__clockTimer) {
       this.__clockTimer.stop();
       this.__clockTimer.dispose();
@@ -284,6 +294,63 @@ qx.Class.define("ankamon.ui.StatusBar", {
     __dragX: null,
     __dragMoved: false,
     __scanTimer: null,
+    __indicators: null,
+
+    /**
+     * Bir eklenti göstergesini kurar (bkz. ext.Extensions.addStatusIndicator): gizli etiket + kendi zamanlayıcısı.
+     * @return {Map} {spec, label, timer}
+     */
+    __createIndicator(head, spec) {
+      const label = new qx.ui.basic.Label("").set({
+        font: "app-mono", textColor: "app-muted", rich: true, marginRight: 12, cursor: "pointer", visibility: "excluded"
+      });
+      label.addListener("tap", () => {
+        try {
+          spec.open && spec.open();
+        } catch (e) {
+          qx.log.Logger.error(this, `Eklenti göstergesi açılamadı: ${spec.key}: ${e}`);
+        }
+      });
+      head.add(label);
+      const ind = { spec, label, timer: new qx.event.Timer(Math.max(2000, spec.intervalMs || 5000)), busy: false };
+      ind.timer.addListener("interval", () => this.__pollIndicator(ind));
+      ind.timer.start();
+      this.__pollIndicator(ind);
+      return ind;
+    },
+
+    /** Göstergenin durumunu eklentiye sorar; iş yoksa (null) ya da yoklama hata verirse simge gizlenir. */
+    async __pollIndicator(ind) {
+      if (ind.busy || document.hidden) {
+        return;
+      }
+      ind.busy = true;
+      let state = null;
+      try {
+        state = await ind.spec.poll();
+      } catch (e) {
+        state = null;
+      } finally {
+        ind.busy = false;
+      }
+      if (this.isDisposed()) {
+        return;
+      }
+      if (!state || !state.text) {
+        ind.label.exclude();
+        ind.shown = "";
+        return;
+      }
+      const text = qx.bom.String.escape(String(state.text));
+      // Halka her yoklamada yeniden çizilmesin (dönüş takılmasın): yalnız metin değişince.
+      if (ind.shown !== text) {
+        ind.shown = text;
+        ind.label.setValue(ankamon.ui.JobSpinner.label(text));
+      }
+      // İpucu düz metin: ui.ToolTipPolicy kaçışlar, \n satır böler.
+      ind.label.setToolTipText(state.hint ? String(state.hint) : null);
+      ind.label.show();
+    },
     __scanBusy: false,
     __onSshChanged: null,
 

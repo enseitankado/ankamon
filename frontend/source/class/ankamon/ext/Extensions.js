@@ -52,7 +52,7 @@
  * (Wi-Fi Monitör güvenilir listesinde işaretli kayıtlara düğme), addDiskUsageTab (Sistem ▸ Disk kullanımı'nda eklentinin
  * verisi için sekme), addSettingsTab (Sistem ▸ Eklentiler'de eklentinin bölümüne ayar formunun yanında ek sekme),
  * addReadyCommandSource (Komut çalıştır penceresinin, Komut menüsü sabitlerinin ve zamanlanmış görevlerin hazır komut listesine
- * eklentinin kendi hazır komutları).
+ * eklentinin kendi hazır komutları), addStatusIndicator (alt çubukta eklentinin süren işini gösteren dönen simge).
  *
  * Bir eklentinin durumu değişip kanca yanıtları farklılaşınca changed() çağrılır (CHANGED mesajı): kancayı
  * sürekli gösterilen bir öğe için soran çekirdek bileşenleri (ör. alt çubuk) yanıtı yeniden değerlendirir.
@@ -80,6 +80,7 @@ qx.Class.define("ankamon.ext.Extensions", {
     __diskUsageTabs: [],    // eklentilerin Disk kullanımı sekme tanımı üreticileri (bkz. addDiskUsageTab)
     __settingsTabs: {},     // {eklenti-adı: [{key, label, create}]} Sistem ▸ Eklentiler ek sekmeleri (bkz. addSettingsTab)
     __readyCommandSources: [], // eklentilerin hazır komut kaynakları ({name, list}) (bkz. addReadyCommandSource)
+    __statusIndicators: [],  // eklentilerin alt çubuk göstergeleri (bkz. addStatusIndicator)
     __context: null,        // start() bağlamı ({user, app}) — readyCommands'ın varsayılan kullanıcısı
     __initializing: null,   // init()'i o an çalışan eklentinin adı (kancanın sahibi — bkz. addWifiTrustedAction)
 
@@ -410,6 +411,25 @@ qx.Class.define("ankamon.ext.Extensions", {
         }
       }));
       return lists.flat();
+    },
+
+    /**
+     * Alt çubuğa eklentinin süren işini gösteren simge (kullanıcı isteği 2026-12-10: antivirüs taraması sürerken dönen simge,
+     * tıklayınca Antivirüs sekmesi): {key, poll() → Promise<{text, hint?}|null>, open(), intervalMs?}. Alt çubuk (ui.StatusBar)
+     * poll'u intervalMs'te bir çağırır (varsayılan 5000, en az 2000; tarayıcı sekmesi gizliyken çağırmaz). Sonuç null ya da
+     * hata ise simge gizlenir; değilse dönen halka (ui.JobSpinner) ve text (düz metin, kısa) görünür, hint ipucudur (düz metin).
+     * Tıklanınca open() çağrılır (ör. eklentinin sekmesini açar — ui.Shell.OPEN_PAGE). Aynı key ikinci kez kaydedilmez.
+     * init() içinde yalnız eklenti etkin ve kullanıcı yetkiliyse çağrılmalı.
+     */
+    addStatusIndicator(spec) {
+      if (spec && spec.key && typeof spec.poll === "function" && !this.__statusIndicators.some(s => s.key === spec.key)) {
+        this.__statusIndicators.push(spec);
+      }
+    },
+
+    /** @return {Array} eklentilerin alt çubuk göstergeleri (bkz. addStatusIndicator). */
+    statusIndicators() {
+      return this.__statusIndicators;
     },
 
     /** @return {Array} eklentilerin kayıtlı sayfa tanımları (bkz. addPage). */

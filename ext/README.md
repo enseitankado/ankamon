@@ -120,6 +120,10 @@ ext/<ad>/
   Sunucuda bir hazır işlemin görev isteğine ek doğrulama `backend/boot.php`'den `Core\Actions::addJobCheck(id, fn)`
   ile bağlanır (JobsApi::spec — elle görev ve zamanlanmış görev kaydı aynı denetimden geçer).
 
+- **Alt çubuk simgesi:** `ankamon.ext.Extensions.addStatusIndicator({key, poll(), open(), intervalMs?})` — eklentinin
+  süren işi (ör. antivirüs taraması): `poll()` `{text, hint?}` ya da `null` döndürür; doluyken alt çubukta dönen halka ve
+  kısa metin görünür, tıklanınca `open()` (ör. `ui.Shell.OPEN_PAGE` ile eklentinin sekmesi). Sekme gizliyken sorulmaz.
+
 - **Çekirdek sayfasına sekme:** `ankamon.ext.Extensions.addPageTab(sayfa, {key, label, feature, before?, help?, create(page)})`
   — şimdilik `"anomalies"` (Sağlık). Sekme yetkili kullanıcıda kurulur; ağaç yaprağı ve sayfanın görünürlüğü (yalnız bu
   sekmeye yetkili kullanıcı da sayfayı görür) kendiliğinden gelir; `help` Sağlık ▸ Yardım ▸ Kılavuz'a eklenen HTML bölümü.
