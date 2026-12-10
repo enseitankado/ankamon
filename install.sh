@@ -48,6 +48,9 @@ REPO_URL="${TIHA_MON_REPO:-https://github.com/enseitankado/ankamon.git}"
 BRANCH="${TIHA_MON_BRANCH:-main}"
 INSTALL_DIR="${TIHA_MON_DIR:-/opt/ankamon}"
 COMPOSE_VERSION="v2.40.3"
+# Compose derlemeyi buildx'e devreder; v2.40 buildx 0.17+ ister. Dağıtımın buildx'i eskiyse bu sürüm indirilir (ensure_buildx).
+BUILDX_VERSION="v0.39.1"
+BUILDX_MIN="0.17.0"
 PRE_UPDATE_KEEP=3
 
 say()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -241,6 +244,35 @@ if docker info >/dev/null 2>&1; then DOCKER=(docker); else DOCKER=(as_root docke
 "${DOCKER[@]}" info >/dev/null 2>&1 || die "Docker servisine erişilemiyor."
 # Sunucu yeniden açıldığında (ör. elektrik kesintisi sonrası) yığın kendiliğinden kalksın.
 as_root systemctl enable docker >/dev/null 2>&1 || warn "Docker açılışta başlayacak şekilde ayarlanamadı."
+
+# ------------------------------------------------------------------ buildx (imaj derleyicisi)
+# get.docker.com çalışmayınca (ör. MEB filtresi indirmeyi kesince) dağıtımın docker.io paketine düşülür; Debian 13'te onunla
+# gelen buildx 0.13'tür. Compose ise GitHub'dan $COMPOSE_VERSION olarak gelir ve buildx $BUILDX_MIN+ ister: "compose build
+# requires buildx 0.17 or later" ile derleme hiç başlamıyordu (Raspberry Pi 5, Debian 13 arm64, 2026-12-09). buildx eskiyse ya
+# da yoksa sabit sürüm GitHub'dan /usr/local/lib/docker/cli-plugins'e indirilir: Docker bu dizini dağıtımın eklenti dizininden
+# (/usr/libexec/docker/cli-plugins) önce arar. Docker'ın kendi paketleriyle kurulan sistemde buildx zaten yenidir; dokunulmaz.
+buildx_version() { "${DOCKER[@]}" buildx version 2>/dev/null | awk '{print $2}' | sed 's/^v//; s/[+-].*//'; }
+buildx_ok() {
+    local v
+    v=$(buildx_version)
+    [ -n "$v" ] && [ "$(printf '%s\n' "$BUILDX_MIN" "$v" | sort -V | head -n 1)" = "$BUILDX_MIN" ]
+}
+ensure_buildx() {
+    buildx_ok && return 0
+    local old plugin_dir=/usr/local/lib/docker/cli-plugins
+    old=$(buildx_version)
+    say "Docker buildx ${old:-yok} (Compose $BUILDX_MIN+ ister): buildx $BUILDX_VERSION indiriliyor…"
+    as_root mkdir -p "$plugin_dir"
+    if as_root curl -fsSL --retry 3 -o "$plugin_dir/docker-buildx.tmp" \
+        "https://github.com/docker/buildx/releases/download/$BUILDX_VERSION/buildx-$BUILDX_VERSION.linux-$HOST_ARCH"; then
+        as_root chmod +x "$plugin_dir/docker-buildx.tmp"
+        as_root mv "$plugin_dir/docker-buildx.tmp" "$plugin_dir/docker-buildx"
+        buildx_ok && return 0
+    fi
+    as_root rm -f "$plugin_dir/docker-buildx.tmp"
+    die "Docker buildx $BUILDX_MIN ya da üstü kurulamadı (şu an: ${old:-yok}; github.com'a erişilemedi). İnternet bağlantısını ve saat ayarını denetleyip betiği yeniden çalıştırın."
+}
+ensure_buildx
 
 # ------------------------------------------------------------------ Docker imaj deposu (kesilen indirmeler)
 # MEB filtresi bazı imaj katmanlarını içerik denetiminde yarıda bırakır (bağlantı açık kalır, veri gelmez). Docker'ın klasik
