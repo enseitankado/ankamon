@@ -222,6 +222,11 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
     if (this.__open) {
       this.__dropMenu(this.__open);
     }
+    // Bekleyen ayırıcı düzeni yok edilmiş çubukta çalışmasın (sayfa kapanınca "after dispose" hatası veriyordu).
+    if (this.__separatorTimer) {
+      this.__separatorTimer.dispose();
+      this.__separatorTimer = null;
+    }
   },
 
   members: {
@@ -275,6 +280,9 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       if (!this.__separatorTimer) {
         this.__separatorTimer = qx.event.Timer.once(() => {
           this.__separatorTimer = null;
+          if (this.isDisposed()) {
+            return;
+          }
           if (this.__fitLabels()) {
             this.__queueSeparators();   // düğmeler yeniden yerleşsin, ayırıcılar ona göre bakılsın
           } else {
