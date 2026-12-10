@@ -278,7 +278,7 @@ qx.Class.define("ankamon.ui.devices.AccountLock", {
         ankamon.ui.DeviceOps.forgetAccounts(devices); // "Oturum aç" listesi kilit işaretini yeniden okusun
         ankamon.ui.Jobs.show(ankamon.io.Api.post("/jobs", {
           type: "action", action: this.LOCK_ACTION, device_ids: devices.map(d => d.id),
-          values: { KULLANICILAR: names.join(" "), OTURUM: close ? "kapat" : "koru" }
+          values: { KULLANICILAR: names.join(", "), OTURUM: close ? "kapat" : "koru" }
         }).then(res => res.id), `Hesabı kilitle — ${names.length > 3 ? names.length + " hesap" : names.join(", ")}`);
       });
     },
@@ -380,7 +380,7 @@ qx.Class.define("ankamon.ui.devices.AccountLock", {
         for (const g of groups.values()) {
           try {
             const targets = await this.__runAndWait({
-              type: "action", action: this.UNLOCK_ACTION, device_ids: g.devices.map(d => d.id), values: { KULLANICILAR: g.names.join(" ") }
+              type: "action", action: this.UNLOCK_ACTION, device_ids: g.devices.map(d => d.id), values: { KULLANICILAR: g.names.join(", ") }
             });
             targets.forEach(t => {
               const own = String(t.output || "").split("\n").map(l => l.trim())

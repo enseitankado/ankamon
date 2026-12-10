@@ -256,6 +256,12 @@ def _device_event(conn, job_id: int, device_id: int, kind: str, text: str) -> No
 _SERVER_JOB_TYPES = ("openssh_win_update", "linux_pkg_cache_update") + tuple(_EXT_SERVER_JOB_TYPES)
 
 
+# Kullanıcı/oturum menüsünün hazır işlemleri (Parola ayarla, Kullanıcı ekle/sil, Hesabı kilitle, Kilitli hesaplar): canlı çıktı
+# gerektirmez, Ansible kapısından çalışır (runner/stream.run_gate — kullanıcı isteği 2026-12-10). Öteki hazır işlemler ve
+# Komut çalıştır canlı akışta (stream.run) kalır.
+_GATE_ACTIONS = frozenset({"user-add", "user-delete", "user-password", "user-lock", "user-unlock", "user-lock-list"})
+
+
 def _run_job(job) -> None:
     conn = db.connect()
     general = stream.Events(conn, job["id"], None)
@@ -365,6 +371,11 @@ def _run_job(job) -> None:
                                     ev.add("fail", f"{tools.TOOLS[name]['title']} cihaza kopyalanamadı: {e}")
                                     result = {"status": "unreachable", "rc": None, "output": f"Araç kopyalanamadı: {e}"}
                                     break
+                            if result is None and action in _GATE_ACTIONS:
+                                # Kullanıcı/oturum'un hazır işlemleri Ansible kapısından, betik standart girdiden (parola
+                                # komut satırına düşmez; Windows komut satırı sınırı yok) — kullanıcı isteği 2026-12-10.
+                                result = stream.run_gate(t, user, password, body=body, env=env, timeout=timeout,
+                                                         events=ev, secrets=secrets, family=family)
                             if result is None:
                                 result = stream.run(t, user, password, body=body, env=env, timeout=timeout, events=ev,
                                                     secrets=secrets, shell=platforms.shell(family) or "bash")
@@ -434,10 +445,11 @@ def _run_job(job) -> None:
             # SIRAYLA yapılır — tek bağlantının iş parçacıkları arasında eşzamanlı paylaşılması
             # command/action'da (bkz. yukarıdaki not) güvenli değildi, burada da aynı kısıtlama geçerli.
             for t in targets:
-                _device_event(conn, job["id"], t["device_id"], "info", f"Oturumlar sorgulanıyor: root@{t['ip'] or '—'} …")
+                _device_event(conn, job["id"], t["device_id"], "info", f"Oturumlar sorgulanıyor: {t['ip'] or '—'} …")
             n = whoami.dynamic_concurrency()
             with ThreadPoolExecutor(max_workers=max(1, min(n, len(targets)))) as pool:
-                futures = {pool.submit(whoami.query, t, user, password): t for t in targets}
+                futures = {pool.submit(whoami.query, t, user, password, family=families[t["device_id"]], disabled=disabled): t
+                           for t in targets}
                 for future in as_completed(futures):
                     t = futures[future]
                     result = future.result()
@@ -541,7 +553,7 @@ def _run_job(job) -> None:
                     user, password = _device_access(conn)
                     if not password:
                         raise RuntimeError("Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi).")
-                    result = accounts.list_accounts(t, user, password)
+                    result = accounts.list_accounts(t, user, password, families[t["device_id"]], disabled)
                     extra = result.pop("extra_facts", None)
                     if result["status"] == "ok":
                         accounts.store(conn, t["device_id"], json.loads(result["output"]), now_ts, extra)
@@ -555,15 +567,16 @@ def _run_job(job) -> None:
             user, password = _device_access(conn)
             if not password:
                 raise RuntimeError("Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi).")
+            # Linux dışı aileler (Windows) eklentinin oturum betikleriyle (executor/session_family; kullanıcı isteği 2026-12-10).
             if job["type"] == "login":
                 def work(t):
-                    return accounts.login(t, user, password, username)
+                    return accounts.login(t, user, password, username, families[t["device_id"]])
             elif job["type"] == "logout":
                 def work(t):
-                    return accounts.logout(t, user, password, username)
+                    return accounts.logout(t, user, password, username, families[t["device_id"]], disabled)
             elif job["type"] == "lock":
                 def work(t):
-                    return accounts.lock(t, user, password, username)
+                    return accounts.lock(t, user, password, username, families[t["device_id"]], disabled)
             elif job["type"] == "screen_lock":
                 # Ekran ▸ Kilitle: "Kilidi aç"a dek tam ekran "Kilitli", giriş yakalanır (bkz. executor/screenlock.py).
                 # Kilit ekranı cihazın kimliğini de yazar (takma ad, bilgisayar adı, ETAP, MAC, IP).
@@ -588,7 +601,7 @@ def _run_job(job) -> None:
                      "wake": "Ekran uyandırılıyor…", "sleep": "Ekran uyutuluyor…",
                      "screen_lock": "Ekran kilitleniyor…", "screen_unlock": "Ekran kilidi açılıyor…"}[job["type"]]
             for t in targets:
-                _device_event(conn, job["id"], t["device_id"], "info", f"Bağlanılıyor: root@{t['ip'] or '—'} — {start}")
+                _device_event(conn, job["id"], t["device_id"], "info", f"Bağlanılıyor: {t['ip'] or '—'} — {start}")
             n = whoami.dynamic_concurrency()
             with ThreadPoolExecutor(max_workers=max(1, min(n, len(targets)))) as pool:
                 futures = {pool.submit(work, t): t for t in targets}
@@ -619,7 +632,7 @@ def _run_job(job) -> None:
                         else:
                             # Kapatılan/kilitlenen oturum etkin olan olmayabilir (arka planda başka
                             # oturumlar kalabilir): tahmin etmek yerine gerçek durumu yeniden yokla.
-                            st = session_probe.probe(t, user, password)
+                            st = session_probe.probe(t, user, password, family=families[t["device_id"]], disabled=disabled)
                             if st["ok"]:
                                 session_probe.store(conn, t["device_id"], st["user"], st["locked"])
                                 session_probe.store_display(conn, t["device_id"], st["display"])

@@ -195,6 +195,22 @@ def ext_screen_script(family: str, disabled: frozenset[str] | set[str] = frozens
     return None
 
 
+def ext_session_script(name: str, family: str, disabled: frozenset[str] | set[str] = frozenset()) -> str | None:
+    """Linux dışı ailenin oturum/hesap betiği: kapalı olmayan bir eklentinin ext/<ad>/session/<name>.<uzantı> dosyası; uzantı
+    ailenin hazır işlem betiğinden (run.ps1 → whoami.ps1). Yoksa None (işlev o ailede yok). Adlar: whoami (açık oturumlar),
+    probe (Oturum sütunu yoklaması), accounts (hesap listesi), logout, lock — sözleşme executor/session_family.py'de.
+    Kullanıcı isteği 2026-12-10: oturum sorgusu ve Kullanıcı/oturum işlevleri Windows'ta da (betikleri Windows eklentisinde)."""
+    import glob
+    script = script_name(family)
+    if not script or "." not in script:
+        return None
+    ext_dir = os.environ.get("EXT_DIR", "/opt/ankamon/ext")
+    for path in sorted(glob.glob(os.path.join(ext_dir, "*", "session", name + os.path.splitext(script)[1]))):
+        if os.path.basename(os.path.dirname(os.path.dirname(path))) not in disabled:
+            return path
+    return None
+
+
 def unsupported_text(what: str, family: str) -> str:
     return (f"Atlandı: «{what}» işlevinin {label(family)} için uygulaması tanımlı değil "
             "(bkz. platforms/catalog.json — işletim sistemi Düzenle ▸ İşletim sistemi ile değiştirilebilir).")

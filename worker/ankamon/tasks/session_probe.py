@@ -37,6 +37,7 @@ import logging
 import os
 import time
 
+from .. import platforms
 from ..executor import session_probe, whoami
 from ..executor.jobs import _device_access
 
@@ -83,7 +84,10 @@ def run(conn) -> None:
         return
     # Tek Ansible çalıştırması, eşzamanlılık makinenin anlık yüküne göre (kullanıcı isteği 2026-12-09).
     n = max(1, min(whoami.dynamic_concurrency(), len(devices)))
-    results = session_probe.probe_many([dict(b) for b in devices], user, password, forks=n).items()
+    # İşletim sistemine göre betik (Windows: Windows eklentisinin probe.ps1'i — kullanıcı isteği 2026-12-10).
+    families = platforms.families(conn, [b["device_id"] for b in devices])
+    results = session_probe.probe_many([dict(b) for b in devices], user, password, forks=n, families=families,
+                                       disabled=platforms.disabled_extensions(conn)).items()
     for device_id, res in results:
         if res["ok"]:
             session_probe.store(conn, device_id, res["user"], res["locked"])

@@ -177,7 +177,7 @@ def run(device: dict, user: str, password: str, *, body: str, env: dict | None, 
     """Betiği çalıştırır; olayları `events`'e yazar. Döner: {"status", "rc", "output"} (job_targets için).
     shell: hedefin kabuğu — "bash" (Linux/macOS) ya da "powershell" (Windows; bkz. remote_command)."""
     target = f"{user}@{device['ip']}"
-    events.add("info", f"Bağlanılıyor: {target} …" + (" (PowerShell)" if shell == "powershell" else ""))
+    events.add("info", f"Bağlanılıyor: {device['ip']} …" + (" (PowerShell)" if shell == "powershell" else ""))
     started = time.monotonic()
     try:
         remote = remote_command(body, env, shell)
@@ -253,6 +253,71 @@ def run(device: dict, user: str, password: str, *, body: str, env: dict | None, 
     events.add("ok" if status == "ok" else "fail", text)
     events.flush()
 
+    output = "\n".join(kept)
+    if status != "ok":
+        output = (output + "\n" + text).strip()
+    return {"status": status, "rc": rc, "output": output[-8000:]}
+
+
+def run_gate(device: dict, user: str, password: str, *, body: str, env: dict | None, timeout: int,
+             events: Events, secrets: list | tuple = (), family: str = "linux") -> dict:
+    """run() gibi (aynı dönüş ve olaylar), Ansible kapısından: betik ve değerleri uzak komutun standart girdisinden
+    (executor/session_family.stdin_command — Linux'ta bash, Windows'ta PowerShell). Çıktı iş bitince bir kerede gelir (Ansible
+    canlı akış vermez); parola gibi değerler komut satırına ve süreç listesine düşmez. Kullanıcı isteği 2026-12-10:
+    Kullanıcı/oturum menüsünün işlemleri Linux ve Windows'ta Ansible altyapısıyla."""
+    from ..executor import ansible_gate, session_family
+    powershell = session_family.is_powershell(family)
+    events.add("info", f"Bağlanılıyor: {device['ip']} …" + (" (PowerShell)" if powershell else ""))
+    events.flush()
+    started = time.monotonic()
+    if powershell:
+        # Hazır işlem sarmalayıcısıyla aynı kurallar: hata akışı sürer, betik exit etmediyse son komutun sonucu.
+        body = ("$ErrorActionPreference = 'Continue'\n" + body
+                + "\nif ($LASTEXITCODE) { exit $LASTEXITCODE } elseif ($?) { exit 0 } else { exit 1 }\n")
+    command, stdin = session_family.stdin_command(family, body, env)
+    res = ansible_gate.run_one(device, user, password, command=command, stdin=stdin, timeout=timeout,
+                               connect_timeout=min(timeout, 10), secrets=secrets)
+    elapsed = time.monotonic() - started
+    rc = res.get("rc")
+    if res["status"] == "timeout":
+        text = f"Zaman aşımı: {timeout} sn içinde bitmedi, durduruldu."
+        events.add("fail", text)
+        events.flush()
+        return {"status": "failed", "rc": None, "output": text}
+    if rc == 5 or rc == 255 or res["status"] == "unreachable":
+        text = ("Bağlanılamadı: parola reddedildi (Sistem ▸ Ayarlar ▸ Cihaz erişimi)." if rc == 5
+                else "Bağlanılamadı: " + ((res.get("stderr") or res.get("output") or "").strip().splitlines() or [f"çıkış kodu {rc}"])[-1])
+        events.add("fail", text)
+        events.flush()
+        return {"status": "unreachable", "rc": None, "output": text}
+    events.add("info", f"Bağlandı — komut çalıştı ({elapsed:.1f} sn)")
+    kept: list[str] = []
+    for kind, stream_text in (("out", res.get("stdout") or ""), ("err", res.get("stderr") or "")):
+        for line in stream_text.splitlines():
+            if powershell:
+                line = _ANSI_RE.sub("", line)
+                if kind == "err":
+                    decoded = clixml_lines(line)
+                    if decoded is not None:
+                        for part in decoded:
+                            if part.strip() and len(kept) < _MAX_LINES:
+                                kept.append(part[:_MAX_LINE])
+                                events.add(kind, part[:_MAX_LINE])
+                        continue
+            if kind == "out" and _DATA_RE.match(line):
+                events.add("data", line[:_MAX_DATA_LINE])
+                continue
+            if len(kept) < _MAX_LINES:
+                kept.append(line[:_MAX_LINE])
+                events.add(kind, line[:_MAX_LINE])
+    if rc == 0:
+        status, text = "ok", f"Bitti — çıkış kodu 0 ({elapsed:.1f} sn)"
+        if not kept:
+            events.add("info", "(Komut hiçbir çıktı üretmedi)")
+    else:
+        status, text = "failed", f"Bitti — çıkış kodu {rc} ({elapsed:.1f} sn)"
+    events.add("ok" if status == "ok" else "fail", text)
+    events.flush()
     output = "\n".join(kept)
     if status != "ok":
         output = (output + "\n" + text).strip()

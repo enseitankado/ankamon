@@ -47,7 +47,7 @@ import os
 import socket
 import subprocess
 
-from . import ansible_gate
+from . import ansible_gate, session_family
 
 _WHO_CMD = (
     "LC_ALL=C ps -eo uid=,etimes=,user:64= | awk '$1 > 1000 && $1 < 60000 "
@@ -59,7 +59,7 @@ _WHO_CMD = (
 # Kapalı cihaz teyidi (kullanıcı isteği 2026-11-26): kutucuk "Oturum sorgulanıyor…" yazıp SSH zaman aşımını (8 sn,
 # kuyrukla 7–17 sn ölçüldü) bekliyordu. Önce kısa canlılık yoklaması yapılır; ağda hiç yanıt yoksa SSH denenmez.
 # Ön yüz (page.Devices __startWhoamiQuery) bu metnin başıyla ("Cihaz kapalı") tanır — değiştirirken orayı da güncelle.
-WHOAMI_OFFLINE_TEXT = "Cihaz kapalı: ağda yanıt yok (SSH portu, ping ve ARP yanıtsız)."
+WHOAMI_OFFLINE_TEXT = "Cihaz kapalı: ağda yanıt yok (yönetim servisi, ping ve ARP yanıtsız)."
 _LIVENESS_TCP_TIMEOUT = 1.5
 
 
@@ -121,13 +121,23 @@ def mark_device_offline(conn, device_id: int) -> None:
         conn.execute("UPDATE netscan_state SET version = version + 1 WHERE id = 1")   # = netscan.store.bump
 
 
-def query(device: dict, user: str, password: str, timeout: int = 8) -> dict:
+def query(device: dict, user: str, password: str, timeout: int = 8, family: str | None = None,
+          disabled=frozenset()) -> dict:
     """Döner: {"status": ok|unreachable|failed, "rc": int|None, "output": "ali, veli" (oturum açma
-    sırasıyla; boşsa açık oturum yok)}; ağda yanıt yoksa ayrıca "offline": True (WHOAMI_OFFLINE_TEXT)."""
+    sırasıyla; boşsa açık oturum yok)}; ağda yanıt yoksa ayrıca "offline": True (WHOAMI_OFFLINE_TEXT).
+    family: hedefin işletim sistemi ailesi — Linux dışında eklentinin "whoami" betiği (executor/session_family; Windows:
+    explorer.exe sahipleri — kullanıcı isteği 2026-12-10, Ekranlar kutucuğunda «Sorgulanamadı» yazıyordu)."""
     if not device.get("ip"):
         return {"status": "unreachable", "rc": None, "output": "Cihazın IP adresi yok."}
     if _device_network_silent(device["ip"]):
         return {"status": "unreachable", "rc": None, "output": WHOAMI_OFFLINE_TEXT, "offline": True}
+    if family and family != "linux" and session_family.script_body("whoami", family, disabled) is not None:
+        res = session_family.run(device, user, password, family, "whoami", timeout=max(timeout, 20), disabled=disabled)
+        if res["status"] == "ok":
+            res["output"] = " ".join(res["output"].split())   # tek satır (betik yeni satır eklemiş olabilir)
+        elif res["rc"] not in (None, 5, 255):
+            res["status"] = "unreachable"
+        return res
     # Ansible ile, SSH güveni süzgecinden (executor/ansible_gate; kullanıcı isteği 2026-12-09).
     res = ansible_gate.run_one(device, user, password, command=_WHO_CMD, timeout=timeout, connect_timeout=min(timeout, 8))
     if res["status"] == "timeout":

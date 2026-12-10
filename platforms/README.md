@@ -52,6 +52,13 @@ Yeni bir aile için bir işlevi uygulamak:
 - **Serbest komut**: Komut çalıştır penceresinde seçili cihazlarda bulunan HER aile için ayrı komut kutusu açılır
   (Linux/macOS: bash, Windows: PowerShell); her cihaza kendi ailesinin komutu gider.
 - **Özel görev türü** (screen_lock, whoami…): worker'daki uygulamayı aileye göre dallandır ve `impl`'e aileyi ekle.
+- **Oturum ve hesap işlevleri** (kullanıcı isteği 2026-12-10): Oturumları sorgula (`whoami`), Oturum sütunu yoklaması,
+  hesap listesi (`accounts`), Oturumu kapat / kilitle — Linux dışı ailenin betiği eklentide `ext/<ad>/session/<ad>.<uzantı>`
+  (`whoami`, `probe`, `accounts`, `logout`, `lock`; worker `platforms.ext_session_script`, çıktı sözleşmesi
+  `worker/ankamon/executor/session_family.py`). Hepsi Ansible kapısından, betik uzak komutun standart girdisinden gider.
+  Kullanıcı/oturum'un hazır işlemleri (Parola ayarla, Kullanıcı ekle/sil, Hesabı kilitle, Kilitli hesaplar) de Ansible
+  kapısından çalışır (runner `_GATE_ACTIONS`, `stream.run_gate`). Oturum aç (`session_login`) yalnız Linux: Windows'ta
+  oturum hesabın parolası olmadan uzaktan açılamaz.
 
 ## 3. Uygulama noktaları
 

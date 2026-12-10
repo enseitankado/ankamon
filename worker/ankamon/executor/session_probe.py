@@ -39,7 +39,7 @@ from __future__ import annotations
 import json
 
 from .. import ext
-from . import ansible_gate, inputlock, netif, screenlock, soundstate
+from . import ansible_gate, inputlock, netif, screenlock, session_family, soundstate
 
 # Son satır: etkin VT'deki X'in monitör güç durumu ("M On|Off|Standby|Suspend" — bkz. 025_device_display_state.sql;
 # X seçimi screen/remote.py ile aynı).
@@ -111,21 +111,40 @@ def parse(output: str) -> tuple[str | None, bool]:
     return users[0]["Name"], True   # oturum açık ama seat0'da greeter aktif: dm-tool lock
 
 
-def probe(device: dict, user: str, password: str, timeout: int = 8) -> dict:
+def probe(device: dict, user: str, password: str, timeout: int = 8, family: str | None = None,
+          disabled=frozenset()) -> dict:
     """Döner: {"ok": bool, "user": str|None, "locked": bool, "display": str, "netifs": dict|None,
     "shutdown": dict|None, "screen_locked": bool, "error": str}. device: {"device_id" ya da "id", "ip"}."""
     device_id = device.get("device_id", device.get("id")) or 0
     return probe_many([{"device_id": device_id, "ip": device.get("ip")}], user, password, timeout=timeout,
-                      forks=1)[device_id]
+                      forks=1, families={device_id: family} if family else None, disabled=disabled)[device_id]
 
 
-def probe_many(devices: list[dict], user: str, password: str, timeout: int = 8, forks: int = 20) -> dict:
+def probe_many(devices: list[dict], user: str, password: str, timeout: int = 8, forks: int = 20,
+               families: dict | None = None, disabled=frozenset()) -> dict:
     """Birçok cihazı tek Ansible çalıştırmasıyla yoklar (SSH güveni süzgecinden; executor/ansible_gate, kullanıcı isteği
-    2026-12-09). devices: [{"device_id", "ip"}]. Döner: device_id → probe() sonucu."""
-    hosts = [{"id": d["device_id"], "ip": d.get("ip")} for d in devices]
-    res = ansible_gate.run(hosts, user, password, command=_script(), timeout=timeout, connect_timeout=min(timeout, 6),
-                           forks=forks)
-    return {h["id"]: _result(res[h["id"]]) for h in hosts}
+    2026-12-09). devices: [{"device_id", "ip"}]. Döner: device_id → probe() sonucu.
+    families: device_id → işletim sistemi ailesi. Betiği eklentide olan aile (Windows: ext/windows/session/probe.ps1 —
+    kullanıcı isteği 2026-12-10) kendi betiğiyle, ayrı bir Ansible çalıştırmasında yoklanır; çıktısı aynı biçimdedir
+    (loginctl satırları, bkz. parse). Öteki aileler bugüne dek olduğu gibi Linux betiğiyle."""
+    families = families or {}
+    groups: dict[str | None, list] = {}
+    for d in devices:
+        family = families.get(d["device_id"])
+        key = family if family and family != "linux" and session_family.script_body("probe", family, disabled) else None
+        groups.setdefault(key, []).append({"id": d["device_id"], "ip": d.get("ip")})
+    out: dict = {}
+    for family, hosts in groups.items():
+        if family is None:
+            res = ansible_gate.run(hosts, user, password, command=_script(), timeout=timeout,
+                                   connect_timeout=min(timeout, 6), forks=forks)
+        else:
+            command, stdin = session_family.stdin_command(family, session_family.script_body("probe", family, disabled))
+            # PowerShell'in açılışı (~1-2 sn) ve CIM sorguları Linux'tan yavaş: süre en az 20 sn.
+            res = ansible_gate.run(hosts, user, password, command=command, stdin=stdin, timeout=max(timeout, 20),
+                                   connect_timeout=min(timeout, 6), forks=forks)
+        out.update({h["id"]: _result(res[h["id"]]) for h in hosts})
+    return out
 
 
 def _result(res: dict) -> dict:

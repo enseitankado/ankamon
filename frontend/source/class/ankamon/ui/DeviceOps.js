@@ -1567,7 +1567,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         devices.forEach(b => delete this.__accountsCache[b.id]);
         this.__job({
           type: "action", action: "user-delete", device_ids: devices.map(b => b.id),
-          values: { KULLANICILAR: names.join(" "), DOSYALAR: files ? "tum" : "koru" }
+          values: { KULLANICILAR: names.join(", "), DOSYALAR: files ? "tum" : "koru" }
         }, `Kullanıcı sil — ${names.join(", ")}`);
       });
     },
@@ -1800,7 +1800,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         win.close();
         const job = (accounts, password, caption) => this.__job({
           type: "action", action: "user-password", device_ids: devices.map(b => b.id),
-          values: { KULLANICILAR: accounts.join(" "), PAROLA: password }
+          values: { KULLANICILAR: accounts.join(", "), PAROLA: password }
         }, caption);
         if (names.length) {
           job(names, users.value(), `Parola ayarla — ${names.length > 3 ? names.length + " kullanıcı" : names.join(", ")}`);

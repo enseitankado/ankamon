@@ -457,14 +457,17 @@ final class JobsApi
         return ['devices.login', "Oturum aç: $username", ['username' => $username], true];
     }
 
-    /** logout/lock: kullanıcı adı boş (= cihazdaki etkin oturum) ya da loginJob ile AYNI kurala uyan bir ad. */
+    /** logout/lock: kullanıcı adı boş (= cihazdaki etkin oturum) ya da loginJob ile AYNI kurala uyan bir ad; Windows hesap adı da
+     *  (boşluk ve Türkçe harf olabilir — kullanıcı isteği 2026-12-10). Ad cihaza betiğe gömülmeden gider: worker hedefin
+     *  ailesine göre ayrıca doğrular (Linux accounts.USERNAME_RE, Windows session_family.WINDOWS_NAME_RE). */
     private function sessionJob(Request $request, string $title): array
     {
         $username = (string) $request->input('username', '');
         if ($username === '') {
             return ['devices.login', $title, [], true];
         }
-        if (!preg_match('/^[a-z_][a-z0-9_.-]{0,31}$/', $username)) {
+        if (!preg_match('/^[a-z_][a-z0-9_.-]{0,31}$/', $username)
+            && (!preg_match('~^[^\x00-\x1f"/\\\[\]:;|=,+*?<>@]{1,64}$~u', $username) || trim($username) !== $username)) {
             throw ApiError::badRequest('Geçersiz kullanıcı adı.');
         }
         return ['devices.login', "$title: $username", ['username' => $username], true];

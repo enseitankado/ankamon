@@ -53,7 +53,7 @@ import json
 import re
 
 from .. import ext
-from . import ansible_gate
+from . import ansible_gate, session_family
 
 CACHE_SECONDS = 24 * 3600
 
@@ -265,12 +265,17 @@ def gate_result(res: dict, timeout: int) -> dict:
     return {"status": "ok" if rc == 0 else "failed", "rc": rc, "output": res["stdout"].strip()}
 
 
-def list_accounts(device: dict, user: str, password: str) -> dict:
+def list_accounts(device: dict, user: str, password: str, family: str | None = None, disabled=frozenset()) -> dict:
     """Döner: {"status", "rc", "output", "extra_facts"} — başarılıysa output [{name, full_name, locked?, pin?, pw_change?,
     admin?}] JSON'u (ada göre sıralı); extra_facts: eklenti parçalarının özetleri {facts anahtarı: özet | None} (parça
-    satırını yazmadıysa — ör. dağıtım uymuyor — None)."""
-    probes = ext.account_probes()
-    res = _ssh(device, user, password, _list_script(), timeout=15)
+    satırını yazmadıysa — ör. dağıtım uymuyor — None). family: Linux dışında eklentinin "accounts" betiği aynı satır
+    biçimiyle (executor/session_family — Windows: Get-LocalUser; kullanıcı isteği 2026-12-10); eklenti parçaları Linux içindir."""
+    windows = bool(family and family != "linux")
+    probes = [] if windows else ext.account_probes()
+    if windows:
+        res = session_family.run(device, user, password, family, "accounts", timeout=30, disabled=disabled)
+    else:
+        res = _ssh(device, user, password, _list_script(), timeout=15)
     if res["status"] != "ok":
         return res
     accounts = []
@@ -285,13 +290,13 @@ def list_accounts(device: dict, user: str, password: str) -> dict:
             continue
         name, _, rest = line.partition("\t")
         full, _, locked = rest.partition("\t")
-        if USERNAME_RE.match(name):
+        if session_family.name_valid(family, name) if windows else USERNAME_RE.match(name):
             acc = {"name": name, "full_name": full.strip() or None}
             if locked.strip() == "1":
                 acc["locked"] = True
             accounts.append(acc)
     accounts.sort(key=lambda a: (a["full_name"] or a["name"]).casefold())
-    extra = {p["fact"]: None for p in probes}
+    extra = {p["fact"]: None for p in ext.account_probes()}   # Windows'ta da anahtar yazılır (önbellek tam sayılsın)
     by_name = {a["name"]: a for a in accounts}
     for fact, result in parsed.items():
         if not result:
@@ -332,7 +337,12 @@ def store(conn, device_id: int, accounts: list, ts: int, extra_facts: dict | Non
                  (json.dumps({"accounts": accounts, "accounts_at": ts, **(extra_facts or {})}, ensure_ascii=False), device_id))
 
 
-def login(device: dict, user: str, password: str, username: str) -> dict:
+def login(device: dict, user: str, password: str, username: str, family: str | None = None) -> dict:
+    # Windows'ta parolasız oturum açtırmanın yolu yok (hesabın parolası Ankamon'da değil): katalogda yalnız Linux
+    # (platforms/catalog.json session_login) — buraya gelmez, gelirse açıkça reddedilir.
+    if family and family != "linux":
+        return {"status": "skipped", "rc": None,
+                "output": "Atlandı: bu işletim sisteminde oturum, hesabın parolası olmadan uzaktan açılamaz."}
     if not USERNAME_RE.match(username or ""):
         return {"status": "failed", "rc": None, "output": "Geçersiz kullanıcı adı."}
     return _ssh(device, user, password, _LOGIN_SCRIPT.replace("{user}", username), timeout=75)
@@ -344,14 +354,30 @@ def _target(username: str | None) -> str | None:
     return username if not username or USERNAME_RE.match(username) else None
 
 
-def logout(device: dict, user: str, password: str, username: str | None = None) -> dict:
+def _family_session(device: dict, user: str, password: str, family: str, name: str, username: str | None,
+                    disabled) -> dict:
+    """Linux dışı aile: eklentinin logout/lock betiği; kullanıcı adı ANKAMON_KULLANICI ile (boş = etkin oturum)."""
+    username = username or ""
+    if username and not session_family.name_valid(family, username):
+        return {"status": "failed", "rc": None, "output": "Geçersiz kullanıcı adı."}
+    return session_family.run(device, user, password, family, name, env={"ANKAMON_KULLANICI": username}, timeout=40,
+                              disabled=disabled)
+
+
+def logout(device: dict, user: str, password: str, username: str | None = None, family: str | None = None,
+           disabled=frozenset()) -> dict:
+    if family and family != "linux":
+        return _family_session(device, user, password, family, "logout", username, disabled)
     target = _target(username)
     if target is None:
         return {"status": "failed", "rc": None, "output": "Geçersiz kullanıcı adı."}
     return _ssh(device, user, password, _LOGOUT_SCRIPT.replace("{user}", target), timeout=40)
 
 
-def lock(device: dict, user: str, password: str, username: str | None = None) -> dict:
+def lock(device: dict, user: str, password: str, username: str | None = None, family: str | None = None,
+         disabled=frozenset()) -> dict:
+    if family and family != "linux":
+        return _family_session(device, user, password, family, "lock", username, disabled)
     target = _target(username)
     if target is None:
         return {"status": "failed", "rc": None, "output": "Geçersiz kullanıcı adı."}
