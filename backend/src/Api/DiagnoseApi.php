@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
@@ -44,9 +45,21 @@ use Ankamon\Core\Settings;
  */
 final class DiagnoseApi
 {
-    /** Son taramalar (rapor seçici) + otomatik tarama takvimi. */
-    public function runs(): array
+    /**
+     * Raporlar Sağlık ▸ Denetle sekmesinde görünür: rota bulgu yolunu ('diagnose'), burası sekme yetkisini ister (kullanıcı isteği
+     * 2026-12-10 — sekmesi kaldırılan kullanıcı raporları API'den de alamaz). $user null: iç çağrı (DeviceHealthApi::index).
+     */
+    private static function requireReportsTab(?array $user): void
     {
+        if ($user !== null && !Auth::can($user, 'anomalies.reports')) {
+            throw ApiError::forbidden();
+        }
+    }
+
+    /** Son taramalar (rapor seçici) + otomatik tarama takvimi. */
+    public function runs(?Request $request = null, ?array $user = null): array
+    {
+        self::requireReportsTab($user);
         $runs = Db::all(
             "SELECT j.id, j.status, extract(epoch FROM j.created_at)::bigint AS created_at,
                     extract(epoch FROM j.finished_at)::bigint AS finished_at,
@@ -103,8 +116,9 @@ final class DiagnoseApi
      * kayıtlı olmayan cihazlar ve sürmekte olan denetimler (queued/running) katılmaz. Biçim show() ile aynı;
      * cihaz satırında ek olarak hangi taramadan geldiği (run_id, run_auto, run_by).
      */
-    public function latest(): array
+    public function latest(?Request $request = null, ?array $user = null): array
     {
+        self::requireReportsTab($user);
         $targets = Db::all(
             "SELECT DISTINCT ON (t.device_id) t.device_id, COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip)) AS device,
                     host(b.ip) AS ip, t.status, t.output, extract(epoch FROM t.finished_at)::bigint AS finished_at,
@@ -120,8 +134,9 @@ final class DiagnoseApi
             'targets' => $targets, 'devices' => (int) Db::value('SELECT count(*) FROM devices')]];
     }
 
-    public function show(Request $request): array
+    public function show(Request $request, ?array $user = null): array
     {
+        self::requireReportsTab($user);
         $job = Db::one(
             "SELECT j.id, j.status, j.summary, j.params, extract(epoch FROM j.created_at)::bigint AS created_at,
                     extract(epoch FROM j.finished_at)::bigint AS finished_at, u.username AS created_by
@@ -195,9 +210,13 @@ final class DiagnoseApi
         return (float) (getenv('DIAGNOSE_INTERVAL_DAYS') ?: 7);
     }
 
-    /** Yönetici: {days: 1..60 | null (varsayılan)} — Yardım ▸ Denetim türleri penceresinden (SSH denetimi satırları). */
+    /**
+     * {days: 1..60 | null (varsayılan)} — Yardım ▸ Denetim türleri penceresinden (SSH denetimi satırları); yetki Denetim türleri
+     * «Yönetir» (rota). Bütün tesisin otomatik denetimini değiştirir: varlık erişimi kısıtlı kullanıcıya kapalı.
+     */
     public function setInterval(Request $request, array $user): array
     {
+        AnomaliesApi::requireFacilityWide($user);
         $days = $request->input('days');
         if ($days === null || $days === '') {
             Settings::set('diagnose_interval_days', null);

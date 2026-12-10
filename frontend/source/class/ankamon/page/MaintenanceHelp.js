@@ -53,7 +53,7 @@ qx.Class.define("ankamon.page.MaintenanceHelp", {
 
     async _refresh() {
       let sc = null;
-      if (this._can("diagnose")) {
+      if (this._can("diagnose") && this._can("anomalies.reports")) {
         try {
           sc = (await ankamon.io.Api.get("/diagnose")).schedule;
         } catch (e) {

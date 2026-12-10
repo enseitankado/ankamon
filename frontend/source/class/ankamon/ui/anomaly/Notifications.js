@@ -40,7 +40,8 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     this.__page = page;
     this.setLayout(new qx.ui.layout.VBox(8));
     this.setPadding(8);
-    const canEdit = page._can("anomalies.notify");
+    // Düzenleme Bildirimler'in «Yönetir»i (anomalies.notify.manage — kullanıcı isteği 2026-12-10); anomalies.notify yalnız görür.
+    const canEdit = page._can("anomalies.notify.manage");
 
     const box = new qx.ui.groupbox.GroupBox("ntfy konusu").set({ layout: new qx.ui.layout.VBox(6) });
     // Kullanıcı isteği 2026-12-04: "Öner…" cümlesi açıklamadan kalktı (düğmenin ipucuna taşındı); ntfy uygulamasının
@@ -225,7 +226,7 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
      * @param preset {Map} {name, kinds, interval_minutes?}
      */
     async openNewRule(preset) {
-      if (!this.__page._can("anomalies.notify")) {
+      if (!this.__page._can("anomalies.notify.manage")) {
         return;
       }
       await this.load();

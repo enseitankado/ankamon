@@ -30,17 +30,32 @@ $ozellikBagimliliklari = [
     'devices.login' => 'devices',
     'devices.users' => 'devices',
     'anomalies' => 'devices',
+    // Sağlık sekmeleri (göç 094): Durum, Denetle ve Denetim türleri iki bulgu yolundan (anomalies / diagnose) birini ister —
+    // tek üst yazılamadığından üstsüz; sayfa sekmeyi ancak bulgu yetkisiyle birlikte açar (page.Anomalies).
+    'anomalies.reports.manage' => 'anomalies.reports',
+    'anomalies.history' => 'anomalies',
     'anomalies.notify' => 'anomalies',
+    'anomalies.notify.manage' => 'anomalies.notify',
+    'anomalies.kinds.manage' => 'anomalies.kinds',
     'screen.web' => 'screen',
     'devices.sound' => 'devices',
     'devices.passwords' => 'devices',
     'devices.passwords.root' => 'devices.passwords',
-    'logs.manage' => 'logs',
-    'logs.exclude' => 'logs',
+    // Loglar sekmeleri ve Disk kullanımı (göç 094): dışlama Sistem logları sekmesinin, silme Disk kullanımının «Yönetir»idir.
+    'logs.system' => 'logs',
+    'logs.command' => 'logs',
+    'logs.exclude' => 'logs.system',
+    'logs.manage' => 'diskusage',
     'sessions.manage' => 'logs',
     'sessions.hosts' => 'logs',
     'leagues.exclude' => 'logs',
     'network.manage' => 'network',
+    // Sistem menüsünün ekranları (kullanıcı isteği 2026-12-10): Yönetir → Görür.
+    'system.schedules.manage' => 'system.schedules',
+    'infra.services.manage' => 'infra.services',
+    'backups.manage' => 'backups',
+    'system.extensions.manage' => 'system.extensions',
+    'system.shutdown.manage' => 'system.shutdown',
 ];
 
 // Eklentilerin kendi yetkileri: ext/<ad>/feature_deps.php aynı biçimde dizi döndürür (çekirdek hiçbir eklentiyi adıyla

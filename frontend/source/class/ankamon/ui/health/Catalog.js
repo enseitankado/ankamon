@@ -50,7 +50,7 @@ qx.Class.define("ankamon.ui.health.Catalog", {
       "Ankamon'un cihazlara baktığı bütün denetimler. <b>Log / İzleme</b> yolu (sürekli izleme) cihaza bağlanmaz: cihazın " +
       "gönderdiği loglardan, Ankamon'un cihazdan okuduğu ölçümlerden ya da daha önce toplanmış verilerden kendiliğinden çıkarılır. " +
       "<b>Uzak bağlantı</b> yolu (uzak bağlantı denetimi) cihaza uzaktan yönetim bağlantısıyla girip yalnız okuma yapan komutlarla ölçer (cihazda hiçbir şey değiştirilmez). " +
-      "<b>Satıra çift tıklayın</b>: bütün ayrıntı" + (page._user.is_admin ? " ve ayarlar (sıklık, bulgu düzeyi, anlık taranır; uzak bağlantıda otomatik denetim aralığı; " +
+      "<b>Satıra çift tıklayın</b>: bütün ayrıntı" + (page._can("anomalies.kinds.manage") ? " ve ayarlar (sıklık, bulgu düzeyi, anlık taranır; uzak bağlantıda otomatik denetim aralığı; " +
         "<b>Açık kalan cihaz</b>'da denetlenecek varlıklar)." : ".")
     ).set({ rich: true, wrap: true, allowGrowX: true }));
     this.__columns = [
@@ -66,12 +66,14 @@ qx.Class.define("ankamon.ui.health.Catalog", {
     this.__table = page._createTable(this.__columns, { prefsKey: "health.catalog.columns" });
     this.__filters = page._addColumnFilters(this.__table, this.__columns, () => this.__apply(),
       { rows: () => (this.__rows || []).map(r => r.cells) });
-    this.__table.setToolTipText("Çift tıklayın: bütün ayrıntı" + (page._user.is_admin ? " ve ayarlar" : ""));
+    this.__table.setToolTipText("Çift tıklayın: bütün ayrıntı" + (page._can("anomalies.kinds.manage") ? " ve ayarlar" : ""));
     this.__table.addListener("cellDbltap", e => {
       const id = this.__table.getTableModel().getValue(0, e.getRow());
       const row = (this.__rows || []).find(x => x.cells[0] === id);
       if (row) {
-        ankamon.ui.health.CheckTypeWindow.open(row.meta, !!page._user.is_admin, () => page.refresh());
+        // Ayarlar Denetim türleri «Yönetir»iyle (kullanıcı isteği 2026-12-10; önceden yalnız yönetici); varlık erişimi
+        // gruplarla sınırlı hesapta değil (ayar bütün tesisi etkiler — sunucunun kinds_editable'ı).
+        ankamon.ui.health.CheckTypeWindow.open(row.meta, this.__editable, () => page.refresh());
       }
     });
     this.add(this.__table, { flex: 1 });
@@ -103,9 +105,11 @@ qx.Class.define("ankamon.ui.health.Catalog", {
     __filters: null,
     __rows: null,
     __count: null,
+    __editable: false,
 
     /** @param health {Map} GET /api/device-health yanıtı (kinds, paths, ssh_every, ssh_interval_days, ssh_interval_default) */
     setData(health) {
+      this.__editable = !!health.kinds_editable;
       const P = ankamon.ui.health.Status.PATH;
       const text = ankamon.ui.health.Status.levelText;
       const paths = health.paths || [];

@@ -39,8 +39,9 @@ use Ankamon\Core\Settings;
 
 /**
  * Açık kalan cihaz anomalisinin (after_hours_on) yapılandırması — kullanıcı isteği 2026-12-09: kullanıcının yapılandırması
- * gereken bir türdür; yalnız yönetici (ankamon) düzenler (rota düzeyi 'admin': varlık listesi bütün ağın MAC/IP'sini taşır,
- * kapsam bütün tesisi etkiler).
+ * gereken bir türdür; Denetim türleri «Yönetir» yetkisi (anomalies.kinds.manage, 2026-12-10'a dek yalnız yönetici) ve varlık
+ * erişimi kısıtsız hesap düzenler (varlık listesi bütün ağın MAC/IP'sini taşır, kapsam bütün tesisi etkiler —
+ * AnomaliesApi::requireFacilityWide).
  *
  * Saklama: settings.after_hours_watch = {enabled, excluded_macs: ["aa:bb:…"], updated_by}. Kapsam bir DIŞLAMA listesidir:
  * yapılandırma bütün varlıklar (Ağ ▸ Varlıklar, sunucunun kendisi hariç) seçili başlar, kullanıcı istemediklerini çıkarır;
@@ -104,8 +105,9 @@ final class AfterHoursWatchApi
     }
 
     /** Yapılandırma penceresi: kayıtlı ayar, mesai saatleri, bütün varlıklar (kapsamda mı, şu an açık kalmış mı), bildirim durumu. */
-    public function show(): array
+    public function show(Request $request, array $user): array
     {
+        AnomaliesApi::requireFacilityWide($user);
         $cfg = self::config();
         $hours = FacilityWorkHours::get();
         $excluded = array_flip($cfg['excluded_macs']);
@@ -156,6 +158,7 @@ final class AfterHoursWatchApi
     /** Gövde {enabled, excluded_macs: [MAC]}: dışlama listesi bütünüyle yazılır. */
     public function update(Request $request, array $user): array
     {
+        AnomaliesApi::requireFacilityWide($user);
         $macs = $request->input('excluded_macs', []);
         if (!is_array($macs)) {
             throw ApiError::badRequest('Dışlanan varlık listesi geçersiz.');

@@ -26,8 +26,11 @@
  */
 
 /**
- * Sistem (yalnız yönetici): Ankamon konteynerinin kendisini izleme ve bakım — genel durum, zamanlanmış görevler,
+ * Sistem: Ankamon konteynerinin kendisini izleme ve bakım — genel durum, zamanlanmış görevler,
  * eklentiler. Her sekme ayrı bir ui.system.* sınıfıdır; backend: ServicesApi, SystemInfoApi (/api/system/*).
+ * Sekme başına yetki (kullanıcı isteği 2026-12-10; önceden yalnız yönetici): Genel "system.overview", Zamanlanmış görevler
+ * "system.schedules", Eklentiler "system.extensions", Kapat "system.shutdown" (Yönetir: aynı ad + ".manage"); yalnız
+ * yetkili sekmeler kurulur (bkz. ui.Shell PAGES system).
  * Servisler, Veritabanı ve Yapılandırma 2026-12-03'ten beri Sistem ▸ Altyapı'nın sekmeleri (bkz. page.Infrastructure).
  */
 qx.Class.define("ankamon.page.System", {
@@ -38,16 +41,24 @@ qx.Class.define("ankamon.page.System", {
     // "Yenile" düğmesi yok (kullanıcı isteği): sayfa her açıldığında (ya da ağaçta yeniden tıklanınca)
     // görünen sekme yüklenir — bkz. page.Base.activate, ui.Shell.__addRetap; sekme geçişinde de (ui.system.Tab).
     this.__tabs = new qx.ui.tabview.TabView();
-    [ankamon.ui.system.Overview, ankamon.ui.system.Schedules]
-      .forEach(Tab => this.__tabs.add(new Tab(this)));
+    if (this._can("system.overview")) {
+      this.__tabs.add(new ankamon.ui.system.Overview(this));
+    }
+    if (this._can("system.schedules")) {
+      this.__tabs.add(new ankamon.ui.system.Schedules(this));
+    }
     // Eklentiler (ext/<ad>; Ayarlar'dan taşındı — kullanıcı isteği 2026-11-23): yüklü eklentiler, etkinleştirme ve ayar
     // şemalarının formu (ui.ExtensionsSettings görününce kendini yükler, kendi "Kaydet"i vardır).
-    const ext = new qx.ui.tabview.Page("Eklentiler").set({ layout: new qx.ui.layout.VBox(), padding: 8 });
-    ext.add(new ankamon.ui.ExtensionsSettings(user), { flex: 1 });
-    ext.load = () => null; // _refresh seçili sekmenin load'unu çağırır
-    this.__tabs.add(ext);
+    if (this._can("system.extensions")) {
+      const ext = new qx.ui.tabview.Page("Eklentiler").set({ layout: new qx.ui.layout.VBox(), padding: 8 });
+      ext.add(new ankamon.ui.ExtensionsSettings(user), { flex: 1 });
+      ext.load = () => null; // _refresh seçili sekmenin load'unu çağırır
+      this.__tabs.add(ext);
+    }
     // Kapat (kullanıcı isteği 2026-12-09): Ankamon'u bakım için kontrollü kapatma — en sonda.
-    this.__tabs.add(new ankamon.ui.system.Shutdown(this));
+    if (this._can("system.shutdown")) {
+      this.__tabs.add(new ankamon.ui.system.Shutdown(this));
+    }
     this._rememberTab(this.__tabs, "system"); // son seçili sekme (bkz. Base._rememberTab)
     this.add(this.__tabs, { flex: 1 });
   },

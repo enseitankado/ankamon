@@ -57,6 +57,8 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
     this.__page = page;
     this.__reports = reports || null;
     this.__sshAllowed = page._can("diagnose");
+    // Tarama başlatmak Denetle'nin «Yönetir»i (kullanıcı isteği 2026-12-10); yalnız Görür'de sonuçlar görünür, Tara kapalı.
+    this.__canScan = page._can("anomalies.reports.manage");
     this.__sshPref = (page._user.ui_prefs || {})["anomalies.scan.ssh"] === true;
     this.setLayout(new qx.ui.layout.Grow());
     this.setPadding(8);
@@ -492,6 +494,7 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
     },
 
     __sshAllowed: false,
+    __canScan: false,
     __sshPref: false,
     __sshCheck: null,
     __sshRow: null,
@@ -506,9 +509,10 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
       // Bu Tara'nın Tam SSH denetimi sürerken de (yoklama bitmiş olsa bile) düğme "Taranıyor…" kalır.
       const running = (this.__job && ["queued", "running"].includes(this.__job.status)) || this.__stepRunning;
       this.__scanButton.set({
-        enabled: !running && devices.length > 0 && kinds > 0,
+        enabled: this.__canScan && !running && devices.length > 0 && kinds > 0,
         // "7 cihazda 9 denetim yap" (kullanıcı isteği 2026-11-24) — seçim değiştikçe güncellenir.
-        label: running ? "Taranıyor…" : `${devices.length} cihazda ${kinds} denetim yap`
+        label: running ? "Taranıyor…" : `${devices.length} cihazda ${kinds} denetim yap`,
+        toolTipText: this.__canScan ? null : "Denetim başlatma yetkiniz yok (Sağlık ▸ Denetle: yalnız Görür). Sonuçları aşağıda görebilirsiniz."
       });
     },
 

@@ -32,16 +32,20 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\Actions;
 use Ankamon\Core\ApiError;
+use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Audit;
+use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\JobTypes;
 use Ankamon\Core\Request;
 
 /**
- * Kullanıcı tanımlı zamanlanmış görevler (Sistem ▸ Zamanlanmış görevler ▸ Görevler / Sonuçlar — yalnız yönetici;
- * kullanıcı isteği 2026-11-13). Görev tanımı kaydedilirken JobsApi::spec ile elle başlatılan görevin AYNI kurallarıyla
- * doğrulanır; zamanı gelince worker (tasks/user_schedules.py) görevi kuyruğa yazar — sonucu olağan yerlerine yansır
- * (SSH denetimi Sağlık ▸ Denetle/Durum, anomali taraması Sağlık). Sonuçlar listesi zamanlanmış görevlerin
+ * Kullanıcı tanımlı zamanlanmış görevler (Sistem ▸ Zamanlanmış görevler ▸ Görevler / Sonuçlar — kullanıcı isteği 2026-11-13;
+ * 2026-12-10'dan beri yönetici dışında da: görme 'system.schedules', değiştirme 'system.schedules.manage'. Yönetici olmayan
+ * yalnız kendisinin başlatabildiği türdeki satırı değiştirir — satır başına kural tek yerde: rowVisibleTo / rowEditableBy).
+ * Görev tanımı kaydedilirken JobsApi::spec ile elle başlatılan görevin AYNI kurallarıyla doğrulanır; zamanı gelince worker
+ * (tasks/user_schedules.py) görevi kuyruğa yazar — sonucu olağan yerlerine yansır (SSH denetimi Sağlık ▸ Denetle/Durum,
+ * anomali taraması Sağlık). Sonuçlar listesi zamanlanmış görevlerin
  * çalıştırmalarını ve Ankamon'un kendi otomatik görevlerini (ör. haftalık otomatik SSH denetimi) birlikte gösterir.
  */
 final class SchedulesApi
@@ -90,7 +94,10 @@ final class SchedulesApi
              LEFT JOIN users u ON u.id = s.created_by
              ORDER BY s.name, s.id"
         );
+        $schedules = array_values(array_filter($schedules, static fn(array $row) => self::rowVisibleTo($row, $user)));
         foreach ($schedules as &$s) {
+            // Arayüz değiştirme düğmelerini satır başına açar/kapatır (sunucu yine requireEditable ile denetler).
+            $s['editable'] = self::rowEditableBy($s, $user);
             $s['job_request'] = json_decode((string) $s['job_request'], true) ?: new \stdClass();
             $s['device_ids'] = self::intArray($s['device_ids']);
             $s['weekdays'] = self::intArray($s['weekdays']);
@@ -99,8 +106,69 @@ final class SchedulesApi
         unset($s);
         // ext_types: eklentilerin zamanlanabilen görev türleri (Core\JobTypes) — formlarını eklentinin hazır komut kaynağı verir
         // (ScheduleEditor: Hazır işlem ▸ eklenti komutu); liste yalnız adlarını göstermek için okur.
-        return ['schedules' => $schedules, 'runs' => self::runs(), 'types' => self::TYPES, 'server_types' => self::serverTypes(),
+        return ['schedules' => $schedules, 'runs' => self::runs(AssetGroupScope::restricted($user)), 'types' => self::TYPES,
+            'server_types' => self::serverTypes(), 'can_manage' => Auth::can($user, 'system.schedules.manage'),
             'ext_types' => JobTypes::schedulable() ?: new \stdClass(), 'ext_hints' => JobTypes::hints() ?: new \stdClass()];
+    }
+
+    /**
+     * Satır görünürlüğü: liste (index) ve değiştiren uçlar (requireEditable) bu tek yerden geçer — satır başına ek bir kural
+     * (ör. yalnız sahibe açık satırlar) buraya yazılır. Varlık erişimi kısıtlı kullanıcıya veritabanı (RLS, device_ids) zaten
+     * yalnız kapsamındaki cihazları hedefleyen satırları verir. $row: index()'in satır biçimi (created_by = kullanıcı adı).
+     * @param array<string,mixed> $row
+     * @param array<string,mixed> $user
+     */
+    private static function rowVisibleTo(array $row, array $user): bool
+    {
+        return true;
+    }
+
+    /**
+     * Satırı bu kullanıcı değiştirebilir mi (düzenle, aç/kapat, şimdi çalıştır, sil): yönetici her satırı; «Yönetir» yetkili
+     * öteki kullanıcı yalnız görevi kendisi de başlatabiliyorsa (saklı görev tanımı JobsApi::spec'ten onun yetkisiyle geçer —
+     * sunucu görevleri ve yetkisi olmadığı türler kapalı) ve varlık erişimi kısıtlıysa yalnız seçili cihazlı satırı (worker
+     * bütün çevrimiçi cihazlarda kapsamı bilmeden çalışır).
+     * @param array<string,mixed> $row
+     * @param array<string,mixed> $user
+     */
+    private static function rowEditableBy(array $row, array $user): bool
+    {
+        if (!self::rowVisibleTo($row, $user) || !Auth::can($user, 'system.schedules.manage')) {
+            return false;
+        }
+        if (!empty($user['is_admin'])) {
+            return true;
+        }
+        if (($row['target_mode'] ?? '') !== 'devices' && AssetGroupScope::restricted($user)) {
+            return false;
+        }
+        $job = is_array($row['job_request']) ? $row['job_request'] : (json_decode((string) $row['job_request'], true) ?: []);
+        try {
+            (new JobsApi())->spec(Request::fromBody($job), $user);
+        } catch (ApiError) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Değiştiren uçların ortak girişi: satır yoksa ya da görünmüyorsa 404, değiştirilemiyorsa 403.
+     * @return array<string,mixed> satır (rowVisibleTo/rowEditableBy biçiminde)
+     */
+    private static function requireEditable(int $id, array $user): array
+    {
+        $row = Db::one(
+            "SELECT s.id, s.name, s.job_type, s.job_request, s.target_mode, s.repeat, u.username AS created_by
+             FROM user_schedules s LEFT JOIN users u ON u.id = s.created_by WHERE s.id = ?",
+            [$id]
+        );
+        if ($row === null || !self::rowVisibleTo($row, $user)) {
+            throw ApiError::notFound();
+        }
+        if (!self::rowEditableBy($row, $user)) {
+            throw ApiError::forbidden('Bu zamanlanmış görevi değiştirme yetkiniz yok (görev türünü başlatma yetkisi de gerekir).');
+        }
+        return $row;
     }
 
     /** @return list<string> sunucuda çalışan bütün türler: çekirdeğinkiler + eklentilerin sunucu görevleri (Core\JobTypes). */
@@ -111,9 +179,12 @@ final class SchedulesApi
 
     /**
      * Sonuçlar: zamanlanmış görev çalıştırmaları + Ankamon'un kendi otomatik görevleri (created_by boş), son 30 gün.
+     * $restricted: varlık erişimi kısıtlı kullanıcıya yalnız kapsamındaki bir cihazda çalışmış görevler (job_targets RLS'li;
+     * jobs ve user_schedule_runs cihaz sütunsuz olduğundan süzgeç burada — cihazsız sunucu görevleri de dışarıda kalır).
      */
-    private static function runs(): array
+    private static function runs(bool $restricted = false): array
     {
+        $scope = $restricted ? 'AND EXISTS (SELECT 1 FROM job_targets t WHERE t.job_id = j.id)' : '';
         $counts = "(SELECT count(*) FROM job_targets t WHERE t.job_id = j.id) AS targets,
                    (SELECT count(*) FROM job_targets t WHERE t.job_id = j.id AND t.status = 'ok') AS ok,
                    (SELECT count(*) FROM job_targets t WHERE t.job_id = j.id AND t.status = 'failed') AS failed,
@@ -126,12 +197,12 @@ final class SchedulesApi
                       j.id AS job_id, j.type, j.title, j.status, j.summary,
                       extract(epoch FROM j.finished_at)::bigint AS finished_at, $counts
                FROM user_schedule_runs r LEFT JOIN jobs j ON j.id = r.job_id
-               WHERE r.fired_at > now() - interval '30 days'
+               WHERE r.fired_at > now() - interval '30 days' $scope
                UNION ALL
                SELECT 'auto', NULL, j.title, false, NULL, extract(epoch FROM j.created_at)::bigint,
                       j.id, j.type, j.title, j.status, j.summary, extract(epoch FROM j.finished_at)::bigint, $counts
                FROM jobs j
-               WHERE j.created_by IS NULL AND j.created_at > now() - interval '30 days'
+               WHERE j.created_by IS NULL AND j.created_at > now() - interval '30 days' $scope
                  AND NOT EXISTS (SELECT 1 FROM user_schedule_runs r WHERE r.job_id = j.id)
              ) x ORDER BY fired_at DESC LIMIT 600"
         );
@@ -141,6 +212,10 @@ final class SchedulesApi
     public function save(Request $request, array $user): array
     {
         $id = (int) $request->input('id', 0);
+        if ($id) {
+            // Düzenlenen satırın ESKİ tanımı da kullanıcının değiştirebileceği bir görev olmalı (yeni tanım aşağıda spec'ten geçer).
+            self::requireEditable($id, $user);
+        }
         $name = trim((string) $request->input('name', ''));
         if ($name === '' || mb_strlen($name) > 120) {
             throw ApiError::badRequest('Görev adı boş olamaz (en çok 120 karakter).');
@@ -174,6 +249,10 @@ final class SchedulesApi
         $mode = $server ? 'none' : (string) $request->input('target_mode', 'devices');
         if (!in_array($mode, self::TARGETS, true) || ($mode === 'none' && !$server)) {
             throw ApiError::badRequest('Geçersiz hedef.');
+        }
+        if ($mode === 'all_online' && AssetGroupScope::restricted($user)) {
+            // Worker kapsamı bilmez: «bütün çevrimiçi cihazlar» kısıtlı kullanıcının göremediği cihazlarda da çalışırdı.
+            throw ApiError::forbidden('Varlık erişimi gruplarla sınırlı hesap «bütün çevrimiçi cihazlar» hedefini seçemez; cihazları seçin.');
         }
         $deviceIds = array_values(array_unique(array_filter(array_map('intval', (array) $request->input('device_ids', [])))));
         if ($mode === 'devices') {
@@ -287,6 +366,7 @@ final class SchedulesApi
     /** PUT /api/schedules/{id}/enabled {enabled} */
     public function setEnabled(Request $request, array $user): array
     {
+        self::requireEditable((int) $request->arg('id'), $user);
         $enabled = (bool) $request->input('enabled', true);
         $row = Db::one(
             "UPDATE user_schedules SET enabled = ?, next_run_at = NULL, updated_at = now() WHERE id = ?
@@ -300,6 +380,7 @@ final class SchedulesApi
     /** POST /api/schedules/{id}/run — zamanlamaya dokunmadan bir kez çalıştırır (worker ≤10 sn içinde başlatır). */
     public function runNow(Request $request, array $user): array
     {
+        self::requireEditable((int) $request->arg('id'), $user);
         $name = Db::value('UPDATE user_schedules SET run_requested = true WHERE id = ? RETURNING name', [$request->arg('id')])
             ?? throw ApiError::notFound();
         Audit::log($user, $request, 'schedule.run', (string) $name);
@@ -309,6 +390,7 @@ final class SchedulesApi
     /** DELETE /api/schedules/{id} — geçmiş çalıştırmalar (Sonuçlar) korunur. */
     public function delete(Request $request, array $user): array
     {
+        self::requireEditable((int) $request->arg('id'), $user);
         $name = Db::value('DELETE FROM user_schedules WHERE id = ? RETURNING name', [$request->arg('id')])
             ?? throw ApiError::notFound();
         Audit::log($user, $request, 'schedule.delete', (string) $name);

@@ -74,14 +74,18 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
      *   ör. av_scan → "Antivirüs taraması"). Kullanıcı isteği 2026-12-04: "Görev türü" listesinde ayrı seçenek olarak görünürler
      *   (önceden yalnız Hazır işlem listesinin sonundaydı, bulunmuyordu); formu eklentinin hazır komutu verir (schedule.form,
      *   schedule.matches({type})). Eklentinin arayüz tarafı yoksa/pasifse seçenek açıklamayla durur, kaydedilemez.
+     * @param readOnly {Boolean?} yalnız göster (kullanıcı isteği 2026-12-10: Zamanlanmış görevler'de yalnız Görür yetkisi ya da
+     *   görevin işini yapma yetkisi yok — SchedulesApi editable); Kaydet yok.
      */
-    async open(schedule, types, onSaved, serverTypes, extTypes = {}, extHints = {}) {
+    async open(schedule, types, onSaved, serverTypes, extTypes = {}, extHints = {}, readOnly = false) {
       let loaded;
       try {
+        // Cihaz listesi ve anomali türleri kullanıcının o ekranlardaki yetkisine bağlı (yalnız Zamanlanmış görevler yetkisi
+        // olan kullanıcı): okunamazsa boş liste — pencere yine açılır, sunucu kaydederken işin yetkisini ayrıca denetler.
         loaded = await Promise.all([
           ankamon.io.Api.get("/actions").then(r => r.actions),
-          ankamon.io.Api.get("/devices").then(r => r.devices),
-          ankamon.io.Api.get("/anomalies", { limit: 1 }).then(r => r.kinds || {}),
+          ankamon.io.Api.get("/devices").then(r => r.devices).catch(() => []),
+          ankamon.io.Api.get("/anomalies", { limit: 1 }).then(r => r.kinds || {}).catch(() => ({})),
           ankamon.ext.Extensions.readyCommands().catch(() => [])
         ]);
       } catch (e) {
@@ -96,7 +100,8 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       const s = schedule || {};
       const req = s.job_request || {};
       const root = qx.core.Init.getApplication().getRoot().getBounds() || { height: 800 };
-      const win = ankamon.ui.Dialog.window(schedule ? `Zamanlanmış görev — ${s.name}` : "Yeni zamanlanmış görev", 720,
+      const win = ankamon.ui.Dialog.window(schedule ? `Zamanlanmış görev — ${s.name}${readOnly ? " (yalnız görüntüleme)" : ""}`
+        : "Yeni zamanlanmış görev", 720,
         { maximizable: true });
       win.set({ contentPadding: 10, height: Math.min(760, root.height - 40) });
       win.getLayout().setSpacing(6);
@@ -325,7 +330,10 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
           save.setEnabled(true);
         }
       });
-      ankamon.ui.Dialog.buttons(win, [save]);
+      ankamon.ui.Dialog.buttons(win, readOnly ? [] : [save]);
+      if (readOnly) {
+        body.setEnabled(false);
+      }
       win.setUserData("escDirty", () => false);
       win.open();
       name.focus();

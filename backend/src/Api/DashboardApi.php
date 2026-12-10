@@ -39,9 +39,10 @@ final class DashboardApi
 {
     public function summary(Request $request, array $user): array
     {
-        // Log içeriği yalnız "logs" yetkisiyle; görev listesi yöneticide herkesinki, diğerlerinde
-        // yalnız kendininki (JobsApi::index ile aynı kural) — "dashboard" tek başına bunları açmasın.
-        $canLogs = Auth::can($user, 'logs');
+        // Log içeriği yalnız Loglar ▸ Sistem logları yetkisiyle ("logs.system" — 2026-12-10 sekme başına yetki; GET /api/logs ile
+        // aynı); görev listesi yöneticide herkesinki, diğerlerinde yalnız kendininki (JobsApi::index ile aynı kural) — "dashboard"
+        // tek başına bunları açmasın.
+        $canLogs = Auth::can($user, 'logs.system');
         return [
             // "online" Akıllı Tahtalar'daki "Çevrimiçi" ile aynı: ağda canlı (DevicesApi alive — SSH yanıtı ya da ağ
             // taramasında MAC çevrim içi); "manageable" = SSH ile oturum açılabiliyor (DevicesApi manageable). Grid ile tutarsızlık olmasın.

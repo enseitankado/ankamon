@@ -30,10 +30,10 @@
  * kartının ipucu yalnız kendi konusunu, güncel değerlerle anlatır (bkz. __tip).
  *
  * Kartların altında yan yana (kullanıcı isteği 2026-11-06), her biri yalnız yetkisi olana:
- *  - "Toplam disk kullanımı" (yetki "logs.manage"): Disk kullanımı ▸ Özet'in daire grafiği, küçük. Hesabı yavaş
+ *  - "Toplam disk kullanımı" (yetki "diskusage"): Disk kullanımı ▸ Özet'in daire grafiği, küçük. Hesabı yavaş
  *    olduğundan tampondan çizilir; tampon CACHE_MS'ten eskiyse arkada yeniden hesaplanır (bkz. ui.DiskUsageSummary).
  *    Dilime/satıra tıklama o veri türünün sekmesini açar.
- *  - "Sağlık — acil ve dikkat gerektiren bulgular" (yetki "anomalies" ya da "diagnose"): Sağlık ▸ Durum'daki Acil ve Dikkat
+ *  - "Sağlık — acil ve dikkat gerektiren bulgular" (yetki "anomalies" ya da "diagnose", ve Sağlık ▸ Durum "anomalies.status"): Sağlık ▸ Durum'daki Acil ve Dikkat
  *    bulguları (GET /api/device-health; kullanıcı isteği 2026-11-23: Dikkat de listelenir, Düzey sütunu Durum'daki renkle,
  *    varsayılan sıra Acil önce sonra en yeni; sütun genişlikleri içeriğe göre — storageKey). Çift tık: Sağlık ▸ Durum.
  *
@@ -262,7 +262,7 @@ qx.Class.define("ankamon.page.Dashboard", {
 
     /** Kartların altındaki panel: Sağlık acil bulguları (yetkiye göre; disk artık kart — bkz. CARDS "disk"). */
     __createHealthRow() {
-      const health = this._can("anomalies") || this._can("diagnose");
+      const health = (this._can("anomalies") || this._can("diagnose")) && this._can("anomalies.status");
       if (health) {
         const box = this.__panel("Sağlık — acil ve dikkat gerektiren bulgular");
         this.__urgentTitle = box.getChildren()[0].getChildren()[0];
@@ -337,7 +337,7 @@ qx.Class.define("ankamon.page.Dashboard", {
       const menu = new qx.ui.menu.Menu();
       const keys = new Set(this.__cardKeys());
       menu.add(new qx.ui.menu.Button("Kartlar").set({ enabled: false }));
-      D.CARDS.filter(c => c.key !== "disk" || this._can("logs.manage")).forEach(c => {
+      D.CARDS.filter(c => c.key !== "disk" || this._can("diskusage")).forEach(c => {
         const item = new qx.ui.menu.CheckBox(c.label).set({ value: keys.has(c.key) });
         item.addListener("changeValue", e => {
           const now = new Set(this.__cardKeys());
@@ -436,7 +436,7 @@ qx.Class.define("ankamon.page.Dashboard", {
 
     /** Toplam disk kullanımı (kart): tampondan hemen; tampon yok ya da eskiyse arkada yeniden hesaplanıp kart yenilenir. */
     __refreshDisk() {
-      if (!this._can("logs.manage") || !this.__cardKeys().includes("disk")) {
+      if (!this._can("diskusage") || !this.__cardKeys().includes("disk")) {
         return;
       }
       const S = ankamon.ui.DiskUsageSummary;
@@ -624,7 +624,7 @@ qx.Class.define("ankamon.page.Dashboard", {
           : ["Yedekler", "—", null, "özet henüz yok"]
       };
       const visible = new Set(this.__cardKeys());
-      ankamon.page.Dashboard.CARDS.filter(c => visible.has(c.key) && (c.key !== "disk" || this._can("logs.manage"))).forEach(c => {
+      ankamon.page.Dashboard.CARDS.filter(c => visible.has(c.key) && (c.key !== "disk" || this._can("diskusage"))).forEach(c => {
         const [label, value, color, sub] = all[c.key];
         const tip = c.key === "disk"
           ? (disk && disk.items ? `<b>Toplam disk kullanımı</b> — veri türlerine göre${ankamon.page.Dashboard.diskPie(disk.items, disk.disk)}` +
@@ -647,7 +647,7 @@ qx.Class.define("ankamon.page.Dashboard", {
      * @param devicesOf {Function} satırın kimlik değeri → [{id, name}]
      */
     __addLogsMenu(table, devicesOf) {
-      if (!this._can("logs")) {
+      if (!this._can("logs.system")) {
         return;
       }
       const open = deviceId => qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_LOGS, { deviceId, severity: "3" });
@@ -691,8 +691,8 @@ qx.Class.define("ankamon.page.Dashboard", {
       const send = (name, data) => () => qx.event.message.Bus.dispatchByName(name, data);
       const page = (text, data, feature) => (feature === true ? this._user.is_admin : this._can(feature))
         ? { text, open: send(Shell.OPEN_PAGE, data) } : null;
-      const disk = (text, tab) => this._can("logs.manage") ? { text, open: send(Shell.OPEN_PAGE, { diskUsage: tab }) } : null;
-      const logs = (text, open) => this._can("logs") ? { text, open } : null;
+      const disk = (text, tab) => this._can("diskusage") ? { text, open: send(Shell.OPEN_PAGE, { diskUsage: tab }) } : null;
+      const logs = (text, open) => this._can("logs.system") ? { text, open } : null;
       switch (key) {
         case "devices": return page("Cihazlar listesi", { page: "devices", status: "" }, "devices");
         case "online": return page("Çevrimiçi cihazlar", { page: "devices", status: "Çevrimiçi" }, "devices");
@@ -702,7 +702,7 @@ qx.Class.define("ankamon.page.Dashboard", {
         case "errors": return logs("Hata düzeyindeki sistem logları", send(Shell.OPEN_LOGS, { deviceId: null, severity: "3" }));
         case "metrics": return disk("Disk kullanımı — Sensör verileri", "metrics") || page("Sensörler", { page: "metrics" }, "metrics");
         case "queue": return disk("Disk kullanımı — Log kuyruğu", "queue");
-        case "db": return page("Altyapı — Veritabanı", { page: "infra", tab: "database" }, true);
+        case "db": return page("Altyapı — Veritabanı", { page: "infra", tab: "database" }, "infra.database");
         case "backups": return disk("Disk kullanımı — Yedekler", "backups");
         case "disk": return disk("Disk kullanımı — Özet", "summary");
         default: return null;

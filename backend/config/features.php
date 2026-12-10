@@ -8,13 +8,23 @@ declare(strict_types=1);
 
 // ankamon yöneticisinin kullanıcılara tek tek açıp kapatabildiği arayüz özellikleri.
 // Kullanıcı ve ayar yönetimi listede yoktur: yalnız yöneticiye açıktır.
+// Adlandırma (kullanıcı isteği 2026-12-10): ekran/sekme başına görme yetkisi X (ör. "anomalies.history"), değiştirme yetkisi
+// X.manage; feature_deps.php'de X.manage → X. Kullanıcılar penceresi böyle her çifti tek satırda Yok / Görür / Yönetir
+// seçimi olarak gösterir (eklenti yetkileri de bu adlandırmaya uyarsa kendiliğinden — bkz. ui.users.FeatureRolePicker).
 $ozellikKatalogu = [
     'dashboard' => 'Genel bakış',
     'devices' => 'Cihazları görüntüleme',
     'devices.manage' => 'Cihaz kayıtlarını ekleme, düzenleme ve silme',
-    'logs' => 'Logları görüntüleme',
-    'logs.exclude' => 'Loglar grid\'inde önemsiz mesajları dışlama ve dışlamaları kaldırma (tüm kullanıcılar için gizler, kayıt silinmez)',
-    'logs.manage' => 'Disk kullanımı: logları, sensör verilerini, görev kayıtlarını ve yedekleri kalıcı olarak silme (Loglar sayfasında)',
+    // Kayıtların temel yetkisi: Oturumlar, Ligler, sohbet geçmişi, ekran görüntüleri ve eklentilerin günlük okuması. Loglar
+    // sayfasının sekmeleri ayrı yetkilerdir (logs.system / logs.command — kullanıcı isteği 2026-12-10, göç 094).
+    'logs' => 'Logları ve kayıtları görüntüleme: Oturumlar, Ligler, sohbet geçmişi, ekran görüntüleri (Loglar sayfasının sekmeleri aşağıda ayrıca seçilir)',
+    'logs.system' => 'Loglar ▸ Sistem logları sekmesi: cihazların gönderdiği sistem loglarını görme',
+    'logs.exclude' => 'Loglar ▸ Sistem logları: önemsiz mesajları dışlama ve dışlamaları kaldırma (tüm kullanıcılar için gizler, kayıt silinmez)',
+    'logs.command' => 'Loglar ▸ Komut logları sekmesi: cihazlarda çalıştırılan komutları görme',
+    // Disk kullanımı: görme (diskusage) ve silme/dışa aktarma (logs.manage — eski anahtar korunur; arayüzde Disk kullanımı'nın
+    // «Yönetir» düzeyi, bkz. ui.users.FeatureRolePicker MANAGE_OF).
+    'diskusage' => 'Sistem ▸ Disk kullanımı: logların, sensör verilerinin, görev kayıtlarının ve yedeklerin kapladığı alanı görme',
+    'logs.manage' => 'Sistem ▸ Disk kullanımı: logları, sensör verilerini, görev kayıtlarını ve yedekleri kalıcı olarak silme ve dışa aktarma (indirme)',
     'metrics' => 'Sensörler (Grafana grafikleri)',
     'actions' => 'Uzaktan hazır işlemleri çalıştırma',
     'power' => 'Cihazları açma, kapatma, yeniden başlatma',
@@ -31,11 +41,20 @@ $ozellikKatalogu = [
     'devices.chat' => 'Cihazdaki kullanıcıyla sohbet (sağ menü Sohbet); geçmiş Oturumlar ▸ Sohbet geçmişi\'nde görünür',
     'devices.backup' => 'Cihazdaki hesapların ev dizinini (kişisel dosyalar dahil), parola özeti ve PIN anahtarıyla yedekleyip indirme (sağ menü "Yedekle/Geri al")',
     'devices.restore' => 'Yedek dosyasından cihazda kullanıcı hesabını, ev dizinini ve PIN anahtarını yeniden oluşturma (sağ menü "Yedekle/Geri al" ▸ Geri al) — yüklenen dosya cihaza cihaz yönetici yetkisiyle yazılır',
-    'anomalies' => 'Anomaliler: cihazlardaki sıra dışı durumları (ör. açık ama oturum açılmamış cihaz) anlık izleme ve geçmişe dönük raporlama',
-    'anomalies.notify' => 'Anomaliler ▸ Bildirimler: ntfy konusunu ve bildirim kurallarını düzenleme, bildirim geçmişini silme — bildirim metni dış sunucuya gider',
+    // Sağlık: iki bulgu yolu (anomalies = sürekli izleme, diagnose = uzak bağlantı denetimi) hangi bulguların görüneceğini, sekme
+    // yetkileri hangi sekmelerin açılacağını belirler; X.manage = o sekmede değişiklik (kullanıcı isteği 2026-12-10, göç 094).
+    'anomalies' => 'Sağlık ▸ sürekli izleme bulguları: cihazlardaki sıra dışı durumlar (ör. açık ama oturum açılmamış cihaz) — hangi sekmelerde görüneceği sekme yetkileriyle',
+    'anomalies.status' => 'Sağlık ▸ Durum sekmesi: her cihazın şu anki sağlığı (iki bulgu yetkisinden en az biri gerekir)',
+    'anomalies.reports' => 'Sağlık ▸ Denetle sekmesi: denetim raporlarını ve tarama sonuçlarını görme',
+    'anomalies.reports.manage' => 'Sağlık ▸ Denetle sekmesi: seçili cihazlarda anlık yoklama ve tam denetim başlatma (zamanlanmış görevde de)',
+    'anomalies.history' => 'Sağlık ▸ Geçmiş sekmesi: sürekli izleme kayıtlarını seçilen dönem için görme',
+    'anomalies.notify' => 'Sağlık ▸ Bildirimler sekmesi: ntfy konusunu, bildirim kurallarını ve bildirim geçmişini görme',
+    'anomalies.notify.manage' => 'Sağlık ▸ Bildirimler sekmesi: ntfy konusunu ve bildirim kurallarını düzenleme, deneme gönderme, bildirim geçmişini silme — bildirim metni dış sunucuya gider',
+    'anomalies.kinds' => 'Sağlık ▸ Yardım ▸ Denetim türleri: denetimlerin sıklığını, bulgu düzeyini ve kaynağını görme',
+    'anomalies.kinds.manage' => 'Sağlık ▸ Yardım ▸ Denetim türleri: sıklık, bulgu düzeyi, otomatik denetim aralığı ve açık kalan cihaz denetimi ayarlarını değiştirme (bütün tesisi etkiler; varlık erişimi kısıtlı kullanıcıya kapalı)',
     'screen.web' => 'Oturumu açık cihazda varsayılan tarayıcıyla web sitesi açma ve önce ön izleme (sağ menü "Web sitesi aç"; ön izleme için sunucu genel İnternet adresini okur)',
     'devices.sound' => 'Cihazın sesini kapatma/açma, ses düzeyini ayarlama ve en yüksek ses sınırı koyma — cihazdaki kullanıcı sesi sınırın üstüne çıkaramaz (sağ menü "Yönet ▸ Ses kontrolü", hazır işlem "Ses kontrolü")',
-    'diagnose' => 'Bakım (sorun tespiti): seçili cihazlarda donanım, disk sağlığı (SMART), sıcaklık ve sistem denetimi çalıştırma',
+    'diagnose' => 'Sağlık ▸ uzak bağlantı denetimi bulguları: donanım, disk sağlığı (SMART), sıcaklık ve sistem denetimi raporları (denetim başlatmak için Denetle sekmesinde Yönetir; eklentilerin bakım sekmeleri de bunu ister)',
     'devices.users' => 'Cihaza kullanıcı hesabı ekleme (hazır işlem "Kullanıcı ekle") ve hesapları silme, isteğe bağlı tüm dosyalarıyla (sağ menü "Kullanıcı/oturum ▸ Kullanıcı sil…" ve hazır işlem "Kullanıcı sil") — silme geri alınamaz; hesapları kilitleme (parola, PIN, USB, QR ile giriş kapanır, istenirse açık oturum kapatılır) ve kilidini açma (sağ menü "Kullanıcı/oturum ▸ Hesabı kilitle… / Kilitli hesaplar…")',
     'devices.passwords' => 'Cihazdaki kullanıcı hesaplarının parolasını ayarlama, tek tek ya da topluca (sağ menü "Kullanıcı/oturum ▸ Parola ayarla…" ve hazır işlem "Kullanıcı parolası ayarla") — cihazın yönetici hesapları hariç (ayrı yetkiler)',
     'devices.passwords.root' => 'Cihaz yönetici hesabının parolasını ayarlama — Ankamon cihazlara bu hesapla bağlanır; yeni parola cihaza özel kaydedilir, bağlantı onunla sürer',
@@ -47,6 +66,23 @@ $ozellikKatalogu = [
     'sessions.manage' => 'Kullanıcı oturum kayıtlarını silme (Kullanıcı oturumları sayfasında, süzgece göre)',
     'leagues.exclude' => 'Ligler ▸ Kullanım sıralaması / Ders arası sıralaması: görev gereği sürekli açık kalan cihazları ve kullanıcıları sıralama dışı bırakma, listeyi düzenleme (herkesin sıralama görünümünü değiştirir, veri silinmez)',
     'sessions.hosts' => 'Oturumlar ▸ Kullanıcılar zaman çizelgesinde Cihazlar\'a kayıtlı olmayan bilgisayarın kayıtlarını silme (satırın sağ menüsü: oturumlar, açık/kapalı aralıkları, isteğe bağlı ham logları)',
+    // Sistem menüsünün eskiden yalnız yöneticiye açık ekranları (kullanıcı isteği 2026-12-10): sekme başına Görür (X) / Yönetir
+    // (X.manage). Göçte kimseye verilmez; yönetici (is_admin) hepsine yetkilidir. Kullanıcı ve yetki yönetimi, Ayarlar (cihaz
+    // yönetici hesabı, uzak bağlantı güveni, sunucunun ağı) ve denetim kaydı yine yalnız yöneticidedir.
+    'system.overview' => 'Sistem ▸ Genel: Ankamon sunucusunun genel durumunu görme (sürüm, çalışma süresi, disk ve veritabanı özeti)',
+    'system.schedules' => 'Sistem ▸ Zamanlanmış görevler: görevleri, sonuçlarını ve sistem işlerini görme',
+    'system.schedules.manage' => 'Sistem ▸ Zamanlanmış görevler: görev ekleme, düzenleme, açma/kapatma, şimdi çalıştırma, silme ve sistem işini elle çalıştırma (yalnız kendisinin başlatabildiği görev türlerinde)',
+    'infra.services' => 'Sistem ▸ Altyapı ▸ Servisler: Ankamon içindeki servislerin durumunu görme',
+    'infra.services.manage' => 'Sistem ▸ Altyapı ▸ Servisler: servisleri başlatma, durdurma ve yeniden başlatma',
+    'infra.database' => 'Sistem ▸ Altyapı ▸ Veritabanı: tablo boyutları, sıkıştırma ve bağlantı bilgisini görme',
+    'infra.config' => 'Sistem ▸ Altyapı ▸ Yapılandırma: kurulum ayarlarını görme (parolalar yalnız «tanımlı / tanımsız»)',
+    'infra.software' => 'Sistem ▸ Altyapı ▸ Yazılımlar: kullanılan yazılımları ve sürümlerini görme',
+    'backups' => 'Sistem ▸ Yedekler: yedekleme planını, son yedeklerin durumunu ve veri depolarını görme',
+    'backups.manage' => 'Sistem ▸ Yedekler: yedekleme planını değiştirme ve hemen yedek alma',
+    'system.extensions' => 'Sistem ▸ Eklentiler: yüklü eklentileri ve ayarlarını görme (parolalar gizli)',
+    'system.extensions.manage' => 'Sistem ▸ Eklentiler: eklentileri açma/kapatma ve ayarlarını değiştirme',
+    'system.shutdown' => 'Sistem ▸ Kapat: kapatma önizlemesini görme (açık oturumlar, süren görevler)',
+    'system.shutdown.manage' => 'Sistem ▸ Kapat: Ankamon\'u (isteğe bağlı bilgisayarı da) kontrollü kapatma ve kapatmadan vazgeçme — bütün oturumlar kapanır',
 ];
 
 // Eklentilerin kendi yetkileri: ext/<ad>/features.php aynı biçimde dizi döndürür (çekirdek hiçbir eklentiyi adıyla

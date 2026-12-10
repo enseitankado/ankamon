@@ -288,16 +288,20 @@ qx.Class.define("ankamon.ui.Shell", {
       // başına yetki sayfanın içinde. Eski "Bakım ▸ Bakım/Yardım" bağlantıları __openPage'de buraya yönlenir.
       // Etiket "Sağlık" (kullanıcı isteği 2026-11-10).
       // Eklentiler sekme ekleyebilir (Extensions.addPageTab "anomalies"; yetkisi features'a katılır — bkz. mergeExtensionPages).
-      { id: "anomalies", label: "Sağlık", features: ["anomalies", "diagnose"], collapsed: true, create: u => new ankamon.page.Anomalies(u),
+      // Sekme başına yetki (kullanıcı isteği 2026-12-10): features = sekme yetkileri (herhangi biri sayfayı açar); requires = bulgu
+      // yolları (sekme ancak biriyle birlikte — bkz. __tabsOf). Eski "anomalies"/"diagnose" yalnız hangi bulguların görüneceğidir.
+      { id: "anomalies", label: "Sağlık", features: ["anomalies.status", "anomalies.reports", "anomalies.history", "anomalies.notify",
+        "anomalies.kinds"], collapsed: true, create: u => new ankamon.page.Anomalies(u),
         // defaultTab: Sağlık düğümüne basınca her zaman Durum açılır (kullanıcı isteği 2026-11-24).
         defaultTab: "status",
         // Sekmeleri sol menüde görünmez, yalnız üst yol gösteriminde ve sayfanın sekme çubuğunda (kullanıcı isteği 2026-12-04 —
         // bkz. __buildNode tabsInPathOnly). Eklenti sayfaları da aynı bayrağı verebilir (Extensions.addPage).
         tabsInPathOnly: true,
         // Denetle = eski Denetle + Tara tek sekmede (kullanıcı isteği 2026-11-12; eski "Tarama" kimliği buraya yönlenir).
-        tabs: [{ key: "status", label: "Durum", features: ["anomalies", "diagnose"] }, { key: "reports", label: "Denetle", features: ["anomalies", "diagnose"] },
-          { key: "Geçmiş", label: "Geçmiş", feature: "anomalies" },
-          { key: "notifications", label: "Bildirimler", feature: "anomalies" }, { key: "help", label: "Yardım" }] },
+        tabs: [{ key: "status", label: "Durum", feature: "anomalies.status", requires: ["anomalies", "diagnose"] },
+          { key: "reports", label: "Denetle", feature: "anomalies.reports", requires: ["anomalies", "diagnose"] },
+          { key: "Geçmiş", label: "Geçmiş", feature: "anomalies.history", requires: ["anomalies"] },
+          { key: "notifications", label: "Bildirimler", feature: "anomalies.notify", requires: ["anomalies"] }, { key: "help", label: "Yardım" }] },
       // Bakım: "Sensörler" (Grafana) ve eklenti sekmeleri (ör. Ahenk) — bkz. page.Maintenance. Sorun tespiti raporu
       // "Sağlık"a taşındı. features: herhangi biri yeterli (sekme başına yetki sayfanın içinde). Sensörler ayrı menü öğesi DEĞİL (kullanıcı
       // isteği); eski {page: "metrics"} bağlantıları __openPage'de buraya yönlenir. id "diagnose" kalır
@@ -319,8 +323,10 @@ qx.Class.define("ankamon.ui.Shell", {
       // Loglar Sistem'in altında (kullanıcı isteği 2026-11-06); Sistem'e yetkisi olmayanlarda kökte (bkz. __createTree).
       // Sekmeleri (Sistem logları / Komut logları) ağaçta alt seçenek DEĞİL (kullanıcı isteği 2026-12-03): yalnız sayfanın sekme
       // çubuğunda; menüden her açılışta Sistem logları (defaultTab). OPEN_LOGS_MODE yine istenen sekmeyi açar (__openLogsPage).
-      { id: "logs", label: "Loglar", feature: "logs", parent: "system", noIcon: true, create: u => new ankamon.page.Logs(u),
-        defaultTab: "system" },
+      // Sekme başına yetki (kullanıcı isteği 2026-12-10): Sistem logları "logs.system", Komut logları "logs.command" (page.Logs
+      // yalnız yetkili sekmeleri kurar); "logs" Oturumlar/Ligler'in yetkisi olarak kalır.
+      { id: "logs", label: "Loglar", features: ["logs.system", "logs.command"], parent: "system", noIcon: true,
+        create: u => new ankamon.page.Logs(u), defaultTab: "system" },
       // Ağ envanteri: bütün ağların cihazları tek listede (kullanıcı isteği 2026-11-09: ağ başına alt düğüm yok; ağ
       // işlemleri sayfadaki "Ağlar" düğmesinde — bkz. page.Network). Üst menü "Ağ"ın (devices) altında (kullanıcı isteği
       // 2026-11-09); o kullanıcıya kapalıysa kökte.
@@ -336,25 +342,30 @@ qx.Class.define("ankamon.ui.Shell", {
       // Sistem sayfasının sekmeleri ağaçta da alt seçenek (kullanıcı isteği 2026-11-13); anahtar = sekme etiketi (Base._rememberTab).
       // Servisler, Veritabanı, Yapılandırma (ve Yazılımlar) Altyapı'ya taşındı (kullanıcı isteği 2026-12-03 — aşağıda "infra").
       // "Kapat" (kullanıcı isteği 2026-12-09): kontrollü kapatma (ui.system.Shutdown).
-      { id: "system", label: "Sistem", admin: true, retap: true, create: u => new ankamon.page.System(u),
-        tabs: ["Genel", "Zamanlanmış görevler", "Eklentiler", "Kapat"].map(label => ({ key: label, label })) },
+      // Sekme başına Görür/Yönetir (kullanıcı isteği 2026-12-10; eskiden yalnız yönetici): page.System yalnız yetkili sekmeleri kurar.
+      { id: "system", label: "Sistem", features: ["system.overview", "system.schedules", "system.extensions", "system.shutdown"],
+        retap: true, create: u => new ankamon.page.System(u),
+        tabs: [["Genel", "system.overview"], ["Zamanlanmış görevler", "system.schedules"], ["Eklentiler", "system.extensions"],
+          ["Kapat", "system.shutdown"]].map(([label, feature]) => ({ key: label, label, feature })) },
       // Kullanıcılar ve Ayarlar "Sistem"in altında (kullanıcı isteği).
       // Disk kullanımı ve veri silme (eski açılır pencere — kullanıcı isteği: Sistem altında sayfa).
       // Sistem'in alt seçenekleri simgesiz (kullanıcı isteği 2026-11-10: noIcon).
       // Sekmeleri ağaçta alt seçenek DEĞİL (kullanıcı isteği 2026-11-27): yalnız sayfanın içindeki sekme çubuğunda.
       // defaultTab: menüden her açılışta Özet (hatırlanan son sekme değil); OPEN_PAGE {diskUsage: mode} yine o sekmeyi açar
       // (page.DiskUsage.openWith).
-      { id: "diskusage", label: "Disk kullanımı", feature: "logs.manage", parent: "system", retap: true, noIcon: true, create: u => new ankamon.page.DiskUsage(u),
+      // Görür "diskusage", Yönetir (silme, indirme) "logs.manage" — kullanıcı isteği 2026-12-10.
+      { id: "diskusage", label: "Disk kullanımı", feature: "diskusage", parent: "system", retap: true, noIcon: true, create: u => new ankamon.page.DiskUsage(u),
         defaultTab: "summary" },
       // Yedekler (kullanıcı isteği 2026-11-12): bütün yedeklemelerin kontrol paneli — plan, son sonuç, Şimdi al, veri
       // depolarının yedek kapsamı (bkz. page.Backups). Dosyaların kendisi Disk kullanımı ▸ Yedekler'de.
-      { id: "backups", label: "Yedekler", admin: true, parent: "system", retap: true, noIcon: true, create: u => new ankamon.page.Backups(u) },
+      { id: "backups", label: "Yedekler", feature: "backups", parent: "system", retap: true, noIcon: true, create: u => new ankamon.page.Backups(u) },
       // Altyapı (kullanıcı isteği 2026-12-03): Servisler, Veritabanı, Yapılandırma, Yazılımlar tek menü seçeneğinde sekmeli
       // (bkz. page.Infrastructure). Sekmeleri ağaçta alt seçenek DEĞİL, yalnız sayfanın sekme çubuğunda. Eski {page: "software"} ve
       // {page: "system", tab: Servisler/Veritabanı/Yapılandırma} bağlantıları __openPage'de buraya yönlenir.
       // afterTab: ağaçta Sistem'in sekme yaprakları ARASINDA, "Zamanlanmış görevler"in hemen ardından (Eklentiler'den önce).
-      { id: "infra", label: "Altyapı", admin: true, parent: "system", afterTab: "Zamanlanmış görevler", retap: true, noIcon: true,
-        create: u => new ankamon.page.Infrastructure(u) },
+      // Sekme başına yetki (kullanıcı isteği 2026-12-10): page.Infrastructure yalnız yetkili sekmeleri kurar.
+      { id: "infra", label: "Altyapı", features: ["infra.services", "infra.database", "infra.config", "infra.software"], parent: "system",
+        afterTab: "Zamanlanmış görevler", retap: true, noIcon: true, create: u => new ankamon.page.Infrastructure(u) },
       // Kullanıcılar: Hesaplar (yalnız yönetici) + Oturumlar ('logins'): features yöneticide her zaman
       // sağlanır; 'logins' yetkili kullanıcı sayfayı yalnız Oturumlar sekmesiyle görür (bkz. page.Users).
       // Sekmeleri ağaçta alt seçenek DEĞİL (kullanıcı isteği 2026-12-03): yalnız sayfanın sekme çubuğunda; menüden her
@@ -429,7 +440,9 @@ qx.Class.define("ankamon.ui.Shell", {
     /** Sayfanın kullanıcıya açık sekmeleri (ağaçtaki alt seçenekler — bkz. PAGES tabs). */
     __tabsOf(page) {
       const tabs = typeof page.tabs === "function" ? page.tabs() : (page.tabs || []);
-      return tabs.filter(tab => (tab.admin ? this.__user.is_admin : tab.features ? tab.features.some(f => this.__can(f)) : !tab.feature || this.__can(tab.feature)));
+      // requires: sekme ayrıca bu yetkilerden birini ister (ör. Sağlık sekmeleri bulgu yolunu — bkz. PAGES anomalies).
+      return tabs.filter(tab => (tab.admin ? this.__user.is_admin : tab.features ? tab.features.some(f => this.__can(f)) : !tab.feature || this.__can(tab.feature))
+        && (!tab.requires || tab.requires.some(f => this.__can(f))));
     },
 
     __allowed(page) {

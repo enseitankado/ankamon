@@ -31,7 +31,9 @@ declare(strict_types=1);
 namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
+use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Audit;
+use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
@@ -322,12 +324,25 @@ final class AnomaliesApi
     }
 
     /**
-     * Yönetici: bir sürekli izleme türünün sıklığı, bulgu düzeyi ve anlık taranıp taranmayacağı (Yardım ▸ Denetim
-     * türleri penceresi). Gövde {kind, every_s|null, level|null, scan|null}; null = varsayılan. Sıklık worker'ın 60 sn'lik
-     * turuna bağlı: en az 60 sn, en çok 1 gün.
+     * Denetim türleri ayarları (tür sıklığı/düzeyi, otomatik denetim aralığı, açık kalan cihaz denetimi) bütün tesisi etkiler:
+     * rota yetkisi (anomalies.kinds.manage) yetse de varlık erişimi gruplarla kısıtlı kullanıcı değiştiremez — göremediği
+     * varlıkların denetimi de değişirdi (kullanıcı isteği 2026-12-10; bkz. AfterHoursWatchApi, DiagnoseApi::setInterval).
+     */
+    public static function requireFacilityWide(array $user): void
+    {
+        if (AssetGroupScope::restricted($user)) {
+            throw ApiError::forbidden('Bu ayar bütün tesisi etkiler; varlık erişimi gruplarla sınırlı hesap değiştiremez.');
+        }
+    }
+
+    /**
+     * Bir sürekli izleme türünün sıklığı, bulgu düzeyi ve anlık taranıp taranmayacağı (Yardım ▸ Denetim türleri penceresi;
+     * yetki Denetim türleri «Yönetir»). Gövde {kind, every_s|null, level|null, scan|null}; null = varsayılan. Sıklık worker'ın
+     * 60 sn'lik turuna bağlı: en az 60 sn, en çok 1 gün.
      */
     public function updateKind(Request $request, array $user): array
     {
+        self::requireFacilityWide($user);
         $kind = (string) $request->input('kind', '');
         $base = self::baseKinds();
         if (!isset($base[$kind])) {
@@ -395,6 +410,11 @@ final class AnomaliesApi
 
     public function index(Request $request, array $user): array
     {
+        // Rota bulgu yolunu ('anomalies') ister; kayıtlar Sağlık ▸ Geçmiş ve Denetle sekmelerinde görünür (kullanıcı isteği
+        // 2026-12-10): ikisinden birinin yetkisi de gerekir (Denetle'nin «Yönetir»i Görür'ü kapsar — feature_deps).
+        if (!Auth::can($user, 'anomalies.history') && !Auth::can($user, 'anomalies.reports')) {
+            throw ApiError::forbidden();
+        }
         $now = time();
         $to = $request->queryInt('to', $now, 0, $now + 86400);
         $from = $request->queryInt('from', $to - 30 * 86400, 0, $to);

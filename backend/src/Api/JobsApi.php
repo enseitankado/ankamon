@@ -145,6 +145,13 @@ final class JobsApi
     public function spec(Request $request, array $user): array
     {
         $type = (string) $request->input('type', '');
+        // Denetim başlatmak Sağlık ▸ Denetle sekmesinin «Yönetir»idir (kullanıcı isteği 2026-12-10): bulgu yetkisi (anomalies /
+        // diagnose) yalnız sonucu görmeye yeter. Zamanlanmış görev de buradan geçer (SchedulesApi::save). Doğrulamadan önce
+        // (bulgu yolunun yetkisiyle birlikte): yetkisiz kullanıcı alan hatası değil 403 görsün.
+        if (in_array($type, ['diagnose', 'anomaly_scan'], true)
+            && (!Auth::can($user, 'anomalies.reports.manage') || !Auth::can($user, $type === 'diagnose' ? 'diagnose' : 'anomalies'))) {
+            throw ApiError::forbidden('Denetim başlatma yetkiniz yok (Sağlık ▸ Denetle: Yönetir).');
+        }
         [$feature, $title, $params, $needsDevices] = match ($type) {
             'action' => $this->actionJob($request, $user),
             'command' => $this->commandJob($request),
@@ -214,7 +221,7 @@ final class JobsApi
             'ssh_key_recovery' => $this->sshRecoveryJob($request, 'Giriş anahtarının kurtarma kopyası'),
             'ssh_key_restore' => $this->sshRecoveryJob($request, 'Giriş anahtarını geri yükle'),
             // Anomaliler ▸ Bildirimler ▸ Deneme gönder (cihazsız; bkz. worker executor/ntfy.py).
-            'ntfy_test' => ['anomalies.notify', 'ntfy deneme bildirimi', [], false],
+            'ntfy_test' => ['anomalies.notify.manage', 'ntfy deneme bildirimi', [], false],
             // Anomaliler ▸ Tarama (bkz. worker/ankamon/anomaly/scan.py): seçilen kurallar seçilen cihazlarda anlık.
             'anomaly_scan' => $this->anomalyScanJob($request),
             // Windows katılımının OpenSSH paketini GitHub'dan güncelle (cihazsız; Sistem ▸ Zamanlanmış görevler'de varsayılan

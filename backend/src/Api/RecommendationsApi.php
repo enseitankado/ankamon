@@ -448,7 +448,7 @@ final class RecommendationsApi
      */
     private function newNetDeviceRule(array $user): ?array
     {
-        if (!Auth::can($user, 'anomalies.notify') || !Auth::can($user, 'anomalies')) {
+        if (!Auth::can($user, 'anomalies.notify.manage') || !Auth::can($user, 'anomalies')) {
             return null;
         }
         // Varlık grubu kısıtlı kullanıcının ağ geneli bildirimi kurması kapsamını aşar.

@@ -33,6 +33,8 @@
  *  - Veri depoları: veritabanı ve /data altındaki her deponun hangi yedeğe girdiği. Yeni tablolar ve yeni /data dizinleri
  *    kendiliğinden yedeğe girer; tanımsız dizin uyarıyla görünür (bkz. backend Core\DataStores).
  * Yedek dosyalarının kendisi (listeleme, indirme, silme) Sistem ▸ Disk kullanımı ▸ Yedekler'de.
+ * Yetki (kullanıcı isteği 2026-12-10; önceden yalnız yönetici): "backups" görür, "backups.manage" planı değiştirir ve
+ * "Şimdi al" der; yalnız Görür'de bu düğmeler kapalı (sunucu da 403 döner).
  */
 qx.Class.define("ankamon.page.Backups", {
   extend: ankamon.page.Base,
@@ -56,8 +58,14 @@ qx.Class.define("ankamon.page.Backups", {
     this._addButton("Yenile", this.refresh);
     this.__editBtn = this._addButton("Düzenle…", () => this.__edit(this.__selectedKind()));
     this.__runBtn = this._addButton(`${ankamon.ui.Shell.ICON.backup} Şimdi al`, () => this.__run(this.__selectedKind()));
-    this._addButton("Yedek dosyaları ▸", () => qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { diskUsage: "backups" }))
-      .set({ toolTipText: "Yedek dosyalarını listeler, indirir, siler (Sistem ▸ Disk kullanımı ▸ Yedekler)" });
+    this.__canManage = this._can("backups.manage");
+    if (!this.__canManage) {
+      [this.__editBtn, this.__runBtn].forEach(b => b.setToolTipText("Yedekler: yalnız Görür yetkiniz var."));
+    }
+    if (this._can("diskusage")) {
+      this._addButton("Yedek dosyaları ▸", () => qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { diskUsage: "backups" }))
+        .set({ toolTipText: "Yedek dosyalarını listeler, indirir, siler (Sistem ▸ Disk kullanımı ▸ Yedekler)" });
+    }
 
     this.__summary = new qx.ui.basic.Label("").set({ rich: true, wrap: true, textColor: "app-muted", selectable: true });
     this.add(this.__summary);
@@ -84,9 +92,9 @@ qx.Class.define("ankamon.page.Backups", {
         return;
       }
       const menu = new qx.ui.menu.Menu();
-      const run = new qx.ui.menu.Button(`${ankamon.ui.Shell.ICON.backup} Şimdi al`);
+      const run = new qx.ui.menu.Button(`${ankamon.ui.Shell.ICON.backup} Şimdi al`).set({ enabled: this.__canManage });
       run.addListener("execute", () => this.__run(kind));
-      const edit = new qx.ui.menu.Button(`${ankamon.ui.Shell.ICON.edit} Düzenle…`);
+      const edit = new qx.ui.menu.Button(`${ankamon.ui.Shell.ICON.edit} Düzenle…`).set({ enabled: this.__canManage });
       edit.addListener("execute", () => this.__edit(kind));
       menu.add(run);
       menu.add(edit);
@@ -127,6 +135,7 @@ qx.Class.define("ankamon.page.Backups", {
     __timer: null,
     __data: null,
     __editBtn: null,
+    __canManage: false,
     __runBtn: null,
 
     async _refresh() {
@@ -198,13 +207,13 @@ qx.Class.define("ankamon.page.Backups", {
 
     __updateButtons() {
       const kind = this.__selectedKind();
-      const usable = !!kind && kind !== "pre";
+      const usable = this.__canManage && !!kind && kind !== "pre";
       this.__editBtn.setEnabled(usable);
       this.__runBtn.setEnabled(usable && !(this.__data && this.__data.status && this.__data.status.running === kind));
     },
 
     async __run(kind) {
-      if (!kind || kind === "pre") {
+      if (!this.__canManage || !kind || kind === "pre") {
         return;
       }
       try {
@@ -217,7 +226,7 @@ qx.Class.define("ankamon.page.Backups", {
 
     /** Bir türün plan penceresi (yalnız o türün alanları); kaydedince bütün plan gönderilir. */
     __edit(kind) {
-      if (!kind || kind === "pre" || !this.__data) {
+      if (!this.__canManage || !kind || kind === "pre" || !this.__data) {
         return;
       }
       const D = ankamon.ui.Dialog;

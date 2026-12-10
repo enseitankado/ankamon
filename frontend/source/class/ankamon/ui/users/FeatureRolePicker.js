@@ -41,6 +41,11 @@
  *  - Bağımlılıklar (feature.parent, bkz. backend/config/feature_deps.php): alt yetki seçilince üstü de seçilir, üst
  *    kaldırılınca altları da kalkar (sunucu da kaydederken üstü ekler — UsersApi). Üstü başka grupta olan alt yetkinin
  *    yanında "gerektirir: …" yazar.
+ *  - Görür / Yönetir çiftleri (kullanıcı isteği 2026-12-10: ekran ve sekme başına yetki düzeyi): görme yetkisi X ile
+ *    değiştirme yetkisi X.manage (ya da MANAGE_OF'taki eski anahtar) TEK satırda «Yok / Görür / Yönetir» seçimi olarak
+ *    çizilir; kaydedilen veri yine düz yetki listesidir (Görür = X, Yönetir = X + X.manage). Eşleşme ad son ekinden türer:
+ *    eklentilerin bu adlandırmaya uyan yetkileri de kendiliğinden tek satır olur. Çiftin iki kutusu görünmez CheckBox'tır;
+ *    roller, gruplar ve bağımlılıklar onlar üzerinden olduğu gibi çalışır (__levelRow).
  *
  * GELECEK YETKİLER: backend/config/features.php'ye (ya da bir eklentinin features.php'sine) yeni yetki eklenince
  * buradaki GROUPS'ta uygun gruba ve ROLES'ta onu alması gereken rollere de eklenmeli; eklenmezse "Diğer" grubunda
@@ -60,6 +65,18 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
     this.__features = features;
     this.__parentOf = new Map(features.map(f => [f.key, f.parent && keys.has(f.parent) ? f.parent : null]));
     this.__labelOf = new Map(features.map(f => [f.key, f.label]));
+    // Görür/Yönetir çiftleri: görme yetkisi → Yönetir yetkisi (ikisi de katalogdaysa; bkz. MANAGE_OF ve sınıf notu).
+    const manageOf = this.constructor.MANAGE_OF;
+    this.__pairOf = new Map();
+    features.forEach(f => {
+      const view = Object.prototype.hasOwnProperty.call(manageOf, f.key) ? manageOf[f.key]
+        : f.key.endsWith(".manage") ? f.key.slice(0, -".manage".length) : null;
+      if (view && keys.has(view) && !this.__pairOf.has(view)) {
+        this.__pairOf.set(view, f.key);
+      }
+    });
+    this.__levelRows = [];
+    this.__hiddenBoxes = [];
     this.__boxes = new Map();
     this.__groups = [];
     this.__buildRoleBar();
@@ -89,11 +106,17 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         hint: "Cihazda kullanıcı açma/silme, parola ayarlama, ev dizini yedekleme ve geri yükleme",
         keys: ["devices.users", "devices.passwords", "devices.passwords.etapadmin", "devices.passwords.root",
           "devices.backup", "devices.restore"] },
-      { id: "saglik", label: "Sağlık, bakım ve sensörler", hint: "Anomaliler, bildirimler, sorun tespiti (SMART, sıcaklık), antivirüs, sensör grafikleri",
-        keys: ["anomalies", "anomalies.notify", "diagnose", "antivirus", "antivirus.scan", "antivirus.quarantine", "metrics"] },
+      // Sağlık (kullanıcı isteği 2026-12-10): iki bulgu yolu (hangi bulgular) + sekme başına Görür/Yönetir (hangi sekmeler).
+      { id: "saglik", label: "Sağlık, bakım ve sensörler",
+        hint: "Bulgu yolları (sürekli izleme, uzak bağlantı denetimi) ve Sağlık sekmeleri (Durum, Denetle, Geçmiş, Bildirimler, Denetim "
+          + "türleri) ayrı ayrı; antivirüs, sensör grafikleri",
+        keys: ["anomalies", "anomalies.history", "anomalies.notify", "anomalies.notify.manage", "diagnose",
+          "anomalies.status", "anomalies.reports", "anomalies.reports.manage", "anomalies.kinds", "anomalies.kinds.manage",
+          "antivirus", "antivirus.scan", "antivirus.quarantine", "metrics"] },
       { id: "kayit", label: "Oturumlar, ligler ve loglar",
-        hint: "Cihaz oturumları, sohbet geçmişi, kullanım ligleri ve loglar ('Logları görüntüleme' bu sayfaları açar)",
-        keys: ["logs", "logs.exclude", "leagues.exclude", "sessions.hosts", "sessions.manage"] },
+        hint: "Cihaz oturumları, sohbet geçmişi, kullanım ligleri ('Logları ve kayıtları görüntüleme' bunları açar) ve Loglar "
+          + "sayfasının sekmeleri (Sistem logları, Komut logları)",
+        keys: ["logs", "logs.system", "logs.exclude", "logs.command", "leagues.exclude", "sessions.hosts", "sessions.manage"] },
       { id: "ag", label: "Ağ ve varlıklar", hint: "Ağ envanteri (Varlıklar): ağdaki bütün cihazlar ve servisleri",
         keys: ["network", "network.manage"] },
       { id: "envanter", label: "Envanter ve arıza", hint: "Envanter kartları, arıza künyeleri, dış servis çağrıları, raporlar (eklenti)",
@@ -103,12 +126,29 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       { id: "mimari", label: "Mimari (bina planları)",
         hint: "Tesis binalarının kat planları, cihazların ve erişim noktalarının yeri (eklenti); cihaz yetkisi gerektirmez",
         keys: ["mimari.edit"] },
-      { id: "sistem", label: "Sistem", hint: "Ankamon oturum denetimi, kalıcı veri silme (Disk kullanımı), Ankamon'a kullanıcı ekleme",
-        keys: ["logins", "logs.manage", "users.create"] }
+      { id: "sistem", label: "Sistem", hint: "Ankamon oturum denetimi, Ankamon'a kullanıcı ekleme",
+        keys: ["logins", "users.create"] },
+      // Sistem menüsünün eskiden yalnız yöneticiye açık ekranları (kullanıcı isteği 2026-12-10). Kullanıcı/yetki yönetimi ve
+      // Ayarlar (cihaz yönetici hesabı, uzak bağlantı güveni, sunucunun ağı) burada yok: yalnız yöneticide.
+      { id: "sunucu", label: "Ankamon sunucusu (Sistem menüsü)",
+        hint: "Genel, Zamanlanmış görevler, Altyapı, Yedekler, Disk kullanımı, Eklentiler, Kapat — ekran başına Görür / Yönetir",
+        keys: ["system.overview", "system.schedules", "system.schedules.manage", "infra.services", "infra.services.manage",
+          "infra.database", "infra.config", "infra.software", "backups", "backups.manage", "diskusage", "logs.manage",
+          "system.extensions", "system.extensions.manage", "system.shutdown", "system.shutdown.manage"] }
     ],
 
     /** Tabloda olmayan yetkilerin grubu. */
     OTHER_GROUP: { id: "diger", label: "Diğer", hint: "Gruplanmamış yetkiler (yeni ya da eklenti yetkileri)" },
+
+    /**
+     * Ad son ekine uymayan eski «Yönetir» anahtarları → görme yetkisi (anahtarlar kayıtlı kullanıcılarda, eklentilerde ve hazır
+     * işlemlerde geçtiği için değiştirilmez). Burada OLMAYAN "X.manage" görme yetkisi X'le kendiliğinden eşleşir; buradaki
+     * anahtar son ek kuralına hiç düşmez (ör. "logs.manage" Logları görüntüleme'nin değil Disk kullanımı'nın Yönetir'idir).
+     */
+    MANAGE_OF: { "logs.manage": "diskusage", "logs.exclude": "logs.system" },
+
+    /** Çift satırının düzeyleri: [model, etiket]. */
+    LEVELS: [["none", "Yok"], ["view", "Görür"], ["manage", "Yönetir"]],
 
     /**
      * Hazır roller. keys: rolün yetkileri (üst yetkiler kendiliğinden eklenir; katalogda olmayan atlanır — eklenti
@@ -132,26 +172,31 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         hint: "İzleme ve raporlar: genel bakış, ekranları izleme ve görüntü alma, oturumlar / ligler / loglar, sağlık ve "
           + "sensörler, Varlıklar, Ankamon oturum denetimi, envanter raporları ve arıza kaydı. Cihaza müdahale etmez (yalnız "
           + "ekranı uyandırıp uyutabilir ve oturumları sorgulayabilir).",
-        keys: ["dashboard", "devices", "screen", "screen.screenshot", "logs", "anomalies", "metrics", "network", "logins",
-          "envanter", "ariza"] },
+        keys: ["dashboard", "devices", "screen", "screen.screenshot", "logs", "logs.system", "logs.command", "anomalies",
+          "anomalies.status", "anomalies.reports", "anomalies.history", "anomalies.notify", "anomalies.kinds", "metrics", "network",
+          "logins", "envanter", "ariza"] },
       { id: "envanter", label: "Envanter ve arıza sorumlusu",
         hint: "Demirbaş ve arıza takibi: cihaz ve varlık kayıtlarını düzenleme, envanter kartları, arıza künyeleri ve dış "
           + "servis (silme dahil), sağlık / sorun tespiti ve sensörler, bina planları (Mimari). Ekran izleme ve komut yok.",
         keys: ["dashboard", "devices", "devices.manage", "network", "network.manage", "envanter", "envanter.yonetim",
-          "ariza", "ariza.yonetim", "anomalies", "diagnose", "metrics", "mimari.edit"] },
+          "ariza", "ariza.yonetim", "anomalies", "diagnose", "anomalies.status", "anomalies.reports", "anomalies.reports.manage",
+          "anomalies.history", "anomalies.kinds", "metrics", "mimari.edit"] },
       { id: "teknik", label: "Teknik servis / bakım",
         hint: "Donanım bakımı ve arıza giderme: aç/kapat, hazır işlemler, görev yöneticisi, sorun tespiti, antivirüs taraması, uzaktan ekran "
           + "müdahalesi, ses kontrolü, cihazda parolasız oturum açma, cihaz hesapları ve parolaları (yönetici hesapları hariç), ev "
           + "dizini yedek/geri al, loglar, envanter ve arıza kaydı, bina planları (Mimari). Cihaz yönetici yetkisiyle serbest komut, web terminal, dosya sistemi, TiHA ve "
           + "kalıcı silme yok.",
         keys: ["dashboard", "devices", "devices.manage", "power", "actions", "taskmgr", "diagnose", "antivirus", "antivirus.scan", "anomalies", "metrics",
-          "logs", "screen", "screen.control", "screen.screenshot", "network", "devices.backup", "devices.restore",
+          "anomalies.status", "anomalies.reports", "anomalies.reports.manage", "anomalies.history", "anomalies.notify", "anomalies.kinds",
+          "logs", "logs.system", "logs.command", "screen", "screen.control", "screen.screenshot", "network", "devices.backup", "devices.restore",
           "devices.users", "devices.passwords", "devices.login", "devices.sound", "envanter", "ariza", "mimari.edit"] },
       { id: "bt", label: "Bilişim öğretmeni / BT sorumlusu",
         hint: "Tesisin günlük işletmesi: cihaz ve ağ yönetiminin tamamı (cihaz yönetici yetkisiyle komut, dosya sistemi, TiHA, parolalar, web "
-          + "filtresi, bildirimler dahil). Kalıcı veri silme (loglar/oturum kayıtları/envanter ve arıza kayıtları) ve "
-          + "Ankamon oturum denetimi hariç.",
-        all: true, except: ["logs.manage", "sessions.manage", "sessions.hosts", "envanter.yonetim", "ariza.yonetim", "logins", "users.create"] },
+          + "filtresi, bildirimler, zamanlanmış görevler dahil; Sistem ekranlarını görür). Kalıcı veri silme (loglar/oturum "
+          + "kayıtları/envanter ve arıza kayıtları), Ankamon oturum denetimi ve Ankamon sunucusunun yönetimi (servisler, "
+          + "eklentiler, yedek planı, kapatma) hariç.",
+        all: true, except: ["logs.manage", "sessions.manage", "sessions.hosts", "envanter.yonetim", "ariza.yonetim", "logins", "users.create",
+          "infra.services.manage", "backups.manage", "system.extensions.manage", "system.shutdown", "system.shutdown.manage"] },
       { id: "tam", label: "Tam yetki (yönetici olmadan)",
         hint: "Listedeki bütün yetkiler (kendi yetkileri kadarıyla kullanıcı ekleme dahil). Var olan hesapları düzenleme/silme ve " +
           "Ayarlar yine yalnız ankamon hesabındadır.",
@@ -163,6 +208,9 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
     __features: null,
     __parentOf: null,
     __labelOf: null,
+    __pairOf: null,
+    __levelRows: null,
+    __hiddenBoxes: null,
     __boxes: null,
     __groups: null,
     __roleBar: null,
@@ -278,6 +326,17 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         return Object.assign({}, g, { keys });
       });
       groups.push(Object.assign({}, statics.OTHER_GROUP, { keys: this.__features.map(f => f.key).filter(key => !known.has(key)) }));
+      // Çiftin Yönetir anahtarı görme anahtarının grubunda, hemen ardında durur (tabloda başka yerde yazılmış olsa da).
+      const managed = new Set(this.__pairOf.values());
+      groups.forEach(g => {
+        g.keys = g.keys.filter(key => !managed.has(key));
+        this.__pairOf.forEach((manage, view) => {
+          const at = g.keys.indexOf(view);
+          if (at >= 0) {
+            g.keys.splice(at + 1, 0, manage);
+          }
+        });
+      });
       const groupOf = new Map();
       groups.forEach(g => g.keys.forEach(key => groupOf.set(key, g.id)));
       const childCount = new Map();
@@ -299,6 +358,9 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         header.add(hint, { flex: 1 });
         const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(2)).set({ marginLeft: 32, marginBottom: 4 });
         g.keys.forEach(key => {
+          if (managed.has(key)) {
+            return; // görme yetkisinin satırında (__levelRow)
+          }
           let depth = 0;
           for (let p = this.__parentOf.get(key); p && groupOf.get(p) === g.id; p = this.__parentOf.get(p)) {
             depth++;
@@ -314,6 +376,10 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
             if (childCount.get(parent) < 8) {
               label += ` <span style="opacity:.6">— gerektirir: ${qx.bom.String.escape(short)}</span>`;
             }
+          }
+          if (this.__pairOf.has(key)) {
+            body.add(this.__levelRow(key, this.__pairOf.get(key), label, tip, depth));
+            return;
           }
           const box = new qx.ui.form.CheckBox(label).set({ rich: true, marginLeft: depth * 22 });
           if (tip) {
@@ -352,6 +418,49 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         this.__list.add(body);
         this.__groups.push(group);
       });
+    },
+
+    /**
+     * Görür/Yönetir çiftinin satırı: «Yok / Görür / Yönetir» radyo düğmeleri + görme yetkisinin etiketi. İki yetkinin kutusu
+     * görünmez CheckBox'tır (__boxes); seçim onları değiştirir, bağımlılıklar ve roller onlar üzerinden çalışır, __update
+     * düğmeleri kutulardan yeniden işaretler.
+     */
+    __levelRow(view, manage, label, tip, depth) {
+      const Policy = ankamon.ui.ToolTipPolicy;
+      const viewBox = new qx.ui.form.CheckBox();
+      const manageBox = new qx.ui.form.CheckBox();
+      viewBox.setUserData("key", view);
+      manageBox.setUserData("key", manage);
+      this.__boxes.set(view, viewBox);
+      this.__boxes.set(manage, manageBox);
+      this.__hiddenBoxes.push(viewBox, manageBox);
+
+      const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" })).set({ marginLeft: depth * 22 });
+      const radios = new qx.ui.form.RadioGroup();
+      const buttons = this.constructor.LEVELS.map(([level, caption]) => {
+        const button = new qx.ui.form.RadioButton(caption).set({ model: level, focusable: false });
+        radios.add(button);
+        row.add(button);
+        return button;
+      });
+      const text = new qx.ui.basic.Label(label).set({ rich: true, wrap: true, allowGrowX: true, marginLeft: 6 });
+      row.add(text, { flex: 1 });
+      // İpucu satırın tamamında (qx ipucu yöneticisi alt öğeden üst öğeye bakar); düz metin — wrapped kaçışlar.
+      row.setToolTip(Policy.wrapped(`Yok: bu ekran/sekme görünmez.\nGörür: ${this.__labelOf.get(view)}\n`
+        + `Yönetir: ${this.__labelOf.get(manage)}` + (tip ? `\n\n${tip}` : ""), 520));
+      radios.addListener("changeSelection", e => {
+        const picked = e.getData()[0];
+        if (this.__quiet || !picked) {
+          return;
+        }
+        // Kutuların dinleyicileri bağımlılıkları uygular ve düğmeleri yeniden işaretler (__update): ara durum görünmesin diye
+        // önce Yönetir kutusu (Yönetir'de üstü olan görme kutusunu da seçer), sonra görme kutusu.
+        const level = picked.getModel();
+        manageBox.setValue(level === "manage");
+        viewBox.setValue(level !== "none");
+      });
+      this.__levelRows.push({ viewBox, manageBox, radios, buttons });
+      return row;
     },
 
     __setOpen(group, open) {
@@ -460,6 +569,11 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
           group.count.setValue(`${n}/${group.keys.length}`);
           group.all.setValue(n === 0 ? false : n === group.keys.length ? true : null);
         });
+        // Çift satırları kutulardan (Yönetir seçiliyse Yönetir, yalnız görme seçiliyse Görür, yoksa Yok).
+        this.__levelRows.forEach(row => {
+          const at = row.manageBox.getValue() ? 2 : row.viewBox.getValue() ? 1 : 0;
+          row.radios.setSelection([row.buttons[at]]);
+        });
         const exact = [];
         const contained = new Set();
         this.__roleButtons.forEach(({ role }) => {
@@ -500,5 +614,8 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       this.__rolePopup.destroy(); // köke eklenen açılır liste pencereyle birlikte gitmez
     }
     this.__rolePopup = null;
+    // Çift satırlarının görünmez kutuları hiçbir kapsayıcıda değil: pencereyle birlikte gitmez.
+    (this.__hiddenBoxes || []).forEach(box => box.dispose());
+    this.__hiddenBoxes = null;
   }
 });

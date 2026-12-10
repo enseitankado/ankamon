@@ -1136,7 +1136,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const can = feature => user.is_admin || user.features.includes(feature);
       const ICON = ankamon.ui.Shell.ICON;
       const items = [];
-      if (can("logs") && !opts.noLogs) {
+      if (can("logs.system") && !opts.noLogs) {
         items.push(this.menuButton(ICON.logs, "Logları göster", () =>
           qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_LOGS, device.id)));
       }

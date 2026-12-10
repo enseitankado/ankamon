@@ -32,6 +32,10 @@
  *   - Sonuçlar: zamanlanmış görevlerin her çalıştırması ve Ankamon'un kendi otomatik görevleri (ör. haftalık otomatik
  *     SSH denetimi) — cihaz başına başarılı/hatalı/ulaşılamadı sayıları; çift tık görev çıktısını açar (ui.Jobs),
  *     SSH denetimi ve anomali taraması sonuçları ayrıca Sağlık ▸ Denetle'de (sağ menü) — olağan yerlerine de yansır.
+ *
+ * Yetki (kullanıcı isteği 2026-12-10): "system.schedules" görür, "system.schedules.manage" yeni görev ekler; var olan
+ * görevin değiştirilip değiştirilemeyeceği satır başına sunucudan gelir (SchedulesApi editable — görevin işini yapma yetkisi,
+ * varlık kapsamı). Değiştirilemeyen görev çift tıkla yalnız görüntülenir.
  */
 qx.Class.define("ankamon.ui.system.UserSchedules", {
   extend: qx.core.Object,
@@ -58,12 +62,14 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
     __serverTypes: null,
     __buttons: null,
     __timer: null,
+    __canManage: false,
 
     __buildTasks() {
       const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
       const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
       const B = (label, fn, tip) => {
         const b = new qx.ui.form.Button(label).set({ padding: [3, 10], toolTipText: tip || null });
+        b.setUserData("tip", tip || null);
         b.addListener("execute", fn, this);
         bar.add(b);
         return b;
@@ -125,6 +131,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       this.__extHints = d.ext_hints || {}; // eklenti türlerinin açıklamaları (formu olmayan sunucu görevinde gösterilir)
       this.__schedules = d.schedules;
       this.__runsData = d.runs;
+      this.__canManage = d.can_manage !== false;
       const F = ankamon.util.Format;
       const at = sec => (sec ? F.dateTime(sec * 1000) : "");
       this.__table.getTableModel().setData(d.schedules.map((s, i) => [
@@ -213,7 +220,13 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
     __sync() {
       const s = this.__selected();
       const b = this.__buttons;
-      ["edit", "run", "toggle", "del"].forEach(k => b[k].setEnabled(!!s));
+      // Yalnız Görür: değiştirme düğmeleri kapalı; satırı değiştirme yetkisi yoksa (editable: false) da (sunucu ayrıca 403 döner).
+      const editable = !!s && s.editable !== false && this.__canManage;
+      ["edit", "run", "toggle", "del"].forEach(k => b[k].setEnabled(editable));
+      b.add.setEnabled(this.__canManage);
+      const why = this.__canManage ? (s && !editable ? "Bu görevi değiştirme yetkiniz yok: görevin işi ya da hedef cihazları yetkinizin dışında."
+        : null) : "Zamanlanmış görevler: yalnız Görür yetkiniz var.";
+      ["add", "edit", "run", "toggle", "del"].forEach(k => b[k].setToolTipText(why || b[k].getUserData("tip") || null));
       b.toggle.setLabel(s && !s.enabled ? "Etkinleştir" : "Durdur");
     },
 
@@ -221,8 +234,12 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       if (!this.__types) {
         return;
       }
+      const readOnly = s ? s.editable === false || !this.__canManage : !this.__canManage;
+      if (!s && readOnly) {
+        return;
+      }
       ankamon.ui.system.ScheduleEditor.open(s, this.__types, () => this.load().catch(e => ankamon.ui.Dialog.error(e)),
-        this.__serverTypes, this.__extTypes || {}, this.__extHints || {});
+        this.__serverTypes, this.__extTypes || {}, this.__extHints || {}, readOnly);
     },
 
     async __runNow() {
@@ -310,7 +327,8 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       }
       if (r.schedule_id) {
         const s = (this.__schedules || []).find(x => x.id === r.schedule_id);
-        item("Zamanlanmış görevi düzenle", () => this.__edit(s), !!s);
+        item(s && (s.editable === false || !this.__canManage) ? "Zamanlanmış görevi göster" : "Zamanlanmış görevi düzenle",
+          () => this.__edit(s), !!s);
       }
       table.setContextMenu(menu);
     }

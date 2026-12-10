@@ -33,6 +33,8 @@
  * values}). Şema action.json "params" biçimindedir (type: text | number | select | password | checkbox). Eklenti
  * ankamon.ext.Extensions.addSettingsTab ile bölümüne ek sekme koyabilir (ör. veri yönetimi): o zaman bölüm sekmelidir,
  * ilk sekme "Ayarlar" (form). Çekirdek hiçbir eklentiyi adıyla bilmez; her şey sunucudan ve kancalardan gelir.
+ * Yetki (kullanıcı isteği 2026-12-10): "system.extensions" görür, "system.extensions.manage" kaydeder; yalnız Görür'de form
+ * salt okunur, Kaydet yok (sunucu da 403 döner).
  */
 qx.Class.define("ankamon.ui.ExtensionsSettings", {
   extend: qx.ui.container.Composite,
@@ -190,6 +192,12 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       }
       const form = this.__buildForm(ext);
       pane.add(form);
+      const u = this.__user;
+      if (u && !u.is_admin && !(u.features || []).includes("system.extensions.manage")) {
+        form.setEnabled(false);
+        pane.add(new qx.ui.basic.Label("Eklentiler: yalnız Görür yetkiniz var — ayarlar değiştirilemez.").set({ textColor: "app-muted" }));
+        return pane;
+      }
       const save = new qx.ui.form.Button("Kaydet").set({ allowGrowX: false });
       save.addListener("execute", async () => {
         try {

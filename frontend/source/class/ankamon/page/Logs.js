@@ -37,6 +37,9 @@
  *
  * Önemsiz mesajlar sağ menüden "dışlanabilir" (sistem loglarında): uyan kayıtlar grid'de herkes için
  * gizlenir, silinmez — bkz. __exclude, __openExclusions ve backend LogExclusionsApi.
+ *
+ * Sekme başına yetki (kullanıcı isteği 2026-12-10): Sistem logları "logs.system" (Yönetir = dışlama, "logs.exclude"),
+ * Komut logları "logs.command"; yalnız yetkili sekmeler kurulur. Disk kullanımı düğmesi "diskusage" ile.
  */
 qx.Class.define("ankamon.page.Logs", {
   extend: ankamon.page.Base,
@@ -50,7 +53,7 @@ qx.Class.define("ankamon.page.Logs", {
     // Tür sekmeleri (kullanıcı isteği): Sistem logları / Komut logları. Sol ağaçta Loglar'ın alt seçenekleri
     // de bu sekmelerdir (bkz. ui.Shell PAGES tabs, Base.selectTab/_rememberTab); gövde seçili sekmenin içinde.
     this.__tabs = new qx.ui.tabview.TabView();
-    ankamon.page.Logs.KINDS.forEach(([key, label]) => {
+    ankamon.page.Logs.KINDS.filter(([key]) => this._can(ankamon.page.Logs.KIND_FEATURE[key])).forEach(([key, label]) => {
       const tab = new qx.ui.tabview.Page(label);
       tab.setLayout(new qx.ui.layout.VBox());
       tab.setUserData("key", key);
@@ -58,7 +61,7 @@ qx.Class.define("ankamon.page.Logs", {
     });
     this.add(this.__tabs, { flex: 1 });
     this._rememberTab(this.__tabs, "logs"); // son seçili tür (dinleyiciden önce: geri yükleme onu tetiklemesin)
-    this.__mode = this.currentTab() || "system";
+    this.__mode = this.currentTab() || (this.__tabs.getChildren()[0] && this.__tabs.getChildren()[0].getUserData("key")) || "system";
     this.__placeBody();
     this.__tabs.addListener("changeSelection", () => {
       this.__placeBody();
@@ -71,7 +74,9 @@ qx.Class.define("ankamon.page.Logs", {
   statics: {
     PAGE_SIZES: [100, 200, 500, 1000],
     // Tür sekmeleri: [anahtar (= mod, sol ağaç yaprağının "tab"ı — bkz. ui.Shell LOG_KINDS), etiket]
-    KINDS: [["system", "Sistem logları"], ["command", "Komut logları"]]
+    KINDS: [["system", "Sistem logları"], ["command", "Komut logları"]],
+    // Tür sekmesinin görme yetkisi (bkz. ui.Shell PAGES logs, backend/config/routes.php /api/logs, /api/command-logs).
+    KIND_FEATURE: { system: "logs.system", command: "logs.command" }
   },
 
   members: {
@@ -112,6 +117,9 @@ qx.Class.define("ankamon.page.Logs", {
     },
 
     __applyMode(mode) {
+      if (mode && !this._can(ankamon.page.Logs.KIND_FEATURE[mode] || "-")) {
+        return; // yetkisiz tür (ör. Genel bakış bağlantısından): sekmesi kurulmadı
+      }
       if (mode && mode !== this.__mode) {
         this.__mode = mode;
         this.__build();
@@ -140,6 +148,9 @@ qx.Class.define("ankamon.page.Logs", {
      * @param severity {String?} verilirse önem süzgeci de ("3" = Hata ve üstü) ayarlanır
      */
     setDeviceFilter(deviceId, severity) {
+      if (!this._can("logs.system")) {
+        return;
+      }
       this.__mode = "system";
       this.__build();
       this.selectTab("system"); // tür sekmesi de (aynı tür: dinleyici yeniden yüklemez)
@@ -277,7 +288,7 @@ qx.Class.define("ankamon.page.Logs", {
         this.__exclusionsButton.addListener("execute", () => this.__openExclusions());
         bar.add(this.__exclusionsButton);
       }
-      if (this._can("logs.manage")) {
+      if (this._can("diskusage")) {
         const diskUsage = new qx.ui.form.Button("Disk kullanımı");
         diskUsage.addListener("execute", () => this.__openDiskUsage());
         bar.add(diskUsage);
@@ -722,7 +733,7 @@ qx.Class.define("ankamon.page.Logs", {
 
     /**
      * Sistem ▸ Disk kullanımı sayfasını bu log türünün sekmesinde açar (bkz. page.DiskUsage). Yalnız
-     * 'logs.manage' yetkisiyle görünen düğmeden (bkz. __build()).
+     * 'diskusage' yetkisiyle görünen düğmeden (bkz. __build()).
      */
     __openDiskUsage() {
       qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { diskUsage: this.__mode });

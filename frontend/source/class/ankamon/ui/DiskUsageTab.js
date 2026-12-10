@@ -40,6 +40,9 @@
  *   remove   {Function} async row => silinen kayıt sayısı
  *   onDeleted{Function?} silme bittikten sonra (ör. arkadaki log grid'ini tazelemek için)
  *   download {Function?} row => indirme adresi (eklenti sekmeleri; çekirdek sekmeler EXPORT_MODES ile /api/storage/export)
+ *
+ * Yetki (kullanıcı isteği 2026-12-10): sayfayı "diskusage" açar (Görür); silme ve indirme Disk kullanımı'nın Yönetir'i
+ * "logs.manage" — yalnız Görür'de bu düğmeler ve menü maddeleri yok (sunucu da 403 döner).
  */
 qx.Class.define("ankamon.ui.DiskUsageTab", {
   extend: qx.ui.tabview.Page,
@@ -51,6 +54,7 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
   construct(page, spec) {
     super(spec.label);
     this.__spec = spec;
+    this.__canManage = page._can("logs.manage");
     this.setLayout(new qx.ui.layout.VBox(8));
     this.setPadding(8);
 
@@ -68,7 +72,7 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
     // İndir (kullanıcı isteği 2026-11-12): seçili kapsamların verisi dosya olarak — silmeyle aynı kapsam (bkz. backend
     // StorageExportApi; EXPORT_MODES). Eklenti sekmesi kendi indirme adresini spec.download(row) → url ile verir; ikisi de
     // yoksa düğme konmaz.
-    if (typeof spec.download === "function" || ankamon.ui.DiskUsageTab.EXPORT_MODES.includes(spec.mode)) {
+    if (this.__canManage && (typeof spec.download === "function" || ankamon.ui.DiskUsageTab.EXPORT_MODES.includes(spec.mode))) {
       this.__downloadBtn = new qx.ui.form.Button(`${ankamon.ui.Shell.ICON.backup} Seçilenleri indir`).set({
         enabled: false, toolTipText: "Seçili satırların verisini bilgisayarınıza indirir (loglar/ölçümler gzip'li CSV, görevler NDJSON, " +
           "ekran görüntüleri tar, yedekler kendi dosyası)"
@@ -78,7 +82,9 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
     }
     this.__deleteBtn = new qx.ui.form.Button(`${ankamon.ui.Shell.ICON.delete} Seçilenleri kalıcı sil`).set({ enabled: false });
     this.__deleteBtn.addListener("execute", () => this.__deleteMany(this.__selected()));
-    bar.add(this.__deleteBtn);
+    if (this.__canManage) {
+      bar.add(this.__deleteBtn);
+    }
     this.__status = new qx.ui.basic.Label("").set({ textColor: "app-muted", rich: true });
     bar.add(this.__status, { flex: 1 });
     this.add(bar);
@@ -147,6 +153,7 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
   members: {
     __spec: null,
     __downloadBtn: null,
+    __canManage: false,
 
     /** Sekmenin tanımı (page.DiskUsage.openWith sekmeyi spec.mode ile bulur). */
     getSpec() {
@@ -226,7 +233,7 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
         selModel.setSelectionInterval(tableRow, tableRow);
       }
       const selected = this.__selected();
-      if (!selected.length) {
+      if (!selected.length || !this.__canManage) {
         return;
       }
       const menu = new qx.ui.menu.Menu();
@@ -352,6 +359,12 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
       if (this.__spec.onDeleted) {
         this.__spec.onDeleted();
       }
+    }
+  },
+
+  destruct() {
+    if (!this.__canManage) {
+      this._disposeObjects("__deleteBtn"); // yalnız Görür'de bir kapsayıcıya eklenmedi: sekmeyle birlikte gitmez
     }
   }
 });

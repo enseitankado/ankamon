@@ -151,8 +151,8 @@ qx.Class.define("ankamon.page.Users", {
     __edit(target) {
       const isNew = !target;
       // Yeni kullanıcının varsayılan yetkileri (kullanıcı isteği): açma/kapatma/yeniden başlatma ve ekran
-      // yansıtma işaretli; Sensörler (metrics) işaretsiz.
-      target = target || { is_active: true, features: ["dashboard", "devices", "logs", "power", "cast"] };
+      // yansıtma işaretli; Sensörler (metrics) işaretsiz. Loglar sayfasının iki sekmesi de (2026-12-10: sekme başına yetki).
+      target = target || { is_active: true, features: ["dashboard", "devices", "logs", "logs.system", "logs.command", "power", "cast"] };
       // Yönetici olmayan ekleyici (users.create): katalog kendi yetkileriyle sınırlı, varsayılanlar da onlardan.
       const limits = isNew && !this._user.is_admin ? this.__limits : null;
       const catalog = limits ? this.__features.filter(f => limits.features.includes(f.key)) : this.__features;

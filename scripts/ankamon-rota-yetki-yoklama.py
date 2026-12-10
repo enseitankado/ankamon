@@ -69,14 +69,25 @@ _spec = importlib.util.spec_from_file_location("ankamon_rota_yetki_denetimi", KO
 statik = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(statik)
 
-# 'user' düzeyinde ama işleyicide atom denetimi olan uçlar: en az biri gerekir.
+# 'user' düzeyinde ama işleyicide atom denetimi olan uçlar: en az biri gerekir. Liste listesi = her alt listeden en az biri
+# (ör. bulgu yolu VE sekme yetkisi — kullanıcı isteği 2026-12-10).
 IC_DENETIM = {
-    "GET /api/device-health": ["anomalies", "diagnose"],
+    "GET /api/device-health": [["anomalies", "diagnose"], ["anomalies.status", "anomalies.kinds"]],
     "GET /api/network/locations": ["network", "devices", "envanter"],
+}
+# Rota atomuna EK olarak işleyicinin istediği yetkiler (her alt listeden en az biri): rota bulgu yolunu, işleyici sekme
+# yetkisini denetler (Sağlık sekmeleri — kullanıcı isteği 2026-12-10).
+EK_ATOMLAR = {
+    "GET /api/anomalies": [["anomalies.history", "anomalies.reports"]],
+    "GET /api/diagnose": [["anomalies.reports"]],
+    "GET /api/diagnose/latest": [["anomalies.reports"]],
+    "GET /api/diagnose/{id}": [["anomalies.reports"]],
 }
 # Varlık erişimi gruplarla sınırlı kullanıcıya bilerek kapalı (tüm cihazların toplu verisi; ret = güvenli yön).
 KISITLIYA_KAPALI = {
     "GET /api/metrics/info",  # Ölçüm bilgisi: tüm cihazların seri/sıkıştırma istatistiği; kapsamlı rol tabloyu okuyamaz → 403
+    # Denetim türleri ayarları bütün tesisi etkiler (AnomaliesApi::requireFacilityWide).
+    "PUT /api/anomaly-kinds", "GET /api/after-hours-watch", "PUT /api/after-hours-watch", "PUT /api/diagnose/interval",
 }
 # nginx auth_request uçları → gereken atom (grafana ayrıca kısıtsız kapsam ister).
 AUTH_ISTEGI = {
@@ -96,7 +107,8 @@ KAPSAM_ADRESLERI = {
 # Cihazsız görev matrisi: tür → atomlardan biri (spec cihaz denetiminden ÖNCE yetkiyi sorar; cihaz yoksa 400, görev yazılmaz).
 GOREV_MATRISI = {
     "wol": ["power"], "whoami": ["screen"], "wake": ["screen"], "sleep": ["screen"], "facts": ["devices", "screen"],
-    "diagnose": ["diagnose"], "screen_lock": ["screen.lock"], "cast_stop": ["cast"], "screenshot": ["screen.screenshot"],
+    "diagnose": [["diagnose"], ["anomalies.reports.manage"]], "anomaly_scan": [["anomalies"], ["anomalies.reports.manage"]],
+    "screen_lock": ["screen.lock"], "cast_stop": ["cast"], "screenshot": ["screen.screenshot"],
     "relay_stop": ["screen.relay"], "home_sizes": ["devices.backup"], "password_status": ["devices.passwords"],
     "accounts": ["devices.login", "devices.backup", "devices.users", "devices.passwords"],
 }
@@ -122,7 +134,10 @@ def istek(temel: str, metod: str, yol: str, cerez: str, govde: dict | None = Non
         return 0, str(e).encode()
 
 
-def sahip(kisi: dict, atomlar: list[str]) -> bool:
+def sahip(kisi: dict, atomlar: list) -> bool:
+    """atomlar: düz liste = en az biri; liste listesi = her alt listeden en az biri."""
+    if atomlar and all(isinstance(a, list) for a in atomlar):
+        return all(sahip(kisi, grup) for grup in atomlar)
     return bool(kisi.get("yonetici")) or any(statik.atom(a) in {statik.atom(x) for x in kisi["atomlar"]} for a in atomlar)
 
 
@@ -159,7 +174,7 @@ def beklenti(r: dict, kisi: dict, pasif: frozenset = frozenset()) -> str:
         return "izin" if anahtar not in IC_DENETIM or sahip(kisi, IC_DENETIM[anahtar]) else "ret"
     if erisim == "admin":
         return "ret"
-    return "izin" if sahip(kisi, [erisim]) else "ret"
+    return "izin" if sahip(kisi, [erisim]) and all(sahip(kisi, g) for g in EK_ATOMLAR.get(anahtar, [])) else "ret"
 
 
 def yokla(a) -> int:

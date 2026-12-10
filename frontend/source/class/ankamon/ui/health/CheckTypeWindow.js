@@ -56,7 +56,7 @@ qx.Class.define("ankamon.ui.health.CheckTypeWindow", {
     /**
      * @param row {Map} Catalog satırı: {type: "watch", kind, k} ya da {type: "ssh", group, level, what, how, every,
      *   days, daysDefault}; ortak: check, path, source
-     * @param canEdit {Boolean} yönetici mi
+     * @param canEdit {Boolean} ayarlar değiştirilebilir mi (Denetim türleri «Yönetir» — anomalies.kinds.manage, bütün tesis kapsamı)
      * @param onSaved {Function} kayıttan sonra (sayfayı tazelemek için)
      */
     open(row, canEdit, onSaved) {
@@ -131,7 +131,7 @@ qx.Class.define("ankamon.ui.health.CheckTypeWindow", {
         };
         [every, level, scan].forEach(w => w.setEnabled(canEdit && (w !== scan || !!k.scan_supported)));
         // Kullanıcının yapılandırması gereken tür (kullanıcı isteği 2026-12-09 — Açık kalan cihaz): durum + "Yapılandır…"
-        // (yalnız yönetici; bkz. ui.anomaly.AfterHoursWindow, backend AfterHoursWatchApi).
+        // (Denetim türleri «Yönetir»i; bkz. ui.anomaly.AfterHoursWindow, backend AfterHoursWatchApi).
         if (k.configurable && row.kind === ankamon.ui.anomaly.AfterHoursWindow.KIND) {
           const state = new qx.ui.basic.Label(esc(k.config_text || "")).set({
             rich: true, wrap: true, allowGrowX: true, textColor: k.configured ? null : "#c5221f"
@@ -139,7 +139,7 @@ qx.Class.define("ankamon.ui.health.CheckTypeWindow", {
           const configure = new qx.ui.form.Button("Yapılandır…").set({
             enabled: canEdit, allowGrowX: false, alignY: "middle",
             toolTipText: canEdit ? "Denetimin açılıp kapanması ve hangi varlıkların denetleneceği (mesai saatleri Ayarlar ▸ Kuruluş'ta)."
-              : "Yalnız yönetici yapılandırabilir."
+              : "Yapılandırma yetkiniz yok (Sağlık ▸ Denetim türleri: Yönetir)."
           });
           configure.addListener("execute", () => ankamon.ui.anomaly.AfterHoursWindow.open(status => {
             if (status && !state.isDisposed()) {
@@ -168,7 +168,7 @@ qx.Class.define("ankamon.ui.health.CheckTypeWindow", {
       }
       win.add(grid, { flex: 1 });
       if (!canEdit) {
-        win.add(new qx.ui.basic.Label("Ayarları yalnız yönetici değiştirebilir.").set({ textColor: "app-muted" }));
+        win.add(new qx.ui.basic.Label("Ayarları değiştirme yetkiniz yok (Sağlık ▸ Denetim türleri: Yönetir).").set({ textColor: "app-muted" }));
       }
 
       const close = new qx.ui.form.Button("Kapat");

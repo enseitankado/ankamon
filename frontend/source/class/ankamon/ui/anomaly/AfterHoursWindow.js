@@ -27,8 +27,8 @@
 
 /**
  * Açık kalan cihaz anomalisinin yapılandırması (kullanıcı isteği 2026-12-09) — Sağlık ▸ Yardım ▸ Denetim türleri ▸ Açık kalan
- * cihaz ▸ "Yapılandır…" ve Sistem ▸ Ayarlar ▸ Kuruluş ▸ Mesai saatleri'ndeki düğmeden açılır; yalnız yönetici (GET/PUT
- * /api/after-hours-watch 'admin', bkz. backend AfterHoursWatchApi).
+ * cihaz ▸ "Yapılandır…" ve Sistem ▸ Ayarlar ▸ Kuruluş ▸ Mesai saatleri'ndeki düğmeden açılır; yetki Denetim türleri'nin
+ * «Yönetir»i (GET/PUT /api/after-hours-watch 'anomalies.kinds.manage', bütün tesis kapsamı — bkz. backend AfterHoursWatchApi).
  *
  *  - Mesai saatleri burada düzenlenmez, Ayarlar ▸ Kuruluş'tadır; tanımsızsa pencere bunu söyler (denetim çalışmaz).
  *  - "Denetim etkin" + varlık listesi: başlangıçta BÜTÜN varlıklar işaretli (Ağ ▸ Varlıklar; Ankamon sunucusu listelenmez);

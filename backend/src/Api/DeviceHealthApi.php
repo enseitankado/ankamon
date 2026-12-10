@@ -31,6 +31,7 @@ declare(strict_types=1);
 namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
+use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\Request;
@@ -48,6 +49,8 @@ use Ankamon\Core\Request;
  * Bulgu: {device_id, device, path, source, how, check, level (bad|warn|info), text, advice, since, run_id}.
  * Yetki: Sürekli izleme bulguları 'anomalies', SSH denetimi bulguları 'diagnose' ister; kullanıcı yalnız yetkili
  * olduğu yolu görür (paths alanı). İstek başına ölçüm yapılmaz: ikisi de önceden hesaplanmış kayıtlardır.
+ * Sekme yetkisi (kullanıcı isteği 2026-12-10): bulgular Durum sekmesinin ('anomalies.status'), tür listesi Yardım ▸ Denetim
+ * türlerinin ('anomalies.kinds') verisidir — ikisinden biri gerekir; Durum yetkisi yoksa bulgu ve cihaz listesi boş döner.
  */
 final class DeviceHealthApi
 {
@@ -58,16 +61,17 @@ final class DeviceHealthApi
     {
         $watch = Auth::can($user, 'anomalies');
         $ssh = Auth::can($user, 'diagnose');
-        if (!$watch && !$ssh) {
+        $status = Auth::can($user, 'anomalies.status');
+        if ((!$watch && !$ssh) || (!$status && !Auth::can($user, 'anomalies.kinds'))) {
             throw ApiError::forbidden();
         }
-        $devices = Db::all(
+        $devices = $status ? Db::all(
             "SELECT id, COALESCE(NULLIF(label, ''), hostname, host(ip)) AS name, online, host(ip) AS ip
              FROM devices ORDER BY 2"
-        );
+        ) : [];
         $findings = [];
         $kinds = AnomaliesApi::kinds();
-        if ($watch) {
+        if ($watch && $status) {
             $rows = Db::all(
                 "SELECT a.id, a.kind, a.device_id, COALESCE(NULLIF(b.label, ''), NULLIF(a.device_name, ''), a.host) AS device,
                         extract(epoch FROM a.started_at)::bigint AS since, a.detail
@@ -90,7 +94,7 @@ final class DeviceHealthApi
             }
         }
         $lastRuns = [];
-        if ($ssh) {
+        if ($ssh && $status) {
             foreach ((new DiagnoseApi())->latest()['job']['targets'] as $t) {
                 $bid = (int) $t['device_id'];
                 $how = ($t['run_auto'] === true || $t['run_auto'] === 't' ? 'Haftalık otomatik uzak bağlantı denetimi'
@@ -128,6 +132,8 @@ final class DeviceHealthApi
             'ssh_every' => $ssh ? self::sshEvery() : null,
             'ssh_interval_days' => $ssh ? DiagnoseApi::intervalDays() : null,
             'ssh_interval_default' => $ssh ? (float) (getenv('DIAGNOSE_INTERVAL_DAYS') ?: 7) : null,
+            // Denetim türleri ayarları değiştirilebilir mi (Yönetir + bütün tesis kapsamı — AnomaliesApi::requireFacilityWide).
+            'kinds_editable' => Auth::can($user, 'anomalies.kinds.manage') && !AssetGroupScope::restricted($user),
             'generated_at' => time(),
         ];
     }

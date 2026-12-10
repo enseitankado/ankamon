@@ -45,10 +45,13 @@ qx.Class.define("ankamon.ui.system.Services", {
   construct(page) {
     super(page, "Servisler");
     const ICON = ankamon.ui.Shell.ICON;
+    // Başlat/Durdur Servisler'in «Yönetir»i (infra.services.manage — kullanıcı isteği 2026-12-10).
+    this.__canControl = page._can("infra.services.manage");
     this.__buttons = [
       ["start", "▶ Başlat"], ["stop", `${ICON.shutdown} Durdur`], ["restart", "↻ Yeniden başlat"]
     ].map(([action, label]) => {
-      const btn = new qx.ui.form.Button(label).set({ enabled: false });
+      const btn = new qx.ui.form.Button(label).set({ enabled: false,
+        toolTipText: this.__canControl ? null : "Servisler: yalnız Görür yetkiniz var." });
       btn.addListener("execute", () => this.__control(action));
       this._bar.addAt(btn, this._bar.getChildren().length - 1);
       return btn;
@@ -84,6 +87,7 @@ qx.Class.define("ankamon.ui.system.Services", {
 
   members: {
     __table: null,
+    __canControl: false,
     __buttons: null,
     __timer: null,
     __services: null,
@@ -132,7 +136,7 @@ qx.Class.define("ankamon.ui.system.Services", {
     },
 
     __updateButtons() {
-      const sel = this.__selected().filter(s => s.controllable);
+      const sel = this.__canControl ? this.__selected().filter(s => s.controllable) : [];
       const [start, stop, restart] = this.__buttons;
       start.setEnabled(sel.some(s => s.state !== "RUNNING"));
       stop.setEnabled(sel.some(s => s.state === "RUNNING"));

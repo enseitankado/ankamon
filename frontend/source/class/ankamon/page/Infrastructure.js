@@ -26,11 +26,13 @@
  */
 
 /**
- * Sistem ▸ Altyapı (yalnız yönetici; kullanıcı isteği 2026-12-03): Ankamon konteynerinin altyapısı tek menü
+ * Sistem ▸ Altyapı (kullanıcı isteği 2026-12-03): Ankamon konteynerinin altyapısı tek menü
  * seçeneğinde sekmeli — Servisler, Veritabanı, Yapılandırma, Yazılımlar. Eskiden Servisler/Veritabanı/Yapılandırma
  * Sistem sayfasının sekmeleri (ağaçta alt seçenek), Yazılımlar ayrı sayfaydı; sekmeler ağaçta alt seçenek DEĞİL,
  * yalnız sayfanın sekme çubuğunda. Her sekme bir ui.system.Tab'dır (görününce kendini yükler); "Yenile" yok —
  * sayfa açılınca/ağaçta yeniden tıklanınca görünen sekme yüklenir (bkz. page.System).
+ * Sekme başına yetki (kullanıcı isteği 2026-12-10; önceden yalnız yönetici): infra.services (Yönetir: infra.services.manage
+ * — başlat/durdur), infra.database, infra.config, infra.software (salt görüntüleme); yalnız yetkili sekmeler kurulur.
  */
 qx.Class.define("ankamon.page.Infrastructure", {
   extend: ankamon.page.Base,
@@ -38,8 +40,10 @@ qx.Class.define("ankamon.page.Infrastructure", {
   construct(user) {
     super(user, "Altyapı");
     this.__tabs = new qx.ui.tabview.TabView();
-    [ankamon.ui.system.Services, ankamon.ui.system.Database, ankamon.ui.system.Config, ankamon.ui.system.Software]
-      .forEach(Tab => this.__tabs.add(new Tab(this)));
+    const S = ankamon.ui.system;
+    [[S.Services, "infra.services"], [S.Database, "infra.database"], [S.Config, "infra.config"], [S.Software, "infra.software"]]
+      .filter(([Tab, feature]) => Tab && this._can(feature))
+      .forEach(([Tab]) => this.__tabs.add(new Tab(this)));
     this._rememberTab(this.__tabs, "infra"); // son seçili sekme (bkz. Base._rememberTab)
     this.add(this.__tabs, { flex: 1 });
   },

@@ -238,7 +238,10 @@ qx.Class.define("ankamon.ui.system.Shutdown", {
       this.__running.setValue(active ? this.__runningHtml(st) : "");
       this.__running.setVisibility(active ? "visible" : "excluded");
       this.__showProgress.setVisibility(active ? "visible" : "excluded");
-      this.__start.setEnabled(!active && !!d.ready);
+      // Kapatmayı başlatmak Kapat'ın «Yönetir»i (system.shutdown.manage — kullanıcı isteği 2026-12-10).
+      const canStart = this._page._can("system.shutdown.manage");
+      this.__start.setEnabled(canStart && !active && !!d.ready);
+      this.__start.setToolTipText(canStart ? null : "Kapat: yalnız Görür yetkiniz var.");
       this.__startNote.setValue(!d.ready ? "Kapatma yürütücüsü (shutdown-ops servisi) çalışmıyor — Sistem ▸ Altyapı ▸ Servisler"
         : active ? "Bir kapatma zaten sürüyor" : "");
     },

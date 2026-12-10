@@ -338,7 +338,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       const buttons = [];
       // Loglar (kullanıcı isteği 2026-11-11: Cihazlar/Varlıklar sağ menüsünden buraya taşındı): Loglar sayfasını bu
       // cihaza süzülmüş açar (bkz. ui.Shell.OPEN_LOGS).
-      if (device && can("logs")) {
+      if (device && can("logs.system")) {
         const logs = new qx.ui.form.Button("Loglar").set({ toolTipText: "Loglar sayfasını bu bilgisayarın loglarına süzülmüş açar" });
         logs.addListener("execute", () => {
           qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_LOGS, device.id);

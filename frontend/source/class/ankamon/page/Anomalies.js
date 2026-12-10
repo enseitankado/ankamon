@@ -35,6 +35,12 @@
  *   - SSH denetimi (yetki "diagnose"): Ankamon cihaza SSH ile girip ölçer; haftalık otomatik ya da Denetle sekmesinden elle
  *     (worker/ankamon/executor/diagnose.py).
  *
+ * Sekme başına yetki (kullanıcı isteği 2026-12-10): her sekme kendi yetkisiyle kurulur (Durum anomalies.status, Denetle
+ * anomalies.reports — tarama başlatmak anomalies.reports.manage, Geçmiş anomalies.history, Bildirimler anomalies.notify —
+ * düzenleme anomalies.notify.manage, Yardım ▸ Denetim türleri anomalies.kinds — ayarlar anomalies.kinds.manage) ve ancak
+ * gösterdiği bulgu yolunun yetkisiyle birlikte (anomalies / diagnose). Yalnız Görür yetkisi olan kullanıcıda değiştirme
+ * düğmeleri kapalıdır; sunucu da 403 döner.
+ *
  * Sekmeler (bu sırayla; her biri yalnız kendi yetkisiyle):
  *  - "Durum" (ui.health.Status): her cihazın şu anki sağlığı, iki yolun bulguları tek tabloda (GET /api/device-health).
  *  - "Denetle" (ui.anomaly.Scan; kimlik "reports"): eski "Denetle" ve "Tara" sekmeleri tek sekmede (kullanıcı isteği
@@ -57,32 +63,34 @@ qx.Class.define("ankamon.page.Anomalies", {
     super(user, null);
     const watch = this._can("anomalies");
     const ssh = this._can("diagnose");
+    // Bulgu yolu (hangi bulgular) + sekme yetkisi (hangi sekmeler) — bkz. sınıf notu.
+    const health = watch || ssh;
 
     // "Yenile" düğmesi yok (kullanıcı isteği 2026-11-13): sayfa her açıldığında ve ağaçta yeniden tıklanınca yenilenir.
 
     this.__tabs = new qx.ui.tabview.TabView();
     // Yalnız bir eklenti sekmesinin yetkisi olan kullanıcıda Durum/Denetle kurulmaz.
-    const health = watch || ssh;
-    if (health) {
+    if (health && this._can("anomalies.status")) {
       this.__status = new ankamon.ui.health.Status(this);
       this.__tabs.add(this.__status);
     }
     // Denetle = eski Denetle (SSH denetim raporları) + eski Tara tek sekmede; raporlar sekmenin ③ bölümüne gömülür.
-    if (ssh) {
+    const reports = health && this._can("anomalies.reports");
+    if (reports && ssh) {
       this.__reportsPage = new ankamon.page.Diagnose(user);
     }
-    if (health) {
+    if (reports) {
       this.__scan = new ankamon.ui.anomaly.Scan(this, this.__reportsPage);
       this.__tabs.add(this.__scan);
     }
     if (this.__reportsPage && this.__reportsPage.bindTabButton) {
       this.__reportsPage.bindTabButton(this.__scan.getButton());
     }
-    if (watch) {
+    if (watch && this._can("anomalies.history")) {
       this.__history = new ankamon.ui.anomaly.Records(this, this.__periodRow());
       this.__tabs.add(this.__history);
     }
-    if (watch) {
+    if (watch && this._can("anomalies.notify")) {
       this.__notifications = new ankamon.ui.anomaly.Notifications(this);
       this.__tabs.add(this.__notifications);
     }
@@ -94,7 +102,7 @@ qx.Class.define("ankamon.page.Anomalies", {
     const guide = new qx.ui.tabview.Page("Kılavuz").set({ layout: new qx.ui.layout.Grow(), padding: 4 });
     guide.add(guidePage);
     this.__helpTabs.add(guide);
-    if (health) {
+    if (health && this._can("anomalies.kinds")) {
       this.__catalog = new ankamon.ui.health.Catalog(this);
       this.__helpTabs.add(this.__catalog);
     }
@@ -239,11 +247,13 @@ qx.Class.define("ankamon.page.Anomalies", {
     },
 
     async _refresh() {
-      if (!this.__status) {
+      // Durum ve Denetim türleri /device-health'ten, Geçmiş ve Denetle'nin süren bulguları /anomalies'ten (sekme yetkisine göre).
+      const wantRecords = this.__history || (this.__scan && this._can("anomalies"));
+      if (!this.__status && !this.__catalog && !wantRecords) {
         return;
       }
-      const tasks = [ankamon.io.Api.get("/device-health")];
-      if (this.__history) {
+      const tasks = [this.__status || this.__catalog ? ankamon.io.Api.get("/device-health") : null];
+      if (wantRecords) {
         const days = this.__days;
         const to = Math.floor(Date.now() / 1000);
         const from = days ? to - days * 86400 : 0;
@@ -253,8 +263,12 @@ qx.Class.define("ankamon.page.Anomalies", {
       if (this.isDisposed()) {
         return;
       }
-      this.__status.setData(health);
-      this.__catalog.setData(health);
+      if (health && this.__status) {
+        this.__status.setData(health);
+      }
+      if (health && this.__catalog) {
+        this.__catalog.setData(health);
+      }
       if (anomalies) {
         const { data, from } = anomalies;
         const rows = data.anomalies.map(a => Object.assign(a, {
@@ -263,11 +277,15 @@ qx.Class.define("ankamon.page.Anomalies", {
           kindDesc: (data.kinds[a.kind] || {}).description || "",
           text: ankamon.page.Anomalies.describe(a)
         }));
-        this.__history.setData(rows, from);
+        if (this.__history) {
+          this.__history.setData(rows, from);
+        }
         // Denetle ▸ ③ Sonuçlar: süren sürekli izleme bulguları da birleşik grid'de (kaynağı loglar/ölçümler).
-        this.__scan.setActive(rows);
-        this.__scan.setKinds(data.kinds, data.last_scan_job);
-      } else {
+        if (this.__scan) {
+          this.__scan.setActive(rows);
+          this.__scan.setKinds(data.kinds, data.last_scan_job);
+        }
+      } else if (this.__scan) {
         this.__scan.setKinds({}, null);
       }
       // Açık gömülü sayfa (rapor/yardım) da tazelensin.

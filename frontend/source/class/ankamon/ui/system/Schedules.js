@@ -31,7 +31,7 @@
  *     otomatik görevlerin sonuçları — bkz. ui.system.UserSchedules, ScheduleEditor (/api/schedules).
  *   - Sistem işleri (/api/system/jobs): TimescaleDB politikaları (sıkıştırma, saklama, özet yenileme — son çalışma,
  *     durum, sonraki), rutin yedekleme ve arka plan görevlerinin ilerleme kayıtları. Seçili bir politika
- *     "Şimdi çalıştır" ile hemen tetiklenebilir.
+ *     "Şimdi çalıştır" ile hemen tetiklenebilir (Yönetir: "system.schedules.manage" — kullanıcı isteği 2026-12-10).
  */
 qx.Class.define("ankamon.ui.system.Schedules", {
   extend: ankamon.ui.system.Tab,
@@ -87,9 +87,13 @@ qx.Class.define("ankamon.ui.system.Schedules", {
       { id: "next", label: "Sonraki", width: 150 },
       { id: "runs", label: "Çalışma / hata", width: 110 }
     ], { prefsKey: "system.schedules.columns", filterable: true });
+    const canRun = page._can("system.schedules.manage");
+    if (!canRun) {
+      this.__run.setToolTipText("Zamanlanmış görevler: yalnız Görür yetkiniz var.");
+    }
     this.__table.getSelectionModel().addListener("changeSelection", () => {
       const p = this.__selected();
-      this.__run.setEnabled(!!p && p.runnable);
+      this.__run.setEnabled(canRun && !!p && p.runnable);
     });
     system.add(this.__table, { flex: 1 });
 
