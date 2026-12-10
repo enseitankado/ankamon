@@ -1986,7 +1986,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       // "Çalıştır" ek onay sormaz: pencere hemen kapanır, görev beklemeden başlar ve canlı çıktı
       // penceresi açılır (bkz. ui.Jobs) — seçim + Çalıştır zaten bilinçli bir onaydır.
       const runBtn = new qx.ui.form.Button("Çalıştır");
-      runBtn.addListener("execute", () => {
+      runBtn.addListener("execute", async () => {
         const action = current();
         if (action && action.extEntry) {
           win.close();
@@ -2019,9 +2019,24 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           this.openActionUi(action, devices[0]);
           return;
         }
-        win.close();
-        this.__job({ type: "action", action: action.id, device_ids: ids, values: form ? form.values() : {} },
-          `Komut çıktısı — ${action.title}`);
+        let values = form ? form.values() : {};
+        // Kullanıcı adı kutusu boşsa cihazdaki kullanıcılar listelenir, işaretlenenlerle çalışır (kullanıcı isteği 2026-12-10;
+        // ui.devices.ReadyCommandAccountPicker). Liste kapatılırsa bu pencere açık kalır.
+        const Accounts = ankamon.ui.devices.ReadyCommandAccountPicker;
+        if (Accounts.needed(action, values)) {
+          runBtn.setEnabled(false);
+          values = await Accounts.complete(action, devices, values);
+          if (!runBtn.isDisposed()) {
+            runBtn.setEnabled(true);
+          }
+          if (!values) {
+            return;
+          }
+        }
+        if (!win.isDisposed()) {
+          win.close();
+        }
+        this.__job({ type: "action", action: action.id, device_ids: ids, values }, `Komut çıktısı — ${action.title}`);
       });
       ankamon.ui.Dialog.buttons(win, [runBtn]);
       win.open();
@@ -2052,7 +2067,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           const field = form.password(p.key, p.label, null, p.boot_wipe_note && bootWipe ? { note: this.BOOT_WIPE_NOTE, hint: this.BOOT_WIPE_HINT } : null);
           field.getContentElement().setAttribute("autocomplete", "new-password");
         } else {
-          form.text(p.key, p.label, p.default);
+          // Kullanıcı adları kutusu (action.json "account_picker"): boş bırakılırsa çalıştırırken liste açılır — ipucunda söylenir.
+          form.text(p.key, p.label, p.default, p.account_picker ? ankamon.ui.devices.ReadyCommandAccountPicker.PLACEHOLDER : null);
         }
       });
       // Salt okunur, başka alandan üretilen alan: yazıldıkça dolar (bkz. user-add "derive").
@@ -2103,9 +2119,24 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       win.add(new qx.ui.basic.Label(esc(description)).set({ rich: true, wrap: true, textColor: "app-muted" }));
       win.add(form);
       const runBtn = new qx.ui.form.Button("Çalıştır");
-      runBtn.addListener("execute", () => {
-        win.close();
-        this.__job({ type: "action", action: action.id, device_ids: ids, values: form.values() }, caption);
+      runBtn.addListener("execute", async () => {
+        // Kullanıcı adı kutusu boşsa önce kullanıcı listesi (bkz. run; ui.devices.ReadyCommandAccountPicker).
+        const Accounts = ankamon.ui.devices.ReadyCommandAccountPicker;
+        let values = form.values();
+        if (Accounts.needed(action, values)) {
+          runBtn.setEnabled(false);
+          values = await Accounts.complete(action, devices, values);
+          if (!runBtn.isDisposed()) {
+            runBtn.setEnabled(true);
+          }
+          if (!values) {
+            return;
+          }
+        }
+        if (!win.isDisposed()) {
+          win.close();
+        }
+        this.__job({ type: "action", action: action.id, device_ids: ids, values }, caption);
       });
       ankamon.ui.Dialog.buttons(win, [runBtn]);
       win.open();

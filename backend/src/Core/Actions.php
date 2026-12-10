@@ -107,7 +107,50 @@ final class Actions
             }
         }
         uasort($actions, static fn($a, $b) => [$a['category'], $a['title']] <=> [$b['category'], $b['title']]);
-        return $actions;
+        return self::placeListedAfter($actions);
+    }
+
+    /**
+     * action.json "listed_after": "<kimlik>" — işlem, aynı kategorideki o işlemin HEMEN ardından listelenir (kullanıcı isteği
+     * 2026-12-10: «Kullanıcı ayarlarını geri al», «… varsayılana sıfırla»nın altında; ada göre sırada önüne düşüyordu). Bütün
+     * hazır komut listeleri (Komut çalıştır, web terminal, görev yöneticisi, zamanlanmış görevler) bu sırayı kullanır.
+     * Hedef yoksa ya da başka kategorideyse alan yok sayılır (işlem ada göre yerinde kalır); zincir (A → B → C) desteklenir.
+     * @param array<string,array<string,mixed>> $actions kategori + ada göre sıralı
+     * @return array<string,array<string,mixed>>
+     */
+    private static function placeListedAfter(array $actions): array
+    {
+        $followers = [];
+        foreach ($actions as $id => $action) {
+            $after = $action['listed_after'] ?? null;
+            if (is_string($after) && $after !== (string) $id && isset($actions[$after])
+                && $actions[$after]['category'] === $action['category']) {
+                $followers[$after][] = (string) $id;
+            }
+        }
+        if (!$followers) {
+            return $actions;
+        }
+        $following = array_fill_keys(array_merge(...array_values($followers)), true);
+        $ordered = [];
+        $place = static function (string $id) use (&$place, &$ordered, $actions, $followers): void {
+            if (isset($ordered[$id])) {
+                return;
+            }
+            $ordered[$id] = $actions[$id];
+            foreach ($followers[$id] ?? [] as $next) {
+                $place($next);
+            }
+        };
+        foreach (array_keys($actions) as $id) {
+            if (!isset($following[(string) $id])) {
+                $place((string) $id);
+            }
+        }
+        foreach (array_keys($actions) as $id) {   // döngüdeki (birbirini gösteren) işlemler kaybolmasın
+            $place((string) $id);
+        }
+        return $ordered;
     }
 
     /**

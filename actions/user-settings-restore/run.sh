@@ -426,7 +426,7 @@ arsivleri_listele() {
         if [ -e "$KOK/$ad/geri-yuklendi" ]; then
             durum="geri yüklendi $(sed -n 's/^Geri yüklendi: //p' "$KOK/$ad/geri-yuklendi" | head -1)"
         elif [ "$ad" = "$secilecek" ]; then
-            durum="bekliyor — Arşiv boş bırakılırsa bu geri yüklenir"
+            durum="bekliyor — «Saklanan ayarların adı» boş bırakılırsa bu geri yüklenir"
         else
             durum="bekliyor"
         fi
@@ -471,7 +471,7 @@ while IFS= read -r U <&3; do
             continue
         fi
         if [ -e "$SRC/geri-yuklendi" ]; then
-            echo "✗ $U: «$ARSIV» zaten geri yüklendi ($(sed -n 's/^Geri yüklendi: //p' "$SRC/geri-yuklendi" | head -1)) — o geri almayı geri almak için Arşiv'i boş bırakın"
+            echo "✗ $U: «$ARSIV» zaten geri yüklendi ($(sed -n 's/^Geri yüklendi: //p' "$SRC/geri-yuklendi" | head -1)) — o geri almayı geri almak için «Saklanan ayarların adı» kutusunu boş bırakın"
             HATA=$((HATA + 1))
             continue
         fi
@@ -542,7 +542,7 @@ if [ "$KISI" -eq 0 ]; then
         echo "Bu cihazda oturum açabilen (korunan hesaplar dışında) kullanıcı yok."
         exit 0
     fi
-    echo "Kullanıcı adı verilmedi (ya da «Bütün kullanıcılar» seçin)." >&2
+    echo "Kullanıcı adı verilmedi (ya da «Cihazdaki bütün kullanıcılar»ı seçin)." >&2
     exit 2
 fi
 

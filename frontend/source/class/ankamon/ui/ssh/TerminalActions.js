@@ -141,10 +141,13 @@ qx.Class.define("ankamon.ui.ssh.TerminalActions", {
       const run = new qx.ui.form.Button("Terminalde çalıştır");
       run.addListener("execute", async () => {
         run.setEnabled(false);
-        const ok = await this.__send(action, form ? form.values() : {}, devices, frame);
-        if (ok) {
+        // Kullanıcı adı kutusu boşsa önce cihazdaki kullanıcılar listelenir (Komut çalıştır'la aynı — kullanıcı isteği 2026-12-10;
+        // ui.devices.ReadyCommandAccountPicker); liste kapatılırsa bu pencere açık kalır.
+        const values = await ankamon.ui.devices.ReadyCommandAccountPicker.complete(action, devices, form ? form.values() : {});
+        const ok = !!values && await this.__send(action, values, devices, frame);
+        if (ok && !win.isDisposed()) {
           win.close();
-        } else {
+        } else if (!run.isDisposed()) {
           run.setEnabled(true);
         }
       });

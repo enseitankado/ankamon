@@ -1,13 +1,14 @@
 {
   "title": "Kullanıcı ayarlarını geri al",
-  "description": "«Kullanıcı ayarlarını varsayılana sıfırla» işleminin kullanıcının ev dizininde (~/.ankamon-geri-al/) bıraktığı arşivi geri yükler. Arşiv adı boşsa en son, henüz geri yüklenmemiş arşiv kullanılır. Geri yüklemeden önce o anki ayarlar yeni bir arşive alınır: bu işlemi yeniden (arşiv adı boş) çalıştırmak son geri almayı geri alır. «Yalnız arşivleri listele» hiçbir şeyi değiştirmeden arşivleri gösterir. Oturumu açık kullanıcı öntanımlı olarak atlanır. root ve sistem hesaplarına dokunulmaz. Yalnız Linux.",
+  "description": "«Kullanıcı ayarlarını varsayılana sıfırla» komutunu geri alır. Sıfırlama yapılırken kullanıcının eski ayarları cihazda saklanır. Bu komut o eski ayarları yerine koyar: masaüstü, görev çubuğu, menü, duvar kâğıdı, programların ayarları ve internet tarayıcısı sıfırlamadan önceki gibi olur. Kullanıcının dosyalarına dokunulmaz. Ayarları hiç sıfırlanmamış kullanıcıda hiçbir şey değişmez. Geri getirmeden önce o anki ayarlar da saklanır. Bu yüzden komutu bir kez daha çalıştırırsanız ayarlar, geri getirmeden önceki hâline döner. Kullanıcı o anda cihazı kullanıyorsa (oturumu açıksa) ayarlarına dokunulmaz. Cihaz yönetici hesaplarına dokunulmaz. Yalnız Linux cihazlarda çalışır.",
   "os_notes": [
     {
       "os_match": "etap",
-      "text": "Pardus ETAP'ta etapadmin'e de dokunulmaz."
+      "text": "Pardus ETAP'ta etapadmin hesabına da dokunulmaz."
     }
   ],
   "category": "Kullanıcılar",
+  "listed_after": "user-settings-reset",
   "feature": "devices.users",
   "confirm": true,
   "timeout": 900,
@@ -17,62 +18,68 @@
       "label": "Kullanıcı adları (boşluk ya da virgülle)",
       "type": "text",
       "default": "",
+      "account_picker": {
+        "list": "accounts",
+        "skip_if": {
+          "HEDEF": "hepsi"
+        }
+      },
       "pattern": "^[a-z_][a-z0-9_.-]{0,31}([ ,]+[a-z_][a-z0-9_.-]{0,31})*[ ,]*$",
       "pattern_error": "kullanıcı adları küçük harf, rakam, _ . - içerebilir; boşluk ya da virgülle ayrılır"
     },
     {
       "key": "HEDEF",
-      "label": "Hesaplar",
+      "label": "Kimin ayarları",
       "type": "select",
       "default": "liste",
       "options": [
         {
           "value": "liste",
-          "label": "Yalnız yazılan kullanıcılar"
+          "label": "Yalnız adı yazılan ya da listeden seçilen kullanıcılar"
         },
         {
           "value": "hepsi",
-          "label": "Oturum açabilen bütün kullanıcılar (yazılanlar yok sayılır)"
+          "label": "Cihazdaki bütün kullanıcılar (yazılan adlara bakılmaz)"
         }
       ]
     },
     {
       "key": "ISLEM",
-      "label": "İşlem",
+      "label": "Ne yapılsın",
       "type": "select",
       "default": "geri-yukle",
       "options": [
         {
           "value": "geri-yukle",
-          "label": "Geri yükle"
+          "label": "Eski ayarları geri getir"
         },
         {
           "value": "listele",
-          "label": "Yalnız arşivleri listele (değişiklik yapma)"
+          "label": "Yalnız saklanan ayarların listesini göster, hiçbir şeyi değiştirme"
         }
       ]
     },
     {
       "key": "ARSIV",
-      "label": "Arşiv adı (boşsa en son arşiv)",
+      "label": "Saklanan ayarların adı (boş bırakın: en sonuncusu)",
       "type": "text",
       "default": "",
       "pattern": "^[0-9]{8}-[0-9]{6}-[a-z0-9-]{1,40}$",
-      "pattern_error": "arşiv adı «20261203-154012-sifirlama» biçiminde olmalı («Yalnız arşivleri listele» ile görülür)"
+      "pattern_error": "ad «20261203-154012-sifirlama» gibi yazılır; doğru adı görmek için komutu önce «Yalnız saklanan ayarların listesini göster» seçeneğiyle çalıştırın"
     },
     {
       "key": "OTURUM",
-      "label": "Açık oturum",
+      "label": "Oturumu açıksa",
       "type": "select",
       "default": "atla",
       "options": [
         {
           "value": "atla",
-          "label": "Oturumu açık kullanıcıyı atla (önce oturumu kapatın)"
+          "label": "Bu kullanıcıyı atla (önce oturumunu kapatması gerekir)"
         },
         {
           "value": "kapat",
-          "label": "Açık oturumu kapatıp geri al (kaydedilmemiş işler kaybolur)"
+          "label": "Oturumunu kapatıp geri getir (kaydedilmemiş işleri kaybolur)"
         }
       ]
     }

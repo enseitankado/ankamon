@@ -523,7 +523,7 @@ if [ "$KISI" -eq 0 ]; then
         echo "Bu cihazda oturum açabilen (korunan hesaplar dışında) kullanıcı yok."
         exit 0
     fi
-    echo "Kullanıcı adı verilmedi (ya da «Bütün kullanıcılar» seçin)." >&2
+    echo "Kullanıcı adı verilmedi (ya da «Cihazdaki bütün kullanıcılar»ı seçin)." >&2
     exit 2
 fi
 

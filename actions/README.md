@@ -27,12 +27,23 @@ komut menüsünde hedeflerden biri eşleşmedikçe görünmez; worker adı bilin
 açıklama — yalnız hedeflerden birinin işletim sistemi adı eşleşirse açıklamanın sonuna eklenir; başka dağıtımda
 görünmez (`description` o dağıtıma özgü ayrıntı içermemeli).
 
+Sıra: hazır komut listelerinde (Komut çalıştır, web terminal, görev yöneticisi, zamanlanmış görevler) işlemler kategoriye,
+kategori içinde ada göre dizilir. `listed_after` (ör. `"user-settings-reset"`): işlem aynı kategorideki o işlemin hemen
+ardından listelenir (ör. «Kullanıcı ayarlarını geri al», «… varsayılana sıfırla»nın altında); hedef yoksa ya da başka
+kategorideyse yok sayılır.
+
 Parametre türleri: `text`, `number`, `select` (`options: [{value, label}]`), `password` (gizli: maskeli
 alan; API yanıtlarına ve denetim kaydına `***` yazılır, değer görev bitince jobs.params'tan silinir).
 İsteğe bağlı `pattern` (düzenli ifade) + `pattern_error`: değer cihaza gitmeden sunucuda denetlenir.
 İsteğe bağlı `default_from`: varsayılan değer sunucudan doldurulur (formda hazır gelir; bulunamazsa `default` kalır —
 bkz. `backend/src/Core/Actions.php` serverDefault): `ankamon_mdns_name` → Ankamon'un adı `<ad>.local`,
 `ankamon_syslog_port` → Ankamon'un log alma portu (`.env` SYSLOG_PORT, varsayılan 514). Ör. syslog-target.
+İsteğe bağlı `account_picker: {list, skip_if?}` (kullanıcı adları `text` alanı): alan boş bırakılıp komut çalıştırılırsa
+seçili cihazlardaki kullanıcılar işaretlenebilir listede gösterilir, komut işaretlenenlerin adlarıyla çalışır (ön yüz
+`ui.devices.ReadyCommandAccountPicker`; Komut çalıştır, sabit komutlar, görev yöneticisi, web terminal). `list`:
+`accounts` (hesap listesi; root ve etapadmin listelenmez), `lockable` (kilit durumlarıyla, user-lock-list) ya da `locked`
+(yalnız Ankamon'un kilitlediği hesaplar). `skip_if` (ör. `{"HEDEF": "hepsi"}`): formda bu seçim yapılmışsa liste açılmaz.
+Zamanlanmış görevde liste yoktur; ad yazılır.
 
 `tools` (ör. `["ahenk-debug"]`): işlemden önce cihaza taşınacak dış araçlar (eklentinin `worker/tools.json`'u
 tanımlar) — sunucuda `/data/tools/<ad>/` altında tutulur, günün ilk kullanımında GitHub'da yeni sürüm denetlenir,

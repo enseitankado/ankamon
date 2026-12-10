@@ -363,7 +363,7 @@ final class JobsApi
             $names = preg_split('/[\s,]+/', strtolower((string) ($values['KULLANICILAR'] ?? '')), -1, PREG_SPLIT_NO_EMPTY);
             if (($values['HEDEF'] ?? 'liste') !== 'hepsi') {
                 if (!$names) {
-                    throw ApiError::badRequest('Kullanıcı adı yazın ya da «Oturum açabilen bütün kullanıcılar»ı seçin.');
+                    throw ApiError::badRequest('Kullanıcı adı yazın ya da «Cihazdaki bütün kullanıcılar»ı seçin.');
                 }
                 $blocked = array_values(array_intersect($names, self::UNDELETABLE_USERS));
                 if ($blocked) {

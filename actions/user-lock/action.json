@@ -18,6 +18,9 @@
       "type": "text",
       "default": "",
       "required": true,
+      "account_picker": {
+        "list": "lockable"
+      },
       "pattern": "^[^\\x00-\\x1f\"/\\\\\\[\\]:;|=+*?<>@]{1,1000}$",
       "pattern_error": "kullanıcı adları virgülle (ya da boşlukla) ayrılır; Windows hesap adında boşluk olabilir (ör. «Konferans Salonu, ali»); \" / \\ [ ] : ; | = + * ? < > @ içeremez"
     },
