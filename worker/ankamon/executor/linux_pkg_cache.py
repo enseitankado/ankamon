@@ -61,6 +61,11 @@ Elle sınama (konteyner dışında da çalışır, veritabanı gerekmez):
     PYTHONPATH=worker python3 -m ankamon.executor.linux_pkg_cache --out /tmp/apt-cache [--target pardus/etap-yirmiuc/amd64 …]
 
 rpm/apk/pacman (teshis.htm matrisi, 2026-12-07) aynı görevle /data/pkg-cache'e kurulur: bkz. linux_pkg_cache_multi.
+
+Aynı düzenek başka paket kümeleri için de kullanılır (--roots): ekran izleme istemcisi x11vnc'nin deposu /data/screen-client-cache/apt
+(executor/screen_client_cache.py, haftalık «Ekran istemcisi paketlerini güncelle»). --pool-from verilen önbellekteki aynı özetli
+.deb'ler indirilmez, sabit bağla alınır (ortak kitaplıklar iki önbellekte bir kez yer kaplar); --absent-ok ile kökü üst kaynakta
+olmayan hedef hata değil «üst kaynakta yok» sayılır; --components ana bileşene ek bileşen (Ubuntu universe) ister.
 """
 
 from __future__ import annotations
@@ -324,9 +329,9 @@ def _entry(st: list[str], label: str, idx: _Index) -> dict:
 
 
 def _build(root: str, target: tuple[str, str, str], sources: list[Source], pool: dict[str, str], work: str,
-           say) -> tuple[bool, str]:
+           say, roots: tuple[str, ...] = ROOTS, absent_ok: bool = False) -> tuple[bool, str]:
     """Tek hedefin deposunu kurar/günceller. Döner: (değişti mi, tek satırlık sonuç). Hata RuntimeError (eldeki kuşak
-    kalır); üst kaynakta bu sürüm/mimari için hiç depo yoksa LookupError."""
+    kalır); üst kaynakta bu sürüm/mimari için hiç depo yoksa (absent_ok'ta kök paket yoksa da) LookupError."""
     label = "/".join(target)
     arch = target[2]
     companions = lpt.companion_archs(target)
@@ -346,11 +351,11 @@ def _build(root: str, target: tuple[str, str, str], sources: list[Source], pool:
     for k, idx in enumerate(indexes):
         with debindex.open_index(idx.path) as f:
             debindex.merge_best(best, f, k)
-    chosen, problems = debindex.closure(best, ROOTS)
+    chosen, problems = debindex.closure(best, roots)
     del best
-    missing = [r for r in ROOTS if r not in chosen]
+    missing = [r for r in roots if r not in chosen]
     if missing:
-        raise RuntimeError(f"{label}: {', '.join(missing)} üst kaynakta bulunamadı")
+        raise (LookupError if absent_ok else RuntimeError)(f"{label}: {', '.join(missing)} üst kaynakta bulunamadı")
 
     entries: list[dict] = []
     for k, idx in enumerate(indexes):
@@ -415,7 +420,7 @@ def _build(root: str, target: tuple[str, str, str], sources: list[Source], pool:
         now = _now()
         _write_json(os.path.join(building, META_NAME), {
             "generated_at": now, "checked_at": now, "id": target[0], "codename": target[1], "arch": arch,
-            "companion_archs": list(companions), "roots": list(ROOTS), "size_bytes": total,
+            "companion_archs": list(companions), "roots": list(roots), "size_bytes": total,
             "packages": [{k: e[k] for k in ("name", "version", "arch", "file", "sha256", "size")} for e in entries],
             "sources": [idx.url for idx in indexes + [i for ca in companions for i in extra[ca]]],
             "unresolved": problems})
@@ -473,7 +478,7 @@ def _remove_target(root: str, target: tuple[str, str, str]) -> None:
             break
 
 
-def _write_index(root: str, keep: set[tuple[str, str, str]]) -> list[dict]:
+def _write_index(root: str, keep: set[tuple[str, str, str]], roots: tuple[str, ...] = ROOTS) -> list[dict]:
     """Önbellekteki depoları index.json'a yazar; listede olmayan (artık hedef olmayan) depolar silinir."""
     repos = []
     for id_ in _subdirs(root):
@@ -491,7 +496,7 @@ def _write_index(root: str, keep: set[tuple[str, str, str]]) -> list[dict]:
                     repos.append({"id": id_, "codename": codename, "arch": arch, "path": "/".join(target) + "/",
                                   "generated_at": meta.get("generated_at"), "checked_at": meta.get("checked_at"),
                                   "packages": len(meta.get("packages") or []), "size_bytes": meta.get("size_bytes")})
-    _write_json(os.path.join(root, INDEX_NAME), {"generated_at": _now(), "roots": list(ROOTS), "repos": repos})
+    _write_json(os.path.join(root, INDEX_NAME), {"generated_at": _now(), "roots": list(roots), "repos": repos})
     return repos
 
 
@@ -510,10 +515,13 @@ def disk_usage(root: str) -> int:
     return total
 
 
-def update(say=lambda _kind, _msg: None, root: str = DATA_DIR, targets: list[tuple[str, str, str]] | None = None) -> str:
+def update(say=lambda _kind, _msg: None, root: str = DATA_DIR, targets: list[tuple[str, str, str]] | None = None,
+           roots: tuple[str, ...] = ROOTS, pool_from: tuple[str, ...] = (), components: tuple[str, ...] = (),
+           absent_ok: bool = False) -> str:
     """Önbelleği günceller: targets (yoksa DEFAULT_TARGETS) kurulur/güncellenir, listede olmayan eski depolar silinir.
     say(tür, ileti): görev penceresine satır. Döner: görev özeti. Hedeflerden biri başarısızsa (diğerleri tamamlandıktan
-    sonra) RuntimeError — başarısız hedefin eldeki kopyası kalır."""
+    sonra) RuntimeError — başarısız hedefin eldeki kopyası kalır. roots: kapanışı alınacak paketler; pool_from: aynı özetli
+    .deb'lerin sabit bağla alınacağı başka önbellekler; components: ek depo bileşenleri (bkz. sources_for)."""
     targets = list(lpt.DEFAULT_TARGETS) if targets is None else targets
     os.makedirs(root, mode=0o755, exist_ok=True)
     lock = open(os.path.join(root, ".kilit"), "w")
@@ -525,22 +533,26 @@ def update(say=lambda _kind, _msg: None, root: str = DATA_DIR, targets: list[tup
         for name in os.listdir(root):          # yarıda kalmış çalışmanın artıkları
             if name.startswith(".calisma-"):
                 shutil.rmtree(os.path.join(root, name), ignore_errors=True)
-        pool = _pool(root)
-        say("info", f"{len(targets)} depo denetleniyor ({', '.join(ROOTS)} ve bağımlılıkları)…")
+        pool = {}
+        for other in pool_from:                # başka önbellekteki aynı dosyalar (sabit bağ; aynı dosya sistemi)
+            if os.path.isdir(other) and os.path.abspath(other) != os.path.abspath(root):
+                pool.update(_pool(other))
+        pool.update(_pool(root))
+        say("info", f"{len(targets)} depo denetleniyor ({', '.join(roots)} ve bağımlılıkları)…")
         changed = unchanged = 0
         failed: list[str] = []
         absent: list[str] = []
         keep = set()
         for target in targets:
             label = "/".join(target)
-            sources = lpt.sources_for(*target) if lpt.valid_target(target) else None
+            sources = lpt.sources_for(*target, components=components) if lpt.valid_target(target) else None
             if not sources:
                 say("info", f"{label}: bu dağıtım için üst kaynak tanımlı değil; atlandı")
                 continue
             keep.add(target)
             work = tempfile.mkdtemp(prefix=".calisma-", dir=root)
             try:
-                did_change, line = _build(root, target, sources, pool, work, say)
+                did_change, line = _build(root, target, sources, pool, work, say, roots, absent_ok)
                 say("ok", line)
                 changed += did_change
                 unchanged += not did_change
@@ -552,7 +564,7 @@ def update(say=lambda _kind, _msg: None, root: str = DATA_DIR, targets: list[tup
                 say("fail", f"{label}: {e}"[:400])
             finally:
                 shutil.rmtree(work, ignore_errors=True)
-        repos = _write_index(root, keep)
+        repos = _write_index(root, keep, roots)
     finally:
         lock.close()
     summary = f"{len(repos)} depo hazır ({changed} güncellendi, {unchanged} güncel), diskte {disk_usage(root) / 1048576:.0f} MB"
@@ -581,13 +593,19 @@ def run_job(conn, say) -> str:
     others = multi.wanted_targets(conn)
     for t in others[len(multi.DEFAULT_TARGETS):]:
         say("info", f"Katılım yoklamalarından: {t.key}")
-    worker_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    cmd = ["nice", "-n", "10", sys.executable, "-m", "ankamon.executor.linux_pkg_cache", "--out", DATA_DIR,
-           "--pkg-out", multi.PKG_DIR]
+    args = ["--out", DATA_DIR, "--pkg-out", multi.PKG_DIR]
     for t in targets:
-        cmd += ["--target", "/".join(t)]
+        args += ["--target", "/".join(t)]
     for t in others:
-        cmd += ["--target", t.key]
+        args += ["--target", t.key]
+    return run_cli(args, say)
+
+
+def run_cli(args: list[str], say) -> str:
+    """Bu modülün komut satırını (main) alt süreçte düşük öncelikle çalıştırır; satırlarını say'e aktarır. Ekran istemcisi
+    önbelleği de (executor/screen_client_cache.py) bunu kullanır. Döner: özet; hata RuntimeError."""
+    worker_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    cmd = ["nice", "-n", "10", sys.executable, "-m", "ankamon.executor.linux_pkg_cache", *args]
     result, error = "", ""
     with subprocess.Popen(cmd, cwd=worker_dir, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                           encoding="utf-8", errors="replace") as proc:
@@ -620,6 +638,13 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Linux paket önbelleğini kurar/günceller (veritabanı gerekmez).")
     ap.add_argument("--out", help="deb önbelleğinin kök dizini (ör. /tmp/apt-cache)")
     ap.add_argument("--pkg-out", help="rpm/apk/pacman önbelleğinin kök dizini (ör. /tmp/pkg-cache)")
+    ap.add_argument("--roots", default=",".join(ROOTS),
+                    help="deb önbelleğine kapanışıyla alınacak paketler, virgülle (varsayılan: openssh-server,ethtool)")
+    ap.add_argument("--pool-from", action="append", default=[],
+                    help="aynı özetli .deb'lerin indirilmeden sabit bağla alınacağı başka deb önbelleği (ör. /data/apt-cache)")
+    ap.add_argument("--components", default="", help="ana bileşene ek depo bileşenleri, virgülle (ör. universe)")
+    ap.add_argument("--absent-ok", action="store_true",
+                    help="kök paketi üst kaynakta olmayan hedef hata değil, «üst kaynakta yok» sayılır")
     ap.add_argument("--target", action="append", default=[],
                     help="deb: ID/KODADI/MİMARİ (ör. pardus/etap-yirmiuc/amd64); diğerleri: BİÇİM/DAĞITIM/SÜRÜM/MİMARİ "
                          "(ör. rpm/almalinux/9/x86_64). Hiç verilmezse varsayılan listeler; verilirse yalnız verilen "
@@ -636,10 +661,17 @@ def main() -> None:
             others.append(multi.parse_key(raw))
         else:
             ap.error(f"geçersiz hedef: {raw}")
+    roots = tuple(r for r in args.roots.split(",") if r)
+    if not roots or not all(re.fullmatch(r"[a-z0-9][a-z0-9.+-]{0,99}", r) for r in roots):
+        ap.error(f"geçersiz --roots: {args.roots}")
+    components = tuple(c for c in args.components.split(",") if c)
+    if not all(re.fullmatch(r"[a-z0-9-]{1,40}", c) for c in components):
+        ap.error(f"geçersiz --components: {args.components}")
     say = lambda kind, msg: print(f"[{kind}] {_one_line(msg)}", flush=True)  # noqa: E731
     jobs = []
     if args.out and (debs or not args.target):
-        jobs.append(lambda: update(say, os.path.abspath(args.out), debs or None))
+        jobs.append(lambda: update(say, os.path.abspath(args.out), debs or None, roots,
+                                   tuple(os.path.abspath(p) for p in args.pool_from), components, args.absent_ok))
     if args.pkg_out and (others or not args.target):
         jobs.append(lambda: multi.update(say, os.path.abspath(args.pkg_out), others or None))
     summaries, errors = [], []

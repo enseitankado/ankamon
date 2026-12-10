@@ -36,6 +36,7 @@ use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
+use Ankamon\Core\ExternalToolUpdates;
 use Ankamon\Core\JobTypes;
 use Ankamon\Core\Request;
 
@@ -47,6 +48,10 @@ use Ankamon\Core\Request;
  * (tasks/user_schedules.py) görevi kuyruğa yazar — sonucu olağan yerlerine yansır (SSH denetimi Sağlık ▸ Denetle/Durum,
  * anomali taraması Sağlık). Sonuçlar listesi zamanlanmış görevlerin
  * çalıştırmalarını ve Ankamon'un kendi otomatik görevlerini (ör. haftalık otomatik SSH denetimi) birlikte gösterir.
+ *
+ * Harici araç güncelleme görevleri (Core\ExternalToolUpdates — kullanıcı isteği 2026-12-10) yalnız sistem sahibine (ankamon)
+ * görünür: satır kuralı rowVisibleTo'dadır (liste ve değiştiren uçlar — requireVisible); Sonuçlar ve tür listeleri de
+ * süzülür. Başka kullanıcıya böyle bir satır «bulunamadı» (404) gibidir; kural rota yetkisinden bağımsızdır.
  */
 final class SchedulesApi
 {
@@ -64,15 +69,21 @@ final class SchedulesApi
         'screen_unlock' => 'Ekran kilidini aç',
         'openssh_win_update' => 'Windows yönetim servisi paketini güncelle',
         'linux_pkg_cache_update' => 'Linux paket önbelleğini güncelle',
+        'screen_client_cache_update' => 'Ekran istemcisi paketlerini güncelle',
+        'device_tools_update' => 'Cihaz araçlarını güncelle',
     ];
 
     /**
      * Cihazda değil Ankamon sunucusunda çalışan türler (hedef seçilmez, target_mode none). openssh_win_update: Windows
      * katılımının OpenSSH paketini GitHub'dan güncel tutar (kullanıcı isteği 2026-12-04; varsayılan aylık zamanlama göç 080).
      * linux_pkg_cache_update: Linux katılımının OpenSSH/ethtool paket önbelleğini üst depolardan günceller (kullanıcı isteği
-     * 2026-12-04; varsayılan aylık zamanlama göç 082). Bu türler yalnız yöneticiye açıktır (JobsApi::spec).
+     * 2026-12-04; varsayılan aylık zamanlama göç 082). screen_client_cache_update: ekran izleme istemcisi paketleri — Linux
+     * x11vnc deposu + eklentilerin katkısı (Windows: UltraVNC), haftalık (göç 098). device_tools_update: cihazlara taşınan
+     * GitHub araçları (eklenti tools.json), günlük (göç 097). Bu türler yalnız yöneticiye açıktır (JobsApi::spec); harici
+     * araç güncellemeleri ayrıca yalnız sistem sahibine (Core\ExternalToolUpdates).
      */
-    public const SERVER_TYPES = ['openssh_win_update', 'linux_pkg_cache_update'];
+    public const SERVER_TYPES = ['openssh_win_update', 'linux_pkg_cache_update', 'screen_client_cache_update',
+        'device_tools_update'];
 
     // when_online: cihaz çevrimiçi olunca, cihaz başına bir kez (göç 061; worker tasks/user_schedules.py).
     private const REPEATS = ['once', 'interval', 'weekly', 'when_online'];
@@ -106,21 +117,38 @@ final class SchedulesApi
         unset($s);
         // ext_types: eklentilerin zamanlanabilen görev türleri (Core\JobTypes) — formlarını eklentinin hazır komut kaynağı verir
         // (ScheduleEditor: Hazır işlem ▸ eklenti komutu); liste yalnız adlarını göstermek için okur.
-        return ['schedules' => $schedules, 'runs' => self::runs(AssetGroupScope::restricted($user)), 'types' => self::TYPES,
-            'server_types' => self::serverTypes(), 'can_manage' => Auth::can($user, 'system.schedules.manage'),
-            'ext_types' => JobTypes::schedulable() ?: new \stdClass(), 'ext_hints' => JobTypes::hints() ?: new \stdClass()];
+        // Sahibe özel türler (harici araç güncellemeleri) başka kullanıcının tür listelerinde de yoktur; sahibe
+        // owner_only_types ile bildirilir (liste «yalnız ankamon» diye işaretler).
+        $hidden = ExternalToolUpdates::hiddenFor($user);
+        $visible = static fn(array $map): array => array_diff_key($map, array_flip($hidden));
+        return ['schedules' => $schedules, 'runs' => self::runs(AssetGroupScope::restricted($user), $hidden),
+            'types' => $visible(self::TYPES),
+            'server_types' => array_values(array_diff(self::serverTypes(), $hidden)),
+            'can_manage' => Auth::can($user, 'system.schedules.manage'),
+            'ext_types' => $visible(JobTypes::schedulable()) ?: new \stdClass(),
+            'ext_hints' => $visible(JobTypes::hints()) ?: new \stdClass(),
+            'owner_only_types' => $hidden ? [] : ExternalToolUpdates::types()];
     }
 
     /**
-     * Satır görünürlüğü: liste (index) ve değiştiren uçlar (requireEditable) bu tek yerden geçer — satır başına ek bir kural
-     * (ör. yalnız sahibe açık satırlar) buraya yazılır. Varlık erişimi kısıtlı kullanıcıya veritabanı (RLS, device_ids) zaten
-     * yalnız kapsamındaki cihazları hedefleyen satırları verir. $row: index()'in satır biçimi (created_by = kullanıcı adı).
+     * Satır görünürlüğü: liste (index) ve değiştiren uçlar (requireEditable / requireVisible) bu tek yerden geçer. Harici araç
+     * güncelleme görevleri yalnız sistem sahibine (Core\ExternalToolUpdates; $row'da job_type yeter). Varlık erişimi kısıtlı
+     * kullanıcıya veritabanı (RLS, device_ids) zaten yalnız kapsamındaki cihazları hedefleyen satırları verir.
      * @param array<string,mixed> $row
      * @param array<string,mixed> $user
      */
     private static function rowVisibleTo(array $row, array $user): bool
     {
-        return true;
+        return ExternalToolUpdates::rowVisible($row, $user);
+    }
+
+    /** Satır yoksa ya da bu kullanıcıya görünmüyorsa 404 (sahibe özel satır başka türe çevrilerek de ele geçirilemez). */
+    private static function requireVisible(int $id, array $user): void
+    {
+        $row = Db::one('SELECT id, job_type FROM user_schedules WHERE id = ?', [$id]);
+        if ($row === null || !self::rowVisibleTo($row, $user)) {
+            throw ApiError::notFound();
+        }
     }
 
     /**
@@ -181,10 +209,13 @@ final class SchedulesApi
      * Sonuçlar: zamanlanmış görev çalıştırmaları + Ankamon'un kendi otomatik görevleri (created_by boş), son 30 gün.
      * $restricted: varlık erişimi kısıtlı kullanıcıya yalnız kapsamındaki bir cihazda çalışmış görevler (job_targets RLS'li;
      * jobs ve user_schedule_runs cihaz sütunsuz olduğundan süzgeç burada — cihazsız sunucu görevleri de dışarıda kalır).
+     * $hidden: bu kullanıcıdan gizlenen görev türleri (Core\ExternalToolUpdates) — işin ya da zamanlamanın türü.
+     * @param list<string> $hidden
      */
-    private static function runs(bool $restricted = false): array
+    private static function runs(bool $restricted = false, array $hidden = []): array
     {
         $scope = $restricted ? 'AND EXISTS (SELECT 1 FROM job_targets t WHERE t.job_id = j.id)' : '';
+        $types = ExternalToolUpdates::sqlArray($hidden);
         $counts = "(SELECT count(*) FROM job_targets t WHERE t.job_id = j.id) AS targets,
                    (SELECT count(*) FROM job_targets t WHERE t.job_id = j.id AND t.status = 'ok') AS ok,
                    (SELECT count(*) FROM job_targets t WHERE t.job_id = j.id AND t.status = 'failed') AS failed,
@@ -197,14 +228,17 @@ final class SchedulesApi
                       j.id AS job_id, j.type, j.title, j.status, j.summary,
                       extract(epoch FROM j.finished_at)::bigint AS finished_at, $counts
                FROM user_schedule_runs r LEFT JOIN jobs j ON j.id = r.job_id
+               LEFT JOIN user_schedules s ON s.id = r.schedule_id
                WHERE r.fired_at > now() - interval '30 days' $scope
+                 AND COALESCE(j.type, s.job_type, '') <> ALL(?::text[])
                UNION ALL
                SELECT 'auto', NULL, j.title, false, NULL, extract(epoch FROM j.created_at)::bigint,
                       j.id, j.type, j.title, j.status, j.summary, extract(epoch FROM j.finished_at)::bigint, $counts
                FROM jobs j
                WHERE j.created_by IS NULL AND j.created_at > now() - interval '30 days' $scope
-                 AND NOT EXISTS (SELECT 1 FROM user_schedule_runs r WHERE r.job_id = j.id)
-             ) x ORDER BY fired_at DESC LIMIT 600"
+                 AND NOT EXISTS (SELECT 1 FROM user_schedule_runs r WHERE r.job_id = j.id) AND j.type <> ALL(?::text[])
+             ) x ORDER BY fired_at DESC LIMIT 600",
+            [$types, $types]
         );
     }
 
@@ -221,7 +255,11 @@ final class SchedulesApi
             throw ApiError::badRequest('Görev adı boş olamaz (en çok 120 karakter).');
         }
         $job = $request->input('job', []);
-        if (!is_array($job) || !array_key_exists((string) ($job['type'] ?? ''), self::TYPES + JobTypes::schedulable())) {
+        if ($id) {
+            self::requireVisible($id, $user);   // sahibe özel satır başka türe çevrilerek de ele geçirilemez
+        }
+        if (!is_array($job) || !array_key_exists((string) ($job['type'] ?? ''), self::TYPES + JobTypes::schedulable())
+            || !self::rowVisibleTo(['job_type' => (string) $job['type']], $user)) {
             throw ApiError::badRequest('Zamanlanamayan görev türü.');
         }
         unset($job['device_ids'], $job['board_ids'], $job['all_online']);

@@ -46,6 +46,11 @@ seçili cihazlardaki kullanıcılar işaretlenebilir listede gösterilir, komut 
 Zamanlanmış görevde liste yoktur; ad yazılır.
 
 `tools` (ör. `["ahenk-debug"]`): işlemden önce cihaza taşınacak dış araçlar (eklentinin `worker/tools.json`'u
-tanımlar) — sunucuda `/data/tools/<ad>/` altında tutulur, günün ilk kullanımında GitHub'da yeni sürüm denetlenir,
-cihaza yalnız değişmişse SFTP ile kopyalanır (bkz. `worker/ankamon/executor/tools.py`; cihazda tanımdaki
-`remote_dir` altında, ör. `/opt/<araç>/`).
+tanımlar) — sunucuda `/data/tools/<ad>/` altında tutulur, yoksa ilk kullanımda indirilir; GitHub'daki yeni sürümü
+Sistem ▸ Zamanlanmış görevler ▸ «Cihaz araçlarını güncelle» (varsayılan günde bir) denetler; cihaza yalnız değişmişse
+SFTP ile kopyalanır (bkz. `worker/ankamon/executor/tools.py`; cihazda tanımdaki `remote_dir` altında, ör. `/opt/<araç>/`).
+
+`server_env` (ör. `["screen_client_cache"]`): sunucunun işleme verdiği ortam değişkenleri — uzaktan yönetim bağlantısıyla
+(güvenilir kanal) gider. Sağlayıcılar `worker/ankamon/runner/__main__.py` `_SERVER_ENV`'dedir; `screen_client_cache`
+vnc-install'a Ankamon'daki ekran istemcisi önbelleğinin depo listesini ve Packages özetlerini verir
+(`worker/ankamon/executor/screen_client_cache.py`).

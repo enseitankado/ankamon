@@ -75,15 +75,17 @@ def valid_target(target: tuple) -> bool:
             and bool(_NAME_RE.fullmatch(target[1])) and target[2] in ARCHS)
 
 
-def sources_for(os_id: str, codename: str, arch: str) -> list[Source] | None:
+def sources_for(os_id: str, codename: str, arch: str, components: tuple[str, ...] = ()) -> list[Source] | None:
     """Hedefin üst depoları (cihazın kendi sources.list'indeki kaynaklar, yalnız main); bilinmeyen dağıtımda None.
-    Üst kaynakta olmayan dizinler (404) çalışırken atlanır."""
+    Üst kaynakta olmayan dizinler (404) çalışırken atlanır. components: main'e ek bileşenler — yalnız Ubuntu'da anlamlı
+    (ekran istemcisi x11vnc universe'tedir; Debian/Pardus/Raspbian'da main'dedir, ETAP deposunun bileşenleri bilinmiyor)."""
     if os_id == "debian":
         return [Source("deb.debian.org/debian", codename, True), Source("deb.debian.org/debian", f"{codename}-updates", True),
                 Source("security.debian.org/debian-security", f"{codename}-security", True)]
     if os_id == "ubuntu":
         base = "archive.ubuntu.com/ubuntu" if arch in ("amd64", "i386") else "ports.ubuntu.com/ubuntu-ports"
-        return [Source(base, s, True) for s in (codename, f"{codename}-updates", f"{codename}-security")]
+        return [Source(base, s, True, c) for c in ("main", *(c for c in components if c != "main"))
+                for s in (codename, f"{codename}-updates", f"{codename}-security")]
     if os_id == "pardus" and codename.startswith("etap-"):
         # ETAP tahtalarının sources.list'i (2026-12-04 Arge 1'den okundu); depo.etap.org.tr'nin HTTPS'i çalışmıyor.
         c, host = codename[len("etap-"):], "depo.etap.org.tr"

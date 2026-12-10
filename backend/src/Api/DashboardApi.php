@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
+use Ankamon\Core\ExternalToolUpdates;
 use Ankamon\Core\Request;
 
 /** Genel bakış sayfasının özet verisi. */
@@ -86,8 +87,10 @@ final class DashboardApi
                             COALESCE((SELECT json_agg(json_build_object('id', b.id,
                                           'name', COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip))) ORDER BY b.label, b.hostname)
                                       FROM job_targets t JOIN devices b ON b.id = t.device_id WHERE t.job_id = j.id), '[]') AS targets
-                     FROM jobs j WHERE ?::boolean OR j.created_by = ? ORDER BY j.id DESC LIMIT 8",
-                    [(bool) $user['is_admin'], $user['id']]
+                     FROM jobs j WHERE (?::boolean OR j.created_by = ?) AND j.type <> ALL(?::text[])
+                     ORDER BY j.id DESC LIMIT 8",
+                    // Harici araç güncelleme görevleri yalnız sistem sahibine (Core\ExternalToolUpdates).
+                    [(bool) $user['is_admin'], $user['id'], ExternalToolUpdates::sqlArray(ExternalToolUpdates::hiddenFor($user))]
                 )
             ),
             'database_bytes' => (int) Db::value("SELECT pg_database_size('ankamon')"),

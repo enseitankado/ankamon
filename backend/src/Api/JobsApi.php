@@ -35,6 +35,7 @@ use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
+use Ankamon\Core\ExternalToolUpdates;
 use Ankamon\Core\JobTypes;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
@@ -54,9 +55,9 @@ final class JobsApi
                     (SELECT count(*) FROM job_targets t WHERE t.job_id = j.id) AS targets,
                     (SELECT count(*) FROM job_targets t WHERE t.job_id = j.id AND t.status = \'ok\') AS targets_ok
              FROM jobs j LEFT JOIN users u ON u.id = j.created_by
-             WHERE ?::boolean OR j.created_by = ?
+             WHERE (?::boolean OR j.created_by = ?) AND j.type <> ALL(?::text[])
              ORDER BY j.id DESC LIMIT 100',
-            [(bool) $user['is_admin'], $user['id']]
+            [(bool) $user['is_admin'], $user['id'], ExternalToolUpdates::sqlArray(ExternalToolUpdates::hiddenFor($user))]
         );
         return ['jobs' => $jobs];
     }
@@ -68,6 +69,10 @@ final class JobsApi
              FROM jobs j LEFT JOIN users u ON u.id = j.created_by WHERE j.id = ?',
             [$request->arg('id')]
         ) ?? throw ApiError::notFound();
+        // Harici araç güncelleme işleri yalnız sistem sahibine görünür (Core\ExternalToolUpdates).
+        if (ExternalToolUpdates::hides((string) $job['type'], $user)) {
+            throw ApiError::notFound();
+        }
         if (!$user['is_admin'] && $job['created_by_id'] !== $user['id']) {
             throw ApiError::forbidden();
         }
@@ -117,6 +122,9 @@ final class JobsApi
              FROM jobs j WHERE j.id = ?',
             [$request->arg('id')]
         ) ?? throw ApiError::notFound();
+        if (ExternalToolUpdates::hides((string) $job['type'], $user)) {
+            throw ApiError::notFound();
+        }
         if (!$user['is_admin'] && $job['created_by'] !== $user['id']) {
             throw ApiError::forbidden();
         }
@@ -230,6 +238,11 @@ final class JobsApi
             // Linux katılımının OpenSSH/ethtool paket önbelleğini (/data/apt-cache, nginx /ankamon-apt/) üst depolardan
             // güncelle (cihazsız; varsayılan aylık — göç 082, worker executor/linux_pkg_cache.py). Yalnız yönetici (aşağıda).
             'linux_pkg_cache_update' => ['devices.manage', 'Linux paket önbelleğini güncelle', [], false],
+            // Ekran izleme istemcisi paketleri (Linux x11vnc deposu /data/screen-client-cache, nginx /ankamon-screen-apt/ +
+            // eklentilerin katkısı, ör. Windows UltraVNC); haftalık — göç 098, worker executor/screen_client_cache.py.
+            'screen_client_cache_update' => ['devices.manage', 'Ekran istemcisi paketlerini güncelle', [], false],
+            // Cihazlara taşınan GitHub araçlarının (eklenti tools.json) sunucu kopyaları; günlük — göç 097, executor/tools.py.
+            'device_tools_update' => ['devices.manage', 'Cihaz araçlarını güncelle', [], false],
             // Eklentilerin görev türleri (Core\JobTypes; eklentinin backend/boot.php'si kaydeder).
             default => JobTypes::spec($type, $request, $user) ?? throw ApiError::badRequest('Bilinmeyen görev türü.'),
         };
@@ -260,6 +273,10 @@ final class JobsApi
 
         if ((str_starts_with($type, 'ssh_') || in_array($type, SchedulesApi::serverTypes(), true)) && !$user['is_admin']) {
             throw ApiError::forbidden();
+        }
+        // Harici araç güncellemeleri (zamanlanmış görev ya da «şimdi güncelle» düğmesi) yalnız sistem sahibinde (ankamon).
+        if (ExternalToolUpdates::hides($type, $user)) {
+            throw ApiError::forbidden('Bu görevi yalnız ' . Auth::ADMIN_USERNAME . ' hesabı çalıştırabilir.');
         }
         if (in_array($type, ['password_verify', 'password_change'], true)
             && !Auth::can($user, 'devices.passwords.' . $params['account'])) {

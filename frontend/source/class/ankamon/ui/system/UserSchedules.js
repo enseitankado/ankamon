@@ -129,6 +129,9 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       this.__serverTypes = d.server_types || []; // cihazda değil Ankamon sunucusunda çalışan türler (hedefsiz)
       const ext = this.__extTypes = d.ext_types || {}; // eklentilerin zamanlanabilen görev türleri (yalnız ad; ör. av_scan)
       this.__extHints = d.ext_hints || {}; // eklenti türlerinin açıklamaları (formu olmayan sunucu görevinde gösterilir)
+      // Harici araç güncelleme görevleri (Core\ExternalToolUpdates): yalnız ankamon hesabına gelir, ona da işaretli gösterilir.
+      // Başka hesaplara bu türler hiç gelmez (liste, sonuçlar, görev kayıtları — süzgeç sunucudadır).
+      this.__ownerOnly = d.owner_only_types || [];
       this.__schedules = d.schedules;
       this.__runsData = d.runs;
       this.__canManage = d.can_manage !== false;
@@ -177,6 +180,9 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       }
       if (s.job_type === "anomaly_scan") {
         return `${(r.kinds || []).length} denetim`;
+      }
+      if ((this.__ownerOnly || []).includes(s.job_type)) {
+        return "Harici araç güncellemesi · yalnız ankamon hesabı görür";
       }
       // Eklenti türünün başlığını eklentinin kendisi verir (Core\JobTypes spec — ör. "…: tam").
       return this.__types && !this.__types[s.job_type] ? s.job_title || "" : "";

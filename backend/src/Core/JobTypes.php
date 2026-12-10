@@ -46,7 +46,7 @@ namespace Ankamon\Core;
  */
 final class JobTypes
 {
-    /** @var array<string, array{spec: callable, schedule: ?string, server: bool, hint: string, targets: ?callable}> */
+    /** @var array<string, array{spec: callable, schedule: ?string, server: bool, hint: string, targets: ?callable, owner_only: bool}> */
     private static array $types = [];
 
     /**
@@ -54,14 +54,17 @@ final class JobTypes
      *        [yetki, başlık, parametreler, cihaz gerekir mi] (JobsApi::spec biçimi; geçersiz istekte ApiError atar).
      * @param ?string $scheduleLabel zamanlanabiliyorsa Sistem ▸ Zamanlanmış görevler'deki adı (formu eklentinin hazır komut
      *        kaynağı verir — ankamon.ext.Extensions.addReadyCommandSource schedule); null: zamanlanamaz.
-     * @param array{server?: bool, hint?: string, targets?: callable} $options server: cihazda değil Ankamon sunucusunda
-     *        çalışır (hedefsiz); hint: Zamanlanmış görevler'de türün açıklaması; targets: hedef süzgeci (bkz. sınıf notu).
+     * @param array{server?: bool, hint?: string, targets?: callable, owner_only?: bool} $options server: cihazda değil Ankamon
+     *        sunucusunda çalışır (hedefsiz); hint: Zamanlanmış görevler'de türün açıklaması; targets: hedef süzgeci (bkz. sınıf
+     *        notu); owner_only: harici araç güncelleme görevi — yalnız sistem sahibi (ankamon) görür ve çalıştırır
+     *        (bkz. Core\ExternalToolUpdates).
      */
     public static function add(string $type, callable $spec, ?string $scheduleLabel = null, array $options = []): void
     {
         self::$types[$type] = ['spec' => $spec, 'schedule' => $scheduleLabel, 'server' => !empty($options['server']),
             'hint' => (string) ($options['hint'] ?? ''),
-            'targets' => isset($options['targets']) && is_callable($options['targets']) ? $options['targets'] : null];
+            'targets' => isset($options['targets']) && is_callable($options['targets']) ? $options['targets'] : null,
+            'owner_only' => !empty($options['owner_only'])];
     }
 
     /**
@@ -79,6 +82,12 @@ final class JobTypes
     public static function serverTypes(): array
     {
         return array_keys(array_filter(self::$types, static fn(array $def): bool => $def['server']));
+    }
+
+    /** @return list<string> yalnız sistem sahibine açık eklenti türleri (harici araç güncellemeleri — Core\ExternalToolUpdates). */
+    public static function ownerOnlyTypes(): array
+    {
+        return array_keys(array_filter(self::$types, static fn(array $def): bool => $def['owner_only']));
     }
 
     /** @return array<string, string> zamanlanabilen eklenti türlerinin açıklamaları: tür → açıklama (boşlar yok). */

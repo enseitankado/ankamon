@@ -54,12 +54,26 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       openssh_win_update: "Windows istemci eklerken (giriş ekranı ▸ İstemci ekle) kurulan yönetim servisi paketinin " +
         "Ankamon'daki kopyasını GitHub'da yayımlanan en son kararlı sürüme günceller. Paket, GitHub'ın yayımladığı SHA-256 " +
         "özetiyle doğrulanmadan kullanılmaz; indirme başarısız olursa eldeki kopya aynen kalır. Görev cihazlarda değil Ankamon " +
-        "sunucusunda çalışır (hedef seçilmez). Varsayılan olarak 30 günde bir çalışır.",
+        "sunucusunda çalışır (hedef seçilmez). Varsayılan olarak 30 günde bir çalışır. Harici araç güncellemesi olduğundan " +
+        "yalnız ankamon hesabı görür ve değiştirir.",
       linux_pkg_cache_update: "Linux istemci eklerken internete ulaşılamazsa kurulan yönetim servisi ve ethtool paketlerinin " +
         "(bağımlılıklarıyla) Ankamon'daki kopyasını dağıtımların resmi depolarından günceller: Pardus ETAP 23/25, Pardus 23/25, " +
         "Debian 12/13, Ubuntu 22.04/24.04, Raspberry Pi OS ve yönetilen Linux cihazlarda görülen diğer sürümler. Her paket depo " +
         "dizinindeki SHA-256 özetiyle doğrulanmadan kullanılmaz; bir depo indirilemezse onun eldeki kopyası aynen kalır. Görev " +
-        "cihazlarda değil Ankamon sunucusunda çalışır (hedef seçilmez). Varsayılan olarak 30 günde bir çalışır."
+        "cihazlarda değil Ankamon sunucusunda çalışır (hedef seçilmez). Varsayılan olarak 30 günde bir çalışır. Harici araç " +
+        "güncellemesi olduğundan yalnız ankamon hesabı görür ve değiştirir.",
+      screen_client_cache_update: "Ekranlar sekmesi, Ekranı göster ve Bilgisayarı yönet için cihaza kurulan ekran paylaşım " +
+        "programının Ankamon'daki kopyasını günceller: Linux cihazlar için program ve bağımlılıkları (Pardus ETAP 23/25, Pardus " +
+        "23/25, Debian 12/13, Ubuntu 20.04/22.04/24.04, Raspberry Pi OS ve yönetilen Linux cihazlarda görülen diğer sürümler; " +
+        "her paket depo dizinindeki SHA-256 özetiyle doğrulanır), Windows eklentisi etkinse Windows kurulum paketleri. Kurulum " +
+        "önce bu kopyayı kullanır; kopya yoksa ya da alınamazsa cihaz internetten indirir. İndirme başarısız olursa eldeki kopya " +
+        "aynen kalır. Görev cihazlarda değil Ankamon sunucusunda çalışır (hedef seçilmez). Varsayılan olarak 7 günde bir " +
+        "çalışır. Harici araç güncellemesi olduğundan yalnız ankamon hesabı görür ve değiştirir.",
+      device_tools_update: "Hazır komutların cihazlara taşıdığı yardımcı araçların (eklentilerin tanımladığı GitHub betikleri " +
+        "ve sürüm arşivleri, ör. TiHA, ETA 112) Ankamon'daki kopyalarını GitHub'daki son sürüme günceller; cihaza yalnız " +
+        "değişen araç kopyalanır. Kapalı eklentilerin araçları denetlenmez; indirme başarısız olursa eldeki kopya aynen kalır. " +
+        "Görev cihazlarda değil Ankamon sunucusunda çalışır (hedef seçilmez). Varsayılan olarak günde bir çalışır. Harici araç " +
+        "güncellemesi olduğundan yalnız ankamon hesabı görür ve değiştirir."
     },
 
     /**

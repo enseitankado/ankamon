@@ -33,6 +33,7 @@ namespace Ankamon\Api;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Db;
+use Ankamon\Core\ExternalToolUpdates;
 use Ankamon\Core\Request;
 use Ankamon\Core\Storage;
 
@@ -56,15 +57,15 @@ final class JobStatsApi
     private const DIAGNOSE = "type = 'diagnose'";
     private const NOT_DIAGNOSE = "type <> 'diagnose'";
 
-    public function stats(Request $request): array
+    public function stats(Request $request, array $user = []): array
     {
-        return $this->collect(false);
+        return $this->collect(false, $user);
     }
 
     /** "Sorun tespiti" sekmesi: yalnız tarama raporları (bkz. DiagnoseApi). */
-    public function diagnoseStats(Request $request): array
+    public function diagnoseStats(Request $request, array $user = []): array
     {
-        return $this->collect(true);
+        return $this->collect(true, $user);
     }
 
     public function delete(Request $request, array $user): array
@@ -81,8 +82,9 @@ final class JobStatsApi
         return $this->remove($request, $user, self::DIAGNOSE, 'diagnose.delete');
     }
 
-    /** @param $diagnose true: yalnız sorun tespiti taramaları, false: onlar HARİÇ tüm görevler */
-    private function collect(bool $diagnose): array
+    /** @param $diagnose true: yalnız sorun tespiti taramaları, false: onlar HARİÇ tüm görevler. Harici araç güncelleme
+     * görevleri (Core\ExternalToolUpdates) yalnız sistem sahibinin listesinde görünür (boyut paylaştırması yine hepsiyle). */
+    private function collect(bool $diagnose, array $user): array
     {
         $jobs = Db::all(
             "SELECT j.id, j.type, j.title, j.status, u.username AS created_by,
@@ -107,7 +109,8 @@ final class JobStatsApi
         $bytes = Storage::relationBytes('jobs') + Storage::relationBytes('job_targets') + Storage::relationBytes('job_events');
         $weightTotal = array_sum(array_map(fn($j) => (int) $j['weight'], $jobs));
 
-        $jobs = array_values(array_filter($jobs, fn($j) => ($j['type'] === 'diagnose') === $diagnose));
+        $jobs = array_values(array_filter($jobs, fn($j) => ($j['type'] === 'diagnose') === $diagnose
+            && !ExternalToolUpdates::hides((string) $j['type'], $user)));
         $finished = ['n' => 0, 'est_bytes' => 0];
         $out = array_map(function (array $j) use ($bytes, $weightTotal, &$finished) {
             $est = Storage::share($bytes, (int) $j['weight'], $weightTotal);

@@ -23,14 +23,15 @@
 # korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
 # kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
 
-"""Cihazlara taşınan dış araçlar: sunucuda önbellek + günlük sürüm denetimi + Ansible ile kopyalama.
+"""Cihazlara taşınan dış araçlar: sunucuda önbellek + zamanlanmış sürüm denetimi + Ansible ile kopyalama.
 
 Araçları eklentiler tanımlar (ext/<ad>/worker/tools.json — bkz. _load_ext_tools); çekirdeğin kendi aracı yok.
 Bir hazır işlem action.json'da "tools": ["<araç>"] derse runner işlemden ÖNCE:
-  1. ensure(): aracın sunucudaki kopyasını hazırlar (/data/tools/<ad>/). Günün ilk kullanımında
-     (TOOLS'ta "check_every_run" ise her kullanımda) GitHub'da yeni sürüm (son commit) var mı bakar,
-     varsa indirir. Cihaz her seferinde internetten
-     indirmez — kopya ana makinede durur.
+  1. ensure(): aracın sunucudaki kopyasını hazırlar (/data/tools/<ad>/). Kopya yoksa indirir; varsa onu kullanır
+     (TOOLS'ta "check_every_run" ise her kullanımda GitHub'da yeni sürüm — son commit — var mı bakar). Düzenli sürüm
+     denetimi Sistem ▸ Zamanlanmış görevler ▸ «Cihaz araçlarını güncelle» görevidir (update_all; varsayılan günde bir,
+     göç 097 — kullanıcı isteği 2026-12-10: gömülü güncelleme kuralları zamanlanmış göreve ayrıldı; eskiden günün ilk
+     kullanımında kendiliğinden denetlenirdi). Cihaz her seferinde internetten indirmez — kopya ana makinede durur.
   2. upload(): Ansible'ın copy modülüyle (SSH güveni süzgecinden, executor/ansible_gate) uzak kopyanın
      özetini karşılaştırır; farklıysa (ya da yoksa) geçici adla yazıp atomik olarak yerine taşır, aynıysa atlar.
 Her adım görev olayına yazılır (kullanıcı canlı çıktı penceresinde görür).
@@ -76,7 +77,10 @@ def _load_ext_tools() -> None:
         try:
             with open(path, encoding="utf-8") as fh:
                 for name, spec in (json.load(fh) or {}).items():
-                    TOOLS.setdefault(name, spec)
+                    # Tanımlayan eklentiler (aynı araç birden çok eklentide olabilir, ör. eta-112): update_all yalnız
+                    # bütün tanımlayıcıları kapalı olan aracı atlar.
+                    TOOLS.setdefault(name, spec).setdefault("_exts", []).append(
+                        os.path.basename(os.path.dirname(os.path.dirname(path))))
         except (OSError, ValueError):
             pass
 
@@ -143,29 +147,37 @@ def _sha256(path: str) -> str:
     return h.hexdigest()
 
 
-def ensure(name: str, events) -> dict:
+def _checked_label(state: dict) -> str:
+    """Son denetim günü (GG.AA.YYYY) — olay satırları için."""
+    try:
+        return _dt.date.fromisoformat(str(state.get("checked") or "")).strftime("%d.%m.%Y")
+    except ValueError:
+        return "bilinmiyor"
+
+
+def ensure(name: str, events, refresh: bool = False) -> dict:
     """Aracın sunucudaki kopyasını hazırlar. Döner: {"path", "commit", "sha256"}.
-    Günün ilk kullanımında (yerel tarih) GitHub'daki son commit denetlenir; değişmişse dosya indirilir,
-    Python sözdizimi denetlenip atomik olarak yerine konur. Hata olursa eldeki kopya kullanılır;
-    hiç kopya yoksa ToolError."""
+    Kopya varsa onu kullanır; yoksa, refresh (zamanlanmış «Cihaz araçlarını güncelle») ya da aracın check_every_run'ı
+    varsa GitHub'daki son commit denetlenir; değişmişse dosya indirilir, Python sözdizimi denetlenip atomik olarak yerine
+    konur. Hata olursa eldeki kopya kullanılır; hiç kopya yoksa ToolError."""
     tool = TOOLS[name]
     if tool.get("kind") == "archive":
-        return _ensure_archive(name, events)
+        return _ensure_archive(name, events, refresh)
     os.makedirs(_local_dir(name), mode=0o755, exist_ok=True)
     local = os.path.join(_local_dir(name), tool["file"])
     state = _state(name)
     today = _dt.date.today().isoformat()
     have = os.path.exists(local) and state.get("sha256") == _sha256(local)
 
-    if have and state.get("checked") == today and not tool.get("check_every_run"):
+    if have and not refresh and not tool.get("check_every_run"):
         events.add("info", f"{tool['title']}: sunucudaki kopya kullanılıyor (sürüm {state['commit'][:7]}, "
-                           f"bugün denetlendi)")
+                           f"son denetim {_checked_label(state)})")
         events.flush()  # genel olay cihaz olaylarından önce görünsün
         _write_version(name, state)
         return {"path": local, "commit": state["commit"], "sha256": state["sha256"]}
 
-    events.add("info", f"{tool['title']}: {'' if tool.get('check_every_run') else 'günün ilk kullanımı — '}"
-                       f"GitHub'da yeni sürüm denetleniyor "
+    events.add("info", f"{tool['title']}: {'' if have else 'sunucuda kopyası yok — '}"
+                       f"GitHub'da son sürüm denetleniyor "
                        f"({tool['repo']}, {tool['branch']})…")
     events.flush()
     try:
@@ -202,6 +214,46 @@ def ensure(name: str, events) -> dict:
     events.flush()
     _write_version(name, state)
     return {"path": local, "commit": state["commit"], "sha256": state["sha256"]}
+
+
+class _SayEvents:
+    """ensure()'un olay arayüzü (add/flush) → zamanlanmış görevin say(tür, ileti) satırları."""
+
+    def __init__(self, say):
+        self._say = say
+
+    def add(self, kind: str, text: str) -> None:
+        self._say("fail" if kind == "err" else kind, text)
+
+    def flush(self) -> None:
+        pass
+
+
+def update_all(say=lambda _kind, _msg: None, disabled: frozenset[str] | set[str] = frozenset()) -> str:
+    """Zamanlanmış görev «Cihaz araçlarını güncelle» (cihazsız, varsayılan günde bir — göç 097): eklentilerin tanımladığı
+    bütün araçların (tools.json) GitHub'daki son sürümü denetlenir, değişenler indirilir. Döner: görev özeti; hiçbir araç
+    hazırlanamazsa RuntimeError (biri başarısızsa öbürleri yine denetlenir, eldeki kopyalar kalır). disabled: kapalı
+    eklentiler — araçları denetlenmez."""
+    names = [n for n in sorted(TOOLS) if not TOOLS[n].get("_exts") or set(TOOLS[n]["_exts"]) - set(disabled)]
+    if not names:
+        return "Cihazlara taşınan araç tanımlı değil (etkin eklentilerin tools.json'u yok)"
+    events = _SayEvents(say)
+    ready, failed = [], []
+    for name in names:
+        before = _state(name).get("sha256")
+        try:
+            got = ensure(name, events, refresh=True)
+            ready.append(f"{TOOLS[name]['title']} {str(got.get('commit') or '')[:12]}"
+                         + (" (güncellendi)" if before and before != got.get("sha256") else ""))
+        except ToolError as e:
+            failed.append(TOOLS[name]["title"])
+            say("fail", str(e))
+    summary = f"{len(ready)}/{len(names)} araç hazır: " + ", ".join(ready) if ready else "Hiçbir araç hazırlanamadı"
+    if failed:
+        summary += f"; denetlenemeyen: {', '.join(failed)}"
+    if not ready:
+        raise RuntimeError(summary)
+    return summary
 
 
 def _write_version(name: str, state: dict) -> None:
@@ -314,9 +366,10 @@ def _arsiv_etiketi(tool: dict, versions: dict) -> str:
     return labels[0] + (f" (+{', '.join(labels[1:])})" if len(labels) > 1 else "")
 
 
-def _ensure_archive(name: str, events) -> dict:
+def _ensure_archive(name: str, events, refresh: bool = False) -> dict:
     """Çok dosyalı aracın sunucudaki arşivini hazırlar. Döner: {"path", "commit" (sürüm etiketi), "sha256",
-    "versions"}. Günde bir sürüm denetimi; hata olursa eldeki arşiv kullanılır, hiç yoksa ToolError."""
+    "versions"}. Sürüm denetimi yalnız refresh'te (zamanlanmış görev), check_every_run'da ya da arşiv yokken; hata olursa
+    eldeki arşiv kullanılır, hiç yoksa ToolError."""
     import shutil
     import tarfile
     import tempfile
@@ -331,12 +384,13 @@ def _ensure_archive(name: str, events) -> dict:
     def result() -> dict:
         return {"path": local, "commit": state["label"], "sha256": state["sha256"], "versions": state["versions"]}
 
-    if have and state.get("checked") == today and not tool.get("check_every_run"):
-        events.add("info", f"{tool['title']}: sunucudaki kopya kullanılıyor (sürüm {state['label']}, bugün denetlendi)")
+    if have and not refresh and not tool.get("check_every_run"):
+        events.add("info", f"{tool['title']}: sunucudaki kopya kullanılıyor (sürüm {state['label']}, "
+                           f"son denetim {_checked_label(state)})")
         events.flush()
         return result()
 
-    events.add("info", f"{tool['title']}: günün ilk kullanımı — GitHub'da yeni sürüm denetleniyor…")
+    events.add("info", f"{tool['title']}: {'' if have else 'sunucuda kopyası yok — '}GitHub'da son sürüm denetleniyor…")
     events.flush()
     try:
         versions = {src["repo"]: _arsiv_kaynak_surumu(src) for src in tool["sources"]}

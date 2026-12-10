@@ -61,6 +61,8 @@ final class DataStores
         'apt-cache' => ['Linux paket önbelleği', 'Linux istemci eklerken internet yoksa kurulan yönetim servisi ve ethtool paketleri (dağıtım/sürüm/mimari başına apt deposu; aylık zamanlanmış görev günceller)'],
         // rpm/apk/pacman dağıtımları için aynı önbellek (kullanıcı isteği 2026-12-07, executor/linux_pkg_cache_multi.py).
         'pkg-cache' => ['Linux paket önbelleği (rpm/apk/pacman)', 'CentOS, AlmaLinux, Fedora, openSUSE, Alpine ve Arch istemcileri eklerken internet yoksa kurulan yönetim servisi ve ethtool paketleri (aylık zamanlanmış görev günceller)'],
+        // Ekran izleme istemcisi paketleri (kullanıcı isteği 2026-12-10, worker executor/screen_client_cache.py): yedeğe girmez.
+        'screen-client-cache' => ['Ekran istemcisi önbelleği', 'Linux cihazlara ekran izleme için önce buradan kurulan ekran paylaşım paketi ve bağımlılıkları (dağıtım/sürüm/mimari başına apt deposu; haftalık zamanlanmış görev günceller)'],
         'screenshots' => ['Ekran görüntüleri', 'Cihazlardan alınan ekran görüntüleri'],
         'telegraf' => ['Sensör toplayıcı ayarı', 'Telegraf hedef listesi'],
         'netif' => ['Ağ arabirimleri', 'Ağ arabirimi ayarları'],

@@ -42,7 +42,7 @@ from .. import activity, db
 from ..executor import (accounts, backup, device_password, cast, diagnose, display, home_restore, hwfacts, screenlock, session_probe, soundstate,
                         target_steps, tools, whoami, wol)
 from ..anomaly import scan as anomaly_scan_mod
-from ..executor import linux_pkg_cache, openssh_win
+from ..executor import linux_pkg_cache, openssh_win, screen_client_cache
 from ..executor.jobs import _action_dir, _device_access, _claim, _targets, _write_one, _write_results
 from .. import platforms
 from . import device_media_jobs, stream
@@ -83,7 +83,12 @@ def _load_job_done_hooks() -> tuple[dict, dict]:
 _JOB_DONE_HOOKS, _JOB_FINISHED_HOOKS = _load_job_done_hooks()
 
 
-def _load_ext_job_types() -> tuple[dict, dict, dict]:
+# Eklenti sunucu görevinin sahibi eklenti ({tür: eklenti adı}; _load_ext_job_types doldurur): kapalı eklentinin zamanlanmış
+# görevi çalışmaz (ör. kapalı Windows eklentisinin araçları indirilmez).
+_SERVER_TYPE_EXT: dict[str, str] = {}
+
+
+def _load_ext_job_types() -> tuple[dict, dict, dict, dict]:
     """Eklentilerin görev türleri: ext/<ad>/worker/job_types.py içindeki JOB_TYPES = {tür: fn(conn, job, hedef) → sonuç}
     ({status, rc, output}). Hedefler sırayla çalışır; uzun işi eklenti kendi sürecine bırakmalı (ör. kuyruğa ekleme). Türün
     API tarafı Core\\JobTypes'tır (eklentinin backend/boot.php'si). Eklentinin worker/ dizini import yoluna eklenir; çekirdek
@@ -91,13 +96,17 @@ def _load_ext_job_types() -> tuple[dict, dict, dict]:
     türler (JobTypes::add(..., ['server' => true]); say(kind, metin) işin genel satırına yazar). JOB_RUNNERS = {tür: fn(conn,
     job, hedefler, adlar, sonuçlar)}: bütün hedefleri eklenti birlikte yürütür (ör. kaynağı bir kez okuyup hedeflere paralel
     yazma — runner.device_media_jobs.parallel ile; her hedefin sonucunu yazar ve sonuçlar'a koyar).
-    Döner: (JOB_TYPES, SERVER_JOB_TYPES, JOB_RUNNERS)."""
+    SERVER_JOB_PARTS = {çekirdek sunucu türü: fn(conn, job, say) → özet}: eklentinin ÇEKİRDEK bir sunucu görevine kattığı
+    parça (ör. «Ekran istemcisi paketlerini güncelle»ye Windows eklentisinin UltraVNC paketleri); çekirdek kendi işinden sonra
+    etkin eklentilerin parçalarını çağırır (_run_server_parts).
+    Döner: (JOB_TYPES, SERVER_JOB_TYPES, JOB_RUNNERS, {tür: [(eklenti adı, fn), …]})."""
     import glob
     import importlib.util
     import sys
     types: dict = {}
     server_types: dict = {}
     runners: dict = {}
+    parts: dict = {}
     for path in sorted(glob.glob("/opt/ankamon/ext/*/worker/job_types.py")):
         worker_dir = os.path.dirname(path)
         if worker_dir not in sys.path:
@@ -109,13 +118,40 @@ def _load_ext_job_types() -> tuple[dict, dict, dict]:
             spec.loader.exec_module(mod)
             types.update(getattr(mod, "JOB_TYPES", {}) or {})
             server_types.update(getattr(mod, "SERVER_JOB_TYPES", {}) or {})
+            for server_type in getattr(mod, "SERVER_JOB_TYPES", {}) or {}:
+                _SERVER_TYPE_EXT[server_type] = os.path.basename(os.path.dirname(worker_dir))
             runners.update(getattr(mod, "JOB_RUNNERS", {}) or {})
+            for core_type, fn in (getattr(mod, "SERVER_JOB_PARTS", {}) or {}).items():
+                parts.setdefault(core_type, []).append((os.path.basename(os.path.dirname(worker_dir)), fn))
         except Exception:
             log.exception("eklenti görev türleri yüklenemedi: %s", path)
-    return types, server_types, runners
+    return types, server_types, runners, parts
 
 
-_EXT_JOB_TYPES, _EXT_SERVER_JOB_TYPES, _EXT_JOB_RUNNERS = _load_ext_job_types()
+_EXT_JOB_TYPES, _EXT_SERVER_JOB_TYPES, _EXT_JOB_RUNNERS, _EXT_SERVER_JOB_PARTS = _load_ext_job_types()
+
+
+def _run_server_parts(conn, job, say, core_summary: str | None, core_error: Exception | None) -> str:
+    """Çekirdek sunucu görevinden sonra etkin eklentilerin o türe kattığı parçalar (SERVER_JOB_PARTS). Bir parçanın hatası
+    ötekileri durdurmaz. Döner: birleşik özet; bütün parçalar (çekirdeğinki dahil) başarısızsa RuntimeError."""
+    summaries = [core_summary] if core_summary else []
+    errors = [str(core_error)] if core_error else []
+    disabled = platforms.disabled_extensions(conn)
+    for ext_name, fn in _EXT_SERVER_JOB_PARTS.get(job["type"], []):
+        if ext_name in disabled:
+            continue
+        try:
+            part = fn(conn, job, say)
+            if part:
+                summaries.append(str(part))
+        except Exception as e:  # noqa: BLE001 — eklenti parçasının hatası işin geri kalanını düşürmesin
+            log.exception("eklenti görev parçası hatası: %s (%s)", ext_name, job["type"])
+            say("fail", f"{ext_name}: {e}"[:400])
+            errors.append(f"{ext_name}: {e}")
+    summary = "; ".join(summaries + [f"hata: {e}" for e in errors])[:400]
+    if errors and not summaries:
+        raise RuntimeError(summary or "görev başarısız")
+    return summary
 
 
 def _legacy_target(t: dict) -> dict:
@@ -167,13 +203,22 @@ def _job_text(job, family: str = "linux", disabled: frozenset[str] = frozenset()
         return _command_for(params, family) or "", None, 120
     action_dir = _action_dir(params["action"])  # çekirdek ya da eklenti (ext/<ad>/actions)
     with open(os.path.join(action_dir, "action.json"), encoding="utf-8") as f:
-        timeout = int(json.load(f).get("timeout", 120))
+        spec = json.load(f)
+    timeout = int(spec.get("timeout", 120))
     path = platforms.action_script(action_dir, family, disabled)   # eklentinin sağladığı aile betiği dahil
     if path is None:
         raise ValueError(f"işlemin {platforms.label(family)} betiği yok")
     with open(path, encoding="utf-8") as f:
         script = f.read()
-    return script, {k: str(v) for k, v in (params.get("values") or {}).items()}, timeout
+    env = {k: str(v) for k, v in (params.get("values") or {}).items()}
+    for name in spec.get("server_env") or []:
+        provider = _SERVER_ENV.get(name)
+        if provider:
+            try:
+                env.update(provider(family))
+            except Exception:  # noqa: BLE001 — sağlayıcı hatası işlemi düşürmesin (betik değişkensiz de çalışır)
+                log.exception("server_env sağlayıcısı hatası: %s", name)
+    return script, env, timeout
 
 
 def _platform_skip(job, family: str, disabled: frozenset[str] = frozenset()) -> str | None:
@@ -253,7 +298,13 @@ def _device_event(conn, job_id: int, device_id: int, kind: str, text: str) -> No
 
 # Cihazda değil Ankamon sunucusunda çalışan görev türleri (backend SchedulesApi::serverTypes() ile aynı): çekirdeğinkiler +
 # eklentilerin sunucu görevleri (SERVER_JOB_TYPES).
-_SERVER_JOB_TYPES = ("openssh_win_update", "linux_pkg_cache_update") + tuple(_EXT_SERVER_JOB_TYPES)
+_SERVER_JOB_TYPES = ("openssh_win_update", "linux_pkg_cache_update", "screen_client_cache_update",
+                     "device_tools_update") + tuple(_EXT_SERVER_JOB_TYPES)
+
+# action.json "server_env": ["<sağlayıcı>"] — sunucunun hazır işleme verdiği ortam değişkenleri (cihaza uzaktan yönetim
+# bağlantısıyla, güvenilir kanaldan gider). Sağlayıcı fn(aile) → {AD: değer}; ör. vnc-install'a ekran istemcisi önbelleğinin
+# depo listesi ve özetleri (executor/screen_client_cache.py).
+_SERVER_ENV = {"screen_client_cache": screen_client_cache.action_env}
 
 
 # Kullanıcı/oturum menüsünün hazır işlemleri (Parola ayarla, Kullanıcı ekle/sil, Hesabı kilitle, Kilitli hesaplar): canlı çıktı
@@ -729,7 +780,33 @@ def _run_job(job) -> None:
             def say(kind, msg):
                 general.add(kind, msg)
                 general.flush()
-            job["summary"] = _EXT_SERVER_JOB_TYPES[job["type"]](conn, job, say)
+            ext_name = _SERVER_TYPE_EXT.get(job["type"])
+            if ext_name and ext_name in platforms.disabled_extensions(conn):
+                job["summary"] = f"{ext_name} eklentisi devre dışı (Sistem ▸ Eklentiler); görev çalıştırılmadı"
+                say("info", job["summary"])
+            else:
+                job["summary"] = _EXT_SERVER_JOB_TYPES[job["type"]](conn, job, say)
+        elif job["type"] == "screen_client_cache_update":
+            # Cihazsız (Sistem ▸ Zamanlanmış görevler, haftalık — göç 098): ekran izleme istemcisi paketleri. Çekirdek Linux
+            # x11vnc deposunu (/data/screen-client-cache, nginx /ankamon-screen-apt/) günceller, sonra etkin eklentiler kendi
+            # parçalarını (ör. Windows: UltraVNC) — bkz. executor/screen_client_cache.py, _run_server_parts.
+            def say(kind, msg):
+                general.add(kind, msg)
+                general.flush()
+            say("info", "Linux: x11vnc ve bağımlılıkları denetleniyor…")
+            try:
+                core_summary, core_error = "Linux: " + screen_client_cache.update_linux(conn, say), None
+            except Exception as e:  # noqa: BLE001 — eklenti parçaları yine çalışsın
+                core_summary, core_error = None, RuntimeError(f"Linux: {e}")
+                say("fail", f"Linux: {e}"[:400])
+            job["summary"] = _run_server_parts(conn, job, say, core_summary, core_error)
+        elif job["type"] == "device_tools_update":
+            # Cihazsız (günlük — göç 097): cihazlara taşınan GitHub araçlarının (eklenti tools.json) sunucu kopyaları.
+            # Eskiden günün ilk kullanımında kendiliğinden denetleniyordu; artık tek tetikleyici bu zamanlanmış görev.
+            def say(kind, msg):
+                general.add(kind, msg)
+                general.flush()
+            job["summary"] = tools.update_all(say, platforms.disabled_extensions(conn))
         elif job["type"] == "linux_pkg_cache_update":
             # Cihazsız (Sistem ▸ Zamanlanmış görevler, aylık): Linux katılımının OpenSSH/ethtool paket önbelleğini
             # (/data/apt-cache, nginx /ankamon-apt/) üst depolardan günceller; iş alt süreçte (bkz. executor/linux_pkg_cache.py).
