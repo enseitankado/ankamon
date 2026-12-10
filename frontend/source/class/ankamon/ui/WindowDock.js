@@ -85,7 +85,7 @@ qx.Class.define("ankamon.ui.WindowDock", {
 
   statics: {
     /** Başlık önekinden türe birleştirmeler (aynı işin tekil/çoğul başlıkları). */
-    KIND_ALIASES: { "Ekranlar": "Ekran" }
+    KIND_ALIASES: { "Ekranlar": "Ekran", "Ekran görüntüleri": "Ekran görüntüsü" }
   },
 
   members: {

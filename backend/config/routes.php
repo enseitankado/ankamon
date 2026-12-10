@@ -163,6 +163,11 @@ return [
     ['DELETE', '/api/storage/diagnose',  [Api\JobStatsApi::class, 'diagnoseDelete'], 'logs.manage'],
     ['GET',    '/api/screenshots',       [Api\ScreenshotsApi::class, 'index'], 'logs'],
     ['GET',    '/api/screenshots/{id}/image', [Api\ScreenshotsApi::class, 'image'], 'logs'],
+    // Ekran ▸ Ekran görüntüsü al (kullanıcı isteği 2026-12-10): görev bitince alınan görüntüler izleyicide açılır, indirilir /
+    // panoya kopyalanır. Görevi başlatan (ya da yönetici) yalnız o görevin görüntülerini 'logs' yetkisi olmasa da görür —
+    // canlı ekranı izleyebilen kişinin kendi aldığı kare (bkz. ScreenshotsApi::ofJob).
+    ['GET',    '/api/jobs/{id}/screenshots', [Api\ScreenshotsApi::class, 'ofJob'], 'screen.screenshot'],
+    ['GET',    '/api/jobs/{id}/screenshots/{shot}/image', [Api\ScreenshotsApi::class, 'jobImage'], 'screen.screenshot'],
     ['DELETE', '/api/screenshots/{id}',  [Api\ScreenshotsApi::class, 'deleteOne'], 'logs.manage'],
     ['GET',    '/api/storage/screenshots', [Api\ScreenshotsApi::class, 'stats'], 'logs.manage'],
     ['DELETE', '/api/storage/screenshots', [Api\ScreenshotsApi::class, 'delete'], 'logs.manage'],

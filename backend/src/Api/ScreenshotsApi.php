@@ -56,12 +56,72 @@ final class ScreenshotsApi
     public function image(Request $request): array
     {
         $row = Db::one('SELECT file FROM screenshots WHERE id = ?', [$request->arg('id')]) ?? throw ApiError::notFound();
-        if (!is_file(self::BASE_DIR . '/' . $row['file'])) {
+        $this->send($row['file']);
+    }
+
+    /**
+     * Bir "screenshot" görevinin aldığı görüntüler (Ekran ▸ Ekran görüntüsü al: görev sürerken ve bitince izleyici bunları açar).
+     * Satırda görev kimliği yok (göç gerektirmesin): görevin başarılı hedefi olan cihazda, görevi başlatan kullanıcının görev
+     * kurulduktan sonra ve o cihazın sonucu yazılmadan önce aldığı görüntü — cihaz başına en yenisi. Yalnız görevin sahibi ya
+     * da yönetici (JobsApi::show ile aynı kural). `image`: görüntünün bu görev üzerinden adresi ('logs' yetkisi gerekmez).
+     */
+    public function ofJob(Request $request, array $user): array
+    {
+        $jobId = (int) $request->arg('id');
+        return ['screenshots' => array_map(function (array $row) use ($jobId): array {
+            unset($row['file']);
+            return $row + ['image' => "/api/jobs/{$jobId}/screenshots/{$row['id']}/image"];
+        }, $this->jobShots($jobId, $user))];
+    }
+
+    /** Görevin aldığı görüntülerden biri (bkz. ofJob); görevin görüntüsü değilse 404. */
+    public function jobImage(Request $request, array $user): array
+    {
+        $shot = (int) $request->arg('shot');
+        foreach ($this->jobShots((int) $request->arg('id'), $user) as $row) {
+            if ((int) $row['id'] === $shot) {
+                $this->send($row['file']);
+            }
+        }
+        throw ApiError::notFound();
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function jobShots(int $jobId, array $user): array
+    {
+        $job = Db::one(
+            'SELECT j.type, j.created_by, u.username FROM jobs j LEFT JOIN users u ON u.id = j.created_by WHERE j.id = ?',
+            [$jobId]
+        ) ?? throw ApiError::notFound();
+        if (!$user['is_admin'] && $job['created_by'] !== $user['id']) {
+            throw ApiError::forbidden();
+        }
+        if ($job['type'] !== 'screenshot') {
+            throw ApiError::badRequest('Bu görev bir ekran görüntüsü görevi değil.');
+        }
+        // taken_by: worker'ın yazdığı ad (runner device_media_jobs: görevi başlatanın adı, yoksa "?").
+        return Db::all(
+            "SELECT DISTINCT ON (s.device_id) s.id, s.device_id, s.device_name, s.session_username, s.taken_by, s.bytes, s.file,
+                    extract(epoch FROM s.taken_at)::bigint AS taken_at
+             FROM job_targets t
+             JOIN jobs j ON j.id = t.job_id
+             JOIN screenshots s ON s.device_id = t.device_id
+             WHERE t.job_id = ? AND t.status = 'ok' AND s.taken_by = ?
+               AND s.taken_at >= j.created_at AND s.taken_at <= coalesce(t.finished_at, now()) + interval '2 seconds'
+             ORDER BY s.device_id, s.taken_at DESC",
+            [$jobId, (string) ($job['username'] ?? '?')]
+        );
+    }
+
+    /** Görüntüyü nginx verir (X-Accel-Redirect /_screenshots/…). */
+    private function send(string $file): never
+    {
+        if (!is_file(self::BASE_DIR . '/' . $file)) {
             throw ApiError::notFound('Görüntü dosyası bulunamadı.');
         }
         header('Content-Type: image/jpeg');
         header('Cache-Control: private, max-age=86400');
-        header('X-Accel-Redirect: /_screenshots/' . $row['file']);
+        header('X-Accel-Redirect: /_screenshots/' . $file);
         exit;
     }
 

@@ -358,6 +358,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      * açıksa yenisi açılmaz, o öne getirilir ("Ekranı yönet" istenmişse izleme penceresi yönetim kipiyle
      * değiştirilir). Açık pencereler SCREEN_WINDOWS iletisiyle duyurulur — Ekranlar sekmesi o cihazın
      * önizlemesini durdurup "Ayrı pencerede izleniyor" yazar (bkz. Devices.js, screen/index.html "tm-popped").
+     * Pencerenin qx başlık çubuğu yoktur (kullanıcı isteği 2026-12-10): kapatma düğmesi görüntünün üstündeki koyu barın sağ
+     * ucunda (sayfa "tm-close"), pencere koyu barlardan — müdahale kapalıyken görüntünün kendisinden de — sürüklenir (sayfa
+     * "tm-drag", bkz. __screenDrag). Başlık (caption) veri olarak kalır: alt çubuk şeridi, Pencereler menüsü ve türe göre
+     * gruplama ("Ekran — …") onu okur. Görüntünün çevresinde koyu ince çerçeve: kenarlardan ve köşelerden rahat boyutlandırma
+     * (iframe'in üstüne gelen işaretçi qx'e ulaşmaz — bkz. ui.WindowResizeGrip); büyütülünce çerçeve kalkar.
      */
     screen(devices, user, manage = false) {
       const list = devices.map(b => ({ id: b.id, name: b.label || b.hostname || b.ip || "#" + b.id, locks: b.input_locks || [],
@@ -394,8 +399,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const input = !!user && (user.is_admin || user.features.includes("screen.input"));
       // sound: başlıktaki ses simgesine basınca Yönet ▸ Ses kontrolü alt menüsü (bkz. ui.devices.SoundControl).
       const sound = !!user && (user.is_admin || user.features.includes("devices.sound"));
+      // win: ayrı pencere kipi (kapatma düğmesi, Esc ve sürükleme sayfadan — bkz. screen/index.html spec.win).
       const spec = { devices: list, q: list.length > 1 ? "thumb" : "view", control, manage, input, sound,
-        chat: ankamon.ui.chat.Window.openIds() };
+        chat: ankamon.ui.chat.Window.openIds(), win: true };
       const hash = btoa(unescape(encodeURIComponent(JSON.stringify(spec))));
       const caption = list.length > 1 ? `Ekranlar (${list.length} cihaz)`
         : this.__screenCaption(manage, list[0].name, list[0].session);
@@ -403,11 +409,16 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const root = qx.core.Init.getApplication().getRoot();
       const bounds = root.getBounds() || { width: 1024, height: 700 };
       const win = new qx.ui.window.Window(caption).set({
-        contentPadding: 0,
+        contentPadding: this.SCREEN_FRAME_PX,
         layout: new qx.ui.layout.Grow(),
         width: Math.min(1024, bounds.width - 40),
         height: Math.min(640, bounds.height - 40)
       });
+      win.getChildControl("captionbar").exclude();
+      win.getChildControl("pane").setBackgroundColor(this.SCREEN_FRAME_COLOR);
+      const fitFrame = () => win.setContentPadding(win.isMaximized() ? 0 : this.SCREEN_FRAME_PX);
+      win.addListener("maximize", fitFrame);
+      win.addListener("restore", fitFrame);
       const frame = new qx.ui.embed.Iframe("/screen/#" + hash);
       // Sayfadaki "Tam ekran" (Fullscreen API) iframe içinden ancak bu izinle çalışır.
       frame.getContentElement().setAttribute("allowfullscreen", "true");
@@ -421,6 +432,10 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
         if (e.data.type === "tm-maximize") {
           win.maximize();
+        } else if (e.data.type === "tm-drag") {
+          this.__screenDrag(win, e.data);
+        } else if (e.data.type === "tm-close" || e.data.type === "tm-esc") {
+          win.close(); // Esc: sayfa yalnız müdahale kapalıyken ve tam ekran değilken iletir (açıkken tuş cihaza gider)
         } else if (e.data.type === "tm-inputlock" && input) {
           this.__toggleInputLock(e.data.id, e.data.device, e.data.lock, e.data.locks || [], frame);
         } else if (e.data.type === "tm-soundmenu" && sound) {
@@ -470,6 +485,48 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         this.__screenWins.set(single, { win, manage, frame, name: list[0].name });
         this.__announceScreenWindows();
       }
+    },
+
+    /** Ekran penceresinde görüntünün çevresindeki koyu çerçeve (px; boyutlandırma tutamağı) ve rengi (koyu barlarla aynı). */
+    SCREEN_FRAME_PX: 6,
+    SCREEN_FRAME_COLOR: "#1f2630",
+
+    /**
+     * Ekran penceresini sayfanın sürükleme iletisiyle taşır ("tm-drag" {phase: start|move|end, x, y} — x/y üst sayfanın
+     * görüntü alanında işaretçinin yeri; bkz. screen/index.html). Pencere ekranın üstünden taşmaz (kapatma düğmesi hep
+     * erişilebilir), yanlardan ve alttan en az bir parçası görünür kalır. Büyütülmüş pencere sürüklenince Windows'taki gibi
+     * önce eski boyutuna döner ve işaretçinin altında, tutulduğu yer oranında konumlanır (başlık çubuğu olmadığından geri
+     * alma düğmesinin yerini tutar).
+     */
+    __screenDrag(win, d) {
+      if (win.isDisposed()) {
+        return;
+      }
+      if (d.phase === "start") {
+        const b = win.getBounds();
+        win.setUserData("ankamon.screenDrag", b ? { dx: b.left - d.x, dy: b.top - d.y, maximized: win.isMaximized() } : null);
+        return;
+      }
+      const st = win.getUserData("ankamon.screenDrag");
+      if (d.phase !== "move" || !st) {
+        win.setUserData("ankamon.screenDrag", null);
+        return;
+      }
+      if (st.maximized) {
+        st.maximized = false;
+        if (win.isMaximized()) {
+          const full = win.getBounds();
+          const ratio = full && full.width ? Math.min(1, Math.max(0, (d.x - full.left) / full.width)) : 0.5;
+          win.restore();
+          st.dx = -Math.round(ratio * (win.getWidth() || win.getSizeHint().width));
+        }
+      }
+      const area = ankamon.ui.winfleet.WinFleetTracker.workArea();
+      const width = win.getWidth() || (win.getBounds() || {}).width || 400;
+      const keep = 80; // yanlardan görünür kalan en az genişlik (px)
+      const left = Math.min(area.width - keep, Math.max(keep - width, d.x + st.dx));
+      const top = Math.min(area.height - 40, Math.max(0, d.y + st.dy));
+      win.moveTo(Math.round(left), Math.round(top));
     },
 
     /** Cihaz kimliği → {win, manage}: açık tek cihazlık ekran pencereleri (bkz. screen). */
@@ -533,6 +590,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
         const target = open.frame.getWindow();
         if (device && target) {
+          // Pencerede qx başlık çubuğu yok: "/ ali oturumu" görüntünün üstündeki koyu barda (bkz. screen/index.html showName).
+          target.postMessage({ type: "tm-session", id, session: device.session_username || "" }, location.origin);
           target.postMessage({ type: "tm-locks", id, locks: device.input_locks || [] }, location.origin);
           // Başlıktaki ses simgesi (kullanıcı isteği 2026-11-24): durum her tazelemede; simgenin menüsü güncel cihazla açılır.
           open.device = device;
@@ -1358,11 +1417,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         if (can("cast")) {
           display.add(this.menuButton(ICON.cast, "Ekranımı yansıt" + count, null, this.__castMenu(os("Ekranımı yansıt", online))));
         }
-        // Ekran görüntüsü: Oturumlar ▸ Zaman çizelgesi'nde işaret olarak görünür (bkz. worker executor/screenshot.py).
+        // Ekran görüntüsü: görev başlayınca izleyici açılır, görüntü gelince orada görünür / indirilir / kopyalanır (kullanıcı
+        // isteği 2026-12-10 — bkz. ui.devices.ScreenshotCapture); Oturumlar ▸ Zaman çizelgesi'nde de işaret olarak görünür
+        // (bkz. worker executor/screenshot.py).
         if (can("screen.screenshot")) {
-          subAdd(display, ICON.screenshot, "Ekran görüntüsü al" + count, () => this.__powerJob(
-            { type: "screenshot", device_ids: online.map(b => b.id) }, "Ekran görüntüsü", "screenshot", "görüntü alma", user,
-            { devices: online }));
+          subAdd(display, ICON.screenshot, "Ekran görüntüsü al" + count, () => ankamon.ui.devices.ScreenshotCapture.run(online, user));
         }
         // Ekran aktarımı: sağ tıklanan cihazın ekranı başka cihazlarda (bkz. ui.devices.RelayDialog, executor/relay.py).
         if (can("screen.relay")) {
