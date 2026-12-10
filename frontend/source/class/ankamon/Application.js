@@ -102,15 +102,42 @@ qx.Class.define("ankamon.Application", {
       }
 
       qx.event.message.Bus.subscribe(ankamon.io.Api.UNAUTHORIZED, msg => this.__showLogin(msg.getData()));
+      qx.event.message.Bus.subscribe(ankamon.io.Api.USER_CHANGED, msg => this.__onSessionUserChanged(msg.getData()));
       // Oturum kilidi ve ekran zaman aşımı (kullanıcı isteği 2026-11-27): kilit ekranında oturum kapanırsa giriş ekranı.
       ankamon.ui.profile.IdleLock.install(notice => this.__showLogin(notice));
       this.__start();
     },
 
+    /**
+     * Aynı tarayıcının başka sekmesinde farklı kullanıcıyla giriş yapıldı (çerez tarayıcı başına — kullanıcı isteği 2026-12-10):
+     * bu sekmenin arayüzü eski kullanıcınındır, istekleri artık yeni kullanıcının adına işlenirdi (bağlı kullanıcılar
+     * penceresi bir kullanıcının açık sayfasını/işlerini ötekinin adıyla gösteriyordu). Sunucu bu sekmenin isteklerini 409 ile
+     * reddeder; pencereler kapanır, kısa bilgi gösterilir ve sekme çerezin sahibi olarak yeniden yüklenir.
+     */
+    __onSessionUserChanged(data) {
+      ankamon.ui.profile.IdleLock.stop();
+      this.__closeAllWindows();
+      const who = data && data.username ? `<b>${qx.bom.String.escape(data.username)}</b>` : "başka bir";
+      const win = ankamon.ui.Dialog.window("Oturum değişti", 460);
+      win.setModal(true);
+      win.setUserData("ankamon.keepModal", true);
+      win.add(new qx.ui.basic.Label(`Bu tarayıcıda başka bir sekmede ${who} kullanıcısıyla giriş yapıldı. Bir tarayıcıda aynı anda ` +
+        "yalnız bir Ankamon kullanıcısının oturumu açık olabilir; bu sekme o oturumla yeniden yüklenecek.<br><br>" +
+        "Farklı kullanıcılarla aynı anda çalışmak için ayrı tarayıcı ya da gizli pencere kullanın.").set({ rich: true, wrap: true }));
+      const reload = new qx.ui.form.Button("Yeniden yükle");
+      reload.addListener("execute", () => win.close());
+      ankamon.ui.Dialog.buttons(win, [reload]);
+      win.addListener("close", () => window.location.reload());
+      win.open();
+    },
+
     async __start() {
       let user = null;
       try {
+        ankamon.io.Api.setSessionUser(null);
         user = await ankamon.io.Api.get("/auth/me");
+        // Bundan sonraki her istek bu kullanıcının sekmesinden gelir (bkz. Core\Router::rejectSwitchedSessionUser).
+        ankamon.io.Api.setSessionUser(user.id);
         // Shell/sayfalar oluşturulmadan önce uygulanır ki ilk çizim doğrudan doğru temayla olsun.
         ankamon.theme.Registry.apply(user.theme);
         // Eklentiler Shell'den ÖNCE başlar: sekme/kanca kayıtları (ör. Bakım sekmesi) sol ağaç kurulurken hazır olsun.

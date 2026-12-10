@@ -140,8 +140,11 @@ final class LoginSessionsApi
         $limit = $request->queryInt('limit', 2000, 1, 10000);
         $status = self::status();
         $end = self::endExpr();
+        // Kullanıcı = hesabın BUGÜNKÜ adı (kimlikle); girişteki ad farklıysa login_username'de. Hesap adı değişebilir: sistem sahibinin
+        // 2026-12-01'den önceki oturumları "etapadmin" adıyla kayıtlı, bugün aynı adla ayrı bir hesap var — ada göre gösterilince
+        // sahibin oturumları ve işlemleri o hesabınmış gibi görünüyordu (kullanıcı isteği 2026-12-10).
         $rows = Db::all(
-            "SELECT ls.id, ls.username, u.full_name, ls.ip, ls.user_agent,
+            "SELECT ls.id, coalesce(u.username, ls.username) AS username, ls.username AS login_username, u.full_name, ls.ip, ls.user_agent,
                     (extract(epoch FROM ls.started_at) * 1000)::bigint AS started_ts,
                     (extract(epoch FROM ls.last_seen_at) * 1000)::bigint AS last_seen_ts,
                     (extract(epoch FROM $end) * 1000)::bigint AS ended_ts,
@@ -182,16 +185,16 @@ final class LoginSessionsApi
     public static function connected(string $mySessionId): array
     {
         return Db::all(
-            "SELECT ls.username, max(u.full_name) AS full_name, ls.ip, count(*) AS sessions,
+            "SELECT u.username, u.full_name, ls.ip, count(*) AS sessions,
                     bool_or(s.id = ?) AS mine,
                     bool_or(ls.focused AND ls.focus_at > now() - make_interval(secs => ?)) AS active,
                     (extract(epoch FROM max(ls.last_seen_at)) * 1000)::bigint AS last_seen_ts,
                     CASE WHEN ls.ip IN ('127.0.0.1', '::1') THEN 'Ankamon sunucusu' ELSE max(pa.alias) END AS computer
              FROM sessions s
-             JOIN login_sessions ls ON ls.session_hash = s.id
-             LEFT JOIN users u ON u.id = ls.user_id" . self::COMPUTER_JOIN . "
+             JOIN users u ON u.id = s.user_id
+             JOIN login_sessions ls ON ls.session_hash = s.id" . self::COMPUTER_JOIN . "
              WHERE " . sprintf(self::PRESENT, self::PRESENCE_MINUTES) . "
-             GROUP BY ls.username, ls.ip
+             GROUP BY u.id, ls.ip
              ORDER BY mine DESC, active DESC, max(ls.last_seen_at) DESC",
             [$mySessionId, self::FOCUS_STALE_SECONDS]
         );
@@ -245,8 +248,11 @@ final class LoginSessionsApi
                     [$focusedDb, $view, $user['login_session_id']]);
             }
         }
+        // Satırın sahibi oturumun GERÇEK sahibidir (sessions.user_id → bugünkü hesap adı), oturum geçmişine girişte yazılmış ad
+        // değil: hesap adı sonradan değişebilir ve başka bir hesap o eski adı almış olabilir (sistem sahibinin eski adı etapadmin —
+        // kullanıcı isteği 2026-12-10). Aynı tarayıcıda sekmeler arası kullanıcı değişimi ayrıca Core\Router'da reddedilir.
         $rows = Db::all(
-            "SELECT ls.username, max(u.full_name) AS full_name, ls.ip, count(*) AS sessions,
+            "SELECT u.username, u.full_name, ls.ip, count(*) AS sessions,
                     (extract(epoch FROM max(ls.started_at)) * 1000)::bigint AS started_ts,
                     (extract(epoch FROM max(ls.last_seen_at)) * 1000)::bigint AS last_seen_ts,
                     bool_or(ls.focused AND ls.focus_at > now() - make_interval(secs => ?)) AS active,
@@ -256,10 +262,10 @@ final class LoginSessionsApi
                                ls.focus_at DESC NULLS LAST) FILTER (WHERE ls.view IS NOT NULL))[1] AS view,
                     CASE WHEN ls.ip IN ('127.0.0.1', '::1') THEN 'Ankamon sunucusu' ELSE max(pa.alias) END AS computer
              FROM sessions s
-             JOIN login_sessions ls ON ls.session_hash = s.id
-             LEFT JOIN users u ON u.id = ls.user_id" . self::COMPUTER_JOIN . "
+             JOIN users u ON u.id = s.user_id
+             JOIN login_sessions ls ON ls.session_hash = s.id" . self::COMPUTER_JOIN . "
              WHERE " . sprintf(self::PRESENT, self::PRESENCE_MINUTES) . "
-             GROUP BY ls.username, ls.ip
+             GROUP BY u.id, ls.ip
              ORDER BY active DESC, max(ls.last_seen_at) DESC",
             [self::FOCUS_STALE_SECONDS, $user['login_session_id'] ?? 0, self::FOCUS_STALE_SECONDS]
         );

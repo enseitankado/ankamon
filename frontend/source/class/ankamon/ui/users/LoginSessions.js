@@ -174,7 +174,10 @@ qx.Class.define("ankamon.ui.users.LoginSessions", {
         return {
           session: s,
           cells: [
-            s.id, s.username, s.full_name || "",
+            // Kullanıcı = hesabın bugünkü adı; girişte başka adla kayıtlıysa o da yazılır (hesap adı değişmiş — sistem sahibinin
+            // eski adı etapadmin; aynı adı bugün başka bir hesap taşıyabilir).
+            s.id, s.username + (s.login_username && s.login_username !== s.username ? ` (girişteki adı: ${s.login_username})` : ""),
+            s.full_name || "",
             F.dateTime(s.started_ts), F.dateTime(s.last_seen_ts),
             live ? "—" : (exact ? "" : "≈ ") + F.dateTime(end),
             F.duration(Math.max(0, end - s.started_ts) / 1000) + (live ? " (sürüyor)" : ""),

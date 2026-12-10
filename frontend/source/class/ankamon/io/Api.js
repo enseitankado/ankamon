@@ -39,11 +39,30 @@ qx.Class.define("ankamon.io.Api", {
     LOCKED: "ankamon.locked",
     /** Kilitliyken de gönderilen istekler (kilit durumu, kilitle, kilidi aç, çıkış, istemci ekleme komutu). */
     LOCK_FREE_PATHS: /^\/(auth\/(lock|unlock|logout)|enroll\/login)\b/,
+    /**
+     * Bu sekmenin arayüzü başka kullanıcıyla kurulmuş: aynı tarayıcının öteki sekmesinde farklı kullanıcıyla giriş yapıldı, çerez
+     * artık onun (sunucu 409 user_changed — bkz. Core\Router::rejectSwitchedSessionUser). Veri {username, message}; Application
+     * sekmeyi yeniden yükler.
+     */
+    USER_CHANGED: "ankamon.userChanged",
     __clientLocked: false,
+    /** Arayüzün kurulduğu kullanıcının kimliği (Application /auth/me'den sonra verir; giriş ekranında null). */
+    __sessionUser: null,
+    /** 409 user_changed alındı: sayfa yenilenene dek istek gönderilmez. */
+    __sessionUserChanged: false,
 
     /** Kilit ekranı açıldı/kapandı (ui.profile.IdleLock): açıkken öteki istekler gönderilmez. */
     setClientLocked(locked) {
       this.__clientLocked = !!locked;
+    },
+
+    /**
+     * Arayüzün hangi kullanıcıyla kurulduğu (Application.__start /auth/me'den sonra; giriş ekranında null). Her isteğe
+     * X-Ankamon-Ui-User başlığıyla gider; çerezin sahibi başkaysa sunucu isteği işlemeden 409 döner.
+     */
+    setSessionUser(id) {
+      this.__sessionUser = id === null || id === undefined ? null : String(id);
+      this.__sessionUserChanged = false;
     },
 
     /** Durum koduna göre, sunucu gövde göndermediğinde kullanılan açıklama. */
@@ -68,11 +87,18 @@ qx.Class.define("ankamon.io.Api", {
         // Kilit ekranı açıkken yoklamalar sunucuya hiç gitmez (zaten 423 alırlardı); hata Dialog.error'da gösterilmez.
         throw this.__error(method, path, 423, { locked: true, error: "Oturum kilitli." }, "", 0);
       }
+      if (this.__sessionUserChanged) {
+        // Başka kullanıcının çereziyle hiçbir istek gitmesin (sayfa yenileniyor); hata Dialog.error'da gösterilmez.
+        throw this.__error(method, path, 409, { user_changed: true, error: "Oturum başka bir kullanıcıya geçti." }, "", 0);
+      }
       const options = {
         method,
         credentials: "same-origin",
         headers: { "X-Requested-With": "ankamon" }
       };
+      if (this.__sessionUser !== null) {
+        options.headers["X-Ankamon-Ui-User"] = this.__sessionUser;
+      }
       // Eklentiler isteğe ek başlık koyabilir (başlık nesnesini yerinde değiştirir); çekirdek başlığın
       // anlamını bilmez. Kayıtlı işleyici yoksa işlemsizdir. Eklenti yoksa da bu çağrı güvenlidir.
       ankamon.ext.Extensions.handle("api.headers", options.headers, method, path);
@@ -113,6 +139,10 @@ qx.Class.define("ankamon.io.Api", {
           // Veri: {revoked, message} — yönetici kapattıysa giriş ekranı nedeni gösterir (bkz. Application.__showLogin).
           qx.event.message.Bus.dispatchByName(this.UNAUTHORIZED, error.revoked ? { revoked: true, message: error.message } : null);
         }
+        if (error.userChanged && !this.__sessionUserChanged) {
+          this.__sessionUserChanged = true;
+          qx.event.message.Bus.dispatchByName(this.USER_CHANGED, { username: (data && data.username) || "", message: error.message });
+        }
         if (status === 423 && !this.LOCK_FREE_PATHS.test(path)) {
           // Oturum kilitli (menüden, başka sekmede ya da sunucu zaman aşımıyla — kullanıcı isteği 2026-11-27): kilit ekranı.
           qx.event.message.Bus.dispatchByName(this.LOCKED, data || {});
@@ -132,6 +162,8 @@ qx.Class.define("ankamon.io.Api", {
       error.revoked = !!(data && data.revoked);
       // 423: oturum kilitli; data kilit bilgisi (bkz. Core\SessionLock). Kilit ekranı açılışta bunu kullanır.
       error.locked = status === 423 ? (data || { locked: true }) : null;
+      // 409 + user_changed: bu sekmenin kullanıcısı çerezin sahibi değil; Application sekmeyi yeniden yükler (Dialog.error susar).
+      error.userChanged = status === 409 && !!(data && data.user_changed);
       error.data = data;
       // 4xx: kullanıcıya yönelik, sunucunun kendi açıklaması yeterli. Diğerlerinde tanı ayrıntısı eklenir.
       if (status === 0 || status >= 500) {

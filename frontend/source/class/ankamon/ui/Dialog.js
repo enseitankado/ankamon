@@ -113,6 +113,10 @@ qx.Class.define("ankamon.ui.Dialog", {
         // (kullanıcı isteği 2026-11-27 — bkz. ui.profile.IdleLock).
         return;
       }
+      if (error && error.userChanged) {
+        // Tarayıcıda başka kullanıcıyla giriş yapıldı (409): Application tek bir bilgi gösterip sekmeyi yeniden yükler.
+        return;
+      }
       const esc = qx.bom.String.escape;
       let html = esc(error && error.message ? error.message : String(error));
       if (error && error.details && error.details.length) {

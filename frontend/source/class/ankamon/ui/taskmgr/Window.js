@@ -332,6 +332,19 @@ qx.Class.define("ankamon.ui.taskmgr.Window", {
       return ankamon.ui.taskmgr.Window.TABS;
     },
 
+    /**
+     * Sekmenin süreç listesi ağaç (hiyerarşik) mı — varsayılan AÇIK (kullanıcı isteği 2026-12-10); kullanıcı kapatırsa ayarlarına
+     * yazılır (taskmgr.settings.tree.<sekme> = false). Bkz. ui.taskmgr.ProcessHierarchy.
+     */
+    isTreeMode(key) {
+      const tree = this.__settings.tree;
+      return !(tree && tree[key] === false);
+    },
+
+    setTreeMode(key, on) {
+      this.setSetting("tree", Object.assign({}, this.__settings.tree || {}, { [key]: !!on }));
+    },
+
     getFilter() {
       return (this.__search.getValue() || "").trim().toLowerCase();
     },

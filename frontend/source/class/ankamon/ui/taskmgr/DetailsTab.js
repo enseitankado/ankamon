@@ -31,6 +31,10 @@
  * CPU süresi, Görüntü yolu. Sağ menü: Görevi sonlandır, İşlem ağacını sonlandır, Önceliği ayarla, Benzeşimi
  * ayarla, Verimlilik modu, Hizmetlere git, Dosya konumunu aç, Çevrimiçi ara, Özellikler. Çok cihazda bütün
  * cihazların süreçleri tek tabloda ("Bilgisayar" sütunu); işlemler satırın cihazına gider.
+ *
+ * Ağaç görünümü (varsayılan açık, kullanıcı isteği 2026-12-10 — bkz. ui.taskmgr.ProcessHierarchy): süreçler üst süreçlerinin altında
+ * girintili; çift tık, sağ menü ya da ←/→ ile düğüm kapanır/açılır; sütun sıralaması kardeşler arasında uygulanır. Ad, sürecin
+ * türüne göre (çekirdek / sistem / kullanıcı) renklidir. Sıralamayı sekme kendisi yapar (ui.table.GroupModel).
  */
 qx.Class.define("ankamon.ui.taskmgr.DetailsTab", {
   extend: ankamon.ui.taskmgr.Tab,
@@ -38,17 +42,34 @@ qx.Class.define("ankamon.ui.taskmgr.DetailsTab", {
   construct(win) {
     super(win, "Ayrıntılar", "details");
     const F = ankamon.ui.taskmgr.Fmt;
+    const H = ankamon.ui.taskmgr.ProcessHierarchy;
+    this.__collapsed = new Set();
+    this.__meta = new Map();
     const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
+    bar.add(H.treeToggle(win, "details", () => this.update()));
     this.__kthreads = new qx.ui.form.CheckBox("Çekirdek iş parçacıklarını göster");
     this.__kthreads.addListener("changeValue", () => this.update());
     bar.add(this.__kthreads);
     bar.add(new qx.ui.core.Spacer(), { flex: 1 });
+    bar.add(H.legend());
     bar.add(this._button("Görevi sonlandır", () => this.endSelected()));
     this.add(bar);
     const num = new qx.ui.table.cellrenderer.Number();
     const right = fmt => new ankamon.ui.taskmgr.HeatRenderer(fmt, Infinity);
+    // Ad: hücre değeri düz ad (süzgeç, sıralama, dışa aktarma onu görür); girinti, ok ve tür rengi çizimde (__meta).
+    const nameRenderer = new qx.ui.table.cellrenderer.Default();
+    nameRenderer._getContentHtml = cellInfo => {
+      const meta = this.__meta.get(cellInfo.rowData && cellInfo.rowData[0]) || { depth: 0, kids: 0, kind: "system" };
+      const arrow = meta.kids ? (this.__collapsed.has(cellInfo.rowData[0]) ? "▸" : "▾") : "";
+      const suffix = meta.kids && this.__collapsed.has(cellInfo.rowData[0]) ? ` <span style="opacity:.6">(${meta.kids})</span>` : "";
+      return H.nameHtml(cellInfo.value, meta.kind, meta.depth, arrow, suffix);
+    };
+    this.__tm = new ankamon.ui.table.GroupModel((col, asc) => {
+      this.__sort = { col, asc };
+      this.update();
+    });
     this.__table = this._table([
-      { id: "name", label: "Ad", width: 170 },
+      { id: "name", label: "Ad", width: 240, renderer: nameRenderer },
       { id: "pid", label: "PID", width: 70, renderer: num },
       { id: "status", label: "Durum", width: 110 },
       { id: "user", label: "Kullanıcı adı", width: 130 },
@@ -62,10 +83,20 @@ qx.Class.define("ankamon.ui.taskmgr.DetailsTab", {
       { id: "ppid", label: "Üst PID", width: 70, renderer: num },
       { id: "cputime", label: "CPU süresi", width: 90 },
       { id: "path", label: "Görüntü yolu adı", width: 260 }
-    ], "taskmgr.details");
+    ], "taskmgr.details", this.__tm);
     this.__table.addListener("keypress", e => {
-      if (e.getKeyIdentifier() === "Delete") {
+      const key = e.getKeyIdentifier();
+      if (key === "Delete") {
         this.endSelected();
+      } else if ((key === "Left" || key === "Right") && this._win.isTreeMode("details")) {
+        // Ağaçta ← kapatır, → açar (dosya gezgini gibi).
+        this.__setOpen(this._selectedId(this.__table), key === "Right");
+      }
+    });
+    this.__table.addListener("cellDbltap", e => this.__toggle(this.__tm.getValue(0, e.getRow())));
+    this.__table.addListener("cellTap", e => {
+      if (e.getColumn() === 1 && H.onArrow(e)) {
+        this.__toggle(this.__tm.getValue(0, e.getRow()));
       }
     });
     this._rowMenu(this.__table, id => this.__menu(id));
@@ -74,8 +105,35 @@ qx.Class.define("ankamon.ui.taskmgr.DetailsTab", {
 
   members: {
     __table: null,
+    __tm: null,
     __kthreads: null,
     __rows: null,
+    __sort: null,
+    /** Kapatılmış ağaç düğümleri (satır kimliği "<cihaz>:<pid>"); varsayılan hepsi açık. */
+    __collapsed: null,
+    /** Satır kimliği → {depth, kids, kind} (son tazelemeden; Ad hücresi çizimi ve aç/kapa). */
+    __meta: null,
+
+    /** Ağaçta alt süreci olan satırın açık/kapalı durumunu değiştirir. */
+    __toggle(id) {
+      const meta = this.__meta.get(id);
+      if (meta && meta.kids && this._win.isTreeMode("details")) {
+        this.__setOpen(id, this.__collapsed.has(id));
+      }
+    },
+
+    __setOpen(id, open) {
+      const meta = id && this.__meta.get(id);
+      if (!meta || !meta.kids || open === !this.__collapsed.has(id)) {
+        return;
+      }
+      if (open) {
+        this.__collapsed.delete(id);
+      } else {
+        this.__collapsed.add(id);
+      }
+      this.update();
+    },
 
     /** Satır kimliğinden ({link, pid, p}) ya da null. */
     __proc(id) {
@@ -102,6 +160,11 @@ qx.Class.define("ankamon.ui.taskmgr.DetailsTab", {
       if (p && p.kthread) {
         this.__kthreads.setValue(true);
       }
+      // Ağaçta kapalı atalar açılır ki süreç görünsün.
+      const procs = link.getModel().procs;
+      for (let a = p && procs.get(p.ppid), i = 0; a && i < 128; a = procs.get(a.ppid), i++) {
+        this.__collapsed.delete(this._rowId(link, a.pid));
+      }
       this.update();
       const id = this._rowId(link, pid);
       const idx = (this.__rows || []).findIndex(r => r[0] === id);
@@ -120,6 +183,18 @@ qx.Class.define("ankamon.ui.taskmgr.DetailsTab", {
       const m = link.getModel();
       const F = ankamon.ui.taskmgr.Fmt;
       const menu = new qx.ui.menu.Menu();
+      const meta = this.__meta.get(id);
+      if (this._win.isTreeMode("details") && meta && meta.kids) {
+        const open = !this.__collapsed.has(id);
+        this._item(menu, open ? "Daralt" : "Genişlet", () => this.__setOpen(id, !open));
+        if (this.__collapsed.size) {
+          this._item(menu, "Tümünü genişlet", () => {
+            this.__collapsed.clear();
+            this.update();
+          });
+        }
+        menu.add(new qx.ui.menu.Separator());
+      }
       this._item(menu, "Görevi sonlandır", () => this._win.endTask(link, pid, false, p.name));
       this._item(menu, "İşlem ağacını sonlandır", () => this._win.endTask(link, pid, true, p.name));
       menu.add(new qx.ui.menu.Separator());
@@ -150,31 +225,59 @@ qx.Class.define("ankamon.ui.taskmgr.DetailsTab", {
         return;
       }
       const F = ankamon.ui.taskmgr.Fmt;
+      const H = ankamon.ui.taskmgr.ProcessHierarchy;
       const q = this._win.getFilter();
       const all = this.__kthreads.getValue();
+      const tree = this._win.isTreeMode("details");
+      // Sıra: kullanıcı sütun başlığından seçmediyse ada göre (Windows varsayılanı), seçtiyse o sütuna göre; eşitlikte ad, çok
+      // cihazda cihaz. Ağaçta aynı sıralama kardeşler arasında uygulanır.
+      const coll = new Intl.Collator("tr", { numeric: true });
+      const sort = this.__sort;
+      const cmp = (a, b) => {
+        let c = 0;
+        if (sort) {
+          const x = a[sort.col] ?? "";
+          const y = b[sort.col] ?? "";
+          c = typeof x === "number" && typeof y === "number" ? x - y : coll.compare(String(x), String(y));
+          c = sort.asc ? c : -c;
+        }
+        return c || coll.compare(a[1], b[1]) || coll.compare(a[a.length - 1], b[b.length - 1]) || a[2] - b[2];
+      };
       const rows = [];
+      const meta = new Map();
       this._links().forEach(link => {
         const m = link.getModel();
         const whole = this._win.deviceMatches(link, q);
         const device = link.getDisplay();
+        const byPid = new Map();
         m.procs.forEach(p => {
           if ((p.kthread && !all) || (q && !whole && !p.name.toLowerCase().includes(q) && String(p.pid) !== q &&
             !(p.cmd || "").toLowerCase().includes(q) && !p.user.toLowerCase().includes(q))) {
             return;
           }
-          rows.push([this._rowId(link, p.pid), p.name, p.pid, F.state(p.state, p.eco), p.user, Math.round(p.cpu), p.mem, p.cmd || `[${p.name}]`,
+          const row = [this._rowId(link, p.pid), p.name, p.pid, F.state(p.state, p.eco), p.user, Math.round(p.cpu), p.mem, p.cmd || `[${p.name}]`,
             F.priority(p.nice) + ` (nice ${p.nice})`, p.threads, p.disk, p.net, p.ppid,
-            F.cpuTime(p.ticks / (m.hz || 100)), p.exe || "", device]);
+            F.cpuTime(p.ticks / (m.hz || 100)), p.exe || "", device];
+          byPid.set(p.pid, row);
+          meta.set(row[0], { depth: 0, kids: 0, kind: H.kindOf(p, m) });
+        });
+        if (!tree) {
+          byPid.forEach(row => rows.push(row));
+          return;
+        }
+        H.flatten([...byPid.keys()], m.procs, (a, b) => cmp(byPid.get(a), byPid.get(b)),
+          pid => this.__collapsed.has(this._rowId(link, pid))).forEach(node => {
+          const row = byPid.get(node.pid);
+          const info = meta.get(row[0]);
+          info.depth = node.depth;
+          info.kids = node.kids;
+          rows.push(row);
         });
       });
-      // Kullanıcı sütun başlığından sıralama seçmediyse ada göre (Windows varsayılanı; çok cihazda aynı ad cihaza
-      // göre); seçtiyse o sıralama korunur (tablo modeli uygular).
-      const tm = this.__table.getTableModel();
-      if (tm.getSortColumnIndex() < 0) {
-        const coll = new Intl.Collator("tr", { numeric: true });
-        const last = rows.length ? rows[0].length - 1 : 0;
-        rows.sort((a, b) => coll.compare(a[1], b[1]) || coll.compare(a[last], b[last]));
+      if (!tree) {
+        rows.sort(cmp);
       }
+      this.__meta = meta;
       this.__rows = rows;
       this._setRows(this.__table, rows);
     }

@@ -47,6 +47,8 @@ return [
     ['PUT',    '/api/auth/nav-order',    [Api\AuthApi::class, 'navOrder'],     'user'],
     ['PUT',    '/api/auth/screen-order', [Api\AuthApi::class, 'screenOrder'],  'user'],
     ['PUT',    '/api/auth/prefs',        [Api\AuthApi::class, 'prefs'],        'user'],
+    // KVKK/yetki uyarısında «bir daha gösterme» (göç 099; yalnız kendi kaydı — bkz. PrivacyNoticeApi).
+    ['PUT',    '/api/auth/privacy-notice', [Api\PrivacyNoticeApi::class, 'dismiss'], 'user'],
     // Profil ve oturum kilidi (kullanıcı isteği 2026-11-27, bkz. Core\SessionLock): 'locked' = kilitliyken de çalışır.
     ['GET',    '/api/auth/lock',         [Api\ProfileApi::class, 'lockState'], 'locked'],
     ['POST',   '/api/auth/lock',         [Api\ProfileApi::class, 'lock'],      'locked'],

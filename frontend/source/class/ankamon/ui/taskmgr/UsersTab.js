@@ -30,17 +30,28 @@
  * CPU/Bellek/Disk/Ağ toplamı (o kullanıcının süreçleri). Satır açılınca kullanıcının en çok kaynak kullanan
  * süreçleri görünür. Eylemler: Bağlantıyı kes (oturumu kilitle — ETAP kilit ekranı), Oturumu kapat. Çok cihazda
  * bütün cihazların oturumları tek tabloda ("Bilgisayar" sütunu); eylem satırın cihazına gider.
+ * Ağaç görünümünde (varsayılan, kullanıcı isteği 2026-12-10) açılan oturumun süreçleri üst/alt ilişkisiyle, adlar türün renginde
+ * (bkz. ui.taskmgr.ProcessHierarchy).
  */
 qx.Class.define("ankamon.ui.taskmgr.UsersTab", {
   extend: ankamon.ui.taskmgr.Tab,
 
+  statics: {
+    /** Ağaçta açılan oturumun en çok bu kadar süreci gösterilir (cihaz yönetici hesabı yüzlerce süreç taşır). */
+    TREE_MAX: 300
+  },
+
   construct(win) {
     super(win, "Kullanıcılar", "users");
     const F = ankamon.ui.taskmgr.Fmt;
+    const H = ankamon.ui.taskmgr.ProcessHierarchy;
     this.__expanded = new Set();
     const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
+    // Açılan oturumun süreçleri: ağaçta üst/alt ilişkisiyle (varsayılan), kapatılınca en çok kaynak kullananlar sırasıyla.
+    bar.add(H.treeToggle(win, "users", () => this.update()));
     this.__info = new qx.ui.basic.Label("").set({ textColor: "app-muted" });
     bar.add(this.__info, { flex: 1 });
+    bar.add(H.legend());
     bar.add(this._button("Bağlantıyı kes", () => this.__session("lock")));
     bar.add(this._button("Oturumu kapat", () => this.__session("logout")));
     this.add(bar);
@@ -134,6 +145,8 @@ qx.Class.define("ankamon.ui.taskmgr.UsersTab", {
         return;
       }
       const F = ankamon.ui.taskmgr.Fmt;
+      const H = ankamon.ui.taskmgr.ProcessHierarchy;
+      const tree = this._win.isTreeMode("users");
       const q = this._win.getFilter();
       const rows = [];
       let sessions = 0;
@@ -164,9 +177,23 @@ qx.Class.define("ankamon.ui.taskmgr.UsersTab", {
           rows.push([key, label, STATE[u.state] || u.state, `#${u.id} ${where}`, Math.round(sum(list, "cpu") * 10) / 10,
             sum(list, "mem"), sum(list, "disk"), sum(list, "net"), device]);
           if (open) {
-            list.slice().sort((a, b) => b.cpu - a.cpu || b.mem - a.mem).slice(0, 60).forEach(p =>
-              rows.push([this._rowId(link, "p:" + u.id + ":" + p.pid), `<span style="display:inline-block;width:40px"></span>${F.esc(p.name)} <span style="opacity:.6">${p.pid}</span>`,
-                F.state(p.state, p.eco), "", p.cpu, p.mem, p.disk, p.net, device]));
+            const busier = (a, b) => b.cpu - a.cpu || b.mem - a.mem || a.pid - b.pid;
+            const procRow = (p, depth) => [this._rowId(link, "p:" + u.id + ":" + p.pid),
+              H.nameHtml(p.name, H.kindOf(p, m), 1 + depth, "", ` <span style="opacity:.6">${p.pid}</span>`),
+              F.state(p.state, p.eco), "", p.cpu, p.mem, p.disk, p.net, device];
+            if (tree) {
+              // Kullanıcının süreçleri üst/alt ilişkisiyle; kardeşler en çok kaynak kullanan önce. Çok kalabalık oturumda (ör. cihaz
+              // yönetici hesabı) ilk TREE_MAX satır, kalanı Ayrıntılar'da.
+              const nodes = H.flatten(list.map(p => p.pid), m.procs, (a, b) => busier(m.procs.get(a), m.procs.get(b)));
+              nodes.slice(0, ankamon.ui.taskmgr.UsersTab.TREE_MAX).forEach(n => rows.push(procRow(m.procs.get(n.pid), n.depth)));
+              if (nodes.length > ankamon.ui.taskmgr.UsersTab.TREE_MAX) {
+                rows.push([this._rowId(link, "p:" + u.id + ":more"), `<span style="display:inline-block;width:${14 + H.INDENT}px"></span>` +
+                  `<span style="opacity:.6">… ${nodes.length - ankamon.ui.taskmgr.UsersTab.TREE_MAX} süreç daha (bütünü Ayrıntılar'da)</span>`,
+                  "", "", null, null, null, null, device]);
+              }
+            } else {
+              list.slice().sort(busier).slice(0, 60).forEach(p => rows.push(procRow(p, 0)));
+            }
           }
         });
       });

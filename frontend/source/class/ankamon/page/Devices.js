@@ -619,6 +619,8 @@ qx.Class.define("ankamon.page.Devices", {
     __screensTimer: null,
     __screensHiddenAt: null,
     __screensRunning: false,
+    /** Önceki denetimde Ekranlar görünür müydü (KVKK uyarısı yalnız açılış anında — bkz. __checkScreens). */
+    __screensOpenedBefore: false,
     __previewKey: null,
     __previewMenu: null,
     __onMessage: null,
@@ -1382,7 +1384,14 @@ qx.Class.define("ankamon.page.Devices", {
       // Stack seçili olmayan görünümü "hidden" yapar ve isSeeable() bunu yakalamaz; Shell sayfa
       // değiştirince ise üst kapsayıcı "excluded" olur ve onu isSeeable() yakalar — ikisine de bakılır.
       const page = this.__screensPage;
-      const seen = page.getVisibility() === "visible" && page.isSeeable() && !document.hidden;
+      const opened = page.getVisibility() === "visible" && page.isSeeable();
+      if (opened && !this.__screensOpenedBefore) {
+        // Ekranlar her açılışta (Liste → Ekranlar, başka sayfadan / sol menüdeki gruptan geçiş) KVKK ve yetki uyarısı; kullanıcı
+        // «Bir daha gösterme» dediyse gösterilmez (kullanıcı isteği 2026-12-10). Tarayıcı sekmesi değişimi yeni açılış sayılmaz.
+        ankamon.ui.devices.EkranlarKvkkUyarisi.showIfNeeded(this._user);
+      }
+      this.__screensOpenedBefore = opened;
+      const seen = opened && !document.hidden;
       if (seen) {
         this.__screensHiddenAt = null;
         if (!this.__screensRunning) {

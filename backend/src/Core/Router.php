@@ -77,6 +77,29 @@ final class Router
         throw new ApiError($pathMatched ? 405 : 404, $pathMatched ? 'Bu yöntem desteklenmiyor.' : 'Böyle bir uç yok.');
     }
 
+    /** Arayüzün her istekte gönderdiği "bu sekme hangi kullanıcıyla açıldı" başlığı (ankamon.io.Api, kullanıcı kimliği). */
+    public const UI_USER_HEADER = 'X-Ankamon-Ui-User';
+
+    /**
+     * Oturum çerezi tarayıcı başınadır, sekme başına değil (kullanıcı isteği 2026-12-10 — «bağlı kullanıcılar penceresi etapadmin'in
+     * işlerini ankamon olarak gösteriyor»): bir sekmede A ile açık arayüz dururken öteki sekmede B ile giriş yapılınca çerez B'nin
+     * olur (Auth::start A'nın oturumunu 'replaced' kapatır). A'nın sekmesinin bundan sonraki istekleri — alt çubuğun açık sayfa /
+     * odak bildirimi, açtığı görevler, audit kayıtları — B'nin adına işlenir, B'nin yetkileriyle çalışırdı. Arayüz isteğe kendi
+     * kullanıcı kimliğini koyar; çerezin sahibi başkaysa istek İŞLENMEDEN 409 döner, arayüz sekmeyi yeniden yükler (bkz.
+     * ankamon.io.Api.USER_CHANGED). Başlıksız istekler (betikler, WebSocket yetki uçları, eklentilerin kendi fetch'leri) denetlenmez.
+     * @param array<string,mixed> $user
+     */
+    private static function rejectSwitchedSessionUser(Request $request, array $user): void
+    {
+        $claimed = trim($request->header(self::UI_USER_HEADER));
+        if ($claimed === '' || $claimed === (string) $user['id']) {
+            return;
+        }
+        throw new ApiError(409, 'Bu tarayıcıda başka bir sekmede «' . $user['username'] . '» kullanıcısıyla giriş yapıldı; bu sekme '
+            . 'artık eski kullanıcının oturumuyla çalışamaz. Sayfa yeniden yükleniyor.',
+            ['user_changed' => true, 'username' => $user['username']]);
+    }
+
     /** @return array<string,mixed>|null oturum sahibi */
     private function authorize(Request $request, string $access): ?array
     {
@@ -100,6 +123,7 @@ final class Router
                 ? new ApiError(401, $notice, ['revoked' => true])
                 : new ApiError(401, 'Oturum açmanız gerekiyor.');
         }
+        self::rejectSwitchedSessionUser($request, $user);
         if ($access === 'admin' && !$user['is_admin']) {
             throw ApiError::forbidden();
         }
