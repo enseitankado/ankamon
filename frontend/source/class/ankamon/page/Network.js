@@ -317,6 +317,8 @@ qx.Class.define("ankamon.page.Network", {
     // Koşulsuz tazeleme aralığı: liste sürümü değişmeden değişen bilgiler (Yönetilebilir, "Son görülme" süreleri) için.
     // Yenile düğmesi kalktığından 60 sn'den 30 sn'ye indi (kullanıcı isteği 2026-11-26).
     LIST_MS: 30000,
+    // «Varlıklar'da göster» odağının bekleme süresi (bkz. openWith): katılan istemcinin satırı bu süre içinde listeye girmezse vazgeçilir.
+    FOCUS_MS: 20000,
 
     /** Cihazın açılabilir alt satırı (servis/paylaşım) var mı. */
     hasSub(d) {
@@ -390,6 +392,77 @@ qx.Class.define("ankamon.page.Network", {
       }
     },
 
+    /**
+     * OPEN_PAGE yüküyle açılış (ui.Shell __openPage → openWith): {focusMac} verilirse o MAC'li varlığın satırı işaretlenip seçilir
+     * ve görünür kılınır — katılan istemci bildirimindeki «Varlıklar'da göster» (kullanıcı isteği 2026-12-10). Sayfa açılırken
+     * zaten tazelenir; satır henüz listede yoksa her tazelemenin sonunda (__apply) FOCUS_MS boyunca yeniden denenir.
+     */
+    openWith(data) {
+      if (!data || !data.focusMac) {
+        return;
+      }
+      this.__focusMac = String(data.focusMac).toLowerCase();
+      this.__focusUntil = Date.now() + ankamon.page.Network.FOCUS_MS;
+      if (this.__networkId) {
+        this.setNetwork(0); // tek ağ görünümündeyken yeni istemci başka ağda olabilir: bütün ağlar
+        this.refresh();
+        return;
+      }
+      this.__tryFocus();
+    },
+
+    /**
+     * Bekleyen odak (bkz. openWith): satır bulunursa öteki işaretler kalkar, bu satır işaretlenir (araç çubuğu ona uygulanır),
+     * seçilir ve kaydırılarak görünür kılınır. Varlık listede ama sütun süzgeçlerine takılmışsa süzgeçler boşaltılır (grup görünümü
+     * Shell'de zaten Tüm Varlıklar'a döner). @return {Boolean} odaklandı mı
+     */
+    __tryFocus() {
+      const mac = this.__focusMac;
+      if (!mac || !this.__rows || !this.__table) {
+        return false;
+      }
+      if (Date.now() > this.__focusUntil) {
+        this.__focusMac = null;
+        return false;
+      }
+      const hit = this.__rows.find(r => r.device.mac && String(r.device.mac).toLowerCase() === mac);
+      if (!hit) {
+        return false; // varlık henüz listede yok: bir sonraki tazelemede yeniden denenir
+      }
+      const tm = this.__table.getTableModel();
+      const indexOf = () => {
+        for (let i = 0; i < tm.getRowCount(); i++) {
+          if (tm.getValue(0, i) === hit.device.id) {
+            return i;
+          }
+        }
+        return -1;
+      };
+      this.__focusMac = null; // süzgeç temizlenirken tetiklenen iç içe __apply'lar yeniden denemesin
+      let index = indexOf();
+      if (index < 0) {
+        Object.keys(this.__filterFields).forEach(key => {
+          const field = this.__filterFields[key];
+          if (field && field.getValue && field.getValue()) {
+            field.setValue("");
+          }
+        });
+        this.__apply();
+        index = indexOf();
+        if (index < 0) {
+          return false;
+        }
+      }
+      this._checkAll(this.__table, false);
+      tm.setValue(1, index, true);
+      const sel = this.__table.getSelectionModel();
+      sel.resetSelection();
+      sel.setSelectionInterval(index, index);
+      this.__table.scrollCellVisible(2, index);
+      this.__updateActionState();
+      return true;
+    },
+
     __model: null,
     __table: null,
     __columns: null,
@@ -397,6 +470,8 @@ qx.Class.define("ankamon.page.Network", {
     __devices: null,
     __rows: null,
     __shownDevices: null,
+    __focusMac: null,
+    __focusUntil: 0,
     __expanded: null,
     __networkId: null,
     __networks: null,
@@ -572,8 +647,23 @@ qx.Class.define("ankamon.page.Network", {
 
     /** "Gruplar" hücresi (kullanıcı isteği 2026-11-26): varlığın üye olduğu grupların adları, ada göre sıralı, virgülle. */
     __groupsText(id) {
-      return this.__groups.filter(g => g.members.includes(id)).map(g => g.name)
+      return this.__groups.filter(g => g.members.includes(id)).map(g => this.__groupLabel(g))
         .sort((a, b) => a.localeCompare(b, "tr")).join(", ");
+    },
+
+    /** Grubun görünen adı: alt grupta «Üst / Alt» (göç 095; üstü görünmüyorsa yalnız kendi adı). */
+    __groupLabel(group) {
+      return ankamon.ui.network.Ops.groupLabel(group, this.__groups);
+    },
+
+    /** Gruplar menü sırasıyla: kök gruplar ada göre, her birinin alt grupları hemen ardında (görünen ada göre sıralama). */
+    __groupsInMenuOrder() {
+      return ankamon.ui.network.Ops.sortGroups(this.__groups);
+    },
+
+    /** Grubun alt grupları (göç 095; yalnız bir düzey). */
+    __subgroupsOf(group) {
+      return this.__groups.filter(g => g.parent_id === group.id);
     },
 
     __currentGroup() {
@@ -693,7 +783,7 @@ qx.Class.define("ankamon.page.Network", {
       const group = this.__currentGroup();
       const devices = this.__shownDevices || [];
       const online = devices.filter(d => d.online).length;
-      this.__note.setValue((group ? `<b>${qx.bom.String.escape(group.name)}</b> grubu: ` : "") +
+      this.__note.setValue((group ? `<b>${qx.bom.String.escape(this.__groupLabel(group))}</b> ${group.parent_id ? "alt grubu" : "grubu"}: ` : "") +
         `${devices.length} cihaz, ${online} çevrim içi, ${devices.length - online} çevrim dışı.` +
         (group && ankamon.ui.network.GroupAutoRules.ofGroup(group) ? ` <span title="Grup ▾ ▸ Otomatik üyelik… ile değiştirilebilir">` +
           `Otomatik üyelik açık: ${ankamon.ui.network.GroupAutoRules.summaryHtml(group)}.</span>` : "") +
@@ -767,6 +857,9 @@ qx.Class.define("ankamon.page.Network", {
       });
       this.__model.setData(out, false);
       this.__updateNote();
+      if (this.__focusMac) {
+        this.__tryFocus(); // bekleyen «Varlıklar'da göster» odağı (bkz. openWith)
+      }
     },
 
     __toggle(id) {
@@ -975,22 +1068,29 @@ qx.Class.define("ankamon.page.Network", {
      * Aynı adla silinmiş grupta yetkisi olan kullanıcılar varsa (yönetici) yetkilerin yeni gruba tanımlanması sorulur
      * (kullanıcı isteği 2026-12-09; NetDeviceGroupsApi::lostGrants).
      */
-    async __createGroup(devices) {
-      const answer = await this.__askGroupName(devices);
+    /**
+     * Grup oluştur (araç çubuğu, sağ menü ▸ Gruba ekle ▸ Yeni grup…) ya da parent verilince o kök grubun alt grubu (Grup ▾ ▸
+     * İşaretlilerden alt grup oluştur…, kullanıcı isteği 2026-12-10; göç 095 — yalnız bir düzey). Alt grubun üyeleri bağımsızdır:
+     * varlıklar üst grupta da kalır.
+     */
+    async __createGroup(devices, parent = null) {
+      const answer = await this.__askGroupName(devices, parent);
       if (!answer) {
         return;
       }
       const { name, rules, lostGrants } = answer;
       const Rules = ankamon.ui.network.GroupAutoRules;
       const stages = 3 + (rules ? 1 : 0) + (lostGrants ? 1 : 0);
-      const log = new ankamon.ui.network.GroupBuildLog(`Grup oluşturuluyor: ${name}`, stages);
+      const log = new ankamon.ui.network.GroupBuildLog(parent ? `Alt grup oluşturuluyor: ${parent.name} / ${name}`
+        : `Grup oluşturuluyor: ${name}`, stages);
       const managed = this.__managedOf(devices).length;
       log.info(`${devices.length} varlık seçili` + (this.__managed ? `; ${managed} tanesinin cihaz kaydı var (yönetilebilir), ` +
         `${devices.length - managed} tanesi pasif üye olacak` : ""));
       let res = null;
       try {
         res = await log.step(`Grup kaydı ve ${devices.length} varlık üyeliği yazılıyor`,
-          () => ankamon.io.Api.post("/network/groups", { name, ids: devices.map(d => d.id) }),
+          () => ankamon.io.Api.post("/network/groups", Object.assign({ name, ids: devices.map(d => d.id) },
+            parent ? { parent_id: parent.id } : {})),
           r => `grup no ${r.id}`,
           "Grup adı kaydediliyor ve işaretli varlıklar gruba üye yapılıyor. Varlıklar Varlıklar'da kalır; grup yalnız onlara bağlantıdır.");
         this._checkAll(this.__table, false);
@@ -1038,10 +1138,11 @@ qx.Class.define("ankamon.page.Network", {
       } catch (e) {
         problems.push("grup kuruldu ama sayfası açılamadı (sol menüden açılabilir)");
       }
+      const made = parent ? `«${name}» alt grubu «${parent.name}» grubunun altında` : `«${name}» grubu`;
       if (problems.length) {
-        log.fail(`«${name}» grubu oluşturuldu, ancak ${problems.join("; ")}.`);
+        log.fail(`${made} oluşturuldu, ancak ${problems.join("; ")}.`);
       } else {
-        log.finish(`«${name}» grubu oluşturuldu.`);
+        log.finish(`${made} oluşturuldu.`);
       }
     },
 
@@ -1049,13 +1150,15 @@ qx.Class.define("ankamon.page.Network", {
      * Aynı adla silinmiş grupta yetkisi olan kullanıcılar (yalnız yönetici; NetDeviceGroupsApi::lostGrants). Varsa yetkilerin
      * yeni gruba tanımlanması sorulur. @return {Promise<Map|null>} {restore: Boolean, users} ya da null (soru yok / okunamadı)
      */
-    async __askLostGrants(name) {
+    async __askLostGrants(name, parent = null) {
       if (!this.__canRestoreGrants) {
         return null;
       }
       let users = [];
       try {
-        users = (await ankamon.io.Api.get("/network/groups/lost-grants?name=" + encodeURIComponent(name))).users || [];
+        // Alt grupta arşiv adı «Üst / Alt» (göç 095): sunucu parent_id ile kurar.
+        users = (await ankamon.io.Api.get("/network/groups/lost-grants?name=" + encodeURIComponent(name) +
+          (parent ? "&parent_id=" + parent.id : ""))).users || [];
       } catch (e) {
         return null;
       }
@@ -1067,7 +1170,8 @@ qx.Class.define("ankamon.page.Network", {
       const list = users.slice(0, 12).map(u => `<li><b>${esc(u.username)}</b>${u.full_name ? " (" + esc(u.full_name) + ")" : ""} — ` +
         `${LEVELS[u.level] || u.level}${u.is_active ? "" : " · hesap pasif"}</li>`).join("") +
         (users.length > 12 ? `<li>… ve ${users.length - 12} kullanıcı daha</li>` : "");
-      const restore = await ankamon.ui.Dialog.confirm(`Daha önce <b>${esc(name)}</b> adlı bir grup vardı ve silindi. O grupta yetkisi ` +
+      const shown = parent ? `${parent.name} / ${name}` : name;
+      const restore = await ankamon.ui.Dialog.confirm(`Daha önce <b>${esc(shown)}</b> adlı bir grup vardı ve silindi. O grupta yetkisi ` +
         `olan <b>${users.length}</b> kullanıcı grubun silinmesiyle bu yetkiyi kaybetti:<ul style="margin:4px 0 4px 18px;padding:0">` +
         list + "</ul>Bu kullanıcılara yeni grupta aynı yetkiler tanımlansın mı? «Vazgeç» derseniz yetkiler verilmez ve bir daha " +
         "sorulmaz; Kullanıcılar'dan elle verebilirsiniz.", "Aynı yetkileri tanımla");
@@ -1080,11 +1184,14 @@ qx.Class.define("ankamon.page.Network", {
      * silinmiş grubun yetkileri sorulur.
      * @return {Promise<Map|null>} {name, rules (kural ya da null), lostGrants ({restore, users} ya da null)} / vazgeçilince null
      */
-    __askGroupName(devices) {
+    __askGroupName(devices, parent = null) {
       return new Promise(resolve => {
-        const win = ankamon.ui.Dialog.window("Grup oluştur", 500);
+        const win = ankamon.ui.Dialog.window(parent ? "Alt grup oluştur" : "Grup oluştur", 500);
         let answer = null;
-        win.add(new qx.ui.basic.Label(`İşaretli <b>${devices.length}</b> varlıktan grup oluşturulacak. Grup adı:`)
+        win.add(new qx.ui.basic.Label(parent
+          ? `<b>${qx.bom.String.escape(parent.name)}</b> grubunun altında, işaretli <b>${devices.length}</b> varlıktan alt grup ` +
+            "oluşturulacak (varlıklar bu grupta da kalır; alt grubun altına grup açılamaz). Alt grup adı:"
+          : `İşaretli <b>${devices.length}</b> varlıktan grup oluşturulacak. Grup adı:`)
           .set({ rich: true, wrap: true }));
         const field = new qx.ui.form.TextField("");
         win.add(field);
@@ -1104,7 +1211,7 @@ qx.Class.define("ankamon.page.Network", {
           }
           busy = true;
           ok.setEnabled(false);
-          const lostGrants = await this.__askLostGrants(name);
+          const lostGrants = await this.__askLostGrants(name, parent);
           busy = false;
           ok.setEnabled(true);
           answer = { name, rules: rules ? rules.get() : null, lostGrants };
@@ -1166,9 +1273,9 @@ qx.Class.define("ankamon.page.Network", {
      * bir PATCH; hata veren grup yazılır, ötekiler yine çıkarılır. Varlıklar Varlıklar'da kalır.
      */
     async __leaveGroups(groups, devices) {
-      const names = groups.map(g => "<b>" + qx.bom.String.escape(g.name) + "</b>").join(", ");
+      const names = groups.map(g => "<b>" + qx.bom.String.escape(this.__groupLabel(g)) + "</b>").join(", ");
       const what = devices.length > 1 ? `Seçili ${devices.length} varlık` : `<b>${qx.bom.String.escape(ankamon.ui.network.Ops.deviceName(devices[0]))}</b>`;
-      const autos = groups.filter(g => ankamon.ui.network.GroupAutoRules.ofGroup(g)).map(g => "<b>" + qx.bom.String.escape(g.name) + "</b>");
+      const autos = groups.filter(g => ankamon.ui.network.GroupAutoRules.ofGroup(g)).map(g => "<b>" + qx.bom.String.escape(this.__groupLabel(g)) + "</b>");
       if (!await ankamon.ui.Dialog.confirm(`${what} şu gruplardan çıkarılsın mı?<br>${names}<br><br>` +
         "Varlıklar Varlıklar'da kalır; yalnız grup üyelikleri silinir." +
         (autos.length ? `<br>Otomatik üyeliği açık ${autos.join(", ")} grubu çıkarılan varlıkları bir daha kendiliğinden eklemez.` : ""),
@@ -1180,7 +1287,7 @@ qx.Class.define("ankamon.page.Network", {
         try {
           await ankamon.io.Api.patch("/network/groups/" + g.id, { remove: devices.filter(d => g.members.includes(d.id)).map(d => d.id) });
         } catch (e) {
-          errors.push(g.name + ": " + e.message);
+          errors.push(this.__groupLabel(g) + ": " + e.message);
         }
       }
       this._checkAll(this.__table, false);
@@ -1207,8 +1314,13 @@ qx.Class.define("ankamon.page.Network", {
     },
 
     async __deleteGroup(group) {
-      const sure = await ankamon.ui.Dialog.confirm(`<b>${qx.bom.String.escape(group.name)}</b> grubu silinsin mi?<br>` +
-        `Gruptaki ${group.members.length} varlık Varlıklar'da kalır; yalnız grup kaldırılır.`, "Grubu sil");
+      const esc = qx.bom.String.escape;
+      // Üst grup silinince alt grupları da silinir (göç 095, CASCADE): onaydan önce adlarıyla söylenir.
+      const subs = this.__subgroupsOf(group);
+      const sure = await ankamon.ui.Dialog.confirm(`<b>${esc(this.__groupLabel(group))}</b> ${group.parent_id ? "alt grubu" : "grubu"} ` +
+        `silinsin mi?<br>Gruptaki ${group.members.length} varlık Varlıklar'da kalır; yalnız grup kaldırılır.` +
+        (subs.length ? `<br><span style="color:#c5221f">Alt grupları da silinir: ${subs.map(s => "<b>" + esc(s.name) + "</b>").join(", ")} ` +
+          "(üyeleri Varlıklar'da kalır).</span>" : ""), "Grubu sil");
       if (!sure) {
         return;
       }
@@ -1237,6 +1349,17 @@ qx.Class.define("ankamon.page.Network", {
       };
       add(`İşaretlileri gruptan çıkar${checked.length ? ` (${checked.length})` : ""}`,
         () => this.__changeMembers(group, checked, true), checked.length > 0);
+      // Alt grup (kullanıcı isteği 2026-12-10, göç 095): işaretli varlıklardan bu grubun altında alt grup. Yalnız bir düzey — alt
+      // grubun görünümünde madde kapalı, nedeni ipucunda.
+      const sub = new qx.ui.menu.Button(`İşaretlilerden alt grup oluştur…${checked.length ? ` (${checked.length})` : ""}`);
+      sub.setEnabled(!group.parent_id && checked.length > 0);
+      sub.setShowToolTipWhenDisabled(true);
+      sub.setToolTipText(group.parent_id ? "Bu zaten bir alt grup: alt grubun altına grup açılamaz (yalnız bir alt düzey)."
+        : checked.length ? `İşaretli ${checked.length} varlıktan «${group.name}» grubunun altında alt grup kurar; sol menüde bu grubun ` +
+          "altında kendi Oturumlar, Ligler ve Sensörler seçenekleriyle görünür. Varlıklar bu grupta da kalır."
+          : "Önce alt gruba girecek varlıkları işaretleyin.");
+      sub.addListener("execute", () => this.__createGroup(checked, group));
+      menu.add(sub);
       // Otomatik üyelik… (kullanıcı isteği 2026-12-07, 2026-12-09): markaya ve/veya türe göre kuralları açan pencere; açıkken
       // her zaman kapatılabilir. Kısıtlı kullanıcı açamaz (kapsam genişler) — pencere bunu söyler.
       const Rules = ankamon.ui.network.GroupAutoRules;
@@ -1332,6 +1455,25 @@ qx.Class.define("ankamon.page.Network", {
         add(ICON.copy, "IP adresini kopyala", () => ankamon.util.Clipboard.copy(device.ip));
       }
       add(ICON.copy, "MAC adresini kopyala", () => ankamon.util.Clipboard.copy(device.mac));
+      // Eklentinin bu menüye de açtığı grupları (kullanıcı isteği 2026-12-10: "Wi-Fi ▸" sağ menüde, araç çubuğundaki Wi-Fi düğmesi
+      // de yerinde): yalnız yönetilebilir varlıklarda, araç çubuğuyla aynı cihaz kayıtları ve kapsamla (bkz. ui.DeviceOps.assetMenuItems).
+      const managed = this._can("devices") ? this.__managedOf(devices) : [];
+      if (managed.length) {
+        const items = ankamon.ui.DeviceOps.assetMenuItems(this.__managedFor(device) || managed[0], managed, this._user,
+          { all: () => this.__managedOf([...(this.__devices || new Map()).values()]) });
+        if (items.length) {
+          // İşletim sistemine göre devre dışı bırakma yalnız bu maddelere (Varlıklar'ın kendi maddelerinin işlev anahtarı yok).
+          const box = new qx.ui.menu.Menu();
+          items.forEach(item => box.add(item));
+          ankamon.ui.devices.Platforms.decorate(box, managed);
+          menu.add(new qx.ui.menu.Separator());
+          box.getChildren().slice().forEach(item => {
+            box.remove(item);
+            menu.add(item);
+          });
+          box.dispose();
+        }
+      }
       if (this._can("network.manage")) {
         menu.add(new qx.ui.menu.Separator());
         const pingable = devices.filter(d => d.ip);
@@ -1342,9 +1484,9 @@ qx.Class.define("ankamon.page.Network", {
         add("⟳", "Servisleri tara" + count, () => this.__scanServices(devices));
         // Varlık grupları: Gruba ekle ▸ (var olan gruplar + yeni grup), grup görünümünde Gruptan çıkar.
         const groupMenu = new qx.ui.menu.Menu();
-        this.__groups.forEach(g => {
+        this.__groupsInMenuOrder().forEach(g => {
           const all = devices.every(d => g.members.includes(d.id));
-          const item = new qx.ui.menu.Button(g.name + (all ? " ✓" : ""));
+          const item = new qx.ui.menu.Button(this.__groupLabel(g) + (all ? " ✓" : ""));
           item.setEnabled(!all);
           item.addListener("execute", () => this.__changeMembers(g, devices, false));
           groupMenu.add(item);
@@ -1360,12 +1502,12 @@ qx.Class.define("ankamon.page.Network", {
         // birinin üyesi olduğu gruplar (grup görünümündeyken o grup en üstte); birden çok grup varsa "Bütün gruplarından çıkar".
         // Çıkarma bütün açık oturumlara hemen yansır (göç 083 sayacı → ui.network.Ops.MEMBERSHIP_CHANGED).
         const current = this.__currentGroup();
-        const holding = this.__groups.filter(g => devices.some(d => g.members.includes(d.id)))
+        const holding = this.__groupsInMenuOrder().filter(g => devices.some(d => g.members.includes(d.id)))
           .sort((a, b) => (b === current) - (a === current));
         const leaveMenu = new qx.ui.menu.Menu();
         holding.forEach(g => {
           const n = devices.filter(d => g.members.includes(d.id)).length;
-          const item = new qx.ui.menu.Button(g.name + (g === current ? " (bu grup)" : "") + (devices.length > 1 ? ` — ${n} üye` : ""));
+          const item = new qx.ui.menu.Button(this.__groupLabel(g) + (g === current ? " (bu grup)" : "") + (devices.length > 1 ? ` — ${n} üye` : ""));
           item.addListener("execute", () => this.__changeMembers(g, devices.filter(d => g.members.includes(d.id)), true));
           leaveMenu.add(item);
         });

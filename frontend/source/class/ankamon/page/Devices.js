@@ -1520,6 +1520,8 @@ qx.Class.define("ankamon.page.Devices", {
         const m = b.online ? metrics[b.id] : null;
         return {
           id: b.id, name: b.label || b.hostname || b.ip || ("#" + b.id), online: !!b.online, alive: !!(b.alive ?? b.online),
+          // Müdahale bandı (fare/dokunmatik kilidi) yalnız Linux cihazda (bkz. screen/index.html setControl).
+          os_family: b.os_family || null,
           // Yönetilebilir (kararlı, manageableText): SSH anlık kopuksa kutucuk «yönetilemiyor» yerine «kapanıyor olabilir» der.
           sshKnown: ankamon.page.Devices.manageableYes(b),
           whoami: whoami.get(b.id) || null,

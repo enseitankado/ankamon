@@ -361,6 +361,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      */
     screen(devices, user, manage = false) {
       const list = devices.map(b => ({ id: b.id, name: b.label || b.hostname || b.ip || "#" + b.id, locks: b.input_locks || [],
+        // İşletim sistemi ailesi: müdahale bandı (fare/dokunmatik kilidi) yalnız Linux cihazda (bkz. screen/index.html setControl).
+        os_family: b.os_family || null,
         session: b.session_username || "", sound: ankamon.ui.devices.SoundControl.state(b),
         soundTip: ankamon.ui.devices.SoundControl.tip(b),
         // Alt bar (tek cihaz penceresi): ağ/Wi-Fi/USB simgeleri hemen; sensör verisi ilk tazelemede (syncScreenLocks).
@@ -1155,6 +1157,39 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         last.forEach(item => menu.add(item));
       }
       return menu;
+    },
+
+    /**
+     * Varlıklar'ın kendi satır sağ menüsüne eklentilerin açtığı maddeler (Extensions.addDeviceMenu assetMenu — ör. Wi-Fi; kullanıcı
+     * isteği 2026-12-10: Wi-Fi sağ menüde de, araç çubuğundaki yerinde de dursun). Cihaz sağ menüsündeki gibi parent adlı tek alt
+     * menüde toplanır ("Wi-Fi ▸"); yönetilemeyen açık cihaz kapalı sayılır (sshView). İşletim sistemine göre devre dışı bırakma
+     * (ui.devices.Platforms.decorate) çağıranda.
+     * @param device {Map} sağ tıklanan varlığın cihaz kaydı (yoksa seçimin ilk yönetilebilir cihazı)
+     * @param devices {Array} seçimin cihaz kayıtları (yalnız yönetilebilir varlıklar)
+     * @return {Array} qx.ui.menu.Button listesi (boş olabilir)
+     */
+    assetMenuItems(device, devices, user, scope = null) {
+      const view = devices.map(b => this.sshView(b));
+      const anchor = view.find(b => b.id === device.id) || view[0];
+      const pick = anchor.online ? anchor : view.find(b => b.online) || anchor;
+      const groups = new Map();
+      const out = [];
+      ankamon.ext.Extensions.deviceMenuItems(pick, view, user, scope, { assetMenu: true }).forEach(item => {
+        const parent = item.getUserData("ankamon.menuParent");
+        if (!parent) {
+          out.push(item);
+          return;
+        }
+        let group = groups.get(parent);
+        if (!group) {
+          group = this.menuButton(item.getUserData("ankamon.menuIcon"), parent, null, new qx.ui.menu.Menu());
+          group.setUserData("ankamon.extGroup", true);
+          groups.set(parent, group);
+          out.push(group);
+        }
+        group.getMenu().add(item);
+      });
+      return out;
     },
 
     /** Yalnız açık ve yönetilebilir cihazda kurulan (SSH isteyen) menü grupları — eklenti maddelerinin "parent" adları. */

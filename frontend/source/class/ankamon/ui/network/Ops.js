@@ -253,6 +253,20 @@ qx.Class.define("ankamon.ui.network.Ops", {
       return mac ? (iface ? `${mac} (Ankamon:${iface})` : mac) : "";
     },
 
+    /**
+     * Varlık grubunun görünen adı (GET /network/groups satırı): alt grupta «Üst / Alt» (göç 095, yalnız bir düzey); üstü listede
+     * yoksa (kullanıcıya görünmüyor — yetki kalıtılmaz) yalnız kendi adı. @param groups {Array} aynı listenin bütün grupları
+     */
+    groupLabel(group, groups) {
+      const parent = group.parent_id ? groups.find(g => g.id === group.parent_id) : null;
+      return parent ? `${parent.name} / ${group.name}` : group.name;
+    },
+
+    /** Gruplar görünen ada göre (Türkçe sıralama): her kök grubun alt grupları hemen ardında. Yeni dizi döner. */
+    sortGroups(groups) {
+      return groups.slice().sort((a, b) => this.groupLabel(a, groups).localeCompare(this.groupLabel(b, groups), "tr"));
+    },
+
     /** Cihazın görünen adı: etiket → MAC ↔ takma ad kaydı → bilgisayar adı → cihaz adı → IP → MAC. */
     deviceName(d) {
       return d.label || d.known_alias || d.hostname || d.device_name || d.ip || d.mac;

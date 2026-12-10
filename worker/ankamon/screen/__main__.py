@@ -55,6 +55,7 @@ import tornado.websocket
 from psycopg.types.json import Jsonb
 
 from .. import activity, db, platforms
+from ..executor import inputlock
 from ..executor.jobs import _device_access
 from . import audio, chat, perf, remote, shared_feed, taskmgr, vncauth
 from .. import ext
@@ -184,6 +185,10 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
     family = "linux"
     ext_script: str | None = None
     vnc_passwords: tuple[str, str] | None = None
+    # Müdahale sırasında cihazın fare + dokunmatiğini tutan ve tahtada bilgi bandı açan, bu bağlantıya bağlı SSH süreci ve onu
+    # canlı tutan sinyal görevi (kullanıcı isteği 2026-12-10; bkz. executor/inputlock.py session_grab_command).
+    lockproc: asyncio.subprocess.Process | None = None
+    lockbeat: asyncio.Task | None = None
 
     async def open(self, device_id: str):
         self.set_nodelay(True)
@@ -341,7 +346,51 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             self.gate = vncauth.NoneGate()
             self.cfilter = vncauth.ClientFilter()
             await self.write_message(self.gate.greeting(), binary=True)
+        elif self.family == "linux":
+            await self._start_input_lock(device["name"], env, target)
         asyncio.ensure_future(self._pump(device["name"]))
+
+    async def _start_input_lock(self, name: str, env: dict, target: str):
+        """Müdahale başladı (yalnız Linux): cihazın fare + dokunmatiği kilitlenir, klavye açık kalır; tahtanın ekranında
+        «uzaktan yönetiliyor» bandı açılır (kullanıcı isteği 2026-12-10). En iyi çaba: kurulamazsa müdahale yine çalışır.
+        Kilit bu bağlantıya bağlıdır — on_close bırakır; köprü çökerse ya da ağ koparsa cihazdaki betik kendisi bırakır."""
+        try:
+            self.lockproc = await asyncio.create_subprocess_exec(
+                "sshpass", "-e", "ssh", *_SSH_OPTS, target, inputlock.session_grab_command(),
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                env=env,
+            )
+        except Exception as e:
+            log.info("%s: müdahale fare/dokunmatik kilidi başlatılamadı: %s", name, e)
+            return
+        self.lockbeat = asyncio.ensure_future(self._lock_heartbeat(self.lockproc))
+        if self.ws_connection is None:   # tarayıcı bu arada kapattı (on_close kilitten önce çalıştı): hemen bırak
+            self._release_input_lock()
+
+    @staticmethod
+    async def _lock_heartbeat(proc: asyncio.subprocess.Process):
+        """Cihazdaki kilit betiğine SESSION_BEAT saniyede bir sinyal: gelmezse (ağ koptu) betik SESSION_QUIET sonra bırakır."""
+        try:
+            while proc.returncode is None and proc.stdin and not proc.stdin.is_closing():
+                proc.stdin.write(b".")
+                await proc.stdin.drain()
+                await asyncio.sleep(inputlock.SESSION_BEAT)
+        except (ConnectionError, OSError, RuntimeError):
+            pass
+
+    def _release_input_lock(self):
+        """Müdahale bitti: kilit hemen bırakılır — stdin kapanır (uzak betik EOF görür) ve yerel ssh öldürülür."""
+        beat, self.lockbeat = self.lockbeat, None
+        if beat is not None:
+            beat.cancel()
+        lock, self.lockproc = self.lockproc, None
+        if lock is not None and lock.returncode is None:
+            try:
+                if lock.stdin and not lock.stdin.is_closing():
+                    lock.stdin.close()
+            except Exception:
+                pass
+            lock.kill()
 
     async def _pump_shared(self, reader: asyncio.StreamReader, name: str):
         """Çoğaltıcı → WebSocket. Yayın biterse tarayıcı 4010 ile hemen yeniden bağlanır (yeni yayın kurulur);
@@ -434,6 +483,7 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
         proc = self.proc
         if proc and proc.returncode is None:
             proc.kill()  # SSH kapanınca cihazdaki x11vnc stdin'i kapanır ve kendiliğinden çıkar
+        self._release_input_lock()
 
 
 async def main():

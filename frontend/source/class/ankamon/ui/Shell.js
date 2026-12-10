@@ -59,8 +59,12 @@ qx.Class.define("ankamon.ui.Shell", {
     const prefs = user.ui_prefs || (user.ui_prefs = {});
     const NAV = ankamon.ui.Shell;
     const navWidth = Math.min(NAV.NAV_MAX, Math.max(NAV.NAV_MIN, Number(prefs["nav.width"]) || NAV.NAV_DEFAULT));
-    this.__navPane = new qx.ui.container.Composite(new qx.ui.layout.Grow()).set({ width: navWidth });
-    this.__navPane.add(this.__createTree());
+    // Sağ kenar çizgisi ağaçtan bölmeye taşındı: üstteki arama kutusunun yanında da sürsün (bkz. __createTree).
+    this.__navPane = new qx.ui.container.Composite(new qx.ui.layout.VBox()).set({ width: navWidth, backgroundColor: "app-nav",
+      decorator: new qx.ui.decoration.Decorator().set({ widthRight: 1, color: "app-border" }) });
+    const navTree = this.__createTree();
+    this.__navPane.add(this.__createNavFilter()); // üstte menü arama kutusu (kullanıcı isteği 2026-12-10)
+    this.__navPane.add(navTree, { flex: 1 });
     this.__stack = new qx.ui.container.Stack().set({ padding: [4, 10, 10, 10] }); // üstte az boşluk (kullanıcı isteği 2026-11-13: görünür alan)
     // flex ÇIPLAK SAYI olarak verilemez (qx.ui.core.Widget.__addHelper options'ı doğrudan
     // setLayoutProperties()'e geçirir, obje bekler) — bare "1" sessizce yok sayılıyordu, Stack
@@ -385,6 +389,10 @@ qx.Class.define("ankamon.ui.Shell", {
     __stack: null,
     __tree: null,
     __navPane: null,
+    __navFilter: null,
+    __navQuery: "",
+    __navOpenSaved: null,
+    __navHidden: null,
     __nodes: null,
     __revealing: false,
     __silentTree: false,
@@ -456,6 +464,120 @@ qx.Class.define("ankamon.ui.Shell", {
       return ordered;
     },
 
+    /**
+     * Sol menünün üstündeki arama kutusu (kullanıcı isteği 2026-12-10): yazdıkça ağaç süzülür, eşleşen klasörler açılır;
+     * kutu boşalınca menü kullanıcının önceki açık/kapalı düzenine döner (bkz. __filterTree). Enter ilk eşleşen seçeneği açar,
+     * Esc kutuyu boşaltır.
+     */
+    __createNavFilter() {
+      const field = new qx.ui.form.TextField().set({ placeholder: "Menüde ara…", liveUpdate: true, margin: [6, 8, 4, 8] });
+      field.setToolTipText("Yazdıkça sol menü süzülür ve eşleşen bölümler açılır. Enter ilk eşleşeni açar, Esc aramayı temizler.");
+      field.addListener("changeValue", e => this.__filterTree(e.getData() || ""));
+      field.addListener("keypress", e => {
+        const key = e.getKeyIdentifier();
+        if (key === "Escape" && field.getValue()) {
+          field.setValue("");
+          e.stop();
+        } else if (key === "Enter") {
+          this.__openFirstNavMatch();
+        }
+      });
+      this.__navFilter = field;
+      return field;
+    },
+
+    /** Menü araması karşılaştırması: Türkçe küçük harf, aksansız (ç→c, ğ→g, ı→i, ö→o, ş→s, ü→u), tek boşluk. */
+    __navFold(text) {
+      const plain = { ç: "c", ğ: "g", ı: "i", ö: "o", ş: "s", ü: "u", â: "a", î: "i", û: "u" };
+      return String(text || "").toLocaleLowerCase("tr").replace(/[çğıöşüâîû]/g, c => plain[c]).replace(/\s+/g, " ").trim();
+    },
+
+    /** Düğümün aranan metni: yol gösterimindeki ad (grup düğümünde sayısız ad) ya da etiket (HTML'siz). */
+    __navItemText(item) {
+      return item.getUserData("ankamon.navText") || String(item.getLabel() || "").replace(/<[^>]+>/g, "");
+    },
+
+    /**
+     * Sol menü ağacını arama metnine göre süzer. Eşleşen düğüm ve altındakiler görünür; altında eşleşme olan klasör görünür ve
+     * açılır; geri kalan her şey gizlenir. Metin boşalınca gizlenenler geri gelir ve aramanın açtığı klasörler eski hâline
+     * döner. Açma/kapama __revealing altında yapılır: kullanıcının katlama tercihi (nav.open) KİRLENMEZ. Ağaç yeniden kurulursa
+     * (grup düğümleri — __syncAssetGroups) arama yeniden uygulanır; yeni düğümlerin ilk durumu da ilk değişiklikten önce saklanır.
+     */
+    __filterTree(query) {
+      if (!this.__tree) {
+        return;
+      }
+      const needle = this.__navFold(query);
+      this.__navQuery = needle;
+      const root = this.__tree.getRoot();
+      const wasRevealing = this.__revealing;
+      this.__revealing = true;
+      try {
+        if (!needle) {
+          (this.__navHidden || new Set()).forEach(n => !n.isDisposed() && n.setVisibility("visible"));
+          (this.__navOpenSaved || new Map()).forEach((open, n) => !n.isDisposed() && n.setOpen(open));
+          this.__navHidden = null;
+          this.__navOpenSaved = null;
+          return;
+        }
+        const saved = this.__navOpenSaved || (this.__navOpenSaved = new Map());
+        const hidden = this.__navHidden || (this.__navHidden = new Set());
+        const visit = (node, inside) => {
+          const isRoot = node === root;
+          const hit = !isRoot && this.__navFold(this.__navItemText(node)).includes(needle);
+          let below = false;
+          (node.getChildren ? node.getChildren() : []).forEach(child => {
+            if (visit(child, inside || hit)) {
+              below = true;
+            }
+          });
+          if (isRoot) {
+            return below;
+          }
+          if (inside || hit || below) {
+            if (hidden.has(node)) {
+              node.setVisibility("visible");
+              hidden.delete(node);
+            }
+          } else if (node.getVisibility() !== "excluded") {
+            node.setVisibility("excluded");
+            hidden.add(node);
+          }
+          // Sekmeleri yalnız üst yol gösteriminde olan düğüm (tabsInPathOnly) hiç açılmaz; sekmesi eşleşirse kendisi görünür.
+          if (node instanceof qx.ui.tree.TreeFolder && node.getChildren().length && !node.getUserData("pathOnlyHost")) {
+            if (hit || below) {
+              if (!saved.has(node)) {
+                saved.set(node, node.getOpen());
+              }
+              node.setOpen(true);
+            } else if (saved.has(node)) {
+              node.setOpen(saved.get(node));
+            }
+          }
+          return hit || below;
+        };
+        visit(root, false);
+      } finally {
+        this.__revealing = wasRevealing;
+      }
+    },
+
+    /** Menü aramasında Enter: ağaç sırasıyla ilk eşleşen görünür seçenek açılır (sekmesi yol gösteriminde olanın düğümü). */
+    __openFirstNavMatch() {
+      const needle = this.__navQuery;
+      if (!needle || !this.__tree) {
+        return;
+      }
+      // Yalnız yol gösteriminde olan sekme düğümleri (pathOnly) hep gizlidir; eşleşirlerse görünür üst düğümleri açılır.
+      const hit = this.__tree.getRoot().getItems(true, true).find(n => n !== this.__tree.getRoot() &&
+        (n.getVisibility() !== "excluded" || n.getUserData("pathOnly")) && this.__navFold(this.__navItemText(n)).includes(needle));
+      if (hit) {
+        // Sekme düğümü seçilir (sayfa o sekmeyle açılır); vurguyu görünür üst düğüm alır (bkz. __markPathOnlyHost).
+        this.__reveal(hit.getUserData("pathOnly") ? hit.getParent() : hit);
+        this.__tree.setSelection([hit]);
+      }
+    },
+
     __createTree() {
       this.__tree = new qx.ui.tree.Tree().set({
         hideRoot: true,
@@ -463,7 +585,7 @@ qx.Class.define("ankamon.ui.Shell", {
         // çizilir; katlanabilirlik görünür olsun (kullanıcı isteği — durum __rememberOpen'da saklanır).
         rootOpenClose: true,
         backgroundColor: "app-nav",
-        decorator: new qx.ui.decoration.Decorator().set({ widthRight: 1, color: "app-border" })
+        decorator: null // sağ kenar çizgisi bölmede (__navPane — arama kutusunu da kapsar)
       });
       const root = new qx.ui.tree.TreeFolder("root");
       this.__tree.setRoot(root);
@@ -992,9 +1114,18 @@ qx.Class.define("ankamon.ui.Shell", {
         this.__applyPendingNav();
         return;
       }
+      // Alt gruplar (kullanıcı isteği 2026-12-10, göç 095 — yalnız bir düzey): Ağ'ın altına yalnız kök gruplar girer, her kökün
+      // alt grupları onun düğümünün içinde (__groupNode). Üstü kullanıcıya görünmeyen alt grup (yetki kalıtılmaz) kökte durur.
+      const ids = new Set(groups.map(g => g.id));
+      const kids = new Map();
+      groups.filter(g => g.parent_id && ids.has(g.parent_id)).forEach(g => kids.set(g.parent_id, (kids.get(g.parent_id) || []).concat([g])));
+      const childrenOf = g => (kids.get(g.id) || []).slice().sort((a, b) => a.name.localeCompare(b.name, "tr"));
+      const roots = groups.filter(g => !g.parent_id || !ids.has(g.parent_id));
+      // Düğüm imzası alt grupları da kapsar: alt grup eklenip silinince ya da değişince üst düğüm yeniden kurulur.
+      const sigOf = g => [this.__groupSig(g)].concat(childrenOf(g).map(c => this.__groupSig(c))).join("\u0001");
       const old = folder.getChildren().filter(n => n.getUserData("assetGroup"));
       const have = new Set(old.map(n => n.getUserData("groupSig")));
-      const sameList = old.length === groups.length && groups.every(g => have.has(this.__groupSig(g)));
+      const sameList = old.length === roots.length && roots.every(g => have.has(sigOf(g)));
       if (sameList) {
         this.__applyPendingNav();
         return;
@@ -1011,25 +1142,32 @@ qx.Class.define("ankamon.ui.Shell", {
         });
         let at = folder.getChildren().indexOf(network) + 1;
         const devicesPage = ankamon.ui.Shell.PAGES.find(p => p.id === "devices");
-        groups.forEach(group => {
-          const node = this.__groupNode(group, devicesPage);
+        roots.forEach(group => {
+          const node = this.__groupNode(group, devicesPage, childrenOf(group));
+          node.setUserData("groupSig", sigOf(group));
           folder.addAt(node, at++);
           this.__makeChildReorderable(node);
-          if (group.id === selectedId) {
-            const again = [node].concat(node.getItems ? node.getItems(true) : [])
-              .find(n => n.getUserData("page") === selectedPage && (n.getUserData("tab") || null) === (selectedTab || null)) || node;
+        });
+        // Seçim geri getirme: seçili grup kök ya da alt grup olabilir (ağacın herhangi bir düzeyinde).
+        if (selectedId) {
+          const match = folder.getItems(true, true).filter(n => n.getUserData("assetGroup") === selectedId);
+          const again = match.find(n => n.getUserData("page") === selectedPage && (n.getUserData("tab") || null) === (selectedTab || null))
+            || match.find(n => !n.getUserData("tab") && n.getUserData("groupSig")) || match[0];
+          if (again) {
             this.__reveal(again);
             this.__tree.setSelection([again]);
+          } else {
+            this.__tree.setSelection([network]);
           }
-        });
-        this.__applyChildOrder(folder);
-        if (selectedId && !groups.some(g => g.id === selectedId)) {
-          this.__tree.setSelection([network]);
         }
+        this.__applyChildOrder(folder);
       } finally {
         this.__silentTree = false;
       }
       this.__styleNavLevels();
+      if (this.__navQuery) {
+        this.__filterTree(this.__navFilter.getValue() || ""); // grup düğümleri yeniden kuruldu: menü araması sürüyorsa yeniden uygulanır
+      }
       this.__applyPendingNav();
     },
 
@@ -1045,7 +1183,7 @@ qx.Class.define("ankamon.ui.Shell", {
      * taşır (assetGroup): seçilince sayfa o grubun cihazlarına süzülür. "Yönetilebilir" = Ankamon'da cihaz kaydı var (anlık SSH
      * durumu değil — akşam tahtalar kapanınca menüler kaybolmasın).
      */
-    __groupNode(group, devicesPage) {
+    __groupNode(group, devicesPage, children = []) {
       const S = ankamon.ui.Shell;
       const pageOf = id => S.PAGES.find(p => p.id === id);
       const allowed = p => p && this.__allowed(p);
@@ -1080,15 +1218,19 @@ qx.Class.define("ankamon.ui.Shell", {
       // Grup adının sağında üye sayısı (kullanıcı isteği 2026-12-07: «Akıllı Tahtalar (63)»); sayı değişince düğüm yeniden kurulur
       // (__groupSig üye sayısını içerir). Üstteki yol gösterimi (ShellNavPath) sayısız adı kullanır.
       const label = `${group.name} (${group.members.length})`;
-      const node = subs.length ? new qx.ui.tree.TreeFolder(label) : new qx.ui.tree.TreeFile(label);
+      const node = subs.length || children.length ? new qx.ui.tree.TreeFolder(label) : new qx.ui.tree.TreeFile(label);
       node.setUserData("ankamon.navText", group.name);
       this.__hideThemeIcon(node);
       node.setUserData("page", devicesPage);
       node.setUserData("assetGroup", group.id);
       node.setUserData("memberCount", group.members.length);
       node.setUserData("groupSig", this.__groupSig(group));
-      node.setToolTipText(`${group.name}: ${group.members.length} varlık, ${(group.devices || []).length} yönetilebilir ` +
-        "(Varlıklar'dan türer; sürükleyerek yeri değişir)" + this.__groupMissingSubsHint(group, { sessions, leagues, diag, metrics }));
+      const parent = group.parent_id && this.__groupInfo ? this.__groupInfo.get(group.parent_id) : null;
+      node.setToolTipText((parent ? `${parent.name} grubunun alt grubu — ` : "") +
+        `${group.name}: ${group.members.length} varlık, ${(group.devices || []).length} yönetilebilir ` +
+        (parent ? "(Varlıklar'dan türer)" : "(Varlıklar'dan türer; sürükleyerek yeri değişir)") +
+        (children.length ? `\nAlt grupları: ${children.map(c => c.name).join(", ")}` : "") +
+        this.__groupMissingSubsHint(group, { sessions, leagues, diag, metrics }));
       this.__addRetap(node);
       // Grup işlemleri (gruptan çıkar, yeniden adlandır, sil) Varlıklar'ın grup görünümünde: sağ menüden oraya. Silme
       // buradan da (kullanıcı isteği 2026-11-23) — Varlıklar'daki "Grubu sil…" ile aynı yetki (network.manage).
@@ -1106,7 +1248,10 @@ qx.Class.define("ankamon.ui.Shell", {
         node.add(sub);
         [sub].concat(sub.getItems ? sub.getItems(true) : []).forEach(n => n.setUserData("assetGroup", group.id));
       });
-      if (subs.length) {
+      // Alt gruplar (göç 095, yalnız bir düzey): grubun kendi seçeneklerinin ardında, her biri kendi Oturumlar/Ligler/Sensörler
+      // düğümleriyle; assetGroup'ları kendi id'leri (yukarıdaki döngüden SONRA eklenir — üstün id'si yazılmasın).
+      children.forEach(child => node.add(this.__groupNode(child, devicesPage, [])));
+      if (subs.length || children.length) {
         this.__rememberOpen(node, `group.${group.id}`);
       }
       return node;
@@ -1148,8 +1293,10 @@ qx.Class.define("ankamon.ui.Shell", {
         return;
       }
       const esc = qx.bom.String.escape;
-      const devices = group.devices || [];
-      const others = [...this.__groupInfo.values()].filter(g => g.id !== id);
+      // Alt grupları da silinir (göç 095, CASCADE): onlarınki de sayılır ve adlarıyla söylenir.
+      const children = [...this.__groupInfo.values()].filter(g => g.parent_id === id);
+      const devices = [...new Set((group.devices || []).concat(...children.map(c => c.devices || [])))];
+      const others = [...this.__groupInfo.values()].filter(g => g.id !== id && g.parent_id !== id);
       const orphan = devices.filter(d => !others.some(g => (g.devices || []).includes(d))).length;
       const subs = ["Oturumlar", "Ligler", "Sensörler", "Ahenk / eklenti sekmeleri"].join(", ");
       // Tek, akıcı mesaj (kullanıcı isteği 2026-11-23): başlıklı bölüm (Silinen/Silinmeyen/Olumlu/Olumsuz) yok, olumlu
@@ -1159,6 +1306,11 @@ qx.Class.define("ankamon.ui.Shell", {
         "sensör verisi, envanter kartları ve öteki gruplar silinmez. Grubun sol menü düğümü ve altındaki görünümler " +
         `(${subs}) kaybolur. İşlem geri alınamaz: grubu yeniden kurmak için varlıkları Varlıklar'da yeniden seçip grup ` +
         "oluşturmak gerekir.";
+      if (children.length) {
+        html += "<br><br><span style='color:#c5221f'>Alt grupları da silinir: " +
+          children.map(c => `<b>${esc(c.name)}</b> (${c.members.length} varlık)`).join(", ") +
+          " — üyeleri Varlıklar'da kalır, alt grupların sol menü düğümleri ve yetkileri kalkar.</span>";
+      }
       if (orphan > 0) {
         html += "<br><br><span style='color:#c5221f'>Gruptaki " +
           `${orphan} yönetilebilir cihaz başka hiçbir grupta yok: silinince bu cihazların araç çubuklu görünümüne ` +

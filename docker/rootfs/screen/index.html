@@ -70,6 +70,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .tile:not(.control) .view, .tile:not(.control) .view * { cursor: default !important; }
   .tile .msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 12px; font-size: 13px; color: #bbb; pointer-events: none; }
   .tile .msg a { pointer-events: auto; color: #6af; }
+  /* Müdahale bilgi bandı (kullanıcı isteği 2026-12-10): yönetirken cihazın fare ve dokunmatiğinin kilitli olduğunu yöneticiye
+     söyler (bkz. Tile.setControl; kilit: worker screen/__main__.py _start_input_lock). Görüntünün üstünde, tıklamayı geçirir. */
+  .tile .ctlbanner { position: absolute; top: 0; left: 0; right: 0; z-index: 5; padding: 3px 8px; font-size: 12px; line-height: 1.35;
+    background: rgba(183, 28, 28, .92); color: #fff; text-align: center; pointer-events: none; }
   .tile.live .msg { display: none; }
   /* x11vnc otomatik kurulurken (4006): ev kullanıcısının anlayacağı sade açıklama + ilerleme çubuğu (bkz. Tile.showInstall). */
   .tile .msg .inst { max-width: 360px; line-height: 1.4; }
@@ -1370,6 +1374,18 @@ class Tile {
     const ctl = this.el.querySelector("button.ctl");
     if (ctl) ctl.classList.toggle("on", on);
     this.el.classList.toggle("control", on); // görünüm değişmez; yalnız imleç kuralı (bkz. CSS)
+    // Kırmızı bilgi bandı (kullanıcı isteği 2026-12-10): müdahale sürerken cihazın fare ve dokunmatiği kilitlidir, klavyesi
+    // açıktır; müdahale bitince (kapatılınca, pencere kapanınca, bağlantı kopunca) kilit kendiliğinden kalkar. Kilit yalnız
+    // Linux cihazlarda kurulur (Windows müdahalesinde yerel girdi açık kalır) — bant da yalnız onlarda.
+    const locks = (this.device.os_family || "linux") === "linux";
+    let banner = this.el.querySelector(".ctlbanner");
+    if (on && locks && !banner) {
+      banner = document.createElement("div");
+      banner.className = "ctlbanner";
+      banner.textContent = "Cihazın fare ve dokunmatiği kilitli (klavye açık) — müdahale bitince kalkar";
+      (this.el.querySelector(".view") || this.el).appendChild(banner);
+    }
+    if (banner) banner.style.display = on && locks ? "" : "none";
     if (on) this.q = "view";
     if (!noReconnect) this.reconnect();
   }

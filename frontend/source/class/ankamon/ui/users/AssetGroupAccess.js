@@ -69,6 +69,10 @@ qx.Class.define("ankamon.ui.users.AssetGroupAccess", {
     this.base(arguments, new qx.ui.layout.VBox(4));
     const grants = new Map((user.asset_grants || []).map(g => [g.group_id, g.level]));
     const cap = limits && limits.grants ? new Map(Object.entries(limits.grants).map(([id, level]) => [Number(id), level])) : null;
+    // Alt gruplar «Üst / Alt» adıyla, üstlerinin hemen ardında (göç 095; yetki kalıtılmaz — her alt gruba ayrı düzey verilir).
+    const Ops = ankamon.ui.network.Ops;
+    const all = groups;
+    groups = Ops.sortGroups(groups);
     if (cap) {
       groups = groups.filter(g => cap.has(g.id));
     }
@@ -99,7 +103,7 @@ qx.Class.define("ankamon.ui.users.AssetGroupAccess", {
     this.__boxes = [];
     groups.forEach((g, i) => {
       const count = (g.members || []).length;
-      grid.add(new qx.ui.basic.Label(`${g.name} <span style="opacity:.6">(${count} varlık)</span>`).set({ rich: true }),
+      grid.add(new qx.ui.basic.Label(`${qx.bom.String.escape(Ops.groupLabel(g, all))} <span style="opacity:.6">(${count} varlık)</span>`).set({ rich: true }),
         { row: i, column: 0 });
       const box = new qx.ui.form.SelectBox().set({ width: 130 });
       this.self(arguments).LEVELS.filter(([level]) => !cap || level <= cap.get(g.id)).forEach(([level, label]) => {

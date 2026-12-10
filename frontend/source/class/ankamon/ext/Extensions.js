@@ -171,6 +171,9 @@ qx.Class.define("ankamon.ext.Extensions", {
      *   platforms: isteğe bağlı — maddenin (ve alt maddelerinin) çalıştığı işletim sistemi aileleri: ["linux", "windows",
      *     "macos", "other"] ya da "*" (hepsi; ör. yalnız Ankamon kaydı tutan işlevler). Verilmezse katalogdaki menü anahtarına,
      *     o da yoksa yalnız Linux'a göre (bkz. ui.devices.Platforms, platforms/README.md).
+     *   assetMenu: isteğe bağlı true → madde Varlıklar'ın kendi satır sağ menüsünde de (yönetilebilir varlıkta, parent adlı alt
+     *     menünün altında — ör. "Wi-Fi ▸") görünür; o sayfanın araç çubuğundaki düğmesinin sağ menü karşılığı (bkz.
+     *     ui.DeviceOps.assetMenuItems, page.Network __rowMenu).
      * }
      */
     addDeviceMenu(spec) {
@@ -183,9 +186,13 @@ qx.Class.define("ankamon.ext.Extensions", {
     },
 
     /** @return {Array} eklentilerin bu cihaz(lar) için kurduğu sağ menü maddeleri (hata veren eklenti atlanır); parent
-     * verilen maddede userData "ankamon.menuParent" (bkz. page.Devices.__rowMenu). */
-    deviceMenuItems(device, devices, user, scope = null) {
+     * verilen maddede userData "ankamon.menuParent" (bkz. page.Devices.__rowMenu).
+     * @param opts {Map?} {assetMenu: true} — yalnız Varlıklar sağ menüsüne de açılan kayıtlar (bkz. addDeviceMenu assetMenu) */
+    deviceMenuItems(device, devices, user, scope = null, opts = null) {
       return this.__deviceMenus.map(spec => {
+        if (opts && opts.assetMenu && !spec.assetMenu) {
+          return null;
+        }
         try {
           const item = spec.build(device, devices, user, scope) || null;
           if (item && spec.parent) {

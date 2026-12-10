@@ -56,7 +56,7 @@ final class NetDeviceGroupsApi
     public function deviceGroups(Request $request, array $user): array
     {
         $rows = Db::all(
-            "SELECT g.id, g.name, to_json(g.auto_vendors) AS auto_vendors, g.auto_type, g.auto_type_rule,
+            "SELECT g.id, g.name, g.parent_id, to_json(g.auto_vendors) AS auto_vendors, g.auto_type, g.auto_type_rule,
                     COALESCE(array_agg(DISTINCT m.device_id) FILTER (WHERE m.device_id IS NOT NULL), '{}') AS members,
                     COALESCE(array_agg(DISTINCT b.id) FILTER (WHERE b.id IS NOT NULL), '{}') AS devices,
                     count(DISTINCT d.id) FILTER (WHERE COALESCE(NULLIF(d.device_type, ''), d.type_auto) = 'Akıllı tahta') AS smart
@@ -73,6 +73,8 @@ final class NetDeviceGroupsApi
             return [
                 'id' => (int) $r['id'],
                 'name' => $r['name'],
+                // Alt grupsa üst grubun id'si (göç 095; yalnız bir düzey), kök grupta null.
+                'parent_id' => $r['parent_id'] !== null ? (int) $r['parent_id'] : null,
                 'members' => $ids($r['members']),
                 'devices' => $devices,
                 'smart' => (int) $r['smart'],
@@ -97,23 +99,28 @@ final class NetDeviceGroupsApi
      * işaretli varlıklar. auto: otomatik üyelik kuralları (bkz. autoRules; göç 092) — üyeler yazıldıktan SONRA uygulanır, grubun
      * türü işaretlilerin yarıdan çoğunun türüdür. lost_grants: bu adla silinmiş grubun yetkileri (bkz. lostGrants). Arayüz grubu
      * aşama aşama kurar (ilerleme çubuğu): önce yalnız ad + üyeler, sonra PATCH ile kurallar ve yetkiler.
+     * parent_id (isteğe bağlı): grup o KÖK grubun alt grubu olur (göç 095; yalnız bir düzey — tetikleyici de denetler). Ad, üst
+     * grubun içinde tekil olmalı.
      */
     public function createDeviceGroup(Request $request, array $user): array
     {
         $name = self::groupName($request->input('name'));
         $ids = self::deviceIds($request->input('ids'), false);
+        $parentId = self::parentId($request->input('parent_id'));
         $rules = self::autoRules($request, $user);
         $lost = self::lostGrantsChoice($request, $user);
         $by = (string) ($user['username'] ?? '');
-        [$id, $added, $restored] = Db::transaction(function () use ($name, $ids, $by, $rules, $lost) {
-            self::assertFreeName($name, 0);
-            $id = (int) Db::value('INSERT INTO net_device_groups (name, created_by) VALUES (?, ?) RETURNING id', [$name, $by]);
+        [$id, $added, $restored] = Db::transaction(function () use ($name, $ids, $parentId, $by, $rules, $lost) {
+            self::assertFreeName($name, 0, $parentId);
+            $id = (int) Db::value('INSERT INTO net_device_groups (name, created_by, parent_id) VALUES (?, ?, ?) RETURNING id',
+                [$name, $by, $parentId ?: null]);
             self::addMembers($id, $ids);
             $added = $rules !== null ? self::applyAutoRules($id, $rules) : 0;
             $restored = $lost !== null ? self::settleLostGrants($id, $lost, $by) : 0;
             return [$id, $added, $restored];
         });
         Audit::log($user, $request, 'network.group.create', "$id $name (" . count($ids) . ' varlık)' .
+            ($parentId ? " alt grup, üst grup $parentId" : '') .
             ($rules !== null ? ' otomatik üyelik: ' . self::rulesText($rules) : '') .
             ($lost === 'restore' ? " önceki yetkiler geri verildi: $restored kullanıcı" : ''));
         return ['ok' => true, 'id' => $id, 'auto_added' => $added, 'grants_restored' => $restored];
@@ -123,13 +130,17 @@ final class NetDeviceGroupsApi
      * GET ?name=<grup adı> — bu adla (büyük/küçük harf ayrımsız) silinmiş grupta yetkisi olan, hâlâ var olan kullanıcılar ve
      * düzeyleri (göç 093 arşivi): {users:[{id, username, full_name, level, is_active, deleted_at}]}. Aynı adlı grup şu an varsa
      * boş liste. Yalnız yönetici (rota 'admin'): kullanıcı yetkilerini yönetici düzenler (kullanıcı isteği 2026-12-09).
+     * &parent_id=<kök grup>: kurulacak alt grubun arşiv adı «Üst / Alt» (göç 095).
      */
     public function lostGrants(Request $request, array $user): array
     {
-        $name = self::groupName($request->query('name', ''));
-        if (Db::value('SELECT 1 FROM net_device_groups WHERE lower(name) = lower(?)', [$name]) !== null) {
+        $plain = self::groupName($request->query('name', ''));
+        $parentId = self::parentId($request->query('parent_id'));
+        if (Db::value('SELECT 1 FROM net_device_groups WHERE lower(name) = lower(?) AND COALESCE(parent_id, 0) = ?',
+                [$plain, $parentId]) !== null) {
             return ['users' => []];
         }
+        $name = $parentId ? Db::value('SELECT name FROM net_device_groups WHERE id = ?', [$parentId]) . ' / ' . $plain : $plain;
         $rows = Db::all(
             'SELECT u.id, u.username, u.full_name, a.level, u.is_active, extract(epoch FROM a.deleted_at)::bigint AS deleted_at
                FROM asset_group_grant_archive a JOIN users u ON u.id = a.user_id
@@ -157,7 +168,7 @@ final class NetDeviceGroupsApi
     public function updateDeviceGroup(Request $request, array $user): array
     {
         $id = $request->arg('id');
-        Db::value('SELECT 1 FROM net_device_groups WHERE id = ?', [$id]) ?? throw ApiError::notFound();
+        $parentId = (int) (Db::value('SELECT COALESCE(parent_id, 0) FROM net_device_groups WHERE id = ?', [$id]) ?? throw ApiError::notFound());
         $name = $request->has('name') ? self::groupName($request->input('name')) : null;
         $add = $request->has('add') ? self::deviceIds($request->input('add'), true) : [];
         $remove = $request->has('remove') ? self::deviceIds($request->input('remove'), true) : [];
@@ -165,9 +176,9 @@ final class NetDeviceGroupsApi
         $rules = $setRules ? self::autoRules($request, $user) : null;
         $lost = self::lostGrantsChoice($request, $user);
         $by = (string) ($user['username'] ?? '');
-        [$added, $restored] = Db::transaction(function () use ($id, $name, $add, $remove, $setRules, $rules, $lost, $by) {
+        [$added, $restored] = Db::transaction(function () use ($id, $parentId, $name, $add, $remove, $setRules, $rules, $lost, $by) {
             if ($name !== null) {
-                self::assertFreeName($name, $id);
+                self::assertFreeName($name, $id, $parentId);
                 Db::exec('UPDATE net_device_groups SET name = ? WHERE id = ?', [$name, $id]);
             }
             if ($add) {
@@ -317,7 +328,10 @@ final class NetDeviceGroupsApi
      */
     private static function settleLostGrants(int $groupId, string $choice, string $by): int
     {
-        $name = (string) Db::value('SELECT name FROM net_device_groups WHERE id = ?', [$groupId]);
+        // Arşiv adı alt grupta «Üst / Alt» (göç 095 ankamon_group_grants_archive).
+        $name = (string) Db::value("SELECT CASE WHEN g.parent_id IS NULL THEN g.name ELSE p.name || ' / ' || g.name END
+                                      FROM net_device_groups g LEFT JOIN net_device_groups p ON p.id = g.parent_id WHERE g.id = ?",
+            [$groupId]);
         $restored = 0;
         if ($choice === 'restore') {
             $restored = count(Db::all(
@@ -360,11 +374,36 @@ final class NetDeviceGroupsApi
         return $name;
     }
 
-    private static function assertFreeName(string $name, int $exceptId): void
+    /** Ad tekilliği üst gruba göre (göç 095): kök gruplar kendi aralarında, alt gruplar aynı üst grubun içinde. */
+    private static function assertFreeName(string $name, int $exceptId, int $parentId = 0): void
     {
-        if (Db::value('SELECT 1 FROM net_device_groups WHERE lower(name) = lower(?) AND id <> ?', [$name, $exceptId]) !== null) {
-            throw ApiError::badRequest("\"$name\" adlı bir grup zaten var.");
+        if (Db::value('SELECT 1 FROM net_device_groups WHERE lower(name) = lower(?) AND COALESCE(parent_id, 0) = ? AND id <> ?',
+                [$name, $parentId, $exceptId]) !== null) {
+            throw ApiError::badRequest($parentId ? "Bu grubun altında \"$name\" adlı bir alt grup zaten var."
+                : "\"$name\" adlı bir grup zaten var.");
         }
+    }
+
+    /**
+     * Üst grup girdisi (göç 095): yok/boş/0 → kök grup (0); aksi halde var olan bir KÖK grubun id'si olmalı — alt grubun altına
+     * grup açılamaz (yalnız bir düzey). Tetikleyici ankamon_group_one_level aynı kuralı veritabanında da zorlar.
+     */
+    private static function parentId(mixed $value): int
+    {
+        if ($value === null || $value === '' || $value === 0 || $value === '0') {
+            return 0;
+        }
+        if (!is_int($value) && !(is_string($value) && ctype_digit($value))) {
+            throw ApiError::badRequest('Geçersiz üst grup kimliği.');
+        }
+        $parent = Db::value('SELECT COALESCE(parent_id, 0) FROM net_device_groups WHERE id = ?', [(int) $value]);
+        if ($parent === null) {
+            throw ApiError::badRequest('Üst grup bulunamadı.');
+        }
+        if ((int) $parent !== 0) {
+            throw ApiError::badRequest('Yalnız bir alt düzey desteklenir: alt grubun altına grup açılamaz.');
+        }
+        return (int) $value;
     }
 
     /** @return list<int> */
