@@ -26,7 +26,7 @@ final class ActionsApi
     public function index(Request $request, array $user): array
     {
         $allowed = array_filter(Actions::all(),
-            static fn($action) => empty($action['hidden']) && Auth::can($user, $action['feature']));
+            static fn($action) => empty($action['hidden']) && Auth::can($user, Actions::featureFor($action, $user)));
         return ['actions' => array_values($allowed)];
     }
 

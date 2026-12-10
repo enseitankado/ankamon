@@ -37,7 +37,7 @@ backend/config/routes.php ve ext/*/backend/routes.php rota tablolarını (PHP ç
   4. İzin listesinde artık var olmayan rota kalmamış (bayat kayıt).
   5. Satırın isteğe bağlı 5. öğesi ['pasifken' => true] (eklenti kapalıyken de çalışan rota; Router diğerlerini 403'ler)
      yalnız 'admin' rotasında.
-  6. Hazır işlemlerin (actions/*/action.json, ext/*/actions/*/action.json) "feature" alanı bilinen bir atom.
+  6. Hazır işlemlerin (actions/*/action.json, ext/*/actions/*/action.json) "feature" (ve varsa "feature_or") alanı bilinen bir atom.
 
 Eklenti rotaları: eklenti kendi zayıf rotalarının gerekçesini ext/<ad>/backend/rota-yetki-izinleri.json'da verir
 ({"POST /api/ornek": "gerekçe", ...}). Bu dosyası olmayan eklentinin bulguları UYARI olarak yazılır (çekirdek
@@ -231,13 +231,15 @@ def denetle(ext_dizini: Path | None, kati: bool, liste: bool) -> int:
         desen = "*/action.json" if kok.name == "actions" else "*/actions/*/action.json"
         for f in sorted(kok.glob(desen)):
             try:
-                ozellik = json.loads(f.read_text(encoding="utf-8")).get("feature", "actions")
+                tanim = json.loads(f.read_text(encoding="utf-8"))
             except ValueError:
                 hatalar.append(f"{f}: JSON okunamadı")
                 continue
-            if atom(str(ozellik)) not in ozellikler:
-                (hatalar if kok.name == "actions" or kati else uyarilar).append(
-                    f"{f}: bilinmeyen yetki atomu '{ozellik}' (Auth::can hep reddeder; yalnız yönetici görür)")
+            # "feature_or": ikinci yetki atomu (ikisinden biri yeter — Core\Actions::featureFor); o da bilinen bir atom olmalı.
+            for alan, ozellik in (("feature", tanim.get("feature", "actions")), ("feature_or", tanim.get("feature_or"))):
+                if ozellik is not None and atom(str(ozellik)) not in ozellikler:
+                    (hatalar if kok.name == "actions" or kati else uyarilar).append(
+                        f"{f}: {alan}: bilinmeyen yetki atomu '{ozellik}' (Auth::can hep reddeder; yalnız yönetici görür)")
 
     for u in uyarilar:
         print("UYARI:", u, file=sys.stderr)

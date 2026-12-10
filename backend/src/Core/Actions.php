@@ -68,6 +68,20 @@ final class Actions
         return [$values, $title];
     }
 
+    /**
+     * İşlemi çalıştırma yetkisi: action.json "feature" (varsayılan "actions"); isteğe bağlı "feature_or" ikinci bir atomdur,
+     * ikisinden birine sahip olan çalıştırır (kullanıcı isteği 2026-12-10, ekran başına yetki: ör. ETAP paket güncellemeleri hem
+     * Komut çalıştır'ın "actions"ı hem Bakım ▸ Ahenk'in "etap.ahenk.manage"i ile). Döner: kullanıcıya yetki veren atom; hiçbiri
+     * yoksa "feature" (çağıran reddeder).
+     * @param array<string,mixed> $action
+     */
+    public static function featureFor(array $action, array $user): string
+    {
+        $feature = (string) $action['feature'];
+        $or = (string) ($action['feature_or'] ?? '');
+        return $or !== '' && !Auth::can($user, $feature) && Auth::can($user, $or) ? $or : $feature;
+    }
+
     /** @return array<string,array<string,mixed>> kimlik → tanım */
     public static function all(): array
     {

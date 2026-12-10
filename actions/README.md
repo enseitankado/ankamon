@@ -8,7 +8,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 Her alt dizin, cihazlarda SSH (root) ile çalıştırılabilen bir hazır işlemdir:
 
 - `action.json` — arayüzde görünen tanım: `title`, `description`, `category`, gereken `feature`
-  (`actions` ya da `power`), `confirm` (onay istensin mi), `timeout` (saniye) ve `params`.
+  (`actions` ya da `power`; isteğe bağlı `feature_or`: ikinci yetki atomu, ikisinden biri yeter — ör. eklentinin ekran
+  yetkisi, bkz. `Core\Actions::featureFor`), `confirm` (onay istensin mi), `timeout` (saniye) ve `params`.
 - `run.sh` — cihazda `bash -s` ile çalışır. `params` içindeki her `key`, betiğe aynı adla ortam
   değişkeni olarak gelir. Çıkış kodu 0 başarı sayılır; çıktı görev sonucunda gösterilir.
 

@@ -449,7 +449,7 @@ final class JobsApi
                 default => throw ApiError::badRequest('Geçersiz ses işlemi.'),
             };
         }
-        return [$action['feature'], $title, ['action' => $action['id'], 'values' => $values], true];
+        return [Actions::featureFor($action, $user), $title, ['action' => $action['id'], 'values' => $values], true];
     }
 
     /**
