@@ -100,8 +100,8 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         hint: "Sohbet, ekran yansıtma, web sitesi açma, ekran/klavye kilidi, ses kontrolü, ekran aktarımı, uzaktan müdahale",
         keys: ["devices.chat", "cast", "screen.web", "screen.lock", "screen.input", "devices.sound", "screen.relay", "screen.control"] },
       { id: "yonetim", label: "Cihaz yönetimi ve komut",
-        hint: "Kayıt düzenleme, istemciyi Ankamon'dan çıkarma, aç/kapat, hazır işlemler, görev yöneticisi, web filtresi, cihaz yönetici yetkisiyle komut ve dosya erişimi",
-        keys: ["devices.manage", "devices.unenroll", "power", "actions", "taskmgr", "devices.webfilter", "devices.login", "shell", "filemanager", "tiha"] },
+        hint: "Kayıt düzenleme, istemciyi Ankamon'dan çıkarma, aç/kapat, hazır işlemler, görev yöneticisi, cihaz yönetici yetkisiyle komut ve dosya erişimi",
+        keys: ["devices.manage", "devices.unenroll", "power", "actions", "taskmgr", "devices.login", "shell", "filemanager"] },
       { id: "hesap", label: "Cihaz hesapları, parolalar ve yedek",
         hint: "Cihazda kullanıcı açma/silme, parola ayarlama, ev dizini yedekleme ve geri yükleme",
         keys: ["devices.users", "devices.passwords", "devices.passwords.etapadmin", "devices.passwords.root",
@@ -119,13 +119,37 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         keys: ["logs", "logs.system", "logs.exclude", "logs.command", "leagues.exclude", "sessions.hosts", "sessions.manage"] },
       { id: "ag", label: "Ağ ve varlıklar", hint: "Ağ envanteri (Varlıklar): ağdaki bütün cihazlar ve servisleri",
         keys: ["network", "network.manage"] },
-      { id: "envanter", label: "Envanter ve arıza", hint: "Envanter kartları, arıza künyeleri, dış servis çağrıları, raporlar (eklenti)",
-        keys: ["envanter", "envanter.yonetim", "ariza", "ariza.yonetim"] },
-      // Mimari eklentisinin düzenleme yetkisi (kullanıcı isteği 2026-12-07): cihaz yetkisi gerektirmez — Varlıklar ağacını
-      // göremeyen kullanıcıya da verilebilir; sayfa bu yetkiyle de görünür.
+      // Eklenti grupları (kullanıcı isteği 2026-12-10: her eklenti ekranı/sekmesi için Yok / Görür / Yönetir — görme yetkisi
+      // X, yönetme X.manage; eklentinin eski geniş yetkisi alan yetkisi olarak kalır, eklentinin göçü onu alt yetkilere dağıttı).
+      { id: "envanter", label: "Envanter",
+        hint: "Envanter sayfası: Cihazlar sekmesi (envanter kartları, kart geçmişi, tarihe döndürme) ve Raporlar sekmesi (eklenti)",
+        keys: ["envanter", "envanter.cihazlar", "envanter.cihazlar.manage", "envanter.raporlar", "envanter.yonetim"] },
+      { id: "ariza", label: "Arıza ve servis",
+        hint: "Arıza ve servis sayfası: Arızalar sekmesi (künyeler, işlemler, cihazın arıza geçmişi) ve Servis çağrıları sekmesi "
+          + "(eklenti; envanter kartları Envanter'den)",
+        keys: ["ariza", "ariza.arizalar", "ariza.arizalar.manage", "ariza.servis", "ariza.servis.manage", "ariza.yonetim"] },
+      // Mimari eklentisi (kullanıcı isteği 2026-12-07 düzenleme, 2026-12-10 görme): cihaz yetkisi gerektirmez — Varlıklar
+      // ağacını göremeyen kullanıcıya da verilebilir. "mimari.edit" "mimari"nin Yönetir'idir (MANAGE_OF).
       { id: "mimari", label: "Mimari (bina planları)",
         hint: "Tesis binalarının kat planları, cihazların ve erişim noktalarının yeri (eklenti); cihaz yetkisi gerektirmez",
-        keys: ["mimari.edit"] },
+        keys: ["mimari", "mimari.edit"] },
+      { id: "windows", label: "Windows",
+        hint: "Windows cihazlarda Yönet ▸ Windows: dosya temizliği, performans, mahremiyet, program kurulumu, Windows ayarları, "
+          + "onarım, uygulama kaldırma — her biri ayrı görme / çalıştırma; agresif seçenekler ayrıca (eklenti)",
+        keys: ["windows.use", "windows.temizlik", "windows.temizlik.manage", "windows.performans", "windows.performans.manage",
+          "windows.mahremiyet", "windows.mahremiyet.manage", "windows.kurulum", "windows.kurulum.manage", "windows.ayarlar",
+          "windows.ayarlar.manage", "windows.onarim", "windows.onarim.manage", "windows.kaldirma", "windows.kaldirma.manage",
+          "windows.aggressive"] },
+      { id: "tiha", label: "TiHA", hint: "TiHA sihirbazı: cihazlarda adımların durumu ve ayarları, uygulama ve geri alma (eklenti)",
+        keys: ["tiha", "tiha.manage"] },
+      { id: "etap", label: "Pardus ETAP",
+        hint: "ETAP tahtaları: Sensörler ▸ Ahenk sekmesi, Yönet ▸ Web filtresi (eklenti); yönetici hesabı parolası "
+          + "'Cihaz hesapları' grubunda",
+        keys: ["etap.ahenk", "etap.ahenk.manage", "devices.webfilter", "devices.webfilter.manage"] },
+      { id: "wifi", label: "Wi-Fi Monitör ve erişim noktası",
+        hint: "Wi-Fi Monitör (çevredeki erişim noktaları ve Wi-Fi cihazları, güvenilir listesi, verici konumları) ve "
+          + "kablosuz erişim noktası (durum, bağlanan cihaz kayıtları, kurma/kaldırma) (eklenti)",
+        keys: ["wifi", "wifi.manage", "wifi.ap", "wifi.ap.manage"] },
       { id: "sistem", label: "Sistem", hint: "Ankamon oturum denetimi, Ankamon'a kullanıcı ekleme",
         keys: ["logins", "users.create"] },
       // Sistem menüsünün eskiden yalnız yöneticiye açık ekranları (kullanıcı isteği 2026-12-10). Kullanıcı/yetki yönetimi ve
@@ -145,7 +169,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
      * işlemlerde geçtiği için değiştirilmez). Burada OLMAYAN "X.manage" görme yetkisi X'le kendiliğinden eşleşir; buradaki
      * anahtar son ek kuralına hiç düşmez (ör. "logs.manage" Logları görüntüleme'nin değil Disk kullanımı'nın Yönetir'idir).
      */
-    MANAGE_OF: { "logs.manage": "diskusage", "logs.exclude": "logs.system" },
+    MANAGE_OF: { "logs.manage": "diskusage", "logs.exclude": "logs.system", "mimari.edit": "mimari" },
 
     /** Çift satırının düzeyleri: [model, etiket]. */
     LEVELS: [["none", "Yok"], ["view", "Görür"], ["manage", "Yönetir"]],
@@ -160,36 +184,44 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       // "network" ister) — eklendi; ipuçları gördüklerine göre düzeltildi; salt izleme için "Nöbetçi / gözetmen" eklendi.
       { id: "nobetci", label: "Nöbetçi / gözetmen (salt izleme)",
         hint: "Yalnız bakar: genel bakış, cihaz listesi ve varlık grupları, ekranları canlı izleme. Cihazda hiçbir "
-          + "işlem yapamaz (yalnız ekranı uyandırıp uyutabilir ve oturumları sorgulayabilir); sohbet, kilit, komut yok.",
-        keys: ["dashboard", "devices", "network", "screen"] },
+          + "işlem yapamaz (yalnız ekranı uyandırıp uyutabilir ve oturumları sorgulayabilir); sohbet, kilit, komut yok. Bina "
+          + "planlarını ve Wi-Fi Monitör'ü (çevredeki telefonlar, erişim noktaları) görür, değiştiremez.",
+        keys: ["dashboard", "devices", "network", "screen", "mimari", "wifi"] },
       { id: "ogretmen", label: "Ders öğretmeni",
         hint: "Sınıftaki cihazı izler ve öğrenciyle etkileşir: cihaz listesi ve varlık grupları, ekranı izleme ve "
           + "görüntüsünü alma, sohbet, kendi ekranını yansıtma, web sitesi açma, ekran ve klavye/fare/dokunmatik kilidi, sesi "
-          + "kapatma/ayarlama/sınırlama. Komut çalıştıramaz, cihazı kapatamaz, ayar değiştiremez.",
+          + "kapatma/ayarlama/sınırlama; bina planlarını ve Wi-Fi Monitör'ü görme. Komut çalıştıramaz, cihazı kapatamaz, ayar "
+          + "değiştiremez.",
         keys: ["dashboard", "devices", "network", "screen", "screen.screenshot", "screen.web", "screen.lock", "screen.input",
-          "devices.chat", "cast", "devices.sound"] },
+          "devices.chat", "cast", "devices.sound", "mimari", "wifi"] },
       { id: "idareci", label: "İdareci / müdür yardımcısı",
         hint: "İzleme ve raporlar: genel bakış, ekranları izleme ve görüntü alma, oturumlar / ligler / loglar, sağlık ve "
-          + "sensörler, Varlıklar, Ankamon oturum denetimi, envanter raporları ve arıza kaydı. Cihaza müdahale etmez (yalnız "
-          + "ekranı uyandırıp uyutabilir ve oturumları sorgulayabilir).",
+          + "sensörler, Varlıklar, Ankamon oturum denetimi, envanter kartları (salt okunur) ve raporları, arıza kaydı açma "
+          + "(servis çağrılarını görür), bina planları, Wi-Fi Monitör ve erişim noktası kayıtları (salt okunur). Cihaza müdahale "
+          + "etmez (yalnız ekranı uyandırıp uyutabilir ve oturumları sorgulayabilir).",
         keys: ["dashboard", "devices", "screen", "screen.screenshot", "logs", "logs.system", "logs.command", "anomalies",
           "anomalies.status", "anomalies.reports", "anomalies.history", "anomalies.notify", "anomalies.kinds", "metrics", "network",
-          "logins", "envanter", "ariza"] },
+          "logins", "envanter", "envanter.cihazlar", "envanter.raporlar", "ariza", "ariza.arizalar", "ariza.arizalar.manage",
+          "ariza.servis", "mimari", "wifi", "wifi.ap"] },
       { id: "envanter", label: "Envanter ve arıza sorumlusu",
         hint: "Demirbaş ve arıza takibi: cihaz ve varlık kayıtlarını düzenleme, envanter kartları, arıza künyeleri ve dış "
           + "servis (silme dahil), sağlık / sorun tespiti ve sensörler, bina planları (Mimari). Ekran izleme ve komut yok.",
-        keys: ["dashboard", "devices", "devices.manage", "network", "network.manage", "envanter", "envanter.yonetim",
-          "ariza", "ariza.yonetim", "anomalies", "diagnose", "anomalies.status", "anomalies.reports", "anomalies.reports.manage",
-          "anomalies.history", "anomalies.kinds", "metrics", "mimari.edit"] },
+        keys: ["dashboard", "devices", "devices.manage", "network", "network.manage", "envanter", "envanter.cihazlar",
+          "envanter.cihazlar.manage", "envanter.raporlar", "envanter.yonetim", "ariza", "ariza.arizalar", "ariza.arizalar.manage",
+          "ariza.servis", "ariza.servis.manage", "ariza.yonetim", "anomalies", "diagnose", "anomalies.status", "anomalies.reports",
+          "anomalies.reports.manage", "anomalies.history", "anomalies.kinds", "metrics", "mimari", "mimari.edit", "etap.ahenk"] },
       { id: "teknik", label: "Teknik servis / bakım",
         hint: "Donanım bakımı ve arıza giderme: aç/kapat, hazır işlemler, görev yöneticisi, sorun tespiti, antivirüs taraması, uzaktan ekran "
           + "müdahalesi, ses kontrolü, cihazda parolasız oturum açma, cihaz hesapları ve parolaları (yönetici hesapları hariç), ev "
-          + "dizini yedek/geri al, loglar, envanter ve arıza kaydı, bina planları (Mimari). Cihaz yönetici yetkisiyle serbest komut, web terminal, dosya sistemi, TiHA ve "
-          + "kalıcı silme yok.",
+          + "dizini yedek/geri al, loglar, envanter ve arıza kaydı, bina planları (Mimari), Wi-Fi Monitör ve kablosuz erişim noktası, "
+          + "ETAP Ahenk sekmesi. Cihaz yönetici yetkisiyle serbest komut, web terminal, dosya sistemi, TiHA, Windows bakım işlemleri ve kalıcı silme yok.",
         keys: ["dashboard", "devices", "devices.manage", "power", "actions", "taskmgr", "diagnose", "antivirus", "antivirus.scan", "anomalies", "metrics",
           "anomalies.status", "anomalies.reports", "anomalies.reports.manage", "anomalies.history", "anomalies.notify", "anomalies.kinds",
           "logs", "logs.system", "logs.command", "screen", "screen.control", "screen.screenshot", "network", "devices.backup", "devices.restore",
-          "devices.users", "devices.passwords", "devices.login", "devices.sound", "envanter", "ariza", "mimari.edit"] },
+          "devices.users", "devices.passwords", "devices.login", "devices.sound", "envanter", "envanter.cihazlar",
+          "envanter.cihazlar.manage", "envanter.raporlar", "ariza", "ariza.arizalar", "ariza.arizalar.manage", "ariza.servis",
+          "ariza.servis.manage", "mimari", "mimari.edit", "etap.ahenk", "etap.ahenk.manage", "wifi", "wifi.manage", "wifi.ap",
+          "wifi.ap.manage"] },
       { id: "bt", label: "Bilişim öğretmeni / BT sorumlusu",
         hint: "Tesisin günlük işletmesi: cihaz ve ağ yönetiminin tamamı (cihaz yönetici yetkisiyle komut, dosya sistemi, TiHA, parolalar, web "
           + "filtresi, bildirimler, zamanlanmış görevler dahil; Sistem ekranlarını görür). Kalıcı veri silme (loglar/oturum "
