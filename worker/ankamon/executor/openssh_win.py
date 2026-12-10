@@ -59,6 +59,8 @@ import tempfile
 import urllib.request
 import zipfile
 
+from .. import meb_tls
+
 IMAGE_DIR = "/opt/ankamon/openssh"
 DATA_DIR = "/data/openssh-win"
 ZIP_NAME = "OpenSSH-Win64.zip"
@@ -72,10 +74,8 @@ _REQUIRED = ("sshd.exe", "install-sshd.ps1")
 
 
 def _ssl_context() -> ssl.SSLContext:
-    ctx = ssl.create_default_context()
-    if os.path.exists(MEB_CA):
-        ctx.load_verify_locations(MEB_CA)
-    return ctx
+    # MEB kökü + filtrenin AKI'siz sertifikaları için katılık ayarı (bkz. ankamon.meb_tls).
+    return meb_tls.context(MEB_CA)
 
 
 def _get(url: str, accept: str, limit: int) -> bytes:

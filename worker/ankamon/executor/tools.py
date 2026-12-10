@@ -54,6 +54,7 @@ import shlex
 import ssl
 import urllib.request
 
+from .. import meb_tls
 from . import ansible_gate
 
 BASE_DIR = "/data/tools"
@@ -126,10 +127,8 @@ def _save_state(name: str, state: dict) -> None:
 
 
 def _ssl_context() -> ssl.SSLContext:
-    ctx = ssl.create_default_context()
-    if os.path.exists(MEB_CA):
-        ctx.load_verify_locations(MEB_CA)
-    return ctx
+    # MEB kökü + filtrenin AKI'siz sertifikaları için katılık ayarı (bkz. ankamon.meb_tls).
+    return meb_tls.context(MEB_CA)
 
 
 def _api(path: str, accept: str = "application/vnd.github+json") -> bytes:

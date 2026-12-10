@@ -88,6 +88,7 @@ import urllib.parse
 import urllib.request
 from typing import NamedTuple
 
+from .. import meb_tls
 from . import linux_pkg_cache_index as debindex
 from . import linux_pkg_cache_targets as lpt
 from .linux_pkg_cache_targets import ARCHS, Source
@@ -105,10 +106,8 @@ _MAX_RELEASE = 8 << 20
 # --- ağ ---
 
 def _ssl_context() -> ssl.SSLContext:
-    ctx = ssl.create_default_context()
-    if os.path.exists(MEB_CA):
-        ctx.load_verify_locations(MEB_CA)
-    return ctx
+    # MEB kökü + filtrenin AKI'siz sertifikaları için katılık ayarı (bkz. ankamon.meb_tls).
+    return meb_tls.context(MEB_CA)
 
 
 def _open(url: str):

@@ -32,11 +32,12 @@ bilen herkes okuyabilir, bu yüzden tahmin edilemez olmalıdır (arayüz öneri 
 from __future__ import annotations
 
 import json
-import os
 import re
 import ssl
 import urllib.error
 import urllib.request
+
+from .. import meb_tls
 
 TOPIC_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 DEFAULT_SERVER = "https://ntfy.sh"
@@ -45,10 +46,8 @@ _MEB_CA = "/opt/ankamon/certs/meb-ca.crt"
 
 
 def _tls() -> ssl.SSLContext:
-    ctx = ssl.create_default_context()
-    if os.path.exists(_MEB_CA):
-        ctx.load_verify_locations(_MEB_CA)
-    return ctx
+    # MEB kökü + filtrenin AKI'siz sertifikaları için katılık ayarı (bkz. ankamon.meb_tls).
+    return meb_tls.context(_MEB_CA)
 
 
 def config(conn) -> dict:
