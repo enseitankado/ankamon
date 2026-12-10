@@ -106,7 +106,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         ["Keşif", discovery || "—"],
         // Eklentilerin satırları (ankamon.ext.Extensions.addAssetInfoRows — ör. ETAP eklentisinin Tahta sınıfı).
         ...ankamon.ext.Extensions.assetInfoRows(d),
-        ["Cihaz kaydı", d.device_name ? `${d.device_name} (Akıllı Tahtalar'da kayıtlı)` : "yok"],
+        ["Cihaz kaydı", d.device_name ? `${d.device_name} (cihaz olarak kayıtlı)` : "yok"],
         ["Not", d.notes || "—"]
       ].map(([k, v]) => [k, String(v ?? "").replace(/<[^>]+>/g, "").trim() || "—"]);
     },
@@ -191,7 +191,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           // ağ envanteri adı, Cihaz'daki cihaz kaydı adıydı). Cihaza bağlı cihazda değer grid'deki cihaz adıdır; kaydedince
           // ikisine de yazılır (Varlıklar ve Akıllı Tahtalar aynı adı gösterir).
           assetForm.text("label", "Takma ad", device ? (device.label || asset.label) : asset.label, "ör. Müdür odası yazıcısı")
-            .setToolTipText(device ? "Varlıklar ve Akıllı Tahtalar'da aynı ad (ikisine de kaydedilir)" : null);
+            .setToolTipText(device ? "Varlıklar'da ve cihaz listesinde aynı ad (ikisine de kaydedilir)" : null);
           // IP ve MAC kutusu yok (kullanıcı isteği 2026-12-03): salt okunurdular ve aşağıdaki Bilgiler tablosunda zaten var;
           // panoya kopyala düğmeleri de oradaki satırlarda (bkz. __htmlTable copy).
           // Fiziksel konum (kullanıcı isteği 2026-11-13): Tesis Envanteri kodu il.ilçe.tesis.bina.kat.salon ya da serbest metin;
@@ -203,7 +203,8 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           typeBox = new qx.ui.form.ComboBox().set({ value: asset.device_type_manual || "",
             placeholder: asset.type_auto ? `otomatik: ${asset.type_auto}` : "otomatik" });
           Ops.TYPES.forEach(t => typeBox.add(new qx.ui.form.ListItem(t)));
-          typeBox.setToolTipText("Boş bırakılırsa tarayıcının tahmini kullanılır. Akıllı Tahtalar listesi türü 'Akıllı tahta' olan varlıklardan kendiliğinden oluşur: başka bir türe çevrilen cihaz listeden çıkar.");
+          typeBox.setToolTipText("Boş bırakılırsa ağ taramasının tahmini kullanılır. Türe göre otomatik üyeliği açık varlık grupları (ör. " +
+            "akıllı tahtalar grubu) bu türdeki varlıkları kendiliğinden alır.");
           assetForm.addField("device_type", "Varlık türü", typeBox);
           assetForm.text("model", "Marka / model", asset.model_manual, asset.model_auto ? `otomatik: ${asset.model_auto}` : "ör. HP LaserJet M402dn");
           assetForm.text("notes", "Not", asset.notes);

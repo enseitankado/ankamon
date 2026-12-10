@@ -107,7 +107,7 @@ qx.Class.define("ankamon.ui.system.Shutdown", {
     body.add(heading("Ankamon kapalıyken"));
     body.add(label({
       value: "<ul style='margin:0;padding-left:18px'>" +
-        "<li>Tahtalar ve öteki cihazlar çalışmayı sürdürür; Ankamon'dan yönetilemez, ekranları izlenemez.</li>" +
+        "<li>Yönetilen cihazlar çalışmayı sürdürür; Ankamon'dan yönetilemez, ekranları izlenemez.</li>" +
         "<li>Cihazların logları (TCP ile gönderenler) cihazlarda birikir, Ankamon açılınca gelir. Sensör ölçümleri alınmaz; " +
         "grafiklerde kapalı kalınan süre boş görünür.</li>" +
         "<li>Kaçırılan zamanlanmış görevler ve günlük yedek açılışta bir kez telafi edilir.</li>" +

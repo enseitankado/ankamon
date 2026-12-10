@@ -74,7 +74,7 @@ if systemctl restart ssh 2>/dev/null || systemctl restart sshd 2>/dev/null || se
    || kill -HUP "$(cat /run/sshd.pid 2>/dev/null)" 2>/dev/null; then
   cat /etc/ssh/ssh_host_*_key.pub; rm -rf "$d"
 else
-  koy "$d/eski"; rm -rf "$d"; echo "SSH servisi yeniden başlatılamadı; eski kimlik geri kondu." >&2; exit 1
+  koy "$d/eski"; rm -rf "$d"; echo "Yönetim servisi yeniden başlatılamadı; eski cihaz yönetim kimliği geri kondu." >&2; exit 1
 fi
 """
 
@@ -153,7 +153,7 @@ def rotate_root(conn, device: dict, user: str, password: str) -> dict:
     if not row or row["auth"] != "key":
         return {"status": "skipped", "rc": None, "output": "Atlandı: cihaz henüz anahtara geçmemiş."}
     if user != "root":
-        return {"status": "skipped", "rc": None, "output": "Atlandı: SSH kullanıcısı root değil."}
+        return {"status": "skipped", "rc": None, "output": "Atlandı: Ankamon bu cihaza cihaz yönetici hesabıyla bağlanmıyor."}
     new = secrets.token_urlsafe(18)
     crypted = subprocess.run(["openssl", "passwd", "-6", "-stdin"], input=new.encode(), capture_output=True, check=True,
                              timeout=20).stdout.decode().strip()
@@ -166,7 +166,7 @@ def rotate_root(conn, device: dict, user: str, password: str) -> dict:
     if res["status"] == "ok":
         conn.execute("UPDATE device_ssh_trust SET root_rotated_at = now() WHERE device_id = %s", (device["device_id"],))
         conn.execute("DELETE FROM device_credentials WHERE device_id = %s", (device["device_id"],))
-        return {"status": "ok", "rc": 0, "output": "root'a bu cihaza özel rastgele parola verildi."}
+        return {"status": "ok", "rc": 0, "output": "Cihaz yönetici hesabına bu cihaza özel rastgele parola verildi."}
     if res["status"] == "failed" and res["rc"] is not None:   # cihazda açıkça reddedildi: eski parola geçerli
         conn.execute("UPDATE device_ssh_trust SET root_secret = %s, root_rotated_at = %s WHERE device_id = %s",
                      (row["root_secret"], row["root_rotated_at"], device["device_id"]))
@@ -178,14 +178,14 @@ def renew_hostkey(conn, device: dict, user: str, password: str) -> dict:
     res = _run(device, user, password, "sh -c " + shlex.quote(_RENEW), timeout=60)
     keys = ssh_trust.parse_host_keys(res["output"])
     if res["status"] != "ok" or not keys:
-        return res if res["status"] != "ok" else {"status": "failed", "rc": None, "output": "Yeni kimlik okunamadı."}
+        return res if res["status"] != "ok" else {"status": "failed", "rc": None, "output": "Yeni cihaz yönetim kimliği okunamadı."}
     # Kimlik doğrulanmış bağlantının içinden okundu: ağdan yeniden öğrenmeye gerek yok.
     conn.execute(
         """UPDATE device_ssh_trust SET host_keys = %s, host_keys_at = now(), pending_host_keys = '{}', pending_at = NULL,
                   hostkey_renew_due = false
             WHERE device_id = %s""", (keys, device["device_id"]))
     ssh_trust.sync(conn)
-    return {"status": "ok", "rc": 0, "output": "SSH kimliği yenilendi ve kaydedildi."}
+    return {"status": "ok", "rc": 0, "output": "Cihaz yönetim kimliği yenilendi ve kaydedildi."}
 
 
 def _openssl(args: list[str], data: bytes, phrase: str) -> bytes:
@@ -230,4 +230,4 @@ def recovery_load(phrase: str) -> str:
         with os.fdopen(fd, "wb") as f:
             f.write(content)
     ssh_trust.ensure_keys()
-    return "SSH anahtarı kurtarma kopyasından geri yüklendi."
+    return "Giriş anahtarı kurtarma kopyasından geri yüklendi."

@@ -50,7 +50,7 @@ def _res(status="ok", rc=0, stdout="", stderr="", changed=False):
 class OneShotTest(unittest.TestCase):
     def test_hwfacts_query(self):
         with mock.patch.object(ansible_gate, "run_one", return_value=_res(rc=5)) as gate:
-            self.assertEqual(hwfacts.query({"ip": "192.0.2.5"}, "root", "p")["output"], "SSH parolası reddedildi.")
+            self.assertEqual(hwfacts.query({"ip": "192.0.2.5"}, "root", "p")["output"], "Cihaz yönetici parolası reddedildi.")
         self.assertEqual(gate.call_args.kwargs["command"], hwfacts.script())
         with mock.patch.object(ansible_gate, "run_one", return_value=_res(status="timeout", rc=None)):
             self.assertEqual(hwfacts.query({"ip": "192.0.2.5"}, "root", "p")["status"], "failed")
@@ -147,7 +147,7 @@ class BatchTest(unittest.TestCase):
         self.assertEqual(gate.call_args.kwargs["forks"], 7)
         self.assertTrue(res[1]["ok"])
         self.assertEqual(res[2]["error"], "zaman aşımı")
-        self.assertEqual(res[3]["error"], "ssh çıkış kodu 255")
+        self.assertEqual(res[3]["error"], "bağlantı çıkış kodu 255")
 
     def test_session_probe_single_uses_same_path(self):
         with mock.patch.object(ansible_gate, "run", return_value={5: _res(rc=255, status="unreachable")}):

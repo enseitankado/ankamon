@@ -29,7 +29,7 @@
  * "SSH güveni" (kullanıcı isteği 2026-11-30; backend Api/SshTrustApi, göç 072): üstte onay bekleyen cihazlar, altta cihazların
  * bağlanma yöntemi (Onaysız / Parola / Anahtar), MAC adresi ve SSH kimliği. Yalnız yönetici.
  *
- * 2026-12-07 (kullanıcı isteği): ayrı pencere değil, Sistem ▸ Ayarlar ▸ «SSH güveni» sekmesidir (page.Settings bu paneli
+ * 2026-12-07 (kullanıcı isteği): ayrı pencere değil, Sistem ▸ Ayarlar ▸ «Cihaz güveni» (eski adı «SSH güveni») sekmesidir (page.Settings bu paneli
  * kurar). Başka yerden açmak için show(ids) — sekmeyi açar, verilen cihazları Cihazlar tablosunda seçer. İşlemden sonra
  * tablo hemen yeniden okunur ve FOLLOW_MS boyunca saniyede bir izlenir: worker'ın sonradan yaptığı değişiklikler (kimlik
  * sabitleme, anahtara geçiş) beklemeden görünür; sunucu da işlemde worker'ı uyandırır (SshTrustApi::wakeWorker). Kuyruktan
@@ -40,15 +40,17 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
 
   statics: {
     /** page.Settings'teki sekmenin adı ve anahtarı (ui.Shell PAGES settings.tabs). */
-    TAB: "SSH güveni",
+    // Eski adı «SSH güveni» (kullanıcı isteği 2026-12-10: görünen metinde SSH yok); kayıtlı eski sekme tercihi page.Settings'te
+    // yenisine eşlenir.
+    TAB: "Cihaz güveni",
     AUTH: { none: "Onaysız", password: "Parola", key: "Anahtar" },
     // İşlemden sonra tablonun saniyede bir okunduğu süre; sonra 5 sn'de bir.
     FOLLOW_MS: 60000,
     __wanted: null,
 
     /**
-     * Sistem ▸ Ayarlar ▸ SSH güveni sekmesini açar.
-     * @param ids {Array?} Cihazlar tablosunda seçili gelecek cihazlar (Öneriler ▸ «… SSH anahtarını kabul etmiyor»: yönetici
+     * Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesini açar.
+     * @param ids {Array?} Cihazlar tablosunda seçili gelecek cihazlar (Öneriler ▸ «… giriş anahtarını kabul etmiyor»: yönetici
      *   «Parolaya izin ver»e doğrudan basabilir — kullanıcı isteği 2026-12-07).
      */
     show(ids) {
@@ -77,12 +79,12 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
     this.__reqNone = new qx.ui.basic.Label("Onay bekleyen cihaz yok.").set({ textColor: "app-muted" });
     this.add(this.__reqNone);
     const top = this.__reqBar = bar();
-    this.__approve = button(top, "Onayla", "Seçili cihazlar Ankamon'a eklenir ve SSH kimlikleri sabitlenir", () => this.__decide("approve"));
+    this.__approve = button(top, "Onayla", "Seçili cihazlar Ankamon'a eklenir ve cihaz yönetim kimlikleri sabitlenir", () => this.__decide("approve"));
     this.__reject = button(top, "Reddet", "Seçili cihazlara bağlanılmaz; aynı cihaz yeniden sorulmaz", () => this.__decide("reject"));
     this.add(top);
     // Kullanıcı isteği 2026-12-09: bilgisayar adı ve görülme zamanı ayrı sütun; Cihaz = Varlıklar'daki adı.
     this.__reqTable = this.__grid(["id", "Cihaz", "Bilgisayar adı", "IP adresi", "MAC adresi", "Görülme zamanı", "Nereden",
-      "Kayıtlı cihaz", "SSH kimliği", "İşletim sistemi"], [0, 150, 140, 115, 135, 125, 130, 170, 230, 160], 150);
+      "Kayıtlı cihaz", "Cihaz yönetim kimliği", "İşletim sistemi"], [0, 150, 140, 115, 135, 125, 130, 170, 230, 160], 150);
     this.add(this.__reqTable);
 
     this.add(new qx.ui.basic.Label("<b>Cihazlar</b>").set({ rich: true, marginTop: 4 }));
@@ -92,9 +94,9 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
     this.__devButtons = [
       [button(mid, "Anahtara geçir", "Ankamon'un anahtarını kurar ve sınar; tutarsa cihaza bir daha parola gönderilmez. Erişilebilen " +
         "cihazlarda kendiliğinden de yapılır.", () => this.__job("ssh_key_install", "Anahtara geçir")), has(d => d.auth !== "none")],
-      [button(mid, "Kimliği onayla", "Cihazın şimdi gösterdiği yeni SSH kimliği sabitlenir (ör. imajı yenilendi). Yalnız kimliği " +
+      [button(mid, "Kimliği onayla", "Cihazın şimdi gösterdiği yeni cihaz yönetim kimliği sabitlenir (ör. imajı yenilendi). Yalnız kimliği " +
         "değişmiş (Kimlik durumu «Değişti — onay bekliyor») cihaz seçiliyken açılır.", () => this.__op("accept_identity",
-        "Seçili cihazların YENİ SSH kimliği kabul edilsin mi? Cihazın imajını siz yenilemediyseniz onaylamayın: yerine başka bir cihaz " +
+        "Seçili cihazların YENİ cihaz yönetim kimliği kabul edilsin mi? Cihazın imajını siz yenilemediyseniz onaylamayın: yerine başka bir cihaz " +
         "geçmiş olabilir.")), has(d => !!d.pending_fingerprint)],
       [button(mid, "Parolaya izin ver", "Cihaza (yalnız sabitlenmiş kimliğine) cihaz yönetici hesabıyla bağlanılır; sonra kendiliğinden " +
         "anahtara geçer. İmajı yenilenen ya da ilk kez eklenen cihaz için.", () => this.__op("allow_password",
@@ -105,31 +107,32 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
         "verir (şifreli saklanır)", () => this.__job("ssh_root_rotate", "Cihaza özel parola",
           "Seçili cihazlarda cihaz yönetici parolası değişecek; eski ortak parola bu cihazlarda geçmez olur. Devam edilsin mi?")),
       has(d => d.auth === "key")],
-      [button(mid, "SSH kimliğini yenile", "Aynı imajdan çıkan cihazlarda kimlik kopyadır; cihaza özel yenisi üretilir",
-        () => this.__job("ssh_hostkey_renew", "SSH kimliğini yenile", "Seçili cihazların SSH kimliği yeniden üretilsin mi?")),
+      [button(mid, "Cihaz yönetim kimliğini yenile", "Aynı imajdan çıkan cihazlarda cihaz yönetim kimliği kopyadır; cihaza özel yenisi üretilir",
+        () => this.__job("ssh_hostkey_renew", "Cihaz yönetim kimliğini yenile", "Seçili cihazların cihaz yönetim kimliği yeniden üretilsin mi?")),
       has(d => d.auth !== "none")]
     ];
     this.__reveal = button(mid, "Cihaz yönetici parolasını göster", "Tek cihaz seçin (gösterim denetim kaydına yazılır)",
       () => this.__showPassword());
     this.add(mid);
     // «Root parolası» → «Cihaz yönetici parolası» (kullanıcı isteği 2026-12-09: Windows cihazlar da yönetiliyor).
-    this.__devTable = this.__grid(["id", "Cihaz", "IP adresi", "MAC adresi", "Bağlanma", "Kimlik durumu", "SSH kimliği",
+    this.__devTable = this.__grid(["id", "Cihaz", "IP adresi", "MAC adresi", "Bağlanma", "Kimlik durumu", "Cihaz yönetim kimliği",
       "Cihaz yönetici parolası", "Not"], [0, 170, 115, 135, 85, 150, 230, 150, 220], 220);
     this.__devTable.getTableColumnModel().setDataCellRenderer(8, new qx.ui.table.cellrenderer.Html());
     this.add(this.__devTable, { flex: 1 });
 
     const copy = new qx.ui.form.Button("Açık anahtarı kopyala").set({
-      toolTipText: "Kurulum imajındaki /root/.ssh/authorized_keys'e eklenirse yeni cihazlar parolasız yönetilir"
+      toolTipText: "Kurulum imajında cihaz yönetici hesabının yetkili anahtarlar dosyasına (/root/.ssh/authorized_keys) eklenirse " +
+        "yeni cihazlar parolasız yönetilir"
     });
     copy.addListener("execute", () => this.__data && ankamon.util.Clipboard.copy(this.__data.public_key));
     const save = new qx.ui.form.Button("Kurtarma kopyası…").set({
-      toolTipText: "SSH anahtarının parolayla şifreli kopyası alınır ve dosya yedeğine girer"
+      toolTipText: "Ankamon'un giriş anahtarının parolayla şifreli kopyası alınır ve dosya yedeğine girer"
     });
     save.addListener("execute", () => this.__recovery("ssh_key_recovery", "Kurtarma kopyası al",
       "Kurtarma parolası (en az 12 karakter). Ankamon bu parolayı saklamaz; kaybederseniz kopya açılamaz."));
     const restore = new qx.ui.form.Button("Anahtarı geri yükle…").set({ toolTipText: "Yedekten gelen şifreli kopyadan" });
     restore.addListener("execute", async () => {
-      if (await ankamon.ui.Dialog.confirm("Şu anki SSH anahtarının yerine kurtarma kopyasındaki yüklensin mi?", "Geri yükle")) {
+      if (await ankamon.ui.Dialog.confirm("Ankamon'un şu anki giriş anahtarının yerine kurtarma kopyasındaki yüklensin mi?", "Geri yükle")) {
         this.__recovery("ssh_key_restore", "Geri yükle", "Kurtarma parolası");
       }
     });
@@ -331,7 +334,7 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
         const res = await ankamon.io.Api.post("/ssh-trust/devices", { op, ids });
         if (res && res.count === 0) {
           ankamon.ui.Dialog.alert(op === "accept_identity"
-            ? "Seçili cihazlarda onay bekleyen yeni SSH kimliği yok; değişiklik yapılmadı."
+            ? "Seçili cihazlarda onay bekleyen yeni cihaz yönetim kimliği yok; değişiklik yapılmadı."
             : "Seçili cihazlarda değişecek bir şey yok.");
         }
       } catch (e) {

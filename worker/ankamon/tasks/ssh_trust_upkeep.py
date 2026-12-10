@@ -98,7 +98,7 @@ def _verify(conn) -> None:
                       pending_at = CASE WHEN cardinality(%s::text[]) = 0 THEN NULL ELSE COALESCE(pending_at, now()) END
                 WHERE device_id = %s""", (pending, pending, r["device_id"]))
         if pending and not r["pending_host_keys"]:
-            activity.record(conn, f"SSH kimliği değişti, bağlanılmıyor (onay bekliyor): {r['name']} ({r['ip']})", "warn")
+            activity.record(conn, f"Cihaz yönetim kimliği değişti, bağlanılmıyor (onay bekliyor): {r['name']} ({r['ip']})", "warn")
 
 
 def _upgrade(conn) -> None:
@@ -117,7 +117,7 @@ def _upgrade(conn) -> None:
         for r, res in pool.map(lambda r: (r, ssh_key_jobs.install_key(r, user, password)), targets):
             ssh_key_jobs.store_install(conn, r["device_id"], res)
             if res["status"] == "ok":
-                activity.record(conn, f"SSH anahtarına geçti: {r['name']} ({r['ip']})")
+                activity.record(conn, f"Anahtarla girişe geçti: {r['name']} ({r['ip']})")
     ssh_trust.sync(conn)
 
 
@@ -141,7 +141,7 @@ def _renew_first(conn) -> None:
         conn.execute("UPDATE device_ssh_trust SET hostkey_renew_tried_at = now() WHERE device_id = %s", (r["device_id"],))
         res = ssh_key_jobs.renew_hostkey(conn, dict(r), user, password)
         if res["status"] == "ok":
-            activity.record(conn, f"İlk onayda SSH kimliği yenilendi: {r['name']} ({r['ip']})")
+            activity.record(conn, f"İlk onayda cihaz yönetim kimliği yenilendi: {r['name']} ({r['ip']})")
         else:
             log.warning("SSH kimliği yenilenemedi (%s): %s", r["ip"], res["output"][:200])
 

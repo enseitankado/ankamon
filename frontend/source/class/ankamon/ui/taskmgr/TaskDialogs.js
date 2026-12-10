@@ -52,13 +52,13 @@ qx.Class.define("ankamon.ui.taskmgr.TaskDialogs", {
         const intro = "Cihazda çalıştırmak istediğiniz programın ya da komutun adını yazın " +
           "(ör. <i>firefox</i>, <i>nemo /home</i>, <i>xdg-open https://eba.gov.tr</i>). ";
         if (target === ALL) {
-          info.setValue(intro + "Program seçili her cihazın ekranında, oturum açmış kullanıcı olarak açılır (oturum açık değilse root olarak).");
+          info.setValue(intro + "Program seçili her cihazın ekranında, oturum açmış kullanıcı olarak açılır (oturum açık değilse cihaz yönetici hesabıyla).");
           return;
         }
         const link = target ? win.getLink(target) : null;
         const s = link && link.getModel().session;
         info.setValue(intro + (!link ? "Önce görevin çalışacağı cihazı seçin."
-          : "Program cihazın ekranında " + (s && s.user && s.user !== "lightdm" ? `<b>${F.esc(s.user)}</b> kullanıcısı olarak açılır.` : "açılır (oturum açık değil: root olarak).")));
+          : "Program cihazın ekranında " + (s && s.user && s.user !== "lightdm" ? `<b>${F.esc(s.user)}</b> kullanıcısı olarak açılır.` : "açılır (oturum açık değil: cihaz yönetici hesabıyla).")));
       };
       let picker = null;
       const targets = win.getVisibleLinks().filter(l => l.isOpen());
@@ -95,7 +95,7 @@ qx.Class.define("ankamon.ui.taskmgr.TaskDialogs", {
       const field = new qx.ui.form.TextField();
       row.add(field, { flex: 1 });
       dlg.add(row);
-      const admin = new qx.ui.form.CheckBox("Bu görevi yönetici (root) ayrıcalıklarıyla oluştur");
+      const admin = new qx.ui.form.CheckBox("Bu görevi cihaz yönetici ayrıcalıklarıyla oluştur");
       dlg.add(admin);
       // Hazır komutlar (kullanıcı isteği 2026-12-07): Komut çalıştır penceresindeki açılır liste (aynı bileşen ve katalog —
       // ui.devices.ReadyCommandPicker / ReadyCommandCatalog); serbest program kutusu da kalır. Seçilen hazır komut Komut çalıştır'daki

@@ -145,7 +145,7 @@ async def _mount(device_id: int, username: str) -> tuple[bool, str]:
         path = _mount_point(device_id, device["name"], device["ip"])
 
         if not trust:
-            return False, "Cihaz onaylanmamış ya da SSH kimliği henüz kaydedilmemiş (Sistem ▸ Ayarlar ▸ SSH güveni)."
+            return False, "Cihaz onaylanmamış ya da cihaz yönetim kimliği henüz kaydedilmemiş (Sistem ▸ Ayarlar ▸ Cihaz güveni)."
         auth, trust_opts = trust
         if auth != "key" and password == ssh_trust.NO_PASSWORD:
             return False, "Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi)."

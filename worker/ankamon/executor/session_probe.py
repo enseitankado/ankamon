@@ -153,7 +153,7 @@ def _result(res: dict) -> dict:
     if res["status"] == "timeout":
         return {"ok": False, "user": None, "locked": False, "error": "zaman aşımı"}
     if res["rc"] != 0:
-        return {"ok": False, "user": None, "locked": False, "error": f"ssh çıkış kodu {res['rc']}"}
+        return {"ok": False, "user": None, "locked": False, "error": f"bağlantı çıkış kodu {res['rc']}"}
     out = res["stdout"]
     name, locked = parse(out)
     return {"ok": True, "user": name, "locked": locked, "display": display_state(out),

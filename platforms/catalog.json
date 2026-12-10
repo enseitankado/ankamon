@@ -32,7 +32,7 @@
   },
   "family_order": ["linux", "windows", "macos", "other"],
   "default_family": "linux",
-  "default_family_note": "İşletim sistemi bilinmeyen cihaz (ne elle seçilmiş, ne SSH bilgisi, ne ağ taraması tahmini var) Linux sayılır: Akıllı Tahtalar bugüne dek yalnız Pardus ETAP'tı. Düzenle ▸ İşletim sistemi ile değiştirilebilir.",
+  "default_family_note": "İşletim sistemi bilinmeyen cihaz (ne elle seçilmiş, ne cihazdan okunan bilgi, ne ağ taraması tahmini var) Linux sayılır: Ankamon'un yönettiği cihazlar başlangıçta yalnız Pardus ETAP'tı. Düzenle ▸ İşletim sistemi ile değiştirilebilir.",
   "unknown_function_families": ["linux"],
   "functions": [
     { "id": "screen_view", "title": "Ekranı izleme / yönetme", "menu": ["Ekranı göster", "Bilgisayarı yönet"],

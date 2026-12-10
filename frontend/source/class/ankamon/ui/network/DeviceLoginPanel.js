@@ -46,7 +46,7 @@ qx.Class.define("ankamon.ui.network.DeviceLoginPanel", {
       "anahtarını kurar; bundan sonra parola kullanılmaz ve buradaki bilgi silinir.")
       .set({ rich: true, wrap: true, textColor: "app-muted" }));
     const form = this.__form = new ankamon.ui.Form();
-    form.text("user", "Kullanıcı adı", "", "ör. root, Administrator");
+    form.text("user", "Kullanıcı adı", "", "cihazdaki yönetici hesabının adı");
     form.password("password", "Parola", "o hesabın parolası");
     // Tarayıcı kendiliğinden doldurmasın ve kaydetmeyi önermesin. Metin kutusuna "new-password" verilmez: tarayıcı onu parola
     // alanı sayıp kaydetmeyi önerir (bkz. ui.PasswordSavePolicy — parola kutusunu o yönetir).
@@ -108,7 +108,7 @@ qx.Class.define("ankamon.ui.network.DeviceLoginPanel", {
       if (s.auth === "none") {
         text = "Durum: cihaz onaysız, Ankamon bağlanmıyor.";
       } else if (s.identity_changed) {
-        text = "Durum: cihazın kimliği değişmiş, bağlanılmıyor. Önce Sistem ▸ Ayarlar ▸ SSH güveni sekmesinden yeni kimliği kabul edin.";
+        text = "Durum: cihaz yönetim kimliği değişmiş, bağlanılmıyor. Önce Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesinden yeni cihaz yönetim kimliğini kabul edin.";
       } else if (s.connected) {
         text = "Durum: <b>bağlandı</b> (" + (s.auth === "key" ? "anahtarla" : s.password_set ? "bu cihaza özel bilgiyle" : "genel parolayla") + ").";
       } else if (!s.ssh_ok) {
@@ -149,7 +149,7 @@ qx.Class.define("ankamon.ui.network.DeviceLoginPanel", {
 
     async __remove() {
       const ok = await ankamon.ui.Dialog.confirm("Bu cihaza özel kullanıcı adı ve parola silinsin mi? Cihaz onaysıza döner; genel parolayla " +
-        "bağlanılması için Sistem ▸ Ayarlar ▸ SSH güveni sekmesinden yeniden izin verilir.", "Sil");
+        "bağlanılması için Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesinden yeniden izin verilir.", "Sil");
       if (!ok) {
         return;
       }

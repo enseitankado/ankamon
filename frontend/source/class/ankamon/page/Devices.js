@@ -52,7 +52,7 @@ qx.Class.define("ankamon.page.Devices", {
   extend: ankamon.page.Base,
 
   construct(user) {
-    super(user, "Akıllı Tahtalar");
+    super(user, "Cihazlar"); // başlık gösterilmez (page.Base); sayfa her varlık grubunun cihaz listesidir
     // Üstteki düğme satırı (Yenile, Tümünü işaretle, İşaretleri kaldır, Ekle, Düzenle, Sil, Komut çalıştır,
     // Yansıt, Kapat, Uyandır) kaldırıldı (kullanıcı isteği): hepsi satır/kutucuk sağ menüsünde (bkz.
     // __rowMenu — işaretleme ve "Cihaz ekle…" de orada); sayfa REFRESH_MS'de bir kendiliğinden yenilenir.
@@ -318,7 +318,7 @@ qx.Class.define("ankamon.page.Devices", {
       "Hayır — yönetemiyor. Parantezde nedeni yazar:\n" +
       "• kayıt yok: Ankamon'a istemci olarak eklenmemiş\n" +
       "• onaysız: yönetici henüz onaylamamış\n" +
-      "• kimlik değişti: kayıtlı olandan farklı bir cihaz kimliği gösteriyor\n" +
+      "• yönetim kimliği değişti: kayıtlı olandan farklı bir cihaz yönetim kimliği gösteriyor\n" +
       "• anahtar / parola / cihaza özel parola: cihaz bu yolla girişi kabul etmiyor\n" +
       "• servis kapalı: yönetim servisine bugüne dek bağlanılamadı\n\n" +
       "Onay bekliyor — katılım komutu çalıştırılmış, yöneticinin onayı bekleniyor.",
@@ -336,13 +336,13 @@ qx.Class.define("ankamon.page.Devices", {
       const no = {
         "kayıt yok": "Bu varlık Ankamon'a istemci olarak eklenmemiş; uzaktan yönetilemez. Eklemek için araç çubuğundaki «Ekle» ile " +
           "katılım komutu alınır. " + own,
-        "onaysız": "Yönetici bu cihazı henüz onaylamadı; Ankamon bağlanmıyor. Sistem ▸ Ayarlar ▸ SSH güveni sekmesinden onaylanır. " + own,
-        "kimlik değişti": "Cihaz kayıtlı olandan farklı bir kimlik gösteriyor; güvenlik için bağlanılmıyor. İmajı yenilendiyse yeni " +
-          "kimlik Sistem ▸ Ayarlar ▸ SSH güveni sekmesinden «Kimliği onayla» ile kabul edilir.",
+        "onaysız": "Yönetici bu cihazı henüz onaylamadı; Ankamon bağlanmıyor. Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesinden onaylanır. " + own,
+        "yönetim kimliği değişti": "Cihaz kayıtlı olandan farklı bir cihaz yönetim kimliği gösteriyor; güvenlik için bağlanılmıyor. İmajı yenilendiyse yeni " +
+          "cihaz yönetim kimliği Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesinden «Kimliği onayla» ile kabul edilir.",
         // Kullanıcı isteği 2026-12-07: ortak parolayla yönetilebilecek cihazın SSH güveninde onay beklediği ve onayın yolu açıkça yazılır.
         "anahtar": "Cihaz açık ama Ankamon'un anahtarını kabul etmiyor (imajı yenilenince Ankamon'un anahtarı silinmiş olabilir). " +
-          "Cihaz ortak parolayla yönetilebilir, ancak SSH güveninde bu cihaza parolayla bağlanma onayı yok.\n\n" +
-          "Onay vermek için: Sistem ▸ Ayarlar ▸ SSH güveni sekmesinde cihazı seçip «Parolaya izin ver»e basın. Ankamon ortak " +
+          "Cihaz ortak parolayla yönetilebilir, ancak Cihaz güveni'nde bu cihaza parolayla bağlanma onayı yok.\n\n" +
+          "Onay vermek için: Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesinde cihazı seçip «Parolaya izin ver»e basın. Ankamon ortak " +
           "parolayla bağlanır, anahtarını yeniden kurar ve cihaz «Evet (anahtar)» olur. " + own,
         "parola": device && device.admin_password_missing
           ? `${device.os_family === "windows" ? "Windows" : "Linux"} cihazlar için cihaz yönetici parolası tanımlı değil; Ankamon bu ` +
@@ -381,7 +381,7 @@ qx.Class.define("ankamon.page.Devices", {
         return "Hayır (onaysız)";
       }
       if (device.ssh_identity_changed) {
-        return "Hayır (kimlik değişti)";
+        return "Hayır (yönetim kimliği değişti)";
       }
       if (device.manageable ?? device.online) {
         return `Evet (${method})`;

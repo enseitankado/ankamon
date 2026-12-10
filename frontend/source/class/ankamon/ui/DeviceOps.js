@@ -1717,12 +1717,12 @@ qx.Class.define("ankamon.ui.DeviceOps", {
 
       // 2) Yönetici hesapları: yalnız yetkisi olanlar; her biri ayrı onay kutusu ve ayrı çift kutulu parola.
       const admins = ADMIN.filter(name => can("devices.passwords." + name)).map(name => {
-        const group = new qx.ui.groupbox.GroupBox(name === "root" ? "⚠ root (sistem yöneticisi)" : "⚠ etapadmin (cihazın yönetici hesabı)")
+        const group = new qx.ui.groupbox.GroupBox(name === "root" ? "⚠ Cihaz yönetici hesabı" : "⚠ etapadmin (ETAP yönetici hesabı)")
           .set({ layout: new qx.ui.layout.VBox(6) });
-        const box = new qx.ui.form.CheckBox(`<b>${name}</b> parolasını da ayarla (ayrı parola)`).set({ rich: true });
+        const box = new qx.ui.form.CheckBox(`<b>${name === "root" ? "Cihaz yönetici hesabının" : name}</b> parolasını da ayarla (ayrı parola)`).set({ rich: true });
         group.add(box);
         if (name === "root") {
-          group.add(new qx.ui.basic.Label('<span style="color:#c42b1c">Ankamon cihazlara root ile bağlanır: yeni parola bu cihazlar ' +
+          group.add(new qx.ui.basic.Label('<span style="color:#c42b1c">Ankamon cihazlara bu hesapla bağlanır: yeni parola bu cihazlar ' +
             "için kaydedilir, bağlantı onunla sürer. Genel parola (Ayarlar ▸ Cihaz erişimi) değişmez.</span>")
             .set({ rich: true, wrap: true }));
         }
@@ -1824,7 +1824,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         if (names.length) {
           lines.push(`${names.length} kullanıcı (aynı parola): ` + names.map(esc).join(", "));
         }
-        picked.forEach(a => lines.push(`<b style="color:#c42b1c">${a.name}</b> — ayrı parola` +
+        picked.forEach(a => lines.push(`<b style="color:#c42b1c">${a.name === "root" ? "cihaz yönetici hesabı" : a.name}</b> — ayrı parola` +
           (a.name === "root" ? ' <span style="color:#c42b1c">(Ankamon bu cihazlara yeni parolayla bağlanır)</span>' : "")));
         const ok = await ankamon.ui.Dialog.confirm(
           `<b>${where}</b> üzerinde şu hesapların parolası değiştirilsin mi?<br><br>${lines.map(l => "• " + l).join("<br>")}` +

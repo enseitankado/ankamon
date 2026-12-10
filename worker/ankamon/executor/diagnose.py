@@ -242,7 +242,7 @@ def _ssh(device: dict, user: str, password: str, timeout: int = 60, steps=None) 
         return {"status": "unreachable", "rc": 5, "output": "Uzaktan yönetim bağlantısında parola reddedildi."}
     if rc != 0:
         err = stderr.decode("utf-8", "replace").strip()
-        return {"status": "unreachable", "rc": rc, "output": err or f"ssh çıkış kodu {rc}"}
+        return {"status": "unreachable", "rc": rc, "output": err or f"bağlantı çıkış kodu {rc}"}
     # Sunucunun saati SSH döner dönmez (cihazın DG_EPOCH'u betiğin son satırı): fark = saat sapması.
     return {"status": "ok", "rc": 0,
             "output": stdout.decode("utf-8", "replace") + f"\nDG_SERVER_EPOCH={int(time.time())}\n"}
@@ -453,7 +453,7 @@ def evaluate(device_id: int, facts: dict, extra: dict, fl: dict, hist: dict | No
     if extra.get("io_errors"):
         add(g, "Çekirdek disk hataları (son 7 gün)", "bad",
             f"{extra['io_errors']} disk G/Ç hatası kaydı. Son: {extra['io_sample'] or '—'}",
-            "Disk bir süre yanıt vermemiş (cihaz donmuş ya da SSH'a cevap vermemiş olabilir). SMART temiz olsa bile "
+            "Disk bir süre yanıt vermemiş (cihaz donmuş ya da uzaktan yönetim bağlantısına cevap vermemiş olabilir). SMART temiz olsa bile "
             "SATA kablosu/bağlantısı, güç beslemesi ya da disk denetleyicisi sorunlu olabilir: kabloyu yeniden "
             "takın ya da değiştirin; tekrarlarsa diski değiştirin.")
     if extra.get("usb_io_errors"):

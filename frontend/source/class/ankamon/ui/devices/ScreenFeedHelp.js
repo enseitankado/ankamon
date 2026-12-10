@@ -64,7 +64,7 @@ qx.Class.define("ankamon.ui.devices.ScreenFeedHelp", {
       </style><div class="sfh">
       <h3>Ekran önizlemesi paylaşılır</h3>
       <p>Önizleme kutucukları, ekranı izleme ve sohbet sırasındaki görüntü <b>salt izlemedir</b> ve <b>paylaşılır</b>: bir cihaza
-      kaç kullanıcı bakarsa baksın, cihaza <b>tek</b> bağlantı açılır (cihazda tek ekran paylaşım süreci, tek SSH tüneli).
+      kaç kullanıcı bakarsa baksın, cihaza <b>tek</b> bağlantı açılır (cihazda tek ekran paylaşım süreci, tek uzaktan yönetim bağlantısı).
       Ankamon gelen görüntüyü kendi içinde çoğaltıp her izleyiciye ayrı sunar. Böylece cihazın işlemcisi ve ağ trafiği
       izleyici sayısından etkilenmez.</p>
       <p><b>Bilgisayarı yönet</b> (fare/klavye ile müdahale) paylaşılmaz: o kullanıcıya özel, cihazda girdi kabul eden ayrı bir

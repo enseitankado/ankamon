@@ -40,12 +40,12 @@ case "$tm_tool" in
         tm_key="" tm_pin=1
         if [ -z "$tm_auth" ]; then
             if [ "${ANKAMON_SSH_PROBE:-0}" != 1 ]; then
-                echo "Ankamon: cihaz onaylanmamış (Sistem ▸ Ayarlar ▸ SSH güveni); bağlanılmadı." >&2
+                echo "Ankamon: cihaz onaylanmamış (Sistem ▸ Ayarlar ▸ Cihaz güveni); bağlanılmadı." >&2
                 exit 255
             fi
             tm_key=1 tm_pin=""
         elif [ ! -s "$G/$tm_ip.hosts" ]; then
-            echo "Ankamon: cihazın SSH kimliği henüz kaydedilmemiş; birkaç saniye sonra yeniden deneyin." >&2
+            echo "Ankamon: cihaz yönetim kimliği henüz kaydedilmemiş; birkaç saniye sonra yeniden deneyin." >&2
             exit 255
         fi
         [ "$tm_auth" = password ] || { [ "${ANKAMON_SSHPASS_DIRECT:-0}" = 1 ] && [ -n "$tm_auth" ]; } || tm_key=1

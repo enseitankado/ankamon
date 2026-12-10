@@ -105,7 +105,7 @@ def run(conn, device: dict, kinds: list[str], user: str, password: str, timeout:
     t1 = time.time()
     if rc == 255 or (rc == 5 and not stdout):
         err = stderr.decode("utf-8", "replace").strip()
-        msg = "SSH parolası reddedildi." if rc == 5 else (err or "Cihaza bağlanılamadı.")
+        msg = "Cihaz yönetici parolası reddedildi." if rc == 5 else (err or "Cihaza bağlanılamadı.")
         return {"status": "unreachable", "rc": rc, "output": msg}
     step("Sonuçlar değerlendiriliyor", index=len(kinds) + 1)
     sections = _parse(stdout.decode("utf-8", "replace"))

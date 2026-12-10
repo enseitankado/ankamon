@@ -27,7 +27,7 @@
 
 /**
  * Ayarlar: herkese açık "Görünüm" (tema) sekmesi + yalnız yöneticiye görünen "Cihaz erişimi"
- * (SSH + Samba + ekran istemcisinin otomatik kurulumu), "SSH güveni" (ui.devices.SshTrustPanel — onay bekleyen cihazlar,
+ * (SSH + Samba + ekran istemcisinin otomatik kurulumu), "Cihaz güveni" (eski "SSH güveni"; ui.devices.SshTrustPanel — onay bekleyen cihazlar,
  * bağlanma yöntemi, SSH kimliği; kullanıcı isteği 2026-12-07) ve "Ağ" (sunucunun bilgisayar adı + kartları). "Ders saatleri"
  * sekmesi ETAP eklentisine taşındı (kullanıcı isteği 2026-12-10; Sistem ▸ Eklentiler ▸ ETAP). Kuruluş sekmesinde tesisin mesai saatleri de
  * (ui.FacilityWorkHoursEditor → organization.work_hours; Açık kalan cihaz anomalisi)
@@ -146,8 +146,8 @@ qx.Class.define("ankamon.page.Settings", {
       windowsAdmin.text("user", "Kullanıcı adı", windowsAccess.user || "Administrator");
       windowsAdmin.password("password", "Parola", saved(windowsAccess.password_set));
       this.__section(access, "Windows cihaz yönetici hesabı",
-        "Ankamon parolayla bağlandığı Windows cihazlarda bu hesabı kullanır. Varsayılan kullanıcı adı Administrator'dır; " +
-        "Windows'ta bu hesap çoğu zaman kapalı gelir — cihazlarınızda açık değilse yönetici yetkili başka bir hesabın adını " +
+        "Ankamon parolayla bağlandığı Windows cihazlarda bu hesabı kullanır. Kutudaki varsayılan ad, Windows'un yerleşik yönetici " +
+        "hesabının adıdır; Windows'ta bu hesap çoğu zaman kapalı gelir — cihazlarınızda açık değilse yönetici yetkili başka bir hesabın adını " +
         "yazın. Giriş ekranındaki İstemci ekle komutuyla katılan Windows bilgisayarlar Ankamon'un anahtarıyla yönetilir, bu " +
         "hesabı kullanmaz. Parola tanımlanmadan ağda bulunan Windows cihazlar onaya sunulmaz.", windowsAdmin);
       // Onay ve kimlikler ayrı sekmede (kullanıcı isteği 2026-12-07; eskiden buradaki düğme pencere açıyordu).
@@ -196,7 +196,7 @@ qx.Class.define("ankamon.page.Settings", {
         "<b>hepsi</b> üzerinden çalışır; ağlar arasında rol ayrımı (cihaz ağı / idari ağ) yoktur: panel ve web terminal, " +
         `log alımı (port ${settings.syslog_port}), sensör okuma, uzaktan yönetim bağlantısı ve Samba ile cihaz yönetimi, ağ taraması ve görülen akış ` +
         "gözlemi, servis/paylaşım/etkinlik taramaları, loglardan cihaz kaydı, Wake-on-LAN (cihazın bulunduğu ağa), ekran " +
-        "yansıtma ve yerel ad duyurusu (Avahi). Bir cihazın cihaz olup olmadığına hangi ağda görüldüğü değil MAC adresi karar " +
+        "yansıtma ve yerel ad duyurusu (Avahi). Bir cihazın akıllı tahta olup olmadığına hangi ağda görüldüğü değil MAC adresi karar " +
         "verir (eklentilerin tanıdığı akıllı tahta MAC önekleri; uymayan cihazın Cihaz ayrıntıları'nda varlık türü \"Akıllı tahta\" seçilir). Yeni bir " +
         "kart takılınca ya da adresi değişince bir sonraki ağ taramasında kendiliğinden kullanılmaya başlar; ağ başına taramayı " +
         "durdurmak için Ağ ▸ Varlıklar ▸ <i>Ağlar</i> düğmesi. Kartlar arasında IP yönlendirmesi yapılmaz (ağlar birbirine " +
@@ -213,6 +213,8 @@ qx.Class.define("ankamon.page.Settings", {
         prefs["tab.settings"] = "Ağ";
       } else if (prefs["tab.settings"] === "Ders saatleri") {
         prefs["tab.settings"] = "Görünüm"; // sekme ETAP eklentisine taşındı (2026-12-10)
+      } else if (prefs["tab.settings"] === "SSH güveni") {
+        prefs["tab.settings"] = ankamon.ui.devices.SshTrustPanel.TAB; // «SSH güveni» → «Cihaz güveni» (2026-12-10)
       }
       this._rememberTab(tabs, "settings"); // sekmeler her yüklemede yeniden kurulur; son seçili geri gelir
 
@@ -364,7 +366,7 @@ qx.Class.define("ankamon.page.Settings", {
         update();
       });
       // Kurulu değilse (changeable=false): host yardımcısı ankamon-hostctl yok — `sudo ./install.sh --update` kurar.
-      const hint = "Ankamon'un çalıştığı bu bilgisayarın ağdaki adı. Tahtalar ve diğer bilgisayarlar panele bu adla ulaşır. " +
+      const hint = "Ankamon'un çalıştığı bu bilgisayarın ağdaki adı. Yönetilen cihazlar ve diğer bilgisayarlar panele bu adla ulaşır. " +
         "Adı değiştirmeden önce nelerin etkileneceği gösterilir; değişiklik birkaç saniye sürebilir." +
         (info.changeable ? "" : "<br><br><b style='color:#e37400'>Ad şu an buradan değiştirilemiyor.</b> Bu özellik, Ankamon " +
           "sunucuda güncellendiğinde açılır.");
@@ -549,8 +551,9 @@ qx.Class.define("ankamon.page.Settings", {
       // <ad>.local:<syslog_port> (rsyslog kuyruğu, log gecikmesi anomalisi); /k/<kod> katılım komutları (EnrollApi::base);
       // mDNS önbelleği + Avahi yeniden başlatma; tls.sh SAN yenileme + nginx reload (ankamon-ca.crt kurulu tarayıcıda uyarı yok).
       const items = [
-        `<b>Tahtaların logları:</b> tahtalar loglarını eski ada (${o}) gönderiyorsa loglar gelmez, tahtada bekler. ` +
-          `TiHA'daki "Merkezi log sunucusu" adımını yeni adla (${n}) yeniden uygulayın; bekleyen loglar sonra gelir.`,
+        `<b>Cihazların logları:</b> cihazlar loglarını eski ada (${o}) gönderiyorsa loglar gelmez, cihazda bekler. ` +
+          `Log sunucusunu yeni adla (${n}) yeniden ayarlayın (TiHA'daki "Merkezi log sunucusu" adımı ya da «Log sunucusunu ` +
+          "ayarla» hazır komutu); bekleyen loglar sonra gelir.",
         "<b>Kurulum komutları:</b> daha önce alınmış ama çalıştırılmamış komutlar çalışmaz. Panele yeni adresle girip yeni " +
           "komut alın.",
         // server_name_hosts: ad anahtarın parçası; worker bütün kayıtlı cihazları yeni adla yeniden yazar (2026-12-04).
@@ -562,8 +565,8 @@ qx.Class.define("ankamon.page.Settings", {
         "<b>Güvenlik uyarısı:</b> Ankamon sertifikası yüklü olmayan tarayıcılar yeni adreste bir kez güvenlik uyarısı " +
           "gösterebilir.",
         "<b>Diğer cihazlar:</b> panele adıyla bağlanan başka cihazlar varsa (yazıcı, kamera vb.) ayarlarını yeni adla güncelleyin.",
-        "<span style='opacity:.8'>Etkilenmeyenler: ekran izleme ve müdahale, ekran yansıtma, sohbet, görev yöneticisi, tahta sesi, " +
-          "sensörler, tahta yönetimi ve ağ taraması aynen çalışır.</span>"
+        "<span style='opacity:.8'>Etkilenmeyenler: ekran izleme ve müdahale, ekran yansıtma, sohbet, görev yöneticisi, cihaz sesi, " +
+          "sensörler, cihaz yönetimi ve ağ taraması aynen çalışır.</span>"
       ];
       return new Promise(resolve => {
         const D = ankamon.ui.Dialog;

@@ -50,7 +50,7 @@ final class SchedulesApi
     public const TYPES = [
         'action' => 'Hazır komut',
         'command' => 'Serbest komut',
-        'diagnose' => 'SSH denetimi (tam)',
+        'diagnose' => 'Uzak bağlantı denetimi (tam)',
         'anomaly_scan' => 'Anomali taraması',
         'wol' => 'Uyandır (Wake-on-LAN)',
         'wake' => 'Ekranı uyandır',
@@ -58,7 +58,7 @@ final class SchedulesApi
         'logout' => 'Oturumu kapat',
         'screen_lock' => 'Ekranı kilitle',
         'screen_unlock' => 'Ekran kilidini aç',
-        'openssh_win_update' => 'Windows OpenSSH paketini güncelle',
+        'openssh_win_update' => 'Windows yönetim servisi paketini güncelle',
         'linux_pkg_cache_update' => 'Linux paket önbelleğini güncelle',
     ];
 

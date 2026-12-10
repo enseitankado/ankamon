@@ -51,7 +51,7 @@ n=$# i=0 line=""
 for a; do i=$((i + 1)); [ "$i" -lt "$n" ] && line="$line $a"; last=$a; done
 printf '%s|SSHPASS=%s\\n' "${line# }" "${SSHPASS:-}" >> "$d/calls.log"
 case " $line " in
-    *" 192.0.2.2 "*) echo "Ankamon: cihaz onaylanmamış (Sistem ▸ Ayarlar ▸ SSH güveni); bağlanılmadı." >&2; exit 255 ;;
+    *" 192.0.2.2 "*) echo "Ankamon: cihaz onaylanmamış (Sistem ▸ Ayarlar ▸ Cihaz güveni); bağlanılmadı." >&2; exit 255 ;;
 esac
 if [ "${ANKAMON_ANSIBLE_NO_STDIN:-}" = 1 ]; then exec sh -c "$last" < /dev/null; fi
 exec sh -c "$last"

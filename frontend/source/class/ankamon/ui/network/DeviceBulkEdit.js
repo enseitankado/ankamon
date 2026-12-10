@@ -139,7 +139,8 @@ qx.Class.define("ankamon.ui.network.DeviceBulkEdit", {
         this.__fixed(assetForm, "mac", "MAC", assets, d => d.mac);
         const typeBox = new qx.ui.form.ComboBox();
         Ops.TYPES.forEach(t => typeBox.add(new qx.ui.form.ListItem(t)));
-        typeBox.setToolTipText("Seçilen bütün varlıkların türü. 'Akıllı tahta' türlü varlıklar Akıllı Tahtalar listesinde görünür.");
+        typeBox.setToolTipText("Seçilen bütün varlıkların türü. Türe göre otomatik üyeliği açık varlık grupları (ör. akıllı tahtalar " +
+          "grubu) bu türdeki varlıkları kendiliğinden alır.");
         this.__editable(assetForm, "device_type", "Varlık türü", assets, d => d.device_type_manual, typeBox);
         // Fiziksel konum (Tesis Envanteri kodu) topluca: ör. aynı salondaki cihazlar. Cihaza bağlı varlıkta cihaz kaydına da eşlenir (göç 054).
         const PL = ankamon.ui.network.PhysicalLocation;

@@ -558,7 +558,7 @@ restart_sshd() {
 main() {
   # Yönetici yetkisini komut satırı sağlar (root değilse sudo, o da yoksa doas); buraya root olmadan gelinmez.
   if [ "$(id -u)" != 0 ]; then
-    say "Bu işlem için yönetici (root) yetkisi gerekiyor. Önce «su -» yazıp root olun, sonra komutu yeniden yapıştırın."
+    say "Bu işlem için cihaz yönetici yetkisi gerekiyor. Önce «su -» yazıp cihaz yönetici hesabına geçin, sonra komutu yeniden yapıştırın."
     exit 1
   fi
   case "$GIZLI" in

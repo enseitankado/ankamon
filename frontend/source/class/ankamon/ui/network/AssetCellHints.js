@@ -51,7 +51,7 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
         "listesinde (IEEE OUI) arar — cihazın kendi markası olmayabilir (o, Marka / model sütununda). '(rastgele MAC)': telefon gibi " +
         "cihazlar gizlilik için uydurma adres kullanır, üretici bilinemez.",
       brand_model: "Cihazın kendi markası ve modeli — Cihaz ayrıntıları penceresindeki Marka / model. Elle yazıldıysa o; yoksa " +
-        "Ankamon'un bulduğu değer (tahta modeli, cihazın tarama sırasında kendini tanıtması); o da yoksa cihazın donanım bilgisinden " +
+        "Ankamon'un bulduğu değer (ör. akıllı tahtanın modeli ya da cihazın tarama sırasında kendini tanıtması); o da yoksa cihazın donanım bilgisinden " +
         "okunan üretici ve ürün adı.",
       type: "Cihazın ne olduğu (akıllı tahta, yazıcı, kamera, telefon…). Elle seçtiyseniz o; yoksa Ankamon üreticiye, " +
         "açık portlara ve cihazın kendini tanıtma biçimine bakarak tahmin eder.",
@@ -61,7 +61,7 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
         "ya da cihazın gönderdiği loglardan okunur.",
       os: "Cihazda çalışan işletim sisteminin tahmini (Linux, Windows…). Ankamon cihazın ağ yanıtlarının " +
         "özelliklerine ve açık servislerine bakarak tahmin eder; kesin bilgi değildir.",
-      ports: "Cihazda dışarıya açık kapı (port) sayısı — her port bir servis demektir (ör. 22 = SSH, 80 = web). " +
+      ports: "Cihazda dışarıya açık kapı (port) sayısı — her port bir servis demektir (ör. 22 = uzaktan yönetim, 80 = web). " +
         "'Servisleri tara' ile cihaz tek tek yoklanarak bulunur; boşsa henüz taranmadı.",
       iface: "Ankamon sunucusunun bu cihazı hangi ağ kartıyla (ör. eth0, eth1) gördüğü. Sunucu birden çok ağa bağlıysa " +
         "cihazın hangi ağda olduğunu gösterir.",
@@ -71,8 +71,8 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
         "Ankamon'a yollar (syslog); hiç göndermeyen cihazda boş kalır.",
       discovery: "Cihazın listeye hangi yollarla girdiği: Ağ taraması (sunucu ağda buldu), Log gönderimi (cihaz kendisi " +
         "log yolladı), Elle eklendi (siz eklediniz), Ankamon sunucusu (sunucunun kendisi). İlk yazılan, ilk giriş yoludur.",
-      // Ses (kullanıcı isteği 2026-11-26): Akıllı Tahtalar'daki Ses sütunuyla aynı; yalnız yönetilebilir cihaz satırlarında dolu.
-      sound: "Yönetilebilir cihazın (cihaz kaydı olan) sesi — Akıllı Tahtalar'daki Ses sütunuyla aynıdır. Ankamon sesi " +
+      // Ses (kullanıcı isteği 2026-11-26): cihaz listesindeki Ses sütunuyla aynı; yalnız yönetilebilir cihaz satırlarında dolu.
+      sound: "Yönetilebilir cihazın (cihaz kaydı olan) sesi — cihaz listesindeki Ses sütunuyla aynıdır. Ankamon sesi " +
         "sürekli yoklamaz: her ses işleminden sonra ve sağ menü Yönet ▸ Ses kontrolü ▸ Ses durumunu oku ile oturum açık " +
         "kullanıcının (oturum yoksa giriş ekranının) ses ayarına bakar; son okunan değer yazar, ne zaman okunduğu hücrenin " +
         "ipucunda. '%65': ses açık, düzey %65; 'Sessiz': ses kapatılmış; '≤50': Yönet ▸ Ses kontrolü ▸ Sesi sınırla ile konan " +
@@ -89,7 +89,7 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
         "Yok: veri gelmedi (program kurulu değil, cihaz kapalı ya da yönetilen bir cihaz değil).",
       location: "Cihazın tesiste durduğu yer. Tesis Envanteri kodu il.ilçe.tesis.bina.kat.salon ile yazılır (ör. 55.11.165.1.2.15 " +
         "= 55 il, 11 ilçe, 165 tesis, 1. bina, 2. kat, 15. salon); kod bilinmiyorsa düz yazı da olur. Ankamon bunu kendisi " +
-        "bulamaz: Cihaz ayrıntıları penceresinde elle girilir. Akıllı tahtada Varlıklar ve Akıllı Tahtalar aynı değeri gösterir."
+        "bulamaz: Cihaz ayrıntıları penceresinde elle girilir. Cihaz kaydı olan varlıkta Varlıklar ve cihaz listesi aynı değeri gösterir."
     },
 
     /** Ağ ▸ Akıllı Tahtalar (page.Devices) — Varlıklar'ın akıllı tahta alt kümesi. */
@@ -106,7 +106,7 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
       mac_vendor: "Ağ kartını üreten firma (Varlıklar'daki Marka (MAC)). MAC adresinin ilk yarısı üreticiye ayrılmıştır; Ankamon " +
         "bu kısmı üretici listesinde (IEEE OUI) arar — cihazın kendi markası olmayabilir (o, Marka / model sütununda).",
       brand_model: "Cihazın kendi markası ve modeli — Cihaz ayrıntıları penceresindeki Marka / model. Elle yazıldıysa o; yoksa " +
-        "Ankamon'un bulduğu değer (tahta modeli, cihazın tarama sırasında kendini tanıtması); o da yoksa cihazın donanım bilgisinden " +
+        "Ankamon'un bulduğu değer (ör. akıllı tahtanın modeli ya da cihazın tarama sırasında kendini tanıtması); o da yoksa cihazın donanım bilgisinden " +
         "okunan üretici ve ürün adı.",
       session: "Cihazda şu an kim oturum açmış. Ankamon 30 saniyede bir uzaktan yönetim bağlantısıyla cihaza sorar. '(kilitli)': ekran kilitli; " +
         "'Oturum kapalı': giriş ekranında bekliyor.",
@@ -143,7 +143,7 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
       log: "Cihazın Ankamon'a en son log (olay kaydı) gönderdiği an. Cihaz sistem loglarını ağ üzerinden Ankamon'a yollar.",
       location: "Cihazın tesiste durduğu yer. Tesis Envanteri kodu il.ilçe.tesis.bina.kat.salon ile yazılır (ör. 55.11.165.1.2.15 " +
         "= 55 il, 11 ilçe, 165 tesis, 1. bina, 2. kat, 15. salon); kod bilinmiyorsa düz yazı da olur. Ankamon bunu kendisi " +
-        "bulamaz: Cihaz ayrıntıları penceresinde elle girilir. Akıllı tahtada Varlıklar ve Akıllı Tahtalar aynı değeri gösterir."
+        "bulamaz: Cihaz ayrıntıları penceresinde elle girilir. Cihaz kaydı olan varlıkta Varlıklar ve cihaz listesi aynı değeri gösterir."
     },
 
     /**

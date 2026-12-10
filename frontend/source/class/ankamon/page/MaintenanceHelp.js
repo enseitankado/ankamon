@@ -119,7 +119,7 @@ açıkken 30 saniyede bir kendiliğinden tazelenir; ayrıca <i>Yenile</i> düğm
     <td>Sürekli; kurala göre dakikada bir ya da birkaç dakikada bir (her kuralın sıklığı Denetim türleri'nde).</td>
     <td>Başlangıcı ve bitişi olan kayıt: ne zaman başladı, sürüyor mu, ne zaman bitti.</td></tr>
   <tr><td>${path("ssh")}</td>
-    <td><b>SSH denetimi.</b> Ankamon cihaza root olarak SSH ile girer, yalnız okuma yapan komutlarla ölçer
+    <td><b>Uzak bağlantı denetimi.</b> Ankamon cihaza cihaz yönetici hesabıyla, uzaktan yönetim bağlantısı üzerinden girer; yalnız okuma yapan komutlarla ölçer
     (cihazda hiçbir şey değiştirilmez).</td>
     <td>Her cihaz en az ${esc(days)} günde bir kendiliğinden; istenince <b>Denetle</b> sekmesinden.</td>
     <td>Denetim anının fotoğrafı: o an diskin, servislerin, güncellemelerin durumu.</td></tr>
@@ -175,7 +175,7 @@ değiştirebilir); uzak bağlantı bulgularının düzeyi ölçülen değere gö
   <li><b>Tam denetim (disk sağlığı, sıcaklık, boş alan, güncellemeler, servisler…)</b> — haftalık otomatik uzak
       bağlantı denetiminin aynısı; yalnız açık cihazlarda yapılır.</li>
   <li>Altında anlık yoklanabilen sürekli izleme denetimleri sıralanır. Satır sonundaki <b>▸</b> açıklamayı açar.
-      Anlık yoklama kuralın küçük betiğini SSH ile cihazda o an çalıştırır; sonucu kayıt olarak saklanmaz.</li>
+      Anlık yoklama kuralın küçük betiğini uzaktan yönetim bağlantısıyla cihazda o an çalıştırır; sonucu kayıt olarak saklanmaz.</li>
   <li>Düğme seçime göre "<b>7 cihazda 3 denetim yap</b>" gibi yazar; basınca tarama başlar, düğme <i>Taranıyor…</i> olur.</li>
   <li><b>İlerleme:</b> düğmenin yanındaki ince çubuk yalnız biten cihaz sayısıyla değil, her cihazın içindeki ara
       adımlarla da (bağlanma, donanım bilgisi, disk sağlığı, çekirdek günlüğü, güncellemeler, sensörler,
@@ -281,7 +281,7 @@ ${now}
 
 <h3>Uzak bağlantı denetimi nasıl çalışır?</h3>
 <ul>
-  <li>Ankamon her cihaza root olarak <b>tek bir SSH bağlantısı</b> açar (cihaz başına birkaç saniye) ve yalnız okuma
+  <li>Ankamon her cihaza cihaz yönetici hesabıyla <b>tek bir uzaktan yönetim bağlantısı</b> açar (cihaz başına birkaç saniye) ve yalnız okuma
       yapan komutlar çalıştırır: donanım bilgisi, disk SMART değerleri, son 7 günün çekirdek günlüğü, donanım
       sensörleri, disk doluluğu, paket durumu. <b>Cihazda hiçbir şey değiştirilmez</b>; güncelleme listesi bile
       yenilenmez (<code>apt update</code> çalıştırılmaz), cihazdaki mevcut liste okunur.</li>
@@ -302,13 +302,13 @@ ${now}
 
 <h3>Sık karşılaşılan durumlar</h3>
 <div class="q">Bir cihaz hep "denetlenemedi — parola reddedildi" görünüyor.</div>
-<p>Ankamon cihaza genel root parolasıyla (Ayarlar ▸ SSH erişimi) giremiyor: o cihazda root parolası değiştirilmiş.
-Cihazın şu anki root parolasını biliyorsanız cihazın sağ menüsünden <b>Kullanıcı/oturum ▸ Parola ayarla… ▸ Yönetici
+<p>Ankamon cihaza genel cihaz yönetici parolasıyla (Sistem ▸ Ayarlar ▸ Cihaz erişimi) giremiyor: o cihazda cihaz yönetici parolası
+değiştirilmiş. Cihazın şu anki cihaz yönetici parolasını biliyorsanız cihazın sağ menüsünden <b>Kullanıcı/oturum ▸ Parola ayarla… ▸ Yönetici
 hesapları</b> ile kaydedin; Ankamon o cihaza bundan sonra bu parolayla girer ve bir sonraki denemede (en geç
 ${esc(retry)} saat içinde ya da hemen <b>Denetle</b>'den) durum düzelir.</p>
 <div class="q">"Uzaktan yönetim bağlantısıyla ulaşılamadı / zaman aşımı".</div>
 <p>Cihaz o anda ağdan düşmüş ya da kapanıyor olabilir; bir sonraki denemede genellikle düzelir. Sürüyorsa cihazın ağ
-bağlantısını ve SSH servisini denetleyin.</p>
+bağlantısını ve yönetim servisini denetleyin.</p>
 <div class="q">Bir cihaz raporda hiç yok.</div>
 <p>O cihaz henüz hiç denetlenmedi (hep kapalıydı ya da yeni eklendi). Açıkken <b>Denetle</b>'den hemen denetlenebilir.</p>
 <div class="q">Bulguyu giderdim, Durum hâlâ eski.</div>

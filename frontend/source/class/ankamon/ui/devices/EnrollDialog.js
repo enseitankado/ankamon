@@ -29,7 +29,7 @@
  * "Ankamon'a katılım komutu" penceresi (kullanıcı isteği 2026-11-24): ağda görünen ama Ankamon'un yönetemediği bir
  * bilgisayarda çalıştırılacak TEK komut. Komut Ankamon'dan süreli bir betik çeker (bkz. backend Api/EnrollApi.php): yönetici
  * değilse sudo ister, OpenSSH'i kurar, Ankamon'un açık anahtarını ekler (parola taşımaz), cihazı bildirir; cihaz yönetici
- * onaylayınca yönetilir (Sistem ▸ Ayarlar ▸ SSH güveni — ui.devices.SshTrustPanel). Kod süreli ve cihaz sayısı sınırlıdır; iptal edilebilir.
+ * onaylayınca yönetilir (Sistem ▸ Ayarlar ▸ Cihaz güveni — ui.devices.SshTrustPanel). Kod süreli ve cihaz sayısı sınırlıdır; iptal edilebilir.
  *
  * Açıkken 5 sn'de bir tazelenir: betiği kaç kez çekildiği ve katılan cihazlar canlı görünür.
  */
@@ -45,7 +45,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       return new qx.ui.basic.Label("Ağda görünen ama Ankamon'un yönetemediği bir bilgisayarı Ankamon'a katmak için o bilgisayarda bir " +
         "<b>terminal</b> açıp aşağıdaki komutu yazın. Komut Ankamon'dan bir betik çeker: gerekirse yönetici (sudo) parolası " +
         "sorar, önce bilgisayarı tanır (sürüm, mimari, paket yöneticisi; tanıyamazsa ya da sistem desteklenmiyorsa hiçbir şey " +
-        "kurmadan durur), uygun <b>OpenSSH</b> paketini Ankamon'daki önbellekten (yoksa internetten) kurar, " +
+        "kurmadan durur), uygun <b>yönetim servisi</b> paketini Ankamon'daki önbellekten (yoksa internetten) kurar, " +
         `<b>${qx.bom.String.escape(sshUser)}</b> hesabına Ankamon'un anahtarını ekler ve cihazı bildirir. ` +
         "Yönetici onaylayınca cihaz yönetilebilir görünür.<br><span style=\"opacity:.75\">Komutta ve betikte parola yoktur; " +
         "bilgisayarın parolasına dokunulmaz. Komutu tam olarak kopyalayın: içindeki parmak izi betiğin Ankamon'dan geldiğini doğrular.</span>")
@@ -74,7 +74,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       };
       // Tek Linux satırı (2026-12-07): curl yoksa wget'i kendisi seçer; root değilse sudo, o da yoksa doas — ikisi de yoksa
       // önce «su -» denmesini söyler. Pardus/Debian/Ubuntu, RHEL ailesi, Fedora, openSUSE, Alpine, Arch.
-      line("Linux", commands.linux, "Terminale yapıştırın. curl ya da wget ile çalışır; root değilseniz sudo (ya da doas) " +
+      line("Linux", commands.linux, "Terminale yapıştırın. curl ya da wget ile çalışır; terminal cihaz yönetici hesabında değilse sudo (ya da doas) " +
         "parolası sorulur. Debian/Ubuntu/Pardus, RHEL/AlmaLinux/Rocky/CentOS, Fedora, openSUSE, Alpine ve Arch'ta çalışır.");
       line("Windows (cmd / PowerShell)", commands.windows, "Komut İstemi'ni ya da PowerShell'i \"Yönetici olarak çalıştır\" ile " +
         "açıp yapıştırın (aynı satır ikisinde de çalışır). Windows 8 / Server 2012 ve sonrası. " +

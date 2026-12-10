@@ -46,7 +46,7 @@ use Ankamon\Core\Settings;
  *  - settings: Sistem ▸ Ayarlar'ın sekmesini açar {tab}
  *  - ready: hazır işlemi devices için Komut çalıştır penceresinde seçili açar {id}
  *  - enroll: Ankamon'a katılım komutu penceresi (ui.devices.EnrollDialog)
- *  - sshtrust: Sistem ▸ Ayarlar ▸ SSH güveni sekmesi (ui.devices.SshTrustPanel.show); devices verilirse o cihazlar seçili açılır
+ *  - sshtrust: Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesi (ui.devices.SshTrustPanel.show); devices verilirse o cihazlar seçili açılır
  *  - page: sayfa açar {page, tab?, newRule?: {name, kinds} — Bildirimler'de hazır doldurulmuş kural penceresi}
  *  - password: Profil penceresinin Parola sekmesi (ui.profile.ProfileWindow)
  * Yetki: önerinin işlemi kullanıcının yetkisinde değilse öneri gösterilmez (ör. Cihaz erişimi yalnız yönetici).
@@ -107,12 +107,12 @@ final class RecommendationsApi
             'text' => 'Ankamon ağdaki cihazlara cihaz yönetici hesabıyla bağlanarak onları yönetir. Hesap ve parola Sistem ▸ Ayarlar ▸ '
                 . 'Cihaz erişimi sekmesinde Linux ve Windows cihazlar için ayrı ayrı tanımlanır. Parola tanımlanmadan ağda bulunan '
                 . 'cihazlar onaya sunulmaz. Giriş ekranındaki İstemci ekle komutuyla katılan bilgisayarlarda parola gerekmez.',
-            'hint' => 'Cihaz yönetici hesabı: cihazda tam yetkili yönetici hesabı (Windows cihazlarda varsayılan Administrator).',
+            'hint' => 'Cihaz yönetici hesabı: cihazda tam yetkili yönetici hesabı (Windows cihazlarda varsayılan olarak Windows\'un yerleşik yönetici hesabı).',
             'action' => ['type' => 'settings', 'tab' => 'Cihaz erişimi', 'label' => 'Cihaz yönetici parolasını tanımla'],
         ];
     }
 
-    /** SSH güveni: onay bekleyen yeni cihazlar ve SSH kimliği değişmiş cihazlar (Sistem ▸ Ayarlar ▸ SSH güveni). */
+    /** SSH güveni: onay bekleyen yeni cihazlar ve SSH kimliği değişmiş cihazlar (Sistem ▸ Ayarlar ▸ Cihaz güveni). */
     private function sshApproval(array $user): ?array
     {
         if (!$user['is_admin']) {
@@ -144,11 +144,11 @@ final class RecommendationsApi
             'title' => implode(', ', array_filter([
                 $scan ? "Ağda yönetim servisi açık $scan yeni cihaz bulundu" : '',
                 $enroll ? "$enroll cihaz katılım onayınızı bekliyor" : '',
-                $changed ? "$changed cihazın SSH kimliği değişti" : '',
+                $changed ? "$changed cihazda cihaz yönetim kimliği değişti" : '',
             ])),
             'text' => implode(' ', $text),
             'count' => $scan + $enroll + $changed,
-            'action' => ['type' => 'sshtrust', 'label' => 'SSH güvenini aç…'],
+            'action' => ['type' => 'sshtrust', 'label' => 'Cihaz güvenini aç…'],
         ];
     }
 
@@ -223,18 +223,18 @@ final class RecommendationsApi
         $n = count($rows);
         return [
             'level' => 'warn',
-            'title' => $n === 1 ? 'Bir cihaz Ankamon\'un SSH anahtarını kabul etmiyor' : "$n cihaz Ankamon'un SSH anahtarını kabul etmiyor",
+            'title' => $n === 1 ? 'Bir cihaz Ankamon\'un giriş anahtarını kabul etmiyor' : "$n cihaz Ankamon'un giriş anahtarını kabul etmiyor",
             'text' => ($n === 1
-                    ? 'Cihaz açık ve SSH kimliği değişmemiş, ama Ankamon\'un anahtarıyla girişe izin vermiyor; bu yüzden yönetilemiyor. '
-                    : 'Cihazlar açık ve SSH kimlikleri değişmemiş, ama Ankamon\'un anahtarıyla girişe izin vermiyorlar; bu yüzden '
+                    ? 'Cihaz açık ve cihaz yönetim kimliği değişmemiş, ama Ankamon\'un anahtarıyla girişe izin vermiyor; bu yüzden yönetilemiyor. '
+                    : 'Cihazlar açık ve cihaz yönetim kimlikleri değişmemiş, ama Ankamon\'un anahtarıyla girişe izin vermiyorlar; bu yüzden '
                       . 'yönetilemiyorlar. ')
-                . 'Genellikle cihaza imaj yüklendiği için olur: imaj Ankamon\'un anahtarını siler. SSH güveni '
+                . 'Genellikle cihaza imaj yüklendiği için olur: imaj Ankamon\'un anahtarını siler. Cihaz güveni '
                 . 'penceresinde «Parolaya izin ver» derseniz Ankamon cihaza ortak parolayla bir kez girer, anahtarını yeniden '
                 . 'kurar ve yeniden anahtarla bağlanır. Cihazı yeniden kurmadıysanız önce kimin değiştirdiğini öğrenin.',
             'count' => $n,
             'devices' => array_map(fn($r) => ['id' => (int) $r['id'], 'label' => $r['label'], 'hostname' => $r['hostname'],
                 'ip' => $r['ip'], 'online' => true, 'os_family' => $r['os_family']], $rows),
-            'action' => ['type' => 'sshtrust', 'label' => 'SSH güvenini aç…'],
+            'action' => ['type' => 'sshtrust', 'label' => 'Cihaz güvenini aç…'],
         ];
     }
 
@@ -247,10 +247,10 @@ final class RecommendationsApi
         }
         return [
             'level' => 'warn',
-            'title' => "Ankamon'un SSH anahtarının kurtarma kopyası yok",
+            'title' => "Ankamon'un giriş anahtarının kurtarma kopyası yok",
             'text' => 'Anahtar yedeklere açık olarak girmez. Sunucu bozulursa cihazlara yeniden erişebilmek için bir kurtarma parolası ' .
                 'belirleyip şifreli kopya alın; kopya dosya yedeğine girer.',
-            'action' => ['type' => 'sshtrust', 'label' => 'SSH güvenini aç…'],
+            'action' => ['type' => 'sshtrust', 'label' => 'Cihaz güvenini aç…'],
         ];
     }
 
@@ -434,7 +434,7 @@ final class RecommendationsApi
             'title' => ($n === 1 ? 'Bir cihazın' : "$n cihazın") . ' log iletim ayarında rsyslog\'un tanımadığı bir parametre var',
             'text' => 'Eski TiHA\'nın yazdığı merkezi log ayarı (/etc/rsyslog.d/90-tiha-remote.conf), cihazdaki rsyslog sürümünün ' .
                 'tanımadığı bir parametre içeriyor. Bu yüzden rsyslog her başlangıçta hata basıyor ve yapılandırma doğrulaması ' .
-                '(rsyslogd -N1) hep başarısız oluyor. Loglar yine de geliyor. «Log iletim ayarını onar» parametreyi kaldırır; tahta ' .
+                '(rsyslogd -N1) hep başarısız oluyor. Loglar yine de geliyor. «Log iletim ayarını onar» parametreyi kaldırır; cihaz ' .
                 'eski imajla yeniden kurulursa öneri yeniden çıkar.',
             'count' => $n,
             'devices' => $devices,

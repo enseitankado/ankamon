@@ -50,17 +50,17 @@ final class DataStores
     /** /data alt dizinleri: ad → [kısa ad, açıklama]. */
     private const KNOWN_DIRS = [
         'tls' => ['TLS sertifikaları', 'Sertifikalar ve yerel sertifika yetkilisinin (CA) anahtarı — kaybolursa cihazlardaki güven bozulur'],
-        'ssh' => ['SSH anahtarı', "Ankamon'un cihazlara giriş anahtarı (yedeğe açık girmez; şifreli kopyası SSH anahtarı kurtarma)"],
-        'ssh-recovery' => ['SSH anahtarı kurtarma', 'SSH anahtarının kurtarma parolasıyla şifreli kopyası'],
+        'ssh' => ['Giriş anahtarı', "Ankamon'un cihazlara giriş anahtarı (yedeğe açık girmez; şifreli kopyası Giriş anahtarı kurtarma)"],
+        'ssh-recovery' => ['Giriş anahtarı kurtarma', 'Giriş anahtarının kurtarma parolasıyla şifreli kopyası'],
         'filemanager' => ['Dosya yöneticisi', 'FileBrowser kullanıcı ve ayar veritabanı'],
         'files' => ['Toplu dosya alanı', 'Toplu dosya dağıtma/toplama çalışma alanı'],
         'tools' => ['Dış araçlar', 'Cihazlara kurulan dış araçlar (eklentilerin tanımladığı) ve sürüm bilgisi'],
         // Windows katılımının OpenSSH paketi (kullanıcı isteği 2026-12-04, worker executor/openssh_win.py): yedeğe girmez.
-        'openssh-win' => ['Windows OpenSSH paketi', 'Aylık zamanlanmış görevin GitHub\'dan indirdiği güncel Windows OpenSSH kurulum paketi — yoksa kurulumla gelen kopya kullanılır'],
+        'openssh-win' => ['Windows yönetim servisi paketi', 'Aylık zamanlanmış görevin GitHub\'dan indirdiği güncel Windows yönetim servisi kurulum paketi — yoksa kurulumla gelen kopya kullanılır'],
         // Linux katılımının paket önbelleği (kullanıcı isteği 2026-12-04, worker executor/linux_pkg_cache.py): yedeğe girmez.
-        'apt-cache' => ['Linux paket önbelleği', 'Linux istemci eklerken internet yoksa kurulan OpenSSH sunucusu ve ethtool paketleri (dağıtım/sürüm/mimari başına apt deposu; aylık zamanlanmış görev günceller)'],
+        'apt-cache' => ['Linux paket önbelleği', 'Linux istemci eklerken internet yoksa kurulan yönetim servisi ve ethtool paketleri (dağıtım/sürüm/mimari başına apt deposu; aylık zamanlanmış görev günceller)'],
         // rpm/apk/pacman dağıtımları için aynı önbellek (kullanıcı isteği 2026-12-07, executor/linux_pkg_cache_multi.py).
-        'pkg-cache' => ['Linux paket önbelleği (rpm/apk/pacman)', 'CentOS, AlmaLinux, Fedora, openSUSE, Alpine ve Arch istemcileri eklerken internet yoksa kurulan OpenSSH sunucusu ve ethtool paketleri (aylık zamanlanmış görev günceller)'],
+        'pkg-cache' => ['Linux paket önbelleği (rpm/apk/pacman)', 'CentOS, AlmaLinux, Fedora, openSUSE, Alpine ve Arch istemcileri eklerken internet yoksa kurulan yönetim servisi ve ethtool paketleri (aylık zamanlanmış görev günceller)'],
         'screenshots' => ['Ekran görüntüleri', 'Cihazlardan alınan ekran görüntüleri'],
         'telegraf' => ['Sensör toplayıcı ayarı', 'Telegraf hedef listesi'],
         'netif' => ['Ağ arabirimleri', 'Ağ arabirimi ayarları'],

@@ -148,7 +148,7 @@ def prune_outdated(log=lambda _m: None) -> bool:
     if data and image and version_key(image.get("version", "")) >= version_key(data.get("version", "")) \
             and set(assets_of(IMAGE_DIR, image)) >= set(assets_of(DATA_DIR, data)):
         _remove_data_copy()
-        log(f"Windows OpenSSH: imajdaki {image['version']} güncel kopyadan ({data['version']}) eski değil; güncel kopya kaldırıldı.")
+        log(f"Windows yönetim servisi paketi: imajdaki {image['version']} güncel kopyadan ({data['version']}) eski değil; güncel kopya kaldırıldı.")
         return True
     return False
 
@@ -159,7 +159,7 @@ def _latest() -> tuple[str, dict[str, tuple[str, str, int]]]:
     rel = json.loads(_get(f"https://api.github.com/repos/{REPO}/releases/latest", "application/vnd.github+json", 4 << 20))
     tag = str(rel.get("tag_name") or "")
     if not tag or rel.get("draft") or rel.get("prerelease"):
-        raise RuntimeError("GitHub'da kararlı bir OpenSSH sürümü bulunamadı.")
+        raise RuntimeError("GitHub'da yönetim servisinin kararlı bir sürümü bulunamadı.")
     found: dict[str, tuple[str, str, int]] = {}
     for arch, fname in ASSETS.items():
         asset = next((a for a in rel.get("assets") or [] if a.get("name") == fname), None)
@@ -190,7 +190,7 @@ def update(say=lambda _kind, _msg: None) -> str:
     have = (meta or {}).get("version", "")
     where = {"data": "güncellenmiş kopya", "image": "kurulumla gelen kopya", "none": "kopya yok"}[source]
     say("info", f"Ankamon'daki paket: {have or '—'} ({where})")
-    say("info", "GitHub'daki en son sürüm soruluyor (PowerShell/Win32-OpenSSH)…")
+    say("info", "GitHub'daki en son sürüm soruluyor…")
     have_assets = set(assets_of(DATA_DIR if source == "data" else IMAGE_DIR, meta))
     try:
         tag, found = _latest()

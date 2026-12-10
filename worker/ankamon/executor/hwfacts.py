@@ -709,8 +709,8 @@ def query(device: dict, user: str, password: str, timeout: int = 25) -> dict:
     rc = res["rc"]
     if rc != 0:
         if rc == 5:
-            return {"status": "unreachable", "rc": 5, "output": "SSH parolası reddedildi."}
-        return {"status": "unreachable", "rc": rc, "output": res["stderr"].strip() or f"ssh çıkış kodu {rc}"}
+            return {"status": "unreachable", "rc": 5, "output": "Cihaz yönetici parolası reddedildi."}
+        return {"status": "unreachable", "rc": rc, "output": res["stderr"].strip() or f"bağlantı çıkış kodu {rc}"}
     facts = parse(res["stdout"])
     return {"status": "ok", "rc": 0, "output": json.dumps(facts, ensure_ascii=False)}
 

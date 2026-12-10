@@ -146,7 +146,7 @@ def query(device: dict, user: str, password: str, timeout: int = 8, family: str 
     if rc != 0:
         if rc == 5:
             return {"status": "unreachable", "rc": 5, "output": "Uzaktan yönetim bağlantısında parola reddedildi."}
-        return {"status": "unreachable", "rc": rc, "output": res["stderr"].strip() or f"ssh çıkış kodu {rc}"}
+        return {"status": "unreachable", "rc": rc, "output": res["stderr"].strip() or f"bağlantı çıkış kodu {rc}"}
     return {"status": "ok", "rc": 0, "output": res["stdout"].strip()}
 
 

@@ -84,7 +84,7 @@ qx.Class.define("ankamon.page.Network", {
         } });
     }
     // İstemcileri onayla (kullanıcı isteği 2026-12-01): katılım komutunu çalıştırıp "Onay bekliyor" durumunda kalan
-    // istemcileri güvenilir istemci (SSH güveni) yapar — yöneticinin Sistem ▸ Ayarlar ▸ SSH güveni sekmesine gitmesine
+    // istemcileri güvenilir istemci (SSH güveni) yapar — yöneticinin Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesine gitmesine
     // gerek kalmadan. Onay yöneticiye özel (SshTrustPanel gibi), düğme de yalnız yöneticide. Sayı rozeti __updateActionState'te.
     if (this._user && this._user.is_admin) {
       this.__approveButton = bar.addTool({ label: "İstemcileri onayla", icon: "checkbox",
@@ -208,7 +208,7 @@ qx.Class.define("ankamon.page.Network", {
           return (d.enroll_request_source === "scan"
             ? "Ağ taramasında bu bilgisayarın yönetim servisi açık bulundu. Onaylarsanız Ankamon ona Sistem ▸ Ayarlar ▸ Cihaz " +
               "erişimi'ndeki cihaz yönetici hesabıyla bağlanmayı dener; cihazdaki parola farklıysa yönetilemez. Yönetmeyeceğiniz " +
-              "cihazı Sistem ▸ Ayarlar ▸ SSH güveni sekmesinden reddedin; bir daha sorulmaz. "
+              "cihazı Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesinden reddedin; bir daha sorulmaz. "
             : "Bu bilgisayar Ankamon'a katılma komutunu çalıştırdı ve güvenilir istemci olarak onayınızı bekliyor. Onay, " +
               "Ankamon'un bu bilgisayarı uzaktan güvenle yönetebilmesi için gerekir. ") +
             "Onaylamak üzere bu satırı seçip üstteki araç çubuğundan «İstemcileri onayla» düğmesine tıklamanız yeterlidir.";

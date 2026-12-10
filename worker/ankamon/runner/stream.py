@@ -240,7 +240,7 @@ def run(device: dict, user: str, password: str, *, body: str, env: dict | None, 
         if rc == 5:
             text = "Bağlanılamadı: parola reddedildi (Sistem ▸ Ayarlar ▸ Cihaz erişimi)."
         else:
-            text = "Bağlanılamadı: " + (err_tail[-1] if err_tail else f"ssh çıkış kodu {rc}")
+            text = "Bağlanılamadı: " + (err_tail[-1] if err_tail else f"bağlantı çıkış kodu {rc}")
         rc = None
     elif rc == 0:
         status, text = "ok", f"Bitti — çıkış kodu 0 ({elapsed:.1f} sn)"

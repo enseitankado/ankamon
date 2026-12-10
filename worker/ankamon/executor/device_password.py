@@ -147,7 +147,7 @@ def verify(conn, device: dict, user: str, general: str, account: str, current: s
             return {"status": "ok", "rc": 0, "output": "Mevcut parola doğru; cihaza erişim bu parolayla sürecek."}
         return {"status": "failed", "rc": 3, "output": "Mevcut parola yanlış."}
     if res["rc"] == 5:
-        return {"status": "failed", "rc": 5, "output": "Cihaza bağlanılamadı: önce root'un mevcut parolasını doğrulayın."}
+        return {"status": "failed", "rc": 5, "output": "Cihaza bağlanılamadı: önce cihaz yönetici hesabının mevcut parolasını doğrulayın."}
     return res
 
 
@@ -169,4 +169,4 @@ def change(conn, device: dict, user: str, general: str, account: str, current: s
         return {"status": "failed", "rc": probe["rc"],
                 "output": "Parola değişti ve kaydedildi, fakat yeni parolayla bağlantı sınanamadı: " + probe["output"]}
     own = "genel parolayla aynı: cihaza özel kayıt kaldırıldı" if new == general else "Ankamon bu cihaza artık bu parolayla bağlanır"
-    return {"status": "ok", "rc": 0, "output": f"root parolası bu cihazda değiştirildi ({own})."}
+    return {"status": "ok", "rc": 0, "output": f"Cihaz yönetici parolası bu cihazda değiştirildi ({own})."}

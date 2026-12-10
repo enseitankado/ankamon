@@ -237,7 +237,7 @@ final class EnrollApi
     private static function newToken(Request $request, array $user, int $minutes, int $uses, bool $autoApprove = false, ?string $bindIp = null): array
     {
         if (SshTrustApi::publicKey() === '') {
-            throw ApiError::badRequest("Ankamon'un SSH anahtarı henüz üretilmedi; birkaç saniye sonra yeniden deneyin.");
+            throw ApiError::badRequest("Ankamon'un giriş anahtarı henüz üretilmedi; birkaç saniye sonra yeniden deneyin.");
         }
         Db::exec("DELETE FROM device_enroll_tokens WHERE expires_at < now() - interval '30 days'");
         $code = '';
@@ -388,7 +388,7 @@ final class EnrollApi
         }
         $keys = SshTrustApi::parseHostKeys($post('hostkeys'));
         if (!$keys) {
-            self::plain(400, 'Cihazın SSH kimliği okunamadı; OpenSSH sunucusunun kurulduğunu denetleyin.');
+            self::plain(400, 'Cihaz yönetim kimliği okunamadı; yönetim servisinin kurulduğunu denetleyin.');
         }
         $keySet = SshTrustApi::pgArray($keys);
         // Kopya kimlik: aynı SSH kimliği başka bir cihazda sabitlenmişse Ankamon ikisini ayırt edemez.
@@ -841,7 +841,7 @@ final class EnrollApi
             . "if [ \"\$(printf '%s\\n' \"\$s\" | sha256sum | cut -c1-64)\" = '$sha' ]; then printf 'G=$secret\\n%s\\n' \"\$s\" | "
             . "if [ \"\$(id -u)\" -eq 0 ]; then sh; elif command -v sudo >/dev/null 2>&1; then sudo sh; "
             . "elif command -v doas >/dev/null 2>&1; then doas sh; "
-            . "else echo \"Ankamon: once 'su -' yazip root olun, sonra komutu yeniden yapistirin.\" >&2; fi; "
+            . "else echo \"Ankamon: once 'su -' yazip cihaz yonetici hesabina gecin, sonra komutu yeniden yapistirin.\" >&2; fi; "
             . "else echo 'Ankamon: betik dogrulanamadi (Ankamon ile ayni agda oldugunuzu denetleyin).' >&2; fi";
     }
 

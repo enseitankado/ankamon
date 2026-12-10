@@ -168,7 +168,7 @@ final class EnrollPlatform
         $linux = [
             'Bir terminal açın (çoğu masaüstünde Ctrl+Alt+T).',
             'Aşağıdaki Linux komutunu kopyalayıp terminale yapıştırın ve Enter\'a basın. Parola sorulursa kendi giriş parolanızı yazın (yazarken ekranda görünmez).',
-            'Bilgisayarda sudo ya da doas yoksa önce «su -» yazıp yönetici (root) parolasıyla root olun, sonra komutu yapıştırın.',
+            'Bilgisayarda sudo ya da doas yoksa önce «su -» yazıp cihaz yönetici parolasıyla cihaz yönetici hesabına geçin, sonra komutu yapıştırın.',
         ];
         $show = match ($client['family'] ?? 'unknown') {
             'windows' => ['windows'],
@@ -238,7 +238,7 @@ final class EnrollPlatform
         }
         if ($build < 9200) {
             return ['status' => 'DESTEKSIZ', 'key' => null, 'system' => $system, 'lines' => [
-                'Windows 7 ve Windows Server 2008 R2 desteklenmiyor: Ankamon\'un kurduğu uzaktan yönetim bileşeni (OpenSSH) ve '
+                'Windows 7 ve Windows Server 2008 R2 desteklenmiyor: Ankamon\'un kurduğu uzaktan yönetim bileşeni ve '
                 . 'kullandığı ağ, güvenlik duvarı ve görev araçları Windows 8 / Server 2012 ve sonrasında bulunur.',
                 $none, 'Bu bilgisayarı yönetmek için Windows\'u güncel bir sürüme yükseltin ya da Ankamon\'a elle ekleyin (Varlıklar ▸ Cihaz ekle).',
             ]];

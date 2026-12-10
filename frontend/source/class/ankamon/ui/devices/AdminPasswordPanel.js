@@ -83,7 +83,7 @@ qx.Class.define("ankamon.ui.devices.AdminPasswordPanel", {
     },
 
     __section(name) {
-      const group = new qx.ui.groupbox.GroupBox(name === "root" ? "⚠ root (sistem yöneticisi)" : "⚠ etapadmin (cihazın yönetici hesabı)")
+      const group = new qx.ui.groupbox.GroupBox(name === "root" ? "⚠ Cihaz yönetici hesabı" : "⚠ etapadmin (ETAP yönetici hesabı)")
         .set({ layout: new qx.ui.layout.VBox(6) });
       const state = new qx.ui.basic.Label("Durum okunuyor…").set({ rich: true, wrap: true, textColor: "app-muted", allowGrowX: true });
       group.add(state);
@@ -208,8 +208,8 @@ qx.Class.define("ankamon.ui.devices.AdminPasswordPanel", {
         let text = sec.differs ? "Bu bilgisayardaki parola <b>genel paroladan farklı</b>: yeni parola için önce mevcut parolayı doğrulayın."
           : "Bu bilgisayardaki parola genel parolayla aynı.";
         if (!data.ssh) {
-          text = sec.name === "root" ? "Genel parolayla bağlanılamıyor: root'un mevcut parolasını doğrulayın; Ankamon bu bilgisayara o parolayla bağlanır."
-            : "Genel parolayla bağlanılamıyor: önce root'un mevcut parolasını doğrulayın, sonra bu bölüm kullanılabilir.";
+          text = sec.name === "root" ? "Genel parolayla bağlanılamıyor: cihaz yönetici hesabının mevcut parolasını doğrulayın; Ankamon bu bilgisayara o parolayla bağlanır."
+            : "Genel parolayla bağlanılamıyor: önce cihaz yönetici hesabının mevcut parolasını doğrulayın, sonra bu bölüm kullanılabilir.";
         } else if (sec.name === "root") {
           text += " Yeni parola Ankamon'a kaydedilir, bağlantı bu bilgisayarda onunla sürer.";
         }
@@ -242,7 +242,7 @@ qx.Class.define("ankamon.ui.devices.AdminPasswordPanel", {
       const device = this.__device();
       const esc = qx.bom.String.escape;
       const ok = await ankamon.ui.Dialog.confirm(
-        `<b>${esc(device.label || device.hostname || device.ip)}</b> bilgisayarında <b>${sec.name}</b> parolası değiştirilsin mi?` +
+        `<b>${esc(device.label || device.hostname || device.ip)}</b> bilgisayarında <b>${sec.name === "root" ? "cihaz yönetici hesabının" : esc(sec.name)}</b> parolası değiştirilsin mi?` +
         (sec.name === "root" ? "<br><br>Ankamon bu bilgisayara bundan sonra yeni parolayla bağlanır." : ""), "Parolayı ayarla");
       if (!ok) {
         return;

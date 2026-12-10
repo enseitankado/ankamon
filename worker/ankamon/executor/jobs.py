@@ -207,7 +207,7 @@ def _write_results(conn, job, results: dict[int, dict], targets: list[dict]) -> 
     if job.get("summary") and not total:
         summary = job["summary"]   # cihazsız görev kendi özetini verdi (ör. openssh_win_update)
     if job["type"] in ("ssh_key_recovery", "ssh_key_restore") and not total:
-        summary = "Kurtarma kopyası alındı." if job["type"] == "ssh_key_recovery" else "SSH anahtarı geri yüklendi."
+        summary = "Kurtarma kopyası alındı." if job["type"] == "ssh_key_recovery" else "Giriş anahtarı geri yüklendi."
     conn.execute(
         "UPDATE jobs SET status = %s, finished_at = now(), summary = %s WHERE id = %s",
         (status, summary, job["id"]))

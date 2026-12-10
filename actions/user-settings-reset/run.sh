@@ -31,7 +31,7 @@ LC_ALL=C.UTF-8
 export LC_ALL
 umask 077
 
-[ "$(id -u)" = 0 ] || { echo "Bu işlem cihazda root yetkisiyle çalışmalı." >&2; exit 2; }
+[ "$(id -u)" = 0 ] || { echo "Bu işlem cihazda cihaz yönetici yetkisiyle çalışmalı." >&2; exit 2; }
 
 # ---------------------------------------------------------------------------------------------------------------
 # ORTAK BÖLÜM — actions/user-settings-restore/run.sh ile AYNI tutulur (hazır işlem betikleri tek gövde gönderilir,
@@ -486,7 +486,7 @@ while IFS= read -r U <&3; do
     # Oturum kapandıysa (OTURUM=kapat) çıkışta yazılan dosyalar da listeye girsin.
     mapfile -d '' -t AYAR < <(ayar_yollari "")
     if ! arsiv_koku_hazirla; then
-        echo "✗ $U: ~/$GERI_AL_DIZINI root'a ait bir dizin değil (değiştirilmiş olabilir) — güvenlik için sıfırlanmadı, dizini inceleyin"
+        echo "✗ $U: ~/$GERI_AL_DIZINI cihaz yönetici hesabına ait bir dizin değil (değiştirilmiş olabilir) — güvenlik için sıfırlanmadı, dizini inceleyin"
         HATA=$((HATA + 1))
         continue
     fi

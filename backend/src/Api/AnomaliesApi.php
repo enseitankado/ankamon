@@ -102,7 +102,7 @@ final class AnomaliesApi
         ],
         'log_delayed' => [
             'label' => 'Log iletimi gecikti',
-            'description' => 'Cihaza ulaşılabildiği halde (sensör verisi geliyordu) logları en az 10 dakika geç geldi: sorun log iletim yolunda — cihaz log sunucusunun adını (istiklal.local) çözemedi, sunucunun log portu ya da cihazın rsyslog\'u. Ağ bağlantısı kopukluğu ayrı türdür.',
+            'description' => 'Cihaza ulaşılabildiği halde (sensör verisi geliyordu) logları en az 10 dakika geç geldi: sorun log iletim yolunda — cihaz log sunucusunun adını (<sunucu adı>.local) çözemedi, sunucunun log portu ya da cihazın rsyslog\'u. Ağ bağlantısı kopukluğu ayrı türdür.',
             'level' => 'warn',
             'scan' => false,
             'source' => 'Log',
@@ -112,11 +112,11 @@ final class AnomaliesApi
         'power_loss' => [
             'label' => 'Fişten çekme / elektrik kesintisi',
             'description' => 'Cihaz işletim sistemi kapatmadan güçsüz kaldı ve bu SMART ile TEYİT EDİLDİ: fişi ya da priz anahtarı çekildi, elektrik kesildi (güç düğmesine basılı tutarak kapatma da aynı görünür). Cihaz yeniden açılınca saptanır: önceki çalışmanın sonunda kapanış logu gelmemiş, cihazın kendi günlüğü kapanış izi olmadan bitmiş ve sistem diskinin SMART ani güç kaybı sayacı iki açılış arasında artmış. '
-                . 'Tahtanın "Zorla kapat" düğmesi ve otomatik kapanma ayarı da günlükte iz bırakmaz ama diski düzgün durdurur, sayaç artmaz — bunlar sayılmaz. SMART teyidi olmayan ani kapanmalar ayrı türdür (Ani kapanma — olası). Kayıt kesinti anından yeniden açılışa kadar sürer.',
+                . 'Akıllı tahtanın "Zorla kapat" düğmesi ve otomatik kapanma ayarı da günlükte iz bırakmaz ama diski düzgün durdurur, sayaç artmaz — bunlar sayılmaz. SMART teyidi olmayan ani kapanmalar ayrı türdür (Ani kapanma — olası). Kayıt kesinti anından yeniden açılışa kadar sürer.',
             'level' => 'bad',
             'scan' => true,
             'source' => 'Log + Cihaz verisi',
-            'source_detail' => 'Cihazın logları ve her açılıştan sonra (ayrıca 30 dk\'da bir) SSH ile bir kez okunan SMART güç sayaçları ile önceki açılışın günlük sonu.',
+            'source_detail' => 'Cihazın logları ve her açılıştan sonra (ayrıca 30 dk\'da bir) uzaktan yönetim bağlantısıyla bir kez okunan SMART güç sayaçları ile önceki açılışın günlük sonu.',
             'every' => '5 dk',
         ],
         'power_loss_possible' => [
@@ -126,7 +126,7 @@ final class AnomaliesApi
             'level' => 'warn',
             'scan' => false,
             'source' => 'Log + Cihaz verisi',
-            'source_detail' => 'Cihazın logları ve her açılıştan sonra SSH ile okunan önceki açılışın günlük sonu.',
+            'source_detail' => 'Cihazın logları ve her açılıştan sonra uzaktan yönetim bağlantısıyla okunan önceki açılışın günlük sonu.',
             'every' => '5 dk',
         ],
         'power_outage_area' => [
@@ -171,7 +171,7 @@ final class AnomaliesApi
             'level' => 'bad',
             'scan' => false,
             'source' => 'Log',
-            'source_detail' => 'Cihazın sshd logları: başarısız giriş satırları (Ankamon bağlanmaz).',
+            'source_detail' => 'Cihazın yönetim servisi logları: başarısız giriş satırları (Ankamon bağlanmaz).',
             'every' => '5 dk',
         ],
         'dhcp_issue' => [
@@ -241,7 +241,7 @@ final class AnomaliesApi
             'level' => 'info',
             'scan' => true,
             'source' => 'Cihaz verisi',
-            'source_detail' => 'Daha önce SSH ile toplanan donanım bilgisi: cihaz ilk tanındığında ve Bilgi kartı açıldığında (1 sa önbellek) tazelenir. Kural 60 sn\'de bir bakar ama veri bu kadar güncel değildir.',
+            'source_detail' => 'Daha önce uzaktan yönetim bağlantısıyla toplanan donanım bilgisi: cihaz ilk tanındığında ve Bilgi kartı açıldığında (1 sa önbellek) tazelenir. Kural 60 sn\'de bir bakar ama veri bu kadar güncel değildir.',
             'every' => '60 sn',
         ],
     ];

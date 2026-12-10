@@ -86,9 +86,9 @@ final class SoftwareApi
         ['Görevler', 'Ansible (ansible-core)', 'Canlı çıktı gerektirmeyen bütün cihaz işleri: oturum, güç ve donanım yoklamaları, '
             . 'hesap ve anahtar işlemleri, ekran görüntüsü, araç kopyalama (uzaktan yönetim bağlantısının güven süzgecinden geçer).',
             'ansible-core', 'worker', 'https://www.ansible.com'],
-        ['Uzaktan erişim', 'OpenSSH istemcisi', 'Cihazlara tüm SSH bağlantıları: komutlar, hazır işlemler, oturum yoklaması, ekran ve dosya erişimi.',
+        ['Uzaktan erişim', 'OpenSSH istemcisi', 'Cihazlara bütün uzaktan yönetim bağlantıları: komutlar, hazır işlemler, oturum yoklaması, ekran ve dosya erişimi.',
             'openssh-client-default', null, 'https://www.openssh.com'],
-        ['Uzaktan erişim', 'sshpass', 'SSH parolasını etkileşimsiz verme (görev yürütücü, yedekleme, araç kopyalama).',
+        ['Uzaktan erişim', 'sshpass', 'Uzaktan yönetim bağlantısında parolayı etkileşimsiz verme (görev yürütücü, yedekleme, araç kopyalama).',
             'sshpass', null, 'https://sourceforge.net/projects/sshpass/'],
         ['Uzaktan erişim', 'WebSSH', 'Cihaza tarayıcıdan web terminal (tek ve çoklu terminal).',
             'webssh', 'webssh', 'https://github.com/huashengdun/webssh'],
@@ -122,7 +122,7 @@ final class SoftwareApi
      */
     private const CORE_TOOLS = [
         ['category' => 'Uzaktan erişim', 'name' => 'Win32-OpenSSH (Windows)', 'where' => 'cache',
-            'role' => 'Windows istemci katılımı: cihaza SSH sunucusu olarak kurulur. Ankamon\'da önbelleklenir, aylık zamanlanmış görevle güncellenir.',
+            'role' => 'Windows istemci katılımı: cihaza yönetim servisi olarak kurulur. Ankamon\'da önbelleklenir, aylık zamanlanmış görevle güncellenir.',
             'version_file' => ['/data/openssh-win/openssh-win.json', '/opt/ankamon/openssh/openssh-win.json'],
             'url' => 'https://github.com/PowerShell/Win32-OpenSSH'],
         // Sensör verisinin cihaz tarafı (kullanıcı isteği 2026-12-09: Prometheus sunucusu kullanılmaz, Telegraf bu exporter'ı

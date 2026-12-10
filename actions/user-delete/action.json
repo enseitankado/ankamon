@@ -1,6 +1,6 @@
 {
   "title": "Kullanıcı sil",
-  "description": "Cihazdaki yerel kullanıcı hesaplarını siler. Kullanıcının açık oturumu ve çalışan programları önce kapatılır. \"Tüm dosyaları\" seçiliyse ev dizini ve kullanıcının sistemin başka yerlerindeki (ör. ortak alan, /tmp) dosyaları da kalıcı olarak silinir; geri alınamaz. Sistem hesapları (UID 1000'in altı) ve root silinmez. Birden fazla kullanıcı boşluk ya da virgülle ayrılarak yazılabilir; cihazda olmayan kullanıcı atlanır.",
+  "description": "Cihazdaki yerel kullanıcı hesaplarını siler. Kullanıcının açık oturumu ve çalışan programları önce kapatılır. \"Tüm dosyaları\" seçiliyse ev dizini ve kullanıcının sistemin başka yerlerindeki (ör. ortak alan, /tmp) dosyaları da kalıcı olarak silinir; geri alınamaz. Sistem hesapları (UID 1000'in altı) ve cihaz yönetici hesabı silinmez. Birden fazla kullanıcı boşluk ya da virgülle ayrılarak yazılabilir; cihazda olmayan kullanıcı atlanır.",
   "os_notes": [
     {
       "os_match": "etap",

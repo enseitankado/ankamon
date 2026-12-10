@@ -1,6 +1,6 @@
 {
   "title": "Kullanıcı hesabını kilitle",
-  "description": "Cihazdaki yerel kullanıcı hesaplarını kilitler: kilit açılana dek hesap parola, otomatik oturum ya da SSH ile oturum açamaz (Linux: hesap süresi geçmişe çekilir ve parola kilitlenir; Windows — Windows eklentisiyle: hesap devre dışı bırakılır). Kilitten önceki durum cihazda kaydedilir, kilit açılınca geri getirilir. \"Açık oturumu da kapat\" seçiliyse hesabın açık oturumu kapatılır (kaydedilmemiş işler kaybolur); seçili değilse açık oturum sürer, kapanınca yeniden açılamaz. root, Ankamon'un cihaza bağlandığı hesap ve sistem hesapları kilitlenmez. Birden fazla kullanıcı boşluk ya da virgülle ayrılarak yazılabilir; cihazda olmayan kullanıcı atlanır.",
+  "description": "Cihazdaki yerel kullanıcı hesaplarını kilitler: kilit açılana dek hesap parola, otomatik oturum ya da uzaktan bağlantıyla oturum açamaz (Linux: hesap süresi geçmişe çekilir ve parola kilitlenir; Windows — Windows eklentisiyle: hesap devre dışı bırakılır). Kilitten önceki durum cihazda kaydedilir, kilit açılınca geri getirilir. \"Açık oturumu da kapat\" seçiliyse hesabın açık oturumu kapatılır (kaydedilmemiş işler kaybolur); seçili değilse açık oturum sürer, kapanınca yeniden açılamaz. Cihaz yönetici hesabı, Ankamon'un cihaza bağlandığı hesap ve sistem hesapları kilitlenmez. Birden fazla kullanıcı boşluk ya da virgülle ayrılarak yazılabilir; cihazda olmayan kullanıcı atlanır.",
   "os_notes": [
     {
       "os_match": "etap",

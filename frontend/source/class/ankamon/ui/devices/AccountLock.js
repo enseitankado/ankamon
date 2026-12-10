@@ -260,7 +260,7 @@ qx.Class.define("ankamon.ui.devices.AccountLock", {
       pane.fit();
       status.setValue((pane.boxes.length
         ? "Kilitlenecek hesapları işaretleyin."
-        : `Kilitlenebilecek kullanıcı hesabı bulunamadı (root, ${etap ? "etapadmin, " : ""}Ankamon'un bağlandığı hesap ve sistem hesapları listelenmez).`) +
+        : `Kilitlenebilecek kullanıcı hesabı bulunamadı (cihaz yönetici hesabı, ${etap ? "etapadmin, " : ""}Ankamon'un bağlandığı hesap ve sistem hesapları listelenmez).`) +
         (this.__problems(results) ? "<br>" + this.__problems(results) : ""));
 
       go.addListener("execute", async () => {

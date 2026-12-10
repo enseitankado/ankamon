@@ -83,7 +83,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         hint: "Sohbet, ekran yansıtma, web sitesi açma, ekran/klavye kilidi, ses kontrolü, ekran aktarımı, uzaktan müdahale",
         keys: ["devices.chat", "cast", "screen.web", "screen.lock", "screen.input", "devices.sound", "screen.relay", "screen.control"] },
       { id: "yonetim", label: "Cihaz yönetimi ve komut",
-        hint: "Kayıt düzenleme, aç/kapat, hazır işlemler, görev yöneticisi, web filtresi, root komut ve dosya erişimi",
+        hint: "Kayıt düzenleme, aç/kapat, hazır işlemler, görev yöneticisi, web filtresi, cihaz yönetici yetkisiyle komut ve dosya erişimi",
         keys: ["devices.manage", "power", "actions", "taskmgr", "devices.webfilter", "devices.login", "shell", "filemanager", "tiha"] },
       { id: "hesap", label: "Cihaz hesapları, parolalar ve yedek",
         hint: "Cihazda kullanıcı açma/silme, parola ayarlama, ev dizini yedekleme ve geri yükleme",
@@ -101,7 +101,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       // Mimari eklentisinin düzenleme yetkisi (kullanıcı isteği 2026-12-07): cihaz yetkisi gerektirmez — Varlıklar ağacını
       // göremeyen kullanıcıya da verilebilir; sayfa bu yetkiyle de görünür.
       { id: "mimari", label: "Mimari (bina planları)",
-        hint: "Tesis binalarının kat planları, tahtaların ve erişim noktalarının yeri (eklenti); cihaz yetkisi gerektirmez",
+        hint: "Tesis binalarının kat planları, cihazların ve erişim noktalarının yeri (eklenti); cihaz yetkisi gerektirmez",
         keys: ["mimari.edit"] },
       { id: "sistem", label: "Sistem", hint: "Ankamon oturum denetimi, kalıcı veri silme (Disk kullanımı), Ankamon'a kullanıcı ekleme",
         keys: ["logins", "logs.manage", "users.create"] }
@@ -119,11 +119,11 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       // öğretmen "network" olmadan Akıllı Tahtalar grubunu göremiyordu (grup düğümleri Varlıklar'ın altında, /network/groups
       // "network" ister) — eklendi; ipuçları gördüklerine göre düzeltildi; salt izleme için "Nöbetçi / gözetmen" eklendi.
       { id: "nobetci", label: "Nöbetçi / gözetmen (salt izleme)",
-        hint: "Yalnız bakar: genel bakış, cihaz listesi ve gruplar (Akıllı Tahtalar), ekranları canlı izleme. Cihazda hiçbir "
+        hint: "Yalnız bakar: genel bakış, cihaz listesi ve varlık grupları, ekranları canlı izleme. Cihazda hiçbir "
           + "işlem yapamaz (yalnız ekranı uyandırıp uyutabilir ve oturumları sorgulayabilir); sohbet, kilit, komut yok.",
         keys: ["dashboard", "devices", "network", "screen"] },
       { id: "ogretmen", label: "Ders öğretmeni",
-        hint: "Sınıftaki tahtayı izler ve öğrenciyle etkileşir: cihaz listesi ve gruplar (Akıllı Tahtalar), ekranı izleme ve "
+        hint: "Sınıftaki cihazı izler ve öğrenciyle etkileşir: cihaz listesi ve varlık grupları, ekranı izleme ve "
           + "görüntüsünü alma, sohbet, kendi ekranını yansıtma, web sitesi açma, ekran ve klavye/fare/dokunmatik kilidi, sesi "
           + "kapatma/ayarlama/sınırlama. Komut çalıştıramaz, cihazı kapatamaz, ayar değiştiremez.",
         keys: ["dashboard", "devices", "network", "screen", "screen.screenshot", "screen.web", "screen.lock", "screen.input",
@@ -142,13 +142,13 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       { id: "teknik", label: "Teknik servis / bakım",
         hint: "Donanım bakımı ve arıza giderme: aç/kapat, hazır işlemler, görev yöneticisi, sorun tespiti, antivirüs taraması, uzaktan ekran "
           + "müdahalesi, ses kontrolü, cihazda parolasız oturum açma, cihaz hesapları ve parolaları (yönetici hesapları hariç), ev "
-          + "dizini yedek/geri al, loglar, envanter ve arıza kaydı, bina planları (Mimari). Serbest root komut, web terminal, dosya sistemi, TiHA ve "
+          + "dizini yedek/geri al, loglar, envanter ve arıza kaydı, bina planları (Mimari). Cihaz yönetici yetkisiyle serbest komut, web terminal, dosya sistemi, TiHA ve "
           + "kalıcı silme yok.",
         keys: ["dashboard", "devices", "devices.manage", "power", "actions", "taskmgr", "diagnose", "antivirus", "antivirus.scan", "anomalies", "metrics",
           "logs", "screen", "screen.control", "screen.screenshot", "network", "devices.backup", "devices.restore",
           "devices.users", "devices.passwords", "devices.login", "devices.sound", "envanter", "ariza", "mimari.edit"] },
       { id: "bt", label: "Bilişim öğretmeni / BT sorumlusu",
-        hint: "Tesisin günlük işletmesi: cihaz ve ağ yönetiminin tamamı (root komut, dosya sistemi, TiHA, parolalar, web "
+        hint: "Tesisin günlük işletmesi: cihaz ve ağ yönetiminin tamamı (cihaz yönetici yetkisiyle komut, dosya sistemi, TiHA, parolalar, web "
           + "filtresi, bildirimler dahil). Kalıcı veri silme (loglar/oturum kayıtları/envanter ve arıza kayıtları) ve "
           + "Ankamon oturum denetimi hariç.",
         all: true, except: ["logs.manage", "sessions.manage", "sessions.hosts", "envanter.yonetim", "ariza.yonetim", "logins", "users.create"] },

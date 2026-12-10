@@ -208,18 +208,18 @@ final class JobsApi
             // Sağ menü "Web sitesi aç" (bkz. worker executor/open_url.py).
             'open_url' => $this->openUrlJob($request),
             // SSH güveni (bkz. worker executor/ssh_key_jobs.py, Api\SshTrustApi): yalnız yönetici (aşağıda).
-            'ssh_key_install' => ['devices.manage', 'SSH anahtarına geçir', [], true],
-            'ssh_root_rotate' => ['devices.manage', 'Cihaza özel root parolası ver', [], true],
-            'ssh_hostkey_renew' => ['devices.manage', 'SSH kimliğini yenile', [], true],
-            'ssh_key_recovery' => $this->sshRecoveryJob($request, 'SSH anahtarının kurtarma kopyası'),
-            'ssh_key_restore' => $this->sshRecoveryJob($request, 'SSH anahtarını geri yükle'),
+            'ssh_key_install' => ['devices.manage', 'Anahtara geçir', [], true],
+            'ssh_root_rotate' => ['devices.manage', 'Cihaza özel yönetici parolası ver', [], true],
+            'ssh_hostkey_renew' => ['devices.manage', 'Cihaz yönetim kimliğini yenile', [], true],
+            'ssh_key_recovery' => $this->sshRecoveryJob($request, 'Giriş anahtarının kurtarma kopyası'),
+            'ssh_key_restore' => $this->sshRecoveryJob($request, 'Giriş anahtarını geri yükle'),
             // Anomaliler ▸ Bildirimler ▸ Deneme gönder (cihazsız; bkz. worker executor/ntfy.py).
             'ntfy_test' => ['anomalies.notify', 'ntfy deneme bildirimi', [], false],
             // Anomaliler ▸ Tarama (bkz. worker/ankamon/anomaly/scan.py): seçilen kurallar seçilen cihazlarda anlık.
             'anomaly_scan' => $this->anomalyScanJob($request),
             // Windows katılımının OpenSSH paketini GitHub'dan güncelle (cihazsız; Sistem ▸ Zamanlanmış görevler'de varsayılan
             // olarak aylık — göç 080, worker executor/openssh_win.py). Yalnız yönetici (aşağıda).
-            'openssh_win_update' => ['devices.manage', "Windows OpenSSH paketini güncelle", [], false],
+            'openssh_win_update' => ['devices.manage', "Windows yönetim servisi paketini güncelle", [], false],
             // Linux katılımının OpenSSH/ethtool paket önbelleğini (/data/apt-cache, nginx /ankamon-apt/) üst depolardan
             // güncelle (cihazsız; varsayılan aylık — göç 082, worker executor/linux_pkg_cache.py). Yalnız yönetici (aşağıda).
             'linux_pkg_cache_update' => ['devices.manage', 'Linux paket önbelleğini güncelle', [], false],

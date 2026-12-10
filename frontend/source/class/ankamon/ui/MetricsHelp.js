@@ -220,7 +220,7 @@ qx.Class.define("ankamon.ui.MetricsHelp", {
       h += `<p>Veriyi cihaz <b>göndermez</b>; Ankamon konteynerindeki <b>Telegraf</b> her cihazın ` +
         `<code>node_exporter</code> ucunu (<code>http://&lt;ip&gt;:9100/metrics</code>) kendisi okur.</p>`;
       h += `<div class="flow">` +
-        `worker (device_status)  ─ her ${c.status_tick} sn ─►  cihaza TCP yoklama (SSH 22 + sensör portu, ${c.probe_timeout ?? "?"} sn zaman aşımı)\n` +
+        `worker (device_status)  ─ her ${c.status_tick} sn ─►  cihaza TCP yoklama (yönetim servisi 22 + sensör portu, ${c.probe_timeout ?? "?"} sn zaman aşımı)\n` +
         `      │  sensör portu ${c.fails_before_offline ?? "?"} kez üst üste yanıt vermezse "erişilemez" sayılır (tek sıçrama kaydı kesmez)\n` +
         `      ▼\n` +
         `worker (telegraf_targets) ─ her ${c.status_tick} sn ─►  /data/telegraf/targets.conf  (izlenen + erişilebilir cihazlar)\n` +

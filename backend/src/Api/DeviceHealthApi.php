@@ -97,7 +97,7 @@ final class DeviceHealthApi
                     : 'Elle başlatılan uzak bağlantı denetimi' . ($t['run_by'] ? ' (' . $t['run_by'] . ')' : ''));
                 $lastRuns[$bid] = ['at' => $t['finished_at'] === null ? null : (int) $t['finished_at'],
                     'status' => $t['status'], 'run_id' => (int) $t['run_id'], 'how' => $how];
-                $base = ['device_id' => $bid, 'device' => $t['device'], 'path' => 'ssh', 'source' => 'SSH denetimi',
+                $base = ['device_id' => $bid, 'device' => $t['device'], 'path' => 'ssh', 'source' => 'Uzak bağlantı denetimi',
                     'every' => self::sshEvery(), 'kind' => null, 'since' => $lastRuns[$bid]['at'],
                     'run_id' => (int) $t['run_id'], 'origin' => null];
                 if ($t['status'] !== 'ok') {

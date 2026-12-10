@@ -568,7 +568,7 @@ def update(say=lambda _kind, _msg: None, root: str = PKG_DIR, targets: list[Targ
             if name.startswith(".calisma-"):
                 shutil.rmtree(os.path.join(root, name), ignore_errors=True)
         pool = _pool(root)
-        say("info", f"{len(targets)} rpm/apk/pacman deposu denetleniyor (OpenSSH sunucusu, ethtool ve bağımlılıkları)…")
+        say("info", f"{len(targets)} rpm/apk/pacman deposu denetleniyor (yönetim servisi, ethtool ve bağımlılıkları)…")
         changed = unchanged = 0
         failed: list[str] = []
         absent: list[str] = []
