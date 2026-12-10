@@ -275,7 +275,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
       this.__loadLessons();
     },
 
-    /** Ders saatleri (Ayarlar ▸ Ders saatleri): en çok dakikada bir yeniden okunur; değişince çizelge yeniden kurulur. */
+    /** Ders saatleri (/lesson-times; düzenleyicisi eklentide — ext/etap): en çok dakikada bir yeniden okunur; değişince çizelge yeniden kurulur. */
     async __loadLessons() {
       if (this.__lessonsAt && Date.now() - this.__lessonsAt < 60000) {
         return;
@@ -306,7 +306,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
       }
       const F = ankamon.util.Format;
       const esc = qx.bom.String.escape;
-      const min = ankamon.ui.LessonTimesEditor.minutes;
+      const min = ankamon.util.ClockMinutes.minutes;
       const dur = sec => F.duration(sec);
       const lines = [];
       const day = new Date(s.started_at * 1000);

@@ -36,7 +36,8 @@ use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
 
 /**
- * Okulun ders saatleri (Ayarlar ▸ Ders saatleri — yalnız yönetici yazar). Okuma her oturum açmış
+ * Okulun ders saatleri (yalnız yönetici yazar; düzenleyici 2026-12-10'dan beri eklentide: ext/etap, Sistem ▸ Eklentiler ▸
+ * ETAP ▸ Ders saatleri — veri ve uç çekirdekte, Teneffüs Ligi, antivirüs ve Oturumlar da kullanır). Okuma her oturum açmış
  * kullanıcıya açıktır: Oturumlar ▸ Kullanıcılar çizelgesi oturum çubuğunun ipucunda oturumun hangi
  * derslere denk geldiğini gösterir (bkz. frontend ui.sessions.Users). Saatler sunucunun saat diliminde
  * (TZ) yerel saattir; ders günleri dışındaki günlere uygulanmaz.

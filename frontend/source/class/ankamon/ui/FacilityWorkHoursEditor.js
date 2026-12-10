@@ -118,7 +118,7 @@ qx.Class.define("ankamon.ui.FacilityWorkHoursEditor", {
       if (!value) {
         return null;
       }
-      const M = ankamon.ui.LessonTimesEditor.minutes;
+      const M = ankamon.util.ClockMinutes.minutes;
       const check = (s, label) => {
         const a = M(s.open);
         const b = M(s.close);
@@ -135,7 +135,7 @@ qx.Class.define("ankamon.ui.FacilityWorkHoursEditor", {
       const field = v => new qx.ui.form.TextField(v || "").set({ width: 70, placeholder: "SS:DD" });
       const r = { open: field(span.open), close: field(span.close), length: new qx.ui.basic.Label("").set({ textColor: "app-muted", minWidth: 110 }) };
       const update = () => {
-        const M = ankamon.ui.LessonTimesEditor.minutes;
+        const M = ankamon.util.ClockMinutes.minutes;
         const a = M(r.open.getValue());
         const b = M(r.close.getValue());
         r.length.setValue(a === null || b === null ? "" : b > a ? ankamon.ui.FacilityWorkHoursEditor.span(b - a) : "kapanış açılıştan önce");

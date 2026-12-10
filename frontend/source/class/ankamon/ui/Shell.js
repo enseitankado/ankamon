@@ -358,7 +358,8 @@ qx.Class.define("ankamon.ui.Shell", {
       { id: "settings", label: "Ayarlar", parent: "system", noIcon: true, create: u => new ankamon.page.Settings(u),
         // "Ağ" (eski "Ağ arabirimleri" — kullanıcı isteği 2026-11-26; kayıtlı eski sekme anahtarı page.Settings'te eşlenir).
         // "SSH güveni" (kullanıcı isteği 2026-12-07): eskiden Cihaz erişimi'nden açılan pencere, artık sekme (ui.devices.SshTrustPanel).
-        tabs: ["Görünüm", "Kuruluş", "Cihaz erişimi", "SSH güveni", "Ağ", "Ders saatleri"].map(label => ({ key: label, label, admin: true })) }
+        // "Ders saatleri" ETAP eklentisine taşındı (kullanıcı isteği 2026-12-10; Sistem ▸ Eklentiler ▸ ETAP).
+        tabs: ["Görünüm", "Kuruluş", "Cihaz erişimi", "SSH güveni", "Ağ"].map(label => ({ key: label, label, admin: true })) }
     ],
     LOG_KINDS: [
       { label: "Sistem logları", mode: "system" },

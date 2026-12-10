@@ -36,8 +36,8 @@ use Ankamon\Core\Settings;
 use DateTimeImmutable;
 
 /**
- * Oturumlar ▸ Teneffüs Ligi: ders aralarında (teneffüsler ve öğle arası — Ayarlar ▸ Ders saatleri'ndeki ardışık dersler
- * arası) en çok açık kalan cihazlar; günün, haftanın, ayın, dönemin ve eğitim-öğretim yılının sıralaması (dönem sınırları
+ * Oturumlar ▸ Teneffüs Ligi: ders aralarında (teneffüsler ve öğle arası — ders saatlerindeki ardışık dersler
+ * arası; settings.lesson_times, düzenleyicisi ext/etap'ta) en çok açık kalan cihazlar; günün, haftanın, ayın, dönemin ve eğitim-öğretim yılının sıralaması (dönem sınırları
  * Şampiyonlar Ligi ile aynı, bkz. SessionLeagueApi::leaguePeriods). Açık kalınan süre oturum AÇIKKEN ve oturum KAPALIYKEN
  * (giriş ekranında) diye ikiye ayrılır; sıralama ölçütü seçilebilir. Veri worker'ın doldurduğu break_league_days'ten
  * (bkz. worker/ankamon/tasks/break_league.py, db/migrations/041_break_league.sql). Lig dışı bırakılan cihazlar

@@ -26,7 +26,7 @@
 """Teneffüs Ligi verisi: ders aralarında açık kalan cihazlar → break_league_days, kullanıcı bazında →
 break_league_user_days. Bkz. db/migrations/041_break_league.sql, 044_break_league_users.sql.
 
-Teneffüs pencereleri Ayarlar ▸ Ders saatleri'nden (settings.lesson_times): tanımlı okul günlerinde ardışık iki dersin
+Teneffüs pencereleri ders saatlerinden (settings.lesson_times; düzenleyicisi ext/etap'ta): tanımlı okul günlerinde ardışık iki dersin
 arası (teneffüsler ve öğle arası; ilk dersten önce ve son dersten sonra sayılmaz). Cihaz başına gün başına:
   on_seconds      = cihazın açık aralıkları (device_uptime) ∩ teneffüs pencereleri
   session_seconds = on_seconds'ın oturum açıkken geçen kısmı (∩ device_sessions; örtüşen oturumlar birleştirilir)

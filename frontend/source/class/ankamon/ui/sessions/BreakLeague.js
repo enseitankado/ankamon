@@ -26,8 +26,8 @@
  */
 
 /**
- * Oturumlar sayfasının "Teneffüs Ligi" sekmesi: ders aralarında (teneffüsler ve öğle arası — Ayarlar ▸ Ders saatleri'ndeki
- * ardışık dersler arası) en çok açık kalan cihazlar; günün, haftanın, ayın, dönemin ve eğitim-öğretim yılının sıralaması
+ * Oturumlar sayfasının "Teneffüs Ligi" sekmesi: ders aralarında (teneffüsler ve öğle arası — ders saatlerindeki ardışık
+ * dersler arası; düzenleyicisi eklentide, ext/etap) en çok açık kalan cihazlar; günün, haftanın, ayın, dönemin ve eğitim-öğretim yılının sıralaması
  * (Şampiyonlar Ligi'nin cihaz karşılığı — bkz. ui.sessions.ChampionsLeague, görünümü ortak). Açık kalınan süre ikiye
  * ayrılır: oturum AÇIKKEN (turuncu) ve oturum KAPALIYKEN, giriş ekranında (mavi); çubuk ikisinin toplamı. Sıralama ölçütü
  * seçilebilir (toplam / oturum açık / oturum kapalı). Veri /break-league'den (bkz. backend BreakLeagueApi). Sekme
@@ -155,9 +155,11 @@ qx.Class.define("ankamon.ui.sessions.BreakLeague", {
         this.__out.setInfo(data.excluded);
         const breaks = data.breaks || [];
         if (!breaks.length) {
+          // Ders saatleri ekranı eklentide (kullanıcı isteği 2026-12-10: ETAP eklentisine taşındı); çekirdek eklentiyi adıyla
+          // anmaz — yer Sistem ▸ Eklentiler.
           this.__html.setHtml('<div style="padding:24px;opacity:.75">Ders saatleri tanımlı olmadığından teneffüsler ' +
-            "bilinmiyor. Ayarlar ▸ Ders saatleri'nden derslerin başlangıç/bitiş saatlerini girin; ardışık dersler " +
-            "arasındaki boşluklar (teneffüsler, öğle arası) burada sayılır.</div>");
+            "bilinmiyor. Ders saatleri, Sistem ▸ Eklentiler'de onları kullanan eklentinin «Ders saatleri» sekmesinden " +
+            "girilir; ardışık dersler arasındaki boşluklar (teneffüsler, öğle arası) burada sayılır.</div>");
         } else {
           this.__renderBreakLeague(data.periods || [], sort, data.devices || 0, data.by === "users");
         }

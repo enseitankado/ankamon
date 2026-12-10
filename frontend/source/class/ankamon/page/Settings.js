@@ -28,8 +28,8 @@
 /**
  * Ayarlar: herkese açık "Görünüm" (tema) sekmesi + yalnız yöneticiye görünen "Cihaz erişimi"
  * (SSH + Samba + ekran istemcisinin otomatik kurulumu), "SSH güveni" (ui.devices.SshTrustPanel — onay bekleyen cihazlar,
- * bağlanma yöntemi, SSH kimliği; kullanıcı isteği 2026-12-07), "Ağ" (sunucunun bilgisayar adı + kartları) ve
- * "Ders saatleri" (ui.LessonTimesEditor, /api/lesson-times). Kuruluş sekmesinde tesisin mesai saatleri de
+ * bağlanma yöntemi, SSH kimliği; kullanıcı isteği 2026-12-07) ve "Ağ" (sunucunun bilgisayar adı + kartları). "Ders saatleri"
+ * sekmesi ETAP eklentisine taşındı (kullanıcı isteği 2026-12-10; Sistem ▸ Eklentiler ▸ ETAP). Kuruluş sekmesinde tesisin mesai saatleri de
  * (ui.FacilityWorkHoursEditor → organization.work_hours; Açık kalan cihaz anomalisi)
  * sekmeleri. Sayfa herkese açıktır (bkz. ui.Shell.PAGES); admin
  * olmayan kullanıcı yalnız kendi tema tercihini görür (sekme yok, tek bölüm doğrudan), `/settings`
@@ -203,13 +203,7 @@ qx.Class.define("ankamon.page.Settings", {
         "açılmaz).", this.__ifaceTable(settings.interfaces), 900);
       tabs.add(netPage);
 
-      const lessonsPage = this.__page("Ders saatleri");
-      const lessons = new ankamon.ui.LessonTimesEditor(await ankamon.io.Api.get("/lesson-times"));
-      this.__section(lessonsPage, "Tesisin ders saatleri",
-        "Her dersin başlangıç ve bitiş saati (teneffüs ve öğle arası, dersler arasındaki boşluktur). " +
-        "Oturumlar ▸ Kullanıcılar çizelgesinde bir oturumun üzerine gelince hangi derslere denk geldiği " +
-        "(ör. \"1. ders: 5 dk sonra açıldı, bitimden 2 dk önce kapandı\") bu saatlere göre yazılır.", lessons);
-      tabs.add(lessonsPage);
+      // "Ders saatleri" ETAP eklentisinde (kullanıcı isteği 2026-12-10): Sistem ▸ Eklentiler ▸ ETAP ▸ Ders saatleri.
 
       // Eklentiler artık Sistem ▸ Eklentiler'de (kullanıcı isteği 2026-11-23; bkz. page.System).
 
@@ -217,6 +211,8 @@ qx.Class.define("ankamon.page.Settings", {
       const prefs = this._user.ui_prefs || {};
       if (prefs["tab.settings"] === "Ağ arabirimleri") {
         prefs["tab.settings"] = "Ağ";
+      } else if (prefs["tab.settings"] === "Ders saatleri") {
+        prefs["tab.settings"] = "Görünüm"; // sekme ETAP eklentisine taşındı (2026-12-10)
       }
       this._rememberTab(tabs, "settings"); // sekmeler her yüklemede yeniden kurulur; son seçili geri gelir
 
@@ -238,7 +234,6 @@ qx.Class.define("ankamon.page.Settings", {
             screen_vnc_autoinstall: vncAuto.getValue(),
             organization: Object.assign(org.values(), facility.values(), { buildings: buildings.getValue(), work_hours: workHours.getValue() })
           });
-          await ankamon.io.Api.put("/lesson-times", lessons.getValue());
           ankamon.ui.Dialog.alert("Ayarlar kaydedildi.");
           this.refresh();
         } catch (e) {
