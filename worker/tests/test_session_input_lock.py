@@ -33,6 +33,7 @@ import os
 import shlex
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 
@@ -79,10 +80,12 @@ class SessionLockCommandTest(unittest.TestCase):
 
 
 class SessionLockLifetimeTest(unittest.TestCase):
-    def _start(self, quiet):
+    def _start(self, quiet, notice=None):
         script = inputlock._SESSION_GRAB.replace("__QUIET__", str(quiet))
-        blob = base64.b64encode(script.encode()).decode()
-        p = subprocess.Popen([sys.executable, "-u", "-c", LOADER, blob], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        args = [sys.executable, "-u", "-c", LOADER, base64.b64encode(script.encode()).decode()]
+        if notice is not None:
+            args.append(base64.b64encode(notice.encode()).decode())
+        p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.addCleanup(lambda: p.poll() is None and p.kill())
         self.assertTrue(p.stdout.readline().startswith(b"GRAB "))
         return p
@@ -108,6 +111,53 @@ class SessionLockLifetimeTest(unittest.TestCase):
         p.send_signal(1)
         self.assertEqual(p.wait(timeout=10), 0)
         p.stdin.close()
+
+    def test_stubborn_notice_is_killed(self):
+        # Bant kapanmayı reddetse de (SIGTERM'ü yok sayar, stdin'i okumaz) kilit çıkarken zorla kapatılır: tahtada
+        # «uzaktan yönetiliyor» bandı kilit kalktıktan sonra asılı kalmaz.
+        pidfile = os.path.join(tempfile.mkdtemp(), "notice.pid")
+        stubborn = "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"
+        notice = "echo $$ > %s; exec %s -c %s" % (shlex.quote(pidfile), shlex.quote(sys.executable), shlex.quote(stubborn))
+        p = self._start(40, notice)
+        for _ in range(50):
+            if self._read(pidfile):
+                break
+            time.sleep(0.1)
+        pid = int(self._read(pidfile))
+        self.addCleanup(self._kill_quietly, pid)
+        time.sleep(0.5)   # exec + SIG_IGN kurulsun
+        start = time.monotonic()
+        p.stdin.close()
+        self.assertEqual(p.wait(timeout=10), 0)
+        self.assertLess(time.monotonic() - start, 5)
+        for _ in range(30):
+            if not self._alive(pid):
+                break
+            time.sleep(0.1)
+        self.assertFalse(self._alive(pid))
+
+    @staticmethod
+    def _read(path):
+        try:
+            with open(path) as f:
+                return f.read().strip()
+        except OSError:
+            return ""
+
+    @staticmethod
+    def _alive(pid):
+        try:
+            with open("/proc/%d/stat" % pid) as f:
+                return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+        except OSError:
+            return False
+
+    @staticmethod
+    def _kill_quietly(pid):
+        try:
+            os.kill(pid, 9)
+        except OSError:
+            pass
 
 
 if __name__ == "__main__":

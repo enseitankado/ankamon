@@ -361,6 +361,7 @@ while not stop:
         break
 for fd, _rdev in held.values():
     os.close(fd)
+# Bant da kalkar: stdin kapanır (EOF), SIGTERM; 2 sn'de çıkmazsa SIGKILL — tahtada «uzaktan yönetiliyor» bandı asılı kalmasın.
 if notice is not None:
     try:
         notice.stdin.close()
@@ -368,8 +369,14 @@ if notice is not None:
         pass
     try:
         notice.terminate()
-    except OSError:
-        pass
+        notice.wait(timeout=2)
+    except Exception:
+        try:
+            notice.kill()
+        except OSError:
+            pass
+# Hemen çık: ağ kopukken çıkış sırasında ssh kanalına yazma/boşaltma beklemesin.
+os._exit(0)
 '''
 
 # Tahtanın başındaki kişiye bilgi: ekranın üstünde kırmızı bant (sohbet/yayın ile aynı yol — etkin VT'nin DISPLAY/XAUTHORITY'si
