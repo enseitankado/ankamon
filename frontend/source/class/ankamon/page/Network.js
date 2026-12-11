@@ -276,18 +276,26 @@ qx.Class.define("ankamon.page.Network", {
     // olmayan varlık (yazıcı, kamera…) çubuğa girmez, yalnız onlar seçiliyse düğmeler devre dışı. Kaydı olup da açıkken
     // yönetilemeyen cihaz (Yönetilebilir «Hayır» — SSH girişi reddediliyor, onaysız…) SSH isteyen işlerde kapalı sayılır
     // (kullanıcı isteği 2026-12-04, vaka b8:27:eb:c3:a5:90; page.Devices.sshBlocked → ui.DeviceOps.sshView). Menü page.Devices
-    // satır menüsünün ortak gövdesi (ui.DeviceOps.managedDeviceMenuBody); Düzenle/Sil/Cihaz ekle bu sayfada yok — Varlıklar'ın
-    // kendi sağ menüsü (__rowMenu) ayrı kalır. Cihaz kayıtları: /devices?all=1 (bkz. __loadManaged).
+    // satır menüsünün ortak gövdesi (ui.DeviceOps.managedDeviceMenuBody) + cihaz kaydı maddeleri (page.Devices.recordButtons);
+    // Varlıklar'ın kendi sağ menüsü (__rowMenu) ayrı kalır. Cihaz kayıtları: /devices?all=1 (bkz. __loadManaged).
     // Tek satır: solda sayfanın çubuğu (AssetToolbar), sağda cihaz araç çubuğu (kullanıcı isteği 2026-11-24).
     const barRow = new qx.ui.container.Composite(new qx.ui.layout.HBox(0));
     barRow.add(this.__assetBar);
     if (this._can("devices")) {
       this.__actionBar = new ankamon.ui.devices.ActionBar(
-        (device, devices) => ankamon.ui.devices.Platforms.decorate(
-          ankamon.ui.DeviceOps.managedDeviceMenuBody(device, this._user, devices, null,
+        (device, devices) => {
+          const menu = ankamon.ui.DeviceOps.managedDeviceMenuBody(device, this._user, devices, null,
             // İstemciyi kaldır… (kullanıcı isteği 2026-12-10): satır menüsündeki maddenin aynası («Varlık» düğmesinde).
-            [ankamon.ui.network.ClientUnenrollWindow.menuButton(devices, this._user, () => this.refresh())].filter(Boolean),
-            { all: () => this.__managedOf([...(this.__devices || new Map()).values()]) }), devices),
+            // Düzenle / Sil / Cihaz ekle: alt grup sayfalarının «Varlık» düğmesiyle aynı (kullanıcı isteği 2026-12-11).
+            (this._can("devices.manage") ? ankamon.page.Devices.recordButtons(device, devices, this._user, () => this.refresh()) : [])
+              .concat([ankamon.ui.network.ClientUnenrollWindow.menuButton(devices, this._user, () => this.refresh())].filter(Boolean)),
+            { all: () => this.__managedOf([...(this.__devices || new Map()).values()]) });
+          if (this._can("devices.manage")) {
+            menu.add(new qx.ui.menu.Separator());
+            menu.add(ankamon.page.Devices.addButton(this._user, () => this.refresh()));
+          }
+          return ankamon.ui.devices.Platforms.decorate(menu, devices);
+        },
         // scope (eklenti menüleri): sayfanın o anki bütün yönetilebilir varlıkları (ör. Wi-Fi Monitör'ün çevrim içileri kendiliğinden
         // dahil etmesi). getAll/getListed verilmez: çubukta çevrim içi/dışı sayacı yok (kullanıcı isteği 2026-11-27) — sayılar grid'in
         // altındaki notta, o an görünen satırlardan (bkz. __updateNote); çubuk yalnız seçim sayısını gösterir.
@@ -297,9 +305,16 @@ qx.Class.define("ankamon.page.Network", {
       barRow.add(new qx.ui.core.Spacer(), { flex: 1 });
     }
     this.add(barRow);
-    this.add(this.__table, { flex: 1 });
+    this.__barRow = barRow;
+    const list = this.__listBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(8));
+    list.add(this.__table, { flex: 1 });
     this.__note = new qx.ui.basic.Label("").set({ textColor: "app-muted", rich: true, wrap: true });
-    this.add(this.__note);
+    list.add(this.__note);
+    this.add(list, { flex: 1 });
+    // Alt grup sayfalarındaki görünüm bölümünün aynısı (kullanıcı isteği 2026-12-11): Liste · Ekranlar · Sensörler · Başarım.
+    if (this.__actionBar && this._can("screen")) {
+      this.__createViewControls();
+    }
 
     this.__timer = new qx.event.Timer(ankamon.page.Network.STATE_MS);
     this.__timer.addListener("interval", this.__pollState, this);
@@ -382,6 +397,72 @@ qx.Class.define("ankamon.page.Network", {
   },
 
   members: {
+    __barRow: null,
+    __listBox: null,
+    __viewButtons: null,
+    /** Gömülü ekran görünümü (page.Devices) ve araç çubuğunun kabı; ilk Ekranlar basışında kurulur. */
+    __screens: null,
+    __screensBar: null,
+
+    /**
+     * Görünüm düğmeleri. Ekran görünümü kod kopyalamaz: alt grup sayfası (page.Devices) gömülü kipte kendi araç çubuğuyla
+     * (aynı düğmeler: Liste, Ekranlar, Sensörler, Başarım, cihaz işlemleri) bu sayfanın çubuğunun ve grid'inin yerini alır.
+     */
+    __createViewControls() {
+      this.__viewButtons = this.__actionBar.addViewControls(ankamon.page.Devices.VIEW_ITEMS, (id, on) => {
+        if (id === "screens" && on && this.__viewReady) {
+          ankamon.page.Base.savePref(this._user, "network.listView", false);
+          this.__showScreens();
+        }
+      });
+      this.__viewButtons.get("list").setValue(true);
+      ["stats", "perf"].forEach(id => this.__viewButtons.get(id).setEnabled(false)); // kutucuklara ait
+      this.__viewReady = true;
+      this.__screensPending = (this._user.ui_prefs || {})["network.listView"] === false;
+    },
+
+    __viewReady: false,
+    /** Kayıtlı görünüm Ekranlar: liste ilk kez dolunca açılır. */
+    __screensPending: false,
+
+    /** Grid'de o an listelenen varlıkların cihaz kayıtları (kimlik kümesi). */
+    __shownScope() {
+      return { rank: new Map(this.__managedOf(this.__shownDevices || []).map((b, i) => [b.id, i])),
+        sorted: this.__model.getSortColumnIndex() >= 2 };
+    },
+
+    __showScreens() {
+      const checked = this.__managedOf(this.__checkedDevices()).map(b => b.id);
+      if (!this.__screens) {
+        this.__screensBar = new qx.ui.container.Composite(new qx.ui.layout.HBox(0));
+        this.__barRow.add(this.__screensBar, { flex: 1 });
+        this.__screens = new ankamon.page.Devices(this._user, { barHost: this.__screensBar,
+          assets: () => this.__shownScope(), onList: () => this.__showList() });
+        this.add(this.__screens, { flex: 1 });
+      }
+      this.__actionBar.exclude();
+      this.__listBox.exclude();
+      this.__screensBar.show();
+      this.__screens.show();
+      this.__screens.refresh().then(() => this.__screens.setCheckedDevices(checked));
+    },
+
+    /** Ekranlar'dan Liste'ye: kutucuklardaki seçim grid işaretlerine döner. */
+    __showList() {
+      ankamon.page.Base.savePref(this._user, "network.listView", true);
+      const checked = new Set(this.__screens.getCheckedDeviceIds());
+      this.__screens.exclude();
+      this.__screensBar.exclude();
+      this.__actionBar.show();
+      this.__listBox.show();
+      (this.__rows || []).forEach(r => {
+        const managed = this.__managedFor(r.device);
+        r.cells[1] = !!(managed && checked.has(managed.id));
+      });
+      this.__apply();
+      this.__viewButtons.get("list").setValue(true);
+    },
+
     /** Grup üyeliği/yetkisi değişti: görünürse hemen, art arda gelenler birleştirilerek tazelenir (bkz. Ops.refreshOnMembership). */
     __onMembershipChanged() {
       ankamon.ui.network.Ops.refreshOnMembership(this);
@@ -405,6 +486,9 @@ qx.Class.define("ankamon.page.Network", {
       }
       this.__focusMac = String(data.focusMac).toLowerCase();
       this.__focusUntil = Date.now() + ankamon.page.Network.FOCUS_MS;
+      if (this.__screens && this.__screens.isVisible()) {
+        this.__showList(); // odaklanan satır grid'de gösterilir
+      }
       if (this.__networkId) {
         this.setNetwork(0); // tek ağ görünümündeyken yeni istemci başka ağda olabilir: bütün ağlar
         this.refresh();
@@ -873,6 +957,13 @@ qx.Class.define("ankamon.page.Network", {
       });
       this.__model.setData(out, false);
       this.__updateNote();
+      if (this.__screens && this.__screens.isVisible()) {
+        this.__screens.applyScope();
+      }
+      if (this.__screensPending && this.__managed && this.__managedOf(this.__shownDevices).length) {
+        this.__screensPending = false;
+        this.__viewButtons.get("screens").setValue(true);
+      }
       if (this.__focusMac) {
         this.__tryFocus(); // bekleyen «Varlıklar'da göster» odağı (bkz. openWith)
       }

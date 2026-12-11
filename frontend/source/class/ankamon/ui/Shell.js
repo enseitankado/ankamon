@@ -172,6 +172,9 @@ qx.Class.define("ankamon.ui.Shell", {
   },
 
   statics: {
+    /** Sol menü yazı ailesi: ankamon-mimari css/app.css --font ile aynı sıra. */
+    NAV_FONT_FAMILY: ["Segoe UI Variable Text", "Segoe UI", "system-ui", "-apple-system", "Helvetica Neue", "Noto Sans", "Arial", "sans-serif"],
+
     /**
      * Eklentilerin sayfalarını (ankamon.ext.Extensions.addPage) PAGES'e katar — ağaç, yol gösterimi, OPEN_PAGE ve
      * sayfa sırası (nav_order) onları çekirdek sayfalarıyla aynı yoldan görür. Üst sayfası olmayan, kökte "Sistem"den
@@ -740,39 +743,28 @@ qx.Class.define("ankamon.ui.Shell", {
     },
 
     /**
-     * Ana menü seviyeleri (kullanıcı isteği): 1. seviye kalın; 3. ve daha derin seviyeler aynı yazıyla, bir tık
-     * (1 px) küçük; 2. seviye temanın yazısıyla. Yazı tipi sabit verilmez, o temanın ağaç yazısından türetilir
-     * (temaların aileleri/boyutları farklı; Fluent kalınlığı "weight" ile, Tangible "bold" ile tanımlar).
+     * Ana menü yazısı: Mimari eklentisinin ikinci araç çubuğundaki (şerit) yazı — aynı aile, 12 px, ağırlık 500 (kullanıcı isteği
+     * 2026-12-11; eklenti kurulu olmasa da geçerli). Seviyeler: 1. seviye kalın, 3. ve daha derini 1 px küçük (kullanıcı isteği).
+     * Renk ve gölge temanın ağaç yazısından korunur.
      */
     __styleNavLevels() {
       const fonts = qx.theme.manager.Font.getInstance();
       const style = (item, depth) => {
         const label = item.getChildControl("label");
         label.resetFont(); // temanın yazısına dön (tema değişmiş olabilir)
-        if (depth === 2) {
-          return;
-        }
         let base = label.getFont() || item.getFont() || "default";
         base = typeof base === "string" ? fonts.resolve(base) : base;
-        if (!(base instanceof qx.bom.Font)) {
-          return;
-        }
         const font = new qx.bom.Font();
-        ["size", "lineHeight", "family", "bold", "italic", "weight", "color", "letterSpacing", "decoration", "textShadow"]
-          .forEach(key => {
+        if (base instanceof qx.bom.Font) {
+          ["color", "textShadow"].forEach(key => {
             const value = base.get(key);
             if (value !== null && value !== undefined) {
               font.set(key, value);
             }
           });
-        if (depth === 1) {
-          font.setBold(true);
-          if (font.getWeight()) {
-            font.setWeight("bold");
-          }
-        } else if (font.getSize()) {
-          font.setSize(font.getSize() - 1);
         }
+        font.set({ family: ankamon.ui.Shell.NAV_FONT_FAMILY, size: depth > 2 ? 11 : 12 });
+        font.setWeight(depth === 1 ? "bold" : "500");
         label.setFont(font);
       };
       const walk = (parent, depth) => parent.getChildren().forEach(item => {

@@ -51,8 +51,15 @@
 qx.Class.define("ankamon.page.Devices", {
   extend: ankamon.page.Base,
 
-  construct(user) {
+  /**
+   * @param user {Map} oturum kullanıcısı
+   * @param embed {Map?} Ağ ▸ Varlıklar'ın ekran görünümü bu sayfayı gömer (kullanıcı isteği 2026-12-11 — kod kopyalanmaz):
+   *   {barHost: araç çubuğunun ekleneceği kap, assets: () → {rank: Map(cihaz kaydı → Varlıklar'daki sırası), sorted: sütunla sıralı mı},
+   *   onList: () → Liste düğmesine basıldı}
+   */
+  construct(user, embed = null) {
     super(user, "Cihazlar"); // başlık gösterilmez (page.Base); sayfa her varlık grubunun cihaz listesidir
+    this.__embed = embed;
     // Üstteki düğme satırı (Yenile, Tümünü işaretle, İşaretleri kaldır, Ekle, Düzenle, Sil, Komut çalıştır,
     // Yansıt, Kapat, Uyandır) kaldırıldı (kullanıcı isteği): hepsi satır/kutucuk sağ menüsünde (bkz.
     // __rowMenu — işaretleme ve "Cihaz ekle…" de orada); sayfa REFRESH_MS'de bir kendiliğinden yenilenir.
@@ -144,7 +151,9 @@ qx.Class.define("ankamon.page.Devices", {
     // menüsü açılır (bkz. Base.js _createTable).
     this.__table = this._createTable(this.__columns, { checkable: true, storageKey: "devices.columns" });
     // Sütun başlığıyla sıralama kullanıcı adına sunucuda saklanır, sayfa açılınca geri yüklenir (kullanıcı isteği).
-    ankamon.page.Base.rememberSort(this.__table, this.__columns, this.__table.getUserData("offset"), "devices.columns", this._user);
+    if (!embed) { // gömülü görünümde kutucuk sırasını Varlıklar grid'i belirler (bkz. __apply)
+      ankamon.page.Base.rememberSort(this.__table, this.__columns, this.__table.getUserData("offset"), "devices.columns", this._user);
+    }
     // "Durum" sütunu: Çevrimiçi yeşil, Kapalı kırmızı (bkz. ui.table.StatusRenderer).
     // İpucu: satırın "Son görülme" hücresi (kullanıcı isteği 2026-11-10).
     this.__table.getTableColumnModel().setDataCellRenderer(2 + this.__columns.findIndex(c => c.id === "status"),
@@ -186,7 +195,12 @@ qx.Class.define("ankamon.page.Devices", {
       // getAll/getListed verilmez: çubukta çevrim içi/dışı/toplam sayacı yok (kullanıcı isteği 2026-11-27, Varlıklar'la aynı) —
       // sayılar grid'in altındaki notta, o an görünen (süzülmüş) satırlardan; bkz. __updateNote.
       () => this._checkedIds(this.__table).map(id => this.__devices && this.__devices.get(id)).filter(b => b && !b.passive));
-    this.add(this.__actionBar);
+    if (embed) {
+      embed.barHost.add(this.__actionBar, { flex: 1 });
+      this.setPadding(0); // Varlıklar sayfasının iç boşluğu yeter
+    } else {
+      this.add(this.__actionBar);
+    }
     this.__table.addListener("cellDbltap", e => {
       const id = this.__table.getTableModel().getValue(0, e.getRow());
       const device = this.__devices.get(id);
@@ -230,7 +244,8 @@ qx.Class.define("ankamon.page.Devices", {
     // tek widget, anahtar tekti ("devices.columns.filters"). Grupsuz görünüm eski anahtarı korur.
     this.__filterFields = this._addColumnFilters(this.__table, this.__columns, this.__apply,
       { rows: () => (this.__rows || []).map(r => r.cells),
-        persist: () => "devices.columns" + (this.__group ? ".group." + this.__group : "") });
+        // Gömülü görünümün listesi hiç gösterilmez: Cihazlar'ın kayıtlı süzgeçleri kutucukları gizlemesin.
+        persist: () => embed ? "network.screens" : "devices.columns" + (this.__group ? ".group." + this.__group : "") });
 
     // Tek ekran, iki görünüm (sekme yok, kullanıcı isteği): grid'deki cihazların canlı ekran önizlemeleri (varsayılan) ya da
     // "Liste" seçiliyken grid (araç çubuğunun başındaki görünüm bölümü). Sağ menü işlemleri işaretli cihazlara ikisinden de uygulanır. "screen" yetkisi yoksa yalnız grid.
@@ -294,6 +309,95 @@ qx.Class.define("ankamon.page.Devices", {
   },
 
   statics: {
+    /**
+     * Araç çubuğunun başındaki görünüm bölümü — alt grup sayfaları ve Ağ ▸ Varlıklar AYNI listeyi kullanır (KALICI KURAL,
+     * kullanıcı 2026-12-11: birinin araç çubuğunda yapılan değişiklik ötekine de uygulanır). Sıra: kullanıcı isteği 2026-11-12.
+     */
+    VIEW_ITEMS: [
+      { id: "list", label: "Liste", icon: "list", group: true, tip: "Cihazları tablo olarak gösterir" },
+      { id: "screens", label: "Ekranlar", icon: "layoutGrid", group: true, tip: "Cihazların canlı ekran kutucukları" },
+      { id: "stats", label: "Sensörler", icon: "temperature", tip: "Kutucukların alt barında, ağ simgelerinin sağında işlemci, bellek, disk sıcaklığı, fan ve pil voltajı" },
+      { id: "perf", label: "Başarım", icon: "gauge", tip: "Ekran alanında cihazın anlık işlemci çekirdekleri, bellek, görevler ve yük (htop gibi, saniyelik)" }
+    ],
+
+    /**
+     * Cihaz kaydı maddeleri (Düzenle / Sil) — alt grup sayfaları ve Ağ ▸ Varlıklar araç çubuğu aynısını kullanır (kullanıcı
+     * isteği 2026-12-11). Çoklu seçimde toplu düzenleme (ui.network.DeviceBulkEdit — kullanıcı isteği 2026-11-10).
+     */
+    recordButtons(device, devices, user, onChange) {
+      const ICON = ankamon.ui.Shell.ICON;
+      const count = devices.length > 1 ? ` (${devices.length} cihaz)` : "";
+      return [
+        ankamon.ui.DeviceOps.menuButton(ICON.edit, "Düzenle" + count, () => (devices.length > 1
+          ? ankamon.ui.network.DeviceBulkEdit.open({ devices, user, onSaved: onChange })
+          : ankamon.ui.DeviceOps.editDevice(device, onChange, user))),
+        ankamon.ui.DeviceOps.menuButton(ICON.delete, "Sil" + count, () => ankamon.page.Devices.deleteRecords(devices, onChange))
+      ];
+    },
+
+    /** Elle cihaz ekleme maddesi (aynı iki yerde). */
+    addButton(user, onChange) {
+      return ankamon.ui.DeviceOps.menuButton(ankamon.ui.Shell.ICON.add || "＋", "Cihaz ekle…",
+        () => ankamon.ui.DeviceOps.editDevice(null, onChange, user));
+    },
+
+    /**
+     * Bir ya da daha fazla cihazı; loglarını ve sensör geçmişini de dahil ederek TAMAMEN siler
+     * (toolbar "Sil" düğmesi işaretli tüm cihazları, satır sağ menüsü tek cihazı [device] olarak
+     * gönderir) — bkz. backend DevicesApi::delete (logs + metrics). Silinen cihaz engellenmez: hâlâ
+     * log gönderiyorsa worker kaydı kendiliğinden yeniden açar.
+     *
+     * İlerleme penceresi her cihaz için ayrı bir satırla açılır ve kayıtlar SIRAYLA (paralel değil)
+     * silinir; her DELETE sonucu geldikçe o satır anlık "⏳ siliniyor…" → "✓/✕ ..." olarak güncellenir
+     * — sessizce yalnız listeyi yenileyip tek bir özet göstermek yerine.
+     */
+    async deleteRecords(devices, onChange) {
+      const esc = v => qx.bom.String.escape(String(v ?? "—"));
+      const name = b => b.label || b.hostname || b.ip || ("#" + b.id);
+      const question = devices.length === 1
+        ? `<b>${esc(name(devices[0]))}</b> kaydı, logları ve sensör geçmişiyle birlikte TAMAMEN silinsin mi? Bu işlem geri alınamaz.`
+        : `Seçili <b>${devices.length}</b> cihaz kaydı, logları ve sensör geçmişiyle birlikte TAMAMEN silinsin mi?<br>` +
+          `${devices.map(b => esc(name(b))).join(", ")}<br>Bu işlem geri alınamaz.`;
+      const sure = await ankamon.ui.Dialog.confirm(question, "Sil");
+      if (!sure) {
+        return;
+      }
+
+      const win = ankamon.ui.Dialog.window("Siliniyor…", 480);
+      const rowLabels = new Map();
+      devices.forEach(device => {
+        const label = new qx.ui.basic.Label(`⏳ <b>${esc(name(device))}</b> siliniyor…`).set({ rich: true, wrap: true });
+        win.add(label);
+        rowLabels.set(device.id, label);
+      });
+      win.open();
+
+      let ok = 0;
+      let failed = 0;
+      for (const device of devices) {
+        try {
+          const r = await ankamon.io.Api.del("/devices/" + device.id);
+          ok++;
+          rowLabels.get(device.id).setValue(
+            `✓ <b>${esc(name(device))}</b> silindi — ${r.logs_deleted ?? 0} log kaydı, ` +
+            `${r.metrics_deleted ?? 0} sensör ölçümü temizlendi.`);
+        } catch (e) {
+          failed++;
+          rowLabels.get(device.id).setValue(`✕ <b>${esc(name(device))}</b> silinemedi — Hata: ${esc(e.message || e)}`);
+        }
+        onChange();
+      }
+
+      win.add(new qx.ui.basic.Label(
+        failed
+          ? (ok ? `${ok} kayıt silindi, ${failed} kayıt silinemedi.` : `${failed} kayıt silinemedi.`)
+          : `${ok} kayıt, logları ve sensör geçmişiyle birlikte tamamen silindi.`
+      ).set({ rich: true, wrap: true, font: "bold" }));
+      const close = new qx.ui.form.Button("Tamam");
+      close.addListener("execute", () => win.close());
+      ankamon.ui.Dialog.buttons(win, [close]);
+    },
+
     /** Cihaz ekle/düzenle MAC biçimi (DevicesApi::validatedDeviceFields ile aynı): de:ad:de:ad:de:ad. */
     MAC_RE: /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i,
 
@@ -650,6 +754,29 @@ qx.Class.define("ankamon.page.Devices", {
     /** Sol menüde seçili varlık grubu (0: grupsuz — eski Akıllı Tahtalar listesi). */
     __group: 0,
 
+    /** Ağ ▸ Varlıklar'a gömülüyse ayarları (bkz. construct), değilse null. */
+    __embed: null,
+
+    /** Gömülü görünümün seçimi: Varlıklar grid'indeki işaretler kutucuklara taşınır. @param ids {Array} cihaz kayıt kimlikleri */
+    setCheckedDevices(ids) {
+      const wanted = new Set(ids);
+      (this.__rows || []).forEach(row => { row.cells[1] = wanted.has(row.device.id); });
+      this.__apply();
+      this.__updateActionState();
+    },
+
+    /** @return {Array} işaretli cihaz kayıtlarının kimlikleri */
+    getCheckedDeviceIds() {
+      return this.__table ? this._checkedIds(this.__table) : [];
+    },
+
+    /** Gömülü görünümde Varlıklar'ın süzgeci/listesi değişti: kutucuklar yeniden süzülür. */
+    applyScope() {
+      if (this.__rows) {
+        this.setCheckedDevices(this.getCheckedDeviceIds());
+      }
+    },
+
     /**
      * Sol menüde bir varlık grubu seçildi (kullanıcı isteği 2026-11-23: Akıllı Tahtalar sabit menü değil, her grup bu sayfayı
      * araç çubuğu ve Ekranlar ile açar): liste o grubun üyeleri olur — cihaz kaydı olanlar yönetilebilir, olmayanlar pasif
@@ -682,7 +809,8 @@ qx.Class.define("ankamon.page.Devices", {
       const F = ankamon.util.Format;
       const group = this.__group;
       const [devices, metrics] = await Promise.all([
-        ankamon.io.Api.get("/devices" + (group ? `?group=${group}` : "")),
+        // Gömülü görünüm bütün cihaz kayıtlarından seçer (Varlıklar araç çubuğuyla aynı küme).
+        ankamon.io.Api.get("/devices" + (this.__embed ? "?all=1" : group ? `?group=${group}` : "")),
         ankamon.io.Api.get("/metrics/latest"),
         // Kutucuklardaki ağ simgelerinin renkleri (bkz. ui.network.Ops.colorNetifs); 2 dk önbellekli, hata tazelemeyi bozmaz.
         ankamon.ui.network.Ops.ensureNetworks(this._user)
@@ -830,14 +958,20 @@ qx.Class.define("ankamon.page.Devices", {
         .map((column, index) => ({ index: index + 2, text: ((this.__filterFields[column.id] || { getValue: () => "" }).getValue() || "").toLowerCase().trim() }))
         .filter(f => f.text);
 
-      const shown = this.__rows.filter(({ cells }) =>
-        colFilters.every(f => ankamon.page.Base.filterMatch(cells[f.index], f.text)));
+      // Gömülü görünüm: yalnız Varlıklar grid'inde o an listelenen (süzülmüş) varlıkların cihaz kayıtları.
+      const scope = this.__embed ? this.__embed.assets() : null;
+      let shown = this.__rows.filter(({ cells, device }) =>
+        (!scope || scope.rank.has(device.id)) && colFilters.every(f => ankamon.page.Base.filterMatch(cells[f.index], f.text)));
+      if (scope) { // kutucuk sırası = Varlıklar grid'inin satır sırası
+        shown = shown.sort((a, b) => scope.rank.get(a.device.id) - scope.rank.get(b.device.id));
+      }
       // Sıralı listede setData önce sırasız veriyle dataChanged, sonra yeniden sıralayıp metaDataChanged yayar
       // (Base.keepSortOnReload): aradaki sırasız sıra kutucuklara gitmesin — her tazelemede kutucuklar iki kez
       // yer değiştiriyor, tam ekrandaki kutucuk DOM'da taşınınca tam ekrandan düşüyordu. Sıra bir kez, sonda eşitlenir.
       this.__settingRows = true;
       try {
-        this.__table.getTableModel().setData(this.__inScreenOrder(shown).map(r => r.cells));
+        // Varlıklar grid'i sütunla sıralıysa o sıra, değilse (gömülü ya da değil) sürükle-bırak sırası.
+        this.__table.getTableModel().setData((scope && scope.sorted ? shown : this.__inScreenOrder(shown)).map(r => r.cells));
       } finally {
         this.__settingRows = false;
       }
@@ -1036,18 +1170,20 @@ qx.Class.define("ankamon.page.Devices", {
     __createViewControls() {
       this.__screenView = this.__loadScreenView();
       // Varsayılan görünüm Liste (kullanıcı isteği 2026-11-12); kullanıcı Ekranlar'ı seçtiyse o hatırlanır.
-      const list = (this._user.ui_prefs || {})["devices.listView"] !== false;
-      this.__viewButtons = this.__actionBar.addViewControls([
-        // Sıra (kullanıcı isteği 2026-11-12): Liste · Ekranlar · Sensörler · Başarım.
-        { id: "list", label: "Liste", icon: "list", group: true, tip: "Cihazları tablo olarak gösterir" },
-        { id: "screens", label: "Ekranlar", icon: "layoutGrid", group: true, tip: "Cihazların canlı ekran kutucukları" },
-        { id: "stats", label: "Sensörler", icon: "temperature", tip: "Kutucukların alt barında, ağ simgelerinin sağında işlemci, bellek, disk sıcaklığı, fan ve pil voltajı" },
-        { id: "perf", label: "Başarım", icon: "gauge", tip: "Ekran alanında cihazın anlık işlemci çekirdekleri, bellek, görevler ve yük (htop gibi, saniyelik)" }
-      ], (id, on) => {
+      // Gömülü (Varlıklar) görünüm hep ekran kutucuklarıyla açılır: Liste, Varlıklar'ın kendi grid'idir.
+      const list = !this.__embed && (this._user.ui_prefs || {})["devices.listView"] !== false;
+      this.__viewButtons = this.__actionBar.addViewControls(ankamon.page.Devices.VIEW_ITEMS, (id, on) => {
         if (!this.__viewReady) {
           return;     // açılışta kayıtlı seçim uygulanıyor: yeniden kaydedilmez
         }
-        if (id === "list") {
+        if (id === "list" && this.__embed) {
+          if (on) {
+            this.__viewButtons.get("screens").setValue(true); // bir sonraki gösterimde yine Ekranlar seçili
+            this.__embed.onList();
+          }
+        } else if (id === "screens" && this.__embed) {
+          this.__showListView(false);
+        } else if (id === "list") {
           this.__showListView(on);
           if (!this.__screensForced) {   // yönetilebilir varlık olmadığı için zorunlu geçiş kullanıcının seçimi sayılmaz
             ankamon.page.Base.savePref(this._user, "devices.listView", on);
@@ -1083,7 +1219,7 @@ qx.Class.define("ankamon.page.Devices", {
      */
     __syncScreensButton(list) {
       const btn = this.__viewButtons && this.__viewButtons.get("screens");
-      if (!btn) {
+      if (!btn || this.__embed) { // gömülü görünümde düğmeyi Varlıklar yönetir
         return;
       }
       const usable = list.some(b => !b.passive);
@@ -2155,7 +2291,7 @@ qx.Class.define("ankamon.page.Devices", {
       }
     },
 
-    /** Cihaz ekle / Düzenle penceresi — ortak (bkz. ui.DeviceOps.editDevice; Bakım ▸ Ahenk sağ menüsü de kullanır). */
+    /** Çift tıkla düzenleme — pencere ortak (bkz. ui.DeviceOps.editDevice; Bakım ▸ Ahenk sağ menüsü de kullanır). */
     __edit(device) {
       ankamon.ui.DeviceOps.editDevice(device, () => this.refresh(), this._user);
     },
@@ -2186,7 +2322,6 @@ qx.Class.define("ankamon.page.Devices", {
      */
     __rowMenu(device, devices = [device], sessionOps = null) {
       const ICON = ankamon.ui.Shell.ICON;
-      const button = (icon, label, handler) => ankamon.ui.DeviceOps.menuButton(icon, label, handler.bind(this));
       // Ortak gövde (DeviceOps.menu + eklenti maddeleri + Bilgi kartı) — Ağ ▸ Varlıklar araç çubuğu da aynısını kullanır
       // (bkz. ui.DeviceOps.managedDeviceMenuBody). Bilgisayarı aç (WoL) DeviceOps.menu'de "Bilgisayarı kapat"ın yanında.
       // Bu sayfaya özgü: Düzenle / Sil (Bilgi kartı'yla aynı bölümde) ve Cihaz ekle….
@@ -2199,12 +2334,7 @@ qx.Class.define("ankamon.page.Devices", {
         tail.push(leave);
       }
       if (this._can("devices.manage")) {
-        // Çoklu seçimde toplu düzenleme (ui.network.DeviceBulkEdit — kullanıcı isteği 2026-11-10).
-        tail.push(button(ICON.edit, "Düzenle" + (devices.length > 1 ? ` (${devices.length} cihaz)` : ""), () => (devices.length > 1
-          ? ankamon.ui.network.DeviceBulkEdit.open({ devices, user: this._user, onSaved: () => this.refresh() })
-          : this.__edit(device))));
-        tail.push(button(ICON.delete, "Sil" + (devices.length > 1 ? ` (${devices.length} cihaz)` : ""),
-          () => this.__delete(devices)));
+        tail.push(...ankamon.page.Devices.recordButtons(device, devices, this._user, () => this.refresh()));
       }
       // İstemciyi kaldır… (kullanıcı isteği 2026-12-10): Sil'in yanında; Ankamon izlerini cihazdan kaldırıp kaydı siler, cihaz
       // Varlıklar'da standart ağ varlığı olarak kalır (ui.network.ClientUnenrollWindow; Varlıklar'ın sağ menüsünde de).
@@ -2217,73 +2347,15 @@ qx.Class.define("ankamon.page.Devices", {
       // "çevrim içi sensörleri otomatik dahil et" (grubun sonradan çevrim içi olan cihazları). Pasif (cihaz kaydı olmayan) satırlar hariç.
       const scope = { all: () => Array.from((this.__devices && this.__devices.values()) || []).filter(b => b && !b.passive) };
       const menu = ankamon.ui.DeviceOps.managedDeviceMenuBody(device, this._user, devices, sessionOps, tail, scope);
-      const add = (icon, label, handler) => menu.add(button(icon, label, handler));
       // "Tümünü işaretle / İşaretleri kaldır" sağ menüden kalktı (kullanıcı isteği 2026-11-11): başlıktaki onay kutusu
       // görünen satırların hepsini işaretler/kaldırır. Elle cihaz ekleme kalır.
       if (this._can("devices.manage")) {
         menu.add(new qx.ui.menu.Separator());
-        add(ICON.add || "＋", "Cihaz ekle…", () => this.__edit(null));
+        menu.add(ankamon.page.Devices.addButton(this._user, () => this.refresh()));
       }
       // İşletim sistemine göre (kullanıcı isteği 2026-11-12): seçili cihazların hiçbirinde uygulaması olmayan madde devre
       // dışı + ipucu (araç çubuğu aynı maddeleri kullanır) — bkz. ui.devices.Platforms, platforms/README.md.
       return ankamon.ui.devices.Platforms.decorate(menu, devices);
-    },
-
-    /**
-     * Bir ya da daha fazla cihazı; loglarını ve sensör geçmişini de dahil ederek TAMAMEN siler
-     * (toolbar "Sil" düğmesi işaretli tüm cihazları, satır sağ menüsü tek cihazı [device] olarak
-     * gönderir) — bkz. backend DevicesApi::delete (logs + metrics). Silinen cihaz engellenmez: hâlâ
-     * log gönderiyorsa worker kaydı kendiliğinden yeniden açar.
-     *
-     * İlerleme penceresi her cihaz için ayrı bir satırla açılır ve kayıtlar SIRAYLA (paralel değil)
-     * silinir; her DELETE sonucu geldikçe o satır anlık "⏳ siliniyor…" → "✓/✕ ..." olarak güncellenir
-     * — sessizce yalnız listeyi yenileyip tek bir özet göstermek yerine.
-     */
-    async __delete(devices) {
-      const esc = v => qx.bom.String.escape(String(v ?? "—"));
-      const name = b => b.label || b.hostname || b.ip || ("#" + b.id);
-      const question = devices.length === 1
-        ? `<b>${esc(name(devices[0]))}</b> kaydı, logları ve sensör geçmişiyle birlikte TAMAMEN silinsin mi? Bu işlem geri alınamaz.`
-        : `Seçili <b>${devices.length}</b> cihaz kaydı, logları ve sensör geçmişiyle birlikte TAMAMEN silinsin mi?<br>` +
-          `${devices.map(b => esc(name(b))).join(", ")}<br>Bu işlem geri alınamaz.`;
-      const sure = await ankamon.ui.Dialog.confirm(question, "Sil");
-      if (!sure) {
-        return;
-      }
-
-      const win = ankamon.ui.Dialog.window("Siliniyor…", 480);
-      const rowLabels = new Map();
-      devices.forEach(device => {
-        const label = new qx.ui.basic.Label(`⏳ <b>${esc(name(device))}</b> siliniyor…`).set({ rich: true, wrap: true });
-        win.add(label);
-        rowLabels.set(device.id, label);
-      });
-      win.open();
-
-      let ok = 0;
-      let failed = 0;
-      for (const device of devices) {
-        try {
-          const r = await ankamon.io.Api.del("/devices/" + device.id);
-          ok++;
-          rowLabels.get(device.id).setValue(
-            `✓ <b>${esc(name(device))}</b> silindi — ${r.logs_deleted ?? 0} log kaydı, ` +
-            `${r.metrics_deleted ?? 0} sensör ölçümü temizlendi.`);
-        } catch (e) {
-          failed++;
-          rowLabels.get(device.id).setValue(`✕ <b>${esc(name(device))}</b> silinemedi — Hata: ${esc(e.message || e)}`);
-        }
-        this.refresh();
-      }
-
-      win.add(new qx.ui.basic.Label(
-        failed
-          ? (ok ? `${ok} kayıt silindi, ${failed} kayıt silinemedi.` : `${failed} kayıt silinemedi.`)
-          : `${ok} kayıt, logları ve sensör geçmişiyle birlikte tamamen silindi.`
-      ).set({ rich: true, wrap: true, font: "bold" }));
-      const close = new qx.ui.form.Button("Tamam");
-      close.addListener("execute", () => win.close());
-      ankamon.ui.Dialog.buttons(win, [close]);
     }
   }
 });
