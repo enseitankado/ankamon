@@ -123,7 +123,7 @@ qx.Class.define("ankamon.page.Network", {
       { id: "exp", label: "", width: 30 },
       { id: "status", label: "Durum", width: 90 },
       // Yönetilebilir (kullanıcı isteği 2026-11-24): Akıllı Tahtalar/grup grid'iyle AYNI ölçü ve metin — tek kaynak
-      // page.Devices.manageableText (cihaz kaydı + SSH ile root girişi biliniyor; anlık SSH kopukluğu Hayır yapmaz).
+      // page.Devices.manageableText (cihaz kaydı + SSH ile root girişi biliniyor; açık cihazda anlık durum, kapalı cihazda son bilinen).
       // Cihaz kaydı olmayan varlık (yazıcı, kamera…) Hayır. Cihaz kayıtları okunamıyorsa (yetki yok) boş.
       { id: "manageable", label: "Yönetilebilir", width: 105, choices: true, hint: ankamon.page.Devices.MANAGEABLE_HINT },
       // Ses (kullanıcı isteği 2026-11-26): Akıllı Tahtalar'daki Ses sütunuyla aynı kısa değer ("%65", "Sessiz", " ≤50") —

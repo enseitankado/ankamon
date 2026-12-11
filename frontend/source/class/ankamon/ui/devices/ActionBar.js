@@ -542,7 +542,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
           onSel: all.filter(b => isOn(b) && chosen.has(b.id)).length, offSel: all.filter(b => !isOn(b) && chosen.has(b.id)).length };
       }
       // Yönetilebilirlik de anahtarda (kullanıcı isteği 2026-12-04): SSH girişi düşen/dönen cihazda düğmeler tazelensin.
-      const key = JSON.stringify([this.__totals, devices.map(b => [b.id, b.online, b.session_username, b.session_locked, b.screen_locked, b.input_locks,
+      const key = JSON.stringify([this.__totals, devices.map(b => [b.id, b.online, b.alive, b.session_username, b.session_locked, b.screen_locked, b.input_locks,
         b.display_state, b.relay_source, b.relay_is_source, b.manageable, b.ssh_login_failing, b.ssh_auth, b.ssh_identity_changed])]);
       if (key === this.__stateKey) {
         return;
@@ -553,7 +553,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       const blocked = devices.map(b => ankamon.page.Devices.sshBlocked(b));
       const blockedTip = devices.length && blocked.every(Boolean)
         ? `seçili ${devices.length > 1 ? "cihazların hiçbiri" : "cihaz"} şu an yönetilemiyor (Yönetilebilir: ${[...new Set(blocked)].join(", ")}) — ` +
-          "cihaz açık ama Ankamon uzaktan yönetim bağlantısıyla giriş yapamıyor; bu işler yapılamaz. Nedeni Yönetilebilir hücresinin ipucunda; giriş bilgileri " +
+          "cihaz açık ama Ankamon uzaktan yönetim bağlantısı kuramıyor; bu işler yapılamaz. Nedeni Yönetilebilir hücresinin ipucunda; giriş bilgileri " +
           "Cihaz ayrıntıları ▸ Uzak bağlantı'dan düzeltilir."
         : null;
       const cur = this.__current();

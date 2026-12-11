@@ -1301,7 +1301,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      */
     sshView(device) {
       const blocked = ankamon.page.Devices.sshBlocked(device);
-      return blocked ? Object.assign({}, device, { online: false, ssh_blocked: blocked }) : device;
+      // ssh_silent: servis/sensör portu da yanıt vermiyor — ağ kaydı uyuyan cihazı da canlı gösterebilir, WoL açık kalır.
+      return blocked ? Object.assign({}, device, { online: false, ssh_blocked: blocked, ssh_silent: !device.online }) : device;
     },
 
     /** Devre dışı sağ menü maddelerinin opaklığı (bkz. menuButton). */
@@ -1348,8 +1349,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         if (!can("power")) {
           return;
         }
-        // Yönetilemeyen açık cihaz (ssh_blocked — sshView) ne açılır ne kapatılır: açık ama SSH girişi yok.
-        const off = devices.filter(b => !b.online && !b.ssh_blocked);
+        // Yönetilemeyen açık cihaz (ssh_blocked — sshView) kapatılamaz; portu yanıt veriyorsa açılacak bir şey de yok.
+        const off = devices.filter(b => !b.online && (!b.ssh_blocked || b.ssh_silent));
         const on = devices.filter(b => b.online);
         const n = list => (list.length > 1 ? ` (${list.length} cihaz)` : "");
         add(ICON.wol, "Bilgisayarı aç (WoL)" + n(off), () => this.wol(off, user, sessionOps));

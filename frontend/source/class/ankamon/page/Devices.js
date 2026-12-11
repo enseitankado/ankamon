@@ -432,7 +432,8 @@ qx.Class.define("ankamon.page.Devices", {
       "• kayıt yok: Ankamon'a istemci olarak eklenmemiş\n" +
       "• onaysız: yönetici henüz onaylamamış\n" +
       "• yönetim kimliği değişti: kayıtlı olandan farklı bir cihaz yönetim kimliği gösteriyor\n" +
-      "• anahtar / parola / cihaza özel parola: cihaz bu yolla girişi kabul etmiyor\n" +
+      "• anahtar / parola / cihaza özel parola: cihaz açık ama bu yolla giriş yapılamıyor (girişi kabul etmiyor ya da yönetim " +
+      "servisi yanıt vermiyor)\n" +
       "• servis kapalı: yönetim servisine bugüne dek bağlanılamadı\n\n" +
       "Onay bekliyor — katılım komutu çalıştırılmış, yöneticinin onayı bekleniyor.",
 
@@ -466,6 +467,10 @@ qx.Class.define("ankamon.page.Devices", {
           "Uzak bağlantı'dan düzeltilir.",
         "servis kapalı": "Ankamon bu cihazın yönetim servisine bugüne dek bağlanamadı: cihaz kapalı ya da yönetim servisi çalışmıyor."
       };
+      // Servis yanıt vermiyorsa «girişi kabul etmiyor» açıklaması yanlış olur: yalnız anlık durum notu.
+      if (this.serviceSilent(device)) {
+        return `${note}\n\n${own}`;
+      }
       const m = /^(Evet|Hayır) \((.*)\)$/.exec(text);
       const body = m ? (m[1] === "Evet" ? yes : no)[m[2]] : null;
       return [note, body].filter(Boolean).join("\n\n") || null;
@@ -477,13 +482,11 @@ qx.Class.define("ankamon.page.Devices", {
     },
 
     /**
-     * "Yönetilebilir" sütunu — TEK KAYNAK (Akıllı Tahtalar/grup grid'i, Ağ ▸ Varlıklar, Cihaz ayrıntıları). Kararlı ölçü
-     * (kullanıcı isteği 2026-11-24): Ankamon'un cihaza SSH ile root girişi yapabildiği BİLİNİYOR mu — şu an başarılı
-     * (DevicesApi manageable) ya da daha önce en az bir kez başarılı oturum yoklaması (session_checked_at; worker
-     * tasks/session_probe yalnız başarılı girişte yazar). Anlık SSH kopukluğu «Hayır» yapmaz: kapatılan bilgisayarda sshd
-     * önce durur, ağ taraması onu birkaç dakika daha çevrim içi görür — «çevrim içi + Hayır» görünüp sonra çevrim dışına
-     * düşüyordu. Anlık durum manageableNote ile hücre ipucunda. Giriş reddediliyorsa (ssh_login_failing) «Hayır (yöntem)».
-     * SSH isteyen işlemlerin etkinliği bu sütuna değil device.online'a bakar.
+     * "Yönetilebilir" sütunu — TEK KAYNAK (Akıllı Tahtalar/grup grid'i, Ağ ▸ Varlıklar, Cihaz ayrıntıları). Açık (ağda canlı)
+     * cihazda anlık ölçü (kullanıcı isteği 2026-12-11): yönetim girişi şu an başarılı değilse (DevicesApi manageable) —
+     * servis kapalı ya da giriş reddediliyor — hemen «Hayır (yöntem)». Kapalı cihazda kararlı ölçü (kullanıcı isteği
+     * 2026-11-24): daha önce en az bir kez başarılı oturum yoklaması (session_checked_at; worker tasks/session_probe yalnız
+     * başarılı girişte yazar) varsa «Evet (yöntem)».
      */
     manageableText(device) {
       if (!device || device.passive) {
@@ -499,7 +502,7 @@ qx.Class.define("ankamon.page.Devices", {
       if (device.manageable ?? device.online) {
         return `Evet (${method})`;
       }
-      if (device.ssh_login_failing) {
+      if (device.ssh_login_failing || (device.alive ?? device.online)) {
         return `Hayır (${method})`;
       }
       return device.session_checked_at ? `Evet (${method})` : "Hayır (servis kapalı)";
@@ -512,26 +515,38 @@ qx.Class.define("ankamon.page.Devices", {
 
     /**
      * SSH isteyen işler bu cihazda ŞU AN yapılamıyor mu (kullanıcı isteği 2026-12-04, vaka b8:27:eb:c3:a5:90 — Raspberry Pi 3):
-     * cihaz açık (SSH/sensör portu yanıt veriyor: device.online) ama «Yönetilebilir» Hayır — Ankamon root girişi yapamıyor
-     * (anahtar/parola reddediliyor), cihaz onaysız ya da SSH kimliği değişmiş. Böyle cihazda araç çubuğu ve sağ menünün SSH isteyen
-     * maddeleri kapalıdır (ui.DeviceOps.sshView — menü gövdesi cihazı kapalı sayar). Çevrim dışı cihazda null (menü zaten kapalı
-     * cihaz menüsü). @return {String|null} «Yönetilebilir» metni (ör. "Hayır (anahtar)") ya da null
+     * cihaz açık (ağda canlı) ama «Yönetilebilir» Hayır — yönetim servisi yanıt vermiyor, giriş reddediliyor, cihaz onaysız ya da
+     * SSH kimliği değişmiş. Böyle cihazda araç çubuğu ve sağ menünün SSH isteyen maddeleri kapalıdır (ui.DeviceOps.sshView —
+     * menü gövdesi cihazı kapalı sayar), düğme ipucu nedeni söyler. Kapalı cihazda null (menü zaten kapalı cihaz menüsü).
+     * @return {String|null} «Yönetilebilir» metni (ör. "Hayır (anahtar)") ya da null
      */
     sshBlocked(device) {
-      if (!device || !device.online || device.passive) {
+      if (!device || !(device.alive ?? device.online) || device.passive) {
         return null;
       }
       const text = this.manageableText(device);
       return text.startsWith("Hayır") ? text : null;
     },
 
-    /** Yönetilebilir «Evet» ama SSH şu an yanıt vermiyorsa hücre ipucu (anlık durum); değilse null. */
+    /** Cihaz açık, onaylı, kimliği aynı ama yönetim servisi yanıt vermiyor mu (giriş reddi değil). */
+    serviceSilent(device) {
+      return !!device && !device.passive && device.ssh_auth !== "none" && !device.ssh_identity_changed &&
+        !(device.manageable ?? device.online) && !device.ssh_login_failing && !!(device.alive ?? device.online);
+    },
+
+    /** Yönetim bağlantısı yanıt vermiyorsa hücre ipucu / Cihaz ayrıntıları notu (anlık durum); değilse null. */
     manageableNote(device) {
-      if (!device || device.passive || (device.manageable ?? device.online) || !this.manageableYes(device)) {
+      const silent = this.serviceSilent(device);
+      if (!silent && (!device || device.passive || (device.manageable ?? device.online) || !this.manageableYes(device))) {
         return null;
       }
-      return "Uzaktan yönetim bağlantısı şu an yanıt vermiyor (cihaz kapanıyor ya da kapalı olabilir). Son başarılı giriş: " +
-        ankamon.util.Format.ago(device.session_checked_at) + ". Komut, ekran gibi işlemler cihaz yeniden yanıt verince çalışır.";
+      const last = device.session_checked_at
+        ? `Son başarılı giriş: ${ankamon.util.Format.ago(device.session_checked_at)}.`
+        : "Bugüne dek başarılı giriş yok.";
+      const why = silent
+        ? "Cihaz açık ama uzaktan yönetim servisi yanıt vermiyor (servis çalışmıyor ya da güvenlik duvarı engelliyor olabilir)."
+        : "Uzaktan yönetim bağlantısı şu an yanıt vermiyor (cihaz kapalı olabilir).";
+      return `${why} ${last} Komut, ekran gibi işlemler cihaz yeniden yanıt verince çalışır.`;
     },
 
     /**
@@ -1679,8 +1694,6 @@ qx.Class.define("ankamon.page.Devices", {
           id: b.id, name: b.label || b.hostname || b.ip || ("#" + b.id), online: !!b.online, alive: !!(b.alive ?? b.online),
           // Müdahale bandı (fare/dokunmatik kilidi) yalnız Linux cihazda (bkz. screen/index.html setControl).
           os_family: b.os_family || null,
-          // Yönetilebilir (kararlı, manageableText): SSH anlık kopuksa kutucuk «yönetilemiyor» yerine «kapanıyor olabilir» der.
-          sshKnown: ankamon.page.Devices.manageableYes(b),
           whoami: whoami.get(b.id) || null,
           // Kapatma/yeniden başlatma komutu cihaza ulaştı ("shutdown" | "reboot" | null): kutucuk bu sürede akış hatası,
           // "Bağlanıyor…" ya da «bağlantı yanıt vermiyor» yerine "Kapanıyor…"/"Yeniden başlatılıyor…" gösterir (kullanıcı isteği 2026-12-09).
