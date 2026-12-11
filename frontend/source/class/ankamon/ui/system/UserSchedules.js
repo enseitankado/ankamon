@@ -29,6 +29,8 @@
  * Sistem ▸ Zamanlanmış görevler'in "Görevler" ve "Sonuçlar" bölümleri (kullanıcı isteği 2026-11-13; API SchedulesApi,
  * worker tasks/user_schedules.py):
  *   - Görevler: kullanıcı tanımlı zamanlamalar — Yeni / Düzenle (çift tık) / Şimdi çalıştır / Etkinleştir-Durdur / Sil.
+ *     Ankamon'un kendi kurduğu varsayılan görevler farklı satır rengiyle (ipucu nedenini söyler); «Oluşturan» sütunu
+ *     (kullanıcı isteği 2026-12-11).
  *   - Sonuçlar: zamanlanmış görevlerin her çalıştırması ve Ankamon'un kendi otomatik görevleri (ör. haftalık otomatik
  *     SSH denetimi) — cihaz başına başarılı/hatalı/ulaşılamadı sayıları; çift tık görev çıktısını açar (ui.Jobs),
  *     SSH denetimi ve anomali taraması sonuçları ayrıca Sağlık ▸ Denetle'de (sağ menü) — olağan yerlerine de yansır.
@@ -49,6 +51,8 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
   },
 
   members: {
+    BUILTIN_HINT: "Bu satır farklı renkte çünkü görevi bir kullanıcı değil Ankamon'un kendisi oluşturdu: kurulumla gelen " +
+      "varsayılan bakım görevi.",
     /** @type {qx.ui.container.Composite} Görevler bölmesi */
     tasks: null,
     /** @type {qx.ui.container.Composite} Sonuçlar bölmesi */
@@ -84,6 +88,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       box.add(bar);
       this.__table = this.__page._createTable([
         { id: "name", label: "Görev", width: 210 },
+        { id: "creator", label: "Oluşturan", width: 130 },
         { id: "type", label: "Tür", width: 150 },
         { id: "what", label: "Ayrıntı", width: 220 },
         { id: "target", label: "Hedef", width: 200 },
@@ -93,6 +98,14 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
         { id: "result", label: "Son sonuç", width: 170 },
         { id: "state", label: "Durum", width: 80 }
       ], { prefsKey: "system.userSchedules.columns", filterable: true });
+      const builtin = row => !!((this.__schedules || [])[row[0]] || {}).builtin;
+      this.__table.setDataRowRenderer(new ankamon.ui.table.GroupRowRenderer(builtin));
+      const model = this.__table.getTableModel();
+      const columns = [];
+      for (let col = 1; col < model.getColumnCount(); col++) {
+        columns.push({ id: model.getColumnId(col), cellHint: row => (builtin(row) ? this.BUILTIN_HINT : null) });
+      }
+      ankamon.page.Base.setCellHints(this.__table, columns);
       this.__table.getSelectionModel().addListener("changeSelection", () => this.__sync());
       this.__table.addListener("cellDbltap", () => this.__edit(this.__selected()));
       box.add(this.__table, { flex: 1 });
@@ -124,7 +137,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
     },
 
     async load() {
-      const d = await ankamon.io.Api.get("/schedules");
+      const [d] = await Promise.all([ankamon.io.Api.get("/schedules"), ankamon.ui.devices.Platforms.load().catch(() => {})]);
       this.__types = d.types;
       this.__serverTypes = d.server_types || []; // cihazda değil Ankamon sunucusunda çalışan türler (hedefsiz)
       const ext = this.__extTypes = d.ext_types || {}; // eklentilerin zamanlanabilen görev türleri (yalnız ad; ör. av_scan)
@@ -138,8 +151,9 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       const F = ankamon.util.Format;
       const at = sec => (sec ? F.dateTime(sec * 1000) : "");
       this.__table.getTableModel().setData(d.schedules.map((s, i) => [
-        i, s.name, d.types[s.job_type] || ext[s.job_type] || s.job_type, this.__what(s),
-        s.target_mode === "none" ? "Ankamon sunucusu" : s.target_mode === "all_online" ? "Çevrimiçi bütün cihazlar"
+        i, s.name, s.builtin ? "Ankamon (varsayılan)" : s.created_by || "(silinmiş hesap)",
+        d.types[s.job_type] || ext[s.job_type] || s.job_type, this.__what(s),
+        s.target_mode === "none" ? "Ankamon sunucusu" : s.target_mode === "all_online" ? "Çevrimiçi bütün cihazlar" + this.__osNote(s)
           : `${s.device_ids.length} cihaz: ${s.device_names || ""}`,
         this.__when(s), s.run_requested ? "şimdi (elle)…" : !s.enabled ? "—" : s.repeat === "when_online"
           ? `cihaz çevrimiçi olunca (${s.device_ids.length - (s.fired_device_ids || []).length} bekliyor)`
@@ -186,6 +200,12 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       }
       // Eklenti türünün başlığını eklentinin kendisi verir (Core\JobTypes spec — ör. "…: tam").
       return this.__types && !this.__types[s.job_type] ? s.job_title || "" : "";
+    },
+
+    /** İşletim sistemi süzgeci olan «çevrimiçi bütün cihazlar» hedefinin eki: " (Linux, Windows)". */
+    __osNote(s) {
+      const P = ankamon.ui.devices.Platforms;
+      return (s.target_os || []).length ? ` (${s.target_os.map(f => P.label(f)).join(", ")})` : "";
     },
 
     __when(s) {

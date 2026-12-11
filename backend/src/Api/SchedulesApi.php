@@ -38,6 +38,7 @@ use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\ExternalToolUpdates;
 use Ankamon\Core\JobTypes;
+use Ankamon\Core\Platforms;
 use Ankamon\Core\Request;
 
 /**
@@ -87,6 +88,11 @@ final class SchedulesApi
     private const REPEATS = ['once', 'interval', 'weekly', 'when_online'];
     private const TARGETS = ['devices', 'all_online', 'none'];
 
+    /** Kayıtlı gizli değerin arayüze, job_params'a ve job_request'e yazılan yer tutucusu (göç 102). */
+    private const KEPT_SECRET = '***';
+    /** Gizli değerlerin şifreleme anahtarı (worker ssh_trust.CRED_KEY ile aynı dosya). */
+    private const SECRET_KEY_FILE = '/data/ssh/cred.key';
+
     public function index(Request $request, array $user): array
     {
         $schedules = Db::all(
@@ -95,7 +101,7 @@ final class SchedulesApi
                     to_char(s.time_of_day, 'HH24:MI') AS time_of_day, s.weekdays,
                     extract(epoch FROM s.next_run_at)::bigint AS next_run_at,
                     extract(epoch FROM s.last_run_at)::bigint AS last_run_at, s.last_job_id, s.run_requested, s.fired_device_ids,
-                    j.status AS last_status, j.summary AS last_summary, u.username AS created_by,
+                    j.status AS last_status, j.summary AS last_summary, u.username AS created_by, s.builtin, s.target_os,
                     (SELECT string_agg(COALESCE(NULLIF(d.label, ''), d.hostname, host(d.ip)), ', ' ORDER BY d.label)
                        FROM devices d WHERE d.id = ANY(s.device_ids)) AS device_names
              FROM user_schedules s
@@ -111,6 +117,7 @@ final class SchedulesApi
             $s['device_ids'] = self::intArray($s['device_ids']);
             $s['weekdays'] = self::intArray($s['weekdays']);
             $s['fired_device_ids'] = self::intArray($s['fired_device_ids']);
+            $s['target_os'] = self::textArray($s['target_os']);
         }
         unset($s);
         // ext_types: eklentilerin zamanlanabilen görev türleri (Core\JobTypes) — formlarını eklentinin hazır komut kaynağı verir
@@ -170,6 +177,9 @@ final class SchedulesApi
         }
         $job = is_array($row['job_request']) ? $row['job_request'] : (json_decode((string) $row['job_request'], true) ?: []);
         try {
+            if (isset($row['id'])) {
+                $job = self::withSecrets((int) $row['id'], $job);   // biçim denetimi yer tutucuda değil gerçek değerde
+            }
             (new JobsApi())->spec(Request::fromBody($job), $user);
         } catch (ApiError) {
             return false;
@@ -261,24 +271,37 @@ final class SchedulesApi
             throw ApiError::badRequest('Zamanlanamayan görev türü.');
         }
         unset($job['device_ids'], $job['board_ids'], $job['all_online']);
+        $secretKeys = [];
         if ($job['type'] === 'action') {
-            // Parola gibi gizli değer isteyen hazır işlemler zamanlanmaz: gizli değer veritabanında açık saklanmasın.
             $action = Actions::all()[(string) ($job['action'] ?? '')] ?? null;
             if (!empty($action['ui'])) {
-                // Kendi penceresi olan hazır komut (ör. Disk editörü) zamanlanmaz.
+                // Kendi penceresi olan hazır komut (Disk editörü): çalıştırılacak sabit bir komut yoktur, zamanlanmaz.
                 throw ApiError::badRequest($action['title'] . ' kendi penceresinde çalışır; zamanlanamaz.');
             }
-            // Boş bırakılan gizli parametre saklanacak bir sır taşımaz (ör. TiHA adımı tahtadaki mevcut ayarlarıyla
-            // uygulanır, değer paketi boş — kullanıcı isteği 2026-11-23): yalnız DOLU gizli değer reddedilir.
+            // Parola türündeki parametreler (kullanıcı isteği 2026-12-11: bütün hazır komutlar zamanlanabilir) şifrelenerek
+            // saklanır (göç 102). Düzenlemede '***' = «kayıtlı değer kalsın»: doğrulamadan önce çözülür.
             foreach ($action['params'] ?? [] as $param) {
-                $given = trim((string) (((array) ($job['values'] ?? []))[$param['key']] ?? $param['default'] ?? ''));
-                if (($param['type'] ?? 'text') === 'password' && $given !== '') {
-                    throw ApiError::badRequest('Parola isteyen hazır işlemler zamanlanamaz (gizli değer saklanmaz).');
+                if (($param['type'] ?? 'text') === 'password') {
+                    $secretKeys[] = (string) $param['key'];
                 }
             }
+            $job = self::keepSecrets($id, $job, $secretKeys, $user);
         }
         // Elle başlatılan görevin AYNI doğrulaması ve yetki denetimi.
-        [$type, , $title, $params, $needsDevices] = (new JobsApi())->spec(Request::fromBody($job), $user);
+        [$type, $feature, $title, $params, $needsDevices] = (new JobsApi())->spec(Request::fromBody($job), $user);
+        $required = self::requiredFeatures($type, $feature, $params);
+
+        $secrets = [];
+        foreach ($secretKeys as $key) {
+            $value = (string) ($params['values'][$key] ?? '');
+            if ($value !== '') {
+                $secrets[$key] = $value;
+                $params['values'][$key] = self::KEPT_SECRET;
+                $job['values'][$key] = self::KEPT_SECRET;
+            }
+        }
+        $secretText = $secrets ? json_encode($secrets, JSON_UNESCAPED_UNICODE) : null;
+        $secretKey = $secrets ? self::secretKey() : '';
 
         // Sunucuda çalışan türün hedefi yoktur; cihaz türü "hedefsiz" kaydedilemez.
         $server = in_array($type, self::serverTypes(), true);
@@ -289,6 +312,19 @@ final class SchedulesApi
         if ($mode === 'all_online' && AssetGroupScope::restricted($user)) {
             // Worker kapsamı bilmez: «bütün çevrimiçi cihazlar» kısıtlı kullanıcının göremediği cihazlarda da çalışırdı.
             throw ApiError::forbidden('Varlık erişimi gruplarla sınırlı hesap «bütün çevrimiçi cihazlar» hedefini seçemez; cihazları seçin.');
+        }
+        // Çevrimiçi bütün cihazlar hedefinde işletim sistemi süzgeci (boş = hepsi).
+        $targetOs = [];
+        if ($mode === 'all_online') {
+            $families = array_keys((array) (Platforms::catalog()['families'] ?? []));
+            $wanted = array_map('strval', (array) $request->input('target_os', []));
+            if (array_diff($wanted, $families)) {
+                throw ApiError::badRequest('Geçersiz işletim sistemi seçimi.');
+            }
+            $targetOs = array_values(array_intersect($families, $wanted));
+            if (count($targetOs) === count($families)) {
+                $targetOs = [];
+            }
         }
         $deviceIds = array_values(array_unique(array_filter(array_map('intval', (array) $request->input('device_ids', [])))));
         if ($mode === 'devices') {
@@ -351,6 +387,7 @@ final class SchedulesApi
             $name, $enabled, $type, $title, json_encode($params ?: new \stdClass(), JSON_UNESCAPED_UNICODE),
             json_encode($job, JSON_UNESCAPED_UNICODE), $mode, '{' . implode(',', $deviceIds) . '}', $repeat,
             $runAt, $interval, $timeOfDay, '{' . implode(',', $weekdays) . '}',
+            '{' . implode(',', $targetOs) . '}', '{' . implode(',', $required) . '}', $secretText, $secretText, $secretKey,
         ];
         // next_run_at boşaltılır: worker (≤10 sn) yeni zamanı hesaplar (tek hesap yeri — tasks/user_schedules.py).
         if ($id) {
@@ -358,7 +395,9 @@ final class SchedulesApi
                 "UPDATE user_schedules SET name = ?, enabled = ?, job_type = ?, job_title = ?, job_params = ?::jsonb,
                         job_request = ?::jsonb, target_mode = ?, device_ids = ?::int[], repeat = ?,
                         run_at = to_timestamp(?::bigint), interval_minutes = ?::int, time_of_day = ?::time,
-                        weekdays = ?::smallint[], next_run_at = NULL, fired_device_ids = '{}', updated_at = now()
+                        weekdays = ?::smallint[], target_os = ?::text[], required_features = ?::text[],
+                        secrets_enc = CASE WHEN ?::text IS NULL THEN NULL ELSE pgp_sym_encrypt(?::text, ?::text) END,
+                        next_run_at = NULL, fired_device_ids = '{}', updated_at = now()
                  WHERE id = ?",
                 array_merge($values, [$id])
             );
@@ -368,9 +407,11 @@ final class SchedulesApi
         } else {
             $id = (int) Db::value(
                 "INSERT INTO user_schedules (name, enabled, job_type, job_title, job_params, job_request, target_mode,
-                        device_ids, repeat, run_at, interval_minutes, time_of_day, weekdays, created_by)
+                        device_ids, repeat, run_at, interval_minutes, time_of_day, weekdays, target_os, required_features,
+                        secrets_enc, created_by)
                  VALUES (?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?::int[], ?, to_timestamp(?::bigint), ?::int, ?::time,
-                        ?::smallint[], ?) RETURNING id",
+                        ?::smallint[], ?::text[], ?::text[],
+                        CASE WHEN ?::text IS NULL THEN NULL ELSE pgp_sym_encrypt(?::text, ?::text) END, ?) RETURNING id",
                 array_merge($values, [$user['id']])
             );
         }
@@ -431,6 +472,98 @@ final class SchedulesApi
             ?? throw ApiError::notFound();
         Audit::log($user, $request, 'schedule.delete', (string) $name);
         return ['ok' => true];
+    }
+
+    /** Gizli değer anahtarı; okunamıyorsa görev kaydedilmez (değer açık yazılmaz). */
+    private static function secretKey(): string
+    {
+        $key = trim((string) @file_get_contents(self::SECRET_KEY_FILE));
+        if ($key === '') {
+            throw ApiError::badRequest('Parola şifrelenemiyor: sunucunun şifreleme anahtarı henüz hazır değil.');
+        }
+        return $key;
+    }
+
+    /**
+     * Saklı görev tanımındaki '***' yer tutucularını kayıtlı gizli değerlerle doldurur (yalnız sunucu içi doğrulama).
+     * @param array<string,mixed> $job
+     * @return array<string,mixed>
+     */
+    private static function withSecrets(int $id, array $job): array
+    {
+        $values = (array) ($job['values'] ?? []);
+        if (!in_array(self::KEPT_SECRET, $values, true)) {
+            return $job;
+        }
+        $plain = Db::value(
+            'SELECT pgp_sym_decrypt(secrets_enc, ?::text) FROM user_schedules WHERE id = ? AND secrets_enc IS NOT NULL',
+            [self::secretKey(), $id]
+        );
+        $stored = json_decode((string) $plain, true) ?: [];
+        foreach ($values as $key => $value) {
+            if ($value === self::KEPT_SECRET && isset($stored[$key])) {
+                $values[$key] = $stored[$key];
+            }
+        }
+        $job['values'] = $values;
+        return $job;
+    }
+
+    /**
+     * Düzenlemede «kayıtlı parola kalsın» ('***'). Yalnız aynı hazır komutta ve görevi oluşturan ya da yönetici için: başkası
+     * hedefleri değiştirip bilmediği parolayı istediği cihaza gönderemesin.
+     * @param array<string,mixed> $job
+     * @param list<string> $secretKeys
+     * @param array<string,mixed> $user
+     * @return array<string,mixed>
+     */
+    private static function keepSecrets(int $id, array $job, array $secretKeys, array $user): array
+    {
+        $values = (array) ($job['values'] ?? []);
+        $kept = array_filter($secretKeys, static fn(string $k) => ($values[$k] ?? null) === self::KEPT_SECRET);
+        if (!$kept) {
+            return $job;
+        }
+        $row = $id ? Db::one('SELECT created_by, job_request FROM user_schedules WHERE id = ?', [$id]) : null;
+        $old = $row ? (json_decode((string) $row['job_request'], true) ?: []) : [];
+        if (!$row || ($old['action'] ?? null) !== ($job['action'] ?? null)
+            || (empty($user['is_admin']) && (int) $row['created_by'] !== (int) $user['id'])) {
+            throw ApiError::badRequest('Parolayı yeniden yazın (kayıtlı parola bu görev ya da hesap için kullanılamaz).');
+        }
+        $filled = self::withSecrets($id, $job);
+        foreach ($kept as $key) {
+            if (($filled['values'][$key] ?? null) === self::KEPT_SECRET) {
+                throw ApiError::badRequest('Kayıtlı parola bulunamadı; parolayı yeniden yazın.');
+            }
+        }
+        return $filled;
+    }
+
+    /**
+     * Zamanı gelince worker'ın oluşturanda arayacağı yetki atomları (JobsApi::spec'in istedikleriyle aynı).
+     * @param array<string,mixed> $params
+     * @return list<string>
+     */
+    private static function requiredFeatures(string $type, string $feature, array $params): array
+    {
+        $list = [Auth::feature($feature)];
+        if (in_array($type, ['diagnose', 'anomaly_scan'], true)) {
+            $list[] = 'anomalies.reports.manage';
+        }
+        if ($type === 'action' && ($params['action'] ?? '') === 'user-password') {
+            $names = preg_split('/[\s,]+/', strtolower((string) ($params['values']['KULLANICILAR'] ?? '')), -1, PREG_SPLIT_NO_EMPTY);
+            foreach (array_intersect(['etapadmin', 'root'], $names) as $account) {
+                $list[] = "devices.passwords.$account";
+            }
+        }
+        return array_values(array_unique($list));
+    }
+
+    /** PostgreSQL dizi metni ("{linux,windows}") → metin listesi (aile adları: virgül/tırnak içermez). */
+    private static function textArray(mixed $value): array
+    {
+        $text = trim((string) $value, '{}');
+        return $text === '' ? [] : explode(',', $text);
     }
 
     /** PostgreSQL dizi metni ("{1,2}") → tamsayı listesi. */

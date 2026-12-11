@@ -30,10 +30,14 @@
  * Bölümler: ad · görev (tür + türe göre ayarlar: hazır işlem ve alanları, serbest komut (Linux/Windows/macOS), anomali
  * türleri) · hedef (seçili cihazlar — aranabilir onay kutulu liste — ya da çalışma anında çevrimiçi tüm cihazlar) ·
  * zaman (bir kez / seçili günlerde saatinde / aralıkla). Kaydederken sunucu görevi elle başlatılanla AYNI kurallarla
- * doğrular (SchedulesApi → JobsApi::spec). Parola isteyen hazır işlemler zamanlanamaz (gizli değer saklanmaz).
+ * doğrular (SchedulesApi → JobsApi::spec).
+ * KALICI KURAL (kullanıcı isteği 2026-12-11): Komut çalıştır'daki BÜTÜN hazır komutlar zamanlanabilir; parametresi olanın
+ * alanları burada sorulur (DeviceOps.actionForm ile aynı form). Parola alanları sunucuda şifreli saklanır (göç 102),
+ * arayüze geri gelmez ('***' = kayıtlı değer kalsın). Tek istisna sabit komutu olmayan, kendi penceresiyle çalışan işlem
+ * (action.json "ui" — Disk editörü). Denetim: worker/tests/test_schedulable_ready_commands.py.
  * Hazır işlem seçicisinde Komut çalıştır'daki bütün hazır komutlar ve eklentilerin hazır komutları (ör. TiHA adımları —
  * ankamon.ext.Extensions.addReadyCommandSource "schedule") görünür (kullanıcı isteği 2026-11-23); zamanlanamayanlar
- * (kendi penceresi olan, parola isteyen) gerekçesiyle soluk.
+ * gerekçesiyle soluk.
  */
 qx.Class.define("ankamon.ui.system.ScheduleEditor", {
   type: "static",
@@ -95,7 +99,8 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
           ankamon.io.Api.get("/actions").then(r => r.actions),
           ankamon.io.Api.get("/devices").then(r => r.devices).catch(() => []),
           ankamon.io.Api.get("/anomalies", { limit: 1 }).then(r => r.kinds || {}).catch(() => ({})),
-          ankamon.ext.Extensions.readyCommands().catch(() => [])
+          ankamon.ext.Extensions.readyCommands().catch(() => []),
+          ankamon.ui.devices.Platforms.load().catch(() => {})
         ]);
       } catch (e) {
         ankamon.ui.Dialog.error(e);
@@ -202,7 +207,26 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       picker.box.set({ marginLeft: 22 });
       targetBox.add(picker.box);
       targetBox.add(targetAll);
-      const syncTarget = () => picker.box.setEnabled(targetSel.getValue());
+      // Çevrimiçi bütün cihazlarda işletim sistemi seçimi (kullanıcı isteği 2026-12-11): hepsi işaretliyse süzgeç yok.
+      const P = ankamon.ui.devices.Platforms;
+      const catalog = P.catalog();
+      const osBox = new qx.ui.container.Composite(new qx.ui.layout.HBox(12).set({ alignY: "middle" })).set({ marginLeft: 22 });
+      osBox.add(new qx.ui.basic.Label("İşletim sistemi:"));
+      const chosenOs = s.target_os || [];
+      const osChecks = (catalog.family_order || Object.keys(catalog.families || {})).map(family => {
+        const check = new qx.ui.form.CheckBox(P.label(family)).set({
+          value: !chosenOs.length || chosenOs.includes(family),
+          toolTipText: (catalog.families[family] || {}).detail || null
+        });
+        check.setUserData("family", family);
+        osBox.add(check);
+        return check;
+      });
+      targetBox.add(osBox);
+      const syncTarget = () => {
+        picker.box.setEnabled(targetSel.getValue());
+        osBox.setEnabled(targetAll.getValue());
+      };
       targetSel.addListener("changeValue", syncTarget);
       syncTarget();
 
@@ -311,10 +335,16 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
           return Math.floor(x.getTime() / 1000);
         };
         const server = isServer();
+        const families = osChecks.filter(c => c.getValue()).map(c => c.getUserData("family"));
+        if (!server && repeat !== "when_online" && targetAll.getValue() && osChecks.length && !families.length) {
+          ankamon.ui.Dialog.alert("En az bir işletim sistemi seçin.");
+          return;
+        }
         const payload = {
           id: s.id || undefined, name: (name.getValue() || "").trim(), enabled: enabled.getValue(), job,
           target_mode: server ? "none" : targetAll.getValue() ? "all_online" : "devices",
-          device_ids: server ? [] : [...picker.chosen()], repeat
+          device_ids: server ? [] : [...picker.chosen()], repeat,
+          target_os: families.length === osChecks.length ? [] : families
         };
         if (repeat === "once") {
           payload.run_at = stamp(date.getValue(), onceTime.getValue());
@@ -355,7 +385,6 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
     __actionBody(box, actions, req, extEntries = []) {
       const esc = qx.bom.String.escape;
       const select = new qx.ui.form.SelectBox();
-      const secret = a => (a.params || []).some(p => p.type === "password");
       const tip = (item, text) => item.set({ enabled: false, toolTipText: text });
       // Bütün hazır komutlar görünür; zamanlanamayanlar gerekçesiyle soluk (sunucu da reddeder — SchedulesApi).
       // Sağda tanımlı olduğu işletim sistemlerinin harfi (L/W/M — Komut çalıştır listesiyle aynı, anlamı ipucunda).
@@ -364,9 +393,7 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
         const item = new qx.ui.form.ListItem(`${a.category} — ${a.title}  [${P.letters(a.platforms)}]`, null, a)
           .set({ toolTipText: P.lettersHint(a.platforms) });
         if (a.ui) {
-          tip(item, `${a.title} kendi penceresinde çalışır; zamanlanamaz.`);
-        } else if (secret(a)) {
-          tip(item, "Parola isteyen işlemler zamanlanamaz (gizli değer saklanmaz).");
+          tip(item, `${a.title} elle kullanılan bir penceredir (çalıştırılacak sabit bir komutu yoktur); zamanlanamaz.`);
         }
         select.add(item);
         if (req && req.action === a.id && item.getEnabled()) {
@@ -410,18 +437,14 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
           return;
         }
         desc.setValue(esc(a.description || "").slice(0, 600));
-        if ((a.params || []).length) {
-          form = new ankamon.ui.Form();
-          const vals = req && req.action === a.id ? req.values || {} : {};
-          a.params.forEach(p => {
-            const v = vals[p.key] !== undefined ? vals[p.key] : p.default;
-            if (p.type === "select") {
-              form.select(p.key, p.label, p.options, v);
-            } else {
-              form.text(p.key, p.label, v);
-            }
-          });
+        form = ankamon.ui.DeviceOps.actionForm(a);
+        if (form) {
+          this.__fillForm(form, a, req && req.action === a.id ? req.values || {} : null);
           fields.add(form);
+          if (a.params.some(p => p.type === "password")) {
+            fields.add(new qx.ui.basic.Label("Parola şifrelenerek saklanır; ekranda, görev kayıtlarında ve çıktıda gösterilmez.")
+              .set({ rich: true, wrap: true, textColor: "app-muted", font: "small" }));
+          }
         }
       };
       select.addListener("changeSelection", draw);
@@ -436,9 +459,37 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
             }
             return extForm.values();
           }
-          return { type: "action", action: a.id, values: form ? form.values() : {} };
+          const values = form ? form.values() : {};
+          // Boş bırakılan kayıtlı parola: sunucudaki değer kalsın.
+          const stored = req && req.action === a.id ? req.values || {} : {};
+          (a.params || []).filter(p => p.type === "password" && !values[p.key] && stored[p.key] === "***")
+            .forEach(p => values[p.key] = "***");
+          return { type: "action", action: a.id, values };
         }
       };
+    },
+
+    /** Hazır komut formuna kayıtlı değerleri koyar (yeni görevde varsayılanlar kalır). */
+    __fillForm(form, action, values) {
+      action.params.forEach(p => {
+        const field = form.getField(p.key);
+        if (p.account_picker) {
+          // Komut çalıştır'daki kullanıcı listesi burada açılmaz (görev sonra, belki başka cihazlarda çalışır).
+          field.setPlaceholder("Kullanıcı adlarını virgülle ayırarak yazın");
+        }
+        if (!values || values[p.key] === undefined || p.derive) {
+          return;
+        }
+        if (p.type === "password") {
+          if (values[p.key] === "***") {
+            field.setPlaceholder("Kayıtlı — değiştirmeyecekseniz boş bırakın");
+          }
+        } else if (p.type === "select") {
+          field.setModelSelection([values[p.key]]);
+        } else {
+          field.setValue(String(values[p.key]));
+        }
+      });
     },
 
     /** Serbest komut: işletim sistemi ailesi başına kutu (boş bırakılan ailedeki cihazlar atlanır). */

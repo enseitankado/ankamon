@@ -45,7 +45,7 @@ import datetime as dt
 import json
 import logging
 
-from .. import activity
+from .. import activity, asset_scope_access, ssh_trust
 
 log = logging.getLogger(__name__)
 
@@ -87,12 +87,57 @@ def _targets(conn, s: dict) -> list[int]:
         rows = conn.execute("SELECT id FROM devices WHERE id = ANY(%s::int[]) ORDER BY id",
                             ([i for i in (s["device_ids"] or []) if i not in fired],)).fetchall()
     elif s["target_mode"] == "all_online":
-        rows = conn.execute("SELECT id FROM devices WHERE online AND ip IS NOT NULL ORDER BY id").fetchall()
+        # target_os boşsa bütün işletim sistemleri (göç 102); ailesi bilinmeyen cihaz Linux sayılır (platforms/catalog.json).
+        families = list(s.get("target_os") or [])
+        rows = conn.execute(
+            "SELECT id FROM devices WHERE online AND ip IS NOT NULL AND (cardinality(%s::text[]) = 0"
+            " OR coalesce(device_os_family(id), 'linux') = ANY(%s::text[])) ORDER BY id", (families, families)).fetchall()
     elif s["target_mode"] == "devices":
         rows = conn.execute("SELECT id FROM devices WHERE id = ANY(%s::int[]) ORDER BY id", (s["device_ids"] or [],)).fetchall()
     else:
         return []
     return [r["id"] for r in rows]
+
+
+def _creator_check(conn, s: dict, ids: list[int]) -> tuple[list[int], str | None]:
+    """Görevi oluşturanın yetkisi ve varlık kapsamı çalışma anında da geçerli (kullanıcı isteği 2026-12-11):
+    (çalışabilecek cihazlar, hiç çalışmayacaksa nedeni). Ankamon'un varsayılan görevlerinde (oluşturan yok) denetim yok."""
+    if s.get("created_by") is None:
+        return ids, None
+    user = conn.execute("SELECT username, is_admin, is_active, features FROM users WHERE id = %s",
+                        (s["created_by"],)).fetchone()
+    if user is None or not user["is_active"]:
+        return [], "Görevi oluşturan hesap kapalı"
+    if user["is_admin"]:
+        return ids, None
+    features = user["features"] or []
+    if isinstance(features, str):
+        features = json.loads(features)
+    if any(f not in features for f in (s.get("required_features") or [])):
+        return [], "Görevi oluşturan hesabın bu işi çalıştırma yetkisi artık yok"
+    if not ids:
+        return ids, None
+    denied = set(asset_scope_access.scope_denied_device_ids(conn, user["username"], ids))
+    allowed = [i for i in ids if i not in denied]
+    return allowed, None if allowed else "Hedef cihazlar görevi oluşturan hesabın yetkisi dışında"
+
+
+def _params(conn, s: dict) -> dict:
+    """Görev parametreleri; şifreli saklanan parola alanları burada çözülür (göç 102). Görev bitince yürütücü
+    jobs.params'tan siler (runner _scrub_secrets)."""
+    params = s["job_params"] or {}
+    if not s.get("secrets_enc"):
+        return params
+    plain = conn.execute("SELECT pgp_sym_decrypt(%s::bytea, %s) AS v",
+                         (s["secrets_enc"], ssh_trust.cred_key())).fetchone()["v"]
+    return {**params, "values": {**(params.get("values") or {}), **json.loads(plain)}}
+
+
+def _skip(conn, s: dict, manual: bool, note: str) -> None:
+    conn.execute("INSERT INTO user_schedule_runs (schedule_id, schedule_name, manual, note) VALUES (%s, %s, %s, %s)",
+                 (s["id"], s["name"], manual, note))
+    conn.execute("UPDATE user_schedules SET last_run_at = now(), last_job_id = NULL WHERE id = %s", (s["id"],))
+    log.info("zamanlanmış görev #%s (%s) çalışmadı — %s", s["id"], s["name"], note)
 
 
 def fire(conn, s: dict, manual: bool, ids: list[int] | None = None) -> int | None:
@@ -102,14 +147,22 @@ def fire(conn, s: dict, manual: bool, ids: list[int] | None = None) -> int | Non
     with conn.transaction():
         if s["target_mode"] != "none" and not ids:
             note = "Çalışma anında çevrimiçi cihaz yoktu" if s["target_mode"] == "all_online" else "Hedef cihazların hiçbiri artık kayıtlı değil"
-            conn.execute("INSERT INTO user_schedule_runs (schedule_id, schedule_name, manual, note) VALUES (%s, %s, %s, %s)",
-                         (s["id"], s["name"], manual, note))
-            conn.execute("UPDATE user_schedules SET last_run_at = now(), last_job_id = NULL WHERE id = %s", (s["id"],))
-            log.info("zamanlanmış görev #%s (%s): hedef yok — %s", s["id"], s["name"], note)
+            _skip(conn, s, manual, note)
+            return None
+        ids, refused = _creator_check(conn, s, ids)
+        if refused:
+            _skip(conn, s, manual, refused)
+            return None
+        try:
+            with conn.transaction():   # çözülemeyen parola dış işlemi bozmasın
+                params = _params(conn, s)
+        except Exception:  # noqa: BLE001 — anahtar değişmiş/yedekten dönmemiş olabilir
+            log.exception("zamanlanmış görev #%s: kayıtlı parola çözülemedi", s["id"])
+            _skip(conn, s, manual, "Kayıtlı parola çözülemedi; görevi açıp parolayı yeniden yazın")
             return None
         job_id = conn.execute(
             "INSERT INTO jobs (type, title, params, created_by) VALUES (%s, %s, %s::jsonb, %s) RETURNING id",
-            (s["job_type"], f"{s['job_title']} (zamanlanmış: {s['name']})"[:200], json.dumps(s["job_params"] or {}),
+            (s["job_type"], f"{s['job_title']} (zamanlanmış: {s['name']})"[:200], json.dumps(params),
              s["created_by"]),
         ).fetchone()["id"]
         if ids:
