@@ -41,8 +41,9 @@ use Ankamon\Core\Db;
  * taramalar sayılmaz; cihaz başına yalnız son otomatik sonuç önemlidir (düzelen sorun kalkar).
  *
  * Çevrim içi / çevrim dışı (kullanıcı isteği 2026-12-09): sayılar YALNIZ yönetilebilir cihazlardan — arayüzdeki «Yönetilebilir:
- * Evet» ile aynı kural (page.Devices.manageableText): SSH güveninde onaylı, SSH kimliği değişmemiş, son 3 dakikada SSH ile
- * oturum açılabilmiş ya da daha önce açılmış ve şu an giriş reddedilmiyor. «Çevrim içi» Genel bakış'taki ölçüt (DashboardApi:
+ * Evet» ile aynı kural (page.Devices.manageableText): SSH güveninde onaylı, SSH kimliği değişmemiş; açık cihazda son 3
+ * dakikada SSH ile oturum açılabilmiş (kullanıcı isteği 2026-12-11), kapalı cihazda ek olarak daha önce açılmış ve giriş
+ * reddedilmiyor olması da yeter. «Çevrim içi» Genel bakış'taki ölçüt (DashboardApi:
  * SSH yanıtı, ağ taramasında MAC'i çevrim içi ya da taze log). all_online / all_offline: yönetilemeyenlerle birlikte bütün
  * cihazlar (Varlıklar'daki varlıklar + varlık satırı olmayan cihaz kayıtları) — giriş ekranında ipucunda gösterilir.
  */
@@ -60,6 +61,7 @@ final class LoginStatusApi
                                               AND l.device_time > now() - interval '45 seconds'
                                               AND l.received_at - l.device_time < interval '1 minute'
                                               AND (lower(l.host) = lower(b.hostname) OR l.from_ip = host(b.ip)))) AS alive,
+                        COALESCE(b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes', false) AS live_login,
                         (COALESCE(t.auth, 'none') <> 'none' AND COALESCE(cardinality(t.pending_host_keys), 0) = 0
                          AND ((COALESCE(b.ssh_ok, false) AND b.session_checked_at > now() - interval '3 minutes')
                               OR (NOT COALESCE(b.ssh_ok, false) AND b.session_checked_at IS NOT NULL))) AS manageable
@@ -72,7 +74,7 @@ final class LoginStatusApi
                  SELECT dev.alive FROM dev
                   WHERE NOT EXISTS (SELECT 1 FROM net_devices nd WHERE nd.mac IN (dev.mac, dev.wifi_mac))
              )
-             SELECT (SELECT count(*) FROM dev WHERE manageable AND alive) AS online,
+             SELECT (SELECT count(*) FROM dev WHERE manageable AND alive AND live_login) AS online,
                     (SELECT count(*) FROM dev WHERE manageable AND NOT alive) AS offline,
                     (SELECT count(*) FROM assets WHERE alive) AS all_online,
                     (SELECT count(*) FROM assets WHERE NOT alive) AS all_offline"
