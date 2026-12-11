@@ -412,6 +412,7 @@ qx.Class.define("ankamon.ui.Shell", {
     __tree: null,
     __navPane: null,
     __navFilter: null,
+    __navTinted: null,
     __navQuery: "",
     __navOpenSaved: null,
     __navHidden: null,
@@ -497,6 +498,11 @@ qx.Class.define("ankamon.ui.Shell", {
      */
     __createNavFilter() {
       const field = new qx.ui.form.TextField().set({ placeholder: "Menüde ara…", liveUpdate: true,  });
+      // Kutunun yazısı menüyle aynı: aile, boyut (13 px) ve ağırlık (500) — bkz. __styleNavLevels (kullanıcı isteği 2026-12-11).
+      const navFont = new qx.bom.Font();
+      navFont.set({ family: ankamon.ui.Shell.NAV_FONT_FAMILY, size: 13 });
+      navFont.setWeight("500");
+      field.setFont(navFont);
       field.setToolTipText("Yazdıkça sol menü süzülür ve eşleşen bölümler açılır. Enter ilk eşleşeni açar, Esc aramayı temizler.");
       field.addListener("changeValue", e => this.__filterTree(e.getData() || ""));
       field.addListener("keypress", e => {
@@ -686,6 +692,8 @@ qx.Class.define("ankamon.ui.Shell", {
 
       // Seçili düğüm (sayfa + sekme/grup) sekme oturumunda saklanır: tarayıcı yenilenince oraya dönülür (bkz. construct).
       this.__tree.addListener("changeSelection", e => this.__rememberNav(e.getData()[0]));
+      this.__tree.addListener("changeSelection", () => this.__tintNavSelection());
+      qx.theme.manager.Color.getInstance().addListener("changeTheme", () => qx.event.Timer.once(() => this.__tintNavSelection(), this, 0));
       this.__tree.addListener("changeSelection", e => this.__markPathOnlyHost(e.getData()));
       this.__tree.addListener("changeSelection", e => {
         const item = e.getData()[0];
@@ -755,6 +763,38 @@ qx.Class.define("ankamon.ui.Shell", {
       qx.theme.manager.Font.getInstance().addListener("changeTheme", restyle);
       qx.theme.manager.Appearance.getInstance().addListener("changeTheme", restyle);
       return this.__tree;
+    },
+
+    /**
+     * Seçili menü seçeneğinin arka planı (kullanıcı isteği 2026-12-11: «aktif seçeneğin rengi biraz daha bariz belli olsun»):
+     * temanın vurgu rengi (primary) menü zeminine (app-nav) açık temada %26, koyu temada %45 karıştırılır; öğenin kendi
+     * backgroundColor'ı tema görünümünü ezer. Önceki seçili öğenin rengi sıfırlanır.
+     */
+    __tintNavSelection() {
+      const prev = this.__navTinted;
+      if (prev && !prev.isDisposed()) {
+        prev.resetBackgroundColor();
+      }
+      this.__navTinted = null;
+      const item = this.__tree && this.__tree.getSelection()[0];
+      if (!item || item.isDisposed()) {
+        return;
+      }
+      const C = qx.util.ColorUtil;
+      const M = qx.theme.manager.Color.getInstance();
+      const rgbOf = (value, fallback) => {
+        try {
+          return C.stringToRgb(M.resolve(value) || fallback).slice(0, 3);
+        } catch (e) {
+          return C.cssStringToRgb(fallback).slice(0, 3);
+        }
+      };
+      const bg = rgbOf("app-nav", "#f3f3f3");
+      const accent = rgbOf("primary", "#0067c0");
+      const dark = (0.2126 * bg[0] + 0.7152 * bg[1] + 0.0722 * bg[2]) / 255 < 0.5;
+      const mix = dark ? 0.45 : 0.26;
+      item.setBackgroundColor(C.rgbToHexString(bg.map((v, i) => Math.round(v * (1 - mix) + accent[i] * mix))));
+      this.__navTinted = item;
     },
 
     /**
