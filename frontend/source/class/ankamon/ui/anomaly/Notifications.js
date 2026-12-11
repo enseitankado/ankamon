@@ -27,8 +27,9 @@
 
 /**
  * Anomaliler ▸ Bildirimler: seçilen bilgisayarlar ve anomali türleri için telefona ntfy bildirimi (bkz. worker tasks/ntfy_notify.py).
- * Üstte konu (öneri: kuruluş adının baş harfleri + kodun son 3 karakteri + rastgele 2 karakter), ortada kurallar, altta
- * gönderilen bildirimler. Konu adını bilen herkes bildirimleri okuyabilir: kısa konu için ekranda uyarı görünür.
+ * Üstte yolun şeması (Ankamon, ntfy sunucusu, telefon) ve konu (öneri: kuruluş adının baş harfleri + kodun son 3 karakteri +
+ * rastgele 2 karakter), altında kurallar; gönderilen bildirimler «Gönderilen bildirimler…» düğmesinin penceresindedir (kullanıcı
+ * isteği 2026-12-11). Konu adını bilen herkes bildirimleri okuyabilir: uyarı ayrı renkte ve konu kutusunun ipucundadır.
  */
 qx.Class.define("ankamon.ui.anomaly.Notifications", {
   extend: qx.ui.tabview.Page,
@@ -44,23 +45,24 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     const canEdit = page._can("anomalies.notify.manage");
 
     const box = new qx.ui.groupbox.GroupBox("ntfy konusu").set({ layout: new qx.ui.layout.VBox(6) });
-    // Kullanıcı isteği 2026-12-04: "Öner…" cümlesi açıklamadan kalktı (düğmenin ipucuna taşındı); ntfy uygulamasının
-    // Google Play ve App Store sayfalarına bağlantı (resmî uygulama: io.heckel.ntfy / App Store id1625396347).
-    const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`;
-    box.add(new qx.ui.basic.Label(
-      "Telefona kurulan <b>ntfy</b> uygulamasından aynı konuya abone olduğunuzda bildirimler telefonunuza anında ulaştırılır. " +
-      "Uygulamayı indirin: " + link("https://play.google.com/store/apps/details?id=io.heckel.ntfy", "Android (Google Play)") +
-      " · " + link("https://apps.apple.com/app/ntfy/id1625396347", "iPhone / iPad (App Store)") + ". " +
-      "Konu adı parola gibidir: adı bilen herkes bildirimleri görebilir. " +
-      "Bildirim metni (cihazın takma adı, bilgisayar adı, IP'si, konumu, anomali türü ve ölçüm ayrıntısı) seçilen sunucuya gönderilir."
-    ).set({ rich: true, wrap: true, textColor: "app-muted", allowGrowX: true, selectable: true }));
+    // Yazılı anlatım yerine tek satırlık şema (kullanıcı isteği 2026-12-11); konu adı ve sunucu yazıldıkça şemaya işlenir.
+    this.__flow = new qx.ui.embed.Html("").set({ height: 52, minHeight: 52, allowGrowX: true, textColor: "app-muted",
+      overflowX: "auto", overflowY: "hidden" });
+    box.add(this.__flow);
     const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
     row.add(new qx.ui.basic.Label("Sunucu:").set({ alignY: "middle" }));
-    this.__server = new qx.ui.form.TextField("https://ntfy.sh").set({ width: 190 });
+    this.__server = new qx.ui.form.TextField("https://ntfy.sh").set({ width: 190, liveUpdate: true,
+      toolTipText: "Bildirimin gönderildiği ntfy sunucusu. Bildirim metni (cihazın takma adı, bilgisayar adı, IP'si, konumu, " +
+        "anomali türü ve ölçüm ayrıntısı) bu sunucuya gider." });
+    this.__server.addListener("changeValue", () => this.__showFlow());
     row.add(this.__server);
     row.add(new qx.ui.basic.Label("Konu:").set({ alignY: "middle", marginLeft: 8 }));
-    this.__topic = new qx.ui.form.TextField("").set({ liveUpdate: true, placeholder: "ör. afl456k7" });
-    this.__topic.addListener("changeValue", () => this.__showStrength());
+    this.__topic = new qx.ui.form.TextField("").set({ liveUpdate: true, placeholder: "ör. afl456k7",
+      toolTipText: ankamon.ui.anomaly.Notifications.TOPIC_WARNING });
+    this.__topic.addListener("changeValue", () => {
+      this.__showStrength();
+      this.__showFlow();
+    });
     row.add(this.__topic, { flex: 1 });
     const suggest = new qx.ui.form.Button("Öner").set({ toolTipText: "Ayarlar ▸ Kuruluş'taki adın baş harfleri, kodun son 3 " +
       "karakteri ve rastgele 2 karakterden kısa bir konu adı üretir (ör. afl456k7)." });
@@ -74,11 +76,9 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     this.__strength = new qx.ui.basic.Label("").set({ rich: true, wrap: true, allowGrowX: true });
     box.add(this.__strength);
     this.add(box);
+    this.__showFlow();
+    this.__showStrength();
 
-    const split = new qx.ui.splitpane.Pane("vertical");
-    // Kalın, kolay tutulan ayırıcı (kullanıcı isteği 2026-11-26): Sağlık'ın öteki sekmeleriyle aynı kalınlık (Status.SPLITTER).
-    const thick = ankamon.ui.health.Status.SPLITTER;
-    split.getChildControl("splitter").set({ height: thick, minHeight: thick, maxHeight: thick });
     const rulesBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
     const ruleBar = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
     ruleBar.add(new qx.ui.basic.Label("Kurallar").set({ font: "bold", alignY: "middle" }));
@@ -89,6 +89,10 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     this.__delBtn = new qx.ui.form.Button("Sil").set({ enabled: false });
     this.__delBtn.addListener("execute", () => this.__deleteRule(this.__selectedRule()));
     [add, this.__editBtn, this.__delBtn].forEach(b => ruleBar.add(b));
+    const sent = new qx.ui.form.Button("Gönderilen bildirimler…").set({ marginLeft: 12,
+      toolTipText: "Telefona gönderilmiş bildirimlerin kaydı ayrı pencerede açılır." });
+    sent.addListener("execute", () => this.__openMessages(canEdit));
+    ruleBar.add(sent);
     rulesBox.add(ruleBar);
     // Birden çok bilgisayar/tür seçiliyse hücrede sayı, adların tamamı hücre ipucunda (kullanıcı isteği 2026-11-26).
     const ruleColumns = [
@@ -122,35 +126,15 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     this.__ruleTable.addListener("cellContextmenu", e => this.__ruleMenu(e.getRow(), canEdit));
     rulesBox.add(this.__ruleTable, { flex: 1 });
 
-    const msgBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(6)).set({ paddingTop: 6 });
-    const msgBar = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
-    msgBar.add(new qx.ui.basic.Label("Gönderilen bildirimler").set({ font: "bold", alignY: "middle" }));
-    this.__delMsg = new qx.ui.form.Button("Seçilenleri sil").set({ enabled: false });
-    this.__delMsg.addListener("execute", () => this.__deleteMessages(false));
-    const delAll = new qx.ui.form.Button("Tümünü sil").set({ enabled: canEdit });
-    delAll.addListener("execute", () => this.__deleteMessages(true));
-    msgBar.add(this.__delMsg);
-    msgBar.add(delAll);
-    msgBox.add(msgBar);
-    this.__msgTable = page._createTable([
-      { id: "time", label: "Zaman", width: 150 },
-      { id: "rule", label: "Kural", width: 160 },
-      { id: "device", label: "Cihaz", width: 160 },
-      { id: "title", label: "Başlık", width: 240 },
-      { id: "body", label: "Metin" },
-      { id: "status", label: "Durum", width: 150 }
-    ], { prefsKey: "ntfy.messages.columns", filterable: true });
-    this.__msgTable.getSelectionModel().setSelectionMode(qx.ui.table.selection.Model.MULTIPLE_INTERVAL_SELECTION);
-    this.__msgTable.getSelectionModel().addListener("changeSelection", () =>
-      this.__delMsg.setEnabled(canEdit && !this.__msgTable.getSelectionModel().isSelectionEmpty()));
-    msgBox.add(this.__msgTable, { flex: 1 });
-    split.add(rulesBox, 1);
-    split.add(msgBox, 1);
-    this.add(split, { flex: 1 });
+    this.add(rulesBox, { flex: 1 });
     this.addListener("appear", () => this.load());
   },
 
   statics: {
+    /** Konunun tahmin edilebilirliği uyarısı: ekranda ayrı renkte ve konu kutusunun ipucunda. */
+    TOPIC_WARNING: "Konu adı parola gibidir: adı bilen ya da tahmin eden herkes bildirimleri okuyabilir.",
+    WARNING_COLOR: "#d13438",
+
     MODES: {
       live: ["Anomali başlayınca", "Her yeni anomali için hemen bir bildirim gönderilir. Tekrar sınırı, aynı bilgisayar ve türde ne kadar sık bildirim gidebileceğidir.", "Tekrar sınırı:"],
       summary: ["Düzenli özet", "Anomaliler tek tek gönderilmez; seçilen aralıkta süren anomaliler bilgisayar ve tür başına sayılarak tek bildirimde gönderilir.", "Özet sıklığı:"]
@@ -195,6 +179,8 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     __server: null,
     __topic: null,
     __strength: null,
+    __flow: null,
+    __msgWin: null,
     __ruleTable: null,
     __msgTable: null,
     __editBtn: null,
@@ -291,24 +277,100 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
         r.id, r.name, this.__ruleCell(r, "devices"), this.__ruleCell(r, "kinds"),
         N.MODES[r.mode][0], N.intervalText(r.mode, r.interval_minutes), r.max_per_hour, r.enabled ? "Açık" : "Kapalı"
       ]));
-      this.__msgTable.getTableModel().setData(d.messages.map(m => [
+      this.__renderMessages();
+      this.__showStrength();
+      this.__showFlow();
+    },
+
+    __renderMessages() {
+      if (!this.__msgTable || !this.__data) {
+        return;
+      }
+      const F = ankamon.util.Format;
+      this.__msgTable.getTableModel().setData(this.__data.messages.map(m => [
         m.id, F.dateTime(m.sent_at * 1000), m.rule_name, this.__messageDevice(m), m.title, m.body.replace(/\n/g, " · "),
         m.status === "ok" ? "Gönderildi" : "Hata: " + (m.error || "")
       ]));
-      this.__showStrength();
+    },
+
+    /** Gönderilen bildirimler penceresi; açıkken yeniden basılırsa öne gelir. */
+    __openMessages(canEdit) {
+      if (this.__msgWin) {
+        this.__msgWin.open();
+        return;
+      }
+      const win = ankamon.ui.Dialog.window("Gönderilen bildirimler", 980, { maximizable: true });
+      win.setHeight(520);
+      const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
+      this.__delMsg = new qx.ui.form.Button("Seçilenleri sil").set({ enabled: false });
+      this.__delMsg.addListener("execute", () => this.__deleteMessages(false));
+      const delAll = new qx.ui.form.Button("Tümünü sil").set({ enabled: canEdit });
+      delAll.addListener("execute", () => this.__deleteMessages(true));
+      const refresh = new qx.ui.form.Button("Yenile");
+      refresh.addListener("execute", () => this.load());
+      [this.__delMsg, delAll, refresh].forEach(b => bar.add(b));
+      win.add(bar);
+      this.__msgTable = this.__page._createTable([
+        { id: "time", label: "Zaman", width: 150 },
+        { id: "rule", label: "Kural", width: 160 },
+        { id: "device", label: "Cihaz", width: 160 },
+        { id: "title", label: "Başlık", width: 240 },
+        { id: "body", label: "Metin" },
+        { id: "status", label: "Durum", width: 150 }
+      ], { prefsKey: "ntfy.messages.columns", filterable: true });
+      this.__msgTable.getSelectionModel().setSelectionMode(qx.ui.table.selection.Model.MULTIPLE_INTERVAL_SELECTION);
+      this.__msgTable.getSelectionModel().addListener("changeSelection", () =>
+        this.__delMsg.setEnabled(canEdit && !this.__msgTable.getSelectionModel().isSelectionEmpty()));
+      win.add(this.__msgTable, { flex: 1 });
+      win.addListener("close", () => {
+        this.__msgWin = null;
+        this.__msgTable = null;
+        this.__delMsg = null;
+      });
+      this.__msgWin = win;
+      win.open();
+      this.__renderMessages();
+      this.load();
+    },
+
+    /** Bildirimin yolu: Ankamon, ntfy sunucusu (konu), telefon. */
+    __showFlow() {
+      if (!this.__flow) {
+        return;
+      }
+      const icon = (name, size) => ankamon.ui.devices.ActionIcons.svg(name, size);
+      const esc = qx.bom.String.escape;
+      const server = esc((this.__server.getValue() || "https://ntfy.sh").replace(/^https?:\/\//, "").replace(/\/+$/, ""));
+      const topic = (this.__topic.getValue() || "").trim();
+      const node = (name, title, detail) => '<div style="display:flex;align-items:center;gap:8px;padding:5px 10px;' +
+        'border:1px solid rgba(128,128,128,.4);border-radius:8px;white-space:nowrap">' + icon(name, 22) +
+        `<div style="line-height:1.35"><b>${title}</b><br>${detail}</div></div>`;
+      const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+      const arrow = '<div style="flex:0 1 44px;min-width:24px;opacity:.7">' + icon("arrowRight", 22) + "</div>";
+      this.__flow.setHtml('<div style="display:flex;align-items:center;gap:6px;font-size:12px;height:100%">' +
+        node("activity", "Ankamon", "anomaliyi gönderir") + arrow +
+        node("messages", server, "konu: <b>" + (topic ? esc(topic) : "—") + "</b>") + arrow +
+        node("deviceMobile", "Telefonda ntfy uygulaması", "＋ ile aynı konuya abone olun · " +
+          link("https://play.google.com/store/apps/details?id=io.heckel.ntfy", "Android") + " · " +
+          link("https://apps.apple.com/app/ntfy/id1625396347", "iPhone")) +
+        "</div>");
     },
 
     __showStrength() {
-      const t = (this.__topic.getValue() || "").trim();
-      if (!t) {
-        this.__strength.setValue('<span style="color:#b06000">Konu seçilmedi: kural olsa da bildirim gönderilmez.</span>');
-      } else if (!/^[A-Za-z0-9_-]{1,64}$/.test(t)) {
-        this.__strength.setValue('<span style="color:#c42b1c">Yalnız harf, rakam, - ve _ kullanılabilir (en çok 64 karakter).</span>');
-      } else if (t.length < 16) {
-        this.__strength.setValue(`<span style="color:#b06000">Telefonda ntfy ▸ + ▸ konu adı: <b>${qx.bom.String.escape(t)}</b> — kısa konu tahmin edilebilir; genel sunucuda bildirimleri başkası da okuyabilir. Sonuna ekleme yaparak uzatabilirsiniz.</span>`);
-      } else {
-        this.__strength.setValue(`<span style="color:#2fa84a">Telefonda ntfy ▸ + ▸ konu adı: <b>${qx.bom.String.escape(t)}</b></span>`);
+      if (!this.__strength) {
+        return;
       }
+      const N = ankamon.ui.anomaly.Notifications;
+      const t = (this.__topic.getValue() || "").trim();
+      let state = "";
+      if (!t) {
+        state = "Konu seçilmedi: kural olsa da bildirim gönderilmez.";
+      } else if (!/^[A-Za-z0-9_-]{1,64}$/.test(t)) {
+        state = "Yalnız harf, rakam, - ve _ kullanılabilir (en çok 64 karakter).";
+      } else if (t.length < 16) {
+        state = "Bu konu kısa, tahmin edilebilir; sonuna ekleme yaparak uzatabilirsiniz.";
+      }
+      this.__strength.setValue(`<span style="color:${N.WARNING_COLOR}"><b>⚠ ${N.TOPIC_WARNING}</b> ${state}</span>`);
     },
 
     /** Kuruluş sayfa açıkken Ayarlar'dan kaydedilmiş olabilir: yüklenmiş kopya değil, sunucudaki güncel değer okunur. */

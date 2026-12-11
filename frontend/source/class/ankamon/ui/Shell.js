@@ -492,10 +492,11 @@ qx.Class.define("ankamon.ui.Shell", {
     /**
      * Sol menünün üstündeki arama kutusu (kullanıcı isteği 2026-12-10): yazdıkça ağaç süzülür, eşleşen klasörler açılır;
      * kutu boşalınca menü kullanıcının önceki açık/kapalı düzenine döner (bkz. __filterTree). Enter ilk eşleşen seçeneği açar,
-     * Esc kutuyu boşaltır.
+     * Esc kutuyu boşaltır. Kutu doluyken arka planı grid süzgeçleriyle aynı vurguyu alır (ui.table.ActiveFilterTint) ve
+     * yanındaki simge düğmesi aramayı temizler (kullanıcı isteği 2026-12-11).
      */
     __createNavFilter() {
-      const field = new qx.ui.form.TextField().set({ placeholder: "Menüde ara…", liveUpdate: true, margin: [6, 8, 4, 8] });
+      const field = new qx.ui.form.TextField().set({ placeholder: "Menüde ara…", liveUpdate: true,  });
       field.setToolTipText("Yazdıkça sol menü süzülür ve eşleşen bölümler açılır. Enter ilk eşleşeni açar, Esc aramayı temizler.");
       field.addListener("changeValue", e => this.__filterTree(e.getData() || ""));
       field.addListener("keypress", e => {
@@ -508,7 +509,21 @@ qx.Class.define("ankamon.ui.Shell", {
         }
       });
       this.__navFilter = field;
-      return field;
+      const clear = new qx.ui.form.Button(ankamon.ui.devices.ActionIcons.svg("x", 14)).set({
+        width: 28, minWidth: 28, padding: 2, center: true, focusable: false, enabled: false,
+        toolTipText: "Menü aramasını temizle"
+      });
+      clear.getChildControl("label").set({ rich: true, width: 14 });
+      clear.addListener("execute", () => {
+        field.setValue("");
+        field.focus();
+      });
+      field.addListener("changeValue", e => clear.setEnabled(!!e.getData()));
+      ankamon.ui.table.ActiveFilterTint.attach(field, { note: "Menü süzülüyor — temizleyince bütün seçenekler görünür." });
+      const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(4)).set({ margin: [6, 8, 4, 8] });
+      row.add(field, { flex: 1 });
+      row.add(clear);
+      return row;
     },
 
     /** Menü araması karşılaştırması: Türkçe küçük harf, aksansız (ç→c, ğ→g, ı→i, ö→o, ş→s, ü→u), tek boşluk. */

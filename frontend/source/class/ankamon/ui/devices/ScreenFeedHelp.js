@@ -67,7 +67,7 @@ qx.Class.define("ankamon.ui.devices.ScreenFeedHelp", {
       kaç kullanıcı bakarsa baksın, cihaza <b>tek</b> bağlantı açılır (cihazda tek ekran paylaşım süreci, tek uzaktan yönetim bağlantısı).
       Ankamon gelen görüntüyü kendi içinde çoğaltıp her izleyiciye ayrı sunar. Böylece cihazın işlemcisi ve ağ trafiği
       izleyici sayısından etkilenmez.</p>
-      <p><b>Bilgisayarı yönet</b> (fare/klavye ile müdahale) paylaşılmaz: o kullanıcıya özel, cihazda girdi kabul eden ayrı bir
+      <p><b>Bilgisayarı kullan</b> (fare/klavye ile müdahale) paylaşılmaz: o kullanıcıya özel, cihazda girdi kabul eden ayrı bir
       bağlantı açılır ve pencere kapanınca biter.</p>
       <div class="note">Cihazdaki ekran yeniden başlarsa (oturum değişti, ekran kilitlendi) yayın yenilenir; kutucuklar
       kendiliğinden yeniden bağlanır.</div>
@@ -94,7 +94,7 @@ qx.Class.define("ankamon.ui.devices.ScreenFeedHelp", {
 
       <h3>Kullanıcı başına ayrı bağlantı açanlar</h3>
       <ul>
-        <li><b>Bilgisayarı yönet</b> (müdahale).</li>
+        <li><b>Bilgisayarı kullan</b> (müdahale).</li>
         <li><b>Başarım</b> görünümü (saniyelik işlemci/bellek): açan her kullanıcı için kutucuk başına ayrı bağlantı.</li>
         <li>Görev yöneticisi, Wi-Fi Monitör, Web terminal, ses ve sohbet pencereleri: pencere açıkken.</li>
       </ul>

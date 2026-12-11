@@ -1389,7 +1389,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         ankamon.ui.devices.ReadyCommandPins.addMenuItems(commands, devices, user);
         group(ICON.run, "Komut çalıştır" + count, commands);
 
-        // Yönet ▸ Ekranı göster, Bilgisayarı yönet, Uyandır, Uyut, giriş kilitleri, Web Filtre ▸ …
+        // Yönet ▸ Ekranı göster, Bilgisayarı kullan, Uyandır, Uyut, giriş kilitleri, Web Filtre ▸ …
         // Ekran ▸ Ekranı kilitle, Ekran kilidini aç, Ekranımı yansıt ▸ <kalite> + Ses, Ekran görüntüsü al, Ekranı başka bilgisayara aktar…, Ekran aktarımını
         // durdur (kullanıcı isteği, 2026-11-05: eski "Ekran" grubu "Yönet" oldu, görüntü iletimi ayrı "Ekran" grubunda).
         // Araç çubuğu (ui.devices.ActionBar) aynı maddeleri kendi düğmelerine dağıtır — değişiklik orada da gözden geçirilir.
@@ -1419,7 +1419,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
         if (can("screen") && can("screen.control")) {
           // Fare/klavye ile müdahale tek cihazda anlamlı: çoklu seçimde de yalnız sağ tıklanan cihaz.
-          subAdd(screens, ICON.screenControl, "Bilgisayarı yönet", () => this.screen([device], user, true));
+          subAdd(screens, ICON.screenControl, "Bilgisayarı kullan", () => this.screen([device], user, true));
         }
         // Ekranı uyandır / Ekranı uyut (kullanıcı isteği 2026-11-13: araç çubuğunda Güç altında "Uyandır" bilgisayarı uyandırmak
         // sanılmasın diye başlarında "Ekranı" var). Uyandır: güç tasarrufuna girmiş (önizlemede siyah) ekranı uyandırır — çoklu seçimde tüm açık

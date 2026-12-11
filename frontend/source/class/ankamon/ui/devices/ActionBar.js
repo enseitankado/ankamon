@@ -68,7 +68,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       // Simge (kullanıcı isteği 2026-11-26): kaydırıcılar — alt menü uzaktan kumanda, ekran/giriş kilitleri, ses, web filtresi,
       // Görev yöneticisi ve Sohbet gibi "denetim" işleri (fare simgesi yalnız uzaktan kumandayı anlatıyordu).
       // Yönet de menuOnly (kullanıcı isteği 2026-11-27): düğme tek başına iş yapmaz, alt seçenekleri açar.
-      { id: "manage", label: "Yönet", icon: "adjustments", primary: "Bilgisayarı yönet", mirror: "Yönet", menuOnly: true },
+      { id: "manage", label: "Yönet", icon: "adjustments", primary: "Bilgisayarı kullan", mirror: "Yönet", menuOnly: true },
       // Ayrı "Kilit" düğmesi kalktı (kullanıcı isteği 2026-12-09): maddeleri (ekran/giriş kilitleri, Oturumu kilitle) Yönet ▸ Kilit
       // alt menüsünde — Yönet sağ menünün aynası olduğundan alt menü düğmede kendiliğinden görünür (bkz. DeviceOps.menu locks).
       { id: "command", label: "Komut", icon: "terminal2", primary: "Hazır / Serbest komut çalıştır", sep: true, menuOnly: true },
@@ -92,7 +92,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
 
     /** Menü maddesi → grup (menüdeki etiket, cihaz sayısı eki olmadan — bkz. DeviceOps.menuButton). */
     ITEMS: {
-      "Ekranı göster": "watch", "Ekran görüntüsü al": "watch", "Bilgisayarı yönet": "manage",
+      "Ekranı göster": "watch", "Ekran görüntüsü al": "watch", "Bilgisayarı kullan": "manage",
       "Ekranı uyandır": "power", "Ekranı uyut": "power",
       "Ekranı kilitle": "watch", "Ekran kilidini aç": "watch",
       "Ekranımı yansıt": "watch", "Ekranı başka bilgisayara aktar…": "watch", "Ekran aktarımını durdur": "watch",
@@ -111,7 +111,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
     /** Menüde tek cihaza uygulanan maddeler: çoklu seçimde her cihaz için ayrı açılır (pencere başına cihaz). Görev
      * yöneticisi ve Sohbet (2026-11-23) çoklu seçimde tek pencerede bütün cihazlarladır, burada değil. */
     // "Düzenle" yok: çoklu seçimde sağ menünün kendisi toplu düzenleme penceresini açar (ui.network.DeviceBulkEdit).
-    PER_DEVICE: ["Bilgisayarı yönet", "Dosya yöneticisi"],
+    PER_DEVICE: ["Bilgisayarı kullan", "Dosya yöneticisi"],
     PER_DEVICE_CONFIRM: 6,
 
     /**

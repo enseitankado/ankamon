@@ -61,7 +61,7 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
         "dizinindeki SHA-256 özetiyle doğrulanmadan kullanılmaz; bir depo indirilemezse onun eldeki kopyası aynen kalır. Görev " +
         "cihazlarda değil Ankamon sunucusunda çalışır (hedef seçilmez). Varsayılan olarak 30 günde bir çalışır. Harici araç " +
         "güncellemesi olduğundan yalnız ankamon hesabı görür ve değiştirir.",
-      screen_client_cache_update: "Ekranlar sekmesi, Ekranı göster ve Bilgisayarı yönet için cihaza kurulan ekran paylaşım " +
+      screen_client_cache_update: "Ekranlar sekmesi, Ekranı göster ve Bilgisayarı kullan için cihaza kurulan ekran paylaşım " +
         "programının Ankamon'daki kopyasını günceller: Linux cihazlar için program ve bağımlılıkları (Pardus ETAP 23/25, Pardus " +
         "23/25, Debian 12/13, Ubuntu 20.04/22.04/24.04, Raspberry Pi OS ve yönetilen Linux cihazlarda görülen diğer sürümler; " +
         "her paket depo dizinindeki SHA-256 özetiyle doğrulanır), Windows eklentisi etkinse Windows kurulum paketleri. Kurulum " +

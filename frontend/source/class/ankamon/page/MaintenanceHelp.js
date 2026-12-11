@@ -248,7 +248,7 @@ ağ) varlık grubunun altındaki <b>Sensörler</b>'dedir.</p>
       cihazlar için bildirim <b>topludur</b>: sayıları ve adları tek bildirimde; aynı gün en çok <b>3</b> bildirim (ilki
       kapanıştan yaklaşık 40 dk sonra, sonrakiler en az 2 saat arayla ve cihazlar hâlâ açıksa). Gün tesisin açılış saatinde
       başlar, gece bildirim yağmaz.</li>
-  <li><b>Gönderilen bildirimler</b>: <b>Zaman, Kural, Cihaz, Başlık, Metin, Durum</b> (Gönderildi / Hata); <b>Seçilenleri sil</b>,
+  <li><b>Gönderilen bildirimler…</b> düğmesinin penceresi: <b>Zaman, Kural, Cihaz, Başlık, Metin, Durum</b> (Gönderildi / Hata); <b>Seçilenleri sil</b>,
       <b>Tümünü sil</b> yalnız buradaki kaydı siler, telefona ulaşmış bildirimi değil.</li>
 </ol>
 
