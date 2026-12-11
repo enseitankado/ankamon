@@ -832,6 +832,57 @@ wait_healthy() {
     return 1
 }
 
+# ------------------------------------------------------------------ Eklentiler (ext/<ad>/)
+# Her eklenti ext/<ad>/ altında ayrı bir git deposudur (bu depoya girmez, bkz. ext/README.md). --update çekirdekle birlikte
+# eklentileri de izledikleri dalın son hâline getirir (kullanıcı isteği 2026-12-11: «update'ten sonra GitHub main kodları
+# çalışan kopyada koşmalı» — önceden yalnız çekirdek güncelleniyor, imaj eklentilerin eski kopyasıyla derleniyordu). Kural
+# çekirdekle aynı: elle değiştirilmiş eklentinin üzerine yazılmaz (uyarıyla atlanır), yalnız ileri sarma (fast-forward) yapılır.
+# Özel (private) eklenti depoları çoğu kurulumda SSH adresiyle klonlanmıştır ve root'un GitHub anahtarı yoktur: root ile
+# alınamazsa betiği sudo ile çalıştıran kullanıcının SSH anahtarlarıyla yeniden denenir. Alınamayan eklenti güncellemeyi
+# durdurmaz, uyarı verilir. Derleme ya da açılış başarısız olursa güncellenen eklentiler de önceki sürümlerine döner (EXT_OLD).
+EXT_OLD=()
+ext_git() { local d=$1; shift; run git -c safe.directory="$d" -C "$d" "$@"; }
+ext_fetch() {
+    local d=$1 home key keys=()
+    GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=15" ext_git "$d" fetch -q origin >/dev/null 2>&1 && return 0
+    [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ] || return 1
+    home=$(getent passwd "$SUDO_USER" | cut -d: -f6)
+    for key in "$home/.ssh/id_ed25519" "$home/.ssh/id_ecdsa" "$home/.ssh/id_rsa"; do [ -r "$key" ] && keys+=(-i "$key"); done
+    [ ${#keys[@]} -gt 0 ] || return 1
+    GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes ${keys[*]} -o UserKnownHostsFile=$home/.ssh/known_hosts -o StrictHostKeyChecking=accept-new" \
+        ext_git "$d" fetch -q origin >/dev/null 2>&1
+}
+update_extensions() {
+    local d name old new upstream summary=""
+    for d in "$INSTALL_DIR"/ext/*/; do
+        d=${d%/}; name=${d##*/}
+        [ -d "$d/.git" ] || continue
+        if [ -n "$(ext_git "$d" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+            warn "Eklenti «$name» bu sunucuda elle değiştirilmiş; güncellenmedi (git -C $d status)."; continue
+        fi
+        upstream=$(ext_git "$d" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null) \
+            || { warn "Eklenti «$name» bir uzak dalı izlemiyor; güncellenmedi."; continue; }
+        if ! ext_fetch "$d"; then
+            warn "Eklenti «$name» GitHub'dan alınamadı (erişim ya da ağ); eski sürümüyle derlenecek."; continue
+        fi
+        old=$(ext_git "$d" rev-parse HEAD); new=$(ext_git "$d" rev-parse "$upstream")
+        [ "$old" != "$new" ] || continue
+        if ! ext_git "$d" merge -q --ff-only "$upstream" >/dev/null 2>&1; then
+            warn "Eklenti «$name» ileri sarılamadı (yerelde başka commit'ler var); güncellenmedi."; continue
+        fi
+        EXT_OLD+=("$d $old")
+        summary="$summary $name ($(ext_git "$d" log -1 --format=%h "$old") → $(ext_git "$d" log -1 --format=%h HEAD))"
+    done
+    if [ -n "$summary" ]; then say "Eklentiler güncellendi:$summary"; else say "Eklentiler güncel."; fi
+}
+# Kod değişti mi (çekirdek ya da eklenti): geri dönüş yalnız o zaman anlamlı.
+code_changed() { [ "$OLD_REV" != "$NEW_REV" ] || [ ${#EXT_OLD[@]} -gt 0 ]; }
+rollback_code() {
+    local e
+    [ "$OLD_REV" = "$NEW_REV" ] || git_ reset -q --hard "$OLD_REV"
+    for e in "${EXT_OLD[@]}"; do ext_git "${e%% *}" reset -q --hard "${e##* }"; done
+}
+
 # ------------------------------------------------------------------ Akış
 if [ "$MODE" = update ]; then
     pre_update_backup
@@ -840,6 +891,7 @@ if [ "$MODE" = update ]; then
         # .env ve data/ depo dışındadır (.gitignore) — reset onlara dokunmaz.
         git_ reset -q --hard "$NEW_REV"
     fi
+    update_extensions
 fi
 prepare_env
 check_ports
@@ -972,9 +1024,9 @@ for attempt in 1 2 3; do
 done
 rm -f "$build_log"
 if [ -z "$build_ok" ]; then
-    if [ "$MODE" = update ] && [ "$OLD_REV" != "$NEW_REV" ]; then
-        git_ reset -q --hard "$OLD_REV"
-        die "Yeni sürüm derlenemedi; kod önceki sürüme ($(git_ log -1 --format='%h' HEAD)) döndürüldü, çalışan sistem etkilenmedi."
+    if [ "$MODE" = update ] && code_changed; then
+        rollback_code
+        die "Yeni sürüm derlenemedi; kod (ve güncellenen eklentiler) önceki sürüme ($(git_ log -1 --format='%h' HEAD)) döndürüldü, çalışan sistem etkilenmedi."
     fi
     die "İmaj derlenemedi (yukarıdaki çıktıya bakın)."
 fi
@@ -992,9 +1044,9 @@ compose up -d --remove-orphans
 ui_step 5 90
 say "Servislerin hazır olması bekleniyor…"
 if ! wait_healthy; then
-    if [ "$MODE" = update ] && [ "$OLD_REV" != "$NEW_REV" ]; then
+    if [ "$MODE" = update ] && code_changed; then
         warn "Yeni sürüm sağlıklı açılmadı; önceki sürüme dönülüyor…"
-        git_ reset -q --hard "$OLD_REV"
+        rollback_code
         compose build && compose up -d --remove-orphans && wait_healthy \
             && die "Önceki sürüme ($(git_ log -1 --format='%h' HEAD)) dönüldü, sistem çalışıyor. Yeni sürümün günlükleri için: cd $INSTALL_DIR && docker compose logs --tail=100"
         die "Önceki sürüme dönüldü ama sistem yine açılmadı. Günlükler: cd $INSTALL_DIR && docker compose logs --tail=100 — güncelleme öncesi yedek: data/backups/pre-update-*"

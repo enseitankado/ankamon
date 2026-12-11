@@ -758,8 +758,8 @@ qx.Class.define("ankamon.ui.Shell", {
     },
 
     /**
-     * Ana menü yazısı: Mimari eklentisinin ikinci araç çubuğundaki (şerit) yazı — aynı aile, 12 px, ağırlık 500 (kullanıcı isteği
-     * 2026-12-11; eklenti kurulu olmasa da geçerli). Seviyeler: 1. seviye kalın, 3. ve daha derini 1 px küçük (kullanıcı isteği).
+     * Ana menü yazısı: Mimari eklentisinin ikinci araç çubuğundaki (şerit) yazı — aynı aile, 13 px (kullanıcı isteği 2026-12-11: 12 px'ten 1 punto
+     * büyütüldü), ağırlık 500; eklenti kurulu olmasa da geçerli. Seviyeler: 1. seviye kalın, 3. ve daha derini 1 px küçük (kullanıcı isteği).
      * Renk ve gölge temanın ağaç yazısından korunur.
      */
     __styleNavLevels() {
@@ -778,7 +778,7 @@ qx.Class.define("ankamon.ui.Shell", {
             }
           });
         }
-        font.set({ family: ankamon.ui.Shell.NAV_FONT_FAMILY, size: depth > 2 ? 11 : 12 });
+        font.set({ family: ankamon.ui.Shell.NAV_FONT_FAMILY, size: depth > 2 ? 12 : 13 });
         font.setWeight(depth === 1 ? "bold" : "500");
         label.setFont(font);
       };
