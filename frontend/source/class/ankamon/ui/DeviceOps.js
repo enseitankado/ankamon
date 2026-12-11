@@ -409,31 +409,38 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const root = qx.core.Init.getApplication().getRoot();
       const bounds = root.getBounds() || { width: 1024, height: 700 };
       const win = new qx.ui.window.Window(caption).set({
-        contentPadding: this.SCREEN_FRAME_PX,
+        contentPadding: 0,
         layout: new qx.ui.layout.Grow(),
+        minWidth: 320,
+        minHeight: 220,
         width: Math.min(1024, bounds.width - 40),
         height: Math.min(640, bounds.height - 40)
       });
       win.getChildControl("captionbar").exclude();
-      win.getChildControl("pane").setBackgroundColor(this.SCREEN_FRAME_COLOR);
-      const fitFrame = () => win.setContentPadding(win.isMaximized() ? 0 : this.SCREEN_FRAME_PX);
-      win.addListener("maximize", fitFrame);
-      win.addListener("restore", fitFrame);
+      // Serbest (büyütülmemiş) pencerede de görüntünün çevresinde çerçeve/boşluk yok (kullanıcı isteği 2026-12-11): temanın
+      // pencere ve bölme süslemeleri kaldırılır; kenardan boyutlandırmayı ui.WindowResizeGrip'in saydam şeritleri sağlar.
+      win.set({ decorator: null, padding: 0 });
+      win.getChildControl("pane").set({ decorator: null, padding: 0, backgroundColor: this.SCREEN_PANE_COLOR });
       const frame = new qx.ui.embed.Iframe("/screen/#" + hash);
+      frame.setDecorator(null); // temanın iframe kenarlığı da görüntünün çevresinde ince çerçeve çiziyordu
       // Sayfadaki "Tam ekran" (Fullscreen API) iframe içinden ancak bu izinle çalışır.
       frame.getContentElement().setAttribute("allowfullscreen", "true");
       frame.getContentElement().setAttribute("allow", "fullscreen");
       win.add(frame);
-      // Müdahale tam ekranda (kullanıcı isteği): pencerenin içinde "🖱 Müdahale" açılınca sayfa "tm-maximize"
-      // gönderir, pencere büyür (bkz. screen/index.html); "Ekranı yönet" zaten büyütülmüş açılır.
+      // "🖱 Müdahale" büyütülmüş ya da el değmemiş pencerede fiziksel ekranı kaplar (sayfa kendi yapar — Fullscreen API);
+      // kullanıcı pencereyi taşıyıp/boyutlandırıp özel boyut verdiyse müdahale yerinde açılır — sayfaya "tm-custom" ile bildirilir.
+      const initial = { width: win.getWidth(), height: win.getHeight() };
+      const announceCustom = () => this.__announceScreenCustom(win, frame, initial);
+      ["maximize", "restore", "resize"].forEach(type => win.addListener(type, announceCustom));
       const onMessage = e => {
         if (e.origin !== location.origin || !e.data || e.source !== frame.getWindow()) {
           return;
         }
-        if (e.data.type === "tm-maximize") {
-          win.maximize();
-        } else if (e.data.type === "tm-drag") {
+        if (e.data.type === "tm-drag") {
           this.__screenDrag(win, e.data);
+          if (e.data.phase === "end") {
+            announceCustom();
+          }
         } else if (e.data.type === "tm-close" || e.data.type === "tm-esc") {
           win.close(); // Esc: sayfa yalnız müdahale kapalıyken ve tam ekran değilken iletir (açıkken tuş cihaza gider)
         } else if (e.data.type === "tm-inputlock" && input) {
@@ -487,9 +494,21 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       }
     },
 
-    /** Ekran penceresinde görüntünün çevresindeki koyu çerçeve (px; boyutlandırma tutamağı) ve rengi (koyu barlarla aynı). */
-    SCREEN_FRAME_PX: 6,
-    SCREEN_FRAME_COLOR: "#1f2630",
+    /** Ekran penceresinin zemin rengi (sayfa yüklenene dek; koyu barlarla aynı). */
+    SCREEN_PANE_COLOR: "#1f2630",
+
+    /**
+     * Sayfaya pencerenin kullanıcının verdiği özel boyutta/yerde olup olmadığını bildirir (bkz. screen/index.html winCustom):
+     * büyütülmemiş ve ya açılış boyutundan farklı ya da sürüklenerek serbest bırakılmış.
+     */
+    __announceScreenCustom(win, frame, initial) {
+      const target = !win.isDisposed() && frame.getWindow();
+      if (target) {
+        const custom = !win.isMaximized() && (!!win.getUserData("ankamon.screenCustom") ||
+          win.getWidth() !== initial.width || win.getHeight() !== initial.height);
+        target.postMessage({ type: "tm-custom", custom }, location.origin);
+      }
+    },
 
     /**
      * Ekran penceresini sayfanın sürükleme iletisiyle taşır ("tm-drag" {phase: start|move|end, x, y} — x/y üst sayfanın
@@ -527,6 +546,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const left = Math.min(area.width - keep, Math.max(keep - width, d.x + st.dx));
       const top = Math.min(area.height - 40, Math.max(0, d.y + st.dy));
       win.moveTo(Math.round(left), Math.round(top));
+      win.setUserData("ankamon.screenCustom", true);
     },
 
     /** Cihaz kimliği → {win, manage}: açık tek cihazlık ekran pencereleri (bkz. screen). */

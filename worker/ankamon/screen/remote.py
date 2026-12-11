@@ -50,7 +50,11 @@ from ..executor import display
 # tarayıcı yükü azalır). wait: x11vnc'nin ekran yoklama/güncelleme aralığı (ms) — kare hızını belirler.
 PROFILES = {
     "view": {"max_width": 1920, "wait": 20},    # tek cihaz, büyük pencere
-    "thumb": {"max_width": 480, "wait": 250},   # çoklu önizleme kutucukları (~4 kare/sn)
+    # Çoklu önizleme kutucukları (~4 kare/sn). Tarayıcı kutucuğun boyutuna (ve ekran piksel yoğunluğuna) yeten en küçük
+    # basamağı ister (bkz. screen/index.html Tile.thumbProfile) — küçük kutucuk ağ ve cihaz yükünü boşuna artırmaz.
+    "thumb": {"max_width": 640, "wait": 250},
+    "thumb960": {"max_width": 960, "wait": 250},
+    "thumb1366": {"max_width": 1366, "wait": 300},
     "chat": {"max_width": 1920, "wait": 100},   # sohbet açıkken: yazı okunsun, ~10 kare/sn yeter (bkz. screen/index.html)
 }
 

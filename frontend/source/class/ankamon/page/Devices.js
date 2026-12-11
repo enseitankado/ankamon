@@ -732,7 +732,7 @@ qx.Class.define("ankamon.page.Devices", {
     __screensTimer: null,
     __screensHiddenAt: null,
     __screensRunning: false,
-    /** Önceki denetimde Ekranlar görünür müydü (KVKK uyarısı yalnız açılış anında — bkz. __checkScreens). */
+    /** Önceki denetimde Ekranlar görünür müydü (beyan yalnız açılış anında sorulur — bkz. __checkScreens). */
     __screensOpenedBefore: false,
     __previewKey: null,
     __previewMenu: null,
@@ -1091,12 +1091,6 @@ qx.Class.define("ankamon.page.Devices", {
           const device = this.__devices.get(e.data.id);
           if (device && device.online && this._can("screen")) {
             ankamon.ui.DeviceOps.screen([device], this._user);
-          }
-        } else if (e.data.type === "tm-manage") {
-          // Kutucuktaki "🖱 Müdahale" = sağ menüdeki "Ekranı yönet": pencere büyütülmüş açılır (kullanıcı isteği).
-          const device = this.__devices.get(e.data.id);
-          if (device && device.online && this._can("screen") && this._can("screen.control")) {
-            ankamon.ui.DeviceOps.screen([device], this._user, true);
           }
         } else if (e.data.type === "tm-files") {
           // Kutucuktaki klasör simgesi = sağ menü Dosyalar ▸ Dosya yöneticisi; oturum açık kullanıcı varsa onun masaüstünde
@@ -1530,12 +1524,21 @@ qx.Class.define("ankamon.page.Devices", {
       // değiştirince ise üst kapsayıcı "excluded" olur ve onu isSeeable() yakalar — ikisine de bakılır.
       const page = this.__screensPage;
       const opened = page.getVisibility() === "visible" && page.isSeeable();
-      if (opened && !this.__screensOpenedBefore) {
-        // Ekranlar her açılışta (Liste → Ekranlar, başka sayfadan / sol menüdeki gruptan geçiş) KVKK ve yetki uyarısı; kullanıcı
-        // «Bir daha gösterme» dediyse gösterilmez (kullanıcı isteği 2026-12-10). Tarayıcı sekmesi değişimi yeni açılış sayılmaz.
-        ankamon.ui.devices.EkranlarKvkkUyarisi.showIfNeeded(this._user);
-      }
+      const openedNow = opened && !this.__screensOpenedBefore;
       this.__screensOpenedBefore = opened;
+      // İlk geçişte sorumluluk ve yetki beyanı (kullanıcı isteği 2026-12-11): kabul edilmeden ekranlar yüklenmez, vazgeçilirse
+      // Liste'ye dönülür. Kabul sunucuda saklanır, bir daha sorulmaz.
+      const gate = ankamon.ui.devices.EkranlarKvkkUyarisi;
+      if (opened && !gate.isAccepted(this._user)) {
+        if (openedNow) {
+          gate.ensureAccepted(this._user).then(ok => {
+            if (!ok && !this.isDisposed()) {
+              this.__viewButtons.get("list").setValue(true);
+            }
+          });
+        }
+        return;
+      }
       const seen = opened && !document.hidden;
       if (seen) {
         this.__screensHiddenAt = null;

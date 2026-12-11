@@ -282,7 +282,10 @@ const PROFILE = {
   view:  { quality: 6, compression: 2, retry: 4000 },
   // Sohbet açıkken: cihazdaki sohbet penceresinin yazısı okunsun (tam çözünürlük, yüksek kalite; bkz. Tile.applyQuality).
   chat:  { quality: 8, compression: 2, retry: 4000 },
-  thumb: { quality: 4, compression: 6, retry: 15000 }
+  // Önizleme basamakları (width: cihazda küçültülen en büyük genişlik — worker screen/remote.py PROFILES ile aynı).
+  thumb: { quality: 7, compression: 4, retry: 15000, width: 640 },
+  thumb960: { quality: 7, compression: 4, retry: 15000, width: 960 },
+  thumb1366: { quality: 7, compression: 4, retry: 15000, width: 1366 }
 };
 const MESSAGES = {
   4001: "Cihaz kaydı ya da IP adresi bulunamadı.",
@@ -409,12 +412,13 @@ class Tile {
       ${!embed && spec.input && caps.input !== false ? `<button class="lk" data-device="keyboard">${KEYBOARD_ICON}</button><button class="lk" data-device="mouse">${MOUSE_ICON}</button>` : ""}
       <button class="vol${spec.sound ? " menu" : ""}"></button>
       ${embed && spec.files ? `<button class="fm">${FOLDER_ICON}</button>` : ""}
-      ${spec.control ? '<button class="ctl" title="Fare ve klavye ile cihazı yönet (aç/kapat). Kutucuk tam ekrandaysa yerinde, değilse büyütülmüş pencerede açılır.">🖱 Müdahale</button>' : ""}
+      ${spec.control ? '<button class="ctl" title="Fare ve klavye ile cihazı yönet (aç/kapat). Varsayılan boyutta ekranı kaplar; özel boyut verdiyseniz yerinde açılır.">🖱 Müdahale</button>' : ""}
       <button class="fs" title="Tam ekran">⛶</button>${spec.win && single ? `<button class="cls" title="Kapat (Esc)">${CLOSE_ICON}</button>` : ""}</div><div class="view"><div class="perf" hidden><div class="in"></div></div><div class="msg">Bağlanıyor…</div><div class="sleep"><div>Ekran güç tasarrufu kipinde<div class="sd"></div>${embed ? '<div class="wk">Uyandırmak için tıklayın</div>' : ""}</div></div>
       <div class="whoami" hidden></div></div><div class="stats"></div>`;
     this.showName();
     this.view = this.el.querySelector(".view");
     this.msg = this.el.querySelector(".msg");
+    this.watchSize();
     this.state = "connecting";   // ilk yazı "Bağlanıyor…" (bkz. setState)
     this.whoamiEl = this.el.querySelector(".whoami");
     this.statsEl = this.el.querySelector(".stats");
@@ -451,19 +455,20 @@ class Tile {
     this.placeVol();
     this.showLocks();
     const ctl = this.el.querySelector("button.ctl");
-    // Müdahale tam ekranda yapılır (kullanıcı isteği): Ekranlar sekmesinde (gömülü) kutucuğun kendisi değil,
-    // o cihazın "Ekranı yönet" penceresi büyütülmüş açılır (üst sayfa — bkz. Devices.js "tm-manage"); ekran
-    // penceresinin içinde açılınca pencere büyütülür (bkz. DeviceOps.screen "tm-maximize").
-    // Kutucuk tam ekrandaysa (⛶) müdahale yerinde açılır (kullanıcı isteği 2026-12-09): ayrı pencere tam ekranın arkasında
-    // kalıyor, kutucuk da "Ayrı pencerede izleniyor"a düşüyordu. Tam ekrandan çıkınca müdahale kendiliğinden kapanır
-    // (bkz. fullscreenchange) — küçük kutucukta fare/klavye cihaza gitmesin.
+    // Müdahale (kullanıcı isteği 2026-12-11): kutucuk/pencere varsayılan boyuttaysa fiziksel ekranı kaplar (Fullscreen API —
+    // tarayıcı penceresini değil) ve yerinde açılır; kullanıcı özel boyut verdiyse (kutucuğu kenarından boyutlandırdıysa ya da
+    // serbest pencereyi taşıyıp boyutlandırdıysa — winCustom) boyut değişmeden açılır. Gömülü kutucukta tam ekrandan çıkınca
+    // müdahale kapanır (bkz. fullscreenchange).
     if (ctl) ctl.addEventListener("click", () => {
-      if (embed && document.fullscreenElement !== this.el) {
-        window.parent.postMessage({ type: "tm-manage", id: this.device.id }, location.origin);
-        return;
+      if (!this.control) {
+        if (embed && this.device.online === false) return;
+        const custom = embed ? !!(tileSizes[this.device.id] && tileSizes[this.device.id].w) : winCustom;
+        const target = single ? document.documentElement : this.el;
+        this.setControl(true);
+        if (!custom && !document.fullscreenElement) toggleFullscreen(target);
+      } else {
+        this.setControl(false);
       }
-      this.setControl(!this.control);
-      if (this.control && !embed) window.parent.postMessage({ type: "tm-maximize" }, location.origin);
       if (this.control && this.rfb) this.rfb.focus();
     });
     // Güç tasarrufundaki ekrana basmak onu uyandırır (gömülü kip; seçim/çift tıklama da aynen sürer).
@@ -1112,6 +1117,7 @@ class Tile {
       return;
     }
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    if (PROFILE[this.q].width) this.q = this.thumbProfile();
     // fresh=1: ekran değişti (bkz. refreshStream) — salt izleme paylaşılan yayındır (bkz. worker screen/shared_feed.py),
     // var olana katılmak yerine yenisi kurulur.
     const ws = new WebSocket(`${proto}//${location.host}/screen/ws/${this.device.id}?q=${this.q}${this.control ? "&control=1" : ""}${embed ? "&nolog=1" : ""}${this.refreshPending ? "&fresh=1" : ""}`);
@@ -1421,6 +1427,7 @@ class Tile {
     }
     if (banner) banner.style.display = on && locks ? "" : "none";
     if (on) this.q = "view";
+    else if (!noReconnect) this.q = this.wantedQuality();
     if (!noReconnect) this.reconnect();
   }
 
@@ -1435,9 +1442,36 @@ class Tile {
     window.parent.postMessage({ type: "tm-wake", id: this.device.id }, location.origin);
   }
 
+  wantedQuality() {
+    if (this.control || this.isFs) return "view";
+    if (chatting.has(this.device.id)) return "chat";
+    return this.base === "thumb" ? this.thumbProfile() : this.base;
+  }
+
+  /**
+   * Kutucuğun boyutuna ve ekranın piksel yoğunluğuna yeten en küçük önizleme basamağı (kullanıcı isteği 2026-12-11: önizleme
+   * kalitesi düşüktü). %20 pay: tarayıcı küçültünce yazı daha keskin kalır. Ölçülemiyorsa (gizli) son basamak korunur.
+   */
+  thumbProfile() {
+    const need = this.view.clientWidth * (window.devicePixelRatio || 1) * 1.2;
+    if (!need) return this.q && PROFILE[this.q] && PROFILE[this.q].width ? this.q : "thumb";
+    return need <= PROFILE.thumb.width ? "thumb" : need <= PROFILE.thumb960.width ? "thumb960" : "thumb1366";
+  }
+
+  /** Kutucuk boyutu değişince (slider, kenardan sürükleme, pencere) gereken basamak yeniden seçilir — sürükleme bitince bir kez. */
+  watchSize() {
+    if (this.base !== "thumb" || !("ResizeObserver" in window)) return;
+    new ResizeObserver(() => {
+      clearTimeout(this.sizeTimer);
+      this.sizeTimer = setTimeout(() => {
+        if (this.rfb && this.view.clientWidth) this.applyQuality();
+      }, 800);
+    }).observe(this.view);
+  }
+
   /** Akış kalitesi: müdahale ve tam ekran en akıcı kipte, sohbet açıkken yazı okunacak kipte, yoksa kutucuğun kendi kalitesinde. */
   applyQuality() {
-    const q = this.control || this.isFs ? "view" : chatting.has(this.device.id) ? "chat" : this.base;
+    const q = this.wantedQuality();
     if (q === this.q) return;
     this.q = q;
     this.reconnect();
@@ -1557,6 +1591,7 @@ const CLOSED_NOTE_MS = 2000;
 const leaving = new Map(); // cihaz id → {t, timer}: tiles'tan çıkmış, süresi dolunca DOM'dan kalkacak kutucuk
 let chatting = new Set(spec.chat || []);   // sohbet penceresi açık cihazlar (üst sayfadan "tm-chat")
 let popped = new Set();     // ekranı ayrı pencerede açık cihazlar (üst sayfadan "tm-popped")
+let winCustom = false;      // serbest ekran penceresine kullanıcı özel boyut/yer verdi (üst sayfadan "tm-custom")
 // Üst sayfada Ekranlar sekmesi bir süredir görünmüyor ("tm-pause"): akışlar durur, kutucuklar ve son
 // görüntüler yerinde kalır (sayfa yeniden kurulmaz); sekme görününce kaldığı yerden sürer.
 let paused = false;
@@ -1922,7 +1957,9 @@ document.addEventListener("visibilitychange", () => tiles.forEach(t => t.refresh
 // Gömülü kipte de ayrı pencerede de: açık sohbetler ve kilit durumu üst sayfadan gelir.
 window.addEventListener("message", e => {
   if (e.source !== window.parent || e.origin !== location.origin || !e.data) return;
-  if (e.data.type === "tm-chat") {
+  if (e.data.type === "tm-custom") {
+    winCustom = !!e.data.custom;
+  } else if (e.data.type === "tm-chat") {
     chatting = new Set(e.data.ids || []);
     tiles.forEach(t => t.applyQuality());
   } else if (e.data.type === "tm-locks" && tiles.has(e.data.id)) {
@@ -2026,6 +2063,15 @@ if (embed) {
     else if (e.data.type === "tm-fit") window.parent.postMessage({ type: "tm-fit", px: fitTileWidth(e.data.cols) }, location.origin);
     else if (e.data.type === "tm-pause") {
       paused = !!e.data.paused;
+      // Görünmeyen küçük kutucukta açık kalmış müdahale kapanır: dönüşte fare/klavye fark edilmeden cihaza gitmesin.
+      if (paused) {
+        tiles.forEach(t => {
+          if (t.control && !t.isFs) {
+            t.setControl(false, true);   // girdi kabul eden akışı hemen altındaki duraklatma keser
+            t.q = t.wantedQuality();
+          }
+        });
+      }
       tiles.forEach(t => t.refreshWanted());
     }
     else if (e.data.type === "tm-popped") {

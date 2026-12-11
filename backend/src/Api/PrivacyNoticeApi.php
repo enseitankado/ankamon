@@ -36,15 +36,16 @@ use Ankamon\Core\Db;
 use Ankamon\Core\Request;
 
 /**
- * Kişisel verilerin korunması (KVKK) ve yetki uyarılarının kullanıcı başına «bir daha gösterme» kaydı (göç 100, kullanıcı isteği
- * 2026-12-10). İlk uyarı «screens»: Ekranlar görünümü her açıldığında gösterilir (frontend ui.devices.EkranlarKvkkUyarisi).
+ * Kişisel verilerin korunması (KVKK) ve yetki uyarı/beyanlarının kullanıcı başına kabul kaydı (göç 100, kullanıcı isteği
+ * 2026-12-10/11). «screens-declaration»: Ekranlar görünümüne ilk geçişte istenen sorumluluk ve yetki beyanı
+ * (frontend ui.devices.EkranlarKvkkUyarisi); eski «screens» satırları («bir daha gösterme») kabul sayılmaz.
  * Kullanıcı yalnız KENDİ kaydını yazar/siler; hangi uyarıları kapattığı /api/auth/me'nin privacy_notices_dismissed alanıyla gelir.
  * Kayıt ui_prefs'te değil ayrı tabloda tutulur: tercihlerin toptan yazılması/sıfırlanması onu silmesin, kabul anı saklansın.
  */
 final class PrivacyNoticeApi
 {
     /** Bilinen uyarılar (anahtar → audit hedefi). Yeni uyarı buraya ve arayüzdeki sınıfına eklenir. */
-    public const PRIVACY_NOTICE_KEYS = ['screens' => 'Ekranlar görünümü'];
+    public const PRIVACY_NOTICE_KEYS = ['screens-declaration' => 'Ekranlar sorumluluk ve yetki beyanı'];
 
     /**
      * Kullanıcının «bir daha gösterme» dediği uyarıların anahtarları.
