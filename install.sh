@@ -31,6 +31,8 @@
 #                 yeniden indirir (curl -k yok), sonra «sudo bash ankamon-kurulum.sh». Filtreli ağda gerisini
 #                 bu betik çözer (ensure_tls: MEB kökü sistemin güven deposuna).
 #   Güncelleme  : sudo /opt/ankamon/install.sh --update
+#   Ekran       : etkileşimli uçbirimde kutulu kurulum sihirbazı (ayrıntı /var/log/ankamon-kurulum.log);
+#                 komut çıktılarını satır satır görmek için --duz.
 #
 # Gerekli her şey (Docker, kaynak kod, temel imajlar, kütüphaneler, temalar) kurulumda kendi asıl
 # adreslerinden indirilir ve imaj bu makinede derlenir. Kuruluma özel her şey depo DIŞINDADIR:
@@ -53,10 +55,203 @@ BUILDX_VERSION="v0.39.1"
 BUILDX_MIN="0.17.0"
 PRE_UPDATE_KEEP=3
 
-say()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
-warn() { printf '\033[1;33mUyarı:\033[0m %s\n' "$*" >&2; }
-die()  { printf '\033[1;31mHata:\033[0m %s\n' "$*" >&2; exit 1; }
+# ------------------------------------------------------------------ Kurulum sihirbazı (ekran)
+# Etkileşimli uçbirimde kutulu sihirbaz çizilir (kullanıcı isteği 2026-12-11): adım listesi, ilerleme çubuğu, şu anki iş,
+# durum ve geçen süre. Bu sırada komut çıktıları günlük dosyasına gider; ekranı arka planda tek bir çizici süreç yeniler
+# (uzun derlemede süre ve ilerleme akar). Uçbirim yoksa, dar/kısaysa ya da --duz verilmişse eski düz satır çıktısı kullanılır.
+# Betik depo indirilmeden tek başına çalıştığı için bu kod ayrı dosyaya alınamaz.
+UI=0 UI_DIR= UI_LOG= UI_PID= UI_STEP=1 UI_PCT=0 UI_TASK="Hazırlanıyor" UI_STATE=run
+UI_WATCH= UI_WATCH_TOTAL=0 UI_WATCH_HI=0
+UI_STEPS=("Sistem denetimi" "Bağımlılıkların indirilmesi" "Bileşenlerin kurulumu" "Sistem yapılandırması" "Tamamlama")
+UI_PHASES=("Sistem denetleniyor..." "Gerekli parçalar indiriliyor..." "Bileşenler kuruluyor..." "Sistem yapılandırılıyor..." "Son denetimler yapılıyor...")
+
+say() {
+    if [ "$UI" = 1 ]; then printf '==> %s\n' "$*"; UI_TASK=$*; ui_save
+    else printf '\033[1;34m==>\033[0m %s\n' "$*"; fi
+}
+warn() {
+    if [ "$UI" = 1 ]; then printf 'Uyarı: %s\n' "$*"; printf '%s\n' "$*" >> "$UI_DIR/notes"
+    else printf '\033[1;33mUyarı:\033[0m %s\n' "$*" >&2; fi
+}
+die() {
+    if [ "$UI" = 1 ]; then printf 'Hata: %s\n' "$*"; ui_finish error; fi
+    printf '\033[1;31mHata:\033[0m %s\n' "$*" >&2
+    exit 1
+}
 have() { command -v "$1" >/dev/null 2>&1; }
+
+# Görünen uzunluk (UTF-8 devam baytları sayılmaz): yerel ayar C olsa da Türkçe harfler kutuyu kaydırmaz.
+ui_len() { local LC_ALL=C; local s=$1; s=${s//[$'\x80'-$'\xBF']/}; UI_LEN=${#s}; }
+ui_fit() {  # $1 metin, $2 en çok genişlik → UI_FIT (taşarsa "..."), UI_LEN
+    local LC_ALL=C; local s=$1
+    ui_len "$s"
+    if [ "$UI_LEN" -gt "$2" ]; then
+        while [ "$UI_LEN" -gt $(($2 - 3)) ]; do
+            while [[ $s == *[$'\x80'-$'\xBF'] ]]; do s=${s%?}; done
+            s=${s%?}
+            ui_len "$s"
+        done
+        s="$s..."
+        UI_LEN=$((UI_LEN + 3))
+    fi
+    UI_FIT=$s
+}
+ui_row() {  # $1 metin, $2 renk (SGR), $3 sol boşluk
+    local pad=${3:-3} gap
+    ui_fit "$1" $((54 - pad - 1))
+    printf -v gap '%*s' $((54 - pad - UI_LEN)) ''
+    printf -v pad '%*s' "$pad" ''
+    UI_FRAME+="│$pad"$'\033['"${2:-0}m$UI_FIT"$'\033[0m'"$gap│"$'\033[K\n'
+}
+ui_blank() { [ "$UI_COMPACT" = 1 ] || ui_row ""; }
+ui_rule() { UI_FRAME+="$1$UI_HLINE$2"$'\033[K\n'; }
+
+ui_save() {
+    [ -n "$UI_DIR" ] || return 0
+    printf '%s\n' "$UI_STEP" "$UI_PCT" "$UI_STATE" "$UI_WATCH" "$UI_WATCH_TOTAL" "$UI_WATCH_HI" "${UI_TASK%…}" > "$UI_DIR/state.$BASHPID"
+    mv -f "$UI_DIR/state.$BASHPID" "$UI_DIR/state"
+}
+ui_step() {  # $1 adım (1-5), $2 yüzde
+    [ "$UI" = 1 ] || return 0
+    UI_STEP=$1 UI_PCT=$2 UI_WATCH=
+    ui_save
+}
+
+ui_draw() {
+    local step pct state watch total hi task done_n last i bar t status color
+    { read -r step; read -r pct; read -r state; read -r watch; read -r total; read -r hi; IFS= read -r task; } < "$UI_DIR/state" || return 0
+    # İmaj derlemesi: ilerleme, derleyici çıktısında biten adım sayısından; şu anki iş son başlayan adımdan okunur.
+    if [ -n "$watch" ] && [ -f "$watch" ] && [ "$state" = run ] && [ "$total" -gt 0 ]; then
+        done_n=$(grep -aE '^#[0-9]+ (DONE|CACHED)' "$watch" 2>/dev/null | awk '{print $1}' | sort -u | wc -l)
+        [ "$done_n" -le "$total" ] || done_n=$total
+        pct=$((pct + (hi - pct) * done_n / total))
+        last=$(tail -n 400 "$watch" 2>/dev/null | sed -n 's/^#[0-9]* \(\[.*\)/\1/p' | tail -n 1)
+        [ -z "$last" ] || task=$last
+    fi
+    case "$state" in
+        ok) status="TAMAMLANDI" color='1;32' ;;
+        error) status="HATA" color='1;31' ;;
+        cancel) status="İPTAL EDİLDİ" color='1;33' ;;
+        *) status="ÇALIŞIYOR" color='1;36' ;;
+    esac
+    UI_FRAME=
+    ui_rule "$UI_TL" "$UI_TR"
+    ui_blank
+    ui_row "ANKAMON" '1;36'
+    ui_row "$([ "$MODE" = update ] && echo "Güncelleme Sihirbazı" || echo "Kurulum Sihirbazı")"
+    ui_blank
+    ui_rule "├" "┤"
+    ui_blank
+    for i in 1 2 3 4 5; do
+        if [ "$i" -lt "$step" ] || [ "$state" = ok ]; then ui_row "[$UI_TICK] ${UI_STEPS[i-1]}" '32'
+        elif [ "$i" -eq "$step" ]; then
+            if [ "$state" = error ]; then ui_row "[x] ${UI_STEPS[i-1]}" '1;31'; else ui_row "[$UI_DOT] ${UI_STEPS[i-1]}" '1;36'; fi
+        else ui_row "[ ] ${UI_STEPS[i-1]}" '2'; fi
+    done
+    ui_blank
+    ui_rule "├" "┤"
+    ui_blank
+    ui_row "$([ "$MODE" = update ] && echo "GÜNCELLEME İLERLEMESİ" || echo "KURULUM İLERLEMESİ")" '1'
+    ui_blank
+    case "$state" in
+        ok) ui_row "$([ "$MODE" = update ] && echo "Güncelleme tamamlandı." || echo "Kurulum tamamlandı.")" ;;
+        error) ui_row "İşlem tamamlanamadı." ;;
+        cancel) ui_row "İşlem yarıda kesildi." ;;
+        *) ui_row "${UI_PHASES[step-1]}" ;;
+    esac
+    ui_blank
+    [ "$state" != ok ] || pct=100
+    bar=
+    for ((i = 0; i < 24; i++)); do if [ "$i" -lt $((pct * 24 / 100)) ]; then bar+="█"; else bar+="░"; fi; done
+    ui_row "$bar  $pct%" '36'
+    ui_blank
+    ui_row "Şu an: $task"
+    ui_blank
+    ui_rule "├" "┤"
+    ui_row "DURUM: $status" "$color"
+    t=$SECONDS
+    printf -v t '%02d:%02d:%02d' $((t / 3600)) $((t % 3600 / 60)) $((t % 60))
+    ui_row "Geçen süre: $t"
+    ui_rule "$UI_BL" "$UI_BR"
+    printf '\033[H%s\033[J' "$UI_FRAME" >&3
+}
+
+ui_loop() {
+    set +e
+    local n=0
+    while kill -0 $$ 2>/dev/null; do
+        ui_draw
+        sleep 0.5
+        n=$((n + 1))
+        # sudo ile çalıştırılmadıysa parola sorusu ekranın ortasında çıkmasın: yetki süresi tazelenir.
+        [ $((n % 100)) != 0 ] || [ "$(id -u)" = 0 ] || sudo -n true 2>/dev/null
+    done
+}
+
+ui_start() {
+    local rows cols
+    [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${ANKAMON_DUZ:-}" ] || return 0
+    read -r rows cols < <(stty size 2>/dev/null </dev/tty) || return 0
+    [ "${cols:-0}" -ge 58 ] && [ "${rows:-0}" -ge 22 ] || return 0
+    [ "$(id -u)" = 0 ] || sudo -v || die "Kurulum için yönetici (sudo) yetkisi gerekli."
+    UI_COMPACT=0
+    [ "$rows" -ge 28 ] || UI_COMPACT=1
+    # Linux metin konsolunun yazı tipinde yuvarlak köşe, ✓ ve ● yoktur.
+    if [ "$TERM" = linux ]; then UI_TL="┌" UI_TR="┐" UI_BL="└" UI_BR="┘" UI_TICK="+" UI_DOT="*"
+    else UI_TL="╭" UI_TR="╮" UI_BL="╰" UI_BR="╯" UI_TICK="✓" UI_DOT="●"; fi
+    printf -v UI_HLINE '%54s' ''
+    UI_HLINE=${UI_HLINE// /─}
+    UI_DIR=$(mktemp -d /tmp/ankamon-ekran.XXXXXX)
+    : > "$UI_DIR/notes"
+    # Günlük her çalıştırmada yeniden yazılır; yönetici parolası günlüğe girmez (özet doğrudan ekrana basılır).
+    if [ "$(id -u)" = 0 ] && (umask 077; : > /var/log/ankamon-kurulum.log) 2>/dev/null; then UI_LOG=/var/log/ankamon-kurulum.log
+    else UI_LOG=$(mktemp /tmp/ankamon-kurulum.XXXXXX); fi
+    export GIT_TERMINAL_PROMPT=0
+    exec 3>&1 4>&2
+    exec >>"$UI_LOG" 2>&1
+    UI=1
+    SECONDS=0
+    ui_save
+    printf '\033[?25l\033[H\033[2J' >&3
+    ui_loop &
+    UI_PID=$!
+}
+
+ui_finish() {  # $1: ok | error | cancel — son görünüm çizilir, çıktı uçbirime döner, uyarılar listelenir
+    [ "$UI" = 1 ] || return 0
+    UI=0
+    kill "$UI_PID" 2>/dev/null || true
+    wait "$UI_PID" 2>/dev/null || true
+    UI_PID=
+    UI_STATE=$1
+    [ "$1" = ok ] && UI_TASK="Bitti"
+    ui_save
+    ui_draw || true
+    exec 1>&3 2>&4
+    printf '\033[?25h\n'
+    if [ -s "$UI_DIR/notes" ]; then
+        local note
+        while IFS= read -r note; do printf '\033[1;33mUyarı:\033[0m %s\n' "$note"; done < "$UI_DIR/notes"
+        echo
+    fi
+    if [ "$1" != ok ]; then
+        echo "Son günlük satırları:"
+        grep -av '^Uyarı: \|^Hata: ' "$UI_LOG" | tail -n 15 | sed 's/^/    /' || true
+        echo "Ayrıntılı günlük: $UI_LOG"
+        echo
+    fi
+}
+
+on_exit() {
+    local rc=$?
+    # die dışında bir komut hatasıyla (set -e) ya da Ctrl+C ile çıkılıyorsa ekran düzgün kapatılır.
+    if [ "$UI" = 1 ]; then
+        if [ "$rc" = 130 ]; then ui_finish cancel; else ui_finish error; fi
+    fi
+    [ -z "$UI_DIR" ] || rm -rf "$UI_DIR"
+    [ -z "${build_log:-}" ] || rm -f "$build_log"
+    [ -z "${TIHA_MON_REEXEC:-}" ] || rm -f "${BASH_SOURCE[0]}"
+}
 as_root() { if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo "$@"; fi; }
 
 usage() {
@@ -70,7 +265,8 @@ for arg in "$@"; do
     case "$arg" in
         --update|-u) MODE=update ;;
         --help|-h) usage ;;
-        *) die "Bilinmeyen seçenek: $arg (kullanım: install.sh [--update])" ;;
+        --duz) ANKAMON_DUZ=1 ;;
+        *) die "Bilinmeyen seçenek: $arg (kullanım: install.sh [--update] [--duz])" ;;
     esac
 done
 
@@ -83,7 +279,8 @@ if [ "$MODE" = update ] && [ -z "${TIHA_MON_REEXEC:-}" ] && [ -f "${BASH_SOURCE[
     [ -f "$self_dir/docker-compose.yml" ] && export TIHA_MON_DIR="$self_dir"
     TIHA_MON_REEXEC=1 exec bash "$copy" "$@"
 fi
-[ -z "${TIHA_MON_REEXEC:-}" ] || trap 'rm -f "${BASH_SOURCE[0]}"' EXIT
+trap on_exit EXIT
+trap 'exit 130' INT TERM
 
 # ------------------------------------------------------------------ MEB filtresi (HTTPS kesme)
 # Okul ağlarındaki MEB filtresi GitHub, Docker Hub vb. HTTPS bağlantılarını kendi kök sertifikasıyla
@@ -191,6 +388,9 @@ install_compose() {
     die "Docker Compose kurulamadı (github.com'a erişilemedi). İnternet bağlantısını ve saat ayarını denetleyip betiği yeniden çalıştırın."
 }
 
+ui_start
+ui_step 1 2
+UI_TASK="İşlemci, disk, bellek ve ağ denetimi"; ui_save
 have curl || die "curl gerekli."
 # İmaj yalnız 64 bit Intel/AMD (amd64) ve 64 bit ARM (arm64) için derlenebilir; 32 bit sistemde (ör. 32 bit Raspberry Pi OS)
 # derleme çok sonra anlaşılmaz bir hatayla kırılırdı.
@@ -234,6 +434,8 @@ ensure_swap() {
 }
 ensure_swap || true
 ensure_tls
+ui_step 2 10
+UI_TASK="Docker denetleniyor"; ui_save
 have docker || install_docker
 # Güven deposu az önce değiştiyse Docker servisi yeni kökü ancak yeniden başlayınca görür.
 [ -z "$MEB_CA_INSTALLED" ] || as_root systemctl restart docker 2>/dev/null || true
@@ -371,8 +573,6 @@ install_avahi() {
         || warn "Avahi kurulamadı; istemciler sunucuya IP adresiyle bağlanabilir."
     as_root systemctl enable --now avahi-daemon >/dev/null 2>&1 || true
 }
-install_avahi || true
-configure_avahi || warn "Avahi ayarlanamadı; istemciler sunucuya IP adresiyle bağlanabilir."
 
 # Sunucuda güvenlik duvarı (ufw ya da firewalld) etkinse ad çözümü sorguları içeri alınır: mDNS 5353/udp, LLMNR 5355/udp ve
 # 5355/tcp (IPv4 ve IPv6; iki araç da kuralı iki aileye birden uygular). Etkin duvar yoksa ya da kural varsa dokunulmaz.
@@ -401,7 +601,6 @@ configure_name_firewall() {
         fi
     fi
 }
-configure_name_firewall || warn "Güvenlik duvarında ad çözümü portları açılamadı; istemciler sunucuya IP adresiyle bağlanabilir."
 
 # ------------------------------------------------------------------ Ağlar arası yalıtım
 # Sunucu tahta ağına ve idari ağa ayrı kartlarla bağlı olabilir; bu ağlar switch'te yalıtılmıştır ve
@@ -479,9 +678,10 @@ WantedBy=multi-user.target"
     as_root systemctl enable ankamon-netguard >/dev/null 2>&1 || true
     as_root systemctl restart ankamon-netguard || warn "ankamon-netguard başlatılamadı (bkz. journalctl -u ankamon-netguard)."
 }
-configure_netguard || warn "Ağlar arası yalıtım ayarlanamadı."
 
 # ------------------------------------------------------------------ Kaynak kod
+ui_step 2 24
+UI_TASK="Kaynak kod denetleniyor"; ui_save
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
 if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/docker-compose.yml" ]; then
     INSTALL_DIR="$SCRIPT_DIR"     # betik bir kurulum/çalışma dizininden çalıştırıldı
@@ -733,7 +933,6 @@ WantedBy=multi-user.target"
     as_root systemctl start ankamon-hostctl.service >/dev/null 2>&1 || true
     as_root systemctl restart ankamon-hostctl.path || warn "ankamon-hostctl.path başlatılamadı (bkz. journalctl -u ankamon-hostctl)."
 }
-configure_hostctl || warn "Bilgisayar adı yardımcısı kurulamadı; ad arayüzden değiştirilemeyecek."
 
 # Temel imajlar derlemeden ÖNCE docker pull ile çekilir: klasik depoda yarıda kesilen katman yeniden denemede kaldığı yerden
 # sürer (derleyicinin kendi çekişi bunu yapmaz). Yalnız bu makinenin mimarisine ait aşamalar (Dockerfile'da "-amd64"/"-arm64"
@@ -744,6 +943,7 @@ pull_base_images() {
         case "$stage" in *-amd64|*-arm64) [ "${stage##*-}" = "$arch" ] || continue ;; esac
         # Aynı dosyadaki bir aşamanın adıysa (FROM <aşama>) çekilecek imaj değildir.
         grep -qiE "^FROM .* AS $img\$" Dockerfile && continue
+        [ "$UI" != 1 ] || { UI_PCT=$((UI_PCT < 38 ? UI_PCT + 2 : 38)); UI_TASK="İndiriliyor: ${img%%@*}"; ui_save; }
         for n in 1 2 3; do
             "${DOCKER[@]}" pull -q "$img" >/dev/null 2>&1 && break
             if [ "$n" = 3 ]; then warn "$img çekilemedi; derleme yeniden deneyecek."; else warn "$img çekilirken bağlantı kesildi; yeniden deneniyor ($n/3)…"; fi
@@ -759,6 +959,10 @@ say "İmaj derleniyor (bağımlılıklar asıl kaynaklarından indirilir; ilk ku
 # Yalnız ağ kaynaklı kesintide yeniden denenir (tamamlanan adımlar önbellekte kalır); kalıcı hatada üç kez beklemek boşa olur.
 build_ok=
 build_log=$(mktemp /tmp/ankamon-build.XXXXXX)
+ui_step 3 40
+UI_WATCH=$build_log UI_WATCH_HI=80
+UI_WATCH_TOTAL=$(grep -cE '^(FROM|RUN|COPY|ADD|WORKDIR) ' Dockerfile || true)
+ui_save
 for attempt in 1 2 3; do
     if compose build 2>&1 | tee "$build_log"; [ "${PIPESTATUS[0]}" = 0 ]; then build_ok=1; break; fi
     [ "$attempt" != 3 ] || break
@@ -774,9 +978,18 @@ if [ -z "$build_ok" ]; then
     fi
     die "İmaj derlenemedi (yukarıdaki çıktıya bakın)."
 fi
+ui_step 4 80
+# Ad çözümü, güvenlik duvarı, ağ yalıtımı ve bilgisayar adı yardımcısı (işlevleri yukarıda) servisler açılmadan ayarlanır.
+UI_TASK="Ağ ve sistem ayarları yapılıyor"; ui_save
+install_avahi || true
+configure_avahi || warn "Avahi ayarlanamadı; istemciler sunucuya IP adresiyle bağlanabilir."
+configure_name_firewall || warn "Güvenlik duvarında ad çözümü portları açılamadı; istemciler sunucuya IP adresiyle bağlanabilir."
+configure_netguard || warn "Ağlar arası yalıtım ayarlanamadı."
+configure_hostctl || warn "Bilgisayar adı yardımcısı kurulamadı; ad arayüzden değiştirilemeyecek."
 say "Servisler başlatılıyor…"
 compose up -d --remove-orphans
 
+ui_step 5 90
 say "Servislerin hazır olması bekleniyor…"
 if ! wait_healthy; then
     if [ "$MODE" = update ] && [ "$OLD_REV" != "$NEW_REV" ]; then
@@ -822,6 +1035,8 @@ check_name_resolution() {
         warn "LLMNR yanıtı yok: cd $INSTALL_DIR && docker compose logs ankamon | grep llmnr; 5355'i tutan servis: ss -ulpn 'sport = :5355'"
     fi
 }
+ui_step 5 95
+UI_TASK="Ad çözümü denetleniyor"; ui_save
 check_name_resolution || true
 
 # Ağ, sunucunun adını taşıyor mu (kullanıcı isteği 2026-12-04)? Yukarıdaki denetim yalnız sunucunun yanıt verdiğini gösterir.
@@ -862,6 +1077,7 @@ ADDRESS=$( (hostname -I 2>/dev/null || ip -4 -o route get 1.1.1.1 2>/dev/null | 
 URL="http://${ADDRESS:-localhost}$([ "$HTTP_PORT" = 80 ] || echo ":$HTTP_PORT")"
 CA_URL="$URL/ankamon-ca.crt"
 [ "$HTTPS_PORT" = 0 ] || URL="https://${ADDRESS:-localhost}$([ "$HTTPS_PORT" = 443 ] || echo ":$HTTPS_PORT")"
+ui_finish ok
 echo
 if [ "$MODE" = update ]; then
     say "Güncelleme tamam: $(git_ log -1 --format='%h %s (%cd)' --date=short HEAD)"
