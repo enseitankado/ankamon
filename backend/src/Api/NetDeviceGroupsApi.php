@@ -40,7 +40,8 @@ use Ankamon\Core\Request;
  * Varlık grupları (Ağ ▸ Varlıklar ▸ <grup>; şema db/migrations/047_net_device_groups.sql): Tüm Varlıklar grid'inde
  * işaretli varlıklardan kurulan adlı alt listeler. Grup yalnız net_devices satırlarına bağlantıdır — kendi taraması
  * yoktur, satırları her zaman Tüm Varlıklar'ın verisinden (GET /network/devices) süzülür; varlık silinince bütün
- * gruplarından düşer (FK CASCADE). Yazma 'network.manage', okuma 'network' yetkisiyle.
+ * gruplarından düşer (FK CASCADE). Yazma 'network.manage', okuma 'network' yetkisiyle. Varlık erişimi gruplarla sınırlı kullanıcı
+ * kök grup kuramaz; Değiştirme yetkisi olduğu grubun altında alt grup kurar ve onda Değiştirme yetkisi alır (göç 103).
  */
 final class NetDeviceGroupsApi
 {
@@ -90,6 +91,9 @@ final class NetDeviceGroupsApi
                 // Otomatik üyelikte grubun türü (göç 089/092): türe göre kuralda aranan tür; yalnız markaya göre kuralda türü elle
                 // bundan başka seçilmiş varlık eklenmez. null = tür denetimi yok.
                 'auto_type' => $r['auto_type'],
+                // Kullanıcı bu grubu değiştirebilir mi (üye ekle/çıkar, ad, alt grup kurma — kullanıcı isteği 2026-12-11): kısıtsızda
+                // hep true; kısıtlıda grupta Değiştirme yetkisi. Yetki atomu (network.manage) arayüzde ayrıca aranır.
+                'can_modify' => AssetGroupScope::allowsGroup((int) $r['id'], AssetGroupScope::MODIFY),
             ];
         }, $rows),
             // Otomatik üyeliği yalnız kısıtsız kullanıcı açabilir (bkz. autoRules) — arayüz seçeneği buna göre gösterir.
@@ -114,10 +118,36 @@ final class NetDeviceGroupsApi
         $rules = self::autoRules($request, $user);
         $lost = self::lostGrantsChoice($request, $user);
         $by = (string) ($user['username'] ?? '');
-        [$id, $added, $restored] = Db::transaction(function () use ($name, $ids, $parentId, $by, $rules, $lost) {
+        // Kısıtlı kullanıcı (kullanıcı isteği 2026-12-11): yalnız Değiştirme yetkisi olduğu grubun altında alt grup (AssetGroupScope::
+        // guard da denetler) ve yalnız Değiştirme yetkisi olduğu varlıklarla — alt grupta kendisine Değiştirme verilir, kapsamı genişlemez.
+        $scoped = AssetGroupScope::restricted($user);
+        if ($scoped) {
+            if (!$parentId || !AssetGroupScope::allowsGroup($parentId, AssetGroupScope::MODIFY)) {
+                throw ApiError::forbidden('Varlık erişiminiz gruplarla sınırlı: yalnız "Değiştirme" yetkiniz olan bir grubun altında '
+                    . 'alt grup kurabilirsiniz.');
+            }
+            foreach ($ids as $deviceId) {
+                if (!AssetGroupScope::allowsNetDevice($deviceId, AssetGroupScope::MODIFY)) {
+                    throw ApiError::forbidden('Seçilen varlıklardan en az birinde "Değiştirme" yetkiniz yok: alt gruba yalnız '
+                        . 'Değiştirme yetkiniz olan varlıklar eklenebilir.');
+                }
+            }
+        }
+        $userId = (int) ($user['id'] ?? 0);
+        [$id, $added, $restored] = Db::transaction(function () use ($name, $ids, $parentId, $by, $rules, $lost, $scoped, $userId) {
             self::assertFreeName($name, 0, $parentId);
-            $id = (int) Db::value('INSERT INTO net_device_groups (name, created_by, parent_id) VALUES (?, ?, ?) RETURNING id',
-                [$name, $by, $parentId ?: null]);
+            if ($scoped) {
+                // RLS yeni grup satırını kısıtlı role yazdırmaz ve kuran yetkisiz grubu göremezdi: göç 103 işlevi grubu yazar, kurana alt
+                // grupta Değiştirme verir. NULL: bu adla alt grup var (kullanıcının göremediği bir kardeş dahil).
+                $id = Db::value('SELECT ankamon_scoped_subgroup_create(?, ?, ?, ?)', [$parentId, $name, $userId, $by]);
+                if ($id === null) {
+                    throw ApiError::badRequest("Bu grubun altında \"$name\" adlı bir alt grup zaten var.");
+                }
+                $id = (int) $id;
+            } else {
+                $id = (int) Db::value('INSERT INTO net_device_groups (name, created_by, parent_id) VALUES (?, ?, ?) RETURNING id',
+                    [$name, $by, $parentId ?: null]);
+            }
             self::addMembers($id, $ids);
             $added = $rules !== null ? self::applyAutoRules($id, $rules) : 0;
             $restored = $lost !== null ? self::settleLostGrants($id, $lost, $by) : 0;

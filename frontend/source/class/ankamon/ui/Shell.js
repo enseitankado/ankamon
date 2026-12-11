@@ -1275,6 +1275,12 @@ qx.Class.define("ankamon.ui.Shell", {
       const edit = new qx.ui.menu.Button("Grubu düzenle (Varlıklar'da)…");
       edit.addListener("execute", () => this.__openPage({ page: "network", group: group.id }));
       menu.add(edit);
+      // Alt grup oluştur… (kullanıcı isteği 2026-12-11): Varlıklar'a gitmeden, grubun üyelerinden — yalnız bir grupla sınırlı
+      // kullanıcı da kurar (grupta Değiştirme; ui.network.SubgroupCreateWindow, göç 103). Alt grupta madde kapalı, nedeni ipucunda.
+      const sub = ankamon.ui.network.SubgroupCreateWindow.nodeButton(group, this.__user);
+      if (sub) {
+        menu.add(sub);
+      }
       if (this.__user.is_admin || (this.__user.features || []).includes("network.manage")) {
         const del = new qx.ui.menu.Button("Grubu sil…");
         del.addListener("execute", () => this.__deleteAssetGroup(group.id));

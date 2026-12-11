@@ -222,10 +222,13 @@ qx.Class.define("ankamon.page.Devices", {
         // isteği 2026-12-10 — bkz. ui.network.GroupMemberRemoval).
         const leave = device && ankamon.ui.network.GroupMemberRemoval.menuButton(this.__group,
           this.__groupLeaveRows(device, [device]), this._user, () => this.__afterGroupLeave());
+        // Alt grup oluştur… (kullanıcı isteği 2026-12-11 — ui.network.SubgroupCreateWindow): pasif üye de alt gruba girebilir.
+        const sub = device && ankamon.ui.network.SubgroupCreateWindow.menuButton(this.__group,
+          this.__groupLeaveRows(device, [device]), this._user);
         let menu = null;
-        if (leave) {
+        if (leave || sub) {
           menu = new qx.ui.menu.Menu();
-          menu.add(leave);
+          [leave, sub].filter(Boolean).forEach(item => menu.add(item));
         }
         this.__table.setContextMenu(menu);
         return;
@@ -2348,6 +2351,12 @@ qx.Class.define("ankamon.page.Devices", {
         this._user, () => this.__afterGroupLeave());
       if (leave) {
         tail.push(leave);
+      }
+      // Alt grup oluştur… (kullanıcı isteği 2026-12-11): seçili satırlarla bu grubun altında alt grup — Varlıklar'a gitmeden;
+      // grubu yalnız bu gruba yetkili kullanıcı da kurar (ui.network.SubgroupCreateWindow, göç 103).
+      const sub = ankamon.ui.network.SubgroupCreateWindow.menuButton(this.__group, this.__groupLeaveRows(device, devices), this._user);
+      if (sub) {
+        tail.push(sub);
       }
       if (this._can("devices.manage")) {
         tail.push(...ankamon.page.Devices.recordButtons(device, devices, this._user, () => this.refresh()));

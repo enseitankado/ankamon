@@ -1459,10 +1459,12 @@ qx.Class.define("ankamon.page.Network", {
       // Alt grup (kullanıcı isteği 2026-12-10, göç 095): işaretli varlıklardan bu grubun altında alt grup. Yalnız bir düzey — alt
       // grubun görünümünde madde kapalı, nedeni ipucunda.
       const sub = new qx.ui.menu.Button(`İşaretlilerden alt grup oluştur…${checked.length ? ` (${checked.length})` : ""}`);
-      sub.setEnabled(!group.parent_id && checked.length > 0);
+      // Grupta Değiştirme yetkisi yoksa (kısıtlı kullanıcı, göç 103) kapalı — neden ipucunda (ui.network.SubgroupCreateWindow).
+      const blocked = ankamon.ui.network.SubgroupCreateWindow.blockedReason(group);
+      sub.setEnabled(!blocked && checked.length > 0);
       sub.setShowToolTipWhenDisabled(true);
-      sub.setToolTipText(group.parent_id ? "Bu zaten bir alt grup: alt grubun altına grup açılamaz (yalnız bir alt düzey)."
-        : checked.length ? `İşaretli ${checked.length} varlıktan «${group.name}» grubunun altında alt grup kurar; sol menüde bu grubun ` +
+      sub.setToolTipText(blocked ? blocked
+        : checked.length ?`İşaretli ${checked.length} varlıktan «${group.name}» grubunun altında alt grup kurar; sol menüde bu grubun ` +
           "altında kendi Oturumlar, Ligler ve Sensörler seçenekleriyle görünür. Varlıklar bu grupta da kalır."
           : "Önce alt gruba girecek varlıkları işaretleyin.");
       sub.addListener("execute", () => this.__createGroup(checked, group));

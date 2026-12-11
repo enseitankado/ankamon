@@ -208,7 +208,17 @@ final class AssetGroupScope
             return;
         }
         if ($request->method === 'POST' && $pattern === '/api/network/groups') {
-            throw ApiError::forbidden('Varlık erişiminiz gruplarla sınırlı: yeni varlık grubunu yalnız yönetici kurar.');
+            // Alt grup (kullanıcı isteği 2026-12-11): Değiştirme yetkisi olduğu grubun altında kurabilir (NetDeviceGroupsApi::
+            // createDeviceGroup, göç 103); kök grubu yalnız kısıtsız kullanıcı kurar.
+            $parent = $request->input('parent_id');
+            if ($parent === null || $parent === '' || $parent === 0 || $parent === '0') {
+                throw ApiError::forbidden('Varlık erişiminiz gruplarla sınırlı: yeni kök grubu yalnız yönetici kurar. '
+                    . 'Değiştirme yetkiniz olan bir grubun altında alt grup kurabilirsiniz.');
+            }
+            if (!is_numeric($parent) || !self::allowsGroup((int) $parent, self::MODIFY)) {
+                throw ApiError::forbidden('Bu grubun altında alt grup kurmak için grupta "Değiştirme" yetkiniz olmalı '
+                    . '(varlık grubu yetkileri).');
+            }
         }
         if (($request->input('target_mode') ?? null) === 'all_online') {
             throw ApiError::forbidden('Varlık erişiminiz gruplarla sınırlı: "tüm çevrim içi cihazlar" hedefi kullanılamaz, cihazları seçin.');

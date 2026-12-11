@@ -102,6 +102,8 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       "Düzenle": "record", "Sil": "record", "İstemciyi kaldır…": "record", "Cihaz ekle…": "record",
       // Grup görünümünde (kullanıcı isteği 2026-12-10 — ui.network.GroupMemberRemoval).
       "Gruptan çıkar": "record",
+      // Grup görünümünde (kullanıcı isteği 2026-12-11 — ui.network.SubgroupCreateWindow).
+      "Alt grup oluştur…": "record",
       // Seçim düğmesi kalktı (kullanıcı isteği, 2026-11-05): işaretleme Ctrl+A / satır kutuları; bu maddeler çubukta yok.
       "Tümünü işaretle": "hidden", "İşaretleri kaldır": "hidden"
     },
