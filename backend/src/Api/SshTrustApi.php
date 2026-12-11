@@ -118,7 +118,7 @@ final class SshTrustApi
                     t.key_error, t.approved_by, COALESCE(t.hostkey_renew_due, false) AS renew_due,
                     (SELECT count(*) FROM device_ssh_trust o WHERE o.device_id <> b.id AND o.host_keys && t.host_keys) AS twins
                FROM devices b LEFT JOIN device_ssh_trust t ON t.device_id = b.id
-              ORDER BY name, b.id"
+              ORDER BY (t.auth <> 'none' AND cardinality(t.pending_host_keys) > 0) IS TRUE DESC, name, b.id"
         );
         foreach ($devices as &$d) {
             $d['fingerprint'] = self::fingerprint(json_decode((string) $d['host_keys'], true) ?: []);

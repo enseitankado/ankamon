@@ -124,7 +124,14 @@ final class RecommendationsApi
                               FROM device_enroll_requests r WHERE " . SshTrustApi::shownRequestSql());
         $scan = (int) $pending['scan'];
         $enroll = (int) $pending['enroll'];
-        $changed = (int) Db::value("SELECT count(*) FROM device_ssh_trust WHERE auth <> 'none' AND cardinality(pending_host_keys) > 0");
+        // Kimliği değişen cihazlar adıyla gösterilir ve «Cihaz güvenini aç…» onları seçili açar (kullanıcı isteği 2026-12-11).
+        $changedRows = Db::all(
+            "SELECT b.id, COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip), b.mac::text) AS label, b.hostname, host(b.ip) AS ip,
+                    b.online, device_os_family(b.id) AS os_family
+               FROM device_ssh_trust t JOIN devices b ON b.id = t.device_id
+              WHERE t.auth <> 'none' AND cardinality(t.pending_host_keys) > 0 ORDER BY 2"
+        );
+        $changed = count($changedRows);
         if ($scan + $enroll + $changed === 0) {
             return null;
         }
@@ -148,6 +155,8 @@ final class RecommendationsApi
             ])),
             'text' => implode(' ', $text),
             'count' => $scan + $enroll + $changed,
+            'devices' => array_map(fn($r) => ['id' => (int) $r['id'], 'label' => $r['label'], 'hostname' => $r['hostname'],
+                'ip' => $r['ip'], 'online' => (bool) $r['online'], 'os_family' => $r['os_family']], $changedRows),
             'action' => ['type' => 'sshtrust', 'label' => 'Cihaz güvenini aç…'],
         ];
     }
