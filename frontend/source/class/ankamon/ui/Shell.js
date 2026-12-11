@@ -1680,17 +1680,17 @@ qx.Class.define("ankamon.ui.Shell", {
     },
 
     __createHeader() {
-      const header = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "middle" })).set({
-        padding: [8, 14],
+      const header = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" })).set({
+        padding: [4, 10], // kompakt üst çubuk (kullanıcı isteği 2026-12-12)
         backgroundColor: "app-header"
       });
       // Sol menüyü katlama (kullanıcı isteği 2026-11-10: üst paneli katlayan düğme gibi ok — açıkken sola, katlıyken sağa).
-      const arrow = path => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"` +
+      const arrow = path => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"` +
         ` stroke-linecap="round" stroke-linejoin="round" style="display:block;pointer-events:none"><path d="${path}"/></svg>`;
       const LEFT = "M15 6l-6 6l6 6";
       const RIGHT = "M9 6l6 6l-6 6";
-      const fold = new qx.ui.form.Button(arrow(LEFT)).set({ rich: true, center: true, toolTipText: "Menüyü gizle", width: 36 });
-      fold.getChildControl("label").set({ minWidth: 18, minHeight: 18 });
+      const fold = new qx.ui.form.Button(arrow(LEFT)).set({ rich: true, center: true, toolTipText: "Menüyü gizle", width: 28, paddingLeft: 4, paddingRight: 4 });
+      fold.getChildControl("label").set({ minWidth: 14, minHeight: 14 });
       fold.addListener("execute", () => {
         const show = !this.__navPane.isVisible();
         this.__navPane.setVisibility(show ? "visible" : "excluded");
@@ -1699,7 +1699,7 @@ qx.Class.define("ankamon.ui.Shell", {
       header.add(fold);
       // Logo simgesi: ekran çerçevesi başlık yazısının renginde (temaların koyu/mavi başlık zemininde seçilsin).
       // Tıklanınca geliştiriciye anonim mesaj penceresi (bkz. ui.DeveloperContactWindow).
-      const logo = new qx.ui.basic.Label(ankamon.ui.Logo.icon(32, "currentColor")).set({
+      const logo = new qx.ui.basic.Label(ankamon.ui.Logo.icon(24, "currentColor")).set({
         rich: true, textColor: "app-header-text", cursor: "pointer", toolTipText: "Geliştiriciye yazın: eleştiri, öneri, teşekkür…"
       });
       logo.addListener("tap", () => ankamon.ui.DeveloperContactWindow.open());
@@ -1713,7 +1713,7 @@ qx.Class.define("ankamon.ui.Shell", {
       header.add(new qx.ui.core.Spacer(), { flex: 1 });
       // Kullanıcı adı tıklanınca menü: Profil…, Oturumu kilitle, Çıkış (kullanıcı isteği 2026-11-27 — ui.profile.UserMenu).
       header.add(new ankamon.ui.profile.UserMenu(this.__user));
-      const logout = new qx.ui.form.Button("Çıkış");
+      const logout = new qx.ui.form.Button("Çıkış").set({ paddingLeft: 9, paddingRight: 9, font: "small" });
       logout.addListener("execute", async () => {
         await ankamon.io.Api.post("/auth/logout").catch(() => null);
         qx.event.message.Bus.dispatchByName(ankamon.io.Api.UNAUTHORIZED);
@@ -1739,8 +1739,8 @@ qx.Class.define("ankamon.ui.Shell", {
       const DOWN = "M6 9l6 6l6 -6";
       // rich düğmenin kendisine (Atom) verilir: etikete sonradan verilince boyut düz metne göre ölçülüyor, ok kırpılıyordu.
       const iconButton = (html, tip) => new qx.ui.form.Button(html).set({ rich: true, toolTipText: tip, center: true });
-      const hide = iconButton(chevron(UP, 18), "Üst paneli gizle (yerinde kalan şeritten geri açılır)").set({ width: 36 });
-      hide.getChildControl("label").set({ minWidth: 18, minHeight: 18 });
+      const hide = iconButton(chevron(UP, 14), "Üst paneli gizle (yerinde kalan şeritten geri açılır)").set({ width: 28, paddingLeft: 4, paddingRight: 4 });
+      hide.getChildControl("label").set({ minWidth: 14, minHeight: 14 });
       header.add(hide);
       const strip = new qx.ui.container.Composite(new qx.ui.layout.HBox().set({ alignX: "center", alignY: "middle" })).set({
         backgroundColor: "app-header", padding: [2, 0], cursor: "pointer", toolTipText: "Üst paneli göster"
