@@ -204,7 +204,13 @@ async def serve_none(reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
 # yapar). noVNC ve x11vnc -reflect ardından yalnız artımlı güncelleme ister: ekran siyah kalır (gerçek Windows 10
 # sınaması, 2026-12-09). Süzülünce ilk kare gelir; DesktopSize (-223) kalır, oturum sırasında çözünürlük değişirse
 # (ör. projeksiyon takıldı) boyut bildirimi ondan gelir ve UltraVNC ardından tam kareyi kendisi yeniden gönderir.
-UPSTREAM_DROP_ENCODINGS = frozenset({-308})
+#
+# İmleç kodlamaları (kullanıcı bildirimi 2026-12-11: imleç boyutlandırma okunda kalıyor, bazen kayboluyor): UltraVNC biçimi
+# ayrıca gönderirken tek renkli imleçleri (boyutlandırma okları, metin imleci) hiç ya da geç yolluyor (gerçek Windows 10'da
+# ölçüldü). RichCursor (-239), XCursor (-240), PointerPos (-232), alfa imleci (-314) ve VMware imleci süzülünce sunucu imleci
+# görüntünün içine çizer: biçim her noktada doğrudur. JPEG kalite düzeyleri (-32…-23) de süzülür: kayıpsız görüntü (yazılar
+# bulanıktı; ağ yerel, bant yeterli).
+UPSTREAM_DROP_ENCODINGS = frozenset({-308, -232, -239, -240, -314, 0x574D5664, *range(-32, -22)})
 
 
 def _client_msg_len(buf: bytes, i: int) -> int | None:

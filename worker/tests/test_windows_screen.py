@@ -188,6 +188,12 @@ class ClientFilterTest(unittest.TestCase):
                          + self.FUR + self.KEY + self.POINTER)
         self.assertFalse(f.passthrough)
 
+    def test_strips_cursor_and_jpeg_quality_encodings(self):
+        """İmleç görüntünün içinde, görüntü kayıpsız gelsin (kullanıcı bildirimi 2026-12-11)."""
+        f = vncauth.ClientFilter()
+        out = f.feed(b"\x01" + _set_encodings(7, -239, -240, -232, -314, 0x574D5664, -26, -32, -23, -254, -223))
+        self.assertEqual(out, b"\x01" + _set_encodings(7, -254, -223))
+
     def test_complete_messages_pass_without_waiting(self):
         f = vncauth.ClientFilter()
         self.assertEqual(f.feed(b"\x01" + self.KEY + self.POINTER[:3]), b"\x01" + self.KEY)

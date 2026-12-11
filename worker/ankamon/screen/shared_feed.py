@@ -155,6 +155,9 @@ class ScreenFeed:
             argv += ["-desktop", f"ankamon-{dim}"]
         if scale:
             argv += ["-scale", scale]
+        if vnc_password is not None:
+            # Windows: imleç zaten görüntünün içinde gelir (bkz. vncauth.UPSTREAM_DROP_ENCODINGS); çoğaltıcı ikincisini çizmesin.
+            argv += ["-nocursor"]
         self._reflector = await asyncio.create_subprocess_exec(
             *argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT, env={"PATH": env["PATH"], "HOME": "/tmp"})

@@ -457,8 +457,8 @@ class Tile {
     const ctl = this.el.querySelector("button.ctl");
     // Müdahale (kullanıcı isteği 2026-12-11): kutucuk/pencere varsayılan boyuttaysa fiziksel ekranı kaplar (Fullscreen API —
     // tarayıcı penceresini değil) ve yerinde açılır; kullanıcı özel boyut verdiyse (kutucuğu kenarından boyutlandırdıysa ya da
-    // serbest pencereyi taşıyıp boyutlandırdıysa — winCustom) boyut değişmeden açılır. Gömülü kutucukta tam ekrandan çıkınca
-    // müdahale kapanır (bkz. fullscreenchange).
+    // serbest pencereyi taşıyıp boyutlandırdıysa — winCustom) boyut değişmeden açılır. Müdahale yalnız bu düğmeyle kapanır:
+    // tam ekrandan çıkmak (⛶ ya da Esc) kipi bozmaz (kullanıcı isteği 2026-12-11).
     if (ctl) ctl.addEventListener("click", () => {
       if (!this.control) {
         if (embed && this.device.online === false) return;
@@ -1136,7 +1136,12 @@ class Tile {
     rfb.scaleViewport = true;
     rfb.resizeSession = false;
     rfb.focusOnClick = this.control;   // müdahalede ekrana tıklayınca klavye de cihaza gider
-    rfb.qualityLevel = p.quality;
+    // Windows (kullanıcı bildirimi 2026-12-11): imleç görüntünün içinde gelir (bkz. worker screen/vncauth.py); müdahalede
+    // farenin yerini gecikmesiz gösteren küçük nokta açılır. Görüntü kayıpsız alınır; paylaşılan yayından tarayıcıya giden
+    // ikinci sıkıştırma da en yüksek kalitede olsun.
+    const windows = this.device.os_family === "windows";
+    rfb.showDotCursor = windows && this.control;
+    rfb.qualityLevel = windows && !p.width ? 9 : p.quality;
     rfb.compressionLevel = p.compression;
     rfb.background = "#000";
     const fresh = !prev;                // kalite değişimi (kesintisiz geçiş) yeni bağlantı sayılmaz
@@ -1938,13 +1943,7 @@ document.addEventListener("fullscreenchange", () => {
       // giren kutucuk için görünürlüğü burada kesin olarak doğru işaretle.
       t.inView = true;
     }
-    const wasFs = t.isFs;
     t.isFs = fs === t.el;
-    // Tam ekranda açılan müdahale (bkz. ctl tıklaması) tam ekrandan çıkınca kapanır; applyQuality kip değişimini bağlar.
-    if (embed && wasFs && !t.isFs && t.control) {
-      t.setControl(false, true);
-      t.q = null;   // kalite aynı kalsa da girdi kabul eden akış bırakılsın: applyQuality yeniden bağlar
-    }
     t.applyQuality();
     t.placeVol();   // tam ekrana girip çıkınca ses simgesinin yeri yeniden denetlenir
   });
