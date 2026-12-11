@@ -299,7 +299,7 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
         this.__msgWin.open();
         return;
       }
-      const win = ankamon.ui.Dialog.window("Gönderilen bildirimler", 980, { maximizable: true });
+      const win = ankamon.ui.Dialog.window("Gönderilen bildirimler", 1120, { maximizable: true });
       win.setHeight(520);
       const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
       this.__delMsg = new qx.ui.form.Button("Seçilenleri sil").set({ enabled: false });
@@ -311,12 +311,12 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       [this.__delMsg, delAll, refresh].forEach(b => bar.add(b));
       win.add(bar);
       this.__msgTable = this.__page._createTable([
-        { id: "time", label: "Zaman", width: 150 },
-        { id: "rule", label: "Kural", width: 160 },
-        { id: "device", label: "Cihaz", width: 160 },
-        { id: "title", label: "Başlık", width: 240 },
-        { id: "body", label: "Metin" },
-        { id: "status", label: "Durum", width: 150 }
+        { id: "time", label: "Zaman", width: 140 },
+        { id: "rule", label: "Kural", width: 110 },
+        { id: "device", label: "Cihaz", width: 140 },
+        { id: "title", label: "Başlık", width: 260 },
+        { id: "body", label: "Metin", width: 320 },
+        { id: "status", label: "Durum", width: 100 }
       ], { prefsKey: "ntfy.messages.columns", filterable: true });
       this.__msgTable.getSelectionModel().setSelectionMode(qx.ui.table.selection.Model.MULTIPLE_INTERVAL_SELECTION);
       this.__msgTable.getSelectionModel().addListener("changeSelection", () =>
