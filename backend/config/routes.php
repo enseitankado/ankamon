@@ -224,8 +224,6 @@ return [
     ['POST',   '/api/system/shutdown/skip-wait', [Api\ShutdownApi::class, 'skipWait'], 'system.shutdown.manage'],
     ['GET',    '/api/system/services',   [Api\ServicesApi::class, 'index'],     'infra.services'],
     ['POST',   '/api/system/services',   [Api\ServicesApi::class, 'control'],   'infra.services.manage'],
-    ['GET',    '/api/system/jobs',       [Api\SystemInfoApi::class, 'jobs'],     'system.schedules'],
-    ['POST',   '/api/system/jobs/run',   [Api\SystemInfoApi::class, 'runJob'],   'system.schedules.manage'],
     // Kullanıcı tanımlı zamanlanmış görevler (Sistem ▸ Zamanlanmış görevler ▸ Görevler/Sonuçlar; worker tasks/user_schedules.py).
     // Yönetici olmayan «Yönetir» yalnız kendisinin başlatabildiği türdeki satırı değiştirir (SchedulesApi::requireEditable).
     ['GET',    '/api/schedules',         [Api\SchedulesApi::class, 'index'],     'system.schedules'],
@@ -235,6 +233,9 @@ return [
     ['PUT',    '/api/schedules/{id}/enabled', [Api\SchedulesApi::class, 'setEnabled'], 'system.schedules.manage'],
     ['POST',   '/api/schedules/{id}/run', [Api\SchedulesApi::class, 'runNow'],   'system.schedules.manage'],
     ['DELETE', '/api/schedules/{id}',    [Api\SchedulesApi::class, 'delete'],    'system.schedules.manage'],
+    // Sistem görevleri (veritabanı bakımı, rutin yedekler — Core\SystemTasks): değiştirmek yalnız sistem sahibinde.
+    ['PUT',    '/api/schedules/system',     [Api\SchedulesApi::class, 'systemSave'], 'system.schedules.manage'],
+    ['POST',   '/api/schedules/system/run', [Api\SchedulesApi::class, 'systemRun'],  'system.schedules.manage'],
     ['GET',    '/api/system/database',   [Api\SystemInfoApi::class, 'database'], 'infra.database'],
     ['GET',    '/api/system/config',     [Api\SystemInfoApi::class, 'config'],   'infra.config'],
     ['GET',    '/api/system/software',   [Api\SoftwareApi::class, 'index'],   'infra.software'],

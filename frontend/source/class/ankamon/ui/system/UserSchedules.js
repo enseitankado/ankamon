@@ -28,9 +28,11 @@
 /**
  * Sistem ▸ Zamanlanmış görevler'in "Görevler" ve "Sonuçlar" bölümleri (kullanıcı isteği 2026-11-13; API SchedulesApi,
  * worker tasks/user_schedules.py):
- *   - Görevler: kullanıcı tanımlı zamanlamalar — Yeni / Düzenle (çift tık) / Şimdi çalıştır / Etkinleştir-Durdur / Sil.
- *     Ankamon'un kendi kurduğu varsayılan görevler farklı satır rengiyle (ipucu nedenini söyler); «Oluşturan» sütunu
- *     (kullanıcı isteği 2026-12-11).
+ *   - Görevler: kullanıcı tanımlı zamanlamalar ve sistem görevleri — Yeni / Düzenle (çift tık); işaretlenen görevlere topluca
+ *     Şimdi çalıştır / Etkinleştir / Durdur / Sil (işaret yoksa seçili satır). Sistem görevleri (Ankamon'un varsayılan
+ *     zamanlamaları, veritabanı bakımı ve rutin yedekler) farklı satır rengiyle, yalnız ankamon hesabı değiştirir;
+ *     «Sistem görevlerini gizle» (iki bölümde ortak, varsayılan açık) onları ve sonuçlarını gizler (kullanıcı isteği
+ *     2026-12-11).
  *   - Sonuçlar: zamanlanmış görevlerin her çalıştırması ve Ankamon'un kendi otomatik görevleri (ör. haftalık otomatik
  *     SSH denetimi) — cihaz başına başarılı/hatalı/ulaşılamadı sayıları; çift tık görev çıktısını açar (ui.Jobs),
  *     SSH denetimi ve anomali taraması sonuçları ayrıca Sağlık ▸ Denetle'de (sağ menü) — olağan yerlerine de yansır.
@@ -50,9 +52,14 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
     this.results = this.__buildResults();
   },
 
+  statics: {
+    /** users.ui_prefs: «Sistem görevlerini gizle» (yoksa açık). */
+    HIDE_PREF: "system.schedules.hideSystem"
+  },
+
   members: {
-    BUILTIN_HINT: "Bu satır farklı renkte çünkü görevi bir kullanıcı değil Ankamon'un kendisi oluşturdu: kurulumla gelen " +
-      "varsayılan bakım görevi.",
+    BUILTIN_HINT: "Bu satır farklı renkte çünkü bir sistem görevi: görevi bir kullanıcı değil Ankamon'un kendisi oluşturdu. " +
+      "Yalnız ankamon hesabı değiştirebilir.",
     /** @type {qx.ui.container.Composite} Görevler bölmesi */
     tasks: null,
     /** @type {qx.ui.container.Composite} Sonuçlar bölmesi */
@@ -61,12 +68,38 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
     __table: null,
     __runs: null,
     __schedules: null,
+    __systemTasks: null,
     __runsData: null,
     __types: null,
     __serverTypes: null,
     __buttons: null,
     __timer: null,
     __canManage: false,
+    __rows: null,
+    __byKey: null,
+    __hideBoxes: null,
+    __busy: false,
+
+    __hideSystem() {
+      return (this.__page._user.ui_prefs || {})[ankamon.ui.system.UserSchedules.HIDE_PREF] !== false;
+    },
+
+    /** İki bölümdeki «Sistem görevlerini gizle» kutusu aynı tercihi gösterir. */
+    __hideBox() {
+      const box = new qx.ui.form.CheckBox("Sistem görevlerini gizle").set({ value: this.__hideSystem(),
+        toolTipText: "Ankamon'un kendi görevlerini (varsayılan zamanlamalar, veritabanı bakımı, rutin yedekler) ve sonuçlarını gizler" });
+      (this.__hideBoxes || (this.__hideBoxes = [])).push(box);
+      box.addListener("changeValue", e => {
+        const hide = !!e.getData();
+        if (hide === this.__hideSystem()) {
+          return;
+        }
+        ankamon.page.Base.savePref(this.__page._user, ankamon.ui.system.UserSchedules.HIDE_PREF, hide ? null : false);
+        this.__hideBoxes.forEach(other => other.setValue(hide));
+        this.__fill();
+      });
+      return box;
+    },
 
     __buildTasks() {
       const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
@@ -81,10 +114,13 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       this.__buttons = {
         add: B("＋ Yeni görev", () => this.__edit(null), "Hazır komut, serbest komut, uzak bağlantı denetimi, anomali taraması… zamanla"),
         edit: B("Düzenle", () => this.__edit(this.__selected())),
-        run: B("▸ Şimdi çalıştır", () => this.__runNow(), "Zamanlamaya dokunmadan bir kez çalıştırır"),
-        toggle: B("Durdur", () => this.__toggle()),
-        del: B("Sil", () => this.__delete())
+        run: B("▸ Şimdi çalıştır", () => this.__runNow(), "İşaretli görevleri (yoksa seçili satırı) zamanlamasına dokunmadan bir kez çalıştırır"),
+        enable: B("Etkinleştir", () => this.__setEnabled(true), "İşaretli görevlerin (yoksa seçili satırın) zamanlamasını açar"),
+        stop: B("Durdur", () => this.__setEnabled(false), "İşaretli görevlerin (yoksa seçili satırın) zamanlamasını durdurur"),
+        del: B("Sil", () => this.__delete(), "İşaretli görevleri (yoksa seçili satırı) siler")
       };
+      bar.add(new qx.ui.core.Spacer(), { flex: 1 });
+      bar.add(this.__hideBox());
       box.add(bar);
       this.__table = this.__page._createTable([
         { id: "name", label: "Görev", width: 210 },
@@ -97,17 +133,22 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
         { id: "last", label: "Son çalışma", width: 140 },
         { id: "result", label: "Son sonuç", width: 170 },
         { id: "state", label: "Durum", width: 80 }
-      ], { prefsKey: "system.userSchedules.columns", filterable: true });
-      const builtin = row => !!((this.__schedules || [])[row[0]] || {}).builtin;
+      ], { prefsKey: "system.userSchedules.columns", checkable: true, filterable: true });
+      const builtin = row => !!((this.__byKey || {})[row[0]] || {}).builtin;
       this.__table.setDataRowRenderer(new ankamon.ui.table.GroupRowRenderer(builtin));
       const model = this.__table.getTableModel();
       const columns = [];
-      for (let col = 1; col < model.getColumnCount(); col++) {
+      for (let col = 2; col < model.getColumnCount(); col++) {
         columns.push({ id: model.getColumnId(col), cellHint: row => (builtin(row) ? this.BUILTIN_HINT : null) });
       }
       ankamon.page.Base.setCellHints(this.__table, columns);
       this.__table.getSelectionModel().addListener("changeSelection", () => this.__sync());
-      this.__table.addListener("cellDbltap", () => this.__edit(this.__selected()));
+      model.addListener("dataChanged", () => this.__sync()); // onay kutuları
+      this.__table.addListener("cellDbltap", e => {
+        if (e.getColumn() !== 1) {
+          this.__edit(this.__selected());
+        }
+      });
       box.add(this.__table, { flex: 1 });
       this.__sync();
       return box;
@@ -115,9 +156,12 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
 
     __buildResults() {
       const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
-      box.add(new qx.ui.basic.Label("Zamanlanmış görevlerin ve Ankamon'un otomatik görevlerinin son 30 günlük çalıştırmaları. " +
+      const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
+      bar.add(new qx.ui.basic.Label("Zamanlanmış görevlerin ve Ankamon'un otomatik görevlerinin son 30 günlük çalıştırmaları. " +
         "Çift tık: görev çıktısı. Uzak bağlantı denetimi ve anomali taraması sonuçları Sağlık ekranlarına da yansır (sağ menü ▸ Sağlık ▸ Denetle).")
-        .set({ rich: true, wrap: true, textColor: "app-muted" }));
+        .set({ rich: true, wrap: true, textColor: "app-muted", allowGrowX: true }), { flex: 1 });
+      bar.add(this.__hideBox());
+      box.add(bar);
       this.__runs = this.__page._createTable([
         { id: "time", label: "Zaman", width: 140 },
         { id: "name", label: "Görev", width: 230 },
@@ -146,30 +190,10 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       // Başka hesaplara bu türler hiç gelmez (liste, sonuçlar, görev kayıtları — süzgeç sunucudadır).
       this.__ownerOnly = d.owner_only_types || [];
       this.__schedules = d.schedules;
+      this.__systemTasks = d.system_tasks || [];
       this.__runsData = d.runs;
       this.__canManage = d.can_manage !== false;
-      const F = ankamon.util.Format;
-      const at = sec => (sec ? F.dateTime(sec * 1000) : "");
-      this.__table.getTableModel().setData(d.schedules.map((s, i) => [
-        i, s.name, s.builtin ? "Ankamon (varsayılan)" : s.created_by || "(silinmiş hesap)",
-        d.types[s.job_type] || ext[s.job_type] || s.job_type, this.__what(s),
-        s.target_mode === "none" ? "Ankamon sunucusu" : s.target_mode === "all_online" ? "Çevrimiçi bütün cihazlar" + this.__osNote(s)
-          : `${s.device_ids.length} cihaz: ${s.device_names || ""}`,
-        this.__when(s), s.run_requested ? "şimdi (elle)…" : !s.enabled ? "—" : s.repeat === "when_online"
-          ? `cihaz çevrimiçi olunca (${s.device_ids.length - (s.fired_device_ids || []).length} bekliyor)`
-          : s.next_run_at ? at(s.next_run_at) : "hesaplanıyor…",
-        at(s.last_run_at), s.last_status ? F.jobStatus(s.last_status) + (s.last_summary ? " · " + s.last_summary : "") : "",
-        s.enabled ? "Etkin" : "Durdu"
-      ]));
-      const typeName = t => d.types[t] || ext[t] || { diagnose: "Uzak bağlantı denetimi (tam)", anomaly_scan: "Anomali taraması" }[t] || t || "";
-      this.__runs.getTableModel().setData(d.runs.map((r, i) => [
-        i, at(r.fired_at), r.source === "auto" ? r.title : r.name,
-        r.source === "auto" ? "Ankamon (otomatik)" : r.manual ? "Zamanlanmış (elle)" : "Zamanlanmış",
-        typeName(r.type), r.job_id ? F.jobStatus(r.status) : "çalışmadı",
-        r.job_id ? Number(r.targets) : 0, Number(r.ok || 0), Number(r.failed || 0), Number(r.unreachable || 0),
-        r.note || r.summary || ""
-      ]));
-      this.__sync();
+      this.__fill();
       // Bekleyen hesap/elle çalıştırma varsa kısa süre sonra yeniden okunur (worker ≤10 sn).
       const pending = d.schedules.some(s => s.run_requested || (s.enabled && !s.next_run_at && s.repeat !== "when_online"));
       if (pending && !this.__timer) {
@@ -180,6 +204,76 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
           }
         }, this, 4000);
       }
+    },
+
+    /** Okunan veriyi iki grid'e yazar (veri gelince ve «Sistem görevlerini gizle» değişince). */
+    __fill() {
+      if (!this.__schedules) {
+        return;
+      }
+      const F = ankamon.util.Format;
+      const types = this.__types;
+      const ext = this.__extTypes || {};
+      const hide = this.__hideSystem();
+      const at = sec => (sec ? F.dateTime(sec * 1000) : "");
+      const checked = new Set((this.__rows || []).filter(r => r[1]).map(r => r[0]));
+      this.__byKey = {};
+      const rows = [];
+      const add = (item, cells) => {
+        this.__byKey[item.key] = item;
+        if (!(hide && item.builtin)) {
+          rows.push([item.key, checked.has(item.key)].concat(cells));
+        }
+      };
+      this.__schedules.forEach(s => {
+        s.key = String(s.id);
+        add(s, [
+          s.name, s.builtin ? "Ankamon (varsayılan)" : s.created_by || "(silinmiş hesap)",
+          types[s.job_type] || ext[s.job_type] || s.job_type, this.__what(s),
+          s.target_mode === "none" ? "Ankamon sunucusu" : s.target_mode === "all_online" ? "Çevrimiçi bütün cihazlar" + this.__osNote(s)
+            : `${s.device_ids.length} cihaz: ${s.device_names || ""}`,
+          this.__when(s), s.run_requested ? "şimdi (elle)…" : !s.enabled ? "—" : s.repeat === "when_online"
+            ? `cihaz çevrimiçi olunca (${s.device_ids.length - (s.fired_device_ids || []).length} bekliyor)`
+            : s.next_run_at ? at(s.next_run_at) : "hesaplanıyor…",
+          at(s.last_run_at), s.last_status ? F.jobStatus(s.last_status) + (s.last_summary ? " · " + s.last_summary : "") : "",
+          s.enabled ? "Etkin" : "Durdu"
+        ]);
+      });
+      this.__systemTasks.forEach(t => {
+        t.builtin = true;
+        t.system = true;
+        add(t, [
+          t.name, "Ankamon (varsayılan)", t.kind === "backup" ? "Yedekleme" : "Veritabanı bakımı", t.detail, "Ankamon sunucusu",
+          this.__systemWhen(t), t.enabled ? at(t.next_run_at) : "—", at(t.last_run_at),
+          t.running ? "Çalışıyor…" : t.last_ok === null ? "" : (t.last_ok ? "Başarılı" : "Hatalı") +
+            (t.last_summary ? " · " + t.last_summary : ""),
+          t.enabled ? "Etkin" : "Durdu"
+        ]);
+      });
+      this.__rows = rows;
+      this.__table.getTableModel().setData(rows);
+
+      const typeName = r => r.system_key ? (r.system_key.startsWith("backup:") ? "Yedekleme" : "Veritabanı bakımı")
+        : types[r.type] || ext[r.type] || { diagnose: "Uzak bağlantı denetimi (tam)", anomaly_scan: "Anomali taraması" }[r.type] ||
+          r.type || "";
+      const source = r => r.source === "auto" ? "Ankamon (otomatik)" : r.system_key ? (r.manual ? "Sistem (elle)" : "Sistem")
+        : r.manual ? "Zamanlanmış (elle)" : "Zamanlanmış";
+      const status = r => r.job_id ? F.jobStatus(r.status)
+        : r.system_status ? (r.system_status === "ok" ? "Başarılı" : "Hatalı") : "çalışmadı";
+      this.__runs.getTableModel().setData(this.__runsData.map((r, i) => [
+        i, at(r.fired_at), r.source === "auto" ? r.title : r.name, source(r), typeName(r), status(r),
+        r.job_id ? Number(r.targets) : 0, Number(r.ok || 0), Number(r.failed || 0), Number(r.unreachable || 0),
+        r.note || r.summary || ""
+      ]).filter(row => !(hide && this.__runsData[row[0]].system)));
+      this.__sync();
+    },
+
+    __systemWhen(t) {
+      if (t.time_of_day) {
+        return `Her gün ${t.time_of_day}`;
+      }
+      const m = t.every_minutes;
+      return "Her " + (m % 1440 === 0 ? `${m / 1440} gün` : m % 60 === 0 ? `${m / 60} saat` : `${m} dk`);
     },
 
     /** Kısa ayrıntı: hazır işlemin adı, komutun ilk satırı, anomali türü sayısı. */
@@ -232,7 +326,19 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       if (sel.isSelectionEmpty()) {
         return null;
       }
-      return this.__schedules[this.__table.getTableModel().getValue(0, sel.getLeadSelectionIndex())] || null;
+      return (this.__byKey || {})[this.__table.getTableModel().getValue(0, sel.getLeadSelectionIndex())] || null;
+    },
+
+    /** Toplu işlemlerin hedefi: gösterilen satırlardan işaretliler; hiç işaret yoksa seçili satır. */
+    __targets() {
+      const checked = this.__page._checkedIds(this.__table).map(key => this.__byKey[key]).filter(Boolean);
+      const one = this.__selected();
+      return checked.length ? checked : one ? [one] : [];
+    },
+
+    __editable(item) {
+      // Sistem görevinin kendi editable'ı sahipliği ve yönetme yetkisini birlikte taşır.
+      return item.editable !== false && this.__canManage;
     },
 
     __selectedRun() {
@@ -244,76 +350,133 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
     },
 
     __sync() {
-      const s = this.__selected();
       const b = this.__buttons;
-      // Yalnız Görür: değiştirme düğmeleri kapalı; satırı değiştirme yetkisi yoksa (editable: false) da (sunucu ayrıca 403 döner).
-      const editable = !!s && s.editable !== false && this.__canManage;
-      ["edit", "run", "toggle", "del"].forEach(k => b[k].setEnabled(editable));
+      if (!b || !this.__table) {
+        return;
+      }
+      const one = this.__selected();
+      const targets = this.__byKey ? this.__targets() : [];
+      const usable = targets.filter(t => this.__editable(t));
       b.add.setEnabled(this.__canManage);
-      const why = this.__canManage ? (s && !editable ? "Bu görevi değiştirme yetkiniz yok: görevin işi ya da hedef cihazları yetkinizin dışında."
-        : null) : "Zamanlanmış görevler: yalnız Görür yetkiniz var.";
-      ["add", "edit", "run", "toggle", "del"].forEach(k => b[k].setToolTipText(why || b[k].getUserData("tip") || null));
-      b.toggle.setLabel(s && !s.enabled ? "Etkinleştir" : "Durdur");
+      b.edit.setEnabled(!!one && this.__editable(one));
+      b.run.setEnabled(!this.__busy && usable.length > 0);
+      b.enable.setEnabled(!this.__busy && usable.some(t => !t.enabled));
+      b.stop.setEnabled(!this.__busy && usable.some(t => t.enabled));
+      b.del.setEnabled(!this.__busy && usable.some(t => !t.system));
+      const why = !this.__canManage ? "Zamanlanmış görevler: yalnız Görür yetkiniz var."
+        : targets.length && !usable.length ? (targets.some(t => t.builtin) ? "Sistem görevlerini yalnız ankamon hesabı değiştirebilir."
+          : "Bu görevi değiştirme yetkiniz yok: görevin işi ya da hedef cihazları yetkinizin dışında.") : null;
+      Object.keys(b).forEach(k => b[k].setToolTipText(why || b[k].getUserData("tip") || null));
+      if (!why && targets.length && targets.every(t => t.system)) {
+        b.del.setToolTipText("Veritabanı bakımı ve yedek görevleri silinemez; durdurulabilir.");
+      }
     },
 
     __edit(s) {
       if (!this.__types) {
         return;
       }
-      const readOnly = s ? s.editable === false || !this.__canManage : !this.__canManage;
+      const reload = () => this.load().catch(e => ankamon.ui.Dialog.error(e));
+      if (s && s.system) {
+        ankamon.ui.system.SystemTaskEditor.open(Object.assign({}, s, { editable: this.__editable(s) }), reload);
+        return;
+      }
+      const readOnly = s ? !this.__editable(s) : !this.__canManage;
       if (!s && readOnly) {
         return;
       }
-      ankamon.ui.system.ScheduleEditor.open(s, this.__types, () => this.load().catch(e => ankamon.ui.Dialog.error(e)),
-        this.__serverTypes, this.__extTypes || {}, this.__extHints || {}, readOnly);
+      ankamon.ui.system.ScheduleEditor.open(s, this.__types, reload, this.__serverTypes, this.__extTypes || {},
+        this.__extHints || {}, readOnly);
+    },
+
+    /** Onay metnindeki görev listesi (uzunsa ilk on). */
+    __names(items) {
+      const names = items.slice(0, 10).map(t => `• ${qx.bom.String.escape(t.name)}`);
+      if (items.length > 10) {
+        names.push(`… ve ${items.length - 10} görev daha`);
+      }
+      return names.join("<br>");
+    },
+
+    /** Görevlere sırayla `call` uygular; başarısızları ve atlananları sonunda tek pencerede söyler. */
+    async __apply(items, call, skipped) {
+      const problems = skipped.slice();
+      this.__busy = true;
+      this.__sync();
+      try {
+        for (const item of items) {
+          try {
+            await call(item);
+          } catch (e) {
+            problems.push(`${qx.bom.String.escape(item.name)}: ${qx.bom.String.escape(e.message || String(e))}`);
+          }
+        }
+        await this.load();
+      } catch (e) {
+        problems.push(qx.bom.String.escape(e.message || String(e)));
+      } finally {
+        this.__busy = false;
+        this.__sync();
+      }
+      if (problems.length) {
+        ankamon.ui.Dialog.alert(problems.join("<br>"), "Uygulanamayanlar");
+      }
+    },
+
+    __split(allowed, reason) {
+      const items = [];
+      const skipped = [];
+      this.__targets().forEach(t => {
+        if (!this.__editable(t)) {
+          skipped.push(`${qx.bom.String.escape(t.name)}: değiştirme yetkiniz yok`);
+        } else if (!allowed(t)) {
+          skipped.push(`${qx.bom.String.escape(t.name)}: ${reason}`);
+        } else {
+          items.push(t);
+        }
+      });
+      return { items, skipped };
     },
 
     async __runNow() {
-      const s = this.__selected();
-      if (!s) {
+      const { items, skipped } = this.__split(() => true, "");
+      if (!items.length) {
         return;
       }
-      const ok = await ankamon.ui.Dialog.confirm(`<b>${qx.bom.String.escape(s.name)}</b> şimdi bir kez çalıştırılacak ` +
-        "(zamanlaması değişmez). Sonuç birkaç saniye içinde Sonuçlar'da görünür.", "Çalıştır");
-      if (!ok) {
-        return;
-      }
-      try {
-        await ankamon.io.Api.post(`/schedules/${s.id}/run`, {});
-        await this.load();
-      } catch (e) {
-        ankamon.ui.Dialog.error(e);
+      const ok = await ankamon.ui.Dialog.confirm(`${items.length} görev şimdi bir kez çalıştırılacak (zamanlaması değişmez):<br>` +
+        `${this.__names(items)}<br>Sonuçlar bölümünden izleyebilirsiniz.`, "Çalıştır");
+      if (ok) {
+        await this.__apply(items, t => t.system ? ankamon.io.Api.post("/schedules/system/run", { key: t.key })
+          : ankamon.io.Api.post(`/schedules/${t.id}/run`, {}), skipped);
       }
     },
 
-    async __toggle() {
-      const s = this.__selected();
-      if (!s) {
+    async __setEnabled(enabled) {
+      const { items, skipped } = this.__split(() => true, "");
+      const changing = items.filter(t => !!t.enabled !== enabled);
+      if (!changing.length) {
         return;
       }
-      try {
-        await ankamon.io.Api.put(`/schedules/${s.id}/enabled`, { enabled: !s.enabled });
-        await this.load();
-      } catch (e) {
-        ankamon.ui.Dialog.error(e);
+      if (changing.length > 1 || changing[0].system) {
+        const ok = await ankamon.ui.Dialog.confirm(`${changing.length} görev ${enabled ? "etkinleştirilecek" : "durdurulacak"}:<br>` +
+          this.__names(changing), enabled ? "Etkinleştir" : "Durdur");
+        if (!ok) {
+          return;
+        }
       }
+      await this.__apply(changing, t => t.system ? ankamon.io.Api.put("/schedules/system", { key: t.key, enabled })
+        : ankamon.io.Api.put(`/schedules/${t.id}/enabled`, { enabled }), skipped);
     },
 
     async __delete() {
-      const s = this.__selected();
-      if (!s) {
+      const { items, skipped } = this.__split(t => !t.system, "veritabanı bakımı ve yedek görevleri silinemez (durdurabilirsiniz)");
+      if (!items.length) {
         return;
       }
-      const ok = await ankamon.ui.Dialog.confirm(`<b>${qx.bom.String.escape(s.name)}</b> zamanlanmış görevi silinsin mi? ` +
+      const ok = await ankamon.ui.Dialog.confirm(`${items.length} zamanlanmış görev silinsin mi?<br>${this.__names(items)}<br>` +
         "Geçmiş çalıştırmaları Sonuçlar'da kalır.", "Sil");
-      if (!ok) {
-        return;
-      }
-      try {
-        await ankamon.io.Api.del(`/schedules/${s.id}`);
-        await this.load();
-      } catch (e) {
-        ankamon.ui.Dialog.error(e);
+      if (ok) {
+        await this.__apply(items, t => ankamon.io.Api.del(`/schedules/${t.id}`), skipped);
       }
     },
 

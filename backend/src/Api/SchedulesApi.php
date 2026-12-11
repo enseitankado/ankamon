@@ -40,6 +40,7 @@ use Ankamon\Core\ExternalToolUpdates;
 use Ankamon\Core\JobTypes;
 use Ankamon\Core\Platforms;
 use Ankamon\Core\Request;
+use Ankamon\Core\SystemTasks;
 
 /**
  * Kullanıcı tanımlı zamanlanmış görevler (Sistem ▸ Zamanlanmış görevler ▸ Görevler / Sonuçlar — kullanıcı isteği 2026-11-13;
@@ -132,7 +133,36 @@ final class SchedulesApi
             'can_manage' => Auth::can($user, 'system.schedules.manage'),
             'ext_types' => $visible(JobTypes::schedulable()) ?: new \stdClass(),
             'ext_hints' => $visible(JobTypes::hints()) ?: new \stdClass(),
-            'owner_only_types' => $hidden ? [] : ExternalToolUpdates::types()];
+            'owner_only_types' => $hidden ? [] : ExternalToolUpdates::types(),
+            // Eski «Sistem işleri»: veritabanı bakımı ve rutin yedekler (Core\SystemTasks).
+            'system_tasks' => SystemTasks::all(ExternalToolUpdates::isOwner($user) && Auth::can($user, 'system.schedules.manage'))];
+    }
+
+    /** PUT /api/schedules/system {key, enabled?, every_minutes?, time_of_day?} — sistem görevini yalnız sahibi değiştirir. */
+    public function systemSave(Request $request, array $user): array
+    {
+        self::requireOwner($user);
+        $changes = array_intersect_key($request->body(), array_flip(['enabled', 'every_minutes', 'time_of_day']));
+        $key = (string) $request->input('key', '');
+        $name = SystemTasks::update($key, $changes);
+        Audit::log($user, $request, 'schedule.system_save', $name, ['key' => $key] + $changes);
+        return ['ok' => true];
+    }
+
+    /** POST /api/schedules/system/run {key} */
+    public function systemRun(Request $request, array $user): array
+    {
+        self::requireOwner($user);
+        $name = SystemTasks::run((string) $request->input('key', ''));
+        Audit::log($user, $request, 'schedule.system_run', $name);
+        return ['ok' => true];
+    }
+
+    private static function requireOwner(array $user): void
+    {
+        if (!ExternalToolUpdates::isOwner($user)) {
+            throw ApiError::forbidden('Sistem görevlerini yalnız ' . Auth::ADMIN_USERNAME . ' hesabı değiştirebilir.');
+        }
     }
 
     /**
@@ -157,7 +187,8 @@ final class SchedulesApi
     }
 
     /**
-     * Satırı bu kullanıcı değiştirebilir mi (düzenle, aç/kapat, şimdi çalıştır, sil): yönetici her satırı; «Yönetir» yetkili
+     * Satırı bu kullanıcı değiştirebilir mi (düzenle, aç/kapat, şimdi çalıştır, sil): Ankamon'un varsayılan (sistem) görevini
+     * yalnız sistem sahibi (kullanıcı isteği 2026-12-11); öteki satırların hepsini yönetici; «Yönetir» yetkili
      * öteki kullanıcı yalnız görevi kendisi de başlatabiliyorsa (saklı görev tanımı JobsApi::spec'ten onun yetkisiyle geçer —
      * sunucu görevleri ve yetkisi olmadığı türler kapalı) ve varlık erişimi kısıtlıysa yalnız seçili cihazlı satırı (worker
      * bütün çevrimiçi cihazlarda kapsamı bilmeden çalışır).
@@ -167,6 +198,9 @@ final class SchedulesApi
     private static function rowEditableBy(array $row, array $user): bool
     {
         if (!self::rowVisibleTo($row, $user) || !Auth::can($user, 'system.schedules.manage')) {
+            return false;
+        }
+        if (!empty($row['builtin']) && !ExternalToolUpdates::isOwner($user)) {
             return false;
         }
         if (!empty($user['is_admin'])) {
@@ -194,7 +228,7 @@ final class SchedulesApi
     private static function requireEditable(int $id, array $user): array
     {
         $row = Db::one(
-            "SELECT s.id, s.name, s.job_type, s.job_request, s.target_mode, s.repeat, u.username AS created_by
+            "SELECT s.id, s.name, s.job_type, s.job_request, s.target_mode, s.repeat, s.builtin, u.username AS created_by
              FROM user_schedules s LEFT JOIN users u ON u.id = s.created_by WHERE s.id = ?",
             [$id]
         );
@@ -218,10 +252,13 @@ final class SchedulesApi
      * $restricted: varlık erişimi kısıtlı kullanıcıya yalnız kapsamındaki bir cihazda çalışmış görevler (job_targets RLS'li;
      * jobs ve user_schedule_runs cihaz sütunsuz olduğundan süzgeç burada — cihazsız sunucu görevleri de dışarıda kalır).
      * $hidden: bu kullanıcıdan gizlenen görev türleri (Core\ExternalToolUpdates) — işin ya da zamanlamanın türü.
+     * system: sistem görevinin sonucu (varsayılan zamanlama, veritabanı bakımı/yedek, Ankamon'un otomatik görevi) — arayüz
+     * «Sistem görevlerini gizle» ile süzer; sistem sonuçları kullanıcınkileri listeden itmesin diye sınır ikisine ayrıdır.
      * @param list<string> $hidden
      */
     private static function runs(bool $restricted = false, array $hidden = []): array
     {
+        // Cihazsız sistem sonuçlarının job_id'si de yoktur: aynı koşul kısıtlı kullanıcıdan onları da gizler.
         $scope = $restricted ? 'AND EXISTS (SELECT 1 FROM job_targets t WHERE t.job_id = j.id)' : '';
         $types = ExternalToolUpdates::sqlArray($hidden);
         $counts = "(SELECT count(*) FROM job_targets t WHERE t.job_id = j.id) AS targets,
@@ -230,22 +267,25 @@ final class SchedulesApi
                    (SELECT count(*) FROM job_targets t WHERE t.job_id = j.id AND t.status = 'unreachable') AS unreachable,
                    (SELECT count(*) FROM job_targets t WHERE t.job_id = j.id AND t.status = 'skipped') AS skipped";
         return Db::all(
-            "SELECT * FROM (
+            "SELECT * FROM (SELECT x.*, row_number() OVER (PARTITION BY system ORDER BY fired_at DESC) AS n FROM (
                SELECT 'schedule' AS source, r.schedule_id, r.schedule_name AS name, r.manual, r.note,
                       extract(epoch FROM r.fired_at)::bigint AS fired_at,
                       j.id AS job_id, j.type, j.title, j.status, j.summary,
-                      extract(epoch FROM j.finished_at)::bigint AS finished_at, $counts
+                      extract(epoch FROM j.finished_at)::bigint AS finished_at, $counts,
+                      (r.system_key IS NOT NULL OR COALESCE(s.builtin, j.id IS NOT NULL AND j.created_by IS NULL)) AS system,
+                      r.system_key, r.status AS system_status
                FROM user_schedule_runs r LEFT JOIN jobs j ON j.id = r.job_id
                LEFT JOIN user_schedules s ON s.id = r.schedule_id
                WHERE r.fired_at > now() - interval '30 days' $scope
                  AND COALESCE(j.type, s.job_type, '') <> ALL(?::text[])
                UNION ALL
                SELECT 'auto', NULL, j.title, false, NULL, extract(epoch FROM j.created_at)::bigint,
-                      j.id, j.type, j.title, j.status, j.summary, extract(epoch FROM j.finished_at)::bigint, $counts
+                      j.id, j.type, j.title, j.status, j.summary, extract(epoch FROM j.finished_at)::bigint, $counts,
+                      true, NULL, NULL
                FROM jobs j
                WHERE j.created_by IS NULL AND j.created_at > now() - interval '30 days' $scope
                  AND NOT EXISTS (SELECT 1 FROM user_schedule_runs r WHERE r.job_id = j.id) AND j.type <> ALL(?::text[])
-             ) x ORDER BY fired_at DESC LIMIT 600",
+             ) x) y WHERE n <= 600 ORDER BY fired_at DESC",
             [$types, $types]
         );
     }

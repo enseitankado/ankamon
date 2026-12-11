@@ -26,7 +26,7 @@
 """Periyodik görevler. Yeni görev: run(conn) tanımlayan bir modül ekleyip TASKS'a yazın."""
 
 from .. import anomaly
-from . import diagnose_schedule, device_identity, device_sessions, device_uptime, devices_from_logs, device_status, break_league, net_device_logs, ntfy_notify, power_probe, server_name_hosts, session_activity, session_end, session_league, telegraf_targets
+from . import diagnose_schedule, device_identity, device_sessions, device_uptime, devices_from_logs, device_status, break_league, net_device_logs, ntfy_notify, power_probe, server_name_hosts, session_activity, session_end, session_league, system_task_results, telegraf_targets
 
 # Sıra önemlidir: önce kayıt, sonra durum, oturumlar (device_status'ın güncellediği "online"a bakar),
 # kimlik (MAC; SSH erişimi gerekir), Telegraf hedefleri (device_status'ın güncellediği exporter_ok'a
@@ -50,10 +50,11 @@ from . import diagnose_schedule, device_identity, device_sessions, device_uptime
 # session_activity: Oturumlar ▸ Hareketler verisi (oturumlardan sonra); ntfy_notify: Anomaliler ▸ Bildirimler (anomaly'den sonra).
 # session_league: Oturumlar ▸ Şampiyonlar Ligi — oturumların gün parçaları (session_end kapanışları netleştirdikten sonra).
 # break_league: Oturumlar ▸ Teneffüs Ligi — ders aralarında açık kalan cihazlar (device_uptime ve oturumlardan sonra).
+# system_task_results: Zamanlanmış görevler ▸ Sonuçlar'a veritabanı bakımı ve yedek sonuçları.
 # net_device_logs: Ağ ▸ "Son log" sütunu (cihaz IP'sinden son log; logs tablosu arayüz sorgusunda taranmasın diye).
 TASKS = [devices_from_logs, device_status, device_sessions, device_identity, telegraf_targets, device_uptime, session_end,
          power_probe, anomaly, diagnose_schedule, session_activity, ntfy_notify, session_league, break_league, net_device_logs,
-         server_name_hosts]
+         server_name_hosts, system_task_results]
 
 
 def _extension_tasks() -> list:

@@ -81,7 +81,6 @@ final class SystemInfoApi
         ['Parolalar', 'ANKAMON_ADMIN_PASSWORD', 'ankamon hesabının ilk parolası', true],
     ];
 
-    private const BACKUP_SUMMARY = '/run/ankamon/backups.json';
 
     public function overview(Request $request): array
     {
@@ -114,67 +113,6 @@ final class SystemInfoApi
             'db_size' => (int) Db::value('SELECT pg_database_size(current_database())'),
             'versions' => $versions,
         ];
-    }
-
-    public function jobs(Request $request): array
-    {
-        $policies = Db::all(
-            "SELECT j.job_id, j.application_name, j.proc_name, COALESCE(j.hypertable_name, '') AS hypertable,
-                    j.schedule_interval::text AS schedule, j.config::text AS config, j.scheduled,
-                    (extract(epoch FROM s.last_run_started_at) * 1000)::bigint AS last_run,
-                    (extract(epoch FROM s.last_successful_finish) * 1000)::bigint AS last_success,
-                    s.last_run_status, s.job_status, (extract(epoch FROM s.next_start) * 1000)::bigint AS next_start,
-                    s.total_runs, s.total_failures
-             FROM timescaledb_information.jobs j
-             LEFT JOIN timescaledb_information.job_stats s USING (job_id)
-             ORDER BY j.job_id"
-        );
-        $policies = array_map(function (array $p) {
-            $p['config'] = json_decode((string) $p['config'], true) ?: null;
-            $p['kind'] = self::policyKind((string) $p['proc_name']);
-            $p['runnable'] = (int) $p['job_id'] >= 1000; // <1000: TimescaleDB'nin iç işleri (telemetri vb.)
-            return $p;
-        }, $policies);
-
-        $raw = @file_get_contents(self::BACKUP_SUMMARY);
-        $backup = $raw === false ? null : json_decode($raw, true);
-        $latest = [];
-        foreach (($backup['files'] ?? []) as $f) {
-            $kind = strtok((string) $f['name'], '-');
-            if (!isset($latest[$kind]) || $f['mtime'] > $latest[$kind]['mtime']) {
-                $latest[$kind] = ['name' => $f['name'], 'bytes' => (int) $f['bytes'], 'mtime' => (int) $f['mtime'] * 1000];
-            }
-        }
-
-        return [
-            'policies' => $policies,
-            'backup' => $backup === null ? null : [
-                'updated' => (int) ($backup['updated'] ?? 0) * 1000,
-                'latest' => $latest,
-            ] + \Ankamon\Core\BackupPolicy::summaryFields(), // plan Sistem ▸ Yedekler'den (settings.backup_policy)
-            'cursors' => Db::all(
-                "SELECT name, (extract(epoch FROM value) * 1000)::bigint AS value,
-                        (extract(epoch FROM updated_at) * 1000)::bigint AS updated_at
-                 FROM task_cursors ORDER BY name"
-            ),
-            'last_activity' => Db::one(
-                "SELECT (extract(epoch FROM time) * 1000)::bigint AS time, level, message FROM activity_log ORDER BY id DESC LIMIT 1"
-            ),
-        ];
-    }
-
-    /** POST /api/system/jobs/run {job_id}: bir TimescaleDB politikasını hemen çalıştırır. */
-    public function runJob(Request $request, array $user): array
-    {
-        $id = (int) $request->input('job_id', 0);
-        if ($id < 1000 || !Db::value('SELECT 1 FROM timescaledb_information.jobs WHERE job_id = ?', [$id])) {
-            throw ApiError::badRequest('Bu iş elle çalıştırılamaz.');
-        }
-        set_time_limit(300);
-        $started = microtime(true);
-        Db::exec('CALL run_job(?)', [$id]);
-        Audit::log($user, $request, 'system.run_job', (string) $id);
-        return ['ok' => true, 'seconds' => round(microtime(true) - $started, 1)];
     }
 
     public function database(Request $request): array
