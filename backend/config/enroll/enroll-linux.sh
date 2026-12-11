@@ -59,8 +59,29 @@ now() { printf '\r          \033[90m%-64s\033[0m' "$*"; }
 clr() { printf '\r%76s\r' ''; }
 ok() { clr; printf '          \033[32m%s\033[0m\n' "$*"; }
 warn() { clr; printf '          \033[33m%s\033[0m\n' "$*"; }
+# Teşhis çıktısı (kullanıcı isteği 2026-12-11): info = mevcut durum / yapılan iş, bulgu = yönetimi bozan (bozacak) bir durum.
+# Bulgular sonda yeniden listelenir ve Ankamon'a bildirilir: daha önce eklenmiş bilgisayarda neyin bozulduğu anlaşılsın.
+BULGULAR=
+ESKI=
+info() { clr; printf '          \033[90m- %s\033[0m\n' "$*"; log "durum: $*"; }
+bulgu() {
+  clr; printf '          \033[33m! %s\033[0m\n' "$*"; log "BULGU: $*"
+  BULGULAR="$BULGULAR${BULGULAR:+
+}$*"
+}
+# Daha önce eklenmiş bilgisayarda eksik olan şey bir bulgudur, ilk eklemede olağandır: eksikse "$1" ya da "$2".
+eksik() { if [ -n "$ESKI" ]; then bulgu "$1"; else info "$2"; fi; }
+ozet() {
+  if [ -n "$BULGULAR" ]; then
+    printf '\n  \033[33mBu bilgisayarda dikkat edilen durumlar:\033[0m\n'
+    printf '%s\n' "$BULGULAR" | while IFS= read -r satir; do printf '    \033[33m! %s\033[0m\n' "$satir"; done
+  elif [ -n "$ESKI" ]; then
+    printf '\n  \033[90mBu bilgisayarda yönetimi engelleyen bir ayar bulunamadı. Sorun büyük olasılıkla ağ tarafındadır\n  (adres değişikliği, kablo, ağ filtresi) ya da bilgisayar o sırada kapalı veya uykudaydı.\033[0m\n'
+  fi
+}
 fail() {
   clr; log "HATA: $*"
+  ozet
   printf '\n  \033[31mİşlem tamamlanamadı: %s\033[0m\n' "$*" >&2
   printf '  \033[33mLütfen Ankamon giriş ekranından yeni bir komut alıp yeniden deneyin.\033[0m\n' >&2
   printf '  Sorun sürerse yöneticiye şu dosyayı iletin: %s\n' "$LOG" >&2
@@ -485,6 +506,12 @@ install_ca() {
     log "CA: parmak izi tutmadı"; rm -f "$tmp"; return 1
   fi
 
+  for c in /usr/local/share/ca-certificates/ankamon.crt /etc/pki/ca-trust/source/anchors/ankamon.crt \
+           /etc/ca-certificates/trust-source/anchors/ankamon.crt /etc/pki/trust/anchors/ankamon.crt; do
+    [ -f "$c" ] || continue
+    if [ "$(sha256_of "$c")" = "$got" ]; then info "Güvenlik sertifikası zaten tanınıyor."
+    else info "Güvenlik sertifikası değişmiş; yenisi tanıtılıyor."; fi
+  done
   sysdone=
   if has update-ca-certificates && [ -d /usr/local/share/ca-certificates ]; then
     cp "$tmp" /usr/local/share/ca-certificates/ankamon.crt 2>/dev/null &&
@@ -553,6 +580,216 @@ restart_sshd() {
   sshd_up
 }
 
+# --- Teşhis: her şey DEĞİŞTİRİLMEDEN ÖNCE incelenir (kullanıcı isteği 2026-12-11) -------------------------------------
+
+# Yönetim servisinin sistemdeki durumu; kapatılmış/engellenmişse engel burada kaldırılır (başlatma 3. adımda).
+servis_teshis() {
+  if ! { has sshd || [ -x /usr/sbin/sshd ]; }; then
+    eksik "Yönetim servisi bu bilgisayardan kaldırılmıştı; yeniden kuruluyor." "Yönetim servisi yüklü değil; kuruluyor."
+    return
+  fi
+  info "Yönetim servisi zaten yüklü."
+  if [ -e /etc/ssh/sshd_not_to_be_run ]; then
+    bulgu "Yönetim servisi bir işaret dosyasıyla devre dışı bırakılmıştı; işaret kaldırıldı."
+    rm -f /etc/ssh/sshd_not_to_be_run
+  fi
+  if [ "$P_INIT" = systemd ] && has systemctl; then
+    u=
+    for s in ssh sshd; do
+      systemctl list-unit-files "$s.service" 2>/dev/null | grep -q "^$s.service" && { u=$s; break; }
+    done
+    [ -n "$u" ] || { bulgu "Yönetim servisinin sistem tanımı yok; bilgisayar açılınca kendiliğinden başlamayabilir."; return; }
+    en=$(systemctl is-enabled "$u.service" 2>/dev/null); ac=$(systemctl is-active "$u.service" 2>/dev/null)
+    sock=
+    { systemctl is-active -q "$u.socket" && systemctl is-enabled -q "$u.socket"; } 2>/dev/null && sock=1
+    log "servis $u: etkin=$en çalışma=$ac soket=${sock:-0}"
+    case "$en" in
+      masked*)
+        bulgu "Yönetim servisi engellenmişti (başlatılması tümüyle kapatılmıştı); engel kaldırıldı."
+        systemctl unmask "$u.service" "$u.socket" >> "$LOG" 2>&1 ;;
+      disabled)
+        [ -n "$sock" ] || bulgu "Yönetim servisi devre dışı bırakılmıştı (bilgisayar açılınca başlamıyordu); etkinleştiriliyor." ;;
+    esac
+    case "$ac" in
+      active) info "Yönetim servisi şu an çalışıyor." ;;
+      failed) bulgu "Yönetim servisi hata vererek durmuştu; yeniden başlatılacak." ;;
+      *) if [ -n "$sock" ]; then info "Yönetim servisi bağlantı gelince başlayacak biçimde hazır."
+         else bulgu "Yönetim servisi çalışmıyordu; başlatılacak."; fi ;;
+    esac
+  else
+    if has rc-update && ! rc-update show default 2>/dev/null | grep -q sshd; then
+      eksik "Yönetim servisi devre dışı bırakılmıştı (bilgisayar açılınca başlamıyordu); etkinleştiriliyor." \
+        "Yönetim servisi açılışta başlayacak biçimde ayarlanıyor."
+    fi
+    if sshd_up; then info "Yönetim servisi şu an çalışıyor."
+    else eksik "Yönetim servisi çalışmıyordu; başlatılacak." "Yönetim servisi başlatılacak."; fi
+  fi
+}
+
+# Yönetim servisinin geçerli ayarı (sshd -T: dosyaların toplam etkisi). Yönetimi engelleyen her ayar söylenir; 22 numaralı
+# bağlantı noktası ve anahtar dosyasının yeri için gereken ek satırlar EKLE_PORT / EKLE_ANAHTAR ile bildirilir.
+ayar_teshis() {
+  EKLE_PORT=; EKLE_ANAHTAR=
+  if ! "$SSHD" -t >> "$LOG" 2>&1; then
+    bulgu "Yönetim servisinin ayar dosyasında hata var; servis bu yüzden başlamıyor olabilir (ayrıntı $LOG dosyasında)."
+    return
+  fi
+  T=$("$SSHD" -T -C "user=$SSH_USER,host=localhost,addr=127.0.0.1" 2>/dev/null) || T=
+  [ -n "$T" ] || T=$("$SSHD" -T 2>/dev/null)
+  [ -n "$T" ] || return
+  if ! printf '%s\n' "$T" | grep -qx 'port 22'; then
+    bulgu "Yönetim servisi başka bir bağlantı noktasında dinliyordu ($(printf '%s\n' "$T" | sed -n 's/^port //p' | tr '\n' ' ' | sed 's/ $//')); Ankamon'un kullandığı 22 ekleniyor."
+    EKLE_PORT=1
+  fi
+  if [ "$SSH_USER" = root ]; then
+    case "$(printf '%s\n' "$T" | sed -n 's/^permitrootlogin //p')" in
+      no|forced-commands-only) bulgu "Cihaz yönetici hesabıyla uzaktan giriş kapatılmıştı; Ankamon'un anahtarıyla girişe açılıyor." ;;
+    esac
+  fi
+  printf '%s\n' "$T" | grep -qx 'pubkeyauthentication no' && bulgu "Anahtarla uzaktan giriş kapatılmıştı; açılıyor."
+  if ! printf '%s\n' "$T" | grep '^authorizedkeysfile ' | grep -q '\.ssh/authorized_keys'; then
+    bulgu "Yönetim anahtarının okunduğu dosyanın yeri değiştirilmişti; olağan yeri de ekleniyor."
+    EKLE_ANAHTAR=1
+  fi
+  yasak=
+  if printf '%s\n' "$T" | grep -q '^denyusers ' && printf '%s\n' "$T" | sed -n 's/^denyusers //p' | tr ' ' '\n' | grep -qx "$SSH_USER"; then yasak=1; fi
+  if printf '%s\n' "$T" | grep -q '^allowusers ' && ! printf '%s\n' "$T" | sed -n 's/^allowusers //p' | tr ' ' '\n' | sed 's/@.*//' | grep -qx "$SSH_USER"; then yasak=1; fi
+  gruplar=" $(id -nG "$SSH_USER" 2>/dev/null) "
+  for g in $(printf '%s\n' "$T" | sed -n 's/^denygroups //p'); do case "$gruplar" in *" $g "*) yasak=1 ;; esac; done
+  if printf '%s\n' "$T" | grep -q '^allowgroups '; then
+    izinli=
+    for g in $(printf '%s\n' "$T" | sed -n 's/^allowgroups //p'); do case "$gruplar" in *" $g "*) izinli=1 ;; esac; done
+    [ -n "$izinli" ] || yasak=1
+  fi
+  [ -z "$yasak" ] || bulgu "Yönetim servisi ayarında cihaz yönetici hesabı yasaklanmış. Bu kısıt değiştirilmedi; elle kaldırılmalı."
+}
+
+# Ayar yazıldıktan sonra: giriş gerçekten açıldı mı (başka bir satır hâlâ eziyor olabilir).
+ayar_dogrula() {
+  T=$("$SSHD" -T -C "user=$SSH_USER,host=localhost,addr=127.0.0.1" 2>/dev/null) || return 0
+  if printf '%s\n' "$T" | grep -qx 'pubkeyauthentication no' ||
+     { [ "$SSH_USER" = root ] && printf '%s\n' "$T" | grep -qxE 'permitrootlogin (no|forced-commands-only)'; }; then
+    bulgu "Yönetim servisinde giriş hâlâ kapalı görünüyor: ayar dosyalarında bunu ezen bir satır var, elle düzeltilmeli."
+  fi
+}
+
+# Ankamon'un anahtarı ve dosya izinleri ($home belli olduktan sonra, anahtar yazılmadan önce). Yönetim servisi ev dizini,
+# .ssh ya da anahtar dosyası başkalarınca yazılabiliyorsa / yabancı sahipliyse anahtarı SESSİZCE yok sayar.
+anahtar_teshis() {
+  f=$home/.ssh/authorized_keys
+  if [ ! -f "$f" ]; then
+    eksik "Ankamon'un yönetim anahtarı silinmişti (anahtar dosyası yoktu); yeniden ekleniyor." "Ankamon'un yönetim anahtarı ekleniyor."
+  elif ! grep -qF "$(printf '%s' "$PUBKEY" | awk '{ print $2 }')" "$f"; then
+    eksik "Ankamon'un yönetim anahtarı silinmiş ya da Ankamon'un anahtarı değişmişti; yeniden ekleniyor." "Ankamon'un yönetim anahtarı ekleniyor."
+  elif ! grep -qxF "$PUBKEY" "$f"; then
+    bulgu "Ankamon'un yönetim anahtarı dosyada değiştirilmişti (kısıt eklenmiş ya da satır bozulmuş); doğrusu ekleniyor."
+  else
+    info "Ankamon'un yönetim anahtarı zaten tanımlı."
+  fi
+  bozuk=
+  for p in "$home" "$home/.ssh" "$f"; do
+    [ -e "$p" ] || continue
+    [ -z "$(find "$p" -prune \( -perm -020 -o -perm -002 \) 2>/dev/null)" ] || bozuk=1
+    sahip=$(stat -c %U "$p" 2>/dev/null)
+    case "$sahip" in ''|root|"$SSH_USER") ;; *) bozuk=1; chown "$SSH_USER" "$p" 2>/dev/null ;; esac
+  done
+  if [ -n "$bozuk" ]; then
+    bulgu "Yönetim anahtarının dosya izinleri yanlıştı (yönetim servisi anahtarı yok sayıyordu); düzeltildi."
+    chmod go-w "$home" 2>/dev/null
+  fi
+  if has lsattr && has chattr && [ -f "$f" ] && lsattr "$f" 2>/dev/null | awk '{ print $1 }' | grep -q i; then
+    bulgu "Anahtar dosyası değiştirilemez olarak kilitlenmişti; kilit kaldırıldı."
+    chattr -i "$f" >> "$LOG" 2>&1
+  fi
+}
+
+# Hesabın kendisi ve erişim engelleme dosyası: yalnız söylenir, değiştirilmez.
+hesap_teshis() {
+  son=$(awk -F: -v u="$SSH_USER" '$1 == u { print $8 }' /etc/shadow 2>/dev/null)
+  if [ -n "$son" ] && [ "$son" -le $(($(date +%s) / 86400)) ] 2>/dev/null; then
+    bulgu "Cihaz yönetici hesabının süresi dolmuş; uzaktan giriş bu yüzden reddedilir. Elle düzeltilmeli."
+  fi
+  case "$(awk -F: -v u="$SSH_USER" '$1 == u { print $7 }' /etc/passwd)" in
+    */nologin|*/false) bulgu "Cihaz yönetici hesabında komut çalıştırma kapatılmış; elle açılmalı." ;;
+  esac
+  if grep -qiE '^[[:space:]]*(sshd|ALL)[[:space:]]*:' /etc/hosts.deny 2>/dev/null; then
+    bulgu "Erişim engelleme listesinde (/etc/hosts.deny) yönetim bağlantısını engelleyebilecek bir satır var; denetlenmeli."
+  fi
+}
+
+# Güvenlik duvarı: engelliyorsa söylenir ve izin eklenir.
+duvar_ayarla() {
+  duvar=
+  if has ufw && ufw status 2>/dev/null | grep -q "Status: active"; then
+    duvar=ufw
+    if ufw status 2>/dev/null | grep -qE '^(22(/tcp)?|OpenSSH|SSH)[[:space:]]+(ALLOW|LIMIT)'; then
+      info "Güvenlik duvarı açık ve yönetim bağlantısına zaten izin veriyor."
+    else
+      eksik "Güvenlik duvarı yönetim bağlantısını engelliyordu; izin eklendi." "Güvenlik duvarına yönetim bağlantısı izni eklendi."
+      ufw allow 22/tcp >> "$LOG" 2>&1 || bulgu "Güvenlik duvarına izin eklenemedi; elle eklenmeli."
+    fi
+  fi
+  if has firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then
+    duvar=firewalld
+    if firewall-cmd -q --query-service=ssh >/dev/null 2>&1 || firewall-cmd -q --query-port=22/tcp >/dev/null 2>&1; then
+      info "Güvenlik duvarı açık ve yönetim bağlantısına zaten izin veriyor."
+    else
+      eksik "Güvenlik duvarı yönetim bağlantısını engelliyordu; izin eklendi." "Güvenlik duvarına yönetim bağlantısı izni eklendi."
+      { firewall-cmd -q --permanent --add-service=ssh && firewall-cmd -q --reload; } >> "$LOG" 2>&1 ||
+        bulgu "Güvenlik duvarına izin eklenemedi; elle eklenmeli."
+    fi
+  fi
+  # ufw/firewalld dışındaki elle yazılmış kurallar.
+  if [ -z "$duvar" ] && has iptables; then
+    r=$(iptables -S INPUT 2>/dev/null)
+    engel=
+    printf '%s\n' "$r" | grep -qE -- '--dport 22 .*-j (DROP|REJECT)' && engel=1
+    if printf '%s\n' "$r" | grep -qE '^-P INPUT (DROP|REJECT)' || printf '%s\n' "$r" | grep -qE '^-A INPUT -j (DROP|REJECT)'; then
+      printf '%s\n' "$r" | grep -qE -- '--dport(s)? ([0-9]+,)*22(,[0-9]+)* .*-j ACCEPT' || engel=1
+    fi
+    # Kabul kuralı engelden önceyse engel yoktur (önceki çalıştırmada eklenen izin).
+    [ "$(printf '%s\n' "$r" | grep -E -- '(--dport 22 .*-j (ACCEPT|DROP|REJECT))' | head -n 1 | grep -c ACCEPT)" = 1 ] && engel=
+    if [ -n "$engel" ]; then
+      duvar=iptables
+      bulgu "Güvenlik duvarı kuralları yönetim bağlantısını engelliyordu; geçici izin eklendi. Bilgisayar yeniden açılınca engel dönebilir: kalıcı izin kuralları yazan kişi ya da programca verilmeli."
+      iptables -I INPUT -p tcp --dport 22 -j ACCEPT >> "$LOG" 2>&1 || bulgu "Güvenlik duvarına izin eklenemedi; elle eklenmeli."
+    fi
+  fi
+  if [ -z "$duvar" ] && has nft; then
+    n=$(nft list ruleset 2>/dev/null)
+    if printf '%s\n' "$n" | grep -qE 'hook input .*policy drop' && ! printf '%s\n' "$n" | grep -qE 'dport (22|ssh|\{[^}]*(22|ssh)[ ,}]).*accept'; then
+      duvar=nft
+      bulgu "Güvenlik duvarı (nftables) gelen bağlantıları engelliyor; yönetim bağlantısı (22) için izin elle eklenmeli."
+    fi
+  fi
+  # Başarısız giriş denemelerini engelleyen program Ankamon'un adresini yasaklamış olabilir.
+  if has fail2ban-client; then
+    a=${ANKAMON_URL#http://}; a=${a%%/*}; a=${a%:*}
+    ip=$(getent hosts "$a" 2>/dev/null | awk '{ print $1; exit }'); ip=${ip:-$a}
+    for j in sshd ssh; do
+      if fail2ban-client status "$j" 2>/dev/null | grep 'Banned IP' | tr ' \t' '\n\n' | grep -qxF "$ip"; then
+        bulgu "Saldırı engelleme programı Ankamon sunucusunu yasaklamıştı; yasak kaldırıldı."
+        fail2ban-client set "$j" unbanip "$ip" >> "$LOG" 2>&1
+      fi
+    done
+  fi
+  [ -n "$duvar" ] || info "Yönetim bağlantısını engelleyen bir güvenlik duvarı görülmedi."
+}
+
+# Uzaktan açma ayarının mevcut durumu.
+wol_teshis() {
+  has ethtool || return 0
+  for d in /sys/class/net/*; do
+    i=${d##*/}
+    [ -e "$d/device" ] || continue
+    { [ -e "$d/wireless" ] || [ -e "$d/phy80211" ]; } && continue
+    w=$(ethtool "$i" 2>/dev/null)
+    printf '%s\n' "$w" | grep -qE 'Supports Wake-on:.*g' || continue
+    if printf '%s\n' "$w" | grep -qE '^[[:space:]]*Wake-on:.*g'; then info "Uzaktan açma ayarı zaten açık."
+    else eksik "Uzaktan açma ayarı kapanmıştı; yeniden açılıyor." "Uzaktan açma ayarı açılıyor."; fi
+  done
+}
+
 # Betik `… | sh` ile stdin'den okunur: gövde işlevin içinde (sh önce tamamını okur), komutlar stdin'i yemesin diye
 # </dev/null ile çalışır (apt-get vb. borudaki betiğin kalanını okuyabilirdi).
 main() {
@@ -570,6 +807,13 @@ main() {
   DEBIAN_FRONTEND=noninteractive
   export PATH LC_ALL DEBIAN_FRONTEND
   : >> "$LOG" 2>/dev/null; chmod 600 "$LOG" 2>/dev/null
+  # Bu bilgisayar daha önce eklenmiş mi (eksik olan şeyler o zaman "silinmiş/kapatılmış" diye söylenir).
+  if grep -q 'Bildirim: KOD 200' "$LOG" 2>/dev/null || [ -f /etc/ssh/sshd_config.d/00-ankamon.conf ] ||
+     [ -f /etc/ssh/sshd_config.ankamon-yedek ] || [ -f /usr/local/sbin/ankamon-wol-hazir-tut ] ||
+     [ -f /usr/local/share/ca-certificates/ankamon.crt ] || [ -f /etc/pki/ca-trust/source/anchors/ankamon.crt ] ||
+     [ -f /etc/ca-certificates/trust-source/anchors/ankamon.crt ] || [ -f /etc/pki/trust/anchors/ankamon.crt ]; then
+    ESKI=1
+  fi
   host=$(uname -n 2>/dev/null)
   probe
   os=$P_NAME
@@ -623,28 +867,36 @@ main() {
       exit 1 ;;
   esac
 
+  [ -z "$ESKI" ] || printf '\n  Bu bilgisayar daha önce eklenmiş: yönetimi neyin bozduğu denetlenerek yeniden hazırlanıyor.\n'
+
   step "Uzaktan açma özelliği hazırlanıyor"
+  wol_teshis
+  if [ -n "$ESKI" ] && [ "$P_INIT" = systemd ] && [ ! -f /etc/systemd/system/ankamon-wol-hazir-tut.service ]; then
+    info "Uzaktan açmayı hazır tutan hizmet yok; kayıt tamamlanınca kurulacak."
+  fi
   if wol_setup; then ok "tamam (bilgisayar Ankamon'dan açılabilecek)"
   else warn "bu bilgisayar ağdan açılamıyor (kablolu ağ kartı yok ya da desteklemiyor); önemli değil"; fi
   WOL_WIRED=$wired   # wol_setup kablolu kart bulduysa dolu: katılım sonunda hazır tutma hizmeti kurulur
 
   step "Gerekli bileşenler kuruluyor"
-  if has sshd || [ -x /usr/sbin/sshd ]; then
-    log "OpenSSH sunucusu zaten kurulu"
-  else
+  servis_teshis
+  if ! { has sshd || [ -x /usr/sbin/sshd ]; }; then
     [ -n "$P_FE" ] || fail "Bu bilgisayarda program kurma aracı bulunamadı."
     case "$P_FMT" in pacman) ssh_pkg=openssh ;; *) ssh_pkg=openssh-server ;; esac
     install_pkgs "$ssh_pkg"
     if [ "$P_FE" = zypper ] && ! { has sshd || [ -x /usr/sbin/sshd ]; }; then install_from_internet openssh; fi
     { has sshd || [ -x /usr/sbin/sshd ]; } || fail "Gerekli bileşen kurulamadı (Ankamon'da bu sistem için paket yok ve bilgisayar internete erişemiyor)."
+    info "Yönetim servisi kuruldu."
   fi
   ok "tamam"
 
   step "Ankamon'un bu bilgisayarı yönetmesi için izin hazırlanıyor"
-  id "$SSH_USER" >/dev/null 2>&1 || fail "Bu bilgisayarda '$SSH_USER' hesabı yok."
+  id "$SSH_USER" >/dev/null 2>&1 || fail "Bu bilgisayarda cihaz yönetici hesabı yok."
   home=$(getent passwd "$SSH_USER" 2>/dev/null | cut -d: -f6)
   [ -n "$home" ] || home=$(awk -F: -v u="$SSH_USER" '$1 == u { print $6 }' /etc/passwd)
-  [ -d "$home" ] || fail "'$SSH_USER' hesabının ev dizini yok."
+  [ -d "$home" ] || fail "Cihaz yönetici hesabının ev dizini yok."
+  hesap_teshis
+  anahtar_teshis
   (
     umask 077
     f=$home/.ssh/authorized_keys
@@ -657,35 +909,49 @@ main() {
     has restorecon && restorecon -R "$home/.ssh" >/dev/null 2>&1
     :
   ) || fail "İzin anahtarı yazılamadı."
-  log "Anahtar $home/.ssh/authorized_keys'e eklendi (parolaya dokunulmadı)"
+  log "Anahtar $home/.ssh/authorized_keys içinde (parolaya dokunulmadı)"
   # SSH ayarı: $SSH_USER yalnız anahtarla girer.
   CFG=/etc/ssh/sshd_config
-  if [ -f "$CFG" ] && grep -qiE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/' "$CFG"; then
-    mkdir -p /etc/ssh/sshd_config.d
-    # sshd'de ilk geçen değer geçerlidir: 00- önce okunur.
-    printf '# Ankamon katılım betiği — Ankamon SSH anahtarıyla yönetir\nPermitRootLogin prohibit-password\nPubkeyAuthentication yes\n' > /etc/ssh/sshd_config.d/00-ankamon.conf
-    log "/etc/ssh/sshd_config.d/00-ankamon.conf yazıldı"
-  elif [ -f "$CFG" ]; then
-    cp -p "$CFG" "$CFG.ankamon-yedek" 2>/dev/null
-    sed -i -E 's/^[[:space:]]*#?[[:space:]]*PermitRootLogin[[:space:]].*/PermitRootLogin prohibit-password/; s/^[[:space:]]*#?[[:space:]]*PubkeyAuthentication[[:space:]].*/PubkeyAuthentication yes/' "$CFG"
-    grep -qE '^PermitRootLogin prohibit-password' "$CFG" || printf 'PermitRootLogin prohibit-password\n' >> "$CFG"
-    log "$CFG düzenlendi (yedek: $CFG.ankamon-yedek)"
-  fi
+  ls /etc/ssh/ssh_host_*_key >/dev/null 2>&1 ||
+    eksik "Yönetim servisinin kimlik dosyaları silinmişti; yeniden üretildi (yönetici bu bilgisayarı yeniden onaylamak zorunda kalabilir)." \
+      "Yönetim servisinin kimlik dosyaları üretiliyor."
   ssh-keygen -A >> "$LOG" 2>&1
   mkdir -p /run/sshd 2>/dev/null
   SSHD=$(command -v sshd || echo /usr/sbin/sshd)
+  ayar_teshis
+  if [ -f "$CFG" ] && grep -qiE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/' "$CFG"; then
+    mkdir -p /etc/ssh/sshd_config.d
+    d=/etc/ssh/sshd_config.d/00-ankamon.conf
+    if [ ! -f "$d" ]; then
+      eksik "Ankamon'un yönetim servisi ayarı silinmişti; yeniden yazıldı." "Yönetim servisi ayarı yazılıyor."
+    fi
+    # Önceki çalıştırmanın eklediği satırlar korunur (yoksa ikinci çalıştırma onları geri alırdı).
+    grep -qx 'Port 22' "$d" 2>/dev/null && EKLE_PORT=1
+    grep -q '^AuthorizedKeysFile ' "$d" 2>/dev/null && EKLE_ANAHTAR=1
+    # sshd'de ilk geçen değer geçerlidir: 00- önce okunur.
+    {
+      printf '# Ankamon katılım betiği — Ankamon SSH anahtarıyla yönetir\nPermitRootLogin prohibit-password\nPubkeyAuthentication yes\n'
+      [ -z "$EKLE_PORT" ] || printf 'Port 22\n'
+      [ -z "$EKLE_ANAHTAR" ] || printf 'AuthorizedKeysFile .ssh/authorized_keys .ssh/authorized_keys2\n'
+    } > "$d"
+    log "$d yazıldı"
+  elif [ -f "$CFG" ]; then
+    cp -p "$CFG" "$CFG.ankamon-yedek" 2>/dev/null
+    sed -i -E 's/^[[:space:]]*#?[[:space:]]*PermitRootLogin[[:space:]].*/PermitRootLogin prohibit-password/; s/^[[:space:]]*#?[[:space:]]*PubkeyAuthentication[[:space:]].*/PubkeyAuthentication yes/' "$CFG"
+    grep -qE '^PermitRootLogin prohibit-password' "$CFG" || sed -i '1i PermitRootLogin prohibit-password' "$CFG"
+    [ -z "$EKLE_PORT" ] || sed -i '1i Port 22' "$CFG"
+    [ -z "$EKLE_ANAHTAR" ] || sed -i '1i AuthorizedKeysFile .ssh/authorized_keys .ssh/authorized_keys2' "$CFG"
+    log "$CFG düzenlendi (yedek: $CFG.ankamon-yedek)"
+  fi
   "$SSHD" -t >> "$LOG" 2>&1 || log "UYARI: sshd ayar denetimi uyarı verdi"
+  ayar_dogrula
   now "Başlatılıyor..."
-  restart_sshd || fail "Uzaktan erişim hizmeti başlatılamadı (bilgisayarı yeniden başlatmak çoğu kez sorunu çözer)."
+  restart_sshd || fail "Yönetim servisi başlatılamadı (bilgisayarı yeniden başlatmak çoğu kez sorunu çözer)."
+  info "Yönetim servisi başlatıldı ve bağlantı bekliyor."
   ok "tamam"
 
   step "Ağ izinleri ayarlanıyor"
-  if has ufw && ufw status 2>/dev/null | grep -q "Status: active"; then
-    ufw allow 22/tcp >> "$LOG" 2>&1 && log "ufw: 22/tcp açıldı"
-  fi
-  if has firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then
-    firewall-cmd -q --permanent --add-service=ssh >> "$LOG" 2>&1 && firewall-cmd -q --reload >> "$LOG" 2>&1 && log "firewalld: ssh açıldı"
-  fi
+  duvar_ayarla
   ok "tamam"
 
   step "Güvenlik sertifikası tanınıyor"
@@ -699,7 +965,8 @@ main() {
   notify() {
     keys=$(cat /etc/ssh/ssh_host_*_key.pub 2>/dev/null)
     sig=$(printf '%s\n%s\n%s\n%s' "$host" "$os" "$macs" "$keys" | hmac)
-    post_done "hostname=$host" "os=$os" "family=linux" "macs=$macs" "hostkeys=$keys" "sig=$sig"
+    post_done "hostname=$host" "os=$os" "family=linux" "macs=$macs" "hostkeys=$keys" "sig=$sig" \
+      "yeniden=${ESKI:-0}" "bulgular=$BULGULAR"
     log "Bildirim: KOD $kod $(printf '%s' "$res" | tr '\n' '|')"
   }
   notify
@@ -709,7 +976,7 @@ main() {
       rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub; cp -p "$d"/etc/ssh/ssh_host_* /etc/ssh/
       chmod 600 /etc/ssh/ssh_host_*_key; chmod 644 /etc/ssh/ssh_host_*_key.pub
       { systemctl restart ssh || systemctl restart sshd || service ssh restart || service sshd restart || rc-service sshd restart || kill -HUP "$(cat /run/sshd.pid)"; } >/dev/null 2>&1
-      log "bu bilgisayara özel SSH kimliği üretildi"
+      bulgu "Bu bilgisayarın yönetim kimliği başka bir bilgisayarla aynıydı (kopya kurulum); bu bilgisayara yenisi üretildi."
     }
     rm -rf "$d"
     notify
@@ -719,8 +986,9 @@ main() {
     # Katılım başarılı: uzaktan açmayı hazır tutan hizmet (kablolu kart varsa). Hatası katılımı bozmaz.
     if [ -n "$WOL_WIRED" ]; then
       if wol_keeper; then ok "uzaktan açma her açılışta hazır tutulacak"
-      else log "WoL hazır tutma hizmeti kurulamadı (systemd yok ya da hata)"; fi
+      else info "Uzaktan açmayı hazır tutan hizmet bu sistemde kurulamadı (önemli değil)."; fi
     fi
+    ozet
     printf '\n   \033[32m==================================================\033[0m\n'
     # Sunucu yanıtının ilk satırı sonuç cümlesi (otomatik onay / yönetici onayı bekliyor), sonrakiler kaydın özeti.
     printf '%s\n' "$res" | while IFS= read -r satir; do printf '   \033[32m%s\033[0m\n' "$satir"; done
@@ -730,6 +998,7 @@ main() {
     # Sunucunun açıklaması (Türkçe, son kullanıcıya uygun) varsa o; bağlantı hatası gösterilmez.
     [ "$kod" = 0 ] && res="Ankamon'a ulaşılamadı."
     [ -n "$res" ] || res="Son adım tamamlanamadı."
+    ozet
     warn "$res"
     say "Diğer adımlar tamam. Lütfen Ankamon giriş ekranından yeni bir komut alıp yeniden çalıştırın (bu kez çok hızlı olacak)."
   fi

@@ -144,11 +144,11 @@ final class EnrollPlatform
     /**
      * Talimat metinleri (giriş ekranı penceresi, metin tarayıcı sayfası — tek kaynak). show: gösterilecek talimatlar
      * (aile bilinmiyorsa hepsi); <aile>: adım cümleleri (Linux çekirdekte; öteki ailelerinki katılım sağlayıcısından —
-     * Windows eklentisi); notes: her durumda gösterilen notlar; missing: sağlayıcısı olmadığı için komutu verilemeyen
+     * Windows eklentisi); missing: sağlayıcısı olmadığı için komutu verilemeyen
      * ailelerin iletisi (aile → ileti; kullanıcı isteği 2026-12-10: Windows eklentisi yoksa «eklenti yüklü değil veya etkin
      * değil» denir — talimat ve komut yerine bu ileti gösterilir).
      * @param array{family:string, nt:?string, win11:?bool} $client fromHeaders()
-     * @return array<string, mixed> {show: list<string>, <aile>: list<string>, linux: list<string>, notes: list<string>, missing: array<string,string>}
+     * @return array<string, mixed> {show: list<string>, <aile>: list<string>, linux: list<string>, missing: array<string,string>}
      */
     public static function howto(array $client): array
     {
@@ -168,10 +168,6 @@ final class EnrollPlatform
             $out[$fam] = $provider !== null ? array_values(array_map('strval', (array) ($provider['howto'])($client))) : [];
         }
         $out['linux'] = $linux;
-        $out['notes'] = [
-            'Komut önce bilgisayarı tanır (sürüm, mimari, paket yöneticisi), sonra uygun bileşeni Ankamon\'dan kurar.',
-            'İşlem birkaç dakika sürebilir; bilgisayar yeni açıldıysa ilk çalıştırma 3 dakikayı bulabilir. Pencereyi kapatmadan bekleyin.',
-        ];
         $out['missing'] = EnrollFamilyProviders::missing();
         return $out;
     }

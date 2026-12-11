@@ -131,6 +131,7 @@ final class EnrollApi
      * katılımın durumunu sorar (kullanıcı isteği 2026-12-07). Yalnız createFromLogin'in o tarayıcıya verdiği izleme değeriyle
      * yanıt verir (göç 088; yanlış değer = 404, komut metnindeki gizli değer işe yaramaz). Durumlar:
      *   waiting     — komut henüz çalıştırılmadı
+     *   fetched     — komut çalıştırıldı (betik indirildi), bilgisayar henüz tanınmadı
      *   checked     — bilgisayar tanındı (ön denetim, yer ayrıldı), kurulum sürüyor
      *   unsupported — bilgisayar desteklenmiyor (ön denetim kararı; kurulum yapılmadı)
      *   pending     — bilgisayar bildirildi ama otomatik onaylanmadı (komut başka bilgisayarda çalıştı: bind_ip) — yönetici onaylar
@@ -144,7 +145,7 @@ final class EnrollApi
         $code = strtolower(trim((string) $request->input('code', '')));
         $watch = (string) $request->input('watch', '');
         $t = $code === '' || $watch === '' ? null : Db::one(
-            'SELECT code, watch_hash, revoked, expires_at > now() AS live, created_at FROM device_enroll_tokens WHERE code = ?', [$code]);
+            'SELECT code, watch_hash, revoked, expires_at > now() AS live, created_at, fetches FROM device_enroll_tokens WHERE code = ?', [$code]);
         if ($t === null || (string) $t['watch_hash'] === '' || !hash_equals((string) $t['watch_hash'], hash('sha256', $watch))) {
             throw ApiError::notFound('Bu katılım komutu bulunamadı.');
         }
@@ -181,7 +182,11 @@ final class EnrollApi
         if ($c !== null) {
             return ['state' => 'checked', 'hostname' => (string) $c['hostname']];
         }
-        return ['state' => $yes($t['live']) && !$yes($t['revoked']) ? 'waiting' : 'expired'];
+        if (!$yes($t['live']) || $yes($t['revoked'])) {
+            return ['state' => 'expired'];
+        }
+        // Komut istemcide çalışır çalışmaz betiği çeker (script() sayacı): ön denetimden de önce sezilir.
+        return ['state' => (int) $t['fetches'] > 0 ? 'fetched' : 'waiting'];
     }
 
     /**
@@ -194,9 +199,20 @@ final class EnrollApi
      */
     public function textEnroll(Request $request, ?array $user): never
     {
-        header('Content-Type: text/html; charset=utf-8');
         header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: no-store');
         $pw = is_string($_POST['password'] ?? null) ? (string) $_POST['password'] : '';
+        $form = (string) ($request->query('bicim') ?? '');
+        if ($form === 'tarayici') {
+            self::textBrowserNotice();
+        }
+        if ($form === 'betik') {
+            self::textBootstrap();
+        }
+        if ($form === 'komut') {
+            self::textCommand($request, $pw);
+        }
+        header('Content-Type: text/html; charset=utf-8');
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $pw !== '') {
             try {
                 $owner = AuthApi::checkPassword($request, Auth::ADMIN_USERNAME, $pw, 403);
@@ -219,12 +235,90 @@ final class EnrollApi
                     $body .= $title . '<p><b>' . $esc((string) $how['missing'][$fam]) . '</b></p>';
                 }
             }
-            $body .= '<p>' . implode('<br>', array_map($esc, $how['notes'])) . '</p>'
-                . '<p>Komut çalıştıktan sonra bu bilgisayar kısa süre içinde Ankamon\'a eklenir.</p>'
+            $body .= '<p>Komut çalıştıktan sonra bu bilgisayar kısa süre içinde Ankamon\'a eklenir.</p>'
                 . '<p><a href="/api/enroll/text">Yeni bir komut üret</a></p>';
             self::textPage(200, "İstemci kurulum komutu", $body);
         }
         self::textPage(200, 'Bilgisayar ekle', self::textForm(''));
+    }
+
+    /**
+     * Metin tarayıcıyla ana sayfa (kullanıcı isteği 2026-12-11; nginx /ekle-tarayici): ekrana YALNIZ ekleme komutu basılır.
+     * Lynx'e 204 ve durum satırında komut döner: lynx belge açamayınca satırı yazıp KABUĞA ÇIKAR (gerçek lynx ile sınandı).
+     * w3m/links/elinks bir sunucu yanıtıyla kapatılamaz: düz metin + çıkış tuşu.
+     */
+    private static function textBrowserNotice(): never
+    {
+        $cmd = 'curl -s ' . self::base() . '/ekle | sh';
+        // Durum satırı bir HTTP başlığıdır: yalnız ASCII.
+        if (preg_match('/lynx/i', (string) ($_SERVER['HTTP_USER_AGENT'] ?? '')) && preg_match('#^[\x20-\x7e]+$#', $cmd)) {
+            header("HTTP/1.1 204 BU BILGISAYARI EKLEMEK ICIN KOMUTU CALISTIRIN:  $cmd");
+            exit;
+        }
+        header('Content-Type: text/plain; charset=utf-8');
+        echo "Bu bilgisayarı eklemek için komutu çalıştırın:\n\n  $cmd\n\n(Tarayıcıdan çıkmak için q)\n";
+        exit;
+    }
+
+    /**
+     * GET /ekle: metin tarayıcının gösterdiği komutun çektiği küçük betik. Parolasız komut ÜRETMEZ (otomatik onaylı komut
+     * ağdaki herkese verilmiş olurdu): ankamon parolasını terminalde sorar, giriş ekranıyla aynı komutu alıp çalıştırır.
+     */
+    private static function textBootstrap(): never
+    {
+        header('Content-Type: text/plain; charset=utf-8');
+        $url = str_replace("'", '', self::base()) . '/api/enroll/text?bicim=komut';
+        $script = <<<'SH'
+#!/bin/sh
+# Ankamon: bu bilgisayarı ekleme (parola sorulur, süreli ve tek kullanımlık komut alınıp çalıştırılır).
+ankamon_ekle() {
+  u='__ANKAMON_URL__'
+  if ! ( : </dev/tty ) 2>/dev/null; then echo 'Ankamon: parola sorulamıyor; komutu bir terminalde çalıştırın.' >&2; return 1; fi
+  printf 'Bu bilgisayarı eklemek için ankamon kullanıcısının parolasını yazın: ' >/dev/tty
+  trap 'stty echo </dev/tty 2>/dev/null; exit 130' INT TERM
+  stty -echo </dev/tty 2>/dev/null
+  IFS= read -r p </dev/tty
+  stty echo </dev/tty 2>/dev/null
+  trap - INT TERM
+  echo >/dev/tty
+  if command -v curl >/dev/null 2>&1; then
+    c=$(printf '%s' "$p" | curl -sS --max-time 60 --data-urlencode password@- "$u")
+  else
+    e=$(printf '%s' "$p" | sed 's/%/%25/g; s/&/%26/g; s/+/%2B/g; s/=/%3D/g; s/ /%20/g')
+    c=$(wget -qO- -T 60 --post-data "password=$e" "$u")
+  fi
+  p=; e=
+  [ -n "$c" ] || { echo "Ankamon'a ulaşılamadı." >&2; return 1; }
+  eval "$c"
+}
+ankamon_ekle
+SH;
+        echo str_replace('__ANKAMON_URL__', $url, $script) . "\n";
+        exit;
+    }
+
+    /**
+     * POST /api/enroll/text?bicim=komut (form: password) — /ekle betiğinin komutu aldığı uç. Yanıt hep kabuk kodu (200;
+     * busybox wget hata gövdesini okuyamaz): başarıda giriş ekranındakiyle aynı Linux komutu, aksi halde iletiyi yazdırır.
+     */
+    private static function textCommand(Request $request, string $pw): never
+    {
+        header('Content-Type: text/plain; charset=utf-8');
+        $fail = static function (string $why): never {
+            echo "echo '" . str_replace("'", "'\\''", "Ankamon: $why") . "' >&2; false\n";
+            exit;
+        };
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST' || $pw === '') {
+            $fail('parola boş.');
+        }
+        try {
+            $owner = AuthApi::checkPassword($request, Auth::ADMIN_USERNAME, $pw, 403);
+            $out = self::newToken($request, $owner, 60, 1, true, $request->ip() ?: null);
+        } catch (ApiError $e) {
+            $fail($e->getMessage());
+        }
+        echo $out['commands']['linux'] . "\n";
+        exit;
     }
 
     /** Metin tarayıcı geri çekimi: parola formu (hata varsa üstte). Yalnız "İstemci ekle" sunulur. */
@@ -458,7 +552,13 @@ final class EnrollApi
                       VALUES ('enroll', ?, ?, ?, ?::text[] || ?::text[], ?::inet, ?::text[], ?::text[], ?, true) RETURNING id",
                 [...$vals, '{' . implode(',', $wireless) . '}', $code]);
         }
-        Audit::log(null, $request, 'device.enroll.request', $hostname . ' ' . $all[0], ['code' => $code, 'os' => $os]);
+        // Betiğin bu bilgisayarda bulduğu sorunlar (kullanıcı isteği 2026-12-11: yönetilebilirliği ne bozmuş?): yalnız bilgi,
+        // katılım kaydında (audit) görünür. İmzaya girmez; karar vermekte kullanılmaz.
+        $findings = array_values(array_filter(array_map(
+            static fn(string $l): string => mb_substr(trim((string) preg_replace('/[\x00-\x1f\x7f]/', ' ', mb_scrub($l))), 0, 300),
+            array_slice(explode("\n", mb_substr($post('bulgular'), 0, 4000)), 0, 30))));
+        Audit::log(null, $request, 'device.enroll.request', $hostname . ' ' . $all[0], ['code' => $code, 'os' => $os]
+            + ($post('yeniden') === '1' ? ['yeniden_ekleme' => true] : []) + ($findings ? ['bulgular' => $findings] : []));
         $pdo->commit();
         SshTrustApi::enrollNoticed($reqId);
         if (!$ipMatches) {

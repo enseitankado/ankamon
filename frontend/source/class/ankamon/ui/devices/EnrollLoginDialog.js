@@ -36,15 +36,16 @@
  * birlikte gösterilir. Hangi paketin kurulacağına bu tahmin değil, komutun hedefte yaptığı yoklama karar verir.
  * Bu komutla katılan cihaz ayrıca otomatik onaylanır (auto_approve), gerekirse Varlıklar grid'inden elle onaylanır.
  *
- * Canlı izleme (kullanıcı isteği 2026-12-07): komut penceresi WATCH_MS'de bir katılımın durumunu sorar (POST /enroll/login/watch —
- * yalnız bu tarayıcıya verilen izleme değeriyle, backend EnrollApi::loginWatch). Bilgisayar tanınınca / bildirilince durum satırı
- * değişir; başarıyla eklenince sunucu komutu iptal eder ve pencere kendiliğinden «<istemci> başarıyla eklendi» görünümüne döner.
+ * Canlı izleme (kullanıcı isteği 2026-12-07, 2026-12-11): komut penceresi WATCH_MS'de bir katılımın durumunu sorar
+ * (POST /enroll/login/watch — yalnız bu tarayıcıya verilen izleme değeriyle, backend EnrollApi::loginWatch). Komut istemcide
+ * çalıştığı sezilir sezilmez komut penceresi kapanır, «Bilgisayar ekleniyor» penceresi açılır; başarıyla eklenince sunucu
+ * komutu iptal eder ve o pencere «<istemci> başarıyla eklendi» görünümüne döner.
  */
 qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
   type: "static",
 
   statics: {
-    WATCH_MS: 3000,
+    WATCH_MS: 1500,
 
     /** @param desktop {qx.ui.window.Desktop?} pencerelerin açılacağı yer (kilit ekranı); verilmezse uygulamanın kökü */
     open(desktop = null) {
@@ -123,8 +124,7 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
         // aşağıdaki «Tüm komutları göster» öbür işletim sistemlerininkini açar).
         win.add(label("Bu bilgisayar şu an Ankamon'a eklenemiyor."));
       } else {
-        win.add(label("Bu bilgisayarı Ankamon'a eklemek için aşağıdaki adımları izleyin. Bilgisayarınızın parolasına " +
-          "dokunulmaz; işlem bitince bu pencereyi kapatabilirsiniz."));
+        win.add(label("Bu bilgisayarı Ankamon'a eklemek için aşağıdaki adımları izleyin."));
       }
       // Otomatik ekleme bilgisi (kullanıcı isteği 2026-12-04): ankamon parolasıyla alınan komut auto_approve taşır
       // (EnrollApi::createFromLogin → done otomatik onay); bilgisayar yönetici onayı beklemeden Varlıklar'a girer.
@@ -165,71 +165,101 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
         const fam = how.show[0];
         win.add(label(`Bu bilgisayarın işletim sistemi: <b>${esc(client.label || NAMES[fam] || fam)}</b>`, { textColor: "app-muted" }));
         win.add(section(fam, false));
-        // Nadiren: tespit yanlışsa ya da başka bir işletim sistemi gerekiyorsa tüm komutlar istenince açılır.
-        const moreBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(6)).set({ padding: 10, visibility: "excluded",
-          decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "app-border", radius: 6 }) });
-        const more = new qx.ui.form.Button("Başka bir işletim sistemi mi? Tüm komutları göster");
-        let built = false;
-        more.addListener("execute", () => {
-          if (!built) { ankamon.ui.devices.EnrollDialog.addCommands(moreBox, res.commands, res.ssh_user, missing); built = true; }
-          moreBox.setVisibility(moreBox.getVisibility() === "excluded" ? "visible" : "excluded");
-        });
-        win.add(more);
-        win.add(moreBox);
-      }
-      // Notlar: komut önce bilgisayarı tanır; açılıştan hemen sonra ilk çalıştırma uzun sürebilir. Bu bilgisayar eklenemiyorsa
-      // («bekleyin» yanıltır) gösterilmez.
-      if (!blocked && (how.notes || []).length) {
-        win.add(label(how.notes.map(esc).join("<br>"), { textColor: "app-muted" }));
       }
 
       const status = label("", { textColor: "app-muted" });
-      // Katılımın canlı durumu (izleme değeri varsa): durum satırının üstünde; başarıda pencere başarı görünümüne döner.
-      const progress = label("", { visibility: "excluded" });
-      win.add(progress);
       win.add(status);
-      let state = "waiting";
-      let asking = false;
       const tick = () => {
         const left = Math.max(0, Math.round(res.expires_at - Date.now() / 1000));
         status.setValue(left ? `Bu komut <b>${Math.ceil(left / 60)} dakika</b> daha geçerli.`
           : "<b>Bu komutun süresi doldu.</b> Giriş ekranından yeniden alın.");
       };
-      const ask = async () => {
-        if (!res.watch || asking || win.isDisposed() || ["approved", "expired", "rejected"].includes(state)) {
+      tick();
+      const timer = new qx.event.Timer(this.WATCH_MS);
+      timer.addListener("interval", tick);
+      timer.start();
+      win.addListener("close", () => timer.dispose());
+      // Komut istemcide çalıştığı sezilir sezilmez (kullanıcı isteği 2026-12-11) bu pencere kapanır, ekleniyor/eklendi
+      // penceresi açılır.
+      const stopWatch = this.__watch(res, w => {
+        stopWatch();
+        win.close();
+        this.__progressWindow(res, w, label, desktop);
+      });
+      win.addListener("close", () => stopWatch());
+
+      const close = new qx.ui.form.Button("Kapat");
+      close.addListener("execute", () => win.close());
+      ankamon.ui.Dialog.buttons(win, [close]);
+      win.open();
+    },
+
+    /**
+     * Katılımın durumunu WATCH_MS'de bir sorar; komut sezilince (waiting/expired dışı her durum) her yanıtı onState'e verir.
+     * @return {Function} izlemeyi durdurur
+     */
+    __watch(res, onState) {
+      if (!res.watch) {
+        return () => {};
+      }
+      let asking = false;
+      let done = false;
+      const timer = new qx.event.Timer(this.WATCH_MS);
+      const stop = () => {
+        if (!done) {
+          done = true;
+          timer.stop();
+          qx.event.Timer.once(() => timer.dispose(), null, 0);
+        }
+      };
+      timer.addListener("interval", async () => {
+        if (asking || done) {
           return;
         }
         asking = true;
         try {
           const w = await ankamon.io.Api.post("/enroll/login/watch", { code: res.code, watch: res.watch });
-          if (!win.isDisposed()) {
-            state = w.state;
-            this.__progress(win, progress, w, label);
+          if (!done && w.state !== "waiting" && w.state !== "expired") {
+            onState(w);
+          } else if (!done && w.state === "expired") {
+            stop();
           }
         } catch (e) {
-          state = "expired"; // komut bulunamadı (sunucu yenilendi vb.): izleme durur, talimat ekranda kalır
+          stop(); // komut bulunamadı (sunucu yenilendi vb.): izleme durur, pencere ekranda kalır
         } finally {
           asking = false;
         }
-      };
-      tick();
-      const timer = new qx.event.Timer(this.WATCH_MS);
-      timer.addListener("interval", () => {
-        if (state !== "approved") {
-          tick();
-          ask();
-        }
       });
       timer.start();
-      win.addListener("close", () => timer.dispose());
+      return stop;
+    },
 
-      if (!blocked) {
-        win.add(label("Komutu çalıştırdıktan sonra bilgisayar kısa süre içinde Varlıklar listesine kendiliğinden eklenir. " +
-          "Görünmezse yöneticiniz Ankamon'daki Varlıklar listesinden onaylayabilir.", { textColor: "app-muted" }));
+    /** Ekleniyor / eklendi penceresi: ilk durumla açılır, sonuç kesinleşene dek izlemeyi sürdürür. */
+    __progressWindow(res, first, label, desktop) {
+      const win = ankamon.ui.Dialog.window("Bilgisayar ekleniyor", 520);
+      if (desktop) {
+        desktop.add(win);
+        win.setShowMinimize(false);
       }
+      win.set({ contentPadding: 16, layout: new qx.ui.layout.VBox(12), resizable: true, minWidth: 420 });
+      const progress = label("");
+      win.add(progress);
       const close = new qx.ui.form.Button("Kapat");
       close.addListener("execute", () => win.close());
       ankamon.ui.Dialog.buttons(win, [close]);
+      let stop = () => {};
+      const show = w => {
+        if (win.isDisposed()) {
+          return;
+        }
+        if (w.state === "approved" || w.state === "rejected") {
+          stop();
+        }
+        this.__progress(win, progress, w, label);
+      };
+      stop = this.__watch(res, show);
+      win.addListener("close", () => stop());
+      show(first);
       win.open();
     },
 
@@ -242,7 +272,8 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
       const esc = qx.bom.String.escape;
       const host = w.hostname ? `<b>${esc(w.hostname)}</b>` : "Bilgisayar";
       const text = {
-        checked: ankamon.ui.JobSpinner.label(`${host} tanındı, kurulum sürüyor… Bu işlem birkaç dakika sürebilir.`),
+        fetched: ankamon.ui.JobSpinner.label("Komut bilgisayarda çalışmaya başladı…"),
+        checked: ankamon.ui.JobSpinner.label(`${host} tanındı, kurulum sürüyor…`),
         pending: `<b>ⓘ</b> ${host} Ankamon'a bildirildi, ancak komut başka bir bilgisayarda çalıştırıldığından güvenlik gereği ` +
           "otomatik eklenmedi. Yönetici Varlıklar listesinden onaylayınca eklenir.",
         rejected: `<b>✕</b> ${host} için katılım yönetici tarafından reddedildi.`,
