@@ -82,6 +82,8 @@ $ozellikKatalogu = [
     'backups.manage' => 'Sistem ▸ Yedekler: yedekleme planını değiştirme ve hemen yedek alma',
     'system.extensions' => 'Sistem ▸ Eklentiler: yüklü eklentileri ve ayarlarını görme (parolalar gizli)',
     'system.extensions.manage' => 'Sistem ▸ Eklentiler: eklentileri açma/kapatma ve ayarlarını değiştirme',
+    'system.update' => 'Sistem ▸ Güncelle: Ankamon ve eklentilerin yeni sürümü olup olmadığını görme (Genel bakış\'ta da bildirim çıkar)',
+    'system.update.manage' => 'Sistem ▸ Güncelle: yeni sürümü denetleme ve Ankamon ile eklentileri uzak depodan güncelleyip canlıya alma — güncelleme sırasında Ankamon kısa süre yeniden başlar',
     'system.shutdown' => 'Sistem ▸ Kapat: kapatma önizlemesini görme (açık oturumlar, süren görevler)',
     'system.shutdown.manage' => 'Sistem ▸ Kapat: Ankamon\'u (isteğe bağlı bilgisayarı da) kontrollü kapatma ve kapatmadan vazgeçme — bütün oturumlar kapanır',
 ];

@@ -222,6 +222,11 @@ return [
     ['POST',   '/api/system/shutdown',   [Api\ShutdownApi::class, 'start'],     'system.shutdown.manage'],
     ['POST',   '/api/system/shutdown/cancel', [Api\ShutdownApi::class, 'cancel'], 'system.shutdown.manage'],
     ['POST',   '/api/system/shutdown/skip-wait', [Api\ShutdownApi::class, 'skipWait'], 'system.shutdown.manage'],
+    // Sistem ▸ Güncelle (kullanıcı isteği 2026-12-12): Ankamon ve eklentilerin yeni sürümü — durum, denetle, güncelle.
+    // Asıl işi ana makinedeki yardımcı yapar (install.sh ankamon-update; bkz. Core\UpdateControl, Api\UpdateApi).
+    ['GET',    '/api/system/update',     [Api\UpdateApi::class, 'status'],      'system.update'],
+    ['POST',   '/api/system/update/check', [Api\UpdateApi::class, 'check'],     'system.update.manage'],
+    ['POST',   '/api/system/update/run', [Api\UpdateApi::class, 'run'],         'system.update.manage'],
     ['GET',    '/api/system/services',   [Api\ServicesApi::class, 'index'],     'infra.services'],
     ['POST',   '/api/system/services',   [Api\ServicesApi::class, 'control'],   'infra.services.manage'],
     // Kullanıcı tanımlı zamanlanmış görevler (Sistem ▸ Zamanlanmış görevler ▸ Görevler/Sonuçlar; worker tasks/user_schedules.py).

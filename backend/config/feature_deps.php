@@ -57,6 +57,7 @@ $ozellikBagimliliklari = [
     'backups.manage' => 'backups',
     'system.extensions.manage' => 'system.extensions',
     'system.shutdown.manage' => 'system.shutdown',
+    'system.update.manage' => 'system.update',
 ];
 
 // Eklentilerin kendi yetkileri: ext/<ad>/feature_deps.php aynı biçimde dizi döndürür (çekirdek hiçbir eklentiyi adıyla

@@ -986,6 +986,66 @@ WantedBy=multi-user.target"
     as_root systemctl restart ankamon-hostctl.path || warn "ankamon-hostctl.path başlatılamadı (bkz. journalctl -u ankamon-hostctl)."
 }
 
+# ------------------------------------------------------------------ Güncelleme yardımcısı (ankamon-update)
+# Sistem ▸ Güncelle (kullanıcı isteği 2026-12-12): arayüz yeni sürüm olup olmadığını gösterir ve yöneticinin isteğiyle
+# Ankamon'u ve eklentileri uzak depodan güncelleyip canlıya alır. Konteyner depoyu ve git'i göremez; istek <DATA_DIR>/hostctl/
+# update-request dosyasına (netif-ops yazar) düşer, systemd ankamon-update.path yardımcıyı (scripts/ankamon-update-host.sh)
+# çalıştırır: denetim → update-status, güncelleme → install.sh --update (günlük update.log, durum update-run). ankamon-update.timer
+# her gün yeni sürümü denetler. Yardımcı betik çalışırken değişirse bozulmasın diye yeni dosya olarak (mv) yerleştirilir.
+# Kaldırmak için: sudo systemctl disable --now ankamon-update.path ankamon-update.timer
+configure_update_helper() {
+    local data_dir dir helper=/usr/local/sbin/ankamon-update src="$INSTALL_DIR/scripts/ankamon-update-host.sh"
+    local u=/etc/systemd/system
+    have systemctl || { warn "systemd yok; Sistem ▸ Güncelle çalışmayacak."; return 0; }
+    [ -f "$src" ] || { warn "$src yok; Sistem ▸ Güncelle kurulamadı."; return 0; }
+    data_dir=$(env_value DATA_DIR); data_dir=${data_dir:-./data}
+    case "$data_dir" in /*) ;; *) data_dir="$INSTALL_DIR/${data_dir#./}" ;; esac
+    dir="$data_dir/hostctl"
+    local want_path="[Unit]
+Description=ankamon: Sistem ▸ Güncelle isteği (denetle / güncelle)
+
+[Path]
+PathExists=$dir/update-request
+
+[Install]
+WantedBy=paths.target"
+    local want_svc="[Unit]
+Description=ankamon: yeni sürüm denetimi ve güncelleme (Sistem ▸ Güncelle)
+
+[Service]
+Type=oneshot
+TimeoutStartSec=infinity
+ExecStart=$helper $INSTALL_DIR $dir"
+    local want_timer="[Unit]
+Description=ankamon: günlük yeni sürüm denetimi
+
+[Timer]
+OnCalendar=*-*-* 04:40:00
+RandomizedDelaySec=45min
+Persistent=true
+
+[Install]
+WantedBy=timers.target"
+    as_root mkdir -p "$dir"
+    if ! as_root cmp -s "$src" "$helper" || [ "$(cat $u/ankamon-update.path 2>/dev/null)" != "$want_path" ] \
+        || [ "$(cat $u/ankamon-update.service 2>/dev/null)" != "$want_svc" ] || [ "$(cat $u/ankamon-update.timer 2>/dev/null)" != "$want_timer" ]; then
+        say "Güncelleme yardımcısı kuruluyor (ankamon-update — Sistem ▸ Güncelle)…"
+        as_root install -m 755 "$src" "$helper.new" && as_root mv -f "$helper.new" "$helper"
+        printf '%s\n' "$want_path" | as_root tee $u/ankamon-update.path >/dev/null
+        printf '%s\n' "$want_svc" | as_root tee $u/ankamon-update.service >/dev/null
+        printf '%s\n' "$want_timer" | as_root tee $u/ankamon-update.timer >/dev/null
+        as_root systemctl daemon-reload
+    fi
+    # Arayüzün "yardımcı kurulu" işareti (Core\UpdateControl).
+    printf '1\n' | as_root tee "$dir/update-helper" >/dev/null
+    as_root chmod 644 "$dir/update-helper"
+    as_root systemctl enable ankamon-update.path ankamon-update.timer >/dev/null 2>&1 || true
+    as_root systemctl restart ankamon-update.path || warn "ankamon-update.path başlatılamadı (bkz. journalctl -u ankamon-update)."
+    as_root systemctl start ankamon-update.timer >/dev/null 2>&1 || true
+    # İlk durum dosyası için bir denetim (arka planda; ağ yoksa kurulumu bekletmez).
+    as_root systemctl start --no-block ankamon-update.service >/dev/null 2>&1 || true
+}
+
 # Temel imajlar derlemeden ÖNCE docker pull ile çekilir: klasik depoda yarıda kesilen katman yeniden denemede kaldığı yerden
 # sürer (derleyicinin kendi çekişi bunu yapmaz). Yalnız bu makinenin mimarisine ait aşamalar (Dockerfile'da "-amd64"/"-arm64"
 # ile biten aşama adları) çekilir. Çekilemeyen imajı derleme kendisi yeniden dener.
@@ -1038,6 +1098,7 @@ configure_avahi || warn "Avahi ayarlanamadı; istemciler sunucuya IP adresiyle b
 configure_name_firewall || warn "Güvenlik duvarında ad çözümü portları açılamadı; istemciler sunucuya IP adresiyle bağlanabilir."
 configure_netguard || warn "Ağlar arası yalıtım ayarlanamadı."
 configure_hostctl || warn "Bilgisayar adı yardımcısı kurulamadı; ad arayüzden değiştirilemeyecek."
+configure_update_helper || warn "Güncelleme yardımcısı kurulamadı; Sistem ▸ Güncelle çalışmayacak."
 say "Servisler başlatılıyor…"
 compose up -d --remove-orphans
 

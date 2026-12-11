@@ -89,6 +89,15 @@ final class NetifControl
         self::request("hostname\n$name\n", 45, 'Bilgisayar adı değiştirilemedi');
     }
 
+    /** Sistem ▸ Güncelle: "update-check" / "update-apply" isteğini netif-ops aracılığıyla ana makine yardımcısına iletir. @throws ApiError */
+    public static function hostUpdate(string $action): void
+    {
+        if (!in_array($action, ['update-check', 'update-apply'], true)) {
+            throw ApiError::badRequest('Geçersiz işlem.');
+        }
+        self::request("$action\n\n", self::WAIT_SECONDS, 'Güncelleme isteği iletilemedi');
+    }
+
     /** İsteği root netif-ops servisine dosyayla iletir ve sonucunu bekler. @throws ApiError */
     private static function request(string $body, int $waitSeconds, string $failPrefix): void
     {

@@ -93,6 +93,23 @@ set_hostname() {
     echo ok
 }
 
+# Sistem ▸ Güncelle (kullanıcı isteği 2026-12-12): "update-check" / "update-apply" isteği ana makinedeki ankamon-update
+# yardımcısına $HOSTCTL/update-request dosyasıyla iletilir (systemd ankamon-update.path tetiklenir). Sonuç ve ilerleme asenkron:
+# update-status / update-run / update.log (bkz. backend Core\UpdateControl). Güncelleme isteğinde durum hemen "çalışıyor"
+# yazılır: yardımcı dosyayı almadan önceki aralıkta arayüz "boşta" görmesin.
+request_update() {
+    [ -f "$HOSTCTL/update-helper" ] || { echo "hata: sunucudaki güncelleme yardımcısı (ankamon-update) kurulu değil — install.sh --update çalıştırın"; return; }
+    [ ! -f "$HOSTCTL/update-request" ] || { echo "hata: önceki istek henüz işlenmedi"; return; }
+    if [ "$1" = apply ]; then
+        printf 'state=running\nstarted=%s\nfinished=\nmessage=Güncelleme başlatılıyor\n' "$(date +%s)" > "$HOSTCTL/update-run.tmp" \
+            && chmod 644 "$HOSTCTL/update-run.tmp" && mv "$HOSTCTL/update-run.tmp" "$HOSTCTL/update-run"
+    fi
+    printf '%s\n' "$1" > "$HOSTCTL/update-request.tmp" && chmod 644 "$HOSTCTL/update-request.tmp" \
+        && mv "$HOSTCTL/update-request.tmp" "$HOSTCTL/update-request"
+    log "ana makine güncelleme isteği: $1" >&2
+    echo ok
+}
+
 sync_container_hostname
 
 # Açılışta: kayıtlı pasif kartları yeniden kapat (yoksa — kart çıkarılmış — atla).
@@ -109,6 +126,8 @@ while true; do
         result="ok"
         if [ "$action" = hostname ]; then
             result=$(set_hostname "$name")
+        elif [ "$action" = update-check ] || [ "$action" = update-apply ]; then
+            result=$(request_update "${action#update-}")
         elif ! valid "$name"; then
             result="hata: geçersiz ya da bulunamayan arabirim"
         elif [ "$action" = down ] || [ "$action" = up ]; then

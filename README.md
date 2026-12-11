@@ -52,6 +52,15 @@ veritabanı yedeği alır (`data/backups/pre-update-*`, son 3 adet) → yeni kod
 ayarları ekler (mevcut değerlere dokunmaz) → yeni imajı **eski sistem çalışırken** derler (derleme başarısız
 olursa çalışan sistem etkilenmez) → yeni sürüme geçer; yeni sürüm sağlıklı açılmazsa önceki sürüme kendiliğinden
 döner. Veritabanı şeması açılışta göçlerle (`db/migrations/`) güncellenir. `.env` ve `data/` depo dışındadır.
+`--update` eklentileri de (`ext/<ad>`) izledikleri dalın son hâline getirir.
+
+**Arayüzden:** Sistem ▸ **Güncelle** sekmesi Ankamon'un ve eklentilerin uzak depoda yeni sürümü olup olmadığını gösterir
+(sistem her gün 04:40 civarı kendiliğinden denetler; «Yeni sürümü denetle» hemen denetler). **Güncelle** düğmesi yukarıdaki
+`install.sh --update`'i yöneticinin isteğiyle başlatır; ilerleme günlüğü sekmede görünür, Ankamon bu sırada kısa süre yeniden
+başlar. Yeni sürüm varsa Genel bakış'ın Öneriler panelinde de bildirim çıkar. Yetki: `system.update` (görür) /
+`system.update.manage` (denetler ve günceller). Konteyner depoyu göremediğinden işi ana makinedeki `ankamon-update`
+yardımcısı yapar (`scripts/ankamon-update-host.sh`; systemd `ankamon-update.path` ve `.timer`) — `install.sh` kurar, bu yüzden
+özelliğin ilk kez çalışması için sunucuda bir kez `install.sh --update` gerekir.
 
 ### Sunucuyu adıyla bulma (`<ad>.local`)
 
