@@ -122,7 +122,9 @@ ext/<ad>/
   satırı ve ekran kutucuğu menüsüne eklenir; `bar` verilirse araç çubuğunda düğme olur (`mirror`: maddenin alt
   menüsü düğmenin menüsüdür). `parent` çekirdek grubuna (ör. "Komut çalıştır") koyar; `after` o grupta bir kardeşin
   hemen ardına, `parentOnly` grup yoksa maddeyi hiç eklemez (aynı maddenin ikinci bir gruptaki kopyası için);
-  `platforms` (+ `platformsNote`: uyan cihaz yokken kapalı maddenin ipucu) işletim sistemine göre.
+  `platforms` (+ `platformsNote`: uyan cihaz yokken kapalı maddenin ipucu) işletim sistemine göre. `assetMenu: true`
+  maddeyi Varlıklar'ın satır menüsüne de koyar; `barOnly: true` sağ menülerin hiçbirine koymaz, madde yalnız araç
+  çubuğunda durur (çubuk menüyü `Extensions.forBar` içinde kurar; ör. Wi-Fi — sağ menü = çubuk kuralının istisnası).
 - **Cihazlar sütunu ve Cihaz ayrıntıları:** `addDeviceColumn({column, after?, value(device), boardsOnly?})` grid'e sütun;
   `addAssetInfoRows({rows(asset)})` Genel tablosuna satır; `addDeviceDetailsSection({create(device, user, plain)})` Cihaz
   bilgileri altına bölüm (cihaza uygun değilse null); `addFactsRows({section: "system", rows(facts)})` Bilgi kartına satır.

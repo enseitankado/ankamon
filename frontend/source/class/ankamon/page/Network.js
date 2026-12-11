@@ -1566,8 +1566,9 @@ qx.Class.define("ankamon.page.Network", {
         add(ICON.copy, "IP adresini kopyala", () => ankamon.util.Clipboard.copy(device.ip));
       }
       add(ICON.copy, "MAC adresini kopyala", () => ankamon.util.Clipboard.copy(device.mac));
-      // Eklentinin bu menüye de açtığı grupları (kullanıcı isteği 2026-12-10: "Wi-Fi ▸" sağ menüde, araç çubuğundaki Wi-Fi düğmesi
-      // de yerinde): yalnız yönetilebilir varlıklarda, araç çubuğuyla aynı cihaz kayıtları ve kapsamla (bkz. ui.DeviceOps.assetMenuItems).
+      // Eklentinin bu menüye de açtığı grupları (Extensions.addDeviceMenu assetMenu): yalnız yönetilebilir varlıklarda, araç
+      // çubuğuyla aynı cihaz kayıtları ve kapsamla (bkz. ui.DeviceOps.assetMenuItems). "Wi-Fi ▸" 2026-12-10'da buraya gelmişti,
+      // 2026-12-11'de bütün sağ menülerden kalktı, yalnız araç çubuğunda (kullanıcı isteği — Extensions barOnly).
       const managed = this._can("devices") ? this.__managedOf(devices) : [];
       if (managed.length) {
         const items = ankamon.ui.DeviceOps.assetMenuItems(this.__managedFor(device) || managed[0], managed, this._user,

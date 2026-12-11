@@ -1259,9 +1259,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
     },
 
     /**
-     * Varlıklar'ın kendi satır sağ menüsüne eklentilerin açtığı maddeler (Extensions.addDeviceMenu assetMenu — ör. Wi-Fi; kullanıcı
-     * isteği 2026-12-10: Wi-Fi sağ menüde de, araç çubuğundaki yerinde de dursun). Cihaz sağ menüsündeki gibi parent adlı tek alt
-     * menüde toplanır ("Wi-Fi ▸"); yönetilemeyen açık cihaz kapalı sayılır (sshView). İşletim sistemine göre devre dışı bırakma
+     * Varlıklar'ın kendi satır sağ menüsüne eklentilerin açtığı maddeler (Extensions.addDeviceMenu assetMenu; Wi-Fi 2026-12-10'dan
+     * 2026-12-11'e dek buradaydı, artık barOnly — yalnız araç çubuğunda). Cihaz sağ menüsündeki gibi parent adlı tek alt menüde
+     * toplanır (ör. "Wi-Fi ▸"); yönetilemeyen açık cihaz kapalı sayılır (sshView). İşletim sistemine göre devre dışı bırakma
      * (ui.devices.Platforms.decorate) çağıranda.
      * @param device {Map} sağ tıklanan varlığın cihaz kaydı (yoksa seçimin ilk yönetilebilir cihazı)
      * @param devices {Array} seçimin cihaz kayıtları (yalnız yönetilebilir varlıklar)

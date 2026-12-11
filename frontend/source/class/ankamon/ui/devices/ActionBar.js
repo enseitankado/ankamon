@@ -77,7 +77,8 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       { id: "users", label: "Kullanıcı/oturum", icon: "users" },
       { id: "files", label: "Dosyalar", icon: "folders", primary: "Dosya yöneticisi", menuOnly: true },
       // "Web sitesi" düğmesi kalktı (kullanıcı isteği 2026-12-04): "Web sitesi aç…" Ekran ve Yönet menülerinde (aynalar).
-      // "Wi-Fi" düğmesi ankamon-wifi eklentisinden gelir (yüklü ve etkinse — Extensions.addDeviceMenu bar).
+      // "Wi-Fi" düğmesi ankamon-wifi eklentisinden gelir (yüklü ve etkinse — Extensions.addDeviceMenu bar). Maddeleri 2026-12-11'den
+      // beri yalnız burada (barOnly — kullanıcı isteği: sağ menülerden kalktı; sağ menü = çubuk kuralının bilinçli istisnası).
       { id: "power", label: "Güç", icon: "power", sep: true },
       // Görevler ve Sohbet düğmeleri Yönet'e, Bilgi düğmesi "Varlık"a (eski "Kayıt") taşındı (kullanıcı isteği 2026-11-26):
       // Varlık ▸ Bilgi kartı, Logları göster, Gruptan çıkar (grup görünümünde), Düzenle, Sil, İstemciyi kaldır…, Cihaz ekle…
@@ -430,12 +431,21 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       return buttons;
     },
 
+    /**
+     * Sağ menü bu çubuk için: eklentilerin yalnız araç çubuğunda duran maddeleri de girer (Extensions.addDeviceMenu barOnly —
+     * kullanıcı isteği 2026-12-11: Wi-Fi sağ menüden kalktı, çubuktaki Wi-Fi düğmesinde duruyor). Çubuğun her menü kuruluşu
+     * buradan geçer.
+     */
+    __menuFor(device, devices) {
+      return ankamon.ext.Extensions.forBar(() => this.__getMenu(device, devices));
+    },
+
     /** Yetkiye göre var olan düğmeler: sentetik çevrimiçi ve çevrimdışı cihazın menülerinden. */
     __build() {
       const present = new Set();
       [true, false].forEach(online => {
         const probe = { id: 0, online, facts: {}, label: "" };
-        const menu = this.__getMenu(probe, [probe, Object.assign({}, probe, { id: -1 })]);
+        const menu = this.__menuFor(probe, [probe, Object.assign({}, probe, { id: -1 })]);
         if (menu) {
           const groups = this.__collect(menu);
           groups.forEach((leaves, id) => leaves.length && present.add(id));
@@ -523,7 +533,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
     __current() {
       const devices = this.__getSelected();
       const anchor = devices.find(b => b.online) || devices[0] || { id: 0, online: false, facts: {}, label: "" };
-      return { devices, none: !devices.length, menu: this.__getMenu(anchor, devices.length ? devices : [anchor]) };
+      return { devices, none: !devices.length, menu: this.__menuFor(anchor, devices.length ? devices : [anchor]) };
     },
 
     /** Seçim ya da seçili cihazların durumu değiştiyse düğmelerin etkinliğini ve sayıyı tazeler. */
@@ -674,7 +684,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
         return;
       }
       devices.forEach(device => {
-        const menu = this.__getMenu(device, [device]);
+        const menu = this.__menuFor(device, [device]);
         if (!menu) {
           return;
         }

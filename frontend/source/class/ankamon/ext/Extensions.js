@@ -79,6 +79,7 @@ qx.Class.define("ankamon.ext.Extensions", {
     __deviceSections: [],   // eklentilerin Cihaz ayrıntıları ▸ Cihaz bilgileri bölümleri (bkz. addDeviceDetailsSection)
     __factsRows: [],        // eklentilerin Bilgi kartı satırları (bkz. addFactsRows)
     __deviceMenus: [],       // eklentilerin Cihazlar sağ menüsü maddeleri (bkz. addDeviceMenu)
+    __barMenuDepth: 0,       // > 0: menü araç çubuğu için kuruluyor — barOnly maddeler de girer (bkz. forBar)
     __diskUsageTabs: [],    // eklentilerin Disk kullanımı sekme tanımı üreticileri (bkz. addDiskUsageTab)
     __settingsTabs: {},     // {eklenti-adı: [{key, label, create}]} Sistem ▸ Eklentiler ek sekmeleri (bkz. addSettingsTab)
     __readyCommandSources: [], // eklentilerin hazır komut kaynakları ({name, list}) (bkz. addReadyCommandSource)
@@ -182,10 +183,29 @@ qx.Class.define("ankamon.ext.Extensions", {
      *     ui.DeviceOps.assetMenuItems, page.Network __rowMenu).
      *   platformsNote: isteğe bağlı — seçimde platforms'a uyan cihaz yokken kapalı maddenin ipucunda genel metin yerine
      *     nedeni anlatan cümle (ör. aracın hangi sistem için yazıldığı).
+     *   barOnly: isteğe bağlı true → madde sağ menülerde (grid satırı, ekran kutucuğu, Varlıklar satırı) görünmez, yalnız araç
+     *     çubuğunda (bar düğmesinde ya da parent grubunun düğmesinde) durur; çubuk menüyü forBar içinde kurar. Kullanıcı isteği
+     *     2026-12-11: «varlık grid'lerinin sağ menüsünden Wi-Fi'ı kaldır, araç çubuğunda durmaya devam etsin» — sağ menü =
+     *     araç çubuğu kuralının (bkz. ui.devices.ActionBar) bilinçli istisnası.
      * }
      */
     addDeviceMenu(spec) {
       this.__deviceMenus.push(spec);
+    },
+
+    /**
+     * Araç çubuğu (ui.devices.ActionBar) sağ menüyü bunun içinde kurar: bu sürede deviceMenuItems barOnly kayıtları da kurar.
+     * Menü eşzamanlı kurulur; iç içe çağrı güvenlidir.
+     * @param build {Function} () → menü
+     * @return {var} build'in döndürdüğü
+     */
+    forBar(build) {
+      this.__barMenuDepth++;
+      try {
+        return build();
+      } finally {
+        this.__barMenuDepth--;
+      }
     },
 
     /** UYUMLULUK (terim geçişi 2026-11-12): eski adı — addDeviceMenu ile aynı. */
@@ -201,6 +221,9 @@ qx.Class.define("ankamon.ext.Extensions", {
       return this.__deviceMenus.map(spec => {
         if (opts && opts.assetMenu && !spec.assetMenu) {
           return null;
+        }
+        if (spec.barOnly && !this.__barMenuDepth) {
+          return null;   // yalnız araç çubuğunda (bkz. addDeviceMenu barOnly, forBar)
         }
         try {
           const item = spec.build(device, devices, user, scope) || null;
