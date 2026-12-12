@@ -142,11 +142,24 @@ SPDX-License-Identifier: AGPL-3.0-or-later
      (Cihazlar sayfasının Ekranlar sekmesi). Seçim: mavi çerçeve. Sürüklenen: soluk; bırakılacak
      kutucuk: kesik çizgili çerçeve. Seçili kutucuk koyu görüntüler arasında seçilebilsin diye (kullanıcı isteği):
      dışa taşan düz mavi halka (ışıma yok), mavi başlık, başta ✓. */
-  html.embed .tile.selected { outline: 3px solid #0096ff; outline-offset: -3px; z-index: 1;
-    box-shadow: 0 0 0 2px #0096ff; }
-  html.embed .tile.selected .title { background: #0078d4; }
-  html.embed .tile.selected .title .name { color: #fff; }
-  html.embed .tile.selected .title::before { content: "✓"; color: #fff; font-weight: 700; flex: 0 0 auto; }
+  html.embed .tile.selected { outline: 3px solid #2b9bff; outline-offset: -3px; z-index: 1;
+    box-shadow: 0 0 0 2px #2b9bff, 0 4px 14px rgba(0, 120, 212, .45); }
+  html.embed .tile.selected .title { background: #0b5cad; }
+  html.embed .tile.selected .title .name { color: #fff; font-weight: 600; }
+  /* Onay rozeti (kurumsal "seçili öğe" kalıbı): başlıkta dolu beyaz daire içinde mavi onay işareti. */
+  html.embed .tile.selected .title::before { content: "✓"; flex: 0 0 auto; width: 16px; height: 16px; border-radius: 50%;
+    background: #fff; color: #0b5cad; font-size: 11px; font-weight: 800; line-height: 16px; text-align: center; }
+  /* Seçim varken seçili olmayanlar bir kademe geri çekilir (koyu örtü), seçililer hafif mavi örtüyle ayrışır; örtü tıklamayı
+     geçirir ve imleç üzerine gelince kalkar — görüntü okunur kalır. Müdahale/tam ekranda örtü yok. */
+  html.embed .tile .view::after { content: ""; position: absolute; inset: 0; z-index: 4; pointer-events: none;
+    transition: background-color .15s; }
+  html.embed #grid.has-sel .tile:not(.selected):not(.control) .view::after { background: rgba(8, 16, 28, .5); }
+  html.embed #grid.has-sel .tile:not(.selected):not(.control):hover .view::after { background: rgba(8, 16, 28, .22); }
+  html.embed .tile.selected:not(.control) .view::after { background: rgba(43, 155, 255, .12); }
+  html.embed .tile:fullscreen .view::after { display: none; }
+  html.embed #grid.has-sel .tile:not(.selected) .title { opacity: .75; }
+  /* Uzak masaüstü yokken (kurulu değil/desteklenmiyor/hata/çevrimdışı) Müdahale ve tam ekran düğmeleri pasif. */
+  .tile .title button.remote-off, .tile .title button.remote-off:hover { opacity: .35; cursor: not-allowed; color: #ccc; background: transparent; }
   /* Sürüklenen kutucuk sürükleme boyunca bırakılacağı yerde durur (canlı yerleşim — bkz. dragOver):
      soluk + kesik çizgili çerçeveyle "buraya yerleşecek" yer tutucusu olarak görünür. */
   html.embed .tile.dragging { opacity: .4; outline: 3px dashed #0096ff; outline-offset: -3px; }
@@ -416,6 +429,7 @@ class Tile {
       <button class="fs" title="Tam ekran">⛶</button>${spec.win && single ? `<button class="cls" title="Kapat (Esc)">${CLOSE_ICON}</button>` : ""}</div><div class="view"><div class="perf" hidden><div class="in"></div></div><div class="msg">Bağlanıyor…</div><div class="sleep"><div>Ekran güç tasarrufu kipinde<div class="sd"></div>${embed ? '<div class="wk">Uyandırmak için tıklayın</div>' : ""}</div></div>
       <div class="whoami" hidden></div></div><div class="stats"></div>`;
     this.showName();
+    this.syncRemoteButtons();
     this.view = this.el.querySelector(".view");
     this.msg = this.el.querySelector(".msg");
     this.watchSize();
@@ -486,7 +500,7 @@ class Tile {
     // yakalama aşamasındaki pointerdown'dan (400 ms içinde iki basış) algılanır.
     const viewDouble = e => embed && !document.fullscreenElement && e.target.closest(".view");
     this.el.addEventListener("dblclick", e => {
-      if (this.control || viewDouble(e)) return;
+      if (this.control || viewDouble(e) || this.remoteOff) return;
       toggleFullscreen(single ? document.documentElement : this.el);
     });
     this.el.addEventListener("pointerdown", e => {
@@ -1097,6 +1111,24 @@ class Tile {
     this.el.classList.toggle("live", state === "live");
     this.el.classList.toggle("error", state === "error");
     if (text !== undefined) this.msg.innerHTML = text;
+    this.syncRemoteButtons();
+  }
+
+  /**
+   * Uzak masaüstü yoksa (ekran programı kurulu değil, işletim sisteminde desteklenmiyor, hata, çevrimdışı, kapanıyor)
+   * Müdahale ve tam ekran (boyutlandırma) düğmeleri pasif olur (kullanıcı isteği 2026-12-12). Açık müdahaleyi kapatmak
+   * her zaman mümkündür: müdahale sürerken Müdahale düğmesi pasifleşmez.
+   */
+  syncRemoteButtons() {
+    const off = ["error", "offline", "unsupported", "closing"].includes(this.state);
+    this.remoteOff = off;
+    this.el.querySelectorAll("button.ctl, button.fs").forEach(btn => {
+      const lock = off && !(btn.classList.contains("ctl") && this.control);
+      if (btn.dataset.tip === undefined) btn.dataset.tip = btn.title;
+      btn.disabled = lock;
+      btn.classList.toggle("remote-off", lock);
+      btn.title = lock ? "Bu cihazda uzak masaüstü kullanılamıyor (ekran paylaşımı yok ya da bağlantı kurulamadı)" : btn.dataset.tip;
+    });
   }
 
   /**
@@ -1417,6 +1449,7 @@ class Tile {
     const ctl = this.el.querySelector("button.ctl");
     if (ctl) ctl.classList.toggle("on", on);
     this.el.classList.toggle("control", on); // görünüm değişmez; yalnız imleç kuralı (bkz. CSS)
+    this.syncRemoteButtons();
     // Kırmızı bilgi bandı (kullanıcı isteği 2026-12-10): müdahale sürerken cihazın fare ve dokunmatiği kilitlidir, klavyesi
     // açıktır; müdahale bitince (kapatılınca, pencere kapanınca, bağlantı kopunca) kilit kendiliğinden kalkar. Kilit yalnız
     // Linux cihazlarda kurulur (Windows müdahalesinde yerel girdi açık kalır) — bant da yalnız onlarda.
@@ -1618,6 +1651,7 @@ function setSelected(ids, fromParent = false) {
   const changed = next.size !== selected.size || [...next].some(id => !selected.has(id));
   selected = next;
   tiles.forEach((t, id) => t.el.classList.toggle("selected", selected.has(id)));
+  grid.classList.toggle("has-sel", selected.size > 0);
   if (embed && changed && !fromParent) {
     window.parent.postMessage({ type: "tm-select", ids: [...selected] }, location.origin);
   }
