@@ -45,6 +45,20 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
   statics: {
     DAYS: ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"],
 
+    /**
+     * «Yeni görev» penceresindeki Tür → Görev ağacı (kullanıcı isteği 2026-12-12): Tür seçilince o türe bağlı görevler listelenir.
+     * Listede olmayan görev türleri: eklentilerinki «Eklenti görevleri», bilinmeyenler «Diğer» altına düşer. «Ankamon (varsayılan)»
+     * ayrıca Ankamon'un sistem görevlerini (veritabanı bakımı, rutin yedekler) içerir; bunlar zaten tanımlı olduğundan seçilince
+     * yeni görev açılmaz, var olan görevin zamanlaması düzenlenir.
+     */
+    GROUPS: [
+      { id: "commands", label: "Cihaz komutları", types: ["action", "command"] },
+      { id: "checks", label: "Denetim ve tarama", types: ["diagnose", "anomaly_scan"] },
+      { id: "power", label: "Ekran ve güç", types: ["wol", "wake", "sleep", "screen_lock", "screen_unlock", "logout"] },
+      { id: "ankamon", label: "Ankamon (varsayılan)",
+        types: ["linux_pkg_cache_update", "screen_client_cache_update", "device_tools_update"] }
+    ],
+
     /** Türlerin pencerede gösterilen açıklaması (ayar istemeyen türler için). */
     HINTS: {
       diagnose: "Haftalık otomatik uzak bağlantı denetiminin aynısı: sonuç Sağlık ▸ Denetle (denetim raporları) ve Sağlık ▸ Durum'a yansır. Kapalı cihazlar denetlenemez.",
@@ -89,8 +103,10 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
      *   schedule.matches({type})). Eklentinin arayüz tarafı yoksa/pasifse seçenek açıklamayla durur, kaydedilemez.
      * @param readOnly {Boolean?} yalnız göster (kullanıcı isteği 2026-12-10: Zamanlanmış görevler'de yalnız Görür yetkisi ya da
      *   görevin işini yapma yetkisi yok — SchedulesApi editable); Kaydet yok.
+     * @param extra {Map?} {systemTasks: sistem görevi satırları (SchedulesApi system_tasks) — «Ankamon (varsayılan)» türünün
+     *   görev listesine girer; onEditSystem(task): birini seçip «Zamanlamasını düzenle» denince çağrılır}
      */
-    async open(schedule, types, onSaved, serverTypes, extTypes = {}, extHints = {}, readOnly = false) {
+    async open(schedule, types, onSaved, serverTypes, extTypes = {}, extHints = {}, readOnly = false, extra = {}) {
       let loaded;
       try {
         // Cihaz listesi ve anomali türleri kullanıcının o ekranlardaki yetkisine bağlı (yalnız Zamanlanmış görevler yetkisi
@@ -134,19 +150,65 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
 
       // --- Ad ve görev --------------------------------------------------------------------------------------------
       const name = new qx.ui.form.TextField(s.name || "").set({ placeholder: "ör. Her akşam cihazları kapat", maxLength: 120 });
-      row("Görev adı", name);
+      if (s.builtin) {
+        // Ankamon'un varsayılan görevinin adı değişmez (kullanıcı isteği 2026-12-12; sunucu da yok sayar).
+        name.set({ readOnly: true, toolTipText: "Ankamon'un varsayılan görevlerinin adı değiştirilemez." });
+      }
+      const nameRow = row("Görev adı", name);
       const typeBox = new qx.ui.form.SelectBox();
       // Eklenti türünün formunu veren hazır komut (schedule.matches({type})); yoksa null.
       const extEntryOf = type => extEntries.find(e => e.schedule && e.schedule.matches({ type })) || null;
       const initialType = s.job_type && (types[s.job_type] || extTypes[s.job_type]) ? s.job_type : "action";
-      Object.entries(types).concat(Object.entries(extTypes).filter(([key]) => !types[key])).forEach(([key, label]) => {
-        const item = new qx.ui.form.ListItem(label, null, key);
-        typeBox.add(item);
-        if (key === initialType) {
-          typeBox.setSelection([item]);
+      // Tür → Görev (GROUPS): önce türün, sonra o türe bağlı görevin seçimi.
+      const systemTasks = extra.systemTasks || [];
+      const entries = Object.entries(types).concat(Object.entries(extTypes).filter(([key]) => !types[key]));
+      const groups = [];
+      const placed = new Set();
+      this.GROUPS.forEach(g => {
+        const items = entries.filter(([key]) => g.types.includes(key));
+        if (g.id === "ankamon") {
+          systemTasks.forEach(t => items.push(["sys:" + t.key, t.name]));
+        }
+        items.forEach(([key]) => placed.add(key));
+        if (items.length) {
+          groups.push({ id: g.id, label: g.label, items });
         }
       });
-      row("Görev türü", typeBox);
+      const leftover = entries.filter(([key]) => !placed.has(key));
+      [["ext", "Eklenti görevleri", leftover.filter(([key]) => extTypes[key] && !types[key])],
+        ["other", "Diğer", leftover.filter(([key]) => !extTypes[key] || types[key])]].forEach(([id, label, items]) => {
+        if (items.length) {
+          groups.push({ id, label, items });
+        }
+      });
+      const groupOf = key => (groups.find(g => g.items.some(([k]) => k === key)) || groups[0]).id;
+      const groupBox = new qx.ui.form.SelectBox();
+      groups.forEach(g => {
+        const item = new qx.ui.form.ListItem(g.label, null, g.id);
+        groupBox.add(item);
+        if (g.id === groupOf(initialType)) {
+          groupBox.setSelection([item]);
+        }
+      });
+      row("Tür", groupBox);
+      let filling = false; // görev listesi yeniden dolarken seçim olayları işlenmez
+      const fillTasks = (groupId, selectKey) => {
+        filling = true;
+        typeBox.removeAll().forEach(w => w.dispose());
+        const group = groups.find(g => g.id === groupId) || groups[0];
+        let pick = null;
+        group.items.forEach(([key, label]) => {
+          const item = new qx.ui.form.ListItem(label, null, key);
+          typeBox.add(item);
+          if (!pick || key === selectKey) {
+            pick = item;
+          }
+        });
+        typeBox.setSelection([pick]);
+        filling = false;
+      };
+      fillTasks(groupOf(initialType), initialType);
+      row("Görev", typeBox);
       const typeBody = new qx.ui.container.Composite(new qx.ui.layout.VBox(4)).set({ marginLeft: 118 });
       body.add(typeBody);
 
@@ -156,7 +218,19 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
         const type = typeBox.getSelection()[0].getModel();
         // Eklenti türü (ör. bir eklentinin kendi görevi): "Hazır işlem" altındaki eklenti komutu tanır (schedule.matches).
         const same = type === req.type || (type === "action" && !!req.type && !types[req.type]);
-        if (type === "action") {
+        const sysTask = systemTasks.find(t => "sys:" + t.key === type);
+        if (sysTask) {
+          // Sistem görevi zaten tanımlıdır: yenisi eklenmez, zamanlaması düzenlenir.
+          typeBody.add(new qx.ui.basic.Label(esc((sysTask.detail ? sysTask.detail + ". " : "") + "Bu Ankamon'un varsayılan görevi zaten tanımlı; " +
+            "yeniden eklenemez, silinemez. Zamanlamasını değiştirebilir ya da durdurabilirsiniz.")).set({ rich: true, wrap: true, textColor: "app-muted" }));
+          const edit = new qx.ui.form.Button("Zamanlamasını düzenle…").set({ allowGrowX: false, padding: [3, 10] });
+          edit.addListener("execute", () => {
+            win.close();
+            extra.onEditSystem && extra.onEditSystem(sysTask);
+          });
+          typeBody.add(edit);
+          current = { values: () => null };
+        } else if (type === "action") {
           current = this.__actionBody(typeBody, actions, same ? req : null, extEntries);
         } else if (type === "command") {
           current = this.__commandBody(typeBody, same ? req : null);
@@ -187,11 +261,18 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
           current = { values: () => ({ type }) };
         }
       };
-      typeBox.addListener("changeSelection", drawType);
+      typeBox.addListener("changeSelection", () => {
+        if (!filling) {
+          drawType();
+        }
+      });
       drawType();
 
       // --- Hedef --------------------------------------------------------------------------------------------------
+      const restFrom = body.getChildren().length; // buradan sonrası (hedef, zaman, etkin) sistem görevi seçilince gizlenir
+      let saveButton = null;
       section("Hedef");
+      const isSystem = () => typeBox.getSelection()[0].getModel().startsWith("sys:");
       const isServer = () => (serverTypes || []).includes(typeBox.getSelection()[0].getModel());
       const serverNote = new qx.ui.basic.Label("Ankamon sunucusu — bu görev cihazlarda değil Ankamon'un kendisinde çalışır.")
         .set({ textColor: "app-muted" });
@@ -304,6 +385,12 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
 
       // Sunucuda çalışan tür: hedef yok, "Cihaz çevrimiçi olunca" yinelemesi anlamsız (SchedulesApi de reddeder).
       const syncServer = () => {
+        const sys = isSystem();
+        nameRow.setVisibility(sys ? "excluded" : "visible");
+        body.getChildren().slice(restFrom).forEach(w => w.setVisibility(sys ? "excluded" : "visible"));
+        if (saveButton) {
+          saveButton.setEnabled(!sys);
+        }
         const server = isServer();
         serverNote.setVisibility(server ? "visible" : "excluded");
         targetBox.setVisibility(server ? "excluded" : "visible");
@@ -312,13 +399,24 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
           repeatBox.setModelSelection(["interval"]);
         }
       };
-      typeBox.addListener("changeSelection", syncServer);
+      typeBox.addListener("changeSelection", () => {
+        if (!filling) {
+          syncServer();
+        }
+      });
+      groupBox.addListener("changeSelection", () => {
+        fillTasks(groupBox.getSelection()[0].getModel(), null);
+        drawType();
+        syncServer();
+      });
       syncServer();
 
       const enabled = new qx.ui.form.CheckBox("Etkin (zamanı gelince çalışır)").set({ value: s.enabled !== false, marginTop: 6 });
       body.add(enabled);
 
       const save = new qx.ui.form.Button("Kaydet");
+      saveButton = save;
+      syncServer();
       save.getChildControl("label").setFont("bold");
       save.addListener("execute", async () => {
         const job = current && current.values();

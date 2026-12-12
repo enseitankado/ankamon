@@ -294,11 +294,15 @@ final class SchedulesApi
     public function save(Request $request, array $user): array
     {
         $id = (int) $request->input('id', 0);
+        $existing = null;
         if ($id) {
             // Düzenlenen satırın ESKİ tanımı da kullanıcının değiştirebileceği bir görev olmalı (yeni tanım aşağıda spec'ten geçer).
-            self::requireEditable($id, $user);
+            $existing = self::requireEditable($id, $user);
         }
         $name = trim((string) $request->input('name', ''));
+        if ($existing !== null && !empty($existing['builtin'])) {
+            $name = (string) $existing['name'];   // Ankamon'un varsayılan görevinin adı değişmez (kullanıcı isteği 2026-12-12)
+        }
         if ($name === '' || mb_strlen($name) > 120) {
             throw ApiError::badRequest('Görev adı boş olamaz (en çok 120 karakter).');
         }
@@ -504,10 +508,13 @@ final class SchedulesApi
         return ['ok' => true];
     }
 
-    /** DELETE /api/schedules/{id} — geçmiş çalıştırmalar (Sonuçlar) korunur. */
+    /** DELETE /api/schedules/{id} — geçmiş çalıştırmalar (Sonuçlar) korunur; varsayılan (builtin) görev silinemez, durdurulur. */
     public function delete(Request $request, array $user): array
     {
-        self::requireEditable((int) $request->arg('id'), $user);
+        $row = self::requireEditable((int) $request->arg('id'), $user);
+        if (!empty($row['builtin'])) {
+            throw ApiError::forbidden('Ankamon\'un varsayılan görevleri silinemez; durdurabilirsiniz.');
+        }
         $name = Db::value('DELETE FROM user_schedules WHERE id = ? RETURNING name', [$request->arg('id')])
             ?? throw ApiError::notFound();
         Audit::log($user, $request, 'schedule.delete', (string) $name);

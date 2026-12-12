@@ -46,7 +46,7 @@ rm -f /run/ankamon/db-ready
 # Kontrollü kapatmanın (Sistem ▸ Kapat) önceki açılıştan kalan durumu: kalırsa giriş «Ankamon kapatılıyor» diye engellenirdi.
 # Host'a yazılmış ama alınmamış güç isteği de silinir (yardımcı zaten yalnız kendi açılışının isteğini uygular).
 rm -rf /run/ankamon/shutdown /run/ankamon/shutdown-req
-rm -f /data/hostctl/power /data/hostctl/power.tmp
+rm -f /data/hostctl/power /data/hostctl/power.tmp /data/hostctl/restart-notice
 
 # PGDATA yalnız postgres kullanıcısına açık olmalı (initdb aksi halde reddeder).
 chown postgres:postgres /data/postgres

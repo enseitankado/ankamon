@@ -2,159 +2,373 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * Ankamon — Ağ Varlıkları İzleme ve Yönetim Merkezi
- * Copyright (C) 2026 Özgür Koca <ozgurkoca@gmail.com>
- * https://github.com/enseitankado/ankamon
- *
- * Bu program özgür yazılımdır: Free Software Foundation tarafından yayımlanan
- * GNU Affero Genel Kamu Lisansı'nın 3. sürümü ya da (tercihinize bağlı olarak)
- * daha sonraki herhangi bir sürümü koşulları altında yeniden dağıtabilir ve/veya
- * değiştirebilirsiniz.
- *
- * Bu program yararlı olması umuduyla dağıtılmaktadır, ancak HİÇBİR GARANTİSİ
- * YOKTUR; satılabilirlik veya belirli bir amaca uygunluk garantisi dahi
- * verilmez. Ayrıntılar için GNU Affero Genel Kamu Lisansı'na bakınız.
- *
- * Bu programla birlikte GNU Affero Genel Kamu Lisansı'nın bir kopyasını (LICENSE
- * dosyası) almış olmalısınız. Almadıysanız <https://www.gnu.org/licenses/>
- * adresine bakınız.
- *
- * Bu dosyadan (sınıf, işlev ya da işlev içi kod bloğu dahil) alınan her türlü
- * parça da AGPL-3.0-or-later ile lisanslıdır: parçayı kullanan türev eser aynı
- * lisansla yayımlanmalı, bu telif/atıf bildirimi ve değişiklik notu
- * korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
- * kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
+ * Telif: 2026 Özgür Koca — https://github.com/enseitankado/ankamon
+ * Bu dosya AGPL-3.0-or-later ile lisanslıdır (bkz. LICENSE).
  */
 
 /**
- * Sistem ▸ Eklentiler sekmesinin gövdesi: yüklü eklentileri (GET /extensions) KATLANIR bölümler olarak listeler
- * (kullanıcı isteği 2026-11-12: bölümler alt alta uzayıp sayfayı dikeyde kaplıyordu). Bölüm başlığına tıklayınca açılır/
- * kapanır; açık bölümler kullanıcı başına hatırlanır (ui_prefs "settings.extOpen"). Ayar şeması bildiren her eklenti
- * için şema-güdümlü bir form (ankamon.ui.Form) ve kendi "Kaydet" düğmesi üretir (PUT /extensions/settings {name,
- * values}). Şema action.json "params" biçimindedir (type: text | number | select | password | checkbox). Eklenti
- * ankamon.ext.Extensions.addSettingsTab ile bölümüne ek sekme koyabilir (ör. veri yönetimi): o zaman bölüm sekmelidir,
- * ilk sekme "Ayarlar" (form). Çekirdek hiçbir eklentiyi adıyla bilmez; her şey sunucudan ve kancalardan gelir.
- * Yetki (kullanıcı isteği 2026-12-10): "system.extensions" görür, "system.extensions.manage" kaydeder; yalnız Görür'de form
- * salt okunur, Kaydet yok (sunucu da 403 döner).
+ * Sistem ▸ Eklentiler sekmesinin gövdesi (kullanıcı isteği 2026-12-12: «profesyonel, grid yapısında sunum»): yüklü eklentiler
+ * (GET /extensions) eşit boyutlu kartlardan oluşan bir ızgarada listelenir; her kartta ad, sürüm, etkinlik durumu, lisans (tür +
+ * kimlik), yüklenme tarihi, boyut ve parçalar bulunur. Kart düğmeleri: «Ayarlar» (ayar şeması ya da eklentinin ek sekmeleri varsa
+ * ayrı pencerede şema-güdümlü form — ankamon.ui.Form — ve ankamon.ext.Extensions.addSettingsTab sekmeleri) ve «Kaldır».
+ * Üst çubuktaki «Eklenti yükle…» .zip seçtirir, sunucuda doğrulatır (POST /extensions/stage), özetini onaylatır ve kurar.
+ * Kaldırma/kurma imajı yeniden derletip konteyneri yeniden başlatır: kapatılamaz ilerleme penceresi adımları gösterir
+ * (ui.system.ExtensionOperation); öteki bağlı kullanıcılar yeniden başlamadan hemen önce uyarılır (ui.system.RestartNotice).
+ * Çekirdek hiçbir eklentiyi adıyla bilmez; her şey sunucudan ve kancalardan gelir.
+ * Yetki: "system.extensions" görür, "system.extensions.manage" kaydeder/kurar/siler (sunucu da 403 döner).
  */
 qx.Class.define("ankamon.ui.ExtensionsSettings", {
   extend: qx.ui.container.Composite,
 
-  /** @param user {Map?} oturumdaki kullanıcı (açık bölümleri hatırlamak için; yoksa hatırlanmaz) */
+  /** @param user {Map?} oturumdaki kullanıcı (yetki denetimi için) */
   construct(user) {
-    super(new qx.ui.layout.Grow());
+    super(new qx.ui.layout.VBox(10));
     this.__user = user || null;
-    this.__list = new qx.ui.container.Composite(new qx.ui.layout.VBox(8)).set({ paddingRight: 8 });
-    this.add(new qx.ui.container.Scroll(this.__list));
-    // Her görünüşte yeniden yüklenir: değerler ve "settings.extensionHidden" kancasının kararı (eklentinin
-    // kendi durumuna bağlı olabilir) güncel olsun.
+
+    // Üst çubuk: başlık + özet, sağda Yenile / Eklenti yükle.
+    const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" })).set({ paddingRight: 8 });
+    this.__summary = new qx.ui.basic.Label("").set({ rich: true, textColor: "app-muted", allowGrowX: true });
+    const refresh = new qx.ui.form.Button("Yenile").set({ toolTipText: "Listeyi yeniden oku" });
+    refresh.addListener("execute", () => this._load());
+    this.__upload = new qx.ui.form.Button("Eklenti yükle…").set({ toolTipText: "Bir eklenti .zip dosyası seçip kurar" });
+    this.__upload.addListener("execute", () => this.__pickAndInstall());
+    bar.add(this.__summary, { flex: 1 });
+    bar.add(refresh);
+    bar.add(this.__upload);
+    this.add(bar);
+
+    this.__notice = new qx.ui.basic.Label("").set({ rich: true, wrap: true, visibility: "excluded", allowGrowX: true, padding: [6, 10],
+      backgroundColor: "#fff4e5", textColor: "#7a4100",
+      decorator: new qx.ui.decoration.Decorator().set({ radius: 6, width: 1, color: "#f0b35b" }) });
+    this.add(this.__notice);
+
+    this.__grid = new qx.ui.container.Composite(new qx.ui.layout.Flow(12, 12)).set({ paddingRight: 8, paddingBottom: 8 });
+    this.add(new qx.ui.container.Scroll(this.__grid), { flex: 1 });
+    // Her görünüşte yeniden yüklenir: değerler, etkinlik durumu ve "settings.extensionHidden" kancasının kararı güncel olsun.
     this.addListener("appear", this._load, this);
   },
 
   statics: {
-    /** Açık bölümlerin tercih anahtarı (eklenti adları dizisi). */
-    PREF_OPEN: "settings.extOpen"
+    CARD_WIDTH: 330,
+    CARD_HEIGHT: 252,
+    MAX_ZIP_BYTES: 16 * 1024 * 1024
   },
 
   members: {
     __user: null,
-    __list: null,
+    __grid: null,
+    __summary: null,
+    __notice: null,
+    __upload: null,
+    __busy: false,
+
+    __canManage() {
+      const u = this.__user;
+      return !u || !!u.is_admin || (u.features || []).includes("system.extensions.manage");
+    },
 
     async _load() {
-      this.__list.removeAll().forEach(widget => widget.dispose());
-      let extensions;
+      this.__grid.removeAll().forEach(widget => widget.dispose());
+      let res;
       try {
-        extensions = (await ankamon.io.Api.get("/extensions")).extensions || [];
+        res = await ankamon.io.Api.get("/extensions");
       } catch (e) {
         ankamon.ui.Dialog.error(e);
         return;
       }
-      if (!extensions.length) {
-        this.__list.add(new qx.ui.basic.Label(
-          "Yüklü eklenti yok. Eklentiler sunucuda <code>ext/&lt;ad&gt;/</code> altına kurulur " +
-          "(bkz. ext/README.md); kurulumdan sonra burada listelenir."
-        ).set({ rich: true, wrap: true, textColor: "app-muted" }));
-        return;
-      }
-      // Bir eklenti kendi bölümünü gizleyebilir (kanca "settings.extensionHidden", bkz. ankamon.ext.Extensions).
+      let extensions = res.extensions || [];
+      // Bir eklenti kendi kartını gizleyebilir (kanca "settings.extensionHidden", bkz. ankamon.ext.Extensions).
       extensions = extensions.filter(ext => !ankamon.ext.Extensions.handle("settings.extensionHidden", ext.name));
+      const manage = this.__canManage();
+      this.__upload.setEnabled(manage && res.helper && !res.operation);
+      this.__upload.setToolTipText(!manage ? "Eklenti yükleme: yalnız Görür yetkiniz var."
+        : (res.helper ? "Bir eklenti .zip dosyası seçip kurar" : "Ana makine yardımcısı kurulu değil"));
+      this.__summary.setValue(`<b>${extensions.length}</b> eklenti yüklü` +
+        (extensions.length ? ` · <b>${extensions.filter(e => e.enabled).length}</b> etkin` : ""));
+      const notes = [];
+      if (!res.helper) {
+        notes.push("Ana makinedeki yardımcı (ankamon-update) kurulu değil: eklenti ekleme/silme için sunucuda <code>sudo /opt/ankamon/install.sh --update</code> çalıştırın (bir kez).");
+      } else if (res.operation) {
+        notes.push("Şu an bir güncelleme ya da eklenti işlemi sürüyor; bitene dek ekleme/silme kapalıdır.");
+      }
+      this.__notice.setValue(notes.join("<br>"));
+      this.__notice.setVisibility(notes.length ? "visible" : "excluded");
       if (!extensions.length) {
-        this.__list.add(new qx.ui.basic.Label("Gösterilecek eklenti ayarı yok.").set({ textColor: "app-muted" }));
+        this.__grid.add(new qx.ui.basic.Label(
+          "Yüklü eklenti yok. Sağ üstteki «Eklenti yükle…» ile bir eklenti .zip dosyası kurabilirsiniz."
+        ).set({ rich: true, wrap: true, textColor: "app-muted", width: 420 }));
         return;
       }
-      this.__list.add(new qx.ui.basic.Label("Ayrıntılarını görmek ya da ayarlamak için eklentinin başlığına tıklayın.")
-        .set({ textColor: "app-muted" }));
-      extensions.forEach(ext => this.__list.add(this.__section(ext)));
+      extensions.forEach(ext => this.__grid.add(this.__card(ext, manage && res.helper && !res.operation)));
     },
 
-    __openSet() {
-      const saved = this.__user && (this.__user.ui_prefs || {})[ankamon.ui.ExtensionsSettings.PREF_OPEN];
-      return new Set(Array.isArray(saved) ? saved : []);
-    },
-
-    __remember(name, open) {
-      if (!this.__user) {
-        return;
+    /** Eklenti adından türeyen kimlik rengi (karttaki baş harf rozeti; qooxdoo hsl() bilmez → "#rrggbb"). */
+    __color(name) {
+      let h = 0;
+      for (let i = 0; i < name.length; i++) {
+        h = (h * 31 + name.charCodeAt(i)) % 360;
       }
-      const set = this.__openSet();
-      if (open) {
-        set.add(name);
-      } else {
-        set.delete(name);
-      }
-      ankamon.page.Base.savePref(this.__user, ankamon.ui.ExtensionsSettings.PREF_OPEN, set.size ? Array.from(set) : null);
+      const s = 0.48;
+      const l = 0.45;
+      const a = s * Math.min(l, 1 - l);
+      const f = n => {
+        const k = (n + h / 30) % 12;
+        const c = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+        return Math.round(255 * c).toString(16).padStart(2, "0");
+      };
+      return "#" + f(0) + f(8) + f(4);
     },
 
-    /** Tek eklenti bölümü: tıklanır başlık (▸/▾ + ad + sürüm + durum) + katlanır gövde (açıklama, form/sekmeler). */
-    __section(ext) {
+    /** Küçük renkli etiket (rich HTML parçası). */
+    __chip(text, kind) {
+      const c = {
+        ok: ["#1e8e3e", "rgba(30,142,62,.14)"], idle: ["#5f6368", "rgba(128,134,139,.18)"], info: ["#1a73e8", "rgba(26,115,232,.14)"],
+        warn: ["#b06000", "rgba(227,116,0,.16)"]
+      }[kind] || ["#5f6368", "rgba(128,134,139,.18)"];
+      return `<span style="font-size:11px;font-weight:bold;padding:2px 8px;border-radius:9px;color:${c[0]};background:${c[1]}">${qx.bom.String.escape(text)}</span>`;
+    },
+
+    /** Tek eklenti kartı: sabit boyutlu, bütün kartlar aynı genişlik ve yükseklikte. */
+    __card(ext, canChange) {
+      const S = ankamon.ui.ExtensionsSettings;
+      const F = ankamon.util.Format;
       const esc = v => qx.bom.String.escape(String(v == null ? "" : v));
-      const tabs = ankamon.ext.Extensions.settingsTabs(ext.name);
-      const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(8)).set({
-        padding: [10, 16], maxWidth: 660, backgroundColor: "surface",
-        decorator: new qx.ui.decoration.Decorator().set({ radius: 8, width: 1, color: "app-border" })
+      const card = new qx.ui.container.Composite(new qx.ui.layout.VBox(8)).set({
+        width: S.CARD_WIDTH, minWidth: S.CARD_WIDTH, maxWidth: S.CARD_WIDTH,
+        height: S.CARD_HEIGHT, minHeight: S.CARD_HEIGHT, maxHeight: S.CARD_HEIGHT,
+        allowGrowX: false, allowGrowY: false, padding: [12, 14], backgroundColor: "surface",
+        decorator: new qx.ui.decoration.Decorator().set({ radius: 10, width: 1, color: "app-border" })
       });
 
-      const hasEnabled = (ext.settings || []).some(p => p.key === "enabled");
-      const on = hasEnabled && ext.values && (ext.values.enabled === true || ext.values.enabled === "1" || ext.values.enabled === "true");
-      const state = hasEnabled
-        ? ` <span style="font-weight:normal;font-size:11px;padding:1px 7px;border-radius:9px;margin-left:6px;` +
-          `background:${on ? "rgba(46,139,46,.18)" : "rgba(128,128,128,.18)"}">${on ? "Etkin" : "Kapalı"}</span>` : "";
-      const version = ext.version ? `  <span style="opacity:.6;font-weight:normal">v${esc(ext.version)}</span>` : "";
-      const arrow = new qx.ui.basic.Label("▸").set({ width: 14, textColor: "app-muted" });
-      const title = new qx.ui.basic.Label(esc(ext.title) + version + state).set({ rich: true, font: "bold" });
-      const head = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" })).set({ cursor: "pointer" });
-      head.add(arrow);
-      head.add(title, { flex: 1 });
-      head.setToolTipText("Aç / kapat");
-      box.add(head);
+      // Başlık satırı: baş harf rozeti + ad/kod + durum.
+      const initial = (ext.title || ext.name).trim().charAt(0).toUpperCase();
+      const badge = new qx.ui.basic.Label(esc(initial)).set({
+        rich: true, width: 38, height: 38, allowGrowX: false, allowGrowY: false, alignY: "middle", textAlign: "center",
+        font: "bold", textColor: "#ffffff", backgroundColor: this.__color(ext.name),
+        decorator: new qx.ui.decoration.Decorator().set({ radius: 9 })
+      });
+      const titleLabel = new qx.ui.basic.Label(esc(ext.title)).set({ rich: true, font: "bold", allowGrowX: true, toolTipText: ext.title });
+      const sub = new qx.ui.basic.Label(`<span style="opacity:.65">${esc(ext.name)}</span>` +
+        (ext.version ? ` <span style="opacity:.65">· v${esc(ext.version)}</span>` : "")).set({ rich: true, allowGrowX: true });
+      const titleBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(1));
+      titleBox.add(titleLabel);
+      titleBox.add(sub);
+      const state = new qx.ui.basic.Label(this.__chip(ext.enabled ? "Etkin" : "Pasif", ext.enabled ? "ok" : "idle")).set({
+        rich: true, alignY: "top", allowGrowX: false
+      });
+      const head = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "middle" }));
+      head.add(badge);
+      head.add(titleBox, { flex: 1 });
+      head.add(state);
+      card.add(head);
 
-      const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(8)).set({ visibility: "excluded" });
-      box.add(body, { flex: 1 });
-      let built = false;
-      const setOpen = (open, remember) => {
-        if (open && !built) {
-          built = true;
-          this.__fillBody(body, ext, tabs);
-        }
-        body.setVisibility(open ? "visible" : "excluded");
-        // Ek sekmeli (geniş içerikli) bölüm yalnız açıkken genişler; kapalı başlıklar aynı hizada durur.
-        box.setMaxWidth(open && tabs.length ? 1100 : 660);
-        arrow.setValue(open ? "▾" : "▸");
-        if (remember) {
-          this.__remember(ext.name, open);
-        }
-      };
-      head.addListener("tap", () => setOpen(body.getVisibility() !== "visible", true));
-      if (this.__openSet().has(ext.name)) {
-        setOpen(true, false);
+      // Açıklama: en çok 3 satıra sığacak kadar (sabit yükseklik, taşma yok).
+      let desc = (ext.description || "Açıklama yok.").replace(/\s+/g, " ").trim();
+      if (desc.length > 150) {
+        desc = desc.slice(0, 147).replace(/\s+\S*$/, "") + "…";
       }
-      return box;
+      card.add(new qx.ui.basic.Label(esc(desc)).set({
+        rich: true, wrap: true, height: 54, allowGrowY: false, textColor: "app-muted", toolTipText: ext.description || null
+      }));
+
+      // Üst bilgiler: iki sütunlu ızgara (etiket / değer).
+      const kindText = { open: ["Açık kaynak", "info"], commercial: ["Ticari", "warn"], unknown: ["Belirtilmemiş", "idle"] }[ext.license_kind]
+        || ["Belirtilmemiş", "idle"];
+      const rows = [
+        ["Yüklenme", ext.installed_at ? F.dateTime(ext.installed_at) : "—"],
+        ["Lisans", (ext.license ? `<span title="${esc(ext.license)}">${esc(ext.license.length > 16 ? ext.license.slice(0, 15) + "…" : ext.license)}</span> ` : "") +
+          this.__chip(kindText[0], kindText[1])],
+        ["Boyut", ext.size ? F.bytes(ext.size) + (ext.files ? ` · ${ext.files} dosya` : "") : "—"],
+        ["Parçalar", (ext.parts || []).map(p => ({ frontend: "arayüz", backend: "sunucu", worker: "worker", actions: "işlemler" }[p] || p)).join(", ") || "—"]
+      ];
+      const grid = new qx.ui.container.Composite(new qx.ui.layout.Grid(10, 4));
+      grid.getLayout().setColumnFlex(1, 1);
+      grid.getLayout().setColumnWidth(0, 64);
+      rows.forEach(([k, v], i) => {
+        grid.add(new qx.ui.basic.Label(k).set({ textColor: "app-muted" }), { row: i, column: 0 });
+        grid.add(new qx.ui.basic.Label(v).set({ rich: true, allowGrowX: true }), { row: i, column: 1 });
+      });
+      card.add(grid);
+      card.add(new qx.ui.core.Spacer(), { flex: 1 });
+
+      // Alt satır: düğmeler.
+      const foot = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
+      const tabs = ankamon.ext.Extensions.settingsTabs(ext.name);
+      const configurable = (ext.settings && ext.settings.length) || tabs.length;
+      if (ext.source || ext.commit) {
+        foot.add(new qx.ui.basic.Label(`<span style="opacity:.55;font-size:11px">${esc(ext.source === "zip" ? "zip ile yüklendi" : ext.source === "git" ? "git" : "elle")}` +
+          `${ext.commit ? " · " + esc(ext.commit) : ""}</span>`).set({ rich: true }));
+      }
+      foot.add(new qx.ui.core.Spacer(), { flex: 1 });
+      if (configurable) {
+        const settings = new qx.ui.form.Button("Ayarlar").set({ toolTipText: "Eklentinin ayarlarını aç" });
+        settings.addListener("execute", () => this.__openSettings(ext, tabs));
+        foot.add(settings);
+      }
+      const remove = new qx.ui.form.Button("Kaldır").set({
+        enabled: canChange,
+        toolTipText: canChange ? "Eklentiyi sunucudan tamamen sil" : "Kaldırma kapalı (yetki yok, yardımcı kurulu değil ya da başka bir işlem sürüyor)"
+      });
+      remove.addListener("execute", () => this.__confirmRemove(ext));
+      foot.add(remove);
+      card.add(foot);
+      return card;
     },
 
-    /** Bölüm gövdesi (ilk açılışta bir kez kurulur): açıklama + form ya da sekmeler. */
+    /** Eklenti ayarları penceresi: açıklama + şema formu (+ eklentinin ek sekmeleri). */
+    __openSettings(ext, tabs) {
+      const D = ankamon.ui.Dialog;
+      const win = D.window(`${ext.title} — Ayarlar`, tabs.length ? 980 : 560, { maximizable: true });
+      if (tabs.length) {
+        win.set({ height: Math.min(700, qx.core.Init.getApplication().getRoot().getBounds().height - 60), resizable: true });
+      }
+      const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(8));
+      this.__fillBody(body, ext, tabs);
+      win.add(body, { flex: 1 });
+      const close = new qx.ui.form.Button("Kapat");
+      close.addListener("execute", () => win.close());
+      D.buttons(win, [close]);
+      win.open();
+    },
+
+    /** Kompakt pencere kabuğu: başlık, gövde widget'ları, düğme etiketleri. @return {Promise<Boolean>} onaylandı mı */
+    __compact(caption, widgets, okLabel, danger) {
+      return new Promise(resolve => {
+        const D = ankamon.ui.Dialog;
+        const win = D.window(caption, 400);
+        win.set({ contentPadding: [12, 14], showMinimize: false, showMaximize: false, allowMaximize: false });
+        win.getLayout().setSpacing(8);
+        let answer = false;
+        widgets.forEach(w => win.add(w));
+        const cancel = new qx.ui.form.Button("Vazgeç");
+        const ok = new qx.ui.form.Button(okLabel);
+        if (danger) {
+          ok.set({ textColor: "#c5221f", font: "bold" });
+        }
+        cancel.addListener("execute", () => win.close());
+        ok.addListener("execute", () => {
+          answer = true;
+          win.close();
+        });
+        win.addListener("close", () => resolve(answer));
+        D.buttons(win, [cancel, ok]);
+        win.open();
+      });
+    },
+
+    __para(html, muted) {
+      return new qx.ui.basic.Label(html).set({ rich: true, wrap: true, allowGrowX: true, textColor: muted ? "app-muted" : null });
+    },
+
+    async __confirmRemove(ext) {
+      const esc = qx.bom.String.escape;
+      const ok = await this.__compact("Eklentiyi kaldır", [
+        this.__para(`<b>${esc(ext.title)}</b> <span style="opacity:.6">(${esc(ext.name)}${ext.version ? " v" + esc(ext.version) : ""})</span> sunucudan silinecek.`),
+        this.__para("Eklentinin dosyaları kalıcı olarak silinir; ayarları ve veritabanı verileri korunur (aynı eklenti yeniden kurulursa geri gelir). " +
+          "İmaj yeniden derlenir ve Ankamon yeniden başlar (birkaç dakika sürer); öteki bağlı kullanıcılar önceden uyarılır. " +
+          "Bir sorun çıkarsa değişiklik otomatik geri alınır.", true)
+      ], "Kaldır", true);
+      if (!ok || this.__busy) {
+        return;
+      }
+      this.__busy = true;
+      try {
+        await ankamon.io.Api.del("/extensions", { name: ext.name });
+      } catch (e) {
+        this.__busy = false;
+        ankamon.ui.Dialog.error(e);
+        this._load();
+        return;
+      }
+      await ankamon.ui.system.ExtensionOperation.run("Eklenti kaldırılıyor", `${ext.title} (${ext.name})`);
+      this.__busy = false;
+      this._load();
+    },
+
+    /** .zip seç → sunucuda doğrula → özeti onaylat → kur. */
+    async __pickAndInstall() {
+      if (this.__busy) {
+        return;
+      }
+      const S = ankamon.ui.ExtensionsSettings;
+      const picked = await ankamon.ui.files.BulkIo.pick(false);
+      if (!picked.length) {
+        return;
+      }
+      const file = picked[0].file;
+      if (!/\.zip$/i.test(file.name)) {
+        ankamon.ui.Dialog.alert("Yalnız .zip dosyası yüklenebilir (eklenti dizinini zip'leyin).", "Eklenti yükle");
+        return;
+      }
+      if (file.size > S.MAX_ZIP_BYTES) {
+        ankamon.ui.Dialog.alert(`Dosya çok büyük (${ankamon.util.Format.bytes(file.size)}); en çok ${ankamon.util.Format.bytes(S.MAX_ZIP_BYTES)}.`, "Eklenti yükle");
+        return;
+      }
+      this.__busy = true;
+      this.__upload.setEnabled(false);
+      this.__upload.setLabel("Denetleniyor…");
+      let info;
+      try {
+        const data = await this.__readBase64(file);
+        info = await ankamon.io.Api.post("/extensions/stage", { filename: file.name, data });
+      } catch (e) {
+        this.__busy = false;
+        this.__upload.setLabel("Eklenti yükle…");
+        this._load();
+        ankamon.ui.Dialog.error(e);
+        return;
+      }
+      this.__upload.setLabel("Eklenti yükle…");
+      const esc = qx.bom.String.escape;
+      const F = ankamon.util.Format;
+      const replace = info.exists;
+      const ok = await this.__compact(replace ? "Eklentiyi güncelle" : "Eklenti yükle", [
+        this.__para(`<div style="font-size:14px"><b>${esc(info.title)}</b></div>` +
+          `<div style="opacity:.65">${esc(info.name)}${info.version ? " · v" + esc(info.version) : ""} · ${info.files} dosya · ${esc(F.bytes(info.size))}</div>`),
+        this.__para(replace
+          ? `Bu eklenti zaten kurulu${info.current_version ? " (v" + esc(info.current_version) + ")" : ""}; yeni dosyalarla <b>değiştirilecek</b>. Ayarları ve verileri korunur.`
+          : "Yeni eklenti olarak kurulacak.", true),
+        this.__para("İmaj yeniden derlenir ve Ankamon yeniden başlar (birkaç dakika sürer); öteki bağlı kullanıcılar önceden uyarılır. " +
+          "Bir sorun çıkarsa değişiklik otomatik geri alınır.", true)
+      ], replace ? "Güncelle ve yeniden başlat" : "Kur ve yeniden başlat", false);
+      if (!ok) {
+        try {
+          await ankamon.io.Api.del("/extensions/stage", { name: info.name });
+        } catch (e) {
+          // hazırlık dizini bir saat sonra zaten temizlenir
+        }
+        this.__busy = false;
+        this._load();
+        return;
+      }
+      try {
+        await ankamon.io.Api.post("/extensions/install", { name: info.name });
+      } catch (e) {
+        this.__busy = false;
+        ankamon.ui.Dialog.error(e);
+        this._load();
+        return;
+      }
+      await ankamon.ui.system.ExtensionOperation.run(replace ? "Eklenti güncelleniyor" : "Eklenti kuruluyor", `${info.title} (${info.name})`);
+      this.__busy = false;
+      this._load();
+    },
+
+    /** Dosyayı base64 metne çevirir (JSON gövdede taşınır). */
+    __readBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ""));
+        reader.onerror = () => reject(new Error("Dosya okunamadı."));
+        reader.readAsDataURL(file);
+      });
+    },
+
+    /** Pencere gövdesi: açıklama + form ya da sekmeler. */
     __fillBody(body, ext, tabs) {
       const esc = v => qx.bom.String.escape(String(v == null ? "" : v));
       if (ext.description) {
-        body.add(new qx.ui.basic.Label(esc(ext.description)).set({ rich: true, wrap: true, textColor: "app-muted", maxWidth: 1060 }));
+        body.add(new qx.ui.basic.Label(esc(ext.description)).set({ rich: true, wrap: true, textColor: "app-muted", maxWidth: 940 }));
       }
       const settingsPane = this.__settingsPane(ext);
       if (!tabs.length) {
@@ -185,7 +399,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
 
     /** Şema formu + Kaydet (şeması yoksa bilgi satırı). */
     __settingsPane(ext) {
-      const pane = new qx.ui.container.Composite(new qx.ui.layout.VBox(8)).set({ maxWidth: 620 });
+      const pane = new qx.ui.container.Composite(new qx.ui.layout.VBox(8)).set({ maxWidth: 520 });
       if (!ext.settings || !ext.settings.length) {
         pane.add(new qx.ui.basic.Label("Bu eklentinin ayarı yok.").set({ textColor: "app-muted" }));
         return pane;

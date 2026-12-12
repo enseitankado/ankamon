@@ -16,6 +16,17 @@ git clone <eklenti deposu> ext/<ad>
 docker compose up -d --build
 ```
 
+**Arayüzden:** Sistem ▸ Eklentiler hem yüklü eklentileri kartlar hâlinde listeler (sürüm, etkinlik, lisans, yüklenme tarihi, boyut)
+hem de eklentiyi yönetir: «Eklenti yükle…» eklentinin `.zip` dosyasını (kökünde `extension.json`, `frontend/`, `backend/`, `worker/`
+ya da `actions/` olan; GitHub «Download ZIP» arşivi de olur) doğrulayıp kurar, «Kaldır» eklenti dizinini siler. İkisi de imajı
+(`install.sh --yerel`) yeniden derler ve konteyneri yeniden başlatır; adımlar kapatılamaz bir pencerede ilerleme çubuğuyla izlenir,
+işlemi yapan hariç bağlı kullanıcılar yeniden başlamadan ~20 sn önce uyarılır. Derleme ya da açılış başarısız olursa değişiklik geri
+alınır. Eklentinin ayarları ve veritabanı verileri silinmez. Gerek: ana makinedeki `ankamon-update` yardımcısı
+(`sudo ./install.sh --update` bir kez kurar).
+
+`extension.json` isteğe bağlı olarak `version`, `author` ve `license` (SPDX kimliği ya da «Ticari») alanlarını taşıyabilir;
+kartlarda gösterilir (lisans yoksa `REUSE.toml` ya da `LICENSE` başlığından çıkarılır).
+
 ## Yapı
 
 Her kısım isteğe bağlıdır.

@@ -102,6 +102,97 @@ final class UpdateControl
         return $out;
     }
 
+    /** İşlem adımlarının (Sistem ▸ Eklentiler ilerleme penceresi) görünen adları; install.sh günlük satırlarından izlenir. */
+    public const STEPS = [
+        'Hazırlık ve veritabanı yedeği',
+        'Temel imajlar',
+        'İmaj derleniyor',
+        'Bağlı kullanıcılar uyarılıyor',
+        'Servisler yeniden başlatılıyor',
+        'Sağlık denetimi',
+    ];
+
+    /**
+     * Süren/biten ana makine işleminin (eklenti silme/ekleme ya da güncelleme) ilerlemesi: durum + günlük sonu + adım + yüzde.
+     * Adım install.sh'ın günlüğe yazdığı satırlardan çıkarılır (en ileri görülen işaret), derleme yüzdesi BuildKit'in
+     * "#12 [aşama 3/9]" satırlarından (aşama başına en büyük n / m toplamı).
+     * @return array<string,mixed>
+     */
+    public static function operation(): array
+    {
+        $run = self::run();
+        $path = self::DIR . '/update.log';
+        $text = '';
+        $size = (int) @filesize($path);
+        if ($size > 0 && ($fh = @fopen($path, 'rb'))) {
+            fseek($fh, max(0, $size - 4 * 1024 * 1024));
+            $text = (string) stream_get_contents($fh);
+            fclose($fh);
+        }
+        $text = preg_replace('/\e\[[0-9;?]*[A-Za-z]/', '', $text) ?? '';
+        $step = 1;
+        $markers = [
+            2 => '/Temel imajlar indiriliyor/u', 3 => '/İmaj derleniyor/u', 4 => '/yeniden başlatma uyarısı veriliyor/u',
+            5 => '/Servisler başlatılıyor/u', 6 => '/Servislerin hazır olması/u',
+        ];
+        $rolledBack = (bool) preg_match('/Başarısız: değişiklik geri alınıyor/u', $text);
+        // Geri alma kendi derlemesini yapar: işaretler son "Başarısız" satırından sonrasına bakar.
+        $scope = $rolledBack ? (string) substr($text, (int) strrpos($text, 'Başarısız: değişiklik geri alınıyor')) : $text;
+        foreach ($markers as $n => $re) {
+            if (preg_match($re, $scope)) {
+                $step = max($step, $n);
+            }
+        }
+        $stages = [];
+        if ($step >= 3 && preg_match_all('/^#\d+ \[([^\]]*?) (\d+)\/(\d+)\]/mu', $scope, $m, PREG_SET_ORDER)) {
+            foreach ($m as $row) {
+                $key = $row[1] . '/' . $row[3];
+                $stages[$key] = max($stages[$key] ?? 0, (int) $row[2]);
+            }
+        }
+        $built = 0;
+        $totalSteps = 0;
+        foreach ($stages as $key => $n) {
+            $built += $n;
+            $totalSteps += (int) substr($key, (int) strrpos($key, '/') + 1);
+        }
+        $ratio = $totalSteps > 0 ? min(1.0, $built / $totalSteps) : 0.0;
+        $base = [1 => 2, 2 => 10, 3 => 18, 4 => 80, 5 => 88, 6 => 94];
+        $pct = $base[$step];
+        if ($step === 3) {
+            $pct = 18 + (int) round($ratio * 60);
+        }
+        if ($run['state'] === 'ok') {
+            $pct = 100;
+            $step = count(self::STEPS) + 1;
+        }
+        return [
+            'run' => $run,
+            'steps' => self::STEPS,
+            'step' => $step,
+            'pct' => $pct,
+            'rolled_back' => $rolledBack,
+            'log' => $run['state'] === 'idle' ? [] : self::logTail(40),
+        ];
+    }
+
+    /**
+     * Yaklaşan yeniden başlatma uyarısı (install.sh announce_restart hostctl/restart-notice yazar: "<epoch> <başlatan kullanıcı>").
+     * Başlatan kullanıcıya ($userId) gösterilmez. @return array{in:int}|null en geç 2 dk sonrasına kadar geçerli
+     */
+    public static function restartNotice(int $userId): ?array
+    {
+        $raw = trim((string) @file_get_contents(self::DIR . '/restart-notice'));
+        if (!preg_match('/^(\d+) (\d+)$/', $raw, $m)) {
+            return null;
+        }
+        $left = (int) $m[1] - time();
+        if ($left < -120 || (int) $m[2] === $userId) {
+            return null;
+        }
+        return ['in' => max(0, $left)];
+    }
+
     /** Güncelleme günlüğünün son satırları (renk kodları ayıklanır). @return list<string> */
     public static function logTail(int $lines = 60): array
     {

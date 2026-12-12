@@ -261,12 +261,14 @@ usage() {
 }
 
 MODE=install
+LOCAL=   # --yerel: kodu uzaktan almadan olduğu gibi yeniden derler (Sistem ▸ Eklentiler: eklenti ekleme/silme)
 for arg in "$@"; do
     case "$arg" in
         --update|-u) MODE=update ;;
+        --yerel) MODE=update; LOCAL=1 ;;
         --help|-h) usage ;;
         --duz) ANKAMON_DUZ=1 ;;
-        *) die "Bilinmeyen seçenek: $arg (kullanım: install.sh [--update] [--duz])" ;;
+        *) die "Bilinmeyen seçenek: $arg (kullanım: install.sh [--update | --yerel] [--duz])" ;;
     esac
 done
 
@@ -727,11 +729,16 @@ if [ "$MODE" = update ]; then
         die "Yukarıdaki dosyalar bu sunucuda elle değiştirilmiş; güncelleme bunları silerdi. Değişiklikleri geri alın (git -C $INSTALL_DIR checkout -- .) ya da başka yere kaydedip yeniden deneyin."
     fi
     OLD_REV=$(git_ rev-parse HEAD)
-    say "Yeni sürüm denetleniyor ($BRANCH)…"
-    git_ fetch --depth 1 origin "$BRANCH"
-    NEW_REV=$(git_ rev-parse FETCH_HEAD)
-    if [ "$OLD_REV" = "$NEW_REV" ]; then
-        say "Kod zaten güncel ($(git_ log -1 --format='%h %s' HEAD)); imaj ve servisler denetleniyor."
+    if [ -n "$LOCAL" ]; then
+        NEW_REV=$OLD_REV
+        say "Yerel yeniden derleme: kod uzaktan alınmıyor; imaj şimdiki kodla (eklentiler dahil) yeniden derlenecek."
+    else
+        say "Yeni sürüm denetleniyor ($BRANCH)…"
+        git_ fetch --depth 1 origin "$BRANCH"
+        NEW_REV=$(git_ rev-parse FETCH_HEAD)
+        if [ "$OLD_REV" = "$NEW_REV" ]; then
+            say "Kod zaten güncel ($(git_ log -1 --format='%h %s' HEAD)); imaj ve servisler denetleniyor."
+        fi
     fi
 fi
 
@@ -891,7 +898,7 @@ if [ "$MODE" = update ]; then
         # .env ve data/ depo dışındadır (.gitignore) — reset onlara dokunmaz.
         git_ reset -q --hard "$NEW_REV"
     fi
-    update_extensions
+    [ -n "$LOCAL" ] || update_extensions
 fi
 prepare_env
 check_ports
@@ -1064,6 +1071,41 @@ pull_base_images() {
     done
 }
 
+# Sistem ▸ Eklentiler'in "yüklenme tarihi / kaynak / kod" bilgisi: her eklenti dizinine .installed (JSON) yazılır; imajla birlikte
+# konteynere girer (Core\Extensions okur). İlk görüldüğü an korunur; kod (git kısa kodu) her derlemede tazelenir.
+stamp_extensions() {
+    local d name old at src rev
+    for d in "$INSTALL_DIR"/ext/*/; do
+        d=${d%/}; name=${d##*/}
+        [ -d "$d" ] || continue
+        old=$(cat "$d/.installed" 2>/dev/null || true)
+        at=$(printf '%s' "$old" | sed -n 's/.*"installed_at": *\([0-9]\+\).*/\1/p')
+        src=$(printf '%s' "$old" | sed -n 's/.*"source": *"\([a-z]*\)".*/\1/p')
+        # İlk damgada gerçek yüklenme anına en yakın değer: dizinin oluşma (yoksa değişiklik) zamanı.
+        [ -n "$at" ] || at=$(stat -c %W "$d" 2>/dev/null || echo 0)
+        [ "${at:-0}" -gt 0 ] 2>/dev/null || at=$(stat -c %Y "$d" 2>/dev/null || date +%s)
+        [ -n "$src" ] || { [ -d "$d/.git" ] && src=git || src=manual; }
+        rev=
+        [ ! -d "$d/.git" ] || rev=$(ext_git "$d" log -1 --format=%h 2>/dev/null || true)
+        printf '{"installed_at": %s, "source": "%s", "commit": "%s"}\n' "$at" "$src" "$rev" | run tee "$d/.installed" >/dev/null || true
+    done
+}
+# Yeniden başlamadan hemen önce bağlı kullanıcılara haber (Core\RestartNotice; arayüz 15 sn'de bir yoklar): hostctl/restart-notice =
+# "<başlama anı epoch> <işlemi başlatan kullanıcı kimliği>"; kısa bir bekleme verilir ki herkes görsün. Yeniden başlatmayı
+# başlatan kullanıcı (ANKAMON_NOTICE_BY) uyarılmaz: kendi penceresinde adım adım izler.
+announce_restart() {
+    local dir
+    dir=$(env_value DATA_DIR); dir=${dir:-./data}
+    case "$dir" in /*) ;; *) dir="$INSTALL_DIR/${dir#./}" ;; esac
+    [ -d "$dir/hostctl" ] || return 0
+    stack_running || return 0
+    printf '%s %s\n' "$(( $(date +%s) + 20 ))" "${ANKAMON_NOTICE_BY:-0}" | as_root tee "$dir/hostctl/restart-notice" >/dev/null
+    as_root chmod 644 "$dir/hostctl/restart-notice"
+    say "Bağlı kullanıcılara yeniden başlatma uyarısı veriliyor (20 sn)…"
+    sleep 20
+}
+stamp_extensions
+
 # Yeni imaj, ESKİ sistem çalışırken derlenir: derleme başarısız olursa çalışan sisteme hiç dokunulmaz.
 say "Temel imajlar indiriliyor (yavaş ya da filtreli ağda birkaç dakika sürebilir)…"
 pull_base_images
@@ -1099,6 +1141,7 @@ configure_name_firewall || warn "Güvenlik duvarında ad çözümü portları a�
 configure_netguard || warn "Ağlar arası yalıtım ayarlanamadı."
 configure_hostctl || warn "Bilgisayar adı yardımcısı kurulamadı; ad arayüzden değiştirilemeyecek."
 configure_update_helper || warn "Güncelleme yardımcısı kurulamadı; Sistem ▸ Güncelle çalışmayacak."
+announce_restart
 say "Servisler başlatılıyor…"
 compose up -d --remove-orphans
 

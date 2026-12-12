@@ -34,11 +34,15 @@ mkdir -p "$CTL" && chmod 755 "$CTL"
 if [ -z "$MODE" ]; then
     MODE=check
     if [ -f "$REQ" ]; then
-        read -r MODE _ < "$REQ" || true
+        # "<işlem> [eklenti adı] [işlemi başlatan kullanıcı kimliği]" — eklenti işlemleri: ext-remove | ext-install
+        read -r MODE ARG BY _ < "$REQ" || true
         rm -f "$REQ"
     fi
 fi
-case "$MODE" in check|apply) ;; *) exit 0 ;; esac
+case "$MODE" in check|apply|ext-remove|ext-install) ;; *) exit 0 ;; esac
+ARG=${ARG:-}
+BY=${BY:-0}
+case "$BY" in ''|*[!0-9]*) BY=0 ;; esac
 
 exec 9>"$CTL/update.lock"
 if ! flock -n 9; then
@@ -151,8 +155,52 @@ do_check() {
     mv -f "$out" "$STATUS" && chmod 644 "$STATUS"
 }
 
+# ---- Sistem ▸ Eklentiler: eklenti silme / ekleme (kullanıcı isteği 2026-12-12) -------------------------------------------
+# Eklenti dizini ($DIR/ext/<ad>) değişir, ardından imaj install.sh --yerel ile (kod uzaktan alınmadan) yeniden derlenip konteyner
+# yeniden başlatılır. Eski dizin önce $CTL/ext-trash'e taşınır; derleme/açılış başarısız olursa geri konur ve imaj eski haliyle
+# yeniden derlenir (çalışan sistem derleme sürerken hiç durmaz — yalnız "up" aşamasında kısa kesinti olur).
+# Eklenti dosyaları ana makinede kalıcıdır; ayarları ve veritabanı verileri (ext.<ad>.* ayarları, ext:<ad>:* tabloları) silinmez.
+ext_dir_owner() { stat -c '%U:%G' "$DIR/ext" 2>/dev/null || echo root:root; }
+ext_apply() {  # $1 remove|install, $2 ad
+    local op=$1 name=$2 target="$DIR/ext/$2" trash="$CTL/ext-trash/$2.$$" staged="$CTL/ext-in/$2" had=0
+    if ! printf '%s' "$name" | grep -Eq '^[a-z0-9][a-z0-9_-]{0,40}$'; then
+        write_run error "$started" "$(date +%s)" "Geçersiz eklenti adı"; return 0
+    fi
+    : > "$LOG"; chmod 644 "$LOG"
+    mkdir -p "$CTL/ext-trash" "$DIR/ext"
+    if [ "$op" = install ] && [ ! -f "$staged/extension.json" ] && [ ! -d "$staged/frontend" ] && [ ! -d "$staged/backend" ] && [ ! -d "$staged/worker" ]; then
+        write_run error "$started" "$(date +%s)" "Yüklenecek eklenti dosyaları bulunamadı"; return 0
+    fi
+    if [ "$op" = remove ] && [ ! -d "$target" ]; then
+        write_run error "$started" "$(date +%s)" "Eklenti bulunamadı: $name"; return 0
+    fi
+    write_run running "$started" "" "$([ "$op" = remove ] && echo "Eklenti siliniyor" || echo "Eklenti yükleniyor"): $name"
+    echo "==> Eklenti $([ "$op" = remove ] && echo silme || echo yükleme): $name" >> "$LOG"
+    if [ -d "$target" ]; then mv "$target" "$trash" && had=1; fi
+    if [ "$op" = install ]; then
+        mv "$staged" "$target" && chown -R "$(ext_dir_owner)" "$target" 2>/dev/null
+        printf '{"installed_at": %s, "source": "zip", "commit": ""}\n' "$(date +%s)" > "$target/.installed"
+    fi
+    export SUDO_USER=${SUDO_USER:-$(key_user "$DIR")}
+    export ANKAMON_DUZ=1 ANKAMON_NOTICE_BY="$BY"
+    if "$DIR/install.sh" --yerel --duz >> "$LOG" 2>&1; then
+        rm -rf "$trash" "$CTL/ext-in/$name"
+        write_run ok "$started" "$(date +%s)" "$([ "$op" = remove ] && echo "Eklenti silindi" || echo "Eklenti yüklendi"): $name"
+    else
+        # Önceki durum geri konur ve imaj eski haliyle yeniden derlenir (derleme çalışan sistemi etkilemediyse hızlıdır).
+        echo "==> Başarısız: değişiklik geri alınıyor" >> "$LOG"
+        rm -rf "$target"
+        [ "$had" = 1 ] && mv "$trash" "$target"
+        "$DIR/install.sh" --yerel --duz >> "$LOG" 2>&1 || true
+        rm -rf "$CTL/ext-in/$name"
+        write_run error "$started" "$(date +%s)" "İşlem tamamlanamadı; değişiklik geri alındı, sistem önceki hâliyle çalışıyor olmalı (ayrıntı günlükte)"
+    fi
+}
+
 started=$(date +%s)
 case "$MODE" in
+ext-remove) ext_apply remove "$ARG"; do_check ;;
+ext-install) ext_apply install "$ARG"; do_check ;;
 check)
     # Güncelleme sürerken (ya da bitmiş durumunu korumak için) update-run'a dokunulmaz; yalnız durum dosyası yenilenir.
     do_check

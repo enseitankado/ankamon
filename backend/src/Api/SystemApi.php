@@ -90,6 +90,9 @@ final class SystemApi
             // Kontrollü kapatma duyurusu (Sistem ▸ Kapat, kullanıcı isteği 2026-12-09): açık her oturum saniyede bir sorduğundan
             // geri sayım penceresi (ui.system.ShutdownNotice) ~1 sn'de açılır; kapatmayı yapan oturumda mine=true.
             'shutdown' => \Ankamon\Core\Shutdown::notice($user),
+            // Yaklaşan yeniden başlatma (eklenti ekleme/silme, güncelleme — kullanıcı isteği 2026-12-12): işlemi başlatan hariç herkese
+            // «Ankamon birazdan yeniden başlayacak» uyarısı (ui.system.RestartNotice; bkz. UpdateControl::restartNotice).
+            'restart_notice' => \Ankamon\Core\UpdateControl::restartNotice((int) $user['id']),
         ];
 
         if ($valid) {

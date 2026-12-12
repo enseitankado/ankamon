@@ -287,6 +287,11 @@ return [
     ['GET',    '/api/extensions',          [Api\ExtensionsApi::class, 'list'],         'system.extensions'],
     ['GET',    '/api/extensions/active',   [Api\ExtensionsApi::class, 'active'],       'user'],
     ['PUT',    '/api/extensions/settings', [Api\ExtensionsApi::class, 'saveSettings'], 'system.extensions.manage'],
+    ['POST',   '/api/extensions/stage',    [Api\ExtensionsApi::class, 'stage'],        'system.extensions.manage'],
+    ['DELETE', '/api/extensions/stage',    [Api\ExtensionsApi::class, 'discard'],      'system.extensions.manage'],
+    ['POST',   '/api/extensions/install',  [Api\ExtensionsApi::class, 'install'],      'system.extensions.manage'],
+    ['DELETE', '/api/extensions',          [Api\ExtensionsApi::class, 'remove'],       'system.extensions.manage'],
+    ['GET',    '/api/extensions/operation', [Api\ExtensionsApi::class, 'operation'],   'system.extensions'],
     // Wi-Fi Monitör "sabit" vericileri (sınıfın/okulun olağan ağları ve cihazları; bkz. WifimonFixedEmittersApi).
     // Güvenilir vericilerin fiziksel konumu: sensör × bant sinyal istatistiği + elle konum (bkz. WifimonLocationsApi, göç 050).
     ['GET',    '/api/lesson-times',      [Api\LessonTimesApi::class, 'show'],   'user'],
