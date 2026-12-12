@@ -35,6 +35,7 @@ final class UpdateControl
         $run = self::run();
         $items = [];
         $changes = [];
+        $releases = [];
         $checked = null;
         $raw = @file_get_contents(self::DIR . '/update-status');
         foreach ($raw === false ? [] : preg_split('/\r?\n/', $raw) as $line) {
@@ -45,9 +46,16 @@ final class UpdateControl
                 $items[] = [
                     'kind' => $f[1], 'name' => $f[2], 'current' => $f[3], 'latest' => $f[4], 'state' => $f[5],
                     'current_subject' => $f[6], 'latest_subject' => $f[7], 'behind' => (int) $f[8], 'title' => $f[2],
+                    // Sürüm numaraları (VERSION; scripts/ankamon-surum.py): yoksa boş.
+                    'current_version' => $f[9] ?? '', 'latest_version' => $f[10] ?? '',
                 ];
             } elseif ($f[0] === 'change' && count($f) >= 4) {
                 $changes[$f[1]][] = ['sha' => $f[2], 'subject' => $f[3]];
+            } elseif ($f[0] === 'release' && count($f) >= 3) {
+                // Kurulu sürümden yeni, uzaktaki sürümler (en yeni üstte) ve notları (CHANGELOG.md maddeleri).
+                $releases[$f[1]][$f[2]] = ['version' => $f[2], 'date' => $f[3] ?? '', 'notes' => []];
+            } elseif ($f[0] === 'note' && count($f) >= 4 && isset($releases[$f[1]][$f[2]])) {
+                $releases[$f[1]][$f[2]]['notes'][] = $f[3];
             }
         }
         $titles = [];
@@ -59,6 +67,7 @@ final class UpdateControl
                 $it['title'] = $titles[$it['name']];
             }
             $it['changes'] = $changes[$it['name']] ?? [];
+            $it['releases'] = array_values($releases[$it['name']] ?? []);
         }
         unset($it);
         $available = count(array_filter($items, static fn($i) => $i['state'] === 'available'));
