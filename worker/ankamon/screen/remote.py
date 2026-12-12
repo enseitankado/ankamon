@@ -116,9 +116,15 @@ _CONTROL_POST = """
 # İşlev cihazın işletim sisteminde tanımlı değil (platforms.unsupported_reason): ekran ve başarım soketleri SSH açmadan bu
 # kodla kapanır; /screen/ sayfası yeniden denemez.
 CLOSE_UNSUPPORTED = 4031
+# Windows önizlemesi: konsolda oturum açık değil (no_session) — /screen/ sayfası bilgi yazar, seyrek yeniden dener.
+CLOSE_NO_SESSION = 4011
+# Cihazdaki VNC sunucusu art arda denemeler yüzünden bağlantıları geçici olarak engelliyor (UltraVNC «rejected to many
+# attempts»; her yeni deneme engeli uzatır): /screen/ sayfası birkaç dakika bekler ki engel kalksın.
+CLOSE_VNC_BLOCKED = 4012
 
 _PORT = re.compile(r"^PORT=(\d+)\s*$", re.M)
 _DIM = re.compile(r"^DIM=(\d+x\d+)\s*$", re.M)
+_NO_SESSION = re.compile(r"^SESSION=none\s*$", re.M)
 
 
 def start_command(profile: str, control: bool = False) -> str:
@@ -155,6 +161,12 @@ def ext_start_command(script_path: str, family: str, passwords: tuple[str, str])
 def parse_port(output: str) -> int | None:
     m = _PORT.search(output)
     return int(m.group(1)) if m else None
+
+
+def no_session(output: str) -> bool:
+    """Windows: konsolda oturum açmış kullanıcı yok (start.ps1 «SESSION=none») — UltraVNC giriş ekranını yakalayamaz, düz
+    mavi arka plan gelir; önizleme bunun yerine bilgi yazar."""
+    return bool(_NO_SESSION.search(output))
 
 
 def parse_dim(output: str) -> str | None:

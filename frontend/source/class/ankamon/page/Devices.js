@@ -1341,9 +1341,15 @@ qx.Class.define("ankamon.page.Devices", {
       row.add(slider);
       this.__sizeLabel = new qx.ui.basic.Label("").set({ font: "small", textColor: "app-muted", minWidth: 36 });
       row.add(this.__sizeLabel);
-      // Çift tık: hepsi varsayılan boyuta (satırdaki ekran sayısı ekran çözünürlüğünden), tek tek boyutlar silinir.
-      [caption, this.__sizeLabel].forEach(label => label.addListener("dblclick", () => this.__resetTileSize()));
-      caption.setToolTipText(`Çift tıklayın: hepsi varsayılan boyuta (satırda ${this.__defaultColumns()} ekran)`);
+      // Tık (kullanıcı isteği 2026-12-13): bütün kutucuklar aynı genişlik ve yükseklikte (tek tek boyutlar silinir, farklı
+      // ekran oranlı cihazlar ortak orana — bkz. screen/index.html equalizeTiles). Çift tık: ayrıca varsayılan boyuta
+      // (satırdaki ekran sayısı ekran çözünürlüğünden).
+      [caption, this.__sizeLabel].forEach(label => {
+        label.setCursor("pointer");
+        label.addListener("click", () => this.__equalizeTiles());
+        label.addListener("dblclick", () => this.__resetTileSize());
+      });
+      caption.setToolTipText(`Tıklayın: bütün kutucuklar aynı boyuta. Çift tıklayın: varsayılan boyuta (satırda ${this.__defaultColumns()} ekran)`);
       this.__updateSizeLabel();
       // Yardım: önizleme ve veri toplama bağlantıları — paylaşılan yayın, müdahale, kullanıcı başına bağlantılar (bkz. ui.devices.ScreenFeedHelp).
       row.add(new qx.ui.core.Spacer(), { flex: 1 });
@@ -1359,6 +1365,14 @@ qx.Class.define("ankamon.page.Devices", {
     /** Varsayılan boyutta satırdaki ekran sayısı: kullanıcının ekran genişliğinden (1920 → 5, 1366 → 4, 2560 → 7). */
     __defaultColumns() {
       return Math.min(8, Math.max(2, Math.round(window.screen.width / 384)));
+    },
+
+    /** Bütün önizleme kutucuklarını aynı genişlik ve yüksekliğe getirir (ortak genişlik: slider'ın değeri). */
+    __equalizeTiles() {
+      const el = this.__iframeEl();
+      if (el && el.contentWindow) {
+        el.contentWindow.postMessage({ type: "tm-equalize" }, window.location.origin);
+      }
     },
 
     __resetTileSize() {

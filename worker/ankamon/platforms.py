@@ -220,4 +220,9 @@ def powershell_command(script: str) -> str:
     """PowerShell betiğini SSH komut satırına güvenle taşır: UTF-16LE + base64 (-EncodedCommand; tırnak/kaçış sorunu yok)."""
     encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
     # -OutputFormat Text: hata akışı CLIXML değil düz metin gelsin (stdout yönlendirilince PowerShell varsayılanı CLIXML).
-    return f"powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand {encoded}"
+    # İkinci satır: cihazda OpenSSH'in varsayılan kabuğu PowerShell yapılmışsa (HKLM\SOFTWARE\OpenSSH DefaultShell; vaka
+    # fanpc/eanpc 2026-12-12) komut «powershell -c» ile çalışır ve dış kabuk her başarısız çıkışı 1'e indirir (127 = ekran
+    # sunucusu yok → otomatik kurulum hiç tetiklenmiyordu). PowerShell iki satırı da çalıştırıp gerçek kodu geçirir;
+    # cmd.exe /c ise ilk satır sonundan sonrasını okumaz (iki kabukta da sınandı).
+    return (f"powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand {encoded}"
+            "\nexit $LASTEXITCODE")

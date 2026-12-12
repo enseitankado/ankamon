@@ -70,6 +70,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .tile:not(.control) .view, .tile:not(.control) .view * { cursor: default !important; }
   .tile .msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 12px; font-size: 13px; color: #bbb; pointer-events: none; }
   .tile .msg a { pointer-events: auto; color: #6af; }
+  /* Kısa bilgi + üzerine gelince uzun açıklama (bkz. hintText). */
+  .tile .msg .hint { pointer-events: auto; cursor: help; }
   /* Müdahale bilgi bandı (kullanıcı isteği 2026-12-10): yönetirken cihazın fare ve dokunmatiğinin kilitli olduğunu yöneticiye
      söyler (bkz. Tile.setControl; kilit: worker screen/__main__.py _start_input_lock). Görüntünün üstünde, tıklamayı geçirir. */
   .tile .ctlbanner { position: absolute; top: 0; left: 0; right: 0; z-index: 5; padding: 3px 8px; font-size: 12px; line-height: 1.35;
@@ -297,6 +299,11 @@ const MESSAGES = {
   4007: "Ekran programı otomatik kurulamadı — ayrıntı Arka plan işlemleri'nde. Bir süre sonra yeniden denenecek.",
   // Masaüstüsüz cihaz (sunucu, Raspberry Pi OS Lite): ekranda gösterilecek grafik oturumu yok (kullanıcı isteği 2026-12-12).
   4009: "Bu cihazda masaüstü (grafik oturumu) yok; ekranı gösterilemez. Cihaz masaüstüsüz çalışıyor — komut satırı işlemleri ve Komut çalıştır yine kullanılabilir.",
+  // Windows giriş ekranında (kullanıcı oturumu açık değil) UltraVNC yalnız düz mavi arka plan verir: önizleme bunun yerine
+  // bilgi yazar (worker screen/__main__.py _start_remote, remote.CLOSE_NO_SESSION).
+  4011: "Bu bilgisayarda açık bir kullanıcı oturumu yok (giriş ekranında). Biri oturum açınca önizleme kendiliğinden gelir; giriş ekranı tek cihaz izleme ya da Müdahale ile görülebilir.",
+  // Cihazdaki ekran sunucusu art arda denemeler yüzünden geçici olarak engelliyor; her deneme engeli uzattığından seyrek denenir.
+  4012: "Cihazdaki ekran paylaşım programı art arda denemeler yüzünden bağlantıları geçici olarak engelliyor. Engelin kalkması için birkaç dakika sonra yeniden denenecek.",
   4029: "Eşzamanlı izleme sınırına ulaşıldı.",
   4030: "Fare/klavye ile müdahale yetkiniz yok (yönetici \"Cihaz ekranını uzaktan yönetme\" yetkisini verebilir).",
   // İşlev cihazın işletim sisteminde tanımlı değil (köprü SSH açmadan kapatır; neden "unsupported <aile>", bkz. unsupportedText).
@@ -333,6 +340,11 @@ const REASONS = {
   "vnc-closed": "cihazdaki ekran sunucusu bağlantıyı kapattı",
   "vnc-refused": "cihazdaki ekran sunucusu bağlantıyı reddetti"
 };
+/** Kısa bilgi metni; uzun açıklama üzerine gelince ipucu olarak çıkar (kullanıcı isteği 2026-12-13). */
+function hintText(short, long) {
+  const esc = v => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+  return `<span class="hint" title="${esc(long)}">${esc(short)}</span>`;
+}
 function reasonText(reason) {
   const r = String(reason || "").replace(/[<>&]/g, "");
   const known = REASONS[r.split(" ")[0]];
@@ -637,11 +649,14 @@ class Tile {
     const s = this.el.style;
     if (size && size.w) s.setProperty("--w", size.w + "px"); else s.removeProperty("--w");
     const res = tileRes[this.device.id];
-    if (res) s.setProperty("--ar", res[0] + " / " + res[1]); else s.removeProperty("--ar");
+    if (uniformAr) s.setProperty("--ar", String(uniformAr));
+    else if (res) s.setProperty("--ar", res[0] + " / " + res[1]); else s.removeProperty("--ar");
   }
 
-  /** Görüntünün en-boy oranı (genişlik / yükseklik): cihazın bilinen çözünürlüğü, yoksa 16:9. */
+  /** Görüntünün en-boy oranı (genişlik / yükseklik): eşit boyut kipinde ortak oran, yoksa cihazın bilinen çözünürlüğü,
+   *  o da yoksa 16:9. */
   aspect() {
+    if (uniformAr) return uniformAr;
     const res = tileRes[this.device.id];
     return res ? res[0] / res[1] : 16 / 9;
   }
@@ -1310,8 +1325,22 @@ class Tile {
     }
     if (code === 4009) {
       // Masaüstüsüz cihaz: hata değil bilgi; cihaza her denemede SSH açılacağından çok seyrek (masaüstü açılırsa kendiliğinden gelir).
-      this.setState("unsupported", MESSAGES[4009]);
+      this.setState("unsupported", hintText("Bu cihazda grafik oturum mevcut değil.", MESSAGES[4009]));
       this.timer = setTimeout(() => this.connect(), Tile.NO_DISPLAY_RETRY_MS);
+      return;
+    }
+    if (code === 4011) {
+      // Windows giriş ekranı (oturum yok): bilgi; biri oturum açınca önizleme gelsin diye dakikada bir denenir.
+      this.setState("unsupported", hintText("Bu bilgisayarda açık oturum yok.", MESSAGES[4011]));
+      this.quietRetry = true;   // her denemede «Bağlanıyor…» yanıp sönmesin
+      this.timer = setTimeout(() => this.connect(), Tile.NO_SESSION_RETRY_MS);
+      return;
+    }
+    if (code === 4012) {
+      // UltraVNC'nin geçici engeli: sık deneme engeli uzatır — seyrek ve sessizce.
+      this.setState("error", hintText("Ekran paylaşımı geçici olarak engelli; birazdan yeniden denenecek.", MESSAGES[4012]));
+      this.quietRetry = true;
+      this.timer = setTimeout(() => this.connect(), Tile.VNC_BLOCKED_RETRY_MS);
       return;
     }
     if (code === 4004) {
@@ -1541,6 +1570,10 @@ Tile.INSTALL_FAILED_RETRY_MS = 60000;
 Tile.NOT_INSTALLED_RETRY_MS = 120000;
 // Cihazda grafik oturumu yokken (4009) çok seyrek deneme (masaüstü açılırsa önizleme kendiliğinden gelir).
 Tile.NO_DISPLAY_RETRY_MS = 300000;
+// Windows'ta oturum açık değilken (4011) deneme aralığı: oturum açılınca önizleme en geç bu kadar sonra gelir.
+Tile.NO_SESSION_RETRY_MS = 60000;
+// Cihazdaki VNC sunucusu geçici olarak engelliyken (4012): UltraVNC engeli her denemede uzatır, kalkması için beklenir.
+Tile.VNC_BLOCKED_RETRY_MS = 180000;
 // Kenardan boyutlandırmada en küçük kutucuk genişliği / görüntü yüksekliği (slider'ın alt sınırıyla uyumlu).
 Tile.MIN_W = 140;
 
@@ -1552,6 +1585,22 @@ const TILE_RES_KEY = "ankamon.screens.tileRes";
 let tileRes = {};
 try { tileRes = JSON.parse(localStorage.getItem(TILE_RES_KEY) || "{}") || {}; } catch (e) { tileRes = {}; }
 try { tileSizes = JSON.parse(localStorage.getItem(TILE_SIZES_KEY) || "{}") || {}; } catch (e) { tileSizes = {}; }
+
+// Eşit boyut kipi (üst sayfada Boyut yazısına tık — kullanıcı isteği 2026-12-13): bütün kutucuklar aynı genişlik VE
+// yükseklikte. Yükseklik normalde cihazın ekran oranından gelir (5:4, 4:3, 16:9 → farklı boylar); bu kipte hepsine ortak
+// oran verilir — en dar (en uzun) ekranınki, böylece hiçbir görüntü kırpılmaz, genişler yanlardan boşluklu sığar.
+const UNIFORM_AR_KEY = "ankamon.screens.uniformAr";
+let uniformAr = 0;
+try { uniformAr = parseFloat(localStorage.getItem(UNIFORM_AR_KEY) || "") || 0; } catch (e) { uniformAr = 0; }
+
+function equalizeTiles() {
+  const ratios = [...tiles.keys()].map(id => tileRes[id]).filter(Boolean).map(r => r[0] / r[1]);
+  uniformAr = ratios.length ? Math.min(...ratios) : 16 / 9;
+  try { localStorage.setItem(UNIFORM_AR_KEY, String(uniformAr)); } catch (e) { /* kalıcılık önemsiz */ }
+  tileSizes = {};
+  saveTileSizes();
+  tiles.forEach(t => t.applySize());
+}
 
 function saveTileSizes() {
   try { localStorage.setItem(TILE_SIZES_KEY, JSON.stringify(tileSizes)); } catch (e) { /* kalıcılık önemsiz */ }
@@ -2063,6 +2112,7 @@ if (embed) {
     if (e.data.type === "tm-devices") { setDevices(e.data.devices || [], e.data.closed || {}); markLoaded(); }
     else if (e.data.type === "tm-selection") setSelected((e.data.ids || []).filter(id => tiles.has(id)), true);
     else if (e.data.type === "tm-size") setTileSize(e.data.px, !!e.data.reset);
+    else if (e.data.type === "tm-equalize") equalizeTiles();
     else if (e.data.type === "tm-fit") window.parent.postMessage({ type: "tm-fit", px: fitTileWidth(e.data.cols) }, location.origin);
     else if (e.data.type === "tm-pause") {
       paused = !!e.data.paused;

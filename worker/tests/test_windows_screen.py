@@ -233,7 +233,7 @@ class ExtScriptTest(unittest.TestCase):
         cmd = remote.ext_start_command(script, "windows", pw)
         self.assertLess(len(cmd), 8191)
         import base64
-        body = base64.b64decode(cmd.rsplit(" ", 1)[1]).decode("utf-16-le")
+        body = base64.b64decode(cmd.split("-EncodedCommand ", 1)[1].split()[0]).decode("utf-16-le")
         self.assertIn("'Ab3dE6gH' 'Zx9wV8uT'", body)
         self.assertNotIn("@PW", body)
         self.assertFalse(re.search(r"(?m)^\s*#", body))

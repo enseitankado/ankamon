@@ -296,7 +296,10 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
         text = out.decode(errors="replace")
         port = remote.parse_port(text)
         if start.returncode != 0 or port is None:
-            err_text = err.decode(errors="replace").strip()
+            # Varsayılan kabuğu PowerShell olan Windows'ta dış kabuk stderr'e CLIXML ilerleme kaydı basar («#< CLIXML»,
+            # «<Objs Version=…»): hata değil; ipucu olarak tarayıcıya gitmesin.
+            err_text = "\n".join(ln for ln in err.decode(errors="replace").splitlines()
+                                 if not ln.startswith(("#< CLIXML", "<Objs "))).strip()
             code, reason = self._close_reason(start.returncode or 4, err_text)
             if code == 4004:
                 # Cihaz ağda ve SSH çalışıyor ama ekran programı (x11vnc / UltraVNC) yok: ayara göre arka planda kur.
@@ -304,6 +307,10 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             else:
                 log.info("%s: ekran paylaşımı başlatılamadı (çıkış %s): %s", device["name"], start.returncode, err_text[-200:])
             raise shared_feed.FeedRefused(code, reason)
+        if profile.startswith("thumb") and remote.no_session(text):
+            # Windows giriş ekranında (oturum yok) UltraVNC yalnız düz mavi arka plan verir: önizleme kutucuğu bilgi yazar,
+            # seyrek yeniden dener (tarayıcı CLOSE_NO_SESSION). Tek cihaz izleme / müdahale yine açılır (körlemesine giriş).
+            raise shared_feed.FeedRefused(remote.CLOSE_NO_SESSION, "nosession")
         return port, remote.parse_dim(text)
 
     async def _open_private(self, device_id: int, device: dict, user: str, env: dict, target: str):

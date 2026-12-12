@@ -50,6 +50,9 @@ _ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
 PASSWORD_LEN = 8                       # VNC Authentication yalnız ilk 8 karakteri kullanır (UltraVNC MAXPWLEN)
 _VERSION = re.compile(rb"RFB 003\.(\d{3})\n")
 SERVER_VERSION = b"RFB 003.008\n"
+# Sunucu el sıkışmada reddetti (UltraVNC: art arda denemeler yüzünden geçici engel; her yeni deneme engeli uzatır) —
+# remote.CLOSE_VNC_BLOCKED ile aynı: tarayıcı birkaç dakika bekleyip yeniden dener.
+VNC_BLOCKED = 4012
 
 
 class VncAuthError(Exception):
@@ -111,7 +114,7 @@ async def upstream_login(reader: asyncio.StreamReader, writer, password: str, ti
                 writer.write(SERVER_VERSION if int(m.group(1)) >= 8 else b"RFB 003.007\n")
                 n = (await reader.readexactly(1))[0]
                 if n == 0:
-                    raise VncAuthError(4005, "vnc-refused " + (await _reason(reader))[:60])
+                    raise VncAuthError(VNC_BLOCKED, "vnc-refused " + (await _reason(reader))[:60])
                 offered = await reader.readexactly(n)
                 kind = 2 if 2 in offered else 1 if 1 in offered else 0
                 if not kind:
@@ -121,7 +124,7 @@ async def upstream_login(reader: asyncio.StreamReader, writer, password: str, ti
                 writer.write(b"RFB 003.003\n")
                 kind = int.from_bytes(await reader.readexactly(4), "big")
                 if kind == 0:
-                    raise VncAuthError(4005, "vnc-refused " + (await _reason(reader))[:60])
+                    raise VncAuthError(VNC_BLOCKED, "vnc-refused " + (await _reason(reader))[:60])
                 if kind not in (1, 2):
                     raise VncAuthError(4005, f"vnc-auth-type {kind}")
             if kind == 2:
