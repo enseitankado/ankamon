@@ -15,8 +15,11 @@
 #
 # update-status biçimi:
 #   checked<TAB><epoch>
-#   item<TAB>core|ext<TAB><ad><TAB><şimdiki kısa kod><TAB><yeni kısa kod><TAB><durum><TAB><şimdiki konu><TAB><yeni konu><TAB><geride sayısı>
+#   item<TAB>core|ext<TAB><ad><TAB><şimdiki kısa kod><TAB><yeni kısa kod><TAB><durum><TAB><şimdiki konu><TAB><yeni konu><TAB><geride sayısı><TAB><kurulu sürüm><TAB><son sürüm>
 #   change<TAB><ad><TAB><kısa kod><TAB><konu>             (en çok 10, yeni → eski)
+#   release<TAB><ad><TAB><sürüm><TAB><tarih>             kurulu sürümden yeni, uzaktaki sürümler (CHANGELOG.md; en çok 5, yeni → eski)
+#   note<TAB><ad><TAB><sürüm><TAB><madde>                o sürümün notları (en çok 15)
+# Sürümler depo kökündeki VERSION ve CHANGELOG.md'den okunur (scripts/ankamon-surum.py üretir); yoksa alanlar boştur.
 # durum: uptodate | available | dirty (elle değiştirilmiş) | fetch-failed | no-upstream | diverged (yalnız eklenti)
 set -u
 export LC_ALL=C
@@ -85,6 +88,42 @@ fetch_with_keys() {  # $1 depo; $2.. fetch bağımsız değişkenleri
         git -c safe.directory="$d" -C "$d" fetch -q "$@" >/dev/null 2>&1
 }
 
+# Sürüm numarası: $1 depo, $2 revizyon (HEAD, uzak dal...) → VERSION'un ilk satırı (X.Y.Z değilse boş).
+ver_of() {
+    local v
+    v=$(g "$1" show "$2:VERSION" 2>/dev/null | head -n1 | tr -d ' \r\n')
+    case "$v" in ''|*[!0-9.]*) return 0 ;; esac
+    printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' && printf '%s' "$v"
+    return 0
+}
+# $1 > $2 mı (sürüm sıralaması)? $2 boşsa her sürüm daha yenidir.
+ver_gt() {
+    [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" = "$1" ]
+}
+# Uzaktaki CHANGELOG.md'den, kurulu sürümden ($4) yeni sürümlerin notları: release/note satırları. $1 ad, $2 depo, $3 uzak revizyon
+release_notes() {
+    local name=$1 d=$2 rem=$3 cur=$4 shown=0 kind ver date text
+    g "$d" show "$rem:CHANGELOG.md" 2>/dev/null | awk '
+        /^## /{ if (match($0, /[0-9]+\.[0-9]+\.[0-9]+/)) { ver=substr($0, RSTART, RLENGTH); date=""
+                    if (match($0, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/)) date=substr($0, RSTART, RLENGTH)
+                    print "H\t" ver "\t" date; on=1 } else on=0; next }
+        on && /^[-*] /{ sub(/^[-*] +/, ""); print "N\t" ver "\t" $0 }' \
+    | while IFS=$'\t' read -r kind ver date; do
+        if [ "$kind" = H ]; then
+            # Kurulu sürüm biliniyorsa yalnız ondan yeniler; bilinmiyorsa yalnız en son sürüm gösterilir.
+            if [ -n "$cur" ]; then ver_gt "$ver" "$cur" || { skip=1; continue; }; elif [ "$shown" -ge 1 ]; then skip=1; continue; fi
+            [ "$shown" -lt 5 ] || { skip=1; continue; }
+            skip=0; shown=$((shown + 1)); n=0
+            printf 'release\t%s\t%s\t%s\n' "$name" "$ver" "$date"
+        else
+            [ "${skip:-1}" = 0 ] || continue
+            n=$((n + 1)); [ "$n" -le 15 ] || continue
+            text=$date   # N satırında üçüncü alan madde metnidir (read son alana kalanı da yazar)
+            printf 'note\t%s\t%s\t%s\n' "$name" "$ver" "$(clean "$text")"
+        fi
+    done
+}
+
 # Tek depoyu denetler ve update-status satırlarını stdout'a yazar. $1 core|ext, $2 ad, $3 dizin
 check_repo() {
     local kind=$1 name=$2 d=$3 cur new state="uptodate" cs ns n=0 branch upstream rem
@@ -138,8 +177,16 @@ check_repo() {
             printf 'change\t%s\t%s\t%s\n' "$name" "$(g "$d" rev-parse --short "$new")" "$(clean "$ns")"
         fi
     fi
-    printf 'item\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$kind" "$name" "$(g "$d" rev-parse --short "$cur")" \
-        "$(g "$d" rev-parse --short "$new")" "$state" "$(clean "$cs")" "$(clean "$ns")" "$n"
+    # Sürüm numaraları (VERSION) ve uzaktaki yeni sürümlerin notları (CHANGELOG.md): yoksa boş.
+    local curver newver
+    curver=$(ver_of "$d" HEAD)
+    newver=$curver
+    [ -z "${rem:-}" ] || newver=$(ver_of "$d" "$rem")
+    printf 'item\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$kind" "$name" "$(g "$d" rev-parse --short "$cur")" \
+        "$(g "$d" rev-parse --short "$new")" "$state" "$(clean "$cs")" "$(clean "$ns")" "$n" "$curver" "$newver"
+    if [ -n "${rem:-}" ] && [ "$cur" != "$new" ] && [ -n "$newver" ]; then
+        release_notes "$name" "$d" "$rem" "$curver"
+    fi
 }
 
 do_check() {
