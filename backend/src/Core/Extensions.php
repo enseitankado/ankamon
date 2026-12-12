@@ -65,6 +65,11 @@ final class Extensions
                 'name' => $name,
                 'title' => (string) ($meta['title'] ?? ($manifest['info']['name'] ?? $name)),
                 'description' => (string) ($meta['description'] ?? ($manifest['info']['summary'] ?? '')),
+                // Kart için (kullanıcı isteği 2026-12-12): extension.json "summary" = kısa açıklama (tek ya da iki cümle),
+                // "badge" = kartın sol üstündeki rozetin yazısı (1–3 harf, ör. Antivirüs = AV). İkisi de eklentinin kendisinde
+                // tanımlanır; yoksa arayüz açıklamanın ilk cümlesini / ad başharfini kullanır.
+                'summary' => trim((string) ($meta['summary'] ?? '')),
+                'badge' => mb_strtoupper(mb_substr(trim((string) ($meta['badge'] ?? '')), 0, 3)),
                 'version' => (string) ($meta['version'] ?? ($manifest['info']['version'] ?? '')),
                 'settings' => $settings,
                 'author' => (string) ($meta['author'] ?? ($manifest['info']['authors'][0]['name'] ?? '')),

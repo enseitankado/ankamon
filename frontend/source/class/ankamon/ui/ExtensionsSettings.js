@@ -50,7 +50,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
 
   statics: {
     CARD_WIDTH: 330,
-    CARD_HEIGHT: 252,
+    CARD_HEIGHT: 204,
     MAX_ZIP_BYTES: 16 * 1024 * 1024
   },
 
@@ -140,8 +140,9 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
         decorator: new qx.ui.decoration.Decorator().set({ radius: 10, width: 1, color: "app-border" })
       });
 
-      // Başlık satırı: baş harf rozeti + ad/kod + durum.
-      const initial = (ext.title || ext.name).trim().charAt(0).toUpperCase();
+      // Başlık satırı: rozet + ad/kod + durum. Rozet yazısını eklenti kendi extension.json'unda "badge" ile tanımlar
+      // (ör. Antivirüs = AV; kullanıcı isteği 2026-12-12); yoksa ad başharfi.
+      const initial = ext.badge || (ext.title || ext.name).trim().charAt(0).toUpperCase();
       const badge = new qx.ui.basic.Label(esc(initial)).set({
         rich: true, width: 38, height: 38, allowGrowX: false, allowGrowY: false, alignY: "middle", textAlign: "center",
         font: "bold", textColor: "#ffffff", backgroundColor: this.__color(ext.name),
@@ -162,13 +163,14 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       head.add(state);
       card.add(head);
 
-      // Açıklama: en çok 3 satıra sığacak kadar (sabit yükseklik, taşma yok).
-      let desc = (ext.description || "Açıklama yok.").replace(/\s+/g, " ").trim();
-      if (desc.length > 150) {
-        desc = desc.slice(0, 147).replace(/\s+\S*$/, "") + "…";
+      // Kısa açıklama: eklentinin kendi "summary"si (kırpılmaz). Tanımlamamışsa açıklamanın ilk cümlesi; tam metin ipucunda.
+      let desc = (ext.summary || "").replace(/\s+/g, " ").trim();
+      if (!desc) {
+        const full = (ext.description || "").replace(/\s+/g, " ").trim();
+        desc = (/^.*?[.!?](?=\s|$)/.exec(full) || [full])[0] || "Açıklama yok.";
       }
       card.add(new qx.ui.basic.Label(esc(desc)).set({
-        rich: true, wrap: true, height: 54, allowGrowY: false, textColor: "app-muted", toolTipText: ext.description || null
+        rich: true, wrap: true, minHeight: 56, allowGrowY: false, textColor: "app-muted", toolTipText: ext.description || null
       }));
 
       // Üst bilgiler: iki sütunlu ızgara (etiket / değer).
@@ -177,9 +179,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       const rows = [
         ["Yüklenme", ext.installed_at ? F.dateTime(ext.installed_at) : "—"],
         ["Lisans", (ext.license ? `<span title="${esc(ext.license)}">${esc(ext.license.length > 16 ? ext.license.slice(0, 15) + "…" : ext.license)}</span> ` : "") +
-          this.__chip(kindText[0], kindText[1])],
-        ["Boyut", ext.size ? F.bytes(ext.size) + (ext.files ? ` · ${ext.files} dosya` : "") : "—"],
-        ["Parçalar", (ext.parts || []).map(p => ({ frontend: "arayüz", backend: "sunucu", worker: "worker", actions: "işlemler" }[p] || p)).join(", ") || "—"]
+          this.__chip(kindText[0], kindText[1])]
       ];
       const grid = new qx.ui.container.Composite(new qx.ui.layout.Grid(10, 4));
       grid.getLayout().setColumnFlex(1, 1);
@@ -223,11 +223,23 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
         win.set({ height: Math.min(700, qx.core.Init.getApplication().getRoot().getBounds().height - 60), resizable: true });
       }
       const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(8));
-      this.__fillBody(body, ext, tabs);
+      const { save, view } = this.__fillBody(body, ext, tabs);
       win.add(body, { flex: 1 });
       const close = new qx.ui.form.Button("Kapat");
       close.addListener("execute", () => win.close());
-      D.buttons(win, [close]);
+      // Kaydet, Kapat'ın yanında (kullanıcı isteği 2026-12-12). Sekmeli pencerede yalnız «Ayarlar» sekmesindeyken görünür:
+      // öteki sekmelerin kendi içeriği vardır, bu düğme eklentinin ayar formunu kaydeder.
+      if (save) {
+        if (view) {
+          const sync = () => save.setVisibility(view.getSelection()[0] && view.getSelection()[0].getUserData("key") == null
+            ? "visible" : "excluded");
+          view.addListener("changeSelection", sync);
+          sync();
+        }
+        D.buttons(win, [save, close]);
+      } else {
+        D.buttons(win, [close]);
+      }
       win.open();
     },
 
@@ -364,16 +376,16 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       });
     },
 
-    /** Pencere gövdesi: açıklama + form ya da sekmeler. */
+    /** Pencere gövdesi: açıklama + form ya da sekmeler. @return {Map} {save: Kaydet düğmesi ya da null, view: sekme görünümü ya da null} */
     __fillBody(body, ext, tabs) {
       const esc = v => qx.bom.String.escape(String(v == null ? "" : v));
       if (ext.description) {
         body.add(new qx.ui.basic.Label(esc(ext.description)).set({ rich: true, wrap: true, textColor: "app-muted", maxWidth: 940 }));
       }
-      const settingsPane = this.__settingsPane(ext);
+      const { pane: settingsPane, save } = this.__settingsPane(ext);
       if (!tabs.length) {
         body.add(settingsPane);
-        return;
+        return { save, view: null };
       }
       const view = new qx.ui.tabview.TabView().set({ contentPadding: [10, 4, 4, 4] });
       const first = new qx.ui.tabview.Page("Ayarlar");
@@ -395,14 +407,15 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
         view.add(page);
       });
       body.add(view, { flex: 1 });
+      return { save, view };
     },
 
-    /** Şema formu + Kaydet (şeması yoksa bilgi satırı). */
+    /** Şema formu (şeması yoksa bilgi satırı). @return {Map} {pane, save: Kaydet düğmesi — pencerenin düğme sırasına konur — ya da null} */
     __settingsPane(ext) {
       const pane = new qx.ui.container.Composite(new qx.ui.layout.VBox(8)).set({ maxWidth: 520 });
       if (!ext.settings || !ext.settings.length) {
         pane.add(new qx.ui.basic.Label("Bu eklentinin ayarı yok.").set({ textColor: "app-muted" }));
-        return pane;
+        return { pane, save: null };
       }
       const form = this.__buildForm(ext);
       pane.add(form);
@@ -410,20 +423,24 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       if (u && !u.is_admin && !(u.features || []).includes("system.extensions.manage")) {
         form.setEnabled(false);
         pane.add(new qx.ui.basic.Label("Eklentiler: yalnız Görür yetkiniz var — ayarlar değiştirilemez.").set({ textColor: "app-muted" }));
-        return pane;
+        return { pane, save: null };
       }
-      const save = new qx.ui.form.Button("Kaydet").set({ allowGrowX: false });
+      const save = new qx.ui.form.Button("Kaydet");
       save.addListener("execute", async () => {
+        save.setEnabled(false);
         try {
           await ankamon.io.Api.put("/extensions/settings", { name: ext.name, values: form.values() });
-          ankamon.ui.Dialog.alert("Eklenti ayarları kaydedildi.");
+          // Onay penceresi yok (kullanıcı isteği 2026-12-12): düğme kısaca «Kaydedildi ✓» der.
+          save.setLabel("Kaydedildi ✓");
+          qx.event.Timer.once(() => !save.isDisposed() && save.setLabel("Kaydet"), null, 1500);
           this._load(); // parolaları yeniden maskeleyip saklı değerleri tazeler
         } catch (e) {
           ankamon.ui.Dialog.error(e);
+        } finally {
+          save.setEnabled(true);
         }
       });
-      pane.add(save);
-      return pane;
+      return { pane, save };
     },
 
     /** Şemadan (ext.settings) alanları olan ankamon.ui.Form. Değerler ext.values'tan yüklenir. */

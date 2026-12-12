@@ -34,5 +34,36 @@ after2 = "        else:\n            worker.src_addr"
 assert before2 in src, "webssh handler.py'daki artık gereksiz 'if not workers' bloğu bulunamadı"
 src = src.replace(before2, after2, 1)
 
+# WebSocket'i POST'tan farklı adres ailesiyle açılan tarayıcı (kullanıcı isteği 2026-12-12, vaka ev-pi): sayfa ve POST IPv4'ten
+# (192.168.0.101), WebSocket aynı sunucu adının IPv6 link-local adresinden (fe80::…) gelebilir. webssh worker'ı istemci
+# IP'siyle eşleştirdiğinden WebSocket "yetkisiz" sayılıp kapatılıyor, terminal açılışta 3 sn sonra kopuyordu (ve sayfa aynı bileti
+# yeniden deneyip «Authentication failed» ile kullanıcı adı/parola formuna düşüyordu). Worker kimliği POST yanıtında yalnız
+# bağlantıyı kuran tarayıcıya verilen, tahmin edilemez rastgele bir değerdir (POST biletle korunur): önce kendi IP'sinde, yoksa
+# öteki IP'lerde aranır.
+before3 = """        workers = clients.get(self.src_addr[0])
+        if not workers:
+            self.close(reason='Websocket authentication failed.')
+            return
+
+        try:
+            worker_id = self.get_value('id')
+        except (tornado.web.MissingArgumentError, InvalidValueError) as exc:
+            self.close(reason=str(exc))
+        else:
+            worker = workers.get(worker_id)
+"""
+after3 = """        try:
+            worker_id = self.get_value('id')
+        except (tornado.web.MissingArgumentError, InvalidValueError) as exc:
+            self.close(reason=str(exc))
+        else:
+            workers = clients.get(self.src_addr[0]) or {}
+            if not workers.get(worker_id):  # ankamon: POST başka adres ailesinden gelmiş olabilir
+                workers = next((w for w in list(clients.values()) if w and w.get(worker_id)), workers)
+            worker = workers.get(worker_id)
+"""
+assert before3 in src, "webssh handler.py'daki WsockHandler.open beklenen gövdeyi içermiyor (sürüm değişmiş olabilir)"
+src = src.replace(before3, after3, 1)
+
 path.write_text(src)
 print("ankamon: webssh handler.py yarış durumu düzeltmesi uygulandı")

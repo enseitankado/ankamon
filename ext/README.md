@@ -26,6 +26,9 @@ alınır. Eklentinin ayarları ve veritabanı verileri silinmez. Gerek: ana maki
 
 `extension.json` isteğe bağlı olarak `version`, `author` ve `license` (SPDX kimliği ya da «Ticari») alanlarını taşıyabilir;
 kartlarda gösterilir (lisans yoksa `REUSE.toml` ya da `LICENSE` başlığından çıkarılır).
+Kart görünümü için iki alan daha eklentinin kendisinde tanımlanır: `summary` (kartta kırpılmadan gösterilen kısa açıklama; en çok
+iki cümle, yaklaşık 120 karakter — uzun `description` ayarlar penceresinde görünür) ve `badge` (kartın sol üstündeki rozetin
+yazısı, 1–3 harf; ör. Antivirüs = `AV`). Tanımlanmazsa kart açıklamanın ilk cümlesini ve ad başharfini kullanır.
 
 ## Yapı
 
