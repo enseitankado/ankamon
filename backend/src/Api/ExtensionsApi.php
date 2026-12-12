@@ -33,9 +33,12 @@ namespace Ankamon\Api;
 use Ankamon\Core\Actions;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\ExtensionInstaller;
 use Ankamon\Core\Extensions;
+use Ankamon\Core\NetifControl;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
+use Ankamon\Core\UpdateControl;
 
 /**
  * Yüklü eklentiler ve ayarları — yalnız yönetici. Çekirdek eklentileri adıyla bilmez; EXT_DIR taranır
@@ -49,13 +52,100 @@ final class ExtensionsApi
     {
         $out = [];
         foreach (Extensions::all() as $name => $ext) {
+            $ext = Extensions::describe($ext);
             $ext['values'] = self::readValues($name, $ext['settings']);
             // Çekirdek ayarı asıl kaynak olan ve orada dolu alanlar (formda salt okunur; bkz. Extensions::coreLocked).
             $ext['core_locked'] = array_values(array_map(static fn($p) => $p['key'],
                 array_filter($ext['settings'], static fn($p) => Extensions::coreLocked($p))));
             $out[] = $ext;
         }
-        return ['extensions' => $out];
+        return ['extensions' => $out, 'helper' => UpdateControl::installed(), 'operation' => self::busy()];
+    }
+
+    /** Ana makine işlemi (eklenti ekleme/silme, güncelleme) sürüyor mu. */
+    private static function busy(): bool
+    {
+        return UpdateControl::run()['state'] === 'running' || is_file(UpdateControl::DIR . '/update-request');
+    }
+
+    private function requireReady(): void
+    {
+        if (!UpdateControl::installed()) {
+            throw new ApiError(503, 'Ana makinedeki yardımcı (ankamon-update) kurulu değil — sunucuda install.sh --update çalıştırın (bir kez).');
+        }
+        if (self::busy()) {
+            throw new ApiError(409, 'Başka bir işlem (güncelleme ya da eklenti değişikliği) sürüyor; bitmesini bekleyin.');
+        }
+    }
+
+    /**
+     * POST /api/extensions/stage {filename, data: base64 zip} — yüklenen eklenti zip'ini doğrular ve hazırlık dizinine açar;
+     * onay penceresi için eklentinin ad/sürüm bilgisini döner. Hiçbir şeyi kurmaz (bkz. install).
+     */
+    public function stage(Request $request, array $user): array
+    {
+        $this->requireReady();
+        $data = (string) $request->input('data');
+        if ($data === '') {
+            throw ApiError::badRequest('Dosya boş.');
+        }
+        $bin = base64_decode($data, true);
+        unset($data);
+        if ($bin === false || strlen($bin) < 100) {
+            throw ApiError::badRequest('Dosya okunamadı.');
+        }
+        if (strlen($bin) > 16 * 1024 * 1024) {
+            throw ApiError::badRequest('Dosya çok büyük (en çok 16 MB).');
+        }
+        $tmp = tempnam(sys_get_temp_dir(), 'ankext');
+        try {
+            file_put_contents($tmp, $bin);
+            unset($bin);
+            $info = ExtensionInstaller::stage($tmp, (string) $request->input('filename'));
+        } finally {
+            @unlink((string) $tmp);
+        }
+        Audit::log($user, $request, 'extensions.stage', $info['name']);
+        return $info;
+    }
+
+    /** POST /api/extensions/install {name} — hazırlanmış eklentiyi kurar (imaj yeniden derlenir, Ankamon yeniden başlar). */
+    public function install(Request $request, array $user): array
+    {
+        $name = (string) $request->input('name');
+        if (ExtensionInstaller::staged($name) === null) {
+            throw ApiError::badRequest('Yüklenecek eklenti hazır değil; dosyayı yeniden seçin.');
+        }
+        $this->requireReady();
+        NetifControl::hostExt('ext-install', $name, (int) $user['id']);
+        Audit::log($user, $request, 'extensions.install', $name);
+        return ['ok' => true];
+    }
+
+    /** DELETE /api/extensions {name} — eklentiyi dosyalarıyla siler (ayarları ve veritabanı verileri kalır); imaj yeniden derlenir. */
+    public function remove(Request $request, array $user): array
+    {
+        $name = (string) $request->input('name');
+        if (Extensions::get($name) === null) {
+            throw ApiError::badRequest('Bilinmeyen eklenti.');
+        }
+        $this->requireReady();
+        NetifControl::hostExt('ext-remove', $name, (int) $user['id']);
+        Audit::log($user, $request, 'extensions.remove', $name);
+        return ['ok' => true];
+    }
+
+    /** DELETE /api/extensions/stage {name} — hazırlanmış (kurulmamış) eklentiyi atar. */
+    public function discard(Request $request, array $user): array
+    {
+        ExtensionInstaller::discard((string) $request->input('name'));
+        return ['ok' => true];
+    }
+
+    /** GET /api/extensions/operation — süren/biten eklenti işleminin adımı, yüzdesi ve günlüğü. */
+    public function operation(Request $request, array $user): array
+    {
+        return UpdateControl::operation();
     }
 
     /** Eklentilerin etkin/pasif durumu (ad → bool); 'user' erişimi — frontend sekmeleri buna göre gösterir. */

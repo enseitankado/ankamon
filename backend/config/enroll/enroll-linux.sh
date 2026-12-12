@@ -709,6 +709,20 @@ hesap_teshis() {
   if [ -n "$son" ] && [ "$son" -le $(($(date +%s) / 86400)) ] 2>/dev/null; then
     bulgu "Cihaz yönetici hesabının süresi dolmuş; uzaktan giriş bu yüzden reddedilir. Elle düzeltilmeli."
   fi
+  # Kilitli (parolası "!" ile başlayan) hesap: PAM'siz sshd anahtarı bile reddeder (Debian/Raspberry Pi OS'ta UsePAM açıktır,
+  # sorun olmaz). Yönetici (root) hesabı parolasız-kilitli olabilir; parola AÇILMAZ, yalnız "kilitli" işareti "parola yok"
+  # (*) olur: parolayla giriş yine imkânsız, anahtarla giriş çalışır.
+  kilit=$(awk -F: -v u="$SSH_USER" '$1 == u { print $2 }' /etc/shadow 2>/dev/null)
+  case "$kilit" in
+    '!'*)
+      if "$(command -v sshd || echo /usr/sbin/sshd)" -T 2>/dev/null | grep -qx 'usepam no'; then
+        if has usermod && usermod -p '*' "$SSH_USER" >> "$LOG" 2>&1; then
+          bulgu "Cihaz yönetici hesabı kilitliydi (yönetim servisi PAM kullanmadığından anahtarı da reddederdi); parola açılmadan, yalnız anahtarla girişe uygun hale getirildi."
+        else
+          bulgu "Cihaz yönetici hesabı kilitli; yönetim servisi bu yüzden anahtarı reddedebilir. Elle düzeltilmeli."
+        fi
+      fi ;;
+  esac
   case "$(awk -F: -v u="$SSH_USER" '$1 == u { print $7 }' /etc/passwd)" in
     */nologin|*/false) bulgu "Cihaz yönetici hesabında komut çalıştırma kapatılmış; elle açılmalı." ;;
   esac

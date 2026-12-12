@@ -51,6 +51,7 @@ import asyncio
 import logging
 import os
 import re
+import resource
 
 from . import vncauth
 
@@ -59,8 +60,20 @@ log = logging.getLogger("ankamon.screen.shared")
 LINGER_SECONDS = int(os.environ.get("SCREEN_SHARED_LINGER", "15"))
 REFLECT_START_TIMEOUT = 20      # çoğaltıcının yerel portu açması için en uzun bekleme (sn)
 CLOSE_FEED_ENDED = 4010         # tarayıcı hemen yeniden bağlanır (bkz. screen/index.html onClose)
+# Çoğaltıcının açık dosya sınırı. libvncserver (0.9.15) her yeni izleyiciyi kabul ederken 3'ten sınıra kadar her fd'yi
+# fcntl(F_GETFD) ile tek tek yoklar. Debian'ın containerd'si (LimitNOFILE=infinity) konteynere ~1 milyar sınır verir:
+# yoklama ~3,5 dk sürer, izleyiciye RFB başlığı gelmez, tarayıcı 40 sn'de vazgeçer, ekran hiç görünmez (Raspberry Pi
+# + Debian 13 docker.io, Windows cihazında ölçüldü 2026-12-12). İzleyici başına bir soket: 4096 fazlasıyla yeter.
+REFLECT_NOFILE = 4096
 
 _PORT = re.compile(rb"PORT=(\d+)")
+
+
+def _limit_nofile() -> None:
+    """Çoğaltıcının alt sürecinde (exec'ten önce) açık dosya sınırını REFLECT_NOFILE'a indirir (bkz. orada)."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft == resource.RLIM_INFINITY or soft > REFLECT_NOFILE:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (REFLECT_NOFILE, hard))
 
 
 class FeedRefused(Exception):
@@ -160,7 +173,7 @@ class ScreenFeed:
             argv += ["-nocursor"]
         self._reflector = await asyncio.create_subprocess_exec(
             *argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT, env={"PATH": env["PATH"], "HOME": "/tmp"})
+            stderr=asyncio.subprocess.STDOUT, env={"PATH": env["PATH"], "HOME": "/tmp"}, preexec_fn=_limit_nofile)
         seen = b""
         try:
             async with asyncio.timeout(REFLECT_START_TIMEOUT):

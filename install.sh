@@ -261,12 +261,14 @@ usage() {
 }
 
 MODE=install
+LOCAL=   # --yerel: kodu uzaktan almadan olduğu gibi yeniden derler (Sistem ▸ Eklentiler: eklenti ekleme/silme)
 for arg in "$@"; do
     case "$arg" in
         --update|-u) MODE=update ;;
+        --yerel) MODE=update; LOCAL=1 ;;
         --help|-h) usage ;;
         --duz) ANKAMON_DUZ=1 ;;
-        *) die "Bilinmeyen seçenek: $arg (kullanım: install.sh [--update] [--duz])" ;;
+        *) die "Bilinmeyen seçenek: $arg (kullanım: install.sh [--update | --yerel] [--duz])" ;;
     esac
 done
 
@@ -727,11 +729,16 @@ if [ "$MODE" = update ]; then
         die "Yukarıdaki dosyalar bu sunucuda elle değiştirilmiş; güncelleme bunları silerdi. Değişiklikleri geri alın (git -C $INSTALL_DIR checkout -- .) ya da başka yere kaydedip yeniden deneyin."
     fi
     OLD_REV=$(git_ rev-parse HEAD)
-    say "Yeni sürüm denetleniyor ($BRANCH)…"
-    git_ fetch --depth 1 origin "$BRANCH"
-    NEW_REV=$(git_ rev-parse FETCH_HEAD)
-    if [ "$OLD_REV" = "$NEW_REV" ]; then
-        say "Kod zaten güncel ($(git_ log -1 --format='%h %s' HEAD)); imaj ve servisler denetleniyor."
+    if [ -n "$LOCAL" ]; then
+        NEW_REV=$OLD_REV
+        say "Yerel yeniden derleme: kod uzaktan alınmıyor; imaj şimdiki kodla (eklentiler dahil) yeniden derlenecek."
+    else
+        say "Yeni sürüm denetleniyor ($BRANCH)…"
+        git_ fetch --depth 1 origin "$BRANCH"
+        NEW_REV=$(git_ rev-parse FETCH_HEAD)
+        if [ "$OLD_REV" = "$NEW_REV" ]; then
+            say "Kod zaten güncel ($(git_ log -1 --format='%h %s' HEAD)); imaj ve servisler denetleniyor."
+        fi
     fi
 fi
 
@@ -891,7 +898,7 @@ if [ "$MODE" = update ]; then
         # .env ve data/ depo dışındadır (.gitignore) — reset onlara dokunmaz.
         git_ reset -q --hard "$NEW_REV"
     fi
-    update_extensions
+    [ -n "$LOCAL" ] || update_extensions
 fi
 prepare_env
 check_ports
@@ -986,6 +993,66 @@ WantedBy=multi-user.target"
     as_root systemctl restart ankamon-hostctl.path || warn "ankamon-hostctl.path başlatılamadı (bkz. journalctl -u ankamon-hostctl)."
 }
 
+# ------------------------------------------------------------------ Güncelleme yardımcısı (ankamon-update)
+# Sistem ▸ Güncelle (kullanıcı isteği 2026-12-12): arayüz yeni sürüm olup olmadığını gösterir ve yöneticinin isteğiyle
+# Ankamon'u ve eklentileri uzak depodan güncelleyip canlıya alır. Konteyner depoyu ve git'i göremez; istek <DATA_DIR>/hostctl/
+# update-request dosyasına (netif-ops yazar) düşer, systemd ankamon-update.path yardımcıyı (scripts/ankamon-update-host.sh)
+# çalıştırır: denetim → update-status, güncelleme → install.sh --update (günlük update.log, durum update-run). ankamon-update.timer
+# her gün yeni sürümü denetler. Yardımcı betik çalışırken değişirse bozulmasın diye yeni dosya olarak (mv) yerleştirilir.
+# Kaldırmak için: sudo systemctl disable --now ankamon-update.path ankamon-update.timer
+configure_update_helper() {
+    local data_dir dir helper=/usr/local/sbin/ankamon-update src="$INSTALL_DIR/scripts/ankamon-update-host.sh"
+    local u=/etc/systemd/system
+    have systemctl || { warn "systemd yok; Sistem ▸ Güncelle çalışmayacak."; return 0; }
+    [ -f "$src" ] || { warn "$src yok; Sistem ▸ Güncelle kurulamadı."; return 0; }
+    data_dir=$(env_value DATA_DIR); data_dir=${data_dir:-./data}
+    case "$data_dir" in /*) ;; *) data_dir="$INSTALL_DIR/${data_dir#./}" ;; esac
+    dir="$data_dir/hostctl"
+    local want_path="[Unit]
+Description=ankamon: Sistem ▸ Güncelle isteği (denetle / güncelle)
+
+[Path]
+PathExists=$dir/update-request
+
+[Install]
+WantedBy=paths.target"
+    local want_svc="[Unit]
+Description=ankamon: yeni sürüm denetimi ve güncelleme (Sistem ▸ Güncelle)
+
+[Service]
+Type=oneshot
+TimeoutStartSec=infinity
+ExecStart=$helper $INSTALL_DIR $dir"
+    local want_timer="[Unit]
+Description=ankamon: günlük yeni sürüm denetimi
+
+[Timer]
+OnCalendar=*-*-* 04:40:00
+RandomizedDelaySec=45min
+Persistent=true
+
+[Install]
+WantedBy=timers.target"
+    as_root mkdir -p "$dir"
+    if ! as_root cmp -s "$src" "$helper" || [ "$(cat $u/ankamon-update.path 2>/dev/null)" != "$want_path" ] \
+        || [ "$(cat $u/ankamon-update.service 2>/dev/null)" != "$want_svc" ] || [ "$(cat $u/ankamon-update.timer 2>/dev/null)" != "$want_timer" ]; then
+        say "Güncelleme yardımcısı kuruluyor (ankamon-update — Sistem ▸ Güncelle)…"
+        as_root install -m 755 "$src" "$helper.new" && as_root mv -f "$helper.new" "$helper"
+        printf '%s\n' "$want_path" | as_root tee $u/ankamon-update.path >/dev/null
+        printf '%s\n' "$want_svc" | as_root tee $u/ankamon-update.service >/dev/null
+        printf '%s\n' "$want_timer" | as_root tee $u/ankamon-update.timer >/dev/null
+        as_root systemctl daemon-reload
+    fi
+    # Arayüzün "yardımcı kurulu" işareti (Core\UpdateControl).
+    printf '1\n' | as_root tee "$dir/update-helper" >/dev/null
+    as_root chmod 644 "$dir/update-helper"
+    as_root systemctl enable ankamon-update.path ankamon-update.timer >/dev/null 2>&1 || true
+    as_root systemctl restart ankamon-update.path || warn "ankamon-update.path başlatılamadı (bkz. journalctl -u ankamon-update)."
+    as_root systemctl start ankamon-update.timer >/dev/null 2>&1 || true
+    # İlk durum dosyası için bir denetim (arka planda; ağ yoksa kurulumu bekletmez).
+    as_root systemctl start --no-block ankamon-update.service >/dev/null 2>&1 || true
+}
+
 # Temel imajlar derlemeden ÖNCE docker pull ile çekilir: klasik depoda yarıda kesilen katman yeniden denemede kaldığı yerden
 # sürer (derleyicinin kendi çekişi bunu yapmaz). Yalnız bu makinenin mimarisine ait aşamalar (Dockerfile'da "-amd64"/"-arm64"
 # ile biten aşama adları) çekilir. Çekilemeyen imajı derleme kendisi yeniden dener.
@@ -1003,6 +1070,41 @@ pull_base_images() {
         done
     done
 }
+
+# Sistem ▸ Eklentiler'in "yüklenme tarihi / kaynak / kod" bilgisi: her eklenti dizinine .installed (JSON) yazılır; imajla birlikte
+# konteynere girer (Core\Extensions okur). İlk görüldüğü an korunur; kod (git kısa kodu) her derlemede tazelenir.
+stamp_extensions() {
+    local d name old at src rev
+    for d in "$INSTALL_DIR"/ext/*/; do
+        d=${d%/}; name=${d##*/}
+        [ -d "$d" ] || continue
+        old=$(cat "$d/.installed" 2>/dev/null || true)
+        at=$(printf '%s' "$old" | sed -n 's/.*"installed_at": *\([0-9]\+\).*/\1/p')
+        src=$(printf '%s' "$old" | sed -n 's/.*"source": *"\([a-z]*\)".*/\1/p')
+        # İlk damgada gerçek yüklenme anına en yakın değer: dizinin oluşma (yoksa değişiklik) zamanı.
+        [ -n "$at" ] || at=$(stat -c %W "$d" 2>/dev/null || echo 0)
+        [ "${at:-0}" -gt 0 ] 2>/dev/null || at=$(stat -c %Y "$d" 2>/dev/null || date +%s)
+        [ -n "$src" ] || { [ -d "$d/.git" ] && src=git || src=manual; }
+        rev=
+        [ ! -d "$d/.git" ] || rev=$(ext_git "$d" log -1 --format=%h 2>/dev/null || true)
+        printf '{"installed_at": %s, "source": "%s", "commit": "%s"}\n' "$at" "$src" "$rev" | run tee "$d/.installed" >/dev/null || true
+    done
+}
+# Yeniden başlamadan hemen önce bağlı kullanıcılara haber (Core\RestartNotice; arayüz 15 sn'de bir yoklar): hostctl/restart-notice =
+# "<başlama anı epoch> <işlemi başlatan kullanıcı kimliği>"; kısa bir bekleme verilir ki herkes görsün. Yeniden başlatmayı
+# başlatan kullanıcı (ANKAMON_NOTICE_BY) uyarılmaz: kendi penceresinde adım adım izler.
+announce_restart() {
+    local dir
+    dir=$(env_value DATA_DIR); dir=${dir:-./data}
+    case "$dir" in /*) ;; *) dir="$INSTALL_DIR/${dir#./}" ;; esac
+    [ -d "$dir/hostctl" ] || return 0
+    stack_running || return 0
+    printf '%s %s\n' "$(( $(date +%s) + 20 ))" "${ANKAMON_NOTICE_BY:-0}" | as_root tee "$dir/hostctl/restart-notice" >/dev/null
+    as_root chmod 644 "$dir/hostctl/restart-notice"
+    say "Bağlı kullanıcılara yeniden başlatma uyarısı veriliyor (20 sn)…"
+    sleep 20
+}
+stamp_extensions
 
 # Yeni imaj, ESKİ sistem çalışırken derlenir: derleme başarısız olursa çalışan sisteme hiç dokunulmaz.
 say "Temel imajlar indiriliyor (yavaş ya da filtreli ağda birkaç dakika sürebilir)…"
@@ -1038,6 +1140,8 @@ configure_avahi || warn "Avahi ayarlanamadı; istemciler sunucuya IP adresiyle b
 configure_name_firewall || warn "Güvenlik duvarında ad çözümü portları açılamadı; istemciler sunucuya IP adresiyle bağlanabilir."
 configure_netguard || warn "Ağlar arası yalıtım ayarlanamadı."
 configure_hostctl || warn "Bilgisayar adı yardımcısı kurulamadı; ad arayüzden değiştirilemeyecek."
+configure_update_helper || warn "Güncelleme yardımcısı kurulamadı; Sistem ▸ Güncelle çalışmayacak."
+announce_restart
 say "Servisler başlatılıyor…"
 compose up -d --remove-orphans
 

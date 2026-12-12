@@ -89,6 +89,34 @@ final class NetifControl
         self::request("hostname\n$name\n", 45, 'Bilgisayar adı değiştirilemedi');
     }
 
+    /** Sistem ▸ Güncelle: "update-check" / "update-apply" isteğini netif-ops aracılığıyla ana makine yardımcısına iletir. @throws ApiError */
+    public static function hostUpdate(string $action): void
+    {
+        if (!in_array($action, ['update-check', 'update-apply'], true)) {
+            throw ApiError::badRequest('Geçersiz işlem.');
+        }
+        self::request("$action\n\n", self::WAIT_SECONDS, 'Güncelleme isteği iletilemedi');
+    }
+
+    /** Eklenti hazırlık dizini: PHP'nin yazabildiği, root netif-ops'un okuduğu yer (bkz. Extensions::stage). */
+    public static function stageDir(string $name): string
+    {
+        return self::REQUESTS . '/stage-' . $name;
+    }
+
+    /**
+     * Sistem ▸ Eklentiler: "ext-remove" / "ext-install" isteğini netif-ops aracılığıyla ana makine yardımcısına iletir
+     * (silme/yerleştirme, imaj yeniden derleme ve yeniden başlatma orada; ilerleme update-run + update.log, bkz. UpdateControl).
+     * @throws ApiError
+     */
+    public static function hostExt(string $action, string $name, int $byUserId): void
+    {
+        if (!in_array($action, ['ext-remove', 'ext-install'], true) || !preg_match('/^[a-z0-9][a-z0-9_-]{0,40}$/', $name)) {
+            throw ApiError::badRequest('Geçersiz eklenti işlemi.');
+        }
+        self::request("$action\n$name\n$byUserId\n", 60, 'Eklenti isteği iletilemedi');
+    }
+
     /** İsteği root netif-ops servisine dosyayla iletir ve sonucunu bekler. @throws ApiError */
     private static function request(string $body, int $waitSeconds, string $failPrefix): void
     {

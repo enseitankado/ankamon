@@ -155,8 +155,8 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       // Sistem menüsünün eskiden yalnız yöneticiye açık ekranları (kullanıcı isteği 2026-12-10). Kullanıcı/yetki yönetimi ve
       // Ayarlar (cihaz yönetici hesabı, uzak bağlantı güveni, sunucunun ağı) burada yok: yalnız yöneticide.
       { id: "sunucu", label: "Ankamon sunucusu (Sistem menüsü)",
-        hint: "Genel, Zamanlanmış görevler, Altyapı, Yedekler, Disk kullanımı, Eklentiler, Kapat — ekran başına Görür / Yönetir",
-        keys: ["system.overview", "system.schedules", "system.schedules.manage", "infra.services", "infra.services.manage",
+        hint: "Genel, Güncelle, Zamanlanmış görevler, Altyapı, Yedekler, Disk kullanımı, Eklentiler, Kapat — ekran başına Görür / Yönetir",
+        keys: ["system.overview", "system.update", "system.update.manage", "system.schedules", "system.schedules.manage", "infra.services", "infra.services.manage",
           "infra.database", "infra.config", "infra.software", "backups", "backups.manage", "diskusage", "logs.manage",
           "system.extensions", "system.extensions.manage", "system.shutdown", "system.shutdown.manage"] }
     ],
@@ -228,7 +228,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
           + "kayıtları/envanter ve arıza kayıtları), Ankamon oturum denetimi ve Ankamon sunucusunun yönetimi (servisler, "
           + "eklentiler, yedek planı, kapatma) hariç.",
         all: true, except: ["logs.manage", "sessions.manage", "sessions.hosts", "envanter.yonetim", "ariza.yonetim", "logins", "users.create",
-          "infra.services.manage", "backups.manage", "system.extensions.manage", "system.shutdown", "system.shutdown.manage"] },
+          "infra.services.manage", "backups.manage", "system.extensions.manage", "system.update.manage", "system.shutdown", "system.shutdown.manage"] },
       { id: "tam", label: "Tam yetki (yönetici olmadan)",
         hint: "Listedeki bütün yetkiler (kendi yetkileri kadarıyla kullanıcı ekleme dahil). Var olan hesapları düzenleme/silme ve " +
           "Ayarlar yine yalnız ankamon hesabındadır.",

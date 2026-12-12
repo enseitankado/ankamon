@@ -61,6 +61,9 @@ PROFILES = {
 # Çıkış kodları (köprü bunları WebSocket kapanış kodlarına çevirir).
 EXIT_NO_X11VNC = 127
 EXIT_START_FAILED = 4
+# Cihazda grafik oturumu (X sunucusu) yok — masaüstüsüz (sunucu / Raspberry Pi OS Lite). Bu durumda x11vnc'nin yapabileceği bir
+# şey yoktur: kurulumu da denenmez (kullanıcı isteği 2026-12-12). 5/6 sshpass'ın, 255 ssh'ın kodudur; 9 çakışmaz.
+EXIT_NO_DISPLAY = 9
 
 # Etkin VT'deki Xorg seçilir: ETAP'ta kullanıcı değiştirince her oturum ayrı X sunucusunda (:0, :1…)
 # kalır; ekranda görünen, /sys/class/tty/tty0/active'in gösterdiği VT'dekidir. -auth dosyası Xorg'un
@@ -75,6 +78,9 @@ set -- $(ps -eo args= | awk -v vt="vt${vt#tty}" '
   $1 ~ /(^|\/)Xorg$/ { d = ""; a = ""; m = 0
     for (i = 2; i <= NF; i++) { if ($i ~ /^:[0-9]+$/) d = $i; if ($i == "-auth") a = $(i + 1); if ($i == vt) m = 1 }
     if (m && d != "") { print d, a; exit } }')
+# Ekranda çalışan Xorg yoksa ve hiçbir X soketi de yoksa (Xwayland/Xvnc/Xvfb dahil) cihaz masaüstüsüzdür: x11vnc'ye hiç
+# gerek yok (kurulum da denenmez), net bir kodla çıkılır.
+if [ -z "$1" ] && ! ls /tmp/.X11-unix/X* >/dev/null 2>&1; then exit 9; fi
 disp=${1:-:0}
 auth=${2:-}
 command -v x11vnc >/dev/null 2>&1 || exit 127

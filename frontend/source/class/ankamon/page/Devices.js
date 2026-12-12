@@ -55,7 +55,7 @@ qx.Class.define("ankamon.page.Devices", {
    * @param user {Map} oturum kullanıcısı
    * @param embed {Map?} Ağ ▸ Varlıklar'ın ekran görünümü bu sayfayı gömer (kullanıcı isteği 2026-12-11 — kod kopyalanmaz):
    *   {barHost: araç çubuğunun ekleneceği kap, assets: () → {rank: Map(cihaz kaydı → Varlıklar'daki sırası), sorted: sütunla sıralı mı},
-   *   onList: () → Liste düğmesine basıldı}
+   *   onList: () → Liste düğmesine basıldı, onSelect: () → kutucuk seçimi değişti (Varlıklar'ın «Grup oluştur» düğmesi sayıyı gösterir)}
    */
   construct(user, embed = null) {
     super(user, "Cihazlar"); // başlık gösterilmez (page.Base); sayfa her varlık grubunun cihaz listesidir
@@ -2307,6 +2307,9 @@ qx.Class.define("ankamon.page.Devices", {
       this.__pushSelection();
       if (this.__actionBar) {
         this.__actionBar.refresh();
+      }
+      if (this.__embed && this.__embed.onSelect) {
+        this.__embed.onSelect();
       }
     },
 

@@ -99,7 +99,10 @@ final class EnrollApi
     {
         $minutes = max(5, min(self::MAX_MINUTES, (int) ($request->input('minutes') ?? 60)));
         $uses = max(1, min(200, (int) ($request->input('max_uses') ?? 1)));
-        return self::newToken($request, $user, $minutes, $uses);
+        // Varlıklar ▸ Ekle komutu (kullanıcı isteği 2026-12-12): komutu oturum açmış yönetici üretir; betikle gelen istemci ikinci
+        // bir onay beklemeden doğrudan eklenir. Komut başka bilgisayarda çalışacağından IP'ye bağlanmaz (bind_ip yok); kod
+        // süreli, cihaz sayısı sınırlı ve iptal edilebilir kalır.
+        return self::newToken($request, $user, $minutes, $uses, true);
     }
 
     /**

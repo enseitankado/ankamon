@@ -335,5 +335,41 @@ class AutoinstallSettingTest(unittest.TestCase):
             self.assertEqual(queries[0][1], ("screen_vnc_autoinstall",))
 
 
+class ReflectorNofileTest(unittest.TestCase):
+    """Çoğaltıcı (x11vnc -reflect) yüksek açık dosya sınırıyla başlamamalı: libvncserver her izleyici kabulünde 3'ten
+    sınıra kadar her fd'yi yoklar (bkz. shared_feed.REFLECT_NOFILE)."""
+
+    def _child_soft_limit(self, parent_soft):
+        import resource
+        from ankamon.screen import shared_feed
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        if parent_soft > hard:
+            self.skipTest("sert sınır sınama değerinden düşük")
+
+        def pre():
+            resource.setrlimit(resource.RLIMIT_NOFILE, (parent_soft, hard))
+            shared_feed._limit_nofile()
+        out = subprocess.run(["sh", "-c", "ulimit -n"], capture_output=True, text=True, preexec_fn=pre, check=True)
+        return int(out.stdout.strip())
+
+    def test_lowers_high_limit(self):
+        from ankamon.screen import shared_feed
+        import resource
+        hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+        high = hard if hard != resource.RLIM_INFINITY else 1 << 20
+        if high <= shared_feed.REFLECT_NOFILE:
+            self.skipTest("sert sınır zaten düşük")
+        self.assertEqual(self._child_soft_limit(high), shared_feed.REFLECT_NOFILE)
+
+    def test_keeps_low_limit(self):
+        self.assertEqual(self._child_soft_limit(256), 256)
+
+    def test_reflector_spawned_with_limit(self):
+        from ankamon.screen import shared_feed
+        with open(shared_feed.__file__, encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn("preexec_fn=_limit_nofile", src)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -44,6 +44,10 @@ qx.Class.define("ankamon.page.System", {
     if (this._can("system.overview")) {
       this.__tabs.add(new ankamon.ui.system.Overview(this));
     }
+    // Güncelle (kullanıcı isteği 2026-12-12): Ankamon ve eklentilerin yeni sürümü, elle güncelleme (Genel'in hemen yanında).
+    if (this._can("system.update")) {
+      this.__tabs.add(new ankamon.ui.system.Update(this));
+    }
     if (this._can("system.schedules")) {
       this.__tabs.add(new ankamon.ui.system.Schedules(this));
     }

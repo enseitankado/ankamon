@@ -115,7 +115,7 @@ RUN sed -i 's|https://|http://|' /etc/apk/repositories \
       bash tzdata curl supervisor su-exec \
       nginx \
       php84 php84-fpm php84-pdo php84-pdo_pgsql php84-opcache php84-session \
-      php84-ctype php84-mbstring php84-tokenizer php84-openssl php84-phar php84-curl php84-simplexml \
+      php84-ctype php84-zip php84-mbstring php84-tokenizer php84-openssl php84-phar php84-curl php84-simplexml \
       grafana telegraf \
       rsyslog rsyslog-pgsql rsyslog-mmutf8fix \
       python3 py3-psycopg py3-yaml ansible-core openssh-client sshpass fping iproute2-ss \

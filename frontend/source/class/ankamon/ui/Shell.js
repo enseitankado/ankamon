@@ -232,6 +232,10 @@ qx.Class.define("ankamon.ui.Shell", {
 
     // Sol menü genişliği (piksel): varsayılan ve kayıtlı değerin uygulanacağı sınırlar.
     NAV_DEFAULT: 250,
+    /** Menü yazı boyutu (px, kullanıcı isteği 2026-12-12): A− / A+ ile 1 px adımla; tercih users.ui_prefs["nav.fontSize"]. */
+    NAV_FONT_DEFAULT: 13,
+    NAV_FONT_MIN: 10,
+    NAV_FONT_MAX: 20,
     NAV_MIN: 150,
     NAV_MAX: 600,
 
@@ -346,9 +350,9 @@ qx.Class.define("ankamon.ui.Shell", {
       // Servisler, Veritabanı, Yapılandırma (ve Yazılımlar) Altyapı'ya taşındı (kullanıcı isteği 2026-12-03 — aşağıda "infra").
       // "Kapat" (kullanıcı isteği 2026-12-09): kontrollü kapatma (ui.system.Shutdown).
       // Sekme başına Görür/Yönetir (kullanıcı isteği 2026-12-10; eskiden yalnız yönetici): page.System yalnız yetkili sekmeleri kurar.
-      { id: "system", label: "Sistem", features: ["system.overview", "system.schedules", "system.extensions", "system.shutdown"],
+      { id: "system", label: "Sistem", features: ["system.overview", "system.update", "system.schedules", "system.extensions", "system.shutdown"],
         retap: true, create: u => new ankamon.page.System(u),
-        tabs: [["Genel", "system.overview"], ["Zamanlanmış görevler", "system.schedules"], ["Eklentiler", "system.extensions"],
+        tabs: [["Genel", "system.overview"], ["Güncelle", "system.update"], ["Zamanlanmış görevler", "system.schedules"], ["Eklentiler", "system.extensions"],
           ["Kapat", "system.shutdown"]].map(([label, feature]) => ({ key: label, label, feature })) },
       // Kullanıcılar ve Ayarlar "Sistem"in altında (kullanıcı isteği).
       // Disk kullanımı ve veri silme (eski açılır pencere — kullanıcı isteği: Sistem altında sayfa).
@@ -412,6 +416,7 @@ qx.Class.define("ankamon.ui.Shell", {
     __tree: null,
     __navPane: null,
     __navFilter: null,
+    __navTinted: null,
     __navQuery: "",
     __navOpenSaved: null,
     __navHidden: null,
@@ -496,7 +501,16 @@ qx.Class.define("ankamon.ui.Shell", {
      * yanındaki simge düğmesi aramayı temizler (kullanıcı isteği 2026-12-11).
      */
     __createNavFilter() {
-      const field = new qx.ui.form.TextField().set({ placeholder: "Menüde ara…", liveUpdate: true,  });
+      // İç dolgu az: kutu daha narin görünür (kullanıcı isteği 2026-12-12).
+      const field = new qx.ui.form.TextField().set({ placeholder: "Menüde ara…", liveUpdate: true, padding: [1, 6] });
+      // Kutunun yazısı menüyle aynı: aile, boyut (menü boyutu — A−/A+) ve ağırlık (500) — bkz. __styleNavLevels.
+      const setFieldFont = () => {
+        const navFont = new qx.bom.Font();
+        navFont.set({ family: ankamon.ui.Shell.NAV_FONT_FAMILY, size: this.__navFontSize() });
+        navFont.setWeight("500");
+        field.setFont(navFont);
+      };
+      setFieldFont();
       field.setToolTipText("Yazdıkça sol menü süzülür ve eşleşen bölümler açılır. Enter ilk eşleşeni açar, Esc aramayı temizler.");
       field.addListener("changeValue", e => this.__filterTree(e.getData() || ""));
       field.addListener("keypress", e => {
@@ -520,10 +534,55 @@ qx.Class.define("ankamon.ui.Shell", {
       });
       field.addListener("changeValue", e => clear.setEnabled(!!e.getData()));
       ankamon.ui.table.ActiveFilterTint.attach(field, { note: "Menü süzülüyor — temizleyince bütün seçenekler görünür." });
-      const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(4)).set({ margin: [6, 8, 4, 8] });
+      const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(3)).set({ margin: [6, 8, 4, 8] });
       row.add(field, { flex: 1 });
       row.add(clear);
+      // Menü yazı boyutu: bitişik küçük A− / A+ (kullanıcı isteği 2026-12-12). Sınırda ilgili düğme kapanır; ipucu geçerli boyutu söyler.
+      const S = ankamon.ui.Shell;
+      const step = (label, delta, tip) => {
+        const b = new qx.ui.form.Button(label).set({ width: 26, minWidth: 26, padding: [0, 2], center: true, focusable: false });
+        b.getChildControl("label").setFont("bold");
+        b.setUserData("tip", tip);
+        b.addListener("execute", () => this.__setNavFontSize(this.__navFontSize() + delta));
+        return b;
+      };
+      const smaller = step("A−", -1, "Menü yazısını küçült");
+      const larger = step("A+", +1, "Menü yazısını büyüt");
+      const sync = () => {
+        const size = this.__navFontSize();
+        smaller.setEnabled(size > S.NAV_FONT_MIN);
+        larger.setEnabled(size < S.NAV_FONT_MAX);
+        [smaller, larger].forEach(b => b.setToolTipText(`${b.getUserData("tip")} (şimdi ${size} px)`));
+        setFieldFont();
+      };
+      row.add(smaller);
+      row.add(larger);
+      this.__navFontSync = sync;
+      sync();
       return row;
+    },
+
+    /** Menü yazı boyutu (px): kayıtlı tercih, sınırlar içinde; yoksa 13. */
+    __navFontSize() {
+      const S = ankamon.ui.Shell;
+      const v = Math.round(Number(((this.__user && this.__user.ui_prefs) || {})["nav.fontSize"]));
+      return v >= S.NAV_FONT_MIN && v <= S.NAV_FONT_MAX ? v : S.NAV_FONT_DEFAULT;
+    },
+
+    /** A− / A+: boyutu uygular (ağaç ve arama kutusu hemen), kullanıcı başına sunucuda saklar. */
+    __setNavFontSize(size) {
+      const S = ankamon.ui.Shell;
+      size = Math.max(S.NAV_FONT_MIN, Math.min(S.NAV_FONT_MAX, size));
+      if (size === this.__navFontSize()) {
+        return;
+      }
+      const prefs = this.__user.ui_prefs || (this.__user.ui_prefs = {});
+      prefs["nav.fontSize"] = size;
+      ankamon.io.Api.put("/auth/prefs", { key: "nav.fontSize", value: size }).catch(() => {
+        // kayıt başarısızsa yalnız kalıcılık kaybolur
+      });
+      this.__styleNavLevels();
+      this.__navFontSync();
     },
 
     /** Menü araması karşılaştırması: Türkçe küçük harf, aksansız (ç→c, ğ→g, ı→i, ö→o, ş→s, ü→u), tek boşluk. */
@@ -686,6 +745,8 @@ qx.Class.define("ankamon.ui.Shell", {
 
       // Seçili düğüm (sayfa + sekme/grup) sekme oturumunda saklanır: tarayıcı yenilenince oraya dönülür (bkz. construct).
       this.__tree.addListener("changeSelection", e => this.__rememberNav(e.getData()[0]));
+      this.__tree.addListener("changeSelection", () => this.__tintNavSelection());
+      qx.theme.manager.Color.getInstance().addListener("changeTheme", () => qx.event.Timer.once(() => this.__tintNavSelection(), this, 0));
       this.__tree.addListener("changeSelection", e => this.__markPathOnlyHost(e.getData()));
       this.__tree.addListener("changeSelection", e => {
         const item = e.getData()[0];
@@ -758,6 +819,38 @@ qx.Class.define("ankamon.ui.Shell", {
     },
 
     /**
+     * Seçili menü seçeneğinin arka planı (kullanıcı isteği 2026-12-11: «aktif seçeneğin rengi biraz daha bariz belli olsun»):
+     * temanın vurgu rengi (primary) menü zeminine (app-nav) açık temada %26, koyu temada %45 karıştırılır; öğenin kendi
+     * backgroundColor'ı tema görünümünü ezer. Önceki seçili öğenin rengi sıfırlanır.
+     */
+    __tintNavSelection() {
+      const prev = this.__navTinted;
+      if (prev && !prev.isDisposed()) {
+        prev.resetBackgroundColor();
+      }
+      this.__navTinted = null;
+      const item = this.__tree && this.__tree.getSelection()[0];
+      if (!item || item.isDisposed()) {
+        return;
+      }
+      const C = qx.util.ColorUtil;
+      const M = qx.theme.manager.Color.getInstance();
+      const rgbOf = (value, fallback) => {
+        try {
+          return C.stringToRgb(M.resolve(value) || fallback).slice(0, 3);
+        } catch (e) {
+          return C.cssStringToRgb(fallback).slice(0, 3);
+        }
+      };
+      const bg = rgbOf("app-nav", "#f3f3f3");
+      const accent = rgbOf("primary", "#0067c0");
+      const dark = (0.2126 * bg[0] + 0.7152 * bg[1] + 0.0722 * bg[2]) / 255 < 0.5;
+      const mix = dark ? 0.45 : 0.26;
+      item.setBackgroundColor(C.rgbToHexString(bg.map((v, i) => Math.round(v * (1 - mix) + accent[i] * mix))));
+      this.__navTinted = item;
+    },
+
+    /**
      * Ana menü yazısı: Mimari eklentisinin ikinci araç çubuğundaki (şerit) yazı — aynı aile, 13 px (kullanıcı isteği 2026-12-11: 12 px'ten 1 punto
      * büyütüldü), ağırlık 500; eklenti kurulu olmasa da geçerli. Seviyeler: 1. seviye kalın, 3. ve daha derini 1 px küçük (kullanıcı isteği).
      * Renk ve gölge temanın ağaç yazısından korunur.
@@ -778,7 +871,8 @@ qx.Class.define("ankamon.ui.Shell", {
             }
           });
         }
-        font.set({ family: ankamon.ui.Shell.NAV_FONT_FAMILY, size: depth > 2 ? 12 : 13 });
+        const baseSize = this.__navFontSize(); // A− / A+ (kullanıcı isteği 2026-12-12); 3. ve daha derin seviye 1 px küçük
+        font.set({ family: ankamon.ui.Shell.NAV_FONT_FAMILY, size: depth > 2 ? baseSize - 1 : baseSize });
         font.setWeight(depth === 1 ? "bold" : "500");
         label.setFont(font);
       };

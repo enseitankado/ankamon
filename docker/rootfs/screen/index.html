@@ -136,38 +136,32 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   html.embed .tile .rs-e { top: 0; right: 0; width: 6px; height: 100%; cursor: ew-resize; }
   html.embed .tile .rs-s { left: 0; bottom: 0; height: 6px; width: 100%; cursor: ns-resize; }
   html.embed .tile .rs-se { right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; }
-  html.embed .tile.resizing { outline: 2px dashed #0096ff; outline-offset: -2px; }
+  html.embed .tile.resizing { outline: 2px dashed #0b5cad; outline-offset: -2px; }
   html.embed .tile:fullscreen .rs { display: none; }
   /* Kutucuk seçimi (Shift/Ctrl/dikdörtgen seçim) ve sürükle-bırak sıralama — yalnız gömülü kipte
-     (Cihazlar sayfasının Ekranlar sekmesi). Seçim: mavi çerçeve. Sürüklenen: soluk; bırakılacak
-     kutucuk: kesik çizgili çerçeve. Seçili kutucuk koyu görüntüler arasında seçilebilsin diye (kullanıcı isteği):
-     dışa taşan düz mavi halka (ışıma yok), mavi başlık, başta ✓. */
-  html.embed .tile.selected { outline: 3px solid #2b9bff; outline-offset: -3px; z-index: 1;
-    box-shadow: 0 0 0 2px #2b9bff, 0 4px 14px rgba(0, 120, 212, .45); }
-  html.embed .tile.selected .title { background: #0b5cad; }
-  html.embed .tile.selected .title .name { color: #fff; font-weight: 600; }
-  /* Onay rozeti (kurumsal "seçili öğe" kalıbı): başlıkta dolu beyaz daire içinde mavi onay işareti. */
-  html.embed .tile.selected .title::before { content: "✓"; flex: 0 0 auto; width: 16px; height: 16px; border-radius: 50%;
-    background: #fff; color: #0b5cad; font-size: 11px; font-weight: 800; line-height: 16px; text-align: center; }
-  /* Seçim varken seçili olmayanlar bir kademe geri çekilir (koyu örtü), seçililer hafif mavi örtüyle ayrışır; örtü tıklamayı
-     geçirir ve imleç üzerine gelince kalkar — görüntü okunur kalır. Müdahale/tam ekranda örtü yok. */
+     (Cihazlar sayfasının Ekranlar sekmesi). Seçim: yalnız kutucuğun etrafında ince, düz kurumsal mavi çerçeve (kullanıcı
+     isteği 2026-12-12: başlık rengi değişmez, onay işareti yok). Çerçeve kutucuğun dışında, 1 px boşlukla çizilir: koyu
+     görüntülerde de ayırt edilir, görüntüyü örtmez. Sürüklenen: soluk; bırakılacak kutucuk: kesik çizgili çerçeve. */
+  html.embed .tile.selected { outline: 2px solid #0b5cad; outline-offset: 1px; z-index: 1; }
+  /* Seçim varken seçili OLMAYAN kutucuklar bir kademe geri çekilir (koyu örtü; seçililer olduğu gibi parlak kalır): seçim
+     çerçeveyle birlikte bu karşıtlıktan da okunur. Örtü tıklamayı geçirir, imleç üzerine gelince hafifler; müdahale ve
+     tam ekranda yoktur (kullanıcı isteği 2026-12-12). */
   html.embed .tile .view::after { content: ""; position: absolute; inset: 0; z-index: 4; pointer-events: none;
     transition: background-color .15s; }
   html.embed #grid.has-sel .tile:not(.selected):not(.control) .view::after { background: rgba(8, 16, 28, .5); }
   html.embed #grid.has-sel .tile:not(.selected):not(.control):hover .view::after { background: rgba(8, 16, 28, .22); }
-  html.embed .tile.selected:not(.control) .view::after { background: rgba(43, 155, 255, .12); }
   html.embed .tile:fullscreen .view::after { display: none; }
   html.embed #grid.has-sel .tile:not(.selected) .title { opacity: .75; }
   /* Uzak masaüstü yokken (kurulu değil/desteklenmiyor/hata/çevrimdışı) Müdahale ve tam ekran düğmeleri pasif. */
   .tile .title button.remote-off, .tile .title button.remote-off:hover { opacity: .35; cursor: not-allowed; color: #ccc; background: transparent; }
   /* Sürüklenen kutucuk sürükleme boyunca bırakılacağı yerde durur (canlı yerleşim — bkz. dragOver):
      soluk + kesik çizgili çerçeveyle "buraya yerleşecek" yer tutucusu olarak görünür. */
-  html.embed .tile.dragging { opacity: .4; outline: 3px dashed #0096ff; outline-offset: -3px; }
+  html.embed .tile.dragging { opacity: .4; outline: 2px dashed #0b5cad; outline-offset: -3px; }
   /* Sürükleme yalnız başlık çubuğundan başlar (bkz. Tile dragstart) — metin seçiminin sürüklemeyle
      çakışmaması ve tutamaç olduğunun anlaşılması için. */
   html.embed .tile .title { cursor: move; user-select: none; }
   html.embed .tile .title button { cursor: pointer; }
-  .marquee { position: fixed; border: 1px dashed #4af; background: rgba(70, 150, 255, .15); z-index: 999; pointer-events: none; }
+  .marquee { position: fixed; border: 1px solid #0b5cad; background: rgba(11, 92, 173, .12); z-index: 999; pointer-events: none; }
   html.embed .tile .view { flex: none; aspect-ratio: var(--ar, 16 / 9); }
   /* Önizleme kutucuğu tam ekran olunca gömülü kipin sabit 16:9 kutu boyutu geçersiz kılınır —
      yoksa .view tam ekran tile'ın küçük bir köşesinde sıkışıp kanvas görünmez kalabilir. */
@@ -312,6 +306,8 @@ const MESSAGES = {
   // sade açıklama + ilerleme gösterilir (bkz. Tile.showInstall, INSTALL_STAGES); bu metin yedek.
   4006: "Ekranı gösterebilmek için bu bilgisayara küçük bir yardımcı program kuruluyor…",
   4007: "Ekran programı otomatik kurulamadı — ayrıntı Arka plan işlemleri'nde. Bir süre sonra yeniden denenecek.",
+  // Masaüstüsüz cihaz (sunucu, Raspberry Pi OS Lite): ekranda gösterilecek grafik oturumu yok (kullanıcı isteği 2026-12-12).
+  4009: "Bu cihazda masaüstü (grafik oturumu) yok; ekranı gösterilemez. Cihaz masaüstüsüz çalışıyor — komut satırı işlemleri ve Komut çalıştır yine kullanılabilir.",
   4029: "Eşzamanlı izleme sınırına ulaşıldı.",
   4030: "Fare/klavye ile müdahale yetkiniz yok (yönetici \"Cihaz ekranını uzaktan yönetme\" yetkisini verebilir).",
   // İşlev cihazın işletim sisteminde tanımlı değil (köprü SSH açmadan kapatır; neden "unsupported <aile>", bkz. unsupportedText).
@@ -1342,6 +1338,12 @@ class Tile {
       this.timer = setTimeout(() => this.connect(), Tile.INSTALL_FAILED_RETRY_MS);
       return;
     }
+    if (code === 4009) {
+      // Masaüstüsüz cihaz: hata değil bilgi; cihaza her denemede SSH açılacağından çok seyrek (masaüstü açılırsa kendiliğinden gelir).
+      this.setState("unsupported", MESSAGES[4009]);
+      this.timer = setTimeout(() => this.connect(), Tile.NO_DISPLAY_RETRY_MS);
+      return;
+    }
     if (code === 4004) {
       // Program yok ve otomatik kurulum kapalı: yönerge kalır, seyrek ve sessizce yeniden denenir (ayar açılınca kurulur).
       this.setState("error", (reason === "ultravnc" ? WINDOWS_4004 : MESSAGES[4004]) + ' <br><a href="#" data-retry>Yeniden dene</a>');
@@ -1568,6 +1570,8 @@ Tile.INSTALL_POLL_MS = 5000;
 Tile.INSTALL_FAILED_RETRY_MS = 60000;
 // Ekran programı yokken (4004) seyrek deneme: her deneme cihaza bir uzaktan yönetim bağlantısıdır.
 Tile.NOT_INSTALLED_RETRY_MS = 120000;
+// Cihazda grafik oturumu yokken (4009) çok seyrek deneme (masaüstü açılırsa önizleme kendiliğinden gelir).
+Tile.NO_DISPLAY_RETRY_MS = 300000;
 // Kenardan boyutlandırmada en küçük kutucuk genişliği / görüntü yüksekliği (slider'ın alt sınırıyla uyumlu).
 Tile.MIN_W = 140;
 

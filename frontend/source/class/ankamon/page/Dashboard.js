@@ -475,7 +475,16 @@ qx.Class.define("ankamon.page.Dashboard", {
       if (this.isDisposed()) {
         return;
       }
-      const items = res.items || [];
+      const items = (res.items || []).slice();
+      // Yeni sürüm bildirimi (kullanıcı isteği 2026-12-12): Ankamon ya da bir eklentinin uzak depoda yeni sürümü varsa, Sistem ▸
+      // Güncelle'yi görebilen kullanıcıya burada bilgi verilir (güncellemeyi yalnız o sekmeden «Yönetir» yetkilisi başlatır).
+      const upd = await this.__updateNotice();
+      if (upd) {
+        items.unshift(upd);
+      }
+      if (this.isDisposed()) {
+        return;
+      }
       const sig = JSON.stringify(items);
       if (sig === this.__recoSig) {
         return;
@@ -509,6 +518,34 @@ qx.Class.define("ankamon.page.Dashboard", {
         }
         this.__recoList.add(row);
       });
+    },
+
+    /** Sistem ▸ Güncelle durumundan Öneriler satırı; yeni sürüm yoksa (ya da yetki yoksa) null. */
+    async __updateNotice() {
+      if (!this._can("system.update")) {
+        return null;
+      }
+      let u;
+      try {
+        u = await ankamon.io.Api.get("/system/update");
+      } catch (e) {
+        return null;
+      }
+      const label = i => i.kind === "core" ? `Ankamon (${i.current} → ${i.latest})` : `${i.title} eklentisi (${i.current} → ${i.latest})`;
+      const action = { type: "page", page: "system", tab: "Güncelle", label: "Güncelle sayfasına git" };
+      if (u.run && u.run.state === "running") {
+        return { level: "info", title: "Güncelleme sürüyor", text: "Ankamon güncelleniyor; tamamlanınca kısa süre yeniden başlayabilir.", action };
+      }
+      const avail = (u.items || []).filter(i => i.state === "available");
+      if (!avail.length) {
+        return null;
+      }
+      return {
+        level: "info", title: avail.length > 1 ? "Yeni sürümler var" : "Yeni sürüm var",
+        text: avail.map(label).join(", ") + (this._can("system.update.manage")
+          ? " — Sistem ▸ Güncelle'den güncelleyebilirsiniz." : " — güncellemeyi sistem yöneticisi başlatabilir."),
+        action
+      };
     },
 
     /** Önerinin işlem düğmesi (bkz. RecommendationsApi action türleri). */

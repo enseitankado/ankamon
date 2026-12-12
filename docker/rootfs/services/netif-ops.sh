@@ -93,6 +93,49 @@ set_hostname() {
     echo ok
 }
 
+# Sistem ▸ Güncelle (kullanıcı isteği 2026-12-12): "update-check" / "update-apply" isteği ana makinedeki ankamon-update
+# yardımcısına $HOSTCTL/update-request dosyasıyla iletilir (systemd ankamon-update.path tetiklenir). Sonuç ve ilerleme asenkron:
+# update-status / update-run / update.log (bkz. backend Core\UpdateControl). Güncelleme isteğinde durum hemen "çalışıyor"
+# yazılır: yardımcı dosyayı almadan önceki aralıkta arayüz "boşta" görmesin.
+request_update() {
+    [ -f "$HOSTCTL/update-helper" ] || { echo "hata: sunucudaki güncelleme yardımcısı (ankamon-update) kurulu değil — install.sh --update çalıştırın"; return; }
+    [ ! -f "$HOSTCTL/update-request" ] || { echo "hata: önceki istek henüz işlenmedi"; return; }
+    if [ "$1" = apply ]; then
+        printf 'state=running\nstarted=%s\nfinished=\nmessage=Güncelleme başlatılıyor\n' "$(date +%s)" > "$HOSTCTL/update-run.tmp" \
+            && chmod 644 "$HOSTCTL/update-run.tmp" && mv "$HOSTCTL/update-run.tmp" "$HOSTCTL/update-run"
+    fi
+    printf '%s\n' "$1" > "$HOSTCTL/update-request.tmp" && chmod 644 "$HOSTCTL/update-request.tmp" \
+        && mv "$HOSTCTL/update-request.tmp" "$HOSTCTL/update-request"
+    log "ana makine güncelleme isteği: $1" >&2
+    echo ok
+}
+
+# Sistem ▸ Eklentiler (kullanıcı isteği 2026-12-12): "ext-remove" / "ext-install" — istek satırları: işlem, eklenti adı, işlemi
+# başlatan kullanıcı kimliği. ext-install'da PHP'nin $REQ/stage-<ad>/ altına hazırladığı eklenti dosyaları (yalnız root'un
+# aktarabileceği) hostctl/ext-in/<ad>'a alınır; gerisini ana makine yardımcısı yapar (silme/yerleştirme, imaj derleme, yeniden başlatma).
+request_ext() {  # $1 işlem, $2 ad, $3 kullanıcı kimliği
+    local op=$1 name=$2 by=${3:-0}
+    printf '%s' "$name" | grep -Eq '^[a-z0-9][a-z0-9_-]{0,40}$' || { echo "hata: geçersiz eklenti adı"; return; }
+    case "$by" in ''|*[!0-9]*) by=0 ;; esac
+    [ -f "$HOSTCTL/update-helper" ] || { echo "hata: sunucudaki güncelleme yardımcısı (ankamon-update) kurulu değil — sunucuda install.sh --update çalıştırın"; return; }
+    [ ! -f "$HOSTCTL/update-request" ] || { echo "hata: önceki istek henüz işlenmedi"; return; }
+    if [ "$op" = ext-install ]; then
+        [ -d "$REQ/stage-$name" ] || { echo "hata: yüklenecek eklenti dosyaları bulunamadı"; return; }
+        rm -rf "$HOSTCTL/ext-in/$name"; mkdir -p "$HOSTCTL/ext-in"
+        cp -a "$REQ/stage-$name" "$HOSTCTL/ext-in/$name" || { echo "hata: eklenti dosyaları aktarılamadı"; return; }
+        rm -rf "$REQ/stage-$name"
+        chown -R root:root "$HOSTCTL/ext-in/$name" 2>/dev/null
+        chmod -R u+rwX,go+rX "$HOSTCTL/ext-in/$name"
+    fi
+    printf 'state=running\nstarted=%s\nfinished=\nmessage=İşlem başlatılıyor\n' "$(date +%s)" > "$HOSTCTL/update-run.tmp" \
+        && chmod 644 "$HOSTCTL/update-run.tmp" && mv "$HOSTCTL/update-run.tmp" "$HOSTCTL/update-run"
+    : > "$HOSTCTL/update.log"; chmod 644 "$HOSTCTL/update.log"
+    printf '%s %s %s\n' "$op" "$name" "$by" > "$HOSTCTL/update-request.tmp" && chmod 644 "$HOSTCTL/update-request.tmp" \
+        && mv "$HOSTCTL/update-request.tmp" "$HOSTCTL/update-request"
+    log "ana makine eklenti isteği: $op $name" >&2
+    echo ok
+}
+
 sync_container_hostname
 
 # Açılışta: kayıtlı pasif kartları yeniden kapat (yoksa — kart çıkarılmış — atla).
@@ -105,10 +148,15 @@ while true; do
         [ -f "$req" ] || continue
         action=$(sed -n 1p "$req")
         name=$(sed -n 2p "$req")
+        extra=$(sed -n 3p "$req")
         rm -f "$req"
         result="ok"
         if [ "$action" = hostname ]; then
             result=$(set_hostname "$name")
+        elif [ "$action" = ext-remove ] || [ "$action" = ext-install ]; then
+            result=$(request_ext "$action" "$name" "$extra")
+        elif [ "$action" = update-check ] || [ "$action" = update-apply ]; then
+            result=$(request_update "${action#update-}")
         elif ! valid "$name"; then
             result="hata: geçersiz ya da bulunamayan arabirim"
         elif [ "$action" = down ] || [ "$action" = up ]; then

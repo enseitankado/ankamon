@@ -222,6 +222,11 @@ return [
     ['POST',   '/api/system/shutdown',   [Api\ShutdownApi::class, 'start'],     'system.shutdown.manage'],
     ['POST',   '/api/system/shutdown/cancel', [Api\ShutdownApi::class, 'cancel'], 'system.shutdown.manage'],
     ['POST',   '/api/system/shutdown/skip-wait', [Api\ShutdownApi::class, 'skipWait'], 'system.shutdown.manage'],
+    // Sistem ▸ Güncelle (kullanıcı isteği 2026-12-12): Ankamon ve eklentilerin yeni sürümü — durum, denetle, güncelle.
+    // Asıl işi ana makinedeki yardımcı yapar (install.sh ankamon-update; bkz. Core\UpdateControl, Api\UpdateApi).
+    ['GET',    '/api/system/update',     [Api\UpdateApi::class, 'status'],      'system.update'],
+    ['POST',   '/api/system/update/check', [Api\UpdateApi::class, 'check'],     'system.update.manage'],
+    ['POST',   '/api/system/update/run', [Api\UpdateApi::class, 'run'],         'system.update.manage'],
     ['GET',    '/api/system/services',   [Api\ServicesApi::class, 'index'],     'infra.services'],
     ['POST',   '/api/system/services',   [Api\ServicesApi::class, 'control'],   'infra.services.manage'],
     // Kullanıcı tanımlı zamanlanmış görevler (Sistem ▸ Zamanlanmış görevler ▸ Görevler/Sonuçlar; worker tasks/user_schedules.py).
@@ -282,6 +287,11 @@ return [
     ['GET',    '/api/extensions',          [Api\ExtensionsApi::class, 'list'],         'system.extensions'],
     ['GET',    '/api/extensions/active',   [Api\ExtensionsApi::class, 'active'],       'user'],
     ['PUT',    '/api/extensions/settings', [Api\ExtensionsApi::class, 'saveSettings'], 'system.extensions.manage'],
+    ['POST',   '/api/extensions/stage',    [Api\ExtensionsApi::class, 'stage'],        'system.extensions.manage'],
+    ['DELETE', '/api/extensions/stage',    [Api\ExtensionsApi::class, 'discard'],      'system.extensions.manage'],
+    ['POST',   '/api/extensions/install',  [Api\ExtensionsApi::class, 'install'],      'system.extensions.manage'],
+    ['DELETE', '/api/extensions',          [Api\ExtensionsApi::class, 'remove'],       'system.extensions.manage'],
+    ['GET',    '/api/extensions/operation', [Api\ExtensionsApi::class, 'operation'],   'system.extensions'],
     // Wi-Fi Monitör "sabit" vericileri (sınıfın/okulun olağan ağları ve cihazları; bkz. WifimonFixedEmittersApi).
     // Güvenilir vericilerin fiziksel konumu: sensör × bant sinyal istatistiği + elle konum (bkz. WifimonLocationsApi, göç 050).
     ['GET',    '/api/lesson-times',      [Api\LessonTimesApi::class, 'show'],   'user'],

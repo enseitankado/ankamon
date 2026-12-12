@@ -997,6 +997,8 @@ qx.Class.define("ankamon.ui.StatusBar", {
       this.__takeOnlineSignature(s.assets_online_sig);
       // Kontrollü kapatma (Sistem ▸ Kapat): öteki oturumlarda geri sayımlı uyarı, başlatanda ilerleme penceresi.
       ankamon.ui.system.ShutdownNotice.take(s.shutdown || null);
+      // Yaklaşan yeniden başlatma (eklenti ekleme/silme, güncelleme): başlatan hariç herkese uyarı.
+      ankamon.ui.system.RestartNotice.take(s.restart_notice || null);
       const F = ankamon.util.Format;
       const now = Date.now();
       const THRESHOLD = ankamon.ui.StatusBar.WARN_PERCENT;

@@ -97,14 +97,14 @@ qx.Class.define("ankamon.page.Network", {
     // Servisler iki durumlu (kullanıcı isteği 2026-11-26): basılıyken bütün cihazların port/servis/paylaşım alt satırları
     // açık (sonradan servisi bulunan cihazlarınki de), normalde kapalı; durum kullanıcı tercihi (ui_prefs network.services).
     this.__servicesOn = ((user && user.ui_prefs) || {})["network.services"] === true;
-    bar.addTool({ label: "Servisler", icon: "listTree", toggle: true, value: this.__servicesOn,
+    this.__servicesButton = bar.addTool({ label: "Servisler", icon: "listTree", toggle: true, value: this.__servicesOn,
       tip: "Basılıyken bütün cihazların port/servis ve paylaşım alt satırları açık gösterilir; tekrar basınca kapanır. " +
         "Tek bir cihazınkini satır başındaki ▸ ile açıp kapatabilirsiniz.",
       handler: (button, on) => this.__setServices(on) });
     if (this._can("network.manage")) {
       this.__groupButton = bar.addTool({ label: "Grup oluştur", icon: "categoryPlus",
         tip: "İşaretli varlıklardan adlı bir grup kurar; grup sol menüde Ağ altında görünür",
-        handler: () => this.__withSome(ds => this.__createGroup(ds)) });
+        handler: () => this.__withSome(ds => this.__createGroup(ds), this.__groupSource()) });
       // Grup görünümünde: gruptan çıkarma, yeniden adlandırma, grubu silme (varlıklar Tüm Varlıklar'da kalır).
       this.__groupMenuButton = bar.addTool({ label: "Grup", icon: "list", menu: true,
         tip: "Bu grubun işlemleri: işaretlileri gruptan çıkar, yeniden adlandır, grubu sil",
@@ -402,6 +402,9 @@ qx.Class.define("ankamon.page.Network", {
     __viewButtons: null,
     /** Gömülü ekran görünümü (page.Devices) ve araç çubuğunun kabı; ilk Ekranlar basışında kurulur. */
     __screens: null,
+    /** Ekranlar görünümü açık (Liste ↔ Ekranlar geçişinde __showScreens/__showList ayarlar; isVisible ilk gösterimde güvenilmez). */
+    __screensOn: false,
+    __servicesButton: null,
     __screensBar: null,
 
     /**
@@ -437,13 +440,16 @@ qx.Class.define("ankamon.page.Network", {
         this.__screensBar = new qx.ui.container.Composite(new qx.ui.layout.HBox(0));
         this.__barRow.add(this.__screensBar, { flex: 1 });
         this.__screens = new ankamon.page.Devices(this._user, { barHost: this.__screensBar,
-          assets: () => this.__shownScope(), onList: () => this.__showList() });
+          assets: () => this.__shownScope(), onList: () => this.__showList(), onSelect: () => this.__updateActionState() });
         this.add(this.__screens, { flex: 1 });
       }
       this.__actionBar.exclude();
       this.__listBox.exclude();
       this.__screensBar.show();
       this.__screens.show();
+      this.__screensOn = true;
+      this.__syncServicesButton();
+      this.__updateActionState();
       this.__screens.refresh().then(() => this.__screens.setCheckedDevices(checked));
     },
 
@@ -455,6 +461,9 @@ qx.Class.define("ankamon.page.Network", {
       this.__screensBar.exclude();
       this.__actionBar.show();
       this.__listBox.show();
+      this.__screensOn = false;
+      this.__syncServicesButton();
+      this.__updateActionState();
       (this.__rows || []).forEach(r => {
         const managed = this.__managedFor(r.device);
         r.cells[1] = !!(managed && checked.has(managed.id));
@@ -1020,11 +1029,43 @@ qx.Class.define("ankamon.page.Network", {
         .map(id => this.__devices.get(id)).filter(Boolean);
     },
 
+    /** Ekranlar görünümü açık mı (gömülü page.Devices görünür). */
+    __screensShown() {
+      return this.__screensOn;
+    },
+
+    /**
+     * «Grup oluştur»un varlıkları (kullanıcı isteği 2026-12-12): Liste görünümünde grid'de işaretliler; Ekranlar görünümünde
+     * kutucuklarda seçili ekranlar — cihaz kayıtlarının Varlıklar'daki karşılığı (aynı cihaz kaydına bağlı varlık).
+     */
+    __groupSource() {
+      if (!this.__screensShown() || !this.__devices) {
+        return this.__checkedDevices();
+      }
+      const picked = new Set(this.__screens.getCheckedDeviceIds());
+      return [...this.__devices.values()].filter(d => {
+        const b = this.__managedFor(d);
+        return !!b && picked.has(b.id);
+      });
+    },
+
+    /** Servisler: Ekranlar görünümünde anlamsız (alt satırlar listeye ait) — düğme kapalı. */
+    __syncServicesButton() {
+      if (this.__servicesButton) {
+        const off = this.__screensShown();
+        this.__servicesButton.setEnabled(!off);
+        this.__servicesButton.setToolTipText(off ? "Servisler yalnız Liste görünümünde kullanılır (port/servis alt satırları listededir)."
+          : this.__servicesButton.getUserData("ankamon.assetTool").tip);
+      }
+    },
+
     __updateActionState() {
       const count = this.__checkedDevices().length;
       if (this.__groupButton) {
-        this.__assetBar.setToolLabel(this.__groupButton, count ? `Grup oluştur (${count})` : "Grup oluştur");
-        this.__groupButton.setEnabled(count >= 1);
+        // Ekranlar görünümünde sayı, o görünümde seçili ekranlardır (kutucuk seçimi); grup onlardan kurulur.
+        const picked = this.__screensShown() ? this.__groupSource().length : count;
+        this.__assetBar.setToolLabel(this.__groupButton, picked ? `Grup oluştur (${picked})` : "Grup oluştur");
+        this.__groupButton.setEnabled(picked >= 1);
       }
       // "İstemcileri onayla": onay bekleyen istemci varken görünür, sayı rozetiyle; hiç yoksa gizli.
       if (this.__approveButton) {
@@ -1126,10 +1167,10 @@ qx.Class.define("ankamon.page.Network", {
       handler(devices[0]);
     },
 
-    __withSome(handler) {
-      const devices = this.__checkedDevices();
+    __withSome(handler, devices = this.__checkedDevices()) {
       if (!devices.length) {
-        ankamon.ui.Dialog.alert("Önce bir ya da daha fazla cihaz işaretleyin.");
+        ankamon.ui.Dialog.alert(this.__screensShown() ? "Önce bir ya da daha fazla ekran seçin."
+          : "Önce bir ya da daha fazla cihaz işaretleyin.");
         return;
       }
       handler(devices);

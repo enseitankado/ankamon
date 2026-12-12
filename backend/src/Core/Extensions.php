@@ -60,12 +60,25 @@ final class Extensions
             $meta = self::json($path . '/extension.json');
             $manifest = self::json($path . '/frontend/Manifest.json');
             $settings = (isset($meta['settings']) && is_array($meta['settings'])) ? array_values($meta['settings']) : [];
+            $stamp = self::json($path . '/.installed');
             $out[$name] = [
                 'name' => $name,
                 'title' => (string) ($meta['title'] ?? ($manifest['info']['name'] ?? $name)),
                 'description' => (string) ($meta['description'] ?? ($manifest['info']['summary'] ?? '')),
-                'version' => (string) ($manifest['info']['version'] ?? ''),
+                // Kart için (kullanıcı isteği 2026-12-12): extension.json "summary" = kısa açıklama (tek ya da iki cümle),
+                // "badge" = kartın sol üstündeki rozetin yazısı (1–3 harf, ör. Antivirüs = AV). İkisi de eklentinin kendisinde
+                // tanımlanır; yoksa arayüz açıklamanın ilk cümlesini / ad başharfini kullanır.
+                'summary' => trim((string) ($meta['summary'] ?? '')),
+                'badge' => mb_strtoupper(mb_substr(trim((string) ($meta['badge'] ?? '')), 0, 3)),
+                'version' => (string) ($meta['version'] ?? ($manifest['info']['version'] ?? '')),
                 'settings' => $settings,
+                'author' => (string) ($meta['author'] ?? ($manifest['info']['authors'][0]['name'] ?? '')),
+                // Yüklenme anı (ms): install.sh her derlemede dizine .installed damgası yazar (ilk görülme anı korunur);
+                // damga yoksa (henüz yeniden derlenmemiş eski kurulum) dizinin değişiklik zamanı.
+                'installed_at' => (int) ($stamp['installed_at'] ?? (int) @filemtime($path)) * 1000,
+                'source' => (string) ($stamp['source'] ?? ''),
+                'commit' => (string) ($stamp['commit'] ?? ''),
+                'license_hint' => (string) ($meta['license'] ?? ''),
             ];
         }
         ksort($out);
@@ -79,6 +92,88 @@ final class Extensions
     public static function active(string $name): bool
     {
         return self::setting($name, 'enabled', true) !== false;
+    }
+
+    /**
+     * Eklenti kartı için ek bilgiler (Sistem ▸ Eklentiler): etkin mi, lisans (SPDX kimliği + tür), boyut, hangi parçaları var.
+     * Lisans sırası: extension.json "license" → REUSE.toml / dosya başlıkları SPDX → LICENSE dosyasının ilk satırı.
+     * Tür: "open" (bilinen açık kaynak), "commercial" (özel/ticari — LicenseRef-*, Proprietary, EULA), "unknown".
+     * @param array<string,mixed> $ext all() öğesi
+     * @return array<string,mixed>
+     */
+    public static function describe(array $ext): array
+    {
+        $path = self::dir() . '/' . $ext['name'];
+        [$id, $kind] = self::license($path, (string) ($ext['license_hint'] ?? ''));
+        $size = 0;
+        $files = 0;
+        try {
+            $it = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
+                new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS),
+                static fn($f) => $f->getFilename() !== '.git'
+            ));
+            foreach ($it as $f) {
+                if ($f->isFile()) {
+                    $size += $f->getSize();
+                    if (++$files > 20000) {
+                        break;
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            // okunamayan dizin: boyut bilinmez
+        }
+        $ext['enabled'] = self::active($ext['name']);
+        $ext['license'] = $id;
+        $ext['license_kind'] = $kind;
+        $ext['size'] = $size;
+        $ext['files'] = $files;
+        $ext['parts'] = array_values(array_filter(['frontend', 'backend', 'worker', 'actions'],
+            static fn($p) => is_dir($path . '/' . $p)));
+        unset($ext['license_hint']);
+        return $ext;
+    }
+
+    /** @return array{0:string,1:string} [SPDX kimliği ya da kısa ad ('' = belirtilmemiş), tür open|commercial|unknown] */
+    private static function license(string $path, string $hint): array
+    {
+        $id = trim($hint);
+        if ($id === '') {
+            $reuse = @file_get_contents($path . '/REUSE.toml');
+            if ($reuse !== false && preg_match('/SPDX-License-Identifier\s*=\s*"([^"]+)"/', $reuse, $m)) {
+                $id = $m[1];
+            }
+        }
+        if ($id === '') {
+            $text = (string) @file_get_contents($path . '/LICENSE', false, null, 0, 600);
+            $first = '';
+            foreach (preg_split('/\R/', $text) ?: [] as $line) {
+                if (trim($line) !== '') {
+                    $first = trim($line);
+                    break;
+                }
+            }
+            $map = [
+                '/affero/i' => 'AGPL-3.0', '/lesser general public/i' => 'LGPL', '/general public license/i' => 'GPL',
+                '/^MIT/i' => 'MIT', '/apache/i' => 'Apache-2.0', '/\bBSD\b/i' => 'BSD',
+                '/mozilla public/i' => 'MPL-2.0', '/eula|proprietary|ticari|all rights reserved|lisans sözleşmesi/i' => 'Ticari (EULA)',
+            ];
+            foreach ($map as $re => $label) {
+                if ($first !== '' && preg_match($re, $first)) {
+                    $id = $label;
+                    break;
+                }
+            }
+            if ($id === '' && $first !== '') {
+                $id = mb_substr($first, 0, 40);
+            }
+        }
+        if ($id === '') {
+            return ['', 'unknown'];
+        }
+        $kind = preg_match('/^(LicenseRef|Proprietary)|ticari|eula|commercial|proprietary/i', $id) ? 'commercial'
+            : (preg_match('/GPL|MIT|Apache|BSD|MPL|ISC|Unlicense|CC0|CC-BY/i', $id) ? 'open' : 'unknown');
+        return [$id, $kind];
     }
 
     /** @return array<string,mixed>|null tek eklenti (ad bilinmiyorsa null) */

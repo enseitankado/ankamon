@@ -38,6 +38,7 @@ Kapanış kodları (tarayıcıdaki /screen/ sayfası bunları Türkçe iletiye �
   4001 cihaz yok/IP'si yok · 4002 SSH ile ulaşılamadı · 4003 SSH girişi reddedildi
   4004 cihazda x11vnc kurulu değil (otomatik kurulum kapalı) · 4005 x11vnc hatası
   4006 x11vnc otomatik kuruluyor ("job <id>[ <yüzde> <aşama>]") · 4007 otomatik kurulum yakın zamanda başarısız oldu
+  4009 cihazda grafik oturumu (X sunucusu) yok — masaüstüsüz cihaz; kurulum denenmez, arayüz net ileti gösterir
   4010 paylaşılan yayın bitti/tazelendi (tarayıcı hemen yeniden bağlanır)
   4029 eşzamanlı izleme sınırı aşıldı (paylaşılan yayın + müdahale bağlantısı sayısı) · 4030 müdahale yetkisi yok
   4031 işlev cihazın işletim sisteminde tanımlı değil (neden "unsupported <aile adı>"; platforms/catalog.json) — SSH açılmaz
@@ -435,6 +436,8 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             return 1000, ""
         if rc == remote.EXIT_NO_X11VNC:
             return 4004, "x11vnc"
+        if rc == remote.EXIT_NO_DISPLAY:
+            return 4009, "nodisplay"
         if rc == remote.EXIT_START_FAILED:
             hint = err.splitlines()[-1] if err else "x11vnc"
             return 4005, hint.encode("ascii", "replace").decode()[:100]
