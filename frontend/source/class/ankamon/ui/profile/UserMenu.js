@@ -36,18 +36,35 @@ qx.Class.define("ankamon.ui.profile.UserMenu", {
   construct(user) {
     super();
     this.__user = user;
-    this.set({ rich: true, toolTipText: "Profil, oturumu kilitle, çıkış" });
+    // Kompakt (kullanıcı isteği 2026-12-12): küçük yazı, dar yatay dolgu — üst çubuktaki öteki düğmelerle aynı.
+    this.set({ rich: true, font: "small", paddingLeft: 9, paddingRight: 9, toolTipText: "Profil, Ankamon'u kapat/güncelle, oturumu kilitle, çıkış" });
     this.__render();
 
     const menu = new qx.ui.menu.Menu();
-    const profile = new qx.ui.menu.Button("Profil…");
+    // Menü satırları sıkı: küçük yazı, az dikey dolgu (kullanıcı isteği 2026-12-12).
+    const item = label => new qx.ui.menu.Button(label).set({ font: "small", paddingTop: 2, paddingBottom: 2 });
+    const profile = item("Profil…");
     profile.addListener("execute", () => ankamon.ui.profile.ProfileWindow.open(this.__user, () => this.__render()));
     menu.add(profile);
-    const lock = new qx.ui.menu.Button("Oturumu kilitle");
+    const lock = item("Oturumu kilitle");
     lock.addListener("execute", () => ankamon.ui.profile.IdleLock.lock("manual"));
     menu.add(lock);
+    // Ankamon'u kapat / güncelle (kullanıcı isteği 2026-12-12): ilgili Sistem sekmesine gider; sekmeye yetkisi olmayana
+    // gösterilmez. Kapat = Sistem ▸ Kapat. Güncelle = Sistem ▸ Genel (sürümler; güncelleme için ayrı sekme yok).
+    const can = f => this.__user.is_admin || (this.__user.features || []).includes(f);
+    const go = tab => () => qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "system", tab });
+    const entries = [["Ankamon'u kapat", "Kapat", "system.shutdown"], ["Ankamon'u güncelle", "Genel", "system.overview"]]
+      .filter(e => can(e[2]));
+    if (entries.length) {
+      menu.addSeparator();
+      entries.forEach(([text, tab]) => {
+        const b = item(text);
+        b.addListener("execute", go(tab));
+        menu.add(b);
+      });
+    }
     menu.addSeparator();
-    const logout = new qx.ui.menu.Button("Çıkış");
+    const logout = item("Çıkış");
     logout.addListener("execute", async () => {
       await ankamon.io.Api.post("/auth/logout").catch(() => null);
       qx.event.message.Bus.dispatchByName(ankamon.io.Api.UNAUTHORIZED);

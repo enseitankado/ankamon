@@ -37,24 +37,24 @@ qx.Class.define("ankamon.ui.system.Shutdown", {
 
   construct(page) {
     super(page, "Kapat");
-    const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(10)).set({ maxWidth: 820, allowGrowX: true });
+    const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(4)).set({ maxWidth: 760, allowGrowX: true });
     const scroll = new qx.ui.container.Scroll(body);
     this.add(scroll, { flex: 1 });
 
     const label = (opts) => new qx.ui.basic.Label("").set(Object.assign({ rich: true, wrap: true, allowGrowX: true }, opts || {}));
-    const heading = text => label({ value: `<b>${text}</b>`, paddingTop: 6 });
+    const heading = text => label({ value: `<b>${text}</b>`, paddingTop: 8 });
+    const small = opts => label(Object.assign({ font: "small" }, opts || {}));
 
     body.add(label({
-      value: "Ankamon'u bilgisayarın bakımı (fişin çekilmesi, donanım değişikliği, taşıma) için güvenle kapatır. Kapatma " +
-        "başlayınca açık oturumlara geri sayımlı uyarı gider; süre dolunca oturumlar kapanır, aşağıdaki hazırlıklar yapılır, " +
-        "servisler sırayla durur ve veritabanı temiz kapanır. Sonunda bilgisayarın fişini çekebilirsiniz."
+      value: "Ankamon'u bakım (fiş çekme, donanım, taşıma) için güvenle kapatır: açık oturumlar uyarılır, hazırlıklar yapılır, " +
+        "servisler sırayla durur, veritabanı temiz kapanır."
     }));
 
     this.__running = label({
       visibility: "excluded", padding: [8, 10], backgroundColor: "#e8f0fe",
       decorator: new qx.ui.decoration.Decorator().set({ radius: 6, width: 1, color: "#8ab4f8" })
     });
-    this.__showProgress = new qx.ui.form.Button("İlerlemeyi göster").set({ visibility: "excluded", allowGrowX: false });
+    this.__showProgress = new qx.ui.form.Button("İlerlemeyi göster").set({ visibility: "excluded", allowGrowX: false, font: "small" });
     this.__showProgress.addListener("execute", () => ankamon.ui.system.ShutdownProgress.open(null));
     body.add(this.__running);
     body.add(this.__showProgress);
@@ -64,7 +64,7 @@ qx.Class.define("ankamon.ui.system.Shutdown", {
     body.add(this.__sessions);
 
     body.add(heading("Kapatmadan önce"));
-    const grid = new qx.ui.container.Composite(new qx.ui.layout.Grid(10, 6).setColumnFlex(1, 1));
+    const grid = new qx.ui.container.Composite(new qx.ui.layout.Grid(10, 2).setColumnFlex(1, 1));
     body.add(grid);
     this.__checks = {};
     this.__notes = {};
@@ -79,7 +79,7 @@ qx.Class.define("ankamon.ui.system.Shutdown", {
     ];
     OPTS.forEach(([key, text], row) => {
       const cb = new qx.ui.form.CheckBox(text).set({ value: true });
-      const note = label({ textColor: "app-muted" });
+      const note = small({ textColor: "app-muted" });
       grid.add(cb, { row, column: 0 });
       if (key !== "notify") { // uyarının notu geri sayım seçicisinin yanında (aşağıda)
         grid.add(note, { row, column: 1 });
@@ -106,19 +106,19 @@ qx.Class.define("ankamon.ui.system.Shutdown", {
 
     body.add(heading("Ankamon kapalıyken"));
     body.add(label({
-      value: "<ul style='margin:0;padding-left:18px'>" +
-        "<li>Yönetilen cihazlar çalışmayı sürdürür; Ankamon'dan yönetilemez, ekranları izlenemez.</li>" +
-        "<li>Cihazların logları (TCP ile gönderenler) cihazlarda birikir, Ankamon açılınca gelir. Sensör ölçümleri alınmaz; " +
-        "grafiklerde kapalı kalınan süre boş görünür.</li>" +
+      font: "small", textColor: "app-muted",
+      value: "<ul style='margin:0;padding-left:16px'>" +
+        "<li>Cihazlar çalışmayı sürdürür; Ankamon'dan yönetilemez, ekranları izlenemez.</li>" +
+        "<li>Loglar cihazlarda birikir, açılınca gelir; sensör ölçümü alınmaz (grafikte boşluk).</li>" +
         "<li>Kaçırılan zamanlanmış görevler ve günlük yedek açılışta bir kez telafi edilir.</li>" +
-        "<li>Bilgisayar yeniden açılınca Ankamon kendiliğinden başlar; kullanıcılar yeniden giriş yapar.</li></ul>"
+        "<li>Bilgisayar açılınca Ankamon kendiliğinden başlar; kullanıcılar yeniden giriş yapar.</li></ul>"
     }));
 
-    this.__last = label({ textColor: "app-muted", paddingTop: 4 });
+    this.__last = small({ textColor: "app-muted", paddingTop: 2 });
     body.add(this.__last);
 
-    const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "middle" })).set({ paddingTop: 6 });
-    this.__start = new qx.ui.form.Button("Ankamon'u kapat…").set({ allowGrowX: false, textColor: "#c5221f" });
+    const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "middle" })).set({ paddingTop: 8 });
+    this.__start = new qx.ui.form.Button("Ankamon'u kapat…").set({ allowGrowX: false, textColor: "#c5221f", font: "small", paddingLeft: 12, paddingRight: 12 });
     this.__start.addListener("execute", () => this.__confirm());
     this.__startNote = label({ textColor: "app-muted" });
     row.add(this.__start);
