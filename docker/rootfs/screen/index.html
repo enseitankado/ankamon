@@ -1361,7 +1361,8 @@ class Tile {
     }
     if (code === 4011) {
       // Windows giriş ekranı (oturum yok): bilgi; biri oturum açınca önizleme gelsin diye dakikada bir denenir.
-      this.setState("unsupported", hintText("Bu bilgisayarda açık oturum yok.", MESSAGES[4011]));
+      // Ayrı durum («nosession»): Müdahale düğmesi açık kalır — giriş ekranına oradan girilebilir (bkz. syncRemoteButtons).
+      this.setState("nosession", hintText("Bu bilgisayarda açık oturum yok.", MESSAGES[4011]));
       this.quietRetry = true;   // her denemede «Bağlanıyor…» yanıp sönmesin
       this.timer = setTimeout(() => this.connect(), Tile.NO_SESSION_RETRY_MS);
       return;
