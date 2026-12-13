@@ -538,11 +538,23 @@ qx.Class.define("ankamon.ui.StatusBar", {
       if (id === "ssh") {
         ankamon.ui.ssh.ActivityWindow.open();
       } else if (id === "scan") {
-        qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "network" });
+        // Tarama kutusuna tıklayınca bütün ağlarda tarama anında başlar (kullanıcı isteği 2026-12-13; bitince çevrim içi cihazların
+        // servisleri de taranır). Taramayı başlatma yetkisi yoksa eskisi gibi Ağ ▸ Varlıklar açılır.
+        if (this.__canScan()) {
+          ankamon.ui.network.Ops.scanNow().then(() => this.__pollScan());
+        } else {
+          qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "network" });
+        }
       } else if (ankamon.ui.StatusBar.USAGE_HINTS[id] && this.__user.is_admin) {
         // Kaynak kullanımı ayrıntısı (kullanıcı isteği 2026-12-09): panelin sekmesi, tüketime/kullanıma göre sıralı.
         ankamon.ui.statusbar.ServerUsageWindow.open(this.__user, id);
       }
+    },
+
+    /** Kullanıcı ağ taramasını başlatabilir mi (Varlıklar ▸ network.manage). */
+    __canScan() {
+      const u = this.__user;
+      return !!u.is_admin || (u.features || []).includes("network.manage");
     },
 
     /** Panel ipucu + (yöneticiye) "Tıklayın: …" satırı — ayrıntı penceresi yalnız yöneticiye açık (bkz. backend ServerUsageApi). */
@@ -673,7 +685,8 @@ qx.Class.define("ankamon.ui.StatusBar", {
       this.__panels.scan.setText(text);
       this.__panels.scan.setToolTip(this.__scanTip || (this.__scanTip = new qx.ui.tooltip.ToolTip("").set({ rich: true })));
       this.__scanTip.setLabel(`<b>Ağ taraması</b><br>${s.sweep}` + (s.service ? `<br>${s.service}` : "") +
-        "<br><i>Tıklayın: Ağ ▸ Varlıklar</i>");
+        (this.__canScan() ? "<br><i>Tıklayınca anında tarama yapılır: bütün ağlar taranır, bitince çevrim içi cihazların açık port ve " +
+          "servisleri de taranır (son 1 saatte taranmış olanlar atlanır).</i>" : "<br><i>Tıklayın: Ağ ▸ Varlıklar</i>"));
       const ms = state.phase === "sweeping" ? SB.SCAN_FAST_MS : SB.SCAN_MS;
       if (this.__scanTimer.getInterval() !== ms) {
         this.__scanTimer.setInterval(ms);

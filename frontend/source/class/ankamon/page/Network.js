@@ -56,13 +56,13 @@ qx.Class.define("ankamon.page.Network", {
     this.__expanded = new Set();
     this.__networkId = 0;
     this.__groupId = 0;
+    const Ops = ankamon.ui.network.Ops;
     this.__groups = [];
     this.__groupTipShown = false;
-    const Ops = ankamon.ui.network.Ops;
 
     // Sayfanın işleri ayrı bir düğme satırında değil: cihaz araç çubuğunun (ui.devices.ActionBar) SOLUNDA, aynı satırda
     // ve aynı görünümde ikinci bir panel (kullanıcı isteği 2026-11-24 — dikey alan kazanıldı). Üstte Ekle/Düzenle/Sil/
-    // Servisleri tara yok: Düzenle/Sil/Servisleri tara sağ menüde (Varlık ekle… de orada), servis taraması Şimdi tara'nın içinde.
+    // Servisleri tara yok: Düzenle/Sil/Servisleri tara sağ menüde (Varlık ekle… de orada), tarama alt çubuktaki Ağ taraması panelinde.
     // "Tümünü işaretle"/"İşaretleri kaldır" yok (kullanıcı isteği 2026-11-10/11): başlıktaki onay kutusu işaretler.
     const bar = this.__assetBar = new ankamon.ui.network.AssetToolbar();
     // Yenile yok (kullanıcı isteği 2026-11-26): liste kendiliğinden güncellenir — sayfa görünürken STATE_MS'de bir liste
@@ -74,14 +74,8 @@ qx.Class.define("ankamon.page.Network", {
         tip: "Ağda görünen ama yönetilemeyen bir cihazı Ankamon'a katmak için çalıştırılacak tek komutu üretir " +
           "(«Ankamon'a katılım komutu» penceresi)",
         handler: () => ankamon.ui.devices.EnrollDialog.open() });
-      bar.addTool({ label: "Şimdi tara", icon: "radar",
-        tip: "Bağlı BÜTÜN ağlarda varlık taramasını hemen başlatır; tarama bitince çevrim içi cihazların açık port ve " +
-          "servisleri de taranır (son 1 saatte taranmış olanlar atlanır, makine çok yoğunsa ertelenir). İlerleme alt " +
-          "çubuktaki «Ağ taraması» panelinde.",
-        handler: async () => {
-          await Ops.scanNow();
-          this.__pollState();
-        } });
+      // «Şimdi tara» düğmesi yok (kullanıcı isteği 2026-12-13): alt çubuktaki «Ağ taraması» panelinde («Taranıyor…», «Tarama az önce»)
+      // tıklamak bütün ağlarda taramayı anında başlatır (bkz. ui.StatusBar __onPanelActivate).
     }
     // İstemcileri onayla (kullanıcı isteği 2026-12-01): katılım komutunu çalıştırıp "Onay bekliyor" durumunda kalan
     // istemcileri güvenilir istemci (SSH güveni) yapar — yöneticinin Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesine gitmesine
@@ -102,15 +96,18 @@ qx.Class.define("ankamon.page.Network", {
         "Tek bir cihazınkini satır başındaki ▸ ile açıp kapatabilirsiniz.",
       handler: (button, on) => this.__setServices(on) });
     if (this._can("network.manage")) {
-      this.__groupButton = bar.addTool({ label: "Grup oluştur", icon: "categoryPlus",
-        tip: "İşaretli varlıklardan adlı bir grup kurar; grup sol menüde Ağ altında görünür",
-        handler: () => this.__withSome(ds => this.__createGroup(ds), this.__groupSource()) });
+      // Grup oluştur ▾ (kullanıcı isteği 2026-12-13): yeni grup kurma + işaretlileri var olan bir gruba ekleme + gruptan çıkarma
+      // (sağ menüdeki Gruba ekle / Gruptan çıkar ile aynı alt menüler).
+      this.__groupButton = bar.addTool({ label: "Grup oluştur", icon: "categoryPlus", menu: true,
+        tip: "İşaretli varlıklardan adlı bir grup kurar (grup sol menüde Ağ altında görünür); işaretlileri var olan bir gruba " +
+          "ekler ya da gruptan çıkarır",
+        handler: button => this.__openGroupCreateMenu(button) });
       // Grup görünümünde: gruptan çıkarma, yeniden adlandırma, grubu silme (varlıklar Tüm Varlıklar'da kalır).
       this.__groupMenuButton = bar.addTool({ label: "Grup", icon: "list", menu: true,
         tip: "Bu grubun işlemleri: işaretlileri gruptan çıkar, yeniden adlandır, grubu sil",
         handler: button => this.__openGroupMenu(button) });
       this.__groupMenuButton.exclude();
-      // Ağ işlemleri (eskiden sol menüdeki ağ düğümlerinin sağ menüsü): ağ başına alt menü — tarama yok, o Şimdi tara'da.
+      // Ağ işlemleri (eskiden sol menüdeki ağ düğümlerinin sağ menüsü): ağ başına alt menü — tarama yok, o alt çubuktaki Ağ taraması panelinde.
       bar.addTool({ label: "Ağlar", icon: "network", menu: true,
         tip: "Ağ başına işlemler: yeniden adlandır, taramayı durdur/başlat, bağlı olmayan ağı sil",
         handler: button => this.__openNetworksMenu(button) });
@@ -1072,7 +1069,6 @@ qx.Class.define("ankamon.page.Network", {
         // Ekranlar görünümünde sayı, o görünümde seçili ekranlardır (kutucuk seçimi); grup onlardan kurulur.
         const picked = this.__screensShown() ? this.__groupSource().length : count;
         this.__assetBar.setToolLabel(this.__groupButton, picked ? `Grup oluştur (${picked})` : "Grup oluştur");
-        this.__groupButton.setEnabled(picked >= 1);
       }
       // "İstemcileri onayla": onay bekleyen istemci varken görünür, sayı rozetiyle; hiç yoksa gizli.
       if (this.__approveButton) {
@@ -1502,8 +1498,7 @@ qx.Class.define("ankamon.page.Network", {
         item.addListener("execute", handler);
         menu.add(item);
       };
-      add(`İşaretlileri gruptan çıkar${checked.length ? ` (${checked.length})` : ""}`,
-        () => this.__changeMembers(group, checked, true), checked.length > 0);
+      // İşaretlileri gruptan çıkarma «Grup oluştur ▸ Gruptan çıkar»da (kullanıcı isteği 2026-12-13).
       // Alt grup (kullanıcı isteği 2026-12-10, göç 095): işaretli varlıklardan bu grubun altında alt grup. Yalnız bir düzey — alt
       // grubun görünümünde madde kapalı, nedeni ipucunda.
       const sub = new qx.ui.menu.Button(`İşaretlilerden alt grup oluştur…${checked.length ? ` (${checked.length})` : ""}`);
@@ -1532,6 +1527,74 @@ qx.Class.define("ankamon.page.Network", {
       menu.add(autoItem);
       add("Grubu yeniden adlandır…", () => this.__renameGroup(group));
       add("Grubu sil…", () => this.__deleteGroup(group));
+      menu.setOpener(button);
+      menu.addListenerOnce("disappear", () => qx.event.Timer.once(() => menu.destroy(), null, 0));
+      menu.open();
+    },
+
+    /**
+     * «Gruba ekle ▸» ve «Gruptan çıkar ▸» maddelerini menüye ekler: sağ menü ve araç çubuğundaki «Grup oluştur ▾» ortak kullanır.
+     * @param count {String} başlıklara eklenen " (n cihaz)" soneki
+     */
+    __addGroupItems(menu, devices, count) {
+      const groupMenu = new qx.ui.menu.Menu();
+      this.__groupsInMenuOrder().forEach(g => {
+        const all = devices.every(d => g.members.includes(d.id));
+        const item = new qx.ui.menu.Button(this.__groupLabel(g) + (all ? " ✓" : ""));
+        item.setEnabled(!all);
+        item.addListener("execute", () => this.__changeMembers(g, devices, false));
+        groupMenu.add(item);
+      });
+      if (this.__groups.length) {
+        groupMenu.add(new qx.ui.menu.Separator());
+      }
+      const fresh = new qx.ui.menu.Button("Yeni grup…");
+      fresh.addListener("execute", () => this.__createGroup(devices));
+      groupMenu.add(fresh);
+      menu.add(new qx.ui.menu.Button("Gruba ekle" + count, null, null, groupMenu));
+      // Gruptan çıkar ▸ (kullanıcı isteği 2026-12-07 — Gruba ekle'nin tersi, Tüm Varlıklar'da da): seçili varlıklardan en az
+      // birinin üyesi olduğu gruplar (grup görünümündeyken o grup en üstte); birden çok grup varsa "Bütün gruplarından çıkar".
+      // Çıkarma bütün açık oturumlara hemen yansır (göç 083 sayacı → ui.network.Ops.MEMBERSHIP_CHANGED).
+      const current = this.__currentGroup();
+      const holding = this.__groupsInMenuOrder().filter(g => devices.some(d => g.members.includes(d.id)))
+        .sort((a, b) => (b === current) - (a === current));
+      const leaveMenu = new qx.ui.menu.Menu();
+      holding.forEach(g => {
+        const n = devices.filter(d => g.members.includes(d.id)).length;
+        const item = new qx.ui.menu.Button(this.__groupLabel(g) + (g === current ? " (bu grup)" : "") + (devices.length > 1 ? ` — ${n} üye` : ""));
+        item.addListener("execute", () => this.__changeMembers(g, devices.filter(d => g.members.includes(d.id)), true));
+        leaveMenu.add(item);
+      });
+      if (holding.length > 1) {
+        leaveMenu.add(new qx.ui.menu.Separator());
+        const every = new qx.ui.menu.Button(`Bütün gruplarından çıkar (${holding.length} grup)`);
+        every.addListener("execute", () => this.__leaveGroups(holding, devices));
+        leaveMenu.add(every);
+      }
+      const leave = new qx.ui.menu.Button("Gruptan çıkar" + count, null, null, holding.length ? leaveMenu : null);
+      leave.setEnabled(holding.length > 0);
+      if (!holding.length) {
+        leave.setToolTipText(devices.length > 1 ? "Seçili varlıkların hiçbiri bir grupta değil." : "Bu varlık hiçbir grupta değil.");
+      }
+      menu.add(leave);
+    },
+
+    /** «Grup oluştur ▾» düğmesinin menüsü: yeni grup, işaretlileri gruba ekle, gruptan çıkar (kullanıcı isteği 2026-12-13). */
+    __openGroupCreateMenu(button) {
+      const devices = this.__groupSource();
+      const count = devices.length > 1 ? ` (${devices.length} cihaz)` : "";
+      const menu = new qx.ui.menu.Menu();
+      const fresh = new qx.ui.menu.Button("Yeni grup…" + count);
+      fresh.setEnabled(devices.length > 0);
+      fresh.addListener("execute", () => this.__createGroup(devices));
+      menu.add(fresh);
+      if (devices.length) {
+        this.__addGroupItems(menu, devices, count);
+      } else {
+        const none = new qx.ui.menu.Button("Önce gruba girecek varlıkları işaretleyin");
+        none.setEnabled(false);
+        menu.add(none);
+      }
       menu.setOpener(button);
       menu.addListenerOnce("disappear", () => qx.event.Timer.once(() => menu.destroy(), null, 0));
       menu.open();
@@ -1644,47 +1707,8 @@ qx.Class.define("ankamon.page.Network", {
             () => ankamon.ui.network.PingWindow.show(pingable));
         }
         add("⟳", "Servisleri tara" + count, () => this.__scanServices(devices));
-        // Varlık grupları: Gruba ekle ▸ (var olan gruplar + yeni grup), grup görünümünde Gruptan çıkar.
-        const groupMenu = new qx.ui.menu.Menu();
-        this.__groupsInMenuOrder().forEach(g => {
-          const all = devices.every(d => g.members.includes(d.id));
-          const item = new qx.ui.menu.Button(this.__groupLabel(g) + (all ? " ✓" : ""));
-          item.setEnabled(!all);
-          item.addListener("execute", () => this.__changeMembers(g, devices, false));
-          groupMenu.add(item);
-        });
-        if (this.__groups.length) {
-          groupMenu.add(new qx.ui.menu.Separator());
-        }
-        const fresh = new qx.ui.menu.Button("Yeni grup…");
-        fresh.addListener("execute", () => this.__createGroup(devices));
-        groupMenu.add(fresh);
-        menu.add(new qx.ui.menu.Button("Gruba ekle" + count, null, null, groupMenu));
-        // Gruptan çıkar ▸ (kullanıcı isteği 2026-12-07 — Gruba ekle'nin tersi, Tüm Varlıklar'da da): seçili varlıklardan en az
-        // birinin üyesi olduğu gruplar (grup görünümündeyken o grup en üstte); birden çok grup varsa "Bütün gruplarından çıkar".
-        // Çıkarma bütün açık oturumlara hemen yansır (göç 083 sayacı → ui.network.Ops.MEMBERSHIP_CHANGED).
-        const current = this.__currentGroup();
-        const holding = this.__groupsInMenuOrder().filter(g => devices.some(d => g.members.includes(d.id)))
-          .sort((a, b) => (b === current) - (a === current));
-        const leaveMenu = new qx.ui.menu.Menu();
-        holding.forEach(g => {
-          const n = devices.filter(d => g.members.includes(d.id)).length;
-          const item = new qx.ui.menu.Button(this.__groupLabel(g) + (g === current ? " (bu grup)" : "") + (devices.length > 1 ? ` — ${n} üye` : ""));
-          item.addListener("execute", () => this.__changeMembers(g, devices.filter(d => g.members.includes(d.id)), true));
-          leaveMenu.add(item);
-        });
-        if (holding.length > 1) {
-          leaveMenu.add(new qx.ui.menu.Separator());
-          const every = new qx.ui.menu.Button(`Bütün gruplarından çıkar (${holding.length} grup)`);
-          every.addListener("execute", () => this.__leaveGroups(holding, devices));
-          leaveMenu.add(every);
-        }
-        const leave = new qx.ui.menu.Button("Gruptan çıkar" + count, null, null, holding.length ? leaveMenu : null);
-        leave.setEnabled(holding.length > 0);
-        if (!holding.length) {
-          leave.setToolTipText(devices.length > 1 ? "Seçili varlıkların hiçbiri bir grupta değil." : "Bu varlık hiçbir grupta değil.");
-        }
-        menu.add(leave);
+        // Varlık grupları: Gruba ekle ▸ (var olan gruplar + yeni grup), Gruptan çıkar ▸ (bkz. __addGroupItems).
+        this.__addGroupItems(menu, devices, count);
         add(ICON.edit, "Düzenle" + count, () => this.__editMany(devices));
         add(ICON.delete, "Sil" + count, () => this.__remove(devices));
         if (unenroll) {
