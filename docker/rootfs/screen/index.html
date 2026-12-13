@@ -514,12 +514,13 @@ class Tile {
       }
       if (this.control && this.rfb) this.rfb.focus();
     });
-    // Güç tasarrufundaki ekrana basmak onu uyandırır (gömülü kip; seçim/çift tıklama da aynen sürer).
-    if (embed) {
-      this.el.addEventListener("pointerdown", e => {
-        if (e.button === 0 && !this.control && e.target.closest(".view")) this.wake();
-      }, true);
-    }
+    // Güç tasarrufundaki ekrana basmak onu uyandırır (gömülü kip; seçim/çift tıklama da aynen sürer). Windows'ta oturum
+    // yokken sönmüş karşılama ekranı da basınca uyandırılır (her iki kipte — bkz. wakeLogon).
+    this.el.addEventListener("pointerdown", e => {
+      if (e.button !== 0 || this.control || !e.target.closest(".view")) return;
+      if (embed) this.wake();
+      this.wakeLogon();
+    }, true);
     // Müdahale kipinde çift tıklama cihaza gider; tam ekran yalnız ⛶ düğmesiyle.
     // Gömülü kipte (Ekranlar sekmesi) ekran alanına çift tıklama sağ menüdeki "Ekranı göster" ile aynı
     // işi yapar (kullanıcı isteği; üst sayfa açar — bkz. Devices.js "tm-show"); başlık çubuğuna çift
@@ -1187,6 +1188,7 @@ class Tile {
     // var olana katılmak yerine yenisi kurulur.
     const ws = new WebSocket(`${proto}//${location.host}/screen/ws/${this.device.id}?q=${this.q}${this.control ? "&control=1" : ""}${embed ? "&nolog=1" : ""}${this.refreshPending ? "&fresh=1" : ""}`);
     const token = this.token = {};                  // eski bağlantının geç gelen "close"u yenisini bozmasın
+    this.pendingPrev = prev || null;               // bu bağlantı ilk karesini çizene dek ekranda kalan eski katman
     // Her bağlantı kendi katmanında: yeni katman en alta eklenir, böylece geçişte eski görüntü
     // üstte kalır (.msg/.whoami katmanları da hep üstte).
     const wrap = document.createElement("div");
@@ -1195,6 +1197,7 @@ class Tile {
     ws.addEventListener("close", e => {
       if (this.token !== token) return;
       if (prev) { Tile.dropLayer(prev); prev = null; }
+      this.pendingPrev = null;
       this.onClose(e.code, e.reason);
     });
     const p = PROFILE[this.q];
@@ -1252,6 +1255,7 @@ class Tile {
         // "connect" ilk kareden hemen önce gelir; yeni akış ilk görüntüsünü çizene dek eskisi kalsın.
         const old = prev;
         prev = null;
+        if (this.token === token) this.pendingPrev = null;
         setTimeout(() => {
           Tile.dropLayer(old);
           if (this.refreshPending) {
@@ -1273,6 +1277,7 @@ class Tile {
       this.token = null;
       Tile.dropLayer({ rfb, wrap });
       if (prev) Tile.dropLayer(prev);
+      this.pendingPrev = null;
       this.onClose(4900, "");
     }, Tile.CONNECT_TIMEOUT_MS);
   }
@@ -1313,6 +1318,10 @@ class Tile {
       Tile.dropLayer(this.frozen);
       this.frozen = null;
     }
+    if (this.pendingPrev) {   // kurulmakta olan akışın yerine duran eski katman da gider (bkz. reconnect)
+      Tile.dropLayer(this.pendingPrev);
+      this.pendingPrev = null;
+    }
   }
 
   /**
@@ -1328,6 +1337,7 @@ class Tile {
     clearTimeout(this.timer);
     this.token = null;   // kapanan akışın "close"u kutucuğu hata durumuna sokmasın
     if (this.frozen) Tile.dropLayer(this.frozen);
+    if (this.pendingPrev) { Tile.dropLayer(this.pendingPrev); this.pendingPrev = null; }
     // noVNC disconnect'te kendi tuvalini kaldırır: son kare önce kopyalanır, katmanda o kalır.
     const src = this.wrap.querySelector("canvas");
     let shot = null;
@@ -1353,7 +1363,16 @@ class Tile {
    */
   reconnect() {
     clearTimeout(this.timer);
-    const prev = this.rfb ? { rfb: this.rfb, wrap: this.wrap } : null;
+    let prev = this.rfb ? { rfb: this.rfb, wrap: this.wrap } : null;
+    // Önceki bağlantı henüz ilk karesini çizmediyse (pendingPrev: onun yerine hâlâ ekranda duran eski katman) o eski katman
+    // devralınır, hiç görünmemiş ara bağlantı atılır. Eskiden eski katman yetim kalıyordu: hiçbir bağlantı onu silmiyor,
+    // yeni katmanın ÜSTÜNDE kalıp fareyi yutuyordu — müdahalede fare cihaza gitmiyor, görüntü salt izleme yayınından
+    // geliyordu (gömülü önizlemede Müdahale: setControl ve büyütme art arda yeniden bağlıyor — kullanıcı bildirimi 2026-12-14).
+    if (this.pendingPrev) {
+      if (prev) Tile.dropLayer(prev);
+      prev = this.pendingPrev;
+    }
+    this.pendingPrev = null;
     this.rfb = null;
     this.wrap = null;
     this.token = null;   // eski akışın "close"u artık yeni bağlantıyı etkilemesin
@@ -1588,6 +1607,22 @@ class Tile {
     window.parent.postMessage({ type: "tm-wake", id: this.device.id }, location.origin);
   }
 
+  /**
+   * Windows, konsolda oturum yok: karşılama ekranı girdi gelmeyince yalnız arka plan rengine iner (önizleme düz mavi). Kutucuğa
+   * basınca köprü fareyi bir kez kıpırdatıp onu uyandırır (kullanıcı isteği 2026-12-14; bkz. worker screen/logon_wake.py).
+   * Önizleme açık diye kendiliğinden uyandırılmaz: cihazın uyumasını engellemez. Art arda basışlar LOGON_WAKE_MS içinde bir kez.
+   */
+  wakeLogon() {
+    if (this.device.os_family !== "windows" || this.state !== "live" || !this.liveNoSession) return;
+    if (Date.now() - (this.logonWakeAt || 0) < Tile.LOGON_WAKE_MS) return;
+    this.logonWakeAt = Date.now();
+    const proto = location.protocol === "https:" ? "wss:" : "ws:";
+    try {
+      const ws = new WebSocket(`${proto}//${location.host}/screen/ws/${this.device.id}?wake=1&nolog=1`);
+      ws.addEventListener("error", () => {});   // sonuç beklenmez: görüntü akıştan gelir
+    } catch (e) { /* bağlantı açılamadı: bir sonraki basışta yeniden denenir */ }
+  }
+
   wantedQuality() {
     if (this.control || this.isFs) return "view";
     if (chatting.has(this.device.id)) return "chat";
@@ -1669,6 +1704,8 @@ class Tile {
 Tile.SWAP_MS = 700;
 // Kutucuğa basarak uyandırmada aynı cihaza yeni iş gönderilmeden geçmesi gereken süre (bkz. Tile.wake).
 Tile.WAKE_MS = 15000;
+// Windows karşılama ekranını basarak uyandırmada iki istek arası en kısa süre (bkz. Tile.wakeLogon).
+Tile.LOGON_WAKE_MS = 3000;
 // Köprü x11vnc'yi ~2 sn'de başlatır (ssh ConnectTimeout 8 sn, başlatma en çok 30 sn bekler) — bu
 // süre içinde "connect" gelmezse akış takılmış sayılır.
 Tile.CONNECT_TIMEOUT_MS = 40000;

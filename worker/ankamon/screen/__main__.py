@@ -58,7 +58,7 @@ from psycopg.types.json import Jsonb
 from .. import activity, db, platforms
 from ..executor import inputlock
 from ..executor.jobs import _device_access
-from . import audio, chat, perf, remote, shared_feed, taskmgr, vncauth
+from . import audio, chat, logon_wake, perf, remote, shared_feed, taskmgr, vncauth
 from .. import ext
 from .. import session_lock_guard
 
@@ -232,6 +232,9 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
         # nolog=1: Cihazlar sayfasının "Ekranlar" önizleme sekmesi (kullanıcı isteği: önizleme komut
         # loguna yansımaz — oradan tam ekrana büyütülen kutucuk da). Müdahale her durumda yazılır.
         nolog = self.get_argument("nolog", "0") == "1"
+        if self.get_argument("wake", "0") == "1":
+            await self._wake_logon(device, env, target)
+            return
         if control:
             await self._open_private(int(device_id), device, user, env, target)
             return
@@ -245,8 +248,7 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
                 await feed.start(port, remote.PROFILES[profile]["wait"], dim,
                                  ["sshpass", "-e", "ssh", *_SSH_OPTS, "-W", f"127.0.0.1:{port}", target], env,
                                  vnc_password=self.vnc_passwords[1] if self.vnc_passwords else None,
-                                 scale=self._reflect_scale(profile, dim) if self.vnc_passwords else None, session=session,
-                                 wake_password=self.vnc_passwords[0] if self.vnc_passwords else None)
+                                 scale=self._reflect_scale(profile, dim) if self.vnc_passwords else None, session=session)
             except shared_feed.FeedRefused as e:
                 # Oturum yokken sunucu bağlantıyı hemen kapatıyorsa giriş ekranı yakalanamıyor (ör. dizüstünün kapağı kapalı,
                 # ekran kapalı: UltraVNC ekran boyutunu bozuk okuyup «Desktop init failed» der — fanpc 2026-12-13).
@@ -274,6 +276,25 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
         if profile == "view" and not nolog:
             await asyncio.to_thread(_record, int(device_id), device["name"], user, False)
         asyncio.ensure_future(self._pump_shared(reader, device["name"]))
+
+    async def _wake_logon(self, device: dict, env: dict, target: str):
+        """Önizleme kutucuğuna basıldı, cihazda oturum yok (Windows): sönmüş karşılama ekranı bir kez uyandırılır, bağlantı
+        hemen kapanır (bkz. logon_wake.py). Yalnız parolalı ekran sunucusu olan aile (Windows) için; görüntü akışı açılmaz.
+        Ekran sunucusu konsolu 5900'de dinler (bkz. ext/windows/screen/start.ps1); parolası önizleme akışı kurulurken
+        start.ps1'in yazdığıdır — kutucuk canlı olduğundan günceldir."""
+        if not self.vnc_passwords:
+            self.close(remote.CLOSE_UNSUPPORTED, "wake")
+            return
+        try:
+            await logon_wake.nudge(["sshpass", "-e", "ssh", *_SSH_OPTS, "-W", "127.0.0.1:5900", target], env,
+                                   self.vnc_passwords[0])
+        except (vncauth.VncAuthError, ConnectionError, OSError, TimeoutError) as e:
+            log.info("%s: karşılama ekranı uyandırılamadı: %s", device["name"], getattr(e, "reason", None) or type(e).__name__)
+            if self.ws_connection is not None:
+                self.close(4005, "wake")
+            return
+        if self.ws_connection is not None:
+            self.close(1000, "woke")
 
     @staticmethod
     def _reflect_scale(profile: str, dim: str | None) -> str | None:
