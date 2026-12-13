@@ -48,10 +48,10 @@ TARGETS: dict[str, tuple[str, str, str | None]] = {
 }
 _FAMILY_KEYS = {"linux": ("linux-x64", "linux-arm64", "linux-arm", "linux-x86"), "windows": ("windows",)}
 
-# Ölçüm düzeni (cihaz betikleri de aynısını kullanır — actions/benchmark): 3 tur, bütün iş parçacıkları, sözlük en çok 2^24
+# Ölçüm düzeni (cihaz betikleri de aynısını kullanır — actions/benchmark): 3 tur, bütün iş parçacıkları, sözlük en çok 2^22 (yavaş cihazlarda 2^24 ile ölçüm dakikalarca sürüyordu; 2026-12-13)
 # (cihazın belleğine göre değişen otomatik sözlük skorları karşılaştırılamaz yapardı).
 PASSES = 3
-DICT_LOG2 = 24
+DICT_LOG2 = 22
 
 
 def _read_index() -> dict:

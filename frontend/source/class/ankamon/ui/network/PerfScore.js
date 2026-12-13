@@ -19,6 +19,18 @@ qx.Class.define("ankamon.ui.network.PerfScore", {
       "ortalaması, MIPS. Yüksek olan hızlıdır; cihazlar birbiriyle karşılaştırılabilir. Ölçmek için Komut çalıştır ▸ Sistem ▸ " +
       "«Başarım skorunu ölç» ya da Cihaz ayrıntıları ▸ Genel.",
 
+    /** Boş (ölçülmemiş) hücre ve satırların yönlendirmesi. */
+    EMPTY_HINT: "Başarım ölç hazır komutunu çalıştırarak CPU başarım değeri olan MIPS ortalamasını hesaplatabilirsiniz " +
+      "(Komut çalıştır ▸ Sistem ▸ «Başarım skorunu ölç»).",
+
+    /** Dolu skorun kısa açıklaması. */
+    HOW: "7-Zip benchmark'ı, 3 tur; sıkıştırma ve açma MIPS değerlerinin geometrik ortalaması",
+
+    /** Grid hücre ipucu eki: boşsa yönlendirme, doluysa nasıl hesaplandığı. */
+    cellHint(value) {
+      return value ? "Nasıl hesaplandı: " + this.HOW + "." : this.EMPTY_HINT;
+    },
+
     /** Grid hücresi: binlik ayraçlı skor ("13.409"); ölçülmemişse boş. */
     text(device) {
       return device && device.perf_score ? Number(device.perf_score).toLocaleString("tr-TR") : "";
@@ -36,7 +48,7 @@ qx.Class.define("ankamon.ui.network.PerfScore", {
         return "— (yalnız Ankamon'un yönettiği cihazlarda ölçülür)";
       }
       if (!device.perf_score) {
-        return "ölçülmedi";
+        return "ölçülmedi — " + this.EMPTY_HINT;
       }
       const d = device.perf_detail || {};
       const n = v => Number(v).toLocaleString("tr-TR");
@@ -51,7 +63,7 @@ qx.Class.define("ankamon.ui.network.PerfScore", {
         parts.push(`7-Zip ${d.version}`);
       }
       return `${n(device.perf_score)} MIPS` + (parts.length ? ` (${parts.join(", ")})` : "") +
-        (device.perf_at ? ` — ölçüm: ${F.ago(device.perf_at)}` : "");
+        (device.perf_at ? ` — ölçüm: ${F.ago(device.perf_at)}` : "") + ` (${this.HOW})`;
     },
 
     /**

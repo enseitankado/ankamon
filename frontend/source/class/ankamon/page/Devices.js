@@ -184,6 +184,7 @@ qx.Class.define("ankamon.page.Devices", {
         const device = this.__devices && this.__devices.get(row[0]);
         return device && !device.passive ? ankamon.ui.devices.SoundControl.tip(device) : null;
       },
+      perf_score: (row, value) => ankamon.ui.network.PerfScore.cellHint(value),
       sensors: row => {
         const device = this.__devices && this.__devices.get(row[0]);
         return device && device.sensors_at ? "Son sensör verisi: " + ankamon.util.Format.ago(device.sensors_at) : null;
