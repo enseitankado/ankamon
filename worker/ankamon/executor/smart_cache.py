@@ -5,7 +5,7 @@
 
 Hazır komut «Disklerin SMART verisini oku» (actions/info-smart) cihazda smartctl'yi çalıştırır. Araç cihazda kurulu değilse
 cihaz internetten değil Ankamon'un önbelleğinden alır — diğer araç/paket önbellekleri gibi; önbellek zamanlanmış görevle
-«SMART aracı önbelleğini güncelle» (varsayılan 30 günde bir, göç 108) güncel tutulur.
+«SMART aracı önbelleğini güncelle» (varsayılan 30 günde bir, göç 109) güncel tutulur.
 
 Linux: smartmontools ve bağımlılıklarının (Depends + Pre-Depends kapanışı) düz apt deposu — ekran istemcisi önbelleğinin
 düzeneği (executor/screen_client_cache.py, linux_pkg_cache.py), ayrı kök ve ayrı paket kümesiyle; hedefler aynıdır

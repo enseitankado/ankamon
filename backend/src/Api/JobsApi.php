@@ -257,7 +257,7 @@ final class JobsApi
             // Başarım ölçümünün 7-Zip ikilileri (/data/sevenzip-cache, nginx /ankamon-7zip/); aylık — göç 107, executor/sevenzip_cache.py.
             'sevenzip_cache_update' => ['devices.manage', '7-Zip önbelleğini güncelle', [], false],
             // Disk SMART okuma aracının (smartmontools) Linux apt deposu ve Windows paketi (/data/smart-cache, nginx
-            // /ankamon-smart/); aylık — göç 108, executor/smart_cache.py.
+            // /ankamon-smart/); aylık — göç 109, executor/smart_cache.py.
             'smart_cache_update' => ['devices.manage', 'SMART aracı önbelleğini güncelle', [], false],
             // Varlıklar / Akıllı Tahtalar sağ menüsü «İstemciyi kaldır…» (kullanıcı isteği 2026-12-10; göç 096): seçilen izler
             // cihazdan kaldırılır, cihaz kaydı silinir (Core\ClientUnenrollItems, worker executor/client_unenroll.py). Grup

@@ -822,7 +822,7 @@ def _run_job(job) -> None:
                 general.flush()
             job["summary"] = sevenzip_cache.update(say)
         elif job["type"] == "smart_cache_update":
-            # Cihazsız (aylık — göç 108): disk SMART aracının (smartmontools) Linux apt deposu ve Windows kurulum paketi
+            # Cihazsız (aylık — göç 109): disk SMART aracının (smartmontools) Linux apt deposu ve Windows kurulum paketi
             # (/data/smart-cache, nginx /ankamon-smart/).
             def say(kind, msg):
                 general.add(kind, msg)

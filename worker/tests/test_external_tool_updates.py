@@ -78,7 +78,7 @@ class CoreTypesConsistencyTest(unittest.TestCase):
                                              ("098_screen_client_cache_schedule.sql", "screen_client_cache_update",
                                               "7 * 24 * 60", "true"),
                                              ("107_benchmark_score.sql", "sevenzip_cache_update", "30 * 24 * 60", "true"),
-                                             ("108_smart_cache_schedule.sql", "smart_cache_update", "30 * 24 * 60", "true")):
+                                             ("109_smart_cache_schedule.sql", "smart_cache_update", "30 * 24 * 60", "true")):
             sql = _read(f"db/migrations/{name}")
             self.assertIn(f"'{job_type}'", sql)
             self.assertIn("'none'", sql)                   # cihazsız
