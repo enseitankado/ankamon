@@ -1441,6 +1441,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // Yönet'in doğrudan altında değil, yalnız burada. Ekran kilidi Ekran grubunda da kalır (2026-11-11 isteği); Oturumu kilitle
         // Kullanıcı/oturum'da da.
         const locks = sub();
+        // Ekran ▸ Ekranı göster (kullanıcı isteği 2026-12-13): araç çubuğunun Ekran düğmesinde vardı, sağ menünün Ekran alt menüsünde
+        // yoktu (yalnız Yönet'te). İkisi de aynı işi yapar; araç çubuğu aynı adlı maddeyi bir kez gösterir (ActionBar __leaves).
+        if (can("screen")) {
+          subAdd(display, ICON.screen, "Ekranı göster" + count, () => this.screen(os("Ekranı göster", devices), user));
+        }
         if (can("screen.lock")) {
           // Kapat/yeniden başlat gibi çıktı penceresinin altında "Bu pencereyi bir daha gösterme" kutusu
           // (kullanıcı isteği; __powerJob ile — kutu işaretliyse kilitleme yine yapılır, pencere açılmaz).

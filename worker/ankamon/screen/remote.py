@@ -124,7 +124,7 @@ CLOSE_VNC_BLOCKED = 4012
 
 _PORT = re.compile(r"^PORT=(\d+)\s*$", re.M)
 _DIM = re.compile(r"^DIM=(\d+x\d+)\s*$", re.M)
-_NO_SESSION = re.compile(r"^SESSION=none\s*$", re.M)
+_NO_SESSION = re.compile(r"^SESSION=(?:none|remote(?: (.*?))?)\s*$", re.M)
 
 
 def start_command(profile: str, control: bool = False) -> str:
@@ -164,9 +164,20 @@ def parse_port(output: str) -> int | None:
 
 
 def no_session(output: str) -> bool:
-    """Windows: konsolda oturum açmış kullanıcı yok (start.ps1 «SESSION=none») — UltraVNC giriş ekranını yakalayamaz, düz
-    mavi arka plan gelir; önizleme bunun yerine bilgi yazar."""
+    """Windows: konsolda oturum açmış kullanıcı yok (start.ps1 «SESSION=none» ya da «SESSION=remote …») — UltraVNC giriş
+    ekranını yakalayamaz, düz mavi arka plan gelir; önizleme bunun yerine bilgi yazar."""
     return bool(_NO_SESSION.search(output))
+
+
+def remote_session_users(output: str) -> list[str] | None:
+    """Windows: konsol boş ama masaüstü başka yerde açık — uzak masaüstü (RDP) ya da kullanıcı değiştirilmiş (start.ps1
+    «SESSION=remote ali,veli»; kullanıcı isteği 2026-12-13). Döner: kullanıcı adları (güvenli karakterlerle, en çok 3); konsol
+    boşsa ve başka oturum da yoksa ya da çıktı bunu söylemiyorsa None."""
+    m = _NO_SESSION.search(output)
+    if not m or not output[m.start():m.end()].lstrip().startswith("SESSION=remote"):
+        return None
+    names = [re.sub(r"[^\w.\-]", "", n)[:20] for n in (m.group(1) or "").split(",")]
+    return [n for n in names if n][:3]
 
 
 def parse_dim(output: str) -> str | None:

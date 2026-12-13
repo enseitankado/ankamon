@@ -310,7 +310,11 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
         if profile.startswith("thumb") and remote.no_session(text):
             # Windows giriş ekranında (oturum yok) UltraVNC yalnız düz mavi arka plan verir: önizleme kutucuğu bilgi yazar,
             # seyrek yeniden dener (tarayıcı CLOSE_NO_SESSION). Tek cihaz izleme / müdahale yine açılır (körlemesine giriş).
-            raise shared_feed.FeedRefused(remote.CLOSE_NO_SESSION, "nosession")
+            # Oturum konsolda değil de uzak masaüstündeyse (RDP / kullanıcı değiştirilmiş) neden "remote <kullanıcılar>":
+            # önizleme ne olduğunu söyler (kullanıcı isteği 2026-12-13). Kapanış nedeni 123 baytla sınırlı.
+            users = remote.remote_session_users(text)
+            reason = ("remote " + ",".join(users)).strip() if users is not None else "nosession"
+            raise shared_feed.FeedRefused(remote.CLOSE_NO_SESSION, reason[:100])
         return port, remote.parse_dim(text)
 
     async def _open_private(self, device_id: int, device: dict, user: str, env: dict, target: str):

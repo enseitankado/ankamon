@@ -316,6 +316,8 @@ const MESSAGES = {
   // Windows giriş ekranında (kullanıcı oturumu açık değil) UltraVNC yalnız düz mavi arka plan verir: önizleme bunun yerine
   // bilgi yazar (worker screen/__main__.py _start_remote, remote.CLOSE_NO_SESSION).
   4011: "Bu bilgisayarda açık bir kullanıcı oturumu yok (giriş ekranında). Biri oturum açınca önizleme kendiliğinden gelir; giriş ekranı tek cihaz izleme ya da Müdahale ile görülebilir.",
+  // Konsol boş ama oturum uzak masaüstünde / kullanıcı değiştirilmiş (köprü 4011 + neden "remote …").
+  remote: "Bu bilgisayarda oturum açık ama bilgisayarın kendi ekranında değil: uzak masaüstüyle bağlanılmış ya da kullanıcı değiştirilmiş. Ekran paylaşımı yalnız bilgisayarın kendi ekranını gösterir; orada şu an giriş/kilit ekranı var (tek cihaz izleme ya da Müdahale ile görülebilir). Uzak masaüstü kapatılıp oturum bilgisayarın başında açılınca önizleme kendiliğinden gelir.",
   // Cihazdaki ekran sunucusu art arda denemeler yüzünden geçici olarak engelliyor; her deneme engeli uzattığından seyrek denenir.
   4012: "Cihazdaki ekran paylaşım programı art arda denemeler yüzünden bağlantıları geçici olarak engelliyor. Engelin kalkması için birkaç dakika sonra yeniden denenecek.",
   4029: "Eşzamanlı izleme sınırına ulaşıldı.",
@@ -351,7 +353,7 @@ const REASONS = {
   "port-5900-busy": "cihazda 5900 portunu başka bir VNC programı kullanıyor",
   "vnc-password": "cihazdaki ekran sunucusu parolayı kabul etmedi",
   "vnc-timeout": "cihazdaki ekran sunucusu yanıt vermedi",
-  "vnc-closed": "cihazdaki ekran sunucusu bağlantıyı kapattı",
+  "vnc-closed": "cihazdaki ekran sunucusu bağlantıyı kapattı (bilgisayarda oturum değişirken olabilir); birkaç saniye içinde yeniden denenecek",
   "vnc-refused": "cihazdaki ekran sunucusu bağlantıyı reddetti"
 };
 /** Kısa bilgi metni; uzun açıklama üzerine gelince ipucu olarak çıkar (kullanıcı isteği 2026-12-13). */
@@ -1365,7 +1367,12 @@ class Tile {
     if (code === 4011) {
       // Windows giriş ekranı (oturum yok): bilgi; biri oturum açınca önizleme gelsin diye dakikada bir denenir.
       // Ayrı durum («nosession»): Müdahale düğmesi açık kalır — giriş ekranına oradan girilebilir (bkz. syncRemoteButtons).
-      this.setState("nosession", hintText("Bu bilgisayarda açık oturum yok.", MESSAGES[4011]));
+      // Oturum konsolda değil, uzak masaüstünde (RDP) ya da kullanıcı değiştirilmiş (neden "remote <kullanıcılar>" — kullanıcı
+      // isteği 2026-12-13): ekran paylaşımı yalnız bilgisayarın kendi ekranını (orada giriş/kilit ekranı) gösterir.
+      const remoteUsers = /^remote\b ?(.*)$/.exec(reason || "");
+      this.setState("nosession", remoteUsers
+        ? hintText(`Oturum uzak masaüstünde açık${remoteUsers[1] ? ` (${remoteUsers[1].replace(/,/g, ", ")})` : ""}.`, MESSAGES.remote)
+        : hintText("Bu bilgisayarda açık oturum yok.", MESSAGES[4011]));
       this.quietRetry = true;   // her denemede «Bağlanıyor…» yanıp sönmesin
       this.timer = setTimeout(() => this.connect(), Tile.NO_SESSION_RETRY_MS);
       return;
@@ -1391,7 +1398,10 @@ class Tile {
     this.setState("error", text + (FINAL.has(code) ? ' <br><a href="#" data-retry>Yeniden dene</a>' : ""));
     const retry = this.msg.querySelector("[data-retry]");
     if (retry) retry.addEventListener("click", ev => { ev.preventDefault(); this.connect(); });
-    if (!FINAL.has(code)) this.timer = setTimeout(() => this.connect(), PROFILE[this.q].retry);
+    // Windows'ta oturum değişirken (uzak masaüstü girişi/çıkışı, kullanıcı değiştirme) ekran sunucusu birkaç saniye bağlantıyı
+    // kapatır («vnc-closed»): profil aralığını beklemeden kısa aralıkla yeniden denenir (kullanıcı isteği 2026-12-13, eanpc).
+    const quick = code === 4005 && /^vnc-closed\b/.test(reason || "");
+    if (!FINAL.has(code)) this.timer = setTimeout(() => this.connect(), quick ? Tile.VNC_CLOSED_RETRY_MS : PROFILE[this.q].retry);
   }
 
   setWanted(wanted) {
@@ -1607,6 +1617,8 @@ Tile.NOT_INSTALLED_RETRY_MS = 120000;
 Tile.NO_DISPLAY_RETRY_MS = 300000;
 // Windows'ta oturum açık değilken (4011) deneme aralığı: oturum açılınca önizleme en geç bu kadar sonra gelir.
 Tile.NO_SESSION_RETRY_MS = 60000;
+// Ekran sunucusu bağlantıyı kapattıysa (vnc-closed — Windows'ta oturum değişirken) kısa aralıkla yeniden denenir.
+Tile.VNC_CLOSED_RETRY_MS = 5000;
 // Cihazdaki VNC sunucusu geçici olarak engelliyken (4012): UltraVNC engeli her denemede uzatır, kalkması için beklenir.
 Tile.VNC_BLOCKED_RETRY_MS = 180000;
 // Kenardan boyutlandırmada en küçük kutucuk genişliği / görüntü yüksekliği (slider'ın alt sınırıyla uyumlu).

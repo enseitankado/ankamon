@@ -527,7 +527,10 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
         const single = group.single !== "primary" || count === 1;
         const all = [...groups.values()].flat();
         const extra = single ? (group.extra || []).map(k => all.find(l => l.getUserData("ankamon.menuKey") === k)).filter(Boolean) : [];
-        leaves = extra.concat(own.filter(l => !extra.includes(l)));
+        // Aynı adlı madde (ör. Ekranı göster hem Yönet'te hem Ekran'da) bir kez gösterilir.
+        // Çoklu seçimde extra konmadığında aynanın kopyası da konmaz (tek cihaz kuralı korunur).
+        const keys = new Set(group.extra || []);
+        leaves = extra.concat(own.filter(l => !extra.includes(l) && !keys.has(l.getUserData("ankamon.menuKey"))));
       }
       return none ? leaves.filter(l => (group.noSelection || []).includes(l.getUserData("ankamon.menuKey"))) : leaves;
     },
