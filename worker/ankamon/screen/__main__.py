@@ -245,7 +245,8 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
                 await feed.start(port, remote.PROFILES[profile]["wait"], dim,
                                  ["sshpass", "-e", "ssh", *_SSH_OPTS, "-W", f"127.0.0.1:{port}", target], env,
                                  vnc_password=self.vnc_passwords[1] if self.vnc_passwords else None,
-                                 scale=self._reflect_scale(profile, dim) if self.vnc_passwords else None, session=session)
+                                 scale=self._reflect_scale(profile, dim) if self.vnc_passwords else None, session=session,
+                                 wake_password=self.vnc_passwords[0] if self.vnc_passwords else None)
             except shared_feed.FeedRefused as e:
                 # Oturum yokken sunucu bağlantıyı hemen kapatıyorsa giriş ekranı yakalanamıyor (ör. dizüstünün kapağı kapalı,
                 # ekran kapalı: UltraVNC ekran boyutunu bozuk okuyup «Desktop init failed» der — fanpc 2026-12-13).

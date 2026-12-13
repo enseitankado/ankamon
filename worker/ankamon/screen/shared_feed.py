@@ -53,7 +53,7 @@ import os
 import re
 import resource
 
-from . import vncauth
+from . import logon_wake, vncauth
 
 log = logging.getLogger("ankamon.screen.shared")
 
@@ -102,13 +102,16 @@ class ScreenFeed:
         self._linger: asyncio.TimerHandle | None = None
         self._writers: set[asyncio.StreamWriter] = set()
         self.login_error: vncauth.VncAuthError | None = None
+        self._waker: asyncio.Task | None = None   # karşılama ekranını açık tutan görev (bkz. logon_wake.py)
 
     async def start(self, upstream, wait_ms: int, dim: str | None, ssh_argv: list[str], env: dict,
-                    vnc_password: str | None = None, scale: str | None = None, session: str | None = None) -> None:
+                    vnc_password: str | None = None, scale: str | None = None, session: str | None = None,
+                    wake_password: str | None = None) -> None:
         """upstream: cihazdaki VNC sunucusunun portu. ssh_argv: `ssh -W 127.0.0.1:<port> hedef` komutu.
         vnc_password: cihazdaki sunucu parolalıysa (Windows UltraVNC) tünel cihaza bu parolayla oturum açar, çoğaltıcıya
         «güvenlik yok» sunar (bkz. vncauth.py). scale: çoğaltıcının küçültmesi (x11vnc -scale; Windows'ta sunucu
-        küçültmediğinden önizleme kutucukları burada küçültülür)."""
+        küçültmediğinden önizleme kutucukları burada küçültülür). wake_password: konsolda oturum yokken (session) karşılama
+        ekranı sönünce onu uyandıran tam yetkili bağlantının parolası (Windows; bkz. logon_wake.py)."""
 
         async def tunnel(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
             # Yerel uca yalnız çoğaltıcı bağlanır (tek bağlantı; cihazdaki x11vnc -once).
@@ -194,6 +197,8 @@ class ScreenFeed:
         self.port = int(m.group(1))
         self.started = asyncio.get_running_loop().time()
         asyncio.ensure_future(self._watch())
+        if session and wake_password:
+            self._waker = asyncio.ensure_future(logon_wake.run(self.key[0], self.name, ssh_argv, env, wake_password))
         log.info("%s: paylaşılan yayın açıldı (%s, yerel %d)", self.name, self.key[1], self.port)
 
     async def _watch(self):
@@ -218,6 +223,8 @@ class ScreenFeed:
         self.ended = True
         if self._linger:
             self._linger.cancel()
+        if self._waker:
+            self._waker.cancel()
         if self._reflector and self._reflector.returncode is None:
             self._reflector.kill()
         for proc in list(self._tunnels):
