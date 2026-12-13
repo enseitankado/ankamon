@@ -84,10 +84,12 @@ def update_linux(conn, say) -> str:
     return lpc.run_cli(args, say)
 
 
-def repos() -> dict[str, str]:
-    """Önbellekte yayımdaki Linux depoları: "<ID>/<kod adı>/<mimari>" → Packages dosyasının SHA-256'sı."""
+def repos(apt_dir: str | None = None) -> dict[str, str]:
+    """Önbellekte yayımdaki Linux depoları: "<ID>/<kod adı>/<mimari>" → Packages dosyasının SHA-256'sı. apt_dir: depo kökü
+    (varsayılan ekran istemcisi önbelleği; executor/smart_cache.py kendi kökünü verir)."""
+    apt_dir = apt_dir or APT_DIR
     try:
-        with open(os.path.join(APT_DIR, lpc.INDEX_NAME), encoding="utf-8") as f:
+        with open(os.path.join(apt_dir, lpc.INDEX_NAME), encoding="utf-8") as f:
             index = json.load(f)
     except (OSError, ValueError):
         return {}
@@ -98,7 +100,7 @@ def repos() -> dict[str, str]:
             continue
         h = hashlib.sha256()
         try:
-            with open(os.path.join(APT_DIR, key, "Packages"), "rb") as f:
+            with open(os.path.join(apt_dir, key, "Packages"), "rb") as f:
                 for chunk in iter(lambda: f.read(1 << 16), b""):
                     h.update(chunk)
         except OSError:

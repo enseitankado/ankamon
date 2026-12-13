@@ -54,4 +54,7 @@ SFTP ile kopyalanır (bkz. `worker/ankamon/executor/tools.py`; cihazda tanımdak
 `server_env` (ör. `["screen_client_cache"]`): sunucunun işleme verdiği ortam değişkenleri — uzaktan yönetim bağlantısıyla
 (güvenilir kanal) gider. Sağlayıcılar `worker/ankamon/runner/__main__.py` `_SERVER_ENV`'dedir; `screen_client_cache`
 vnc-install'a Ankamon'daki ekran istemcisi önbelleğinin depo listesini ve Packages özetlerini verir
-(`worker/ankamon/executor/screen_client_cache.py`).
+(`worker/ankamon/executor/screen_client_cache.py`). `sevenzip` benchmark'a 7-Zip ikililerinin özetlerini
+(`executor/sevenzip_cache.py`), `smart` info-smart'a (Linux + Windows) smartmontools'un apt deposu / kurulum paketi
+özetlerini verir (`executor/smart_cache.py`; araç cihazda yoksa buradan kurulur, önbelleği aylık zamanlanmış görev
+«SMART aracı önbelleğini güncelle» tazeler).

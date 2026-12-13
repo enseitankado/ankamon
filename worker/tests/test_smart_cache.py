@@ -1,0 +1,170 @@
+# SPDX-FileCopyrightText: 2026 Özgür Koca
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+"""Disk SMART okuma aracı (kullanıcı isteği 2026-12-14): smartmontools önbelleğinin ortamı ve Windows paketinin güncellenmesi,
+hazır işlemin tanımı ve betiklerin varlığı. python3 -m unittest discover -s worker/tests"""
+
+import hashlib
+import json
+import os
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "worker"))
+
+from ankamon.executor import screen_client_cache as scc  # noqa: E402
+from ankamon.executor import smart_cache as sc  # noqa: E402
+
+SETUP = b"MZ" + b"\x00" * 64                      # Windows çalıştırılabiliri başlığı yeterli
+RELEASE = {"tag_name": "RELEASE_7_5", "assets": [
+    {"name": "smartmontools-7.5.tar.gz", "browser_download_url": "https://x/src.tar.gz"},
+    {"name": "smartmontools-7.5.win32-setup.exe", "browser_download_url": "https://x/setup.exe"},
+    {"name": "smartmontools-7.5.win32-setup.exe.md5", "browser_download_url": "https://x/setup.md5"}]}
+
+
+class WindowsCacheTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.win = os.path.join(self.tmp.name, "windows")
+        for patcher in (mock.patch.object(sc, "DATA_DIR", self.tmp.name), mock.patch.object(sc, "WIN_DIR", self.win),
+                        mock.patch.object(sc, "APT_DIR", os.path.join(self.tmp.name, "apt"))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _fake_net(self, setup=SETUP, md5=None, release=RELEASE):
+        md5 = md5 or hashlib.md5(setup).hexdigest()
+        files = {"https://x/setup.exe": setup, "https://x/setup.md5": f"{md5}  smartmontools-7.5.win32-setup.exe\n".encode()}
+        return (mock.patch.object(sc.tools, "_api", return_value=json.dumps(release).encode()),
+                mock.patch.object(sc, "_download", side_effect=lambda url: files[url]))
+
+    def test_downloads_installer_and_publishes_digest(self):
+        api, dl = self._fake_net()
+        with api, dl:
+            summary = sc.update_windows()
+        self.assertIn("7.5", summary)
+        with open(os.path.join(self.win, sc.WIN_FILE), "rb") as f:
+            self.assertEqual(f.read(), SETUP)
+        index = sc._read_index()  # noqa: SLF001
+        self.assertEqual((index["version"], index["sha256"]), ("7.5", hashlib.sha256(SETUP).hexdigest()))
+        with mock.patch.dict(os.environ, {"HTTP_PORT": "8080"}):
+            env = sc.action_env("windows")
+        self.assertEqual((env["ANKAMON_SMART_SHA256"], env["ANKAMON_SMART_SURUM"], env["ANKAMON_SMART_PORT"],
+                          env["ANKAMON_SMART_YOL"]), (index["sha256"], "7.5", "8080", "/ankamon-smart"))
+
+    def test_up_to_date_cache_is_not_downloaded_again(self):
+        api, dl = self._fake_net()
+        with api, dl:
+            sc.update_windows()
+        api, dl = self._fake_net()
+        with api, dl as download:
+            self.assertIn("güncel", sc.update_windows())
+        download.assert_not_called()
+
+    def test_md5_mismatch_is_rejected_and_old_copy_kept(self):
+        api, dl = self._fake_net()
+        with api, dl:
+            sc.update_windows()
+        newer = {**RELEASE, "assets": [{**a, "name": a["name"].replace("7.5", "7.6")} for a in RELEASE["assets"]]}
+        api, dl = self._fake_net(setup=SETUP + b"x", md5="0" * 32, release=newer)
+        with api, dl:
+            self.assertIn("eldeki kopya", sc.update_windows())
+        self.assertEqual(sc._read_index()["version"], "7.5")  # noqa: SLF001
+        with open(os.path.join(self.win, sc.WIN_FILE), "rb") as f:
+            self.assertEqual(f.read(), SETUP)
+
+    def test_non_executable_download_is_rejected(self):
+        api, dl = self._fake_net(setup=b"<html>hata</html>")
+        with api, dl, self.assertRaises(RuntimeError):
+            sc.update_windows()
+        self.assertFalse(os.path.exists(os.path.join(self.win, sc.WIN_FILE)))
+
+    def test_tampered_cache_file_is_not_offered(self):
+        api, dl = self._fake_net()
+        with api, dl:
+            sc.update_windows()
+        with open(os.path.join(self.win, sc.WIN_FILE), "wb") as f:
+            f.write(b"MZ-degistirildi")
+        with mock.patch.object(sc, "update_windows", side_effect=RuntimeError("ağ yok")):
+            self.assertEqual(sc.action_env("windows"), {})
+
+    def test_other_families_get_nothing(self):
+        self.assertEqual(sc.action_env("macos"), {})
+        self.assertEqual(sc.action_env("linux"), {})       # Linux deposu henüz yok → betik cihazın depolarına gider
+
+
+class LinuxCacheTest(unittest.TestCase):
+    def test_linux_env_lists_repo_digests(self):
+        with tempfile.TemporaryDirectory() as root:
+            key = "debian/trixie/arm64"
+            os.makedirs(os.path.join(root, key))
+            with open(os.path.join(root, key, "Packages"), "wb") as f:
+                f.write(b"Package: smartmontools\n")
+            with open(os.path.join(root, "index.json"), "w", encoding="utf-8") as f:
+                json.dump({"repos": [{"id": "debian", "codename": "trixie", "arch": "arm64"}]}, f)
+            with mock.patch.object(sc, "APT_DIR", root), mock.patch.dict(os.environ, {"HTTP_PORT": "81"}):
+                env = sc.action_env("linux")
+        digest = hashlib.sha256(b"Package: smartmontools\n").hexdigest()
+        self.assertEqual(env["ANKAMON_SMART_DEPOLARI"], f"{key}={digest}")
+        self.assertEqual((env["ANKAMON_SMART_PORT"], env["ANKAMON_SMART_YOL"]), ("81", "/ankamon-smart"))
+
+    def test_screen_cache_repos_default_dir_unchanged(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(scc, "APT_DIR", root):
+            self.assertEqual(scc.repos(), {})
+
+    def test_update_runs_both_parts_and_survives_one_failure(self):
+        said = []
+        with mock.patch.object(sc, "update_linux", side_effect=RuntimeError("depo yok")), \
+                mock.patch.object(sc, "update_windows", return_value="smartmontools 7.5 (Windows) güncel"):
+            summary = sc.update(mock.Mock(), lambda k, m: said.append((k, m)))
+        self.assertIn("Windows: smartmontools 7.5", summary)
+        self.assertIn("HATA — Linux: depo yok", summary)
+        self.assertTrue(any(k == "fail" for k, _ in said))
+
+    def test_update_fails_only_when_both_parts_fail(self):
+        with mock.patch.object(sc, "update_linux", side_effect=RuntimeError("a")), \
+                mock.patch.object(sc, "update_windows", side_effect=RuntimeError("b")):
+            with self.assertRaises(RuntimeError) as cm:
+                sc.update(mock.Mock())
+        self.assertIn("Linux: a", str(cm.exception))
+        self.assertIn("Windows: b", str(cm.exception))
+
+
+class ActionDefinitionTest(unittest.TestCase):
+    def test_action_is_registered_for_both_families(self):
+        with open(os.path.join(ROOT, "actions/info-smart/action.json"), encoding="utf-8") as f:
+            spec = json.load(f)
+        self.assertEqual(spec["server_env"], ["smart"])
+        self.assertEqual(spec["feature"], "actions")
+        self.assertTrue(spec["confirm"])                    # araç yoksa kurulur: başlatmadan önce onay
+        for script in ("run.sh", "run.ps1"):
+            self.assertTrue(os.path.exists(os.path.join(ROOT, "actions/info-smart", script)), script)
+
+    def test_runner_wires_provider_and_job_type(self):
+        with open(os.path.join(ROOT, "worker/ankamon/runner/__main__.py"), encoding="utf-8") as f:
+            src = f.read()
+        self.assertIn('"smart": smart_cache.action_env', src)
+        self.assertIn('elif job["type"] == "smart_cache_update":', src)
+
+    def test_scripts_use_the_env_the_worker_provides(self):
+        env_linux = {"ANKAMON_SMART_DEPOLARI", "ANKAMON_SMART_PORT", "ANKAMON_SMART_YOL"}
+        env_windows = {"ANKAMON_SMART_SHA256", "ANKAMON_SMART_SURUM", "ANKAMON_SMART_PORT", "ANKAMON_SMART_YOL"}
+        for script, wanted in (("run.sh", env_linux), ("run.ps1", env_windows)):
+            with open(os.path.join(ROOT, "actions/info-smart", script), encoding="utf-8") as f:
+                text = f.read()
+            for name in wanted:
+                self.assertIn(name, text, f"{script}: {name}")
+
+    def test_nginx_serves_the_cache_without_https_redirect(self):
+        with open(os.path.join(ROOT, "docker/rootfs/nginx-default.conf"), encoding="utf-8") as f:
+            conf = f.read()
+        self.assertIn("location ^~ /ankamon-smart/ {", conf)
+        self.assertIn("alias /data/smart-cache/;", conf)
+        self.assertRegex(conf, r"\^/ankamon-\([^)]*\|smart\)/")
+
+
+if __name__ == "__main__":
+    unittest.main()

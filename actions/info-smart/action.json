@@ -1,0 +1,10 @@
+{
+  "title": "Disklerin SMART verisini oku",
+  "description": "Cihaza bağlı bütün disklerin (SATA/SSD/NVMe/USB) SMART verisini smartctl (smartmontools) ile okur: model, seri numarası, sağlık sonucu, sıcaklık, çalışma saati, yeniden atanan/bekleyen/düzeltilemeyen sektörler, SSD aşınması ve ayrıntılı öznitelik tablosu; sonda her disk için özet satırı yazılır. Linux ve Windows'ta çalışır. smartctl cihazda kurulu değilse internetten değil Ankamon'un önbelleğinden kurulur (Linux: smartmontools paketi ve bağımlılıkları, Windows: resmi smartmontools kurulum paketi; Sistem ▸ Zamanlanmış görevler ▸ «SMART aracı önbelleğini güncelle» ayda bir tazeler); önbellekte yoksa Linux cihaz kendi paket depolarını kullanır. Linux'ta kurulumla gelen smartd arka plan servisi kapatılır; Windows'ta önceki Ankamon kurulumu önbellekteki sürümden eskiyse güncellenir. Kurulu araç varsa hiçbir şey kurulmaz ve cihazda değişiklik yapılmaz. Cihaz sanal makineyse ya da disk SMART sunmuyorsa bu belirtilir.",
+  "category": "Bilgi",
+  "feature": "actions",
+  "confirm": true,
+  "timeout": 900,
+  "server_env": ["smart"],
+  "params": []
+}
