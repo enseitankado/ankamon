@@ -1081,7 +1081,10 @@ qx.Class.define("ankamon.page.Devices", {
         if (!el || e.source !== el.contentWindow || e.origin !== window.location.origin || !e.data) {
           return;
         }
-        if (e.data.type === "tm-ready") {
+        if (e.data.type === "tm-expand") {
+          this.__expandFrame(!!e.data.on);
+        } else if (e.data.type === "tm-ready") {
+          this.__expandFrame(false); // sayfa yeni yüklendi: yayılmış çerçeve kalmaz
           this.__previewKey = null; // sayfa yeni yüklendi: güncel listeyi yeniden gönder
           this.__pushPreview();
           this.__pushSize(false);
@@ -1576,6 +1579,27 @@ qx.Class.define("ankamon.page.Devices", {
     __iframeEl() {
       const dom = this.__frame && this.__frame.getContentElement().getDomElement();
       return dom ? dom.querySelector("iframe") : null;
+    },
+
+    /**
+     * Ekranlar kutucuğunda Müdahale (kullanıcı isteği 2026-12-13): kutucuk tarayıcıda tam ekran olurken ekran sayfasının iframe'i
+     * bütün tarayıcı penceresini kaplar (kutucuk iframe'in içinde sabit konumla onu doldurur); müdahale bitince eski yerine döner.
+     * Sınıf !important ile uygulanır: qooxdoo yerleşimi iframe'in konum/boyutunu satır içi stille yeniden yazar.
+     */
+    __expandFrame(on) {
+      const el = this.__iframeEl();
+      if (!el) {
+        return;
+      }
+      if (on && !document.getElementById("ankamon-screen-expanded-css")) {
+        const style = document.createElement("style");
+        style.id = "ankamon-screen-expanded-css";
+        style.textContent = ".ankamon-screen-expanded { position: fixed !important; left: 0 !important; top: 0 !important; " +
+          "width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important; " +
+          "z-index: 2147483000 !important; background: #000; }";
+        document.head.appendChild(style);
+      }
+      el.classList.toggle("ankamon-screen-expanded", on);
     },
 
     __checkScreens() {

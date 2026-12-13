@@ -65,10 +65,11 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       // seçenekleri açar (birincil yine menünün başında).
       { id: "watch", label: "Ekran", icon: "deviceDesktop", primary: "Ekranı göster", single: "primary", mirror: "Ekran",
         extra: ["Ekranı göster"], menuOnly: true },
+      // Bilgisayarı kullan Yönet'ten Ekran'a taşındı, Yönet ▸ Ekranı göster kalktı (kullanıcı isteği 2026-12-13).
       // Simge (kullanıcı isteği 2026-11-26): kaydırıcılar — alt menü uzaktan kumanda, ekran/giriş kilitleri, ses, web filtresi,
       // Görev yöneticisi ve Sohbet gibi "denetim" işleri (fare simgesi yalnız uzaktan kumandayı anlatıyordu).
       // Yönet de menuOnly (kullanıcı isteği 2026-11-27): düğme tek başına iş yapmaz, alt seçenekleri açar.
-      { id: "manage", label: "Yönet", icon: "adjustments", primary: "Bilgisayarı kullan", mirror: "Yönet", menuOnly: true },
+      { id: "manage", label: "Yönet", icon: "adjustments", mirror: "Yönet", menuOnly: true },
       // Ayrı "Kilit" düğmesi kalktı (kullanıcı isteği 2026-12-09): maddeleri (ekran/giriş kilitleri, Oturumu kilitle) Yönet ▸ Kilit
       // alt menüsünde — Yönet sağ menünün aynası olduğundan alt menü düğmede kendiliğinden görünür (bkz. DeviceOps.menu locks).
       { id: "command", label: "Komut", icon: "terminal2", primary: "Hazır / Serbest komut çalıştır", sep: true, menuOnly: true },
@@ -92,7 +93,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
 
     /** Menü maddesi → grup (menüdeki etiket, cihaz sayısı eki olmadan — bkz. DeviceOps.menuButton). */
     ITEMS: {
-      "Ekranı göster": "watch", "Ekran görüntüsü al": "watch", "Bilgisayarı kullan": "manage",
+      "Ekranı göster": "watch", "Ekran görüntüsü al": "watch", "Bilgisayarı kullan": "watch",
       "Ekranı uyandır": "power", "Ekranı uyut": "power",
       "Ekranı kilitle": "watch", "Ekran kilidini aç": "watch",
       "Ekranımı yansıt": "watch", "Ekranı başka bilgisayara aktar…": "watch", "Ekran aktarımını durdur": "watch",

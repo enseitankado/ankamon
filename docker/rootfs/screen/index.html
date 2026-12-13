@@ -172,6 +172,18 @@ SPDX-License-Identifier: AGPL-3.0-or-later
      yoksa .view tam ekran tile'ın küçük bir köşesinde sıkışıp kanvas görünmez kalabilir. */
   .tile:fullscreen { background: #000; }
   .tile:fullscreen .view { flex: 1; aspect-ratio: auto; }
+  /* Müdahale ve tam ekran (kullanıcı isteği 2026-12-13): Müdahale kutucuğu önce TARAYICIDA genişletir (.expanded — üst sayfa
+     iframe'i bütün tarayıcı penceresine yayar, bkz. "tm-expand"); sağ üstteki ⛶ fiziksel monitörde tam ekran yapar (:fullscreen).
+     İkisinde de görüntü alanı kalan yeri doldurur ve noVNC cihazın çözünürlüğünü bu alana SIĞDIRIR (ölçekli, ortalı, kırpmadan —
+     büyük çözünürlük de küçülür). Gömülü kipin sabit en-boy oranı (aspect-ratio: var(--ar)) ve boyutlandırma ölçüleri özgüllükle
+     ezilir: yoksa görüntü alanı oran yüzünden ekrandan taşıp üstten/alttan kırpılıyordu. */
+  .tile.expanded, html.embed .tile.expanded { position: fixed; inset: 0; z-index: 1000; width: auto; height: auto; max-width: none;
+    min-height: 0; border-radius: 0; outline: 0; background: #000; }
+  .tile.expanded .view, .tile:fullscreen .view, html.embed .tile.expanded .view, html.embed .tile:fullscreen .view {
+    flex: 1 1 0; min-height: 0; width: 100%; height: auto; aspect-ratio: auto; background: #000; overflow: hidden; }
+  html.embed .tile.expanded .rs { display: none; }
+  html.embed .tile.expanded .view::after { display: none; }
+  .tile-ph { flex: none; }
   .tile.offline .msg { color: #888; }
   /* "Kapanıyor…" yazan cihaz kapandı: kutucuk kalkmadan önce CLOSED_NOTE_MS "Kapandı" (bkz. Tile.showClosed). */
   .tile.closed .msg { color: #fff; font-size: 16px; font-weight: 600; }
@@ -426,6 +438,7 @@ class Tile {
     this.base = spec.q in PROFILE ? spec.q : "view";
     this.q = chatting.has(device.id) ? "chat" : this.base;
     this.isFs = false;        // kutucuk tam ekranda
+    this.expanded = false;    // kutucuk tarayıcıda genişletilmiş (Müdahale; bkz. expand)
     this.wanted = false;      // görünür + sekme açık + cihaz çevrimiçi (ilk refreshWanted bağlar)
     this.inView = true;       // kutucuk görünür alanda (IntersectionObserver)
     this.rfb = null;
@@ -441,8 +454,8 @@ class Tile {
       ${!embed && spec.input && caps.input !== false ? `<button class="lk" data-device="keyboard">${KEYBOARD_ICON}</button><button class="lk" data-device="mouse">${MOUSE_ICON}</button>` : ""}
       <button class="vol${spec.sound ? " menu" : ""}"></button>
       ${embed && spec.files ? `<button class="fm">${FOLDER_ICON}</button>` : ""}
-      ${spec.control ? '<button class="ctl" title="Fare ve klavye ile cihazı yönet (aç/kapat). Varsayılan boyutta ekranı kaplar; özel boyut verdiyseniz yerinde açılır.">🖱 Müdahale</button>' : ""}
-      <button class="fs" title="Tam ekran">⛶</button>${spec.win && single ? `<button class="cls" title="Kapat (Esc)">${CLOSE_ICON}</button>` : ""}</div><div class="view"><div class="perf" hidden><div class="in"></div></div><div class="msg">Bağlanıyor…</div><div class="sleep"><div>Ekran güç tasarrufu kipinde<div class="sd"></div>${embed ? '<div class="wk">Uyandırmak için tıklayın</div>' : ""}</div></div>
+      ${spec.control ? '<button class="ctl" title="Fare ve klavye ile cihazı yönet (aç/kapat). Varsayılan boyutta tarayıcıda tam ekran (ölçekli) açılır; sağ üstteki ⛶ fiziksel ekranı kaplar. Özel boyut verdiyseniz yerinde açılır.">🖱 Müdahale</button>' : ""}
+      <button class="fs" title="Tam ekran (fiziksel monitör; görüntü ekrana sığdırılır)">⛶</button>${spec.win && single ? `<button class="cls" title="Kapat (Esc)">${CLOSE_ICON}</button>` : ""}</div><div class="view"><div class="perf" hidden><div class="in"></div></div><div class="msg">Bağlanıyor…</div><div class="sleep"><div>Ekran güç tasarrufu kipinde<div class="sd"></div>${embed ? '<div class="wk">Uyandırmak için tıklayın</div>' : ""}</div></div>
       <div class="whoami" hidden></div></div><div class="stats"></div>`;
     this.showName();
     this.syncRemoteButtons();
@@ -485,17 +498,17 @@ class Tile {
     this.placeVol();
     this.showLocks();
     const ctl = this.el.querySelector("button.ctl");
-    // Müdahale (kullanıcı isteği 2026-12-11): kutucuk/pencere varsayılan boyuttaysa fiziksel ekranı kaplar (Fullscreen API —
-    // tarayıcı penceresini değil) ve yerinde açılır; kullanıcı özel boyut verdiyse (kutucuğu kenarından boyutlandırdıysa ya da
-    // serbest pencereyi taşıyıp boyutlandırdıysa — winCustom) boyut değişmeden açılır. Müdahale yalnız bu düğmeyle kapanır:
-    // tam ekrandan çıkmak (⛶ ya da Esc) kipi bozmaz (kullanıcı isteği 2026-12-11).
+    // Müdahale (kullanıcı isteği 2026-12-13; öncesi 2026-12-11'de doğrudan fiziksel ekranı kaplıyordu — büyük çözünürlüklü
+    // hedefte görüntü devasa ve kırpık geliyordu): kutucuk/pencere varsayılan boyuttaysa TARAYICIDA tam ekran olur (bkz. expand;
+    // görüntü ölçeklenip sığdırılır); sağ üstteki ⛶ düğmesi onu fiziksel monitöre genişletir (yine ölçekli). Kullanıcı özel boyut
+    // verdiyse (kutucuğu kenarından boyutlandırdıysa ya da serbest pencereyi taşıyıp boyutlandırdıysa — winCustom) boyut
+    // değişmeden yerinde açılır. Müdahale yalnız bu düğmeyle kapanır: tam ekrandan çıkmak (⛶ ya da Esc) kipi bozmaz.
     if (ctl) ctl.addEventListener("click", () => {
       if (!this.control) {
         if (embed && this.device.online === false) return;
         const custom = embed ? !!(tileSizes[this.device.id] && tileSizes[this.device.id].w) : winCustom;
-        const target = single ? document.documentElement : this.el;
         this.setControl(true);
-        if (!custom && !document.fullscreenElement) toggleFullscreen(target);
+        if (!custom && !document.fullscreenElement) this.expand(true);
       } else {
         this.setControl(false);
       }
@@ -1508,12 +1521,40 @@ class Tile {
   }
 
   /**
+   * Kutucuğu TARAYICIDA genişletir/eski yerine döndürür (Müdahale; kullanıcı isteği 2026-12-13). Gömülü kipte kutucuk
+   * iframe'i doldurur ve üst sayfaya "tm-expand" gider: iframe'i bütün tarayıcı penceresine yayar (bkz. Devices.js). Ayrı
+   * pencerede (spec.win) pencerenin büyütülmesi istenir (bkz. DeviceOps.screen). Görüntü alanı kalan yeri doldurur, noVNC
+   * cihazın çözünürlüğünü oraya sığdırır (ölçekli). Izgarada yeri bir yer tutucuyla korunur: diğer kutucuklar kaymaz.
+   */
+  expand(on) {
+    if (on === this.expanded) return;
+    this.expanded = on;
+    if (on) {
+      const ph = this.ph = document.createElement("div");
+      ph.className = "tile-ph";
+      ph.style.width = this.el.offsetWidth + "px";
+      ph.style.height = this.el.offsetHeight + "px";
+      if (embed && this.el.parentNode) this.el.parentNode.insertBefore(ph, this.el);
+      this.inView = true;   // sabit konumlu kutucukta IntersectionObserver'a güvenilmez (bkz. fullscreenchange)
+    } else if (this.ph) {
+      this.ph.remove();
+      this.ph = null;
+    }
+    this.el.classList.toggle("expanded", on);
+    window.parent.postMessage({ type: "tm-expand", on, id: this.device.id, embed }, location.origin);
+    this.applyQuality();
+    this.placeVol();
+    if (!on) this.refreshWanted();
+  }
+
+  /**
    * Müdahale kipini açar/kapatır: cihazdaki x11vnc girdi kabul eden kipte yeniden başlatılır.
    * Onay istemez (kullanıcı isteğiyle kaldırıldı) — yetki zaten "screen.control" özelliğiyle
    * denetleniyor (bkz. Kullanıcılar sayfası); oturum açılışı yine de command/etkinlik loguna yazılır.
    */
   setControl(on, noReconnect) {
     this.control = on;
+    if (!on && this.expanded) this.expand(false);   // müdahale bitince tarayıcıdaki tam ekran da biter
     // Yalnız düğme kırmızı olur (kullanıcı isteğiyle); kutucukta ekstra çerçeve/rozet yok.
     const ctl = this.el.querySelector("button.ctl");
     if (ctl) ctl.classList.toggle("on", on);
@@ -2046,7 +2087,7 @@ function setDevices(list, closed = {}) {
     // Tam ekrandaki kutucuk taşınmaz: DOM'da yer değiştiren öğe tarayıcıda tam ekrandan çıkar (sıra, tam ekran bitince
     // bir sonraki listede düzelir; diğer kutucuklar onun çevresine dizilir).
     if (ref === t.el) ref = skipLeaving(ref.nextElementSibling);
-    else if (!drag && t.el !== document.fullscreenElement) grid.insertBefore(t.el, ref);
+    else if (!drag && t.el !== document.fullscreenElement && !t.expanded) grid.insertBefore(t.el, ref);
     else if (ref) ref = skipLeaving(ref.nextElementSibling);
     t.setDevice(b);
     if (closed[b.id]) t.showClosed(closed[b.id]);

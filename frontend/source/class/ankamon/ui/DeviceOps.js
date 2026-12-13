@@ -427,16 +427,28 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       frame.getContentElement().setAttribute("allowfullscreen", "true");
       frame.getContentElement().setAttribute("allow", "fullscreen");
       win.add(frame);
-      // "🖱 Müdahale" büyütülmüş ya da el değmemiş pencerede fiziksel ekranı kaplar (sayfa kendi yapar — Fullscreen API);
-      // kullanıcı pencereyi taşıyıp/boyutlandırıp özel boyut verdiyse müdahale yerinde açılır — sayfaya "tm-custom" ile bildirilir.
+      // "🖱 Müdahale" büyütülmüş ya da el değmemiş pencerede tarayıcıda tam ekran olur (aşağıdaki "tm-expand"; ⛶ fiziksel ekranı
+      // kaplar — sayfa kendi yapar, Fullscreen API); kullanıcı pencereyi taşıyıp/boyutlandırıp özel boyut verdiyse müdahale yerinde
+      // açılır — sayfaya "tm-custom" ile bildirilir.
       const initial = { width: win.getWidth(), height: win.getHeight() };
       const announceCustom = () => this.__announceScreenCustom(win, frame, initial);
       ["maximize", "restore", "resize"].forEach(type => win.addListener(type, announceCustom));
+      // "🖱 Müdahale" (kullanıcı isteği 2026-12-13): sayfa tarayıcıda tam ekran ister ("tm-expand") — pencere büyütülür, müdahale
+      // bitince (sayfa on:false yollar) yalnız bizim büyuttüğümüz pencere eski boyutuna döner. ⛶ fiziksel ekranı sayfa kendisi kaplar.
+      let maximizedByControl = false;
       const onMessage = e => {
         if (e.origin !== location.origin || !e.data || e.source !== frame.getWindow()) {
           return;
         }
-        if (e.data.type === "tm-drag") {
+        if (e.data.type === "tm-expand") {
+          if (e.data.on && !win.isMaximized()) {
+            win.maximize();
+            maximizedByControl = true;
+          } else if (!e.data.on && maximizedByControl) {
+            maximizedByControl = false;
+            win.restore();
+          }
+        } else if (e.data.type === "tm-drag") {
           this.__screenDrag(win, e.data);
           if (e.data.phase === "end") {
             announceCustom();
@@ -1389,8 +1401,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         ankamon.ui.devices.ReadyCommandPins.addMenuItems(commands, devices, user);
         group(ICON.run, "Komut çalıştır" + count, commands);
 
-        // Yönet ▸ Ekranı göster, Bilgisayarı kullan, Uyandır, Uyut, giriş kilitleri, Web Filtre ▸ …
-        // Ekran ▸ Ekranı kilitle, Ekran kilidini aç, Ekranımı yansıt ▸ <kalite> + Ses, Ekran görüntüsü al, Ekranı başka bilgisayara aktar…, Ekran aktarımını
+        // Yönet ▸ Uyandır, Uyut, giriş kilitleri, Web Filtre ▸ …
+        // Ekran ▸ Ekranı göster, Bilgisayarı kullan, Ekranı kilitle, Ekran kilidini aç, Ekranımı yansıt ▸ <kalite> + Ses, Ekran görüntüsü al, Ekranı başka bilgisayara aktar…, Ekran aktarımını
         // durdur (kullanıcı isteği, 2026-11-05: eski "Ekran" grubu "Yönet" oldu, görüntü iletimi ayrı "Ekran" grubunda).
         // Araç çubuğu (ui.devices.ActionBar) aynı maddeleri kendi düğmelerine dağıtır — değişiklik orada da gözden geçirilir.
         const screens = sub();
@@ -1414,13 +1426,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           }
           target.add(button);
         };
-        if (can("screen")) {
-          subAdd(screens, ICON.screen, "Ekranı göster" + count, () => this.screen(os("Ekranı göster", devices), user));
-        }
-        if (can("screen") && can("screen.control")) {
-          // Fare/klavye ile müdahale tek cihazda anlamlı: çoklu seçimde de yalnız sağ tıklanan cihaz.
-          subAdd(screens, ICON.screenControl, "Bilgisayarı kullan", () => this.screen([device], user, true));
-        }
+        // Ekranı göster ve Bilgisayarı kullan artık Yönet'te değil, yalnız Ekran alt menüsünde (kullanıcı isteği 2026-12-13; aşağıda).
         // Ekranı uyandır / Ekranı uyut (kullanıcı isteği 2026-11-13: araç çubuğunda Güç altında "Uyandır" bilgisayarı uyandırmak
         // sanılmasın diye başlarında "Ekranı" var). Uyandır: güç tasarrufuna girmiş (önizlemede siyah) ekranı uyandırır — çoklu seçimde tüm açık
         // cihazlar (bkz. worker executor/display.py). Ekranlar önizlemesinde iş penceresi açılmaz.
@@ -1443,8 +1449,14 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         const locks = sub();
         // Ekran ▸ Ekranı göster (kullanıcı isteği 2026-12-13): araç çubuğunun Ekran düğmesinde vardı, sağ menünün Ekran alt menüsünde
         // yoktu (yalnız Yönet'te). İkisi de aynı işi yapar; araç çubuğu aynı adlı maddeyi bir kez gösterir (ActionBar __leaves).
+        // Yönet ▸ Ekranı göster kalktı (kullanıcı isteği 2026-12-13): Ekranı göster yalnız Ekran'da. Bilgisayarı kullan (fare/klavye
+        // ile müdahale) da Yönet'ten Ekran'a taşındı; ekran önizlemelerinin sağ menüsü ve araç çubuğu aynı menüden türer.
         if (can("screen")) {
           subAdd(display, ICON.screen, "Ekranı göster" + count, () => this.screen(os("Ekranı göster", devices), user));
+        }
+        if (can("screen") && can("screen.control")) {
+          // Fare/klavye ile müdahale tek cihazda anlamlı: çoklu seçimde de yalnız sağ tıklanan cihaz.
+          subAdd(display, ICON.screenControl, "Bilgisayarı kullan", () => this.screen([device], user, true));
         }
         if (can("screen.lock")) {
           // Kapat/yeniden başlat gibi çıktı penceresinin altında "Bu pencereyi bir daha gösterme" kutusu

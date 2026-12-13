@@ -44,6 +44,14 @@ qx.Class.define("ankamon.ui.network.LogSensorStatus", {
     COLORS: { ok: "#2e7d32", warn: "#b86e00", muted: "#6b7280" },
 
     /**
+     * Rozetin yazı rengi [açık tema, koyu tema] — vurgu rengine göre. Rozet artık düz dolgulu beyaz yazılı değil (turuncu üstünde
+     * beyaz okunmuyor, gri ölü görünüyordu; kullanıcı bildirimi 2026-12-13): kartın zeminine vurgu renginin hafif tonu karışır,
+     * yazı o tonun koyusu (koyu temada açığı) olur ve ince vurgu renkli çerçeve çevreler. Her temada zeminden türediği için
+     * uyumlu durur; yazı/zemin karşıtlığı en az 4.5:1.
+     */
+    CHIP_TEXT: { "#2e7d32": ["#14532d", "#86efac"], "#b86e00": ["#7a4300", "#fcd34d"], "#6b7280": ["#374151", "#d1d5db"] },
+
+    /**
      * Durumdan kurulum yapılabilen satırlar (kullanıcı isteği 2026-12-13): satırın sağındaki düğme ilgili hazır komutu bu
      * cihazda çalıştırır (onay/parametre penceresi hazır komutun kendisinindir). when: düğmenin görüneceği durumlar.
      */
@@ -61,6 +69,24 @@ qx.Class.define("ankamon.ui.network.LogSensorStatus", {
     /** Ankamon'un kendi satırı (Varlıklar'da sunucu) — durum satırı gösterilmez. */
     isServer(asset) {
       return !!(asset && (asset.source === "self" || asset.host_iface));
+    },
+
+    /**
+     * Rozet görünümü: {background, text, border} — zemin, kartın (surface) rengiyle vurgu renginin karışımı; koyu temada vurgu
+     * payı biraz yüksektir (koyu zeminde hafif ton seçilmez). Tema renkleri çözülemezse açık zemin varsayılır.
+     */
+    chipStyle(accent) {
+      let surface = [255, 255, 255];
+      try {
+        surface = qx.util.ColorUtil.stringToRgb(qx.theme.manager.Color.getInstance().resolve("surface"));
+      } catch (e) {
+        // tema rengi çözülemedi: beyaz varsayılır
+      }
+      const dark = (0.299 * surface[0] + 0.587 * surface[1] + 0.114 * surface[2]) < 128;
+      const base = qx.util.ColorUtil.stringToRgb(accent);
+      const mix = amount => qx.util.ColorUtil.rgbToHexString(surface.map((c, i) => Math.round(c * (1 - amount) + base[i] * amount)));
+      const text = this.CHIP_TEXT[accent] || ["#1f2937", "#e5e7eb"];
+      return { background: mix(dark ? 0.28 : 0.14), text: text[dark ? 1 : 0], border: mix(dark ? 0.6 : 0.45) };
     },
 
     /** Satırların ortak ipucu: kurulum için hazır komutlar. */
@@ -169,11 +195,14 @@ qx.Class.define("ankamon.ui.network.LogSensorStatus", {
         });
         const head = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
         head.add(new qx.ui.basic.Label(`<b>${esc(l.label)}</b>`).set({ rich: true, alignY: "middle" }));
-        head.add(new qx.ui.basic.Atom(l.state).set({
+        const chip = this.chipStyle(l.color);
+        const chipAtom = new qx.ui.basic.Atom(l.state).set({
           center: true, height: this.CHIP_HEIGHT, minHeight: this.CHIP_HEIGHT, maxHeight: this.CHIP_HEIGHT, allowGrowY: false,
-          alignY: "middle", padding: [0, 10], backgroundColor: l.color, textColor: "#ffffff",
-          decorator: new qx.ui.decoration.Decorator().set({ radius: this.CHIP_HEIGHT / 2 })
-        }));
+          alignY: "middle", padding: [0, 10], backgroundColor: chip.background, textColor: chip.text,
+          decorator: new qx.ui.decoration.Decorator().set({ radius: this.CHIP_HEIGHT / 2, width: 1, color: chip.border })
+        });
+        chipAtom.getChildControl("label").setFont("bold");
+        head.add(chipAtom);
         const fix = this.FIXES[l.key];
         if (canFix && fix && fix.when.includes(l.code)) {
           const button = new qx.ui.form.Button(fix.label).set({
