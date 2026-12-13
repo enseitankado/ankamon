@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.join(ROOT, "worker"))
 
 from ankamon.executor import sevenzip_cache as sz  # noqa: E402
 
-# Raspberry Pi 5'te `7zz b 3 -md=24` çıktısı (kısaltılmış).
+# Raspberry Pi 5'te `7zz b 3 -md=24` (artık md=22 ile ölçülür) çıktısı (kısaltılmış).
 SAMPLE = """7-Zip (z) 26.06 (arm64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-11-06
 
 RAM size:    4044 MB (LP),  # CPU hardware threads:   4
@@ -92,7 +92,7 @@ class CacheEnvTest(unittest.TestCase):
         self.assertEqual(windows["ANKAMON_7Z_DOSYALAR"], f"windows={sha_win}")
         self.assertEqual((linux["ANKAMON_7Z_PORT"], linux["ANKAMON_7Z_YOL"], linux["ANKAMON_7Z_SURUM"]),
                          ("8080", "/ankamon-7zip", "26.06"))
-        self.assertEqual((linux["ANKAMON_7Z_PASLAR"], linux["ANKAMON_7Z_SOZLUK"]), ("3", "24"))
+        self.assertEqual((linux["ANKAMON_7Z_PASLAR"], linux["ANKAMON_7Z_SOZLUK"]), ("3", "22"))
 
     def test_tampered_file_is_not_offered(self):
         sha = self._put("linux-x64", "7zz", b"\x7fELFx")
