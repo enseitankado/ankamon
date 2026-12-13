@@ -66,6 +66,8 @@ final class DataStores
         'screen-client-cache' => ['Ekran istemcisi önbelleği', 'Linux cihazlara ekran izleme için önce buradan kurulan ekran paylaşım paketi ve bağımlılıkları (dağıtım/sürüm/mimari başına apt deposu; haftalık zamanlanmış görev günceller)'],
         // Başarım ölçümünün 7-Zip ikilileri (kullanıcı isteği 2026-12-13, worker executor/sevenzip_cache.py): yedeğe girmez.
         'sevenzip-cache' => ['7-Zip önbelleği', 'Başarım skoru ölçümünde cihazlara verilen 7-Zip ikilileri (Linux x64/arm64/arm/x86 ve Windows; aylık zamanlanmış görev günceller)'],
+        // Disk SMART okuma aracı (kullanıcı isteği 2026-12-14, worker executor/smart_cache.py): yedeğe girmez.
+        'smart-cache' => ['SMART aracı önbelleği', 'Cihazlara SMART okuma için önce buradan kurulan smartmontools (Linux dağıtım/sürüm/mimari başına apt deposu ve Windows kurulum paketi; aylık zamanlanmış görev günceller)'],
         'screenshots' => ['Ekran görüntüleri', 'Cihazlardan alınan ekran görüntüleri'],
         'telegraf' => ['Sensör toplayıcı ayarı', 'Telegraf hedef listesi'],
         'netif' => ['Ağ arabirimleri', 'Ağ arabirimi ayarları'],

@@ -52,6 +52,7 @@ final class ExternalToolUpdates
         'screen_client_cache_update',  // ekran izleme istemcisi paketleri (göç 098, haftalık)
         'device_tools_update',         // cihazlara taşınan GitHub araçları (eklentilerin tools.json'u; göç 097, günlük)
         'sevenzip_cache_update',       // başarım ölçümünün 7-Zip ikilileri (göç 107, aylık)
+        'smart_cache_update',          // disk SMART okuma aracı smartmontools (Linux deposu + Windows paketi; göç 108, aylık)
     ];
 
     /** Sistem sahibi mi (yalnız «ankamon» hesabı; başka yöneticiler değil). */

@@ -56,7 +56,8 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       { id: "checks", label: "Denetim ve tarama", types: ["diagnose", "anomaly_scan"] },
       { id: "power", label: "Ekran ve güç", types: ["wol", "wake", "sleep", "screen_lock", "screen_unlock", "logout"] },
       { id: "ankamon", label: "Ankamon (varsayılan)",
-        types: ["linux_pkg_cache_update", "screen_client_cache_update", "device_tools_update", "sevenzip_cache_update"] }
+        types: ["linux_pkg_cache_update", "screen_client_cache_update", "device_tools_update", "sevenzip_cache_update",
+          "smart_cache_update"] }
     ],
 
     /** Türlerin pencerede gösterilen açıklaması (ayar istemeyen türler için). */
@@ -91,6 +92,12 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
         "ikililerinin Ankamon'daki kopyasını resmi GitHub sürümünden günceller; cihazlar aracı internetten değil Ankamon'dan " +
         "çeker ve SHA-256 özetiyle doğrular. Ölçüm her cihazda aynı sürümle yapıldığından skorlar karşılaştırılabilir kalır. " +
         "İndirme başarısız olursa eldeki kopya aynen kalır. Görev cihazlarda değil Ankamon sunucusunda çalışır (hedef seçilmez). " +
+        "Varsayılan olarak 30 günde bir çalışır. Harici araç güncellemesi olduğundan yalnız ankamon hesabı görür ve değiştirir.",
+      smart_cache_update: "Hazır komut «Disklerin SMART verisini oku»nun kullandığı smartmontools'un Ankamon'daki kopyasını " +
+        "günceller: Linux cihazlar için paket ve bağımlılıkları (dağıtım depolarından; her paket depo dizinindeki SHA-256 " +
+        "özetiyle doğrulanır) ve Windows için resmi GitHub sürümünün kurulum paketi. Araç cihazda kurulu değilse komut onu " +
+        "internetten değil bu kopyadan kurar; kopya yoksa ya da alınamazsa Linux cihaz kendi depolarını kullanır. İndirme " +
+        "başarısız olursa eldeki kopya aynen kalır. Görev cihazlarda değil Ankamon sunucusunda çalışır (hedef seçilmez). " +
         "Varsayılan olarak 30 günde bir çalışır. Harici araç güncellemesi olduğundan yalnız ankamon hesabı görür ve değiştirir."
     },
 
