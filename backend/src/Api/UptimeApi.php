@@ -31,6 +31,7 @@ declare(strict_types=1);
 namespace Ankamon\Api;
 
 use Ankamon\Core\Db;
+use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
 
 /**
@@ -46,12 +47,14 @@ final class UptimeApi
     /** worker/ankamon/tasks/device_uptime.py GAP ile aynı: son log bundan yeniyse aralık "sürüyor". */
     private const GAP_SECONDS = 900;
 
-    public function index(Request $request): array
+    public function index(Request $request, ?array $user = null): array
     {
         $now = time();
         $to = $request->queryInt('to', $now, 0, $now + 86400);
         $from = $request->queryInt('from', $to - 7 * 86400, 0, $to);
         $computed = Db::value("SELECT extract(epoch FROM value)::bigint FROM task_cursors WHERE name = 'device_uptime.watermark'");
+        // Gizli cihazların açık/kapalı geçmişi ayrıcalıklı olmayan kullanıcıdan gizlenir (hostname ile; bkz. Core\PrivilegedMode).
+        $ex = PrivilegedMode::excludeWhere($user, PrivilegedMode::pHostname('u.host'));
 
         $rows = Db::all(
             "SELECT u.host, b.id AS device_id,
@@ -59,7 +62,7 @@ final class UptimeApi
                     extract(epoch FROM u.last_at)::bigint AS last_at
              FROM device_uptime u
              LEFT JOIN LATERAL (SELECT id FROM devices WHERE lower(hostname) = lower(u.host) LIMIT 1) b ON true
-             WHERE u.last_at >= to_timestamp(?) AND u.started_at <= to_timestamp(?)
+             WHERE u.last_at >= to_timestamp(?) AND u.started_at <= to_timestamp(?) " . ($ex ? "AND $ex " : '') . "
              ORDER BY u.host, u.started_at",
             [$from - self::GAP_SECONDS, $to]
         );
@@ -72,7 +75,7 @@ final class UptimeApi
             "SELECT u.host, b.id AS device_id, extract(epoch FROM min(u.started_at))::bigint AS since
              FROM device_uptime u
              LEFT JOIN LATERAL (SELECT id FROM devices WHERE lower(hostname) = lower(u.host) LIMIT 1) b ON true
-             GROUP BY u.host, b.id HAVING min(u.started_at) <= to_timestamp(?)
+             " . ($ex ? "WHERE $ex " : '') . "GROUP BY u.host, b.id HAVING min(u.started_at) <= to_timestamp(?)
              ORDER BY u.host",
             [$to]
         ) as $row) {

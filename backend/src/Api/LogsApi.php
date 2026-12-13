@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Db;
+use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
 
 /**
@@ -42,7 +43,7 @@ use Ankamon\Core\Request;
  */
 final class LogsApi
 {
-    public function index(Request $request): array
+    public function index(Request $request, ?array $user = null): array
     {
         $where = ['received_at >= ?::timestamptz', 'received_at <= ?::timestamptz'];
         $params = [
@@ -81,6 +82,10 @@ final class LogsApi
         if ($q = $request->query('q')) {
             $where[] = "message ILIKE ? ESCAPE '\\'";
             $params[] = '%' . addcslashes($q, '\\%_') . '%';
+        }
+        // Gizli (ayrıcalıklı kipte eklenmiş) cihazların logları ayrıcalıklı olmayan kullanıcıdan gizlenir (bkz. Core\PrivilegedMode).
+        if ($p = PrivilegedMode::excludeWhere($user, PrivilegedMode::pHostname('host') . ' OR ' . PrivilegedMode::pIp('from_ip'))) {
+            $where[] = $p;
         }
 
         $limit = $request->queryInt('limit', 200, 1, 1000);

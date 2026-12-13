@@ -33,6 +33,7 @@ namespace Ankamon\Api;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Db;
+use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
 use Ankamon\Core\Storage;
 
@@ -59,13 +60,16 @@ final class SessionsApi
         (s.ended_at IS NULL AND b.session_locked AND b.session_username = s.username
          AND b.session_checked_at > now() - interval '5 minutes') AS locked";
 
-    public function index(Request $request): array
+    public function index(Request $request, ?array $user = null): array
     {
         $limit = $request->queryInt('limit', 5000, 1, 20000);
+        // Gizli cihazların oturumları ayrıcalıklı olmayan kullanıcıdan gizlenir (bkz. Core\PrivilegedMode).
+        $exS = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('s.device_id') . ' OR ' . PrivilegedMode::pHostname('s.host'));
+        $exW = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('w.device_id') . ' OR ' . PrivilegedMode::pIp('w.ip'));
         $rows = Db::all(
             'SELECT ' . self::COLUMNS . '
              FROM device_sessions s LEFT JOIN devices b ON b.id = s.device_id
-             ORDER BY s.started_at DESC LIMIT ?',
+             ' . ($exS ? "WHERE $exS " : '') . 'ORDER BY s.started_at DESC LIMIT ?',
             [$limit]
         );
         $shells = Db::all(
@@ -75,7 +79,7 @@ final class SessionsApi
                     extract(epoch FROM w.ended_at)::bigint AS ended_at,
                     w.end_reason, NULL::text AS end_detail, false AS locked
              FROM webshell_sessions w LEFT JOIN devices b ON b.id = w.device_id
-             WHERE w.started_at IS NOT NULL
+             WHERE w.started_at IS NOT NULL " . ($exW ? "AND $exW " : '') . "
              ORDER BY w.started_at DESC LIMIT ?",
             [$limit]
         );

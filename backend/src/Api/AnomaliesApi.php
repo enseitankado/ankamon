@@ -35,6 +35,7 @@ use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
+use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
 
@@ -419,6 +420,10 @@ final class AnomaliesApi
         $to = $request->queryInt('to', $now, 0, $now + 86400);
         $from = $request->queryInt('from', $to - 30 * 86400, 0, $to);
         $limit = $request->queryInt('limit', 20000, 1, 100000);
+        // Gizli cihazların anomalileri ayrıcalıklı olmayan kullanıcıdan gizlenir (device_id, hostname ya da MAC — host
+        // varlık anomalilerinde MAC olabilir; bkz. Core\PrivilegedMode).
+        $ex = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('a.device_id') . ' OR '
+            . PrivilegedMode::pHostname('a.host') . ' OR ' . PrivilegedMode::pMac('a.host'));
 
         $rows = Db::all(
             "SELECT a.id, a.kind, a.device_id, COALESCE(NULLIF(b.label, ''), NULLIF(a.device_name, ''), a.host) AS device, a.host,
@@ -429,7 +434,7 @@ final class AnomaliesApi
              WHERE (a.ended_at IS NULL OR (a.ended_at >= to_timestamp(?) AND a.started_at <= to_timestamp(?)))
                -- Cihaz kaydı olmayan varlığın kaydı (device_id boş) varlık grubu kısıtlı kullanıcıya yalnız varlığın
                -- kendisini görebiliyorsa (net_devices RLS) açılır: kapsam dışı cihazın MAC/IP'si sızmasın.
-               AND " . self::assetScopeSql('a') . "
+               AND " . self::assetScopeSql('a') . ($ex ? " AND $ex" : '') . "
              ORDER BY a.started_at DESC LIMIT ?",
             [$from, $to, $limit]
         );

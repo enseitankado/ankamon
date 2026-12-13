@@ -56,7 +56,7 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       { id: "checks", label: "Denetim ve tarama", types: ["diagnose", "anomaly_scan"] },
       { id: "power", label: "Ekran ve güç", types: ["wol", "wake", "sleep", "screen_lock", "screen_unlock", "logout"] },
       { id: "ankamon", label: "Ankamon (varsayılan)",
-        types: ["linux_pkg_cache_update", "screen_client_cache_update", "device_tools_update"] }
+        types: ["linux_pkg_cache_update", "screen_client_cache_update", "device_tools_update", "sevenzip_cache_update"] }
     ],
 
     /** Türlerin pencerede gösterilen açıklaması (ayar istemeyen türler için). */
@@ -86,7 +86,12 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
         "ve sürüm arşivleri, ör. TiHA, ETA 112) Ankamon'daki kopyalarını GitHub'daki son sürüme günceller; cihaza yalnız " +
         "değişen araç kopyalanır. Kapalı eklentilerin araçları denetlenmez; indirme başarısız olursa eldeki kopya aynen kalır. " +
         "Görev cihazlarda değil Ankamon sunucusunda çalışır (hedef seçilmez). Varsayılan olarak günde bir çalışır. Harici araç " +
-        "güncellemesi olduğundan yalnız ankamon hesabı görür ve değiştirir."
+        "güncellemesi olduğundan yalnız ankamon hesabı görür ve değiştirir.",
+      sevenzip_cache_update: "Hazır komut «Başarım skorunu ölç»ün kullandığı 7-Zip'in Linux (x64, arm64, arm, x86) ve Windows " +
+        "ikililerinin Ankamon'daki kopyasını resmi GitHub sürümünden günceller; cihazlar aracı internetten değil Ankamon'dan " +
+        "çeker ve SHA-256 özetiyle doğrular. Ölçüm her cihazda aynı sürümle yapıldığından skorlar karşılaştırılabilir kalır. " +
+        "İndirme başarısız olursa eldeki kopya aynen kalır. Görev cihazlarda değil Ankamon sunucusunda çalışır (hedef seçilmez). " +
+        "Varsayılan olarak 30 günde bir çalışır. Harici araç güncellemesi olduğundan yalnız ankamon hesabı görür ve değiştirir."
     },
 
     /**

@@ -38,6 +38,7 @@ use Ankamon\Core\ClientUnenrollItems;
 use Ankamon\Core\Db;
 use Ankamon\Core\ExternalToolUpdates;
 use Ankamon\Core\JobTypes;
+use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
 use Ankamon\Core\Shutdown;
@@ -253,6 +254,8 @@ final class JobsApi
             'screen_client_cache_update' => ['devices.manage', 'Ekran istemcisi paketlerini güncelle', [], false],
             // Cihazlara taşınan GitHub araçlarının (eklenti tools.json) sunucu kopyaları; günlük — göç 097, executor/tools.py.
             'device_tools_update' => ['devices.manage', 'Cihaz araçlarını güncelle', [], false],
+            // Başarım ölçümünün 7-Zip ikilileri (/data/sevenzip-cache, nginx /ankamon-7zip/); aylık — göç 107, executor/sevenzip_cache.py.
+            'sevenzip_cache_update' => ['devices.manage', '7-Zip önbelleğini güncelle', [], false],
             // Varlıklar / Akıllı Tahtalar sağ menüsü «İstemciyi kaldır…» (kullanıcı isteği 2026-12-10; göç 096): seçilen izler
             // cihazdan kaldırılır, cihaz kaydı silinir (Core\ClientUnenrollItems, worker executor/client_unenroll.py). Grup
             // kapsamında Yönetme düzeyi: device_ids gövdede (AssetGroupScope::guard).
@@ -315,6 +318,12 @@ final class JobsApi
             if (!$deviceIds) {
                 throw ApiError::badRequest('Şu an çevrimiçi cihaz yok; denetim için cihazların açık olması gerekir.');
             }
+        }
+        // Gizli (ayrıcalıklı kipte eklenmiş) cihazlar, ayrıcalıklı olmayan kullanıcı için YÖNETİLEMEZ: hiç seçilmemiş sayılır
+        // (bkz. Core\PrivilegedMode). Böylece arayüz süzgecini aşan doğrudan istek de o cihaza iş kuyruğa atamaz; liste boşalırsa
+        // aşağıdaki olağan "En az bir cihaz seçin" hatası döner — gizli cihazın varlığına dair ayırt edici bir yanıt oluşmaz.
+        if ($deviceIds && !PrivilegedMode::active($user)) {
+            $deviceIds = array_values(array_diff($deviceIds, PrivilegedMode::hiddenDeviceIds($deviceIds)));
         }
         if ($needsDevices && !$deviceIds) {
             throw ApiError::badRequest('En az bir cihaz seçin.');

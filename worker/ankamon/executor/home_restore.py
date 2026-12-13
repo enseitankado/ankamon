@@ -45,6 +45,7 @@ yenisi alınır ve dosyaların sahipliği ona çevrilir.
 from __future__ import annotations
 
 import json
+import ntpath
 import os
 import posixpath
 import queue
@@ -58,6 +59,7 @@ import tarfile
 import threading
 import time
 
+from . import session_family
 from .accounts import USERNAME_RE
 from .backup import BASE_DIR, HOME_BACKUP_META, TIMEOUT_SECONDS, _SSH_OPTS, _progress, home_backup_size_text
 
@@ -123,6 +125,17 @@ def _validate_meta(meta) -> dict:
         raise HomeRestoreRefused(f"Yedek dosyasının hesap bilgisi geçersiz ({what}).")
     if not isinstance(meta, dict) or meta.get("format") != 1:
         bad("biçim")
+    if meta.get("family") == "windows":
+        # Windows yedeği (ext/windows/session/files_backup.ps1): profil klasörü + ad/tam ad; uid, grup, parola özeti, PIN yok.
+        name, home = meta.get("username"), meta.get("home")
+        if not isinstance(name, str) or not session_family.WINDOWS_NAME_RE.match(name) or name != name.strip():
+            bad("kullanıcı adı")
+        if not isinstance(home, str) or not re.match(r"^[A-Za-z]:\\Users\\[^\\/:*?\"<>|\x00-\x1f]{1,100}$", home):
+            bad("yalnız C:\\Users altındaki profil klasörleri geri alınabilir")
+        gecos = meta.get("gecos", "")
+        if not isinstance(gecos, str) or len(gecos) > 256 or any(c in gecos for c in "\n\r\0"):
+            bad("tam ad")
+        return dict(meta, family="windows", gecos=gecos, uid=0, gid=0, group="", groups=[], shell="", shadow="", otp=None, expire=False)
     name = meta.get("username")
     if not isinstance(name, str) or not USERNAME_RE.match(name) or name == "root":
         bad("kullanıcı adı")
@@ -182,7 +195,7 @@ def upload_summary(token: str) -> dict:
 
 def _scan_members(path: str, meta: dict) -> None:
     """Arşivin bütün üyelerini denetler: yalnız hesabın ev dizini altında sıradan dosya/dizin/bağ."""
-    base = posixpath.basename(meta["home"])
+    base = ntpath.basename(meta["home"]) if meta.get("family") == "windows" else posixpath.basename(meta["home"])
 
     def inside(name: str) -> bool:
         parts = name.split("/")
@@ -219,6 +232,8 @@ def prepare_home_restore(token: str, owner: str, is_admin: bool) -> tuple[str, d
     meta = _read_meta(path)
     _scan_members(path, meta)
     meta["restricted"] = not is_admin
+    if meta.get("family") == "windows" and not is_admin:
+        raise HomeRestoreRefused("Windows hesap yedeğini yalnız yönetici geri alabilir.")
     if not is_admin:
         if meta["username"] == "etapadmin" or meta["group"] in HOME_RESTORE_PRIVILEGED:
             raise HomeRestoreRefused("Yetkili bir hesabın yedeğini yalnız yönetici geri alabilir.")
@@ -368,14 +383,28 @@ def restore_home(device: dict, user: str, password: str, archive: str, meta: dic
         return {"status": "unreachable", "rc": None, "output": "Cihazın IP adresi yok."}
     name = meta["username"]
     target = f"{user}@{device['ip']}"
+    win_device = (device.get("family") or "linux") != "linux"
+    if win_device != (meta.get("family") == "windows"):
+        text = ("Bu yedek bir Windows hesabına ait; Linux cihaza geri alınamaz." if meta.get("family") == "windows"
+                else "Bu yedek bir Linux hesabına ait; Windows cihaza geri alınamaz.")
+        events.add("fail", text)
+        return {"status": "failed", "rc": None, "output": text}
     events.add("info", f"Bağlanılıyor: {target} — {name} hesabı geri alınacak")
     header = {"meta": meta, "overwrite": overwrite, "meta_name": HOME_BACKUP_META,
               "privileged": sorted(HOME_RESTORE_PRIVILEGED)}
-    proc = subprocess.Popen(
-        ["sshpass", "-e", "ssh", *_SSH_OPTS, target,
-         "PYTHONIOENCODING=utf-8 python3 -c " + shlex.quote(_REMOTE)],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password})
+    if win_device:
+        from ..files import remote as files_remote
+        try:
+            cmd, cmd_env = files_remote.win_ssh_command(
+                {"ip": device["ip"], "user": user, "password": password, "family": device["family"],
+                 "disabled": device.get("disabled") or frozenset()}, "restore")
+        except files_remote.RemoteError as exc:
+            events.add("fail", str(exc))
+            return {"status": "failed", "rc": None, "output": str(exc)}
+    else:
+        cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, target, "PYTHONIOENCODING=utf-8 python3 -c " + shlex.quote(_REMOTE)]
+        cmd_env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=cmd_env)
     timer = threading.Timer(TIMEOUT_SECONDS, proc.kill)
     timer.start()
     # Olaylar veritabanı bağlantısıyla yazılır, o da yalnız bu iş parçacığında kullanılır: okuyucu yalnız kuyruğa koyar.
@@ -396,6 +425,8 @@ def restore_home(device: dict, user: str, password: str, archive: str, meta: dic
                 line = lines.get_nowait()
             except queue.Empty:
                 return
+            if line.startswith(("#< CLIXML", "<Objs")):
+                continue
             kind, _, text = line.partition(" ")
             if kind == "I":
                 events.add("info", text)

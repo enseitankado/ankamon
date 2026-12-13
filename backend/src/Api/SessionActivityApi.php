@@ -33,6 +33,7 @@ namespace Ankamon\Api;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Db;
+use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
 use Ankamon\Core\Storage;
 
@@ -43,10 +44,14 @@ use Ankamon\Core\Storage;
  */
 final class SessionActivityApi
 {
-    public function index(Request $request): array
+    public function index(Request $request, ?array $user = null): array
     {
         $where = ['TRUE'];
         $args = [];
+        // Gizli cihazların oturum etkinliği ayrıcalıklı olmayan kullanıcıdan gizlenir (bkz. Core\PrivilegedMode).
+        if ($p = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('a.device_id'))) {
+            $where[] = $p;
+        }
         $deviceId = (string) $request->query('device_id', '');
         if ($deviceId !== '') {
             $where[] = 'a.device_id = ?';
@@ -90,20 +95,23 @@ final class SessionActivityApi
         return [
             'events' => array_reverse($rows),
             'limited' => count($rows) >= $limit,
-            'devices' => Db::all('SELECT DISTINCT device_id, device_name FROM session_activity ORDER BY device_name'),
+            'devices' => Db::all('SELECT DISTINCT device_id, device_name FROM session_activity '
+                . (($d = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('device_id'))) ? "WHERE $d " : '')
+                . 'ORDER BY device_name'),
             'users' => array_column(Db::all('SELECT DISTINCT username FROM session_activity WHERE username IS NOT NULL ORDER BY username'), 'username'),
         ];
     }
 
     /** Disk kullanımı: cihaz (ad) başına olay sayısı, ilk/son; boyut tablodan orantılı (tahmini). */
-    public function stats(Request $request): array
+    public function stats(Request $request, ?array $user = null): array
     {
         $bytes = Storage::relationBytes('session_activity');
+        $ex = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('device_id'));
         $devices = Db::all(
             "SELECT device_name AS name, count(*) AS n,
                     (extract(epoch FROM min(at)) * 1000)::bigint AS first,
                     (extract(epoch FROM max(at)) * 1000)::bigint AS last
-             FROM session_activity GROUP BY device_name ORDER BY n DESC"
+             FROM session_activity " . ($ex ? "WHERE $ex " : '') . "GROUP BY device_name ORDER BY n DESC"
         );
         $total = array_sum(array_column($devices, 'n'));
         foreach ($devices as &$device) {

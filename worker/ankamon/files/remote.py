@@ -36,6 +36,7 @@ gömülmez, konumsal argüman olarak geçer (tırnak/boşluk/özel karakter güv
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import posixpath
 import shlex
@@ -68,6 +69,129 @@ def check_name(name: str) -> str:
     if not isinstance(name, str) or name in ("", ".", "..") or "/" in name or "\0" in name or len(name) > 255:
         raise RemoteError("Geçersiz ad.")
     return name
+
+
+# --- Windows ailesi (kullanıcı isteği 2026-12-13): betikler eklentide (ext/windows/session/files_*.ps1), çekirdek ailenin
+# betiğini platforms.ext_session_script ile bulur. Yollar arayüzde POSIX biçimindedir ("/" sürücüler, "/home" = C:\Users,
+# "/C:/…"); çevirisini betiğin kendisi yapar (files_common.ps1 VP). Değerler ortam değişkeni olarak base64'le gider.
+
+def is_win(access: dict) -> bool:
+    return (access.get("family") or "linux") != "linux"
+
+
+_WIN_NAME_BAD = set('<>:"/\\|?*')
+
+
+def check_win_name(name: str) -> str:
+    check_name(name)
+    if any(c in _WIN_NAME_BAD or ord(c) < 32 for c in name) or name != name.rstrip(" .") or name != name.strip():
+        raise RemoteError("Windows'ta ad şu karakterleri içeremez ya da nokta/boşlukla bitemez: < > : \" / \\ | ? *")
+    return name
+
+
+# cmd.exe varsayılan kabuklu cihazda komut satırı 8191 karakterdir (PowerShell kabuğunda 32K). -EncodedCommand ile sığmayan betik
+# hash adıyla C:\ProgramData\Ankamon\fs altına bir kez yazılır (cihaz başına, oturumda bir kez) ve -File ile çalıştırılır; ortam
+# değerleri tek base64 JSON bağımsız değişkeniyle gider. Yazma engelliyse (yetki yok) hata kullanıcıya gösterilir.
+_STAGE_LIMIT = 7600
+_STAGE_DIR = "C:\\ProgramData\\Ankamon\\fs"
+_STAGED: set[tuple[str, str]] = set()
+_STAGE_PRELUDE = (
+    "$ProgressPreference = 'SilentlyContinue'\n[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)\n"
+    "if ($args.Count) { $e = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($args[0])) | ConvertFrom-Json\n"
+    "  foreach ($p in $e.PSObject.Properties) { [Environment]::SetEnvironmentVariable($p.Name, [string]$p.Value, 'Process') } }\n")
+
+
+def _win_code(access: dict, op: str) -> str:
+    from ..executor import session_family
+    family, disabled = access.get("family"), access.get("disabled") or frozenset()
+    common = session_family.script_body("files_common", family, disabled)
+    body = session_family.script_body("files_" + op, family, disabled)
+    if common is None or body is None:
+        raise RemoteError("Windows dosya işlevi bulunamadı: Windows eklentisi kurulu ve etkin olmalı.")
+    if op in ("pack", "collect_pack", "backup"):   # kendi tar yazıcımız (bsdtar ANSI kod sayfasına bağlı — bkz. files_tarw.ps1)
+        common += "\n" + (session_family.script_body("files_tarw", family, disabled) or "")
+    # Yalnız yorum olan satırlar atılır: komut satırı sınırı betiğin koduna kalsın.
+    return "\n".join(l for l in (common + "\n" + body).splitlines() if l.strip() and not l.lstrip().startswith("#"))
+
+
+def _stage(access: dict, name: str, code: str) -> None:
+    """Betiği cihazda (yoksa) yazar; engelleyici (ssh) — eşzamansız çağıranlar iş parçacığında çağırır."""
+    key = (access["ip"], name)
+    if key in _STAGED:
+        return
+    import base64
+    import subprocess
+    from .. import platforms
+    from ..executor import session_family
+    data = base64.b64encode(b"\xef\xbb\xbf" + (_STAGE_PRELUDE + code).encode("utf-8")).decode("ascii")
+    body = (f"$d = '{_STAGE_DIR}'; New-Item -ItemType Directory -Force $d | Out-Null; $f = Join-Path $d '{name}'\n"
+            f"if (-not (Test-Path -LiteralPath $f)) {{ [IO.File]::WriteAllBytes($f, [Convert]::FromBase64String('{data}')) }}\n")
+    command, stdin = session_family.stdin_command(access.get("family"), body)
+    cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, f"{access['user']}@{access['ip']}", command]
+    proc = subprocess.run(cmd, input=stdin.encode(), capture_output=True, timeout=60,
+                          env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": access["password"]})
+    if proc.returncode != 0:
+        raise _error(proc.returncode, _win_stderr(proc.stderr))
+    _STAGED.add(key)
+
+
+def win_ssh_command(access: dict, op: str, env: dict | None = None) -> tuple[list[str], dict]:
+    """Windows cihazda ext/<ad>/session/files_<op>.ps1 betiğini çalıştıran sshpass+ssh komutu (stdin boş kalır: unpack tar
+    akışını okur). Betik yoksa (Windows eklentisi kapalı/yüklü değil) RemoteError. Komut satırına sığmayan betik cihaza yazılır
+    (ilk çağrıda ssh yapar: eşzamansız kodda asyncio.to_thread ile çağırın)."""
+    import base64
+    import hashlib
+    from .. import platforms
+    from ..executor import session_family
+    code = _win_code(access, op)
+    command = platforms.powershell_command(session_family.powershell_payload(code, env))
+    if len(command) > _STAGE_LIMIT:
+        name = f"files_{op}_{hashlib.sha1(code.encode('utf-8')).hexdigest()[:12]}.ps1"
+        _stage(access, name, code)
+        arg = base64.b64encode(json.dumps(env or {}).encode("utf-8")).decode("ascii")
+        command = (f'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{_STAGE_DIR}\\{name}" {arg}'
+                   "\nexit $LASTEXITCODE")
+    cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, f"{access['user']}@{access['ip']}", command]
+    return cmd, {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": access["password"]}
+
+
+async def run_win(access: dict, op: str, env: dict | None = None, timeout: float = 60) -> bytes:
+    cmd, senv = await asyncio.to_thread(win_ssh_command, access, op, env)
+    proc = await asyncio.create_subprocess_exec(
+        *cmd, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE, env=senv,
+    )
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+    except asyncio.TimeoutError:
+        proc.kill()
+        raise RemoteError(f"Zaman aşımı ({int(timeout)} sn).")
+    if proc.returncode != 0:
+        raise _error(proc.returncode, _win_stderr(err))
+    return out
+
+
+def _win_stderr(err: bytes) -> str:
+    """PowerShell'in CLIXML (#< CLIXML) hata akışı dahil, okunur son satırlar."""
+    from ..executor.session_family import error_text
+    return error_text(err.decode("utf-8-sig", "replace"))
+
+
+async def _win_listdir(access: dict, path: str) -> dict:
+    out = await run_win(access, "list", {"ANKAMON_YOL": path}, timeout=30)
+    try:
+        data = json.loads(out.decode("utf-8-sig"))
+    except ValueError:
+        raise RemoteError("Windows dizin listesi okunamadı.")
+    items = []
+    for it in data.get("items") or []:
+        items.append({
+            "name": it["name"], "type": "dir" if it.get("type") == "dir" else ("link" if it.get("link") else "file"),
+            "link": bool(it.get("link")), "size": int(it.get("size") or 0), "user": "", "group": "",
+            "mode": it.get("attr") or "", "octal": "", "mtime": int(it.get("mtime") or 0),
+        })
+    return {"path": path, "real": data.get("real") or path, "owner": data.get("owner") or "", "group": "", "mode": "",
+            "items": items}
 
 
 def ssh_command(access: dict, script: str, *args: str) -> tuple[list[str], dict]:
@@ -117,6 +241,8 @@ exit 0
 
 async def listdir(access: dict, path: str) -> dict:
     path = check_path(path)
+    if is_win(access):
+        return await _win_listdir(access, path)
     out = await run(access, _LIST, path, timeout=30)
     records = out.split(b"\0")
     head = records[0].decode("utf-8", "replace").split("\t")
@@ -174,6 +300,9 @@ async def delete(access: dict, paths: list[str]) -> None:
     paths = [check_path(p) for p in paths]
     if not paths:
         raise RemoteError("Silinecek öğe seçilmedi.")
+    if is_win(access):
+        await run_win(access, "delete", {"ANKAMON_YOLLAR": json.dumps(paths)}, timeout=300)
+        return
     bad = [p for p in paths if p in _PROTECTED]
     if bad:
         raise RemoteError(f"Sistem dizini silinemez: {bad[0]}")
@@ -182,6 +311,10 @@ async def delete(access: dict, paths: list[str]) -> None:
 
 async def rename(access: dict, path: str, new_name: str) -> str:
     path = check_path(path)
+    if is_win(access):
+        new_name = check_win_name(new_name)
+        await run_win(access, "rename", {"ANKAMON_YOL": path, "ANKAMON_AD": new_name}, timeout=30)
+        return posixpath.join(posixpath.dirname(path), new_name)
     new_name = check_name(new_name)
     if path in _PROTECTED:
         raise RemoteError("Sistem dizininin adı değiştirilemez.")
@@ -194,6 +327,10 @@ async def rename(access: dict, path: str, new_name: str) -> str:
 
 async def mkdir(access: dict, parent: str, name: str) -> str:
     parent = check_path(parent)
+    if is_win(access):
+        name = check_win_name(name)
+        await run_win(access, "mkdir", {"ANKAMON_YOL": parent, "ANKAMON_AD": name}, timeout=30)
+        return posixpath.join(parent, name)
     name = check_name(name)
     target = posixpath.join(parent, name)
     # Yeni klasör, içinde oluşturulduğu dizinin sahibine verilir (ör. /home/ali altında ali:ali).

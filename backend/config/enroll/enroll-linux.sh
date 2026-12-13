@@ -589,6 +589,13 @@ servis_teshis() {
     return
   fi
   info "Yönetim servisi zaten yüklü."
+  # Katılımdan ÖNCE zaten çalışan/açılışta başlayan servis işaretlenir: istemci kaldırılırken kapatılmaz (kullanıcı isteği
+  # 2026-12-13). Yeniden katılımda (Ankamon izi varsa) işaret yenilenmez: servisi o zaman Ankamon başlatmış olabilir.
+  if [ ! -e /etc/ssh/ankamon-ssh-onceden ] && [ ! -e /etc/ssh/sshd_config.d/00-ankamon.conf ] && [ ! -e /etc/ssh/sshd_config.ankamon-yedek ]; then
+    if sshd_up || { has systemctl && { systemctl is-enabled -q ssh.service || systemctl is-enabled -q sshd.service || systemctl is-enabled -q ssh.socket; } 2>/dev/null; }; then
+      echo servis > /etc/ssh/ankamon-ssh-onceden 2>/dev/null
+    fi
+  fi
   if [ -e /etc/ssh/sshd_not_to_be_run ]; then
     bulgu "Yönetim servisi bir işaret dosyasıyla devre dışı bırakılmıştı; işaret kaldırıldı."
     rm -f /etc/ssh/sshd_not_to_be_run

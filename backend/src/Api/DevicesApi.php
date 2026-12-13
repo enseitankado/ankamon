@@ -35,6 +35,7 @@ use Ankamon\Core\Audit;
 use Ankamon\Core\ClientUnenrollItems;
 use Ankamon\Core\Db;
 use Ankamon\Core\DeviceLogSensorStatus;
+use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
 use Ankamon\Core\Storage;
@@ -60,7 +61,9 @@ final class DevicesApi
         (SELECT COALESCE(NULLIF(d.model, ''), NULLIF(d.model_auto, '')) FROM net_devices d WHERE d.mac IN (b.mac, b.wifi_mac)
             ORDER BY (d.mac = b.mac) IS TRUE DESC LIMIT 1) AS asset_model,
         b.ssh_ok, b.exporter_ok, b.facts - '{disk_layout,firmware_boot,uefi_vars,mem_spd}'::text[] AS facts, b.etap,
-        b.session_username, b.session_locked, extract(epoch FROM b.session_checked_at)::bigint AS session_checked_at,
+        -- Başarım skoru (göç 107, 7-Zip benchmark — MIPS) ve ölçüm ayrıntısı (sıkıştırma/açma derecesi, iş parçacığı, sürüm).
+        b.perf_score, extract(epoch FROM b.perf_at)::bigint AS perf_at, b.perf_detail,
+        b.session_username, b.session_locked, b.no_graphics, extract(epoch FROM b.session_checked_at)::bigint AS session_checked_at,
         -- Ekran kutucuğunda 'Oturumu açık kullanıcı yok (23 dk)': cihaz açık ve taze yoklama (5 dk, no_login
         -- anomalisiyle aynı) oturum görmüyorsa, oturumsuz durumun başı = cihazın son açık aralığının başı
         -- (device_uptime) ile son biten oturumun bitişinin geç olanı. Bilinmiyorsa null.
@@ -171,7 +174,7 @@ final class DevicesApi
      * ?all=1: LISTED süzgeci olmadan BÜTÜN cihaz kayıtları — Ağ ▸ Varlıklar araç çubuğu seçilen varlıkları MAC'leriyle
      * cihaz kayıtlarına eşler (türü ne olursa olsun yönetilebilir varlık; kullanıcı isteği 2026-11-23).
      */
-    public function index(Request $request): array
+    public function index(Request $request, ?array $user = null): array
     {
         $group = (int) ($request->query('group') ?? 0);
         $devices = $group > 0
@@ -186,8 +189,10 @@ final class DevicesApi
         if ($group > 0) {
             $assets = self::groupAssetsOfDevices($group);
             $rows = array_map(static fn(array $b) => $b + ['group_assets' => $assets[(int) $b['id']] ?? []], $rows);
+            $rows = array_merge($rows, self::passiveGroupRows($group));
         }
-        return ['devices' => $group > 0 ? array_merge($rows, self::passiveGroupRows($group)) : $rows];
+        // Ayrıcalıklı olmayan kullanıcı için gizli cihazları "sıradan, yönetilemez" göster (bkz. Core\PrivilegedMode).
+        return ['devices' => PrivilegedMode::neutralizeDeviceRows($rows, $user)];
     }
 
     /**
@@ -235,11 +240,12 @@ final class DevicesApi
         ], $rows);
     }
 
-    public function show(Request $request): array
+    public function show(Request $request, ?array $user = null): array
     {
         $device = Db::one('SELECT ' . self::COLUMNS . ' ' . self::FROM . ' WHERE b.id = ?', [$request->arg('id')])
             ?? throw ApiError::notFound();
-        $row = self::deviceRowForPanel($device);
+        // Ayrıcalıklı olmayan kullanıcıya gizli cihaz "sıradan, yönetilemez" görünür (bkz. Core\PrivilegedMode).
+        $row = PrivilegedMode::neutralizeDeviceRows([self::deviceRowForPanel($device)], $user)[0];
         // ?feeds=1 (Cihaz ayrıntıları penceresi, kullanıcı isteği 2026-12-09): cihazdan log ve sensör verisi alınıyor mu
         // (Core\DeviceLogSensorStatus — log tablosuna bakar; ~60 ms, logu gelmeyen cihazda ~0,2 sn). Başka çağıranlar ödemez.
         if ($request->query('feeds')) {
@@ -343,6 +349,10 @@ final class DevicesApi
             "SELECT id, host(ip) AS ip, COALESCE(NULLIF(label,''), hostname, host(ip)) AS name FROM devices WHERE id = ?",
             [$request->arg('id')]
         ) ?? throw ApiError::notFound();
+        // Gizli cihaz, ayrıcalıklı olmayan kullanıcı için yok sayılır (sıradan "yok" yanıtı; bkz. Core\PrivilegedMode).
+        if (!PrivilegedMode::active($user) && PrivilegedMode::isHiddenDevice((int) $device['id'])) {
+            throw ApiError::notFound();
+        }
         if (empty($device['ip'])) {
             throw ApiError::badRequest('Bu cihazın IP adresi yok; web terminal açılamaz.');
         }
@@ -466,6 +476,7 @@ final class DevicesApi
         $device['netifs'] = isset($device['netifs']) ? json_decode((string) $device['netifs'], true) : null;
         $device['autoshutdown'] = isset($device['autoshutdown']) ? json_decode((string) $device['autoshutdown'], true) : null;
         $device['input_locks'] = json_decode((string) ($device['input_locks'] ?? '[]'), true) ?: [];
+        $device['perf_detail'] = isset($device['perf_detail']) ? json_decode((string) $device['perf_detail'], true) : null;
         return $device;
     }
 }

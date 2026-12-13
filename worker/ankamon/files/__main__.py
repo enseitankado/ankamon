@@ -62,7 +62,7 @@ import tornado.ioloop
 import tornado.iostream
 import tornado.web
 
-from .. import activity, db
+from .. import activity, db, platforms
 from ..asset_scope_access import MANAGE, scope_denied_device_ids
 from ..executor import home_restore
 from ..executor.jobs import _device_access
@@ -87,9 +87,12 @@ def _access(device_id: int, username: str) -> dict:
         if not device or not device["ip"]:
             raise RemoteError("Cihaz bulunamadı ya da IP adresi yok.")
         user, password = _device_access(conn)
+        family = platforms.families(conn, [device_id]).get(device_id, "linux")
+        disabled = platforms.disabled_extensions(conn)
     if not password:
         raise RemoteError("Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi).")
-    return {"id": device["id"], "ip": device["ip"], "name": device["name"], "user": user, "password": password}
+    return {"id": device["id"], "ip": device["ip"], "name": device["name"], "user": user, "password": password,
+            "family": family, "disabled": disabled}
 
 
 def _record(device: dict, username: str, text: str, ok: bool = True) -> None:

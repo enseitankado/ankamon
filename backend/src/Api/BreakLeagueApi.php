@@ -58,9 +58,15 @@ final class BreakLeagueApi
         'nosession' => 'idle_seconds',
     ];
 
-    public function index(Request $request): array
+    /** Gizli cihazları teneffüs liginden eleyen koşul (alias'sız host/device_id; ayrıcalıklı olmayan kullanıcıda). */
+    private static string $hide = '';
+
+    public function index(Request $request, ?array $user = null): array
     {
         $limit = $request->queryInt('limit', 10, 1, 50);
+        // Gizli cihazlar teneffüs liginde ayrıcalıklı olmayan kullanıcıya görünmez (bkz. Core\PrivilegedMode).
+        self::$hide = \Ankamon\Core\PrivilegedMode::excludeWhere($user,
+            \Ankamon\Core\PrivilegedMode::pDeviceId('device_id') . ' OR ' . \Ankamon\Core\PrivilegedMode::pHostname('host'));
         $sort = (string) $request->query('sort', 'total');
         $column = self::BREAK_LEAGUE_SORTS[$sort] ?? self::BREAK_LEAGUE_SORTS['total'];
         $today = new DateTimeImmutable((string) Db::value('SELECT current_date::text'));
@@ -119,7 +125,8 @@ final class BreakLeagueApi
                         sum(session_seconds)::bigint AS session_seconds,
                         sum(on_seconds - session_seconds)::bigint AS idle_seconds,
                         sum(break_seconds)::bigint AS break_seconds, count(*) AS days
-                 FROM $days WHERE day >= ?::date AND day < ?::date AND (?::boolean OR host <> ALL(?::text[]))
+                 FROM $days WHERE day >= ?::date AND day < ?::date AND (?::boolean OR host <> ALL(?::text[]))"
+                 . (self::$hide ? ' AND ' . self::$hide : '') . "
                  GROUP BY host HAVING sum(on_seconds) > 0
              ), ranked AS (
                  SELECT * FROM days WHERE $column > 0 ORDER BY $column DESC, on_seconds DESC, host LIMIT ?
@@ -133,12 +140,13 @@ final class BreakLeagueApi
             'SELECT count(DISTINCT host) AS devices, COALESCE(sum(on_seconds), 0)::bigint AS on_seconds,
                     COALESCE(sum(session_seconds), 0)::bigint AS session_seconds
              FROM ' . $days . ' WHERE day >= ?::date AND day < ?::date AND on_seconds > 0
-               AND (?::boolean OR host <> ALL(?::text[]))',
+               AND (?::boolean OR host <> ALL(?::text[]))' . (self::$hide ? ' AND ' . self::$hide : ''),
             [$from, $to, $shown, $out]
         ) ?: [];
         $hidden = $leagueOut ? (int) Db::value(
             'SELECT count(DISTINCT host) FROM ' . $days . '
-             WHERE day >= ?::date AND day < ?::date AND on_seconds > 0 AND host = ANY(?::text[])',
+             WHERE day >= ?::date AND day < ?::date AND on_seconds > 0 AND host = ANY(?::text[])'
+             . (self::$hide ? ' AND ' . self::$hide : ''),
             [$from, $to, $out]
         ) : 0;
         return [
@@ -173,7 +181,7 @@ final class BreakLeagueApi
         $system = Db::textArray(SessionLeagueApi::LEAGUE_EXCLUDED_USERS);
         $shown = $withOut ? 'true' : 'false';
         $base = 'SELECT * FROM ' . $userDays . ' WHERE day >= ?::date AND day < ?::date
-                   AND lower(username) <> ALL(?::text[])';
+                   AND lower(username) <> ALL(?::text[])' . (self::$hide ? ' AND ' . self::$hide : '');
         $rows = Db::all(
             "WITH parts AS ($base AND (?::boolean OR lower(username) <> ALL(?::text[]))),
              totals AS (
@@ -209,9 +217,9 @@ final class BreakLeagueApi
         // kullanıcılara (etapadmin/root dahil) yazılan kısım düşülür; lig dışılardan bağımsız, yalnız bilgi.
         $unassigned = (int) Db::value(
             'SELECT GREATEST(0, (SELECT COALESCE(sum(on_seconds - session_seconds), 0) FROM ' . $days . '
-                                 WHERE day >= ?::date AND day < ?::date)
+                                 WHERE day >= ?::date AND day < ?::date' . (self::$hide ? ' AND ' . self::$hide : '') . ')
                               - (SELECT COALESCE(sum(idle_seconds), 0) FROM ' . $userDays . '
-                                 WHERE day >= ?::date AND day < ?::date))::bigint',
+                                 WHERE day >= ?::date AND day < ?::date' . (self::$hide ? ' AND ' . self::$hide : '') . '))::bigint',
             [$from, $to, $from, $to]
         );
         return [

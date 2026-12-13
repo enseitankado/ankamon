@@ -205,6 +205,18 @@ final class SshTrustApi
               WHERE status = 'pending' AND id < ? AND macs && ?::text[]",
             [$decidedBy, $id, $r['id'], $r['macs']]
         );
+        // Ayrıcalıklı kipte ("godmode") üretilen komutla gelen istemci "gizli yönetilen" olur: MAC'leri hidden_devices'a
+        // yazılır; bundan sonra yönetilebilirliği ayrıcalıklı olmayan kullanıcılardan gizlenir (bkz. Core\PrivilegedMode,
+        // göç 105). Hem elle onay hem otomatik onay (EnrollApi::done) buradan geçtiği için tek yer yeter.
+        if (Db::value('SELECT 1 FROM device_enroll_tokens WHERE code = ? AND hidden', [$r['code']])) {
+            Db::exec(
+                "INSERT INTO hidden_devices (mac, created_by)
+                 SELECT DISTINCT lower(m), ? FROM unnest(?::text[] || COALESCE(?::text[], ARRAY[]::text[])) AS m
+                  WHERE m IS NOT NULL AND m <> ''
+                 ON CONFLICT (mac) DO NOTHING",
+                [$user['id'] ?? null, $r['macs'], $r['wifi_macs'] ?? null]
+            );
+        }
         // Açık onay: «İstemciyi kaldır» ile çıkarılmış bilgisayarsa yeniden eklenme engeli kalkar (göç 096).
         ClientUnenrollItems::readmit($id, $decidedBy);
         Audit::log($user, $request, 'device.ssh.approve', $r['hostname'] . ' ' . $r['mac1'],

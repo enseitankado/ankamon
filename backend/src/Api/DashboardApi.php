@@ -44,6 +44,13 @@ final class DashboardApi
         // aynı); görev listesi yöneticide herkesinki, diğerlerinde yalnız kendininki (JobsApi::index ile aynı kural) — "dashboard"
         // tek başına bunları açmasın.
         $canLogs = Auth::can($user, 'logs.system');
+        // Gizli cihazlar panoda da ayrıcalıklı olmayan kullanıcıya görünmez/sayılmaz (bkz. Core\PrivilegedMode): cihaz
+        // sayıları, log histogramı/son hatalar ve çalışan görev hedefleri gizli cihazı ele vermez.
+        $pm = \Ankamon\Core\PrivilegedMode::class;
+        $exDev = $pm::excludeWhere($user, $pm::pDeviceId('b.id'));
+        $exLog = $pm::excludeWhere($user, $pm::pHostname('host') . ' OR ' . $pm::pIp('from_ip'));
+        $exLogL = $pm::excludeWhere($user, $pm::pHostname('l.host') . ' OR ' . $pm::pIp('l.from_ip'));
+        $exJob = $pm::excludeWhere($user, $pm::pDeviceId('t.device_id'));
         return [
             // "online" Akıllı Tahtalar'daki "Çevrimiçi" ile aynı: ağda canlı (DevicesApi alive — SSH yanıtı ya da ağ
             // taramasında MAC çevrim içi); "manageable" = SSH ile oturum açılabiliyor (DevicesApi manageable). Grid ile tutarsızlık olmasın.
@@ -60,14 +67,14 @@ final class DashboardApi
                         count(*) FILTER (WHERE b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes') AS manageable,
                         count(*) FILTER (WHERE b.exporter_ok) AS exporter_ok,
                         count(*) FILTER (WHERE b.last_log_at > now() - interval '24 hours') AS logging
-                 FROM devices b"
+                 FROM devices b " . ($exDev ? "WHERE $exDev" : '')
             ),
             // Son 24 saat, saatlik: toplam ve hata düzeyi (severity ≤ 3) log sayıları.
             'log_histogram' => !$canLogs ? [] : Db::all(
                 "SELECT extract(epoch FROM time_bucket(INTERVAL '1 hour', received_at))::bigint AS time,
                         count(*) AS total,
                         count(*) FILTER (WHERE severity <= 3) AS errors
-                 FROM logs WHERE received_at > now() - interval '24 hours'
+                 FROM logs WHERE received_at > now() - interval '24 hours'" . ($exLog ? " AND $exLog" : '') . "
                  GROUP BY 1 ORDER BY 1"
             ),
             'recent_errors' => !$canLogs ? [] : Db::all(
@@ -76,7 +83,7 @@ final class DashboardApi
                  FROM logs l
                  LEFT JOIN LATERAL (SELECT b.id AS device_id, NULLIF(b.label, '') AS device_label FROM devices b
                      WHERE lower(b.hostname) = lower(l.host) OR host(b.ip) = l.from_ip LIMIT 1) bm ON true
-                 WHERE received_at > now() - interval '24 hours' AND severity <= 3
+                 WHERE received_at > now() - interval '24 hours' AND severity <= 3" . ($exLogL ? " AND $exLogL" : '') . "
                  ORDER BY received_at DESC LIMIT 15"
             ),
             // Hedef cihazlar ([{id, name}]): satır sağ menüsündeki "Hata loglarını göster" için.
@@ -86,7 +93,8 @@ final class DashboardApi
                     "SELECT j.id, j.title, j.status, j.summary, extract(epoch FROM j.created_at)::bigint AS created_at,
                             COALESCE((SELECT json_agg(json_build_object('id', b.id,
                                           'name', COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip))) ORDER BY b.label, b.hostname)
-                                      FROM job_targets t JOIN devices b ON b.id = t.device_id WHERE t.job_id = j.id), '[]') AS targets
+                                      FROM job_targets t JOIN devices b ON b.id = t.device_id WHERE t.job_id = j.id"
+                                      . ($exJob ? " AND $exJob" : '') . "), '[]') AS targets
                      FROM jobs j WHERE (?::boolean OR j.created_by = ?) AND j.type <> ALL(?::text[])
                      ORDER BY j.id DESC LIMIT 8",
                     // Harici araç güncelleme görevleri yalnız sistem sahibine (Core\ExternalToolUpdates).

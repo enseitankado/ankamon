@@ -53,6 +53,12 @@ return [
     ['GET',    '/api/auth/lock',         [Api\ProfileApi::class, 'lockState'], 'locked'],
     ['POST',   '/api/auth/lock',         [Api\ProfileApi::class, 'lock'],      'locked'],
     ['POST',   '/api/auth/unlock',       [Api\ProfileApi::class, 'unlock'],    'locked'],
+    // Ayrıcalıklı kip ("godmode"; bkz. Api\PrivilegedApi, Core\PrivilegedMode, göç 105). Sır doğrulaması sunucuda; durum
+    // oturuma bağlı. unlock/lock her oturumda; secret yalnız sistem sahibi (içeride denetlenir).
+    ['GET',    '/api/privileged',        [Api\PrivilegedApi::class, 'status'], 'user'],
+    ['POST',   '/api/privileged/unlock', [Api\PrivilegedApi::class, 'unlock'], 'user'],
+    ['POST',   '/api/privileged/lock',   [Api\PrivilegedApi::class, 'lock'],   'user'],
+    ['POST',   '/api/privileged/secret', [Api\PrivilegedApi::class, 'setSecret'], 'admin'],
     ['GET',    '/api/auth/profile',      [Api\ProfileApi::class, 'show'],      'user'],
     ['PATCH',  '/api/auth/profile',      [Api\ProfileApi::class, 'update'],    'user'],
     ['GET',    '/api/auth/profile/sessions', [Api\ProfileApi::class, 'sessions'], 'user'],

@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Db;
+use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
 
 /**
@@ -42,7 +43,7 @@ use Ankamon\Core\Request;
  */
 final class CommandLogApi
 {
-    public function index(Request $request): array
+    public function index(Request $request, ?array $user = null): array
     {
         $where = ['time >= ?::timestamptz', 'time <= ?::timestamptz'];
         $params = [self::commandLogTimeBound($request->query('from'), '-7 days'), self::commandLogTimeBound($request->query('to'), 'now')];
@@ -62,6 +63,10 @@ final class CommandLogApi
         if ($q = $request->query('q')) {
             $where[] = "command ILIKE ? ESCAPE '\\'";
             $params[] = '%' . addcslashes($q, '\\%_') . '%';
+        }
+        // Gizli cihazların komut logları ayrıcalıklı olmayan kullanıcıdan gizlenir (bkz. Core\PrivilegedMode).
+        if ($p = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('device_id'))) {
+            $where[] = $p;
         }
 
         $limit = $request->queryInt('limit', 300, 1, 2000);

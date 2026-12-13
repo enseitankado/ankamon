@@ -78,9 +78,8 @@ qx.Class.define("ankamon.ui.network.ClientUnenrollWindow", {
       win.set({ resizable: true, maxHeight: Math.max(420, (qx.bom.Viewport.getHeight() || 800) - 60) });
       const who = n === 1 ? `<b>${esc(devices[0].name)}</b>` : `Seçili <b>${n}</b> cihaz`;
       win.add(new qx.ui.basic.Label(
-        `${who} Ankamon'dan çıkarılır: işaretlediğiniz Ankamon izleri cihazdan kaldırılır, ardından cihaz kaydı silinir. ` +
-        "Cihaz Varlıklar'da standart bir ağ varlığı olarak kalır; Ankamon onu yeniden kendiliğinden istemci yapmaz " +
-        "(yeniden eklemek için katılım komutu ya da Cihaz ekle).").set({ rich: true, wrap: true }));
+        `${who} Ankamon'dan çıkarılır: işaretli izler cihazdan kaldırılır, kayıt silinir. ` +
+        "Cihaz Varlıklar'da ağ varlığı olarak kalır.").set({ rich: true, wrap: true }));
       if (n > 1) {
         win.add(new qx.ui.basic.Label(devices.map(d => `${esc(d.name)} <span style="opacity:.7">(${esc(P.label(d.family))})</span>`)
           .join(", ")).set({ rich: true, wrap: true, textColor: "app-muted" }));
@@ -88,16 +87,15 @@ qx.Class.define("ankamon.ui.network.ClientUnenrollWindow", {
       const offline = devices.filter(d => !d.manageable);
       if (offline.length) {
         win.add(new qx.ui.basic.Label("⚠ " + (n === 1 ? "Cihaz" : offline.map(d => `<b>${esc(d.name)}</b>`).join(", ")) +
-          " şu an kapalı ya da uzaktan yönetim bağlantısı kurulamıyor: cihazdaki izler " +
-          "kaldırılamaz. Ankamon'dan yine de çıkarabilirsiniz; o zaman cihazda kalan izler elle kaldırılmalı.")
+          " kapalı ya da bağlantı kurulamıyor: cihazdaki izler kaldırılamaz, elle temizlenmeli.")
           .set({ rich: true, wrap: true, textColor: "app-warn" }));
       }
 
       // Madde listesi: önce cihazdaki izler, sonra bağlantıyı kapatan son adımlar.
-      const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(4));
+      const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(1));
       const boxes = [];
       const multiFamily = families.length > 1;
-      const section = text => body.add(new qx.ui.basic.Label(text).set({ rich: true, font: "bold", marginTop: boxes.length ? 10 : 0 }));
+      const section = text => body.add(new qx.ui.basic.Label(text).set({ rich: true, font: "bold", marginTop: boxes.length ? 6 : 0 }));
       const addItem = item => {
         const only = multiFamily && item.families.length < families.length
           ? ` <span style="opacity:.7">(yalnız ${item.families.map(f => esc(P.label(f))).join(", ")})</span>` : "";
@@ -113,7 +111,7 @@ qx.Class.define("ankamon.ui.network.ClientUnenrollWindow", {
           ? item.families.filter(f => item.hints[f]).map(f => `<b>${esc(P.label(f))}:</b> ${esc(item.hints[f])}`).join("<br>")
           : esc(hints[0] || "");
         if (hintHtml) {
-          body.add(new qx.ui.basic.Label(hintHtml).set({ rich: true, wrap: true, textColor: "app-muted", marginLeft: 24, font: "small" }));
+          body.add(new qx.ui.basic.Label(hintHtml).set({ rich: true, wrap: true, textColor: "app-muted", marginLeft: 22, marginBottom: 2, font: "small" }));
         }
       };
       const items = data.items || [];
@@ -124,7 +122,7 @@ qx.Class.define("ankamon.ui.network.ClientUnenrollWindow", {
         remote.forEach(addItem);
       }
       if (last.length) {
-        section("Son adımlar <span style=\"font-weight:normal;opacity:.75\">— Ankamon'un bu cihaza bağlanma yolu; en son, bu sırayla</span>");
+        section("Son adımlar <span style=\"font-weight:normal;opacity:.75\">— bağlantı yolu, en son</span>");
         last.forEach(addItem);
       }
       if (!items.length) {
@@ -134,21 +132,19 @@ qx.Class.define("ankamon.ui.network.ClientUnenrollWindow", {
       // Kaydırma alanı içeriğine göre küçülmesin (önerilen boyu ~2 madde kalıyordu): ekrana göre yükseklik; pencere en çok
       // ekran boyu olduğundan alan gerekirse yine kısalır.
       const scroll = new qx.ui.container.Scroll(body).set({ minHeight: 160,
-        height: Math.max(200, Math.min(460, (qx.bom.Viewport.getHeight() || 800) - 440)) });
+        height: Math.max(200, Math.min(520, (qx.bom.Viewport.getHeight() || 800) - 330)) });
       win.add(scroll, { flex: 1 });
 
       // Ankamon'da silinecekler (sabit liste — worker _remove_record).
-      win.add(new qx.ui.basic.Label("<b>Ankamon'da silinecekler:</b> cihaz kaydı ve ayarları, cihaza özel cihaz yönetici " +
-        "parolası ve uzak bağlantı bilgisi, sabitlenmiş cihaz kimliği, bekleyen katılım istekleri. Logları, sensör geçmişi ve " +
-        "görev kayıtları silinmez.").set({ rich: true, wrap: true }));
+      win.add(new qx.ui.basic.Label("<b>Ankamon'da silinir:</b> cihaz kaydı, ayarları, cihaza özel parola ve bağlantı bilgisi. " +
+        "Loglar, sensör geçmişi ve görev kayıtları kalır.").set({ rich: true, wrap: true }));
 
       // Ankamon'un verdiği cihaza özel parola kayıtla gider: yönetici önce görebilsin.
       const own = devices.filter(d => d.own_password);
       if (own.length) {
         const row = new qx.ui.container.Composite(new qx.ui.layout.VBox(4));
         row.add(new qx.ui.basic.Label("⚠ Ankamon " + (n === 1 ? "bu cihaza" : own.map(d => `<b>${esc(d.name)}</b>`).join(", ") + " cihazlarına") +
-          " özel bir cihaz yönetici parolası vermiş; kayıtla birlikte silinir ve bir daha gösterilemez. Cihazın yönetici hesabını " +
-          "kullanmaya devam edecekseniz parolayı önce görüp saklayın" + (data.can_reveal ? "." : " (parolayı yalnız yönetici görebilir)."))
+          " özel bir yönetici parolası vermiş; kayıtla silinir. Hesabı kullanmaya devam edecekseniz önce görüp saklayın" + (data.can_reveal ? "." : " (parolayı yalnız yönetici görebilir)."))
           .set({ rich: true, wrap: true, textColor: "app-warn" }));
         if (data.can_reveal) {
           const buttons = new qx.ui.container.Composite(new qx.ui.layout.Flow(6, 4));
@@ -165,8 +161,7 @@ qx.Class.define("ankamon.ui.network.ClientUnenrollWindow", {
       // Yalnız Ankamon'dan çıkar / yine de çıkar.
       const serverOnly = new qx.ui.form.CheckBox("Cihaza bağlanmadan yalnız Ankamon'dan çıkar (cihazdaki izler kalır)")
         .set({ value: offline.length === n });
-      const force = new qx.ui.form.CheckBox("Cihazdaki kaldırma tamamlanamazsa da (cihaza ulaşılamazsa ya da bir adım başarısız olursa) " +
-        "Ankamon'dan çıkar").set({ value: offline.length > 0 });
+      const force = new qx.ui.form.CheckBox("Cihazdaki kaldırma tamamlanamasa da Ankamon'dan çıkar").set({ value: offline.length > 0 });
       force.getChildControl("label").set({ rich: true, wrap: true });
       const sync = () => {
         boxes.forEach(({ box }) => box.setEnabled(!serverOnly.getValue()));
@@ -176,8 +171,7 @@ qx.Class.define("ankamon.ui.network.ClientUnenrollWindow", {
       sync();
       win.add(serverOnly);
       win.add(force);
-      win.add(new qx.ui.basic.Label("Seçilen adımlardan biri başarısız olursa (ve yukarıdaki kutu işaretli değilse) kayıt silinmez: " +
-        "Ankamon'un bağlantı anahtarı yerinde kalır, işi yeniden deneyebilirsiniz. Bu işlem geri alınamaz.")
+      win.add(new qx.ui.basic.Label("Bir adım başarısız olursa kayıt silinmez, yeniden denenebilir. Geri alınamaz.")
         .set({ rich: true, wrap: true, textColor: "app-muted" }));
 
       const cancel = new qx.ui.form.Button("Vazgeç");
@@ -186,8 +180,8 @@ qx.Class.define("ankamon.ui.network.ClientUnenrollWindow", {
       ok.addListener("execute", async () => {
         const chosen = serverOnly.getValue() ? [] : boxes.filter(b => b.box.getValue()).map(b => b.item);
         if (chosen.some(i => i.id === "service")) {
-          const sure = await ankamon.ui.Dialog.confirm("«Uzaktan yönetim servisi» de kapatılacak: bundan sonra cihaza ağdan hiçbir araç " +
-            "(TiHA, uzak destek) uzaktan yönetim bağlantısıyla bağlanamaz; yeniden açmak için cihazın başına gitmek gerekir. Devam edilsin mi?",
+          const sure = await ankamon.ui.Dialog.confirm("Yönetim servisi kapatılırsa ağdan hiçbir araç bağlanamaz; yeniden açmak için cihazın başına gitmek gerekir. " +
+            "(Servis katılımdan önce de vardıysa açık bırakılır.) Devam edilsin mi?",
           "Servisi de kapat");
           if (!sure) {
             return;

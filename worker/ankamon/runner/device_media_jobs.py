@@ -149,7 +149,9 @@ def run(conn, job, targets, names, results) -> None:
                 "ssh_hostkey_renew": ssh_key_jobs.renew_hostkey}[kind]
         _parallel(conn, job, targets, names, results, own_conn(lambda c, t: work(c, t, user, password)))
     elif kind == "home_sizes":
-        _parallel(conn, job, targets, names, results, lambda t: homesize.query(t, user, password))
+        fams = platforms.families(conn, [t["device_id"] for t in targets])
+        off = platforms.disabled_extensions(conn)
+        _parallel(conn, job, targets, names, results, lambda t: homesize.query(t, user, password, fams[t["device_id"]], off))
     elif kind == "password_status":
         _parallel(conn, job, targets, names, results, lambda t: device_password.status(t, user, password))
     elif kind == "password_verify":

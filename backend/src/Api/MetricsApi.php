@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\DeviceSensors;
 use Ankamon\Core\Db;
+use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
 
 /** Cihaz listesindeki anlık göstergeler. Zaman serisi grafikleri Grafana'dadır. */
@@ -46,8 +47,10 @@ final class MetricsApi
      * etkinleştir" (sensors-superio, artık node-exporter'ın içinde) işi. Yonga desteklenmiyorsa sensör hiç
      * gelmez; bu cihaza aynı komut yeniden önerilmez.
      */
-    public function coverage(): array
+    public function coverage(Request $request, ?array $user = null): array
     {
+        // Gizli cihazlar metrik kapsamı listesinde ayrıcalıklı olmayan kullanıcıya görünmez (bkz. Core\PrivilegedMode).
+        $ex = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('b.id'));
         $rows = Db::all(
             "SELECT b.id, COALESCE(NULLIF(b.label, ''), NULLIF(b.hostname, ''), host(b.ip)) AS name, b.online,
                     EXISTS (SELECT 1 FROM metrics m JOIN metrics_tag t USING (tag_id)
@@ -59,12 +62,14 @@ final class MetricsApi
                               AND (j.params->>'action' = 'sensors-superio'
                                    OR (j.params->>'action' = 'node-exporter'
                                        AND jt.output LIKE '%[Super I/O]%'))) AS superio_done
-             FROM devices b ORDER BY name");
+             FROM devices b " . ($ex ? "WHERE $ex " : '') . "ORDER BY name");
         return ['devices' => $rows];
     }
 
-    public function latest(): array
+    public function latest(Request $request, ?array $user = null): array
     {
+        // Gizli cihazların anlık metrikleri ayrıcalıklı olmayan kullanıcıya dönmez (bkz. Core\PrivilegedMode).
+        $ex = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceIdText('device_id'));
         $rows = Db::all(
             "SELECT device_id,
                     last(value, time) FILTER (WHERE name = 'node_load1') AS load1,
@@ -76,7 +81,7 @@ final class MetricsApi
                     max(value) FILTER (WHERE name IN ('node_hwmon_temp_celsius', 'node_thermal_zone_temp')) AS temp_max,
                     extract(epoch FROM max(time))::bigint AS time
              FROM v_metrics
-             WHERE time > now() - interval '5 minutes' AND device_id IS NOT NULL
+             WHERE time > now() - interval '5 minutes' AND device_id IS NOT NULL " . ($ex ? "AND $ex " : '') . "
              GROUP BY device_id"
         );
         // İşlemci kullanımı sayaçtan türetilir: boşta geçen sürenin pencere içindeki artış hızı.
@@ -138,9 +143,12 @@ final class MetricsApi
     }
 
     /** Bilgi kartı: tek cihazın sensörleri, saklanan geçmişteki en düşük/en yüksek değerleriyle. */
-    public function sensors(Request $request): array
+    public function sensors(Request $request, ?array $user = null): array
     {
-        return ['sensors' => DeviceSensors::withRange((int) $request->arg('id')) ?: new \stdClass()];
+        $id = (int) $request->arg('id');
+        // Gizli cihazın sensör geçmişi ayrıcalıklı olmayan kullanıcıya verilmez (sıradan "yok"; bkz. Core\PrivilegedMode).
+        PrivilegedMode::guardDevice($id, $user);
+        return ['sensors' => DeviceSensors::withRange($id) ?: new \stdClass()];
     }
 
     private static function num(mixed $value, int $digits): ?float

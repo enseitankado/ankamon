@@ -19,9 +19,13 @@ done
 """
 
 
-def query(device: dict, user: str, password: str) -> dict:
-    """Çıktı JSON: {"<hesap>": <MB>}."""
-    res = _ssh(device, user, password, _SCRIPT, timeout=120)
+def query(device: dict, user: str, password: str, family: str | None = None, disabled=frozenset()) -> dict:
+    """Çıktı JSON: {"<hesap>": <MB>}. Linux dışı aile: eklentinin session/homesize betiği (Windows: profil klasörü boyutu)."""
+    if family and family != "linux":
+        from . import session_family
+        res = session_family.run(device, user, password, family, "homesize", timeout=300, disabled=disabled)
+    else:
+        res = _ssh(device, user, password, _SCRIPT, timeout=120)
     if res["status"] != "ok":
         return res
     sizes = {}

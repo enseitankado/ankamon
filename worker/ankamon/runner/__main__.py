@@ -42,7 +42,7 @@ from .. import activity, db
 from ..executor import (accounts, backup, device_password, cast, diagnose, display, home_restore, hwfacts, screenlock, session_probe, soundstate,
                         target_steps, tools, whoami, wol)
 from ..anomaly import scan as anomaly_scan_mod
-from ..executor import client_unenroll, linux_pkg_cache, screen_client_cache
+from ..executor import client_unenroll, linux_pkg_cache, screen_client_cache, sevenzip_cache
 from ..executor.jobs import _action_dir, _device_access, _claim, _targets, _write_one, _write_results
 from .. import platforms
 from . import device_media_jobs, stream
@@ -299,12 +299,12 @@ def _device_event(conn, job_id: int, device_id: int, kind: str, text: str) -> No
 # Cihazda değil Ankamon sunucusunda çalışan görev türleri (backend SchedulesApi::serverTypes() ile aynı): çekirdeğinkiler +
 # eklentilerin sunucu görevleri (SERVER_JOB_TYPES).
 _SERVER_JOB_TYPES = ("linux_pkg_cache_update", "screen_client_cache_update",
-                     "device_tools_update") + tuple(_EXT_SERVER_JOB_TYPES)
+                     "device_tools_update", "sevenzip_cache_update") + tuple(_EXT_SERVER_JOB_TYPES)
 
 # action.json "server_env": ["<sağlayıcı>"] — sunucunun hazır işleme verdiği ortam değişkenleri (cihaza uzaktan yönetim
 # bağlantısıyla, güvenilir kanaldan gider). Sağlayıcı fn(aile) → {AD: değer}; ör. vnc-install'a ekran istemcisi önbelleğinin
 # depo listesi ve özetleri (executor/screen_client_cache.py).
-_SERVER_ENV = {"screen_client_cache": screen_client_cache.action_env}
+_SERVER_ENV = {"screen_client_cache": screen_client_cache.action_env, "sevenzip": sevenzip_cache.action_env}
 
 
 # Kullanıcı/oturum menüsünün hazır işlemleri (Parola ayarla, Kullanıcı ekle/sil, Hesabı kilitle, Kilitli hesaplar): canlı çıktı
@@ -437,6 +437,15 @@ def _run_job(job) -> None:
                                 # sayılsın (bkz. tasks/device_status SHUTDOWN_GRACE, DevicesApi alive; göç 051).
                                 if result["status"] == "ok" and action == "shutdown":
                                     wconn.execute("UPDATE devices SET shutdown_at = now() WHERE id = %s", (t["device_id"],))
+                                # Başarım skorunu ölç: 7-Zip çıktısındaki «Avr» derecelerinden skor hesaplanıp cihaz kaydına yazılır
+                                # (kullanıcı isteği 2026-12-13; bkz. executor/sevenzip_cache.py).
+                                if result["status"] == "ok" and action == "benchmark":
+                                    score = sevenzip_cache.store(wconn, t["device_id"], result["output"])
+                                    if score:
+                                        ev.add("ok", f"Başarım skoru: {score['score']} MIPS (sıkıştırma {score['compress']}, "
+                                                     f"açma {score['decompress']}; geometrik ortalama)")
+                                    else:
+                                        ev.add("fail", "Ölçüm çıktısından başarım skoru okunamadı.")
                                 if result["status"] == "ok" and action in _JOB_DONE_HOOKS:
                                     try:
                                         _JOB_DONE_HOOKS[action](wconn, _legacy_target(t), user, password, job["id"], ev)
@@ -702,7 +711,8 @@ def _run_job(job) -> None:
             for t in targets:
                 ev = stream.Events(conn, job["id"], t["device_id"])
                 try:
-                    parts = [backup.backup(t, user, password, name, job["id"], ev, (i, len(usernames)))
+                    parts = [backup.backup(dict(t, family=families[t["device_id"]], disabled=disabled), user, password, name,
+                                           job["id"], ev, (i, len(usernames)))
                              for i, name in enumerate(usernames)]
                 finally:
                     ev.close()
@@ -723,7 +733,8 @@ def _run_job(job) -> None:
                 for t in targets:
                     ev = stream.Events(conn, job["id"], t["device_id"])
                     try:
-                        result = home_restore.restore_home(t, user, password, archive, meta, bool(params.get("overwrite")), ev)
+                        result = home_restore.restore_home(dict(t, family=families[t["device_id"]], disabled=disabled), user,
+                                                           password, archive, meta, bool(params.get("overwrite")), ev)
                     finally:
                         ev.close()
                     accounts.invalidate(conn, t["device_id"])
@@ -802,6 +813,12 @@ def _run_job(job) -> None:
                 general.add(kind, msg)
                 general.flush()
             job["summary"] = tools.update_all(say, platforms.disabled_extensions(conn))
+        elif job["type"] == "sevenzip_cache_update":
+            # Cihazsız (aylık — göç 107): başarım ölçümünün 7-Zip ikilileri (/data/sevenzip-cache, nginx /ankamon-7zip/).
+            def say(kind, msg):
+                general.add(kind, msg)
+                general.flush()
+            job["summary"] = sevenzip_cache.update(say)
         elif job["type"] == "linux_pkg_cache_update":
             # Cihazsız (Sistem ▸ Zamanlanmış görevler, aylık): Linux katılımının OpenSSH/ethtool paket önbelleğini
             # (/data/apt-cache, nginx /ankamon-apt/) üst depolardan günceller; iş alt süreçte (bkz. executor/linux_pkg_cache.py).

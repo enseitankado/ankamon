@@ -56,6 +56,7 @@ import shutil
 import subprocess
 import time
 
+from . import session_family
 from .accounts import USERNAME_RE
 
 BASE_DIR = "/data/home-backups"
@@ -185,7 +186,8 @@ def backup(device: dict, user: str, password: str, username: str, job_id: int, e
     def progress(pct, done, size_total, gz):
         _progress(events, (part[0] * 100 + pct) // part[1], done, size_total, gz)
 
-    if not USERNAME_RE.match(username or ""):
+    win = (device.get("family") or "linux") != "linux"
+    if not (session_family.name_valid(device.get("family"), username) if win else USERNAME_RE.match(username or "")):
         events.add("fail", f"Geçersiz kullanıcı adı: {username}")
         return {"status": "failed", "rc": None, "output": "Geçersiz kullanıcı adı."}
     if not device.get("ip"):
@@ -200,13 +202,23 @@ def backup(device: dict, user: str, password: str, username: str, job_id: int, e
 
     target = f"{user}@{device['ip']}"
     events.add("info", f"Bağlanılıyor: {target} — {username} hesabının ev dizini yedeklenecek")
-    script = _SCRIPT.format(user=username, checkpoint=CHECKPOINT, meta=HOME_BACKUP_META, meta_py=_META_PY)
+    if win:
+        # Windows (kullanıcı isteği 2026-12-13): profil klasörü, eklentideki files_backup.ps1 — gzip'li tar akışı + stderr ilerleme.
+        from ..files import remote as files_remote
+        try:
+            cmd, cmd_env = files_remote.win_ssh_command(
+                {"ip": device["ip"], "user": user, "password": password, "family": device["family"],
+                 "disabled": device.get("disabled") or frozenset()}, "backup", {"ANKAMON_KULLANICI": username})
+        except files_remote.RemoteError as exc:
+            events.add("fail", str(exc))
+            return {"status": "failed", "rc": None, "output": str(exc)}
+    else:
+        script = _SCRIPT.format(user=username, checkpoint=CHECKPOINT, meta=HOME_BACKUP_META, meta_py=_META_PY)
+        cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, target, "sh -c " + _quote(script)]
+        cmd_env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
     started = time.monotonic()
     with open(path, "wb", opener=lambda p, flags: os.open(p, flags, 0o600)) as out:
-        proc = subprocess.Popen(
-            ["sshpass", "-e", "ssh", *_SSH_OPTS, target, "sh -c " + _quote(script)],
-            stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.PIPE,
-            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password})
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.PIPE, env=cmd_env)
         total = 0
         home = ""
         last_progress = 0.0
@@ -219,6 +231,8 @@ def backup(device: dict, user: str, password: str, username: str, job_id: int, e
             if time.monotonic() - started > TIMEOUT_SECONDS:
                 proc.kill()
                 break
+            if line.startswith(("#< CLIXML", "<Objs")):   # PowerShell'in ilerleme/akış kaydı (Windows)
+                continue
             if line == "ANKAMON_NOACCOUNT":
                 missing = True
                 continue

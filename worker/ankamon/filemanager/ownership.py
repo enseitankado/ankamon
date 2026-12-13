@@ -108,8 +108,8 @@ class Fixer:
     async def _run(self, device_id: int, paths: list[str]) -> None:
         try:
             access = await self._access(device_id)
-            if not access:
-                return
+            if not access or (access.get("family") or "linux") != "linux":
+                return   # Windows'ta sahiplik yok: dosyalar bulundukları klasörün ACL'sini devralır
             await run(access, _FIX, *paths, timeout=600)
             log.info("cihaz #%s: %d yolun sahipliği düzeltildi", device_id, len(paths))
         except RemoteError as e:

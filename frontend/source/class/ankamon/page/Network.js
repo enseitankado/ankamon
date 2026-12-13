@@ -171,7 +171,10 @@ qx.Class.define("ankamon.page.Network", {
       // Marka / model (kullanıcı isteği 2026-12-07): Cihaz ayrıntıları penceresindeki "Marka / model" bilgisi — elle yazılan, yoksa
       // otomatik bulunan değer, o da yoksa bağlı cihaz kaydının donanım bilgisi (Cihaz ▸ Model). Başta gizli (sütun menüsünden
       // açılır). Sona eklendi (alt satırlar sabit sıra).
-      { id: "brand_model", label: "Marka / model", hint: "Cihazın kendi markası ve modeli (Cihaz ayrıntıları ▸ Marka / model): elle yazılan, yoksa otomatik bulunan, o da yoksa cihazın donanım bilgisi", width: 180, hidden: true }
+      { id: "brand_model", label: "Marka / model", hint: "Cihazın kendi markası ve modeli (Cihaz ayrıntıları ▸ Marka / model): elle yazılan, yoksa otomatik bulunan, o da yoksa cihazın donanım bilgisi", width: 180, hidden: true },
+      // Başarım skoru (kullanıcı isteği 2026-12-13): hazır komut «Başarım skorunu ölç» (7-Zip benchmark, MIPS); başta gizli.
+      // Sona eklendi (alt satırlar sabit sıra).
+      { id: "perf_score", label: "Başarım", hint: ankamon.ui.network.PerfScore.COLUMN_HINT, width: 100, hidden: true }
       // Ayrı "Takma ad" (MAC kaydı) sütunu yok (kullanıcı isteği, 2026-10-19: "Takma ad / Ad" ile yineleniyordu);
       // MAC ↔ takma ad kaydı "Takma ad / Ad"ın kendisini besler — bkz. ui.network.Ops.deviceName (known_alias).
     ];
@@ -848,7 +851,8 @@ qx.Class.define("ankamon.page.Network", {
           d.location || "",
           this.__groupsText(d.id),
           d.network_name || "",
-          ankamon.page.Network.brandModel(d)
+          ankamon.page.Network.brandModel(d),
+          ankamon.ui.network.PerfScore.text(d)
         ]
       }));
       this.__apply();
@@ -918,9 +922,11 @@ qx.Class.define("ankamon.page.Network", {
       const logCol = 2 + this.__columns.findIndex(c => c.id === "lastlog");
       const activityCol = 2 + this.__columns.findIndex(c => c.id === "activity");
       const detailCol = 2 + this.__columns.findIndex(c => c.id === "activity_detail");
+      const perfCol = 2 + this.__columns.findIndex(c => c.id === "perf_score");
       if (col >= 2) {
         const key = col === ipMaskCol ? (r => ankamon.page.Network.ipKey(r.device.ip))
           : col === logCol ? (r => r.device.last_log_at || 0)
+          : col === perfCol ? (r => r.device.perf_score || 0)
           : (col === activityCol || col === detailCol) ? (r => ankamon.page.Network.activityKey(r.device))
           : (r => String(r.cells[col] ?? "").toLocaleLowerCase("tr"));
         shown = shown.slice().sort((a, b) => {

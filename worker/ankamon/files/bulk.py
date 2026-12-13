@@ -45,6 +45,7 @@ from __future__ import annotations
 import concurrent.futures
 import fnmatch
 import itertools
+import json
 import logging
 import os
 import posixpath
@@ -58,7 +59,7 @@ import threading
 import time
 import zipfile
 
-from .remote import RemoteError, check_name, check_path, ssh_command
+from .remote import RemoteError, check_name, check_path, is_win, ssh_command, win_ssh_command
 
 log = logging.getLogger("ankamon.files.bulk")
 
@@ -267,6 +268,24 @@ def _ssh(access: dict, script: str, *args: str, data: bytes | None = None, timeo
     return proc.stdout
 
 
+def _win_ssh(access: dict, op: str, env: dict | None = None, data: bytes | None = None, timeout: float = 120) -> bytes:
+    """Windows cihazda ext/<ad>/session/files_<op>.ps1 (sanal yollar — bkz. remote.py Windows bölümü); _ssh'in eşi."""
+    cmd, senv = win_ssh_command(access, op, env)
+    try:
+        proc = subprocess.run(cmd, input=data, stdin=None if data is not None else subprocess.DEVNULL,
+                              capture_output=True, env=senv, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RemoteError(f"Zaman aşımı ({int(timeout)} sn).")
+    if proc.returncode != 0:
+        raise _ssh_error(proc.returncode, _win_err(proc.stderr))
+    return proc.stdout
+
+
+def _win_err(err: bytes) -> str:
+    from ..executor.session_family import error_text
+    return error_text(err.decode("utf-8-sig", "replace"))
+
+
 def _ssh_error(rc: int, err: str) -> RemoteError:
     if rc == 5:
         return RemoteError("Uzaktan yönetim bağlantısında parola reddedildi.")
@@ -277,7 +296,7 @@ def _ssh_error(rc: int, err: str) -> RemoteError:
 
 
 def device_users(access: dict) -> list[dict]:
-    out = _ssh(access, _USERS, timeout=40).decode("utf-8", "replace")
+    out = (_win_ssh(access, "users", timeout=60) if is_win(access) else _ssh(access, _USERS, timeout=40)).decode("utf-8-sig", "replace")
     users = []
     for line in out.splitlines():
         parts = line.split("\t")
@@ -517,7 +536,10 @@ _KILL = 't="$1$2"; pkill -f "$t"; sleep 1; pkill -9 -f "$t"; rm -f /var/tmp/anka
 
 def _kill_remote(access: dict, tag: str) -> None:
     try:
-        _ssh(access, _KILL, tag[:8], tag[8:], timeout=30)
+        if is_win(access):
+            _win_ssh(access, "kill", {"ANKAMON_ETIKET": tag}, timeout=60)
+        else:
+            _ssh(access, _KILL, tag[:8], tag[8:], timeout=30)
     except RemoteError as exc:
         log.warning("iptal: %s üzerinde süreçler durdurulamadı: %s", access.get("name"), exc)
 
@@ -745,7 +767,12 @@ def revert(job_id: int, owner: str) -> dict:
     def one(item):
         b, args = item
         try:
-            out = _ssh(job["_access"][b["id"]], _REVERT, *args, timeout=600).decode("utf-8", "replace")
+            acc = job["_access"][b["id"]]
+            if is_win(acc):
+                out = _win_ssh(acc, "revert", {"ANKAMON_CIFTLER": json.dumps([args[i:i + 2] for i in range(0, len(args), 2)])},
+                               timeout=600).decode("utf-8-sig", "replace")
+            else:
+                out = _ssh(acc, _REVERT, *args, timeout=600).decode("utf-8", "replace")
             return b, out.count("DEL\t"), None
         except RemoteError as exc:
             return b, 0, str(exc)
@@ -830,8 +857,10 @@ def _distribute_device(job: dict, row: dict, access: dict) -> None:
     row["total"] = os.path.getsize(archive)
     for t in row["targets"]:
         t["state"] = "running"
-    src = _relay_source(job, row) if opts["relay"] else None
-    keep = r["path"] if opts["relay"] else ""
+    # Windows cihazlar köprü (curl/SFTP) kaynağı ya da alıcısı olmaz: arşiv her zaman sunucudan stdin ile gelir.
+    relay = opts["relay"] and not is_win(access)
+    src = _relay_source(job, row) if relay else None
+    keep = r["path"] if relay else ""
     became = None
     try:
         try:
@@ -855,14 +884,14 @@ def _distribute_device(job: dict, row: dict, access: dict) -> None:
                 r["kept"].append(access)
             became = {"access": access, "name": row["name"], "busy": 0}
     finally:
-        if opts["relay"]:
+        if relay:
             _relay_release(job, src, became)
     results = {}
     for line in out.splitlines():
         parts = line.split("\t", 2)
         if len(parts) >= 2 and parts[0] in ("OK", "ERR"):
             results[parts[1]] = (parts[0] == "OK", parts[2] if len(parts) > 2 else "")
-    via = f" (köprü: {src['name']})" if src else (" (sunucudan)" if opts["relay"] else "")
+    via = f" (köprü: {src['name']})" if src else (" (sunucudan)" if relay else "")
     for t in row["targets"]:
         ok, msg = results.get(t["dir"], (False, "Sonuç alınamadı."))
         t["state"], t["message"] = ("ok", "Kopyalandı" + via) if ok else ("failed", msg or "Hata")
@@ -883,7 +912,12 @@ def _distribute_run(job: dict, row: dict, access: dict, targets: list[dict], src
         args += [t["owner"], t["dir"]]
     row["message"] = (f"Köprüden alınıyor: {src['name']} ({len(targets)} hedef)…" if src
                       else f"Sunucudan gönderiliyor ({len(targets)} hedef)…")
-    cmd, env = ssh_command(access, _DISTRIBUTE, *args)
+    if is_win(access):
+        cmd, env = win_ssh_command(access, "distribute", {
+            "ANKAMON_MOD": job["options"]["conflict"], "ANKAMON_BOYUT": str(os.path.getsize(archive)), "ANKAMON_ETIKET": job["_tag"],
+            "ANKAMON_ADLAR": json.dumps(job["options"]["names"]), "ANKAMON_HEDEFLER": json.dumps([{"owner": t["owner"], "dir": t["dir"]} for t in targets])})
+    else:
+        cmd, env = ssh_command(access, _DISTRIBUTE, *args)
     proc = _popen(job, cmd, env, subprocess.PIPE)
     lines: list[str] = []
     names = set(job["options"]["names"])
@@ -891,7 +925,7 @@ def _distribute_run(job: dict, row: dict, access: dict, targets: list[dict], src
 
     def reader() -> None:
         for raw in proc.stdout:
-            line = raw.decode("utf-8", "replace").rstrip("\n")
+            line = raw.decode("utf-8", "replace").rstrip("\r\n")   # Windows betikleri CRLF yazar
             if line.startswith("P\t"):
                 if src and line[2:].isdigit():
                     row["bytes"] = int(line[2:])
@@ -981,6 +1015,26 @@ def _wanted(rel: str, opts: dict) -> bool:
     return _match(name, opts["patterns"])
 
 
+def _tar_rel(access: dict, path: str) -> str:
+    """Toplama arşivindeki üye adı öneki: Linux'ta kök «/»a göre, Windows'ta sürücü köküne göre ("/C:/Users/a" → "Users/a")."""
+    rel = path.lstrip("/")
+    return re.sub(r"^[A-Za-z]:/?", "", rel) if is_win(access) else rel
+
+
+def _failed_path(access: dict, name: str, row: dict) -> str:
+    """tar'ın hata satırındaki yol → _paths'teki biçim ("/" + yol). Windows'ta üye adı sürücüsüzdür: sürücü hedeflerden bulunur."""
+    if not is_win(access):
+        return "/" + name.lstrip("/")
+    q = name.replace("\\", "/").lstrip("/")
+    if re.match(r"^[A-Za-z]:", q):
+        return "/" + q
+    for t in row["targets"]:
+        m = re.match(r"^/?([A-Za-z]:)", t["dir"])
+        if m and q.lower().startswith(_tar_rel(access, t["dir"]).lower()):
+            return "/" + m.group(1) + "/" + q
+    return "/" + q
+
+
 def _collect_device(job: dict, row: dict, access: dict) -> None:
     global _reserved
     targets = _resolve(job, row, access)
@@ -990,8 +1044,13 @@ def _collect_device(job: dict, row: dict, access: dict) -> None:
     opts = job["options"]
     # Önizlemede her zaman alt klasörlere inilir: klasörlerin içi de ağaçta gösterilir (bkz. TREE_MAX).
     deep_list = opts["deep"] or opts["dry"]
-    out = _ssh(access, _LIST, "1" if deep_list else "0", "1" if opts["skip_hidden"] else "0",
-               *[t["dir"] for t in targets], timeout=300)
+    if is_win(access):
+        out = _win_ssh(access, "collect_list", {"ANKAMON_DERIN": "1" if deep_list else "0",
+                                                  "ANKAMON_GIZLI": "1" if opts["skip_hidden"] else "0",
+                                                  "ANKAMON_DIZINLER": json.dumps([t["dir"] for t in targets])}, timeout=600)
+    else:
+        out = _ssh(access, _LIST, "1" if deep_list else "0", "1" if opts["skip_hidden"] else "0",
+                   *[t["dir"] for t in targets], timeout=300)
     raw: dict[str, list[tuple[str, int]] | None] = {}
     current = None
     for rec in out.split(b"\0"):
@@ -1066,9 +1125,12 @@ def _collect_device(job: dict, row: dict, access: dict) -> None:
     for t in row["targets"]:
         if t.get("_paths"):
             sub = _safe_dirname(t["user"]) if t["user"] else _safe_dirname(posixpath.basename(t["dir"]) or "kok")
-            prefixes.append((t["dir"].lstrip("/") + "/", sub, t))
+            prefixes.append((_tar_rel(access, t["dir"]) + "/", sub, t))
     prefixes.sort(key=lambda p: -len(p[0]))
-    cmd, env = ssh_command(access, _PACK)
+    if is_win(access):
+        cmd, env = win_ssh_command(access, "collect_pack")
+    else:
+        cmd, env = ssh_command(access, _PACK)
     proc = _popen(job, cmd, env, subprocess.PIPE)
     listed = b"".join(p.lstrip("/").encode() + b"\0" for p in paths)
     feeder = threading.Thread(target=_feed, args=(proc, listed), daemon=True)
@@ -1101,9 +1163,9 @@ def _collect_device(job: dict, row: dict, access: dict) -> None:
     failed_paths = set()
     if proc.returncode not in (0, None):
         for line in err.splitlines():
-            m = re.match(r"tar: (/?[^:]+): ", line)
+            m = re.match(r"tar(?:\.exe)?: (/?.+?): ", line) if is_win(access) else re.match(r"tar: (/?[^:]+): ", line)
             if m:
-                failed_paths.add("/" + m.group(1).lstrip("/"))
+                failed_paths.add(_failed_path(access, m.group(1), row))
             if line.strip():
                 errors.append(line.strip())
         if proc.returncode not in (1, 2):
@@ -1122,7 +1184,11 @@ def _collect_device(job: dict, row: dict, access: dict) -> None:
         if remove:
             row["message"] = "Kaynaklar siliniyor (taşıma)…"
             try:
-                _ssh(access, _REMOVE, data=b"".join(p.encode() + b"\0" for p in remove), timeout=300)
+                data = b"".join(p.encode() + b"\0" for p in remove)
+                if is_win(access):
+                    _win_ssh(access, "remove", data=data, timeout=300)
+                else:
+                    _ssh(access, _REMOVE, data=data, timeout=300)
                 for t in row["targets"]:
                     if t.get("_ok_paths"):
                         t["message"] = "Taşındı"

@@ -60,6 +60,7 @@ final class Auth
             'SELECT u.id, u.username, u.full_name, u.is_admin, u.theme, to_json(u.features) AS features,
                     u.nav_order, u.screen_order, u.ui_prefs,
                     s.id AS session_id, s.expires_at < now() + interval \'6 hours\' AS renew,
+                    s.privileged_until > now() AS priv_active,
                     ls.id AS login_session_id,
                     (ls.last_seen_at IS NULL OR ls.last_seen_at < now() - interval \'1 minute\') AS seen_stale,
                     s.locked_at, s.lock_reason, s.unlock_failures, u.idle_lock_minutes,
@@ -88,6 +89,10 @@ final class Auth
             self::setCookie($token);
         }
         $row['locked'] = $locked;
+        // Ayrıcalıklı kip (bkz. Core\PrivilegedMode): yalnız doğru sırrı girip süresi (privileged_until) dolmamış oturum
+        // ayrıcalıklıdır; kilitli oturum asla. Karar istemciden gelen hiçbir şeye değil, bu sunucu durumuna dayanır.
+        $row['privileged'] = !$locked && in_array($row['priv_active'] ?? null, [true, 't', 1, '1'], true);
+        unset($row['priv_active']);
         unset($row['locked_at'], $row['unlock_failures'], $row['action_age']);
         $row['login_session_id'] = $row['login_session_id'] === null ? null : (int) $row['login_session_id'];
         unset($row['seen_stale']);
@@ -157,6 +162,16 @@ final class Auth
     public static function can(array $user, string $feature): bool
     {
         return $user['is_admin'] || in_array(self::feature($feature), $user['features'], true);
+    }
+
+    /**
+     * Oturum şu an ayrıcalıklı kipte mi ("godmode"; bkz. Core\PrivilegedMode). is_admin'den BAĞIMSIZDIR: godmode'da
+     * olmayan yönetici de ayrıcalıklı değildir (gizli cihazları o da yönetilemez görür). Auth::user hesaplar.
+     * @param array<string,mixed>|null $user
+     */
+    public static function privileged(?array $user): bool
+    {
+        return !empty($user['privileged']);
     }
 
     /**

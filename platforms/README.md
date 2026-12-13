@@ -65,6 +65,17 @@ Yeni bir aile için bir işlevi uygulamak:
   Kullanıcı/oturum'un hazır işlemleri (Parola ayarla, Kullanıcı ekle/sil, Hesabı kilitle, Kilitli hesaplar) de Ansible
   kapısından çalışır (runner `_GATE_ACTIONS`, `stream.run_gate`). Oturum aç (`session_login`) yalnız Linux: Windows'ta
   oturum hesabın parolası olmadan uzaktan açılamaz.
+- **Dosyalar menüsü** (kullanıcı isteği 2026-12-13: Dosya yöneticisi, Bilgisayarlar arasında kopyala, Dosyaları dağıt/topla,
+  Yedekle/Geri al): Linux dışı ailenin betikleri eklentide `ext/<ad>/session/files_<işlem>.ps1` (ortak başlık `files_common.ps1`,
+  tar yazıcı `files_tarw.ps1`, yedek `files_backup/restore.ps1`, boyut `homesize.ps1`); çekirdek `files/remote.win_ssh_command`
+  bulur. Arayüz yolları POSIX biçimindedir: `/` = sürücüler, `/C:/…` = `C:\…`, sanal `/home` = `C:\Users` (ev dizinleri). Dosya
+  yöneticisi sshfs ile (Windows OpenSSH SFTP; kök sürücüleri listeler). Neden kendi tar yazıcısı: `tar.exe` (bsdtar) yol
+  bağımsız değişkenlerini ANSI kod sayfasından geçirir (1252'de ş/ğ/ı bozulur) — paketleme (kopyalama kaynağı, toplama, yedek)
+  .NET ile UTF-8 pax yazar; açma (`tar --options hdrcharset=UTF-8`) ve `Set-Location` ile çalışır. Komut satırına (cmd.exe
+  kabuğunda 8191 karakter) sığmayan betik cihaza `%ProgramData%\Ankamon\fs` altına bir kez yazılır, `-File` ile çalışır
+  (İstemciyi kaldır ▸ «Kurulum kayıtları» siler). Windows yedeği profil klasörüdür (`.ankamon-hesap.json` meta `family: windows`);
+  geri almada hesap önceden var olmalıdır (parola özeti yedeklenemez), yalnız yönetici geri alır. Windows cihazlar toplu
+  dağıtmada köprü (SFTP/curl) kaynağı ya da alıcısı olmaz.
 
 ## 3. Uygulama noktaları
 

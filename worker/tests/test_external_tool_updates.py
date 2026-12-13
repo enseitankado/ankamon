@@ -59,7 +59,8 @@ class CoreTypesConsistencyTest(unittest.TestCase):
     def test_owner_only_core_types_are_server_types_everywhere(self):
         core = _php_list(_read("backend/src/Core/ExternalToolUpdates.php"), "CORE_TYPES")
         # openssh_win_update 2026-12-10'dan beri Windows eklentisinin türü (çekirdek göç 101 → ext:windows:004).
-        self.assertEqual(set(core), {"linux_pkg_cache_update", "screen_client_cache_update", "device_tools_update"})
+        self.assertEqual(set(core), {"linux_pkg_cache_update", "screen_client_cache_update", "device_tools_update",
+                                     "sevenzip_cache_update"})
         schedules = _read("backend/src/Api/SchedulesApi.php")
         self.assertEqual(set(core), set(_php_list(schedules, "SERVER_TYPES")))
         jobs = _read("backend/src/Api/JobsApi.php")
@@ -75,7 +76,8 @@ class CoreTypesConsistencyTest(unittest.TestCase):
     def test_migrations_seed_owner_only_server_schedules(self):
         for name, job_type, minutes, now in (("097_device_tools_update_schedule.sql", "device_tools_update", "24 * 60", "false"),
                                              ("098_screen_client_cache_schedule.sql", "screen_client_cache_update",
-                                              "7 * 24 * 60", "true")):
+                                              "7 * 24 * 60", "true"),
+                                             ("107_benchmark_score.sql", "sevenzip_cache_update", "30 * 24 * 60", "true")):
             sql = _read(f"db/migrations/{name}")
             self.assertIn(f"'{job_type}'", sql)
             self.assertIn("'none'", sql)                   # cihazsız

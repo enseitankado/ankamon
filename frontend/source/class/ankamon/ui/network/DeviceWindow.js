@@ -80,7 +80,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
     },
 
     /** Genel sekmesindeki salt okunur bilgiler: [etiket, değer] (Ağ ▸ Varlıklar sütunlarıyla aynı içerik, tam tarihlerle). */
-    infoRows(d) {
+    infoRows(d, device = null) {
       const F = ankamon.util.Format;
       const Ops = ankamon.ui.network.Ops;
       const when = secs => (secs ? `${F.ago(secs)} (${F.dateTime(secs * 1000)})` : "—");
@@ -97,6 +97,9 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         ["Bilgisayar adı", d.hostname || "—"],
         [ankamon.ui.network.PhysicalLocation.LABEL, d.location || "—"],
         ["İşletim sistemi", d.os_guess ? d.os_guess + (d.os_guess_at ? ` (tespit: ${F.dateTime(d.os_guess_at * 1000)})` : "") : "—"],
+        // Başarım skoru (kullanıcı isteği 2026-12-13): 7-Zip benchmark, MIPS; ayrıntı cihaz kaydındadır (device.perf_detail).
+        ["Başarım skoru", ankamon.ui.network.PerfScore.infoText(device ? Object.assign({}, d, {
+          perf_score: device.perf_score, perf_at: device.perf_at, perf_detail: device.perf_detail }) : d)],
         ["Açık port", d.services_scanned_at ? String(d.services.length) : "taranmadı"],
         ["Ağ", d.network || "—"],
         ["Ağ arabirimi", d.iface || "—"],
@@ -175,7 +178,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       // üstünde, her sekmede görünür; ipucu kurulum için hazır komutları söyler. «Son log» satırları da aynı ölçütten (eski
       // alan, ağdaki tarama araçlarının 514. porta yolladığı bozuk satırları da sayabiliyordu).
       const LogSensorStatus = ankamon.ui.network.LogSensorStatus;
-      const feedStatus = LogSensorStatus.widget(asset, device, plain);
+      const feedStatus = LogSensorStatus.widget(asset, device, plain, user);
       const lastLog = LogSensorStatus.lastLog(device);
       const F = ankamon.util.Format;
 
@@ -217,7 +220,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           body.add(assetForm);
         }
         body.add(new qx.ui.basic.Label("Bilgiler").set({ font: "bold", marginTop: 6 }));
-        const rows = this.infoRows(asset);
+        const rows = this.infoRows(asset, device);
         if (lastLog !== null) {
           rows.forEach(r => {
             if (r[0] === "Son log") {
@@ -345,6 +348,14 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           win.close();
         });
         buttons.push(logs);
+      }
+      // Başarım skoru (kullanıcı isteği 2026-12-13): hazır komut «Başarım skorunu ölç» bu cihazda — başlatmadan önce onay sorar
+      // (ölçümde cihazın bütün gücü kullanılır). Pencere açık kalır; sonuç görev penceresinde, skor pencere yeniden açılınca görünür.
+      if (device && !asset?.host_iface && asset?.source !== "self" && can("actions")) {
+        const measure = new qx.ui.form.Button("Başarım ölç").set({
+          toolTipText: "7-Zip benchmark'ıyla başarım skorunu ölçer (cihazın bütün gücü birkaç dakika kullanılır; önce onay sorulur)" });
+        measure.addListener("execute", () => ankamon.ui.network.PerfScore.measure(device, user));
+        buttons.push(measure);
       }
       const copyAll = new qx.ui.form.Button("Tümünü kopyala").set({ toolTipText: "Tüm ayrıntıları düz metin olarak panoya kopyalar" });
       copyAll.addListener("execute", () => ankamon.util.Clipboard.copy(`Cihaz ayrıntıları — ${name}\n` + plain.join("\n")));

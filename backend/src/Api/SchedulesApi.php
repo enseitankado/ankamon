@@ -72,6 +72,7 @@ final class SchedulesApi
         'linux_pkg_cache_update' => 'Linux paket önbelleğini güncelle',
         'screen_client_cache_update' => 'Ekran istemcisi paketlerini güncelle',
         'device_tools_update' => 'Cihaz araçlarını güncelle',
+        'sevenzip_cache_update' => '7-Zip önbelleğini güncelle',
     ];
 
     /**
@@ -83,7 +84,7 @@ final class SchedulesApi
      * araç güncellemeleri ayrıca yalnız sistem sahibine (Core\ExternalToolUpdates).
      */
     public const SERVER_TYPES = ['linux_pkg_cache_update', 'screen_client_cache_update',
-        'device_tools_update'];
+        'device_tools_update', 'sevenzip_cache_update'];
 
     // when_online: cihaz çevrimiçi olunca, cihaz başına bir kez (göç 061; worker tasks/user_schedules.py).
     private const REPEATS = ['once', 'interval', 'weekly', 'when_online'];

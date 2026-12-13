@@ -37,8 +37,20 @@ qx.Class.define("ankamon.ui.network.LogSensorStatus", {
   type: "static",
 
   statics: {
-    /** Durum renkleri: alınıyor yeşil, alınmıyor turuncu (Genel bakış ▸ Öneriler'deki uyarı tonu), değerlendirilemiyor gri. */
-    COLORS: { ok: "#2e7d32", warn: "#e08a00", muted: "#8a8a8a" },
+    /**
+     * Durum renkleri (rozet arka planı, beyaz yazıyla okunur): alınıyor yeşil, alınmıyor turuncu (Genel bakış ▸ Öneriler'deki
+     * uyarı tonu), değerlendirilemiyor gri. Açık ve koyu temada aynı (kullanıcı isteği 2026-12-13: kurumsal görünüm).
+     */
+    COLORS: { ok: "#2e7d32", warn: "#b86e00", muted: "#6b7280" },
+
+    /**
+     * Durumdan kurulum yapılabilen satırlar (kullanıcı isteği 2026-12-13): satırın sağındaki düğme ilgili hazır komutu bu
+     * cihazda çalıştırır (onay/parametre penceresi hazır komutun kendisinindir). when: düğmenin görüneceği durumlar.
+     */
+    FIXES: {
+      log: { action: "syslog-target", label: "Log iletimini kur", when: ["silent", "offline"] },
+      sensors: { action: "node-exporter", label: "Sensör izlemeyi kur", when: ["silent"] }
+    },
 
     /** Cihaz kaydı olmayan varlıkta «log geliyor» penceresi (sunucudaki DeviceLogSensorStatus::WINDOW ile aynı, 24 saat). */
     WINDOW_SECONDS: 24 * 3600,
@@ -78,7 +90,8 @@ qx.Class.define("ankamon.ui.network.LogSensorStatus", {
       const F = ankamon.util.Format;
       const C = this.COLORS;
       const when = s => `${F.ago(s)} (${F.dateTime(s * 1000)})`;
-      const row = (label, [color, state, text]) => ({ label, color, state, text });
+      // key/code: satırın türü ve sunucudaki durum kodu (FIXES düğmesi buna bakar).
+      const row = (key, label, code, [color, state, text]) => ({ key, label, code, color, state, text });
       if (device) {
         const feeds = device.feeds;
         if (!feeds) {
@@ -105,7 +118,8 @@ qx.Class.define("ankamon.ui.network.LogSensorStatus", {
           offline: [C.muted, "Son 24 saatte gelmedi", "cihaz bu sürede kapalı ya da yönetilemiyor olabilir."],
           unsupported: [C.muted, "Alınmıyor", `${feeds.family_label} cihazlarda sensör verisi toplama henüz desteklenmiyor.`]
         }[sensors.state];
-        return [logState && row("Log", logState), sensorState && row("Sensör verisi", sensorState)].filter(Boolean);
+        return [logState && row("log", "Log", log.state, logState),
+          sensorState && row("sensors", "Sensör verisi", sensors.state, sensorState)].filter(Boolean);
       }
       if (!asset) {
         return [];
@@ -113,10 +127,10 @@ qx.Class.define("ankamon.ui.network.LogSensorStatus", {
       const at = asset.last_log_at;
       const fresh = at && Date.now() / 1000 - at < this.WINDOW_SECONDS;
       return [
-        row("Log", fresh ? [C.ok, "Alınıyor", `son log ${F.ago(at)} (varlığın IP adresinden).`]
+        row("log", "Log", fresh ? "ok" : "none", fresh ? [C.ok, "Alınıyor", `son log ${F.ago(at)} (varlığın IP adresinden).`]
           : [C.muted, "Alınmıyor", at ? `son 24 saatte log gelmedi. Son log: ${when(at)}.` : "bu varlıktan log gelmedi."]),
-        row("Sensör verisi", [C.muted, "Alınmıyor", "sensör verisi yalnız Ankamon'un yönettiği cihazlardan toplanır; bu varlığın " +
-          "cihaz kaydı yok."])
+        row("sensors", "Sensör verisi", "none", [C.muted, "Alınmıyor", "sensör verisi yalnız Ankamon'un yönettiği cihazlardan " +
+          "toplanır; bu varlığın cihaz kaydı yok."])
       ];
     },
 
@@ -124,7 +138,7 @@ qx.Class.define("ankamon.ui.network.LogSensorStatus", {
      * Pencereye konan bileşen (Ankamon'un kendi satırında ya da durum bilinmiyorsa null); satırların düz metni plain'e eklenir
      * («Tümünü kopyala»).
      */
-    widget(asset, device, plain) {
+    widget(asset, device, plain, user = null) {
       if (this.isServer(asset)) {
         return null;
       }
@@ -134,14 +148,45 @@ qx.Class.define("ankamon.ui.network.LogSensorStatus", {
       }
       const esc = qx.bom.String.escape;
       const hint = this.hint(asset, device);
-      const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(2)).set({ padding: [0, 0, 6, 0] });
+      // Kurulum düğmesi yalnız cihaz kaydı olan varlıkta ve «Hazır komutlar» yetkisi olan kullanıcıya (hazır komutun kendi yetkisi).
+      const canFix = !!(device && device.id && user && (user.is_admin || (user.features || []).includes("actions")));
+      const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(4)).set({ padding: [0, 0, 8, 0] });
       lines.forEach(l => {
-        box.add(new qx.ui.basic.Label(`<span style="color:${l.color}">●</span> <b>${esc(l.label)}:</b> ` +
-          `<b style="color:${l.color}">${esc(l.state)}</b> — ${esc(l.text)}`)
-          .set({ rich: true, wrap: true, selectable: true, allowGrowX: true, toolTipText: hint }));
+        const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
+        // Kart: sol kenarda durum rengi, hafif zemin, durum rozeti (açık/koyu temada da okunsun diye yarı saydam gri kullanılır
+        // — bkz. DeviceWindow.__htmlTable).
+        row.add(new qx.ui.basic.Label(
+          `<div style="border-left:4px solid ${l.color};background:rgba(128,128,128,.10);border-radius:3px;padding:6px 10px">` +
+          `<b>${esc(l.label)}</b>` +
+          `<span style="background:${l.color};color:#fff;border-radius:10px;padding:1px 9px;margin-left:8px;font-size:90%;` +
+          `white-space:nowrap">${esc(l.state)}</span>` +
+          `<div style="opacity:.8;margin-top:3px">${esc(l.text)}</div></div>`)
+          .set({ rich: true, wrap: true, selectable: true, allowGrowX: true, toolTipText: hint }), { flex: 1 });
+        const fix = this.FIXES[l.key];
+        if (canFix && fix && fix.when.includes(l.code)) {
+          const button = new qx.ui.form.Button(fix.label).set({ allowGrowY: false,
+            toolTipText: "Bu cihazda Komut çalıştır ▸ Hazır komutlar'daki ilgili komutu çalıştırır (onay istenir)." });
+          button.addListener("execute", () => this.__fix(fix, device, user));
+          row.add(button);
+        }
+        box.add(row);
         plain.push(`${l.label}: ${l.state} — ${l.text}`);
       });
       return box;
+    },
+
+    /** Kurulum düğmesi: hazır komutu bulup bu cihazda çalıştırır (parametre/onay penceresini DeviceOps açar). */
+    async __fix(fix, device, user) {
+      try {
+        const action = ((await ankamon.io.Api.get("/actions")).actions || []).find(a => a.id === fix.action);
+        if (!action) {
+          ankamon.ui.Dialog.alert(`Hazır komut bulunamadı (${qx.bom.String.escape(fix.action)}).`);
+          return;
+        }
+        ankamon.ui.DeviceOps.runReadyAction(action, [device], user);
+      } catch (e) {
+        ankamon.ui.Dialog.error(e);
+      }
     }
   }
 });

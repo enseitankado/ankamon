@@ -91,11 +91,15 @@ final class NetworkApi
 
     /** ?network=<id> (0/boş: tüm ağlar), ?device=<id> (yalnız o cihazın cihaz satırı — Cihaz ayrıntıları penceresi).
      * Her cihaz kendi servis listesiyle döner. */
-    public function devices(Request $request): array
+    public function devices(Request $request, ?array $user = null): array
     {
         $network = $request->queryInt('network', 0, 0, PHP_INT_MAX);
         $deviceFilter = $request->queryInt('device', 0, 0, PHP_INT_MAX);
         $state = $this->state();
+        // Ayrıcalıklı kip (bkz. Core\PrivilegedMode): ayrıcalıklı olmayan kullanıcıya, gizli kipte üretilen komutla gelen
+        // (henüz onaylanmamış) istemcinin "Onay bekliyor" durumu da gösterilmez. Değer sunucuda belirlenir; SQL'e güvenli
+        // sabit (TRUE/FALSE) olarak gömülür (kullanıcı girdisi değil — enjeksiyon yok).
+        $priv = Auth::privileged($user) ? 'TRUE' : 'FALSE';
         $devices = Db::all(
             "SELECT d.id, d.network_id, n.cidr::text AS network, d.mac::text AS mac, host(d.ip) AS ip, d.hostname,
                     d.label, d.vendor, COALESCE(NULLIF(d.device_type, ''), d.type_auto) AS device_type,
@@ -120,6 +124,8 @@ final class NetworkApi
                     extract(epoch FROM d.activity_at)::bigint AS activity_at, d.activity_pps,
                     extract(epoch FROM d.flow_at)::bigint AS flow_at, d.flow_pps, d.flow_kbps, d.flow_proto,
                     b.id AS device_id, COALESCE(NULLIF(b.label, ''), b.hostname) AS device_name,
+                    -- Başarım skoru (göç 107): 7-Zip benchmark, MIPS; Varlıklar'ın başta gizli «Başarım» sütunu.
+                    b.perf_score, extract(epoch FROM b.perf_at)::bigint AS perf_at,
                     -- Onay bekleyen katılım isteği (kullanıcı isteği 2026-12-01): cihaz katılım komutunu çalıştırdı ama henüz
                     -- güvenilir istemci olarak onaylanmadı. Varlıklar grid'i «Yönetilebilir» hücresinde «Onay bekliyor»
                     -- gösterir ve bu id ile elle onay verir (POST /ssh-trust/requests/{id}/approve). MAC ile eşleşir.
@@ -159,6 +165,7 @@ final class NetworkApi
              -- parolası tanımlı değilken SSH güveni sekmesinde olduğu gibi burada da yok sayılır (SshTrustApi::shownRequestSql).
              LEFT JOIN LATERAL (SELECT q.id, q.source FROM device_enroll_requests q
                                WHERE " . SshTrustApi::shownRequestSql('q') . " AND q.macs && ARRAY[d.mac::text]
+                                 AND ($priv OR NOT EXISTS (SELECT 1 FROM device_enroll_tokens tk WHERE tk.code = q.code AND tk.hidden))
                                ORDER BY q.id DESC LIMIT 1) er ON true
              WHERE (? = 0 OR d.network_id = ?) AND (? = 0 OR b.id = ?)
              ORDER BY d.online DESC, d.last_seen_at DESC NULLS LAST, d.ip NULLS LAST, d.mac",

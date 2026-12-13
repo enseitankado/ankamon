@@ -134,7 +134,9 @@ qx.Class.define("ankamon.page.Devices", {
       // Varlıklar'daki Marka (MAC) ve Marka / model (kullanıcı isteği 2026-12-07; grup grid'leri Varlıklar'dan türer): başta gizli,
       // sütun menüsünden açılır. Değerler Varlıklar'la aynı (DevicesApi mac_vendor, asset_model; yoksa donanım bilgisi).
       { id: "mac_vendor", label: "Marka (MAC)", hint: "Ağ kartını üreten firma — MAC adresinden bulunur; cihazın kendi markası olmayabilir", width: 170, hidden: true, choices: true },
-      { id: "brand_model", label: "Marka / model", hint: "Cihazın kendi markası ve modeli (Cihaz ayrıntıları ▸ Marka / model): elle yazılan, yoksa otomatik bulunan, o da yoksa cihazın donanım bilgisi", width: 170, hidden: true }
+      { id: "brand_model", label: "Marka / model", hint: "Cihazın kendi markası ve modeli (Cihaz ayrıntıları ▸ Marka / model): elle yazılan, yoksa otomatik bulunan, o da yoksa cihazın donanım bilgisi", width: 170, hidden: true },
+      // Başarım skoru (kullanıcı isteği 2026-12-13): hazır komut «Başarım skorunu ölç» (7-Zip benchmark, MIPS); başta gizli.
+      { id: "perf_score", label: "Başarım", hint: ankamon.ui.network.PerfScore.COLUMN_HINT, width: 100, hidden: true }
     ];
     // Eklentilerin sütunları (ankamon.ext.Extensions.addDeviceColumn — ör. ETAP eklentisinin Tahta sınıfı): "after" sütununun
     // hemen sağına; hücre değeri __load'da spec.value(device) ile aynı konuma girer (bkz. __extCells).
@@ -150,6 +152,12 @@ qx.Class.define("ankamon.page.Devices", {
     // storageKey: sütun genişliği + görünürlüğü localStorage'da kalıcı olur, sütun görünürlüğü
     // menüsü açılır (bkz. Base.js _createTable).
     this.__table = this._createTable(this.__columns, { checkable: true, storageKey: "devices.columns" });
+    // Başarım sütunu sayı olarak sıralanır ("9.800" < "13.409"; boşlar sonda) — satır dizileri karşılaştırılır.
+    const perfCol = 2 + this.__columns.findIndex(c => c.id === "perf_score");
+    this.__table.getTableModel().setSortMethods(perfCol, {
+      ascending: (a, b) => ankamon.ui.network.PerfScore.sortValue(a[perfCol]) - ankamon.ui.network.PerfScore.sortValue(b[perfCol]),
+      descending: (a, b) => ankamon.ui.network.PerfScore.sortValue(b[perfCol]) - ankamon.ui.network.PerfScore.sortValue(a[perfCol])
+    });
     // Sütun başlığıyla sıralama kullanıcı adına sunucuda saklanır, sayfa açılınca geri yüklenir (kullanıcı isteği).
     if (!embed) { // gömülü görünümde kutucuk sırasını Varlıklar grid'i belirler (bkz. __apply)
       ankamon.page.Base.rememberSort(this.__table, this.__columns, this.__table.getUserData("offset"), "devices.columns", this._user);
@@ -618,6 +626,9 @@ qx.Class.define("ankamon.page.Devices", {
       if (!device.online || !device.session_checked_at) {
         return "";
       }
+      if (device.no_graphics === true && !device.session_username) {
+        return ankamon.ui.table.SessionRenderer.NO_GFX;
+      }
       let text = "Oturum kapalı";
       if (device.session_username) {
         text = device.session_locked ? `${device.session_username} (kilitli)` : device.session_username;
@@ -873,7 +884,8 @@ qx.Class.define("ankamon.page.Devices", {
             device.location || "",
             device.network_name || "",
             device.mac_vendor || "",
-            ankamon.page.Devices.brandModel(device)
+            ankamon.page.Devices.brandModel(device),
+            ankamon.ui.network.PerfScore.text(device)
           ]
         };
       });

@@ -54,6 +54,8 @@ set -- $(ps -eo args= | awk -v vt="vt${vt#tty}" '
     for (i = 2; i <= NF; i++) { if ($i ~ /^:[0-9]+$/) d = $i; if ($i == "-auth") a = $(i + 1); if ($i == vt) m = 1 }
     if (m && d != "") { print d, a; exit } }')
 [ -n "$1" ] && echo "M $(DISPLAY="$1" XAUTHORITY="$2" xset q 2>/dev/null | awk '/Monitor is/ { print $3 }')"
+# Ekranda Xorg yok ve hiçbir X soketi de yok (Xwayland/Xvnc dahil): masaüstüsüz cihaz (screen/remote.py ile aynı ölçüt).
+[ -z "$1" ] && ! ls /tmp/.X11-unix/X* >/dev/null 2>&1 && echo "X none"
 """ + netif.SCRIPT + screenlock.SCRIPT + inputlock.SCRIPT + soundstate.LIMIT_SCRIPT
 # Aynı SSH turunda: ağ arabirimleri (NI/ND/NM/NW/NR satırları, bkz. executor/netif.py), Ankamon ekran kilidi (L satırı,
 # bkz. executor/screenlock.py), ses SINIRI (AL satırı, bkz. executor/soundstate.py — ses düzeyi burada okunmaz: kullanıcı
@@ -94,7 +96,7 @@ def parse(output: str) -> tuple[str | None, bool]:
     sessions: list[dict] = []
     for line in output.splitlines():
         line = line.strip()
-        if line.startswith("M "):
+        if line.startswith("M ") or line == "X none":
             continue
         if line == "S":
             sessions.append({})
@@ -143,7 +145,11 @@ def probe_many(devices: list[dict], user: str, password: str, timeout: int = 8, 
             # PowerShell'in açılışı (~1-2 sn) ve CIM sorguları Linux'tan yavaş: süre en az 20 sn.
             res = ansible_gate.run(hosts, user, password, command=command, stdin=stdin, timeout=max(timeout, 20),
                                    connect_timeout=min(timeout, 6), forks=forks)
-        out.update({h["id"]: _result(res[h["id"]]) for h in hosts})
+        for h in hosts:
+            r = out[h["id"]] = _result(res[h["id"]])
+            if family is not None:      # Linux dışı aileler X sunucusu kavramını taşımaz (NULL = bilinmiyor)
+                r["no_graphics"] = None
+
     return out
 
 
@@ -158,6 +164,7 @@ def _result(res: dict) -> dict:
     name, locked = parse(out)
     return {"ok": True, "user": name, "locked": locked, "display": display_state(out),
             "netifs": netif.parse(out), "shutdown": _shutdown(out),
+            "no_graphics": "X none" in out.splitlines(),
             "screen_locked": "L 1" in out.splitlines(), "input_locks": inputlock.parse(out),
             "sound": soundstate.parse(out), "error": ""}
 
@@ -169,11 +176,11 @@ def store_extras(conn, device_id: int, res: dict) -> None:
     sound = res.get("sound") or {}
     conn.execute(
         "UPDATE devices SET netifs = %s::jsonb, autoshutdown = %s::jsonb, screen_locked = %s, input_locks = %s,"
-        " wifi_mac = COALESCE(%s::macaddr, wifi_mac), sound_limit = %s WHERE id = %s",
+        " wifi_mac = COALESCE(%s::macaddr, wifi_mac), sound_limit = %s, no_graphics = %s WHERE id = %s",
         (json.dumps(res.get("netifs")) if res.get("netifs") else None,
          json.dumps(res.get("shutdown")) if res.get("shutdown") else None,
          bool(res.get("screen_locked")), res.get("input_locks") or [], netif.wifi_mac(res.get("netifs")),
-         sound.get("limit"), device_id))
+         sound.get("limit"), res.get("no_graphics"), device_id))
 
 
 def store_screen_lock(conn, device_id: int, locked: bool) -> None:

@@ -81,7 +81,7 @@ class CatalogTest(unittest.TestCase):
             self.assertEqual(linux, {"screen", "screen_program", "logs", "sensors", "hosts", "locks", "accounts", "keepers",
                                      "ca", "files", "service", "key"})
             # Windows'un ekran ve hesap kilidi betikleri Windows eklentisinde: eklentisiz çekirdekte yok.
-            self.assertEqual(windows, {"keepers", "ca", "account", "service", "key"})
+            self.assertEqual(windows, {"keepers", "ca", "account", "service", "key", "files"})
             self.assertEqual({k for k, it in items.items() if cu.body_for(it, "other") is not None}, set())
 
     def test_prefix_and_action(self):

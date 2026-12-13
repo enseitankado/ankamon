@@ -10,6 +10,12 @@ if ! { command -v sshd >/dev/null 2>&1 || [ -x /usr/sbin/sshd ]; }; then
     echo "Cihazda yönetim servisi yok."
     exit 0
 fi
+# Servis katılımdan önce de çalışıyordu (katılım betiği işaretledi): Ankamon'un kurmadığı servise dokunulmaz.
+if [ -e /etc/ssh/ankamon-ssh-onceden ]; then
+    rm -f /etc/ssh/ankamon-ssh-onceden
+    echo "Yönetim servisi katılımdan önce de çalışıyordu; açık bırakıldı (yalnız Ankamon'un anahtarı kaldırılır)."
+    exit 0
+fi
 is='for s in ssh sshd; do systemctl disable --now "$s.socket" "$s.service" >/dev/null 2>&1; done
 if command -v rc-update >/dev/null 2>&1; then rc-update del sshd default >/dev/null 2>&1; rc-service sshd stop >/dev/null 2>&1; fi
 if ! command -v systemctl >/dev/null 2>&1 && command -v update-rc.d >/dev/null 2>&1; then update-rc.d ssh disable >/dev/null 2>&1; service ssh stop >/dev/null 2>&1; fi

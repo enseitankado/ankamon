@@ -39,11 +39,12 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import json
 import logging
 import posixpath
 import time
 
-from .remote import RemoteError, check_name, check_path, run, ssh_command
+from .remote import RemoteError, check_name, check_path, is_win, run, run_win, ssh_command, win_ssh_command
 
 log = logging.getLogger("ankamon.files.copy")
 
@@ -119,7 +120,11 @@ def public(job: dict) -> dict:
 
 async def _run(job: dict, src: dict, dst: dict, on_done) -> None:
     try:
-        total = await run(src, _SIZE, job["src"]["dir"], *job["names"], timeout=120)
+        if is_win(src):
+            total = await run_win(src, "size", {"ANKAMON_YOL": job["src"]["dir"], "ANKAMON_ADLAR": json.dumps(job["names"])},
+                                  timeout=300)
+        else:
+            total = await run(src, _SIZE, job["src"]["dir"], *job["names"], timeout=120)
         job["total"] = int(total.decode().strip() or 0)
         job["message"] = "Kopyalanıyor…"
         await _relay(job, src, dst)
@@ -145,8 +150,14 @@ async def _run(job: dict, src: dict, dst: dict, on_done) -> None:
 
 
 async def _relay(job: dict, src: dict, dst: dict) -> None:
-    cmd_out, env_out = ssh_command(src, _PACK, job["src"]["dir"], *job["names"])
-    cmd_in, env_in = ssh_command(dst, _UNPACK, job["dst"]["dir"], *job["names"])
+    if is_win(src):
+        cmd_out, env_out = await asyncio.to_thread(win_ssh_command, src, "pack", {"ANKAMON_YOL": job["src"]["dir"], "ANKAMON_ADLAR": json.dumps(job["names"])})
+    else:
+        cmd_out, env_out = ssh_command(src, _PACK, job["src"]["dir"], *job["names"])
+    if is_win(dst):
+        cmd_in, env_in = await asyncio.to_thread(win_ssh_command, dst, "unpack", {"ANKAMON_YOL": job["dst"]["dir"]})
+    else:
+        cmd_in, env_in = ssh_command(dst, _UNPACK, job["dst"]["dir"], *job["names"])
     reader = await asyncio.create_subprocess_exec(
         *cmd_out, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE, env=env_out)
@@ -182,5 +193,5 @@ async def _relay(job: dict, src: dict, dst: dict) -> None:
 def _fail(side: str, rc: int, err: str) -> RemoteError:
     if rc == 255:
         return RemoteError(f"{side} cihaza uzaktan yönetim bağlantısıyla ulaşılamadı.")
-    lines = [line for line in err.strip().splitlines() if line.strip()]
+    lines = [line for line in err.strip().splitlines() if line.strip() and not line.startswith("#< CLIXML")]
     return RemoteError(f"{side}: " + (lines[-1][:250] if lines else f"çıkış {rc}"))

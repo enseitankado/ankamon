@@ -35,6 +35,7 @@ use Ankamon\Core\Audit;
 use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
+use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
 
 /**
@@ -63,6 +64,10 @@ final class DeviceWebProxyApi
              FROM net_devices d JOIN net_networks n ON n.id = d.network_id WHERE d.id = ?",
             [self::clientIp(), $id]
         ) ?? throw ApiError::notFound();
+        // Gizli cihaz, ayrıcalıklı olmayan kullanıcı için yok sayılır (bkz. Core\PrivilegedMode).
+        if (!PrivilegedMode::active($user) && PrivilegedMode::isHiddenMac($device['mac'])) {
+            throw ApiError::notFound();
+        }
         if (empty($device['ip'])) {
             throw ApiError::badRequest('Bu varlığın bilinen bir IP adresi yok.');
         }

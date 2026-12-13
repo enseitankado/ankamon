@@ -35,6 +35,8 @@ qx.Class.define("ankamon.ui.table.SessionRenderer", {
 
   statics: {
     MARK: "(kilitli)",
+    /** Masaüstüsüz cihazın Oturum metni (Devices.sessionText); başına «grafik yok» simgesi çizilir. */
+    NO_GFX: "Grafik oturum mevcut değil",
 
     /** Temadaki hata (kırmızı) rengi; koyu temalarda da okunur. */
     __errorColor() {
@@ -50,6 +52,9 @@ qx.Class.define("ankamon.ui.table.SessionRenderer", {
       const S = ankamon.ui.table.SessionRenderer;
       const esc = qx.bom.String.escape;
       const value = cellInfo.value == null ? "" : String(cellInfo.value);
+      if (value === S.NO_GFX) {
+        return ankamon.ui.devices.ActionIcons.svg("deviceDesktopOff", 14).replace("display:block;margin:0 auto", "display:inline-block;vertical-align:-2px;margin-right:4px") + esc(value);
+      }
       const i = value.indexOf(S.MARK);
       if (i < 0) {
         return esc(value);

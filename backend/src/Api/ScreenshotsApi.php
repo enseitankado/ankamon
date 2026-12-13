@@ -33,6 +33,7 @@ namespace Ankamon\Api;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Db;
+use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
 use Ankamon\Core\Storage;
 
@@ -44,18 +45,24 @@ final class ScreenshotsApi
 {
     private const BASE_DIR = '/data/screenshots';
 
-    public function index(Request $request): array
+    public function index(Request $request, ?array $user = null): array
     {
+        // Gizli cihazların ekran görüntüleri ayrıcalıklı olmayan kullanıcıdan gizlenir (bkz. Core\PrivilegedMode).
+        $ex = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('device_id'));
         return ['screenshots' => Db::all(
             "SELECT id, device_id, device_name, session_username, taken_by, bytes,
                     extract(epoch FROM taken_at)::bigint AS taken_at
-             FROM screenshots ORDER BY taken_at DESC LIMIT 5000"
+             FROM screenshots " . ($ex ? "WHERE $ex " : '') . "ORDER BY taken_at DESC LIMIT 5000"
         )];
     }
 
-    public function image(Request $request): array
+    public function image(Request $request, ?array $user = null): array
     {
-        $row = Db::one('SELECT file FROM screenshots WHERE id = ?', [$request->arg('id')]) ?? throw ApiError::notFound();
+        $row = Db::one('SELECT file, device_id FROM screenshots WHERE id = ?', [$request->arg('id')]) ?? throw ApiError::notFound();
+        // Gizli cihazın görüntüsü ayrıcalıklı olmayan kullanıcıya verilmez (sıradan "yok"; bkz. Core\PrivilegedMode).
+        if ($row['device_id'] !== null) {
+            PrivilegedMode::guardDevice((int) $row['device_id'], $user);
+        }
         $this->send($row['file']);
     }
 
@@ -136,13 +143,14 @@ final class ScreenshotsApi
     }
 
     /** Disk kullanımı: cihaz (ad) başına adet, ilk/son ve gerçek dosya boyutu. */
-    public function stats(Request $request): array
+    public function stats(Request $request, ?array $user = null): array
     {
+        $ex = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('device_id'));
         $devices = Db::all(
             "SELECT device_id, device_name AS name, count(*) AS n, coalesce(sum(bytes), 0) AS bytes,
                     (extract(epoch FROM min(taken_at)) * 1000)::bigint AS first,
                     (extract(epoch FROM max(taken_at)) * 1000)::bigint AS last
-             FROM screenshots GROUP BY device_id, device_name ORDER BY bytes DESC"
+             FROM screenshots " . ($ex ? "WHERE $ex " : '') . "GROUP BY device_id, device_name ORDER BY bytes DESC"
         );
         return [
             'devices' => $devices,

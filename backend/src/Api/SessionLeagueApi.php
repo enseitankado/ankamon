@@ -50,10 +50,15 @@ final class SessionLeagueApi
      * sıralamasında da bu hesapların oturumları sayılmaz. */
     public const LEAGUE_EXCLUDED_USERS = ['etapadmin', 'root'];
 
-    public function index(Request $request): array
+    public function index(Request $request, ?array $user = null): array
     {
         $limit = $request->queryInt('limit', 10, 1, 50);
         self::setDeviceScope($request);
+        // Gizli cihazlar liglerde ayrıcalıklı olmayan kullanıcıya görünmez (host/device_id ile; bkz. Core\PrivilegedMode).
+        self::$hideP = \Ankamon\Core\PrivilegedMode::excludeWhere($user,
+            \Ankamon\Core\PrivilegedMode::pDeviceId('p.device_id') . ' OR ' . \Ankamon\Core\PrivilegedMode::pHostname('p.host'));
+        self::$hideRaw = \Ankamon\Core\PrivilegedMode::excludeWhere($user,
+            \Ankamon\Core\PrivilegedMode::pDeviceId('device_id') . ' OR ' . \Ankamon\Core\PrivilegedMode::pHostname('host'));
         $by = $request->query('by') === 'devices' ? 'devices' : 'users';
         $withOut = $request->query('with_excluded') === '1';
         $leagueOut = LeagueExclusionsApi::leagueExcludedValues('session', $by === 'devices' ? 'device' : 'user');
@@ -121,6 +126,10 @@ final class SessionLeagueApi
      */
     private static ?string $deviceScope = null;
 
+    /** Gizli cihazları ligden eleyen koşul (ayrıcalıklı olmayan kullanıcıda); parts CTE için p.* alias'lı, partsAll için alias'sız. */
+    private static string $hideP = '';
+    private static string $hideRaw = '';
+
     public static function setDeviceScope(Request $request): void
     {
         $raw = $request->query('devices');
@@ -165,7 +174,8 @@ final class SessionLeagueApi
         $rows = Db::all(
             "WITH parts AS (
                  SELECT p.* FROM $parts
-                 WHERE p.day >= ?::date AND p.day < ?::date AND lower(p.username) <> ALL(?::text[])
+                 WHERE p.day >= ?::date AND p.day < ?::date AND lower(p.username) <> ALL(?::text[])"
+                 . (self::$hideP ? ' AND ' . self::$hideP : '') . "
              ), totals AS (
                  SELECT $key, sum(seconds)::bigint AS seconds, count(DISTINCT day) AS days,
                         count(DISTINCT session_id) AS sessions, $count, $outMatch = ANY(?::text[]) AS excluded
@@ -183,7 +193,7 @@ final class SessionLeagueApi
         $hidden = $leagueOut ? (int) Db::value(
             "SELECT count(DISTINCT $outMatch) FROM $partsAll
              WHERE day >= ?::date AND day < ?::date AND lower(username) <> ALL(?::text[]) AND $outMatch = ANY(?::text[])
-               AND seconds > 0",
+               AND seconds > 0" . (self::$hideRaw ? ' AND ' . self::$hideRaw : ''),
             [$from, $to, Db::textArray(self::LEAGUE_EXCLUDED_USERS), Db::textArray($leagueOut)]
         ) : 0;
         $first = $rows[0] ?? null;

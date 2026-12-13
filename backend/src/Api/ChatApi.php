@@ -33,30 +33,34 @@ namespace Ankamon\Api;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Db;
+use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
 use Ankamon\Core\Storage;
 
 /** Sohbet geçmişi (Oturumlar ▸ Sohbet geçmişi) ve Disk kullanımı sekmesi; canlı sohbet: worker screen/chat.py. */
 final class ChatApi
 {
-    public function messages(Request $request): array
+    public function messages(Request $request, ?array $user = null): array
     {
+        // Gizli cihazların sohbet iletileri ayrıcalıklı olmayan kullanıcıdan gizlenir (bkz. Core\PrivilegedMode).
+        $ex = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('device_id'));
         return ['messages' => Db::all(
             "SELECT id, device_id, device_name, session_username, direction, author, body,
                     extract(epoch FROM sent_at)::bigint AS sent_at
-             FROM chat_messages ORDER BY sent_at DESC, id DESC LIMIT 5000"
+             FROM chat_messages " . ($ex ? "WHERE $ex " : '') . "ORDER BY sent_at DESC, id DESC LIMIT 5000"
         )];
     }
 
     /** Disk kullanımı: cihaz (ad) başına ileti sayısı, ilk/son; boyut tablodan orantılı (tahmini). */
-    public function stats(Request $request): array
+    public function stats(Request $request, ?array $user = null): array
     {
         $bytes = Storage::relationBytes('chat_messages');
+        $ex = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('device_id'));
         $devices = Db::all(
             "SELECT device_name AS name, count(*) AS n,
                     (extract(epoch FROM min(sent_at)) * 1000)::bigint AS first,
                     (extract(epoch FROM max(sent_at)) * 1000)::bigint AS last
-             FROM chat_messages GROUP BY device_name ORDER BY n DESC"
+             FROM chat_messages " . ($ex ? "WHERE $ex " : '') . "GROUP BY device_name ORDER BY n DESC"
         );
         $total = array_sum(array_column($devices, 'n'));
         foreach ($devices as &$device) {

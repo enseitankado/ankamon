@@ -51,7 +51,7 @@ import time
 
 import tornado.web
 
-from .. import activity, db, ssh_trust, sshactivity
+from .. import activity, db, platforms, ssh_trust, sshactivity
 from ..executor.jobs import _device_access
 from . import writes
 from .ownership import Fixer
@@ -118,6 +118,7 @@ def _lookup(device_id: int):
         ).fetchone()
         if not device or not device["ip"]:
             return None
+        device = dict(device, family=platforms.families(conn, [device_id]).get(device_id, "linux"))
         ssh_user, password = _device_access(conn)
         # sshfs sshpass süzgecinden geçmez: SSH güveni (anahtar, sabitlenmiş kimlik) burada uygulanır (bkz. ankamon/ssh_trust.py).
         trust = ssh_trust.ssh_options(conn, device_id)
@@ -254,6 +255,37 @@ def _desktop_start(mount: str, user: str) -> str | None:
     return home.lstrip("/") + "/" if os.path.isdir(local(home)) else None
 
 
+_WIN_USER_BAD = re.compile(r'[\x00-\x1f"/\\\[\]:;|=,+*?<>@]')
+
+
+def _desktop_start_windows(mount: str, user: str) -> str | None:
+    """Windows: bağlama kökü sürücüleri listeler ("C:", "D:"). Kullanıcının masaüstü <sürücü>/Users/<profil>/Desktop (Türkçe
+    Windows'ta klasörün adı da «Desktop»; OneDrive yönlendirmesinde OneDrive/Desktop ya da Masaüstü); bulunamazsa profil
+    klasörü, o da yoksa None. Profil klasörü hesap adıyla başlar (alan adlı hesapta «ad.ALAN»)."""
+    if not user or _WIN_USER_BAD.search(user) or user in (".", ".."):
+        return None
+    try:
+        drives = sorted(d for d in os.listdir(mount) if re.fullmatch(r"[A-Za-z]:", d))
+    except OSError:
+        return None
+    for drive in drives:
+        users = os.path.join(mount, drive, "Users")
+        try:
+            names = os.listdir(users)
+        except OSError:
+            continue
+        profile = next((n for n in names if n.lower() == user.lower()), None) or \
+            next((n for n in names if n.lower().startswith(user.lower() + ".")), None)
+        if not profile:
+            continue
+        base = os.path.join(users, profile)
+        for rel in ("Desktop", "OneDrive/Desktop", "Masaüstü", "OneDrive/Masaüstü"):
+            if os.path.isdir(os.path.join(base, rel)):
+                return f"{drive}/Users/{profile}/{rel}/"
+        return f"{drive}/Users/{profile}/"
+    return None
+
+
 class MountHandler(tornado.web.RequestHandler):
     # Oturum/yetki denetimi nginx auth_request'te zaten yapıldı; köprü yalnız 127.0.0.1'i dinler.
     # X-Auth-User nginx tarafından oturumdan doldurulur (istemcininki varsa ezilir).
@@ -268,7 +300,9 @@ class MountHandler(tornado.web.RequestHandler):
         user = self.get_argument("user", "")
         if user:
             try:
-                out["start"] = await asyncio.wait_for(asyncio.to_thread(_desktop_start, res, user), 10)
+                family = (await asyncio.to_thread(_lookup, int(device_id)) or ({},))[0].get("family", "linux")
+                start = _desktop_start_windows if family != "linux" else _desktop_start
+                out["start"] = await asyncio.wait_for(asyncio.to_thread(start, res, user), 10)
             except Exception:
                 log.exception("masaüstü dizini bulunamadı: #%s %s", device_id, user)
                 out["start"] = None
@@ -305,7 +339,7 @@ async def _access(device_id: int):
     if looked_up is None or not looked_up[2]:
         return None
     device, ssh_user, password, trust = looked_up
-    return {"ip": device["ip"], "user": ssh_user, "password": password}
+    return {"ip": device["ip"], "user": ssh_user, "password": password, "family": device.get("family", "linux")}
 
 
 def _cleanup_stale() -> None:

@@ -363,10 +363,14 @@ SH;
                 break;
             }
         }
+        // Ayrıcalıklı kipte (godmode) üretilen "Ekle" komutu: betikle gelip eklenen cihaz "gizli yönetilen" olur —
+        // yönetilebilirliği ayrıcalıklı olmayan kullanıcılardan gizlenir (bkz. Core\PrivilegedMode, SshTrustApi::approveRequest).
+        // createFromLogin/textEnroll herkese açıktır (oturum yok) → hiçbir zaman ayrıcalıklı değil → hidden = false.
+        $hidden = Auth::privileged($user);
         Db::exec(
-            "INSERT INTO device_enroll_tokens (code, created_by, expires_at, max_uses, secret, auto_approve, bind_ip)
-             VALUES (?, ?, now() + make_interval(mins => ?), ?, ?, ?, ?::inet)",
-            [$code, $user['id'], $minutes, $uses, bin2hex(random_bytes(16)), $autoApprove, $bindIp]
+            "INSERT INTO device_enroll_tokens (code, created_by, expires_at, max_uses, secret, auto_approve, bind_ip, hidden)
+             VALUES (?, ?, now() + make_interval(mins => ?), ?, ?, ?, ?::inet, ?)",
+            [$code, $user['id'], $minutes, $uses, bin2hex(random_bytes(16)), $autoApprove, $bindIp, $hidden]
         );
         Audit::log($user, $request, 'device.enroll.token', $code,
             ['minutes' => $minutes, 'max_uses' => $uses, 'auto_approve' => $autoApprove, 'bind_ip' => $bindIp]);

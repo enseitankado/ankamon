@@ -1537,21 +1537,36 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // düğmesi de bu adla — ui.devices.ActionBar) ▸ Oturum aç ▸ <hesap>, Oturumu kapat, Oturumu kilitle, Oturumları sorgula,
         // Oturum geçmişi, Oturum hareketleri, Parola ayarla…, Kullanıcı ekle…, Kullanıcı sil…, Hesabı kilitle…, Kilitli hesaplar…
         const sessions = sub();
+        // Grafik oturumu (X sunucusu) olmayan cihazda (masaüstüsüz sunucu / Lite imaj — oturum yoklaması no_graphics) oturum
+        // açma/kapatma/kilitleme/sorgulama anlamsızdır: madde devre dışı, üstte nedeni (kullanıcı isteği 2026-12-13).
+        // Hesap işlemleri (parola, ekle, sil, kilitle) grafik oturum istemez, açık kalır.
+        const gfx = online.filter(b => b.no_graphics !== true);
+        if (online.length && !gfx.length) {
+          const note = this.menuButton(ankamon.ui.devices.ActionIcons.svg("deviceDesktopOff", 16),
+            "Bu cihazda grafik oturum mevcut değil");
+          note.setEnabled(false);
+          sessions.add(note);
+          sessions.add(new qx.ui.menu.Separator());
+        }
+        const gfxOnly = button => {
+          button.setEnabled(gfx.length > 0);
+          return button;
+        };
         if (can("devices.login")) {
-          sessions.add(this.menuButton(ICON.sessions, "Oturum aç" + count, null,
-            this.__accountMenu(os("Oturum aç", online), "açılır", (acc, label) => this.__login(os("Oturum aç", online), acc, label, sessionOps))));
-          subAdd(sessions, ICON.logout, "Oturumu kapat" + count, () => this.sessionAction("logout", online, sessionOps));
+          sessions.add(gfxOnly(this.menuButton(ICON.sessions, "Oturum aç" + count, null,
+            this.__accountMenu(os("Oturum aç", gfx), "açılır", (acc, label) => this.__login(os("Oturum aç", gfx), acc, label, sessionOps)))));
+          sessions.add(gfxOnly(this.menuButton(ICON.logout, "Oturumu kapat" + count, () => this.sessionAction("logout", gfx, sessionOps))));
           // Yalnız açık (ve kilitli olmayan) oturumu olan cihazlar (kullanıcı isteği 2026-11-11: oturumsuz cihazda hiçbir
           // şey yapılmasın, "bir şey yapılmadı" iletisi de çıkmasın). Oturum bilgisi gelmeyen çağıranda cihaz uygun sayılır.
-          const lockable = online.filter(b => (b.session_username === undefined || !!b.session_username) && b.session_locked !== true);
+          const lockable = gfx.filter(b => (b.session_username === undefined || !!b.session_username) && b.session_locked !== true);
           stateAdd(sessions, ICON.lock, "Oturumu kilitle" + (lockable.length > 1 ? ` (${lockable.length} cihaz)` : ""), lockable,
             list => this.sessionAction("lock", list, sessionOps));
         }
         if (can("screen")) {
           // Ekranlar önizlemesinde sonuç kutucukların sol altında, grid'de iş penceresinde görünür; her
           // iki durumda da Cihazlar grid'inin "Oturum" sütunu güncellenir (bkz. runner whoami dalı).
-          subAdd(sessions, ICON.sessions, "Oturumları sorgula" + count, () =>
-            (sessionOps ? sessionOps.query(online) : this.__job({ type: "whoami", device_ids: online.map(b => b.id) }, "Oturumları sorgula")));
+          sessions.add(gfxOnly(this.menuButton(ICON.sessions, "Oturumları sorgula" + count, () =>
+            (sessionOps ? sessionOps.query(gfx) : this.__job({ type: "whoami", device_ids: gfx.map(b => b.id) }, "Oturumları sorgula")))));
         }
         sessionHistory(sessions);
         if (can("logs")) {

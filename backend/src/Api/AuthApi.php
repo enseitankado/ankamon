@@ -36,6 +36,7 @@ use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\PasswordRetryBackoff;
+use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
 use Ankamon\Core\Shutdown;
 
@@ -288,6 +289,7 @@ final class AuthApi
         }
         AssetGroupScope::apply($user);
         AssetGroupScope::guardProxiedUri(AssetGroupScope::MANAGE);
+        PrivilegedMode::guardProxied($user);
         return ['ok' => true];
     }
 
@@ -307,6 +309,7 @@ final class AuthApi
         // Varlık grubu yetkileri: izlemek için Okuma, müdahale için o cihazda Yönetme gerekir.
         AssetGroupScope::apply($user);
         AssetGroupScope::guardProxiedUri(AssetGroupScope::READ);
+        PrivilegedMode::guardProxied($user);
         $device = AssetGroupScope::deviceFromProxiedUri();
         $control = Auth::can($user, 'screen.control')
             && ($device === null || AssetGroupScope::allowsDevice($device, AssetGroupScope::MANAGE));
@@ -331,6 +334,7 @@ final class AuthApi
         }
         AssetGroupScope::apply($user);
         AssetGroupScope::guardProxiedUri(AssetGroupScope::MANAGE);
+        PrivilegedMode::guardProxied($user);
         header('X-Auth-User: ' . $user['username']);
         return ['ok' => true];
     }
@@ -347,6 +351,7 @@ final class AuthApi
         }
         AssetGroupScope::apply($user);
         AssetGroupScope::guardProxiedUri(AssetGroupScope::MANAGE);
+        PrivilegedMode::guardProxied($user);
         header('X-Auth-User: ' . $user['username']);
         return ['ok' => true];
     }
@@ -366,6 +371,7 @@ final class AuthApi
         }
         AssetGroupScope::apply($user);
         AssetGroupScope::guardProxiedUri(AssetGroupScope::MANAGE);
+        PrivilegedMode::guardProxied($user);
         return ['ok' => true];
     }
 
@@ -384,6 +390,7 @@ final class AuthApi
         }
         AssetGroupScope::apply($user);
         AssetGroupScope::guardProxiedUri(AssetGroupScope::MANAGE);
+        PrivilegedMode::guardProxied($user);
         // FileBrowser 2.x'in yönetici hesap adları (varsayılan "admin" + services/filemanager.sh
         // auth.adminUsername): bu adla gelen proxy başlığı FileBrowser'da yönetici oturumu açar. Aynı adlı
         // bir Ankamon kullanıcısı dosya yöneticisine (FileBrowser hesabıyla) giremez.
