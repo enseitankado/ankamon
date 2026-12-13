@@ -40,6 +40,7 @@ boşta eşiği 60 sn olduğundan müdahale sırasında yeni kapatma penceresi a�
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 
@@ -156,6 +157,12 @@ def ext_start_command(script_path: str, family: str, passwords: tuple[str, str])
     if platforms.shell(family) != "powershell":
         raise ValueError(f"{family}: ekran betiği için kabuk tanımlı değil")
     return platforms.powershell_command(body)
+
+
+def session_script(start_script: str) -> str | None:
+    """Denetim betiğinin yanındaki uzak oturum betiği (ör. ext/windows/screen/session.ps1); yoksa None."""
+    path = os.path.join(os.path.dirname(start_script), "session" + os.path.splitext(start_script)[1])
+    return path if os.path.isfile(path) else None
 
 
 def parse_port(output: str) -> int | None:

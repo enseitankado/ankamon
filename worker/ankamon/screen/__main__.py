@@ -283,16 +283,7 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             command = remote.ext_start_command(self.ext_script, self.family, self.vnc_passwords)
         else:
             command = remote.start_command(profile, control)
-        start = await asyncio.create_subprocess_exec(
-            "sshpass", "-e", "ssh", *_SSH_OPTS, target, command,
-            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            env=env,
-        )
-        try:
-            out, err = await asyncio.wait_for(start.communicate(), timeout=30)
-        except asyncio.TimeoutError:
-            start.kill()
-            raise shared_feed.FeedRefused(4002, "timeout")
+        start, out, err = await self._ssh(target, command, env)
         text = out.decode(errors="replace")
         port = remote.parse_port(text)
         if start.returncode != 0 or port is None:
@@ -307,6 +298,11 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             else:
                 log.info("%s: ekran paylaşımı başlatılamadı (çıkış %s): %s", device["name"], start.returncode, err_text[-200:])
             raise shared_feed.FeedRefused(code, reason)
+        if remote.remote_session_users(text) and (session_port := await self._remote_session_port(target, env)):
+            # Oturum uzak masaüstünde: eklentinin ikinci betiği ekran sunucusunun bir kopyasını o oturumda açar (UltraVNC
+            # hizmeti yalnız konsolun karşılama/giriş ekranını yakalar). Önizleme, büyük pencere ve müdahale o oturumu
+            # gösterir (kullanıcı isteği 2026-12-13, eanpc). Gerçek çözünürlük bilinmez: VNC el sıkışması bildirir.
+            return session_port, None
         if profile.startswith("thumb") and remote.no_session(text):
             # Windows giriş ekranında (oturum yok) UltraVNC yalnız düz mavi arka plan verir: önizleme kutucuğu bilgi yazar,
             # seyrek yeniden dener (tarayıcı CLOSE_NO_SESSION). Tek cihaz izleme / müdahale yine açılır (körlemesine giriş).
@@ -316,6 +312,36 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             reason = ("remote " + ",".join(users)).strip() if users is not None else "nosession"
             raise shared_feed.FeedRefused(remote.CLOSE_NO_SESSION, reason[:100])
         return port, remote.parse_dim(text)
+
+    async def _ssh(self, target: str, command: str, env: dict, timeout: float = 30):
+        proc = await asyncio.create_subprocess_exec(
+            "sshpass", "-e", "ssh", *_SSH_OPTS, target, command,
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            env=env,
+        )
+        try:
+            out, err = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        except asyncio.TimeoutError:
+            proc.kill()
+            raise shared_feed.FeedRefused(4002, "timeout")
+        return proc, out, err
+
+    async def _remote_session_port(self, target: str, env: dict) -> int | None:
+        """Eklentinin screen/session.<uzantı> betiği (start betiğinin yanında; yoksa None): uzak masaüstü oturumunda ekran
+        sunucusunun kopyasını başlatır, «PORT=<n>» yazar. Başaramazsa None — köprü «oturum uzak masaüstünde» der."""
+        path = remote.session_script(self.ext_script) if self.ext_script else None
+        if not path:
+            return None
+        try:
+            proc, out, err = await self._ssh(target, remote.ext_start_command(path, self.family, self.vnc_passwords), env)
+        except shared_feed.FeedRefused:
+            return None
+        port = remote.parse_port(out.decode(errors="replace"))
+        if proc.returncode != 0 or port is None:
+            log.info("%s: uzak masaüstü oturumunun ekranı açılamadı (çıkış %s): %s", target.rsplit("@", 1)[-1],
+                     proc.returncode, err.decode(errors="replace")[-200:])
+            return None
+        return port
 
     async def _open_private(self, device_id: int, device: dict, user: str, env: dict, target: str):
         """Müdahale: yalnız bu kullanıcının bağlantısı (girdi kabul eden x11vnc + kendi SSH tüneli)."""

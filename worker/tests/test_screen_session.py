@@ -27,5 +27,29 @@ class SessionLineTest(unittest.TestCase):
         self.assertIsNone(remote.remote_session_users(out))
 
 
+class SessionScriptTest(unittest.TestCase):
+    def test_found_next_to_start(self):
+        import os, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            start = os.path.join(d, "start.ps1")
+            open(start, "w").close()
+            self.assertIsNone(remote.session_script(start))
+            open(os.path.join(d, "session.ps1"), "w").close()
+            self.assertEqual(remote.session_script(start), os.path.join(d, "session.ps1"))
+
+    def test_ext_session_script_fits_cmd_line(self):
+        # Uzak oturum betiği de start.ps1 gibi SSH komut satırından gider: cmd.exe sınırı 8191.
+        import os
+        from unittest import mock
+        from ankamon import platforms
+        script = os.path.join(os.path.dirname(__file__), "..", "..", "ext", "windows", "screen", "session.ps1")
+        script = os.environ.get("ANKAMON_SESSION_PS1", script)
+        if not os.path.exists(script):
+            self.skipTest("ext/windows yok (ayrı depo)")
+        with mock.patch.object(platforms, "shell", lambda f: "powershell"):
+            cmd = remote.ext_start_command(script, "windows", ("Ab3dE6gH", "Zx9wV8uT"))
+        self.assertLess(len(cmd), 8191)
+
+
 if __name__ == "__main__":
     unittest.main()
