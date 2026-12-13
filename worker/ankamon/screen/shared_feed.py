@@ -104,7 +104,7 @@ class ScreenFeed:
         self.login_error: vncauth.VncAuthError | None = None
 
     async def start(self, upstream, wait_ms: int, dim: str | None, ssh_argv: list[str], env: dict,
-                    vnc_password: str | None = None, scale: str | None = None) -> None:
+                    vnc_password: str | None = None, scale: str | None = None, session: str | None = None) -> None:
         """upstream: cihazdaki VNC sunucusunun portu. ssh_argv: `ssh -W 127.0.0.1:<port> hedef` komutu.
         vnc_password: cihazdaki sunucu parolalıysa (Windows UltraVNC) tünel cihaza bu parolayla oturum açar, çoğaltıcıya
         «güvenlik yok» sunar (bkz. vncauth.py). scale: çoğaltıcının küçültmesi (x11vnc -scale; Windows'ta sunucu
@@ -163,9 +163,10 @@ class ScreenFeed:
         local = self._server.sockets[0].getsockname()[1]
         argv = ["x11vnc", "-reflect", f"127.0.0.1:{local}", "-localhost", "-shared", "-forever", "-viewonly",
                 "-nopw", "-norc", "-nosel", "-nobell", "-q", "-wait", str(wait_ms), "-defer", str(wait_ms)]
-        if dim:
-            # Tarayıcı kutucuğun en-boy oranını ve gerçek çözünürlüğü masaüstü adından okur (bkz. remote.py).
-            argv += ["-desktop", f"ankamon-{dim}"]
+        if dim or session:
+            # Tarayıcı kutucuğun en-boy oranını ve gerçek çözünürlüğü masaüstü adından okur (bkz. remote.py); konsolda
+            # oturum yoksa ad «-nosession» / «-remote:<kullanıcılar>» ile biter (bkz. __main__._start_remote).
+            argv += ["-desktop", f"ankamon-{dim or '0x0'}" + (f"-{session}" if session else "")]
         if scale:
             argv += ["-scale", scale]
         if vnc_password is not None:

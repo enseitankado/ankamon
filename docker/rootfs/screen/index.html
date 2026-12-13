@@ -522,7 +522,7 @@ class Tile {
       const now = Date.now();
       if (now - (this.viewDownAt || 0) < 400) {
         this.viewDownAt = 0;
-        window.parent.postMessage({ type: "tm-show", id: this.device.id, nosession: this.state === "nosession" }, location.origin);
+        window.parent.postMessage({ type: "tm-show", id: this.device.id, nosession: this.state === "nosession" || (this.state === "live" && !!this.liveNoSession) }, location.origin);
       } else {
         this.viewDownAt = now;
       }
@@ -1199,11 +1199,25 @@ class Tile {
     // Ad yoksa (eski x11vnc) oran için çerçeve boyutu kullanılır: bağlantıda (ServerInit) ve cihazda
     // çözünürlük değişince (DesktopSize) gelir; noVNC bunu olay olarak yaymıyor, iç _resize sarılır.
     let native = false;
+    // Ad «-nosession» / «-remote:<kullanıcılar>» ile bitiyorsa konsolda oturum yok, akış giriş/kilit ekranını gösterir
+    // (kullanıcı isteği 2026-12-13): çift tıklama hesap seçip oturum açmayı önerir (tm-show nosession).
+    this.liveNoSession = false;
     rfb.addEventListener("desktopname", e => {
-      const m = /^ankamon-(\d+)x(\d+)$/.exec((e.detail && e.detail.name) || "");
+      const m = /^ankamon-(\d+)x(\d+)(?:-(nosession|remote:.*))?$/.exec((e.detail && e.detail.name) || "");
       if (m && this.token === token) {
-        native = true;
-        this.setResolution(+m[1], +m[2]);
+        this.liveNoSession = !!m[3];
+        // Oturum durumu akış kurulurken ölçülür: biri oturum açınca eskimesin diye akış kesintisiz tazelenir (yeni
+        // yayın — fresh=1 — betiği yeniden çalıştırır; eski görüntü yenisi gelene dek kalır).
+        clearTimeout(this.noSessionTimer);
+        if (this.liveNoSession) {
+          this.noSessionTimer = setTimeout(() => {
+            if (this.token === token && this.liveNoSession && this.state === "live") this.refreshStream();
+          }, Tile.NO_SESSION_RECHECK_MS);
+        }
+        if (+m[1]) {
+          native = true;
+          this.setResolution(+m[1], +m[2]);
+        }
       }
     });
     const resize = rfb._resize.bind(rfb);
@@ -1620,6 +1634,8 @@ Tile.NO_DISPLAY_RETRY_MS = 300000;
 Tile.NO_SESSION_RETRY_MS = 60000;
 // Ekran sunucusu bağlantıyı kapattıysa (vnc-closed — Windows'ta oturum değişirken) kısa aralıkla yeniden denenir.
 Tile.VNC_CLOSED_RETRY_MS = 5000;
+// Konsolda oturum yokken (giriş/kilit ekranı akışı) oturum durumunun yeniden ölçülme aralığı (bkz. desktopname).
+Tile.NO_SESSION_RECHECK_MS = 60000;
 // Cihazdaki VNC sunucusu geçici olarak engelliyken (4012): UltraVNC engeli her denemede uzatır, kalkması için beklenir.
 Tile.VNC_BLOCKED_RETRY_MS = 180000;
 // Kenardan boyutlandırmada en küçük kutucuk genişliği / görüntü yüksekliği (slider'ın alt sınırıyla uyumlu).

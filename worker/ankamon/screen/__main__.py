@@ -240,11 +240,11 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             # Yeni yayın eşzamanlı akış sınırına sayılır (kendisi zaten listede).
             if _streams + shared_feed.active_count() - 1 >= MAX_STREAMS:
                 raise shared_feed.FeedRefused(4029, "limit")
-            port, dim = await self._start_remote(int(device_id), device, user, env, target, profile, False)
+            port, dim, session = await self._start_remote(int(device_id), device, user, env, target, profile, False)
             await feed.start(port, remote.PROFILES[profile]["wait"], dim,
                              ["sshpass", "-e", "ssh", *_SSH_OPTS, "-W", f"127.0.0.1:{port}", target], env,
                              vnc_password=self.vnc_passwords[1] if self.vnc_passwords else None,
-                             scale=self._reflect_scale(profile, dim) if self.vnc_passwords else None)
+                             scale=self._reflect_scale(profile, dim) if self.vnc_passwords else None, session=session)
 
         try:
             feed = await shared_feed.join(int(device_id), profile, self.get_argument("fresh", "0") == "1",
@@ -276,9 +276,10 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
         return f"{limit}/{width}" if width > limit else None
 
     async def _start_remote(self, device_id: int, device: dict, user: str, env: dict, target: str,
-                            profile: str, control: bool) -> tuple[int, str | None]:
+                            profile: str, control: bool) -> tuple[int, str | None, str | None]:
         """Cihazda ekran sunucusunu hazırlar (Linux: x11vnc'yi 127.0.0.1'inde başlatır; Windows: UltraVNC hizmetini denetler);
-        (port, gerçek çözünürlük) döner. Hata: FeedRefused."""
+        (port, gerçek çözünürlük, oturum durumu) döner — oturum durumu None (oturum açık) ya da "nosession" / "remote:<k1,k2>"
+        (konsolda oturum yok; akış giriş/kilit ekranını gösterir). Hata: FeedRefused."""
         if self.ext_script:
             command = remote.ext_start_command(self.ext_script, self.family, self.vnc_passwords)
         else:
@@ -302,16 +303,16 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             # Oturum uzak masaüstünde: eklentinin ikinci betiği ekran sunucusunun bir kopyasını o oturumda açar (UltraVNC
             # hizmeti yalnız konsolun karşılama/giriş ekranını yakalar). Önizleme, büyük pencere ve müdahale o oturumu
             # gösterir (kullanıcı isteği 2026-12-13, eanpc). Gerçek çözünürlük bilinmez: VNC el sıkışması bildirir.
-            return session_port, None
-        if profile.startswith("thumb") and remote.no_session(text):
-            # Windows giriş ekranında (oturum yok) UltraVNC yalnız düz mavi arka plan verir: önizleme kutucuğu bilgi yazar,
-            # seyrek yeniden dener (tarayıcı CLOSE_NO_SESSION). Tek cihaz izleme / müdahale yine açılır (körlemesine giriş).
-            # Oturum konsolda değil de uzak masaüstündeyse (RDP / kullanıcı değiştirilmiş) neden "remote <kullanıcılar>":
-            # önizleme ne olduğunu söyler (kullanıcı isteği 2026-12-13). Kapanış nedeni 123 baytla sınırlı.
+            return session_port, None, None
+        session = None
+        if remote.no_session(text):
+            # Konsolda oturum yok (Windows giriş/kilit ekranı): önizleme de bu ekranı gösterir (kullanıcı isteği 2026-12-13;
+            # ekran tarama kipinde — [poll] EnableDriver=0 — UltraVNC giriş/kilit ekranını yakalıyor, eskiden düz mavi
+            # gelirdi). Durum tarayıcıya masaüstü adıyla gider (shared_feed): kutucuk çift tıklamada hesap seçip oturum
+            # açmayı önerir. Oturum başka yerde (bağlantısı kesik) ise "remote:<kullanıcılar>".
             users = remote.remote_session_users(text)
-            reason = ("remote " + ",".join(users)).strip() if users is not None else "nosession"
-            raise shared_feed.FeedRefused(remote.CLOSE_NO_SESSION, reason[:100])
-        return port, remote.parse_dim(text)
+            session = ("remote:" + ",".join(users))[:80] if users is not None else "nosession"
+        return port, remote.parse_dim(text), session
 
     async def _ssh(self, target: str, command: str, env: dict, timeout: float = 30):
         proc = await asyncio.create_subprocess_exec(
@@ -352,7 +353,7 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
         _streams += 1
         self.counted = True
         try:
-            port, _dim = await self._start_remote(device_id, device, user, env, target, "view", True)
+            port, _dim, _session = await self._start_remote(device_id, device, user, env, target, "view", True)
         except shared_feed.FeedRefused as e:
             self.close(e.code, e.reason)
             return
