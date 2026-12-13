@@ -140,8 +140,11 @@ class ActionDefinitionTest(unittest.TestCase):
         self.assertEqual(spec["server_env"], ["smart"])
         self.assertEqual(spec["feature"], "actions")
         self.assertTrue(spec["confirm"])                    # araç yoksa kurulur: başlatmadan önce onay
-        for script in ("run.sh", "run.ps1"):
-            self.assertTrue(os.path.exists(os.path.join(ROOT, "actions/info-smart", script)), script)
+        self.assertTrue(os.path.exists(os.path.join(ROOT, "actions/info-smart/run.sh")))
+        # Windows betiği Windows eklentisindedir (ext/windows/actions/info-smart/run.ps1; action.json'suz aile eki).
+        self.assertTrue(os.path.exists(os.path.join(ROOT, "ext/windows/actions/info-smart/run.ps1")) or
+                        not os.path.isdir(os.path.join(ROOT, "ext/windows")))
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "actions/info-smart/run.ps1")))
 
     def test_runner_wires_provider_and_job_type(self):
         with open(os.path.join(ROOT, "worker/ankamon/runner/__main__.py"), encoding="utf-8") as f:
@@ -150,13 +153,10 @@ class ActionDefinitionTest(unittest.TestCase):
         self.assertIn('elif job["type"] == "smart_cache_update":', src)
 
     def test_scripts_use_the_env_the_worker_provides(self):
-        env_linux = {"ANKAMON_SMART_DEPOLARI", "ANKAMON_SMART_PORT", "ANKAMON_SMART_YOL"}
-        env_windows = {"ANKAMON_SMART_SHA256", "ANKAMON_SMART_SURUM", "ANKAMON_SMART_PORT", "ANKAMON_SMART_YOL"}
-        for script, wanted in (("run.sh", env_linux), ("run.ps1", env_windows)):
-            with open(os.path.join(ROOT, "actions/info-smart", script), encoding="utf-8") as f:
-                text = f.read()
-            for name in wanted:
-                self.assertIn(name, text, f"{script}: {name}")
+        with open(os.path.join(ROOT, "actions/info-smart/run.sh"), encoding="utf-8") as f:
+            text = f.read()
+        for name in ("ANKAMON_SMART_DEPOLARI", "ANKAMON_SMART_PORT", "ANKAMON_SMART_YOL"):
+            self.assertIn(name, text, name)
 
     def test_nginx_serves_the_cache_without_https_redirect(self):
         with open(os.path.join(ROOT, "docker/rootfs/nginx-default.conf"), encoding="utf-8") as f:
