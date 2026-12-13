@@ -1121,6 +1121,20 @@ qx.Class.define("ankamon.page.Devices", {
           // Kutucuğun ekran alanına çift tıklama = sağ menüdeki "Ekranı göster" (yalnız o cihaz).
           const device = this.__devices.get(e.data.id);
           if (device && device.online && this._can("screen")) {
+            if (e.data.nosession && this._can("devices.login") && ankamon.ui.devices.Platforms.familyOf(device) === "windows") {
+              // Açık oturumu olmayan Windows: büyük kutu açılmadan önce hesaplar listelenir, seçilene parolayla oturum açılır
+              // (kullanıcı isteği 2026-12-13); «Giriş ekranını izle» doğrudan büyük kutuyu açar.
+              ankamon.ui.devices.SessionLoginDialog.open(device).then(r => {
+                if (!r) {
+                  return;
+                }
+                if (r.acc) {
+                  this.__sessionOps().login([device], r.acc, r.password);
+                }
+                ankamon.ui.DeviceOps.screen([device], this._user);
+              });
+              return;
+            }
             ankamon.ui.DeviceOps.screen([device], this._user);
           }
         } else if (e.data.type === "tm-files") {
