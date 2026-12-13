@@ -241,10 +241,17 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             if _streams + shared_feed.active_count() - 1 >= MAX_STREAMS:
                 raise shared_feed.FeedRefused(4029, "limit")
             port, dim, session = await self._start_remote(int(device_id), device, user, env, target, profile, False)
-            await feed.start(port, remote.PROFILES[profile]["wait"], dim,
-                             ["sshpass", "-e", "ssh", *_SSH_OPTS, "-W", f"127.0.0.1:{port}", target], env,
-                             vnc_password=self.vnc_passwords[1] if self.vnc_passwords else None,
-                             scale=self._reflect_scale(profile, dim) if self.vnc_passwords else None, session=session)
+            try:
+                await feed.start(port, remote.PROFILES[profile]["wait"], dim,
+                                 ["sshpass", "-e", "ssh", *_SSH_OPTS, "-W", f"127.0.0.1:{port}", target], env,
+                                 vnc_password=self.vnc_passwords[1] if self.vnc_passwords else None,
+                                 scale=self._reflect_scale(profile, dim) if self.vnc_passwords else None, session=session)
+            except shared_feed.FeedRefused as e:
+                # Oturum yokken sunucu bağlantıyı hemen kapatıyorsa giriş ekranı yakalanamıyor (ör. dizüstünün kapağı kapalı,
+                # ekran kapalı: UltraVNC ekran boyutunu bozuk okuyup «Desktop init failed» der — fanpc 2026-12-13).
+                if session and e.code == 4005:
+                    raise shared_feed.FeedRefused(remote.CLOSE_NO_SESSION, "nodisplay") from None
+                raise
 
         try:
             feed = await shared_feed.join(int(device_id), profile, self.get_argument("fresh", "0") == "1",
@@ -353,7 +360,7 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
         _streams += 1
         self.counted = True
         try:
-            port, _dim, _session = await self._start_remote(device_id, device, user, env, target, "view", True)
+            port, _dim, self.session_state = await self._start_remote(device_id, device, user, env, target, "view", True)
         except shared_feed.FeedRefused as e:
             self.close(e.code, e.reason)
             return
@@ -464,6 +471,10 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
         if self.ws_connection is None:  # istemci kapattı; olağan son
             return
         code, reason = self._close_reason(rc, err)
+        if getattr(self, "session_state", None) and sent < 4096:
+            # Oturum yokken sunucu görüntü vermeden kapattı: giriş ekranı yakalanamıyor (ekran kapalı; bkz. opener).
+            # Kısa aralıklı yeniden deneme UltraVNC'nin geçici engeline (4012) yol açıyordu.
+            code, reason = remote.CLOSE_NO_SESSION, "nodisplay"
         if code != 1000:
             log.info("%s: akış bitti (çıkış %s, %d bayt): %s", name, rc, sent, err[-200:])
         self.close(code, reason)
