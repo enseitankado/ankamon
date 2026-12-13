@@ -583,7 +583,9 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
           b.setEnabled(on);
           b.setOpacity(on ? 1 : ankamon.ui.devices.ActionBar.OFF_OPACITY);
         });
-        w.arrow.setVisibility(leaves.length > 1 || !group.primary || group.menuOnly ? "visible" : "excluded");
+        // Tek maddeli grup (ör. Envanter): alt menü yok, ana düğme o maddeyi çalıştırır (kullanıcı isteği 2026-12-13).
+        const sole = this.__sole(group, leaves);
+        w.arrow.setVisibility(leaves.length > 1 || group.menuOnly || (!group.primary && !sole) ? "visible" : "excluded");
         // Birincil madde zengin ipucu taşıyorsa (userData "ankamon.menuHint", HTML — ör. Ahenk ▸ ETAP kontrol)
         // düğmede de o gösterilir; yoksa (seçim yokken madde de yok) grubun sabit hint'i (HTML, eklenti verir).
         // Düz toolTipText tek satırdır, uzun açıklama sığmaz.
@@ -617,7 +619,16 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
 
     __tip(group, leaves) {
       const primary = !group.menuOnly && group.primary && leaves.find(l => l.getUserData("ankamon.menuKey") === group.primary);
+      const sole = this.__sole(group, leaves);
+      if (sole) {
+        return sole.getUserData("ankamon.menuKey") || group.label;
+      }
       return primary && primary.getEnabled() ? group.primary : `${group.label}: seçenekler`;
+    },
+
+    /** Grubun tek ve alt menüsüz maddesi (menuOnly ve birincili olmayan gruplarda); yoksa null. */
+    __sole(group, leaves) {
+      return !group.menuOnly && !group.primary && leaves.length === 1 && !leaves[0].getMenu() ? leaves[0] : null;
     },
 
     __pressMain(group, button) {
@@ -628,6 +639,12 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       const primary = !group.menuOnly && group.primary && leaves.find(l => l.getUserData("ankamon.menuKey") === group.primary && l.getEnabled());
       if (primary && !primary.getMenu()) {
         this.__run(primary, cur.devices);
+        this.__dropMenu(cur.menu);
+        return;
+      }
+      const sole = this.__sole(group, leaves);
+      if (sole && sole.getEnabled()) {
+        this.__run(sole, cur.devices);
         this.__dropMenu(cur.menu);
         return;
       }
