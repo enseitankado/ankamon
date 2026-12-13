@@ -314,6 +314,22 @@ _SERVER_ENV = {"screen_client_cache": screen_client_cache.action_env, "sevenzip"
 _GATE_ACTIONS = frozenset({"user-add", "user-delete", "user-password", "user-lock", "user-unlock", "user-lock-list"})
 
 
+def _use_gate(action, family: str, body: str, env: dict | None) -> bool:
+    """Hazır işlem Ansible kapısından (betik standart girdiden) mı çalışsın: Kullanıcı/oturum işlemleri her zaman; ayrıca
+    Windows'ta betik (ortam değişkenleriyle) SSH komut satırına sığmıyorsa — canlı akışın -EncodedCommand'ı Windows komut satırı
+    sınırını aşar (stream.remote_command ValueError verir; kullanıcı isteği 2026-12-14: «Disklerin SMART verisini oku» Windows
+    betiği «komut satırı için çok uzun» hatası veriyordu). Kapıda çıktı iş bitince bir kerede gelir; uzun betik için tek yol budur."""
+    if action in _GATE_ACTIONS:
+        return True
+    if platforms.shell(family) != "powershell":
+        return False
+    try:
+        stream.remote_command(body, env, "powershell")
+    except ValueError:
+        return True
+    return False
+
+
 def _run_job(job) -> None:
     conn = db.connect()
     general = stream.Events(conn, job["id"], None)
@@ -423,9 +439,10 @@ def _run_job(job) -> None:
                                     ev.add("fail", f"{tools.TOOLS[name]['title']} cihaza kopyalanamadı: {e}")
                                     result = {"status": "unreachable", "rc": None, "output": f"Araç kopyalanamadı: {e}"}
                                     break
-                            if result is None and action in _GATE_ACTIONS:
+                            if result is None and _use_gate(action, family, body, env):
                                 # Kullanıcı/oturum'un hazır işlemleri Ansible kapısından, betik standart girdiden (parola
                                 # komut satırına düşmez; Windows komut satırı sınırı yok) — kullanıcı isteği 2026-12-10.
+                                # Komut satırına sığmayan uzun Windows betikleri de buradan gider (bkz. _use_gate).
                                 result = stream.run_gate(t, user, password, body=body, env=env, timeout=timeout,
                                                          events=ev, secrets=secrets, family=family)
                             if result is None:

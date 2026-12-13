@@ -166,5 +166,40 @@ class ActionDefinitionTest(unittest.TestCase):
         self.assertRegex(conf, r"\^/ankamon-\([^)]*\|smart\)/")
 
 
+class LongWindowsScriptTest(unittest.TestCase):
+    """«PowerShell betiği Windows komut satırı için çok uzun» (2026-12-14): uzun Windows betiği kapıdan (stdin) çalışmalı."""
+
+    def setUp(self):
+        # Yerelde DB sürücüsü olmayabilir: yalnız içe aktarma için taklit edilir (sınanan işlev saf).
+        stubs = {name: mock.MagicMock() for name in ("psycopg", "psycopg.rows", "psycopg.types", "psycopg.types.json",
+                                                     "psycopg_pool", "tornado", "tornado.web")
+                 if name not in sys.modules}
+        patcher = mock.patch.dict(sys.modules, stubs)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        from ankamon.runner import __main__ as runner
+        self.runner = runner
+
+    def test_long_windows_script_goes_through_the_gate(self):
+        long_body = "Write-Output 'x'\n" * 600                      # ~10 KB: -EncodedCommand komut satırına sığmaz
+        with mock.patch.object(self.runner.platforms, "shell", return_value="powershell"):
+            self.assertTrue(self.runner._use_gate("info-smart", "windows", long_body, {"A": "b"}))  # noqa: SLF001
+            self.assertFalse(self.runner._use_gate("info-smart", "windows", "Write-Output 'x'", {}))  # noqa: SLF001
+
+    def test_bash_and_user_actions_unchanged(self):
+        with mock.patch.object(self.runner.platforms, "shell", return_value="bash"):
+            self.assertFalse(self.runner._use_gate("info-smart", "linux", "echo x" * 5000, {}))  # noqa: SLF001
+            self.assertTrue(self.runner._use_gate("user-add", "linux", "echo x", {}))  # noqa: SLF001
+
+    def test_real_windows_script_exceeds_the_command_line_limit(self):
+        path = "/home/pi/ankamon/ext/windows/actions/info-smart/run.ps1"
+        if not os.path.exists(path):
+            self.skipTest("Windows eklentisi yok")
+        with open(path, encoding="utf-8") as f:
+            body = f.read()
+        with mock.patch.object(self.runner.platforms, "shell", return_value="powershell"):
+            self.assertTrue(self.runner._use_gate("info-smart", "windows", body, {"ANKAMON_SMART_SHA256": "0" * 64}))  # noqa: SLF001
+
+
 if __name__ == "__main__":
     unittest.main()
