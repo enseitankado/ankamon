@@ -56,6 +56,7 @@ qx.Class.define("ankamon.page.Network", {
     this.__expanded = new Set();
     this.__networkId = 0;
     this.__groupId = 0;
+    const Ops = ankamon.ui.network.Ops;
     this.__groups = [];
     this.__groupTipShown = false;
 
