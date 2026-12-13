@@ -79,6 +79,14 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       this.__show(asset, device, user, opts.onSaved);
     },
 
+    /** Genel ▸ Bilgiler satırlarının ipuçları: { "satır adı": metin } (şimdilik Başarım skoru — kullanıcı isteği 2026-12-13). */
+    infoHints(d, device = null) {
+      const PerfScore = ankamon.ui.network.PerfScore;
+      const hint = PerfScore.infoHint(device ? Object.assign({}, d, {
+        perf_score: device.perf_score, perf_at: device.perf_at, perf_detail: device.perf_detail }) : d);
+      return hint ? { "Başarım skoru": hint } : {};
+    },
+
     /** Genel sekmesindeki salt okunur bilgiler: [etiket, değer] (Ağ ▸ Varlıklar sütunlarıyla aynı içerik, tam tarihlerle). */
     infoRows(d, device = null) {
       const F = ankamon.util.Format;
@@ -119,7 +127,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
      * adı": değer } — o satırın değer hücresine simgeli "panoya kopyala" düğmesi (kullanıcı isteği 2026-12-03: IP ve MAC
      * kutuları formdan kalktı, kopyala düğmeleri buraya indi). Değer boşsa düğme konmaz.
      */
-    __htmlTable(title, columns, rows, widths, plain, copy = null) {
+    __htmlTable(title, columns, rows, widths, plain, copy = null, hints = null) {
       const esc = qx.bom.String.escape;
       const icon = ankamon.ui.Shell.ICON.copy;
       const cell = "padding:4px 8px;border-bottom:1px solid rgba(128,128,128,.25);vertical-align:top;overflow-wrap:anywhere;text-align:left";
@@ -130,7 +138,8 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         "<colgroup>" + widths.map(w => (typeof w === "number" ? `<col style="width:${w}px">` : "<col>")).join("") + "</colgroup>" +
         (title ? "<tr>" + columns.map(c => `<th style="${cell};font-weight:bold">${esc(c)}</th>`).join("") + "</tr>" : "") +
         rows.map(r => "<tr>" + r.map((v, i) =>
-          `<td style="${cell}${!title && i === 0 ? ";opacity:.75" : ""}">${esc(String(v ?? ""))}` +
+          `<td style="${cell}${!title && i === 0 ? ";opacity:.75" : ""}"${hints && hints[r[0]] ? ` title="${esc(hints[r[0]])}"` : ""}>` +
+          `${esc(String(v ?? ""))}` +
           (copy && i === 1 && copy[r[0]] ? copyButton(copy[r[0]]) : "") + "</td>").join("") + "</tr>").join("") +
         "</table>";
       if (title) {
@@ -229,7 +238,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           });
         }
         body.add(this.__htmlTable(null, ["Alan", "Değer"], rows, [170, "1*"], plain,
-          { "IP/Maske": asset.ip, "MAC": asset.mac }));
+          { "IP/Maske": asset.ip, "MAC": asset.mac }, this.infoHints(asset, device)));
         general.add(new qx.ui.container.Scroll(body), { flex: 1 });
         tabs.add(general);
       }

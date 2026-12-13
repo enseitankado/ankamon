@@ -62,8 +62,32 @@ qx.Class.define("ankamon.ui.network.PerfScore", {
       if (d.version) {
         parts.push(`7-Zip ${d.version}`);
       }
-      return `${n(device.perf_score)} MIPS` + (parts.length ? ` (${parts.join(", ")})` : "") +
-        (device.perf_at ? ` — ölçüm: ${F.ago(device.perf_at)}` : "") + ` (${this.HOW})`;
+      return `${n(device.perf_score)} MIPS`;
+    },
+
+    /**
+     * Başarım skoru satırının ipucu (kullanıcı isteği 2026-12-13): değer satırda yalnız «13.409 MIPS»; ayrıntı ve ölçüm
+     * yöntemi satırın üzerine gelince görünür. Ölçülmemişse boş.
+     */
+    infoHint(device) {
+      const F = ankamon.util.Format;
+      if (!device.perf_score) {
+        return "";
+      }
+      const d = device.perf_detail || {};
+      const n = v => Number(v).toLocaleString("tr-TR");
+      const parts = [];
+      if (d.compress && d.decompress) {
+        parts.push(`sıkıştırma ${n(d.compress)} · açma ${n(d.decompress)}`);
+      }
+      if (d.threads) {
+        parts.push(`${d.threads} iş parçacığı`);
+      }
+      if (d.version) {
+        parts.push(`7-Zip ${d.version}`);
+      }
+      return (parts.length ? `(${parts.join(", ")})` : "") + (device.perf_at ? ` — ölçüm: ${F.ago(device.perf_at)}` : "") +
+        ` (${this.HOW})`;
     },
 
     /**

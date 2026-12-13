@@ -50,7 +50,8 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
 
   statics: {
     CARD_WIDTH: 330,
-    CARD_HEIGHT: 204,
+    // Düğmeler kesilmesin (kullanıcı bildirimi 2026-12-13): başlık 38 + açıklama 56 + ızgara + düğme satırı + dolgu sığacak kadar.
+    CARD_HEIGHT: 236,
     MAX_ZIP_BYTES: 16 * 1024 * 1024
   },
 
@@ -143,8 +144,9 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       // Başlık satırı: rozet + ad/kod + durum. Rozet yazısını eklenti kendi extension.json'unda "badge" ile tanımlar
       // (ör. Antivirüs = AV; kullanıcı isteği 2026-12-12); yoksa ad başharfi.
       const initial = ext.badge || (ext.title || ext.name).trim().charAt(0).toUpperCase();
-      const badge = new qx.ui.basic.Label(esc(initial)).set({
-        rich: true, width: 38, height: 38, allowGrowX: false, allowGrowY: false, alignY: "middle", textAlign: "center",
+      // Atom: harf hem yatay hem DİKEY ortalanır (Label yalnız yatay ortalıyordu — kullanıcı isteği 2026-12-13).
+      const badge = new qx.ui.basic.Atom(initial).set({
+        rich: false, center: true, width: 38, height: 38, minWidth: 38, allowGrowX: false, allowGrowY: false, alignY: "middle",
         font: "bold", textColor: "#ffffff", backgroundColor: this.__color(ext.name),
         decorator: new qx.ui.decoration.Decorator().set({ radius: 9 })
       });

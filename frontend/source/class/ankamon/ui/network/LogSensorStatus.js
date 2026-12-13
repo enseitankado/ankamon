@@ -52,6 +52,9 @@ qx.Class.define("ankamon.ui.network.LogSensorStatus", {
       sensors: { action: "node-exporter", label: "Sensör izlemeyi kur", when: ["silent"] }
     },
 
+    /** Durum rozeti, kurulum ve kapatma düğmelerinin ortak yüksekliği (px). */
+    CHIP_HEIGHT: 24,
+
     /** Cihaz kaydı olmayan varlıkta «log geliyor» penceresi (sunucudaki DeviceLogSensorStatus::WINDOW ile aynı, 24 saat). */
     WINDOW_SECONDS: 24 * 3600,
 
@@ -151,28 +154,73 @@ qx.Class.define("ankamon.ui.network.LogSensorStatus", {
       // Kurulum düğmesi yalnız cihaz kaydı olan varlıkta ve «Hazır komutlar» yetkisi olan kullanıcıya (hazır komutun kendi yetkisi).
       const canFix = !!(device && device.id && user && (user.is_admin || (user.features || []).includes("actions")));
       const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(4)).set({ padding: [0, 0, 8, 0] });
+      let shown = 0;
       lines.forEach(l => {
-        const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
-        // Kart: sol kenarda durum rengi, hafif zemin, durum rozeti (açık/koyu temada da okunsun diye yarı saydam gri kullanılır
-        // — bkz. DeviceWindow.__htmlTable).
-        row.add(new qx.ui.basic.Label(
-          `<div style="border-left:4px solid ${l.color};background:rgba(128,128,128,.10);border-radius:3px;padding:6px 10px">` +
-          `<b>${esc(l.label)}</b>` +
-          `<span style="background:${l.color};color:#fff;border-radius:10px;padding:1px 9px;margin-left:8px;font-size:90%;` +
-          `white-space:nowrap">${esc(l.state)}</span>` +
-          `<div style="opacity:.8;margin-top:3px">${esc(l.text)}</div></div>`)
-          .set({ rich: true, wrap: true, selectable: true, allowGrowX: true, toolTipText: hint }), { flex: 1 });
+        const hideKey = this.__hideKey(asset, device, l.key);
+        plain.push(`${l.label}: ${l.state} — ${l.text}`);
+        if (this.__hidden(hideKey)) {
+          return;
+        }
+        // Kart (kullanıcı isteği 2026-12-13): üst satırda ad, durum rozeti, rozetle AYNI yükseklikte kurulum düğmesi ve sağda
+        // kapatma düğmesi; altta açıklama. Sol kenarda durum rengi.
+        const card = new qx.ui.container.Composite(new qx.ui.layout.VBox(4)).set({
+          padding: [6, 8, 6, 10], backgroundColor: "surface", toolTipText: hint,
+          decorator: new qx.ui.decoration.Decorator().set({ widthLeft: 4, colorLeft: l.color, radius: 3 })
+        });
+        const head = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
+        head.add(new qx.ui.basic.Label(`<b>${esc(l.label)}</b>`).set({ rich: true, alignY: "middle" }));
+        head.add(new qx.ui.basic.Atom(l.state).set({
+          center: true, height: this.CHIP_HEIGHT, minHeight: this.CHIP_HEIGHT, maxHeight: this.CHIP_HEIGHT, allowGrowY: false,
+          alignY: "middle", padding: [0, 10], backgroundColor: l.color, textColor: "#ffffff",
+          decorator: new qx.ui.decoration.Decorator().set({ radius: this.CHIP_HEIGHT / 2 })
+        }));
         const fix = this.FIXES[l.key];
         if (canFix && fix && fix.when.includes(l.code)) {
-          const button = new qx.ui.form.Button(fix.label).set({ allowGrowY: false,
+          const button = new qx.ui.form.Button(fix.label).set({
+            height: this.CHIP_HEIGHT, minHeight: this.CHIP_HEIGHT, maxHeight: this.CHIP_HEIGHT, allowGrowY: false,
+            alignY: "middle", padding: [0, 10],
             toolTipText: "Bu cihazda Komut çalıştır ▸ Hazır komutlar'daki ilgili komutu çalıştırır (onay istenir)." });
           button.addListener("execute", () => this.__fix(fix, device, user));
-          row.add(button);
+          head.add(button);
         }
-        box.add(row);
-        plain.push(`${l.label}: ${l.state} — ${l.text}`);
+        head.add(new qx.ui.core.Spacer(), { flex: 1 });
+        const close = new qx.ui.form.Button("×").set({
+          height: this.CHIP_HEIGHT, minHeight: this.CHIP_HEIGHT, maxHeight: this.CHIP_HEIGHT, allowGrowY: false, alignY: "middle",
+          padding: [0, 8], toolTipText: "Bu kutuyu kapat; bu varlık/cihaz için bir daha gösterilmez." });
+        close.addListener("execute", () => {
+          this.__hide(hideKey);
+          box.remove(card);
+          card.destroy();
+        });
+        head.add(close);
+        card.add(head);
+        card.add(new qx.ui.basic.Label(esc(l.text)).set({ rich: true, wrap: true, selectable: true, allowGrowX: true, textColor: "app-muted" }));
+        box.add(card);
+        shown++;
       });
-      return box;
+      return shown ? box : null;
+    },
+
+    /** Kapatma anahtarı: varlık/cihaz ve kutu türü (log | sensors) bazında. */
+    __hideKey(asset, device, kind) {
+      const id = (device && device.id) ? "d" + device.id : (asset && (asset.mac || asset.ip)) ? "a" + (asset.mac || asset.ip) : "x";
+      return `ankamon.feedbox.hidden.${kind}.${id}`;
+    },
+
+    __hidden(key) {
+      try {
+        return localStorage.getItem(key) === "1";
+      } catch (e) {
+        return false;
+      }
+    },
+
+    __hide(key) {
+      try {
+        localStorage.setItem(key, "1");
+      } catch (e) {
+        // localStorage erişilemiyor (gizli pencere vb.): kutu bu oturumda kapanır, sonra yine görünür.
+      }
     },
 
     /** Kurulum düğmesi: hazır komutu bulup bu cihazda çalıştırır (parametre/onay penceresini DeviceOps açar). */
