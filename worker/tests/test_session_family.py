@@ -68,7 +68,7 @@ class _Fixture(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         base = os.path.join(self.tmp.name, "windows", "session")
         os.makedirs(base)
-        for name in ("whoami", "probe", "accounts", "logout", "lock"):
+        for name in ("whoami", "probe", "accounts", "logout", "lock", "login"):
             with open(os.path.join(base, name + ".ps1"), "w", encoding="utf-8") as f:
                 f.write(f"# {name} betiği\n'{name}'\n")
         self.env = mock.patch.dict(os.environ, {"EXT_DIR": self.tmp.name})
@@ -149,10 +149,23 @@ class AccountsTest(_Fixture):
             self.assertEqual(accounts.lock({"ip": "192.0.2.5"}, "a", "p", "a*b", "windows")["output"], "Geçersiz kullanıcı adı.")
         gate.assert_not_called()
 
-    def test_windows_login_not_possible(self):
+    def test_windows_login_passes_user_and_password_in_payload(self):
+        with mock.patch.object(ansible_gate, "run_one", return_value=_res(stdout="✓ Oturum açıldı")) as gate:
+            res = accounts.login({"ip": "192.0.2.5"}, "Administrator", "p", "Konferans Salonu", "windows", frozenset(), "Gizli-12")
+        self.assertEqual(res["status"], "ok")
+        payload = _payload(gate.call_args.kwargs["stdin"])
+        self.assertIn(base64.b64encode("Konferans Salonu".encode()).decode(), payload)
+        self.assertIn(base64.b64encode("Gizli-12".encode()).decode(), payload)
+        self.assertIn("login betiği", payload)
+        self.assertNotIn("Gizli-12", gate.call_args.kwargs["command"])   # parola komut satırına düşmez
+
+    def test_windows_login_bad_name_and_missing_password(self):
         with mock.patch.object(ansible_gate, "run_one") as gate:
-            self.assertEqual(accounts.login({"ip": "192.0.2.5"}, "a", "p", "ali", "windows")["status"], "skipped")
+            self.assertEqual(accounts.login({"ip": "192.0.2.5"}, "a", "p", "a*b", "windows")["output"], "Geçersiz kullanıcı adı.")
         gate.assert_not_called()
+        with mock.patch.object(ansible_gate, "run_one", return_value=_res(status="failed", rc=3, stdout="✗ parola gerekir")):
+            res = accounts.login({"ip": "192.0.2.5"}, "a", "p", "ali", "windows")
+        self.assertEqual(res["status"], "failed")
 
     def test_script_failure_shows_powershell_error(self):
         err = '#< CLIXML\n<Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04"><S S="Error">Erişim reddedildi_x000D__x000A_</S></Objs>'

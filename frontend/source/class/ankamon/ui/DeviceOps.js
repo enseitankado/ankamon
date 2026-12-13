@@ -2417,10 +2417,27 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       if (!ok) {
         return;
       }
+      // Windows: hesabın parolası Ankamon'da tutulmaz — her oturum açışta sorulur, yalnız o görev boyunca kullanılır
+      // (kullanıcı isteği 2026-12-13). Seçimde Windows cihaz yoksa parola istenmez.
+      const P = ankamon.ui.devices.Platforms;
+      const windows = devices.filter(b => P.familyOf(b) === "windows");
+      let password = "";
+      if (windows.length) {
+        password = await ankamon.ui.Dialog.promptPassword(
+          `<b>${esc(label)}</b> hesabının Windows parolası` + (windows.length > 1 ? ` (${windows.length} Windows cihazda aynı parola denenir)` : "") +
+          ":<br><small>Parola kaydedilmez; yalnız bu oturum açma işi boyunca kullanılır.</small>", "Oturum aç", "Parola");
+        if (!password) {
+          return;
+        }
+      }
       if (sessionOps) {
-        sessionOps.login(devices, acc);
+        sessionOps.login(devices, acc, password);
       } else {
-        this.__job({ type: "login", username: acc.name, device_ids: devices.map(b => b.id) }, `Oturum aç — ${label}`);
+        const body = { type: "login", username: acc.name, device_ids: devices.map(b => b.id) };
+        if (password) {
+          body.password = password;
+        }
+        this.__job(body, `Oturum aç — ${label}`);
       }
     },
 

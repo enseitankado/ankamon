@@ -498,10 +498,22 @@ final class JobsApi
     private function loginJob(Request $request): array
     {
         $username = (string) $request->input('username', '');
-        if (!preg_match('/^[a-z_][a-z0-9_.-]{0,31}$/', $username)) {
+        // Linux hesap adı ya da Windows yerel hesap adı (boşluk/Türkçe harf olabilir); worker hedefin ailesine göre ayrıca doğrular.
+        if (!preg_match('/^[a-z_][a-z0-9_.-]{0,31}$/', $username)
+            && (!preg_match('~^[^\x00-\x1f"/\\\[\]:;|=,+*?<>@]{1,64}$~u', $username) || trim($username) !== $username)) {
             throw ApiError::badRequest('Geçersiz kullanıcı adı.');
         }
-        return ['devices.login', "Oturum aç: $username", ['username' => $username], true];
+        $params = ['username' => $username];
+        // Windows: hesabın parolası yalnız bu görev boyunca params.new'da durur (denetim kaydına ve görev okumasına girmez,
+        // worker görev bitince siler) — bkz. ext/windows/session/login.ps1.
+        $password = (string) $request->input('password', '');
+        if ($password !== '') {
+            if (strlen($password) > 128 || preg_match('/[\x00-\x1f\x7f]/', $password)) {
+                throw ApiError::badRequest('Parola en çok 128 karakter olabilir ve denetim karakteri içeremez.');
+            }
+            $params['new'] = $password;
+        }
+        return ['devices.login', "Oturum aç: $username", $params, true];
     }
 
     /** logout/lock: kullanıcı adı boş (= cihazdaki etkin oturum) ya da loginJob ile AYNI kurala uyan bir ad; Windows hesap adı da

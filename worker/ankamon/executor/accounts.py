@@ -337,12 +337,20 @@ def store(conn, device_id: int, accounts: list, ts: int, extra_facts: dict | Non
                  (json.dumps({"accounts": accounts, "accounts_at": ts, **(extra_facts or {})}, ensure_ascii=False), device_id))
 
 
-def login(device: dict, user: str, password: str, username: str, family: str | None = None) -> dict:
-    # Windows'ta parolasız oturum açtırmanın yolu yok (hesabın parolası Ankamon'da değil): katalogda yalnız Linux
-    # (platforms/catalog.json session_login) — buraya gelmez, gelirse açıkça reddedilir.
+def login(device: dict, user: str, password: str, username: str, family: str | None = None, disabled=frozenset(),
+          account_password: str = "") -> dict:
+    # Linux dışı (Windows; kullanıcı isteği 2026-12-13): hesabın parolası Ankamon'da tutulmaz — kullanıcı her «Oturum aç»ta girer
+    # (account_password: görev parametresi, görev bitince silinir) ve eklentinin login betiğine ANKAMON_PAROLA ile gider.
     if family and family != "linux":
-        return {"status": "skipped", "rc": None,
-                "output": "Atlandı: bu işletim sisteminde oturum, hesabın parolası olmadan uzaktan açılamaz."}
+        username = username or ""
+        if not session_family.name_valid(family, username):
+            return {"status": "failed", "rc": None, "output": "Geçersiz kullanıcı adı."}
+        res = session_family.run(device, user, password, family, "login",
+                                 env={"ANKAMON_KULLANICI": username, "ANKAMON_PAROLA": account_password or ""},
+                                 timeout=150, disabled=disabled)
+        if res["rc"] == 3:      # betik "parola gerekir" dedi: durum açık yazılsın
+            res["status"] = "failed"
+        return res
     if not USERNAME_RE.match(username or ""):
         return {"status": "failed", "rc": None, "output": "Geçersiz kullanıcı adı."}
     return _ssh(device, user, password, _LOGIN_SCRIPT.replace("{user}", username), timeout=75)

@@ -34,6 +34,8 @@ Linux'un betikleri çekirdekte (executor/whoami.py, accounts.py, session_probe.p
 - ``probe``   : Oturum sütunu yoklaması — loginctl biçiminde ("S", "Name=…", "Class=user", "Active=yes|no", "LockedHint=yes|no"
                 satırları; bkz. session_probe.parse), istenirse "M On|Off" (ekran gücü).
 - ``accounts``: oturum açabilen yerel hesaplar, satır başına "ad<TAB>tam ad<TAB>kilitli(0|1)".
+- ``login``  : ANKAMON_KULLANICI hesabıyla konsolda oturum açar; hesabın parolası ANKAMON_PAROLA ile gelir (Ankamon'da saklanmaz —
+                görev parametresi, görev bitince silinir). Çıkış: 0 açıldı, 1 açılamadı, 3 parola verilmedi, 4 parola yanlış.
 - ``logout`` / ``lock``: ANKAMON_KULLANICI ortam değişkenindeki kullanıcının (boşsa etkin oturumun) oturumu kapatılır / kilitlenir;
                 çıkış kodu sonucu söyler, çıktı kullanıcıya gösterilir.
 

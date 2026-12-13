@@ -630,7 +630,8 @@ def _run_job(job) -> None:
             # Linux dışı aileler (Windows) eklentinin oturum betikleriyle (executor/session_family; kullanıcı isteği 2026-12-10).
             if job["type"] == "login":
                 def work(t):
-                    return accounts.login(t, user, password, username, families[t["device_id"]])
+                    return accounts.login(t, user, password, username, families[t["device_id"]], disabled,
+                                          (job["params"] or {}).get("new") or "")
             elif job["type"] == "logout":
                 def work(t):
                     return accounts.logout(t, user, password, username, families[t["device_id"]], disabled)

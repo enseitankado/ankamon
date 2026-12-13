@@ -160,6 +160,38 @@ qx.Class.define("ankamon.ui.Dialog", {
       });
     },
 
+    /**
+     * Parola ister (kutuda noktalı). Vazgeçilirse null; boş parolayla Tamam'a basılamaz.
+     * @return {Promise<String|null>} girilen parola (olduğu gibi, kırpılmadan)
+     */
+    promptPassword(message, okLabel, caption) {
+      return new Promise(resolve => {
+        const win = this.window(caption || "Parola", 420);
+        let answer = null;
+        win.add(new qx.ui.basic.Label(message).set({ rich: true, wrap: true }));
+        const field = new qx.ui.form.PasswordField().set({ placeholder: "Parola" });
+        field.getContentElement().setAttribute("autocomplete", "off");
+        win.add(field);
+        const cancel = new qx.ui.form.Button("Vazgeç");
+        const ok = new qx.ui.form.Button(okLabel || "Tamam");
+        const accept = () => {
+          answer = field.getValue() ? field.getValue() : null;
+          win.close();
+        };
+        cancel.addListener("execute", () => win.close());
+        ok.addListener("execute", accept);
+        field.addListener("keypress", e => {
+          if (e.getKeyIdentifier() === "Enter") {
+            accept();
+          }
+        });
+        win.addListener("close", () => resolve(answer));
+        this.buttons(win, [cancel, ok]);
+        win.open();
+        win.addListenerOnce("appear", () => field.focus());
+      });
+    },
+
     /** @return {Promise<Boolean>} */
     confirm(message, okLabel, opts) {
       return new Promise(resolve => {

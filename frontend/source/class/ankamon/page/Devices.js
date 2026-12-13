@@ -2150,7 +2150,8 @@ qx.Class.define("ankamon.page.Devices", {
             t => (t.status === "ok" ? { status: "ok", text: "Yeniden başlatılıyor…", off: Date.now(), reboot: true } : before.get(t.device_id)));
         },
         query: devices => this.__startWhoamiQuery(devices.map(b => b.id)),
-        login: (devices, acc) => this.__sessionJob(devices.map(b => b.id), { type: "login", username: acc.name },
+        login: (devices, acc, password) => this.__sessionJob(devices.map(b => b.id),
+          Object.assign({ type: "login", username: acc.name }, password ? { password } : {}),
           () => `${acc.name} oturumu açılıyor…`,
           t => (t.status === "ok" ? { status: "ok", text: acc.name } : { status: "error", text: "Oturum açılamadı" }),
           false, `${acc.name} oturumunu açma komutu gönderildi`),

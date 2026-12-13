@@ -168,5 +168,5 @@ def run(conn, job, targets, names, results) -> None:
 
 def scrub(conn, job) -> None:
     """Yönetici parolası görevlerinin parolaları görev bitince silinir (bkz. JobsApi::adminPasswordJob)."""
-    if job["type"] in ("password_verify", "password_change", "ssh_key_recovery", "ssh_key_restore"):
+    if job["type"] in ("password_verify", "password_change", "ssh_key_recovery", "ssh_key_restore", "login"):
         conn.execute("UPDATE jobs SET params = params - 'current' - 'new' WHERE id = %s", (job["id"],))
