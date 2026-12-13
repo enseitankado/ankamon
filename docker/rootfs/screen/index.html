@@ -45,7 +45,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .tile .title { flex: 0 0 auto; display: flex; gap: 6px; align-items: center; padding: 2px 8px; background: #1f2630; font-size: 12px; white-space: nowrap; overflow: hidden; }
   .tile .title .name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
   .tile .title .dot { width: 8px; height: 8px; border-radius: 50%; background: #777; flex: 0 0 auto; }
-  .tile.live .title .dot { background: #3c3; }
+  /* Çevrim içi cihaz: yeşil (akış ya da bilgi/hata durumunda da); çevrim dışı gri kalır. Hata kırmızısı aşağıda. */
+  .tile:not(.offline) .title .dot { background: #3c3; }
+  /* Önizleme kutularındaki metinler (iletiler, kullanıcı adı, istatistik) fareyle seçilemez (kullanıcı isteği 2026-12-13). */
+  html.embed .tile { user-select: none; -webkit-user-select: none; }
   .tile.error .title .dot { background: #e44; }
   .tile .title button { padding: 0 6px; border: 0; background: transparent; color: #ccc; cursor: pointer; font-size: 14px; }
   .tile .title button:hover { color: #fff; }
@@ -516,7 +519,7 @@ class Tile {
       const now = Date.now();
       if (now - (this.viewDownAt || 0) < 400) {
         this.viewDownAt = 0;
-        window.parent.postMessage({ type: "tm-show", id: this.device.id }, location.origin);
+        window.parent.postMessage({ type: "tm-show", id: this.device.id, nosession: this.state === "nosession" }, location.origin);
       } else {
         this.viewDownAt = now;
       }
