@@ -42,6 +42,9 @@ final class ClientUnenrollItems
 {
     public const JOB_TYPE = 'client_unenroll';
 
+    /** Katılımdan önce var olduğu bildirilebilen bileşenler (devices.preexisting; items.json keep_preexisting maddelerinin kimlikleri). */
+    public const PREEXISTING = ["service", "screen_program"];
+
     public static function dir(): string
     {
         $base = getenv('PLATFORMS_DIR') ?: dirname(getenv('ACTIONS_DIR') ?: '/app/actions') . '/platforms';
@@ -143,6 +146,7 @@ final class ClientUnenrollItems
                 'default' => (bool) ($it['default'] ?? false),
                 'warn' => (bool) ($it['warn'] ?? false),
                 'final' => ($it['phase'] ?? '') === 'final',
+                'keep_preexisting' => (bool) ($it['keep_preexisting'] ?? false),
             ];
         }
         return $out;

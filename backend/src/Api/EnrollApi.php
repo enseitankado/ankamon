@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\ClientUnenrollItems;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\EnrollFamilyProviders;
@@ -512,6 +513,10 @@ SH;
             self::plain(400, 'Cihaz yönetim kimliği okunamadı; yönetim servisinin kurulduğunu denetleyin.');
         }
         $keySet = SshTrustApi::pgArray($keys);
+        // Katılımdan önce cihazda zaten var olan bileşenler (kullanıcı isteği 2026-12-13): istemci kaldırılırken dokunulmaz.
+        $pre = array_values(array_unique(array_intersect(
+            preg_split('/[\s,]+/', strtolower($post('onceden')), -1, PREG_SPLIT_NO_EMPTY) ?: [], ClientUnenrollItems::PREEXISTING)));
+        $preSet = '{' . implode(',', $pre) . '}';
         // Kopya kimlik: aynı SSH kimliği başka bir cihazda sabitlenmişse Ankamon ikisini ayırt edemez.
         if ($family === 'linux' && Db::value(
             "SELECT 1 FROM device_ssh_trust t JOIN devices d ON d.id = t.device_id
@@ -552,12 +557,12 @@ SH;
         $vals = [$hostname, $os, $family, '{' . implode(',', $wired) . '}', '{' . implode(',', $wireless) . '}', $peerIp, $keySet];
         if ($mine !== null) {
             Db::exec('UPDATE device_enroll_requests SET hostname = ?, os = ?, family = ?, macs = ?::text[] || ?::text[], ip = ?::inet, host_keys = ?::text[],
-                      wifi_macs = ?::text[], updated_at = now() WHERE id = ?', [...$vals, '{' . implode(',', $wireless) . '}', $mine['id']]);
+                      wifi_macs = ?::text[], preexisting = ?::text[], updated_at = now() WHERE id = ?', [...$vals, '{' . implode(',', $wireless) . '}', $preSet, $mine['id']]);
             $reqId = (int) $mine['id'];
         } else {
-            $reqId = (int) Db::value("INSERT INTO device_enroll_requests (source, hostname, os, family, macs, ip, host_keys, wifi_macs, code, key_ok)
-                      VALUES ('enroll', ?, ?, ?, ?::text[] || ?::text[], ?::inet, ?::text[], ?::text[], ?, true) RETURNING id",
-                [...$vals, '{' . implode(',', $wireless) . '}', $code]);
+            $reqId = (int) Db::value("INSERT INTO device_enroll_requests (source, hostname, os, family, macs, ip, host_keys, wifi_macs, code, key_ok, preexisting)
+                      VALUES ('enroll', ?, ?, ?, ?::text[] || ?::text[], ?::inet, ?::text[], ?::text[], ?, true, ?::text[]) RETURNING id",
+                [...$vals, '{' . implode(',', $wireless) . '}', $code, $preSet]);
         }
         // Betiğin bu bilgisayarda bulduğu sorunlar (kullanıcı isteği 2026-12-11: yönetilebilirliği ne bozmuş?): yalnız bilgi,
         // katılım kaydında (audit) görünür. İmzaya girmez; karar vermekte kullanılmaz.

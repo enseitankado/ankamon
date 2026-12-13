@@ -182,6 +182,11 @@ final class SshTrustApi
                 [$r['hostname'] ?: $r['ip_text'], $r['hostname'] ?: null, $r['mac1'], $wifi, $r['ip_text'], $r['source'], $r['family']]
             );
         }
+        // Katılımdan önce var olan bileşenler cihaza yazılır (istemci kaldırılırken dokunulmaz — göç 108). Yalnız katılım betiği
+        // bildirdiyse (komutla gelen istek); taramayla bulunan isteklerin değeri boştur ve var olan kayıt ezilmez.
+        if ((string) $r['source'] === 'enroll' && trim((string) ($r['preexisting'] ?? ''), '{}') !== '') {
+            Db::exec('UPDATE devices SET preexisting = ?::text[] WHERE id = ?', [$r['preexisting'], $id]);
+        }
         // Katılım komutuyla gelen ve anahtarla girilebilen: anahtar. Anahtarsız taranan cihaz: yöneticinin onayıyla parola.
         $auth = $r['key_ok'] ? 'key' : 'password';
         Db::exec(

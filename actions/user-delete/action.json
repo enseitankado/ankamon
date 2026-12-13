@@ -4,7 +4,7 @@
   "os_notes": [
     {
       "os_match": "etap",
-      "text": "Pardus ETAP'ta cihazın yönetici hesabı etapadmin de silinmez."
+      "text": "Bu işletim sisteminde cihazın yönetici hesabı etapadmin de silinmez."
     }
   ],
   "category": "Kullanıcılar",

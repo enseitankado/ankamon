@@ -4,7 +4,7 @@
   "os_notes": [
     {
       "os_match": "etap",
-      "text": "Pardus ETAP'ta etapadmin hesabına da dokunulmaz."
+      "text": "Bu işletim sisteminde etapadmin hesabına da dokunulmaz."
     }
   ],
   "category": "Kullanıcılar",

@@ -1,11 +1,17 @@
 # SPDX-FileCopyrightText: 2026 Özgür Koca <ozgurkoca@gmail.com>
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# İstemciyi kaldır ▸ Ekran paylaşım programı (Linux): actions/vnc-install'un kurduğu x11vnc paketi kaldırılır. Pardus ETAP'ta
-# sistemle gelir; başka bir paket ona bağlıysa (kaldırma onu da götürecekse) bırakılır — lm-sensors'taki ölçüt
+# İstemciyi kaldır ▸ Ekran paylaşım programı (Linux): actions/vnc-install'un kurduğu x11vnc paketi kaldırılır. Katılımdan önce de
+# kuruluysa (katılım betiği işaretledi) dokunulmaz; başka bir paket ona bağlıysa (kaldırma onu da götürecekse) bırakılır — lm-sensors'taki ölçüt
 # (actions/node-exporter-remove).
 set -u
 export DEBIAN_FRONTEND=noninteractive
+# Program katılımdan önce de kuruluydu: Ankamon'un kurmadığı programa dokunulmaz (normalde madde hiç sunulmaz; bu ikinci güvence).
+if [ -e /etc/ankamon-x11vnc-onceden ]; then
+    rm -f /etc/ankamon-x11vnc-onceden
+    echo "Ekran paylaşım programı katılımdan önce de kuruluydu; kaldırılmadı."
+    exit 0
+fi
 if ! command -v dpkg >/dev/null 2>&1; then
     if command -v x11vnc >/dev/null 2>&1; then
         echo "Bu sistemde program kaldırma desteklenmiyor (yalnız Debian tabanlı sistemler); elle kaldırılmalı." >&2

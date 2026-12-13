@@ -133,6 +133,18 @@ class CatalogTest(unittest.TestCase):
             self.assertEqual(cu.plan(fake, {"screen"}, "linux", frozenset(), {**ENV, "ANKAMON_NAMES": ""}), [])
             self.assertEqual(len(cu.plan(fake, {"screen"}, "linux", frozenset(), ENV)), 1)
 
+    def test_preexisting_items_not_removed(self):
+        """Katılımdan önce var olan servis/program (devices.preexisting) kaldırma planına girmez (kullanıcı isteği 2026-12-13)."""
+        with _empty_ext():
+            items = cu.load_items()
+            keep = {i["id"] for i in items if i.get("keep_preexisting")}
+            self.assertEqual(keep, {"service", "screen_program"})
+            wanted = {i["id"] for i in items}
+            full = {i["id"] for i, _ in cu.plan(items, wanted, "linux", frozenset(), ENV)}
+            part = {i["id"] for i, _ in cu.plan(items, wanted, "linux", frozenset(), ENV, frozenset({"service", "screen_program"}))}
+            self.assertTrue(keep <= full)
+            self.assertEqual(full - part, keep)
+
 
 class _Conn:
     def __init__(self):

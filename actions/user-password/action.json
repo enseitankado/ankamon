@@ -4,7 +4,7 @@
   "os_notes": [
     {
       "os_match": "etap",
-      "text": "Pardus ETAP'ta yönetici hesabı etapadmin için de ayrı yetki gerekir; tahtada açılışta parola sıfırlama servisi etkinse etapadmin dışındaki hesapların parolası yalnız bir sonraki açılışa kadar geçerlidir."
+      "text": "Bu işletim sisteminde yönetici hesabı etapadmin için de ayrı yetki gerekir; tahtada açılışta parola sıfırlama servisi etkinse etapadmin dışındaki hesapların parolası yalnız bir sonraki açılışa kadar geçerlidir."
     }
   ],
   "category": "Kullanıcılar",

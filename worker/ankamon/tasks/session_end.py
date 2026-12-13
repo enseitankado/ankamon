@@ -197,5 +197,5 @@ def classify(started: int, boots: list[tuple], now_start: int | None, conf: dict
     if conf.get("TIMED_MODE.mode") == "shutdown":
         idle = max(5, _int(conf, "TIMED_MODE.hour") * 60 + _int(conf, "TIMED_MODE.minute"))
         if end - started >= idle * 60 - 90:
-            return "auto_idle", f"Otomatik kapandı: {idle} dk işlem yapılmadı (ETAP otomatik kapanma)", end
+            return "auto_idle", f"Otomatik kapandı: {idle} dk işlem yapılmadı (otomatik kapanma)", end
     return "power_loss", "Elektrik kesintisi ya da güç düğmesine basılı tutularak kapatıldı", end

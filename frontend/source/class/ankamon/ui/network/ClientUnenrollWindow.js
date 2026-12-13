@@ -110,8 +110,11 @@ qx.Class.define("ankamon.ui.network.ClientUnenrollWindow", {
         const hintHtml = hints.length > 1
           ? item.families.filter(f => item.hints[f]).map(f => `<b>${esc(P.label(f))}:</b> ${esc(item.hints[f])}`).join("<br>")
           : esc(hints[0] || "");
-        if (hintHtml) {
-          body.add(new qx.ui.basic.Label(hintHtml).set({ rich: true, wrap: true, textColor: "app-muted", marginLeft: 22, marginBottom: 2, font: "small" }));
+        // Katılımdan önce cihazda zaten vardı (kullanıcının kendi kurduğu): bu cihazlarda kaldırılmaz.
+        const kept = (item.kept || []).length
+          ? `<br><i>Katılımdan önce de vardı, kaldırılmaz: ${item.kept.map(esc).join(", ")}</i>` : "";
+        if (hintHtml || kept) {
+          body.add(new qx.ui.basic.Label(hintHtml + kept).set({ rich: true, wrap: true, textColor: "app-muted", marginLeft: 22, marginBottom: 2, font: "small" }));
         }
       };
       const items = data.items || [];
@@ -181,7 +184,7 @@ qx.Class.define("ankamon.ui.network.ClientUnenrollWindow", {
         const chosen = serverOnly.getValue() ? [] : boxes.filter(b => b.box.getValue()).map(b => b.item);
         if (chosen.some(i => i.id === "service")) {
           const sure = await ankamon.ui.Dialog.confirm("Yönetim servisi kapatılırsa ağdan hiçbir araç bağlanamaz; yeniden açmak için cihazın başına gitmek gerekir. " +
-            "(Servis katılımdan önce de vardıysa açık bırakılır.) Devam edilsin mi?",
+            "Devam edilsin mi?",
           "Servisi de kapat");
           if (!sure) {
             return;

@@ -4,7 +4,7 @@
   "os_notes": [
     {
       "os_match": "etap",
-      "text": "Pardus ETAP'ta PIN, USB anahtarı ve QR kodla giriş de kapanır; cihazın yönetici hesabı etapadmin kilitlenmez."
+      "text": "Bu işletim sisteminde PIN, USB anahtarı ve QR kodla giriş de kapanır; cihazın yönetici hesabı etapadmin kilitlenmez."
     }
   ],
   "category": "Kullanıcılar",

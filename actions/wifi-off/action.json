@@ -4,7 +4,7 @@
   "os_notes": [
     {
       "os_match": "etap",
-      "text": "Pardus ETAP'ın giriş ekranı açılışta Wi-Fi'yi zorla açar; bu kural onu engeller."
+      "text": "Bu işletim sisteminin giriş ekranı açılışta Wi-Fi'yi zorla açar; bu kural onu engeller."
     }
   ],
   "category": "Ağ",

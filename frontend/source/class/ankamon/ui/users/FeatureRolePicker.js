@@ -142,8 +142,8 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
           "windows.aggressive"] },
       { id: "tiha", label: "TiHA", hint: "TiHA sihirbazı: cihazlarda adımların durumu ve ayarları, uygulama ve geri alma (eklenti)",
         keys: ["tiha", "tiha.manage"] },
-      { id: "etap", label: "Pardus ETAP",
-        hint: "ETAP tahtaları: Sensörler ▸ Ahenk sekmesi, Yönet ▸ Web filtresi (eklenti); yönetici hesabı parolası "
+      { id: "etap", label: "Ahenk ve Web filtresi",
+        hint: "Pardus tahtaları: Sensörler ▸ Ahenk sekmesi, Yönet ▸ Web filtresi (eklenti); yönetici hesabı parolası "
           + "'Cihaz hesapları' grubunda",
         keys: ["etap.ahenk", "etap.ahenk.manage", "devices.webfilter", "devices.webfilter.manage"] },
       { id: "wifi", label: "Wi-Fi Monitör ve erişim noktası",
@@ -214,7 +214,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         hint: "Donanım bakımı ve arıza giderme: aç/kapat, hazır işlemler, görev yöneticisi, sorun tespiti, antivirüs taraması, uzaktan ekran "
           + "müdahalesi, ses kontrolü, cihazda parolasız oturum açma, cihaz hesapları ve parolaları (yönetici hesapları hariç), ev "
           + "dizini yedek/geri al, loglar, envanter ve arıza kaydı, bina planları (Mimari), Wi-Fi Monitör ve kablosuz erişim noktası, "
-          + "ETAP Ahenk sekmesi. Cihaz yönetici yetkisiyle serbest komut, web terminal, dosya sistemi, TiHA, Windows bakım işlemleri ve kalıcı silme yok.",
+          + "Ahenk sekmesi. Cihaz yönetici yetkisiyle serbest komut, web terminal, dosya sistemi, TiHA, Windows bakım işlemleri ve kalıcı silme yok.",
         keys: ["dashboard", "devices", "devices.manage", "power", "actions", "taskmgr", "diagnose", "antivirus", "antivirus.scan", "anomalies", "metrics",
           "anomalies.status", "anomalies.reports", "anomalies.reports.manage", "anomalies.history", "anomalies.notify", "anomalies.kinds",
           "logs", "logs.system", "logs.command", "screen", "screen.control", "screen.screenshot", "network", "devices.backup", "devices.restore",

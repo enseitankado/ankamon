@@ -582,6 +582,24 @@ restart_sshd() {
 
 # --- Teşhis: her şey DEĞİŞTİRİLMEDEN ÖNCE incelenir (kullanıcı isteği 2026-12-11) -------------------------------------
 
+# Ekran paylaşım programı (x11vnc) katılımdan ÖNCE kuruluysa işaretlenir: istemci kaldırılırken kaldırılmaz (kullanıcı isteği
+# 2026-12-13). Yeniden katılımda (Ankamon izi varsa) işaret yenilenmez: programı o zaman Ankamon kurmuş olabilir.
+ekran_teshis() {
+  if [ ! -e /etc/ankamon-x11vnc-onceden ] && [ ! -e /etc/ssh/sshd_config.d/00-ankamon.conf ] && [ ! -e /etc/ssh/sshd_config.ankamon-yedek ]; then
+    if has x11vnc; then echo ekran > /etc/ankamon-x11vnc-onceden 2>/dev/null; fi
+  fi
+  [ -e /etc/ankamon-x11vnc-onceden ] && info "Ekran paylaşım programı zaten kurulu; istemci kaldırılırken kaldırılmaz."
+  return 0
+}
+
+# Katılımdan önce var olan bileşenler (Ankamon'a bildirilir; bkz. EnrollApi::done "onceden").
+onceden_listesi() {
+  l=
+  [ -e /etc/ssh/ankamon-ssh-onceden ] && l=service
+  [ -e /etc/ankamon-x11vnc-onceden ] && l="${l:+$l,}screen_program"
+  printf '%s' "$l"
+}
+
 # Yönetim servisinin sistemdeki durumu; kapatılmış/engellenmişse engel burada kaldırılır (başlatma 3. adımda).
 servis_teshis() {
   if ! { has sshd || [ -x /usr/sbin/sshd ]; }; then
@@ -901,6 +919,7 @@ main() {
 
   step "Gerekli bileşenler kuruluyor"
   servis_teshis
+  ekran_teshis
   if ! { has sshd || [ -x /usr/sbin/sshd ]; }; then
     [ -n "$P_FE" ] || fail "Bu bilgisayarda program kurma aracı bulunamadı."
     case "$P_FMT" in pacman) ssh_pkg=openssh ;; *) ssh_pkg=openssh-server ;; esac
@@ -987,7 +1006,7 @@ main() {
     keys=$(cat /etc/ssh/ssh_host_*_key.pub 2>/dev/null)
     sig=$(printf '%s\n%s\n%s\n%s' "$host" "$os" "$macs" "$keys" | hmac)
     post_done "hostname=$host" "os=$os" "family=linux" "macs=$macs" "hostkeys=$keys" "sig=$sig" \
-      "yeniden=${ESKI:-0}" "bulgular=$BULGULAR"
+      "yeniden=${ESKI:-0}" "bulgular=$BULGULAR" "onceden=$(onceden_listesi)"
     log "Bildirim: KOD $kod $(printf '%s' "$res" | tr '\n' '|')"
   }
   notify

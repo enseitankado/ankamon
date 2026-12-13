@@ -83,7 +83,7 @@ qx.Class.define("ankamon.ui.devices.AdminPasswordPanel", {
     },
 
     __section(name) {
-      const group = new qx.ui.groupbox.GroupBox(name === "root" ? "⚠ Cihaz yönetici hesabı" : "⚠ etapadmin (ETAP yönetici hesabı)")
+      const group = new qx.ui.groupbox.GroupBox(name === "root" ? "⚠ Cihaz yönetici hesabı" : "⚠ etapadmin (ikinci yönetici hesabı)")
         .set({ layout: new qx.ui.layout.VBox(6) });
       const state = new qx.ui.basic.Label("Durum okunuyor…").set({ rich: true, wrap: true, textColor: "app-muted", allowGrowX: true });
       group.add(state);

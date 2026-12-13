@@ -178,11 +178,11 @@ def eta_explains(conf: dict, run_start, cut, tz) -> str | None:
         at = local.replace(hour=_int(conf, "AUTO_SHUTDOWN.hour") % 24, minute=_int(conf, "AUTO_SHUTDOWN.minute") % 60,
                            second=0, microsecond=0)
         if -120 <= (local - at).total_seconds() <= 4 * 3600:
-            return f"ETAP saatli otomatik kapanma ({at:%H:%M})"
+            return f"Saatli otomatik kapanma ({at:%H:%M})"
     if conf.get("TIMED_MODE.mode") == "shutdown" and run_start is not None:
         idle = max(5, _int(conf, "TIMED_MODE.hour") * 60 + _int(conf, "TIMED_MODE.minute"))
         if (cut - run_start).total_seconds() >= idle * 60 - 90:
-            return f"ETAP boşta otomatik kapanma ({idle} dk)"
+            return f"Boşta otomatik kapanma ({idle} dk)"
     return None
 
 

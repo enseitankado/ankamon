@@ -44,6 +44,13 @@ use Ankamon\Core\Request;
  */
 final class ClientUnenrollApi
 {
+    /** PostgreSQL text[] metni ("{a,b}") → liste. */
+    private static function pgList(mixed $v): array
+    {
+        $s = trim((string) $v, '{}');
+        return $s === '' ? [] : array_map('trim', explode(',', $s));
+    }
+
     /** GET /api/client-unenroll?device_ids=1,2 */
     public function index(Request $request, array $user): array
     {
@@ -61,7 +68,7 @@ final class ClientUnenrollApi
                     -- Yönetilebilir: çevrimiçi, yönetim bağlantısı açık ve onaylı (worker ssh_trust.approved_sql ile aynı ölçüt).
                     (b.online AND b.ip IS NOT NULL AND COALESCE(b.ssh_ok, false) AND t.auth IS NOT NULL AND t.auth <> 'none'
                      AND cardinality(t.host_keys) > 0 AND cardinality(t.pending_host_keys) = 0) AS manageable,
-                    (t.root_secret IS NOT NULL) AS own_password
+                    (t.root_secret IS NOT NULL) AS own_password, b.preexisting
                FROM devices b LEFT JOIN device_ssh_trust t ON t.device_id = b.id
               WHERE b.id = ANY(?::int[]) ORDER BY 2",
             [$default, '{' . implode(',', $ids) . '}']
@@ -70,9 +77,30 @@ final class ClientUnenrollApi
             throw ApiError::notFound();
         }
         $families = array_values(array_unique(array_column($devices, 'family')));
+        // Katılımdan önce cihazda zaten var olan bileşenler (devices.preexisting; katılım betiği bildirir) kaldırılmaz: madde
+        // seçilen cihazların hepsinde önceden vardıysa hiç sunulmaz; bir kısmında vardıysa sunulur ve o cihazlar 'kept'te
+        // anılır (worker onları atlar — executor/client_unenroll.py plan).
+        $items = [];
+        foreach (ClientUnenrollItems::forFamilies($families) as $it) {
+            if ($it['keep_preexisting']) {
+                $it['kept'] = array_values(array_map(static fn(array $d): string => (string) $d['name'], array_filter(
+                    $devices, static fn(array $d): bool => in_array($it['id'], self::pgList($d['preexisting'] ?? ''), true)
+                        && in_array($d['family'], $it['families'], true))));
+                $mine = array_filter($devices, static fn(array $d): bool => in_array($d['family'], $it['families'], true));
+                if ($mine && count($it['kept']) === count($mine)) {
+                    continue;
+                }
+            }
+            unset($it['keep_preexisting']);
+            $items[] = $it;
+        }
+        foreach ($devices as &$d) {
+            $d['preexisting'] = self::pgList($d['preexisting'] ?? '');
+        }
+        unset($d);
         return [
             'devices' => $devices,
-            'items' => ClientUnenrollItems::forFamilies($families),
+            'items' => $items,
             // Ankamon'un verdiği cihaza özel parola kayıtla birlikte silinir: önce gösterebilen yalnız yönetici
             // (POST /api/ssh-trust/devices/{id}/reveal).
             'can_reveal' => (bool) ($user['is_admin'] ?? false),

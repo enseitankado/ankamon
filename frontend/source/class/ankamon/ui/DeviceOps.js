@@ -1832,7 +1832,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
 
       // 2) Yönetici hesapları: yalnız yetkisi olanlar; her biri ayrı onay kutusu ve ayrı çift kutulu parola.
       const admins = ADMIN.filter(name => can("devices.passwords." + name)).map(name => {
-        const group = new qx.ui.groupbox.GroupBox(name === "root" ? "⚠ Cihaz yönetici hesabı" : "⚠ etapadmin (ETAP yönetici hesabı)")
+        const group = new qx.ui.groupbox.GroupBox(name === "root" ? "⚠ Cihaz yönetici hesabı" : "⚠ etapadmin (ikinci yönetici hesabı)")
           .set({ layout: new qx.ui.layout.VBox(6) });
         const box = new qx.ui.form.CheckBox(`<b>${name === "root" ? "Cihaz yönetici hesabının" : name}</b> parolasını da ayarla (ayrı parola)`).set({ rich: true });
         group.add(box);

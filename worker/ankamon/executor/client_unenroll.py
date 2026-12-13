@@ -195,12 +195,16 @@ def common_env(device_ip: str | None, user: str) -> dict:
             "ANKAMON_USER": user, "ANKAMON_CA_THUMBPRINT": _ca_thumbprint()}
 
 
-def plan(items: list[dict], wanted: set[str], family: str, disabled, env: dict) -> list[tuple[dict, str]]:
+def plan(items: list[dict], wanted: set[str], family: str, disabled, env: dict,
+         preexisting: frozenset[str] | set[str] = frozenset()) -> list[tuple[dict, str]]:
     """Seçilen ve bu ailede betiği olan maddeler (sırasıyla) + betikleri. Ortamında gerekli değişken boş olan madde
     (requires_env — ör. Ankamon'un adı bilinmiyorsa ad kaydı) atlanır."""
     out = []
     for item in items:
         if item["id"] not in wanted:
+            continue
+        # Katılımdan önce cihazda zaten vardı (devices.preexisting; kullanıcının kendi kurduğu servis/program): kaldırılmaz.
+        if item.get("keep_preexisting") and item["id"] in preexisting:
             continue
         if any(not env.get(k) for k in item.get("requires_env") or []):
             continue
@@ -237,7 +241,7 @@ def _remove_record(conn, job: dict, device: dict, item_ids: list[str], remote: s
 def _device_row(conn, device_id: int) -> dict | None:
     return conn.execute(
         """SELECT id, COALESCE(NULLIF(label, ''), hostname, host(ip)) AS name, hostname, host(ip) AS ip, mac::text AS mac,
-                  wifi_mac::text AS wifi_mac, device_os_family(id) AS family
+                  wifi_mac::text AS wifi_mac, device_os_family(id) AS family, preexisting
              FROM devices WHERE id = %s""", (device_id,)).fetchone()
 
 
@@ -252,7 +256,7 @@ def unenroll_one(conn, job: dict, t: dict, family: str, items: list[dict], disab
         return {"status": "failed", "rc": None, "output": "Cihaz kaydı bulunamadı (başka bir yerden silinmiş olabilir).",
                 "removed": False}
     env = common_env(t.get("ip"), user)
-    steps_plan = plan(items, wanted, family, disabled, env)
+    steps_plan = plan(items, wanted, family, disabled, env, frozenset(device.get("preexisting") or ()))
     steps = target_steps.TargetSteps(conn, job["id"], t["device_id"], len(steps_plan) + 1)
     done: list[str] = []
     failed: list[str] = []
