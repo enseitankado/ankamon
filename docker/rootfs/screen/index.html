@@ -316,8 +316,9 @@ const MESSAGES = {
   // Windows giriş ekranında (kullanıcı oturumu açık değil) UltraVNC yalnız düz mavi arka plan verir: önizleme bunun yerine
   // bilgi yazar (worker screen/__main__.py _start_remote, remote.CLOSE_NO_SESSION).
   4011: "Bu bilgisayarda açık bir kullanıcı oturumu yok (giriş ekranında). Biri oturum açınca önizleme kendiliğinden gelir; giriş ekranı tek cihaz izleme ya da Müdahale ile görülebilir.",
-  // Konsol boş ama oturum uzak masaüstünde / kullanıcı değiştirilmiş (köprü 4011 + neden "remote …").
-  remote: "Bu bilgisayarda oturum açık ama bilgisayarın kendi ekranında değil: uzak masaüstüyle bağlanılmış ya da kullanıcı değiştirilmiş. Ekran paylaşımı yalnız bilgisayarın kendi ekranını gösterir; orada şu an giriş/kilit ekranı var (tek cihaz izleme ya da Müdahale ile görülebilir). Uzak masaüstü kapatılıp oturum bilgisayarın başında açılınca önizleme kendiliğinden gelir.",
+  // Konsol boş, oturum başka yerde ve köprü onu gösteremedi (köprü 4011 + neden "remote …"). Etkin uzak masaüstü oturumu
+  // gösterilir (eklentinin screen/session betiği); buraya çoğunlukla bağlantısı kesik oturum düşer (fanpc 2026-12-13).
+  remote: "Bu bilgisayarda oturum açık ama bağlantısı kesik: kullanıcı değiştirilmiş ya da uzak masaüstü oturum kapatılmadan kesilmiş. Bağlantısı kesik oturumun görüntülenecek ekranı yoktur; bilgisayarın kendi ekranında şu an giriş/kilit ekranı var (Bilgisayarı kullan ile oradan oturuma yeniden girilebilir). Oturuma yeniden bağlanılınca önizleme kendiliğinden gelir.",
   // Cihazdaki ekran sunucusu art arda denemeler yüzünden geçici olarak engelliyor; her deneme engeli uzattığından seyrek denenir.
   4012: "Cihazdaki ekran paylaşım programı art arda denemeler yüzünden bağlantıları geçici olarak engelliyor. Engelin kalkması için birkaç dakika sonra yeniden denenecek.",
   4029: "Eşzamanlı izleme sınırına ulaşıldı.",
@@ -1367,11 +1368,11 @@ class Tile {
     if (code === 4011) {
       // Windows giriş ekranı (oturum yok): bilgi; biri oturum açınca önizleme gelsin diye dakikada bir denenir.
       // Ayrı durum («nosession»): Müdahale düğmesi açık kalır — giriş ekranına oradan girilebilir (bkz. syncRemoteButtons).
-      // Oturum konsolda değil, uzak masaüstünde (RDP) ya da kullanıcı değiştirilmiş (neden "remote <kullanıcılar>" — kullanıcı
-      // isteği 2026-12-13): ekran paylaşımı yalnız bilgisayarın kendi ekranını (orada giriş/kilit ekranı) gösterir.
+      // Oturum konsolda değil ve köprü onu gösteremedi (neden "remote <kullanıcılar>"): çoğunlukla bağlantısı kesik oturum —
+      // etkin uzak masaüstü oturumu köprüde gösterilir (kullanıcı isteği 2026-12-13, eanpc/fanpc).
       const remoteUsers = /^remote\b ?(.*)$/.exec(reason || "");
       this.setState("nosession", remoteUsers
-        ? hintText(`Oturum uzak masaüstünde açık${remoteUsers[1] ? ` (${remoteUsers[1].replace(/,/g, ", ")})` : ""}.`, MESSAGES.remote)
+        ? hintText(`Oturum açık, bağlantısı kesik${remoteUsers[1] ? ` (${remoteUsers[1].replace(/,/g, ", ")})` : ""}.`, MESSAGES.remote)
         : hintText("Bu bilgisayarda açık oturum yok.", MESSAGES[4011]));
       this.quietRetry = true;   // her denemede «Bağlanıyor…» yanıp sönmesin
       this.timer = setTimeout(() => this.connect(), Tile.NO_SESSION_RETRY_MS);
