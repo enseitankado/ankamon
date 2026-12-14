@@ -37,7 +37,7 @@ qx.Class.define("ankamon.ui.network.SpeedDash", {
   /** @param onSelect {Function?} kullanıcı arabirim sekmesine tıklayınca çağrılır (ad) */
   construct(onSelect) {
     this.base(arguments, ankamon.ui.network.SpeedDash.skeleton());
-    this.set({ height: 560, overflowX: "hidden", overflowY: "hidden", textColor: "text-primary-on-surface" });
+    this.set({ height: 340, overflowX: "hidden", overflowY: "hidden", textColor: "text-primary-on-surface" });
     this.__onSelect = onSelect || null;
     this.addListenerOnce("appear", () => {
       const root = this.getContentElement().getDomElement();
@@ -141,7 +141,8 @@ qx.Class.define("ankamon.ui.network.SpeedDash", {
 .ank-sd-trow{display:flex;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ank-sd-trow+.ank-sd-trow{margin-top:3px}
 .ank-sd-k{width:92px;flex:none;opacity:.62}
-.ank-sd-prog{margin-bottom:10px}
+.ank-sd-prog{margin:10px 0 0}
+.ank-sd-info{font-size:12px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ank-sd-ptop{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px}
 .ank-sd-pbar{height:8px;border-radius:5px;background:rgba(128,128,128,.22);overflow:hidden}
 .ank-sd-pbar i{display:block;height:100%;width:0;border-radius:5px;background:linear-gradient(90deg,${C.down},${C.up});transition:width .6s linear}
@@ -151,12 +152,12 @@ qx.Class.define("ankamon.ui.network.SpeedDash", {
 .ank-sd-step{flex:1;text-align:center;padding:3px 0;border-radius:12px;font-size:12px;border:1px solid rgba(128,128,128,.28);opacity:.55;transition:all .3s}
 .ank-sd-step.act{opacity:1;border-color:var(--c);color:var(--c);font-weight:600;background:rgba(128,128,128,.08)}
 .ank-sd-step.done{opacity:1;border-color:transparent;background:var(--c);color:#fff}
-.ank-sd-gauges{display:flex;gap:10px}
-.ank-sd-gauge{flex:1;min-width:0;border:1px solid rgba(128,128,128,.28);border-radius:10px;padding:8px 6px 6px;text-align:center;background:rgba(128,128,128,.05);transition:box-shadow .3s,border-color .3s}
+.ank-sd-gauges{display:flex;gap:10px;justify-content:center}
+.ank-sd-gauge{flex:0 1 240px;min-width:0;border:1px solid rgba(128,128,128,.28);border-radius:10px;padding:6px 4px 4px;text-align:center;background:rgba(128,128,128,.05);transition:box-shadow .3s,border-color .3s}
 .ank-sd-gauge.act{border-color:var(--c);box-shadow:0 0 0 2px color-mix(in srgb,var(--c) 30%,transparent)}
 .ank-sd-gtitle{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;opacity:.85}
 .ank-sd-glyph{display:inline-block;width:18px;height:18px;line-height:18px;border-radius:50%;background:var(--c);color:#fff;font-size:11px;margin-right:6px;vertical-align:middle}
-.ank-sd-svg{width:100%;max-width:290px;height:auto;display:block;margin:0 auto}
+.ank-sd-svg{width:100%;max-width:176px;height:auto;display:block;margin:0 auto}
 .ank-sd-track{fill:none;stroke:rgba(128,128,128,.25);stroke-width:12;stroke-linecap:round}
 .ank-sd-fill{fill:none;stroke-width:12;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;transition:stroke-dashoffset .5s cubic-bezier(.2,.8,.2,1),opacity .3s}
 .ank-sd-needle{fill:currentColor;opacity:.82;transform-origin:110px 108px;transform:rotate(135deg);transition:transform .5s cubic-bezier(.2,.8,.2,1)}
@@ -166,7 +167,7 @@ qx.Class.define("ankamon.ui.network.SpeedDash", {
 .ank-sd-val{font-size:30px;font-weight:600;fill:currentColor}
 .ank-sd-unit{font-size:11px;fill:currentColor;opacity:.62;letter-spacing:.04em}
 .ank-sd-gsub{font-size:12px;min-height:17px;opacity:.78}
-.ank-sd-chips{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.ank-sd-chips{display:flex;gap:8px;margin-top:8px;justify-content:center;flex-wrap:wrap}
 .ank-sd-chip{cursor:pointer;border:1px solid rgba(128,128,128,.3);border-radius:8px;padding:6px 10px;min-width:150px;background:rgba(128,128,128,.05);transition:all .2s}
 .ank-sd-chip:hover{background:rgba(128,128,128,.14)}
 .ank-sd-chip.sel{border-color:${C.down};box-shadow:0 0 0 1px ${C.down} inset;background:rgba(47,128,237,.1)}
@@ -176,26 +177,15 @@ qx.Class.define("ankamon.ui.network.SpeedDash", {
 .ank-sd-good{color:${C.ok}}
 </style>
 <div class="ank-sd">
- <div class="ank-sd-head">
-  <div class="ank-sd-target">
-   <div class="ank-sd-trow"><span class="ank-sd-k">Ölçüm hedefi</span><span data-role="t-target"></span></div>
-   <div class="ank-sd-trow"><span class="ank-sd-k">Çıkış arabirimi</span><span data-role="t-iface"></span></div>
-   <div class="ank-sd-trow" style="white-space:normal"><span class="ank-sd-k">Yöntem</span><span class="ank-sd-muted" data-role="t-method"></span></div>
-  </div>
- </div>
- <div class="ank-sd-prog">
-  <div class="ank-sd-ptop"><b data-role="p-text"></b><span data-role="p-pct" class="ank-sd-muted"></span></div>
-  <div class="ank-sd-pbar" data-role="p-bar"><i data-role="p-fill"></i></div>
-  <div class="ank-sd-steps">
-   <div class="ank-sd-step" data-step="ping" style="--c:${C.ping}">1 · Gecikme</div>
-   <div class="ank-sd-step" data-step="down" style="--c:${C.down}">2 · İndirme</div>
-   <div class="ank-sd-step" data-step="up" style="--c:${C.up}">3 · Yükleme</div>
-  </div>
- </div>
  <div class="ank-sd-gauges">
   ${S.gauge("ping", "Gecikme", C.ping, "◔")}
   ${S.gauge("down", "İndirme", C.down, "↓")}
   ${S.gauge("up", "Yükleme", C.up, "↑")}
+ </div>
+ <div class="ank-sd-prog">
+  <div class="ank-sd-ptop"><b data-role="p-text"></b><span data-role="p-pct" class="ank-sd-muted"></span></div>
+  <div class="ank-sd-pbar" data-role="p-bar"><i data-role="p-fill"></i></div>
+  <div class="ank-sd-info ank-sd-muted" data-role="t-info"></div>
  </div>
  <div class="ank-sd-chips" data-role="chips"></div>
 </div>`;
@@ -280,14 +270,11 @@ qx.Class.define("ankamon.ui.network.SpeedDash", {
       const shown = running && partial && partial.name === shownName ? partial : (byName.get(shownName) || null);
       const phase = running && shown && shown === partial ? state.phase : "";
 
-      // Hedef bilgisi
+      // İlerleme + tek satır bilgi (hedef ve çıkış arabirimi)
       const t = state.target || {};
-      this.__set("t-target", `${t.name || "Cloudflare Speed Test"} — ${t.host || "speed.cloudflare.com"}` + (t.ip ? ` (${t.ip})` : ""));
-      this.__set("t-iface", shown ? `${shown.name}${shown.ip ? " (" + shown.ip + ")" : ""} — ${S.KIND[shown.kind] || shown.kind}` +
-        (shown.link_mbps ? `, bağlantı ${this.__rateText(shown.link_mbps)}` : "") : (running ? "Hazırlanıyor…" : "—"));
-      this.__set("t-method", "Her arabirimden ayrı: gecikme (3 bağlantının en kısası), ardından 4 paralel akışla indirme ve yükleme (her biri en çok 8 sn)");
-
-      // İlerleme
+      const info = `Hedef: ${t.name || "Cloudflare Speed Test"} (${t.host || "speed.cloudflare.com"}${t.ip ? " · " + t.ip : ""})` +
+        (shown ? ` · Çıkış: ${shown.name}${shown.ip ? " " + shown.ip : ""}` : "") + " · 4 paralel akış, her yön en çok 8 sn";
+      this.__set("t-info", info);
       const bar = this.q("p-bar");
       bar.classList.toggle("run", running);
       let pct = 0, text;
@@ -307,14 +294,6 @@ qx.Class.define("ankamon.ui.network.SpeedDash", {
       this.__set("p-text", text);
       this.__set("p-pct", state.state === "none" ? "" : `%${pct}`);
       this.q("p-fill").style.width = pct + "%";
-
-      // Adım göstergesi
-      ["ping", "down", "up"].forEach((step, i) => {
-        const el = this.__root.querySelector(`[data-step="${step}"]`);
-        const val = shown ? [shown.ping_ms, shown.down_mbps, shown.up_mbps][i] : null;
-        el.classList.toggle("act", phase === step);
-        el.classList.toggle("done", phase !== step && val !== null && val !== undefined);
-      });
 
       // Ölçekler: iki hız kadranı aynı ölçeği paylaşır (karşılaştırılabilir); üst sınır bağlantı hızı ya da ölçülen en yüksek değer.
       const live = running ? state.live : null;

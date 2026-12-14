@@ -55,7 +55,7 @@ qx.Class.define("ankamon.ui.network.NetActivity", {
   },
 
   statics: {
-    ROW_H: 40,
+    ROW_H: 34,
     HISTORY: 36,
     COLORS: { rx: "#2f80ed", tx: "#8b5cf6" },
 
@@ -78,10 +78,10 @@ qx.Class.define("ankamon.ui.network.NetActivity", {
 .ank-na-dot{width:8px;height:8px;border-radius:50%;background:#16a34a;animation:ank-na-pulse 1.6s ease-in-out infinite}
 @keyframes ank-na-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.7)}}
 .ank-na-list{position:relative}
-.ank-na-row{position:absolute;left:0;right:0;height:${ankamon.ui.network.NetActivity.ROW_H - 4}px;display:flex;align-items:center;gap:10px;
+.ank-na-row{position:absolute;left:0;right:0;height:${ankamon.ui.network.NetActivity.ROW_H - 4}px;display:flex;align-items:center;gap:10px;font-size:12.5px;
  border:1px solid rgba(128,128,128,.22);border-radius:8px;padding:0 10px;background:rgba(128,128,128,.05);transition:top .5s cubic-bezier(.2,.8,.2,1),opacity .4s}
 .ank-na-rank{width:20px;flex:none;text-align:right;opacity:.55;font-variant-numeric:tabular-nums}
-.ank-na-name{width:210px;flex:none;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ank-na-name{width:200px;line-height:1.15;flex:none;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .ank-na-name small{display:block;opacity:.6;font-size:11px;overflow:hidden;text-overflow:ellipsis}
 .ank-na-track{flex:1;min-width:60px;height:14px;border-radius:7px;background:rgba(128,128,128,.18);overflow:hidden;display:flex}
 .ank-na-track i{display:block;height:100%;width:0;transition:width .6s cubic-bezier(.2,.8,.2,1)}
@@ -93,7 +93,7 @@ qx.Class.define("ankamon.ui.network.NetActivity", {
 .ank-na-spark{width:78px;height:22px;flex:none}
 .ank-na-spark polyline{fill:none;stroke:currentColor;stroke-width:1.4;opacity:.6;stroke-linejoin:round}
 .ank-na-empty{padding:18px 8px;text-align:center;opacity:.7}
-.ank-na-help{margin-top:10px;border:1px solid rgba(128,128,128,.25);border-radius:8px;padding:9px 12px;background:rgba(47,128,237,.07);font-size:12.5px}
+.ank-na-help{margin-top:8px;border:1px solid rgba(128,128,128,.25);border-radius:8px;padding:9px 12px;background:rgba(47,128,237,.07);font-size:12px}
 .ank-na-help b{font-weight:600}
 .ank-na-help p{margin:0 0 4px}
 .ank-na-help ul{margin:2px 0 0;padding-left:18px}
@@ -103,18 +103,13 @@ qx.Class.define("ankamon.ui.network.NetActivity", {
   <span class="ank-na-live"><span class="ank-na-dot"></span><span data-role="live">Canlı</span></span></div>
  <div class="ank-na-list" data-role="list"></div>
  <div class="ank-na-help" data-role="help">
-  <p><b>Bu sıralama neyi gösteriyor?</b> Ağdaki cihazların (varlıkların) şu an ağı ne kadar kullandığını. Her cihaz kendi ağ kartından ne kadar veri
-   <span style="color:${C.rx}">indirdiğini</span> ve ne kadar <span style="color:${C.tx}">gönderdiğini</span> bildirir; liste bu ikisinin toplamı en yüksek olandan başlar.
-   Değerler Mbit/sn'dir ve son ölçüm aralığının (yaklaşık 1 dk) ortalamasıdır; anlık değil, birkaç on saniyelik bir özettir.</p>
-  <p><b>Nasıl yorumlamalı?</b></p>
-  <ul>
-   <li>Çubuk ne kadar uzunsa o cihaz ağı o kadar çok kullanıyordur. Çubuklar listedeki en yüksek cihaza göre ölçeklenir; ağ sakinse hepsi kısa kalır.</li>
-   <li>Üstteki internet hızıyla karşılaştırın: ilk birkaç cihazın toplamı internet hızına yaklaşıyorsa ağın yavaşlığının nedeni büyük olasılıkla bu cihazlardır.</li>
-   <li>Yüksek değer tek başına arıza değildir (güncelleme, yedekleme, video olabilir). Sürekli en üstte duran beklenmedik bir cihaz ise incelenmelidir.</li>
-   <li>Ölçüm programı (node_exporter) olmayan cihazlar listede görünmez; bu liste sunucunun yaptığı hız testini içermez.</li>
-  </ul>
- </div>
-</div>`;
+  <p><b>Bu sıralama neyi gösteriyor?</b> Her cihazın ağ kartlarından geçen veriyi: son iki ölçüm arasında (yaklaşık 1 dk) ağdan
+   <span style="color:${C.rx}">aldığı (↓)</span> ve ağa <span style="color:${C.tx}">gönderdiği (↑)</span> ortalama hız, Mbit/sn. Liste ikisinin toplamına göre, en yüksekten sıralanır.
+   Değerler anlık değil son dakikanın ortalamasıdır ve cihazın kendi sayaçlarından (cihazdaki ölçüm programı, node_exporter) gelir.</p>
+  <p><b>Nasıl yorumlamalı?</b> Çubuk ne kadar uzunsa cihaz ağı o kadar çok kullanıyordur; çubuklar listedeki en yüksek cihaza göre ölçeklenir. Üstteki internet hızıyla kıyaslayın: ilk
+   birkaç cihazın toplamı internet hızına yaklaşıyorsa yavaşlığın nedeni büyük olasılıkla onlardır. Yüksek değer tek başına arıza değildir (güncelleme, yedekleme, video);
+   sürekli en üstte duran beklenmedik bir cihaz incelenmelidir. «Ölçüm yok» yazan cihazlarda ölçüm programı bulunmaz: trafik yok demek değil, ölçülemiyor demektir.</p>
+ </div>`;
     }
   },
 
@@ -136,9 +131,20 @@ qx.Class.define("ankamon.ui.network.NetActivity", {
       this.__draw();
     },
 
-    /** Sıralanabilir (verisi olan) varlıkların sayısı. */
+    /** Listelenebilir varlık sayısı (verisi olmayanlar dahil). */
     total() {
-      return this.__ranked().length;
+      return this.__all().length;
+    },
+
+    /** Ağ ölçümü olanlar (toplam trafiğe göre) + ölçümü olmayan cihazlar (ada göre, sonda, «ölçüm yok»). */
+    __all() {
+      const ranked = this.__ranked();
+      const have = new Set(ranked.map(r => String(r.id)));
+      const name = d => (d.label || d.hostname || d.ip || "").toLowerCase();
+      const rest = [...this.__devices.values()].filter(d => !have.has(String(d.id)))
+        .sort((a, b) => name(a).localeCompare(name(b), "tr"))
+        .map(d => ({ id: String(d.id), nodata: true, rx: 0, tx: 0, total: 0, time: null, device: d }));
+      return ranked.concat(rest);
     },
 
     /** Cihaz adları (kimlik → cihaz kaydı); seyrek tazelenir. */
@@ -188,22 +194,23 @@ qx.Class.define("ankamon.ui.network.NetActivity", {
     /** Pencere yüksekliği: gösterilen satır sayısına göre (liste + açıklama sabit payı). */
     __fit() {
       const N = ankamon.ui.network.NetActivity;
-      const rows = Math.max(1, Math.min(this.__limit, this.__ranked().length));
+      const rows = Math.max(1, Math.min(this.__limit, this.__all().length));
       const box = this.__root && this.__root.querySelector(".ank-na");
       // Görünürken gerçek içerik yüksekliği (açıklama metni genişliğe göre sarılır); önce kaba kestirim.
-      this.setHeight(box && box.offsetHeight ? box.offsetHeight + 8 : 34 + rows * N.ROW_H + 8 + 190);
+      this.setHeight(box && box.offsetHeight ? box.offsetHeight + 8 : 30 + rows * N.ROW_H + 8 + 130);
     },
 
     __draw() {
       this.__fit();
-      this.fireDataEvent("changeCount", { shown: Math.min(this.__limit, this.__ranked().length), total: this.__ranked().length });
+      this.fireDataEvent("changeCount", { shown: Math.min(this.__limit, this.__all().length), total: this.__all().length });
       if (!this.__root) {
         return;
       }
       const N = ankamon.ui.network.NetActivity, esc = qx.bom.String.escape;
       const list = this.__root.querySelector('[data-role="list"]');
       const ranked = this.__ranked();
-      const shown = ranked.slice(0, this.__limit);
+      const all = this.__all();
+      const shown = all.slice(0, this.__limit);
       list.style.height = Math.max(shown.length, 1) * N.ROW_H + "px";
       const scale = Math.max(shown.length ? shown[0].total : 0, 1); // 1 Mbit/sn altı: ağ sakin, çubuklar kısa kalsın
 
@@ -212,7 +219,7 @@ qx.Class.define("ankamon.ui.network.NetActivity", {
         if (!empty) {
           list.insertAdjacentHTML("afterbegin", '<div class="ank-na-empty"></div>');
         }
-        list.querySelector(".ank-na-empty").textContent = this.__error || "Henüz ağ trafiği ölçümü olan varlık yok (ölçüm programı kurulu cihazlar ilk taramadan sonra görünür).";
+        list.querySelector(".ank-na-empty").textContent = this.__error || "Listelenecek varlık yok.";
       } else if (empty) {
         empty.remove();
       }
@@ -242,16 +249,16 @@ qx.Class.define("ankamon.ui.network.NetActivity", {
         el.querySelector(".ank-na-rank").textContent = String(i + 1);
         set("name", name);
         set("ip", [d.hostname && d.hostname !== name ? d.hostname : "", d.ip || ""].filter(Boolean).join(" · "));
-        set("total", `${N.mbit(r.total)} Mbit/sn`);
-        set("split", `↓${N.mbit(r.rx)} ↑${N.mbit(r.tx)}`);
+        set("total", r.nodata ? "ölçüm yok" : `${N.mbit(r.total)} Mbit/sn`);
+        set("split", r.nodata ? "" : `↓${N.mbit(r.rx)} ↑${N.mbit(r.tx)}`);
         el.style.top = i * N.ROW_H + "px";
-        el.title = `${name}: indirme ${N.mbit(r.rx)} Mbit/sn, gönderme ${N.mbit(r.tx)} Mbit/sn (son ölçüm aralığı ortalaması)`;
+        el.title = r.nodata ? `${name}: ağ ölçümü yok — cihazda ölçüm programı (node_exporter) kurulu ya da çalışır durumda değil; trafiği ölçülemiyor (trafik yok demek değildir).` : `${name}: indirme ${N.mbit(r.rx)} Mbit/sn, gönderme ${N.mbit(r.tx)} Mbit/sn (son ölçüm aralığı ortalaması)`;
         // Çubuk: yüzde, ölçeğe göre; toplam çok küçükse en az 0 genişlik (görünmez).
         el.querySelector(".rx").style.width = Math.min(100, 100 * r.rx / scale) + "%";
         el.querySelector(".tx").style.width = Math.min(100 - 100 * r.rx / scale, 100 * r.tx / scale) + "%";
         // Eski veri (5 dk'dan eski ölçüm) soluk gösterilir.
         const age = r.time ? (Date.now() - Date.parse(r.time)) / 1000 : 0;
-        el.style.opacity = age > 300 ? "0.5" : "1";
+        el.style.opacity = r.nodata || age > 300 ? "0.5" : "1";
         // Geçmiş çizgisi
         const hist = this.__history.get(r.id) || [];
         const poly = el.querySelector("polyline");
@@ -273,9 +280,10 @@ qx.Class.define("ankamon.ui.network.NetActivity", {
       // Üst bilgi: en yeni örneğin yaşı
       const newest = ranked.reduce((best, r) => r.time && (!best || Date.parse(r.time) > Date.parse(best)) ? r.time : best, null);
       const live = this.__root.querySelector('[data-role="live"]');
+      const coverage = all.length ? ` · ${ranked.length}/${all.length} cihazda ölçüm var` : "";
       const ageText = newest ? Math.max(0, Math.round((Date.now() - Date.parse(newest)) / 1000)) : null;
       this.__fit();
-      live.textContent = ageText === null ? "Canlı" : `Canlı · en yeni örnek ${ageText < 90 ? ageText + " sn" : Math.round(ageText / 60) + " dk"} önce`;
+      live.textContent = "Canlı" + coverage + (ageText === null ? "" : ` · en yeni örnek ${ageText < 90 ? ageText + " sn" : Math.round(ageText / 60) + " dk"} önce`);
     },
 
     /** Zamanla değişen etiketler (örnek yaşı) için dışarıdan çağrılır. */

@@ -27,23 +27,23 @@
  * Ağlar ▸ Hız testi (kullanıcı isteği 2026-12-14, görsel yenileme 2026-12-15): sunucunun bütün arabirimlerinin internet gecikme /
  * indirme / yükleme hızı, hız ölçüm sitelerindeki gibi canlı kadranlarla (bkz. SpeedDash); altında varlıkların ağ etkinliği
  * (bkz. NetActivity — Varlıklar tablosundaki D/U Mbit/sn verisi). Ölçüm arka planda sürer (backend SpeedTestApi, worker speedtest.py);
- * ölçüm sürerken durum 0,6 sn'de bir yoklanır, açılışta son sonuç gösterilir. Pencere kapanınca ölçüm durmaz, yalnız yoklama biter.
+ * ölçüm sürerken durum 0,4 sn'de bir yoklanır, açılışta son sonuç gösterilir. Pencere kapanınca ölçüm durmaz, yalnız yoklama biter.
  * Ağ etkinliği grafiği pencere açık kaldıkça (sekme görünürken) canlı tazelenir.
  */
 qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
   type: "static",
 
   statics: {
-    POLL_RUNNING_MS: 600,
+    POLL_RUNNING_MS: 400,
     ACTIVITY_MS: 5000,
     DEVICES_MS: 60000,
     START_GRACE_MS: 8000,   // «Testi başlat»tan sonra sunucunun «çalışıyor» durumunu yazmasını bekleme üst süresi
 
     show() {
       const W = ankamon.ui.network.SpeedTestWindow;
-      const win = ankamon.ui.Dialog.window("Hız testi", 1060, { maximizable: true });
+      const win = ankamon.ui.Dialog.window("Hız testi", 900, { maximizable: true });
       const root = qx.core.Init.getApplication().getRoot().getBounds();
-      win.setHeight(Math.max(520, Math.min(920, (root ? root.height : 900) - 40)));
+      win.setHeight(Math.max(480, Math.min(740, (root ? root.height : 800) - 60)));
 
       let selected = null;
       let lastState = { state: "none", results: [] };

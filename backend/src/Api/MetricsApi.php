@@ -100,7 +100,8 @@ final class MetricsApi
         );
         $cpuByDevice = array_column($cpu, 'cpu', 'device_id');
         // Ağ trafiği: arayüz başına SON iki örnek arasındaki bayt artışı (tarama aralığı, varsayılan 60 sn),
-        // tüm fiziksel arayüzlerin (kablolu + Wi-Fi; lo/docker vb. reshape.star'da elenir) toplamı.
+        // tüm fiziksel arayüzlerin (kablolu + Wi-Fi; lo/docker vb. reshape.star'da elenir) toplamı. Başka arayüzün trafiğini
+        // yeniden sayan köprü/tünel/bağ arayüzleri (br0, tailscale0, wg0, bond0…) hariçtir: yoksa trafik iki katına çıkıyordu.
         // Sayaç sıfırlanmışsa (yeniden başlatma) o aralık eksi çıkar ve sayılmaz.
         $net = Db::all(
             "SELECT device_id,
@@ -113,6 +114,7 @@ final class MetricsApi
                          FROM v_metrics
                          WHERE time > now() - interval '5 minutes'
                            AND name IN ('node_network_receive_bytes_total', 'node_network_transmit_bytes_total')
+                           AND device !~ '^(br[0-9]|tailscale|wg[0-9]|tun|tap|zt|vnet|macvtap|bond)'
                          WINDOW w AS (PARTITION BY device_id, name, device ORDER BY time)) samples
                    WHERE prev_value IS NOT NULL
                    ORDER BY device_id, name, device, time DESC) last_interval

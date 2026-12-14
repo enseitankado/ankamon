@@ -34,7 +34,7 @@ UP_URL = f"https://{HOST}/__up"
 PING_URL = f"https://{HOST}/__down?bytes=0"
 TARGET_NAME = "Cloudflare Speed Test"
 STEPS_PER_IFACE = 3   # gecikme + indirme + yükleme (ilerleme çubuğu bu adımlarla ilerler)
-SAMPLE_EVERY = 0.4    # sn; canlı kadran için arabirim sayacı örnekleme aralığı
+SAMPLE_EVERY = 0.25   # sn; canlı kadran için arabirim sayacı örnekleme aralığı
 STREAMS = 4          # paralel akış: tek akış gecikmeli hatlarda hattı doldurmaz
 SECONDS = 8          # her yönün üst süresi (curl -m)
 UPLOAD_BYTES = 30_000_000
@@ -149,13 +149,13 @@ def counter(name: str, upload: bool) -> int:
 
 
 def sample_live(name: str, upload: bool, stop: threading.Event, on_rate) -> None:
-    """Test sürerken arabirim sayacından anlık hızı (Mb/s) kadrana bildirir; yalnız görsel — sonuç curl'den hesaplanır."""
-    last_bytes, last_t = counter(name, upload), time.monotonic()
+    """Test sürerken kadrana, testin başından beri arabirim sayacından ölçülen ORTALAMA hızı (Mb/s) bildirir: TCP'nin yavaş
+    başlangıcı yüzünden değer sıfırdan artarak oturur ve test sonunda sonuca yaklaşır. Yalnız görsel — sonuç curl'den hesaplanır."""
+    base_bytes, t0 = counter(name, upload), time.monotonic()
     while not stop.wait(SAMPLE_EVERY):
         now_bytes, now_t = counter(name, upload), time.monotonic()
-        if now_t > last_t and now_bytes >= last_bytes:
-            on_rate(round((now_bytes - last_bytes) * 8 / (now_t - last_t) / 1e6, 1))
-        last_bytes, last_t = now_bytes, now_t
+        if now_t > t0 and now_bytes >= base_bytes:
+            on_rate(round((now_bytes - base_bytes) * 8 / (now_t - t0) / 1e6, 1))
 
 
 def throughput(name: str, upload: str | None, cacert: str | None, on_rate=None) -> tuple[float | None, str | None]:
