@@ -71,8 +71,12 @@ def _classify(data: bytes) -> str:
     return "L2"
 
 
-def observe(iface_names: list[str], exclude_macs: set[str], window: float) -> dict[str, dict]:
+def observe(iface_names: list[str], exclude_macs: set[str], window: float,
+            exclude_dst: set[str] | None = None) -> dict[str, dict]:
     """`window` sn pasif dinler. {mac: {pps, kbps, proto}} — mac küçük harf 'aa:bb:..' biçiminde.
+
+    exclude_dst verilirse hedef MAC'i bu kümede olan frame'ler de sayılmaz (ör. hız testi sırasında yönlendiricinin
+    sunucuya indirdiği test trafiği yönlendiriciyi «en hareketli cihaz» göstermesin — bkz. speedtest.activity_loop).
 
     Yalnız kaynak MAC'i exclude_macs (sunucunun kendi arabirimleri) DIŞINDA olan frame'ler sayılır:
     yani cihazların AĞA yaptığı, sunucunun görebildiği akışlar. proto = pencerede en çok görülen etiket.
@@ -89,6 +93,7 @@ def observe(iface_names: list[str], exclude_macs: set[str], window: float) -> di
     if not socks:
         return {}
     exclude = {m.lower() for m in exclude_macs}
+    exclude_to = {m.lower() for m in exclude_dst} if exclude_dst else None
     pkts: collections.Counter = collections.Counter()
     bits: collections.Counter = collections.Counter()
     protos: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
@@ -109,6 +114,8 @@ def observe(iface_names: list[str], exclude_macs: set[str], window: float) -> di
                     continue
                 mac = ":".join("%02x" % b for b in data[6:12])
                 if mac in exclude:
+                    continue
+                if exclude_to and ":".join("%02x" % b for b in data[0:6]) in exclude_to:
                     continue
                 pkts[mac] += 1
                 bits[mac] += len(data) * 8

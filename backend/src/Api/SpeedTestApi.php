@@ -37,7 +37,7 @@ use Ankamon\Core\Settings;
 
 /**
  * Ağ ▸ Varlıklar ▸ Ağlar ▸ Hız testi (kullanıcı isteği 2026-12-14): sunucunun bütün arabirimlerinin internet hızı.
- * Ölçümü arka planda worker/ankamon/speedtest.py yapar (arabirim başına gecikme + indirme + yükleme, ~15 sn/arabirim);
+ * Ölçümü arka planda worker/ankamon/speedtest.py (root servis «speedtest», istek dosyasıyla) yapar (arabirim başına gecikme + indirme + yükleme, ~15 sn/arabirim);
  * ilerleme ve sonuç /tmp/ankamon-speedtest.json'a yazılır, arayüz status() ile yoklar. Aynı anda tek ölçüm çalışır
  * (testler hattı paylaştığından birbirini bozardı); son sonuç yeni ölçüme kadar kalır.
  */
@@ -45,6 +45,8 @@ final class SpeedTestApi
 {
     private const STATE = '/tmp/ankamon-speedtest.json';
     private const LOCK = '/tmp/ankamon-speedtest.lock';
+    private const REQUEST = '/tmp/ankamon-speedtest.req';   // root servis (supervisord «speedtest») görünce ölçümü başlatır
+    private const SKIP_IFACE = '/^(lo|docker|br-|veth|virbr|tun|tap)/';   // worker speedtest.SKIP ile aynı
     private const STALE_AFTER = 600;   // sn; süreç ölmüş ya da takılmışsa «çalışıyor» durumu bu süreden sonra yok sayılır
     private const STARTUP_GRACE = 20;
     private const HISTORY_KEY = 'speedtest_history';
@@ -57,7 +59,25 @@ final class SpeedTestApi
         if ($state['state'] === 'done' && empty($state['recorded'])) {
             self::record($state);
         }
+        // Pencere açılınca ölçülebilecek arabirimler (bağlı olanlar) hemen görünsün — ölçüm hiç yapılmamış olsa da.
+        $state['available'] = self::available();
         return $state;
+    }
+
+    /** Ölçülebilir arabirimler: sanal olmayan, açık ve bağlantısı (carrier) olan. */
+    private static function available(): array
+    {
+        $out = [];
+        foreach (@scandir('/sys/class/net') ?: [] as $name) {
+            if ($name === '.' || $name === '..' || preg_match(self::SKIP_IFACE, $name)) {
+                continue;
+            }
+            if (trim((string) @file_get_contents("/sys/class/net/$name/carrier")) === '1') {
+                $out[] = $name;
+            }
+        }
+        sort($out);
+        return $out;
     }
 
     /** Geçmiş ölçümler (en yeni başta): [{started, finished, interrupted, target, results}] — Hız testi ▸ Geçmiş sekmesi. */
@@ -65,43 +85,6 @@ final class SpeedTestApi
     {
         $list = Settings::get(self::HISTORY_KEY);
         return ['history' => is_array($list) ? array_values($list) : []];
-    }
-
-    /**
-     * POST /network/speedtest/activity {started, devices: [{id, name, score}]}: ölçüm süresince ağ etkinliğinin ortalaması
-     * (arayüz ölçüm boyunca toplar, bitince gönderir) o ölçümün geçmiş kaydına eklenir; pencere yeniden açılınca gösterilir.
-     */
-    public function activity(Request $request, array $user): array
-    {
-        $body = $request->body();
-        $started = (int) ($body['started'] ?? 0);
-        $devices = [];
-        foreach (array_slice((array) ($body['devices'] ?? []), 0, 500) as $d) {
-            if (!is_array($d) || !isset($d['id'], $d['score'])) {
-                continue;
-            }
-            $devices[] = ['id' => (int) $d['id'], 'name' => mb_substr((string) ($d['name'] ?? ''), 0, 120),
-                'score' => max(0, min(100, (int) $d['score']))];
-        }
-        $lock = fopen(self::LOCK, 'c');
-        if ($lock === false || !flock($lock, LOCK_EX)) {
-            throw ApiError::badRequest('Kilit alınamadı.');
-        }
-        try {
-            $list = Settings::get(self::HISTORY_KEY);
-            $list = is_array($list) ? array_values($list) : [];
-            foreach ($list as $i => $h) {
-                if ((int) ($h['started'] ?? 0) === $started) {
-                    $list[$i]['activity'] = $devices;
-                    Settings::set(self::HISTORY_KEY, $list);
-                    return ['ok' => true];
-                }
-            }
-        } finally {
-            flock($lock, LOCK_UN);
-            fclose($lock);
-        }
-        throw ApiError::badRequest('Bu ölçüm geçmişte yok.');
     }
 
     /**
@@ -127,6 +110,7 @@ final class SpeedTestApi
                 array_unshift($list, [
                     'started' => $fresh['started'], 'finished' => $fresh['finished'] ?? null, 'interrupted' => !empty($fresh['interrupted']),
                     'target' => $fresh['target'] ?? null,
+                    'activity' => array_slice((array) ($fresh['activity'] ?? []), 0, 300),
                     'results' => array_map(fn($r) => array_intersect_key((array) $r, array_flip($keep)), $fresh['results'] ?? []),
                 ]);
                 Settings::set(self::HISTORY_KEY, array_slice($list, 0, self::HISTORY_MAX));
@@ -159,12 +143,14 @@ final class SpeedTestApi
                 throw ApiError::badRequest('Hız testi zaten çalışıyor.');
             }
             // pid 0: süreç henüz kendi pid'ini yazmadı (bkz. read: STARTUP_GRACE). Hedef bilgisi python yazana dek boş.
-            $initial = ['state' => 'running', 'started' => time(), 'pid' => 0, 'total' => 0, 'steps_total' => 0, 'step' => 0, 'interfaces' => [], 'partial' => null,
+            $initial = ['state' => 'running', 'started' => time(), 'pid' => 0, 'total' => 0, 'steps_total' => 0, 'step' => 0, 'interfaces' => [], 'partial' => null, 'activity' => [], 'activity_windows' => 0, 'activity_note' => '',
                 'current' => null, 'current_ip' => '', 'phase' => 'start', 'phase_label' => 'Hazırlanıyor', 'live' => null,
                 'target' => ['name' => 'Cloudflare Speed Test', 'host' => 'speed.cloudflare.com', 'ip' => ''], 'results' => []];
             file_put_contents(self::STATE, json_encode($initial, JSON_UNESCAPED_UNICODE), LOCK_EX);
-            // Sabit komut: kullanıcı girdisi içermez. setsid: php-fpm isteği bitince süreç onunla birlikte ölmesin.
-            exec('cd /tmp && PYTHONPATH=/opt/ankamon/worker setsid nohup python3 -m ankamon.speedtest >/dev/null 2>&1 &');
+            // Ölçümü root servis yapar (paralel ağ etkinliği ölçümü ham paket yakalar; php-fpm «nobody» yapamaz).
+            if (@file_put_contents(self::REQUEST, (string) time()) === false) {
+                throw ApiError::badRequest('Hız testi başlatılamadı (istek yazılamadı).');
+            }
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);

@@ -24,21 +24,16 @@
  * korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
 
 /**
- * Hız testi ▸ Ölçüm sekmesinin «Ağ etkinliği» grafiği (kullanıcı isteği 2026-12-15): Varlıklar tablosundaki «Ağ etkinliği» değeri
- * (0–100, en hareketli cihaz = 100; kaynak worker netscan/flows.py — sunucunun ~30 sn'lik pasif dinlemede cihazdan gördüğü trafik).
- *
- * Sürekli değil: yalnız hız testi sürerken toplanır. Ölçüm süresince (başlangıçtan önceki son gözlem penceresi dahil) gelen her
- * gözlem (cihaz + gözlem zamanı) bir kez sayılır; çubuk cihazın bu gözlemlerinin ortalamasının en yüksek ortalamaya oranıdır.
- * Ölçüm bitince sonuç donar (snapshot) ve geçmiş kaydına eklenir; pencere yeniden açılınca son ölçümünkü gösterilir.
- * Satırlar yerinde güncellenir; içerik alandan uzunsa yalnız bu alan kayar.
+ * Hız testi ▸ Ölçüm sekmesinin «Ağ etkinliği» grafiği (kullanıcı isteği 2026-12-15): hız testiyle PARALEL ölçülen ağ etkinliği
+ * (worker speedtest.activity_loop — sunucunun 5 sn'lik pasif yakalama pencerelerinde her cihazdan gördüğü trafiğin ölçüm süresince
+ * ortalaması; en hareketli cihaz = 100). Varlıklar tablosundan alınmaz. Ölçüm sürerken her pencerede güncellenir, bitince donar
+ * ve geçmiş kaydına girer. Satırlar yerinde güncellenir; içerik alandan uzunsa yalnız bu alan kayar.
  */
 qx.Class.define("ankamon.ui.network.NetActivity", {
   extend: qx.ui.embed.Html,
 
   construct() {
     this.base(arguments, ankamon.ui.network.NetActivity.skeleton());
-    this.__samples = new Map();
-    this.__names = new Map();
     this.__rowEls = new Map();
     this.__rows = [];
     this.set({ overflowX: "hidden", overflowY: "auto", minHeight: 90, textColor: "text-primary-on-surface" });
@@ -55,7 +50,6 @@ qx.Class.define("ankamon.ui.network.NetActivity", {
 
   statics: {
     ROW_H: 26,
-    FLOW_WINDOW: 30,   // sn; netscan gözlem penceresi (NETSCAN_FLOW_WINDOW) — başlangıçla örtüşen son gözlem de sayılır
     COLOR: "#2f80ed",
 
     skeleton() {
@@ -79,12 +73,9 @@ qx.Class.define("ankamon.ui.network.NetActivity", {
   members: {
     __root: null,
     __limit: 10,
-    __since: null,
-    __samples: null,
-    __names: null,
     __rowEls: null,
     __rows: null,
-    __empty: "Ağ etkinliği hız testi sırasında ölçülür: «Testi başlat» ile ölçüm süresince ortalaması burada görünür.",
+    __empty: "",
 
     getLimit() {
       return this.__limit;
@@ -99,56 +90,10 @@ qx.Class.define("ankamon.ui.network.NetActivity", {
       return this.__rows.length;
     },
 
-    /** Hız testi başladı (sunucu saatiyle başlangıç): toplama sıfırlanır. */
-    begin(started) {
-      this.__since = started - ankamon.ui.network.NetActivity.FLOW_WINDOW;
-      this.__samples = new Map();
-      this.__rows = [];
-      this.__empty = "Ölçülüyor — ilk gözlem bekleniyor (netscan yaklaşık 35 sn'de bir gözler)…";
-      this.__draw();
-    },
-
-    /** Ölçüm sürerken GET /network/devices yanıtı: ölçüm süresine düşen her yeni gözlem bir kez eklenir. */
-    add(devices) {
-      if (this.__since === null) {
-        return;
-      }
-      (devices || []).forEach(d => {
-        if (!d.flow_at || d.flow_at < this.__since || d.flow_kbps === null || d.flow_kbps === undefined) {
-          return;
-        }
-        const map = this.__samples.get(d.id) || new Map();
-        map.set(d.flow_at, d.flow_kbps);
-        this.__samples.set(d.id, map);
-        this.__names.set(d.id, ankamon.ui.network.Ops.deviceName(d) || d.ip || `#${d.id}`);
-      });
-      const avg = [...this.__samples].map(([id, map]) => ({ id, name: this.__names.get(id), kbps: [...map.values()].reduce((a, b) => a + b, 0) / map.size }));
-      const max = Math.max(0, ...avg.map(r => r.kbps));
-      this.__rows = avg.map(r => ({ id: r.id, name: r.name, score: max > 0 ? Math.round(100 * r.kbps / max) : 0 }))
-        .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name, "tr"));
-      if (!this.__rows.length) {
-        this.__empty = "Ölçülüyor — ilk gözlem bekleniyor (netscan yaklaşık 35 sn'de bir gözler)…";
-      }
-      this.__draw();
-    },
-
-    /** Ölçüm bitti: toplama durur. @return {Array} [{id, name, score}] — geçmişe kaydedilecek sonuç */
-    finish() {
-      this.__since = null;
-      if (!this.__rows.length) {
-        this.__empty = "Ölçüm süresince ağda gözlem yapılamadı.";
-        this.__draw();
-      }
-      return this.__rows.slice();
-    },
-
-    /** Kayıtlı (geçmişteki) sonuç: [{id, name, score}] */
-    setSnapshot(rows) {
-      if (this.__since !== null) {
-        return;   // ölçüm sürüyor: canlı toplama öncelikli
-      }
-      this.__rows = (rows || []).slice().sort((a, b) => b.score - a.score);
-      this.__empty = rows ? "Son ölçümde ağda gözlem yapılamadı." : this.__empty;
+    /** @param rows {Array} [{id, name, score}] (score 0–100) @param emptyText {String} liste boşken yazılacak */
+    setRows(rows, emptyText) {
+      this.__rows = (rows || []).slice().sort((a, b) => b.score - a.score || String(a.name).localeCompare(String(b.name), "tr"));
+      this.__empty = emptyText || "";
       this.__draw();
     },
 

@@ -174,10 +174,12 @@ qx.Class.define("ankamon.ui.network.SpeedDash", {
 .ank-sd-unit{font-size:13px;fill:currentColor;opacity:.62;letter-spacing:.04em}
 .ank-sd-gsub{font-size:12px;min-height:17px;opacity:.78}
 .ank-sd-top{display:flex;gap:10px;align-items:stretch}
-.ank-sd-chips{display:flex;flex-direction:column;gap:6px;width:130px;flex:none;justify-content:center}
+.ank-sd-chips{display:flex;flex-direction:column;gap:6px;width:150px;flex:none;justify-content:center}
 .ank-sd-chip{cursor:pointer;border:1px solid rgba(128,128,128,.3);border-radius:7px;padding:5px 8px;font-size:12px;background:rgba(128,128,128,.05);transition:all .2s;display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden}
 .ank-sd-chip span{overflow:hidden;text-overflow:ellipsis}
 .ank-sd-dot{width:8px;height:8px;border-radius:50%;flex:none;background:rgba(128,128,128,.5)}
+.ank-sd-chip.cur{background:#2f80ed;border-color:#2f80ed;color:#fff;font-weight:600;box-shadow:0 0 0 3px rgba(47,128,237,.28)}
+.ank-sd-chip.cur .ank-sd-dot{background:#fff}
 .ank-sd-dot.ok{background:#16a34a}.ank-sd-dot.err{background:#dc2626}.ank-sd-dot.cur{background:#2f80ed;animation:ank-sd-blink 1s ease-in-out infinite}
 @keyframes ank-sd-blink{50%{opacity:.3}}
 .ank-sd-chip:hover{background:rgba(128,128,128,.14)}
@@ -289,7 +291,11 @@ qx.Class.define("ankamon.ui.network.SpeedDash", {
       const results = state.results || [];
       const byName = new Map(results.map(r => [r.name, r]));
       const partial = running ? state.partial : null;
-      const names = (state.interfaces && state.interfaces.length) ? state.interfaces : results.map(r => r.name);
+      // Arabirimler: ölçülen/ölçülmüş olanlar; hiç ölçüm yoksa (ya da yeni bağlanan varsa) şu an bağlı olanlar (state.available).
+      const available = state.available || null;
+      const base = (state.interfaces && state.interfaces.length) ? state.interfaces : results.map(r => r.name);
+      const names = base.filter(n => byName.has(n) || !available || available.includes(n))
+        .concat((available || []).filter(n => !base.includes(n)));
 
       // Hangi arabirim gösterilir: ölçülen; değilse seçilen; yoksa verisi olan ilk (yoksa ilk).
       const firstGood = results.find(r => !r.error) || results.find(r => !S.skipped(r)) || null;
@@ -361,7 +367,7 @@ qx.Class.define("ankamon.ui.network.SpeedDash", {
         const dot = isCur ? "cur" : (r ? (r.error ? "err" : "ok") : "");
         const tip = r ? (r.error ? r.error : `↓ ${this.__rateText(r.down_mbps)} · ↑ ${this.__rateText(r.up_mbps)} · ${r.ping_ms === null ? "—" : Math.round(r.ping_ms) + " ms"}` +
           (r.ip ? ` · ${r.ip}` : "") + (r.link_mbps ? ` · bağlantı ${this.__rateText(r.link_mbps)}` : "")) : (isCur ? state.phase_label || "Ölçülüyor" : (running ? "Sırada" : "Ölçülmedi"));
-        return `<div class="ank-sd-chip${name === shownName ? " sel" : ""}" data-iface="${esc(name)}" title="${esc(this.label(name) + " — " + tip)}">` +
+        return `<div class="ank-sd-chip${isCur ? " cur" : (name === shownName ? " sel" : "")}" data-iface="${esc(name)}" title="${esc(this.label(name) + " — " + tip)}">` +
           `<i class="ank-sd-dot ${dot}"></i><span>${esc(this.label(name))}</span></div>`;
       }).join("");
       this.__setHtml("chips", chips);

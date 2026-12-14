@@ -25,7 +25,8 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-STATE = "/tmp/ankamon-speedtest.json"   # PHP (nobody) başlatır ve okur; /run/ankamon yalnız root yazar
+STATE = "/tmp/ankamon-speedtest.json"   # root servis yazar, PHP (nobody) okur ve «recorded» işaretler (dosya 0666)
+REQUEST = "/tmp/ankamon-speedtest.req"  # PHP «Testi başlat»ta oluşturur; serve() görünce ölçümü başlatır
 MEB_CA = "/opt/ankamon/certs/meb-ca.crt"
 SYSTEM_CA = "/etc/ssl/certs/ca-certificates.crt"
 HOST = "speed.cloudflare.com"
@@ -34,6 +35,7 @@ UP_URL = f"https://{HOST}/__up"
 PING_URL = f"https://{HOST}/__down?bytes=0"
 TARGET_NAME = "Cloudflare Speed Test"
 STEPS_PER_IFACE = 3   # gecikme + indirme + yükleme (ilerleme çubuğu bu adımlarla ilerler)
+ACTIVITY_WINDOW = 5.0  # sn; paralel ağ etkinliği ölçümünün pencere süresi (her pencere bir örnek; ortalama bunlardan)
 SAMPLE_EVERY = 0.25   # sn; canlı kadran için arabirim sayacı örnekleme aralığı
 STREAMS = 4          # paralel akış: tek akış gecikmeli hatlarda hattı doldurmaz
 SECONDS = 8          # her yönün üst süresi (curl -m)
@@ -218,7 +220,43 @@ def write_state(state: dict) -> None:
     with WRITE_LOCK:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(state, f, ensure_ascii=False)
+        os.chmod(tmp, 0o666)   # PHP (nobody) geçmişe aldığını dosyaya işaretler
         os.replace(tmp, STATE)
+
+
+def activity_loop(stop: threading.Event, publish) -> None:
+    """Hız testiyle PARALEL ağ etkinliği ölçümü (kullanıcı isteği 2026-12-15): taraması açık cihaz ağlarında ACTIVITY_WINDOW sn'lik
+    pencerelerle pasif yakalama (netscan/flows.observe, root ister). Her cihazın pencere başına kbit/sn'si toplanır; ortalama =
+    toplam / pencere sayısı (görülmediği pencere 0 sayılır), en yüksek ortalama = 100. Sunucunun kendi trafiği (kaynak ya da hedef
+    sunucu — hız testi dahil) sayılmaz. publish(rows, windows, note) her pencere sonunda çağrılır."""
+    try:
+        from . import db
+        from .netscan import flows, ifaces, store
+        with db.connect() as conn:
+            nets = ifaces.networks()
+            cap = [n["iface"] for n in store.scannable(conn, [dict(n) for n in nets])]
+            own = {mac for n in nets for (mac, _name) in n["local_macs"].values()}
+            devices = {r["mac"]: (r["id"], r["name"]) for r in conn.execute(
+                "SELECT id, mac::text AS mac, coalesce(nullif(label, ''), nullif(hostname, ''), host(ip), mac::text) AS name"
+                " FROM net_devices").fetchall()}
+    except Exception as e:  # veritabanı/yetki yoksa hız testi yine sürer
+        publish([], 0, f"Ağ etkinliği ölçülemedi: {e}")
+        return
+    if not cap:
+        publish([], 0, "Taraması açık cihaz ağı yok: ağ etkinliği ölçülmedi")
+        return
+    sums: dict[str, float] = {}
+    windows = 0
+    while not stop.is_set():
+        seen = flows.observe(cap, own, ACTIVITY_WINDOW, exclude_dst=own)
+        windows += 1
+        for mac, f in seen.items():
+            if mac in devices:
+                sums[mac] = sums.get(mac, 0.0) + f["kbps"]
+        top = max(sums.values(), default=0.0)
+        rows = sorted(({"id": devices[m][0], "name": devices[m][1], "score": round(100 * v / top) if top > 0 else 0}
+                       for m, v in sums.items()), key=lambda r: (-r["score"], r["name"]))
+        publish(rows[:300], windows, "")
 
 
 PHASES = {"start": "Hazırlanıyor", "ping": "Gecikme ölçülüyor", "down": "İndirme ölçülüyor", "up": "Yükleme ölçülüyor"}
@@ -234,8 +272,16 @@ def main() -> int:
     state = {"state": "running", "started": started, "pid": os.getpid(), "total": len(names),
              "steps_total": len(names) * STEPS_PER_IFACE, "step": 0, "interfaces": names, "partial": None, "current": None, "current_ip": "", "phase": "start",
              "phase_label": PHASES["start"], "live": None, "target": {"name": TARGET_NAME, "host": HOST, "ip": ""},
-             "results": done}
+             "results": done, "activity": [], "activity_windows": 0, "activity_note": ""}
     write_state(state)
+    stop_activity = threading.Event()
+
+    def publish_activity(rows: list, windows: int, note: str) -> None:
+        state.update(activity=rows, activity_windows=windows, activity_note=note)
+        write_state(state)
+
+    activity = threading.Thread(target=activity_loop, args=(stop_activity, publish_activity), daemon=True)
+    activity.start()
     last_write = [0.0]
     phase_key = [None]
 
@@ -267,11 +313,31 @@ def main() -> int:
                 done.append(dict(info, ip="", ping_ms=None, down_mbps=None, up_mbps=None, remote_ip="", error=f"Ölçüm hatası: {e}"))
             state.update(step=len(done) * STEPS_PER_IFACE, live=None, partial=None)
             write_state(state)
+    stop_activity.set()
+    activity.join(ACTIVITY_WINDOW + 2)   # süren son pencere de sayılsın
     state.update(state="done", current=None, current_ip="", phase="", phase_label="", live=None, partial=None, step=state["steps_total"],
                  finished=int(time.time()))
     write_state(state)
     return 0
 
 
+def serve() -> None:
+    """Root servis (supervisord «speedtest»): PHP'nin bıraktığı istek dosyasını bekler, görünce ölçümü yapar. Root gerekir:
+    paralel ağ etkinliği ölçümü ham paket yakalar (AF_PACKET); PHP (nobody) bunu yapamaz."""
+    while True:
+        if os.path.exists(REQUEST):
+            try:
+                os.remove(REQUEST)
+            except OSError:
+                pass
+            try:
+                main()
+            except Exception as e:  # servis ayakta kalsın
+                print(f"hız testi hatası: {e}", file=sys.stderr, flush=True)
+        time.sleep(0.5)
+
+
 if __name__ == "__main__":
+    if "--serve" in sys.argv:
+        serve()
     sys.exit(main())

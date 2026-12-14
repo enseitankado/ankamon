@@ -25,20 +25,20 @@
 
 /**
  * Ağlar ▸ Hız testi (kullanıcı isteği 2026-12-14, görsel yenileme 2026-12-15). İki sekme:
- *  - «Ölçüm»: sunucunun her arabiriminin internet gecikme / indirme / yükleme hızı, canlı kadranlarla (bkz. SpeedDash; arabirimler
- *    gecikme kadranının solunda) ve altında ağ etkinliği — Varlıklar'daki «Ağ etkinliği» değerinin ölçüm süresince ortalaması
- *    (bkz. NetActivity). Pencere büyüdükçe artan yükseklik ağ etkinliği listesine gider; yalnız o liste kayar.
- *  - «Geçmiş»: önceki ölçümlerin dikey sütun grafiği (bkz. SpeedHistory, backend SpeedTestApi::history).
+ *  - «Ölçüm»: iki ayrı bölüm. «İnternet hızı» — sunucunun her arabiriminin gecikme / indirme / yükleme hızı, canlı kadranlarla
+ *    (bkz. SpeedDash; arabirimler gecikme kadranının solunda, ölçülen arabirim mavi). «Ağ etkinliği» — hız testiyle PARALEL
+ *    ölçülen ağ etkinliğinin ölçüm süresince ortalaması (worker speedtest.activity_loop; bkz. NetActivity). Pencere büyüdükçe
+ *    artan yükseklik ağ etkinliği listesine gider; yalnız o liste kayar.
+ *  - «Geçmiş»: önceki ölçümler — indirme, yükleme ve gecikme alt alta sütun grafikleri (bkz. SpeedHistory).
  *
- * Ölçüm arka planda sürer (worker speedtest.py); sürerken durum 0,4 sn'de bir, ağ etkinliği 3 sn'de bir yoklanır. Ölçüm yokken
- * ağ etkinliği yoklanmaz (son ölçümün kayıtlı sonucu gösterilir). Pencere kapanınca ölçüm durmaz, yalnız yoklama biter.
+ * Ölçümü root servis yapar (backend SpeedTestApi istek dosyası bırakır); sürerken durum 0,4 sn'de bir yoklanır — kadranlar ve ağ
+ * etkinliği bu durumdan beslenir. Açılışta son sonuç (yoksa geçmişteki son ölçüm) gösterilir. Pencere kapanınca ölçüm durmaz.
  */
 qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
   type: "static",
 
   statics: {
     POLL_RUNNING_MS: 400,
-    ACTIVITY_MS: 3000,
     START_GRACE_MS: 8000,   // «Testi başlat»tan sonra sunucunun «çalışıyor» durumunu yazmasını bekleme üst süresi
 
     show() {
@@ -47,7 +47,8 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
       win.set({ contentPadding: [8, 10, 10, 10] });
       win.getLayout().setSpacing(6);
       const root = qx.core.Init.getApplication().getRoot().getBounds();
-      win.setHeight(Math.max(480, Math.min(640, (root ? root.height : 760) - 60)));
+      win.setHeight(Math.max(500, Math.min(680, (root ? root.height : 780) - 60)));
+      const when = ts => new Date(ts * 1000).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" });
 
       let selected = null;
       let lastState = { state: "none", results: [] };
@@ -56,25 +57,27 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
         dash.update(lastState, selected);
       });
 
-      // ---- Ölçüm sekmesi: kadranlar + ağ etkinliği
+      // ---- Ölçüm sekmesi: İnternet hızı | Ağ etkinliği (görsel olarak ayrı iki bölüm)
+      const speedBox = new qx.ui.groupbox.GroupBox("İnternet hızı").set({ layout: new qx.ui.layout.Grow(), contentPadding: [4, 6, 4, 6] });
+      speedBox.add(dash);
+
       const activity = new ankamon.ui.network.NetActivity();
-      const title = new qx.ui.basic.Label("Ağ etkinliği").set({ font: "bold", alignY: "middle" });
+      const actBox = new qx.ui.groupbox.GroupBox("Ağ etkinliği").set({ layout: new qx.ui.layout.VBox(4), contentPadding: [4, 6, 4, 6] });
       const count = new qx.ui.basic.Label("").set({ textColor: "app-muted", alignY: "middle" });
       const more = new qx.ui.form.Button("+10").set({ toolTipText: "Sıralamada sonraki 10 varlığı da göster", padding: [1, 8] });
       const fewer = new qx.ui.form.Button("İlk 10").set({ padding: [1, 8] });
       const head = new qx.ui.container.Composite(new qx.ui.layout.HBox(6));
-      head.add(title, { flex: 1 });
-      head.add(count);
+      head.add(count, { flex: 1 });
       head.add(more);
       head.add(fewer);
-      const note = new qx.ui.basic.Label("Çubuklar ağ etkinliği değeridir, kullanılan trafiği yansıtmaz. " +
-        "Cihazların birbirine göre ağ trafiği açısından ne kadar hareketli olduğunu gösterir.").set({ rich: true, wrap: true, textColor: "app-muted", font: "small" });
+      actBox.add(head);
+      actBox.add(activity, { flex: 1 });
+      actBox.add(new qx.ui.basic.Label("Çubuklar ağ etkinliği değeridir, kullanılan trafiği yansıtmaz. " +
+        "Cihazların birbirine göre ağ trafiği açısından ne kadar hareketli olduğunu gösterir.").set({ rich: true, wrap: true, textColor: "app-muted", font: "small" }));
 
-      const measurePage = new qx.ui.tabview.Page("Ölçüm").set({ layout: new qx.ui.layout.VBox(4) });
-      measurePage.add(dash);
-      measurePage.add(head);
-      measurePage.add(note);
-      measurePage.add(activity, { flex: 1 });
+      const measurePage = new qx.ui.tabview.Page("Ölçüm").set({ layout: new qx.ui.layout.VBox(8) });
+      measurePage.add(speedBox);
+      measurePage.add(actBox, { flex: 1 });
 
       // ---- Geçmiş sekmesi
       const history = new ankamon.ui.network.SpeedHistory();
@@ -86,12 +89,9 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
       tabs.add(historyPage);
       win.add(tabs, { flex: 1 });
 
-      let snapshotLabel = "";
-      let collecting = false;   // ölçüm sürüyor, ağ etkinliği toplanıyor
       const syncCount = () => {
         const shown = Math.min(activity.getLimit(), activity.total());
-        title.setValue(collecting ? "Ağ etkinliği — ölçüm süresince ortalama (toplanıyor)" : `Ağ etkinliği — ${snapshotLabel || "ölçüm süresince ortalama"}`);
-        count.setValue(activity.total() ? `${shown} / ${activity.total()} varlık` : "");
+        count.setValue(activity.total() ? `En hareketli ${shown} varlık (toplam ${activity.total()})` : "");
         more.setEnabled(activity.total() > activity.getLimit());
         fewer.setEnabled(activity.getLimit() > 10);
       };
@@ -99,8 +99,27 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
       more.addListener("execute", () => activity.setLimit(activity.getLimit() + 10));
       fewer.addListener("execute", () => activity.setLimit(10));
 
-      // Arabirimlerin görünen adları: Ağlar ▸ Yeniden adlandır ile verilen ağ adı (ağın arabirimleri o adı alır).
+      // Ağ etkinliği: ölçüm durumundan (sürerken canlı, bitince son ortalama); durum dosyası yoksa geçmişteki son ölçüm.
       let historyList = [];
+      const showActivity = state => {
+        const running = state.state === "running";
+        if (running) {
+          const n = state.activity_windows || 0;
+          actBox.setLegend(n ? `Ağ etkinliği — ölçülüyor (${n} × 5 sn ortalaması)` : "Ağ etkinliği — ölçülüyor");
+          activity.setRows(state.activity || [], state.activity_note || "İlk ölçüm penceresi (5 sn) bekleniyor…");
+        } else if (state.state === "done" && state.activity) {
+          actBox.setLegend(`Ağ etkinliği — ölçüm süresince ortalama (${when(state.finished || state.started)})`);
+          activity.setRows(state.activity, state.activity_note || "Ölçüm süresince ağda trafik görülmedi.");
+        } else if (historyList[0] && historyList[0].activity) {
+          actBox.setLegend(`Ağ etkinliği — ölçüm süresince ortalama (${when(historyList[0].finished || historyList[0].started)})`);
+          activity.setRows(historyList[0].activity, "Ölçüm süresince ağda trafik görülmedi.");
+        } else {
+          actBox.setLegend("Ağ etkinliği");
+          activity.setRows([], "Ağ etkinliği hız testiyle birlikte ölçülür: «Testi başlat».");
+        }
+      };
+
+      // Arabirimlerin görünen adları: Ağlar ▸ Yeniden adlandır ile verilen ağ adı (ağın arabirimleri o adı alır).
       ankamon.io.Api.get("/network").then(res => {
         const names = {};
         (res.networks || []).forEach(n => (n.ifaces || []).forEach(i => {
@@ -123,58 +142,10 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
           historyList = res.history || [];
           history.setHistory(historyList, n => dash.label(n));
           historyPage.setLabel(`Geçmiş (${historyList.length})`);
-          const last = historyList[0];
-          if (last && !collecting) {
-            snapshotLabel = "son ölçüm süresince ortalama (" +
-              new Date((last.finished || last.started) * 1000).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) + ")";
-            activity.setSnapshot(last.activity || null);
-            syncCount();
-          }
+          showActivity(lastState);
         } catch (e) {
           // geçmiş okunamadı: grafik boş kalır
         }
-      };
-
-      // ---- Ağ etkinliği yalnız ölçüm sürerken toplanır (Varlıklar ile aynı kaynak: GET /network/devices)
-      let collectStarted = 0;
-      let activityTimer = null;
-      let activityBusy = false;
-      const pullActivity = async () => {
-        if (activityBusy || win.isDisposed()) {
-          return;
-        }
-        activityBusy = true;
-        try {
-          const data = await ankamon.io.Api.get("/network/devices", { network: 0 });
-          if (!win.isDisposed()) {
-            activity.add(data.devices || []);
-          }
-        } catch (e) {
-          // geçici hata: sonraki turda yeniden denenir
-        }
-        activityBusy = false;
-      };
-      const beginCollect = started => {
-        collecting = true;
-        collectStarted = started;
-        activity.begin(started);
-        syncCount();
-        pullActivity();
-        activityTimer = window.setInterval(pullActivity, W.ACTIVITY_MS);
-      };
-      const endCollect = async () => {
-        window.clearInterval(activityTimer);
-        activityTimer = null;
-        collecting = false;
-        await pullActivity();
-        const rows = activity.finish();
-        syncCount();
-        try {
-          await ankamon.io.Api.post("/network/speedtest/activity", { started: collectStarted, devices: rows });
-        } catch (e) {
-          // kayıt yapılamadı: sonuç bu pencerede görünür kalır
-        }
-        loadHistory();
       };
 
       const start = new qx.ui.form.Button("Testi başlat");
@@ -182,20 +153,21 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
       let timer = null;
       let busy = false;
       let expectUntil = 0;   // bu ana dek «çalışıyor» durumu beklenir (başlat tıklandı, sunucu henüz yazmadı)
+      let wasRunning = false;
 
       const render = state => {
         lastState = state;
         const running = state.state === "running";
         if (running) {
           expectUntil = 0;
-          if (!collecting) {
-            beginCollect(state.started);
-          }
-        } else if (collecting) {
-          endCollect();
         }
+        if (wasRunning && !running) {
+          loadHistory();   // biten ölçüm geçmişe eklendi
+        }
+        wasRunning = running;
         const waiting = !running && Date.now() < expectUntil;
         dash.update(state, selected);
+        showActivity(state);
         start.setEnabled(!running && !waiting);
         start.setLabel(running ? "Ölçülüyor…" : (state.state === "none" ? "Testi başlat" : "Yeniden ölç"));
         return running || waiting;
@@ -225,9 +197,9 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
       };
 
       start.addListener("execute", async () => {
+        tabs.setSelection([measurePage]);   // ölçüm başlayınca etkin sekme «Ölçüm»
         start.setEnabled(false);
         selected = null;
-        tabs.setSelection([measurePage]);
         expectUntil = Date.now() + W.START_GRACE_MS;
         try {
           await ankamon.io.Api.post("/network/speedtest", {});
@@ -243,7 +215,6 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
 
       close.addListener("execute", () => win.close());
       win.addListener("close", () => {
-        window.clearInterval(activityTimer);
         if (timer) {
           window.clearInterval(timer);
           timer = null;
@@ -252,7 +223,7 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
       ankamon.ui.Dialog.buttons(win, [start, close]);
       win.open();
       dash.update(lastState, selected);
-      syncCount();
+      showActivity(lastState);
       loadHistory();
       watch();
     }

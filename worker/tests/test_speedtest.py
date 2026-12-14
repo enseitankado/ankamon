@@ -97,5 +97,44 @@ class ProgressStateTest(unittest.TestCase):
         self.assertEqual(len(writes[-1]["results"]), 1)
 
 
+class ActivityLoopTest(unittest.TestCase):
+    def test_average_over_windows_and_relative_score(self):
+        import sys
+        import threading
+        import types
+        stop = threading.Event()
+        windows = iter([{"aa:aa:aa:aa:aa:01": {"kbps": 100.0}, "aa:aa:aa:aa:aa:02": {"kbps": 50.0}},
+                        {"aa:aa:aa:aa:aa:01": {"kbps": 100.0}, "ff:ff:ff:ff:ff:ff": {"kbps": 999.0}}])
+        calls = []
+
+        def observe(cap, own, window, exclude_dst=None):
+            calls.append(exclude_dst)
+            return next(windows)
+
+        published = []
+
+        def publish(rows, n, note):
+            published.append((rows, n, note))
+            if n >= 2:
+                stop.set()
+
+        conn = mock.MagicMock()
+        conn.__enter__.return_value = conn
+        conn.execute.return_value.fetchall.return_value = [
+            {"id": 1, "mac": "aa:aa:aa:aa:aa:01", "name": "PC-1"}, {"id": 2, "mac": "aa:aa:aa:aa:aa:02", "name": "PC-2"}]
+        fake_db = types.SimpleNamespace(connect=lambda: conn)
+        fake_ifaces = types.SimpleNamespace(networks=lambda: [{"iface": "eth0", "local_macs": {"10.0.0.1": ("bb:bb:bb:bb:bb:bb", "eth0")}}])
+        fake_store = types.SimpleNamespace(scannable=lambda c, nets: nets)
+        fake_flows = types.SimpleNamespace(observe=observe)
+        pkg = types.SimpleNamespace(flows=fake_flows, ifaces=fake_ifaces, store=fake_store)
+        with mock.patch.dict(sys.modules, {"ankamon.db": fake_db, "ankamon.netscan": pkg, "ankamon.netscan.flows": fake_flows,
+                                           "ankamon.netscan.ifaces": fake_ifaces, "ankamon.netscan.store": fake_store}):
+            speedtest.activity_loop(stop, publish)
+        rows, n, note = published[-1]
+        self.assertEqual(n, 2)
+        self.assertEqual(rows, [{"id": 1, "name": "PC-1", "score": 100}, {"id": 2, "name": "PC-2", "score": 25}])
+        self.assertEqual(calls[0], {"bb:bb:bb:bb:bb:bb"})   # sunucuya gelen (hız testi) trafiği sayılmaz
+
+
 if __name__ == "__main__":
     unittest.main()
