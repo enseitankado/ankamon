@@ -62,12 +62,15 @@ warn() { clr; printf '          \033[33m%s\033[0m\n' "$*"; }
 # Teşhis çıktısı (kullanıcı isteği 2026-12-11): info = mevcut durum / yapılan iş, bulgu = yönetimi bozan (bozacak) bir durum.
 # Bulgular sonda yeniden listelenir ve Ankamon'a bildirilir: daha önce eklenmiş bilgisayarda neyin bozulduğu anlaşılsın.
 BULGULAR=
+COZULMEDI=
 ESKI=
 info() { clr; printf '          \033[90m- %s\033[0m\n' "$*"; log "durum: $*"; }
 bulgu() {
   clr; printf '          \033[33m! %s\033[0m\n' "$*"; log "BULGU: $*"
   BULGULAR="$BULGULAR${BULGULAR:+
 }$*"
+  # Elle düzeltme isteyen bulgu çözülmemiş sayılır: sondaki mesaj "yönetilebilir" demesin.
+  case "$*" in *\ elle\ *|*hâlâ*|*denetlenmeli*|*kalıcı\ izin*) COZULMEDI=1 ;; esac
 }
 # Daha önce eklenmiş bilgisayarda eksik olan şey bir bulgudur, ilk eklemede olağandır: eksikse "$1" ya da "$2".
 eksik() { if [ -n "$ESKI" ]; then bulgu "$1"; else info "$2"; fi; }
@@ -1032,6 +1035,9 @@ main() {
     printf '\n   \033[32m==================================================\033[0m\n'
     # Sunucu yanıtının ilk satırı sonuç cümlesi (otomatik onay / yönetici onayı bekliyor), sonrakiler kaydın özeti.
     printf '%s\n' "$res" | while IFS= read -r satir; do printf '   \033[32m%s\033[0m\n' "$satir"; done
+    if [ -n "$COZULMEDI" ]; then
+      printf '   \033[33mDikkat: yukarıda "elle düzeltilmeli" diye işaretlenen durumlar çözülmedi; bilgisayar bunlar giderilene kadar yönetilemeyebilir.\033[0m\n'
+    fi
     printf '   \033[32mİşlem tamamlandı. Bu pencereyi kapatabilirsiniz.\033[0m\n'
     printf '   \033[32m==================================================\033[0m\n'
   else
