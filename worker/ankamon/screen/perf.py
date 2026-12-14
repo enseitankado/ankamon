@@ -176,7 +176,7 @@ class PerfSocket(tornado.websocket.WebSocketHandler):
             return
         device, ssh_user, password = found
         # /proc okuyan döngü Linux'a özgü; Windows'ta 5 sn'de bir boşuna SSH girişi yapıyordu (bkz. __main__ ScreenSocket).
-        why = platforms.unsupported_reason("taskmgr", device.get("os_family"))
+        why = platforms.unsupported_reason("screen_perf", device.get("os_family"))
         if why:
             self.close(CLOSE_UNSUPPORTED, why)
             return

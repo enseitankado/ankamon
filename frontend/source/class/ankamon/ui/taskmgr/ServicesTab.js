@@ -36,7 +36,7 @@ qx.Class.define("ankamon.ui.taskmgr.ServicesTab", {
 
   statics: {
     STATE: { active: "Çalışıyor", inactive: "Durduruldu", failed: "Başarısız", activating: "Başlatılıyor", deactivating: "Durduruluyor", reloading: "Yeniden yükleniyor" },
-    START: { enabled: "Otomatik", "enabled-runtime": "Otomatik (geçici)", disabled: "Devre dışı", static: "Statik (başka bir birim başlatır)",
+    START: { manual: "Elle", enabled: "Otomatik", "enabled-runtime": "Otomatik (geçici)", disabled: "Devre dışı", static: "Statik (başka bir birim başlatır)",
       masked: "Engellenmiş (masked)", indirect: "Dolaylı", generated: "Üretilmiş", alias: "Takma ad", "": "—" }
   },
 

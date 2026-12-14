@@ -34,7 +34,10 @@ kapanınca / sayfa yenilenince WebSocket kapanır → SSH süreci öldürülür 
 
 Komutlar burada süzülür (izinli işlemler) ve değişiklik yapanlar audit_log'a yazılır (kim, hangi cihazda, ne).
 Kapanış kodları: 4001 cihaz yok · 4002 SSH ile ulaşılamadı · 4003 SSH girişi reddedildi · 4004 cihazda python3 yok
-· 4029 eşzamanlı görev yöneticisi sınırı.
+· 4029 eşzamanlı görev yöneticisi sınırı · 4031 cihazın işletim sistemi ailesinde görev yöneticisi yok.
+Windows cihazlarda ajan PowerShell'dir (eklenti: ext/windows/taskmgr/agent.ps1; aynı çerçeve/komut sözleşmesi). Betik komut
+satırına sığmaz (cmd.exe 8191) ve girdi komutlar için gerekir: SSH komutu küçük bir önyükleyidir, betik standart girdinin ilk
+satırı (base64, UTF-8) olarak gider; önyükleyicinin StreamReader'ı ($r) betiğe geçer.
 """
 
 from __future__ import annotations
@@ -47,8 +50,9 @@ import os
 
 import tornado.websocket
 
-from .. import db
+from .. import db, platforms
 from ..executor import memspd
+from .remote import CLOSE_UNSUPPORTED
 
 log = logging.getLogger("ankamon.screen.taskmgr")
 
@@ -70,6 +74,10 @@ _ACTION_TITLE = {
     "logout": "Oturumu kapat", "lock": "Oturumu kilitle", "run": "Yeni görev çalıştır",
     "netclose": "Bağlantıyı kapat",
 }
+
+# Windows önyükleyicisi: standart girdinin ilk satırı betik; sonraki satırlar komutlardır ($r aynı okuyucu — arabellekte komut kalmaz).
+_WIN_BOOT = ("$r = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), (New-Object System.Text.UTF8Encoding $false)); "
+             "iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($r.ReadLine())))")
 
 _sessions = 0
 
@@ -129,11 +137,24 @@ class TaskMgrSocket(tornado.websocket.WebSocketHandler):
         device, ssh_user, password = found
         self.device = {"id": int(device_id), "name": device["name"], "ip": device["ip"]}
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
+        family = device.get("os_family") or "linux"
+        remote, first_line = _REMOTE, None
+        if family != "linux":
+            why = platforms.unsupported_reason("taskmgr", family)
+            agent = None if why else platforms.ext_taskmgr_agent(family, device.get("ext_off") or frozenset())
+            if why or agent is None or platforms.shell(family) != "powershell":
+                self.close(CLOSE_UNSUPPORTED, why or "unsupported " + platforms.label(family))
+                return
+            with open(agent, encoding="utf-8") as fh:
+                first_line = base64.b64encode(fh.read().encode("utf-8")) + b"\n"
+            remote = platforms.powershell_command(_WIN_BOOT)
         self.proc = await asyncio.create_subprocess_exec(
-            "sshpass", "-e", "ssh", *self._ssh_opts, f"{ssh_user}@{device['ip']}", _REMOTE,
+            "sshpass", "-e", "ssh", *self._ssh_opts, f"{ssh_user}@{device['ip']}", remote,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             env=env, limit=8 * 1024 * 1024,
         )
+        if first_line is not None:
+            self.proc.stdin.write(first_line)
         log.info("görev yöneticisi açıldı: %s → %s", self.user, device["name"])
         asyncio.ensure_future(self._pump())
 

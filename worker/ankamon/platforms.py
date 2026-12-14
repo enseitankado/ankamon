@@ -195,6 +195,21 @@ def ext_screen_script(family: str, disabled: frozenset[str] | set[str] = frozens
     return None
 
 
+def ext_taskmgr_agent(family: str, disabled: frozenset[str] | set[str] = frozenset()) -> str | None:
+    """Linux dışı ailenin görev yöneticisi ajanı: kapalı olmayan bir eklentinin ext/<ad>/taskmgr/agent.<uzantı> dosyası; uzantı
+    ailenin hazır işlem betiğinden (run.ps1 → agent.ps1). Yoksa None (görev yöneticisi o ailede yok — köprü 4031).
+    Kullanıcı isteği 2026-12-14: Windows istemcilerde görev yöneticisi (ajanı Windows eklentisinde)."""
+    import glob
+    script = script_name(family)
+    if not script or "." not in script:
+        return None
+    ext_dir = os.environ.get("EXT_DIR", "/opt/ankamon/ext")
+    for path in sorted(glob.glob(os.path.join(ext_dir, "*", "taskmgr", "agent" + os.path.splitext(script)[1]))):
+        if os.path.basename(os.path.dirname(os.path.dirname(path))) not in disabled:
+            return path
+    return None
+
+
 def ext_session_script(name: str, family: str, disabled: frozenset[str] | set[str] = frozenset()) -> str | None:
     """Linux dışı ailenin oturum/hesap betiği: kapalı olmayan bir eklentinin ext/<ad>/session/<name>.<uzantı> dosyası; uzantı
     ailenin hazır işlem betiğinden (run.ps1 → whoami.ps1). Yoksa None (işlev o ailede yok). Adlar: whoami (açık oturumlar),
