@@ -1585,6 +1585,14 @@ qx.Class.define("ankamon.page.Devices", {
      * Ekranlar kutucuğunda Müdahale (kullanıcı isteği 2026-12-13): kutucuk tarayıcıda tam ekran olurken ekran sayfasının iframe'i
      * bütün tarayıcı penceresini kaplar (kutucuk iframe'in içinde sabit konumla onu doldurur); müdahale bitince eski yerine döner.
      * Sınıf !important ile uygulanır: qooxdoo yerleşimi iframe'in konum/boyutunu satır içi stille yeniden yazar.
+     *
+     * Bulgu (kullanıcı 2026-12-14): bu yüksek z-index yalnız iframe'i kendi KAPSAYICISI (__frame) içinde en
+     * üste çıkarıyordu; __frame'in qx kardeşi olan boyut/yardım satırı (__createSizeRow, page.add'de __frame'den
+     * SONRA eklenmiş) her qx bileşeni gibi position:absolute + sayısal z-index (varsayılan 10) ile kendi yığılma
+     * bağlamını kurduğundan, eşit z-index'te DOM sırası kazanıyor ve müdahale alanının üstünde kalmaya devam
+     * ediyordu — iframe'in z-index'i bir üst (kardeşler arası) katmana hiç sızamaz. Çözüm: karşılaştırmayı doğru
+     * düzeyde (__frame'in KENDİ qx zIndex'i) yapmak; __frame açılırken kardeşlerinin üstüne, kapanınca eski
+     * (varsayılan) değerine döner.
      */
     __expandFrame(on) {
       const el = this.__iframeEl();
@@ -1600,6 +1608,13 @@ qx.Class.define("ankamon.page.Devices", {
         document.head.appendChild(style);
       }
       el.classList.toggle("ankamon-screen-expanded", on);
+      // setZIndex(null) qx'te 0'a düşer (varsayılan kardeşlerin 10'undan DÜŞÜK kalır, kapanınca ters bir
+      // yığılma hatası doğar) — resetZIndex() asıl init (10) değerine döner.
+      if (on) {
+        this.__frame.setZIndex(1e6);
+      } else {
+        this.__frame.resetZIndex();
+      }
     },
 
     __checkScreens() {
