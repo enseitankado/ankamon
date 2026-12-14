@@ -1426,7 +1426,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           }
           target.add(button);
         };
-        // Ekranı göster ve Bilgisayarı kullan artık Yönet'te değil, yalnız Ekran alt menüsünde (kullanıcı isteği 2026-12-13; aşağıda).
+        // Ekranı göster yalnız Ekran alt menüsünde; Bilgisayarı kullan Ekran ve Yönet altında (kullanıcı isteği 2026-12-13/14; aşağıda).
         // Ekranı uyandır / Ekranı uyut (kullanıcı isteği 2026-11-13: araç çubuğunda Güç altında "Uyandır" bilgisayarı uyandırmak
         // sanılmasın diye başlarında "Ekranı" var). Uyandır: güç tasarrufuna girmiş (önizlemede siyah) ekranı uyandırır — çoklu seçimde tüm açık
         // cihazlar (bkz. worker executor/display.py). Ekranlar önizlemesinde iş penceresi açılmaz.
@@ -1456,7 +1456,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
         if (can("screen") && can("screen.control")) {
           // Fare/klavye ile müdahale tek cihazda anlamlı: çoklu seçimde de yalnız sağ tıklanan cihaz.
-          subAdd(display, ICON.screenControl, "Bilgisayarı kullan", () => this.screen([device], user, true));
+          // Hem Ekran hem Yönet alt menüsünde (kullanıcı isteği 2026-12-14; araç çubuğu düğmeleri bu menülerin aynasıdır).
+          [screens, display].forEach(target => subAdd(target, ICON.screenControl, "Bilgisayarı kullan", () => this.screen([device], user, true)));
         }
         if (can("screen.lock")) {
           // Kapat/yeniden başlat gibi çıktı penceresinin altında "Bu pencereyi bir daha gösterme" kutusu
