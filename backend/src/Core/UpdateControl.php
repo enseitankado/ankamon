@@ -28,6 +28,33 @@ final class UpdateControl
         return is_file(self::DIR . '/update-helper');
     }
 
+    /** Ana makinedeki hostctl yardımcısı yardımcıyı kendiliğinden kurabilir mi (features'ta "helper"; eski kurulumda yok). */
+    public static function canInstallHelper(): bool
+    {
+        $f = @file_get_contents(self::DIR . '/features');
+        return $f !== false && in_array('helper', preg_split('/\s+/', trim($f)) ?: [], true);
+    }
+
+    /**
+     * Yardımcı kurulu değilse Ankamon kendisi kurdurur (kullanıcıdan komut istenmez). Kurulamazsa sessizce false döner;
+     * çağıran asıl işlemde kullanıcıya anlaşılır mesaj verir.
+     */
+    public static function ensureInstalled(): bool
+    {
+        if (self::installed()) {
+            return true;
+        }
+        if (!self::canInstallHelper()) {
+            return false;
+        }
+        try {
+            NetifControl::hostHelperInstall();
+        } catch (ApiError) {
+            return false;
+        }
+        return self::installed();
+    }
+
     /** @return array<string,mixed> */
     public static function status(): array
     {
@@ -73,6 +100,7 @@ final class UpdateControl
         $available = count(array_filter($items, static fn($i) => $i['state'] === 'available'));
         return [
             'installed' => $installed,
+            'can_install_helper' => !$installed && self::canInstallHelper(),
             'pending' => is_file(self::DIR . '/update-request'),
             'checked_at' => $checked !== null ? $checked * 1000 : null,
             'items' => $items,

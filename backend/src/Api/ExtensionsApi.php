@@ -59,7 +59,7 @@ final class ExtensionsApi
                 array_filter($ext['settings'], static fn($p) => Extensions::coreLocked($p))));
             $out[] = $ext;
         }
-        return ['extensions' => $out, 'helper' => UpdateControl::installed(), 'operation' => self::busy()];
+        return ['extensions' => $out, 'helper' => UpdateControl::installed(), 'can_install_helper' => UpdateControl::canInstallHelper(), 'operation' => self::busy()];
     }
 
     /** Ana makine işlemi (eklenti ekleme/silme, güncelleme) sürüyor mu. */
@@ -70,8 +70,9 @@ final class ExtensionsApi
 
     private function requireReady(): void
     {
-        if (!UpdateControl::installed()) {
-            throw new ApiError(503, 'Ana makinedeki yardımcı (ankamon-update) kurulu değil — sunucuda install.sh --update çalıştırın (bir kez).');
+        // Yardımcı yoksa önce kendimiz kurdurmayı deneriz (kullanıcıdan komut istenmez).
+        if (!UpdateControl::ensureInstalled()) {
+            throw new ApiError(503, 'Güncelleme yardımcısı sunucuda kurulu değil ve kendiliğinden kurulamadı; sistem yöneticisine başvurun.');
         }
         if (self::busy()) {
             throw new ApiError(409, 'Başka bir işlem (güncelleme ya da eklenti değişikliği) sürüyor; bitmesini bekleyin.');

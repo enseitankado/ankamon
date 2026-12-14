@@ -98,6 +98,15 @@ final class NetifControl
         self::request("$action\n\n", self::WAIT_SECONDS, 'Güncelleme isteği iletilemedi');
     }
 
+    /**
+     * Ana makinedeki güncelleme yardımcısını (ankamon-update) kurdurur (netif-ops → ankamon-hostctl helper-request; kullanıcı
+     * isteği 2026-12-14: son kullanıcı sunucuda komut çalıştıramaz). Zaten kuruluysa hiçbir şey yapmaz. @throws ApiError
+     */
+    public static function hostHelperInstall(): void
+    {
+        self::request("helper-install\n\n", 60, 'Güncelleme yardımcısı kurulamadı');
+    }
+
     /** Eklenti hazırlık dizini: PHP'nin yazabildiği, root netif-ops'un okuduğu yer (bkz. Extensions::stage). */
     public static function stageDir(string $name): string
     {

@@ -77,6 +77,18 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
         ankamon.ui.Dialog.error(e);
         return;
       }
+      // Ana makine yardımcısı yoksa kullanıcıdan komut istenmez: yetkiliyse Ankamon kendisi kurdurur (bir kez denenir).
+      if (!res.helper && res.can_install_helper && this.__canManage() && !this.__helperTried) {
+        this.__helperTried = true;
+        this.__notice.setValue("Eklenti işlemleri için sunucudaki yardımcı hazırlanıyor…");
+        this.__notice.setVisibility("visible");
+        try {
+          await ankamon.io.Api.post("/system/update/helper", {});
+          return this._load();
+        } catch (e) {
+          // kurulamadı: aşağıdaki açıklama gösterilir
+        }
+      }
       let extensions = res.extensions || [];
       // Bir eklenti kendi kartını gizleyebilir (kanca "settings.extensionHidden", bkz. ankamon.ext.Extensions).
       extensions = extensions.filter(ext => !ankamon.ext.Extensions.handle("settings.extensionHidden", ext.name));
@@ -88,7 +100,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
         (extensions.length ? ` · <b>${extensions.filter(e => e.enabled).length}</b> etkin` : ""));
       const notes = [];
       if (!res.helper) {
-        notes.push("Ana makinedeki yardımcı (ankamon-update) kurulu değil: eklenti ekleme/silme için sunucuda <code>sudo /opt/ankamon/install.sh --update</code> çalıştırın (bir kez).");
+        notes.push("Eklenti ekleme/silme için gereken sunucu yardımcısı kurulu değil ve kendiliğinden kurulamadı. Lütfen sistem yöneticisine başvurun.");
       } else if (res.operation) {
         notes.push("Şu an bir güncelleme ya da eklenti işlemi sürüyor; bitene dek ekleme/silme kapalıdır.");
       }

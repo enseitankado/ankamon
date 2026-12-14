@@ -113,6 +113,9 @@ ZAYIF_ROTA_IZINLERI: dict[str, dict[str, str]] = {
     "GET /api/jobs/{id}/events": {"neden": "Görev canlı çıktısı: yönetici değilse yalnız kendi görevi."},
     "GET /api/extensions/active": {"neden": "Etkin eklenti adları (arayüz hangi menüleri kuracağını bilsin)."},
     "GET /api/lesson-times": {"neden": "Ders saatleri: zaman çizelgesi ve ligler için ortak, kişisel/cihaz verisi yok."},
+    "GET /api/privileged": {"neden": "Ayrıcalıklı kip durumu: yalnız çağıran oturumun kendi bayrağı, sırrın kurulu olup olmadığı ve kalan süre; sır/cihaz verisi dönmez (PrivilegedApi::status)."},
+    "POST /api/privileged/unlock": {"neden": "Kendi oturumunu süreli yükseltme: sunucudaki karmaya karşı sır doğrulanır, hatalı denemede artan bekleme (PasswordRetryBackoff) ve audit işleyicide; yalnız çağıran oturumun privileged_until'i değişir, istemci iddiası kabul edilmez (PrivilegedApi::unlock)."},
+    "POST /api/privileged/lock": {"neden": "Kendi oturumunun ayrıcalığını bitirme: yalnız çağıran oturumun privileged_until'ini sıfırlar, yetki vermez (PrivilegedApi::lock)."},
     "GET /api/login-sessions/active": {"neden": "Alt çubuk: açık kullanıcı SAYISI herkese; liste yalnız 'logins'.", "tur": "ic"},
 }
 

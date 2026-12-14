@@ -93,12 +93,30 @@ set_hostname() {
     echo ok
 }
 
+# Güncelleme yardımcısını ana makinede kurdurur (kullanıcı isteği 2026-12-14: son kullanıcı sunucuda komut çalıştıramaz).
+# ankamon-hostctl (zaten kurulu, root) $HOSTCTL/helper-request'i görünce depodaki scripts/ankamon-yardimci-kur.sh'i çalıştırır,
+# sonucu helper-result'a yazar. Yardımcı varsa ya da hostctl bu işi bilmiyorsa (features'ta "helper" yok — eski kurulum) kurmaz.
+request_helper() {
+    [ ! -f "$HOSTCTL/update-helper" ] || { echo ok; return; }
+    grep -qw helper "$HOSTCTL/features" 2>/dev/null || { echo "hata: sunucudaki yardımcı bu işi bilmiyor — sunucuyu bir kez yönetici olarak yeniden kurun/güncelleyin"; return; }
+    [ ! -f "$HOSTCTL/helper-request" ] || { echo "hata: önceki istek henüz işlenmedi"; return; }
+    rm -f "$HOSTCTL/helper-result"
+    printf '1\n' > "$HOSTCTL/helper-request.tmp" && chmod 644 "$HOSTCTL/helper-request.tmp" \
+        && mv "$HOSTCTL/helper-request.tmp" "$HOSTCTL/helper-request"
+    local i=0
+    while [ ! -f "$HOSTCTL/helper-result" ] && [ $i -lt 40 ]; do sleep 1; i=$((i + 1)); done
+    if [ ! -f "$HOSTCTL/helper-result" ]; then rm -f "$HOSTCTL/helper-request"; echo "hata: ana makine yardımcısı yanıt vermedi"; return; fi
+    local res; res=$(head -n 1 "$HOSTCTL/helper-result"); rm -f "$HOSTCTL/helper-result"
+    log "güncelleme yardımcısı kurulum isteği: $res" >&2
+    if [ "$res" = ok ] && [ -f "$HOSTCTL/update-helper" ]; then echo ok; else echo "${res:-hata: yardımcı kurulamadı}"; fi
+}
+
 # Sistem ▸ Güncelle (kullanıcı isteği 2026-12-12): "update-check" / "update-apply" isteği ana makinedeki ankamon-update
 # yardımcısına $HOSTCTL/update-request dosyasıyla iletilir (systemd ankamon-update.path tetiklenir). Sonuç ve ilerleme asenkron:
 # update-status / update-run / update.log (bkz. backend Core\UpdateControl). Güncelleme isteğinde durum hemen "çalışıyor"
 # yazılır: yardımcı dosyayı almadan önceki aralıkta arayüz "boşta" görmesin.
 request_update() {
-    [ -f "$HOSTCTL/update-helper" ] || { echo "hata: sunucudaki güncelleme yardımcısı (ankamon-update) kurulu değil — install.sh --update çalıştırın"; return; }
+    [ -f "$HOSTCTL/update-helper" ] || { echo "hata: sunucudaki güncelleme yardımcısı (ankamon-update) kurulu değil — arayüzde Sistem ▸ Güncelle'den kurulabilir"; return; }
     [ ! -f "$HOSTCTL/update-request" ] || { echo "hata: önceki istek henüz işlenmedi"; return; }
     if [ "$1" = apply ]; then
         printf 'state=running\nstarted=%s\nfinished=\nmessage=Güncelleme başlatılıyor\n' "$(date +%s)" > "$HOSTCTL/update-run.tmp" \
@@ -117,7 +135,7 @@ request_ext() {  # $1 işlem, $2 ad, $3 kullanıcı kimliği
     local op=$1 name=$2 by=${3:-0}
     printf '%s' "$name" | grep -Eq '^[a-z0-9][a-z0-9_-]{0,40}$' || { echo "hata: geçersiz eklenti adı"; return; }
     case "$by" in ''|*[!0-9]*) by=0 ;; esac
-    [ -f "$HOSTCTL/update-helper" ] || { echo "hata: sunucudaki güncelleme yardımcısı (ankamon-update) kurulu değil — sunucuda install.sh --update çalıştırın"; return; }
+    [ -f "$HOSTCTL/update-helper" ] || { echo "hata: sunucudaki güncelleme yardımcısı (ankamon-update) kurulu değil — arayüzde Sistem ▸ Güncelle'den kurulabilir"; return; }
     [ ! -f "$HOSTCTL/update-request" ] || { echo "hata: önceki istek henüz işlenmedi"; return; }
     if [ "$op" = ext-install ]; then
         [ -d "$REQ/stage-$name" ] || { echo "hata: yüklenecek eklenti dosyaları bulunamadı"; return; }
@@ -143,6 +161,12 @@ while read -r name; do
     [ -n "$name" ] && valid "$name" && ip link set dev "$name" down 2>/dev/null && log "pasif (kayıtlı): $name"
 done < "$STATE"
 
+# Güncelleme yardımcısı yoksa (ör. bu özellikten önce kurulmuş sistem) Ankamon kendisi kurdurur; kullanıcıdan komut istenmez.
+# Arka planda ve açılıştan biraz sonra: hostctl'in features dosyasını yazmış olması beklenir. Sonuç yalnız günlüğe yazılır.
+if [ ! -f "$HOSTCTL/update-helper" ]; then
+    ( sleep 20; r=$(request_helper); [ "$r" = ok ] || log "güncelleme yardımcısı kendiliğinden kurulamadı: $r" ) &
+fi
+
 while true; do
     for req in "$REQ"/*.req; do
         [ -f "$req" ] || continue
@@ -155,6 +179,8 @@ while true; do
             result=$(set_hostname "$name")
         elif [ "$action" = ext-remove ] || [ "$action" = ext-install ]; then
             result=$(request_ext "$action" "$name" "$extra")
+        elif [ "$action" = helper-install ]; then
+            result=$(request_helper)
         elif [ "$action" = update-check ] || [ "$action" = update-apply ]; then
             result=$(request_update "${action#update-}")
         elif ! valid "$name"; then

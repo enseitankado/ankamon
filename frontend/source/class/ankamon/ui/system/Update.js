@@ -117,7 +117,16 @@ qx.Class.define("ankamon.ui.system.Update", {
     },
 
     async __refresh() {
-      const d = await ankamon.io.Api.get("/system/update");
+      let d = await ankamon.io.Api.get("/system/update");
+      // Sunucu yardımcısı yoksa kullanıcıdan komut istenmez: Ankamon kendisi kurdurur (oturumda bir kez denenir).
+      if (!d.installed && d.can_install_helper && !this.__helperTried && this._page._can("system.update.manage")) {
+        this.__helperTried = true;
+        try {
+          d = await ankamon.io.Api.post("/system/update/helper", {});
+        } catch (e) {
+          // kurulamadı: aşağıda açıklama gösterilir
+        }
+      }
       this.__waitingRestart = false;
       this.__render(d);
     },
@@ -238,7 +247,7 @@ qx.Class.define("ankamon.ui.system.Update", {
       const H = ankamon.ui.system.Html;
       let html = "";
       if (!d.installed) {
-        html += `<p>${H.badge("Ana makinedeki güncelleme yardımcısı kurulu değil — sunucuda sudo /opt/ankamon/install.sh --update çalıştırın (bir kez).", "bad")}</p>`;
+        html += `<p>${H.badge("Güncelleme için gereken sunucu yardımcısı kurulu değil ve kendiliğinden kurulamadı. Lütfen sistem yöneticisine başvurun.", "bad")}</p>`;
       }
       if (busy) {
         html += `<p>${H.badge(this.__waitingRestart

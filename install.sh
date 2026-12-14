@@ -927,6 +927,7 @@ set -u
 # Türkçe yerel ayarda (LC_CTYPE=tr_TR) grep [a-z] "i"yi kapsamaz: "istiklal" gibi adlar geçersiz sayılıyordu.
 export LC_ALL=C
 D=$1
+I=${2:-}
 mkdir -p "$D" && chmod 755 "$D"
 if [ -f "$D/request" ]; then
     name=$(head -n 1 "$D/request"); rm -f "$D/request"
@@ -947,7 +948,7 @@ if [ -f "$D/request" ]; then
     printf "%s\n" "$res" > "$D/result.tmp" && mv "$D/result.tmp" "$D/result"
 fi
 hostname > "$D/current.tmp" && chmod 644 "$D/current.tmp" && mv "$D/current.tmp" "$D/current"
-printf "hostname poweroff\n" > "$D/features.tmp" && chmod 644 "$D/features.tmp" && mv "$D/features.tmp" "$D/features"
+printf "hostname poweroff helper\n" > "$D/features.tmp" && chmod 644 "$D/features.tmp" && mv "$D/features.tmp" "$D/features"
 if [ -f "$D/power" ]; then
     act=""; bid=""
     read -r act bid rest < "$D/power" || true
@@ -959,6 +960,16 @@ if [ -f "$D/power" ]; then
     else
         printf "hata: geçersiz ya da eski güç isteği\n" > "$D/power-result.tmp" && mv "$D/power-result.tmp" "$D/power-result"
     fi
+fi
+# Güncelleme yardımcısını kur/yenile (arayüz isteği; kullanıcı isteği 2026-12-14 — son kullanıcı sunucuda komut çalıştıramaz).
+if [ -f "$D/helper-request" ]; then
+    rm -f "$D/helper-request"
+    if [ -n "$I" ] && [ -f "$I/scripts/ankamon-yardimci-kur.sh" ] && bash "$I/scripts/ankamon-yardimci-kur.sh" "$I" "$D" >"$D/helper-install.log" 2>&1; then
+        res=ok
+    else
+        res="hata: güncelleme yardımcısı kurulamadı"
+    fi
+    printf "%s\n" "$res" > "$D/helper-result.tmp" && mv "$D/helper-result.tmp" "$D/helper-result"
 fi'
     local want_path="[Unit]
 Description=ankamon: bilgisayar adı değiştirme ve güç kapatma isteği (Ayarlar ▸ Ağ, Sistem ▸ Kapat)
@@ -966,6 +977,7 @@ Description=ankamon: bilgisayar adı değiştirme ve güç kapatma isteği (Ayar
 [Path]
 PathExists=$dir/request
 PathExists=$dir/power
+PathExists=$dir/helper-request
 
 [Install]
 WantedBy=paths.target"
@@ -974,7 +986,7 @@ Description=ankamon: bilgisayar adı ve güç yardımcısı (hostname, /etc/host
 
 [Service]
 Type=oneshot
-ExecStart=$helper $dir
+ExecStart=$helper $dir $INSTALL_DIR
 
 [Install]
 WantedBy=multi-user.target"
@@ -1001,56 +1013,13 @@ WantedBy=multi-user.target"
 # her gün yeni sürümü denetler. Yardımcı betik çalışırken değişirse bozulmasın diye yeni dosya olarak (mv) yerleştirilir.
 # Kaldırmak için: sudo systemctl disable --now ankamon-update.path ankamon-update.timer
 configure_update_helper() {
-    local data_dir dir helper=/usr/local/sbin/ankamon-update src="$INSTALL_DIR/scripts/ankamon-update-host.sh"
-    local u=/etc/systemd/system
+    local data_dir
     have systemctl || { warn "systemd yok; Sistem ▸ Güncelle çalışmayacak."; return 0; }
-    [ -f "$src" ] || { warn "$src yok; Sistem ▸ Güncelle kurulamadı."; return 0; }
     data_dir=$(env_value DATA_DIR); data_dir=${data_dir:-./data}
     case "$data_dir" in /*) ;; *) data_dir="$INSTALL_DIR/${data_dir#./}" ;; esac
-    dir="$data_dir/hostctl"
-    local want_path="[Unit]
-Description=ankamon: Sistem ▸ Güncelle isteği (denetle / güncelle)
-
-[Path]
-PathExists=$dir/update-request
-
-[Install]
-WantedBy=paths.target"
-    local want_svc="[Unit]
-Description=ankamon: yeni sürüm denetimi ve güncelleme (Sistem ▸ Güncelle)
-
-[Service]
-Type=oneshot
-TimeoutStartSec=infinity
-ExecStart=$helper $INSTALL_DIR $dir"
-    local want_timer="[Unit]
-Description=ankamon: günlük yeni sürüm denetimi
-
-[Timer]
-OnCalendar=*-*-* 04:40:00
-RandomizedDelaySec=45min
-Persistent=true
-
-[Install]
-WantedBy=timers.target"
-    as_root mkdir -p "$dir"
-    if ! as_root cmp -s "$src" "$helper" || [ "$(cat $u/ankamon-update.path 2>/dev/null)" != "$want_path" ] \
-        || [ "$(cat $u/ankamon-update.service 2>/dev/null)" != "$want_svc" ] || [ "$(cat $u/ankamon-update.timer 2>/dev/null)" != "$want_timer" ]; then
-        say "Güncelleme yardımcısı kuruluyor (ankamon-update — Sistem ▸ Güncelle)…"
-        as_root install -m 755 "$src" "$helper.new" && as_root mv -f "$helper.new" "$helper"
-        printf '%s\n' "$want_path" | as_root tee $u/ankamon-update.path >/dev/null
-        printf '%s\n' "$want_svc" | as_root tee $u/ankamon-update.service >/dev/null
-        printf '%s\n' "$want_timer" | as_root tee $u/ankamon-update.timer >/dev/null
-        as_root systemctl daemon-reload
-    fi
-    # Arayüzün "yardımcı kurulu" işareti (Core\UpdateControl).
-    printf '1\n' | as_root tee "$dir/update-helper" >/dev/null
-    as_root chmod 644 "$dir/update-helper"
-    as_root systemctl enable ankamon-update.path ankamon-update.timer >/dev/null 2>&1 || true
-    as_root systemctl restart ankamon-update.path || warn "ankamon-update.path başlatılamadı (bkz. journalctl -u ankamon-update)."
-    as_root systemctl start ankamon-update.timer >/dev/null 2>&1 || true
-    # İlk durum dosyası için bir denetim (arka planda; ağ yoksa kurulumu bekletmez).
-    as_root systemctl start --no-block ankamon-update.service >/dev/null 2>&1 || true
+    # Asıl iş tek betikte: aynısını arayüz de (ankamon-hostctl helper-request) çağırır — son kullanıcı komut çalıştırmaz.
+    as_root bash "$INSTALL_DIR/scripts/ankamon-yardimci-kur.sh" "$INSTALL_DIR" "$data_dir/hostctl" \
+        || { warn "Güncelleme yardımcısı kurulamadı."; return 0; }
 }
 
 # Temel imajlar derlemeden ÖNCE docker pull ile çekilir: klasik depoda yarıda kesilen katman yeniden denemede kaldığı yerden

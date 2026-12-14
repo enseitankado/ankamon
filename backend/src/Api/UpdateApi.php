@@ -30,6 +30,17 @@ final class UpdateApi
         return UpdateControl::status();
     }
 
+    /** POST /api/system/update/helper — ana makinedeki güncelleme yardımcısını kurdur (yönetici düğmesi; zaten kuruluysa işlem yok). */
+    public function installHelper(Request $request, array $user): array
+    {
+        $wasInstalled = UpdateControl::installed();
+        if (!$wasInstalled) {
+            NetifControl::hostHelperInstall();
+            Audit::log($user, $request, 'system.update.helper', 'Ankamon');
+        }
+        return ['ok' => true] + UpdateControl::status();
+    }
+
     /** POST /api/system/update/check — uzak depoları şimdi denetle (sonuç birkaç saniyede status'a yansır). */
     public function check(Request $request, array $user): array
     {
@@ -60,8 +71,9 @@ final class UpdateApi
 
     private function requireReady(): void
     {
-        if (!UpdateControl::installed()) {
-            throw new ApiError(503, 'Ana makinedeki güncelleme yardımcısı (ankamon-update) kurulu değil — sunucuda install.sh --update çalıştırın.');
+        // Yardımcı yoksa önce kendimiz kurdurmayı deneriz (kullanıcıdan komut istenmez).
+        if (!UpdateControl::ensureInstalled()) {
+            throw new ApiError(503, 'Güncelleme yardımcısı sunucuda kurulu değil ve kendiliğinden kurulamadı; sistem yöneticisine başvurun.');
         }
     }
 }

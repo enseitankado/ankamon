@@ -232,6 +232,7 @@ return [
     // Asıl işi ana makinedeki yardımcı yapar (install.sh ankamon-update; bkz. Core\UpdateControl, Api\UpdateApi).
     ['GET',    '/api/system/update',     [Api\UpdateApi::class, 'status'],      'system.update'],
     ['POST',   '/api/system/update/check', [Api\UpdateApi::class, 'check'],     'system.update.manage'],
+    ['POST',   '/api/system/update/helper', [Api\UpdateApi::class, 'installHelper'], 'system.update.manage'],
     ['POST',   '/api/system/update/run', [Api\UpdateApi::class, 'run'],         'system.update.manage'],
     ['GET',    '/api/system/services',   [Api\ServicesApi::class, 'index'],     'infra.services'],
     ['POST',   '/api/system/services',   [Api\ServicesApi::class, 'control'],   'infra.services.manage'],
