@@ -278,13 +278,20 @@ qx.Class.define("ankamon.ui.WindowResizeGrip", {
       if (!win || !win.getUserData("resizeGrip") || !this.__resizableCorner(win)) {
         return;
       }
-      const el = win.getContentElement().getDomElement();
-      const rect = el && el.getBoundingClientRect();
-      if (!rect) {
+      // Düğme basılıyken (boyutlandırma/taşıma sürüyor) duyarlılık değiştirilmez: işlem zaten başladı, her harekette iş yapmak
+      // yalnız yavaşlatır. Pencere ölçüsü DOM'dan değil qx yerleşiminden okunur (getBoundingClientRect zorunlu yeniden yerleşim
+      // tetikler; canlı veri akan geniş pencerelerde — ör. Wi-Fi Monitör — her işaretçi hareketinde takılma yapıyordu).
+      const native = e.getNativeEvent && e.getNativeEvent();
+      if (native && native.buttons) {
         return;
       }
-      const inCorner = rect.right - e.getDocumentLeft() < this.GRIP_ZONE && rect.bottom - e.getDocumentTop() < this.GRIP_ZONE &&
-        rect.right - e.getDocumentLeft() >= 0 && rect.bottom - e.getDocumentTop() >= 0;
+      const bounds = win.getBounds();
+      if (!bounds) {
+        return;
+      }
+      const right = bounds.left + bounds.width - e.getDocumentLeft();
+      const bottom = bounds.top + bounds.height - e.getDocumentTop();
+      const inCorner = right < this.GRIP_ZONE && bottom < this.GRIP_ZONE && right >= 0 && bottom >= 0;
       const wanted = inCorner ? this.GRIP_ZONE : win.getUserData("resizeGrip.edge") || this.EDGE_SENSITIVITY;
       if (win.getResizeSensitivity() !== wanted) {
         win.setResizeSensitivity(wanted);
