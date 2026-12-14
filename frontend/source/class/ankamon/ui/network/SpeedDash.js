@@ -37,8 +37,9 @@ qx.Class.define("ankamon.ui.network.SpeedDash", {
   /** @param onSelect {Function?} kullanıcı arabirim sekmesine tıklayınca çağrılır (ad) */
   construct(onSelect) {
     this.base(arguments, ankamon.ui.network.SpeedDash.skeleton());
-    this.set({ height: 340, overflowX: "hidden", overflowY: "hidden", textColor: "text-primary-on-surface" });
+    this.set({ height: 290, overflowX: "hidden", overflowY: "hidden", textColor: "text-primary-on-surface" });
     this.__onSelect = onSelect || null;
+    this.__scaleKey = {};
     this.addListenerOnce("appear", () => {
       const root = this.getContentElement().getDomElement();
       this.__root = root;
@@ -141,7 +142,7 @@ qx.Class.define("ankamon.ui.network.SpeedDash", {
 .ank-sd-trow{display:flex;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ank-sd-trow+.ank-sd-trow{margin-top:3px}
 .ank-sd-k{width:92px;flex:none;opacity:.62}
-.ank-sd-prog{margin:10px 0 0}
+.ank-sd-prog{margin:8px 0 0}
 .ank-sd-info{font-size:12px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ank-sd-ptop{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px}
 .ank-sd-pbar{height:8px;border-radius:5px;background:rgba(128,128,128,.22);overflow:hidden}
@@ -153,22 +154,22 @@ qx.Class.define("ankamon.ui.network.SpeedDash", {
 .ank-sd-step.act{opacity:1;border-color:var(--c);color:var(--c);font-weight:600;background:rgba(128,128,128,.08)}
 .ank-sd-step.done{opacity:1;border-color:transparent;background:var(--c);color:#fff}
 .ank-sd-gauges{display:flex;gap:10px;justify-content:center}
-.ank-sd-gauge{flex:0 1 240px;min-width:0;border:1px solid rgba(128,128,128,.28);border-radius:10px;padding:6px 4px 4px;text-align:center;background:rgba(128,128,128,.05);transition:box-shadow .3s,border-color .3s}
+.ank-sd-gauge{flex:0 1 210px;min-width:0;border:1px solid rgba(128,128,128,.28);border-radius:10px;padding:6px 4px 4px;text-align:center;background:rgba(128,128,128,.05);transition:box-shadow .3s,border-color .3s}
 .ank-sd-gauge.act{border-color:var(--c);box-shadow:0 0 0 2px color-mix(in srgb,var(--c) 30%,transparent)}
 .ank-sd-gtitle{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;opacity:.85}
 .ank-sd-glyph{display:inline-block;width:18px;height:18px;line-height:18px;border-radius:50%;background:var(--c);color:#fff;font-size:11px;margin-right:6px;vertical-align:middle}
-.ank-sd-svg{width:100%;max-width:176px;height:auto;display:block;margin:0 auto}
+.ank-sd-svg{width:100%;max-width:150px;height:auto;display:block;margin:0 auto}
 .ank-sd-track{fill:none;stroke:rgba(128,128,128,.25);stroke-width:12;stroke-linecap:round}
 .ank-sd-fill{fill:none;stroke-width:12;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;transition:stroke-dashoffset .5s cubic-bezier(.2,.8,.2,1),opacity .3s}
 .ank-sd-needle{fill:currentColor;opacity:.82;transform-origin:110px 108px;transform:rotate(135deg);transition:transform .5s cubic-bezier(.2,.8,.2,1)}
 .ank-sd-hub{fill:currentColor;opacity:.9}
 .ank-sd-tick{stroke:currentColor;stroke-width:1.2;opacity:.45}
-.ank-sd-tlab{font-size:9px;fill:currentColor;opacity:.62}
-.ank-sd-val{font-size:30px;font-weight:600;fill:currentColor}
-.ank-sd-unit{font-size:11px;fill:currentColor;opacity:.62;letter-spacing:.04em}
+.ank-sd-tlab{font-size:13px;fill:currentColor;opacity:.62}
+.ank-sd-val{font-size:34px;font-weight:600;fill:currentColor}
+.ank-sd-unit{font-size:13px;fill:currentColor;opacity:.62;letter-spacing:.04em}
 .ank-sd-gsub{font-size:12px;min-height:17px;opacity:.78}
 .ank-sd-chips{display:flex;gap:8px;margin-top:8px;justify-content:center;flex-wrap:wrap}
-.ank-sd-chip{cursor:pointer;border:1px solid rgba(128,128,128,.3);border-radius:8px;padding:6px 10px;min-width:150px;background:rgba(128,128,128,.05);transition:all .2s}
+.ank-sd-chip{cursor:pointer;border:1px solid rgba(128,128,128,.3);border-radius:8px;padding:4px 9px;min-width:140px;font-size:12px;background:rgba(128,128,128,.05);transition:all .2s}
 .ank-sd-chip:hover{background:rgba(128,128,128,.14)}
 .ank-sd-chip.sel{border-color:${C.down};box-shadow:0 0 0 1px ${C.down} inset;background:rgba(47,128,237,.1)}
 .ank-sd-chip b{font-weight:600}
@@ -196,7 +197,22 @@ qx.Class.define("ankamon.ui.network.SpeedDash", {
     __root: null,
     __last: null,
     __onSelect: null,
-    __scaleKey: {},
+    __scaleKey: null,
+    __names: null,
+
+    /** Arabirim → görünen ad (Ağlar ▸ Yeniden adlandır ile verilen ağ adı); yoksa arabirim adı kullanılır. */
+    setNames(map) {
+      this.__names = map || {};
+      if (this.__last) {
+        this.update(this.__last.state, this.__last.selected);
+      }
+    },
+
+    /** Arabirimin görünen adı: yeniden adlandırılmışsa «Ad (eth0)», değilse «eth0». */
+    label(iface) {
+      const name = this.__names && this.__names[iface];
+      return name && name !== iface ? `${name} (${iface})` : iface;
+    },
 
     q(role, scope) {
       return (scope || this.__root).querySelector(`[data-role="${role}"]`);
@@ -273,7 +289,7 @@ qx.Class.define("ankamon.ui.network.SpeedDash", {
       // İlerleme + tek satır bilgi (hedef ve çıkış arabirimi)
       const t = state.target || {};
       const info = `Hedef: ${t.name || "Cloudflare Speed Test"} (${t.host || "speed.cloudflare.com"}${t.ip ? " · " + t.ip : ""})` +
-        (shown ? ` · Çıkış: ${shown.name}${shown.ip ? " " + shown.ip : ""}` : "") + " · 4 paralel akış, her yön en çok 8 sn";
+        (shown ? ` · Çıkış: ${this.label(shown.name)}${shown.ip ? " " + shown.ip : ""}` : "") + " · 4 paralel akış, her yön en çok 8 sn";
       this.__set("t-info", info);
       const bar = this.q("p-bar");
       bar.classList.toggle("run", running);
@@ -283,7 +299,7 @@ qx.Class.define("ankamon.ui.network.SpeedDash", {
         const sinceStart = state.phase_started && state.phase_seconds ? Math.min(0.95, Math.max(0, ((state.now || Date.now() / 1000) - state.phase_started) / state.phase_seconds)) : 0;
         pct = Math.min(99, Math.round(100 * ((state.step || 0) + sinceStart) / total));
         const idx = Math.min(names.indexOf(state.current) + 1 || results.length + 1, state.total || 1);
-        text = state.total ? `Ölçülüyor — arabirim ${idx}/${state.total}${state.current ? " · " + state.current : ""} · ${state.phase_label || ""}` : "Ölçüm başlatılıyor…";
+        text = state.total ? `Ölçülüyor — arabirim ${idx}/${state.total}${state.current ? " · " + this.label(state.current) : ""} · ${state.phase_label || ""}` : "Ölçüm başlatılıyor…";
       } else if (state.state === "done") {
         pct = 100;
         const when = new Date((state.finished || state.started) * 1000).toLocaleString("tr-TR");
@@ -341,7 +357,7 @@ qx.Class.define("ankamon.ui.network.SpeedDash", {
         } else {
           line = `<small>${running ? "Sırada" : "Ölçülmedi"}</small>`;
         }
-        return `<div class="ank-sd-chip${name === shownName ? " sel" : ""}" data-iface="${esc(name)}"><b>${esc(name)}</b>` +
+        return `<div class="ank-sd-chip${name === shownName ? " sel" : ""}" data-iface="${esc(name)}"><b>${esc(this.label(name))}</b>` +
           `${r ? ` <span class="ank-sd-muted">${S.KIND[r.kind] || ""}${r.link_mbps ? " · " + this.__rateText(r.link_mbps) : ""}</span>` : ""}${line}</div>`;
       }).join("");
       this.__setHtml("chips", chips);

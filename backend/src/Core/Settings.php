@@ -74,6 +74,8 @@ final class Settings
         'server_name_hosts' => ['mode' => 'auto'],
         // Ağ gerçek mDNS'i taşıyor mu — worker tasks/server_name_network yazar {checked_at, ifaces[], requested_at?}.
         'server_name_network' => [],
+        // Ağlar ▸ Hız testi ▸ Geçmiş: biten ölçümler, en yeni başta (bkz. Api\SpeedTestApi::record).
+        'speedtest_history' => [],
     ];
 
     public static function get(string $key): mixed

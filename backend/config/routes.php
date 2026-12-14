@@ -136,6 +136,7 @@ return [
     // Ağlar ▸ Hız testi: bütün arabirimlerin L2 hızı + internet gecikme/indirme/yükleme (kullanıcı isteği 2026-12-14).
     ['GET',    '/api/network/speedtest',     [Api\SpeedTestApi::class, 'status'],       'network.manage'],
     ['POST',   '/api/network/speedtest',     [Api\SpeedTestApi::class, 'start'],        'network.manage'],
+    ['GET',    '/api/network/speedtest/history', [Api\SpeedTestApi::class, 'history'], 'network.manage'],
 
     ['GET',    '/api/logs',              [Api\LogsApi::class, 'index'],        'logs.system'],
     ['GET',    '/api/command-logs',      [Api\CommandLogApi::class, 'index'],  'logs.command'],

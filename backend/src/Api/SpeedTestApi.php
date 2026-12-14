@@ -33,6 +33,7 @@ namespace Ankamon\Api;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Request;
+use Ankamon\Core\Settings;
 
 /**
  * Ağ ▸ Varlıklar ▸ Ağlar ▸ Hız testi (kullanıcı isteği 2026-12-14): sunucunun bütün arabirimlerinin internet hızı.
@@ -45,12 +46,64 @@ final class SpeedTestApi
     private const STATE = '/tmp/ankamon-speedtest.json';
     private const LOCK = '/tmp/ankamon-speedtest.lock';
     private const STALE_AFTER = 600;   // sn; süreç ölmüş ya da takılmışsa «çalışıyor» durumu bu süreden sonra yok sayılır
-    private const STARTUP_GRACE = 20;  // sn; başlatılan sürecin kendi pid'ini yazmasını (python başlangıcı) bekleme süresi
+    private const STARTUP_GRACE = 20;
+    private const HISTORY_KEY = 'speedtest_history';
+    private const HISTORY_MAX = 50;    // saklanan en çok ölçüm (en yeni başta)  // sn; başlatılan sürecin kendi pid'ini yazmasını (python başlangıcı) bekleme süresi
 
     /** Son/süren ölçümün durumu: {state: none|running|done, results: [...], …} (bkz. worker speedtest.py). */
     public function status(Request $request, array $user): array
     {
-        return self::read();
+        $state = self::read();
+        if ($state['state'] === 'done' && empty($state['recorded'])) {
+            self::record($state);
+        }
+        return $state;
+    }
+
+    /** Geçmiş ölçümler (en yeni başta): [{started, finished, interrupted, target, results}] — Hız testi ▸ Geçmiş sekmesi. */
+    public function history(Request $request, array $user): array
+    {
+        $list = Settings::get(self::HISTORY_KEY);
+        return ['history' => is_array($list) ? array_values($list) : []];
+    }
+
+    /**
+     * Biten ölçümü geçmişe bir kez ekler (kullanıcı isteği 2026-12-15). Ölçümü yapan süreç veritabanına bağlanmadığından kayıt,
+     * bitmiş durumu ilk okuyan istekte yapılır; kilit + «started» denetimi aynı ölçümün iki kez yazılmasını önler, durum dosyası
+     * «recorded» ile işaretlenir.
+     */
+    private static function record(array $state): void
+    {
+        $lock = fopen(self::LOCK, 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            return;
+        }
+        try {
+            $fresh = self::read();
+            if ($fresh['state'] !== 'done' || !empty($fresh['recorded']) || ($fresh['started'] ?? null) !== ($state['started'] ?? null)) {
+                return;
+            }
+            $list = Settings::get(self::HISTORY_KEY);
+            $list = is_array($list) ? array_values($list) : [];
+            if (!array_filter($list, fn($h) => ($h['started'] ?? null) === $fresh['started'])) {
+                $keep = ['name', 'kind', 'ip', 'link_mbps', 'duplex', 'ping_ms', 'down_mbps', 'up_mbps', 'remote_ip', 'error'];
+                array_unshift($list, [
+                    'started' => $fresh['started'], 'finished' => $fresh['finished'] ?? null, 'interrupted' => !empty($fresh['interrupted']),
+                    'target' => $fresh['target'] ?? null,
+                    'results' => array_map(fn($r) => array_intersect_key((array) $r, array_flip($keep)), $fresh['results'] ?? []),
+                ]);
+                Settings::set(self::HISTORY_KEY, array_slice($list, 0, self::HISTORY_MAX));
+            }
+            // Yarıda kesilen (süreç ölmüş) ölçümün dosyası «running» kalır: işaret yalnız gerçekten bitmiş dosyaya yazılır.
+            $raw = json_decode((string) @file_get_contents(self::STATE), true);
+            if (is_array($raw) && ($raw['state'] ?? '') === 'done' && ($raw['started'] ?? null) === $fresh['started']) {
+                $raw['recorded'] = true;
+                file_put_contents(self::STATE, json_encode($raw, JSON_UNESCAPED_UNICODE), LOCK_EX);
+            }
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
     }
 
     /**
