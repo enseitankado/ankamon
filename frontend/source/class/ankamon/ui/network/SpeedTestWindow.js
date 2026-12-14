@@ -65,7 +65,7 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
     },
 
     show() {
-      const win = ankamon.ui.Dialog.window("Hız testi", 900);
+      const win = ankamon.ui.Dialog.window("Hız testi", 1040);
       const intro = new qx.ui.basic.Label(
         "Sunucunun her ağ arabirimi için, o arabirimden internete çıkış hızı ölçülür (arabirim sırayla, her biri ~15 sn). " +
         "Bağlantı sütunu kartın kablo/Wi-Fi hızıdır; Kullanım, ölçülen hızın ona oranıdır.").set({ rich: true, wrap: true, textColor: "app-muted" });
@@ -74,7 +74,7 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
       const model = new qx.ui.table.model.Simple();
       model.setColumns(["Arabirim", "Tür", "Bağlantı (L2)", "Gecikme", "İndirme", "Yükleme", "Kullanım", "Durum"]);
       const table = new qx.ui.table.Table(model).set({ height: 220, statusBarVisible: false, columnVisibilityButtonVisible: false });
-      [170, 75, 120, 75, 95, 95, 70, 200].forEach((width, col) => table.getTableColumnModel().setColumnWidth(col, width));
+      [170, 75, 120, 75, 95, 95, 70, 320].forEach((width, col) => table.getTableColumnModel().setColumnWidth(col, width));
       win.add(table, { flex: 1 });
 
       const status = new qx.ui.basic.Label("").set({ rich: true, wrap: true });

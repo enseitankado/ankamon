@@ -150,7 +150,7 @@ def measure(info: dict, upload: str, cacert: str | None, progress) -> dict:
     if not result["up"]:
         result["error"] = "Arabirim kapalı"
     elif not result["carrier"]:
-        result["error"] = "Bağlantı yok (kablo takılı değil / Wi-Fi bağlı değil)"
+        result["error"] = "Bağlantı yok (kablo/Wi-Fi bağlı değil)"
     elif not result["ip"]:
         result["error"] = "IPv4 adresi yok"
     if result["error"]:
