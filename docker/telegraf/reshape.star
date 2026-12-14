@@ -24,6 +24,10 @@ KEEP = {
     "node_network_up": True,
     "node_hwmon_temp_celsius": True,
     "node_hwmon_fan_rpm": True,
+    # İşlemci soğutması (Anomaliler «İşlemci soğutması yetersiz»): paket ısıl kısma sayacı (Intel; çekirdek başına olanı
+    # «core» etiketi tutulmadığından seriler karışırdı, alınmaz) ve çekirdek frekansı (yükte düşmesi kısmanın izi).
+    "node_cpu_package_throttles_total": True,
+    "node_cpu_scaling_frequency_hertz": True,
     # Super I/O (it87/nct6775/f71882fg) gerilimlerinden yalnız CMOS pili (in8 = Vbat) — bkz. apply().
     "node_hwmon_in_volts": True,
     # Disk sıcaklığı: cihazdaki prometheus-node-exporter-collectors zamanlayıcılarının textfile

@@ -44,8 +44,9 @@ EXPLAIN = {
                  "Kullanılmıyorsa kapatın; Ankamon'dan uzaktan kapatılabilir ya da otomatik kapanma ayarı kurulabilir."),
     "ntp_unsynced": ("Cihazın saati NTP sunucusuyla eşitlenmiyor ya da sunucu saatinden sapıyor.",
                      "Cihazda zaman eşitlemesini (timesyncd) ve NTP sunucusuna erişimi denetleyin."),
-    "cpu_temp_high": ("İşlemci sıcaklığı en az 15 dakikadır cihazın grubundaki diğer cihazların ortalamasının %25 üzerinde.",
-                      "Havalandırma deliklerini, fanı ve tozu kontrol edin; yük yapan süreci Görev yöneticisinde arayın."),
+    "cpu_cooling_weak": ("İşlemci aynı yükte, aynı modeldeki cihazlardan ya da kendi geçmişinden belirgin şekilde daha çok "
+                         "ısınıyor ya da ısınma yüzünden kendini yavaşlatıyor: fan verimsiz ya da termal macun kurumuş.",
+                         "Fanın döndüğünü, soğutucunun tozunu ve oturmasını kontrol edin; sürerse termal macunu yenileyin."),
     "disk_temp_high": ("Disk sıcaklığı en az 15 dakikadır cihazın kendi ortalamasının %30 üzerinde.",
                        "Cihazın havalandırmasını kontrol edin; sürerse diskin SMART değerlerine bakın."),
     "net_link_lost": ("Cihaz açıkken ağa ulaşamadı: kablo çıkarılmış ya da ağ anahtarı/port kesilmiş olabilir.",
@@ -81,6 +82,32 @@ EXPLAIN = {
     "disk_health_bad": ("Diskin SMART verisi ciddi bir sorun gösteriyor: disk yakında arızalanabilir.",
                         "Önce verileri yedekleyin, sonra diski değiştirmeyi planlayın; ayrıntı Sağlık ▸ Geçmiş'teki kayıtta."),
 }
+
+# Basit biçimde tek satırlık öneri (kural başına «Mesaj biçimi: Basit»); burada olmayan tür EXPLAIN'deki öneriyi kullanır.
+SHORT_ADVICE = {
+    "no_login": "Kullanılmıyorsa kapatın.",
+    "ntp_unsynced": "Zaman eşitlemesini (timesyncd) ve NTP erişimini denetleyin.",
+    "cpu_cooling_weak": "Fanı ve soğutucunun tozunu kontrol edin; sürerse termal macunu yenileyin.",
+    "disk_temp_high": "Havalandırmayı kontrol edin.",
+    "net_link_lost": "Ağ kablosunu ve anahtar portunu kontrol edin.",
+    "log_delayed": "Log sunucusu adını ve rsyslog'u kontrol edin.",
+    "power_loss": "Prizi ve kullanıcıları uyarın.",
+    "power_loss_possible": "Tekrarlıyorsa prizi ve kullanıcıları kontrol edin.",
+    "power_outage_area": "O bölgenin hattını ve sigortasını kontrol edin.",
+    "ssh_bruteforce": "Kaynağı tanımıyorsanız ağdan ayırın.",
+    "dhcp_issue": "DHCP sunucusunu ve kabloyu kontrol edin.",
+    "nic_error": "Kabloyu değiştirip deneyin.",
+    "identity_conflict": "Yinelenen adı ya da kaydı düzeltin.",
+    "subnet_changed": "Taşındıysa konumu güncelleyin; değilse VLAN/Wi-Fi'ye bakın.",
+    "clock_skew": "Saati ve NTP'yi düzeltin; BIOS pili zayıf olabilir.",
+    "net_new_device": "Tanıyorsanız Varlıklar'da ad verin; tanımıyorsanız nereye bağlandığını araştırın.",
+    "after_hours_on": "Kullanılmıyorsa kapatın.",
+    "cmos_battery_low": "BIOS pilini (CR2032) değiştirin.",
+    "uefi_nvram_high": "BIOS kurulumuna girip ayar değiştirmeden \"Save & Exit\" yapın.",
+    "disk_health_bad": "Önce yedek alın, diski değiştirmeyi planlayın.",
+}
+
+STYLES = ("simple", "detailed")
 
 _WHERE = "Ankamon ▸ Sağlık ▸ Geçmiş"
 
@@ -141,13 +168,56 @@ def _measure(a: dict) -> str:
     return text
 
 
+def _sentence(text: str) -> str:
+    text = text.strip()
+    return text if not text or text[-1] in ".!?" else text + "."
+
+
+def _simple_message(a: dict, label: str, advice: str, title_prefix: str, now: datetime.datetime) -> tuple[str, str]:
+    """Basit biçim: «Cihaz · Sorun» başlığı; IP · konum; ne zaman + ölçüm; kısa öneri. Ne demek/bakılacak yer/kural yok."""
+    kind = a["kind"]
+    name = short_name(a)
+    started = a["started_at"].astimezone()
+    ended = a["ended_at"].astimezone() if a.get("ended_at") else None
+    ago = _ago(started, now)
+    if ended and a["ended_at"] == a["started_at"]:
+        when = f"{ago} görüldü"
+    elif ended:
+        lasted = _ago(started, ended).removesuffix(" önce").replace("az", "1 dk'dan kısa")
+        when = f"{ago}, {lasted} sürdü"
+    else:
+        when = ago
+    measure = _measure(a)
+    lines = []
+    where = []
+    for part in (a.get("ip"), a.get("location")):
+        part = str(part or "").strip()
+        if part and part.lower() != name.lower() and part not in where:
+            where.append(part)
+    if where:
+        lines.append(" · ".join(where))
+    if measure:
+        lines.append(f"{when}: {_sentence(measure)}")
+    elif ended and a["ended_at"] != a["started_at"]:
+        lines.append(f"{when}.")
+    else:
+        lines.append(f"{when} {'görüldü' if kind == 'net_new_device' else 'başladı'}.")
+    if advice:
+        lines.append(f"Öneri: {advice}")
+    title = f"{title_prefix}{label} · {name}" if kind == "net_new_device" else f"{title_prefix}{name} · {label}"
+    return title, "\n".join(lines)
+
+
 def live_message(a: dict, labels: dict, explain: dict, title_prefix: str, rule_name: str,
-                 now: datetime.datetime | None = None) -> tuple[str, str]:
-    """Tek anomalinin bildirimi → (başlık, metin). a: anomalies satırı + cihaz alanları (label, hostname, ip, location)."""
+                 now: datetime.datetime | None = None, style: str = "detailed") -> tuple[str, str]:
+    """Tek anomalinin bildirimi → (başlık, metin). a: anomalies satırı + cihaz alanları (label, hostname, ip, location).
+    style: "simple" (kural varsayılanı) ya da "detailed" (eski ayrıntılı metin)."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     kind = a["kind"]
     label = labels.get(kind, kind)
     what, advice = explain.get(kind, ("", ""))
+    if style == "simple":
+        return _simple_message(a, label, SHORT_ADVICE.get(kind) or advice, title_prefix, now)
     started = a["started_at"].astimezone()
     lines = [f"Cihaz: {device_text(a)}"]
     if str(a.get("location") or "").strip():
@@ -175,11 +245,16 @@ def live_message(a: dict, labels: dict, explain: dict, title_prefix: str, rule_n
 
 
 def summary_message(rows: list[dict], labels: dict, title_prefix: str, rule_name: str, since: datetime.datetime,
-                    now: datetime.datetime | None = None) -> tuple[str, str]:
+                    now: datetime.datetime | None = None, style: str = "detailed") -> tuple[str, str]:
     """Özet bildirimi → (başlık, metin). rows: cihaz + tür başına sayı (device, ip, location, kind, n), çoktan aza."""
     now = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone()
     total = sum(r["n"] for r in rows)
     devices = len({r["device"] for r in rows})
+    if style == "simple":
+        lines = [f"• {r['device']}: {labels.get(r['kind'], r['kind'])} × {r['n']}" for r in rows[:30]]
+        if len(rows) > 30:
+            lines.append(f"… ve {len(rows) - 30} satır daha")
+        return f"{title_prefix}Anomali özeti: {total} kayıt, {devices} cihaz", "\n".join(lines)
     lines = [f"Dönem: {since.astimezone():%d.%m.%Y %H:%M} – {now:%d.%m.%Y %H:%M}",
              f"{devices} cihazda {total} anomali kaydı:"]
     for r in rows[:30]:

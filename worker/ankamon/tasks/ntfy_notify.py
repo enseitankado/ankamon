@@ -53,7 +53,7 @@ _PAUSE_AFTER_FAILURE = 300     # sunucuya ulaşılamıyorsa her turda hata kayd�
 _last = 0.0
 
 _LABELS = {
-    "no_login": "Oturumsuz açık", "ntp_unsynced": "NTP eşitlenmemiş", "cpu_temp_high": "İşlemci sıcaklığı yüksek",
+    "no_login": "Oturumsuz açık", "ntp_unsynced": "NTP eşitlenmemiş", "cpu_cooling_weak": "İşlemci soğutması yetersiz",
     "disk_temp_high": "Disk sıcaklığı yüksek", "cmos_battery_low": "BIOS pili zayıf", "uefi_nvram_high": "UEFI NVRAM dolu",
     "disk_health_bad": "Disk arızası riski",
     "net_link_lost": "Ağ bağlantısı koptu", "log_delayed": "Log iletimi gecikti", "ssh_bruteforce": "Uzak giriş kaba kuvvet denemesi",
@@ -147,7 +147,7 @@ def _live(conn, rule, cfg, labels, title_prefix, explain) -> None:
             continue
         if room <= 0:
             return
-        title, body = text.live_message(a, labels, explain, title_prefix, rule["name"])
+        title, body = text.live_message(a, labels, explain, title_prefix, rule["name"], style=rule["style"])
         ok = ntfy.send_logged(conn, cfg, rule["id"], rule["name"], title, body, a["device_id"], a["kind"])
         if ok:
             room -= 1
@@ -169,7 +169,7 @@ def _summary(conn, rule, cfg, labels, title_prefix, explain) -> None:
     since = rule["last_run_at"]
     conn.execute("UPDATE ntfy_rules SET last_run_at = now() WHERE id = %s", (rule["id"],))
     if rows and _room(conn, rule) > 0:
-        title, body = text.summary_message(rows, labels, title_prefix, rule["name"], since)
+        title, body = text.summary_message(rows, labels, title_prefix, rule["name"], since, style=rule["style"])
         ntfy.send_logged(conn, cfg, rule["id"], rule["name"], title, body)
 
 

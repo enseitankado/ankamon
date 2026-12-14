@@ -44,6 +44,7 @@ use Ankamon\Core\Storage;
 final class NtfyApi
 {
     private const MODES = ['live', 'summary'];
+    private const STYLES = ['simple', 'detailed'];
 
     /** Çalışma biçimine göre seçilebilen aralıklar (dakika): worker'da bu değerlerle çalışır, arayüz aynı listeyi gösterir. */
     public const INTERVALS = [
@@ -54,7 +55,7 @@ final class NtfyApi
     public function index(): array
     {
         $rules = Db::all(
-            "SELECT id, name, all_devices, array_to_json(device_ids) AS device_ids, array_to_json(kinds) AS kinds, mode, interval_minutes, max_per_hour, enabled,
+            "SELECT id, name, all_devices, array_to_json(device_ids) AS device_ids, array_to_json(kinds) AS kinds, mode, style, interval_minutes, max_per_hour, enabled,
                     extract(epoch FROM last_run_at)::bigint AS last_run_at
              FROM ntfy_rules ORDER BY id"
         );
@@ -86,10 +87,8 @@ final class NtfyApi
 
     public function saveConfig(Request $request, array $user): array
     {
-        $server = rtrim(trim((string) $request->input('server', 'https://ntfy.sh')), '/');
-        if (!preg_match('#^https?://[A-Za-z0-9.:\[\]_-]+(/[A-Za-z0-9._/-]*)?$#', $server)) {
-            throw ApiError::badRequest('Geçersiz sunucu adresi.');
-        }
+        // Sunucu sabit: ntfy.sh (kullanıcı isteği 2026-12-14); istekteki 'server' yok sayılır.
+        $server = 'https://ntfy.sh';
         $topic = trim((string) $request->input('topic', ''));
         if ($topic !== '' && !preg_match('/^[A-Za-z0-9_-]{1,64}$/', $topic)) {
             throw ApiError::badRequest('Konu adı yalnız harf, rakam, - ve _ içerebilir (en çok 64 karakter).');
@@ -108,6 +107,10 @@ final class NtfyApi
         $mode = (string) $request->input('mode', 'live');
         if (!in_array($mode, self::MODES, true)) {
             throw ApiError::badRequest('Geçersiz çalışma biçimi.');
+        }
+        $style = (string) $request->input('style', 'simple');
+        if (!in_array($style, self::STYLES, true)) {
+            throw ApiError::badRequest('Geçersiz mesaj biçimi.');
         }
         $interval = (int) $request->input('interval_minutes', 60);
         if (!in_array($interval, self::INTERVALS[$mode], true)) {
@@ -128,6 +131,7 @@ final class NtfyApi
             $mode, $interval,
             max(1, min(600, (int) $request->input('max_per_hour', 20))),
             (bool) $request->input('enabled', true) ? 'true' : 'false',
+            $style,
         ];
     }
 
@@ -135,8 +139,8 @@ final class NtfyApi
     {
         $values = $this->ruleInput($request);
         $id = Db::value(
-            'INSERT INTO ntfy_rules (name, all_devices, device_ids, kinds, mode, interval_minutes, max_per_hour, enabled)
-             VALUES (?, ?::boolean, ?::int[], ?::text[], ?, ?, ?, ?::boolean) RETURNING id', $values
+            'INSERT INTO ntfy_rules (name, all_devices, device_ids, kinds, mode, interval_minutes, max_per_hour, enabled, style)
+             VALUES (?, ?::boolean, ?::int[], ?::text[], ?, ?, ?, ?::boolean, ?) RETURNING id', $values
         );
         Audit::log($user, $request, 'ntfy.rule.create', $values[0]);
         return ['id' => $id];
@@ -147,7 +151,7 @@ final class NtfyApi
         $values = $this->ruleInput($request);
         $n = Db::exec(
             'UPDATE ntfy_rules SET name = ?, all_devices = ?::boolean, device_ids = ?::int[], kinds = ?::text[], mode = ?, interval_minutes = ?, max_per_hour = ?,
-                    enabled = ?::boolean, last_run_at = NULL WHERE id = ?',
+                    enabled = ?::boolean, style = ?, last_run_at = NULL WHERE id = ?',
             [...$values, $request->arg('id')]
         );
         if (!$n) {

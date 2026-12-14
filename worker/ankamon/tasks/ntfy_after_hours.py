@@ -99,9 +99,10 @@ def _since_text(started: datetime.datetime, now: datetime.datetime) -> str:
 
 
 def compose(rows: list[dict], hours: dict, now: datetime.datetime, nth: int, last_sent: datetime.datetime | None,
-            title_prefix: str, rule_name: str) -> tuple[str, str]:
+            title_prefix: str, rule_name: str, style: str = "detailed") -> tuple[str, str]:
     """Toplu bildirim → (başlık, metin). rows: süren kayıtlar (name, started_at), ada göre sıralı. nth: bugünün kaçıncısı."""
     count = len(rows)
+    simple = style == "simple"
     head = [f"Mesai dışında açık kalan {count} cihaz (parantez içinde açık görüldüğü ilk saat):"]
     if nth < MAX_PER_DAY:
         nxt = (now + REMIND_AFTER).astimezone()
@@ -113,6 +114,9 @@ def compose(rows: list[dict], hours: dict, now: datetime.datetime, nth: int, las
             "Öneri: Kullanılmayan cihazları kapatın; yönetilen cihazlar Ankamon'dan uzaktan kapatılabilir.",
             "Bakılacak yer: Ankamon ▸ Sağlık ▸ Geçmiş (süzgeç: Açık kalan cihaz)",
             f"Kural: {rule_name}"]
+    if simple:   # basit biçim: başlık + ad listesi + tek satır öneri (mesai saati/bildirim sırası/kural yok)
+        head = []
+        tail = ["Öneri: Kullanılmayanları kapatın."]
     budget = _BODY_LIMIT - len("\n".join(head + [""] + tail).encode())
     lines, used = [], 0
     # Aynı adı taşıyan ayrı cihazlar (ör. aynı imajdan kurulmuş bilgisayarlar) IP adresiyle ayrılır.
@@ -129,7 +133,7 @@ def compose(rows: list[dict], hours: dict, now: datetime.datetime, nth: int, las
         used += len(line.encode()) + 1
         lines.append(line)
     title = f"{title_prefix}{count} cihaz mesai dışında açık"
-    return title, "\n".join(head + lines + [""] + tail)
+    return title, "\n".join(head + lines + ([] if simple else [""]) + tail)
 
 
 def send_if_due(conn, rule: dict, cfg: dict, title_prefix: str, where: str, args: list, room: int) -> None:
@@ -149,5 +153,5 @@ def send_if_due(conn, rule: dict, cfg: dict, title_prefix: str, where: str, args
     sent_today, last_sent = notify_state(conn, hours, now)
     if not is_due(sent_today, last_sent, now, closed_at + after_hours.GRACE):
         return
-    title, body = compose(rows, hours, now, sent_today + 1, last_sent, title_prefix, rule["name"])
+    title, body = compose(rows, hours, now, sent_today + 1, last_sent, title_prefix, rule["name"], rule["style"])
     ntfy.send_logged(conn, cfg, rule["id"], rule["name"], title, body, None, KIND)

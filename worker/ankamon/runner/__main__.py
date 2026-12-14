@@ -456,15 +456,6 @@ def _run_job(job) -> None:
                                 # sayılsın (bkz. tasks/device_status SHUTDOWN_GRACE, DevicesApi alive; göç 051).
                                 if result["status"] == "ok" and action == "shutdown":
                                     wconn.execute("UPDATE devices SET shutdown_at = now() WHERE id = %s", (t["device_id"],))
-                                # Başarım skorunu ölç: 7-Zip çıktısındaki «Avr» derecelerinden skor hesaplanıp cihaz kaydına yazılır
-                                # (kullanıcı isteği 2026-12-13; bkz. executor/sevenzip_cache.py).
-                                if result["status"] == "ok" and action == "benchmark":
-                                    score = sevenzip_cache.store(wconn, t["device_id"], result["output"])
-                                    if score:
-                                        ev.add("ok", f"Başarım skoru: {score['score']} MIPS (sıkıştırma {score['compress']}, "
-                                                     f"açma {score['decompress']}; geometrik ortalama)")
-                                    else:
-                                        ev.add("fail", "Ölçüm çıktısından başarım skoru okunamadı.")
                                 if result["status"] == "ok" and action in _JOB_DONE_HOOKS:
                                     try:
                                         _JOB_DONE_HOOKS[action](wconn, _legacy_target(t), user, password, job["id"], ev)
@@ -475,6 +466,16 @@ def _run_job(job) -> None:
                                         _JOB_FINISHED_HOOKS[action](wconn, _legacy_target(t), user, password, job["id"], ev, result)
                                     except Exception:
                                         log.exception("işlem bitiş kancası hatası: %s", action)
+                        # Başarım skorunu ölç: 7-Zip çıktısındaki «Avr» derecelerinden skor hesaplanıp cihaz kaydına yazılır
+                        # (kullanıcı isteği 2026-12-13; bkz. executor/sevenzip_cache.py). Canlı akıştan da Ansible kapısından
+                        # (uzun Windows betiği — _use_gate) da gelebilir: kapı yolunda skor yazılmıyordu, bu yüzden dallardan sonra (2026-12-14).
+                        if result["status"] == "ok" and action == "benchmark":
+                            score = sevenzip_cache.store(wconn, t["device_id"], result["output"])
+                            if score:
+                                ev.add("ok", f"Başarım skoru: {score['score']} MIPS (sıkıştırma {score['compress']}, "
+                                             f"açma {score['decompress']}; geometrik ortalama)")
+                            else:
+                                ev.add("fail", "Ölçüm çıktısından başarım skoru okunamadı.")
                     except Exception as e:  # tek cihazın beklenmedik hatası diğerlerini durdurmasın
                         log.exception("görev #%s cihaz %s", job["id"], t["device_id"])
                         ev.add("fail", f"Beklenmeyen hata: {e}")

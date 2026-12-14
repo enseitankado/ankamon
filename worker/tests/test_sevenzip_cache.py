@@ -59,7 +59,8 @@ class ParseBenchmarkTest(unittest.TestCase):
     def test_store_writes_device_row(self):
         conn = mock.Mock()
         r = sz.store(conn, 7, SAMPLE)
-        sql, args = conn.execute.call_args[0]
+        sql, args = conn.execute.call_args_list[0][0]
+        self.assertIn("UPDATE netscan_state SET version", conn.execute.call_args_list[1][0][0])  # açık gridler tazelenir
         self.assertIn("UPDATE devices SET perf_score", sql)
         self.assertEqual((args[0], args[2]), (r["score"], 7))
         self.assertEqual(json.loads(args[1])["decompress"], 17253)

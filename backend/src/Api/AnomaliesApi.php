@@ -76,14 +76,21 @@ final class AnomaliesApi
             'source_detail' => 'Ankamon\'un cihazın 9100 portundan 60 sn\'de bir okuduğu saat ölçümleri (komut çalışmaz).',
             'every' => '60 sn',
         ],
-        'cpu_temp_high' => [
-            'label' => 'İşlemci sıcaklığı yüksek',
-            'description' => 'İşlemci sıcaklığı en az 15 dakikadır cihazın grubundaki (Ağ ▸ Varlıklar grupları) diğer cihazların sıcaklık ortalamasının %25 üzerinde. Grup ortalaması: diğer cihazların son 30 gündeki saatlik ölçümleri; grup son 30 günde en az 24 saat açık kalmadıysa ölçüm olan son 30 gün. Cihaz birden çok gruptaysa ölçümü olan en çok cihazı bulunan grup; hiçbir grupta olmayan ya da grubunda ölçümü olan başka cihaz bulunmayan cihaz değerlendirilmez.',
+        // Eski «İşlemci sıcaklığı yüksek» (cpu_temp_high, grubun ortalamasının %25 üzeri) yerine (kullanıcı isteği 2026-12-14;
+        // worker anomaly/cpu_cooling.py, göç 111). Her odada tek cihaz olduğundan oda sıcaklığı ayrıca ölçülemez: aynı günün
+        // boşta sıcaklığına göre ısınma kullanılır.
+        'cpu_cooling_weak' => [
+            'label' => 'İşlemci soğutması yetersiz',
+            'description' => 'İşlemci aynı yükte olağandan belirgin şekilde daha çok ısınıyor: fan verimsiz çalışıyor ya da işlemci ile soğutucu arasındaki termal macun ısıyı aktaramıyor. '
+                . 'Ölçülen, işlemcinin sıcaklığı değil yük altındaki ısınmasıdır: her 5 dakikada işlemci kullanımı ve sıcaklığı alınır, sıcaklıktan aynı günün boşta (kullanım %15\'in altında) sıcaklığı çıkarılır — oda sıcaklığı ve sensör farkı böylece düşer. Isınma hafif (%20–40), orta (%40–65) ve ağır (%65–100) yükte ayrı ayrı özetlenir; makineler aynı yük düzeyinde karşılaştırılır. '
+                . 'Üç durumda kayıt açılır (son 14 günün ölçümü): (1) ısınma aynı işlemci modelindeki diğer cihazların medyanının en az 1,5 katı ve 6 °C üstünde ve dağılıma göre belirgin (aynı modelden en az 3 cihaz yoksa aynı nesil karşılaştırılır; ağır yük ağır yükle); '
+                . '(2) ısınma cihazın 60–120 gün önceki ısınmasının en az 1,4 katı ve 5 °C üstünde (macun yavaş kurur); (3) işlemci son 24 saatte en az 3 kez ısınma yüzünden kendini yavaşlattı (ısıl kısma; Intel bildirir — aynı modelin çoğu da kısıyorsa sayılmaz). '
+                . 'Kayıt durum düzelene (fan değişti, macun yenilendi) dek açık kalır. Değerlendirme için işlemci modeli (Bilgi kartı) ve yeterli yük altında ölçüm gerekir; hiç yük görmeyen cihaz yalnız ısıl kısmayla saptanır.',
             'level' => 'warn',
             'scan' => true,
             'source' => 'Ölçüm',
-            'source_detail' => 'Ankamon\'un cihazın 9100 portundan 60 sn\'de bir okuduğu sıcaklık ölçümleri (komut çalışmaz).',
-            'every' => '60 sn',
+            'source_detail' => 'Ankamon\'un cihazın 9100 portundan 60 sn\'de bir okuduğu sıcaklık, işlemci kullanımı, ısıl kısma ve frekans ölçümleri ile Bilgi kartındaki işlemci modeli (komut çalışmaz). Hesap saatte bir yapılır.',
+            'every' => '1 saat',
         ],
         'disk_temp_high' => [
             'label' => 'Disk sıcaklığı yüksek',

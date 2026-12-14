@@ -52,7 +52,7 @@ import logging
 import os
 import sys
 
-from . import (after_hours, cmos_battery, disk_health, identity, net_events, net_link_lost, net_new_device, no_login, ntp_unsynced,
+from . import (after_hours, cmos_battery, cpu_cooling, disk_health, identity, net_events, net_link_lost, net_new_device, no_login, ntp_unsynced,
                power_loss, power_outage_area, temp_high, uefi_nvram_high)
 
 log = logging.getLogger(__name__)
@@ -75,7 +75,7 @@ def _extension_rules() -> list:
     return found
 
 
-RULES = [no_login, ntp_unsynced, temp_high.cpu_rule, temp_high.disk_rule, cmos_battery, net_link_lost,
+RULES = [no_login, ntp_unsynced, cpu_cooling, temp_high.disk_rule, cmos_battery, net_link_lost,
          uefi_nvram_high, net_link_lost.delayed_rule, power_loss, power_loss.possible_rule,
          power_outage_area, net_new_device, after_hours, disk_health] + net_events.RULES + identity.RULES + _extension_rules()
 

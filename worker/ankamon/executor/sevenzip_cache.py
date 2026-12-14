@@ -239,4 +239,6 @@ def store(conn, device_id: int, output: str) -> dict | None:
         return None
     conn.execute("UPDATE devices SET perf_score = %s, perf_at = now(), perf_detail = %s::jsonb WHERE id = %s",
                  (result["score"], json.dumps(result), device_id))
+    # Açık Varlıklar / alt grup gridleri liste sürümünü yoklar (page.Network.__pollState): skor hemen görünsün (kullanıcı isteği 2026-12-14).
+    conn.execute("UPDATE netscan_state SET version = version + 1 WHERE id = 1")
     return result

@@ -23,23 +23,17 @@
 # korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
 # kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
 
-"""Anomali: işlemci / disk sıcaklığı olağanın üzerinde.
+"""Anomali: disk sıcaklığı olağanın üzerinde (disk_temp_high).
 
-İşlemci (cpu_temp_high): cihazın 5 dakikalık ortalaması GRUBUNUN (Ağ ▸ Varlıklar'daki varlık grubu) diğer cihazlarının
-sıcaklık ortalamasını %25 aşıyor (kullanıcı isteği 2026-12-09). Cihazın kendi ortalamasıyla kıyas bırakıldı: eski AMD
-işlemcilerin sürücüsü (k10temp, aile 15h) gerçek değil göreli bir değer verir. Böyle bir tahtanın kendi ortalaması
-anakart sensöründen ~11 °C düşük (28 °C) çıkıyor, 38 °C'lik olağan yük «yüksek» sayılıyordu.
-  Grup ortalaması: gruptaki DİĞER cihazların son BASE_DAYS gündeki saatlik ölçümlerinin ortalaması (her saatte cihazın
-  en sıcak serisi; bütün ölçümler tek havuzda — çok açık kalan cihaz daha çok sayılır). Diğer cihazların bu sürede
-  BASE_MIN_HOURS saatten az ölçümü varsa (grup tatilde kapalı kaldı) ölçüm olan son BASE_DAYS takvim gününün
-  ortalaması. Cihaz birden çok gruptaysa son BASE_DAYS günde ölçümü olan en çok diğer cihazı bulunan grup. Hiçbir
-  gruba üye olmayan ya da grubunda ölçümü olan başka cihaz bulunmayan cihaz değerlendirilmez.
+Disk: cihazın kendi son BASE_DAYS günlük ortalamasının %30 üzeri; en az BASE_MIN_HOURS saatlik geçmiş gerekir. SMART
+mutlak değer verir; grup kıyası bu ölçümde 30 günde 14 olan kaydı 120'ye çıkarıyordu (2026-12-09).
 
-Disk (disk_temp_high): cihazın kendi son BASE_DAYS günlük ortalamasının %30 üzeri; en az BASE_MIN_HOURS saatlik geçmiş
-gerekir. SMART mutlak değer verir; grup kıyası bu ölçümde 30 günde 14 olan kaydı 120'ye çıkarıyordu (2026-12-09).
+İşlemci için eski «İşlemci sıcaklığı yüksek» (cpu_temp_high: grubun ortalamasının %25 üzeri) kaldırıldı; yerine
+yük altındaki ısınmayı aynı işlemci modeliyle karşılaştıran «İşlemci soğutması yetersiz» geldi (bkz. cpu_cooling.py,
+2026-12-14).
 
-Yeni veri tutulmaz: ortalamalar zaten sürekli hesaplanan metrics_1h (5 yıl), izleme metrics_5m (180 gün)
-özetlerinden okunur. Diske yalnız bulunan anomali kaydı yazılır.
+Yeni veri tutulmaz: ortalama zaten sürekli hesaplanan metrics_1h (5 yıl), izleme metrics_5m (180 gün) özetlerinden
+okunur. Diske yalnız bulunan anomali kaydı yazılır.
 
 Anomali: 5 dakikalık ortalama eşiği THRESHOLD kadar kesintisiz aşıyor (kısa yük tepeleri normaldir).
 GAP'ten uzun ölçüm boşluğu (cihaz kapalı) aralığı bitirir.
@@ -48,7 +42,6 @@ GAP'ten uzun ölçüm boşluğu (cihaz kapalı) aralığı bitirir.
 import datetime
 from types import SimpleNamespace
 
-GROUP_RATIO = 1.25   # işlemci: grubun diğer cihazlarının ortalamasının %25 üzeri
 OWN_RATIO = 1.3      # disk: cihazın kendi ortalamasının %30 üzeri
 THRESHOLD = datetime.timedelta(minutes=15)
 GAP = datetime.timedelta(minutes=15)
@@ -58,14 +51,12 @@ BASE_WINDOW = datetime.timedelta(days=BASE_DAYS)
 BASE_MIN_HOURS = 24
 BUCKET = datetime.timedelta(minutes=5)
 
-# k10temp node_exporter'da sürücü adıyla değil PCI yoluyla gelir (AMD'de hep 00:18.3); 00:01.0 (amdgpu) dahil değil.
-_CPU_TAGS = """t.name = 'node_hwmon_temp_celsius' AND t.chip ~ '(coretemp|k10temp|zenpower|0000:00:18_3)'"""
 _DISK_TAGS = """t.name IN ('smartmon_temperature_celsius_raw_value', 'smartmon_airflow_temperature_cel_raw_value',
                            'nvme_temperature_celsius')"""
 # Bağlı olmayan sensörün 0'ı, SMART'ın paketli ham değeri: fiziksel olmayan ölçümler sayılmaz.
 _VALID = "{a}.value > 0 AND {a}.value <= 120"
 
-# Cihaz başına saatlik ölçümlerin toplamı ve sayısı (bir saatte birden çok seri varsa — çekirdekler, diskler — en sıcağı).
+# Cihaz başına saatlik ölçümlerin toplamı ve sayısı (bir saatte birden çok seri varsa — diskler — en sıcağı).
 _HOURLY = """
 SELECT device_id, sum(v) AS total, count(*) AS hours FROM (
     SELECT t.device_id, h.time, max(h.value) AS v
@@ -73,30 +64,6 @@ SELECT device_id, sum(v) AS total, count(*) AS hours FROM (
     WHERE {tags} AND t.device_id = ANY(%(devices)s) AND h.time >= %(from)s AND {valid}
     GROUP BY t.device_id, h.time
 ) per_hour GROUP BY device_id
-"""
-
-# Grup son BASE_DAYS günde yeterince açık kalmadıysa: cihazların ölçümü olan son %(days)s takvim günü (yerel saat).
-_ONLINE_DAYS = """
-WITH per_hour AS (
-    SELECT t.device_id, h.time, max(h.value) AS v
-    FROM metrics_1h h JOIN metrics_tag t USING (tag_id)
-    WHERE {tags} AND t.device_id = ANY(%(devices)s) AND {valid}
-    GROUP BY t.device_id, h.time
-), days AS (
-    SELECT DISTINCT date_trunc('day', time) AS day FROM per_hour ORDER BY day DESC LIMIT %(days)s
-)
-SELECT sum(v) AS total, count(*) AS hours, count(DISTINCT device_id) AS devices,
-       min(time) AS first_at, max(time) AS last_at
-FROM per_hour WHERE date_trunc('day', time) IN (SELECT day FROM days)
-"""
-
-# Varlık grubu üyeliği cihaz kaydına MAC'le (kablolu ya da kablosuz) bağlanır; bkz. backend NetDeviceGroupsApi.
-_GROUPS = """
-SELECT DISTINCT b.id::text AS device_id, g.id AS group_id, g.name
-FROM devices b
-JOIN net_devices d ON d.mac IS NOT NULL AND d.mac IN (b.mac, b.wifi_mac)
-JOIN net_device_group_members m ON m.device_id = d.id
-JOIN net_device_groups g ON g.id = m.group_id
 """
 
 _SAMPLES = """
@@ -140,71 +107,6 @@ def _own_references(conn, tags: str, device_ids: list[str]) -> dict:
             avg = float(r["total"]) / r["hours"]
             refs[r["device_id"]] = {"average": avg, "ratio": OWN_RATIO, "phrase": f"ortalaması {_tr(avg)} °C",
                                     "detail": {}}
-    return refs
-
-
-def _online_days(conn, tags: str, peers: list[str]) -> dict | None:
-    r = conn.execute(_ONLINE_DAYS.format(tags=tags, valid=_VALID.format(a="h")),
-                     {"devices": peers, "days": BASE_DAYS}).fetchone()
-    if not r or not r["hours"] or r["hours"] < BASE_MIN_HOURS:
-        return None
-    return {"total": float(r["total"]), "hours": r["hours"], "devices": r["devices"], "recent": False,
-            "first_at": r["first_at"], "last_at": r["last_at"]}
-
-
-def _group_reference(name: str, group_id: int, pool: dict) -> dict:
-    avg = pool["total"] / pool["hours"]
-    if pool["recent"]:
-        span = f"son {BASE_DAYS} gün"
-    else:
-        span = (f"ölçüm olan son {BASE_DAYS} gün: {pool['first_at']:%d.%m.%Y}–{pool['last_at']:%d.%m.%Y}")
-    return {"average": avg, "ratio": GROUP_RATIO,
-            "phrase": f"«{name}» grubunun ortalaması {_tr(avg)} °C ({pool['devices']} cihaz, {span})",
-            "detail": {"group": name, "group_id": group_id, "group_devices": pool["devices"]}}
-
-
-def _group_references(conn, tags: str, device_ids: list[str]) -> dict:
-    """İşlemci: device_id → grubundaki diğer cihazların ortalaması (bkz. modül açıklaması)."""
-    members: dict[int, set] = {}
-    groups_of: dict[str, set] = {}
-    names: dict[int, str] = {}
-    for r in conn.execute(_GROUPS).fetchall():
-        members.setdefault(r["group_id"], set()).add(r["device_id"])
-        groups_of.setdefault(r["device_id"], set()).add(r["group_id"])
-        names[r["group_id"]] = r["name"]
-    wanted = [d for d in device_ids if d in groups_of]
-    if not wanted:
-        return {}
-    everyone = sorted(set().union(*(members[g] for d in wanted for g in groups_of[d])))
-    recent = {r["device_id"]: (float(r["total"]), r["hours"]) for r in conn.execute(
-        _HOURLY.format(tags=tags, valid=_VALID.format(a="h")),
-        {"devices": everyone, "from": _now(conn) - BASE_WINDOW}).fetchall()}
-    older: dict[frozenset, dict | None] = {}   # aynı diğer cihazlar kümesi için geriye dönük sorgu bir kez
-    refs = {}
-    for device_id in wanted:
-        best = None
-        for group_id in groups_of[device_id]:
-            peers = members[group_id] - {device_id}
-            measured = [p for p in peers if p in recent]
-            hours = sum(recent[p][1] for p in measured)
-            if hours >= BASE_MIN_HOURS:
-                pool = {"total": sum(recent[p][0] for p in measured), "hours": hours, "devices": len(measured),
-                        "recent": True}
-            elif peers:
-                key = frozenset(peers)
-                if key not in older:
-                    older[key] = _online_days(conn, tags, sorted(peers))
-                pool = older[key]
-            else:
-                pool = None
-            if pool is None:
-                continue
-            # Son 30 günün ortalaması geriye dönükten önce; sonra ölçümü olan diğer cihaz sayısı, saat, grup no.
-            rank = (pool["recent"], pool["devices"], pool["hours"], -group_id)
-            if best is None or rank > best[0]:
-                best = (rank, group_id, pool)
-        if best:
-            refs[device_id] = _group_reference(names[best[1]], best[1], best[2])
     return refs
 
 
@@ -292,20 +194,6 @@ def _evaluate(values: dict, ctx: dict, rule) -> dict:
     return {"anomaly": current > limit, "summary": summary, "detail": detail}
 
 
-# Anlık tarama: en sıcak seri, millidegre ("value=").
-_CPU_PROBE = r"""
-best=
-for f in /sys/class/hwmon/hwmon*/name; do
-  case "$(cat "$f" 2>/dev/null)" in coretemp|k10temp|zenpower)
-    for t in "${f%/name}"/temp*_input; do
-      v=$(cat "$t" 2>/dev/null) || continue
-      [ -n "$v" ] && { [ -z "$best" ] || [ "$v" -gt "$best" ]; } && best=$v
-    done;;
-  esac
-done
-echo "value=$best"
-"""
-
 # Uykudaki diski uyandırmaz (-n standby). 194/190: SATA ham değeri 10. sütun; NVMe "Temperature: 35 Celsius".
 _DISK_PROBE = r"""
 best=
@@ -327,8 +215,5 @@ def _rule(kind: str, name: str, tags: str, probe: str, references, missing: str)
     return rule
 
 
-cpu_rule = _rule("cpu_temp_high", "İşlemci", _CPU_TAGS, _CPU_PROBE, _group_references,
-                 "karşılaştırılacak grup yok: cihaz bir varlık grubunda değil ya da grubundaki diğer cihazların "
-                 f"sıcaklık ölçümü (en az {BASE_MIN_HOURS} saat) yok")
 disk_rule = _rule("disk_temp_high", "Disk", _DISK_TAGS, _DISK_PROBE, _own_references,
                   f"karşılaştırma için en az {BASE_MIN_HOURS} saatlik ölçüm geçmişi gerekli")

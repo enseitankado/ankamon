@@ -69,7 +69,6 @@ qx.Class.define("ankamon.page.MaintenanceHelp", {
       const esc = s => qx.bom.String.escape(String(s ?? ""));
       const days = sc ? sc.interval_days : 7;
       const retry = sc && sc.retry_hours ? sc.retry_hours : 6;
-      const early = Math.round(days * 0.85 * 10) / 10;
       const badge = (color, text) => `<span class="b" style="background:${color}">${text}</span>`;
       const L = ankamon.page.Diagnose.LEVEL;
       const lv = k => badge(L[k].color, L[k].text);
@@ -104,219 +103,84 @@ qx.Class.define("ankamon.page.MaintenanceHelp", {
 </style>
 
 <h3>Sağlık ne işe yarar?</h3>
-<p><b>Ankamon — Ağ Varlıkları İzleme ve Yönetim Merkezi</b>'nin Sağlık bölümü, cihazlarda arızaya dönüşmeden önce fark edilmesi gereken donanım, yazılım ve ağ sorunlarını bulur ve
-"hangi cihazda ne yapmam gerekiyor?" sorusunu cevaplar. Sol menüde <b>Sağlık</b>'a basınca her zaman <b>Durum</b>
-açılır; sekmeler (<b>Durum, Denetle, Geçmiş, Bildirimler, Yardım</b>) sol menüde Sağlık'ın altında da durur. Sayfa
-açıkken 30 saniyede bir kendiliğinden tazelenir; ayrıca <i>Yenile</i> düğmesi yoktur.</p>
+<p>Bilgisayarlarınızda <b>bir şey bozulmadan önce</b> uyarı verir. Örneğin: disk yıpranıyor, bilgisayar çok ısınıyor,
+elektrik gitti, bilgisayar gece açık kaldı. Sonunda da şunu söyler: <b>"Hangi bilgisayara bakmalıyım?"</b></p>
+<p>Üstteki sekmeler: <b>Durum</b> (şimdi ne var), <b>Denetle</b> (şimdi baktır), <b>Geçmiş</b> (eskiden ne oldu),
+<b>Bildirimler</b> (telefona haber ver), <b>Yardım</b> (bu sayfa).</p>
 
-<h3>Bulgular nereden gelir? (Yol sütunu)</h3>
+<h3>Renkler ne demek?</h3>
 <table>
-  <tr><th>Yol</th><th>Nasıl bakılır</th><th>Ne zaman</th><th>Ne üretir</th></tr>
-  <tr><td>${path("watch")}<br>${path("watchOther")}</td>
-    <td><b>Sürekli izleme.</b> Ankamon cihaza <b>bağlanmaz</b>: cihazın gönderdiği loglardan, cihazın 9100 portundan
-    okuduğu ölçümlerden ya da daha önce toplanmış bilgiden çıkarır. Logdan beslenmeyen kurallarda (ör. sensör ölçümü,
-    eklentilerin topladığı kayıtlar) Yol <i>İzleme</i> yazar.</td>
-    <td>Sürekli; kurala göre dakikada bir ya da birkaç dakikada bir (her kuralın sıklığı Denetim türleri'nde).</td>
-    <td>Başlangıcı ve bitişi olan kayıt: ne zaman başladı, sürüyor mu, ne zaman bitti.</td></tr>
-  <tr><td>${path("ssh")}</td>
-    <td><b>Uzak bağlantı denetimi.</b> Ankamon cihaza cihaz yönetici hesabıyla, uzaktan yönetim bağlantısı üzerinden girer; yalnız okuma yapan komutlarla ölçer
-    (cihazda hiçbir şey değiştirilmez).</td>
-    <td>Her cihaz en az ${esc(days)} günde bir kendiliğinden; istenince <b>Denetle</b> sekmesinden.</td>
-    <td>Denetim anının fotoğrafı: o an diskin, servislerin, güncellemelerin durumu.</td></tr>
+  <tr><td>${lv("bad")}</td><td>Hemen bakın. Bilgisayar bozulmak üzere ya da çok kötü durumda.</td></tr>
+  <tr><td>${lv("warn")}</td><td>Acil değil ama gidişat kötü. Bu hafta bir göz atın.</td></tr>
+  <tr><td>${lv("info")}</td><td>Bilginiz olsun. Çoğu zaman yapılacak bir şey yoktur.</td></tr>
+  <tr><td>${lv("ok")}</td><td>Her şey yolunda.</td></tr>
 </table>
-<p>Sürekli izleme gelip geçen olayları iyi görür (ağ kopması, kaba kuvvet girişimi, sıcaklık yükselmesi, elektrik
-kesintisi, oturumsuz açık kalma); uzak bağlantı ise ancak cihaza girince görülenleri (SMART, bekleyen güncellemeler,
-başarısız servisler, boş alan). Aynı soruya iki ayrı cevap verilmesin diye sürekli ölçülebilenler (BIOS pili, saat
-eşitlemesi) yalnız sürekli izlemede bakılır. Cihaz kapalıyken sürekli izleme kayıtları kalır (ağ kopması gibi
-bazıları bağlantı gelince geriye dönük yazılır); uzak bağlantı denetimi ise cihaz açılınca yapılır.</p>
+<p>Bir bilgisayarın rengi, o bilgisayardaki <b>en kötü</b> sorunun rengidir.</p>
 
-<h3>Düzeyler</h3>
-<table>
-  <tr><td>${lv("bad")}</td><td>Hemen ilgilenilmeli: arıza yakın ya da cihaz ciddi biçimde etkileniyor.</td></tr>
-  <tr><td>${lv("warn")}</td><td>Henüz arıza yok ama kötüye gidiyor ya da performansı düşürüyor.</td></tr>
-  <tr><td>${lv("info")}</td><td>Bilinmesi yararlı; işlem gerekmeyebilir (ör. yeniden başlatma bekliyor, sensör okunamadı).</td></tr>
-  <tr><td>${lv("ok")}</td><td>Bakılan hiçbir başlıkta sorun bulunmadı.</td></tr>
-</table>
-<p>Cihazın durumu en kötü bulgusudur. Her sürekli izleme türünün düzeyi Denetim türleri'nde yazar (yönetici
-değiştirebilir); uzak bağlantı bulgularının düzeyi ölçülen değere göre belirlenir.</p>
-
-<h3>Durum — şu an hangi cihazda ne var?</h3>
+<h3>Durum — şimdi hangi bilgisayarda ne var?</h3>
 <ol>
-  <li>Üstteki satır özeti verir: kaç cihazda acil / dikkat gerektiren bulgu olduğu, cihaz sayısı ve son güncelleme
-      zamanı. Soldaki <b>ⓘ Bulgular nereden gelir?</b> yazısının üzerine gelince iki yolun kısa açıklaması çıkar.</li>
-  <li>Üst tabloda her cihaz bir satırdır, varsayılan sıra Acil → Dikkat → Sorun yok:
-    <ul>
-      <li><b>Durum</b> — en kötü düzey ve o düzeydeki bulgular (ör. "Acil: SMART hatası").</li>
-      <li><b>Bulgular</b> — iki yolun bütün bulguları düzeyleriyle; hiç ya da son kez denetlenemeyen cihazda
-          "Uzak bağlantı: hiç denetlenmedi / denetlenemedi" eki.</li>
-      <li><b>Son denetim / bulgu</b> — son uzak bağlantı denetimi ya da sürekli izlemenin en yeni bulgusu: 1 günden
-          yeniyse "az önce", "12 dk önce", "3 saat önce"; eskiyse yalnız tarih.</li>
-      <li><b>Açık mı</b> ve <b>Bulgu</b> (sayı) sütunları gizlidir; sütun başlığının menüsünden açılır.</li>
-    </ul></li>
-  <li>Bir cihazı seçin: alttaki tabloda yalnız onun bulguları görünür (seçim yokken boştur) — <b>Düzey, Bulgu, Yol,
-      Kaynak, Nasıl bakıldı, Sıklık, Zaman, Ayrıntı</b>. Uzak bağlantı bulgularından burada yalnız Acil ve Dikkat
-      olanlar gösterilir; Bilgi düzeyindekiler Denetle ▸ ③ Sonuçlar'dadır.</li>
-  <li>Bulguya çift tıklayın: satırın bütün ayrıntısı (öneri, kaynak, nasıl ve ne sıklıkla bakıldığı) pencerede açılır.</li>
-  <li>Sütun başlığına tıklamak sıralar, başlıktaki kutu süzer (elle yazın ya da ▾ ile hazır listeden seçin). Üst
-      tablonun süzgeci ve sıralaması hatırlanır. İki tablo arasındaki kalın çubuk sürüklenerek boylar ayarlanır.</li>
+  <li>Üstteki listede her bilgisayar bir satırdır. <b>Kırmızı (Acil) olanlar en üstte</b> durur; önce onlara bakın.</li>
+  <li>Bir bilgisayara tıklayın: altta o bilgisayarın sorunları görünür.</li>
+  <li>Bir soruna <b>çift tıklayın</b>: sorunun ne olduğu ve ne yapmanız gerektiği yazan bir pencere açılır.</li>
+  <li>Sayfa 30 saniyede bir kendiliğinden yenilenir; yenilemek için bir şey yapmanız gerekmez.</li>
 </ol>
 
-<h3>Denetle — cihazlara şimdi bakmak</h3>
-<p>Seçtiğiniz cihazlara seçtiğiniz denetimlerle o an bakar; sonuçlar aynı sekmenin altındadır. Bölümler arasındaki
-çubuklar sürüklenebilir; son seçimleriniz ve bölme boyları hatırlanır.</p>
-<h4>① Cihazları seç</h4>
-<ul>
-  <li><b>Ara</b> kutusu ad, konum ya da IP ile süzer. <b>Tümü / Çevrim içi / Hiçbiri</b> yalnız listede görünen cihazlara uygulanır.</li>
-  <li>Liste her zaman Durum'a göre sıralıdır: çevrim içi cihazlar önce. Altta kaç cihazın seçili olduğu ve kaçının
-      çevrim dışı olduğu yazar — kapalı cihaz taranamaz. İlk kullanımda çevrim içi cihazlar seçili gelir.</li>
-</ul>
-<h4>② Denetimleri seç ve tara</h4>
-<ul>
-  <li><b>Tam denetim (disk sağlığı, sıcaklık, boş alan, güncellemeler, servisler…)</b> — haftalık otomatik uzak
-      bağlantı denetiminin aynısı; yalnız açık cihazlarda yapılır.</li>
-  <li>Altında anlık yoklanabilen sürekli izleme denetimleri sıralanır. Satır sonundaki <b>▸</b> açıklamayı açar.
-      Anlık yoklama kuralın küçük betiğini uzaktan yönetim bağlantısıyla cihazda o an çalıştırır; sonucu kayıt olarak saklanmaz.</li>
-  <li>Düğme seçime göre "<b>7 cihazda 3 denetim yap</b>" gibi yazar; basınca tarama başlar, düğme <i>Taranıyor…</i> olur.</li>
-  <li><b>İlerleme:</b> düğmenin yanındaki ince çubuk yalnız biten cihaz sayısıyla değil, her cihazın içindeki ara
-      adımlarla da (bağlanma, donanım bilgisi, disk sağlığı, çekirdek günlüğü, güncellemeler, sensörler,
-      değerlendirme…) yumuşak biçimde ilerler ve geri gitmez. Yanındaki yazı ne yapıldığını söyler, ör.
-      "Taranıyor: 2 / 7 cihaz tamamlandı… A2-4 — Disk sağlığı (SMART) okunuyor (3/11) · +2 cihaz". Anlık yoklamada
-      adım "&lt;denetim adı&gt; yoklanıyor" diye yazar. Bitince özet çıkar: "3 cihazda 4 anomali bulundu" ya da
-      "Anomali bulunmadı", ulaşılamayan cihaz sayısıyla. İlerleme ve özet yalnız o oturumda buradan başlattığınız
-      taramada görünür.</li>
-</ul>
-<h4>③ Sonuçlar</h4>
-<ul>
-  <li>Üst satır uzak bağlantı denetim raporlarını yönetir: <b>Rapor</b> seçicisi ve süren denetimin ilerlemesi ("Denetleniyor: …" —
-      ② ile aynı ara adımlı gösterim).</li>
-  <li><b>Rapor</b> seçicisinde önce <b>Son durum — tüm cihazlar</b> gelir: denetlenmiş her cihazın en son denetimi,
-      hangi taramada yapılmış olursa olsun. Altında tek tek taramalar (en yeni 30): tarih, <i>otomatik</i> ya da
-      <i>elle: kullanıcı</i>, cihaz sayısı, denetlenemeyen sayısı.</li>
-  <li>Tablo üç kaynağı birlikte gösterir: seçili raporun tam denetim sonuçları, son anlık yoklama ve şu an süren
-      sürekli izleme bulguları. Sütunlar: <b>Cihaz, Denetim, Sonuç, Ayrıntı, Kaynak, Zaman</b>. <b>Kaynak</b>
-      sonucun nereden geldiğini yazar (uzak bağlantı, Ankamon'un topladığı sensör ölçümleri ya da cihazın gönderdiği loglar).</li>
-  <li><b>Sonuç</b>: tam denetimde Acil / Dikkat / Bilgi / Sorun yok, Ulaşılamadı, Sırada, Denetleniyor; anlık
-      yoklamada Var / Yok / Taranamadı; sürekli izlemede Sürüyor.</li>
-  <li><b>Yalnız sorunlular</b> (varsayılan işaretli) sorunsuz satırları gizler. Satıra çift tıklayın: satırın tamamı
-      (öneri dahil) pencerede.</li>
-</ul>
-
-${ext}<h3>Geçmiş — sürekli izleme kayıtları</h3>
+<h3>Denetle — şimdi baktır</h3>
+<p>Beklemek istemezseniz bilgisayarlara hemen baktırabilirsiniz:</p>
 <ol>
-  <li>Üstteki <b>Rapor dönemi</b>ni seçin: Son 24 saat, Son 7 gün, Son 30 gün (varsayılan), Son 90 gün, Son 1 yıl, Tümü.</li>
-  <li>Üst tablo cihaz × bulgu özetidir: <b>Cihaz, Anomali, Sayı, Toplam süre, En uzun, Son başlangıç, Şu an</b>.
-      Başlığın ve hücrenin üzerine gelince ne anlama geldiği yazar. Toplam süre döneme kırpılır.</li>
-  <li>Bir özet satırı seçin: alt tablo o cihazın o bulgusuna süzülür; seçim kalkınca bütün kayıtlar görünür.
-      Süzgeçler saklanmaz: sekmeye her girişte bütün sütunların süzgeci temizdir.</li>
-  <li>Alt tablo tek tek kayıtlardır: <b>Cihaz, Bulgu, Durum</b> (Sürüyor / Bitti)<b>, Kaynak, Başlangıç, Bitiş, Süre,
-      Ayrıntı</b>. Satıra çift tıklayın: kaydın tamamı ve "Bu bulgu nedir?" açıklaması.</li>
+  <li><b>① Cihazları seç:</b> bakılacak bilgisayarları işaretleyin. <b>Çevrim içi</b> düğmesi açık olanların hepsini seçer
+      (kapalı bilgisayara bakılamaz).</li>
+  <li><b>② Denetimleri seç:</b> en kolayı <b>Tam denetim</b>'i bırakmaktır; diski, ısıyı, güncellemeleri hepsini kontrol eder.
+      Sonra <b>"… denetim yap"</b> düğmesine basın.</li>
+  <li><b>③ Sonuçlar:</b> bitince sonuçlar altta listelenir. <b>Yalnız sorunlular</b> kutusu işaretliyse sağlam olanlar gizlenir.</li>
 </ol>
-<p>Kayıtlar cihaz ya da logları silinse de kalır. Zaman içindeki ölçüm grafikleri (sıcaklık, işlemci, bellek, disk,
-ağ) varlık grubunun altındaki <b>Sensörler</b>'dedir.</p>
+<p>Baktırırken bilgisayarlarda <b>hiçbir şey değiştirilmez</b>; yalnızca okunur.</p>
 
-<h3>Bildirimler — telefona ntfy bildirimi</h3>
+${ext}<h3>Geçmiş — eskiden neler olmuş?</h3>
 <ol>
-  <li><b>ntfy konusu</b>: <b>Sunucu</b> (varsayılan https://ntfy.sh) ve <b>Konu</b> girin; <b>Öner</b> kuruluş adı ve
-      kodundan kısa bir konu üretir. <b>Kaydet</b>, sonra telefondaki ntfy uygulamasında
-      (<a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener noreferrer">Google Play</a>,
-      <a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener noreferrer">App Store</a>) ▸ + ▸ aynı konuya abone olun
-      ve <b>Deneme gönder</b>. Konu adı parola gibidir: bilen herkes bildirimleri okuyabilir; kısa konu için uyarı çıkar.</li>
-  <li><b>Kurallar</b> ▸ <b>Yeni kural</b> (ya da satırı seçip <b>Düzenle</b> / <b>Sil</b>). Pencerede:
-    <ul>
-      <li><b>Ne zaman gönderilsin</b>: <i>Anomali başlayınca</i> (her yeni kayıt için hemen) ya da <i>Düzenli özet</i>
-          (seçilen aralıkta süren kayıtlar cihaz ve tür başına sayılarak tek bildirimde).</li>
-      <li><b>Tekrar sınırı</b> (anlık gönderimde): aynı bilgisayar + aynı türde ne sıklıkla bildirim gidebileceği;
-          yeni kuralda varsayılan <b>Aynı bilgisayar + tür: 1 günde bir</b>. Özette bunun yerine <b>Özet sıklığı</b>
-          (varsayılan 3 saatte bir). <b>Saatte en çok</b>: kuralın bir saatte gönderebileceği en çok bildirim.</li>
-      <li>① <b>Bilgisayarlar</b>: <b>Tüm cihazlar (ileride eklenecekler dahil)</b> yeni kuralda işaretli gelir; kural
-          sonradan Ankamon'a eklenen cihazları da kendiliğinden kapsar. İşareti kaldırırsanız listeden en az bir
-          bilgisayar seçmelisiniz.</li>
-      <li>② <b>Anomali türleri</b>: hiçbiri işaretli değilse bütün türler (ileride eklenecekler dahil).</li>
-    </ul></li>
-  <li>Kurallar tablosunda <b>Bilgisayarlar</b> ve <b>Anomali türleri</b> tek öğede adı, birden çoğunda sayıyı yazar
-      ("12 bilgisayar", "5 anomali türü", "Tüm cihazlar", "Tüm türler"); hücrenin üzerine gelince tam liste çıkar.</li>
-  <li>Bildirim ayrıntılıdır: cihaz (takma ad · bilgisayar adı · IP), konum, sorun, ne zaman başladığı, ölçüm /
-      ayrıntı, ne demek olduğu, öneri, Ankamon'da bakılacak yer ve kural adı. Özet bildirimi dönemi ve cihaz başına
-      tür × sayıyı listeler. Bu metin seçilen ntfy sunucusuna gönderilir.</li>
-  <li><b>Ağa yeni eklenen cihaz</b> türü tek bir bilgisayara bağlı değildir: kuralda bu tür işaretliyse ① Bilgisayarlar
-      seçimi ne olursa olsun ağda ilk kez görülen her cihaz için bir bildirim gider. Ankamon bir ağı <b>1 hafta</b>
-      izledikten sonra çalışır; ilk hafta bulunan cihazlar "yeni" sayılmaz. Genel bakış ▸ Öneriler'deki düğme bu kuralı
-      hazır doldurulmuş açar.</li>
-  <li><b>Açık kalan cihaz</b> yapılandırılması gereken bir türdür: tesisin mesai saatleri Sistem ▸ Ayarlar ▸ Kuruluş'ta
-      girilir, denetlenecek varlıklar Yardım ▸ Denetim türleri ▸ Açık kalan cihaz ▸ <b>Yapılandır…</b> ile seçilir (yalnız
-      yönetici; başlangıçta bütün varlıklar seçilidir, istenmeyenlerin işareti kaldırılır). Mesai dışında açık görülen
-      cihazlar için bildirim <b>topludur</b>: sayıları ve adları tek bildirimde; aynı gün en çok <b>3</b> bildirim (ilki
-      kapanıştan yaklaşık 40 dk sonra, sonrakiler en az 2 saat arayla ve cihazlar hâlâ açıksa). Gün tesisin açılış saatinde
-      başlar, gece bildirim yağmaz.</li>
-  <li><b>Gönderilen bildirimler…</b> düğmesinin penceresi: <b>Zaman, Kural, Cihaz, Başlık, Metin, Durum</b> (Gönderildi / Hata); <b>Seçilenleri sil</b>,
-      <b>Tümünü sil</b> yalnız buradaki kaydı siler, telefona ulaşmış bildirimi değil.</li>
+  <li>Üstten dönemi seçin (son 24 saat, 7 gün, 30 gün…).</li>
+  <li>Üst listede hangi bilgisayarda hangi sorun kaç kez olmuş, toplam ne kadar sürmüş görürsünüz.</li>
+  <li>Bir satıra tıklayın: altta tek tek olaylar (ne zaman başladı, ne zaman bitti) çıkar. Çift tıklarsanız ayrıntısı açılır.</li>
 </ol>
 
-<h3>Yardım</h3>
-<ul>
-  <li><b>Kılavuz</b> — bu sayfa.</li>
-  <li><b>Denetim türleri</b> — Ankamon'un baktığı bütün denetimler: <b>Denetim, Yol, Kaynak, Sıklık, Bulgu düzeyi,
-      Anlık taranır, Nasıl bakılır, Ne arar</b>. Eklentilerin denetimleri adının yanında eklenti adıyla görünür.
-      Satıra çift tıklayın: bütün ayrıntı. Yönetici aynı pencerede sürekli izleme türünün <b>Sıklık</b>, <b>Bulgu
-      düzeyi</b> ve <b>Anlık taranır</b> ayarını, uzak bağlantı satırlarında otomatik denetim aralığını (gün; bütün
-      başlıklar için ortak) değiştirir; değiştirilen değerin yanında "(ayarlı)" yazar, <b>Varsayılana dön</b> geri alır.</li>
-</ul>
+<h3>Bildirimler — sorun olunca telefonunuza haber gelsin</h3>
+<p>Ekranın başında durmanız gerekmez; sorun çıkınca telefonunuza mesaj düşer. Bir kez kurmanız yeter:</p>
+<ol>
+  <li>Telefonunuza <b>ntfy</b> uygulamasını kurun (ücretsiz). Android için <a href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener noreferrer">Google Play</a>,
+      iPhone için <a href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener noreferrer">App Store</a>.</li>
+  <li>Burada <b>Öner</b>'e basın, sonra <b>Kaydet</b>'e basın. Kutuya bir <b>konu</b> adı yazılır; bu, mesaj kanalınızın adıdır.</li>
+  <li>Telefondaki uygulamada <b>+</b> düğmesine basıp <b>aynı konu adını</b> yazın.</li>
+  <li>Burada <b>Deneme gönder</b>'e basın. Telefonunuza mesaj geldiyse kurulum tamamdır.</li>
+  <li>Altta <b>Yeni kural</b>'a basın; hangi bilgisayarlar ve hangi sorunlar için haber istediğinizi seçin. Hiçbir sorun
+      türü seçmezseniz hepsi için haber gelir. Kural olmadan telefona mesaj gitmez.</li>
+</ol>
+<p><b>Dikkat:</b> Konu adı bir parola gibidir. Adı bilen herkes mesajları okuyabilir; o yüzden başkalarına vermeyin
+ve kolay tahmin edilen bir ad yazmayın. Mesajlar ntfy.sh üzerinden geçer.</p>
+<p>Gönderilen mesajların kaydı <b>Gönderilen bildirimler…</b> düğmesindedir. Oradan silmek telefondakini silmez.</p>
+<p><b>Açık kalan cihaz</b> uyarısının çalışması için önce çalışma saatlerinizi Sistem ▸ Ayarlar ▸ Kuruluş'a yazın.
+Gece bildirim yağmaz; en çok günde 3 mesaj gelir.</p>
 
-<h3>Uzak bağlantı denetimi ne zaman yapılır?</h3>
-<table>
-  <tr><th>Elle</th><td><b>Denetle</b> ▸ ② <i>Tam denetim</i> seçili cihazları (açık olanların hepsi için ①'de <b>Çevrim içi</b>)
-    denetler (aynı anda kaç cihaz: sunucunun boş işlemci/belleğine göre). <b>Sistem ▸ Zamanlanmış
-    görevler</b>'den belli zamanlara da kurulabilir.</td></tr>
-  <tr><th>Otomatik</th><td>Her cihaz <b>en az ${esc(days)} günde bir</b> kendiliğinden denetlenir. Saat cihaz başına
-    işler: son başarılı denetimden ~${esc(early)} gün geçince sunucu boştayken (düşük işlemci yükü, yeterli boş bellek,
-    az ağ trafiği) denetlenir; ${esc(days)} gün dolunca eşikler gevşer, bir gün daha geçerse sunucu meşgul olsa da
-    denetlenir. Aralığı yönetici Denetim türleri'nden değiştirir.</td></tr>
-  <tr><th>Neden çoğu otomatik<br>tarama 1-2 cihazlık?</th><td>Otomatik tarama yalnız zamanı gelen cihazları kapsar ve
-    cihazlar farklı günlerde açıldığından zamanları farklıdır. "Son durum — tüm cihazlar" hepsini birlikte gösterir.</td></tr>
-  <tr><th>Kapalı cihaz</th><td>Denetlenemez; açıldığı ilk uygun anda denetlenir.</td></tr>
-  <tr><th>Denetlenemeyen cihaz</th><td>Bağlanılamayan cihaz (ör. "parola reddedildi") <b>${esc(retry)} saatte bir</b>
-    yeniden denenir; düzelene dek Durum'da "Uzak bağlantı: denetlenemedi", raporda <i>Bağlanılamadı</i> görünür.</td></tr>
-</table>
+<h3>Sık sorulanlar</h3>
+<div class="q">Bir bilgisayarda "denetlenemedi — parola reddedildi" yazıyor.</div>
+<p>O bilgisayarın yönetici parolası değiştirilmiş. Doğru parolayı biliyorsanız bilgisayara sağ tıklayın ▸
+<b>Kullanıcı/oturum ▸ Parola ayarla… ▸ Yönetici hesabı</b> ile yazın. Ankamon ${esc(retry)} saat içinde yeniden dener.</p>
+<div class="q">Bir bilgisayar listede hiç yok.</div>
+<p>Henüz hiç bakılamamış demektir (hep kapalıydı ya da yeni eklendi). Açın, sonra <b>Denetle</b>'den baktırın.</p>
+<div class="q">Sorunu giderdim ama hâlâ kırmızı görünüyor.</div>
+<p><b>Denetle</b>'den bilgisayara yeniden baktırın; durum hemen güncellenir.</p>
+<div class="q">Ankamon bilgisayarlara ne sıklıkla kendiliğinden bakar?</div>
+<p>Her bilgisayara en az ${esc(days)} günde bir, sunucu boş olduğunda. Kapalı bilgisayara açıldığında bakılır.</p>
 ${now}
+<div class="q">"Ulaşılamadı / zaman aşımı" yazıyor.</div>
+<p>Bilgisayar o an kapanıyor ya da ağdan düşmüş olabilir. Genellikle sonraki denemede düzelir.
+Düzelmezse bilgisayarın ağ kablosuna bakın.</p>
 
-<h3>Uzak bağlantı denetimi nasıl çalışır?</h3>
+<h3>Ek bilgi</h3>
 <ul>
-  <li>Ankamon her cihaza cihaz yönetici hesabıyla <b>tek bir uzaktan yönetim bağlantısı</b> açar (cihaz başına birkaç saniye) ve yalnız okuma
-      yapan komutlar çalıştırır: donanım bilgisi, disk SMART değerleri, son 7 günün çekirdek günlüğü, donanım
-      sensörleri, disk doluluğu, paket durumu. <b>Cihazda hiçbir şey değiştirilmez</b>; güncelleme listesi bile
-      yenilenmez (<code>apt update</code> çalıştırılmaz), cihazdaki mevcut liste okunur.</li>
-  <li>Toplanan donanım bilgisi cihazın Bilgi kartını da tazeler.</li>
-  <li>Bazı denetimler cihazı diğerleriyle kıyaslar (RAM, disk boyutu, son 24 saatin işlemci sıcaklığı); sıcaklık
-      Ankamon'un sürekli topladığı ölçümlerden hesaplanır. Başlıkların ve eşiklerin listesi: <b>Denetim türleri</b>.</li>
-  <li>Raporlar veritabanında saklanır, kendiliğinden silinmez; eskileri <b>Sistem ▸ Disk kullanımı ▸ Bakım
-      raporları</b>'ndan silinebilir.</li>
+  <li>Bir sorunun ne anlama geldiğini <b>Yardım ▸ Denetim türleri</b> sekmesinde okuyabilirsiniz; Ankamon'un baktığı her şey
+      orada listelidir.</li>
+  <li>Yönetici olmayan kullanıcılar yalnızca yetkili oldukları sekmeleri ve bilgisayarları görür.</li>
 </ul>
-
-<h3>Kim neyi görür?</h3>
-<ul>
-  <li>Sürekli izleme (Log / İzleme bulguları, Geçmiş, Bildirimler) ve uzak bağlantı denetimi (tam denetim, raporlar)
-      ayrı yetkilerdir; kullanıcı yalnız yetkili olduğu yolu ve sekmeleri görür. Bildirim kuralını değiştirmek ayrıca
-      bildirim yetkisi, denetim ayarlarını değiştirmek yöneticilik ister.</li>
-  <li>Yalnız belirli varlık gruplarına yetkili kullanıcılar Sağlık'ın bütün sekmelerinde yalnız o grupların cihazlarını görür.</li>
-</ul>
-
-<h3>Sık karşılaşılan durumlar</h3>
-<div class="q">Bir cihaz hep "denetlenemedi — parola reddedildi" görünüyor.</div>
-<p>Ankamon cihaza genel cihaz yönetici parolasıyla (Sistem ▸ Ayarlar ▸ Cihaz erişimi) giremiyor: o cihazda cihaz yönetici parolası
-değiştirilmiş. Cihazın şu anki cihaz yönetici parolasını biliyorsanız cihazın sağ menüsünden <b>Kullanıcı/oturum ▸ Parola ayarla… ▸ Yönetici
-hesapları</b> ile kaydedin; Ankamon o cihaza bundan sonra bu parolayla girer ve bir sonraki denemede (en geç
-${esc(retry)} saat içinde ya da hemen <b>Denetle</b>'den) durum düzelir.</p>
-<div class="q">"Uzaktan yönetim bağlantısıyla ulaşılamadı / zaman aşımı".</div>
-<p>Cihaz o anda ağdan düşmüş ya da kapanıyor olabilir; bir sonraki denemede genellikle düzelir. Sürüyorsa cihazın ağ
-bağlantısını ve yönetim servisini denetleyin.</p>
-<div class="q">Bir cihaz raporda hiç yok.</div>
-<p>O cihaz henüz hiç denetlenmedi (hep kapalıydı ya da yeni eklendi). Açıkken <b>Denetle</b>'den hemen denetlenebilir.</p>
-<div class="q">Bulguyu giderdim, Durum hâlâ eski.</div>
-<p>Uzak bağlantı bulgusu denetim anının durumudur: <b>Denetle</b>'den yeniden denetleyin, sonuç Durum'a ve "Son durum"a
-hemen yansır. Sürekli izleme bulgusu ise koşul ortadan kalkınca kuralın bir sonraki turunda kendiliğinden biter.</p>
-<div class="q">Denetle ▸ ②'de bir denetim türü yok.</div>
-<p>Yalnız cihazda anlık yoklaması olan ve <i>Anlık taranır</i> ayarı açık türler listelenir (Denetim türleri ▸ Anlık
-taranır sütunu). Tam denetim seçeneği yalnız uzak bağlantı denetimi yetkisi olanlara görünür.</p>
 </div>`;
     }
   }

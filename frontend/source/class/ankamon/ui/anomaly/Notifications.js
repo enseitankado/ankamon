@@ -45,24 +45,15 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     const canEdit = page._can("anomalies.notify.manage");
 
     const box = new qx.ui.groupbox.GroupBox("ntfy konusu").set({ layout: new qx.ui.layout.VBox(6) });
-    // Yazılı anlatım yerine tek satırlık şema (kullanıcı isteği 2026-12-11); konu adı ve sunucu yazıldıkça şemaya işlenir.
-    this.__flow = new qx.ui.embed.Html("").set({ height: 52, minHeight: 52, allowGrowX: true, textColor: "app-muted",
-      overflowX: "auto", overflowY: "hidden" });
-    box.add(this.__flow);
+    // Tek satır (kullanıcı isteği 2026-12-14): şema (Ankamon → ntfy.sh → telefon), telefon kutusunun sağında Konu kutusu ve
+    // Öner / Kaydet / Deneme gönder. Sunucu sabit ntfy.sh. Konu adı yazıldıkça şemaya işlenmez (kutu zaten yanında).
     const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
-    row.add(new qx.ui.basic.Label("Sunucu:").set({ alignY: "middle" }));
-    this.__server = new qx.ui.form.TextField("https://ntfy.sh").set({ width: 190, liveUpdate: true,
-      toolTipText: "Bildirimin gönderildiği ntfy sunucusu. Bildirim metni (cihazın takma adı, bilgisayar adı, IP'si, konumu, " +
-        "anomali türü ve ölçüm ayrıntısı) bu sunucuya gider." });
-    this.__server.addListener("changeValue", () => this.__showFlow());
-    row.add(this.__server);
-    row.add(new qx.ui.basic.Label("Konu:").set({ alignY: "middle", marginLeft: 8 }));
-    this.__topic = new qx.ui.form.TextField("").set({ liveUpdate: true, placeholder: "ör. afl456k7",
+    this.__flow = new qx.ui.embed.Html("").set({ width: 640, height: 46, minWidth: 300, allowGrowX: true, textColor: "app-muted",
+      overflowX: "auto", overflowY: "hidden" });
+    row.add(this.__flow, { flex: 3 });
+    this.__topic = new qx.ui.form.TextField("").set({ liveUpdate: true, placeholder: "Konu: ör. afl456k7", minWidth: 120,
       toolTipText: ankamon.ui.anomaly.Notifications.TOPIC_WARNING });
-    this.__topic.addListener("changeValue", () => {
-      this.__showStrength();
-      this.__showFlow();
-    });
+    this.__topic.addListener("changeValue", () => this.__showStrength());
     row.add(this.__topic, { flex: 1 });
     const suggest = new qx.ui.form.Button("Öner").set({ toolTipText: "Ayarlar ▸ Kuruluş'taki adın baş harfleri, kodun son 3 " +
       "karakteri ve rastgele 2 karakterden kısa bir konu adı üretir (ör. afl456k7)." });
@@ -100,6 +91,7 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       { id: "devices", label: "Bilgisayarlar", width: 160, cellHint: row => this.__ruleHint(row[0], "devices") },
       { id: "kinds", label: "Anomali türleri", cellHint: row => this.__ruleHint(row[0], "kinds") },
       { id: "mode", label: "Gönderim", width: 130 },
+      { id: "style", label: "Mesaj", width: 70 },
       { id: "interval", label: "Sıklık / sınır", width: 190 },
       { id: "max", label: "Saatte en çok", width: 100 },
       { id: "on", label: "Durum", width: 70 }
@@ -140,6 +132,9 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       summary: ["Düzenli özet", "Anomaliler tek tek gönderilmez; seçilen aralıkta süren anomaliler bilgisayar ve tür başına sayılarak tek bildirimde gönderilir.", "Özet sıklığı:"]
     },
 
+    /** Mesaj biçimi (kural başına): basit varsayılan; ayrıntılıda ne demek/bakılacak yer/kural adı da yazılır. */
+    STYLES: { simple: "Basit", detailed: "Ayrıntılı" },
+
     /** Yeni kuralda seçili gelen aralık (dakika): canlıda "aynı bilgisayar + tür, 1 günde 1". */
     DEFAULT_INTERVAL: { live: 1440, summary: 180 },
 
@@ -176,7 +171,6 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
 
   members: {
     __page: null,
-    __server: null,
     __topic: null,
     __strength: null,
     __flow: null,
@@ -198,7 +192,6 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
         this.__data = data;
         this.__devices = devices.devices;
         if (!this.__topic.getValue()) {
-          this.__server.setValue(data.config.server || "https://ntfy.sh");
           this.__topic.setValue(data.config.topic || "");
         }
         this.__render();
@@ -275,7 +268,7 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       const d = this.__data;
       this.__ruleTable.getTableModel().setData(d.rules.map(r => [
         r.id, r.name, this.__ruleCell(r, "devices"), this.__ruleCell(r, "kinds"),
-        N.MODES[r.mode][0], N.intervalText(r.mode, r.interval_minutes), r.max_per_hour, r.enabled ? "Açık" : "Kapalı"
+        N.MODES[r.mode][0], N.STYLES[r.style] || N.STYLES.simple, N.intervalText(r.mode, r.interval_minutes), r.max_per_hour, r.enabled ? "Açık" : "Kapalı"
       ]));
       this.__renderMessages();
       this.__showStrength();
@@ -339,17 +332,14 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
         return;
       }
       const icon = (name, size) => ankamon.ui.devices.ActionIcons.svg(name, size);
-      const esc = qx.bom.String.escape;
-      const server = esc((this.__server.getValue() || "https://ntfy.sh").replace(/^https?:\/\//, "").replace(/\/+$/, ""));
-      const topic = (this.__topic.getValue() || "").trim();
-      const node = (name, title, detail) => '<div style="display:flex;align-items:center;gap:8px;padding:5px 10px;' +
-        'border:1px solid rgba(128,128,128,.4);border-radius:8px;white-space:nowrap">' + icon(name, 22) +
-        `<div style="line-height:1.35"><b>${title}</b><br>${detail}</div></div>`;
+      const node = (name, title, detail) => '<div style="display:flex;align-items:center;gap:6px;padding:3px 8px;' +
+        'border:1px solid rgba(128,128,128,.4);border-radius:8px;white-space:nowrap">' + icon(name, 20) +
+        `<div style="line-height:1.3"><b>${title}</b><br>${detail}</div></div>`;
       const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`;
-      const arrow = '<div style="flex:0 1 44px;min-width:24px;opacity:.7">' + icon("arrowRight", 22) + "</div>";
-      this.__flow.setHtml('<div style="display:flex;align-items:center;gap:6px;font-size:12px;height:100%">' +
+      const arrow = '<div style="flex:0 0 22px;opacity:.7">' + icon("arrowRight", 20) + "</div>";
+      this.__flow.setHtml('<div style="display:flex;align-items:center;gap:4px;font-size:11px;height:100%">' +
         node("activity", "Ankamon", "anomaliyi gönderir") + arrow +
-        node("messages", server, "konu: <b>" + (topic ? esc(topic) : "—") + "</b>") + arrow +
+        node("messages", "ntfy.sh", "bildirim sunucusu") + arrow +
         node("deviceMobile", "Telefonda ntfy uygulaması", "＋ ile aynı konuya abone olun · " +
           link("https://play.google.com/store/apps/details?id=io.heckel.ntfy", "Android") + " · " +
           link("https://apps.apple.com/app/ntfy/id1625396347", "iPhone")) +
@@ -397,7 +387,7 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
 
     async __saveConfig() {
       try {
-        await ankamon.io.Api.put("/ntfy/config", { server: this.__server.getValue(), topic: (this.__topic.getValue() || "").trim() });
+        await ankamon.io.Api.put("/ntfy/config", { server: "https://ntfy.sh", topic: (this.__topic.getValue() || "").trim() });
         ankamon.ui.Dialog.alert("Konu kaydedildi. Telefondaki ntfy uygulamasından bu konuya abone olun, sonra <b>Deneme gönder</b>.");
         this.load();
       } catch (e) {
@@ -407,7 +397,7 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
 
     async __test() {
       try {
-        await ankamon.io.Api.put("/ntfy/config", { server: this.__server.getValue(), topic: (this.__topic.getValue() || "").trim() });
+        await ankamon.io.Api.put("/ntfy/config", { server: "https://ntfy.sh", topic: (this.__topic.getValue() || "").trim() });
         const id = (await ankamon.io.Api.post("/jobs", { type: "ntfy_test" })).id;
         for (let i = 0; i < 40; i++) {
           const job = (await ankamon.io.Api.get(`/jobs/${id}`)).job;
@@ -476,7 +466,16 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
         top.add(text instanceof qx.ui.basic.Label ? text : new qx.ui.basic.Label(text).set({ alignY: "middle" }), { row: i, column: 0 });
         top.add(widget, { row: i, column: 1 });
       });
-      top.add(enabled, { row: 4, column: 1 });
+      const style = new qx.ui.form.SelectBox();
+      Object.entries(N.STYLES).forEach(([key, label]) => style.add(new qx.ui.form.ListItem(label, null, key)));
+      style.setSelection([style.getSelectables(true).find(i => i.getModel() === (rule ? rule.style : "simple"))]);
+      style.setToolTipText("Basit: cihaz, ne zaman, ölçüm ve tek satır öneri. Ayrıntılı: ayrıca ne demek olduğu, bakılacak yer ve kural adı.");
+      const flags = new qx.ui.container.Composite(new qx.ui.layout.HBox(8, null));
+      flags.add(enabled);
+      flags.add(new qx.ui.core.Spacer(), { flex: 1 });
+      flags.add(new qx.ui.basic.Label("Mesaj biçimi:").set({ alignY: "middle" }));
+      flags.add(style);
+      top.add(flags, { row: 4, column: 1 });
       win.add(top);
       const hint = new qx.ui.basic.Label("").set({ rich: true, wrap: true, textColor: "app-muted", allowGrowX: true });
       win.add(hint);
@@ -510,13 +509,6 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       allDevices.addListener("changeValue", syncAll);
       syncAll();
       const right = ankamon.ui.StepBox.create(2, "Anomali türleri", "hiçbiri işaretli değilse tümü");
-      // Açık kalan cihaz (kullanıcı isteği 2026-12-09): kapsamı kendi yapılandırmasında, bildirimi toplu ve günde en çok 3
-      // (worker tasks/ntfy_after_hours.py).
-      right.add(new qx.ui.basic.Label("<b>Ağa yeni eklenen cihaz</b> ve <b>Açık kalan cihaz</b> bilgisayara bağlı değildir: işaretliyse " +
-        "soldaki seçim ne olursa olsun gönderilir (yeni cihaz: ağda ilk kez görülen her cihaz için; açık kalan cihaz: kendi " +
-        "yapılandırmasında seçili varlıklar için). <b>Açık kalan cihaz</b> bildirimi topludur — mesai dışında açık kalan " +
-        "cihazların sayısı ve adları tek bildirimde — ve günde en çok 3 kez gider; tekrar sınırı ona uygulanmaz.")
-        .set({ textColor: "app-muted", rich: true, wrap: true, allowGrowX: true }));
       const kindList = new ankamon.ui.homebackup.CheckColumn();
       right.add(kindList, { flex: 1 });
       lists.add(left, { flex: 1 });
@@ -538,7 +530,7 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       ok.addListener("execute", async () => {
         const body = {
           name: name.getValue() || "", mode: mode.getSelection()[0].getModel(), interval_minutes: interval.getSelection()[0].getModel(),
-          max_per_hour: max.getValue(), enabled: enabled.getValue(), all_devices: allDevices.getValue(),
+          max_per_hour: max.getValue(), enabled: enabled.getValue(), style: style.getSelection()[0].getModel(), all_devices: allDevices.getValue(),
           device_ids: allDevices.getValue() ? [] : deviceList.getChecked(), kinds: kindList.getChecked()
         };
         if (!body.all_devices && !body.device_ids.length) {
