@@ -33,7 +33,7 @@ penceresi). Her çalıştırma user_schedule_runs'a yazılır (Sonuçlar listesi
 "Cihaz çevrimiçi olunca, bir kez" (repeat when_online — göç 061, kullanıcı isteği 2026-11-24; ör. Bakım ▸ Ahenk ▸ ETA
 Kayıt güncelle'de çevrimdışı cihazlar için): saatle değil cihaz durumuyla tetiklenir. Her turda hedeflerden henüz
 çalışmamış ve şimdi çevrimiçi + SSH'ı açık olanlara görev bir kez yazılır (fired_device_ids); hepsi çalışınca zamanlama
-kapanır.
+kendiliğinden SİLİNİR (tükenen tek görev; kullanıcı isteği 2026-12-14 — Komut çalıştır'da çevrimdışı varlıklar için sorulur).
 
 Zaman: konteynerin yerel saati (TZ, varsayılan Europe/Istanbul). Worker kapalıyken kaçırılan çalıştırmalar
 birikmez: açılınca bir kez çalışır, sonraki zaman şimdiden hesaplanır. Hızlı turda (10 sn) çalışır.
@@ -185,20 +185,30 @@ def _run_when_online(conn) -> None:
             "SELECT id, online AND ssh_ok AND ip IS NOT NULL AS ready FROM devices WHERE id = ANY(%s::int[]) ORDER BY id",
             ([i for i in (s["device_ids"] or []) if i not in fired],)).fetchall()
         if not rows:
-            # Bekleyen hedef kalmadı (hepsi çalıştı ya da kayıtları silindi).
-            conn.execute("UPDATE user_schedules SET enabled = false, updated_at = now() WHERE id = %s", (s["id"],))
+            # Bekleyen hedef kalmadı (hepsi çalıştı ya da kayıtları silindi): tükenen görev silinir (Sonuçlar korunur).
+            _exhausted(conn, s)
             continue
         ready = [r["id"] for r in rows if r["ready"]]
         if not ready:
             continue
         # Önce işaretlenir: görev yazılamasa da aynı cihaza her turda yeniden denenmesin.
         done = len(ready) == len(rows)
-        conn.execute("UPDATE user_schedules SET fired_device_ids = fired_device_ids || %s::int[], enabled = %s WHERE id = %s",
-                     (ready, not done, s["id"]))
+        conn.execute("UPDATE user_schedules SET fired_device_ids = fired_device_ids || %s::int[] WHERE id = %s",
+                     (ready, s["id"]))
         try:
             fire(conn, s, manual=False, ids=ready)
         except Exception:  # noqa: BLE001
             log.exception("zamanlanmış görev #%s (çevrimiçi olunca) çalıştırılamadı", s["id"])
+        if done:
+            _exhausted(conn, s)
+
+
+def _exhausted(conn, s: dict) -> None:
+    """Hedef listesi tükenen when_online görevini siler (kullanıcı isteği 2026-12-14); user_schedule_runs.schedule_id
+    SET NULL olduğundan Sonuçlar ve işler korunur."""
+    conn.execute("DELETE FROM user_schedules WHERE id = %s", (s["id"],))
+    activity.record(conn, f"Çevrimiçi olunca görevi tamamlandı ve silindi: {s['name']}")
+    log.info("zamanlanmış görev #%s (%s): bütün hedeflerde çalıştı, silindi", s["id"], s["name"])
 
 
 def run(conn) -> None:

@@ -378,7 +378,7 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
         } else if (repeat === "when_online") {
           // Saatle değil cihaz durumuyla (göç 061): yalnız "Seçili cihazlar" hedefiyle.
           when.add(new qx.ui.basic.Label("Seçili cihazlardan her biri çevrimiçi (ve uzaktan yönetim bağlantısıyla erişilebilir) olduğunda görev o " +
-            "cihazda bir kez çalışır; şu an çevrimiçi olanlarda hemen. Hepsinde çalışınca görev kendiliğinden durur.")
+            "cihazda bir kez çalışır; şu an çevrimiçi olanlarda hemen. Hepsinde çalışınca görev kendiliğinden silinir.")
             .set({ rich: true, wrap: true, textColor: "app-muted" }));
           targetSel.setValue(true);
         } else if (repeat === "weekly") {

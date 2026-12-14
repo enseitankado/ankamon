@@ -2175,7 +2175,10 @@ qx.Class.define("ankamon.ui.DeviceOps", {
             return;
           }
           win.close();
-          this.__job({ type: "command", commands, device_ids: ids }, "Komut çıktısı");
+          const now = await this.scheduleOfflineOffer(devices, user, { type: "command", commands }, "Serbest komut");
+          if (now.length) {
+            this.__job({ type: "command", commands, device_ids: now.map(b => b.id) }, "Komut çıktısı");
+          }
           return;
         }
         if (action.ui) {
@@ -2204,7 +2207,10 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         if (!win.isDisposed()) {
           win.close();
         }
-        this.__job({ type: "action", action: action.id, device_ids: ids, values }, `Komut çıktısı — ${action.title}`);
+        const now = await this.scheduleOfflineOffer(devices, user, { type: "action", action: action.id, values }, action.title);
+        if (now.length) {
+          this.__job({ type: "action", action: action.id, device_ids: now.map(b => b.id), values }, `Komut çıktısı — ${action.title}`);
+        }
       });
       ankamon.ui.Dialog.buttons(win, [runBtn]);
       win.open();
@@ -2278,7 +2284,10 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           (description ? `<br><br>${esc(description)}` : ""), "Çalıştır")) {
           return;
         }
-        this.__job({ type: "action", action: action.id, device_ids: ids, values: {} }, caption);
+        const now = await this.scheduleOfflineOffer(devices, user, { type: "action", action: action.id, values: {} }, action.title);
+        if (now.length) {
+          this.__job({ type: "action", action: action.id, device_ids: now.map(b => b.id), values: {} }, caption);
+        }
         return;
       }
       const P = ankamon.ui.devices.Platforms;
@@ -2304,7 +2313,10 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         if (!win.isDisposed()) {
           win.close();
         }
-        this.__job({ type: "action", action: action.id, device_ids: ids, values }, caption);
+        const now = await this.scheduleOfflineOffer(devices, user, { type: "action", action: action.id, values }, action.title);
+        if (now.length) {
+          this.__job({ type: "action", action: action.id, device_ids: now.map(b => b.id), values }, caption);
+        }
       });
       ankamon.ui.Dialog.buttons(win, [runBtn]);
       win.open();
@@ -2321,6 +2333,45 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       } else {
         ankamon.ui.Dialog.alert(`${action.title}: bu sürümde arayüzü yok.`);
       }
+    },
+
+    /**
+     * Komut çalıştır'da çevrimdışı varlık varsa sorar: «İlk çevrim içi olduklarında komut bir kez kendiliğinden çalışsın mı?»
+     * (kullanıcı isteği 2026-12-14). Evet → TEK zamanlanmış görev (POST /api/schedules/when-online; hedef listesi tükenince
+     * görev kendiliğinden silinir) eklenir ve şimdi yalnız çevrimiçi olanlarda çalışılır; Hayır/yetki yok → eskisi gibi.
+     * @param job {Map} jobs gövdesi (device_ids hariç): {type:"action",action,values} | {type:"command",commands}
+     * @return {Promise<Array>} komutun ŞİMDİ çalışacağı cihazlar (boşsa iş başlatılmaz)
+     */
+    async scheduleOfflineOffer(devices, user, job, title) {
+      const offline = devices.filter(b => !b.online);
+      const canSchedule = user && (user.is_admin || (user.features || []).includes("actions"));
+      if (!offline.length || !canSchedule) {
+        return devices;
+      }
+      const esc = qx.bom.String.escape;
+      const names = offline.slice(0, 10).map(b => esc(b.label || b.hostname || b.ip || "#" + b.id)).join(", ") +
+        (offline.length > 10 ? ` … (+${offline.length - 10})` : "");
+      const online = devices.filter(b => b.online);
+      const add = await ankamon.ui.Dialog.confirm(
+        `<b>Seçilenlerden ${offline.length} varlık çevrimdışı:</b> ${names}<br><br>Bu varlıklar ilk kez çevrimiçi olduklarında ` +
+        "komutun bir kez kendiliğinden çalıştırılması için zamanlanmış görev eklensin mi? Görev tek bir kayıttır; her varlıkta " +
+        "çalışınca, hedef listesi tükenince kendiliğinden silinir. Sonuçlar: Sistem ▸ Zamanlanmış görevler ▸ Sonuçlar." +
+        (online.length ? `<br><br>Komut şimdi yalnız çevrimiçi ${online.length} varlıkta çalışır.` : ""),
+        "Zamanlanmış görev ekle", { cancelLabel: "Ekleme" });
+      if (!add) {
+        return devices;
+      }
+      try {
+        await ankamon.io.Api.post("/schedules/when-online", {
+          name: `${title} — ${offline.length} varlık (çevrimiçi olunca)`.slice(0, 120),
+          job, device_ids: offline.map(b => b.id)
+        });
+      } catch (e) {
+        ankamon.ui.Dialog.error(e);
+        return devices;
+      }
+      ankamon.ui.CommandBadge.show("Çevrimiçi olunca çalışacak görev eklendi", { sub: `${offline.length} varlık` });
+      return online;
     },
 
     /** Görevi kuyruğa yazar ve canlı çıktı penceresini İSTEK SÜRERKEN açar (beklemeden). */
