@@ -24,20 +24,21 @@
  * korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
 
 /**
- * Ağlar ▸ Hız testi (kullanıcı isteği 2026-12-14, görsel yenileme 2026-12-15). Üstte iki sekme: «Ölçüm» — sunucunun her arabiriminin
- * internet gecikme / indirme / yükleme hızı, canlı kadranlarla (bkz. SpeedDash); «Geçmiş» — önceki ölçümler (backend
- * SpeedTestApi::history). Altta varlıkların ağ etkinliği, Varlıklar tablosundaki «Ağ etkinliği» değeriyle sıralı (bkz. NetActivity).
- * Pencere kaymaz; uzun liste yalnız grafik alanında kayar.
+ * Ağlar ▸ Hız testi (kullanıcı isteği 2026-12-14, görsel yenileme 2026-12-15). İki sekme:
+ *  - «Ölçüm»: sunucunun her arabiriminin internet gecikme / indirme / yükleme hızı, canlı kadranlarla (bkz. SpeedDash; arabirimler
+ *    gecikme kadranının solunda) ve altında ağ etkinliği — Varlıklar'daki «Ağ etkinliği» değerinin ölçüm süresince ortalaması
+ *    (bkz. NetActivity). Pencere büyüdükçe artan yükseklik ağ etkinliği listesine gider; yalnız o liste kayar.
+ *  - «Geçmiş»: önceki ölçümlerin dikey sütun grafiği (bkz. SpeedHistory, backend SpeedTestApi::history).
  *
- * Ölçüm arka planda sürer (worker speedtest.py); sürerken durum 0,4 sn'de bir yoklanır, açılışta son sonuç gösterilir. Pencere
- * kapanınca ölçüm durmaz, yalnız yoklama biter. Ağ etkinliği pencere açık kaldıkça (sekme görünürken) 5 sn'de bir tazelenir.
+ * Ölçüm arka planda sürer (worker speedtest.py); sürerken durum 0,4 sn'de bir, ağ etkinliği 3 sn'de bir yoklanır. Ölçüm yokken
+ * ağ etkinliği yoklanmaz (son ölçümün kayıtlı sonucu gösterilir). Pencere kapanınca ölçüm durmaz, yalnız yoklama biter.
  */
 qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
   type: "static",
 
   statics: {
     POLL_RUNNING_MS: 400,
-    ACTIVITY_MS: 5000,
+    ACTIVITY_MS: 3000,
     START_GRACE_MS: 8000,   // «Testi başlat»tan sonra sunucunun «çalışıyor» durumunu yazmasını bekleme üst süresi
 
     show() {
@@ -46,7 +47,7 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
       win.set({ contentPadding: [8, 10, 10, 10] });
       win.getLayout().setSpacing(6);
       const root = qx.core.Init.getApplication().getRoot().getBounds();
-      win.setHeight(Math.max(480, Math.min(660, (root ? root.height : 760) - 60)));
+      win.setHeight(Math.max(480, Math.min(640, (root ? root.height : 760) - 60)));
 
       let selected = null;
       let lastState = { state: "none", results: [] };
@@ -55,22 +56,9 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
         dash.update(lastState, selected);
       });
 
-      // Sekmeler: Ölçüm | Geçmiş
-      const tabs = new qx.ui.tabview.TabView().set({ contentPadding: [6, 4, 4, 4] });
-      const measurePage = new qx.ui.tabview.Page("Ölçüm").set({ layout: new qx.ui.layout.Grow() });
-      measurePage.add(dash);
-      const historyPage = new qx.ui.tabview.Page("Geçmiş").set({ layout: new qx.ui.layout.Grow() });
-      const histModel = new qx.ui.table.model.Simple();
-      histModel.setColumns(["Tarih", "Arabirim", "Gecikme", "İndirme", "Yükleme", "Durum"]);
-      const histTable = new qx.ui.table.Table(histModel).set({ statusBarVisible: false, columnVisibilityButtonVisible: false, rowHeight: 22 });
-      [130, 200, 70, 85, 85, 180].forEach((w, c) => histTable.getTableColumnModel().setColumnWidth(c, w));
-      historyPage.add(histTable);
-      tabs.add(measurePage);
-      tabs.add(historyPage);
-      win.add(tabs);
-
-      // Ağ etkinliği başlığı + kısa açıklama + grafik (yalnız grafik kayar)
-      const title = new qx.ui.basic.Label("").set({ font: "bold", alignY: "middle" });
+      // ---- Ölçüm sekmesi: kadranlar + ağ etkinliği
+      const activity = new ankamon.ui.network.NetActivity();
+      const title = new qx.ui.basic.Label("Ağ etkinliği").set({ font: "bold", alignY: "middle" });
       const count = new qx.ui.basic.Label("").set({ textColor: "app-muted", alignY: "middle" });
       const more = new qx.ui.form.Button("+10").set({ toolTipText: "Sıralamada sonraki 10 varlığı da göster", padding: [1, 8] });
       const fewer = new qx.ui.form.Button("İlk 10").set({ padding: [1, 8] });
@@ -79,30 +67,42 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
       head.add(count);
       head.add(more);
       head.add(fewer);
-      win.add(head);
-      win.add(new qx.ui.basic.Label(
-        "Çubuk, Varlıklar'daki «Ağ etkinliği» değeridir (0–100): sunucunun son ~30 sn'de o cihazdan gördüğü trafiğin en yoğun cihaza oranı. " +
-        "Cihazların birbirine göre ne kadar hareketli olduğunu gösterir; internet hızı ya da cihazın toplam trafiği değildir.")
-        .set({ rich: true, wrap: true, textColor: "app-muted", font: "small" }));
-      const activity = new ankamon.ui.network.NetActivity();
-      win.add(activity, { flex: 1 });
+      const note = new qx.ui.basic.Label("Çubuklar ağ etkinliği değeridir, kullanılan trafiği yansıtmaz. " +
+        "Cihazların birbirine göre ağ trafiği açısından ne kadar hareketli olduğunu gösterir.").set({ rich: true, wrap: true, textColor: "app-muted", font: "small" });
 
+      const measurePage = new qx.ui.tabview.Page("Ölçüm").set({ layout: new qx.ui.layout.VBox(4) });
+      measurePage.add(dash);
+      measurePage.add(head);
+      measurePage.add(note);
+      measurePage.add(activity, { flex: 1 });
+
+      // ---- Geçmiş sekmesi
+      const history = new ankamon.ui.network.SpeedHistory();
+      const historyPage = new qx.ui.tabview.Page("Geçmiş").set({ layout: new qx.ui.layout.Grow() });
+      historyPage.add(history);
+
+      const tabs = new qx.ui.tabview.TabView().set({ contentPadding: [6, 4, 4, 4] });
+      tabs.add(measurePage);
+      tabs.add(historyPage);
+      win.add(tabs, { flex: 1 });
+
+      let snapshotLabel = "";
+      let collecting = false;   // ölçüm sürüyor, ağ etkinliği toplanıyor
       const syncCount = () => {
         const shown = Math.min(activity.getLimit(), activity.total());
-        title.setValue(`Ağ etkinliği — en yüksek ${shown || 10} varlık`);
-        count.setValue(`${activity.measured()} ölçülen / ${activity.total()} çevrim içi`);
+        title.setValue(collecting ? "Ağ etkinliği — ölçüm süresince ortalama (toplanıyor)" : `Ağ etkinliği — ${snapshotLabel || "ölçüm süresince ortalama"}`);
+        count.setValue(activity.total() ? `${shown} / ${activity.total()} varlık` : "");
         more.setEnabled(activity.total() > activity.getLimit());
         fewer.setEnabled(activity.getLimit() > 10);
       };
       activity.addListener("changeCount", syncCount);
       more.addListener("execute", () => activity.setLimit(activity.getLimit() + 10));
       fewer.addListener("execute", () => activity.setLimit(10));
-      syncCount();
 
       // Arabirimlerin görünen adları: Ağlar ▸ Yeniden adlandır ile verilen ağ adı (ağın arabirimleri o adı alır).
-      let names = {};
+      let historyList = [];
       ankamon.io.Api.get("/network").then(res => {
-        names = {};
+        const names = {};
         (res.networks || []).forEach(n => (n.ifaces || []).forEach(i => {
           if (n.name && !names[i]) {
             names[i] = n.name;
@@ -110,56 +110,90 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
         }));
         if (!win.isDisposed()) {
           dash.setNames(names);
-          loadHistory();
+          history.setHistory(historyList, n => dash.label(n));
         }
       }).catch(() => null);
 
-      const fmtRate = v => {
-        const p = S.speedParts(v);
-        return v === null || v === undefined ? "—" : `${p.text} ${p.unit}`;
-      };
       const loadHistory = async () => {
         try {
           const res = await ankamon.io.Api.get("/network/speedtest/history");
           if (win.isDisposed()) {
             return;
           }
-          const rows = [];
-          (res.history || []).forEach(h => {
-            const when = new Date((h.finished || h.started) * 1000).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" });
-            (h.results || []).forEach(r => rows.push([when, dash.label(r.name) + (r.ip ? ` · ${r.ip}` : ""),
-              r.ping_ms === null || r.ping_ms === undefined ? "—" : `${Math.round(r.ping_ms)} ms`,
-              fmtRate(r.down_mbps), fmtRate(r.up_mbps), r.error ? "✗ " + r.error : (h.interrupted ? "Yarıda kesildi" : "✓ Tamam")]));
-          });
-          histModel.setData(rows);
-          historyPage.setLabel(`Geçmiş (${(res.history || []).length})`);
+          historyList = res.history || [];
+          history.setHistory(historyList, n => dash.label(n));
+          historyPage.setLabel(`Geçmiş (${historyList.length})`);
+          const last = historyList[0];
+          if (last && !collecting) {
+            snapshotLabel = "son ölçüm süresince ortalama (" +
+              new Date((last.finished || last.started) * 1000).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) + ")";
+            activity.setSnapshot(last.activity || null);
+            syncCount();
+          }
         } catch (e) {
-          // geçmiş okunamadı: sekme boş kalır
+          // geçmiş okunamadı: grafik boş kalır
         }
       };
-      tabs.addListener("changeSelection", e => {
-        if (e.getData()[0] === historyPage) {
-          loadHistory();
+
+      // ---- Ağ etkinliği yalnız ölçüm sürerken toplanır (Varlıklar ile aynı kaynak: GET /network/devices)
+      let collectStarted = 0;
+      let activityTimer = null;
+      let activityBusy = false;
+      const pullActivity = async () => {
+        if (activityBusy || win.isDisposed()) {
+          return;
         }
-      });
+        activityBusy = true;
+        try {
+          const data = await ankamon.io.Api.get("/network/devices", { network: 0 });
+          if (!win.isDisposed()) {
+            activity.add(data.devices || []);
+          }
+        } catch (e) {
+          // geçici hata: sonraki turda yeniden denenir
+        }
+        activityBusy = false;
+      };
+      const beginCollect = started => {
+        collecting = true;
+        collectStarted = started;
+        activity.begin(started);
+        syncCount();
+        pullActivity();
+        activityTimer = window.setInterval(pullActivity, W.ACTIVITY_MS);
+      };
+      const endCollect = async () => {
+        window.clearInterval(activityTimer);
+        activityTimer = null;
+        collecting = false;
+        await pullActivity();
+        const rows = activity.finish();
+        syncCount();
+        try {
+          await ankamon.io.Api.post("/network/speedtest/activity", { started: collectStarted, devices: rows });
+        } catch (e) {
+          // kayıt yapılamadı: sonuç bu pencerede görünür kalır
+        }
+        loadHistory();
+      };
 
       const start = new qx.ui.form.Button("Testi başlat");
       const close = new qx.ui.form.Button("Kapat");
       let timer = null;
       let busy = false;
       let expectUntil = 0;   // bu ana dek «çalışıyor» durumu beklenir (başlat tıklandı, sunucu henüz yazmadı)
-      let wasRunning = false;
 
       const render = state => {
         lastState = state;
         const running = state.state === "running";
         if (running) {
           expectUntil = 0;
+          if (!collecting) {
+            beginCollect(state.started);
+          }
+        } else if (collecting) {
+          endCollect();
         }
-        if (wasRunning && !running) {
-          loadHistory();   // biten ölçüm geçmişe eklendi
-        }
-        wasRunning = running;
         const waiting = !running && Date.now() < expectUntil;
         dash.update(state, selected);
         start.setEnabled(!running && !waiting);
@@ -207,37 +241,9 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
         watch();
       });
 
-      // Ağ etkinliği: Varlıklar tablosuyla aynı kaynak (GET /network/devices, bütün ağlar). Sekme arka plandayken yoklanmaz.
-      let activityBusy = false;
-      const refreshActivity = async () => {
-        if (activityBusy || win.isDisposed() || document.hidden) {
-          return;
-        }
-        activityBusy = true;
-        try {
-          const data = await ankamon.io.Api.get("/network/devices", { network: 0 });
-          if (!win.isDisposed()) {
-            activity.setDevices(data.devices || []);
-          }
-        } catch (e) {
-          if (!win.isDisposed()) {
-            activity.setError("Ağ etkinliği okunamadı: " + (e && e.message || e));
-          }
-        }
-        activityBusy = false;
-      };
-      const activityTimer = window.setInterval(refreshActivity, W.ACTIVITY_MS);
-      const onVisible = () => {
-        if (!document.hidden) {
-          refreshActivity();
-        }
-      };
-      document.addEventListener("visibilitychange", onVisible);
-
       close.addListener("execute", () => win.close());
       win.addListener("close", () => {
         window.clearInterval(activityTimer);
-        document.removeEventListener("visibilitychange", onVisible);
         if (timer) {
           window.clearInterval(timer);
           timer = null;
@@ -246,8 +252,9 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
       ankamon.ui.Dialog.buttons(win, [start, close]);
       win.open();
       dash.update(lastState, selected);
+      syncCount();
+      loadHistory();
       watch();
-      refreshActivity();
     }
   }
 });

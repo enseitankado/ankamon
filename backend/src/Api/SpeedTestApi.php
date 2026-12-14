@@ -68,6 +68,43 @@ final class SpeedTestApi
     }
 
     /**
+     * POST /network/speedtest/activity {started, devices: [{id, name, score}]}: ölçüm süresince ağ etkinliğinin ortalaması
+     * (arayüz ölçüm boyunca toplar, bitince gönderir) o ölçümün geçmiş kaydına eklenir; pencere yeniden açılınca gösterilir.
+     */
+    public function activity(Request $request, array $user): array
+    {
+        $body = $request->body();
+        $started = (int) ($body['started'] ?? 0);
+        $devices = [];
+        foreach (array_slice((array) ($body['devices'] ?? []), 0, 500) as $d) {
+            if (!is_array($d) || !isset($d['id'], $d['score'])) {
+                continue;
+            }
+            $devices[] = ['id' => (int) $d['id'], 'name' => mb_substr((string) ($d['name'] ?? ''), 0, 120),
+                'score' => max(0, min(100, (int) $d['score']))];
+        }
+        $lock = fopen(self::LOCK, 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            throw ApiError::badRequest('Kilit alınamadı.');
+        }
+        try {
+            $list = Settings::get(self::HISTORY_KEY);
+            $list = is_array($list) ? array_values($list) : [];
+            foreach ($list as $i => $h) {
+                if ((int) ($h['started'] ?? 0) === $started) {
+                    $list[$i]['activity'] = $devices;
+                    Settings::set(self::HISTORY_KEY, $list);
+                    return ['ok' => true];
+                }
+            }
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+        throw ApiError::badRequest('Bu ölçüm geçmişte yok.');
+    }
+
+    /**
      * Biten ölçümü geçmişe bir kez ekler (kullanıcı isteği 2026-12-15). Ölçümü yapan süreç veritabanına bağlanmadığından kayıt,
      * bitmiş durumu ilk okuyan istekte yapılır; kilit + «started» denetimi aynı ölçümün iki kez yazılmasını önler, durum dosyası
      * «recorded» ile işaretlenir.
@@ -86,7 +123,7 @@ final class SpeedTestApi
             $list = Settings::get(self::HISTORY_KEY);
             $list = is_array($list) ? array_values($list) : [];
             if (!array_filter($list, fn($h) => ($h['started'] ?? null) === $fresh['started'])) {
-                $keep = ['name', 'kind', 'ip', 'link_mbps', 'duplex', 'ping_ms', 'down_mbps', 'up_mbps', 'remote_ip', 'error'];
+                $keep = ['name', 'kind', 'ip', 'link_mbps', 'duplex', 'ping_ms', 'down_mbps', 'up_mbps', 'remote_ip', 'error', 'skipped'];
                 array_unshift($list, [
                     'started' => $fresh['started'], 'finished' => $fresh['finished'] ?? null, 'interrupted' => !empty($fresh['interrupted']),
                     'target' => $fresh['target'] ?? null,

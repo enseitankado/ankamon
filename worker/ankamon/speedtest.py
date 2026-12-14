@@ -192,6 +192,7 @@ def measure(info: dict, upload: str, cacert: str | None, progress) -> dict:
     elif not result["ip"]:
         result["error"] = "IPv4 adresi yok"
     if result["error"]:
+        result["skipped"] = True   # ölçülemedi (kapalı/bağlantısız/IP'siz): arayüz bu arabirimi listelemez
         return result
     progress(result, "ping", live=None)
     result.update(latency(info["name"], cacert, lambda ms, ip: progress(result, "ping", live=ms, remote_ip=ip)))
