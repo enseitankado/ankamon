@@ -21,6 +21,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -31,6 +32,9 @@ HOST = "speed.cloudflare.com"
 DOWN_URL = f"https://{HOST}/__down?bytes=50000000"
 UP_URL = f"https://{HOST}/__up"
 PING_URL = f"https://{HOST}/__down?bytes=0"
+TARGET_NAME = "Cloudflare Speed Test"
+STEPS_PER_IFACE = 3   # gecikme + indirme + yükleme (ilerleme çubuğu bu adımlarla ilerler)
+SAMPLE_EVERY = 0.4    # sn; canlı kadran için arabirim sayacı örnekleme aralığı
 STREAMS = 4          # paralel akış: tek akış gecikmeli hatlarda hattı doldurmaz
 SECONDS = 8          # her yönün üst süresi (curl -m)
 UPLOAD_BYTES = 30_000_000
@@ -89,20 +93,25 @@ def link_info(name: str) -> dict:
             "link_mbps": speed, "duplex": duplex or None, "mtu": int(read(f"{sys_path}/mtu") or 0) or None}
 
 
-def latency(name: str, cacert: str | None) -> dict:
-    """Sunucuya 3 TCP bağlantısının en kısası (ms); hiçbiri kurulamazsa None."""
+def latency(name: str, cacert: str | None, on_sample=None) -> dict:
+    """Sunucuya 3 TCP bağlantısının en kısası (ms) ve ulaşılan sunucu adresi; hiçbiri kurulamazsa ping_ms None."""
     best = None
+    remote = ""
     for _ in range(3):
-        cmd = ["curl", "-s", "-o", "/dev/null", "--interface", name, "-m", "6", "-w", "%{time_connect}"]
+        cmd = ["curl", "-s", "-o", "/dev/null", "--interface", name, "-m", "6", "-w", "%{time_connect} %{remote_ip}"]
         cmd += ["--cacert", cacert] if cacert else []
-        out = subprocess.run(cmd + [PING_URL], capture_output=True, text=True).stdout.strip()
+        out = subprocess.run(cmd + [PING_URL], capture_output=True, text=True).stdout.split()
         try:
-            ms = float(out) * 1000
-        except ValueError:
+            ms = float(out[0]) * 1000
+        except (ValueError, IndexError):
             continue
-        if ms > 0 and (best is None or ms < best):
-            best = ms
-    return {"ping_ms": round(best, 1) if best is not None else None}
+        if ms > 0:
+            remote = out[1] if len(out) > 1 else remote
+            if best is None or ms < best:
+                best = ms
+            if on_sample:
+                on_sample(round(best, 1), remote)
+    return {"ping_ms": round(best, 1) if best is not None else None, "remote_ip": remote}
 
 
 def ca_bundle(tmp: str) -> str | None:
@@ -131,12 +140,40 @@ def curl_stream(name: str, url: str, upload: str | None, cacert: str | None) -> 
     return (up if upload else down), took, proc.returncode
 
 
-def throughput(name: str, upload: str | None, cacert: str | None) -> tuple[float | None, str | None]:
+def counter(name: str, upload: bool) -> int:
+    """Arabirimin alma (indirme testi) ya da gönderme (yükleme testi) bayt sayacı."""
+    try:
+        return int(read(f"/sys/class/net/{name}/statistics/{'tx' if upload else 'rx'}_bytes") or 0)
+    except ValueError:
+        return 0
+
+
+def sample_live(name: str, upload: bool, stop: threading.Event, on_rate) -> None:
+    """Test sürerken arabirim sayacından anlık hızı (Mb/s) kadrana bildirir; yalnız görsel — sonuç curl'den hesaplanır."""
+    last_bytes, last_t = counter(name, upload), time.monotonic()
+    while not stop.wait(SAMPLE_EVERY):
+        now_bytes, now_t = counter(name, upload), time.monotonic()
+        if now_t > last_t and now_bytes >= last_bytes:
+            on_rate(round((now_bytes - last_bytes) * 8 / (now_t - last_t) / 1e6, 1))
+        last_bytes, last_t = now_bytes, now_t
+
+
+def throughput(name: str, upload: str | None, cacert: str | None, on_rate=None) -> tuple[float | None, str | None]:
     """Paralel akışların toplamı → Mb/s. Hiç veri akmadıysa (None, hata metni)."""
     url = UP_URL if upload else DOWN_URL
+    stop = threading.Event()
+    sampler = None
+    if on_rate:
+        sampler = threading.Thread(target=sample_live, args=(name, bool(upload), stop, on_rate), daemon=True)
+        sampler.start()
     t0 = time.monotonic()
-    with ThreadPoolExecutor(STREAMS) as pool:
-        results = list(pool.map(lambda _: curl_stream(name, url, upload, cacert), range(STREAMS)))
+    try:
+        with ThreadPoolExecutor(STREAMS) as pool:
+            results = list(pool.map(lambda _: curl_stream(name, url, upload, cacert), range(STREAMS)))
+    finally:
+        stop.set()
+        if sampler:
+            sampler.join(1)
     wall = max(time.monotonic() - t0, 0.001)
     total = sum(r[0] for r in results)
     if total <= 0:
@@ -146,7 +183,8 @@ def throughput(name: str, upload: str | None, cacert: str | None) -> tuple[float
 
 
 def measure(info: dict, upload: str, cacert: str | None, progress) -> dict:
-    result = dict(info, ip=ipv4_of(info["name"]), ping_ms=None, down_mbps=None, up_mbps=None, error=None)
+    """progress(partial, phase, **extra): phase "start" | "ping" | "down" | "up" | "end" (her faz bitince/başlayınca çağrılır)."""
+    result = dict(info, ip=ipv4_of(info["name"]), ping_ms=None, down_mbps=None, up_mbps=None, remote_ip="", error=None)
     if not result["up"]:
         result["error"] = "Arabirim kapalı"
     elif not result["carrier"]:
@@ -155,18 +193,18 @@ def measure(info: dict, upload: str, cacert: str | None, progress) -> dict:
         result["error"] = "IPv4 adresi yok"
     if result["error"]:
         return result
-    progress(result, "Gecikme ölçülüyor")
-    result.update(latency(info["name"], cacert))
+    progress(result, "ping", live=None)
+    result.update(latency(info["name"], cacert, lambda ms, ip: progress(result, "ping", live=ms, remote_ip=ip)))
     if result["ping_ms"] is None:
         result["error"] = "İnternete ulaşılamıyor (sunucuya bağlanılamadı)"
         return result
-    progress(result, "İndirme ölçülüyor")
-    result["down_mbps"], err = throughput(info["name"], None, cacert)
+    progress(result, "down", live=0.0, remote_ip=result["remote_ip"], settled="ping")
+    result["down_mbps"], err = throughput(info["name"], None, cacert, lambda mbps: progress(result, "down", live=mbps))
     if err:
         result["error"] = "İndirme: " + err
         return result
-    progress(result, "Yükleme ölçülüyor")
-    result["up_mbps"], err = throughput(info["name"], upload, cacert)
+    progress(result, "up", live=0.0, settled="down")
+    result["up_mbps"], err = throughput(info["name"], upload, cacert, lambda mbps: progress(result, "up", live=mbps))
     if err:
         result["error"] = "Yükleme: " + err
     return result
@@ -176,21 +214,43 @@ def write_state(state: dict) -> None:
     """Yarım dosya okunmasın diye geçici dosyaya yazıp yer değiştirilir."""
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
     tmp = STATE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(state, f, ensure_ascii=False)
-    os.replace(tmp, STATE)
+    with WRITE_LOCK:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(state, f, ensure_ascii=False)
+        os.replace(tmp, STATE)
+
+
+PHASES = {"start": "Hazırlanıyor", "ping": "Gecikme ölçülüyor", "down": "İndirme ölçülüyor", "up": "Yükleme ölçülüyor"}
+PHASE_STEP = {"start": 0, "ping": 0, "down": 1, "up": 2}   # arabirim içinde tamamlanmış adım sayısı
+PHASE_SECONDS = {"start": 0, "ping": 2, "down": SECONDS, "up": SECONDS}   # arayüzün adım içi ilerlemeyi yaklaşık göstermesi için
+WRITE_LOCK = threading.Lock()
 
 
 def main() -> int:
     started = int(time.time())
     names = interfaces()
     done: list[dict] = []
-    state = {"state": "running", "started": started, "pid": os.getpid(), "total": len(names), "current": None, "phase": "", "results": done}
+    state = {"state": "running", "started": started, "pid": os.getpid(), "total": len(names),
+             "steps_total": len(names) * STEPS_PER_IFACE, "step": 0, "interfaces": names, "partial": None, "current": None, "current_ip": "", "phase": "start",
+             "phase_label": PHASES["start"], "live": None, "target": {"name": TARGET_NAME, "host": HOST, "ip": ""},
+             "results": done}
     write_state(state)
+    last_write = [0.0]
+    phase_key = [None]
 
-    def progress(partial: dict, phase: str) -> None:
-        state.update(current=partial["name"], phase=phase)
-        write_state(state)
+    def progress(partial: dict, phase: str, live=None, remote_ip: str = "", settled: str = "") -> None:
+        state.update(current=partial["name"], current_ip=partial.get("ip", ""), phase=phase, phase_label=PHASES[phase],
+                     live=live, step=len(done) * STEPS_PER_IFACE + PHASE_STEP[phase], partial=partial)
+        if remote_ip:
+            state["target"]["ip"] = remote_ip
+        if phase_key[0] != (partial["name"], phase):
+            phase_key[0] = (partial["name"], phase)
+            state.update(phase_started=round(time.time(), 2), phase_seconds=PHASE_SECONDS[phase])
+        now = time.monotonic()
+        # Canlı örnekler sık gelir; dosyayı en çok ~5 kez/sn yaz (faz değişimi hemen yazılır).
+        if settled or live in (None, 0.0) or now - last_write[0] >= 0.2:
+            last_write[0] = now
+            write_state(state)
 
     with tempfile.TemporaryDirectory(prefix="ankamon-speedtest-") as tmp:
         upload = os.path.join(tmp, "up.bin")
@@ -199,13 +259,15 @@ def main() -> int:
         cacert = ca_bundle(tmp)
         for name in names:
             info = link_info(name)
-            progress(info, "Başlıyor")
+            progress(info, "start")
             try:
                 done.append(measure(info, upload, cacert, progress))
             except Exception as e:  # tek arabirimin hatası öbürlerini engellemesin
-                done.append(dict(info, ip="", ping_ms=None, down_mbps=None, up_mbps=None, error=f"Ölçüm hatası: {e}"))
+                done.append(dict(info, ip="", ping_ms=None, down_mbps=None, up_mbps=None, remote_ip="", error=f"Ölçüm hatası: {e}"))
+            state.update(step=len(done) * STEPS_PER_IFACE, live=None, partial=None)
             write_state(state)
-    state.update(state="done", current=None, phase="", finished=int(time.time()))
+    state.update(state="done", current=None, current_ip="", phase="", phase_label="", live=None, partial=None, step=state["steps_total"],
+                 finished=int(time.time()))
     write_state(state)
     return 0
 

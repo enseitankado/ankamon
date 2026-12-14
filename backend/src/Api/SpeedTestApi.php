@@ -43,7 +43,9 @@ use Ankamon\Core\Request;
 final class SpeedTestApi
 {
     private const STATE = '/tmp/ankamon-speedtest.json';
+    private const LOCK = '/tmp/ankamon-speedtest.lock';
     private const STALE_AFTER = 600;   // sn; süreç ölmüş ya da takılmışsa «çalışıyor» durumu bu süreden sonra yok sayılır
+    private const STARTUP_GRACE = 20;  // sn; başlatılan sürecin kendi pid'ini yazmasını (python başlangıcı) bekleme süresi
 
     /** Son/süren ölçümün durumu: {state: none|running|done, results: [...], …} (bkz. worker speedtest.py). */
     public function status(Request $request, array $user): array
@@ -51,14 +53,32 @@ final class SpeedTestApi
         return self::read();
     }
 
-    /** Ölçümü başlatır; zaten çalışıyorsa 400. */
+    /**
+     * Ölçümü başlatır; zaten çalışıyorsa 400. «running» durumu süreç açılmadan ÖNCE, kilit altında yazılır: önceden
+     * süreç ilk durumunu yazana dek dosyada eski «done» kalıyor, arayüz bunu görüp «Yeniden ölç»ü açıyor ve ikinci
+     * tık «zaten çalışıyor» hatası veriyordu (2026-12-15).
+     */
     public function start(Request $request, array $user): array
     {
-        if (self::read()['state'] === 'running') {
-            throw ApiError::badRequest('Hız testi zaten çalışıyor.');
+        $lock = fopen(self::LOCK, 'c');
+        if ($lock === false || !flock($lock, LOCK_EX)) {
+            throw ApiError::badRequest('Hız testi başlatılamadı (kilit alınamadı).');
         }
-        // Sabit komut: kullanıcı girdisi içermez. setsid: php-fpm isteği bitince süreç onunla birlikte ölmesin.
-        exec('cd /tmp && PYTHONPATH=/opt/ankamon/worker setsid nohup python3 -m ankamon.speedtest >/dev/null 2>&1 &');
+        try {
+            if (self::read()['state'] === 'running') {
+                throw ApiError::badRequest('Hız testi zaten çalışıyor.');
+            }
+            // pid 0: süreç henüz kendi pid'ini yazmadı (bkz. read: STARTUP_GRACE). Hedef bilgisi python yazana dek boş.
+            $initial = ['state' => 'running', 'started' => time(), 'pid' => 0, 'total' => 0, 'steps_total' => 0, 'step' => 0, 'interfaces' => [], 'partial' => null,
+                'current' => null, 'current_ip' => '', 'phase' => 'start', 'phase_label' => 'Hazırlanıyor', 'live' => null,
+                'target' => ['name' => 'Cloudflare Speed Test', 'host' => 'speed.cloudflare.com', 'ip' => ''], 'results' => []];
+            file_put_contents(self::STATE, json_encode($initial, JSON_UNESCAPED_UNICODE), LOCK_EX);
+            // Sabit komut: kullanıcı girdisi içermez. setsid: php-fpm isteği bitince süreç onunla birlikte ölmesin.
+            exec('cd /tmp && PYTHONPATH=/opt/ankamon/worker setsid nohup python3 -m ankamon.speedtest >/dev/null 2>&1 &');
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
         Audit::log($user, $request, 'network.speedtest', 'başlatıldı');
         return ['ok' => true];
     }
@@ -72,12 +92,15 @@ final class SpeedTestApi
         }
         if ($state['state'] === 'running') {
             $pid = (int) ($state['pid'] ?? 0);
-            $alive = $pid > 0 && is_dir("/proc/$pid");
-            if (!$alive || time() - (int) ($state['started'] ?? 0) > self::STALE_AFTER) {
+            $age = time() - (int) ($state['started'] ?? 0);
+            $alive = $pid > 0 ? is_dir("/proc/$pid") : $age <= self::STARTUP_GRACE;
+            if (!$alive || $age > self::STALE_AFTER) {
                 $state['state'] = 'done';
                 $state['interrupted'] = true;
             }
         }
+        // Arayüz adım içi ilerlemeyi sunucu saatine göre hesaplar (tarayıcı saati farklı olabilir).
+        $state['now'] = round(microtime(true), 2);
         return $state;
     }
 }
