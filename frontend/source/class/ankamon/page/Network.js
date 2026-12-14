@@ -109,7 +109,7 @@ qx.Class.define("ankamon.page.Network", {
       this.__groupMenuButton.exclude();
       // Ağ işlemleri (eskiden sol menüdeki ağ düğümlerinin sağ menüsü): ağ başına alt menü — tarama yok, o alt çubuktaki Ağ taraması panelinde.
       bar.addTool({ label: "Ağlar", icon: "network", menu: true,
-        tip: "Ağ başına işlemler: yeniden adlandır, taramayı durdur/başlat, bağlı olmayan ağı sil",
+        tip: "Ağ başına işlemler: yeniden adlandır, taramayı durdur/başlat, bağlı olmayan ağı sil; ayrıca Hız testi",
         handler: button => this.__openNetworksMenu(button) });
     }
 
@@ -1626,10 +1626,6 @@ qx.Class.define("ankamon.page.Network", {
     __openNetworksMenu(button) {
       const Ops = ankamon.ui.network.Ops;
       const nets = this.__networks || [];
-      if (!nets.length) {
-        ankamon.ui.Dialog.alert("Henüz ağ bulunmadı.");
-        return;
-      }
       if (this.__netsMenu) {
         this.__netsMenu.destroy();
       }
@@ -1645,6 +1641,14 @@ qx.Class.define("ankamon.page.Network", {
         item.setToolTipText(`${net.cidr} · arabirim: ${(net.ifaces || []).join(", ") || "—"} · ağ geçidi: ${net.gateway || "—"}`);
         menu.add(item);
       });
+      // Hız testi (kullanıcı isteği 2026-12-14): ağa değil sunucunun bütün arabirimlerine ait olduğundan ağ listesinin altında.
+      if (nets.length) {
+        menu.add(new qx.ui.menu.Separator());
+      }
+      const speed = new qx.ui.menu.Button("⚡ Hız testi…");
+      speed.setToolTipText("Sunucunun her arabiriminin bağlantı (L2) hızını ve internet gecikme/indirme/yükleme hızını ölçer");
+      speed.addListener("execute", () => ankamon.ui.network.SpeedTestWindow.show());
+      menu.add(speed);
       menu.setOpener(button);
       menu.open();
     },

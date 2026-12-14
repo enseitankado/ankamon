@@ -133,6 +133,9 @@ return [
     ['GET',    '/api/network/groups/lost-grants', [Api\NetDeviceGroupsApi::class, 'lostGrants'], 'admin'],
     ['POST',   '/api/network/scan',         [Api\NetworkApi::class, 'scan'],           'network.manage'],
     ['POST',   '/api/network/ping',          [Api\NetworkApi::class, 'ping'],           'network.manage'],
+    // Ağlar ▸ Hız testi: bütün arabirimlerin L2 hızı + internet gecikme/indirme/yükleme (kullanıcı isteği 2026-12-14).
+    ['GET',    '/api/network/speedtest',     [Api\SpeedTestApi::class, 'status'],       'network.manage'],
+    ['POST',   '/api/network/speedtest',     [Api\SpeedTestApi::class, 'start'],        'network.manage'],
 
     ['GET',    '/api/logs',              [Api\LogsApi::class, 'index'],        'logs.system'],
     ['GET',    '/api/command-logs',      [Api\CommandLogApi::class, 'index'],  'logs.command'],
