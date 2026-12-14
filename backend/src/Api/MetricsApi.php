@@ -69,7 +69,11 @@ final class MetricsApi
     public function latest(Request $request, ?array $user = null): array
     {
         // Gizli cihazların anlık metrikleri ayrıcalıklı olmayan kullanıcıya dönmez (bkz. Core\PrivilegedMode).
-        $ex = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceIdText('device_id'));
+        // v_metrics.device_id INTEGER'dır (metrics_tag.device_id'nin aksine — o METİN, pDeviceIdText ona özgü):
+        // pDeviceIdText burada "text = integer" PDOException'ı atıyordu (bulgu 2026-12-14, hidden_devices'ta
+        // ilk kez satır oluşunca ortaya çıktı — önceki kurulumlarda excludeWhere hep boş döndüğü için hiç
+        // tetiklenmemişti).
+        $ex = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('device_id'));
         $rows = Db::all(
             "SELECT device_id,
                     last(value, time) FILTER (WHERE name = 'node_load1') AS load1,
