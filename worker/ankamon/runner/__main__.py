@@ -87,6 +87,9 @@ _JOB_DONE_HOOKS, _JOB_FINISHED_HOOKS = _load_job_done_hooks()
 # Eklenti sunucu görevinin sahibi eklenti ({tür: eklenti adı}; _load_ext_job_types doldurur): kapalı eklentinin zamanlanmış
 # görevi çalışmaz (ör. kapalı Windows eklentisinin araçları indirilmez).
 _SERVER_TYPE_EXT: dict[str, str] = {}
+# Eklentilerin hazır işlem ortam sağlayıcıları (job_types.py SERVER_ENV = {ad: fn(aile) → {AD: değer}}; _load_ext_job_types
+# doldurur): action.json "server_env" adını çekirdek sağlayıcılarıyla birlikte arar (_SERVER_ENV; çekirdeğinki önce gelir).
+_EXT_SERVER_ENV: dict = {}
 
 
 def _load_ext_job_types() -> tuple[dict, dict, dict, dict]:
@@ -100,6 +103,8 @@ def _load_ext_job_types() -> tuple[dict, dict, dict, dict]:
     SERVER_JOB_PARTS = {çekirdek sunucu türü: fn(conn, job, say) → özet}: eklentinin ÇEKİRDEK bir sunucu görevine kattığı
     parça (ör. «Ekran istemcisi paketlerini güncelle»ye Windows eklentisinin UltraVNC paketleri); çekirdek kendi işinden sonra
     etkin eklentilerin parçalarını çağırır (_run_server_parts).
+    SERVER_ENV = {ad: fn(aile) → {AD: değer}}: hazır işlemin action.json "server_env" sağlayıcısı (ör. Windows eklentisinin
+    log istemcisi önbelleği — «Log sunucusunu ayarla»nın Windows betiğine paket adresi ve özetleri); _EXT_SERVER_ENV'e yazılır.
     Döner: (JOB_TYPES, SERVER_JOB_TYPES, JOB_RUNNERS, {tür: [(eklenti adı, fn), …]})."""
     import glob
     import importlib.util
@@ -124,6 +129,7 @@ def _load_ext_job_types() -> tuple[dict, dict, dict, dict]:
             runners.update(getattr(mod, "JOB_RUNNERS", {}) or {})
             for core_type, fn in (getattr(mod, "SERVER_JOB_PARTS", {}) or {}).items():
                 parts.setdefault(core_type, []).append((os.path.basename(os.path.dirname(worker_dir)), fn))
+            _EXT_SERVER_ENV.update(getattr(mod, "SERVER_ENV", {}) or {})
         except Exception:
             log.exception("eklenti görev türleri yüklenemedi: %s", path)
     return types, server_types, runners, parts
@@ -304,8 +310,10 @@ _SERVER_JOB_TYPES = ("linux_pkg_cache_update", "screen_client_cache_update",
 
 # action.json "server_env": ["<sağlayıcı>"] — sunucunun hazır işleme verdiği ortam değişkenleri (cihaza uzaktan yönetim
 # bağlantısıyla, güvenilir kanaldan gider). Sağlayıcı fn(aile) → {AD: değer}; ör. vnc-install'a ekran istemcisi önbelleğinin
-# depo listesi ve özetleri (executor/screen_client_cache.py).
-_SERVER_ENV = {"screen_client_cache": screen_client_cache.action_env, "sevenzip": sevenzip_cache.action_env,
+# depo listesi ve özetleri (executor/screen_client_cache.py). Eklentilerin sağlayıcıları (job_types.py SERVER_ENV) da burada;
+# aynı adda çekirdeğinki geçerlidir.
+_SERVER_ENV = {**_EXT_SERVER_ENV,
+               "screen_client_cache": screen_client_cache.action_env, "sevenzip": sevenzip_cache.action_env,
                "smart": smart_cache.action_env}
 
 

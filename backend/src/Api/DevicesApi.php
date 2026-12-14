@@ -66,8 +66,11 @@ final class DevicesApi
         b.session_username, b.session_locked, b.no_graphics, extract(epoch FROM b.session_checked_at)::bigint AS session_checked_at,
         -- Ekran kutucuğunda 'Oturumu açık kullanıcı yok (23 dk)': cihaz açık ve taze yoklama (5 dk, no_login
         -- anomalisiyle aynı) oturum görmüyorsa, oturumsuz durumun başı = cihazın son açık aralığının başı
-        -- (device_uptime) ile son biten oturumun bitişinin geç olanı. Bilinmiyorsa null.
+        -- (device_uptime) ile son biten oturumun bitişinin geç olanı. Bilinmiyorsa null. Yalnız Linux: oturum geçmişi Linux giriş
+        -- ekranının loglarından gelir (device_sessions); Windows da log gönderir (2026-12-14) ama oturum bitişi kaydı yok, süre
+        -- açılıştan sayılıp araya giren oturumu atlardı.
         CASE WHEN b.online AND b.session_username IS NULL AND b.session_checked_at > now() - interval '5 minutes'
+                  AND COALESCE(device_os_family(b.id), 'linux') = 'linux'
              THEN extract(epoch FROM GREATEST(
                  (SELECT max(u.started_at) FROM device_uptime u WHERE lower(u.host) = lower(b.hostname)),
                  (SELECT max(s.ended_at) FROM device_sessions s WHERE s.device_id = b.id)))::bigint

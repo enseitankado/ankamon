@@ -49,8 +49,9 @@ namespace Ankamon\Core;
  * Sensör: son 24 saatte metrik verisi (DeviceSensors::lastSeenAll — Varlıklar'ın «Sensörler» sütunuyla aynı ölçüt).
  *
  * Desteklenen işletim sistemi = ilgili hazır komutun betiği bulunan aileler (LOG_ACTION, SENSOR_ACTION; eklentinin sağladığı aile
- * betiği dahil — Platforms::actionFamilies). Bugün yalnız Linux: Windows cihazlar öneriye girmez, pencerede «henüz desteklenmiyor»
- * yazar; bir eklenti o işleme Windows betiği getirince kendiliğinden kapsanır.
+ * betiği dahil — Platforms::actionFamilies). Log: Linux ve Windows eklentisi etkinse Windows (ext/windows/actions/syslog-target/
+ * run.ps1 log istemcisini kurar, 2026-12-14); sensör: bugün yalnız Linux. Betiği olmayan aile öneriye girmez, pencerede «henüz
+ * desteklenmiyor» yazar; bir eklenti o işleme betik getirince kendiliğinden kapsanır.
  */
 final class DeviceLogSensorStatus
 {

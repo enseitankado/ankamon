@@ -93,7 +93,7 @@ def ankamon_yorum_bicimi(yol):
     # .mjs/.cjs: ES/CommonJS modülü — JS yorumu (ör. ext/mimari geliştirme sunucusu ve testleri)
     if uz in (".js", ".mjs", ".cjs", ".css", ".php"):
         return _C_BLOK
-    if uz == ".sql":
+    if uz in (".sql", ".lua"):  # .lua: ör. ext/windows log istemcisi süzgeci
         return _CIFT_TIRE
     if uz in (".html", ".md"):
         return _HTML_BLOK

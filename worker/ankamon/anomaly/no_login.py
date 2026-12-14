@@ -36,7 +36,9 @@ bir) o an oturum görmüyorsa. Yoklama oturum görüp log henüz işlenmediyse a
 sayılır; oturum kaydı gelince bitiş, oturumun başlangıcına çekilir.
 
 Yalnız Cihazlar'a kayıtlı bilgisayarlar (hostname eşleşmesi) değerlendirilir: oturum kaydı tutulmayan
-sunucu/PC'ler sürekli "oturumsuz" görünürdü.
+sunucu/PC'ler sürekli "oturumsuz" görünürdü. Aynı nedenle yalnız Linux cihazlar: oturumlar Linux giriş ekranının (lightdm)
+log satırlarından okunur (tasks/device_sessions); Windows cihazlar da log gönderir (log istemcisi, 2026-12-14) ama oturumları
+bu kayda düşmez — değerlendirilselerdi her açılışları "oturumsuz açık" sayılırdı.
 """
 
 import datetime
@@ -55,7 +57,8 @@ _INTERVALS = """
     FROM device_uptime u
     JOIN LATERAL (
         SELECT id, COALESCE(NULLIF(label, ''), hostname, host(ip)) AS name, session_username, session_checked_at
-        FROM devices WHERE lower(hostname) = lower(u.host) ORDER BY id LIMIT 1
+        FROM devices WHERE lower(hostname) = lower(u.host) AND COALESCE(device_os_family(id), 'linux') = 'linux'
+        ORDER BY id LIMIT 1
     ) b ON true
     WHERE u.last_at >= %s
     ORDER BY u.host, u.started_at

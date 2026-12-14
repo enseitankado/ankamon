@@ -308,8 +308,9 @@ final class RecommendationsApi
      * Cihaz ayrıntıları penceresindeki «Log» satırıyla aynı (Core\DeviceLogSensorStatus): cihaz şu an yönetilebilir, açılışının
      * üstünden yarım saat geçmiş ve son 24 saatte bilgisayar adıyla (yedek: IP'siyle) hiç log gelmemiş. Gün bazlı: kapsamı dar
      * profildeki cihaz saatlerce sessiz kalabilir, ama yönetilen cihaz Ankamon'un oturum yoklaması yüzünden her gün güvenlik
-     * logu üretir. Yalnız hazır işlemin betiği olan işletim sistemleri (bugün Linux): Windows cihazlar öneriye girmez, onlara
-     * Linux betiği gitmez; Windows betiği eklenince kendiliğinden kapsanır. Metinde «SSH» ve «root» geçmez.
+     * logu üretir (Windows log istemcisi de 5 dakikada bir «çalışıyor» kaydı yollar). Yalnız hazır işlemin betiği olan işletim
+     * sistemleri: Linux ve — Windows eklentisi etkinse (ext/windows/actions/syslog-target/run.ps1, 2026-12-14) — Windows; betiği
+     * olmayan aileye öneri çıkmaz, Linux betiği gitmez. Metinde «SSH» ve «root» geçmez.
      */
     private function noLogForwarding(array $user): ?array
     {
@@ -328,6 +329,7 @@ final class RecommendationsApi
         }
         $n = count($devices);
         $one = $n === 1;
+        $windows = in_array('windows', DeviceLogSensorStatus::families(DeviceLogSensorStatus::LOG_ACTION), true);
         return [
             'level' => 'warn',
             'title' => "$n yönetilebilir cihazdan log gelmiyor",
@@ -337,9 +339,10 @@ final class RecommendationsApi
                 . ' görülmez. «Log sunucusunu ayarla» ' . ($one ? 'cihazı' : 'cihazları')
                 . ', loglarını Ankamon\'un adına (514. port) gönderecek şekilde ayarlar.',
             'hint' => 'Komut çalıştır ▸ Hazır komutlar ▸ Loglar ▸ «Log sunucusunu ayarla»: Linux cihazlarda TiHA\'nın «Merkezi log '
-                . 'sunucusu» adımının yaptığı ayarı uygular; Ankamon\'un adı ve 514. port hazır gelir, cihaz adı çözemezse Ankamon\'un '
-                . 'IP adresi yazılır. Sensör verisi için aynı listede Sensörler ▸ «Metrik izlemeyi kur» var. Windows cihazlarda log '
-                . 'iletimi henüz desteklenmiyor.',
+                . 'sunucusu» adımının yaptığı ayarı uygular' . ($windows ? ', Windows cihazlara Ankamon\'un log istemcisini kurar' : '')
+                . '; Ankamon\'un adı ve 514. port hazır gelir, cihaz adı çözemezse Ankamon\'un IP adresi yazılır. Sensör verisi için '
+                . 'aynı listede Sensörler ▸ «Metrik izlemeyi kur» var.'
+                . ($windows ? '' : ' Windows cihazlarda log iletimi Windows eklentisiyle gelir (Sistem ▸ Eklentiler).'),
             'count' => $n,
             'devices' => $devices,
             'action' => ['type' => 'ready', 'id' => DeviceLogSensorStatus::LOG_ACTION, 'label' => 'Log sunucusunu ayarla…'],

@@ -51,7 +51,9 @@ _SCHEDULE_CURSOR = "break_league.schedule"
 _USERS_CURSOR = "break_league.users"  # kullanıcı tablosu (göç 044) dolduruldu mu — yoksa oturum kaydı olan günler baştan
 _FINAL_LAG = 2  # bu kadar günden eski günler kesinleşmiş sayılır
 
-# Ortak kısım: teneffüs pencereleri (win) ve cihazın gün başına teneffüste açık kaldığı aralıklar (up.on_mr).
+# Ortak kısım: teneffüs pencereleri (win) ve cihazın gün başına teneffüste açık kaldığı aralıklar (up.on_mr). Linux dışı kayıtlı
+# cihazlar (Windows, 2026-12-14'ten beri log gönderir) girmez: oturumları (device_sessions) Linux giriş ekranının loglarından
+# okunur, Windows'un bütün teneffüs süresi "oturum kapalıyken açık" sayılıp ligin başına yazılırdı.
 # Aralıklar GREATEST ile kurulur: cihaz saatinden gelen bitiş anı başlangıçtan birkaç saniye geride olabiliyor (ör. oturum
 # 14:11:19 başlayıp 14:10:20'de bitmiş görünüyordu) ve ters aralık bütün hesabı "range lower bound must be less than or
 # equal to range upper bound" ile düşürüyordu (2026-11-27) — böyle kayıt boş aralık sayılır.
@@ -65,6 +67,8 @@ win AS (SELECT d.day, range_agg(tstzrange((d.day + b.s)::timestamptz, (d.day + b
         FROM days d CROSS JOIN brk b GROUP BY d.day),
 up AS (SELECT w.day, w.break_seconds, u.host, range_agg(tstzrange(u.started_at, GREATEST(u.started_at, u.last_at))) * w.w AS on_mr
        FROM win w JOIN device_uptime u ON u.started_at < (w.day + 1)::timestamptz AND u.last_at > w.day::timestamptz
+       WHERE NOT EXISTS (SELECT 1 FROM devices d WHERE lower(d.hostname) = lower(u.host)
+                         AND COALESCE(device_os_family(d.id), 'linux') <> 'linux')
        GROUP BY w.day, w.break_seconds, w.w, u.host)
 """
 

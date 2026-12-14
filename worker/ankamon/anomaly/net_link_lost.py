@@ -38,6 +38,11 @@ Cihaz kopukken log gönderemez; kopukluk bağlantı geri gelince, cihazın gönd
 Sınırlar: kopukluk sürerken saptanamaz (cihaz kapalıdan ayırt edilmez), bağlantı gelince geriye dönük yazılır. Arada
 cihaz yeniden açıldıysa (rsyslog başlangıç satırı) yalnız açılıştan önceki, logla kanıtlı kısım sayılır. Aynı kalıptan
 kurulmuş cihazlar ilk açılışta kalıbın adıyla log gönderebilir: cihaz yalnız adı VE IP'si kayıtla eşleşince sayılır.
+
+Yalnız Linux cihazlar: ölçütler Linux'a özgüdür (rsyslog kuyruğu, rsyslogd başlangıç satırı, node_exporter açılış metriği).
+Windows log istemcisi (Fluent Bit, 2026-12-14) kapanışta gönderemediği olayları ve açılıştan önceki olayları açılışta yollar
+(olay zamanıyla): her sabah saatlerce "geç" log görünür, açılış satırı ve sensör metriği de olmadığından bu yanlışlıkla
+"cihaz açıkken ağ koptu" sayılırdı.
 """
 
 import datetime
@@ -72,6 +77,7 @@ _DEVICES = """
 SELECT id, lower(hostname) AS host, host(ip) AS ip, monitor_enabled,
        COALESCE(NULLIF(label, ''), hostname, host(ip)) AS name
 FROM devices WHERE hostname IS NOT NULL AND hostname <> '' AND ip IS NOT NULL
+  AND COALESCE(device_os_family(id), 'linux') = 'linux'
 """
 
 # Kopukluktan önce zamanında gelen son log (yoksa cihaz Ankamon'a yeni yönlendirilmiştir: ilk temas, kopukluk değil).

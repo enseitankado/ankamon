@@ -57,4 +57,7 @@ vnc-install'a Ankamon'daki ekran istemcisi önbelleğinin depo listesini ve Pack
 (`worker/ankamon/executor/screen_client_cache.py`). `sevenzip` benchmark'a 7-Zip ikililerinin özetlerini
 (`executor/sevenzip_cache.py`), `smart` info-smart'a (Linux + Windows) smartmontools'un apt deposu / kurulum paketi
 özetlerini verir (`executor/smart_cache.py`; araç cihazda yoksa buradan kurulur, önbelleği aylık zamanlanmış görev
-«SMART aracı önbelleğini güncelle» tazeler).
+«SMART aracı önbelleğini güncelle» tazeler). Eklenti de sağlayıcı ekleyebilir: `ext/<ad>/worker/job_types.py`
+`SERVER_ENV = {ad: fn(aile)}` (çekirdeğin aynı adlı sağlayıcısı önce gelir); ör. Windows eklentisinin `log_client`'ı
+syslog-target'ın Windows betiğine log istemcisi (Fluent Bit) paketinin adresini, özetlerini ve süzgecini verir
+(`ext/windows/worker/log_client_cache.py`). Eklenti kapalıysa sağlayıcı yoktur, işlem değişkensiz çalışır.
