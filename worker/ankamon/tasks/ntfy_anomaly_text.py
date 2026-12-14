@@ -78,6 +78,8 @@ EXPLAIN = {
                          "BIOS pilini (CR2032) değiştirin; yoksa saat ve BIOS ayarları kaybolabilir."),
     "uefi_nvram_high": ("UEFI değişken deposunun boş alanı %10'un altında; firmware yeni değişken yazamayabilir.",
                         "Cihazın BIOS/UEFI kurulumuna girip ayar değiştirmeden \"Save & Exit\" yapın."),
+    "disk_health_bad": ("Diskin SMART verisi ciddi bir sorun gösteriyor: disk yakında arızalanabilir.",
+                        "Önce verileri yedekleyin, sonra diski değiştirmeyi planlayın; ayrıntı Sağlık ▸ Geçmiş'teki kayıtta."),
 }
 
 _WHERE = "Ankamon ▸ Sağlık ▸ Geçmiş"

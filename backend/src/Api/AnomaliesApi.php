@@ -231,6 +231,15 @@ final class AnomaliesApi
             'source_detail' => 'Ankamon\'un cihazın 9100 portundan 60 sn\'de bir okuduğu pil gerilimi ölçümü (komut çalışmaz).',
             'every' => '60 sn',
         ],
+        'disk_health_bad' => [
+            'label' => 'Disk arızası riski',
+            'description' => 'Diskin SMART verisi ciddi bir sorun gösteriyor: sağlık testi başarısız ya da bir öznitelik eşiğin altında; okunamayan (bekleyen) / düzeltilemeyen sektör var; 10 ya da daha çok sektör yedeğe taşınmış; SSD/NVMe\'nin yazma ömrü %10 ve altına inmiş ya da NVMe kritik uyarı verdi; sıcaklık 65 °C ve üstü. Disk yakında arızalanabilir: önce verileri yedekleyin, sonra diski değiştirin. Hafif bulgular (az sayıda taşınmış sektör, arabirim/CRC hatası, ömrün %20\'ye inmesi, yaşlı disk) anomali sayılmaz, ayrıntıda yazar. Okunamayan aygıt (boş yuva, kart okuyucu) sorun değildir. Kayıt, disk değiştirilince ya da sorun giderilince bir sonraki okumada biter.',
+            'level' => 'bad',
+            'scan' => true,
+            'source' => 'Cihaz verisi',
+            'source_detail' => 'Günde bir kez bütün açık cihazlarda çalışan «Disk sağlığı denetimi» zamanlanmış görevinin («Disklerin SMART verisini oku» hazır komutu; Linux ve Windows) son okuması (komut bitince tam çıktı çözümlenir); kural cihaza bağlanmaz. Denetle ▸ ② Tara aynı denetimi Linux cihazlarda anında yapar.',
+            'every' => '30 dk (veri günde bir tazelenir)',
+        ],
         'uefi_nvram_high' => [
             'label' => 'UEFI NVRAM dolu',
             // Cihazdan, markadan/modelden ve işletim sisteminden bağımsız anlatım (kullanıcı isteği 2026-11-12: izlenen

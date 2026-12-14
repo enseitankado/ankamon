@@ -256,7 +256,8 @@ def run(device: dict, user: str, password: str, *, body: str, env: dict | None, 
     output = "\n".join(kept)
     if status != "ok":
         output = (output + "\n" + text).strip()
-    return {"status": status, "rc": rc, "output": output[-8000:]}
+    # full: kesilmemiş çıktı (yalnız bitiş kancaları için; job_targets.output son 8000 karakterdir).
+    return {"status": status, "rc": rc, "output": output[-8000:], "full": output}
 
 
 def run_gate(device: dict, user: str, password: str, *, body: str, env: dict | None, timeout: int,
@@ -321,4 +322,5 @@ def run_gate(device: dict, user: str, password: str, *, body: str, env: dict | N
     output = "\n".join(kept)
     if status != "ok":
         output = (output + "\n" + text).strip()
-    return {"status": status, "rc": rc, "output": output[-8000:]}
+    # full: kesilmemiş çıktı (yalnız bitiş kancaları için; job_targets.output son 8000 karakterdir).
+    return {"status": status, "rc": rc, "output": output[-8000:], "full": output}

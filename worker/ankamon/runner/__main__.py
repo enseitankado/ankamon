@@ -41,6 +41,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from .. import activity, db
 from ..executor import (accounts, backup, device_password, cast, diagnose, display, home_restore, hwfacts, screenlock, session_probe, soundstate,
                         target_steps, tools, whoami, wol)
+from ..anomaly import disk_health
 from ..anomaly import scan as anomaly_scan_mod
 from ..executor import client_unenroll, linux_pkg_cache, screen_client_cache, sevenzip_cache, smart_cache
 from ..executor.jobs import _action_dir, _device_access, _claim, _targets, _write_one, _write_results
@@ -481,6 +482,14 @@ def _run_job(job) -> None:
                     finally:
                         ev.close()
                     _write_one(wconn, job, t["device_id"], result, names.get(t["device_id"], ""))
+                    # Disklerin SMART verisini oku (elle ya da «Disk sağlığı denetimi» zamanlanmış görevi; Linux + Windows, kapı
+                    # yolu dahil): tam çıktı çözümlenip cihazın son disk sağlığı okuması yazılır; ciddi sorunu anomali kuralı
+                    # (anomaly/disk_health.py) «Disk arızası riski» olarak raporlar.
+                    if action == "info-smart" and result["status"] == "ok":
+                        try:
+                            disk_health.store(wconn, t["device_id"], result.get("full") or result["output"])
+                        except Exception:  # noqa: BLE001 — analiz hatası görevi bozmasın
+                            log.exception("disk sağlığı çözümlenemedi: cihaz %s", t["device_id"])
                     # Wi-Fi aç/kapat: grid'in "Wi-Fi" sütunu ve Bilgi kartı yeni durumu hemen göstersin.
                     if action in hwfacts.WIFI_ACTIONS and result["status"] == "ok":
                         hwfacts.mark_wifi_radio(wconn, t["device_id"], hwfacts.WIFI_ACTIONS[action])
