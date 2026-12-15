@@ -64,6 +64,16 @@ class TaskmgrAgentLookupTest(unittest.TestCase):
         body = base64.b64decode(cmd.split("-EncodedCommand ", 1)[1].split()[0]).decode("utf-16-le")
         self.assertIn("ReadLine()", body)
 
+    def test_script_is_split_into_short_lines(self):
+        script = "Write-Output 'ç'\n" * 20000  # ~400 KB: tek satır olsaydı sshd iletmezdi
+        data = taskmgr._win_script_lines(script)
+        lines = data.split(b"\n")
+        self.assertEqual(lines[-2:], [b"", b""])  # son parçanın \n'i + bitiş boş satırı
+        chunks = lines[:-2]
+        self.assertTrue(all(0 < len(c) <= taskmgr._WIN_CHUNK for c in chunks))
+        self.assertGreater(len(chunks), 1)
+        self.assertEqual(base64.b64decode(b"".join(chunks)).decode("utf-8"), script)
+
     def test_perf_gate_is_separate_from_taskmgr(self):
         # Ekranlar ▸ Başarım (/proc döngüsü) yalnız Linux; görev yöneticisi eklenti etkinken Windows'ta da var.
         self.assertTrue(platforms.function_supported("screen_perf", "linux"))

@@ -75,9 +75,18 @@ _ACTION_TITLE = {
     "netclose": "Bağlantıyı kapat",
 }
 
-# Windows önyükleyicisi: standart girdinin ilk satırı betik; sonraki satırlar komutlardır ($r aynı okuyucu — arabellekte komut kalmaz).
+# Windows önyükleyicisi: standart girdinin başı betiktir (base64, _WIN_CHUNK'lık satırlar, boş satırla biter); sonraki satırlar komutlardır
+# ($r aynı okuyucu — arabellekte komut kalmaz). Windows sshd 32 KB'tan uzun tek satırı iletmediği için betik parçalanır.
+_WIN_CHUNK = 8192
 _WIN_BOOT = ("$r = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), (New-Object System.Text.UTF8Encoding $false)); "
-             "iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($r.ReadLine())))")
+             "$b = ''; while (($l = $r.ReadLine()) -ne $null -and $l -ne '') { $b += $l }; "
+             "iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))")
+
+
+def _win_script_lines(script: str) -> bytes:
+    """Ajan betiği → _WIN_CHUNK'lık base64 satırları + bitiş boş satırı (_WIN_BOOT bunu birleştirip çalıştırır)."""
+    b64 = base64.b64encode(script.encode("utf-8"))
+    return b"".join(b64[i:i + _WIN_CHUNK] + b"\n" for i in range(0, len(b64), _WIN_CHUNK)) + b"\n"
 
 _sessions = 0
 
@@ -146,7 +155,7 @@ class TaskMgrSocket(tornado.websocket.WebSocketHandler):
                 self.close(CLOSE_UNSUPPORTED, why or "unsupported " + platforms.label(family))
                 return
             with open(agent, encoding="utf-8") as fh:
-                first_line = base64.b64encode(fh.read().encode("utf-8")) + b"\n"
+                first_line = _win_script_lines(fh.read())
             remote = platforms.powershell_command(_WIN_BOOT)
         self.proc = await asyncio.create_subprocess_exec(
             "sshpass", "-e", "ssh", *self._ssh_opts, f"{ssh_user}@{device['ip']}", remote,
