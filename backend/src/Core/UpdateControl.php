@@ -64,7 +64,7 @@ final class UpdateControl
         $changes = [];
         $releases = [];
         $checked = null;
-        $raw = @file_get_contents(self::DIR . '/update-status');
+        $raw = self::utf8(@file_get_contents(self::DIR . '/update-status'));
         foreach ($raw === false ? [] : preg_split('/\r?\n/', $raw) as $line) {
             $f = explode("\t", $line);
             if ($f[0] === 'checked') {
@@ -110,11 +110,22 @@ final class UpdateControl
         ];
     }
 
+    /**
+     * Ana makinenin yazdığı dosyalarda bayt kesmesiyle bölünmüş çok baytlı karakter olabilir (geçersiz UTF-8 json_encode'u
+     * düşürür, API boş döner, Güncelle sekmesi «null» hatası verir): geçersiz baytlar atılır.
+     * @param string|false $raw
+     */
+    private static function utf8($raw): string
+    {
+        $raw = (string) $raw;
+        return mb_check_encoding($raw, 'UTF-8') ? $raw : (string) mb_convert_encoding($raw, 'UTF-8', 'UTF-8');
+    }
+
     /** @return array{state:string,started:?int,finished:?int,message:string} */
     public static function run(): array
     {
         $out = ['state' => 'idle', 'started' => null, 'finished' => null, 'message' => ''];
-        $raw = @file_get_contents(self::DIR . '/update-run');
+        $raw = self::utf8(@file_get_contents(self::DIR . '/update-run'));
         foreach ($raw === false ? [] : preg_split('/\r?\n/', $raw) as $line) {
             if (!str_contains($line, '=')) {
                 continue;
@@ -245,7 +256,7 @@ final class UpdateControl
         fseek($fh, max(0, $size - 24576));
         $text = (string) stream_get_contents($fh);
         fclose($fh);
-        $text = preg_replace('/\e\[[0-9;?]*[A-Za-z]/', '', $text) ?? '';
+        $text = preg_replace('/\e\[[0-9;?]*[A-Za-z]/', '', self::utf8($text)) ?? '';
         $rows = preg_split('/\r?\n/', rtrim($text)) ?: [];
         return array_slice(array_map(static fn($l) => mb_substr($l, 0, 300), $rows), -$lines);
     }

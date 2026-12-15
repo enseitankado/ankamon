@@ -56,7 +56,8 @@ fi
 
 g() { git -c safe.directory="$1" -C "$1" "${@:2}"; }
 atomic() { mv -f "$1.tmp.$$" "$1" && chmod 644 "$1"; }
-clean() { printf '%s' "$1" | tr '\t\r\n' '   ' | cut -c1-200; }
+# cut -c bayt keser (C yerelinde): çok baytlı Türkçe karakter ortadan bölünürse iconv -c yarım baytları atar (geçersiz UTF-8 API'yi düşürürdü).
+clean() { printf '%s' "$1" | tr '\t\r\n' '   ' | cut -c1-200 | { iconv -c -f UTF-8 -t UTF-8 2>/dev/null || true; }; }
 
 write_run() {  # state started finished message
     {
