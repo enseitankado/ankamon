@@ -74,6 +74,7 @@ qx.Class.define("ankamon.ext.Extensions", {
     __pageTabs: {},         // eklentilerin çekirdek sayfalarına eklediği sekmeler: {sayfa id: [spec]} (bkz. addPageTab)
     __wifiTrustedActions: [], // eklentilerin Wi-Fi Monitör güvenilir listesi düğmeleri (bkz. addWifiTrustedAction)
     __assetDetailsTabs: [], // eklentilerin Cihaz ayrıntıları sekmeleri (bkz. addAssetDetailsTab)
+    __assetEditActions: [], // eklentilerin Varlıklar sağ menüsündeki düzenleme maddeleri (bkz. addAssetEditAction)
     __deviceColumns: [],    // eklentilerin Cihazlar grid sütunları (bkz. addDeviceColumn)
     __assetInfoRows: [],    // eklentilerin Cihaz ayrıntıları ▸ Genel satırları (bkz. addAssetInfoRows)
     __deviceSections: [],   // eklentilerin Cihaz ayrıntıları ▸ Cihaz bilgileri bölümleri (bkz. addDeviceDetailsSection)
@@ -287,6 +288,23 @@ qx.Class.define("ankamon.ext.Extensions", {
     /** @return {Array} eklentilerin Cihaz ayrıntıları sekmeleri (bkz. addAssetDetailsTab). */
     assetDetailsTabs() {
       return this.__assetDetailsTabs;
+    },
+
+    /**
+     * Ağ ▸ Varlıklar sağ menüsünde «Varlığı düzenle»nin altına madde ekler (kullanıcı isteği 2026-12-15: Envanter eklentisinin
+     * «Envanter düzenle»si): {label, icon?, hint?, run({asset, device, user, refresh}) → Promise?}. Madde sağ tıklanan TEK
+     * varlık içindir: asset ağ envanteri satırı, device cihaz kaydı (yoksa null), refresh() Varlıklar'ı tazeler (ör. kayıttan
+     * sonra). Çoklu seçimde etikete o varlığın adı eklenir.
+     * init() içinde yalnız eklenti etkin ve kullanıcı yetkiliyse çağrılmalı; kaydı yapan eklentinin adı spec.ext'e yazılır ve
+     * eklenti sonradan pasif yapılırsa madde görünmez (bkz. assetEditActions).
+     */
+    addAssetEditAction(spec) {
+      this.__assetEditActions.push(Object.assign({ ext: this.__initializing }, spec));
+    },
+
+    /** @return {Array} etkin eklentilerin Varlıklar düzenleme maddeleri (bkz. addAssetEditAction). */
+    assetEditActions() {
+      return this.__assetEditActions.filter(a => !a.ext || this.enabled(a.ext));
     },
 
     /**

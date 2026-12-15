@@ -1703,6 +1703,9 @@ qx.Class.define("ankamon.page.Network", {
           box.dispose();
         }
       }
+      // Eklentilerin düzenleme maddeleri (ör. Envanter ▸ «Envanter düzenle» — kullanıcı isteği 2026-12-15): «Varlığı düzenle»nin
+      // hemen altında; varlığı düzenleme yetkisi olmayan kullanıcıda ayrı bölümde (eklentinin kendi yetkisini eklenti denetler).
+      const extEdits = this.__assetEditItems(device, devices);
       if (this._can("network.manage")) {
         menu.add(new qx.ui.menu.Separator());
         const pingable = devices.filter(d => d.ip);
@@ -1713,7 +1716,9 @@ qx.Class.define("ankamon.page.Network", {
         add("⟳", "Servisleri tara" + count, () => this.__scanServices(devices));
         // Varlık grupları: Gruba ekle ▸ (var olan gruplar + yeni grup), Gruptan çıkar ▸ (bkz. __addGroupItems).
         this.__addGroupItems(menu, devices, count);
-        add(ICON.edit, "Düzenle" + count, () => this.__editMany(devices));
+        // «Düzenle» → «Varlığı düzenle» (kullanıcı isteği 2026-12-15: altındaki eklenti düzenleme maddelerinden ayrılsın).
+        add(ICON.edit, "Varlığı düzenle" + count, () => this.__editMany(devices));
+        extEdits.forEach(item => menu.add(item));
         add(ICON.delete, "Sil" + count, () => this.__remove(devices));
         if (unenroll) {
           menu.add(unenroll);
@@ -1721,11 +1726,40 @@ qx.Class.define("ankamon.page.Network", {
         // Elle varlık ekleme üst çubuktan buraya taşındı (kullanıcı isteği 2026-11-24: üstte Ekle düğmesi yok).
         menu.add(new qx.ui.menu.Separator());
         add(ICON.add || "＋", "Varlık ekle…", () => this.__edit(null));
-      } else if (unenroll) {
+      } else if (unenroll || extEdits.length) {
         menu.add(new qx.ui.menu.Separator());
-        menu.add(unenroll);
+        extEdits.forEach(item => menu.add(item));
+        if (unenroll) {
+          menu.add(unenroll);
+        }
       }
       return menu;
+    },
+
+    /**
+     * Eklentilerin Varlıklar düzenleme maddeleri (ankamon.ext.Extensions.addAssetEditAction): sağ tıklanan varlık için; çoklu
+     * seçimde etikete o varlığın adı eklenir. Eklentiye varlık satırı ve — varsa — cihaz kaydı verilir.
+     */
+    __assetEditItems(asset, assets) {
+      const actions = ankamon.ext.Extensions.assetEditActions();
+      if (!actions.length) {
+        return [];
+      }
+      const name = ankamon.ui.network.Ops.deviceName(asset) || asset.ip || asset.mac;
+      const suffix = assets.length > 1 ? ` (${name})` : "";
+      return actions.map(a => {
+        const item = ankamon.ui.DeviceOps.menuButton(a.icon || ankamon.ui.Shell.ICON.edit, a.label + suffix, async () => {
+          try {
+            await a.run({ asset, device: this.__managedFor(asset), user: this._user, refresh: () => this.refresh() });
+          } catch (e) {
+            ankamon.ui.Dialog.error(e);
+          }
+        });
+        if (a.hint) {
+          item.setToolTipText(a.hint);
+        }
+        return item;
+      });
     }
   }
 });

@@ -184,7 +184,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       const tabs = new qx.ui.tabview.TabView().set({ contentPadding: 0 });
       const plain = [];
       // Log ve sensör verisi alınıyor mu — cihaz bu işlevler için yapılandırılmış mı (kullanıcı isteği 2026-12-09): sekmelerin
-      // üstünde, her sekmede görünür; ipucu kurulum için hazır komutları söyler. «Son log» satırları da aynı ölçütten (eski
+      // üstünde, her sekmede görünür (yalnız verisi ALINMAYAN satırlar — 2026-12-15); ipucu kurulum için hazır komutları söyler. «Son log» satırları da aynı ölçütten (eski
       // alan, ağdaki tarama araçlarının 514. porta yolladığı bozuk satırları da sayabiliyordu).
       const LogSensorStatus = ankamon.ui.network.LogSensorStatus;
       const feedStatus = LogSensorStatus.widget(asset, device, plain, user);

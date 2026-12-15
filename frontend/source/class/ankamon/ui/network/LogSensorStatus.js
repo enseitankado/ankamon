@@ -31,7 +31,8 @@
  * hesaplanır (backend Core\DeviceLogSensorStatus; GET /api/devices/{id}?feeds=1 → device.feeds); Genel bakış ▸ Öneriler'deki
  * «log gelmiyor» önerisi aynı ölçütü kullanır. Cihaz kaydı olmayan varlıkta yalnız ağ envanterinin son log zamanı (IP'ye göre)
  * bilinir; sensör verisi yalnız Ankamon'un yönettiği cihazdan toplanır. İpucu, kurulum için Komut çalıştır'daki iki hazır
- * komutu söyler (Log sunucusunu ayarla, Metrik izlemeyi kur).
+ * komutu söyler (Log sunucusunu ayarla, Metrik izlemeyi kur). Verisi alınan satır kart olarak gösterilmez (kullanıcı isteği
+ * 2026-12-15): ikisi de alınıyorsa pencerenin üstünde bu bölüm hiç yoktur.
  */
 qx.Class.define("ankamon.ui.network.LogSensorStatus", {
   type: "static",
@@ -164,8 +165,8 @@ qx.Class.define("ankamon.ui.network.LogSensorStatus", {
     },
 
     /**
-     * Pencereye konan bileşen (Ankamon'un kendi satırında ya da durum bilinmiyorsa null); satırların düz metni plain'e eklenir
-     * («Tümünü kopyala»).
+     * Pencereye konan bileşen (Ankamon'un kendi satırında, durum bilinmiyorsa ya da gösterilecek kart kalmadıysa null): yalnız
+     * verisi alınMAYAN satırlar kart olur; satırların hepsinin düz metni plain'e eklenir («Tümünü kopyala»).
      */
     widget(asset, device, plain, user = null) {
       if (this.isServer(asset)) {
@@ -184,7 +185,9 @@ qx.Class.define("ankamon.ui.network.LogSensorStatus", {
       lines.forEach(l => {
         const hideKey = this.__hideKey(asset, device, l.key);
         plain.push(`${l.label}: ${l.state} — ${l.text}`);
-        if (this.__hidden(hideKey)) {
+        // Veri geliyorsa («Alınıyor») kart gösterilmez (kullanıcı isteği 2026-12-15): pencerenin üstü yalnız ilgilenilmesi gereken
+        // durumu söyler. Düz metin «Tümünü kopyala»ya yine girer.
+        if (l.code === "ok" || this.__hidden(hideKey)) {
           return;
         }
         // Kart (kullanıcı isteği 2026-12-13): üst satırda ad, durum rozeti, rozetle AYNI yükseklikte kurulum düğmesi ve sağda

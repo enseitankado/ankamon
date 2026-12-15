@@ -79,7 +79,7 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
         "en yüksek düzey. Yazıcı, kamera gibi cihaz kaydı olmayan varlıklarda ve hiç okunmamışsa boş kalır.",
       groups: "Bu varlığın üye olduğu varlık grupları (virgülle ayrılmış). Gruplar Varlıklar'da işaretlenen satırlardan " +
         "'Grup oluştur' ile kurulur; üyelik grubun sağ menüsünden ya da Grup düğmesinden değiştirilir. Boşsa hiçbir grupta değil.",
-      notes: "Bu cihaz için sizin yazdığınız serbest not (Düzenle penceresinden). Ankamon kendisi bir şey yazmaz.",
+      notes: "Bu cihaz için sizin yazdığınız serbest not («Varlığı düzenle» penceresinden). Ankamon kendisi bir şey yazmaz.",
       activity: "Cihazın ağı ne kadar kullandığı, 0–100 arası göreli puan (şu an en yoğun cihaz = 100). Ankamon ağdaki " +
         "trafiği dışarıdan izleyerek ölçer; cihaza bir şey kurulmaz.",
       activity_detail: "Ağ etkinliğinin ayrıntısı: saniyedeki veri miktarı (kbit/sn) ve en çok kullanılan protokol. Trafik " +
