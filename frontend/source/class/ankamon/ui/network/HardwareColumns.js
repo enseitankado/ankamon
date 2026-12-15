@@ -143,8 +143,8 @@ qx.Class.define("ankamon.ui.network.HardwareColumns", {
         { id: "hw_ram", label: "RAM", width: 90, hint: "Takılı bellek miktarı ve türü. " + src },
         { id: "hw_at", label: "Donanım alındı", width: 125, hint: "Donanım bilgisinin cihazdan en son alındığı an. " + src }
       ];
-      this.FIELDS.filter(f => !this.SUMMARY_KEYS.includes(f[0])).forEach(([key, name]) => {
-        cols.push({ id: "hw_" + key, label: name, width: 130, hint: `${name}. ${src}` });
+      this.FIELDS.filter(f => !this.SUMMARY_KEYS.includes(f[0])).forEach(f => {
+        cols.push({ id: "hw_" + f[0], label: f[1], width: 130, hint: `${f[1]}. ${src}` });
       });
       cols.forEach(c => {
         c.hidden = true;
@@ -159,7 +159,7 @@ qx.Class.define("ankamon.ui.network.HardwareColumns", {
       const [brand, model] = this.productParts(hw);
       const at = device.hw_at ? ankamon.util.Format.ago(device.hw_at) : "";
       const cells = [brand, model, hw.serial ? String(hw.serial) : "", this.disk(hw), this.cpu(hw), this.ram(hw), at];
-      this.FIELDS.filter(f => !this.SUMMARY_KEYS.includes(f[0])).forEach(([key, , format]) => cells.push(this.value(hw, key, format)));
+      this.FIELDS.filter(f => !this.SUMMARY_KEYS.includes(f[0])).forEach(f => cells.push(this.value(hw, f[0], f[2])));
       return cells;
     },
 
