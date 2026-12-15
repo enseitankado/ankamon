@@ -172,9 +172,12 @@ qx.Class.define("ankamon.page.Network", {
       // Başarım skoru (kullanıcı isteği 2026-12-13): hazır komut «Başarım skorunu ölç» (7-Zip benchmark, MIPS); başta gizli.
       // Sona eklendi (alt satırlar sabit sıra).
       { id: "perf_score", label: "Başarım", hint: ankamon.ui.network.PerfScore.COLUMN_HINT, width: 100, hidden: true }
+      // Donanım sütunları (kullanıcı isteği 2026-12-15): Marka, Donanım modeli, Seri no, Disk, İşlemci, RAM, Donanım alındı ve
+      // donanımın ayrıntıları — hepsi başta gizli; cihazdan uzaktan yönetim bağlantısıyla toplanan bilgi (bkz. ui.network.HardwareColumns).
+      // Sona eklendi (alt satırlar sabit sıra); hücre değerleri __load'da aynı sırayla eklenir.
       // Ayrı "Takma ad" (MAC kaydı) sütunu yok (kullanıcı isteği, 2026-10-19: "Takma ad / Ad" ile yineleniyordu);
       // MAC ↔ takma ad kaydı "Takma ad / Ad"ın kendisini besler — bkz. ui.network.Ops.deviceName (known_alias).
-    ];
+    ].concat(ankamon.ui.network.HardwareColumns.columns());
     this.__model = new ankamon.ui.table.GroupModel(() => this.__apply());
     this.__table = this._createTable(this.__columns, { checkable: true, storageKey: "network.columns", model: this.__model, persistSort: true });
     // Yalnız cihaz satırları işaretlenir (başlıktaki onay kutusu ve Tümünü işaretle alt satırları saymaz).
@@ -851,7 +854,7 @@ qx.Class.define("ankamon.page.Network", {
           d.network_name || "",
           ankamon.page.Network.brandModel(d),
           ankamon.ui.network.PerfScore.text(d)
-        ]
+        ].concat(ankamon.ui.network.HardwareColumns.cells(d))
       }));
       this.__apply();
       this.__maybeGroupTip(data.devices);
@@ -921,10 +924,13 @@ qx.Class.define("ankamon.page.Network", {
       const activityCol = 2 + this.__columns.findIndex(c => c.id === "activity");
       const detailCol = 2 + this.__columns.findIndex(c => c.id === "activity_detail");
       const perfCol = 2 + this.__columns.findIndex(c => c.id === "perf_score");
+      // Donanım sütunlarından sayı/zaman olanlar (Disk, RAM, Donanım alındı) gerçek değerine göre sıralanır.
+      const hwKey = col >= 2 ? ankamon.ui.network.HardwareColumns.sortKey((this.__columns[col - 2] || {}).id) : null;
       if (col >= 2) {
         const key = col === ipMaskCol ? (r => ankamon.page.Network.ipKey(r.device.ip))
           : col === logCol ? (r => r.device.last_log_at || 0)
           : col === perfCol ? (r => r.device.perf_score || 0)
+          : hwKey ? (r => hwKey(r.device))
           : (col === activityCol || col === detailCol) ? (r => ankamon.page.Network.activityKey(r.device))
           : (r => String(r.cells[col] ?? "").toLocaleLowerCase("tr"));
         shown = shown.slice().sort((a, b) => {

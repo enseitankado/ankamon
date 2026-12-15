@@ -58,6 +58,18 @@ final class NetworkApi
     public const NETWORK_OF_IP_SQL = '(SELECT ' . self::NETWORK_LABEL_SQL . ' FROM net_networks nw WHERE nw.cidr >>= ';
     public const NETWORK_OF_IP_END = ' ORDER BY masklen(nw.cidr) DESC LIMIT 1)';
 
+    /**
+     * Varlıklar'ın donanım sütunları (kullanıcı isteği 2026-12-15): bağlı cihaz kaydının (devices.facts) donanım bilgisi — worker
+     * executor/hwfacts.py'nin SSH ile topladığı anahtarlardan YALNIZ bunlar gönderilir (hesap listesi, ağ adresleri gibi
+     * değişken/kişisel bilgiler gelmez). Arayüz tarafı: ui.network.HardwareColumns.FIELDS.
+     */
+    private const HW_KEYS = ['product', 'serial', 'motherboard_model', 'bios_version', 'arch',
+        'cpu_model', 'cpu_cores', 'cpu_phys_cores', 'cpu_max_mhz',
+        'mem_installed_bytes', 'mem_total_bytes', 'mem_type', 'mem_speed', 'mem_timing', 'mem_modules',
+        'disk_model', 'disk_total_bytes', 'disk_rotational', 'smart_health', 'smart_life_left_pct',
+        'gpu', 'gpu_shared_bytes', 'screens', 'touch', 'eth_chip', 'eth_speed_mbps', 'wifi_driver',
+        'os_name', 'kernel_version'];
+
     private const TEXT_LIMITS = ['label' => 120, 'device_type' => 60, 'model' => 160, 'notes' => 2000, 'hostname' => 160, 'location' => 120];
 
     public function index(): array
@@ -108,6 +120,11 @@ final class NetworkApi
                     -- Bağlı cihaz kaydının donanım bilgisi (üretici + ürün adı — Cihaz ayrıntıları ▸ Cihaz ▸ Model): Varlıklar'ın
                     -- «Marka / model» sütunu elle/otomatik değer yoksa bunu gösterir (kullanıcı isteği 2026-12-07).
                     NULLIF(btrim(b.facts->>'product'), '') AS hw_product,
+                    -- Donanım sütunları: izinli anahtarlar (HW_KEYS, sabit liste — kullanıcı girdisi değil) ve toplama anı.
+                    COALESCE((SELECT jsonb_object_agg(e.key, e.value) FROM jsonb_each(b.facts) e
+                               WHERE e.key IN ('" . implode("','", self::HW_KEYS) . "')
+                                 AND e.value <> 'null'::jsonb AND e.value <> '\"\"'::jsonb), '{}'::jsonb) AS hw,
+                    CASE WHEN (b.facts->>'hw_collected_at') ~ '^[0-9]+$' THEN (b.facts->>'hw_collected_at')::bigint END AS hw_at,
                     d.os_guess, extract(epoch FROM d.os_guess_at)::bigint AS os_guess_at, d.notes, d.location, d.source, d.online, d.etap,
                     -- IP/maske ve sunucunun o ağa bağlı olduğu arabirim(ler) (kullanıcı isteği 2026-11-09: tek listede iki sütun).
                     CASE WHEN d.ip IS NULL THEN NULL ELSE host(d.ip) || '/' || masklen(n.cidr) END AS ip_mask,
@@ -175,6 +192,7 @@ final class NetworkApi
             $device['services'] = json_decode((string) $device['services'], true) ?: [];
             $device['shares'] = json_decode((string) $device['shares'], true) ?: [];
             $device['discoveries'] = json_decode((string) $device['discoveries'], true) ?: [];
+            $device['hw'] = json_decode((string) $device['hw'], true) ?: new \stdClass();
         }
         unset($device);
         // Sensörler sütunu: bağlı cihaz kaydına son 24 saatte sensör verisi geldi mi (bkz. Core\DeviceSensors::lastSeenAll).

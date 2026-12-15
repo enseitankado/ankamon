@@ -83,7 +83,7 @@ qx.Class.define("ankamon.page.Settings", {
       this.__section(orgBody, "Kuruluş",
         "Tesisin ya da kurumun adı ve kodu (ör. MEB kurum kodu). Bildirim başlıklarında görünür; Sağlık ▸ Bildirimler'deki ntfy konu önerisi bunlardan türetilir.", org);
       // Tesis Envanteri kodunun kurum parçaları (kullanıcı isteği 2026-11-13): ASIL KAYNAK burası — cihazların Fiziksel konum
-      // önerisi ve Envanter eklentisinin envanter numarası öneki (eklenti ayarı yalnız burası boşken kendi değerini kullanır).
+      // önerisi ve Envanter eklentisinin demirbaş numarası öneki (eklenti ayarı yalnız burası boşken kendi değerini kullanır).
       const facility = new ankamon.ui.Form();
       const o = settings.organization || {};
       facility.text("il_kodu", "İl kodu", o.il_kodu || "", "ör. 55 (en çok 2 basamak)");
@@ -105,7 +105,7 @@ qx.Class.define("ankamon.page.Settings", {
       this.__section(orgBody, "Tesis Envanteri kodu",
         ankamon.ui.network.PhysicalLocation.HINT_HTML +
         "<br><br>Buradaki il, ilçe ve tesis kodları kodun ilk üç parçasıdır ve tüm Ankamon'da <b>asıl kaynaktır</b>: Konum açıklaması " +
-        "alanına yalnız bina.kat.salon yazılınca bu önek eklenir; Envanter eklentisi envanter numarasının önekini buradan alır (burası boşsa eklentinin kendi " +
+        "alanına yalnız bina.kat.salon yazılınca bu önek eklenir; Envanter eklentisi demirbaş numarasının önekini buradan alır (burası boşsa eklentinin kendi " +
         "ayarındaki kodlar kullanılır).", facilityBox, 760);
       // Mesai saatleri (kullanıcı isteği 2026-12-09): organization.work_hours — Açık kalan cihaz anomalisi (worker
       // anomaly/after_hours) bu saatlerin dışında çevrim içi görülen varlıkları bulur; tanımsızken o denetim çalışmaz.
