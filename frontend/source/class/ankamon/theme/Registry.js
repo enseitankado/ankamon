@@ -60,14 +60,24 @@ qx.Class.define("ankamon.theme.Registry", {
       "silverblue": { theme: ankamon.theme.ThemeSilverBlue, label: "Gümüş Mavi (Windows 7 tarzı)" },
       "graydient": { theme: ankamon.theme.ThemeGraydient, label: "Graydient (gri degrade)" },
       "darktheme": { theme: ankamon.theme.ThemeDark, label: "Dark (koyu degrade)" },
-      "bernstein": { theme: ankamon.theme.ThemeBernstein, label: "Bernstein (koyu amber)" }
+      "bernstein": { theme: ankamon.theme.ThemeBernstein, label: "Bernstein (koyu amber)" },
+      // qooxdoo Mobile Showcase (Indigo) görünümü — dokunmatik ekran için büyük yazı ve yüksek satırlar (kullanıcı isteği 2026-12-15).
+      "mobile": { theme: ankamon.theme.ThemeMobile, label: "Mobil (qooxdoo Mobile Showcase, dokunmatik)", fluent: true, touch: true }
     },
     // Yeni hesapların ve giriş ekranının teması: Fluent Açık (Windows 11) — kullanıcı isteği 2026-12-03 (göç 079).
     DEFAULT: "fluent-light",
 
     /** Verilen anahtara karşılık gelen temayı anında uygular; bilinmeyen/boş anahtar varsayılana düşer. */
+    /** Uygulanan tema dokunmatik (Mobil) mi: grid satırları ve menü yazısı büyür (bkz. page.Base, ui.Shell). */
+    isTouch() {
+      return !!this.__touch;
+    },
+
+    __touch: false,
+
     apply(key) {
       const entry = this.THEMES[key] || this.THEMES[this.DEFAULT];
+      this.__touch = !!entry.touch;
       if (entry.fluent) {
         this.__setupFluent();
       }

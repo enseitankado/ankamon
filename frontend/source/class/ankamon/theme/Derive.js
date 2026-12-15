@@ -74,15 +74,38 @@ qx.Class.define("ankamon.theme.Derive", {
     },
 
     /**
+     * Temel görünüm temasının bir maddesini sarar (Mobil tema — bkz. AppearanceMobile): include/alias korunur, maddenin
+     * döndürdüğü stilin üstüne `extra(states, styles)` yazılır.
+     * @param theme {qx.Theme} temel görünüm teması
+     */
+    wrapAppearance(theme, key, extra) {
+      const b = theme.appearances[key];
+      const isMap = b && typeof b === "object";
+      const entry = {};
+      if (isMap && b.include) {
+        entry.include = b.include;
+      }
+      if (isMap && b.alias) {
+        entry.alias = b.alias;
+      }
+      entry.style = (states, styles) => Object.assign({}, isMap && b.style ? b.style(states, styles) : {}, extra(states, styles));
+      return entry;
+    },
+
+    /**
      * Fluent yazı tipleri (+ Ankamon'un app-* yazı tipleri) — eş aralıklı olanlar hariç aile değiştirilmiş.
      * @param base {qx.Theme} ankamon.theme.FontFluent
+     * @param scale {Number?} boyut çarpanı (Mobil tema: dokunmatik ekranda okunur, büyük yazı); verilmezse boyut aynı kalır
      */
-    fonts(base, family, mono) {
+    fonts(base, family, mono, scale) {
       const out = {};
       for (const key in base.fonts) {
         const f = base.fonts[key];
         const isMono = /mono|consol|courier/i.test(String(f.family));
         out[key] = Object.assign({}, f, { family: isMono ? mono : family });
+        if (scale && typeof f.size === "number") {
+          out[key].size = Math.round(f.size * scale);
+        }
       }
       return out;
     }

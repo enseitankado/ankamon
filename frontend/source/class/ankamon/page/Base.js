@@ -610,7 +610,8 @@ qx.Class.define("ankamon.page.Base", {
       }).set({
         statusBarVisible: false,
         columnVisibilityButtonVisible: !!prefsKey,
-        rowHeight: 28
+        // Mobil (dokunmatik) temada satır parmakla seçilecek yükseklikte (kullanıcı isteği 2026-12-15).
+        rowHeight: ankamon.theme.Registry.isTouch() ? 38 : 28
       });
       const columnModel = table.getTableColumnModel();
       columnModel.setColumnVisible(0, false);

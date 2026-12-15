@@ -61,7 +61,11 @@ final class NetDeviceGroupsApi
                     COALESCE(array_agg(DISTINCT m.device_id) FILTER (WHERE m.device_id IS NOT NULL), '{}') AS members,
                     COALESCE(array_agg(DISTINCT b.id) FILTER (WHERE b.id IS NOT NULL), '{}') AS devices,
                     count(DISTINCT d.id) FILTER (WHERE COALESCE(NULLIF(d.device_type, ''), d.type_auto) = 'Akıllı tahta') AS smart,
-                    count(DISTINCT d.id) FILTER (WHERE d.online) AS online
+                    count(DISTINCT d.id) FILTER (WHERE d.online) AS online,
+                    -- Şu an yönetilebilen cihaz kayıtları: Varlıklar'ın «Yönetilebilir» sütunuyla aynı ölçüt (DevicesApi manageable —
+                    -- son 3 dakikada başarılı SSH root girişi). Sol menüdeki grup ipucu bunu sayar (kullanıcı isteği 2026-12-15).
+                    COALESCE(array_agg(DISTINCT b.id) FILTER (WHERE b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes'),
+                             '{}') AS manageable
              FROM net_device_groups g
              LEFT JOIN net_device_group_members m ON m.group_id = g.id
              LEFT JOIN net_devices d ON d.id = m.device_id
@@ -70,8 +74,14 @@ final class NetDeviceGroupsApi
         );
         $ids = static fn($v) => array_map('intval', array_filter(explode(',', trim((string) $v, '{}')), 'strlen'));
         $sensors = \Ankamon\Core\DeviceSensors::lastSeenAll();
-        return ['groups' => array_map(function (array $r) use ($ids, $sensors) {
+        $privileged = \Ankamon\Core\PrivilegedMode::active($user);
+        return ['groups' => array_map(function (array $r) use ($ids, $sensors, $privileged) {
             $devices = $ids($r['devices']);
+            $manageable = $ids($r['manageable']);
+            if (!$privileged && $manageable) {
+                // Ayrıcalıklı kipin gizlediği cihaz bu kullanıcı için yönetilemez (Varlıklar'da da «Hayır» görünür).
+                $manageable = array_values(array_diff($manageable, \Ankamon\Core\PrivilegedMode::hiddenDeviceIds($manageable)));
+            }
             return [
                 'id' => (int) $r['id'],
                 'name' => $r['name'],
@@ -83,6 +93,7 @@ final class NetDeviceGroupsApi
                 // Çevrim içi üye sayısı (kullanıcı isteği 2026-12-10: sol menüde «Grup (çevrim içi/toplam)»): Varlıklar'ın Durum
                 // sütunuyla aynı ölçü — net_devices.online (ağ taraması); cihaz kaydı ya da yönetim bağlantısı aranmaz.
                 'online' => (int) $r['online'],
+                'manageable' => count($manageable),
                 'sensors' => count(array_filter($devices, static fn(int $id) => !empty($sensors[$id]))),
                 // Otomatik üyelik (göç 092): markaya göre açıksa Marka (MAC) değerleri, kapalıysa null.
                 'auto_vendors' => $r['auto_vendors'] !== null ? json_decode((string) $r['auto_vendors'], true) : null,

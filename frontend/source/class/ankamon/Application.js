@@ -69,6 +69,8 @@ qx.Class.define("ankamon.Application", {
       ankamon.ui.table.RightClickPatch.install();
       // Bütün grid'lerde (eklentiler dahil) sütun düğmesi menüsünde Yazdır / Dışa aktar (bkz. ui.table.GridExport).
       ankamon.ui.table.GridExport.install();
+      // Bütün grid'lerde sütun başlığına sağ tıklama: sütunu gizle / soluna gizli sütun göster (bkz. ui.table.HeaderColumnMenu).
+      ankamon.ui.table.HeaderColumnMenu.install();
       // İpuçları süreyle kapanmaz, fare hareket edince kapanır.
       ankamon.ui.ToolTipPolicy.install();
       // Tarayıcı hiçbir parola kutusu için "parola kaydedilsin mi?" diye sormaz — giriş formu dahil, ilk parola kutusu

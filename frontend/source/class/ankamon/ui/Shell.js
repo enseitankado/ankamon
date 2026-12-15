@@ -738,7 +738,11 @@ qx.Class.define("ankamon.ui.Shell", {
       if (!document.getElementById("ankamon-nav-tree-css")) {
         const style = document.createElement("style");
         style.id = "ankamon-nav-tree-css";
-        style.textContent = ".ankamon-nav-tree svg{display:block;width:100%;height:100%}";
+        // Satır ayırıcı (kullanıcı isteği 2026-12-15: «tree menüsünün satırları belli olsun»): her düğümün altında ince çizgi.
+        // Sözde öğe — temanın seçili/üzerinde süsünü (CSS sınıfı) bozmaz; yarı saydam gri açık ve koyu temada okunur.
+        style.textContent = ".ankamon-nav-tree svg{display:block;width:100%;height:100%}" +
+          ".ankamon-nav-row::after{content:'';position:absolute;left:0;right:0;bottom:0;height:1px;" +
+          "background:rgba(128,128,128,.22);pointer-events:none}";
         document.head.appendChild(style);
       }
       this.__tree.getContentElement().addClass("ankamon-nav-tree");
@@ -845,7 +849,8 @@ qx.Class.define("ankamon.ui.Shell", {
       const bg = rgbOf("app-nav", "#f3f3f3");
       const accent = rgbOf("primary", "#0067c0");
       const dark = (0.2126 * bg[0] + 0.7152 * bg[1] + 0.0722 * bg[2]) / 255 < 0.5;
-      const mix = dark ? 0.45 : 0.26;
+      // Mobil temada seçili satır mobil listenin etkin öğesi gibi tam vurgu rengi (yazı beyaz — bkz. theme.AppearanceMobile).
+      const mix = ankamon.theme.Registry.isTouch() ? 1 : dark ? 0.45 : 0.26;
       item.setBackgroundColor(C.rgbToHexString(bg.map((v, i) => Math.round(v * (1 - mix) + accent[i] * mix))));
       this.__navTinted = item;
     },
@@ -871,13 +876,15 @@ qx.Class.define("ankamon.ui.Shell", {
             }
           });
         }
-        const baseSize = this.__navFontSize(); // A− / A+ (kullanıcı isteği 2026-12-12); 3. ve daha derin seviye 1 px küçük
+        // A− / A+ (kullanıcı isteği 2026-12-12); 3. ve daha derin seviye 1 px küçük. Mobil temada 2 px büyük (dokunmatik).
+        const baseSize = this.__navFontSize() + (ankamon.theme.Registry.isTouch() ? 2 : 0);
         font.set({ family: ankamon.ui.Shell.NAV_FONT_FAMILY, size: depth > 2 ? baseSize - 1 : baseSize });
         font.setWeight(depth === 1 ? "bold" : "500");
         label.setFont(font);
       };
       const walk = (parent, depth) => parent.getChildren().forEach(item => {
         style(item, depth);
+        item.getContentElement().addClass("ankamon-nav-row"); // satır ayırıcı çizgi (bkz. ankamon-nav-tree-css)
         walk(item, depth + 1);
       });
       walk(this.__tree.getRoot(), 1);
@@ -1270,7 +1277,9 @@ qx.Class.define("ankamon.ui.Shell", {
       const sameList = old.length === roots.length && roots.every(g => have.has(sigOf(g)));
       if (sameList) {
         // Düğümler aynı: yalnız çevrim içi sayısı değişmiş olabilir — etiket yerinde (seçim ve açık/kapalı durumu korunur).
-        old.forEach(n => this.__labelGroupNode(n, this.__groupInfo.get(n.getUserData("assetGroup"))));
+        // Alt grup düğümleri de (kök düğümlerin içinde) tazelenir.
+        old.forEach(n => [n].concat(n.getItems ? n.getItems(true) : []).filter(m => m.getUserData("groupSig"))
+          .forEach(m => this.__labelGroupNode(m, this.__groupInfo.get(m.getUserData("assetGroup")))));
         this.__applyPendingNav();
         return;
       }
@@ -1372,9 +1381,13 @@ qx.Class.define("ankamon.ui.Shell", {
       // İpucunun sabit kısımları (üst grup, alt gruplar, eksik alt seçenekler) düğümde saklanır; sayılı kısmı __labelGroupNode
       // her etiket tazelemesinde yeniden yazar.
       const parent = group.parent_id && this.__groupInfo ? this.__groupInfo.get(group.parent_id) : null;
-      node.setUserData("groupTipPrefix", parent ? `${parent.name} grubunun alt grubu — ` : "");
-      node.setUserData("groupTipSuffix", (parent ? "(Varlıklar'dan türer)" : "(Varlıklar'dan türer; sürükleyerek yeri değişir)") +
+      // 2026-12-15 (kullanıcı isteği): ipucu güncellendi — «yönetilebilir» artık Varlıklar'ın Yönetilebilir sütunuyla aynı
+      // anlamda (şu an uzaktan yönetilebilen); cihaz kaydı sayısı ondan ayrı söylenir. Satır satır, kısa cümleler.
+      node.setUserData("groupTipPrefix", parent ? `${parent.name} grubunun alt grubu.` : "Varlıklar'da seçilen varlıklardan kurulmuş grup.");
+      node.setUserData("groupTipSuffix",
         (children.length ? `\nAlt grupları: ${children.map(c => c.name).join(", ")}` : "") +
+        "\nTıklayınca grubun cihazları açılır; sağ tıkla düzenlenir, alt grup kurulur ya da silinir." +
+        (parent ? "" : " Sürükleyerek menüdeki yeri değiştirilebilir.") +
         this.__groupMissingSubsHint(group, { sessions, leagues, diag, metrics }));
       this.__labelGroupNode(node, group);
       this.__addRetap(node);
@@ -1421,9 +1434,21 @@ qx.Class.define("ankamon.ui.Shell", {
       if (node.getLabel() !== label) {
         node.setLabel(label);
       }
-      node.setToolTipText((node.getUserData("groupTipPrefix") || "") + `${group.name}: ${total} varlık` +
-        (online === null ? "" : `, ${online} çevrim içi`) + `, ${(group.devices || []).length} yönetilebilir ` +
-        (node.getUserData("groupTipSuffix") || "(Varlıklar'dan türer; sürükleyerek yeri değişir)"));
+      // Sayılar Varlıklar'ın sütunlarıyla aynı ölçüde: Durum (çevrim içi = ağda canlı) ve Yönetilebilir (şu an SSH ile root girişi
+      // başarılı — NetDeviceGroupsApi manageable). Ankamon'a eklenmiş ama şu an bağlanılamayan cihazlar ayrıca söylenir.
+      const added = (group.devices || []).length;
+      const manageable = typeof group.manageable === "number" ? group.manageable : null;
+      const lines = [`${group.name} — ${node.getUserData("groupTipPrefix") || ""}`, `• ${total} varlık`];
+      if (online !== null) {
+        lines.push(`• ${online} çevrim içi (ağda açık; Varlıklar ▸ Durum)`);
+      }
+      if (manageable !== null) {
+        lines.push(`• ${manageable} yönetilebilir (Ankamon şu an uzaktan yönetebiliyor; Varlıklar ▸ Yönetilebilir)` +
+          (added > manageable ? ` — Ankamon'a eklenmiş ${added - manageable} cihaza şu an bağlanılamıyor` : ""));
+      } else {
+        lines.push(`• ${added} cihaz Ankamon'a eklenmiş`);
+      }
+      node.setToolTipText(lines.join("\n") + (node.getUserData("groupTipSuffix") || ""));
     },
 
     /**
@@ -1459,7 +1484,7 @@ qx.Class.define("ankamon.ui.Shell", {
       const lines = [];
       const managedNames = [allowed(sessions) && "Oturumlar", allowed(leagues) && "Ligler"].filter(Boolean);
       if (!(group.devices || []).length && managedNames.length) {
-        lines.push(`• ${managedNames.join(" ve ")}: gruptaki varlıkların hiçbiri Ankamon'a eklenmemiş (yönetilebilir değil). ` +
+        lines.push(`• ${managedNames.join(" ve ")}: gruptaki varlıkların hiçbiri Ankamon'a eklenmemiş. ` +
           "Bilgisayarı giriş ekranındaki «İstemci ekle» komutuyla ekleyip onaylayınca kendiliğinden çıkar.");
       }
       const diagTabs = allowed(diag) ? this.__tabsOf(diag).filter(t => t.key !== "metrics") : [];

@@ -50,7 +50,7 @@ final class AuthApi
         'blue-light', 'blue-dark', 'green-light', 'purple-dark',
         'qx-classic', 'qx-modern', 'qx-simple', 'qx-indigo', 'qx-indigo-dark',
         'qx-tangible-light', 'qx-tangible-dark',
-        'fluent-light', 'fluent-dark', 'silverblue', 'graydient', 'darktheme', 'bernstein',
+        'fluent-light', 'fluent-dark', 'silverblue', 'graydient', 'darktheme', 'bernstein', 'mobile',
         'macos-light', 'macos-dark', 'gnome-light', 'gnome-dark', 'ubuntu',
     ];
 
