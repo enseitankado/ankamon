@@ -113,15 +113,49 @@ qx.Class.define("ankamon.ui.Logo", {
       }
     `,
 
-    /** Yalnız simge (kare); frame verilmezse özgün mavi, "currentColor" ile zeminin yazı rengini alır. */
-    icon(size, frame) {
+    /**
+     * Yalnız simge (kare); frame verilmezse özgün mavi, "currentColor" ile zeminin yazı rengini alır.
+     * shine: true ise logo animasyonları sayfasının 4 numaralı «Işık Süpürmesi» tasarımı bir kez oynar (kullanıcı isteği
+     * 2026-12-15): simge yumuşakça belirir, ardından parlak bir ışık hüzmesi simgenin üzerinden bir kez geçer.
+     */
+    icon(size, frame, shine) {
       const S = ankamon.ui.Logo;
       const p = S.__parts(frame || S.FRAME);
+      if (shine) {
+        if (!S.__shineStyled) {
+          S.__shineStyled = true;
+          qx.bom.Stylesheet.createElement(S.SHINE_CSS);
+        }
+        const id = "lgs" + (S.__seq++);
+        // Işık yalnız simgenin çizili kısımlarında görünür (maske: çerçeve, ayak ve anka).
+        return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${size}" height="${size}" role="img" aria-label="Ankamon" ` +
+          `class="ankamon-logo-shine-icon" style="display:block;overflow:visible">` +
+          `<defs>${p.defs}<linearGradient id="${id}g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/>` +
+          `<stop offset=".5" stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>` +
+          `<mask id="${id}m" maskUnits="userSpaceOnUse" x="-10" y="-10" width="84" height="84">` +
+          `<rect x="6" y="30" width="52" height="26" rx="3" fill="none" stroke="#fff" stroke-width="3"/>` +
+          `<path d="M24 62h16M32 56v6" stroke="#fff" stroke-width="3" stroke-linecap="round"/>` +
+          S.__bird("#fff", "translate(9.5 -1) scale(.7)") + `</mask></defs>` +
+          `<g class="ankamon-logo-shine-art">${p.body}</g>` +
+          `<g mask="url(#${id}m)"><g transform="skewX(-18)"><rect class="ankamon-logo-shine-beam" x="-30" y="-10" width="20" height="90" fill="url(#${id}g)"/></g></g></svg>`;
+      }
       return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="${size}" height="${size}" role="img" aria-label="Ankamon" style="display:block">` +
         `<defs>${p.defs}</defs>${p.body}</svg>`;
     },
 
+    SHINE_CSS: `
+      .ankamon-logo-shine-art{animation:ankamon-logo-fade .7s ease both}
+      .ankamon-logo-shine-beam{transform-box:fill-box;animation:ankamon-logo-sweep 1.3s cubic-bezier(.45,0,.25,1) .7s both}
+      @keyframes ankamon-logo-fade{from{opacity:0}}
+      @keyframes ankamon-logo-sweep{from{transform:translateX(0)}to{transform:translateX(110px)}}
+      @media (prefers-reduced-motion:reduce){
+        .ankamon-logo-shine-art,.ankamon-logo-shine-beam{animation:none}
+        .ankamon-logo-shine-beam{display:none}
+      }
+    `,
+
     __seq: 0,
-    __revealStyled: false
+    __revealStyled: false,
+    __shineStyled: false
   }
 });

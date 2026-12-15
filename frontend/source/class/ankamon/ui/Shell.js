@@ -1818,7 +1818,7 @@ qx.Class.define("ankamon.ui.Shell", {
       header.add(fold);
       // Logo simgesi: ekran çerçevesi başlık yazısının renginde (temaların koyu/mavi başlık zemininde seçilsin).
       // Tıklanınca geliştiriciye anonim mesaj penceresi (bkz. ui.DeveloperContactWindow).
-      const logo = new qx.ui.basic.Label(ankamon.ui.Logo.icon(24, "currentColor")).set({
+      const logo = new qx.ui.basic.Label(ankamon.ui.Logo.icon(24, "currentColor", true)).set({
         rich: true, textColor: "app-header-text", cursor: "pointer", toolTipText: "Geliştiriciye yazın: eleştiri, öneri, teşekkür…"
       });
       logo.addListener("tap", () => ankamon.ui.DeveloperContactWindow.open());
