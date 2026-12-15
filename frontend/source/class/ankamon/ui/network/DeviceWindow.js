@@ -37,7 +37,7 @@
  *  - Donanım: donanımla ilgili bilgiler (marka, model, işlemci, RAM, disk, BIOS, seri no, Wi-Fi kartı, başarım skoru)
  *  - Cihaz: yalnız eklentilerin bölümleri varsa (ankamon.ext.Extensions.addDeviceDetailsSection — ör. ETAP hesapları)
  *  - Portlar ve paylaşımlar: açık portlar/servisler ve ağ paylaşımları (varsa)
- *  - Eklenti sekmeleri (ankamon.ext.Extensions.addAssetDetailsTab — ör. Envanter eklentisinin "Envanter" sekmesi)
+ *  - Eklenti sekmeleri (ankamon.ext.Extensions.addAssetDetailsTab — ör. Demirbaş eklentisinin "Demirbaş" sekmesi)
  * Kaydet yalnız değişen kaydı (cihaz ve/veya cihaz) yazar.
  */
 qx.Class.define("ankamon.ui.network.DeviceWindow", {
@@ -381,7 +381,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         page.add(new qx.ui.container.Scroll(body), { flex: 1 });
         tabs.add(page);
       }
-      // Eklenti sekmeleri (ör. Envanter: envanter kartı ilişkisi ve tesis envanter konumu — bkz. Extensions.addAssetDetailsTab).
+      // Eklenti sekmeleri (ör. Demirbaş: demirbaş kartı ilişkisi ve tesis envanter konumu — bkz. Extensions.addAssetDetailsTab).
       ankamon.ext.Extensions.assetDetailsTabs().forEach(spec => {
         try {
           const content = spec.create({ asset, device, user, win });

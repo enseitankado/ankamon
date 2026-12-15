@@ -1719,7 +1719,7 @@ qx.Class.define("ankamon.page.Network", {
           box.dispose();
         }
       }
-      // Eklentilerin düzenleme maddeleri (ör. Envanter ▸ «Envanter düzenle» — kullanıcı isteği 2026-12-15): «Varlığı düzenle»nin
+      // Eklentilerin düzenleme maddeleri (ör. Demirbaş ▸ «Demirbaş düzenle» — kullanıcı isteği 2026-12-15): «Varlığı düzenle»nin
       // hemen altında; varlığı düzenleme yetkisi olmayan kullanıcıda ayrı bölümde (eklentinin kendi yetkisini eklenti denetler).
       const extEdits = this.__assetEditItems(device, devices);
       if (this._can("network.manage")) {

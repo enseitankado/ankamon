@@ -239,10 +239,10 @@ final class NetworkApi
      */
     public function locations(Request $request, array $user): array
     {
-        // Rota 'user' düzeyinde (Cihaz ayrıntıları hem Varlıklar'dan hem Akıllı Tahtalar'dan, Envanter kartından da açılır);
+        // Rota 'user' düzeyinde (Cihaz ayrıntıları hem Varlıklar'dan hem Akıllı Tahtalar'dan, Demirbaş kartından da açılır);
         // konum adları cihaz bilgisidir: bu ekranlardan birine yetkisi olmayan kullanıcıya verilmez (kullanıcı isteği
         // 2026-11-27, en az yetki — arayüz ret alınca boş listeyle sürer, bkz. ui.network.PhysicalLocation.load).
-        if (!Auth::can($user, 'network') && !Auth::can($user, 'devices') && !Auth::can($user, 'envanter')) {
+        if (!Auth::can($user, 'network') && !Auth::can($user, 'devices') && !Auth::can($user, 'demirbas')) {
             throw ApiError::forbidden();
         }
         $rows = Db::all(
