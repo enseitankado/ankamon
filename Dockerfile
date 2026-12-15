@@ -146,6 +146,9 @@ RUN python3 /tmp/webssh-clipboard-patch.py && rm /tmp/webssh-clipboard-patch.py
 COPY docker/rootfs/webssh-hook.py /tmp/webssh-hook.py
 COPY docker/rootfs/webssh-hook-patch.py /tmp/webssh-hook-patch.py
 RUN python3 /tmp/webssh-hook-patch.py && rm /tmp/webssh-hook-patch.py /tmp/webssh-hook.py
+# Sistem ▸ Sunucu kabuğu: /hostshell/ konumunda bağlantıyı host'a sunucudaki anahtarla zorlar (bkz. dosyanın açıklaması).
+COPY docker/rootfs/webssh-hostshell-patch.py /tmp/webssh-hostshell-patch.py
+RUN python3 /tmp/webssh-hostshell-patch.py && rm /tmp/webssh-hostshell-patch.py
 
 # noVNC (tarayıcıdaki VNC istemcisi, canlı tahta ekranı): yalnız istemci JS dosyaları alınır. Paketin
 # bağımlılığı websockify (+numpy…) gerekmez — akışı kendi SSH köprümüz taşır (worker/ankamon/screen).

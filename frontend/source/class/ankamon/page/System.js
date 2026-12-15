@@ -63,6 +63,10 @@ qx.Class.define("ankamon.page.System", {
     if (this._can("system.shutdown")) {
       this.__tabs.add(new ankamon.ui.system.Shutdown(this));
     }
+    // Sunucu kabuğu (kullanıcı isteği 2026-12-15): ana makineye SSH — yalnız sistem sahibi ankamon (sunucu da aynısını zorlar).
+    if (user.username === "ankamon") {
+      this.__tabs.add(new ankamon.ui.system.HostShell(this));
+    }
     this._rememberTab(this.__tabs, "system"); // son seçili sekme (bkz. Base._rememberTab)
     this.add(this.__tabs, { flex: 1 });
   },

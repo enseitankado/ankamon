@@ -48,6 +48,16 @@ rm -f /run/ankamon/db-ready
 rm -rf /run/ankamon/shutdown /run/ankamon/shutdown-req
 rm -f /data/hostctl/power /data/hostctl/power.tmp /data/hostctl/restart-notice
 
+# Sistem ▸ Sunucu kabuğu: host'a SSH için konteynere özgü anahtar (yalnız root okur; webssh root çalışır). Genel kısmını
+# install.sh host kullanıcısının authorized_keys'ine ekler ve /data/ssh/host-shell.conf'u yazar; o dosya yoksa kip kapalıdır.
+mkdir -p /data/ssh && chown root:nobody /data/ssh && chmod 750 /data/ssh # PHP (nobody) host-shell.conf'u okur
+if [ ! -s /data/ssh/host-shell ]; then
+    rm -f /data/ssh/host-shell /data/ssh/host-shell.pub
+    ssh-keygen -q -t ed25519 -N "" -C "ankamon-sunucu-kabugu" -f /data/ssh/host-shell
+fi
+chmod 600 /data/ssh/host-shell
+chmod 644 /data/ssh/host-shell.pub
+
 # PGDATA yalnız postgres kullanıcısına açık olmalı (initdb aksi halde reddeder).
 chown postgres:postgres /data/postgres
 chmod 700 /data/postgres

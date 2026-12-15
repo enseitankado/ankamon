@@ -1129,6 +1129,35 @@ fi
 # Yeniden derlemelerden kalan adsız (dangling) imaj katmanları disk doldurmasın.
 "${DOCKER[@]}" image prune -f >/dev/null 2>&1 || true
 
+# ------------------------------------------------------------------ Sunucu kabuğu (Sistem ▸ Sunucu kabuğu)
+# Kullanıcı isteği 2026-12-15: hata ayıklarken ana makineye (konteynerin dışına) arayüzden kabuk açılabilsin; yalnız sistem sahibi
+# ankamon, ek parola sormadan. Konteyner açılışta kendi ed25519 anahtarını üretir (<DATA_DIR>/ssh/host-shell); burada genel kısmı
+# bu betiği çalıştıran kullanıcının authorized_keys dosyasına SADECE yerel bağlantı (from="127.0.0.1,::1") koşuluyla eklenir ve
+# <DATA_DIR>/ssh/host-shell.conf ("<kullanıcı> <port>") yazılır; konteyner o dosya varsa kabuğu açar. Kaldırmak için o dosyayı sil
+# ve authorized_keys'ten "ankamon-sunucu-kabugu" satırını çıkar. Ana makinede SSH sunucusu yoksa kurulmaz, yalnız uyarılır.
+configure_host_shell() {
+    local data_dir pub user home port keyblob ak conf
+    data_dir=$(env_value DATA_DIR); data_dir=${data_dir:-./data}
+    case "$data_dir" in /*) ;; *) data_dir="$INSTALL_DIR/${data_dir#./}" ;; esac
+    pub="$data_dir/ssh/host-shell.pub"; conf="$data_dir/ssh/host-shell.conf"
+    as_root test -s "$pub" || { warn "Sunucu kabuğu anahtarı henüz yok ($pub); kurulum betiğini yeniden çalıştırın."; return 1; }
+    have sshd || [ -x /usr/sbin/sshd ] || { warn "Ana makinede SSH sunucusu (openssh-server) yok; Sistem ▸ Sunucu kabuğu çalışmayacak."; return 1; }
+    user=${SUDO_USER:-}; { [ -n "$user" ] && [ "$user" != root ]; } || user=$(id -un)
+    home=$(getent passwd "$user" | cut -d: -f6); [ -d "$home" ] || { warn "«$user» kullanıcısının ev dizini yok; sunucu kabuğu ayarlanamadı."; return 1; }
+    port=$(as_root /usr/sbin/sshd -T 2>/dev/null | awk '$1=="port"{print $2; exit}'); port=${port:-22}
+    keyblob=$(as_root awk '{print $2}' "$pub")
+    ak="$home/.ssh/authorized_keys"
+    if ! as_root grep -qF "$keyblob" "$ak" 2>/dev/null; then
+        as_root install -d -m 700 -o "$user" -g "$(id -gn "$user")" "$home/.ssh"
+        { printf 'from="127.0.0.1,::1" '; as_root cat "$pub"; } | as_root tee -a "$ak" >/dev/null
+        as_root chown "$user:$(id -gn "$user")" "$ak"; as_root chmod 600 "$ak"
+    fi
+    # Okuma izni konteynerdeki PHP'ye (nobody = 65534) verilir: kurulu olup olmadığını o söyler.
+    printf '%s %s\n' "$user" "$port" | as_root tee "$conf" >/dev/null
+    as_root chown 0:65534 "$conf"; as_root chmod 640 "$conf"
+    say "Sunucu kabuğu hazır: Sistem ▸ Sunucu kabuğu («$user» kullanıcısı, ana makine SSH portu $port)."
+}
+
 # Ad çözümü denetimi: sunucu kendi adını her fiziksel kartta mDNS (<ad>.local) ve LLMNR (<ad>) ile, IPv4 ve IPv6 üzerinden
 # sorar (docker/rootfs/services/ankamon-ad-cozumu-denetimi.py). Yanıt gelmeyen yol için neden aranacağı yazılır. Bu denetim
 # sunucunun yanıt verdiğini kanıtlar; anahtarın çok noktaya yayını süzmesi gibi ağ sorunlarını göremez (README ▸ Sunucuyu
@@ -1160,6 +1189,8 @@ check_name_resolution() {
         warn "LLMNR yanıtı yok: cd $INSTALL_DIR && docker compose logs ankamon | grep llmnr; 5355'i tutan servis: ss -ulpn 'sport = :5355'"
     fi
 }
+UI_TASK="Sunucu kabuğu hazırlanıyor"; ui_save
+configure_host_shell || true
 ui_step 5 95
 UI_TASK="Ad çözümü denetleniyor"; ui_save
 check_name_resolution || true

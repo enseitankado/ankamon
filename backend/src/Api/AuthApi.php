@@ -294,6 +294,23 @@ final class AuthApi
     }
 
     /**
+     * nginx auth_request ucu: /hostshell/ (Sistem ▸ Sunucu kabuğu — ana makineye SSH). YALNIZ sistem sahibi (ankamon): host'ta
+     * kabuk, bütün cihazlara ve veriye erişimden de geniştir; bu yüzden "shell" yetkisi ya da yönetici işareti yetmez.
+     * Kilitli oturum Auth::user()'da zaten reddedilir (SessionLock).
+     */
+    public function hostShell(): array
+    {
+        $user = Auth::user();
+        if ($user === null) {
+            throw new ApiError(401, 'Oturum açmanız gerekiyor.');
+        }
+        if (($user['username'] ?? '') !== Auth::ADMIN_USERNAME || !Auth::can($user, 'shell')) {
+            throw ApiError::forbidden();
+        }
+        return ['ok' => true];
+    }
+
+    /**
      * nginx auth_request ucu: /screen/ (canlı cihaz ekranı) için oturum + "screen" yetkisi denetimi.
      * Kullanıcı adı ekran köprüsüne iletilir (kim hangi cihazı izledi, etkinlik günlüğüne yazılır).
      */

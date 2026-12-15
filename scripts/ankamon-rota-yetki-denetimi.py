@@ -67,6 +67,7 @@ ZAYIF_ROTA_IZINLERI: dict[str, dict[str, str]] = {
     # --- public ---
     "GET /api/health": {"neden": "Konteyner sağlık denetimi (docker healthcheck, kurulum betiği); gizli veri dönmez."},
     "GET /api/login-status": {"neden": "Giriş ekranı durum satırı: yalnız sayılar (LoginStatusApi)."},
+    "POST /api/system/host-shell": {"neden": "Sunucu kabuğu hazırlığı + denetim kaydı: işleyici yalnız sistem sahibini (ankamon) kabul eder (HostShellApi::open)."},
     "POST /api/auth/login": {"neden": "Giriş: oturum henüz yok; parola denetimi ve hız sınırı işleyicide."},
     "POST /api/auth/logout": {"neden": "Çıkış: oturum yoksa etkisiz; kilitli oturumdan da çıkılabilmeli."},
     "POST /api/enroll/login": {"neden": "Giriş ekranı ▸ İstemci ekle: sistem sahibinin parolası ve hız sınırı işleyicide (AuthApi::checkPassword)."},
@@ -77,6 +78,7 @@ ZAYIF_ROTA_IZINLERI: dict[str, dict[str, str]] = {
     "POST /api/enroll/done": {"neden": "Katılım bildirimi cihazdan gelir: süreli katılım koduyla doğrulanır (EnrollApi)."},
     "GET /api/auth/grafana": {"neden": "nginx auth_request (/grafana/): 'metrics' + kısıtsız kapsam.", "tur": "kendi"},
     "GET /api/auth/shell": {"neden": "nginx auth_request (/webshell/, /multishell/): 'shell'.", "tur": "kendi"},
+    "GET /api/auth/hostshell": {"neden": "nginx auth_request (/hostshell/): yalnız sistem sahibi (ankamon); host'ta kabuk.", "tur": "kendi"},
     "GET /api/auth/devproxy": {"neden": "nginx auth_request (cihaz web vekili): 'network' + imzalı hedef çerezi.", "tur": "kendi"},
     "GET /api/auth/screen": {"neden": "nginx auth_request (/screen/, /screen/ws/): 'screen' + cihaz kapsamı.", "tur": "kendi"},
     "GET /api/auth/cast": {"neden": "nginx auth_request (/cast/): 'cast'.", "tur": "kendi"},

@@ -64,6 +64,7 @@ return [
     ['GET',    '/api/auth/profile/sessions', [Api\ProfileApi::class, 'sessions'], 'user'],
     ['GET',    '/api/auth/grafana',      [Api\AuthApi::class, 'grafana'],      'public'],
     ['GET',    '/api/auth/shell',        [Api\AuthApi::class, 'shell'],        'public'],
+    ['GET',    '/api/auth/hostshell',    [Api\AuthApi::class, 'hostShell'],   'public'],
     ['GET',    '/api/auth/devproxy',     [Api\DeviceWebProxyApi::class, 'proxyAuth'], 'public'],
     ['GET',    '/api/auth/screen',       [Api\AuthApi::class, 'screen'],       'public'],
     ['GET',    '/api/auth/cast',         [Api\AuthApi::class, 'cast'],         'public'],
@@ -228,6 +229,7 @@ return [
     ['POST',   '/api/backups/run',       [Api\BackupsApi::class, 'run'],        'backups.manage'],
     ['GET',    '/api/system/overview',   [Api\SystemInfoApi::class, 'overview'], 'system.overview'],
     // Sistem ▸ Kapat (kullanıcı isteği 2026-12-09): kontrollü kapatma — önizleme, başlat, vazgeç (bkz. ShutdownApi, Core\Shutdown).
+    ['POST',   '/api/system/host-shell', [Api\HostShellApi::class, 'open'],   'user'],
     ['GET',    '/api/system/shutdown',   [Api\ShutdownApi::class, 'preview'],   'system.shutdown'],
     ['POST',   '/api/system/shutdown',   [Api\ShutdownApi::class, 'start'],     'system.shutdown.manage'],
     ['POST',   '/api/system/shutdown/cancel', [Api\ShutdownApi::class, 'cancel'], 'system.shutdown.manage'],
