@@ -63,6 +63,13 @@ qx.Class.define("ankamon.ui.profile.UserMenu", {
         menu.add(b);
       });
     }
+    // Sunucu kabuğu (kullanıcı isteği 2026-12-15): yalnız sistem sahibi ankamon'a; Sistem ▸ Sunucu kabuğu sekmesine gider.
+    if (this.__user.username === "ankamon") {
+      const hs = item("Sunucu kabuğu");
+      hs.addListener("execute", go("Sunucu kabuğu"));
+      menu.addSeparator();
+      menu.add(hs);
+    }
     menu.addSeparator();
     const logout = item("Çıkış");
     logout.addListener("execute", async () => {
