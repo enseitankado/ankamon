@@ -103,7 +103,7 @@ ZAYIF_ROTA_IZINLERI: dict[str, dict[str, str]] = {
     "GET /api/auth/profile": {"neden": "Kendi profili."},
     "PATCH /api/auth/profile": {"neden": "Kendi profili (ad değişikliği mevcut parola ister)."},
     "GET /api/auth/profile/sessions": {"neden": "Kendi oturum geçmişi."},
-    "GET /api/network/locations": {"neden": "Fiziksel konum hazır listesi: 'network' / 'devices' / 'envanter' ister, RLS süzer.", "tur": "ic"},
+    "GET /api/network/locations": {"neden": "Fiziksel konum hazır listesi: 'network' / 'devices' / 'demirbas' ister, RLS süzer.", "tur": "ic"},
     "GET /api/device-health": {"neden": "Cihaz sağlığı: 'anomalies' ya da 'diagnose' ister (yola göre süzer).", "tur": "ic"},
     "GET /api/activity": {"neden": "Alt çubuk Ankamon logs: cihaz/kullanıcı olayları yalnız kısıtsız 'devices'/'network' sahibine.", "tur": "ic"},
     "GET /api/system/stats": {"neden": "Alt çubuk mini panelleri: sunucunun kendi CPU/RAM/disk/ağ oranları ve saati; cihaz verisi yok."},

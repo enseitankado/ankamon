@@ -54,7 +54,7 @@ pencere bileşim durumu değişince kapanır, bekçi onu hemen yeniden açar.
 
 Kilit yazısının altında "Cihaz kilitlenmiştir." (kullanıcı isteği 2026-11-11; önce "yönetici tarafından" yazıyordu) ve
 cihazın kimliği (info.json, kilitlerken Ankamon'daki kayıttan): takma ad (kod adı) büyükçe, altında eklentilerin
-satırları (ör. envanter numarası — ankamon.ext.device_identity_rows), bilgisayar adı, ETAP modeli/fazı, kablolu/kablosuz
+satırları (ör. demirbaş numarası — ankamon.ext.device_identity_rows), bilgisayar adı, ETAP modeli/fazı, kablolu/kablosuz
 MAC ve IP — kilitli cihazı bulmak/bildirmek için.
 
 Oturum yoklaması (executor/session_probe.py) SCRIPT'teki "L" satırıyla kilit durumunu okur
@@ -437,7 +437,7 @@ def identities(conn, device_ids: list[int]) -> dict[int, dict]:
                         "rows": [["Bilgisayar adı", r["hostname"] or ""],
                                  ["Kablolu MAC", (r["mac"] or "").upper()],
                                  ["Kablosuz MAC", (r["wifi_mac"] or "").upper()], ["IP", r["ip"] or ""]]}
-    # Eklentilerin kimlik satırları (ör. envanter numarası) kod adının hemen altına; çekirdek eklentiyi adıyla bilmez.
+    # Eklentilerin kimlik satırları (ör. demirbaş numarası) kod adının hemen altına; çekirdek eklentiyi adıyla bilmez.
     for device_id, extra in ext.device_identity_rows(conn, device_ids).items():
         if device_id in out:
             out[device_id]["rows"] = list(extra) + out[device_id]["rows"]

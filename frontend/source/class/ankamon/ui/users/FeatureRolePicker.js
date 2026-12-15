@@ -121,12 +121,12 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         keys: ["network", "network.manage"] },
       // Eklenti grupları (kullanıcı isteği 2026-12-10: her eklenti ekranı/sekmesi için Yok / Görür / Yönetir — görme yetkisi
       // X, yönetme X.manage; eklentinin eski geniş yetkisi alan yetkisi olarak kalır, eklentinin göçü onu alt yetkilere dağıttı).
-      { id: "envanter", label: "Envanter",
-        hint: "Envanter sayfası: Cihazlar sekmesi (envanter kartları, kart geçmişi, tarihe döndürme) ve Raporlar sekmesi (eklenti)",
-        keys: ["envanter", "envanter.cihazlar", "envanter.cihazlar.manage", "envanter.raporlar", "envanter.yonetim"] },
+      { id: "demirbas", label: "Demirbaş",
+        hint: "Demirbaş sayfası: Cihazlar sekmesi (demirbaş kartları, kart geçmişi, tarihe döndürme) ve Raporlar sekmesi (eklenti)",
+        keys: ["demirbas", "demirbas.cihazlar", "demirbas.cihazlar.manage", "demirbas.raporlar", "demirbas.yonetim"] },
       { id: "ariza", label: "Arıza ve servis",
         hint: "Arıza ve servis sayfası: Arızalar sekmesi (künyeler, işlemler, cihazın arıza geçmişi) ve Servis çağrıları sekmesi "
-          + "(eklenti; envanter kartları Envanter'den)",
+          + "(eklenti; demirbaş kartları Demirbaş'tan)",
         keys: ["ariza", "ariza.arizalar", "ariza.arizalar.manage", "ariza.servis", "ariza.servis.manage", "ariza.yonetim"] },
       // Mimari eklentisi (kullanıcı isteği 2026-12-07 düzenleme, 2026-12-10 görme): cihaz yetkisi gerektirmez — Varlıklar
       // ağacını göremeyen kullanıcıya da verilebilir. "mimari.edit" "mimari"nin Yönetir'idir (MANAGE_OF).
@@ -176,7 +176,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
 
     /**
      * Hazır roller. keys: rolün yetkileri (üst yetkiler kendiliğinden eklenir; katalogda olmayan atlanır — eklenti
-     * kurulu değilse ör. "envanter"). all: true → katalogdaki bütün yetkiler, except hariç.
+     * kurulu değilse ör. "demirbas"). all: true → katalogdaki bütün yetkiler, except hariç.
      */
     ROLES: [
       // Roller 2026-11-26'da her biri geçici bir kullanıcıyla gerçekten girilerek denetlendi (sol menü, cihaz sağ menüsü, API):
@@ -196,38 +196,38 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
           "devices.chat", "cast", "devices.sound", "mimari", "wifi"] },
       { id: "idareci", label: "İdareci / müdür yardımcısı",
         hint: "İzleme ve raporlar: genel bakış, ekranları izleme ve görüntü alma, oturumlar / ligler / loglar, sağlık ve "
-          + "sensörler, Varlıklar, Ankamon oturum denetimi, envanter kartları (salt okunur) ve raporları, arıza kaydı açma "
+          + "sensörler, Varlıklar, Ankamon oturum denetimi, demirbaş kartları (salt okunur) ve raporları, arıza kaydı açma "
           + "(servis çağrılarını görür), bina planları, Wi-Fi Monitör ve erişim noktası kayıtları (salt okunur). Cihaza müdahale "
           + "etmez (yalnız ekranı uyandırıp uyutabilir ve oturumları sorgulayabilir).",
         keys: ["dashboard", "devices", "screen", "screen.screenshot", "logs", "logs.system", "logs.command", "anomalies",
           "anomalies.status", "anomalies.reports", "anomalies.history", "anomalies.notify", "anomalies.kinds", "metrics", "network",
-          "logins", "envanter", "envanter.cihazlar", "envanter.raporlar", "ariza", "ariza.arizalar", "ariza.arizalar.manage",
+          "logins", "demirbas", "demirbas.cihazlar", "demirbas.raporlar", "ariza", "ariza.arizalar", "ariza.arizalar.manage",
           "ariza.servis", "mimari", "wifi", "wifi.ap"] },
-      { id: "envanter", label: "Envanter ve arıza sorumlusu",
-        hint: "Demirbaş ve arıza takibi: cihaz ve varlık kayıtlarını düzenleme, envanter kartları, arıza künyeleri ve dış "
+      { id: "demirbas", label: "Demirbaş ve arıza sorumlusu",
+        hint: "Demirbaş ve arıza takibi: cihaz ve varlık kayıtlarını düzenleme, demirbaş kartları, arıza künyeleri ve dış "
           + "servis (silme dahil), sağlık / sorun tespiti ve sensörler, bina planları (Mimari). Ekran izleme ve komut yok.",
-        keys: ["dashboard", "devices", "devices.manage", "network", "network.manage", "envanter", "envanter.cihazlar",
-          "envanter.cihazlar.manage", "envanter.raporlar", "envanter.yonetim", "ariza", "ariza.arizalar", "ariza.arizalar.manage",
+        keys: ["dashboard", "devices", "devices.manage", "network", "network.manage", "demirbas", "demirbas.cihazlar",
+          "demirbas.cihazlar.manage", "demirbas.raporlar", "demirbas.yonetim", "ariza", "ariza.arizalar", "ariza.arizalar.manage",
           "ariza.servis", "ariza.servis.manage", "ariza.yonetim", "anomalies", "diagnose", "anomalies.status", "anomalies.reports",
           "anomalies.reports.manage", "anomalies.history", "anomalies.kinds", "metrics", "mimari", "mimari.edit", "etap.ahenk"] },
       { id: "teknik", label: "Teknik servis / bakım",
         hint: "Donanım bakımı ve arıza giderme: aç/kapat, hazır işlemler, görev yöneticisi, sorun tespiti, antivirüs taraması, uzaktan ekran "
           + "müdahalesi, ses kontrolü, cihazda parolasız oturum açma, cihaz hesapları ve parolaları (yönetici hesapları hariç), ev "
-          + "dizini yedek/geri al, loglar, envanter ve arıza kaydı, bina planları (Mimari), Wi-Fi Monitör ve kablosuz erişim noktası, "
+          + "dizini yedek/geri al, loglar, demirbaş ve arıza kaydı, bina planları (Mimari), Wi-Fi Monitör ve kablosuz erişim noktası, "
           + "Ahenk sekmesi. Cihaz yönetici yetkisiyle serbest komut, web terminal, dosya sistemi, TiHA, Windows bakım işlemleri ve kalıcı silme yok.",
         keys: ["dashboard", "devices", "devices.manage", "power", "actions", "taskmgr", "diagnose", "antivirus", "antivirus.scan", "anomalies", "metrics",
           "anomalies.status", "anomalies.reports", "anomalies.reports.manage", "anomalies.history", "anomalies.notify", "anomalies.kinds",
           "logs", "logs.system", "logs.command", "screen", "screen.control", "screen.screenshot", "network", "devices.backup", "devices.restore",
-          "devices.users", "devices.passwords", "devices.login", "devices.sound", "envanter", "envanter.cihazlar",
-          "envanter.cihazlar.manage", "envanter.raporlar", "ariza", "ariza.arizalar", "ariza.arizalar.manage", "ariza.servis",
+          "devices.users", "devices.passwords", "devices.login", "devices.sound", "demirbas", "demirbas.cihazlar",
+          "demirbas.cihazlar.manage", "demirbas.raporlar", "ariza", "ariza.arizalar", "ariza.arizalar.manage", "ariza.servis",
           "ariza.servis.manage", "mimari", "mimari.edit", "etap.ahenk", "etap.ahenk.manage", "wifi", "wifi.manage", "wifi.ap",
           "wifi.ap.manage"] },
       { id: "bt", label: "Bilişim öğretmeni / BT sorumlusu",
         hint: "Tesisin günlük işletmesi: cihaz ve ağ yönetiminin tamamı (cihaz yönetici yetkisiyle komut, dosya sistemi, TiHA, parolalar, web "
           + "filtresi, bildirimler, zamanlanmış görevler dahil; Sistem ekranlarını görür). Kalıcı veri silme (loglar/oturum "
-          + "kayıtları/envanter ve arıza kayıtları), Ankamon oturum denetimi ve Ankamon sunucusunun yönetimi (servisler, "
+          + "kayıtları/demirbaş ve arıza kayıtları), Ankamon oturum denetimi ve Ankamon sunucusunun yönetimi (servisler, "
           + "eklentiler, yedek planı, kapatma) hariç.",
-        all: true, except: ["logs.manage", "sessions.manage", "sessions.hosts", "envanter.yonetim", "ariza.yonetim", "logins", "users.create",
+        all: true, except: ["logs.manage", "sessions.manage", "sessions.hosts", "demirbas.yonetim", "ariza.yonetim", "logins", "users.create",
           "infra.services.manage", "backups.manage", "system.extensions.manage", "system.update.manage", "system.shutdown", "system.shutdown.manage"] },
       { id: "tam", label: "Tam yetki (yönetici olmadan)",
         hint: "Listedeki bütün yetkiler (kendi yetkileri kadarıyla kullanıcı ekleme dahil). Var olan hesapları düzenleme/silme ve " +

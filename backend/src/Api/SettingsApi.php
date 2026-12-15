@@ -87,7 +87,7 @@ final class SettingsApi
                 'code' => mb_substr(trim((string) ($org['code'] ?? $current['code'])), 0, 40),
             ];
             // Tesis Envanteri kodunun il/ilçe/tesis parçaları: yalnız rakam, il ve ilçe en çok 2, tesis en çok 4 basamak
-            // (Envanter eklentisinin eski ayar doğrulamasıyla aynı sınırlar).
+            // (Demirbaş eklentisinin eski ayar doğrulamasıyla aynı sınırlar).
             foreach (\Ankamon\Core\FacilityInventoryCode::PARTS as $key => [$label, $digits]) {
                 $part = trim((string) ($org[$key] ?? $current[$key] ?? ''));
                 if ($part !== '' && !preg_match('/^[0-9]{1,' . $digits . '}$/', $part)) {
@@ -113,7 +113,7 @@ final class SettingsApi
 
     /**
      * organization.buildings doğrulaması: en çok 50 bina, sırayla no 1..N (istemcinin no'su yok sayılır), kod adı en çok 40,
-     * görünür ad en çok 80 karakter (kırpılmış). Envanter eklentisi bu biçimi okur: [{no, code, name}].
+     * görünür ad en çok 80 karakter (kırpılmış). Demirbaş eklentisi bu biçimi okur: [{no, code, name}].
      */
     private static function buildingsInput(mixed $input): array
     {

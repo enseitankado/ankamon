@@ -75,7 +75,7 @@ _spec.loader.exec_module(statik)
 # (ör. bulgu yolu VE sekme yetkisi — kullanıcı isteği 2026-12-10).
 IC_DENETIM = {
     "GET /api/device-health": [["anomalies", "diagnose"], ["anomalies.status", "anomalies.kinds"]],
-    "GET /api/network/locations": ["network", "devices", "envanter"],
+    "GET /api/network/locations": ["network", "devices", "demirbas"],
 }
 # Rota atomuna EK olarak işleyicinin istediği yetkiler (her alt listeden en az biri): rota bulgu yolunu, işleyici sekme
 # yetkisini denetler (Sağlık sekmeleri — kullanıcı isteği 2026-12-10).

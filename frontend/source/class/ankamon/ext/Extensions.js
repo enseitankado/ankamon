@@ -256,7 +256,7 @@ qx.Class.define("ankamon.ext.Extensions", {
      * currentTab çağırır). parent verilmezse sayfa kökte "Sistem"den önce durur; yol gösterimi ve ağaç sekmeleri
      * kendiliğinden gelir. icon: ağaçtaki metin simgesi (ui.Shell ICON gibi tek karakter). id çekirdek sayfalarla
      * çakışmamalı (çakışan yok sayılır). init() içinde yalnız enabled(ad) ise çağrılmalı.
-     * tabsInPathOnly: true → sekmeler sol menüde alt seçenek olarak görünmez, yalnız üst yol gösteriminde (Ankamon > Envanter >
+     * tabsInPathOnly: true → sekmeler sol menüde alt seçenek olarak görünmez, yalnız üst yol gösteriminde (Ankamon > Demirbaş >
      * Cihazlar) ve sayfanın sekme çubuğunda (ui.Shell __buildNode).
      */
     addPage(spec) {
@@ -269,7 +269,7 @@ qx.Class.define("ankamon.ext.Extensions", {
      * probe Wi-Fi cihazı) — ve Promise döndürebilir. İşaret yoksa düğme uyarır, run çağrılmaz.
      * Kaydı yapan eklentinin adı spec.ext'e yazılır (verilmemişse): pencere açılırken eklenti hâlâ yüklü ve etkin mi diye
      * GET /extensions/active'e sorar, değilse düğmeyi göstermez (kullanıcı isteği 2026-11-26: oturum içinde pasif yapılan
-     * Envanter'in "Envantere ekle" düğmesi kalıyordu).
+     * Demirbaş'ın "Demirbaş'a ekle" düğmesi kalıyordu).
      */
     addWifiTrustedAction(spec) {
       this.__wifiTrustedActions.push(Object.assign({ ext: this.__initializing }, spec));
@@ -277,7 +277,7 @@ qx.Class.define("ankamon.ext.Extensions", {
 
     /**
      * Cihaz ayrıntıları penceresine (ui.network.DeviceWindow — Varlıklar, varlık grupları, Akıllı Tahtalar) sekme ekler
-     * (kullanıcı isteği 2026-11-26: Envanter eklentisinin envanter kartı ilişkisi): {key, label, create({asset, device, user,
+     * (kullanıcı isteği 2026-11-26: Demirbaş eklentisinin demirbaş kartı ilişkisi): {key, label, create({asset, device, user,
      * win}) → qx widget | null}. asset ağ envanteri satırı (yoksa null), device cihaz kaydı (yoksa null). null dönen sekme
      * eklenmez; hata veren eklenti atlanır. init() içinde yalnız eklenti etkin ve kullanıcı yetkiliyse çağrılmalı.
      */
@@ -291,8 +291,8 @@ qx.Class.define("ankamon.ext.Extensions", {
     },
 
     /**
-     * Ağ ▸ Varlıklar sağ menüsünde «Varlığı düzenle»nin altına madde ekler (kullanıcı isteği 2026-12-15: Envanter eklentisinin
-     * «Envanter düzenle»si): {label, icon?, hint?, run({asset, device, user, refresh}) → Promise?}. Madde sağ tıklanan TEK
+     * Ağ ▸ Varlıklar sağ menüsünde «Varlığı düzenle»nin altına madde ekler (kullanıcı isteği 2026-12-15: Demirbaş eklentisinin
+     * «Demirbaş düzenle»si): {label, icon?, hint?, run({asset, device, user, refresh}) → Promise?}. Madde sağ tıklanan TEK
      * varlık içindir: asset ağ envanteri satırı, device cihaz kaydı (yoksa null), refresh() Varlıklar'ı tazeler (ör. kayıttan
      * sonra). Çoklu seçimde etikete o varlığın adı eklenir.
      * init() içinde yalnız eklenti etkin ve kullanıcı yetkiliyse çağrılmalı; kaydı yapan eklentinin adı spec.ext'e yazılır ve

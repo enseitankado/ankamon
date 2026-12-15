@@ -83,14 +83,14 @@ qx.Class.define("ankamon.page.Settings", {
       this.__section(orgBody, "Kuruluş",
         "Tesisin ya da kurumun adı ve kodu (ör. MEB kurum kodu). Bildirim başlıklarında görünür; Sağlık ▸ Bildirimler'deki ntfy konu önerisi bunlardan türetilir.", org);
       // Tesis Envanteri kodunun kurum parçaları (kullanıcı isteği 2026-11-13): ASIL KAYNAK burası — cihazların Fiziksel konum
-      // önerisi ve Envanter eklentisinin demirbaş numarası öneki (eklenti ayarı yalnız burası boşken kendi değerini kullanır).
+      // önerisi ve Demirbaş eklentisinin demirbaş numarası öneki (eklenti ayarı yalnız burası boşken kendi değerini kullanır).
       const facility = new ankamon.ui.Form();
       const o = settings.organization || {};
       facility.text("il_kodu", "İl kodu", o.il_kodu || "", "ör. 55 (en çok 2 basamak)");
       facility.text("ilce_kodu", "İlçe kodu", o.ilce_kodu || "", "ör. 11 (en çok 2 basamak)");
       facility.text("tesis_kodu", "Tesis kodu", o.tesis_kodu || "", "ör. 165 (en çok 4 basamak)");
       facility.softPlaceholders();
-      // Bağımsız binalar (kullanıcı isteği 2026-11-27): organization.buildings [{no, code, name}] — Envanter eklentisi de okur.
+      // Bağımsız binalar (kullanıcı isteği 2026-11-27): organization.buildings [{no, code, name}] — Demirbaş eklentisi de okur.
       const buildings = new ankamon.ui.FacilityBuildingsEditor(o.buildings || [],
         ["il_kodu", "ilce_kodu", "tesis_kodu"].map(key => facility.getField(key)));
       const facilityBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(10));
@@ -105,7 +105,7 @@ qx.Class.define("ankamon.page.Settings", {
       this.__section(orgBody, "Tesis Envanteri kodu",
         ankamon.ui.network.PhysicalLocation.HINT_HTML +
         "<br><br>Buradaki il, ilçe ve tesis kodları kodun ilk üç parçasıdır ve tüm Ankamon'da <b>asıl kaynaktır</b>: Konum açıklaması " +
-        "alanına yalnız bina.kat.salon yazılınca bu önek eklenir; Envanter eklentisi demirbaş numarasının önekini buradan alır (burası boşsa eklentinin kendi " +
+        "alanına yalnız bina.kat.salon yazılınca bu önek eklenir; Demirbaş eklentisi demirbaş numarasının önekini buradan alır (burası boşsa eklentinin kendi " +
         "ayarındaki kodlar kullanılır).", facilityBox, 760);
       // Mesai saatleri (kullanıcı isteği 2026-12-09): organization.work_hours — Açık kalan cihaz anomalisi (worker
       // anomaly/after_hours) bu saatlerin dışında çevrim içi görülen varlıkları bulur; tanımsızken o denetim çalışmaz.

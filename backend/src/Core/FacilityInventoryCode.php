@@ -12,7 +12,7 @@ namespace Ankamon\Core;
  * Tesis Envanteri Kodlama Sistemi (Hiyerarşik Fiziksel Lokasyon Kodlama ve Adresleme Sistemi): bir yerin adresi
  * il.ilçe.tesis.bina.kat.salon biçiminde, noktayla ayrılmış sayılardır (ör. 55.11.165.1.2.15 = 55 il, 11 ilçe, 165 tesis,
  * 1. bina, 2. kat, 15. salon). İlk üç parça kurumun kendisidir ve Ayarlar ▸ Kuruluş'ta bir kez girilir (asıl kaynak);
- * cihazların Fiziksel konum alanında ve Envanter eklentisinin demirbaş numarasında önek olarak kullanılır.
+ * cihazların Fiziksel konum alanında ve Demirbaş eklentisinin demirbaş numarasında önek olarak kullanılır.
  */
 final class FacilityInventoryCode
 {

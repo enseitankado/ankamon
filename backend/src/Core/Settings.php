@@ -56,7 +56,7 @@ final class Settings
         'screen_vnc_autoinstall' => true,
         // Kuruluş (Ayarlar ▸ Kuruluş): bildirim başlıklarında görünür, ntfy konu önerisi bundan türer. il/ilçe/tesis kodları
         // Tesis Envanteri Kodlama Sistemi'nin (il.ilçe.tesis.bina.kat.salon) önekidir: Fiziksel konum alanlarının önerisi ve
-        // Envanter eklentisinin demirbaş numarası buradan (asıl kaynak; bkz. Core\FacilityInventoryCode).
+        // Demirbaş eklentisinin demirbaş numarası buradan (asıl kaynak; bkz. Core\FacilityInventoryCode).
         // buildings: tesisin bağımsız binaları [{no: 1..N, code: kod adı, name: görünür ad}] — no, kodun 4. parçası (bina).
         // work_hours: tesisin mesai saatleri (null = tanımsız; biçim Core\FacilityWorkHours) — Açık kalan cihaz anomalisi.
         'organization' => ['name' => '', 'code' => '', 'il_kodu' => '', 'ilce_kodu' => '', 'tesis_kodu' => '', 'buildings' => [],

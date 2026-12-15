@@ -587,7 +587,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
           b.setEnabled(on);
           b.setOpacity(on ? 1 : ankamon.ui.devices.ActionBar.OFF_OPACITY);
         });
-        // Tek maddeli grup (ör. Envanter): alt menü yok, ana düğme o maddeyi çalıştırır (kullanıcı isteği 2026-12-13).
+        // Tek maddeli grup (ör. Demirbaş): alt menü yok, ana düğme o maddeyi çalıştırır (kullanıcı isteği 2026-12-13).
         const sole = this.__sole(group, leaves);
         w.arrow.setVisibility(leaves.length > 1 || group.menuOnly || (!group.primary && !sole) ? "visible" : "excluded");
         // Birincil madde zengin ipucu taşıyorsa (userData "ankamon.menuHint", HTML — ör. Ahenk ▸ ETAP kontrol)

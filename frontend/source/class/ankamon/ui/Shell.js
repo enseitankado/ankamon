@@ -946,7 +946,7 @@ qx.Class.define("ankamon.ui.Shell", {
       const node = branch ? new qx.ui.tree.TreeFolder(label) : new qx.ui.tree.TreeFile(label);
       this.__hideThemeIcon(node);
       node.setUserData("page", page);
-      // tabsInPathOnly (kullanıcı isteği 2026-12-04 — Sağlık, Arıza ve servis, Envanter): sekme yaprakları ağaçta durur ama
+      // tabsInPathOnly (kullanıcı isteği 2026-12-04 — Sağlık, Arıza ve servis, Demirbaş): sekme yaprakları ağaçta durur ama
       // sol menüde GÖRÜNMEZ — düğüm hep kapalı, aç/kapa oku yok. Yaprakları üst başlıktaki yol gösterimi okur (ui.ShellNavPath:
       // "Ankamon > Sağlık > Durum", Sağlık'a tıklayınca sekmeler listelenir); sekme seçilince soldaki vurgu düğümün kendisinde
       // (bkz. __markPathOnlyHost). Alt sayfası olan düğümde uygulanmaz (alt sayfalar da gizlenirdi).
@@ -1520,7 +1520,7 @@ qx.Class.define("ankamon.ui.Shell", {
       // yanlar yazılmaz; yalnız ne silinir, ne kalır ve dikkat edilecekler. Başka grupta olmayan yönetilebilir cihaz uyarısı kırmızı.
       let html = `<b>${esc(group.name)}</b> grubu silinsin mi? Yalnız grup tanımı ve ${group.members.length} varlıkla ` +
         "üyelik bağlantıları silinir; varlıklar Varlıklar listesinde kalır, cihaz kayıtları, loglar, oturum geçmişi, " +
-        "sensör verisi, envanter kartları ve öteki gruplar silinmez. Grubun sol menü düğümü ve altındaki görünümler " +
+        "sensör verisi, demirbaş kartları ve öteki gruplar silinmez. Grubun sol menü düğümü ve altındaki görünümler " +
         `(${subs}) kaybolur. İşlem geri alınamaz: grubu yeniden kurmak için varlıkları Varlıklar'da yeniden seçip grup ` +
         "oluşturmak gerekir.";
       if (children.length) {

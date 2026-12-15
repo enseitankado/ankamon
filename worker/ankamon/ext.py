@@ -12,7 +12,7 @@ görevi değeri şöyle okur:
 
 Cihaz kimliği satırları (device_identity_rows): ext/<ad>/worker/device_identity.py içinde
 ROWS(conn, device_ids) → {device_id: [[ad, değer], …]} tanımlayan eklenti, cihazın kilit ekranındaki kimlik
-bilgisine satır ekler (ör. envanter numarası). Çekirdek hiçbir eklentiyi adıyla bilmez.
+bilgisine satır ekler (ör. demirbaş numarası). Çekirdek hiçbir eklentiyi adıyla bilmez.
 
 Cihaz yoklamalarına eklenti parçaları (ext/<ad>/worker/device_probes.py — hepsi isteğe bağlı):
   - ACCOUNT_PROBES = [{"marker", "shell", "fact", "parse"}]: hesap listesi betiğine (executor/accounts.py) eklenen kabuk

@@ -50,7 +50,7 @@ qx.Class.define("ankamon.ui.devices.ActionIcons", {
       folders: '<path d="M9 3h3l2 2h5a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2"/><path d="M17 16v2a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2h2"/>',
       adjustments: '<path d="M12 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M4 6l8 0"/><path d="M16 6l4 0"/><path d="M6 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M4 12l2 0"/><path d="M10 12l10 0"/><path d="M15 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"/><path d="M4 18l11 0"/><path d="M19 18l1 0"/>',
       activity: '<path d="M3 12h4l3 8l4 -16l3 8h4"/>',
-      // Envanter araç çubuğu (2026-11-26): Ekle, Dışarı/İçeri aktar, Sil, arıza işleri.
+      // Demirbaş araç çubuğu (2026-11-26): Ekle, Dışarı/İçeri aktar, Sil, arıza işleri.
       plus: '<path d="M12 5l0 14"/><path d="M5 12l14 0"/>',
       download: '<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 11l5 5l5 -5"/><path d="M12 4l0 12"/>',
       upload: '<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2"/><path d="M7 9l5 -5l5 5"/><path d="M12 4l0 12"/>',
