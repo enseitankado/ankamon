@@ -78,11 +78,14 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      * kendiliğinden görünür (kullanıcı isteği 2026-11-09).
      * @param device {Map|null} null: yeni cihaz (takma ad ve kablolu MAC zorunlu)
      * @param opts {Map?} {noLabel: true} — takma ad alanı yok (Cihaz ayrıntıları'nda tek takma ad Genel sekmesinde);
-     *   {noLocation: true} — fiziksel konum alanı yok (aynı nedenle Genel sekmesinde)
-     * @return {Map} {form, read()} — read(): doğrulanmış değerler ya da (hata gösterilip) null
+     *   {noLocation: true} — fiziksel konum alanı yok (aynı nedenle Genel sekmesinde);
+     *   {form: Form} — alanlar yeni form yerine bu formun altına eklenir (Cihaz ayrıntıları ▸ Genel: tek hizalı liste; kullanıcı
+     *   isteği 2026-12-15); {noNotes: true} — Not alanı yok (başka formda)
+     * @return {Map} {form, read(), keys} — read(): doğrulanmış değerler ya da (hata gösterilip) null; keys: bu işlevin eklediği alanlar
      */
     deviceForm(device, opts = {}) {
-      const form = new ankamon.ui.Form();
+      const form = opts.form || new ankamon.ui.Form();
+      const keys = [];
       const adding = !device;
       device = device || { monitor_enabled: true, exporter_port: 9100 };
       // Yeni cihazda takma ad ve kablolu MAC zorunlu (bkz. DevicesApi::create): kablolu MAC cihazı ağ taramasında
@@ -92,15 +95,18 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const mark = adding ? " *" : "";
       if (!opts.noLabel) {
         form.text("label", "Takma ad" + mark, device.label, "ör. A Blok 2. Derslik");
+        keys.push("label");
       }
       if (!opts.noLocation) {
         // Fiziksel konum: Tesis Envanteri kodu (il.ilçe.tesis.bina.kat.salon) ya da serbest metin, hazır değer listeli.
+        keys.push("location");
         form.addField("location", ankamon.ui.network.PhysicalLocation.LABEL, ankamon.ui.network.PhysicalLocation.field(device.location));
       }
       // opts.noAddresses (kayıtlı cihaz, Cihaz ayrıntıları — kullanıcı isteği 2026-12-03): IP/MAC kutuları yok; salt okunurdular,
       // pencerenin bilgi tablosunda kopyala düğmeli satır olarak gösterilir.
       const addresses = adding || !opts.noAddresses;
       if (addresses) {
+        keys.push("ip", "mac", "wifi_mac");
         form.text("ip", "IP adresi", device.ip).setToolTipText(
           "Cihazın bilinen adresi. Ağ taraması cihazın MAC'ini başka adreste görürse ya da cihaz yeni adresinden log " +
           "gönderirse kendiliğinden güncellenir.");
@@ -111,7 +117,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           "Wi-Fi kartının kalıcı (fabrika) MAC adresi — isteğe bağlı. Cihaz açıkken Ankamon karttan okuyup kendiliğinden " +
           "doldurur. Cihaz Wi-Fi ile bağlıyken ağ taramasında tanınmasını sağlar; uzaktan uyandırma kablolu MAC ile yapılır.");
       }
+      // Sıra (kullanıcı isteği 2026-12-15): «Sensör verisi toplansın» sensör portundan önce.
+      form.check("monitor_enabled", "Sensör verisi toplansın", device.monitor_enabled !== false)
+        .setToolTipText("Sensör verisi bilgisayar ağda ulaşılabilir olduğunda toplanır.");
       form.text("exporter_port", "Sensör portu", String(device.exporter_port ?? 9100));
+      keys.push("monitor_enabled", "exporter_port", "os_family");
       // İşletim sistemi (kullanıcı isteği 2026-11-12): sağ menü / araç çubuğu / Komut çalıştır işlevleri buna göre seçilir
       // (platforms/README.md). Boş = kendiliğinden (SSH bilgisi, yoksa ağ taraması tahmini).
       const P = ankamon.ui.devices.Platforms;
@@ -124,13 +134,16 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       // öğrenilir; Kaydet bunları göndermez (pencere açıkken tarayıcının güncellediği değer eskisiyle ezilmesin).
       const locked = adding || !addresses ? [] : ["ip", "mac", "wifi_mac"];
       locked.forEach(key => form.getField(key).set({ readOnly: true }));
-      form.check("monitor_enabled", "Sensör verisi toplansın", device.monitor_enabled !== false)
-        .setToolTipText("Sensör verisi bilgisayar ağda ulaşılabilir olduğunda toplanır.");
       // "Bu bir akıllı tahtadır" işareti formdan kalktı (kullanıcı isteği 2026-11-10: varlık türü seçilebiliyor) — Genel ▸
       // Varlık türü "Akıllı tahta" seçilince devices.smart_board da işaretlenir (bkz. ui.network.DeviceWindow / DeviceBulkEdit).
-      form.addField("notes", "Not", new qx.ui.form.TextArea(device.notes || "").set({ wrap: true, autoSize: true, minimalLineHeight: 3 }));
+      if (!opts.noNotes) {
+        form.addField("notes", "Not", new qx.ui.form.TextArea(device.notes || "").set({ wrap: true, autoSize: true, minimalLineHeight: 3 }));
+        keys.push("notes");
+      }
       const read = () => {
-        const values = form.values();
+        const all = form.values();
+        const values = {};
+        keys.filter(key => key in all).forEach(key => (values[key] = all[key]));
         locked.forEach(key => delete values[key]);
         values.exporter_port = parseInt(values.exporter_port, 10) || 0;
         if (adding && (!values.label || !values.mac)) {
@@ -147,7 +160,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
         return values;
       };
-      return { form, read };
+      return { form, read, keys };
     },
 
     /**

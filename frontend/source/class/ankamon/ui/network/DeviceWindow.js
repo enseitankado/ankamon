@@ -31,11 +31,11 @@
  * yerini aldı — bkz. ui.DeviceOps.editDevice). Düzenle kipinde açılır, alttaki düğme "Kaydet".
  *
  * Sekmeler:
- *  - Genel: cihazın ağ envanteri kaydının düzenlenebilir alanları (network.manage) + bütün bilgiler (salt okunur,
- *    seçilip kopyalanabilir)
- *  - Cihaz: cihaz Cihazlar'da kayıtlıysa cihaza özel düzenlenebilir alanlar (kablosuz MAC, konum, sensör portu…;
- *    devices.manage). Alanlar ui.DeviceOps.deviceForm'dan gelir — cihaza eklenen yeni alan burada kendiliğinden görünür.
- *    Altında eklentilerin bölümleri (ankamon.ext.Extensions.addDeviceDetailsSection).
+ *  - Genel: ağ envanteri ve cihaz kaydının düzenlenebilir alanları (takma ad, konum, bilgisayar adı, tür, marka/model, sensör verisi
+ *    toplansın, sensör portu, işletim sistemi, not — tek hizalı liste; network.manage / devices.manage) + donanım dışındaki bilgiler
+ *    (salt okunur, seçilip kopyalanabilir)
+ *  - Donanım: donanımla ilgili bilgiler (marka, model, işlemci, RAM, disk, BIOS, seri no, Wi-Fi kartı, başarım skoru)
+ *  - Cihaz: yalnız eklentilerin bölümleri varsa (ankamon.ext.Extensions.addDeviceDetailsSection — ör. ETAP hesapları)
  *  - Portlar ve paylaşımlar: açık portlar/servisler ve ağ paylaşımları (varsa)
  *  - Eklenti sekmeleri (ankamon.ext.Extensions.addAssetDetailsTab — ör. Envanter eklentisinin "Envanter" sekmesi)
  * Kaydet yalnız değişen kaydı (cihaz ve/veya cihaz) yazar.
@@ -77,6 +77,54 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         return;
       }
       this.__show(asset, device, user, opts.onSaved);
+    },
+
+    /** Genel ▸ Bilgiler satırlarından Donanım sekmesine giden (donanımla ilgili) olanların adları (kullanıcı isteği 2026-12-15). */
+    HARDWARE_ROWS: ["Marka (MAC)", "Model", "Başarım skoru"],
+
+    /**
+     * Cihaz kaydının bilgi satırları, iki gruba ayrılmış: {general, hardware} (eski Cihaz ▸ Cihaz bilgileri). Ağ envanteri kaydı
+     * (asset) da varsa onda zaten olan satırlar (bilgisayar adı, durum, son log) yinelenmez.
+     */
+    deviceInfoRows(device, asset, lastLog) {
+      const F = ankamon.util.Format;
+      const HW = ankamon.ui.network.HardwareColumns;
+      const facts = device.facts || {};
+      const general = [];
+      if (!asset) {
+        general.push(["IP adresi", device.ip || "—"], ["Kablolu MAC", device.mac || "—"], ["Bilgisayar adı", device.hostname || "—"],
+          ["Durum", (device.alive ?? device.online) ? "Çevrim içi" : "Çevrim dışı"]);
+      }
+      // Kararlı ölçü + anlık not (tek kaynak page.Devices.manageableText/manageableNote — kullanıcı isteği 2026-11-24).
+      general.push(["Yönetilebilir", ankamon.page.Devices.manageableText(device) + (ankamon.page.Devices.manageableNote(device)
+        ? " — " + ankamon.page.Devices.manageableNote(device)
+        : device.ssh_login_failing && device.ssh_auth === "password"
+          ? (device.admin_password_missing
+            ? " — cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi)"
+            : " — yönetim servisi açık ama cihaz yönetici hesabıyla giriş reddediliyor (cihazın parolası farklı; Uzak bağlantı " +
+              "sekmesinden bu cihaza özel bilgi girilebilir)") : "")]);
+      if (!asset) {
+        general.push(["Son log", (lastLog ?? device.last_log_at) ? F.dateTime((lastLog ?? device.last_log_at) * 1000) : "—"]);
+      }
+      general.push([asset ? "İşletim sistemi (cihazdan)" : "İşletim sistemi", facts.os_name || "—"]);
+      // Fiziksel disk ve RAM (worker executor/hwphys; cihaz ilk yönetilebilir olduğunda okunur — kullanıcı isteği 2026-12-15).
+      const disk = HW.bytes(facts.phys_disk_bytes);
+      const ramTech = [facts.phys_ram_type, facts.phys_ram_speed ? `${facts.phys_ram_speed} MHz` : ""].filter(Boolean).join(" ");
+      const hardware = [
+        ["Donanım modeli", facts.product || "—"],
+        ["İşlemci", facts.cpu_model || "—"],
+        ["RAM", facts.phys_ram_bytes ? HW.memory(facts.phys_ram_bytes) + (ramTech ? ` ${ramTech}` : "") +
+          (facts.phys_ram_modules ? ` (${facts.phys_ram_modules} modül)` : "") + (facts.phys_ram_estimated ? " — tahmini" : "") : "—"],
+        ["Disk", disk ? [disk, facts.phys_disk_kind, facts.phys_disk_model].filter(Boolean).join(" ") : "—"],
+        ["BIOS", [facts.bios_vendor, facts.bios_version, facts.bios_date].filter(Boolean).join(" ") || "—"],
+        ["Seri no", facts.serial || facts.board_serial || "—"],
+        // Wi-Fi kartı (kullanıcı isteği 2026-11-11): fabrika MAC'i, modeli, sürücüsü ve desteklediği bantlar
+        // (worker executor/hwfacts — WIFI_CHIP/WIFI_BANDS; bantlar bir sonraki donanım toplamasında dolar).
+        ["Wi-Fi MAC", device.wifi_mac || facts.wifi_mac || "—"],
+        ["Wi-Fi kartı", [facts.wifi_chip, facts.wifi_driver ? `(${facts.wifi_driver} sürücüsü)` : ""].filter(Boolean).join(" ") || "—"],
+        ["Wi-Fi bantları", this.bands(facts)]
+      ];
+      return { general, hardware };
     },
 
     /** Genel ▸ Bilgiler satırlarının ipuçları: { "satır adı": metin } (şimdilik Başarım skoru — kullanıcı isteği 2026-12-13). */
@@ -191,13 +239,38 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       const lastLog = LogSensorStatus.lastLog(device);
       const F = ankamon.util.Format;
 
-      // Genel: düzenlenebilir cihaz alanları + bilgiler.
+      // Bilgi satırları iki gruba ayrılır (kullanıcı isteği 2026-12-15): donanımla ilgili olanlar «Donanım» sekmesinde, diğerleri
+      // Genel ▸ Bilgiler'de. Cihaz kaydındaki bilgiler (eski Cihaz ▸ Cihaz bilgileri) de aynı iki gruba dağılır.
+      const rows = asset ? this.infoRows(asset, device) : [];
+      if (lastLog !== null) {
+        rows.forEach(r => {
+          if (r[0] === "Son log") {
+            r[1] = lastLog ? F.dateTime(lastLog * 1000) : "log gelmedi";
+          }
+        });
+      }
+      const deviceRows = device ? this.deviceInfoRows(device, asset, lastLog) : { general: [], hardware: [] };
+      const general = rows.filter(r => !this.HARDWARE_ROWS.includes(r[0])).concat(deviceRows.general);
+      const hardware = rows.filter(r => this.HARDWARE_ROWS.includes(r[0])).concat(deviceRows.hardware);
+      const hints = asset ? this.infoHints(asset, device) : {};
+      const copy = {};
+      if (asset) {
+        Object.assign(copy, { "IP/Maske": asset.ip, "MAC": asset.mac });
+      } else if (device) {
+        Object.assign(copy, { "IP adresi": device.ip, "Kablolu MAC": device.mac });
+      }
+      if (device) {
+        copy["Wi-Fi MAC"] = device.wifi_mac || (device.facts || {}).wifi_mac;
+      }
+
+      // Genel: düzenlenebilir alanlar (ağ envanteri kaydı + cihaz kaydı — tek hizalı liste) + bilgiler.
       let assetForm = null;
       let typeBox = null;
-      if (asset) {
-        const general = this.__page("Genel");
+      let deviceFields = null;
+      if (asset || device) {
+        const page = this.__page("Genel");
         const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
-        if (can("network.manage")) {
+        if (asset && can("network.manage")) {
           assetForm = new ankamon.ui.Form();
           // Tek takma ad (kullanıcı bildirimi 2026-11-10: pencerede düzenlenen ad Akıllı Tahtalar grid'ine yansımıyordu — Genel'deki
           // ağ envanteri adı, Cihaz'daki cihaz kaydı adıydı). Cihaza bağlı cihazda değer grid'deki cihaz adıdır; kaydedince
@@ -219,7 +292,26 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
             "akıllı tahtalar grubu) bu türdeki varlıkları kendiliğinden alır.");
           assetForm.addField("device_type", "Varlık türü", typeBox);
           assetForm.text("model", "Marka / model", asset.model_manual, asset.model_auto ? `otomatik: ${asset.model_auto}` : "ör. HP LaserJet M402dn");
+        }
+        // Cihaz kaydının alanları (eski Cihaz sekmesi): Sensör verisi toplansın, Sensör portu, İşletim sistemi, Not — Genel'de,
+        // ağ envanteri alanlarının altında aynı hizada (kullanıcı isteği 2026-12-15). Not tek: cihaz kaydındaki ve ağ envanterindeki
+        // not aynı kutudan ikisine de yazılır; kayıtlı cihaz yoksa ağ envanteri notu gösterilir.
+        if (device && can("devices.manage")) {
+          // IP / MAC kutuları yok (kayıtlı cihazda salt okunurdular — kullanıcı isteği 2026-12-03): bilgi tablosunda kopyala düğmeli satırlar.
+          deviceFields = ankamon.ui.DeviceOps.deviceForm(device, { noLabel: !!assetForm, noLocation: !!assetForm, noAddresses: true,
+            form: assetForm || undefined });
+          const deviceForm = deviceFields.form;
+          if (assetForm) {
+            // Tek Not kutusu: cihaz kaydındaki, yoksa ağ envanterindeki not.
+            deviceForm.getField("notes").setValue(device.notes || asset.notes || "");
+          } else {
+            ["label", "location"].filter(key => deviceForm.getField(key)).forEach(key => deviceForm.emphasize(key));
+            body.add(deviceForm);
+          }
+        } else if (assetForm) {
           assetForm.text("notes", "Not", asset.notes);
+        }
+        if (assetForm) {
           // Takma ad ve konum açıklaması çok hafif öne çıkar (kullanıcı isteği 2026-12-03 — bkz. ui.Form emphasize). Takma ad
           // kutusunun yanındaki kopyala düğmesi kalktı (aynı gün ikinci istek).
           assetForm.emphasize("label");
@@ -229,66 +321,30 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           body.add(assetForm);
         }
         body.add(new qx.ui.basic.Label("Bilgiler").set({ font: "bold", marginTop: 6 }));
-        const rows = this.infoRows(asset, device);
-        if (lastLog !== null) {
-          rows.forEach(r => {
-            if (r[0] === "Son log") {
-              r[1] = lastLog ? F.dateTime(lastLog * 1000) : "log gelmedi";
-            }
-          });
-        }
-        body.add(this.__htmlTable(null, ["Alan", "Değer"], rows, [170, "1*"], plain,
-          { "IP/Maske": asset.ip, "MAC": asset.mac }, this.infoHints(asset, device)));
-        general.add(new qx.ui.container.Scroll(body), { flex: 1 });
-        tabs.add(general);
-      }
-
-      // Cihaz: cihaza özel düzenlenebilir alanlar (deviceForm — tek liste).
-      let deviceFields = null;
-      if (device) {
-        const page = this.__page("Cihaz");
-        const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
-        if (can("devices.manage")) {
-          // IP / MAC kutuları yok (kayıtlı cihazda salt okunurdular — kullanıcı isteği 2026-12-03): aşağıdaki Cihaz bilgileri
-          // tablosunda kopyala düğmeli satırlar. Genel sekmesi yoksa takma ad / konum burada, aynı hafif vurguyla.
-          deviceFields = ankamon.ui.DeviceOps.deviceForm(device, { noLabel: !!assetForm, noLocation: !!assetForm, noAddresses: true });
-          const deviceForm = deviceFields.form;
-          ["label", "location"].filter(key => deviceForm.getField(key)).forEach(key => deviceForm.emphasize(key));
-          body.add(deviceForm);
-        }
-        const facts = device.facts || {};
-        // IP / kablolu MAC satırları yalnız Genel sekmesi yokken (varsa oradaki Bilgiler tablosunda); Wi-Fi MAC her zaman.
-        const info = (asset ? [] : [["IP adresi", device.ip || "—"], ["Kablolu MAC", device.mac || "—"]]).concat([
-          ["Bilgisayar adı", device.hostname || "—"],
-          ["Durum", (device.alive ?? device.online) ? "Çevrim içi" : "Çevrim dışı"],
-          // Kararlı ölçü + anlık not (tek kaynak page.Devices.manageableText/manageableNote — kullanıcı isteği 2026-11-24).
-          ["Yönetilebilir", ankamon.page.Devices.manageableText(device) + (ankamon.page.Devices.manageableNote(device)
-            ? " — " + ankamon.page.Devices.manageableNote(device)
-            : device.ssh_login_failing && device.ssh_auth === "password"
-              ? (device.admin_password_missing
-                ? " — cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi)"
-                : " — yönetim servisi açık ama cihaz yönetici hesabıyla giriş reddediliyor (cihazın parolası farklı; Uzak bağlantı " +
-                  "sekmesinden bu cihaza özel bilgi girilebilir)") : "")],
-          ["Son log", (lastLog ?? device.last_log_at) ? F.dateTime((lastLog ?? device.last_log_at) * 1000) : "—"],
-          ["Model", facts.product || "—"],
-          ["İşlemci", facts.cpu_model || "—"],
-          ["İşletim sistemi", facts.os_name || "—"],
-          ["BIOS", [facts.bios_vendor, facts.bios_version, facts.bios_date].filter(Boolean).join(" ") || "—"],
-          ["Seri no", facts.serial || facts.board_serial || "—"],
-          // Wi-Fi kartı (kullanıcı isteği 2026-11-11): fabrika MAC'i, modeli, sürücüsü ve desteklediği bantlar
-          // (worker executor/hwfacts — WIFI_CHIP/WIFI_BANDS; bantlar bir sonraki donanım toplamasında dolar).
-          ["Wi-Fi MAC", device.wifi_mac || facts.wifi_mac || "—"],
-          ["Wi-Fi kartı", [facts.wifi_chip, facts.wifi_driver ? `(${facts.wifi_driver} sürücüsü)` : ""].filter(Boolean).join(" ") || "—"],
-          ["Wi-Fi bantları", ankamon.ui.network.DeviceWindow.bands(facts)]
-        ]);
-        body.add(new qx.ui.basic.Label("Cihaz bilgileri").set({ font: "bold", marginTop: 6 }));
-        body.add(this.__htmlTable(null, ["Alan", "Değer"], info, [170, "1*"], plain,
-          { "IP adresi": device.ip, "Kablolu MAC": device.mac, "Wi-Fi MAC": device.wifi_mac || facts.wifi_mac }));
-        // Eklentilerin bölümleri (ankamon.ext.Extensions.addDeviceDetailsSection — ör. ETAP eklentisinin ETAP hesapları, yalnız
-        // Pardus ETAP'ta); cihaza uygun olmayan bölüm hiç eklenmez.
-        ankamon.ext.Extensions.deviceDetailsSections(device, user, plain).forEach(section => body.add(section));
+        body.add(this.__htmlTable(null, ["Alan", "Değer"], general, [170, "1*"], plain, copy, hints));
         page.add(new qx.ui.container.Scroll(body), { flex: 1 });
         tabs.add(page);
+      }
+
+      // Donanım: donanımla ilgili bilgiler (Genel ▸ Bilgiler ve eski Cihaz ▸ Cihaz bilgileri'nden taşındı — kullanıcı isteği 2026-12-15).
+      if (hardware.length) {
+        const page = this.__page("Donanım");
+        const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
+        body.add(this.__htmlTable(null, ["Alan", "Değer"], hardware, [170, "1*"], plain, copy, hints));
+        // Eklentilerin bölümleri (ankamon.ext.Extensions.addDeviceDetailsSection — ör. ETAP eklentisinin ETAP hesapları, yalnız
+        // Pardus ETAP'ta); cihaza uygun olmayan bölüm hiç eklenmez.
+        page.add(new qx.ui.container.Scroll(body), { flex: 1 });
+        tabs.add(page);
+      }
+      if (device) {
+        const sections = ankamon.ext.Extensions.deviceDetailsSections(device, user, plain);
+        if (sections.length) {
+          const page = this.__page("Cihaz");
+          const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
+          sections.forEach(section => body.add(section));
+          page.add(new qx.ui.container.Scroll(body), { flex: 1 });
+          tabs.add(page);
+        }
       }
 
       // Uzak bağlantı (kullanıcı isteği 2026-12-01): yönetilebilirliği Hayır olan cihaza özel kullanıcı adı/parola; kayıtlı bilgi varsa
@@ -380,7 +436,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           if (deviceFields) {
             deviceValues = deviceFields.read();
             if (!deviceValues) {
-              tabs.setSelection([tabs.getChildren().find(p => p.getLabel() === "Cihaz")]);
+              tabs.setSelection([tabs.getChildren().find(p => p.getLabel() === "Genel")]);
               return;
             }
           }
@@ -389,6 +445,8 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
             let location = null;
             if (assetForm) {
               const values = assetForm.values();
+              // Form, cihaz kaydının alanlarını da taşır (Sensör portu…): ağ envanteri kaydına yalnız kendi alanları + ortak Not gider.
+              ["monitor_enabled", "exporter_port", "os_family"].forEach(key => delete values[key]);
               values.device_type = (typeBox.getValue() || "").trim();
               label = values.label;
               location = values.location;

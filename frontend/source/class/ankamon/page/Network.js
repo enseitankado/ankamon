@@ -228,6 +228,16 @@ qx.Class.define("ankamon.page.Network", {
         return d && d.sensors_at ? "Son sensör verisi: " + ankamon.util.Format.ago(d.sensors_at) : null;
       }
     });
+    // Disk ve RAM hücrelerinin ipucu satıra özgü (kullanıcı isteği 2026-12-15): disk türü/modeli, bellek teknolojisi ve hızı.
+    const HW = ankamon.ui.network.HardwareColumns;
+    [["hw_disk", "diskHint"], ["hw_ram", "ramHint"]].forEach(([id, fn]) => {
+      const column = this.__columns.find(c => c.id === id);
+      const general = column.hint;
+      column.cellHint = row => {
+        const d = deviceRow(row) && this.__devices && this.__devices.get(row[0]);
+        return (d && HW[fn](d.hw)) || general;
+      };
+    });
     this.__columns.forEach(column => {
       const hint = column.cellHint;
       if (hint) {

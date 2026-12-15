@@ -31,9 +31,9 @@ qx.Class.define("ankamon.ui.network.PerfScore", {
       return value ? "Nasıl hesaplandı: " + this.HOW + "." : this.EMPTY_HINT;
     },
 
-    /** Grid hücresi: binlik ayraçlı skor ("13.409"); ölçülmemişse boş. */
+    /** Grid hücresi: binlik ayraçsız skor ("13409"); ölçülmemişse boş. */
     text(device) {
-      return device && device.perf_score ? Number(device.perf_score).toLocaleString("tr-TR") : "";
+      return device && device.perf_score ? String(Math.round(Number(device.perf_score))) : "";
     },
 
     /** Grid sıralaması için hücre metninden sayı (boş = 0). */
@@ -51,7 +51,7 @@ qx.Class.define("ankamon.ui.network.PerfScore", {
         return "ölçülmedi — " + this.EMPTY_HINT;
       }
       const d = device.perf_detail || {};
-      const n = v => Number(v).toLocaleString("tr-TR");
+      const n = v => String(Math.round(Number(v)));
       const parts = [];
       if (d.compress && d.decompress) {
         parts.push(`sıkıştırma ${n(d.compress)} · açma ${n(d.decompress)}`);
@@ -66,7 +66,7 @@ qx.Class.define("ankamon.ui.network.PerfScore", {
     },
 
     /**
-     * Başarım skoru satırının ipucu (kullanıcı isteği 2026-12-13): değer satırda yalnız «13.409 MIPS»; ayrıntı ve ölçüm
+     * Başarım skoru satırının ipucu (kullanıcı isteği 2026-12-13): değer satırda yalnız «13409 MIPS»; ayrıntı ve ölçüm
      * yöntemi satırın üzerine gelince görünür. Ölçülmemişse boş.
      */
     infoHint(device) {
@@ -75,7 +75,7 @@ qx.Class.define("ankamon.ui.network.PerfScore", {
         return "";
       }
       const d = device.perf_detail || {};
-      const n = v => Number(v).toLocaleString("tr-TR");
+      const n = v => String(Math.round(Number(v)));
       const parts = [];
       if (d.compress && d.decompress) {
         parts.push(`sıkıştırma ${n(d.compress)} · açma ${n(d.decompress)}`);

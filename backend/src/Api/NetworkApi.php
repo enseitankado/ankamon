@@ -68,7 +68,10 @@ final class NetworkApi
         'mem_installed_bytes', 'mem_total_bytes', 'mem_type', 'mem_speed', 'mem_timing', 'mem_modules',
         'disk_model', 'disk_total_bytes', 'disk_rotational', 'smart_health', 'smart_life_left_pct',
         'gpu', 'gpu_shared_bytes', 'screens', 'touch', 'eth_chip', 'eth_speed_mbps', 'wifi_driver',
-        'os_name', 'kernel_version'];
+        'os_name', 'kernel_version',
+        // Fiziksel disk/RAM (worker executor/hwphys — cihaz ilk yönetilebilir olduğunda okunur): Disk ve RAM sütunlarının tek kaynağı.
+        'phys_disk_bytes', 'phys_disk_count', 'phys_disk_model', 'phys_disk_kind', 'phys_ram_bytes', 'phys_ram_modules',
+        'phys_ram_type', 'phys_ram_speed', 'phys_ram_estimated'];
 
     private const TEXT_LIMITS = ['label' => 120, 'device_type' => 60, 'model' => 160, 'notes' => 2000, 'hostname' => 160, 'location' => 120];
 

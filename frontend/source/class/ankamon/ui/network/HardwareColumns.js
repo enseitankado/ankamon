@@ -108,11 +108,22 @@ qx.Class.define("ankamon.ui.network.HardwareColumns", {
       return i < 0 ? [product, ""] : [product.slice(0, i), product.slice(i).trim()];
     },
 
-    /** Disk sütunu: "256 GB SSD" (dönen diskte "HDD"). */
+    /**
+     * Disk sütunu (kullanıcı isteği 2026-12-15): cihaza takılı fiziksel disklerin üretici kapasitesi — "500 GB" (worker
+     * executor/hwphys; USB/çıkarılabilir diskler sayılmaz). İşletim sisteminin gördüğü eski toplamdan (disk_total_bytes) beslenmez.
+     */
     disk(hw) {
-      const size = this.bytes(hw && hw.disk_total_bytes);
-      const rota = hw ? hw.disk_rotational : null;
-      return size ? size + (rota === 0 || rota === "0" ? " SSD" : rota ? " HDD" : "") : "";
+      return this.bytes(hw && hw.phys_disk_bytes);
+    },
+
+    /** Disk hücresinin ipucu: tür (SSD/HDD/NVMe), model, disk sayısı. */
+    diskHint(hw) {
+      if (!hw || !hw.phys_disk_bytes) {
+        return null;
+      }
+      const parts = [hw.phys_disk_kind, hw.phys_disk_model].filter(Boolean);
+      const count = Number(hw.phys_disk_count) > 1 ? ` (${hw.phys_disk_count} disk toplamı)` : "";
+      return (parts.length ? parts.join(" — ") : "Disk") + count + ". Üreticinin yazdığı kapasite; cihaz ilk yönetilebilir olduğunda okundu.";
     },
 
     /** İşlemci sütunu: markalama simgeleri atılmış model adı. */
@@ -120,10 +131,25 @@ qx.Class.define("ankamon.ui.network.HardwareColumns", {
       return hw && hw.cpu_model ? String(hw.cpu_model).replace(/\s+with Radeon.*$/i, "").replace(/\(R\)|\(TM\)|\(tm\)/g, "").trim() : "";
     },
 
-    /** RAM sütunu: "8 GB DDR3". */
+    /**
+     * RAM sütunu (kullanıcı isteği 2026-12-15): cihaza takılı fiziksel bellek miktarı — "8 GB" (modüllerin toplamı); teknoloji
+     * ve hız hücre ipucunda. İşletim sisteminin gördüğü eski miktardan (mem_total/mem_installed) beslenmez.
+     */
     ram(hw) {
-      const size = this.memory(hw && (hw.mem_installed_bytes || hw.mem_total_bytes));
-      return size ? size + (hw.mem_type ? " " + hw.mem_type : "") : "";
+      return this.memory(hw && hw.phys_ram_bytes);
+    },
+
+    /** RAM hücresinin ipucu: "DDR3 1600 MHz, 2 modül". */
+    ramHint(hw) {
+      if (!hw || !hw.phys_ram_bytes) {
+        return null;
+      }
+      const tech = [hw.phys_ram_type, hw.phys_ram_speed ? `${hw.phys_ram_speed} MHz` : ""].filter(Boolean).join(" ");
+      const modules = Number(hw.phys_ram_modules) > 0 ? `${hw.phys_ram_modules} modül` : "";
+      if (hw.phys_ram_estimated) {
+        return "Bellek modüllerinin ayrıntısı (tür, hız) okunamadı; miktar işletim sisteminin gördüğünden takılı boyuta yuvarlanarak tahmin edildi.";
+      }
+      return [tech, modules].filter(Boolean).join(", ") || "Bellek türü ve hızı okunamadı.";
     },
 
     /**
@@ -138,9 +164,11 @@ qx.Class.define("ankamon.ui.network.HardwareColumns", {
         { id: "hw_model", label: "Donanım modeli", width: 130,
           hint: "Cihazın modeli (ör. 14MB37C1): donanım bilgisindeki ürün adının geri kalanı. «Model» sütunu elle yazılan ya da taramada bulunan değeri gösterir. " + src },
         { id: "hw_serial", label: "Seri no", width: 130, hint: "Fabrikanın verdiği seri numarası (BIOS'tan okunur). " + src },
-        { id: "hw_disk", label: "Disk", width: 110, hint: "Diskin boyutu ve türü (SSD/HDD). " + src },
+        { id: "hw_disk", label: "Disk", width: 90, hint: "Cihaza takılı diskin üretici kapasitesi (tür ve model hücrenin ipucunda). Cihaz ilk " +
+            "yönetilebilir olduğunda işletim sistemine göre okunur; USB bellek gibi çıkarılabilir diskler sayılmaz." },
         { id: "hw_cpu", label: "İşlemci", width: 190, hint: "İşlemci modeli. " + src },
-        { id: "hw_ram", label: "RAM", width: 90, hint: "Takılı bellek miktarı ve türü. " + src },
+        { id: "hw_ram", label: "RAM", width: 80, hint: "Cihaza takılı fiziksel bellek (RAM) miktarı; teknolojisi ve hızı (ör. DDR3 1600 MHz) hücrenin " +
+            "ipucunda. Cihaz ilk yönetilebilir olduğunda işletim sistemine göre okunur." },
         { id: "hw_at", label: "Donanım alındı", width: 125, hint: "Donanım bilgisinin cihazdan en son alındığı an. " + src }
       ];
       this.FIELDS.filter(f => !this.SUMMARY_KEYS.includes(f[0])).forEach(f => {
@@ -167,9 +195,9 @@ qx.Class.define("ankamon.ui.network.HardwareColumns", {
     sortKey(columnId) {
       switch (columnId) {
         case "hw_disk": case "hw_disk_total_bytes":
-          return d => Number((d.hw || {}).disk_total_bytes) || 0;
+          return d => (columnId === "hw_disk" ? Number((d.hw || {}).phys_disk_bytes) : Number((d.hw || {}).disk_total_bytes)) || 0;
         case "hw_ram": case "hw_mem_installed_bytes":
-          return d => Number((d.hw || {}).mem_installed_bytes || (d.hw || {}).mem_total_bytes) || 0;
+          return d => (columnId === "hw_ram" ? Number((d.hw || {}).phys_ram_bytes) : Number((d.hw || {}).mem_installed_bytes || (d.hw || {}).mem_total_bytes)) || 0;
         case "hw_at":
           return d => d.hw_at || 0;
         default:
