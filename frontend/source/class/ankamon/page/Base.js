@@ -105,7 +105,11 @@ qx.Class.define("ankamon.page.Base", {
         ({ id: model.getColumnId(i + offset), label: model.getColumnName(i + offset) }));
       (opts.choicesFor || []).forEach(key => columns.filter(c => c.id === key || c.label === key).forEach(c => { c.choices = true; }));
       table.setUserData("offset", offset);
-      return Object.create(ankamon.page.Base.prototype)._makeFilterable(table, columns);
+      const page = Object.create(ankamon.page.Base.prototype);
+      page._user = opts.user || null;
+      // persist: "anahtar" + user → süzgeç değerleri oturum sahibinde saklanır (ui_prefs["<anahtar>.filters"]); eklenti grid'leri için.
+      const persist = opts.persist && opts.user ? opts.persist : null;
+      return page._makeFilterable(table, columns, persist ? { persist, persistSkip: opts.persistSkip } : null);
     },
 
     keepSortOnReload(model) {
@@ -1003,7 +1007,7 @@ qx.Class.define("ankamon.page.Base", {
      * değerleri süzme sırasında korunur). Eşleşme filterMatch ile (hazır listedeki "A" | "B" seçimleri dahil).
      * @return {Map} süzgeç kutuları (bkz. _addColumnFilters)
      */
-    _makeFilterable(table, columns) {
+    _makeFilterable(table, columns, extra) {
       const B = ankamon.page.Base;
       const model = table.getTableModel();
       const offset = table.getUserData("offset") ?? 1;
@@ -1018,7 +1022,7 @@ qx.Class.define("ankamon.page.Base", {
         all = rows || [];
         return inner.call(this, shown(), clearSorting);
       };
-      fields = this._addColumnFilters(table, columns, () => inner.call(model, shown()), { rows: () => all });
+      fields = this._addColumnFilters(table, columns, () => inner.call(model, shown()), Object.assign({ rows: () => all }, extra || {}));
       return fields;
     },
 
