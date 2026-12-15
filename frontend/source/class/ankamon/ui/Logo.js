@@ -83,6 +83,36 @@ qx.Class.define("ankamon.ui.Logo", {
         `<tspan fill="#ea580c">ANKA</tspan><tspan fill="currentColor">MON</tspan></text></svg>`;
     },
 
+    /**
+     * Giriş ekranı için perde açılışıyla beliren yatay logo: turuncu dikey bir ışık çubuğu soldan sağa ilerler,
+     * logo çubuğun arkasında açığa çıkar; çubuk sonunda söner (kullanıcı isteği 2026-12-15).
+     * Hareketi azaltma tercihi olan kullanıcıya logo animasyonsuz gösterilir.
+     */
+    revealSvg(height) {
+      const S = ankamon.ui.Logo;
+      if (!S.__revealStyled) {
+        S.__revealStyled = true;
+        qx.bom.Stylesheet.createElement(S.REVEAL_CSS);
+      }
+      return `<span class="ankamon-logo-reveal"><span class="ankamon-logo-reveal-art">${S.svg(height)}</span>` +
+        `<i class="ankamon-logo-reveal-bar"></i></span>`;
+    },
+
+    REVEAL_CSS: `
+      .ankamon-logo-reveal{position:relative;display:inline-block;line-height:0}
+      .ankamon-logo-reveal-art{display:inline-block;animation:ankamon-logo-wipe 1.5s cubic-bezier(.65,0,.35,1) .2s both}
+      .ankamon-logo-reveal-bar{position:absolute;top:0;bottom:0;width:3px;border-radius:2px;background:#ea580c;
+        box-shadow:0 0 12px rgba(234,88,12,.6);pointer-events:none;
+        animation:ankamon-logo-bar 1.5s cubic-bezier(.65,0,.35,1) .2s both,ankamon-logo-barout .45s ease 1.7s forwards}
+      @keyframes ankamon-logo-wipe{from{clip-path:inset(-20% 100% -20% 0)}to{clip-path:inset(-20% -2% -20% 0)}}
+      @keyframes ankamon-logo-bar{from{left:0}to{left:100%}}
+      @keyframes ankamon-logo-barout{to{opacity:0}}
+      @media (prefers-reduced-motion:reduce){
+        .ankamon-logo-reveal-art,.ankamon-logo-reveal-bar{animation:none}
+        .ankamon-logo-reveal-bar{display:none}
+      }
+    `,
+
     /** Yalnız simge (kare); frame verilmezse özgün mavi, "currentColor" ile zeminin yazı rengini alır. */
     icon(size, frame) {
       const S = ankamon.ui.Logo;
@@ -91,6 +121,7 @@ qx.Class.define("ankamon.ui.Logo", {
         `<defs>${p.defs}</defs>${p.body}</svg>`;
     },
 
-    __seq: 0
+    __seq: 0,
+    __revealStyled: false
   }
 });

@@ -46,7 +46,7 @@ qx.Class.define("ankamon.ui.Login", {
       decorator: new qx.ui.decoration.Decorator().set({ radius: 10, width: 1, color: "app-border" })
     });
 
-    card.add(new qx.ui.basic.Label(ankamon.ui.Logo.svg(60)).set({ rich: true, textColor: "text", alignX: "center" }));
+    card.add(new qx.ui.basic.Label(ankamon.ui.Logo.revealSvg(60)).set({ rich: true, textColor: "text", alignX: "center" }));
     card.add(new qx.ui.basic.Label(ankamon.ui.Login.SLOGAN).set({ textColor: "app-muted", alignX: "center" }));
     // Oturum açmadan görülen durum şeridi: çevrim içi / çevrim dışı yönetilebilir cihaz (ipucunda yönetilemeyenlerle
     // birlikte toplam) ve son otomatik taramalarda
