@@ -259,6 +259,9 @@ final class JobsApi
             // Disk SMART okuma aracının (smartmontools) Linux apt deposu ve Windows paketi (/data/smart-cache, nginx
             // /ankamon-smart/); aylık — göç 109, executor/smart_cache.py.
             'smart_cache_update' => ['devices.manage', 'SMART aracı önbelleğini güncelle', [], false],
+            // Hız testi (Ağlar ▸ Hız testi ▸ Geçmiş ▸ «Zamanlanmış görev ekle», kullanıcı isteği 2026-12-15): cihazsız, sunucunun
+            // internet hızını ölçer ve geçmişe yazar — worker speedtest_history.run_scheduled. Hız testi penceresinin yetkisi.
+            'speedtest_run' => ['network.manage', 'Hız testi', [], false],
             // Varlıklar / Akıllı Tahtalar sağ menüsü «İstemciyi kaldır…» (kullanıcı isteği 2026-12-10; göç 096): seçilen izler
             // cihazdan kaldırılır, cihaz kaydı silinir (Core\ClientUnenrollItems, worker executor/client_unenroll.py). Grup
             // kapsamında Yönetme düzeyi: device_ids gövdede (AssetGroupScope::guard).

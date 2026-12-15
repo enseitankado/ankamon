@@ -53,7 +53,7 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
      */
     GROUPS: [
       { id: "commands", label: "Cihaz komutları", types: ["action", "command"] },
-      { id: "checks", label: "Denetim ve tarama", types: ["diagnose", "anomaly_scan"] },
+      { id: "checks", label: "Denetim ve tarama", types: ["diagnose", "anomaly_scan", "speedtest_run"] },
       { id: "power", label: "Ekran ve güç", types: ["wol", "wake", "sleep", "screen_lock", "screen_unlock", "logout"] },
       { id: "ankamon", label: "Ankamon (varsayılan)",
         types: ["linux_pkg_cache_update", "screen_client_cache_update", "device_tools_update", "sevenzip_cache_update",
@@ -64,6 +64,9 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
     HINTS: {
       diagnose: "Haftalık otomatik uzak bağlantı denetiminin aynısı: sonuç Sağlık ▸ Denetle (denetim raporları) ve Sağlık ▸ Durum'a yansır. Kapalı cihazlar denetlenemez.",
       anomaly_scan: "Seçilen sürekli izleme denetimlerinin cihazda anlık yoklaması: sonuç Sağlık ▸ Denetle'ye yansır.",
+      speedtest_run: "Ankamon sunucusunun internet hızını (her ağ arabiriminde gecikme, indirme ve yükleme) ölçer ve sonucu Ağlar ▸ " +
+        "Hız testi ▸ Geçmiş sekmesine ekler. Ölçüm ~15 sn/arabirim sürer ve hattı doldurur; sık aralıklar ağı yorar — saatte bir " +
+        "ya da daha seyrek önerilir. Görev cihazlarda değil Ankamon sunucusunda çalışır (hedef seçilmez).",
       wol: "Kapalı cihazları Wake-on-LAN ile açar (cihazın BIOS'unda WoL açık olmalı).",
       wake: "Güç tasarrufuna girmiş (kararmış) ekranı uyandırır.",
       sleep: "Ekranı DPMS ile kapatır; dokunulunca açılır.",
@@ -142,7 +145,7 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       const s = schedule || {};
       const req = s.job_request || {};
       const root = qx.core.Init.getApplication().getRoot().getBounds() || { height: 800 };
-      const win = ankamon.ui.Dialog.window(schedule ? `Zamanlanmış görev — ${s.name}${readOnly ? " (yalnız görüntüleme)" : ""}`
+      const win = ankamon.ui.Dialog.window(schedule && !schedule.draft ? `Zamanlanmış görev — ${s.name}${readOnly ? " (yalnız görüntüleme)" : ""}`
         : "Yeni zamanlanmış görev", 720,
         { maximizable: true });
       win.set({ contentPadding: 10, height: Math.min(760, root.height - 40) });

@@ -80,7 +80,7 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
       measurePage.add(actBox, { flex: 1 });
 
       // ---- Geçmiş sekmesi
-      const history = new ankamon.ui.network.SpeedHistory();
+      const history = new ankamon.ui.network.SpeedHistory(n => dash.label(n));
       const historyPage = new qx.ui.tabview.Page("Geçmiş").set({ layout: new qx.ui.layout.Grow() });
       historyPage.add(history);
 
@@ -100,7 +100,7 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
       fewer.addListener("execute", () => activity.setLimit(10));
 
       // Ağ etkinliği: ölçüm durumundan (sürerken canlı, bitince son ortalama); durum dosyası yoksa geçmişteki son ölçüm.
-      let historyList = [];
+      let latestRun = null;   // son koşu {started, finished, activity} — Ölçüm sekmesinin ağ etkinliği
       const showActivity = state => {
         const running = state.state === "running";
         if (running) {
@@ -110,9 +110,9 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
         } else if (state.state === "done" && state.activity) {
           actBox.setLegend(`Ağ etkinliği — ölçüm süresince ortalama (${when(state.finished || state.started)})`);
           activity.setRows(state.activity, state.activity_note || "Ölçüm süresince ağda trafik görülmedi.");
-        } else if (historyList[0] && historyList[0].activity) {
-          actBox.setLegend(`Ağ etkinliği — ölçüm süresince ortalama (${when(historyList[0].finished || historyList[0].started)})`);
-          activity.setRows(historyList[0].activity, "Ölçüm süresince ağda trafik görülmedi.");
+        } else if (latestRun && latestRun.activity && latestRun.activity.length) {
+          actBox.setLegend(`Ağ etkinliği — ölçüm süresince ortalama (${when(latestRun.finished || latestRun.started)})`);
+          activity.setRows(latestRun.activity, "Ölçüm süresince ağda trafik görülmedi.");
         } else {
           actBox.setLegend("Ağ etkinliği");
           activity.setRows([], "Ağ etkinliği hız testiyle birlikte ölçülür: «Testi başlat».");
@@ -129,24 +129,20 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
         }));
         if (!win.isDisposed()) {
           dash.setNames(names);
-          history.setHistory(historyList, n => dash.label(n));
+          history.redraw();
         }
       }).catch(() => null);
 
-      const loadHistory = async () => {
-        try {
-          const res = await ankamon.io.Api.get("/network/speedtest/history");
-          if (win.isDisposed()) {
-            return;
-          }
-          historyList = res.history || [];
-          history.setHistory(historyList, n => dash.label(n));
-          historyPage.setLabel(`Geçmiş (${historyList.length})`);
-          showActivity(lastState);
-        } catch (e) {
-          // geçmiş okunamadı: grafik boş kalır
+      // Geçmiş: grafiğin kendisi sunucudan okur (SpeedHistory.reload); yüklenince sekme sayısı ve son koşunun etkinliği güncellenir.
+      history.addListener("loaded", e => {
+        if (win.isDisposed()) {
+          return;
         }
-      };
+        latestRun = e.getData().latest;
+        historyPage.setLabel(`Geçmiş (${e.getData().total})`);
+        showActivity(lastState);
+      });
+      const loadHistory = () => history.reload();
 
       const start = new qx.ui.form.Button("Testi başlat");
       const close = new qx.ui.form.Button("Kapat");

@@ -33,7 +33,6 @@ namespace Ankamon\Api;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Request;
-use Ankamon\Core\Settings;
 
 /**
  * Ağ ▸ Varlıklar ▸ Ağlar ▸ Hız testi (kullanıcı isteği 2026-12-14): sunucunun bütün arabirimlerinin internet hızı.
@@ -49,8 +48,6 @@ final class SpeedTestApi
     private const SKIP_IFACE = '/^(lo|docker|br-|veth|virbr|tun|tap)/';   // worker speedtest.SKIP ile aynı
     private const STALE_AFTER = 600;   // sn; süreç ölmüş ya da takılmışsa «çalışıyor» durumu bu süreden sonra yok sayılır
     private const STARTUP_GRACE = 20;
-    private const HISTORY_KEY = 'speedtest_history';
-    private const HISTORY_MAX = 50;    // saklanan en çok ölçüm (en yeni başta)  // sn; başlatılan sürecin kendi pid'ini yazmasını (python başlangıcı) bekleme süresi
 
     /** Son/süren ölçümün durumu: {state: none|running|done, results: [...], …} (bkz. worker speedtest.py). */
     public function status(Request $request, array $user): array
@@ -80,17 +77,67 @@ final class SpeedTestApi
         return $out;
     }
 
-    /** Geçmiş ölçümler (en yeni başta): [{started, finished, interrupted, target, results}] — Hız testi ▸ Geçmiş sekmesi. */
+    /**
+     * Geçmiş ölçümler — Hız testi ▸ Geçmiş sekmesi (kullanıcı isteği 2026-12-15: binlerce ölçüm). Yanıt zaman aralığına
+     * (from/to, epoch sn; yoksa bütün kayıt) ve istenen en çok «buckets» (varsayılan 240) zaman kovasına göre SQL'de toplanır:
+     * kova başına arabirim başına ortalama / en düşük / en yüksek (indirme, yükleme Mb/s; gecikme ms). Aralıktaki ölçüm sayısı
+     * kovadan azsa ham noktalar döner (bucket 0). «span» bütün kaydın ilk/son zamanı, «latest» son koşunun ağ etkinliği.
+     * @return array{span: array, total: int, bucket: int, from: int, to: int, ifaces: array, points: array, latest: ?array}
+     */
     public function history(Request $request, array $user): array
     {
-        $list = Settings::get(self::HISTORY_KEY);
-        return ['history' => is_array($list) ? array_values($list) : []];
+        $span = Db::one('SELECT MIN(ts) AS first, MAX(ts) AS last, COUNT(DISTINCT started) AS runs FROM speedtest_points') ?? [];
+        $first = (int) ($span['first'] ?? 0);
+        $last = (int) ($span['last'] ?? 0);
+        $from = max($first, (int) $request->query('from', '0'));
+        $to = (int) $request->query('to', '0');
+        $to = $to > 0 ? min($last, $to) : $last;
+        $buckets = max(20, min(800, (int) $request->query('buckets', '240')));
+        $iface = trim((string) $request->query('iface', ''));
+        $where = 'ts BETWEEN ? AND ?' . ($iface !== '' ? ' AND name = ?' : '');
+        $args = [$from, $to] + ($iface !== '' ? [2 => $iface] : []);
+        $inRange = (int) Db::value("SELECT COUNT(*) FROM speedtest_points WHERE $where", $args);
+        $bucket = 0;
+        if ($inRange > $buckets) {
+            // «Güzel» kova uzunlukları; aralık en çok $buckets kovaya düşsün.
+            $need = (int) ceil(max(1, $to - $from) / $buckets);
+            foreach ([60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800] as $size) {
+                $bucket = $size;
+                if ($size >= $need) {
+                    break;
+                }
+            }
+        }
+        $group = $bucket > 0 ? '(ts / ?::bigint) * ?::bigint' : 'ts';
+        $stat = static fn(string $col): string => "AVG($col) AS {$col}_avg, MIN($col) AS {$col}_min, MAX($col) AS {$col}_max";
+        $rows = Db::all(
+            "SELECT $group AS t, name, COUNT(*) AS n, " . $stat('down_mbps') . ', ' . $stat('up_mbps') . ', ' . $stat('ping_ms') . "
+             FROM speedtest_points WHERE $where AND (down_mbps IS NOT NULL OR up_mbps IS NOT NULL OR ping_ms IS NOT NULL)
+             GROUP BY 1, name ORDER BY 1, name",
+            array_merge($bucket > 0 ? [$bucket, $bucket] : [], $args)
+        );
+        $triple = static fn(array $r, string $col): ?array => $r["{$col}_avg"] === null ? null
+            : [round((float) $r["{$col}_avg"], 2), round((float) $r["{$col}_min"], 2), round((float) $r["{$col}_max"], 2)];
+        $points = array_map(static fn(array $r): array => [
+            't' => (int) $r['t'], 'name' => $r['name'], 'n' => (int) $r['n'],
+            'down' => $triple($r, 'down_mbps'), 'up' => $triple($r, 'up_mbps'), 'ping' => $triple($r, 'ping_ms'),
+        ], $rows);
+        $latest = Db::one('SELECT started, finished, activity FROM speedtest_runs ORDER BY started DESC LIMIT 1');
+        if ($latest !== null) {
+            $latest = ['started' => (int) $latest['started'], 'finished' => $latest['finished'] === null ? null : (int) $latest['finished'],
+                'activity' => json_decode((string) $latest['activity'], true) ?: []];
+        }
+        return [
+            'span' => ['first' => $first, 'last' => $last], 'total' => (int) ($span['runs'] ?? 0), 'bucket' => $bucket, 'from' => $from,
+            'to' => $to, 'ifaces' => array_column(Db::all('SELECT DISTINCT name FROM speedtest_points ORDER BY name'), 'name'),
+            'points' => $points, 'latest' => $latest,
+        ];
     }
 
     /**
      * Biten ölçümü geçmişe bir kez ekler (kullanıcı isteği 2026-12-15). Ölçümü yapan süreç veritabanına bağlanmadığından kayıt,
-     * bitmiş durumu ilk okuyan istekte yapılır; kilit + «started» denetimi aynı ölçümün iki kez yazılmasını önler, durum dosyası
-     * «recorded» ile işaretlenir.
+     * bitmiş durumu ilk okuyan istekte (ya da zamanlanmış görev bitince worker'da — speedtest_history.record) yapılır; kilit +
+     * «started» tekilliği aynı ölçümün iki kez yazılmasını önler, durum dosyası «recorded» ile işaretlenir.
      */
     private static function record(array $state): void
     {
@@ -103,18 +150,27 @@ final class SpeedTestApi
             if ($fresh['state'] !== 'done' || !empty($fresh['recorded']) || ($fresh['started'] ?? null) !== ($state['started'] ?? null)) {
                 return;
             }
-            $list = Settings::get(self::HISTORY_KEY);
-            $list = is_array($list) ? array_values($list) : [];
-            if (!array_filter($list, fn($h) => ($h['started'] ?? null) === $fresh['started'])) {
-                $keep = ['name', 'kind', 'ip', 'link_mbps', 'duplex', 'ping_ms', 'down_mbps', 'up_mbps', 'remote_ip', 'error', 'skipped'];
-                array_unshift($list, [
-                    'started' => $fresh['started'], 'finished' => $fresh['finished'] ?? null, 'interrupted' => !empty($fresh['interrupted']),
-                    'target' => $fresh['target'] ?? null,
-                    'activity' => array_slice((array) ($fresh['activity'] ?? []), 0, 300),
-                    'results' => array_map(fn($r) => array_intersect_key((array) $r, array_flip($keep)), $fresh['results'] ?? []),
-                ]);
-                Settings::set(self::HISTORY_KEY, array_slice($list, 0, self::HISTORY_MAX));
-            }
+            $started = (int) $fresh['started'];
+            $ts = (int) ($fresh['finished'] ?? $started);
+            Db::transaction(static function () use ($fresh, $started, $ts): void {
+                Db::exec(
+                    'INSERT INTO speedtest_runs (started, finished, interrupted, target, activity) VALUES (?, ?, ?::boolean, ?::jsonb, ?::jsonb)
+                     ON CONFLICT DO NOTHING',
+                    [$started, $fresh['finished'] ?? null, !empty($fresh['interrupted']) ? 'true' : 'false',
+                        json_encode($fresh['target'] ?? null), json_encode(array_slice((array) ($fresh['activity'] ?? []), 0, 300), JSON_UNESCAPED_UNICODE)]
+                );
+                foreach ((array) ($fresh['results'] ?? []) as $r) {
+                    if (!empty($r['skipped']) || empty($r['name'])) {
+                        continue;
+                    }
+                    Db::exec(
+                        'INSERT INTO speedtest_points (started, name, ts, kind, ip, link_mbps, duplex, ping_ms, down_mbps, up_mbps, remote_ip, error)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING',
+                        [$started, $r['name'], $ts, $r['kind'] ?? null, $r['ip'] ?? null, $r['link_mbps'] ?? null, $r['duplex'] ?? null,
+                            $r['ping_ms'] ?? null, $r['down_mbps'] ?? null, $r['up_mbps'] ?? null, $r['remote_ip'] ?? null, $r['error'] ?? null]
+                    );
+                }
+            });
             // Yarıda kesilen (süreç ölmüş) ölçümün dosyası «running» kalır: işaret yalnız gerçekten bitmiş dosyaya yazılır.
             $raw = json_decode((string) @file_get_contents(self::STATE), true);
             if (is_array($raw) && ($raw['state'] ?? '') === 'done' && ($raw['started'] ?? null) === $fresh['started']) {
