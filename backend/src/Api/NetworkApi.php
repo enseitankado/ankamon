@@ -65,8 +65,8 @@ final class NetworkApi
      */
     private const HW_KEYS = ['product', 'serial', 'motherboard_model', 'bios_version', 'arch',
         'cpu_model', 'cpu_cores', 'cpu_phys_cores', 'cpu_max_mhz',
-        'mem_installed_bytes', 'mem_total_bytes', 'mem_type', 'mem_speed', 'mem_timing', 'mem_modules',
-        'disk_model', 'disk_total_bytes', 'disk_rotational', 'smart_health', 'smart_life_left_pct',
+        'mem_type', 'mem_speed', 'mem_timing', 'mem_modules',
+        'disk_model', 'disk_rotational', 'smart_health', 'smart_life_left_pct',
         'gpu', 'gpu_shared_bytes', 'screens', 'touch', 'eth_chip', 'eth_speed_mbps', 'eth_max_mbps', 'wifi_driver',
         'os_name', 'kernel_version',
         // Fiziksel disk/RAM (worker executor/hwphys — cihaz ilk yönetilebilir olduğunda okunur): Disk ve RAM sütunlarının tek kaynağı.

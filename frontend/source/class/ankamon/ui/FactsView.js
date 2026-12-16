@@ -60,24 +60,14 @@ qx.Class.define("ankamon.ui.FactsView", {
     },
 
     /**
-     * RAM metni (Bilgi kartı, Cihazlar grid'i, Ekranlar donanım satırı ortak): TAKILI bellek (SMBIOS,
-     * mem_installed_bytes — "8 GB DDR3"); henüz toplanmamışsa işletim sisteminin gördüğü MemTotal
-     * (~7.2 GB). Takılı değer GiB tam sayıysa ondalıksız yazılır. Tümleşik (paylaşımlı) grafik
-     * RAM'den pay ayırıyorsa (gpu_shared_bytes — bkz. worker executor/hwfacts.py) o da eklenir.
-     * @param withType {Boolean?} bellek türü (DDR3…) ve paylaşımlı ekran belleği — varsayılan evet
-     *   (Cihazlar grid'inin dar RAM sütunu yalnız boyutu ister)
+     * Bilgi kartının RAM miktarı: TAKILI bellek (SMBIOS, mem_installed_bytes — "8 GB"); henüz toplanmamışsa işletim
+     * sisteminin gördüğü MemTotal (~7.2 GB). Takılı değer GiB tam sayıysa ondalıksız yazılır. Grid'ler ve ekran donanım
+     * satırı bunu DEĞİL, Cihaz ayrıntıları ▸ Donanım'ın kaynağını kullanır (phys_* — ui.network.HardwareColumns.ram).
      */
-    ramText(f, withType = true) {
+    ramText(f) {
       if (f.mem_installed_bytes) {
         const gib = f.mem_installed_bytes / 1073741824;
-        const size = (Number.isInteger(gib) ? gib : gib.toFixed(1)) + " GB";
-        if (!withType) {
-          return size;
-        }
-        const shared = f.gpu_shared_bytes
-          ? ` (${f.gpu_shared_bytes >= 1073741824 ? (f.gpu_shared_bytes / 1073741824).toFixed(1).replace(/\.0$/, "") + " GB"
-            : Math.round(f.gpu_shared_bytes / 1048576) + " MB"} ekran belleği)` : "";
-        return (f.mem_type ? `${size} ${f.mem_type}` : size) + shared;
+        return (Number.isInteger(gib) ? gib : gib.toFixed(1)) + " GB";
       }
       return f.mem_total_bytes ? ankamon.util.Format.bytes(f.mem_total_bytes) : "";
     },
@@ -499,7 +489,7 @@ qx.Class.define("ankamon.ui.FactsView", {
 
       section("Bellek");
       row("RAM", f.mem_installed_bytes || f.mem_total_bytes
-        ? join(ankamon.ui.FactsView.ramText(f, false) + (f.mem_type ? ` ${f.mem_type}` : "") +
+        ? join(ankamon.ui.FactsView.ramText(f) + (f.mem_type ? ` ${f.mem_type}` : "") +
             (f.mem_speed ? ` ${f.mem_speed}` : "") + (f.mem_modules > 1 ? ` (${f.mem_modules} modül)` : ""),
           f.gpu_shared_bytes ? `ekran belleği ${bytes(f.gpu_shared_bytes)}` : null,
           f.mem_installed_bytes && f.mem_total_bytes ? `sistemde ${bytes(f.mem_total_bytes)}` : null,

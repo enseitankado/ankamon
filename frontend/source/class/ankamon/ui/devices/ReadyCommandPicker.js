@@ -139,7 +139,8 @@ qx.Class.define("ankamon.ui.devices.ReadyCommandPicker", {
           leaf.setUserData("ankamon.category", category);
           leaf.setUserData("ankamon.itemText", text);
           leaf.setUserData("ankamon.search", fold([category, title, Catalog.description(model)].join(" ")));
-          leaf.addListener("tap", () => this.__commit(leaf));
+          // Seçili komuta yeniden tıklamak seçimi kaldırır (Komut çalıştır penceresinde serbest komuta dönüş yolu).
+          leaf.addListener("tap", () => this.__commit(this.__chosen === leaf ? null : leaf));
           folder.add(leaf);
           this.__leaves.push(leaf);
         });

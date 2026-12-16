@@ -119,8 +119,8 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
         "açık, düzey %65; 'Sessiz': ses kapatılmış. Hiç okunmamışsa, ekran kapalıyken (ses çıkışı görünmez) ya da cihaz " +
         "çevrim dışıyken boş kalır. '≤50': Yönet ▸ Ses kontrolü ▸ Sesi sınırla ile konan en yüksek düzey — cihazdaki " +
         "kullanıcı sesi bunun üstüne çıkaramaz (sınır 30 saniyede bir okunur). Yönet ▸ Ses kontrolü ile kapatılır, ayarlanır, sınırlanır.",
-      disk_total: "Cihazın disk kapasitesi. Cihaz ilk tanındığında uzaktan yönetim bağlantısıyla donanım bilgisi toplanırken okunur.",
-      ram_total: "Cihazın bellek (RAM) miktarı. Donanım bilgisi toplanırken uzaktan yönetim bağlantısıyla okunur.",
+      disk_total: "Cihaza takılı diskin kapasitesi — Cihaz ayrıntıları ▸ Donanım ▸ Disk ile aynı değer. Okunmadıysa boştur.",
+      ram_total: "Cihaza takılı bellek (RAM) miktarı — Cihaz ayrıntıları ▸ Donanım ▸ RAM ile aynı değer. Okunmadıysa boştur.",
       bios: "Anakartın yazılımı olan BIOS'un sürümü. Donanım bilgisi toplanırken cihazın kendisinden okunur.",
       kernel: "Cihazdaki Linux çekirdeğinin (işletim sisteminin kalbi) sürümü. Uzaktan yönetim bağlantısıyla cihaza sorulur.",
       board_model: "Cihazın içindeki anakartın modeli. Donanım bilgisi toplanırken cihazın kendisinden okunur.",

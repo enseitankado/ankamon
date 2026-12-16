@@ -42,9 +42,10 @@ qx.Class.define("ankamon.ui.network.HardwareColumns", {
       ["product", "Ürün"], ["serial", "Seri no"], ["motherboard_model", "Anakart"], ["bios_version", "BIOS sürümü"],
       ["cpu_model", "İşlemci"], ["cpu_cores", "Çekirdek (iş parçacığı)"], ["cpu_phys_cores", "Fiziksel çekirdek"],
       ["cpu_max_mhz", "İşlemci en yüksek hız", "mhz"], ["arch", "Mimari"],
-      ["mem_installed_bytes", "Takılı bellek (RAM)", "bayt"], ["mem_total_bytes", "Kullanılabilir bellek", "bayt"],
+      // RAM miktarı ve disk kapasitesi burada ayrıntı sütunu DEĞİL: tek kaynakları «RAM» ve «Disk» sütunlarıdır (phys_* —
+      // kullanıcı isteği 2026-12-16).
       ["mem_type", "Bellek türü"], ["mem_speed", "Bellek hızı"], ["mem_timing", "Bellek zamanlaması (SPD)"], ["mem_modules", "Bellek modülü sayısı"],
-      ["disk_model", "Disk modeli"], ["disk_total_bytes", "Disk kapasitesi", "bayt"], ["disk_rotational", "Disk türü", "ssd"],
+      ["disk_model", "Disk modeli"], ["disk_rotational", "Disk türü", "ssd"],
       ["smart_health", "Disk sağlığı (SMART)"], ["smart_life_left_pct", "Disk kalan ömür", "yuzde"],
       ["gpu", "Ekran kartı"], ["gpu_shared_bytes", "Ekran kartı belleği", "bayt"], ["screens", "Ekranlar"],
       ["touch", "Dokunmatik"], ["eth_chip", "Kablolu ağ kartı"], ["eth_speed_mbps", "Kablolu bağlantı hızı", "mbps"],
@@ -112,6 +113,7 @@ qx.Class.define("ankamon.ui.network.HardwareColumns", {
     /**
      * Disk sütunu (kullanıcı isteği 2026-12-15): cihaza takılı fiziksel disklerin üretici kapasitesi — "500 GB" (worker
      * executor/hwphys; USB/çıkarılabilir diskler sayılmaz). İşletim sisteminin gördüğü eski toplamdan (disk_total_bytes) beslenmez.
+     * Bütün grid'lerin Disk hücresi buradan geçer (Varlıklar, grup görünümleri).
      */
     disk(hw) {
       return this.bytes(hw && hw.phys_disk_bytes);
@@ -195,10 +197,10 @@ qx.Class.define("ankamon.ui.network.HardwareColumns", {
     /** Sayıya ya da zamana göre sıralanan sütunlar için (aygıt) → anahtar işlevi; yoksa null (metin sırası). */
     sortKey(columnId) {
       switch (columnId) {
-        case "hw_disk": case "hw_disk_total_bytes":
-          return d => (columnId === "hw_disk" ? Number((d.hw || {}).phys_disk_bytes) : Number((d.hw || {}).disk_total_bytes)) || 0;
-        case "hw_ram": case "hw_mem_installed_bytes":
-          return d => (columnId === "hw_ram" ? Number((d.hw || {}).phys_ram_bytes) : Number((d.hw || {}).mem_installed_bytes || (d.hw || {}).mem_total_bytes)) || 0;
+        case "hw_disk":
+          return d => Number((d.hw || {}).phys_disk_bytes) || 0;
+        case "hw_ram":
+          return d => Number((d.hw || {}).phys_ram_bytes) || 0;
         case "hw_at":
           return d => d.hw_at || 0;
         default:

@@ -96,7 +96,8 @@ qx.Class.define("ankamon.page.Devices", {
       // Bkz. Devices.soundText, ui.devices.SoundControl.tip.
       { id: "sound", label: "Ses", hint: "Bilgisayarın sesi: %65 = düzey, Sessiz = ses kapalı, ≤50 = Yönet ▸ Ses kontrolü ▸ Sesi sınırla ile "
         + "konan en yüksek düzey (ayrıntı hücre ipucunda)", width: 110, choices: true },
-      // Donanım bilgisi (bkz. worker/ankamon/executor/hwfacts.py): cihaz ilk kez tanınırken (MAC
+      // Disk ve RAM yalnız fiziksel donanımdan (facts.phys_* — worker executor/hwphys; Cihaz ayrıntıları ▸ Donanım ile aynı,
+      // okunmadıysa boş). Aşağıdaki diğer donanım sütunları (bkz. worker/ankamon/executor/hwfacts.py): cihaz ilk kez tanınırken (MAC
       // öğrenilirken) bir kez SSH ile toplanır; satır sağ menüsündeki "Bilgi kartı" bunu canlı
       // tazeler (60dk önbellekli). Değer yoksa (henüz toplanmadıysa) hücre boş kalır.
       { id: "disk_total", label: "Disk", hint: "Disk kapasitesi", width: 110 },
@@ -185,6 +186,14 @@ qx.Class.define("ankamon.page.Devices", {
         return device && !device.passive ? ankamon.ui.devices.SoundControl.tip(device) : null;
       },
       perf_score: (row, value) => ankamon.ui.network.PerfScore.cellHint(value),
+      disk_total: row => {
+        const device = this.__devices && this.__devices.get(row[0]);
+        return device ? ankamon.ui.network.HardwareColumns.diskHint(device.facts) : null;
+      },
+      ram_total: row => {
+        const device = this.__devices && this.__devices.get(row[0]);
+        return device ? ankamon.ui.network.HardwareColumns.ramHint(device.facts) : null;
+      },
       sensors: row => {
         const device = this.__devices && this.__devices.get(row[0]);
         return device && device.sensors_at ? "Son sensör verisi: " + ankamon.util.Format.ago(device.sensors_at) : null;
@@ -872,8 +881,9 @@ qx.Class.define("ankamon.page.Devices", {
             ankamon.page.Devices.wifiText(device),
             ankamon.page.Devices.cableText(device),
             ankamon.page.Devices.soundText(device),
-            device.facts.disk_total_bytes ? F.bytes(device.facts.disk_total_bytes) : "",
-            device.facts.mem_installed_bytes || device.facts.mem_total_bytes ? ankamon.ui.FactsView.ramText(device.facts, false) : "",
+            // Disk ve RAM: Cihaz ayrıntıları ▸ Donanım ile TEK kaynak (facts.phys_* — kullanıcı isteği 2026-12-16).
+            ankamon.ui.network.HardwareColumns.disk(device.facts),
+            ankamon.ui.network.HardwareColumns.ram(device.facts),
             device.facts.bios_version || "", device.facts.kernel_version || "", device.facts.motherboard_model || "",
             device.facts.cpu_model || "", device.facts.cpu_phys_cores || "",
             F.percent(m.cpu_percent), F.percent(m.mem_percent), F.percent(m.disk_percent),
@@ -1813,15 +1823,14 @@ qx.Class.define("ankamon.page.Devices", {
 
     /**
      * Ekranlar "Başarım" görünümünün üstündeki donanım satırı: işlemci modeli (çekirdek/iş parçacığı,
-     * en yüksek hız), RAM ve sistem diski — Bilgi kartının topladığı facts'ten (bkz. worker
-     * executor/hwfacts.py); henüz toplanmamışsa null. Örn. "Intel Core i3-4000M · 2 çekirdek / 4 iş
-     * parçacığı @ 2.40 GHz · RAM 7.2 GB · Disk 238.5 GB SSD (SAMSUNG MZ7TE256HMHP-000FH)".
+     * en yüksek hız) Bilgi kartının topladığı facts'ten (worker executor/hwfacts.py); henüz toplanmamışsa null. RAM ve disk
+     * yalnız fiziksel donanımdan (phys_* — Cihaz ayrıntıları ▸ Donanım ile aynı). Örn. "Intel Core i3-4000M · 2 çekirdek / 4 iş
+     * parçacığı @ 2.40 GHz · RAM 8 GB DDR3 · Disk 256 GB SSD (SAMSUNG MZ7TE256HMHP-000FH)".
      */
     __hwSummary(f) {
       if (!f || !f.cpu_model) {
         return null;
       }
-      const gb = bytes => (bytes / 1073741824).toFixed(1) + " GB";
       const model = String(f.cpu_model).replace(/\((R|TM|tm)\)/g, "").replace(/\s+@.*$/, "")
         .replace(/\s+(CPU|APU)\b.*$/, "").replace(/\s+/g, " ").trim();
       const phys = f.cpu_phys_cores, threads = f.cpu_cores;
@@ -1835,13 +1844,14 @@ qx.Class.define("ankamon.page.Devices", {
         cpu += ` @ ${(f.cpu_max_mhz / 1000).toFixed(2)} GHz`;
       }
       const parts = [cpu];
-      // Takılı bellek (SMBIOS) — MemTotal değil: 8 GB modül işletim sisteminde ~7.2 GB görünür.
-      if (f.mem_installed_bytes || f.mem_total_bytes) {
-        parts.push("RAM " + ankamon.ui.FactsView.ramText(f));
+      const HW = ankamon.ui.network.HardwareColumns;
+      const ram = HW.ram(f), disk = HW.disk(f);
+      if (ram) {
+        parts.push("RAM " + ram + (f.phys_ram_type ? ` ${f.phys_ram_type}` : ""));
       }
-      if (f.disk_total_bytes) {
-        const kind = f.disk_rotational === 0 ? " SSD" : f.disk_rotational === 1 ? " HDD" : "";
-        parts.push(`Disk ${gb(f.disk_total_bytes)}${kind}` + (f.disk_model ? ` (${f.disk_model})` : ""));
+      if (disk) {
+        parts.push("Disk " + disk + (f.phys_disk_kind ? ` ${f.phys_disk_kind}` : "") +
+          (f.phys_disk_model ? ` (${f.phys_disk_model})` : ""));
       }
       return parts.join(" · ");
     },

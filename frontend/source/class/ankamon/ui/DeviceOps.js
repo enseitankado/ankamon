@@ -2040,7 +2040,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         .set({ rich: true, toolTipText: "Cihazların işletim sistemi ailesi: komutlar ve hazır işlemler her cihaza kendi sistemine göre gönderilir." }));
       // Düzen (kullanıcı isteği 2026-12-04): üstte komut yazım kutusu (serbest komut), altında hazır komutlar AĞACI — kategoriler
       // kendi renklerinde klasör, komutlar altlarında aynı renkte. Ağaçtan bir komut seçilince yazım kutusu kapanır (çalışacak olan
-      // seçili hazır komuttur); "Seçimi kaldır" kutuyu yeniden açar. Önce: tek açılır liste, ilk satırı "— Serbest komut —".
+      // seçili hazır komuttur); listede seçili komuta yeniden tıklamak seçimi kaldırıp kutuyu açar (ayrı «Seçimi kaldır» düğmesi yok —
+      // kullanıcı isteği 2026-12-16). Önce: tek açılır liste, ilk satırı "— Serbest komut —".
       const shells = canCommand ? present.filter(f => P.supports("Hazır / Serbest komut çalıştır", f)) : [];
       const commandArea = {};
       if (shells.length) {
@@ -2080,14 +2081,10 @@ qx.Class.define("ankamon.ui.DeviceOps", {
 
       // Seçili hazır komutu Komut menüsüne (sağ menü Komut çalıştır ▸ ve araç çubuğu Komut düğmesi) sabitle / kaldır.
       const pinBtn = new qx.ui.form.Button("").set({ padding: [2, 8] });
-      const clearBtn = new qx.ui.form.Button("Seçimi kaldır").set({ padding: [2, 8], visibility: shells.length ? "visible" : "excluded",
-        toolTipText: "Hazır komut seçimini kaldırır; yukarıdaki komut kutusu yeniden yazılabilir olur." });
-      clearBtn.addListener("execute", () => picker.clear());
       const listHead = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" })).set({ marginTop: shells.length ? 8 : 0 });
       listHead.add(new qx.ui.basic.Label("<b>Hazır komutlar</b>").set({ rich: true }));
       listHead.add(picker, { flex: 1 });
       listHead.add(pinBtn);
-      listHead.add(clearBtn);
       if (listed) {
         win.add(listHead);
       }
@@ -2120,10 +2117,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         body.removeAll().forEach(w => w.dispose());
         form = null;
         syncPin();
-        clearBtn.setEnabled(!!action);
         // Hazır komut seçiliyken komut kutusu kapalı: çalışacak olan seçili komuttur (kullanıcı isteği 2026-12-04).
         Object.values(commandArea).forEach(area => area.set({ enabled: !action,
-          toolTipText: action ? "Listeden bir hazır komut seçili — serbest komut yazmak için «Seçimi kaldır»." : null }));
+          toolTipText: action ? "Listeden bir hazır komut seçili — serbest komut yazmak için listeyi açıp seçili komuta yeniden tıklayın." : null }));
         if (!action) {
           desc.setValue(shells.length && listed ? "Yukarıya bir komut yazın ya da Hazır komutlar listesini açıp bir hazır komut seçin."
             : listed ? "Hazır komutlar listesini açıp bir hazır komut seçin." : "");
