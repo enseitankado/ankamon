@@ -22,6 +22,7 @@
 
 """executor/hwphys: fiziksel disk/RAM ayrıştırma (Linux lsblk + dmidecode, Windows CIM çıktıları)."""
 
+import datetime
 import os
 import sys
 import unittest
@@ -54,6 +55,30 @@ class HwPhysTest(unittest.TestCase):
         self.assertTrue(f["phys_ram_estimated"])
         self.assertEqual(hwphys.parse("", "linux"), {})
 
+    def test_extra_fields_and_network(self):
+        f = hwphys.parse("HS_F_cpu_phys_cores=6\nHS_F_eth_chip=Realtek RTL8111\nHS_F_serial=To be filled by O.E.M.\n"
+                         "HS_F_eth_max_mbps=1000\nHS_NET=1", "linux")
+        self.assertEqual((f["cpu_phys_cores"], f["eth_chip"], f["eth_max_mbps"]), (6, "Realtek RTL8111", 1000))
+        self.assertNotIn("serial", f)
+        self.assertIsNone(f["wifi_chip"])   # ağ okundu, kart yok
+
+    def test_merge_reports_changes_and_keeps_unread(self):
+        old = {"phys_ram_bytes": 8 * 1073741824, "phys_ram_estimated": False, "cpu_model": "i5", "wifi_chip": "AX200"}
+        data, changes = hwphys.merge(old, hwphys.parse("HS_MEMKB=3900000\nHS_NET=1", "linux"))
+        self.assertNotIn("phys_ram_bytes", data)     # tahmin, modülden okunanı ezmez
+        self.assertNotIn("cpu_model", data)
+        self.assertEqual(changes, ["Wi-Fi kartı: AX200 → yok"])
+        _, changes = hwphys.merge(old, hwphys.parse("HS_RAM=16384|DDR4|3200|3200|x", "linux"))
+        self.assertEqual(changes, ["RAM: 8 GB → 16 GB"])
+
+    def test_spread_due_count(self):
+        from ankamon.tasks import hardware_spread as hs
+        at = lambda h, m: datetime.datetime(2026, 1, 5, h, m)
+        start = datetime.time(8, 0)
+        self.assertEqual(hs.due_count(90, start, 540, at(7, 59)), 0)
+        self.assertEqual(hs.due_count(90, start, 540, at(8, 0)), 1)
+        self.assertEqual(hs.due_count(90, start, 540, at(12, 29)), 45)
+        self.assertEqual(hs.due_count(90, start, 540, at(20, 0)), 90)
 
 if __name__ == "__main__":
     unittest.main()

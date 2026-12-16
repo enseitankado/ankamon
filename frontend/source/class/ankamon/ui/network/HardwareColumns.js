@@ -48,6 +48,7 @@ qx.Class.define("ankamon.ui.network.HardwareColumns", {
       ["smart_health", "Disk sağlığı (SMART)"], ["smart_life_left_pct", "Disk kalan ömür", "yuzde"],
       ["gpu", "Ekran kartı"], ["gpu_shared_bytes", "Ekran kartı belleği", "bayt"], ["screens", "Ekranlar"],
       ["touch", "Dokunmatik"], ["eth_chip", "Kablolu ağ kartı"], ["eth_speed_mbps", "Kablolu bağlantı hızı", "mbps"],
+      ["eth_max_mbps", "Kablolu kartın en yüksek hızı", "mbps"],
       ["wifi_driver", "Kablosuz sürücüsü"], ["os_name", "İşletim sistemi"], ["kernel_version", "Çekirdek sürümü"]
     ],
 

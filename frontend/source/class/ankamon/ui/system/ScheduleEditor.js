@@ -330,7 +330,9 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       section("Zaman");
       const repeatBox = new qx.ui.form.SelectBox();
       [["weekly", "Seçili günlerde, belirli saatte"], ["once", "Bir kez"], ["interval", "Belirli aralıkla"],
-        ["when_online", "Cihaz çevrimiçi olunca (bir kez)"]].forEach(([key, label]) => {
+        ["when_online", "Cihaz çevrimiçi olunca (bir kez)"],
+        ...(req.action === "hardware-scan" ? [["spread", "Günde bir, gün içine dağıtarak (rastgele sırayla)"]] : [])
+      ].forEach(([key, label]) => {
         const item = new qx.ui.form.ListItem(label, null, key);
         repeatBox.add(item);
         if (key === (s.repeat || "weekly")) {
@@ -352,6 +354,7 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       const days = this.DAYS.map((label, i) => new qx.ui.form.CheckBox(label).set({
         value: (s.weekdays && s.weekdays.length ? s.weekdays : [1, 2, 3, 4, 5]).includes(i + 1) }));
       const minutes = s.interval_minutes || 60;
+      const hours = new qx.ui.form.Spinner(1, Math.round((s.repeat === "spread" ? minutes : 540) / 60), 24).set({ width: 70 });
       const unitOf = m => (m % 1440 === 0 ? 1440 : m % 60 === 0 ? 60 : 1);
       const every = new qx.ui.form.Spinner(1, minutes / unitOf(minutes), 9999).set({ width: 80 });
       const unit = new qx.ui.form.SelectBox().set({ width: 90 });
@@ -384,6 +387,11 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
             "cihazda bir kez çalışır; şu an çevrimiçi olanlarda hemen. Hepsinde çalışınca görev kendiliğinden silinir.")
             .set({ rich: true, wrap: true, textColor: "app-muted" }));
           targetSel.setValue(true);
+        } else if (repeat === "spread") {
+          when.add(line("Başlangıç", dayTime, "Süre", hours, "saat"));
+          when.add(line(...days));
+          when.add(new qx.ui.basic.Label("Her cihaz günde bir kez, rastgele sırayla bu süreye yayılarak okunur; o an kapalı cihaz " +
+            "gün içinde açılınca okunur.").set({ rich: true, wrap: true, textColor: "app-muted" }));
         } else if (repeat === "weekly") {
           when.add(line("Saat", dayTime));
           when.add(line(...days));
@@ -463,6 +471,10 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
           payload.run_at = stamp(date.getValue(), onceTime.getValue());
         } else if (repeat === "when_online") {
           payload.target_mode = "devices";
+        } else if (repeat === "spread") {
+          payload.time_of_day = (dayTime.getValue() || "").trim().padStart(5, "0");
+          payload.interval_minutes = hours.getValue() * 60;
+          payload.weekdays = days.map((c, i) => (c.getValue() ? i + 1 : 0)).filter(Boolean);
         } else if (repeat === "weekly") {
           payload.time_of_day = (dayTime.getValue() || "").trim().padStart(5, "0");
           payload.weekdays = days.map((c, i) => (c.getValue() ? i + 1 : 0)).filter(Boolean);

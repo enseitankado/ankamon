@@ -215,7 +215,7 @@ def run(conn) -> None:
     now = _local_now()
     # Yeni / düzenlenmiş zamanlamanın (next_run_at boş) ilk zamanı (when_online saatle değil cihaz durumuyla çalışır).
     for s in conn.execute("SELECT * FROM user_schedules WHERE enabled AND next_run_at IS NULL AND NOT run_requested"
-                          " AND repeat <> 'when_online'").fetchall():
+                          " AND repeat NOT IN ('when_online', 'spread')").fetchall():
         nxt = next_after(s, now)
         if nxt is None:
             # Bir kezlik ve zamanı geçmiş (ör. hiç çalışmadan kapatılıp açıldı): kapatılır.
@@ -232,6 +232,7 @@ def run(conn) -> None:
             log.exception("zamanlanmış görev #%s elle çalıştırılamadı", s["id"])
 
     _run_when_online(conn)
+    # 'spread' (gün içine dağıtarak) burada değil, olağan turda: tasks/hardware_spread.
 
     # Zamanı gelenler.
     for s in conn.execute("SELECT * FROM user_schedules WHERE enabled AND next_run_at <= now() ORDER BY next_run_at").fetchall():

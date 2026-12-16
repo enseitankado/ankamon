@@ -1,0 +1,9 @@
+{
+  "title": "Donanım değişikliklerini tara",
+  "description": "Cihazın donanım bilgisini okur: donanım modeli, seri no, BIOS, işlemci ve fiziksel çekirdek sayısı, RAM, disk, kablolu ağ kartı (marka, model, hız) ve Wi-Fi kartı. Okunan değerler Cihaz ayrıntıları penceresine (Donanım sekmesi) ve Varlıklar donanım sütunlarına otomatik yansıtılır; değişen donanım etkinlik kaydına yazılır. Cihazda değişiklik yapmaz.",
+  "category": "Bilgi",
+  "feature": "actions",
+  "confirm": false,
+  "timeout": 90,
+  "params": []
+}

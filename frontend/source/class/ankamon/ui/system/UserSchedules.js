@@ -198,7 +198,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       this.__canManage = d.can_manage !== false;
       this.__fill();
       // Bekleyen hesap/elle çalıştırma varsa kısa süre sonra yeniden okunur (worker ≤10 sn).
-      const pending = d.schedules.some(s => s.run_requested || (s.enabled && !s.next_run_at && s.repeat !== "when_online"));
+      const pending = d.schedules.some(s => s.run_requested || (s.enabled && !s.next_run_at && s.repeat !== "when_online" && s.repeat !== "spread"));
       if (pending && !this.__timer) {
         this.__timer = qx.event.Timer.once(() => {
           this.__timer = null;
@@ -237,6 +237,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
             : `${s.device_ids.length} cihaz: ${s.device_names || ""}`,
           this.__when(s), s.run_requested ? "şimdi (elle)…" : !s.enabled ? "—" : s.repeat === "when_online"
             ? `cihaz çevrimiçi olunca (${s.device_ids.length - (s.fired_device_ids || []).length} bekliyor)`
+            : s.repeat === "spread" ? "gün içinde, rastgele sırayla"
             : s.next_run_at ? at(s.next_run_at) : "hesaplanıyor…",
           at(s.last_run_at), s.last_status ? F.jobStatus(s.last_status) + (s.last_summary ? " · " + s.last_summary : "") : "",
           s.enabled ? "Etkin" : "Durdu"
@@ -257,10 +258,10 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       this.__table.getTableModel().setData(rows);
       this.__fitNameColumn(rows);
 
-      const typeName = r => r.system_key ? (r.system_key.startsWith("backup:") ? "Yedekleme" : "Veritabanı bakımı")
+      const typeName = r => r.system_key && !r.system_key.startsWith("spread:") ? (r.system_key.startsWith("backup:") ? "Yedekleme" : "Veritabanı bakımı")
         : types[r.type] || ext[r.type] || { diagnose: "Uzak bağlantı denetimi (tam)", anomaly_scan: "Anomali taraması" }[r.type] ||
           r.type || "";
-      const source = r => r.source === "auto" ? "Ankamon (otomatik)" : r.system_key ? (r.manual ? "Sistem (elle)" : "Sistem")
+      const source = r => r.source === "auto" ? "Ankamon (otomatik)" : r.system_key && !r.system_key.startsWith("spread:") ? (r.manual ? "Sistem (elle)" : "Sistem")
         : r.manual ? "Zamanlanmış (elle)" : "Zamanlanmış";
       const status = r => r.job_id ? F.jobStatus(r.status)
         : r.system_status ? (r.system_status === "ok" ? "Başarılı" : "Hatalı") : "çalışmadı";
@@ -320,6 +321,13 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       if (s.repeat === "when_online") {
         // Cihaz çevrimiçi olunca, cihaz başına bir kez (göç 061).
         return `Çevrimiçi olunca, bir kez (${(s.fired_device_ids || []).length}/${s.device_ids.length} cihazda çalıştı)`;
+      }
+      if (s.repeat === "spread") {
+        const [h, mm] = s.time_of_day.split(":").map(Number);
+        const end = (h * 60 + mm + s.interval_minutes) % 1440;
+        const pad = n => String(n).padStart(2, "0");
+        const days = (s.weekdays || []).length === 7 ? "Günde bir" : (s.weekdays || []).map(d => D[d - 1]).join(", ");
+        return `${days}, ${s.time_of_day}–${pad(Math.floor(end / 60))}:${pad(end % 60)} arasına dağıtarak`;
       }
       if (s.repeat === "interval") {
         const m = s.interval_minutes;

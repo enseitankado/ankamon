@@ -21,16 +21,12 @@
 # parça da AGPL-3.0-or-later ile lisanslıdır: parçayı kullanan türev eser aynı
 # lisansla yayımlanmalı, bu telif/atıf bildirimi ve değişiklik notu
 
-"""Cihaza takılı FİZİKSEL disk ve RAM (kullanıcı isteği 2026-12-15): Varlıklar'ın Disk ve RAM sütunlarının kaynağı.
+"""Donanım taraması: Cihaz ayrıntıları ▸ Donanım sekmesinin ve Varlıklar donanım sütunlarının canlı okuması (kullanıcı isteği
+2026-12-15/16): fiziksel disk ve RAM, işlemci ve fiziksel çekirdek, donanım modeli, BIOS, seri no, kablolu ve kablosuz ağ kartı.
 
-Eski sütunlar işletim sisteminin gördüğü toplamları (lsblk toplamı — USB bellek dahil; /proc/meminfo — tümleşik grafiğin
-ve çekirdeğin ayırdığı kısım düşülmüş) gösteriyordu. Burada işletim sistemine göre en doğru kaynak okunur:
-
-  - Linux:   disk → lsblk (ham aygıt boyutu = üreticinin yazdığı kapasite; USB/çıkarılabilir/zram hariç),
-             RAM  → dmidecode -t 17 (takılı modüller: boyut, DDR türü, hız); dmidecode yoksa MemTotal'dan yukarı yuvarlanır (tahmin).
-  - Windows: disk → Get-PhysicalDisk (yoksa Win32_DiskDrive; USB hariç), RAM → Win32_PhysicalMemory (SMBIOSMemoryType, hız).
-
-Cihaz İLK KEZ yönetilebilir olduğunda bir kez okunur (tasks/device_hwphys); sonuç devices.facts'te phys_* anahtarlarında durur.
+Disk ham aygıt boyutudur (USB/çıkarılabilir hariç), RAM takılı modüllerdir (SMBIOS okunamazsa MemTotal'dan tahmin). Betikler
+actions/hardware-scan'dedir; burada ayrıştırılır ve devices.facts'e birleştirilir. Kullananlar: hazır komut / «Güncelle»
+(runner), günlük tarama (tasks/hardware_spread), ilk okuma (tasks/device_hwphys).
 """
 
 from __future__ import annotations
@@ -39,67 +35,32 @@ import json
 import re
 import shlex
 
-from . import ansible_gate, session_family
+from .. import activity, platforms, ssh_trust
+from . import ansible_gate, hwfacts, netif, session_family
+from .jobs import _action_dir, _device_access
 
-# Cihaz betiği (Linux, root): satır başına "HS_DISK=ad|bayt|rota|taşıma|çıkarılabilir|model", "HS_RAM=MB|tür|hız|ayarlı hız|üretici",
-# "HS_MEMKB=<MemTotal kB>".
-LINUX_SCRIPT = r"""
-export LC_ALL=C
-lsblk -b -d -n -P -o NAME,SIZE,ROTA,TRAN,RM,TYPE,MODEL -e 1,2,7,11 2>/dev/null | while IFS= read -r l; do echo "HS_DISK_RAW=$l"; done
-dmidecode -t 17 2>/dev/null | awk -F': ' '
-    function flush() {
-        if (inmod && size ~ /^[0-9]+ (MB|GB|TB)$/) {
-            split(size, a, " ")
-            mb = (a[2] == "TB" ? a[1] * 1048576 : a[2] == "GB" ? a[1] * 1024 : a[1])
-            print "HS_RAM=" mb "|" type "|" spd "|" cfg "|" mfr
-        }
-        inmod = 0; size = ""; type = ""; spd = ""; cfg = ""; mfr = ""
-    }
-    /^Memory Device/ { flush(); inmod = 1 }
-    /^$/ { flush() }
-    /^\tSize:/ { size = $2 }
-    /^\tType:/ { type = $2 }
-    /^\tSpeed:/ { spd = $2 }
-    /^\tConfigured (Memory|Clock) Speed:/ { cfg = $2 }
-    /^\tManufacturer:/ { mfr = $2 }
-    END { flush() }'
-awk '/^MemTotal/{print "HS_MEMKB=" $2}' /proc/meminfo
-"""
+# Cihaz betikleri «Donanım değişikliklerini tara» hazır işleminindir (actions/hardware-scan/run.sh; Windows: Windows eklentisinin
+# ext/windows/actions/hardware-scan/run.ps1'i) — hazır komut, günlük tarama, ilk okuma ve «Güncelle» düğmesi AYNI betiği çalıştırır.
+ACTION = "hardware-scan"
 
-WINDOWS_SCRIPT = r"""
-$ErrorActionPreference = 'SilentlyContinue'
-$disks = @()
-$pd = Get-PhysicalDisk
-if ($pd) {
-    foreach ($d in $pd) { if ("$($d.BusType)" -ne 'USB') { $disks += "HS_DISK=$($d.FriendlyName)|$($d.Size)|$($d.MediaType)|$($d.BusType)" } }
-} else {
-    foreach ($d in (Get-CimInstance Win32_DiskDrive)) { if ("$($d.InterfaceType)" -ne 'USB') { $disks += "HS_DISK=$($d.Model)|$($d.Size)|$($d.MediaType)|$($d.InterfaceType)" } }
-}
-$disks
-foreach ($m in (Get-CimInstance Win32_PhysicalMemory)) {
-    $t = [int]$m.SMBIOSMemoryType; if (-not $t) { $t = [int]$m.MemoryType }
-    "HS_RAM=$([int64]($m.Capacity / 1MB))|$t|$($m.Speed)|$($m.ConfiguredClockSpeed)|$($m.Manufacturer)"
-}
-$cs = Get-CimInstance Win32_ComputerSystem
-if ($cs) { "HS_MEMKB=$([int64]($cs.TotalPhysicalMemory / 1KB))" }
-"""
+# devices.facts'e "HS_F_<anahtar>" satırlarıyla gelen alanlar (anlamları executor/hwfacts.py ile aynı).
+_TEXT_KEYS = ("product", "cpu_model", "bios_vendor", "bios_version", "bios_date", "serial", "board_serial",
+              "wifi_mac", "wifi_chip", "wifi_driver", "wifi_bands", "eth_chip")
+_INT_KEYS = ("cpu_cores", "cpu_phys_cores", "eth_speed_mbps", "eth_max_mbps")
+# Ağ kartları okunabildiyse (HS_NET) bunlar boşsa da yazılır: sökülen kart / çekilen kablo eski değerle kalmasın.
+_NET_KEYS = ("wifi_mac", "wifi_chip", "wifi_driver", "eth_chip", "eth_speed_mbps", "eth_max_mbps")
+_DISK_KEYS = ("phys_disk_bytes", "phys_disk_count", "phys_disk_model", "phys_disk_kind")
+_RAM_KEYS = ("phys_ram_bytes", "phys_ram_modules", "phys_ram_type", "phys_ram_speed", "phys_ram_estimated")
+# Değişince «donanım değişikliği» sayılan alanlar → görünen ad (bağlantı hızı gibi anlık değerler sayılmaz).
+_WATCHED = {"product": "Donanım modeli", "serial": "Seri no", "cpu_model": "İşlemci", "cpu_phys_cores": "Fiziksel çekirdek",
+            "phys_ram_bytes": "RAM", "phys_ram_modules": "RAM modülü", "phys_disk_bytes": "Disk", "phys_disk_model": "Disk modeli",
+            "bios_version": "BIOS sürümü", "eth_chip": "Kablolu ağ kartı", "wifi_chip": "Wi-Fi kartı", "wifi_mac": "Wi-Fi MAC"}
 
 # SMBIOS bellek türü sayısı → ad (Windows SMBIOSMemoryType).
 _SMBIOS_TYPES = {18: "SDRAM", 19: "SGRAM", 20: "DDR", 21: "DDR2", 24: "DDR3", 26: "DDR4", 27: "LPDDR", 28: "LPDDR2",
                  29: "LPDDR3", 30: "LPDDR4", 34: "DDR5", 35: "LPDDR5"}
 # Takılı RAM'in satışta görülen boyutları (GB): dmidecode yokken MemTotal bunlardan eşit ya da büyük en küçüğüne yuvarlanır.
 _RAM_SIZES = (1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512)
-
-
-def body(family: str | None) -> str:
-    return WINDOWS_SCRIPT if family == "windows" else LINUX_SCRIPT
-
-
-def command(family: str | None) -> tuple[str, str | None]:
-    """(komut satırı, stdin): ansible_gate.run_one/run'a verilir."""
-    if family == "windows":
-        return session_family.stdin_command("windows", WINDOWS_SCRIPT)
-    return ansible_gate.bash_command(LINUX_SCRIPT, None), None
 
 
 def _speed(*values: str) -> int | None:
@@ -128,6 +89,8 @@ def parse(output: str, family: str | None) -> dict:
     disks: list[dict] = []
     rams: list[dict] = []
     mem_kb = 0
+    fields: dict = {}
+    net = False
     for line in output.splitlines():
         line = line.strip()
         if line.startswith("HS_DISK_RAW="):             # lsblk -P: KEY="değer" çiftleri
@@ -154,7 +117,18 @@ def parse(output: str, family: str | None) -> dict:
                 rams.append({"mb": int(mb), "type": typ, "speed": _speed(cfg, spd)})
         elif line.startswith("HS_MEMKB=") and line.split("=", 1)[1].strip().isdigit():
             mem_kb = int(line.split("=", 1)[1])
-    facts: dict = {}
+        elif line == "HS_NET=1":
+            net = True
+        elif line.startswith("HS_F_") and "=" in line:
+            key, value = line[5:].split("=", 1)
+            value = value.strip()
+            if key in _INT_KEYS and value.isdigit() and int(value) > 0:
+                fields[key] = int(value)
+            elif key in _TEXT_KEYS and value and value.lower() not in hwfacts._DMI_PLACEHOLDERS:
+                fields[key] = value[:200]
+    facts: dict = dict(fields)
+    if net:
+        facts.update({k: fields.get(k) for k in _NET_KEYS})
     if disks:
         facts["phys_disk_bytes"] = sum(d["bytes"] for d in disks)
         facts["phys_disk_count"] = len(disks)
@@ -174,11 +148,87 @@ def parse(output: str, family: str | None) -> dict:
     return facts
 
 
-def store(conn, device_id: int, facts: dict, ts: int) -> None:
-    """phys_* anahtarlarını devices.facts'e yazar (diğer anahtarlara dokunmaz); okunmayan alan None olarak yazılır."""
-    keys = ("phys_disk_bytes", "phys_disk_count", "phys_disk_model", "phys_disk_kind", "phys_ram_bytes", "phys_ram_modules",
-            "phys_ram_type", "phys_ram_speed", "phys_ram_estimated")
-    data = {k: facts.get(k) for k in keys}
-    data["phys_at"] = ts
-    conn.execute("UPDATE devices SET facts = facts || %s::jsonb WHERE id = %s",
-                 (json.dumps(data, ensure_ascii=False), device_id))
+def merge(old: dict, facts: dict) -> tuple[dict, list[str]]:
+    """(yazılacak anahtarlar, değişiklik metinleri). Okunamayan alan eldeki değeri SİLMEZ (ağ kartları hariç, bkz. _NET_KEYS)."""
+    data = {k: v for k, v in facts.items() if v is not None or k in _NET_KEYS}
+    if "phys_disk_bytes" in facts:
+        data.update({k: facts.get(k) for k in _DISK_KEYS})
+    if "phys_ram_bytes" in facts:
+        if facts.get("phys_ram_estimated") and old.get("phys_ram_estimated") is False:
+            for k in _RAM_KEYS:     # modül ayrıntısıyla okunmuş kayıt tahminle ezilmez
+                data.pop(k, None)
+        else:
+            data.update({k: facts.get(k) for k in _RAM_KEYS})
+
+    def text(key, value):
+        if key == "phys_ram_bytes":
+            return f"{round(value / 1073741824)} GB"
+        if key == "phys_disk_bytes":
+            return f"{round(value / 1e9)} GB"
+        return str(value)
+
+    changes = []
+    for key, label in _WATCHED.items():
+        before, after = old.get(key), data.get(key, old.get(key))
+        if before in (None, "") or before == after:
+            continue
+        changes.append(f"{label}: {text(key, before)} → {text(key, after) if after not in (None, '') else 'yok'}")
+    return data, changes
+
+
+def store(conn, device_id: int, facts: dict, ts: int) -> list[str]:
+    """Okunan değerleri devices.facts'e birleştirir (diğer anahtarlara dokunmaz). Döner: donanım değişiklikleri."""
+    row = conn.execute("SELECT facts FROM devices WHERE id = %s", (device_id,)).fetchone()
+    data, changes = merge((row or {}).get("facts") or {}, facts)
+    data["phys_at"] = data["hw_scan_at"] = ts
+    conn.execute("UPDATE devices SET facts = facts || %s::jsonb, wifi_mac = COALESCE(%s::macaddr, wifi_mac) WHERE id = %s",
+                 (json.dumps(data, ensure_ascii=False), netif.permanent_mac(data.get("wifi_mac")), device_id))
+    return changes
+
+
+def record_changes(conn, device_id: int, changes: list[str]) -> None:
+    if not changes:
+        return
+    row = conn.execute("SELECT COALESCE(NULLIF(label, ''), hostname, host(ip)) AS name FROM devices WHERE id = %s",
+                       (device_id,)).fetchone()
+    activity.record(conn, f"Donanım değişikliği — {(row or {}).get('name') or device_id}: " + "; ".join(changes))
+
+
+def script(family: str, disabled=frozenset()) -> str | None:
+    """Ailenin tarama betiği (hazır işlemin kendi dizini, yoksa etkin eklenti); yoksa None."""
+    path = platforms.action_script(_action_dir(ACTION), family, disabled)
+    if path is None:
+        return None
+    with open(path, encoding="utf-8-sig") as f:
+        return f.read()
+
+
+def scan(conn, devices: list[dict], ts: int) -> dict[int, list[str] | None]:
+    """Cihazları ([{id, ip}]) okur ve saklar. Döner: cihaz → değişiklikler; okunamayan cihaz None. Betiği olmayan ailedeki
+    cihaz sonuçta yer almaz."""
+    out: dict[int, list[str] | None] = {}
+    families = platforms.families(conn, [d["id"] for d in devices])
+    disabled = platforms.disabled_extensions(conn)
+    for family in sorted(set(families.values())):
+        body = script(family, disabled)
+        if body is None:
+            continue
+        hosts = [dict(d) for d in devices if families[d["id"]] == family]
+        user, password = ssh_trust.admin_access(conn, family) if family == "windows" else _device_access(conn)
+        if not password:
+            continue
+        if family == "windows":
+            cmd, stdin = session_family.stdin_command("windows", body)
+        else:
+            cmd, stdin = ansible_gate.bash_command(body, None), None
+        results = ansible_gate.run(hosts, user, password, command=cmd, stdin=stdin, timeout=90, connect_timeout=8,
+                                   forks=min(len(hosts), 10))
+        for host in hosts:
+            res = results.get(host["id"], {})
+            facts = parse(res.get("stdout") or "", family) if res.get("rc") == 0 else {}
+            if not facts:
+                out[host["id"]] = None
+                continue
+            out[host["id"]] = store(conn, host["id"], facts, ts)
+            record_changes(conn, host["id"], out[host["id"]])
+    return out

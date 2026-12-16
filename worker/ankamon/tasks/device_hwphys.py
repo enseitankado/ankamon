@@ -21,10 +21,9 @@
 # parça da AGPL-3.0-or-later ile lisanslıdır: parçayı kullanan türev eser aynı
 # lisansla yayımlanmalı, bu telif/atıf bildirimi ve değişiklik notu
 
-"""Cihaz İLK KEZ yönetilebilir olduğunda takılı fiziksel disk (üretici kapasitesi) ve RAM (miktar, DDR türü, hız) bilgisini okur
-(kullanıcı isteği 2026-12-15). Okuma işletim sistemine göre yapılır (executor/hwphys: Linux lsblk + dmidecode, Windows CIM);
-sonuç devices.facts'te phys_* anahtarlarında kalır ve Varlıklar'ın Disk/RAM sütunlarını besler. Bir kez okunur — donanım değişince
-Bilgi kartı yenilemesi bunu etkilemez. Okunamayan cihaz RETRY_SECONDS sonra yeniden denenir.
+"""Cihaz İLK KEZ yönetilebilir olduğunda donanımını okur (kullanıcı isteği 2026-12-15): executor/hwphys — «Donanım
+değişikliklerini tara» hazır işleminin betiği (Linux + Windows). Sonraki okumalar günlük taramadadır (tasks/hardware_spread).
+Okunamayan cihaz RETRY_SECONDS sonra yeniden denenir.
 """
 
 from __future__ import annotations
@@ -32,9 +31,8 @@ from __future__ import annotations
 import logging
 import time
 
-from .. import platforms, ssh_trust
-from ..executor import ansible_gate, hwphys
-from ..executor.jobs import _device_access
+from .. import ssh_trust
+from ..executor import hwphys
 
 log = logging.getLogger(__name__)
 
@@ -52,23 +50,10 @@ def run(conn) -> None:
            ORDER BY b.id LIMIT {BATCH}""", (now - RETRY_SECONDS,)).fetchall()
     if not devices:
         return
-    families = platforms.families(conn, [d["id"] for d in devices])
-    for family in sorted(set(families.values())):
-        if family not in ("linux", "windows"):
-            continue   # macOS / bilinmeyen: okuma betiği yok
-        hosts = [dict(d) for d in devices if families[d["id"]] == family]
-        user, password = ssh_trust.admin_access(conn, family) if family == "windows" else _device_access(conn)
-        if not password:
-            continue
-        cmd, stdin = hwphys.command(family)
-        results = ansible_gate.run(hosts, user, password, command=cmd, stdin=stdin, timeout=60, connect_timeout=8,
-                                   forks=min(len(hosts), 10))
-        for host in hosts:
-            res = results.get(host["id"], {})
-            facts = hwphys.parse(res.get("stdout") or "", family) if res.get("rc") == 0 else {}
-            if facts:
-                hwphys.store(conn, host["id"], facts, now)
-                log.info("cihaz #%s fiziksel donanım okundu: %s", host["id"], facts)
-            else:
-                conn.execute("UPDATE devices SET facts = facts || jsonb_build_object('phys_failed_at', %s::bigint) WHERE id = %s",
-                             (now, host["id"]))
+    results = hwphys.scan(conn, [dict(d) for d in devices], now)
+    for device_id, changes in results.items():
+        if changes is None:
+            conn.execute("UPDATE devices SET facts = facts || jsonb_build_object('phys_failed_at', %s::bigint) WHERE id = %s",
+                         (now, device_id))
+        else:
+            log.info("cihaz #%s donanımı ilk kez okundu", device_id)

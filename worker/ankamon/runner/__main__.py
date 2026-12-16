@@ -39,7 +39,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .. import activity, db, speedtest_history
-from ..executor import (accounts, backup, device_password, cast, diagnose, display, home_restore, hwfacts, screenlock, session_probe, soundstate,
+from ..executor import (accounts, backup, device_password, cast, diagnose, display, home_restore, hwfacts, hwphys, screenlock, session_probe, soundstate,
                         target_steps, tools, whoami, wol)
 from ..anomaly import disk_health
 from ..anomaly import scan as anomaly_scan_mod
@@ -476,6 +476,18 @@ def _run_job(job) -> None:
                                         _JOB_FINISHED_HOOKS[action](wconn, _legacy_target(t), user, password, job["id"], ev, result)
                                     except Exception:
                                         log.exception("işlem bitiş kancası hatası: %s", action)
+                        # Donanım değişikliklerini tara (hazır komut, Donanım sekmesindeki «Güncelle», «Şimdi çalıştır»): okunan
+                        # değerler cihaz kaydına yazılır (executor/hwphys; kullanıcı isteği 2026-12-16).
+                        if result["status"] == "ok" and action == hwphys.ACTION:
+                            found = hwphys.parse(result.get("full") or result["output"], families[t["device_id"]])
+                            if found:
+                                changes = hwphys.store(wconn, t["device_id"], found, int(time.time()))
+                                hwphys.record_changes(wconn, t["device_id"], changes)
+                                ev.add("ok", "Donanım bilgisi güncellendi" + (": " + "; ".join(changes) if changes else
+                                                                              " (değişiklik yok)."))
+                            else:
+                                ev.add("fail", "Donanım bilgisi okunamadı.")
+                                result = {**result, "status": "failed"}
                         # Başarım skorunu ölç: 7-Zip çıktısındaki «Avr» derecelerinden skor hesaplanıp cihaz kaydına yazılır
                         # (kullanıcı isteği 2026-12-13; bkz. executor/sevenzip_cache.py). Canlı akıştan da Ansible kapısından
                         # (uzun Windows betiği — _use_gate) da gelebilir: kapı yolunda skor yazılmıyordu, bu yüzden dallardan sonra (2026-12-14).

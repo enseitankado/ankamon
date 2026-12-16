@@ -89,7 +89,8 @@ final class SchedulesApi
         'device_tools_update', 'sevenzip_cache_update', 'smart_cache_update', 'speedtest_run'];
 
     // when_online: cihaz çevrimiçi olunca, cihaz başına bir kez (göç 061; worker tasks/user_schedules.py).
-    private const REPEATS = ['once', 'interval', 'weekly', 'when_online'];
+    // spread: gün içine dağıtarak, günde bir (göç 114; yalnız donanım taraması — worker tasks/hardware_spread.py).
+    private const REPEATS = ['once', 'interval', 'weekly', 'when_online', 'spread'];
     private const TARGETS = ['devices', 'all_online', 'none'];
 
     /** Kayıtlı gizli değerin arayüze, job_params'a ve job_request'e yazılan yer tutucusu (göç 102). */
@@ -416,6 +417,15 @@ final class SchedulesApi
                 throw ApiError::badRequest('Aralık 5 dakika ile 31 gün arasında olmalı.');
             }
         } else {
+            if ($repeat === 'spread') {
+                if ($type !== 'action' || ($params['action'] ?? '') !== 'hardware-scan') {
+                    throw ApiError::badRequest('«Gün içine dağıtarak» yalnız «Donanım değişikliklerini tara» görevinde seçilebilir.');
+                }
+                $interval = (int) $request->input('interval_minutes', 0);
+                if ($interval < 60 || $interval > 60 * 24) {
+                    throw ApiError::badRequest('Dağıtım süresi 1–24 saat olmalı.');
+                }
+            }
             $timeOfDay = (string) $request->input('time_of_day', '');
             if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $timeOfDay)) {
                 throw ApiError::badRequest('Saat SS:DD biçiminde olmalı.');

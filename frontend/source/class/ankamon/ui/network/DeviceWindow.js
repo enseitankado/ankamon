@@ -34,8 +34,9 @@
  *  - Genel: ağ envanteri ve cihaz kaydının düzenlenebilir alanları (takma ad, konum, bilgisayar adı, tür, marka/model, sensör verisi
  *    toplansın, sensör portu, işletim sistemi, not — tek hizalı liste; network.manage / devices.manage) + donanım dışındaki bilgiler
  *    (salt okunur, seçilip kopyalanabilir)
- *  - Donanım: donanımla ilgili bilgiler (marka, model, işlemci, RAM, disk, BIOS, seri no, Wi-Fi kartı, başarım skoru)
- *  - Cihaz: yalnız eklentilerin bölümleri varsa (ankamon.ext.Extensions.addDeviceDetailsSection — ör. ETAP hesapları)
+ *  - Donanım: donanımla ilgili bilgiler (marka, model, işlemci, çekirdek, RAM, disk, BIOS, seri no, ağ kartları, başarım skoru);
+ *    «Güncelle» çevrim içi cihazdan canlı okur (hazır işlem hardware-scan), değişen satırlar pencere kapanana dek renklidir
+ *  - Eklentilerin cihaz bölümleri (ankamon.ext.Extensions.addDeviceDetailsSection — ör. ETAP hesapları) Genel'in altındadır
  *  - Portlar ve paylaşımlar: açık portlar/servisler ve ağ paylaşımları (varsa)
  *  - Eklenti sekmeleri (ankamon.ext.Extensions.addAssetDetailsTab — ör. Demirbaş eklentisinin "Demirbaş" sekmesi)
  * Kaydet yalnız değişen kaydı (cihaz ve/veya cihaz) yazar.
@@ -113,11 +114,16 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       const hardware = [
         ["Donanım modeli", facts.product || "—"],
         ["İşlemci", facts.cpu_model || "—"],
+        ["Fiziksel çekirdek", facts.cpu_phys_cores
+          ? `${facts.cpu_phys_cores}` + (facts.cpu_cores ? ` (${facts.cpu_cores} iş parçacığı)` : "") : "—"],
         ["RAM", facts.phys_ram_bytes ? HW.memory(facts.phys_ram_bytes) + (ramTech ? ` ${ramTech}` : "") +
           (facts.phys_ram_modules ? ` (${facts.phys_ram_modules} modül)` : "") + (facts.phys_ram_estimated ? " — tahmini" : "") : "—"],
         ["Disk", disk ? [disk, facts.phys_disk_kind, facts.phys_disk_model].filter(Boolean).join(" ") : "—"],
         ["BIOS", [facts.bios_vendor, facts.bios_version, facts.bios_date].filter(Boolean).join(" ") || "—"],
         ["Seri no", facts.serial || facts.board_serial || "—"],
+        ["Kablolu ağ kartı", facts.eth_chip || "—"],
+        ["Kablolu ağ hızı", [facts.eth_max_mbps ? `en yüksek ${HW.value(facts, "eth_max_mbps", "mbps")}` : "",
+          facts.eth_speed_mbps ? `bağlantı ${HW.value(facts, "eth_speed_mbps", "mbps")}` : ""].filter(Boolean).join(", ") || "—"],
         // Wi-Fi kartı (kullanıcı isteği 2026-11-11): fabrika MAC'i, modeli, sürücüsü ve desteklediği bantlar
         // (worker executor/hwfacts — WIFI_CHIP/WIFI_BANDS; bantlar bir sonraki donanım toplamasında dolar).
         ["Wi-Fi MAC", device.wifi_mac || facts.wifi_mac || "—"],
@@ -175,7 +181,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
      * adı": değer } — o satırın değer hücresine simgeli "panoya kopyala" düğmesi (kullanıcı isteği 2026-12-03: IP ve MAC
      * kutuları formdan kalktı, kopyala düğmeleri buraya indi). Değer boşsa düğme konmaz.
      */
-    __htmlTable(title, columns, rows, widths, plain, copy = null, hints = null) {
+    __htmlTable(title, columns, rows, widths, plain, copy = null, hints = null, changed = null) {
       const esc = qx.bom.String.escape;
       const icon = ankamon.ui.Shell.ICON.copy;
       const cell = "padding:4px 8px;border-bottom:1px solid rgba(128,128,128,.25);vertical-align:top;overflow-wrap:anywhere;text-align:left";
@@ -186,7 +192,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         "<colgroup>" + widths.map(w => (typeof w === "number" ? `<col style="width:${w}px">` : "<col>")).join("") + "</colgroup>" +
         (title ? "<tr>" + columns.map(c => `<th style="${cell};font-weight:bold">${esc(c)}</th>`).join("") + "</tr>" : "") +
         rows.map(r => "<tr>" + r.map((v, i) =>
-          `<td style="${cell}${!title && i === 0 ? ";opacity:.75" : ""}"${hints && hints[r[0]] ? ` title="${esc(hints[r[0]])}"` : ""}>` +
+          `<td style="${cell}${!title && i === 0 ? ";opacity:.75" : ""}${changed && changed.has(r[0]) ? ";background:rgba(255,170,0,.3)" : ""}"${hints && hints[r[0]] ? ` title="${esc(hints[r[0]])}"` : ""}>` +
           `${esc(String(v ?? ""))}` +
           (copy && i === 1 && copy[r[0]] ? copyButton(copy[r[0]]) : "") + "</td>").join("") + "</tr>").join("") +
         "</table>";
@@ -219,6 +225,82 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
     __page(label) {
       const page = new qx.ui.tabview.Page(label).set({ layout: new qx.ui.layout.VBox(6), padding: 8 });
       return page;
+    },
+
+    /**
+     * Donanım sekmesinin tablosu ve «Güncelle» düğmesi (kullanıcı isteği 2026-12-16): çevrim içi cihazdan «Donanım
+     * değişikliklerini tara» hazır işlemiyle canlı okur; tablo ve (onSaved ile) Varlıklar grid'i tazelenir. Değeri değişen
+     * satırlar pencere kapatılana dek renkli kalır.
+     */
+    __hardwarePanel({ win, asset, device, rows, plain, copy, hints, onSaved }) {
+      const panel = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
+      const online = !!(device.alive ?? device.online);
+      const button = new qx.ui.form.Button("Güncelle").set({ enabled: online,
+        toolTipText: online ? "Donanım bilgisini cihazdan şimdi okur" : null });
+      // Devre dışı düğme ipucu göstermez; çevrim dışı nedeni yanında yazar.
+      const note = new qx.ui.basic.Label(online ? "" : "Cihaz çevrim dışı").set({ textColor: "app-muted", alignY: "middle" });
+      const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8));
+      bar.add(button);
+      bar.add(note);
+      panel.add(bar);
+      const changed = new Set();
+      let current = rows;
+      let lines = [];
+      let table = null;
+      const start = plain.length;
+      const draw = () => {
+        const fresh = [];
+        const next = this.__htmlTable(null, ["Alan", "Değer"], current, [170, "1*"], fresh, copy, hints, changed);
+        plain.splice(start, lines.length, ...fresh); // «Tümünü kopyala» metni güncel kalsın
+        lines = fresh;
+        if (table) {
+          panel.remove(table);
+          table.dispose();
+        }
+        table = next;
+        panel.add(table);
+      };
+      draw();
+      button.addListener("execute", async () => {
+        button.set({ label: "Güncelleniyor…", enabled: false });
+        note.setValue("");
+        try {
+          const { id } = await ankamon.io.Api.post("/jobs", { type: "action", action: "hardware-scan", device_ids: [device.id], values: {} });
+          let job = null;
+          do {
+            await new Promise(resolve => setTimeout(resolve, 1500));
+            job = (await ankamon.io.Api.get("/jobs/" + id)).job;
+          } while (["queued", "running"].includes(job.status) && !win.isDisposed() && win.isVisible());
+          const target = job.targets[0] || {};
+          const fresh = (await ankamon.io.Api.get("/devices/" + device.id, { feeds: 1 })).device;
+          if (onSaved) {
+            onSaved();
+          }
+          if (win.isDisposed()) {
+            return;
+          }
+          const before = new Map(current);
+          const values = new Map(this.deviceInfoRows(fresh, asset, null).hardware);
+          // Ağ envanterinden gelen satırlar (Marka (MAC), Model, Başarım skoru) cihaz okumasıyla değişmez.
+          current = current.map(([key, value]) => [key, values.has(key) ? values.get(key) : value]);
+          current.forEach(([key, value]) => {
+            if (before.get(key) !== value) {
+              changed.add(key);
+            }
+          });
+          copy["Wi-Fi MAC"] = fresh.wifi_mac || (fresh.facts || {}).wifi_mac;
+          draw();
+          note.setValue(target.status === "ok" ? "Güncellendi" : "Okunamadı: " + String(target.output || job.summary || "").slice(-160));
+        } catch (e) {
+          ankamon.ui.Dialog.error(e);
+        }
+        if (!button.isDisposed()) {
+          button.set({ label: "Güncelle", enabled: true });
+        }
+      });
+      // Düğme kendi genişliğinde kalsın.
+      button.setAllowGrowX(false);
+      return panel;
     },
 
     __show(asset, device, user, onSaved) {
@@ -322,6 +404,10 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         }
         body.add(new qx.ui.basic.Label("Bilgiler").set({ font: "bold", marginTop: 6 }));
         body.add(this.__htmlTable(null, ["Alan", "Değer"], general, [170, "1*"], plain, copy, hints));
+        // Eklentilerin cihaz bölümleri (ör. ETAP hesapları, yalnız Pardus ETAP'ta); cihaza uygun olmayan bölüm hiç eklenmez.
+        if (device) {
+          ankamon.ext.Extensions.deviceDetailsSections(device, user, plain).forEach(section => body.add(section));
+        }
         page.add(new qx.ui.container.Scroll(body), { flex: 1 });
         tabs.add(page);
       }
@@ -330,21 +416,13 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       if (hardware.length) {
         const page = this.__page("Donanım");
         const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
-        body.add(this.__htmlTable(null, ["Alan", "Değer"], hardware, [170, "1*"], plain, copy, hints));
-        // Eklentilerin bölümleri (ankamon.ext.Extensions.addDeviceDetailsSection — ör. ETAP eklentisinin ETAP hesapları, yalnız
-        // Pardus ETAP'ta); cihaza uygun olmayan bölüm hiç eklenmez.
+        if (device && can("actions") && !(asset && (asset.source === "self" || asset.host_iface))) {
+          body.add(this.__hardwarePanel({ win, asset, device, rows: hardware, plain, copy, hints, onSaved }));
+        } else {
+          body.add(this.__htmlTable(null, ["Alan", "Değer"], hardware, [170, "1*"], plain, copy, hints));
+        }
         page.add(new qx.ui.container.Scroll(body), { flex: 1 });
         tabs.add(page);
-      }
-      if (device) {
-        const sections = ankamon.ext.Extensions.deviceDetailsSections(device, user, plain);
-        if (sections.length) {
-          const page = this.__page("Cihaz");
-          const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
-          sections.forEach(section => body.add(section));
-          page.add(new qx.ui.container.Scroll(body), { flex: 1 });
-          tabs.add(page);
-        }
       }
 
       // Uzak bağlantı (kullanıcı isteği 2026-12-01): yönetilebilirliği Hayır olan cihaza özel kullanıcı adı/parola; kayıtlı bilgi varsa
