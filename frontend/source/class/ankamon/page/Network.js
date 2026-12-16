@@ -655,6 +655,15 @@ qx.Class.define("ankamon.page.Network", {
       return ankamon.page.Devices.manageableText(managed);
     },
 
+    /**
+     * "İşletim sistemi" hücresi: cihaz kaydında elle seçilen aile (Cihaz ayrıntıları ▸ İşletim sistemi) varsa o, yoksa ağ
+     * taramasının tahmini — pencerede yapılan seçim grid'de de görünür (kullanıcı isteği 2026-12-16).
+     */
+    __osCell(d) {
+      const b = this.__managedFor(d);
+      return b && b.os_family_manual ? ankamon.ui.devices.Platforms.label(b.os_family_manual) : d.os_guess || "";
+    },
+
     /** "Ses" hücresi (kullanıcı isteği 2026-11-26; ui.devices.SoundControl.text — tek kaynak); cihaz kaydı yoksa boş. */
     __soundCell(d) {
       const b = this.__managedFor(d);
@@ -849,7 +858,7 @@ qx.Class.define("ankamon.page.Network", {
           this.__manageableCell(d),
           this.__soundCell(d),
           Ops.deviceName(d), d.ip_mask || "", Ops.macText(d.mac, d.host_iface), d.vendor || (d.mac && /^.[26ae]/i.test(d.mac) ? "(rastgele MAC)" : ""),
-          d.device_type || "", d.model || "", d.hostname || "", d.os_guess || "",
+          d.device_type || "", d.model || "", d.hostname || "", this.__osCell(d),
           d.services_scanned_at ? String(d.services.length) : "",
           d.iface || "",
           F.ago(d.first_seen_at), d.online ? "şimdi" : F.ago(d.last_seen_at), ankamon.page.Network.logTime(d.last_log_at),

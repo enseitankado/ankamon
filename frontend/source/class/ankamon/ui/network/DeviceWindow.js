@@ -482,6 +482,12 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       win.add(tabs, { flex: 1 });
 
       const buttons = [];
+      // Grid her durumda güncel kalır (kullanıcı isteği 2026-12-16): pencerede «Kaydet» dışında yapılan değişiklikler (eklenti
+      // sekmesi — ör. Demirbaş kartı takma adı da yazar) için pencere kapanırken de tazelenir. «Kaydet» kendisi tazeler (saved).
+      let saved = false;
+      if (onSaved) {
+        win.addListenerOnce("close", () => saved || onSaved());
+      }
       // Loglar (kullanıcı isteği 2026-11-11: Cihazlar/Varlıklar sağ menüsünden buraya taşındı): Loglar sayfasını bu
       // cihaza süzülmüş açar (bkz. ui.Shell.OPEN_LOGS).
       if (device && can("logs.system")) {
@@ -545,6 +551,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
               await ankamon.io.Api.patch("/devices/" + device.id, deviceValues);
             }
             ankamon.ui.network.PhysicalLocation.invalidate(); // hazır değer listesi yeni konumu da göstersin
+            saved = true;
             win.close();
             if (onSaved) {
               onSaved();

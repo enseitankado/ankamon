@@ -501,8 +501,9 @@ qx.Class.define("ankamon.ui.Shell", {
      * yanındaki simge düğmesi aramayı temizler (kullanıcı isteği 2026-12-11).
      */
     __createNavFilter() {
-      // İç dolgu az: kutu daha narin görünür (kullanıcı isteği 2026-12-12).
-      const field = new qx.ui.form.TextField().set({ placeholder: "Menüde ara…", liveUpdate: true, padding: [1, 6] });
+      // İç dolgu az: kutu daha narin görünür (kullanıcı isteği 2026-12-12). Kutu ve yanındaki düğmeler alçak (kullanıcı isteği
+      // 2026-12-16): tema en az 32 px veriyordu; yükseklik menü yazı boyutuyla büyür (yazı kırpılmasın — bkz. sync).
+      const field = new qx.ui.form.TextField().set({ placeholder: "Menüde ara…", liveUpdate: true, padding: [0, 6], minHeight: 0 });
       // Kutunun yazısı menüyle aynı: aile, boyut (menü boyutu — A−/A+) ve ağırlık (500) — bkz. __styleNavLevels.
       const setFieldFont = () => {
         const navFont = new qx.bom.Font();
@@ -524,7 +525,7 @@ qx.Class.define("ankamon.ui.Shell", {
       });
       this.__navFilter = field;
       const clear = new qx.ui.form.Button(ankamon.ui.devices.ActionIcons.svg("x", 14)).set({
-        width: 28, minWidth: 28, padding: 2, center: true, focusable: false, enabled: false,
+        width: 28, minWidth: 28, minHeight: 0, padding: 0, center: true, focusable: false, enabled: false,
         toolTipText: "Menü aramasını temizle"
       });
       clear.getChildControl("label").set({ rich: true, width: 14 });
@@ -540,7 +541,7 @@ qx.Class.define("ankamon.ui.Shell", {
       // Menü yazı boyutu: bitişik küçük A− / A+ (kullanıcı isteği 2026-12-12). Sınırda ilgili düğme kapanır; ipucu geçerli boyutu söyler.
       const S = ankamon.ui.Shell;
       const step = (label, delta, tip) => {
-        const b = new qx.ui.form.Button(label).set({ width: 26, minWidth: 26, padding: [0, 2], center: true, focusable: false });
+        const b = new qx.ui.form.Button(label).set({ width: 26, minWidth: 26, minHeight: 0, padding: [0, 2], center: true, focusable: false });
         b.getChildControl("label").setFont("bold");
         b.setUserData("tip", tip);
         b.addListener("execute", () => this.__setNavFontSize(this.__navFontSize() + delta));
@@ -553,6 +554,8 @@ qx.Class.define("ankamon.ui.Shell", {
         smaller.setEnabled(size > S.NAV_FONT_MIN);
         larger.setEnabled(size < S.NAV_FONT_MAX);
         [smaller, larger].forEach(b => b.setToolTipText(`${b.getUserData("tip")} (şimdi ${size} px)`));
+        const height = Math.max(24, size + 11);
+        [field, clear, smaller, larger].forEach(w => w.set({ height, maxHeight: height }));
         setFieldFont();
       };
       row.add(smaller);
