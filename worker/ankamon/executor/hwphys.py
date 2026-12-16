@@ -35,7 +35,7 @@ import json
 import re
 import shlex
 
-from .. import activity, platforms, ssh_trust
+from .. import activity, platforms
 from . import ansible_gate, hwfacts, netif, session_family
 from .jobs import _action_dir, _device_access
 
@@ -214,9 +214,8 @@ def scan(conn, devices: list[dict], ts: int) -> dict[int, list[str] | None]:
         if body is None:
             continue
         hosts = [dict(d) for d in devices if families[d["id"]] == family]
-        user, password = ssh_trust.admin_access(conn, family) if family == "windows" else _device_access(conn)
-        if not password:
-            continue
+        # Komut yürütücüsüyle aynı erişim: anahtarlı/parolalı cihaz ayrımını (Windows hesabı dahil) SSH güveni süzgeci yapar.
+        user, password = _device_access(conn)
         if family == "windows":
             cmd, stdin = session_family.stdin_command("windows", body)
         else:
