@@ -1134,14 +1134,29 @@ fi
 # ankamon, ek parola sormadan. Konteyner açılışta kendi ed25519 anahtarını üretir (<DATA_DIR>/ssh/host-shell); burada genel kısmı
 # bu betiği çalıştıran kullanıcının authorized_keys dosyasına SADECE yerel bağlantı (from="127.0.0.1,::1") koşuluyla eklenir ve
 # <DATA_DIR>/ssh/host-shell.conf ("<kullanıcı> <port>") yazılır; konteyner o dosya varsa kabuğu açar. Kaldırmak için o dosyayı sil
-# ve authorized_keys'ten "ankamon-sunucu-kabugu" satırını çıkar. Ana makinede SSH sunucusu yoksa kurulmaz, yalnız uyarılır.
+# ve authorized_keys'ten "ankamon-sunucu-kabugu" satırını çıkar. Ana makinede SSH sunucusu yoksa kurulur ve açılışta başlayacak
+# biçimde etkinleştirilir (kullanıcı isteği 2026-12-17); kurulu ama kapalıysa (ör. Raspberry Pi OS) da etkinleştirilir.
+ensure_ssh_server() {
+    if ! have sshd && [ ! -x /usr/sbin/sshd ]; then
+        have apt-get || { warn "Ana makinede SSH sunucusu yok ve apt bulunamadı; openssh-server'ı elle kurup betiği yeniden çalıştırın."; return 1; }
+        say "SSH sunucusu (openssh-server) kuruluyor (Sistem ▸ Sunucu kabuğu)…"
+        { as_root apt-get update -q && as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -q openssh-server; } </dev/null \
+            || { warn "openssh-server kurulamadı; Sistem ▸ Sunucu kabuğu çalışmayacak."; return 1; }
+    fi
+    have systemctl || return 0
+    # Soket etkinleştirmeli sistemlerde (Ubuntu) ssh.service boşta durur; soket dinliyorsa dokunulmaz.
+    systemctl is-active --quiet ssh.socket || systemctl is-active --quiet ssh || systemctl is-active --quiet sshd && return 0
+    say "SSH sunucusu etkinleştiriliyor…"
+    as_root systemctl enable --now ssh >/dev/null 2>&1 || as_root systemctl enable --now sshd >/dev/null 2>&1 \
+        || { warn "SSH sunucusu başlatılamadı (bkz. systemctl status ssh)."; return 1; }
+}
 configure_host_shell() {
     local data_dir pub user home port keyblob ak conf
     data_dir=$(env_value DATA_DIR); data_dir=${data_dir:-./data}
     case "$data_dir" in /*) ;; *) data_dir="$INSTALL_DIR/${data_dir#./}" ;; esac
     pub="$data_dir/ssh/host-shell.pub"; conf="$data_dir/ssh/host-shell.conf"
     as_root test -s "$pub" || { warn "Sunucu kabuğu anahtarı henüz yok ($pub); kurulum betiğini yeniden çalıştırın."; return 1; }
-    have sshd || [ -x /usr/sbin/sshd ] || { warn "Ana makinede SSH sunucusu (openssh-server) yok; Sistem ▸ Sunucu kabuğu çalışmayacak."; return 1; }
+    ensure_ssh_server || return 1
     user=${SUDO_USER:-}; { [ -n "$user" ] && [ "$user" != root ]; } || user=$(id -un)
     home=$(getent passwd "$user" | cut -d: -f6); [ -d "$home" ] || { warn "«$user» kullanıcısının ev dizini yok; sunucu kabuğu ayarlanamadı."; return 1; }
     port=$(as_root /usr/sbin/sshd -T 2>/dev/null | awk '$1=="port"{print $2; exit}'); port=${port:-22}
