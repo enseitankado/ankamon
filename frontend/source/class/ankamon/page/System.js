@@ -29,8 +29,8 @@
  * Sistem: Ankamon konteynerinin kendisini izleme ve bakım — genel durum, zamanlanmış görevler,
  * eklentiler. Her sekme ayrı bir ui.system.* sınıfıdır; backend: ServicesApi, SystemInfoApi (/api/system/*).
  * Sekme başına yetki (kullanıcı isteği 2026-12-10; önceden yalnız yönetici): Genel "system.overview", Zamanlanmış görevler
- * "system.schedules", Eklentiler "system.extensions", Kapat "system.shutdown" (Yönetir: aynı ad + ".manage"); yalnız
- * yetkili sekmeler kurulur (bkz. ui.Shell PAGES system).
+ * "system.schedules", Eklentiler "system.extensions" (Yönetir: aynı ad + ".manage"); yalnız yetkili sekmeler kurulur
+ * (bkz. ui.Shell PAGES system). Kapat ("system.shutdown") 2026-12-17'de profil menüsüne taşındı (bkz. ui.system.ShutdownWindow).
  * Servisler, Veritabanı ve Yapılandırma 2026-12-03'ten beri Sistem ▸ Altyapı'nın sekmeleri (bkz. page.Infrastructure).
  */
 qx.Class.define("ankamon.page.System", {
@@ -58,10 +58,6 @@ qx.Class.define("ankamon.page.System", {
       ext.add(new ankamon.ui.ExtensionsSettings(user), { flex: 1 });
       ext.load = () => null; // _refresh seçili sekmenin load'unu çağırır
       this.__tabs.add(ext);
-    }
-    // Kapat (kullanıcı isteği 2026-12-09): Ankamon'u bakım için kontrollü kapatma — en sonda.
-    if (this._can("system.shutdown")) {
-      this.__tabs.add(new ankamon.ui.system.Shutdown(this));
     }
     this._rememberTab(this.__tabs, "system"); // son seçili sekme (bkz. Base._rememberTab)
     this.add(this.__tabs, { flex: 1 });

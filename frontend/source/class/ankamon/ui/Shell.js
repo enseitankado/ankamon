@@ -348,12 +348,13 @@ qx.Class.define("ankamon.ui.Shell", {
       // Ankamon'un kendi bakımı (genel durum, zamanlanmış görevler, eklentiler) — yalnız yönetici.
       // Sistem sayfasının sekmeleri ağaçta da alt seçenek (kullanıcı isteği 2026-11-13); anahtar = sekme etiketi (Base._rememberTab).
       // Servisler, Veritabanı, Yapılandırma (ve Yazılımlar) Altyapı'ya taşındı (kullanıcı isteği 2026-12-03 — aşağıda "infra").
-      // "Kapat" (kullanıcı isteği 2026-12-09): kontrollü kapatma (ui.system.Shutdown).
+      // Kontrollü kapatma (ui.system.Shutdown; kullanıcı isteği 2026-12-09) artık burada bir sekme değil: profil menüsünde
+      // "Ankamon sunucusunu kapat" (kullanıcı isteği 2026-12-17; bkz. ui.profile.UserMenu, ui.system.ShutdownWindow).
       // Sekme başına Görür/Yönetir (kullanıcı isteği 2026-12-10; eskiden yalnız yönetici): page.System yalnız yetkili sekmeleri kurar.
-      { id: "system", label: "Sistem", features: ["system.overview", "system.update", "system.schedules", "system.extensions", "system.shutdown"],
+      { id: "system", label: "Sistem", features: ["system.overview", "system.update", "system.schedules", "system.extensions"],
         retap: true, create: u => new ankamon.page.System(u),
-        tabs: [["Genel", "system.overview"], ["Güncelle", "system.update"], ["Zamanlanmış görevler", "system.schedules"], ["Eklentiler", "system.extensions"],
-          ["Kapat", "system.shutdown"]].map(([label, feature]) => ({ key: label, label, feature })) },
+        tabs: [["Genel", "system.overview"], ["Güncelle", "system.update"], ["Zamanlanmış görevler", "system.schedules"], ["Eklentiler", "system.extensions"]]
+          .map(([label, feature]) => ({ key: label, label, feature })) },
       // Kullanıcılar ve Ayarlar "Sistem"in altında (kullanıcı isteği).
       // Disk kullanımı ve veri silme (eski açılır pencere — kullanıcı isteği: Sistem altında sayfa).
       // Sistem'in alt seçenekleri simgesiz (kullanıcı isteği 2026-11-10: noIcon).

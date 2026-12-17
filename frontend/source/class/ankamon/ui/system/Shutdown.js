@@ -26,13 +26,15 @@
  */
 
 /**
- * Sistem → Kapat (kullanıcı isteği 2026-12-09): Ankamon'u donanım bakımı gibi işler için kontrollü kapatma. Üstte renkli
- * kutuda açık oturumlar, altında hazırlıklar (hepsi varsayılan işaretli: geri sayımlı uyarı, görev bekleme, cihaz
- * kilitlerini açma, yedekler, bilgisayarı da kapatma), neden ve düğme. Ekran yalın (kullanıcı isteği 2026-12-17): seçeneğin
- * yanında yalnız o an bir şey değiştiriyorsa not çıkar (süren görev, kilitli cihaz, güç yardımcısı yok); son yedek tarihleri
- * ipucunda. Olacaklar onay penceresinde sırayla yazılır; başlayınca ilerleme penceresi (ui.system.ShutdownProgress). Öteki
- * açık oturumlar geri sayımlı uyarıyı alt çubuktan alır (ui.system.ShutdownNotice). Backend: ShutdownApi, Core\Shutdown;
- * yürütücü worker/ankamon/shutdown.
+ * Ankamon'u donanım bakımı gibi işler için kontrollü kapatma (kullanıcı isteği 2026-12-09). Önceden Sistem ▸ Kapat
+ * sekmesiydi; 2026-12-17'de kaldırıldı, bu içerik artık profil menüsünden (ui.profile.UserMenu, ui.system.ShutdownWindow)
+ * ayrı bir pencerede açılıyor — ui.system.Tab'ı (qx.ui.tabview.Page) genişletmesi TabView'a bağımlı değil, sahte bir
+ * "sayfa" nesnesiyle (ShutdownWindow._page) de çalışır. Üstte renkli kutuda açık oturumlar, altında hazırlıklar (hepsi
+ * varsayılan işaretli: geri sayımlı uyarı, görev bekleme, cihaz kilitlerini açma, yedekler, bilgisayarı da kapatma), neden
+ * ve düğme. Ekran yalın (kullanıcı isteği 2026-12-17): seçeneğin yanında yalnız o an bir şey değiştiriyorsa not çıkar
+ * (süren görev, kilitli cihaz, güç yardımcısı yok); son yedek tarihleri ipucunda. Olacaklar onay penceresinde sırayla
+ * yazılır; başlayınca ilerleme penceresi (ui.system.ShutdownProgress). Öteki açık oturumlar geri sayımlı uyarıyı alt
+ * çubuktan alır (ui.system.ShutdownNotice). Backend: ShutdownApi, Core\Shutdown; yürütücü worker/ankamon/shutdown.
  */
 qx.Class.define("ankamon.ui.system.Shutdown", {
   extend: ankamon.ui.system.Tab,

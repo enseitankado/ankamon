@@ -49,17 +49,24 @@ qx.Class.define("ankamon.ui.profile.UserMenu", {
     const lock = item("Oturumu kilitle");
     lock.addListener("execute", () => ankamon.ui.profile.IdleLock.lock("manual"));
     menu.add(lock);
-    // Ankamon'u kapat / güncelle (kullanıcı isteği 2026-12-12): ilgili Sistem sekmesine gider; sekmeye yetkisi olmayana
-    // gösterilmez. Kapat = Sistem ▸ Kapat. Güncelle = Sistem ▸ Genel (sürümler; güncelleme için ayrı sekme yok).
+    // Ankamon'u güncelle (kullanıcı isteği 2026-12-12): Sistem ▸ Genel'e gider (sürümler; güncelleme için ayrı sekme yok);
+    // yetkisi olmayana gösterilmez.
     const can = f => this.__user.is_admin || (this.__user.features || []).includes(f);
     const go = tab => () => qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "system", tab });
-    const entries = [["Ankamon'u kapat", "Kapat", "system.shutdown"], ["Ankamon'u güncelle", "Genel", "system.overview"]]
-      .filter(e => can(e[2]));
-    if (entries.length) {
+    const actions = [];
+    // Ankamon sunucusunu kapat (kullanıcı isteği 2026-12-17): Sistem ▸ Kapat sekmesi kaldırıldı, işlev doğrudan buraya
+    // taşındı — bir sayfaya gitmez, önizleme/onay akışını (ui.system.Shutdown) içeren bir pencere açar.
+    if (can("system.shutdown")) {
+      actions.push(["Ankamon sunucusunu kapat", () => ankamon.ui.system.ShutdownWindow.open(this.__user)]);
+    }
+    if (can("system.overview")) {
+      actions.push(["Ankamon'u güncelle", go("Genel")]);
+    }
+    if (actions.length) {
       menu.addSeparator();
-      entries.forEach(([text, tab]) => {
+      actions.forEach(([text, handler]) => {
         const b = item(text);
-        b.addListener("execute", go(tab));
+        b.addListener("execute", handler);
         menu.add(b);
       });
     }
