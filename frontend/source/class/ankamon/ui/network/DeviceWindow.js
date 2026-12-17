@@ -179,44 +179,57 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
     /**
      * Seçilebilir HTML tablo (qx tablo hücreleri fareyle seçilemiyordu); plain'e düz metin karşılığı eklenir. copy: { "satır
      * adı": değer } — o satırın değer hücresine simgeli "panoya kopyala" düğmesi (kullanıcı isteği 2026-12-03: IP ve MAC
-     * kutuları formdan kalktı, kopyala düğmeleri buraya indi). Değer boşsa düğme konmaz.
+     * kutuları formdan kalktı, kopyala düğmeleri buraya indi). Değer boşsa düğme konmaz. actions: { "satır adı": { icon,
+     * title, run } } — o satırın değer hücresine özel bir eylem düğmesi (kullanıcı isteği 2026-12-17: «Başarım skoru» boşken
+     * ölçmeyi buradan tetikler, pencerenin altındaki ayrı «Başarım ölç» düğmesi kalktı).
      */
-    __htmlTable(title, columns, rows, widths, plain, copy = null, hints = null, changed = null) {
+    __htmlTable(title, columns, rows, widths, plain, copy = null, hints = null, changed = null, actions = null) {
       const esc = qx.bom.String.escape;
       const icon = ankamon.ui.Shell.ICON.copy;
       const cell = "padding:4px 8px;border-bottom:1px solid rgba(128,128,128,.25);vertical-align:top;overflow-wrap:anywhere;text-align:left";
       const copyButton = value => ` <span data-ankamon-copy="${esc(String(value))}" title="Panoya kopyala" ` +
         'style="cursor:pointer;padding:0 5px;margin-left:4px;border:1px solid rgba(128,128,128,.45);border-radius:3px;' +
         `user-select:none;white-space:nowrap">${icon}</span>`;
+      const actionButton = (key, a) => ` <span data-ankamon-run="${esc(key)}" title="${esc(a.title)}" ` +
+        'style="cursor:pointer;padding:0 5px;margin-left:4px;border:1px solid rgba(128,128,128,.45);border-radius:3px;' +
+        `user-select:none;white-space:nowrap">${a.icon}</span>`;
       const html = '<table style="border-collapse:collapse;width:100%;font:inherit;table-layout:fixed">' +
         "<colgroup>" + widths.map(w => (typeof w === "number" ? `<col style="width:${w}px">` : "<col>")).join("") + "</colgroup>" +
         (title ? "<tr>" + columns.map(c => `<th style="${cell};font-weight:bold">${esc(c)}</th>`).join("") + "</tr>" : "") +
         rows.map(r => "<tr>" + r.map((v, i) =>
           `<td style="${cell}${!title && i === 0 ? ";opacity:.75" : ""}${changed && changed.has(r[0]) ? ";background:rgba(255,170,0,.3)" : ""}"${hints && hints[r[0]] ? ` title="${esc(hints[r[0]])}"` : ""}>` +
           `${esc(String(v ?? ""))}` +
-          (copy && i === 1 && copy[r[0]] ? copyButton(copy[r[0]]) : "") + "</td>").join("") + "</tr>").join("") +
+          (copy && i === 1 && copy[r[0]] ? copyButton(copy[r[0]]) : "") +
+          (actions && i === 1 && actions[r[0]] ? actionButton(r[0], actions[r[0]]) : "") + "</td>").join("") + "</tr>").join("") +
         "</table>";
       if (title) {
         plain.push("", title, columns.join("\t"));
       }
       rows.forEach(r => plain.push(title ? r.join("\t") : `${r[0]}: ${r[1]}`));
       const label = new qx.ui.basic.Label(html).set({ rich: true, wrap: true, selectable: true, allowGrowX: true });
-      if (copy) {
+      if (copy || actions) {
         // Başarıda simge 1,5 sn ✓ olur (ui.Form.addCopyButton ile aynı davranış).
         label.addListener("click", async e => {
           const target = e.getOriginalTarget();
-          const span = target && target.closest ? target.closest("[data-ankamon-copy]") : null;
-          if (!span) {
+          const copySpan = target && target.closest ? target.closest("[data-ankamon-copy]") : null;
+          if (copySpan) {
+            const value = copySpan.getAttribute("data-ankamon-copy");
+            const ok = await ankamon.util.Clipboard.copy(value);
+            copySpan.textContent = ok ? "✓" : "✗";
+            copySpan.title = ok ? `Kopyalandı: ${value}` : "Kopyalanamadı (tarayıcı izin vermedi)";
+            qx.event.Timer.once(() => {
+              copySpan.textContent = icon;
+              copySpan.title = "Panoya kopyala";
+            }, null, 1500);
             return;
           }
-          const value = span.getAttribute("data-ankamon-copy");
-          const ok = await ankamon.util.Clipboard.copy(value);
-          span.textContent = ok ? "✓" : "✗";
-          span.title = ok ? `Kopyalandı: ${value}` : "Kopyalanamadı (tarayıcı izin vermedi)";
-          qx.event.Timer.once(() => {
-            span.textContent = icon;
-            span.title = "Panoya kopyala";
-          }, null, 1500);
+          const runSpan = actions && target && target.closest ? target.closest("[data-ankamon-run]") : null;
+          if (runSpan) {
+            const key = runSpan.getAttribute("data-ankamon-run");
+            if (actions[key]) {
+              actions[key].run();
+            }
+          }
         });
       }
       return label;
@@ -344,6 +357,16 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       if (device) {
         copy["Wi-Fi MAC"] = device.wifi_mac || (device.facts || {}).wifi_mac;
       }
+      // Başarım skoru boşsa satırdaki düğmeyle ölçülebilir (kullanıcı isteği 2026-12-17): pencerenin altındaki ayrı «Başarım
+      // ölç» düğmesi bununla kalktı. Koşul eski düğmeyle aynı: yalnız Ankamon'un yönettiği, kendi arabirim cihazı olmayan cihazlarda.
+      const actions = {};
+      if (device && !device.perf_score && !asset?.host_iface && asset?.source !== "self" && can("actions")) {
+        actions["Başarım skoru"] = {
+          icon: ankamon.ui.Shell.ICON.measure,
+          title: "7-Zip benchmark'ıyla başarım skorunu ölçer (cihazın bütün gücü birkaç dakika kullanılır; önce onay sorulur)",
+          run: () => ankamon.ui.network.PerfScore.measure(device, user)
+        };
+      }
 
       // Genel: düzenlenebilir alanlar (ağ envanteri kaydı + cihaz kaydı — tek hizalı liste) + bilgiler.
       let assetForm = null;
@@ -403,7 +426,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           body.add(assetForm);
         }
         body.add(new qx.ui.basic.Label("Bilgiler").set({ font: "bold", marginTop: 6 }));
-        body.add(this.__htmlTable(null, ["Alan", "Değer"], general, [170, "1*"], plain, copy, hints));
+        body.add(this.__htmlTable(null, ["Alan", "Değer"], general, [170, "1*"], plain, copy, hints, null, actions));
         // Eklentilerin cihaz bölümleri (ör. ETAP hesapları, yalnız Pardus ETAP'ta); cihaza uygun olmayan bölüm hiç eklenmez.
         if (device) {
           ankamon.ext.Extensions.deviceDetailsSections(device, user, plain).forEach(section => body.add(section));
@@ -497,14 +520,6 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           win.close();
         });
         buttons.push(logs);
-      }
-      // Başarım skoru (kullanıcı isteği 2026-12-13): hazır komut «Başarım skorunu ölç» bu cihazda — başlatmadan önce onay sorar
-      // (ölçümde cihazın bütün gücü kullanılır). Pencere açık kalır; sonuç görev penceresinde, skor pencere yeniden açılınca görünür.
-      if (device && !asset?.host_iface && asset?.source !== "self" && can("actions")) {
-        const measure = new qx.ui.form.Button("Başarım ölç").set({
-          toolTipText: "7-Zip benchmark'ıyla başarım skorunu ölçer (cihazın bütün gücü birkaç dakika kullanılır; önce onay sorulur)" });
-        measure.addListener("execute", () => ankamon.ui.network.PerfScore.measure(device, user));
-        buttons.push(measure);
       }
       const copyAll = new qx.ui.form.Button("Tümünü kopyala").set({ toolTipText: "Tüm ayrıntıları düz metin olarak panoya kopyalar" });
       copyAll.addListener("execute", () => ankamon.util.Clipboard.copy(`Cihaz ayrıntıları — ${name}\n` + plain.join("\n")));
