@@ -36,7 +36,7 @@ use Ankamon\Core\Auth;
 use Ankamon\Core\Request;
 
 /**
- * Sistem ▸ Sunucu kabuğu: ana makineye (Ankamon'u çalıştıran bilgisayar) tarayıcıdan SSH — YALNIZ sistem sahibi (ankamon).
+ * Komut istemi: ana makineye (Ankamon'u çalıştıran bilgisayar) tarayıcıdan SSH — YALNIZ sistem sahibi (ankamon).
  * Bağlantı /hostshell/ (nginx + webssh yaması) üzerinden kurulur; kimlik bilgisi tarayıcıya hiç gelmez. Bu uç kabuğu
  * açmadan önce kurulumun hazır olduğunu söyler ve açılışı denetim kaydına yazar.
  */
@@ -49,11 +49,11 @@ final class HostShellApi
     public function open(Request $request, array $user): array
     {
         if (($user['username'] ?? '') !== Auth::ADMIN_USERNAME) {
-            throw ApiError::forbidden('Sunucu kabuğunu yalnız ' . Auth::ADMIN_USERNAME . ' hesabı açabilir.');
+            throw ApiError::forbidden('Komut istemini yalnız ' . Auth::ADMIN_USERNAME . ' hesabı açabilir.');
         }
         $parts = is_readable(self::CONF) ? preg_split('/\s+/', trim((string) file_get_contents(self::CONF))) : [];
         if (count($parts) < 2 || $parts[0] === '') {
-            throw new ApiError(409, 'Sunucu kabuğu bu kurulumda hazır değil: kurulum betiğini yeniden çalıştırın '
+            throw new ApiError(409, 'Komut istemi bu kurulumda hazır değil: kurulum betiğini yeniden çalıştırın '
                 . '(sudo ./install.sh --update); ana makinede SSH sunucusu da kurulu olmalıdır.');
         }
         Audit::log($user, $request, 'system.host_shell', 'Sunucu', ['host_user' => $parts[0]]);

@@ -141,7 +141,7 @@ def startup():
 
 
 def _is_host_shell(hostname, pkey):
-    """Sistem ▸ Sunucu kabuğu (ana makine): cihaz değildir, bileti yoktur. Yalnız sunucudaki host-shell anahtarıyla
+    """Komut istemi (ana makine): cihaz değildir, bileti yoktur. Yalnız sunucudaki host-shell anahtarıyla
     127.0.0.1'e yapılan bağlantı tanınır; bu anahtar tarayıcıya çıkmaz (webssh-hostshell-patch.py koyar)."""
     if str(hostname) != "127.0.0.1" or pkey is None:
         return False

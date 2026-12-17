@@ -221,7 +221,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       // çoklu terminal bölmeleri localStorage'dan okur — bkz. multishell/index.html) uygulanır, sonra
       // A−/A+ ile CANLI değişir (oturum kopmaz — bkz. docker/rootfs/webssh-fontsize-patch.py).
       let size = this.__terminalFontSize();
-      if (url.startsWith("/webshell/")) {
+      if (url.startsWith("/webshell/") || url.startsWith("/hostshell/")) {
         url += "&fontsize=" + size;
       }
       const frame = new qx.ui.embed.Iframe(url);
@@ -298,6 +298,23 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // localStorage erişilemiyor — varsayılana düş.
       }
       return 15;
+    },
+
+    /**
+     * Komut istemi: Ankamon'u çalıştıran ana makineye (konteynerin dışına) SSH kabuğu — yalnız sistem sahibi ankamon
+     * (kullanıcı isteği 2026-12-15; pencerede açılır 2026-12-17). Bağlantıyı sunucu kurar (/hostshell/ → webssh; anahtar
+     * tarayıcıya hiç gelmez, bkz. HostShellApi, install.sh).
+     */
+    async hostShell() {
+      try {
+        const c = await ankamon.io.Api.post("/system/host-shell", {}); // kurulu değilse 409 → neden iletisi
+        // Kullanıcı adı yalnız webssh formunu doldurur; gerçek değeri sunucu belirler (webssh-hostshell-patch.py).
+        const url = "/hostshell/?hostname=127.0.0.1&port=" + c.port + "&username=" + encodeURIComponent(c.user) +
+          "&title=" + encodeURIComponent("Sunucu");
+        this.__terminalWindow("Komut istemi — sunucu", url);
+      } catch (e) {
+        ankamon.ui.Dialog.error(e);
+      }
     },
 
     /** @param device {Map} en az {id, label|hostname|ip} */

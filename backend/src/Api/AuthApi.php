@@ -294,7 +294,7 @@ final class AuthApi
     }
 
     /**
-     * nginx auth_request ucu: /hostshell/ (Sistem ▸ Sunucu kabuğu — ana makineye SSH). YALNIZ sistem sahibi (ankamon): host'ta
+     * nginx auth_request ucu: /hostshell/ (Komut istemi — ana makineye SSH). YALNIZ sistem sahibi (ankamon): host'ta
      * kabuk, bütün cihazlara ve veriye erişimden de geniştir; bu yüzden "shell" yetkisi ya da yönetici işareti yetmez.
      * Kilitli oturum Auth::user()'da zaten reddedilir (SessionLock).
      */

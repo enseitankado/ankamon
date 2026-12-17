@@ -63,10 +63,10 @@ qx.Class.define("ankamon.ui.profile.UserMenu", {
         menu.add(b);
       });
     }
-    // Sunucu kabuğu (kullanıcı isteği 2026-12-15): yalnız sistem sahibi ankamon'a; Sistem ▸ Sunucu kabuğu sekmesine gider.
+    // Komut istemi (ana makine kabuğu): yalnız sistem sahibi ankamon'a; sekme değil, pencere açar (kullanıcı isteği 2026-12-17).
     if (this.__user.username === "ankamon") {
-      const hs = item("Sunucu kabuğu");
-      hs.addListener("execute", go("Sunucu kabuğu"));
+      const hs = item("Komut istemi");
+      hs.addListener("execute", () => ankamon.ui.DeviceOps.hostShell());
       menu.addSeparator();
       menu.add(hs);
     }

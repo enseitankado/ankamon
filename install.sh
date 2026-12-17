@@ -1129,7 +1129,7 @@ fi
 # Yeniden derlemelerden kalan adsız (dangling) imaj katmanları disk doldurmasın.
 "${DOCKER[@]}" image prune -f >/dev/null 2>&1 || true
 
-# ------------------------------------------------------------------ Sunucu kabuğu (Sistem ▸ Sunucu kabuğu)
+# ------------------------------------------------------------------ Sunucu kabuğu (Komut istemi)
 # Kullanıcı isteği 2026-12-15: hata ayıklarken ana makineye (konteynerin dışına) arayüzden kabuk açılabilsin; yalnız sistem sahibi
 # ankamon, ek parola sormadan. Konteyner açılışta kendi ed25519 anahtarını üretir (<DATA_DIR>/ssh/host-shell); burada genel kısmı
 # bu betiği çalıştıran kullanıcının authorized_keys dosyasına SADECE yerel bağlantı (from="127.0.0.1,::1") koşuluyla eklenir ve
@@ -1139,9 +1139,9 @@ fi
 ensure_ssh_server() {
     if ! have sshd && [ ! -x /usr/sbin/sshd ]; then
         have apt-get || { warn "Ana makinede SSH sunucusu yok ve apt bulunamadı; openssh-server'ı elle kurup betiği yeniden çalıştırın."; return 1; }
-        say "SSH sunucusu (openssh-server) kuruluyor (Sistem ▸ Sunucu kabuğu)…"
+        say "SSH sunucusu (openssh-server) kuruluyor (Komut istemi)…"
         { as_root apt-get update -q && as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -q openssh-server; } </dev/null \
-            || { warn "openssh-server kurulamadı; Sistem ▸ Sunucu kabuğu çalışmayacak."; return 1; }
+            || { warn "openssh-server kurulamadı; Komut istemi çalışmayacak."; return 1; }
     fi
     have systemctl || return 0
     # Soket etkinleştirmeli sistemlerde (Ubuntu) ssh.service boşta durur; soket dinliyorsa dokunulmaz.
@@ -1170,7 +1170,7 @@ configure_host_shell() {
     # Okuma izni konteynerdeki PHP'ye (nobody = 65534) verilir: kurulu olup olmadığını o söyler.
     printf '%s %s\n' "$user" "$port" | as_root tee "$conf" >/dev/null
     as_root chown 0:65534 "$conf"; as_root chmod 640 "$conf"
-    say "Sunucu kabuğu hazır: Sistem ▸ Sunucu kabuğu («$user» kullanıcısı, ana makine SSH portu $port)."
+    say "Sunucu kabuğu hazır: Komut istemi («$user» kullanıcısı, ana makine SSH portu $port)."
 }
 
 # Ad çözümü denetimi: sunucu kendi adını her fiziksel kartta mDNS (<ad>.local) ve LLMNR (<ad>) ile, IPv4 ve IPv6 üzerinden

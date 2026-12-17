@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Özgür Koca <ozgurkoca@gmail.com>
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""Docker imajı derlenirken çalışır: webssh'e «sunucu kabuğu» kipini ekler (Sistem ▸ Sunucu kabuğu).
+"""Docker imajı derlenirken çalışır: webssh'e «sunucu kabuğu» kipini ekler (Komut istemi).
 
 nginx yalnız /hostshell/ konumunda (oturum + yalnız sistem sahibi) X-Ankamon-Hostshell: 1 başlığını koyar; öteki
 bütün konumlarda başlığı boşaltır, yani istemci uyduramaz. Başlık varsa get_args istemcinin gönderdiği hostname /
