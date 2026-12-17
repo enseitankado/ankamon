@@ -226,12 +226,14 @@ qx.Class.define("ankamon.ui.network.DeviceBulkEdit", {
           }
           save.setEnabled(false);
           let failed = 0;
+          let reason = "";
           const run = async (items, url, body) => {
             for (const item of items) {
               try {
                 await ankamon.io.Api.patch(url + item.id, body);
               } catch (e) {
                 failed++;
+                reason = reason || e.message || "";
               }
             }
           };
@@ -243,7 +245,7 @@ qx.Class.define("ankamon.ui.network.DeviceBulkEdit", {
           }
           ankamon.ui.network.PhysicalLocation.invalidate();
           if (failed) {
-            ankamon.ui.Dialog.error(`${failed} kayıt kaydedilemedi; ötekiler kaydedildi.`);
+            ankamon.ui.Dialog.error(`${failed} kayıt kaydedilemedi; ötekiler kaydedildi.${reason ? ` Neden: ${reason}` : ""}`);
           }
           win.close();
           if (onSaved) {

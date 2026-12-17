@@ -233,9 +233,10 @@ final class NetworkApi
     }
 
     /**
-     * GET /api/network/locations → {locations: [{value, count}], prefix}: daha önce girilmiş fiziksel konumlar (varlıklar ve
+     * GET /api/network/locations → {locations: [{value, count}], prefix, kilitler}: daha önce girilmiş fiziksel konumlar (varlıklar ve
      * cihazlar; en çok kullanılan önce) — düzenleme pencerelerindeki hazır değer listesi. prefix: Ayarlar ▸ Kuruluş'taki
      * il.ilçe.tesis kodlarından kodun öneki ("55.11.165."; kodlar eksikse boş).
+     * kilitler: numara kilitleri (Core\EnvanterNumaraKilidi) — kilitliyken kutu salt okunur açılır.
      */
     public function locations(Request $request, array $user): array
     {
@@ -254,7 +255,8 @@ final class NetworkApi
                    AND NOT EXISTS (SELECT 1 FROM net_devices nd WHERE nd.mac = b.mac OR nd.mac = b.wifi_mac)
              ) x GROUP BY location ORDER BY count(*) DESC, location LIMIT 500"
         );
-        return ['locations' => $rows, 'prefix' => \Ankamon\Core\FacilityInventoryCode::prefix()];
+        return ['locations' => $rows, 'prefix' => \Ankamon\Core\FacilityInventoryCode::prefix(),
+            'kilitler' => \Ankamon\Core\EnvanterNumaraKilidi::durum()];
     }
 
     public function createDevice(Request $request, array $user): array

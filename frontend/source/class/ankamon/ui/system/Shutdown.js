@@ -26,10 +26,12 @@
  */
 
 /**
- * Sistem → Kapat (kullanıcı isteği 2026-12-09): Ankamon'u donanım bakımı gibi işler için kontrollü kapatma. Açık oturumlar,
- * kapatmadan önceki hazırlıklar (hepsi varsayılan işaretli: geri sayımlı uyarı, görev bekleme, cihaz kilitlerini açma,
- * yedekler, bilgisayarı da kapatma), neden, onay; başlayınca ilerleme penceresi (ui.system.ShutdownProgress). Öteki açık
- * oturumlar geri sayımlı uyarıyı alt çubuktan alır (ui.system.ShutdownNotice). Backend: ShutdownApi, Core\Shutdown;
+ * Sistem → Kapat (kullanıcı isteği 2026-12-09): Ankamon'u donanım bakımı gibi işler için kontrollü kapatma. Üstte renkli
+ * kutuda açık oturumlar, altında hazırlıklar (hepsi varsayılan işaretli: geri sayımlı uyarı, görev bekleme, cihaz
+ * kilitlerini açma, yedekler, bilgisayarı da kapatma), neden ve düğme. Ekran yalın (kullanıcı isteği 2026-12-17): seçeneğin
+ * yanında yalnız o an bir şey değiştiriyorsa not çıkar (süren görev, kilitli cihaz, güç yardımcısı yok); son yedek tarihleri
+ * ipucunda. Olacaklar onay penceresinde sırayla yazılır; başlayınca ilerleme penceresi (ui.system.ShutdownProgress). Öteki
+ * açık oturumlar geri sayımlı uyarıyı alt çubuktan alır (ui.system.ShutdownNotice). Backend: ShutdownApi, Core\Shutdown;
  * yürütücü worker/ankamon/shutdown.
  */
 qx.Class.define("ankamon.ui.system.Shutdown", {
@@ -37,18 +39,11 @@ qx.Class.define("ankamon.ui.system.Shutdown", {
 
   construct(page) {
     super(page, "Kapat");
-    const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(4)).set({ maxWidth: 760, allowGrowX: true });
+    const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(8)).set({ maxWidth: 640, allowGrowX: true });
     const scroll = new qx.ui.container.Scroll(body);
     this.add(scroll, { flex: 1 });
 
     const label = (opts) => new qx.ui.basic.Label("").set(Object.assign({ rich: true, wrap: true, allowGrowX: true }, opts || {}));
-    const heading = text => label({ value: `<b>${text}</b>`, paddingTop: 8 });
-    const small = opts => label(Object.assign({ font: "small" }, opts || {}));
-
-    body.add(label({
-      value: "Ankamon'u bakım (fiş çekme, donanım, taşıma) için güvenle kapatır: açık oturumlar uyarılır, hazırlıklar yapılır, " +
-        "servisler sırayla durur, veritabanı temiz kapanır."
-    }));
 
     this.__running = label({
       visibility: "excluded", padding: [8, 10], backgroundColor: "#e8f0fe",
@@ -59,71 +54,52 @@ qx.Class.define("ankamon.ui.system.Shutdown", {
     body.add(this.__running);
     body.add(this.__showProgress);
 
-    body.add(heading("Açık oturumlar"));
+    // Açık oturumlar: ekranın en belirgin parçası (kullanıcı isteği 2026-12-17). Başka oturum varsa uyarı renginde, yoksa olumlu.
+    this.__sessionBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(6)).set({ padding: [12, 14] });
+    this.__sessionTitle = label();
     this.__sessions = label();
-    body.add(this.__sessions);
+    this.__sessionBox.add(this.__sessionTitle);
+    this.__sessionBox.add(this.__sessions);
+    body.add(this.__sessionBox);
 
-    body.add(heading("Kapatmadan önce"));
-    const grid = new qx.ui.container.Composite(new qx.ui.layout.Grid(10, 2).setColumnFlex(1, 1));
-    body.add(grid);
     this.__checks = {};
     this.__notes = {};
-    const OPTS = [
-      ["notify", "Açık oturumlara geri sayımlı uyarı gönder"],
-      ["wait_jobs", "Süren görevlerin bitmesini bekle (en çok 5 dk)"],
-      ["unlock", "Ankamon'un koyduğu ekran ve giriş kilitlerini aç"],
-      ["backup_config", "Yapılandırma yedeği al"],
-      ["backup_full", "Tam veritabanı yedeği al (loglar ve sensör verisi dahil)"],
-      ["backup_files", "Dosya yedeği al (/data altındaki dosyalar)"],
-      ["poweroff", "Bilgisayarı da kapat"]
-    ];
-    OPTS.forEach(([key, text], row) => {
-      const cb = new qx.ui.form.CheckBox(text).set({ value: true });
-      const note = small({ textColor: "app-muted" });
-      grid.add(cb, { row, column: 0 });
-      if (key !== "notify") { // uyarının notu geri sayım seçicisinin yanında (aşağıda)
-        grid.add(note, { row, column: 1 });
-      }
-      this.__checks[key] = cb;
-      this.__notes[key] = note;
-    });
+    const options = new qx.ui.container.Composite(new qx.ui.layout.VBox(4)).set({ paddingTop: 4 });
+    body.add(options);
+    const check = (key, text) => (this.__checks[key] = new qx.ui.form.CheckBox(text).set({ value: true }));
+    const row = (...items) => {
+      const box = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "middle" }));
+      items.forEach(item => box.add(item, { flex: item instanceof qx.ui.basic.Label && item.getRich() ? 1 : 0 })); // not satırı sarar
+      options.add(box);
+      return box;
+    };
+    // Not yalnız söyleyecek bir şeyi varken görünür.
+    const note = key => (this.__notes[key] = label({ font: "small", textColor: "app-warn", visibility: "excluded" }));
     // Geri sayım süresi uyarı satırında (Core\Shutdown::COUNTDOWNS).
-    this.__countdown = new qx.ui.form.SelectBox().set({ width: 110, toolTipText: "Kapatma başlamadan önce kullanıcılara tanınan süre" });
+    this.__countdown = new qx.ui.form.SelectBox().set({ width: 90, toolTipText: "Kapatma başlamadan önce kullanıcılara tanınan süre" });
     [[30, "30 sn"], [60, "1 dk"], [120, "2 dk"], [300, "5 dk"], [600, "10 dk"]].forEach(([sec, text]) =>
       this.__countdown.add(new qx.ui.form.ListItem(text, null, sec)));
     this.__countdown.setModelSelection([120]);
-    const notifyRow = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
-    notifyRow.add(this.__countdown);
-    notifyRow.add(this.__notes.notify, { flex: 1 });
-    grid.add(notifyRow, { row: 0, column: 1 });
+    this.__notifyRow = row(check("notify", "Açık oturumları geri sayımla uyar"), this.__countdown);
     this.__checks.notify.bind("value", this.__countdown, "enabled");
+    row(check("wait_jobs", "Süren görevlerin bitmesini bekle (en çok 5 dk)"), note("wait_jobs"));
+    this.__unlockRow = row(check("unlock", "Ankamon'un kilitlediği cihazların kilidini aç"), note("unlock"));
+    row(new qx.ui.basic.Label("Yedek al:"), check("backup_config", "Yapılandırma"), check("backup_full", "Veritabanı"),
+      check("backup_files", "Dosyalar"));
+    row(check("poweroff", "Bilgisayarı da kapat"), note("poweroff"));
 
-    body.add(heading("Kapatma nedeni"));
     this.__reason = new qx.ui.form.TextField().set({
-      placeholder: "İsteğe bağlı — ör. Donanım bakımı. Açık oturumlardaki uyarıda görünür.", maxLength: 200, maxWidth: 560
+      placeholder: "Kapatma nedeni (isteğe bağlı; uyarıda görünür) — ör. Donanım bakımı", maxLength: 200
     });
     body.add(this.__reason);
 
-    body.add(heading("Ankamon kapalıyken"));
-    body.add(label({
-      font: "small", textColor: "app-muted",
-      value: "<ul style='margin:0;padding-left:16px'>" +
-        "<li>Cihazlar çalışmayı sürdürür; Ankamon'dan yönetilemez, ekranları izlenemez.</li>" +
-        "<li>Loglar cihazlarda birikir, açılınca gelir; sensör ölçümü alınmaz (grafikte boşluk).</li>" +
-        "<li>Kaçırılan zamanlanmış görevler ve günlük yedek açılışta bir kez telafi edilir.</li>" +
-        "<li>Bilgisayar açılınca Ankamon kendiliğinden başlar; kullanıcılar yeniden giriş yapar.</li></ul>"
-    }));
-
-    this.__last = small({ textColor: "app-muted", paddingTop: 2 });
-    body.add(this.__last);
-
-    const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "middle" })).set({ paddingTop: 8 });
-    this.__start = new qx.ui.form.Button("Ankamon'u kapat…").set({ allowGrowX: false, textColor: "#c5221f", font: "small", paddingLeft: 12, paddingRight: 12 });
+    const actions = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "middle" })).set({ paddingTop: 4 });
+    this.__start = new qx.ui.form.Button("Ankamon'u kapat…").set({ allowGrowX: false, textColor: "#c5221f", paddingLeft: 14, paddingRight: 14 });
     this.__start.addListener("execute", () => this.__confirm());
     this.__startNote = label({ textColor: "app-muted" });
-    row.add(this.__start);
-    row.add(this.__startNote, { flex: 1 });
-    body.add(row);
+    actions.add(this.__start);
+    actions.add(this.__startNote, { flex: 1 });
+    body.add(actions);
 
     // Kapatma sürerken üstteki durum kutusu tazelenir (sınamada servisler dururken hâlâ geri sayım iletisini gösteriyordu).
     // Oturumsuz /shutdown-status okunur: PHP durduktan sonra da çalışır.
@@ -144,12 +120,15 @@ qx.Class.define("ankamon.ui.system.Shutdown", {
     __data: null,
     __running: null,
     __showProgress: null,
+    __sessionBox: null,
+    __sessionTitle: null,
     __sessions: null,
+    __notifyRow: null,
+    __unlockRow: null,
     __checks: null,
     __notes: null,
     __countdown: null,
     __reason: null,
-    __last: null,
     __start: null,
     __startNote: null,
     __poll: null,
@@ -193,44 +172,29 @@ qx.Class.define("ankamon.ui.system.Shutdown", {
       const esc = qx.bom.String.escape;
       const F = ankamon.util.Format;
 
-      const others = (d.sessions || []).reduce((n, s) => n + Number(s.sessions) - (s.mine ? 1 : 0), 0);
-      this.__sessions.setValue(this.__sessionsHtml(d.sessions || []));
+      this.__renderSessions(d.sessions || []);
 
-      const n = this.__notes;
-      n.notify.setValue(others ? `${others} açık oturum uyarılır; süre dolunca kapatılır`
-        : "Şu an sizden başka açık oturum yok — geri sayım beklenmez");
-      const jobs = d.jobs || [];
-      n.wait_jobs.setValue(jobs.length
-        ? `Şu an ${jobs.length} görev: ${esc(jobs.slice(0, 3).map(j => j.title).join(", "))}${jobs.length > 3 ? " …" : ""}`
-        : "Şu an süren görev yok");
-      const locks = d.locks || { screen: 0, input: 0 };
-      const lockCount = locks.screen + locks.input;
-      this.__setAvailable("unlock", lockCount > 0);
-      n.unlock.setValue(lockCount
-        ? `${locks.screen} cihazda ekran kilidi, ${locks.input} cihazda giriş aygıtı kilidi — açılmazsa Ankamon kapalıyken kilitli kalır`
-        : "Ankamon'un kilitlediği cihaz yok");
-      const B = (d.backups && d.backups.kinds) || {};
-      const lastBackup = kind => {
-        const b = B[kind] || {};
-        if (!b.at) {
-          return "Henüz alınmadı";
-        }
-        return `Son: ${F.dateTime(b.at)}${b.ok ? "" : " (başarısız)"}${b.bytes ? " · " + F.bytes(b.bytes) : ""}`;
+      const note = (key, text) => {
+        this.__notes[key].setValue(text);
+        this.__notes[key].setVisibility(text ? "visible" : "excluded");
       };
-      n.backup_config.setValue(lastBackup("config"));
-      n.backup_full.setValue(lastBackup("full") + " — büyük veritabanında birkaç dakika sürebilir");
-      n.backup_files.setValue(lastBackup("files"));
+      const jobs = d.jobs || [];
+      note("wait_jobs", jobs.length
+        ? `${jobs.length} görev sürüyor: ${esc(jobs.slice(0, 3).map(j => j.title).join(", "))}${jobs.length > 3 ? " …" : ""}` : "");
+      const locks = d.locks || { screen: 0, input: 0 };
+      const locked = [[locks.screen, "ekran"], [locks.input, "fare/klavye"]].filter(([n]) => n > 0);
+      this.__setAvailable("unlock", locked.length > 0);
+      this.__unlockRow.setVisibility(locked.length ? "visible" : "excluded");
+      note("unlock", locked.length ? locked.map(([n, what]) => `${n} cihazda ${what}`).join(", ") + " kilitli" : "");
+      const kinds = (d.backups && d.backups.kinds) || {};
+      ["config", "full", "files"].forEach(kind => {
+        const b = kinds[kind] || {};
+        this.__checks["backup_" + kind].setToolTipText(b.at
+          ? `Son yedek: ${F.dateTime(b.at)}${b.ok ? "" : " (başarısız)"}${b.bytes ? " · " + F.bytes(b.bytes) : ""}` : "Henüz yedek alınmadı");
+      });
       const power = !!(d.power && d.power.available);
       this.__setAvailable("poweroff", power);
-      n.poweroff.setValue(power ? "Ankamon kapandıktan sonra bilgisayar da kapanır"
-        : "Ana makinedeki yardımcı güç kapatmayı desteklemiyor (sunucuda <code>sudo ./install.sh --update</code>). " +
-          "Ankamon durdurulur, bilgisayarı siz kapatırsınız.");
-
-      const last = d.last;
-      const result = { "system.shutdown.complete": "tamamlandı", "system.shutdown.cancelled": "vazgeçildi",
-        "system.shutdown.failed": "durduruldu" };
-      this.__last.setValue(last ? `Son kontrollü kapatma: ${F.dateTime(last.ts)} — ${esc(last.username || "")}` +
-        (last.reason ? ` — «${esc(last.reason)}»` : "") + (last.result ? ` (${result[last.result] || last.result})` : "") : "");
+      note("poweroff", power ? "" : "Desteklenmiyor: Ankamon durunca bilgisayarı siz kapatın (sunucuda <code>sudo ./install.sh --update</code>).");
 
       const st = d.status;
       const active = st && ankamon.ui.system.ShutdownProgress.ACTIVE.includes(st.phase);
@@ -258,19 +222,31 @@ qx.Class.define("ankamon.ui.system.Shutdown", {
       }
     },
 
-    __sessionsHtml(sessions) {
+    /** Açık oturumlar kutusu: büyük başlık (sizden başka kaç oturum) ve oturum başına bir satır. */
+    __renderSessions(sessions) {
       const esc = qx.bom.String.escape;
-      if (!sessions.length) {
-        return "Açık oturum yok.";
-      }
-      return sessions.map(s => {
-        const name = s.full_name ? `${esc(s.full_name)} (${esc(s.username)})` : esc(s.username);
-        const where = s.computer ? `${esc(s.computer)} · ${esc(s.ip || "")}` : esc(s.ip || "");
+      const others = sessions.reduce((n, s) => n + Number(s.sessions) - (s.mine ? 1 : 0), 0);
+      this.__notifyRow.setVisibility(others ? "visible" : "excluded");
+      const colors = qx.theme.manager.Color.getInstance();
+      const accent = colors.resolve(others ? "app-warn" : "app-ok");
+      const ok = colors.resolve("app-ok");
+      const [r, g, b] = qx.util.ColorUtil.stringToRgb(accent);
+      this.__sessionBox.setBackgroundColor(`rgba(${r}, ${g}, ${b}, 0.12)`);
+      const frame = new qx.ui.decoration.Decorator().set({ radius: 8, width: [1, 1, 1, 6], color: accent });
+      this.__sessionBox.setDecorator(frame);
+      this.__sessionTitle.setValue(`<span style="font-size:17px;font-weight:600;color:${accent}">` +
+        (others ? `Sizden başka ${others} açık oturum var` : "Sizden başka açık oturum yok") + "</span>");
+      this.__sessions.setValue(sessions.map(s => {
+        const name = esc(s.full_name || s.username);
+        const where = [s.computer, s.ip].filter(Boolean).map(esc).join(" · ");
         const count = Number(s.sessions) > 1 ? ` · ${s.sessions} oturum` : "";
-        const state = s.active ? '<span style="color:#1e8e3e">Aktif</span>' : '<span style="opacity:.7">Arka planda</span>';
-        const mine = s.mine ? ' <span style="color:#1a73e8">(bu oturum — kapatma bitene dek açık kalır)</span>' : "";
-        return `<div style="padding:1px 0">● ${name} — ${where}${count} — ${state}${mine}</div>`;
-      }).join("");
+        const chip = s.mine ? ["Siz", accent] : s.active ? ["Aktif", ok] : ["Arka planda", "#80868b"];
+        return '<div style="display:flex;align-items:center;gap:8px;padding:3px 0">' +
+          `<span style="flex:none;width:10px;height:10px;border-radius:50%;background:${s.active || s.mine ? ok : "#80868b"}"></span>` +
+          `<b style="font-size:14px">${name}</b>` +
+          `<span style="border:1px solid ${chip[1]};color:${chip[1]};border-radius:9px;padding:0 7px;font-size:11px">${chip[0]}</span>` +
+          `<span style="opacity:.75">${where}${count}</span></div>`;
+      }).join(""));
     },
 
     __options() {

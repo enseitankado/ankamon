@@ -93,6 +93,12 @@ try {
         echo json_encode(['error' => 'Bu işlem yetki verilen varlık gruplarınızın dışındaki bir varlığa dokunuyor.'], JSON_UNESCAPED_UNICODE);
         exit;
     }
+    if (($kilitIletisi = \Ankamon\Core\EnvanterNumaraKilidi::ihlalIletisi($e)) !== null) {
+        // Demirbaş / tesis envanter numaraları kilitli (göç 115): hangi kod yazmak isterse istesin ret buradan döner.
+        http_response_code(423);
+        echo json_encode(['error' => $kilitIletisi], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
     error_log('ankamon api: ' . $e);
     http_response_code(500);
     echo json_encode(['error' => 'Sunucu hatası. Ayrıntı sunucu günlüğündedir.'], JSON_UNESCAPED_UNICODE);
