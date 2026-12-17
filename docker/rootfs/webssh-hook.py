@@ -140,10 +140,23 @@ def startup():
     )
 
 
+def _is_host_shell(hostname, pkey):
+    """Sistem ▸ Sunucu kabuğu (ana makine): cihaz değildir, bileti yoktur. Yalnız sunucudaki host-shell anahtarıyla
+    127.0.0.1'e yapılan bağlantı tanınır; bu anahtar tarayıcıya çıkmaz (webssh-hostshell-patch.py koyar)."""
+    if str(hostname) != "127.0.0.1" or pkey is None:
+        return False
+    import paramiko
+
+    try:
+        return pkey.asbytes() == paramiko.Ed25519Key.from_private_key_file("/data/ssh/host-shell").asbytes()
+    except (OSError, paramiko.SSHException):
+        return False
+
+
 def _install_ssh_trust():
     """Web terminal bağlantısı (kullanıcı isteği 2026-11-30): tarayıcının verdiği parola tek kullanımlık BİLETTİR; cihaz biletten
     bulunur, sabitlenmiş kimlikle doğrulanır, anahtarla (ya da parolaya izinliyse parolayla) girilir. Biletsiz ya da başka
-    adrese bağlantı reddedilir. Hata yutulmaz: güvensiz bağlanmaktansa hizmet kalkmasın."""
+    adrese bağlantı reddedilir (tek ayrık: sunucu kabuğu, bkz. _is_host_shell). Hata yutulmaz: güvensiz bağlanmaktansa hizmet kalkmasın."""
     import hashlib
     import importlib.util
 
@@ -157,6 +170,8 @@ def _install_ssh_trust():
     original = paramiko.SSHClient.connect
 
     def connect(self, hostname, port=22, username=None, password=None, pkey=None, **kwargs):
+        if _is_host_shell(hostname, pkey):
+            return original(self, hostname, port, username, None, pkey, **kwargs)
         with psycopg.connect(_DSN, autocommit=True, row_factory=dict_row) as conn:
             row = conn.execute(
                 """UPDATE webshell_sessions w SET ticket_used_at = now() FROM devices b, device_ssh_trust t
