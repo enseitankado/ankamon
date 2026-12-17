@@ -33,11 +33,13 @@
  * Ankamon'un kendi arayüz kullanıcılarıyla (page.Users, sol menüdeki "Kullanıcılar") KARIŞTIRILMASIN
  * diye ağaçta "Oturumlar" adıyla ayrı bir yaprak — bkz. ui.Shell.PAGES.
  *
- * İki sekme, tek veri: sayfa /device-sessions'ı kısa aralıkla çeker ve iki sekmeye de verir.
+ * İlk iki sekme tek veriden: sayfa /device-sessions'ı kısa aralıkla çeker ve ikisine de verir.
  *  - "Zaman çizelgesi" (ui.sessions.Users, ilk sekme): kullanıcı/cihaz bazında zaman çizelgesi ve özet. Grid'de
  *    sağ tık → "Oturum geçmişi" buraya, o kullanıcı seçili olarak geçer (showUserHistory).
  *  - "Oturumlar" (ui.sessions.List): tüm kayıtların süzülebilir grid'i.
- * Sıralamalar (eski "Şampiyonlar Ligi" / "Teneffüs Ligi") ayrı sayfada: Ligler (bkz. page.Leagues).
+ * Ötekiler verisini kendisi çeker: "Hareketler" (ui.sessions.Movements), "Sohbet geçmişi" (ui.sessions.Chats) ve "Kullanımlar"
+ * (ui.sessions.UsageRankings): kullanıcı / bilgisayar bazında kullanım ve teneffüs sıralamaları tek ekranda — eski ayrı "Ligler"
+ * sayfası (kullanıcı isteği 2026-12-17).
  *
  * Oturum kapanışı her zaman güvenilir biçimde loglanmaz (elektrik kesintisi, fiziksel güç
  * düğmesiyle zorla kapatma, çok hızlı "Kapat"); bkz. util.Format.SESSION_END_REASON ve worker
@@ -62,6 +64,8 @@ qx.Class.define("ankamon.page.Sessions", {
     this.__tabs.add(this.__movements);
     this.__chats = new ankamon.ui.sessions.Chats(this);
     this.__tabs.add(this.__chats);
+    this.__usage = new ankamon.ui.sessions.UsageRankings(this);
+    this.__tabs.add(this.__usage);
     this._rememberTab(this.__tabs, "sessions"); // son seçili sekme (bkz. Base._rememberTab)
     this.add(this.__tabs, { flex: 1 });
 
@@ -89,6 +93,7 @@ qx.Class.define("ankamon.page.Sessions", {
     __list: null,
     __users: null,
     __movements: null,
+    __usage: null,
 
     /** Sol menüde grubun altından açıldıysa o grubun cihaz kayıtları (Set); null: bütün cihazlar. */
     __groupDevices: null,
@@ -102,9 +107,10 @@ qx.Class.define("ankamon.page.Sessions", {
       // Her grubun kendi süzgeçleri (kullanıcı isteği 2026-12-09): sekmeler her grupta aynı widget, değerler grup başına ayrılır.
       [this.__list, this.__movements, this.__chats].forEach(tab => tab.scopeFilters(id));
       this.__groupDevices = id ? new Set(devices || []) : null;
-      // Hareketler ve Sohbet geçmişi de aynı grubun cihazlarıyla (satırlar device_id'ye göre süzülür).
+      // Hareketler, Sohbet geçmişi ve Kullanımlar da aynı grubun cihazlarıyla.
       this.__movements.setGroupDevices(this.__groupDevices);
       this.__chats.setGroupDevices(this.__groupDevices);
+      this.__usage.setGroupDevices(this.__groupDevices);
       if (this.__sessions) {
         this.__applySessions();
       }
@@ -137,6 +143,9 @@ qx.Class.define("ankamon.page.Sessions", {
         this.__users.showDevice(data.device);
       } else if (data && data.tab) {
         this.selectTab(data.tab); // sol menü / bağlantı: {tab} o sekme (bkz. ui.Shell.__openPage)
+        if (data.usageView) {
+          this.__usage.showView(data.usageView); // eski Ligler bağlantısı: o sıralama (ui.sessions.UsageRankings.LEGACY_LEAGUE_TABS)
+        }
       }
     },
 

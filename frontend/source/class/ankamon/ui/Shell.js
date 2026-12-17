@@ -110,8 +110,10 @@ qx.Class.define("ankamon.ui.Shell", {
         lastNav = null;
       }
     }
-    const reopenPage = reopen && ankamon.ui.Shell.PAGES.find(p => p.id === reopen);
-    const lastPage = lastNav && lastNav.page && ankamon.ui.Shell.PAGES.find(p => p.id === lastNav.page);
+    // Kalkan "Ligler" sayfası (2026-12-17) saklı kalmış olabilir: __openPage onu Oturumlar ▸ Kullanımlar'a yönlendirir.
+    const pageOf = id => ankamon.ui.Shell.PAGES.find(p => p.id === (id === "leagues" ? "sessions" : id));
+    const reopenPage = reopen && pageOf(reopen);
+    const lastPage = lastNav && lastNav.page && pageOf(lastNav.page);
     if (reopenPage && this.__allowed(reopenPage)) {
       this.__openPage({ page: reopen });
     } else if (lastPage && this.__allowed(lastPage)) {
@@ -135,7 +137,7 @@ qx.Class.define("ankamon.ui.Shell", {
     qx.event.message.Bus.subscribe(ankamon.ui.network.Ops.GROUPS_CHANGED, msg => this.__syncAssetGroups(msg.getData().groups));
     const networkPage = ankamon.ui.Shell.PAGES.find(p => p.id === "network");
     // Üyelik/grup/grup yetkisi bu ya da başka bir oturumda değişti (ui.StatusBar sayacı, kullanıcı isteği 2026-12-07): sol menüdeki
-    // grup düğümleri (üye sayısı, Oturumlar/Ligler/Sensörler koşulları, yetkisi kalkan grup) beklemeden eşitlenir.
+    // grup düğümleri (üye sayısı, Oturumlar/Sensörler koşulları, yetkisi kalkan grup) beklemeden eşitlenir.
     qx.event.message.Bus.subscribe(ankamon.ui.network.Ops.MEMBERSHIP_CHANGED, () => {
       if (this.__allowed(networkPage)) {
         ankamon.io.Api.get("/network/groups")
@@ -244,7 +246,7 @@ qx.Class.define("ankamon.ui.Shell", {
       dashboard: "◈", devices: "▭", logs: "▤", sessions: "♙", metrics: "∿", users: "◉", settings: "⚙",
       webshell: "▭", screen: "▣", screenControl: "🖱", reboot: "↻", filemanager: "▦", run: "▸", shutdown: "■", wol: "▲", edit: "✎", delete: "✕",
       info: "ℹ", backup: "⬇", copy: "⧉", distribute: "⇉", collect: "⇇", bulk: "⇄", wakeScreen: "☀", sleepScreen: "☾", screenLock: "🔐", screenUnlock: "🔓", cast: "⇪", logout: "⏏", lock: "🔒", password: "🔑", diagnose: "⚕", system: "⚒", diskusage: "⛁", software: "⬢",
-      network: "⇆", subnet: "▫", taskmgr: "☷", anomalies: "✚", leagues: "♛",
+      network: "⇆", subnet: "▫", taskmgr: "☷", anomalies: "✚",
       screenshot: "📷", keyboard: "⌨", mouse: "🖱", touch: "☝", unlockInput: "🔓", relay: "⇶", relayStop: "⏹", chat: "💬", web: "🌐", webFilter: "🛡", wifi: "📶", movements: "☰", measure: "📊"
     },
 
@@ -280,16 +282,10 @@ qx.Class.define("ankamon.ui.Shell", {
         defaultTab: "timeline",
         // Zaman çizelgesi ilk alt seçenek (kullanıcı isteği 2026-11-23; sayfadaki sekme sırası da — page.Sessions).
         tabs: [{ key: "timeline", label: "Zaman çizelgesi" }, { key: "Oturumlar", label: "Oturumlar" }, { key: "movements", label: "Hareketler" },
-          { key: "chat", label: "Sohbet geçmişi" }] },
-      // Ligler (kullanıcı isteği 2026-11-06): eskiden Oturumlar'ın "Şampiyonlar Ligi" / "Teneffüs Ligi" sekmeleri; adları
-      // "Kullanım sıralaması" / "Ders arası sıralaması" oldu (bkz. page.Leagues). Eski bağlantılar __openPage'de yönlenir.
-      // Bilgisayarlar'ın altında (kullanıcı isteği 2026-11-09); simge tek renkli metin karakteri (♛ — 🏆 emoji sarı çiziliyordu).
-      // Simgesiz (kullanıcı isteği 2026-11-10: noIcon). "Ders arası sıralaması" → "Teneffüsler"; sayfadaki "Kullanıcılar /
-      // Cihazlar" seçimi kalktı, her sıralamanın altında Kullanıcılar ve Bilgisayarlar yaprağı (group — bkz. __buildNode).
-      // Akıllı Tahtalar'ın altında (kullanıcı isteği 2026-11-10: underSelf — üst düğümün kendi seçeneğinin altında).
-      // groupScoped: her varlık grubunun altında (grupta ≥1 yönetilebilir varlık varsa — kullanıcı isteği 2026-11-23).
-      { id: "leagues", label: "Ligler", feature: "logs", groupScoped: true, collapsed: true, noIcon: true, create: u => new ankamon.page.Leagues(u),
-        tabs: () => ankamon.page.Leagues.TABS.map(tab => ({ key: tab.key, label: tab.label, group: tab.group })) },
+          { key: "chat", label: "Sohbet geçmişi" },
+          // Kullanımlar (kullanıcı isteği 2026-12-17): ayrı "Ligler" menüsü (2026-11-06) kalktı; kullanıcı / bilgisayar × kullanım /
+          // teneffüs sıralamaları tek ekranda seçilir (ui.sessions.UsageRankings). Eski bağlantılar __openPage'de yönlenir.
+          { key: "usage", label: "Kullanımlar" }] },
       // Sağlık: sorun tespiti (SSH denetimi) ile anomaliler (sürekli izleme) tek bölümde — bkz. page.Anomalies,
       // ui.health.Status. Kimlik "anomalies" kalır (nav_order, hatırlanan sekme); features: ikisinden biri yeterli, sekme
       // başına yetki sayfanın içinde. Eski "Bakım ▸ Bakım/Yardım" bağlantıları __openPage'de buraya yönlenir.
@@ -331,7 +327,7 @@ qx.Class.define("ankamon.ui.Shell", {
       // Sekmeleri (Sistem logları / Komut logları) ağaçta alt seçenek DEĞİL (kullanıcı isteği 2026-12-03): yalnız sayfanın sekme
       // çubuğunda; menüden her açılışta Sistem logları (defaultTab). OPEN_LOGS_MODE yine istenen sekmeyi açar (__openLogsPage).
       // Sekme başına yetki (kullanıcı isteği 2026-12-10): Sistem logları "logs.system", Komut logları "logs.command" (page.Logs
-      // yalnız yetkili sekmeleri kurar); "logs" Oturumlar/Ligler'in yetkisi olarak kalır.
+      // yalnız yetkili sekmeleri kurar); "logs" Oturumlar'ın yetkisi olarak kalır.
       { id: "logs", label: "Loglar", features: ["logs.system", "logs.command"], parent: "system", noIcon: true,
         create: u => new ankamon.page.Logs(u), defaultTab: "system" },
       // Ağ envanteri: bütün ağların cihazları tek listede (kullanıcı isteği 2026-11-09: ağ başına alt düğüm yok; ağ
@@ -777,7 +773,7 @@ qx.Class.define("ankamon.ui.Shell", {
           this.__widget(item.getUserData("page")).setNetwork(item.getUserData("network") || 0);
           this.__widget(item.getUserData("page")).setGroup(0);
         } else {
-          // Grup düğümü ve altındakiler (Ligler/Ahenk/Oturumlar/Sensörler): sayfa o grubun cihazlarına süzülür; sayfa
+          // Grup düğümü ve altındakiler (Oturumlar/Ahenk/Sensörler): sayfa o grubun cihazlarına süzülür; sayfa
           // gösterilmeden önce (tek yenileme).
           const widget = this.__widget(item.getUserData("page"));
           if (typeof widget.setGroup === "function") {
@@ -971,7 +967,7 @@ qx.Class.define("ankamon.ui.Shell", {
       // first: true alt sayfalar üst düğümün kendi seçeneğinden (selfLeaf) ÖNCE (ör. Ağ ▸ Liste, Akıllı Tahtalar).
       children.filter(child => child.first).forEach(child => node.add(this.__buildNode(child, childrenOf)));
       // underSelf: alt sayfa / satır içi sekme üst düğümün kendi seçeneğinin (selfLeaf) ALTINDA (ör. Ağ ▸ Akıllı Tahtalar ▸
-      // Ahenk, Ligler); o zaman kendi seçeneği de klasör olur (kendisine tıklamak yine sayfayı açar).
+      // Ahenk); o zaman kendi seçeneği de klasör olur (kendisine tıklamak yine sayfayı açar).
       const underSelf = page.selfLeaf ? children.filter(child => child.underSelf && !child.first) : [];
       const underSelfTabs = page.selfLeaf && inlineTabs.some(({ tab }) => tab.underSelf);
       let selfNode = null;
@@ -990,7 +986,7 @@ qx.Class.define("ankamon.ui.Shell", {
         }
       }
       // Sekmeler alt seçenek: seçilince sayfa o sekmede açılır; seçiliyken yeniden tıklamak sayfayı yeniler.
-      // tab.group: aynı gruptaki sekmeler o adlı bir ara düğümün altında (ör. Ligler ▸ Teneffüsler ▸ Kullanıcılar); ara
+      // tab.group: aynı gruptaki sekmeler o adlı bir ara düğümün altında (eklenti sayfaları için; çekirdekte kullanan yok); ara
       // düğüme tıklamak ilk sekmesini açar (selfLeaf gibi vurgu ona geçer).
       const groups = {};
       // afterTab: alt sayfa düğümü bu sayfanın o sekme yaprağının hemen ardında (ör. Sistem ▸ Zamanlanmış görevler, Altyapı,
@@ -1254,7 +1250,7 @@ qx.Class.define("ankamon.ui.Shell", {
     /**
      * Varlık gruplarının düğümlerini sunucudaki gruplarla eşitler: Ağ düğümünün DOĞRUDAN altında, Varlıklar'ın ardında (ada
      * göre; kullanıcının kayıtlı alt seçenek sırası uygulanır). 2026-11-23 (kullanıcı isteği): grup düğümü Akıllı Tahtalar
-     * sayfasını (page.Devices — araç çubuğu, Liste/Ekranlar) o grubun üyeleriyle açar; altında koşullu Oturumlar, Ligler,
+     * sayfasını (page.Devices — araç çubuğu, Liste/Ekranlar) o grubun üyeleriyle açar; altında koşullu Oturumlar,
      * Ahenk, Sensörler (bkz. __groupNode). Koşullar (yönetilebilir/akıllı tahta/sensör sayıları) değişince düğüm yeniden kurulur.
      */
     __syncAssetGroups(groups) {
@@ -1335,7 +1331,7 @@ qx.Class.define("ankamon.ui.Shell", {
 
     /**
      * Bir varlık grubunun düğümü (kullanıcı isteği 2026-11-23): kendisi page.Devices'ı o grupla açar; altında — yetki ve koşul
-     * sağlanırsa, bu sırayla — Oturumlar (≥1 yönetilebilir varlık, yani cihaz kaydı olan üye), Ligler (≥1 yönetilebilir), Ahenk
+     * sağlanırsa, bu sırayla — Oturumlar (≥1 yönetilebilir varlık, yani cihaz kaydı olan üye), Ahenk
      * ve öteki eklenti sekmeleri (≥1 akıllı tahta), Sensörler (≥1 cihazdan sensör verisi gelmiş). Bütün alt düğümler grubu
      * taşır (assetGroup): seçilince sayfa o grubun cihazlarına süzülür. "Yönetilebilir" = Ankamon'da cihaz kaydı var (anlık SSH
      * durumu değil — akşam tahtalar kapanınca menüler kaybolmasın).
@@ -1354,14 +1350,10 @@ qx.Class.define("ankamon.ui.Shell", {
         this.__addRetap(n);
         return n;
       };
-      // Sıra (kullanıcı isteği 2026-11-23): Oturumlar, Ligler, eklenti sekmeleri (Ahenk…), Sensörler.
+      // Sıra (kullanıcı isteği 2026-11-23): Oturumlar, eklenti sekmeleri (Ahenk…), Sensörler.
       const sessions = pageOf("sessions");
       if (managed && allowed(sessions)) {
         subs.push(this.__buildNode(sessions, () => []));
-      }
-      const leagues = pageOf("leagues");
-      if (managed && allowed(leagues)) {
-        subs.push(this.__buildNode(leagues, () => []));
       }
       const diag = pageOf("diagnose");
       const diagTabs = allowed(diag) ? this.__tabsOf(diag) : [];
@@ -1392,7 +1384,7 @@ qx.Class.define("ankamon.ui.Shell", {
         (children.length ? `\nAlt grupları: ${children.map(c => c.name).join(", ")}` : "") +
         "\nTıklayınca grubun cihazları açılır; sağ tıkla düzenlenir, alt grup kurulur ya da silinir." +
         (parent ? "" : " Sürükleyerek menüdeki yeri değiştirilebilir.") +
-        this.__groupMissingSubsHint(group, { sessions, leagues, diag, metrics }));
+        this.__groupMissingSubsHint(group, { sessions, diag, metrics }));
       this.__labelGroupNode(node, group);
       this.__addRetap(node);
       // Grup işlemleri (gruptan çıkar, yeniden adlandır, sil) Varlıklar'ın grup görünümünde: sağ menüden oraya. Silme
@@ -1417,7 +1409,7 @@ qx.Class.define("ankamon.ui.Shell", {
         node.add(sub);
         [sub].concat(sub.getItems ? sub.getItems(true) : []).forEach(n => n.setUserData("assetGroup", group.id));
       });
-      // Alt gruplar (göç 095, yalnız bir düzey): grubun kendi seçeneklerinin ardında, her biri kendi Oturumlar/Ligler/Sensörler
+      // Alt gruplar (göç 095, yalnız bir düzey): grubun kendi seçeneklerinin ardında, her biri kendi Oturumlar/Sensörler
       // düğümleriyle; assetGroup'ları kendi id'leri (yukarıdaki döngüden SONRA eklenir — üstün id'si yazılmasın).
       children.forEach(child => node.add(this.__groupNode(child, devicesPage, [])));
       if (subs.length || children.length) {
@@ -1480,15 +1472,14 @@ qx.Class.define("ankamon.ui.Shell", {
 
     /**
      * Grup düğümü ipucunun "çıkmayan alt seçenekler" bölümü (kullanıcı isteği 2026-12-03): koşulu sağlanmadığı için
-     * düğümün altında görünmeyen Oturumlar / Ligler / Ahenk (eklenti sekmeleri) / Sensörler ve nedenleri. Yalnız kullanıcının
+     * düğümün altında görünmeyen Oturumlar / Ahenk (eklenti sekmeleri) / Sensörler ve nedenleri. Yalnız kullanıcının
      * yetkisi olan seçenekler anılır (yetkisizlik ayrıca söylenmez); hepsi görünüyorsa boş dizgi döner.
      */
-    __groupMissingSubsHint(group, { sessions, leagues, diag, metrics }) {
+    __groupMissingSubsHint(group, { sessions, diag, metrics }) {
       const allowed = p => p && this.__allowed(p);
       const lines = [];
-      const managedNames = [allowed(sessions) && "Oturumlar", allowed(leagues) && "Ligler"].filter(Boolean);
-      if (!(group.devices || []).length && managedNames.length) {
-        lines.push(`• ${managedNames.join(" ve ")}: gruptaki varlıkların hiçbiri Ankamon'a eklenmemiş. ` +
+      if (!(group.devices || []).length && allowed(sessions)) {
+        lines.push("• Oturumlar: gruptaki varlıkların hiçbiri Ankamon'a eklenmemiş. " +
           "Bilgisayarı giriş ekranındaki «İstemci ekle» komutuyla ekleyip onaylayınca kendiliğinden çıkar.");
       }
       const diagTabs = allowed(diag) ? this.__tabsOf(diag).filter(t => t.key !== "metrics") : [];
@@ -1519,7 +1510,7 @@ qx.Class.define("ankamon.ui.Shell", {
       const devices = [...new Set((group.devices || []).concat(...children.map(c => c.devices || [])))];
       const others = [...this.__groupInfo.values()].filter(g => g.id !== id && g.parent_id !== id);
       const orphan = devices.filter(d => !others.some(g => (g.devices || []).includes(d))).length;
-      const subs = ["Oturumlar", "Ligler", "Sensörler", "Ahenk / eklenti sekmeleri"].join(", ");
+      const subs = ["Oturumlar", "Sensörler", "Ahenk / eklenti sekmeleri"].join(", ");
       // Tek, akıcı mesaj (kullanıcı isteği 2026-11-23): başlıklı bölüm (Silinen/Silinmeyen/Olumlu/Olumsuz) yok, olumlu
       // yanlar yazılmaz; yalnız ne silinir, ne kalır ve dikkat edilecekler. Başka grupta olmayan yönetilebilir cihaz uyarısı kırmızı.
       let html = `<b>${esc(group.name)}</b> grubu silinsin mi? Yalnız grup tanımı ve ${group.members.length} varlıkla ` +
@@ -1570,7 +1561,7 @@ qx.Class.define("ankamon.ui.Shell", {
     },
 
     /**
-     * Gruba bağlı sayfa (grup sayfası, Oturumlar, Ligler, Sensörler/Ahenk) grupsuz istendiyse hangi grubun altında açılacağı:
+     * Gruba bağlı sayfa (grup sayfası, Oturumlar, Sensörler/Ahenk) grupsuz istendiyse hangi grubun altında açılacağı:
      * cihaz verildiyse onu içeren grup, değilse ağaçta seçili grup, değilse akıllı tahta grubu (Sensörler için sensör verisi
      * olan), o da yoksa yönetilebilir üyesi olan ilk grup. @return {Integer|null} (gruplar henüz yüklenmediyse null)
      */
@@ -1614,8 +1605,9 @@ qx.Class.define("ankamon.ui.Shell", {
       if (data.page === "metrics") {
         data = { ...data, page: "diagnose", tab: "metrics" }; // Sensörler: "diagnose" sayfasının sekmesi (Cihazlar altında)
       }
-      if (data.page === "sessions" && ["league", "breakLeague"].includes(data.tab)) {
-        data = { ...data, page: "leagues" }; // sıralamalar Ligler sayfasında
+      const oldLeague = ankamon.ui.sessions.UsageRankings.LEGACY_LEAGUE_TABS[data.tab];
+      if (data.page === "leagues" || (data.page === "sessions" && oldLeague)) {
+        data = { ...data, page: "sessions", tab: "usage", usageView: oldLeague }; // eski Ligler sayfası: Oturumlar ▸ Kullanımlar
       }
       if (data.page === "diagnose" && (!data.tab || data.tab === "diagnose" || data.tab === "help")) {
         data = { ...data, page: "anomalies", tab: data.tab === "help" ? "help" : "reports" }; // sorun tespiti Sağlık'ta
@@ -1632,8 +1624,9 @@ qx.Class.define("ankamon.ui.Shell", {
         return;
       }
       // Gruba bağlı sayfa grupsuz istendi (eski bağlantılar, Genel bakış kartları, "Oturum geçmişi"): uygun grubun altında
-      // açılır (bkz. __groupFor). Gruplar henüz yüklenmediyse (oturum açılışı) gelince açılır.
-      if ((page.groupScoped || page.id === "devices") && !data.group) {
+      // açılır (bkz. __groupFor). Gruplar henüz yüklenmediyse (oturum açılışı) gelince açılır — grup belliyse de (F5, __rememberNav):
+      // yoksa sayfa grubun cihazları bilinmeden boş kapsamla açılıyor, ağaçta da seçim olmuyordu.
+      if ((page.groupScoped || page.id === "devices") && (!data.group || !this.__groupInfo)) {
         const group = this.__groupFor(page, data);
         if (group === null) {
           this.__pendingNav = data;

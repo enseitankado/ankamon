@@ -16,9 +16,9 @@ $ozellikKatalogu = [
     'devices' => 'Cihazları görüntüleme',
     'devices.manage' => 'Cihaz kayıtlarını ekleme, düzenleme ve silme',
     'devices.unenroll' => 'İstemciyi Ankamon\'dan çıkarma (sağ menü "İstemciyi kaldır…"): seçilen Ankamon izleri (ekran izleme, log yönlendirme, sensör toplama, bağlantı anahtarı, yönetim servisi…) cihazdan kaldırılır, cihaz kaydı ve cihaza özel parolası silinir; varlık standart ağ varlığı olarak kalır',
-    // Kayıtların temel yetkisi: Oturumlar, Ligler, sohbet geçmişi, ekran görüntüleri ve eklentilerin günlük okuması. Loglar
+    // Kayıtların temel yetkisi: Oturumlar (Kullanımlar dahil), sohbet geçmişi, ekran görüntüleri ve eklentilerin günlük okuması. Loglar
     // sayfasının sekmeleri ayrı yetkilerdir (logs.system / logs.command — kullanıcı isteği 2026-12-10, göç 094).
-    'logs' => 'Logları ve kayıtları görüntüleme: Oturumlar, Ligler, sohbet geçmişi, ekran görüntüleri (Loglar sayfasının sekmeleri aşağıda ayrıca seçilir)',
+    'logs' => 'Logları ve kayıtları görüntüleme: Oturumlar (zaman çizelgesi, hareketler, kullanım sıralamaları), sohbet geçmişi, ekran görüntüleri (Loglar sayfasının sekmeleri aşağıda ayrıca seçilir)',
     'logs.system' => 'Loglar ▸ Sistem logları sekmesi: cihazların gönderdiği sistem loglarını görme',
     'logs.exclude' => 'Loglar ▸ Sistem logları: önemsiz mesajları dışlama ve dışlamaları kaldırma (tüm kullanıcılar için gizler, kayıt silinmez)',
     'logs.command' => 'Loglar ▸ Komut logları sekmesi: cihazlarda çalıştırılan komutları görme',
@@ -65,7 +65,7 @@ $ozellikKatalogu = [
     'users.create' => 'Ankamon\'a yeni kullanıcı ekleme (Sistem ▸ Kullanıcılar ▸ Hesaplar ▸ Ekle): eklenen kullanıcıya yalnız kendi yetkileri ve kendi varlık erişimi kadarı verilebilir; yönetici (ankamon düzeyinde) kullanıcı eklenemez, bu yetki başkasına verilemez; yalnız kendi eklediği hesapları görür, var olan hesapları düzenleme ve silme yöneticidedir',
     'logins' => 'Ankamon oturumlarını görme (Kullanıcılar ▸ Oturumlar): kim, ne zaman, hangi IP\'den giriş/çıkış yaptı, hangi işlemleri yaptı; alt çubukta oturum açmış kullanıcıların ayrıntısı',
     'sessions.manage' => 'Kullanıcı oturum kayıtlarını silme (Kullanıcı oturumları sayfasında, süzgece göre)',
-    'leagues.exclude' => 'Ligler ▸ Kullanım sıralaması / Ders arası sıralaması: görev gereği sürekli açık kalan cihazları ve kullanıcıları sıralama dışı bırakma, listeyi düzenleme (herkesin sıralama görünümünü değiştirir, veri silinmez)',
+    'leagues.exclude' => 'Oturumlar ▸ Kullanımlar (Kullanım sıralaması / Teneffüsler): görev gereği sürekli açık kalan cihazları ve kullanıcıları sıralama dışı bırakma, listeyi düzenleme (herkesin sıralama görünümünü değiştirir, veri silinmez)',
     'sessions.hosts' => 'Oturumlar ▸ Kullanıcılar zaman çizelgesinde Cihazlar\'a kayıtlı olmayan bilgisayarın kayıtlarını silme (satırın sağ menüsü: oturumlar, açık/kapalı aralıkları, isteğe bağlı ham logları)',
     // Sistem menüsünün eskiden yalnız yöneticiye açık ekranları (kullanıcı isteği 2026-12-10): sekme başına Görür (X) / Yönetir
     // (X.manage). Göçte kimseye verilmez; yönetici (is_admin) hepsine yetkilidir. Kullanıcı ve yetki yönetimi, Ayarlar (cihaz

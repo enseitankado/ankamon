@@ -26,22 +26,22 @@
  */
 
 /**
- * Lig dışı bırakılanlar (Şampiyonlar Ligi ve Teneffüs Ligi ortak): görev gereği sürekli açık / sürekli oturumlu kalan
- * cihazlar ve kullanıcılar listenin başını hep tuttuğundan sıralamanın dışında bırakılabilir. Liste her lig için ayrı tutulur
- * (backend LeagueExclusionsApi, /league-exclusions) ve her zaman düzenlenebilir; veri silinmez. Lig görünümleri
- * varsayılan olarak lig dışılarını saymaz; "Sıralama dışındakileri de göster" kutusuyla onlar da (soluk ve "lig dışı"
- * etiketli) sıralamaya katılır.
+ * Sıralama dışı bırakılanlar (Oturumlar ▸ Kullanımlar — bkz. ui.sessions.UsageRankings): görev gereği sürekli açık / sürekli
+ * oturumlu kalan cihazlar ve kullanıcılar listenin başını hep tuttuğundan sıralamanın dışında bırakılabilir. Liste her ölçü
+ * (league: 'session' = Kullanım sıralaması, 'break' = Teneffüsler) ve tür için ayrı tutulur (backend LeagueExclusionsApi,
+ * /league-exclusions) ve her zaman düzenlenebilir; veri silinmez. Varsayılan olarak sayılmazlar; "Sıralama dışındakileri de
+ * göster" kutusuyla onlar da (soluk ve "sıralama dışı" etiketli) sıralamaya katılır.
  *
- * toolbar(): lig sekmesinin düğme satırına kutuyu ve (leagues.exclude yetkisiyle) "Lig dışı…" düğmesini ekler.
- * attachRowMenu(): kart satırlarında sağ tık "Lig dışı bırak" / "Lige geri al" (pencerenin kısayolu).
- * open(): seçim penceresi — bu eğitim-öğretim yılında ligde süresi olanlar (yıl toplamı çoktan aza) ve Cihazlar'daki
+ * toolbar(): düğme satırına kutuyu ve (leagues.exclude yetkisiyle) "Sıralama dışı…" düğmesini ekler.
+ * attachRowMenu(): kart satırlarında sağ tık "Sıralama dışı bırak" / "Sıralamaya geri al" (pencerenin kısayolu).
+ * open(): seçim penceresi — bu eğitim-öğretim yılında sıralamada süresi olanlar (yıl toplamı çoktan aza) ve Cihazlar'daki
  * bütün cihazlar onay kutusuyla listelenir; arama kutusu ad/kullanıcı adı/bilgisayar adında arar.
  */
 qx.Class.define("ankamon.ui.sessions.LeagueExclusions", {
   type: "static",
 
   statics: {
-    /** Lig (league, kind) → pencere başlığı ve aday türünün adı. */
+    /** Ölçü ve tür (league/kind) → pencere başlığı ve aday türünün adı. */
     LEAGUE_EXCLUSION_TEXTS: {
       "session/user": { title: "Kullanım sıralaması — sıralama dışı kullanıcılar", noun: "kullanıcı" },
       "session/device": { title: "Kullanım sıralaması — sıralama dışı cihazlar", noun: "cihaz" },
@@ -50,7 +50,7 @@ qx.Class.define("ankamon.ui.sessions.LeagueExclusions", {
     },
 
     /**
-     * Düğme satırına kontrolleri ekler. opts: league ('session' | 'break'), kind() → 'user' | 'device' (o anki
+     * Düğme satırına kontrolleri ekler. opts: league() → 'session' | 'break' ve kind() → 'user' | 'device' (o anki
      * görünüm), onChange() (görünüm yeniden yüklenmeli), page (yetki: _can). Dönen nesnenin withExcluded() o anki
      * kutu değerini, setInfo(excluded) düğme etiketini (dışlanan sayısı) verir.
      */
@@ -66,7 +66,7 @@ qx.Class.define("ankamon.ui.sessions.LeagueExclusions", {
         button.setToolTipText("Görev gereği sürekli açık kalan cihazları / kullanıcıları sıralamanın dışında bırak " +
           "(her zaman düzenlenebilir; veri silinmez)");
         button.addListener("execute", () =>
-          ankamon.ui.sessions.LeagueExclusions.open(opts.league, opts.kind(), opts.onChange));
+          ankamon.ui.sessions.LeagueExclusions.open(opts.league(), opts.kind(), opts.onChange));
         bar.add(button);
       }
       return {
@@ -94,9 +94,9 @@ qx.Class.define("ankamon.ui.sessions.LeagueExclusions", {
     },
 
     /**
-     * Lig kartlarının (qx.ui.embed.Html) sağ tık menüsü: "Lig dışı bırak" ya da — lig dışı satırda ("Lig
-     * dışındakileri de göster" açıkken) — "Lige geri al"; ayrıca "Sıralama dışındakiler…" penceresi. leagues.exclude yetkisi
-     * yoksa maddeler pasiftir. opts: league ('session' | 'break'), page (_can), onChange() (lig yeniden yüklenir).
+     * Sıralama kartlarının (qx.ui.embed.Html) sağ tık menüsü: "Sıralama dışı bırak" ya da — dışlanmış satırda ("Sıralama
+     * dışındakileri de göster" açıkken) — "Sıralamaya geri al"; ayrıca "Sıralama dışındakiler…" penceresi. leagues.exclude
+     * yetkisi yoksa maddeler pasiftir. opts: league() → 'session' | 'break' (menü açılırken okunur), page (_can), onChange().
      */
     attachRowMenu(html, opts) {
       const Ex = ankamon.ui.sessions.LeagueExclusions;
@@ -115,12 +115,13 @@ qx.Class.define("ankamon.ui.sessions.LeagueExclusions", {
         const name = el.getAttribute("data-lg-name") || value;
         const isOut = el.getAttribute("data-lg-out") === "1";
         const allowed = !!(opts.page && opts.page._can("leagues.exclude"));
+        const league = opts.league();
         const ops = ankamon.ui.DeviceOps;
         const menu = new qx.ui.menu.Menu();
         const toggle = ops.menuButton(isOut ? "↺" : "⊘", isOut ? `Sıralamaya geri al: ${name}` : `Sıralama dışı bırak: ${name}`,
-          () => Ex.setExcluded(opts.league, kind, value, !isOut).then(() => opts.onChange(),
+          () => Ex.setExcluded(league, kind, value, !isOut).then(() => opts.onChange(),
             err => ankamon.ui.Dialog.error(err)));
-        const manage = ops.menuButton("☰", "Sıralama dışındakiler…", () => Ex.open(opts.league, kind, opts.onChange));
+        const manage = ops.menuButton("☰", "Sıralama dışındakiler…", () => Ex.open(league, kind, opts.onChange));
         if (!allowed) {
           toggle.setEnabled(false);
           manage.setEnabled(false);
@@ -134,7 +135,7 @@ qx.Class.define("ankamon.ui.sessions.LeagueExclusions", {
     },
 
     /**
-     * Tek kaydı lig dışı bırakır ya da lige geri alır. PUT tam liste yazdığından güncel liste okunup değiştirilir.
+     * Tek kaydı sıralama dışı bırakır ya da sıralamaya geri alır. PUT tam liste yazdığından güncel liste okunup değiştirilir.
      * @return {Promise}
      */
     async setExcluded(league, kind, value, exclude) {
@@ -207,7 +208,7 @@ qx.Class.define("ankamon.ui.sessions.LeagueExclusions", {
         boxes.push({ box, value: c.value, text: `${c.label || ""} ${c.value}`.toLocaleLowerCase("tr-TR") });
       });
       if (!boxes.length) {
-        listBox.add(new qx.ui.basic.Label(`Henüz ligde ${texts.noun} yok.`).set({ textColor: "app-muted" }));
+        listBox.add(new qx.ui.basic.Label(`Henüz sıralamada ${texts.noun} yok.`).set({ textColor: "app-muted" }));
       }
       search.addListener("changeValue", e => {
         const q = (e.getData() || "").trim().toLocaleLowerCase("tr-TR");

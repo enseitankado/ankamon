@@ -36,7 +36,7 @@ use Ankamon\Core\Settings;
 use DateTimeImmutable;
 
 /**
- * Oturumlar ▸ Şampiyonlar Ligi: cihazlarda en uzun süre oturum açık tutan kullanıcılar (by=users) ya da en uzun süre
+ * Oturumlar ▸ Kullanımlar, Kullanım sıralaması (eski adı Şampiyonlar Ligi): cihazlarda en uzun süre oturum açık tutan kullanıcılar (by=users) ya da en uzun süre
  * oturumlu kalan cihazlar (by=devices) — bugün, bu hafta, bu ay, bu dönem ve bu eğitim-öğretim yılı için ayrı sıralama.
  * Kaynak device_sessions DEĞİL, worker'ın ondan türettiği session_league_parts (oturumun gün parçaları; bkz.
  * db/migrations/039_session_league.sql, worker tasks/session_league.py): oturum kayıtları ya da loglar silinse de

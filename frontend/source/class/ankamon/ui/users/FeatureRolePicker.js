@@ -113,8 +113,8 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         keys: ["anomalies", "anomalies.history", "anomalies.notify", "anomalies.notify.manage", "diagnose",
           "anomalies.status", "anomalies.reports", "anomalies.reports.manage", "anomalies.kinds", "anomalies.kinds.manage",
           "antivirus", "antivirus.scan", "antivirus.quarantine", "metrics"] },
-      { id: "kayit", label: "Oturumlar, ligler ve loglar",
-        hint: "Cihaz oturumları, sohbet geçmişi, kullanım ligleri ('Logları ve kayıtları görüntüleme' bunları açar) ve Loglar "
+      { id: "kayit", label: "Oturumlar, kullanımlar ve loglar",
+        hint: "Cihaz oturumları, sohbet geçmişi, kullanım sıralamaları ('Logları ve kayıtları görüntüleme' bunları açar) ve Loglar "
           + "sayfasının sekmeleri (Sistem logları, Komut logları)",
         keys: ["logs", "logs.system", "logs.exclude", "logs.command", "leagues.exclude", "sessions.hosts", "sessions.manage"] },
       { id: "ag", label: "Ağ ve varlıklar", hint: "Ağ envanteri (Varlıklar): ağdaki bütün cihazlar ve servisleri",
@@ -195,7 +195,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         keys: ["dashboard", "devices", "network", "screen", "screen.screenshot", "screen.web", "screen.lock", "screen.input",
           "devices.chat", "cast", "devices.sound", "mimari", "wifi"] },
       { id: "idareci", label: "İdareci / müdür yardımcısı",
-        hint: "İzleme ve raporlar: genel bakış, ekranları izleme ve görüntü alma, oturumlar / ligler / loglar, sağlık ve "
+        hint: "İzleme ve raporlar: genel bakış, ekranları izleme ve görüntü alma, oturumlar / kullanımlar / loglar, sağlık ve "
           + "sensörler, Varlıklar, Ankamon oturum denetimi, demirbaş kartları (salt okunur) ve raporları, arıza kaydı açma "
           + "(servis çağrılarını görür), bina planları, Wi-Fi Monitör ve erişim noktası kayıtları (salt okunur). Cihaza müdahale "
           + "etmez (yalnız ekranı uyandırıp uyutabilir ve oturumları sorgulayabilir).",

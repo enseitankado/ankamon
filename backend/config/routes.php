@@ -143,11 +143,11 @@ return [
     ['GET',    '/api/command-logs',      [Api\CommandLogApi::class, 'index'],  'logs.command'],
     ['GET',    '/api/device-sessions',    [Api\SessionsApi::class, 'index'],    'logs'],
     ['GET',    '/api/device-uptime',      [Api\UptimeApi::class, 'index'],      'logs'],
-    // Oturumlar ▸ Şampiyonlar Ligi: en uzun oturum süresi sıralamaları (bkz. SessionLeagueApi).
+    // Oturumlar ▸ Kullanımlar, Kullanım sıralaması: en uzun oturum süresi sıralamaları (bkz. SessionLeagueApi).
     ['GET',    '/api/session-league',    [Api\SessionLeagueApi::class, 'index'], 'logs'],
-    // Oturumlar ▸ Teneffüs Ligi: ders aralarında açık kalan cihazlar (bkz. BreakLeagueApi).
+    // Oturumlar ▸ Kullanımlar, Teneffüsler: ders aralarında açık kalan cihazlar (bkz. BreakLeagueApi).
     ['GET',    '/api/break-league',      [Api\BreakLeagueApi::class, 'index'], 'logs'],
-    // Liglerin dışında bırakılan kullanıcı/cihazlar (bkz. LeagueExclusionsApi).
+    // Bu sıralamaların dışında bırakılan kullanıcı/cihazlar (bkz. LeagueExclusionsApi).
     ['GET',    '/api/league-exclusions', [Api\LeagueExclusionsApi::class, 'index'], 'logs'],
     ['PUT',    '/api/league-exclusions', [Api\LeagueExclusionsApi::class, 'update'], 'leagues.exclude'],
     // Cihazlar ▸ Anomaliler (bkz. AnomaliesApi, worker/ankamon/anomaly).
