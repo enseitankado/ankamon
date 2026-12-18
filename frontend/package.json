@@ -9,7 +9,7 @@
     "watch": "qx compile --watch"
   },
   "devDependencies": {
-    "@qooxdoo/framework": "7.9.3"
+    "@qooxdoo/framework": "7.9.4"
   },
   "dependencies": {
     "@highlightjs/cdn-assets": "11.12.0",
