@@ -46,9 +46,13 @@ qx.Class.define("ankamon.ui.Form", {
     __row: null,
     __fields: null,
 
-    /** Alan ekler ve geri döner. */
+    /**
+     * Alan ekler ve geri döner.
+     * @param label {String|qx.ui.core.Widget} etiket metni ya da hazır etiket (ör. uzun etiketi iki satıra kaydıran — bkz.
+     *   ui.ExtensionsSettings)
+     */
     addField(key, label, widget) {
-      this.add(new qx.ui.basic.Label(label), { row: this.__row, column: 0 });
+      this.add(label instanceof qx.ui.core.Widget ? label : new qx.ui.basic.Label(label), { row: this.__row, column: 0 });
       this.add(widget, { row: this.__row, column: 1 });
       this.__fields[key] = widget;
       this.__row++;

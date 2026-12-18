@@ -14,6 +14,8 @@
  * Üst çubuktaki «Eklenti yükle…» .zip seçtirir, sunucuda doğrulatır (POST /extensions/stage), özetini onaylatır ve kurar.
  * Kaldırma/kurma imajı yeniden derletip konteyneri yeniden başlatır: kapatılamaz ilerleme penceresi adımları gösterir
  * (ui.system.ExtensionOperation); öteki bağlı kullanıcılar yeniden başlamadan hemen önce uyarılır (ui.system.RestartNotice).
+ * Ayar formunda «Etkin» değişip kaydedilince eklentinin ön yüz sınıfı pakette varsa sayfa yenilenir (eklenti menü ve sekmelerini
+ * yalnız açılışta kurar); uzun ayar etiketi alt satıra iner, metin kutusu daralmaz (kullanıcı isteği 2026-12-18).
  * Çekirdek hiçbir eklentiyi adıyla bilmez; her şey sunucudan ve kancalardan gelir.
  * Yetki: "system.extensions" görür, "system.extensions.manage" kaydeder/kurar/siler (sunucu da 403 döner).
  */
@@ -52,7 +54,10 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
     CARD_WIDTH: 330,
     // Düğmeler kesilmesin (kullanıcı bildirimi 2026-12-13): başlık 38 + açıklama 56 + ızgara + düğme satırı + dolgu sığacak kadar.
     CARD_HEIGHT: 236,
-    MAX_ZIP_BYTES: 16 * 1024 * 1024
+    MAX_ZIP_BYTES: 16 * 1024 * 1024,
+    // Ayar formunda etiket sütununun en geniş hâli: daha uzun etiket alt satıra iner, kutu daralmaz (kullanıcı isteği 2026-12-18:
+    // Mimari'nin «Kurum adı (…)» etiketi metin kutusunu çok kısaltıyordu).
+    SETTING_LABEL_WIDTH: 220
   },
 
   members: {
@@ -232,7 +237,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
     /** Eklenti ayarları penceresi: açıklama + şema formu (+ eklentinin ek sekmeleri). */
     __openSettings(ext, tabs) {
       const D = ankamon.ui.Dialog;
-      const win = D.window(`${ext.title} — Ayarlar`, tabs.length ? 980 : 560, { maximizable: true });
+      const win = D.window(`${ext.title} — Ayarlar`, tabs.length ? 980 : 600, { maximizable: true });
       if (tabs.length) {
         win.set({ height: Math.min(700, qx.core.Init.getApplication().getRoot().getBounds().height - 60), resizable: true });
       }
@@ -426,7 +431,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
 
     /** Şema formu (şeması yoksa bilgi satırı). @return {Map} {pane, save: Kaydet düğmesi — pencerenin düğme sırasına konur — ya da null} */
     __settingsPane(ext) {
-      const pane = new qx.ui.container.Composite(new qx.ui.layout.VBox(8)).set({ maxWidth: 520 });
+      const pane = new qx.ui.container.Composite(new qx.ui.layout.VBox(8)).set({ maxWidth: 560 });
       if (!ext.settings || !ext.settings.length) {
         pane.add(new qx.ui.basic.Label("Bu eklentinin ayarı yok.").set({ textColor: "app-muted" }));
         return { pane, save: null };
@@ -442,8 +447,19 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       const save = new qx.ui.form.Button("Kaydet");
       save.addListener("execute", async () => {
         save.setEnabled(false);
+        let reloading = false;
         try {
-          await ankamon.io.Api.put("/extensions/settings", { name: ext.name, values: form.values() });
+          const values = form.values();
+          await ankamon.io.Api.put("/extensions/settings", { name: ext.name, values });
+          if (this.__frontendStale(ext, values)) {
+            // Eklenti açıldı ya da kapandı ve ön yüze katılıyor (sol menü, sekmeler, sağ menü maddeleri…): bunlar yalnız sayfa
+            // açılırken kurulur, sayfa yenilenir (kullanıcı isteği 2026-12-18). Yenilenince Sistem ▸ Eklentiler'e dönülür
+            // (Shell son açık sayfa ve sekmeyi hatırlar).
+            reloading = true;
+            save.setLabel("Kaydedildi ✓ — sayfa yenileniyor…");
+            qx.event.Timer.once(() => window.location.reload(), null, 700);
+            return;
+          }
           // Onay penceresi yok (kullanıcı isteği 2026-12-12): düğme kısaca «Kaydedildi ✓» der.
           save.setLabel("Kaydedildi ✓");
           qx.event.Timer.once(() => !save.isDisposed() && save.setLabel("Kaydet"), null, 1500);
@@ -451,10 +467,33 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
         } catch (e) {
           ankamon.ui.Dialog.error(e);
         } finally {
-          save.setEnabled(true);
+          if (!reloading) {
+            save.setEnabled(true);
+          }
         }
       });
       return { pane, save };
+    },
+
+    /**
+     * Kaydedilen değerlerle ön yüz eskidi mi: «enabled» ayarı bu sayfa açılırken yüklenen durumdan (Extensions.enabled) farklı
+     * ve eklentinin ön yüz sınıfı (ankamonext.<ad>.Extension) pakette. Eklentiler menü, sekme ve kancalarını yalnız açılışta ve
+     * yalnız etkinlerse kurar (Extensions.start); ön yüzü olmayan eklentide yenileme gerekmez.
+     */
+    __frontendStale(ext, values) {
+      if (!values || !Object.prototype.hasOwnProperty.call(values, "enabled")) {
+        return false;
+      }
+      const now = values.enabled === true || values.enabled === "1" || values.enabled === "true";
+      return now !== ankamon.ext.Extensions.enabled(ext.name) && !!qx.Class.getByName(`ankamonext.${ext.name}.Extension`);
+    },
+
+    /** Ayar etiketi: SETTING_LABEL_WIDTH'ten uzunsa alt satıra iner (kutu daralmasın); sondaki parantezli açıklama soluk yazılır. */
+    __settingLabel(text) {
+      const esc = qx.bom.String.escape;
+      const m = /^(.*?\S)\s*(\([^()]*\))$/.exec(String(text).trim());
+      const html = m ? `${esc(m[1])} <span style="opacity:.65">${esc(m[2])}</span>` : esc(String(text));
+      return new qx.ui.basic.Label(html).set({ rich: true, wrap: true, maxWidth: ankamon.ui.ExtensionsSettings.SETTING_LABEL_WIDTH });
     },
 
     /** Şemadan (ext.settings) alanları olan ankamon.ui.Form. Değerler ext.values'tan yüklenir. */
@@ -462,7 +501,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       const form = new ankamon.ui.Form();
       ext.settings.forEach(param => {
         const key = param.key;
-        const label = param.label || key;
+        const label = this.__settingLabel(param.label || key);
         const value = ext.values ? ext.values[key] : undefined;
         const type = param.type || "text";
         if (type === "select") {

@@ -30,6 +30,12 @@ Kart görünümü için iki alan daha eklentinin kendisinde tanımlanır: `summa
 iki cümle, yaklaşık 120 karakter — uzun `description` ayarlar penceresinde görünür) ve `badge` (kartın sol üstündeki rozetin
 yazısı, 1–3 harf; ör. Antivirüs = `AV`). Tanımlanmazsa kart açıklamanın ilk cümlesini ve ad başharfini kullanır.
 
+`description` ayarlar penceresinin üstünde görünür: eklentinin temel işini lise öğrencisinin anlayacağı sade bir dille 1–3 cümlede
+söyler (kullanıcı isteği 2026-12-18). Yetki adları, menü yolları, veri ve önbellek ayrıntıları, kurulum boyutları buraya yazılmaz;
+eklentinin kendi README'sine yazılır. «Değişiklikten sonra sayfayı yenileyin» de yazılmaz: eklentinin ön yüz sınıfı
+(`ankamonext.<ad>.Extension`) varsa, «Etkin» değişip Kaydet'e basılınca sayfa kendiliğinden yenilenir (menü, sekme ve kancalar
+yalnız açılışta kurulur). Ayar etiketi (`settings[].label`) uzunsa formda iki satıra iner; sondaki parantezli açıklama soluk yazılır.
+
 ## Yapı
 
 Her kısım isteğe bağlıdır.
