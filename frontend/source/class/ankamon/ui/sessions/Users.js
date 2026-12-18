@@ -29,8 +29,8 @@
  * Oturumlar sayfasının "Zaman çizelgesi" sekmesi (eski adı "Kullanıcılar"): kullanıcıların hangi cihazda, ne zaman, ne kadar
  * süre oturum açtığını (ve hangilerinin düzgün kapanmadığını) zaman çizelgesinde gösterir.
  *
- * Veri, Oturumlar sekmesiyle aynı (/device-sessions — page.Sessions çeker, setData ile verir);
- * süzme ve özetleme tamamen istemcide yapılır.
+ * Veri /device-sessions'tan yalnız görünen aralık (iki yanında payla) için istenir; aralık dışına kaydırınca /
+ * uzaklaştırınca yenisi yüklenir (bkz. reload, __ensure). Süzme ve özetleme istemcide yapılır.
  *  - Süzgeçler (Cihaz, Kullanıcı, Tür) aralık düğmelerinin satırında; zaman çizelgesini süzer. Eski özet tablosu
  *    (cihaz × kullanıcı × tür) kaldırıldı (kullanıcı isteği 2026-11-23) — süzgeç arayüzü aynı kaldı (__filters).
  *  - "Satırlar" (çizelgede cihazlar / kullanıcılar) ve "Yalnız düzgün kapanmayanlar" aralık düğmelerinin satırında.
@@ -80,7 +80,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
       const now = new Date();
       this.__timeline.setWindow(new Date(now.getFullYear(), now.getMonth(), 1), new Date(now.getFullYear(), now.getMonth() + 1, 1));
     });
-    rangeButton("Tümü", () => this.__timeline.fit());
+    rangeButton("Tümü", () => this.__fitAll().catch(e => ankamon.ui.Dialog.error(e)));
     ranges.add(new qx.ui.basic.Label("Satırlar:").set({ alignY: "middle", marginLeft: 12 }));
     ranges.add(this.__groupBy);
     ranges.add(this.__badOnly.set({ marginLeft: 8 }));
@@ -197,7 +197,13 @@ qx.Class.define("ankamon.ui.sessions.Users", {
   members: {
     __page: null,
     __filters: null,
-    __pendingDevice: null,
+    /** "Oturum geçmişi" ile açılan tek cihaz {id, name}: cihaz süzgeci bu adken yalnız onun kayıtları istenir. */
+    __onlyDevice: null,
+    __groupDevices: null,
+    /** Yüklenen aralık {from, to (sn), only (sorgu kısıtı)}. */
+    __loaded: null,
+    __seq: 0,
+    __limited: false,
     __groupBy: null,
     __badOnly: null,
     __summary: null,
@@ -263,16 +269,84 @@ qx.Class.define("ankamon.ui.sessions.Users", {
       }
     },
 
-    /** @param sessions {Array} /device-sessions yanıtındaki satırlar */
-    setData(sessions) {
-      this.__sessions = sessions;
-      this.__loadShots();
-      if (this.__pendingDevice) {
-        this.__applyDevice();
-      } else {
-        this.__render();
+    /** Sunucuda uygulanan kısıtlar: varlık grubu / tek cihaz ve tek kullanıcı + tür. Ötekiler istemcide süzülür. */
+    __only() {
+      const q = {};
+      const user = this.__single("user");
+      if (user) {
+        q.username = user;
       }
+      const kind = this.__single("kind");
+      const key = Object.keys(ankamon.ui.sessions.Users.KIND).find(k => ankamon.ui.sessions.Users.KIND[k] === kind);
+      if (key) {
+        q.kind = key;
+      }
+      const d = this.__onlyDevice;
+      if (d && this.__single("device") === d.name) {
+        q.device_ids = String(d.id);
+      } else if (this.__groupDevices) {
+        q.device_ids = [...this.__groupDevices].join(",") || "0";
+      }
+      return q;
+    },
+
+    /** Görünen aralık (sn); çizelge henüz aralık bildirmediyse son 24 saat. */
+    __visible() {
+      const r = this.__range;
+      const now = Date.now() / 1000;
+      return r ? { from: r.start.getTime() / 1000, to: r.end.getTime() / 1000 } : { from: now - 86400, to: now };
+    },
+
+    /** Görünen aralığın (iki yanında yarım aralık, en az bir gün payla) oturumlarını yükler. */
+    async reload() {
+      const seq = ++this.__seq;
+      const v = this.__visible();
+      const pad = Math.max(86400, (v.to - v.from) / 2);
+      const only = this.__only();
+      const q = Object.assign({ from: Math.max(0, Math.floor(v.from - pad)), to: Math.ceil(v.to + pad) }, only);
+      const data = await ankamon.io.Api.get("/device-sessions?" + new URLSearchParams(q).toString());
+      if (seq !== this.__seq || this.isDisposed()) {
+        return;
+      }
+      this.__loaded = { from: q.from, to: q.to, only: JSON.stringify(only) };
+      this.__limited = !!data.limited;
+      this.__sessions = data.sessions;
+      this.__loadShots();
+      this.__render();
       this.__loadLessons();
+      this.__ensure(); // istek sürerken aralık ya da süzgeç değiştiyse
+    },
+
+    /** Görünen aralık ya da kısıt yüklenenin dışına çıktıysa yeniden yükler. */
+    __ensure() {
+      const c = this.__loaded;
+      if (!c) {
+        return; // ilk yükleme sayfadan (page.Sessions._refresh)
+      }
+      const v = this.__visible();
+      // Gelecekte kayıt yok: aralığın şimdiyi aşan kısmı için yeniden istenmez.
+      if (c.from <= v.from && c.to >= Math.min(v.to, Date.now() / 1000) && c.only === JSON.stringify(this.__only())) {
+        return;
+      }
+      this.reload().catch(e => e.status !== 401 && ankamon.ui.Dialog.error(e));
+    },
+
+    /** Sol menüde grubun altından açıldıysa o grubun cihaz kayıtları (Set); null: bütün cihazlar. */
+    setGroupDevices(set) {
+      this.__groupDevices = set;
+      this.__ensure();
+    },
+
+    /** Aralığı, süzgeçteki cihaz/kullanıcı/türün BÜTÜN kayıtlarını kapsayacak şekilde ayarlar (yükleme ardından gelir). */
+    async __fitAll() {
+      const q = Object.assign({ bounds: 1 }, this.__only());
+      const b = await ankamon.io.Api.get("/device-sessions?" + new URLSearchParams(q).toString());
+      if (this.isDisposed() || b.min === null) {
+        return;
+      }
+      const pad = Math.max(600, (b.max - b.min) / 50);
+      this.__framed = true;
+      this.__timeline.setWindow(new Date((b.min - pad) * 1000), new Date((b.max + pad) * 1000));
     },
 
     /** Ders saatleri (/lesson-times; düzenleyicisi eklentide — ext/etap): en çok dakikada bir yeniden okunur; değişince çizelge yeniden kurulur. */
@@ -361,25 +435,16 @@ qx.Class.define("ankamon.ui.sessions.Users", {
         this.__updatingOptions = false;
       }
       this.__render();
-      this.__timeline.fit();
+      this.__fitAll().catch(e => ankamon.ui.Dialog.error(e));
     },
 
     /**
      * Cihazlar/Ekranlar sağ menüsü "Oturum geçmişi" (bkz. page.Sessions.openWith): yalnız o cihaz — tür süzgeci boş
-     * (web terminal dahil), satırlar kullanıcılara göre, aralık cihazın bütün oturumlarını kapsar. Veri henüz
-     * gelmediyse (sayfa ilk açılıyor) setData'da uygulanır.
+     * (web terminal dahil), satırlar kullanıcılara göre, aralık cihazın bütün oturumlarını kapsar.
      * @param device {Map} {id, name}
      */
     showDevice(device) {
-      this.__pendingDevice = device;
-      if (this.__sessions) {
-        this.__applyDevice();
-      }
-    },
-
-    __applyDevice() {
-      const device = this.__pendingDevice;
-      this.__pendingDevice = null;
+      this.__onlyDevice = device;
       this.__updatingOptions = true;
       try {
         this.__setFilter("kind", "");
@@ -391,7 +456,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
         this.__updatingOptions = false;
       }
       this.__render();
-      this.__timeline.fit();
+      this.__fitAll().catch(e => ankamon.ui.Dialog.error(e));
     },
 
     __select(pairs) {
@@ -446,6 +511,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
       }
       if (JSON.stringify(this.__textFilters()) !== this.__lastText) {
         this.__render();
+        this.__ensure();
       }
     },
 
@@ -541,6 +607,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
     __summarize(range) {
       if (range) {
         this.__range = range;
+        this.__ensure();
         this.__loadUptime();
       }
       if (!this.__shown || !this.__range) {
@@ -571,6 +638,10 @@ qx.Class.define("ankamon.ui.sessions.Users", {
           `<b style="color:${bad ? "#d93025" : "inherit"}">${bad}</b> düzgün kapanmadı · ` +
           `<b>${groupsSeen.size}</b> ${byDevice ? "cihaz" : "kullanıcı"} <span style="color:#5f6368">(${span})</span>`
         : `<span style="color:#5f6368">Bu aralıkta süzgece uyan oturum yok (${span}). "Tümü" ile bütün kayıtları görebilirsiniz.</span>`);
+      if (this.__limited) {
+        this.__summary.setValue(this.__summary.getValue() +
+          ' · <span style="color:#d93025">kayıt sınırı aşıldı, en eskiler eksik: aralığı daraltın</span>');
+      }
 
     },
 
@@ -766,7 +837,13 @@ qx.Class.define("ankamon.ui.sessions.Users", {
      */
     async __deleteHost(host) {
       const esc = qx.bom.String.escape;
-      const count = (this.__sessions || []).filter(s => !s.device_id && s.host === host).length;
+      let count;
+      try {
+        count = (await ankamon.io.Api.get("/device-sessions?" + new URLSearchParams({ bounds: 1, host }).toString())).host_sessions;
+      } catch (e) {
+        ankamon.ui.Dialog.error(e);
+        return;
+      }
       const win = ankamon.ui.Dialog.window("Bilgisayarın kayıtlarını sil", 480);
       win.add(new qx.ui.basic.Label(
         `<b>${esc(host)}</b> Cihazlar'a kayıtlı değil. Bu bilgisayarın <b>${count} oturum kaydı</b> ve açık/kapalı ` +

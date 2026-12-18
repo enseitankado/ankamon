@@ -34,8 +34,8 @@
  * diye ağaçta "Oturumlar" adıyla ayrı bir yaprak — bkz. ui.Shell.PAGES.
  *
  * İlk iki sekme kısa aralıkla tazelenir (yalnız açık olanı):
- *  - "Zaman çizelgesi" (ui.sessions.Users, ilk sekme): kullanıcı/cihaz bazında zaman çizelgesi ve özet; son kayıtları
- *    toptan alır. Grid'de sağ tık → "Oturum geçmişi" buraya, o kullanıcı seçili olarak geçer (showUserHistory).
+ *  - "Zaman çizelgesi" (ui.sessions.Users, ilk sekme): kullanıcı/cihaz bazında zaman çizelgesi ve özet; yalnız görünen
+ *    tarih aralığının kayıtlarını yükler. Grid'de sağ tık → "Oturum geçmişi" buraya, o kullanıcı seçili olarak geçer (showUserHistory).
  *  - "Oturumlar" (ui.sessions.List): tüm kayıtların sunucuda sayfalanan, süzülebilir grid'i.
  * Ötekiler verisini kendisi çeker: "Hareketler" (ui.sessions.Movements), "Sohbet geçmişi" (ui.sessions.Chats) ve "Kullanımlar"
  * (ui.sessions.UsageRankings): kullanıcı / bilgisayar bazında kullanım ve teneffüs sıralamaları tek ekranda — eski ayrı "Ligler"
@@ -99,7 +99,6 @@ qx.Class.define("ankamon.page.Sessions", {
 
     /** Sol menüde grubun altından açıldıysa o grubun cihaz kayıtları (Set); null: bütün cihazlar. */
     __groupDevices: null,
-    __sessions: null,
 
     /**
      * Oturumlar her varlık grubunun altında (kullanıcı isteği 2026-11-23 — kök menüden kalktı): liste ve zaman çizelgesi o
@@ -114,9 +113,7 @@ qx.Class.define("ankamon.page.Sessions", {
       this.__movements.setGroupDevices(this.__groupDevices);
       this.__chats.setGroupDevices(this.__groupDevices);
       this.__usage.setGroupDevices(this.__groupDevices);
-      if (this.__sessions) {
-        this.__applySessions();
-      }
+      this.__users.setGroupDevices(this.__groupDevices);
     },
 
     __chats: null,
@@ -126,15 +123,8 @@ qx.Class.define("ankamon.page.Sessions", {
       if (tab === this.__list) {
         await this.__list.reload();
       } else if (tab === this.__users) {
-        const data = await ankamon.io.Api.get("/device-sessions");
-        this.__sessions = data.sessions;
-        this.__applySessions();
+        await this.__users.reload();
       }
-    },
-
-    __applySessions() {
-      const g = this.__groupDevices;
-      this.__users.setData(g ? this.__sessions.filter(s => g.has(s.device_id)) : this.__sessions);
     },
 
     /**

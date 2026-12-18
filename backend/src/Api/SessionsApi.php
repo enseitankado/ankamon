@@ -45,8 +45,8 @@ use Ankamon\Core\Storage;
  *  - "webshell": Ankamon üzerinden açılan web terminal (SSH) oturumları; username Ankamon
  *    kullanıcısıdır (bkz. 011_webshell_sessions.sql, docker/rootfs/webssh-hook.py).
  * Silmede kimlikler türe göre ayrı gelir (ids / webshell_ids) — iki tablonun kimlikleri çakışabilir.
- * "Oturumlar" grid'i sayfayı sunucudan ister (`size` parametresi — bkz. page()); zaman çizelgesi parametresiz
- * çağırır ve son kayıtları toptan alır.
+ * "Oturumlar" grid'i sayfayı sunucudan ister (`size` parametresi — bkz. page()); zaman çizelgesi yalnız bir tarih
+ * aralığıyla kesişen kayıtları alır (`from`/`to` — bkz. range()) ya da süzgecin ilk/son anını sorar (`bounds`).
  */
 final class SessionsApi
 {
@@ -61,42 +61,99 @@ final class SessionsApi
         (s.ended_at IS NULL AND b.session_locked AND b.session_username = s.username
          AND b.session_checked_at > now() - interval '5 minutes') AS locked";
 
+    /** Aralık yanıtında tür başına en çok satır. */
+    private const RANGE_LIMIT = 5000;
+
     public function index(Request $request, ?array $user = null): array
     {
-        if ($request->query('size') !== null && $request->query('size') !== '') {
+        if ($request->query('size') !== null) {
             return $this->page($request, $user);
         }
-        $limit = $request->queryInt('limit', 5000, 1, 20000);
-        // Gizli cihazların oturumları ayrıcalıklı olmayan kullanıcıdan gizlenir (bkz. Core\PrivilegedMode).
-        $exS = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('s.device_id') . ' OR ' . PrivilegedMode::pHostname('s.host'));
-        $exW = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('w.device_id') . ' OR ' . PrivilegedMode::pIp('w.ip'));
-        $rows = Db::all(
-            'SELECT ' . self::COLUMNS . '
-             FROM device_sessions s LEFT JOIN devices b ON b.id = s.device_id
-             ' . ($exS ? "WHERE $exS " : '') . 'ORDER BY s.started_at DESC LIMIT ?',
-            [$limit]
-        );
-        $shells = Db::all(
-            "SELECT w.id, w.device_id, COALESCE(NULLIF(b.label, ''), NULLIF(w.device_name, ''), w.ip) AS device, w.ip AS host,
-                    w.username, NULL::integer AS uid,
-                    extract(epoch FROM w.started_at)::bigint AS started_at,
-                    extract(epoch FROM w.ended_at)::bigint AS ended_at,
-                    w.end_reason, NULL::text AS end_detail, false AS locked
-             FROM webshell_sessions w LEFT JOIN devices b ON b.id = w.device_id
-             WHERE w.started_at IS NOT NULL " . ($exW ? "AND $exW " : '') . "
-             ORDER BY w.started_at DESC LIMIT ?",
-            [$limit]
-        );
-        foreach ($rows as &$row) {
-            $row['kind'] = 'device';
+        return $request->query('bounds') === '1' ? $this->bounds($request, $user) : $this->range($request, $user);
+    }
+
+    /**
+     * Zaman çizelgesinin süzgeçleri: gizli cihazlar (bkz. Core\PrivilegedMode), varlık grubu / tek cihaz (`device_ids`),
+     * tek kullanıcı (`username`) ve tür (`kind`: device|webshell).
+     * @return array<string,array{0:list<string>,1:list<mixed>}> tür => [koşullar, değerler]; dışarıda kalan tür yok
+     */
+    private function scope(Request $request, ?array $user): array
+    {
+        $out = [];
+        foreach (['device' => ['s', PrivilegedMode::pHostname('s.host')], 'webshell' => ['w', PrivilegedMode::pIp('w.ip')]] as $kind => [$a, $other]) {
+            if ($request->query('kind', $kind) !== $kind) {
+                continue;
+            }
+            $where = [$kind === 'device' ? 'TRUE' : 'w.started_at IS NOT NULL'];
+            $args = [];
+            if ($ex = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId("$a.device_id") . ' OR ' . $other)) {
+                $where[] = $ex;
+            }
+            if (($ids = $request->query('device_ids')) !== null) {
+                $where[] = "$a.device_id = ANY (?::int[])";
+                $args[] = '{' . implode(',', array_map('intval', explode(',', $ids))) . '}';
+            }
+            if (($name = $request->query('username')) !== null) {
+                $where[] = "ankamon_grid_fold($a.username) = ankamon_grid_fold(?)";
+                $args[] = $name;
+            }
+            $out[$kind] = [$where, $args];
         }
-        foreach ($shells as &$row) {
-            $row['kind'] = 'webshell';
+        return $out;
+    }
+
+    /** [from, to] (epoch saniye; varsayılan son 7 gün) aralığıyla kesişen oturumlar, en yeni önce. */
+    private function range(Request $request, ?array $user): array
+    {
+        $now = time();
+        $to = $request->queryInt('to', $now + 86400, 0, 4102444800);
+        $from = $request->queryInt('from', $now - 7 * 86400, 0, $to);
+        $all = [];
+        $limited = false;
+        foreach ($this->scope($request, $user) as $kind => [$where, $args]) {
+            $a = $kind === 'device' ? 's' : 'w';
+            $where[] = "($a.ended_at >= to_timestamp(?) OR $a.ended_at IS NULL) AND $a.started_at <= to_timestamp(?)";
+            array_push($args, $from, $to);
+            $select = $kind === 'device'
+                ? 'SELECT ' . self::COLUMNS . ' FROM device_sessions s LEFT JOIN devices b ON b.id = s.device_id'
+                : "SELECT w.id, w.device_id, COALESCE(NULLIF(b.label, ''), NULLIF(w.device_name, ''), w.ip) AS device, w.ip AS host,
+                        w.username, NULL::integer AS uid,
+                        extract(epoch FROM w.started_at)::bigint AS started_at,
+                        extract(epoch FROM w.ended_at)::bigint AS ended_at,
+                        w.end_reason, NULL::text AS end_detail, false AS locked
+                   FROM webshell_sessions w LEFT JOIN devices b ON b.id = w.device_id";
+            $rows = Db::all("$select WHERE " . implode(' AND ', $where) . " ORDER BY $a.started_at DESC LIMIT " . self::RANGE_LIMIT, $args);
+            $limited = $limited || count($rows) >= self::RANGE_LIMIT;
+            foreach ($rows as $row) {
+                $all[] = $row + ['kind' => $kind];
+            }
         }
-        unset($row);
-        $all = array_merge($rows, $shells);
         usort($all, fn($a, $b) => $b['started_at'] <=> $a['started_at']);
-        return ['sessions' => $all];
+        return ['sessions' => $all, 'limited' => $limited];
+    }
+
+    /**
+     * Süzgece uyan kayıtların ilk ve son anı (çizelgede "Tümü" / "Oturum geçmişi"; kayıt yoksa null).
+     * `host` verilirse o kayıtsız bilgisayarın oturum sayısı da döner (silme onayı).
+     */
+    private function bounds(Request $request, ?array $user): array
+    {
+        $min = $max = null;
+        foreach ($this->scope($request, $user) as $kind => [$where, $args]) {
+            [$a, $table] = $kind === 'device' ? ['s', 'device_sessions s'] : ['w', 'webshell_sessions w'];
+            $row = Db::one("SELECT extract(epoch FROM min($a.started_at))::bigint AS min,
+                    extract(epoch FROM max(coalesce($a.ended_at, now())))::bigint AS max
+                FROM $table WHERE " . implode(' AND ', $where), $args);
+            if ($row && $row['min'] !== null) {
+                $min = min($min ?? (int) $row['min'], (int) $row['min']);
+                $max = max($max ?? (int) $row['max'], (int) $row['max']);
+            }
+        }
+        $result = ['min' => $min, 'max' => $max];
+        if (($host = $request->query('host')) !== null) {
+            $result['host_sessions'] = (int) Db::value('SELECT count(*) FROM device_sessions WHERE host = ? AND device_id IS NULL', [$host]);
+        }
+        return $result;
     }
 
     /** "Oturumlar" grid'inin bir sayfası: iki tür tek kaynakta birleşir (bkz. Core\SessionGridQuery). */
