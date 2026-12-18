@@ -10,6 +10,8 @@
 data
 CLAUDE.md
 .claude
+# Eklenti depolarındaki Claude oturum dizinleri (worktree'ler dahil) imaja girmez
+ext/*/.claude
 frontend/node_modules
 frontend/compiled
 frontend/.qooxdoo
