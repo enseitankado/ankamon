@@ -33,10 +33,10 @@
  * Ankamon'un kendi arayüz kullanıcılarıyla (page.Users, sol menüdeki "Kullanıcılar") KARIŞTIRILMASIN
  * diye ağaçta "Oturumlar" adıyla ayrı bir yaprak — bkz. ui.Shell.PAGES.
  *
- * İlk iki sekme tek veriden: sayfa /device-sessions'ı kısa aralıkla çeker ve ikisine de verir.
- *  - "Zaman çizelgesi" (ui.sessions.Users, ilk sekme): kullanıcı/cihaz bazında zaman çizelgesi ve özet. Grid'de
- *    sağ tık → "Oturum geçmişi" buraya, o kullanıcı seçili olarak geçer (showUserHistory).
- *  - "Oturumlar" (ui.sessions.List): tüm kayıtların süzülebilir grid'i.
+ * İlk iki sekme kısa aralıkla tazelenir (yalnız açık olanı):
+ *  - "Zaman çizelgesi" (ui.sessions.Users, ilk sekme): kullanıcı/cihaz bazında zaman çizelgesi ve özet; son kayıtları
+ *    toptan alır. Grid'de sağ tık → "Oturum geçmişi" buraya, o kullanıcı seçili olarak geçer (showUserHistory).
+ *  - "Oturumlar" (ui.sessions.List): tüm kayıtların sunucuda sayfalanan, süzülebilir grid'i.
  * Ötekiler verisini kendisi çeker: "Hareketler" (ui.sessions.Movements), "Sohbet geçmişi" (ui.sessions.Chats) ve "Kullanımlar"
  * (ui.sessions.UsageRankings): kullanıcı / bilgisayar bazında kullanım ve teneffüs sıralamaları tek ekranda — eski ayrı "Ligler"
  * sayfası (kullanıcı isteği 2026-12-17).
@@ -67,6 +67,8 @@ qx.Class.define("ankamon.page.Sessions", {
     this.__usage = new ankamon.ui.sessions.UsageRankings(this);
     this.__tabs.add(this.__usage);
     this._rememberTab(this.__tabs, "sessions"); // son seçili sekme (bkz. Base._rememberTab)
+    // Yalnız açık sekmenin verisi yüklenir (Hareketler, Sohbet geçmişi ve Kullanımlar kendileri, görününce).
+    this.__tabs.addListener("changeSelection", () => this.__tabs.getSelection()[0] === this.__users && this.refresh());
     this.add(this.__tabs, { flex: 1 });
 
     // Oturum açma/kapama worker'da "anında" (hızlı döngü) işlendiğinden, sayfa da kısa aralıkla
@@ -108,6 +110,7 @@ qx.Class.define("ankamon.page.Sessions", {
       [this.__list, this.__movements, this.__chats].forEach(tab => tab.scopeFilters(id));
       this.__groupDevices = id ? new Set(devices || []) : null;
       // Hareketler, Sohbet geçmişi ve Kullanımlar da aynı grubun cihazlarıyla.
+      this.__list.setGroupDevices(this.__groupDevices);
       this.__movements.setGroupDevices(this.__groupDevices);
       this.__chats.setGroupDevices(this.__groupDevices);
       this.__usage.setGroupDevices(this.__groupDevices);
@@ -119,16 +122,19 @@ qx.Class.define("ankamon.page.Sessions", {
     __chats: null,
 
     async _refresh() {
-      const data = await ankamon.io.Api.get("/device-sessions");
-      this.__sessions = data.sessions;
-      this.__applySessions();
+      const tab = this.__tabs.getSelection()[0];
+      if (tab === this.__list) {
+        await this.__list.reload();
+      } else if (tab === this.__users) {
+        const data = await ankamon.io.Api.get("/device-sessions");
+        this.__sessions = data.sessions;
+        this.__applySessions();
+      }
     },
 
     __applySessions() {
       const g = this.__groupDevices;
-      const sessions = g ? this.__sessions.filter(s => g.has(s.device_id)) : this.__sessions;
-      this.__list.setData(sessions);
-      this.__users.setData(sessions);
+      this.__users.setData(g ? this.__sessions.filter(s => g.has(s.device_id)) : this.__sessions);
     },
 
     /**

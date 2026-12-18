@@ -147,12 +147,29 @@ qx.Class.define("ankamon.ui.table.GridExport", {
       menu.push(new qx.ui.menu.Button("Dışa aktar", null, null, sub));
       const copy = new qx.ui.menu.Button("Panoya kopyala");
       copy.setToolTipText("Sekmeyle ayrılmış (Excel/LibreOffice'e doğrudan yapıştırılır).");
-      copy.addListener("execute", () => {
-        const data = this.collect(table, opts());
+      copy.addListener("execute", async () => {
+        const data = this.collect(table, await this.__withAllRows(table, opts()));
         ankamon.util.Clipboard.copy(this.__delimited(data, "\t", false));
       });
       menu.push(copy);
       return menu;
+    },
+
+    /**
+     * Sunucuda sayfalanan grid (ui.table.ServerGrid) yalnız görünen sayfayı tutar: çıktı için süzgece uyan bütün
+     * satırlar istenir (opts.data). Alınamazsa hata gösterilir ve çıktı üretilmez.
+     */
+    async __withAllRows(table, opts) {
+      const all = table.getUserData("ankamon.gridExport.all");
+      if (!all || opts.rows || opts.onlyChecked) {
+        return opts;
+      }
+      try {
+        return Object.assign({ data: await all() }, opts);
+      } catch (e) {
+        ankamon.ui.Dialog.error(e);
+        throw e;
+      }
     },
 
     __checkedCount(table) {
@@ -198,12 +215,13 @@ qx.Class.define("ankamon.ui.table.GridExport", {
       }
       const rows = [];
       const rowSet = opts.rows ? new Set(opts.rows) : null;
-      for (let row = 0; row < tm.getRowCount(); row++) {
+      const rowCount = opts.data ? opts.data.length : tm.getRowCount();
+      for (let row = 0; row < rowCount; row++) {
         if ((opts.onlyChecked && !tm.getValue(1, row)) || (rowSet && !rowSet.has(row))) {
           continue;
         }
-        const rowData = tm.getRowData ? tm.getRowData(row) : null;
-        rows.push(cols.map(c => this.__cell(table, cm, c, row, tm.getValue(c.col, row), rowData)));
+        const rowData = opts.data ? opts.data[row] : (tm.getRowData ? tm.getRowData(row) : null);
+        rows.push(cols.map(c => this.__cell(table, cm, c, row, opts.data ? opts.data[row][c.col] : tm.getValue(c.col, row), rowData)));
       }
       // Başlıksız, yalnız tek simge taşıyan arayüz sütunları (ör. Varlıklar'ın ▸ alt satır aç/kapa sütunu) çıktıya girmez.
       const keep = cols.map((c, i) => c.name !== "" || rows.some(r => r[i].length > 1));
@@ -281,7 +299,7 @@ qx.Class.define("ankamon.ui.table.GridExport", {
 
     /** @param format {String} FORMATS kimliği */
     async download(table, format, opts = {}) {
-      const data = this.collect(table, opts);
+      const data = this.collect(table, await this.__withAllRows(table, opts));
       const ext = this.FORMATS.find(f => f[0] === format)[2];
       const name = this.fileName(data, ext);
       try {
@@ -376,8 +394,8 @@ ${data.rows.map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join("")}</tr>`).jo
     },
 
     /** Gizli çerçevede yazıcı sayfası → tarayıcının yazdırma penceresi. */
-    print(table, opts = {}) {
-      const data = this.collect(table, opts);
+    async print(table, opts = {}) {
+      const data = this.collect(table, await this.__withAllRows(table, opts));
       const frame = document.createElement("iframe");
       frame.setAttribute("aria-hidden", "true");
       frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";

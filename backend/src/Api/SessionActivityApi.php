@@ -35,6 +35,8 @@ use Ankamon\Core\Audit;
 use Ankamon\Core\Db;
 use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
+use Ankamon\Core\SessionGridCache;
+use Ankamon\Core\SessionGridQuery;
 use Ankamon\Core\Storage;
 
 /**
@@ -44,62 +46,66 @@ use Ankamon\Core\Storage;
  */
 final class SessionActivityApi
 {
+    /** Tür kodlarının görünen adları (ui.sessions.Movements.KINDS ile aynı). */
+    private const KINDS = [
+        'oturum' => 'Oturum', 'yetki' => 'Yetki', 'usb' => 'USB', 'ag' => 'Ağ', 'uygulama' => 'Uygulama', 'ssh' => 'Uzak giriş',
+        'guc' => 'Güç', 'hesap' => 'Hesap', 'sistem' => 'Sistem', 'komut' => 'Komut', 'ankamon' => 'Ankamon', 'sensor' => 'Sensör',
+    ];
+
     public function index(Request $request, ?array $user = null): array
     {
-        $where = ['TRUE'];
-        $args = [];
         // Gizli cihazların oturum etkinliği ayrıcalıklı olmayan kullanıcıdan gizlenir (bkz. Core\PrivilegedMode).
-        if ($p = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('a.device_id'))) {
-            $where[] = $p;
-        }
+        $hidden = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('a.device_id'));
+        $tz = SessionGridQuery::timeZone($request);
+        $grid = new SessionGridQuery('SELECT a.id, a.at, a.device_id, a.device_name, a.session_id, a.username, a.kind, a.summary, a.detail
+            FROM session_activity a' . ($hidden ? " WHERE $hidden" : ''), [], [
+            'time' => ['text' => SessionGridQuery::dateText('g.at', $tz), 'time' => 'g.at', 'order' => ['g.at']],
+            'device' => ['text' => 'g.device_name'],
+            'user' => ['text' => 'g.username'],
+            'kind' => ['text' => 'CASE g.kind ' . implode(' ', array_map(fn($k, $v) => "WHEN '$k' THEN '$v'",
+                array_keys(self::KINDS), self::KINDS)) . ' ELSE g.kind END', 'codes' => ['g.kind', self::KINDS]],
+            'summary' => ['text' => 'g.summary'],
+            'detail' => ['text' => 'g.detail'],
+        ], ['session_activity', 'hidden_devices']);
+
         $deviceId = (string) $request->query('device_id', '');
         if ($deviceId !== '') {
-            $where[] = 'a.device_id = ?';
-            $args[] = (int) $deviceId;
+            $grid->filter('g.device_id = ?', [(int) $deviceId]);
         }
         $username = (string) $request->query('username', '');
         if ($username === '-') {
-            $where[] = 'a.username IS NULL';
+            $grid->filter('g.username IS NULL');
         } elseif ($username !== '') {
-            $where[] = 'a.username = ?';
-            $args[] = $username;
+            $grid->filter('g.username = ?', [$username]);
         }
         $sessionId = (string) $request->query('session_id', '');
         if ($sessionId !== '') {
-            $where[] = 'a.session_id = ?';
-            $args[] = (int) $sessionId;
+            $grid->filter('g.session_id = ?', [(int) $sessionId]);
         }
         $from = (string) $request->query('from', '');
         if ($from !== '') {
-            $where[] = 'a.at >= to_timestamp(?)';
-            $args[] = (int) $from;
-        }
-        $to = (string) $request->query('to', '');
-        if ($to !== '') {
-            $where[] = 'a.at <= to_timestamp(?)';
-            $args[] = (int) $to;
+            $grid->filter('g.at >= to_timestamp(?)', [(int) $from]);
         }
         $text = trim((string) $request->query('q', ''));
         if ($text !== '') {
-            $where[] = "(a.summary ILIKE ? OR a.detail ILIKE ?)";
             $like = '%' . addcslashes($text, '%_\\') . '%';
-            array_push($args, $like, $like);
+            $grid->filter('(ankamon_grid_fold(g.summary) LIKE ankamon_grid_fold(?) OR ankamon_grid_fold(g.detail) LIKE ankamon_grid_fold(?))',
+                [$like, $like]);
         }
-        $limit = $request->queryInt('limit', 5000, 1, 20000);
-        // En yeni $limit satır alınır, ekranda kronolojik (eskiden yeniye) gösterilir.
-        $rows = Db::all(
-            'SELECT a.id, extract(epoch FROM a.at)::bigint AS at, a.device_id, a.device_name, a.session_id, a.username, a.kind, a.summary, a.detail
-             FROM session_activity a WHERE ' . implode(' AND ', $where) . ' ORDER BY a.at DESC, a.id DESC LIMIT ?',
-            [...$args, $limit]
-        );
-        return [
-            'events' => array_reverse($rows),
-            'limited' => count($rows) >= $limit,
-            'devices' => Db::all('SELECT DISTINCT device_id, device_name FROM session_activity '
-                . (($d = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('device_id'))) ? "WHERE $d " : '')
-                . 'ORDER BY device_name'),
-            'users' => array_column(Db::all('SELECT DISTINCT username FROM session_activity WHERE username IS NOT NULL ORDER BY username'), 'username'),
-        ];
+        $result = $grid->deviceScope($request)->respond($request,
+            'g.id, extract(epoch FROM g.at)::bigint AS at, g.device_id, g.device_name, g.session_id, g.username, g.kind, g.summary, g.detail',
+            'time');
+        if (!isset($result['rows']) || $request->query('all') === '1') {
+            return $result;
+        }
+        // Üstteki "Bilgisayar" ve "Kullanıcı" seçicileri (bütün tablodan — önbellekli).
+        $ex = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('device_id'));
+        $devicesSql = 'SELECT DISTINCT device_id, device_name FROM session_activity ' . ($ex ? "WHERE $ex " : '') . 'ORDER BY device_name';
+        $usersSql = 'SELECT DISTINCT username FROM session_activity WHERE username IS NOT NULL ORDER BY username';
+        $tables = ['session_activity', 'hidden_devices'];
+        $result['devices'] = SessionGridCache::remember($tables, $devicesSql, fn() => Db::all($devicesSql));
+        $result['users'] = SessionGridCache::remember($tables, $usersSql, fn() => array_column(Db::all($usersSql), 'username'));
+        return $result;
     }
 
     /** Disk kullanımı: cihaz (ad) başına olay sayısı, ilk/son; boyut tablodan orantılı (tahmini). */

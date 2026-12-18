@@ -1062,7 +1062,31 @@ qx.Class.define("ankamon.page.Base", {
         }, this, 0);
       };
       table.getTableModel().addListener("dataChanged", refreshButtons);
+      // Sunucuda sayfalanan grid (ui.table.ServerGrid): değerler ve sayıları sunucudan.
+      const openRemoteChoices = async (column, button) => {
+        const values = await opts.choiceSource(column.id);
+        if (button.isDisposed()) {
+          return;
+        }
+        const counts = new Map(values.map(v => [B.filterText(v.v), { label: String(v.v).trim(), n: v.n }]));
+        showChoices(column, button, counts);
+      };
+      const showChoices = (column, button, counts) => {
+        // Tırnak/"|" içeren değer bu biçimle yazılamaz — listede gösterilmez (elle yazımla süzülebilir).
+        const keys = [...counts.keys()].filter(k => !/["|]/.test(counts.get(k).label))
+          .sort((a, b) => (a === "") - (b === "") || a.localeCompare(b, "tr", { numeric: true }));
+        const chosen = new Set((B.parseChoices(fields[column.id].getValue()) || []).map(v => B.filterText(v)));
+        this.__choicePopup(button, keys.map(k => ({ key: k, label: counts.get(k).label || "(Boş)", n: counts.get(k).n })),
+          chosen, selected => {
+            // Kutuya değerlerin özgün yazımı (eşleşme büyük/küçük harf duyarsız — bkz. filterMatch).
+            fields[column.id].setValue(selected.length ? selected.map(k => `"${counts.get(k).label}"`).join(" | ") : "");
+          });
+      };
       const openChoices = (column, index, button) => {
+        if (opts.choiceSource) {
+          openRemoteChoices(column, button).catch(e => ankamon.ui.Dialog.error(e));
+          return;
+        }
         const others = columns.map((c, i) => ({ i, text: c === column ? "" : (fields[c.id].getValue() || "") }))
           .filter(f => f.text.trim());
         const counts = new Map();
@@ -1074,15 +1098,7 @@ qx.Class.define("ankamon.page.Base", {
             entry.n++;
             counts.set(key, entry);
           });
-        // Tırnak/"|" içeren değer bu biçimle yazılamaz — listede gösterilmez (elle yazımla süzülebilir).
-        const keys = [...counts.keys()].filter(k => !/["|]/.test(counts.get(k).label))
-          .sort((a, b) => (a === "") - (b === "") || a.localeCompare(b, "tr", { numeric: true }));
-        const chosen = new Set((B.parseChoices(fields[column.id].getValue()) || []).map(v => B.filterText(v)));
-        this.__choicePopup(button, keys.map(k => ({ key: k, label: counts.get(k).label || "(Boş)", n: counts.get(k).n })),
-          chosen, selected => {
-            // Kutuya değerlerin özgün yazımı (eşleşme büyük/küçük harf duyarsız — bkz. filterMatch).
-            fields[column.id].setValue(selected.length ? selected.map(k => `"${counts.get(k).label}"`).join(" | ") : "");
-          });
+        showChoices(column, button, counts);
       };
       // Kutular başlık hücresi ÇİZİLİNCE oluşur — gizli sütunun (bkz. sütun gizleme) başlığı hiç
       // çizilmez. Çağıranlar her sütunun kutusunu okuduğundan (fields[id].getValue()) her sütun için

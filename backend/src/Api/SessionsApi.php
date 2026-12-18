@@ -35,6 +35,7 @@ use Ankamon\Core\Audit;
 use Ankamon\Core\Db;
 use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
+use Ankamon\Core\SessionGridQuery;
 use Ankamon\Core\Storage;
 
 /**
@@ -44,8 +45,8 @@ use Ankamon\Core\Storage;
  *  - "webshell": Ankamon üzerinden açılan web terminal (SSH) oturumları; username Ankamon
  *    kullanıcısıdır (bkz. 011_webshell_sessions.sql, docker/rootfs/webssh-hook.py).
  * Silmede kimlikler türe göre ayrı gelir (ids / webshell_ids) — iki tablonun kimlikleri çakışabilir.
- * Arayüz tüm satırları tek seferde çekip (Cihazlar grid'iyle aynı desen) sütun bazlı filtre + yerleşik
- * sıralamayla gösterir — veri hacmi (cihaz başına günde birkaç oturum) buna uygundur.
+ * "Oturumlar" grid'i sayfayı sunucudan ister (`size` parametresi — bkz. page()); zaman çizelgesi parametresiz
+ * çağırır ve son kayıtları toptan alır.
  */
 final class SessionsApi
 {
@@ -62,6 +63,9 @@ final class SessionsApi
 
     public function index(Request $request, ?array $user = null): array
     {
+        if ($request->query('size') !== null && $request->query('size') !== '') {
+            return $this->page($request, $user);
+        }
         $limit = $request->queryInt('limit', 5000, 1, 20000);
         // Gizli cihazların oturumları ayrıcalıklı olmayan kullanıcıdan gizlenir (bkz. Core\PrivilegedMode).
         $exS = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('s.device_id') . ' OR ' . PrivilegedMode::pHostname('s.host'));
@@ -93,6 +97,62 @@ final class SessionsApi
         $all = array_merge($rows, $shells);
         usort($all, fn($a, $b) => $b['started_at'] <=> $a['started_at']);
         return ['sessions' => $all];
+    }
+
+    /** "Oturumlar" grid'inin bir sayfası: iki tür tek kaynakta birleşir (bkz. Core\SessionGridQuery). */
+    private function page(Request $request, ?array $user): array
+    {
+        $exS = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('s.device_id') . ' OR ' . PrivilegedMode::pHostname('s.host'));
+        $exW = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('w.device_id') . ' OR ' . PrivilegedMode::pIp('w.ip'));
+        $source = "SELECT 'b:' || s.id AS id, s.id AS num, 'device' AS kind, s.device_id,
+                COALESCE(NULLIF(b.label, ''), s.host) AS device, s.host, s.username, s.started_at, s.ended_at,
+                s.end_reason, s.end_detail,
+                COALESCE(s.ended_at IS NULL AND b.session_locked AND b.session_username = s.username
+                    AND b.session_checked_at > now() - interval '5 minutes', false) AS locked
+            FROM device_sessions s LEFT JOIN devices b ON b.id = s.device_id " . ($exS ? "WHERE $exS" : '') . "
+            UNION ALL
+            SELECT 'w:' || w.id, w.id, 'webshell', w.device_id,
+                COALESCE(NULLIF(b.label, ''), NULLIF(w.device_name, ''), w.ip), w.ip, w.username, w.started_at, w.ended_at,
+                w.end_reason, NULL::text, false
+            FROM webshell_sessions w LEFT JOIN devices b ON b.id = w.device_id
+            WHERE w.started_at IS NOT NULL " . ($exW ? "AND $exW" : '');
+
+        $tz = SessionGridQuery::timeZone($request);
+        $seconds = 'greatest(0, round(extract(epoch FROM coalesce(g.ended_at, now()) - g.started_at)))::bigint';
+        $duration = "CASE WHEN $seconds >= 3600 THEN ($seconds / 3600) || ' sa ' || ($seconds % 3600 / 60) || ' dk'
+            WHEN $seconds >= 60 THEN ($seconds / 60) || ' dk' ELSE $seconds || ' sn' END
+            || CASE WHEN g.ended_at IS NULL THEN ' (devam ediyor)' ELSE '' END";
+        // Etiketler util.Format.SESSION_END_REASON ile aynı.
+        $reason = "CASE WHEN g.locked THEN 'Açık (kilitli)' ELSE coalesce(nullif(g.end_detail, ''), CASE g.end_reason
+            WHEN 'logout' THEN 'Çıkış yapıldı'
+            WHEN 'offline' THEN 'Bağlantı kesildi (cihaz çevrimdışı oldu)'
+            WHEN 'shutdown' THEN 'Cihaz kapatıldı'
+            WHEN 'reboot' THEN 'Cihaz yeniden başlatıldı'
+            WHEN 'auto_idle' THEN 'Otomatik kapandı (işlem yapılmadı)'
+            WHEN 'auto_timed' THEN 'Otomatik kapandı (zamanlı)'
+            WHEN 'power_loss' THEN 'Elektrik kesintisi / zorla kapatma'
+            WHEN 'network' THEN 'Ağ bağlantısı kesildi (cihaz kapanmadı)'
+            WHEN 'superseded' THEN 'Kapanmadan yeni oturum açıldı'
+            WHEN 'closed' THEN 'Kapatıldı'
+            WHEN 'restart' THEN 'Web terminal hizmeti yeniden başladı'
+            ELSE coalesce(nullif(g.end_reason, ''), 'Açık') END) END";
+
+        $grid = new SessionGridQuery($source, [], [
+            'kind' => ['text' => "CASE g.kind WHEN 'webshell' THEN 'Web terminal' ELSE 'Cihaz oturumu' END",
+                'codes' => ['g.kind', ['webshell' => 'Web terminal', 'device' => 'Cihaz oturumu']]],
+            'username' => ['text' => 'g.username'],
+            'device' => ['text' => 'g.device'],
+            'started' => ['text' => SessionGridQuery::dateText('g.started_at', $tz), 'time' => 'g.started_at', 'order' => ['g.started_at']],
+            'ended' => ['text' => "coalesce(" . SessionGridQuery::dateText('g.ended_at', $tz) . ", '—')", 'time' => 'g.ended_at',
+                'order' => ['g.ended_at']],
+            'duration' => ['text' => $duration, 'order' => [$seconds]],
+            'reason' => ['text' => $reason],
+        ], ['device_sessions', 'webshell_sessions', 'devices', 'hidden_devices']);
+
+        return $grid->deviceScope($request)->respond($request,
+            'g.id, g.kind, g.num, g.device_id, g.device, g.host, g.username, g.locked, g.end_reason, g.end_detail,
+             extract(epoch FROM g.started_at)::bigint AS started_at, extract(epoch FROM g.ended_at)::bigint AS ended_at',
+            'started', 'g.num');
     }
 
     /**

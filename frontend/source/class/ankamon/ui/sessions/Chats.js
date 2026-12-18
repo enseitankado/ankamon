@@ -27,7 +27,7 @@
 
 /**
  * Oturumlar sayfasının "Sohbet geçmişi" sekmesi: sağ menü "Sohbet"te yazışılan bütün iletiler (bkz. worker screen/chat.py),
- * en yeni üstte; sütunlar süzülebilir. Kayıtlar Disk kullanımı ▸ Sohbet geçmişi'nden silinir.
+ * en yeni üstte; sunucuda sayfalı (ui.table.ServerGrid), sütunlar süzülebilir. Kayıtlar Disk kullanımı ▸ Sohbet geçmişi'nden silinir.
  */
 qx.Class.define("ankamon.ui.sessions.Chats", {
   extend: qx.ui.tabview.Page,
@@ -41,10 +41,8 @@ qx.Class.define("ankamon.ui.sessions.Chats", {
 
     const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
     const refresh = new qx.ui.form.Button("Yenile");
-    refresh.addListener("execute", () => this.load());
+    refresh.addListener("execute", () => this.__grid.load());
     bar.add(refresh);
-    this.__status = new qx.ui.basic.Label("").set({ textColor: "app-muted", alignY: "middle" });
-    bar.add(this.__status, { flex: 1 });
     this.add(bar);
 
     this.__columns = [
@@ -56,62 +54,35 @@ qx.Class.define("ankamon.ui.sessions.Chats", {
       { id: "body", label: "İleti" }
     ];
     this.__table = page._createTable(this.__columns, { prefsKey: "chat-history.columns" });
-    this.__fields = page._addColumnFilters(this.__table, this.__columns, () => this.__apply(), { rows: () => this.__rows || [] });
+    this.__grid = new ankamon.ui.table.ServerGrid({
+      page, owner: this, table: this.__table, columns: this.__columns, url: "/chat/messages",
+      sort: { id: "time", asc: false }, noun: "ileti",
+      params: () => (this.__groupDevices ? { device_ids: [...this.__groupDevices].join(",") || "0" } : {}),
+      cells: m => [
+        m.id, ankamon.util.Format.dateTime(m.sent_at * 1000), m.device_name, m.session_username || "",
+        m.direction === "out" ? "Ankamon → cihaz" : "Cihaz → Ankamon", m.author, m.body
+      ]
+    });
     this.add(this.__table, { flex: 1 });
-    this.addListener("appear", () => this.load());
+    this.add(this.__grid.pager);
   },
 
   members: {
-    __status: null,
     __columns: null,
     __table: null,
-    __fields: null,
-    __rows: null,
+    __grid: null,
 
     /** Sol menüde grubun altından açıldıysa o grubun cihaz kayıtları (Set); null: bütün cihazlar (bkz. page.Sessions setGroup). */
     __groupDevices: null,
 
     /** Grup değişince süzgeçler grup başına ayrılır (bkz. page.Sessions setGroup, Base.scopeFilters). */
     scopeFilters(scope) {
-      ankamon.page.Base.scopeFilters(this.__fields, scope);
+      ankamon.page.Base.scopeFilters(this.__grid.getFields(), scope);
     },
 
     setGroupDevices(set) {
-      const changed = String(set ? [...set] : null) !== String(this.__groupDevices ? [...this.__groupDevices] : null);
       this.__groupDevices = set;
-      if (changed && this.__rows) {
-        this.load();
-      }
-    },
-
-    async load() {
-      try {
-        const F = ankamon.util.Format;
-        const data = await ankamon.io.Api.get("/chat/messages");
-        const g = this.__groupDevices;
-        if (g) {
-          data.messages = data.messages.filter(m => g.has(m.device_id)); // grubun altında: yalnız o grubun cihazları
-        }
-        this.__rows = data.messages.map(m => [
-          m.id, F.dateTime(m.sent_at * 1000), m.device_name, m.session_username || "",
-          m.direction === "out" ? "Ankamon → cihaz" : "Cihaz → Ankamon", m.author, m.body
-        ]);
-        this.__apply();
-        this.__status.setValue(`${data.messages.length} ileti`);
-      } catch (e) {
-        ankamon.ui.Dialog.error(e);
-      }
-    },
-
-    __apply() {
-      if (!this.__rows) {
-        return;
-      }
-      const filters = this.__columns
-        .map((column, index) => ({ index: index + 1, text: ((this.__fields[column.id] || { getValue: () => "" }).getValue() || "").toLowerCase().trim() }))
-        .filter(f => f.text);
-      this.__table.getTableModel().setData(
-        this.__rows.filter(cells => filters.every(f => ankamon.page.Base.filterMatch(cells[f.index], f.text))));
+      this.__grid.reset();
     }
   }
 });

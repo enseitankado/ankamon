@@ -35,20 +35,32 @@ use Ankamon\Core\Audit;
 use Ankamon\Core\Db;
 use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
+use Ankamon\Core\SessionGridQuery;
 use Ankamon\Core\Storage;
 
 /** Sohbet geçmişi (Oturumlar ▸ Sohbet geçmişi) ve Disk kullanımı sekmesi; canlı sohbet: worker screen/chat.py. */
 final class ChatApi
 {
+    /** Sayfalı ileti listesi (bkz. Core\SessionGridQuery). */
     public function messages(Request $request, ?array $user = null): array
     {
         // Gizli cihazların sohbet iletileri ayrıcalıklı olmayan kullanıcıdan gizlenir (bkz. Core\PrivilegedMode).
         $ex = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('device_id'));
-        return ['messages' => Db::all(
-            "SELECT id, device_id, device_name, session_username, direction, author, body,
-                    extract(epoch FROM sent_at)::bigint AS sent_at
-             FROM chat_messages " . ($ex ? "WHERE $ex " : '') . "ORDER BY sent_at DESC, id DESC LIMIT 5000"
-        )];
+        $tz = SessionGridQuery::timeZone($request);
+        $directions = ['out' => 'Ankamon → cihaz', 'in' => 'Cihaz → Ankamon'];
+        $grid = new SessionGridQuery('SELECT id, device_id, device_name, session_username, direction, author, body, sent_at
+            FROM chat_messages' . ($ex ? " WHERE $ex" : ''), [], [
+            'time' => ['text' => SessionGridQuery::dateText('g.sent_at', $tz), 'time' => 'g.sent_at', 'order' => ['g.sent_at']],
+            'device' => ['text' => 'g.device_name'],
+            'session' => ['text' => 'g.session_username'],
+            'direction' => ['text' => "CASE g.direction WHEN 'out' THEN 'Ankamon → cihaz' ELSE 'Cihaz → Ankamon' END",
+                'codes' => ['g.direction', $directions]],
+            'author' => ['text' => 'g.author'],
+            'body' => ['text' => 'g.body'],
+        ], ['chat_messages', 'hidden_devices']);
+        return $grid->deviceScope($request)->respond($request,
+            'g.id, g.device_id, g.device_name, g.session_username, g.direction, g.author, g.body,
+             extract(epoch FROM g.sent_at)::bigint AS sent_at', 'time');
     }
 
     /** Disk kullanımı: cihaz (ad) başına ileti sayısı, ilk/son; boyut tablodan orantılı (tahmini). */

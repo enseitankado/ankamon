@@ -27,7 +27,7 @@
 
 /**
  * Oturumlar sayfasının "Hareketler" sekmesi: o bilgisayardan gelen log, sensör ve Ankamon işlemlerinden ayıklanan olaylar,
- * kronolojik (bkz. worker tasks/session_activity.py, backend SessionActivityApi). Süzgeçler serbestçe birleşir: tek oturum, bir
+ * sunucuda sayfalı, en yeni üstte (tek oturumda eskiden yeniye) (bkz. ui.table.ServerGrid, worker tasks/session_activity.py, backend SessionActivityApi). Süzgeçler serbestçe birleşir: tek oturum, bir
  * cihaz + kullanıcı, bir cihazın bütün hareketleri, bir kullanıcının bütün cihazlardaki hareketleri. Zaman çizelgesi ve
  * Oturumlar grid'inin sağ menüsündeki "Oturum hareketleri" buraya süzülmüş gelir (applyFilter).
  */
@@ -61,7 +61,7 @@ qx.Class.define("ankamon.ui.sessions.Movements", {
     this.__add(this.__user, "", "Tüm kullanıcılar");
     [this.__device, this.__user, this.__period].forEach(box => box.addListener("changeSelection", () => !this.__quiet && this.load()));
     const refresh = new qx.ui.form.Button("Yenile");
-    refresh.addListener("execute", () => this.load());
+    refresh.addListener("execute", () => this.__grid.load());
     bar.add(refresh);
     this.add(bar);
 
@@ -71,6 +71,7 @@ qx.Class.define("ankamon.ui.sessions.Movements", {
     clear.addListener("execute", () => {
       this.__session = null;
       this.__scope.setVisibility("excluded");
+      this.__grid.setSort(null);
       this.load();
     });
     this.__scope.add(this.__scopeLabel);
@@ -86,11 +87,20 @@ qx.Class.define("ankamon.ui.sessions.Movements", {
       { id: "detail", label: "Log", width: 320 }
     ];
     this.__table = page._createTable(this.__columns, { prefsKey: "session-movements.columns" });
-    this.__fields = page._addColumnFilters(this.__table, this.__columns, () => this.__apply(), { rows: () => this.__rows || [] });
+    const K = ankamon.ui.sessions.Movements.KINDS;
+    this.__grid = new ankamon.ui.table.ServerGrid({
+      page, owner: this, table: this.__table, columns: this.__columns, url: "/session-activity",
+      sort: { id: "time", asc: false }, noun: "olay",
+      params: () => this.__params(),
+      cells: e => [e.id, ankamon.util.Format.dateTime(e.at * 1000), e.device_name, e.username || "", K[e.kind] || e.kind,
+        e.summary, e.detail || ""],
+      onData: data => this.__fillSelectors(data)
+    });
     this.add(this.__table, { flex: 1 });
-    this.__status = new qx.ui.basic.Label("").set({ textColor: "app-muted" });
-    this.add(this.__status);
-    this.addListener("appear", () => this.load());
+    this.add(this.__grid.pager);
+    this.add(new qx.ui.basic.Label("Cihaz logları her uygulama açılışını kaydetmez: yalnız logda ya da sensörde izi olan hareketler " +
+      "listelenir; sıradan kabuk komutları logda yoktur, yetkili komutlar (sudo, pkexec, su) görünür.")
+      .set({ textColor: "app-muted", rich: true }));
   },
 
   statics: {
@@ -107,12 +117,9 @@ qx.Class.define("ankamon.ui.sessions.Movements", {
     __scopeLabel: null,
     __columns: null,
     __table: null,
-    __fields: null,
-    __status: null,
-    __rows: null,
+    __grid: null,
     __session: null,
     __quiet: false,
-    __seq: 0,
 
     __add(box, value, label) {
       box.add(new qx.ui.form.ListItem(label, null, value));
@@ -151,6 +158,8 @@ qx.Class.define("ankamon.ui.sessions.Movements", {
       // Geçmiş bir oturum ya da kişi: dönem kısıtı sonucu boş göstermesin.
       this.__select(this.__period, f.days === undefined ? 0 : f.days);
       this.__quiet = false;
+      // Tek oturumun hareketleri baştan sona (eskiden yeniye) okunur; öteki görünümlerde en yeni ilk sayfada.
+      this.__grid.setSort(f.session ? { id: "time", asc: true } : null);
       this.load();
     },
 
@@ -173,20 +182,21 @@ qx.Class.define("ankamon.ui.sessions.Movements", {
 
     /** Grup değişince süzgeçler grup başına ayrılır (bkz. page.Sessions setGroup, Base.scopeFilters). */
     scopeFilters(scope) {
-      ankamon.page.Base.scopeFilters(this.__fields, scope);
+      ankamon.page.Base.scopeFilters(this.__grid.getFields(), scope);
     },
 
     setGroupDevices(set) {
-      const changed = String(set ? [...set] : null) !== String(this.__groupDevices ? [...this.__groupDevices] : null);
       this.__groupDevices = set;
-      if (changed && this.__rows) {
-        this.load();
-      }
+      this.load();
     },
 
-    async load() {
-      const seq = ++this.__seq;
-      const days = this.__value(this.__period);
+    /** İlk sayfadan yeniden yükler (sekme görünmüyorsa açılınca). */
+    load() {
+      this.__grid.reset();
+    },
+
+    /** Üstteki süzgeçlerin sorgu parametreleri. */
+    __params() {
       const q = {};
       if (this.__value(this.__device)) {
         q.device_id = this.__value(this.__device);
@@ -194,52 +204,30 @@ qx.Class.define("ankamon.ui.sessions.Movements", {
       if (this.__value(this.__user)) {
         q.username = this.__value(this.__user);
       }
+      const days = this.__value(this.__period);
       if (this.__session) {
         q.session_id = this.__session.id;
       } else if (days) {
-        q.from = Math.floor(Date.now() / 1000) - days * 86400;
+        // Dakikaya yuvarlanır: sunucudaki sayım önbelleği sayfa değiştirirken tutsun.
+        q.from = Math.floor(Date.now() / 60000) * 60 - days * 86400;
       }
       const text = (this.__text.getValue() || "").trim();
       if (text) {
         q.q = text;
       }
-      let data;
-      try {
-        data = await ankamon.io.Api.get("/session-activity?" + new URLSearchParams(q).toString());
-      } catch (e) {
-        ankamon.ui.Dialog.error(e);
-        return;
+      if (this.__groupDevices) {
+        q.device_ids = [...this.__groupDevices].join(",") || "0";
       }
-      if (seq !== this.__seq || this.isDisposed()) {
-        return;
-      }
-      const g = this.__groupDevices;
-      if (g) {
-        // Grubun altında: yalnız o grubun cihazlarının olayları ve seçicide yalnız onlar.
-        data.devices = data.devices.filter(b => g.has(b.device_id));
-        data.events = data.events.filter(e => g.has(e.device_id));
-      }
-      this.__fill(this.__device, data.devices.filter(b => b.device_id).map(b => [String(b.device_id), b.device_name]),
-        g ? "Gruptaki bütün bilgisayarlar" : "Tüm bilgisayarlar");
-      this.__fill(this.__user, [["-", "(oturumsuz)"]].concat(data.users.map(u => [u, u])), "Tüm kullanıcılar");
-      const F = ankamon.util.Format;
-      const K = ankamon.ui.sessions.Movements.KINDS;
-      this.__rows = data.events.map(e => [e.id, F.dateTime(e.at * 1000), e.device_name, e.username || "", K[e.kind] || e.kind, e.summary, e.detail || ""]);
-      this.__apply();
-      this.__status.setValue(`${data.events.length} olay` + (data.limited ? " (en yeni kayıtlar; daraltmak için süzgeç kullanın)" : "") +
-        ". Cihaz logları her uygulama açılışını kaydetmez: yalnız logda ya da sensörde izi olan hareketler listelenir; " +
-        "sıradan kabuk komutları logda yoktur, yetkili komutlar (sudo, pkexec, su) görünür.");
+      return q;
     },
 
-    __apply() {
-      if (!this.__rows) {
-        return;
-      }
-      const filters = this.__columns
-        .map((column, index) => ({ index: index + 1, text: ((this.__fields[column.id] || { getValue: () => "" }).getValue() || "").toLowerCase().trim() }))
-        .filter(f => f.text);
-      this.__table.getTableModel().setData(
-        this.__rows.filter(cells => filters.every(f => ankamon.page.Base.filterMatch(cells[f.index], f.text))));
+    __fillSelectors(data) {
+      const g = this.__groupDevices;
+      // Grubun altında: seçicide yalnız o grubun cihazları.
+      const devices = (data.devices || []).filter(b => b.device_id && (!g || g.has(b.device_id)));
+      this.__fill(this.__device, devices.map(b => [String(b.device_id), b.device_name]),
+        g ? "Gruptaki bütün bilgisayarlar" : "Tüm bilgisayarlar");
+      this.__fill(this.__user, [["-", "(oturumsuz)"]].concat((data.users || []).map(u => [u, u])), "Tüm kullanıcılar");
     }
   }
 });
