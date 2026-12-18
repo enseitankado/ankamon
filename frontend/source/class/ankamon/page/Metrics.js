@@ -82,15 +82,27 @@ qx.Class.define("ankamon.page.Metrics", {
     // Sekme/sayfa değişince açık ayrıntı kalmasın (menüden programla geçişte autoHide tetiklenmez).
     this.addListener("disappear", () => this.__noticePopup.hide());
     this.__frame = new qx.ui.embed.Iframe("about:blank");
-    this.add(this.__frame, { flex: 1 });
+    // Pano gelene dek boş ekran yerine bekleme yazısı (kullanıcı isteği 2026-12-18): çerçevenin üstünde durur.
+    const stack = new qx.ui.container.Composite(new qx.ui.layout.Canvas());
+    stack.add(this.__frame, { edge: 0 });
+    this.__loading = new qx.ui.basic.Atom("⏳ Grafikler oluşturuluyor, lütfen bekleyin…").set({
+      center: true, backgroundColor: "app-background", textColor: "app-muted", font: "bold", zIndex: 20
+    });
+    stack.add(this.__loading, { edge: 0 });
+    this.__poll = new qx.event.Timer(250);
+    this.__poll.addListener("interval", () => this.__checkDrawn());
+    this.add(stack, { flex: 1 });
   },
 
   destruct() {
-    this._disposeObjects("__noticePopup");
+    this._disposeObjects("__noticePopup", "__poll");
   },
 
   members: {
     __frame: null,
+    __loading: null,
+    __poll: null,
+    __waitSince: 0,
     __notice: null,
     __noticeChip: null,
     __noticePopup: null,
@@ -220,12 +232,38 @@ qx.Class.define("ankamon.page.Metrics", {
         .catch(err => ankamon.ui.Dialog.error(err));
     },
 
+    __wait() {
+      this.__waitSince = Date.now();
+      this.__loading.show();
+      this.__poll.start();
+    },
+
+    /**
+     * Çerçevenin "load" olayı Grafana'nın boş kabuğunda gelir, paneller sonradan çizilir: ilk panel görünene dek beklenir
+     * (aynı kökten açıldığı için belge okunabilir). 30 sn'de panel çıkmazsa (giriş sayfası, hata) yazı yine kalkar.
+     */
+    __checkDrawn() {
+      let drawn = false;
+      try {
+        const win = this.__frame.getWindow();
+        drawn = !!win && win.location.href !== "about:blank" &&
+          !!win.document.querySelector('[data-viz-panel-key], [data-testid^="data-testid Panel header"]');
+      } catch (e) {
+        drawn = false;
+      }
+      if (drawn || Date.now() - this.__waitSince > 30000) {
+        this.__poll.stop();
+        this.__loading.exclude();
+      }
+    },
+
     /** Panoyu yalnız adres değiştiyse yükler (sekmeye her dönüşte Grafana baştan çizilmesin). */
     __show() {
       this.__updateNotice();
       const url = this.__url();
       if (url !== this.__shown) {
         this.__shown = url;
+        this.__wait();
         this.__frame.setSource(url);
       }
     },
@@ -248,6 +286,10 @@ qx.Class.define("ankamon.page.Metrics", {
     },
 
     async _refresh() {
+      // İlk açılışta cihaz listesi istekleri de beklenir; yazı o sırada da görünsün (sonraki dönüşlerde pano durur).
+      if (!this.__shown) {
+        this.__loading.show();
+      }
       // Cihaz listesi her açılışta tazelenir (yeni eklenen / çevrim içi-dışı değişen cihazlar); seçim korunur.
       let devices = [];
       try {
