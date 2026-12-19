@@ -64,6 +64,9 @@ qx.Class.define("ankamon.ui.TazeNav", {
   },
 
   statics: {
+    /** Açık menünün varsayılan bölme genişliği (kart 278 px + kenar boşlukları). */
+    PANE_WIDTH: 296,
+
     /** Katlı menünün bölme genişliği (kart 102 px + kenar boşlukları). */
     RAIL_WIDTH: 120,
 
@@ -99,6 +102,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
       ".atz,.atz *,.atz-fly,.atz-fly *{box-sizing:border-box}",
       ".atz .ic,.atz-fly .ic{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none;pointer-events:none}",
       ".atz-logo{height:48px;display:flex;align-items:center;margin-bottom:24px;cursor:pointer;color:#111;flex:none}",
+      ".atz-logo>*{filter:brightness(0) opacity(.9)}",
       ".atz-fold{position:absolute;right:-12px;top:34px;width:24px;height:24px;border-radius:50%;border:0;background:#fafafa;",
       "box-shadow:0 0 0 1px rgba(0,0,0,.04),0 1px 5px rgba(0,0,0,.08);color:#86868b;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}",
       ".atz-fold:hover{color:#111}",

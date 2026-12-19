@@ -58,7 +58,7 @@ qx.Class.define("ankamon.ui.Shell", {
     // changeWidth dinleyicisi).
     const prefs = user.ui_prefs || (user.ui_prefs = {});
     const NAV = ankamon.ui.Shell;
-    const navWidth = Math.min(NAV.NAV_MAX, Math.max(NAV.NAV_MIN, Number(prefs["nav.width"]) || NAV.NAV_DEFAULT));
+    const navWidth = this.__savedNavWidth();
     // Sağ kenar çizgisi ağaçtan bölmeye taşındı: üstteki arama kutusunun yanında da sürsün (bkz. __createTree).
     this.__navPane = new qx.ui.container.Composite(new qx.ui.layout.VBox()).set({ width: navWidth, backgroundColor: "app-nav",
       decorator: new qx.ui.decoration.Decorator().set({ widthRight: 1, color: "app-border" }) });
@@ -95,9 +95,10 @@ qx.Class.define("ankamon.ui.Shell", {
     // küçülür, width özelliği değişmez — o yüzden kaydedilmez.
     this.__navPane.addListener("changeWidth", e => {
       const width = e.getData();
-      if (width && width !== prefs["nav.width"] && !this.__navCollapsed) {
-        prefs["nav.width"] = width;
-        ankamon.io.Api.put("/auth/prefs", { key: "nav.width", value: width }).catch(() => {
+      const widthKey = this.__navWidthKey();
+      if (width && width !== prefs[widthKey] && !this.__navCollapsed) {
+        prefs[widthKey] = width;
+        ankamon.io.Api.put("/auth/prefs", { key: widthKey, value: width }).catch(() => {
           // Kalıcılık kaybı önemsiz: bir sonraki sürüklemede yeniden gönderilir.
         });
       }
@@ -752,20 +753,29 @@ qx.Class.define("ankamon.ui.Shell", {
     /** Sol menüyü simge şeridine katlar / açar; kullanıcı başına kaydedilir (ui_prefs["nav.collapsed"]). */
     setNavCollapsed(collapsed) {
       const prefs = this.__user.ui_prefs || (this.__user.ui_prefs = {});
-      const NAV = ankamon.ui.Shell;
       this.__navCollapsed = collapsed;
       if (collapsed) {
         const w = ankamon.ui.TazeNav.RAIL_WIDTH;
         this.__navPane.set({ minWidth: w, maxWidth: w, width: w });
       } else {
-        const width = Math.min(NAV.NAV_MAX, Math.max(NAV.NAV_MIN, Number(prefs["nav.width"]) || NAV.NAV_DEFAULT));
-        this.__navPane.set({ minWidth: null, maxWidth: null, width });
+        this.__navPane.set({ minWidth: null, maxWidth: null, width: this.__savedNavWidth() });
       }
       this.__tazeNav.setCollapsed(collapsed);
       if (!!prefs["nav.collapsed"] !== collapsed) {
         prefs["nav.collapsed"] = collapsed;
         ankamon.io.Api.put("/auth/prefs", { key: "nav.collapsed", value: collapsed }).catch(() => {});
       }
+    },
+
+    /** «Ankamon Taze» kendi genişliğini saklar: kart tasarımdaki 278 px ile başlar, öteki temaların ayarı değişmez. */
+    __navWidthKey() {
+      return ankamon.theme.Registry.isTaze() ? "nav.width.taze" : "nav.width";
+    },
+
+    __savedNavWidth() {
+      const NAV = ankamon.ui.Shell;
+      const fallback = ankamon.theme.Registry.isTaze() ? ankamon.ui.TazeNav.PANE_WIDTH : NAV.NAV_DEFAULT;
+      return Math.min(NAV.NAV_MAX, Math.max(NAV.NAV_MIN, Number((this.__user.ui_prefs || {})[this.__navWidthKey()]) || fallback));
     },
 
     __refreshTazeNav() {
