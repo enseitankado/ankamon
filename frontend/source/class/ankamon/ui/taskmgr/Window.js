@@ -456,7 +456,7 @@ qx.Class.define("ankamon.ui.taskmgr.Window", {
           this.__status.setValue("Cihaza bağlanılıyor…");
           return;
         }
-        this.__status.setValue(`🟢 ${F.esc(link.getName())} (${F.esc(m.static ? m.static.hostname : "")}) · ` +
+        this.__status.setValue(`<span style="color:#2fa84a">●</span> ${F.esc(link.getName())} (${F.esc(m.static ? m.static.hostname : "")}) · ` +
           `İşlemler: ${m.procs.size} · CPU kullanımı: ${F.pct(m.totals.cpu, 0)} · ` +
           `Fiziksel bellek: ${F.pct((100 * m.totals.memUsed) / (m.memTotal || 1), 0)} · ` +
           `Çalışma süresi: ${F.uptime(m.snap.uptime)}${paused}`);
@@ -468,7 +468,7 @@ qx.Class.define("ankamon.ui.taskmgr.Window", {
       const connecting = all.length - open - failed;
       const shown = this.getVisibleLinks().filter(l => l.getModel().snap);
       const avg = f => (shown.length ? shown.reduce((a, l) => a + f(l.getModel()), 0) / shown.length : 0);
-      const parts = [`${open ? "🟢" : "⏳"} ${open}/${all.length} cihaza bağlı`];
+      const parts = [`${open ? '<span style="color:#2fa84a">●</span>' : "⏳"} ${open}/${all.length} cihaza bağlı`];
       if (failed) {
         parts.push(`<span style="color:#c42b1c">⚠ ${failed} cihaza bağlanılamadı</span>`);
       }

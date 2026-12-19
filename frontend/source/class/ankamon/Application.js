@@ -47,6 +47,7 @@ qx.Class.define("ankamon.Application", {
         qx.log.appender.Native;
       }
       qx.locale.Manager.getInstance().setLocale("tr");
+      const iconFont = ankamon.ui.IconFont.install();
 
       // Kalıcı (modal) bir pencere açıkken qx, kök bileşenin tamamını (üst menü + sol ağaç + o anki
       // sayfa) görünmez bir "blocker" ile örtüp tıklama/klavyeyi engeller (bkz. qx.ui.core.MBlocker,
@@ -107,7 +108,8 @@ qx.Class.define("ankamon.Application", {
       qx.event.message.Bus.subscribe(ankamon.io.Api.USER_CHANGED, msg => this.__onSessionUserChanged(msg.getData()));
       // Oturum kilidi ve ekran zaman aşımı (kullanıcı isteği 2026-11-27): kilit ekranında oturum kapanırsa giriş ekranı.
       ankamon.ui.profile.IdleLock.install(notice => this.__showLogin(notice));
-      this.__start();
+      // Simge yazı tipi ilk çizimden önce hazır olsun (bkz. ui.IconFont).
+      iconFont.then(() => this.__start());
     },
 
     /**

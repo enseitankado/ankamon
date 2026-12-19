@@ -141,8 +141,8 @@ qx.Class.define("ankamon.ui.Login", {
 
     /** Sorun hücresinin ince çizgi simgeleri (24×24, rengi currentColor'dan). */
     ICON: {
-      ok: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
-      urgent: '<path d="M12 4.5L3 19.5h18z"/><path d="M12 10.5v4"/><path d="M12 17.2v.1"/>'
+      ok: "check",
+      urgent: "warning"
     },
 
     /**
@@ -153,8 +153,7 @@ qx.Class.define("ankamon.ui.Login", {
     statusCell(color, count, label, title, icon) {
       const esc = qx.bom.String.escape;
       const mark = icon
-        ? `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" ` +
-          `stroke-linecap="round" stroke-linejoin="round">${icon}</svg>`
+        ? ankamon.ui.IconSet.svg(icon, 15, `display:block;color:${color}`)
         : `<span style="width:7px;height:7px;border-radius:50%;background:${color};box-shadow:0 0 0 3px ${color}26"></span>`;
       return `<div title="${esc(title)}" style="flex:1 1 0;min-width:0;padding:9px 6px;text-align:center">` +
         `<div style="display:flex;align-items:center;justify-content:center;gap:7px;height:22px">${mark}` +

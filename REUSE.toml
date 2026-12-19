@@ -29,3 +29,10 @@ path = "docker/rootfs/certs/meb-ca.crt"
 precedence = "aggregate"
 SPDX-FileCopyrightText = "T.C. Millî Eğitim Bakanlığı"
 SPDX-License-Identifier = "LicenseRef-MEB-CA"
+
+# Ortak simge kümesinin yazı tipi: Fluent-icon-theme "symbolic" çizimlerinden scripts/ankamon-simge-seti.py üretir.
+[[annotations]]
+path = "frontend/source/resource/ankamon/simge/*.woff2"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "vinceliuice <https://github.com/vinceliuice/Fluent-icon-theme>"
+SPDX-License-Identifier = "GPL-3.0-only"

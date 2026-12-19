@@ -265,6 +265,8 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
       try {
         const state = await ankamon.io.Api.get("/auth/lock");
         if (state && !state.locked) {
+          // Kilit başka yerde açıldı: sayaç sıfırlanmazsa bu sekme birkaç saniye sonra yeniden kilitliyordu.
+          ankamon.io.UserActivity.touch();
           this.dismiss();
           this.fireEvent("unlocked");
         }

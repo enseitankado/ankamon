@@ -51,20 +51,41 @@ qx.Class.define("ankamon.ui.Shell", {
     this.setBackgroundColor("app-background");
     ankamon.ui.Shell.mergeExtensionPages();
 
-    this.add(this.__createHeader(), { edge: "north" });
+    const header = this.__createHeader();
+    this.add(header, { edge: "north" });
+    if (ankamon.theme.Registry.isTaze()) {
+      // Kart menülü temalarda üst çubuk yok (kullanıcı isteği 2026-12-20): logo, katlama, profil ve çıkış menü kartında
+      // (ui.TazeNav); sekmeler sayfanın kendi sekme çubuğunda. Yol gösterimi gizli de olsa ağaca bağlı kalır.
+      header.exclude();
+    }
 
     const split = new qx.ui.splitpane.Pane("horizontal");
     // Genişlik kullanıcı başına sunucuda (users.ui_prefs["nav.width"], bkz. AuthApi::prefs; aşağıdaki
     // changeWidth dinleyicisi).
     const prefs = user.ui_prefs || (user.ui_prefs = {});
     const NAV = ankamon.ui.Shell;
-    const navWidth = Math.min(NAV.NAV_MAX, Math.max(NAV.NAV_MIN, Number(prefs["nav.width"]) || NAV.NAV_DEFAULT));
+    const navWidth = this.__savedNavWidth();
     // Sağ kenar çizgisi ağaçtan bölmeye taşındı: üstteki arama kutusunun yanında da sürsün (bkz. __createTree).
     this.__navPane = new qx.ui.container.Composite(new qx.ui.layout.VBox()).set({ width: navWidth, backgroundColor: "app-nav",
       decorator: new qx.ui.decoration.Decorator().set({ widthRight: 1, color: "app-border" }) });
     const navTree = this.__createTree();
-    this.__navPane.add(this.__createNavFilter()); // üstte menü arama kutusu (kullanıcı isteği 2026-12-10)
+    const navFilter = this.__createNavFilter(); // üstte menü arama kutusu (kullanıcı isteği 2026-12-10)
+    this.__navPane.add(navFilter);
     this.__navPane.add(navTree, { flex: 1 });
+    if (ankamon.theme.Registry.isTaze()) {
+      // «Ankamon Taze»: ağaç gezinmenin modeli olarak kalır ama gizlenir; görünen menü ui.TazeNav'dır.
+      navFilter.exclude();
+      navTree.exclude();
+      // Bölme ayırıcısı kartın arkasıyla aynı zeminde (kenar çizgisi yok).
+      this.__navPane.set({ backgroundColor: "app-nav", decorator: null });
+      split.setBackgroundColor("app-nav");
+      split.getChildControl("splitter").set({ backgroundColor: "app-nav", decorator: null });
+      this.__tazeNav = new ankamon.ui.TazeNav(this, user);
+      this.__navPane.add(this.__tazeNav, { flex: 1 });
+      if (prefs["nav.collapsed"]) {
+        this.setNavCollapsed(true);
+      }
+    }
     this.__stack = new qx.ui.container.Stack().set({ padding: [4, 10, 10, 10] }); // üstte az boşluk (kullanıcı isteği 2026-11-13: görünür alan)
     // flex ÇIPLAK SAYI olarak verilemez (qx.ui.core.Widget.__addHelper options'ı doğrudan
     // setLayoutProperties()'e geçirir, obje bekler) — bare "1" sessizce yok sayılıyordu, Stack
@@ -80,9 +101,10 @@ qx.Class.define("ankamon.ui.Shell", {
     // küçülür, width özelliği değişmez — o yüzden kaydedilmez.
     this.__navPane.addListener("changeWidth", e => {
       const width = e.getData();
-      if (width && width !== prefs["nav.width"]) {
-        prefs["nav.width"] = width;
-        ankamon.io.Api.put("/auth/prefs", { key: "nav.width", value: width }).catch(() => {
+      const widthKey = this.__navWidthKey();
+      if (width && width !== prefs[widthKey] && !this.__navCollapsed) {
+        prefs[widthKey] = width;
+        ankamon.io.Api.put("/auth/prefs", { key: widthKey, value: width }).catch(() => {
           // Kalıcılık kaybı önemsiz: bir sonraki sürüklemede yeniden gönderilir.
         });
       }
@@ -243,9 +265,9 @@ qx.Class.define("ankamon.ui.Shell", {
 
     // Metin tabanlı düğüm simgeleri (bkz. sınıf başı not). Boş: belirgin bir simge gerekmiyor.
     ICON: {
-      dashboard: "◈", devices: "▭", logs: "▤", sessions: "♙", metrics: "∿", users: "◉", settings: "⚙",
+      dashboard: "◈", devices: "▭", logs: "▤", sessions: "♙", metrics: "∿", users: "◉", settings: "🎚",
       webshell: "▭", screen: "▣", screenControl: "🖱", reboot: "↻", filemanager: "▦", run: "▸", shutdown: "■", wol: "▲", edit: "✎", delete: "✕",
-      info: "ℹ", backup: "⬇", copy: "⧉", distribute: "⇉", collect: "⇇", bulk: "⇄", wakeScreen: "☀", sleepScreen: "☾", screenLock: "🔐", screenUnlock: "🔓", cast: "⇪", logout: "⏏", lock: "🔒", password: "🔑", diagnose: "⚕", system: "⚒", diskusage: "⛁", software: "⬢",
+      info: "ℹ", backup: "⬇", copy: "⧉", distribute: "⇉", collect: "⇇", bulk: "⇄", wakeScreen: "☀", sleepScreen: "☾", screenLock: "🔐", screenUnlock: "🔓", cast: "⇪", logout: "⏏", lock: "🔒", password: "🔑", diagnose: "⚕", system: "⚙", diskusage: "⛁", software: "⬢",
       network: "⇆", subnet: "▫", taskmgr: "☷", anomalies: "✚",
       screenshot: "📷", keyboard: "⌨", mouse: "🖱", touch: "☝", unlockInput: "🔓", relay: "⇶", relayStop: "⏹", chat: "💬", web: "🌐", webFilter: "🛡", wifi: "📶", movements: "☰", measure: "📊"
     },
@@ -412,6 +434,8 @@ qx.Class.define("ankamon.ui.Shell", {
     __stack: null,
     __tree: null,
     __navPane: null,
+    __tazeNav: null,
+    __navCollapsed: false,
     __navFilter: null,
     __navTinted: null,
     __navQuery: "",
@@ -617,6 +641,7 @@ qx.Class.define("ankamon.ui.Shell", {
           (this.__navOpenSaved || new Map()).forEach((open, n) => !n.isDisposed() && n.setOpen(open));
           this.__navHidden = null;
           this.__navOpenSaved = null;
+          this.__refreshTazeNav();
           return;
         }
         const saved = this.__navOpenSaved || (this.__navOpenSaved = new Map());
@@ -659,6 +684,7 @@ qx.Class.define("ankamon.ui.Shell", {
       } finally {
         this.__revealing = wasRevealing;
       }
+      this.__refreshTazeNav();
     },
 
     /** Menü aramasında Enter: ağaç sırasıyla ilk eşleşen görünür seçenek açılır (sekmesi yol gösteriminde olanın düğümü). */
@@ -674,6 +700,90 @@ qx.Class.define("ankamon.ui.Shell", {
         // Sekme düğümü seçilir (sayfa o sekmeyle açılır); vurguyu görünür üst düğüm alır (bkz. __markPathOnlyHost).
         this.__reveal(hit.getUserData("pathOnly") ? hit.getParent() : hit);
         this.__tree.setSelection([hit]);
+      }
+    },
+
+    // ---- «Ankamon Taze» sol menüsünün (ui.TazeNav) kullandığı yüzey: model ağaç, davranış aynı yoldan. ----
+
+    /** @return {qx.ui.tree.Tree} gezinme modeli (düğümler, seçim, açık/kapalı durumu). */
+    navTree() {
+      return this.__tree;
+    },
+
+    /** @return {Map|null} grup kimliğinin sunucudan gelen kaydı. */
+    navGroup(id) {
+      return (this.__groupInfo && this.__groupInfo.get(id)) || null;
+    },
+
+    navFontSize() {
+      return this.__navFontSize();
+    },
+
+    /** Menü araması: gizli arama kutusu üzerinden (aynı süzme kuralları). */
+    navSearch(text) {
+      this.__navFilter.setValue(text);
+    },
+
+    navSearchOpenFirst() {
+      this.__openFirstNavMatch();
+    },
+
+    /** Menü düğümüne tıklama: seçili değilse seçilir; seçiliyse ağaçtaki «yeniden tıklama» (yenile) davranışı. */
+    navActivate(item) {
+      if (this.__tree.isSelected(item)) {
+        item.fireEvent("tap");
+        return;
+      }
+      this.__reveal(item);
+      this.__tree.setSelection([item]);
+    },
+
+    /** Sürükleyip bırakma: ağaçtaki sıralamayla aynı kayıt. */
+    navMove(dragged, target, after) {
+      if (dragged !== target && dragged.getParent() === target.getParent()) {
+        this.__placeChild(dragged, target, after);
+        this.__refreshTazeNav();
+      }
+    },
+
+    navFontStep(delta) {
+      this.__setNavFontSize(this.__navFontSize() + delta);
+      this.__refreshTazeNav();
+    },
+
+    /** Sol menüyü simge şeridine katlar / açar; kullanıcı başına kaydedilir (ui_prefs["nav.collapsed"]). */
+    setNavCollapsed(collapsed) {
+      const prefs = this.__user.ui_prefs || (this.__user.ui_prefs = {});
+      this.__navCollapsed = collapsed;
+      if (collapsed) {
+        const w = ankamon.ui.TazeNav.RAIL_WIDTH;
+        this.__navPane.set({ minWidth: w, maxWidth: w, width: w });
+      } else {
+        this.__navPane.set({ minWidth: null, maxWidth: null, width: this.__savedNavWidth() });
+      }
+      this.__tazeNav.setCollapsed(collapsed);
+      if (!!prefs["nav.collapsed"] !== collapsed) {
+        prefs["nav.collapsed"] = collapsed;
+        ankamon.io.Api.put("/auth/prefs", { key: "nav.collapsed", value: collapsed }).catch(() => {});
+      }
+    },
+
+    /** Kart menülü temaların (Ankamon Taze, Ankamon 1…7) genişliği ayrı saklanır; simge şeritli olanların (duo) ayrıca. */
+    __navWidthKey() {
+      const R = ankamon.theme.Registry;
+      return !R.isTaze() ? "nav.width" : (R.navSpec() || {}).duo ? "nav.width.kartSeritli" : "nav.width.kart";
+    },
+
+    __savedNavWidth() {
+      const NAV = ankamon.ui.Shell;
+      const T = ankamon.ui.TazeNav;
+      const fallback = ankamon.theme.Registry.isTaze() ? T.PANE_WIDTH + ((ankamon.theme.Registry.navSpec() || {}).duo ? T.BAR_WIDTH : 0) : NAV.NAV_DEFAULT;
+      return Math.min(NAV.NAV_MAX, Math.max(NAV.NAV_MIN, Number((this.__user.ui_prefs || {})[this.__navWidthKey()]) || fallback));
+    },
+
+    __refreshTazeNav() {
+      if (this.__tazeNav) {
+        this.__tazeNav.scheduleRender();
       }
     },
 
@@ -1114,16 +1224,21 @@ qx.Class.define("ankamon.ui.Shell", {
         if (!dragged || dragged === item || dragged.getParent() !== parent) {
           return;
         }
-        const after = this.__dropPlace(item, e.getDocumentTop()) === "after";
-        const order = parent.getChildren().filter(n => n !== dragged);
-        order.splice(order.indexOf(item) + (after ? 1 : 0), 0, dragged);
-        parent.add(...order); // add() zaten-ebeveynli öğeyi önce oradan söker (sırayla yeniden ekler).
-        const key = "nav.children." + parent.getUserData("page").id;
-        const value = order.map(n => this.__childKey(n));
-        const prefs = this.__user.ui_prefs || (this.__user.ui_prefs = {});
-        prefs[key] = value;
-        ankamon.io.Api.put("/auth/prefs", { key, value }).catch(() => {});
+        this.__placeChild(dragged, item, this.__dropPlace(item, e.getDocumentTop()) === "after");
       });
+    },
+
+    /** Kardeş düğümü hedefin önüne/arkasına taşır ve sırayı saklar. */
+    __placeChild(dragged, target, after) {
+      const parent = target.getParent();
+      const order = parent.getChildren().filter(n => n !== dragged);
+      order.splice(order.indexOf(target) + (after ? 1 : 0), 0, dragged);
+      parent.add(...order); // add() zaten-ebeveynli öğeyi önce oradan söker (sırayla yeniden ekler).
+      const key = "nav.children." + parent.getUserData("page").id;
+      const value = order.map(n => this.__childKey(n));
+      const prefs = this.__user.ui_prefs || (this.__user.ui_prefs = {});
+      prefs[key] = value;
+      ankamon.io.Api.put("/auth/prefs", { key, value }).catch(() => {});
     },
 
     /** Bırakma yeri: satırın üst yarısı "before", alt yarısı "after"; sabit Varlıklar'ın önüne bırakılamaz. */
@@ -1318,6 +1433,7 @@ qx.Class.define("ankamon.ui.Shell", {
         this.__silentTree = false;
       }
       this.__styleNavLevels();
+      this.__refreshTazeNav();
       if (this.__navQuery) {
         this.__filterTree(this.__navFilter.getValue() || ""); // grup düğümleri yeniden kuruldu: menü araması sürüyorsa yeniden uygulanır
       }
@@ -1801,10 +1917,9 @@ qx.Class.define("ankamon.ui.Shell", {
         backgroundColor: "app-header"
       });
       // Sol menüyü katlama (kullanıcı isteği 2026-11-10: üst paneli katlayan düğme gibi ok — açıkken sola, katlıyken sağa).
-      const arrow = path => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"` +
-        ` stroke-linecap="round" stroke-linejoin="round" style="display:block;pointer-events:none"><path d="${path}"/></svg>`;
-      const LEFT = "M15 6l-6 6l6 6";
-      const RIGHT = "M9 6l6 6l-6 6";
+      const arrow = name => ankamon.ui.IconSet.svg(name, 14);
+      const LEFT = "angleLeft";
+      const RIGHT = "angleRight";
       const fold = new qx.ui.form.Button(arrow(LEFT)).set({ rich: true, center: true, toolTipText: "Menüyü gizle", width: 28, paddingLeft: 4, paddingRight: 4 });
       fold.getChildControl("label").set({ minWidth: 14, minHeight: 14 });
       fold.addListener("execute", () => {
@@ -1843,16 +1958,15 @@ qx.Class.define("ankamon.ui.Shell", {
      * düğmesi kalır; şeride ya da düğmeye tıklayınca panel geri açılır. Durum kullanıcı başına sunucuda kaydedilir ve girişte
      * oradan yüklenir (users.ui_prefs["header.folded"], bkz. AuthApi::prefs ve /auth/me).
      *
-     * Oklar SVG (Tabler Icons chevron-up/down, MIT): "▴/▾" karakterleri bazı temaların yazı tipinde (ör. macOS) neredeyse
+     * Oklar SVG (ui.IconSet): "▴/▾" karakterleri bazı temaların yazı tipinde (ör. macOS) neredeyse
      * görünmüyordu (kullanıcı bildirimi). Düğmeler temanın kendi düğme görünümünde: her temada seçilir.
      */
     __foldableHeader(header) {
       const prefs = this.__user.ui_prefs || (this.__user.ui_prefs = {});
-      const chevron = (path, size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor"` +
-        ` stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="display:block;pointer-events:none"><path d="${path}"/></svg>`;
-      // pointer-events:none: tıklama SVG'ye düşünce bazı temalarda (Bernstein) düğmeye iletilmiyordu; düğmenin kendi öğesi alır.
-      const UP = "M6 15l6 -6l6 6";
-      const DOWN = "M6 9l6 6l6 -6";
+      const chevron = (name, size) => ankamon.ui.IconSet.svg(name, size);
+      // Simge pointer-events:none (bkz. IconSet.svg): tıklama SVG'ye düşünce bazı temalarda (Bernstein) düğmeye iletilmiyordu.
+      const UP = "angleUp";
+      const DOWN = "angleDown";
       // rich düğmenin kendisine (Atom) verilir: etikete sonradan verilince boyut düz metne göre ölçülüyor, ok kırpılıyordu.
       const iconButton = (html, tip) => new qx.ui.form.Button(html).set({ rich: true, toolTipText: tip, center: true });
       const hide = iconButton(chevron(UP, 14), "Üst paneli gizle (yerinde kalan şeritten geri açılır)").set({ width: 28, paddingLeft: 4, paddingRight: 4 });

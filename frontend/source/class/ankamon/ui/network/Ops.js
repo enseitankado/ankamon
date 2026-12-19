@@ -92,8 +92,6 @@ qx.Class.define("ankamon.ui.network.Ops", {
     // Etkin ama Ankamon'un ağ listesinde olmayan (ya da IP'siz — ör. açık ama bağlı olmayan Wi-Fi) arabirim: nötr açık gri.
     // Eskiden etkin simge hep yeşildi; artık yeşil en kalabalık ağın rengi, karışmasın. Etkin olmayan simge koyu gri kalır.
     NET_UNKNOWN_COLOR: "#c9d1d9",
-    // Kablolu ağ simgesi (docker/rootfs/screen/index.html NET_ICON.ethernet ile aynı çizim).
-    NET_SVG_PATH: "M3 4h18v11h-4v3h-3v2h-4v-2H7v-3H3zm4 3v4h2V7zm4 0v4h2V7zm4 0v4h2V7z",
     // Son okunan ağ listesi (GET /network — page.Network her tazelemede, page.Devices ensureNetworks ile yazar).
     __netCache: null,
     __netCacheAt: 0,
@@ -107,8 +105,7 @@ qx.Class.define("ankamon.ui.network.Ops", {
 
     /** Menü maddesinin solundaki renkli ağ simgesi (DeviceOps.menuButton'a simge HTML'i olarak verilir). */
     networkIcon(color) {
-      return `<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" style="vertical-align:-3px;color:${color}">` +
-        `<path fill-rule="evenodd" d="${this.NET_SVG_PATH}"/></svg>`;
+      return ankamon.ui.IconSet.svg("wired", 15, `display:inline-block;vertical-align:-3px;color:${color}`);
     },
 
     rememberNetworks(nets) {
