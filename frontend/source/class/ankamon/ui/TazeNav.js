@@ -21,6 +21,16 @@ qx.Class.define("ankamon.ui.TazeNav", {
     this.setSelectable(true);
     this.setBackgroundColor("#EBEBED");
     this.__userMenu = new ankamon.ui.profile.UserMenu(user);
+    const menu = this.__userMenu.getMenu();
+    // Açan düğme (UserMenu) ekranda çizilmiyor: Fluent'in menü açılış animasyonu onun konumunu okuyamayıp hata veriyordu.
+    menu.resetOpener();
+    let at = 0;
+    [["Menü yazısını büyüt", 1], ["Menü yazısını küçült", -1]].forEach(([label, delta]) => {
+      const b = new qx.ui.menu.Button(label).set({ font: "small", paddingTop: 2, paddingBottom: 2 });
+      b.addListener("execute", () => shell.navFontStep(delta));
+      menu.addAt(b, at++);
+    });
+    menu.addAt(new qx.ui.menu.Separator(), at);
     this.__build();
     this.addListenerOnce("appear", () => {
       this.getContentElement().getDomElement().appendChild(this.__root);
@@ -31,7 +41,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
       this.scheduleRender();
     });
     this.__onKey = e => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
         this.__focusSearch();
       }
@@ -54,8 +64,8 @@ qx.Class.define("ankamon.ui.TazeNav", {
   },
 
   statics: {
-    /** Katlı menünün bölme genişliği. */
-    RAIL_WIDTH: 96,
+    /** Katlı menünün bölme genişliği (kart 102 px + kenar boşlukları). */
+    RAIL_WIDTH: 120,
 
     /** Sayfa kimliği → 24×24 çizgi simge yolu. */
     ICONS: {
@@ -82,77 +92,86 @@ qx.Class.define("ankamon.ui.TazeNav", {
     AVATAR_COLORS: ["#f5b82e", "#4f8ef7", "#33b679", "#e8684a", "#8e6cef", "#19a7b8", "#d8609b", "#6b7a90"],
 
     CSS: [
-      ".atz{position:absolute;inset:6px 12px 6px 6px;display:flex;flex-direction:column;background:#fff;border-radius:26px;",
-      "box-shadow:0 1px 3px rgba(0,0,0,.05),0 8px 28px rgba(0,0,0,.05);padding:18px 14px 14px;box-sizing:border-box;",
-      "font-family:'Inter','Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,'Noto Sans',Arial,sans-serif;color:#6e6e73}",
-      ".atz *,.atz-fly *{box-sizing:border-box}",
-      ".atz .ic,.atz-fly .ic{fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none;pointer-events:none}",
-      ".atz-logo{height:38px;display:flex;align-items:center;padding:0 8px;margin-bottom:16px;cursor:pointer;color:#1d1d1f}",
-      ".atz-fold{position:absolute;right:-12px;top:26px;width:26px;height:26px;border-radius:50%;border:0;background:#fff;",
-      "box-shadow:0 1px 6px rgba(0,0,0,.14);color:#86868b;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}",
-      ".atz-fold:hover{color:#1d1d1f}",
-      ".atz-search{display:flex;align-items:center;gap:10px;height:44px;border:1px solid #ececee;border-radius:13px;padding:0 8px 0 15px;",
-      "color:#86868b;flex:none;cursor:text;background:#fff}",
+      /* Ölçüler referans tasarımdan (kart 278 px, iç boşluk 23, ana satır 56, alt satır 44, şerit 102). */
+      ".atz{position:absolute;inset:6px 12px 6px 6px;display:flex;flex-direction:column;background:#fff;border-radius:30px;",
+      "box-shadow:0 1px 3px rgba(0,0,0,.04),0 8px 28px rgba(0,0,0,.05);padding:22px 23px 23px;",
+      "font-family:'Inter','Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,'Noto Sans',Arial,sans-serif;color:#6b6b70}",
+      ".atz,.atz *,.atz-fly,.atz-fly *{box-sizing:border-box}",
+      ".atz .ic,.atz-fly .ic{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none;pointer-events:none}",
+      ".atz-logo{height:48px;display:flex;align-items:center;margin-bottom:24px;cursor:pointer;color:#111;flex:none}",
+      ".atz-fold{position:absolute;right:-12px;top:34px;width:24px;height:24px;border-radius:50%;border:0;background:#fafafa;",
+      "box-shadow:0 0 0 1px rgba(0,0,0,.04),0 1px 5px rgba(0,0,0,.08);color:#86868b;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}",
+      ".atz-fold:hover{color:#111}",
+      ".atz-search{display:flex;align-items:center;gap:18px;height:44px;border:1px solid #ebebed;border-radius:12px;padding:0 5px 0 20px;",
+      "color:#77777c;flex:none;cursor:text;background:#fff}",
       ".atz-search:focus-within{border-color:#b9b9bf}",
-      ".atz-search input{flex:1;min-width:0;border:0;outline:0;background:none;font:inherit;color:#1d1d1f;padding:0;user-select:text}",
+      ".atz-search input{flex:1;min-width:0;border:0;outline:0;background:none;font:inherit;color:#111;padding:0;user-select:text}",
       ".atz-search input::placeholder{color:#a5a5aa}",
-      ".atz-key{font-size:11px;line-height:1;padding:6px 7px;min-width:25px;text-align:center;border:1px solid #e7e7ea;",
-      "border-bottom-width:2px;border-radius:7px;background:#fafafa;color:#77777c;flex:none}",
-      ".atz-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin:6px -6px 8px;padding:0 6px;scrollbar-width:thin;",
-      "scrollbar-color:#dcdce0 transparent}",
-      ".atz-scroll:not(:hover){scrollbar-width:none}",
-      ".atz-title{display:flex;align-items:center;justify-content:space-between;font-size:11px;letter-spacing:.06em;color:#a0a0a5;",
-      "padding:12px 14px 8px;white-space:nowrap}",
-      ".atz-title button{border:0;background:none;color:#a0a0a5;cursor:pointer;padding:0;display:flex}",
-      ".atz-title button:hover{color:#1d1d1f}",
-      ".atz-sep{height:1px;margin:10px 20px 2px;background:linear-gradient(90deg,transparent,#e9e9ec 25%,#e9e9ec 75%,transparent)}",
-      ".atz-row{display:flex;align-items:center;gap:14px;width:100%;min-height:42px;padding:6px 14px;border-radius:13px;cursor:pointer;",
-      "user-select:none;position:relative;line-height:1.25}",
-      ".atz-row:hover{background:#fafafa;color:#1d1d1f}",
-      ".atz-row.on{background:#f6f6f7;color:#111;font-weight:500}",
+      ".atz-keys{display:flex;gap:4px;flex:none}",
+      ".atz-key{width:32px;height:32px;display:flex;align-items:center;justify-content:center;font-size:13px;border:1px solid #e9e9eb;",
+      "border-bottom-width:2px;border-radius:8px;background:#fafafa;color:#66666b}",
+      ".atz-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin:6px 0 8px;scrollbar-width:none}",
+      ".atz-title{display:flex;align-items:center;justify-content:space-between;font-size:11px;letter-spacing:.04em;color:#9b9ba0;",
+      "height:40px;padding:0 9px 0 20px;white-space:nowrap}",
+      ".atz-title button{border:0;background:none;color:#9b9ba0;cursor:pointer;padding:0;display:flex}",
+      ".atz-title button:hover{color:#111}",
+      ".atz-sep{height:1px;margin:4px 36px 7px;background:linear-gradient(90deg,transparent,#e6e6e9 25%,#e6e6e9 75%,transparent)}",
+      ".atz-row{display:flex;align-items:center;gap:18px;width:100%;height:56px;padding:0 22px;border-radius:12px;cursor:pointer;",
+      "user-select:none;position:relative}",
+      ".atz-row:hover{color:#111}",
+      ".atz-row.on{background:#f8f8f9;color:#111;font-weight:500}",
       ".atz-row .atz-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
-      ".atz-chev{display:flex;margin:-6px -6px -6px 0;padding:6px;transition:transform .15s;color:#8a8a8f}",
+      ".atz-chev{display:flex;margin:-8px -8px -8px -10px;padding:8px;transition:transform .15s;color:#77777c}",
       ".atz-row.open .atz-chev{transform:rotate(180deg)}",
-      ".atz-kids{position:relative;margin:0 0 0 24px;padding:0 0 0 20px;list-style:none}",
-      ".atz-kids>li{position:relative;padding:1px 0}",
-      /* Ağaç çizgisi: her satıra yuvarlak dirsek, son satıra kadar inen dikey çizgi. */
-      ".atz-kids>li::before{content:'';position:absolute;left:-11px;top:0;width:10px;height:19px;border-left:1.5px solid #e2e2e6;",
-      "border-bottom:1.5px solid #e2e2e6;border-bottom-left-radius:8px}",
-      ".atz-kids>li:not(:last-child)::after{content:'';position:absolute;left:-11px;top:8px;bottom:0;border-left:1.5px solid #e2e2e6}",
-      ".atz-kids .atz-row{min-height:36px;padding:4px 12px;gap:8px;font-size:.93em}",
-      ".atz-av{position:relative;width:26px;height:26px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;",
-      "color:#fff;font-size:10px;font-weight:600}",
+      /* Alt liste: dikey çizgi ana simgenin ortasında (32 px), alt yazılar ana yazıyla aynı sütunda (60 px). */
+      ".atz-kids{position:relative;margin:0 0 0 32px;padding:0 0 0 14px;list-style:none}",
+      ".atz-kids>li{position:relative}",
+      ".atz-kids>li::before{content:'';position:absolute;left:-14px;top:0;width:12px;height:22px;border-left:1.5px solid #e4e4e7;",
+      "border-bottom:1.5px solid #e4e4e7;border-bottom-left-radius:8px}",
+      ".atz-kids>li:not(:last-child)::after{content:'';position:absolute;left:-14px;top:12px;bottom:0;border-left:1.5px solid #e4e4e7}",
+      ".atz-kids .atz-row{height:44px;padding:0 12px 0 14px;gap:8px;font-size:.93em}",
+      ".atz-kids .atz-row.on{background:linear-gradient(#f8f8f9,#f8f8f9) 0 4px/100% 36px no-repeat}",
+      ".atz-kids .atz-kids{margin-left:14px}",
+      /* Gruplar: referanstaki kişi satırları (yuvarlak resim + durum noktası + tek satır ad). */
+      ".atz-row.grp{gap:17px;padding:0 20px}",
+      ".atz-row.grp .atz-chev{visibility:hidden}",
+      ".atz-row.grp:hover .atz-chev,.atz-row.grp.open .atz-chev{visibility:visible}",
+      ".atz-av{position:relative;width:24px;height:24px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;",
+      "color:#fff;font-size:9.5px;font-weight:600}",
       ".atz-av::after{content:'';position:absolute;right:-2px;bottom:-2px;width:8px;height:8px;border-radius:50%;border:1.5px solid #fff;",
       "background:#ea4d4d}",
       ".atz-av.up::after{background:#4cbb6c}",
-      ".atz-row.grp{gap:11px;padding-left:10px;padding-right:10px;min-height:46px}",
-      ".atz-count{display:block;font-size:11px;line-height:1.3;color:#a0a0a5;font-weight:400}",
-      ".atz-user{display:flex;align-items:center;gap:12px;flex:none;border:1px solid #ececee;border-radius:18px;padding:8px 12px 8px 8px;",
-      "cursor:pointer;background:#fff;user-select:none}",
+      ".atz-drop-before{box-shadow:0 -2px 0 #007aff}",
+      ".atz-drop-after{box-shadow:0 2px 0 #007aff}",
+      ".atz-user{display:flex;align-items:center;gap:16px;flex:none;height:68px;border:1px solid #ebebed;border-radius:18px;padding:0 18px 0 9px;",
+      "cursor:pointer;background:#fff;user-select:none;color:#9b9ba0}",
       ".atz-user:hover{background:#fafafa}",
-      ".atz-face{width:46px;height:46px;border-radius:13px;background:#e9e9ec;color:#3a3a3c;display:flex;align-items:center;",
+      ".atz-face{width:48px;height:48px;border-radius:12px;background:#e9e9ec;color:#3a3a3c;display:flex;align-items:center;",
       "justify-content:center;font-weight:600;font-size:15px;flex:none}",
-      ".atz-who{flex:1;min-width:0;line-height:1.35}",
+      ".atz-who{flex:1;min-width:0;line-height:1.45}",
       ".atz-who b,.atz-who small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
-      ".atz-who b{color:#1d1d1f;font-weight:500}",
-      ".atz-who small{font-size:10.5px;letter-spacing:.05em;color:#b0b0b5}",
+      ".atz-who b{color:#111;font-weight:500}",
+      ".atz-who small{font-size:11px;letter-spacing:.02em;color:#c2c2c7}",
       /* Katlı: simge şeridi. */
-      ".atz.rail{padding:18px 8px 10px}",
-      ".atz.rail .atz-logo{justify-content:center;padding:0}",
-      ".atz.rail .atz-search{justify-content:center;padding:0;width:52px;align-self:center;cursor:pointer}",
-      ".atz.rail .atz-search input,.atz.rail .atz-key,.atz.rail .atz-text,.atz.rail .atz-chev,",
-      ".atz.rail .atz-who,.atz.rail .atz-user>.ic,.atz.rail .atz-title button,.atz.rail .atz-scroll .atz-kids{display:none}",
-      ".atz.rail .atz-scroll{scrollbar-width:none}",
-      ".atz.rail .atz-title{justify-content:center;padding:12px 0 8px}",
-      ".atz.rail .atz-row{justify-content:center;width:52px;min-height:46px;margin:1px auto;padding:0}",
-      ".atz.rail .atz-user{justify-content:center;padding:5px;align-self:center}",
-      ".atz.rail .atz-face{width:42px;height:42px}",
-      ".atz-fly{position:fixed;z-index:50000;min-width:190px;max-width:300px;max-height:calc(100vh - 16px);overflow-y:auto;background:#fff;",
-      "border-radius:15px;scrollbar-width:thin;scrollbar-color:#dcdce0 transparent;box-shadow:0 10px 34px rgba(0,0,0,.16),0 1px 4px rgba(0,0,0,.06);padding:6px;color:#6e6e73;",
+      ".atz.rail{padding:22px 0 23px;align-items:stretch}",
+      ".atz.rail .atz-logo{justify-content:center}",
+      ".atz.rail .atz-search{justify-content:center;padding:0;width:56px;align-self:center;cursor:pointer}",
+      ".atz.rail .atz-search input,.atz.rail .atz-keys,.atz.rail .atz-text,.atz.rail .atz-chev,",
+      ".atz.rail .atz-who,.atz.rail .atz-user>.ic,.atz.rail .atz-title button{display:none}",
+      ".atz.rail .atz-title{justify-content:center;padding:0}",
+      ".atz.rail .atz-sep{margin:4px 22px 7px}",
+      ".atz.rail .atz-row{justify-content:center;width:56px;margin:0 auto;padding:0}",
+      ".atz.rail .atz-user{justify-content:center;width:64px;height:64px;padding:0;align-self:center}",
+      /* Seçimi içeren üst öğenin altında, uçan kutunun satırlarına denk gelen boş satırlar ve ağaç çizgisi. */
+      ".atz-stubs{margin:0 0 0 50px}",
+      ".atz-stubs>li{height:44px}",
+      /* Uçan alt menü: başlıksız, kart kenarına biner; satırları şeritteki ağaç çizgisinin dirsekleriyle aynı hizada. */
+      ".atz-fly{position:fixed;z-index:50000;width:164px;overflow-y:auto;background:#fff;border-radius:14px;scrollbar-width:none;",
+      "box-shadow:0 14px 36px rgba(0,0,0,.14),0 1px 4px rgba(0,0,0,.06);padding:0 2px;color:#6b6b70;",
       "font-family:'Inter','Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,'Noto Sans',Arial,sans-serif}",
-      ".atz-fly .atz-row{min-height:38px}",
-      ".atz-fly .atz-kids{margin-left:12px}",
-      ".atz-fly .atz-head{color:#111;font-weight:600}"
+      ".atz-fly ul{list-style:none;margin:0;padding:0}",
+      ".atz-fly .atz-row{height:44px;padding:0 14px;gap:6px;font-size:.93em}",
+      ".atz-fly ul ul{margin-left:16px;padding-left:14px}"
     ].join("")
   },
 
@@ -170,6 +189,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
     __flyout: null,
     __flyItem: null,
     __flyTimer: null,
+    __dragged: false,
     __onKey: null,
     __onOutside: null,
 
@@ -231,7 +251,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
       const root = this.__root = this.__el("div", "atz");
 
       const logo = this.__el("div", "atz-logo", root);
-      logo.innerHTML = ankamon.ui.Logo.icon(34, "currentColor", true);
+      logo.innerHTML = ankamon.ui.Logo.icon(36, "currentColor", true);
       logo.title = "Geliştiriciye yazın: eleştiri, öneri, teşekkür…";
       logo.addEventListener("click", () => ankamon.ui.DeveloperContactWindow.open());
 
@@ -242,14 +262,15 @@ qx.Class.define("ankamon.ui.TazeNav", {
       this.__fold.addEventListener("click", () => this.__shell.setNavCollapsed(!this.__collapsed));
 
       const box = this.__el("div", "atz-search", root);
-      box.title = "Menüde ara (Ctrl+K). Enter ilk eşleşeni açar, Esc temizler.";
+      box.title = "Menüde ara (⌘S / Ctrl+S). Enter ilk eşleşeni açar, Esc temizler.";
       box.insertAdjacentHTML("beforeend", this.__svg("M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0 -14M20 20l-4 -4"));
       const input = this.__search = this.__el("input", null, box);
       input.placeholder = "Ara";
       input.autocomplete = "off";
       input.spellcheck = false;
-      this.__el("span", "atz-key", box, /Mac/.test(navigator.platform) ? "⌘" : "Ctrl");
-      this.__el("span", "atz-key", box, "K");
+      const keys = this.__el("span", "atz-keys", box);
+      this.__el("span", "atz-key", keys, "⌘");
+      this.__el("span", "atz-key", keys, "S");
       box.addEventListener("click", () => this.__focusSearch());
       input.addEventListener("input", () => this.__shell.navSearch(input.value));
       input.addEventListener("keydown", e => {
@@ -359,7 +380,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
         }
       });
 
-      this.__el("div", "atz-title", this.__scroll, this.__collapsed ? "ANA" : "ANA MENÜ");
+      this.__el("div", "atz-title", this.__scroll, "ANA MENÜ");
       root.getChildren().filter(n => n.getVisibility() !== "excluded")
         .forEach(n => this.__renderItem(n, this.__scroll, 1));
 
@@ -378,21 +399,60 @@ qx.Class.define("ankamon.ui.TazeNav", {
 
       // Açık uçan kutu modelle birlikte tazelenir (yeniden kurulmuş düğümde kapanır).
       if (this.__flyout) {
-        const item = this.__flyItem;
-        const anchor = [...this.__scroll.querySelectorAll(".atz-row")].find(el => el.atzItem === item);
-        if (anchor) {
-          this.__openFlyout(item, anchor);
-        } else {
-          this.__closeFlyout();
-        }
+        this.__openFlyout(this.__flyItem);
       }
+    },
+
+    __rowOf(item) {
+      return [...this.__scroll.querySelectorAll(".atz-row")].find(el => el.atzItem === item) || null;
+    },
+
+    /** Grup satırını işaretçiyle sürükleyip başka bir grubun önüne/arkasına bırakma (sıra hesapta saklanır). */
+    __makeDraggable(item, row) {
+      row.addEventListener("pointerdown", down => {
+        this.__dragged = false;
+        if (down.button !== 0 || this.__collapsed) {
+          return;
+        }
+        let target = null;
+        let after = false;
+        const clear = () => this.__scroll.querySelectorAll(".atz-drop-before,.atz-drop-after")
+          .forEach(el => el.classList.remove("atz-drop-before", "atz-drop-after"));
+        const move = e => {
+          if (!this.__dragged && Math.abs(e.clientY - down.clientY) < 6) {
+            return;
+          }
+          this.__dragged = true;
+          clear();
+          const over = [...this.__scroll.querySelectorAll(".atz-row.grp")].find(el => {
+            const r = el.getBoundingClientRect();
+            return e.clientY >= r.top && e.clientY <= r.bottom;
+          });
+          target = over && over.atzItem !== item && over.atzItem.getParent() === item.getParent() ? over.atzItem : null;
+          if (target) {
+            const r = over.getBoundingClientRect();
+            after = e.clientY > r.top + r.height / 2;
+            over.classList.add(after ? "atz-drop-after" : "atz-drop-before");
+          }
+        };
+        const up = () => {
+          document.removeEventListener("pointermove", move, true);
+          document.removeEventListener("pointerup", up, true);
+          clear();
+          if (target) {
+            this.__shell.navMove(item, target, after);
+          }
+        };
+        document.addEventListener("pointermove", move, true);
+        document.addEventListener("pointerup", up, true);
+      });
     },
 
     /** Bir düğümün satırı ve (açıksa) alt ağacı. inFly: uçan kutudaki satır — alt ağaç hep çizilir. */
     __renderItem(item, parent, depth, inFly) {
       // Ağ'ın altındaki kök grup düğümleri «Gruplar» bölümünde.
       const kids = this.__kids(item).filter(n => !(this.__isGroupNode(n) && !item.getUserData("assetGroup")));
-      const open = kids.length > 0 && (inFly || item.getOpen());
+      const open = kids.length > 0 && item.getOpen();
       const rail = this.__collapsed && !inFly;
       const row = this.__el("div", "atz-row", parent);
       row.atzItem = item;
@@ -422,14 +482,12 @@ qx.Class.define("ankamon.ui.TazeNav", {
           row.insertAdjacentHTML("beforeend", this.__svg((page && icons[page.id]) || icons.other));
         }
       }
-      const label = this.__el("span", "atz-text", row, group ? group.name : text);
+      this.__el("span", "atz-text", row, group ? group.name : text);
       if (group) {
         row.classList.add("grp");
-        const total = group.members.length;
-        this.__el("span", "atz-count", label,
-          typeof group.online === "number" ? `${group.online}/${total} çevrim içi` : `${total} varlık`);
+        this.__makeDraggable(item, row);
       }
-      if (kids.length && !inFly) {
+      if (kids.length) {
         const chev = this.__el("span", "atz-chev", row);
         chev.innerHTML = this.__svg("M6 9l6 6l6 -6", 16);
         chev.addEventListener("click", e => {
@@ -439,22 +497,23 @@ qx.Class.define("ankamon.ui.TazeNav", {
       }
 
       row.addEventListener("click", () => {
-        if (rail) {
-          if (kids.length) {
-            this.__openFlyout(item, row);
-          } else {
-            this.__shell.navActivate(item);
-          }
+        if (this.__dragged) {
+          this.__dragged = false;
           return;
         }
-        if (inFly) {
-          this.__closeFlyout();
+        if (rail) {
           this.__shell.navActivate(item);
+          if (kids.length) {
+            qx.event.Timer.once(() => this.__openFlyout(item), this, 30);
+          }
           return;
         }
         if (kids.length && item.getOpen() && this.__contains(item)) {
           item.setOpen(false);
           return;
+        }
+        if (inFly && !kids.length) {
+          this.__closeFlyout();
         }
         this.__shell.navActivate(item);
         if (kids.length) {
@@ -473,39 +532,48 @@ qx.Class.define("ankamon.ui.TazeNav", {
         qx.event.Timer.once(() => menu.openAtPoint(at), this, 0);
       });
       if (rail) {
-        row.addEventListener("pointerenter", () => this.__openFlyout(item, row));
+        // Alt menüsü olanda ipucu uçan kutunun üstüne biniyordu; olmayanda adı ipucu söyler.
+        if (kids.length) {
+          row.removeAttribute("title");
+        } else if (!tip) {
+          row.title = group ? group.name : text;
+        }
+        row.addEventListener("pointerenter", () => this.__openFlyout(item));
         row.addEventListener("pointerleave", () => this.__closeFlyoutSoon());
       }
 
-      // Katlı şeritte alt ağaç uçan kutuda.
+      // Katlı şeritte alt ağaç uçan kutuda; seçimi içeren üst öğe altında ona yer ve ağaç çizgisi ayırır.
+      if (rail && kids.length && this.__contains(item)) {
+        const stubs = this.__el("ul", "atz-kids atz-stubs", parent);
+        kids.forEach(() => this.__el("li", null, stubs));
+      }
       if (open && !rail) {
         const ul = this.__el("ul", "atz-kids", parent);
         kids.forEach(child => this.__renderItem(child, this.__el("li", null, ul), depth + 1, inFly));
       }
     },
 
-    __openFlyout(item, anchor) {
+    __openFlyout(item) {
       this.__closeFlyout();
+      const anchor = this.__rowOf(item);
+      const kids = this.__kids(item).filter(n => !(this.__isGroupNode(n) && !item.getUserData("assetGroup")));
+      if (!anchor || !kids.length || !this.__collapsed) {
+        return;
+      }
       this.__flyItem = item;
       const fly = this.__flyout = this.__el("div", "atz-fly", document.body);
       fly.style.fontSize = this.__root.style.fontSize;
-      const kids = this.__kids(item).filter(n => !(this.__isGroupNode(n) && !item.getUserData("assetGroup")));
-      const head = this.__el("div", "atz-row atz-head", fly, ankamon.ui.ShellNavPath.text(item));
-      head.addEventListener("click", () => {
-        this.__closeFlyout();
-        this.__shell.navActivate(item);
-      });
-      if (kids.length) {
-        const ul = this.__el("ul", "atz-kids", fly);
-        kids.forEach(child => this.__renderItem(child, this.__el("li", null, ul), 2, true));
-      }
+      const ul = this.__el("ul", null, fly);
+      kids.forEach(child => this.__renderItem(child, this.__el("li", null, ul), 2, true));
       fly.addEventListener("wheel", e => e.stopPropagation(), { passive: true });
       fly.addEventListener("pointerenter", () => clearTimeout(this.__flyTimer));
       fly.addEventListener("pointerleave", () => this.__closeFlyoutSoon());
       const card = this.__root.getBoundingClientRect();
       const r = anchor.getBoundingClientRect();
-      fly.style.left = `${Math.round(card.right + 6)}px`;
-      fly.style.top = `${Math.round(Math.max(8, Math.min(r.top, window.innerHeight - fly.offsetHeight - 8)))}px`;
+      const height = Math.min(ul.offsetHeight, window.innerHeight - 16);
+      const top = Math.round(Math.max(8, Math.min(r.bottom - 2, window.innerHeight - height - 8)));
+      const left = Math.round(card.right - 26);
+      Object.assign(fly.style, { left: `${left}px`, top: `${top}px`, maxHeight: `${height}px` });
     },
 
     __closeFlyoutSoon() {

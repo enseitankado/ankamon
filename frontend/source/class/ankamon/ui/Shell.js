@@ -731,6 +731,19 @@ qx.Class.define("ankamon.ui.Shell", {
       this.__tree.setSelection([item]);
     },
 
+    /** «Gruplar» bölümünde sürükleyip bırakma: ağaçtaki sıralamayla aynı kayıt. */
+    navMove(dragged, target, after) {
+      if (dragged !== target && dragged.getParent() === target.getParent()) {
+        this.__placeChild(dragged, target, after);
+        this.__refreshTazeNav();
+      }
+    },
+
+    navFontStep(delta) {
+      this.__setNavFontSize(this.__navFontSize() + delta);
+      this.__refreshTazeNav();
+    },
+
     /** Varlıklar sayfasını açar (gruplar orada kurulur). */
     navOpenAssets() {
       this.__openPage({ page: "network" });
@@ -1198,16 +1211,21 @@ qx.Class.define("ankamon.ui.Shell", {
         if (!dragged || dragged === item || dragged.getParent() !== parent) {
           return;
         }
-        const after = this.__dropPlace(item, e.getDocumentTop()) === "after";
-        const order = parent.getChildren().filter(n => n !== dragged);
-        order.splice(order.indexOf(item) + (after ? 1 : 0), 0, dragged);
-        parent.add(...order); // add() zaten-ebeveynli öğeyi önce oradan söker (sırayla yeniden ekler).
-        const key = "nav.children." + parent.getUserData("page").id;
-        const value = order.map(n => this.__childKey(n));
-        const prefs = this.__user.ui_prefs || (this.__user.ui_prefs = {});
-        prefs[key] = value;
-        ankamon.io.Api.put("/auth/prefs", { key, value }).catch(() => {});
+        this.__placeChild(dragged, item, this.__dropPlace(item, e.getDocumentTop()) === "after");
       });
+    },
+
+    /** Kardeş düğümü hedefin önüne/arkasına taşır ve sırayı saklar. */
+    __placeChild(dragged, target, after) {
+      const parent = target.getParent();
+      const order = parent.getChildren().filter(n => n !== dragged);
+      order.splice(order.indexOf(target) + (after ? 1 : 0), 0, dragged);
+      parent.add(...order); // add() zaten-ebeveynli öğeyi önce oradan söker (sırayla yeniden ekler).
+      const key = "nav.children." + parent.getUserData("page").id;
+      const value = order.map(n => this.__childKey(n));
+      const prefs = this.__user.ui_prefs || (this.__user.ui_prefs = {});
+      prefs[key] = value;
+      ankamon.io.Api.put("/auth/prefs", { key, value }).catch(() => {});
     },
 
     /** Bırakma yeri: satırın üst yarısı "before", alt yarısı "after"; sabit Varlıklar'ın önüne bırakılamaz. */
