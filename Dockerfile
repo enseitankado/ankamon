@@ -70,6 +70,14 @@ RUN H=$(node -e 'console.log(Math.round(require("v8").getHeapStatistics().heap_s
     if [ "$H" -lt 1024 ]; then export NODE_OPTIONS="--max-old-space-size=1024"; fi; \
     npx qx compile --target=build \
  && rm -rf compiled/build/transpiled compiled/build/db.json compiled/build/resource-db.json
+# Arayüz sürümü: derlenen dosyaların (eklentilerinkiler dahil) içerik özeti. Açılış sayfasına ve sunucuya yazılır; canlıya yeni
+# sürüm alınınca açık sayfalar farkı görüp «Yeni sürüm yayında» uyarısı verir (bkz. ui.system.UpdateNotice, Api\SystemApi).
+# Yalnız içerik değişince değişir: arayüze dokunmayan bir güncellemede kimse uyarılmaz.
+RUN cd compiled/build \
+ && S=$(find . -type f ! -name '*.map' -exec sha256sum {} + | LC_ALL=C sort | sha256sum | cut -c1-16) \
+ && sed -i "s|<meta charset=\"utf-8\">|&<meta name=\"ankamon-arayuz\" content=\"$S\">|" index.html ankamon/index.html \
+ && grep -q "content=\"$S\"" index.html && grep -q "content=\"$S\"" ankamon/index.html \
+ && printf '%s' "$S" > /out/arayuz-surumu.txt
 
 # ---------------------------------------------------------------- 1b) Dosya yöneticisi (FileBrowser
 # Quantum): resmi imajdan yalnız statik ikili + derlenmiş arayüz alınır (bkz. aşağıdaki COPY --from).
@@ -226,6 +234,8 @@ RUN { echo "/* Ankamon eklentilerinin dosya yöneticisi betikleri (ext/<ad>/file
 COPY --from=frontend /out/frontend-versions.json /opt/ankamon/frontend-versions.json
 COPY docker/rootfs/software-versions.py /tmp/software-versions.py
 RUN python3 /tmp/software-versions.py && rm /tmp/software-versions.py
+# Arayüz sürümü (bkz. 1. aşama): açık sayfalara «Yeni sürüm yayında» uyarısı için Api\SystemApi okur.
+COPY --from=frontend /out/arayuz-surumu.txt /opt/ankamon/arayuz-surumu.txt
 
 # Üst çubuktaki sürüm/derleme bilgisi (bkz. docker/rootfs/ankamon-surum-damgasi.py). Köşeli joker: .git yoksa
 # (kaynak arşivi) ya da dosyaysa (worktree) derleme kırılmaz; Dockerfile eşleşmeyen COPY olmasın diye kaynakta.

@@ -1012,6 +1012,8 @@ qx.Class.define("ankamon.ui.StatusBar", {
       ankamon.ui.system.ShutdownNotice.take(s.shutdown || null);
       // Yaklaşan yeniden başlatma (eklenti ekleme/silme, güncelleme): başlatan hariç herkese uyarı.
       ankamon.ui.system.RestartNotice.take(s.restart_notice || null);
+      // Canlıya yeni sürüm alındıysa açık sayfa eski kodla çalışıyordur: «Yeni sürüm yayında» uyarısı.
+      ankamon.ui.system.UpdateNotice.take(s.ui_version || null);
       const F = ankamon.util.Format;
       const now = Date.now();
       const THRESHOLD = ankamon.ui.StatusBar.WARN_PERCENT;
