@@ -36,7 +36,10 @@ qx.Class.define("ankamon.io.UserActivity", {
 
   statics: {
     HEADER: "X-Ankamon-Input-Age",
+    /** Son etkinlik anı, aynı tarayıcının sekmeleri arasında ortak (oturum çerezi de ortak). */
+    KEY: "ankamon.lastActivity",
     __last: Date.now(),
+    __saved: 0,
     __installed: false,
 
     /** Belge düzeyinde dinleyicileri bir kez kurar (yakalama aşaması: bileşenler olayı durdursa da görülür). */
@@ -80,11 +83,30 @@ qx.Class.define("ankamon.io.UserActivity", {
     /** Etkinlik oldu (ör. kilit açıldı). */
     touch() {
       this.__last = Date.now();
+      // mousemove sık gelir: depoya saniyede en çok bir kez yazılır.
+      if (this.__last - this.__saved >= 1000) {
+        this.__saved = this.__last;
+        try {
+          localStorage.setItem(this.KEY, String(this.__last));
+        } catch (e) {
+          // depo kapalı/dolu: sekme kendi sayacıyla sürer
+        }
+      }
     },
 
-    /** Son etkinliğin yaşı (ms). */
+    /**
+     * Son etkinliğin yaşı (ms) — BÜTÜN sekmelerdeki en yeni etkinliğe göre: yalnız bu sekmeye bakılınca arkada duran sekme,
+     * kullanıcı öndekinde çalışırken ortak oturumu «boşta» diye kilitliyordu (kullanıcı bildirimi 2026-12-20).
+     */
     age() {
-      return Math.max(0, Date.now() - this.__last);
+      const now = Date.now();
+      let shared = 0;
+      try {
+        shared = Number(localStorage.getItem(this.KEY)) || 0;
+      } catch (e) {
+        shared = 0;
+      }
+      return Math.max(0, now - Math.max(this.__last, Math.min(shared, now)));
     },
 
     /** io.Api: isteğe yaş başlığı. Dinleyiciler kurulmadıysa (giriş ekranı) başlık eklenmez. */
