@@ -59,6 +59,9 @@ final class AnomaliesApi
      */
     private const KINDS = [
         'no_login' => [
+            'detector' => 'Cihazın gönderdiği loglar',
+            'trigger' => 'Cihaz açık, kimse oturum açmamış',
+            'delay' => 'Açık kalma 15 dk\'yı geçince, en geç 1 dk içinde',
             'label' => 'Oturumsuz açık',
             'description' => 'Cihaz en az 15 dakikadır açık ve kimse oturum açmamış (açılıştan beri ya da son oturum kapandıktan sonra).',
             'level' => 'warn',
@@ -68,6 +71,9 @@ final class AnomaliesApi
             'every' => '60 sn',
         ],
         'ntp_unsynced' => [
+            'detector' => 'Ankamon\'un 9100 portundan sensör okuması (60 sn\'de bir)',
+            'trigger' => 'Saat 15 dk eşitsiz ya da 30 sn\'den fazla sapmış',
+            'delay' => 'Yaklaşık 15–16 dk',
             'label' => 'NTP eşitlenmemiş',
             'description' => 'Cihazın saati en az 15 dakikadır NTP sunucusuyla eşitlenmiyor (eşitleme kapalı, sunucuya ulaşılamıyor) ya da saati Ankamon sunucusundan 30 sn\'den fazla sapıyor.',
             'level' => 'warn',
@@ -80,6 +86,9 @@ final class AnomaliesApi
         // worker anomaly/cpu_cooling.py, göç 111). Her odada tek cihaz olduğundan oda sıcaklığı ayrıca ölçülemez: aynı günün
         // boşta sıcaklığına göre ısınma kullanılır.
         'cpu_cooling_weak' => [
+            'detector' => 'Ankamon\'un 9100 portundan sensör okuması (60 sn\'de bir)',
+            'trigger' => 'Aynı yükte olağandan fazla ısınma (14 günlük ölçüm)',
+            'delay' => 'Günler; hesap saatte bir',
             'label' => 'İşlemci soğutması yetersiz',
             'description' => 'İşlemci aynı yükte olağandan belirgin şekilde daha çok ısınıyor: fan verimsiz çalışıyor ya da işlemci ile soğutucu arasındaki termal macun ısıyı aktaramıyor. '
                 . 'Ölçülen, işlemcinin sıcaklığı değil yük altındaki ısınmasıdır: her 5 dakikada işlemci kullanımı ve sıcaklığı alınır, sıcaklıktan aynı günün boşta (kullanım %15\'in altında) sıcaklığı çıkarılır — oda sıcaklığı ve sensör farkı böylece düşer. Isınma hafif (%20–40), orta (%40–65) ve ağır (%65–100) yükte ayrı ayrı özetlenir; makineler aynı yük düzeyinde karşılaştırılır. '
@@ -93,6 +102,9 @@ final class AnomaliesApi
             'every' => '1 saat',
         ],
         'disk_temp_high' => [
+            'detector' => 'Ankamon\'un 9100 portundan sensör okuması (60 sn\'de bir)',
+            'trigger' => 'Disk 15 dk kendi ortalamasının %30 üstünde (en az 24 saat geçmiş)',
+            'delay' => 'Yaklaşık 15–16 dk',
             'label' => 'Disk sıcaklığı yüksek',
             'description' => 'Disk sıcaklığı en az 15 dakikadır cihazın kendi ortalamasının %30 üzerinde (ortalama: son 30 günün saatlik ortalamaları; en az 24 saatlik geçmiş gerekir).',
             'level' => 'warn',
@@ -102,6 +114,9 @@ final class AnomaliesApi
             'every' => '60 sn',
         ],
         'net_link_lost' => [
+            'detector' => 'Cihazın gönderdiği loglar',
+            'trigger' => 'Açık cihazın logları sonradan toplu gelmiş',
+            'delay' => 'Bağlantı geri gelince, en geç 5 dk',
             'label' => 'Ağ bağlantısı koptu',
             'description' => 'Cihaz açıkken ağa ulaşamadı: ağ kablosu çıkarıldı ya da ağ anahtarı/port kesildi. Bağlantı gelince cihazın kuyrukta bekletip geç gönderdiği loglardan geriye dönük saptanır (o sürede sensör verisi de alınamamış, başka cihazlar ise ulaşıyor olmalı). Cihaz kabloyu kaybettiğini logla bildirdiyse "Ağ kablosu çıkarıldı" yazar. Tarama: kablonun şu anki durumu ve son 7 gündeki kopmalar.',
             'level' => 'bad',
@@ -111,6 +126,9 @@ final class AnomaliesApi
             'every' => '5 dk',
         ],
         'log_delayed' => [
+            'detector' => 'Cihazın gönderdiği loglar ve sensör okuması',
+            'trigger' => 'Loglar en az 10 dk geç gelmiş',
+            'delay' => 'Loglar gelince, en geç 5 dk',
             'label' => 'Log iletimi gecikti',
             'description' => 'Cihaza ulaşılabildiği halde (sensör verisi geliyordu) logları en az 10 dakika geç geldi: sorun log iletim yolunda — cihaz log sunucusunun adını (<sunucu adı>.local) çözemedi, sunucunun log portu ya da cihazın rsyslog\'u. Ağ bağlantısı kopukluğu ayrı türdür.',
             'level' => 'warn',
@@ -120,6 +138,9 @@ final class AnomaliesApi
             'every' => '5 dk',
         ],
         'power_loss' => [
+            'detector' => 'Cihazın gönderdiği loglar; uzaktan yönetim bağlantısıyla güç yoklaması (açılıştan sonra ve 30 dk\'da bir)',
+            'trigger' => 'Kapanış izi yok ve diskin ani güç kaybı sayacı artmış',
+            'delay' => 'Cihaz yeniden açıldıktan sonra, genellikle 5–25 dk',
             'label' => 'Fişten çekme / elektrik kesintisi',
             'description' => 'Cihaz işletim sistemi kapatmadan güçsüz kaldı ve bu SMART ile TEYİT EDİLDİ: fişi ya da priz anahtarı çekildi, elektrik kesildi (güç düğmesine basılı tutarak kapatma da aynı görünür). Cihaz yeniden açılınca saptanır: önceki çalışmanın sonunda kapanış logu gelmemiş, cihazın kendi günlüğü kapanış izi olmadan bitmiş ve sistem diskinin SMART ani güç kaybı sayacı iki açılış arasında artmış. '
                 . 'Akıllı tahtanın "Zorla kapat" düğmesi ve otomatik kapanma ayarı da günlükte iz bırakmaz ama diski düzgün durdurur, sayaç artmaz — bunlar sayılmaz. SMART teyidi olmayan ani kapanmalar ayrı türdür (Ani kapanma — olası). Kayıt kesinti anından yeniden açılışa kadar sürer.',
@@ -130,6 +151,9 @@ final class AnomaliesApi
             'every' => '5 dk',
         ],
         'power_loss_possible' => [
+            'detector' => 'Cihazın gönderdiği loglar; güç yoklaması',
+            'trigger' => 'Kapanış izi yok, sayaçla teyit edilemiyor',
+            'delay' => 'Cihaz yeniden açıldıktan sonra; yoklanamazsa 20 dk beklenir',
             'label' => 'Ani kapanma (olası elektrik kesintisi)',
             'description' => 'Cihaz kapanış izi bırakmadan kapandı ama SMART ile teyit edilemedi: disk ani güç kaybı sayacı sunmuyor ya da karşılaştırılacak önceki ölçüm yok. Elektrik kesintisi, fişten çekme ya da güç düğmesine basılı tutarak kapatma olabilir. '
                 . 'Cihazın otomatik kapanma ayarı (saatli ya da boşta kapanma) kapanışı açıklayabiliyorsa kayıt yazılmaz. Cihaz bir sonraki açılışında SMART ile teyit edilirse kayıt «Fişten çekme / elektrik kesintisi» türüne geçer.',
@@ -140,6 +164,9 @@ final class AnomaliesApi
             'every' => '5 dk',
         ],
         'power_outage_area' => [
+            'detector' => 'Güç kayıtları, 10 sn\'lik çevrim içi yoklaması, konum kodları',
+            'trigger' => 'Aynı bina/katta birden çok cihaz birlikte güçsüz kaldı',
+            'delay' => 'Kesintiden sonra en geç 5 dk',
             'label' => 'Toplu elektrik kesintisi',
             'description' => 'Aynı bina ya da kattaki birden çok cihaz aynı anda (birkaç dakika içinde) güçsüz kaldı. Yalnız fiziksel konumu (Tesis Envanteri kodu il.ilçe.tesis.bina.kat.salon) girilmiş cihazlar değerlendirilir; kayıt ortak konuma göre salon, kat, bina ya da tesis düzeyindedir. '
                 . 'Cihazlar hâlâ kapalıyken de saptanır (aynı anda çevrim dışı olan, Ankamon\'dan kapatılmamış ve kapanış logu göndermemiş cihazlar — o yerdeki cihazların en az yarısı); cihazlar açılınca elektrik kesintisi kayıtları ve SMART ile doğrulanır, doğrulanmazsa kayıt silinir. Aynı yerde açık kalan cihazlar sayılır: kesinti yalnız bir hatta ya da sigortada olabilir.',
@@ -150,9 +177,12 @@ final class AnomaliesApi
             'every' => '5 dk',
         ],
         'net_new_device' => [
+            'detector' => 'Ağ taraması',
+            'trigger' => 'Bir MAC adresi ilk kez görüldü',
+            'delay' => 'Tarama turuna bağlı: birkaç dakika',
             'label' => 'Ağa yeni eklenen cihaz',
             'description' => 'Ağ taramasında bir cihaz (MAC adresi) ilk kez görüldü: ağa yeni bir bilgisayar, telefon, yazıcı, kamera… bağlandı. Ankamon bir ağı 1 hafta izledikten (Varlıklar dolduktan) sonra çalışır; ilk hafta bulunan cihazlar, elle eklenen varlıklar ve başka ağa geçen cihazlar yeni sayılmaz. '
-                . 'Telefon ve tabletler rastgele MAC adresi kullanabildiğinden aynı cihaz yeni adresle yeniden görünebilir; ayrıntıda yazar. Bir olaydır (süren bir sorun değil): Geçmiş\'te görülür, bildirimi bir kez gider.',
+                . 'Telefon ve tabletler rastgele MAC adresi kullanabildiğinden aynı cihaz yeni adresle yeniden görünebilir; ayrıntıda yazar. Bir olaydır (süren bir sorun değil): Rapor\'da görülür, bildirimi bir kez gider.',
             'level' => 'info',
             'scan' => false,
             'source' => 'Ağ taraması',
@@ -163,9 +193,12 @@ final class AnomaliesApi
         // "Yapılandır…" (ui.anomaly.AfterHoursWindow, Api\AfterHoursWatchApi); kinds() çalışma durumunu ekler. Sayılar
         // AfterHoursWatchApi::LIMITS ve worker anomaly/after_hours.py, tasks/ntfy_after_hours.py ile aynı.
         'after_hours_on' => [
+            'detector' => 'Ağ taraması, loglar, 10 sn\'lik çevrim içi yoklaması',
+            'trigger' => 'Çalışma saatleri dışında cihaz açık görülüyor',
+            'delay' => 'Kapanıştan en az 30 dk sonra, 1 dk içinde',
             'label' => 'Açık kalan cihaz',
             'description' => 'Tesisin mesai saatleri dışında çevrim içi görülen varlık: kapanıştan sonra açık bırakılan ya da mesai dışında açılan bilgisayar, akıllı tahta, yazıcı… '
-                . 'Yapılandırma gerektirir: tesisin açılış ve kapanış saatleri Sistem ▸ Ayarlar ▸ Kuruluş\'ta girilir (her gün aynı ya da hafta içi / hafta sonu ayrı), denetlenecek varlıklar bu satırın ayarlarında seçilir — başlangıçta bütün varlıklar seçilidir, istenmeyenler çıkarılır; sonradan eklenen varlıklar kendiliğinden denetlenir, Ankamon sunucusu sayılmaz. Yalnız yönetici yapılandırır. '
+                . 'Yapılandırma gerektirir: tesisin açılış ve kapanış saatleri Sistem ▸ Ayarlar ▸ Kuruluş ▸ Çalışma saatleri\'nde girilir (her gün aynı ya da hafta içi / hafta sonu ayrı), denetlenecek varlıklar bu satırın ayarlarında seçilir — başlangıçta bütün varlıklar seçilidir, istenmeyenler çıkarılır; sonradan eklenen varlıklar kendiliğinden denetlenir, Ankamon sunucusu sayılmaz. Yalnız yönetici yapılandırır. '
                 . 'Denetim kapanıştan 30 dakika sonra başlar (kapanma işlemleri için pay). Varlık ağ taramasında görülürse, log gönderirse ya da yönetilen cihazın Ankamon yoklamasına yanıt verirse açık sayılır; 15 dakika hiçbir yoldan görülmezse kayıt kapanır, mesai başlayınca bütün kayıtlar kapanır. '
                 . 'Bildirim topludur: bir bildirimde açık kalan cihazların sayısı ve adları yazar; aynı gün en çok 3 bildirim gider (ilki denetim başladıktan 10 dakika sonra — her açık cihaz bir kez görülsün diye —, sonrakiler en az 2 saat arayla ve cihazlar hâlâ açıksa). Gün tesisin açılış saatinde başlar: akşam kapanıştan ertesi sabah açılışa kadarki süre tek gün sayılır.',
             'level' => 'warn',
@@ -176,33 +209,45 @@ final class AnomaliesApi
             'configurable' => true,
         ],
         'ssh_bruteforce' => [
+            'detector' => 'Cihazın gönderdiği loglar',
+            'trigger' => 'Aynı kaynaktan en az 10 başarısız giriş',
+            'delay' => 'En geç 5 dk',
             'label' => 'Uzak giriş kaba kuvvet denemesi',
             'description' => 'Aynı kaynaktan en az 10 başarısız uzak giriş (yönetim servisine; aralarında 10 dakikadan uzun ara yok). Kaynak adres ve denenen hesaplar ayrıntıda; kaynak Ankamon\'un kendisi de olabilir (ayarlardaki parola cihazınkinden farklıysa).',
             'level' => 'bad',
-            'scan' => false,
+            'scan' => true,
             'source' => 'Log',
             'source_detail' => 'Cihazın yönetim servisi logları: başarısız giriş satırları (Ankamon bağlanmaz).',
             'every' => '5 dk',
         ],
         'dhcp_issue' => [
+            'detector' => 'Cihazın gönderdiği loglar (NetworkManager)',
+            'trigger' => '15 dk içinde en az 3 adres alma hatası',
+            'delay' => 'En geç 5 dk',
             'label' => 'DHCP adres alamadı',
             'description' => 'Cihaz bir ağ arabiriminde (kablolu ya da Wi-Fi) DHCP ile adres alamadı (15 dakika içinde en az 3 kez). Yalnız NetworkManager satırlarını gönderen cihazlarda görülür.',
             'level' => 'warn',
-            'scan' => false,
+            'scan' => true,
             'source' => 'Log',
             'source_detail' => 'Cihazın NetworkManager logları: DHCP hataları (Ankamon bağlanmaz).',
             'every' => '5 dk',
         ],
         'nic_error' => [
+            'detector' => 'Cihazın gönderdiği loglar (çekirdek)',
+            'trigger' => 'Ağ kartı sürücüsü takılma satırı',
+            'delay' => 'En geç 5 dk',
             'label' => 'Ağ kartı hatası',
             'description' => 'Ağ kartı sürücüsü takılma/zaman aşımı bildirdi (NETDEV WATCHDOG, tx timeout, Hardware Unit Hang). Kart, kablo ya da sürücü sorunu.',
             'level' => 'bad',
-            'scan' => false,
+            'scan' => true,
             'source' => 'Log',
             'source_detail' => 'Cihazın çekirdek logları: ağ kartı hataları (Ankamon bağlanmaz).',
             'every' => '5 dk',
         ],
         'identity_conflict' => [
+            'detector' => 'Cihazın gönderdiği loglar ve cihaz kayıtları',
+            'trigger' => 'Aynı ad birden çok IP\'den ya da iki kayıtta aynı IP',
+            'delay' => 'En geç 5 dk',
             'label' => 'Ad / IP çakışması',
             'description' => 'Aynı bilgisayar adı aynı anda birden çok IP\'den log gönderdi (aynı kalıptan kurulmuş cihazlar adı değiştirilmeden) ya da iki cihaz kaydı aynı IP\'yi taşıyor. Aynı IP durumu düzelene dek açık kalır.',
             'level' => 'warn',
@@ -212,6 +257,9 @@ final class AnomaliesApi
             'every' => '5 dk',
         ],
         'subnet_changed' => [
+            'detector' => 'Cihazın gönderdiği loglar',
+            'trigger' => 'Loglar başka bir IP ağından geliyor',
+            'delay' => 'Yeni ağdan log gelince, en geç 5 dk',
             'label' => 'Cihaz başka ağda',
             'description' => 'Cihazın logları başka bir IP ağından gelmeye başladı: cihaz taşındı, başka VLAN\'a bağlandı ya da Wi-Fi\'ye geçti.',
             'level' => 'warn',
@@ -221,15 +269,21 @@ final class AnomaliesApi
             'every' => '5 dk',
         ],
         'clock_skew' => [
+            'detector' => 'Cihazın gönderdiği loglar',
+            'trigger' => 'Log zamanı ile varış zamanı 10 dk\'dan fazla farklı',
+            'delay' => 'Saatte en az 5 satır gelince, en geç 5 dk',
             'label' => 'Cihaz saati yanlış',
             'description' => 'Cihazın saati sunucununkinden en az 10 dakika sapıyor (logların cihaz zamanına göre). NTP eşitlenmemiş kuralı sensör verisi olan cihazları görür, bu kural log gönderen her cihazı.',
             'level' => 'warn',
-            'scan' => false,
+            'scan' => true,
             'source' => 'Log',
             'source_detail' => 'Log satırının cihazdaki zamanı ile Ankamon\'a varış zamanı farkı (Ankamon bağlanmaz).',
             'every' => '5 dk',
         ],
         'cmos_battery_low' => [
+            'detector' => 'Ankamon\'un 9100 portundan sensör okuması (60 sn\'de bir)',
+            'trigger' => 'Pil gerilimi 2,4 V altında',
+            'delay' => 'Yaklaşık 15–20 dk',
             'label' => 'BIOS pili zayıf',
             'description' => 'BIOS (CMOS) pilinin gerilimi 2,4 V\'un altında. Sağlam bir okuma gelene (pil değişene) dek sürer. Yalnız pil sensörü etkinleştirilmiş cihazlarda ölçülür.',
             'level' => 'warn',
@@ -239,6 +293,9 @@ final class AnomaliesApi
             'every' => '60 sn',
         ],
         'disk_health_bad' => [
+            'detector' => 'Günlük «Disk sağlığı denetimi» görevi',
+            'trigger' => 'SMART verisinde ciddi bulgu',
+            'delay' => 'En geç yaklaşık 1 gün',
             'label' => 'Disk arızası riski',
             'description' => 'Diskin SMART verisi ciddi bir sorun gösteriyor: sağlık testi başarısız ya da bir öznitelik eşiğin altında; okunamayan (bekleyen) / düzeltilemeyen sektör var; 10 ya da daha çok sektör yedeğe taşınmış; SSD/NVMe\'nin yazma ömrü %10 ve altına inmiş ya da NVMe kritik uyarı verdi; sıcaklık 65 °C ve üstü. Disk yakında arızalanabilir: önce verileri yedekleyin, sonra diski değiştirin. Hafif bulgular (az sayıda taşınmış sektör, arabirim/CRC hatası, ömrün %20\'ye inmesi, yaşlı disk) anomali sayılmaz, ayrıntıda yazar. Okunamayan aygıt (boş yuva, kart okuyucu) sorun değildir. Kayıt, disk değiştirilince ya da sorun giderilince bir sonraki okumada biter.',
             'level' => 'bad',
@@ -248,6 +305,9 @@ final class AnomaliesApi
             'every' => '30 dk (veri günde bir tazelenir)',
         ],
         'uefi_nvram_high' => [
+            'detector' => 'Donanım bilgisi (ilk tanıma, Bilgi kartı, haftalık tarama)',
+            'trigger' => 'UEFI değişken deposunda boş alan %10 altında',
+            'delay' => 'En geç yaklaşık 1 hafta',
             'label' => 'UEFI NVRAM dolu',
             // Cihazdan, markadan/modelden ve işletim sisteminden bağımsız anlatım (kullanıcı isteği 2026-11-12: izlenen
             // cihaz tamamen farklı bir platform olabilir). Saha ölçümleri worker/ankamon/anomaly/uefi_nvram_high.py'de.

@@ -51,7 +51,15 @@ qx.Class.define("ankamon.page.MaintenanceHelp", {
   members: {
     __html: null,
 
+    __kinds: null,
+
     async _refresh() {
+      // Algılama tablosu tür tanımlarından üretilir (çekirdek + eklentiler; yöneticinin sıklık ayarı yansır).
+      try {
+        this.__kinds = (await ankamon.io.Api.get("/device-health")).kinds || null;
+      } catch (e) {
+        this.__kinds = null;
+      }
       let sc = null;
       if (this._can("diagnose") && this._can("anomalies.reports")) {
         try {
@@ -63,6 +71,19 @@ qx.Class.define("ankamon.page.MaintenanceHelp", {
       if (!this.isDisposed()) {
         this.__html.setHtml(this.__render(sc));
       }
+    },
+
+    __detectionTable(esc) {
+      const kinds = Object.values(this.__kinds || {});
+      if (!kinds.length) {
+        return "<p>Tablo, sürekli izleme bulgularını görme yetkisi olan kullanıcıya gösterilir.</p>";
+      }
+      const cell = v => `<td>${esc(v || "—")}</td>`;
+      const rows = kinds.sort((a, b) => a.label.localeCompare(b.label, "tr")).map(k =>
+        `<tr><td><b>${esc(k.label)}</b></td>${cell(k.detector || k.source_detail)}${cell(k.trigger)}${cell(k.every)}` +
+        `${cell(k.delay)}<td>${k.scan ? "Evet" : "Hayır"}</td></tr>`).join("");
+      return "<table><tr><th>Anomali</th><th>Algılayıcı (veri nereden)</th><th>Ne tetikler</th><th>Kural sıklığı</th>" +
+        `<th>Ne zaman fark edilir</th><th>Denetle'de anlık</th></tr>${rows}</table>`;
     },
 
     __render(sc) {
@@ -105,7 +126,7 @@ qx.Class.define("ankamon.page.MaintenanceHelp", {
 <h3>Sağlık ne işe yarar?</h3>
 <p>Bilgisayarlarınızda <b>bir şey bozulmadan önce</b> uyarı verir. Örneğin: disk yıpranıyor, bilgisayar çok ısınıyor,
 elektrik gitti, bilgisayar gece açık kaldı. Sonunda da şunu söyler: <b>"Hangi bilgisayara bakmalıyım?"</b></p>
-<p>Üstteki sekmeler: <b>Durum</b> (şimdi ne var), <b>Denetle</b> (şimdi baktır), <b>Geçmiş</b> (eskiden ne oldu),
+<p>Üstteki sekmeler: <b>Durum</b> (şimdi ne var), <b>Denetle</b> (şimdi baktır), <b>Rapor</b> (eskiden ne oldu),
 <b>Bildirimler</b> (telefona haber ver), <b>Yardım</b> (bu sayfa).</p>
 
 <h3>Renkler ne demek?</h3>
@@ -136,12 +157,23 @@ elektrik gitti, bilgisayar gece açık kaldı. Sonunda da şunu söyler: <b>"Han
 </ol>
 <p>Baktırırken bilgisayarlarda <b>hiçbir şey değiştirilmez</b>; yalnızca okunur.</p>
 
-${ext}<h3>Geçmiş — eskiden neler olmuş?</h3>
+${ext}<h3>Rapor — eskiden neler olmuş?</h3>
 <ol>
   <li>Üstten dönemi seçin (son 24 saat, 7 gün, 30 gün…).</li>
   <li>Üst listede hangi bilgisayarda hangi sorun kaç kez olmuş, toplam ne kadar sürmüş görürsünüz.</li>
   <li>Bir satıra tıklayın: altta tek tek olaylar (ne zaman başladı, ne zaman bitti) çıkar. Çift tıklarsanız ayrıntısı açılır.</li>
 </ol>
+
+<h3>Sorunlar nasıl ve ne kadar sürede fark edilir?</h3>
+<p>Kayıtlar, bir şey olduğu anda değil, sunucuda zamanlayıcıyla çalışan arka plan görevi tarafından yazılır:</p>
+<ol>
+  <li><b>Veri toplanır:</b> cihazlar log gönderir; Ankamon sensörleri okur, cihazları yoklar, ağı tarar.</li>
+  <li><b>Kural bakar:</b> her anomali türünün kuralı kendi sıklığıyla bu veriyi inceler. Kural cihaza bağlanmaz.</li>
+  <li><b>Kayıt yazılır:</b> bulunan sorun <b>Durum</b> ve <b>Rapor</b>'da görünür; bildirim kuralı varsa telefona da gider.</li>
+</ol>
+${this.__detectionTable(esc)}
+<p>Süreler yaklaşıktır ve cihazın açık, verisinin gelmekte olduğunu varsayar. Veri gelmeyen cihaz için kayıt oluşmaz.
+<b>Denetle</b>'deki anlık yoklama sonucu yalnız ekranda görünür, <b>Rapor</b>'a yazılmaz.</p>
 
 <h3>Bildirimler — sorun olunca telefonunuza haber gelsin</h3>
 <p>Ekranın başında durmanız gerekmez; sorun çıkınca telefonunuza mesaj düşer. Bir kez kurmanız yeter:</p>

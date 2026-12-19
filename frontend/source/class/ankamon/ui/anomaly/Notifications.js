@@ -44,6 +44,11 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     // Düzenleme Bildirimler'in «Yönetir»i (anomalies.notify.manage — kullanıcı isteği 2026-12-10); anomalies.notify yalnız görür.
     const canEdit = page._can("anomalies.notify.manage");
 
+    const helpLink = new qx.ui.basic.Label("<u>Nasıl kullanılır? Resimli anlatım</u>").set({
+      rich: true, cursor: "pointer", allowGrowX: false, font: "bold", textColor: "#2f7fd8" });
+    helpLink.addListener("tap", () => ankamon.ui.anomaly.NotifyHelp.open());
+    this.add(helpLink);
+
     const box = new qx.ui.groupbox.GroupBox("ntfy konusu").set({ layout: new qx.ui.layout.VBox(6) });
     // Tek satır (kullanıcı isteği 2026-12-14): şema (Ankamon → ntfy.sh → telefon), telefon kutusunun sağında Konu kutusu ve
     // Öner / Kaydet / Deneme gönder. Sunucu sabit ntfy.sh. Konu adı yazıldıkça şemaya işlenmez (kutu zaten yanında).

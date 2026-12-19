@@ -42,7 +42,7 @@ from .log_events import event_rule
 # Program + zaman (dizinli, ucuz) önce süzülür, pahalı düzenli ifade yalnız kalan satırlara (MATERIALIZED): yoksa
 # planlayıcı ifadeyi penceredeki bütün satırlara uyguluyordu (6 saatte 131 bin satır, ~3 sn).
 _SSH = r"""
-WITH l AS MATERIALIZED (SELECT host, received_at, message FROM logs WHERE received_at >= %(since)s AND program = 'sshd'),
+WITH l AS MATERIALIZED (SELECT host, received_at, message FROM logs WHERE received_at >= %(since)s AND program IN ('sshd', 'sshd-session')),
 e AS MATERIALIZED (SELECT host, received_at AS at, substring(message FROM 'from ([0-9a-fA-F.:]+) port') AS key, message
       FROM l WHERE message ~ '^(Failed password for|Invalid user )'),
 m AS (SELECT DISTINCT ON (host(ip)) host(ip) AS ip, mac::text AS mac, vendor FROM net_devices WHERE ip IS NOT NULL
@@ -94,5 +94,63 @@ def _nic_text(events, count):
 
 
 nic_rule = event_rule("nic_error", _NIC, gap=datetime.timedelta(minutes=30), min_count=1, text=_nic_text)
+
+# --- Anlık tarama (Sağlık ▸ Denetle ▸ ② Tara) — cihazın kendi günlüğünden, son 24 saat ---------------------------
+def _probe(source: str, pattern: str, grep_flags: str = "-E") -> str:
+    return f"""
+if command -v journalctl >/dev/null 2>&1; then
+  echo "ok=1"
+  l=$(journalctl {source} --since "-24 hours" -o cat --no-pager 2>/dev/null | grep {grep_flags} "{pattern}")
+  echo "count=$(printf '%s' "$l" | grep -c .)"
+  echo "last=$(printf '%s\\n' "$l" | tail -n 1 | cut -c1-160)"
+  echo "top=$(printf '%s\\n' "$l" | sed -n 's/.* from \\([0-9a-fA-F.:]*\\) port.*/\\1/p' | sort | uniq -c | sort -rn | head -n 1 | awk '{{print $1" "$2}}')"
+fi
+"""
+
+
+def _count(values: dict) -> int | None:
+    if values.get("ok") != "1":
+        return None
+    try:
+        return int(values.get("count") or 0)
+    except ValueError:
+        return 0
+
+
+_NO_JOURNAL = {"anomaly": None, "summary": "Cihaz günlüğü (journalctl) okunamadı", "detail": {}}
+
+
+def _ssh_evaluate(values: dict, ctx: dict) -> dict:  # noqa: ARG001
+    count = _count(values)
+    if count is None:
+        return _NO_JOURNAL
+    top, _, source = (values.get("top") or "").partition(" ")
+    top = int(top) if top.isdigit() else 0
+    detail = {"count_24h": count, "source": source or None, "from_source": top}
+    if top >= 10:
+        return {"anomaly": True, "summary": f"Son 24 saatte {source} adresinden {top} başarısız uzak giriş", "detail": detail}
+    return {"anomaly": False, "summary": f"Son 24 saatte {count} başarısız uzak giriş (aynı kaynaktan 10'un altında)",
+            "detail": detail}
+
+
+def _log_evaluate(limit: int, what: str):
+    def evaluate(values: dict, ctx: dict) -> dict:  # noqa: ARG001
+        count = _count(values)
+        if count is None:
+            return _NO_JOURNAL
+        detail = {"count_24h": count, "last": values.get("last") or None}
+        summary = f"Son 24 saatte {count} {what}" + (f" (son: {detail['last']})" if count and detail["last"] else "")
+        return {"anomaly": count >= limit, "summary": summary, "detail": detail}
+    return evaluate
+
+
+ssh_rule.PROBE = _probe("-t sshd -t sshd-session", "^(Failed password for|Invalid user )")
+ssh_rule.evaluate = _ssh_evaluate
+dhcp_rule.PROBE = _probe("-u NetworkManager",
+                         r"dhcp4 \([^)]+\): .*(state changed no lease|state changed (fail|timeout|expire)|request timed out|failed)")
+dhcp_rule.evaluate = _log_evaluate(3, "DHCP adres alma hatası")
+nic_rule.PROBE = _probe("-k", "(NETDEV WATCHDOG|transmit queue [0-9]+ timed out|tx timeout|Tx Unit Hang|Detected Hardware Unit Hang|"
+                        "rtl_rxtx_empty_cond|r8169.*(timeout|error|failed))", "-iE")
+nic_rule.evaluate = _log_evaluate(1, "ağ kartı hata satırı")
 
 RULES = [ssh_rule, dhcp_rule, nic_rule]

@@ -52,9 +52,9 @@ final class FacilityWorkHours
         }
         $mode = (string) ($in['mode'] ?? '');
         if (!in_array($mode, ['same', 'split'], true)) {
-            throw ApiError::badRequest('Mesai saatleri: geçersiz seçim.');
+            throw ApiError::badRequest('Çalışma saatleri: geçersiz seçim.');
         }
-        $weekday = self::span($in['weekday'] ?? null, $mode === 'same' ? 'Mesai saatleri' : 'Hafta içi mesai saatleri');
+        $weekday = self::span($in['weekday'] ?? null, $mode === 'same' ? 'Çalışma saatleri' : 'Hafta içi çalışma saatleri');
         $weekend = null;
         if ($mode === 'split' && ($in['weekend'] ?? null) !== null) {
             $weekend = self::span($in['weekend'], 'Hafta sonu mesai saatleri');

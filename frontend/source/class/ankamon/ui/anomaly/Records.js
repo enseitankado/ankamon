@@ -26,7 +26,7 @@
  */
 
 /**
- * Sağlık ▸ Geçmiş (kullanıcı isteği 2026-11-10: eski "Geçmiş" ve "Özet" sekmeleri tek sekmede). Sürekli izlemenin
+ * Sağlık ▸ Rapor (eski adı "Geçmiş" — kullanıcı isteği 2026-12-20; kullanıcı isteği 2026-11-10: eski "Geçmiş" ve "Özet" sekmeleri tek sekmede). Sürekli izlemenin
  * seçili dönemdeki kayıtları iki bölmede:
  *   - üstte cihaz × bulgu ÖZETİ (ui.anomaly.Summary — sayı, toplam/en uzun süre, son başlangıç, şu an sürüyor mu),
  *   - altta tek tek KAYITLAR (ui.anomaly.History — başlangıç, bitiş, süre, ayrıntı).
@@ -42,7 +42,7 @@ qx.Class.define("ankamon.ui.anomaly.Records", {
    * @param periodRow {qx.ui.core.Widget} "Rapor dönemi" seçicisi (sayfanın ortak seçicisi)
    */
   construct(page, periodRow) {
-    super("Geçmiş");
+    super("Rapor");
     this.setUserData("key", "Geçmiş");
     this.setLayout(new qx.ui.layout.VBox(8));
     this.setPadding(8);

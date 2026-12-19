@@ -108,7 +108,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
           "devices.backup", "devices.restore"] },
       // Sağlık (kullanıcı isteği 2026-12-10): iki bulgu yolu (hangi bulgular) + sekme başına Görür/Yönetir (hangi sekmeler).
       { id: "saglik", label: "Sağlık, bakım ve sensörler",
-        hint: "Bulgu yolları (sürekli izleme, uzak bağlantı denetimi) ve Sağlık sekmeleri (Durum, Denetle, Geçmiş, Bildirimler, Denetim "
+        hint: "Bulgu yolları (sürekli izleme, uzak bağlantı denetimi) ve Sağlık sekmeleri (Durum, Denetle, Rapor, Bildirimler, Denetim "
           + "türleri) ayrı ayrı; antivirüs, sensör grafikleri",
         keys: ["anomalies", "anomalies.history", "anomalies.notify", "anomalies.notify.manage", "diagnose",
           "anomalies.status", "anomalies.reports", "anomalies.reports.manage", "anomalies.kinds", "anomalies.kinds.manage",

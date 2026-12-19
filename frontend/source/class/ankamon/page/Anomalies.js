@@ -181,7 +181,7 @@ qx.Class.define("ankamon.page.Anomalies", {
     __periodRow() {
       const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
       row.add(new qx.ui.basic.Label("Rapor dönemi:"));
-      const box = new qx.ui.form.SelectBox().set({ width: 140, toolTipText: "Geçmiş ve Özet bu dönemi gösterir; Durum her zaman şu anı." });
+      const box = new qx.ui.form.SelectBox().set({ width: 140, toolTipText: "Rapor bu dönemi gösterir; Durum her zaman şu anı." });
       ankamon.page.Anomalies.PERIODS.forEach(([days, label]) => {
         const item = new qx.ui.form.ListItem(label, null, days);
         box.add(item);

@@ -210,4 +210,22 @@ def _skew_detect(conn, since):
 
 skew_rule = SimpleNamespace(KIND="clock_skew", WINDOW=WINDOW, EVERY=EVERY, OPEN_FROM_WINDOW=True, detect=_skew_detect)
 
+
+
+# Anlık tarama: cihazın saati sunucununkiyle karşılaştırılır (bağlantı süresi SKEW_MAX yanında önemsiz).
+def _skew_evaluate(values: dict, ctx: dict) -> dict:
+    try:
+        device_now = float(values["now"])
+    except (KeyError, ValueError):
+        return {"anomaly": None, "summary": "Cihazın saati okunamadı", "detail": {}}
+    offset = (ctx["t0"] + ctx["t1"]) / 2 - device_now   # sunucu - cihaz: pozitifse cihaz geride
+    detail = {"offset_s": round(offset)}
+    if abs(offset) > SKEW_MAX:
+        return {"anomaly": True, "summary": f"Cihazın saati {_human(offset)} {'geride' if offset > 0 else 'ileride'}", "detail": detail}
+    return {"anomaly": False, "summary": f"Saat doğru (fark {abs(offset):.0f} sn)", "detail": detail}
+
+
+skew_rule.PROBE = 'echo "now=$(date +%s)"'
+skew_rule.evaluate = _skew_evaluate
+
 RULES = [identity_rule, subnet_rule, skew_rule]

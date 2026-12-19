@@ -80,7 +80,7 @@ EXPLAIN = {
     "uefi_nvram_high": ("UEFI değişken deposunun boş alanı %10'un altında; firmware yeni değişken yazamayabilir.",
                         "Cihazın BIOS/UEFI kurulumuna girip ayar değiştirmeden \"Save & Exit\" yapın."),
     "disk_health_bad": ("Diskin SMART verisi ciddi bir sorun gösteriyor: disk yakında arızalanabilir.",
-                        "Önce verileri yedekleyin, sonra diski değiştirmeyi planlayın; ayrıntı Sağlık ▸ Geçmiş'teki kayıtta."),
+                        "Önce verileri yedekleyin, sonra diski değiştirmeyi planlayın; ayrıntı Sağlık ▸ Rapor'daki kayıtta."),
 }
 
 # Basit biçimde tek satırlık öneri (kural başına «Mesaj biçimi: Basit»); burada olmayan tür EXPLAIN'deki öneriyi kullanır.
@@ -109,7 +109,7 @@ SHORT_ADVICE = {
 
 STYLES = ("simple", "detailed")
 
-_WHERE = "Ankamon ▸ Sağlık ▸ Geçmiş"
+_WHERE = "Ankamon ▸ Sağlık ▸ Rapor"
 
 
 def ext_explanations() -> dict:

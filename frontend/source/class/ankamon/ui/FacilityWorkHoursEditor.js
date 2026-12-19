@@ -42,7 +42,7 @@ qx.Class.define("ankamon.ui.FacilityWorkHoursEditor", {
     value = value && value.weekday ? value : null;
 
     const top = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
-    top.add(new qx.ui.basic.Label("Mesai saatleri:").set({ alignY: "middle" }));
+    top.add(new qx.ui.basic.Label("Çalışma saatleri:").set({ alignY: "middle" }));
     this.__mode = new qx.ui.form.SelectBox().set({ width: 260, allowGrowX: false });
     S.MODES.forEach(([key, label]) => {
       const item = new qx.ui.form.ListItem(label, null, key);
@@ -127,7 +127,7 @@ qx.Class.define("ankamon.ui.FacilityWorkHoursEditor", {
         }
         return a < b ? null : `${label}: açılış saati kapanıştan önce olmalı.`;
       };
-      return check(value.weekday, value.mode === "same" ? "Mesai saatleri" : "Hafta içi mesai saatleri") ||
+      return check(value.weekday, value.mode === "same" ? "Çalışma saatleri" : "Hafta içi çalışma saatleri") ||
         (value.weekend ? check(value.weekend, "Hafta sonu mesai saatleri") : null);
     },
 

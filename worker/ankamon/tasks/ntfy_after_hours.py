@@ -109,10 +109,10 @@ def compose(rows: list[dict], hours: dict, now: datetime.datetime, nth: int, las
         when = f"bugünün {nth}. bildirimi; günde en çok {MAX_PER_DAY}, sonraki en erken {nxt:%H:%M} ve cihazlar hâlâ açıksa"
     else:
         when = f"bugünün son bildirimi; günde en çok {MAX_PER_DAY}"
-    tail = [f"Mesai saatleri: {facility_hours.describe_work_hours(hours)}",
+    tail = [f"Çalışma saatleri: {facility_hours.describe_work_hours(hours)}",
             f"Bildirim: {when}.",
             "Öneri: Kullanılmayan cihazları kapatın; yönetilen cihazlar Ankamon'dan uzaktan kapatılabilir.",
-            "Bakılacak yer: Ankamon ▸ Sağlık ▸ Geçmiş (süzgeç: Açık kalan cihaz)",
+            "Bakılacak yer: Ankamon ▸ Sağlık ▸ Rapor (süzgeç: Açık kalan cihaz)",
             f"Kural: {rule_name}"]
     if simple:   # basit biçim: başlık + ad listesi + tek satır öneri (mesai saati/bildirim sırası/kural yok)
         head = []

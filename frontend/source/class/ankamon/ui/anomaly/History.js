@@ -73,6 +73,7 @@ qx.Class.define("ankamon.ui.anomaly.History", {
     __filterFields: null,
     __rows: null,
     __count: null,
+    __picked: false,
 
     /** @param anomalies {Array} dönemin kayıtları (page.Anomalies._refresh) */
     setData(anomalies) {
@@ -113,12 +114,14 @@ qx.Class.define("ankamon.ui.anomaly.History", {
 
     /** Bütün sütun süzgeçlerini temizler (sekmeye her giriş — bkz. ui.anomaly.Records). */
     clearFilters() {
+      this.__picked = false;
       this.__columns.forEach(c => this.__filterFields[c.id].setValue(""));
       this.__apply();
     },
 
     /** Cihaz ve Bulgu süzgeçlerini doldurur (özette satır seçimi; null: o süzgeç boş). */
     filterDeviceKind(device, kind) {
+      this.__picked = !!device;
       this.__filterFields.device.setValue(device || "");
       this.__filterFields.kind.setValue(kind || "");
       this.__apply();
@@ -131,7 +134,8 @@ qx.Class.define("ankamon.ui.anomaly.History", {
       const filters = this.__columns
         .map((column, index) => ({ index: index + 1, text: (this.__filterFields[column.id].getValue() || "").toLowerCase().trim() }))
         .filter(f => f.text);
-      const shown = this.__rows.filter(({ cells }) =>
+      // Özette satır seçili değilse ayrıntı boştur (kullanıcı isteği 2026-12-20).
+      const shown = !this.__picked ? [] : this.__rows.filter(({ cells }) =>
         filters.every(f => ankamon.page.Base.filterMatch(cells[f.index], f.text)));
       // Süzgeç düz metinle; grid'e Durum renkli (Denetle ▸ ③ Sonuç'taki StatusRenderer.html işaretiyle aynı).
       const S = ankamon.ui.table.StatusRenderer;
@@ -143,7 +147,7 @@ qx.Class.define("ankamon.ui.anomaly.History", {
         return cells;
       }));
       const total = shown.reduce((sum, r) => sum + r.seconds, 0);
-      this.__count.setValue(`${shown.length} / ${this.__rows.length} kayıt · toplam süre ${ankamon.util.Format.span(total)}`);
+      this.__count.setValue(!this.__picked ? "Ayrıntı için yukarıdaki listeden bir satır seçin." : `${shown.length} / ${this.__rows.length} kayıt · toplam süre ${ankamon.util.Format.span(total)}`);
     }
   }
 });

@@ -79,11 +79,11 @@ qx.Class.define("ankamon.ui.anomaly.AfterHoursWindow", {
       // ① Mesai saatleri (Ayarlar ▸ Kuruluş) — tanımsızsa denetim çalışmaz.
       const hoursRow = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "middle" }));
       const hoursText = data.work_hours
-        ? `<b>Mesai saatleri:</b> ${esc(data.work_hours_text)} <span style="opacity:.7">(Sistem ▸ Ayarlar ▸ Kuruluş'ta değiştirilir)</span>`
-        : "<b style=\"color:#c5221f\">Mesai saatleri tanımlı değil.</b> Bu denetim mesai saatleri girilmeden çalışmaz: önce " +
+        ? `<b>Çalışma saatleri:</b> ${esc(data.work_hours_text)} <span style="opacity:.7">(Sistem ▸ Ayarlar ▸ Kuruluş'ta değiştirilir)</span>`
+        : "<b style=\"color:#c5221f\">Çalışma saatleri tanımlı değil.</b> Bu denetim çalışma saatleri girilmeden çalışmaz: önce " +
           "Sistem ▸ Ayarlar ▸ Kuruluş'ta tesisin açılış ve kapanış saatlerini girin. Varlık seçimini şimdiden kaydedebilirsiniz.";
       hoursRow.add(new qx.ui.basic.Label(hoursText).set({ rich: true, wrap: true, allowGrowX: true }), { flex: 1 });
-      const toSettings = new qx.ui.form.Button(data.work_hours ? "Mesai saatlerini değiştir" : "Mesai saatlerini gir").set({ allowGrowX: false });
+      const toSettings = new qx.ui.form.Button(data.work_hours ? "Çalışma saatlerini değiştir" : "Çalışma saatlerini gir").set({ allowGrowX: false });
       toSettings.addListener("execute", () => {
         win.close();
         qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "settings", tab: "Kuruluş" });
@@ -97,7 +97,7 @@ qx.Class.define("ankamon.ui.anomaly.AfterHoursWindow", {
       win.add(new qx.ui.basic.Label(
         `Mesai dışında (kapanıştan <b>${L.grace_min || 30} dk</b> sonra başlayarak — kapanma işlemleri için pay) aşağıda işaretli bir ` +
         "varlık ağ taramasında görülürse, log gönderirse ya da yönetilen cihazsa Ankamon yoklamasına yanıt verirse <b>açık kalmış</b> " +
-        `sayılır ve Sağlık ▸ Geçmiş'e kayıt düşer; ${L.fresh_min || 15} dk hiçbir yoldan görülmezse ya da mesai başlayınca kayıt kapanır. ` +
+        `sayılır ve Sağlık ▸ Rapor'a kayıt düşer; ${L.fresh_min || 15} dk hiçbir yoldan görülmezse ya da mesai başlayınca kayıt kapanır. ` +
         `<b>Bildirim topludur:</b> açık kalan cihazların sayısı ve adları tek bildirimde; aynı gün en çok <b>${L.max_per_day || 3}</b> ` +
         `bildirim (ilki denetim başladıktan ${L.settle_min || 10} dk sonra — her açık cihaz bir kez görülsün diye —, sonrakiler en az ` +
         `${L.remind_hours || 2} saat arayla ve cihazlar hâlâ açıksa). Gün tesisin ` +

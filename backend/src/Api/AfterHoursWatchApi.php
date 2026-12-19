@@ -91,7 +91,7 @@ final class AfterHoursWatchApi
         $hours = FacilityWorkHours::get();
         $cfg = self::config();
         if ($hours === null) {
-            return ['active' => false, 'text' => "Yapılandırılmamış: önce Sistem ▸ Ayarlar ▸ Kuruluş'ta tesisin mesai saatlerini girin."];
+            return ['active' => false, 'text' => "Yapılandırılmamış: önce Sistem ▸ Ayarlar ▸ Kuruluş'ta tesisin çalışma saatlerini girin."];
         }
         if (!$cfg['configured']) {
             return ['active' => false, 'text' => 'Yapılandırılmamış: denetlenecek varlıklar seçilip kaydedilmedi.'];
@@ -100,7 +100,7 @@ final class AfterHoursWatchApi
             return ['active' => false, 'text' => 'Kapalı (yapılandırmada etkin değil).'];
         }
         $n = count($cfg['excluded_macs']);
-        return ['active' => true, 'text' => 'Etkin — mesai saatleri: ' . FacilityWorkHours::summary($hours)
+        return ['active' => true, 'text' => 'Etkin — çalışma saatleri: ' . FacilityWorkHours::summary($hours)
             . ($n ? "; $n varlık denetim dışında" : '; bütün varlıklar denetleniyor')];
     }
 

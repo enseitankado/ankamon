@@ -303,7 +303,7 @@ qx.Class.define("ankamon.ui.Shell", {
         // Denetle = eski Denetle + Tara tek sekmede (kullanıcı isteği 2026-11-12; eski "Tarama" kimliği buraya yönlenir).
         tabs: [{ key: "status", label: "Durum", feature: "anomalies.status", requires: ["anomalies", "diagnose"] },
           { key: "reports", label: "Denetle", feature: "anomalies.reports", requires: ["anomalies", "diagnose"] },
-          { key: "Geçmiş", label: "Geçmiş", feature: "anomalies.history", requires: ["anomalies"] },
+          { key: "Geçmiş", label: "Rapor", feature: "anomalies.history", requires: ["anomalies"] },
           { key: "notifications", label: "Bildirimler", feature: "anomalies.notify", requires: ["anomalies"] }, { key: "help", label: "Yardım" }] },
       // Bakım: "Sensörler" (Grafana) ve eklenti sekmeleri (ör. Ahenk) — bkz. page.Maintenance. Sorun tespiti raporu
       // "Sağlık"a taşındı. features: herhangi biri yeterli (sekme başına yetki sayfanın içinde). Sensörler ayrı menü öğesi DEĞİL (kullanıcı
