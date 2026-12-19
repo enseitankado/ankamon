@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
  * Ankamon — Ağ Varlıkları İzleme ve Yönetim Merkezi
- * Telif: 2026 Özgür Koca — https://github.com/enseitankado/ankamon
+ * Copyright (C) 2026 Özgür Koca <ozgurkoca@gmail.com> — https://github.com/enseitankado/ankamon
  * Bu dosya AGPL-3.0-or-later ile lisanslıdır (bkz. LICENSE).
  */
 
