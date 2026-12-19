@@ -93,6 +93,9 @@ final class SystemApi
             // Yaklaşan yeniden başlatma (eklenti ekleme/silme, güncelleme — kullanıcı isteği 2026-12-12): işlemi başlatan hariç herkese
             // «Ankamon birazdan yeniden başlayacak» uyarısı (ui.system.RestartNotice; bkz. UpdateControl::restartNotice).
             'restart_notice' => \Ankamon\Core\UpdateControl::restartNotice((int) $user['id']),
+            // Sunucudaki arayüz sürümü (kullanıcı isteği 2026-12-19): açık sayfanınkinden farklıysa «Yeni sürüm yayında» uyarısı
+            // (ui.system.UpdateNotice). İmaj derlenirken yazılır (bkz. Dockerfile arayuz-surumu.txt); dosya yoksa null.
+            'ui_version' => self::uiVersion(),
         ];
 
         if ($valid) {
@@ -113,6 +116,12 @@ final class SystemApi
         ]);
 
         return $result;
+    }
+
+    private static function uiVersion(): ?string
+    {
+        $v = trim((string) @file_get_contents('/opt/ankamon/arayuz-surumu.txt'));
+        return $v === '' ? null : $v;
     }
 
     /** Göç 083'ün dizisi; dizi yoksa (göç öncesi) ya da okunamazsa null — arayüz tazelemeyi tetiklemez. */
