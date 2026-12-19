@@ -51,7 +51,13 @@ qx.Class.define("ankamon.ui.Shell", {
     this.setBackgroundColor("app-background");
     ankamon.ui.Shell.mergeExtensionPages();
 
-    this.add(this.__createHeader(), { edge: "north" });
+    const header = this.__createHeader();
+    this.add(header, { edge: "north" });
+    if (ankamon.theme.Registry.isTaze()) {
+      // Kart menülü temalarda üst çubuk yok (kullanıcı isteği 2026-12-20): logo, katlama, profil ve çıkış menü kartında
+      // (ui.TazeNav); sekmeler sayfanın kendi sekme çubuğunda. Yol gösterimi gizli de olsa ağaca bağlı kalır.
+      header.exclude();
+    }
 
     const split = new qx.ui.splitpane.Pane("horizontal");
     // Genişlik kullanıcı başına sunucuda (users.ui_prefs["nav.width"], bkz. AuthApi::prefs; aşağıdaki
@@ -70,10 +76,10 @@ qx.Class.define("ankamon.ui.Shell", {
       // «Ankamon Taze»: ağaç gezinmenin modeli olarak kalır ama gizlenir; görünen menü ui.TazeNav'dır.
       navFilter.exclude();
       navTree.exclude();
-      // Kartın arkası tasarımdaki gibi açık gri; bölme ayırıcısı da aynı zeminde (kenar çizgisi yok).
-      this.__navPane.set({ backgroundColor: "#EBEBED", decorator: null });
-      split.setBackgroundColor("#EBEBED");
-      split.getChildControl("splitter").set({ backgroundColor: "#EBEBED", decorator: null });
+      // Bölme ayırıcısı kartın arkasıyla aynı zeminde (kenar çizgisi yok).
+      this.__navPane.set({ backgroundColor: "app-nav", decorator: null });
+      split.setBackgroundColor("app-nav");
+      split.getChildControl("splitter").set({ backgroundColor: "app-nav", decorator: null });
       this.__tazeNav = new ankamon.ui.TazeNav(this, user);
       this.__navPane.add(this.__tazeNav, { flex: 1 });
       if (prefs["nav.collapsed"]) {
@@ -259,9 +265,9 @@ qx.Class.define("ankamon.ui.Shell", {
 
     // Metin tabanlı düğüm simgeleri (bkz. sınıf başı not). Boş: belirgin bir simge gerekmiyor.
     ICON: {
-      dashboard: "◈", devices: "▭", logs: "▤", sessions: "♙", metrics: "∿", users: "◉", settings: "⚙",
+      dashboard: "◈", devices: "▭", logs: "▤", sessions: "♙", metrics: "∿", users: "◉", settings: "🎚",
       webshell: "▭", screen: "▣", screenControl: "🖱", reboot: "↻", filemanager: "▦", run: "▸", shutdown: "■", wol: "▲", edit: "✎", delete: "✕",
-      info: "ℹ", backup: "⬇", copy: "⧉", distribute: "⇉", collect: "⇇", bulk: "⇄", wakeScreen: "☀", sleepScreen: "☾", screenLock: "🔐", screenUnlock: "🔓", cast: "⇪", logout: "⏏", lock: "🔒", password: "🔑", diagnose: "⚕", system: "⚒", diskusage: "⛁", software: "⬢",
+      info: "ℹ", backup: "⬇", copy: "⧉", distribute: "⇉", collect: "⇇", bulk: "⇄", wakeScreen: "☀", sleepScreen: "☾", screenLock: "🔐", screenUnlock: "🔓", cast: "⇪", logout: "⏏", lock: "🔒", password: "🔑", diagnose: "⚕", system: "⚙", diskusage: "⛁", software: "⬢",
       network: "⇆", subnet: "▫", taskmgr: "☷", anomalies: "✚",
       screenshot: "📷", keyboard: "⌨", mouse: "🖱", touch: "☝", unlockInput: "🔓", relay: "⇶", relayStop: "⏹", chat: "💬", web: "🌐", webFilter: "🛡", wifi: "📶", movements: "☰", measure: "📊"
     },
@@ -732,7 +738,7 @@ qx.Class.define("ankamon.ui.Shell", {
       this.__tree.setSelection([item]);
     },
 
-    /** «Gruplar» bölümünde sürükleyip bırakma: ağaçtaki sıralamayla aynı kayıt. */
+    /** Sürükleyip bırakma: ağaçtaki sıralamayla aynı kayıt. */
     navMove(dragged, target, after) {
       if (dragged !== target && dragged.getParent() === target.getParent()) {
         this.__placeChild(dragged, target, after);
@@ -743,11 +749,6 @@ qx.Class.define("ankamon.ui.Shell", {
     navFontStep(delta) {
       this.__setNavFontSize(this.__navFontSize() + delta);
       this.__refreshTazeNav();
-    },
-
-    /** Varlıklar sayfasını açar (gruplar orada kurulur). */
-    navOpenAssets() {
-      this.__openPage({ page: "network" });
     },
 
     /** Sol menüyü simge şeridine katlar / açar; kullanıcı başına kaydedilir (ui_prefs["nav.collapsed"]). */
@@ -767,14 +768,16 @@ qx.Class.define("ankamon.ui.Shell", {
       }
     },
 
-    /** «Ankamon Taze» kendi genişliğini saklar: kart tasarımdaki 278 px ile başlar, öteki temaların ayarı değişmez. */
+    /** Kart menülü temaların (Ankamon Taze, Ankamon 1…7) genişliği ayrı saklanır; simge şeritli olanların (duo) ayrıca. */
     __navWidthKey() {
-      return ankamon.theme.Registry.isTaze() ? "nav.width.taze" : "nav.width";
+      const R = ankamon.theme.Registry;
+      return !R.isTaze() ? "nav.width" : (R.navSpec() || {}).duo ? "nav.width.kartSeritli" : "nav.width.kart";
     },
 
     __savedNavWidth() {
       const NAV = ankamon.ui.Shell;
-      const fallback = ankamon.theme.Registry.isTaze() ? ankamon.ui.TazeNav.PANE_WIDTH : NAV.NAV_DEFAULT;
+      const T = ankamon.ui.TazeNav;
+      const fallback = ankamon.theme.Registry.isTaze() ? T.PANE_WIDTH + ((ankamon.theme.Registry.navSpec() || {}).duo ? T.BAR_WIDTH : 0) : NAV.NAV_DEFAULT;
       return Math.min(NAV.NAV_MAX, Math.max(NAV.NAV_MIN, Number((this.__user.ui_prefs || {})[this.__navWidthKey()]) || fallback));
     },
 
@@ -1914,10 +1917,9 @@ qx.Class.define("ankamon.ui.Shell", {
         backgroundColor: "app-header"
       });
       // Sol menüyü katlama (kullanıcı isteği 2026-11-10: üst paneli katlayan düğme gibi ok — açıkken sola, katlıyken sağa).
-      const arrow = path => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"` +
-        ` stroke-linecap="round" stroke-linejoin="round" style="display:block;pointer-events:none"><path d="${path}"/></svg>`;
-      const LEFT = "M15 6l-6 6l6 6";
-      const RIGHT = "M9 6l6 6l-6 6";
+      const arrow = name => ankamon.ui.IconSet.svg(name, 14);
+      const LEFT = "angleLeft";
+      const RIGHT = "angleRight";
       const fold = new qx.ui.form.Button(arrow(LEFT)).set({ rich: true, center: true, toolTipText: "Menüyü gizle", width: 28, paddingLeft: 4, paddingRight: 4 });
       fold.getChildControl("label").set({ minWidth: 14, minHeight: 14 });
       fold.addListener("execute", () => {
@@ -1925,20 +1927,14 @@ qx.Class.define("ankamon.ui.Shell", {
         this.__navPane.setVisibility(show ? "visible" : "excluded");
         fold.set({ label: arrow(show ? LEFT : RIGHT), toolTipText: show ? "Menüyü gizle" : "Menüyü göster" });
       });
-      // «Ankamon Taze»: katlama düğmesi ve logo sol menü kartının içinde (ui.TazeNav).
-      const taze = ankamon.theme.Registry.isTaze();
-      if (!taze) {
-        header.add(fold);
-      }
+      header.add(fold);
       // Logo simgesi: ekran çerçevesi başlık yazısının renginde (temaların koyu/mavi başlık zemininde seçilsin).
       // Tıklanınca geliştiriciye anonim mesaj penceresi (bkz. ui.DeveloperContactWindow).
       const logo = new qx.ui.basic.Label(ankamon.ui.Logo.icon(24, "currentColor", true)).set({
         rich: true, textColor: "app-header-text", cursor: "pointer", toolTipText: "Geliştiriciye yazın: eleştiri, öneri, teşekkür…"
       });
       logo.addListener("tap", () => ankamon.ui.DeveloperContactWindow.open());
-      if (!taze) {
-        header.add(logo);
-      }
+      header.add(logo);
       const brand = new qx.ui.container.Composite(new qx.ui.layout.VBox()).set({ backgroundColor: "app-header" });
       // "Ankamon > Bakım > Sensörler": sayfa başlıklarının yerine (bkz. ui.ShellNavPath; ağaçtan beslenir — __createTree).
       this.__navPath = new ankamon.ui.ShellNavPath();
@@ -1962,16 +1958,15 @@ qx.Class.define("ankamon.ui.Shell", {
      * düğmesi kalır; şeride ya da düğmeye tıklayınca panel geri açılır. Durum kullanıcı başına sunucuda kaydedilir ve girişte
      * oradan yüklenir (users.ui_prefs["header.folded"], bkz. AuthApi::prefs ve /auth/me).
      *
-     * Oklar SVG (Tabler Icons chevron-up/down, MIT): "▴/▾" karakterleri bazı temaların yazı tipinde (ör. macOS) neredeyse
+     * Oklar SVG (ui.IconSet): "▴/▾" karakterleri bazı temaların yazı tipinde (ör. macOS) neredeyse
      * görünmüyordu (kullanıcı bildirimi). Düğmeler temanın kendi düğme görünümünde: her temada seçilir.
      */
     __foldableHeader(header) {
       const prefs = this.__user.ui_prefs || (this.__user.ui_prefs = {});
-      const chevron = (path, size) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor"` +
-        ` stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="display:block;pointer-events:none"><path d="${path}"/></svg>`;
-      // pointer-events:none: tıklama SVG'ye düşünce bazı temalarda (Bernstein) düğmeye iletilmiyordu; düğmenin kendi öğesi alır.
-      const UP = "M6 15l6 -6l6 6";
-      const DOWN = "M6 9l6 6l6 -6";
+      const chevron = (name, size) => ankamon.ui.IconSet.svg(name, size);
+      // Simge pointer-events:none (bkz. IconSet.svg): tıklama SVG'ye düşünce bazı temalarda (Bernstein) düğmeye iletilmiyordu.
+      const UP = "angleUp";
+      const DOWN = "angleDown";
       // rich düğmenin kendisine (Atom) verilir: etikete sonradan verilince boyut düz metne göre ölçülüyor, ok kırpılıyordu.
       const iconButton = (html, tip) => new qx.ui.form.Button(html).set({ rich: true, toolTipText: tip, center: true });
       const hide = iconButton(chevron(UP, 14), "Üst paneli gizle (yerinde kalan şeritten geri açılır)").set({ width: 28, paddingLeft: 4, paddingRight: 4 });

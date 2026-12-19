@@ -53,7 +53,7 @@ qx.Class.define("ankamon.ui.table.SessionRenderer", {
       const esc = qx.bom.String.escape;
       const value = cellInfo.value == null ? "" : String(cellInfo.value);
       if (value === S.NO_GFX) {
-        return ankamon.ui.devices.ActionIcons.svg("deviceDesktopOff", 14).replace("display:block;margin:0 auto", "display:inline-block;vertical-align:-2px;margin-right:4px") + esc(value);
+        return ankamon.ui.IconSet.svg("deviceDesktopOff", 14, "display:inline-block;vertical-align:-2px;margin-right:4px") + esc(value);
       }
       const i = value.indexOf(S.MARK);
       if (i < 0) {

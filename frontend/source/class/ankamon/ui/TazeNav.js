@@ -4,12 +4,13 @@
  */
 
 /**
- * «Ankamon Taze» temasının sol menüsü (kullanıcı isteği 2026-12-19): yuvarlak köşeli beyaz kart; üstte logo ve katlama
- * düğmesi, arama kutusu, «Ana menü» ve «Gruplar» bölümleri, alt seçeneklerde ağaç çizgileri, en altta kullanıcı kartı.
- * Katlanınca simge şeridi olur; alt seçenekler sağda açılan kutuda durur.
+ * «Ankamon Taze» ve «Ankamon 1 … 7» temalarının sol menüsü (kullanıcı isteği 2026-12-19/20): yuvarlak köşeli kart — logo,
+ * katlama düğmesi, arama, menü ağacı, kullanıcı kartı (üst çubuk bu temalarda yok). Katlanınca simge şeridi olur; alt
+ * seçenekler sağda açılan kutuda durur. Düzen ve renkler temadan gelir (theme.AnkamonSet SPECS nav; Taze'de varsayılanlar).
  *
- * Kendi gezinme mantığı YOK: ui.Shell'in ağacını (gizli) okur ve sürer — yetkiler, seçim, yeniden tıklayınca yenileme,
- * grup sağ menüleri, açık/kapalı hafızası ve arama süzmesi aynı yoldan gider.
+ * Kendi gezinme mantığı YOK: ui.Shell'in ağacını (gizli) okur ve sürer — ağaç sırası (gruplar Ağ'ın altında), yetkiler, seçim,
+ * yeniden tıklayınca yenileme, çift tıklamayla aç/kapa, ok tuşları, sağ menüler, sürükleyip sıralama, açık/kapalı hafızası ve
+ * arama süzmesi yerleşik temalardakiyle aynıdır.
  */
 qx.Class.define("ankamon.ui.TazeNav", {
   extend: qx.ui.core.Widget,
@@ -18,8 +19,9 @@ qx.Class.define("ankamon.ui.TazeNav", {
     super();
     this.__shell = shell;
     this.__user = user;
+    this.__spec = ankamon.theme.Registry.navSpec() || { logo: "icon", user: "bottom", search: "top", vars: {} };
     this.setSelectable(true);
-    this.setBackgroundColor("#EBEBED");
+    this.setBackgroundColor("app-nav");
     this.__userMenu = new ankamon.ui.profile.UserMenu(user);
     const menu = this.__userMenu.getMenu();
     // Açan düğme (UserMenu) ekranda çizilmiyor: Fluent'in menü açılış animasyonu onun konumunu okuyamayıp hata veriyordu.
@@ -53,134 +55,142 @@ qx.Class.define("ankamon.ui.TazeNav", {
       }
     };
     document.addEventListener("pointerdown", this.__onOutside, true);
+    // click, pointerup'tan sonra gelir: çizim bir tur sonra.
+    this.__onRelease = () => setTimeout(() => !this.isDisposed() && this.__setPressed(false), 0);
+    ["pointerup", "pointercancel"].forEach(type => document.addEventListener(type, this.__onRelease, true));
   },
 
   destruct() {
     document.removeEventListener("keydown", this.__onKey, true);
     document.removeEventListener("pointerdown", this.__onOutside, true);
+    ["pointerup", "pointercancel"].forEach(type => document.removeEventListener(type, this.__onRelease, true));
     this.__closeFlyout();
     this.__userMenu.getMenu().dispose();
     this.__userMenu.dispose();
   },
 
   statics: {
-    /** Açık menünün varsayılan bölme genişliği (kart 278 px + kenar boşlukları). */
-    PANE_WIDTH: 296,
+    /** Açık menünün varsayılan bölme genişliği (öteki temalardaki NAV_DEFAULT ile aynı) ve simge şeridi genişliği. */
+    PANE_WIDTH: 250,
+    RAIL_WIDTH: 62,
+    /** Solda ayrı simge şeridi olan temalarda (spec.duo) bölmeye eklenen genişlik. */
+    BAR_WIDTH: 46,
 
-    /** Katlı menünün bölme genişliği (kart 102 px + kenar boşlukları). */
-    RAIL_WIDTH: 120,
-
-    /** Sayfa kimliği → 24×24 çizgi simge yolu. */
+    /** Sayfa kimliği → ui.IconSet simgesi. */
     ICONS: {
-      dashboard: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
-      devices: "M3 5h18v11H3zM8 20h8M12 16v4",
-      network: "M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4",
-      anomalies: "M3 12h4l3 -8l4 16l3 -8h4",
-      system: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4",
-      sessions: "M12 4a4 4 0 1 0 0 8a4 4 0 0 0 0 -8M5 20c1 -4 4 -5 7 -5s6 1 7 5",
-      diagnose: "M10 4a2 2 0 0 1 4 0v9a4 4 0 1 1 -4 0z",
-      logs: "M6 3h9l4 4v14H6zM9 9h4M9 13h7M9 17h7",
-      users: "M9 4a4 4 0 1 0 0 8a4 4 0 0 0 0 -8M2 20c1 -4 4 -5 7 -5s6 1 7 5M16 4a4 4 0 0 1 0 8M18 15c2 1 3 2 4 5",
-      settings: "M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0 -6M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2",
-      diskusage: "M12 3a9 9 0 1 0 9 9h-9z",
-      backups: "M4 4h16v5H4zM5 9v11h14V9M10 13h4",
-      infra: "M4 4h16v7H4zM4 13h16v7H4zM8 7.5h.01M8 16.5h.01",
-      arizaservis: "M14 6a4 4 0 0 0 5 5l-9 9a2.8 2.8 0 0 1 -4 -4l9 -9a4 4 0 0 0 -1 -1",
-      demirbas: "M12 3l8 4v10l-8 4l-8 -4V7zM4 7l8 4l8 -4M12 11v10",
-      mimari: "M4 21V5l8 -2v18M12 8l8 3v10M2 21h20M8 9h.01M8 13h.01M8 17h.01",
-      wifi: "M2 9c6 -5 14 -5 20 0M5 13c4 -3.5 10 -3.5 14 0M9 16.5c2 -1.5 4 -1.5 6 0M12 20h.01",
-      other: "M12 4a8 8 0 1 0 0 16a8 8 0 0 0 0 -16M12 11h.01M12 14v2"
+      dashboard: "dashboard", devices: "wired", network: "network", anomalies: "health", system: "settings", sessions: "user",
+      diagnose: "temperature", logs: "logs", users: "users", settings: "adjustments", diskusage: "diskUsage", backups: "archive", infra: "infra",
+      arizaservis: "tool", demirbas: "clipboard", mimari: "building", wifi: "wifi", schedules: "clock", extensions: "extension"
     },
 
-    AVATAR_COLORS: ["#f5b82e", "#4f8ef7", "#33b679", "#e8684a", "#8e6cef", "#19a7b8", "#d8609b", "#6b7a90"],
+    /** Renk/ölçü değişkenlerinin varsayılanları («Ankamon Taze»). */
+    VARS: {
+      card: "#fff", "card-img": "none", "card-sh": "0 1px 3px rgba(0,0,0,.05),0 4px 16px rgba(0,0,0,.05)", rad: "16px", fg: "#3A3A3C", mut: "#8E8E93",
+      hov: "#F8F8F9", "on-bg": "#F0F0F2", "on-fg": "#111", "on-sh": "none", "in-bg": "none", "in-fg": "inherit", line: "#E0E0E4", sep: "var(--line)",
+      "inp-bg": "#fff", "inp-fg": "#111", "inp-bd": "#E5E5E8", "inp-sh": "none", ic: "currentColor", "kid-ic": "currentColor", tile: "none", "tile-sh": "none",
+      "box-bg": "none", "box-fg": "inherit", "bar-bg": "none", "bar-fg": "inherit", "bar-on": "none", "bar-tile": "none", "bar-rad": "0px",
+      badge: "none", "badge-fg": "inherit", rr: "8px", rh: "30px"
+    },
 
     CSS: [
-      /* Ölçüler referans tasarımdan (kart 278 px, iç boşluk 23, ana satır 56, alt satır 44, şerit 102). */
-      ".atz{position:absolute;inset:6px 12px 6px 6px;display:flex;flex-direction:column;background:#fff;border-radius:30px;",
-      "box-shadow:0 1px 3px rgba(0,0,0,.04),0 8px 28px rgba(0,0,0,.05);padding:22px 23px 23px;",
-      "font-family:'Inter','Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,'Noto Sans',Arial,sans-serif;color:#6b6b70}",
+      ".atz,.atz-fly{font-family:var(--font,'Ankamon Simge'),'Ankamon Simge','Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,'Helvetica Neue','Noto Sans',Arial,sans-serif;color:var(--fg)}",
+      ".atz{position:absolute;inset:6px;display:flex;background:var(--card-img),var(--card);background-size:20px 20px,20px 20px,auto;border-radius:var(--rad);box-shadow:var(--card-sh)}",
+      ".atz.plain{background:var(--card)}",
       ".atz,.atz *,.atz-fly,.atz-fly *{box-sizing:border-box}",
-      ".atz .ic,.atz-fly .ic{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none;pointer-events:none}",
-      ".atz-logo{height:48px;display:flex;align-items:center;margin-bottom:24px;cursor:pointer;color:#111;flex:none}",
-      ".atz-logo>*{filter:brightness(0) opacity(.9)}",
-      ".atz-fold{position:absolute;right:-12px;top:34px;width:24px;height:24px;border-radius:50%;border:0;background:#fafafa;",
-      "box-shadow:0 0 0 1px rgba(0,0,0,.04),0 1px 5px rgba(0,0,0,.08);color:#86868b;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}",
-      ".atz-fold:hover{color:#111}",
-      ".atz-search{display:flex;align-items:center;gap:18px;height:44px;border:1px solid #ebebed;border-radius:12px;padding:0 5px 0 20px;",
-      "color:#77777c;flex:none;cursor:text;background:#fff}",
-      ".atz-search:focus-within{border-color:#b9b9bf}",
-      ".atz-search input{flex:1;min-width:0;border:0;outline:0;background:none;font:inherit;color:#111;padding:0;user-select:text}",
-      ".atz-search input::placeholder{color:#a5a5aa}",
-      ".atz-keys{display:flex;gap:4px;flex:none}",
-      ".atz-key{width:32px;height:32px;display:flex;align-items:center;justify-content:center;font-size:13px;border:1px solid #e9e9eb;",
-      "border-bottom-width:2px;border-radius:8px;background:#fafafa;color:#66666b}",
-      ".atz-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin:6px 0 8px;scrollbar-width:none}",
-      ".atz-title{display:flex;align-items:center;justify-content:space-between;font-size:11px;letter-spacing:.04em;color:#9b9ba0;",
-      "height:40px;padding:0 9px 0 20px;white-space:nowrap}",
-      ".atz-title button{border:0;background:none;color:#9b9ba0;cursor:pointer;padding:0;display:flex}",
-      ".atz-title button:hover{color:#111}",
-      ".atz-sep{height:1px;margin:4px 36px 7px;background:linear-gradient(90deg,transparent,#e6e6e9 25%,#e6e6e9 75%,transparent)}",
-      ".atz-row{display:flex;align-items:center;gap:18px;width:100%;height:56px;padding:0 22px;border-radius:12px;cursor:pointer;",
-      "user-select:none;position:relative}",
-      ".atz-row:hover{color:#111}",
-      ".atz-row.on{background:#f8f8f9;color:#111;font-weight:500}",
-      ".atz-row .atz-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
-      ".atz-chev{display:flex;margin:-8px -8px -8px -10px;padding:8px;transition:transform .15s;color:#77777c}",
-      ".atz-row.open .atz-chev{transform:rotate(180deg)}",
-      /* Alt liste: dikey çizgi ana simgenin ortasında (32 px), alt yazılar ana yazıyla aynı sütunda (60 px). */
-      ".atz-kids{position:relative;margin:0 0 0 32px;padding:0 0 0 14px;list-style:none}",
+      ".atz-main{flex:1;min-width:0;display:flex;flex-direction:column;padding:9px 8px 8px}",
+      ".atz svg,.atz-fly svg{flex:none;display:block}",
+      /* Başlık: logo / pencere noktaları */
+      ".atz-logo{height:30px;display:flex;align-items:center;gap:8px;margin:0 28px 7px 5px;flex:none;font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden}",
+      ".atz-mark{display:flex;cursor:pointer}",
+      ".atz-mark.boxed{background:#111;color:#fff;border-radius:7px;padding:4px}",
+      ".atz-dots{display:flex;gap:6px;margin-right:4px}.atz-dots i{width:10px;height:10px;border-radius:50%}",
+      ".atz-fold{position:absolute;right:8px;top:12px;width:22px;height:22px;border-radius:6px;border:0;background:none;color:var(--mut);",
+      "display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}",
+      ".atz-fold:hover{color:var(--fg);background:var(--hov)}",
+      /* Arama */
+      ".atz-search{display:flex;align-items:center;gap:8px;height:30px;border:1px solid var(--inp-bd);border-radius:min(var(--rr),15px);padding:0 4px 0 9px;margin:0 0 7px;",
+      "color:var(--mut);flex:none;cursor:text;background:var(--inp-bg);box-shadow:var(--inp-sh)}",
+      ".atz-search:focus-within{outline:1.5px solid var(--on-fg);outline-offset:-1px}",
+      ".atz-search input{flex:1;min-width:0;border:0;outline:0;background:none;font:inherit;color:var(--inp-fg);padding:0;user-select:text}",
+      ".atz-search input::placeholder{color:var(--mut)}",
+      ".atz-keys{font-size:11px;padding:2px 6px;border:1px solid var(--inp-bd);border-radius:6px;white-space:nowrap}",
+      /* Ağaç */
+      ".atz-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin:0 -4px;padding:2px 4px;scrollbar-width:thin;scrollbar-color:var(--line) transparent;outline:0}",
+      ".atz-row{display:flex;align-items:center;gap:9px;width:100%;height:var(--rh);padding:0 6px 0 9px;margin:1px 0;border-radius:var(--rr);cursor:pointer;user-select:none;position:relative}",
+      ".atz-row:hover{background:var(--hov)}",
+      ".atz-row.top{font-weight:600}",
+      ".atz-row.in{background:var(--in-bg);color:var(--in-fg)}",
+      ".atz-row.on{background:var(--on-bg);color:var(--on-fg);box-shadow:var(--on-sh);font-weight:600}",
+      ".atz-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+      ".atz.caps .atz-row.top .atz-text{text-transform:uppercase;letter-spacing:.05em}",
+      ".atz-ic{display:flex;color:var(--ic)}.on>.atz-ic,.in>.atz-ic{color:inherit}",
+      ".atz-kids .atz-ic{color:var(--kid-ic)}",
+      ".atz.tiles .atz-row.top>.atz-ic,.atz.duotone .atz-row.top>.atz-ic{background:var(--tile);box-shadow:var(--tile-sh);border-radius:6px;padding:4px;margin-left:-4px}",
+      ".atz.tiles .atz-row.on>.atz-ic{background:rgba(255,255,255,.2);box-shadow:none}",
+      ".atz-cnt{font-weight:400;opacity:.75;white-space:nowrap}",
+      ".atz.badges .atz-cnt,.atz-fly.badges .atz-cnt{opacity:1;font-size:.82em;background:var(--badge);color:var(--badge-fg);border-radius:9px;padding:1px 7px}",
+      ".atz-chev{display:flex;margin:-6px -4px;padding:6px 5px;opacity:.65}.atz-chev:hover{opacity:1}",
+      ".atz-kids{position:relative;margin:0 0 2px 16px;padding:0 0 0 11px;list-style:none}",
       ".atz-kids>li{position:relative}",
-      ".atz-kids>li::before{content:'';position:absolute;left:-14px;top:0;width:12px;height:22px;border-left:1.5px solid #e4e4e7;",
-      "border-bottom:1.5px solid #e4e4e7;border-bottom-left-radius:8px}",
-      ".atz-kids>li:not(:last-child)::after{content:'';position:absolute;left:-14px;top:12px;bottom:0;border-left:1.5px solid #e4e4e7}",
-      ".atz-kids .atz-row{height:44px;padding:0 12px 0 14px;gap:8px;font-size:.93em}",
-      ".atz-kids .atz-row.on{background:linear-gradient(#f8f8f9,#f8f8f9) 0 4px/100% 36px no-repeat}",
-      ".atz-kids .atz-kids{margin-left:14px}",
-      /* Gruplar: referanstaki kişi satırları (yuvarlak resim + durum noktası + tek satır ad). */
-      ".atz-row.grp{gap:17px;padding:0 20px}",
-      ".atz-row.grp .atz-chev{visibility:hidden}",
-      ".atz-row.grp:hover .atz-chev,.atz-row.grp.open .atz-chev{visibility:visible}",
-      ".atz-av{position:relative;width:24px;height:24px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;",
-      "color:#fff;font-size:9.5px;font-weight:600}",
-      ".atz-av::after{content:'';position:absolute;right:-2px;bottom:-2px;width:8px;height:8px;border-radius:50%;border:1.5px solid #fff;",
-      "background:#ea4d4d}",
-      ".atz-av.up::after{background:#4cbb6c}",
-      ".atz-drop-before{box-shadow:0 -2px 0 #007aff}",
-      ".atz-drop-after{box-shadow:0 2px 0 #007aff}",
-      ".atz-user{display:flex;align-items:center;gap:16px;flex:none;height:68px;border:1px solid #ebebed;border-radius:18px;padding:0 18px 0 9px;",
-      "cursor:pointer;background:#fff;user-select:none;color:#9b9ba0}",
-      ".atz-user:hover{background:#fafafa}",
-      ".atz-face{width:48px;height:48px;border-radius:12px;background:#e9e9ec;color:#3a3a3c;display:flex;align-items:center;",
-      "justify-content:center;font-weight:600;font-size:15px;flex:none}",
-      ".atz-who{flex:1;min-width:0;line-height:1.45}",
+      ".atz-kids>li::before{content:'';position:absolute;left:-11px;top:0;width:9px;height:calc((var(--rh) - 2px)/2);border-left:1px solid var(--line);border-bottom:1px solid var(--line);border-bottom-left-radius:6px}",
+      ".atz-kids>li:not(:last-child)::after{content:'';position:absolute;left:-11px;top:8px;bottom:-1px;border-left:1px solid var(--line)}",
+      ".atz-kids .atz-row{height:calc(var(--rh) - 3px);padding-left:8px;gap:7px}",
+      ".atz-kids .atz-kids{margin-left:8px;font-size:.96em}",
+      /* Ankamon 4: ağaç çerçeveli kutuda */
+      ".atz.frame .atz-scroll>.atz-kids{margin:2px 0 4px;padding:3px 4px 3px 18px;border:1px solid var(--line);border-radius:10px}",
+      ".atz.frame .atz-sep{height:1px;background:var(--line);margin:6px 4px}",
+      /* Ankamon 1: son kök (Sistem) açık zeminli kutuda */
+      ".atz-sep{display:none}.atz.box .atz-sep{display:block;height:1px;background:var(--line);margin:9px 3px}",
+      ".atz-box{background:var(--box-bg);color:var(--box-fg);border-radius:8px;padding:4px;--fg:var(--box-fg);--hov:rgba(37,64,79,.08);--on-bg:#25404F;--on-fg:#fff;--line:#B4C3D2}",
+      /* Ankamon 7: kesintisiz dikey çizgi, ortasında nokta */
+      ".atz.plusline .atz-kids>li::before{display:none}.atz.plusline .atz-kids>li::after{display:none}",
+      ".atz.plusline .atz-kids::before{content:'';position:absolute;left:0;top:4px;bottom:4px;width:1px;background:var(--line)}",
+      ".atz.plusline .atz-kids::after{content:'';position:absolute;left:-1.5px;top:50%;width:4px;height:4px;border-radius:50%;background:var(--line)}",
+      ".atz-drop-before::after,.atz-drop-after::after{content:'';position:absolute;left:4px;right:4px;height:3px;border-radius:2px;background:#1a73e8;top:-2px}",
+      ".atz-drop-after::after{top:auto;bottom:-2px}",
+      /* Kullanıcı kartı */
+      ".atz-user{display:flex;align-items:center;gap:9px;flex:none;height:42px;border-top:1px solid var(--sep);margin-top:6px;padding:6px 5px 0;cursor:pointer;user-select:none}",
+      ".atz-user.up{border-top:0;border-bottom:1px solid var(--sep);margin:0 0 8px;padding:0 5px 7px}",
+      ".atz-user:hover .atz-who b{text-decoration:underline}",
+      ".atz-face{width:28px;height:28px;border-radius:50%;background:var(--on-bg);color:var(--on-fg);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:11px;flex:none}",
+      ".atz-who{flex:1;min-width:0;line-height:1.25}",
       ".atz-who b,.atz-who small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
-      ".atz-who b{color:#111;font-weight:500}",
-      ".atz-who small{font-size:11px;letter-spacing:.02em;color:#c2c2c7}",
-      /* Katlı: simge şeridi. */
-      ".atz.rail{padding:22px 0 23px;align-items:stretch}",
-      ".atz.rail .atz-logo{justify-content:center}",
-      ".atz.rail .atz-search{justify-content:center;padding:0;width:56px;align-self:center;cursor:pointer}",
-      ".atz.rail .atz-search input,.atz.rail .atz-keys,.atz.rail .atz-text,.atz.rail .atz-chev,",
-      ".atz.rail .atz-who,.atz.rail .atz-user>.ic,.atz.rail .atz-title button{display:none}",
-      ".atz.rail .atz-title{justify-content:center;padding:0}",
-      ".atz.rail .atz-sep{margin:4px 22px 7px}",
-      ".atz.rail .atz-row{justify-content:center;width:56px;margin:0 auto;padding:0}",
-      ".atz.rail .atz-user{justify-content:center;width:64px;height:64px;padding:0;align-self:center}",
-      /* Seçimi içeren üst öğenin altında, uçan kutunun satırlarına denk gelen boş satırlar ve ağaç çizgisi. */
-      ".atz-stubs{margin:0 0 0 50px}",
-      ".atz-stubs>li{height:44px}",
-      /* Uçan alt menü: başlıksız, kart kenarına biner; satırları şeritteki ağaç çizgisinin dirsekleriyle aynı hizada. */
-      ".atz-fly{position:fixed;z-index:50000;width:164px;overflow-y:auto;background:#fff;border-radius:14px;scrollbar-width:none;",
-      "box-shadow:0 14px 36px rgba(0,0,0,.14),0 1px 4px rgba(0,0,0,.06);padding:0 2px;color:#6b6b70;",
-      "font-family:'Inter','Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,'Noto Sans',Arial,sans-serif}",
-      ".atz-fly ul{list-style:none;margin:0;padding:0}",
-      ".atz-fly .atz-row{height:44px;padding:0 14px;gap:6px;font-size:.93em}",
-      ".atz-fly ul ul{margin-left:16px;padding-left:14px}"
+      ".atz-who b{font-weight:600}.atz-who small{font-size:10.5px;color:var(--mut)}",
+      /* Solda ayrı simge şeridi (Ankamon 4 ve 5) */
+      ".atz-bar{width:40px;flex:none;display:none;flex-direction:column;align-items:center;gap:6px;padding:8px 0;background:var(--bar-bg);color:var(--bar-fg);border-radius:var(--bar-rad)}",
+      ".atz.duo .atz-bar{display:flex;margin:5px 0 5px 5px}.atz.duo.ubar .atz-bar{margin:0;width:46px}",
+      ".atz-bar>div{width:30px;height:30px;border-radius:7px;display:flex;align-items:center;justify-content:center;cursor:pointer;background:var(--bar-tile);flex:none}",
+      ".atz-bar>div:hover,.atz-bar>div.on{background:var(--bar-on)}",
+      ".atz-bar>.atz-gap{flex:1;background:none!important;cursor:default}",
+      ".atz-bar .atz-face{border-radius:50%;background:var(--bar-tile);color:inherit}",
+      /* Katlı: simge şeridi */
+      ".atz.rail .atz-main{padding:9px 6px;align-items:center}",
+      ".atz.rail .atz-logo{margin:26px 0 7px;justify-content:center}.atz.rail .atz-dots,.atz.rail .atz-brand{display:none}",
+      ".atz.rail .atz-fold{right:14px;top:8px}",
+      ".atz.rail .atz-search{width:34px;padding:0;justify-content:center;cursor:pointer}",
+      ".atz.rail .atz-search input,.atz.rail .atz-keys,.atz.rail .atz-main .atz-text,.atz.rail .atz-main .atz-chev,.atz.rail .atz-who,.atz.rail .atz-user>svg{display:none}",
+      ".atz.rail .atz-scroll{width:100%;scrollbar-width:none}",
+      ".atz.rail .atz-row{width:34px;margin:2px auto;padding:0;justify-content:center}.atz.rail .atz-row>.atz-ic{margin:0!important}",
+      ".atz.rail .atz-box{padding:2px 0}",
+      ".atz.rail .atz-user{justify-content:center;padding:6px 0 0}.atz.rail .atz-user.up{padding:0 0 7px}",
+      /* Ayrı şeritli temada katlanınca yalnız o şerit kalır */
+      ".atz.duo.rail .atz-main{display:none}.atz.duo.rail .atz-bar{margin:0;width:100%;padding-top:36px;border-radius:var(--rad)}",
+      ".atz.duo.rail .atz-fold{color:var(--bar-fg)}.atz.duo.rail .atz-fold:hover{background:var(--bar-on)}",
+      /* Uçan alt menü */
+      ".atz-fly{position:fixed;z-index:50000;min-width:170px;max-width:340px;overflow-y:auto;background:var(--card);border-radius:min(var(--rad),14px);scrollbar-width:thin;",
+      "box-shadow:0 14px 36px rgba(0,0,0,.25),0 0 0 1px var(--line);padding:5px}",
+      ".atz-fly ul{list-style:none;margin:0;padding:0}.atz-fly ul ul{margin-left:8px;padding-left:11px}",
+      ".atz-fly>ul>li::before,.atz-fly>ul>li::after{display:none}",
+      ".atz-fly-title{font-weight:600;padding:4px 9px 6px;color:var(--mut);font-size:.9em}"
     ].join("")
   },
 
   members: {
     __shell: null,
+    __spec: null,
+    __bar: null,
+    __tapItem: null,
+    __tapAt: 0,
     __user: null,
     __userMenu: null,
     __root: null,
@@ -194,13 +204,16 @@ qx.Class.define("ankamon.ui.TazeNav", {
     __flyItem: null,
     __flyTimer: null,
     __dragged: false,
+    __pressed: false,
+    __renderAfterPress: false,
+    __onRelease: null,
     __onKey: null,
     __onOutside: null,
 
     setCollapsed(collapsed) {
       this.__collapsed = collapsed;
       this.__root.classList.toggle("rail", collapsed);
-      this.__fold.innerHTML = this.__svg(collapsed ? "M9 6l6 6l-6 6" : "M15 6l-6 6l6 6", 15);
+      this.__fold.innerHTML = this.__svg(collapsed ? "angleRight" : "sidebar", 15);
       this.__fold.title = collapsed ? "Menüyü aç" : "Menüyü daralt";
       if (collapsed && this.__search.value) {
         this.__search.value = "";
@@ -215,13 +228,31 @@ qx.Class.define("ankamon.ui.TazeNav", {
       if (this.__pending) {
         return;
       }
+      if (this.__pressed) {
+        // Basılı tutulurken çizim satırı değiştirir ve tıklama (çift tıklamanın ikincisi dahil) kaybolurdu: bırakılınca.
+        this.__renderAfterPress = true;
+        return;
+      }
       this.__pending = true;
       qx.event.Timer.once(() => {
         this.__pending = false;
-        if (!this.isDisposed()) {
+        if (this.isDisposed()) {
+          return;
+        }
+        if (this.__pressed) {
+          this.__renderAfterPress = true;
+        } else {
           this.__render();
         }
       }, this, 0);
+    },
+
+    __setPressed(pressed) {
+      this.__pressed = pressed;
+      if (!pressed && this.__renderAfterPress) {
+        this.__renderAfterPress = false;
+        this.scheduleRender();
+      }
     },
 
     __el(tag, className, parent, text) {
@@ -242,39 +273,82 @@ qx.Class.define("ankamon.ui.TazeNav", {
       return el;
     },
 
-    __svg(path, size = 20) {
-      return `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24"><path d="${path}"/></svg>`;
+    __svg(name, size = 16) {
+      return ankamon.ui.IconSet.svg(name, size, "display:block");
+    },
+
+    /** Temanın değişkenleri ve biçim sınıfları (kart ve uçan kutu için ortak). */
+    __dress(el) {
+      const spec = this.__spec;
+      const vars = Object.assign({}, ankamon.ui.TazeNav.VARS, spec.vars);
+      Object.keys(vars).forEach(key => el.style.setProperty("--" + key, vars[key]));
+      ["duo", "box", "tiles", "duotone", "badges", "frame", "caps"].forEach(key => el.classList.toggle(key, !!spec[key]));
+      el.classList.toggle("plusline", spec.expander === "plus");
+      el.classList.toggle("ubar", spec.user === "bar");
+      el.classList.toggle("plain", !vars["card-img"] || vars["card-img"] === "none");
+      return el;
+    },
+
+    __openUserMenu(anchor) {
+      const menu = this.__userMenu.getMenu();
+      const r = anchor.getBoundingClientRect();
+      qx.event.Timer.once(() => menu.openAtPoint({ left: Math.round(r.left), top: Math.round(r.top) }), this, 0);
     },
 
     __build() {
       const C = ankamon.ui.TazeNav;
+      const spec = this.__spec;
       if (!document.getElementById("ankamon-taze-css")) {
         const style = this.__el("style", null, document.head, C.CSS);
         style.id = "ankamon-taze-css";
       }
-      const root = this.__root = this.__el("div", "atz");
+      const root = this.__root = this.__dress(this.__el("div", "atz"));
+      const name = this.__user.full_name || this.__user.username;
+      const userTip = `${name} — profil, kilit, çıkış`;
+      if (spec.duo) {
+        this.__bar = this.__el("div", "atz-bar", root);
+      }
+      const main = this.__el("div", "atz-main", root);
 
-      const logo = this.__el("div", "atz-logo", root);
-      logo.innerHTML = ankamon.ui.Logo.icon(36, "currentColor", true);
-      logo.title = "Geliştiriciye yazın: eleştiri, öneri, teşekkür…";
-      logo.addEventListener("click", () => ankamon.ui.DeveloperContactWindow.open());
+      const logo = this.__el("div", "atz-logo", main);
+      if (spec.logo === "dots") {
+        const dots = this.__el("span", "atz-dots", logo);
+        ["#F0655A", "#F6BE4F", "#62C554"].forEach(color => { this.__el("i", null, dots).style.background = color; });
+      }
+      const mark = this.__el("span", spec.logoBox ? "atz-mark boxed" : "atz-mark", logo);
+      mark.innerHTML = ankamon.ui.Logo.icon(spec.logoBox ? 18 : 24, "currentColor", true);
+      mark.title = "Geliştiriciye yazın: eleştiri, öneri, teşekkür…";
+      mark.addEventListener("click", () => ankamon.ui.DeveloperContactWindow.open());
+      if (spec.logo === "title") {
+        this.__el("span", "atz-brand", logo, "Ankamon");
+      }
 
       this.__fold = this.__el("button", "atz-fold", root);
       this.__fold.type = "button";
-      this.__fold.innerHTML = this.__svg("M15 6l-6 6l6 6", 15);
+      this.__fold.innerHTML = this.__svg("sidebar", 15);
       this.__fold.title = "Menüyü daralt";
       this.__fold.addEventListener("click", () => this.__shell.setNavCollapsed(!this.__collapsed));
 
-      const box = this.__el("div", "atz-search", root);
-      box.title = "Menüde ara (⌘S / Ctrl+S). Enter ilk eşleşeni açar, Esc temizler.";
-      box.insertAdjacentHTML("beforeend", this.__svg("M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0 -14M20 20l-4 -4"));
+      const card = this.__el("div", spec.user === "top" ? "atz-user up" : "atz-user");
+      card.title = userTip;
+      this.__face = this.__el("div", "atz-face", card, this.__initials(name));
+      const who = this.__el("div", "atz-who", card);
+      this.__el("b", null, who, name);
+      this.__el("small", null, who, this.__user.username === "ankamon" ? "Sistem sahibi" : this.__user.is_admin ? "Yönetici" : "Kullanıcı");
+      card.insertAdjacentHTML("beforeend", this.__svg(spec.user === "top" ? "angleDown" : "dots", 14));
+      card.addEventListener("click", () => this.__openUserMenu(card));
+      if (spec.user === "top") {
+        main.appendChild(card);
+      }
+
+      const box = this.__el("div", "atz-search", main);
+      box.title = "Yazdıkça menü süzülür (Ctrl+S). Enter ilk eşleşeni açar, Esc temizler.";
+      box.insertAdjacentHTML("beforeend", this.__svg("search", 15));
       const input = this.__search = this.__el("input", null, box);
-      input.placeholder = "Ara";
+      input.placeholder = "Menüde ara…";
       input.autocomplete = "off";
       input.spellcheck = false;
-      const keys = this.__el("span", "atz-keys", box);
-      this.__el("span", "atz-key", keys, "⌘");
-      this.__el("span", "atz-key", keys, "S");
+      this.__el("span", "atz-keys", box, "Ctrl S");
       box.addEventListener("click", () => this.__focusSearch());
       input.addEventListener("input", () => this.__shell.navSearch(input.value));
       input.addEventListener("keydown", e => {
@@ -287,24 +361,44 @@ qx.Class.define("ankamon.ui.TazeNav", {
         }
       });
 
-      this.__scroll = this.__el("div", "atz-scroll", root);
+      this.__scroll = this.__el("div", "atz-scroll", main);
+      this.__scroll.tabIndex = 0;
+      this.__scroll.addEventListener("pointerdown", () => this.__setPressed(true));
+      this.__scroll.addEventListener("keydown", e => this.__onTreeKey(e));
       this.__scroll.addEventListener("scroll", () => this.__closeFlyout());
       // qx kök öğesi tekerlek olayını kendi kaydırmasına alır; yerel kaydırma çalışsın.
       this.__scroll.addEventListener("wheel", e => e.stopPropagation(), { passive: true });
+      if (spec.user === "bottom") {
+        main.appendChild(card);
+      }
+    },
 
-      const name = this.__user.full_name || this.__user.username;
-      const card = this.__el("div", "atz-user", root);
-      card.title = `${name} — profil, kilit, çıkış`;
-      this.__face = this.__el("div", "atz-face", card, this.__initials(name));
-      const who = this.__el("div", "atz-who", card);
-      this.__el("b", null, who, name);
-      this.__el("small", null, who, this.__user.username === "ankamon" ? "SİSTEM SAHİBİ" : this.__user.is_admin ? "YÖNETİCİ" : "KULLANICI");
-      card.insertAdjacentHTML("beforeend", this.__svg("M6 9l6 6l6 -6", 16));
-      card.addEventListener("click", () => {
-        const menu = this.__userMenu.getMenu();
-        const r = card.getBoundingClientRect();
-        qx.event.Timer.once(() => menu.openAtPoint({ left: Math.round(r.left), top: Math.round(r.top) }), this, 0);
-      });
+    /** Yerleşik ağaçtaki gibi: ↑/↓ görünen satırlarda gezer, → açar, ← kapatır ya da üst düğüme çıkar. */
+    __onTreeKey(e) {
+      const item = this.__selection();
+      if (!item || !/^Arrow/.test(e.key) || this.__collapsed) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      const host = item.getUserData("pathOnly") ? item.getParent() : item;
+      const folder = this.__kids(host).length > 0;
+      if (e.key === "ArrowRight" && folder) {
+        host.setOpen(true);
+      } else if (e.key === "ArrowLeft" && folder && host.getOpen()) {
+        host.setOpen(false);
+      } else if (e.key === "ArrowLeft") {
+        const up = host.getParent();
+        if (up && up !== this.__shell.navTree().getRoot()) {
+          this.__shell.navActivate(up);
+        }
+      } else if (e.key !== "ArrowRight") {
+        const rows = [...this.__scroll.querySelectorAll(".atz-row")].map(el => el.atzItem);
+        const next = rows[rows.indexOf(host) + (e.key === "ArrowDown" ? 1 : -1)];
+        if (next) {
+          this.__shell.navActivate(next);
+        }
+      }
     },
 
     __focusSearch() {
@@ -354,12 +448,6 @@ qx.Class.define("ankamon.ui.TazeNav", {
       return !!sel && (sel === item || (!!sel.getUserData("pathOnly") && sel.getParent() === item));
     },
 
-    /** Seçim bir varlık grubunun içinde mi (vurgu «Gruplar» bölümünde kalır, Ağ'da değil). */
-    __inGroup() {
-      const sel = this.__selection();
-      return !!sel && !!sel.getUserData("assetGroup");
-    },
-
     __contains(item) {
       for (let n = this.__selection(); n; n = n.getParent()) {
         if (n === item) {
@@ -371,34 +459,22 @@ qx.Class.define("ankamon.ui.TazeNav", {
 
     __render() {
       const root = this.__shell.navTree().getRoot();
-      this.__root.style.fontSize = `${this.__shell.navFontSize() + 1}px`;
+      this.__root.style.fontSize = `${this.__shell.navFontSize()}px`;
       const top = this.__scroll.scrollTop;
       this.__scroll.textContent = "";
-
-      // Grup düğümleri Ağ'ın altından alınıp kendi bölümünde gösterilir.
-      const groups = [];
-      root.getItems(true, true).forEach(n => {
-        this.__watch(n);
-        if (this.__isGroupNode(n) && !(n.getParent().getUserData("assetGroup")) && n.getVisibility() !== "excluded") {
-          groups.push(n);
+      root.getItems(true, true).forEach(n => this.__watch(n));
+      const nodes = root.getChildren().filter(n => n.getVisibility() !== "excluded");
+      nodes.forEach((n, i) => {
+        let parent = this.__scroll;
+        if (i > 0 && i === nodes.length - 1) {
+          this.__el("div", "atz-sep", parent); // yalnız box/frame düzenlerinde görünür
+          if (this.__spec.box) {
+            parent = this.__el("div", "atz-box", parent);
+          }
         }
+        this.__renderItem(n, parent, 1);
       });
-
-      this.__el("div", "atz-title", this.__scroll, "ANA MENÜ");
-      root.getChildren().filter(n => n.getVisibility() !== "excluded")
-        .forEach(n => this.__renderItem(n, this.__scroll, 1));
-
-      if (groups.length) {
-        this.__el("div", "atz-sep", this.__scroll);
-        const title = this.__el("div", "atz-title", this.__scroll);
-        this.__el("span", null, title, "GRUPLAR");
-        const add = this.__el("button", null, title);
-        add.type = "button";
-        add.title = "Grup, Varlıklar'da seçilen varlıklardan kurulur: Varlıklar'ı aç";
-        add.innerHTML = this.__svg("M12 5v14M5 12h14", 17);
-        add.addEventListener("click", () => this.__shell.navOpenAssets());
-        groups.forEach(n => this.__renderItem(n, this.__scroll, 1));
-      }
+      this.__renderBar(nodes);
       this.__scroll.scrollTop = top;
 
       // Açık uçan kutu modelle birlikte tazelenir (yeniden kurulmuş düğümde kapanır).
@@ -407,11 +483,42 @@ qx.Class.define("ankamon.ui.TazeNav", {
       }
     },
 
-    __rowOf(item) {
-      return [...this.__scroll.querySelectorAll(".atz-row")].find(el => el.atzItem === item) || null;
+    /** Soldaki ayrı simge şeridi (spec.duo): kök seçenekler; kullanıcı simgesi (spec.user "bar" ya da katlıyken) en altta. */
+    __renderBar(nodes) {
+      if (!this.__bar) {
+        return;
+      }
+      this.__bar.textContent = "";
+      nodes.forEach(n => {
+        const b = this.__el("div", this.__contains(n) ? "on" : null, this.__bar);
+        b.atzItem = n;
+        b.innerHTML = this.__svg(this.__iconOf(n), 17);
+        b.title = this.__kids(n).length && this.__collapsed ? "" : ankamon.ui.ShellNavPath.text(n);
+        b.addEventListener("click", () => this.__shell.navActivate(n));
+        b.addEventListener("pointerenter", () => this.__openFlyout(n));
+        b.addEventListener("pointerleave", () => this.__closeFlyoutSoon());
+        b.addEventListener("contextmenu", e => this.__openContextMenu(n, e));
+      });
+      if (this.__spec.user === "bar" || this.__collapsed) {
+        this.__el("div", "atz-gap", this.__bar);
+        const name = this.__user.full_name || this.__user.username;
+        const face = this.__el("div", "atz-face", this.__bar, this.__initials(name));
+        face.title = `${name} — profil, kilit, çıkış`;
+        face.addEventListener("click", () => this.__openUserMenu(face));
+      }
     },
 
-    /** Grup satırını işaretçiyle sürükleyip başka bir grubun önüne/arkasına bırakma (sıra hesapta saklanır). */
+    __iconOf(item) {
+      const page = item.getUserData("page");
+      return (page && ankamon.ui.TazeNav.ICONS[page.id]) || "extension";
+    },
+
+    __rowOf(item) {
+      const bar = this.__bar && this.__collapsed;
+      return [...(bar ? this.__bar.children : this.__scroll.querySelectorAll(".atz-row"))].find(el => el.atzItem === item) || null;
+    },
+
+    /** Ağ'ın alt seçeneklerini sürükleyip sıralama: ağaçtaki kuralların aynısı (kardeşler arasında; Varlıklar hep başta). */
     __makeDraggable(item, row) {
       row.addEventListener("pointerdown", down => {
         this.__dragged = false;
@@ -428,14 +535,14 @@ qx.Class.define("ankamon.ui.TazeNav", {
           }
           this.__dragged = true;
           clear();
-          const over = [...this.__scroll.querySelectorAll(".atz-row.grp")].find(el => {
+          const over = [...this.__scroll.querySelectorAll(".atz-row")].find(el => {
             const r = el.getBoundingClientRect();
             return e.clientY >= r.top && e.clientY <= r.bottom;
           });
-          target = over && over.atzItem !== item && over.atzItem.getParent() === item.getParent() ? over.atzItem : null;
+          target = over && over.atzItem !== item && over.atzItem.getUserData("childReorder") && over.atzItem.getParent() === item.getParent() ? over.atzItem : null;
           if (target) {
             const r = over.getBoundingClientRect();
-            after = e.clientY > r.top + r.height / 2;
+            after = !target.isDraggable() || e.clientY > r.top + r.height / 2; // Varlıklar sabit: yalnız arkasına
             over.classList.add(after ? "atz-drop-after" : "atz-drop-before");
           }
         };
@@ -452,104 +559,80 @@ qx.Class.define("ankamon.ui.TazeNav", {
       });
     },
 
-    /** Bir düğümün satırı ve (açıksa) alt ağacı. inFly: uçan kutudaki satır — alt ağaç hep çizilir. */
+    /** Bir düğümün satırı ve (açıksa) alt ağacı. inFly: uçan kutudaki satır. */
     __renderItem(item, parent, depth, inFly) {
-      // Ağ'ın altındaki kök grup düğümleri «Gruplar» bölümünde.
-      const kids = this.__kids(item).filter(n => !(this.__isGroupNode(n) && !item.getUserData("assetGroup")));
+      const spec = this.__spec;
+      const kids = this.__kids(item);
       const open = kids.length > 0 && item.getOpen();
       const rail = this.__collapsed && !inFly;
-      const row = this.__el("div", "atz-row", parent);
+      const row = this.__el("div", depth === 1 ? "atz-row top" : "atz-row", parent);
       row.atzItem = item;
-      // Katlı şeritte vurgu seçimi içeren üst düğümde; açıkta seçili satırda ve kök atasında.
-      if (this.__isSelected(item) || (depth === 1 && !inFly && !group && this.__contains(item) && !this.__inGroup())
-        || (depth === 1 && !inFly && group && this.__contains(item))) {
+      if (this.__isSelected(item) || (rail && this.__contains(item))) {
         row.classList.add("on");
+      } else if (depth === 1 && this.__contains(item)) {
+        row.classList.add("in");
       }
-      if (open) {
-        row.classList.add("open");
-      }
-      const text = ankamon.ui.ShellNavPath.text(item);
       const tip = item.getToolTipText();
       if (tip) {
         row.title = tip;
       }
 
       const group = this.__isGroupNode(item) ? this.__shell.navGroup(item.getUserData("assetGroup")) : null;
-      if (depth === 1 && !inFly) {
-        if (group) {
-          const colors = ankamon.ui.TazeNav.AVATAR_COLORS;
-          const av = this.__el("span", group.online > 0 ? "atz-av up" : "atz-av", row, this.__initials(group.name));
-          av.style.background = colors[group.id % colors.length];
-        } else {
-          const page = item.getUserData("page");
-          const icons = ankamon.ui.TazeNav.ICONS;
-          row.insertAdjacentHTML("beforeend", this.__svg((page && icons[page.id]) || icons.other));
-        }
+      const page = item.getUserData("page");
+      const ownPage = page && !item.getUserData("tab") && item.getParent().getUserData("page") !== page;
+      const icon = depth === 1 ? this.__iconOf(item) : !spec.kidIcons ? null
+        : group ? (open ? "folderOpen" : "folder") : ownPage ? this.__iconOf(item) : null;
+      if (icon) {
+        this.__el("span", "atz-ic", row).innerHTML = this.__svg(icon, depth === 1 ? 16 : 15);
       }
-      this.__el("span", "atz-text", row, group ? group.name : text);
+      const text = group ? group.name : ankamon.ui.ShellNavPath.text(item);
+      this.__el("span", "atz-text", row, text);
       if (group) {
-        row.classList.add("grp");
+        // Yerleşik etiketteki sayı: (çevrim içi/toplam) — bkz. Shell.__labelGroupNode.
+        const count = String(item.getLabel()).slice(group.name.length).trim();
+        this.__el("span", "atz-cnt", row, spec.badges ? count.replace(/[()]/g, "") : count);
+      }
+      if (item.getUserData("childReorder") && item.isDraggable() && !inFly) {
         this.__makeDraggable(item, row);
       }
+      const toggle = () => item.setOpen(!item.getOpen());
       if (kids.length) {
         const chev = this.__el("span", "atz-chev", row);
-        chev.innerHTML = this.__svg("M6 9l6 6l6 -6", 16);
+        chev.innerHTML = this.__svg(spec.expander === "plus" ? (open ? "minus" : "plus") : open ? "angleDown" : "angleRight", 11);
         chev.addEventListener("click", e => {
           e.stopPropagation();
-          item.setOpen(!item.getOpen());
+          toggle();
         });
       }
 
-      row.addEventListener("click", () => {
+      row.addEventListener("click", e => {
         if (this.__dragged) {
           this.__dragged = false;
           return;
         }
-        if (rail) {
-          this.__shell.navActivate(item);
-          if (kids.length) {
-            qx.event.Timer.once(() => this.__openFlyout(item), this, 30);
-          }
-          return;
-        }
-        if (kids.length && item.getOpen() && this.__contains(item)) {
-          item.setOpen(false);
+        // Satırlar her çizimde yenilendiğinden dblclick olayı güvenilmez: ikinci tıklama düğümden tanınır.
+        const twice = this.__tapItem === item && e.timeStamp - this.__tapAt < 500; // girdinin zamanı: ilk tıklama sayfayı kurarken gecikebilir
+        this.__tapItem = twice ? null : item;
+        this.__tapAt = e.timeStamp;
+        if (twice && kids.length && !rail) {
+          toggle();
           return;
         }
         if (inFly && !kids.length) {
           this.__closeFlyout();
         }
         this.__shell.navActivate(item);
-        if (kids.length) {
-          item.setOpen(true);
-        }
       });
-      row.addEventListener("contextmenu", e => {
-        const menu = item.getContextMenu();
-        if (!menu) {
-          return;
-        }
-        e.preventDefault();
-        e.stopPropagation();
-        const at = { left: e.clientX, top: e.clientY };
-        this.__closeFlyout();
-        qx.event.Timer.once(() => menu.openAtPoint(at), this, 0);
-      });
+      row.addEventListener("contextmenu", e => this.__openContextMenu(item, e));
       if (rail) {
         // Alt menüsü olanda ipucu uçan kutunun üstüne biniyordu; olmayanda adı ipucu söyler.
         if (kids.length) {
           row.removeAttribute("title");
         } else if (!tip) {
-          row.title = group ? group.name : text;
+          row.title = text;
         }
         row.addEventListener("pointerenter", () => this.__openFlyout(item));
         row.addEventListener("pointerleave", () => this.__closeFlyoutSoon());
-      }
-
-      // Katlı şeritte alt ağaç uçan kutuda; seçimi içeren üst öğe altında ona yer ve ağaç çizgisi ayırır.
-      if (rail && kids.length && this.__contains(item)) {
-        const stubs = this.__el("ul", "atz-kids atz-stubs", parent);
-        kids.forEach(() => this.__el("li", null, stubs));
       }
       if (open && !rail) {
         const ul = this.__el("ul", "atz-kids", parent);
@@ -557,27 +640,40 @@ qx.Class.define("ankamon.ui.TazeNav", {
       }
     },
 
+    __openContextMenu(item, e) {
+      const menu = item.getContextMenu();
+      if (!menu) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      const at = { left: e.clientX, top: e.clientY };
+      // Açıcı, gizli ağaçtaki öğedir; Fluent'in açılış animasyonu onun ekrandaki yerini sorar ve hata verirdi.
+      menu.resetOpener();
+      this.__closeFlyout();
+      qx.event.Timer.once(() => menu.openAtPoint(at), this, 0);
+    },
+
     __openFlyout(item) {
       this.__closeFlyout();
       const anchor = this.__rowOf(item);
-      const kids = this.__kids(item).filter(n => !(this.__isGroupNode(n) && !item.getUserData("assetGroup")));
+      const kids = this.__kids(item);
       if (!anchor || !kids.length || !this.__collapsed) {
         return;
       }
       this.__flyItem = item;
-      const fly = this.__flyout = this.__el("div", "atz-fly", document.body);
+      const fly = this.__flyout = this.__dress(this.__el("div", "atz-fly", document.body));
       fly.style.fontSize = this.__root.style.fontSize;
-      const ul = this.__el("ul", null, fly);
+      this.__el("div", "atz-fly-title", fly, ankamon.ui.ShellNavPath.text(item));
+      const ul = this.__el("ul", "atz-kids", fly);
       kids.forEach(child => this.__renderItem(child, this.__el("li", null, ul), 2, true));
       fly.addEventListener("wheel", e => e.stopPropagation(), { passive: true });
       fly.addEventListener("pointerenter", () => clearTimeout(this.__flyTimer));
       fly.addEventListener("pointerleave", () => this.__closeFlyoutSoon());
-      const card = this.__root.getBoundingClientRect();
       const r = anchor.getBoundingClientRect();
-      const height = Math.min(ul.offsetHeight, window.innerHeight - 16);
-      const top = Math.round(Math.max(8, Math.min(r.bottom - 2, window.innerHeight - height - 8)));
-      const left = Math.round(card.right - 26);
-      Object.assign(fly.style, { left: `${left}px`, top: `${top}px`, maxHeight: `${height}px` });
+      const height = Math.min(fly.offsetHeight, window.innerHeight - 16);
+      const top = Math.round(Math.max(8, Math.min(r.top - 4, window.innerHeight - height - 8)));
+      Object.assign(fly.style, { left: `${Math.round(this.__root.getBoundingClientRect().right - 2)}px`, top: `${top}px`, maxHeight: `${height}px` });
     },
 
     __closeFlyoutSoon() {

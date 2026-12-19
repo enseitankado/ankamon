@@ -55,6 +55,14 @@ qx.Class.define("ankamon.theme.Registry", {
       "macos-light": { theme: ankamon.theme.ThemeMacLight, label: "macOS Açık", fluent: true },
       // macOS Açık'ın kopyası + kart görünümlü sol menü (ui.TazeNav; kullanıcı isteği 2026-12-19).
       "ankamon-taze": { theme: ankamon.theme.ThemeTaze, label: "Ankamon Taze", fluent: true, taze: true },
+      // Kullanıcının örnek görsellerinden (2026-12-20; bkz. theme.AnkamonSet): ank = AnkamonSet.SPECS numarası.
+      "ankamon-1": { ank: 1, label: "Ankamon 1", fluent: true, taze: true },
+      "ankamon-2": { ank: 2, label: "Ankamon 2", fluent: true, taze: true },
+      "ankamon-3": { ank: 3, label: "Ankamon 3", fluent: true, taze: true },
+      "ankamon-4": { ank: 4, label: "Ankamon 4", fluent: true, taze: true },
+      "ankamon-5": { ank: 5, label: "Ankamon 5", fluent: true, taze: true },
+      "ankamon-6": { ank: 6, label: "Ankamon 6", fluent: true, taze: true },
+      "ankamon-7": { ank: 7, label: "Ankamon 7", fluent: true, taze: true },
       "macos-dark": { theme: ankamon.theme.ThemeMacDark, label: "macOS Koyu", fluent: true },
       "gnome-light": { theme: ankamon.theme.ThemeGnomeLight, label: "GNOME Açık (Linux)", fluent: true },
       "gnome-dark": { theme: ankamon.theme.ThemeGnomeDark, label: "GNOME Koyu (Linux)", fluent: true },
@@ -84,6 +92,13 @@ qx.Class.define("ankamon.theme.Registry", {
 
     __taze: false,
 
+    __nav: null,
+
+    /** @return {Object|null} sol menü kartının düzeni (AnkamonSet.SPECS nav); «Ankamon Taze»de null (ui.TazeNav varsayılanı). */
+    navSpec() {
+      return this.__nav;
+    },
+
     apply(key) {
       const entry = this.THEMES[key] || this.THEMES[this.DEFAULT];
       this.__touch = !!entry.touch;
@@ -91,7 +106,10 @@ qx.Class.define("ankamon.theme.Registry", {
       if (entry.fluent) {
         this.__setupFluent();
       }
-      qx.theme.manager.Meta.getInstance().setTheme(entry.theme);
+      const A = ankamon.theme.AnkamonSet;
+      this.__nav = entry.ank ? A.SPECS[entry.ank].nav : null;
+      A.applySkin(entry.ank);
+      qx.theme.manager.Meta.getInstance().setTheme(entry.ank ? A.theme(entry.ank) : entry.theme);
     },
 
     __fluentReady: false,
@@ -113,6 +131,19 @@ qx.Class.define("ankamon.theme.Registry", {
       qx.Class.include(qx.ui.menu.Menu, ville.theme.MMenu);
       qx.Class.include(qx.ui.tabview.TabView, ville.theme.MTabView);
       this.__pinTabMark();
+      this.__useIconSet();
+    },
+
+    /** Fluent görünümünün kendi simgeleri (onay işareti, klasör, oklar, pencere kapatma) ortak simge kümesinden (ui.IconSet). */
+    __useIconSet() {
+      const I = ville.theme.fluent.Image;
+      const P = ankamon.ui.IconSet.PATHS;
+      const svg = name => `<svg fill="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="${P[name]}"/></svg>`;
+      Object.assign(I.SVG, {
+        "dismiss": svg("x"), CheckMarkRegular: svg("check"), ChevronRightRegular: svg("angleRight"), ChevronDownRegular: svg("angleDown"),
+        ChevronUpRegular: svg("angleUp"), ChevronLeftRegular: svg("angleLeft"), FolderRegular: svg("folder"), FolderOpenRegular: svg("folderOpen"),
+        DocumentTextRegular: svg("file"), TableSettingsRegular: svg("adjustments"), "arrowResetRegular": svg("undo")
+      });
     },
 
     /**

@@ -51,7 +51,8 @@ final class AuthApi
         'qx-classic', 'qx-modern', 'qx-simple', 'qx-indigo', 'qx-indigo-dark',
         'qx-tangible-light', 'qx-tangible-dark',
         'fluent-light', 'fluent-dark', 'silverblue', 'graydient', 'darktheme', 'bernstein', 'mobile',
-        'macos-light', 'ankamon-taze', 'macos-dark', 'gnome-light', 'gnome-dark', 'ubuntu',
+        'macos-light', 'ankamon-taze', 'ankamon-1', 'ankamon-2', 'ankamon-3', 'ankamon-4', 'ankamon-5', 'ankamon-6', 'ankamon-7', 
+        'macos-dark', 'gnome-light', 'gnome-dark', 'ubuntu',
     ];
 
     public function login(Request $request): array
