@@ -53,6 +53,8 @@ qx.Class.define("ankamon.theme.Registry", {
       "fluent-dark": { theme: ankamon.theme.ThemeFluentDark, label: "Fluent Koyu (Windows 11)", fluent: true },
       // macOS ve Linux görünümleri: hazır qooxdoo teması yok — Fluent'ten renk/yazı tipiyle türetildi (bkz. Derive).
       "macos-light": { theme: ankamon.theme.ThemeMacLight, label: "macOS Açık", fluent: true },
+      // macOS Açık'ın kopyası + kart görünümlü sol menü (ui.TazeNav; kullanıcı isteği 2026-12-19).
+      "ankamon-taze": { theme: ankamon.theme.ThemeTaze, label: "Ankamon Taze", fluent: true, taze: true },
       "macos-dark": { theme: ankamon.theme.ThemeMacDark, label: "macOS Koyu", fluent: true },
       "gnome-light": { theme: ankamon.theme.ThemeGnomeLight, label: "GNOME Açık (Linux)", fluent: true },
       "gnome-dark": { theme: ankamon.theme.ThemeGnomeDark, label: "GNOME Koyu (Linux)", fluent: true },
@@ -75,9 +77,17 @@ qx.Class.define("ankamon.theme.Registry", {
 
     __touch: false,
 
+    /** Uygulanan tema «Ankamon Taze» mi: sol menü ui.TazeNav ile çizilir (tema değişince sayfa yeniden yüklenir). */
+    isTaze() {
+      return !!this.__taze;
+    },
+
+    __taze: false,
+
     apply(key) {
       const entry = this.THEMES[key] || this.THEMES[this.DEFAULT];
       this.__touch = !!entry.touch;
+      this.__taze = !!entry.taze;
       if (entry.fluent) {
         this.__setupFluent();
       }

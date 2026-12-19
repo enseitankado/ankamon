@@ -114,6 +114,7 @@ frontend:
       darktheme: { description: "Dark (koyu degrade) — koyu kiple kullanın", css: "$THEMES/darktheme.css" }
       bernstein: { description: "Bernstein (koyu amber) — koyu kiple kullanın", css: "$THEMES/bernstein.css" }
       macos-light: { description: "macOS Açık", css: "$THEMES/macos-light.css" }
+      ankamon-taze: { description: "Ankamon Taze", css: "$THEMES/macos-light.css" }
       macos-dark: { description: "macOS Koyu — koyu kiple kullanın", css: "$THEMES/macos-dark.css" }
       gnome-light: { description: "GNOME Açık (Linux)", css: "$THEMES/gnome-light.css" }
       gnome-dark: { description: "GNOME Koyu (Linux) — koyu kiple kullanın", css: "$THEMES/gnome-dark.css" }

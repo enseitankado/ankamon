@@ -63,8 +63,23 @@ qx.Class.define("ankamon.ui.Shell", {
     this.__navPane = new qx.ui.container.Composite(new qx.ui.layout.VBox()).set({ width: navWidth, backgroundColor: "app-nav",
       decorator: new qx.ui.decoration.Decorator().set({ widthRight: 1, color: "app-border" }) });
     const navTree = this.__createTree();
-    this.__navPane.add(this.__createNavFilter()); // üstte menü arama kutusu (kullanıcı isteği 2026-12-10)
+    const navFilter = this.__createNavFilter(); // üstte menü arama kutusu (kullanıcı isteği 2026-12-10)
+    this.__navPane.add(navFilter);
     this.__navPane.add(navTree, { flex: 1 });
+    if (ankamon.theme.Registry.isTaze()) {
+      // «Ankamon Taze»: ağaç gezinmenin modeli olarak kalır ama gizlenir; görünen menü ui.TazeNav'dır.
+      navFilter.exclude();
+      navTree.exclude();
+      // Kartın arkası tasarımdaki gibi açık gri; bölme ayırıcısı da aynı zeminde (kenar çizgisi yok).
+      this.__navPane.set({ backgroundColor: "#EBEBED", decorator: null });
+      split.setBackgroundColor("#EBEBED");
+      split.getChildControl("splitter").set({ backgroundColor: "#EBEBED", decorator: null });
+      this.__tazeNav = new ankamon.ui.TazeNav(this, user);
+      this.__navPane.add(this.__tazeNav, { flex: 1 });
+      if (prefs["nav.collapsed"]) {
+        this.setNavCollapsed(true);
+      }
+    }
     this.__stack = new qx.ui.container.Stack().set({ padding: [4, 10, 10, 10] }); // üstte az boşluk (kullanıcı isteği 2026-11-13: görünür alan)
     // flex ÇIPLAK SAYI olarak verilemez (qx.ui.core.Widget.__addHelper options'ı doğrudan
     // setLayoutProperties()'e geçirir, obje bekler) — bare "1" sessizce yok sayılıyordu, Stack
@@ -80,7 +95,7 @@ qx.Class.define("ankamon.ui.Shell", {
     // küçülür, width özelliği değişmez — o yüzden kaydedilmez.
     this.__navPane.addListener("changeWidth", e => {
       const width = e.getData();
-      if (width && width !== prefs["nav.width"]) {
+      if (width && width !== prefs["nav.width"] && !this.__navCollapsed) {
         prefs["nav.width"] = width;
         ankamon.io.Api.put("/auth/prefs", { key: "nav.width", value: width }).catch(() => {
           // Kalıcılık kaybı önemsiz: bir sonraki sürüklemede yeniden gönderilir.
@@ -412,6 +427,8 @@ qx.Class.define("ankamon.ui.Shell", {
     __stack: null,
     __tree: null,
     __navPane: null,
+    __tazeNav: null,
+    __navCollapsed: false,
     __navFilter: null,
     __navTinted: null,
     __navQuery: "",
@@ -617,6 +634,7 @@ qx.Class.define("ankamon.ui.Shell", {
           (this.__navOpenSaved || new Map()).forEach((open, n) => !n.isDisposed() && n.setOpen(open));
           this.__navHidden = null;
           this.__navOpenSaved = null;
+          this.__refreshTazeNav();
           return;
         }
         const saved = this.__navOpenSaved || (this.__navOpenSaved = new Map());
@@ -659,6 +677,7 @@ qx.Class.define("ankamon.ui.Shell", {
       } finally {
         this.__revealing = wasRevealing;
       }
+      this.__refreshTazeNav();
     },
 
     /** Menü aramasında Enter: ağaç sırasıyla ilk eşleşen görünür seçenek açılır (sekmesi yol gösteriminde olanın düğümü). */
@@ -674,6 +693,71 @@ qx.Class.define("ankamon.ui.Shell", {
         // Sekme düğümü seçilir (sayfa o sekmeyle açılır); vurguyu görünür üst düğüm alır (bkz. __markPathOnlyHost).
         this.__reveal(hit.getUserData("pathOnly") ? hit.getParent() : hit);
         this.__tree.setSelection([hit]);
+      }
+    },
+
+    // ---- «Ankamon Taze» sol menüsünün (ui.TazeNav) kullandığı yüzey: model ağaç, davranış aynı yoldan. ----
+
+    /** @return {qx.ui.tree.Tree} gezinme modeli (düğümler, seçim, açık/kapalı durumu). */
+    navTree() {
+      return this.__tree;
+    },
+
+    /** @return {Map|null} grup kimliğinin sunucudan gelen kaydı. */
+    navGroup(id) {
+      return (this.__groupInfo && this.__groupInfo.get(id)) || null;
+    },
+
+    navFontSize() {
+      return this.__navFontSize();
+    },
+
+    /** Menü araması: gizli arama kutusu üzerinden (aynı süzme kuralları). */
+    navSearch(text) {
+      this.__navFilter.setValue(text);
+    },
+
+    navSearchOpenFirst() {
+      this.__openFirstNavMatch();
+    },
+
+    /** Menü düğümüne tıklama: seçili değilse seçilir; seçiliyse ağaçtaki «yeniden tıklama» (yenile) davranışı. */
+    navActivate(item) {
+      if (this.__tree.isSelected(item)) {
+        item.fireEvent("tap");
+        return;
+      }
+      this.__reveal(item);
+      this.__tree.setSelection([item]);
+    },
+
+    /** Varlıklar sayfasını açar (gruplar orada kurulur). */
+    navOpenAssets() {
+      this.__openPage({ page: "network" });
+    },
+
+    /** Sol menüyü simge şeridine katlar / açar; kullanıcı başına kaydedilir (ui_prefs["nav.collapsed"]). */
+    setNavCollapsed(collapsed) {
+      const prefs = this.__user.ui_prefs || (this.__user.ui_prefs = {});
+      const NAV = ankamon.ui.Shell;
+      this.__navCollapsed = collapsed;
+      if (collapsed) {
+        const w = ankamon.ui.TazeNav.RAIL_WIDTH;
+        this.__navPane.set({ minWidth: w, maxWidth: w, width: w });
+      } else {
+        const width = Math.min(NAV.NAV_MAX, Math.max(NAV.NAV_MIN, Number(prefs["nav.width"]) || NAV.NAV_DEFAULT));
+        this.__navPane.set({ minWidth: null, maxWidth: null, width });
+      }
+      this.__tazeNav.setCollapsed(collapsed);
+      if (!!prefs["nav.collapsed"] !== collapsed) {
+        prefs["nav.collapsed"] = collapsed;
+        ankamon.io.Api.put("/auth/prefs", { key: "nav.collapsed", value: collapsed }).catch(() => {});
+      }
+    },
+
+    __refreshTazeNav() {
+      if (this.__tazeNav) {
+        this.__tazeNav.scheduleRender();
       }
     },
 
@@ -1318,6 +1402,7 @@ qx.Class.define("ankamon.ui.Shell", {
         this.__silentTree = false;
       }
       this.__styleNavLevels();
+      this.__refreshTazeNav();
       if (this.__navQuery) {
         this.__filterTree(this.__navFilter.getValue() || ""); // grup düğümleri yeniden kuruldu: menü araması sürüyorsa yeniden uygulanır
       }
@@ -1812,14 +1897,20 @@ qx.Class.define("ankamon.ui.Shell", {
         this.__navPane.setVisibility(show ? "visible" : "excluded");
         fold.set({ label: arrow(show ? LEFT : RIGHT), toolTipText: show ? "Menüyü gizle" : "Menüyü göster" });
       });
-      header.add(fold);
+      // «Ankamon Taze»: katlama düğmesi ve logo sol menü kartının içinde (ui.TazeNav).
+      const taze = ankamon.theme.Registry.isTaze();
+      if (!taze) {
+        header.add(fold);
+      }
       // Logo simgesi: ekran çerçevesi başlık yazısının renginde (temaların koyu/mavi başlık zemininde seçilsin).
       // Tıklanınca geliştiriciye anonim mesaj penceresi (bkz. ui.DeveloperContactWindow).
       const logo = new qx.ui.basic.Label(ankamon.ui.Logo.icon(24, "currentColor", true)).set({
         rich: true, textColor: "app-header-text", cursor: "pointer", toolTipText: "Geliştiriciye yazın: eleştiri, öneri, teşekkür…"
       });
       logo.addListener("tap", () => ankamon.ui.DeveloperContactWindow.open());
-      header.add(logo);
+      if (!taze) {
+        header.add(logo);
+      }
       const brand = new qx.ui.container.Composite(new qx.ui.layout.VBox()).set({ backgroundColor: "app-header" });
       // "Ankamon > Bakım > Sensörler": sayfa başlıklarının yerine (bkz. ui.ShellNavPath; ağaçtan beslenir — __createTree).
       this.__navPath = new ankamon.ui.ShellNavPath();
