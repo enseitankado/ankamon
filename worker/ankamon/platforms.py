@@ -210,6 +210,21 @@ def ext_taskmgr_agent(family: str, disabled: frozenset[str] | set[str] = frozens
     return None
 
 
+def ext_chat_scripts(family: str, disabled: frozenset[str] | set[str] = frozenset()) -> tuple[str, str] | None:
+    """Linux dışı ailenin sohbet betikleri (ajan, pencere): kapalı olmayan bir eklentinin ext/<ad>/chat/agent.<uzantı> ve
+    window.<uzantı> dosyaları. Yoksa None. Kullanıcı isteği 2026-12-20: sohbet Windows istemcilerde de (kodu Windows eklentisinde)."""
+    import glob
+    script = script_name(family)
+    if not script or "." not in script:
+        return None
+    suffix = os.path.splitext(script)[1]
+    for path in sorted(glob.glob(os.path.join(os.environ.get("EXT_DIR", "/opt/ankamon/ext"), "*", "chat", "agent" + suffix))):
+        window = os.path.join(os.path.dirname(path), "window" + suffix)
+        if os.path.basename(os.path.dirname(os.path.dirname(path))) not in disabled and os.path.isfile(window):
+            return path, window
+    return None
+
+
 def ext_session_script(name: str, family: str, disabled: frozenset[str] | set[str] = frozenset()) -> str | None:
     """Linux dışı ailenin oturum/hesap betiği: kapalı olmayan bir eklentinin ext/<ad>/session/<name>.<uzantı> dosyası; uzantı
     ailenin hazır işlem betiğinden (run.ps1 → whoami.ps1). Yoksa None (işlev o ailede yok). Adlar: whoami (açık oturumlar),

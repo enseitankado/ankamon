@@ -55,7 +55,7 @@ import shlex
 
 import tornado.websocket
 
-from .. import activity, db
+from .. import activity, db, platforms
 from ..executor.cast import _FIND_DISPLAY
 
 log = logging.getLogger("ankamon.screen.chat")
@@ -65,6 +65,7 @@ HISTORY = 100
 RETRY_SECONDS = 5
 EXIT_VT_CHANGED = 75
 EXIT_NO_GUI = 46
+EXIT_UNSUPPORTED = 31
 CHAT_WINDOW_SIZES = ("small", "medium", "large", "full")
 CHAT_FONT_RANGE = (6, 72)
 
@@ -80,6 +81,23 @@ exec python3 -u -c "import base64,sys;exec(compile(base64.b64decode(sys.argv[1])
 def _remote_cmd(opts: dict) -> str:
     """Uzak komut + ajanın ilk pencere ayarları (argv[2], JSON): pencere ilk çizimde doğru boyut/punto/yanıt durumunda açılır."""
     return _REMOTE + " " + shlex.quote(json.dumps(opts, separators=(",", ":")))
+
+
+def _windows_agent(device: dict, family: str, opts: dict) -> tuple[str, bytes] | None:
+    """Linux dışı ailede (SSH komutu, girdinin başı): eklentinin chat/agent betiği; pencere betiği ve ilk ayarlar base64 gömülür.
+    Aile desteklenmiyorsa None (kullanıcı isteği 2026-12-20)."""
+    if platforms.unsupported_reason("chat", family) or platforms.shell(family) != "powershell":
+        return None
+    found = platforms.ext_chat_scripts(family, device.get("ext_off") or frozenset())
+    if found is None:
+        return None
+    with open(found[0], encoding="utf-8") as fh:
+        agent = fh.read()
+    with open(found[1], "rb") as fh:
+        window = fh.read()
+    return platforms.powershell_agent(agent.replace("'__OPTS__'", "'" + base64.b64encode(json.dumps(opts).encode()).decode() + "'")
+                                      .replace("'__WINDOW__'", "'" + base64.b64encode(window).decode() + "'"))
+
 
 _hubs: dict[int, "Hub"] = {}
 
@@ -132,6 +150,7 @@ class Hub:
         self.proc = None
         self.name = "?"
         self.session: str | None = None
+        self.family = "linux"
         self.task = None
         self.status = {"t": "status", "state": "offline", "detail": "Bağlanılıyor…"}
         self.sent_now: list[dict] = []   # bu oturumun iletileri: ajan yeniden başlarsa pencereye yeniden yazılır
@@ -167,7 +186,10 @@ class Hub:
             if rc == EXIT_VT_CHANGED:
                 continue            # oturum değişti: hemen yeni ekranda
             if rc == EXIT_NO_GUI or "NO_GUI" in err:
-                self.set_status("offline", "Cihazda sohbet penceresi açılamıyor (python3-gi yok).")
+                self.set_status("offline", "Cihazda sohbet penceresi açılamıyor" +
+                                (" (python3-gi yok)." if self.family == "linux" else "."))
+            elif rc == EXIT_UNSUPPORTED:
+                self.set_status("offline", "Bu cihazın işletim sisteminde sohbet desteklenmiyor (Windows için Windows eklentisi gerekir).")
             elif rc == 5:
                 self.set_status("offline", "Uzaktan yönetim bağlantısında giriş reddedildi.")
             else:
@@ -183,11 +205,22 @@ class Hub:
             return None, ""
         device, ssh_user, password = found
         self.name = device["name"]
+        self.family = device.get("os_family") or "linux"
+        head = b""
+        if self.family == "linux":
+            remote = _remote_cmd(self.opts)
+        else:
+            built = await asyncio.to_thread(_windows_agent, device, self.family, dict(self.opts))
+            if built is None:
+                return EXIT_UNSUPPORTED, ""
+            remote, head = built
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
         proc = await asyncio.create_subprocess_exec(
-            "sshpass", "-e", "ssh", *self._ssh_opts, f"{ssh_user}@{device['ip']}", _remote_cmd(self.opts),
+            "sshpass", "-e", "ssh", *self._ssh_opts, f"{ssh_user}@{device['ip']}", remote,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env,
         )
+        if head:
+            proc.stdin.write(head)
         self.proc = proc
         try:
             while True:
@@ -218,6 +251,8 @@ class Hub:
             self._write_agent({"t": "opts", **self.opts})
             for old in self.sent_now[-20:]:
                 self._write_agent({"t": "msg", "author": old["author"], "text": old["text"]})
+        elif msg.get("t") == "wait":
+            self.set_status("offline", "Cihazda oturum açmış kullanıcı yok; oturum açılınca sohbet penceresi görünür.")
         elif msg.get("t") == "closed":
             self.set_status("closed", "Cihazdaki kişi pencereyi kapattı; yeni iletiyle yeniden açılır.")
         elif msg.get("t") == "msg" and msg.get("text"):
@@ -229,7 +264,8 @@ class Hub:
     def _write_agent(self, msg: dict) -> None:
         proc = self.proc
         if proc and proc.returncode is None and proc.stdin and not proc.stdin.is_closing():
-            proc.stdin.write((json.dumps(msg, ensure_ascii=False) + "\n").encode())
+            # ASCII: Windows'ta satır dış kabuktan OEM kod sayfasıyla geçer (bkz. platforms.powershell_stream_command).
+            proc.stdin.write((json.dumps(msg) + "\n").encode())
 
     async def from_browser(self, user: str, text: str, key: str = "") -> None:
         saved = await asyncio.to_thread(_save, self.device_id, self.name, self.session, "out", user, text)
