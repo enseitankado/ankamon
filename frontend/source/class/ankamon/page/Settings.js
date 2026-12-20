@@ -70,7 +70,9 @@ qx.Class.define("ankamon.page.Settings", {
       const tabs = new qx.ui.tabview.TabView();
 
       const view = this.__page("Görünüm");
-      this.__addThemeSection(view);
+      const themes = new qx.ui.container.Composite(new qx.ui.layout.VBox(12)).set({ paddingRight: 8 });
+      this.__addThemeSection(themes);
+      view.add(new qx.ui.container.Scroll(themes), { flex: 1 });
       tabs.add(view);
 
       const orgPage = this.__page("Kuruluş");
@@ -234,28 +236,16 @@ qx.Class.define("ankamon.page.Settings", {
       this.__trust = null;
     },
 
+    /** Tema seçimi: her temanın ön izlemesiyle (ui.ThemePicker — kullanıcı isteği 2026-12-20). */
     __addThemeSection(target) {
-      const form = new qx.ui.container.Composite(new qx.ui.layout.VBox(8));
-      const box = new qx.ui.form.SelectBox();
       const registry = ankamon.theme.Registry;
-      Object.keys(registry.THEMES).forEach(key => {
-        const item = new qx.ui.form.ListItem(registry.THEMES[key].label, null, key);
-        box.add(item);
-        if (key === (this._user.theme || registry.DEFAULT)) {
-          box.setSelection([item]);
-        }
-      });
-      box.addListener("changeSelection", async e => {
-        const item = e.getData()[0];
-        if (!item) {
-          return;
-        }
-        const key = item.getModel();
-        box.setEnabled(false);
+      const picker = new ankamon.ui.ThemePicker(registry.THEMES[this._user.theme] ? this._user.theme : registry.DEFAULT);
+      picker.addListener("pick", async e => {
+        picker.setBusy(true);
         try {
-          await ankamon.io.Api.put("/auth/theme", { theme: key });
+          await ankamon.io.Api.put("/auth/theme", { theme: e.getData() });
         } catch (err) {
-          box.setEnabled(true);
+          picker.setBusy(false);
           ankamon.ui.Dialog.error(err);
           return;
         }
@@ -273,8 +263,8 @@ qx.Class.define("ankamon.page.Settings", {
         }
         window.location.reload();
       });
-      form.add(box);
-      this.__section(target, "Görünüm", "Tema seçimi seçer seçmez uygulanır (sayfa yeniden yüklenir) ve hesabınızda saklanır.", form);
+      this.__section(target, "Görünüm", "Temayı seçmek için ön izlemesine tıklayın; üzerinde durunca büyür. Seçim hemen uygulanır (sayfa yeniden " +
+        "yüklenir) ve hesabınızda saklanır.", picker, 1190);
     },
 
     /**

@@ -72,6 +72,11 @@ qx.Class.define("ankamon.ui.Shell", {
     const navFilter = this.__createNavFilter(); // üstte menü arama kutusu (kullanıcı isteği 2026-12-10)
     this.__navPane.add(navFilter);
     this.__navPane.add(navTree, { flex: 1 });
+    if (!ankamon.theme.Registry.isTaze()) {
+      // Boş yere (ve kendi menüsü olmayan satıra) sağ tık: menü ayarları (kullanıcı isteği 2026-12-20).
+      this.__navPane.setContextMenu(this.navMenu());
+      this.__navFilter.addListener("contextmenu", e => e.stopPropagation());
+    }
     if (ankamon.theme.Registry.isTaze()) {
       // «Ankamon Taze»: ağaç gezinmenin modeli olarak kalır ama gizlenir; görünen menü ui.TazeNav'dır.
       navFilter.exclude();
@@ -157,7 +162,7 @@ qx.Class.define("ankamon.ui.Shell", {
     } else if (lastPage && this.__allowed(lastPage)) {
       this.__openPage(lastNav);
     } else {
-      const first = this.__nodes[0];
+      const first = this.__tree.getRoot().getChildren()[0];
       if (first) {
         this.__tree.setSelection([first]);
       }
@@ -233,6 +238,10 @@ qx.Class.define("ankamon.ui.Shell", {
         const system = S.PAGES.findIndex(p => p.id === "system");
         S.PAGES.splice(spec.parent || system < 0 ? S.PAGES.length : system, 0, spec);
       });
+      // Sağlık ile Arıza ve servis, eklenti sayfalarının ardında, Sistem'in hemen önünde (kullanıcı isteği 2026-12-20).
+      const last = ["anomalies", "arizaservis"].map(id => S.PAGES.find(p => p.id === id)).filter(Boolean);
+      S.PAGES = S.PAGES.filter(p => !last.includes(p));
+      S.PAGES.splice(S.PAGES.findIndex(p => p.id === "system"), 0, ...last);
       // Eklentilerin çekirdek sayfalarına sekmeleri (Extensions.addPageTab): ağaçta sayfanın sekme yaprağı olur, yetkisi
       // sayfanın features'ına katılır (yalnız o sekmeye yetkili kullanıcı da sayfayı görür). Sayfa başına bir kez sarılır.
       S.PAGES.forEach(page => {
@@ -263,6 +272,26 @@ qx.Class.define("ankamon.ui.Shell", {
           delete page.feature;
         }
       });
+    },
+
+    /**
+     * Kayıtlı sırayı uygular: kayıttakiler o sırayla; kayıtta olmayan (yeni sayfa, sekme, grup — ör. sonradan kurulan eklenti)
+     * varsayılan sırada kendinden sonra gelen ilk kayıtlının önüne, yoksa sona (kullanıcı isteği 2026-12-04).
+     * @param items {Array} varsayılan sırayla
+     * @param keyOf {Function} öğe → kayıttaki anahtarı
+     * @param saved {String[]} kayıtlı anahtarlar
+     */
+    mergeOrder(items, keyOf, saved) {
+      const byKey = new Map(items.map(item => [keyOf(item), item]));
+      const ordered = [...new Set(saved)].filter(key => byKey.has(key)).map(key => byKey.get(key));
+      const known = new Set(ordered);
+      items.forEach((item, i) => {
+        if (!known.has(item)) {
+          const next = items.slice(i + 1).find(other => known.has(other));
+          ordered.splice(next ? ordered.indexOf(next) : ordered.length, 0, item);
+        }
+      });
+      return ordered;
     },
 
     /** sessionStorage anahtarı: yeniden yüklemeden sonra açılacak sayfanın kimliği (bkz. construct). */
@@ -375,8 +404,7 @@ qx.Class.define("ankamon.ui.Shell", {
       // (Akıllı Tahtalar) önce. Akıllı Tahtalar listesi buradaki "Akıllı tahta" türlü satırlardan belirlenir (bkz. DevicesApi LISTED).
       // Ağ ▸ Varlıklar = bütün varlıklar (kullanıcı isteği 2026-11-10: "Varlıklar ▸ Tüm Varlıklar" alt düğümü kalktı). Kullanıcının
       // varlık grupları Ağ'ın DOĞRUDAN altında (bkz. __syncAssetGroups); grup seçilince AYNI sayfa o grubun üyelerine süzülür
-      // (page.Network setGroup — kendi taraması yok, Varlıklar'dan türer). Ağ'ın alt seçeneklerinin sırası sürükle-bırakla
-      // değişir (bkz. __makeChildReorderable).
+      // (page.Network setGroup — kendi taraması yok, Varlıklar'dan türer).
       { id: "network", label: "Varlıklar", feature: "network", parent: "devices", first: true, noIcon: true,
         create: u => new ankamon.page.Network(u) },
       // Ankamon'un kendi bakımı (genel durum, zamanlanmış görevler, eklentiler) — yalnız yönetici.
@@ -419,7 +447,8 @@ qx.Class.define("ankamon.ui.Shell", {
       // sistem ayarları (SSH/Samba/keşif) yalnız admin'e gösterilir — bkz. page.Settings. Sistem
       // yalnız yöneticiye açık olduğundan diğer kullanıcılarda kökte görünür (bkz. __createTree).
       // Sekmeler yalnız yöneticide (diğer kullanıcı yalnız kendi temasını görür, sekme yok).
-      { id: "settings", label: "Ayarlar", parent: "system", noIcon: true, create: u => new ankamon.page.Settings(u),
+      // first: Sistem'in ilk alt seçeneği (kullanıcı isteği 2026-12-20).
+      { id: "settings", label: "Ayarlar", parent: "system", first: true, noIcon: true, create: u => new ankamon.page.Settings(u),
         // "Ağ" (eski "Ağ arabirimleri" — kullanıcı isteği 2026-11-26; kayıtlı eski sekme anahtarı page.Settings'te eşlenir).
         // "Cihaz güveni" (kullanıcı isteği 2026-12-07): eskiden Cihaz erişimi'nden açılan pencere, artık sekme (ui.devices.SshTrustPanel;
         // eski adı "SSH güveni" — 2026-12-10, kayıtlı eski sekme anahtarı page.Settings'te eşlenir).
@@ -457,14 +486,11 @@ qx.Class.define("ankamon.ui.Shell", {
     __navQuery: "",
     __navOpenSaved: null,
     __navHidden: null,
-    __nodes: null,
     __revealing: false,
     __silentTree: false,
     __justSelected: null,
-    __dragItem: null,
-    __dropTarget: null,
-    __dropLine: null,
-    __dragGhost: null,
+    __sorter: null,
+    __navMenu: null,
     __navPath: null,
     __pathOnlyHost: null,
     __groupCountsLoad: null,
@@ -501,34 +527,6 @@ qx.Class.define("ankamon.ui.Shell", {
         return true; // ne admin ne feature: herkese açık sayfa (ör. Ayarlar — bkz. PAGES)
       }
       return this.__can(page.feature);
-    },
-
-    /**
-     * İzin verilen sayfaları kullanıcının kayıtlı sırasına (bkz. nav_order) göre dizer: önce kayıtlı
-     * sıradaki id'ler o sırayla; kayıtta hiç olmayanlar (yeni eklenen sayfa — ör. sonradan kurulan bir eklentinin
-     * sayfası — ya da kullanıcı hiç sıralamadıysa hepsi) PAGES'teki varsayılan yerlerine: PAGES'te kendilerinden sonra
-     * gelen ilk kayıtlı sayfanın önüne, yoksa sona (kullanıcı isteği 2026-12-04: Mimari "Sistem"den önce — eskiden
-     * kayıtlı sırası olan kullanıcıda yeni sayfa hep Sistem'in arkasına düşüyordu).
-     */
-    __orderedPages(pages) {
-      const byId = {};
-      pages.forEach(p => { byId[p.id] = p; });
-      const ordered = [];
-      (this.__user.nav_order || []).forEach(id => {
-        if (byId[id]) {
-          ordered.push(byId[id]);
-          delete byId[id];
-        }
-      });
-      const saved = new Set(ordered);
-      pages.forEach((p, i) => {
-        if (!byId[p.id]) {
-          return;
-        }
-        const next = pages.slice(i + 1).find(q => saved.has(q));
-        ordered.splice(next ? ordered.indexOf(next) : ordered.length, 0, p);
-      });
-      return ordered;
     },
 
     /**
@@ -754,16 +752,54 @@ qx.Class.define("ankamon.ui.Shell", {
       this.__tree.setSelection([item]);
     },
 
-    /** Sürükleyip bırakma: ağaçtaki sıralamayla aynı kayıt. */
-    navMove(dragged, target, after) {
-      if (dragged !== target && dragged.getParent() === target.getParent()) {
-        this.__placeChild(dragged, target, after);
-        this.__refreshTazeNav();
+    /**
+     * Menünün boş yerine sağ tık menüsü (kullanıcı isteği 2026-12-20; yazı boyutu eskiden kart menünün profil menüsündeydi): yazı
+     * boyutu, tema seçimine geçiş, sürükleyerek değiştirilmiş sırayı geri alma. Yerleşik ağaçta bölmenin sağ menüsüdür.
+     */
+    navMenu() {
+      if (this.__navMenu) {
+        return this.__navMenu;
       }
+      const S = ankamon.ui.Shell;
+      const menu = this.__navMenu = new qx.ui.menu.Menu();
+      const item = (label, run) => {
+        const b = new qx.ui.menu.Button(label).set({ font: "small", paddingTop: 2, paddingBottom: 2 });
+        b.addListener("execute", run);
+        menu.add(b);
+        return b;
+      };
+      const step = delta => () => {
+        this.__setNavFontSize(this.__navFontSize() + delta);
+        this.__refreshTazeNav();
+      };
+      const larger = item("Menü yazısını büyüt", step(1));
+      const smaller = item("Menü yazısını küçült", step(-1));
+      menu.addSeparator();
+      item("Görünüm temasını değiştir…", () => this.__openPage({ page: "settings", tab: "Görünüm" }));
+      const reset = item("Varsayılan menü sırasına dön", () => this.__resetNavOrder());
+      menu.addListener("appear", () => {
+        larger.setEnabled(this.__navFontSize() < S.NAV_FONT_MAX);
+        smaller.setEnabled(this.__navFontSize() > S.NAV_FONT_MIN);
+        reset.setEnabled(this.__navOrderKeys().length > 0 || (this.__user.nav_order || []).length > 0);
+      });
+      return menu;
     },
 
-    navFontStep(delta) {
-      this.__setNavFontSize(this.__navFontSize() + delta);
+    /** Seçeneğin menüde görünen kardeşleri (kendisi dahil), sırayla — sürükleyerek sıralama bunların arasındadır. */
+    navSiblings(item) {
+      return item.getParent().getChildren().filter(n => !n.getUserData("pathOnly") && n.getVisibility() !== "excluded");
+    },
+
+    /** Seçeneği kardeşi target'ın önüne/arkasına taşır ve sırayı kullanıcının hesabında saklar. */
+    navMove(dragged, target, after) {
+      const parent = target.getParent();
+      if (dragged === target || dragged.getParent() !== parent) {
+        return;
+      }
+      const order = parent.getChildren().filter(n => n !== dragged);
+      order.splice(order.indexOf(target) + (after ? 1 : 0), 0, dragged);
+      this.__setChildren(parent, order);
+      this.__saveOrder(parent);
       this.__refreshTazeNav();
     },
 
@@ -831,9 +867,6 @@ qx.Class.define("ankamon.ui.Shell", {
         }
       });
 
-      // __nodes: yalnız KÖK düğümler (sürükle-bırak sırası, nav_order). Alt düğümler (PAGES parent)
-      // üstlerinin altında PAGES'teki sabit sırayla durur; sıralanamaz.
-      this.__nodes = [];
       // groupScoped sayfalar sabit yerde değil, her varlık grubunun altında (bkz. __groupNode).
       const allowed = ankamon.ui.Shell.PAGES.filter(page => this.__allowed(page) && !page.groupScoped);
       // Üst sayfa kullanıcıya kapalıysa bir üstündekinin altına; hiçbiri açık değilse kökte (ör. Bakım kapalı → Anomaliler).
@@ -848,17 +881,10 @@ qx.Class.define("ankamon.ui.Shell", {
         return null;
       };
       const childrenOf = id => allowed.filter(child => parentOf(child) === id);
-      this.__orderedPages(allowed.filter(page => !parentOf(page))).forEach(page => {
-        const node = this.__buildNode(page, childrenOf);
-        root.add(node);
-        this.__nodes.push(node);
-      });
-      // Sıralanabilen YALNIZ Ağ'ın alt seçenekleri (kullanıcı isteği 2026-11-10): ana düğümler ve diğer alt menüler sabit.
-      // Varlıklar her zaman en üstte, taşınamaz (bkz. __pinnedChild). Kayıtlı sıra uygulanır.
-      this.__nodes.filter(n => n instanceof qx.ui.tree.TreeFolder && n.getUserData("page").id === "devices").forEach(n => {
-        n.getChildren().forEach(child => this.__makeChildReorderable(child));
-        this.__applyChildOrder(n);
-      });
+      allowed.filter(page => !parentOf(page)).forEach(page => root.add(this.__buildNode(page, childrenOf)));
+      // Bütün seçenekler, her düzeyde kardeşleri arasında sürüklenerek sıralanır (kullanıcı isteği 2026-12-20; ui.NavSorter).
+      this.__applyOrder(root);
+      this.__createSorter();
       // Aç/kapa oku (Fluent teması satır içi SVG çizer): satır içi SVG yazı taban çizgisine oturup okun aşağı kaymasına yol
       // açıyordu (kullanıcı bildirimi 2026-11-10: kapalı düğümün ▸'si yazının alt kenarına yakın) — ağaçta blok çizilir.
       if (!document.getElementById("ankamon-nav-tree-css")) {
@@ -886,7 +912,7 @@ qx.Class.define("ankamon.ui.Shell", {
         const group = item.getUserData("assetGroup") || 0;
         if (item.getUserData("page").id === "devices" && !group) {
           // "Ağ" kökünün kendi sayfası yok (Akıllı Tahtalar artık grup — 2026-11-23): Varlıklar açılır.
-          const assets = item.getChildren ? item.getChildren().find(n => this.__pinnedChild(n)) : null;
+          const assets = item.getChildren ? item.getChildren().find(n => this.__isAssetsNode(n)) : null;
           if (assets) {
             qx.event.Timer.once(() => this.__tree.setSelection([assets]), this, 0);
           }
@@ -930,11 +956,11 @@ qx.Class.define("ankamon.ui.Shell", {
         }
       });
       // Varlıklar zaten seçiliyken ona yeniden tıklamak bütün varlıkları gösterir (bkz. __showAllAssets).
-      root.getItems(true).filter(n => this.__pinnedChild(n)).forEach(n => n.addListener("tap", () => this.__showAllAssets(n)));
+      root.getItems(true).filter(n => this.__isAssetsNode(n)).forEach(n => n.addListener("tap", () => this.__showAllAssets(n)));
       // Üst başlıktaki yol gösterimi ağacı izler: yeni sayfa/sekme ağaca girince orada da kendiliğinden görünür.
       this.__navPath.attach(this.__tree, item => {
         this.__reveal(item);
-        if (this.__pinnedChild(item) && this.__tree.isSelected(item)) {
+        if (this.__isAssetsNode(item) && this.__tree.isSelected(item)) {
           this.__showAllAssets(item); // seçim değişmez, changeSelection gelmez
           return;
         }
@@ -1171,8 +1197,8 @@ qx.Class.define("ankamon.ui.Shell", {
       }
     },
 
-    /** Ağ ▸ Varlıklar: hep ilk alt seçenek, sürüklenemez ve önüne bir şey bırakılamaz (kullanıcı isteği 2026-11-10). */
-    __pinnedChild(n) {
+    /** Ağ ▸ Varlıklar düğümü (bütün varlıklar). */
+    __isAssetsNode(n) {
       return !!n && !n.getUserData("assetGroup") && !!n.getUserData("page") && n.getUserData("page").id === "network";
     },
 
@@ -1189,130 +1215,134 @@ qx.Class.define("ankamon.ui.Shell", {
       }
     },
 
-    /**
-     * Ağ'ın alt seçeneğini (Akıllı Tahtalar, Sensörler, varlık grupları) aynı düğüm içinde sürüklenebilir yapar. Sürüklerken
-     * (kullanıcı isteği 2026-11-10: bırakmadan yeri görülsün) imleci izleyen bir etiket ve hedef satırın üstünde/altında
-     * nereye yerleşeceğini gösteren kalın bir çizgi çizilir; bırakınca tam oraya (satırın üst yarısı: önüne, alt yarısı:
-     * arkasına) geçer. Sıra kullanıcı başına ui_prefs'te ("nav.children.<ana düğüm>" — __childKey listesi) saklanır.
-     */
-    __makeChildReorderable(item) {
-      if (item.getUserData("childReorder")) {
-        return;
-      }
-      item.setUserData("childReorder", true);
-      if (this.__pinnedChild(item)) {
-        item.set({ droppable: true }); // üzerine bırakılınca arkasına geçer (önüne değil — bkz. __dropPlace)
-      } else {
-        item.set({ draggable: true, droppable: true });
-        item.addListener("dragstart", e => {
-          e.addAction("move");
-          this.__dragItem = item;
-          this.__dragFeedback(item.getLabel());
-        });
-        item.addListener("drag", e => {
-          this.__moveDragFeedback(e.getDocumentLeft(), e.getDocumentTop());
-          this.__showDropLine(e.getDocumentTop());
-        });
-        item.addListener("dragend", () => {
-          this.__dragItem = null;
-          this.__dropTarget = null;
-          this.__hideDragVisuals();
-        });
-      }
-      item.addListener("dragover", e => {
-        // qx: preventDefault = bu hedefe bırakılamaz. Yalnız aynı düğümün kardeşleri arasında.
-        const dragged = this.__dragItem;
-        if (!dragged || dragged === item || dragged.getParent() !== item.getParent()) {
-          e.preventDefault();
-          return;
-        }
-        this.__dropTarget = item;
+    /** Yerleşik ağaçta sürükleyerek sıralama (kart menüde ui.TazeNav kendi satırlarıyla aynısını kurar). */
+    __createSorter() {
+      const tree = this.__tree;
+      const paneEl = () => tree.getChildControl("pane").getContentElement().getDomElement();
+      this.__sorter = new ankamon.ui.NavSorter({
+        scroller: paneEl,
+        itemAt: target => {
+          for (let w = qx.ui.core.Widget.getWidgetByElement(target); w && w !== tree; w = w.getLayoutParent()) {
+            if (w instanceof qx.ui.tree.core.FolderOpenButton) {
+              return null;
+            }
+            if (w instanceof qx.ui.tree.core.AbstractTreeItem) {
+              return w;
+            }
+          }
+          return null;
+        },
+        siblings: item => this.navSiblings(item),
+        block: item => [item, item.hasChildrenContainer() ? item.getChildrenContainer() : null]
+          .map(w => w && w.isSeeable() ? w.getContentElement().getDomElement() : null),
+        commit: (item, target, after) => {
+          this.navMove(item, target, after);
+          qx.ui.core.queue.Manager.flush();
+        },
+        done: () => {}
       });
-      item.addListener("dragleave", () => {
-        if (this.__dropTarget === item) {
-          this.__dropTarget = null;
-          this.__showDropLine(null);
-        }
-      });
-      item.addListener("drop", e => {
-        const dragged = this.__dragItem;
-        const parent = item.getParent();
-        if (!dragged || dragged === item || dragged.getParent() !== parent) {
-          return;
-        }
-        this.__placeChild(dragged, item, this.__dropPlace(item, e.getDocumentTop()) === "after");
-      });
+      tree.addListenerOnce("appear", () => this.__sorter.attach(paneEl()));
+      // Dokunmatikte kısa sürükleme de "tap" üretir: seçim değişmesin.
+      tree.addListener("tap", e => this.__sorter.justDragged() && e.stopPropagation(), this, true);
     },
 
-    /** Kardeş düğümü hedefin önüne/arkasına taşır ve sırayı saklar. */
-    __placeChild(dragged, target, after) {
-      const parent = target.getParent();
-      const order = parent.getChildren().filter(n => n !== dragged);
-      order.splice(order.indexOf(target) + (after ? 1 : 0), 0, dragged);
-      parent.add(...order); // add() zaten-ebeveynli öğeyi önce oradan söker (sırayla yeniden ekler).
-      const key = "nav.children." + parent.getUserData("page").id;
-      const value = order.map(n => this.__childKey(n));
+    /** Düğümün alt seçeneklerini verilen sıraya koyar; seçim ve açık/kapalı durumu korunur. */
+    __setChildren(folder, order) {
+      const selected = this.__tree.getSelection()[0];
+      const [silent, revealing] = [this.__silentTree, this.__revealing];
+      this.__silentTree = this.__revealing = true;
+      try {
+        folder.add(...order); // add() zaten-ebeveynli öğeyi önce oradan söker (sırayla yeniden ekler); sökülen seçim kalkar
+        if (selected && this.__tree.getSelection()[0] !== selected) {
+          this.__tree.setSelection([selected]);
+        }
+      } finally {
+        this.__silentTree = silent;
+        this.__revealing = revealing;
+      }
+    },
+
+    /** Sıra kaydının anahtarı (ui_prefs): varlık grubunun altı gruba, öteki düğümlerinki sayfaya özel. Kök: nav_order. */
+    __orderKey(folder) {
+      const group = folder.getUserData("groupSig") && folder.getUserData("assetGroup");
+      const part = folder.getUserData("self") ? ".self" : folder.getUserData("group") ? `.${folder.getUserData("tab")}` : "";
+      return "nav.children." + (group ? `group.${group}` : (folder.getUserData("page").id + part).replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 60));
+    },
+
+    /** Kullanıcının alt seçenek sırası kayıtları (ui_prefs anahtarları). */
+    __navOrderKeys() {
+      return Object.keys(this.__user.ui_prefs || {}).filter(key => key.startsWith("nav.children."));
+    },
+
+    __savedOrder(folder) {
+      return (folder === this.__tree.getRoot() ? this.__user.nav_order : (this.__user.ui_prefs || {})[this.__orderKey(folder)]) || [];
+    },
+
+    /** Kayıttaki kimlik: kökte sayfa id'si (nav_order biçimi), altta __childKey. */
+    __orderId(folder, n) {
+      return folder === this.__tree.getRoot() ? n.getUserData("page").id : this.__childKey(n);
+    },
+
+    /** Düğümün o anki alt sırasını kullanıcının hesabında saklar (sunucu: users.nav_order / users.ui_prefs). */
+    __saveOrder(folder) {
+      const order = folder.getChildren().filter(n => !n.getUserData("pathOnly")).map(n => this.__orderId(folder, n));
+      // Şu an menüde olmayan kayıtlı seçenek (kapalı eklenti, geçici yetki) yerini korur; silinmiş grup atılır.
+      const old = this.__savedOrder(folder);
+      old.forEach((key, i) => {
+        const gone = key.startsWith("group:") && this.__groupInfo && !this.__groupInfo.has(Number(key.slice(6)));
+        if (!gone && !order.includes(key)) {
+          order.splice(i > 0 ? order.indexOf(old[i - 1]) + 1 : 0, 0, key);
+        }
+      });
+      if (folder === this.__tree.getRoot()) {
+        this.__user.nav_order = order;
+        ankamon.io.Api.put("/auth/nav-order", { order }).catch(() => {
+          // kayıt başarısızsa yalnız kalıcılık kaybolur
+        });
+        return;
+      }
+      const key = this.__orderKey(folder);
       const prefs = this.__user.ui_prefs || (this.__user.ui_prefs = {});
-      prefs[key] = value;
-      ankamon.io.Api.put("/auth/prefs", { key, value }).catch(() => {});
+      prefs[key] = order;
+      ankamon.io.Api.put("/auth/prefs", { key, value: order }).catch(() => {});
+      // Aynı sayfa başka grupların altında da durabilir (Oturumlar): sırası hepsinde aynı.
+      this.__tree.getRoot().getItems(true, true).filter(n => n !== folder && n instanceof qx.ui.tree.TreeFolder && n.getChildren().length && this.__orderKey(n) === key)
+        .forEach(n => this.__applyOrder(n));
     },
 
-    /** Bırakma yeri: satırın üst yarısı "before", alt yarısı "after"; sabit Varlıklar'ın önüne bırakılamaz. */
-    __dropPlace(target, pageY) {
-      const el = target.getContentElement().getDomElement();
-      if (!el) {
-        return "after";
-      }
-      const r = el.getBoundingClientRect();
-      const y = pageY - window.scrollY;
-      return this.__pinnedChild(target) || y > r.top + r.height / 2 ? "after" : "before";
-    },
-
-    /** Hedef satırın üst/alt kenarında yerleşme çizgisi (pageY null: gizle). */
-    __showDropLine(pageY) {
-      const target = this.__dropTarget;
-      const el = target && pageY !== null ? target.getContentElement().getDomElement() : null;
-      if (!this.__dropLine) {
-        const line = this.__dropLine = document.createElement("div");
-        line.style.cssText = "position:fixed;height:3px;border-radius:2px;background:#1a73e8;box-shadow:0 0 0 1px #fff;" +
-          "pointer-events:none;z-index:100000;display:none";
-        document.body.appendChild(line);
-      }
-      if (!el) {
-        this.__dropLine.style.display = "none";
+    /**
+     * Düğümün ve altındakilerin sırası: varsayılan yerleri (navRank — düğüm ilk görüldüğündeki yeri) üstüne kullanıcının kayıtlı
+     * sırası. Sekmeleri yalnız yol gösteriminde olan düğümün altı sıralanmaz.
+     */
+    __applyOrder(folder) {
+      if (!(folder instanceof qx.ui.tree.TreeFolder) || folder.getUserData("pathOnlyHost")) {
         return;
       }
-      const r = el.getBoundingClientRect();
-      const label = target.getChildControl("label").getContentElement().getDomElement();
-      const left = label ? label.getBoundingClientRect().left : r.left;
-      const top = this.__dropPlace(target, pageY) === "after" ? r.bottom - 1 : r.top - 2;
-      Object.assign(this.__dropLine.style, { display: "block", left: left + "px", top: top + "px", width: Math.max(40, r.right - left - 8) + "px" });
-    },
-
-    /** İmleci izleyen yarı saydam etiket (sürüklenen seçeneğin adı). */
-    __dragFeedback(text) {
-      if (!this.__dragGhost) {
-        const ghost = this.__dragGhost = document.createElement("div");
-        ghost.style.cssText = "position:fixed;padding:3px 10px;border-radius:6px;background:rgba(26,115,232,.92);color:#fff;" +
-          "font:13px sans-serif;pointer-events:none;z-index:100001;display:none;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.25)";
-        document.body.appendChild(ghost);
+      const kids = folder.getChildren().slice();
+      kids.forEach((n, i) => n.getUserData("navRank") === null && n.setUserData("navRank", i));
+      const byRank = kids.slice().sort((a, b) => a.getUserData("navRank") - b.getUserData("navRank"));
+      const order = ankamon.ui.Shell.mergeOrder(byRank, n => this.__orderId(folder, n), this.__savedOrder(folder));
+      if (order.some((n, i) => n !== kids[i])) {
+        this.__setChildren(folder, order);
       }
-      this.__dragGhost.textContent = "↕ " + text;
+      kids.forEach(n => this.__applyOrder(n));
     },
 
-    __moveDragFeedback(pageX, pageY) {
-      if (this.__dragGhost) {
-        Object.assign(this.__dragGhost.style, { display: "block", left: (pageX - window.scrollX + 14) + "px", top: (pageY - window.scrollY + 8) + "px" });
-      }
-    },
-
-    __hideDragVisuals() {
-      [this.__dropLine, this.__dragGhost].filter(Boolean).forEach(el => { el.style.display = "none"; });
+    /** Sürükleyerek değiştirilmiş bütün sıraları siler, menü varsayılan sırasına döner. */
+    __resetNavOrder() {
+      this.__navOrderKeys().forEach(key => {
+        delete this.__user.ui_prefs[key];
+        ankamon.io.Api.put("/auth/prefs", { key, value: null }).catch(() => {});
+      });
+      this.__user.nav_order = [];
+      ankamon.io.Api.put("/auth/nav-order", { order: [] }).catch(() => {});
+      this.__applyOrder(this.__tree.getRoot());
+      this.__refreshTazeNav();
     },
 
     /** Alt seçeneğin kalıcı kimliği (sıra kaydı için): grup, sayfanın kendi seçeneği, sekme ya da alt sayfa. */
     __childKey(n) {
-      if (n.getUserData("assetGroup")) {
+      if (n.getUserData("groupSig")) { // grubun altındaki seçenekler de assetGroup taşır
         return "group:" + n.getUserData("assetGroup");
       }
       if (n.getUserData("self")) {
@@ -1322,32 +1352,6 @@ qx.Class.define("ankamon.ui.Shell", {
         return "tab:" + n.getUserData("page").id + ":" + n.getUserData("tab");
       }
       return "page:" + (n.getUserData("page") ? n.getUserData("page").id : n.getLabel());
-    },
-
-    /**
-     * Kayıtlı alt seçenek sırasını uygular: kayıttakiler o sırayla, kayıtta olmayanlar (yeni grup vb.) mevcut yerlerinde.
-     * Varlıklar (__pinnedChild) her durumda en üstte.
-     */
-    __applyChildOrder(folder) {
-      const saved = ((this.__user.ui_prefs || {})["nav.children." + folder.getUserData("page").id]) || [];
-      const pinned = folder.getChildren().find(n => this.__pinnedChild(n));
-      if (!saved.length) {
-        if (pinned && folder.getChildren()[0] !== pinned) {
-          folder.addAt(pinned, 0);
-        }
-        return;
-      }
-      const kids = folder.getChildren().slice();
-      const rank = new Map(saved.map((k, i) => [k, i]));
-      const known = kids.filter(n => rank.has(this.__childKey(n))).sort((a, b) => rank.get(this.__childKey(a)) - rank.get(this.__childKey(b)));
-      // Kayıtlı olanlar kendi aralarında kayıt sırasına girer; kayıtsızlar bulundukları konumu korur.
-      let i = 0;
-      const order = kids.map(n => (rank.has(this.__childKey(n)) ? known[i++] : n));
-      if (pinned) {
-        order.splice(order.indexOf(pinned), 1);
-        order.unshift(pinned);
-      }
-      folder.add(...order);
     },
 
     /**
@@ -1419,6 +1423,7 @@ qx.Class.define("ankamon.ui.Shell", {
       const selectedPage = selected && selected.getUserData("page");
       const selectedTab = selected && selected.getUserData("tab");
       this.__silentTree = true;
+      this.__sorter.cancel(); // sürüklenen satır birazdan yeniden kurulacak
       try {
         old.forEach(n => {
           folder.remove(n);
@@ -1426,11 +1431,12 @@ qx.Class.define("ankamon.ui.Shell", {
         });
         let at = folder.getChildren().indexOf(network) + 1;
         const devicesPage = ankamon.ui.Shell.PAGES.find(p => p.id === "devices");
-        roots.forEach(group => {
+        roots.forEach((group, i) => {
           const node = this.__groupNode(group, devicesPage, childrenOf(group));
           node.setUserData("groupSig", sigOf(group));
+          // Varsayılan yeri Varlıklar'ın ardı, ada göre (kullanıcının sırası __applyOrder'da).
+          node.setUserData("navRank", network.getUserData("navRank") + (i + 1) / (roots.length + 1));
           folder.addAt(node, at++);
-          this.__makeChildReorderable(node);
         });
         // Seçim geri getirme: seçili grup kök ya da alt grup olabilir (ağacın herhangi bir düzeyinde).
         if (selectedId) {
@@ -1444,7 +1450,7 @@ qx.Class.define("ankamon.ui.Shell", {
             this.__tree.setSelection([network]);
           }
         }
-        this.__applyChildOrder(folder);
+        this.__applyOrder(folder);
       } finally {
         this.__silentTree = false;
       }
@@ -1515,7 +1521,7 @@ qx.Class.define("ankamon.ui.Shell", {
       node.setUserData("groupTipSuffix",
         (children.length ? `\nAlt grupları: ${children.map(c => c.name).join(", ")}` : "") +
         "\nTıklayınca grubun cihazları açılır; sağ tıkla düzenlenir, alt grup kurulur ya da silinir." +
-        (parent ? "" : " Sürükleyerek menüdeki yeri değiştirilebilir.") +
+        " Sürükleyerek menüdeki yeri değiştirilebilir." +
         this.__groupMissingSubsHint(group, { sessions, diag, metrics }));
       this.__labelGroupNode(node, group);
       this.__addRetap(node);

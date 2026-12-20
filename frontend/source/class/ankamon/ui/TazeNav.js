@@ -9,7 +9,7 @@
  * seçenekler sağda açılan kutuda durur. Düzen ve renkler temadan gelir (theme.AnkamonSet SPECS nav; Taze'de varsayılanlar).
  *
  * Kendi gezinme mantığı YOK: ui.Shell'in ağacını (gizli) okur ve sürer — ağaç sırası (gruplar Ağ'ın altında), yetkiler, seçim,
- * yeniden tıklayınca yenileme, çift tıklamayla aç/kapa, ok tuşları, sağ menüler, sürükleyip sıralama, açık/kapalı hafızası ve
+ * yeniden tıklayınca yenileme, çift tıklamayla aç/kapa, ok tuşları, sağ menüler, sürükleyip sıralama (ui.NavSorter), açık/kapalı hafızası ve
  * arama süzmesi yerleşik temalardakiyle aynıdır.
  */
 qx.Class.define("ankamon.ui.TazeNav", {
@@ -26,13 +26,25 @@ qx.Class.define("ankamon.ui.TazeNav", {
     const menu = this.__userMenu.getMenu();
     // Açan düğme (UserMenu) ekranda çizilmiyor: Fluent'in menü açılış animasyonu onun konumunu okuyamayıp hata veriyordu.
     menu.resetOpener();
-    let at = 0;
-    [["Menü yazısını büyüt", 1], ["Menü yazısını küçült", -1]].forEach(([label, delta]) => {
-      const b = new qx.ui.menu.Button(label).set({ font: "small", paddingTop: 2, paddingBottom: 2 });
-      b.addListener("execute", () => shell.navFontStep(delta));
-      menu.addAt(b, at++);
+    this.__sorter = new ankamon.ui.NavSorter({
+      scroller: () => this.__scroll,
+      itemAt: target => {
+        const row = this.__collapsed ? null : target.closest(".atz-row");
+        return row ? row.atzItem : null;
+      },
+      siblings: item => shell.navSiblings(item),
+      // Kök seçenek: satırı ve açıksa altındaki liste; alt seçenek: kendi <li>'si.
+      block: item => {
+        const row = this.__rowOf(item);
+        const kids = row && row.nextElementSibling;
+        return !row ? [] : row.parentElement.tagName === "LI" ? [row.parentElement] : [row, kids && kids.matches(".atz-kids") ? kids : null];
+      },
+      commit: (item, target, after) => {
+        shell.navMove(item, target, after);
+        this.__render();
+      },
+      done: () => this.__setPressed(false)
     });
-    menu.addAt(new qx.ui.menu.Separator(), at);
     this.__build();
     this.addListenerOnce("appear", () => {
       this.getContentElement().getDomElement().appendChild(this.__root);
@@ -56,7 +68,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
     };
     document.addEventListener("pointerdown", this.__onOutside, true);
     // click, pointerup'tan sonra gelir: çizim bir tur sonra.
-    this.__onRelease = () => setTimeout(() => !this.isDisposed() && this.__setPressed(false), 0);
+    this.__onRelease = () => setTimeout(() => !this.isDisposed() && !this.__sorter.isActive() && this.__setPressed(false), 0);
     ["pointerup", "pointercancel"].forEach(type => document.addEventListener(type, this.__onRelease, true));
   },
 
@@ -65,6 +77,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
     document.removeEventListener("pointerdown", this.__onOutside, true);
     ["pointerup", "pointercancel"].forEach(type => document.removeEventListener(type, this.__onRelease, true));
     this.__closeFlyout();
+    this.__sorter.dispose();
     this.__userMenu.getMenu().dispose();
     this.__userMenu.dispose();
   },
@@ -149,8 +162,6 @@ qx.Class.define("ankamon.ui.TazeNav", {
       ".atz.plusline .atz-kids>li::before{display:none}.atz.plusline .atz-kids>li::after{display:none}",
       ".atz.plusline .atz-kids::before{content:'';position:absolute;left:0;top:4px;bottom:4px;width:1px;background:var(--line)}",
       ".atz.plusline .atz-kids::after{content:'';position:absolute;left:-1.5px;top:50%;width:4px;height:4px;border-radius:50%;background:var(--line)}",
-      ".atz-drop-before::after,.atz-drop-after::after{content:'';position:absolute;left:4px;right:4px;height:3px;border-radius:2px;background:#1a73e8;top:-2px}",
-      ".atz-drop-after::after{top:auto;bottom:-2px}",
       /* Kullanıcı kartı */
       ".atz-user{display:flex;align-items:center;gap:9px;flex:none;height:42px;border-top:1px solid var(--sep);margin-top:6px;padding:6px 5px 0;cursor:pointer;user-select:none}",
       ".atz-user.up{border-top:0;border-bottom:1px solid var(--sep);margin:0 0 8px;padding:0 5px 7px}",
@@ -235,7 +246,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
     __flyout: null,
     __flyItem: null,
     __flyTimer: null,
-    __dragged: false,
+    __sorter: null,
     __pressed: false,
     __renderAfterPress: false,
     __onRelease: null,
@@ -394,6 +405,13 @@ qx.Class.define("ankamon.ui.TazeNav", {
       this.__scroll = this.__el("div", "atz-scroll", main);
       this.__scroll.tabIndex = 0;
       this.__scroll.addEventListener("pointerdown", () => this.__setPressed(true));
+      this.__sorter.attach(this.__scroll);
+      // Boş yere (ve kendi menüsü olmayan satıra) sağ tık: menü ayarları (kullanıcı isteği 2026-12-20).
+      root.addEventListener("contextmenu", e => {
+        if (e.target !== this.__search) {
+          this.__openMenuAt(this.__shell.navMenu(), e);
+        }
+      });
       this.__scroll.addEventListener("keydown", e => this.__onTreeKey(e));
       this.__scroll.addEventListener("scroll", () => this.__closeFlyout());
       // qx kök öğesi tekerlek olayını kendi kaydırmasına alır; yerel kaydırma çalışsın.
@@ -548,47 +566,6 @@ qx.Class.define("ankamon.ui.TazeNav", {
       return [...(bar ? this.__bar.children : this.__scroll.querySelectorAll(".atz-row"))].find(el => el.atzItem === item) || null;
     },
 
-    /** Ağ'ın alt seçeneklerini sürükleyip sıralama: ağaçtaki kuralların aynısı (kardeşler arasında; Varlıklar hep başta). */
-    __makeDraggable(item, row) {
-      row.addEventListener("pointerdown", down => {
-        this.__dragged = false;
-        if (down.button !== 0 || this.__collapsed) {
-          return;
-        }
-        let target = null;
-        let after = false;
-        const clear = () => this.__scroll.querySelectorAll(".atz-drop-before,.atz-drop-after")
-          .forEach(el => el.classList.remove("atz-drop-before", "atz-drop-after"));
-        const move = e => {
-          if (!this.__dragged && Math.abs(e.clientY - down.clientY) < 6) {
-            return;
-          }
-          this.__dragged = true;
-          clear();
-          const over = [...this.__scroll.querySelectorAll(".atz-row")].find(el => {
-            const r = el.getBoundingClientRect();
-            return e.clientY >= r.top && e.clientY <= r.bottom;
-          });
-          target = over && over.atzItem !== item && over.atzItem.getUserData("childReorder") && over.atzItem.getParent() === item.getParent() ? over.atzItem : null;
-          if (target) {
-            const r = over.getBoundingClientRect();
-            after = !target.isDraggable() || e.clientY > r.top + r.height / 2; // Varlıklar sabit: yalnız arkasına
-            over.classList.add(after ? "atz-drop-after" : "atz-drop-before");
-          }
-        };
-        const up = () => {
-          document.removeEventListener("pointermove", move, true);
-          document.removeEventListener("pointerup", up, true);
-          clear();
-          if (target) {
-            this.__shell.navMove(item, target, after);
-          }
-        };
-        document.addEventListener("pointermove", move, true);
-        document.addEventListener("pointerup", up, true);
-      });
-    },
-
     /** Bir düğümün satırı ve (açıksa) alt ağacı. inFly: uçan kutudaki satır. */
     __renderItem(item, parent, depth, inFly) {
       const spec = this.__spec;
@@ -622,9 +599,6 @@ qx.Class.define("ankamon.ui.TazeNav", {
         const count = String(item.getLabel()).slice(group.name.length).trim();
         this.__el("span", "atz-cnt", row, spec.badges ? count.replace(/[()]/g, "") : count);
       }
-      if (item.getUserData("childReorder") && item.isDraggable() && !inFly) {
-        this.__makeDraggable(item, row);
-      }
       const toggle = () => item.setOpen(!item.getOpen());
       if (kids.length) {
         const chev = this.__el("span", "atz-chev", row);
@@ -636,10 +610,6 @@ qx.Class.define("ankamon.ui.TazeNav", {
       }
 
       row.addEventListener("click", e => {
-        if (this.__dragged) {
-          this.__dragged = false;
-          return;
-        }
         // Satırlar her çizimde yenilendiğinden dblclick olayı güvenilmez: ikinci tıklama düğümden tanınır.
         const twice = this.__tapItem === item && e.timeStamp - this.__tapAt < 500; // girdinin zamanı: ilk tıklama sayfayı kurarken gecikebilir
         this.__tapItem = twice ? null : item;
@@ -672,9 +642,12 @@ qx.Class.define("ankamon.ui.TazeNav", {
 
     __openContextMenu(item, e) {
       const menu = item.getContextMenu();
-      if (!menu) {
-        return;
+      if (menu) {
+        this.__openMenuAt(menu, e);
       }
+    },
+
+    __openMenuAt(menu, e) {
       e.preventDefault();
       e.stopPropagation();
       const at = { left: e.clientX, top: e.clientY };
