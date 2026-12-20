@@ -168,6 +168,9 @@ ext/<ad>/
   süren işi (ör. antivirüs taraması): `poll()` `{text, hint?}` ya da `null` döndürür; doluyken alt çubukta dönen halka ve
   kısa metin görünür, tıklanınca `open()` (ör. `ui.Shell.OPEN_PAGE` ile eklentinin sekmesi). Sekme gizliyken sorulmaz.
 
+- **Profil menüsü maddesi:** `ankamon.ext.Extensions.addUserMenuItem({key, label, run(user), visible?(user)})` — kullanıcı adına
+  tıklanınca açılan menüde Çıkış'ın üstüne madde ekler (ör. destek penceresi). `visible` yalnız görünürlüktür, yetki sunucuda denetlenir.
+
 - **Çekirdek sayfasına sekme:** `ankamon.ext.Extensions.addPageTab(sayfa, {key, label, feature, before?, help?, create(page)})`
   — şimdilik `"anomalies"` (Sağlık). Sekme yetkili kullanıcıda kurulur; ağaç yaprağı ve sayfanın görünürlüğü (yalnız bu
   sekmeye yetkili kullanıcı da sayfayı görür) kendiliğinden gelir; `help` Sağlık ▸ Yardım ▸ Kılavuz'a eklenen HTML bölümü.
