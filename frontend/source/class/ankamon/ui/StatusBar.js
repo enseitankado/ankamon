@@ -77,7 +77,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
       ["ram", "RAM", 190, null],
       ["disk", "Disk", 168, null],
       ["net", "Ağ trafiği", 180, null],
-      ["temp", "Sıcaklık", 274, null]
+      ["temp", "Sıcaklık", 300, null]
     ],
     PREFS_KEY: "statusbar.panels",
     /** Panele tıklanınca açılan kaynak kullanımı ayrıntısı (ui.statusbar.ServerUsageWindow; yalnız yönetici) — ipucu satırı. */
@@ -1097,9 +1097,11 @@ qx.Class.define("ankamon.ui.StatusBar", {
           return `${label} —`;
         }
         const text = `${label} ${Math.round(v)}°`;
-        return v >= S.HOT[kind] ? `<span style="color:#e74c3c;font-weight:bold">⚠ ${text}</span>` : text;
+        return v >= S.HOT[kind] ? `<span style="color:#e74c3c;font-weight:bold">${text}</span>` : text;
       };
-      panel.setText(`${part("cpu", "CPU")} · ${part("disk", "Disk")} · ${part("board", "Anakart")}`);
+      // Uyarı simgesi değer başına değil bir kez: üçü birden sıcakken son değer panelden taşmasın.
+      const hot = Object.keys(S.HOT).some(kind => t[kind] >= S.HOT[kind]);
+      panel.setText(`${hot ? "⚠ " : ""}${part("cpu", "CPU")} · ${part("disk", "Disk")} · ${part("board", "Anakart")}`);
       const line = kind => `${S.KINDS[kind][0]}: ` + (t[kind] === null || t[kind] === undefined ? S.MISSING[kind] : S.degrees(t[kind]));
       panel.setToolTipText(this.__usageTip("temp", "Ankamon sunucusunun sıcaklıkları\n" + ["cpu", "disk", "board"].map(line).join("\n")));
     },
