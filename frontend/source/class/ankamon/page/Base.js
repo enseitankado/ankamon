@@ -1328,18 +1328,22 @@ qx.Class.define("ankamon.page.Base", {
           paint();
         }
       });
-      model.addListener("dataChanged", e => {
-        const d = e.getData();
-        if (d && d.firstColumn === 1 && d.lastColumn === 1) {
-          return; // kutuların kendi güncellemesi
-        }
+      // Yenileme (dataChanged) ve sıralama (sorted) satırların yerini değiştirir: seçim kimlikle yeniden kurulur.
+      const restore = () => {
         restoring = true;
         const rows = rowsWhere(id => chosen.has(id));
         select(rows);
         restoring = false;
         chosen = new Set(rows.map(r => model.getValue(0, r)));
         paint();
+      };
+      model.addListener("dataChanged", e => {
+        const d = e.getData();
+        if (!d || d.firstColumn !== 1 || d.lastColumn !== 1) { // kutuların kendi güncellemesi değil
+          restore();
+        }
       });
+      model.addListener("sorted", restore);
       // Tablo tıklanan satırı tek başına seçer; kutuya tıklamada önceki seçim (tıklamadan ÖNCE alınır) korunur.
       let before = new Set();
       table.addListener("pointerdown", () => before = new Set(chosen), this, true);
@@ -1353,7 +1357,8 @@ qx.Class.define("ankamon.page.Base", {
         if (!next.delete(id)) {
           next.add(id);
         }
-        select(rowsWhere(x => next.has(x)));
+        // Tablonun kendi satır seçimi bu olaydan önce de sonra da gelebiliyor: en son söz için bir tur ertelenir.
+        qx.event.Timer.once(() => !table.isDisposed() && select(rowsWhere(x => next.has(x))), null, 0);
       });
       // Ctrl/⌘+A: görünen bütün satırlar; hepsi seçiliyse seçim kalkar.
       table.addListener("keydown", e => {
