@@ -1288,6 +1288,8 @@ qx.Class.define("ankamon.page.Base", {
       sm.setSelectionMode(qx.ui.table.selection.Model.MULTIPLE_INTERVAL_SELECTION);
       // Sıralamada seçim silinmesin: aşağıda satır kimliğiyle yeni yerine taşınır.
       table.setResetSelectionOnHeaderTap(false);
+      // Boyalı satır = işaretli satır: odak satırı ayrıca boyanmaz.
+      table.getDataRowRenderer().setHighlightFocusRow(false);
       columnModel.setDataCellRenderer(1, new ankamon.ui.table.CheckRenderer());
       columnModel.getBehavior().setWidth(1, 32);
       model.setColumnSortable(1, false);
