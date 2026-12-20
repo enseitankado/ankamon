@@ -42,8 +42,8 @@ use Ankamon\Core\Shutdown;
 
 final class AuthApi
 {
-    /** Varsayılan tema (Registry.DEFAULT ve users.theme sütun varsayılanı, göç 079 ile aynı; kullanıcı isteği 2026-12-03). */
-    private const DEFAULT_THEME = 'fluent-light';
+    /** Varsayılan tema (Registry.DEFAULT ve users.theme sütun varsayılanı, göç 118 ile aynı; kullanıcı isteği 2026-12-20). */
+    private const DEFAULT_THEME = 'ankamon-3';
 
     /** frontend/source/class/ankamon/theme/Registry.js ile birebir eşleşmeli anahtarlar. */
     private const THEMES = [

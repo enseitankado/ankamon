@@ -74,8 +74,8 @@ qx.Class.define("ankamon.theme.Registry", {
       // qooxdoo Mobile Showcase (Indigo) görünümü — dokunmatik ekran için büyük yazı ve yüksek satırlar (kullanıcı isteği 2026-12-15).
       "mobile": { theme: ankamon.theme.ThemeMobile, label: "Mobil (qooxdoo Mobile Showcase, dokunmatik)", fluent: true, touch: true }
     },
-    // Yeni hesapların ve giriş ekranının teması: Fluent Açık (Windows 11) — kullanıcı isteği 2026-12-03 (göç 079).
-    DEFAULT: "fluent-light",
+    // Yeni hesapların ve giriş ekranının teması: Ankamon 3 — kullanıcı isteği 2026-12-20 (göç 118).
+    DEFAULT: "ankamon-3",
 
     /** Verilen anahtara karşılık gelen temayı anında uygular; bilinmeyen/boş anahtar varsayılana düşer. */
     /** Uygulanan tema dokunmatik (Mobil) mi: grid satırları ve menü yazısı büyür (bkz. page.Base, ui.Shell). */
