@@ -35,6 +35,8 @@ LockedHint'i (başka bir kilit programı kullanılırsa) "yes". Uzak (SSH, Seat 
 
 Oturum başına "Age=<saniye>" (oturum ne kadar önce açıldı) da okunur: log göndermeyen cihazların oturum geçmişi bununla
 tutulur (tasks/device_sessions.from_probe). Süre cihazın kendi saatinde hesaplanır, saati yanlış cihazda da doğrudur.
+Saat pili olmayan cihaz (ör. Raspberry Pi) eski saatle açılıp oturumdan sonra ağ saatine geçer; bu yüzden süre, saat
+değişiminden etkilenmeyen açılış sayacını (oturumun açılışından beri geçen süre) aşamaz.
 """
 
 from __future__ import annotations
@@ -51,7 +53,9 @@ for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '$4 == "seat0" {
   echo "S"
   loginctl show-session "$s" -p Name -p Class -p Active -p LockedHint 2>/dev/null
   t=$(LC_ALL=C loginctl show-session "$s" -p Timestamp 2>/dev/null | cut -d= -f2-)
-  [ -n "$t" ] && t=$(date -d "$t" +%s 2>/dev/null) && [ -n "$t" ] && echo "Age=$(( $(date +%s) - t ))"
+  m=$(loginctl show-session "$s" -p TimestampMonotonic 2>/dev/null | cut -d= -f2)
+  [ -n "$t" ] && t=$(date -d "$t" +%s 2>/dev/null) && [ -n "$t" ] && awk -v a="$(( $(date +%s) - t ))" -v m="${m:-0}" '
+    { u = int($1 - m / 1000000); if (m > 0 && u >= 0 && (a < 0 || a > u)) a = u; print "Age=" a }' /proc/uptime
 done
 vt=$(cat /sys/class/tty/tty0/active 2>/dev/null)
 set -- $(ps -eo args= | awk -v vt="vt${vt#tty}" '
