@@ -140,6 +140,9 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       { id: "mimari", label: "Mimari (bina planları)",
         hint: "Tesis binalarının kat planları, cihazların ve erişim noktalarının yeri (eklenti); cihaz yetkisi gerektirmez",
         keys: ["mimari", "mimari.edit"] },
+      { id: "termal", label: "Termal Harita",
+        hint: "Salonların yaklaşık sıcaklığı: haritayı görme, salonda termometreyle ölçülen değeri girme, ölçüm isteme (eklenti)",
+        keys: ["termal", "termal.manage", "termal.olcum"] },
       { id: "windows", label: "Windows",
         hint: "Windows cihazlarda Yönet ▸ Windows: dosya temizliği, performans, mahremiyet, program kurulumu, Windows ayarları, "
           + "onarım, uygulama kaldırma — her biri ayrı görme / çalıştırma; agresif seçenekler ayrıca (eklenti)",
@@ -228,14 +231,14 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         hint: "Yalnız bakar: genel bakış, cihaz listesi ve varlık grupları, ekranları canlı izleme. Cihazda hiçbir "
           + "işlem yapamaz (yalnız ekranı uyandırıp uyutabilir ve oturumları sorgulayabilir); sohbet, kilit, komut yok. Bina "
           + "planlarını ve Wi-Fi Monitör'ü (çevredeki telefonlar, erişim noktaları) görür, değiştiremez.",
-        keys: ["dashboard", "devices", "network", "screen", "mimari", "wifi"] },
+        keys: ["dashboard", "devices", "network", "screen", "mimari", "wifi", "termal", "termal.olcum"] },
       { id: "ogretmen", label: "Ders öğretmeni",
         hint: "Sınıftaki cihazı izler ve öğrenciyle etkileşir: cihaz listesi ve varlık grupları, ekranı izleme ve "
           + "görüntüsünü alma, sohbet, kendi ekranını yansıtma, web sitesi açma, ekran ve klavye/fare/dokunmatik kilidi, sesi "
           + "kapatma/ayarlama/sınırlama; bina planlarını ve Wi-Fi Monitör'ü görme. Komut çalıştıramaz, cihazı kapatamaz, ayar "
           + "değiştiremez.",
         keys: ["dashboard", "devices", "network", "screen", "screen.screenshot", "screen.web", "screen.lock", "screen.input",
-          "devices.chat", "cast", "devices.sound", "mimari", "wifi"] },
+          "devices.chat", "cast", "devices.sound", "mimari", "wifi", "termal", "termal.olcum"] },
       { id: "idareci", label: "İdareci / müdür yardımcısı",
         hint: "İzleme ve raporlar: genel bakış, ekranları izleme ve görüntü alma, oturumlar / kullanımlar / loglar, sağlık ve "
           + "sensörler, Varlıklar, Ankamon oturum denetimi, demirbaş kartları (salt okunur) ve raporları, arıza kaydı açma "
@@ -244,7 +247,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         keys: ["dashboard", "devices", "screen", "screen.screenshot", "logs", "logs.system", "logs.command", "anomalies",
           "anomalies.status", "anomalies.reports", "anomalies.history", "anomalies.notify", "anomalies.kinds", "metrics", "network",
           "logins", "demirbas", "demirbas.cihazlar", "demirbas.raporlar", "ariza", "ariza.arizalar", "ariza.arizalar.manage",
-          "ariza.servis", "mimari", "wifi", "wifi.ap"] },
+          "ariza.servis", "mimari", "wifi", "wifi.ap", "termal", "termal.olcum", "termal.manage"] },
       { id: "demirbas", label: "Demirbaş ve arıza sorumlusu",
         hint: "Demirbaş ve arıza takibi: cihaz ve varlık kayıtlarını düzenleme, demirbaş kartları, arıza künyeleri ve dış "
           + "servis (silme dahil), sağlık / sorun tespiti ve sensörler, bina planları (Mimari). Ekran izleme ve komut yok.",
@@ -263,7 +266,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
           "devices.users", "devices.passwords", "devices.login", "devices.sound", "demirbas", "demirbas.cihazlar",
           "demirbas.cihazlar.manage", "demirbas.raporlar", "ariza", "ariza.arizalar", "ariza.arizalar.manage", "ariza.servis",
           "ariza.servis.manage", "mimari", "mimari.edit", "etap.ahenk", "etap.ahenk.manage", "wifi", "wifi.manage", "wifi.ap",
-          "wifi.ap.manage"] },
+          "wifi.ap.manage", "termal", "termal.olcum", "termal.manage"] },
       { id: "bt", label: "Bilişim öğretmeni / BT sorumlusu",
         hint: "Tesisin günlük işletmesi: cihaz ve ağ yönetiminin tamamı (cihaz yönetici yetkisiyle komut, dosya sistemi, TiHA, parolalar, web "
           + "filtresi, bildirimler, zamanlanmış görevler dahil; Sistem ekranlarını görür). Kalıcı veri silme (loglar/oturum "
