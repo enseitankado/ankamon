@@ -219,19 +219,15 @@ class RunGateTest(_Fixture):
         self.assertEqual(gate.call_args.kwargs["secrets"], ["gizli"])
         self.assertIn(("out", "✓ ali: parola ayarlandı"), ev.items)
 
-    def test_windows_action_failure_and_rejected_password(self):
+    def test_failure_and_rejected_password(self):
         ev = _Events()
-        with mock.patch.object(ansible_gate, "run_one", return_value=_res(rc=1, stdout="✗ ali: silinemedi")) as gate:
-            res = stream.run_gate({"ip": "192.0.2.5"}, "Administrator", "p", body="exit 1", env={"KULLANICILAR": "ali"},
-                                  timeout=60, events=ev, family="windows")
+        with mock.patch.object(ansible_gate, "run_one", return_value=_res(rc=1, stdout="✗ ali: silinemedi")):
+            res = stream.run_gate({"ip": "192.0.2.5"}, "root", "p", body="exit 1", env={"KULLANICILAR": "ali"},
+                                  timeout=60, events=ev)
         self.assertEqual((res["status"], res["rc"]), ("failed", 1))
         self.assertIn("✗ ali: silinemedi", res["output"])
-        payload = _payload(gate.call_args.kwargs["stdin"])
-        self.assertIn("$ErrorActionPreference = 'Continue'", payload)
-        self.assertTrue(payload.rstrip().endswith("else { exit 1 }"))
         with mock.patch.object(ansible_gate, "run_one", return_value=_res(status="unreachable", rc=5)):
-            res = stream.run_gate({"ip": "192.0.2.5"}, "a", "p", body="x", env=None, timeout=60, events=_Events(),
-                                  family="windows")
+            res = stream.run_gate({"ip": "192.0.2.5"}, "a", "p", body="x", env=None, timeout=60, events=_Events())
         self.assertEqual(res["status"], "unreachable")
         self.assertIn("parola reddedildi", res["output"])
 

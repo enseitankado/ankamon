@@ -218,6 +218,21 @@ def ext_taskmgr_agent(family: str, disabled: frozenset[str] | set[str] = frozens
     return None
 
 
+def ext_perf_agent(family: str, disabled: frozenset[str] | set[str] = frozenset()) -> str | None:
+    """Linux dışı ailenin «Başarım» görünümü ajanı: kapalı olmayan bir eklentinin ext/<ad>/perf/agent.<uzantı> dosyası. Yoksa
+    None (köprü 4031). Çıktısı screen/perf.py'deki /proc döngüsünün satırlarıyla aynıdır. Kullanıcı isteği 2026-12-20: başarım
+    verisi Windows istemcilerde de."""
+    import glob
+    script = script_name(family)
+    if not script or "." not in script:
+        return None
+    ext_dir = os.environ.get("EXT_DIR", "/opt/ankamon/ext")
+    for path in sorted(glob.glob(os.path.join(ext_dir, "*", "perf", "agent" + os.path.splitext(script)[1]))):
+        if os.path.basename(os.path.dirname(os.path.dirname(path))) not in disabled:
+            return path
+    return None
+
+
 def ext_chat_scripts(family: str, disabled: frozenset[str] | set[str] = frozenset()) -> tuple[str, str] | None:
     """Linux dışı ailenin sohbet betikleri (ajan, pencere): kapalı olmayan bir eklentinin ext/<ad>/chat/agent.<uzantı> ve
     window.<uzantı> dosyaları. Yoksa None. Kullanıcı isteği 2026-12-20: sohbet Windows istemcilerde de (kodu Windows eklentisinde)."""

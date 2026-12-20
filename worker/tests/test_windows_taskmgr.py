@@ -28,6 +28,7 @@ python3 -m unittest discover -s worker/tests"""
 
 import base64
 import os
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -78,11 +79,34 @@ class TaskmgrAgentLookupTest(unittest.TestCase):
         self.assertGreater(len(chunks), 1)
         self.assertEqual(base64.b64decode(b"".join(chunks)).decode("utf-8"), script)
 
-    def test_perf_gate_is_separate_from_taskmgr(self):
-        # Ekranlar ▸ Başarım (/proc döngüsü) yalnız Linux; görev yöneticisi eklenti etkinken Windows'ta da var.
-        self.assertTrue(platforms.function_supported("screen_perf", "linux"))
-        self.assertFalse(platforms.function_supported("screen_perf", "windows"))
-        self.assertTrue(platforms.function_supported("taskmgr", "linux"))
+    def test_perf_is_supported_on_windows(self):
+        # Ekranlar ▸ Başarım Windows'ta da (kullanıcı isteği 2026-12-20): ajan eklentide, satırları /proc döngüsüyle aynı.
+        with mock.patch.dict(os.environ, {"EXT_DIR": os.path.join(ROOT, "ext")}):
+            self.assertIsNotNone(platforms.ext_perf_agent("windows"))
+            self.assertIsNone(platforms.ext_perf_agent("windows", {"windows"}))   # eklenti kapalı → köprü 4031
+            self.assertIsNone(platforms.ext_perf_agent("linux"))
+
+
+class PerfFrameTest(unittest.TestCase):
+    """Windows ajanının gerçek cihazdan alınmış çerçevesi Linux çözümleyicisinden geçer (screen/perf.py)."""
+
+    @staticmethod
+    def _frame(user, system, idle, irq):
+        return (f"cpu {user} 0 {system} {idle} 0 {irq} 0 0|cpu0 {user} 0 {system} {idle} 0 {irq} 0 0|MemTotal: 16697168 kB|"
+                "MemFree: 2577232 kB|Buffers: 38980 kB|Cached: 7874012 kB|SwapTotal: 2490368 kB|SwapFree: 2423132 kB|U 557965|"
+                "L 1.80 1.75 1.70 2/1058 0|P 138").split("|")
+
+    def test_message(self):
+        with mock.patch.dict(sys.modules, {} if "tornado" in sys.modules else {"tornado": mock.MagicMock(),
+                                                                              "tornado.websocket": mock.MagicMock()}):
+            from ankamon.screen import perf
+        msg = perf._message(perf._parse(self._frame(100, 50, 1000, 10)), perf._parse(self._frame(130, 60, 1055, 15)))  # noqa: SLF001
+        self.assertEqual(msg["cpus"], [[30.0, 0.0, 15.0, 0.0]])
+        self.assertEqual(msg["cpu"], 45.0)
+        self.assertEqual(msg["mem"], {"total": 16697168, "used": 6206944, "buffers": 38980, "cache": 7874012})
+        self.assertEqual(msg["swap"]["used"], 67236)
+        self.assertEqual((msg["load"], msg["running"], msg["threads"], msg["tasks"], msg["uptime"]),
+                         ([1.8, 1.75, 1.7], 2, 1058, 138, 557965))
 
 
 if __name__ == "__main__":

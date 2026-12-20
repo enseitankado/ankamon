@@ -145,15 +145,34 @@ def _wrapper_powershell(body: str, env: dict | None) -> str:
 _MAX_POWERSHELL_CMDLINE = 8000
 
 
-def remote_command(body: str, env: dict | None, shell: str = "bash") -> str:
-    """Hedefin kabuğuna göre SSH ile gönderilecek komut satırı (bkz. ankamon/platforms.py, platforms/README.md)."""
+def remote_command(body: str, env: dict | None, shell: str = "bash", secret: bool = False) -> tuple[str, bytes | None]:
+    """Hedefin kabuğuna göre (SSH ile gönderilecek komut satırı, standart girdi ya da None); bkz. ankamon/platforms.py.
+
+    Windows'ta betik komut satırına sığmıyorsa ya da parola gibi gizli değer taşıyorsa standart girdiden gider
+    (platforms.powershell_agent): çıktı yine satır satır canlı akar. Önceden uzun betikler Ansible kapısından çalışıyordu ve
+    bütün satırlar iş bitince bir kerede geliyordu (kullanıcı isteği 2026-12-20: "her adımda süreç satırı gelsin")."""
     if shell == "powershell":
         from .. import platforms
-        cmd = platforms.powershell_command(_wrapper_powershell(body, env))
-        if len(cmd) > _MAX_POWERSHELL_CMDLINE:
-            raise ValueError(f"PowerShell betiği Windows komut satırı için çok uzun ({len(cmd)} > {_MAX_POWERSHELL_CMDLINE} karakter).")
-        return cmd
-    return "bash -c " + shlex.quote(_wrapper(body, env))
+        script = _wrapper_powershell(body, env)
+        cmd = "" if secret else platforms.powershell_command(script)
+        if secret or len(cmd) > _MAX_POWERSHELL_CMDLINE:
+            return platforms.powershell_agent(script)
+        return cmd, None
+    return "bash -c " + shlex.quote(_wrapper(body, env)), None
+
+
+def _feed(pipe, data: bytes) -> None:
+    """Betiği standart girdiye yazar ve kapatır; bağlantı kurulamadan kapanan boru hata sayılmaz (çıkış kodu anlatır)."""
+    try:
+        pipe.write(data)
+        pipe.flush()
+    except OSError:
+        pass
+    finally:
+        try:
+            pipe.close()
+        except OSError:
+            pass
 
 
 def _reader(pipe, kind: str, out: queue.Queue, powershell: bool = False) -> None:
@@ -179,17 +198,18 @@ def run(device: dict, user: str, password: str, *, body: str, env: dict | None, 
     target = f"{user}@{device['ip']}"
     events.add("info", f"Bağlanılıyor: {device['ip']} …" + (" (PowerShell)" if shell == "powershell" else ""))
     started = time.monotonic()
-    try:
-        remote = remote_command(body, env, shell)
-    except ValueError as e:
-        events.add("fail", str(e))
-        return {"status": "failed", "rc": None, "output": str(e)}
+    # Bağlantı (ve Windows'ta PowerShell'in açılışı) birkaç saniye sürebilir: ilk satır hemen görünsün.
+    events.flush()
+    remote, feed = remote_command(body, env, shell, secret=bool(secrets))
     cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, target, remote]
     penv = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
     if secrets:
         # SSH etkinlik kaydı bu değerleri (düz ve kabuk tırnaklı yazımlarıyla) *** yapar (bkz. ankamon-sshpass.sh).
         penv["ANKAMON_SSHLOG_MASK"] = "\n".join(v for s in secrets for v in (str(s), shlex.quote(str(s))) if v)
-    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=penv)
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL if feed is None else subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, env=penv)
+    if feed is not None:
+        threading.Thread(target=_feed, args=(proc.stdin, feed), daemon=True).start()
     q: queue.Queue = queue.Queue()
     for pipe, kind in ((proc.stdout, "out"), (proc.stderr, "err")):
         threading.Thread(target=_reader, args=(pipe, kind, q, shell == "powershell"), daemon=True).start()
@@ -263,18 +283,13 @@ def run(device: dict, user: str, password: str, *, body: str, env: dict | None, 
 def run_gate(device: dict, user: str, password: str, *, body: str, env: dict | None, timeout: int,
              events: Events, secrets: list | tuple = (), family: str = "linux") -> dict:
     """run() gibi (aynı dönüş ve olaylar), Ansible kapısından: betik ve değerleri uzak komutun standart girdisinden
-    (executor/session_family.stdin_command — Linux'ta bash, Windows'ta PowerShell). Çıktı iş bitince bir kerede gelir (Ansible
-    canlı akış vermez); parola gibi değerler komut satırına ve süreç listesine düşmez. Kullanıcı isteği 2026-12-10:
-    Kullanıcı/oturum menüsünün işlemleri Linux ve Windows'ta Ansible altyapısıyla."""
+    (executor/session_family.stdin_command). Çıktı iş bitince bir kerede gelir (Ansible canlı akış vermez); parola gibi değerler
+    komut satırına ve süreç listesine düşmez. Kullanıcı isteği 2026-12-10: Kullanıcı/oturum menüsünün işlemleri Ansible
+    altyapısıyla. Windows hazır komutları buradan geçmez: run() parolayı da standart girdiden verir ve canlı akar (2026-12-20)."""
     from ..executor import ansible_gate, session_family
-    powershell = session_family.is_powershell(family)
-    events.add("info", f"Bağlanılıyor: {device['ip']} …" + (" (PowerShell)" if powershell else ""))
+    events.add("info", f"Bağlanılıyor: {device['ip']} …")
     events.flush()
     started = time.monotonic()
-    if powershell:
-        # Hazır işlem sarmalayıcısıyla aynı kurallar: hata akışı sürer, betik exit etmediyse son komutun sonucu.
-        body = ("$ErrorActionPreference = 'Continue'\n" + body
-                + "\nif ($LASTEXITCODE) { exit $LASTEXITCODE } elseif ($?) { exit 0 } else { exit 1 }\n")
     command, stdin = session_family.stdin_command(family, body, env)
     res = ansible_gate.run_one(device, user, password, command=command, stdin=stdin, timeout=timeout,
                                connect_timeout=min(timeout, 10), secrets=secrets)
@@ -295,16 +310,6 @@ def run_gate(device: dict, user: str, password: str, *, body: str, env: dict | N
     kept: list[str] = []
     for kind, stream_text in (("out", res.get("stdout") or ""), ("err", res.get("stderr") or "")):
         for line in stream_text.splitlines():
-            if powershell:
-                line = _ANSI_RE.sub("", line)
-                if kind == "err":
-                    decoded = clixml_lines(line)
-                    if decoded is not None:
-                        for part in decoded:
-                            if part.strip() and len(kept) < _MAX_LINES:
-                                kept.append(part[:_MAX_LINE])
-                                events.add(kind, part[:_MAX_LINE])
-                        continue
             if kind == "out" and _DATA_RE.match(line):
                 events.add("data", line[:_MAX_DATA_LINE])
                 continue

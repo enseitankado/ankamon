@@ -168,6 +168,28 @@ class LogClientScriptsTest(unittest.TestCase):
             self.assertIn(f"{name} = {name} or", lua)
             self.assertIn(f"local {name} = ", ps)
 
+    def test_information_events_pass_and_repetitive_ones_are_dropped(self):
+        """Bakım kapsamı bilgi kayıtlarını da gönderir; kendini yineleyen olağan kayıtlar elenir (kullanıcı isteği 2026-12-20)."""
+        import shutil
+        import subprocess
+        lua = shutil.which("luajit") or shutil.which("lua5.1") or shutil.which("lua")
+        if not lua:
+            self.skipTest("lua yok")
+        olay = [  # (kanal, sağlayıcı, kimlik, düzey, ileti, geçer mi)
+            ("System", "Microsoft-Windows-Kernel-Boot", 27, 4, "açılış", True), ("System", "Service Control Manager", 7040, 4, "BITS", False),
+            ("System", "Service Control Manager", 7045, 4, "yeni hizmet", True), ("System", "Service Control Manager", 7031, 2, "çöktü", True),
+            ("System", "Microsoft-Windows-DistributedCOM", 10016, 3, "izin", False), ("Application", "ESENT", 326, 4, "x", False),
+            ("Application", "ESENT", 455, 2, "hata", True), ("Application", "UltraVNC", 1, 4, "Connection from 127.0.0.1", False),
+            ("Application", "UltraVNC", 1, 4, "Connection from 192.0.2.9", True), ("Application", "Ankamon", 1001, 4, "kuruldu", True)]
+        satir = "\n".join(f'print((ankamon_olay("ankw.x", 0, {{Channel="{k}", ProviderName="{s}", EventID={i}, Level={d}, Message="{m}"}})))'
+                          for k, s, i, d, m, _ in olay)
+        out = subprocess.run([lua, "-"], input=self._read("log-client/ankamon-log.lua") + "\n" + satir, capture_output=True,
+                             text=True, check=True).stdout.split()
+        self.assertEqual([int(v) >= 0 for v in out], [g for *_, g in olay])
+        kapsamli = subprocess.run([lua, "-"], input='KAPSAM = "kapsamli"\n' + self._read("log-client/ankamon-log.lua") + "\n" + satir,
+                                  capture_output=True, text=True, check=True).stdout.split()
+        self.assertNotIn("-1", kapsamli)
+
     def test_service_name_consistent(self):
         for rel in ("actions/syslog-target/run.ps1", "actions/syslog-test/run.ps1", "client-unenroll/logs.ps1"):
             self.assertIn("AnkamonLogIletici", self._read(rel), rel)

@@ -84,7 +84,7 @@
       "impl": { "linux": "canlı SSH + cihaz ajanı (/proc, systemd)" } },
     { "id": "screen_perf", "title": "Ekranlar ▸ Başarım görünümü (htop benzeri)", "menu": [],
       "impl": { "linux": "SSH + /proc döngüsü" },
-      "note": "Görev yöneticisinden ayrı işlev: Windows'ta görev yöneticisi (ext/windows/taskmgr/agent.ps1) vardır, bu /proc görünümü yoktur." },
+      "note": "Windows'ta eklentinin ajanı (ext/windows/perf/agent.ps1) aynı satırları basar; görev yöneticisinden ayrı işlevdir." },
     { "id": "open_url", "title": "Web sitesi aç", "menu": ["Web sitesi aç…"], "jobs": ["open_url"],
       "impl": { "linux": "xdg-open (oturum sahibinin X oturumunda) + F11",
                 "windows": "kullanıcının oturumunda tek seferlik zamanlanmış görev: Start-Process (varsayılan tarayıcı) + F11" } },

@@ -30,6 +30,9 @@
  * opak bir katmanla örter ve kullanıcının parolasını ister. Asıl güvenlik sunucudadır (Core\SessionLock — kilitliyken bütün API
  * ve vekil uçları reddedilir, açık WebSocket'ler kesilir); bu katman yalnız görünüm ve klavye/fare yalıtımıdır.
  *
+ * Görünüm etkin temadan gelir (kullanıcı isteği 2026-12-20): renkler temanın adlandırılmış renkleri, kart temalarında çerçeve,
+ * köşe, gölge ve zemin menü/içerik kartıyla aynı (theme.Registry.card), asıl düğme temanın vurgu renginde — bkz. __dress.
+ *
  * Olaylar: "unlocked" (kilit kalktı — burada ya da başka sekmede), "closed" (oturum kapandı: çıkış ya da çok sayıda hatalı
  * parola; veri {revoked, message} ya da null).
  */
@@ -47,9 +50,9 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
     this.set({ backgroundColor: "app-background", zIndex: 30000000 });
 
     const card = new qx.ui.container.Composite(new qx.ui.layout.VBox(12)).set({
-      width: 370, allowGrowX: false, allowGrowY: false, padding: 28, backgroundColor: "surface",
-      decorator: new qx.ui.decoration.Decorator().set({ radius: 10, width: 1, color: "app-border" })
+      width: 370, allowGrowX: false, allowGrowY: false, padding: 28, backgroundColor: "surface"
     });
+    card.getContentElement().addClass("ank-lock-card");
     card.add(new qx.ui.basic.Label(ankamon.ui.Logo.svg(52)).set({ rich: true, textColor: "text", alignX: "center" }));
     this.__title = new qx.ui.basic.Label("").set({ rich: true, alignX: "center", textColor: "text" });
     card.add(this.__title);
@@ -65,6 +68,7 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
     this.__waitLine = new qx.ui.basic.Label("").set({ rich: true, wrap: true, visibility: "excluded", textColor: "app-muted" });
     card.add(this.__waitLine);
     this.__unlockButton = new qx.ui.form.Button("Kilidi aç");
+    this.__unlockButton.getContentElement().addClass("ank-lock-main");
     card.add(this.__unlockButton);
     this.__wait = new ankamon.ui.PasswordRetryWait(left => {
       const clock = ankamon.ui.PasswordRetryWait.clock(left);
@@ -166,8 +170,42 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
 
     __busy: false,
 
+    /**
+     * Kartı ve asıl düğmeyi etkin temaya göre giydirir. Her açılışta yeniden: tema, ekran oluşturulduktan sonra değişmiş olabilir.
+     * Adlandırılmış renkler (zemin, yüzey, yazı) tema değişince kendiliğinden güncellenir; burada yalnız CSS ile verilenler var.
+     */
+    __dress() {
+      const color = name => qx.theme.manager.Color.getInstance().resolve(name);
+      const c = ankamon.theme.Registry.card() ||
+        { rad: "10px", bd: color("app-border"), sh: "0 8px 30px rgba(0,0,0,.18)", bg: color("surface"), gradient: false };
+      const main = color("primary");
+      let css = `.ank-lock-card{border-radius:${c.rad}!important;box-shadow:${c.sh};background:${c.bg}!important;outline:1px solid ${c.bd};outline-offset:-1px}`;
+      // Vurgu rengi tanımlamayan temalarda (qooxdoo'nun hazır temaları) düğme temanın kendi görünümünde kalır.
+      if (main !== "primary") {
+        const rgb = qx.util.ColorUtil.stringToRgb(main);
+        // Vurgu rengi açıksa düğme yazısı koyu (ör. koyu temaların açık mavisi): okunurluk.
+        const ink = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) > 130 ? "#111111" : "#ffffff";
+        const on = ".ank-lock-main:not([aria-disabled=true])";
+        css += `${on}{background:${main}!important;border-color:${main}!important}${on} *{color:${ink}!important}${on}:hover{filter:brightness(1.08)}`;
+      }
+      if (c.gradient) {
+        // Fluent her kapsayıcıya yüzey rengini basar: degrade kartta bu katmanlar saydamlaşır (bkz. ui.TazeNav.dressStage).
+        const s = qx.util.ColorUtil.stringToRgb(c.surface).join(", ");
+        css += [`rgb(${s})`, c.surface.toLowerCase(), c.surface.toUpperCase()]
+          .map(v => `.ank-lock-card [style*="${v}"]:not([class*=button]):not([class*=textfield])`).join(",") + "{background-color:transparent!important}";
+      }
+      let style = document.getElementById("ankamon-lock-css");
+      if (!style) {
+        style = document.createElement("style");
+        style.id = "ankamon-lock-css";
+        document.head.appendChild(style);
+      }
+      style.textContent = css;
+    },
+
     /** @param info {Map} {username, full_name, reason, failures_left} — sunucunun kilit bilgisi */
     open(info) {
+      this.__dress();
       info = info || {};
       const esc = qx.bom.String.escape;
       const name = info.full_name || info.username || "";

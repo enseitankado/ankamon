@@ -32,6 +32,10 @@ htop'un varsayılan üst panellerini (sol: çekirdek başına CPU, Mem, Swp; sa�
 hesap (fark → yüzde) burada yapılır ve her saniye tek bir JSON mesajı gönderilir. WebSocket kapanınca
 SSH süreci öldürülür; cihazdaki döngü ilk yazışında SIGPIPE ile kendiliğinden biter.
 
+Windows'ta döngünün yerini eklentinin PowerShell ajanı alır (ext/windows/perf/agent.ps1; kullanıcı isteği 2026-12-20): aynı
+satırları basar, hesap ve gösterim ortaktır. Betik standart girdiden gider (platforms.powershell_agent); girdi akış boyunca açık
+tutulur, kapanınca ajan çıkar.
+
 Mesaj: {"cpus": [[user, nice, sys, other], ...] (yüzde), "cpu": toplam yüzde,
         "mem": {"total", "used", "buffers", "cache"} (KiB), "swap": {"total", "used"} (KiB),
         "load": [1, 5, 15], "tasks": süreç sayısı, "threads": iş parçacığı, "running": çalışan,
@@ -175,17 +179,25 @@ class PerfSocket(tornado.websocket.WebSocketHandler):
             self.close(4001, "device")
             return
         device, ssh_user, password = found
-        # /proc okuyan döngü Linux'a özgü; Windows'ta 5 sn'de bir boşuna SSH girişi yapıyordu (bkz. __main__ ScreenSocket).
-        why = platforms.unsupported_reason("screen_perf", device.get("os_family"))
-        if why:
-            self.close(CLOSE_UNSUPPORTED, why)
-            return
+        family = device.get("os_family") or "linux"
+        remote, script = _REMOTE_LOOP, None
+        if family != "linux":
+            # Ajanı olmayan ailede /proc döngüsü denenmez: 5 sn'de bir boşuna SSH girişi yapıyordu (bkz. __main__ ScreenSocket).
+            why = platforms.unsupported_reason("screen_perf", family)
+            agent = None if why else platforms.ext_perf_agent(family, device.get("ext_off") or frozenset())
+            if why or agent is None or platforms.shell(family) != "powershell":
+                self.close(CLOSE_UNSUPPORTED, why or "unsupported " + platforms.label(family))
+                return
+            with open(agent, encoding="utf-8") as fh:
+                remote, script = platforms.powershell_agent(fh.read())
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
         self.proc = await asyncio.create_subprocess_exec(
-            "sshpass", "-e", "ssh", *self._ssh_opts, f"{ssh_user}@{device['ip']}", _REMOTE_LOOP,
-            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+            "sshpass", "-e", "ssh", *self._ssh_opts, f"{ssh_user}@{device['ip']}", remote,
+            stdin=asyncio.subprocess.DEVNULL if script is None else asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
             env=env,
         )
+        if script is not None:
+            self.proc.stdin.write(script)
         asyncio.ensure_future(self._pump())
 
     async def _pump(self):

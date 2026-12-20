@@ -144,6 +144,7 @@ qx.Class.define("ankamon.Application", {
         ankamon.io.Api.setSessionUser(user.id);
         // Shell/sayfalar oluşturulmadan önce uygulanır ki ilk çizim doğrudan doğru temayla olsun.
         ankamon.theme.Registry.apply(user.theme);
+        ankamon.theme.Registry.remember(user.username, user.theme);
         // Eklentiler Shell'den ÖNCE başlar: sekme/kanca kayıtları (ör. Bakım sekmesi) sol ağaç kurulurken hazır olsun.
         await ankamon.ext.Extensions.start({ user, app: this });
         this.__show(new ankamon.ui.Shell(user));
@@ -155,7 +156,9 @@ qx.Class.define("ankamon.Application", {
           .then(() => ankamon.ui.devices.DeviceAdminPasswordNotice.check(user));
       } catch (e) {
         if (!user && e && e.locked) {
-          // Sayfa kilitli oturumla açıldı (F5 kilidi kaldırmaz): kilit açılınca arayüz kurulur.
+          // Sayfa kilitli oturumla açıldı (F5 kilidi kaldırmaz): kilit açılınca arayüz kurulur. Kilit ekranı kullanıcının etkin
+          // temasıyla çizilir; bu tarayıcıda bilinmiyorsa varsayılan temayla (tema uygulanmadan ham qooxdoo görünümü kalıyordu).
+          ankamon.theme.Registry.apply(ankamon.theme.Registry.remembered(e.locked.username));
           ankamon.ui.profile.IdleLock.bootLocked(e.locked, () => this.__start());
           return;
         }

@@ -34,6 +34,9 @@
  * Kopyalama sunucuda sürer (worker/ankamon/files/copy.py): cihazdan cihaza tar akışı, ilerleme
  * yarım saniyede bir okunur. Hedef dizin bir kullanıcıya aitse kopyalananlar o kullanıcıya verilir;
  * root'a aitse (ör. /home) özgün sahiplik korunur. Pencere kapatılırsa kopyalama sunucuda sürer.
+ *
+ * Linux ve Windows cihazlar arasında her yönde çalışır. Okunamayan (kullanımda) dosyalar atlanır, sayısı ve adları bildirilir;
+ * Linux'tan Windows'a giderken Windows'un kabul etmediği adlar uyarlanır (kullanıcı isteği 2026-12-20).
  */
 qx.Class.define("ankamon.ui.files.CopyWindow", {
   extend: qx.ui.window.Window,
@@ -201,9 +204,16 @@ qx.Class.define("ankamon.ui.files.CopyWindow", {
         return;
       }
       this.__stopPolling();
+      const skipped = job.skipped || 0;
+      const names = (job.skipped_names || []).slice(0, 12).map(n => "• " + esc(n)).join("<br>");
       this.__progressText.setValue(job.state === "done"
-        ? `Tamamlandı · ${sizes} · ${ankamon.util.Format.duration(Math.round(elapsed))}`
+        ? `Tamamlandı · ${sizes} · ${ankamon.util.Format.duration(Math.round(elapsed))}` +
+          (skipped ? ` · <span style="color:#c42b1c">${skipped} öğe kopyalanamadı</span>` : "") + (job.note ? ` · ${esc(job.note)}` : "")
         : `<span style="color:#c42b1c">${esc(job.message)}</span>`);
+      if (job.state === "done" && skipped) {
+        ankamon.ui.Dialog.alert(`Kopyalama bitti, ancak <b>${skipped} öğe kopyalanamadı</b> (kullanımda ya da okunamıyor):<br><br>${names}` +
+          (skipped > 12 ? `<br>… ve ${skipped - 12} öğe daha` : ""), "Bazı öğeler atlandı");
+      }
       this.__cancel.setEnabled(false);
       if (this.__target) {
         this.__target.reload();

@@ -340,26 +340,48 @@ _SERVER_ENV = {**_EXT_SERVER_ENV,
                "smart": smart_cache.action_env}
 
 
-# Kullanıcı/oturum menüsünün hazır işlemleri (Parola ayarla, Kullanıcı ekle/sil, Hesabı kilitle, Kilitli hesaplar): canlı çıktı
-# gerektirmez, Ansible kapısından çalışır (runner/stream.run_gate — kullanıcı isteği 2026-12-10). Öteki hazır işlemler ve
-# Komut çalıştır canlı akışta (stream.run) kalır.
+# Kullanıcı/oturum menüsünün hazır işlemleri (Parola ayarla, Kullanıcı ekle/sil, Hesabı kilitle, Kilitli hesaplar): Linux'ta
+# Ansible kapısından çalışır (runner/stream.run_gate — kullanıcı isteği 2026-12-10). Öteki hazır işlemler ve Komut çalıştır canlı
+# akışta (stream.run) kalır.
 _GATE_ACTIONS = frozenset({"user-add", "user-delete", "user-password", "user-lock", "user-unlock", "user-lock-list"})
 
 
-def _use_gate(action, family: str, body: str, env: dict | None) -> bool:
-    """Hazır işlem Ansible kapısından (betik standart girdiden) mı çalışsın: Kullanıcı/oturum işlemleri her zaman; ayrıca
-    Windows'ta betik (ortam değişkenleriyle) SSH komut satırına sığmıyorsa — canlı akışın -EncodedCommand'ı Windows komut satırı
-    sınırını aşar (stream.remote_command ValueError verir; kullanıcı isteği 2026-12-14: «Disklerin SMART verisini oku» Windows
-    betiği «komut satırı için çok uzun» hatası veriyordu). Kapıda çıktı iş bitince bir kerede gelir; uzun betik için tek yol budur."""
-    if action in _GATE_ACTIONS:
-        return True
-    if platforms.shell(family) != "powershell":
-        return False
-    try:
-        stream.remote_command(body, env, "powershell")
-    except ValueError:
-        return True
-    return False
+def _use_gate(action, family: str) -> bool:
+    """Hazır işlem Ansible kapısından mı çalışsın: yalnız Linux'un Kullanıcı/oturum işlemleri. Windows'ta her hazır komut canlı
+    akar (kullanıcı isteği 2026-12-20: "komutun çalışması bitmeden diğer süreç satırları gelmiyor, her adımda süreç satırı
+    gelsin"); komut satırına sığmayan ya da parola taşıyan betik de standart girdiden gider (stream.remote_command)."""
+    return action in _GATE_ACTIONS and platforms.shell(family) != "powershell"
+
+
+# Log iletimini kuran/deneyen işlemler: cihazın logu Ankamon'a gerçekten ulaştı mı, iş bitmeden bakılır.
+_LOG_ACTIONS = frozenset({"syslog-target", "syslog-test"})
+_LOG_WAIT_SECONDS = 40      # Windows istemcisi 3 sn'de bir okur, 5 sn'de bir gönderir; yeniden başlayan rsyslog da bu sürede bağlanır
+
+
+def _report_log_arrival(conn, device: dict, family: str, env: dict | None, since, ev) -> None:
+    """Log iletimi kurulduktan ya da deneme logu yazıldıktan sonra cihazın logu bekler ve sonucu satır olarak yazar (kullanıcı
+    isteği 2026-12-20: "log gönderimi kuruluyor fakat ankamon'a hiç log gelmiyor"). Hedef başka bir log sunucusuysa bakılmaz."""
+    env = env or {}
+    host = str(env.get("HOST") or "").strip().lower()
+    names = str(env.get("ANKAMON_NAMES") or "").lower().split()
+    if host and names and host not in names:
+        return
+    ev.add("info", "Logun Ankamon'a ulaşması bekleniyor…")
+    ev.flush()
+    # Windows'ta betiğin yazdığı «Ankamon» kaydı aranır; Linux'ta cihazdan gelen herhangi bir satır yeter.
+    only = " AND program = 'Ankamon'" if family == "windows" else ""
+    deadline = time.monotonic() + _LOG_WAIT_SECONDS
+    while True:
+        row = conn.execute("SELECT message FROM logs WHERE received_at > %s AND from_ip = %s" + only +
+                           " ORDER BY received_at DESC LIMIT 1", (since, device["ip"])).fetchone()
+        if row:
+            ev.add("ok", "Log Ankamon'a ulaştı: " + str(row["message"] or "").strip()[:200])
+            return
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(1)
+    ev.add("err", f"{_LOG_WAIT_SECONDS} sn içinde bu cihazdan log gelmedi. Cihazla Ankamon arasındaki güvenlik duvarını (514/TCP) "
+                  "denetleyin; log iletimi kurulu değilse önce «Log sunucusunu ayarla» çalıştırılmalı.")
 
 
 def _run_job(job) -> None:
@@ -474,10 +496,10 @@ def _run_job(job) -> None:
                                     ev.add("fail", f"{tools.TOOLS[name]['title']} cihaza kopyalanamadı: {e}")
                                     result = {"status": "unreachable", "rc": None, "output": f"Araç kopyalanamadı: {e}"}
                                     break
-                            if result is None and _use_gate(action, family, body, env):
+                            started_at = wconn.execute("SELECT clock_timestamp() AS t").fetchone()["t"]
+                            if result is None and _use_gate(action, family):
                                 # Kullanıcı/oturum'un hazır işlemleri Ansible kapısından, betik standart girdiden (parola
-                                # komut satırına düşmez; Windows komut satırı sınırı yok) — kullanıcı isteği 2026-12-10.
-                                # Komut satırına sığmayan uzun Windows betikleri de buradan gider (bkz. _use_gate).
+                                # komut satırına düşmez) — kullanıcı isteği 2026-12-10.
                                 result = stream.run_gate(t, user, password, body=body, env=env, timeout=timeout,
                                                          events=ev, secrets=secrets, family=family)
                             if result is None:
@@ -500,6 +522,8 @@ def _run_job(job) -> None:
                                         _JOB_FINISHED_HOOKS[action](wconn, _legacy_target(t), user, password, job["id"], ev, result)
                                     except Exception:
                                         log.exception("işlem bitiş kancası hatası: %s", action)
+                        if result["status"] == "ok" and action in _LOG_ACTIONS:
+                            _report_log_arrival(wconn, t, family, env, started_at, ev)
                         # Donanım değişikliklerini tara (hazır komut, Donanım sekmesindeki «Güncelle», «Şimdi çalıştır»): okunan
                         # değerler cihaz kaydına yazılır (executor/hwphys; kullanıcı isteği 2026-12-16).
                         if result["status"] == "ok" and action == hwphys.ACTION:
@@ -513,8 +537,7 @@ def _run_job(job) -> None:
                                 ev.add("fail", "Donanım bilgisi okunamadı.")
                                 result = {**result, "status": "failed"}
                         # Başarım skorunu ölç: 7-Zip çıktısındaki «Avr» derecelerinden skor hesaplanıp cihaz kaydına yazılır
-                        # (kullanıcı isteği 2026-12-13; bkz. executor/sevenzip_cache.py). Canlı akıştan da Ansible kapısından
-                        # (uzun Windows betiği — _use_gate) da gelebilir: kapı yolunda skor yazılmıyordu, bu yüzden dallardan sonra (2026-12-14).
+                        # (kullanıcı isteği 2026-12-13; bkz. executor/sevenzip_cache.py).
                         if result["status"] == "ok" and action == "benchmark":
                             score = sevenzip_cache.store(wconn, t["device_id"], result["output"])
                             if score:

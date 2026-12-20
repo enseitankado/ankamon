@@ -62,9 +62,12 @@ Yeni bir aile için bir işlevi uygulamak:
   hesap listesi (`accounts`), Oturumu kapat / kilitle — Linux dışı ailenin betiği eklentide `ext/<ad>/session/<ad>.<uzantı>`
   (`whoami`, `probe`, `accounts`, `logout`, `lock`; worker `platforms.ext_session_script`, çıktı sözleşmesi
   `worker/ankamon/executor/session_family.py`). Hepsi Ansible kapısından, betik uzak komutun standart girdisinden gider.
-  Kullanıcı/oturum'un hazır işlemleri (Parola ayarla, Kullanıcı ekle/sil, Hesabı kilitle, Kilitli hesaplar) de Ansible
-  kapısından çalışır (runner `_GATE_ACTIONS`, `stream.run_gate`). Oturum aç (`session_login`) yalnız Linux: Windows'ta
+  Kullanıcı/oturum'un hazır işlemleri (Parola ayarla, Kullanıcı ekle/sil, Hesabı kilitle, Kilitli hesaplar) Linux'ta
+  Ansible kapısından çalışır (runner `_GATE_ACTIONS`, `stream.run_gate`); Windows'ta bütün hazır işlemler canlı akar, uzun ya da
+  parola taşıyan betik standart girdiden gider (`stream.remote_command`; kullanıcı isteği 2026-12-20). Oturum aç (`session_login`) yalnız Linux: Windows'ta
   oturum hesabın parolası olmadan uzaktan açılamaz.
+- **Başarım görünümü** (Ekranlar; kullanıcı isteği 2026-12-20): Linux dışı ailenin ajanı eklentide `ext/<ad>/perf/agent.<uzantı>`
+  (worker `platforms.ext_perf_agent`); `screen/perf.py`'deki /proc döngüsünün satırlarını basar, girdi kapanınca çıkar.
 - **Dosyalar menüsü** (kullanıcı isteği 2026-12-13: Dosya yöneticisi, Bilgisayarlar arasında kopyala, Dosyaları dağıt/topla,
   Yedekle/Geri al): Linux dışı ailenin betikleri eklentide `ext/<ad>/session/files_<işlem>.ps1` (ortak başlık `files_common.ps1`,
   tar yazıcı `files_tarw.ps1`, yedek `files_backup/restore.ps1`, boyut `homesize.ps1`); çekirdek `files/remote.win_ssh_command`

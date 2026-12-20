@@ -123,7 +123,7 @@ class CatalogTest(unittest.TestCase):
                 body = cu.body_for(item, "windows")
                 if body is None:
                     continue
-                cmd = stream.remote_command(body, {**ENV, **(item.get("env") or {})}, "powershell")
+                cmd, _ = stream.remote_command(body, {**ENV, **(item.get("env") or {})}, "powershell")
                 self.assertLess(len(cmd), 8000, item["id"])
 
     def test_requires_env(self):

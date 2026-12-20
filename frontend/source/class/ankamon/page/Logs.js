@@ -109,6 +109,7 @@ qx.Class.define("ankamon.page.Logs", {
     __raw: null,
     __exclusionsButton: null,
     __exclusions: 0,
+    __lower: null,
 
     /** Log türünü uygular (sol ağaç, durum çubuğu); ilgili tür sekmesi de seçilir. */
     setMode(mode) {
@@ -145,7 +146,9 @@ qx.Class.define("ankamon.page.Logs", {
      * süzgecini bu cihaza ayarlar. Süzgeç kutusu cihaz listesini _refresh()'in başındaki
      * __loadDeviceFilter() ile (yeniden) doldurduğundan, seçim de oradan hemen sonra (API
      * isteklerinden ÖNCE) uygulanır — bkz. __pendingDeviceId.
-     * @param severity {String?} verilirse önem süzgeci de ("3" = Hata ve üstü) ayarlanır
+     * @param severity {String?} önem süzgeci ("3" = Hata ve üstü); verilmezse "Tüm önem dereceleri" — sağlıklı bir cihazın
+     *   logları çoğunlukla bilgi düzeyindedir, varsayılan "Hata ve üstü" süzgeciyle hiç log gelmiyormuş gibi görünüyordu
+     *   (kullanıcı isteği 2026-12-20).
      */
     setDeviceFilter(deviceId, severity) {
       if (!this._can("logs.system")) {
@@ -155,13 +158,17 @@ qx.Class.define("ankamon.page.Logs", {
       this.__build();
       this.selectTab("system"); // tür sekmesi de (aynı tür: dinleyici yeniden yüklemez)
       this.__pendingDeviceId = deviceId;
-      if (severity !== undefined && severity !== null) {
-        const item = this.__extra.getSelectables().find(it => it.getModel() === String(severity));
-        if (item) {
-          this.__extra.setSelection([item]);
-        }
-      }
+      this.__setSeverity(severity);
       this.refresh();
+    },
+
+    /** Önem süzgecini seçer; değer yoksa "Tüm önem dereceleri". */
+    __setSeverity(severity) {
+      const want = severity === undefined || severity === null ? "" : String(severity);
+      const item = this.__extra.getSelectables().find(it => it.getModel() === want);
+      if (item) {
+        this.__extra.setSelection([item]);
+      }
     },
 
     /** Ara / Enter: süzgeç değişmiş olabilir — ilk sayfadan, toplamı yeniden sayarak başlar. */
@@ -306,6 +313,13 @@ qx.Class.define("ankamon.page.Logs", {
       const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
       this.__status = new qx.ui.basic.Label("").set({ textColor: "app-muted" });
       row.add(this.__status);
+      // Liste yalnız önem süzgeci yüzünden boşsa görünür (bkz. __checkLower).
+      this.__lower = new qx.ui.form.Button("").set({ visibility: "excluded" });
+      this.__lower.addListener("execute", () => {
+        this.__setSeverity(null);
+        this.__search();
+      });
+      row.add(this.__lower);
       row.add(new qx.ui.core.Spacer(), { flex: 1 });
       row.add(new qx.ui.basic.Label("Sayfa başına:").set({ textColor: "app-muted" }));
       const size = this.__select(ankamon.page.Logs.PAGE_SIZES.map(n => [n, String(n)]), 80);
@@ -447,6 +461,32 @@ qx.Class.define("ankamon.page.Logs", {
       });
     },
 
+    /**
+     * Sonuç boş ve önem süzgeci açıksa: daha düşük önemde kayıt var mı diye bakar, varsa sayısını ve tek tıkla gösterme
+     * düğmesini çıkarır. Yoksa boş liste "bu cihazdan log gelmiyor" sanılıyordu (kullanıcı isteği 2026-12-20).
+     */
+    async __checkLower(seq, empty) {
+      const button = this.__lower;
+      button.exclude();
+      if (!empty || this.__value(this.__extra) === "") {
+        return;
+      }
+      let data;
+      try {
+        data = await ankamon.io.Api.get("/logs", {
+          device_id: this.__value(this.__device), from: this.__value(this.__range), q: this.__query.getValue(), limit: 1, count: 1
+        });
+      } catch (e) {
+        return; // yalnız ipucu: okunamazsa gösterilmez
+      }
+      if (seq !== this.__seq || button !== this.__lower || !data.total) {
+        return;
+      }
+      const n = Number(data.total).toLocaleString("tr-TR") + (data.total_capped ? "+" : "");
+      this.__status.setValue(`Bu önem derecesinde kayıt yok; daha düşük önemde ${n} kayıt var.`);
+      button.set({ label: "Hepsini göster", visibility: "visible" });
+    },
+
     async _refresh() {
       // Yalnız EN SON başlatılan yenileme tabloya yazar: Shell sayfayı açarken activate() bir
       // yenileme başlatır, hemen ardından setDeviceFilter() __build + ikinci yenilemeyi; önceki
@@ -485,6 +525,7 @@ qx.Class.define("ankamon.page.Logs", {
         this.__takePage(data);
         this.__raw = data.logs;
         this.__render();
+        this.__checkLower(seq, !data.logs.length && this.__page === 0);
       }
     },
 

@@ -50,8 +50,8 @@ namespace Ankamon\Core;
  *
  * Desteklenen işletim sistemi = ilgili hazır komutun betiği bulunan aileler (LOG_ACTION, SENSOR_ACTION; eklentinin sağladığı aile
  * betiği dahil — Platforms::actionFamilies). Log: Linux ve Windows eklentisi etkinse Windows (ext/windows/actions/syslog-target/
- * run.ps1 log istemcisini kurar, 2026-12-14); sensör: bugün yalnız Linux. Betiği olmayan aile öneriye girmez, pencerede «henüz
- * desteklenmiyor» yazar; bir eklenti o işleme betik getirince kendiliğinden kapsanır.
+ * run.ps1 log istemcisini kurar, 2026-12-14); sensör: aynı kural (ext/windows/actions/node-exporter/run.ps1). Betiği
+ * olmayan aile öneriye girmez, pencerede «henüz desteklenmiyor» yazar; bir eklenti o işleme betik getirince kendiliğinden kapsanır.
  */
 final class DeviceLogSensorStatus
 {
@@ -72,8 +72,17 @@ final class DeviceLogSensorStatus
     public const SETTLED_SQL = "COALESCE((SELECT max(p.booted_at) FROM device_power_probes p WHERE p.device_id = b.id), b.created_at)
         < now() - interval '" . self::SETTLE . "'";
 
+    /**
+     * SQL: cihazın (b) loglarda kullanabileceği adlar: kayıtlı ad ve alan adı atılmış kısa adı (küçük/büyük harf). Windows
+     * istemcisi COMPUTERNAME yazar (büyük harf, alan adsız, en çok 15 karakter); kayıt «fanpc.lan» iken log «FANPC» geliyor,
+     * cihaz ilk 50 dakika «log gelmiyor» görünüyordu (kullanıcı isteği 2026-12-20). Adı IP olan cihazda kısa ad kullanılmaz.
+     */
+    private const HOST_NAMES_SQL = "ARRAY[b.hostname, lower(b.hostname), upper(b.hostname)]
+        || CASE WHEN b.hostname ~ '^[0-9.]*$' THEN ARRAY[]::text[]
+                ELSE ARRAY[lower(split_part(b.hostname, '.', 1)), upper(left(split_part(b.hostname, '.', 1), 15))] END";
+
     /** SQL: logs l satırı cihazın (b) bilgisayar adıyla geldi (dizinli; NOT EXISTS içinde). */
-    private const HOST_MATCH_SQL = 'l.host = ANY (ARRAY[b.hostname, lower(b.hostname), upper(b.hostname)])';
+    private const HOST_MATCH_SQL = 'l.host = ANY (' . self::HOST_NAMES_SQL . ')';
 
     /**
      * SQL: cihazın (b) bilgisayar adıyla son $window içinde gelen son logun zamanı (yoksa NULL). Ad biçimleri tek tek, dizin
@@ -82,7 +91,7 @@ final class DeviceLogSensorStatus
      */
     private static function lastHostLogSql(string $window): string
     {
-        return "(SELECT max(t.at) FROM unnest(ARRAY[b.hostname, lower(b.hostname), upper(b.hostname)]) AS v(h),
+        return "(SELECT max(t.at) FROM unnest(" . self::HOST_NAMES_SQL . ") AS v(h),
                     LATERAL (SELECT l.received_at AS at FROM logs l WHERE l.host = v.h AND l.received_at > now() - interval '$window'
                              ORDER BY l.received_at DESC LIMIT 1) t)";
     }

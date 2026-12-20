@@ -43,7 +43,7 @@ os.environ["EXT_DIR"] = os.path.join(_ROOT, "ext")
 
 from ankamon import platforms  # noqa: E402
 from ankamon.executor import home_restore, session_family  # noqa: E402
-from ankamon.files import bulk, remote  # noqa: E402
+from ankamon.files import bulk, copy, remote  # noqa: E402
 
 WIN = {"ip": "10.0.0.5", "user": "root", "password": "x", "family": "windows", "disabled": frozenset()}
 
@@ -90,6 +90,60 @@ class WindowsFiles(unittest.TestCase):
             by_id = {fn["id"]: fn for fn in json.load(f)["functions"]}
         for fid in ("files", "home_backup"):
             self.assertIn("windows", by_id[fid]["impl"], fid)
+
+
+class CopySkipped(unittest.TestCase):
+    """Bilgisayarlar arasında kopyala (kullanıcı isteği 2026-12-20): okunamayan tek dosya işi düşürmez, adı bildirilir."""
+
+    @staticmethod
+    def _job(*names):
+        return {"names": list(names), "skipped": 0, "skipped_names": [], "note": ""}
+
+    def test_locked_windows_file_is_reported_not_fatal(self):
+        job = self._job("ali")
+        copy._source_result(job, 1, "tar: ali/NTUSER.DAT: okunamadı\n")  # noqa: SLF001
+        self.assertEqual((job["skipped"], job["skipped_names"]), (1, ["ali/NTUSER.DAT"]))
+
+    def test_nothing_readable_or_unknown_error_fails(self):
+        with self.assertRaises(remote.RemoteError):
+            copy._source_result(self._job("a"), 1, "tar: a: okunamadı")  # noqa: SLF001
+        for rc, err in ((2, "tar: write error"), (255, ""), (3, "Kaynak dizin açılamadı."), (2, "")):
+            with self.assertRaises(remote.RemoteError, msg=err):
+                copy._source_result(self._job("a"), rc, err)  # noqa: SLF001
+
+    def test_gnu_tar_home_with_fuse_mount(self):
+        job = self._job("ali")
+        copy._source_result(job, 2, "tar: ali/.cache/doc: Cannot stat: Permission denied\n"  # noqa: SLF001
+                                    "tar: Exiting with failure status due to previous errors")
+        self.assertEqual(job["skipped_names"], ["ali/.cache/doc"])
+
+    def test_full_target_disk_is_fatal(self):
+        self.assertIsNone(copy._skipped(copy._TARGET_SKIP, "tar.exe: a/b: Can't write: No space left on device"))  # noqa: SLF001
+        self.assertEqual(copy._skipped(copy._TARGET_SKIP, "tar.exe: a/b: Can't create 'a/b'\n"  # noqa: SLF001
+                                                          "tar.exe: Error exit delayed from previous errors."), ["a/b"])
+
+    def test_names_are_adapted_for_windows(self):
+        import subprocess
+        import tarfile
+        import io
+        import tempfile
+        if b"GNU tar" not in subprocess.run(["tar", "--version"], capture_output=True, check=False).stdout:
+            self.skipTest("GNU tar yok (betik cihazda çalışır; Ankamon konteynerinde BusyBox var)")
+        with tempfile.TemporaryDirectory() as d:
+            os.mkdir(os.path.join(d, "k"))
+            for n in ("saat 10:30.txt", "nokta.", "con.txt", "ğüş.txt", "Ayni", "ayni", "-x"):
+                with open(os.path.join(d, "k", n), "w", encoding="utf-8") as f:
+                    f.write(n)
+            os.mkfifo(os.path.join(d, "k", "boru"))
+            res = subprocess.run(["sh", "-c", copy._PACK_FOR_WIN, "sh", d, "k"], capture_output=True, check=False)  # noqa: SLF001
+            self.assertEqual(res.returncode, 0, res.stderr)
+            names = set(tarfile.open(fileobj=io.BytesIO(res.stdout)).getnames())
+        self.assertEqual(names, {"k", "k/saat 10_30.txt", "k/nokta_", "k/con_.txt", "k/ğüş.txt", "k/Ayni", "k/ayni", "k/-x"})
+        job = self._job("k")
+        copy._source_result(job, 0, res.stderr.decode("utf-8"))  # noqa: SLF001
+        self.assertEqual(job["skipped_names"], ["k/boru"])
+        self.assertIn("2 ad Windows'a uyarlandı", job["note"])
+        self.assertIn("«ayni»", job["note"])
 
 
 if __name__ == "__main__":

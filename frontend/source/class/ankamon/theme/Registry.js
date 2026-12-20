@@ -77,7 +77,6 @@ qx.Class.define("ankamon.theme.Registry", {
     // Yeni hesapların ve giriş ekranının teması: Ankamon 3 — kullanıcı isteği 2026-12-20 (göç 118).
     DEFAULT: "ankamon-3",
 
-    /** Verilen anahtara karşılık gelen temayı anında uygular; bilinmeyen/boş anahtar varsayılana düşer. */
     /** Uygulanan tema dokunmatik (Mobil) mi: grid satırları ve menü yazısı büyür (bkz. page.Base, ui.Shell). */
     isTouch() {
       return !!this.__touch;
@@ -115,6 +114,30 @@ qx.Class.define("ankamon.theme.Registry", {
       return { rad: vars.rad, bd: stage.bd || vars.bd, sh: vars["card-sh"], bg: stage.bg || surface, surface, gradient: !!stage.bg };
     },
 
+    /**
+     * Kullanıcının etkin teması bu tarayıcıda saklanır: sayfa kilitli oturumla yenilenince (F5) sunucu kilit açılana dek hiçbir
+     * ayarı vermez, kilit ekranı varsayılan görünümle açılıyordu (kullanıcı isteği 2026-12-20: "kilit ekranı etkin temaya göre
+     * oluşturulsun"). Yalnız görünüm bilgisidir.
+     */
+    remember(username, key) {
+      try {
+        localStorage.setItem("ankamon.theme", JSON.stringify({ user: username, theme: key }));
+      } catch (e) {
+        // saklanamazsa kilit ekranı varsayılan temayla açılır
+      }
+    },
+
+    /** @return {String|null} kullanıcının bu tarayıcıdaki son etkin teması */
+    remembered(username) {
+      try {
+        const saved = JSON.parse(localStorage.getItem("ankamon.theme") || "null");
+        return saved && saved.user === username && this.THEMES[saved.theme] ? saved.theme : null;
+      } catch (e) {
+        return null;
+      }
+    },
+
+    /** Verilen anahtara karşılık gelen temayı anında uygular; bilinmeyen/boş anahtar varsayılana düşer. */
     apply(key) {
       const entry = this.THEMES[key] || this.THEMES[this.DEFAULT];
       this.__touch = !!entry.touch;
