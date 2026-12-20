@@ -36,8 +36,8 @@ Komutlar burada süzülür (izinli işlemler) ve değişiklik yapanlar audit_log
 Kapanış kodları: 4001 cihaz yok · 4002 SSH ile ulaşılamadı · 4003 SSH girişi reddedildi · 4004 cihazda python3 yok
 · 4029 eşzamanlı görev yöneticisi sınırı · 4031 cihazın işletim sistemi ailesinde görev yöneticisi yok.
 Windows cihazlarda ajan PowerShell'dir (eklenti: ext/windows/taskmgr/agent.ps1; aynı çerçeve/komut sözleşmesi). Betik komut
-satırına sığmaz (cmd.exe 8191) ve girdi komutlar için gerekir: SSH komutu küçük bir önyükleyidir, betik standart girdinin ilk
-satırı (base64, UTF-8) olarak gider; önyükleyicinin StreamReader'ı ($r) betiğe geçer.
+satırına sığmaz (cmd.exe 8191) ve girdi komutlar için gerekir: SSH komutu küçük bir önyükleyicidir, betik standart girdinin
+başında (base64) gider — bkz. platforms.powershell_agent.
 """
 
 from __future__ import annotations
@@ -74,19 +74,6 @@ _ACTION_TITLE = {
     "logout": "Oturumu kapat", "lock": "Oturumu kilitle", "run": "Yeni görev çalıştır",
     "netclose": "Bağlantıyı kapat",
 }
-
-# Windows önyükleyicisi: standart girdinin başı betiktir (base64, _WIN_CHUNK'lık satırlar, boş satırla biter); sonraki satırlar komutlardır
-# ($r aynı okuyucu — arabellekte komut kalmaz). Windows sshd 32 KB'tan uzun tek satırı iletmediği için betik parçalanır.
-_WIN_CHUNK = 8192
-_WIN_BOOT = ("$r = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), (New-Object System.Text.UTF8Encoding $false)); "
-             "$b = ''; while (($l = $r.ReadLine()) -ne $null -and $l -ne '') { $b += $l }; "
-             "iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))")
-
-
-def _win_script_lines(script: str) -> bytes:
-    """Ajan betiği → _WIN_CHUNK'lık base64 satırları + bitiş boş satırı (_WIN_BOOT bunu birleştirip çalıştırır)."""
-    b64 = base64.b64encode(script.encode("utf-8"))
-    return b"".join(b64[i:i + _WIN_CHUNK] + b"\n" for i in range(0, len(b64), _WIN_CHUNK)) + b"\n"
 
 _sessions = 0
 
@@ -155,8 +142,7 @@ class TaskMgrSocket(tornado.websocket.WebSocketHandler):
                 self.close(CLOSE_UNSUPPORTED, why or "unsupported " + platforms.label(family))
                 return
             with open(agent, encoding="utf-8") as fh:
-                first_line = _win_script_lines(fh.read())
-            remote = platforms.powershell_command(_WIN_BOOT)
+                remote, first_line = platforms.powershell_agent(fh.read())
         self.proc = await asyncio.create_subprocess_exec(
             "sshpass", "-e", "ssh", *self._ssh_opts, f"{ssh_user}@{device['ip']}", remote,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
@@ -217,7 +203,8 @@ class TaskMgrSocket(tornado.websocket.WebSocketHandler):
             return
         if cmd["op"] in _WRITE_OPS:
             self.pending[cmd.get("id")] = cmd
-        proc.stdin.write((json.dumps(cmd, ensure_ascii=False) + "\n").encode())
+        # ASCII: Windows'ta satır dış kabuktan OEM kod sayfasıyla geçer (bkz. platforms.powershell_stream_command).
+        proc.stdin.write((json.dumps(cmd) + "\n").encode())
 
     def on_close(self):
         global _sessions

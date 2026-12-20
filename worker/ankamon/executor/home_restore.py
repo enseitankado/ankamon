@@ -390,21 +390,46 @@ def restore_home(device: dict, user: str, password: str, archive: str, meta: dic
         events.add("fail", text)
         return {"status": "failed", "rc": None, "output": text}
     events.add("info", f"Bağlanılıyor: {target} — {name} hesabı geri alınacak")
+    started = time.monotonic()
     header = {"meta": meta, "overwrite": overwrite, "meta_name": HOME_BACKUP_META,
               "privileged": sorted(HOME_RESTORE_PRIVILEGED)}
+    total = os.path.getsize(archive)
+    last_progress = 0.0
+
+    def progress(sent: int) -> None:
+        nonlocal last_progress
+        now = time.monotonic()
+        if now - last_progress >= 1.5:
+            last_progress = now
+            _progress(events, min(99, sent * 100 // max(total, 1)), sent, total, total)
+
     if win_device:
+        # Windows: arşiv önce SFTP ile cihaza konur (bkz. files/winput.py), sonra betik açar.
         from ..files import remote as files_remote
+        from ..files.winput import WinPut
+        access = {"ip": device["ip"], "user": user, "password": password, "family": device["family"],
+                  "disabled": device.get("disabled") or frozenset()}
         try:
+            files_remote._win_code(access, "restore")   # eklenti yok/eski: büyük aktarımdan önce söylenir
+            put = WinPut(access, "geri")
+            try:
+                with open(archive, "rb") as f:
+                    while chunk := f.read(_CHUNK):
+                        put.write(chunk)
+                        progress(put.bytes)
+                girdi = put.close()
+            except BaseException:
+                put.abort()
+                raise
             cmd, cmd_env = files_remote.win_ssh_command(
-                {"ip": device["ip"], "user": user, "password": password, "family": device["family"],
-                 "disabled": device.get("disabled") or frozenset()}, "restore")
+                access, "restore", {"ANKAMON_GIRDI": girdi, "ANKAMON_BASLIK": json.dumps(header, ensure_ascii=False)})
         except files_remote.RemoteError as exc:
             events.add("fail", str(exc))
             return {"status": "failed", "rc": None, "output": str(exc)}
     else:
         cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, target, "PYTHONIOENCODING=utf-8 python3 -c " + shlex.quote(_REMOTE)]
         cmd_env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=cmd_env)
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL if win_device else subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=cmd_env)
     timer = threading.Timer(TIMEOUT_SECONDS, proc.kill)
     timer.start()
     # Olaylar veritabanı bağlantısıyla yazılır, o da yalnız bu iş parçacığında kullanılır: okuyucu yalnız kuyruğa koyar.
@@ -438,23 +463,18 @@ def restore_home(device: dict, user: str, password: str, archive: str, meta: dic
                 last_error = line
                 events.add("err", line)
 
-    total = os.path.getsize(archive)
     sent = 0
-    started = time.monotonic()
-    last_progress = 0.0
     try:
-        proc.stdin.write(json.dumps(header, ensure_ascii=False).encode() + b"\n")
-        proc.stdin.flush()
-        with open(archive, "rb") as f:
-            while chunk := f.read(_CHUNK):
-                proc.stdin.write(chunk)
-                sent += len(chunk)
-                drain()
-                now = time.monotonic()
-                if now - last_progress >= 1.5:
-                    last_progress = now
-                    _progress(events, min(99, sent * 100 // max(total, 1)), sent, total, total)
-        proc.stdin.close()
+        if not win_device:
+            proc.stdin.write(json.dumps(header, ensure_ascii=False).encode() + b"\n")
+            proc.stdin.flush()
+            with open(archive, "rb") as f:
+                while chunk := f.read(_CHUNK):
+                    proc.stdin.write(chunk)
+                    sent += len(chunk)
+                    drain()
+                    progress(sent)
+            proc.stdin.close()
     except (BrokenPipeError, ValueError):
         pass  # cihaz erken vazgeçti (ör. hesap zaten var): neden çıktıda
     rc = proc.wait()

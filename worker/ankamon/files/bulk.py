@@ -60,6 +60,7 @@ import time
 import zipfile
 
 from .remote import RemoteError, check_name, check_path, is_win, ssh_command, win_ssh_command
+from .winput import WinPut, put_bytes
 
 log = logging.getLogger("ankamon.files.bulk")
 
@@ -268,12 +269,11 @@ def _ssh(access: dict, script: str, *args: str, data: bytes | None = None, timeo
     return proc.stdout
 
 
-def _win_ssh(access: dict, op: str, env: dict | None = None, data: bytes | None = None, timeout: float = 120) -> bytes:
+def _win_ssh(access: dict, op: str, env: dict | None = None, timeout: float = 120) -> bytes:
     """Windows cihazda ext/<ad>/session/files_<op>.ps1 (sanal yollar — bkz. remote.py Windows bölümü); _ssh'in eşi."""
     cmd, senv = win_ssh_command(access, op, env)
     try:
-        proc = subprocess.run(cmd, input=data, stdin=None if data is not None else subprocess.DEVNULL,
-                              capture_output=True, env=senv, timeout=timeout)
+        proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, env=senv, timeout=timeout)
     except subprocess.TimeoutExpired:
         raise RemoteError(f"Zaman aşımı ({int(timeout)} sn).")
     if proc.returncode != 0:
@@ -857,7 +857,7 @@ def _distribute_device(job: dict, row: dict, access: dict) -> None:
     row["total"] = os.path.getsize(archive)
     for t in row["targets"]:
         t["state"] = "running"
-    # Windows cihazlar köprü (curl/SFTP) kaynağı ya da alıcısı olmaz: arşiv her zaman sunucudan stdin ile gelir.
+    # Windows cihazlar köprü (curl/SFTP) kaynağı ya da alıcısı olmaz: arşiv her zaman sunucudan SFTP ile gelir (_win_put).
     relay = opts["relay"] and not is_win(access)
     src = _relay_source(job, row) if relay else None
     keep = r["path"] if relay else ""
@@ -902,6 +902,24 @@ def _distribute_device(job: dict, row: dict, access: dict) -> None:
     _finish_row(job, row, "hedef")
 
 
+def _win_put(job: dict, row: dict, access: dict, archive: str) -> str:
+    """Arşivi Windows cihaza SFTP ile yazar (bkz. winput.py); ilerleme row["bytes"]. Döner: cihazdaki geçici dosyanın adı."""
+    put = WinPut(access, "dagit-" + job["_tag"], job["_procs"].add)
+    try:
+        with open(archive, "rb") as fh:
+            while chunk := fh.read(CHUNK):
+                if job["_cancel"]:
+                    raise RemoteError("İptal edildi.")
+                put.write(chunk)
+                row["bytes"] += len(chunk)
+        return put.close()
+    except BaseException:
+        put.abort()
+        raise
+    finally:
+        job["_procs"].discard(put.proc)
+
+
 def _distribute_run(job: dict, row: dict, access: dict, targets: list[dict], src: dict | None, keep: str) -> str:
     """Cihazda _DISTRIBUTE'u çalıştırır: arşiv sunucudan stdin ile ya da köprü cihazdan SFTP ile gelir.
     Çıktının "P\t<bayt>" satırları ilerlemedir; OK/ERR satırlarını içeren çıktıyı döner."""
@@ -912,13 +930,15 @@ def _distribute_run(job: dict, row: dict, access: dict, targets: list[dict], src
         args += [t["owner"], t["dir"]]
     row["message"] = (f"Köprüden alınıyor: {src['name']} ({len(targets)} hedef)…" if src
                       else f"Sunucudan gönderiliyor ({len(targets)} hedef)…")
-    if is_win(access):
+    win = is_win(access)
+    if win:
+        girdi = _win_put(job, row, access, archive)
         cmd, env = win_ssh_command(access, "distribute", {
-            "ANKAMON_MOD": job["options"]["conflict"], "ANKAMON_BOYUT": str(os.path.getsize(archive)), "ANKAMON_ETIKET": job["_tag"],
+            "ANKAMON_GIRDI": girdi, "ANKAMON_MOD": job["options"]["conflict"], "ANKAMON_BOYUT": str(os.path.getsize(archive)), "ANKAMON_ETIKET": job["_tag"],
             "ANKAMON_ADLAR": json.dumps(job["options"]["names"]), "ANKAMON_HEDEFLER": json.dumps([{"owner": t["owner"], "dir": t["dir"]} for t in targets])})
     else:
         cmd, env = ssh_command(access, _DISTRIBUTE, *args)
-    proc = _popen(job, cmd, env, subprocess.PIPE)
+    proc = _popen(job, cmd, env, subprocess.DEVNULL if win else subprocess.PIPE)
     lines: list[str] = []
     names = set(job["options"]["names"])
     created = {t["dir"]: t.setdefault("created", []) for t in row["targets"]}
@@ -938,7 +958,9 @@ def _distribute_run(job: dict, row: dict, access: dict, targets: list[dict], src
     th = threading.Thread(target=reader, daemon=True)
     th.start()
     try:
-        if src:
+        if win:
+            pass   # arşiv cihazda (_win_put)
+        elif src:
             sa = src["access"]
             proc.stdin.write(f"machine {sa['ip']} login {sa['user']} password {sa['password']}\n".encode())
         else:
@@ -949,7 +971,8 @@ def _distribute_run(job: dict, row: dict, access: dict, targets: list[dict], src
                         break
                     proc.stdin.write(chunk)
                     row["bytes"] += len(chunk)
-        proc.stdin.close()
+        if proc.stdin:
+            proc.stdin.close()
     except (BrokenPipeError, ConnectionResetError, ValueError):
         pass
     if not src:
@@ -1128,13 +1151,14 @@ def _collect_device(job: dict, row: dict, access: dict) -> None:
             prefixes.append((_tar_rel(access, t["dir"]) + "/", sub, t))
     prefixes.sort(key=lambda p: -len(p[0]))
     if is_win(access):
-        cmd, env = win_ssh_command(access, "collect_pack")
+        listed = b"".join(p.lstrip("/").encode() + b"\0" for p in paths)
+        cmd, env = win_ssh_command(access, "collect_pack", {"ANKAMON_GIRDI": put_bytes(access, listed)})
     else:
         cmd, env = ssh_command(access, _PACK)
-    proc = _popen(job, cmd, env, subprocess.PIPE)
-    listed = b"".join(p.lstrip("/").encode() + b"\0" for p in paths)
-    feeder = threading.Thread(target=_feed, args=(proc, listed), daemon=True)
-    feeder.start()
+    proc = _popen(job, cmd, env, subprocess.DEVNULL if is_win(access) else subprocess.PIPE)
+    if not is_win(access):
+        listed = b"".join(p.lstrip("/").encode() + b"\0" for p in paths)
+        threading.Thread(target=_feed, args=(proc, listed), daemon=True).start()
     errors: list[str] = []
     try:
         with tarfile.open(fileobj=_Counter(proc.stdout, row, job), mode="r|") as tar:
@@ -1186,7 +1210,7 @@ def _collect_device(job: dict, row: dict, access: dict) -> None:
             try:
                 data = b"".join(p.encode() + b"\0" for p in remove)
                 if is_win(access):
-                    _win_ssh(access, "remove", data=data, timeout=300)
+                    _win_ssh(access, "remove", {"ANKAMON_GIRDI": put_bytes(access, data)}, timeout=300)
                 else:
                     _ssh(access, _REMOVE, data=data, timeout=300)
                 for t in row["targets"]:
