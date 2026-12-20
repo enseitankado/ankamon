@@ -36,6 +36,30 @@ qx.Class.define("ankamon.ui.statusbar.SensorHistory", {
   extend: qx.ui.container.Composite,
 
   statics: {
+    /**
+     * Süre seçici: yan yana düğmeler, biri basılı (hız testi geçmişi de kullanır). ToggleButton'ın "model" özelliği yoktur
+     * (RadioButton'ın var), süre userData'dadır; seçili olmayanlar soluk yazılır — basılı hâl her temada belli olmuyor.
+     * @param ranges {Array} [[etiket, saniye], …] @param selected {Integer} saniye @param onPick {Function} (saniye)
+     */
+    rangeButtons(bar, ranges, selected, onPick) {
+      bar.add(new qx.ui.basic.Label("Süre:").set({ textColor: "app-muted" }));
+      const group = new qx.ui.form.RadioGroup().set({ allowEmptySelection: false });
+      const buttons = ranges.map(([text, secs]) => {
+        const b = new qx.ui.form.ToggleButton(text).set({ padding: [2, 8] });
+        b.setUserData("secs", secs);
+        group.add(b);
+        bar.add(b);
+        return b;
+      });
+      const mark = () => buttons.forEach(b => b.setOpacity(b.getValue() ? 1 : 0.55));
+      group.setSelection(buttons.filter(b => b.getUserData("secs") === selected));
+      mark();
+      group.addListener("changeSelection", e => {
+        mark();
+        onPick(e.getData()[0].getUserData("secs"));
+      });
+    },
+
     RANGES: [["1 saat", 3600], ["6 saat", 6 * 3600], ["24 saat", 86400], ["7 gün", 7 * 86400], ["30 gün", 30 * 86400], ["90 gün", 90 * 86400]],
     KINDS: { cpu: ["İşlemci", "#2f80ed"], disk: ["Disk", "#e8710a"], board: ["Anakart", "#188038"] },
     PALETTE: ["#8b5cf6", "#12b5cb", "#d946ef", "#5f6368", "#0d9488", "#b45309", "#4f46e5", "#be185d"],
@@ -76,17 +100,8 @@ qx.Class.define("ankamon.ui.statusbar.SensorHistory", {
     this.add(this.__cards);
 
     const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(4).set({ alignY: "middle" }));
-    bar.add(new qx.ui.basic.Label("Süre:").set({ textColor: "app-muted" }));
-    const group = new qx.ui.form.RadioGroup();
-    K.RANGES.forEach(([text, secs]) => {
-      const b = new qx.ui.form.ToggleButton(text).set({ padding: [2, 8] });
-      b.setUserData("secs", secs);
-      group.add(b);
-      bar.add(b);
-    });
-    group.setSelection(group.getChildren().filter(b => b.getUserData("secs") === this.__range));
-    group.addListener("changeSelection", e => {
-      this.__range = e.getData()[0].getUserData("secs");
+    K.rangeButtons(bar, K.RANGES, this.__range, secs => {
+      this.__range = secs;
       this.__zoom = null;
       this.reload();
     });
