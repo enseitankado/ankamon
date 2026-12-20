@@ -99,6 +99,22 @@ qx.Class.define("ankamon.theme.Registry", {
       return this.__nav;
     },
 
+    __stage: null,
+
+    /**
+     * Kart temalarında (isTaze) sağdaki içerik alanının kartı (kullanıcı isteği 2026-12-20: menüyle aynı oval çerçeve). Mimari
+     * eklentisi de (iframe) panellerini buna uydurur. @return {Object|null} {rad, bd, sh, bg, surface, gradient} — CSS değerleri
+     */
+    card() {
+      if (!this.__taze) {
+        return null;
+      }
+      const vars = Object.assign({}, ankamon.ui.TazeNav.VARS, (this.__nav || {}).vars);
+      const stage = this.__stage || {};
+      const surface = qx.theme.manager.Color.getInstance().resolve("surface");
+      return { rad: vars.rad, bd: stage.bd || vars.bd, sh: vars["card-sh"], bg: stage.bg || surface, surface, gradient: !!stage.bg };
+    },
+
     apply(key) {
       const entry = this.THEMES[key] || this.THEMES[this.DEFAULT];
       this.__touch = !!entry.touch;
@@ -108,6 +124,7 @@ qx.Class.define("ankamon.theme.Registry", {
       }
       const A = ankamon.theme.AnkamonSet;
       this.__nav = entry.ank ? A.SPECS[entry.ank].nav : null;
+      this.__stage = entry.ank ? A.SPECS[entry.ank].stage : null;
       A.applySkin(entry.ank);
       qx.theme.manager.Meta.getInstance().setTheme(entry.ank ? A.theme(entry.ank) : entry.theme);
     },

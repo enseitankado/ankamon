@@ -18,6 +18,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     var __spec = JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(1)))));
     if (__spec.embed) {
       document.documentElement.classList.add("embed");
+      if (/^(#[0-9a-f]{3,8}|rgb\([\d, .]+\))$/i.test(__spec.accent || "")) {
+        document.documentElement.style.setProperty("--accent", __spec.accent);
+      }
     } else if ((__spec.devices || []).length === 1) {
       document.documentElement.classList.add("single");
     }
@@ -132,7 +135,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
      boyutundan (kenarından sürükleyerek — --w). Görüntü yüksekliği genişlikten, cihazın ekran
      çözünürlüğünün en-boy oranıyla (--ar; bilinmiyorsa 16:9) gelir. Bkz. setTileSize, Tile.setResolution. */
   html.embed #grid { display: flex; flex-wrap: wrap; align-items: flex-start; align-content: flex-start;
-    gap: 6px; padding: 6px; background: #f3f3f3; }
+    gap: 6px; padding: 6px; }
+  /* Tuval saydam: arkasındaki sayfanın tema zemini (rengi ya da degradesi) görünür (kullanıcı isteği 2026-12-20). */
+  html.embed, html.embed body { background: transparent; }
   html.embed .tile { min-height: 0; border-radius: 4px; overflow: hidden; flex: none;
     width: var(--w, var(--tile-min, 300px)); max-width: 100%; }
   html.embed .tile:fullscreen { width: auto; max-width: none; }
@@ -142,13 +147,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   html.embed .tile .rs-e { top: 0; right: 0; width: 6px; height: 100%; cursor: ew-resize; }
   html.embed .tile .rs-s { left: 0; bottom: 0; height: 6px; width: 100%; cursor: ns-resize; }
   html.embed .tile .rs-se { right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; }
-  html.embed .tile.resizing { outline: 2px dashed #0b5cad; outline-offset: -2px; }
+  html.embed .tile.resizing { outline: 2px dashed var(--accent, #0b5cad); outline-offset: -2px; }
   html.embed .tile:fullscreen .rs { display: none; }
   /* Kutucuk seçimi (Shift/Ctrl/dikdörtgen seçim) ve sürükle-bırak sıralama — yalnız gömülü kipte
      (Cihazlar sayfasının Ekranlar sekmesi). Seçim: yalnız kutucuğun etrafında ince, düz kurumsal mavi çerçeve (kullanıcı
      isteği 2026-12-12: başlık rengi değişmez, onay işareti yok). Çerçeve kutucuğun dışında, 1 px boşlukla çizilir: koyu
      görüntülerde de ayırt edilir, görüntüyü örtmez. Sürüklenen: soluk; bırakılacak kutucuk: kesik çizgili çerçeve. */
-  html.embed .tile.selected { outline: 2px solid #0b5cad; outline-offset: 1px; z-index: 1; }
+  html.embed .tile.selected { outline: 2px solid var(--accent, #0b5cad); outline-offset: 1px; z-index: 1; }
   /* Seçim varken seçili OLMAYAN kutucuklar bir kademe geri çekilir (koyu örtü; seçililer olduğu gibi parlak kalır): seçim
      çerçeveyle birlikte bu karşıtlıktan da okunur. Örtü tıklamayı geçirir, imleç üzerine gelince hafifler; müdahale ve
      tam ekranda yoktur (kullanıcı isteği 2026-12-12). */
@@ -162,12 +167,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .tile .title button.remote-off, .tile .title button.remote-off:hover { opacity: .35; cursor: not-allowed; color: #ccc; background: transparent; }
   /* Sürüklenen kutucuk sürükleme boyunca bırakılacağı yerde durur (canlı yerleşim — bkz. dragOver):
      soluk + kesik çizgili çerçeveyle "buraya yerleşecek" yer tutucusu olarak görünür. */
-  html.embed .tile.dragging { opacity: .4; outline: 2px dashed #0b5cad; outline-offset: -3px; }
+  html.embed .tile.dragging { opacity: .4; outline: 2px dashed var(--accent, #0b5cad); outline-offset: -3px; }
   /* Sürükleme yalnız başlık çubuğundan başlar (bkz. Tile dragstart) — metin seçiminin sürüklemeyle
      çakışmaması ve tutamaç olduğunun anlaşılması için. */
   html.embed .tile .title { cursor: move; user-select: none; }
   html.embed .tile .title button { cursor: pointer; }
-  .marquee { position: fixed; border: 1px solid #0b5cad; background: rgba(11, 92, 173, .12); z-index: 999; pointer-events: none; }
+  .marquee { position: fixed; border: 1px solid var(--accent, #0b5cad); background: rgba(11, 92, 173, .12); z-index: 999; pointer-events: none; }
   html.embed .tile .view { flex: none; aspect-ratio: var(--ar, 16 / 9); }
   /* Önizleme kutucuğu tam ekran olunca gömülü kipin sabit 16:9 kutu boyutu geçersiz kılınır —
      yoksa .view tam ekran tile'ın küçük bir köşesinde sıkışıp kanvas görünmez kalabilir. */

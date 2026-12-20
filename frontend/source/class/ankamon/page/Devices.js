@@ -1861,7 +1861,8 @@ qx.Class.define("ankamon.page.Devices", {
       // files: kutucuk başlığındaki klasör simgesi (dosya yöneticisi — sağ menüdeki "Dosya yöneticisi" ile aynı yetki).
       // sound: ses simgesine basınca Yönet ▸ Ses kontrolü alt menüsü açılır (yetki devices.sound — bkz. "tm-soundmenu").
       const spec = { devices: this.__previewList(), q: "thumb", control, embed: true, files: this._can("filemanager"),
-        sound: this._can("devices.sound") };
+        sound: this._can("devices.sound"),
+        accent: qx.theme.manager.Color.getInstance().resolve("primary") }; // seçim çerçevesi; tuval saydam: tema zemini görünür
       this.__screensRunning = true;
       this.__previewKey = JSON.stringify(spec.devices);
       const url = "/screen/#" + btoa(unescape(encodeURIComponent(JSON.stringify(spec))));

@@ -19,7 +19,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
     super();
     this.__shell = shell;
     this.__user = user;
-    this.__spec = ankamon.theme.Registry.navSpec() || { logo: "icon", user: "bottom", search: "top", vars: {} };
+    this.__spec = ankamon.theme.Registry.navSpec() || { logo: "title", user: "bottom", search: "top", vars: {} };
     this.setSelectable(true);
     this.setBackgroundColor("app-nav");
     this.__userMenu = new ankamon.ui.profile.UserMenu(user);
@@ -85,7 +85,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
 
     /** Renk/ölçü değişkenlerinin varsayılanları («Ankamon Taze»). */
     VARS: {
-      card: "#fff", "card-img": "none", "card-sh": "0 1px 3px rgba(0,0,0,.05),0 4px 16px rgba(0,0,0,.05)", rad: "16px", fg: "#3A3A3C", mut: "#8E8E93",
+      card: "#fff", bd: "#D3D3D9", "card-img": "none", "card-sh": "0 1px 3px rgba(0,0,0,.05),0 4px 16px rgba(0,0,0,.05)", rad: "16px", fg: "#3A3A3C", mut: "#8E8E93",
       hov: "#F8F8F9", "on-bg": "#F0F0F2", "on-fg": "#111", "on-sh": "none", "in-bg": "none", "in-fg": "inherit", line: "#E0E0E4", sep: "var(--line)",
       "inp-bg": "#fff", "inp-fg": "#111", "inp-bd": "#E5E5E8", "inp-sh": "none", ic: "currentColor", "kid-ic": "currentColor", tile: "none", "tile-sh": "none",
       "box-bg": "none", "box-fg": "inherit", "bar-bg": "none", "bar-fg": "inherit", "bar-on": "none", "bar-tile": "none", "bar-rad": "0px",
@@ -94,7 +94,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
 
     CSS: [
       ".atz,.atz-fly{font-family:var(--font,'Ankamon Simge'),'Ankamon Simge','Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,'Helvetica Neue','Noto Sans',Arial,sans-serif;color:var(--fg)}",
-      ".atz{position:absolute;inset:6px;display:flex;background:var(--card-img),var(--card);background-size:20px 20px,20px 20px,auto;border-radius:var(--rad);box-shadow:var(--card-sh)}",
+      ".atz{position:absolute;inset:6px;display:flex;background:var(--card-img),var(--card);background-size:20px 20px,20px 20px,auto;border:1px solid var(--bd);border-radius:var(--rad);box-shadow:var(--card-sh)}",
       ".atz.plain{background:var(--card)}",
       ".atz,.atz *,.atz-fly,.atz-fly *{box-sizing:border-box}",
       ".atz-main{flex:1;min-width:0;display:flex;flex-direction:column;padding:9px 8px 8px}",
@@ -182,7 +182,30 @@ qx.Class.define("ankamon.ui.TazeNav", {
       ".atz-fly ul{list-style:none;margin:0;padding:0}.atz-fly ul ul{margin-left:8px;padding-left:11px}",
       ".atz-fly>ul>li::before,.atz-fly>ul>li::after{display:none}",
       ".atz-fly-title{font-weight:600;padding:4px 9px 6px;color:var(--mut);font-size:.9em}"
-    ].join("")
+    ].join(""),
+
+    /**
+     * Sağdaki içerik alanını menüyle aynı oval çerçeveli karta çevirir (Registry.card). Çerçeve üstte ayrı katmandır: içerik
+     * (tablo, iframe) onu örtmez. Degrade zeminli temada (Ankamon 7) sayfaların düz yüzey rengi saydamlaşır, degrade görünür.
+     */
+    dressStage(widget) {
+      const c = ankamon.theme.Registry.card();
+      let css = `.ank-stage{border-radius:${c.rad}!important;box-shadow:${c.sh};background:${c.bg}!important;overflow:hidden!important}` +
+        `.ank-stage::after{content:'';position:absolute;inset:0;border:1px solid ${c.bd};border-radius:inherit;pointer-events:none;z-index:100000}`;
+      // Fluent her kapsayıcıya yüzey rengini basar: durum çubuğunda ve degrade kartta bu katman saydamlaşır.
+      const rgb = qx.util.ColorUtil.stringToRgb(c.surface).join(", ");
+      const flat = root => [`rgb(${rgb})`, c.surface.toLowerCase(), c.surface.toUpperCase()]
+        .map(v => `${root} [style*="${v}"]:not([class*=button]):not([class*=textfield])`).join(",") + "{background-color:transparent!important}";
+      css += flat(".ank-status") + (c.gradient ? flat(".ank-stage") : "");
+      let style = document.getElementById("ankamon-stage-css");
+      if (!style) {
+        style = document.createElement("style");
+        style.id = "ankamon-stage-css";
+        document.head.appendChild(style);
+      }
+      style.textContent = css;
+      widget.getContentElement().addClass("ank-stage");
+    }
   },
 
   members: {
@@ -319,9 +342,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
       mark.innerHTML = ankamon.ui.Logo.icon(spec.logoBox ? 18 : 24, "currentColor", true);
       mark.title = "Geliştiriciye yazın: eleştiri, öneri, teşekkür…";
       mark.addEventListener("click", () => ankamon.ui.DeveloperContactWindow.open());
-      if (spec.logo === "title") {
-        this.__el("span", "atz-brand", logo, "Ankamon");
-      }
+      this.__el("span", "atz-brand", logo, "Ankamon"); // bütün kart temalarında (kullanıcı isteği 2026-12-20)
 
       this.__fold = this.__el("button", "atz-fold", root);
       this.__fold.type = "button";

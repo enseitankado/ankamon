@@ -95,7 +95,16 @@ qx.Class.define("ankamon.ui.Shell", {
     // olarak ÇIPLAK SAYI bekler (genel Widget.add()'ın aksine) — obje verilirse {flex:{flex:N}} gibi
     // çift sarmalanıp flex'i etkisizleştirir (bkz. qx/ui/splitpane/Pane.js: add(widget, flex)).
     split.add(this.__navPane, 0);
-    split.add(this.__stack, 1);
+    if (ankamon.theme.Registry.isTaze()) {
+      // Kart temalarında sağdaki bütün sayfalar da menü gibi oval çerçeveli kartta (kullanıcı isteği 2026-12-20).
+      this.__stack.setPadding([8, 12, 10, 12]);
+      ankamon.ui.TazeNav.dressStage(this.__stack);
+      const stage = new qx.ui.container.Composite(new qx.ui.layout.Grow()).set({ padding: [6, 6, 6, 2], backgroundColor: "app-nav" });
+      stage.add(this.__stack);
+      split.add(stage, 1);
+    } else {
+      split.add(this.__stack, 1);
+    }
     // Ayırıcı bırakılınca SplitPane._finalizeSizes navPane.setWidth() çağırır → changeWidth (pointerup
     // olayı ayırıcının kendi katmanında durdurulur, Pane'e ulaşmaz). Pencere daralınca yalnız yerleşim
     // küçülür, width özelliği değişmez — o yüzden kaydedilmez.
@@ -111,7 +120,12 @@ qx.Class.define("ankamon.ui.Shell", {
     });
     this.add(split, { edge: "center" });
 
-    this.add(new ankamon.ui.StatusBar(user), { edge: "south" });
+    const statusBar = new ankamon.ui.StatusBar(user);
+    if (ankamon.theme.Registry.isTaze()) {
+      statusBar.setDecorator(null); // üst çizgi kartların oval çerçevesini kesmesin
+      statusBar.getContentElement().addClass("ank-status"); // içindeki satır da aynı zeminde (bkz. TazeNav.dressStage)
+    }
+    this.add(statusBar, { edge: "south" });
 
     // Bilerek yapılan yeniden yüklemeden (ör. Ayarlar'da tema değişimi) sonra aynı sayfaya dönülür
     // (kullanıcı isteği) — tek seferlik kayıt, okununca silinir; yoksa/izinsizse ağaçtaki ilk sayfa.
