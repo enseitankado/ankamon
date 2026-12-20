@@ -77,7 +77,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
       ["ram", "RAM", 190, null],
       ["disk", "Disk", 168, null],
       ["net", "Ağ trafiği", 180, null],
-      ["temp", "Sıcaklık", 216, null]
+      ["temp", "Sıcaklık", 274, null]
     ],
     PREFS_KEY: "statusbar.panels",
     /** Panele tıklanınca açılan kaynak kullanımı ayrıntısı (ui.statusbar.ServerUsageWindow; yalnız yönetici) — ipucu satırı. */
