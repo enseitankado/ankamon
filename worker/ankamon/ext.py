@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import glob
 import importlib.util
+import json
 import logging
 import os
 import time
@@ -43,6 +44,8 @@ _modules: dict[str, list] = {}
 # eklenti adı → (etkin mi, okunma anı): her yoklamada ayarlar tablosuna gidilmesin.
 _active_cache: dict[str, tuple[bool, float]] = {}
 _ACTIVE_TTL = 60.0
+# eklenti adı → kaydedilmemiş "enabled" ayarının varsayılanı (extension.json; kurulum değişince worker yeniden başlar).
+_default_cache: dict[str, bool] = {}
 
 
 def modules(filename: str) -> list[tuple[str, object]]:
@@ -68,15 +71,31 @@ def modules(filename: str) -> list[tuple[str, object]]:
     return _modules[filename]
 
 
+def enabled_default(name: str) -> bool:
+    """Hiç kaydedilmemiş "enabled" ayarının değeri: eklentinin extension.json'da bildirdiği varsayılan; yoksa etkin (backend
+    Core\\Extensions::active ile aynı kural — kullanıcı bildirimi 2026-12-20)."""
+    if name not in _default_cache:
+        value = True
+        try:
+            with open(os.path.join(EXT_DIR, name, "extension.json"), encoding="utf-8") as f:
+                for param in json.load(f).get("settings") or []:
+                    if param.get("key") == "enabled":
+                        value = param.get("default", True) is not False
+        except (OSError, ValueError, AttributeError):
+            pass
+        _default_cache[name] = value
+    return _default_cache[name]
+
+
 def active(conn, name: str) -> bool:
-    """Eklenti etkin mi (ext.<ad>.enabled; yoksa etkin) — 60 sn önbellekli. conn yoksa etkin sayılır."""
+    """Eklenti etkin mi (ext.<ad>.enabled; kaydedilmemişse enabled_default) — 60 sn önbellekli. conn yoksa etkin sayılır."""
     hit = _active_cache.get(name)
     if hit and time.monotonic() - hit[1] < _ACTIVE_TTL:
         return hit[0]
     if conn is None:
         return True
     try:
-        value = setting(conn, name, "enabled", True) is not False
+        value = setting(conn, name, "enabled", enabled_default(name)) is not False
     except Exception:  # noqa: BLE001 — ayar okunamazsa önceki değer, o da yoksa etkin
         return hit[0] if hit else True
     _active_cache[name] = (value, time.monotonic())

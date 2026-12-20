@@ -55,8 +55,10 @@ spl_autoload_register(static function (string $class): void {
 // kaydı için — ör. bir çekirdek kancasına geri çağrı bağlamak). Eklenti yoksa ya da boot.php yoksa hiçbir
 // şey olmaz. Dağıtımda çekirdek rotalarından önce çalışır; bkz. ext/README.md.
 foreach (glob(EXT_DIR . '/*/backend/boot.php') ?: [] as $bootFile) {
+    \Ankamon\Core\JobTypes::$loading = basename(dirname($bootFile, 2)); // kaydettiği görev türlerinin sahibi
     require $bootFile;
 }
+\Ankamon\Core\JobTypes::$loading = '';
 
 // Eklentiler (public depoda yok): her ext/<ad>/backend/routes.php, config/routes.php ile aynı biçimde rota
 // dizisi döndürür ve çekirdek rotalarının ardına eklenir. Eklenti yoksa liste değişmez.

@@ -446,7 +446,7 @@ final class JobsApi
             $values['ANKAMON_NAMES'] = $name !== null ? "$name $name.local" : '';
         }
         // Eklentinin bu işleme bağladığı ek doğrulama (ör. TiHA adımı şemada var mı, ayarlar) — bkz. Actions::addJobCheck.
-        [$values, $title] = Actions::checkJob($action, $values, $user);
+        [$values, $title, $osFilter] = Actions::checkJob($action, $values, $user);
         if ($action['id'] === 'sound-control') {
             // Görev başlığı ne yapıldığını söylesin (İşlemler/denetim kaydında "Ses kontrolü" tek başına anlaşılmıyor).
             $level = (int) ($values['DUZEY'] ?? 0);
@@ -461,7 +461,7 @@ final class JobsApi
                 default => throw ApiError::badRequest('Geçersiz ses işlemi.'),
             };
         }
-        return [Actions::featureFor($action, $user), $title, ['action' => $action['id'], 'values' => $values], true];
+        return [Actions::featureFor($action, $user), $title, ['action' => $action['id'], 'values' => $values] + $osFilter, true];
     }
 
     /**

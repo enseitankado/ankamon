@@ -46,8 +46,11 @@ namespace Ankamon\Core;
  */
 final class JobTypes
 {
-    /** @var array<string, array{spec: callable, schedule: ?string, server: bool, hint: string, targets: ?callable, owner_only: bool}> */
+    /** @var array<string, array{spec: callable, schedule: ?string, server: bool, hint: string, targets: ?callable, owner_only: bool, ext: string}> */
     private static array $types = [];
+
+    /** boot.php'si o an yüklenen eklentinin adı (public/index.php yazar): kaydedilen türün sahibi. */
+    public static string $loading = '';
 
     /**
      * @param callable(Request $request, array $user): array $spec görev isteğini doğrular, yetkiyi tanımlar:
@@ -64,7 +67,17 @@ final class JobTypes
         self::$types[$type] = ['spec' => $spec, 'schedule' => $scheduleLabel, 'server' => !empty($options['server']),
             'hint' => (string) ($options['hint'] ?? ''),
             'targets' => isset($options['targets']) && is_callable($options['targets']) ? $options['targets'] : null,
-            'owner_only' => !empty($options['owner_only'])];
+            'owner_only' => !empty($options['owner_only']), 'ext' => self::$loading];
+    }
+
+    /**
+     * Bir eklentinin kaydettiği görev türleri — eklenti kapatılır/kaldırılırken ona bağlı zamanlanmış görevler bununla bulunur
+     * (Core\ExtensionSchedules, kullanıcı isteği 2026-12-20).
+     * @return list<string>
+     */
+    public static function ofExtension(string $name): array
+    {
+        return array_map('strval', array_keys(array_filter(self::$types, static fn(array $def): bool => $def['ext'] === $name)));
     }
 
     /**

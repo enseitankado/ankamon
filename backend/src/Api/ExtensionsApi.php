@@ -35,6 +35,7 @@ use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\ExtensionInstaller;
 use Ankamon\Core\Extensions;
+use Ankamon\Core\ExtensionSchedules;
 use Ankamon\Core\NetifControl;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
@@ -132,7 +133,7 @@ final class ExtensionsApi
         }
         $this->requireReady();
         NetifControl::hostExt('ext-remove', $name, (int) $user['id']);
-        Audit::log($user, $request, 'extensions.remove', $name);
+        Audit::log($user, $request, 'extensions.remove', $name . ExtensionSchedules::auditNote($name));
         return ['ok' => true];
     }
 
@@ -159,6 +160,19 @@ final class ExtensionsApi
         return ['active' => (object) $out];
     }
 
+    /**
+     * GET /api/extensions/schedules?name=<ad> — eklenti kapatılırsa ya da kaldırılırsa çalışmayacak zamanlanmış görevler
+     * (kullanıcı isteği 2026-12-20; arayüz ikisinden önce de uyarır). Kullanıcının göremediği görevler adsız sayılır.
+     */
+    public function schedules(Request $request, array $user): array
+    {
+        $name = (string) $request->query('name', '');
+        if (Extensions::get($name) === null) {
+            throw ApiError::badRequest('Bilinmeyen eklenti.');
+        }
+        return ExtensionSchedules::visible($name, $user);
+    }
+
     public function saveSettings(Request $request, array $user): array
     {
         $name = (string) $request->input('name');
@@ -181,6 +195,7 @@ final class ExtensionsApi
             }
         }
 
+        $wasActive = Extensions::active($name);
         // action.json "params" ile aynı şema → aynı doğrulama (required, number, select, pattern).
         $values = Actions::values(['params' => $ext['settings']], $input);
 
@@ -204,7 +219,8 @@ final class ExtensionsApi
             }
             Settings::set('ext.' . $name . '.' . $key, $value);
         }
-        Audit::log($user, $request, 'extensions.settings', $name);
+        $closed = $wasActive && !Extensions::active($name);
+        Audit::log($user, $request, 'extensions.settings', $name . ($closed ? ' kapatıldı' . ExtensionSchedules::auditNote($name) : ''));
         return ['ok' => true];
     }
 

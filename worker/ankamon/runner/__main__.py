@@ -249,6 +249,22 @@ def _platform_skip(job, family: str, disabled: frozenset[str] = frozenset()) -> 
     return None if platforms.job_supported(job["type"], family) else platforms.unsupported_text(job["title"], family)
 
 
+def _action_ext_off(job, disabled: frozenset[str]) -> str | None:
+    """Hazır işlem kapalı ya da kaldırılmış bir eklentinin mi: öyleyse hiçbir cihazda çalıştırılmaz, "Atlandı: …" metni döner
+    (kullanıcı isteği 2026-12-20: eklenti kapatılırken "bağlı zamanlanmış görevler çalışmayacak" diye uyarılır — önceden kapalı
+    eklentinin zamanlanmış işlemi cihazda yine çalışıyordu)."""
+    if job["type"] != "action":
+        return None
+    path = os.path.normpath(_action_dir((job["params"] or {}).get("action", "")))
+    if not os.path.isdir(path):
+        return "Atlandı: bu hazır işlem sunucuda yok (sağlayan eklenti kaldırılmış olabilir)."
+    parent = os.path.dirname(os.path.dirname(path))     # ext/<ad>/actions/<kimlik> → ext/<ad>
+    name = os.path.basename(parent)
+    if os.path.basename(os.path.dirname(parent)) == "ext" and name in disabled:
+        return f"Atlandı: {name} eklentisi devre dışı (Sistem ▸ Eklentiler)."
+    return None
+
+
 def _action_def(job) -> dict:
     """Hazır işlemin action.json tanımı (command görevlerinde boş)."""
     if job["type"] != "action":
@@ -261,11 +277,15 @@ def _os_match_skips(conn, job, device_ids: list[int]) -> dict[int, str]:
     """Hazır işlemin action.json "os_match" süzgeci (büyük/küçük harf duyarsız düzenli ifade; "os_label" gösterilecek ad —
     ör. yalnız Pardus ETAP'ta anlamlı işlemler, kullanıcı isteği 2026-12-07): işletim sistemi adı (facts.os_name) BİLİNEN ve
     eşleşmeyen cihaz çalıştırılmaz → {cihaz: "Atlandı: …"}. Adı bilinmeyen cihaz engellenmez (betik kendisi denetler).
-    Komut çalıştır listesi de aynı süzgeçle gösterir (ui.devices.ReadyCommandCatalog)."""
+    Komut çalıştır listesi de aynı süzgeçle gösterir (ui.devices.ReadyCommandCatalog). Süzgeç göreve özel de olabilir: eklentinin
+    görev doğrulaması params.os_match / os_label yazar (backend Core\\Actions::addJobCheck — kullanıcı isteği 2026-12-20)."""
     try:
         spec = _action_def(job)
     except (OSError, ValueError, KeyError):
         return {}
+    params = job["params"] or {}
+    if params.get("os_match"):
+        spec = {"os_match": params["os_match"], "os_label": params.get("os_label")}
     pattern = str(spec.get("os_match") or "").strip()
     if not pattern or not device_ids:
         return {}
@@ -355,11 +375,14 @@ def _run_job(job) -> None:
         disabled = platforms.disabled_extensions(conn)   # kapalı eklentinin sağladığı aile betiği kullanılmaz
         skipped_results: dict[int, dict] = {}
         runnable = []
+        ext_off = _action_ext_off(job, disabled)
         os_skips = _os_match_skips(conn, job, [t["device_id"] for t in targets])
         family_skipped: set[int] = set()
         for t in targets:
-            text = _platform_skip(job, families[t["device_id"]], disabled)
-            if text is not None:
+            text = None if ext_off else _platform_skip(job, families[t["device_id"]], disabled)
+            if ext_off:
+                text = ext_off
+            elif text is not None:
                 family_skipped.add(t["device_id"])
             else:
                 text = os_skips.get(t["device_id"])

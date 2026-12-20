@@ -86,12 +86,15 @@ final class Extensions
     }
 
     /**
-     * Eklenti etkin mi (ayar "enabled" — yoksa etkin sayılır). Arayüzün sekme/menü kararı (/api/extensions/active) ve
-     * eklentinin hazır komutlarının kataloğa girmesi (Core\Actions::all) aynı kuralı kullanır.
+     * Eklenti etkin mi: kayıtlı "enabled" ayarı; hiç kaydedilmemişse eklentinin extension.json'da bildirdiği varsayılan, o da
+     * yoksa etkin. Arayüzün sekme/menü kararı (/api/extensions/active) ve eklentinin hazır komutlarının kataloğa girmesi
+     * (Core\Actions::all) aynı kuralı kullanır; worker karşılığı ankamon/ext.py enabled_default. Varsayılan önceden hiç
+     * okunmuyordu: kaydedilmemiş ayarda çekirdek "etkin", eklentinin kendi denetimi "kapalı" diyordu (kullanıcı bildirimi
+     * 2026-12-20: TiHA penceresi "durumu okunamadı" deyip boş açılıyordu).
      */
     public static function active(string $name): bool
     {
-        return self::setting($name, 'enabled', true) !== false;
+        return self::setting($name, 'enabled', self::param($name, 'enabled')['default'] ?? true) !== false;
     }
 
     /**

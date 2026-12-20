@@ -152,11 +152,17 @@ ext/<ad>/
   (ör. yalnız Pardus ETAP'ta anlamlı işlemler başka dağıtımda listelenmez).
 
 - **Hazır komutlar:** `ankamon.ext.Extensions.addReadyCommandSource({name, list(user)})` — `list` eklentinin hazır
-  komutlarını döndürür (`[{id, label, category, hint, platforms?, run(devices, user), schedule?}]`); Komut çalıştır
+  komutlarını döndürür (`[{id, label, category, hint, platforms?, os_match?, run(devices, user), schedule?}]`; `category` var
+  olan bir kategoriyse komut oraya girer, `os_match` işletim sistemi adı süzgecidir); Komut çalıştır
   penceresinde listelenir, Komut menüsüne sabitlenebilir (sağ menü Komut çalıştır ▸ ve araç çubuğu Komut düğmesi) ve
   `schedule` ({matches(jobRequest), form(box, jobRequest)}) verilirse Sistem ▸ Zamanlanmış görevler'de zamanlanır.
   Sunucuda bir hazır işlemin görev isteğine ek doğrulama `backend/boot.php`'den `Core\Actions::addJobCheck(id, fn)`
-  ile bağlanır (JobsApi::spec — elle görev ve zamanlanmış görev kaydı aynı denetimden geçer).
+  ile bağlanır (JobsApi::spec — elle görev ve zamanlanmış görev kaydı aynı denetimden geçer); denetim `os_match` +
+  `os_label` döndürürse o görev yalnız adı eşleşen işletim sistemlerinde çalışır.
+- **Etkinlik:** `extension.json` ayarlarındaki `enabled` alanının `default`'u, ayar hiç kaydedilmemişken geçerlidir (alan yoksa
+  eklenti etkindir). Eklenti kendi kodunda ayrı bir varsayılan kullanmaz: `Extensions::active('<ad>')` / `ankamon.ext.active(conn,
+  "<ad>")`. Kapalı eklentinin hazır işlemi ve görev türü çalıştırılmaz; eklenti kapatılırken ya da kaldırılırken ona bağlı
+  zamanlanmış görevler kendiliğinden bulunup kullanıcı uyarılır (`Core\ExtensionSchedules` — eklentide kod gerekmez).
 
 - **Alt çubuk simgesi:** `ankamon.ext.Extensions.addStatusIndicator({key, poll(), open(), intervalMs?})` — eklentinin
   süren işi (ör. antivirüs taraması): `poll()` `{text, hint?}` ya da `null` döndürür; doluyken alt çubukta dönen halka ve

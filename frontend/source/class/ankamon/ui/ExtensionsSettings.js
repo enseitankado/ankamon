@@ -291,14 +291,51 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       return new qx.ui.basic.Label(html).set({ rich: true, wrap: true, allowGrowX: true, textColor: muted ? "app-muted" : null });
     },
 
+    /**
+     * Eklenti kapatılmadan/kaldırılmadan önce ona bağlı zamanlanmış görevler (kullanıcı isteği 2026-12-20): hangi eklenti olursa
+     * olsun (hazır komutu, görev türü ya da başka işlemin o işletim sistemindeki betiği) çalışmayacak görevler adıyla sayılır.
+     * Sorgu başarısız olursa işlem engellenmez, yalnız denetlenemediği yazılır.
+     * @param removing {Boolean} kaldırma mı (yoksa kapatma)
+     * @return {Promise<qx.ui.core.Widget|null>} uyarı kutusu; bağlı görev yoksa null
+     */
+    async __scheduleWarning(ext, removing) {
+      const esc = qx.bom.String.escape;
+      let data;
+      try {
+        data = await ankamon.io.Api.get("/extensions/schedules", { name: ext.name });
+      } catch (e) {
+        return this.__para("Bu eklentiye bağlı zamanlanmış görev olup olmadığı denetlenemedi.", true);
+      }
+      const list = data.schedules || [];
+      const hidden = data.hidden || 0;
+      if (!list.length && !hidden) {
+        return null;
+      }
+      const items = list.slice(0, 10).map(s => `<li><b>${esc(s.name)}</b>` +
+        (s.title && s.title !== s.name ? ` — ${esc(s.title)}` : "") +
+        ` <span style="opacity:.7">${[s.builtin ? "sistem görevi" : "", s.enabled ? "" : "durdurulmuş",
+          s.partial ? `yalnız ${esc(s.partial)} cihazlarda çalışmaz` : ""].filter(Boolean).map(t => `(${t})`).join(" ")}</span></li>`);
+      const more = [list.length > 10 ? `<li>… ve ${list.length - 10} görev daha</li>` : "",
+        hidden ? `<li>${hidden} sistem görevi (yalnız sistem sahibi görür)</li>` : ""].join("");
+      const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(4)).set({ padding: [8, 10], decorator: "main" });
+      box.add(this.__para(`<b style="color:#c5221f">⚠ Bu eklentiye bağlı ${list.length + hidden} zamanlanmış görev var</b>`));
+      box.add(this.__para(`Eklenti ${removing ? "kaldırılınca" : "devre dışı kalınca"} şu görevler çalışmaz:` +
+        `<ul style="margin:4px 0 0 18px;padding:0">${items.join("")}${more}</ul>`));
+      box.add(this.__para("Görevler silinmez: " + (removing ? "eklenti yeniden kurulursa" : "eklenti yeniden etkinleştirilirse") +
+        " kaldıkları yerden sürer. Artık gerekmiyorlarsa Sistem ▸ Zamanlanmış görevler'den durdurabilir ya da silebilirsiniz.", true));
+      return box;
+    },
+
     async __confirmRemove(ext) {
       const esc = qx.bom.String.escape;
+      const warning = await this.__scheduleWarning(ext, true);
       const ok = await this.__compact("Eklentiyi kaldır", [
         this.__para(`<b>${esc(ext.title)}</b> <span style="opacity:.6">(${esc(ext.name)}${ext.version ? " v" + esc(ext.version) : ""})</span> sunucudan silinecek.`),
         this.__para("Eklentinin dosyaları kalıcı olarak silinir; ayarları ve veritabanı verileri korunur (aynı eklenti yeniden kurulursa geri gelir). " +
           "İmaj yeniden derlenir ve Ankamon yeniden başlar (birkaç dakika sürer); öteki bağlı kullanıcılar önceden uyarılır. " +
-          "Bir sorun çıkarsa değişiklik otomatik geri alınır.", true)
-      ], "Kaldır", true);
+          "Bir sorun çıkarsa değişiklik otomatik geri alınır.", true),
+        ...(warning ? [warning] : [])
+      ], warning ? "Yine de kaldır" : "Kaldır", true);
       if (!ok || this.__busy) {
         return;
       }
@@ -450,6 +487,14 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
         let reloading = false;
         try {
           const values = form.values();
+          // Kapatılıyorsa bağlı zamanlanmış görevler için uyarı (kullanıcı isteği 2026-12-20).
+          const closing = ext.enabled && Object.prototype.hasOwnProperty.call(values || {}, "enabled") && !this.__isOn(values.enabled);
+          const warning = closing ? await this.__scheduleWarning(ext, false) : null;
+          if (warning && !(await this.__compact("Eklentiyi devre dışı bırak", [
+            this.__para(`<b>${qx.bom.String.escape(ext.title)}</b> eklentisi devre dışı bırakılacak.`), warning
+          ], "Yine de devre dışı bırak", true))) {
+            return; // vazgeçildi: hiçbir ayar kaydedilmedi
+          }
           await ankamon.io.Api.put("/extensions/settings", { name: ext.name, values });
           if (this.__frontendStale(ext, values)) {
             // Eklenti açıldı ya da kapandı ve ön yüze katılıyor (sol menü, sekmeler, sağ menü maddeleri…): bunlar yalnız sayfa
@@ -475,6 +520,11 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       return { pane, save };
     },
 
+    /** Onay kutusu ayarının değeri (form boolean ya da metin verir) işaretli mi. */
+    __isOn(value) {
+      return value === true || value === "1" || value === "true";
+    },
+
     /**
      * Kaydedilen değerlerle ön yüz eskidi mi: «enabled» ayarı bu sayfa açılırken yüklenen durumdan (Extensions.enabled) farklı
      * ve eklentinin ön yüz sınıfı (ankamonext.<ad>.Extension) pakette. Eklentiler menü, sekme ve kancalarını yalnız açılışta ve
@@ -484,8 +534,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       if (!values || !Object.prototype.hasOwnProperty.call(values, "enabled")) {
         return false;
       }
-      const now = values.enabled === true || values.enabled === "1" || values.enabled === "true";
-      return now !== ankamon.ext.Extensions.enabled(ext.name) && !!qx.Class.getByName(`ankamonext.${ext.name}.Extension`);
+      return this.__isOn(values.enabled) !== ankamon.ext.Extensions.enabled(ext.name) && !!qx.Class.getByName(`ankamonext.${ext.name}.Extension`);
     },
 
     /** Ayar etiketi: SETTING_LABEL_WIDTH'ten uzunsa alt satıra iner (kutu daralmasın); sondaki parantezli açıklama soluk yazılır. */

@@ -43,7 +43,9 @@ final class Actions
      * Bir hazır işlemin görev isteğine ek doğrulama bağlar — eklentiler backend/boot.php'den (çekirdek eklentiyi adıyla
      * bilmez). JobsApi::spec her "action" görevinde (elle /api/jobs, zamanlanmış görev kaydı — SchedulesApi) Actions::values
      * sonrasında çağırır. Doğrulayıcı geçersiz istekte ApiError atar; döndürdüğü dizide 'values' (düzeltilmiş değerler) ve
-     * 'title' (görev başlığı, ör. "TiHA: Zaman senkronizasyonu — uygula") verilebilir.
+     * 'title' (görev başlığı, ör. "TiHA: Zaman senkronizasyonu — uygula") verilebilir. 'os_match' (+ 'os_label'): bu görev yalnız
+     * işletim sistemi adı eşleşen cihazlarda çalışır (action.json "os_match" gibi, ama isteğe göre — ör. yalnız Pardus ETAP'ta
+     * anlamlı TiHA adımı; worker runner _os_match_skips — kullanıcı isteği 2026-12-20).
      *
      * @param callable(array<string,mixed> $action, array<string,string> $values, array<string,mixed> $user): ?array $check
      */
@@ -53,19 +55,24 @@ final class Actions
     }
 
     /**
-     * Kayıtlı ek doğrulayıcıları sırayla uygular. @return array{0: array<string,string>, 1: string} [değerler, görev başlığı]
+     * Kayıtlı ek doğrulayıcıları sırayla uygular. @return array{0: array<string,string>, 1: string, 2: array<string,string>}
+     * [değerler, görev başlığı, görev parametrelerine eklenecek işletim sistemi süzgeci]
      */
     public static function checkJob(array $action, array $values, array $user): array
     {
         $title = (string) $action['title'];
+        $extra = [];
         foreach (self::$jobChecks[$action['id']] ?? [] as $check) {
             $result = $check($action, $values, $user);
             if (is_array($result)) {
                 $values = $result['values'] ?? $values;
                 $title = (string) ($result['title'] ?? $title);
+                if ((string) ($result['os_match'] ?? '') !== '') {
+                    $extra = ['os_match' => (string) $result['os_match'], 'os_label' => (string) ($result['os_label'] ?? $result['os_match'])];
+                }
             }
         }
-        return [$values, $title];
+        return [$values, $title, $extra];
     }
 
     /**

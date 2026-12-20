@@ -299,6 +299,8 @@ return [
     // taşınır; Router'daki {id} yalnız rakam eşlediğinden yola konmaz.
     ['GET',    '/api/extensions',          [Api\ExtensionsApi::class, 'list'],         'system.extensions'],
     ['GET',    '/api/extensions/active',   [Api\ExtensionsApi::class, 'active'],       'user'],
+    // Eklentiye bağlı zamanlanmış görevler (kapatma/kaldırma uyarısı — kullanıcı isteği 2026-12-20).
+    ['GET',    '/api/extensions/schedules', [Api\ExtensionsApi::class, 'schedules'],   'system.extensions'],
     ['PUT',    '/api/extensions/settings', [Api\ExtensionsApi::class, 'saveSettings'], 'system.extensions.manage'],
     ['POST',   '/api/extensions/stage',    [Api\ExtensionsApi::class, 'stage'],        'system.extensions.manage'],
     ['DELETE', '/api/extensions/stage',    [Api\ExtensionsApi::class, 'discard'],      'system.extensions.manage'],

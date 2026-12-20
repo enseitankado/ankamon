@@ -53,7 +53,8 @@ qx.Class.define("ankamon.ui.devices.ReadyCommandCatalog", {
     },
 
     /**
-     * Kategori sırasıyla gruplar (kategoriler ilk görüldükleri sırada; önce çekirdek işlemleri, sonra eklenti komutları).
+     * Kategori sırasıyla gruplar (kategoriler ilk görüldükleri sırada; önce çekirdek işlemleri, sonra eklenti komutları). Eklenti
+     * komutu var olan bir kategoriyi bildirirse (ör. TiHA adımları — kullanıcı isteği 2026-12-20) o kategorinin sonuna girer.
      * @return {Array} [{category, items: [{title, model}]}]
      */
     groups(actions, extEntries, devices) {
@@ -114,7 +115,8 @@ qx.Class.define("ankamon.ui.devices.ReadyCommandCatalog", {
     /** Komut menüsüne sabitleme kaydı (ui.devices.ReadyCommandPins). */
     pinEntry(model) {
       return model.extEntry
-        ? { key: model.extEntry.key, label: model.extEntry.label, platforms: model.extEntry.platforms || null }
+        ? { key: model.extEntry.key, label: model.extEntry.label, platforms: model.extEntry.platforms || null,
+          os_match: model.extEntry.os_match || null }
         : { key: "action:" + model.id, label: model.title, platforms: model.platforms || null, os_match: model.os_match || null };
     },
 

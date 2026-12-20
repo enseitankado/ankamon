@@ -153,9 +153,17 @@ def shell(family: str) -> str | None:
 
 
 def disabled_extensions(conn) -> frozenset[str]:
-    """Kapatılmış eklentilerin adları (settings ext.<ad>.enabled = false — PHP Extensions::active ile aynı ölçüt)."""
-    rows = conn.execute("SELECT key FROM settings WHERE key LIKE 'ext.%%.enabled' AND value = 'false'::jsonb").fetchall()
-    return frozenset(r["key"][4:-8] for r in rows)
+    """Kapalı eklentilerin adları (settings ext.<ad>.enabled = false; hiç kaydedilmemişse extension.json varsayılanı — PHP
+    Extensions::active ile aynı ölçüt)."""
+    import glob
+
+    from ankamon import ext
+    rows = conn.execute("SELECT key, value = 'false'::jsonb AS off FROM settings WHERE key LIKE 'ext.%%.enabled'"
+                        " AND value <> 'null'::jsonb").fetchall()
+    saved = {r["key"][4:-8]: bool(r["off"]) for r in rows}
+    unsaved_off = {name for name in (os.path.basename(p) for p in glob.glob(os.path.join(ext.EXT_DIR, "*")))
+                   if name not in saved and not ext.enabled_default(name)}
+    return frozenset({name for name, off in saved.items() if off} | unsaved_off)
 
 
 def action_script(action_dir: str, family: str, disabled: frozenset[str] | set[str] = frozenset()) -> str | None:

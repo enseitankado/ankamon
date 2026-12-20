@@ -436,8 +436,9 @@ qx.Class.define("ankamon.ext.Extensions", {
      *   (eklenti kaldırılınca/kapatılınca o eklentinin sabitleri menüde görünmez). list(user) → Array|Promise<Array>:
      *   [{
      *     id: kaynak içinde tekil kimlik,
-     *     label: görünen ad, category: seçim kutusundaki başlık (ör. "TiHA"), hint: açıklama (düz metin),
+     *     label: görünen ad, category: seçim kutusundaki başlık — var olan kategori (ör. "Sistem", "Ağ") verilirse komut oraya girer, hint: açıklama (düz metin),
      *     platforms: isteğe bağlı OS aileleri (yoksa ["linux"]),
+     *     os_match: isteğe bağlı — işletim sistemi ADI süzgeci (action.json "os_match" gibi; ör. "etap"): uyan cihaz yoksa listelenmez,
      *     run(devices, user): seçili cihazlarda çalıştırır — parametre/onay gerekiyorsa kendi penceresini açar,
      *     schedule: isteğe bağlı — zamanlanabilirse {
      *       matches(jobRequest) → Boolean: kayıtlı zamanlamanın görevi bu komut mu (düzenlemede seçili gelir),

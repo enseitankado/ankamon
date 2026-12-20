@@ -504,7 +504,7 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
     },
 
     /**
-     * Hazır işlem seçici + işlemin alanları. Eklentilerin hazır komutları ({extEntry}) listenin sonunda; zamanlanabilen
+     * Hazır işlem seçici + işlemin alanları. Eklentilerin hazır komutları ({extEntry}) kendi kategorilerinde; zamanlanabilen
      * eklenti komutu kendi alanlarını çizer ve görev gövdesini kendisi verir (schedule.form), kayıtlı görevi schedule.matches tanır.
      */
     __actionBody(box, actions, req, extEntries = []) {
@@ -514,15 +514,20 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       // Bütün hazır komutlar görünür; zamanlanamayanlar gerekçesiyle soluk (sunucu da reddeder — SchedulesApi).
       // Sağda tanımlı olduğu işletim sistemlerinin harfi (L/W/M — Komut çalıştır listesiyle aynı, anlamı ipucunda).
       const P = ankamon.ui.devices.Platforms;
+      // Eklenti komutu kendi kategorisinin çekirdek komutlarının ardında (kullanıcı isteği 2026-12-20; Komut çalıştır
+      // penceresiyle aynı sıra — kategoriler ilk görüldükleri sırada).
+      const groups = new Map();
+      const put = (category, item) => (groups.get(category) || groups.set(category, []).get(category)).push(item);
+      let chosenItem = null;
       actions.forEach(a => {
         const item = new qx.ui.form.ListItem(`${a.category} — ${a.title}  [${P.letters(a.platforms)}]`, null, a)
           .set({ toolTipText: P.lettersHint(a.platforms) });
         if (a.ui) {
           tip(item, `${a.title} elle kullanılan bir penceredir (çalıştırılacak sabit bir komutu yoktur); zamanlanamaz.`);
         }
-        select.add(item);
+        put(a.category, item);
         if (req && req.action === a.id && item.getEnabled()) {
-          select.setSelection([item]);
+          chosenItem = item;
         }
       });
       extEntries.forEach(e => {
@@ -531,11 +536,13 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
         if (!e.schedule) {
           tip(item, "Bu hazır komut zamanlanamaz (yalnız kendi penceresinden çalışır).");
         }
-        select.add(item);
+        put(e.category || "Eklenti", item);
         if (req && e.schedule && e.schedule.matches(req)) {
-          select.setSelection([item]);
+          chosenItem = item;
         }
       });
+      groups.forEach(items => items.forEach(item => select.add(item)));
+      chosenItem && select.setSelection([chosenItem]);
       // Yeni görevde ya da kayıtlı görev listede yoksa (ör. eklentisi kapatıldı) ilk seçilebilir komut.
       const chosen = select.getSelection()[0];
       if (!req || !chosen || !chosen.getEnabled()) {
