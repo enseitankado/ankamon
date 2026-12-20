@@ -85,6 +85,7 @@ qx.Class.define("ankamon.ext.Extensions", {
     __settingsTabs: {},     // {eklenti-adı: [{key, label, create}]} Sistem ▸ Eklentiler ek sekmeleri (bkz. addSettingsTab)
     __readyCommandSources: [], // eklentilerin hazır komut kaynakları ({name, list}) (bkz. addReadyCommandSource)
     __statusIndicators: [],  // eklentilerin alt çubuk göstergeleri (bkz. addStatusIndicator)
+    __userMenuItems: [],     // eklentilerin profil menüsü maddeleri (bkz. addUserMenuItem)
     __context: null,        // start() bağlamı ({user, app}) — readyCommands'ın varsayılan kullanıcısı
     __initializing: null,   // init()'i o an çalışan eklentinin adı (kancanın sahibi — bkz. addWifiTrustedAction)
 
@@ -490,6 +491,23 @@ qx.Class.define("ankamon.ext.Extensions", {
     /** @return {Array} eklentilerin alt çubuk göstergeleri (bkz. addStatusIndicator). */
     statusIndicators() {
       return this.__statusIndicators;
+    },
+
+    /**
+     * Profil menüsüne (kullanıcı adı ▾ — ui.profile.UserMenu) madde ekler (kullanıcı isteği 2026-12-20): {key, label,
+     * run(user), visible?(user)}. Maddeler Çıkış'ın üstünde ayrı bir bölümde, kayıt sırasıyla durur; visible verilir ve true
+     * döndürmezse madde eklenmez. Aynı key ikinci kez kaydedilmez. init() içinde yalnız eklenti etkinse çağrılmalı.
+     */
+    addUserMenuItem(spec) {
+      if (spec && spec.key && spec.label && typeof spec.run === "function" &&
+          !this.__userMenuItems.some(s => s.key === spec.key)) {
+        this.__userMenuItems.push(spec);
+      }
+    },
+
+    /** @return {Array} kullanıcının görebildiği eklenti profil menüsü maddeleri (bkz. addUserMenuItem). */
+    userMenuItems(user) {
+      return this.__userMenuItems.filter(s => !s.visible || s.visible(user) === true);
     },
 
     /** @return {Array} eklentilerin kayıtlı sayfa tanımları (bkz. addPage). */

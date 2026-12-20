@@ -77,6 +77,16 @@ qx.Class.define("ankamon.ui.profile.UserMenu", {
       menu.addSeparator();
       menu.add(hs);
     }
+    // Eklentilerin maddeleri (ankamon.ext.Extensions.addUserMenuItem).
+    const extras = ankamon.ext.Extensions.userMenuItems(this.__user);
+    if (extras.length) {
+      menu.addSeparator();
+      extras.forEach(spec => {
+        const b = item(spec.label);
+        b.addListener("execute", () => spec.run(this.__user));
+        menu.add(b);
+      });
+    }
     menu.addSeparator();
     const logout = item("Çıkış");
     logout.addListener("execute", async () => {
