@@ -43,6 +43,12 @@ sonra kapanır; cihazdaki x11vnc tünel kapanınca kendiliğinden biter. Yayın 
 ağ koptu) izleyicilerin bağlantısı 4010 ile kapanır, tarayıcı hemen yeniden bağlanır ve yeni yayın kurulur.
 "Tazele" (fresh — ör. ekran kilidi teyidi, bkz. screen/index.html refreshStream) yeni yayın kurar; hazır olunca
 eskisindeki izleyiciler 4010 ile yenisine geçer.
+
+Önizleme basamakları (remote.PROFILES thumb < thumb960 < thumb1366) da ortaktır (kullanıcı isteği 2026-12-20): cihazın daha
+büyük basamakta açık bir önizleme yayını varsa küçük kutucuk (alt grup sayfası, başka kullanıcının dar penceresi) ikinci bir
+süreç açtırmaz, ona katılır; tarayıcı görüntüyü kutuya sığdırır. Büyük basamak sonradan açılırsa küçüğün izleyicileri 4010 ile
+ona geçer ve küçük yayın kapanır: bir cihazın aynı anda tek önizleme yayını olur. Yetki yayında değil bağlantıda denetlenir: her izleyici
+kendi oturumuyla nginx auth_request'ten geçer, sonradan yetkisi alınanı scope_guard.py ayırır.
 """
 
 from __future__ import annotations
@@ -230,7 +236,23 @@ class ScreenFeed:
         _forget(self)
 
 
+# Küçükten büyüğe önizleme basamakları: küçük olan, büyüğünün açık yayınına katılabilir.
+PREVIEW_STEPS = ("thumb", "thumb960", "thumb1366")
+
 _feeds: dict[tuple[int, str], ScreenFeed] = {}
+
+
+def _shared_key(device_id: int, profile: str, alone: bool = False) -> tuple[int, str]:
+    """İstenen yayının anahtarı; kendisi açık değilken daha büyük bir önizleme basamağı açıksa onunki.
+
+    alone: izleyici kutucuğunu küçülttü, büyük yayını o ana dek kendisi izliyordu — başka izleyicisi yoksa ona katılmaz (yoksa
+    cihazdaki yük kutucuk küçülünce hiç azalmazdı)."""
+    if profile in PREVIEW_STEPS:
+        for step in PREVIEW_STEPS[PREVIEW_STEPS.index(profile):]:
+            feed = _feeds.get((device_id, step))
+            if feed is not None and not feed.ended and not (alone and step != profile and feed.viewers <= 1):
+                return device_id, step
+    return device_id, profile
 
 
 def _forget(feed: ScreenFeed) -> None:
@@ -243,12 +265,22 @@ def active_count() -> int:
     return len(_feeds)
 
 
-async def join(device_id: int, profile: str, fresh: bool, name: str, opener) -> ScreenFeed:
-    """Yayına izleyici olarak katılır (yoksa kurar). opener(feed): yayını başlatan eşyordam (bkz. __main__).
+def _smaller_previews(key: tuple[int, str]) -> list[ScreenFeed]:
+    """Aynı cihazın daha küçük basamaktaki açık önizleme yayınları (büyüğü hazır olunca gereksizdirler)."""
+    device_id, profile = key
+    if profile not in PREVIEW_STEPS:
+        return []
+    feeds = (_feeds.get((device_id, step)) for step in PREVIEW_STEPS[:PREVIEW_STEPS.index(profile)])
+    return [feed for feed in feeds if feed is not None and feed.ready.done() and not feed.ended]
+
+
+async def join(device_id: int, profile: str, fresh: bool, name: str, opener, alone: bool = False) -> ScreenFeed:
+    """Yayına izleyici olarak katılır (yoksa kurar). opener(feed): yayını başlatan eşyordam (bkz. __main__);
+    basamak feed.key[1]'dir (istenenden büyük olabilir — bkz. _shared_key).
 
     Hata: FeedRefused. Dönen yayından ayrılırken leave() çağrılmalı.
     """
-    key = (device_id, profile)
+    key = _shared_key(device_id, profile, alone)
     feed = _feeds.get(key)
     old = None
     if feed is not None and fresh and feed.ready.done():
@@ -272,6 +304,8 @@ async def join(device_id: int, profile: str, fresh: bool, name: str, opener) -> 
                 f.ready.set_result(True)
                 if old is not None:
                     await old.stop()   # tazelendi: eskisindeki izleyiciler 4010 ile yenisine geçer
+                for smaller in _smaller_previews(f.key):
+                    await smaller.stop()
 
         asyncio.ensure_future(run())
     await asyncio.shield(feed.ready)

@@ -183,6 +183,7 @@ final class SessionsApi
         $reason = "CASE WHEN g.locked THEN 'Açık (kilitli)' ELSE coalesce(nullif(g.end_detail, ''), CASE g.end_reason
             WHEN 'logout' THEN 'Çıkış yapıldı'
             WHEN 'offline' THEN 'Bağlantı kesildi (cihaz çevrimdışı oldu)'
+            WHEN 'device_off' THEN 'Cihaz kapandı ya da ağdan çıktı'
             WHEN 'shutdown' THEN 'Cihaz kapatıldı'
             WHEN 'reboot' THEN 'Cihaz yeniden başlatıldı'
             WHEN 'auto_idle' THEN 'Otomatik kapandı (işlem yapılmadı)'

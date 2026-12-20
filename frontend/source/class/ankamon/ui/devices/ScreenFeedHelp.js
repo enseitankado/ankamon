@@ -67,6 +67,10 @@ qx.Class.define("ankamon.ui.devices.ScreenFeedHelp", {
       kaç kullanıcı bakarsa baksın, cihaza <b>tek</b> bağlantı açılır (cihazda tek ekran paylaşım süreci, tek uzaktan yönetim bağlantısı).
       Ankamon gelen görüntüyü kendi içinde çoğaltıp her izleyiciye ayrı sunar. Böylece cihazın işlemcisi ve ağ trafiği
       izleyici sayısından etkilenmez.</p>
+      <p>Aynı cihaz Varlıklar'da ve alt gruplarda birden çok yerde görünse de önizlemesi <b>tek nesnedir</b>: sayfa değiştirince
+      kutucuk yeniden kurulmaz, görüntüsüyle birlikte yeni sayfaya taşınır. Farklı boyuttaki kutucuklar da açık olan daha büyük
+      yayını kullanır. Yetki her kullanıcı için ayrı denetlenir: cihaza erişimi olmayan göremez, izlerken yetkisi alınanın
+      görüntüsü birkaç saniye içinde kesilir.</p>
       <p><b>Bilgisayarı kullan</b> (fare/klavye ile müdahale) paylaşılmaz: o kullanıcıya özel, cihazda girdi kabul eden ayrı bir
       bağlantı açılır ve pencere kapanınca biter.</p>
       <div class="note">Cihazdaki ekran yeniden başlarsa (oturum değişti, ekran kilitlendi) yayın yenilenir; kutucuklar

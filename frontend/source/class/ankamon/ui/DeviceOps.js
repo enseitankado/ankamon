@@ -466,6 +466,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       // "🖱 Müdahale" (kullanıcı isteği 2026-12-13): sayfa tarayıcıda tam ekran ister ("tm-expand") — pencere büyütülür, müdahale
       // bitince (sayfa on:false yollar) yalnız bizim büyuttüğümüz pencere eski boyutuna döner. ⛶ fiziksel ekranı sayfa kendisi kaplar.
       let maximizedByControl = false;
+      let spread = false;
+      let menu = null;
       const onMessage = e => {
         if (e.origin !== location.origin || !e.data || e.source !== frame.getWindow()) {
           return;
@@ -477,6 +479,27 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           } else if (!e.data.on && maximizedByControl) {
             maximizedByControl = false;
             win.restore();
+          }
+        } else if (e.data.type === "tm-spread") {
+          // ⛶: üst belge tam ekran oldu, görüntü onu bütünüyle kaplar (bkz. screen/index.html toggleFullscreen).
+          const dom = frame.getContentElement().getDomElement();
+          spread = !!e.data.on;
+          ankamon.ui.devices.ScreenFrame.spread(dom, spread);
+        } else if (e.data.type === "tm-click") {
+          qx.ui.menu.Manager.getInstance().hideAll();
+        } else if (e.data.type === "tm-menu") {
+          // Sağ tık (müdahale kapalıyken; tam ekranda da — kullanıcı isteği 2026-12-20): cihazın olağan sağ menüsü.
+          const open = single !== null && this.__screenWins.get(single);
+          const target = (open && open.device) || devices.find(b => b.id === e.data.id);
+          const dom = frame.getContentElement().getDomElement();
+          if (target && dom) {
+            if (menu) {
+              const old = menu;
+              qx.event.Timer.once(() => old.destroy(), null, 0);
+            }
+            menu = ankamon.ui.devices.Platforms.decorate(this.managedDeviceMenuBody(target, user), [target]);
+            const rect = dom.getBoundingClientRect();
+            menu.openAtPoint({ left: Math.round(rect.left + e.data.x), top: Math.round(rect.top + e.data.y) });
           }
         } else if (e.data.type === "tm-drag") {
           this.__screenDrag(win, e.data);
@@ -505,6 +528,12 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       qx.event.message.Bus.subscribe(ankamon.ui.chat.Window.CHANGED, onChat, this);
       win.addListener("close", () => {
         window.removeEventListener("message", onMessage);
+        if (spread) {
+          ankamon.ui.devices.ScreenFrame.spread(null, false);
+        }
+        if (menu) {
+          menu.destroy();
+        }
         qx.event.message.Bus.unsubscribe(ankamon.ui.chat.Window.CHANGED, onChat, this);
         // Son kare Ekranlar kutucuğuna geçer: kutucuk "Bağlanıyor…" göstermeden yeni akışını kurar (bkz. takeLastFrames).
         if (single !== null) {

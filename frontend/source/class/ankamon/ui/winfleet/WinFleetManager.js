@@ -88,7 +88,9 @@ qx.Class.define("ankamon.ui.winfleet.WinFleetManager", {
     qx.theme.manager.Color.getInstance().addListener("changeTheme", this.__retint, this);
     const T = ankamon.ui.winfleet.WinFleetTracker;
 
-    const top = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
+    // Satırlar saydam: Fluent tabanlı temalarda her kap kendi zeminini çizer, düğme satırı tonlu pencerede ayrı renkte bir
+    // şerit gibi duruyordu (kullanıcı isteği 2026-12-20).
+    const top = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" })).set({ backgroundColor: "transparent" });
     this.__filter = new qx.ui.form.TextField().set({ placeholder: "Süz… (başlık ya da tür)", liveUpdate: true });
     // Dolu süzgeç kutusu vurgu tonuna boyanır (kullanıcı isteği 2026-11-26, bkz. ui.table.ActiveFilterTint).
     ankamon.ui.table.ActiveFilterTint.attach(this.__filter);
@@ -138,10 +140,10 @@ qx.Class.define("ankamon.ui.winfleet.WinFleetManager", {
     });
     this.add(table, { flex: 1 });
 
-    this.__hint = new qx.ui.basic.Label("").set({ textColor: "app-muted", rich: true });
+    this.__hint = new qx.ui.basic.Label("").set({ textColor: "app-muted", rich: true, backgroundColor: "transparent" });
     this.add(this.__hint);
 
-    const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(6));
+    const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(6)).set({ backgroundColor: "transparent" });
     const button = (label, op, tip) => {
       const b = new qx.ui.form.Button(label).set({ toolTipText: tip || null });
       b.addListener("execute", () => this.__run(op));

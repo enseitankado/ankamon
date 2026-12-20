@@ -32,6 +32,9 @@ ETAP'ta ekran kilidi LightDM'in `dm-tool lock`'udur (Cinnamon'un custom-screensa
 kilitlenince kullanıcının oturumu AÇIK kalır ama pasifleşir, seat0'da giriş ekranı (greeter) aktif
 olur. Bu yüzden "kilitli" = seat0'da kullanıcı oturumu var ama hiçbiri aktif değil — ya da logind'in
 LockedHint'i (başka bir kilit programı kullanılırsa) "yes". Uzak (SSH, Seat boş) oturumlar sayılmaz.
+
+Oturum başına "Age=<saniye>" (oturum ne kadar önce açıldı) da okunur: log göndermeyen cihazların oturum geçmişi bununla
+tutulur (tasks/device_sessions.from_probe). Süre cihazın kendi saatinde hesaplanır, saati yanlış cihazda da doğrudur.
 """
 
 from __future__ import annotations
@@ -47,6 +50,8 @@ _SCRIPT = r"""
 for s in $(loginctl list-sessions --no-legend 2>/dev/null | awk '$4 == "seat0" {print $1}'); do
   echo "S"
   loginctl show-session "$s" -p Name -p Class -p Active -p LockedHint 2>/dev/null
+  t=$(LC_ALL=C loginctl show-session "$s" -p Timestamp 2>/dev/null | cut -d= -f2-)
+  [ -n "$t" ] && t=$(date -d "$t" +%s 2>/dev/null) && [ -n "$t" ] && echo "Age=$(( $(date +%s) - t ))"
 done
 vt=$(cat /sys/class/tty/tty0/active 2>/dev/null)
 set -- $(ps -eo args= | awk -v vt="vt${vt#tty}" '
@@ -91,8 +96,8 @@ def display_state(output: str) -> str:
     return ""
 
 
-def parse(output: str) -> tuple[str | None, bool]:
-    """loginctl çıktısından (kullanıcı ya da None, kilitli mi)."""
+def _user_sessions(output: str) -> list[dict]:
+    """Betiğin oturum bölümleri; giriş ekranının kendi oturumu hariç."""
     sessions: list[dict] = []
     for line in output.splitlines():
         line = line.strip()
@@ -104,13 +109,24 @@ def parse(output: str) -> tuple[str | None, bool]:
             key, _, value = line.partition("=")
             if " " not in key:  # loginctl anahtarları boşluksuz; ek bölümlerin satırları (SD …) karışmasın
                 sessions[-1][key] = value
-    users = [s for s in sessions if s.get("Class") == "user" and s.get("Name") and s.get("Name") != "lightdm"]
+    return [s for s in sessions if s.get("Class") == "user" and s.get("Name") and s.get("Name") != "lightdm"]
+
+
+def parse(output: str) -> tuple[str | None, bool]:
+    """loginctl çıktısından (kullanıcı ya da None, kilitli mi)."""
+    users = _user_sessions(output)
     if not users:
         return None, False
     active = next((s for s in users if s.get("Active") == "yes"), None)
     if active:
         return active["Name"], active.get("LockedHint") == "yes"
     return users[0]["Name"], True   # oturum açık ama seat0'da greeter aktif: dm-tool lock
+
+
+def session_age(output: str, user: str | None) -> int | None:
+    """Kullanıcının en eski oturumunun yaşı (saniye); bildirilmediyse ya da anlamsızsa (eksi) None."""
+    ages = [int(s["Age"]) for s in _user_sessions(output) if s["Name"] == user and s.get("Age", "").isdigit()]
+    return max(ages) if ages else None
 
 
 def probe(device: dict, user: str, password: str, timeout: int = 8, family: str | None = None,
@@ -162,7 +178,7 @@ def _result(res: dict) -> dict:
         return {"ok": False, "user": None, "locked": False, "error": f"bağlantı çıkış kodu {res['rc']}"}
     out = res["stdout"]
     name, locked = parse(out)
-    return {"ok": True, "user": name, "locked": locked, "display": display_state(out),
+    return {"ok": True, "user": name, "locked": locked, "age": session_age(out, name), "display": display_state(out),
             "netifs": netif.parse(out), "shutdown": _shutdown(out),
             "no_graphics": "X none" in out.splitlines(),
             "screen_locked": "L 1" in out.splitlines(), "input_locks": inputlock.parse(out),

@@ -140,15 +140,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   html.embed, html.embed body { background: transparent; }
   html.embed .tile { min-height: 0; border-radius: 4px; overflow: hidden; flex: none;
     width: var(--w, var(--tile-min, 300px)); max-width: 100%; }
-  html.embed .tile:fullscreen { width: auto; max-width: none; }
-  html.embed .tile:fullscreen .view { height: auto; }
   /* Boyutlandırma tutamaçları: sağ kenar, alt kenar, sağ alt köşe (bkz. Tile.makeResizable). */
   html.embed .tile .rs { position: absolute; z-index: 4; }
   html.embed .tile .rs-e { top: 0; right: 0; width: 6px; height: 100%; cursor: ew-resize; }
   html.embed .tile .rs-s { left: 0; bottom: 0; height: 6px; width: 100%; cursor: ns-resize; }
   html.embed .tile .rs-se { right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; }
   html.embed .tile.resizing { outline: 2px dashed var(--accent, #0b5cad); outline-offset: -2px; }
-  html.embed .tile:fullscreen .rs { display: none; }
   /* Kutucuk seçimi (Shift/Ctrl/dikdörtgen seçim) ve sürükle-bırak sıralama — yalnız gömülü kipte
      (Cihazlar sayfasının Ekranlar sekmesi). Seçim: yalnız kutucuğun etrafında ince, düz kurumsal mavi çerçeve (kullanıcı
      isteği 2026-12-12: başlık rengi değişmez, onay işareti yok). Çerçeve kutucuğun dışında, 1 px boşlukla çizilir: koyu
@@ -161,7 +158,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     transition: background-color .15s; }
   html.embed #grid.has-sel .tile:not(.selected):not(.control) .view::after { background: rgba(8, 16, 28, .5); }
   html.embed #grid.has-sel .tile:not(.selected):not(.control):hover .view::after { background: rgba(8, 16, 28, .22); }
-  html.embed .tile:fullscreen .view::after { display: none; }
   html.embed #grid.has-sel .tile:not(.selected) .title { opacity: .75; }
   /* Uzak masaüstü yokken (kurulu değil/desteklenmiyor/hata/çevrimdışı) Müdahale ve tam ekran düğmeleri pasif. */
   .tile .title button.remote-off, .tile .title button.remote-off:hover { opacity: .35; cursor: not-allowed; color: #ccc; background: transparent; }
@@ -174,18 +170,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   html.embed .tile .title button { cursor: pointer; }
   .marquee { position: fixed; border: 1px solid var(--accent, #0b5cad); background: rgba(11, 92, 173, .12); z-index: 999; pointer-events: none; }
   html.embed .tile .view { flex: none; aspect-ratio: var(--ar, 16 / 9); }
-  /* Önizleme kutucuğu tam ekran olunca gömülü kipin sabit 16:9 kutu boyutu geçersiz kılınır —
-     yoksa .view tam ekran tile'ın küçük bir köşesinde sıkışıp kanvas görünmez kalabilir. */
-  .tile:fullscreen { background: #000; }
-  .tile:fullscreen .view { flex: 1; aspect-ratio: auto; }
   /* Müdahale ve tam ekran (kullanıcı isteği 2026-12-13): Müdahale kutucuğu önce TARAYICIDA genişletir (.expanded — üst sayfa
-     iframe'i bütün tarayıcı penceresine yayar, bkz. "tm-expand"); sağ üstteki ⛶ fiziksel monitörde tam ekran yapar (:fullscreen).
-     İkisinde de görüntü alanı kalan yeri doldurur ve noVNC cihazın çözünürlüğünü bu alana SIĞDIRIR (ölçekli, ortalı, kırpmadan —
+     iframe'i bütün tarayıcı penceresine yayar, bkz. "tm-spread"); sağ üstteki ⛶ fiziksel monitörde tam ekran yapar — kutucuk yine
+     .expanded, tam ekran olan ÜST belgedir (bkz. toggleFullscreen). İkisinde de görüntü alanı kalan yeri doldurur ve noVNC cihazın çözünürlüğünü bu alana SIĞDIRIR (ölçekli, ortalı, kırpmadan —
      büyük çözünürlük de küçülür). Gömülü kipin sabit en-boy oranı (aspect-ratio: var(--ar)) ve boyutlandırma ölçüleri özgüllükle
      ezilir: yoksa görüntü alanı oran yüzünden ekrandan taşıp üstten/alttan kırpılıyordu. */
   .tile.expanded, html.embed .tile.expanded { position: fixed; inset: 0; z-index: 1000; width: auto; height: auto; max-width: none;
     min-height: 0; border-radius: 0; outline: 0; background: #000; }
-  .tile.expanded .view, .tile:fullscreen .view, html.embed .tile.expanded .view, html.embed .tile:fullscreen .view {
+  .tile.expanded .view, html.embed .tile.expanded .view {
     flex: 1 1 0; min-height: 0; width: 100%; height: auto; aspect-ratio: auto; background: #000; overflow: hidden; }
   html.embed .tile.expanded .rs { display: none; }
   html.embed .tile.expanded .view::after { display: none; }
@@ -342,6 +334,7 @@ const MESSAGES = {
   // Cihazdaki ekran sunucusu art arda denemeler yüzünden geçici olarak engelliyor; her deneme engeli uzattığından seyrek denenir.
   4012: "Cihazdaki ekran paylaşım programı art arda denemeler yüzünden bağlantıları geçici olarak engelliyor. Engelin kalkması için birkaç dakika sonra yeniden denenecek.",
   4029: "Eşzamanlı izleme sınırına ulaşıldı.",
+  4403: "Bu cihazı görme yetkiniz kaldırıldı.",
   4030: "Fare/klavye ile müdahale yetkiniz yok (yönetici \"Cihaz ekranını uzaktan yönetme\" yetkisini verebilir).",
   // İşlev cihazın işletim sisteminde tanımlı değil (köprü SSH açmadan kapatır; neden "unsupported <aile>", bkz. unsupportedText).
   4031: "Bu cihazın işletim sisteminde ekran izleme henüz desteklenmiyor.",
@@ -361,7 +354,10 @@ const INSTALL_STAGES = {
 };
 // Kendiliğinden yeniden denenmez. 4004 (program yok) burada değil: seyrek denenir (Tile.NOT_INSTALLED_RETRY_MS) — otomatik
 // kurulum sonradan açılırsa ya da program elle kurulursa kutucuk sayfa yenilenmeden açılır.
-const FINAL = new Set([4001, 4003, 4029, 4030, 4031]);
+// Ortak kutucuk boyutu en son ne zaman değişti; önizleme bağlantısı boyut bu kadar süre değişmeden kurulmaz (bkz. Tile.connect).
+const SIZE_SETTLE_MS = 300;
+let sizeChangedAt = performance.now();
+const FINAL = new Set([4001, 4003, 4029, 4030, 4031, 4403]);
 
 // Windows (UltraVNC, kullanıcı isteği 2026-12-09): köprünün kapanış nedenleri ASCII kısa addır (ext/windows/screen/start.ps1
 // stderr'i, worker screen/vncauth.py) — kullanıcıya Türkçe karşılığı gösterilir.
@@ -448,6 +444,7 @@ class Tile {
     this.q = chatting.has(device.id) ? "chat" : this.base;
     this.isFs = false;        // kutucuk tam ekranda
     this.expanded = false;    // kutucuk tarayıcıda genişletilmiş (Müdahale; bkz. expand)
+    this.big = false;         // ikisinden biri: kutucuk sayfayı dolduruyor (bkz. syncBig)
     this.wanted = false;      // görünür + sekme açık + cihaz çevrimiçi (ilk refreshWanted bağlar)
     this.inView = true;       // kutucuk görünür alanda (IntersectionObserver)
     this.rfb = null;
@@ -484,7 +481,7 @@ class Tile {
     this.setStats(device.stats);
     this.el.classList.toggle("powersave", !!device.powersave);
     this.tickShutdown();
-    this.el.querySelector("button.fs").addEventListener("click", () => toggleFullscreen(single ? document.documentElement : this.el));
+    this.el.querySelector("button.fs").addEventListener("click", () => toggleFullscreen(single ? null : this));
     const cls = this.el.querySelector("button.cls");
     if (cls) cls.addEventListener("click", () => window.parent.postMessage({ type: "tm-close" }, location.origin));
     const snd = this.el.querySelector("button.snd");
@@ -517,7 +514,7 @@ class Tile {
         if (embed && this.device.online === false) return;
         const custom = embed ? !!(tileSizes[this.device.id] && tileSizes[this.device.id].w) : winCustom;
         this.setControl(true);
-        if (!custom && !document.fullscreenElement) this.expand(true);
+        if (!custom && !pageFs) this.expand(true);
       } else {
         this.setControl(false);
       }
@@ -537,16 +534,20 @@ class Tile {
     // tarayıcının "dblclick"i ile YAKALANAMAZ: noVNC tuvalde basılınca bütün sayfayı kaplayan bir
     // yakalama katmanı açıyor, "dblclick" kutucuğa değil BODY'ye düşüyor (ölçüldü) — bu yüzden aşağıdaki
     // yakalama aşamasındaki pointerdown'dan (400 ms içinde iki basış) algılanır.
-    const viewDouble = e => embed && !document.fullscreenElement && e.target.closest(".view");
+    const viewDouble = e => embed && e.target.closest(".view");
     this.el.addEventListener("dblclick", e => {
       if (this.control || viewDouble(e) || this.remoteOff) return;
-      toggleFullscreen(single ? document.documentElement : this.el);
+      toggleFullscreen(single ? null : this);
     });
     this.el.addEventListener("pointerdown", e => {
       if (e.button !== 0 || this.control || !viewDouble(e) || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const now = Date.now();
       if (now - (this.viewDownAt || 0) < 400) {
         this.viewDownAt = 0;
+        if (this.isFs) {   // tam ekrandayken çift tıklama tam ekrandan çıkar
+          toggleFullscreen(this);
+          return;
+        }
         window.parent.postMessage({ type: "tm-show", id: this.device.id, nosession: this.state === "nosession" || (this.state === "live" && !!this.liveNoSession) }, location.origin);
       } else {
         this.viewDownAt = now;
@@ -554,7 +555,17 @@ class Tile {
     }, true);
     // Gömülü kipte sağ tık, Cihazlar grid'inin satır menüsüyle AYNI menüyü açar: menü üst sayfada
     // (qooxdoo, Devices.__rowMenu) kurulur — burada yalnız cihaz kimliği, o anki çoklu seçim ve konum
-    // iletilir (bkz. Devices.__openPreviewMenu). Müdahale kipinde sağ tık cihaza gider.
+    // iletilir (bkz. Devices.__openPreviewMenu). Müdahale kipinde sağ tık cihaza gider. Tam ekranda da çalışır (kullanıcı
+    // isteği 2026-12-20): tam ekran olan üst belgedir, menü onun içinde görüntünün üstünde açılır (bkz. toggleFullscreen).
+    if (spec.win) {
+      // Ayrı ekran penceresi (DeviceOps.screen): aynı cihaz menüsü, yalnız bu cihaza.
+      this.el.addEventListener("contextmenu", e => {
+        if (this.control) return;
+        e.preventDefault();
+        e.stopPropagation();
+        window.parent.postMessage({ type: "tm-menu", id: this.device.id, ids: [this.device.id], x: e.clientX, y: e.clientY }, location.origin);
+      }, true);
+    }
     if (embed) {
       // Yakalama aşamasında dinlenir: noVNC tuvali olayı kendisi durdurduğu için kabarcıklanma aşamasına ulaşmıyor.
       this.el.addEventListener("contextmenu", e => {
@@ -1191,11 +1202,21 @@ class Tile {
       if (prev) Tile.dropLayer(prev);
       return;
     }
+    // Açılışta ortak boyut üst sayfadan listeden sonra gelir ("tm-size", sığdırma): ölçü oturmadan bağlanılırsa önce küçük, hemen
+    // ardından büyük basamak açılır, cihazda boşuna ikinci süreç çalışırdı (kullanıcı isteği 2026-12-20: tek nesne, tek süreç).
+    if (embed && !prev && this.base === "thumb" && PROFILE[this.q].width) {
+      const wait = SIZE_SETTLE_MS - (performance.now() - sizeChangedAt);
+      if (wait > 0) {
+        this.timer = setTimeout(() => this.connect(), wait);
+        return;
+      }
+    }
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     if (PROFILE[this.q].width) this.q = this.thumbProfile();
     // fresh=1: ekran değişti (bkz. refreshStream) — salt izleme paylaşılan yayındır (bkz. worker screen/shared_feed.py),
     // var olana katılmak yerine yenisi kurulur.
-    const ws = new WebSocket(`${proto}//${location.host}/screen/ws/${this.device.id}?q=${this.q}${this.control ? "&control=1" : ""}${embed ? "&nolog=1" : ""}${this.refreshPending ? "&fresh=1" : ""}`);
+    const ws = new WebSocket(`${proto}//${location.host}/screen/ws/${this.device.id}?q=${this.q}${this.control ? "&control=1" : ""}${embed ? "&nolog=1" : ""}${this.refreshPending ? "&fresh=1" : ""}${this.stepDown ? "&down=1" : ""}`);
+    this.stepDown = false;
     const token = this.token = {};                  // eski bağlantının geç gelen "close"u yenisini bozmasın
     this.pendingPrev = prev || null;               // bu bağlantı ilk karesini çizene dek ekranda kalan eski katman
     // Her bağlantı kendi katmanında: yeni katman en alta eklenir, böylece geçişte eski görüntü
@@ -1550,29 +1571,39 @@ class Tile {
 
   /**
    * Kutucuğu TARAYICIDA genişletir/eski yerine döndürür (Müdahale; kullanıcı isteği 2026-12-13). Gömülü kipte kutucuk
-   * iframe'i doldurur ve üst sayfaya "tm-expand" gider: iframe'i bütün tarayıcı penceresine yayar (bkz. Devices.js). Ayrı
-   * pencerede (spec.win) pencerenin büyütülmesi istenir (bkz. DeviceOps.screen). Görüntü alanı kalan yeri doldurur, noVNC
+   * iframe'i doldurur ve üst sayfaya "tm-spread" gider: iframe'i bütün tarayıcı penceresine yayar (bkz. ui.devices.ScreenFrame).
+   * Ayrı pencerede (spec.win) "tm-expand" ile pencerenin büyütülmesi istenir (bkz. DeviceOps.screen). Görüntü alanı kalan yeri doldurur, noVNC
    * cihazın çözünürlüğünü oraya sığdırır (ölçekli). Izgarada yeri bir yer tutucuyla korunur: diğer kutucuklar kaymaz.
    */
   expand(on) {
     if (on === this.expanded) return;
     this.expanded = on;
-    if (on) {
-      const ph = this.ph = document.createElement("div");
-      ph.className = "tile-ph";
-      ph.style.width = this.el.offsetWidth + "px";
-      ph.style.height = this.el.offsetHeight + "px";
-      if (embed && this.el.parentNode) this.el.parentNode.insertBefore(ph, this.el);
-      this.inView = true;   // sabit konumlu kutucukta IntersectionObserver'a güvenilmez (bkz. fullscreenchange)
-    } else if (this.ph) {
-      this.ph.remove();
-      this.ph = null;
-    }
-    this.el.classList.toggle("expanded", on);
-    window.parent.postMessage({ type: "tm-expand", on, id: this.device.id, embed }, location.origin);
+    this.syncBig();
+    if (!embed) window.parent.postMessage({ type: "tm-expand", on, id: this.device.id }, location.origin);
     this.applyQuality();
     this.placeVol();
     if (!on) this.refreshWanted();
+  }
+
+  /** Kutucuğu sayfayı dolduracak biçimde büyütür ya da yerine döndürür: Müdahale (expanded) ya da tam ekran (isFs) sürerken büyüktür. */
+  syncBig() {
+    const big = this.expanded || this.isFs;
+    if (big !== this.big) {
+      this.big = big;
+      if (big) {
+        const ph = this.ph = document.createElement("div");
+        ph.className = "tile-ph";
+        ph.style.width = this.el.offsetWidth + "px";
+        ph.style.height = this.el.offsetHeight + "px";
+        if (embed && this.el.parentNode) this.el.parentNode.insertBefore(ph, this.el);
+        this.inView = true;   // sabit konumlu kutucukta IntersectionObserver'a güvenilmez
+      } else if (this.ph) {
+        this.ph.remove();
+        this.ph = null;
+      }
+      this.el.classList.toggle("expanded", big);
+    }
+    postSpread();
   }
 
   /**
@@ -1654,15 +1685,20 @@ class Tile {
     new ResizeObserver(() => {
       clearTimeout(this.sizeTimer);
       this.sizeTimer = setTimeout(() => {
-        if (this.rfb && this.view.clientWidth) this.applyQuality();
+        if (this.rfb && this.view.clientWidth) this.applyQuality(true);
       }, 800);
     }).observe(this.view);
   }
 
   /** Akış kalitesi: müdahale ve tam ekran en akıcı kipte, sohbet açıkken yazı okunacak kipte, yoksa kutucuğun kendi kalitesinde. */
-  applyQuality() {
+  applyQuality(settled) {
     const q = this.wantedQuality();
     if (q === this.q) return;
+    // Daha küçük önizleme basamağına yalnız boyut oturunca (watchSize) inilir: sayfa değişirken gelen geçici boyut kutucuğu boşuna
+    // yeniden bağlamasın. Bilerek inişte (stepDown) kendi büyük yayınına geri katılmaz (worker shared_feed.join alone).
+    const down = PROFILE[q].width && PROFILE[this.q].width && PROFILE[q].width < PROFILE[this.q].width;
+    if (down && !settled) return;
+    this.stepDown = !!down;
     this.q = q;
     this.reconnect();
   }
@@ -1772,6 +1808,7 @@ function saveTileSizes() {
  * değer (reset yok) yalnız ortak boyutu kurar, saklı tek tek boyutlar korunur.
  */
 function setTileSize(px, reset) {
+  sizeChangedAt = performance.now();
   document.documentElement.style.setProperty("--tile-min", px + "px");
   if (reset && Object.keys(tileSizes).length) {
     tileSizes = {};
@@ -1798,14 +1835,87 @@ function fitTileWidth(cols) {
   return Math.floor((width - gap * (cols - 1)) / cols);
 }
 
-function toggleFullscreen(el) {
-  if (document.fullscreenElement) document.exitFullscreen();
-  else if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+/**
+ * Tam ekran (fiziksel monitör). Kutucuğun kendisi değil ÜST belge tam ekran olur, bu sayfanın iframe'i onu bütünüyle kaplar
+ * ("tm-spread") ve kutucuk da sayfayı doldurur (Tile.syncBig) — kullanıcı isteği 2026-12-20: sağ tık menüsü tam ekranda da
+ * çalışsın. Menü ve ondan açılan pencereler üst belgededir; iframe içindeki bir öğe tam ekran olsaydı tarayıcı yalnız onu çizer,
+ * menü arkada görünmeden açılırdı. Tıklama izni (user activation) aynı kaynaklı üst belgede de geçerli olduğundan istek doğrudan
+ * buradan yapılır.
+ * @param tile {Tile?} büyüyecek kutucuk; null: sayfanın tamamı (tek cihaz penceresi, çoklu pencerenin araç çubuğu)
+ */
+let pageFs = null;   // {tile}: tam ekran sürüyor (ya da istendi)
+const topDoc = (() => {
+  try { return window.parent.document; } catch (e) { return document; }
+})();
+function toggleFullscreen(tile) {
+  if (pageFs) {
+    leaveFullscreen();
+    return;
+  }
+  const root = topDoc.documentElement;
+  if (!root.requestFullscreen) return;
+  const want = pageFs = { tile };
+  const failed = () => {
+    if (pageFs === want) {
+      pageFs = null;
+      applyFullscreen();
+    }
+  };
+  applyFullscreen();
+  root.requestFullscreen().catch(failed);
 }
+
+function leaveFullscreen() {
+  pageFs = null;
+  applyFullscreen();
+  if (topDoc.fullscreenElement) topDoc.exitFullscreen().catch(() => {});
+}
+
+/** Kutucukları o anki tam ekran durumuna getirir. */
+function applyFullscreen() {
+  tiles.forEach(t => {
+    t.isFs = !!pageFs && pageFs.tile === t;
+    t.syncBig();
+    t.applyQuality();
+    t.placeVol();   // tam ekrana girip çıkınca ses simgesinin yeri yeniden denetlenir
+    if (!t.big) t.refreshWanted();
+  });
+  postSpread();
+}
+
+/** Üst sayfaya: iframe bütün tarayıcı penceresini kaplasın mı (yalnız değişince). */
+let spreadSent = false;
+function postSpread() {
+  const on = !!pageFs || (embed && [...tiles.values()].some(t => t.big));
+  if (on === spreadSent) return;
+  spreadSent = on;
+  window.parent.postMessage({ type: "tm-spread", on }, location.origin);
+}
+
+// Esc ya da tarayıcının kendi yoluyla çıkıldı.
+const onTopFullscreen = () => {
+  if (pageFs && !topDoc.fullscreenElement) {
+    pageFs = null;
+    applyFullscreen();
+  }
+};
+topDoc.addEventListener("fullscreenchange", onTopFullscreen);
+// Sayfa kapanıyor (pencere kapatıldı): üst belge tam ekranda boş kalmasın, dinleyici de bırakılır.
+window.addEventListener("pagehide", () => {
+  topDoc.removeEventListener("fullscreenchange", onTopFullscreen);
+  if (pageFs && topDoc.fullscreenElement) topDoc.exitFullscreen().catch(() => {});
+});
 
 const tiles = new Map();   // cihaz id → Tile
 // Kapanıp listeden düşen cihazın kutucuğu "Kapandı" yazarak bu kadar daha kalır (bkz. Tile.showClosed, setDevices).
 const CLOSED_NOTE_MS = 2000;
+// Listeden çıkan (başka varlık grubuna ya da Varlıklar'a geçildi) ama kapanmayan cihazın kutucuğu yıkılmaz, bekletilir
+// (kullanıcı isteği 2026-12-20): aynı cihaz öteki listede de varsa AYNI kutucuk ve aynı canlı bağlantıyla gösterilir, ikinci
+// bağlantı açılmaz. PARK_LIVE_MS içinde istenmezse akış durur (son görüntü kalır), PARK_KEEP_MS sonunda kutucuk bırakılır.
+// Yetki: kutucuk yalnız üst sayfanın — sunucunun bu kullanıcıya verdiği — listesinde olunca yeniden görünür.
+const PARK_LIVE_MS = 10000;
+const PARK_KEEP_MS = 300000;
+const parked = new Map();  // cihaz id → {t, timer}
 const leaving = new Map(); // cihaz id → {t, timer}: tiles'tan çıkmış, süresi dolunca DOM'dan kalkacak kutucuk
 let chatting = new Set(spec.chat || []);   // sohbet penceresi açık cihazlar (üst sayfadan "tm-chat")
 let popped = new Set();     // ekranı ayrı pencerede açık cihazlar (üst sayfadan "tm-popped")
@@ -1981,6 +2091,7 @@ if (embed) {
   });
 }
 
+const OUT_OF_VIEW_MS = 1500;
 const io = "IntersectionObserver" in window && (embed || spec.devices.length > 1)
   ? new IntersectionObserver(entries => {
       // Gömülü kipte iframe'in kendisi gizlenince (Liste sekmesi) bütün kutucuklar "görünmez" olur;
@@ -1989,12 +2100,22 @@ const io = "IntersectionObserver" in window && (embed || spec.devices.length > 1
       if (embed && grid.clientWidth === 0) return;
       entries.forEach(e => {
         const t = [...tiles.values()].find(t => t.el === e.target);
-        // Tam ekrandaki kutucuk hariç: tarayıcı onu "top layer"a taşıdığından `root: grid`
-        // kesişimi bozulup yanlışlıkla isIntersecting=false gelebilir — bu, fullscreenchange'in
-        // az önce kurduğu bağlantıyı hemen disconnect() ile koparır ("Bağlanıyor…" mesajı hiç
-        // güncellenmeden asılı kalır, bkz. aşağıdaki fullscreenchange). Tam ekrandaki kutucuk
-        // tanım gereği zaten görünürdür, IO'nun aksini söylemesi önemsizdir.
-        if (t && t.el !== document.fullscreenElement) { t.inView = e.isIntersecting; t.refreshWanted(); }
+        // Sayfayı dolduran (müdahale, tam ekran) kutucuk hariç: sabit konumlu olduğundan `root: grid` kesişimi yanlışlıkla
+        // isIntersecting=false verebilir, bu da yeni kurulan bağlantıyı koparırdı. O kutucuk tanım gereği görünürdür.
+        if (!t || t.big) return;
+        clearTimeout(t.outTimer);
+        // Bağlı kutucuk görünür alandan çıkınca akış hemen kesilmez: iframe başka sayfaya taşınırken (bkz. ui.devices.ScreenFrame)
+        // gelen bir anlık "görünmüyor" aynı görüntüyü yeniden bağlatmasın (kullanıcı isteği 2026-12-20: tek nesne).
+        if (!e.isIntersecting && t.rfb) {
+          t.outTimer = setTimeout(() => {
+            if (t.big || tiles.get(t.device.id) !== t) return;
+            t.inView = false;
+            t.refreshWanted();
+          }, OUT_OF_VIEW_MS);
+          return;
+        }
+        t.inView = e.isIntersecting;
+        t.refreshWanted();
       });
     }, { root: grid })
   : null;
@@ -2008,7 +2129,7 @@ if (io) {
     if (document.hidden || grid.clientWidth === 0) return;
     const g = grid.getBoundingClientRect();
     tiles.forEach(t => {
-      if (t.inView || t.el === document.fullscreenElement) return;
+      if (t.inView || t.big) return;
       const r = t.el.getBoundingClientRect();
       if (r.bottom > g.top && r.top < g.bottom && r.right > g.left && r.left < g.right) {
         t.inView = true;
@@ -2073,19 +2194,56 @@ setInterval(() => { if (!document.hidden) tiles.forEach(t => t.device.whoami && 
 // Siyah (güç tasarrufundaki) ekran algısı — bkz. Tile.checkBlank.
 setInterval(() => { if (!document.hidden) tiles.forEach(t => t.checkBlank()); }, 2000);
 
+/** Kutucuğu bekletmeye alır (bkz. parked). Müdahale sürüyorsa biter: görünmeyen kutucukta cihaza girdi gitmesin. */
+function park(id, t) {
+  if (t.control) {
+    t.setControl(false, true);
+    t.disconnect();
+    t.wanted = false;
+    t.q = t.wantedQuality();
+  }
+  t.el.classList.remove("selected");
+  t.el.remove();
+  const slot = { t, timer: 0 };
+  slot.timer = setTimeout(() => {
+    t.setWanted(false);   // akış durur, son görüntü kalır
+    slot.timer = setTimeout(() => {
+      parked.delete(id);
+      t.disconnect();
+    }, PARK_KEEP_MS);
+  }, PARK_LIVE_MS);
+  parked.set(id, slot);
+}
+
+function unpark(id) {
+  const slot = parked.get(id);
+  if (!slot) return null;
+  clearTimeout(slot.timer);
+  parked.delete(id);
+  clearTimeout(slot.t.outTimer);
+  slot.t.inView = true;
+  grid.appendChild(slot.t.el);
+  return slot.t;
+}
+
 /**
  * Kutucukları verilen listeye eşitler: yenileri ekler, gidenleri kaldırır, kalanları günceller (yeniden bağlanmadan).
  * @param closed {Object?} {id: an} "Kapanıyor…" yazıp az önce kapanan cihazlar (Devices.js __closedNotes): kutucukta
  *   CLOSED_NOTE_MS "Kapandı"; listeden düşmüşse kutucuk o süre sonunda kalkar (hemen değil).
  */
-function setDevices(list, closed = {}) {
+function setDevices(list, closed = {}, loading = false) {
   const ids = new Set(list.map(b => b.id));
   for (const [id, t] of tiles) {
     if (!ids.has(id)) {
       tiles.delete(id);
-      t.disconnect();
       t.perfStop();
       if (io) io.unobserve(t.el);
+      if (pageFs && pageFs.tile === t) leaveFullscreen();
+      if (!closed[id] && !(t.closedUntil > Date.now()) && embed) {
+        park(id, t);
+        continue;
+      }
+      t.disconnect();
       if (closed[id]) t.showClosed(closed[id]);
       const left = (t.closedUntil || 0) - Date.now();
       if (left > 0) {
@@ -2115,7 +2273,7 @@ function setDevices(list, closed = {}) {
     }
     let t = tiles.get(b.id);
     if (!t) {
-      t = new Tile(b);
+      t = unpark(b.id) || new Tile(b);
       tiles.set(b.id, t);
       if (io) io.observe(t.el);
     }
@@ -2123,15 +2281,14 @@ function setDevices(list, closed = {}) {
     // kutucukları yeniden eklemek, o an sürüklenen kutucuğun yerel sürüklemesini iptal ediyordu.
     // Sürükleme sürerken sıraya dokunulmaz: canlı yerleşimle değişmiş sıra, üst sayfanın henüz eski
     // sırayı taşıyan tazelemesiyle geri alınmasın (bırakınca tm-reorder ile yeni sıra kaydedilir).
-    // Tam ekrandaki kutucuk taşınmaz: DOM'da yer değiştiren öğe tarayıcıda tam ekrandan çıkar (sıra, tam ekran bitince
-    // bir sonraki listede düzelir; diğer kutucuklar onun çevresine dizilir).
+    // Sayfayı dolduran kutucuk taşınmaz (sıra, küçülünce bir sonraki listede düzelir; diğerleri onun çevresine dizilir).
     if (ref === t.el) ref = skipLeaving(ref.nextElementSibling);
-    else if (!drag && t.el !== document.fullscreenElement && !t.expanded) grid.insertBefore(t.el, ref);
+    else if (!drag && !t.big) grid.insertBefore(t.el, ref);
     else if (ref) ref = skipLeaving(ref.nextElementSibling);
     t.setDevice(b);
     if (closed[b.id]) t.showClosed(closed[b.id]);
   });
-  if (!list.length && !empty) {
+  if (!list.length && !empty && !loading) {   // loading: başka gruba geçildi, listesi geliyor
     empty = document.createElement("div");
     empty.id = "empty";
     empty.textContent = "Gösterilecek cihaz yok.";
@@ -2143,20 +2300,7 @@ function setDevices(list, closed = {}) {
   }
 }
 
-document.getElementById("full").addEventListener("click", () => toggleFullscreen(document.documentElement));
-document.addEventListener("fullscreenchange", () => {
-  const fs = document.fullscreenElement;
-  tiles.forEach(t => {
-    if (t.el === fs) {
-      // IO bu tur içinde henüz güncellenmemiş/yanlış olabilir (yukarıdaki not) — tam ekrana YENİ
-      // giren kutucuk için görünürlüğü burada kesin olarak doğru işaretle.
-      t.inView = true;
-    }
-    t.isFs = fs === t.el;
-    t.applyQuality();
-    t.placeVol();   // tam ekrana girip çıkınca ses simgesinin yeri yeniden denetlenir
-  });
-});
+document.getElementById("full").addEventListener("click", () => toggleFullscreen(null));
 // Yalnız görünen kutucuklar bağlı kalır (onlarca cihazlık önizlemede kaydırılan kutucuklar akış tutmaz).
 document.addEventListener("visibilitychange", () => tiles.forEach(t => t.refreshWanted()));
 
@@ -2214,14 +2358,16 @@ if (spec.win) {
   }
   document.addEventListener("keydown", e => {
     if (e.key !== "Escape" || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey || e.defaultPrevented) return;
-    if (document.fullscreenElement || [...tiles.values()].some(t => t.control)) return;
+    if (pageFs || [...tiles.values()].some(t => t.control)) return;
     e.preventDefault();
     post({ type: "tm-esc" });
   });
+  // Görüntüye tıklayınca üst sayfadaki açık sağ menü kapansın (tıklama iframe'den dışarı çıkmaz).
+  document.addEventListener("pointerdown", () => post({ type: "tm-click" }), true);
   const DRAG_SLOP = 4;
   let press = null;   // {id, x, y, from, on}: basılı işaretçi; from = basıldığı yer (üst sayfada); on = taşıma başladı
   const isHandle = e => {
-    if (e.button !== 0 || document.fullscreenElement || !e.target || !e.target.closest) return false;
+    if (e.button !== 0 || pageFs || !e.target || !e.target.closest) return false;
     const t = e.target;
     if (t.closest("button, a, input, select, textarea")) return false;
     if (t.closest("#toolbar, .tile .title, .tile .stats")) return true;
@@ -2259,11 +2405,30 @@ if (spec.win) {
   document.addEventListener("pointercancel", release, true);
 }
 
+let announceLive = false;
 if (embed) {
   // Üst sayfa (Cihazlar) grid'deki cihaz listesini her değiştiğinde gönderir.
   window.addEventListener("message", e => {
     if (e.source !== window.parent || e.origin !== location.origin || !e.data) return;
-    if (e.data.type === "tm-devices") { setDevices(e.data.devices || [], e.data.closed || {}); markLoaded(); }
+    if (e.data.type === "tm-devices") {
+      setDevices(e.data.devices || [], e.data.closed || {}, !!e.data.loading);
+      if (!e.data.loading) markLoaded();
+      if (announceLive) {   // yeni sahip: çalışan kutucukların durumu ona da bildirilir (bkz. "tm-hello")
+        announceLive = false;
+        tiles.forEach((t, id) => {
+          if (tileRes[id]) window.parent.postMessage({ type: "tm-res", id, w: tileRes[id][0], h: tileRes[id][1] }, location.origin);
+          if (t.state === "live") window.parent.postMessage({ type: "tm-live", id, held: true }, location.origin);
+        });
+      }
+    }
+    // Sayfayı başka bir liste (Varlıklar ya da bir varlık grubu) devraldı — iframe yeniden yüklenmeden taşındı (bkz.
+    // ui.devices.ScreenFrame): yeni sahip ilk açılıştaki gibi bütün durumunu göndersin.
+    else if (e.data.type === "tm-hello") {
+      announceLive = true;
+      if (pageFs) leaveFullscreen();
+      tiles.forEach(t => t.control && t.setControl(false));
+      window.parent.postMessage({ type: "tm-ready" }, location.origin);
+    }
     else if (e.data.type === "tm-selection") setSelected((e.data.ids || []).filter(id => tiles.has(id)), true);
     else if (e.data.type === "tm-size") setTileSize(e.data.px, !!e.data.reset);
     else if (e.data.type === "tm-equalize") equalizeTiles();

@@ -360,9 +360,12 @@ SH;
         return $err
             . '<form method="post" action="/api/enroll/text">'
             . '<p>Bu bilgisayarı Ankamon\'a eklemek için yönetici parolasını girin:</p>'
-            . '<p>Parola: <input type="password" name="password" autofocus></p>'
+            . '<p>Parola: <input type="password" name="password" autofocus> <b id="caps" hidden>Caps Lock açık!</b></p>'
             . '<p><button type="submit">İstemci kurulum komutu üret</button></p>'
-            . '</form>';
+            . '</form>'
+            // Arayüzün dışındaki sayfa: ui.CapsLockNotice buraya ulaşmaz (kullanıcı isteği 2026-12-20). Metin tarayıcı yok sayar.
+            . '<script>["keydown","keyup","pointerdown"].forEach(function(t){addEventListener(t,function(e){'
+            . 'if(e.getModifierState)document.getElementById("caps").hidden=!e.getModifierState("CapsLock")},true)})</script>';
     }
 
     /** Metin tarayıcı geri çekimi: tam, sade HTML sayfası (CSS/JS olmadan da okunur). */

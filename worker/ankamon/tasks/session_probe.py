@@ -40,6 +40,7 @@ import time
 from .. import platforms
 from ..executor import session_probe, whoami
 from ..executor.jobs import _device_access
+from . import device_sessions
 
 log = logging.getLogger(__name__)
 
@@ -93,3 +94,4 @@ def run(conn) -> None:
             session_probe.store(conn, device_id, res["user"], res["locked"])
             session_probe.store_display(conn, device_id, res["display"])
             session_probe.store_extras(conn, device_id, res)
+            device_sessions.from_probe(conn, device_id, res["user"], res.get("age"))

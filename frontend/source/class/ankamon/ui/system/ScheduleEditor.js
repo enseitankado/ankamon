@@ -43,6 +43,9 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
   type: "static",
 
   statics: {
+    /** Pencerenin sol sütunundaki alan etiketlerinin genişliği (px). */
+    LABEL_WIDTH: 110,
+
     DAYS: ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"],
 
     /**
@@ -131,7 +134,9 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
         // olan kullanıcı): okunamazsa boş liste — pencere yine açılır, sunucu kaydederken işin yetkisini ayrıca denetler.
         loaded = await Promise.all([
           ankamon.io.Api.get("/actions").then(r => r.actions),
-          ankamon.io.Api.get("/devices").then(r => r.devices).catch(() => []),
+          // all: bütün cihaz kayıtları — onsuz yalnız eski Akıllı Tahtalar listesi gelir, hedef listesi boş kalıyordu
+          // (kullanıcı isteği 2026-12-20; DevicesApi::index).
+          ankamon.io.Api.get("/devices", { all: 1 }).then(r => r.devices).catch(() => []),
           ankamon.io.Api.get("/anomalies", { limit: 1 }).then(r => r.kinds || {}).catch(() => ({})),
           ankamon.ext.Extensions.readyCommands().catch(() => []),
           ankamon.ui.devices.Platforms.load().catch(() => {})
@@ -160,7 +165,7 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       const section = text => body.add(new qx.ui.basic.Label(`<b>${esc(text)}</b>`).set({ rich: true, marginTop: 4 }));
       const row = (label, widget) => {
         const r = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
-        r.add(new qx.ui.basic.Label(label).set({ width: 110 }));
+        r.add(new qx.ui.basic.Label(label).set({ width: this.LABEL_WIDTH }));
         r.add(widget, { flex: 1 });
         body.add(r);
         return r;
@@ -227,12 +232,17 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       };
       fillTasks(groupOf(initialType), initialType);
       row("Görev", typeBox);
-      const typeBody = new qx.ui.container.Composite(new qx.ui.layout.VBox(4)).set({ marginLeft: 118 });
+      const typeBody = new qx.ui.container.Composite(new qx.ui.layout.VBox(4)).set({ marginLeft: this.LABEL_WIDTH + 8 });
+      // «Hazır komut» satırı öteki alanlarla aynı hizada (etiketi solda) durur: girintili ayar alanının dışında, onun üstünde.
+      const typeLead = new qx.ui.container.Composite(new qx.ui.layout.VBox(4));
+      body.add(typeLead);
       body.add(typeBody);
 
       let current = null; // {values(): job isteği gövdesi | null (eksik) }
       const drawType = () => {
         typeBody.removeAll().forEach(w => w.dispose());
+        typeLead.removeAll().forEach(w => w.dispose());
+        typeLead.exclude();
         const type = typeBox.getSelection()[0].getModel();
         // Eklenti türü (ör. bir eklentinin kendi görevi): "Hazır işlem" altındaki eklenti komutu tanır (schedule.matches).
         const same = type === req.type || (type === "action" && !!req.type && !types[req.type]);
@@ -249,7 +259,8 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
           typeBody.add(edit);
           current = { values: () => null };
         } else if (type === "action") {
-          current = this.__actionBody(typeBody, actions, same ? req : null, extEntries);
+          current = this.__actionBody(typeBody, actions, same ? req : null, extEntries, typeLead);
+          typeLead.show();
         } else if (type === "command") {
           current = this.__commandBody(typeBody, same ? req : null);
         } else if (type === "anomaly_scan") {
@@ -525,8 +536,9 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
     /**
      * Hazır işlem seçici + işlemin alanları. Eklentilerin hazır komutları ({extEntry}) kendi kategorilerinde; zamanlanabilen
      * eklenti komutu kendi alanlarını çizer ve görev gövdesini kendisi verir (schedule.form), kayıtlı görevi schedule.matches tanır.
+     * @param lead {qx.ui.container.Composite} etiketli seçici satırının konduğu yer (box'ın üstünde, girintisiz)
      */
-    __actionBody(box, actions, req, extEntries = []) {
+    __actionBody(box, actions, req, extEntries, lead) {
       const esc = qx.bom.String.escape;
       const select = new qx.ui.form.SelectBox();
       const tip = (item, text) => item.set({ enabled: false, toolTipText: text });
@@ -560,7 +572,9 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
           chosenItem = item;
         }
       });
-      groups.forEach(items => items.forEach(item => select.add(item)));
+      const all = [];
+      groups.forEach(items => all.push(...items));
+      all.forEach(item => select.add(item));
       chosenItem && select.setSelection([chosenItem]);
       // Yeni görevde ya da kayıtlı görev listede yoksa (ör. eklentisi kapatıldı) ilk seçilebilir komut.
       const chosen = select.getSelection()[0];
@@ -568,7 +582,12 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
         const first = select.getChildren().find(i => i.getEnabled());
         first && select.setSelection([first]);
       }
-      box.add(select);
+      // Öteki alanlar gibi solda etiketi var; yanındaki kutu listeyi süzer (kullanıcı isteği 2026-12-20).
+      const line = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
+      line.add(new qx.ui.basic.Label("Hazır komut").set({ width: this.LABEL_WIDTH }));
+      line.add(select, { flex: 1 });
+      line.add(this.__selectFilter(select, all));
+      lead.add(line);
       const desc = new qx.ui.basic.Label("").set({ rich: true, wrap: true, textColor: "app-muted" });
       box.add(desc);
       const fields = new qx.ui.container.Composite(new qx.ui.layout.VBox());
@@ -618,6 +637,61 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
           return { type: "action", action: a.id, values };
         }
       };
+    },
+
+    /**
+     * Açılır listenin süzgeç kutusu: yazılan her sözcüğü içeren seçenekler kalır, liste yazarken açılır; ↓/↑ seçer, Enter/Esc
+     * kapatır. Seçili seçenek süzgece uymuyorsa ilk uyan seçilir; hiçbiri uymuyorsa liste ve seçim değişmez.
+     * @param select {qx.ui.form.SelectBox}
+     * @param all {qx.ui.form.ListItem[]} bütün seçenekler, gösterim sırasıyla
+     */
+    __selectFilter(select, all) {
+      const field = new qx.ui.form.TextField().set({ width: 150, placeholder: "Komutlarda ara…", liveUpdate: true });
+      ankamon.ui.table.ActiveFilterTint.attach(field);
+      const fold = text => String(text || "").toLocaleLowerCase("tr");
+      const apply = () => {
+        const words = fold(field.getValue()).split(/\s+/).filter(Boolean);
+        const hits = all.filter(item => words.every(w => fold(item.getLabel()).includes(w)));
+        const usable = hits.filter(item => item.getEnabled());
+        field.setToolTipText(words.length && !usable.length ? "Aramaya uyan hazır komut yok" : `${hits.length} hazır komut`);
+        if (!usable.length) {
+          return;
+        }
+        const current = select.getSelection()[0];
+        const keep = current && hits.includes(current) ? current : usable[0];
+        // Önce seçim, sonra liste: seçili öğe listeden çıkarılırsa qx kendisi başka bir öğe seçer (form boşuna çizilir).
+        if (!select.getChildren().includes(keep)) {
+          select.add(keep);
+        }
+        select.setSelection([keep]);
+        select.getChildren().slice().filter(item => item !== keep).forEach(item => select.remove(item));
+        const at = hits.indexOf(keep);
+        hits.slice(0, at).forEach((item, i) => select.addAt(item, i));
+        hits.slice(at + 1).forEach(item => select.add(item));
+      };
+      const step = delta => {
+        const items = select.getChildren().filter(item => item.getEnabled());
+        const next = items[items.indexOf(select.getSelection()[0]) + delta];
+        next && select.setSelection([next]);
+      };
+      field.addListener("changeValue", () => {
+        apply();
+        if (field.hasState("focused") && field.getValue()) {
+          select.open();
+        }
+      });
+      field.addListener("keydown", e => {
+        const key = e.getKeyIdentifier();
+        if (key === "Down" || key === "Up") {
+          step(key === "Down" ? 1 : -1);
+          e.preventDefault();
+        } else if (key === "Enter" || (key === "Escape" && select.getChildControl("popup").isVisible())) {
+          select.close();
+          e.stop(); // Esc pencereyi değil açık listeyi kapatır
+        }
+      });
+      field.addListener("blur", () => qx.event.Timer.once(() => !select.isDisposed() && select.close(), null, 150));
+      return field;
     },
 
     /** Hazır komut formuna kayıtlı değerleri koyar (yeni görevde varsayılanlar kalır). */

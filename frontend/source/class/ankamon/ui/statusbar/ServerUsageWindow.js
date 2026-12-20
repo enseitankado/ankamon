@@ -38,7 +38,7 @@
  * ve hızı, /data diskinin doluluğu, ağ (bağlantı hızına göre doluluk) yüzdeleri (kullanıcı isteği 2026-12-09: "pencerede
  * host'un kullanım yüzdeleri de gözüksün"; alt çubuk yalnız konteyneri gösterir, ağ hariç).
  * Veri: GET /api/system/usage/{processes,disk-space,network} (yalnız yönetici; bkz. backend Api/ServerUsageApi). Pencere
- * görünürken görünen sekmenin verisi POLL_MS'de bir (saniyede 2 kez — kullanıcı isteği 2026-12-09) yoklanır; sunucudaki
+ * görünürken görünen sekmenin verisi POLL_MS'de bir (saniyede 1 kez — kullanıcı isteği 2026-12-20) yoklanır; sunucudaki
  * ölçücü de pencere açıkken o sıklıkta örnekler. Kapanınca/küçültülünce yoklama durur, sunucudaki ölçüm de (worker
  * serverusage.py — `want` dosyası eskir) kendiliğinden biter. Sütun sıralaması tazelemede korunur, seçili satır
  * kimliğiyle geri seçilir; "Duraklat" listeyi dondurur.
@@ -48,7 +48,7 @@ qx.Class.define("ankamon.ui.statusbar.ServerUsageWindow", {
 
   statics: {
     __instance: null,
-    POLL_MS: 500,
+    POLL_MS: 1000,
     // Disk alanı (du önbelleği; en çok 10 dakikada bir yeniden ölçülür) daha seyrek yoklanır; ölçüm sürerken biraz daha
     // sık. Diskin anlık doluluk yüzdesi üstteki özette POLL_MS'de bir tazelenir.
     SPACE_POLL_MS: 6000,
@@ -453,6 +453,11 @@ qx.Class.define("ankamon.ui.statusbar.ServerUsageWindow", {
       if (this.__busy || this.isDisposed() || !this.__win.isSeeable() || this.__pause.getValue()) {
         return;
       }
+      // Pencere boyutlandırılırken/taşınırken tablolar yeniden çizilmez (her tazeleme sürüklemede ~60-90 ms'lik duraklama
+      // yapıyordu); bırakılınca sonraki tıkırtı sürdürür (kullanıcı isteği 2026-12-20).
+      if (this.__win.hasState("resize") || this.__win.hasState("move")) {
+        return;
+      }
       const W = ankamon.ui.statusbar.ServerUsageWindow;
       const Api = ankamon.io.Api;
       const key = this.__currentKey();
@@ -492,8 +497,7 @@ qx.Class.define("ankamon.ui.statusbar.ServerUsageWindow", {
 
     __stamp(ts) {
       const at = ts ? new Date(ts * 1000).toLocaleTimeString("tr-TR") : "—";
-      this.__status.setValue(`Son ölçüm: ${at} · saniyede ${Math.round(1000 / ankamon.ui.statusbar.ServerUsageWindow.POLL_MS)} ` +
-        "kez tazelenir");
+      this.__status.setValue(`Son ölçüm: ${at} · saniyede bir tazelenir`);
     },
 
     /**

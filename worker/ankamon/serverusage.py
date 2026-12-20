@@ -49,7 +49,7 @@ okunamaz → null ("—").
 Yalnız pencere açıkken çalışır: API (backend Api/ServerUsageApi) her istekte `want` (Disk sekmesinde ayrıca `want-space`)
 dosyasına dokunur; WANT_SECONDS'tan eskiyse hiçbir şey okunmaz. Ayrı bir süreç değildir: connwatch'ın döngüsü her turda
 tick() çağırır — bellekte ikinci bir Python süreci tutulmasın (minimal kaynak tüketimi kuralı). Pencere açıkken (active())
-döngü FAST_INTERVAL'de bir döner (pencere saniyede 2 kez tazelenir), kapalıyken connwatch'ın kendi 2 sn'sinde.
+döngü FAST_INTERVAL'de bir döner (pencere saniyede bir tazelenir), kapalıyken connwatch'ın kendi 2 sn'sinde.
 """
 
 import ctypes
@@ -69,9 +69,9 @@ SPACE_REQUEST = os.path.join(DIR, "space-request")
 OUT_PROCS = os.path.join(DIR, "procs.json")
 OUT_SPACE = os.path.join(DIR, "space.json")
 WANT_SECONDS = 15
-# Pencere açıkken örnekleme aralığı (kullanıcı isteği 2026-12-09: "pencerenin güncelleme sıklığı saniyede 2 kez olsun");
+# Pencere açıkken örnekleme aralığı (kullanıcı isteği 2026-12-20: saniyede bir; 2026-12-09'dan beri saniyede 2 kezdi);
 # arayüz de bu sıklıkta yoklar (frontend ServerUsageWindow.POLL_MS). Bir tur ~90 süreçte birkaç ms sürer.
-FAST_INTERVAL = 0.5
+FAST_INTERVAL = 1.0
 # Disk alanı (du) pencere açık kaldıkça en çok bu sıklıkta yeniden hesaplanır; "Yeniden hesapla" beklemez.
 SPACE_MAX_AGE = 600
 # du bundan uzun sürerse durdurulur (çok büyük /data'da döngü ve disk boşuna yorulmasın).
@@ -127,7 +127,7 @@ def _write_json(path: str, data: dict) -> None:
     os.replace(tmp, path)
 
 
-# /proc/<pid>/status'un ~55 satırından yalnız gerekenler — tek düzenli ifade taraması (pencere açıkken saniyede 2 tur ×
+# /proc/<pid>/status'un ~55 satırından yalnız gerekenler — tek düzenli ifade taraması (pencere açıkken saniyede bir tur ×
 # bütün süreçler: satır satır Python döngüsü turun en pahalı kısmıydı).
 _STATUS_LINE = re.compile(r"^(Uid|Gid|VmRSS|RssAnon|RssShmem):[ \t]*([^\n]*)", re.M)
 

@@ -50,6 +50,9 @@
  * qx 7.9 hatası (bkz. __hideFreshIframeBlockers): qx.ui.embed.Iframe'in örtüsü yeni açılan iframe'in üstünde görünür kalıyordu —
  * pencere açılınca ilk basış (tıklama, sürükleme, kenardan boyutlandırma) iframe'e ve şeritlere ulaşmıyordu. Odak iframe'deyken
  * ilk boyutlandırma/taşıma girişimi de kesiliyordu (bkz. __leaveIframeFocusOnPress).
+ *
+ * Pencerenin ALTINDAKİ iframe'ler (Ekranlar, Mimari, web terminal…; kullanıcı bildirimi 2026-12-20: kaynak kullanımı penceresi
+ * boyutlandırılırken takılıyordu): bkz. __shieldIframesWhilePressed.
  */
 qx.Class.define("ankamon.ui.WindowResizeGrip", {
   type: "static",
@@ -86,6 +89,42 @@ qx.Class.define("ankamon.ui.WindowResizeGrip", {
       root.addListener("pointermove", e => this.__onPointerMove(e), this, true);
       this.__hideFreshIframeBlockers();
       window.addEventListener("pointerdown", () => this.__leaveIframeFocusOnPress(), true);
+      this.__shieldIframesWhilePressed();
+    },
+
+    /**
+     * Ana belgede düğme basılıyken (pencere boyutlandırma/taşıma, bölücü, sütun sürükleme) sayfadaki HİÇBİR iframe fare olayı
+     * almaz. qx'in kendi örtüsü yalnız qx.ui.embed.Iframe'leri kapsar; ham <iframe> (Ekranlar sayfasının ekranları gibi) kapsam
+     * dışıydı: sürüklenen kenar onun üstüne gelince olaylar iframe'e gidiyor, çerçeve olduğu yerde donuyor, bırakma da
+     * görülmediğinden pencere "resize" durumunda kalıyordu (sınamada yeniden üretildi, 2026-12-20). Kural bütün pencerelere ve
+     * eklentilere kendiliğinden uygulanır. Bırakma yine de kaçarsa (düğme tarayıcının dışında bırakıldı) düğmesiz ilk
+     * harekette ve yakalama kaybolunca yarım kalan boyutlandırma temizlenir (bkz. __dropStaleResize).
+     */
+    __shieldIframesWhilePressed() {
+      const style = document.createElement("style");
+      style.textContent = "html.ankamon-pressed iframe { pointer-events: none !important; }";
+      document.head.appendChild(style);
+      const root = document.documentElement;
+      const release = () => root.classList.remove("ankamon-pressed");
+      window.addEventListener("pointerdown", () => root.classList.add("ankamon-pressed"), true);
+      ["pointerup", "pointercancel", "dragend", "blur"].forEach(type => window.addEventListener(type, release, true));
+      window.addEventListener("pointermove", e => {
+        if (!e.buttons && root.classList.contains("ankamon-pressed")) {
+          release();
+          qx.core.Init.getApplication().getRoot().getWindows().forEach(win => this.__dropStaleResize(win));
+        }
+      }, true);
+    },
+
+    /** Bırakma olayı kaçmış boyutlandırmayı bitirir: pencere son ölçüsünde kalır, çerçeve kalkar, sonraki deneme temiz başlar. */
+    __dropStaleResize(win) {
+      if (!win.isDisposed() && win.hasState("resize")) {
+        win.removeState("resize");
+        win._getResizeFrame().exclude();
+        win.releaseCapture();
+        win.resetCursor();
+        win.getApplicationRoot().resetGlobalCursor();
+      }
     },
 
     /**
@@ -152,6 +191,7 @@ qx.Class.define("ankamon.ui.WindowResizeGrip", {
       win.setUserData("resizeGrip", grip);
       const sync = () => this.__sync(win);
       ["appear", "maximize", "restore", "minimize"].forEach(type => win.addListener(type, sync));
+      win.addListener("losecapture", () => this.__dropStaleResize(win));
       sync();
       // İframe kenar şeritleri: DOM yerleşimi oturduktan sonra (iframe'in yeri ancak o zaman ölçülür).
       const edges = () => qx.event.Timer.once(() => this.__syncIframeEdges(win), this, 0);

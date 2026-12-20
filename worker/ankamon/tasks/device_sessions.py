@@ -47,6 +47,10 @@ hızlı "Kapat" komutu — PAM'ın kapanış mesajı sunucuya yetişemeyebilir).
   - kapanış mesajı hiç gelmeden AYNI cihazda yeni bir oturum açılırsa öncekini "superseded"
     sayıp yeninin başlangıcında kapatır (kapanış mesajı kaybolmuş, cihaz hemen yeniden kullanılmış).
 
+Log göndermeyen cihaz (Windows; log yönlendirmesi kurulmamış ya da giriş ekranı lightdm olmayan Linux) için kayıt periyodik
+oturum yoklamasından gelir (source='probe', bkz. from_probe — kullanıcı isteği 2026-12-20: Zaman çizelgesi boş geliyordu).
+Log varsa o esastır: yoklama, log kaynaklı açık oturuma dokunmaz.
+
 __main__.py'de device_status ile AYNI hızlı döngüde (STATUS_TICK_SECONDS) çalışır ki oturum
 açma/kapama grid'e "anında" yansısın, TICK_SECONDS'ı (varsayılan 60 sn) beklemesin.
 """
@@ -123,20 +127,30 @@ def _apply_pam_session_log_line(conn, row) -> None:
         username, uid = m.group(1), int(m.group(2))
         if username == _GREETER_USER:
             return  # greeter'ın kendi arka plan oturumu — gerçek kullanıcı değil
+        device_id = _device_id(conn, host)
         # İmleç geri sarılıp aynı satır yeniden işlenirse (geçmişi doldurma) çift kayıt açma.
         if conn.execute(
                 """SELECT 1 FROM device_sessions WHERE host = %s AND username = %s AND started_at = %s""",
                 (host, username, when)).fetchone():
             return
+        # Aynı oturumu yoklama logdan önce görmüş: ikinci kayıt açılmaz, kayıt log kaynaklı olur (kapanışı logdan gelecek).
+        if conn.execute(
+                """UPDATE device_sessions SET source = 'log', host = %s, uid = %s, started_at = %s
+                   WHERE id = (SELECT id FROM device_sessions
+                               WHERE device_id = %s AND username = %s AND ended_at IS NULL AND source = 'probe'
+                                 AND started_at BETWEEN %s::timestamptz - %s::interval AND %s::timestamptz + %s::interval
+                               ORDER BY started_at DESC LIMIT 1)""",
+                (host, uid, when, device_id, username, when, _SAME_START, when, _SAME_START)).rowcount:
+            return
         # Bu cihazda hâlâ "açık" görünen başka bir oturum varsa: kapanış mesajı kaybolmuş sayılır.
         conn.execute(
             """UPDATE device_sessions SET ended_at = %s, end_reason = 'superseded'
-               WHERE host = %s AND ended_at IS NULL""",
-            (when, host))
+               WHERE (host = %s OR device_id = %s) AND ended_at IS NULL AND started_at <= %s""",
+            (when, host, device_id, when))
         conn.execute(
             """INSERT INTO device_sessions (device_id, host, username, uid, started_at)
                VALUES (%s, %s, %s, %s, %s)""",
-            (_device_id(conn, host), host, username, uid, when))
+            (device_id, host, username, uid, when))
         log.info("oturum açıldı: %s @ %s", username, host)
         return
 
@@ -146,13 +160,58 @@ def _apply_pam_session_log_line(conn, row) -> None:
         if username == _GREETER_USER:
             return
         updated = conn.execute(
-            """UPDATE device_sessions SET ended_at = %s, end_reason = 'logout'
+            """UPDATE device_sessions SET ended_at = %s, end_reason = 'logout', source = 'log'
                WHERE id = (SELECT id FROM device_sessions
-                           WHERE host = %s AND username = %s AND ended_at IS NULL
+                           WHERE (host = %s OR device_id = %s) AND username = %s AND ended_at IS NULL AND started_at <= %s
                            ORDER BY started_at DESC LIMIT 1)""",
-            (when, host, username)).rowcount
+            (when, host, _device_id(conn, host), username, when)).rowcount
         if updated:
             log.info("oturum kapandı: %s @ %s", username, host)
+
+
+# Yoklamanın ve logun bildirdiği başlangıç bu kadar yakınsa aynı oturumdur (yoklama aralığı, log gecikmesi, saat yuvarlaması).
+_SAME_START = "5 minutes"
+# Oturum logla yeni kapandıysa yoklamanın (kapanıştan önce okunmuş) sonucu onu yeniden açmasın.
+_JUST_CLOSED = "2 minutes"
+
+
+def from_probe(conn, device_id: int, user: str | None, age: int | None) -> None:
+    """Oturum yoklamasının (executor/session_probe) sonucunu oturum geçmişine işler.
+
+    user: cihazda oturum açmış kullanıcı (None: oturum yok). age: oturum kaç saniye önce açılmış (None: bilinmiyor — şimdi).
+    Log kaynaklı açık oturuma dokunulmaz. Cihaz çevrimdışı oldu diye kapatılmış oturum hâlâ sürüyorsa (yalnız ağ kopmuş)
+    aynı kayıt yeniden açılır; kullanıcı değiştiyse ya da oturum kalmadıysa yoklama kaynaklı kayıt kapanır."""
+    open_rows = conn.execute(
+        """SELECT id, username, source FROM device_sessions WHERE device_id = %s AND ended_at IS NULL""",
+        (device_id,)).fetchall()
+    if any(r["source"] == "log" for r in open_rows):
+        return
+    stale = [r["id"] for r in open_rows if r["username"] != user]
+    if stale:
+        conn.execute("UPDATE device_sessions SET ended_at = now(), end_reason = 'logout' WHERE id = ANY(%s)", (stale,))
+    if not user or len(stale) < len(open_rows):
+        return
+    last = conn.execute(
+        """SELECT id, end_reason, source = 'log' AND end_reason = 'logout' AND ended_at > now() - %s::interval AS just_closed,
+                  abs(extract(epoch FROM now() - make_interval(secs => %s) - started_at)) < extract(epoch FROM %s::interval) AS same
+           FROM device_sessions WHERE device_id = %s AND username = %s ORDER BY started_at DESC LIMIT 1""",
+        (_JUST_CLOSED, age, _SAME_START, device_id, user)).fetchone()
+    if last and last["just_closed"]:
+        return
+    if last and last["same"] and last["end_reason"] in ("offline", "device_off", "network"):
+        conn.execute(
+            """UPDATE device_sessions SET ended_at = NULL, end_reason = NULL, end_detail = NULL, end_checked_at = NULL
+               WHERE id = %s""", (last["id"],))
+        return
+    # Başlangıç, bu cihazdaki önceki oturumun bitişinden önce olamaz (kullanıcı değiştirildi: eski oturum arkada açık kalmış).
+    conn.execute(
+        """INSERT INTO device_sessions (device_id, host, username, started_at, source)
+           SELECT b.id, COALESCE(NULLIF(b.hostname, ''), host(b.ip), b.label, '#' || b.id), %s,
+                  GREATEST(now() - make_interval(secs => %s),
+                           (SELECT max(s.ended_at) FROM device_sessions s WHERE s.device_id = b.id)), 'probe'
+           FROM devices b WHERE b.id = %s""",
+        (user, age or 0, device_id))
+    log.info("oturum yoklamayla kaydedildi: %s (cihaz #%s)", user, device_id)
 
 
 _STALE = "15 minutes"  # devices_from_logs.py'nin RECENT penceresiyle aynı eşik
@@ -174,7 +233,8 @@ def _close_offline(conn) -> None:
     conn.execute("""
         UPDATE device_sessions s SET
             ended_at = GREATEST(b.last_seen_at, b.last_log_at, s.started_at),
-            end_reason = 'offline'
+            -- Linux dışı cihazın açılış günlüğü okunmaz: nasıl kapandığı söylenmez (bkz. göç 122).
+            end_reason = CASE WHEN COALESCE(device_os_family(b.id), 'linux') = 'linux' THEN 'offline' ELSE 'device_off' END
         FROM devices b
         WHERE s.ended_at IS NULL AND s.device_id = b.id AND b.online = false
     """)

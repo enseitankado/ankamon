@@ -200,7 +200,7 @@ def main() -> None:
         started = time.time()
         # Alt çubuğun CPU/RAM/Disk/Ağ panellerinin ayrıntı penceresi (kullanıcı isteği 2026-12-09): kendi `want`
         # dosyasıyla, yalnız pencere açıkken örnekler — ayrı Python süreci tutulmasın diye bu döngüde (hata fırlatmaz).
-        # O pencere açıkken döngü serverusage.FAST_INTERVAL'de bir döner (pencere saniyede 2 kez tazelenir; Süreçler'in Ağ
+        # O pencere açıkken döngü serverusage.FAST_INTERVAL'de bir döner (pencere saniyede bir tazelenir; Süreçler'in Ağ
         # sütunu ve Ağ sekmesinin bağlantıları da buradan), yalnız SSH etkinliği penceresi açıkken INTERVAL'de.
         serverusage.tick()
         # Alt çubuğun Sıcaklık paneli (kullanıcı isteği 2026-12-20): 10 sn'de bir birkaç küçük /sys dosyası.

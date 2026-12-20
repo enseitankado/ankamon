@@ -122,6 +122,7 @@ qx.Class.define("ankamon.ui.Shell", {
     this.add(split, { edge: "center" });
 
     const statusBar = new ankamon.ui.StatusBar(user);
+    statusBar.getContentElement().addClass("ankamon-statusbar"); // ekran yayılınca gizlenir (bkz. ui.devices.ScreenFrame.spread)
     if (ankamon.theme.Registry.isTaze()) {
       statusBar.setDecorator(null); // üst çizgi kartların oval çerçevesini kesmesin
       statusBar.getContentElement().addClass("ank-status"); // içindeki satır da aynı zeminde (bkz. TazeNav.dressStage)

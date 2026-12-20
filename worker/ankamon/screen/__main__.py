@@ -58,7 +58,7 @@ from psycopg.types.json import Jsonb
 from .. import activity, db, platforms
 from ..executor import inputlock
 from ..executor.jobs import _device_access
-from . import audio, chat, logon_wake, perf, remote, shared_feed, taskmgr, vncauth
+from . import audio, chat, logon_wake, perf, remote, scope_guard, shared_feed, taskmgr, vncauth
 from .. import ext
 from .. import session_lock_guard
 
@@ -243,12 +243,13 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             # Yeni yayın eşzamanlı akış sınırına sayılır (kendisi zaten listede).
             if _streams + shared_feed.active_count() - 1 >= MAX_STREAMS:
                 raise shared_feed.FeedRefused(4029, "limit")
-            port, dim, session = await self._start_remote(int(device_id), device, user, env, target, profile, False)
+            step = feed.key[1]   # tazelenen yayın istenenden büyük basamakta olabilir (bkz. shared_feed._shared_key)
+            port, dim, session = await self._start_remote(int(device_id), device, user, env, target, step, False)
             try:
-                await feed.start(port, remote.PROFILES[profile]["wait"], dim,
+                await feed.start(port, remote.PROFILES[step]["wait"], dim,
                                  ["sshpass", "-e", "ssh", *_SSH_OPTS, "-W", f"127.0.0.1:{port}", target], env,
                                  vnc_password=self.vnc_passwords[1] if self.vnc_passwords else None,
-                                 scale=self._reflect_scale(profile, dim) if self.vnc_passwords else None, session=session)
+                                 scale=self._reflect_scale(step, dim) if self.vnc_passwords else None, session=session)
             except shared_feed.FeedRefused as e:
                 # Oturum yokken sunucu bağlantıyı hemen kapatıyorsa giriş ekranı yakalanamıyor (ör. dizüstünün kapağı kapalı,
                 # ekran kapalı: UltraVNC ekran boyutunu bozuk okuyup «Desktop init failed» der — fanpc 2026-12-13).
@@ -258,7 +259,7 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
 
         try:
             feed = await shared_feed.join(int(device_id), profile, self.get_argument("fresh", "0") == "1",
-                                          device["name"], opener)
+                                          device["name"], opener, self.get_argument("down", "0") == "1")
         except shared_feed.FeedRefused as e:
             self.close(e.code, e.reason)
             return
@@ -565,6 +566,7 @@ async def main():
     # Kilitlenen/kapanan Ankamon oturumunun açık bağlantıları (ekran, görev yöneticisi, sohbet, ses, eklentiler) kesilir
     # (kullanıcı isteği 2026-11-27 — bkz. session_lock_guard).
     session_lock_guard.install()
+    scope_guard.install()   # izlerken varlık grubu yetkisi alınan kullanıcının bağlantısı kapanır
     app = tornado.web.Application(
         [(r"/screen/ws/(\d+)", ScreenSocket),
          # Ekranlar sekmesinin "Başarım" görünümü (htop üst panelleri, saniyelik) — bkz. perf.py.

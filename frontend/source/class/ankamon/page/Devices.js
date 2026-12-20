@@ -60,6 +60,7 @@ qx.Class.define("ankamon.page.Devices", {
   construct(user, embed = null) {
     super(user, "Cihazlar"); // başlık gösterilmez (page.Base); sayfa her varlık grubunun cihaz listesidir
     this.__embed = embed;
+    this.__whoamiState = ankamon.page.Devices.TILE_STATES;
     // Üstteki düğme satırı (Yenile, Tümünü işaretle, İşaretleri kaldır, Ekle, Düzenle, Sil, Komut çalıştır,
     // Yansıt, Kapat, Uyandır) kaldırıldı (kullanıcı isteği): hepsi satır/kutucuk sağ menüsünde (bkz.
     // __rowMenu — işaretleme ve "Cihaz ekle…" de orada); sayfa REFRESH_MS'de bir kendiliğinden yenilenir.
@@ -683,7 +684,13 @@ qx.Class.define("ankamon.page.Devices", {
 
     // "online" artık API'de canlı hesaplanıyor (bkz. sınıf başı not); bu süre doğrudan algılama
     // gecikmesine eklenir, o yüzden eskisinden (20000) küçültüldü.
-    REFRESH_MS: 5000
+    REFRESH_MS: 5000,
+
+    /**
+     * Kutucukların oturum/işlem durumu (cihaz id → durum). Varlıklar ve varlık gruplarının Ekranlar görünümleri aynı kutucukları
+     * paylaşır (bkz. ui.devices.ScreenFrame): sol alttaki yazı ve süren işlem de ortaktır, görünüm değişince yeniden sorgulanmaz.
+     */
+    TILE_STATES: new Map()
   },
 
   destruct() {
@@ -697,6 +704,7 @@ qx.Class.define("ankamon.page.Devices", {
       this.__screensTimer.stop();
       this.__screensTimer.dispose();
     }
+    ankamon.ui.devices.ScreenFrame.release(this);
     if (this.__onMessage) {
       window.removeEventListener("message", this.__onMessage);
     }
@@ -839,6 +847,7 @@ qx.Class.define("ankamon.page.Devices", {
       if (this.__table) {
         this.__devices = new Map();
         this.__rows = [];
+        this.__groupLoading = true; // kutucuklar kalkar ama «Gösterilecek cihaz yok» yazmaz; ortak olanlar listeyle aynen döner
         // Bu grubun kayıtlı süzgeçleri; önceki grubun kutulardaki değerleri bu gruba taşınmaz (kullanıcı isteği 2026-12-09).
         if (this.__filterFields && this.__filterFields.restoreSaved) {
           this.__filterFields.restoreSaved();
@@ -851,6 +860,9 @@ qx.Class.define("ankamon.page.Devices", {
     getGroup() {
       return this.__group;
     },
+
+    /** Grup değişti, listesi henüz gelmedi (bkz. setGroup). */
+    __groupLoading: false,
 
     async _refresh() {
       const F = ankamon.util.Format;
@@ -865,6 +877,7 @@ qx.Class.define("ankamon.page.Devices", {
       if (group !== this.__group) {
         return; // yanıt gelene dek başka gruba geçildi: eski grubun listesi yenisini ezmesin
       }
+      this.__groupLoading = false;
       // Kendiliğinden tazelemede kullanıcının o anki işaretlemeleri kaybolmasın. İstek SONRASI okunur: önce okununca
       // istek sürerken yapılan işaretleme (fare, Ctrl+A) yanıt gelince eski listeyle geri alınıyordu (2026-11-05).
       const wasChecked = this.__table ? new Set(this._checkedIds(this.__table)) : new Set();
@@ -1099,7 +1112,7 @@ qx.Class.define("ankamon.page.Devices", {
         if (!el || e.source !== el.contentWindow || e.origin !== window.location.origin || !e.data) {
           return;
         }
-        if (e.data.type === "tm-expand") {
+        if (e.data.type === "tm-spread") {
           this.__expandFrame(!!e.data.on);
         } else if (e.data.type === "tm-ready") {
           this.__expandFrame(false); // sayfa yeni yüklendi: yayılmış çerçeve kalmaz
@@ -1114,9 +1127,7 @@ qx.Class.define("ankamon.page.Devices", {
             this.__fitResizeId = this.__frame.addListener("resize", () => this.__autoSize && this.__requestFit(false));
           }
           this.__pushView();
-          if (this.__screensPaused) {
-            this.__pausePreview(true);
-          }
+          this.__pausePreview(this.__screensPaused); // sayfayı duraklamış bir görünümden devralmış olabilir
           this.__pushSelection();
           this.__pushPopped();
           this.__pushChat();
@@ -1180,7 +1191,9 @@ qx.Class.define("ankamon.page.Devices", {
         } else if (e.data.type === "tm-reorder") {
           this.__saveScreenOrder(e.data.order || []);
         } else if (e.data.type === "tm-live") {
-          this.__queueLiveWhoami(e.data.id);
+          if (!e.data.held || !this.__whoamiState.has(e.data.id)) { // held: devralınan, zaten canlı kutucuk
+            this.__queueLiveWhoami(e.data.id);
+          }
         } else if (e.data.type === "tm-refreshed") {
           this.__tileRefreshed(e.data.id);
         } else if (e.data.type === "tm-fit") {
@@ -1215,6 +1228,8 @@ qx.Class.define("ankamon.page.Devices", {
       this.__screensTimer = new qx.event.Timer(1000);
       this.__screensTimer.addListener("interval", this.__checkScreens, this);
       this.__screensTimer.start();
+      // Sayfa/grup değişince saniyelik yoklama beklenmesin (ortak ekran sayfası hemen devralınır).
+      page.addListener("appear", () => qx.event.Timer.once(() => !this.isDisposed() && this.__checkScreens(), this, 0));
       return page;
     },
 
@@ -1595,14 +1610,21 @@ qx.Class.define("ankamon.page.Devices", {
     },
 
     __iframeEl() {
-      const dom = this.__frame && this.__frame.getContentElement().getDomElement();
-      return dom ? dom.querySelector("iframe") : null;
+      return ankamon.ui.devices.ScreenFrame.element(this);
+    },
+
+    /** Ortak ekran sayfasını başka bir görünüm devraldı (bkz. ui.devices.ScreenFrame); bu sayfa görünürse geri alır. */
+    screenFrameLost() {
+      this.__expandFrame(false);
+      this.__screensRunning = false;
+      this.__screensPaused = false;
+      this.__screensHiddenAt = null;
+      this.__previewKey = null;
     },
 
     /**
-     * Ekranlar kutucuğunda Müdahale (kullanıcı isteği 2026-12-13): kutucuk tarayıcıda tam ekran olurken ekran sayfasının iframe'i
-     * bütün tarayıcı penceresini kaplar (kutucuk iframe'in içinde sabit konumla onu doldurur); müdahale bitince eski yerine döner.
-     * Sınıf !important ile uygulanır: qooxdoo yerleşimi iframe'in konum/boyutunu satır içi stille yeniden yazar.
+     * Ekranlar kutucuğunda Müdahale ya da tam ekran: ekran sayfasının iframe'i bütün tarayıcı penceresini kaplar (bkz.
+     * ui.devices.ScreenFrame.spread; kutucuk iframe'in içinde sabit konumla onu doldurur), bitince eski yerine döner.
      *
      * Bulgu (kullanıcı 2026-12-14): bu yüksek z-index yalnız iframe'i kendi KAPSAYICISI (__frame) içinde en
      * üste çıkarıyordu; __frame'in qx kardeşi olan boyut/yardım satırı (__createSizeRow, page.add'de __frame'den
@@ -1613,19 +1635,7 @@ qx.Class.define("ankamon.page.Devices", {
      * (varsayılan) değerine döner.
      */
     __expandFrame(on) {
-      const el = this.__iframeEl();
-      if (!el) {
-        return;
-      }
-      if (on && !document.getElementById("ankamon-screen-expanded-css")) {
-        const style = document.createElement("style");
-        style.id = "ankamon-screen-expanded-css";
-        style.textContent = ".ankamon-screen-expanded { position: fixed !important; left: 0 !important; top: 0 !important; " +
-          "width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important; " +
-          "z-index: 2147483000 !important; background: #000; }";
-        document.head.appendChild(style);
-      }
-      el.classList.toggle("ankamon-screen-expanded", on);
+      ankamon.ui.devices.ScreenFrame.spread(this.__iframeEl(), on);
       // setZIndex(null) qx'te 0'a düşer (varsayılan kardeşlerin 10'undan DÜŞÜK kalır, kapanınca ters bir
       // yığılma hatası doğar) — resetZIndex() asıl init (10) değerine döner.
       if (on) {
@@ -1865,6 +1875,10 @@ qx.Class.define("ankamon.page.Devices", {
     },
 
     __startPreview() {
+      const host = this.__frame.getContentElement().getDomElement();
+      if (!host || !host.isConnected) {
+        return; // henüz çizilmedi: sonraki yoklamada
+      }
       const control = this._user.is_admin || this._user.features.includes("screen.control");
       // files: kutucuk başlığındaki klasör simgesi (dosya yöneticisi — sağ menüdeki "Dosya yöneticisi" ile aynı yetki).
       // sound: ses simgesine basınca Yönet ▸ Ses kontrolü alt menüsü açılır (yetki devices.sound — bkz. "tm-soundmenu").
@@ -1872,11 +1886,9 @@ qx.Class.define("ankamon.page.Devices", {
         sound: this._can("devices.sound"),
         accent: qx.theme.manager.Color.getInstance().resolve("primary") }; // seçim çerçevesi; tuval saydam: tema zemini görünür
       this.__screensRunning = true;
-      this.__previewKey = JSON.stringify(spec.devices);
+      this.__previewKey = null;
       const url = "/screen/#" + btoa(unescape(encodeURIComponent(JSON.stringify(spec))));
-      // "allow=fullscreen": kutucuktaki tam ekran düğmesi iframe içinden ancak bu izinle çalışır.
-      this.__frame.setHtml(`<iframe src="${url}" allow="fullscreen" allowfullscreen ` +
-        `style="border:0;width:100%;height:100%;display:block"></iframe>`);
+      ankamon.ui.devices.ScreenFrame.claim(this, host, url);
     },
 
     /** Grid'in cihaz listesi (süzgeç/yenileme) değiştiyse önizleme sayfasına bildirir; yalnız fark varsa. */
@@ -1894,14 +1906,15 @@ qx.Class.define("ankamon.page.Devices", {
           this.__closedNotes.delete(id);
         }
       });
-      const key = JSON.stringify([list, closed]);
+      const loading = this.__groupLoading;
+      const key = JSON.stringify([list, closed, loading]);
       const el = this.__iframeEl();
       if (key === this.__previewKey || !el || !el.contentWindow) {
         return;
       }
       this.__previewKey = key;
       // Sayfa henüz yükleniyorsa mesaj kaybolabilir; sayfa hazır olunca "tm-ready" ile yeniden ister.
-      el.contentWindow.postMessage({ type: "tm-devices", devices: list, closed }, window.location.origin);
+      el.contentWindow.postMessage({ type: "tm-devices", devices: list, closed, loading }, window.location.origin);
     },
 
     /**

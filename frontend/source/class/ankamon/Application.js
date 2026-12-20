@@ -77,6 +77,8 @@ qx.Class.define("ankamon.Application", {
       // Tarayıcı hiçbir parola kutusu için "parola kaydedilsin mi?" diye sormaz — giriş formu dahil, ilk parola kutusu
       // kurulmadan önce (bkz. ui.PasswordSavePolicy).
       ankamon.ui.PasswordSavePolicy.install();
+      // Parola yazılan her kutuda Caps Lock uyarısı (eklentiler ve iframe'ler dahil — bkz. ui.CapsLockNotice).
+      ankamon.ui.CapsLockNotice.install();
       // Terim geçişi (2026-11-12): tarayıcıda saklı "boards" anahtarlı tercihler "devices" adına bir kez taşınır
       // (ör. ankamon.boards.screenView, sütun genişlikleri) — sunucudaki tercihleri göç 053 taşır.
       try {

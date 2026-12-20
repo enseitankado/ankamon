@@ -53,6 +53,8 @@ qx.Class.define("ankamon.util.Format", {
       auto_timed: "Otomatik kapandı (zamanlı)",
       power_loss: "Elektrik kesintisi / zorla kapatma",
       network: "Ağ bağlantısı kesildi (cihaz kapanmadı)",
+      // Linux dışı cihaz: nasıl kapandığı cihazdan okunamaz (göç 122); düzgün kapanmamış sayılmaz.
+      device_off: "Cihaz kapandı ya da ağdan çıktı",
       superseded: "Kapanmadan yeni oturum açıldı",
       // Web terminal oturumları (bkz. db/migrations/011_webshell_sessions.sql)
       closed: "Kapatıldı",
