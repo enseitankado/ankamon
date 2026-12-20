@@ -36,6 +36,7 @@ qx.Class.define("ankamon.ui.Login", {
   construct() {
     super(new qx.ui.layout.HBox(20).set({ alignX: "center", alignY: "middle" }));
     this.setBackgroundColor("app-background");
+    this.getContentElement().addClass("ank-page"); // degradeli temada zemin de degrade (theme.AnkamonSet stage.page)
 
     const card = new qx.ui.container.Composite(new qx.ui.layout.VBox(12)).set({
       width: 370,

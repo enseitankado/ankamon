@@ -90,6 +90,7 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
     card.add(enroll);
     const center = new qx.ui.container.Composite(new qx.ui.layout.HBox().set({ alignX: "center", alignY: "middle" }));
     center.add(card);
+    center.getContentElement().addClass("ank-page"); // degradeli temada zemin de degrade; altında app-background opak kalır (theme.AnkamonSet stage.page)
     this.add(center, { edge: 0 });
     // Kilit ekranının pencereleri kendi masaüstünde: uygulamanın pencereleri katmanın altında kalır, klavye yalıtımı bozulmaz.
     this.__desktop = new qx.ui.window.Desktop(new qx.ui.window.Manager());

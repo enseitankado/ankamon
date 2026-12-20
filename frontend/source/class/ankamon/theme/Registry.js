@@ -63,6 +63,8 @@ qx.Class.define("ankamon.theme.Registry", {
       "ankamon-5": { ank: 5, label: "Ankamon 5", fluent: true, taze: true },
       "ankamon-6": { ank: 6, label: "Ankamon 6", fluent: true, taze: true },
       "ankamon-7": { ank: 7, label: "Ankamon 7", fluent: true, taze: true },
+      "ankamon-8": { ank: 8, label: "Ankamon 8", fluent: true, taze: true },
+      "ankamon-9": { ank: 9, label: "Ankamon 9", fluent: true, taze: true },
       "macos-dark": { theme: ankamon.theme.ThemeMacDark, label: "macOS Koyu", fluent: true },
       "gnome-light": { theme: ankamon.theme.ThemeGnomeLight, label: "GNOME Açık (Linux)", fluent: true },
       "gnome-dark": { theme: ankamon.theme.ThemeGnomeDark, label: "GNOME Koyu (Linux)", fluent: true },
@@ -102,7 +104,7 @@ qx.Class.define("ankamon.theme.Registry", {
 
     /**
      * Kart temalarında (isTaze) sağdaki içerik alanının kartı (kullanıcı isteği 2026-12-20: menüyle aynı oval çerçeve). Mimari
-     * eklentisi de (iframe) panellerini buna uydurur. @return {Object|null} {rad, bd, sh, bg, surface, gradient} — CSS değerleri
+     * eklentisi de (iframe) panellerini buna uydurur. @return {Object|null} {rad, bd, sh, bg, page, surface, gradient} — CSS değerleri
      */
     card() {
       if (!this.__taze) {
@@ -111,7 +113,7 @@ qx.Class.define("ankamon.theme.Registry", {
       const vars = Object.assign({}, ankamon.ui.TazeNav.VARS, (this.__nav || {}).vars);
       const stage = this.__stage || {};
       const surface = qx.theme.manager.Color.getInstance().resolve("surface");
-      return { rad: vars.rad, bd: stage.bd || vars.bd, sh: vars["card-sh"], bg: stage.bg || surface, surface, gradient: !!stage.bg };
+      return { rad: vars.rad, bd: stage.bd || vars.bd, sh: vars["card-sh"], bg: stage.bg || surface, page: stage.page || null, surface, gradient: !!stage.bg };
     },
 
     /**

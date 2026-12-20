@@ -98,6 +98,7 @@ qx.Class.define("ankamon.ui.Shell", {
     if (ankamon.theme.Registry.isTaze()) {
       // Kart temalarında sağdaki bütün sayfalar da menü gibi oval çerçeveli kartta (kullanıcı isteği 2026-12-20).
       this.__stack.setPadding([8, 12, 10, 12]);
+      this.getContentElement().addClass("ank-shell ank-page"); // sayfa degradesi (theme.AnkamonSet stage.page)
       ankamon.ui.TazeNav.dressStage(this.__stack);
       const stage = new qx.ui.container.Composite(new qx.ui.layout.Grow()).set({ padding: [6, 6, 6, 2], backgroundColor: "app-nav" });
       stage.add(this.__stack);
@@ -782,7 +783,7 @@ qx.Class.define("ankamon.ui.Shell", {
       }
     },
 
-    /** Kart menülü temaların (Ankamon Taze, Ankamon 1…7) genişliği ayrı saklanır; simge şeritli olanların (duo) ayrıca. */
+    /** Kart menülü temaların (Ankamon Taze, Ankamon 1…9) genişliği ayrı saklanır; simge şeritli olanların (duo) ayrıca. */
     __navWidthKey() {
       const R = ankamon.theme.Registry;
       return !R.isTaze() ? "nav.width" : (R.navSpec() || {}).duo ? "nav.width.kartSeritli" : "nav.width.kart";

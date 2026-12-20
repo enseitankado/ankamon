@@ -4,12 +4,14 @@
  */
 
 /**
- * «Ankamon 1 … 7» temaları (kullanıcı isteği 2026-12-20): her biri kullanıcının verdiği bir örnek görselin renklerini, köşe
+ * «Ankamon 1 … 9» temaları (kullanıcı isteği 2026-12-20): her biri kullanıcının verdiği bir örnek görselin renklerini, köşe
  * yuvarlaklığını, gölgesini ve sol menü düzenini taşır. Fluent görünümünün üstüne üç katman:
- *   1. renk teması — vurgu rampası (Derive.colors) + grilerin temanın koyu/açık uçları arasına taşınması (tint),
+ *   1. renk teması — vurgu rampası (Derive.colors) + grilerin temanın koyu/açık uçları arasına taşınması (tint) + tek tek renkler (colors),
  *   2. skin — qx süslerinin (qx-button-box, qx-window…) ve kabuğun CSS'i; yalnız gövdede ank-N sınıfı varken geçerli,
  *   3. nav — sol menünün (ui.TazeNav) düzeni ve renk değişkenleri,
- *   4. stage — sağdaki içerik kartı (Registry.card): bd çerçeve rengi, bg zemin (verilmezse temanın yüzey rengi).
+ *   4. stage — sağdaki içerik kartı (Registry.card): bd çerçeve rengi, bg zemin (verilmezse temanın yüzey rengi), page bütün
+ *      sayfanın, kilit ve giriş ekranının arkasındaki degrade (ank-page; kartlar saydamsa içlerinden görünür; alt katmanı opak
+ *      olmalı, app.nav da app.bg'den farklı bir renk — bkz. ui.TazeNav.dressStage).
  * Temalar ilk seçildiğinde kurulur.
  */
 qx.Class.define("ankamon.theme.AnkamonSet", {
@@ -17,7 +19,7 @@ qx.Class.define("ankamon.theme.AnkamonSet", {
 
   statics: {
     /* nav: logo (dots: önünde pencere noktaları | title), user (top|bottom|bar), duo (solda ayrı simge şeridi), box (son kök açık kutuda), search (top|low),
-       kidIcons, expander (chevron|plus), badges (grup sayısı rozet), vars (CSS değişkenleri; adlar ui.TazeNav CSS'inde). */
+       kidIcons, expander (chevron|plus), badges (grup sayısı rozet), bars (kök satırlar başlık şeridi), vars (CSS değişkenleri; adlar ui.TazeNav CSS'inde). */
     SPECS: {
       // Koyu lacivert kart, açık arama/seçim kutuları, pencere noktaları, altta açık kutu.
       1: {
@@ -114,12 +116,51 @@ qx.Class.define("ankamon.theme.AnkamonSet", {
           vars: { card: "linear-gradient(160deg,#FBFBFD 0%,#E6E7EC 45%,#C9CBD4 100%)", bd: "#FFFFFF", "card-sh": "0 8px 24px rgba(40,40,50,.16)", rad: "26px", fg: "#1A1A1D", mut: "#74757C", hov: "rgba(255,255,255,.5)",
             "on-bg": "#FCFCFD", "on-fg": "#151517", "in-bg": "#161618", "in-fg": "#FFFFFF", line: "#2A2A2E", sep: "#C9CAD0", "inp-bg": "rgba(255,255,255,.55)", "inp-fg": "#151517", "inp-bd": "#fff",
             badge: "#161618", "badge-fg": "#fff", rr: "999px", rh: "33px" } }
+      },
+      // Laciverttan mora ve petrol yeşiline akan sayfa, cam kartlar, altı mavi→yeşil çizgili etkin öğe, çerçeveli düğmeler.
+      8: {
+        dark: true, accent: "#0D8196", tint: ["#00254F", "#E6F3FF"], font: ["Open Sans", "Noto Sans", "Segoe UI", "Helvetica Neue", "Arial", "sans-serif"],
+        app: { bg: "#0A2C5E", nav: "#0A2C5F", border: "#2E6E9C", text: "#F1F8FF", muted: "#BBD7EC", header: "#0D3A73", ok: "#5CF2C4", warn: "#FFCB5C", error: "#FFABB0" },
+        colors: { NeutralForegroundDisabled: "#8DB0CC", "text-disabled": "#8DB0CC", NeutralStrokeDisabled: "#3F6A92", "table-row-line": "#2D6390",
+          "table-row-background-selected": "#17669B", "table-row-background-focused": "#17669B", "table-row-background-focused-selected": "#1A70A8" },
+        skin: ".qx-button-box,.qx-button-box-hovered,.qx-button-box-pressed{border:1px solid rgba(214,234,250,.62)!important;border-radius:4px!important;background:rgba(10,44,94,.35)!important}" +
+          ".qx-button-box-hovered{border-color:#FFFFFF!important;background:rgba(64,160,215,.32)!important}" +
+          ".qx-button-box-pressed{border-color:#2BD9B0!important;background:rgba(21,151,174,.5)!important}" +
+          ".qx-primary-button-box,.qx-primary-button-box-hovered,.qx-primary-button-box-pressed{background:#0A7C91!important;border-color:#0A7C91!important;border-radius:4px!important}" +
+          ".qx-primary-button-box-hovered{background:#0C6A7D!important}" +
+          ".qx-textfield,.qx-textfield-hovered,.qx-textfield-common{border-radius:3px!important}" +
+          ".qx-window{border-radius:8px!important;border:1px solid #2F86A8!important;box-shadow:0 20px 50px rgba(0,10,40,.6)!important}" +
+          // Mimari'nin belgesi koyu renk düzeninde: çerçevesi de öyle olmazsa tarayıcı saydam zemini siyah boyar.
+          ".ank-stage iframe[src*='/mimari/']{color-scheme:dark;background:transparent!important}.ank-stage .qx-table-header-column-button{background:transparent!important}",
+        stage: { bd: "rgba(86,190,220,.42)", bg: "linear-gradient(135deg,rgba(9,52,92,.5) 0%,rgba(18,100,165,.3) 55%,rgba(10,120,140,.3) 100%)",
+          page: "radial-gradient(60% 75% at 92% 4%,rgba(74,54,146,.95) 0%,rgba(60,56,146,.55) 42%,rgba(60,60,160,0) 100%)," +
+            "radial-gradient(75% 85% at 100% 100%,#005F6D 0%,rgba(0,96,122,.6) 45%,rgba(0,100,140,0) 100%),linear-gradient(155deg,#0A2148 0%,#0B4387 48%,#05557F 100%)" },
+        nav: { logo: "title", user: "bottom", search: "top", caps: true, badges: true, kidIcons: true,
+          vars: { font: "'Ankamon Simge','Open Sans','Noto Sans'", card: "linear-gradient(170deg,rgba(9,52,92,.5),rgba(20,110,170,.26))", fly: "linear-gradient(160deg,#0D3C75,#0B5A86)",
+            "card-sh": "0 6px 20px rgba(0,14,50,.35)", bd: "rgba(86,190,220,.42)", rad: "8px", fg: "#F1F8FF", mut: "#BBD7EC", hov: "rgba(90,180,230,.16)",
+            "on-bg": "linear-gradient(90deg,#27A4EA,#14CB8C) 0 100%/100% 2px no-repeat,rgba(70,165,220,.26)", "on-fg": "#FFFFFF",
+            line: "rgba(130,200,235,.38)", "inp-bg": "rgba(60,150,205,.24)", "inp-fg": "#FFFFFF", "inp-bd": "transparent", "inp-sh": "inset 0 -1px 0 #35C2C9",
+            ic: "#FFFFFF", "kid-ic": "#5FD9D2", badge: "rgba(43,217,176,.2)", "badge-fg": "#8DF3DA", rr: "3px", rh: "31px" } }
+      },
+      // SCADA tasarım aracı: antrasit kitaplık paneli + açık çalışma alanı, üstte turuncu çizgi, mavi çerçeveli seçim, gösterge rozetleri.
+      9: {
+        accent: "#3C62DB", tint: ["#15171B", "#FFFFFF"], font: ["Segoe UI", "Noto Sans", "Open Sans", "Helvetica Neue", "Arial", "sans-serif"],
+        app: { bg: "#DDE3EB", nav: "#DDE3EB", border: "#C6CFDB", text: "#1D2128", muted: "#545E6C", header: "#D2DAE5", ok: "#0D6B34", warn: "#8A4A00", error: "#A92C12" },
+        skin: ".qx-button-box,.qx-button-box-hovered,.qx-button-box-pressed{border-radius:4px!important;border-color:#C6CFDB!important}" +
+          ".qx-button-box-hovered{border-color:#F26A21!important;background:#FDF0E8!important}.qx-button-box-pressed{border-color:#D9541A!important;background:#FADFD0!important}" +
+          ".qx-primary-button-box,.qx-primary-button-box-hovered,.qx-primary-button-box-pressed{border-radius:4px!important}" +
+          ".qx-window{border-radius:8px!important;box-shadow:0 -2px 0 #F26A21,0 18px 44px rgba(20,26,40,.38)!important}",
+        stage: { bd: "#BAC5D3" },
+        nav: { logo: "title", user: "bottom", search: "top", bars: true, badges: true, kidIcons: true,
+          vars: { font: "'Ankamon Simge','Segoe UI','Noto Sans'", card: "#24262B", "card-sh": "inset 0 3px 0 #F26A21,0 6px 18px rgba(20,26,40,.22)", bd: "#34373E", rad: "10px", fg: "#E9ECF1", mut: "#99A1AE",
+            hov: "#33363E", "on-bg": "#2F3B66", "on-fg": "#FFFFFF", "on-sh": "inset 0 0 0 1px #5E82F5", line: "#474B55", "inp-bg": "none", "inp-fg": "#FFFFFF", "inp-bd": "transparent",
+            "inp-sh": "inset 0 -1px 0 #5E82F5", ic: "#C9D0DB", "kid-ic": "#86A0FA", "bar-row": "#383C46", badge: "#0C1014", "badge-fg": "#3BE283", rr: "4px", rh: "31px" } }
       }
     },
 
     __built: {},
 
-    /** @return {Object} qx Meta teması (n: 1…7) */
+    /** @return {Object} qx Meta teması (n: 1…9) */
     theme(n) {
       if (this.__built[n]) {
         return this.__built[n];
@@ -136,7 +177,7 @@ qx.Class.define("ankamon.theme.AnkamonSet", {
         "text": a.text, "text-primary-on-surface": a.text,
         "app-background": a.bg, "app-header": a.header, "app-header-text": a.text, "app-nav": a.nav, "app-border": a.border, "app-muted": a.muted,
         "app-ok": a.ok || "#1E9E4A", "app-warn": a.warn || "#B86E00", "app-error": a.error || "#D92D20"
-      });
+      }, spec.colors);
       T.define(name("Color"), { extend: base, colors });
       const meta = {
         color: T.getByName(name("Color")), decoration: ville.theme.fluent.Decoration, font: ankamon.theme.FontMac,
@@ -177,7 +218,8 @@ qx.Class.define("ankamon.theme.AnkamonSet", {
         style.id = "ankamon-skin-css";
         document.head.appendChild(style);
       }
-      style.textContent = n ? this.SPECS[n].skin : "";
+      const spec = n ? this.SPECS[n] : null;
+      style.textContent = spec ? spec.skin + (spec.stage.page ? `.ank-page{background:${spec.stage.page}!important}` : "") : "";
       document.body.classList.toggle("ank", !!n);
     }
   }

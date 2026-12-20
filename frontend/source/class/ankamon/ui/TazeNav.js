@@ -4,7 +4,7 @@
  */
 
 /**
- * «Ankamon Taze» ve «Ankamon 1 … 7» temalarının sol menüsü (kullanıcı isteği 2026-12-19/20): yuvarlak köşeli kart — logo,
+ * «Ankamon Taze» ve «Ankamon 1 … 9» temalarının sol menüsü (kullanıcı isteği 2026-12-19/20): yuvarlak köşeli kart — logo,
  * katlama düğmesi, arama, menü ağacı, kullanıcı kartı (üst çubuk bu temalarda yok). Katlanınca simge şeridi olur; alt
  * seçenekler sağda açılan kutuda durur. Düzen ve renkler temadan gelir (theme.AnkamonSet SPECS nav; Taze'de varsayılanlar).
  *
@@ -89,6 +89,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
       hov: "#F8F8F9", "on-bg": "#F0F0F2", "on-fg": "#111", "on-sh": "none", "in-bg": "none", "in-fg": "inherit", line: "#E0E0E4", sep: "var(--line)",
       "inp-bg": "#fff", "inp-fg": "#111", "inp-bd": "#E5E5E8", "inp-sh": "none", ic: "currentColor", "kid-ic": "currentColor", tile: "none", "tile-sh": "none",
       "box-bg": "none", "box-fg": "inherit", "bar-bg": "none", "bar-fg": "inherit", "bar-on": "none", "bar-tile": "none", "bar-rad": "0px",
+      fly: "var(--card)", "bar-row": "none",
       badge: "none", "badge-fg": "inherit", rr: "8px", rh: "30px"
     },
 
@@ -136,6 +137,8 @@ qx.Class.define("ankamon.ui.TazeNav", {
       ".atz-kids>li:not(:last-child)::after{content:'';position:absolute;left:-11px;top:8px;bottom:-1px;border-left:1px solid var(--line)}",
       ".atz-kids .atz-row{height:calc(var(--rh) - 3px);padding-left:8px;gap:7px}",
       ".atz-kids .atz-kids{margin-left:8px;font-size:.96em}",
+      /* Ankamon 9: kök satırlar başlık şeridi gibi dolu */
+      ".atz.bars .atz-row.top{margin:3px 0}.atz.bars .atz-row.top:not(.on):not(.in):not(:hover){background:var(--bar-row)}",
       /* Ankamon 4: ağaç çerçeveli kutuda */
       ".atz.frame .atz-scroll>.atz-kids{margin:2px 0 4px;padding:3px 4px 3px 18px;border:1px solid var(--line);border-radius:10px}",
       ".atz.frame .atz-sep{height:1px;background:var(--line);margin:6px 4px}",
@@ -177,7 +180,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
       ".atz.duo.rail .atz-main{display:none}.atz.duo.rail .atz-bar{margin:0;width:100%;padding-top:36px;border-radius:var(--rad)}",
       ".atz.duo.rail .atz-fold{color:var(--bar-fg)}.atz.duo.rail .atz-fold:hover{background:var(--bar-on)}",
       /* Uçan alt menü */
-      ".atz-fly{position:fixed;z-index:50000;min-width:170px;max-width:340px;overflow-y:auto;background:var(--card);border-radius:min(var(--rad),14px);scrollbar-width:thin;",
+      ".atz-fly{position:fixed;z-index:50000;min-width:170px;max-width:340px;overflow-y:auto;background:var(--fly);border-radius:min(var(--rad),14px);scrollbar-width:thin;",
       "box-shadow:0 14px 36px rgba(0,0,0,.25),0 0 0 1px var(--line);padding:5px}",
       ".atz-fly ul{list-style:none;margin:0;padding:0}.atz-fly ul ul{margin-left:8px;padding-left:11px}",
       ".atz-fly>ul>li::before,.atz-fly>ul>li::after{display:none}",
@@ -186,7 +189,8 @@ qx.Class.define("ankamon.ui.TazeNav", {
 
     /**
      * Sağdaki içerik alanını menüyle aynı oval çerçeveli karta çevirir (Registry.card). Çerçeve üstte ayrı katmandır: içerik
-     * (tablo, iframe) onu örtmez. Degrade zeminli temada (Ankamon 7) sayfaların düz yüzey rengi saydamlaşır, degrade görünür.
+     * (tablo, iframe) onu örtmez. Degrade zeminli temada (Ankamon 7, 8) sayfaların düz yüzey rengi saydamlaşır, degrade görünür.
+     * stage.page varsa (Ankamon 8) degrade bütün kabuğun arkasındadır: kartların çevresindeki app-nav zemini saydamlaşır (ank-page, AnkamonSet.applySkin).
      */
     dressStage(widget) {
       const c = ankamon.theme.Registry.card();
@@ -197,6 +201,11 @@ qx.Class.define("ankamon.ui.TazeNav", {
       const flat = root => [`rgb(${rgb})`, c.surface.toLowerCase(), c.surface.toUpperCase()]
         .map(v => `${root} [style*="${v}"]:not([class*=button]):not([class*=textfield])`).join(",") + "{background-color:transparent!important}";
       css += flat(".ank-status") + (c.gradient ? flat(".ank-stage") : "");
+      if (c.page) {
+        const nav = qx.theme.manager.Color.getInstance().resolve("app-nav");
+        css += [`rgb(${qx.util.ColorUtil.stringToRgb(nav).join(", ")})`, nav]
+          .map(v => `.ank-shell [style*="${v}"]`).join(",") + "{background-color:transparent!important}";
+      }
       let style = document.getElementById("ankamon-stage-css");
       if (!style) {
         style = document.createElement("style");
@@ -305,7 +314,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
       const spec = this.__spec;
       const vars = Object.assign({}, ankamon.ui.TazeNav.VARS, spec.vars);
       Object.keys(vars).forEach(key => el.style.setProperty("--" + key, vars[key]));
-      ["duo", "box", "tiles", "duotone", "badges", "frame", "caps"].forEach(key => el.classList.toggle(key, !!spec[key]));
+      ["duo", "box", "tiles", "duotone", "badges", "frame", "caps", "bars"].forEach(key => el.classList.toggle(key, !!spec[key]));
       el.classList.toggle("plusline", spec.expander === "plus");
       el.classList.toggle("ubar", spec.user === "bar");
       el.classList.toggle("plain", !vars["card-img"] || vars["card-img"] === "none");
