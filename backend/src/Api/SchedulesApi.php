@@ -40,6 +40,7 @@ use Ankamon\Core\ExternalToolUpdates;
 use Ankamon\Core\JobTypes;
 use Ankamon\Core\Platforms;
 use Ankamon\Core\Request;
+use Ankamon\Core\Settings;
 use Ankamon\Core\SystemTasks;
 
 /**
@@ -63,6 +64,7 @@ final class SchedulesApi
         'command' => 'Serbest komut',
         'diagnose' => 'Uzak bağlantı denetimi (tam)',
         'anomaly_scan' => 'Anomali taraması',
+        'after_hours_scan' => 'Mesai dışında açık kalan cihazları bul',
         'wol' => 'Uyandır (Wake-on-LAN)',
         'wake' => 'Ekranı uyandır',
         'sleep' => 'Ekranı uyut',
@@ -86,7 +88,7 @@ final class SchedulesApi
      * araç güncellemeleri ayrıca yalnız sistem sahibine (Core\ExternalToolUpdates).
      */
     public const SERVER_TYPES = ['linux_pkg_cache_update', 'screen_client_cache_update',
-        'device_tools_update', 'sevenzip_cache_update', 'smart_cache_update', 'speedtest_run'];
+        'device_tools_update', 'sevenzip_cache_update', 'smart_cache_update', 'speedtest_run', 'after_hours_scan'];
 
     // when_online: cihaz çevrimiçi olunca, cihaz başına bir kez (göç 061; worker tasks/user_schedules.py).
     // spread: gün içine dağıtarak, günde bir (göç 114; yalnız donanım taraması — worker tasks/hardware_spread.py).
@@ -106,7 +108,7 @@ final class SchedulesApi
                     to_char(s.time_of_day, 'HH24:MI') AS time_of_day, s.weekdays,
                     extract(epoch FROM s.next_run_at)::bigint AS next_run_at,
                     extract(epoch FROM s.last_run_at)::bigint AS last_run_at, s.last_job_id, s.run_requested, s.fired_device_ids,
-                    j.status AS last_status, j.summary AS last_summary, u.username AS created_by, s.builtin, s.target_os,
+                    j.status AS last_status, j.summary AS last_summary, u.username AS created_by, s.builtin, s.target_os, s.notify,
                     (SELECT string_agg(COALESCE(NULLIF(d.label, ''), d.hostname, host(d.ip)), ', ' ORDER BY d.label)
                        FROM devices d WHERE d.id = ANY(s.device_ids)) AS device_names
              FROM user_schedules s
@@ -123,6 +125,7 @@ final class SchedulesApi
             $s['weekdays'] = self::intArray($s['weekdays']);
             $s['fired_device_ids'] = self::intArray($s['fired_device_ids']);
             $s['target_os'] = self::textArray($s['target_os']);
+            $s['notify'] = (bool) $s['notify'];
         }
         unset($s);
         // ext_types: eklentilerin zamanlanabilen görev türleri (Core\JobTypes) — formlarını eklentinin hazır komut kaynağı verir
@@ -133,6 +136,8 @@ final class SchedulesApi
         $visible = static fn(array $map): array => array_diff_key($map, array_flip($hidden));
         return ['schedules' => $schedules, 'runs' => self::runs(AssetGroupScope::restricted($user), $hidden),
             'types' => $visible(self::TYPES),
+            // Görev bitince bildirim (kullanıcı isteği 2026-12-20): Sağlık ▸ Bildirimler'de konu tanımlı mı (adı gizli tutulur).
+            'ntfy_ready' => trim((string) (Settings::get('ntfy')['topic'] ?? '')) !== '',
             'server_types' => array_values(array_diff(self::serverTypes(), $hidden)),
             'can_manage' => Auth::can($user, 'system.schedules.manage'),
             'ext_types' => $visible(JobTypes::schedulable()) ?: new \stdClass(),
@@ -439,12 +444,14 @@ final class SchedulesApi
             $runAt = null;
         }
         $enabled = (bool) $request->input('enabled', true);
+        // «Gün içine dağıtarak» tek bir bitişi olmayan görevdir: sonucu bildirilmez.
+        $notify = (bool) $request->input('notify', false) && $repeat !== 'spread';
 
         $values = [
             $name, $enabled, $type, $title, json_encode($params ?: new \stdClass(), JSON_UNESCAPED_UNICODE),
             json_encode($job, JSON_UNESCAPED_UNICODE), $mode, '{' . implode(',', $deviceIds) . '}', $repeat,
             $runAt, $interval, $timeOfDay, '{' . implode(',', $weekdays) . '}',
-            '{' . implode(',', $targetOs) . '}', '{' . implode(',', $required) . '}', $secretText, $secretText, $secretKey,
+            '{' . implode(',', $targetOs) . '}', '{' . implode(',', $required) . '}', $notify, $secretText, $secretText, $secretKey,
         ];
         // next_run_at boşaltılır: worker (≤10 sn) yeni zamanı hesaplar (tek hesap yeri — tasks/user_schedules.py).
         if ($id) {
@@ -452,7 +459,7 @@ final class SchedulesApi
                 "UPDATE user_schedules SET name = ?, enabled = ?, job_type = ?, job_title = ?, job_params = ?::jsonb,
                         job_request = ?::jsonb, target_mode = ?, device_ids = ?::int[], repeat = ?,
                         run_at = to_timestamp(?::bigint), interval_minutes = ?::int, time_of_day = ?::time,
-                        weekdays = ?::smallint[], target_os = ?::text[], required_features = ?::text[],
+                        weekdays = ?::smallint[], target_os = ?::text[], required_features = ?::text[], notify = ?::boolean,
                         secrets_enc = CASE WHEN ?::text IS NULL THEN NULL ELSE pgp_sym_encrypt(?::text, ?::text) END,
                         next_run_at = NULL, fired_device_ids = '{}', updated_at = now()
                  WHERE id = ?",
@@ -464,10 +471,10 @@ final class SchedulesApi
         } else {
             $id = (int) Db::value(
                 "INSERT INTO user_schedules (name, enabled, job_type, job_title, job_params, job_request, target_mode,
-                        device_ids, repeat, run_at, interval_minutes, time_of_day, weekdays, target_os, required_features,
+                        device_ids, repeat, run_at, interval_minutes, time_of_day, weekdays, target_os, required_features, notify,
                         secrets_enc, created_by)
                  VALUES (?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?::int[], ?, to_timestamp(?::bigint), ?::int, ?::time,
-                        ?::smallint[], ?::text[], ?::text[],
+                        ?::smallint[], ?::text[], ?::text[], ?::boolean,
                         CASE WHEN ?::text IS NULL THEN NULL ELSE pgp_sym_encrypt(?::text, ?::text) END, ?) RETURNING id",
                 array_merge($values, [$user['id']])
             );

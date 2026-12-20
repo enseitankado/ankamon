@@ -31,6 +31,7 @@ declare(strict_types=1);
 namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
+use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Audit;
 use Ankamon\Core\ClientUnenrollItems;
 use Ankamon\Core\Auth;
@@ -78,10 +79,27 @@ final class EnrollApi
      */
     private const PRECHECK_GRACE_MIN = 180;
 
-    /** GET /api/enroll — önşart durumu + etkin kodlar (arayüz penceresi). */
+    /**
+     * «Kendi istemcilerini ekleme» yetkisi (kullanıcı isteği 2026-12-20): sahibi Varlıklar ve grup sayfalarındaki «Ekle» ile
+     * katılım komutu üretir; yalnız kendi komutlarını görür ve iptal eder. Cihaz kaydı düzenleyebilen (devices.manage) de üretir.
+     */
+    public const FEATURE = 'devices.enroll';
+
+    private static function requireAllowed(array $user): void
+    {
+        if (!self::allowed($user)) {
+            throw ApiError::forbidden('İstemci ekleme yetkiniz yok.');
+        }
+    }
+
+    /** GET /api/enroll — önşart durumu + etkin kodlar (arayüz penceresi); yönetici olmayan yalnız kendi kodlarını görür. */
     public function status(Request $request, array $user): array
     {
+        self::requireAllowed($user);
         return [
+            // İstemcinin ekleneceği varlık grubu: erişimi gruplarla sınırlı kullanıcıda zorunlu (yoksa eklediğini kendisi göremezdi).
+            'groups' => self::targetGroups(),
+            'group_required' => AssetGroupScope::restricted($user),
             'key_ready' => SshTrustApi::publicKey() !== '',
             'can_approve' => (bool) $user['is_admin'],
             'ssh_user' => self::sshUser(),
@@ -89,21 +107,31 @@ final class EnrollApi
             // Komutu verilemeyen aileler (sağlayıcı eklentisi yok ya da kapalı): aile → ileti; pencere komut yerine gösterir.
             'missing' => EnrollFamilyProviders::missing() ?: new \stdClass(),
             'tokens' => array_map([self::class, 'tokenOut'], Db::all(
-                "SELECT t.*, u.username AS created_by_name FROM device_enroll_tokens t LEFT JOIN users u ON u.id = t.created_by
-                  WHERE NOT t.revoked AND t.expires_at > now() ORDER BY t.created_at DESC"
+                "SELECT t.*, u.username AS created_by_name, g.name AS group_name FROM device_enroll_tokens t
+                   LEFT JOIN users u ON u.id = t.created_by LEFT JOIN net_device_groups g ON g.id = t.group_id
+                  WHERE NOT t.revoked AND t.expires_at > now() AND (t.created_by = ? OR ?::boolean) ORDER BY t.created_at DESC",
+                [$user['id'], (bool) $user['is_admin']]
             )),
         ];
     }
 
-    /** POST /api/enroll — yeni süreli kod {minutes}. */
+    /** POST /api/enroll — yeni süreli kod {minutes, max_uses, group_id?: eklenen istemcinin konacağı varlık grubu}. */
     public function create(Request $request, array $user): array
     {
+        self::requireAllowed($user);
+        $group = (int) ($request->input('group_id') ?? 0);
+        if ($group > 0 && !in_array($group, array_column(self::targetGroups(), 'id'), true)) {
+            throw ApiError::forbidden('Bu varlık grubuna istemci ekleme yetkiniz yok.');
+        }
+        if ($group <= 0 && AssetGroupScope::restricted($user)) {
+            throw ApiError::badRequest('Varlık erişiminiz gruplarla sınırlı: istemcinin ekleneceği grubu seçin (grupta en az Yönetme yetkisi gerekir).');
+        }
         $minutes = max(5, min(self::MAX_MINUTES, (int) ($request->input('minutes') ?? 60)));
         $uses = max(1, min(200, (int) ($request->input('max_uses') ?? 1)));
         // Varlıklar ▸ Ekle komutu (kullanıcı isteği 2026-12-12): komutu oturum açmış yönetici üretir; betikle gelen istemci ikinci
         // bir onay beklemeden doğrudan eklenir. Komut başka bilgisayarda çalışacağından IP'ye bağlanmaz (bind_ip yok); kod
         // süreli, cihaz sayısı sınırlı ve iptal edilebilir kalır.
-        return self::newToken($request, $user, $minutes, $uses, true);
+        return self::newToken($request, $user, $minutes, $uses, true, null, $group > 0 ? $group : null);
     }
 
     /**
@@ -348,7 +376,8 @@ SH;
         exit;
     }
 
-    private static function newToken(Request $request, array $user, int $minutes, int $uses, bool $autoApprove = false, ?string $bindIp = null): array
+    private static function newToken(Request $request, array $user, int $minutes, int $uses, bool $autoApprove = false, ?string $bindIp = null,
+        ?int $groupId = null): array
     {
         if (SshTrustApi::publicKey() === '') {
             throw ApiError::badRequest("Ankamon'un giriş anahtarı henüz üretilmedi; birkaç saniye sonra yeniden deneyin.");
@@ -369,21 +398,28 @@ SH;
         // createFromLogin/textEnroll herkese açıktır (oturum yok) → hiçbir zaman ayrıcalıklı değil → hidden = false.
         $hidden = Auth::privileged($user);
         Db::exec(
-            "INSERT INTO device_enroll_tokens (code, created_by, expires_at, max_uses, secret, auto_approve, bind_ip, hidden)
-             VALUES (?, ?, now() + make_interval(mins => ?), ?, ?, ?, ?::inet, ?)",
-            [$code, $user['id'], $minutes, $uses, bin2hex(random_bytes(16)), $autoApprove, $bindIp, $hidden]
+            "INSERT INTO device_enroll_tokens (code, created_by, expires_at, max_uses, secret, auto_approve, bind_ip, hidden, group_id)
+             VALUES (?, ?, now() + make_interval(mins => ?), ?, ?, ?, ?::inet, ?, ?)",
+            [$code, $user['id'], $minutes, $uses, bin2hex(random_bytes(16)), $autoApprove, $bindIp, $hidden, $groupId]
         );
         Audit::log($user, $request, 'device.enroll.token', $code,
-            ['minutes' => $minutes, 'max_uses' => $uses, 'auto_approve' => $autoApprove, 'bind_ip' => $bindIp]);
+            ['minutes' => $minutes, 'max_uses' => $uses, 'auto_approve' => $autoApprove, 'bind_ip' => $bindIp]
+            + ($groupId !== null ? ['group_id' => $groupId] : []));
         return self::tokenOut(Db::one(
-            'SELECT t.*, ? AS created_by_name FROM device_enroll_tokens t WHERE code = ?', [$user['username'], $code]
+            'SELECT t.*, ? AS created_by_name, g.name AS group_name FROM device_enroll_tokens t
+               LEFT JOIN net_device_groups g ON g.id = t.group_id WHERE t.code = ?', [$user['username'], $code]
         ));
     }
 
-    /** POST /api/enroll/revoke {code} — kodu süresinden önce geçersiz kılar. */
+    /** POST /api/enroll/revoke {code} — kodu süresinden önce geçersiz kılar (yönetici olmayan yalnız kendi kodunu). */
     public function revoke(Request $request, array $user): array
     {
+        self::requireAllowed($user);
         $code = (string) $request->input('code');
+        if (!Db::value('SELECT 1 FROM device_enroll_tokens WHERE code = ? AND (created_by = ? OR ?::boolean)',
+            [$code, $user['id'], (bool) $user['is_admin']])) {
+            throw ApiError::notFound('Bu katılım komutu bulunamadı.');
+        }
         Db::exec('UPDATE device_enroll_tokens SET revoked = true WHERE code = ?', [$code]);
         Audit::log($user, $request, 'device.enroll.revoke', $code);
         return ['ok' => true];
@@ -406,6 +442,13 @@ SH;
                 ? "echo 'Ankamon: katılım kodu geçersiz ya da süresi dolmuş. Ankamon arayüzünden yeni komut alın.' >&2; exit 1\n"
                 // Linux dışı ailenin komutu özeti tutmayan metni çalıştırmaz; «Ankamon:» ile başlıyorsa yalnız yazdırır.
                 : "Ankamon: katılım kodu geçersiz ya da süresi dolmuş. Ankamon arayüzünden yeni komut alın.\n";
+            exit;
+        }
+        [, $denied] = self::creator($token);
+        if ($denied !== null) {
+            Audit::log(null, $request, 'device.enroll.denied', $code, ['neden' => $denied, 'adim' => 'betik']);
+            // Komut yalnız özeti tutan betiği çalıştırır: bu metin hiçbir ailede çalışmaz, en çok ekrana yazılır.
+            echo $family === 'linux' ? "echo 'Ankamon: $denied' >&2; exit 1\n" : "Ankamon: $denied\n";
             exit;
         }
         if ($family !== 'linux' && EnrollFamilyProviders::get($family) === null) {
@@ -497,6 +540,12 @@ SH;
                 self::plain(403, 'Bildirim doğrulanamadı; Ankamon arayüzünden yeni komut alın.');
             }
         }
+        // Betiğin içeriği de üretenin yetkisine bağlıdır: indirildikten sonra yetki alındıysa cihaz eklenmez (bkz. creator).
+        [$creator, $denied] = self::creator($token);
+        if ($denied !== null) {
+            Audit::log(null, $request, 'device.enroll.denied', $code, ['neden' => $denied, 'adim' => 'bildirim']);
+            self::plain(403, $denied);
+        }
         // Ailenin sağlayıcısı (Windows: Windows eklentisi) bu arada kaldırıldı ya da kapatıldıysa cihaz eklenmez (kullanıcı
         // isteği 2026-12-10: «eklenti yüklü değil veya etkin değil; Windows cihazını ekleyemezsiniz»).
         if ($family !== null && $family !== 'linux' && EnrollFamilyProviders::get($family) === null
@@ -583,10 +632,15 @@ SH;
         // (key_ok) için yöneticiyi beklemeden burada onaylanır. Boolean bazı sürücülerde 't'/1 gelebilir diye esnek okunur.
         // Yalnız IP eşleşirse: işlem herhangi bir nedenle (çakışma, hata, IP uyuşmazlığı) otomatik onaya gitmezse istek
         // 'pending' kalır ve Varlıklar grid'inden elle onaylanır.
+        // Kayıtlı bir cihazın MAC'iyle gelen istek, üreten o cihazı değiştiremiyorsa yönetici onayını bekler (mayTakeOver).
         $auto = in_array($token['auto_approve'], [true, 't', 1, '1'], true) && $ipMatches;
+        if ($auto && !self::mayTakeOver($creator, $macSet)) {
+            $auto = false;
+            Audit::log(null, $request, 'device.enroll.takeover', $hostname . ' ' . $all[0], ['code' => $code, 'ureten' => $creator['username'] ?? '']);
+        }
         if ($auto) {
             try {
-                $deviceId = SshTrustApi::approveRequest($request, null, $reqId, Auth::ADMIN_USERNAME);
+                $deviceId = SshTrustApi::approveRequest($request, null, $reqId, (string) $creator['username']);
                 self::plain(200, "Cihaz Ankamon'a eklendi ve artık yönetilebilir.\n" . self::recordSummary($hostname, $deviceId, $wired, $wireless));
             } catch (\Throwable $e) {
                 // Onay başarısız: istek bekliyor olarak kalsın, yönetici Varlıklar'dan onaylasın.
@@ -654,7 +708,7 @@ SH;
         $code = strtolower((string) $request->query('c'));
         $post = static fn(string $k): string => is_string($_POST[$k] ?? null) ? $_POST[$k] : '';
         $t = preg_match('/^[a-z0-9]{6}$/', $code) ? Db::one(
-            "SELECT code, max_uses, secret, revoked, expires_at > now() AS live, expires_at > now() - make_interval(mins => ?) AS in_grace,
+            "SELECT code, max_uses, secret, revoked, created_by, group_id, expires_at > now() AS live, expires_at > now() - make_interval(mins => ?) AS in_grace,
                     to_char(expires_at, 'DD.MM.YYYY HH24:MI') AS until FROM device_enroll_tokens WHERE code = ?",
             [self::PRECHECK_GRACE_MIN, $code]
         ) : null;
@@ -662,6 +716,11 @@ SH;
         $again = "Lütfen EKLEMEK İSTEDİĞİNİZ bilgisayarda Ankamon giriş ekranından (İstemci ekle) yeni bir komut alıp çalıştırın.";
         if ($t === null || $yes($t['revoked'])) {
             self::plain(200, "GECERSIZ\nBu katılım komutu geçersiz ya da iptal edilmiş; kurulum yapılmadı.\n$again");
+        }
+        [, $denied] = self::creator($t);
+        if ($denied !== null) {
+            Audit::log(null, $request, 'device.enroll.denied', $code, ['neden' => $denied, 'adim' => 'ön denetim']);
+            self::plain(200, "GECERSIZ\n$denied\nKurulum yapılmadı.");
         }
         $family = (string) ($_POST['family'] ?? '');
         // Düz HTTP'de ve Linux dışı ailenin betiğinde (Windows: her zaman imzalı) gizli değerle imza zorunlu.
@@ -803,7 +862,7 @@ SH;
             return null;
         }
         return Db::one(
-            "SELECT t.code, t.expires_at, t.max_uses, t.secret, t.auto_approve, t.created_by, t.bind_ip FROM device_enroll_tokens t
+            "SELECT t.code, t.expires_at, t.max_uses, t.secret, t.auto_approve, t.created_by, t.bind_ip, t.group_id FROM device_enroll_tokens t
               WHERE t.code = ? AND NOT t.revoked AND t.expires_at > now() - make_interval(mins => ?)
                 AND EXISTS (SELECT 1 FROM device_enroll_checks c WHERE c.code = t.code AND c.macs && ?::text[] AND c.checked_at <= t.expires_at)",
             [$code, self::PRECHECK_GRACE_MIN, $macSet]
@@ -850,6 +909,79 @@ SH;
         return (string) (Settings::get('ssh_access')['user'] ?: 'root');
     }
 
+    /** Kullanıcı katılım komutu üretebilir mi: «Kendi istemcilerini ekleme» ya da cihaz kayıtlarını yönetme yetkisi. */
+    public static function allowed(array $user): bool
+    {
+        return Auth::can($user, self::FEATURE) || Auth::can($user, 'devices.manage');
+    }
+
+    /**
+     * Komutu üreten kullanıcının yetkisi HÂLÂ geçerli mi (kullanıcı isteği 2026-12-20: betiğin bağlantısı da içeriği de üretenin
+     * yetkisini doğrular). Betik indirilirken, ön denetimde ve cihaz bildirilirken her seferinde yeniden sorulur: hesap silinmiş
+     * ya da kapatılmış, ekleme yetkisi alınmış ya da (erişimi gruplarla sınırlı kullanıcıda) hedef grupta Yönetme düzeyi
+     * kalmamışsa komut çalışmaz.
+     * @param array<string,mixed> $token created_by, group_id taşıyan kod satırı
+     * @return array{0: array<string,mixed>|null, 1: string|null} [üreten kullanıcı, engel iletisi]
+     */
+    private static function creator(array $token): array
+    {
+        $u = empty($token['created_by']) ? null : Db::one(
+            'SELECT id, username, is_admin, is_active, asset_scope, to_json(features) AS features FROM users WHERE id = ?', [(int) $token['created_by']]);
+        if ($u === null || !$u['is_active']) {
+            return [null, 'Bu komutu üreten Ankamon hesabı artık kullanılmıyor; yeni komut alın.'];
+        }
+        $u['features'] = json_decode((string) $u['features'], true) ?: [];
+        if (!self::allowed($u)) {
+            return [$u, 'Bu komutu üreten kullanıcının istemci ekleme yetkisi kaldırılmış; yeni komut alın.'];
+        }
+        if (AssetGroupScope::restricted($u) && !Db::value(
+            'SELECT 1 FROM user_asset_group_grants WHERE user_id = ? AND group_id = ? AND level >= ?',
+            [(int) $u['id'], (int) ($token['group_id'] ?? 0), AssetGroupScope::MANAGE])) {
+            return [$u, 'Bu komutu üreten kullanıcının istemcinin ekleneceği varlık grubunda yetkisi kalmamış; yeni komut alın.'];
+        }
+        return [$u, null];
+    }
+
+    /**
+     * Bildirilen MAC'ler zaten kayıtlı bir cihaza aitse üreten kullanıcı onu değiştirebilmeli. MAC'i betik bildirir: yalnız kendi
+     * istemcilerini ekleyebilen kullanıcı başka bir cihazın MAC'ini yazıp o kaydı (adresi, kimliği, geçmişi) üstüne alamasın —
+     * böyle istek yöneticinin onayını bekler.
+     * @param array<string,mixed>|null $creator
+     */
+    private static function mayTakeOver(?array $creator, string $macSet): bool
+    {
+        if ($creator === null || $creator['is_admin']) {
+            return $creator !== null;
+        }
+        $ids = array_column(Db::all(
+            "SELECT id FROM devices WHERE COALESCE(mac::text, '') = ANY(?::text[]) OR COALESCE(wifi_mac::text, '') = ANY(?::text[])",
+            [$macSet, $macSet]), 'id');
+        if (!$ids) {
+            return true;
+        }
+        if (!Auth::can($creator, 'devices.manage')) {
+            return false;
+        }
+        return !AssetGroupScope::restricted($creator) || (int) Db::value(
+            'SELECT count(DISTINCT b.id) FROM devices b JOIN net_devices n ON n.mac IN (b.mac, b.wifi_mac)
+               JOIN net_device_group_members m ON m.device_id = n.id
+               JOIN user_asset_group_grants g ON g.group_id = m.group_id AND g.user_id = ? AND g.level >= ?
+              WHERE b.id = ANY(?::int[])',
+            [(int) $creator['id'], AssetGroupScope::MODIFY, '{' . implode(',', array_map('intval', $ids)) . '}']) === count($ids);
+    }
+
+    /**
+     * İstemcinin konabileceği varlık grupları: kısıtsız kullanıcıda hepsi, gruplarla sınırlıda en az Yönetme düzeyi olanlar.
+     * @return list<array{id:int, name:string}>
+     */
+    private static function targetGroups(): array
+    {
+        return array_values(array_map(static fn(array $g) => ['id' => (int) $g['id'], 'name' => (string) $g['name']], array_filter(
+            Db::all("SELECT g.id, CASE WHEN p.id IS NULL THEN g.name ELSE p.name || ' ▸ ' || g.name END AS name
+                       FROM net_device_groups g LEFT JOIN net_device_groups p ON p.id = g.parent_id ORDER BY 2"),
+            static fn(array $g) => AssetGroupScope::allowsGroup((int) $g['id'], AssetGroupScope::MANAGE))));
+    }
+
     /** @return array<string,mixed>|null geçerli (süresi dolmamış, iptal edilmemiş) kod satırı */
     private static function valid(string $code): ?array
     {
@@ -857,7 +989,7 @@ SH;
             return null;
         }
         return Db::one(
-            "SELECT code, expires_at, max_uses, secret, auto_approve, created_by, bind_ip FROM device_enroll_tokens
+            "SELECT code, expires_at, max_uses, secret, auto_approve, created_by, bind_ip, group_id FROM device_enroll_tokens
               WHERE code = ? AND NOT revoked AND expires_at > now()", [$code]
         );
     }
@@ -930,6 +1062,7 @@ SH;
             'created_at' => strtotime((string) $t['created_at']),
             'expires_at' => strtotime((string) $t['expires_at']),
             'created_by' => $t['created_by_name'] ?? null,
+            'group' => $t['group_name'] ?? null,
             'fetches' => (int) $t['fetches'],
             'max_uses' => (int) $t['max_uses'],
             'uses' => self::uses($code),

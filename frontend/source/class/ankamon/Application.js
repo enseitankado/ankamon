@@ -164,11 +164,6 @@ qx.Class.define("ankamon.Application", {
           // ama giriş olmuyor" gibi görünüyordu (2026-11-13) — hata en azından tarayıcı konsolunda görünsün.
           console.error("Ankamon arayüzü kurulamadı:", e);
         }
-        if (!user) {
-          // Oturum yokken giriş ekranı da varsayılan temayla (Fluent Açık) çizilir; derleme teması (ankamon.theme.Theme)
-          // yalnız ilk yüklemenin iskeletidir (kullanıcı isteği 2026-12-03).
-          ankamon.theme.Registry.apply(ankamon.theme.Registry.DEFAULT);
-        }
         // Sayfa yeniden yüklenince de (ör. kapatılan oturumda F5) yöneticinin kapattığı söylenir.
         this.__showLogin(e && e.revoked ? { revoked: true, message: e.message } : null);
       }
@@ -178,7 +173,7 @@ qx.Class.define("ankamon.Application", {
      * Giriş ekranı. notice {revoked, message}: oturumu bir yönetici kapattı (kullanıcı isteği 2026-11-26 — parola değişti, hesap
      * devre dışı bırakıldı ya da silindi): açık pencereler (iş, ekran, terminal…) kapanır, neden giriş kartında gösterilir.
      */
-    __showLogin(notice) {
+    async __showLogin(notice) {
       ankamon.ui.profile.IdleLock.stop();
       ankamon.ui.network.JoinedClientNotices.stop();
       if (notice && notice.revoked) {
@@ -190,6 +185,19 @@ qx.Class.define("ankamon.Application", {
         }
         return;
       }
+      // Giriş ekranı sistem yöneticisinin (ankamon) seçtiği temayla çizilir (kullanıcı isteği 2026-12-20) — çıkış yapan
+      // kullanıcının teması değil. Alınamazsa varsayılan tema; derleme teması (ankamon.theme.Theme) yalnız iskelettir.
+      const turn = this.__loginTurn = (this.__loginTurn || 0) + 1;
+      let theme = null;
+      try {
+        theme = (await ankamon.io.Api.get("/login-theme")).theme;
+      } catch (e) {
+        // sunucuya ulaşılamadı: varsayılan tema
+      }
+      if (turn !== this.__loginTurn || this.__view instanceof ankamon.ui.Login) {
+        return;   // bu sırada giriş ekranı kuruldu (art arda gelen 401'ler)
+      }
+      ankamon.theme.Registry.apply(theme);
       const login = new ankamon.ui.Login();
       login.addListener("login", () => this.__start());
       this.__show(login);

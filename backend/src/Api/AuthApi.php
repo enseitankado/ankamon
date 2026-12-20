@@ -121,7 +121,7 @@ final class AuthApi
             'username' => $user['username'],
             'full_name' => $user['full_name'],
             'is_admin' => $user['is_admin'],
-            'theme' => in_array($user['theme'], self::THEMES, true) ? $user['theme'] : self::DEFAULT_THEME,
+            'theme' => self::validTheme($user['theme']),
             'features' => $user['is_admin']
                 ? array_keys(require dirname(__DIR__, 2) . '/config/features.php')
                 : $user['features'],
@@ -184,6 +184,17 @@ final class AuthApi
             [$key, $json, $user['id']]
         );
         return ['ok' => true];
+    }
+
+    private static function validTheme(mixed $theme): string
+    {
+        return in_array($theme, self::THEMES, true) ? (string) $theme : self::DEFAULT_THEME;
+    }
+
+    /** ankamon hesabının teması — oturum açılmadan giriş ekranına uygulanır (Api\LoginStatusApi::theme). */
+    public static function adminTheme(): string
+    {
+        return self::validTheme(Db::value('SELECT theme FROM users WHERE username = ?', [Auth::ADMIN_USERNAME]));
     }
 
     /** Kullanıcının kendi tema tercihi; anında (sunucu tarafında) kalıcı, oturum başına değil. */

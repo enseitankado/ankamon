@@ -138,6 +138,18 @@ qx.Class.define("ankamon.ui.anomaly.Summary", {
       this.__apply();
     },
 
+    /** Süzülmüş satırların anahtarları (varlık + tür) — rapor bu satırların bütün kayıtlarını kapsar. @return {Set} */
+    shownKeys() {
+      const model = this.__table.getTableModel();
+      return new Set(Array.from({ length: model.getRowCount() }, (_, row) => model.getValue(0, row)));
+    },
+
+    /** Etkin süzgeçler okunur metin olarak ("Anomali: disk · Şu an: Sürüyor"); süzgeç yoksa boş. */
+    filterText() {
+      return this.__columns.map(c => [c.label, (this.__filterFields[c.id].getValue() || "").trim()])
+        .filter(pair => pair[1]).map(([label, text]) => `${label}: ${text}`).join(" · ");
+    },
+
     /** Sütun süzgeçlerini uygular (her süzgeç değişikliğinde ve yeni veride). */
     __apply() {
       if (!this.__rows) {

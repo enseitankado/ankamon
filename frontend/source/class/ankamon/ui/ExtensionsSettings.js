@@ -329,11 +329,16 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
     async __confirmRemove(ext) {
       const esc = qx.bom.String.escape;
       const warning = await this.__scheduleWarning(ext, true);
+      // Tamamen silme (kullanıcı isteği 2026-12-20): işaretlenirse ayarlar ve veritabanı verileri de gider.
+      let withData = false;
+      const purge = new qx.ui.form.CheckBox("Ayarlarını ve verilerini de sil (geri alınamaz)");
+      purge.addListener("changeValue", e => (withData = e.getData())); // pencere kapanınca kutu yok edilir
       const ok = await this.__compact("Eklentiyi kaldır", [
         this.__para(`<b>${esc(ext.title)}</b> <span style="opacity:.6">(${esc(ext.name)}${ext.version ? " v" + esc(ext.version) : ""})</span> sunucudan silinecek.`),
-        this.__para("Eklentinin dosyaları kalıcı olarak silinir; ayarları ve veritabanı verileri korunur (aynı eklenti yeniden kurulursa geri gelir). " +
+        this.__para("Eklentinin dosyaları kalıcı olarak silinir. Aşağıdaki kutu işaretlenmezse ayarları ve veritabanı verileri korunur; aynı eklenti yeniden kurulursa geri gelir. " +
           "İmaj yeniden derlenir ve Ankamon yeniden başlar (birkaç dakika sürer); öteki bağlı kullanıcılar önceden uyarılır. " +
           "Bir sorun çıkarsa değişiklik otomatik geri alınır.", true),
+        purge,
         ...(warning ? [warning] : [])
       ], warning ? "Yine de kaldır" : "Kaldır", true);
       if (!ok || this.__busy) {
@@ -341,7 +346,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       }
       this.__busy = true;
       try {
-        await ankamon.io.Api.del("/extensions", { name: ext.name });
+        await ankamon.io.Api.del("/extensions", { name: ext.name, purge: withData });
       } catch (e) {
         this.__busy = false;
         ankamon.ui.Dialog.error(e);

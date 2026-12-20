@@ -13,6 +13,7 @@ declare(strict_types=1);
 $ozellikBagimliliklari = [
     'devices.manage' => 'devices',
     'devices.unenroll' => 'devices.manage',
+    'devices.enroll' => 'network',
     'actions' => 'devices',
     'power' => 'devices',
     'shell' => 'devices',

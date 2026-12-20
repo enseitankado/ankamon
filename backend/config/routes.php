@@ -37,6 +37,7 @@ return [
     // Ankamon simgesi → geliştiriciye anonim mesaj (ntfy ankamon-iletisim; bkz. DeveloperContactApi).
     ['POST',   '/api/developer-contact', [Api\DeveloperContactApi::class, 'send'], 'user'],
     // Giriş ekranı durum satırı: yalnız sayılar (bkz. LoginStatusApi).
+    ['GET',    '/api/login-theme',       [Api\LoginStatusApi::class, 'theme'],  'public'],
     ['GET',    '/api/login-status',      [Api\LoginStatusApi::class, 'status'], 'public'],
 
     ['POST',   '/api/auth/login',        [Api\AuthApi::class, 'login'],        'public'],
@@ -83,9 +84,9 @@ return [
     // Kısa adres nginx'te /k/<kod> → script, /k/<kod>/done → done (düz HTTP; kod sorgu parametresinde — {id} yalnız sayı).
     // Genel bakış ▸ Öneriler (kullanıcı isteği 2026-11-24): kurallar Api/RecommendationsApi::RULES; her öneri kendi yetkisine bakar.
     ['GET',    '/api/recommendations',    [Api\RecommendationsApi::class, 'index'], 'dashboard'],
-    ['GET',    '/api/enroll',             [Api\EnrollApi::class, 'status'],      'devices.manage'],
-    ['POST',   '/api/enroll',             [Api\EnrollApi::class, 'create'],      'devices.manage'],
-    ['POST',   '/api/enroll/revoke',      [Api\EnrollApi::class, 'revoke'],      'devices.manage'],
+    ['GET',    '/api/enroll',             [Api\EnrollApi::class, 'status'],      'user'],
+    ['POST',   '/api/enroll',             [Api\EnrollApi::class, 'create'],      'user'],
+    ['POST',   '/api/enroll/revoke',      [Api\EnrollApi::class, 'revoke'],      'user'],
     ['POST',   '/api/enroll/login',       [Api\EnrollApi::class, 'createFromLogin'], 'public'],
     // Giriş ekranı İstemci ekle penceresinin canlı izlemesi (kullanıcı isteği 2026-12-07): yalnız izleme değeriyle (göç 088).
     ['POST',   '/api/enroll/login/watch', [Api\EnrollApi::class, 'loginWatch'], 'public'],
@@ -219,6 +220,7 @@ return [
     // süreçlerin komut satırları ve bağlantıların uzak uçları görünür — yalnız yönetici (bkz. Api/ServerUsageApi.php).
     ['GET',    '/api/system/usage/processes',  [Api\ServerUsageApi::class, 'processes'],  'admin'],
     ['GET',    '/api/system/usage/network',    [Api\ServerUsageApi::class, 'network'],    'admin'],
+    ['GET',    '/api/system/usage/sensors',    [Api\ServerUsageApi::class, 'sensors'],    'admin'],
     ['GET',    '/api/system/usage/disk-space', [Api\ServerUsageApi::class, 'diskSpace'],  'admin'],
     ['POST',   '/api/system/usage/disk-space', [Api\ServerUsageApi::class, 'recomputeDiskSpace'], 'admin'],
     // Sistem menüsünün ekranları (eskiden yalnız yönetici; kullanıcı isteği 2026-12-10): sekme başına Görür (X) / Yönetir

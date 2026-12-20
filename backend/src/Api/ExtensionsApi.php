@@ -34,6 +34,7 @@ use Ankamon\Core\Actions;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\ExtensionInstaller;
+use Ankamon\Core\ExtensionPurge;
 use Ankamon\Core\Extensions;
 use Ankamon\Core\ExtensionSchedules;
 use Ankamon\Core\NetifControl;
@@ -124,7 +125,10 @@ final class ExtensionsApi
         return ['ok' => true];
     }
 
-    /** DELETE /api/extensions {name} — eklentiyi dosyalarıyla siler (ayarları ve veritabanı verileri kalır); imaj yeniden derlenir. */
+    /**
+     * DELETE /api/extensions {name, purge?} — eklentiyi dosyalarıyla siler; imaj yeniden derlenir. purge: ayarları ve veritabanı
+     * verileri de silinir (Core\ExtensionPurge — silme başarıyla bitince), yoksa kalır.
+     */
     public function remove(Request $request, array $user): array
     {
         $name = (string) $request->input('name');
@@ -132,8 +136,15 @@ final class ExtensionsApi
             throw ApiError::badRequest('Bilinmeyen eklenti.');
         }
         $this->requireReady();
-        NetifControl::hostExt('ext-remove', $name, (int) $user['id']);
-        Audit::log($user, $request, 'extensions.remove', $name . ExtensionSchedules::auditNote($name));
+        $purge = (bool) $request->input('purge', false);
+        ExtensionPurge::request($name, $purge);
+        try {
+            NetifControl::hostExt('ext-remove', $name, (int) $user['id']);
+        } catch (\Throwable $e) {
+            ExtensionPurge::request($name, false);
+            throw $e;
+        }
+        Audit::log($user, $request, 'extensions.remove', $name . ($purge ? ' (verileriyle)' : '') . ExtensionSchedules::auditNote($name));
         return ['ok' => true];
     }
 

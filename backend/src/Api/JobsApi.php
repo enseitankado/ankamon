@@ -262,6 +262,12 @@ final class JobsApi
             // Hız testi (Ağlar ▸ Hız testi ▸ Geçmiş ▸ «Zamanlanmış görev ekle», kullanıcı isteği 2026-12-15): cihazsız, sunucunun
             // internet hızını ölçer ve geçmişe yazar — worker speedtest_history.run_scheduled. Hız testi penceresinin yetkisi.
             'speedtest_run' => ['network.manage', 'Hız testi', [], false],
+            // Mesai dışında açık kalan cihazları bul (kullanıcı isteği 2026-12-20; yalnız zamanlanır): cihazlara bağlanmaz, ağ
+            // taraması / log / yoklama kayıtlarına bakar — worker anomaly/after_hours_scan.py. Bütün tesis: yalnız yönetici (aşağıda).
+            'after_hours_scan' => ['anomalies', 'Mesai dışında açık kalan cihazlar', [
+                'hours' => $request->input('hours') === 'always' ? 'always' : 'facility',
+                'scope' => $request->input('scope') === 'managed' ? 'managed' : 'all',
+            ], false],
             // Varlıklar / Akıllı Tahtalar sağ menüsü «İstemciyi kaldır…» (kullanıcı isteği 2026-12-10; göç 096): seçilen izler
             // cihazdan kaldırılır, cihaz kaydı silinir (Core\ClientUnenrollItems, worker executor/client_unenroll.py). Grup
             // kapsamında Yönetme düzeyi: device_ids gövdede (AssetGroupScope::guard).

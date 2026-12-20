@@ -58,17 +58,8 @@ qx.Class.define("ankamon.ui.network.SpeedHistory", {
     this.__hover = null;      // {x}
 
     const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(4).set({ alignY: "middle" }));
-    bar.add(new qx.ui.basic.Label("Süre:").set({ textColor: "app-muted" }));
-    const group = new qx.ui.form.RadioGroup();
-    group.setAllowEmptySelection(false);
-    this.constructor.RANGES.forEach(([text, secs]) => {
-      const b = new qx.ui.form.ToggleButton(text).set({ padding: [2, 8], model: secs });
-      group.add(b);
-      bar.add(b);
-    });
-    group.setModelSelection([this.__range]);
-    group.addListener("changeSelection", e => {
-      this.__range = e.getData()[0].getModel();
+    ankamon.ui.statusbar.SensorHistory.rangeButtons(bar, this.constructor.RANGES, this.__range, secs => {
+      this.__range = secs;
       this.__zoom = null;
       this.reload();
     });
@@ -428,7 +419,7 @@ qx.Class.define("ankamon.ui.network.SpeedHistory", {
           interval_minutes: 60, enabled: true, draft: true };
         ankamon.ui.system.ScheduleEditor.open(draft, res.types, () => ankamon.ui.Dialog.alert(
           "Zamanlanmış görev eklendi. Ölçümler çalıştıkça bu sekmede görünür."), res.server_types, res.ext_types || {}, res.ext_hints || {},
-        false, { systemTasks: [] });
+        false, { systemTasks: [], ntfyReady: res.ntfy_ready });
       } catch (e) {
         ankamon.ui.Dialog.error(e);
       } finally {

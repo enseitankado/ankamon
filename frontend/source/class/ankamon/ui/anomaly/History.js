@@ -74,6 +74,7 @@ qx.Class.define("ankamon.ui.anomaly.History", {
     __rows: null,
     __count: null,
     __picked: false,
+    __shown: null,
 
     /** @param anomalies {Array} dönemin kayıtları (page.Anomalies._refresh) */
     setData(anomalies) {
@@ -127,6 +128,17 @@ qx.Class.define("ankamon.ui.anomaly.History", {
       this.__apply();
     },
 
+    /** Özette satır seçiliyken alttaki grid'de görünen kayıtlar (rapor için); seçim yoksa null. */
+    getShown() {
+      return this.__picked ? this.__shown : null;
+    },
+
+    /** Etkin süzgeçler okunur metin olarak (bkz. ui.anomaly.Summary filterText). */
+    filterText() {
+      return this.__columns.map(c => [c.label, (this.__filterFields[c.id].getValue() || "").trim()])
+        .filter(pair => pair[1]).map(([label, text]) => `${label}: ${text}`).join(" · ");
+    },
+
     __apply() {
       if (!this.__rows) {
         return;
@@ -137,6 +149,7 @@ qx.Class.define("ankamon.ui.anomaly.History", {
       // Özette satır seçili değilse ayrıntı boştur (kullanıcı isteği 2026-12-20).
       const shown = !this.__picked ? [] : this.__rows.filter(({ cells }) =>
         filters.every(f => ankamon.page.Base.filterMatch(cells[f.index], f.text)));
+      this.__shown = shown.map(r => r.anomaly);
       // Süzgeç düz metinle; grid'e Durum renkli (Denetle ▸ ③ Sonuç'taki StatusRenderer.html işaretiyle aynı).
       const S = ankamon.ui.table.StatusRenderer;
       const color = { "Sürüyor": S.colorOf("Çevrim dışı"), "Bitti": S.colorOf("Çevrim içi") };

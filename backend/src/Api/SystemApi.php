@@ -47,17 +47,22 @@ final class SystemApi
     private const STATE_FILE = '/run/ankamon/php/sysstat-prev.json';
     // Önceki örnek bundan daha eskiyse oran hesaplanmaz (sayfa yeni açıldı ya da uzun duraklama).
     private const MAX_GAP_SECONDS = 10.0;
+    // Bellek cgroup'u kapalı sunucuda süreç taraması bu sıklıkta yenilenir (bkz. processMemory).
+    private const PROC_MEM_SECONDS = 3.0;
+    // Sıcaklık sensörleri (worker serversensors.py 10 sn'de bir yazar); bundan eskiyse gösterilmez.
+    private const SENSORS_FILE = '/run/ankamon/server-usage/sensors.json';
+    private const SENSORS_STALE_SECONDS = 60;
 
     /** @param array<string,mixed>|null $user */
     public function stats(?\Ankamon\Core\Request $request = null, ?array $user = null): array
     {
         $now = microtime(true);
         $cpuUsec = self::readCpuUsec();
-        $mem = self::readMemory();
+        $prev = self::readPrevState();
+        $mem = self::readMemory($now, $prev);
         $io = self::readDiskIo();
         $net = self::readNetwork();
 
-        $prev = self::readPrevState();
         $elapsed = $prev !== null ? $now - $prev['t'] : null;
         $valid = $elapsed !== null && $elapsed > 0 && $elapsed <= self::MAX_GAP_SECONDS;
 
@@ -65,6 +70,10 @@ final class SystemApi
             // Önbellek hariç (kullanıcı isteği 2026-12-09); mem_cache_mb ipucunda ayrıca gösterilir.
             'mem_used_mb' => round($mem['used'] / 1048576, 1),
             'mem_cache_mb' => round($mem['cache'] / 1048576, 1),
+            // true: çekirdekte bellek cgroup'u kapalı, değer süreçlerden hesaplandı (ör. Raspberry Pi OS).
+            'mem_estimated' => $mem['proc'] !== null,
+            // Sunucunun işlemci/disk/anakart sıcaklıkları (°C; sensörü olmayan null) — kullanıcı isteği 2026-12-20.
+            'temps' => self::temps(),
             'mem_total_mb' => $mem['total'] !== null ? round($mem['total'] / 1048576, 1) : null,
             // true: payda konteynere konmuş bellek sınırı; false: ana makinenin toplam belleği.
             'mem_limited' => $mem['limited'],
@@ -113,6 +122,7 @@ final class SystemApi
             't' => $now, 'cpu_usec' => $cpuUsec,
             'io_rbytes' => $io['rbytes'], 'io_wbytes' => $io['wbytes'],
             'net_rx' => $net['rx'], 'net_tx' => $net['tx'],
+            'proc_mem' => $mem['proc'],
         ]);
 
         return $result;
@@ -171,10 +181,12 @@ final class SystemApi
      * (slab_reclaimable: dizin/dosya düğümü önbelleği). Paylaşılan bellek (tmpfs, PostgreSQL tamponları) cgroup'ta dosya
      * önbelleğinin içinde sayılır ama boşaltılamaz → kullanılan sayılır. docker stats yalnız etkin olmayan dosya önbelleğini
      * düştüğünden çekirdek önbelleği büyükken bundan yüksek gösterir.
-     * @return array{used:int, cache:int, total:int|null, limited:bool} bayt
+     * @param array<string,mixed>|null $prev önceki istek durumu (süreç taramasının kısa önbelleği)
+     * @return array{used:int, cache:int, total:int|null, limited:bool, proc:array{t:float,used:int}|null} bayt
      */
-    private static function readMemory(): array
+    private static function readMemory(float $now, ?array $prev): array
     {
+        $proc = null;
         $current = @file_get_contents('/sys/fs/cgroup/memory.current');
         $stat = [];
         if ($current !== false) {
@@ -187,7 +199,13 @@ final class SystemApi
             $cache = max(0, ($stat['file'] ?? 0) - ($stat['shmem'] ?? 0)) + ($stat['slab_reclaimable'] ?? 0);
         } else {
             // cgroup v1: dosya önbelleği memory.stat'ta "total_cache" (paylaşılan bellek dahil — v1'de ayrılamaz).
-            $current = @file_get_contents('/sys/fs/cgroup/memory/memory.usage_in_bytes') ?: '0';
+            $current = @file_get_contents('/sys/fs/cgroup/memory/memory.usage_in_bytes');
+            if ($current === false) {
+                $cached = $prev['proc_mem'] ?? null;
+                $proc = is_array($cached) && abs($now - (float) $cached['t']) < self::PROC_MEM_SECONDS
+                    ? $cached : ['t' => $now, 'used' => self::processMemory()];
+                $current = (string) $proc['used'];
+            }
             $cache = preg_match('/^total_cache (\d+)/m', (string) @file_get_contents('/sys/fs/cgroup/memory/memory.stat'), $m)
                 ? (int) $m[1] : 0;
         }
@@ -202,7 +220,41 @@ final class SystemApi
         } else {
             $total = (int) $maxRaw;
         }
-        return ['used' => $current - $cache, 'cache' => $cache, 'total' => $total, 'limited' => $limited];
+        return ['used' => $current - $cache, 'cache' => $cache, 'total' => $total, 'limited' => $limited, 'proc' => $proc];
+    }
+
+    /**
+     * Çekirdekte bellek cgroup'u hiç yoksa (Raspberry Pi OS açılışta cgroup_disable=memory verir) konteynerin belleği
+     * süreçlerinden: özel bellek (RssAnon) toplamı + en büyük paylaşılan bellek (PostgreSQL tamponları her süreçte ayrı
+     * sayılır, bir kez eklenir) — worker serverusage.memory_from_processes ile aynı hesap. Bayt.
+     */
+    private static function processMemory(): int
+    {
+        $anon = 0;
+        $shmem = 0;
+        foreach (@scandir('/proc') ?: [] as $pid) {
+            if (!ctype_digit($pid)) {
+                continue;
+            }
+            $status = (string) @file_get_contents("/proc/$pid/status");
+            if (preg_match('/^RssAnon:\s+(\d+)/m', $status, $m)) {
+                $anon += (int) $m[1];
+            }
+            if (preg_match('/^RssShmem:\s+(\d+)/m', $status, $m)) {
+                $shmem = max($shmem, (int) $m[1]);
+            }
+        }
+        return ($anon + $shmem) * 1024;
+    }
+
+    /** @return array{cpu:float|null, disk:float|null, board:float|null}|null ölçüm yoksa/bayatsa null */
+    private static function temps(): ?array
+    {
+        $data = json_decode((string) @file_get_contents(self::SENSORS_FILE), true);
+        if (!is_array($data) || ($data['ts'] ?? 0) < time() - self::SENSORS_STALE_SECONDS) {
+            return null;
+        }
+        return ['cpu' => $data['cpu'] ?? null, 'disk' => $data['disk'] ?? null, 'board' => $data['board'] ?? null];
     }
 
     /** @return array{rbytes:int, wbytes:int} tüm aygıtların toplamı */

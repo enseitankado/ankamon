@@ -213,6 +213,13 @@ qx.Class.define("ankamon.page.Devices", {
       // getAll/getListed verilmez: çubukta çevrim içi/dışı/toplam sayacı yok (kullanıcı isteği 2026-11-27, Varlıklar'la aynı) —
       // sayılar grid'in altındaki notta, o an görünen (süzülmüş) satırlardan; bkz. __updateNote.
       () => this._checkedIds(this.__table).map(id => this.__devices && this.__devices.get(id)).filter(b => b && !b.passive));
+    // Ekle (kullanıcı isteği 2026-12-20): grup sayfasında da istemci ekleme komutu; istemci açık gruba konur. Varlıklar'a gömülü
+    // görünümde yok — orada sayfanın kendi «Ekle» düğmesi var.
+    if (!embed && ankamon.ui.devices.EnrollDialog.allowed(user)) {
+      this.__actionBar.addTool({ label: "Ekle", icon: "plus",
+        tip: "Bir bilgisayarı Ankamon'a katmak ve bu gruba eklemek için çalıştırılacak tek komutu üretir",
+        handler: () => ankamon.ui.devices.EnrollDialog.open(this.__group) });
+    }
     if (embed) {
       embed.barHost.add(this.__actionBar, { flex: 1 });
       this.setPadding(0); // Varlıklar sayfasının iç boşluğu yeter
@@ -243,10 +250,11 @@ qx.Class.define("ankamon.page.Devices", {
         // Alt grup oluştur… (kullanıcı isteği 2026-12-11 — ui.network.SubgroupCreateWindow): pasif üye de alt gruba girebilir.
         const sub = device && ankamon.ui.network.SubgroupCreateWindow.menuButton(this.__group,
           this.__groupLeaveRows(device, [device]), this._user);
+        const enroll = ankamon.ui.devices.EnrollDialog.menuButton(this._user, this.__group);
         let menu = null;
-        if (leave || sub) {
+        if (leave || sub || enroll) {
           menu = new qx.ui.menu.Menu();
-          [leave, sub].filter(Boolean).forEach(item => menu.add(item));
+          [leave, sub, enroll].filter(Boolean).forEach(item => menu.add(item));
         }
         this.__table.setContextMenu(menu);
         return;
@@ -2472,6 +2480,13 @@ qx.Class.define("ankamon.page.Devices", {
       if (this._can("devices.manage")) {
         menu.add(new qx.ui.menu.Separator());
         menu.add(ankamon.page.Devices.addButton(this._user, () => this.refresh()));
+      }
+      const enroll = ankamon.ui.devices.EnrollDialog.menuButton(this._user, this.__group);
+      if (enroll) {
+        if (!this._can("devices.manage")) {
+          menu.add(new qx.ui.menu.Separator());
+        }
+        menu.add(enroll);
       }
       // İşletim sistemine göre (kullanıcı isteği 2026-11-12): seçili cihazların hiçbirinde uygulaması olmayan madde devre
       // dışı + ipucu (araç çubuğu aynı maddeleri kullanır) — bkz. ui.devices.Platforms, platforms/README.md.
