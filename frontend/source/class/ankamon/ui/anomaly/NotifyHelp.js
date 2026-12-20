@@ -116,10 +116,10 @@ qx.Class.define("ankamon.ui.anomaly.NotifyHelp", {
         btn(270, 185, 100, "Yükle")) + mark(385, 185, 1));
 
       const topic = svg(150,
-        box(10, 10, 620, 130, "#fafafa") + t(28, 40, "ntfy konusu", bold) +
-        t(28, 92, "Konu:") + box(85, 66, 200, 40, "#fff") + t(100, 92, "afl456k7") +
-        btn(300, 68, 70, "Öner") + btn(385, 68, 85, "Kaydet") + btn(485, 68, 135, "Deneme gönder") +
-        mark(365, 62, 1) + mark(465, 62, 2) + mark(615, 62, 4));
+        box(10, 10, 620, 130, "#fafafa") + t(28, 40, "Bildirim Konusu:", bold) +
+        box(28, 66, 180, 40, "#fff") + t(43, 92, "afl456k7") +
+        btn(230, 68, 70, "Öner") + btn(325, 68, 85, "Kaydet") + btn(435, 68, 140, "Deneme gönder") +
+        mark(302, 62, 1) + mark(412, 62, 2) + mark(580, 62, 4));
 
       const subscribe = svg(280,
         this.__phone(80, 5,

@@ -64,8 +64,7 @@ qx.Class.define("ankamon.ui.system.Services", {
       { id: "pid", label: "PID", width: 70 },
       { id: "uptime", label: "Çalışma süresi", width: 120 },
       { id: "note", label: "Not", width: 260 }
-    ], { prefsKey: "system.services.columns", filterable: true });
-    this.__table.getSelectionModel().setSelectionMode(qx.ui.table.selection.Model.MULTIPLE_INTERVAL_SELECTION);
+    ], { prefsKey: "system.services.columns", filterable: true, checkSelection: true });
     this.__table.getSelectionModel().addListener("changeSelection", () => this.__updateButtons());
     this.add(this.__table, { flex: 1 });
 
@@ -97,19 +96,15 @@ qx.Class.define("ankamon.ui.system.Services", {
       const data = await ankamon.io.Api.get("/system/services");
       const F = ankamon.util.Format;
       const STATE = ankamon.ui.system.Services.STATE;
-      const selected = new Set(this.__selected().map(s => s.name));
       this.__services = data.services;
       this.__supervisor = data.supervisor;
       const model = this.__table.getTableModel();
       model.setData(data.services.map((s, i) => [
-        i, s.name, (STATE[s.state] || [s.state])[0], s.description, s.pid || "",
+        i, false, s.name, (STATE[s.state] || [s.state])[0], s.description, s.pid || "",
         s.uptime !== null ? (s.uptime >= 86400 ? Math.floor(s.uptime / 86400) + " gün " : "") + F.duration(s.uptime % 86400) : "",
         s.spawn_error || (s.exit_status !== null && s.state !== "RUNNING" ? `çıkış kodu ${s.exit_status}` : "") ||
           (s.controllable ? "" : "🔒 " + (s.locked_reason || ""))
       ]));
-      // Otomatik tazeleme seçimi bozmasın.
-      const sel = this.__table.getSelectionModel();
-      data.services.forEach((s, i) => selected.has(s.name) && sel.addSelectionInterval(i, i));
       this.__updateButtons();
     },
 

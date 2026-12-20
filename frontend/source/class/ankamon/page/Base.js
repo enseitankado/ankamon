@@ -587,6 +587,8 @@ qx.Class.define("ankamon.page.Base", {
      * @param columns {Array} [{id, label, width?}] — width verilmeyen sütunlar esner
      * @param opts {Map} {checkable: true} verilirse, kimlikten hemen sonra tıklanabilir bir
      *   onay kutusu sütunu eklenir (satır başı çoklu seçim); bkz. _checkedIds/_checkAll.
+     *   {checkSelection: true}: onay kutusu sütunu satır seçiminin AYNASIDIR (seçili = işaretli, her iki yönde);
+     *   bkz. __mirrorChecks.
      *   {storageKey: "ör. devices.columns"} verilirse: genişlikler içeriğe göre otomatik ayarlanır,
      *   kullanıcının elle ayarladığı genişlikler ve gizlenen sütunlar sunucuda saklanır, tablonun
      *   yerleşik sütun menüsü (sağ üstte) açılır — bkz. __setupColumnPrefs.
@@ -598,8 +600,8 @@ qx.Class.define("ankamon.page.Base", {
      */
     _createTable(columns, opts = {}) {
       const prefsKey = opts.storageKey || opts.prefsKey;
-      const leadLabels = opts.checkable ? ["id", ""] : ["id"];
-      const leadIds = opts.checkable ? ["id", "__checked"] : ["id"];
+      const leadLabels = opts.checkable || opts.checkSelection ? ["id", ""] : ["id"];
+      const leadIds = opts.checkable || opts.checkSelection ? ["id", "__checked"] : ["id"];
       const model = opts.model || new qx.ui.table.model.Simple();
       if (!opts.model) {
         ankamon.page.Base.keepSortOnReload(model);
@@ -739,6 +741,9 @@ qx.Class.define("ankamon.page.Base", {
             table.getSelectionModel().setSelectionInterval(0, rowCount - 1);
           }
         });
+        offset = 2;
+      } else if (opts.checkSelection) {
+        this.__mirrorChecks(table);
         offset = 2;
       }
       table.setUserData("offset", offset);
@@ -1268,6 +1273,95 @@ qx.Class.define("ankamon.page.Base", {
       const ids = [];
       table.getSelectionModel().iterateSelection(row => ids.push(table.getTableModel().getValue(0, row)));
       return ids;
+    },
+
+    /**
+     * Onay kutusu = satır seçimi (kullanıcı isteği 2026-12-20; ör. Altyapı ▸ Servisler): birden çok satır seçilince
+     * kutular işaretlenir, kutu işaretlenince satır seçilir. Tek gerçek kaynak seçimdir; kutular onu yansıtır.
+     * Kutuya tıklamak öteki seçimleri bozmadan o satırı ekler/çıkarır. Veri yenilenince ya da sıralanınca seçim
+     * satır kimliğiyle korunur; süzgeçle gizlenen satırın seçimi düşer (görünmeyen satıra işlem yapılmasın).
+     */
+    __mirrorChecks(table) {
+      const model = table.getTableModel();
+      const columnModel = table.getTableColumnModel();
+      const sm = table.getSelectionModel();
+      sm.setSelectionMode(qx.ui.table.selection.Model.MULTIPLE_INTERVAL_SELECTION);
+      // Sıralamada seçim silinmesin: aşağıda satır kimliğiyle yeni yerine taşınır.
+      table.setResetSelectionOnHeaderTap(false);
+      columnModel.setDataCellRenderer(1, new ankamon.ui.table.CheckRenderer());
+      columnModel.getBehavior().setWidth(1, 32);
+      model.setColumnSortable(1, false);
+      let chosen = new Set(); // seçili satırların kimlikleri
+      let restoring = false;
+      const select = rows => {
+        sm.setBatchMode(true);
+        sm.resetSelection();
+        rows.forEach(r => sm.addSelectionInterval(r, r));
+        sm.setBatchMode(false);
+      };
+      const rowsWhere = test => {
+        const rows = [];
+        for (let r = 0; r < model.getRowCount(); r++) {
+          if (test(model.getValue(0, r))) {
+            rows.push(r);
+          }
+        }
+        return rows;
+      };
+      const header = new ankamon.ui.table.CheckHeaderRenderer(on => select(on ? rowsWhere(() => true) : []));
+      columnModel.setHeaderCellRenderer(1, header);
+      const paint = () => {
+        let checked = 0;
+        for (let r = 0; r < model.getRowCount(); r++) {
+          const on = sm.isSelectedIndex(r);
+          checked += on ? 1 : 0;
+          if (model.getValue(1, r) !== on) {
+            model.setValue(1, r, on);
+          }
+        }
+        header.sync(checked, model.getRowCount());
+      };
+      sm.addListener("changeSelection", () => {
+        if (!restoring) {
+          chosen = new Set();
+          sm.iterateSelection(r => chosen.add(model.getValue(0, r)));
+          paint();
+        }
+      });
+      model.addListener("dataChanged", e => {
+        const d = e.getData();
+        if (d && d.firstColumn === 1 && d.lastColumn === 1) {
+          return; // kutuların kendi güncellemesi
+        }
+        restoring = true;
+        const rows = rowsWhere(id => chosen.has(id));
+        select(rows);
+        restoring = false;
+        chosen = new Set(rows.map(r => model.getValue(0, r)));
+        paint();
+      });
+      // Tablo tıklanan satırı tek başına seçer; kutuya tıklamada önceki seçim (tıklamadan ÖNCE alınır) korunur.
+      let before = new Set();
+      table.addListener("pointerdown", () => before = new Set(chosen), this, true);
+      table.addListener("cellTap", e => {
+        const row = e.getRow();
+        if (e.getColumn() !== 1 || e.isShiftPressed() || row === null || row === undefined) {
+          return;
+        }
+        const id = model.getValue(0, row);
+        const next = new Set(before);
+        if (!next.delete(id)) {
+          next.add(id);
+        }
+        select(rowsWhere(x => next.has(x)));
+      });
+      // Ctrl/⌘+A: görünen bütün satırlar; hepsi seçiliyse seçim kalkar.
+      table.addListener("keydown", e => {
+        if ((e.isCtrlPressed() || e.isMetaPressed()) && e.getKeyIdentifier() === "A") {
+          e.preventDefault();
+          select(chosen.size === model.getRowCount() ? [] : rowsWhere(() => true));
+        }
+      });
     },
 
     /** _createTable(columns, {checkable:true}) ile kurulmuş tabloda işaretli satırların kimlikleri. */

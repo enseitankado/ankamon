@@ -27,9 +27,9 @@
 
 /**
  * Anomaliler ▸ Bildirimler: seçilen bilgisayarlar ve anomali türleri için telefona ntfy bildirimi (bkz. worker tasks/ntfy_notify.py).
- * Üstte yolun şeması (Ankamon, ntfy sunucusu, telefon) ve konu (öneri: kuruluş adının baş harfleri + kodun son 3 karakteri +
+ * Üstte konu satırı (öneri: kuruluş adının baş harfleri + kodun son 3 karakteri +
  * rastgele 2 karakter), altında kurallar; gönderilen bildirimler «Gönderilen bildirimler…» düğmesinin penceresindedir (kullanıcı
- * isteği 2026-12-11). Konu adını bilen herkes bildirimleri okuyabilir: uyarı ayrı renkte ve konu kutusunun ipucundadır.
+ * isteği 2026-12-11). Konu adını bilen herkes bildirimleri okuyabilir: uyarı konu kutusunun ipucundadır.
  */
 qx.Class.define("ankamon.ui.anomaly.Notifications", {
   extend: qx.ui.tabview.Page,
@@ -44,22 +44,13 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     // Düzenleme Bildirimler'in «Yönetir»i (anomalies.notify.manage — kullanıcı isteği 2026-12-10); anomalies.notify yalnız görür.
     const canEdit = page._can("anomalies.notify.manage");
 
-    const helpLink = new qx.ui.basic.Label("<u>Nasıl kullanılır? Resimli anlatım</u>").set({
-      rich: true, cursor: "pointer", allowGrowX: false, font: "bold", textColor: "#2f7fd8" });
-    helpLink.addListener("tap", () => ankamon.ui.anomaly.NotifyHelp.open());
-    this.add(helpLink);
-
-    const box = new qx.ui.groupbox.GroupBox("ntfy konusu").set({ layout: new qx.ui.layout.VBox(6) });
-    // Tek satır (kullanıcı isteği 2026-12-14): şema (Ankamon → ntfy.sh → telefon), telefon kutusunun sağında Konu kutusu ve
-    // Öner / Kaydet / Deneme gönder. Sunucu sabit ntfy.sh. Konu adı yazıldıkça şemaya işlenmez (kutu zaten yanında).
+    // Tek satır (kullanıcı isteği 2026-12-20): «Bildirim Konusu:» + konu kutusu + Öner / Kaydet / Deneme gönder solda,
+    // Yardım (resimli anlatım) satırın en sağında. Sunucu sabit ntfy.sh. Konu uyarısı konu kutusunun ipucundadır.
     const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
-    this.__flow = new qx.ui.embed.Html("").set({ width: 640, height: 46, minWidth: 300, allowGrowX: true, textColor: "app-muted",
-      overflowX: "auto", overflowY: "hidden" });
-    row.add(this.__flow, { flex: 3 });
-    this.__topic = new qx.ui.form.TextField("").set({ liveUpdate: true, placeholder: "Konu: ör. afl456k7", minWidth: 120,
+    row.add(new qx.ui.basic.Label("Bildirim Konusu:").set({ alignY: "middle" }));
+    this.__topic = new qx.ui.form.TextField("").set({ placeholder: "Konu: ör. afl456k7", width: 240,
       toolTipText: ankamon.ui.anomaly.Notifications.TOPIC_WARNING });
-    this.__topic.addListener("changeValue", () => this.__showStrength());
-    row.add(this.__topic, { flex: 1 });
+    row.add(this.__topic);
     const suggest = new qx.ui.form.Button("Öner").set({ toolTipText: "Ayarlar ▸ Kuruluş'taki adın baş harfleri, kodun son 3 " +
       "karakteri ve rastgele 2 karakterden kısa bir konu adı üretir (ör. afl456k7)." });
     suggest.addListener("execute", () => this.__suggest());
@@ -68,12 +59,11 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     const test = new qx.ui.form.Button("Deneme gönder");
     test.addListener("execute", () => this.__test());
     [suggest, save, test].forEach(b => row.add(b.set({ enabled: canEdit })));
-    box.add(row);
-    this.__strength = new qx.ui.basic.Label("").set({ rich: true, wrap: true, allowGrowX: true });
-    box.add(this.__strength);
-    this.add(box);
-    this.__showFlow();
-    this.__showStrength();
+    row.add(new qx.ui.core.Spacer(), { flex: 1 });
+    const help = new qx.ui.form.Button("Yardım").set({ toolTipText: "Nasıl kullanılır? Resimli anlatım." });
+    help.addListener("execute", () => ankamon.ui.anomaly.NotifyHelp.open());
+    row.add(help);
+    this.add(row);
 
     const rulesBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
     const ruleBar = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
@@ -128,9 +118,8 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
   },
 
   statics: {
-    /** Konunun tahmin edilebilirliği uyarısı: ekranda ayrı renkte ve konu kutusunun ipucunda. */
+    /** Konunun tahmin edilebilirliği uyarısı (konu kutusunun ipucu). */
     TOPIC_WARNING: "Konu adı parola gibidir: adı bilen ya da tahmin eden herkes bildirimleri okuyabilir.",
-    WARNING_COLOR: "#d13438",
 
     MODES: {
       live: ["Anomali başlayınca", "Her yeni anomali için hemen bir bildirim gönderilir. Tekrar sınırı, aynı bilgisayar ve türde ne kadar sık bildirim gidebileceğidir.", "Tekrar sınırı:"],
@@ -177,8 +166,6 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
   members: {
     __page: null,
     __topic: null,
-    __strength: null,
-    __flow: null,
     __msgWin: null,
     __ruleTable: null,
     __msgTable: null,
@@ -276,8 +263,6 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
         N.MODES[r.mode][0], N.STYLES[r.style] || N.STYLES.simple, N.intervalText(r.mode, r.interval_minutes), r.max_per_hour, r.enabled ? "Açık" : "Kapalı"
       ]));
       this.__renderMessages();
-      this.__showStrength();
-      this.__showFlow();
     },
 
     __renderMessages() {
@@ -329,43 +314,6 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       win.open();
       this.__renderMessages();
       this.load();
-    },
-
-    /** Bildirimin yolu: Ankamon, ntfy sunucusu (konu), telefon. */
-    __showFlow() {
-      if (!this.__flow) {
-        return;
-      }
-      const icon = (name, size) => ankamon.ui.devices.ActionIcons.svg(name, size);
-      const node = (name, title, detail) => '<div style="display:flex;align-items:center;gap:6px;padding:3px 8px;' +
-        'border:1px solid rgba(128,128,128,.4);border-radius:8px;white-space:nowrap">' + icon(name, 20) +
-        `<div style="line-height:1.3"><b>${title}</b><br>${detail}</div></div>`;
-      const link = (href, text) => `<a href="${href}" target="_blank" rel="noopener noreferrer">${text}</a>`;
-      const arrow = '<div style="flex:0 0 22px;opacity:.7">' + icon("arrowRight", 20) + "</div>";
-      this.__flow.setHtml('<div style="display:flex;align-items:center;gap:4px;font-size:11px;height:100%">' +
-        node("activity", "Ankamon", "anomaliyi gönderir") + arrow +
-        node("messages", "ntfy.sh", "bildirim sunucusu") + arrow +
-        node("deviceMobile", "Telefonda ntfy uygulaması", "＋ ile aynı konuya abone olun · " +
-          link("https://play.google.com/store/apps/details?id=io.heckel.ntfy", "Android") + " · " +
-          link("https://apps.apple.com/app/ntfy/id1625396347", "iPhone")) +
-        "</div>");
-    },
-
-    __showStrength() {
-      if (!this.__strength) {
-        return;
-      }
-      const N = ankamon.ui.anomaly.Notifications;
-      const t = (this.__topic.getValue() || "").trim();
-      let state = "";
-      if (!t) {
-        state = "Konu seçilmedi: kural olsa da bildirim gönderilmez.";
-      } else if (!/^[A-Za-z0-9_-]{1,64}$/.test(t)) {
-        state = "Yalnız harf, rakam, - ve _ kullanılabilir (en çok 64 karakter).";
-      } else if (t.length < 16) {
-        state = "Bu konu kısa, tahmin edilebilir; sonuna ekleme yaparak uzatabilirsiniz.";
-      }
-      this.__strength.setValue(`<span style="color:${N.WARNING_COLOR}"><b>⚠ ${N.TOPIC_WARNING}</b> ${state}</span>`);
     },
 
     /** Kuruluş sayfa açıkken Ayarlar'dan kaydedilmiş olabilir: yüklenmiş kopya değil, sunucudaki güncel değer okunur. */
