@@ -190,6 +190,41 @@ class LogClientScriptsTest(unittest.TestCase):
                                   capture_output=True, text=True, check=True).stdout.split()
         self.assertNotIn("-1", kapsamli)
 
+    def test_backfill_records_carry_marker(self):
+        """İlk kurulumun geçmiş kayıtları (giriş etiketi ankw.gecmis.*) yapılandırılmış veride işaret taşır, canlılar taşımaz;
+        süzgeç ikisine de aynı uygulanır (kullanıcı isteği 2026-12-20)."""
+        import shutil
+        import subprocess
+        lua = shutil.which("luajit") or shutil.which("lua5.1") or shutil.which("lua")
+        if not lua:
+            self.skipTest("lua yok")
+        olay = '{Channel="System", ProviderName="Microsoft-Windows-Kernel-Power", EventID=41, Level=1, Message="yeniden", TimeCreated="2026-11-25 10:00:00 +0300"}'
+        sirada = '{Channel="System", ProviderName="Service Control Manager", EventID=7040, Level=4, Message="x"}'
+        kod = (f'local c, t, o = ankamon_olay("ankw.sistem", 0, {olay}) print(o.msg)\n'
+               f'c, t, o = ankamon_olay("ankw.gecmis.sistem", 0, {olay}) print(c, t) print(o.msg)\n'
+               f'print((ankamon_olay("ankw.gecmis.sistem", 0, {sirada})))')
+        out = subprocess.run([lua, "-"], input=self._read("log-client/ankamon-log.lua") + "\n" + kod, capture_output=True,
+                             text=True, check=True).stdout.splitlines()
+        self.assertEqual(out[0], "<2>1 2026-11-25T07:00:00Z - Kernel-Power - 41 - [41] yeniden")
+        self.assertEqual(out[1].split(), ["1", "1795590000"])
+        self.assertEqual(out[2], '<2>1 2026-11-25T07:00:00Z - Kernel-Power - 41 [ankamon@32473 gecmis="1"] [41] yeniden')
+        self.assertEqual(out[3], "-1")
+
+    def test_backfill_inputs_in_installer(self):
+        """Geçmiş girişleri: yalnız pencere, en eskiden, yavaş; ayrı yer imi; pencere yalnız ilk kurulumda açılır."""
+        ps = self._read("actions/syslog-target/run.ps1")
+        self.assertIn("tag                     ankw.gecmis.$($k[0])", ps)
+        self.assertIn("event_query             $(AnkLog-Sorgu $k[2] $ankPencereXp)", ps)
+        self.assertIn("read_existing_events    on", ps)
+        self.assertIn("read_limit_per_cycle    1024", ps)
+        self.assertIn("interval_sec            5", ps)
+        self.assertIn("db                      $ankDurum\\gecmis-$($k[0]).db", ps)
+        self.assertIn("TimeCreated[@SystemTime>=", ps)
+        self.assertIn("} elseif (-not (Get-Service -Name $ankHizmet -ErrorAction SilentlyContinue)) {", ps)
+        self.assertIn("AddDays(-30)", ps)
+        self.assertIn("Kaldirildi", self._read("client-unenroll/logs.ps1"))
+        self.assertIn("Kaldirildi", ps)
+
     def test_service_name_consistent(self):
         for rel in ("actions/syslog-target/run.ps1", "actions/syslog-test/run.ps1", "client-unenroll/logs.ps1"):
             self.assertIn("AnkamonLogIletici", self._read(rel), rel)
@@ -217,6 +252,21 @@ class RunnerServerEnvTest(unittest.TestCase):
         import json
         with open(os.path.join(ROOT, "actions", "syslog-target", "action.json"), encoding="utf-8") as fh:
             self.assertEqual(json.load(fh).get("server_env"), ["log_client"])
+
+
+class RsyslogBackfillTest(unittest.TestCase):
+    """Alıcı, işaretli geçmiş kaydı olay anına yazar (en çok 31 gün geriye); işaretsizi geliş anına."""
+
+    def test_template_places_marked_rows_at_event_time(self):
+        with open(os.path.join(ROOT, "docker", "rsyslog", "rsyslog.conf"), encoding="utf-8") as fh:
+            conf = fh.read()
+        self.assertIn('if ($structured-data contains "ankamon@32473 gecmis=\\"1\\"") then {', conf)
+        self.assertIn("CASE WHEN g AND r BETWEEN t - interval '31 days' AND t THEN r ELSE t END", conf)
+        self.assertIn('property(name="$.gecmis")', conf)
+        lua = os.path.join(EXT, "log-client", "ankamon-log.lua")
+        if os.path.isfile(lua):
+            with open(lua, encoding="utf-8") as fh:
+                self.assertIn('[ankamon@32473 gecmis=\\"1\\"]', fh.read())
 
 
 class NoLoginLinuxOnlyTest(unittest.TestCase):
