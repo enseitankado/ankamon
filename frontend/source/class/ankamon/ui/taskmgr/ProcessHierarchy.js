@@ -33,7 +33,9 @@
  *
  * Tür (kindOf): ajanın verdiği çekirdek iş parçacığı işareti (PF_KTHREAD — kthreadd ve altındakiler) → «çekirdek»; normal kullanıcı
  * kimliği (1000–59999, Debian/Pardus UID_MIN–UID_MAX) ya da cihazdaki grafik oturumun kullanıcısı → «kullanıcı»; geri kalanı (root,
- * hizmet hesapları, nobody) → «sistem». Renkler temanın zeminine göre (açık/koyu) seçilir.
+ * hizmet hesapları, nobody) → «sistem». Renk, türün tonundan (mor/mavi/yeşil) temanın GERÇEK tablo zeminine ve yazı rengine göre
+ * hesaplanır: zeminle karşıtlığı en az MIN_CONTRAST olana dek ton yazı rengine yaklaştırılır (kullanıcı isteği 2026-12-20: «mor,
+ * mavi, yeşil tonların okunurluğu beyaz zemin üzerinde düşük, temaya uygun renk kullan»).
  *
  * Ağaç (flatten): görünen süreç kümesinde her sürecin üstü, üst PID zincirindeki GÖRÜNEN en yakın atasıdır (süzgeç ya da grup
  * dışında kalan ara süreçler atlanır, hiyerarşi kopmaz); kardeşler verilen karşılaştırmayla sıralanır, kapalı düğümün altı atlanır.
@@ -48,12 +50,14 @@ qx.Class.define("ankamon.ui.taskmgr.ProcessHierarchy", {
       ["system", "Sistem", "Sistem süreçleri: cihaz yönetici kullanıcısı ve hizmet hesapları (kullanıcı kimliği 1000'in altında ya da nobody)"],
       ["user", "Kullanıcı", "Kullanıcı süreçleri: oturum açan kişilerin hesapları (kullanıcı kimliği 1000 ve üstü)"]
     ],
-    /** Tür → [açık zemin rengi, koyu zemin rengi]. */
-    KIND_COLORS: {
-      kernel: ["#8e3fae", "#d4a8f0"],
-      system: ["#1a5fb4", "#86b9f7"],
-      user: ["#2a7a2e", "#8fd694"]
+    /** Türün ana tonu [açık zeminde, koyu zeminde] ([r, g, b]); görünen renk temaya göre bundan türetilir (bkz. color). */
+    KIND_HUES: {
+      kernel: [[122, 31, 162], [216, 165, 240]],
+      system: [[13, 71, 161], [130, 180, 255]],
+      user: [[17, 94, 35], [129, 212, 140]]
     },
+    /** Süreç adı / tablo zemini en düşük karşıtlık oranı, açık ve koyu zemin (WCAG AA: 4.5, AAA: 7). */
+    MIN_CONTRAST: [7.5, 5.5],
     /** Normal kullanıcı kimlikleri (login.defs UID_MIN / UID_MAX). */
     USER_UID_MIN: 1000,
     USER_UID_MAX: 59999,
@@ -61,8 +65,8 @@ qx.Class.define("ankamon.ui.taskmgr.ProcessHierarchy", {
     INDENT: 16,
     /** Ad hücresindeki aç/kapa oku alanının işareti. */
     ARROW_ATTR: "data-ankamon-tm-arrow",
-    __darkAt: 0,
-    __dark: false,
+    __colorsAt: 0,
+    __colors: null,
 
     /** "kernel" | "system" | "user". @param m {Map?} cihaz modeli (grafik oturumun kullanıcısı için) */
     kindOf(p, m) {
@@ -80,28 +84,65 @@ qx.Class.define("ankamon.ui.taskmgr.ProcessHierarchy", {
       return "system";
     },
 
-    /** Tablo zemini koyu mu (2 sn'de bir yeniden bakılır — tema değişimi kendiliğinden yakalanır). */
-    isDark() {
-      const H = ankamon.ui.taskmgr.ProcessHierarchy;
-      const now = Date.now();
-      if (now - H.__darkAt > 2000) {
-        H.__darkAt = now;
-        try {
-          const mgr = qx.theme.manager.Color.getInstance();
-          const key = mgr.isDynamic("table-row-background-even") ? "table-row-background-even" : "surface";
-          const rgb = qx.util.ColorUtil.stringToRgb(mgr.resolve(key));
-          H.__dark = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) < 128;
-        } catch (e) {
-          H.__dark = false;
-        }
-      }
-      return H.__dark;
+    /** sRGB [r, g, b] → bağıl parlaklık (WCAG). */
+    __luminance(rgb) {
+      const [r, g, b] = rgb.map(v => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     },
 
+    __contrast(a, b) {
+      const H = ankamon.ui.taskmgr.ProcessHierarchy;
+      const [hi, lo] = [H.__luminance(a), H.__luminance(b)].sort((x, y) => y - x);
+      return (hi + 0.05) / (lo + 0.05);
+    },
+
+    /** Tonu `ink`e (zemine zıt uç) doğru, karşıtlık yetene dek yaklaştırır. */
+    readable(hue, background, ink, min) {
+      const H = ankamon.ui.taskmgr.ProcessHierarchy;
+      let rgb = hue;
+      for (let t = 0; t <= 1.0001; t += 0.05) {
+        rgb = hue.map((v, i) => Math.round(v + (ink[i] - v) * t));
+        if (H.__contrast(rgb, background) >= min) {
+          break;
+        }
+      }
+      return rgb;
+    },
+
+    /** Temanın rengi [r, g, b] (anahtar yoksa/çözülemezse `fallback`). */
+    __themeRgb(keys, fallback) {
+      const mgr = qx.theme.manager.Color.getInstance();
+      for (const key of keys) {
+        try {
+          const value = mgr.resolve(key);
+          if (value && value !== key) {
+            return qx.util.ColorUtil.stringToRgb(value).slice(0, 3).map(Number);
+          }
+        } catch (e) {
+          // tanımsız ya da çözülemeyen anahtar: sıradaki
+        }
+      }
+      return fallback;
+    },
+
+    /** Türün adı yazılan rengi; tema değişimi kendiliğinden yakalanır (2 sn'de bir yeniden hesaplanır). */
     color(kind) {
       const H = ankamon.ui.taskmgr.ProcessHierarchy;
-      const pair = H.KIND_COLORS[kind] || H.KIND_COLORS.system;
-      return pair[H.isDark() ? 1 : 0];
+      const now = Date.now();
+      if (!H.__colors || now - H.__colorsAt > 2000) {
+        H.__colorsAt = now;
+        const background = H.__themeRgb(["table-row-background-even", "surface"], [255, 255, 255]);
+        const dark = H.__luminance(background) < 0.18 ? 1 : 0;
+        const ink = dark ? [255, 255, 255] : [0, 0, 0];
+        H.__colors = {};
+        Object.entries(H.KIND_HUES).forEach(([k, hues]) => {
+          H.__colors[k] = `rgb(${H.readable(hues[dark], background, ink, H.MIN_CONTRAST[dark]).join(",")})`;
+        });
+      }
+      return H.__colors[kind] || H.__colors.system;
     },
 
     /** Ad hücresi HTML'i: girinti (+ aç/kapa oku), türün renginde ad. Ok varsa girinti alanı ARROW_ATTR taşır (onArrow). */

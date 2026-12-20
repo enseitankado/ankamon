@@ -45,6 +45,7 @@ import posixpath
 import time
 
 from .remote import RemoteError, check_name, check_path, is_win, run, run_win, ssh_command, win_ssh_command
+from .winput import WinPut
 
 log = logging.getLogger("ankamon.files.copy")
 
@@ -154,13 +155,13 @@ async def _relay(job: dict, src: dict, dst: dict) -> None:
         cmd_out, env_out = await asyncio.to_thread(win_ssh_command, src, "pack", {"ANKAMON_YOL": job["src"]["dir"], "ANKAMON_ADLAR": json.dumps(job["names"])})
     else:
         cmd_out, env_out = ssh_command(src, _PACK, job["src"]["dir"], *job["names"])
-    if is_win(dst):
-        cmd_in, env_in = await asyncio.to_thread(win_ssh_command, dst, "unpack", {"ANKAMON_YOL": job["dst"]["dir"]})
-    else:
-        cmd_in, env_in = ssh_command(dst, _UNPACK, job["dst"]["dir"], *job["names"])
     reader = await asyncio.create_subprocess_exec(
         *cmd_out, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE, env=env_out)
+    if is_win(dst):
+        await _relay_to_win(job, reader, dst)
+        return
+    cmd_in, env_in = ssh_command(dst, _UNPACK, job["dst"]["dir"], *job["names"])
     writer = await asyncio.create_subprocess_exec(
         *cmd_in, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.PIPE, env=env_in)
@@ -188,6 +189,43 @@ async def _relay(job: dict, src: dict, dst: dict) -> None:
         raise _fail("Hedef", rc_in, err_in)
     if rc_out != 0:
         raise _fail("Kaynak", rc_out, err_out)
+
+
+async def _relay_to_win(job: dict, reader, dst: dict) -> None:
+    """Hedef Windows: arşiv önce SFTP ile geçici dosyaya yazılır, tamamsa açılır (bkz. winput.py)."""
+    job["_procs"] = [reader]
+    put = None
+    try:
+        put = await asyncio.to_thread(WinPut, dst, "kopya", job["_procs"].append)
+        while chunk := await reader.stdout.read(CHUNK):
+            await asyncio.to_thread(put.write, chunk)
+            job["bytes"] += len(chunk)
+        rc_out = await reader.wait()
+        err_out = (await reader.stderr.read()).decode("utf-8", "replace")
+        if job["_cancel"] or rc_out != 0:
+            await asyncio.to_thread(put.abort)
+            if job["_cancel"]:
+                return
+            raise _fail("Kaynak", rc_out, err_out)
+        name = await asyncio.to_thread(put.close)
+    except BaseException as exc:
+        if reader.returncode is None:
+            reader.kill()
+        if put:
+            await asyncio.to_thread(put.abort)
+        if job["_cancel"]:
+            return
+        if isinstance(exc, RemoteError) and not str(exc).startswith("Kaynak"):
+            raise RemoteError(f"Hedef: {exc}") from exc
+        raise
+    cmd, env = await asyncio.to_thread(win_ssh_command, dst, "unpack", {"ANKAMON_YOL": job["dst"]["dir"], "ANKAMON_GIRDI": name})
+    proc = await asyncio.create_subprocess_exec(
+        *cmd, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE, env=env)
+    job["_procs"] = [proc]
+    err = (await proc.stderr.read()).decode("utf-8", "replace")
+    rc = await proc.wait()
+    if rc != 0 and not job["_cancel"]:
+        raise _fail("Hedef", rc, err)
 
 
 def _fail(side: str, rc: int, err: str) -> RemoteError:

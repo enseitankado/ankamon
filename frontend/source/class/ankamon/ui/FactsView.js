@@ -338,6 +338,10 @@ qx.Class.define("ankamon.ui.FactsView", {
       }
       const [num, kind, id, start, size] = m.slice(1);
       let hit = null;
+      // Bölüm kimlikleri hiç okunamadıysa (ör. depolama hizmeti kaldırılmış Windows) karşılaştırma yapılmaz: «uyuşmuyor» yanlış olurdu.
+      if (kind === "GPT" && !disks.some(d => (d.partitions || []).some(p => p.part_uuid))) {
+        return null;
+      }
       if (kind === "GPT") {
         disks.forEach(d => (d.partitions || []).forEach(p => {
           if ((p.part_uuid || "").toLowerCase() === id.toLowerCase()) {
@@ -463,7 +467,8 @@ qx.Class.define("ankamon.ui.FactsView", {
 
       section("Sistem");
       row("İşletim sistemi", join(f.os_name, f.arch));
-      row("Çekirdek sürümü", f.kernel_version);
+      const win = /windows/i.test(f.os_name || "");   // etiketler Windows'ta da anlamlı (kullanıcı isteği 2026-12-20)
+      row(win ? "Windows derlemesi" : "Çekirdek sürümü", f.kernel_version);
       // Eklentilerin satırları (ankamon.ext.Extensions.addFactsRows — ör. ETAP eklentisinin TiHA imajı).
       ankamon.ext.Extensions.factsRows("system", f).forEach(([label, value]) => row(label, value));
       row("Açık kalma süresi", f.uptime_seconds ? this.__uptime(f.uptime_seconds) : null);
@@ -504,10 +509,10 @@ qx.Class.define("ankamon.ui.FactsView", {
         row("Düşük hızlarda" + no, m.profiles.slice(1).map(p =>
           `${m.type}-${p.rate}: ${p.cl}-${p.rcd}-${p.rp}-${p.ras}`).join(" · "));
       });
-      if (f.mem_spd && !f.mem_spd.length && f.mem_installed_bytes) {
+      if (f.mem_spd && !f.mem_spd.length && f.mem_installed_bytes && !win) {
         row("Zamanlama (SPD)", "okunamadı (bellek yongası çekirdek tarafından görülmüyor ya da türü desteklenmiyor)");
       }
-      row("Takas (swap)", f.swap_total_bytes === 0 ? "yok" : bytes(f.swap_total_bytes));
+      row(win ? "Disk belleği (pagefile)" : "Takas (swap)", f.swap_total_bytes === 0 ? "yok" : bytes(f.swap_total_bytes));
 
       section("Disk");
       row("Model", join(f.disk_model,
@@ -516,7 +521,7 @@ qx.Class.define("ankamon.ui.FactsView", {
       row("Kapasite", bytes(f.disk_total_bytes));
       if (f.root_total_bytes && f.root_free_bytes !== null && f.root_free_bytes !== undefined) {
         const freePct = Math.round(100 * f.root_free_bytes / f.root_total_bytes);
-        row("Boş alan (/)", {
+        row(win ? "Boş alan (Windows sürücüsü)" : "Boş alan (/)", {
           html: this.__badge(`${F.bytes(f.root_free_bytes)} boş / ${F.bytes(f.root_total_bytes)} (%${freePct})`,
             freePct < 10 ? "bad" : freePct < 20 ? "warn" : "ok")
         });

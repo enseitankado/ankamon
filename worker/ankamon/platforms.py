@@ -218,6 +218,21 @@ def ext_taskmgr_agent(family: str, disabled: frozenset[str] | set[str] = frozens
     return None
 
 
+def ext_chat_scripts(family: str, disabled: frozenset[str] | set[str] = frozenset()) -> tuple[str, str] | None:
+    """Linux dışı ailenin sohbet betikleri (ajan, pencere): kapalı olmayan bir eklentinin ext/<ad>/chat/agent.<uzantı> ve
+    window.<uzantı> dosyaları. Yoksa None. Kullanıcı isteği 2026-12-20: sohbet Windows istemcilerde de (kodu Windows eklentisinde)."""
+    import glob
+    script = script_name(family)
+    if not script or "." not in script:
+        return None
+    suffix = os.path.splitext(script)[1]
+    for path in sorted(glob.glob(os.path.join(os.environ.get("EXT_DIR", "/opt/ankamon/ext"), "*", "chat", "agent" + suffix))):
+        window = os.path.join(os.path.dirname(path), "window" + suffix)
+        if os.path.basename(os.path.dirname(os.path.dirname(path))) not in disabled and os.path.isfile(window):
+            return path, window
+    return None
+
+
 def ext_session_script(name: str, family: str, disabled: frozenset[str] | set[str] = frozenset()) -> str | None:
     """Linux dışı ailenin oturum/hesap betiği: kapalı olmayan bir eklentinin ext/<ad>/session/<name>.<uzantı> dosyası; uzantı
     ailenin hazır işlem betiğinden (run.ps1 → whoami.ps1). Yoksa None (işlev o ailede yok). Adlar: whoami (açık oturumlar),
@@ -249,3 +264,42 @@ def powershell_command(script: str) -> str:
     # cmd.exe /c ise ilk satır sonundan sonrasını okumaz (iki kabukta da sınandı).
     return (f"powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand {encoded}"
             "\nexit $LASTEXITCODE")
+
+
+def powershell_stream_command(script: str) -> str:
+    """powershell_command gibi, ama betik canlı standart girdi okuyacaksa (görev yöneticisi, sohbet). sshd'nin varsayılan kabuğu
+    PowerShell ise («powershell -c …») SSH girdisini DIŞ kabuk tüketir: iç powershell yalnız başlarken kuyrukta olanı görür,
+    sonradan gelen komutlar hiç ulaşmaz (vaka 2026-12-20: Windows görev yöneticisinde Ağ/Hizmetler/Başlangıç boş kalıyordu).
+    Burada dış kabuk girdiyi satır satır iç süreç borusuna aktarır ve gerçek çıkış kodunu geçirir. cmd.exe yalnız ilk satırı
+    çalıştırır (girdiyi doğrudan devralır), PowerShell ilk satırı yorum sayar. Satırlar ASCII olmalı (dış kabuk OEM kod
+    sayfasıyla çözer): JSON ensure_ascii ile, betik base64 ile gönderilir."""
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    args = ("-NoProfile -NonInteractive -ExecutionPolicy Bypass -InputFormat None -OutputFormat Text "
+            f"-EncodedCommand {encoded}")
+    return (
+        f"# 2>nul & powershell {args}\n"
+        f"$i = New-Object Diagnostics.ProcessStartInfo('powershell.exe', '{args}'); "
+        "$i.UseShellExecute = $false; $i.RedirectStandardInput = $true\n"
+        "$p = [Diagnostics.Process]::Start($i); $o = $p.StandardInput.BaseStream\n"
+        # İç süreç girdi sürerken biterse dış kabuk da aynı kodla biter (yoksa yeni satır bekleyip asılı kalırdı).
+        "$w = [PowerShell]::Create().AddScript({ param($p) $p.WaitForExit(); [Environment]::Exit($p.ExitCode) })"
+        ".AddArgument($p); [void]$w.BeginInvoke()\n"
+        "foreach ($x in $input) { $b = [Text.Encoding]::ASCII.GetBytes([string]$x + [char]10); "
+        "$o.Write($b, 0, $b.Length); $o.Flush() }\n"
+        "$o.Close(); $p.WaitForExit(); exit $p.ExitCode")
+
+
+def powershell_agent(script: str) -> tuple[str, bytes]:
+    """Uzun ömürlü PowerShell ajanı → (SSH komutu, standart girdinin başı). Betik komut satırına sığmaz: girdinin başında
+    base64 satırları ve bir boş satır olarak gider; sonraki satırlar komutlardır (ajanda $r aynı okuyucu — komut kaybolmaz)."""
+    b64 = base64.b64encode(script.encode("utf-8"))
+    lines = b"".join(b64[i:i + POWERSHELL_LINE] + b"\n" for i in range(0, len(b64), POWERSHELL_LINE)) + b"\n"
+    return powershell_stream_command(POWERSHELL_BOOT), lines
+
+
+# Windows sshd 32 KB'tan uzun tek satırı iletmediği için betik parçalanır.
+POWERSHELL_LINE = 8000
+POWERSHELL_BOOT = (
+    "$r = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), (New-Object System.Text.UTF8Encoding $false)); "
+    "$b = ''; while (($l = $r.ReadLine()) -ne $null -and $l -ne '') { $b += $l }; "
+    "iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))")

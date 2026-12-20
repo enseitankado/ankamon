@@ -101,6 +101,10 @@ _STAGE_PRELUDE = (
     "  foreach ($p in $e.PSObject.Properties) { [Environment]::SetEnvironmentVariable($p.Name, [string]$p.Value, 'Process') } }\n")
 
 
+# Girdisi SFTP ile geçici dosyaya konan işlemler (ANKAMON_GIRDI — bkz. winput.py).
+_WIN_INPUT_OPS = {"distribute", "unpack", "restore", "collect_pack", "remove"}
+
+
 def _win_code(access: dict, op: str) -> str:
     from ..executor import session_family
     family, disabled = access.get("family"), access.get("disabled") or frozenset()
@@ -108,6 +112,8 @@ def _win_code(access: dict, op: str) -> str:
     body = session_family.script_body("files_" + op, family, disabled)
     if common is None or body is None:
         raise RemoteError("Windows dosya işlevi bulunamadı: Windows eklentisi kurulu ve etkin olmalı.")
+    if op in _WIN_INPUT_OPS and "Girdi" not in body:   # eski eklenti girdiyi standart girdiden bekler (bkz. winput.py)
+        raise RemoteError("Windows eklentisi bu Ankamon sürümü için eski: eklentiyi güncelleyin.")
     if op in ("pack", "collect_pack", "backup"):   # kendi tar yazıcımız (bsdtar ANSI kod sayfasına bağlı — bkz. files_tarw.ps1)
         common += "\n" + (session_family.script_body("files_tarw", family, disabled) or "")
     # Yalnız yorum olan satırlar atılır: komut satırı sınırı betiğin koduna kalsın.

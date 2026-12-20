@@ -33,7 +33,7 @@ import unittest
 from unittest import mock
 
 from ankamon import platforms
-from ankamon.screen import taskmgr
+from ankamon.screen import taskmgr  # noqa: F401 — içe aktarma denetimi
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -59,18 +59,22 @@ class TaskmgrAgentLookupTest(unittest.TestCase):
                 self.assertIsNone(platforms.ext_taskmgr_agent("macos"))
 
     def test_bootstrap_fits_cmd_line(self):
-        cmd = platforms.powershell_command(taskmgr._WIN_BOOT)
+        cmd, _ = platforms.powershell_agent("exit 0")
         self.assertLess(len(cmd), 8191)
-        body = base64.b64decode(cmd.split("-EncodedCommand ", 1)[1].split()[0]).decode("utf-16-le")
+        # cmd.exe yalnız ilk satırı çalıştırır; PowerShell onu yorum sayıp girdiyi iç sürece aktarır (vaka 2026-12-20).
+        first, rest = cmd.split("\n", 1)
+        self.assertTrue(first.startswith("# 2>nul & powershell "))
+        self.assertIn("foreach ($x in $input)", rest)
+        body = base64.b64decode(first.split("-EncodedCommand ", 1)[1].split()[0]).decode("utf-16-le")
         self.assertIn("ReadLine()", body)
 
     def test_script_is_split_into_short_lines(self):
         script = "Write-Output 'ç'\n" * 20000  # ~400 KB: tek satır olsaydı sshd iletmezdi
-        data = taskmgr._win_script_lines(script)
+        _, data = platforms.powershell_agent(script)
         lines = data.split(b"\n")
         self.assertEqual(lines[-2:], [b"", b""])  # son parçanın \n'i + bitiş boş satırı
         chunks = lines[:-2]
-        self.assertTrue(all(0 < len(c) <= taskmgr._WIN_CHUNK for c in chunks))
+        self.assertTrue(all(0 < len(c) <= platforms.POWERSHELL_LINE for c in chunks))
         self.assertGreater(len(chunks), 1)
         self.assertEqual(base64.b64decode(b"".join(chunks)).decode("utf-8"), script)
 

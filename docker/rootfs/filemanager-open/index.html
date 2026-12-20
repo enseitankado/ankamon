@@ -76,7 +76,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       // Türkçe karakter içerebilir; kodlanır). Açılış dizini cihazın /home'u (kullanıcı isteği);
       // kökten yukarı gezinmek yine serbest.
       // Kullanıcının masaüstü istendiyse köprünün bulduğu dizin ("home/ogretmen/Masaüstü/" — her parça ayrı kodlanır).
-      var start = res.data.start ? res.data.start.split("/").map(encodeURIComponent).join("/") : "home/";
+      // "" = bağlama kökü (Windows'ta sürücü listesi); null/yok = /home.
+      var start = typeof res.data.start === "string" ? res.data.start.split("/").map(encodeURIComponent).join("/") : "home/";
       location.replace("/filemanager/files/cihazlar/" +
         encodeURIComponent(res.data.path.replace(/\/$/, "")) + "/" + start);
     })

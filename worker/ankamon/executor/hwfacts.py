@@ -697,12 +697,27 @@ _SSH_OPTS = [
 ]
 
 
+def _query_ext(device: dict, user: str, password: str, timeout: int = 75) -> dict:
+    """Linux dışı aile (kullanıcı isteği 2026-12-20): eklentinin session/facts.<uzantı> betiği aynı "ANAHTAR=değer" satırlarını basar."""
+    from . import session_family
+    res = session_family.run(device, user, password, device["family"], "facts", timeout=timeout,
+                             disabled=device.get("disabled") or frozenset())
+    if res["status"] != "ok":
+        return res
+    facts = parse(res["output"])
+    if not facts.get("os_name"):
+        return {"status": "failed", "rc": res["rc"], "output": "Cihazdan donanım bilgisi okunamadı."}
+    return dict(res, output=json.dumps(facts, ensure_ascii=False))
+
+
 def query(device: dict, user: str, password: str, timeout: int = 25) -> dict:
     """Tek cihaza bağlanıp donanım bilgisini okur — Ansible ile, SSH güveni süzgecinden (executor/ansible_gate; kullanıcı
     isteği 2026-12-09). Döner: {"status","rc","output"} — başarılıysa output, ayrıştırılmış facts'in JSON metni
     (job_targets.output, frontend bunu ayrıştırır)."""
     if not device.get("ip"):
         return {"status": "unreachable", "rc": None, "output": "Cihazın IP adresi yok."}
+    if (device.get("family") or "linux") != "linux":
+        return _query_ext(device, user, password)
     res = ansible_gate.run_one(device, user, password, command=script(), timeout=timeout, connect_timeout=min(timeout, 8))
     if res["status"] == "timeout":
         return {"status": "failed", "rc": None, "output": f"Zaman aşımı ({timeout} sn)."}

@@ -665,7 +665,8 @@ def _run_job(job) -> None:
                     raise RuntimeError("Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi).")
                 n = whoami.dynamic_concurrency()
                 with ThreadPoolExecutor(max_workers=max(1, min(n, len(pending)))) as pool:
-                    futures = {pool.submit(hwfacts.query, t, user, password): t for t in pending}
+                    futures = {pool.submit(hwfacts.query, dict(t, family=families[t["device_id"]], disabled=disabled), user, password): t
+                               for t in pending}
                     for future in as_completed(futures):
                         t = futures[future]
                         result = future.result()

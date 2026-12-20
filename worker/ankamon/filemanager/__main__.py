@@ -286,6 +286,19 @@ def _desktop_start_windows(mount: str, user: str) -> str | None:
     return None
 
 
+def _start_windows(mount: str, user: str) -> str:
+    """Windows'ta /home yoktur: kullanıcı verilmediyse ya da profili yoksa Users klasörü, o da yoksa sürücü listesi ("")
+    (kullanıcı isteği 2026-12-20: «this location can't be reached» — açılış dizini hep home/ idi)."""
+    start = _desktop_start_windows(mount, user)
+    if start:
+        return start
+    try:
+        drives = sorted(d for d in os.listdir(mount) if re.fullmatch(r"[A-Za-z]:", d))
+    except OSError:
+        return ""
+    return next((f"{d}/Users/" for d in drives if os.path.isdir(os.path.join(mount, d, "Users"))), "")
+
+
 class MountHandler(tornado.web.RequestHandler):
     # Oturum/yetki denetimi nginx auth_request'te zaten yapıldı; köprü yalnız 127.0.0.1'i dinler.
     # X-Auth-User nginx tarafından oturumdan doldurulur (istemcininki varsa ezilir).
@@ -298,14 +311,16 @@ class MountHandler(tornado.web.RequestHandler):
             return
         out = {"ok": True, "path": os.path.basename(res) + "/"}
         user = self.get_argument("user", "")
-        if user:
-            try:
-                family = (await asyncio.to_thread(_lookup, int(device_id)) or ({},))[0].get("family", "linux")
-                start = _desktop_start_windows if family != "linux" else _desktop_start
+        # "start" bağlama kökünden göreli açılış dizini; yoksa/None ise sayfa /home'u açar (yalnız Linux'ta geçerli varsayılan).
+        family = "linux"
+        try:
+            family = (await asyncio.to_thread(_lookup, int(device_id)) or ({},))[0].get("family", "linux")
+            if user or family != "linux":
+                start = _start_windows if family != "linux" else _desktop_start
                 out["start"] = await asyncio.wait_for(asyncio.to_thread(start, res, user), 10)
-            except Exception:
-                log.exception("masaüstü dizini bulunamadı: #%s %s", device_id, user)
-                out["start"] = None
+        except Exception:
+            log.exception("açılış dizini bulunamadı: #%s %s", device_id, user)
+            out["start"] = None if family == "linux" else ""
         self.write(out)
 
 

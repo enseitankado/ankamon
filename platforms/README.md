@@ -74,7 +74,7 @@ Yeni bir aile için bir işlevi uygulamak:
   .NET ile UTF-8 pax yazar; açma (`tar --options hdrcharset=UTF-8`) ve `Set-Location` ile çalışır. Komut satırına (cmd.exe
   kabuğunda 8191 karakter) sığmayan betik cihaza `%ProgramData%\Ankamon\fs` altına bir kez yazılır, `-File` ile çalışır
   (İstemciyi kaldır ▸ «Kurulum kayıtları» siler). Windows yedeği profil klasörüdür (`.ankamon-hesap.json` meta `family: windows`);
-  geri almada hesap önceden var olmalıdır (parola özeti yedeklenemez), yalnız yönetici geri alır. Windows cihazlar toplu
+  geri almada hesap var olmalıdır (parola özeti yedeklenemez; hiç oturum açmadıysa profili oluşturulur), yalnız yönetici geri alır. Windows cihazlar toplu
   dağıtmada köprü (SFTP/curl) kaynağı ya da alıcısı olmaz.
 
 ## 3. Uygulama noktaları
