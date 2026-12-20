@@ -119,7 +119,11 @@ qx.Class.define("ankamon.ui.taskmgr.ProcessHierarchy", {
         try {
           const value = mgr.resolve(key);
           if (value && value !== key) {
-            return qx.util.ColorUtil.stringToRgb(value).slice(0, 3).map(Number);
+            const rgb = qx.util.ColorUtil.stringToRgb(value).slice(0, 3).map(Number);
+            // Saydam satır zemini [-1,-1,-1] gelir (macOS, GNOME, Fluent, Ubuntu, Ankamon temaları): altındaki yüzeye bakılır.
+            if (rgb.every(v => v >= 0)) {
+              return rgb;
+            }
           }
         } catch (e) {
           // tanımsız ya da çözülemeyen anahtar: sıradaki
