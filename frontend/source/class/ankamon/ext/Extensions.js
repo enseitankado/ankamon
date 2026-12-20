@@ -55,7 +55,7 @@
  * verisi için sekme), addSettingsTab (Sistem ▸ Eklentiler'de eklentinin bölümüne ayar formunun yanında ek sekme),
  * addReadyCommandSource (Komut çalıştır penceresinin, Komut menüsü sabitlerinin ve zamanlanmış görevlerin hazır komut listesine
  * eklentinin kendi hazır komutları), addStatusIndicator (alt çubukta eklentinin süren işini gösteren dönen simge),
- * addUserMenuItem (profil menüsü maddesi), addRecommendation (Genel bakış ▸ Öneriler satırı).
+ * addUserMenuItem (profil menüsü maddesi), addProfileTab (Profil penceresi sekmesi), addRecommendation (Genel bakış ▸ Öneriler satırı).
  *
  * Bir eklentinin durumu değişip kanca yanıtları farklılaşınca changed() çağrılır (CHANGED mesajı): kancayı
  * sürekli gösterilen bir öğe için soran çekirdek bileşenleri (ör. alt çubuk) yanıtı yeniden değerlendirir.
@@ -86,6 +86,7 @@ qx.Class.define("ankamon.ext.Extensions", {
     __settingsTabs: {},     // {eklenti-adı: [{key, label, create}]} Sistem ▸ Eklentiler ek sekmeleri (bkz. addSettingsTab)
     __readyCommandSources: [], // eklentilerin hazır komut kaynakları ({name, list}) (bkz. addReadyCommandSource)
     __statusIndicators: [],  // eklentilerin alt çubuk göstergeleri (bkz. addStatusIndicator)
+    __profileTabs: [],      // eklentilerin Profil penceresi sekmeleri (bkz. addProfileTab)
     __userMenuItems: [],     // eklentilerin profil menüsü maddeleri (bkz. addUserMenuItem)
     __recommendations: [],   // eklentilerin Genel bakış ▸ Öneriler satırları (bkz. addRecommendation)
     __context: null,        // start() bağlamı ({user, app}) — readyCommands'ın varsayılan kullanıcısı
@@ -511,6 +512,23 @@ qx.Class.define("ankamon.ext.Extensions", {
     /** @return {Array} kullanıcının görebildiği eklenti profil menüsü maddeleri (bkz. addUserMenuItem). */
     userMenuItems(user) {
       return this.__userMenuItems.filter(s => !s.visible || s.visible(user) === true);
+    },
+
+    /**
+     * Profil penceresine (ui.profile.ProfileWindow) sekme ekler (kullanıcı isteği 2026-12-20): {key, label, create(user) →
+     * widget, visible?(user)}. Sekmeler Oturum geçmişi'nden önce durur; create sekme ilk açılınca çağrılır. Aynı key ikinci kez
+     * kaydedilmez. init() içinde yalnız eklenti etkinse çağrılmalı.
+     */
+    addProfileTab(spec) {
+      if (spec && spec.key && spec.label && typeof spec.create === "function" &&
+          !this.__profileTabs.some(s => s.key === spec.key)) {
+        this.__profileTabs.push(spec);
+      }
+    },
+
+    /** @return {Array} kullanıcının görebildiği eklenti profil sekmeleri (bkz. addProfileTab). */
+    profileTabs(user) {
+      return this.__profileTabs.filter(s => !s.visible || s.visible(user) === true);
     },
 
     /**

@@ -27,13 +27,16 @@
 
 /**
  * Profil penceresi (kullanıcı isteği 2026-11-27; kullanıcı menüsü ▸ Profil…): kullanıcının kendi hesabıyla ilgili her şey —
- *  - Hesap: kullanıcı adı (benzersiz; değiştirmek mevcut parolayı ister; sistem sahibi ankamon'un adı sabittir) ve ad soyad,
- *  - Parola: mevcut parola + yeni parola (POST /auth/password; öteki oturumlar kapanır),
+ *  - Hesap: ad soyad, kullanıcı adı (benzersiz; sistem sahibi ankamon'un adı sabittir) ve parola (POST /auth/password; öteki
+ *    oturumlar kapanır). Tek form, tek Kaydet (kullanıcı isteği 2026-12-20); ad ya da parola değişirken mevcut parola istenir,
  *  - Güvenlik: ekran zaman aşımı (varsayılan etkin, 15 dk; sunucu da uygular — Core\SessionLock),
  *  - Görünüm: tema (Ayarlar ▸ Görünüm ile aynı tercih; Ayarlar yetkisi olmayan kullanıcı da buradan seçer),
+ *  - Kuruluş ve Kurum çalışma saatleri: yalnız ankamon; Sistem ▸ Ayarlar ▸ Kuruluş'taki aynı kutuların iki yönlü kopyası
+ *    (kullanıcı isteği 2026-12-20; ui.OrganizationForm, ui.FacilityWorkHoursEditor),
+ *  - eklentilerin sekmeleri (ext.Extensions.addProfileTab),
  *  - Oturum geçmişi: kendi Ankamon oturumları (giriş/çıkış, süre, çıkış nedeni, kilit sayısı, IP, tarayıcı).
  * Backend: ProfileApi (/auth/profile…).
- * open(user, onChange, {tab: "password", onClose}) doğrudan Parola sekmesiyle açar (kullanıcı isteği 2026-12-09: kurulumdaki
+ * open(user, onChange, {tab: "password", onClose}) parola kutusu seçili açar (kullanıcı isteği 2026-12-09: kurulumdaki
  * rastgele parolayı değiştirme — ui.profile.InitialPasswordNotice, Genel bakış ▸ Öneriler). Parola değişince
  * PASSWORD_CHANGED yayımlanır (Genel bakış önerileri tazeler) ve user.password_initial false olur.
  */
@@ -55,7 +58,7 @@ qx.Class.define("ankamon.ui.profile.ProfileWindow", {
 
     /**
      * @param user {Map} /auth/me nesnesi (değişiklikler buna da yazılır) @param onChange {Function?} ad değişince
-     * @param opts {Map?} {tab: "password" — o sekmeyle açılır, onClose: Function — pencere kapanınca}
+     * @param opts {Map?} {tab: "password" | "organization" | "work_hours" | eklenti sekmesinin anahtarı, onClose: Function — pencere kapanınca}
      */
     async open(user, onChange, opts = {}) {
       if (this.__win && !this.__win.isDisposed()) {
@@ -68,8 +71,10 @@ qx.Class.define("ankamon.ui.profile.ProfileWindow", {
         return;
       }
       let profile;
+      let settings;
       try {
-        profile = await ankamon.io.Api.get("/auth/profile");
+        [profile, settings] = await Promise.all([ankamon.io.Api.get("/auth/profile"),
+          user.username === "ankamon" ? ankamon.io.Api.get("/settings") : null]);
       } catch (e) {
         ankamon.ui.Dialog.error(e);
         if (opts.onClose) {
@@ -90,11 +95,17 @@ qx.Class.define("ankamon.ui.profile.ProfileWindow", {
         win.addListenerOnce("close", opts.onClose);
       }
       const tabs = new qx.ui.tabview.TabView();
-      const password = this.__passwordPage(user);
       this.__tabs = tabs;
-      this.__pages = { password };
-      tabs.add(this.__accountPage(profile, user, win, onChange));
-      tabs.add(password);
+      this.__pages = { password: this.__accountPage(profile, user, win, onChange) };
+      tabs.add(this.__pages.password);
+      if (settings) {
+        this.__addOrganizationPages(tabs, settings.organization || {}, win);
+      }
+      ankamon.ext.Extensions.profileTabs(user).forEach(spec => {
+        const page = this.__pages[spec.key] = this.__page(spec.label);
+        page.addListenerOnce("appear", () => page.add(spec.create(user), { flex: 1 }));
+        tabs.add(page);
+      });
       tabs.add(this.__securityPage(profile, user));
       tabs.add(this.__appearancePage(user));
       tabs.add(this.__sessionsPage());
@@ -111,7 +122,7 @@ qx.Class.define("ankamon.ui.profile.ProfileWindow", {
       win.open();
     },
 
-    /** Açık pencerede sekme seç ("password"); öyle sekme yoksa bir şey yapmaz. */
+    /** Açık pencerede sekme seç (bkz. open opts.tab); öyle sekme yoksa bir şey yapmaz. */
     __selectTab(tab) {
       const page = tab && this.__pages && this.__pages[tab];
       if (page && this.__tabs && !this.__tabs.isDisposed()) {
@@ -151,93 +162,135 @@ qx.Class.define("ankamon.ui.profile.ProfileWindow", {
       const add = this.__grid(page);
       const username = new qx.ui.form.TextField(profile.username).set({ maxLength: 32, enabled: !!profile.can_rename });
       const fullName = new qx.ui.form.TextField(profile.full_name || "").set({ maxLength: 120 });
-      const current = new qx.ui.form.PasswordField().set({ placeholder: "Yalnız kullanıcı adı değişirse gerekli",
-        enabled: !!profile.can_rename });
-      add("Kullanıcı adı", username);
+      const password = (placeholder, autocomplete) => {
+        const field = new qx.ui.form.PasswordField().set({ placeholder });
+        field.getContentElement().setAttribute("autocomplete", autocomplete);
+        return field;
+      };
+      const next = password("Değiştirmeyecekseniz boş bırakın", "new-password");
+      const again = password("Yeni parolayı yeniden yazın", "new-password");
+      const current = password(profile.can_rename ? "Kullanıcı adı ya da parola değişirken gerekli" : "Parola değişirken gerekli", "current-password");
       add("Ad soyad", fullName);
+      add("Kullanıcı adı", username);
       add("Mevcut parola", current);
-      page.add(this.__note(profile.can_rename
-        ? "Kullanıcı adı 3-32 karakter: küçük harf, rakam, nokta, tire. Başka bir hesapta kullanılan ad seçilemez; değiştirince yeni " +
-          "adınızla giriş yaparsınız (geçmiş kayıtlarda eski ad kalır)."
-        : qx.bom.String.escape(profile.rename_note || "Bu hesabın adı değiştirilemez.")));
-      const save = new qx.ui.form.Button("Kaydet").set({ allowGrowX: false });
-      save.addListener("execute", async () => {
+      add("Yeni parola", next);
+      add("Yeni parola (tekrar)", again);
+      page.setUserData("ankamon.focus", current);
+      const initial = user.password_initial ? this.__note("Bu hesabın parolası hâlâ kurulumda atanan rastgele parola (kurulum " +
+        "çıktısında ve sunucudaki .env dosyasında yazılı). «Mevcut parola»ya onu yazın, ardından yalnız sizin bildiğiniz yeni bir " +
+        "parola belirleyin.") : null;
+      if (initial) {
+        page.add(initial);
+      }
+      page.add(this.__note((profile.can_rename
+        ? "Kullanıcı adı 3-32 karakter: küçük harf, rakam, nokta, tire; başka bir hesapta kullanılan ad seçilemez (geçmiş kayıtlarda " +
+          "eski ad kalır)."
+        : qx.bom.String.escape(profile.rename_note || "Bu hesabın adı değiştirilemez.")) +
+        " Yeni parola en az 8 karakter olmalı; değişince başka tarayıcılardaki oturumlarınız kapanır."));
+
+      const submit = async () => {
+        const warn = text => ankamon.ui.Dialog.alert(text);
         const body = { full_name: (fullName.getValue() || "").trim() };
         const newName = (username.getValue() || "").trim().toLowerCase();
-        if (profile.can_rename && newName !== profile.username) {
-          if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(newName)) {
-            ankamon.ui.Dialog.alert("Kullanıcı adı 3-32 karakter olmalı; küçük harf, rakam, nokta, tire içerebilir.");
-            return;
-          }
-          if (!current.getValue()) {
-            ankamon.ui.Dialog.alert("Kullanıcı adını değiştirmek için mevcut parolanızı girin.");
-            return;
-          }
+        const renamed = profile.can_rename && newName !== profile.username;
+        const newPassword = next.getValue() || "";
+        const passwordChanged = !!(newPassword || again.getValue());
+        if (renamed && !/^[a-z0-9][a-z0-9._-]{2,31}$/.test(newName)) {
+          return warn("Kullanıcı adı 3-32 karakter olmalı; küçük harf, rakam, nokta, tire içerebilir.");
+        }
+        if (passwordChanged && newPassword.length < 8) {
+          return warn("Yeni parola en az 8 karakter olmalı.");
+        }
+        if (passwordChanged && newPassword !== again.getValue()) {
+          return warn("Yeni parola iki alanda aynı değil.");
+        }
+        if ((renamed || passwordChanged) && !current.getValue()) {
+          return warn(`${renamed ? "Kullanıcı adını" : "Parolayı"} değiştirmek için mevcut parolanızı girin.`);
+        }
+        if (renamed) {
           body.username = newName;
           body.current_password = current.getValue();
         }
-        try {
-          await ankamon.io.Api.patch("/auth/profile", body);
-        } catch (e) {
-          ankamon.ui.Dialog.error(e);
-          return;
-        }
-        current.setValue("");
+        await ankamon.io.Api.patch("/auth/profile", body);
         profile.full_name = user.full_name = body.full_name;
-        if (body.username) {
-          profile.username = user.username = body.username;
+        if (renamed) {
+          profile.username = user.username = newName;
         }
         win.setCaption(`Profil: ${profile.full_name || profile.username}`);
         if (onChange) {
           onChange();
         }
-        ankamon.ui.Dialog.alert(body.username ? `Kaydedildi. Bundan sonra <b>${qx.bom.String.escape(body.username)}</b> adıyla giriş yapın.`
-          : "Kaydedildi.");
-      });
-      page.add(save);
+        if (passwordChanged) {
+          await ankamon.io.Api.post("/auth/password", { current: current.getValue(), new: newPassword });
+          user.password_initial = false;
+          if (initial) {
+            initial.exclude();
+          }
+          qx.event.message.Bus.dispatchByName(ankamon.ui.profile.ProfileWindow.PASSWORD_CHANGED, null);
+        }
+        [current, next, again].forEach(f => f.setValue(""));
+        return warn("Kaydedildi." + (renamed ? ` Bundan sonra <b>${qx.bom.String.escape(newName)}</b> adıyla giriş yapın.` : "") +
+          (passwordChanged ? " Parolanız değiştirildi." : ""));
+      };
+      page.add(this.__saveButton(submit));
       return page;
     },
 
-    __passwordPage(user) {
-      const page = this.__page("Parola");
-      const add = this.__grid(page);
-      const current = new qx.ui.form.PasswordField();
-      const next = new qx.ui.form.PasswordField();
-      const again = new qx.ui.form.PasswordField();
-      add("Mevcut parola", current);
-      add("Yeni parola", next);
-      add("Yeni parola (tekrar)", again);
-      page.setUserData("ankamon.focus", current);
-      if (user && user.password_initial) {
-        page.add(this.__note("Bu hesabın parolası hâlâ kurulumda atanan rastgele parola (kurulum çıktısında ve sunucudaki .env " +
-          "dosyasında yazılı). «Mevcut parola»ya onu yazın, ardından yalnız sizin bildiğiniz yeni bir parola belirleyin."));
-      }
-      page.add(this.__note("Yeni parola en az 8 karakter olmalı. Değiştirince bu oturum açık kalır, başka tarayıcılardaki oturumlarınız kapanır."));
-      const save = new qx.ui.form.Button("Parolayı değiştir").set({ allowGrowX: false });
+    /** Kaydet düğmesi: işlem sürerken kapalı, hata penceresini kendisi açar. @param run {Function} async; true dönerse «Kaydedildi ✓» yazar */
+    __saveButton(run) {
+      const save = new qx.ui.form.Button("Kaydet").set({ allowGrowX: false });
       save.addListener("execute", async () => {
-        if ((next.getValue() || "").length < 8) {
-          ankamon.ui.Dialog.alert("Yeni parola en az 8 karakter olmalı.");
-          return;
-        }
-        if (next.getValue() !== again.getValue()) {
-          ankamon.ui.Dialog.alert("Yeni parola iki alanda aynı değil.");
-          return;
-        }
+        save.setEnabled(false);
         try {
-          await ankamon.io.Api.post("/auth/password", { current: current.getValue() || "", new: next.getValue() });
+          if (await run() === true && !save.isDisposed()) {
+            save.setLabel("Kaydedildi ✓");
+            qx.event.Timer.once(() => !save.isDisposed() && save.setLabel("Kaydet"), null, 1500);
+          }
         } catch (e) {
           ankamon.ui.Dialog.error(e);
-          return;
+        } finally {
+          if (!save.isDisposed()) {
+            save.setEnabled(true);
+          }
         }
-        [current, next, again].forEach(f => f.setValue(""));
-        if (user) {
-          user.password_initial = false;
-        }
-        qx.event.message.Bus.dispatchByName(ankamon.ui.profile.ProfileWindow.PASSWORD_CHANGED, null);
-        ankamon.ui.Dialog.alert("Parolanız değiştirildi.");
       });
-      page.add(save);
-      return page;
+      return save;
+    },
+
+    /** Kuruluş ve Kurum çalışma saatleri sekmeleri; Ayarlar sayfası açıksa iki taraf birbirini izler. */
+    __addOrganizationPages(tabs, organization, win) {
+      const O = ankamon.ui.OrganizationForm;
+      const H = ankamon.ui.FacilityWorkHoursEditor;
+      const org = new O(organization);
+      const hours = new H(organization.work_hours);
+      const add = (key, label, hint, widget, run) => {
+        const page = this.__pages[key] = this.__page(label);
+        page.add(this.__note(hint));
+        page.add(widget);
+        page.add(this.__saveButton(run));
+        tabs.add(page);
+      };
+      add("organization", "Kuruluş", O.HINT, org, async () => {
+        await O.save(org.changes());
+        return true;
+      });
+      add("work_hours", "Kurum çalışma saatleri", H.HINT, hours, async () => {
+        const error = hours.validate();
+        if (error) {
+          return ankamon.ui.Dialog.alert(qx.bom.String.escape(error));
+        }
+        const saved = await O.save({ work_hours: hours.getValue() });
+        if (!hours.isDisposed()) {
+          hours.setValue(saved.work_hours); // sunucunun düzelttiği biçimi göster (8:00 → 08:00)
+        }
+        return true;
+      });
+      const follow = msg => {
+        org.sync(msg.getData());
+        hours.sync(msg.getData().work_hours);
+      };
+      qx.event.message.Bus.subscribe(O.CHANGED, follow, this);
+      win.addListener("close", () => qx.event.message.Bus.unsubscribe(O.CHANGED, follow, this));
     },
 
     __securityPage(profile, user) {

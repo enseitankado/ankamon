@@ -46,15 +46,27 @@ qx.Class.define("ankamon.page.Settings", {
     // Form bölümlerinin okunaklı genişliği __section'da korunur.
     this.__body = new qx.ui.container.Composite(new qx.ui.layout.VBox(12));
     this.add(this.__body, { flex: 1 });
+    // Profil penceresinde değişen kuruluş bilgisi burada da görünür (kullanıcı isteği 2026-12-20).
+    qx.event.message.Bus.subscribe(ankamon.ui.OrganizationForm.CHANGED, this.__onOrganization, this);
   },
 
   destruct() {
+    qx.event.message.Bus.unsubscribe(ankamon.ui.OrganizationForm.CHANGED, this.__onOrganization, this);
     this.__disposeTrust();
   },
 
   members: {
     __body: null,
     __trust: null,
+    __org: null,
+    __workHours: null,
+
+    __onOrganization(msg) {
+      if (this.__org && !this.__org.isDisposed()) {
+        this.__org.sync(msg.getData());
+        this.__workHours.sync(msg.getData().work_hours);
+      }
+    },
 
     async _refresh() {
       // SSH güveni paneli kendi zamanlayıcısıyla tabloyu okur: sekmeler yeniden kurulmadan önce açıkça kapatılır (TabView'un
@@ -77,11 +89,8 @@ qx.Class.define("ankamon.page.Settings", {
       // Kuruluş sekmesinin içeriği kaydırılır; kutuların hepsi aynı genişliktedir (__section varsayılanı).
       const orgBody = new qx.ui.container.Composite(new qx.ui.layout.VBox(12)).set({ paddingRight: 8 });
       orgPage.add(new qx.ui.container.Scroll(orgBody), { flex: 1 });
-      const org = new ankamon.ui.Form();
-      org.text("name", "Kuruluş adı", (settings.organization || {}).name || "");
-      org.text("code", "Kuruluş kodu", (settings.organization || {}).code || "");
-      this.__section(orgBody, "Kuruluş",
-        "Tesisin ya da kurumun adı ve kodu (ör. MEB kurum kodu). Bildirim başlıklarında görünür; Sağlık ▸ Bildirimler'deki ntfy konu önerisi bunlardan türetilir.", org);
+      const org = this.__org = new ankamon.ui.OrganizationForm(settings.organization);
+      this.__section(orgBody, "Kuruluş", ankamon.ui.OrganizationForm.HINT, org);
       // Tesis Envanteri kodunun kurum parçaları (kullanıcı isteği 2026-11-13): ASIL KAYNAK burası — cihazların Fiziksel konum
       // önerisi ve Demirbaş eklentisinin demirbaş numarası öneki (eklenti ayarı yalnız burası boşken kendi değerini kullanır).
       const facility = new ankamon.ui.Form();
@@ -94,12 +103,8 @@ qx.Class.define("ankamon.page.Settings", {
       this.__section(orgBody, "Tesis envanter kodu", ankamon.ui.network.PhysicalLocation.HINT_HTML, facility);
       // Çalışma saatleri (organization.work_hours) — Açık kalan cihaz anomalisi (worker anomaly/after_hours) bu saatlerin
       // dışında çevrim içi görülen varlıkları bulur; tanımsızken o denetim çalışmaz.
-      const workHours = new ankamon.ui.FacilityWorkHoursEditor(o.work_hours || null);
-      this.__section(orgBody, "Çalışma saatleri",
-        "Tesisin açılış ve kapanış saati: her gün aynı ya da hafta içi (Pzt–Cum) ve hafta sonu (Cmt–Paz) ayrı; hafta sonu kapalı " +
-        "da olabilir. <b>Açık kalan cihaz</b> denetimi bu saatlerin dışında açık görülen cihazları bulur ve toplu bildirim gönderir; " +
-        "çalışma saatleri girilmeden çalışmaz.",
-        workHours);
+      const workHours = this.__workHours = new ankamon.ui.FacilityWorkHoursEditor(o.work_hours || null);
+      this.__section(orgBody, "Kurum çalışma saatleri", ankamon.ui.FacilityWorkHoursEditor.HINT, workHours);
       tabs.add(orgPage);
 
       // Bildirimle birlikte sayfa uzun: sekmenin içeriği kaydırılır.
@@ -207,13 +212,14 @@ qx.Class.define("ankamon.page.Settings", {
           return;
         }
         try {
-          await ankamon.io.Api.put("/settings", {
+          const saved = await ankamon.io.Api.put("/settings", {
             ssh_access: linuxAdmin.values(),
             windows_admin_access: windowsAdmin.values(),
             samba_access: samba.values(),
             screen_vnc_autoinstall: vncAuto.getValue(),
-            organization: Object.assign(org.values(), facility.values(), { work_hours: workHours.getValue() })
+            organization: Object.assign(org.changes(), facility.values(), workHours.isChanged() ? { work_hours: workHours.getValue() } : {})
           });
+          qx.event.message.Bus.dispatchByName(ankamon.ui.OrganizationForm.CHANGED, saved.organization);
           ankamon.ui.Dialog.alert("Ayarlar kaydedildi.");
           this.refresh();
         } catch (e) {

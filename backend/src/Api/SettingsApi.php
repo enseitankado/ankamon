@@ -108,7 +108,7 @@ final class SettingsApi
             $changed[] = 'organization';
         }
         Audit::log($user, $request, 'settings.update', implode(',', $changed));
-        return ['ok' => true];
+        return ['ok' => true, 'organization' => Settings::get('organization')];
     }
 
     /**
