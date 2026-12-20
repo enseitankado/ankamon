@@ -67,13 +67,14 @@ qx.Class.define("ankamon.page.Network", {
     const bar = this.__assetBar = new ankamon.ui.network.AssetToolbar();
     // Yenile yok (kullanıcı isteği 2026-11-26): liste kendiliğinden güncellenir — sayfa görünürken STATE_MS'de bir liste
     // sürümü yoklanır (tarama/servis taraması yeni bilgi yazınca hemen), ayrıca LIST_MS'de bir koşulsuz (bkz. __pollState).
-    if (this._can("network.manage")) {
+    // Yetki: kendi istemcilerini ekleyebilen kullanıcı da görür (kullanıcı isteği 2026-12-20 — EnrollDialog.allowed).
+    if (ankamon.ui.devices.EnrollDialog.allowed(this._user)) {
       // Ekle (kullanıcı isteği 2026-11-30): Genel bakış'taki "Ankamon'a katılım komutu" penceresini açar — ağda görünen
       // ama Ankamon'un yönetemediği bir cihazda çalıştırılacak tek komutu üretir (bkz. ui.devices.EnrollDialog).
       bar.addTool({ label: "Ekle", icon: "plus",
         tip: "Ağda görünen ama yönetilemeyen bir cihazı Ankamon'a katmak için çalıştırılacak tek komutu üretir " +
           "(«Ankamon'a katılım komutu» penceresi)",
-        handler: () => ankamon.ui.devices.EnrollDialog.open() });
+        handler: () => ankamon.ui.devices.EnrollDialog.open(this.__groupId) });
       // «Şimdi tara» düğmesi yok (kullanıcı isteği 2026-12-13): alt çubuktaki «Ağ taraması» panelinde («Taranıyor…», «Tarama az önce»)
       // tıklamak bütün ağlarda taramayı anında başlatır (bkz. ui.StatusBar __onPanelActivate).
     }
@@ -278,7 +279,7 @@ qx.Class.define("ankamon.page.Network", {
       const id = typeof rawId === "number" ? rawId : (rawId ? Number(String(rawId).split(":")[1]) : null);
       const device = id ? this.__devices.get(id) : null;
       if (!device) {
-        this.__table.setContextMenu(null);
+        this.__table.setContextMenu(this.__emptyMenu());
         return;
       }
       const checked = this.__checkedDevices();
@@ -1678,6 +1679,17 @@ qx.Class.define("ankamon.page.Network", {
       menu.open();
     },
 
+    /** Varlık olmayan yere (alt satır, boş alan) sağ tık: yalnız «İstemci ekle…» (yetki varsa). */
+    __emptyMenu() {
+      const item = ankamon.ui.devices.EnrollDialog.menuButton(this._user, this.__groupId);
+      if (!item) {
+        return null;
+      }
+      const menu = new qx.ui.menu.Menu();
+      menu.add(item);
+      return menu;
+    },
+
     __rowMenu(device, devices) {
       const menu = new qx.ui.menu.Menu();
       const ICON = ankamon.ui.Shell.ICON;
@@ -1757,6 +1769,13 @@ qx.Class.define("ankamon.page.Network", {
         if (unenroll) {
           menu.add(unenroll);
         }
+      }
+      const enroll = ankamon.ui.devices.EnrollDialog.menuButton(this._user, this.__groupId);
+      if (enroll) {
+        if (!this._can("network.manage")) {
+          menu.add(new qx.ui.menu.Separator());
+        }
+        menu.add(enroll);
       }
       return menu;
     },

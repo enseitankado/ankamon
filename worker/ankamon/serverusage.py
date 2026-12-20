@@ -193,6 +193,16 @@ def memory_without_cache(current: int | None, stat: dict) -> int | None:
     return max(0, current - cache)
 
 
+def memory_from_processes(procs: list[dict] | tuple) -> dict:
+    """Çekirdekte bellek cgroup'u kapalıysa (Raspberry Pi OS açılışta cgroup_disable=memory verir; memory.current hiç yoktur)
+    konteynerin belleği süreçlerinden hesaplanır: özel belleklerin (RssAnon) toplamı + paylaşılan bellek. Paylaşılan bellek
+    (PostgreSQL tamponları) her süreçte ayrı sayıldığından toplanmaz, en büyüğü bir kez eklenir. Çekirdek belleği ve önbellek
+    bu yolla bilinemez (kullanıcı isteği 2026-12-20: «konteyner RAM kullanımı gözükmüyor»; PHP eşi SystemApi::processMemory)."""
+    anon = sum(p["anon"] for p in procs) * 1024
+    shmem = max((p["shmem"] for p in procs), default=0) * 1024
+    return {"used": anon + shmem, "anon": anon, "shmem": shmem, "cache": None, "estimated": True}
+
+
 def _cgroup_cpu_usec() -> int | None:
     m = re.search(r"^usage_usec (\d+)", _read_text("/sys/fs/cgroup/cpu.stat"), re.M)
     return int(m.group(1)) if m else None
@@ -343,7 +353,7 @@ class ServerUsageSampler:
         return addrs
 
     @staticmethod
-    def _cgroup_memory() -> dict:
+    def _cgroup_memory(procs: list[dict] | tuple = ()) -> dict:
         """Konteynerin bellek dökümü. "used" alt çubuğun RAM panelindeki değerdir (önbellek hariç — memory_without_cache);
         süreçlerin toplamıyla farkı: paylaşılan bellek ve çekirdek belleği süreçlere bölünemez."""
         out = {}
@@ -355,6 +365,8 @@ class ServerUsageSampler:
                 out[key] = int(value)
         out["used"] = memory_without_cache(out["current"], out)
         out["cache"] = out["current"] - out["used"] if out["used"] is not None else None
+        if out["used"] is None and procs:
+            out.update(memory_from_processes(procs))
         limit = _read_text("/sys/fs/cgroup/memory.max").strip()
         out["limit"] = int(limit) if limit.isdigit() else None
         meminfo = _read_text("/proc/meminfo")
@@ -418,6 +430,12 @@ class ServerUsageSampler:
         if ok and prev.get("cg_io"):
             ank["disk_rd"] = _rate(cur["cg_io"][0], prev["cg_io"][0], dt)
             ank["disk_wr"] = _rate(cur["cg_io"][1], prev["cg_io"][1], dt)
+        # Diskin meşguliyetinden Ankamon'a düşen pay: aktarılan bayta göre (kullanıcı isteği 2026-12-20: Disk G/Ç çubuğu).
+        ank["disk_busy"] = None
+        if host["disk_busy"] is not None and ank["disk_rd"] is not None and ank["disk_wr"] is not None:
+            own, total = ank["disk_rd"] + ank["disk_wr"], host["disk_rd"] + host["disk_wr"]
+            ank["disk_busy"] = round(host["disk_busy"] * min(1.0, own / total), 1) if total > 0 else 0.0
+        ank["mem_estimated"] = bool(mem.get("estimated"))
         ank["mem_used"], ank["mem_cache"], ank["mem_limit"] = mem.get("used"), mem.get("cache"), mem.get("limit")
         denom = mem.get("limit") or mem.get("host_total")
         ank["mem_pct"] = round(100.0 * mem["used"] / denom, 1) if denom and mem.get("used") is not None else None
@@ -474,7 +492,7 @@ class ServerUsageSampler:
         for key in [k for k in self.cmd_cache if k not in alive]:
             del self.cmd_cache[key]
         ifaces = self._sample_ifaces(now, dt)
-        mem = self._cgroup_memory()
+        mem = self._cgroup_memory(procs)
         summary = self._summary(dt, mem, ifaces)
         self.prev, self.prev_t = current, now
         if write:

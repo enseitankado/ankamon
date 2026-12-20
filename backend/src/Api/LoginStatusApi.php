@@ -49,6 +49,12 @@ use Ankamon\Core\Db;
  */
 final class LoginStatusApi
 {
+    /** GET /api/login-theme — giriş ekranının teması: sistem yöneticisinin (ankamon) seçtiği (kullanıcı isteği 2026-12-20). */
+    public function theme(): array
+    {
+        return ['theme' => AuthApi::adminTheme()];
+    }
+
     public function status(): array
     {
         $devices = Db::one(

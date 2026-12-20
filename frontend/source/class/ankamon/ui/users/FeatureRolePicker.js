@@ -45,7 +45,13 @@
  *    değiştirme yetkisi X.manage (ya da MANAGE_OF'taki eski anahtar) TEK satırda «Yok / Görür / Yönetir» seçimi olarak
  *    çizilir; kaydedilen veri yine düz yetki listesidir (Görür = X, Yönetir = X + X.manage). Eşleşme ad son ekinden türer:
  *    eklentilerin bu adlandırmaya uyan yetkileri de kendiliğinden tek satır olur. Çiftin iki kutusu görünmez CheckBox'tır;
- *    roller, gruplar ve bağımlılıklar onlar üzerinden olduğu gibi çalışır (__levelRow).
+ *    roller, gruplar ve bağımlılıklar onlar üzerinden olduğu gibi çalışır (__levelControl).
+ *  - Satır düzeni (kullanıcı isteği 2026-12-20: "çok dağınık; düzenle, özellikler listesi süzülebilir olsun"): her konu grubu
+ *    çerçeveli bir karttır; her yetki kısa adı (TITLES ya da etiketin ilk bölümü), altında tek satır soluk açıklaması ve sağda
+ *    hizalı seçimi (onay kutusu ya da Yok / Görür / Yönetir) olan bir satırdır. Açıklamanın tamamı satırın ipucundadır.
+ *  - Süzgeç (getFilterBar): yazılan bütün sözcükleri adında, açıklamasında ya da grubunun adında geçiren satırlar, «Yalnız
+ *    seçililer» ile yalnız seçili yetkiler kalır. Süzgeç yalnız görünümü değiştirir; gizlenen seçim korunur ve grup kutusu
+ *    bu sırada kapalıdır (görünmeyen yetkiyi değiştirmesin).
  *
  * GELECEK YETKİLER: backend/config/features.php'ye (ya da bir eklentinin features.php'sine) yeni yetki eklenince
  * buradaki GROUPS'ta uygun gruba ve ROLES'ta onu alması gereken rollere de eklenmeli; eklenmezse "Diğer" grubunda
@@ -81,6 +87,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
     this.__groups = [];
     this.__buildRoleBar();
     this.__buildGroups();
+    this.__buildFilterBar();
     // Eski kayıtta alt yetki açık ama üstü kapalıysa üst açılır (sunucu da kaydederken aynısını yapar).
     this.__setSelection(this.__closure(selected.filter(key => keys.has(key))));
     this.__boxes.forEach((box, key) => box.addListener("changeValue", e => this.__onBoxChange(key, e.getData())));
@@ -117,8 +124,8 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         hint: "Cihaz oturumları, sohbet geçmişi, kullanım sıralamaları ('Logları ve kayıtları görüntüleme' bunları açar) ve Loglar "
           + "sayfasının sekmeleri (Sistem logları, Komut logları)",
         keys: ["logs", "logs.system", "logs.exclude", "logs.command", "leagues.exclude", "sessions.hosts", "sessions.manage"] },
-      { id: "ag", label: "Ağ ve varlıklar", hint: "Ağ envanteri (Varlıklar): ağdaki bütün cihazlar ve servisleri",
-        keys: ["network", "network.manage"] },
+      { id: "ag", label: "Ağ ve varlıklar", hint: "Ağ envanteri (Varlıklar): ağdaki bütün cihazlar ve servisleri; kendi istemcilerini ekleme",
+        keys: ["network", "devices.enroll", "network.manage"] },
       // Eklenti grupları (kullanıcı isteği 2026-12-10: her eklenti ekranı/sekmesi için Yok / Görür / Yönetir — görme yetkisi
       // X, yönetme X.manage; eklentinin eski geniş yetkisi alan yetkisi olarak kalır, eklentinin göçü onu alt yetkilere dağıttı).
       { id: "demirbas", label: "Demirbaş",
@@ -170,6 +177,41 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
      * anahtar son ek kuralına hiç düşmez (ör. "logs.manage" Logları görüntüleme'nin değil Disk kullanımı'nın Yönetir'idir).
      */
     MANAGE_OF: { "logs.manage": "diskusage", "logs.exclude": "logs.system", "mimari.edit": "mimari" },
+
+    /** Etiketinin ilk bölümü satır adı olmaya elverişli olmayan yetkilerin kısa adları (ötekiler etiketten türer: titleOf). */
+    TITLES: {
+      "actions": "Hazır işlemler", "power": "Aç, kapat, yeniden başlat", "shell": "Serbest komut", "filemanager": "Dosya yöneticisi",
+      "screen": "Canlı ekran izleme", "screen.control": "Uzaktan müdahale (fare ve klavye)", "screen.lock": "Ekranı kilitleme",
+      "screen.screenshot": "Ekran görüntüsü alma", "screen.input": "Klavye, fare ve dokunmatik kilidi",
+      "screen.relay": "Ekranı başka cihazlara aktarma", "screen.web": "Web sitesi açma", "cast": "Kendi ekranını yansıtma",
+      "devices.manage": "Cihaz kayıtlarını düzenleme", "devices.unenroll": "İstemciyi kaldırma",
+      "devices.enroll": "Kendi istemcilerini ekleme", "devices.chat": "Sohbet", "devices.sound": "Ses kontrolü",
+      "devices.backup": "Hesap yedekleme", "devices.restore": "Yedekten geri yükleme",
+      "devices.users": "Cihaz hesaplarını ekleme ve silme", "devices.passwords": "Hesap parolası ayarlama",
+      "devices.passwords.root": "Cihaz yönetici hesabının parolası", "devices.login": "Parolasız oturum açma",
+      "anomalies": "Sürekli izleme bulguları", "diagnose": "Uzak bağlantı denetimi bulguları", "metrics": "Sensör grafikleri",
+      "logs": "Oturumlar ve kayıtlar", "network.manage": "Ağ envanterini düzenleme", "logins": "Ankamon oturumları",
+      "users.create": "Kullanıcı ekleme", "sessions.manage": "Oturum kayıtlarını silme", "leagues.exclude": "Sıralama dışı bırakma",
+      "sessions.hosts": "Kayıtlı olmayan bilgisayarın kayıtlarını silme"
+    },
+
+    /** Seçim sütununun genişliği: onay kutuları ve düzey düğmeleri satırdan satıra hizalı dursun. */
+    CONTROL_WIDTH: 210,
+
+    /** Yetki etiketini kısa ad + açıklamaya böler (açıklama yoksa boş). */
+    titleOf(key, label) {
+      if (Object.prototype.hasOwnProperty.call(this.TITLES, key)) {
+        return { title: this.TITLES[key], text: label };
+      }
+      const cut = /: | — | (?=\()/.exec(label);
+      return cut ? { title: label.slice(0, cut.index), text: label.slice(cut.index + cut[0].length) } : { title: label, text: "" };
+    },
+
+    /** Arama metni: küçük harf, Türkçe harfler yalın (ör. «goruntu» → «görüntü»). */
+    searchable(text) {
+      const plain = { "ç": "c", "ğ": "g", "ı": "i", "ö": "o", "ş": "s", "ü": "u", "â": "a", "î": "i", "û": "u" };
+      return String(text || "").toLocaleLowerCase("tr").replace(/[çğıöşüâîû]/g, c => plain[c]);
+    },
 
     /** Çift satırının düzeyleri: [model, etiket]. */
     LEVELS: [["none", "Yok"], ["view", "Görür"], ["manage", "Yönetir"]],
@@ -243,6 +285,11 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
     __pairOf: null,
     __levelRows: null,
     __hiddenBoxes: null,
+    __filterBar: null,
+    __filterField: null,
+    __onlySelected: null,
+    __openAllButton: null,
+    __noMatch: null,
     __boxes: null,
     __groups: null,
     __roleBar: null,
@@ -265,6 +312,11 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
     /** Katlanır grupların listesi (pencere bunu kaydırılabilir alana koyar). */
     getList() {
       return this.__list;
+    },
+
+    /** Listenin üstündeki süzgeç satırı (kaydırılan alanın dışında durur). */
+    getFilterBar() {
+      return this.__filterBar;
     },
 
     /** Seçili yetki anahtarları (katalog sırasıyla). */
@@ -376,53 +428,51 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
 
       this.__list = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
       groups.filter(g => g.keys.length).forEach(g => {
-        const header = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
+        const card = new qx.ui.container.Composite(new qx.ui.layout.VBox(0)).set({
+          decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "app-border", radius: 6 })
+        });
+        const header = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" })).set({ padding: [6, 10] });
         const toggle = new qx.ui.form.Button("▾").set({ appearance: "button", padding: [0, 6], width: 26, focusable: false });
         toggle.setToolTip(ankamon.ui.ToolTipPolicy.wrapped("Grubu aç / kapat"));
         const all = new qx.ui.form.CheckBox(g.label).set({ triState: true, font: "bold" });
         all.setToolTip(ankamon.ui.ToolTipPolicy.wrapped("Bu gruptaki bütün yetkileri seç / kaldır"
           + " (başka gruptaki gerekli üst yetkiler de seçilir)."));
-        const count = new qx.ui.basic.Label("").set({ textColor: "text-placeholder", minWidth: 36 });
-        const hint = new qx.ui.basic.Label(qx.bom.String.escape(g.hint)).set({ textColor: "text-placeholder", rich: true, wrap: true });
+        const count = new qx.ui.basic.Label("").set({ textColor: "app-muted", minWidth: 44, textAlign: "right" });
+        // Grup açıklaması tek satır; sığmazsa kısalır, tamamı ipucunda. Açıklamaya tıklamak da grubu açar/kapatır.
+        const hint = new qx.ui.basic.Label(g.hint).set({ textColor: "app-muted", allowGrowX: true, allowShrinkX: true, cursor: "pointer" });
+        hint.setToolTip(ankamon.ui.ToolTipPolicy.wrapped(g.hint, 460));
         header.add(toggle);
         header.add(all);
-        header.add(count);
         header.add(hint, { flex: 1 });
-        const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(2)).set({ marginLeft: 32, marginBottom: 4 });
+        header.add(count);
+        const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(0)).set({ padding: [0, 10, 6, 10] });
+        const rows = [];
         g.keys.forEach(key => {
           if (managed.has(key)) {
-            return; // görme yetkisinin satırında (__levelRow)
+            return; // görme yetkisinin satırında (__levelControl)
           }
           let depth = 0;
           for (let p = this.__parentOf.get(key); p && groupOf.get(p) === g.id; p = this.__parentOf.get(p)) {
             depth++;
           }
           const parent = this.__parentOf.get(key);
-          let label = qx.bom.String.escape(this.__labelOf.get(key));
           let tip = null;
+          let needs = null;
           if (parent && groupOf.get(parent) !== g.id) {
             // Üstü başka grupta: neden kendiliğinden işaretlendiği/kalktığı belli olsun. Çok yetkinin ortak üstü
             // ("Cihazları görüntüleme") her satırda tekrarlanınca liste kalabalıklaşıyordu: o yalnız ipucunda.
-            const short = this.__labelOf.get(parent).split(/[:(—]/)[0].trim();
+            const short = statics.titleOf(parent, this.__labelOf.get(parent)).title;
             tip = `Gerektirir: ${short} — bu yetki seçilince o da seçilir, o kaldırılınca bu da kalkar.`;
-            if (childCount.get(parent) < 8) {
-              label += ` <span style="opacity:.6">— gerektirir: ${qx.bom.String.escape(short)}</span>`;
-            }
+            needs = childCount.get(parent) < 8 ? short : null;
           }
-          if (this.__pairOf.has(key)) {
-            body.add(this.__levelRow(key, this.__pairOf.get(key), label, tip, depth));
-            return;
-          }
-          const box = new qx.ui.form.CheckBox(label).set({ rich: true, marginLeft: depth * 22 });
-          if (tip) {
-            box.setToolTip(ankamon.ui.ToolTipPolicy.wrapped(tip));
-          }
-          box.setUserData("key", key);
-          this.__boxes.set(key, box);
-          body.add(box);
+          const row = this.__row(key, this.__pairOf.get(key) || null, { tip, needs, depth, group: g });
+          rows.push(row);
+          body.add(row.widget);
         });
-        const group = { id: g.id, keys: g.keys, header, toggle, all, count, body, open: true };
-        toggle.addListener("execute", () => this.__setOpen(group, !group.open));
+        const group = { id: g.id, keys: g.keys, card, rows, header, toggle, all, count, body, open: true };
+        const flip = () => this.__setOpen(group, !group.open);
+        toggle.addListener("execute", flip);
+        hint.addListener("tap", flip);
         all.addListener("changeValue", e => {
           if (this.__quiet) {
             return;
@@ -446,19 +496,62 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
           }
           this.__applySet(next, `«${g.label}» grubu ${on ? "seçildi" : "kaldırıldı"}`);
         });
-        this.__list.add(header);
-        this.__list.add(body);
+        card.add(header);
+        card.add(body);
+        this.__list.add(card);
         this.__groups.push(group);
       });
     },
 
     /**
-     * Görür/Yönetir çiftinin satırı: «Yok / Görür / Yönetir» radyo düğmeleri + görme yetkisinin etiketi. İki yetkinin kutusu
-     * görünmez CheckBox'tır (__boxes); seçim onları değiştirir, bağımlılıklar ve roller onlar üzerinden çalışır, __update
-     * düğmeleri kutulardan yeniden işaretler.
+     * Bir yetkinin satırı: solda kısa ad ve tek satır açıklama, sağda hizalı seçim (tek yetkide onay kutusu, Görür/Yönetir
+     * çiftinde — manage dolu — düzey düğmeleri).
+     * @param opts {Map} {tip, needs, depth, group}
+     * @return {Map} {keys, text, widget} — süzgecin kullandığı satır kaydı
      */
-    __levelRow(view, manage, label, tip, depth) {
-      const Policy = ankamon.ui.ToolTipPolicy;
+    __row(view, manage, opts) {
+      const statics = this.constructor;
+      const { title, text } = statics.titleOf(view, this.__labelOf.get(view));
+      const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "middle" })).set({
+        padding: [5, 0, 5, 34 + opts.depth * 20],
+        decorator: new qx.ui.decoration.Decorator().set({ widthTop: 1, colorTop: "app-border" })
+      });
+      const words = new qx.ui.container.Composite(new qx.ui.layout.VBox(1));
+      words.add(new qx.ui.basic.Label(title).set({ allowGrowX: true, allowShrinkX: true }));
+      const detail = [opts.needs ? `Gerektirir: ${opts.needs}` : "", text].filter(Boolean).join(" · ");
+      if (detail) {
+        words.add(new qx.ui.basic.Label(detail).set({ textColor: "app-muted", allowGrowX: true, allowShrinkX: true }));
+      }
+      row.add(words, { flex: 1 });
+      const control = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" })).set({
+        width: statics.CONTROL_WIDTH, allowGrowX: false, allowShrinkX: false });
+      row.add(control);
+      let tip = this.__labelOf.get(view);
+      if (manage) {
+        this.__levelControl(control, view, manage);
+        tip = `Yok: bu ekran/sekme görünmez.\nGörür: ${this.__labelOf.get(view)}\nYönetir: ${this.__labelOf.get(manage)}`;
+      } else {
+        const box = new qx.ui.form.CheckBox("İzinli");
+        box.setUserData("key", view);
+        this.__boxes.set(view, box);
+        control.add(box);
+        words.setCursor("pointer");
+        words.addListener("tap", () => box.toggleValue());
+      }
+      // İpucu satırın tamamında (qx ipucu yöneticisi alt öğeden üst öğeye bakar); düz metin — wrapped kaçışlar.
+      row.setToolTip(ankamon.ui.ToolTipPolicy.wrapped(tip + (opts.tip ? `\n\n${opts.tip}` : ""), 520));
+      return {
+        keys: manage ? [view, manage] : [view], widget: row,
+        text: statics.searchable([title, this.__labelOf.get(view), manage ? this.__labelOf.get(manage) : "", opts.group.label].join(" "))
+      };
+    },
+
+    /**
+     * Görür/Yönetir çiftinin seçimi: «Yok / Görür / Yönetir» radyo düğmeleri. İki yetkinin kutusu görünmez CheckBox'tır
+     * (__boxes); seçim onları değiştirir, bağımlılıklar ve roller onlar üzerinden çalışır, __update düğmeleri kutulardan
+     * yeniden işaretler.
+     */
+    __levelControl(control, view, manage) {
       const viewBox = new qx.ui.form.CheckBox();
       const manageBox = new qx.ui.form.CheckBox();
       viewBox.setUserData("key", view);
@@ -467,19 +560,13 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       this.__boxes.set(manage, manageBox);
       this.__hiddenBoxes.push(viewBox, manageBox);
 
-      const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" })).set({ marginLeft: depth * 22 });
       const radios = new qx.ui.form.RadioGroup();
       const buttons = this.constructor.LEVELS.map(([level, caption]) => {
         const button = new qx.ui.form.RadioButton(caption).set({ model: level, focusable: false });
         radios.add(button);
-        row.add(button);
+        control.add(button);
         return button;
       });
-      const text = new qx.ui.basic.Label(label).set({ rich: true, wrap: true, allowGrowX: true, marginLeft: 6 });
-      row.add(text, { flex: 1 });
-      // İpucu satırın tamamında (qx ipucu yöneticisi alt öğeden üst öğeye bakar); düz metin — wrapped kaçışlar.
-      row.setToolTip(Policy.wrapped(`Yok: bu ekran/sekme görünmez.\nGörür: ${this.__labelOf.get(view)}\n`
-        + `Yönetir: ${this.__labelOf.get(manage)}` + (tip ? `\n\n${tip}` : ""), 520));
       radios.addListener("changeSelection", e => {
         const picked = e.getData()[0];
         if (this.__quiet || !picked) {
@@ -492,13 +579,57 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         viewBox.setValue(level !== "none");
       });
       this.__levelRows.push({ viewBox, manageBox, radios, buttons });
-      return row;
+    },
+
+    __buildFilterBar() {
+      const bar = this.__filterBar = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "middle" }));
+      this.__filterField = new qx.ui.form.TextField().set({ placeholder: "Özelliklerde ara… (ör. ekran, parola, rapor)", liveUpdate: true });
+      this.__filterField.addListener("changeValue", () => this.__applyFilter());
+      bar.add(this.__filterField, { flex: 1 });
+      this.__onlySelected = new qx.ui.form.CheckBox("Yalnız seçililer");
+      this.__onlySelected.addListener("changeValue", () => this.__applyFilter());
+      bar.add(this.__onlySelected);
+      this.__openAllButton = new qx.ui.form.Button("Tümünü aç").set({ padding: [3, 10] });
+      this.__openAllButton.addListener("execute", () => {
+        const open = !this.__groups.every(group => group.open);
+        this.__groups.forEach(group => this.__setOpen(group, open));
+      });
+      bar.add(this.__openAllButton);
+      this.__noMatch = new qx.ui.basic.Label("Aramaya uyan özellik yok.").set({ textColor: "app-muted", padding: 10, visibility: "excluded" });
+      this.__list.add(this.__noMatch);
+    },
+
+    /** Süzgeç: uyan satırlar görünür, grupları açık çizilir; süzgeç kalkınca grupların kendi açık/kapalı durumu döner. */
+    __applyFilter() {
+      const words = this.constructor.searchable(this.__filterField.getValue()).split(/\s+/).filter(Boolean);
+      const only = this.__onlySelected.getValue();
+      const active = only || words.length > 0;
+      let found = 0;
+      this.__groups.forEach(group => {
+        let shown = 0;
+        group.rows.forEach(row => {
+          const hit = words.every(word => row.text.includes(word)) && (!only || row.keys.some(key => this.__boxes.get(key).getValue()));
+          row.widget.setVisibility(hit ? "visible" : "excluded");
+          shown += hit ? 1 : 0;
+        });
+        found += shown;
+        group.card.setVisibility(shown ? "visible" : "excluded");
+        group.body.setVisibility(active || group.open ? "visible" : "excluded");
+        group.toggle.set({ enabled: !active, label: active || group.open ? "▾" : "▸" });
+        group.all.setEnabled(!active);
+      });
+      this.__openAllButton.setEnabled(!active);
+      this.__noMatch.setVisibility(found ? "excluded" : "visible");
     },
 
     __setOpen(group, open) {
+      if (!group.toggle.getEnabled()) {
+        return; // süzgeç etkin: gruplar süzgece göre açık (__applyFilter)
+      }
       group.open = open;
       group.toggle.setLabel(open ? "▾" : "▸");
       group.body.setVisibility(open ? "visible" : "excluded");
+      this.__openAllButton.setLabel(this.__groups.every(g => g.open) ? "Tümünü kapat" : "Tümünü aç");
     },
 
     /** Kullanıcı tek kutuyu değiştirdi: alt seçilince üst seçilir, üst kalkınca altlar kalkar. */

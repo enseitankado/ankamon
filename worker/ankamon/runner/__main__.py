@@ -42,6 +42,7 @@ from .. import activity, db, speedtest_history
 from ..executor import (accounts, backup, device_password, cast, diagnose, display, home_restore, hwfacts, hwphys, screenlock, session_probe, soundstate,
                         target_steps, tools, whoami, wol)
 from ..anomaly import disk_health
+from ..anomaly import after_hours_scan
 from ..anomaly import scan as anomaly_scan_mod
 from ..executor import client_unenroll, linux_pkg_cache, screen_client_cache, sevenzip_cache, smart_cache
 from ..executor.jobs import _action_dir, _device_access, _claim, _targets, _write_one, _write_results
@@ -328,7 +329,7 @@ def _device_event(conn, job_id: int, device_id: int, kind: str, text: str) -> No
 # Cihazda değil Ankamon sunucusunda çalışan görev türleri (backend SchedulesApi::serverTypes() ile aynı): çekirdeğinkiler +
 # eklentilerin sunucu görevleri (SERVER_JOB_TYPES).
 _SERVER_JOB_TYPES = ("linux_pkg_cache_update", "screen_client_cache_update",
-                     "device_tools_update", "sevenzip_cache_update", "smart_cache_update", "speedtest_run") + tuple(_EXT_SERVER_JOB_TYPES)
+                     "device_tools_update", "sevenzip_cache_update", "smart_cache_update", "speedtest_run", "after_hours_scan") + tuple(_EXT_SERVER_JOB_TYPES)
 
 # action.json "server_env": ["<sağlayıcı>"] — sunucunun hazır işleme verdiği ortam değişkenleri (cihaza uzaktan yönetim
 # bağlantısıyla, güvenilir kanaldan gider). Sağlayıcı fn(aile) → {AD: değer}; ör. vnc-install'a ekran istemcisi önbelleğinin
@@ -908,6 +909,12 @@ def _run_job(job) -> None:
                 general.add(kind, msg)
                 general.flush()
             job["summary"] = speedtest_history.run_scheduled(conn, say)
+        elif job["type"] == "after_hours_scan":
+            # Cihazsız (kullanıcı isteği 2026-12-20): mesai dışında açık kalan cihazlar Ankamon'un kendi kayıtlarından bulunur.
+            def say(kind, msg):
+                general.add(kind, msg)
+                general.flush()
+            job["summary"] = after_hours_scan.run(conn, job["params"] or {}, say)
         elif job["type"] == "linux_pkg_cache_update":
             # Cihazsız (Sistem ▸ Zamanlanmış görevler, aylık): Linux katılımının OpenSSH/ethtool paket önbelleğini
             # (/data/apt-cache, nginx /ankamon-apt/) üst depolardan günceller; iş alt süreçte (bkz. executor/linux_pkg_cache.py).

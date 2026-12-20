@@ -101,6 +101,8 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       "Bilgisayarı aç (WoL)": "power", "Bilgisayarı kapat": "power", "Bilgisayarı yeniden başlat": "power",
       "Bilgi kartı": "record", "Logları göster": "record",
       "Düzenle": "record", "Sil": "record", "İstemciyi kaldır…": "record", "Cihaz ekle…": "record",
+      // Grup sayfalarında kendi düğmesi var («Ekle» — page.Devices), çubukta yinelenmez.
+      "İstemci ekle…": "hidden",
       // Grup görünümünde (kullanıcı isteği 2026-12-10 — ui.network.GroupMemberRemoval).
       "Gruptan çıkar": "record",
       // Grup görünümünde (kullanıcı isteği 2026-12-11 — ui.network.SubgroupCreateWindow).
@@ -432,6 +434,22 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       });
       this.addAt(this.__separator(), items.length);
       return buttons;
+    },
+
+    /**
+     * Seçimden bağımsız iş düğmesi (ör. grup sayfalarında «Ekle» — kullanıcı isteği 2026-12-20): görünüm bölümünden sonra,
+     * cihaz işlerinden önce. @param spec {Map} {label, icon, tip, handler, at: çubuktaki sırası}
+     */
+    addTool(spec) {
+      const icon = this.__svgIcon(spec);
+      const button = new qx.ui.toolbar.Button(ankamon.ui.devices.ActionBar.toolHtml(icon, spec.label))
+        .set({ rich: true, show: "label", center: true, padding: [4, 3], minWidth: 46, toolTipText: spec.tip });
+      this.__flatten(button);
+      this.__registerTool(button, icon);
+      button.addListener("execute", () => spec.handler());
+      this.addAt(button, spec.at || 0);
+      this.addAt(this.__separator(), (spec.at || 0) + 1);
+      return button;
     },
 
     /**

@@ -428,7 +428,7 @@ qx.Class.define("ankamon.ui.network.SpeedHistory", {
           interval_minutes: 60, enabled: true, draft: true };
         ankamon.ui.system.ScheduleEditor.open(draft, res.types, () => ankamon.ui.Dialog.alert(
           "Zamanlanmış görev eklendi. Ölçümler çalıştıkça bu sekmede görünür."), res.server_types, res.ext_types || {}, res.ext_hints || {},
-        false, { systemTasks: [] });
+        false, { systemTasks: [], ntfyReady: res.ntfy_ready });
       } catch (e) {
         ankamon.ui.Dialog.error(e);
       } finally {

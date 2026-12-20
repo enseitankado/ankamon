@@ -76,7 +76,8 @@ qx.Class.define("ankamon.ui.StatusBar", {
       ["cpu", "CPU", 64, null],
       ["ram", "RAM", 190, null],
       ["disk", "Disk", 168, null],
-      ["net", "Ağ trafiği", 180, null]
+      ["net", "Ağ trafiği", 180, null],
+      ["temp", "Sıcaklık", 216, null]
     ],
     PREFS_KEY: "statusbar.panels",
     /** Panele tıklanınca açılan kaynak kullanımı ayrıntısı (ui.statusbar.ServerUsageWindow; yalnız yönetici) — ipucu satırı. */
@@ -84,7 +85,8 @@ qx.Class.define("ankamon.ui.StatusBar", {
       cpu: "en çok CPU kullanan süreçler ve ana makinenin toplam kullanımı",
       ram: "en çok bellek kullanan süreçler ve ana makinenin toplam kullanımı",
       disk: "diske en çok okuyup yazan süreçler, veri depolarının kapladığı alan ve ana makinenin disk kullanımı",
-      net: "ağ arabirimlerinin ve bağlantıların trafiği (en yoğun üstte), bağlantı hızına göre doluluk"
+      net: "ağ arabirimlerinin ve bağlantıların trafiği (en yoğun üstte), bağlantı hızına göre doluluk",
+      temp: "işlemci, disk ve anakart sıcaklıklarının geçmişi ve grafikleri"
     }
   },
 
@@ -1063,9 +1065,11 @@ qx.Class.define("ankamon.ui.StatusBar", {
         `Ankamon'un (konteynerin) bellek kullanımı, önbellek hariç (kullanılan / ${denom}). ` +
         "Ana makinedeki öteki programlar dahil değil." +
         (s.mem_cache_mb ? `\nAyrıca ${this.__formatMb(s.mem_cache_mb)} önbellek (gerektiğinde kendiliğinden boşaltılır).` : "") +
+        (s.mem_estimated ? "\nBu sunucunun çekirdeğinde konteyner bellek sayacı kapalı; değer Ankamon süreçlerinin belleğinden hesaplanır." : "") +
         warnLine(memWarn ? warnings[warnings.length - 1] : "")));
       P.disk.setToolTipText(this.__usageTip("disk",
         "Ankamon'un (konteynerin) diske okuma (↓) / yazma (↑) hızı. Ana makinedeki öteki programlar dahil değil."));
+      this.__showTemps(s.temps || null);
       const ifaces = (s.net_ifaces || []).join(", ");
       P.net.setToolTipText(this.__usageTip("net",
         `Ana makinenin bütün ağ kartlarının${ifaces ? " (" + ifaces + ")" : ""} alma (↓) / gönderme (↑) hızı. ` +
@@ -1074,6 +1078,30 @@ qx.Class.define("ankamon.ui.StatusBar", {
       if (this.__panelOn("ssh")) {
         this.__showSsh();
       }
+    },
+
+    /**
+     * Sıcaklık paneli (kullanıcı isteği 2026-12-20): işlemci, disk, anakart — sıcak sınırını aşan değer kırmızı.
+     * @param temps {Map|null} {cpu, disk, board} °C; sensörü olmayan null
+     */
+    __showTemps(temps) {
+      const panel = this.__panels.temp;
+      if (!panel) {
+        return;
+      }
+      const S = ankamon.ui.statusbar.SensorHistory;
+      const t = temps || {};
+      const part = (kind, label) => {
+        const v = t[kind];
+        if (v === null || v === undefined) {
+          return `${label} —`;
+        }
+        const text = `${label} ${Math.round(v)}°`;
+        return v >= S.HOT[kind] ? `<span style="color:#e74c3c;font-weight:bold">⚠ ${text}</span>` : text;
+      };
+      panel.setText(`${part("cpu", "CPU")} · ${part("disk", "Disk")} · ${part("board", "Anakart")}`);
+      const line = kind => `${S.KINDS[kind][0]}: ` + (t[kind] === null || t[kind] === undefined ? S.MISSING[kind] : S.degrees(t[kind]));
+      panel.setToolTipText(this.__usageTip("temp", "Ankamon sunucusunun sıcaklıkları\n" + ["cpu", "disk", "board"].map(line).join("\n")));
     },
 
     async __poll() {

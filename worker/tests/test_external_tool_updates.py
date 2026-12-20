@@ -62,7 +62,8 @@ class CoreTypesConsistencyTest(unittest.TestCase):
         self.assertEqual(set(core), {"linux_pkg_cache_update", "screen_client_cache_update", "device_tools_update",
                                      "sevenzip_cache_update", "smart_cache_update"})
         schedules = _read("backend/src/Api/SchedulesApi.php")
-        self.assertEqual(set(core), set(_php_list(schedules, "SERVER_TYPES")))
+        # Dış araç güncellemesi olmayan sunucu görevleri sahibe özel değildir (ölçüm ve tarama).
+        self.assertEqual(set(core), set(_php_list(schedules, "SERVER_TYPES")) - {"speedtest_run", "after_hours_scan"})
         jobs = _read("backend/src/Api/JobsApi.php")
         runner = _read("worker/ankamon/runner/__main__.py")
         m = re.search(r"_SERVER_JOB_TYPES = \((.*?)\) \+", runner, re.S)

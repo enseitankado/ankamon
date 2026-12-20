@@ -437,6 +437,11 @@ ${data.rows.map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join("")}</tr>`).jo
       return libs[kind];
     },
 
+    /** PDF kütüphanesi (ilk istekte yüklenir) — grid dışı raporlar da kullanır (ui.anomaly.ReportWindow). */
+    loadPdfMake() {
+      return this.__load("pdfmake");
+    },
+
     async __pdf(data, name) {
       const pdfMake = await this.__load("pdfmake");
       const n = data.columns.length;

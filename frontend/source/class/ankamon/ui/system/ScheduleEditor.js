@@ -53,7 +53,7 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
      */
     GROUPS: [
       { id: "commands", label: "Cihaz komutları", types: ["action", "command"] },
-      { id: "checks", label: "Denetim ve tarama", types: ["diagnose", "anomaly_scan", "speedtest_run"] },
+      { id: "checks", label: "Denetim ve anomali taraması", types: ["anomaly_scan", "after_hours_scan", "diagnose", "speedtest_run"] },
       { id: "power", label: "Ekran ve güç", types: ["wol", "wake", "sleep", "screen_lock", "screen_unlock", "logout"] },
       { id: "ankamon", label: "Ankamon (varsayılan)",
         types: ["linux_pkg_cache_update", "screen_client_cache_update", "device_tools_update", "sevenzip_cache_update",
@@ -64,6 +64,9 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
     HINTS: {
       diagnose: "Haftalık otomatik uzak bağlantı denetiminin aynısı: sonuç Sağlık ▸ Denetle (denetim raporları) ve Sağlık ▸ Durum'a yansır. Kapalı cihazlar denetlenemez.",
       anomaly_scan: "Seçilen sürekli izleme denetimlerinin cihazda anlık yoklaması: sonuç Sağlık ▸ Denetle'ye yansır.",
+      after_hours_scan: "Görev çalıştığı anda açık olan cihazları bulur ve görev sonucuna adlarıyla yazar; bulunanlar Sağlık ▸ " +
+        "Rapor'a «Açık kalan cihaz» olarak eklenir. Cihazlara bağlanmaz: ağ taraması, gelen loglar ve Ankamon yoklamasından " +
+        "okunur. Mesai bitiminden sonraki bir saate (ör. her gün 19:00) kurun.",
       speedtest_run: "Ankamon sunucusunun internet hızını (her ağ arabiriminde gecikme, indirme ve yükleme) ölçer ve sonucu Ağlar ▸ " +
         "Hız testi ▸ Geçmiş sekmesine ekler. Ölçüm ~15 sn/arabirim sürer ve hattı doldurur; sık aralıklar ağı yorar — saatte bir " +
         "ya da daha seyrek önerilir. Görev cihazlarda değil Ankamon sunucusunda çalışır (hedef seçilmez).",
@@ -119,7 +122,7 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
      * @param readOnly {Boolean?} yalnız göster (kullanıcı isteği 2026-12-10: Zamanlanmış görevler'de yalnız Görür yetkisi ya da
      *   görevin işini yapma yetkisi yok — SchedulesApi editable); Kaydet yok.
      * @param extra {Map?} {systemTasks: sistem görevi satırları (SchedulesApi system_tasks) — «Ankamon (varsayılan)» türünün
-     *   görev listesine girer; onEditSystem(task): birini seçip «Zamanlamasını düzenle» denince çağrılır}
+     *   görev listesine girer; onEditSystem(task): birini seçip «Zamanlamasını düzenle» denince çağrılır; ntfyReady: Sağlık ▸ Bildirimler'de konu tanımlı (bildirim kutusu açılır)}
      */
     async open(schedule, types, onSaved, serverTypes, extTypes = {}, extHints = {}, readOnly = false, extra = {}) {
       let loaded;
@@ -251,6 +254,8 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
           current = this.__commandBody(typeBody, same ? req : null);
         } else if (type === "anomaly_scan") {
           current = this.__kindsBody(typeBody, kinds, same ? req : null);
+        } else if (type === "after_hours_scan") {
+          current = this.__afterHoursBody(typeBody, same ? req : null);
         } else if (extTypes[type] && !types[type]) {
           // Eklentinin görev türü (ör. Antivirüs taraması): alanları eklentinin hazır komutu çizer, gövdeyi o verir.
           const entry = extEntryOf(type);
@@ -436,6 +441,20 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
 
       const enabled = new qx.ui.form.CheckBox("Etkin (zamanı gelince çalışır)").set({ value: s.enabled !== false, marginTop: 6 });
       body.add(enabled);
+      // Görev bitince bildirim (kullanıcı isteği 2026-12-20): Sağlık ▸ Bildirimler'de konu yoksa soluk, nedeni ipucunda.
+      const notify = new qx.ui.form.CheckBox("Bitince sonucunu telefona bildir").set({ value: !!s.notify, showToolTipWhenDisabled: true });
+      body.add(notify);
+      const syncNotify = () => {
+        const spread = repeatBox.getSelection()[0].getModel() === "spread";
+        notify.set({
+          enabled: !!extra.ntfyReady && !spread,
+          toolTipText: !extra.ntfyReady ? "Sağlık ▸ Bildirimler'den bir bildirim konusu ayarlayın"
+            : spread ? "Gün içine dağıtılan görevin tek bir bitişi olmadığından sonucu bildirilmez"
+              : "Görev her bittiğinde sonucu tek satırlık bildirim olarak Sağlık ▸ Bildirimler'deki konuya gönderilir"
+        });
+      };
+      repeatBox.addListener("changeSelection", syncNotify);
+      syncNotify();
 
       const save = new qx.ui.form.Button("Kaydet");
       saveButton = save;
@@ -462,7 +481,7 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
           return;
         }
         const payload = {
-          id: s.id || undefined, name: (name.getValue() || "").trim(), enabled: enabled.getValue(), job,
+          id: s.id || undefined, name: (name.getValue() || "").trim(), enabled: enabled.getValue(), notify: notify.getValue(), job,
           target_mode: server ? "none" : targetAll.getValue() ? "all_online" : "devices",
           device_ids: server ? [] : [...picker.chosen()], repeat,
           target_os: families.length === osChecks.length ? [] : families
@@ -651,6 +670,33 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
           return { type: "command", commands };
         }
       };
+    },
+
+    /** Mesai dışında açık kalan cihazlar (worker anomaly/after_hours_scan.py): mesai dışının tanımı ve kapsam. */
+    __afterHoursBody(box, req) {
+      box.add(new qx.ui.basic.Label(qx.bom.String.escape(this.HINTS.after_hours_scan)).set({ rich: true, wrap: true, textColor: "app-muted" }));
+      const choice = (title, options, chosen) => {
+        box.add(new qx.ui.basic.Label(title).set({ marginTop: 4 }));
+        const group = new qx.ui.form.RadioGroup();
+        options.forEach(([value, label]) => {
+          const radio = new qx.ui.form.RadioButton(label).set({ model: value });
+          group.add(radio);
+          box.add(radio);
+          if (value === chosen) {
+            group.setSelection([radio]);
+          }
+        });
+        return () => group.getSelection()[0].getModel();
+      };
+      const hours = choice("Mesai dışı:", [
+        ["facility", "Sistem ▸ Ayarlar ▸ Kuruluş'taki çalışma saatlerine göre"],
+        ["always", "Görevin çalıştığı an mesai dışı sayılır"]
+      ], (req && req.hours) || "facility");
+      const scope = choice("Bakılacak cihazlar:", [
+        ["all", "Bütün varlıklar (Ağ ▸ Varlıklar; Ankamon sunucusu hariç)"],
+        ["managed", "Yalnız yönetilen cihazlar"]
+      ], (req && req.scope) || "all");
+      return { values: () => ({ type: "after_hours_scan", hours: hours(), scope: scope() }) };
     },
 
     /** Anomali taraması: anlık taranabilen sürekli izleme denetimleri. */

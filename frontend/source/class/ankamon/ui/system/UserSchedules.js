@@ -71,6 +71,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
     __schedules: null,
     __systemTasks: null,
     __runsData: null,
+    __ntfyReady: false,
     __types: null,
     __serverTypes: null,
     __buttons: null,
@@ -133,7 +134,8 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
         { id: "next", label: "Sonraki", width: 140 },
         { id: "last", label: "Son çalışma", width: 140 },
         { id: "result", label: "Son sonuç", width: 170 },
-        { id: "state", label: "Durum", width: 80 }
+        { id: "state", label: "Durum", width: 80 },
+        { id: "notify", label: "Bildirim", width: 70 }
       ], { prefsKey: "system.userSchedules.columns", checkable: true, filterable: true });
       const builtin = row => !!((this.__byKey || {})[row[0]] || {}).builtin;
       // Etkin olmayan görevin satırı sönük/italik (kullanıcı isteği 2026-12-12); sistem görevi satırı ayrı renkte.
@@ -195,6 +197,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       this.__schedules = d.schedules;
       this.__systemTasks = d.system_tasks || [];
       this.__runsData = d.runs;
+      this.__ntfyReady = !!d.ntfy_ready; // Sağlık ▸ Bildirimler'de konu tanımlı (görev bitince bildirim)
       this.__canManage = d.can_manage !== false;
       this.__fill();
       // Bekleyen hesap/elle çalıştırma varsa kısa süre sonra yeniden okunur (worker ≤10 sn).
@@ -240,7 +243,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
             : s.repeat === "spread" ? "gün içinde, rastgele sırayla"
             : s.next_run_at ? at(s.next_run_at) : "hesaplanıyor…",
           at(s.last_run_at), s.last_status ? F.jobStatus(s.last_status) + (s.last_summary ? " · " + s.last_summary : "") : "",
-          s.enabled ? "Etkin" : "Durdu"
+          s.enabled ? "Etkin" : "Durdu", s.notify ? "Bitince" : ""
         ]);
       });
       this.__systemTasks.forEach(t => {
@@ -251,7 +254,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
           this.__systemWhen(t), t.enabled ? at(t.next_run_at) : "—", at(t.last_run_at),
           t.running ? "Çalışıyor…" : t.last_ok === null ? "" : (t.last_ok ? "Başarılı" : "Hatalı") +
             (t.last_summary ? " · " + t.last_summary : ""),
-          t.enabled ? "Etkin" : "Durdu"
+          t.enabled ? "Etkin" : "Durdu", ""
         ]);
       });
       this.__rows = rows;
@@ -405,7 +408,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       }
       ankamon.ui.system.ScheduleEditor.open(s, this.__types, reload, this.__serverTypes, this.__extTypes || {},
         this.__extHints || {}, readOnly, {
-          systemTasks: this.__systemTasks || [],
+          systemTasks: this.__systemTasks || [], ntfyReady: this.__ntfyReady,
           onEditSystem: t => ankamon.ui.system.SystemTaskEditor.open(Object.assign({}, t, { editable: this.__editable(t) }), reload)
         });
     },

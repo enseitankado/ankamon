@@ -102,11 +102,25 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       });
     },
 
-    open() {
+    /** Kullanıcı istemci ekleyebilir mi (backend EnrollApi::allowed; asıl denetim sunucuda). */
+    allowed(user) {
+      const features = (user && user.features) || [];
+      return !!user && (!!user.is_admin || features.includes("devices.enroll") || features.includes("devices.manage"));
+    },
+
+    /** «İstemci ekle…» sağ menü maddesi; yetki yoksa null. @param groupId {Integer?} açık varlık grubu (hedef olarak seçili gelir) */
+    menuButton(user, groupId) {
+      return this.allowed(user)
+        ? ankamon.ui.DeviceOps.menuButton(ankamon.ui.Shell.ICON.add || "＋", "İstemci ekle…", () => this.open(groupId)) : null;
+    },
+
+    /** @param groupId {Integer?} istemcinin ekleneceği varlık grubu (pencerede değiştirilebilir) */
+    open(groupId) {
       const W = ankamon.ui.devices.EnrollDialog;
       if (!W.__instance || W.__instance.isDisposed()) {
         W.__instance = new W();
       }
+      W.__instance.setGroup(groupId || 0);
       W.__instance.__win.open();
       W.__instance.__win.setActive(true);
       return W.__instance;
@@ -144,6 +158,18 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
     __sig: null,
     __minutes: 60,
     __uses: 1,
+    __group: 0,
+    __last: null,
+
+    /** Hedef varlık grubu (pencere zaten açıksa yeniden çizilir). */
+    setGroup(id) {
+      if (id !== this.__group) {
+        this.__group = id;
+        if (this.__last) {
+          this.__render(this.__last);
+        }
+      }
+    },
 
     async __load(force) {
       let res;
@@ -165,6 +191,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         return;
       }
       this.__sig = sig;
+      this.__last = res;
       this.__render(res);
     },
 
@@ -193,11 +220,30 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       const uses = new qx.ui.form.Spinner(1, this.__uses, 200).set({ width: 70, toolTipText: "Bu komutla en çok kaç bilgisayar katılabilir" });
       uses.addListener("changeValue", e => (this.__uses = e.getData()));
       bar.add(uses);
+      // Hedef grup (kullanıcı isteği 2026-12-20): grup sayfasından açılınca o grup seçili gelir; varlık erişimi gruplarla sınırlı
+      // kullanıcı yalnız kendi gruplarını görür ve birini seçmek zorundadır.
+      const groups = res.groups || [];
+      if (groups.length) {
+        bar.add(new qx.ui.basic.Label("Grup:"));
+        const pick = new qx.ui.form.SelectBox().set({ minWidth: 160, toolTipText: "Eklenen istemci bu varlık grubuna konur" });
+        const options = (res.group_required ? [] : [{ id: 0, name: "(grup yok)" }]).concat(groups);
+        options.forEach(g => {
+          const item = new qx.ui.form.ListItem(g.name, null, g.id);
+          pick.add(item);
+          if (g.id === this.__group) {
+            pick.setSelection([item]);
+          }
+        });
+        this.__group = pick.getSelection()[0].getModel();
+        pick.addListener("changeSelection", e => (this.__group = e.getData()[0].getModel()));
+        bar.add(pick);
+      }
+      const blocked = res.group_required && !groups.length;
       const make = new qx.ui.form.Button(res.tokens.length ? "Yeni komut üret" : "Komut üret");
       make.addListener("execute", async () => {
         make.setEnabled(false);
         try {
-          await ankamon.io.Api.post("/enroll", { minutes: this.__minutes, max_uses: this.__uses });
+          await ankamon.io.Api.post("/enroll", { minutes: this.__minutes, max_uses: this.__uses, group_id: this.__group || null });
           await this.__load(true);
         } catch (e) {
           ankamon.ui.Dialog.error(e);
@@ -211,6 +257,11 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         bar.add(trust);
       }
       body.add(bar);
+      if (blocked) {
+        make.setEnabled(false);
+        body.add(label("Varlık erişiminiz gruplarla sınırlı ve hiçbir grupta Yönetme yetkiniz yok: istemci ekleyemezsiniz. " +
+          "Yöneticiden bir varlık grubunda Yönetme yetkisi isteyin.", { textColor: "error" }));
+      }
 
       res.tokens.forEach(t => {
         const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(6)).set({
@@ -219,6 +270,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         const left = Math.max(0, t.expires_at - Math.floor(Date.now() / 1000));
         box.add(label(`<b>Kod ${esc(t.code)}</b> — ${left >= 3600 ? Math.floor(left / 3600) + " sa " : ""}${Math.ceil(left % 3600 / 60)} dk ` +
           `daha geçerli (${F.dateTime(t.expires_at * 1000)}'e kadar) · ${t.uses}/${t.max_uses} cihaz katıldı · betik ${t.fetches} kez çekildi` +
+          (t.group ? ` · grup: ${esc(t.group)}` : "") +
           (t.created_by ? ` · üreten: ${esc(t.created_by)}` : "")));
         ankamon.ui.devices.EnrollDialog.addCommands(box, t.commands, res.ssh_user, res.missing);
         if (t.requests.length) {

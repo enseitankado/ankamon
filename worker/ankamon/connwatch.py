@@ -42,7 +42,7 @@ import re
 import subprocess
 import time
 
-from . import serverusage
+from . import serversensors, serverusage
 
 DIR = "/run/ankamon/ssh-activity"
 WANT = os.path.join(DIR, "want")
@@ -203,6 +203,8 @@ def main() -> None:
         # O pencere açıkken döngü serverusage.FAST_INTERVAL'de bir döner (pencere saniyede 2 kez tazelenir; Süreçler'in Ağ
         # sütunu ve Ağ sekmesinin bağlantıları da buradan), yalnız SSH etkinliği penceresi açıkken INTERVAL'de.
         serverusage.tick()
+        # Alt çubuğun Sıcaklık paneli (kullanıcı isteği 2026-12-20): 10 sn'de bir birkaç küçük /sys dosyası.
+        serversensors.tick()
         interval = serverusage.FAST_INTERVAL if serverusage.active() else INTERVAL
         try:
             fresh = time.time() - os.path.getmtime(WANT) < WANT_SECONDS

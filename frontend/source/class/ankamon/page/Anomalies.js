@@ -278,7 +278,7 @@ qx.Class.define("ankamon.page.Anomalies", {
           text: ankamon.page.Anomalies.describe(a)
         }));
         if (this.__history) {
-          this.__history.setData(rows, from);
+          this.__history.setData(rows, from, (ankamon.page.Anomalies.PERIODS.find(p => p[0] === this.__days) || [])[1]);
         }
         // Denetle ▸ ③ Sonuçlar: süren sürekli izleme bulguları da birleşik grid'de (kaynağı loglar/ölçümler).
         if (this.__scan) {

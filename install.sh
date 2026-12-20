@@ -576,6 +576,43 @@ install_avahi() {
     as_root systemctl enable --now avahi-daemon >/dev/null 2>&1 || true
 }
 
+# Sıcaklık sensörleri (kullanıcı isteği 2026-12-20): alt çubuktaki işlemci, disk ve anakart sıcaklıkları ana makinenin çekirdek
+# sürücülerinden okunur (worker serversensors.py; konteyner /sys'i paylaşır). lm-sensors kurulur, sürücüler yüklenir ve açılışta
+# yüklenecek biçimde /etc/modules-load.d/ankamon-sensors.conf'a yazılır: drivetemp (SATA disk), işlemcinin sürücüsü ve
+# sensors-detect'in bulduğu anakart yongası. NVMe diskin ve ARM kartlarının sürücüsü çekirdekte hazırdır. Sanal makinede gerçek
+# sensör olmadığından atlanır; sensör bulunamaması kurulumu durdurmaz.
+configure_sensors() {
+    local conf=/etc/modules-load.d/ankamon-sensors.conf mods="drivetemp" found="" m loaded=""
+    if have systemd-detect-virt && systemd-detect-virt -q 2>/dev/null; then return 0; fi
+    if ! have sensors && [ ! -x /usr/sbin/sensors-detect ] && have apt-get; then
+        say "Sıcaklık sensörü araçları (lm-sensors) kuruluyor…"
+        as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -q lm-sensors </dev/null >/dev/null 2>&1 \
+            || warn "lm-sensors kurulamadı; anakart sıcaklığı görünmeyebilir."
+    fi
+    case "$(uname -m)" in
+        x86_64|amd64|i?86)
+            if grep -q GenuineIntel /proc/cpuinfo; then mods="$mods coretemp"; fi
+            if grep -q AuthenticAMD /proc/cpuinfo; then mods="$mods k10temp"; fi
+            if [ -f "$conf" ]; then
+                # Önceki kurulumda bulunanlar: donanım her güncellemede yeniden taranmaz (yeniden taramak için dosyayı silin).
+                found=$(grep -v '^#' "$conf" | tr '\n' ' ') || found=""
+            elif [ -x /usr/sbin/sensors-detect ]; then
+                # --auto yalnız güvenli soruları varsayılanla yanıtlar; bulunan sürücüler "#----cut here----" arasında listelenir.
+                found=$(as_root /usr/sbin/sensors-detect --auto </dev/null 2>/dev/null \
+                    | awk '/^#----cut here----/{on=!on; next} on && /^[a-z0-9_-]+$/ {print}' | sort -u | tr '\n' ' ') || found=""
+            fi
+            mods="$mods $found" ;;
+    esac
+    # shellcheck disable=SC2086 # sürücü listesi bilerek bölünür
+    for m in $(printf '%s\n' $mods | awk 'NF && !seen[$0]++'); do
+        if as_root modprobe "$m" >/dev/null 2>&1; then loaded="$loaded$m"$'\n'; fi
+    done
+    if [ -n "$loaded" ]; then
+        printf '# ankamon (install.sh): sunucu sicaklik sensorleri\n%s' "$loaded" | as_root tee "$conf" >/dev/null
+    fi
+    return 0
+}
+
 # Sunucuda güvenlik duvarı (ufw ya da firewalld) etkinse ad çözümü sorguları içeri alınır: mDNS 5353/udp, LLMNR 5355/udp ve
 # 5355/tcp (IPv4 ve IPv6; iki araç da kuralı iki aileye birden uygular). Etkin duvar yoksa ya da kural varsa dokunulmaz.
 configure_name_firewall() {
@@ -1106,6 +1143,7 @@ ui_step 4 80
 UI_TASK="Ağ ve sistem ayarları yapılıyor"; ui_save
 install_avahi || true
 configure_avahi || warn "Avahi ayarlanamadı; istemciler sunucuya IP adresiyle bağlanabilir."
+configure_sensors || warn "Sıcaklık sensörleri ayarlanamadı; alt çubuktaki sıcaklıklar eksik olabilir."
 configure_name_firewall || warn "Güvenlik duvarında ad çözümü portları açılamadı; istemciler sunucuya IP adresiyle bağlanabilir."
 configure_netguard || warn "Ağlar arası yalıtım ayarlanamadı."
 configure_hostctl || warn "Bilgisayar adı yardımcısı kurulamadı; ad arayüzden değiştirilemeyecek."

@@ -77,8 +77,9 @@ final class NtfyApi
                         m.device_id, COALESCE(NULLIF(d.label, ''), NULLIF(d.hostname, ''), host(d.ip), d.mac::text) AS device_name
                  FROM ntfy_messages m LEFT JOIN devices d ON d.id = m.device_id
                  -- Cihaz kaydı olmayan varlığın bildirimi (yeni varlık: MAC/IP; açık kalan cihaz: bütün tesisin toplu ad
-                 -- listesi) varlık grubu kısıtlı kullanıcıya gösterilmez (bkz. AnomaliesApi::ASSET_KINDS).
-                 WHERE m.kind IS NULL OR m.kind NOT IN ('" . implode("', '", AnomaliesApi::ASSET_KINDS) . "') OR m.device_id IS NOT NULL
+                 -- listesi) varlık grubu kısıtlı kullanıcıya gösterilmez (bkz. AnomaliesApi::ASSET_KINDS);
+                 -- zamanlanmış görev sonucu (schedule_result) da bütün tesisin cihaz adlarını taşıyabilir.
+                 WHERE m.kind IS NULL OR m.kind NOT IN ('" . implode("', '", [...AnomaliesApi::ASSET_KINDS, 'schedule_result']) . "') OR m.device_id IS NOT NULL
                        OR CURRENT_USER <> 'ankamon_scoped'
                  ORDER BY m.sent_at DESC, m.id DESC LIMIT 1000"
             ),

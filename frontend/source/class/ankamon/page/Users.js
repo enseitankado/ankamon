@@ -190,6 +190,7 @@ qx.Class.define("ankamon.page.Users", {
           win.add(new qx.ui.basic.Label("Listede yalnız sizin yetkileriniz var: yeni kullanıcıya kendinizde olmayan yetki, yönetici " +
             "yetkisi ya da kullanıcı ekleme yetkisi verilemez.").set({ textColor: "app-muted", rich: true }));
         }
+        win.add(picker.getFilterBar()); // arama + yalnız seçililer + tümünü aç (kullanıcı isteği 2026-12-20)
         const list = picker.getList();
         // Bütün gruplar katlı gelir (kullanıcı isteği 2026-12-03: "kullanılabilir özellikler listesi her zaman folded
         // gelsin"); grup açılınca liste kaydırılır. Liste alanı katlı listenin boyu kadar, en az 240 px (bir grup açılınca

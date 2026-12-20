@@ -204,6 +204,48 @@ final class ServerUsageApi
         return ['ok' => @touch(self::DIR . '/space-request')];
     }
 
+    /**
+     * GET /api/system/usage/sensors?from=<epoch>&to=<epoch>&buckets=<n> — sunucunun sıcaklıkları (kullanıcı isteği 2026-12-20):
+     * anlık sensörler (worker serversensors.py) ve geçmiş (tasks/server_sensors.py, dakikada bir). Geçmiş zaman kovalarına
+     * toplanır: sensör başına [t, ortalama, en düşük, en yüksek].
+     */
+    public function sensors(Request $request, array $user): array
+    {
+        $now = self::readFresh(self::DIR . '/sensors.json', 60);
+        $to = (int) $request->query('to', '0') ?: time();
+        $from = (int) $request->query('from', '0') ?: $to - 86400;
+        $buckets = max(20, min(800, (int) $request->query('buckets', '240')));
+        $need = max(60, (int) ceil(max(60, $to - $from) / $buckets));
+        $bucket = 86400;
+        foreach ([60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 21600, 43200] as $size) {
+            if ($size >= $need) {
+                $bucket = $size;
+                break;
+            }
+        }
+        $series = [];
+        foreach (Db::all(
+            'SELECT (ts / ?::bigint) * ?::bigint AS t, sensor, max(kind) AS kind, max(label) AS label,
+                    avg(value) AS a, min(value) AS lo, max(value) AS hi
+             FROM server_sensor_history WHERE ts BETWEEN ? AND ? GROUP BY 1, 2 ORDER BY 1',
+            [$bucket, $bucket, $from, $to]
+        ) as $r) {
+            $id = (string) $r['sensor'];
+            $series[$id] ??= ['id' => $id, 'kind' => $r['kind'], 'label' => $r['label'], 'points' => []];
+            $series[$id]['label'] = $r['label'];
+            $series[$id]['points'][] = [(int) $r['t'], round((float) $r['a'], 1), round((float) $r['lo'], 1), round((float) $r['hi'], 1)];
+        }
+        return [
+            'ready' => $now !== null,
+            'current' => $now,
+            'from' => $from,
+            'to' => $to,
+            'bucket' => $bucket,
+            'first' => (int) Db::value('SELECT min(ts) FROM server_sensor_history'),
+            'series' => array_values($series),
+        ];
+    }
+
     /** @return array<int, string> supervisord programlarının ana süreçleri: pid → program adı */
     private static function supervisorPrograms(): array
     {
@@ -327,11 +369,11 @@ final class ServerUsageApi
         return str_replace('.', ',', $i === 0 ? (string) $bytes : sprintf($v >= 100 ? '%.0f' : '%.1f', $v)) . ' ' . $units[$i];
     }
 
-    /** Ölçüm dosyası (STALE_SECONDS'tan tazeyse) — yoksa null. */
-    private static function readFresh(string $path): ?array
+    /** Ölçüm dosyası ($stale saniyeden tazeyse) — yoksa null. */
+    private static function readFresh(string $path, int $stale = self::STALE_SECONDS): ?array
     {
         $data = json_decode((string) @file_get_contents($path), true);
-        if (!is_array($data) || !isset($data['ts']) || $data['ts'] < time() - self::STALE_SECONDS) {
+        if (!is_array($data) || !isset($data['ts']) || $data['ts'] < time() - $stale) {
             return null;
         }
         return $data;

@@ -37,6 +37,9 @@ kendiliğinden SİLİNİR (tükenen tek görev; kullanıcı isteği 2026-12-14 �
 
 Zaman: konteynerin yerel saati (TZ, varsayılan Europe/Istanbul). Worker kapalıyken kaçırılan çalıştırmalar
 birikmez: açılınca bir kez çalışır, sonraki zaman şimdiden hesaplanır. Hızlı turda (10 sn) çalışır.
+
+Bildirim (notify — kullanıcı isteği 2026-12-20): işaretli görevin her çalıştırması bitince sonucu tek satırlık ntfy bildirimi
+olarak Sağlık ▸ Bildirimler'deki konuya gider (_send_notifications). Konu tanımlı değilse gönderilmez.
 """
 
 from __future__ import annotations
@@ -46,6 +49,7 @@ import json
 import logging
 
 from .. import activity, asset_scope_access, ssh_trust
+from ..executor import ntfy
 
 log = logging.getLogger(__name__)
 
@@ -134,8 +138,8 @@ def _params(conn, s: dict) -> dict:
 
 
 def _skip(conn, s: dict, manual: bool, note: str) -> None:
-    conn.execute("INSERT INTO user_schedule_runs (schedule_id, schedule_name, manual, note) VALUES (%s, %s, %s, %s)",
-                 (s["id"], s["name"], manual, note))
+    conn.execute("INSERT INTO user_schedule_runs (schedule_id, schedule_name, manual, note, notify_pending) VALUES (%s, %s, %s, %s, %s)",
+                 (s["id"], s["name"], manual, note, bool(s.get("notify"))))
     conn.execute("UPDATE user_schedules SET last_run_at = now(), last_job_id = NULL WHERE id = %s", (s["id"],))
     log.info("zamanlanmış görev #%s (%s) çalışmadı — %s", s["id"], s["name"], note)
 
@@ -167,8 +171,8 @@ def fire(conn, s: dict, manual: bool, ids: list[int] | None = None) -> int | Non
         ).fetchone()["id"]
         if ids:
             conn.execute("INSERT INTO job_targets (job_id, device_id) SELECT %s, unnest(%s::int[])", (job_id, ids))
-        conn.execute("INSERT INTO user_schedule_runs (schedule_id, schedule_name, job_id, manual) VALUES (%s, %s, %s, %s)",
-                     (s["id"], s["name"], job_id, manual))
+        conn.execute("INSERT INTO user_schedule_runs (schedule_id, schedule_name, job_id, manual, notify_pending) VALUES (%s, %s, %s, %s, %s)",
+                     (s["id"], s["name"], job_id, manual, bool(s.get("notify"))))
         conn.execute("UPDATE user_schedules SET last_run_at = now(), last_job_id = %s WHERE id = %s", (job_id, s["id"]))
         conn.execute("SELECT pg_notify('ankamon_jobs', %s)", (str(job_id),))
     where = "Ankamon sunucusunda" if s["target_mode"] == "none" else f"{len(ids)} cihaz"
@@ -211,7 +215,43 @@ def _exhausted(conn, s: dict) -> None:
     log.info("zamanlanmış görev #%s (%s): bütün hedeflerde çalıştı, silindi", s["id"], s["name"])
 
 
+# Bir turda en çok bu kadar bildirim: ulaşılamayan ntfy sunucusu (15 sn zaman aşımı) hızlı turu uzatmasın.
+NOTIFY_PER_TURN = 2
+# Bundan eski bekleyen bildirim gönderilmez (worker uzun süre kapalıydı, iş hiç bitmedi).
+NOTIFY_MAX_AGE = dt.timedelta(days=2)
+
+
+def notify_text(run: dict) -> tuple[str, str, list[str]]:
+    """Çalıştırma → (başlık, metin, simge): başlık görevin adı, metin tek satır sonuç — olabildiğince kısa."""
+    ok = run["status"] == "done"
+    text = (run["summary"] if run["status"] else run["note"]) or ("Tamamlandı" if ok else "Çalışmadı")
+    return run["schedule_name"], " ".join(str(text).split())[:400], ["white_check_mark" if ok else "warning"]
+
+
+def _send_notifications(conn) -> None:
+    """Biten (ya da hiç başlayamayan) çalıştırmaların bekleyen bildirimleri; her biri bir kez denenir."""
+    rows = conn.execute(
+        """SELECT r.id, r.schedule_name, r.note, r.fired_at < now() - %s AS stale, j.status, j.summary
+           FROM user_schedule_runs r LEFT JOIN jobs j ON j.id = r.job_id
+           WHERE r.notify_pending AND (j.id IS NULL OR j.finished_at IS NOT NULL OR r.fired_at < now() - %s)
+           ORDER BY r.id LIMIT %s""", (NOTIFY_MAX_AGE, NOTIFY_MAX_AGE, NOTIFY_PER_TURN)).fetchall()
+    if not rows:
+        return
+    cfg = ntfy.config(conn)
+    for r in rows:
+        # Önce işaret kalkar: gönderilemeyen bildirim her turda yeniden denenmesin (hata Bildirimler listesinde görünür).
+        conn.execute("UPDATE user_schedule_runs SET notify_pending = false WHERE id = %s", (r["id"],))
+        if r["stale"] or not cfg["topic"]:
+            continue
+        title, body, tags = notify_text(r)
+        ntfy.send_logged(conn, cfg, None, "Zamanlanmış görev", title, body, None, "schedule_result", tags)
+
+
 def run(conn) -> None:
+    try:
+        _send_notifications(conn)
+    except Exception:  # noqa: BLE001 — bildirim hatası görevleri durdurmasın
+        log.exception("zamanlanmış görev bildirimi gönderilemedi")
     now = _local_now()
     # Yeni / düzenlenmiş zamanlamanın (next_run_at boş) ilk zamanı (when_online saatle değil cihaz durumuyla çalışır).
     for s in conn.execute("SELECT * FROM user_schedules WHERE enabled AND next_run_at IS NULL AND NOT run_requested"

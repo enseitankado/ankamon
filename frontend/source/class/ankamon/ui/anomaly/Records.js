@@ -46,6 +46,12 @@ qx.Class.define("ankamon.ui.anomaly.Records", {
     this.setUserData("key", "Geçmiş");
     this.setLayout(new qx.ui.layout.VBox(8));
     this.setPadding(8);
+    // Grafikli rapor (kullanıcı isteği 2026-12-20): süzülen bulgular ekranda incelenir, yazdırılır, PDF indirilir.
+    this.__report = new qx.ui.form.Button("Rapor oluştur…").set({ enabled: false,
+      toolTipText: "Süzgece uyan bulguların grafikli raporu: ekranda inceleyin, yazdırın ya da PDF olarak indirin" });
+    this.__report.addListener("execute", () => this.__openReport());
+    periodRow.add(new qx.ui.core.Spacer(), { flex: 1 });
+    periodRow.add(this.__report);
     this.add(periodRow);
 
     const Status = ankamon.ui.health.Status;
@@ -68,10 +74,27 @@ qx.Class.define("ankamon.ui.anomaly.Records", {
     __summary: null,
     __history: null,
 
-    /** @param anomalies {Array} dönemin kayıtları @param from {Number} dönem başı (epoch sn) */
-    setData(anomalies, from) {
+    __report: null,
+    __data: null,
+
+    /** @param anomalies {Array} dönemin kayıtları @param from {Number} dönem başı (epoch sn) @param period {String?} dönem adı */
+    setData(anomalies, from, period) {
+      this.__data = { anomalies, from, to: Math.floor(Date.now() / 1000), period: period || "Dönem" };
+      this.__report.setEnabled(true);
       this.__history.setData(anomalies);
       this.__summary.setData(anomalies, from);
+    },
+
+    /** Rapor özetteki süzgece uyan bütün kayıtları kapsar; özette satır seçiliyse yalnız o satırın kayıtları da seçilebilir. */
+    __openReport() {
+      const keys = this.__summary.shownKeys();
+      const scopes = [{ label: "Süzülen bütün bulgular", filter: this.__summary.filterText(),
+        rows: this.__data.anomalies.filter(a => keys.has(a.host + "\u0000" + a.kind)) }];
+      const picked = this.__history.getShown();
+      if (picked) {
+        scopes.push({ label: "Seçili satırın kayıtları", filter: this.__history.filterText(), rows: picked });
+      }
+      ankamon.ui.anomaly.ReportWindow.open(Object.assign({ scopes }, this.__data));
     },
 
     /** İki tablonun bütün süzgeçlerini ve özetteki seçimi temizler. */

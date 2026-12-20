@@ -228,6 +228,7 @@ final class SshTrustApi
             ['device_id' => $id, 'auth' => $auth, 'by' => $decidedBy]);
         $pdo->commit();
         self::showAsset((string) $r['ip_text'], self::textArray((string) $r['macs']), (string) $r['hostname']);
+        self::joinTokenGroup((string) $r['code'], (string) $r['macs']);
         self::applyReportedOs((string) $r['macs'], (string) ($r['os'] ?? ''), (string) ($r['family'] ?? ''));
         return $id;
     }
@@ -463,6 +464,29 @@ final class SshTrustApi
             Db::exec("SELECT pg_notify('ankamon_netscan', 'sweep')");  // üretici, tür ve öteki bilgiler taramayla dolar
         }
         self::listChanged();
+    }
+
+    /** Komut bir varlık grubu için üretildiyse (göç 121) eklenen istemcinin varlık kaydı o gruba girer. */
+    private static function joinTokenGroup(string $code, string $macs): void
+    {
+        $group = $code === '' ? 0 : (int) Db::value('SELECT group_id FROM device_enroll_tokens WHERE code = ?', [$code]);
+        if ($group > 0) {
+            // Kayıtlı ağların dışından (ör. yönlendirilen başka alt ağ) katılan istemcide showAsset varlık açmaz: grup ataması
+            // düşmesin, ekleyen kullanıcı istemcisini görebilsin diye varlık ilk ağın altına (elle eklenen gibi) açılır.
+            Db::exec(
+                "INSERT INTO net_devices (network_id, mac, ip, hostname, source)
+                 SELECT (SELECT min(id) FROM net_networks), COALESCE(d.mac, d.wifi_mac), d.ip, COALESCE(d.hostname, ''), 'manual' FROM devices d
+                  WHERE EXISTS (SELECT 1 FROM net_networks) AND (d.mac::text = ANY(?::text[]) OR d.wifi_mac::text = ANY(?::text[]))
+                    AND NOT EXISTS (SELECT 1 FROM net_devices n WHERE n.mac::text = ANY(?::text[]))
+                  LIMIT 1 ON CONFLICT DO NOTHING", [$macs, $macs, $macs]);
+            Db::exec(
+                'INSERT INTO net_device_group_members (group_id, device_id)
+                 SELECT ?, n.id FROM net_devices n WHERE n.mac::text = ANY(?::text[])
+                 ON CONFLICT (group_id, device_id) DO UPDATE SET auto = false WHERE net_device_group_members.auto',
+                [$group, $macs]
+            );
+            self::listChanged();
+        }
     }
 
     /** Varlıklar sayfaları sürüm değişince listeyi hemen yeniden okur (NetworkApi::state); worker da hemen uyanır. */
