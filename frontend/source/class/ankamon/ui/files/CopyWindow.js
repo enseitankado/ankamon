@@ -211,7 +211,7 @@ qx.Class.define("ankamon.ui.files.CopyWindow", {
           (skipped ? ` · <span style="color:#c42b1c">${skipped} öğe kopyalanamadı</span>` : "") + (job.note ? ` · ${esc(job.note)}` : "")
         : `<span style="color:#c42b1c">${esc(job.message)}</span>`);
       if (job.state === "done" && skipped) {
-        ankamon.ui.Dialog.alert(`Kopyalama bitti, ancak <b>${skipped} öğe kopyalanamadı</b> (kullanımda ya da okunamıyor):<br><br>${names}` +
+        ankamon.ui.Dialog.alert(`Kopyalama bitti, ancak <b>${skipped} öğe kopyalanamadı</b> (kullanımda, okunamıyor ya da hedefte oluşturulamıyor):<br><br>${names}` +
           (skipped > 12 ? `<br>… ve ${skipped - 12} öğe daha` : ""), "Bazı öğeler atlandı");
       }
       this.__cancel.setEnabled(false);
