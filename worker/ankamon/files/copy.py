@@ -259,7 +259,8 @@ async def _relay_to_win(job: dict, reader, errors, dst: dict) -> None:
 _SOURCE_SKIP = re.compile(r"^(?:tar: (?P<a>.+): (?:okunamadı|bulunamadı|Cannot (?:stat|open|read|savedir).*|Read error.*|"
                           r"[Ff]ile (?:changed|removed|shrank).*|socket ignored)|find: [‘'](?P<b>.+)[’']: .*|ankamon-atla: (?P<c>.+))$")
 # Hedefte bsdtar: dosya başına hata. Disk dolması öğe hatası değildir, kopyalama başarısız sayılır.
-_TARGET_SKIP = re.compile(r"^tar(?:\.exe)?: (?P<a>.+?): (?!.*No space)(?:Can't|Can’t|Cannot|Could not|Failed to) .*$")
+# Satırın başında «tar.exe: » her zaman yoktur (eski bsdtar 3.3.2 sembolik bağ kuramayınca «ad: Can't create …» yazar).
+_TARGET_SKIP = re.compile(r"^(?:tar(?:\.exe)?: )?(?P<a>(?!tar(?:\.exe)?:).+?): (?!.*No space)(?:Can't|Can’t|Cannot|Could not|Failed to) .*$")
 _IGNORED = re.compile(r"^(?:tar(?:\.exe)?: (?:Exiting with failure status|Error exit delayed|Removing leading).*|#< CLIXML.*|<Objs .*|"
                       r"ankamon-(?:ad|ayni): .*)$")
 

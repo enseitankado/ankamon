@@ -122,6 +122,12 @@ class CopySkipped(unittest.TestCase):
         self.assertEqual(copy._skipped(copy._TARGET_SKIP, "tar.exe: a/b: Can't create 'a/b'\n"  # noqa: SLF001
                                                           "tar.exe: Error exit delayed from previous errors."), ["a/b"])
 
+    def test_old_bsdtar_link_error_has_no_program_prefix(self):
+        err = "k/bag: Can't create '\\\\?\\C:\\h\\k\\bag'\r\ntar.exe: Error exit delayed from previous errors.\r\n"
+        self.assertEqual(copy._skipped(copy._TARGET_SKIP, err), ["k/bag"])  # noqa: SLF001
+        for fatal in ("tar.exe: Can't open archive: x", "tar.exe: Failed to open '-'", "k/a: Can't write: No space left on device"):
+            self.assertIsNone(copy._skipped(copy._TARGET_SKIP, fatal), fatal)  # noqa: SLF001
+
     def test_names_are_adapted_for_windows(self):
         import subprocess
         import tarfile
