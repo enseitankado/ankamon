@@ -475,7 +475,7 @@ qx.Class.define("ankamon.page.Dashboard", {
       if (this.isDisposed()) {
         return;
       }
-      const items = (res.items || []).slice();
+      const items = (res.items || []).concat(await ankamon.ext.Extensions.recommendations());
       // Yeni sürüm bildirimi (kullanıcı isteği 2026-12-12): Ankamon ya da bir eklentinin uzak depoda yeni sürümü varsa, Sistem ▸
       // Güncelle'yi görebilen kullanıcıya burada bilgi verilir (güncellemeyi yalnız o sekmeden «Yönetir» yetkilisi başlatır).
       const upd = await this.__updateNotice();

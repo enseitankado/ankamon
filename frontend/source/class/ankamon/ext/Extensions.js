@@ -54,7 +54,8 @@
  * (Wi-Fi Monitör güvenilir listesinde işaretli kayıtlara düğme), addDiskUsageTab (Sistem ▸ Disk kullanımı'nda eklentinin
  * verisi için sekme), addSettingsTab (Sistem ▸ Eklentiler'de eklentinin bölümüne ayar formunun yanında ek sekme),
  * addReadyCommandSource (Komut çalıştır penceresinin, Komut menüsü sabitlerinin ve zamanlanmış görevlerin hazır komut listesine
- * eklentinin kendi hazır komutları), addStatusIndicator (alt çubukta eklentinin süren işini gösteren dönen simge).
+ * eklentinin kendi hazır komutları), addStatusIndicator (alt çubukta eklentinin süren işini gösteren dönen simge),
+ * addUserMenuItem (profil menüsü maddesi), addRecommendation (Genel bakış ▸ Öneriler satırı).
  *
  * Bir eklentinin durumu değişip kanca yanıtları farklılaşınca changed() çağrılır (CHANGED mesajı): kancayı
  * sürekli gösterilen bir öğe için soran çekirdek bileşenleri (ör. alt çubuk) yanıtı yeniden değerlendirir.
@@ -86,6 +87,7 @@ qx.Class.define("ankamon.ext.Extensions", {
     __readyCommandSources: [], // eklentilerin hazır komut kaynakları ({name, list}) (bkz. addReadyCommandSource)
     __statusIndicators: [],  // eklentilerin alt çubuk göstergeleri (bkz. addStatusIndicator)
     __userMenuItems: [],     // eklentilerin profil menüsü maddeleri (bkz. addUserMenuItem)
+    __recommendations: [],   // eklentilerin Genel bakış ▸ Öneriler satırları (bkz. addRecommendation)
     __context: null,        // start() bağlamı ({user, app}) — readyCommands'ın varsayılan kullanıcısı
     __initializing: null,   // init()'i o an çalışan eklentinin adı (kancanın sahibi — bkz. addWifiTrustedAction)
 
@@ -509,6 +511,31 @@ qx.Class.define("ankamon.ext.Extensions", {
     /** @return {Array} kullanıcının görebildiği eklenti profil menüsü maddeleri (bkz. addUserMenuItem). */
     userMenuItems(user) {
       return this.__userMenuItems.filter(s => !s.visible || s.visible(user) === true);
+    },
+
+    /**
+     * Genel bakış ▸ Öneriler'e satır ekler (kullanıcı isteği 2026-12-20): {key, load() → Promise<öneri|null>}. Öneri biçimi
+     * Api\RecommendationsApi'dekiyle aynıdır: {level: "info"|"warn", title, text, hint?, action?}. Genel bakış her tazelendiğinde
+     * sorulur; null dönen ya da hata veren atlanır. init() içinde yalnız eklenti etkin ve kullanıcı yetkiliyse çağrılmalı.
+     */
+    addRecommendation(spec) {
+      if (spec && spec.key && typeof spec.load === "function" && !this.__recommendations.some(s => s.key === spec.key)) {
+        this.__recommendations.push(spec);
+      }
+    },
+
+    /** @return {Promise<Array>} eklentilerin şu an geçerli önerileri (bkz. addRecommendation). */
+    async recommendations() {
+      const items = await Promise.all(this.__recommendations.map(async spec => {
+        try {
+          const item = await spec.load();
+          return item ? Object.assign({ key: spec.key }, item) : null;
+        } catch (e) {
+          qx.log.Logger.error(this, `Eklenti önerisi alınamadı: ${spec.key}: ${e}`);
+          return null;
+        }
+      }));
+      return items.filter(Boolean);
     },
 
     /** @return {Array} eklentilerin kayıtlı sayfa tanımları (bkz. addPage). */

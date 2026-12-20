@@ -171,6 +171,9 @@ ext/<ad>/
 - **Profil menüsü maddesi:** `ankamon.ext.Extensions.addUserMenuItem({key, label, run(user), visible?(user)})` — kullanıcı adına
   tıklanınca açılan menüde Çıkış'ın üstüne madde ekler (ör. destek penceresi). `visible` yalnız görünürlüktür, yetki sunucuda denetlenir.
 
+- **Genel bakış önerisi:** `ankamon.ext.Extensions.addRecommendation({key, load()})` — Genel bakış ▸ Öneriler'e satır. `load()`
+  koşul tutunca `{level: "info"|"warn", title, text, hint?, action?}` (biçim `Api\RecommendationsApi` ile aynı), tutmayınca `null` döndürür.
+
 - **Çekirdek sayfasına sekme:** `ankamon.ext.Extensions.addPageTab(sayfa, {key, label, feature, before?, help?, create(page)})`
   — şimdilik `"anomalies"` (Sağlık). Sekme yetkili kullanıcıda kurulur; ağaç yaprağı ve sayfanın görünürlüğü (yalnız bu
   sekmeye yetkili kullanıcı da sayfayı görür) kendiliğinden gelir; `help` Sağlık ▸ Yardım ▸ Kılavuz'a eklenen HTML bölümü.
