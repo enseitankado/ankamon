@@ -51,6 +51,11 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
   },
 
   statics: {
+    /**
+     * Bus iletisi: bir eklentinin ayarı kaydedildi; veri {name, values}. Aynı ayarı başka yerde de düzenleyen eklenti (ör. Profil
+     * sekmesi) bunu hem dinler hem yayımlar: açık formlar birbirini izler (kullanıcı isteği 2026-12-20).
+     */
+    CHANGED: "ankamon.ui.ExtensionsSettings.changed",
     CARD_WIDTH: 330,
     // Düğmeler kesilmesin (kullanıcı bildirimi 2026-12-13): başlık 38 + açıklama 56 + ızgara + düğme satırı + dolgu sığacak kadar.
     CARD_HEIGHT: 236,
@@ -242,7 +247,24 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
         win.set({ height: Math.min(700, qx.core.Init.getApplication().getRoot().getBounds().height - 60), resizable: true });
       }
       const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(8));
-      const { save, view } = this.__fillBody(body, ext, tabs);
+      const { save, view, form } = this.__fillBody(body, ext, tabs);
+      if (form) {
+        const initial = form.values();
+        const follow = msg => {
+          const { name, values } = msg.getData();
+          Object.keys(name === ext.name ? values : {}).forEach(key => {
+            const field = form.getField(key);
+            const current = form.values()[key];
+            // Kullanıcının burada yazıp kaydetmediği değere dokunulmaz (yeni değer, kendi kaydettiği de olabilir).
+            if (field instanceof qx.ui.form.AbstractField && (current === initial[key] || current === values[key])) {
+              initial[key] = String(values[key]);
+              field.setValue(initial[key]);
+            }
+          });
+        };
+        qx.event.message.Bus.subscribe(this.constructor.CHANGED, follow, this);
+        win.addListener("close", () => qx.event.message.Bus.unsubscribe(this.constructor.CHANGED, follow, this));
+      }
       win.add(body, { flex: 1 });
       const close = new qx.ui.form.Button("Kapat");
       close.addListener("execute", () => win.close());
@@ -437,16 +459,16 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       });
     },
 
-    /** Pencere gövdesi: açıklama + form ya da sekmeler. @return {Map} {save: Kaydet düğmesi ya da null, view: sekme görünümü ya da null} */
+    /** Pencere gövdesi: açıklama + form ya da sekmeler. @return {Map} {save: Kaydet düğmesi ya da null, view: sekme görünümü ya da null, form: ayar formu} */
     __fillBody(body, ext, tabs) {
       const esc = v => qx.bom.String.escape(String(v == null ? "" : v));
       if (ext.description) {
         body.add(new qx.ui.basic.Label(esc(ext.description)).set({ rich: true, wrap: true, textColor: "app-muted", maxWidth: 940 }));
       }
-      const { pane: settingsPane, save } = this.__settingsPane(ext);
+      const { pane: settingsPane, save, form } = this.__settingsPane(ext);
       if (!tabs.length) {
         body.add(settingsPane);
-        return { save, view: null };
+        return { save, view: null, form };
       }
       const view = new qx.ui.tabview.TabView().set({ contentPadding: [10, 4, 4, 4] });
       const first = new qx.ui.tabview.Page("Ayarlar");
@@ -468,10 +490,10 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
         view.add(page);
       });
       body.add(view, { flex: 1 });
-      return { save, view };
+      return { save, view, form };
     },
 
-    /** Şema formu (şeması yoksa bilgi satırı). @return {Map} {pane, save: Kaydet düğmesi — pencerenin düğme sırasına konur — ya da null} */
+    /** Şema formu (şeması yoksa bilgi satırı). @return {Map} {pane, form, save: Kaydet düğmesi — pencerenin düğme sırasına konur — ya da null} */
     __settingsPane(ext) {
       const pane = new qx.ui.container.Composite(new qx.ui.layout.VBox(8)).set({ maxWidth: 560 });
       if (!ext.settings || !ext.settings.length) {
@@ -501,6 +523,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
             return; // vazgeçildi: hiçbir ayar kaydedilmedi
           }
           await ankamon.io.Api.put("/extensions/settings", { name: ext.name, values });
+          qx.event.message.Bus.dispatchByName(this.constructor.CHANGED, { name: ext.name, values });
           if (this.__frontendStale(ext, values)) {
             // Eklenti açıldı ya da kapandı ve ön yüze katılıyor (sol menü, sekmeler, sağ menü maddeleri…): bunlar yalnız sayfa
             // açılırken kurulur, sayfa yenilenir (kullanıcı isteği 2026-12-18). Yenilenince Sistem ▸ Eklentiler'e dönülür
@@ -522,7 +545,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
           }
         }
       });
-      return { pane, save };
+      return { pane, save, form };
     },
 
     /** Onay kutusu ayarının değeri (form boolean ya da metin verir) işaretli mi. */

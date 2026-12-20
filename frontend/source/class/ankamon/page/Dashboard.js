@@ -567,7 +567,7 @@ qx.Class.define("ankamon.page.Dashboard", {
         } else if (a.type === "ready") {
           ankamon.ui.DeviceOps.run(item.devices || [], this._user, a.id);
         } else if (a.type === "password") {
-          // Kurulumdaki rastgele parolayı değiştirme (kullanıcı isteği 2026-12-09): Profil ▸ Parola.
+          // Kurulumdaki rastgele parolayı değiştirme (kullanıcı isteği 2026-12-09): Profil ▸ Hesap.
           ankamon.ui.profile.ProfileWindow.open(this._user, null, { tab: "password" });
         }
       });

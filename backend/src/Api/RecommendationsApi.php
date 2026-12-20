@@ -48,7 +48,7 @@ use Ankamon\Core\Settings;
  *  - enroll: Ankamon'a katılım komutu penceresi (ui.devices.EnrollDialog)
  *  - sshtrust: Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesi (ui.devices.SshTrustPanel.show); devices verilirse o cihazlar seçili açılır
  *  - page: sayfa açar {page, tab?, newRule?: {name, kinds} — Bildirimler'de hazır doldurulmuş kural penceresi}
- *  - password: Profil penceresinin Parola sekmesi (ui.profile.ProfileWindow)
+ *  - password: Profil penceresinin Hesap sekmesi, parola kutusu seçili (ui.profile.ProfileWindow)
  * Yetki: önerinin işlemi kullanıcının yetkisinde değilse öneri gösterilmez (ör. Cihaz erişimi yalnız yönetici).
  */
 final class RecommendationsApi
@@ -71,7 +71,7 @@ final class RecommendationsApi
 
     /**
      * ankamon hesabının parolası hâlâ kurulumdaki rastgele parola (kullanıcı isteği 2026-12-09; AuthApi::initialPassword): yalnız
-     * ankamon'un kendi oturumunda görünür (parolayı kendisi değiştirir); düğmesi Profil ▸ Parola sekmesini açar. Parola
+     * ankamon'un kendi oturumunda görünür (parolayı kendisi değiştirir); düğmesi Profil ▸ Hesap sekmesini açar. Parola
      * değişince öneri kalkar. Girişte ayrıca soru penceresi açılır (ui.profile.InitialPasswordNotice).
      */
     private function initialPassword(array $user): ?array
@@ -84,7 +84,7 @@ final class RecommendationsApi
             'title' => 'ankamon hesabının parolasını değiştirin',
             'text' => 'Ankamon kurulurken ankamon hesabına rastgele bir parola atandı; bu parola kurulum çıktısında gösterildi ve '
                 . 'sunucudaki .env dosyasında açık metin olarak duruyor. Yalnız sizin bildiğiniz bir parolayla değiştirin.',
-            'hint' => 'Profil ▸ Parola sekmesinden değiştirilir; değiştirince bu öneri kalkar. Parola en az 8 karakter olmalı.',
+            'hint' => 'Profil ▸ Hesap sekmesinden değiştirilir; değiştirince bu öneri kalkar. Parola en az 8 karakter olmalı.',
             'action' => ['type' => 'password', 'label' => 'Parolayı değiştir…'],
         ];
     }

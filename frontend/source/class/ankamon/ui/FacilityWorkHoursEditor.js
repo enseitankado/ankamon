@@ -26,11 +26,13 @@
  */
 
 /**
- * Ayarlar ▸ Kuruluş ▸ Mesai saatleri (kullanıcı isteği 2026-12-09): tesisin açılış ve kapanış saati — "Tanımlı değil",
+ * Kurum çalışma saatleri (kullanıcı isteği 2026-12-09; Sistem ▸ Ayarlar ▸ Kuruluş ve ankamon'un Profil penceresi):
+ * tesisin açılış ve kapanış saati — "Tanımlı değil",
  * "Her gün aynı" ya da "Hafta içi ve hafta sonu ayrı" (hafta sonu "Kapalı" da olabilir). Değer organization.work_hours'a yazılır:
  * null | {mode: "same"|"split", weekday: {open, close}, weekend: {open, close}|null} — doğrulama sunucuda (Core\FacilityWorkHours),
  * burada yalnız anlık süre gösterimi ve kayıttan önce validate(). Açık kalan cihaz anomalisi (worker anomaly/after_hours) bu
  * saatlerin dışında çevrim içi görülen varlıkları bulur; mesai saatleri tanımsızken o denetim çalışmaz.
+ * İki yerdeki düzenleyici ui.OrganizationForm gibi eşitlenir: sync() / isChanged().
  */
 qx.Class.define("ankamon.ui.FacilityWorkHoursEditor", {
   extend: qx.ui.container.Composite,
@@ -39,17 +41,11 @@ qx.Class.define("ankamon.ui.FacilityWorkHoursEditor", {
   construct(value) {
     super(new qx.ui.layout.VBox(8));
     const S = ankamon.ui.FacilityWorkHoursEditor;
-    value = value && value.weekday ? value : null;
-
     const top = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
-    top.add(new qx.ui.basic.Label("Çalışma saatleri:").set({ alignY: "middle" }));
+    top.add(new qx.ui.basic.Label("Kurum çalışma saatleri:").set({ alignY: "middle" }));
     this.__mode = new qx.ui.form.SelectBox().set({ width: 260, allowGrowX: false });
     S.MODES.forEach(([key, label]) => {
-      const item = new qx.ui.form.ListItem(label, null, key);
-      this.__mode.add(item);
-      if (key === (value ? value.mode : "none")) {
-        this.__mode.setSelection([item]);
-      }
+      this.__mode.add(new qx.ui.form.ListItem(label, null, key));
     });
     top.add(this.__mode);
     this.add(top);
@@ -60,12 +56,10 @@ qx.Class.define("ankamon.ui.FacilityWorkHoursEditor", {
     ["Açılış", "Kapanış"].forEach((h, i) =>
       this.__grid.add(new qx.ui.basic.Label(h).set({ font: "bold" }), { row: 0, column: i * 2 + 1 }));
     this.__weekdayLabel = new qx.ui.basic.Label("").set({ minWidth: 150 });
-    this.__weekday = this.__row(1, this.__weekdayLabel, value ? value.weekday : S.DEFAULT_WEEKDAY);
+    this.__weekday = this.__row(1, this.__weekdayLabel);
     this.__weekendLabel = new qx.ui.basic.Label("Hafta sonu (Cmt–Paz)");
-    const weekend = value && value.mode === "split" && value.weekend;
-    this.__weekend = this.__row(2, this.__weekendLabel, weekend || S.DEFAULT_WEEKEND);
+    this.__weekend = this.__row(2, this.__weekendLabel);
     this.__weekendClosed = new qx.ui.form.CheckBox("Kapalı").set({
-      value: !weekend,
       toolTipText: "İşaretliyse hafta sonu bütün gün mesai dışıdır: o günlerde açık görülen cihazlar «açık kalmış» sayılır."
     });
     this.__weekendClosed.addListener("changeValue", () => this.__sync());
@@ -73,10 +67,13 @@ qx.Class.define("ankamon.ui.FacilityWorkHoursEditor", {
     this.add(this.__grid);
 
     this.__mode.addListener("changeSelection", () => this.__sync());
-    this.__sync();
+    this.setValue(value);
   },
 
   statics: {
+    HINT: "Tesisin açılış ve kapanış saati: her gün aynı ya da hafta içi (Pzt–Cum) ve hafta sonu (Cmt–Paz) ayrı; hafta sonu kapalı " +
+      "da olabilir. <b>Açık kalan cihaz</b> denetimi bu saatlerin dışında açık görülen cihazları bulur ve toplu bildirim gönderir; " +
+      "çalışma saatleri girilmeden çalışmaz.",
     MODES: [["none", "Tanımlı değil"], ["same", "Her gün aynı"], ["split", "Hafta içi ve hafta sonu ayrı"]],
     DEFAULT_WEEKDAY: { open: "08:00", close: "17:00" },
     DEFAULT_WEEKEND: { open: "09:00", close: "13:00" },
@@ -97,6 +94,37 @@ qx.Class.define("ankamon.ui.FacilityWorkHoursEditor", {
     __weekday: null,
     __weekend: null,
     __weekendClosed: null,
+    __saved: null,
+
+    /** Kayıtlı değeri gösterir. @param value {Map|null} organization.work_hours */
+    setValue(value) {
+      const S = ankamon.ui.FacilityWorkHoursEditor;
+      value = value && value.weekday ? value : null;
+      const weekend = value && value.mode === "split" && value.weekend;
+      const fill = (row, span) => {
+        row.open.setValue(span.open);
+        row.close.setValue(span.close);
+        row.update();
+      };
+      fill(this.__weekday, value ? value.weekday : S.DEFAULT_WEEKDAY);
+      fill(this.__weekend, weekend || S.DEFAULT_WEEKEND);
+      this.__weekendClosed.setValue(!weekend);
+      this.__mode.setSelection([this.__mode.getChildren().find(i => i.getModel() === (value ? value.mode : "none"))]);
+      this.__sync();
+      this.__saved = JSON.stringify(this.getValue());
+    },
+
+    /** Kayıtlı değerden farklı mı (yazıldı, kaydedilmedi)? */
+    isChanged() {
+      return JSON.stringify(this.getValue()) !== this.__saved;
+    },
+
+    /** Başka yerde kaydedilen değeri alır; burada kaydedilmemiş değişiklik varsa dokunmaz. */
+    sync(value) {
+      if (!this.isChanged()) {
+        this.setValue(value);
+      }
+    },
 
     /** @return {Map|null} sunucuya gönderilecek değer (null = tanımsız). */
     getValue() {
@@ -131,9 +159,9 @@ qx.Class.define("ankamon.ui.FacilityWorkHoursEditor", {
         (value.weekend ? check(value.weekend, "Hafta sonu mesai saatleri") : null);
     },
 
-    __row(row, label, span) {
-      const field = v => new qx.ui.form.TextField(v || "").set({ width: 70, placeholder: "SS:DD" });
-      const r = { open: field(span.open), close: field(span.close), length: new qx.ui.basic.Label("").set({ textColor: "app-muted", minWidth: 110 }) };
+    __row(row, label) {
+      const field = () => new qx.ui.form.TextField("").set({ width: 70, placeholder: "SS:DD" });
+      const r = { open: field(), close: field(), length: new qx.ui.basic.Label("").set({ textColor: "app-muted", minWidth: 110 }) };
       const update = () => {
         const M = ankamon.util.ClockMinutes.minutes;
         const a = M(r.open.getValue());
@@ -143,7 +171,6 @@ qx.Class.define("ankamon.ui.FacilityWorkHoursEditor", {
       };
       r.open.addListener("input", update);
       r.close.addListener("input", update);
-      update();
       this.__grid.add(label, { row, column: 0 });
       this.__grid.add(r.open, { row, column: 1 });
       this.__grid.add(new qx.ui.basic.Label("–").set({ alignY: "middle" }), { row, column: 2 });

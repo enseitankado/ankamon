@@ -29,7 +29,7 @@
  * Kurulumdaki rastgele parola uyarısı (kullanıcı isteği 2026-12-09): install.sh ilk kurulumda ankamon hesabına rastgele bir
  * parola atar ve kurulum çıktısında «ilk girişten sonra değiştirin» der. ankamon bu parolayla giriş yaptığında
  * (/auth/me password_initial — AuthApi::initialPassword) bir soru penceresi açılır; «Parolayı şimdi değiştir» Profil penceresini
- * Parola sekmesiyle açar. «Sonra» denirse Genel bakış ▸ Öneriler'deki uyarı (RecommendationsApi::initialPassword) parola
+ * Hesap sekmesiyle (parola kutusu seçili) açar. «Sonra» denirse Genel bakış ▸ Öneriler'deki uyarı (RecommendationsApi::initialPassword) parola
  * değişene dek durur. Aynı tarayıcı sekmesinde oturum başına bir kez sorulur (sessionStorage) — parola değişmedikçe sonraki
  * girişlerde yeniden sorulur.
  */
