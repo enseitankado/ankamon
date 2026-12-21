@@ -239,6 +239,17 @@ qx.Class.define("ankamon.page.Devices", {
         tip: "Bir bilgisayarı Ankamon'a katmak ve bu gruba eklemek için çalıştırılacak tek komutu üretir",
         handler: () => ankamon.ui.devices.EnrollDialog.open(this.__group) });
     }
+    // Eklentilerin düğmeleri (Extensions.addAssetBarTool — kullanıcı isteği 2026-12-21: Mimari ▾ binalar ▸ katlar ▸ kat planı;
+    // plandaki salonun sağ menüsü bu grid'in satır sağ menüsüdür — bkz. __assetToolContext). Gömülü görünümde Varlıklar'ın kendi
+    // çubuğunda durur. «Ekle»den sonra (addTool at: «Ekle» ve ayırıcısı başta).
+    if (!embed) {
+      let at = ankamon.ui.devices.EnrollDialog.allowed(user) ? 2 : 0;
+      ankamon.ext.Extensions.assetBarTools().forEach(spec => {
+        const tool = this.__actionBar.addTool({ label: spec.label + " ▾", icon: spec.icon, tip: spec.tip, at,
+          handler: () => ankamon.ext.Extensions.openAssetBarTool(spec, tool, this.__assetToolContext()) });
+        at += 2;
+      });
+    }
     if (embed) {
       embed.barHost.add(this.__actionBar, { flex: 1 });
       this.setPadding(0); // Varlıklar sayfasının iç boşluğu yeter
@@ -360,12 +371,13 @@ qx.Class.define("ankamon.page.Devices", {
     /**
      * Araç çubuğunun başındaki görünüm bölümü — alt grup sayfaları ve Ağ ▸ Varlıklar AYNI listeyi kullanır (KALICI KURAL,
      * kullanıcı 2026-12-11: birinin araç çubuğunda yapılan değişiklik ötekine de uygulanır). Sıra: kullanıcı isteği 2026-11-12.
+     * parent: Sensörler ve Başarım Ekranlar'ın alt seçeneği — Ekranlar'ın ▾ menüsünde (kullanıcı isteği 2026-12-21).
      */
     VIEW_ITEMS: [
       { id: "list", label: "Liste", icon: "list", group: true, tip: "Cihazları tablo olarak gösterir" },
       { id: "screens", label: "Ekranlar", icon: "layoutGrid", group: true, tip: "Cihazların canlı ekran kutucukları" },
-      { id: "stats", label: "Sensörler", icon: "temperature", tip: "Kutucukların alt barında, ağ simgelerinin sağında işlemci, bellek, disk sıcaklığı, fan ve pil voltajı" },
-      { id: "perf", label: "Başarım", icon: "gauge", tip: "Ekran alanında cihazın anlık işlemci çekirdekleri, bellek, görevler ve yük (htop gibi, saniyelik)" }
+      { id: "stats", parent: "screens", label: "Sensörler", icon: "temperature", tip: "Kutucukların alt barında, ağ simgelerinin sağında işlemci, bellek, disk sıcaklığı, fan ve pil voltajı" },
+      { id: "perf", parent: "screens", label: "Başarım", icon: "gauge", tip: "Ekran alanında cihazın anlık işlemci çekirdekleri, bellek, görevler ve yük (htop gibi, saniyelik)" }
     ],
 
     /**
@@ -2497,6 +2509,24 @@ qx.Class.define("ankamon.page.Devices", {
      * özgü kayıt işlemleri (Düzenle / Sil), Logları göster (Loglar sayfasını bu cihaza süzülmüş
      * açar — bkz. ui.Shell.OPEN_LOGS) ve hemen altında Bilgi kartı eklenir.
      */
+    /**
+     * Eklenti araç çubuğu düğmelerinin bağlamı (bkz. ankamon.ext.Extensions.addAssetBarTool): rowMenu verilen cihazlardan bu
+     * grid'de (grubun yönetilebilir üyeleri) olanların satır sağ menüsünü kurar — sağ tıklanmış gibi (kullanıcı isteği 2026-12-21:
+     * Mimari kat planında salonun sağ menüsü).
+     */
+    __assetToolContext() {
+      return {
+        user: this._user,
+        page: "group",
+        group: this.__group || null,
+        rowMenu: ({ deviceIds }) => {
+          const wanted = new Set((deviceIds || []).map(Number));
+          const devices = [...(this.__devices || new Map()).values()].filter(b => !b.passive && wanted.has(Number(b.id)));
+          return devices.length ? this.__rowMenu(devices[0], devices) : null;
+        }
+      };
+    },
+
     __rowMenu(device, devices = [device], sessionOps = null) {
       const ICON = ankamon.ui.Shell.ICON;
       // Ortak gövde (DeviceOps.menu + eklenti maddeleri + Bilgi kartı) — Ağ ▸ Varlıklar araç çubuğu da aynısını kullanır

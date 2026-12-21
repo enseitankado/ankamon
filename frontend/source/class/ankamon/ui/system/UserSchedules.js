@@ -147,6 +147,10 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
         columns.push({ id: model.getColumnId(col), cellHint: row => (builtin(row) ? this.BUILTIN_HINT : null) });
       }
       ankamon.page.Base.setCellHints(this.__table, columns);
+      // Tarih sütunları zamana göre sıralanır (hücre «gg.aa.yyyy ss:dd:sn» metni; metin olarak sıralanınca önce gün sıralanıyordu).
+      const task = row => (this.__byKey || {})[row[0]] || {};
+      this.__sortByTime(model, "next", row => task(row).next_run_at);
+      this.__sortByTime(model, "last", row => task(row).last_run_at);
       this.__table.getSelectionModel().addListener("changeSelection", () => this.__sync());
       model.addListener("dataChanged", () => this.__sync()); // onay kutuları
       this.__table.addListener("cellDbltap", e => {
@@ -179,6 +183,10 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
         { id: "unreach", label: "Ulaşılamadı", width: 85 },
         { id: "summary", label: "Özet" }
       ], { prefsKey: "system.scheduleRuns.columns", filterable: true });
+      // Zaman sütunu çalıştırmanın zamanına göre sıralanır (kullanıcı bildirimi 2026-12-21: Cihaz'a göre sıralayıp sonra Zaman'a
+      // göre sıralayınca yeni tarihli sonuçlar başa gelmiyordu — hücre «gg.aa.yyyy ss:dd:sn» metniydi, metin olarak sıralanınca önce
+      // gün karşılaştırılıyor, 30.11 21.12'nin önüne geçiyordu; ilk açılışta sunucunun sırası eşit günlerde korunduğundan doğru görünüyordu).
+      this.__sortByTime(this.__runs.getTableModel(), "time", row => ((this.__runsData || [])[row[0]] || {}).fired_at);
       this.__runs.addListener("cellDbltap", () => this.__openRun(this.__selectedRun()));
       this.__runs.addListener("cellContextmenu", e => this.__runMenu(e.getRow()));
       box.add(this.__runs, { flex: 1 });
@@ -210,6 +218,18 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
           }
         }, this, 4000);
       }
+    },
+
+    /**
+     * Tarih sütununu hücre metni yerine zamana göre sıralatır. @param model {qx.ui.table.model.Simple} @param id {String} sütun
+     * @param epochOf {Function} (satır) → epoch saniye | null (boş tarih artan sırada başta, azalan sırada sonda)
+     */
+    __sortByTime(model, id, epochOf) {
+      const at = row => Number(epochOf(row)) || 0;
+      model.setSortMethods(model.getColumnIndexById(id), {
+        ascending: (a, b) => at(a) - at(b),
+        descending: (a, b) => at(b) - at(a)
+      });
     },
 
     /** Okunan veriyi iki grid'e yazar (veri gelince ve «Sistem görevlerini gizle» değişince). */

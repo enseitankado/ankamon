@@ -414,7 +414,12 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
         button.setOpacity(button.getEnabled() ? 1 : ankamon.ui.devices.ActionBar.OFF_OPACITY);
         button.getChildControl("label").setTextColor(on ? onAccent : this.__colors.text);
       };
-      items.forEach((item, index) => {
+      // Alt seçenekler (parent verilenler — kullanıcı isteği 2026-12-21: Sensörler ve Başarım Ekranlar'ın alt seçeneği): çubukta
+      // ayrı düğme değil, üst düğmenin hemen sağındaki ▾ düğmesinin menüsünde işaretli madde. Üst düğmeye sağ tıklayınca da açılır.
+      // Dönen Map'te yine kendi id'leriyle durur (setValue/getValue/setEnabled — menü maddesi): sayfaların kodu değişmez.
+      const subsOf = id => items.filter(i => i.parent === id);
+      let at = 0;
+      items.filter(item => !item.parent).forEach(item => {
         const icon = this.__svgIcon(item);
         const html = ankamon.ui.devices.ActionBar.toolHtml(icon, item.label);
         const button = item.group ? new qx.ui.toolbar.RadioButton(html) : new qx.ui.toolbar.CheckBox(html);
@@ -430,12 +435,63 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
         });
         button.addListener("changeEnabled", () => paint(button));
         // Görünüm bölümü işlerden önce gelir: sırayla başa.
-        this.addAt(button, index);
+        this.addAt(button, at++);
         buttons.set(item.id, button);
         paint(button);
+        const subs = subsOf(item.id);
+        if (subs.length) {
+          const arrow = this.__subOptions(button, item, subs, buttons, onChange);
+          this.addAt(arrow, at++);
+        }
       });
-      this.addAt(this.__separator(), items.length);
+      this.addAt(this.__separator(), at);
       return buttons;
+    },
+
+    /**
+     * Görünüm düğmesinin alt seçenekleri (kullanıcı isteği 2026-12-21): düğmeye bitişik dar ▾ düğmesi, menüsünde işaretlenen
+     * maddeler. Maddelerin hepsi kapalıysa (ör. Liste görünümünde kutucuklara ait seçenekler) ▾ da kapalıdır. ▾ düğmesinin
+     * yazısı açık alt seçeneklerin simgelerini gösterir: menüyü açmadan hangilerinin açık olduğu görülür.
+     * @return {qx.ui.toolbar.MenuButton} ▾ düğmesi
+     */
+    __subOptions(owner, item, subs, buttons, onChange) {
+      const menu = new qx.ui.menu.Menu();
+      const arrow = new qx.ui.toolbar.MenuButton("", null, menu).set({
+        rich: true, show: "label", center: true, padding: [4, 1], minWidth: 16, marginLeft: -1, showArrow: false   // ▾ etikette
+      });
+      this.__flatten(arrow);
+      // Maddeler kurulurken (menüye eklenince changeEnabled) sync çağrılabilir: önce tanımlanır, liste sonra dolar.
+      const checks = [];
+      const sync = () => {
+        const usable = checks.some(c => c.check.getEnabled());
+        const on = checks.filter(c => c.check.getValue());
+        // Açık alt seçeneklerin simgeleri ▾'nin üstünde küçük (çubuğun yüksekliği değişmez); kapalıyken soluk.
+        const marks = on.map(c => ankamon.ui.devices.ActionIcons.svg(c.sub.icon, 12)).join("");
+        arrow.setLabel(`<div style="display:flex;flex-direction:column;align-items:center;line-height:12px">` +
+          `<div style="height:24px;display:flex;flex-direction:column;justify-content:center">${marks}</div>` +
+          `<div style="font-size:11px;line-height:13px">▾</div></div>`);
+        arrow.setEnabled(usable);
+        arrow.setOpacity(usable ? 1 : ankamon.ui.devices.ActionBar.OFF_OPACITY);
+        const state = checks.map(c => `${c.sub.label}: ${c.check.getValue() ? "açık" : "kapalı"}`).join(", ");
+        arrow.setToolTipText(usable
+          ? `${item.label} seçenekleri (${state})`
+          : `${item.label} seçenekleri (${state}) — yalnız ${item.label} görünümünde kullanılabilir`);
+      };
+      subs.forEach(sub => {
+        const check = new qx.ui.menu.CheckBox(sub.label).set({ toolTipText: sub.tip, showToolTipWhenDisabled: true });
+        check.addListener("changeValue", e => {
+          sync();
+          onChange(sub.id, e.getData());
+        });
+        check.addListener("changeEnabled", () => sync());
+        menu.add(check);
+        buttons.set(sub.id, check);
+        checks.push({ sub, check });
+      });
+      arrow.set({ showToolTipWhenDisabled: true });
+      owner.setContextMenu(menu);
+      sync();
+      return arrow;
     },
 
     /**

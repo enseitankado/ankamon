@@ -81,6 +81,7 @@ qx.Class.define("ankamon.ext.Extensions", {
     __deviceSections: [],   // eklentilerin Cihaz ayrıntıları ▸ Cihaz bilgileri bölümleri (bkz. addDeviceDetailsSection)
     __factsRows: [],        // eklentilerin Bilgi kartı satırları (bkz. addFactsRows)
     __deviceMenus: [],       // eklentilerin Cihazlar sağ menüsü maddeleri (bkz. addDeviceMenu)
+    __assetBarTools: [],     // eklentilerin Varlıklar / grup sayfası araç çubuğu düğmeleri (bkz. addAssetBarTool)
     __barMenuDepth: 0,       // > 0: menü araç çubuğu için kuruluyor — barOnly maddeler de girer (bkz. forBar)
     __diskUsageTabs: [],    // eklentilerin Disk kullanımı sekme tanımı üreticileri (bkz. addDiskUsageTab)
     __settingsTabs: {},     // {eklenti-adı: [{key, label, create}]} Sistem ▸ Eklentiler ek sekmeleri (bkz. addSettingsTab)
@@ -258,6 +259,53 @@ qx.Class.define("ankamon.ext.Extensions", {
           return null;
         }
       }).filter(Boolean);
+    },
+
+    /**
+     * Varlıklar'ın ve varlık grubu sayfalarının (page.Network, page.Devices) araç çubuğuna seçimden bağımsız, menülü bir düğme
+     * ekler (kullanıcı isteği 2026-12-21: Mimari ▾ — binalar ▸ katlar ▸ kat planı penceresi). Düğmeye basınca menu(ctx) çağrılır,
+     * dönen menü düğmenin altında açılır.
+     * @param spec {Map} {key, label, icon (ActionIcons adı), tip?, menu: (ctx) → qx.ui.menu.Menu | Promise<Menu|null> | null}
+     *   ctx: {user, page: "network" | "group", group: varlık grubu no | null,
+     *         rowMenu({deviceIds: [cihaz no…]}) → qx.ui.menu.Menu | null — o sayfanın listesindeki satır sağ menüsünün aynısı
+     *         (Varlıklar'da Varlıklar'ın, grup sayfasında grubun grid'inin); verilen cihazlardan listede olanlar için kurulur,
+     *         hiçbiri listede değilse null}
+     * init() içinde yalnız eklenti etkin ve kullanıcı yetkiliyse çağrılmalı.
+     */
+    addAssetBarTool(spec) {
+      this.__assetBarTools.push(spec);
+    },
+
+    /** @return {Array} eklentilerin Varlıklar / grup sayfası araç çubuğu düğmeleri (bkz. addAssetBarTool). */
+    assetBarTools() {
+      return this.__assetBarTools.slice();
+    },
+
+    /**
+     * addAssetBarTool düğmesine basılınca: menüyü kurar (hata olursa bildirir), düğmenin altında açar. Önceki açılışın menüsü atılır.
+     * @param spec {Map} addAssetBarTool kaydı @param button {qx.ui.core.Widget} @param ctx {Map} bkz. addAssetBarTool
+     */
+    async openAssetBarTool(spec, button, ctx) {
+      button.setEnabled(false);
+      try {
+        const menu = await spec.menu(ctx);
+        if (!menu || button.isDisposed()) {
+          return;
+        }
+        const old = button.getUserData("ankamon.toolMenu");
+        if (old && old !== menu && !old.isDisposed()) {
+          old.destroy();
+        }
+        button.setUserData("ankamon.toolMenu", menu);
+        menu.setOpener(button);
+        menu.open();
+      } catch (e) {
+        ankamon.ui.Dialog.error(e);
+      } finally {
+        if (!button.isDisposed()) {
+          button.setEnabled(true);
+        }
+      }
     },
 
     /** @return {Array} eklentilerin Cihazlar araç çubuğu grupları (bkz. addDeviceMenu bar). */

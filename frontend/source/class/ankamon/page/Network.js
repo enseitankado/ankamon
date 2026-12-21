@@ -113,6 +113,12 @@ qx.Class.define("ankamon.page.Network", {
         tip: "Ağ başına işlemler: yeniden adlandır, taramayı durdur/başlat, bağlı olmayan ağı sil; ayrıca Hız testi",
         handler: button => this.__openNetworksMenu(button) });
     }
+    // Eklentilerin düğmeleri (Extensions.addAssetBarTool — kullanıcı isteği 2026-12-21: Mimari ▾ binalar ▸ katlar ▸ kat planı;
+    // plandaki salonun sağ menüsü bu listenin satır sağ menüsüdür — bkz. __assetToolContext).
+    ankamon.ext.Extensions.assetBarTools().forEach(spec => {
+      bar.addTool({ label: spec.label, icon: spec.icon, tip: spec.tip, menu: true,
+        handler: button => ankamon.ext.Extensions.openAssetBarTool(spec, button, this.__assetToolContext()) });
+    });
 
     // Tarayıcı durumu (varlık/servis/paylaşım taraması) grid'in başında değil, alt çubukta "Ağ taraması" mini
     // panelinde (kullanıcı isteği 2026-11-10 — bütün ekranlardan görünür; bkz. ui.statusbar.ScanPanel).
@@ -687,6 +693,27 @@ qx.Class.define("ankamon.page.Network", {
     },
 
     /** Varlıklar → cihaz kayıtları (araç çubuğu; aynı kayıt bir kez). */
+    /**
+     * Eklenti araç çubuğu düğmelerinin bağlamı (bkz. ankamon.ext.Extensions.addAssetBarTool): rowMenu verilen cihaz kayıtlarına
+     * denk gelen varlık satırlarının (cihaz no ya da MAC) Varlıklar sağ menüsünü kurar — sağ tıklanmış gibi (kullanıcı isteği
+     * 2026-12-21: Mimari kat planında salonun sağ menüsü).
+     */
+    __assetToolContext() {
+      return {
+        user: this._user,
+        page: "network",
+        group: this.__groupId || null,
+        rowMenu: ({ deviceIds }) => {
+          const wanted = new Set((deviceIds || []).map(Number));
+          const assets = [...(this.__devices || new Map()).values()].filter(d => {
+            const b = this.__managedFor(d);
+            return (b && wanted.has(b.id)) || (d.device_id != null && wanted.has(Number(d.device_id)));
+          });
+          return assets.length ? this.__rowMenu(assets[0], assets) : null;
+        }
+      };
+    },
+
     __managedOf(assets) {
       const out = new Map();
       assets.forEach(d => {
