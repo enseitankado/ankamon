@@ -240,6 +240,9 @@ final class JobsApi
             // SSH güveni (bkz. worker executor/ssh_key_jobs.py, Api\SshTrustApi): yalnız yönetici (aşağıda).
             'ssh_key_install' => ['devices.manage', 'Anahtara geçir', [], true],
             'ssh_root_rotate' => ['devices.manage', 'Cihaza özel yönetici parolası ver', [], true],
+            // Cihaz güveni ▸ Cihaza özel parola ▸ kaydedilen parolanın cihazda sınanması (kullanıcı isteği 2026-12-22; parola
+            // istekte gitmez, worker kayıtlı olanı okur — executor/ssh_key_jobs.test_login).
+            'ssh_login_test' => ['devices.manage', 'Cihaza özel parolayı dene', [], true],
             'ssh_hostkey_renew' => ['devices.manage', 'Cihaz yönetim kimliğini yenile', [], true],
             'ssh_key_recovery' => $this->sshRecoveryJob($request, 'Giriş anahtarının kurtarma kopyası'),
             'ssh_key_restore' => $this->sshRecoveryJob($request, 'Giriş anahtarını geri yükle'),

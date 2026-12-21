@@ -36,6 +36,8 @@
  *
  * Kancalar: on(ad, işleyici) ile kaydolunur; çekirdek handle(ad, ...) ile sorar. İşleyicilerden biri true
  * döndürürse olay "işlendi" sayılır ve çekirdek kendi varsayılan davranışını atlar. Kancalar:
+ *  - "nav.search" (metin, kabuk): sol menünün «Menüde ara…» kutusuna yazılan boş olmayan metin (kullanıcı isteği 2026-12-22).
+ *    İşlendi ise kutu boşaltılır, menü süzülmez (ör. god mode kelimesi).
  *  - "network.statusFilter" (metin, sayfa): Ağ ▸ Varlıklar grid'inin (grup süzmesi açıkken de) Durum süzgeç kutusuna yazılan
  *    boş olmayan metin. İşlendi ise kutu temizlenir, süzme yapılmaz.
  *  - "devices.statusFilter" (metin, sayfa): grup sayfalarındaki (Akıllı Tahtalar vb.) cihaz grid'inin Durum süzgeç kutusuna

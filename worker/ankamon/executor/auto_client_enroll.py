@@ -180,6 +180,14 @@ def work(conn, target: dict) -> dict:
         return {"status": "ok", "rc": 0, "output": "Cihaz zaten yönetilebilir (anahtarlı)."}
     family = row["family"] if row["family"] in ("linux", "windows") else "linux"
     accounts = device_admin_accounts.for_family(conn, family, "ssh")
+    # Cihaza özel parola varsa (Cihaz güveni ▸ Cihaza özel parola; kullanıcı isteği 2026-12-22) hesaplar havuzu bu cihazda
+    # kullanılmaz: yalnız o hesap/parola denenir.
+    own = ssh_trust.root_password(conn, device_id) if conn.execute(
+        "SELECT 1 FROM device_ssh_trust WHERE device_id = %s AND (login_secret IS NOT NULL OR root_secret IS NOT NULL)",
+        (device_id,)).fetchone() else None
+    if own:
+        default_user = (accounts[0][0] if accounts else ("Administrator" if family == "windows" else "root"))
+        accounts = [(ssh_trust.login_user(conn, device_id) or default_user, own)]
     if not accounts:
         note = ("Uygun cihaz yönetici hesabı yok: Ayarlar ▸ Cihaz erişimi'nde " + ("Windows" if family == "windows" else "Linux")
                 + " için parolalı bir uzaktan yönetim hesabı tanımlayın.")

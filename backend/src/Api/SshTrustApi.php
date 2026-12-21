@@ -115,6 +115,8 @@ final class SshTrustApi
                     COALESCE(t.auth, 'none') AS auth, array_to_json(COALESCE(t.host_keys, '{}')) AS host_keys,
                     array_to_json(COALESCE(t.pending_host_keys, '{}')) AS pending_host_keys,
                     (t.root_secret IS NOT NULL) AS has_secret, extract(epoch FROM t.root_rotated_at)::bigint AS root_rotated_at,
+                    (t.login_secret IS NOT NULL) AS own_login, COALESCE(t.login_user, '') AS login_user, b.online,
+                    (device_os_family(b.id) = 'windows') AS windows,
                     t.key_error, t.approved_by, COALESCE(t.hostkey_renew_due, false) AS renew_due,
                     (SELECT count(*) FROM device_ssh_trust o WHERE o.device_id <> b.id AND o.host_keys && t.host_keys) AS twins
                FROM devices b LEFT JOIN device_ssh_trust t ON t.device_id = b.id
@@ -307,8 +309,11 @@ final class SshTrustApi
         $id = (int) $request->input('device_id', 0);
         if ($request->input('clear')) {
             // Genel parola izinsiz denenmesin: parolayla bağlanılan cihaz onaysıza döner (yönetici SSH güveni'nden yeniden izin verir).
-            $n = Db::exec("UPDATE device_ssh_trust SET login_user = '', login_secret = NULL,
-                           auth = CASE WHEN auth = 'password' THEN 'none' ELSE auth END WHERE device_id = ? AND login_secret IS NOT NULL", [$id]);
+            // Cihaz güveni ▸ «Cihaza özel parola» penceresi (kullanıcı isteği 2026-12-22) Ankamon'un verdiği rastgele parolayı da
+            // (root_secret) bununla siler: cihaza özel parola tek yerden temizlenir.
+            $n = Db::exec("UPDATE device_ssh_trust SET login_user = '', login_secret = NULL, root_secret = NULL, root_rotated_at = NULL,
+                           auth = CASE WHEN auth = 'password' AND login_secret IS NOT NULL THEN 'none' ELSE auth END
+                           WHERE device_id = ? AND (login_secret IS NOT NULL OR root_secret IS NOT NULL)", [$id]);
             Audit::log($user, $request, 'device.ssh.login.clear', (string) $id);
             self::listChanged();
             return ['id' => $id, 'count' => $n];
@@ -341,11 +346,16 @@ final class SshTrustApi
                 ClientUnenrollItems::readmit($id, (string) $user['username']);
             }
             Db::value('SELECT 1 FROM devices WHERE id = ?', [$id]) ?? throw ApiError::notFound();
+            // Anahtarla yönetilen cihaz anahtarda kalır (Cihaz güveni ▸ Cihaza özel parola, kullanıcı isteği 2026-12-22): parola
+            // yalnız anahtar ileride geçmezse kullanılır; öteki cihazlar parolayla onaylanır.
             Db::exec(
                 "INSERT INTO device_ssh_trust (device_id, auth, login_user, login_secret, approved_by, approved_at, first_approved_at, hostkey_renew_due)
                  VALUES (?, 'password', ?, pgp_sym_encrypt(?, ?), ?, now(), now(), true)
-                 ON CONFLICT (device_id) DO UPDATE SET auth = 'password', login_user = EXCLUDED.login_user, login_secret = EXCLUDED.login_secret,
-                   approved_by = EXCLUDED.approved_by, approved_at = now(), key_tried_at = NULL, key_error = '', scanned_at = NULL,
+                 ON CONFLICT (device_id) DO UPDATE SET login_user = EXCLUDED.login_user, login_secret = EXCLUDED.login_secret,
+                   auth = CASE WHEN device_ssh_trust.auth = 'key' THEN 'key' ELSE 'password' END,
+                   key_tried_at = CASE WHEN device_ssh_trust.auth = 'key' THEN device_ssh_trust.key_tried_at END,
+                   key_error = CASE WHEN device_ssh_trust.auth = 'key' THEN device_ssh_trust.key_error ELSE '' END,
+                   approved_by = EXCLUDED.approved_by, approved_at = now(), scanned_at = NULL,
                    hostkey_renew_due = device_ssh_trust.hostkey_renew_due OR device_ssh_trust.first_approved_at IS NULL,
                    first_approved_at = COALESCE(device_ssh_trust.first_approved_at, now())",
                 [$id, $name, $password, $key, $user['username']]

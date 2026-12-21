@@ -2206,7 +2206,10 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const P = ankamon.ui.devices.Platforms;
       await P.load().catch(() => {});
       const present = P.counts(devices).map(([f]) => f);
-      const win = ankamon.ui.Dialog.window(`Komut çalıştır — ${ids.length} cihaz`, 680);
+      // Tek cihazda başlıkta cihazın kod adı (kullanıcı isteği 2026-12-22; «1 cihaz» yerine).
+      const only = devices.length === 1 ? devices[0] : null;
+      const target = only ? (only.label || only.name || only.hostname || only.ip || `#${only.id}`) : `${ids.length} cihaz`;
+      const win = ankamon.ui.Dialog.window(`Komut çalıştır — ${target}`, 680);
       win.add(new qx.ui.basic.Label(`<b>Hedefler:</b> ${qx.bom.String.escape(P.summary(devices))}`)
         .set({ rich: true, toolTipText: "Cihazların işletim sistemi ailesi: komutlar ve hazır işlemler her cihaza kendi sistemine göre gönderilir." }));
       // Düzen (kullanıcı isteği 2026-12-04): üstte komut yazım kutusu (serbest komut), altında hazır komutlar AĞACI — kategoriler

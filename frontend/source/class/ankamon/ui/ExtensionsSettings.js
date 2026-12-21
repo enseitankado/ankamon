@@ -27,29 +27,50 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
     super(new qx.ui.layout.VBox(10));
     this.__user = user || null;
 
-    // Üst çubuk: başlık + özet, sağda Yenile / Eklenti yükle.
+    // WordPress «Eklentiler» sayfası düzeni (kullanıcı isteği 2026-12-22): solda Tümü | Etkin | Pasif süzgeç bağlantıları,
+    // toplu işlemler (Etkinleştir / Devre dışı bırak), sağda arama, Yenile ve Eklenti yükle.
     const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" })).set({ paddingRight: 8 });
-    this.__summary = new qx.ui.basic.Label("").set({ rich: true, textColor: "app-muted", allowGrowX: true });
+    this.__views = new qx.ui.basic.Label("").set({ rich: true, alignY: "middle", cursor: "pointer" });
+    this.__views.addListener("click", e => {
+      const target = e.getOriginalTarget && e.getOriginalTarget();
+      const el = target && target.closest ? target.closest("[data-view]") : null;
+      if (el) {
+        this.__view = el.getAttribute("data-view");
+        this.__renderViews();
+        this.__applyFilter();
+      }
+    });
+    this.__bulk = new qx.ui.form.SelectBox().set({ width: 170, toolTipText: "Seçili (satır başında işaretli) eklentilere uygulanacak işlem" });
+    [["", "Toplu işlemler"], ["on", "Etkinleştir"], ["off", "Devre dışı bırak"]].forEach(([value, label]) =>
+      this.__bulk.add(new qx.ui.form.ListItem(label, null, value)));
+    this.__apply = new qx.ui.form.Button("Uygula").set({ enabled: false });
+    this.__bulk.addListener("changeSelection", () => this.__syncBulk());
+    this.__apply.addListener("execute", () => this.__applyBulk());
     const refresh = new qx.ui.form.Button("Yenile").set({ toolTipText: "Listeyi yeniden oku" });
     refresh.addListener("execute", () => this._load());
     this.__upload = new qx.ui.form.Button("Eklenti yükle…").set({ toolTipText: "Bir eklenti .zip dosyası seçip kurar" });
     this.__upload.addListener("execute", () => this.__pickAndInstall());
     // Süzgeç (kullanıcı isteği 2026-12-21: eklenti sayısı artıyor): ad, kod ve açıklamada arar.
-    this.__filter = new qx.ui.form.TextField().set({ placeholder: "Eklenti ara…", width: 200, liveUpdate: true });
+    this.__filter = new qx.ui.form.TextField().set({ placeholder: "Yüklü eklentilerde ara…", width: 210, liveUpdate: true });
     this.__filter.addListener("changeValue", () => this.__applyFilter());
-    bar.add(this.__summary, { flex: 1 });
+    bar.add(this.__views);
+    bar.add(new qx.ui.core.Spacer(12));
+    bar.add(this.__bulk);
+    bar.add(this.__apply);
+    bar.add(new qx.ui.core.Spacer(), { flex: 1 });
     bar.add(this.__filter);
     bar.add(refresh);
     bar.add(this.__upload);
     this.add(bar);
+    this.__summary = new qx.ui.basic.Label("").set({ visibility: "excluded" }); // eski özet satırı (görünmez; uyumluluk)
 
     this.__notice = new qx.ui.basic.Label("").set({ rich: true, wrap: true, visibility: "excluded", allowGrowX: true, padding: [6, 10],
       backgroundColor: "#fff4e5", textColor: "#7a4100",
       decorator: new qx.ui.decoration.Decorator().set({ radius: 6, width: 1, color: "#f0b35b" }) });
     this.add(this.__notice);
 
-    // Kompakt liste (kullanıcı isteği 2026-12-21; önceden 330×236 kart ızgarasıydı): başlık satırı + eklenti başına tek satır,
-    // sütunlar COLS ile hizalı; açıklama tek satırda kırpılır, tamamı ipucunda.
+    // Liste (kullanıcı isteği 2026-12-21; 2026-12-22: WordPress düzeni): başlık satırı + eklenti başına satır; sütunlar COLS ile
+    // hizalı. Lisans, yüklenme zamanı ve kaynak gibi ayrıntılar Ayarlar penceresinin «Bilgi» bölümünde.
     this.add(this.__headerRow());
     this.__grid = new qx.ui.container.Composite(new qx.ui.layout.VBox(0)).set({ paddingRight: 8, paddingBottom: 8 });
     this.add(new qx.ui.container.Scroll(this.__grid), { flex: 1 });
@@ -64,8 +85,13 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
      */
     CHANGED: "ankamon.ui.ExtensionsSettings.changed",
     /** Satır sütunları: [anahtar, başlık, genişlik] — genişlik null olan (açıklama) kalan yeri doldurur. */
-    COLS: [["badge", "", 30], ["name", "Eklenti", 210], ["desc", "Açıklama", null], ["state", "Durum", 64],
-      ["license", "Lisans", 196], ["installed", "Yüklenme", 132], ["source", "Kaynak", 110], ["actions", "", 150]],
+    COLS: [["check", "", 22], ["icon", "", 34], ["name", "Eklenti", 250], ["desc", "Açıklama", null]],
+    /**
+     * Eklentinin simgesi (ui.IconSet adı; kullanıcı isteği 2026-12-22: sol menü ve araç çubuğundakiyle aynı). Sıra: eklentinin
+     * extension.json «icon»u, sol menü simgesi (ui.TazeNav.ICONS), bu liste; hiçbiri yoksa ad başharfli rozet.
+     */
+    ICONS: { antivirus: "shield", destek: "remote", etap: "projector", godmode: "key", termal: "temperature", tiha: "terminal2",
+      windows: "windows" },
     MAX_ZIP_BYTES: 16 * 1024 * 1024,
     // Ayar formunda etiket sütununun en geniş hâli: daha uzun etiket alt satıra iner, kutu daralmaz (kullanıcı isteği 2026-12-18:
     // Mimari'nin «Kurum adı (…)» etiketi metin kutusunu çok kısaltıyordu).
@@ -80,6 +106,14 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
     __upload: null,
     __filter: null,
     __busy: false,
+    __headCheck: null,
+    __quietCheck: false,
+    __views: null,
+    __view: "all",
+    __bulk: null,
+    __apply: null,
+    __extensions: null,
+    __canChange: false,
 
     __canManage() {
       const u = this.__user;
@@ -116,6 +150,10 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
         : (res.helper ? "Bir eklenti .zip dosyası seçip kurar" : "Ana makine yardımcısı kurulu değil"));
       this.__summary.setValue(`<b>${extensions.length}</b> eklenti yüklü` +
         (extensions.length ? ` · <b>${extensions.filter(e => e.enabled).length}</b> etkin` : ""));
+      this.__extensions = extensions;
+      this.__canChange = manage;
+      this.__renderViews();
+      this.__syncBulk();
       const notes = [];
       if (!res.helper) {
         notes.push("Eklenti ekleme/silme için gereken sunucu yardımcısı kurulu değil ve kendiliğinden kurulamadı. Lütfen sistem yöneticisine başvurun.");
@@ -133,20 +171,125 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       extensions.forEach((ext, i) => {
         const row = this.__card(ext, manage && res.helper && !res.operation, i);
         row.setUserData("search", [ext.title, ext.name, ext.summary, ext.description].join(" ").toLocaleLowerCase("tr"));
+        row.setUserData("ext", ext);
         this.__grid.add(row);
       });
       this.__applyFilter();
     },
 
-    /** Süzgeç kutusuna göre satırları gösterir/gizler. */
+    /** Süzgeç kutusuna ve Tümü / Etkin / Pasif seçimine göre satırları gösterir/gizler. */
     __applyFilter() {
       const q = (this.__filter.getValue() || "").trim().toLocaleLowerCase("tr");
+      const view = this.__view;
       this.__grid.getChildren().forEach(row => {
         const text = row.getUserData("search");
+        const ext = row.getUserData("ext");
         if (text !== null && text !== undefined) {
-          row.setVisibility(!q || text.includes(q) ? "visible" : "excluded");
+          const inView = view === "all" || (view === "on") === !!(ext && ext.enabled);
+          row.setVisibility((!q || text.includes(q)) && inView ? "visible" : "excluded");
         }
       });
+      this.__syncHeadCheck();
+    },
+
+    /** «Tümü (n) | Etkin (n) | Pasif (n)» bağlantıları (WordPress düzeni; seçili olan kalın). */
+    __renderViews() {
+      const list = this.__extensions || [];
+      const on = list.filter(e => e.enabled).length;
+      const views = [["all", "Tümü", list.length], ["on", "Etkin", on], ["off", "Pasif", list.length - on]];
+      this.__views.setValue(views.filter(v => v[0] === "all" || v[2] > 0).map(([key, label, n]) =>
+        `<span data-view="${key}" style="cursor:pointer;${key === this.__view ? "font-weight:bold" : "color:#2271b1"}">${label}` +
+        ` <span style="opacity:.65">(${n})</span></span>`).join(' <span style="opacity:.4">|</span> '));
+    },
+
+    /** Satır başında işaretli (ve görünen) eklentiler. */
+    __checked() {
+      return this.__grid.getChildren().filter(row => row.getVisibility() === "visible" && row.getUserData("check")
+        && row.getUserData("check").getValue()).map(row => row.getUserData("ext"));
+    },
+
+    /** Başlıktaki kutu: görünen satırların hepsi işaretliyse işaretli, bir kısmıysa belirsiz; Uygula düğmesi seçime bağlı. */
+    __syncHeadCheck() {
+      const rows = this.__grid.getChildren().filter(row => row.getVisibility() === "visible" && row.getUserData("check"));
+      const n = rows.filter(row => row.getUserData("check").getValue()).length;
+      if (this.__headCheck) {
+        this.__quietCheck = true;
+        this.__headCheck.setValue(n === 0 ? false : n === rows.length ? true : null);
+        this.__quietCheck = false;
+      }
+      this.__syncBulk();
+    },
+
+    __syncBulk() {
+      if (!this.__apply) {
+        return;
+      }
+      const item = this.__bulk.getSelection()[0];
+      const op = item ? item.getModel() : "";
+      const picked = this.__grid ? this.__checked() : [];
+      this.__apply.setEnabled(this.__canChange && !!op && picked.some(e => this.__toggleable(e) && !!e.enabled !== (op === "on")));
+    },
+
+    /** Etkinleştir / Devre dışı bırak yapılabilir mi: eklentinin «enabled» ayarı var. */
+    __toggleable(ext) {
+      return (ext.settings || []).some(p => p.key === "enabled");
+    },
+
+    /** Toplu işlem: işaretli eklentiler sırayla etkinleştirilir / devre dışı bırakılır. */
+    async __applyBulk() {
+      const item = this.__bulk.getSelection()[0];
+      const op = item ? item.getModel() : "";
+      const list = this.__checked().filter(e => this.__toggleable(e) && !!e.enabled !== (op === "on"));
+      if (!list.length) {
+        return;
+      }
+      let reload = false;
+      for (const ext of list) {
+        const res = await this.__setEnabled(ext, op === "on", true);
+        if (res === null) {
+          return; // vazgeçildi ya da hata
+        }
+        reload = reload || res;
+      }
+      this.__afterToggle(reload);
+    },
+
+    /**
+     * Eklentiyi etkinleştirir / devre dışı bırakır («enabled» ayarı; öteki ayarlar olduğu gibi gönderilir — parola alanları maske
+     * «***» ile gider, sunucu mevcut değeri korur). Kapatırken bağlı zamanlanmış görevler uyarısı.
+     * @return {Promise<Boolean|null>} ön yüz yenilenmeli mi; vazgeçildi/hata: null
+     */
+    async __setEnabled(ext, on, quiet) {
+      if (!on) {
+        const warning = await this.__scheduleWarning(ext, false);
+        if (warning && !(await this.__compact("Eklentiyi devre dışı bırak", [
+          this.__para(`<b>${qx.bom.String.escape(ext.title)}</b> eklentisi devre dışı bırakılacak.`), warning
+        ], "Yine de devre dışı bırak", true))) {
+          return null;
+        }
+      }
+      const values = Object.assign({}, ext.values || {}, { enabled: on });
+      try {
+        await ankamon.io.Api.put("/extensions/settings", { name: ext.name, values });
+      } catch (e) {
+        ankamon.ui.Dialog.error(e);
+        return null;
+      }
+      qx.event.message.Bus.dispatchByName(this.constructor.CHANGED, { name: ext.name, values });
+      const stale = this.__frontendStale(ext, values);
+      if (!quiet) {
+        this.__afterToggle(stale);
+      }
+      return stale;
+    },
+
+    __afterToggle(reload) {
+      if (reload) {
+        // Eklentinin ön yüzü (sol menü, sekmeler, kancalar) yalnız sayfa açılırken kurulur (bkz. __frontendStale).
+        qx.event.Timer.once(() => window.location.reload(), null, 300);
+        return;
+      }
+      this._load();
     },
 
     /** Sütun başlıkları (COLS ile hizalı; satırlarla aynı iç boşluk). */
@@ -157,6 +300,22 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       });
       ankamon.ui.ExtensionsSettings.COLS.forEach(col => {
         const title = col[1], width = col[2];
+        if (col[0] === "check") {
+          // Hepsi / hiçbiri (görünen satırlar).
+          const all = this.__headCheck = new qx.ui.form.CheckBox().set({ triState: true, value: false, width, minWidth: width, maxWidth: width,
+            toolTipText: "Görünen bütün eklentileri seç / seçimi kaldır" });
+          all.addListener("changeValue", e => {
+            if (this.__quietCheck) {
+              return;
+            }
+            const on = e.getData() !== false;
+            this.__grid.getChildren().filter(row => row.getVisibility() === "visible" && row.getUserData("check"))
+              .forEach(row => row.getUserData("check").setValue(on));
+            this.__syncHeadCheck();
+          });
+          head.add(all);
+          return;
+        }
         const label = new qx.ui.basic.Label(title).set({ font: "bold", textColor: "app-muted" });
         if (width) {
           label.set({ width, minWidth: width, maxWidth: width });
@@ -195,14 +354,40 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       return `<span style="font-size:11px;font-weight:bold;padding:2px 8px;border-radius:9px;color:${c[0]};background:${c[1]}">${qx.bom.String.escape(text)}</span>`;
     },
 
-    /** Tek eklenti satırı (kompakt liste — kullanıcı isteği 2026-12-21): sütunlar COLS genişliğinde, satırlar dönüşümlü zeminli. */
+    /** Etkin satırın zemini: vurgu tonunun (ui.table.ActiveFilterTint) sayfa zeminiyle yarı yarıya karışımı — temaya uyar, göz yormaz. */
+    __activeBg() {
+      const C = qx.util.ColorUtil;
+      const M = qx.theme.manager.Color.getInstance();
+      try {
+        const tint = C.stringToRgb(ankamon.ui.table.ActiveFilterTint.color(null));
+        const base = C.stringToRgb(M.resolve("app-background") || "#ffffff");
+        return C.rgbToHexString([0, 1, 2].map(i => Math.round((tint[i] + base[i]) / 2)));
+      } catch (e) {
+        return null;
+      }
+    },
+
+    /** Eklentinin simgesi (ui.IconSet adı) ya da null — bkz. ICONS. */
+    __iconOf(ext) {
+      const set = ankamon.ui.IconSet.PATHS;
+      const nav = ankamon.ui.TazeNav.ICONS;
+      return [ext.icon, nav[ext.name], ankamon.ui.ExtensionsSettings.ICONS[ext.name]].find(name => name && set[name]) || null;
+    },
+
+    /**
+     * Tek eklenti satırı — WordPress «Eklentiler» düzeni (kullanıcı isteği 2026-12-22): satır başında onay kutusu, simge, ad ve
+     * altında eylem bağlantıları (Etkinleştir / Devre dışı bırak | Ayarlar | Kaldır), açıklama ve altında sürüm satırı. Etkin
+     * eklentinin satırı açık mavi zeminli, solunda mavi şerit. Lisans, yüklenme ve kaynak Ayarlar ▸ Bilgi'de.
+     */
     __card(ext, canChange, index = 0) {
       const S = ankamon.ui.ExtensionsSettings;
-      const F = ankamon.util.Format;
       const esc = v => qx.bom.String.escape(String(v == null ? "" : v));
-      const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "middle" })).set({
-        padding: [5, 10], minHeight: 40, allowGrowY: false, backgroundColor: index % 2 ? null : "surface",
-        decorator: new qx.ui.decoration.Decorator().set({ widthBottom: 1, color: "app-border" })
+      const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "top" })).set({
+        padding: [8, 10, 8, ext.enabled ? 7 : 10], minHeight: 52, allowGrowY: false,
+        // Etkin satır: temaya uyan vurgu tonu (bkz. ui.table.ActiveFilterTint — açık temada açık mavi, koyu temada koyu).
+        backgroundColor: ext.enabled ? this.__activeBg() : (index % 2 ? null : "surface"),
+        decorator: new qx.ui.decoration.Decorator().set({ widthBottom: 1, colorBottom: "app-border",
+          widthLeft: ext.enabled ? 3 : 0, colorLeft: "#2271b1" })
       });
       const cell = (key, widget) => {
         const width = S.COLS.find(c => c[0] === key)[2];
@@ -215,69 +400,90 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
         }
       };
 
-      // Rozet: eklentinin extension.json "badge"ı (ör. Antivirüs = AV; kullanıcı isteği 2026-12-12), yoksa ad başharfi.
-      const initial = ext.badge || (ext.title || ext.name).trim().charAt(0).toUpperCase();
-      const badge = new qx.ui.basic.Atom(initial).set({
-        rich: false, center: true, height: 28, allowGrowY: false, alignY: "middle", font: "bold",
-        textColor: "#ffffff", backgroundColor: this.__color(ext.name),
-        decorator: new qx.ui.decoration.Decorator().set({ radius: 7 })
+      const check = new qx.ui.form.CheckBox().set({ marginTop: 2 });
+      check.addListener("changeValue", () => this.__syncHeadCheck());
+      row.setUserData("check", check);
+      cell("check", check);
+
+      // Simge (kullanıcı isteği 2026-12-22): sol menü ve araç çubuğundaki simgenin aynısı, eklentinin renginde kutucuk; simgesi
+      // olmayan eklentide eski baş harf rozeti (extension.json "badge", ör. Antivirüs = AV).
+      const icon = this.__iconOf(ext);
+      const tile = new qx.ui.basic.Atom(icon ? ankamon.ui.IconSet.svg(icon, 20) : (ext.badge || (ext.title || ext.name).trim().charAt(0).toUpperCase())).set({
+        rich: true, center: true, height: 32, allowGrowY: false, font: "bold", textColor: "#ffffff",
+        backgroundColor: ext.enabled ? this.__color(ext.name) : "#9aa0a6", toolTipText: ext.title,
+        decorator: new qx.ui.decoration.Decorator().set({ radius: 8 })
       });
-      badge.getChildControl("label").setTextColor("#ffffff");
-      cell("badge", badge);
+      tile.getChildControl("label").setTextColor("#ffffff");
+      cell("icon", tile);
 
-      const name = new qx.ui.basic.Label(`<b>${esc(ext.title)}</b><br><span style="opacity:.6;font-size:11px">${esc(ext.name)}` +
-        (ext.version ? ` · v${esc(ext.version)}` : "") + "</span>").set({ rich: true, toolTipText: ext.title });
-      cell("name", name);
+      // Ad + eylem bağlantıları.
+      const nameBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(3)).set({ backgroundColor: "transparent" });
+      nameBox.add(new qx.ui.basic.Label(`<b>${esc(ext.title)}</b>`).set({ rich: true, toolTipText: ext.title }));
+      const tabs = ankamon.ext.Extensions.settingsTabs(ext.name);
+      const links = [];
+      const link = (label, fn, opts = {}) => {
+        const l = new qx.ui.basic.Label(label).set({ cursor: opts.enabled === false ? "default" : "pointer", font: "small",
+          textColor: opts.enabled === false ? "app-muted" : (opts.danger ? "#b32d2e" : "#2271b1"), toolTipText: opts.tip || null });
+        if (opts.enabled !== false) {
+          l.addListener("click", fn);
+        }
+        links.push(l);
+      };
+      if (this.__toggleable(ext)) {
+        link(ext.enabled ? "Devre dışı bırak" : "Etkinleştir", () => this.__setEnabled(ext, !ext.enabled), {
+          enabled: this.__canManage(), tip: this.__canManage() ? null : "Eklentiler: yalnız Görür yetkiniz var." });
+      }
+      link("Ayarlar", () => this.__openSettings(ext, tabs), { tip: "Ayarlar ve eklentinin ayrıntıları (lisans, kaynak, yüklenme)" });
+      link("Kaldır", () => this.__confirmRemove(ext), { danger: true, enabled: canChange,
+        tip: canChange ? "Eklentiyi sunucudan tamamen sil" : "Kaldırma kapalı (yetki yok, yardımcı kurulu değil ya da başka bir işlem sürüyor)" });
+      const actions = new qx.ui.container.Composite(new qx.ui.layout.HBox(5).set({ alignY: "middle" }));
+      links.forEach((l, i) => {
+        if (i) {
+          actions.add(new qx.ui.basic.Label("|").set({ textColor: "app-muted", font: "small" }));
+        }
+        actions.add(l);
+      });
+      nameBox.add(actions);
+      cell("name", nameBox);
 
-      // Kısa açıklama: eklentinin kendi "summary"si, yoksa açıklamanın ilk cümlesi; tek satır, tam metin ipucunda.
+      // Açıklama + sürüm satırı. Kısa açıklama: eklentinin kendi "summary"si, yoksa açıklamanın ilk cümlesi; tamamı ipucunda.
       let desc = (ext.summary || "").replace(/\s+/g, " ").trim();
       if (!desc) {
         const full = (ext.description || "").replace(/\s+/g, " ").trim();
         desc = (/^.*?[.!?](?=\s|$)/.exec(full) || [full])[0] || "Açıklama yok.";
       }
-      cell("desc", new qx.ui.basic.Label(desc).set({
-        rich: false, textColor: "app-muted", alignY: "middle", toolTipText: ext.description || desc
-      }));
+      const descBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(3)).set({ backgroundColor: "transparent" });
+      descBox.add(new qx.ui.basic.Label(desc).set({ rich: false, wrap: true, allowGrowX: true, toolTipText: ext.description || desc }));
+      const meta = [ext.version ? `Sürüm ${esc(ext.version)}` : "", esc(ext.name)].filter(Boolean).join(' <span style="opacity:.5">|</span> ');
+      descBox.add(new qx.ui.basic.Label(meta).set({ rich: true, textColor: "app-muted", font: "small" }));
+      cell("desc", descBox);
 
-      cell("state", new qx.ui.basic.Label(this.__chip(ext.enabled ? "Etkin" : "Pasif", ext.enabled ? "ok" : "idle")).set({
-        rich: true, alignY: "middle"
-      }));
-
-      const kindText = { open: ["Açık kaynak", "info"], commercial: ["Ticari", "warn"], unknown: ["Belirtilmemiş", "idle"] }[ext.license_kind]
-        || ["Belirtilmemiş", "idle"];
-      // Tek satır (white-space:nowrap): uzun lisans adı kısalır, tamamı ipucunda.
-      cell("license", new qx.ui.basic.Label('<span style="white-space:nowrap">' +
-        (ext.license ? `${esc(ext.license.length > 12 ? ext.license.slice(0, 11) + "…" : ext.license)} ` : "") +
-        this.__chip(kindText[0], kindText[1]) + "</span>").set({ rich: true, alignY: "middle", toolTipText: ext.license || null }));
-
-      cell("installed", new qx.ui.basic.Label(ext.installed_at ? F.dateTime(ext.installed_at) : "—").set({ alignY: "middle" }));
-
-      const src = ext.source === "zip" ? "zip ile" : ext.source === "git" ? "git" : ext.source ? "elle" : "—";
-      cell("source", new qx.ui.basic.Label(`<span style="opacity:.7">${esc(src)}${ext.commit ? " · " + esc(ext.commit) : ""}</span>`).set({
-        rich: true, alignY: "middle", toolTipText: ext.commit ? `Kaynak: ${src}, sürüm işareti ${ext.commit}` : null
-      }));
-
-      // Düğmeler: Ayarlar (ayarı/sekmesi varsa) ve Kaldır.
-      const foot = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignX: "right", alignY: "middle" }));
-      const tabs = ankamon.ext.Extensions.settingsTabs(ext.name);
-      const configurable = (ext.settings && ext.settings.length) || tabs.length;
-      if (configurable) {
-        const settings = new qx.ui.form.Button("Ayarlar").set({ toolTipText: "Eklentinin ayarlarını aç", padding: [2, 8] });
-        settings.addListener("execute", () => this.__openSettings(ext, tabs));
-        foot.add(settings);
-      }
-      const remove = new qx.ui.form.Button("Kaldır").set({
-        enabled: canChange, padding: [2, 8],
-        toolTipText: canChange ? "Eklentiyi sunucudan tamamen sil" : "Kaldırma kapalı (yetki yok, yardımcı kurulu değil ya da başka bir işlem sürüyor)"
-      });
-      remove.addListener("execute", () => this.__confirmRemove(ext));
-      foot.add(remove);
-      cell("actions", foot);
-      // Çift tık: ayarlar (varsa).
-      if (configurable) {
-        row.addListener("dblclick", () => this.__openSettings(ext, tabs));
-      }
+      // Çift tık: ayarlar.
+      row.addListener("dblclick", () => this.__openSettings(ext, tabs));
       return row;
+    },
+
+    /** Ayarlar penceresinin «Bilgi» bölümü: listeden çıkarılan ayrıntılar (lisans, yüklenme, kaynak, boyut, parçalar). */
+    __infoPane(ext) {
+      const F = ankamon.util.Format;
+      const esc = v => qx.bom.String.escape(String(v == null ? "" : v));
+      const kind = { open: ["Açık kaynak", "info"], commercial: ["Ticari", "warn"], unknown: ["Belirtilmemiş", "idle"] }[ext.license_kind]
+        || ["Belirtilmemiş", "idle"];
+      const src = ext.source === "zip" ? "zip ile yüklendi" : ext.source === "git" ? "git" : ext.source ? "elle" : "—";
+      const parts = { frontend: "arayüz", backend: "sunucu", worker: "arka plan işleri", actions: "hazır komutlar" };
+      const rows = [
+        ["Kod adı", esc(ext.name)],
+        ["Sürüm", ext.version ? esc(ext.version) : "—"],
+        ["Durum", this.__chip(ext.enabled ? "Etkin" : "Pasif", ext.enabled ? "ok" : "idle")],
+        ["Lisans", (ext.license ? esc(ext.license) + " " : "") + this.__chip(kind[0], kind[1])],
+        ["Yüklenme", ext.installed_at ? esc(F.dateTime(ext.installed_at)) : "—"],
+        ["Kaynak", esc(src) + (ext.commit ? ` · ${esc(ext.commit)}` : "")],
+        ["Boyut", ext.size ? `${esc(F.bytes(ext.size))} · ${ext.files} dosya` : "—"],
+        ["Parçalar", (ext.parts || []).map(p => parts[p] || p).join(", ") || "—"]
+      ];
+      return new qx.ui.basic.Label(`<table style="border-collapse:collapse">${rows.map(([k, v]) =>
+        `<tr><td style="padding:2px 14px 2px 0;opacity:.65;white-space:nowrap">${k}</td><td style="padding:2px 0">${v}</td></tr>`).join("")}</table>`)
+        .set({ rich: true, selectable: true });
     },
 
     /** Eklenti ayarları penceresi: açıklama + şema formu (+ eklentinin ek sekmeleri). */
@@ -507,10 +713,15 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
         body.add(new qx.ui.basic.Label(esc(ext.description)).set({ rich: true, wrap: true, textColor: "app-muted", maxWidth: 940 }));
       }
       const { pane: settingsPane, save, form } = this.__settingsPane(ext);
+      // Bilgi (kullanıcı isteği 2026-12-22: listeden çıkarılan ayrıntılar burada).
+      const info = new qx.ui.groupbox.GroupBox("Bilgi").set({ layout: new qx.ui.layout.VBox(4), maxWidth: 560 });
+      info.add(this.__infoPane(ext));
       if (!tabs.length) {
         body.add(settingsPane);
+        body.add(info);
         return { save, view: null, form };
       }
+      settingsPane.add(info);
       const view = new qx.ui.tabview.TabView().set({ contentPadding: [10, 4, 4, 4] });
       const first = new qx.ui.tabview.Page("Ayarlar");
       first.setLayout(new qx.ui.layout.VBox(8));

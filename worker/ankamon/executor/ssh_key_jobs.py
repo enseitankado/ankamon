@@ -26,6 +26,7 @@
 """SSH güveni işleri (kullanıcı isteği 2026-11-30; bkz. ankamon/ssh_trust.py):
   ssh_key_install   Ankamon'un açık anahtarını cihaza yazar, anahtarla girişi sınar; tutarsa cihaz yalnız anahtara geçer
   ssh_root_rotate   anahtarlı cihazda root'a cihaza özel rastgele parola verir (şifreli saklanır)
+  ssh_login_test    cihaza özel parolayla (Cihaz güveni ▸ Cihaza özel parola) cihaza girilebiliyor mu (kullanıcı isteği 2026-12-22)
   ssh_hostkey_renew cihazın SSH kimliğini yeniden üretir (aynı imajdan çıkan tahtalarda kimlik kopyadır) ve yenisini sabitler
   ssh_key_recovery  anahtarların kurtarma parolasıyla şifreli kopyası → /data/ssh-recovery (yedeklere girer)
   ssh_key_restore   o kopyayı geri yükler
@@ -130,9 +131,10 @@ def login_of(conn, device_id: int) -> dict:
 
 def store_install(conn, device_id: int, res: dict) -> None:
     if res["status"] == "ok":
+        # Cihaza özel parola anahtara geçince de saklanır (kullanıcı isteği 2026-12-22): anahtar ileride reddedilirse (imaj
+        # yenilendi) yine yalnız o parola denenir, cihaz yönetici hesapları havuzu bu cihazda kullanılmaz.
         conn.execute(
-            """UPDATE device_ssh_trust SET auth = 'key', key_ok_at = now(), key_tried_at = now(), key_error = '',
-                      login_user = '', login_secret = NULL
+            """UPDATE device_ssh_trust SET auth = 'key', key_ok_at = now(), key_tried_at = now(), key_error = ''
                 WHERE device_id = %s AND auth <> 'none'""", (device_id,))
         conn.execute("UPDATE netscan_state SET version = version + 1 WHERE id = 1")  # açık grid'ler hemen tazelensin
     else:
@@ -172,6 +174,34 @@ def rotate_root(conn, device: dict, user: str, password: str) -> dict:
                      (row["root_secret"], row["root_rotated_at"], device["device_id"]))
         return res
     return {**res, "output": "Belirsiz: bağlantı koptu, parola değişmiş olabilir (yeni parola saklandı). " + res["output"]}
+
+
+def test_login(conn, device: dict, user: str, password: str) -> dict:
+    """Cihaza özel parolanın cihazda geçip geçmediği (kullanıcı isteği 2026-12-22). Parola istekle gelmez: kayıtlı olan
+    (önce Cihaza özel parola penceresinde girilen, yoksa Ankamon'un verdiği) okunur. Bağlantı süzgeçten geçer; yalnız
+    sabitlenmiş kimliğe gider (ANKAMON_SSHPASS_DIRECT: denenen hesap, cihaz dosyası değil)."""
+    device_id = device["device_id"]
+    row = conn.execute(
+        """SELECT host(b.ip) AS ip, COALESCE(t.auth, 'none') AS auth,
+                  cardinality(COALESCE(t.host_keys, '{}')) > 0 AND cardinality(COALESCE(t.pending_host_keys, '{}')) = 0 AS pinned
+             FROM devices b LEFT JOIN device_ssh_trust t ON t.device_id = b.id WHERE b.id = %s""", (device_id,)).fetchone()
+    secret = ssh_trust.root_password(conn, device_id)
+    if not row or not secret:
+        return {"status": "skipped", "rc": None, "output": "Atlandı: bu cihazın özel parolası yok."}
+    if row["auth"] == "none" or not row["pinned"]:
+        return {"status": "skipped", "rc": None, "output": "Atlandı: cihazın yönetim kimliği henüz kaydedilmedi ya da değişti; "
+                "Ankamon kimliği kaydedince (birkaç dakika) yeniden deneyin."}
+    name = ssh_trust.login_user(conn, device_id) or user
+    res = ansible_gate.run_one({"id": device_id, "ip": row["ip"] or device.get("ip")}, name, secret, command="echo ok",
+                               timeout=25, connect_timeout=8, extra_env={"ANKAMON_SSHPASS_DIRECT": "1"})
+    text = ((res.get("stderr") or "") + (res.get("output") or "")).lower()
+    if res["rc"] == 0:
+        return {"status": "ok", "rc": 0, "output": f"Parola doğru: «{name}» hesabıyla girildi."}
+    if res["rc"] == 5 or "denied" in text:
+        return {"status": "failed", "rc": res["rc"], "output": f"Parola yanlış: «{name}» hesabı bu parolayla kabul edilmedi."}
+    if res["status"] in ("unreachable", "timeout"):
+        return {"status": "unreachable", "rc": res["rc"], "output": "Cihaza ulaşılamadı; parola denenemedi."}
+    return {"status": "failed", "rc": res["rc"], "output": (res.get("stderr") or res.get("stdout") or "Denenemedi.").strip()[:300]}
 
 
 def renew_hostkey(conn, device: dict, user: str, password: str) -> dict:

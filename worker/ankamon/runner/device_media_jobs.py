@@ -41,7 +41,7 @@ from . import stream
 
 TYPES = ("screenshot", "input_lock", "relay_start", "relay_stop", "home_sizes",
          "password_status", "password_verify", "password_change", "open_url", "ntfy_test",
-         "ssh_key_install", "ssh_root_rotate", "ssh_hostkey_renew", "ssh_key_recovery", "ssh_key_restore",
+         "ssh_key_install", "ssh_root_rotate", "ssh_login_test", "ssh_hostkey_renew", "ssh_key_recovery", "ssh_key_restore",
          "auto_client_enroll")
 
 # Çıktısı JSON olan görevlerde canlı pencereye yazılmaz (arayüz okur, pencere açılmaz).
@@ -150,8 +150,9 @@ def run(conn, job, targets, names, results) -> None:
             ev.close()
             _write_one(conn, job, t["device_id"], result, names.get(t["device_id"], ""))
             results[t["device_id"]] = result
-    elif kind in ("ssh_key_install", "ssh_root_rotate", "ssh_hostkey_renew"):
+    elif kind in ("ssh_key_install", "ssh_root_rotate", "ssh_login_test", "ssh_hostkey_renew"):
         work = {"ssh_key_install": ssh_key_jobs.job_install, "ssh_root_rotate": ssh_key_jobs.rotate_root,
+                "ssh_login_test": ssh_key_jobs.test_login,
                 "ssh_hostkey_renew": ssh_key_jobs.renew_hostkey}[kind]
         _parallel(conn, job, targets, names, results, own_conn(lambda c, t: work(c, t, user, password)))
     elif kind == "home_sizes":

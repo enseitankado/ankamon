@@ -544,8 +544,9 @@ qx.Class.define("ankamon.page.Base", {
     _compact: false,
 
     /** Shell sayfayı her gösterdiğinde çağırır. */
+    /** @return {Promise} yenileme bitince çözülür (ui.Shell sayfayı ancak o zaman gösterir — kullanıcı isteği 2026-12-22). */
     activate() {
-      this.refresh();
+      return this.refresh();
     },
 
     async refresh() {

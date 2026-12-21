@@ -29,7 +29,8 @@
  * Cihaz ayrıntıları ▸ Uzak bağlantı (kullanıcı isteği 2026-12-01): yönetilebilirliği «Hayır» olan cihaza (cihaz kaydı olmayan varlık
  * dahil) özel uzak kullanıcı adı ve parola; yalnız yönetici. Parola geri okunmaz. Kaydetmek cihazı onaylar: Ankamon SSH kimliğini
  * kaydeder, bu hesapla girer; Linux'ta kendi anahtarını (gerekirse sudo ile root'a) kurup anahtara geçer ve girilen bilgiyi siler
- * (backend SshTrustApi::saveLogin, worker tasks/ssh_trust_upkeep).
+ * (backend SshTrustApi::saveLogin, worker tasks/ssh_trust_upkeep). 2026-12-22: girilen bilgi anahtara geçince silinmez (kullanıcı isteği:
+ * cihaza özel parola varsa ortak hesaplar denenmez; Cihaz güveni ▸ Cihaza özel parola).
  */
 qx.Class.define("ankamon.ui.network.DeviceLoginPanel", {
   extend: qx.ui.container.Composite,
@@ -43,7 +44,7 @@ qx.Class.define("ankamon.ui.network.DeviceLoginPanel", {
     this.add(new qx.ui.basic.Label("Uzak bağlantı (yalnız bu cihaz)").set({ font: "bold", marginTop: 6 }));
     this.add(new qx.ui.basic.Label("Cihaz genel parolayı kabul etmiyorsa buraya o cihazda geçerli, yönetici yetkili bir hesabın adını ve " +
       "parolasını yazın. Kaydedince cihaz güvenilir sayılır ve Ankamon birkaç dakika içinde bağlanmayı dener. Linux'ta kendi " +
-      "anahtarını kurar; bundan sonra parola kullanılmaz ve buradaki bilgi silinir.")
+      "anahtarını kurar; bundan sonra parola yalnız anahtar geçmez olursa kullanılır (bu cihazda ortak hesaplar denenmez).")
       .set({ rich: true, wrap: true, textColor: "app-muted" }));
     const form = this.__form = new ankamon.ui.Form();
     form.text("user", "Kullanıcı adı", "", "cihazdaki yönetici hesabının adı");

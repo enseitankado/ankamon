@@ -302,6 +302,8 @@ qx.Class.define("ankamon.ui.Shell", {
     // Sol menü genişliği (piksel): varsayılan ve kayıtlı değerin uygulanacağı sınırlar.
     NAV_DEFAULT: 250,
     /** Menü yazı boyutu (px, kullanıcı isteği 2026-12-12): A− / A+ ile 1 px adımla; tercih users.ui_prefs["nav.fontSize"]. */
+    /** Sayfa açılırken içeriğin gösterilmeden beklendiği en uzun süre (bkz. __revealWhenReady). */
+    REVEAL_MAX_MS: 1200,
     NAV_FONT_DEFAULT: 13,
     NAV_FONT_MIN: 10,
     NAV_FONT_MAX: 20,
@@ -482,6 +484,8 @@ qx.Class.define("ankamon.ui.Shell", {
     __tazeNav: null,
     __navCollapsed: false,
     __navFilter: null,
+    __navHandled: false,
+    __revealSeq: 0,
     __navTinted: null,
     __navQuery: "",
     __navOpenSaved: null,
@@ -548,7 +552,17 @@ qx.Class.define("ankamon.ui.Shell", {
       };
       setFieldFont();
       field.setToolTipText("Yazdıkça sol menü süzülür ve eşleşen bölümler açılır. Enter ilk eşleşeni açar, Esc aramayı temizler.");
-      field.addListener("changeValue", e => this.__filterTree(e.getData() || ""));
+      // Eklenti kancası «nav.search» (kullanıcı isteği 2026-12-22: god mode kelimesi menü arama kutusuna yazılınca tetiklenir):
+      // bir eklenti metni üstlenirse kutu boşaltılır, menü süzülmez.
+      field.addListener("changeValue", e => {
+        const text = (e.getData() || "").trim();
+        if (text && ankamon.ext.Extensions.handle("nav.search", text, this)) {
+          this.__navHandled = true;
+          field.setValue("");
+          return;
+        }
+        this.__filterTree(e.getData() || "");
+      });
       field.addListener("keypress", e => {
         const key = e.getKeyIdentifier();
         if (key === "Escape" && field.getValue()) {
@@ -733,9 +747,14 @@ qx.Class.define("ankamon.ui.Shell", {
       return this.__navFontSize();
     },
 
-    /** Menü araması: gizli arama kutusu üzerinden (aynı süzme kuralları). */
+    /**
+     * Menü araması: gizli arama kutusu üzerinden (aynı süzme kuralları).
+     * @return {Boolean} metni bir eklenti üstlendi mi («nav.search» kancası) — çağıran kendi kutusunu boşaltır
+     */
     navSearch(text) {
+      this.__navHandled = false;
       this.__navFilter.setValue(text);
+      return this.__navHandled;
     },
 
     navSearchOpenFirst() {
@@ -938,7 +957,8 @@ qx.Class.define("ankamon.ui.Shell", {
           // Önce sekme seçilir, sonra sayfa gösterilir: sayfa açılınca doğrudan o sekmeyi yükler (tek yenileme).
           this.__widget(item.getUserData("page")).selectTab(tab);
         }
-        const widget = this.__open(item.getUserData("page"));
+        // Menüden her seçim (başka sekme ya da grup da) içeriği arka planda kurup tek seferde gösterir (kullanıcı isteği 2026-12-22).
+        const widget = this.__open(item.getUserData("page"), true);
         const self = item.getUserData("selfLeaf");
         if (self) {
           // Üst düğüm (ör. Cihazlar) = varsayılan alt seçeneği (Liste): vurgu ona geçer, sayfa zaten açıldı.
@@ -1858,11 +1878,48 @@ qx.Class.define("ankamon.ui.Shell", {
       return widget;
     },
 
-    __open(page) {
+    /** @param reveal {Boolean?} sayfa zaten görünse de (menüde aynı sayfanın başka sekmesi/grubu) tek seferde belirsin */
+    __open(page, reveal) {
       const widget = this.__widget(page);
-      this.__stack.setSelection([this.__scrolls[page.id]]);
-      widget.activate();
+      const scroll = this.__scrolls[page.id];
+      const fresh = !!reveal || this.__stack.getSelection()[0] !== scroll;
+      this.__stack.setSelection([scroll]);
+      const ready = widget.activate();
+      if (fresh) {
+        this.__revealWhenReady(scroll, ready);
+      }
       return widget;
+    },
+
+    /**
+     * Sol menüden açılan sayfa arka planda kurulur ve tek seferde belirir (kullanıcı isteği 2026-12-22: verinin parça parça
+     * gelişi ve tabloların satır satır dolması gözle görülüyordu). Sayfa yerleşimi korunarak saydam tutulur (ölçüler ve tablo
+     * satırları hesaplanabilsin); yenilemesi (page.Base.activate → refresh) bitince düzen uygulanır, iki kare çizilir ve bir
+     * anda görünür olur. Yavaş sunucuda en çok REVEAL_MAX_MS beklenir; arada başka sayfa açılırsa eski bekleme geçersizdir.
+     */
+    __revealWhenReady(scroll, ready) {
+      const seq = ++this.__revealSeq;
+      const setOpacity = value => {
+        const el = scroll.getContentElement();
+        if (el) {
+          el.setStyle("opacity", value, true);
+        }
+      };
+      setOpacity("0");
+      const show = () => {
+        if (seq !== this.__revealSeq || scroll.isDisposed()) {
+          return;
+        }
+        this.__revealSeq++;
+        qx.ui.core.queue.Manager.flush();
+        // Tablo satırları ve tuval çizimleri bir sonraki karelerde yazılır: iki kare sonra görünür.
+        requestAnimationFrame(() => requestAnimationFrame(() => !scroll.isDisposed() && setOpacity("")));
+      };
+      const timer = qx.event.Timer.once(show, this, ankamon.ui.Shell.REVEAL_MAX_MS);
+      Promise.resolve(ready).catch(() => null).then(() => {
+        timer.stop();
+        show();
+      });
     },
 
     /**

@@ -89,6 +89,10 @@ qx.Class.define("ankamon.ui.statusbar.SensorHistory", {
     this.__hidden = new Set();
     const K = this.constructor;
 
+    // Sanal makine notu (kullanıcı isteği 2026-12-22): sunucu sanal makinedeyse sıcaklıkların neden okunamayabileceği.
+    this.__vmNote = new qx.ui.basic.Label("").set({ rich: true, wrap: true, visibility: "excluded", allowGrowX: true, padding: [6, 10],
+      backgroundColor: "#fff4e5", textColor: "#7a4100", decorator: new qx.ui.decoration.Decorator().set({ radius: 6, width: 1, color: "#f0b35b" }) });
+    this.add(this.__vmNote);
     this.__cards = new qx.ui.embed.Html("").set({ height: 66, minHeight: 66, allowGrowY: false, textColor: "text", overflowX: "auto", overflowY: "hidden" });
     this.__cards.addListener("tap", e => {
       const el = e.getNativeEvent().target;
@@ -144,7 +148,7 @@ qx.Class.define("ankamon.ui.statusbar.SensorHistory", {
   },
 
   members: {
-    __range: 0, __zoom: null, __hidden: null, __cards: null, __all: null, __info: null, __canvas: null, __data: null,
+    __range: 0, __zoom: null, __hidden: null, __vmNote: null, __cards: null, __all: null, __info: null, __canvas: null, __data: null,
     __current: null, __geo: null, __hover: null, __sel: null, __seq: 0, __loadedAt: 0,
 
     /** Pencerenin yoklamasından çağrılır: anlık değerler ve grafik 5 sn'de bir yenilenir. */
@@ -169,11 +173,28 @@ qx.Class.define("ankamon.ui.statusbar.SensorHistory", {
       }
       this.__data = res;
       this.__current = res.current || {};
+      this.__showVm(this.__current.vm);
       this.__showCards();
       const span = res.bucket >= 3600 ? `${Math.round(res.bucket / 3600)} saatlik` : `${Math.round(res.bucket / 60)} dakikalık`;
       this.__info.setValue(res.series.length ? `Her nokta ${span} ortalama` + (res.first ? ` · kayıt başlangıcı ` +
         new Date(res.first * 1000).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) : "") : "");
       this.__canvas.update();
+    },
+
+    /** @param vm {Map|null} worker serversensors.vm_info: {kind} — sunucu sanal makinede çalışıyor. */
+    __showVm(vm) {
+      if (!vm) {
+        this.__vmNote.setVisibility("excluded");
+        return;
+      }
+      const kind = vm.kind && vm.kind !== "sanal makine" ? ` (${qx.bom.String.escape(vm.kind)})` : "";
+      const none = !(this.__current.sensors || []).length;
+      this.__vmNote.setValue(`<b>Ankamon sunucusu bir sanal makinede çalışıyor${kind}.</b> ` +
+        "Sanal makine, gerçek bir bilgisayarın içinde yazılımla kurulmuş «bilgisayar içinde bilgisayar»dır. Sıcaklık sensörleri " +
+        "gerçek bilgisayarın işlemcisinde, diskinde ve anakartındadır; sanal makine bunlara doğrudan erişemez ve çoğu zaman " +
+        "sıcaklıkları içeri aktarmaz. Bu yüzden " + (none ? "burada sıcaklık gösterilemiyor" : "bazı sıcaklıklar gösterilemeyebilir") +
+        ". Gerçek değerleri sanal makineyi çalıştıran ana bilgisayarın (sanallaştırma sunucusunun) kendi yönetim ekranından izleyin.");
+      this.__vmNote.setVisibility("visible");
     },
 
     /** Çizilen diziler: gizlenmemiş özetler; «Bütün sensörler»de tekil sensörler de. */

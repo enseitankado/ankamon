@@ -119,24 +119,9 @@ qx.Class.define("ankamon.page.Settings", {
       // geçmez (kullanıcıya «cihaz yönetici hesabı», kullanıcı isteği 2026-12-09).
       const accounts = new ankamon.ui.devices.DeviceAdminAccountsEditor(settings.admin_accounts || []);
       this.__section(access, "Cihaz yönetici hesapları", ankamon.ui.devices.DeviceAdminAccountsEditor.HINT, accounts, 900);
-      // Onay ve kimlikler ayrı sekmede (kullanıcı isteği 2026-12-07; eskiden buradaki düğme pencere açıyordu).
+      // Onay ve kimlikler ayrı sekmede (kullanıcı isteği 2026-12-07). «Cihaz onayları ve kimlikleri» kutusu kaldırıldı, «Onaylı
+      // cihazlar otomatik olarak eklenir» Cihaz güveni sekmesinde (kullanıcı isteği 2026-12-22; ui.devices.SshTrustPanel).
       const trustPage = this.__page(ankamon.ui.devices.SshTrustPanel.TAB);
-      const trustBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(10));
-      // Onaylı cihazları otomatik istemci yap (kullanıcı isteği 2026-12-21; varsayılan açık — worker tasks/auto_client_enroll.py).
-      const autoEnroll = new qx.ui.form.CheckBox("Onaylı cihazlar otomatik olarak eklenir").set({
-        value: settings.auto_enroll_approved !== false
-      });
-      autoEnroll.setToolTip(ankamon.ui.ToolTipPolicy.wrapped("Onayladığınız ama henüz yönetilemeyen (Ankamon'un anahtarını " +
-        "almamış) cihazlar yukarıdaki hesaplarla sırayla denenir; giren hesapla «Ankamon istemcisi ekle» betiği o bilgisayarda " +
-        "çalıştırılır ve cihaz anahtarla yönetilir hâle gelir. Girilemeyen cihaz daha seyrek aralıklarla yeniden denenir. " +
-        "İşlemler Görevler listesinde görünür."));
-      trustBox.add(autoEnroll);
-      const trust = new qx.ui.form.Button("Onaylar ve kimlikler sekmesine geç").set({ allowGrowX: false });
-      trust.addListener("execute", () => tabs.setSelection([trustPage]));
-      trustBox.add(trust);
-      this.__section(access, "Cihaz onayları ve kimlikleri", "Onay bekleyen cihazlar, cihazların MAC adresi ve kimliği, anahtar ve " +
-        "cihaza özel parolalar bir sonraki sekmededir. Seçenek açıkken onayladığınız ama yönetilemeyen cihazlar, cihaz yönetici " +
-        "hesaplarıyla denenerek kendiliğinden istemci yapılır.", trustBox);
       // Ekranlar: cihazda ekran paylaşım programı yoksa "Ekran istemcisini kur" arka planda kendiliğinden çalışsın mı
       // (bkz. worker/ankamon/screen/__main__.py; kutucukta "İstemci yükleniyor…" görünür). Linux ve Windows için tek ayar;
       // görünen metinde program adı (x11vnc, UltraVNC) yok (kullanıcı isteği 2026-12-09).
@@ -161,7 +146,7 @@ qx.Class.define("ankamon.page.Settings", {
       ).set({ rich: true, wrap: true, textColor: "app-muted" }));
       tabs.add(accessPage);
 
-      this.__trust = new ankamon.ui.devices.SshTrustPanel();
+      this.__trust = new ankamon.ui.devices.SshTrustPanel(this, settings.auto_enroll_approved !== false);
       trustPage.add(this.__trust, { flex: 1 });
       tabs.add(trustPage);
 
@@ -211,7 +196,6 @@ qx.Class.define("ankamon.page.Settings", {
         try {
           const saved = await ankamon.io.Api.put("/settings", {
             admin_accounts: accounts.values(),
-            auto_enroll_approved: autoEnroll.getValue(),
             screen_vnc_autoinstall: vncAuto.getValue(),
             screen_kvkk_ack: kvkk.checkbox.getValue(),
             organization: Object.assign(org.changes(), facility.values(), workHours.isChanged() ? { work_hours: workHours.getValue() } : {})

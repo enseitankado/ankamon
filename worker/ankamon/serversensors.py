@@ -176,6 +176,49 @@ def summary(sensors: list[dict]) -> dict:
 
 _last_at = 0.0
 _last_error_at = 0.0
+_vm: dict | None | bool = False   # False: henüz bakılmadı
+
+# Sanal makine üreticileri (DMI sys_vendor / product_name / board_vendor içinde aranır) → gösterilecek ad.
+_VM_VENDORS = (("qemu", "QEMU/KVM"), ("kvm", "KVM"), ("vmware", "VMware"), ("virtualbox", "VirtualBox"), ("innotek", "VirtualBox"),
+               ("xen", "Xen"), ("parallels", "Parallels"), ("bochs", "Bochs"), ("bhyve", "bhyve"), ("proxmox", "Proxmox (KVM)"),
+               ("google compute", "Google Cloud"), ("amazon ec2", "Amazon EC2"), ("openstack", "OpenStack"),
+               ("digitalocean", "DigitalOcean"), ("hetzner", "Hetzner Cloud"), ("virtual machine", "Hyper-V"))
+
+
+def detect_vm(dmi: str = "/sys/class/dmi/id", cpuinfo: str = "/proc/cpuinfo", hypervisor: str = "/sys/hypervisor/type",
+              dt: str = "/proc/device-tree/compatible") -> dict | None:
+    """Ankamon sunucusu sanal makinede mi (kullanıcı isteği 2026-12-22: Sıcaklık sekmesi sensörlerin neden okunamadığını söyler).
+    Konteyner içinden de görülen ipuçları: DMI üretici/ürün adı, işlemcinin «hypervisor» bayrağı (x86), Xen'in /sys/hypervisor'ı,
+    ARM'da QEMU «virt» aygıt ağacı. Döner: {"kind": ad} ya da None (gerçek donanım ya da anlaşılamadı)."""
+    dmi_text = " ".join(_read(os.path.join(dmi, name)) for name in ("sys_vendor", "product_name", "board_vendor", "chassis_vendor")).lower()
+    # Hyper-V: üretici «Microsoft Corporation», ürün «Virtual Machine» (Surface gibi gerçek Microsoft donanımı bu adı taşımaz).
+    for key, name in _VM_VENDORS:
+        if key in dmi_text:
+            return {"kind": name}
+    xen = _read(hypervisor)
+    if xen:
+        return {"kind": xen.capitalize()}
+    if "linux,dummy-virt" in _read(dt).replace("\0", " "):
+        return {"kind": "QEMU (ARM)"}
+    try:
+        with open(cpuinfo, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if line.startswith("flags") and " hypervisor" in line:
+                    return {"kind": "sanal makine"}
+    except OSError:
+        pass
+    return None
+
+
+def vm_info() -> dict | None:
+    """detect_vm, bir kez (donanım çalışırken değişmez)."""
+    global _vm
+    if _vm is False:
+        try:
+            _vm = detect_vm()
+        except Exception:  # noqa: BLE001
+            _vm = None
+    return _vm
 
 
 def tick() -> None:
@@ -190,7 +233,8 @@ def tick() -> None:
         os.makedirs(os.path.dirname(OUT), exist_ok=True)
         tmp = OUT + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"ts": now, **summary(sensors), "sensors": sensors}, f, ensure_ascii=False, separators=(",", ":"))
+            json.dump({"ts": now, **summary(sensors), "sensors": sensors, "vm": vm_info()}, f, ensure_ascii=False,
+                      separators=(",", ":"))
         os.chmod(tmp, 0o644)
         os.replace(tmp, OUT)
     except Exception:  # noqa: BLE001 — bağlantı izleyici düşmesin

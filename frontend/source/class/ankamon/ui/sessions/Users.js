@@ -108,7 +108,6 @@ qx.Class.define("ankamon.ui.sessions.Users", {
     ranges.add(new qx.ui.basic.Label("ⓘ Renkler").set({
       alignY: "middle", textColor: "app-muted", marginLeft: 10, toolTip: legendTip, cursor: "help"
     }));
-    ranges.add(report.set({ marginLeft: 10 }));
 
     this.__summary = new qx.ui.basic.Label("").set({ rich: true });
 
@@ -125,8 +124,12 @@ qx.Class.define("ankamon.ui.sessions.Users", {
       this.__openMenu(this.__groupMenu(data.group), data.event);
     });
     const lower = new qx.ui.container.Composite(new qx.ui.layout.VBox(6)).set({ paddingTop: 6 });
-    lower.add(ranges);
-    // "Gece saatlerini gizle" (kullanıcı isteği): özet satırının sonunda, varsayılan işaretli; seçim
+    // Rapor düğmesi satırın en sağında (kullanıcı isteği 2026-12-22).
+    const topRow = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "top" }));
+    topRow.add(ranges, { flex: 1 });
+    topRow.add(report.set({ allowGrowY: false }));
+    lower.add(topRow);
+    // "Gece saatlerini gizle" (kullanıcı isteği): süzgeç kutularının sağında (2026-12-22; önceden özet satırının sonunda), varsayılan işaretli; seçim
     // kullanıcı başına sunucuda (users.ui_prefs["timeline.nights.show"] — yalnız işaret kaldırılınca yazılır).
     const T = ankamon.ui.sessions.Timeline;
     const prefs = page._user.ui_prefs || {};
@@ -139,10 +142,10 @@ qx.Class.define("ankamon.ui.sessions.Users", {
       this.__timeline.setNightsHidden(e.getData());
       ankamon.page.Base.savePref(page._user, ankamon.ui.sessions.Users.PREF_SHOW_NIGHTS, e.getData() ? null : true);
     });
-    const summaryRow = new qx.ui.container.Composite(new qx.ui.layout.HBox().set({ alignY: "middle" }));
-    summaryRow.add(this.__summary, { flex: 0 });
-    summaryRow.add(nights);
-    lower.add(summaryRow);
+    lower.add(this.__summary);
+    // Süzgeç kutuları çizelgenin hemen üstünde, «Gece saatlerini gizle» onların sağında (kullanıcı isteği 2026-12-22).
+    const filterRow = new qx.ui.container.Composite(new qx.ui.layout.Flow(6, 6).set({ alignY: "middle" }));
+    lower.add(filterRow);
     lower.add(this.__timeline, { flex: 1 });
 
     // Süzgeçler (eski özet tablosunun Cihaz/Kullanıcı/Tür sütun süzgeçleri — aynı arayüz: getValue/setValue, Base.filterMatch
@@ -166,10 +169,11 @@ qx.Class.define("ankamon.ui.sessions.Users", {
         setValue: v => this.__selectValue(kindBox, Object.keys(KIND).find(k => `"${KIND[k]}"` === v) || "")
       }
     };
-    ranges.add(new qx.ui.basic.Label("Süz:").set({ alignY: "middle", marginLeft: 12 }));
-    ranges.add(this.__filters.device);
-    ranges.add(this.__filters.user);
-    ranges.add(kindBox);
+    filterRow.add(new qx.ui.basic.Label("Süz:").set({ alignY: "middle" }));
+    filterRow.add(this.__filters.device);
+    filterRow.add(this.__filters.user);
+    filterRow.add(kindBox);
+    filterRow.add(nights);
     this.add(lower, { flex: 1 });
   },
 

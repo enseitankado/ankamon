@@ -93,7 +93,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
     ICONS: {
       dashboard: "dashboard", devices: "wired", network: "network", anomalies: "health", system: "settings", sessions: "user",
       diagnose: "temperature", logs: "logs", users: "users", settings: "adjustments", diskusage: "diskUsage", backups: "archive", infra: "infra",
-      arizaservis: "tool", demirbas: "clipboard", mimari: "building", wifi: "wifi", schedules: "clock", extensions: "extension"
+      arizaservis: "tool", demirbas: "clipboard", mimari: "architecture", wifi: "wifi", schedules: "clock", extensions: "extension"
     },
 
     /** Renk/ölçü değişkenlerinin varsayılanları («Ankamon Taze»). */
@@ -393,7 +393,11 @@ qx.Class.define("ankamon.ui.TazeNav", {
       input.spellcheck = false;
       this.__el("span", "atz-keys", box, "Ctrl S");
       box.addEventListener("click", () => this.__focusSearch());
-      input.addEventListener("input", () => this.__shell.navSearch(input.value));
+      input.addEventListener("input", () => {
+        if (this.__shell.navSearch(input.value)) {
+          input.value = ""; // eklenti üstlendi («nav.search», ör. god mode kelimesi)
+        }
+      });
       input.addEventListener("keydown", e => {
         e.stopPropagation();
         if (e.key === "Escape") {

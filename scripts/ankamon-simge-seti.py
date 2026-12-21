@@ -54,7 +54,7 @@ NAMES = {
     "printer": "devices/printer", "camera": "devices/camera-photo", "cameraVideo": "devices/camera-video", "tv": "devices/tv",
     "microphone": "devices/audio-input-microphone", "webcam": "devices/camera-web",
     "projector": "devices/display-projector", "router": "apps/preferences-system-network", "hub": "devices/usb-hub", "chip": "devices/computer-chip",
-    "cpu": "devices/cpu", "memory": "devices/ram", "disk": "devices/drive-harddisk", "keyboard": "devices/input-keyboard",
+    "cpu": "devices/cpu", "battery": "status/battery-full", "memory": "devices/ram", "disk": "devices/drive-harddisk", "keyboard": "devices/input-keyboard",
     "mouse": "devices/input-mouse", "touch": "devices/input-touchpad", "phoneDesk": "actions/phone-oldschool",
     "network": "places/network-workgroup", "usb": "devices/drive-removable-media-usb", "wired": "devices/network-wired", "wifi": "devices/network-wireless",
     "globe": "actions/globe", "worldWww": "categories/preferences-system-network", "access": "devices/network-server",
@@ -78,7 +78,7 @@ NAMES = {
     "terminal2": "apps/utilities-terminal", "messages": "actions/chat", "chart": "apps/power-statistics",
     "activity": "apps/utilities-system-monitor", "gauge": "apps/speedometer", "dashboard": "actions/view-app-grid",
     "health": "categories/applications-health", "temperature": "status/sensors-temperature", "diskUsage": "apps/disk-usage-app",
-    "infra": "devices/drive-multidisk", "building": "actions/building", "clipboard": "actions/clipboard-copy", "task": "apps/task-list",
+    "infra": "devices/drive-multidisk", "building": "actions/building", "architecture": "actions/city", "clipboard": "actions/clipboard-copy", "task": "apps/task-list",
     "calendar": "actions/calendar", "music": "actions/music-note", "extension": "mimetypes/application-x-addon",
     "volumeHigh": "status/audio-volume-high", "volumeLow": "status/audio-volume-low", "volumeZero": "status/audio-volume-low", "volumeMuted": "status/audio-volume-muted",
     "equalizer": "actions/multimedia-equalizer", "squareSmall": "status/stop", "toilet": "actions/toilets", "stairs": "actions/steps",
@@ -105,7 +105,7 @@ CHARS = {
     "📊": ("chart", 1), "◔": ("timer", 1), "⚡": ("bolt", 1), "🍃": ("leaf", 1), "🏆": ("trophy", 1), "☀": ("sun", 1), "☾": ("moon", 1),
     "👤♙": ("user", 1), "🪪": ("idCard", 1), "⌂": ("home", 1), "📁": ("folder", 1), "🔗": ("link", 1), "🎲": ("dice", 1), "🪄": ("wand", 1),
     "☑": ("checkbox", 1), "☐": ("checkboxEmpty", 1), "🔊": ("volumeHigh", 1), "🔈": ("volumeLow", 1), "🔇": ("volumeMuted", 1),
-    "🎚": ("equalizer", 1), "ℹ": ("infoCircle", 1),
+    "🎚": ("equalizer", 1), "ℹ": ("infoCircle", 1), "🏙": ("architecture", 1),
 }
 # Ekran izleyicisindeki sabitler → ad.
 SCREEN = {"KEYBOARD_ICON": "keyboard", "FOLDER_ICON": "folder", "CLOSE_ICON": "x", "MOUSE_ICON": "mouse", "SPEAKER_OFF": "volumeMuted",
@@ -191,6 +191,9 @@ qx.Class.define("ankamon.ui.IconSet", {{
     lines += [f'const USB_ICON = "{svg("usb")}";']
     # Mikrofon ve kamera (kullanıcı isteği 2026-12-21): alt barda USB'nin sağında, yalnız bağlıyken.
     lines += [f'const MIC_ICON = "{svg("microphone")}";', f'const CAM_ICON = "{svg("webcam")}";']
+    # Alt bar göstergeleri metin etiketi yerine simgeyle (kullanıcı isteği 2026-12-22; etiket ipucunda).
+    lines += ["const STAT_ICON = {"] + [f'  {k}: "{svg(v)}",' for k, v in {"cpu": "cpu", "mem": "memory", "disk": "disk", "fan": "fan",
+                                                                         "battery": "battery"}.items()] + ["};"]
     page = ROOT / "docker/rootfs/screen/index.html"
     text, n = re.subn(r"(// <simge-seti>[^\n]*\n).*?(// </simge-seti>)", lambda m: m[1] + "\n".join(lines) + "\n" + m[2], page.read_text(), flags=re.S)
     assert n == 1, "screen/index.html simge bloğu bulunamadı"
