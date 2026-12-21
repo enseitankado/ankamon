@@ -32,6 +32,9 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+// Eksikti (2026-12-21): Db sınıfı Ankamon\Api\Db diye aranıp bulunamıyor, Geçmiş sekmesi her istekte 500 alıp «Yükleniyor…»da
+// kalıyor, biten ölçüm de geçmişe yazılamıyordu.
+use Ankamon\Core\Db;
 use Ankamon\Core\Request;
 
 /**
@@ -86,7 +89,10 @@ final class SpeedTestApi
      */
     public function history(Request $request, array $user): array
     {
-        $span = Db::one('SELECT MIN(ts) AS first, MAX(ts) AS last, COUNT(DISTINCT started) AS runs FROM speedtest_points') ?? [];
+        // MIN/MAX ts dizinden okunur; koşu sayısı noktaları baştan sona taramadan (COUNT DISTINCT yerine) koşu tablosundan sayılır.
+        $span = Db::one('SELECT MIN(ts) AS first, MAX(ts) AS last,
+                (SELECT COUNT(*) FROM speedtest_runs r WHERE EXISTS (SELECT 1 FROM speedtest_points p WHERE p.started = r.started)) AS runs
+            FROM speedtest_points') ?? [];
         $first = (int) ($span['first'] ?? 0);
         $last = (int) ($span['last'] ?? 0);
         $from = max($first, (int) $request->query('from', '0'));

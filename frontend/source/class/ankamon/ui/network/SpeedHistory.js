@@ -112,7 +112,7 @@ qx.Class.define("ankamon.ui.network.SpeedHistory", {
 
   members: {
     __label: null, __range: 0, __zoom: null, __iface: "", __sel: null, __hover: null, __ifaceBox: null, __info: null,
-    __canvas: null, __data: null, __series: null, __times: null, __loadedBuckets: 0, __timer: null, __fill: false, __seq: 0,
+    __canvas: null, __data: null, __series: null, __times: null, __loadedBuckets: 0, __timer: null, __fill: false, __seq: 0, __error: null,
 
     __wantBuckets() {
       const b = this.__canvas.getBounds();
@@ -136,11 +136,18 @@ qx.Class.define("ankamon.ui.network.SpeedHistory", {
       try {
         res = await ankamon.io.Api.get("/network/speedtest/history", q);
       } catch (e) {
-        return;   // geçmiş okunamadı: grafik olduğu gibi kalır
+        // Geçmiş okunamadı (2026-12-21): önceden hata yutuluyor, grafik sonsuza dek «Yükleniyor…» diyordu — neden yazılır.
+        if (seq === this.__seq && !this.isDisposed()) {
+          this.__error = (e && e.message) || String(e);
+          this.__info.setValue("");
+          this.redraw();
+        }
+        return;
       }
       if (seq !== this.__seq || this.isDisposed()) {
         return;
       }
+      this.__error = null;
       this.__loadedBuckets = q.buckets;
       this.__data = res;
       const series = new Map();
@@ -229,11 +236,12 @@ qx.Class.define("ankamon.ui.network.SpeedHistory", {
       const data = this.__data;
       ctx.font = "12px sans-serif";
       ctx.textBaseline = "alphabetic";
-      if (!data || !(data.points || []).length) {
+      if (this.__error || !data || !(data.points || []).length) {
         ctx.fillStyle = fg;
         ctx.globalAlpha = .7;
         ctx.textAlign = "center";
-        ctx.fillText(data ? "Bu aralıkta kayıtlı ölçüm yok. Biten her hız testi buraya eklenir." : "Yükleniyor…", W / 2, H / 2);
+        ctx.fillText(this.__error ? `Geçmiş okunamadı: ${this.__error}` : data ? "Bu aralıkta kayıtlı ölçüm yok. Biten her hız testi buraya eklenir."
+          : "Yükleniyor…", W / 2, H / 2);
         ctx.globalAlpha = 1;
         this.__geo = null;
         return;
