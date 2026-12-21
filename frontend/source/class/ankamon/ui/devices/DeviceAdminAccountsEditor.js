@@ -115,8 +115,6 @@ qx.Class.define("ankamon.ui.devices.DeviceAdminAccountsEditor", {
       row.password = new qx.ui.form.PasswordField().set({
         minWidth: 120, placeholder: a.password_set ? "kayıtlı — değiştirmek için yazın" : "henüz girilmedi"
       });
-      // Tarayıcı, Ankamon'a giriş parolasını bu kutuya kendiliğinden doldurmasın.
-      row.password.getContentElement().setAttribute("autocomplete", "new-password");
       row.up = new qx.ui.form.Button("↑").set({ padding: [2, 8], focusable: false, toolTipText: "Önceliği artır (yukarı taşı)" });
       row.up.addListener("execute", () => this.__move(row, -1));
       const remove = new qx.ui.form.Button("✕").set({ padding: [2, 8], focusable: false, toolTipText: "Hesabı listeden çıkar" });
