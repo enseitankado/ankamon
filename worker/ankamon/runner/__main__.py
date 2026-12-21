@@ -684,9 +684,11 @@ def _run_job(job) -> None:
             # aynı desende PARALEL toplanır (bağımsız, kısa, tek betiklik sorgular).
             now_ts = int(time.time())
             cutoff = now_ts - hwfacts.CACHE_SECONDS
+            # refresh: önbelleği atla (God mode ▸ İstemci sekmesi «Cihazdan yeniden oku» — kullanıcı isteği 2026-12-21).
+            fresh = (job["params"] or {}).get("refresh") is True
             pending = []
             for t in targets:
-                cached = hwfacts.cached(conn, t["device_id"], cutoff)
+                cached = None if fresh else hwfacts.cached(conn, t["device_id"], cutoff)
                 if cached is None:
                     pending.append(t)
                     continue

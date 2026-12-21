@@ -185,8 +185,9 @@ final class JobsApi
             // "Bilgi kartı" (Cihazlar grid'i VE Ekranlar sekmesi sağ menüsü — bkz. frontend
             // ui/DeviceOps.js infoCard): donanım bilgisini (disk/RAM/BIOS/çekirdek/anakart) SSH ile
             // canlı toplar, 60dk önbellek (bkz. worker/ankamon/executor/hwfacts.py). Her iki girişten
-            // de erişilebildiğinden yetki denetimi aşağıda özel: 'devices' YA DA 'screen' yeterli.
-            'facts' => ['devices', 'Donanım bilgisi', [], true],
+            // de erişilebildiğinden yetki denetimi aşağıda özel: 'devices' YA DA 'screen' yeterli. refresh: önbelleği atla
+            // (God mode ▸ İstemci sekmesinin «Cihazdan yeniden oku» düğmesi — kullanıcı isteği 2026-12-21).
+            'facts' => ['devices', 'Donanım bilgisi', $request->input('refresh') === true ? ['refresh' => true] : [], true],
             // Sağ menü "Oturum aç" (bkz. frontend ui/DeviceOps.js loginMenu, worker executor/accounts.py):
             // hesap listesi (24 sa önbellek, çoklu seçimde ilk cihazdan) ve seçilen hesapla oturum açma.
             // Hesap listesi hem "Oturum aç" hem "Yedekle" alt menüsünü besler: yetki aşağıda özel. refresh: önbelleği atla
