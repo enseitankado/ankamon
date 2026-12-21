@@ -33,6 +33,7 @@ namespace Ankamon\Api;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Db;
+use Ankamon\Core\DeviceAdminAccounts;
 use Ankamon\Core\NetifControl;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
@@ -43,10 +44,18 @@ final class SettingsApi
     public function show(): array
     {
         return [
+            // Cihaz yönetici hesapları tek listede (kullanıcı isteği 2026-12-21; Core\DeviceAdminAccounts). Eski üç anahtar o
+            // listenin birincil hesaplarıdır; yalnız bilgi için (redacted) döner, kayıt listeden yapılır.
+            'admin_accounts' => DeviceAdminAccounts::public(),
             'ssh_access' => self::redacted(Settings::get('ssh_access')),
             'windows_admin_access' => self::redacted(Settings::get('windows_admin_access')),
             'samba_access' => self::redacted(Settings::get('samba_access')),
+            // Onaylı ama yönetilemeyen cihazı hesaplarla deneyip istemci yap (kullanıcı isteği 2026-12-21; worker
+            // tasks/auto_client_enroll). Varsayılan: açık.
+            'auto_enroll_approved' => Settings::get('auto_enroll_approved') !== false,
             'screen_vnc_autoinstall' => (bool) Settings::get('screen_vnc_autoinstall'),
+            // Ekran izleme ▸ KVKK bildirimi «Okudum, onaylıyorum» (kullanıcı isteği 2026-12-21): kim, ne zaman.
+            'screen_kvkk_ack' => Settings::get('screen_kvkk_ack'),
             'organization' => Settings::get('organization'),
             'interfaces' => self::interfaces(),
             // Ayarlar ▸ Ağ: sunucunun bilgisayar adı {hostname, changeable} (kullanıcı isteği 2026-11-26).
@@ -62,10 +71,27 @@ final class SettingsApi
     public function update(Request $request, array $user): array
     {
         $changed = [];
-        foreach (['ssh_access', 'windows_admin_access', 'samba_access'] as $key) {
-            if (is_array($input = $request->input($key))) {
-                self::saveAccess($key, $input);
-                $changed[] = $key;
+        $detail = [];
+        $wake = false;
+        // Cihaz yönetici hesapları (kullanıcı isteği 2026-12-21): eski ayrı anahtarlar (ssh_access, windows_admin_access,
+        // samba_access) artık listeden türetilir — onları tek tek yazan eski istek biçimi kaldırıldı.
+        if (($accounts = $request->input('admin_accounts')) !== null) {
+            $detail['hesaplar'] = DeviceAdminAccounts::save($accounts);
+            $changed[] = 'admin_accounts';
+            $wake = true;
+        }
+        if ($request->input('auto_enroll_approved') !== null) {
+            $on = (bool) $request->input('auto_enroll_approved');
+            Settings::set('auto_enroll_approved', $on);
+            $changed[] = 'auto_enroll_approved:' . ($on ? 'açık' : 'kapalı');
+            $wake = $wake || $on;
+        }
+        if ($request->input('screen_kvkk_ack') !== null) {
+            $ack = (bool) $request->input('screen_kvkk_ack');
+            $current = Settings::get('screen_kvkk_ack');
+            if ($ack !== (bool) ($current['accepted'] ?? false)) {
+                Settings::set('screen_kvkk_ack', ['accepted' => $ack, 'by' => (string) $user['username'], 'at' => time()]);
+                $changed[] = 'screen_kvkk_ack:' . ($ack ? 'onaylandı' : 'onay geri alındı');
             }
         }
         if ($request->input('screen_vnc_autoinstall') !== null) {
@@ -107,7 +133,10 @@ final class SettingsApi
             Settings::set('organization', $value);
             $changed[] = 'organization';
         }
-        Audit::log($user, $request, 'settings.update', implode(',', $changed));
+        Audit::log($user, $request, 'settings.update', implode(',', $changed), $detail);
+        if ($wake) {
+            SshTrustApi::wakeWorker();   // yeni hesaplar ve otomatik ekleme bir sonraki turu beklemesin
+        }
         return ['ok' => true, 'organization' => Settings::get('organization')];
     }
 
@@ -143,23 +172,6 @@ final class SettingsApi
             $buildings[] = ['no' => $no, 'code' => $code, 'name' => $name];
         }
         return $buildings;
-    }
-
-    private static function saveAccess(string $key, array $input): void
-    {
-        $access = Settings::get($key);
-        $name = trim((string) ($input['user'] ?? $access['user']));
-        // Windows kullanıcı adı büyük harf ve Türkçe harf taşıyabilir (Administrator, Öğretmen); Linux'unki POSIX biçimi.
-        $pattern = $key === 'windows_admin_access' ? '/^[\p{L}_][\p{L}\p{N}_.-]{0,31}$/u' : '/^[a-z_][a-z0-9_.-]{0,31}$/';
-        if (!preg_match($pattern, $name)) {
-            throw ApiError::badRequest('Geçersiz kullanıcı adı.');
-        }
-        $access['user'] = $name;
-        // Boş parola "değiştirme" demektir.
-        if (($input['password'] ?? '') !== '') {
-            $access['password'] = (string) $input['password'];
-        }
-        Settings::set($key, $access);
     }
 
     /**

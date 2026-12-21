@@ -40,7 +40,7 @@ import select
 import time
 
 from . import config, db
-from .tasks import TASKS, asset_ssh_check, device_sessions, device_status, server_name_network, session_probe, ssh_trust_upkeep, telegraf_targets, user_schedules
+from .tasks import TASKS, asset_ssh_check, auto_client_enroll, device_sessions, device_status, server_name_network, session_probe, ssh_trust_upkeep, telegraf_targets, user_schedules
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("ankamon")
@@ -48,8 +48,9 @@ log = logging.getLogger("ankamon")
 # session_probe kendi içinde INTERVAL_SECONDS'ta (30 sn) bir çalışır — bkz. tasks/session_probe.py.
 # user_schedules: kullanıcı zamanlamaları dakikayı kaçırmasın, "Şimdi çalıştır" ≤10 sn'de başlasın.
 # server_name_network: Ayarlar ▸ Ağ ▸ Bilgisayar adı'ndaki "Şimdi denetle" ≤10 sn'de yanıtlansın (kendisi 6 sa'te bir çalışır).
-_FAST_TASKS = [ssh_trust_upkeep, asset_ssh_check, device_status, device_sessions, session_probe, telegraf_targets, user_schedules,
-               server_name_network]
+# auto_client_enroll: onaylanan cihaz beklemeden istemci yapılsın (yalnız seçer ve kuyruğa iş yazar; iş runner'da yürür).
+_FAST_TASKS = [ssh_trust_upkeep, auto_client_enroll, asset_ssh_check, device_status, device_sessions, session_probe, telegraf_targets,
+               user_schedules, server_name_network]
 _OTHER_TASKS = [task for task in TASKS if task not in _FAST_TASKS]
 
 

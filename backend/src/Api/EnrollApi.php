@@ -109,7 +109,8 @@ final class EnrollApi
             'tokens' => array_map([self::class, 'tokenOut'], Db::all(
                 "SELECT t.*, u.username AS created_by_name, g.name AS group_name FROM device_enroll_tokens t
                    LEFT JOIN users u ON u.id = t.created_by LEFT JOIN net_device_groups g ON g.id = t.group_id
-                  WHERE NOT t.revoked AND t.expires_at > now() AND (t.created_by = ? OR ?::boolean) ORDER BY t.created_at DESC",
+                  WHERE NOT t.revoked AND NOT t.auto_client AND t.expires_at > now() AND (t.created_by = ? OR ?::boolean)
+                  ORDER BY t.created_at DESC",
                 [$user['id'], (bool) $user['is_admin']]
             )),
         ];
@@ -379,8 +380,31 @@ SH;
         exit;
     }
 
+    /**
+     * Otomatik istemci ekleme (kullanıcı isteği 2026-12-21; worker executor/auto_client_enroll.py, bin/auto-client-enroll-token.php):
+     * onaylı ama yönetilemeyen cihazda çalıştırılacak tek kullanımlık, otomatik onaylı, cihazın adresine bağlı (bind_ip) komut.
+     * Komutu sistem sahibi (ankamon) adına Ankamon'un kendisi üretir ve cihaz yönetici hesabıyla o bilgisayarda çalıştırır;
+     * betik ve bildirim (done) elle katılımla aynıdır. Kod «Ankamon istemcisi ekle» penceresinde listelenmez (auto_client, göç 123).
+     * @param string $serverHost cihazın Ankamon'a ulaştığı adres (betiği bu adresten çeker)
+     * @return array{code: string, commands: array<string,string>, secret: string} secret: SSH etkinlik kaydında gizlensin diye
+     */
+    public static function autoClientToken(string $deviceIp, string $serverHost): array
+    {
+        if (!filter_var($deviceIp, FILTER_VALIDATE_IP) || !filter_var($serverHost, FILTER_VALIDATE_IP)) {
+            throw new \InvalidArgumentException('Geçersiz adres.');
+        }
+        $owner = Db::one('SELECT id, username, is_admin, is_active FROM users WHERE username = ?', [Auth::ADMIN_USERNAME]);
+        if ($owner === null || !$owner['is_active']) {
+            throw new \RuntimeException('Sistem sahibinin hesabı bulunamadı.');
+        }
+        $_SERVER['HTTP_HOST'] = str_contains($serverHost, ':') ? "[$serverHost]" : $serverHost;   // base(): betiğin adresi
+        $out = self::newToken(new Request(), $owner, 30, 1, true, $deviceIp, null, true);
+        return ['code' => $out['code'], 'commands' => $out['commands'],
+            'secret' => (string) Db::value('SELECT secret FROM device_enroll_tokens WHERE code = ?', [$out['code']])];
+    }
+
     private static function newToken(Request $request, array $user, int $minutes, int $uses, bool $autoApprove = false, ?string $bindIp = null,
-        ?int $groupId = null): array
+        ?int $groupId = null, bool $autoClient = false): array
     {
         if (SshTrustApi::publicKey() === '') {
             throw ApiError::badRequest("Ankamon'un giriş anahtarı henüz üretilmedi; birkaç saniye sonra yeniden deneyin.");
@@ -401,13 +425,13 @@ SH;
         // createFromLogin/textEnroll herkese açıktır (oturum yok) → hiçbir zaman ayrıcalıklı değil → hidden = false.
         $hidden = Auth::privileged($user);
         Db::exec(
-            "INSERT INTO device_enroll_tokens (code, created_by, expires_at, max_uses, secret, auto_approve, bind_ip, hidden, group_id)
-             VALUES (?, ?, now() + make_interval(mins => ?), ?, ?, ?, ?::inet, ?, ?)",
-            [$code, $user['id'], $minutes, $uses, bin2hex(random_bytes(16)), $autoApprove, $bindIp, $hidden, $groupId]
+            "INSERT INTO device_enroll_tokens (code, created_by, expires_at, max_uses, secret, auto_approve, bind_ip, hidden, group_id, auto_client)
+             VALUES (?, ?, now() + make_interval(mins => ?), ?, ?, ?, ?::inet, ?, ?, ?)",
+            [$code, $user['id'], $minutes, $uses, bin2hex(random_bytes(16)), $autoApprove, $bindIp, $hidden, $groupId, $autoClient]
         );
         Audit::log($user, $request, 'device.enroll.token', $code,
             ['minutes' => $minutes, 'max_uses' => $uses, 'auto_approve' => $autoApprove, 'bind_ip' => $bindIp]
-            + ($groupId !== null ? ['group_id' => $groupId] : []));
+            + ($groupId !== null ? ['group_id' => $groupId] : []) + ($autoClient ? ['otomatik_istemci' => true] : []));
         return self::tokenOut(Db::one(
             'SELECT t.*, ? AS created_by_name, g.name AS group_name FROM device_enroll_tokens t
                LEFT JOIN net_device_groups g ON g.id = t.group_id WHERE t.code = ?', [$user['username'], $code]

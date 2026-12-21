@@ -27,7 +27,8 @@
 
 /**
  * Ekran izlemenin kişisel verilerin korunması (KVKK) bildirimi ve sorumluluk sınırı (kullanıcı isteği 2026-12-01): yazılımın
- * üreticisi veri sorumlusu/veri işleyen değildir; sorumluluk kurumdadır. Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme'nin altında ve
+ * üreticisi veri sorumlusu/veri işleyen değildir; sorumluluk kurumdadır. Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme bölümünün İÇİNDE
+ * katlanmış olarak (kullanıcı isteği 2026-12-21; katlamanın dışında «Okudum, onaylıyorum» kutusu, settings.screen_kvkk_ack) ve
  * Ekranlar ▸ ? yardım penceresinde gösterilir (tek metin).
  */
 qx.Class.define("ankamon.ui.devices.EkranIzlemeKvkk", {
@@ -58,15 +59,44 @@ qx.Class.define("ankamon.ui.devices.EkranIzlemeKvkk", {
         kurumunuzun hukuk birimine ya da kişisel veri sorumlusuna danışın.</p>`;
     },
 
-    /** Ayarlar sayfası için çerçeveli kutu. */
-    box() {
-      const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(4)).set({
-        padding: [8, 12], maxWidth: 900, allowGrowX: true,
+    /**
+     * Ayarlar ▸ Ekran izleme bölümüne konan katlanır bildirim ve dışında onay kutusu (kullanıcı isteği 2026-12-21). Metin
+     * kapalı gelir, başlığa tıklayınca açılır. ack: settings.screen_kvkk_ack ({accepted, by, at}). Döner: {widget, checkbox}
+     * — kutunun değeri Kaydet'le gider.
+     */
+    foldable(ack) {
+      const wrap = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
+      const fold = new qx.ui.container.Composite(new qx.ui.layout.VBox(4)).set({
+        padding: [6, 10], allowGrowX: true,
         decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "app-border", radius: 6 })
       });
-      box.add(new qx.ui.basic.Label(`<b>${this.TITLE}</b>`).set({ rich: true, wrap: true }));
-      box.add(new qx.ui.basic.Label(this.html()).set({ rich: true, wrap: true, selectable: true, allowGrowX: true, textColor: "app-muted" }));
-      return box;
+      const head = new qx.ui.basic.Label().set({ rich: true, wrap: true, cursor: "pointer" });
+      const text = new qx.ui.basic.Label(this.html()).set({
+        rich: true, wrap: true, selectable: true, allowGrowX: true, textColor: "app-muted", visibility: "excluded"
+      });
+      const draw = () => {
+        const open = text.isVisible();
+        head.setValue(`<b>${open ? "▾" : "▸"} Kişisel verilerin korunması (KVKK) ve sorumluluk bildirimi</b>`);
+        head.setToolTipText(open ? "Bildirimi kapat" : "Bildirimi aç");
+      };
+      head.addListener("tap", () => {
+        text.setVisibility(text.isVisible() ? "excluded" : "visible");
+        draw();
+      });
+      draw();
+      fold.add(head);
+      fold.add(text);
+      wrap.add(fold);
+      const value = ack || {};
+      const checkbox = new qx.ui.form.CheckBox("Okudum, onaylıyorum").set({ value: value.accepted === true, allowGrowX: false });
+      wrap.add(checkbox);
+      if (value.accepted === true && value.by) {
+        const at = value.at ? new Date(value.at * 1000).toLocaleString("tr-TR") : "";
+        wrap.add(new qx.ui.basic.Label(`${qx.bom.String.escape(value.by)} onayladı${at ? " · " + at : ""}`).set({
+          rich: true, textColor: "app-muted", marginLeft: 22
+        }));
+      }
+      return { widget: wrap, checkbox };
     }
   }
 });

@@ -27,7 +27,9 @@
   1. süzgecin dosyaları (sync),
   2. onaylı ama kimliği bilinmeyen çevrimiçi cihazın SSH kimliği ilk görüşte sabitlenir (giriş yapılmadan, ssh-keyscan),
   3. sabitlenmiş kimlik ara sıra denetlenir: cihaz başka kimlik gösteriyorsa pending_host_keys (yönetici onaylar),
-  4. parolaya izinli cihaza anahtar kurulur; anahtarla giriş doğrulanınca cihaz anahtara geçer (parola bir daha gitmez),
+  4. parolaya izinli cihaza anahtar kurulur; anahtarla giriş doğrulanınca cihaz anahtara geçer (parola bir daha gitmez) —
+     «Onaylı cihazlar otomatik olarak eklenir» açıkken (varsayılan; kullanıcı isteği 2026-12-21) bunu katılım betiğinin tamamıyla
+     ve bütün cihaz yönetici hesaplarıyla tasks/auto_client_enroll yapar, burada atlanır,
   5. ilk kez onaylanan cihazın SSH kimliği yenilenir (hostkey_renew_due, göç 073; kullanıcı isteği 2026-12-01),
   6. anahtara geçmiş ama oturum yoklaması tutmayan cihazda anahtar sınanır; cihaz reddediyorsa key_error'a KEY_REJECTED
      notu yazılır (kullanıcı isteği 2026-12-07).
@@ -42,6 +44,7 @@ from concurrent.futures import ThreadPoolExecutor
 from .. import activity, ssh_trust
 from ..executor import ssh_key_jobs
 from ..executor.jobs import _device_access
+from . import auto_client_enroll
 
 log = logging.getLogger(__name__)
 BATCH = 8
@@ -102,6 +105,8 @@ def _verify(conn) -> None:
 
 
 def _upgrade(conn) -> None:
+    if auto_client_enroll.enabled(conn):
+        return   # otomatik istemci ekleme yapar (katılım betiği + bütün hesaplar)
     rows = conn.execute(
         """SELECT t.device_id, host(b.ip) AS ip, COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip)) AS name
              FROM device_ssh_trust t JOIN devices b ON b.id = t.device_id

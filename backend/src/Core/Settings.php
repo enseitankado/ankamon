@@ -41,7 +41,8 @@ final class Settings
         // bağlandığı Windows cihazda bunu kullanır (worker ssh_trust.sync cihaz başına yazar). Katılım komutuyla anahtar almış
         // Windows cihazlar bu ayardan etkilenmez: katılım betiğinin açtığı hesapla (ssh_access.user) anahtarla bağlanılır.
         'windows_admin_access' => ['user' => 'Administrator', 'password' => ''],
-        // Samba: şu an yalnız saklanır; TiHA'nın "Dosya sunucusu" adımıyla aynı hesabı tutmak içindir.
+        // Samba: TiHA'nın "Dosya sunucusu" adımı ve ağ paylaşımı taraması kullanır.
+        // Bu üç anahtar 2026-12-21'den beri Core\DeviceAdminAccounts listesinin birincil hesaplarıdır (liste kaydedilince yazılır).
         'samba_access' => ['user' => 'root', 'password' => ''],
         // Okulun ders saatleri (bkz. Api\LessonTimesApi): hangi günler ders var (1=Pzt … 7=Paz) ve
         // [{name, start: "HH:MM", end: "HH:MM"}] — Oturumlar çizelgesi oturumu derslere eşler.
@@ -54,6 +55,11 @@ final class Settings
         // (actions/vnc-install) arka planda kendiliğinden çalıştırılsın mı (bkz. worker/ankamon/screen/__main__.py).
         // Linux ve Windows için TEK ayar (kullanıcı isteği 2026-12-09; önceki ayrı Windows anahtarı kaldırıldı). Varsayılan: evet.
         'screen_vnc_autoinstall' => true,
+        // Ayarlar ▸ Cihaz erişimi ▸ Cihaz onayları (kullanıcı isteği 2026-12-21): onaylı ama yönetilemeyen cihaz, cihaz yönetici
+        // hesaplarıyla (Core\DeviceAdminAccounts) denenip istemci yapılır (worker tasks/auto_client_enroll). Varsayılan: açık.
+        'auto_enroll_approved' => true,
+        // Ekran izleme ▸ KVKK bildirimi «Okudum, onaylıyorum» (kullanıcı isteği 2026-12-21): onaylayan ve zamanı (epoch sn).
+        'screen_kvkk_ack' => ['accepted' => false, 'by' => '', 'at' => 0],
         // Kuruluş (Ayarlar ▸ Kuruluş): bildirim başlıklarında görünür, ntfy konu önerisi bundan türer. il/ilçe/tesis kodları
         // Tesis Envanteri Kodlama Sistemi'nin (il.ilçe.tesis.bina.kat.salon) önekidir: Fiziksel konum alanlarının önerisi ve
         // Demirbaş eklentisinin demirbaş numarası buradan (asıl kaynak; bkz. Core\FacilityInventoryCode).

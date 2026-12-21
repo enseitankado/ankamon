@@ -113,53 +113,48 @@ qx.Class.define("ankamon.page.Settings", {
       const accessPage = this.__page("Cihaz erişimi");
       const access = new qx.ui.container.Composite(new qx.ui.layout.VBox(12)).set({ paddingRight: 8 });
       accessPage.add(new qx.ui.container.Scroll(access), { flex: 1 });
-      // Cihaz yönetici hesabı (kullanıcı isteği 2026-12-09): Linux ve Windows cihazlar için ayrı kullanıcı adı ve parola; bu
-      // sekmede «SSH» ve «root» geçmez (kullanıcıya «cihaz yönetici hesabı»). Linux hesabı settings.ssh_access (Linux ve macOS),
-      // Windows hesabı settings.windows_admin_access (varsayılan Administrator; worker ssh_trust.admin_access). Parola tanımlı
-      // değilse ağ taramasından onay isteği açılmaz (worker tasks/asset_ssh_check).
-      const saved = set => set ? "kayıtlı — değiştirmek için yazın" : "henüz girilmedi";
-      const linuxAdmin = new ankamon.ui.Form();
-      linuxAdmin.text("user", "Kullanıcı adı", settings.ssh_access.user);
-      linuxAdmin.password("password", "Parola", saved(settings.ssh_access.password_set));
-      this.__section(access, "Linux cihaz yönetici hesabı",
-        "Ankamon Linux (ve macOS) cihazlara bu hesapla bağlanarak uzaktan işlemleri, toplu komutları ve web terminali çalıştırır. " +
-        "Hesap, cihazda tam yetkili yönetici hesabı olmalıdır. Ankamon'un anahtarını almış cihazlarda parola kullanılmaz; " +
-        "parola yalnız onayladığınız ve kimliği kaydedilmiş cihazlara gönderilir. Parola tanımlanmadan ağda bulunan Linux " +
-        "cihazlar onaya sunulmaz.", linuxAdmin);
-      const windowsAccess = settings.windows_admin_access || { user: "Administrator", password_set: false };
-      const windowsAdmin = new ankamon.ui.Form();
-      windowsAdmin.text("user", "Kullanıcı adı", windowsAccess.user || "Administrator");
-      windowsAdmin.password("password", "Parola", saved(windowsAccess.password_set));
-      this.__section(access, "Windows cihaz yönetici hesabı",
-        "Ankamon parolayla bağlandığı Windows cihazlarda bu hesabı kullanır. Kutudaki varsayılan ad, Windows'un yerleşik yönetici " +
-        "hesabının adıdır; Windows'ta bu hesap çoğu zaman kapalı gelir — cihazlarınızda açık değilse yönetici yetkili başka bir hesabın adını " +
-        "yazın. Giriş ekranındaki İstemci ekle komutuyla katılan Windows bilgisayarlar Ankamon'un anahtarıyla yönetilir, bu " +
-        "hesabı kullanmaz. Parola tanımlanmadan ağda bulunan Windows cihazlar onaya sunulmaz.", windowsAdmin);
+      // Cihaz yönetici hesapları (kullanıcı isteği 2026-12-21): Linux, Windows ve Samba hesapları tek listede; işletim sistemi
+      // ve servis seçilerek birden çok hesap (settings.admin_accounts — backend Core\DeviceAdminAccounts eski ssh_access,
+      // windows_admin_access ve samba_access ayarlarını listenin birincil hesaplarından yazar). Bu sekmede «SSH» ve «root»
+      // geçmez (kullanıcıya «cihaz yönetici hesabı», kullanıcı isteği 2026-12-09).
+      const accounts = new ankamon.ui.devices.DeviceAdminAccountsEditor(settings.admin_accounts || []);
+      this.__section(access, "Cihaz yönetici hesapları", ankamon.ui.devices.DeviceAdminAccountsEditor.HINT, accounts, 900);
       // Onay ve kimlikler ayrı sekmede (kullanıcı isteği 2026-12-07; eskiden buradaki düğme pencere açıyordu).
       const trustPage = this.__page(ankamon.ui.devices.SshTrustPanel.TAB);
+      const trustBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(10));
+      // Onaylı cihazları otomatik istemci yap (kullanıcı isteği 2026-12-21; varsayılan açık — worker tasks/auto_client_enroll.py).
+      const autoEnroll = new qx.ui.form.CheckBox("Onaylı cihazlar otomatik olarak eklenir").set({
+        value: settings.auto_enroll_approved !== false
+      });
+      autoEnroll.setToolTip(ankamon.ui.ToolTipPolicy.wrapped("Onayladığınız ama henüz yönetilemeyen (Ankamon'un anahtarını " +
+        "almamış) cihazlar yukarıdaki hesaplarla sırayla denenir; giren hesapla «Ankamon istemcisi ekle» betiği o bilgisayarda " +
+        "çalıştırılır ve cihaz anahtarla yönetilir hâle gelir. Girilemeyen cihaz daha seyrek aralıklarla yeniden denenir. " +
+        "İşlemler Görevler listesinde görünür."));
+      trustBox.add(autoEnroll);
       const trust = new qx.ui.form.Button("Onaylar ve kimlikler sekmesine geç").set({ allowGrowX: false });
       trust.addListener("execute", () => tabs.setSelection([trustPage]));
+      trustBox.add(trust);
       this.__section(access, "Cihaz onayları ve kimlikleri", "Onay bekleyen cihazlar, cihazların MAC adresi ve kimliği, anahtar ve " +
-        "cihaza özel parolalar bir sonraki sekmededir.", trust);
-      const samba = new ankamon.ui.Form();
-      samba.text("user", "Kullanıcı adı", settings.samba_access.user);
-      samba.password("password", "Parola", saved(settings.samba_access.password_set));
-      this.__section(access, "Samba erişimi",
-        "Cihazlardaki dosya paylaşımlarına (Samba) erişirken kullanılan hesap.", samba);
+        "cihaza özel parolalar bir sonraki sekmededir. Seçenek açıkken onayladığınız ama yönetilemeyen cihazlar, cihaz yönetici " +
+        "hesaplarıyla denenerek kendiliğinden istemci yapılır.", trustBox);
       // Ekranlar: cihazda ekran paylaşım programı yoksa "Ekran istemcisini kur" arka planda kendiliğinden çalışsın mı
       // (bkz. worker/ankamon/screen/__main__.py; kutucukta "İstemci yükleniyor…" görünür). Linux ve Windows için tek ayar;
       // görünen metinde program adı (x11vnc, UltraVNC) yok (kullanıcı isteği 2026-12-09).
       const vncAuto = new qx.ui.form.CheckBox("Ekran paylaşım programını cihazlara otomatik kur").set({
         value: settings.screen_vnc_autoinstall !== false
       });
+      // KVKK bildirimi bölümün içinde katlanmış, dışında «Okudum, onaylıyorum» (kullanıcı isteği 2026-12-21; settings.screen_kvkk_ack).
+      const kvkk = ankamon.ui.devices.EkranIzlemeKvkk.foldable(settings.screen_kvkk_ack);
+      const screenBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(10));
+      screenBox.add(vncAuto);
+      screenBox.add(kvkk.widget);
       this.__section(access, "Ekran izleme",
         "Cihazlar sayfasındaki ekran önizlemesi ve fare/klavye ile müdahale için cihazda bir ekran paylaşım programı gerekir. " +
         "Linux'ta yalnız izlenirken çalışır; Windows'ta kalıcı bir hizmet olarak kurulur, yalnız bilgisayarın kendi içinden " +
         "bağlantı kabul eder ve kullanıcının açık oturumu kapanmaz. Seçenek açıkken ağda olan ama programı kurulu olmayan " +
         "Linux ve Windows cihazlara Komut çalıştır ▸ Hazır komutlar'daki \"Ekran istemcisini kur\" arka planda kendiliğinden " +
         "uygulanır; kurulum sürerken önizlemede \"İstemci yükleniyor…\" yazar. Kapalıyken program yalnız hazır komutla, " +
-        "seçtiğiniz cihazlara kurulur.", vncAuto);
-      access.add(ankamon.ui.devices.EkranIzlemeKvkk.box());
+        "seçtiğiniz cihazlara kurulur.", screenBox, 900);
       access.add(new qx.ui.basic.Label(
         `Cihazlar loglarını bu sunucunun <b>${settings.syslog_port}</b> numaralı portuna (TCP ya da UDP) gönderir. ` +
         `Sensör verisi cihazlardan <b>${settings.scrape_interval}</b> aralıkla okunur.`
@@ -215,10 +210,10 @@ qx.Class.define("ankamon.page.Settings", {
         }
         try {
           const saved = await ankamon.io.Api.put("/settings", {
-            ssh_access: linuxAdmin.values(),
-            windows_admin_access: windowsAdmin.values(),
-            samba_access: samba.values(),
+            admin_accounts: accounts.values(),
+            auto_enroll_approved: autoEnroll.getValue(),
             screen_vnc_autoinstall: vncAuto.getValue(),
+            screen_kvkk_ack: kvkk.checkbox.getValue(),
             organization: Object.assign(org.changes(), facility.values(), workHours.isChanged() ? { work_hours: workHours.getValue() } : {})
           });
           qx.event.message.Bus.dispatchByName(ankamon.ui.OrganizationForm.CHANGED, saved.organization);
