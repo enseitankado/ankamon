@@ -318,6 +318,10 @@ qx.Class.define("ankamon.page.Devices", {
     if (this._can("screen")) {
       this.__views.add(this.__createScreensPage());
       this.__showListView(this.__createViewControls());
+      // Kayıtlı görünüm bir eklenti görünümüyse (ör. Mimari — kullanıcı isteği 2026-12-22) onunla açılır.
+      if (this.__initialPlan) {
+        this.__showPlanView(this.__initialPlan);
+      }
     }
     this.add(this.__views, { flex: 1 });
 
@@ -379,6 +383,22 @@ qx.Class.define("ankamon.page.Devices", {
       { id: "stats", parent: "screens", label: "Sensörler", icon: "temperature", tip: "Kutucukların alt barında, ağ simgelerinin sağında işlemci, bellek, disk sıcaklığı, fan ve pil voltajı" },
       { id: "perf", parent: "screens", label: "Başarım", icon: "gauge", tip: "Ekran alanında cihazın anlık işlemci çekirdekleri, bellek, görevler ve yük (htop gibi, saniyelik)" }
     ],
+
+    /**
+     * Görünüm bölümü: VIEW_ITEMS + eklentilerin görünümleri (Extensions.addAssetView — kullanıcı isteği 2026-12-22: Mimari, Liste ve
+     * Ekranlar'ın yanında üçüncü görünüm). Eklenti görünümünün kimliği "ext:<key>".
+     */
+    viewItems() {
+      return ankamon.page.Devices.VIEW_ITEMS.concat(ankamon.ext.Extensions.assetViews().map(spec => ({
+        id: "ext:" + spec.key, label: spec.label, icon: spec.icon, group: true, tip: spec.tip, ext: spec
+      })));
+    },
+
+    /** @return {Map|null} görünüm kimliği "ext:<key>" ise eklentinin addAssetView kaydı. */
+    extView(id) {
+      return typeof id === "string" && id.startsWith("ext:")
+        ? ankamon.ext.Extensions.assetViews().find(spec => "ext:" + spec.key === id) || null : null;
+    },
 
     /**
      * Cihaz kaydı maddeleri (Düzenle / Sil) — alt grup sayfaları ve Ağ ▸ Varlıklar araç çubuğu aynısını kullanır (kullanıcı
@@ -757,6 +777,16 @@ qx.Class.define("ankamon.page.Devices", {
     if (this.__screensTimer) {
       this.__screensTimer.stop();
       this.__screensTimer.dispose();
+    }
+    // Eklenti görünümünün (Mimari) planı açıksa eklentinin kaynakları (görünmeyen kroki çerçevesi, dinleyicisi) bırakılır.
+    const plan = this.__plan;
+    this.__plan = null;
+    if (plan && plan.handle && plan.handle.close) {
+      try {
+        plan.handle.close();
+      } catch (e) {
+        // yok ediliyor: eklentinin kapanış hatası önemsiz
+      }
     }
     ankamon.ui.devices.ScreenFrame.release(this);
     if (this.__onMessage) {
@@ -1155,9 +1185,12 @@ qx.Class.define("ankamon.page.Devices", {
       // bir "blocker" koyuyor ve sekme düğmesine tıklandıktan sonra bu katman açık kalıp kutucuklara
       // tıklama/sağ tığı yutuyordu (ölçüldü). Html bileşeninde böyle bir katman yok.
       this.__frame = new qx.ui.embed.Html("").set({ overflowX: "hidden", overflowY: "hidden" });
+      // Eklenti görünümünün (Mimari) sekme ve yakınlık satırı: kutucukların üstünde, yalnız o görünümde (bkz. __showPlanView).
+      page.add(this.__createPlanRow());
       page.add(this.__frame, { flex: 1 });
       this.__screenRes = new Map(); // cihaz id → ekran genişliği (px), bkz. "tm-res"
-      page.add(this.__createSizeRow());
+      this.__sizeRow = this.__createSizeRow();
+      page.add(this.__sizeRow);
       this.__screensPage = page;
       this.__screenOrder = (this._user && this._user.screen_order) || [];
 
@@ -1171,6 +1204,8 @@ qx.Class.define("ankamon.page.Devices", {
         } else if (e.data.type === "tm-ready") {
           this.__expandFrame(false); // sayfa yeni yüklendi: yayılmış çerçeve kalmaz
           this.__previewKey = null; // sayfa yeni yüklendi: güncel listeyi yeniden gönder
+          this.__planSentKey = null; // plan da (yoksa "plan yok": önceki sahibin planı kalmasın)
+          this.__pushPlan();
           this.__pushPreview();
           this.__pushSize(false);
           if (this.__autoSize) {
@@ -1185,6 +1220,10 @@ qx.Class.define("ankamon.page.Devices", {
           this.__pushSelection();
           this.__pushPopped();
           this.__pushChat();
+        } else if (e.data.type === "tm-planzoom") {
+          this.__planZoomLabel.setValue(Math.round((Number(e.data.zoom) || 1) * 100) + " %");
+        } else if (e.data.type === "tm-planmenu") {
+          this.__openPlanRoomMenu(e.data.floor, e.data.room, e.data.x, e.data.y);
         } else if (e.data.type === "tm-select") {
           this.__checkFromPreview(e.data.ids || []);
         } else if (e.data.type === "tm-click") {
@@ -1303,9 +1342,30 @@ qx.Class.define("ankamon.page.Devices", {
       // Varsayılan görünüm Liste (kullanıcı isteği 2026-11-12); kullanıcı Ekranlar'ı seçtiyse o hatırlanır.
       // Gömülü (Varlıklar) görünüm hep ekran kutucuklarıyla açılır: Liste, Varlıklar'ın kendi grid'idir.
       const list = !this.__embed && (this._user.ui_prefs || {})["devices.listView"] !== false;
-      this.__viewButtons = this.__actionBar.addViewControls(ankamon.page.Devices.VIEW_ITEMS, (id, on) => {
+      // Eklenti görünümü (kullanıcı isteği 2026-12-22): Ekranlar'ın kutucukları planın üstünde (bkz. __showPlanView). Grup sayfası
+      // açılışta kayıtlı görünümüne döner; Varlıklar'a gömülü görünümde seçimi Varlıklar yapar (selectView).
+      const savedPlan = !list && !this.__embed ? ankamon.page.Devices.extView("ext:" + ((this._user.ui_prefs || {})["devices.planView"] || "")) : null;
+      this.__initialPlan = savedPlan;
+      this.__viewButtons = this.__actionBar.addViewControls(ankamon.page.Devices.viewItems(), (id, on) => {
         if (!this.__viewReady) {
           return;     // açılışta kayıtlı seçim uygulanıyor: yeniden kaydedilmez
+        }
+        const ext = ankamon.page.Devices.extView(id);
+        if (ext) {
+          if (on) {
+            this.__showPlanView(ext);
+            if (!this.__embed && !this.__screensForced) {
+              ankamon.page.Base.savePref(this._user, "devices.listView", false);
+            }
+            this.__savePlanPref(ext.key);
+          }
+          return;
+        }
+        if (id === "screens" && on && !this.__embed && !this.__screensForced) {
+          this.__showListView(false);
+          ankamon.page.Base.savePref(this._user, "devices.listView", false);
+          this.__savePlanPref("");
+          return;
         }
         if (id === "list" && this.__embed) {
           if (on) {
@@ -1313,11 +1373,18 @@ qx.Class.define("ankamon.page.Devices", {
             this.__embed.onList();
           }
         } else if (id === "screens" && this.__embed) {
-          this.__showListView(false);
+          if (on) {
+            this.__showListView(false);
+            this.__savePlanPref("");
+          }
         } else if (id === "list") {
-          this.__showListView(on);
-          if (!this.__screensForced) {   // yönetilebilir varlık olmadığı için zorunlu geçiş kullanıcının seçimi sayılmaz
-            ankamon.page.Base.savePref(this._user, "devices.listView", on);
+          if (on) {   // kapanışını yeni seçilen görünüm (Ekranlar ya da eklenti görünümü) işler
+            this.__showListView(true);
+            if (!this.__screensForced) {   // yönetilebilir varlık olmadığı için zorunlu geçiş kullanıcının seçimi sayılmaz
+              ankamon.page.Base.savePref(this._user, "devices.listView", true);
+            }
+          } else if (this.__screensForced) {
+            this.__showListView(false);
           }
         } else if (id === "stats" || id === "perf") {
           this.__screenView[id] = on;
@@ -1331,9 +1398,28 @@ qx.Class.define("ankamon.page.Devices", {
       });
       this.__viewButtons.get("stats").setValue(this.__screenView.stats);
       this.__viewButtons.get("perf").setValue(this.__screenView.perf);
-      this.__viewButtons.get(list ? "list" : "screens").setValue(true);
+      this.__viewButtons.get(list ? "list" : savedPlan ? "ext:" + savedPlan.key : "screens").setValue(true);
       this.__viewReady = true;
       return list;
+    },
+
+    /** Açılışta seçilecek eklenti görünümü (bkz. __createViewControls). */
+    __initialPlan: null,
+
+    /** Seçili eklenti görünümünün anahtarı ("" = Ekranlar) kullanıcı tercihinde (Varlıklar'a gömülüyken Varlıklar'ınkinde). */
+    __savePlanPref(key) {
+      ankamon.page.Base.savePref(this._user, this.__embed ? "network.planView" : "devices.planView", key || "");
+    },
+
+    /**
+     * Görünümü dışarıdan seçer (Varlıklar sayfası kendi görünüm bölümünden bir eklenti görünümü seçince — kullanıcı isteği
+     * 2026-12-22). @param id {String} "screens" ya da "ext:<key>"
+     */
+    selectView(id) {
+      const button = this.__viewButtons && this.__viewButtons.get(id);
+      if (button && !button.getValue()) {
+        button.setValue(true);
+      }
     },
 
     /** Ekranlar düğmesinin ipucu (yönetilebilir varlık varken). */
@@ -1359,7 +1445,8 @@ qx.Class.define("ankamon.page.Devices", {
         btn.set({ enabled: true, toolTipText: this.SCREENS_TIP });
         btn.setUserData("ankamon.forcedOff", false);
         if (wasForced && (this._user.ui_prefs || {})["devices.listView"] === false) {
-          btn.setValue(true);
+          const plan = ankamon.page.Devices.extView("ext:" + ((this._user.ui_prefs || {})["devices.planView"] || ""));
+          (plan && this.__viewButtons.get("ext:" + plan.key) || btn).setValue(true);
         }
         return;
       }
@@ -1380,9 +1467,277 @@ qx.Class.define("ankamon.page.Devices", {
 
     /** Liste / ekran görünümü arasında geçer; kutucuğa ait düğmeler Liste'de devre dışı. */
     __showListView(list) {
+      this.__leavePlan();
       this.__views.setSelection([list ? this.__listPage : this.__screensPage]);
       ["stats", "perf"].forEach(id => this.__viewButtons.get(id).setEnabled(!list));
     },
+
+    /**
+     * Eklenti görünümü (kullanıcı isteği 2026-12-22 — Extensions.addAssetView, ör. Mimari): Ekranlar'ın sayfası ve kutucukları,
+     * ama kutucuklar sarılan satırlar yerine bir planın salonlarında. Üstte eklentinin sekmeleri (binalar), sağda yakınlık;
+     * Boyut satırı gizlenir (kutucuğun boyutu salonundan gelir). Listede olup plana bağlı olmayan cihazların kutucukları bu sürede
+     * bekletilir (iframe park — Ekranlar'a dönünce aynı bağlantıyla geri gelir).
+     */
+    __showPlanView(spec) {
+      this.__views.setSelection([this.__screensPage]);
+      ["stats", "perf"].forEach(id => this.__viewButtons.get(id).setEnabled(true));
+      if (this.__plan && this.__plan.spec === spec) {
+        return;
+      }
+      this.__leavePlan();
+      const plan = this.__plan = { spec, tabId: null, handle: null, data: null, seq: 0, tabs: [] };
+      this.__planRow.show();
+      this.__sizeRow.exclude();
+      this.__planTabs.removeAll().forEach(w => w.dispose());
+      this.__planTabs.add(new qx.ui.basic.Label("Yükleniyor…").set({ textColor: "app-muted", alignY: "middle" }));
+      this.__planNote.setValue("");
+      this.__pushPlan();
+      this.__pushPreview();
+      Promise.resolve().then(() => spec.tabs(this.__assetToolContext())).then(tabs => {
+        if (this.__plan !== plan || this.isDisposed()) {
+          return;
+        }
+        plan.tabs = Array.isArray(tabs) ? tabs : [];
+        this.__planTabs.removeAll().forEach(w => w.dispose());
+        if (!plan.tabs.length) {
+          this.__planTabs.add(new qx.ui.basic.Label(`${spec.label}: gösterilecek bir şey yok.`).set({ textColor: "app-muted", alignY: "middle" }));
+          plan.data = { floors: [], empty: `${spec.label}: gösterilecek bir şey yok.` };
+          plan.seq++;
+          this.__pushPlan();
+          return;
+        }
+        plan.tabs.forEach(tab => {
+          const button = new qx.ui.form.Button(String(tab.label)).set({ padding: [3, 12], toolTipText: tab.tip || null });
+          button.setUserData("ankamon.tabId", tab.id);
+          button.addListener("execute", () => this.__selectPlanTab(plan, tab.id));
+          this.__planTabs.add(button);
+        });
+        let saved = null;
+        try {
+          saved = localStorage.getItem("ankamon.devices.planTab." + spec.key);
+        } catch (e) {
+          // depolama kapalı: ilk sekme
+        }
+        const first = plan.tabs.find(t => String(t.id) === saved) || plan.tabs[0];
+        this.__selectPlanTab(plan, first.id);
+      }).catch(err => {
+        if (this.__plan === plan) {
+          this.__planTabs.removeAll().forEach(w => w.dispose());
+          plan.data = { floors: [], empty: String((err && err.message) || err) };
+          plan.seq++;
+          this.__pushPlan();
+        }
+      });
+    },
+
+    /** Sekmeyi açar: eklenti planı kurar, hazır oldukça (ve değiştikçe — canlı) update ile verir. */
+    __selectPlanTab(plan, tabId) {
+      if (this.__plan !== plan) {
+        return;
+      }
+      const accent = this.__planAccent();
+      this.__planTabs.getChildren().forEach(button => {
+        const on = button.getUserData("ankamon.tabId") === tabId;
+        button.set({ backgroundColor: on ? accent.bg : null, textColor: on ? accent.text : null, font: on ? "bold" : null });
+      });
+      if (plan.tabId === tabId) {
+        return;
+      }
+      try {
+        localStorage.setItem("ankamon.devices.planTab." + plan.spec.key, String(tabId));
+      } catch (e) {
+        // kalıcılık önemsiz
+      }
+      if (plan.handle && plan.handle.close) {
+        plan.handle.close();
+      }
+      plan.tabId = tabId;
+      plan.data = null;
+      plan.seq++;
+      this.__pushPlan();
+      this.__pushPreview();
+      try {
+        plan.handle = plan.spec.open(tabId, this.__assetToolContext(), data => {
+          if (this.__plan !== plan || plan.tabId !== tabId || this.isDisposed()) {
+            return;
+          }
+          plan.data = data || { floors: [] };
+          plan.seq++;
+          this.__pushPlan();
+          this.__pushPreview();
+        });
+      } catch (err) {
+        plan.data = { floors: [], empty: String((err && err.message) || err) };
+        plan.seq++;
+        this.__pushPlan();
+      }
+    },
+
+    /** Seçili sekmenin görünümü: temanın vurgu rengi, üstünde okunur yazı (ActionBar görünüm düğmeleriyle aynı). */
+    __planAccent() {
+      const mgr = qx.theme.manager.Color.getInstance();
+      const bg = ["primary", "background-selected"].find(n => mgr.isDynamic(n)) || "#0067c0";
+      const [r, g, b] = qx.util.ColorUtil.cssStringToRgb(mgr.resolve(bg));
+      return { bg, text: (r * 299 + g * 587 + b * 114) / 1000 >= 130 ? "#111111" : "white" };
+    },
+
+    /** Eklenti görünümünden çıkılır (Liste ya da Ekranlar seçildi): plan kapanır, kutucuklar satırlara döner. */
+    __leavePlan() {
+      const plan = this.__plan;
+      if (!plan) {
+        return;
+      }
+      this.__plan = null;
+      if (plan.handle && plan.handle.close) {
+        try {
+          plan.handle.close();
+        } catch (e) {
+          // eklentinin kapanış hatası görünümü bozmasın
+        }
+      }
+      if (this.__planMenu && !this.__planMenu.isDisposed()) {
+        this.__planMenu.destroy();
+      }
+      this.__planRow.exclude();
+      this.__sizeRow.show();
+      this.__pushPlan();
+      this.__pushPreview();
+    },
+
+    /** @return {Set} planın salonlarına bağlı cihazlar (plan yoksa null). */
+    __planDeviceIds() {
+      const data = this.__plan && this.__plan.data;
+      if (!this.__plan) {
+        return null;
+      }
+      const ids = new Set();
+      ((data && data.floors) || []).forEach(f => (f.rooms || []).forEach(r => (r.ids || []).forEach(id => ids.add(Number(id)))));
+      return ids;
+    },
+
+    /** Planı iframe'e gönderir (yalnız değişince; plan yoksa "plan yok"). Salonlar yalnız düz alanlarıyla gider. */
+    __pushPlan() {
+      const plan = this.__plan;
+      const key = plan ? `${plan.spec.key}:${plan.tabId}:${plan.seq}` : "";
+      const el = this.__iframeEl();
+      if (key === this.__planSentKey || !el || !el.contentWindow) {
+        return;
+      }
+      this.__planSentKey = key;
+      let payload = null;
+      if (plan) {
+        const data = plan.data;
+        const num = v => Number(v) || 0;
+        payload = {
+          key: `${plan.spec.key}:${plan.tabId}`,
+          floors: ((data && data.floors) || []).map(f => ({
+            id: String(f.id), title: String(f.title || ""), sub: String(f.sub || ""), image: String(f.image || ""), w: num(f.w), h: num(f.h),
+            rooms: (f.rooms || []).map(r => ({ key: String(r.key), label: String(r.label || ""), x: num(r.x), y: num(r.y), w: num(r.w),
+              h: num(r.h), ids: (r.ids || []).map(Number) }))
+          })),
+          empty: !data ? "Yükleniyor…" : String(data.error || data.empty || "")
+        };
+      }
+      el.contentWindow.postMessage({ type: "tm-plan", plan: payload }, window.location.origin);
+    },
+
+    /** Plan satırının durum yazısı: salonlarda kaç cihazın kutucuğu var, eklentinin notu. */
+    __updatePlanNote(shown) {
+      const plan = this.__plan;
+      if (!plan || !this.__planNote) {
+        return;
+      }
+      const data = plan.data;
+      const ids = this.__planDeviceIds();
+      let text = "";
+      if (data && !data.error && (data.floors || []).length) {
+        text = shown
+          ? `Salonlarda ${shown} cihaz`
+          : ids.size ? "Salonlara bağlı cihazlar bu listede değil" : "Salonlarla ilişkilendirilmiş cihaz yok";
+      }
+      if (data && data.note) {
+        text += (text ? " · " : "") + qx.bom.String.escape(String(data.note));
+      }
+      this.__planNote.setValue(text);
+    },
+
+    /** Kutucuğu olmayan salona sağ tık: eklentinin salon menüsü (neden cihaz görünmediğini söyler). */
+    async __openPlanRoomMenu(floorId, roomKey, x, y) {
+      const plan = this.__plan;
+      const el = this.__iframeEl();
+      const off = () => {
+        const frame = this.__iframeEl();
+        if (frame && frame.contentWindow) {
+          frame.contentWindow.postMessage({ type: "tm-planmenu-off" }, window.location.origin);
+        }
+      };
+      const floor = plan && plan.data && (plan.data.floors || []).find(f => String(f.id) === String(floorId));
+      const room = floor && (floor.rooms || []).find(r => String(r.key) === String(roomKey));
+      if (!room || !plan.spec.roomMenu || !el) {
+        off();
+        return;
+      }
+      let menu = null;
+      try {
+        menu = await plan.spec.roomMenu(room, this.__assetToolContext());
+      } catch (err) {
+        off();
+        ankamon.ui.Dialog.error(err);
+        return;
+      }
+      if (!menu || this.__plan !== plan || this.isDisposed()) {
+        if (menu) {
+          menu.destroy();
+        }
+        off();
+        return;
+      }
+      if (this.__planMenu && !this.__planMenu.isDisposed()) {
+        const old = this.__planMenu;
+        qx.event.Timer.once(() => !old.isDisposed() && old.destroy(), null, 0);
+      }
+      this.__planMenu = menu;
+      menu.addListener("disappear", off);
+      const rect = el.getBoundingClientRect();
+      menu.openAtPoint({ left: Math.round(rect.left + x), top: Math.round(rect.top + y) });
+    },
+
+    /** Sekme ve yakınlık satırı (bkz. __showPlanView); başta gizli. */
+    __createPlanRow() {
+      const row = this.__planRow = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" })).set({
+        padding: [4, 8, 2, 8], visibility: "excluded"
+      });
+      this.__planTabs = new qx.ui.container.Composite(new qx.ui.layout.Flow(4, 4));
+      row.add(this.__planTabs, { flex: 1 });
+      this.__planNote = new qx.ui.basic.Label("").set({ rich: true, font: "small", textColor: "app-muted", alignY: "middle" });
+      row.add(this.__planNote);
+      const zoom = (label, tip, msg) => {
+        const button = new qx.ui.form.Button(label).set({ minWidth: 28, padding: [2, 6], toolTipText: tip });
+        button.addListener("execute", () => {
+          const el = this.__iframeEl();
+          if (el && el.contentWindow) {
+            el.contentWindow.postMessage(Object.assign({ type: "tm-planzoom" }, msg), window.location.origin);
+          }
+        });
+        return button;
+      };
+      row.add(zoom("−", "Uzaklaştır (Ctrl + tekerlek)", { step: -1 }));
+      this.__planZoomLabel = new qx.ui.basic.Label("100 %").set({ font: "small", textColor: "app-muted", minWidth: 40, textAlign: "center",
+        alignY: "middle", toolTipText: "Yakınlık: 100 % en geniş kat alana sığar. Ctrl + tekerlekle (dokunmatik yüzeyde kıstırarak) imlecin olduğu yer yakınlaşır." });
+      row.add(this.__planZoomLabel);
+      row.add(zoom("+", "Yakınlaştır (Ctrl + tekerlek)", { step: 1 }));
+      row.add(zoom("Sığdır", "Katları alana sığdırır (100 %)", { fit: true }));
+      return row;
+    },
+
+    __plan: null,
+    __planRow: null,
+    __planTabs: null,
+    __planNote: null,
+    __planZoomLabel: null,
+    __planSentKey: null,
+    __planMenu: null,
+    __sizeRow: null,
 
     __loadScreenView() {
       const view = { stats: true, perf: false };
@@ -1952,7 +2307,13 @@ qx.Class.define("ankamon.page.Devices", {
       if (!this.__frame || !this.__screensRunning) {
         return;
       }
-      const list = this.__previewList();
+      let list = this.__previewList();
+      // Eklenti görünümünde (plan) yalnız salonlara bağlı cihazların kutucukları; ötekiler iframe'de bekletilir.
+      const planIds = this.__planDeviceIds();
+      if (planIds) {
+        list = list.filter(b => planIds.has(b.id));
+        this.__updatePlanNote(list.length);
+      }
       // Yeni kapanan cihazlar {id: an}: iframe kutucukta CLOSED_NOTE_MS "Kapandı" gösterir, listede yoksa sonra kaldırır.
       const closed = {};
       (this.__closedNotes || new Map()).forEach((at, id) => {

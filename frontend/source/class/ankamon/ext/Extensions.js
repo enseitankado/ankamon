@@ -82,6 +82,7 @@ qx.Class.define("ankamon.ext.Extensions", {
     __factsRows: [],        // eklentilerin Bilgi kartı satırları (bkz. addFactsRows)
     __deviceMenus: [],       // eklentilerin Cihazlar sağ menüsü maddeleri (bkz. addDeviceMenu)
     __assetBarTools: [],     // eklentilerin Varlıklar / grup sayfası araç çubuğu düğmeleri (bkz. addAssetBarTool)
+    __assetViews: [],        // eklentilerin Varlıklar / grup sayfası görünümleri (bkz. addAssetView)
     __barMenuDepth: 0,       // > 0: menü araç çubuğu için kuruluyor — barOnly maddeler de girer (bkz. forBar)
     __diskUsageTabs: [],    // eklentilerin Disk kullanımı sekme tanımı üreticileri (bkz. addDiskUsageTab)
     __settingsTabs: {},     // {eklenti-adı: [{key, label, create}]} Sistem ▸ Eklentiler ek sekmeleri (bkz. addSettingsTab)
@@ -274,6 +275,30 @@ qx.Class.define("ankamon.ext.Extensions", {
      */
     addAssetBarTool(spec) {
       this.__assetBarTools.push(spec);
+    },
+
+    /**
+     * Varlıklar'ın ve varlık grubu sayfalarının görünüm bölümüne (Liste | Ekranlar | …) bir görünüm ekler (kullanıcı isteği
+     * 2026-12-22: Mimari — binalar sekmelerde, katlar alttan başlayarak alt alta, salona bağlı cihazın ekran kutucuğu salonun
+     * içinde). Görünüm Ekranlar'ın kutucuklarını (aynı iframe, aynı bağlantılar, aynı sağ menü) bir planın üstüne dizer; bkz.
+     * page.Devices __showPlanView, docker/rootfs/screen/index.html setPlan.
+     * @param spec {Map} {key, label, icon (ActionIcons adı), tip?,
+     *   tabs: (ctx) → Promise<[{id, label, tip?}]> — sekmeler (ör. binalar),
+     *   open: (tabId, ctx, update) → {close()} — sekmenin planını kurar; hazır oldukça (ve değiştikçe) update(plan) çağırır:
+     *     plan = {floors: [{id, title, sub?, image (adres, ör. data:image/svg+xml), w, h (görüntünün birimi),
+     *             rooms: [{key, label, x, y, w, h (aynı birimde), ids: [cihaz no…], …}]}], empty?: "kat yoksa yazı", note?}
+     *     ya da {error: "metin"}; listelenen katlar yukarıdan aşağıya bu sırayla dizilir,
+     *   roomMenu?: (room, ctx) → Promise<qx.ui.menu.Menu|null> — kutucuğu olmayan salona sağ tık (room: plan.rooms öğesi)}
+     *   ctx: addAssetBarTool'daki gibi.
+     * init() içinde yalnız eklenti etkin ve kullanıcı yetkiliyse çağrılmalı.
+     */
+    addAssetView(spec) {
+      this.__assetViews.push(spec);
+    },
+
+    /** @return {Array} eklentilerin Varlıklar / grup sayfası görünümleri (bkz. addAssetView). */
+    assetViews() {
+      return this.__assetViews.slice();
     },
 
     /** @return {Array} eklentilerin Varlıklar / grup sayfası araç çubuğu düğmeleri (bkz. addAssetBarTool). */

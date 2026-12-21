@@ -448,10 +448,14 @@ qx.Class.define("ankamon.page.Network", {
      * (aynı düğmeler: Liste, Ekranlar, Sensörler, Başarım, cihaz işlemleri) bu sayfanın çubuğunun ve grid'inin yerini alır.
      */
     __createViewControls() {
-      this.__viewButtons = this.__actionBar.addViewControls(ankamon.page.Devices.VIEW_ITEMS, (id, on) => {
-        if (id === "screens" && on && this.__viewReady) {
+      // Eklenti görünümleri (kullanıcı isteği 2026-12-22 — Extensions.addAssetView, ör. Mimari) Ekranlar'ın yanında: gömülü ekran
+      // görünümü o görünümle açılır (page.Devices selectView). Seçim tercihte: network.planView ("" = Ekranlar).
+      this.__viewButtons = this.__actionBar.addViewControls(ankamon.page.Devices.viewItems(), (id, on) => {
+        const ext = ankamon.page.Devices.extView(id);
+        if ((id === "screens" || ext) && on && this.__viewReady) {
           ankamon.page.Base.savePref(this._user, "network.listView", false);
-          this.__showScreens();
+          ankamon.page.Base.savePref(this._user, "network.planView", ext ? ext.key : "");
+          this.__showScreens(id);
         }
       });
       this.__viewButtons.get("list").setValue(true);
@@ -470,7 +474,12 @@ qx.Class.define("ankamon.page.Network", {
         sorted: this.__model.getSortColumnIndex() >= 2 };
     },
 
-    __showScreens() {
+    /** @param view {String?} gömülü görünümde seçilecek görünüm: "screens" ya da "ext:<key>" (verilmezse kayıtlı tercih) */
+    __showScreens(view) {
+      if (!view) {
+        const saved = ankamon.page.Devices.extView("ext:" + ((this._user.ui_prefs || {})["network.planView"] || ""));
+        view = saved ? "ext:" + saved.key : "screens";
+      }
       const checked = this.__managedOf(this.__checkedDevices()).map(b => b.id);
       if (!this.__screens) {
         this.__screensBar = new qx.ui.container.Composite(new qx.ui.layout.HBox(0));
@@ -483,6 +492,7 @@ qx.Class.define("ankamon.page.Network", {
       this.__listBox.exclude();
       this.__screensBar.show();
       this.__screens.show();
+      this.__screens.selectView(view);
       this.__screensOn = true;
       this.__syncServicesButton();
       this.__updateActionState();
@@ -1043,7 +1053,8 @@ qx.Class.define("ankamon.page.Network", {
       }
       if (this.__screensPending && this.__managed && this.__managedOf(this.__shownDevices).length) {
         this.__screensPending = false;
-        this.__viewButtons.get("screens").setValue(true);
+        const saved = ankamon.page.Devices.extView("ext:" + ((this._user.ui_prefs || {})["network.planView"] || ""));
+        this.__viewButtons.get(saved ? "ext:" + saved.key : "screens").setValue(true);
       }
       if (this.__focusMac) {
         this.__tryFocus(); // bekleyen «Varlıklar'da göster» odağı (bkz. openWith)
