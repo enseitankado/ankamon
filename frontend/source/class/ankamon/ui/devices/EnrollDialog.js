@@ -207,13 +207,21 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         return;
       }
       qx.ui.core.queue.Manager.flush();
+      // Sığmayan satır kabının içinde kalmaz: qooxdoo onu en küçük genişliğine çekip kabın dışına taşırır (ölçüsü istediğine
+      // eşit görünür). Taşma, satırın istediği/aldığı genişlik ile kabın genişliği arasındaki farktır.
       const bounds = row.getBounds();
       const hint = row.getSizeHint();
-      if (!bounds || !hint || hint.width <= bounds.width) {
+      const parent = row.getLayoutParent();
+      const room = parent && parent.getBounds();
+      if (!bounds || !hint || !room) {
+        return;
+      }
+      const overflow = Math.max(hint.width, bounds.width) - room.width;
+      if (overflow <= 0) {
         return;
       }
       const max = qx.bom.Viewport.getWidth() - 24;
-      const width = Math.min(max, (win.getBounds() || {}).width + hint.width - bounds.width + 4);
+      const width = Math.min(max, ((win.getBounds() || {}).width || 0) + overflow + 4);
       if (width > ((win.getBounds() || {}).width || 0)) {
         win.setWidth(width);
         qx.event.Timer.once(() => !win.isDisposed() && win.center(), this, 0);
