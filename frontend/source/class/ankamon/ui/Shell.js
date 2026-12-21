@@ -1537,11 +1537,8 @@ qx.Class.define("ankamon.ui.Shell", {
       if (sub) {
         menu.add(sub);
       }
-      // İstemci ekle… (kullanıcı isteği 2026-12-20): üretilen komutla gelen bilgisayar bu gruba girer.
-      const enroll = ankamon.ui.devices.EnrollDialog.menuButton(this.__user, group.id);
-      if (enroll) {
-        menu.add(enroll);
-      }
+      // «İstemci ekle…» (2026-12-20'de eklenmişti) sağ menülerden kalktı (kullanıcı isteği 2026-12-21): grup sayfasının araç
+      // çubuğundaki «Ekle» düğmesinde (page.Devices addTool), istemci yine o gruba girer.
       if (this.__user.is_admin || (this.__user.features || []).includes("network.manage")) {
         const del = new qx.ui.menu.Button("Grubu sil…");
         del.addListener("execute", () => this.__deleteAssetGroup(group.id));

@@ -329,7 +329,7 @@ qx.Class.define("ankamon.ui.network.Ops", {
     edit(device, networks, networkId) {
       return new Promise(resolve => {
         let saved = false;
-        const win = ankamon.ui.Dialog.window(device ? "Cihazı düzenle" : "Cihaz ekle", 480);
+        const win = ankamon.ui.Dialog.window(device ? "Cihazı düzenle" : "Varlık ekle", 480);   // eski adı «Cihaz ekle» (2026-12-21)
         const form = new ankamon.ui.Form();
         const d = device || {};
         if (!device) {

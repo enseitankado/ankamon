@@ -62,7 +62,8 @@ qx.Class.define("ankamon.page.Network", {
 
     // Sayfanın işleri ayrı bir düğme satırında değil: cihaz araç çubuğunun (ui.devices.ActionBar) SOLUNDA, aynı satırda
     // ve aynı görünümde ikinci bir panel (kullanıcı isteği 2026-11-24 — dikey alan kazanıldı). Üstte Ekle/Düzenle/Sil/
-    // Servisleri tara yok: Düzenle/Sil/Servisleri tara sağ menüde (Varlık ekle… de orada), tarama alt çubuktaki Ağ taraması panelinde.
+    // Servisleri tara yok: Düzenle/Sil/Servisleri tara sağ menüde (Varlık ekle… araç çubuğunun Varlık düğmesinde), tarama alt çubuktaki
+    // Ağ taraması panelinde.
     // "Tümünü işaretle"/"İşaretleri kaldır" yok (kullanıcı isteği 2026-11-10/11): başlıktaki onay kutusu işaretler.
     const bar = this.__assetBar = new ankamon.ui.network.AssetToolbar();
     // Yenile yok (kullanıcı isteği 2026-11-26): liste kendiliğinden güncellenir — sayfa görünürken STATE_MS'de bir liste
@@ -320,7 +321,12 @@ qx.Class.define("ankamon.page.Network", {
             (this._can("devices.manage") ? ankamon.page.Devices.recordButtons(device, devices, this._user, () => this.refresh()) : [])
               .concat([ankamon.ui.network.ClientUnenrollWindow.menuButton(devices, this._user, () => this.refresh())].filter(Boolean)),
             { all: () => this.__managedOf([...(this.__devices || new Map()).values()]) });
-          if (this._can("devices.manage")) {
+          // Varlık ▸ «Varlık ekle…» (kullanıcı isteği 2026-12-21: eski «Cihaz ekle…»; sağ menülerde yok, yalnız bu düğmede): Varlıklar'da
+          // ağ envanterine varlık ekler (eskiden sağ menüdeki madde — ui.network.Ops.edit); ağ yetkisi yoksa cihaz kaydı ekleme.
+          if (this._can("network.manage")) {
+            menu.add(new qx.ui.menu.Separator());
+            menu.add(ankamon.ui.DeviceOps.menuButton(ankamon.ui.Shell.ICON.add || "＋", "Varlık ekle…", () => this.__edit(null)));
+          } else if (this._can("devices.manage")) {
             menu.add(new qx.ui.menu.Separator());
             menu.add(ankamon.page.Devices.addButton(this._user, () => this.refresh()));
           }
@@ -1770,9 +1776,8 @@ qx.Class.define("ankamon.page.Network", {
         if (unenroll) {
           menu.add(unenroll);
         }
-        // Elle varlık ekleme üst çubuktan buraya taşındı (kullanıcı isteği 2026-11-24: üstte Ekle düğmesi yok).
-        menu.add(new qx.ui.menu.Separator());
-        add(ICON.add || "＋", "Varlık ekle…", () => this.__edit(null));
+        // Elle varlık ekleme 2026-11-24'te üst çubuktan buraya taşınmıştı; 2026-12-21'de sağ menüden kalktı (kullanıcı isteği):
+        // araç çubuğunun Varlık ▸ «Varlık ekle…» maddesinde (bkz. constructor ActionBar menüsü).
       } else if (unenroll || extEdits.length) {
         menu.add(new qx.ui.menu.Separator());
         extEdits.forEach(item => menu.add(item));

@@ -518,6 +518,11 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         win.close();
         if (!this.isDisposed()) {
           await this.__loadCustomRoles();
+          // Kaydedilen rol işaretli görünür (seçim onunla aynı; aynı yetkili bir hazır rol de işaretliyse ikisi birlikte).
+          const saved = this.__customRoles.find(role => role.label.toLocaleLowerCase("tr") === lower);
+          if (saved) {
+            this.__checkedRoles.add(saved);
+          }
           this.__update(`«${name}» rolü ${same ? "güncellendi" : "kaydedildi"}.`);
         }
       });

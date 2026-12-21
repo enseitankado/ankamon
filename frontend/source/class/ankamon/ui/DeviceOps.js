@@ -46,7 +46,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         ankamon.ui.network.DeviceWindow.open({ device, onSaved, user });
         return;
       }
-      const win = ankamon.ui.Dialog.window("Cihaz ekle", 460);
+      const win = ankamon.ui.Dialog.window("Varlık ekle", 460);   // eski adı «Cihaz ekle» (kullanıcı isteği 2026-12-21)
       const fields = this.deviceForm(null);
       fields.form.softPlaceholders(); // örnek değerler ("ör. A Blok…", "de:ad:…") girilmiş değer sanılmasın
       win.add(fields.form);
