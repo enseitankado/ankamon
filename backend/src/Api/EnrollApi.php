@@ -33,6 +33,7 @@ namespace Ankamon\Api;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Audit;
+use Ankamon\Core\ClientComponents;
 use Ankamon\Core\ClientUnenrollItems;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
@@ -507,7 +508,8 @@ SH;
         $tpl = (string) @file_get_contents($linux ? dirname(__DIR__, 2) . '/config/enroll/enroll-linux.sh' : (string) ($provider['template'] ?? ''));
         $extra = $provider !== null ? (array) ($provider['placeholders'])(self::base()) : [];
         // Çekirdeğin yer tutucuları sağlayıcınınkileri ezer (adres, anahtar, CA gibi güvenlik değerlerini eklenti değiştiremez).
-        return strtr(str_replace("\r\n", "\n", $tpl), array_merge($extra, [
+        // Katılım bileşeninin sürümü ve tarihi (kullanıcı isteği 2026-12-21; Core\ClientComponents): betik cihaza sürüm izi yazar.
+        return strtr(str_replace("\r\n", "\n", $tpl), array_merge($extra, ClientComponents::enrollPlaceholders($family), [
             // Düz HTTP (/k/ HTTPS'e yönlenmez): betik komuttaki SHA-256 ile, ön denetim/bildirim gizli değerle (HMAC) korunur.
             '__ANKAMON_URL__' => self::base() . '/k/' . $code,
             '__ANKAMON_PIN__' => self::tlsPin(),

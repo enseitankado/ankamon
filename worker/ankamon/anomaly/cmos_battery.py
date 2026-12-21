@@ -122,7 +122,7 @@ def detect(conn, since):
 PROBE = r"""
 superio=
 for f in /sys/class/hwmon/hwmon*/name; do
-  case "$(cat "$f" 2>/dev/null)" in it8*|nct*|f71*)
+  case "$(cat "$f" 2>/dev/null)" in it8*|nct67*|f71*|w836*)
     superio=1
     [ -r "${f%/name}/in8_input" ] && echo "mv=$(cat "${f%/name}/in8_input")";;
   esac

@@ -56,7 +56,7 @@ final class MetricsApi
                     EXISTS (SELECT 1 FROM metrics m JOIN metrics_tag t USING (tag_id)
                             WHERE t.device_id = b.id::text AND m.time > now() - interval '7 days') AS has_data,
                     EXISTS (SELECT 1 FROM metrics_tag t WHERE t.device_id = b.id::text
-                            AND (t.name = 'node_hwmon_fan_rpm' OR t.chip ~ '(it87|nct6|f71)')) AS has_device_sensors,
+                            AND (t.name = 'node_hwmon_fan_rpm' OR t.chip ~ '(it87|nct6|f71|w836)')) AS has_device_sensors,
                     EXISTS (SELECT 1 FROM job_targets jt JOIN jobs j ON j.id = jt.job_id
                             WHERE jt.device_id = b.id AND jt.status = 'ok' AND j.type = 'action'
                               AND (j.params->>'action' = 'sensors-superio'

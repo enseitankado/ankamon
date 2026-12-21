@@ -44,7 +44,7 @@ from ..executor import (accounts, backup, device_password, cast, diagnose, displ
 from ..anomaly import disk_health
 from ..anomaly import after_hours_scan
 from ..anomaly import scan as anomaly_scan_mod
-from ..executor import client_unenroll, linux_pkg_cache, screen_client_cache, sevenzip_cache, smart_cache
+from ..executor import client_unenroll, components, linux_pkg_cache, screen_client_cache, sevenzip_cache, smart_cache
 from ..executor.jobs import _action_dir, _device_access, _claim, _targets, _write_one, _write_results
 from .. import platforms
 from . import device_media_jobs, stream
@@ -522,6 +522,15 @@ def _run_job(job) -> None:
                                         _JOB_FINISHED_HOOKS[action](wconn, _legacy_target(t), user, password, job["id"], ev, result)
                                     except Exception:
                                         log.exception("işlem bitiş kancası hatası: %s", action)
+                        # İstemci bileşeninin sürüm izi (kullanıcı isteği 2026-12-21; executor/components.py): işlem bir bileşen
+                        # kuruyorsa (katalogdaki "action") cihaza sürüm/tarih izi yazılır, God mode ▸ İstemci sekmesi okur.
+                        if result["status"] == "ok":
+                            comp = components.for_action(action, family, disabled)
+                            if comp and components.mark(t, user, password, comp, family, ev):
+                                components.store_mark(wconn, t["device_id"], comp)
+                            gone = components.for_remove_action(action, family, disabled)
+                            if gone and components.unmark(t, user, password, gone, family):
+                                components.drop_mark(wconn, t["device_id"], gone)
                         if result["status"] == "ok" and action in _LOG_ACTIONS:
                             _report_log_arrival(wconn, t, family, env, started_at, ev)
                         # Donanım değişikliklerini tara (hazır komut, Donanım sekmesindeki «Güncelle», «Şimdi çalıştır»): okunan

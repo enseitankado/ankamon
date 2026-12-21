@@ -19,7 +19,7 @@ fi
 for f in /etc/modules-load.d/ankamon-sensors.conf /etc/modules-load.d/tiha-mon-sensors.conf; do
     [ -e "$f" ] && rm -f "$f" && echo "$f silindi."
 done
-for mod in it87 nct6775 f71882fg; do
+for mod in it87 nct6775 nct6683 f71882fg w83627ehf drivetemp; do
     lsmod | grep -q "^$mod " && modprobe -r "$mod" 2>/dev/null && echo "$mod sürücüsü bellekten çıkarıldı."
 done
 

@@ -1,0 +1,118 @@
+{
+  "_aciklama": "İstemciye kurulum ya da kalıcı yapılandırma yapan Ankamon parçaları (kullanıcı isteği 2026-12-21). Kaynak dosyası değişince sürüm artar: python3 scripts/ankamon-bilesen.py --guncelle. Alanlar: id (cihazdaki iz adı; hazır işlemse işlem kimliği), platform, title, action (başarıyla bitince worker cihaza sürüm izi yazar; yoksa betik kendisi yazar), refresh (tazelemek için ne yapılır), files (kaynak), version/date/sha256 (betik üretir), packages (Linux: cihazda sürümü okunan dağıtım paketleri), third_party (ikili araçlar: id, title, latest = sunucudaki en güncel sürümün kaynağı). Ayrıntı: platforms/README.md «İstemci bileşenleri».",
+  "kok": "..",
+  "components": [
+    {
+      "id": "katilim",
+      "platform": "linux",
+      "title": "İstemci ekleme (katılım) betiği",
+      "refresh": "Ağ ▸ Varlıklar ▸ İstemci ekle komutunu cihazda yeniden çalıştırın (SSH, yerel CA, Wake-on-LAN hazır tutma).",
+      "files": [
+        "backend/config/enroll/enroll-linux.sh"
+      ],
+      "packages": [
+        "openssh-server",
+        "ethtool"
+      ],
+      "version": 1,
+      "date": "2026-12-21",
+      "sha256": "df387759babdfa0567843aadea277a472f752e0d7dfe05fed7d77b48c8e393bc"
+    },
+    {
+      "id": "node-exporter",
+      "platform": "linux",
+      "title": "Metrik izleme ve donanım sensörleri",
+      "action": "node-exporter",
+      "remove_action": "node-exporter-remove",
+      "refresh": "Hazır komut «Metrik izlemeyi kur».",
+      "files": [
+        "actions/node-exporter/run.sh",
+        "actions/node-exporter/action.json"
+      ],
+      "packages": [
+        "prometheus-node-exporter",
+        "lm-sensors"
+      ],
+      "version": 1,
+      "date": "2026-12-21",
+      "sha256": "bffbc272d9630b79eab21b37db37397fbe1b5ebac404b39d34ec48cbcd3922d6"
+    },
+    {
+      "id": "syslog-target",
+      "platform": "linux",
+      "title": "Log iletimi (rsyslog ayarı)",
+      "action": "syslog-target",
+      "refresh": "Hazır komut «Log sunucusunu ayarla».",
+      "files": [
+        "actions/syslog-target/run.sh"
+      ],
+      "packages": [
+        "rsyslog"
+      ],
+      "version": 1,
+      "date": "2026-12-21",
+      "sha256": "d58a2e3ba7e83e396ef7b025632dab8c49ff804945d6ee74251da1968297c373"
+    },
+    {
+      "id": "vnc-install",
+      "platform": "linux",
+      "title": "Ekran izleme sunucusu (x11vnc)",
+      "action": "vnc-install",
+      "refresh": "Hazır komut «Ekran istemcisini kur».",
+      "files": [
+        "actions/vnc-install/run.sh"
+      ],
+      "packages": [
+        "x11vnc"
+      ],
+      "version": 1,
+      "date": "2026-12-21",
+      "sha256": "f7cf0945e5623767b037043b20780ad05929eda37060f5f56cecca090fa02930"
+    },
+    {
+      "id": "wake-on-lan",
+      "platform": "linux",
+      "title": "Uzaktan açma (Wake-on-LAN)",
+      "action": "wake-on-lan",
+      "refresh": "Hazır komut «Uzaktan uyandırmayı (WoL) etkinleştir».",
+      "files": [
+        "actions/wake-on-lan/run.sh"
+      ],
+      "packages": [
+        "ethtool"
+      ],
+      "version": 1,
+      "date": "2026-12-21",
+      "sha256": "e4c49b22b67c956634c045a4ab51a527355b4c89ba53608c531528cb169677c0"
+    },
+    {
+      "id": "server-name-hosts",
+      "platform": "linux",
+      "title": "Ankamon adı (hosts kaydı)",
+      "action": "server-name-hosts",
+      "refresh": "Hazır komut «Ankamon'un adını cihaza tanıt».",
+      "files": [
+        "actions/server-name-hosts/run.sh"
+      ],
+      "version": 1,
+      "date": "2026-12-21",
+      "sha256": "73d5cbc598863c507308a484776d047b19bfeaf4a53844536a78b17550aeb1c8"
+    },
+    {
+      "id": "info-smart",
+      "platform": "linux",
+      "title": "Disk sağlığı aracı (smartmontools)",
+      "action": "info-smart",
+      "refresh": "Hazır komut «Disklerin SMART verisini oku» (araç yoksa kurar).",
+      "files": [
+        "actions/info-smart/run.sh"
+      ],
+      "packages": [
+        "smartmontools"
+      ],
+      "version": 1,
+      "date": "2026-12-21",
+      "sha256": "151f3ea9935f50369f40ab99a893283925370a4d39817e40d79bfea0db8b0b9a"
+    }
+  ]
+}

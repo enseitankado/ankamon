@@ -46,7 +46,8 @@ final class DeviceSensors
     private const NAMES = "'node_hwmon_temp_celsius', 'node_hwmon_fan_rpm', 'node_hwmon_in_volts',
         'smartmon_temperature_celsius_raw_value', 'smartmon_airflow_temperature_cel_raw_value', 'nvme_temperature_celsius'";
 
-    private const SUPERIO = "(chip LIKE '%it87%' OR chip LIKE '%nct67%' OR chip LIKE '%f71%')";
+    // nct66 (Nuvoton NCT6683/6686/6687) ve w836 (Winbond) 2026-12-21'de eklendi (actions/node-exporter, kullanıcı isteği).
+    private const SUPERIO = "(chip LIKE '%it87%' OR chip LIKE '%nct67%' OR chip LIKE '%nct66%' OR chip LIKE '%f71%' OR chip LIKE '%w836%')";
 
     private const KEY_SQL = "CASE
         WHEN name = 'node_hwmon_temp_celsius' AND (chip LIKE '%coretemp%' OR chip LIKE '%k10temp%') THEN 'cpu_temp'
@@ -55,6 +56,8 @@ final class DeviceSensors
         WHEN name = 'node_hwmon_fan_rpm' THEN 'fan_rpm'
         WHEN name = 'node_hwmon_in_volts' THEN 'battery_v'
         WHEN name LIKE 'smartmon_%' OR name LIKE 'nvme_%' THEN 'disk_temp'
+        -- Çekirdeğin disk sıcaklıkları (hwmon): SATA drivetemp (scsi_…) ve NVMe (nvme_…) — kullanıcı isteği 2026-12-21.
+        WHEN name = 'node_hwmon_temp_celsius' AND (chip LIKE 'scsi\\_%' OR chip LIKE 'nvme\\_%') THEN 'disk_temp'
     END";
 
     /** Sensörler sütununun penceresi: bu süre içinde sensör verisi gelen cihaz "Var" sayılır. */

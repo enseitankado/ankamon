@@ -45,6 +45,9 @@ CA_URL='__ANKAMON_CA_URL__'       # Ankamon'un yerel CA'sı (düz HTTP; içerik 
 CA_SHA='__ANKAMON_CA_SHA256__'    # CA dosyasının SHA-256'sı — sunucu üretir, doğrulanmış betikle birlikte gelir
 APT_URL='__ANKAMON_APT_URL__'     # Ankamon'un deb önbelleği (pinli HTTPS; asıl depo adresi ön denetimden — DEPO)
 PKG_URL='__ANKAMON_PKG_URL__'     # Ankamon'un rpm/apk/pacman önbelleği (düz HTTP; paketleri dağıtımın imzası korur)
+# Bu betiğin sürümü ve tarihi (platforms/client-components.json «katilim»; kullanıcı isteği 2026-12-21): başarıda cihaza iz yazılır.
+BILESEN_SURUM='__ANKAMON_BILESEN_SURUM__'
+BILESEN_TARIH='__ANKAMON_BILESEN_TARIH__'
 GIZLI=${G:-}
 unset G
 LOG=/var/log/ankamon-katilim.log
@@ -1026,6 +1029,9 @@ main() {
   fi
   if [ "$kod" = 200 ]; then
     ok "tamam"
+    # Sürüm izi: God mode ▸ İstemci sekmesi cihaza hangi katılım betiğinin kurulum yaptığını buradan okur (hatası katılımı bozmaz).
+    { mkdir -p /var/lib/ankamon/bilesenler && printf '%s|%s|%s\n' "$BILESEN_SURUM" "$BILESEN_TARIH" "$(date +%s)" \
+        > /var/lib/ankamon/bilesenler/katilim && chmod 644 /var/lib/ankamon/bilesenler/katilim; } 2>/dev/null || true
     # Katılım başarılı: uzaktan açmayı hazır tutan hizmet (kablolu kart varsa). Hatası katılımı bozmaz.
     if [ -n "$WOL_WIRED" ]; then
       if wol_keeper; then ok "uzaktan açma her açılışta hazır tutulacak"

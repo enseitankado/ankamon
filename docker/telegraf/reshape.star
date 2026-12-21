@@ -48,7 +48,8 @@ KEEP_TAGS = ["device_id", "cpu", "mode", "device", "mountpoint", "fstype", "chip
 
 CPU_MODES = ["idle", "user", "system", "iowait"]
 SKIP_FSTYPES = ["tmpfs", "devtmpfs", "overlay", "squashfs", "ramfs", "autofs", "fuse.portal", "efivarfs"]
-SUPERIO_CHIPS = ["it87", "nct67", "f71"]
+# w836: Winbond W83627EHF/DHG (in8 = VBAT, 2026-12-21). nct6683 burada yok: girişleri etiketlidir, in8 pil değildir.
+SUPERIO_CHIPS = ["it87", "nct67", "f71", "w836"]
 SKIP_DEV_PREFIXES = ["lo", "veth", "docker", "br-", "virbr", "loop", "ram", "dm-"]
 
 def apply(metric):

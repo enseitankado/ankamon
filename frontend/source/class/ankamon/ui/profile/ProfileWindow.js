@@ -119,7 +119,38 @@ qx.Class.define("ankamon.ui.profile.ProfileWindow", {
       if (opts.tab) {
         win.addListenerOnce("appear", () => qx.event.Timer.once(() => this.__selectTab(opts.tab), this, 0));
       }
+      // Sekme başlıkları sığmayınca şeritte kaydırma okları çıkıyordu (kullanıcı isteği 2026-12-21): pencere bütün başlıkların
+      // sığacağı genişliğe açılır (ekranı aşmadan).
+      win.addListenerOnce("appear", () => qx.event.Timer.once(() => this.__fitTabs(win, tabs), this, 0));
       win.open();
+    },
+
+    /**
+     * Pencereyi sekme şeridinin bütün başlıkları sığacak genişliğe açar; daraltmaz. Şerit (SlideBar) sığmayan başlıkları
+     * oklarla kaydırır; başlıkların istediği genişlik içeriğin (content) boyut ipucudur, eldeki genişlik şeridin kendisidir.
+     */
+    __fitTabs(win, tabs) {
+      if (win.isDisposed() || tabs.isDisposed()) {
+        return;
+      }
+      qx.ui.core.queue.Manager.flush();
+      const bar = tabs.getChildControl("bar");
+      const content = bar.getChildControl("content");
+      const have = bar.getBounds();
+      const need = content.getSizeHint();
+      const own = win.getBounds();
+      if (!have || !need || !own) {
+        return;
+      }
+      const overflow = need.width - have.width;
+      if (overflow <= 0) {
+        return;
+      }
+      const width = Math.min(qx.bom.Viewport.getWidth() - 24, own.width + overflow + 8);
+      if (width > own.width) {
+        win.setWidth(width);
+        qx.event.Timer.once(() => !win.isDisposed() && win.center(), this, 0);
+      }
     },
 
     /** Açık pencerede sekme seç (bkz. open opts.tab); öyle sekme yoksa bir şey yapmaz. */
