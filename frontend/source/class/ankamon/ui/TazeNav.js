@@ -144,6 +144,8 @@ qx.Class.define("ankamon.ui.TazeNav", {
       ".atz-cnt{font-weight:400;opacity:.75;white-space:nowrap}",
       ".atz.badges .atz-cnt,.atz-fly.badges .atz-cnt{opacity:1;font-size:.82em;background:var(--badge);color:var(--badge-fg);border-radius:9px;padding:1px 7px}",
       ".atz-chev{display:flex;margin:-6px -4px;padding:6px 5px;opacity:.65}.atz-chev:hover{opacity:1}",
+      // Alt menüsü olmayan grup satırında görünmez yer tutucu: sayı, oklu satırlardakiyle aynı sütunda durur (kullanıcı isteği 2026-12-21).
+      ".atz-chev.ghost{visibility:hidden;pointer-events:none}",
       ".atz-kids{position:relative;margin:0 0 2px 16px;padding:0 0 0 11px;list-style:none}",
       ".atz-kids>li{position:relative}",
       ".atz-kids>li::before{content:'';position:absolute;left:-11px;top:0;width:9px;height:calc((var(--rh) - 2px)/2);border-left:1px solid var(--line);border-bottom:1px solid var(--line);border-bottom-left-radius:6px}",
@@ -607,6 +609,9 @@ qx.Class.define("ankamon.ui.TazeNav", {
           e.stopPropagation();
           toggle();
         });
+      } else if (group) {
+        // Alt menüsü (Oturumlar, Ahenk…) olmayan grup: ok kadar boşluk — çevrim içi/toplam sayıları alt alta hizalı kalır.
+        this.__el("span", "atz-chev ghost", row).innerHTML = this.__svg("angleRight", 11);
       }
 
       row.addEventListener("click", e => {
