@@ -26,7 +26,8 @@
  */
 
 /**
- * "Ankamon'a katılım komutu" penceresi (kullanıcı isteği 2026-11-24): ağda görünen ama Ankamon'un yönetemediği bir
+ * "Ankamon istemcisi ekle" penceresi (eski adı "Ankamon'a katılım komutu"; ad: kullanıcı isteği 2026-12-21; pencere: kullanıcı
+ * isteği 2026-11-24): ağda görünen ama Ankamon'un yönetemediği bir
  * bilgisayarda çalıştırılacak TEK komut. Komut Ankamon'dan süreli bir betik çeker (bkz. backend Api/EnrollApi.php): yönetici
  * değilse sudo ister, OpenSSH'i kurar, Ankamon'un açık anahtarını ekler (parola taşımaz), cihazı bildirir; cihaz ikinci bir
  * onay beklemeden doğrudan eklenir (kullanıcı isteği 2026-12-12; backend create → auto_approve). Otomatik onay herhangi bir
@@ -129,7 +130,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
 
   construct() {
     super();
-    const win = this.__win = ankamon.ui.Dialog.window("Ankamon'a katılım komutu", 760);
+    const win = this.__win = ankamon.ui.Dialog.window("Ankamon istemcisi ekle", 760);
     win.set({ contentPadding: 12, layout: new qx.ui.layout.VBox(10), resizable: true, minWidth: 460 });
     this.__body = new qx.ui.container.Composite(new qx.ui.layout.VBox(10));
     win.add(this.__body, { flex: 1 });
@@ -195,6 +196,30 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       this.__render(res);
     },
 
+    /** Pencereyi satırın sığacağı genişliğe açar (ekranı aşmadan); daraltmaz. */
+    __fitWidth(row) {
+      const win = this.__win;
+      if (this.isDisposed() || row.isDisposed() || win.isDisposed()) {
+        return;
+      }
+      if (!win.isVisible()) {
+        win.addListenerOnce("appear", () => qx.event.Timer.once(() => this.__fitWidth(row), this, 0));
+        return;
+      }
+      qx.ui.core.queue.Manager.flush();
+      const bounds = row.getBounds();
+      const hint = row.getSizeHint();
+      if (!bounds || !hint || hint.width <= bounds.width) {
+        return;
+      }
+      const max = qx.bom.Viewport.getWidth() - 24;
+      const width = Math.min(max, (win.getBounds() || {}).width + hint.width - bounds.width + 4);
+      if (width > ((win.getBounds() || {}).width || 0)) {
+        win.setWidth(width);
+        qx.event.Timer.once(() => !win.isDisposed() && win.center(), this, 0);
+      }
+    },
+
     __render(res) {
       const esc = qx.bom.String.escape;
       const F = ankamon.util.Format;
@@ -257,6 +282,9 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         bar.add(trust);
       }
       body.add(bar);
+      // Düğme satırı (grup seçimi ve «Onay bekleyenler…» ile) 760 px'e sığmayınca sağdaki düğmeler pencere kenarında kesiliyordu
+      // (kullanıcı isteği 2026-12-21): pencere satırın istediği genişliğe kendiliğinden açılır.
+      qx.event.Timer.once(() => this.__fitWidth(bar), this, 0);
       if (blocked) {
         make.setEnabled(false);
         body.add(label("Varlık erişiminiz gruplarla sınırlı ve hiçbir grupta Yönetme yetkiniz yok: istemci ekleyemezsiniz. " +

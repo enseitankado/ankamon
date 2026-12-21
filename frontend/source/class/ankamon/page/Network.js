@@ -69,11 +69,11 @@ qx.Class.define("ankamon.page.Network", {
     // sürümü yoklanır (tarama/servis taraması yeni bilgi yazınca hemen), ayrıca LIST_MS'de bir koşulsuz (bkz. __pollState).
     // Yetki: kendi istemcilerini ekleyebilen kullanıcı da görür (kullanıcı isteği 2026-12-20 — EnrollDialog.allowed).
     if (ankamon.ui.devices.EnrollDialog.allowed(this._user)) {
-      // Ekle (kullanıcı isteği 2026-11-30): Genel bakış'taki "Ankamon'a katılım komutu" penceresini açar — ağda görünen
+      // Ekle (kullanıcı isteği 2026-11-30): Genel bakış'taki "Ankamon istemcisi ekle" penceresini açar — ağda görünen
       // ama Ankamon'un yönetemediği bir cihazda çalıştırılacak tek komutu üretir (bkz. ui.devices.EnrollDialog).
       bar.addTool({ label: "Ekle", icon: "plus",
         tip: "Ağda görünen ama yönetilemeyen bir cihazı Ankamon'a katmak için çalıştırılacak tek komutu üretir " +
-          "(«Ankamon'a katılım komutu» penceresi)",
+          "(«Ankamon istemcisi ekle» penceresi)",
         handler: () => ankamon.ui.devices.EnrollDialog.open(this.__groupId) });
       // «Şimdi tara» düğmesi yok (kullanıcı isteği 2026-12-13): alt çubuktaki «Ağ taraması» panelinde («Taranıyor…», «Tarama az önce»)
       // tıklamak bütün ağlarda taramayı anında başlatır (bkz. ui.StatusBar __onPanelActivate).

@@ -45,7 +45,7 @@ use Ankamon\Core\Settings;
  *         action?: {type: settings|ready|enroll|page, label, …}}
  *  - settings: Sistem ▸ Ayarlar'ın sekmesini açar {tab}
  *  - ready: hazır işlemi devices için Komut çalıştır penceresinde seçili açar {id}
- *  - enroll: Ankamon'a katılım komutu penceresi (ui.devices.EnrollDialog)
+ *  - enroll: Ankamon istemcisi ekle penceresi (ui.devices.EnrollDialog)
  *  - sshtrust: Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesi (ui.devices.SshTrustPanel.show); devices verilirse o cihazlar seçili açılır
  *  - page: sayfa açar {page, tab?, newRule?: {name, kinds} — Bildirimler'de hazır doldurulmuş kural penceresi}
  *  - password: Profil penceresinin Hesap sekmesi, parola kutusu seçili (ui.profile.ProfileWindow)
