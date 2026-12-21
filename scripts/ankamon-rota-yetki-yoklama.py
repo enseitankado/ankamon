@@ -95,6 +95,7 @@ KISITLIYA_KAPALI = {
 AUTH_ISTEGI = {
     "/api/auth/grafana": "metrics", "/api/auth/shell": "shell", "/api/auth/devproxy": "network",
     "/api/auth/screen": "screen", "/api/auth/cast": "cast", "/api/auth/taskmgr": "taskmgr", "/api/auth/chat": "devices.chat",
+    "/api/auth/mic": "screen.mic", "/api/auth/cam": "screen.cam",
     "/api/auth/filemanager": "filemanager", "/api/auth/home-restore": "devices.restore",
 }
 # Kapsam yoklaması: uç → cihaz kimliği taşıyan asıl adres kalıpları ({id}); son ikisi normalleştirme tuzakları.
@@ -102,6 +103,7 @@ KAPSAM_ADRESLERI = {
     "/api/auth/screen": ["/screen/ws/{id}", "/screen/ws/audio/{id}", "/screen/ws/perf/{id}"],
     "/api/auth/taskmgr": ["/screen/ws/taskmgr/{id}"],
     "/api/auth/chat": ["/screen/ws/chat/{id}?x=1"],
+    "/api/auth/mic": ["/screen/ws/mic/{id}?dev=1"], "/api/auth/cam": ["/screen/ws/cam/{id}?dev=1"],
     "/api/auth/cast": ["/cast/ws/perf/{id}"],
     "/api/auth/filemanager": ["/filemanager-mount/mount/{id}", "/filemanager-mount//mount/{id}",
                               "/filemanager-mount/x/../mount/{id}", "/filemanager-mount/mount/%3{d}"],

@@ -299,6 +299,13 @@ def _start_windows(mount: str, user: str) -> str:
     return next((f"{d}/Users/" for d in drives if os.path.isdir(os.path.join(mount, d, "Users"))), "")
 
 
+def _start_at(mount: str, path: str) -> str | None:
+    """İstenen dizin (cihazdaki yol: "/media/ali/USB" ya da "E:"), bağlama kökünden göreli ve "/" ile biten; yoksa None.
+    Ekranlar alt barındaki USB simgesine çift tıklama (kullanıcı isteği 2026-12-21)."""
+    rel = posixpath.normpath("/" + path.replace("\\", "/")).lstrip("/")
+    return rel + "/" if rel and "\0" not in rel and os.path.isdir(os.path.join(mount, rel)) else None
+
+
 class MountHandler(tornado.web.RequestHandler):
     # Oturum/yetki denetimi nginx auth_request'te zaten yapıldı; köprü yalnız 127.0.0.1'i dinler.
     # X-Auth-User nginx tarafından oturumdan doldurulur (istemcininki varsa ezilir).
@@ -310,12 +317,18 @@ class MountHandler(tornado.web.RequestHandler):
             self.write({"ok": False, "error": res})
             return
         out = {"ok": True, "path": os.path.basename(res) + "/"}
-        user = self.get_argument("user", "")
+        user, path = self.get_argument("user", ""), self.get_argument("path", "", strip=False)
         # "start" bağlama kökünden göreli açılış dizini; yoksa/None ise sayfa /home'u açar (yalnız Linux'ta geçerli varsayılan).
         family = "linux"
         try:
             family = (await asyncio.to_thread(_lookup, int(device_id)) or ({},))[0].get("family", "linux")
-            if user or family != "linux":
+            if path:
+                out["start"] = await asyncio.wait_for(asyncio.to_thread(_start_at, res, path), 10)
+                if out["start"] is None:
+                    self.set_status(404)
+                    self.write({"ok": False, "error": f"{path} açılamadı: disk çıkarılmış ya da bağlı değil."})
+                    return
+            elif user or family != "linux":
                 start = _start_windows if family != "linux" else _desktop_start
                 out["start"] = await asyncio.wait_for(asyncio.to_thread(start, res, user), 10)
         except Exception:

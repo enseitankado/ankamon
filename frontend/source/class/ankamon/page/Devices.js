@@ -1236,6 +1236,8 @@ qx.Class.define("ankamon.page.Devices", {
             return;
           }
           ankamon.ui.DeviceOps.filemanager(device, device.session_username || null);
+        } else if (e.data.type === "tm-usb" || e.data.type === "tm-av") {
+          ankamon.ui.DeviceOps.iconMessage(e.data, this.__devices.get(e.data.id), this._user, this.__iframeEl());
         } else if (e.data.type === "tm-wake") {
           // Güç tasarrufundaki kutucuğa basıldı = sağ menü Ekran ▸ Uyandır (yalnız o cihaz).
           const device = this.__devices.get(e.data.id);
@@ -1937,7 +1939,7 @@ qx.Class.define("ankamon.page.Devices", {
       // files: kutucuk başlığındaki klasör simgesi (dosya yöneticisi — sağ menüdeki "Dosya yöneticisi" ile aynı yetki).
       // sound: ses simgesine basınca Yönet ▸ Ses kontrolü alt menüsü açılır (yetki devices.sound — bkz. "tm-soundmenu").
       const spec = { devices: this.__previewList(), q: "thumb", control, embed: true, files: this._can("filemanager"),
-        sound: this._can("devices.sound"),
+        sound: this._can("devices.sound"), mic: this._can("screen.mic"), cam: this._can("screen.cam"),
         accent: qx.theme.manager.Color.getInstance().resolve("primary") }; // seçim çerçevesi; tuval saydam: tema zemini görünür
       this.__screensRunning = true;
       this.__previewKey = null;

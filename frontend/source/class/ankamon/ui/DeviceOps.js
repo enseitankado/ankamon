@@ -339,8 +339,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      * @param desktopOf {String?} bu kullanıcının masaüstü dizininde açılır (Ekranlar kutucuğundaki klasör simgesi, kullanıcı
      *   isteği 2026-11-23): köprü dizini cihazın xdg-user-dirs ayarından bulur (Masaüstü/Desktop); bulunamazsa ev dizini,
      *   o da yoksa /home. Verilmezse /home'da açılır.
+     * @param path {String?} cihazdaki bu dizinde açılır ("/media/ali/USB", "E:") — desktopOf'a üstün (USB simgesi, 2026-12-21)
      */
-    async filemanager(device, desktopOf = null) {
+    async filemanager(device, desktopOf = null, path = null) {
       let c;
       try {
         c = await ankamon.io.Api.get("/devices/" + device.id + "/filemanager");
@@ -352,7 +353,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       // Kimlik bilgisi URL'ye konmaz (API de döndürmez): bağlama köprüsü onu kendisi okur.
       const url = "/filemanager-open/?device=" + c.device +
         "&hostname=" + encodeURIComponent(c.hostname) + "&title=" + encodeURIComponent(name) +
-        (desktopOf ? "&user=" + encodeURIComponent(desktopOf) : "") +
+        (path ? "&path=" + encodeURIComponent(path) : desktopOf ? "&user=" + encodeURIComponent(desktopOf) : "") +
         // Dosya yöneticisi Ankamon'un geçerli dilinde açılır (kullanıcı isteği 2026-12-21; bkz. filemanager-open syncPrefs).
         "&lang=" + encodeURIComponent(qx.locale.Manager.getInstance().getLanguage() || "tr");
 
@@ -368,6 +369,94 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       win.add(frame);
       win.addListener("close", () => {
         frame.setSource("about:blank"); // sshfs bağlantısı boşta kalınca kendi zaman aşımıyla çözülür
+        win.destroy();
+      });
+      win.addListenerOnce("appear", () => win.center());
+      root.add(win);
+      win.open();
+    },
+
+    /**
+     * Ekran sayfasının alt barındaki USB / mikrofon / kamera simgesine çift tıklama (kullanıcı isteği 2026-12-21).
+     * USB: diskin dizini dosya yöneticisinde; birden çok bağlı bölüm varsa menüden seçilir. Mikrofon ve kamera: avWindow.
+     * @param data {Map} sayfanın iletisi {type: "tm-usb"|"tm-av", kind?, x, y}
+     * @param frameEl {Element} iletiyi gönderen iframe (menünün konumu için)
+     */
+    iconMessage(data, device, user, frameEl) {
+      const can = key => !!user && (user.is_admin || user.features.includes(key));
+      if (!device || !device.online) {
+        return;
+      }
+      if (data.type === "tm-av") {
+        const kind = data.kind === "cam" ? "cam" : "mic";
+        if (can("screen." + kind)) {
+          this.avWindow(kind, device);
+        }
+        return;
+      }
+      const mounts = [];
+      ((device.netifs || {}).usb || []).forEach(d => (d.parts || []).forEach(p => {
+        if (p.mount && p.mount !== "[SWAP]") {
+          mounts.push({ path: p.mount, label: [p.label, d.model, p.mount].filter(Boolean).join(" — ") });
+        }
+      }));
+      if (!mounts.length || !can("filemanager")) {
+        return;
+      }
+      if (mounts.length === 1) {
+        this.filemanager(device, null, mounts[0].path);
+        return;
+      }
+      const menu = new qx.ui.menu.Menu();
+      mounts.forEach(m => {
+        const item = new qx.ui.menu.Button(m.label);
+        item.addListener("execute", () => this.filemanager(device, null, m.path));
+        menu.add(item);
+      });
+      menu.addListener("disappear", () => qx.event.Timer.once(() => menu.destroy(), null, 0));
+      const rect = frameEl.getBoundingClientRect();
+      menu.openAtPoint({ left: Math.round(rect.left + data.x), top: Math.round(rect.top + data.y) });
+    },
+
+    /** Açık mikrofon/kamera pencereleri: "mic:<cihaz>" → pencere (cihaz başına bir tane). */
+    __avWins: new Map(),
+
+    /**
+     * Mikrofon dinleme (docker/rootfs/screen/mic.html) ya da kamera izleme (cam.html) penceresi. Akış pencereyle başlar, kapanınca
+     * biter. Sunucu yetkiyi ("screen.mic"/"screen.cam" + cihazda yönetme) ayrıca denetler ve cihazda bildirim gösterir.
+     */
+    avWindow(kind, device) {
+      const key = kind + ":" + device.id;
+      const open = this.__avWins.get(key);
+      if (open) {
+        open.open();
+        open.focus();
+        return;
+      }
+      const name = device.label || device.hostname || device.ip;
+      const devs = ((device.netifs || {})[kind] || []).filter(d => d.bus !== "virtual").map(d => ({
+        id: d.id, label: [d.vendor, d.product].filter(Boolean).join(" ").trim() || d.name || d.id
+      }));
+      const spec = { id: device.id, name, devs };
+      const mic = kind === "mic";
+      const root = qx.core.Init.getApplication().getRoot();
+      const bounds = root.getBounds() || { width: 1024, height: 700 };
+      const win = new qx.ui.window.Window((mic ? "Mikrofon — " : "Kamera — ") + name).set({
+        contentPadding: 0,
+        layout: new qx.ui.layout.Grow(),
+        minWidth: mic ? 560 : 300,
+        minHeight: mic ? 420 : 240,
+        width: Math.min(mic ? 1180 : 560, bounds.width - 40),
+        height: Math.min(mic ? 660 : 400, bounds.height - 40)
+      });
+      const frame = new qx.ui.embed.Iframe("/screen/" + kind + ".html#" + btoa(unescape(encodeURIComponent(JSON.stringify(spec)))));
+      frame.setDecorator(null);
+      frame.getContentElement().setAttribute("allow", "autoplay; fullscreen");
+      win.add(frame);
+      this.__avWins.set(key, win);
+      win.addListener("close", () => {
+        this.__avWins.delete(key);
+        frame.setSource("about:blank"); // akış hemen kapanır
         win.destroy();
       });
       win.addListenerOnce("appear", () => win.center());
@@ -433,6 +522,10 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const sound = !!user && (user.is_admin || user.features.includes("devices.sound"));
       // win: ayrı pencere kipi (kapatma düğmesi, Esc ve sürükleme sayfadan — bkz. screen/index.html spec.win).
       const spec = { devices: list, q: list.length > 1 ? "thumb" : "view", control, manage, input, sound,
+        // Alt bardaki USB / mikrofon / kamera simgelerine çift tıklama (bkz. iconMessage).
+        files: !!user && (user.is_admin || user.features.includes("filemanager")),
+        mic: !!user && (user.is_admin || user.features.includes("screen.mic")),
+        cam: !!user && (user.is_admin || user.features.includes("screen.cam")),
         chat: ankamon.ui.chat.Window.openIds(), win: true };
       const hash = btoa(unescape(encodeURIComponent(JSON.stringify(spec))));
       const caption = list.length > 1 ? `Ekranlar (${list.length} cihaz)`
@@ -503,6 +596,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
             const rect = dom.getBoundingClientRect();
             menu.openAtPoint({ left: Math.round(rect.left + e.data.x), top: Math.round(rect.top + e.data.y) });
           }
+        } else if (e.data.type === "tm-usb" || e.data.type === "tm-av") {
+          const open = single !== null && this.__screenWins.get(single);
+          this.iconMessage(e.data, (open && open.device) || devices.find(b => b.id === e.data.id), user, frame.getContentElement().getDomElement());
         } else if (e.data.type === "tm-drag") {
           this.__screenDrag(win, e.data);
           if (e.data.phase === "end") {

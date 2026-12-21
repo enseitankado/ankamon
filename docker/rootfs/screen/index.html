@@ -980,7 +980,9 @@ class Tile {
       const svg = tmp.firstElementChild;
       svg.classList.add("up", "usb");
       const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
-      title.textContent = usbHint(net.usb);
+      const at = usbMounts(net.usb), open = embed ? spec.files : spec.win && spec.files;
+      title.textContent = usbHint(net.usb) + (open ? "\n\n" + (at.length ? "Çift tıklama: diski dosya yöneticisinde açar" : "Disk bağlı değil; dosya yöneticisinde açılamaz") : "");
+      if (open && at.length) this.iconOpen(svg, { type: "tm-usb" });
       svg.appendChild(title);
       box.appendChild(svg);
     }
@@ -996,11 +998,32 @@ class Tile {
       svg.classList.add("up", kind);
       svg.classList.toggle("busy", busy);
       const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
-      title.textContent = avHint(kind, list, apps || []);
+      const open = spec[kind];
+      title.textContent = avHint(kind, list, apps || []) + (open ? "\n\nÇift tıklama: " + (kind === "mic" ? "mikrofonu dinleme penceresini açar" : "kamera görüntüsünü açar") : "");
+      if (open) this.iconOpen(svg, { type: "tm-av", kind });
       svg.appendChild(title);
       box.appendChild(svg);
     }
     this.statsEl.appendChild(box);
+  }
+
+  /**
+   * USB / mikrofon / kamera simgesine çift tıklama üst sayfaya iletilir (kullanıcı isteği 2026-12-21; bkz. DeviceOps.iconMessage).
+   * Alt bar ölçümlerle yeniden kurulduğundan iki basış arasında simge değişebilir: "dblclick" yerine iki basış kutucukta sayılır.
+   */
+  iconOpen(svg, msg) {
+    svg.style.cursor = "pointer";
+    const kind = msg.kind || msg.type;
+    svg.addEventListener("pointerdown", e => {
+      if (e.button !== 0) return;
+      const now = Date.now(), last = this.iconDown;
+      this.iconDown = { kind, at: now };
+      if (last && last.kind === kind && now - last.at < 450) {
+        this.iconDown = null;
+        window.parent.postMessage({ ...msg, id: this.device.id, x: e.clientX, y: e.clientY }, location.origin);
+      }
+    });
+    svg.addEventListener("dblclick", e => e.stopPropagation());   // kutucuğun tam ekranı açılmasın
   }
 
   /**
@@ -2188,6 +2211,10 @@ function usbHint(list) {
     }
   }
   return lines.join("\n");
+}
+/** Takılı USB disklerin bağlı (açılabilir) bölümleri. */
+function usbMounts(list) {
+  return list.flatMap(d => (d.parts || []).filter(p => p.mount && p.mount !== "[SWAP]"));
 }
 const AV_BUS = { usb: "USB", bt: "Bluetooth", csi: "kamera bağlantı noktası (CSI)", internal: "dahili", virtual: "sanal (yazılım)" };
 

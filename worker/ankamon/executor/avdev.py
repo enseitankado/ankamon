@@ -38,8 +38,12 @@ Satırlar:  MC kart|bağlantı|üretici|ürün|ad|durum|jak|kimlik     (ses giri
 
 bağlantı: usb | bt | csi | internal | virtual (yazılımın kurduğu sanal aygıt — ör. DroidCam; simgeyi tek başına göstermez,
 ipucunda «sanal» diye geçer: kuruluşlarda toplantı programları her bilgisayara sanal mikrofon kurar). durum: "busy" = şu an kayıt yapan bir program var, "idle" = boşta, "" = bilinmiyor.
-jak (yalnız dahili ses kartı): "on" = mikrofon jakı takılı / dahili mikrofon var, "off" = jak boş (mikrofon sayılmaz),
-"" = kartta jak algılaması yok (yakalama aygıtı varsa mikrofon sayılır).
+jak: "on" = mikrofon jakı takılı / gömülü mikrofon var, "off" = mikrofon değil ya da jak boş, "?" = kartta mikrofon jakı var ama
+takılı olup olmadığı ölçülemiyor, "" = doğrudan mikrofon (USB, Bluetooth). Simge yalnız gerçekten bağlı mikrofonda görünür
+(kullanıcı isteği 2026-12-21: eanpc'de mikrofon yokken simge çıkıyordu): "off" ve "?" sayılmaz. Jak algılaması olmayan kartta
+sürücü jak boşken de «takılı» der (Windows: jakın yeteneklerinde varlık algılama biti yok; Linux: «… Phantom Jack»).
+Ses alan ama mikrofon olmayan USB aygıtlar (ör. HDMI yakalama kartının sayısal girişi) da USB tanımlayıcısındaki uç birim
+türünden ayrılır: 02xx = mikrofon, 04xx = kulaklık/telefon; başka türden giriş "off".
 Linux'ta Raspberry Pi'nin kodek/ISP düğümleri (bcm2835-codec, -isp) kamera değildir: yalnız uvcvideo (USB kamera) ve
 CSI alıcıları (unicam, rp1-cfe) sayılır; USB kamerada aynı aygıtın meta veri düğümü (index 1) atlanır.
 """
@@ -55,11 +59,19 @@ for c in /proc/asound/card[0-9]*; do
   [ -n "$p" ] || p=$(awk -v n="$n" '$1 == n { getline; sub(/^ +/, ""); print; exit }' /proc/asound/cards)
   s=idle; for t in $c/pcm*c/sub*/status; do [ "$(head -n 1 $t 2>/dev/null)" = closed ] || s=busy; done
   j=
-  if [ $b = internal ] && command -v amixer >/dev/null 2>&1; then
-    for k in $(amixer -c $n controls 2>/dev/null | grep -i "iface=CARD,name='[^']*mic[^']*jack'" | cut -d, -f1); do
-      [ -n "$j" ] || j=off
-      amixer -c $n cget $k 2>/dev/null | grep -q ': values=on' && { j=on; break; }
-    done
+  if [ $b = internal ]; then
+    j='?'
+    if command -v amixer >/dev/null 2>&1; then
+      for k in $(amixer -c $n controls 2>/dev/null | grep -i "iface=CARD,name='[^']*mic[^']*jack'" | grep -vi phantom | cut -d, -f1); do
+        [ "$j" = '?' ] && j=off
+        amixer -c $n cget $k 2>/dev/null | grep -q ': values=on' && { j=on; break; }
+      done
+    fi
+    grep -qsE 'Pin Default 0x[0-9a-f]+: \[Fixed\] Mic' $c/codec#* && j=on
+    grep -qsi '^\(name\|id\):.*dmic' $c/pcm*c/info && j=on
+  elif [ $b = usb ]; then
+    t=$(od -An -v -tx1 $u/descriptors 2>/dev/null | tr -d '\n' | grep -oE '(0c|11) 24 02 [0-9a-f]{2} [0-9a-f]{2} [0-9a-f]{2}' | cut -c16-17 | grep -v 01)
+    [ -z "$t" ] || echo "$t" | grep -qE '^0[24]$' || j=off
   fi
   echo "MC $n|$b|$v|$p|$(sed -n 's/^name: //p' $f/info 2>/dev/null)|$s|$j|$i"
 done
@@ -78,7 +90,7 @@ _BUSES = ("usb", "bt", "csi", "internal", "virtual")
 
 def parse(output: str) -> dict:
     """Betik çıktısından {"mic": [...], "cam": [...], "mic_apps": [...], "cam_apps": [...]} (yalnız bağlı olanlar; jakı boş
-    dahili kart sayılmaz)."""
+    ya da jakı ölçülemeyen dahili kart sayılmaz)."""
     mic: list[dict] = []
     cam: list[dict] = []
     apps: dict[str, list] = {"MU": [], "CU": []}
@@ -87,7 +99,7 @@ def parse(output: str) -> dict:
         tag, _, rest = line.strip().partition(" ")
         if tag == "MC":
             f = (rest.split("|") + [""] * 8)[:8]
-            if f[6] == "off":
+            if f[6] in ("off", "?"):
                 continue
             mic.append({"id": f[0], "bus": f[1] if f[1] in _BUSES else "internal", "vendor": f[2].strip(),
                         "product": f[3].strip(), "name": f[4].strip(), "state": f[5] if f[5] in ("busy", "idle") else "",

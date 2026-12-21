@@ -71,6 +71,8 @@ return [
     ['GET',    '/api/auth/cast',         [Api\AuthApi::class, 'cast'],         'public'],
     ['GET',    '/api/auth/taskmgr',      [Api\AuthApi::class, 'taskmgr'],      'public'],
     ['GET',    '/api/auth/chat',         [Api\AuthApi::class, 'chat'],         'public'],
+    ['GET',    '/api/auth/mic',          [Api\AuthApi::class, 'mic'],          'public'],
+    ['GET',    '/api/auth/cam',          [Api\AuthApi::class, 'cam'],          'public'],
     // Yansıtma penceresinin tüketim tablosu: yayını okuyan cihazların aldığı veri (MediaMTX API'si).
     ['GET',    '/api/cast/stats',        [Api\CastApi::class, 'stats'],        'cast'],
     ['GET',    '/api/auth/filemanager',  [Api\AuthApi::class, 'filemanager'],  'public'],

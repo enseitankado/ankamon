@@ -87,6 +87,8 @@ ZAYIF_ROTA_IZINLERI: dict[str, dict[str, str]] = {
     "GET /api/auth/screen": {"neden": "nginx auth_request (/screen/, /screen/ws/): 'screen' + cihaz kapsamı.", "tur": "kendi"},
     "GET /api/auth/cast": {"neden": "nginx auth_request (/cast/): 'cast'.", "tur": "kendi"},
     "GET /api/auth/taskmgr": {"neden": "nginx auth_request (/screen/ws/taskmgr/): 'taskmgr' + cihaz kapsamı.", "tur": "kendi"},
+    "GET /api/auth/mic": {"neden": "nginx auth_request (/screen/ws/mic/): 'screen.mic' + cihaz kapsamı (yönetme).", "tur": "kendi"},
+    "GET /api/auth/cam": {"neden": "nginx auth_request (/screen/ws/cam/): 'screen.cam' + cihaz kapsamı (yönetme).", "tur": "kendi"},
     "GET /api/auth/chat": {"neden": "nginx auth_request (/screen/ws/chat/): 'devices.chat' + cihaz kapsamı.", "tur": "kendi"},
     "GET /api/auth/filemanager": {"neden": "nginx auth_request (dosya yöneticisi, /files-api/): 'filemanager'.", "tur": "kendi"},
     "GET /api/auth/home-restore": {"neden": "nginx auth_request (/home-restore-api/): 'devices.restore'.", "tur": "kendi"},

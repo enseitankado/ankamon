@@ -53,7 +53,7 @@ READ, MANAGE = 1, 2
 
 # Uç → gereken düzey (nginx yetki uçlarıyla aynı); tanınmayan uç (eklentininki) yalnız Okuma ile denetlenir.
 _PATH = re.compile(r"^/screen/ws/(?:([a-z]+)/)?(\d+)/?$")
-_MANAGE_KINDS = frozenset({"taskmgr", "chat"})
+_MANAGE_KINDS = frozenset({"taskmgr", "chat", "mic", "cam"})
 
 # Kısıtlı kullanıcıların oturumları ve o oturumların yetkili olduğu cihazlar (device_id boş: hiçbiri).
 _SQL = """SELECT s.id AS sid, a.device_id, a.level

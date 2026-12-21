@@ -1,0 +1,100 @@
+<!doctype html>
+<!--
+SPDX-FileCopyrightText: 2026 Özgür Koca <ozgurkoca@gmail.com>
+SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Kamera</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #000; color: #dfe4ea; font: 12px/1.35 Segoe UI, Roboto, system-ui, sans-serif; user-select: none; overflow: hidden; }
+  body { display: flex; flex-direction: column; }
+  #view { flex: 1; min-height: 0; position: relative; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #msg { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px; font-size: 13px; }
+  #msg:empty { display: none; }
+  #bar { flex: 0 0 auto; display: flex; align-items: center; gap: 5px; padding: 5px 8px; background: #2c313a; flex-wrap: wrap; }
+  button, select { font: inherit; color: inherit; background: #3a414d; border: 1px solid #4a5361; border-radius: 4px; padding: 3px 8px; cursor: pointer; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.on { background: #4a9eff; border-color: #4a9eff; color: #08131f; } #bRec.on { background: #e5484d; border-color: #e5484d; color: #fff; }
+  :focus-visible { outline: 2px solid #4a9eff; }
+  #info { margin-left: auto; color: #98a2b0; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<div id="view"><canvas id="c"></canvas><div id="msg" role="status"></div></div>
+<div id="bar">
+  <button id="bRun">Durdur</button><button id="bShot" title="O anki kareyi PNG olarak indirir">Fotoğraf</button><button id="bRec" title="Görüntüyü bu bilgisayara video olarak kaydeder">Kaydet</button>
+  <button id="bMir" title="Yatay çevir">Ayna</button><button id="bRot" title="90° döndür">Döndür</button>
+  <select id="dev" aria-label="Kamera"></select>
+  <select id="size" aria-label="Çözünürlük"><option value="640">Düşük (640)</option><option value="1280" selected>Orta (1280)</option><option value="1920">Yüksek (1920)</option></select>
+  <button id="bFull" title="Tam ekran">Tam ekran</button><span id="info"></span>
+</div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id), c = $("c"), g = c.getContext("2d");
+const spec = (() => { try { return JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(1))))); } catch (e) { return {}; } })();
+for (const d of spec.devs || []) $("dev").add(new Option(d.label, d.id));
+$("dev").hidden = $("dev").options.length < 2;
+const WHY = { 4001: "Cihaz bulunamadı.", 4002: "Cihaza ulaşılamadı.", 4003: "Uzaktan yönetim bağlantısında giriş reddedildi.", 4008: "Kamera bulunamadı (çıkarılmış ya da devre dışı).",
+  4011: "Cihazın gizlilik ayarı kameraya erişime izin vermiyor (Windows Ayarları ▸ Gizlilik ▸ Kamera).", 4029: "Aynı anda açık dinleme ve izleme sınırına ulaşıldı.",
+  4031: "Bu cihazda ya da kamerada görüntü izleme desteklenmiyor.", 1006: "Bağlantı kurulamadı ya da koptu (yetkiniz olmayabilir)." };
+let ws = null, head = null, busy = false, rot = 0, mirror = false, frames = [], bytes = [], rec = null, shown = false;
+const buttons = () => { $("bRun").textContent = ws ? "Durdur" : "Başlat"; $("bShot").disabled = !shown; $("bRec").disabled = !(ws && shown) || !window.MediaRecorder || !c.captureStream; };
+function start() {
+  stop(); const sock = ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/screen/ws/cam/${Number(spec.id)}?dev=${encodeURIComponent($("dev").value || spec.dev || "")}&w=${$("size").value}`);
+  sock.binaryType = "arraybuffer"; $("msg").textContent = shown ? "" : "Kameraya bağlanılıyor…";
+  sock.onmessage = e => { if (sock !== ws) return; if (typeof e.data === "string") head = JSON.parse(e.data); else draw(e.data); };
+  sock.onclose = e => {
+    if (sock !== ws) return; stop();
+    $("msg").textContent = e.code === 4010 ? `Kamerayı şu anda başka bir program kullanıyor${e.reason ? " (" + e.reason + ")" : ""}. O program bırakınca yeniden deneyin.` : WHY[e.code] || "Görüntü akışı kesildi.";
+    g.clearRect(0, 0, c.width, c.height); shown = false; buttons();
+  };
+  buttons();
+}
+function stop() { if (rec) rec.stop(); const s = ws; ws = null; if (s) { s.onclose = null; s.close(); } $("info").textContent = ""; buttons(); }
+/** YUYV karesi (JPEG vermeyen Linux kamerası) → ImageBitmap. */
+function yuyv(b, w, h) {
+  const img = new ImageData(w, h), o = img.data;
+  for (let i = 0, p = 0; i + 3 < b.length && p < o.length; i += 4) {
+    const u = b[i + 1] - 128, v = b[i + 3] - 128;
+    for (const y0 of [b[i], b[i + 2]]) { const y = 1.164 * (y0 - 16); o[p++] = y + 1.596 * v; o[p++] = y - .392 * u - .813 * v; o[p++] = y + 2.017 * u; o[p++] = 255; }
+  }
+  return createImageBitmap(img);
+}
+async function draw(data) {
+  if (busy || !head) return;       // tarayıcı yetişemezse kare atlanır, gecikme birikmez
+  busy = true; const b = new Uint8Array(data), sock = ws;
+  try {
+    const bmp = await (b[0] === 2 ? yuyv(b.subarray(1), head.w, head.h) : createImageBitmap(new Blob([b.subarray(1)], { type: "image/jpeg" })));
+    if (sock === ws) {
+      const side = rot % 2, w = side ? bmp.height : bmp.width, h = side ? bmp.width : bmp.height; if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+      g.setTransform(1, 0, 0, 1, 0, 0); g.translate(w / 2, h / 2); if (mirror) g.scale(-1, 1); g.rotate(rot * Math.PI / 2); g.drawImage(bmp, -bmp.width / 2, -bmp.height / 2);
+      const now = performance.now(); frames.push(now); bytes.push(b.length); while (frames[0] < now - 2000) { frames.shift(); bytes.shift(); }
+      const sec = Math.max(.5, (now - frames[0]) / 1000); $("info").textContent = `${bmp.width}×${bmp.height} · ${Math.round((frames.length - 1) / sec)} kare/sn · ${Math.round(bytes.reduce((a, v) => a + v, 0) / sec / 1024).toLocaleString("tr-TR")} KB/sn`;
+      if (!shown) { shown = true; $("msg").textContent = ""; buttons(); }
+    }
+    bmp.close();
+  } catch (e) { /* bozuk kare: atlanır */ } finally { busy = false; }
+}
+function save(blob, ext) {
+  const d = new Date(), p = v => String(v).padStart(2, "0"), l = document.createElement("a"); l.href = URL.createObjectURL(blob);
+  l.download = `${(spec.name || "cihaz").replace(/[^\p{L}\p{N}._-]+/gu, "_")}-kamera-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${ext}`; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 60000);
+}
+$("bRun").onclick = () => ws ? stop() : start(); $("dev").onchange = $("size").onchange = () => { if (ws) start(); };
+$("bShot").onclick = () => c.toBlob(b => b && save(b, "png")); $("bMir").onclick = () => { mirror = !mirror; $("bMir").classList.toggle("on", mirror); }; $("bRot").onclick = () => rot = (rot + 1) % 4;
+$("bFull").onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {}); c.ondblclick = () => $("bFull").click();
+$("bRec").onclick = () => {
+  if (rec) { rec.stop(); return; }
+  const parts = [], r = rec = new MediaRecorder(c.captureStream(15)); r.ondataavailable = e => e.data.size && parts.push(e.data);
+  r.onstop = () => { rec = null; $("bRec").classList.remove("on"); $("bRec").textContent = "Kaydet"; const t = r.mimeType || "video/webm"; save(new Blob(parts, { type: t }), t.includes("mp4") ? "mp4" : "webm"); };
+  r.start(1000); $("bRec").classList.add("on"); $("bRec").textContent = "Kaydı bitir";
+};
+window.addEventListener("pagehide", () => { if (ws) { ws.onclose = null; ws.close(); } });
+buttons(); start();
+</script>
+</body>
+</html>

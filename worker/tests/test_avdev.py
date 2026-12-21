@@ -37,6 +37,8 @@ from ankamon.executor import avdev, netif  # noqa: E402
 LINUX = """MC 2|usb|C-Media Electronics Inc.      |USB PnP Sound Device|USB Audio|busy||08bb:2902
 MC 0|internal|||HDA Intel PCH|idle|off|
 MC 1|internal|||HDA Intel PCH|idle|on|
+MC 3|internal|||HDA Intel PCH|idle|?|
+MC 4|usb|MACROSILICON|USB3.0 Capture|USB Audio|idle|off|534d:2109
 CM video0|HD Webcam|usb|Logitech|C270|uvcvideo|046d:0825|
 CM video1|HD Webcam|usb|Logitech|C270|uvcvideo|046d:0825|
 """
@@ -53,7 +55,7 @@ MU Zoom.exe
 class AvdevTest(unittest.TestCase):
     def test_linux(self):
         av = avdev.parse(LINUX)
-        self.assertEqual([m["id"] for m in av["mic"]], ["2", "1"])     # jakı boş dahili kart sayılmaz
+        self.assertEqual([m["id"] for m in av["mic"]], ["2", "1"])     # jakı boş/ölçülemeyen dahili kart, yakalama kartı sayılmaz
         self.assertEqual(av["mic"][0]["vendor"], "C-Media Electronics Inc.")
         self.assertEqual(av["mic"][0]["state"], "busy")
         self.assertTrue(av["mic"][1]["jack"])

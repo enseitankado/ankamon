@@ -26,6 +26,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   // user: dosya yöneticisi bu kullanıcının masaüstünde açılır (Ekranlar kutucuğundaki klasör simgesi — bkz.
   // DeviceOps.filemanager); dizini köprü bulur (yanıttaki "start"), bulunamazsa /home.
   var user = q.get("user") || "";
+  // path: cihazdaki belirli bir dizin (Ekranlar alt barındaki USB simgesine çift tıklama — kullanıcı isteği 2026-12-21).
+  var path = q.get("path") || "";
   document.title = "Dosya yöneticisi — " + title;
   var msg = document.getElementById("msg");
   function fail(text) { msg.className = "err"; msg.textContent = text; }
@@ -65,7 +67,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   }
 
   // 1) Cihazı bu makineye bağla (sshfs; idempotent — zaten bağlıysa anında döner).
-  fetch("/filemanager-mount/mount/" + encodeURIComponent(device) + (user ? "?user=" + encodeURIComponent(user) : ""), {
+  fetch("/filemanager-mount/mount/" + encodeURIComponent(device) + (path ? "?path=" + encodeURIComponent(path) : user ? "?user=" + encodeURIComponent(user) : ""), {
     method: "POST",
     headers: { "X-Requested-With": "ankamon" }
   }).then(function (r) { return r.json().then(function (data) { return { ok: r.ok, data: data }; }); })
