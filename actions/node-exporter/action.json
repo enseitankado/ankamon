@@ -1,11 +1,36 @@
 {
   "title": "Metrik izlemeyi kur (fan/pil/anakart sensörleri dahil)",
-  "description": "Cihaza sensör verisini sunan prometheus-node-exporter ve sıcaklık okumaları için lm-sensors paketlerini kurar (TiHA'daki \"metrik izleme\" seçeneğiyle aynı); Ankamon bu porttan işlemci, bellek, disk, ağ ve sıcaklık bilgilerini okur. Aynı adımda anakarttaki donanım izleme yongasının (Super I/O: ITE it87, Nuvoton nct6775, Fintek f71882fg) çekirdek sürücüsünü yükler ve açılışta kendiliğinden yüklenmesini sağlar (/etc/modules-load.d/ankamon-sensors.conf); böylece fan devri, CMOS pil gerilimi ve anakart sıcaklığı da uzaktan izlenir. Yonga desteklenmiyorsa bu kısım iz bırakmadan atlanır. Kurulu cihazda yeniden çalıştırmak güvenlidir. Paket deposuna erişim gerekir.",
+  "description": "Cihaza sensör verisini sunan ölçüm servisini kurar; Ankamon bu porttan işlemci, bellek, disk, ağ ve sıcaklık bilgilerini okur. Linux'ta prometheus-node-exporter ve lm-sensors paketleri kurulur (TiHA'daki \"metrik izleme\" seçeneğiyle aynı); anakarttaki donanım izleme yongasının (Super I/O: ITE it87, Nuvoton nct6775/nct6683, Fintek f71882fg, Winbond w83627ehf) ve işlemci/disk sıcaklığının (coretemp, k10temp, drivetemp) çekirdek sürücüleri yüklenir ve açılışta kendiliğinden yüklenmesi sağlanır (/etc/modules-load.d/ankamon-sensors.conf). Windows'ta Ankamon'un sensör sunucusu ile açık kaynak LibreHardwareMonitorLib ve imzalı PawnIO sürücüsü Ankamon'un önbelleğinden kurulur. Böylece işlemci ve anakart sıcaklığı, fan devri ve CMOS (BIOS) pili gerilimi de uzaktan izlenir. Yonga desteklenmiyorsa bu kısım iz bırakmadan atlanır. Kurulu cihazda yeniden çalıştırmak güvenlidir. Linux'ta paket deposuna erişim gerekir.",
   "category": "Sensörler",
   "feature": "actions",
   "confirm": true,
   "timeout": 600,
   "params": [
-    {"key": "PORT", "label": "Dinleme portu", "type": "number", "default": "9100", "required": true}
+    {
+      "key": "PORT",
+      "label": "Dinleme portu",
+      "type": "number",
+      "default": "9100",
+      "required": true
+    },
+    {
+      "key": "DISK_SMART",
+      "label": "Disk sıcaklığı (Windows)",
+      "type": "select",
+      "default": "hayir",
+      "options": [
+        {
+          "value": "hayir",
+          "label": "Windows'un bildirdiği kadar (güvenli)"
+        },
+        {
+          "value": "evet",
+          "label": "Diskten doğrudan oku (5 dakikada bir SMART sorgusu)"
+        }
+      ]
+    }
+  ],
+  "server_env": [
+    "hwmon"
   ]
 }

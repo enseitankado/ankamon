@@ -60,4 +60,9 @@ vnc-install'a Ankamon'daki ekran istemcisi önbelleğinin depo listesini ve Pack
 «SMART aracı önbelleğini güncelle» tazeler). Eklenti de sağlayıcı ekleyebilir: `ext/<ad>/worker/job_types.py`
 `SERVER_ENV = {ad: fn(aile)}` (çekirdeğin aynı adlı sağlayıcısı önce gelir); ör. Windows eklentisinin `log_client`'ı
 syslog-target'ın Windows betiğine log istemcisi (Fluent Bit) paketinin adresini, özetlerini ve süzgecini verir
-(`ext/windows/worker/log_client_cache.py`). Eklenti kapalıysa sağlayıcı yoktur, işlem değişkensiz çalışır.
+(`ext/windows/worker/log_client_cache.py`); `hwmon`'u node-exporter'ın Windows betiğine LibreHardwareMonitorLib ve PawnIO
+sürücüsü paketlerinin adresini ve özetlerini verir (`ext/windows/worker/hwmon_cache.py`). Eklenti kapalıysa sağlayıcı yoktur,
+işlem değişkensiz çalışır.
+
+İstemcide kalıcı iz bırakan işlem `platforms/client-components.json`'a (ya da eklentinin kataloğuna) bileşen olarak yazılır;
+betiği değişince bileşenin sürümü artırılır (bkz. platforms/README.md «İstemci bileşenleri»).

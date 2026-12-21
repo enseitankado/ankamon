@@ -41,7 +41,7 @@ import json
 import re
 
 from .. import ext
-from . import ansible_gate, memspd, netif
+from . import ansible_gate, components, memspd, netif
 
 CACHE_SECONDS = 3600  # "Bilgi kartı" aynı cihaza bu süre içinde tekrar bağlanmaz.
 
@@ -339,7 +339,8 @@ _SMART_FIELDS = [
 # Çok değerli/yapılı alanlar (bkz. _disk_layout, _firmware_boot, _uefi_vars, memspd). Cihaz başına ~10-15 KB:
 # Cihazlar listesi (backend DevicesApi::COLUMNS) bunları facts'ten çıkarır, yalnız Bilgi kartı ("facts"
 # görevinin çıktısı) taşır.
-_DETAIL_FIELDS = ["disk_layout", "firmware_boot", "uefi_vars", "mem_spd"]
+# components: istemci bileşenlerinin sürüm izleri ve üçüncü parti sürümleri (executor/components.py; God mode ▸ İstemci sekmesi).
+_DETAIL_FIELDS = ["disk_layout", "firmware_boot", "uefi_vars", "mem_spd", "components"]
 _MEM_SPD_FIELDS = ["mem_timing"]  # modülün SPD zamanlaması, kısa metin ("DDR3-1600 11-11-11-28"); okunamadıysa None
 _ALL_FIELDS = list(_FIELDS.values()) + _SMART_FIELDS + _MEM_SPD_FIELDS + _DETAIL_FIELDS
 
@@ -360,7 +361,7 @@ def _all_fields() -> list:
 
 def script() -> str:
     """Cihazda çalışan betik: SCRIPT + eklentilerin parçaları (ör. dağıtıma özgü imaj bilgisi)."""
-    return SCRIPT + "".join(p["script"] for p in ext.fact_parts())
+    return SCRIPT + "".join(p["script"] for p in ext.fact_parts()) + components.linux_script()
 
 # SMBIOS'ta doldurulmamış alanların üretici yer tutucuları — boş sayılır.
 _DMI_PLACEHOLDERS = {"to be filled by o.e.m.", "default string", "not specified", "system serial number",
@@ -398,6 +399,7 @@ def parse(output: str) -> dict:
                                             facts["uefi_vars"], _multi(lines, "FW_ESP_FILE"))
     facts["mem_spd"] = memspd.modules(_multi(lines, "MEM_SPD"))
     facts["mem_timing"] = memspd.label(facts["mem_spd"])
+    facts["components"] = components.parse(lines)   # bileşen sürüm izleri (kullanıcı isteği 2026-12-21)
     for var, field in _ext_keys().items():   # eklenti parçaları: metin, boşsa None
         facts[field] = (values.get(var) or "").strip()[:200] or None
     return facts

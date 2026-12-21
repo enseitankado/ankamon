@@ -14,7 +14,9 @@ if systemctl is-active --quiet ankamon-sistem-guncelle 2>/dev/null; then
 else
     sil /var/log/ankamon-sistem-guncelle.log /var/lib/ankamon/sistem-guncelle.rc /var/lib/ankamon/sistem-guncelle.sh
 fi
-rmdir /var/lib/ankamon/kilitli-hesaplar /var/lib/ankamon 2>/dev/null
+# Bileşen sürüm izleri (kullanıcı isteği 2026-12-21; worker executor/components.py).
+for f in /var/lib/ankamon/bilesenler/*; do sil "$f"; done
+rmdir /var/lib/ankamon/kilitli-hesaplar /var/lib/ankamon/bilesenler /var/lib/ankamon 2>/dev/null
 if [ "$n" -gt 0 ]; then
     echo "$n kayıt/yedek dosyası silindi."
 else

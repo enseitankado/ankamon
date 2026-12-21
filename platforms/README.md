@@ -109,3 +109,26 @@ kaldırır).
 - Her madde ayrı bir uzaktan yönetim bağlantısıdır: bağlantı anahtarı en son silinir; hesap ve yönetim servisi bağlantı
   kapandıktan ~60 sn sonra çalışacak biçimde ayrık kurulur. Windows betikleri `-EncodedCommand` ile gider (8000 karakter;
   yorumlar gönderilmeden atılır — `worker/tests/test_client_unenroll.py` sığdığını denetler).
+
+## 5. İstemci bileşenleri — `client-components.json`
+
+İstemciye kurulumda ya da sonradan kurulan, cihazda kalıcı iz bırakan her parçanın (katılım betiği, sensör sunucusu, log
+iletimi, ekran istemcisi, uzaktan uyandırma…) sürümü bu katalogdan izlenir (kullanıcı isteği 2026-12-21). Amaç: eski
+yöntemle kurulmuş istemciyi hızla bulmak. God mode açıkken cihaz penceresinin «İstemci» sekmesi her parçanın cihazdaki ve
+Ankamon'daki sürümünü yan yana gösterir (godmode eklentisi `ComponentsApi` / `IstemciSekmesi`).
+
+- Katalog: çekirdek `platforms/client-components.json` (Linux) + etkin eklentilerin kökündeki `client-components.json`
+  (ör. Windows eklentisi). Okuyanlar: backend `Core\ClientComponents`, worker `executor/components.py`.
+- Bileşen alanları: `id`, `platform` (aile), `title`, `version` (tamsayı), `date` (YYYY-AA-GG), `files` (kaynak dosyalar;
+  katalogdaki `kok`e göre), `sha256` (dosyaların özeti), isteğe bağlı `action` (bileşeni kuran hazır işlem), `remove_action`
+  (kaldıran hazır işlem), `packages` (Linux dağıtım paketleri), `third_party` (`id`, `title`, `latest` = Ankamon önbelleğindeki
+  index dosyası: `file`, `key`, `date_key` — noktalı yol), `refresh` (güncellemek için ne yapılır — kullanıcıya gösterilir).
+- **Sürüm kuralı:** `files`'tan biri değişince sürüm 1 artar, tarih bugün olur:
+  `python3 scripts/ankamon-bilesen.py --guncelle` (yalnız denetim: argümansız; eklenti kataloğu için yolunu verin).
+  `worker/tests/test_client_components.py` artırılmamış değişikliği yakalar.
+- Cihazdaki iz: `action`'ı başarıyla biten hazır işlemden sonra worker «sürüm|tarih|kurulma anı» izini yazar — Linux
+  `/var/lib/ankamon/bilesenler/<id>`, Windows `HKLM\SOFTWARE\Ankamon\Bilesenler` `<id>` değeri; `remove_action` izini siler.
+  Katılım betikleri kendi izlerini kendileri yazar (`__ANKAMON_BILESEN_SURUM__` / `_TARIH__` / `_TUMU__` yer tutucuları).
+- İzler, paket sürümleri (`PAKET=`), cihaz araçlarının sürümleri (`ARAC=`) ve Windows'ta üçüncü taraf ikililerin sürümleri
+  (`UCUNCU=`) bilgi kartı okunurken toplanır: `devices.facts.components` = `{marks: {id: {version, date, installed_at}},
+  third: {ad: sürüm}}`. «İstemciyi kaldır ▸ Kurulum kayıtları» izleri de siler.

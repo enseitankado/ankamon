@@ -60,7 +60,7 @@ final class DevicesApi
             ORDER BY (d.mac = b.mac) IS TRUE DESC LIMIT 1) AS mac_vendor,
         (SELECT COALESCE(NULLIF(d.model, ''), NULLIF(d.model_auto, '')) FROM net_devices d WHERE d.mac IN (b.mac, b.wifi_mac)
             ORDER BY (d.mac = b.mac) IS TRUE DESC LIMIT 1) AS asset_model,
-        b.ssh_ok, b.exporter_ok, b.facts - '{disk_layout,firmware_boot,uefi_vars,mem_spd}'::text[] AS facts, b.etap,
+        b.ssh_ok, b.exporter_ok, b.facts - '{disk_layout,firmware_boot,uefi_vars,mem_spd,components}'::text[] AS facts, b.etap,
         -- Başarım skoru (göç 107, 7-Zip benchmark — MIPS) ve ölçüm ayrıntısı (sıkıştırma/açma derecesi, iş parçacığı, sürüm).
         b.perf_score, extract(epoch FROM b.perf_at)::bigint AS perf_at, b.perf_detail,
         b.session_username, b.session_locked, b.no_graphics, extract(epoch FROM b.session_checked_at)::bigint AS session_checked_at,
