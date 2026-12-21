@@ -16,6 +16,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   #msg { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px; font-size: 13px; }
   #msg:empty { display: none; }
+  #msg.blank { background: rgba(0, 0, 0, .6); white-space: pre-line; } #msg { white-space: pre-line; }
   #bar { flex: 0 0 auto; display: flex; align-items: center; gap: 5px; padding: 5px 8px; background: #2c313a; flex-wrap: wrap; }
   button, select { font: inherit; color: inherit; background: #3a414d; border: 1px solid #4a5361; border-radius: 4px; padding: 3px 8px; cursor: pointer; }
   button:disabled { opacity: .4; cursor: default; }
@@ -43,9 +44,24 @@ const WHY = { 4001: "Cihaz bulunamadı.", 4002: "Cihaza ulaşılamadı.", 4003: 
   4011: "Cihazın gizlilik ayarı kameraya erişime izin vermiyor (Windows Ayarları ▸ Gizlilik ▸ Kamera).", 4029: "Aynı anda açık dinleme ve izleme sınırına ulaşıldı.",
   4031: "Bu cihazda ya da kamerada görüntü izleme desteklenmiyor.", 1006: "Bağlantı kurulamadı ya da koptu (yetkiniz olmayabilir)." };
 let ws = null, head = null, busy = false, rot = 0, mirror = false, frames = [], bytes = [], rec = null, shown = false;
+const missing = spec.noDriver || [];
+const missingText = missing.length ? `Bu bilgisayara takılı “${missing.join("”, “")}” kamerasının sürücüsü kurulu değil; işletim sistemi onu çalıştıramadığı için görüntü alınamıyor.` : "";
+/** Kare tek renkse (HDMI yakalama aygıtında sinyal yok, mercek kapağı kapalı) nedeni söylenir; siyah ekran arıza sanılmasın. */
+const tiny = document.createElement("canvas").getContext("2d", { willReadFrequently: true }); tiny.canvas.width = 32; tiny.canvas.height = 18;
+let flat = 0, checkedAt = 0;
+function checkBlank(bmp, now) {
+  if (now - checkedAt < 500) return;
+  checkedAt = now; tiny.drawImage(bmp, 0, 0, 32, 18);
+  const p = tiny.getImageData(0, 0, 32, 18).data, lo = [255, 255, 255], hi = [0, 0, 0];
+  for (let i = 0; i < p.length; i++) if (i % 4 < 3) { const k = i % 4; if (p[i] < lo[k]) lo[k] = p[i]; if (p[i] > hi[k]) hi[k] = p[i]; }
+  flat = hi.every((v, k) => v - lo[k] <= 3) ? flat + 1 : 0;
+  const text = flat < 3 ? "" : "Bağlantı kuruldu ama aygıt boş (tek renk) görüntü gönderiyor.\nHDMI yakalama aygıtıysa girişinde sinyal yok; kameraysa merceği kapalı olabilir." + (missingText ? "\n\n" + missingText : "");
+  $("msg").classList.toggle("blank", !!text); if ($("msg").textContent !== text) $("msg").textContent = text;
+}
 const buttons = () => { $("bRun").textContent = ws ? "Durdur" : "Başlat"; $("bShot").disabled = !shown; $("bRec").disabled = !(ws && shown) || !window.MediaRecorder || !c.captureStream; };
 function start() {
-  stop(); const sock = ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/screen/ws/cam/${Number(spec.id)}?dev=${encodeURIComponent($("dev").value || spec.dev || "")}&w=${$("size").value}`);
+  if (missing.length && !(spec.devs || []).length) { $("msg").textContent = missingText; $("bRun").disabled = true; return; }
+  flat = 0; $("msg").classList.remove("blank"); stop(); const sock = ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/screen/ws/cam/${Number(spec.id)}?dev=${encodeURIComponent($("dev").value || spec.dev || "")}&w=${$("size").value}`);
   sock.binaryType = "arraybuffer"; $("msg").textContent = shown ? "" : "Kameraya bağlanılıyor…";
   sock.onmessage = e => { if (sock !== ws) return; if (typeof e.data === "string") head = JSON.parse(e.data); else draw(e.data); };
   sock.onclose = e => {
@@ -76,6 +92,7 @@ async function draw(data) {
       const now = performance.now(); frames.push(now); bytes.push(b.length); while (frames[0] < now - 2000) { frames.shift(); bytes.shift(); }
       const sec = Math.max(.5, (now - frames[0]) / 1000); $("info").textContent = `${bmp.width}×${bmp.height} · ${Math.round((frames.length - 1) / sec)} kare/sn · ${Math.round(bytes.reduce((a, v) => a + v, 0) / sec / 1024).toLocaleString("tr-TR")} KB/sn`;
       if (!shown) { shown = true; $("msg").textContent = ""; buttons(); }
+      checkBlank(bmp, now);
     }
     bmp.close();
   } catch (e) { /* bozuk kare: atlanır */ } finally { busy = false; }

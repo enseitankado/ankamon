@@ -434,10 +434,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         return;
       }
       const name = device.label || device.hostname || device.ip;
-      const devs = ((device.netifs || {})[kind] || []).filter(d => d.bus !== "virtual").map(d => ({
-        id: d.id, label: [d.vendor, d.product].filter(Boolean).join(" ").trim() || d.name || d.id
-      }));
-      const spec = { id: device.id, name, devs };
+      const real = ((device.netifs || {})[kind] || []).filter(d => d.bus !== "virtual");
+      const label = d => [d.vendor, d.product].filter(Boolean).join(" ").trim() || d.name || d.id;
+      // noDriver: takılı ama sürücüsü kurulu olmayan kameralar — açılamaz, pencerede söylenir (kullanıcı isteği 2026-12-21).
+      const spec = { id: device.id, name, devs: real.filter(d => d.state !== "nodriver").map(d => ({ id: d.id, label: label(d) })),
+        noDriver: real.filter(d => d.state === "nodriver").map(label) };
       const mic = kind === "mic";
       const root = qx.core.Init.getApplication().getRoot();
       const bounds = root.getBounds() || { width: 1024, height: 700 };

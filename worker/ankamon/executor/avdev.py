@@ -78,7 +78,9 @@ done
 for v in /sys/class/video4linux/video*; do
   [ -e "$v" ] || continue
   r=$(basename "$(readlink -f $v/device/driver 2>/dev/null)" 2>/dev/null); d=$(readlink -f $v/device 2>/dev/null)
-  case "$r" in uvcvideo) b=usb; [ "$(cat $v/index 2>/dev/null)" = 0 ] || continue ;; unicam|rp1-cfe) b=csi; case "$(cat $v/name)" in *image*|*ch0*) ;; *) continue ;; esac ;; *) continue ;; esac
+  # gspca_*: UVC öncesi USB kameralar (Vimicro/Z-Star, Sonix…)
+  case "$(basename "$(readlink -f /sys/bus/usb/drivers/$r/module 2>/dev/null)" 2>/dev/null)" in gspca_*) g=$r ;; *) g=uvcvideo ;; esac
+  case "$r" in uvcvideo|$g) b=usb; [ "$(cat $v/index 2>/dev/null)" = 0 ] || continue ;; unicam|rp1-cfe) b=csi; case "$(cat $v/name)" in *image*|*ch0*) ;; *) continue ;; esac ;; *) continue ;; esac
   u=${d%/*}; m=; p=; i=
   [ $b = usb ] && { m=$(cat $u/manufacturer 2>/dev/null); p=$(cat $u/product 2>/dev/null); i=$(cat $u/idVendor 2>/dev/null):$(cat $u/idProduct 2>/dev/null); }
   echo "CM ${v##*/}|$(cat $v/name 2>/dev/null)|$b|$m|$p|$r|$i|"
@@ -116,7 +118,7 @@ def parse(output: str) -> dict:
             seen.add(key)
             cam.append({"id": f[0], "name": f[1].strip(), "bus": f[2] if f[2] in _BUSES else "internal",
                         "vendor": f[3].strip(), "product": f[4].strip(), "driver": f[5].strip(),
-                        "usb_id": f[6] if len(f[6]) == 9 else "", "state": f[7] if f[7] in ("busy", "idle") else ""})
+                        "usb_id": f[6] if len(f[6]) == 9 else "", "state": f[7] if f[7] in ("busy", "idle", "nodriver") else ""})
     return {"mic": mic, "cam": cam, "mic_apps": apps["MU"], "cam_apps": apps["CU"]}
 
 

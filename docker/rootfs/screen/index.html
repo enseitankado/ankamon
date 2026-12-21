@@ -995,7 +995,8 @@ class Tile {
       tmp.innerHTML = icon;
       const svg = tmp.firstElementChild;
       const busy = (apps && apps.length > 0) || list.some(d => d.state === "busy");
-      svg.classList.add("up", kind);
+      svg.classList.add(kind);
+      svg.classList.toggle("up", list.some(d => d.bus !== "virtual" && d.state !== "nodriver"));   // sürücüsüz kamera gri
       svg.classList.toggle("busy", busy);
       const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
       const open = spec[kind];
@@ -2235,6 +2236,7 @@ function avHint(kind, list, apps) {
     if (d.usb_id) info.push(`USB kimliği ${d.usb_id}`);
     if (d.driver) info.push(`sürücü ${d.driver}`);
     lines.push(`• ${name} (${info.join(", ")})`);
+    if (d.state === "nodriver") lines.push("   Sürücüsü kurulu değil: işletim sistemi bu kamerayı çalıştıramıyor, görüntü alınamaz");
     if (d.state === "busy") lines.push("   Şu an kullanımda: bir program bu aygıttan " + (kind === "mic" ? "ses kaydediyor" : "görüntü alıyor"));
   }
   if (apps.length) lines.push("", `Şu an ${kind === "mic" ? "mikrofonu" : "kamerayı"} kullanan: ${apps.join(", ")}`);

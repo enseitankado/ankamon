@@ -47,6 +47,7 @@ ND Ethernet|GENERAL.STATE:100
 MC {EC8F}|virtual||DroidCam Virtual Audio|Microphone|||
 MC {CAE6}|usb||USB3.0 Capture|Digital Audio Interface|||534d:2109
 CM USB\\VID_534D&PID_2109&MI_00\\6&1|USB3.0 Capture|usb|Microsoft||usbvideo|534d:2109|
+CM USB\\VID_0AC8&PID_303B\\5&1|PC Camera|usb||||0ac8:303b|nodriver
 MU Zoom.exe
 MU Zoom.exe
 """
@@ -68,6 +69,7 @@ class AvdevTest(unittest.TestCase):
         self.assertEqual([m["bus"] for m in out["mic"]], ["virtual", "usb"])
         self.assertEqual(out["mic_apps"], ["Zoom.exe"])
         self.assertEqual(out["cam"][0]["driver"], "usbvideo")
+        self.assertEqual([c["state"] for c in out["cam"]], ["", "nodriver"])
         self.assertNotIn("cam_apps", out)                              # boş liste yazılmaz
 
     def test_nothing(self):
