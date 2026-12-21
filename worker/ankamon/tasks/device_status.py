@@ -111,11 +111,15 @@ def run(conn) -> None:
             exporter_ok = _exporter_fails[device_id] < FAILS_BEFORE_OFFLINE
 
         conn.execute(
+            # online_since: son çevrim dışı → çevrim içi geçişi (göç 124; ilk etkinleşmede ses okuması — tasks/session_probe.py).
+            # SET'in sağ tarafı satırın eski değerlerini görür (online = önceki durum).
             """UPDATE devices
                SET ssh_ok = %s, exporter_ok = %s, online = %s,
-                   last_seen_at = CASE WHEN %s THEN now() ELSE last_seen_at END
+                   last_seen_at = CASE WHEN %s THEN now() ELSE last_seen_at END,
+                   online_since = CASE WHEN NOT %s THEN NULL WHEN NOT online OR online_since IS NULL THEN now()
+                                       ELSE online_since END
                WHERE id = %s""",
-            (ssh, exporter_ok, online, reachable, device_id),
+            (ssh, exporter_ok, online, reachable, online, device_id),
         )
     _mark_shut_down_offline(conn)
     # Artık yoklanmayan (silinmiş/elden çıkmış) cihazlar için sayaçlar süresiz birikmesin.

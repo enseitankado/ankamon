@@ -38,7 +38,7 @@ import os
 import time
 
 from .. import platforms
-from ..executor import session_probe, whoami
+from ..executor import ansible_gate, session_probe, soundstate, whoami
 from ..executor.jobs import _device_access
 from . import device_sessions
 
@@ -89,9 +89,44 @@ def run(conn) -> None:
     families = platforms.families(conn, [b["device_id"] for b in devices])
     results = session_probe.probe_many([dict(b) for b in devices], user, password, forks=n, families=families,
                                        disabled=platforms.disabled_extensions(conn)).items()
+    manageable = []
     for device_id, res in results:
         if res["ok"]:
+            manageable.append(device_id)
             session_probe.store(conn, device_id, res["user"], res["locked"])
             session_probe.store_display(conn, device_id, res["display"])
             session_probe.store_extras(conn, device_id, res)
             device_sessions.from_probe(conn, device_id, res["user"], res.get("age"))
+    _first_sound_read(conn, manageable, user, password, n)
+
+
+# Açılıştan sonra ses sunucusunun (giriş ekranı ya da kullanıcı oturumu) ve HDMI çıkışının hazır olması için beklenen süre;
+# okunamazsa (sunucu ya da gerçek çıkış henüz yok) bu süre boyunca RETRY aralığıyla yeniden denenir.
+SOUND_SETTLE = "45 seconds"
+SOUND_RETRY = "2 minutes"
+SOUND_RETRY_FOR = "10 minutes"
+
+
+def _first_sound_read(conn, manageable: list, user: str, password: str, forks: int) -> None:
+    """Yönetilebilir cihaz etkin olunca ses durumunu bir kez okur (kullanıcı isteği 2026-12-21; göç 124). Ses düzeyi sürekli
+    yoklanmaz (kullanıcı isteği 2026-11-26 — bkz. executor/soundstate.py): yalnız bu açılıştan sonra hiç okunmamışsa.
+    Yalnız Linux (ses betiği loginctl + pactl; Windows'ta ses kontrolü yok). Okunamayan değer bilinmiyor yazılır."""
+    if not manageable:
+        return
+    rows = conn.execute(
+        f"""SELECT id AS device_id, host(ip) AS ip FROM devices
+             WHERE id = ANY(%s) AND online AND online_since IS NOT NULL AND ip IS NOT NULL
+               AND online_since < now() - interval '{SOUND_SETTLE}' AND device_os_family(id) = 'linux'
+               AND (sound_checked_at IS NULL OR sound_checked_at < online_since
+                    OR (sound_muted IS NULL AND sound_volume IS NULL AND sound_checked_at < now() - interval '{SOUND_RETRY}'
+                        AND now() < online_since + interval '{SOUND_RETRY_FOR}'))""", (manageable,)).fetchall()
+    if not rows:
+        return
+    hosts = [{"id": r["device_id"], "ip": r["ip"]} for r in rows]
+    res = ansible_gate.run(hosts, user, password, command=soundstate.LEVEL_SCRIPT + soundstate.LIMIT_SCRIPT, timeout=15,
+                           connect_timeout=6, forks=max(1, min(forks, len(hosts))))
+    for h in hosts:
+        r = res.get(h["id"]) or {}
+        sound = soundstate.parse(r.get("stdout") or "") if r.get("rc") == 0 else None
+        soundstate.store(conn, h["id"], sound)
+    log.info("ilk etkinleşmede ses durumu okundu: %d cihaz", len(hosts))
