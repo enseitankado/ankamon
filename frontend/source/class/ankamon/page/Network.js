@@ -184,7 +184,13 @@ qx.Class.define("ankamon.page.Network", {
       // Sona eklendi (alt satırlar sabit sıra); hücre değerleri __load'da aynı sırayla eklenir.
       // Ayrı "Takma ad" (MAC kaydı) sütunu yok (kullanıcı isteği, 2026-10-19: "Takma ad / Ad" ile yineleniyordu);
       // MAC ↔ takma ad kaydı "Takma ad / Ad"ın kendisini besler — bkz. ui.network.Ops.deviceName (known_alias).
-    ].concat(ankamon.ui.network.HardwareColumns.columns());
+    ].concat(ankamon.ui.network.HardwareColumns.columns()).concat([
+      // İstemciyi ekleyen kurulum (katılım) betiğinin sürümü (kullanıcı isteği 2026-12-22): son sürümün altındaysa hücrede ⬆,
+      // ipucunda eski → yeni; «İstemci kur & güncelle» ile güncellenir. En sona eklendi (alt satırlar sabit sıra); başta gizli.
+      { id: "enroll_version", label: "Kurulum sürümü", width: 130, hidden: true,
+        hint: "İstemciyi ekleyen kurulum (katılım) betiğinin bu cihazdaki sürümü. Son sürümün altındaysa ⬆ ile işaretlenir ve " +
+          "ipucunda eski → yeni gösterilir; hazır komut «İstemci kur & güncelle» ile en güncel betikle yeniden kurulur." }
+    ]);
     this.__model = new ankamon.ui.table.GroupModel(() => this.__apply());
     this.__table = this._createTable(this.__columns, { checkable: true, storageKey: "network.columns", model: this.__model, persistSort: true });
     // Yalnız cihaz satırları işaretlenir (başlıktaki onay kutusu ve Tümünü işaretle alt satırları saymaz).
@@ -245,6 +251,14 @@ qx.Class.define("ankamon.page.Network", {
         return (d && HW[fn](d.hw)) || general;
       };
     });
+    // «Kurulum sürümü» hücresi: eski → yeni ok işaretiyle açıklama (kullanıcı isteği 2026-12-22; tek kaynak page.Devices).
+    const enrollCol = this.__columns.find(c => c.id === "enroll_version");
+    if (enrollCol) {
+      enrollCol.cellHint = row => {
+        const d = deviceRow(row) && this.__devices && this.__devices.get(row[0]);
+        return d ? ankamon.page.Devices.enrollVersionHint(d) : null;
+      };
+    }
     // Değerin zamanı (kullanıcı isteği 2026-12-21 — bkz. page.Devices.timedHint): donanım hücreleri cihazdan okunduğu an
     // (fiziksel Disk/RAM: phys_at, ötekiler: hw_at), Ağ etkinliği/akışı son gözlem anı (akış tazeyse flow_at, yoksa activity_at).
     const asset = row => (deviceRow(row) && this.__devices && this.__devices.get(row[0])) || null;
@@ -926,7 +940,7 @@ qx.Class.define("ankamon.page.Network", {
           d.network_name || "",
           ankamon.page.Network.brandModel(d),
           ankamon.ui.network.PerfScore.text(d)
-        ].concat(ankamon.ui.network.HardwareColumns.cells(d))
+        ].concat(ankamon.ui.network.HardwareColumns.cells(d)).concat([ankamon.page.Devices.enrollVersionText(d)])
       }));
       this.__apply();
       this.__maybeGroupTip(data.devices);

@@ -53,7 +53,7 @@ import subprocess
 import time
 
 from .. import activity, device_admin_accounts, platforms, ssh_trust
-from . import ansible_gate
+from . import ansible_gate, components
 
 TOKEN_CLI = "/opt/ankamon/app/bin/auto-client-enroll-token.php"
 # Katılım betiği paket kurabilir (Linux: OpenSSH/ethtool; Windows: OpenSSH sunucusu): yavaş ağda dakikalar sürer.
@@ -147,8 +147,48 @@ def _keyed(conn, device_id: int) -> bool:
     return bool(row) and row["auth"] == "key" and not (row["key_error"] or "").startswith(_KEY_REJECTED)
 
 
-def _run_windows(conn, device: dict, user: str, password: str, command: str) -> dict:
-    """Görevi başlatır, cihazın anahtara geçmesini bekler (betik bitince Ankamon'a kendisi bildirir)."""
+def _latest_enroll_version(family: str) -> int:
+    """Katalogdaki (platforms/ + etkin eklenti client-components.json) bu ailenin katılım betiği sürümü; okunamazsa 0."""
+    try:
+        for c in components.catalog():
+            if c.get("id") == "katilim" and c.get("platform") == family:
+                return int(c.get("version") or 0)
+    except Exception:  # noqa: BLE001
+        pass
+    return 0
+
+
+def _mark_version(mark) -> int | None:
+    """devices.facts->components->marks->katilim (jsonb → dict) içindeki kurulu sürüm; yoksa None."""
+    if isinstance(mark, dict):
+        v = mark.get("version")
+        if isinstance(v, int):
+            return v
+        if isinstance(v, str) and v.isdigit():
+            return int(v)
+    return None
+
+
+def _installed_on_device(device: dict, user: str, password: str, family: str) -> int | None:
+    """Cihazdaki katılım izinin sürümünü uzaktan okur (güncelleme sonrası doğrulama için). Okunamazsa None."""
+    if family == "windows":
+        cmd = platforms.powershell_command(
+            "$v=(Get-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Ankamon\\Bilesenler' -Name katilim "
+            "-ErrorAction SilentlyContinue).katilim; if ($v) { ($v -split '\\|')[0] }")
+    else:
+        cmd = "head -n1 /var/lib/ankamon/bilesenler/katilim 2>/dev/null | cut -d'|' -f1"
+    res = ansible_gate.run_one(device, user, password, command=cmd, timeout=30, connect_timeout=8, extra_env=_DIRECT)
+    if res.get("rc") != 0:
+        return None
+    for line in reversed(_ANSI.sub("", (res.get("stdout") or "")).strip().splitlines()):
+        if line.strip().isdigit():
+            return int(line.strip())
+    return None
+
+
+def _run_windows(conn, device: dict, user: str, password: str, command: str, done_check=None) -> dict:
+    """Görevi başlatır, bitmesini bekler. İlk kurulumda cihazın anahtara geçmesini bekler (betik bitince Ankamon'a kendisi
+    bildirir); güncellemede cihaz zaten anahtarlı olduğundan done_check (cihazdaki sürüm izi güncellendi mi) ile beklenir."""
     script = "\n".join(x.strip() for x in _WIN_START.strip().splitlines()).replace(
         "__KOMUT__", base64.b64encode(command.encode("utf-8")).decode("ascii"))
     res = ansible_gate.run_one(device, user, password, command=platforms.powershell_command(_WIN_BOOT),
@@ -156,10 +196,11 @@ def _run_windows(conn, device: dict, user: str, password: str, command: str) -> 
                                connect_timeout=10, extra_env=_DIRECT)
     if "@basladi" not in (res.get("stdout") or ""):
         return res if res["rc"] not in (0, None) else {**res, "status": "failed", "rc": 1}
+    check = done_check or (lambda: _keyed(conn, device["id"]))
     deadline = time.monotonic() + TIMEOUT["windows"]
     while time.monotonic() < deadline:
         time.sleep(15)
-        if _keyed(conn, device["id"]):
+        if check():
             return {"status": "ok", "rc": 0, "stdout": "Betik tamamlandı; cihaz Ankamon'a bildirildi.", "stderr": "", "output": ""}
     # Süre doldu: betiğin çıktısının sonu (cihaz anahtara geçmediyse parolayla; geçtiyse süzgeç anahtarla bağlanır).
     tail = ansible_gate.run_one(device, user, password, command=platforms.powershell_command(_WIN_TAIL), timeout=40,
@@ -168,17 +209,30 @@ def _run_windows(conn, device: dict, user: str, password: str, command: str) -> 
             "stderr": f"Betik {TIMEOUT['windows'] // 60} dakikada tamamlanmadı.", "output": ""}
 
 
-def work(conn, target: dict) -> dict:
+def work(conn, target: dict, update: bool = False) -> dict:
+    """update=False (otomatik istemci yapma): yalnız yönetilemeyen (anahtarsız) cihazı istemci yapar; anahtarlı cihaza
+    dokunmaz. update=True («İstemci kur & güncelle» hazır komutu/zamanlaması): anahtarlı ama kurulu katılım betiği sürümü
+    katalogdakinden eskiyse (ya da bilinmiyorsa) istemci ekleme betiğini cihazda YENİDEN çalıştırır (bağlantı kopmaz);
+    kurulu sürüm güncelse hiçbir şey yapmadan çıkar."""
     device_id = target["device_id"]
     row = conn.execute(
         """SELECT host(b.ip) AS ip, COALESCE(device_os_family(b.id), 'linux') AS family, t.auth, t.key_error,
-                  cardinality(t.host_keys) > 0 AND cardinality(t.pending_host_keys) = 0 AS pinned
+                  cardinality(t.host_keys) > 0 AND cardinality(t.pending_host_keys) = 0 AS pinned,
+                  b.facts->'components'->'marks'->'katilim' AS katilim_mark
              FROM devices b JOIN device_ssh_trust t ON t.device_id = b.id WHERE b.id = %s""", (device_id,)).fetchone()
     if not row or row["auth"] == "none" or not row["pinned"] or not row["ip"]:
         return {"status": "skipped", "rc": None, "output": "Atlandı: cihaz onaylı değil ya da yönetim kimliği kaydedilmemiş."}
-    if row["auth"] == "key" and not (row["key_error"] or "").startswith(_KEY_REJECTED):
-        return {"status": "ok", "rc": 0, "output": "Cihaz zaten yönetilebilir (anahtarlı)."}
     family = row["family"] if row["family"] in ("linux", "windows") else "linux"
+    latest = _latest_enroll_version(family)
+    installed = _mark_version(row["katilim_mark"])
+    keyed = row["auth"] == "key" and not (row["key_error"] or "").startswith(_KEY_REJECTED)
+    if keyed and not update:
+        return {"status": "ok", "rc": 0, "output": "Cihaz zaten yönetilebilir (anahtarlı)."}
+    if keyed and installed is not None and latest and installed >= latest:
+        return {"status": "ok", "rc": 0,
+                "output": f"İstemci zaten en güncel ekleme betiğiyle kurulu (sürüm {installed}); işlem yapılmadı."}
+    # Buraya gelen: anahtarsız (ilk kurulum) ya da güncelle kipinde eski/bilinmeyen sürümle kurulu (yeniden kurulacak).
+    reenroll = keyed
     accounts = device_admin_accounts.for_family(conn, family, "ssh")
     # Cihaza özel parola varsa (Cihaz güveni ▸ Cihaza özel parola; kullanıcı isteği 2026-12-22) hesaplar havuzu bu cihazda
     # kullanılmaz: yalnız o hesap/parola denenir.
@@ -217,9 +271,12 @@ def work(conn, target: dict) -> dict:
             note = "Bu Ankamon'da Windows bilgisayarları ekleyen eklenti yüklü değil ya da etkin değil."
             _note(conn, device_id, note)
             return {"status": "failed", "rc": None, "output": "\n".join(lines + [note])}
-        lines.append("İstemci ekleme betiği çalıştırılıyor…")
+        lines.append("İstemci zaten kurulu; ekleme betiği yeniden çalıştırılıyor (güncelleme)…" if reenroll
+                     else "İstemci ekleme betiği çalıştırılıyor…")
         if family == "windows":
-            res = _run_windows(conn, device, user, password, command)
+            # Güncellemede cihaz zaten anahtarlı: bitişi anahtara geçişle değil, cihazdaki sürüm izinin yükselmesiyle anla.
+            done = (lambda: (_installed_on_device(device, user, password, family) or 0) >= (latest or 1)) if reenroll else None
+            res = _run_windows(conn, device, user, password, command, done_check=done)
         else:
             res = ansible_gate.run_one(device, user, password, command="sh -c " + shlex.quote(_LINUX_RUN),
                                        stdin=password + "\n" + command + "\n", timeout=TIMEOUT["linux"], connect_timeout=10,
@@ -227,11 +284,24 @@ def work(conn, target: dict) -> dict:
     finally:
         _revoke(conn, token["code"])
     output = _ANSI.sub("", ((res.get("stdout") or "") + "\n" + (res.get("stderr") or "")).strip())[-6000:]
-    keyed = _keyed(conn, device_id)
+    name = target.get("name") or row["ip"]
     ssh_trust.sync(conn)
+    if reenroll:
+        # Yeniden kurulum: cihaz baştan beri anahtarlı; başarıyı cihazdaki katılım sürümünün güncellendiğiyle doğrula.
+        now_ver = _installed_on_device(device, user, password, family)
+        if now_ver is not None and (not latest or now_ver >= latest):
+            _note(conn, device_id, "", ok=True)
+            activity.record(conn, f"İstemci güncellendi (ekleme betiği sürüm {now_ver}, «{user}» hesabıyla): {name}")
+            return {"status": "ok", "rc": 0,
+                    "output": "\n".join(lines) + f"\nİstemci ekleme betiği sürüm {now_ver} ile yeniden kuruldu.\n" + output}
+        note = "İstemci güncellenemedi: " + (_short(res) if res["rc"] not in (0, None)
+                                             else f"cihazdaki sürüm güncellenmedi (okunan: {now_ver})")
+        _note(conn, device_id, note)
+        return {"status": "failed", "rc": res.get("rc"), "output": "\n".join(lines) + "\n" + output}
+    keyed = _keyed(conn, device_id)
     if keyed:
         _note(conn, device_id, "", ok=True)
-        activity.record(conn, f"Onaylı cihaz istemci yapıldı (otomatik, «{user}» hesabıyla): {target.get('name') or row['ip']}")
+        activity.record(conn, f"Onaylı cihaz istemci yapıldı («{user}» hesabıyla): {name}")
         return {"status": "ok", "rc": 0, "output": "\n".join(lines) + "\n" + output}
     note = "İstemci ekleme betiği tamamlanamadı: " + (_short(res) if res["rc"] != 0 else "cihaz anahtara geçmedi")
     _note(conn, device_id, note)
