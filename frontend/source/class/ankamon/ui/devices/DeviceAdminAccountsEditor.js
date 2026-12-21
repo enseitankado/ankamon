@@ -40,6 +40,12 @@ qx.Class.define("ankamon.ui.devices.DeviceAdminAccountsEditor", {
 
   statics: {
     MAX: 30,
+    // Sütun genişlikleri: başlık satırı ve hesap satırları aynı temel genişliklerle kurulur, esneyen iki sütun (kullanıcı adı,
+    // parola) ikisinde de aynı paylaşılır — başlıklar kutuların tam üstünde kalır.
+    W_OS: 150,
+    W_SERVICE: 215,
+    W_TEXT: 120,
+    W_ACTIONS: 76,
     OS: [["linux", "Linux / macOS"], ["windows", "Windows"], ["all", "Tüm sistemler"]],
     SERVICES: [["ssh", "Uzaktan yönetim"], ["samba", "Samba (dosya paylaşımı)"]],
     HINT: "Ankamon cihazlara bu hesaplarla bağlanarak uzaktan işlemleri, toplu komutları ve web terminali çalıştırır; Samba " +
@@ -55,12 +61,14 @@ qx.Class.define("ankamon.ui.devices.DeviceAdminAccountsEditor", {
   construct(accounts) {
     super(new qx.ui.layout.VBox(6));
     this.__rows = [];
+    const C = ankamon.ui.devices.DeviceAdminAccountsEditor;
     const head = new qx.ui.container.Composite(this.__rowLayout());
-    for (const [text, width] of [["İşletim sistemi", 150], ["Servis", 190], ["Kullanıcı adı", 0], ["Parola", 0]]) {
-      head.add(new qx.ui.basic.Label(text).set({ textColor: "app-muted", width: width || null, minWidth: width || 120 }),
-        width ? undefined : { flex: 1 });
+    for (const [text, width, flex] of [["İşletim sistemi", C.W_OS, 0], ["Servis", C.W_SERVICE, 0], ["Kullanıcı adı", C.W_TEXT, 1],
+      ["Parola", C.W_TEXT, 1]]) {
+      head.add(new qx.ui.basic.Label(text).set({ textColor: "app-muted", width, minWidth: width, allowGrowX: !!flex }),
+        flex ? { flex } : undefined);
     }
-    head.add(new qx.ui.core.Spacer(64));
+    head.add(new qx.ui.core.Spacer(C.W_ACTIONS));
     this.add(head);
     this.__list = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
     this.add(this.__list);
@@ -103,17 +111,18 @@ qx.Class.define("ankamon.ui.devices.DeviceAdminAccountsEditor", {
     },
 
     __addRow(a, focus) {
-      if (this.__rows.length >= this.constructor.MAX) {
+      if (this.__rows.length >= ankamon.ui.devices.DeviceAdminAccountsEditor.MAX) {
         return;
       }
       const row = { id: a.id || "", box: new qx.ui.container.Composite(this.__rowLayout()) };
-      row.os = this.__select(this.constructor.OS, a.os, 150);
+      const C = ankamon.ui.devices.DeviceAdminAccountsEditor;
+      row.os = this.__select(C.OS, a.os, C.W_OS);
       row.os.setToolTipText("Hesabın kullanılacağı cihazların işletim sistemi");
-      row.service = this.__select(this.constructor.SERVICES, a.service, 190);
+      row.service = this.__select(C.SERVICES, a.service, C.W_SERVICE);
       row.service.setToolTipText("Uzaktan yönetim: komutlar, terminal, istemci ekleme. Samba: dosya paylaşımları.");
-      row.user = new qx.ui.form.TextField(a.user || "").set({ minWidth: 120, placeholder: "kullanıcı adı" });
+      row.user = new qx.ui.form.TextField(a.user || "").set({ width: C.W_TEXT, minWidth: C.W_TEXT, placeholder: "kullanıcı adı" });
       row.password = new qx.ui.form.PasswordField().set({
-        minWidth: 120, placeholder: a.password_set ? "kayıtlı — değiştirmek için yazın" : "henüz girilmedi"
+        width: C.W_TEXT, minWidth: C.W_TEXT, placeholder: a.password_set ? "kayıtlı — değiştirmek için yazın" : "henüz girilmedi"
       });
       row.up = new qx.ui.form.Button("↑").set({ padding: [2, 8], focusable: false, toolTipText: "Önceliği artır (yukarı taşı)" });
       row.up.addListener("execute", () => this.__move(row, -1));
@@ -123,8 +132,12 @@ qx.Class.define("ankamon.ui.devices.DeviceAdminAccountsEditor", {
       row.box.add(row.service);
       row.box.add(row.user, { flex: 1 });
       row.box.add(row.password, { flex: 1 });
-      row.box.add(row.up);
-      row.box.add(remove);
+      const actions = new qx.ui.container.Composite(new qx.ui.layout.HBox(4).set({ alignY: "middle" })).set({
+        width: C.W_ACTIONS, minWidth: C.W_ACTIONS, maxWidth: C.W_ACTIONS
+      });
+      actions.add(row.up);
+      actions.add(remove);
+      row.box.add(actions);
       this.__rows.push(row);
       this.__list.add(row.box);
       this.__sync();
@@ -159,7 +172,7 @@ qx.Class.define("ankamon.ui.devices.DeviceAdminAccountsEditor", {
 
     __sync() {
       this.__rows.forEach((r, i) => r.up.setEnabled(i > 0));
-      this.__add.setEnabled(this.__rows.length < this.constructor.MAX);
+      this.__add.setEnabled(this.__rows.length < ankamon.ui.devices.DeviceAdminAccountsEditor.MAX);
     }
   },
 
