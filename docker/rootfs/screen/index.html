@@ -257,6 +257,34 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .tile .perf .hw { grid-column: 1 / -1; margin-bottom: .45em; border-bottom: 1px solid #3a4250;
     color: #d2a8ff; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
   #empty { margin: 40px; color: #888; }
+  /* Plan kipi (kullanıcı isteği 2026-12-22 — Varlıklar/grup araç çubuğundaki eklenti görünümü, ör. Mimari): kutucuklar sarılan
+     satırlarda değil, bir binanın kat planlarının (alttaki kattan başlayarak alt alta) salonlarında durur. Kutucuk salonu doldurur
+     (salona «stretch»), görüntü kutucuğun içinde en-boy oranı korunarak sığdırılır (noVNC scaleViewport). Bkz. setPlan, layoutPlan. */
+  html.embed #grid.plan { display: block; position: relative; padding: 0; }
+  #plan { position: absolute; left: 0; top: 0; z-index: 0; }
+  #plan .pfloor { position: absolute; }
+  #plan .pfloor > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none;
+    -webkit-user-drag: none; pointer-events: none; }
+  #plan .pf-title { position: absolute; left: 0; bottom: 100%; margin-bottom: 4px; padding: 2px 10px; border-radius: 4px;
+    background: #1f2630; color: #e6edf3; font-size: 13px; font-weight: 600; white-space: nowrap; }
+  #plan .pf-title .sub { font-weight: 400; opacity: .75; margin-left: 8px; }
+  /* Salonun kendisi (kutucuk yokken sağ tık: eklentinin salon menüsü — neden cihaz görünmediğini söyler). */
+  #plan .proom { position: absolute; border-radius: 2px; }
+  #plan .proom:hover { outline: 2px solid var(--accent, #0b5cad); outline-offset: -2px; background: rgba(11, 92, 173, .10); }
+  #plan .proom.menude { outline: 2px solid var(--accent, #0b5cad); outline-offset: -2px; background: rgba(11, 92, 173, .18); }
+  #plan .pf-empty { position: absolute; left: 0; top: 0; padding: 40px; color: #888; }
+  /* Yer ve boyut değişkenlerle (layoutPlan): satır içi left/width verilseydi .expanded'ın (müdahale/tam ekran) inset: 0'ını ezerdi. */
+  html.embed #grid.plan .tile:not(.expanded) { position: absolute; z-index: 1; max-width: none; border-radius: 3px;
+    left: var(--px, 0); top: var(--py, 0); width: var(--pw, 200px); height: var(--ph, 150px); }
+  html.embed #grid.plan .tile.selected { z-index: 2; }
+  html.embed #grid.plan .tile.noslot { display: none; }
+  html.embed #grid.plan .tile:not(.expanded) .view { flex: 1 1 0; min-height: 0; aspect-ratio: auto; }
+  html.embed #grid.plan .tile .rs, html.embed #grid.plan .tile-ph { display: none; }
+  html.embed #grid.plan .tile .title { cursor: default; }
+  /* Küçük salonda görüntüye yer kalsın: önce alt bar, daha da küçükte başlığın düğmeleri gizlenir (yakınlaştırınca geri gelir). */
+  html.embed #grid.plan .tile.small:not(.expanded) .stats { display: none; }
+  html.embed #grid.plan .tile.tiny:not(.expanded) .title { padding: 0 4px; font-size: 10px; }
+  html.embed #grid.plan .tile.tiny:not(.expanded) .title button { display: none; }
   .tile .title button.ctl.on { color: #fff; background: #c62828; border-radius: 3px; }
   /* Ses durumu (Devices.js __previewList / DeviceOps.screen "sound"; kullanıcı isteği 2026-11-23/24): klasörün ve Müdahale'nin
      solunda, müdahale kipinden bağımsız hep görünür. Sessiz kırmızı, düzey 0 / kısık / açık ayrı simge; sınır varsa "⤒70".
@@ -632,7 +660,7 @@ class Tile {
         this.dragArmed = !!e.target.closest(".title") && !e.target.closest("button");
       }, true);
       this.el.addEventListener("dragstart", e => {
-        if (!this.dragArmed) {
+        if (!this.dragArmed || plan) {   // plan kipinde kutucuğun yeri salonudur: sıralanmaz
           e.preventDefault();
           return;
         }
@@ -2372,7 +2400,7 @@ function setDevices(list, closed = {}, loading = false) {
     t.setDevice(b);
     if (closed[b.id]) t.showClosed(closed[b.id]);
   });
-  if (!list.length && !empty && !loading) {   // loading: başka gruba geçildi, listesi geliyor
+  if (!list.length && !empty && !loading && !plan) {   // loading: başka gruba geçildi, listesi geliyor; planda katlar görünür
     empty = document.createElement("div");
     empty.id = "empty";
     empty.textContent = "Gösterilecek cihaz yok.";
@@ -2382,6 +2410,207 @@ function setDevices(list, closed = {}, loading = false) {
   if ([...selected].some(id => !ids.has(id))) {
     setSelected([...selected].filter(id => ids.has(id)), true); // grid zaten yalnız gösterilenleri tutar
   }
+  if (plan) layoutPlan();
+}
+
+/*
+ * Plan kipi (kullanıcı isteği 2026-12-22): üst sayfa ("tm-plan") bir binanın katlarını verir —
+ *   {key, floors: [{id, title, sub?, image (adres), w, h, rooms: [{key, label, x, y, w, h, ids: [cihaz id…]}]}], empty?}
+ * Katlar verildiği sırayla (alttaki kat en üstte) alt alta dizilir; görüntü genişliği 100 % yakınlıkta alana sığar. Salona bağlı
+ * cihazın kutucuğu salonun dikdörtgenini doldurur (birden çoksa salon eşit hücrelere bölünür); kutucuk aynı nesnedir: bağlantı,
+ * seçim, sağ menü, müdahale Ekranlar'daki gibi çalışır. Kutucuğu olmayan salona sağ tık "tm-planmenu" ile üst sayfaya gider (eklenti
+ * nedenini söyleyen menüyü açar). Ctrl+tekerlek (dokunmatik yüzeyde iki parmakla kıstırma) imlecin altındaki yeri sabit tutarak
+ * yakınlaştırır; yakınlık plan başına bu tarayıcıda saklanır, üst sayfaya "tm-planzoom" ile bildirilir (araç satırındaki yüzde).
+ */
+let plan = null;
+let planZoom = 1;          // 1: en geniş kat alana sığar
+let planScale = 1;         // görüntü pikseli → ekran pikseli (layoutPlan)
+const PLAN_PAD = 12, PLAN_TITLE = 30, PLAN_GAP = 22, PLAN_ZOOM_MIN = 0.3, PLAN_ZOOM_MAX = 12;
+const planEl = document.createElement("div");
+planEl.id = "plan";
+let planFloors = [];       // [{el, img, rooms: [el…]}] — plan.floors ile aynı sıra
+
+function planZoomKey() { return "ankamon.screens.planZoom." + (plan ? plan.key : ""); }
+
+function postPlanZoom() {
+  window.parent.postMessage({ type: "tm-planzoom", zoom: planZoom }, location.origin);
+}
+
+function setPlan(p) {
+  const prevKey = plan ? plan.key : null;
+  plan = p && Array.isArray(p.floors) ? p : null;
+  grid.classList.toggle("plan", !!plan);
+  if (!plan) {
+    planEl.remove();
+    planFloors = [];
+    tiles.forEach(t => {
+      t.el.classList.remove("noslot", "small", "tiny");
+      ["--px", "--py", "--pw", "--ph"].forEach(k => t.el.style.removeProperty(k));
+    });
+    return;
+  }
+  if (plan.key !== prevKey) {
+    let z = 1;
+    try { z = parseFloat(localStorage.getItem(planZoomKey()) || "") || 1; } catch (e) { z = 1; }
+    planZoom = Math.min(PLAN_ZOOM_MAX, Math.max(PLAN_ZOOM_MIN, z));
+    grid.scrollTop = 0;
+    grid.scrollLeft = 0;
+  }
+  // Aynı katın görüntüsü değişmediyse <img> yeniden yüklenmez (canlı güncellemede kat planı kırpışmasın).
+  const old = new Map(planFloors.map((f, i) => [f.id, f]));
+  planEl.textContent = "";
+  planFloors = plan.floors.map(f => {
+    let pf = old.get(f.id);
+    if (!pf || pf.src !== f.image) {
+      const el = document.createElement("div");
+      el.className = "pfloor";
+      const img = document.createElement("img");
+      img.alt = "";
+      img.decoding = "async";
+      img.src = f.image;
+      el.appendChild(img);
+      pf = { id: f.id, el, src: f.image };
+    }
+    pf.el.querySelectorAll(".pf-title, .proom").forEach(n => n.remove());
+    const title = document.createElement("div");
+    title.className = "pf-title";
+    title.textContent = f.title || "";
+    if (f.sub) {
+      const sub = document.createElement("span");
+      sub.className = "sub";
+      sub.textContent = f.sub;
+      title.appendChild(sub);
+    }
+    pf.el.appendChild(title);
+    pf.rooms = (f.rooms || []).map(r => {
+      const el = document.createElement("div");
+      el.className = "proom";
+      el.title = r.label || "";
+      el._room = { floor: f.id, key: r.key };
+      pf.el.appendChild(el);
+      return el;
+    });
+    planEl.appendChild(pf.el);
+    return pf;
+  });
+  if (!plan.floors.length) {
+    const empty = document.createElement("div");
+    empty.className = "pf-empty";
+    empty.textContent = plan.empty || "Bu binada kat planı yok.";
+    planEl.appendChild(empty);
+  }
+  document.getElementById("empty")?.remove();
+  if (!planEl.isConnected) grid.appendChild(planEl);
+  layoutPlan();
+  postPlanZoom();
+}
+
+/** Salonu n kutucuğa böler: hücredeki ekranın (16:10 sayılır; başlık ve alt bar payıyla) en büyük olduğu sütun sayısı. */
+function splitRoom(x, y, w, h, n) {
+  let best = null;
+  for (let c = 1; c <= n; c++) {
+    const rows = Math.ceil(n / c), cw = (w - (c - 1) * 2) / c, ch = (h - (rows - 1) * 2) / rows;
+    const fit = Math.min(cw, Math.max(0, ch - 40) * 1.6);
+    if (!best || fit > best.fit) best = { c, rows, cw, ch, fit };
+  }
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const col = i % best.c, row = Math.floor(i / best.c);
+    out.push({ x: x + col * (best.cw + 2), y: y + row * (best.ch + 2), w: best.cw, h: best.ch });
+  }
+  return out;
+}
+
+function layoutPlan() {
+  if (!plan) return;
+  const avail = Math.max(200, grid.clientWidth - 2 * PLAN_PAD);
+  const maxW = Math.max(1, ...plan.floors.map(f => Number(f.w) || 1));
+  const s = planScale = avail / maxW * planZoom;
+  const slots = new Map();
+  let y = PLAN_PAD;
+  plan.floors.forEach((f, i) => {
+    const pf = planFloors[i];
+    y += PLAN_TITLE;
+    Object.assign(pf.el.style, { left: PLAN_PAD + "px", top: y + "px", width: f.w * s + "px", height: f.h * s + "px" });
+    pf.y = y;
+    (f.rooms || []).forEach((r, j) => {
+      const el = pf.rooms[j];
+      Object.assign(el.style, { left: r.x * s + "px", top: r.y * s + "px", width: r.w * s + "px", height: r.h * s + "px" });
+      const ids = (r.ids || []).filter(id => tiles.has(id) && !slots.has(id));
+      if (!ids.length) return;
+      const inset = Math.min(3, r.w * s / 20, r.h * s / 20);
+      splitRoom(PLAN_PAD + r.x * s + inset, y + r.y * s + inset, r.w * s - 2 * inset, r.h * s - 2 * inset, ids.length)
+        .forEach((rect, k) => slots.set(ids[k], rect));
+    });
+    y += f.h * s + PLAN_GAP;
+  });
+  planEl.style.width = 2 * PLAN_PAD + maxW * s + "px";
+  planEl.style.height = y - PLAN_GAP + PLAN_PAD + "px";
+  tiles.forEach((t, id) => {
+    const r = slots.get(id);
+    t.el.classList.toggle("noslot", !r);
+    if (!r) return;
+    const st = t.el.style;
+    st.setProperty("--px", Math.round(r.x) + "px");
+    st.setProperty("--py", Math.round(r.y) + "px");
+    st.setProperty("--pw", Math.max(24, Math.round(r.w)) + "px");
+    st.setProperty("--ph", Math.max(24, Math.round(r.h)) + "px");
+    t.el.classList.toggle("small", r.h < 120 || r.w < 150);
+    t.el.classList.toggle("tiny", r.h < 64 || r.w < 100);
+  });
+}
+
+/** Yakınlığı değiştirir; (cx, cy) grid'in içindeki nokta (verilmezse görünen alanın ortası) yerinde kalır. */
+function zoomPlan(z, cx, cy) {
+  if (!plan) return;
+  z = Math.min(PLAN_ZOOM_MAX, Math.max(PLAN_ZOOM_MIN, z));
+  if (cx === undefined) {
+    cx = grid.clientWidth / 2;
+    cy = grid.clientHeight / 2;
+  }
+  // Tutunma noktası en yakın katın kendi biriminde: katlar arası başlık/boşluk ölçekle büyümediğinden düz oran yetmez.
+  const px = grid.scrollLeft + cx, py = grid.scrollTop + cy;
+  let fi = 0;
+  planFloors.forEach((pf, i) => { if (pf.y !== undefined && pf.y - PLAN_TITLE <= py) fi = i; });
+  const pf = planFloors[fi];
+  const ax = pf ? (px - PLAN_PAD) / planScale : 0, ay = pf ? (py - pf.y) / planScale : 0;
+  planZoom = z;
+  try { localStorage.setItem(planZoomKey(), String(z)); } catch (e) { /* kalıcılık önemsiz */ }
+  layoutPlan();
+  if (pf) {
+    grid.scrollLeft = PLAN_PAD + ax * planScale - cx;
+    grid.scrollTop = pf.y + ay * planScale - cy;
+  }
+  postPlanZoom();
+}
+
+if (embed) {
+  grid.addEventListener("wheel", e => {
+    if (!plan || !(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    const g = grid.getBoundingClientRect();
+    zoomPlan(planZoom * Math.exp(-Math.max(-60, Math.min(60, e.deltaY)) * 0.006), e.clientX - g.left, e.clientY - g.top);
+  }, { passive: false });
+  if ("ResizeObserver" in window) {
+    let lastW = 0;
+    new ResizeObserver(() => {
+      if (plan && grid.clientWidth && grid.clientWidth !== lastW) {
+        lastW = grid.clientWidth;
+        layoutPlan();
+      }
+    }).observe(grid);
+  }
+  // Kutucuğu olmayan salona sağ tık: üst sayfa eklentinin salon menüsünü açar (kapanınca "tm-planmenu-off").
+  document.addEventListener("contextmenu", e => {
+    const room = plan && e.target.closest && e.target.closest(".proom");
+    if (!room) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    planEl.querySelectorAll(".proom.menude").forEach(n => n.classList.remove("menude"));
+    room.classList.add("menude");
+    window.parent.postMessage({ type: "tm-planmenu", floor: room._room.floor, room: room._room.key, x: e.clientX, y: e.clientY },
+      location.origin);
+  }, true);
 }
 
 document.getElementById("full").addEventListener("click", () => toggleFullscreen(null));
@@ -2513,6 +2742,14 @@ if (embed) {
       tiles.forEach(t => t.control && t.setControl(false));
       window.parent.postMessage({ type: "tm-ready" }, location.origin);
     }
+    else if (e.data.type === "tm-plan") setPlan(e.data.plan || null);
+    else if (e.data.type === "tm-planzoom") {
+      if (e.data.fit) zoomPlan(1);
+      else if (e.data.step) zoomPlan(planZoom * (e.data.step > 0 ? 1.25 : 0.8));
+      else if (e.data.zoom) zoomPlan(Number(e.data.zoom));
+      else postPlanZoom();
+    }
+    else if (e.data.type === "tm-planmenu-off") planEl.querySelectorAll(".proom.menude").forEach(n => n.classList.remove("menude"));
     else if (e.data.type === "tm-selection") setSelected((e.data.ids || []).filter(id => tiles.has(id)), true);
     else if (e.data.type === "tm-size") setTileSize(e.data.px, !!e.data.reset);
     else if (e.data.type === "tm-equalize") equalizeTiles();

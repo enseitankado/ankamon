@@ -145,6 +145,13 @@ ext/<ad>/
   `platforms` (+ `platformsNote`: uyan cihaz yokken kapalı maddenin ipucu) işletim sistemine göre. `assetMenu: true`
   maddeyi Varlıklar'ın satır menüsüne de koyar; `barOnly: true` sağ menülerin hiçbirine koymaz, madde yalnız araç
   çubuğunda durur (çubuk menüyü `Extensions.forBar` içinde kurar; ör. Wi-Fi — sağ menü = çubuk kuralının istisnası).
+- **Varlıklar / grup sayfası görünümü:** `ankamon.ext.Extensions.addAssetView({key, label, icon, tip, tabs(ctx), open(tabId,
+  ctx, update), roomMenu?(room, ctx)})` — görünüm bölümüne (Liste | Ekranlar | …) bir düğme ekler. Görünüm Ekranlar'ın
+  kutucuklarını (aynı iframe, bağlantı, seçim ve sağ menü) eklentinin verdiği bir planın salonlarına yerleştirir: `tabs`
+  sekmeleri (ör. binalar) verir, `open` seçilen sekmenin katlarını `update({floors: [{id, title, image, w, h, rooms: [{key,
+  label, x, y, w, h, ids}]}], note?})` ile (değiştikçe yeniden) gönderir ve `{close()}` döndürür; katlar yukarıdan aşağıya
+  verildiği sırada dizilir. Kutucuğu olmayan salona sağ tık `roomMenu`'yü açar. Seçim `devices.planView` /
+  `network.planView` tercihinde kalır (ör. Mimari — kullanıcı isteği 2026-12-22).
 - **Cihazlar sütunu ve Cihaz ayrıntıları:** `addDeviceColumn({column, after?, value(device), boardsOnly?})` grid'e sütun;
   `addAssetInfoRows({rows(asset)})` Genel tablosuna satır; `addDeviceDetailsSection({create(device, user, plain)})` Cihaz
   bilgileri altına bölüm (cihaza uygun değilse null); `addFactsRows({section: "system", rows(facts)})` Bilgi kartına satır.
