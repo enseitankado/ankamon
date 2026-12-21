@@ -575,7 +575,8 @@ def _run_job(job) -> None:
                     # Ses kontrolü (her işlem ve "Ses durumunu oku"): ses durumu yalnız bu anda okunur — sürekli yoklanmaz
                     # (kullanıcı isteği 2026-11-26; bkz. executor/soundstate.py, göç 069).
                     if action == "sound-control" and result["status"] in ("ok", "failed"):
-                        soundstate.store(wconn, t["device_id"], soundstate.read(t, user, password))
+                        soundstate.store(wconn, t["device_id"], soundstate.read(t, user, password, family=families[t["device_id"]],
+                                                                             disabled=disabled))
                     # Kullanıcı ekle/sil/kilitle/kilidini aç: "Oturum aç"/"Yedekle"/"Kullanıcı sil" listeleri güncel hesapları
                     # (ve kilit işaretini — bkz. executor/accounts.py) göstersin (kısmi başarıda da).
                     if action in ("user-add", "user-delete", "user-lock", "user-unlock"):

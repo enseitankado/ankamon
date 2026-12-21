@@ -112,7 +112,10 @@ qx.Class.define("ankamon.ui.devices.SoundControl", {
         lines.push("Ses düzeyi henüz okunmadı");
       }
       lines.push(s.limit === null ? "Sınır yok" : `Sınır: en çok %${s.limit} — kullanıcı aşamaz`);
-      if (s.muted !== null || s.volume !== null) {
+      if ((s.muted !== null || s.volume !== null) && ankamon.ui.devices.Platforms.familyOf(device) === "windows") {
+        // Windows'ta uç nokta düzeyi makinenindir, oturuma göre değişmez (Windows eklentisi session/sound.ps1; 2026-12-21).
+        lines.push("Kaynak: bilgisayarın varsayılan ses çıkışı (hoparlör/kulaklık) — bütün oturumlarda aynı");
+      } else if (s.muted !== null || s.volume !== null) {
         lines.push(device.session_username
           ? `Kaynak: ${device.session_username} oturumunun ses ayarı`
           : "Kaynak: giriş ekranının ses ayarı (oturum açık değil)");

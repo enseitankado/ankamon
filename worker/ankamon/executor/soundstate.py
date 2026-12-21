@@ -96,17 +96,35 @@ def parse(output: str) -> dict | None:
     return {"muted": muted, "volume": volume, "limit": limit}
 
 
-def read(device: dict, user: str, password: str, timeout: int = 15) -> dict | None:
-    """Ses durumunu SSH ile hemen okur (Ses kontrolü işleminden sonra / "Ses durumunu oku"); okunamazsa None."""
+def read(device: dict, user: str, password: str, timeout: int = 15, family: str | None = None,
+         disabled=frozenset()) -> dict | None:
+    """Ses durumunu SSH ile hemen okur (Ses kontrolü işleminden sonra / "Ses durumunu oku"); okunamazsa None.
+    Linux dışı ailede eklentinin ``sound`` oturum betiği (Windows: ext/windows/session/sound.ps1 — aynı "A"/"AL" satırları;
+    kullanıcı isteği 2026-12-21) çalışır; betiği olmayan ailede None."""
     from . import ansible_gate
     if not device.get("ip"):
         return None
+    command, stdin = script_for(family, disabled)
+    if command is None:
+        return None
     # Ansible ile, SSH güveni süzgecinden (executor/ansible_gate; kullanıcı isteği 2026-12-09).
-    res = ansible_gate.run_one(device, user, password, command=LEVEL_SCRIPT + LIMIT_SCRIPT, timeout=timeout,
-                               connect_timeout=6)
+    res = ansible_gate.run_one(device, user, password, command=command, stdin=stdin,
+                               timeout=timeout if stdin is None else max(timeout, 25), connect_timeout=6)
     if res["rc"] != 0:
         return None
     return parse(res["stdout"]) or {"muted": None, "volume": None, "limit": None}
+
+
+def script_for(family: str | None, disabled=frozenset()) -> tuple[str | None, str | None]:
+    """(komut, standart girdi): Linux'ta LEVEL_SCRIPT + LIMIT_SCRIPT (girdi yok), Linux dışı ailede eklentinin ``sound``
+    betiği (session_family.stdin_command); betik yoksa (None, None)."""
+    from . import session_family
+    if not family or family == "linux":
+        return LEVEL_SCRIPT + LIMIT_SCRIPT, None
+    body = session_family.script_body("sound", family, disabled)
+    if body is None:
+        return None, None
+    return session_family.stdin_command(family, body)
 
 
 def store(conn, device_id: int, sound: dict | None) -> None:
