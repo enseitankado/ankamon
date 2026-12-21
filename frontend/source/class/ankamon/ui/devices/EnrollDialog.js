@@ -196,33 +196,33 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       this.__render(res);
     },
 
-    /** Pencereyi satırın sığacağı genişliğe açar (ekranı aşmadan); daraltmaz. */
-    __fitWidth(row) {
+    /**
+     * Pencereyi içeriğin sığacağı genişliğe açar (ekranı aşmadan); daraltmaz. qooxdoo sığmayan içeriği kırpmaz: pencerenin iç
+     * bölmesi (pane) içeriğin en küçük genişliğine büyüyüp pencerenin dışına taşar (tarayıcıda ölçüldü: pencere 760, bölme 858).
+     * Taşma = bölmenin genişliği − pencerenin iç genişliği.
+     */
+    __fitWidth() {
       const win = this.__win;
-      if (this.isDisposed() || row.isDisposed() || win.isDisposed()) {
+      if (this.isDisposed() || win.isDisposed()) {
         return;
       }
       if (!win.isVisible()) {
-        win.addListenerOnce("appear", () => qx.event.Timer.once(() => this.__fitWidth(row), this, 0));
+        win.addListenerOnce("appear", () => qx.event.Timer.once(() => this.__fitWidth(), this, 0));
         return;
       }
       qx.ui.core.queue.Manager.flush();
-      // Sığmayan satır kabının içinde kalmaz: qooxdoo onu en küçük genişliğine çekip kabın dışına taşırır (ölçüsü istediğine
-      // eşit görünür). Taşma, satırın istediği/aldığı genişlik ile kabın genişliği arasındaki farktır.
-      const bounds = row.getBounds();
-      const hint = row.getSizeHint();
-      const parent = row.getLayoutParent();
-      const room = parent && parent.getBounds();
-      if (!bounds || !hint || !room) {
+      const own = win.getBounds();
+      const pane = win.getChildControl("pane").getBounds();
+      if (!own || !pane) {
         return;
       }
-      const overflow = Math.max(hint.width, bounds.width) - room.width;
+      const insets = win.getInsets();
+      const overflow = pane.width - (own.width - insets.left - insets.right);
       if (overflow <= 0) {
         return;
       }
-      const max = qx.bom.Viewport.getWidth() - 24;
-      const width = Math.min(max, ((win.getBounds() || {}).width || 0) + overflow + 4);
-      if (width > ((win.getBounds() || {}).width || 0)) {
+      const width = Math.min(qx.bom.Viewport.getWidth() - 24, own.width + overflow + 4);
+      if (width > own.width) {
         win.setWidth(width);
         qx.event.Timer.once(() => !win.isDisposed() && win.center(), this, 0);
       }
@@ -292,7 +292,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       body.add(bar);
       // Düğme satırı (grup seçimi ve «Onay bekleyenler…» ile) 760 px'e sığmayınca sağdaki düğmeler pencere kenarında kesiliyordu
       // (kullanıcı isteği 2026-12-21): pencere satırın istediği genişliğe kendiliğinden açılır.
-      qx.event.Timer.once(() => this.__fitWidth(bar), this, 0);
+      qx.event.Timer.once(() => this.__fitWidth(), this, 0);
       if (blocked) {
         make.setEnabled(false);
         body.add(label("Varlık erişiminiz gruplarla sınırlı ve hiçbir grupta Yönetme yetkiniz yok: istemci ekleyemezsiniz. " +
