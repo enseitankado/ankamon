@@ -1,0 +1,127 @@
+<?php
+/*
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ *
+ * Ankamon — Ağ Varlıkları İzleme ve Yönetim Merkezi
+ * Copyright (C) 2026 Özgür Koca <ozgurkoca@gmail.com>
+ * https://github.com/enseitankado/ankamon
+ *
+ * Bu program özgür yazılımdır: Free Software Foundation tarafından yayımlanan
+ * GNU Affero Genel Kamu Lisansı'nın 3. sürümü ya da (tercihinize bağlı olarak)
+ * daha sonraki herhangi bir sürümü koşulları altında yeniden dağıtabilir ve/veya
+ * değiştirebilirsiniz.
+ *
+ * Bu program yararlı olması umuduyla dağıtılmaktadır, ancak HİÇBİR GARANTİSİ
+ * YOKTUR; satılabilirlik veya belirli bir amaca uygunluk garantisi dahi
+ * verilmez. Ayrıntılar için GNU Affero Genel Kamu Lisansı'na bakınız.
+ *
+ * Bu programla birlikte GNU Affero Genel Kamu Lisansı'nın bir kopyasını (LICENSE
+ * dosyası) almış olmalısınız. Almadıysanız <https://www.gnu.org/licenses/>
+ * adresine bakınız.
+ *
+ * Bu dosyadan (sınıf, işlev ya da işlev içi kod bloğu dahil) alınan her türlü
+ * parça da AGPL-3.0-or-later ile lisanslıdır: parçayı kullanan türev eser aynı
+ * lisansla yayımlanmalı, bu telif/atıf bildirimi ve değişiklik notu
+ * korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
+ * kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
+
+declare(strict_types=1);
+
+namespace Ankamon\Api;
+
+use Ankamon\Core\Db;
+use Ankamon\Core\PrivilegedMode;
+use Ankamon\Core\Request;
+
+/**
+ * Cihazların ağda çevrim içi olduğu aralıklar (kullanıcı isteği 2026-12-21): Oturumlar ▸ Zaman çizelgesi'nde cihaz satırının
+ * altındaki ince bar ve çizelge raporu. Kaynak ağ tarayıcısıdır (Varlıklar grid'ini besleyen net_devices.online); veritabanında
+ * yalnız durum değişimleri aralık olarak tutulur — bkz. db/migrations/126_net_presence.sql. Cihazla eşleşme MAC (kablolu ya da
+ * kablosuz) üzerinden; iki arabirimin aralıkları birleştirilir.
+ *
+ * GET /api/device-presence?from=&to=[&device_ids=1,2]
+ * Yanıt: {"devices":[{"device_id", "since", "up":[[başlangıç, bitiş|null], …]}], "now"} — epoch saniye, artan sırada; bitiş null =
+ * hâlâ çevrim içi. since: bu cihaz için bilginin başladığı an (öncesi bilinmiyor, çizelgede renksiz). Aralık dışı = çevrim dışı.
+ */
+final class PresenceApi
+{
+    /** Göç 126 PRESENCE_STALE ile aynı: son görülme bundan eskiyse açık aralık «sürüyor» sayılmaz (tarayıcı durmuş). */
+    private const STALE_SECONDS = 1200;
+
+    public function index(Request $request, ?array $user = null): array
+    {
+        $now = time();
+        $to = $request->queryInt('to', $now, 0, $now + 86400);
+        $from = $request->queryInt('from', $to - 7 * 86400, 0, $to);
+        $where = [];
+        $args = [];
+        if (($ids = $request->query('device_ids')) !== null) {
+            $where[] = 'd.id = ANY (?::int[])';
+            $args[] = '{' . implode(',', array_map('intval', explode(',', (string) $ids))) . '}';
+        }
+        // Gizli cihazların geçmişi ayrıcalıklı olmayan kullanıcıdan gizlenir (bkz. Core\PrivilegedMode).
+        if ($ex = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('d.id'))) {
+            $where[] = $ex;
+        }
+        $cond = $where ? 'AND ' . implode(' AND ', $where) : '';
+
+        // Bilginin başladığı an: göçün anı ya da varlığın ilk görüldüğü an (hangisi sonraysa); daha önce açılmış aralık varsa o.
+        $devices = [];
+        foreach (Db::all(
+            "SELECT d.id AS device_id,
+                    extract(epoch FROM LEAST(
+                        (SELECT min(p.started_at) FROM net_presence p WHERE p.mac IN (d.mac, d.wifi_mac)),
+                        GREATEST((SELECT value FROM task_cursors WHERE name = 'net_presence.since'), min(nd.first_seen_at))
+                    ))::bigint AS since
+             FROM devices d
+             JOIN net_devices nd ON nd.mac IN (d.mac, d.wifi_mac)
+             WHERE TRUE $cond
+             GROUP BY d.id",
+            $args
+        ) as $row) {
+            if ($row['since'] !== null && (int) $row['since'] <= $to) {
+                $devices[(int) $row['device_id']] = ['device_id' => (int) $row['device_id'], 'since' => (int) $row['since'], 'up' => []];
+            }
+        }
+        if (!$devices) {
+            return ['devices' => [], 'now' => $now];
+        }
+
+        $rows = Db::all(
+            "SELECT d.id AS device_id,
+                    extract(epoch FROM p.started_at)::bigint AS started_at,
+                    extract(epoch FROM COALESCE(p.ended_at,
+                        CASE WHEN nd.online AND nd.last_seen_at > now() - make_interval(secs => ?) THEN NULL
+                             ELSE GREATEST(p.started_at, nd.last_seen_at) END))::bigint AS ended_at
+             FROM devices d
+             JOIN net_presence p ON p.mac IN (d.mac, d.wifi_mac)
+             LEFT JOIN net_devices nd ON nd.mac = p.mac
+             WHERE p.started_at <= to_timestamp(?) AND (p.ended_at IS NULL OR p.ended_at >= to_timestamp(?)) $cond
+             ORDER BY d.id, p.started_at",
+            array_merge([self::STALE_SECONDS, $to, $from], $args)
+        );
+        foreach ($rows as $row) {
+            $id = (int) $row['device_id'];
+            if (!isset($devices[$id])) {
+                continue;
+            }
+            $start = (int) $row['started_at'];
+            $end = $row['ended_at'] === null ? null : (int) $row['ended_at'];
+            if ($end !== null && $end <= $start) {
+                continue; // sıfır uzunluk (tarama kesintisinde kapanan aralık)
+            }
+            // Kablolu ve kablosuz arabirimin aralıkları birleşir (sıralı geldiklerinden yalnız sonuncuyla karşılaştırılır).
+            $up = &$devices[$id]['up'];
+            $last = count($up) - 1;
+            if ($last >= 0 && ($up[$last][1] === null || $up[$last][1] >= $start)) {
+                if ($up[$last][1] !== null) {
+                    $up[$last][1] = $end === null ? null : max($up[$last][1], $end);
+                }
+            } else {
+                $up[] = [$start, $end];
+            }
+            unset($up);
+        }
+        return ['devices' => array_values($devices), 'now' => $now];
+    }
+}

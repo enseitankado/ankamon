@@ -113,7 +113,7 @@ qx.Class.define("ankamon.page.Sessions", {
       this.__movements.setGroupDevices(this.__groupDevices);
       this.__chats.setGroupDevices(this.__groupDevices);
       this.__usage.setGroupDevices(this.__groupDevices);
-      this.__users.setGroupDevices(this.__groupDevices);
+      this.__users.setGroupDevices(this.__groupDevices, id); // satır sırası grup başına
     },
 
     __chats: null,
