@@ -40,6 +40,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   // (ağ/API hatası) dosya yöneticisi yine açılır — tema yalnız bir tercih.
   var DARK = ["blue-dark", "purple-dark", "qx-indigo-dark", "qx-tangible-dark", "fluent-dark",
               "darktheme", "bernstein", "macos-dark", "gnome-dark", "ankamon-2", "ankamon-8"];
+  // Dil (kullanıcı isteği 2026-12-21: dosya yöneticisi İngilizce açılıyordu): Ankamon arayüzünün geçerli dili (DeviceOps.filemanager
+  // "lang") kullanıcının FileBrowser hesabına tema ile aynı istekte yazılır; FileBrowser'da çevirisi olmayan dil yazılmaz.
+  var LANGS = ["ar", "bg", "cz", "de", "el", "en", "es", "eu", "fr", "he", "hu", "it", "ja", "ko", "nl", "nl-be", "pl", "pt", "pt-br", "ro",
+               "ru", "sk", "sv-se", "tr", "ua", "zh-cn", "zh-tw"];
+  var lang = (q.get("lang") || document.documentElement.lang || "tr").toLowerCase();
+  if (LANGS.indexOf(lang) === -1) lang = LANGS.indexOf(lang.split("-")[0]) !== -1 ? lang.split("-")[0] : "tr";
   function syncTheme() {
     var json = function (r) { if (!r.ok) throw new Error(r.status); return r.json(); };
     return fetch("/api/auth/me", { headers: { "X-Requested-With": "ankamon" } }).then(json).then(function (me) {
@@ -48,11 +54,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       var dark = DARK.indexOf(theme) !== -1;
       // FileBrowser 2.x: kendi hesabı ?username=self ile okunur, sorgusuz PATCH oturumdaki kullanıcıyı günceller.
       return fetch("/filemanager/api/users?username=self").then(json).then(function (fb) {
-        if (fb.customTheme === key && !!fb.darkMode === dark) return;
+        if (fb.customTheme === key && !!fb.darkMode === dark && fb.locale === lang) return;
         return fetch("/filemanager/api/users", {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ which: ["customTheme", "darkMode"], data: { customTheme: key, darkMode: dark } })
+          body: JSON.stringify({ which: ["customTheme", "darkMode", "locale"], data: { customTheme: key, darkMode: dark, locale: lang } })
         });
       });
     }).catch(function () { /* tema eşitlenemedi — dosya yöneticisi yine açılsın */ });

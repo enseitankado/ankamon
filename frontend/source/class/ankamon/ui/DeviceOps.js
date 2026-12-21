@@ -352,7 +352,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       // Kimlik bilgisi URL'ye konmaz (API de döndürmez): bağlama köprüsü onu kendisi okur.
       const url = "/filemanager-open/?device=" + c.device +
         "&hostname=" + encodeURIComponent(c.hostname) + "&title=" + encodeURIComponent(name) +
-        (desktopOf ? "&user=" + encodeURIComponent(desktopOf) : "");
+        (desktopOf ? "&user=" + encodeURIComponent(desktopOf) : "") +
+        // Dosya yöneticisi Ankamon'un geçerli dilinde açılır (kullanıcı isteği 2026-12-21; bkz. filemanager-open syncPrefs).
+        "&lang=" + encodeURIComponent(qx.locale.Manager.getInstance().getLanguage() || "tr");
 
       const root = qx.core.Init.getApplication().getRoot();
       const bounds = root.getBounds() || { width: 1024, height: 700 };
@@ -405,7 +407,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // Başlıktaki giriş kilidi ve ses aktarımı düğmeleri yalnız işlevin tanımlı olduğu ailede (Windows'ta ekran izlenir ama
         // bunlar yok — kullanıcı isteği 2026-12-09; bkz. platforms/catalog.json input_lock, sound_control).
         caps: { input: ankamon.ui.devices.Platforms.supports("Klavyeyi kilitle", ankamon.ui.devices.Platforms.familyOf(b)),
-          audio: ankamon.ui.devices.Platforms.supports("Ses kontrolü", ankamon.ui.devices.Platforms.familyOf(b)) } }));
+          audio: ankamon.ui.devices.Platforms.supports("Cihazın sesini bu bilgisayara aktar", ankamon.ui.devices.Platforms.familyOf(b)) } }));
       if (!list.length) {
         return;
       }

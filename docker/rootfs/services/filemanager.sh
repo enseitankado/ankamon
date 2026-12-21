@@ -148,6 +148,9 @@ userDefaults:
     darkMode: false
     # Yeni oluşturulan (ilk kez açılan) hesap ankamon'un varsayılan temasıyla başlasın (customThemes.default).
     customTheme: "default"
+    # Ankamon'un dili (kullanıcı isteği 2026-12-21; FileBrowser'ın varsayılanı İngilizce). Var olan hesaplar açılışta
+    # Ankamon arayüzünün diline eşitlenir (filemanager-open/index.html syncTheme).
+    locale: "tr"
   # Dosya izinleri (görme/indirme/değiştirme…) 2.x'te kaynak başına: yukarıda defaultPermissions.
   account:
     permissions:

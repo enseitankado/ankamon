@@ -52,6 +52,7 @@ NAMES = {
     "deviceDesktop": "devices/video-display", "deviceMobile": "devices/phone", "laptop": "devices/laptop", "tablet": "devices/tablet",
     "computer": "devices/computer", "server": "devices/drive-multidisk", "database": "places/network-server-database",
     "printer": "devices/printer", "camera": "devices/camera-photo", "cameraVideo": "devices/camera-video", "tv": "devices/tv",
+    "microphone": "devices/audio-input-microphone", "webcam": "devices/camera-web",
     "projector": "devices/display-projector", "router": "apps/preferences-system-network", "hub": "devices/usb-hub", "chip": "devices/computer-chip",
     "cpu": "devices/cpu", "memory": "devices/ram", "disk": "devices/drive-harddisk", "keyboard": "devices/input-keyboard",
     "mouse": "devices/input-mouse", "touch": "devices/input-touchpad", "phoneDesk": "actions/phone-oldschool",
@@ -188,6 +189,8 @@ qx.Class.define("ankamon.ui.IconSet", {{
     lines = [f'const {const} = "{svg(key, px)}";' for const, key in SCREEN.items()]
     lines += ["const NET_ICON = {"] + [f'  {k}: "{svg(v)}",' for k, v in {"wifi": "wifi", "ethernet": "wired", "other": "network"}.items()] + ["};"]
     lines += [f'const USB_ICON = "{svg("usb")}";']
+    # Mikrofon ve kamera (kullanıcı isteği 2026-12-21): alt barda USB'nin sağında, yalnız bağlıyken.
+    lines += [f'const MIC_ICON = "{svg("microphone")}";', f'const CAM_ICON = "{svg("webcam")}";']
     page = ROOT / "docker/rootfs/screen/index.html"
     text, n = re.subn(r"(// <simge-seti>[^\n]*\n).*?(// </simge-seti>)", lambda m: m[1] + "\n".join(lines) + "\n" + m[2], page.read_text(), flags=re.S)
     assert n == 1, "screen/index.html simge bloğu bulunamadı"

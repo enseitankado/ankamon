@@ -73,20 +73,21 @@ qx.Class.define("ankamon.ui.StatusBar", {
     PANELS: [
       ["scan", "Ağ taraması", 190, "network"],
       ["ssh", "Uzaktan yönetim bağlantıları", 120, "admin"],
-      ["cpu", "CPU", 64, null],
-      ["ram", "RAM", 190, null],
-      ["disk", "Disk", 168, null],
-      ["net", "Ağ trafiği", 180, null],
-      ["temp", "Sıcaklık", 300, null]
+      // Sıcaklıklar ayrı panelde değil, ilgili göstergenin içinde (kullanıcı isteği 2026-12-21): işlemci → CPU, anakart → RAM,
+      // disk → Disk; sensörü olmayan yazılmaz (bkz. __tempPart). Geçmiş ve grafikler ayrıntı penceresinin Sıcaklık sekmesinde.
+      ["cpu", "CPU", 124, null],
+      ["ram", "RAM", 268, null],
+      ["disk", "Disk", 240, null],
+      ["net", "Ağ trafiği", 180, null]
     ],
     PREFS_KEY: "statusbar.panels",
     /** Panele tıklanınca açılan kaynak kullanımı ayrıntısı (ui.statusbar.ServerUsageWindow; yalnız yönetici) — ipucu satırı. */
     USAGE_HINTS: {
-      cpu: "en çok CPU kullanan süreçler ve ana makinenin toplam kullanımı",
-      ram: "en çok bellek kullanan süreçler ve ana makinenin toplam kullanımı",
-      disk: "diske en çok okuyup yazan süreçler, veri depolarının kapladığı alan ve ana makinenin disk kullanımı",
-      net: "ağ arabirimlerinin ve bağlantıların trafiği (en yoğun üstte), bağlantı hızına göre doluluk",
-      temp: "işlemci, disk ve anakart sıcaklıklarının geçmişi ve grafikleri"
+      cpu: "en çok CPU kullanan süreçler ve ana makinenin toplam kullanımı (sıcaklık geçmişi: Sıcaklık sekmesi)",
+      ram: "en çok bellek kullanan süreçler ve ana makinenin toplam kullanımı (sıcaklık geçmişi: Sıcaklık sekmesi)",
+      disk: "diske en çok okuyup yazan süreçler, veri depolarının kapladığı alan ve ana makinenin disk kullanımı " +
+        "(sıcaklık geçmişi: Sıcaklık sekmesi)",
+      net: "ağ arabirimlerinin ve bağlantıların trafiği (en yoğun üstte), bağlantı hızına göre doluluk"
     }
   },
 
@@ -1038,12 +1039,13 @@ qx.Class.define("ankamon.ui.StatusBar", {
         ? `⚠ <span style="color:#e74c3c;font-weight:bold">${label} ${value}</span>`
         : `${label} ${value}`;
       const P = this.__panels;
-      P.cpu.setText(part(cpuWarn, "CPU", cpuText));
-      P.ram.setText(part(memWarn, "RAM", memText));
+      const temps = s.temps || {};
+      P.cpu.setText(part(cpuWarn, "CPU", cpuText) + this.__tempPart(temps, "cpu"));
+      P.ram.setText(part(memWarn, "RAM", memText) + this.__tempPart(temps, "board"));
       // Doluluk çubuğu (kullanıcı isteği 2026-11-27): yeşilden kırmızıya, kırmızı %75'ten sonra (bkz. MiniPanel.setProgress).
       P.cpu.setProgress(s.cpu_percent);
       P.ram.setProgress(s.mem_percent);
-      P.disk.setText(`Disk ${disk}`);
+      P.disk.setText(`Disk ${disk}` + this.__tempPart(temps, "disk"));
       P.net.setText(`Ağ ${net}`);
 
       const warnings = [];
@@ -1059,17 +1061,20 @@ qx.Class.define("ankamon.ui.StatusBar", {
       const ncpu = s.ncpu || 1;
       P.cpu.setToolTipText(this.__usageTip("cpu",
         `Ankamon'un (konteynerin) CPU kullanımı — ana makinenin ${ncpu} çekirdeğinin toplamına göre. ` +
-        "Ana makinedeki öteki programlar dahil değil." + warnLine(cpuWarn ? warnings[0] : "")));
+        "Ana makinedeki öteki programlar dahil değil." + this.__tempLine(temps, "cpu", "İşlemci sıcaklığı") +
+        warnLine(cpuWarn ? warnings[0] : "")));
       const denom = s.mem_limited ? "konteynere ayrılan bellek sınırı" : "ana makinenin toplam belleği";
       P.ram.setToolTipText(this.__usageTip("ram",
         `Ankamon'un (konteynerin) bellek kullanımı, önbellek hariç (kullanılan / ${denom}). ` +
         "Ana makinedeki öteki programlar dahil değil." +
         (s.mem_cache_mb ? `\nAyrıca ${this.__formatMb(s.mem_cache_mb)} önbellek (gerektiğinde kendiliğinden boşaltılır).` : "") +
         (s.mem_estimated ? "\nBu sunucunun çekirdeğinde konteyner bellek sayacı kapalı; değer Ankamon süreçlerinin belleğinden hesaplanır." : "") +
+        // Bellek kendi sıcaklığını bildirmez: kutudaki derece ANAKARTIN sıcaklığıdır (kullanıcı isteği 2026-12-21 — ipucunda hatırlatılır).
+        this.__tempLine(temps, "board", "Anakart sıcaklığı (kutudaki ° değeri belleğin değil anakartın sıcaklığıdır)") +
         warnLine(memWarn ? warnings[warnings.length - 1] : "")));
       P.disk.setToolTipText(this.__usageTip("disk",
-        "Ankamon'un (konteynerin) diske okuma (↓) / yazma (↑) hızı. Ana makinedeki öteki programlar dahil değil."));
-      this.__showTemps(s.temps || null);
+        "Ankamon'un (konteynerin) diske okuma (↓) / yazma (↑) hızı. Ana makinedeki öteki programlar dahil değil." +
+        this.__tempLine(temps, "disk", "Disk sıcaklığı")));
       const ifaces = (s.net_ifaces || []).join(", ");
       P.net.setToolTipText(this.__usageTip("net",
         `Ana makinenin bütün ağ kartlarının${ifaces ? " (" + ifaces + ")" : ""} alma (↓) / gönderme (↑) hızı. ` +
@@ -1081,29 +1086,27 @@ qx.Class.define("ankamon.ui.StatusBar", {
     },
 
     /**
-     * Sıcaklık paneli (kullanıcı isteği 2026-12-20): işlemci, disk, anakart — sıcak sınırını aşan değer kırmızı.
-     * @param temps {Map|null} {cpu, disk, board} °C; sensörü olmayan null
+     * Göstergenin içine eklenen sıcaklık (kullanıcı isteği 2026-12-21; önceden ayrı «Sıcaklık» paneliydi): " · 48°C", sıcak sınırını
+     * (SensorHistory.HOT) aşınca kırmızı; sensör yoksa boş — değer yalnız varsa yazılır.
+     * @param temps {Map} {cpu, disk, board} °C (backend /system/stats "temps")
      */
-    __showTemps(temps) {
-      const panel = this.__panels.temp;
-      if (!panel) {
-        return;
+    __tempPart(temps, kind) {
+      const v = temps[kind];
+      if (v === null || v === undefined) {
+        return "";
+      }
+      const text = `${Math.round(v)}°C`;
+      return " · " + (v >= ankamon.ui.statusbar.SensorHistory.HOT[kind] ? `<span style="color:#e74c3c;font-weight:bold">⚠ ${text}</span>` : text);
+    },
+
+    /** İpucunun sıcaklık satırı ("\nİşlemci sıcaklığı: 48 °C"); sensör yoksa boş. */
+    __tempLine(temps, kind, label) {
+      const v = temps[kind];
+      if (v === null || v === undefined) {
+        return "";
       }
       const S = ankamon.ui.statusbar.SensorHistory;
-      const t = temps || {};
-      const part = (kind, label) => {
-        const v = t[kind];
-        if (v === null || v === undefined) {
-          return `${label} —`;
-        }
-        const text = `${label} ${Math.round(v)}°`;
-        return v >= S.HOT[kind] ? `<span style="color:#e74c3c;font-weight:bold">${text}</span>` : text;
-      };
-      // Uyarı simgesi değer başına değil bir kez: üçü birden sıcakken son değer panelden taşmasın.
-      const hot = Object.keys(S.HOT).some(kind => t[kind] >= S.HOT[kind]);
-      panel.setText(`${hot ? "⚠ " : ""}${part("cpu", "CPU")} · ${part("disk", "Disk")} · ${part("board", "Anakart")}`);
-      const line = kind => `${S.KINDS[kind][0]}: ` + (t[kind] === null || t[kind] === undefined ? S.MISSING[kind] : S.degrees(t[kind]));
-      panel.setToolTipText(this.__usageTip("temp", "Ankamon sunucusunun sıcaklıkları\n" + ["cpu", "disk", "board"].map(line).join("\n")));
+      return `\n${label}: ${S.degrees(v)}` + (v >= S.HOT[kind] ? " — sıcak sınırının üstünde" : "");
     },
 
     async __poll() {

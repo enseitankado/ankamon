@@ -110,23 +110,33 @@ SOUND_RETRY_FOR = "10 minutes"
 def _first_sound_read(conn, manageable: list, user: str, password: str, forks: int) -> None:
     """Yönetilebilir cihaz etkin olunca ses durumunu bir kez okur (kullanıcı isteği 2026-12-21; göç 124). Ses düzeyi sürekli
     yoklanmaz (kullanıcı isteği 2026-11-26 — bkz. executor/soundstate.py): yalnız bu açılıştan sonra hiç okunmamışsa.
-    Yalnız Linux (ses betiği loginctl + pactl; Windows'ta ses kontrolü yok). Okunamayan değer bilinmiyor yazılır."""
+    Linux'ta loginctl + pactl, Windows'ta eklentinin session/sound.ps1'i (kullanıcı isteği 2026-12-21); ses betiği olmayan aile
+    atlanır. Okunamayan değer bilinmiyor yazılır."""
     if not manageable:
         return
     rows = conn.execute(
-        f"""SELECT id AS device_id, host(ip) AS ip FROM devices
+        f"""SELECT id AS device_id, host(ip) AS ip, device_os_family(id) AS family FROM devices
              WHERE id = ANY(%s) AND online AND online_since IS NOT NULL AND ip IS NOT NULL
-               AND online_since < now() - interval '{SOUND_SETTLE}' AND device_os_family(id) = 'linux'
+               AND online_since < now() - interval '{SOUND_SETTLE}'
                AND (sound_checked_at IS NULL OR sound_checked_at < online_since
                     OR (sound_muted IS NULL AND sound_volume IS NULL AND sound_checked_at < now() - interval '{SOUND_RETRY}'
                         AND now() < online_since + interval '{SOUND_RETRY_FOR}'))""", (manageable,)).fetchall()
-    if not rows:
+    disabled = platforms.disabled_extensions(conn)
+    groups: dict = {}
+    for r in rows:
+        groups.setdefault(r["family"] or "linux", []).append({"id": r["device_id"], "ip": r["ip"]})
+    done = 0
+    for family, hosts in groups.items():
+        command, stdin = soundstate.script_for(family, disabled)
+        if command is None:
+            continue
+        res = ansible_gate.run(hosts, user, password, command=command, stdin=stdin, timeout=15 if stdin is None else 25,
+                               connect_timeout=6, forks=max(1, min(forks, len(hosts))))
+        for h in hosts:
+            r = res.get(h["id"]) or {}
+            sound = soundstate.parse(r.get("stdout") or "") if r.get("rc") == 0 else None
+            soundstate.store(conn, h["id"], sound)
+        done += len(hosts)
+    if not done:
         return
-    hosts = [{"id": r["device_id"], "ip": r["ip"]} for r in rows]
-    res = ansible_gate.run(hosts, user, password, command=soundstate.LEVEL_SCRIPT + soundstate.LIMIT_SCRIPT, timeout=15,
-                           connect_timeout=6, forks=max(1, min(forks, len(hosts))))
-    for h in hosts:
-        r = res.get(h["id"]) or {}
-        sound = soundstate.parse(r.get("stdout") or "") if r.get("rc") == 0 else None
-        soundstate.store(conn, h["id"], sound)
-    log.info("ilk etkinleşmede ses durumu okundu: %d cihaz", len(hosts))
+    log.info("ilk etkinleşmede ses durumu okundu: %d cihaz", done)
