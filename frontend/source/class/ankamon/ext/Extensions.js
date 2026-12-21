@@ -192,6 +192,8 @@ qx.Class.define("ankamon.ext.Extensions", {
      *     çubuğunda (bar düğmesinde ya da parent grubunun düğmesinde) durur; çubuk menüyü forBar içinde kurar. Kullanıcı isteği
      *     2026-12-11: «varlık grid'lerinin sağ menüsünden Wi-Fi'ı kaldır, araç çubuğunda durmaya devam etsin» — sağ menü =
      *     araç çubuğu kuralının (bkz. ui.devices.ActionBar) bilinçli istisnası.
+     *   noBar: isteğe bağlı true → barOnly'nin tersi: madde yalnız sağ menülerde; araç çubuğunda düğmesi olmaz, «Diğer»e de düşmez
+     *     (kullanıcı isteği 2026-12-21: Termal ▸ yalnız sağ menüde). Eski çekirdek bu anahtarı tanımaz, madde «Diğer»de görünür.
      * }
      */
     addDeviceMenu(spec) {
@@ -213,6 +215,12 @@ qx.Class.define("ankamon.ext.Extensions", {
       }
     },
 
+    /** @return {Boolean} menü şu an araç çubuğu için kuruluyor mu (forBar içinde) — yalnız çubukta duran çekirdek maddeleri için
+     * (ör. Varlık ▸ Varlık ekle…, kullanıcı isteği 2026-12-21: sağ menüden kalktı, çubukta kaldı). */
+    buildingBar() {
+      return this.__barMenuDepth > 0;
+    },
+
     /** UYUMLULUK (terim geçişi 2026-11-12): eski adı — addDeviceMenu ile aynı. */
     addBoardMenu(spec) {
       this.addDeviceMenu(spec);
@@ -232,6 +240,9 @@ qx.Class.define("ankamon.ext.Extensions", {
         }
         try {
           const item = spec.build(device, devices, user, scope) || null;
+          if (item && spec.noBar) {
+            item.setUserData("ankamon.noBar", true);   // ui.devices.ActionBar.__collect atlar
+          }
           if (item && spec.parent) {
             item.setUserData("ankamon.menuParent", spec.parent);
             item.setUserData("ankamon.menuAfter", spec.after || null);

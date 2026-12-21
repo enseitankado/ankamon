@@ -63,7 +63,7 @@ qx.Class.define("ankamon.page.Devices", {
     this.__whoamiState = ankamon.page.Devices.TILE_STATES;
     // Üstteki düğme satırı (Yenile, Tümünü işaretle, İşaretleri kaldır, Ekle, Düzenle, Sil, Komut çalıştır,
     // Yansıt, Kapat, Uyandır) kaldırıldı (kullanıcı isteği): hepsi satır/kutucuk sağ menüsünde (bkz.
-    // __rowMenu — işaretleme ve "Cihaz ekle…" de orada); sayfa REFRESH_MS'de bir kendiliğinden yenilenir.
+    // __rowMenu — işaretleme orada; «Varlık ekle…» yalnız araç çubuğunun Varlık düğmesinde); sayfa REFRESH_MS'de bir kendiliğinden yenilenir.
     this._actions.exclude();
 
     // Sütun tanımları: hem tabloya hem de her sütunun altındaki süzgeç kutusuna aynı dizi verilir.
@@ -200,6 +200,24 @@ qx.Class.define("ankamon.page.Devices", {
         return device && device.sensors_at ? "Son sensör verisi: " + ankamon.util.Format.ago(device.sensors_at) : null;
       }
     });
+    // Değerin zamanı (kullanıcı isteği 2026-12-21): anlık ölçümler MetricsApi::latest «times»ından, donanım bilgisi cihazdan
+    // okunduğu andan (facts.phys_at — fiziksel disk/RAM; facts.hw_collected_at — öteki donanım alanları).
+    const metricTime = key => row => {
+      const m = this.__metrics && this.__metrics[row[0]];
+      return (m && m.times && m.times[key]) || null;
+    };
+    const factTime = key => row => {
+      const device = this.__devices && this.__devices.get(row[0]);
+      const ts = device && device.facts && Number(device.facts[key]);
+      return ts > 0 ? ts : null;
+    };
+    const column = id => this.__columns.find(c => c.id === id);
+    [["cpu", "cpu"], ["mem", "mem"], ["disk", "disk"], ["net_rx", "net"], ["net_tx", "net"], ["temp", "cpu_temp"],
+      ["case_temp", "case_temp"], ["disk_temp", "disk_temp"], ["fan_rpm", "fan_rpm"], ["battery_v", "battery_v"]]
+      .forEach(([id, key]) => ankamon.page.Devices.timedHint(column(id), metricTime(key), "Ölçüldü"));
+    ["disk_total", "ram_total"].forEach(id => ankamon.page.Devices.timedHint(column(id), factTime("phys_at"), "Cihazdan okundu"));
+    ["bios", "kernel", "board_model", "cpu_model", "cpu_phys_cores"]
+      .forEach(id => ankamon.page.Devices.timedHint(column(id), factTime("hw_collected_at"), "Cihazdan okundu"));
     ankamon.page.Base.setCellHints(this.__table, this.__columns);
     // İşaretler Ekranlar kutucuklarına yansır — bkz. __updateActionState.
     this.__table.getTableModel().addListener("dataChanged", this.__updateActionState, this);
@@ -251,11 +269,11 @@ qx.Class.define("ankamon.page.Devices", {
         // Alt grup oluştur… (kullanıcı isteği 2026-12-11 — ui.network.SubgroupCreateWindow): pasif üye de alt gruba girebilir.
         const sub = device && ankamon.ui.network.SubgroupCreateWindow.menuButton(this.__group,
           this.__groupLeaveRows(device, [device]), this._user);
-        const enroll = ankamon.ui.devices.EnrollDialog.menuButton(this._user, this.__group);
+        // «İstemci ekle…» sağ menüden kalktı (kullanıcı isteği 2026-12-21): araç çubuğundaki «Ekle» düğmesinde.
         let menu = null;
-        if (leave || sub || enroll) {
+        if (leave || sub) {
           menu = new qx.ui.menu.Menu();
-          [leave, sub, enroll].filter(Boolean).forEach(item => menu.add(item));
+          [leave, sub].filter(Boolean).forEach(item => menu.add(item));
         }
         this.__table.setContextMenu(menu);
         return;
@@ -365,9 +383,33 @@ qx.Class.define("ankamon.page.Devices", {
       ];
     },
 
-    /** Elle cihaz ekleme maddesi (aynı iki yerde). */
+    /**
+     * Hücre ipucunun başına değerin hangi zamana ait olduğunu ekler (kullanıcı isteği 2026-12-21: Varlıklar ve ondan türeyen
+     * grup grid'lerinde işlemci, sıcaklık, bellek, disk, ağ… hücreleri). 1 saatten yakınsa «3 dk. 10 sn. önce», 24 saatten
+     * eskiyse tam tarih (util.Format.whenText). Hücre boşsa ya da zaman bilinmiyorsa sütunun kendi ipucu olduğu gibi kalır.
+     * @param column {Map} sütun tanımı (cellHint'i sarılır) @param when {Function} (rowData) → epoch saniye | null
+     * @param label {String} satırın başı (ör. «Ölçüldü»)
+     */
+    timedHint(column, when, label) {
+      if (!column) {
+        return;
+      }
+      const base = column.cellHint;
+      column.cellHint = (row, value) => {
+        const own = typeof base === "function" ? base(row, value) : (base || null);
+        const ts = value === "" || value === null || value === undefined ? null : when(row);
+        if (!ts) {
+          return own;
+        }
+        const line = `${label}: ${ankamon.util.Format.whenText(ts * 1000)}`;
+        return own ? `${line}\n\n${own}` : line;
+      };
+    },
+
+    /** Elle cihaz ekleme maddesi (aynı iki yerde, yalnız araç çubuğunun Varlık düğmesinde). Adı «Cihaz ekle…»ydi (kullanıcı isteği
+     * 2026-12-21: «Varlık ekle…»). */
     addButton(user, onChange) {
-      return ankamon.ui.DeviceOps.menuButton(ankamon.ui.Shell.ICON.add || "＋", "Cihaz ekle…",
+      return ankamon.ui.DeviceOps.menuButton(ankamon.ui.Shell.ICON.add || "＋", "Varlık ekle…",
         () => ankamon.ui.DeviceOps.editDevice(null, onChange, user));
     },
 
@@ -2459,7 +2501,7 @@ qx.Class.define("ankamon.page.Devices", {
       const ICON = ankamon.ui.Shell.ICON;
       // Ortak gövde (DeviceOps.menu + eklenti maddeleri + Bilgi kartı) — Ağ ▸ Varlıklar araç çubuğu da aynısını kullanır
       // (bkz. ui.DeviceOps.managedDeviceMenuBody). Bilgisayarı aç (WoL) DeviceOps.menu'de "Bilgisayarı kapat"ın yanında.
-      // Bu sayfaya özgü: Düzenle / Sil (Bilgi kartı'yla aynı bölümde) ve Cihaz ekle….
+      // Bu sayfaya özgü: Düzenle / Sil (Bilgi kartı'yla aynı bölümde) ve — yalnız araç çubuğunda — Varlık ekle….
       const tail = [];
       // Grup görünümünde «Gruptan çıkar» (kullanıcı isteği 2026-12-10; yetki network.manage — ui.network.GroupMemberRemoval).
       // Araç çubuğunda Varlık düğmesinde (ActionBar ITEMS), Ekranlar kutucuğunda da (aynı menü).
@@ -2489,17 +2531,11 @@ qx.Class.define("ankamon.page.Devices", {
       const scope = { all: () => Array.from((this.__devices && this.__devices.values()) || []).filter(b => b && !b.passive) };
       const menu = ankamon.ui.DeviceOps.managedDeviceMenuBody(device, this._user, devices, sessionOps, tail, scope);
       // "Tümünü işaretle / İşaretleri kaldır" sağ menüden kalktı (kullanıcı isteği 2026-11-11): başlıktaki onay kutusu
-      // görünen satırların hepsini işaretler/kaldırır. Elle cihaz ekleme kalır.
-      if (this._can("devices.manage")) {
+      // görünen satırların hepsini işaretler/kaldırır. Elle cihaz ekleme yalnız araç çubuğunun Varlık düğmesinde; «Cihaz ekle…»
+      // ve «İstemci ekle…» sağ menüden kalktı (kullanıcı isteği 2026-12-21 — istemci ekleme çubuktaki «Ekle» düğmesinde).
+      if (this._can("devices.manage") && ankamon.ext.Extensions.buildingBar()) {
         menu.add(new qx.ui.menu.Separator());
         menu.add(ankamon.page.Devices.addButton(this._user, () => this.refresh()));
-      }
-      const enroll = ankamon.ui.devices.EnrollDialog.menuButton(this._user, this.__group);
-      if (enroll) {
-        if (!this._can("devices.manage")) {
-          menu.add(new qx.ui.menu.Separator());
-        }
-        menu.add(enroll);
       }
       // İşletim sistemine göre (kullanıcı isteği 2026-11-12): seçili cihazların hiçbirinde uygulaması olmayan madde devre
       // dışı + ipucu (araç çubuğu aynı maddeleri kullanır) — bkz. ui.devices.Platforms, platforms/README.md.

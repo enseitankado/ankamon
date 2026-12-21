@@ -37,7 +37,7 @@
  *  - Donanım: donanımla ilgili bilgiler (marka, model, işlemci, çekirdek, RAM, disk, BIOS, seri no, ağ kartları, başarım skoru);
  *    «Güncelle» çevrim içi cihazdan canlı okur (hazır işlem hardware-scan), değişen satırlar pencere kapanana dek renklidir
  *  - Eklentilerin cihaz bölümleri (ankamon.ext.Extensions.addDeviceDetailsSection — ör. ETAP hesapları) Genel'in altındadır
- *  - Portlar ve paylaşımlar: açık portlar/servisler ve ağ paylaşımları (varsa)
+ *  - Portlar: açık portlar/servisler ve ağ paylaşımları (varsa; sekmenin eski adı «Portlar ve paylaşımlar»)
  *  - Eklenti sekmeleri (ankamon.ext.Extensions.addAssetDetailsTab — ör. Demirbaş eklentisinin "Demirbaş" sekmesi)
  * Kaydet yalnız değişen kaydı (cihaz ve/veya cihaz) yazar.
  */
@@ -457,10 +457,11 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         tabs.add(page);
       }
 
-      // Portlar ve paylaşımlar (kullanıcı isteği: ayrı sekme).
+      // Portlar: açık portlar ve ağ paylaşımları (kullanıcı isteği: ayrı sekme; etiketi «Portlar ve paylaşımlar»dı → «Portlar»,
+      // kullanıcı isteği 2026-12-21).
       if (asset) {
         const count = asset.services.length + (asset.shares ? asset.shares.length : 0);
-        const page = this.__page(`Portlar ve paylaşımlar (${count})`);
+        const page = this.__page(`Portlar (${count})`);
         const body = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
         if (asset.services.length) {
           body.add(new qx.ui.basic.Label(`Açık portlar / servisler (${asset.services.length})`).set({ font: "bold" }));

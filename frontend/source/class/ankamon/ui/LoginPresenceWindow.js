@@ -60,6 +60,32 @@ qx.Class.define("ankamon.ui.LoginPresenceWindow", {
       }
     },
 
+    /**
+     * Son etkinlik hücresinin ipucu: ne zaman (tam saat + ne kadar önce) ve «etkinlik»ten ne kastedildiği.
+     * @param ts {Number} epoch ms @param state {String} Durum hücresi @param sessions {Number} gruptaki oturum sayısı
+     */
+    seenHint(ts, state, sessions) {
+      const F = ankamon.util.Format;
+      if (!ts) {
+        return "Bu oturumdan henüz etkinlik bildirimi gelmedi (yalnız giriş kaydı var).";
+      }
+      const lines = [`Son etkinlik: ${F.dateTime(ts)}`, `Ne zaman: ${F.whenText(ts)}`, "",
+        "Son etkinlik, bu kullanıcının bu IP'deki tarayıcısında açık Ankamon sekmesinin sunucuya en son ulaştığı andır: " +
+        "açık sekme alt çubuktan 15 sn'de bir durum bildirir (sekme odakta mı, hangi sayfa açık) ve yaptığı her işlem de " +
+        "etkinlik yazar. Fareye/klavyeye dokunmak anlamına gelmez: sekme açık durdukça ilerler."];
+      if (state === "Aktif") {
+        lines.push("Şu an sekme görünür ve tarayıcı penceresi odakta (Durum: Aktif).");
+      } else {
+        lines.push("Sekme şu an arka planda ya da pencere odakta değil; tarayıcı arka plandaki sekmenin bildirimini dakikada bire " +
+          "kadar seyreltebilir, bu yüzden değer biraz geride kalabilir.");
+      }
+      if (sessions > 1) {
+        lines.push(`Bu satırda ${sessions} oturum birleşik; gösterilen, en son etkinlik bildiren oturumunki.`);
+      }
+      lines.push("3 dakikadan uzun süre bildirim gelmezse tarayıcı ya da sekme kapanmış sayılır ve satır listeden düşer.");
+      return lines.join("\n");
+    },
+
     COLUMNS: [
       ["user", "Kullanıcı", 120], ["name", "Ad soyad", 150], ["state", "Durum", 90], ["view", "Açık sayfa", "2*"],
       ["computer", "Bilgisayar", 150], ["ip", "IP", 110], ["started", "Son giriş", 130], ["seen", "Son etkinlik", 100],
@@ -91,12 +117,14 @@ qx.Class.define("ankamon.ui.LoginPresenceWindow", {
     const cols = ankamon.ui.LoginPresenceWindow.COLUMNS;
     const model = this.__model = new qx.ui.table.model.Simple();
     ankamon.page.Base.keepSortOnReload(model);
-    model.setColumns(["key"].concat(cols.map(c => c[1])), ["key"].concat(cols.map(c => c[0])));
+    // Sonda gizli «seen_ts» (son etkinliğin epoch ms'si): Son etkinlik hücresinin ipucu ondan yazılır.
+    model.setColumns(["key"].concat(cols.map(c => c[1]), ["seen_ts"]), ["key"].concat(cols.map(c => c[0]), ["seen_ts"]));
     const table = this.__table = new qx.ui.table.Table(model, {
       tableColumnModel: obj => new qx.ui.table.columnmodel.Resize(obj)
     }).set({ statusBarVisible: false, showCellFocusIndicator: false, minHeight: 120 });
     const cm = table.getTableColumnModel();
     cm.setColumnVisible(0, false);
+    cm.setColumnVisible(cols.length + 1, false);
     const behavior = cm.getBehavior();
     cols.forEach((c, i) => behavior.setWidth(i + 1, c[2]));
     // Durum: Aktif yeşil kalın, arka plan soluk.
@@ -107,6 +135,10 @@ qx.Class.define("ankamon.ui.LoginPresenceWindow", {
         (v === "Aktif" ? "color:#2e9d4a;font-weight:bold;" : "opacity:.7;");
     };
     cm.setDataCellRenderer(3, stateRenderer);
+    // Son etkinlik hücresinin ipucu (kullanıcı isteği 2026-12-21, godmode açıkken görünen bu pencerede): neyin «etkinlik»
+    // sayıldığı ve ne zaman olduğu. Kaynak: LoginSessionsApi::active — alt çubuğun 15 sn'lik durum bildirimi ve oturumun her
+    // API isteği (Auth::user dakikada bir yazar) login_sessions.last_seen_at'i ilerletir; satır kullanıcı+IP'nin en yenisidir.
+    ankamon.page.Base.setCellHints(table, [{ id: "seen", cellHint: row => ankamon.ui.LoginPresenceWindow.seenHint(row[cols.length + 1], row[3], row[9]) }]);
     table.setToolTipText("Aktif: Ankamon o kişinin tarayıcısında görünür sekmede ve pencere odakta. " +
       "Arka planda: bağlı ama sekme/pencere odakta değil. Liste " + (ankamon.ui.LoginPresenceWindow.POLL_MS / 1000) +
       " sn'de bir tazelenir.");
@@ -184,7 +216,8 @@ qx.Class.define("ankamon.ui.LoginPresenceWindow", {
           s.ip || "",
           s.started_ts ? F.dateTime(s.started_ts) : "",
           s.last_seen_ts ? F.ago(Math.round(s.last_seen_ts / 1000)) : "—",
-          s.sessions || 1
+          s.sessions || 1,
+          s.last_seen_ts || null
         ];
       });
       this.__model.setData(rows);

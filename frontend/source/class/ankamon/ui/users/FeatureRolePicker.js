@@ -35,6 +35,9 @@
  *    işaretli gelir (başka bir işaretli rolün alt kümesi olan rol ayrıca işaretlenmez); elle yapılan değişiklikten sonra
  *    yetkileri artık tam seçili olmayan rolün işareti kalkar. Değişiklik durum satırında "+n / −n" olarak yazılır ve
  *    "Geri al" ile önceki seçime dönülür.
+ *  - KENDİ ROLLERİ (kullanıcı isteği 2026-12-21; göç 125, /api/user-roles): açılır listede hazır rollerin altında. «Seçimi rol
+ *    olarak kaydet…» şu anki seçimi adıyla saklar (aynı ad: güncellenir); kullanıcı ekleyebilen herkes görür ve kullanır,
+ *    oluşturan ya da yönetici siler (✕). Hazır rollerle aynı biçimde işaretlenir ve birleşir.
  *  - Altta KONU GRUPLARI (GROUPS): başlıklı, katlanır bölümler; başlıktaki üç durumlu kutu grubun hepsini seçer/kaldırır,
  *    sayaç (seçili/toplam) katlıyken de görünür. Pencere açılınca bütün gruplar katlıdır (kullanıcı isteği 2026-12-03 —
  *    collapseAllGroups); rol uygulamak grupları açmaz, değişim sayaçlarda görünür. Tabloda olmayan yetki (yeni çekirdek ya da eklenti yetkisi) "Diğer"e düşer.
@@ -92,6 +95,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
     this.__setSelection(this.__closure(selected.filter(key => keys.has(key))));
     this.__boxes.forEach((box, key) => box.addListener("changeValue", e => this.__onBoxChange(key, e.getData())));
     this.__update();
+    this.__loadCustomRoles();   // kullanıcının kendi rolleri (kullanıcı isteği 2026-12-21)
   },
 
   statics: {
@@ -300,6 +304,8 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
     __roleDrop: null,
     __rolePopup: null,
     __checkedRoles: null,
+    __customRoles: null,
+    __customLoaded: false,
     __unchecking: null,
     __status: null,
     __undo: null,
@@ -367,24 +373,8 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
 
       this.__rolePopup = new qx.ui.popup.Popup(new qx.ui.layout.VBox(4)).set({ padding: [6, 10], minWidth: 320, autoHide: true });
       this.__roleButtons = [];
-      this.constructor.ROLES.forEach(role => {
-        const box = new qx.ui.form.CheckBox(role.label);
-        box.setToolTip(Policy.wrapped(role.hint + "\n\nİşaretlemek: rolün yetkileri mevcut seçime EKLENİR (birden çok rol "
-          + "birleşir).\nİşareti kaldırmak: bu rolün, işaretli kalan başka rolde olmayan yetkileri kalkar.\nİşaretli görünüyorsa "
-          + "rolün bütün yetkileri seçili demektir.", 460));
-        box.addListener("changeValue", e => {
-          if (!this.__quiet) {
-            this.__toggleRole(role, e.getData());
-          }
-        });
-        this.__roleButtons.push({ role, button: box });
-        this.__rolePopup.add(box);
-      });
-      this.__rolePopup.add(new qx.ui.core.Spacer(1, 2));
-      const none = new qx.ui.form.Button("Hiçbiri (bütün yetkileri kaldır)").set({ alignX: "left", allowGrowX: false, padding: [2, 8] });
-      none.setToolTip(Policy.wrapped("Bütün yetki işaretlerini kaldırır (\"Geri al\" ile dönülebilir)."));
-      none.addListener("execute", () => this.__applySet(new Set(), "Bütün yetkiler kaldırıldı"));
-      this.__rolePopup.add(none);
+      this.__customRoles = [];
+      this.__fillRolePopup();
 
       const statusRow = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
       this.__status = new qx.ui.basic.Label("").set({ rich: true });
@@ -402,6 +392,156 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       statusRow.add(this.__status);
       statusRow.add(this.__undoButton);
       this.__roleBar.add(statusRow);
+    },
+
+    /**
+     * Açılır rol listesini (yeniden) kurar: hazır roller, kullanıcının kendi rolleri (kullanıcı isteği 2026-12-21; GET
+     * /api/user-roles, göç 125) ve düğmeler. Kendi rolleri yüklenince ya da biri kaydedilip silinince yeniden çağrılır; işaretli
+     * roller kimlikleriyle korunur.
+     */
+    __fillRolePopup() {
+      const Policy = ankamon.ui.ToolTipPolicy;
+      const checkedIds = new Set([...(this.__checkedRoles || [])].map(role => role.id));
+      this.__rolePopup.removeAll().forEach(child => child.destroy());
+      this.__roleButtons = [];
+      const usage = "\n\nİşaretlemek: rolün yetkileri mevcut seçime EKLENİR (birden çok rol birleşir).\nİşareti kaldırmak: bu rolün, "
+        + "işaretli kalan başka rolde olmayan yetkileri kalkar.\nİşaretli görünüyorsa rolün bütün yetkileri seçili demektir.";
+      const addRole = (role, target) => {
+        const box = new qx.ui.form.CheckBox(role.label);
+        box.setToolTip(Policy.wrapped(role.hint + usage, 460));
+        box.addListener("changeValue", e => {
+          if (!this.__quiet) {
+            this.__toggleRole(role, e.getData());
+          }
+        });
+        this.__roleButtons.push({ role, button: box });
+        target.add(box, target === this.__rolePopup ? undefined : { flex: 1 });
+        return box;
+      };
+      this.constructor.ROLES.forEach(role => addRole(role, this.__rolePopup));
+      // Kendi rolleri: hazır rollerin altında, başlıkla ayrılmış; değiştirebileceği rolün yanında Sil (✕).
+      this.__rolePopup.add(new qx.ui.basic.Label("Kendi rolleri").set({ font: "bold", marginTop: 6 }));
+      if (!this.__customRoles.length) {
+        this.__rolePopup.add(new qx.ui.basic.Label(this.__customLoaded ? "Henüz kendi rolünüz yok: yetkileri aşağıdan seçip "
+          + "«Seçimi rol olarak kaydet…» deyin." : "Yükleniyor…").set({ textColor: "app-muted", rich: true, wrap: true, maxWidth: 420 }));
+      }
+      this.__customRoles.forEach(role => {
+        const line = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
+        addRole(role, line);
+        if (role.editable) {
+          const del = new qx.ui.form.Button("✕").set({ padding: [0, 6], focusable: false });
+          del.setToolTip(Policy.wrapped(`«${role.label}» rolünü sil. Bu rolle eklenmiş hesapların yetkileri değişmez.`));
+          del.addListener("execute", () => this.__deleteCustomRole(role));
+          line.add(del);
+        }
+        this.__rolePopup.add(line);
+      });
+      this.__rolePopup.add(new qx.ui.core.Spacer(1, 2));
+      const save = new qx.ui.form.Button("Seçimi rol olarak kaydet…").set({ alignX: "left", allowGrowX: false, padding: [2, 8] });
+      save.setToolTip(Policy.wrapped("Şu anki yetki seçimini adıyla kendi rolünüz olarak saklar; sonra bu listeden tek tıkla "
+        + "uygulanır. Aynı adı yazarsanız o rol güncellenir. Rolü değiştirmek var olan hesapların yetkilerini değiştirmez."));
+      save.addListener("execute", () => this.__saveCustomRole());
+      this.__rolePopup.add(save);
+      const none = new qx.ui.form.Button("Hiçbiri (bütün yetkileri kaldır)").set({ alignX: "left", allowGrowX: false, padding: [2, 8] });
+      none.setToolTip(Policy.wrapped("Bütün yetki işaretlerini kaldırır (\"Geri al\" ile dönülebilir)."));
+      none.addListener("execute", () => this.__applySet(new Set(), "Bütün yetkiler kaldırıldı"));
+      this.__rolePopup.add(none);
+      this.__checkedRoles = new Set(this.__roleButtons.map(b => b.role).filter(role => checkedIds.has(role.id)));
+    },
+
+    /** Kendi rollerini sunucudan okur ve listeyi yeniler (hata olursa liste hazır rollerle kalır). */
+    async __loadCustomRoles() {
+      let res;
+      try {
+        res = await ankamon.io.Api.get("/user-roles");
+      } catch (e) {
+        res = { roles: [] };
+        qx.log.Logger.warn(this, `Kendi rolleri okunamadı: ${e}`);
+      }
+      if (this.isDisposed()) {
+        return;
+      }
+      this.__customLoaded = true;
+      this.__customRoles = (res.roles || []).map(r => ({
+        id: `custom:${r.id}`, dbId: r.id, label: r.name, custom: true, editable: !!r.editable, keys: r.features || [],
+        hint: [r.hint, `Kendi rolü — oluşturan: ${r.created_by}.`].filter(Boolean).join("\n\n")
+      }));
+      this.__fillRolePopup();
+      this.__update();
+    },
+
+    /** Şu anki seçimi adıyla kendi rolü olarak kaydeder (aynı ad: o rol güncellenir). */
+    async __saveCustomRole() {
+      this.__rolePopup.hide();
+      const selected = this.getSelected();
+      if (!selected.length) {
+        ankamon.ui.Dialog.alert("Önce role girecek yetkileri seçin.");
+        return;
+      }
+      const win = ankamon.ui.Dialog.window("Seçimi rol olarak kaydet", 460);
+      const form = new ankamon.ui.Form();
+      form.text("name", "Rol adı", "", "ör. Laboratuvar sorumlusu");
+      const hint = new qx.ui.form.TextArea("").set({ height: 70, placeholder: "Rolün kime verildiği, neleri yapabildiği (isteğe bağlı)" });
+      form.addField("hint", "Açıklama", hint);
+      win.add(form);
+      win.add(new qx.ui.basic.Label(`Role şu anki seçimdeki <b>${selected.length} yetki</b> girer. Aynı adda kendi rolünüz varsa güncellenir; `
+        + "rolü değiştirmek bu rolle eklenmiş hesapların yetkilerini değiştirmez.").set({ rich: true, wrap: true, textColor: "app-muted" }));
+      const cancel = new qx.ui.form.Button("Vazgeç");
+      const ok = new qx.ui.form.Button("Kaydet");
+      cancel.addListener("execute", () => win.close());
+      ok.addListener("execute", async () => {
+        const name = String(form.values().name || "").trim().replace(/\s+/g, " ");
+        if (!name) {
+          ankamon.ui.Dialog.alert("Rol adını yazın.");
+          return;
+        }
+        const lower = name.toLocaleLowerCase("tr");
+        if (this.constructor.ROLES.some(role => role.label.toLocaleLowerCase("tr") === lower)) {
+          ankamon.ui.Dialog.alert("Bu ad hazır rollerden birinin adı; başka bir ad seçin.");
+          return;
+        }
+        const same = this.__customRoles.find(role => role.label.toLocaleLowerCase("tr") === lower);
+        if (same && !same.editable) {
+          ankamon.ui.Dialog.alert("Bu adda başka bir kullanıcının rolü var; başka bir ad seçin.");
+          return;
+        }
+        if (same && !await ankamon.ui.Dialog.confirm(`<b>${qx.bom.String.escape(same.label)}</b> rolü şu anki seçimle güncellensin mi?`,
+          "Güncelle")) {
+          return;
+        }
+        try {
+          await ankamon.io.Api.post("/user-roles", { name, hint: hint.getValue() || "", features: selected });
+        } catch (e) {
+          ankamon.ui.Dialog.error(e);
+          return;
+        }
+        win.close();
+        if (!this.isDisposed()) {
+          await this.__loadCustomRoles();
+          this.__update(`«${name}» rolü ${same ? "güncellendi" : "kaydedildi"}.`);
+        }
+      });
+      ankamon.ui.Dialog.buttons(win, [cancel, ok]);
+      win.open();
+    },
+
+    async __deleteCustomRole(role) {
+      this.__rolePopup.hide();
+      if (!await ankamon.ui.Dialog.confirm(`<b>${qx.bom.String.escape(role.label)}</b> rolü silinsin mi? Bu rolle eklenmiş hesapların `
+        + "yetkileri değişmez.", "Sil")) {
+        return;
+      }
+      try {
+        await ankamon.io.Api.del(`/user-roles/${role.dbId}`);
+      } catch (e) {
+        ankamon.ui.Dialog.error(e);
+        return;
+      }
+      if (!this.isDisposed()) {
+        (this.__checkedRoles || new Set()).delete(role);
+        await this.__loadCustomRoles();
+        this.__update(`«${role.label}» rolü silindi.`);
+      }
     },
 
     __buildGroups() {

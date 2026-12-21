@@ -128,6 +128,8 @@ final class NetworkApi
                                WHERE e.key IN ('" . implode("','", self::HW_KEYS) . "')
                                  AND e.value <> 'null'::jsonb AND e.value <> '\"\"'::jsonb), '{}'::jsonb) AS hw,
                     CASE WHEN (b.facts->>'hw_collected_at') ~ '^[0-9]+$' THEN (b.facts->>'hw_collected_at')::bigint END AS hw_at,
+                    -- Fiziksel disk/RAM'in okunduğu an (worker executor/hwphys): Disk/RAM hücresinin ipucu (kullanıcı isteği 2026-12-21).
+                    CASE WHEN (b.facts->>'phys_at') ~ '^[0-9]+$' THEN (b.facts->>'phys_at')::bigint END AS phys_at,
                     d.os_guess, extract(epoch FROM d.os_guess_at)::bigint AS os_guess_at, d.notes, d.location, d.source, d.online, d.etap,
                     -- IP/maske ve sunucunun o ağa bağlı olduğu arabirim(ler) (kullanıcı isteği 2026-11-09: tek listede iki sütun).
                     CASE WHEN d.ip IS NULL THEN NULL ELSE host(d.ip) || '/' || masklen(n.cidr) END AS ip_mask,

@@ -288,6 +288,11 @@ return [
     ['POST',   '/api/users',             [Api\UsersApi::class, 'create'],      'users.create'],
     ['PATCH',  '/api/users/{id}',        [Api\UsersApi::class, 'update'],      'admin'],
     ['DELETE', '/api/users/{id}',        [Api\UsersApi::class, 'delete'],      'admin'],
+    // Kullanıcının kendi rolleri (kullanıcı isteği 2026-12-21, göç 125): Kullanıcı ekle penceresinde hazır rollerin yanında.
+    // Kullanıcı ekleyebilen herkes kullanır; değiştirip silen rolü oluşturan ya da yönetici (UsersApi::canEditRole).
+    ['GET',    '/api/user-roles',        [Api\UsersApi::class, 'roles'],       'users.create'],
+    ['POST',   '/api/user-roles',        [Api\UsersApi::class, 'saveRole'],    'users.create'],
+    ['DELETE', '/api/user-roles/{id}',   [Api\UsersApi::class, 'deleteRole'],  'users.create'],
 
     ['GET',    '/api/settings',          [Api\SettingsApi::class, 'show'],     'admin'],
     ['PUT',    '/api/settings',          [Api\SettingsApi::class, 'update'],   'admin'],

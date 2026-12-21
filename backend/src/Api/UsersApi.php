@@ -62,6 +62,80 @@ final class UsersApi
         return ['features' => $items];
     }
 
+    /**
+     * Kullanıcının kendi oluşturduğu roller (kullanıcı isteği 2026-12-21; göç 125): Kullanıcı ekle / düzenle penceresinde hazır
+     * rollerin altında. Kullanıcı ekleyebilen herkes hepsini görür ve kullanır; editable: değiştirip silebilir mi (rolü oluşturan
+     * ya da yönetici).
+     */
+    public function roles(Request $request, array $user): array
+    {
+        $rows = Db::all("SELECT id, name, hint, to_json(features) AS features, created_by,
+                                extract(epoch FROM updated_at)::bigint AS updated_at
+                         FROM user_roles ORDER BY lower(name)");
+        return ['roles' => array_map(fn (array $r) => [
+            'id' => (int) $r['id'], 'name' => $r['name'], 'hint' => $r['hint'],
+            'features' => json_decode((string) $r['features'], true) ?: [], 'created_by' => $r['created_by'],
+            'updated_at' => (int) $r['updated_at'], 'editable' => self::canEditRole($user, $r),
+        ], $rows)];
+    }
+
+    /**
+     * Rol kaydeder: {name, hint?, features[]}. Aynı adda (büyük/küçük harf ayırmadan) rol varsa ve kaydeden onu değiştirebiliyorsa
+     * o rol güncellenir; değiştiremiyorsa reddedilir. Yönetici olmayan yalnız kendi yetkilerinden rol kurabilir (fazlası atılmaz,
+     * reddedilir — kullanıcı eklerken de aynı sınır geçerli, bkz. enforceCreatorLimits). Rol var olan hesapları değiştirmez.
+     */
+    public function saveRole(Request $request, array $user): array
+    {
+        $name = trim(preg_replace('/\s+/u', ' ', (string) $request->input('name', '')));
+        if ($name === '' || mb_strlen($name) > 60) {
+            throw ApiError::badRequest('Rol adı 1-60 karakter olmalı.');
+        }
+        $hint = mb_substr(trim((string) $request->input('hint', '')), 0, 500);
+        $features = self::cleanFeatures($request->input('features', []));
+        if (!$features) {
+            throw ApiError::badRequest('Rol en az bir yetki içermeli.');
+        }
+        if (!$user['is_admin']) {
+            $extra = array_diff($features, self::creatorLimits($user)['features']);
+            if ($extra) {
+                $labels = self::featureCatalog();
+                throw ApiError::forbidden('Rol yalnız sizde olan yetkileri içerebilir. Sizde olmayan: '
+                    . implode(', ', array_map(fn ($k) => $labels[$k] ?? $k, $extra)) . '.');
+            }
+        }
+        $old = Db::one('SELECT id, created_by FROM user_roles WHERE lower(name) = lower(?)', [$name]);
+        if ($old) {
+            if (!self::canEditRole($user, $old)) {
+                throw ApiError::forbidden("«{$name}» adında başka bir kullanıcının rolü var; başka bir ad seçin.");
+            }
+            Db::exec('UPDATE user_roles SET name = ?, hint = ?, features = ?::text[], updated_at = now() WHERE id = ?',
+                [$name, $hint, Db::textArray($features), $old['id']]);
+            $id = (int) $old['id'];
+        } else {
+            $id = (int) Db::value('INSERT INTO user_roles (name, hint, features, created_by) VALUES (?, ?, ?::text[], ?) RETURNING id',
+                [$name, $hint, Db::textArray($features), (string) $user['username']]);
+        }
+        Audit::log($user, $request, $old ? 'user_role.update' : 'user_role.create', $name, ['features' => count($features)]);
+        return ['id' => $id, 'updated' => (bool) $old];
+    }
+
+    public function deleteRole(Request $request, array $user): array
+    {
+        $role = Db::one('SELECT id, name, created_by FROM user_roles WHERE id = ?', [$request->arg('id')])
+            ?? throw ApiError::notFound();
+        if (!self::canEditRole($user, $role)) {
+            throw ApiError::forbidden('Bu rolü yalnız oluşturan kullanıcı ya da yönetici silebilir.');
+        }
+        Db::exec('DELETE FROM user_roles WHERE id = ?', [$role['id']]);
+        Audit::log($user, $request, 'user_role.delete', (string) $role['name']);
+        return ['ok' => true];
+    }
+
+    private static function canEditRole(array $user, array $role): bool
+    {
+        return !empty($user['is_admin']) || (string) $role['created_by'] === (string) $user['username'];
+    }
+
     public function index(Request $request, array $user): array
     {
         $users = $user['is_admin']

@@ -239,6 +239,21 @@ qx.Class.define("ankamon.page.Network", {
         return (d && HW[fn](d.hw)) || general;
       };
     });
+    // Değerin zamanı (kullanıcı isteği 2026-12-21 — bkz. page.Devices.timedHint): donanım hücreleri cihazdan okunduğu an
+    // (fiziksel Disk/RAM: phys_at, ötekiler: hw_at), Ağ etkinliği/akışı son gözlem anı (akış tazeyse flow_at, yoksa activity_at).
+    const asset = row => (deviceRow(row) && this.__devices && this.__devices.get(row[0])) || null;
+    this.__columns.filter(c => /^hw_/.test(c.id) && c.id !== "hw_at").forEach(c => ankamon.page.Devices.timedHint(c, row => {
+      const d = asset(row);
+      return d ? ((["hw_disk", "hw_ram"].includes(c.id) && d.phys_at) || d.hw_at || null) : null;
+    }, "Cihazdan okundu"));
+    ["activity", "activity_detail"].forEach(id => ankamon.page.Devices.timedHint(this.__columns.find(c => c.id === id), row => {
+      const d = asset(row);
+      if (!d) {
+        return null;
+      }
+      const flowFresh = d.flow_at && d.flow_kbps != null && Date.now() / 1000 - d.flow_at < 600;
+      return (flowFresh ? d.flow_at : d.activity_at) || d.flow_at || null;
+    }, "Gözlendi"));
     this.__columns.forEach(column => {
       const hint = column.cellHint;
       if (hint) {
@@ -301,7 +316,7 @@ qx.Class.define("ankamon.page.Network", {
         (device, devices) => {
           const menu = ankamon.ui.DeviceOps.managedDeviceMenuBody(device, this._user, devices, null,
             // İstemciyi kaldır… (kullanıcı isteği 2026-12-10): satır menüsündeki maddenin aynası («Varlık» düğmesinde).
-            // Düzenle / Sil / Cihaz ekle: alt grup sayfalarının «Varlık» düğmesiyle aynı (kullanıcı isteği 2026-12-11).
+            // Düzenle / Sil / Varlık ekle: alt grup sayfalarının «Varlık» düğmesiyle aynı (kullanıcı isteği 2026-12-11).
             (this._can("devices.manage") ? ankamon.page.Devices.recordButtons(device, devices, this._user, () => this.refresh()) : [])
               .concat([ankamon.ui.network.ClientUnenrollWindow.menuButton(devices, this._user, () => this.refresh())].filter(Boolean)),
             { all: () => this.__managedOf([...(this.__devices || new Map()).values()]) });
@@ -1640,7 +1655,7 @@ qx.Class.define("ankamon.page.Network", {
 
     /**
      * Cihaz ayrıntıları (çift tıklama, sağ menü, Düzenle — kullanıcı isteği 2026-11-09): düzenle kipinde açılan
-     * sekmeli pencere (Genel / Cihaz / Portlar ve paylaşımlar), alt düğme Kaydet — bkz. ui.network.DeviceWindow.
+     * sekmeli pencere (Genel / Cihaz / Portlar), alt düğme Kaydet — bkz. ui.network.DeviceWindow.
      */
     __showDetails(device) {
       if (device) {
@@ -1679,15 +1694,10 @@ qx.Class.define("ankamon.page.Network", {
       menu.open();
     },
 
-    /** Varlık olmayan yere (alt satır, boş alan) sağ tık: yalnız «İstemci ekle…» (yetki varsa). */
+    /** Varlık olmayan yere (alt satır, boş alan) sağ tık: menü yok. Tek maddesi «İstemci ekle…» sağ menüden kalktı (kullanıcı
+     * isteği 2026-12-21): araç çubuğundaki «Ekle» düğmesinde. */
     __emptyMenu() {
-      const item = ankamon.ui.devices.EnrollDialog.menuButton(this._user, this.__groupId);
-      if (!item) {
-        return null;
-      }
-      const menu = new qx.ui.menu.Menu();
-      menu.add(item);
-      return menu;
+      return null;
     },
 
     __rowMenu(device, devices) {
@@ -1770,13 +1780,7 @@ qx.Class.define("ankamon.page.Network", {
           menu.add(unenroll);
         }
       }
-      const enroll = ankamon.ui.devices.EnrollDialog.menuButton(this._user, this.__groupId);
-      if (enroll) {
-        if (!this._can("network.manage")) {
-          menu.add(new qx.ui.menu.Separator());
-        }
-        menu.add(enroll);
-      }
+      // «İstemci ekle…» sağ menüden kalktı (kullanıcı isteği 2026-12-21): araç çubuğundaki «Ekle» düğmesinde.
       return menu;
     },
 

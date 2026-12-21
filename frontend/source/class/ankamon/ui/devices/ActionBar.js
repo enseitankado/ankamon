@@ -80,10 +80,12 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       // "Web sitesi" düğmesi kalktı (kullanıcı isteği 2026-12-04): "Web sitesi aç…" Ekran ve Yönet menülerinde (aynalar).
       // "Wi-Fi" düğmesi ankamon-wifi eklentisinden gelir (yüklü ve etkinse — Extensions.addDeviceMenu bar). Maddeleri 2026-12-11'den
       // beri yalnız burada (barOnly — kullanıcı isteği: sağ menülerden kalktı; sağ menü = çubuk kuralının bilinçli istisnası).
-      { id: "power", label: "Güç", icon: "power", sep: true },
+      // extra Kilit (kullanıcı isteği 2026-12-21): Yönet ▸ Kilit alt menüsünün bir kopyası Güç'ün altında da (Güç maddelerinin ardında).
+      { id: "power", label: "Güç", icon: "power", sep: true, extra: ["Kilit"] },
       // Görevler ve Sohbet düğmeleri Yönet'e, Bilgi düğmesi "Varlık"a (eski "Kayıt") taşındı (kullanıcı isteği 2026-11-26):
-      // Varlık ▸ Bilgi kartı, Logları göster, Gruptan çıkar (grup görünümünde), Düzenle, Sil, İstemciyi kaldır…, Cihaz ekle…
-      { id: "record", label: "Varlık", icon: "edit", noSelection: ["Cihaz ekle…"] },
+      // Varlık ▸ Bilgi kartı, Logları göster, Gruptan çıkar (grup görünümünde), Düzenle, Sil, İstemciyi kaldır…, Varlık ekle…
+      // («Cihaz ekle…» adı «Varlık ekle…» oldu ve madde yalnız bu düğmede — sağ menüden kalktı; kullanıcı isteği 2026-12-21).
+      { id: "record", label: "Varlık", icon: "edit", noSelection: ["Varlık ekle…"] },
       { id: "other", label: "Diğer", icon: "dots" }
     ],
 
@@ -100,7 +102,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       "Görev yöneticisi": "manage", "Sohbet": "manage",
       "Bilgisayarı aç (WoL)": "power", "Bilgisayarı kapat": "power", "Bilgisayarı yeniden başlat": "power",
       "Bilgi kartı": "record", "Logları göster": "record",
-      "Düzenle": "record", "Sil": "record", "İstemciyi kaldır…": "record", "Cihaz ekle…": "record",
+      "Düzenle": "record", "Sil": "record", "İstemciyi kaldır…": "record", "Varlık ekle…": "record",
       // Grup sayfalarında kendi düğmesi var («Ekle» — page.Devices), çubukta yinelenmez.
       "İstemci ekle…": "hidden",
       // Grup görünümünde (kullanıcı isteği 2026-12-10 — ui.network.GroupMemberRemoval).
@@ -510,7 +512,8 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       const push = (id, leaf) => groups.set(id, (groups.get(id) || []).concat([leaf]));
       const key = item => item.getUserData("ankamon.menuKey") || "";
       const walk = (target, fallback) => target.getChildren().forEach(item => {
-        if (!(item instanceof qx.ui.menu.Button)) {
+        // noBar: eklentinin yalnız sağ menüde duran maddesi (Extensions.addDeviceMenu noBar — ör. Termal ▸).
+        if (!(item instanceof qx.ui.menu.Button) || item.getUserData("ankamon.noBar")) {
           return;
         }
         const name = key(item);

@@ -85,11 +85,14 @@ final class DeviceSensors
         return $out;
     }
 
-    /** Tüm cihazların son 5 dakikadaki değerleri: [device_id => [key => değer]]. */
-    public static function latestAll(): array
+    /**
+     * Tüm cihazların son 5 dakikadaki değerleri: [device_id => [key => değer]]. $times verilirse aynı biçimde seçilen değerin
+     * ölçüm anı (epoch sn) yazılır — grid hücresinin ipucu değerin hangi zamana ait olduğunu söyler (kullanıcı isteği 2026-12-21).
+     */
+    public static function latestAll(?array &$times = null): array
     {
         $rows = Db::all(
-            "SELECT s.device_id, s.key, last(m.value, m.time) AS last
+            "SELECT s.device_id, s.key, last(m.value, m.time) AS last, extract(epoch FROM max(m.time))::bigint AS at
              FROM metrics m
              JOIN (SELECT tag_id, device_id, " . self::KEY_SQL . " AS key
                    FROM metrics_tag WHERE device_id <> '' AND name IN (" . self::NAMES . ")) s USING (tag_id)
@@ -97,12 +100,14 @@ final class DeviceSensors
              GROUP BY s.device_id, s.key, m.tag_id"
         );
         $out = [];
+        $times = [];
         foreach ($rows as $row) {
             $id = (int) $row['device_id'];
             $key = $row['key'];
             $value = (float) $row['last'];
             if (!isset($out[$id][$key]) || $value > $out[$id][$key]) {
                 $out[$id][$key] = $value;
+                $times[$id][$key] = (int) $row['at'];
             }
         }
         return $out;

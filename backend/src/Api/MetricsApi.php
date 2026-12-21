@@ -83,6 +83,9 @@ final class MetricsApi
                     last(value, time) FILTER (WHERE name = 'node_filesystem_avail_bytes' AND mountpoint = '/') AS disk_available,
                     last(value, time) FILTER (WHERE name = 'node_boot_time_seconds') AS boot_time,
                     max(value) FILTER (WHERE name IN ('node_hwmon_temp_celsius', 'node_thermal_zone_temp')) AS temp_max,
+                    extract(epoch FROM max(time) FILTER (WHERE name = 'node_memory_MemAvailable_bytes'))::bigint AS mem_time,
+                    extract(epoch FROM max(time) FILTER (WHERE name = 'node_filesystem_avail_bytes' AND mountpoint = '/'))::bigint AS disk_time,
+                    extract(epoch FROM max(time) FILTER (WHERE name IN ('node_hwmon_temp_celsius', 'node_thermal_zone_temp')))::bigint AS temp_time,
                     extract(epoch FROM max(time))::bigint AS time
              FROM v_metrics
              WHERE time > now() - interval '5 minutes' AND device_id IS NOT NULL " . ($ex ? "AND $ex " : '') . "
@@ -90,8 +93,8 @@ final class MetricsApi
         );
         // İşlemci kullanımı sayaçtan türetilir: boşta geçen sürenin pencere içindeki artış hızı.
         $cpu = Db::all(
-            "SELECT device_id, 1 - avg(idle_rate) AS cpu
-             FROM (SELECT device_id, cpu,
+            "SELECT device_id, 1 - avg(idle_rate) AS cpu, extract(epoch FROM max(t))::bigint AS time
+             FROM (SELECT device_id, cpu, max(time) AS t,
                           (max(value) - min(value)) / NULLIF(extract(epoch FROM max(time) - min(time)), 0) AS idle_rate
                    FROM v_metrics
                    WHERE time > now() - interval '5 minutes' AND name = 'node_cpu_seconds_total' AND mode = 'idle'
@@ -99,6 +102,7 @@ final class MetricsApi
              GROUP BY device_id"
         );
         $cpuByDevice = array_column($cpu, 'cpu', 'device_id');
+        $cpuTime = array_column($cpu, 'time', 'device_id');
         // Ağ trafiği: arayüz başına SON iki örnek arasındaki bayt artışı (tarama aralığı, varsayılan 60 sn),
         // tüm fiziksel arayüzlerin (kablolu + Wi-Fi; lo/docker vb. reshape.star'da elenir) toplamı. Başka arayüzün trafiğini
         // yeniden sayan köprü/tünel/bağ arayüzleri (br0, tailscale0, wg0, bond0…) hariçtir: yoksa trafik iki katına çıkıyordu.
@@ -106,8 +110,9 @@ final class MetricsApi
         $net = Db::all(
             "SELECT device_id,
                     sum(rate) FILTER (WHERE name = 'node_network_receive_bytes_total') * 8 / 1e6 AS rx_mbit,
-                    sum(rate) FILTER (WHERE name = 'node_network_transmit_bytes_total') * 8 / 1e6 AS tx_mbit
-             FROM (SELECT DISTINCT ON (device_id, name, device) device_id, name,
+                    sum(rate) FILTER (WHERE name = 'node_network_transmit_bytes_total') * 8 / 1e6 AS tx_mbit,
+                    extract(epoch FROM max(time))::bigint AS time
+             FROM (SELECT DISTINCT ON (device_id, name, device) device_id, name, time,
                           (value - prev_value) / NULLIF(extract(epoch FROM time - prev_time), 0) AS rate
                    FROM (SELECT device_id, name, device, time, value,
                                 lag(value) OVER w AS prev_value, lag(time) OVER w AS prev_time
@@ -122,7 +127,8 @@ final class MetricsApi
              GROUP BY device_id"
         );
         $netByDevice = array_column($net, null, 'device_id');
-        $sensors = DeviceSensors::latestAll();
+        $sensorTimes = [];
+        $sensors = DeviceSensors::latestAll($sensorTimes);
 
         $latest = [];
         foreach ($rows as $row) {
@@ -143,6 +149,19 @@ final class MetricsApi
                 'fan_rpm' => self::num($sensors[$id]['fan_rpm'] ?? null, 0),
                 'battery_v' => self::num($sensors[$id]['battery_v'] ?? null, 2),
                 'uptime_seconds' => $row['boot_time'] ? max(0, time() - (int) $row['boot_time']) : null,
+                // Her değerin ölçüm anı (epoch sn): grid hücresinin ipucu değerin hangi zamana ait olduğunu söyler
+                // (kullanıcı isteği 2026-12-21). Ağ: son ölçüm aralığının bittiği an. Sensörler: seçilen sensörün son örneği.
+                'times' => self::times([
+                    'cpu' => $cpuTime[$id] ?? null,
+                    'mem' => $row['mem_time'],
+                    'disk' => $row['disk_time'],
+                    'net' => $netByDevice[$id]['time'] ?? null,
+                    'cpu_temp' => $sensorTimes[$id]['cpu_temp'] ?? $row['temp_time'],
+                    'case_temp' => $sensorTimes[$id]['device_temp'] ?? $sensorTimes[$id]['acpi_temp'] ?? null,
+                    'disk_temp' => $sensorTimes[$id]['disk_temp'] ?? null,
+                    'fan_rpm' => $sensorTimes[$id]['fan_rpm'] ?? null,
+                    'battery_v' => $sensorTimes[$id]['battery_v'] ?? null,
+                ]),
             ];
         }
         return ['latest' => $latest ?: new \stdClass()];
@@ -155,6 +174,13 @@ final class MetricsApi
         // Gizli cihazın sensör geçmişi ayrıcalıklı olmayan kullanıcıya verilmez (sıradan "yok"; bkz. Core\PrivilegedMode).
         PrivilegedMode::guardDevice($id, $user);
         return ['sensors' => DeviceSensors::withRange($id) ?: new \stdClass()];
+    }
+
+    /** Ölçüm anları: boş olanlar atılır, kalanlar tamsayı (epoch sn). @return array|\stdClass boşsa {} (JSON nesne kalsın) */
+    private static function times(array $times): array|\stdClass
+    {
+        $out = array_map('intval', array_filter($times, fn($t) => $t !== null && $t !== ''));
+        return $out ?: new \stdClass();
     }
 
     private static function num(mixed $value, int $digits): ?float

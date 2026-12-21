@@ -121,6 +121,29 @@ qx.Class.define("ankamon.util.Format", {
       });
     },
 
+    /**
+     * Bir değerin ne zamana ait olduğu, ipuçları için (kullanıcı isteği 2026-12-21): 1 saatten yakınsa «3 dk. 10 sn. önce»,
+     * 24 saatten yakınsa «5 sa. 12 dk. önce (14:32)», daha eskiyse tam tarih ve saat («19.12.2026 08:05:11»).
+     * @param ms {Number} epoch milisaniye @return {String} zaman yoksa ""
+     */
+    whenText(ms) {
+      if (!ms) {
+        return "";
+      }
+      const diff = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+      if (diff >= 86400) {
+        return this.dateTime(ms);
+      }
+      const h = Math.floor(diff / 3600);
+      const m = Math.floor((diff % 3600) / 60);
+      const sec = diff % 60;
+      if (h) {
+        const clock = new Date(ms).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+        return `${h} sa. ${m} dk. önce (${clock})`;
+      }
+      return m ? `${m} dk. ${sec} sn. önce` : `${sec} sn. önce`;
+    },
+
     /** @param seconds {Number} epoch saniye; "3 dk önce" biçiminde döner */
     ago(seconds) {
       if (!seconds) {
