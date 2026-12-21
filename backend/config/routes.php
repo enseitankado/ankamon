@@ -146,6 +146,8 @@ return [
     ['GET',    '/api/command-logs',      [Api\CommandLogApi::class, 'index'],  'logs.command'],
     ['GET',    '/api/device-sessions',    [Api\SessionsApi::class, 'index'],    'logs'],
     ['GET',    '/api/device-uptime',      [Api\UptimeApi::class, 'index'],      'logs'],
+    // Ağ tarayıcısından çevrim içi aralıkları (zaman çizelgesindeki ince bar — bkz. Api\PresenceApi).
+    ['GET',    '/api/device-presence',    [Api\PresenceApi::class, 'index'],    'logs'],
     // Oturumlar ▸ Kullanımlar, Kullanım sıralaması: en uzun oturum süresi sıralamaları (bkz. SessionLeagueApi).
     ['GET',    '/api/session-league',    [Api\SessionLeagueApi::class, 'index'], 'logs'],
     // Oturumlar ▸ Kullanımlar, Teneffüsler: ders aralarında açık kalan cihazlar (bkz. BreakLeagueApi).

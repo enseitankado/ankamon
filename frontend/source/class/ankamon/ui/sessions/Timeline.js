@@ -41,9 +41,19 @@
  * çizelgenin sağ kenarına SCROLLBAR_PX genişliğinde bir çubuk çizilir (bkz. __syncScrollbar; tarayıcının kendi çubuğu
  * değil: Firefox onun genişletilmesine izin vermez). Satırlar sığıyorsa görünmez.
  *
+ * Satır sırası (kullanıcı isteği 2026-12-21): satırlar `order` alanına göre dizilir (setData'ya verilen satırlarda). setOrderable(true)
+ * iken soldaki satır adı fareyle (dokunmatikte parmakla) tutulup sürüklenir; satırlar sürükleme SIRASINDA yer değiştirir (vis
+ * groupEditable.order). Bırakınca "groupOrder" olayı yeni sırayı verir; kaydetmek çağıranın işidir. Sürükleme sürerken gelen setData
+ * bekletilir (tazeleme satırı elden almasın); kenara yaklaşınca liste kendiliğinden kayar. Esc sürüklemeyi başladığı sıraya döndürür.
+ *
+ * İnce alt bar (kullanıcı isteği 2026-12-21): arka plan öğesi (type "background") className "tm-pr tm-pr-on|tm-pr-off" ile satırın
+ * ALTINDA PRESENCE_PX yüksekliğinde renkli şerit olarak çizilir (yazısız; bkz. CSS). Satırlara bu yer setData'nın `barPx`
+ * argümanıyla ayrılır.
+ *
  * Olaylar: "changeRange" {start, end: Date} (kullanıcı kaydırma/yakınlaştırmayı bitirince ya da
  * setWindow/fit ile), "itemContextmenu" {item: öğe kimliği, event: DOM olayı}, "groupContextmenu"
- * {group: satır kimliği, event: DOM olayı} (soldaki satır adına sağ tıklama).
+ * {group: satır kimliği, event: DOM olayı} (soldaki satır adına sağ tıklama), "groupOrder" {order: satır kimlikleri, yukarıdan
+ * aşağı} (satır sürükleyip bırakınca).
  *
  * @asset(ankamon/vis/*)
  */
@@ -54,7 +64,8 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
     changeRange: "qx.event.type.Data",
     itemContextmenu: "qx.event.type.Data",
     itemClick: "qx.event.type.Data",
-    groupContextmenu: "qx.event.type.Data"
+    groupContextmenu: "qx.event.type.Data",
+    groupOrder: "qx.event.type.Data"
   },
 
   construct() {
@@ -82,6 +93,10 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
     ROW_PX: 31,
     LANE_PX: 28,
 
+    /** Satırın altındaki ince durum barının (çevrim içi / dışı) yüksekliği ve satıra eklenen yer (px). */
+    PRESENCE_PX: 5,
+    PRESENCE_ROOM_PX: 8,
+
     /**
      * Ctrl+tekerlek yalnız zaman eksenini ölçekler, satır yükseklikleri değişmez (kullanıcı isteği 2026-11-23). vis'in kendi
      * yığması (stack: true) çubukların PİKSEL çakışmasına bakar: uzaklaşınca kısa oturumlar üst üste biniyor, satırlar 29 px'ten
@@ -98,8 +113,9 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
      * birden çok cihazdaki oturumu gerçek eşzamanlılıktır; orada şeritler kalır.
      * @param groups {Array} {id, content} — style eklenir  @param items {Array} {group, start, end?, type?} — subgroup eklenir
      * @param singleLane {Boolean?} her satır tek şerit (cihaz görünümü)
+     * @param barPx {Number?} her satırın altına ince bar için eklenecek yer (px)
      */
-    assignLanes(groups, items, singleLane) {
+    assignLanes(groups, items, singleLane, barPx) {
       const T = ankamon.ui.sessions.Timeline;
       const byGroup = new Map();
       const laned = i => i.type !== "background" && i.type !== "box";
@@ -141,7 +157,7 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       // birkaç piksel kayıyor, aşağı inildikçe bilgisayar adları kendi satırlarından uzaklaşıyordu (kullanıcı isteği
       // 2026-11-27). İç kutuya verilen en az yükseklik ölçüme girer, iki taraf hep aynı yüksekliği alır.
       groups.forEach(g => {
-        g.style = `--tm-row-min: ${T.ROW_PX + (Math.max(1, lanesOf.get(g.id) || 1) - 1) * T.LANE_PX}px`;
+        g.style = `--tm-row-min: ${T.ROW_PX + (Math.max(1, lanesOf.get(g.id) || 1) - 1) * T.LANE_PX + (barPx || 0)}px`;
       });
     },
 
@@ -203,6 +219,17 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
         text-align: center; font-size: 12px; }
       .vis-item.vis-dot.tm-shot, .vis-item.vis-line.tm-shot { display: none; }
       .tm-nights-hidden .vis-grid.vis-vertical.vis-major { border-left: 2px solid #80868b; }
+      .vis-item.vis-background.tm-pr { background: none; }
+      .vis-item.vis-background.tm-pr::after { content: ""; position: absolute; left: 0; right: 0; bottom: 1px; height: 5px;
+        border-radius: 1px; }
+      .vis-item.vis-background.tm-pr-on::after, .tm-legend.tm-pr-on { background: #34a853; border-color: #34a853; }
+      .vis-item.vis-background.tm-pr-off::after, .tm-legend.tm-pr-off { background: #ee675c; border-color: #ee675c; }
+      .tm-legend.tm-pr { height: 5px !important; vertical-align: 2px !important; }
+      .tm-orderable .vis-labelset .vis-label { cursor: grab; }
+      .tm-orderable .vis-labelset .vis-label:hover { background: rgba(26,115,232,.06); }
+      .vis-labelset .vis-label.vis-group-is-dragging { cursor: grabbing; background: rgba(26,115,232,.14);
+        box-shadow: inset 3px 0 0 #1a73e8; }
+      .vis-foreground .vis-group.vis-group-is-dragging { background: rgba(26,115,232,.06); }
       .tm-legend { display: inline-block; width: 12px; height: 12px; border-radius: 2px;
         border: 1px solid; vertical-align: -2px; margin: 0 4px 0 10px; }
     `,
@@ -256,6 +283,102 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
     __scroller: null,
     __thumb: null,
     __nightsHidden: false,
+    __orderable: false,
+    __dragStart: null,
+    __autoScroll: null,
+
+    /**
+     * Satır adları sürüklenerek sıralanabilsin mi (bkz. sınıf başı not). Kütüphane yüklenmeden çağrılırsa ilk çizimde uygulanır.
+     * @param on {Boolean}
+     */
+    setOrderable(on) {
+      this.__orderable = !!on;
+      if (this.__timeline) {
+        this.__timeline.setOptions({ groupEditable: { order: this.__orderable, add: false, remove: false } });
+        this.__timeline.dom.root.classList.toggle("tm-orderable", this.__orderable);
+      }
+    },
+
+    /** Satır sürükleniyor mu (tazeleme o sırada veriyi değiştirmesin). */
+    isDragging() {
+      return !!(this.__timeline && this.__timeline.itemSet.groupTouchParams.isDragging);
+    },
+
+    /** @return {Array} satır kimlikleri, ekrandaki sırayla (yukarıdan aşağı) */
+    getGroupOrder() {
+      return this.__groups ? this.__groups.getIds({ order: "order" }) : [];
+    },
+
+    /**
+     * Sürüklemenin yardımcıları: başladığı sıra (Esc ile dönülür) ve kenarda kendiliğinden kaydırma. vis'in kendi sürüklemesi
+     * yalnız satırların yerini değiştirir; liste uzunsa görünmeyen satıra varılamıyordu.
+     */
+    __bindGroupDrag() {
+      const root = this.__timeline.dom.root;
+      const left = this.__timeline.dom.left;
+      left.addEventListener("pointerdown", () => {
+        if (this.__orderable) {
+          this.__dragStart = this.getGroupOrder().map(id => [id, this.__groups.get(id).order]);
+        }
+      }, true);
+      const stopScroll = () => {
+        clearInterval(this.__autoScroll);
+        this.__autoScroll = null;
+      };
+      root.addEventListener("pointermove", e => {
+        if (!this.isDragging()) {
+          stopScroll();
+          return;
+        }
+        const box = this.__timeline.dom.centerContainer.getBoundingClientRect();
+        const edge = 28;
+        const dir = e.clientY < box.top + edge ? -1 : e.clientY > box.bottom - edge ? 1 : 0;
+        stopScroll();
+        if (dir) {
+          this.__autoScroll = setInterval(() => {
+            if (!this.isDragging() || this.isDisposed()) {
+              stopScroll();
+              return;
+            }
+            this.__scrollTo(-this.__timeline.props.scrollTop + dir * 14);
+          }, 40);
+        }
+      });
+      root.addEventListener("pointerup", stopScroll);
+      this.__onKey = e => {
+        if (e.key !== "Escape" || !this.isDragging() || !this.__dragStart) {
+          return;
+        }
+        e.stopPropagation();
+        // Başlangıç sırasına dön ve sürüklemeyi bitir: vis tutulan satırı bırakınca ("group" boş) olay vermez, kaydedilmez.
+        const params = this.__timeline.itemSet.groupTouchParams;
+        const group = params.group;
+        params.group = null;
+        params.isDragging = false;
+        if (group) {
+          group.dom.label.classList.remove("vis-group-is-dragging");
+          group.dom.foreground.classList.remove("vis-group-is-dragging");
+        }
+        this.__groups.update(this.__dragStart.map(([id, order]) => ({ id, order })));
+        this.__dragStart = null;
+        stopScroll();
+        this.__applyPending();
+      };
+      document.addEventListener("keydown", this.__onKey, true);
+    },
+
+    __onKey: null,
+
+    /** Sürükleme sırasında bekletilen veriyi (tazeleme) uygular. */
+    __applyPending() {
+      qx.event.Timer.once(() => {
+        if (this.__pending && this.__timeline && !this.isDisposed() && !this.isDragging()) {
+          const p = this.__pending;
+          this.__pending = null;
+          this.setData(p.groups, p.items, p.singleLane, p.barPx);
+        }
+      }, this, 0);
+    },
 
     /**
      * Gece saatlerini (NIGHT_HOURS) çizelgeden çıkarır ya da geri getirir. Kütüphane yüklenmeden
@@ -273,6 +396,11 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
         // Görünen aralığın ucu gizli saate düştüyse kütüphane onu kaydırır: özet yeni aralıkla.
         this.__fireRange();
       }
+    },
+
+    /** @return {Boolean} gece saatleri gizli mi (bkz. setNightsHidden) */
+    getNightsHidden() {
+      return this.__nightsHidden;
     },
 
     /** vis "hiddenDates" seçeneği: günlük tekrarlanan tek gece aralığı (kapalıyken boş). */
@@ -406,10 +534,11 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
      * silinir — kullanıcının yakınlaştırdığı aralık ve kaydırma konumu korunur.
      * @param groups {Array} [{id, content, title?}]  @param items {Array} vis öğeleri
      */
-    setData(groups, items, singleLane) {
-      ankamon.ui.sessions.Timeline.assignLanes(groups, items, singleLane);
-      if (!this.__timeline) {
-        this.__pending = { groups, items, singleLane };
+    setData(groups, items, singleLane, barPx) {
+      ankamon.ui.sessions.Timeline.assignLanes(groups, items, singleLane, barPx);
+      if (!this.__timeline || this.isDragging()) {
+        // Sürükleme sürerken gelen veri bırakınca uygulanır.
+        this.__pending = { groups, items, singleLane, barPx };
         return;
       }
       this.__sync(this.__groups, groups);
@@ -477,7 +606,14 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
         stack: false,
         stackSubgroups: true,
         orientation: { axis: "top", item: "top" },
-        groupOrder: "content",
+        // Satır sırası `order` alanından (bkz. setOrderable); sürüklemede iki satırın değeri takas edilir.
+        groupOrder: "order",
+        groupOrderSwap: (a, b) => {
+          const v = a.order;
+          a.order = b.order;
+          b.order = v;
+        },
+        groupEditable: { order: this.__orderable, add: false, remove: false },
         // Tekerlek dikey kaydırır, Ctrl+tekerlek yakınlaştırır/uzaklaştırır (kullanıcı isteği; vis: zoomKey basılı değilken
         // tekerlek verticalScroll'a gider).
         verticalScroll: true,
@@ -499,6 +635,17 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       // Soldaki çubuk gizli: vis satır adlarının yanında ona yer ayırmasın (değeri yeniden boyutlanınca yine ölçüp yazar).
       Object.defineProperty(this.__timeline.props, "scrollbarWidth", { get: () => 0, set: () => {} });
       this.__timeline.dom.root.classList.toggle("tm-nights-hidden", this.__nightsHidden);
+      this.__timeline.dom.root.classList.toggle("tm-orderable", this.__orderable);
+      this.__bindGroupDrag();
+      this.__timeline.on("groupDragged", () => {
+        const start = (this.__dragStart || []).map(([id]) => id);
+        const order = this.getGroupOrder();
+        this.__dragStart = null;
+        if (order.join("\u0000") !== start.join("\u0000")) {
+          this.fireDataEvent("groupOrder", { order });
+        }
+        this.__applyPending();
+      });
       this.__timeline.on("changed", () => qx.event.Timer.once(this.__syncScrollbar, this, 0));
       this.__timeline.on("rangechanged", props => {
         if (props.byUser) {
@@ -538,13 +685,17 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       // "changed" çizim bitmeden gelir (panel konumları henüz yazılmamış): ölçüm bir tur sonra.
       this.__timeline.on("changed", () => qx.event.Timer.once(this.__placeHeader, this, 0));
       if (this.__pending) {
-        this.setData(this.__pending.groups, this.__pending.items, this.__pending.singleLane);
+        this.setData(this.__pending.groups, this.__pending.items, this.__pending.singleLane, this.__pending.barPx);
         this.__pending = null;
       }
     }
   },
 
   destruct() {
+    clearInterval(this.__autoScroll);
+    if (this.__onKey) {
+      document.removeEventListener("keydown", this.__onKey, true);
+    }
     if (this.__timeline) {
       this.__timeline.destroy();
     }
