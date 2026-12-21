@@ -808,7 +808,8 @@ qx.Class.define("ankamon.ui.Shell", {
       const prefs = this.__user.ui_prefs || (this.__user.ui_prefs = {});
       this.__navCollapsed = collapsed;
       if (collapsed) {
-        const w = ankamon.ui.TazeNav.RAIL_WIDTH;
+        const T = ankamon.ui.TazeNav;
+        const w = (ankamon.theme.Registry.navSpec() || {}).railText ? T.RAIL_TEXT_WIDTH : T.RAIL_WIDTH;
         this.__navPane.set({ minWidth: w, maxWidth: w, width: w });
       } else {
         this.__navPane.set({ minWidth: null, maxWidth: null, width: this.__savedNavWidth() });
@@ -820,7 +821,7 @@ qx.Class.define("ankamon.ui.Shell", {
       }
     },
 
-    /** Kart menülü temaların (Ankamon Taze, Ankamon 1…9) genişliği ayrı saklanır; simge şeritli olanların (duo) ayrıca. */
+    /** Kart menülü temaların (Ankamon Taze, Ankamon 1…10) genişliği ayrı saklanır; simge şeritli olanların (duo) ayrıca. */
     __navWidthKey() {
       const R = ankamon.theme.Registry;
       return !R.isTaze() ? "nav.width" : (R.navSpec() || {}).duo ? "nav.width.kartSeritli" : "nav.width.kart";

@@ -19,7 +19,8 @@ qx.Class.define("ankamon.theme.AnkamonSet", {
 
   statics: {
     /* nav: logo (dots: önünde pencere noktaları | title), user (top|bottom|bar), duo (solda ayrı simge şeridi), box (son kök açık kutuda), search (top|low),
-       kidIcons, expander (chevron|plus), badges (grup sayısı rozet), bars (kök satırlar başlık şeridi), vars (CSS değişkenleri; adlar ui.TazeNav CSS'inde). */
+       kidIcons, expander (chevron|plus|solid: dolu üçgen, ağaçta solda), badges (grup sayısı rozet), bars (kök satırlar başlık şeridi), appIcon (logo mavi karede, yazı iki tonlu), userBox (kullanıcı çerçeveli kutuda),
+       captions (ağaçta «Gruplar» başlığı), split (son kökten önce çizgi), railText (katlıyken simgenin altında adı), vars (CSS değişkenleri; adlar ui.TazeNav CSS'inde). */
     SPECS: {
       // Koyu lacivert kart, açık arama/seçim kutuları, pencere noktaları, altta açık kutu.
       1: {
@@ -155,12 +156,27 @@ qx.Class.define("ankamon.theme.AnkamonSet", {
           vars: { font: "'Ankamon Simge','Segoe UI','Noto Sans'", card: "#24262B", "card-sh": "inset 0 3px 0 #F26A21,0 6px 18px rgba(20,26,40,.22)", bd: "#34373E", rad: "10px", fg: "#E9ECF1", mut: "#99A1AE",
             hov: "#33363E", "on-bg": "#2F3B66", "on-fg": "#FFFFFF", "on-sh": "inset 0 0 0 1px #5E82F5", line: "#474B55", "inp-bg": "none", "inp-fg": "#FFFFFF", "inp-bd": "transparent",
             "inp-sh": "inset 0 -1px 0 #5E82F5", ic: "#C9D0DB", "kid-ic": "#86A0FA", "bar-row": "#383C46", badge: "#0C1014", "badge-fg": "#3BE283", rr: "4px", rh: "31px" } }
+      },
+      // Beyaz kart: uygulama simgesi gibi mavi logo, iki tonlu yazı, çerçeveli kullanıcı kutusu, dolu klasörlü ağaç; katlıyken simge + altında adı.
+      // (Kullanıcının ornek3 görseli 2026-12-22; aynı görselin mavi şeritli menüsü Ankamon 5'tir.)
+      10: {
+        accent: "#2F45E6", tint: ["#0F1220", "#FFFFFF"], font: ["Inter", "Open Sans", "Noto Sans", "Segoe UI", "Helvetica Neue", "Arial", "sans-serif"],
+        app: { bg: "#E8EFF7", nav: "#E8EFF7", border: "#DCE3ED", text: "#14161F", muted: "#626B7D", header: "#F3F6FB", ok: "#0B7A3B", warn: "#A85400", error: "#C4231C" },
+        skin: ".qx-button-box,.qx-button-box-hovered,.qx-button-box-pressed{border-radius:8px!important;border-color:#DCE1EA!important;box-shadow:0 1px 2px rgba(16,24,40,.05)!important}" +
+          ".qx-button-box-hovered{border-color:#AEBBFA!important;background:#F1F5FF!important}.qx-button-box-pressed{border-color:#2F45E6!important;background:#E6EEFF!important}" +
+          ".qx-primary-button-box,.qx-primary-button-box-hovered,.qx-primary-button-box-pressed{border-radius:8px!important;border-color:transparent!important;background:linear-gradient(135deg,#1570EF,#2F45E6)!important}" +
+          ".qx-primary-button-box-hovered{background:linear-gradient(135deg,#0F5FD0,#2437C9)!important}" +
+          ".qx-window{border-radius:12px!important;border:1px solid #DCE3ED!important;box-shadow:0 18px 44px rgba(30,45,90,.2)!important}.qx-menu{border-radius:10px!important}",
+        stage: { bd: "#D5DEEA" },
+        nav: { logo: "title", appIcon: true, user: "top", userBox: true, search: "top", kidIcons: true, expander: "solid", captions: true, split: true, railText: true,
+          vars: { font: "'Ankamon Simge',Inter,'Open Sans','Noto Sans'", card: "#FFFFFF", "card-sh": "0 1px 3px rgba(30,45,90,.12)", bd: "#D5DEEA", rad: "12px", fg: "#14161F", mut: "#6B7385", hov: "#F3F4F7",
+            "on-bg": "#E8F0FF", "on-fg": "#2F45E6", "in-fg": "#2F45E6", line: "#E3E7EE", "inp-bg": "#F5F7FA", "inp-fg": "#14161F", "inp-bd": "transparent", ic: "#3C4353", "kid-ic": "#5B67FA", rr: "7px", rh: "33px" } }
       }
     },
 
     __built: {},
 
-    /** @return {Object} qx Meta teması (n: 1…9) */
+    /** @return {Object} qx Meta teması (n: 1…10) */
     theme(n) {
       if (this.__built[n]) {
         return this.__built[n];

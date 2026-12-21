@@ -86,6 +86,8 @@ qx.Class.define("ankamon.ui.TazeNav", {
     /** Açık menünün varsayılan bölme genişliği (öteki temalardaki NAV_DEFAULT ile aynı) ve simge şeridi genişliği. */
     PANE_WIDTH: 250,
     RAIL_WIDTH: 62,
+    /** Katlıyken simgelerin altında adı da yazan temada (spec.railText) şerit genişliği. */
+    RAIL_TEXT_WIDTH: 96,
     /** Solda ayrı simge şeridi olan temalarda (spec.duo) bölmeye eklenen genişlik. */
     BAR_WIDTH: 46,
 
@@ -192,6 +194,21 @@ qx.Class.define("ankamon.ui.TazeNav", {
       /* Ayrı şeritli temada katlanınca yalnız o şerit kalır */
       ".atz.duo.rail .atz-main{display:none}.atz.duo.rail .atz-bar{margin:0;width:100%;padding-top:36px;border-radius:var(--rad)}",
       ".atz.duo.rail .atz-fold{color:var(--bar-fg)}.atz.duo.rail .atz-fold:hover{background:var(--bar-on)}",
+      /* Ankamon 10: uygulama simgesi logo, çerçeveli kullanıcı kutusu, çizgisiz ağaç (solda dolu üçgen), katlıyken simge + ad */
+      ".atz-mark.app{background:linear-gradient(145deg,#1CA0FF,#2F45E6);color:#fff;border-radius:8px;padding:4px;box-shadow:0 1px 3px rgba(47,69,230,.35)}",
+      ".atz-brand i{font-style:normal;color:var(--mut)}.atz.appicon .atz-logo{font-size:17px;gap:9px;margin-bottom:10px}",
+      ".atz.userbox:not(.rail) .atz-user{height:44px;border:1px solid var(--line);border-radius:8px;padding:0 9px 0 7px}",
+      ".atz.userbox:not(.rail) .atz-user:hover{background:var(--hov)}",
+      ".atz.split .atz-sep{display:block;height:2px;background:var(--line);margin:9px 3px}",
+      ".atz.solid .atz-kids>li::before,.atz.solid .atz-kids>li::after{display:none}",
+      ".atz.solid .atz-kids,.atz-fly.solid .atz-kids .atz-kids{margin-left:5px;padding-left:9px}.atz-fly.solid .atz-kids>li::before,.atz-fly.solid .atz-kids>li::after{display:none}",
+      ".solid .atz-kids .atz-row{gap:6px;padding-left:3px}.solid .atz-kids .atz-chev{order:-1;margin:-6px 0;padding:6px 3px}",
+      ".atz-cap{font-size:.84em;letter-spacing:.04em;text-transform:uppercase;color:var(--mut);padding:8px 0 4px 4px}",
+      ".atz-dot{width:15px;flex:none;display:flex;justify-content:center}.atz-dot::before{content:'';width:5px;height:5px;border-radius:50%;background:var(--kid-ic);opacity:.55}",
+      ".atz.rail.railtext .atz-row{width:100%;height:auto;min-height:50px;flex-direction:column;justify-content:center;gap:4px;padding:7px 0 6px;margin:2px 0}",
+      ".atz.rail.railtext .atz-main .atz-row .atz-text{display:block;flex:none;max-width:100%;font-size:11px;font-weight:500;line-height:1.2;text-align:center;white-space:normal;color:var(--mut)}",
+      ".atz.rail.railtext .atz-main .atz-row.on .atz-text{color:inherit}",
+      ".atz.rail.railtext .atz-user.up{order:9;margin:6px 0 0;padding:8px 0 0;border:0;border-top:1px solid var(--line);width:100%;height:46px}.atz.rail.railtext .atz-fold{right:30px}.atz.rail.railtext .atz-main{padding:9px 4px}.atz.rail .atz-user>svg{display:none!important}",
       /* Uçan alt menü */
       ".atz-fly{position:fixed;z-index:50000;min-width:170px;max-width:340px;overflow-y:auto;background:var(--fly);border-radius:min(var(--rad),14px);scrollbar-width:thin;",
       "box-shadow:0 14px 36px rgba(0,0,0,.25),0 0 0 1px var(--line);padding:5px}",
@@ -322,12 +339,22 @@ qx.Class.define("ankamon.ui.TazeNav", {
       return ankamon.ui.IconSet.svg(name, size, "display:block");
     },
 
+    /** Dolu klasör: çizgi klasör simgesinin dış çevresi (yolun ilk parçası). */
+    __solidFolder() {
+      return `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="pointer-events:none"><path d="${ankamon.ui.IconSet.PATHS.folder.split("Z")[0]}Z"/></svg>`;
+    },
+
+    __triangle(open) {
+      return `<svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true" style="pointer-events:none"><path d="${open ? "M1 3H9L5 8Z" : "M3 1L8 5L3 9Z"}"/></svg>`;
+    },
+
     /** Temanın değişkenleri ve biçim sınıfları (kart ve uçan kutu için ortak). */
     __dress(el) {
       const spec = this.__spec;
       const vars = Object.assign({}, ankamon.ui.TazeNav.VARS, spec.vars);
       Object.keys(vars).forEach(key => el.style.setProperty("--" + key, vars[key]));
-      ["duo", "box", "tiles", "duotone", "badges", "frame", "caps", "bars"].forEach(key => el.classList.toggle(key, !!spec[key]));
+      ["duo", "box", "tiles", "duotone", "badges", "frame", "caps", "bars", "appIcon", "userBox", "split", "railText"].forEach(key => el.classList.toggle(key.toLowerCase(), !!spec[key]));
+      el.classList.toggle("solid", spec.expander === "solid");
       el.classList.toggle("plusline", spec.expander === "plus");
       el.classList.toggle("ubar", spec.user === "bar");
       el.classList.toggle("plain", !vars["card-img"] || vars["card-img"] === "none");
@@ -360,11 +387,14 @@ qx.Class.define("ankamon.ui.TazeNav", {
         const dots = this.__el("span", "atz-dots", logo);
         ["#F0655A", "#F6BE4F", "#62C554"].forEach(color => { this.__el("i", null, dots).style.background = color; });
       }
-      const mark = this.__el("span", spec.logoBox ? "atz-mark boxed" : "atz-mark", logo);
-      mark.innerHTML = ankamon.ui.Logo.icon(spec.logoBox ? 18 : 24, "currentColor", true);
+      const mark = this.__el("span", spec.appIcon ? "atz-mark app" : spec.logoBox ? "atz-mark boxed" : "atz-mark", logo);
+      mark.innerHTML = ankamon.ui.Logo.icon(spec.appIcon ? 22 : spec.logoBox ? 18 : 24, "currentColor", true);
       mark.title = "Geliştiriciye yazın: eleştiri, öneri, teşekkür…";
       mark.addEventListener("click", () => ankamon.ui.DeveloperContactWindow.open());
-      this.__el("span", "atz-brand", logo, "Ankamon"); // bütün kart temalarında (kullanıcı isteği 2026-12-20)
+      const brand = this.__el("span", "atz-brand", logo, spec.appIcon ? "Anka" : "Ankamon"); // bütün kart temalarında (kullanıcı isteği 2026-12-20)
+      if (spec.appIcon) {
+        this.__el("i", null, brand, "mon");
+      }
 
       this.__fold = this.__el("button", "atz-fold", root);
       this.__fold.type = "button";
@@ -592,7 +622,9 @@ qx.Class.define("ankamon.ui.TazeNav", {
       const icon = depth === 1 ? this.__iconOf(item) : !spec.kidIcons ? null
         : group ? (open ? "folderOpen" : "folder") : ownPage ? this.__iconOf(item) : null;
       if (icon) {
-        this.__el("span", "atz-ic", row).innerHTML = this.__svg(icon, depth === 1 ? 16 : 15);
+        this.__el("span", "atz-ic", row).innerHTML = spec.expander === "solid" && group ? this.__solidFolder() : this.__svg(icon, depth === 1 ? (rail && spec.railText ? 19 : 16) : 15);
+      } else if (spec.expander === "solid") {
+        this.__el("span", "atz-dot", row);
       }
       const text = group ? group.name : ankamon.ui.ShellNavPath.text(item);
       this.__el("span", "atz-text", row, text);
@@ -604,12 +636,12 @@ qx.Class.define("ankamon.ui.TazeNav", {
       const toggle = () => item.setOpen(!item.getOpen());
       if (kids.length) {
         const chev = this.__el("span", "atz-chev", row);
-        chev.innerHTML = this.__svg(spec.expander === "plus" ? (open ? "minus" : "plus") : open ? "angleDown" : "angleRight", 11);
+        chev.innerHTML = spec.expander === "solid" && depth > 1 ? this.__triangle(open) : this.__svg(spec.expander === "plus" ? (open ? "minus" : "plus") : open ? "angleDown" : "angleRight", 11);
         chev.addEventListener("click", e => {
           e.stopPropagation();
           toggle();
         });
-      } else if (group) {
+      } else if (group || (spec.expander === "solid" && depth > 1)) {
         // Alt menüsü (Oturumlar, Ahenk…) olmayan grup: ok kadar boşluk — çevrim içi/toplam sayıları alt alta hizalı kalır.
         this.__el("span", "atz-chev ghost", row).innerHTML = this.__svg("angleRight", 11);
       }
@@ -641,7 +673,13 @@ qx.Class.define("ankamon.ui.TazeNav", {
       }
       if (open && !rail) {
         const ul = this.__el("ul", "atz-kids", parent);
-        kids.forEach(child => this.__renderItem(child, this.__el("li", null, ul), depth + 1, inFly));
+        const first = this.__spec.captions && depth === 1 ? kids.find(child => this.__isGroupNode(child)) : null;
+        kids.forEach(child => {
+          if (child === first) {
+            this.__el("li", "atz-cap", ul, "Gruplar");
+          }
+          this.__renderItem(child, this.__el("li", null, ul), depth + 1, inFly);
+        });
       }
     },
 

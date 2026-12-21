@@ -65,6 +65,7 @@ qx.Class.define("ankamon.theme.Registry", {
       "ankamon-7": { ank: 7, label: "Ankamon 7", fluent: true, taze: true },
       "ankamon-8": { ank: 8, label: "Ankamon 8", fluent: true, taze: true },
       "ankamon-9": { ank: 9, label: "Ankamon 9", fluent: true, taze: true },
+      "ankamon-10": { ank: 10, label: "Ankamon 10", fluent: true, taze: true },
       "macos-dark": { theme: ankamon.theme.ThemeMacDark, label: "macOS Koyu", fluent: true },
       "gnome-light": { theme: ankamon.theme.ThemeGnomeLight, label: "GNOME Açık (Linux)", fluent: true },
       "gnome-dark": { theme: ankamon.theme.ThemeGnomeDark, label: "GNOME Koyu (Linux)", fluent: true },
