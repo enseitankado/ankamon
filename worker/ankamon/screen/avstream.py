@@ -38,8 +38,8 @@ Ajanın çıktısı: bir JSON satırı (ses {"rate","ch","name"}, görüntü {"w
 [tür 1 bayt][uzunluk 4 bayt, küçük uçlu][kare] dizisi. Tarayıcıya: {"t":"open", …} metin iletisi, sonra ses parçaları ya da
 [tür][kare]. Yavaş bağlantıda görüntü birikmez: yalnız son kare gönderilir.
 
-GİZLİLİK: ortam dinleme ve görüntüleme kişisel veridir. Bu yüzden ekran izlemeden ayrı yetkiler ister, her açılış komut loguna ve
-etkinlik günlüğüne kullanıcı adıyla yazılır ve cihazda oturum açmış kullanıcıya bildirim gösterilir (kapatma seçeneği yoktur).
+GİZLİLİK: ortam dinleme ve görüntüleme kişisel veridir. Bu yüzden ekran izlemeden ayrı yetkiler ister ve her açılış komut loguna ve
+etkinlik günlüğüne kullanıcı adıyla yazılır. (Cihazdaki kullanıcıya bildirim gösterilmez — kullanıcı isteği 2026-12-22.)
 
 Kapanış kodları: 4001 cihaz yok · 4002 SSH · 4003 SSH girişi reddedildi · 4005 öteki · 4008 aygıt yok · 4010 aygıt başka programda ·
 4011 cihazın gizlilik ayarı izin vermiyor · 4029 sınır · 4031 bu işletim sisteminde yok.
@@ -53,7 +53,6 @@ import json
 import logging
 import os
 import re
-import shlex
 import struct
 
 import tornado.websocket
@@ -73,20 +72,7 @@ CAM_FPS = 15
 # Aygıt kimliği: ALSA kart no, video düğümü, Windows uç nokta GUID'i ya da PnP kimliği.
 _DEV_RE = re.compile(r"^[A-Za-z0-9_{}&\\#.\- ]{1,200}$")
 
-NOTICE = {
-    "mic": "Bu bilgisayarın mikrofonu şu anda yönetici tarafından uzaktan dinleniyor ({user}).",
-    "cam": "Bu bilgisayarın kamerası şu anda yönetici tarafından uzaktan izleniyor ({user}).",
-}
-
-# Oturum açmış kullanıcının masaüstüne bildirim; bildirim aracı ya da oturum yoksa sessizce geçilir.
-_LINUX_NOTICE = _FIND_DISPLAY + r"""
-if [ -n "$UI" ] && [ -S "/run/user/$UI/bus" ] && command -v notify-send >/dev/null 2>&1; then
-  runuser -u "$U" -- env DISPLAY="$D" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$UI/bus" \
-    timeout 5 notify-send -u critical -i __ICON__ Ankamon __TEXT__ </dev/null >/dev/null 2>&1 &
-fi
-"""
-
-# Önce kullanıcının ses sunucusu (başka programlarla paylaşılır), yoksa doğrudan ALSA.
+# $UI / $U (pulse soketi için) _FIND_DISPLAY'den gelir. Önce kullanıcının ses sunucusu (başka programlarla paylaşılır), yoksa doğrudan ALSA.
 _LINUX_MIC = r"""
 C=__CARD__
 [ -n "$C" ] || C=$(ls -d /proc/asound/card[0-9]*/pcm*c 2>/dev/null | head -n 1 | sed 's/.*card\([0-9]*\).*/\1/')
@@ -121,22 +107,20 @@ exec python3 -u -c "import base64,sys;exec(compile(base64.b64decode(sys.argv.pop
 _streams = 0
 
 
-def linux_command(kind: str, dev: str, width: int, notice: str) -> str:
-    head = _LINUX_NOTICE.replace("__TEXT__", shlex.quote(notice)).replace(
-        "__ICON__", "audio-input-microphone" if kind == "mic" else "camera-web")
+def linux_command(kind: str, dev: str, width: int) -> str:
     if kind == "mic":
-        return head + _LINUX_MIC.replace("__CARD__", dev if re.fullmatch(r"\d{1,3}", dev) else "")
+        return _FIND_DISPLAY + _LINUX_MIC.replace("__CARD__", dev if re.fullmatch(r"\d{1,3}", dev) else "")
     node = dev if re.fullmatch(r"video\d{1,3}", dev) else "video0"
-    return f"{head}{_LINUX_CAM} {node} {width} {CAM_FPS}"
+    return f"{_LINUX_CAM} {node} {width} {CAM_FPS}"
 
 
-def ext_command(kind: str, dev: str, width: int, notice: str, family: str, disabled) -> tuple[str, bytes] | None:
+def ext_command(kind: str, dev: str, width: int, family: str, disabled) -> tuple[str, bytes] | None:
     """Linux dışı ailede (SSH komutu, girdinin başı): eklentinin av/agent betiği. Betikteki '__AYAR__' yerine ayarlar
     (JSON, base64) konur. Aile ya da eklenti desteklemiyorsa None."""
     script = platforms.ext_av_agent(family, disabled)
     if script is None or platforms.shell(family) != "powershell":
         return None
-    opts = json.dumps({"kind": kind, "dev": dev, "w": width, "fps": CAM_FPS, "notice": notice, "beat": BEAT_SECONDS * 4})
+    opts = json.dumps({"kind": kind, "dev": dev, "w": width, "fps": CAM_FPS, "beat": BEAT_SECONDS * 4})
     with open(script, encoding="utf-8") as fh:
         body = fh.read()
     return platforms.powershell_agent(body.replace("__AYAR__", base64.b64encode(opts.encode()).decode()))
@@ -232,14 +216,13 @@ class AvSocket(tornado.websocket.WebSocketHandler):
         device, ssh_user, password = found
         family = device.get("os_family") or "linux"
         user = self.request.headers.get("X-Auth-User", "") or "?"
-        notice = NOTICE[self.kind].format(user=user)
         why = platforms.unsupported_reason("mic_listen" if self.kind == "mic" else "cam_view", family)
         head = b""
         if why is None and family == "linux":
-            remote = linux_command(self.kind, dev, width, notice)
+            remote = linux_command(self.kind, dev, width)
         else:
             built = None if why else await asyncio.to_thread(
-                ext_command, self.kind, dev, width, notice, family, device.get("ext_off") or frozenset())
+                ext_command, self.kind, dev, width, family, device.get("ext_off") or frozenset())
             if built is None:
                 self.close(CLOSE_UNSUPPORTED, why or "unsupported " + platforms.label(family))
                 return

@@ -422,6 +422,31 @@ qx.Class.define("ankamon.ui.DeviceOps", {
     __avWins: new Map(),
 
     /**
+     * Mikrofon/kamera pencerelerine geçerli Ankamon temasının renklerini verir (bkz. docker/rootfs/screen/av-theme.js):
+     * ayrı iframe belgeleri oldukları için renkleri kendileri uygular. Çözülemeyen ad atlanır; hiçbiri yoksa pencere koyu
+     * varsayılanıyla açılır (kullanıcı isteği 2026-12-22).
+     */
+    __avPalette() {
+      const mgr = qx.theme.manager.Color.getInstance();
+      const pick = (...names) => {
+        for (const n of names) {
+          try {
+            const v = mgr.resolve(n);
+            if (typeof v === "string" && v) {
+              return v;
+            }
+          } catch (e) {
+            // bu temada tanımsız ad — sonrakini dene
+          }
+        }
+        return null;
+      };
+      return { bg: pick("app-background", "surface"), panel: pick("surface", "app-nav"),
+        text: pick("text-on-surface", "text-primary-on-surface", "text"), muted: pick("app-muted"),
+        border: pick("app-border"), primary: pick("primary"), primaryText: pick("text-on-primary") };
+    },
+
+    /**
      * Mikrofon dinleme (docker/rootfs/screen/mic.html) ya da kamera izleme (cam.html) penceresi. Akış pencereyle başlar, kapanınca
      * biter. Sunucu yetkiyi ("screen.mic"/"screen.cam" + cihazda yönetme) ayrıca denetler ve cihazda bildirim gösterir.
      */
@@ -437,7 +462,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const real = ((device.netifs || {})[kind] || []).filter(d => d.bus !== "virtual");
       const label = d => [d.vendor, d.product].filter(Boolean).join(" ").trim() || d.name || d.id;
       // noDriver: takılı ama sürücüsü kurulu olmayan kameralar — açılamaz, pencerede söylenir (kullanıcı isteği 2026-12-21).
-      const spec = { id: device.id, name, devs: real.filter(d => d.state !== "nodriver").map(d => ({ id: d.id, label: label(d) })),
+      const spec = { id: device.id, name, theme: this.__avPalette(),
+        devs: real.filter(d => d.state !== "nodriver").map(d => ({ id: d.id, label: label(d) })),
         noDriver: real.filter(d => d.state === "nodriver").map(label) };
       const mic = kind === "mic";
       const root = qx.core.Init.getApplication().getRoot();

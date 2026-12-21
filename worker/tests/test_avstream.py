@@ -42,10 +42,15 @@ from ankamon.screen import avstream  # noqa: E402
 class AvStreamTest(unittest.TestCase):
     def test_linux_command_is_valid_shell_and_injection_free(self):
         for kind, dev in (("mic", "2"), ("cam", "video0"), ("mic", "2; reboot"), ("cam", "x$(id)")):
-            cmd = avstream.linux_command(kind, dev, 1280, "Ali'nin; $(id) bildirimi")
-            self.assertNotIn("reboot", cmd)
+            cmd = avstream.linux_command(kind, dev, 1280)
+            self.assertNotIn("reboot", cmd)          # geçersiz aygıt kimliği betiğe geçmez (regex ile süzülür)
             self.assertNotIn("x$(id)", cmd)
             self.assertEqual(subprocess.run(["sh", "-n"], input=cmd.encode()).returncode, 0)
+
+    def test_no_notice_to_device(self):
+        # Cihazdaki kullanıcıya bildirim gösterilmez (kullanıcı isteği 2026-12-22).
+        self.assertNotIn("notify-send", avstream.linux_command("mic", "2", 1280))
+        self.assertFalse(hasattr(avstream, "NOTICE"))
 
     def test_device_id_filter(self):
         for ok in ("2", "video0", "{A7CCAAAC-82A0-4101-AE7E-2971A6EB6D14}", "USB\\VID_534D&PID_2109&MI_00\\6&194D&0&0000"):
