@@ -49,6 +49,11 @@ qx.Class.define("ankamon.ui.devices.ScreenFrame", {
       return this.__owner === owner ? this.__iframe : null;
     },
 
+    /** iframe, menüden başka sayfaya geçilirken ekranda tutulan eski sayfada mı duruyor (bkz. ui.PageSwitch). */
+    isOnHeldPage() {
+      return !!(this.__iframe && this.__iframe.closest("." + ankamon.ui.PageSwitch.HELD));
+    },
+
     /**
      * Sayfa görünür oldu: iframe'i onun kabına alır. Önceki sahibe screenFrameLost() ile haber verilir.
      * @param owner {Object} screenFrameLost() işlevi olan sayfa

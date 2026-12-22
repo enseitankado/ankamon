@@ -92,6 +92,8 @@ qx.Class.define("ankamon.ui.Shell", {
       }
     }
     this.__stack = new qx.ui.container.Stack().set({ padding: [4, 10, 10, 10] }); // üstte az boşluk (kullanıcı isteği 2026-11-13: görünür alan)
+    this.__seen = {};
+    this.__switch = new ankamon.ui.PageSwitch(this.__stack); // geçişte içerik alanı hiç boş kalmaz (kullanıcı isteği 2026-12-23)
     // flex ÇIPLAK SAYI olarak verilemez (qx.ui.core.Widget.__addHelper options'ı doğrudan
     // setLayoutProperties()'e geçirir, obje bekler) — bare "1" sessizce yok sayılıyordu, Stack
     // hiç flex almıyordu; bu da SplitPane'in dar pencerede navPane+stack toplamını (daralmayan
@@ -143,6 +145,7 @@ qx.Class.define("ankamon.ui.Shell", {
     } catch (e) {
       // sessionStorage erişilemiyor — ilk sayfaya düş.
     }
+    this.__startHistory();
     // Tarayıcı yenilenince (F5) en son açık sayfa/sekmeye dönülür (kullanıcı isteği 2026-11-12): ağaçta her seçim
     // sessionStorage'a yazılır (bkz. __rememberNav) — sekmeye özel, sekme kapanınca unutulur.
     let lastNav = null;
@@ -210,7 +213,7 @@ qx.Class.define("ankamon.ui.Shell", {
       const { page: widget, tab } = msg.getData();
       const id = Object.keys(this.__pages).find(k => this.__pages[k] === widget);
       const page = id && ankamon.ui.Shell.PAGES.find(p => p.id === id);
-      if (page && this.__stack.getSelection()[0] === this.__scrolls[id]) {
+      if (page && !this.isDisposed() && this.__switch.current() === this.__scrolls[id]) {
         this.__selectTabLeaf(page, tab);
       }
     });
@@ -302,8 +305,13 @@ qx.Class.define("ankamon.ui.Shell", {
     // Sol menü genişliği (piksel): varsayılan ve kayıtlı değerin uygulanacağı sınırlar.
     NAV_DEFAULT: 250,
     /** Menü yazı boyutu (px, kullanıcı isteği 2026-12-12): A− / A+ ile 1 px adımla; tercih users.ui_prefs["nav.fontSize"]. */
-    /** Sayfa açılırken içeriğin gösterilmeden beklendiği en uzun süre (bkz. __revealWhenReady). */
-    REVEAL_MAX_MS: 1200,
+    /**
+     * Sayfaların boşta önceden kurulması (bkz. __preloadSoon): kullanıcı bu kadar süre hiçbir şeye dokunmadıysa sıradaki sayfa
+     * kurulur; dokunduysa bu kadar sonra yeniden bakılır.
+     */
+    PRELOAD_IDLE_MS: 1200,
+    /** Menüdeki bir seçim art arda birkaç düğüm seçebilir (klasör → yaprağı → sekmesi): geçmişe bu süre sonunda tek kayıt yazılır. */
+    HISTORY_MS: 60,
     NAV_FONT_DEFAULT: 13,
     NAV_FONT_MIN: 10,
     NAV_FONT_MAX: 20,
@@ -329,7 +337,8 @@ qx.Class.define("ankamon.ui.Shell", {
     // kendiliğinden girer (bkz. ui.ShellNavPath); sayfaya ayrıca başlık yazılmaz.
     PAGES: [
       // retap: ağaçta zaten seçili düğüme yeniden tıklamak sayfayı yeniler (sayfada "Yenile" düğmesi yok).
-      { id: "dashboard", label: "Genel bakış", feature: "dashboard", retap: true, create: u => new ankamon.page.Dashboard(u) },
+      // prefetch: menüde satıra basılınca önceden istenecek adresler — sayfanın _refresh'inin istedikleriyle AYNI (bkz. navPrefetch).
+      { id: "dashboard", label: "Genel bakış", feature: "dashboard", retap: true, prefetch: () => ["/dashboard"], create: u => new ankamon.page.Dashboard(u) },
       // Cihazlar (kullanıcı isteği 2026-11-06): altında "Liste" (bu sayfa — liste/ekran seçimi sayfanın içinde, bkz.
       // page.Devices), Sensörler ve eklenti sekmeleri (Ahenk; "diagnose" sayfasının sekmeleri, inline). selfLeaf: sayfanın
       // kendisi ağaçta ilk alt seçenek olarak da durur; Cihazlar'a tıklamak onu seçer (varsayılan seçenek).
@@ -339,7 +348,8 @@ qx.Class.define("ankamon.ui.Shell", {
       // 2026-11-23 (kullanıcı isteği): "Akıllı Tahtalar" sabit menü değil, bir VARLIK GRUBU. "Ağ" kökünün kendi yaprağı yok
       // (tıklanınca Varlıklar açılır); bu sayfa (araç çubuğu, Liste/Ekranlar) her grubun düğümünde o grubun üyeleriyle açılır
       // (setGroup — cihaz kaydı olmayan üyeler pasif satır, araç çubuğu yalnız yönetilebilirlerde). Bkz. __syncAssetGroups.
-      { id: "devices", label: "Ağ", feature: "devices", create: u => new ankamon.page.Devices(u) },
+      { id: "devices", label: "Ağ", feature: "devices",
+        prefetch: nav => (nav.group ? [`/devices?group=${nav.group}`, "/metrics/latest"] : []), create: u => new ankamon.page.Devices(u) },
       // parent: ağaçta o sayfanın düğümünün ALTINDA. Üst sayfa kullanıcıya kapalıysa kökte gösterilir — bkz. __createTree.
       // collapsed: kökte olsa da katlı başlar (uzun sekme listesi menüyü doldurmasın — bkz. __rememberOpen).
       // Sekmeleri ağaçta da (kullanıcı isteği: zaman çizelgesi sol menüden açılsın). key: Oturumlar sekmesinde
@@ -366,6 +376,7 @@ qx.Class.define("ankamon.ui.Shell", {
         "anomalies.kinds"], collapsed: true, create: u => new ankamon.page.Anomalies(u),
         // defaultTab: Sağlık düğümüne basınca her zaman Durum açılır (kullanıcı isteği 2026-11-24).
         defaultTab: "status",
+        prefetch: nav => (nav.can("anomalies.status") ? ["/device-health"] : []),
         // Sekmeleri sol menüde görünmez, yalnız üst yol gösteriminde ve sayfanın sekme çubuğunda (kullanıcı isteği 2026-12-04 —
         // bkz. __buildNode tabsInPathOnly). Eklenti sayfaları da aynı bayrağı verebilir (Extensions.addPage).
         tabsInPathOnly: true,
@@ -390,6 +401,7 @@ qx.Class.define("ankamon.ui.Shell", {
       // sensör verisi geldiyse), eklenti sekmeleri/Ahenk (grupta ≥1 akıllı tahta varsa). Bkz. __groupNode.
       { id: "diagnose", label: "Sensörler", features: ["metrics", "diagnose"], groupScoped: true, collapsed: true,
         create: u => new ankamon.page.Maintenance(u),
+        prefetch: nav => (nav.tab === "metrics" ? ["/metrics/coverage"].concat(nav.group ? [`/devices?group=${nav.group}`] : []) : []),
         tabs: () => [{ key: "metrics", label: "Sensörler", feature: "metrics" }]
           .concat(ankamon.ext.Extensions.maintenanceTabs().map(t => ({ key: t.key, label: t.label, feature: t.feature }))) },
       // Loglar Sistem'in altında (kullanıcı isteği 2026-11-06); Sistem'e yetkisi olmayanlarda kökte (bkz. __createTree).
@@ -408,6 +420,7 @@ qx.Class.define("ankamon.ui.Shell", {
       // varlık grupları Ağ'ın DOĞRUDAN altında (bkz. __syncAssetGroups); grup seçilince AYNI sayfa o grubun üyelerine süzülür
       // (page.Network setGroup — kendi taraması yok, Varlıklar'dan türer).
       { id: "network", label: "Varlıklar", feature: "network", parent: "devices", first: true, noIcon: true,
+        prefetch: nav => ["/network", `/network/devices?network=${nav.network}`, "/network/groups"].concat(nav.can("devices") ? ["/devices?all=1"] : []),
         create: u => new ankamon.page.Network(u) },
       // Ankamon'un kendi bakımı (genel durum, zamanlanmış görevler, eklentiler) — yalnız yönetici.
       // Sistem sayfasının sekmeleri ağaçta da alt seçenek (kullanıcı isteği 2026-11-13); anahtar = sekme etiketi (Base._rememberTab).
@@ -430,7 +443,8 @@ qx.Class.define("ankamon.ui.Shell", {
         defaultTab: "summary" },
       // Yedekler (kullanıcı isteği 2026-11-12): bütün yedeklemelerin kontrol paneli — plan, son sonuç, Şimdi al, veri
       // depolarının yedek kapsamı (bkz. page.Backups). Dosyaların kendisi Disk kullanımı ▸ Yedekler'de.
-      { id: "backups", label: "Yedekler", feature: "backups", parent: "system", retap: true, noIcon: true, create: u => new ankamon.page.Backups(u) },
+      { id: "backups", label: "Yedekler", feature: "backups", parent: "system", retap: true, noIcon: true,
+        prefetch: () => ["/backups"], create: u => new ankamon.page.Backups(u) },
       // Altyapı (kullanıcı isteği 2026-12-03): Servisler, Veritabanı, Yapılandırma, Yazılımlar tek menü seçeneğinde sekmeli
       // (bkz. page.Infrastructure). Sekmeleri ağaçta alt seçenek DEĞİL, yalnız sayfanın sekme çubuğunda. Eski {page: "software"} ve
       // {page: "system", tab: Servisler/Veritabanı/Yapılandırma} bağlantıları __openPage'de buraya yönlenir.
@@ -444,12 +458,13 @@ qx.Class.define("ankamon.ui.Shell", {
       // açılışta Hesaplar (defaultTab — sekme yoksa, ör. yalnız 'logins' yetkilide, sayfanın ilk sekmesi kalır).
       // users.create (kullanıcı isteği 2026-12-07): kullanıcı ekleyebilir yetkisi olan da görür (yalnız Hesaplar ▸ Ekle).
       { id: "users", label: "Kullanıcılar", features: ["logins", "users.create"], parent: "system", noIcon: true, create: u => new ankamon.page.Users(u),
-        defaultTab: "users" },
+        defaultTab: "users", prefetch: nav => (nav.can("users.create") ? ["/users", "/network/groups"] : []) },
       // admin/feature yok: herkese açık (kendi tema tercihini herkes değiştirebilir); öteki bölümler kendi yetkisiyle görünür
       // (kullanıcı isteği 2026-12-22; page.Settings.TABS — sayfa ve ağaç aynı tablodan kurulur). Sistem'i göremeyen kullanıcıda
       // kökte durur (bkz. __createTree). Yalnız teması olan kullanıcıda sekme yok.
       // first: Sistem'in ilk alt seçeneği (kullanıcı isteği 2026-12-20).
       { id: "settings", label: "Ayarlar", parent: "system", first: true, noIcon: true, create: u => new ankamon.page.Settings(u),
+        prefetch: nav => (ankamon.page.Settings.TABS.some(tab => tab[1].some(nav.can)) ? ["/settings"] : []),
         // "Ağ" (eski "Ağ arabirimleri" — kullanıcı isteği 2026-11-26; kayıtlı eski sekme anahtarı page.Settings'te eşlenir).
         // "Cihaz güveni" (kullanıcı isteği 2026-12-07): eskiden Cihaz erişimi'nden açılan pencere, artık sekme (ui.devices.SshTrustPanel;
         // eski adı "SSH güveni" — 2026-12-10, kayıtlı eski sekme anahtarı page.Settings'te eşlenir).
@@ -484,7 +499,21 @@ qx.Class.define("ankamon.ui.Shell", {
     __navCollapsed: false,
     __navFilter: null,
     __navHandled: false,
-    __revealSeq: 0,
+    /** Sayfaları gösteren ve geçişte eski görüntüyü tutan nesne (ui.PageSwitch). */
+    __switch: null,
+    /** Sayfa kimliği → {scope, tabs}: o kapsamda (grup/ağ) verisi en az bir kez gelmiş sekmeler (bkz. __begin). */
+    __seen: null,
+    /** __begin ile başlayıp __open'a verilmemiş geçiş: {page, instant, seen}. */
+    __entering: null,
+    __preloading: false,
+    __preloadTimer: null,
+    __onPopState: null,
+    /** Bu sekmenin geçmişindeki yerimiz; geri dönülemeyecek durumda (açık pencere, kilit) aynı yere dönmek için. */
+    __historyAt: 0,
+    __historyTimer: null,
+    __historyNav: null,
+    /** Sıradaki geçmiş kaydı yeni giriş açmaz, bulunulan girişi günceller (ilk açılış, Geri/İleri ile gelinen sayfa). */
+    __historyReplace: true,
     __navTinted: null,
     __navQuery: "",
     __navOpenSaved: null,
@@ -912,6 +941,8 @@ qx.Class.define("ankamon.ui.Shell", {
         // Satır ayırıcı (kullanıcı isteği 2026-12-15: «tree menüsünün satırları belli olsun»): her düğümün altında ince çizgi.
         // Sözde öğe — temanın seçili/üzerinde süsünü (CSS sınıfı) bozmaz; yarı saydam gri açık ve koyu temada okunur.
         style.textContent = ".ankamon-nav-tree svg{display:block;width:100%;height:100%}" +
+          // Basılı satır: tıklamanın karşılığı hemen görülsün (kullanıcı isteği 2026-12-23).
+          ".ankamon-nav-row:active{filter:brightness(.92)}" +
           ".ankamon-nav-row::after{content:'';position:absolute;left:0;right:0;bottom:0;height:1px;" +
           "background:rgba(128,128,128,.22);pointer-events:none}";
         document.head.appendChild(style);
@@ -939,6 +970,9 @@ qx.Class.define("ankamon.ui.Shell", {
         }
         this.__justSelected = item; // bkz. __addRetap
         qx.event.Timer.once(() => { this.__justSelected = null; }, this, 600);
+        // defaultTab (PAGES): sekmesi seçilmeden düğümün kendisine basılınca hatırlanan son sekme değil o sekme açılır.
+        const tab = item.getUserData("tab") || (!item.getUserData("selfLeaf") && item.getUserData("page").defaultTab) || null;
+        this.__begin(item.getUserData("page"), group, item.getUserData("network"), tab);
         if (item.getUserData("page").id === "network") {
           // "Ağ" kökü: bütün ağlar (0); alt düğüm: o ağ. Sayfa gösterilmeden önce (tek yenileme).
           this.__widget(item.getUserData("page")).setNetwork(item.getUserData("network") || 0);
@@ -951,14 +985,11 @@ qx.Class.define("ankamon.ui.Shell", {
             widget.setGroup(group, this.__groupDevices(group));
           }
         }
-        // defaultTab (PAGES): sekmesi seçilmeden düğümün kendisine basılınca hatırlanan son sekme değil o sekme açılır.
-        const tab = item.getUserData("tab") || (!item.getUserData("selfLeaf") && item.getUserData("page").defaultTab) || null;
         if (tab) {
           // Önce sekme seçilir, sonra sayfa gösterilir: sayfa açılınca doğrudan o sekmeyi yükler (tek yenileme).
           this.__widget(item.getUserData("page")).selectTab(tab);
         }
-        // Menüden her seçim (başka sekme ya da grup da) içeriği arka planda kurup tek seferde gösterir (kullanıcı isteği 2026-12-22).
-        const widget = this.__open(item.getUserData("page"), true);
+        const widget = this.__open(item.getUserData("page"));
         const self = item.getUserData("selfLeaf");
         if (self) {
           // Üst düğüm (ör. Cihazlar) = varsayılan alt seçeneği (Liste): vurgu ona geçer, sayfa zaten açıldı.
@@ -1756,6 +1787,9 @@ qx.Class.define("ankamon.ui.Shell", {
 
     /** Bkz. OPEN_PAGE. Ağaçtaki vurgu da açılan sayfaya taşınır (sessizce — çift yenileme olmasın). */
     __openPage(data) {
+      if (this.isDisposed()) {
+        return; // oturum kapanıp yeniden açıldı: ileti eski arayüze de ulaşır
+      }
       if (data.page === "boards") {
         data = { ...data, page: "devices" }; // eski sayfa kimliği (terim geçişi 2026-11-12) — eklentiler, saklı son sayfa
       }
@@ -1810,6 +1844,7 @@ qx.Class.define("ankamon.ui.Shell", {
         this.__tree.setSelection([leaf]);
         this.__silentTree = false;
       }
+      this.__begin(page, data.group, 0, data.tab);
       if (page.id === "network") {
         this.__widget(page).setGroup(data.group || 0); // {page: "network", group: id} — bkz. page.Network setGroup
       } else if (typeof this.__widget(page).setGroup === "function") {
@@ -1836,6 +1871,7 @@ qx.Class.define("ankamon.ui.Shell", {
       if (item.getUserData("assetGroup")) {
         nav.group = item.getUserData("assetGroup");
       }
+      this.__recordHistory(nav);
       try {
         sessionStorage.setItem(ankamon.ui.Shell.LAST_NAV_KEY, JSON.stringify(nav));
       } catch (e) {
@@ -1878,48 +1914,146 @@ qx.Class.define("ankamon.ui.Shell", {
       return widget;
     },
 
-    /** @param reveal {Boolean?} sayfa zaten görünse de (menüde aynı sayfanın başka sekmesi/grubu) tek seferde belirsin */
-    __open(page, reveal) {
+    /**
+     * Sayfa geçişini başlatır; sayfanın grubu, ağı ya da sekmesi DEĞİŞTİRİLMEDEN önce çağrılır (aynı sayfanın içindeki geçişte eski
+     * görüntü bu anda alınır). Sayfa aynı kapsamla daha önce açıldıysa beklenmez: son hâliyle görünür, verisi yerinde tazelenir
+     * (kullanıcı isteği 2026-12-23) — kapsam değişince sayfa önceki verisini attığından o zaman yeniden beklenir.
+     */
+    __begin(page, group, network, tab) {
       const widget = this.__widget(page);
-      const scroll = this.__scrolls[page.id];
-      const fresh = !!reveal || this.__stack.getSelection()[0] !== scroll;
-      this.__stack.setSelection([scroll]);
-      const ready = widget.activate();
-      if (fresh) {
-        this.__revealWhenReady(scroll, ready);
+      // Varlıklar'da grup, yüklü listenin süzgecidir (page.Network.setGroup); yalnız ağ değişince liste yeniden okunur.
+      const scope = page.id === "network" ? `n${network || 0}` : `g${group || 0}`;
+      let seen = this.__seen[page.id];
+      if (!seen || seen.scope !== scope) {
+        seen = this.__seen[page.id] = { scope, tabs: new Set() };
       }
+      const instant = widget.isReopenInstant() && seen.tabs.has(tab || widget.currentTab() || "");
+      this.__switch.prepare(this.__scrolls[page.id], instant);
+      this.__entering = { page, instant, seen };
+    },
+
+    /** Sayfayı gösterir ve yeniler. Grubu/sekmesi değişecekse önce __begin çağrılmış olmalıdır. */
+    __open(page) {
+      const widget = this.__widget(page);
+      if (!this.__entering || this.__entering.page !== page) {
+        const seen = this.__seen[page.id];
+        const scope = seen ? seen.scope : "g0";
+        this.__begin(page, Number(scope.slice(1)), Number(scope.slice(1)));
+      }
+      const { instant, seen } = this.__entering;
+      this.__entering = null;
+      this.__switch.open(this.__scrolls[page.id], instant);
+      this.__switch.settle(widget.activate(), ok => {
+        if (ok) {
+          seen.tabs.add(widget.currentTab() || "");
+        }
+        this.__preloadSoon();
+      });
       return widget;
     },
 
     /**
-     * Sol menüden açılan sayfa arka planda kurulur ve tek seferde belirir (kullanıcı isteği 2026-12-22: verinin parça parça
-     * gelişi ve tabloların satır satır dolması gözle görülüyordu). Sayfa yerleşimi korunarak saydam tutulur (ölçüler ve tablo
-     * satırları hesaplanabilsin); yenilemesi (page.Base.activate → refresh) bitince düzen uygulanır, iki kare çizilir ve bir
-     * anda görünür olur. Yavaş sunucuda en çok REVEAL_MAX_MS beklenir; arada başka sayfa açılırsa eski bekleme geçersizdir.
+     * Henüz açılmamış sayfalar, kullanıcı bir şeye dokunmadığı anlarda birer birer arka planda kurulur (kullanıcı isteği
+     * 2026-12-23): ilk açılışta gezinmeyi bekleten iş, sayfa bileşenlerinin kurulmasıydı (Pi'de sayfa başına 6–430 ms). Yalnız
+     * bileşenler kurulur; veri istenmez, DOM çizilmez. Kurulan sayfanın zamanlayıcıları sayfa görünmeden çalışmaz
+     * (page.Base._autoRefresh). İlk çağrı, açılan ilk sayfa hazır olunca gelir.
      */
-    __revealWhenReady(scroll, ready) {
-      const seq = ++this.__revealSeq;
-      const setOpacity = value => {
-        const el = scroll.getContentElement();
-        if (el) {
-          el.setStyle("opacity", value, true);
-        }
+    __preloadSoon() {
+      if (this.__preloading || this.isDisposed() || (navigator.connection && navigator.connection.saveData)) {
+        return;
+      }
+      this.__preloading = true;
+      const idle = window.requestIdleCallback || (fn => setTimeout(fn, 50)); // Safari'de requestIdleCallback yok
+      const later = ms => {
+        this.__preloadTimer = setTimeout(() => idle(step), ms);
       };
-      setOpacity("0");
-      const show = () => {
-        if (seq !== this.__revealSeq || scroll.isDisposed()) {
+      const step = () => {
+        if (this.isDisposed()) {
           return;
         }
-        this.__revealSeq++;
-        qx.ui.core.queue.Manager.flush();
-        // Tablo satırları ve tuval çizimleri bir sonraki karelerde yazılır: iki kare sonra görünür.
-        requestAnimationFrame(() => requestAnimationFrame(() => !scroll.isDisposed() && setOpacity("")));
+        const page = ankamon.ui.Shell.PAGES.find(p => !this.__pages[p.id] && this.__allowed(p));
+        if (!page) {
+          return;
+        }
+        const wait = ankamon.ui.Shell.PRELOAD_IDLE_MS - ankamon.io.UserActivity.age();
+        if (wait > 0) {
+          later(wait);
+          return;
+        }
+        try {
+          this.__widget(page);
+        } catch (e) {
+          // Bu sayfa kurulamıyor: kullanıcı açınca hatasını orada görür. Ötekilerin önceden kurulması da bırakılır.
+          console.error(`Sayfa önceden kurulamadı: ${page.id}`, e);
+          return;
+        }
+        later(200);
       };
-      const timer = qx.event.Timer.once(show, this, ankamon.ui.Shell.REVEAL_MAX_MS);
-      Promise.resolve(ready).catch(() => null).then(() => {
-        timer.stop();
-        show();
-      });
+      later(ankamon.ui.Shell.PRELOAD_IDLE_MS);
+    },
+
+    /**
+     * Menü satırına basıldı (tıklama henüz bitmedi): sayfanın ilk isteyeceği veri şimdiden istenir (kullanıcı isteği
+     * 2026-12-23). Basış ile bırakış arasındaki 80–200 ms kazanılır; vazgeçilirse en çok bir okuma boşa gider. Adresler
+     * PAGES'teki prefetch'tedir ve sayfanın _refresh'inin istedikleriyle birebir aynı olmalıdır (io.Api.prefetch).
+     */
+    navPrefetch(item) {
+      const page = item.getUserData("page");
+      if (page && page.prefetch && !this.__tree.isSelected(item)) {
+        const tab = item.getUserData("tab") || page.defaultTab || null;
+        page.prefetch({ group: item.getUserData("assetGroup") || 0, network: item.getUserData("network") || 0, tab,
+          can: feature => this.__can(feature) }).forEach(path => ankamon.io.Api.prefetch(path));
+      }
+    },
+
+    /**
+     * Tarayıcının (ve telefonun) Geri/İleri düğmesi menüde gezinilen sayfalar arasında dolaşır (kullanıcı isteği 2026-12-23); eskiden
+     * Ankamon'dan çıkıyordu. Adres çubuğu değişmez: girişin sayfası history.state'te durur ({ankNav, ankAt}).
+     */
+    __startHistory() {
+      const state = history.state;
+      this.__historyAt = (state && state.ankAt) || 0;
+      this.__onPopState = e => {
+        const to = e.state;
+        if (!to || !to.ankNav) {
+          return;
+        }
+        const from = this.__historyAt;
+        if (to.ankAt === from) {
+          return; // aşağıdaki geri alma
+        }
+        // Açık iletişim kutusunun (yazılmış olabilecek alanlarıyla) ya da kilit ekranının arkasında sayfa değişmez.
+        const root = qx.core.Init.getApplication().getRoot();
+        if (ankamon.io.Api.isClientLocked() || root.getWindows().some(w => w.getModal() && w.isVisible())) {
+          history.go(from - to.ankAt);
+          return;
+        }
+        this.__historyAt = to.ankAt;
+        this.__historyReplace = true;
+        const gone = to.ankNav.group && this.__groupInfo && !this.__groupInfo.has(to.ankNav.group);
+        this.__openPage(gone ? { page: "network" } : to.ankNav); // silinmiş grubun sayfası boş açılmasın: Varlıklar
+        // Sayfa artık açılamıyorsa (kalkan yetki) kayıt açık kalan sayfaya döner.
+        this.__recordHistory(this.__historyNav || to.ankNav);
+      };
+      window.addEventListener("popstate", this.__onPopState);
+    },
+
+    /** Seçilen düğümü geçmişe yazar (bkz. HISTORY_MS); aynı sayfaya yeni giriş açılmaz. */
+    __recordHistory(nav) {
+      this.__historyNav = nav;
+      clearTimeout(this.__historyTimer);
+      this.__historyTimer = setTimeout(() => {
+        if (this.isDisposed()) {
+          return;
+        }
+        const replace = this.__historyReplace;
+        this.__historyReplace = false;
+        const same = history.state && JSON.stringify(history.state.ankNav) === JSON.stringify(this.__historyNav);
+        if (!same) {
+          this.__historyAt += replace ? 0 : 1;
+          history[replace ? "replaceState" : "pushState"]({ ankNav: this.__historyNav, ankAt: this.__historyAt }, "");
+        }
+      }, ankamon.ui.Shell.HISTORY_MS);
     },
 
     /**
@@ -1928,6 +2062,9 @@ qx.Class.define("ankamon.ui.Shell", {
      * @return {ankamon.page.Logs|null}
      */
     __openLogsPage(mode) {
+      if (this.isDisposed()) {
+        return null;
+      }
       const page = ankamon.ui.Shell.PAGES.find(p => p.id === "logs");
       if (!page || !this.__allowed(page)) {
         return null;
@@ -2084,5 +2221,12 @@ qx.Class.define("ankamon.ui.Shell", {
       box.add(strip);
       return box;
     }
+  },
+
+  destruct() {
+    window.removeEventListener("popstate", this.__onPopState);
+    clearTimeout(this.__historyTimer);
+    clearTimeout(this.__preloadTimer);
+    this._disposeObjects("__switch");
   }
 });

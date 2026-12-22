@@ -153,6 +153,19 @@ qx.Class.define("ankamon.theme.Registry", {
       this.__stage = entry.ank ? A.SPECS[entry.ank].stage : null;
       A.applySkin(entry.ank);
       qx.theme.manager.Meta.getInstance().setTheme(entry.ank ? A.theme(entry.ank) : entry.theme);
+      this.__paintBrowserBar();
+    },
+
+    /**
+     * Tarayıcının/kurulu uygulamanın başlık çubuğu temanın menü rengini alır (kullanıcı isteği 2026-12-23). boot/index.html'deki
+     * açık/koyu açılış renkleri kalkar.
+     */
+    __paintBrowserBar() {
+      const metas = [...document.querySelectorAll('meta[name="theme-color"]')];
+      const meta = metas.shift() || document.head.appendChild(Object.assign(document.createElement("meta"), { name: "theme-color" }));
+      metas.forEach(extra => extra.remove());
+      meta.removeAttribute("media");
+      meta.content = ankamon.theme.SemanticColor.resolve("app-nav", "#f3f5f8");
     },
 
     __fluentReady: false,

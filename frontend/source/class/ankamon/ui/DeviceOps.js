@@ -734,6 +734,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       }
     },
 
+    /** Açık ekran penceresi var mı (syncScreenLocks beslemesi gerekir mi). */
+    hasScreenWindows() {
+      return this.__screenWins.size > 0;
+    },
+
     /** Cihaz listesi tazelendi: açık ekran pencerelerindeki kilit düğmeleri güncel duruma gelsin. */
     syncScreenLocks(devices, bar = null) {
       this.__screenWins.forEach((open, id) => {

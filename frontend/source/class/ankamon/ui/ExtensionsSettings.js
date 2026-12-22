@@ -124,7 +124,6 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
     },
 
     async _load() {
-      this.__grid.removeAll().forEach(widget => widget.dispose());
       let res;
       try {
         res = await ankamon.io.Api.get("/extensions");
@@ -147,6 +146,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       let extensions = res.extensions || [];
       // Bir eklenti kendi kartını gizleyebilir (kanca "settings.extensionHidden", bkz. ankamon.ext.Extensions).
       extensions = extensions.filter(ext => !ankamon.ext.Extensions.handle("settings.extensionHidden", ext.name));
+      this.__grid.removeAll().forEach(widget => widget.dispose()); // yanıt gelince: beklerken liste boş kalmasın
       const manage = this.__canManage();
       this.__upload.setEnabled(manage && res.helper && !res.operation);
       this.__upload.setToolTipText(!manage ? "Eklenti yükleme: yalnız Görür yetkiniz var."

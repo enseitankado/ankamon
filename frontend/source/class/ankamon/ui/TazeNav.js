@@ -140,6 +140,8 @@ qx.Class.define("ankamon.ui.TazeNav", {
       ".atz-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin:0 -4px;padding:2px 4px;scrollbar-width:thin;scrollbar-color:var(--line) transparent;outline:0}",
       ".atz-row{display:flex;align-items:center;gap:9px;width:100%;height:var(--rh);padding:0 6px 0 9px;margin:1px 0;border-radius:var(--rr);cursor:pointer;user-select:none;position:relative}",
       ".atz-row:hover{background:var(--hov)}",
+      // Basılı satır: tıklamanın karşılığı, sayfa hazırlanırken de hemen görülsün (kullanıcı isteği 2026-12-23).
+      ".atz-row:active{filter:brightness(.92);transform:scale(.985)}",
       ".atz-row.top{font-weight:600}",
       ".atz-row.in{background:var(--in-bg);color:var(--in-fg)}",
       ".atz-row.on{background:var(--on-bg);color:var(--on-fg);box-shadow:var(--on-sh);font-weight:600}",
@@ -585,6 +587,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
         b.innerHTML = this.__svg(this.__iconOf(n), 17);
         b.title = this.__kids(n).length && this.__collapsed ? "" : ankamon.ui.ShellNavPath.text(n);
         b.addEventListener("click", () => this.__shell.navActivate(n));
+        this.__prefetchOnPress(b, n);
         b.addEventListener("pointerenter", () => this.__openFlyout(n));
         b.addEventListener("pointerleave", () => this.__closeFlyoutSoon());
         b.addEventListener("contextmenu", e => this.__openContextMenu(n, e));
@@ -606,6 +609,18 @@ qx.Class.define("ankamon.ui.TazeNav", {
     __rowOf(item) {
       const bar = this.__bar && this.__collapsed;
       return [...(bar ? this.__bar.children : this.__scroll.querySelectorAll(".atz-row"))].find(el => el.atzItem === item) || null;
+    },
+
+    /**
+     * Satıra basılınca, tıklama bitmeden, sayfanın verisi istenir (bkz. ui.Shell.navPrefetch). Dokunmatikte basış çoğu kez
+     * menüyü kaydırmanın başıdır; orada beklenir.
+     */
+    __prefetchOnPress(row, item) {
+      row.addEventListener("pointerdown", e => {
+        if (e.button === 0 && e.pointerType !== "touch" && !e.target.closest(".atz-chev:not(.ghost)")) {
+          this.__shell.navPrefetch(item);
+        }
+      });
     },
 
     /** Bir düğümün satırı ve (açıksa) alt ağacı. inFly: uçan kutudaki satır. */
@@ -673,6 +688,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
         }
         this.__shell.navActivate(item);
       });
+      this.__prefetchOnPress(row, item);
       row.addEventListener("contextmenu", e => this.__openContextMenu(item, e));
       if (rail) {
         // Alt menüsü olanda ipucu uçan kutunun üstüne biniyordu; olmayanda adı ipucu söyler.
@@ -714,6 +730,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
     },
 
     __openFlyout(item) {
+      const again = this.__flyItem === item; // açık kutu modelle tazeleniyor: yeniden açılış hareketi yok
       this.__closeFlyout();
       const anchor = this.__rowOf(item);
       const kids = this.__kids(item);
@@ -733,6 +750,9 @@ qx.Class.define("ankamon.ui.TazeNav", {
       const height = Math.min(fly.offsetHeight, window.innerHeight - 16);
       const top = Math.round(Math.max(8, Math.min(r.top - 4, window.innerHeight - height - 8)));
       Object.assign(fly.style, { left: `${Math.round(this.__root.getBoundingClientRect().right - 2)}px`, top: `${top}px`, maxHeight: `${height}px` });
+      if (!again) {
+        ankamon.ui.Motion.openElement(fly, "0 20%");
+      }
     },
 
     __closeFlyoutSoon() {

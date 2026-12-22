@@ -10,6 +10,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>Ankamon — Ağ Varlıkları İzleme ve Yönetim Merkezi</title>
+  <!-- Tarayıcıdan uygulama olarak kurulabilir (kullanıcı isteği 2026-12-23): kendi penceresi, simgesi ve başlık rengi. Çevrim dışı
+       kip (servis çalışanı) bilerek yok: her açılışta sunucudaki sürüm yüklenir. Kurma seçeneği yalnız güvenilen HTTPS'te çıkar.
+       theme-color açılış ekranınındır; tema uygulanınca theme.Registry kendi rengini yazar. -->
+  <link rel="manifest" href="resource/ankamon/app/manifest.json">
+  <link rel="icon" type="image/svg+xml" href="resource/ankamon/app/icon.svg">
+  <link rel="apple-touch-icon" href="resource/ankamon/app/apple-touch-icon.png">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f3f5f8">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f141b">
   <style>
     :root {
       --boot-bg: #f3f5f8; --boot-fg: #1f2b3a; --boot-muted: #8a94a6;

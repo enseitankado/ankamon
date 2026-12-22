@@ -82,21 +82,34 @@ qx.Class.define("ankamon.page.Settings", {
       }
     },
 
+    /** Yenileme alanları baştan kurar: eski hâli gösterilirse kullanıcı birazdan silinecek kutuya yazmaya başlayabilir. */
+    isReopenInstant() {
+      return false;
+    },
+
+    __refreshSeq: 0,
+
     async _refresh() {
       // SSH güveni paneli kendi zamanlayıcısıyla tabloyu okur: sekmeler yeniden kurulmadan önce açıkça kapatılır (TabView'un
-      // dispose'u alt öğeleri kapatmaz).
-      this.__disposeTrust();
-      this.__body.removeAll().forEach(widget => widget.dispose());
+      // dispose'u alt öğeleri kapatmaz). Eski içerik, yenisinin verisi gelene dek durur: önce silinirse sayfa boş kalıyordu
+      // (kullanıcı isteği 2026-12-23).
+      const clear = () => {
+        this.__disposeTrust();
+        this.__body.removeAll().forEach(widget => widget.dispose());
+      };
       const allowed = new Set(ankamon.page.Settings.TABS.filter(tab => tab[1].some(f => this._can(f))).map(tab => tab[0]));
       if (!allowed.size) {
+        clear();
         this.__addThemeSection(this.__body);
         return;
       }
 
+      const seq = ++this.__refreshSeq;
       const settings = await ankamon.io.Api.get("/settings");
-      if (this.isDisposed()) {
+      if (this.isDisposed() || seq !== this.__refreshSeq) {
         return;
       }
+      clear();
       if ("screen_consent_at" in settings) {
         ankamon.ui.devices.EkranIzlemeKvkk.apply(this._user, settings.screen_consent_at); // başka sekmede değişmiş olabilir
       }
