@@ -140,6 +140,11 @@ RUN sed -i 's|https://|http://|' /etc/apk/repositories \
 # katmanın önbelleği bozulmasın.
 RUN apk add --no-cache x11vnc
 
+# Yabancı blok keşfi (kullanıcı isteği 2026-12-23; worker netscan/discovery.py): pasif ARP dinleyicisi Python AF_PACKET ile
+# çalışır, DHCP yoklaması nmap'in broadcast-dhcp-discover betiğiyle (nmap-scripts yukarıda). tcpdump yakalanan ARP/DHCP
+# trafiğini yerinde doğrulamak için (ör. `tcpdump -ni eth0 arp or port 67`). Ayrı katman: üstteki büyük katman bozulmasın.
+RUN apk add --no-cache tcpdump
+
 # webssh'in kendi eşzamanlılık hatasını düzeltir (bkz. dosyanın başındaki açıklama) — /multishell/'in
 # aynı anda birden çok terminal açması bu olmadan arada bir "Websocket authentication failed" veriyordu.
 COPY docker/rootfs/webssh-race-fix.py /tmp/webssh-race-fix.py

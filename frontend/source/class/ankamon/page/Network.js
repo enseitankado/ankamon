@@ -1728,10 +1728,12 @@ qx.Class.define("ankamon.page.Network", {
       const colors = Ops.networkColors(nets);
       nets.forEach(net => {
         const label = `${Ops.networkLabel(net)} (${net.online}/${net.devices})` + (net.attached ? "" : " — bağlı değil") +
+          (net.source && net.source !== "iface" ? ` — kendiliğinden bulundu (${net.source === "dhcp" ? "DHCP" : "ARP"}, ${net.scan_iface})` : "") +
           (net.scan_enabled ? "" : " — tarama kapalı");
         const item = ankamon.ui.DeviceOps.menuButton(Ops.networkIcon(colors.get(net.id)), label, null,
           Ops.networkMenu(net, () => this.refresh()));
-        item.setToolTipText(`${net.cidr} · arabirim: ${(net.ifaces || []).join(", ") || "—"} · ağ geçidi: ${net.gateway || "—"}`);
+        // İpucu: ağ adresi, maske, geçit, sunucunun IP'leri, DHCP ayarları alt alta (kullanıcı isteği 2026-12-23; bkz. Ops.networkTip).
+        item.setToolTipText(Ops.networkTip(net));
         menu.add(item);
       });
       // Hız testi (kullanıcı isteği 2026-12-14): ağa değil sunucunun bütün arabirimlerine ait olduğundan ağ listesinin altında.

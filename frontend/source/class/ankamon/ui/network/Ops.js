@@ -188,6 +188,71 @@ qx.Class.define("ankamon.ui.network.Ops", {
       });
     },
 
+    /** DHCP alanları (nmap broadcast-dhcp-discover adları) → ipucundaki Türkçe ad; bu sırayla, bilinmeyenler sonda. */
+    DHCP_FIELDS: [
+      ["IP Offered", "Teklif edilen adres"], ["Router", "Geçit"], ["Domain Name Server", "DNS"], ["Domain Name", "Alan adı"],
+      ["Broadcast Address", "Yayın adresi"], ["IP Address Lease Time", "Kira süresi"], ["Renewal Time Value", "Yenileme (T1)"],
+      ["Rebinding Time Value", "Yeniden bağlama (T2)"], ["NTP Servers", "NTP"], ["WPAD", "WPAD"], ["TFTP Server Name", "TFTP sunucusu"],
+      ["Bootfile Name", "Önyükleme dosyası"]
+    ],
+
+    /** "1d02h15m00s" → "1 gün 2 sa 15 dk" (nmap süre biçimi); tanınmazsa olduğu gibi. */
+    __dhcpDuration(text) {
+      const m = /^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(String(text || "").trim());
+      if (!m || !m[0]) {
+        return String(text || "");
+      }
+      const parts = [[m[1], "gün"], [m[2], "sa"], [m[3], "dk"], [m[4], "sn"]].filter(([n]) => n && Number(n) > 0).map(([n, u]) => `${Number(n)} ${u}`);
+      return parts.join(" ") || "0 sn";
+    },
+
+    /**
+     * Varlıklar ▸ Ağlar menüsünde ağın ipucu (kullanıcı isteği 2026-12-23): alt alta ve bu sırayla ağ adresi, maske, geçit, sunucunun
+     * bu ağdaki IP adres(ler)i, varsa DHCP sunucusunun verdiği öteki ayarlar. Kendiliğinden bulunan blokta neyle bulunduğu.
+     */
+    networkTip(net) {
+      const esc = t => qx.bom.String.escape(String(t === null || t === undefined ? "" : t));
+      const time = sec => sec ? new Date(sec * 1000).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "?";
+      const prefix = String(net.cidr || "").split("/")[1];
+      const lines = [`<b>${esc(this.networkLabel(net))}</b>`,
+        `Ağ adresi: <b>${esc(net.cidr)}</b>`,
+        `Maske: ${esc(net.netmask || "—")}${prefix ? ` (/${esc(prefix)})` : ""}`,
+        `Geçit: ${esc(net.gateway || "—")}`];
+      const ips = (net.local_ips && net.local_ips.length ? net.local_ips : net.local_ip ? [net.local_ip] : []);
+      if (ips.length > 1) {
+        lines.push("IP adresleri:");
+        ips.forEach(ip => lines.push(`&nbsp;&nbsp;• ${esc(ip)}`));
+      } else if (ips.length === 1) {
+        lines.push(`IP adresi: ${esc(ips[0])}`);
+      } else {
+        lines.push(`IP adresi: — <span style="opacity:.75">(sunucunun bu blokta adresi yok${net.scan_iface ? `; ${esc(net.scan_iface)} üzerinden ARP ile taranıyor` : ""})</span>`);
+      }
+      const offers = net.dhcp || [];
+      if (!offers.length) {
+        lines.push(`DHCP: <span style="opacity:.75">son yoklamalarda bu ağa adres dağıtan DHCP sunucusu görülmedi</span>`);
+      }
+      offers.forEach(o => {
+        const opts = o.options || {};
+        lines.push(`DHCP sunucusu: <b>${esc(o.server)}</b> <span style="opacity:.75">(${esc(o.iface)}, ${esc(o.cidr)}, son yoklama ${time(o.seen_at)})</span>`);
+        const shown = new Set(["Server Identifier", "Subnet Mask", "DHCP Message Type", "Interface"]);
+        const durations = new Set(["IP Address Lease Time", "Renewal Time Value", "Rebinding Time Value"]);
+        this.DHCP_FIELDS.forEach(([key, label]) => {
+          shown.add(key);
+          if (opts[key]) {
+            lines.push(`&nbsp;&nbsp;${esc(label)}: ${esc(durations.has(key) ? this.__dhcpDuration(opts[key]) : opts[key])}`);
+          }
+        });
+        Object.keys(opts).filter(k => !shown.has(k)).forEach(k => lines.push(`&nbsp;&nbsp;${esc(k)}: ${esc(opts[k])}`));
+      });
+      if (net.source && net.source !== "iface") {
+        lines.push(`<span style="opacity:.8">Kendiliğinden bulundu (${net.source === "dhcp" ? "DHCP" : "pasif ARP"}), ${time(net.discovered_at)}: ${esc(net.evidence)}` +
+          `<br>Son kanıt: ${time(net.seen_at)}</span>`);
+      } else if ((net.ifaces || []).length) {
+        lines.push(`<span style="opacity:.75">Arabirim: ${esc(net.ifaces.join(", "))}</span>`);
+      }
+      return lines.join("<br>");
+    },
+
     /** Ağın görünen adı: kullanıcı adı verdiyse o, yoksa CIDR (+ arabirimler). */
     networkLabel(net) {
       return net.name || `${net.cidr}${net.ifaces && net.ifaces.length ? " (" + net.ifaces.join(", ") + ")" : ""}`;
@@ -500,11 +565,15 @@ qx.Class.define("ankamon.ui.network.Ops", {
         item(`↺ Varsayılan ada dön (${def})`, () => patch({ name: "" }));
       }
       item(net.scan_enabled ? "⏸ Bu ağı taramayı durdur" : "▸ Bu ağı taramaya başla", () => patch({ scan_enabled: !net.scan_enabled }));
-      if (!net.attached) {
+      // Kendiliğinden bulunan blok (pasif ARP / DHCP — kullanıcı isteği 2026-12-23) bağlı görünse de silinebilir.
+      const found = net.source && net.source !== "iface";
+      if (!net.attached || found) {
         menu.add(new qx.ui.menu.Separator());
         item("✕ Ağı ve cihaz kayıtlarını sil", async () => {
           const sure = await ankamon.ui.Dialog.confirm(
-            `<b>${qx.bom.String.escape(this.networkLabel(net))}</b> ağı ve ${net.devices} cihaz kaydı silinsin mi?`, "Sil");
+            `<b>${qx.bom.String.escape(this.networkLabel(net))}</b> ağı ve ${net.devices} cihaz kaydı silinsin mi?` +
+            (found ? "<br>Bu blok kendiliğinden bulunmuştu; yeniden kanıt görülürse (ARP / DHCP) yeniden eklenir. Kalıcı susturmak için " +
+              "silmek yerine «Bu ağı taramayı durdur»u seçin." : ""), "Sil");
           if (sure) {
             try {
               await ankamon.io.Api.del("/network/networks/" + net.id);

@@ -74,15 +74,19 @@ def estimate_seconds(cidr: str) -> float:
     return hosts * 2 * 0.002 + 1.5
 
 
-def arp_sweep(iface: str, cidr: str, on_progress=None, expected: float | None = None) -> dict[str, str]:
+def arp_sweep(iface: str, cidr: str, on_progress=None, expected: float | None = None,
+              targets: list[str] | None = None, spa: str | None = None) -> dict[str, str]:
     """{mac: ip} — alt ağdaki ARP'ye yanıt veren bütün cihazlar (2 deneme).
 
     arp-scan ilerleme bildirmez ama hızı sabittir: ilerleme = geçen süre / beklenen süre (ağın önceki
     tarama süresi, yoksa estimate_seconds), bitene dek en çok %99. on_progress(oran, bulunan) ~0,5 sn'de bir.
     "bulunan" yalnız bitişte kesindir: arp-scan boruya yazarken çıktısını tamponlar (stdbuf imajda yok).
     """
-    expected = expected or estimate_seconds(cidr)
-    cmd = _LOW + ["arp-scan", "-I", iface, "-q", "-x", "-g", "-r", "2", cidr]
+    # targets: bloğun yalnız bu parçaları (kendiliğinden bulunan blok, içindeki daha dar ağlar çıkarılmış — discovery.scan_targets);
+    # spa: ARP'nin gönderen adresi (arabirimin IPv4 adresi yoksa "0.0.0.0" — ARP yoklaması; arp-scan aksi halde başlamaz).
+    targets = targets or [cidr]
+    expected = expected or sum(estimate_seconds(t) for t in targets)
+    cmd = _LOW + ["arp-scan", "-I", iface, "-q", "-x", "-g", "-r", "2"] + ([f"--arpspa={spa}"] if spa else []) + targets
     found: dict[str, str] = {}
     try:
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -121,7 +125,7 @@ def arp_sweep(iface: str, cidr: str, on_progress=None, expected: float | None = 
     return found
 
 
-def arp_verify(iface: str, ips: list[str]) -> dict[str, str]:
+def arp_verify(iface: str, ips: list[str], spa: str | None = None) -> dict[str, str]:
     """{mac: ip} — yalnız verilen IP'lere yavaş ARP sorusu; tam taramanın kaçırdıklarını doğrular.
 
     Tam tarama (varsayılan hız) canlı cihazların çoğunu kaçırabiliyor: yoğun ARP'de yanıtlar yolda kayboluyor
@@ -131,7 +135,7 @@ def arp_verify(iface: str, ips: list[str]) -> dict[str, str]:
     """
     if not ips:
         return {}
-    cmd = _LOW + ["arp-scan", "-I", iface, "-q", "-x", "-g", "-r", "2", "--bandwidth=32K", "-f", "-"]
+    cmd = _LOW + ["arp-scan", "-I", iface, "-q", "-x", "-g", "-r", "2", "--bandwidth=32K"] + ([f"--arpspa={spa}"] if spa else []) + ["-f", "-"]
     try:
         proc = subprocess.run(cmd, input="\n".join(ips) + "\n", capture_output=True, text=True,
                               timeout=60 + len(ips))
