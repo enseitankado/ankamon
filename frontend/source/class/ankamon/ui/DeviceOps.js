@@ -455,6 +455,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       if (!list.length) {
         return;
       }
+      // Ekran izleme onayı (KVKK) olmadan ekran penceresi de açılmaz (kullanıcı isteği 2026-12-22; sunucu da reddeder).
+      if (!ankamon.ui.devices.EkranIzlemeKvkk.isAccepted(user)) {
+        ankamon.ui.devices.EkranIzlemeKvkk.askInSettings();
+        return;
+      }
       const control = !!user && (user.is_admin || user.features.includes("screen.control"));
       // manage ("Ekranı yönet"): tek cihaz, sayfa doğrudan müdahale (fare/klavye) kipinde açılır.
       manage = manage && control && list.length === 1;

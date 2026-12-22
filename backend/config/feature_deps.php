@@ -60,6 +60,12 @@ $ozellikBagimliliklari = [
     'system.extensions.manage' => 'system.extensions',
     'system.shutdown.manage' => 'system.shutdown',
     'system.update.manage' => 'system.update',
+    // Ayarlar'ın bölümleri (kullanıcı isteği 2026-12-22): Yönetir → Görür. Ekran izleme bölümünü "screen" açar.
+    'settings.organization.manage' => 'settings.organization',
+    'settings.accounts.manage' => 'settings.accounts',
+    'settings.trust.manage' => 'settings.trust',
+    'settings.network.manage' => 'settings.network',
+    'settings.screen_install' => 'screen',
 ];
 
 // Eklentilerin kendi yetkileri: ext/<ad>/feature_deps.php aynı biçimde dizi döndürür (çekirdek hiçbir eklentiyi adıyla

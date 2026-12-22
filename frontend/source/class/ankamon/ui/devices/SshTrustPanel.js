@@ -26,7 +26,8 @@
 
 /**
  * "SSH güveni" (kullanıcı isteği 2026-11-30; backend Api/SshTrustApi, göç 072): üstte onay bekleyen cihazlar, altta cihazların
- * bağlanma yöntemi (Onaysız / Parola / Anahtar), MAC adresi ve SSH kimliği. Yalnız yönetici.
+ * bağlanma yöntemi (Onaysız / Parola / Anahtar), MAC adresi ve SSH kimliği. «settings.trust» görür; işlem düğmeleri
+ * «settings.trust.manage» ister, Ankamon anahtarının kurtarma kopyası ve parola gösterme yalnız yöneticide (2026-12-22).
  *
  * 2026-12-07 (kullanıcı isteği): ayrı pencere değil, Sistem ▸ Ayarlar ▸ «Cihaz güveni» (eski adı «SSH güveni») sekmesidir (page.Settings bu paneli
  * kurar). Başka yerden açmak için show(ids) — sekmeyi açar, verilen cihazları Cihazlar tablosunda seçer. İşlemden sonra
@@ -107,9 +108,11 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
     }
   },
 
-  /** @param page {ankamon.page.Base} sekmeyi kuran sayfa (grid yardımcıları, kullanıcı tercihleri) @param autoEnroll {Boolean} */
-  construct(page, autoEnroll) {
+  /** @param page {ankamon.page.Base} sekmeyi kuran sayfa (grid yardımcıları, kullanıcı tercihleri) @param autoEnroll {Boolean}
+   * @param access {Map} {manage: işlem yapabilir, admin: yönetici} */
+  construct(page, autoEnroll, access) {
     super(new qx.ui.layout.VBox(6));
+    this.__access = access;
     const P = ankamon.ui.devices.SshTrustPanel;
     this.__page = page;
     if (P.__wanted) {
@@ -126,7 +129,7 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
 
     // Onaylı cihazları otomatik istemci yap (kullanıcı isteği 2026-12-21; varsayılan açık — worker tasks/auto_client_enroll.py).
     // Cihaz erişimi'nden buraya (kullanıcı isteği 2026-12-22): açıklama yalnız ipucunda, değişince hemen kaydedilir.
-    const auto = this.__autoEnroll = new qx.ui.form.CheckBox("Onaylı cihazlar otomatik olarak eklenir").set({ value: autoEnroll !== false });
+    const auto = this.__autoEnroll = new qx.ui.form.CheckBox("Onaylı cihazlar otomatik olarak eklenir").set({ value: autoEnroll !== false, enabled: access.manage });
     auto.setToolTip(ankamon.ui.ToolTipPolicy.wrapped("Açıkken: onayladığınız ama Ankamon'un henüz yönetemediği bilgisayarlara " +
       "Ayarlar ▸ Cihaz erişimi'ndeki yönetici hesaplarıyla sırayla girilir ve «Ankamon istemcisi ekle» kendiliğinden yapılır " +
       "(bilgisayarın özel parolası varsa yalnız o denenir). Girilemeyen bilgisayar daha seyrek aralıklarla yeniden denenir; " +
@@ -146,7 +149,9 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
     const top = this.__reqBar = bar();
     this.__approve = button(top, "Onayla", "Seçili cihazlar Ankamon'a eklenir ve cihaz yönetim kimlikleri sabitlenir", () => this.__decide("approve"));
     this.__reject = button(top, "Reddet", "Seçili cihazlara bağlanılmaz; aynı cihaz yeniden sorulmaz", () => this.__decide("reject"));
-    this.add(top);
+    if (access.manage) {
+      this.add(top);
+    }
     // Kullanıcı isteği 2026-12-09: bilgisayar adı ve görülme zamanı ayrı sütun; Cihaz = Varlıklar'daki adı.
     const H = P.HINTS;
     this.__reqTable = this.__grid([
@@ -193,7 +198,9 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
       () => this.__job("ssh_hostkey_renew", "Cihaz yönetim kimliğini yenile", "Seçili cihazların cihaz yönetim kimliği yeniden üretilsin mi?")),
       has(d => d.auth !== "none" && pinned(d) && d.online && !d.windows)]
     ];
-    this.add(mid);
+    if (access.manage) {
+      this.add(mid);
+    }
     // «Root parolası» → «Cihaz yönetici parolası» (kullanıcı isteği 2026-12-09: Windows cihazlar da yönetiliyor).
     const pick = map => (row, value) => map[String(value ?? "").replace(/ \(.*\)$/, "")] || null;
     const devColumns = [
@@ -232,7 +239,7 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
     this.__recoveryLabel = new qx.ui.basic.Label("").set({ rich: true, alignY: "middle", textColor: "app-muted" });
     const foot = new qx.ui.container.Composite(new qx.ui.layout.HBox(6)).set({ marginTop: 4 });
     foot.add(this.__recoveryLabel, { flex: 1 });
-    [copy, save, restore].forEach(b => foot.add(b));
+    (access.admin ? [copy, save, restore] : [copy]).forEach(b => foot.add(b));
     this.add(foot);
 
     // Görünürken 5 sn'de bir, işlemden sonra FOLLOW_MS boyunca saniyede bir okunur; görünmezken (başka sekme/sayfa) okunmaz.
@@ -255,7 +262,7 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
   members: {
     __page: null, __timer: null, __data: null, __sig: null, __want: null, __ticks: 0, __followUntil: 0, __busy: null,
     __reqTable: null, __reqNone: null, __reqBar: null, __devTable: null, __approve: null, __reject: null, __devButtons: null,
-    __recoveryLabel: null, __autoEnroll: null,
+    __recoveryLabel: null, __autoEnroll: null, __access: null,
 
     /**
      * Satır başı onay kutulu (seçimin aynası), sütun süzgeçli (hazır seçenekler), hücre ipuçlu grid (page.Base._createTable).
@@ -522,7 +529,8 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
       clear.addListener("execute", async () => {
         const generated = clearable.some(d => d.has_secret && !d.own_login);
         if (!await ankamon.ui.Dialog.confirm(`${clearable.length} cihazın özel parolası silinsin mi?` + (generated
-          ? "<br><br>Ankamon'un verdiği rastgele parola da unutulur; gerekiyorsa önce <b>Parolayı göster</b> ile not alın." : ""), "Sil")) {
+          ? `<br><br>Ankamon'un verdiği rastgele parola da unutulur; gerekiyorsa önce ${this.__access.admin
+          ? "<b>Parolayı göster</b> ile not alın" : "yöneticiden parolayı not almasını isteyin"}.` : ""), "Sil")) {
           return;
         }
         try {
@@ -552,7 +560,7 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
       const close = new qx.ui.form.Button("Kapat");
       close.addListener("execute", () => win.close());
       const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(8));
-      [reveal, rotate].forEach(b => row.add(b));
+      (this.__access.admin ? [reveal, rotate] : [rotate]).forEach(b => row.add(b)); // parolayı yalnız yönetici görür
       row.add(new qx.ui.core.Spacer(), { flex: 1 });
       [save, clear, close].forEach(b => row.add(b));
       win.add(row);

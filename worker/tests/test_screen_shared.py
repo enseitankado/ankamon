@@ -106,8 +106,9 @@ class _Handler:
 
 
 class ScopeGuardTest(unittest.TestCase):
-    def _run(self, handlers, rows):
+    def _run(self, handlers, rows, unconsented=()):
         with mock.patch.object(session_lock_guard, "_tracked", handlers), \
+                mock.patch.object(scope_guard, "_load_unconsented", lambda s: set(unconsented) & set(s)), \
                 mock.patch.object(scope_guard, "_load", lambda d, s: rows):
             return scope_guard.check_now()
 
@@ -132,6 +133,14 @@ class ScopeGuardTest(unittest.TestCase):
         none, control = _Handler("/screen/ws/7"), _Handler("/screen/ws/7", "1")
         self._run({none: "a", control: "b"}, [("a", None, None), ("b", 7, 1)])
         self.assertEqual((none.closed, control.closed), (scope_guard.CLOSE_CODE, scope_guard.CLOSE_CODE))
+
+    def test_withdrawn_consent_closes_only_screen_streams(self):
+        screen, sound, perf, chat, other = (_Handler("/screen/ws/7"), _Handler("/screen/ws/audio/7"), _Handler("/screen/ws/perf/7"),
+                                            _Handler("/screen/ws/chat/7"), _Handler("/screen/ws/7"))
+        n = self._run({screen: "a", sound: "a", perf: "a", chat: "a", other: "b"}, None, {"a"})
+        self.assertEqual(n, 2)
+        self.assertEqual((screen.closed, sound.closed), (scope_guard.CONSENT_CLOSE_CODE,) * 2)
+        self.assertEqual((perf.closed, chat.closed, other.closed), (None, None, None))
 
     def test_database_unreachable_keeps_connections(self):
         h = _Handler("/screen/ws/7")

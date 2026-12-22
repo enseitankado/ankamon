@@ -58,8 +58,6 @@ final class Settings
         // Ayarlar ▸ Cihaz erişimi ▸ Cihaz onayları (kullanıcı isteği 2026-12-21): onaylı ama yönetilemeyen cihaz, cihaz yönetici
         // hesaplarıyla (Core\DeviceAdminAccounts) denenip istemci yapılır (worker tasks/auto_client_enroll). Varsayılan: açık.
         'auto_enroll_approved' => true,
-        // Ekran izleme ▸ KVKK bildirimi «Okudum, onaylıyorum» (kullanıcı isteği 2026-12-21): onaylayan ve zamanı (epoch sn).
-        'screen_kvkk_ack' => ['accepted' => false, 'by' => '', 'at' => 0],
         // Kuruluş (Ayarlar ▸ Kuruluş): bildirim başlıklarında görünür, ntfy konu önerisi bundan türer. il/ilçe/tesis kodları
         // Tesis Envanteri Kodlama Sistemi'nin (il.ilçe.tesis.bina.kat.salon) önekidir: Fiziksel konum alanlarının önerisi ve
         // Demirbaş eklentisinin demirbaş numarası buradan (asıl kaynak; bkz. Core\FacilityInventoryCode).

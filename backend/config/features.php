@@ -88,6 +88,18 @@ $ozellikKatalogu = [
     'system.update.manage' => 'Sistem ▸ Güncelle: yeni sürümü denetleme ve Ankamon ile eklentileri uzak depodan güncelleyip canlıya alma — güncelleme sırasında Ankamon kısa süre yeniden başlar',
     'system.shutdown' => 'Sistem ▸ Kapat: kapatma önizlemesini görme (açık oturumlar, süren görevler)',
     'system.shutdown.manage' => 'Sistem ▸ Kapat: Ankamon\'u (isteğe bağlı bilgisayarı da) kontrollü kapatma ve kapatmadan vazgeçme — bütün oturumlar kapanır',
+    // Sistem ▸ Ayarlar'ın bölümleri (kullanıcı isteği 2026-12-22; Core\SettingsAccess): yetkisi olmayan bölüm görünmez. Ekran izleme
+    // onayı ayrı yetki istemez: "screen" yetkisi olan herkes kendi onayını Ayarlar ▸ Cihaz erişimi'nden verir. Tesis geneli
+    // olduklarından varlık erişimi gruplarla sınırlı kullanıcıda geçmezler.
+    'settings.organization' => 'Ayarlar ▸ Kuruluş: kuruluş bilgisini, tesis envanter kodunu ve çalışma saatlerini görme',
+    'settings.organization.manage' => 'Ayarlar ▸ Kuruluş: kuruluş bilgisini, tesis envanter kodunu ve çalışma saatlerini değiştirme',
+    'settings.accounts' => 'Ayarlar ▸ Cihaz erişimi ▸ Cihaz yönetici hesapları: hesap adlarını görme (parolalar hiçbir zaman gösterilmez)',
+    'settings.accounts.manage' => 'Ayarlar ▸ Cihaz erişimi ▸ Cihaz yönetici hesapları: Ankamon\'un cihazlara bağlandığı hesapları ve parolalarını değiştirme (bütün cihazların yönetimini etkiler)',
+    'settings.trust' => 'Ayarlar ▸ Cihaz güveni: onay bekleyen cihazları, bağlanma yöntemlerini ve cihaz yönetim kimliklerini görme',
+    'settings.trust.manage' => 'Ayarlar ▸ Cihaz güveni: cihaz onaylama ve reddetme, bağlantıya izin verme ve engelleme, cihaza özel parola (parolayı görme ve Ankamon anahtarının kurtarma kopyası yalnız ankamon hesabında)',
+    'settings.network' => 'Ayarlar ▸ Ağ: sunucunun bilgisayar adını ve ağ kartlarını görme',
+    'settings.network.manage' => 'Ayarlar ▸ Ağ: sunucunun bilgisayar adını değiştirme, ağ kartlarını açma/kapatma, cihazlara ad tanıtma (yanlış değişiklik panele erişimi kesebilir)',
+    'settings.screen_install' => 'Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme: ekran paylaşım programının cihazlara otomatik kurulmasını açma/kapatma',
 ];
 
 // Eklentilerin kendi yetkileri: ext/<ad>/features.php aynı biçimde dizi döndürür (çekirdek hiçbir eklentiyi adıyla

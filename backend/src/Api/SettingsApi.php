@@ -32,44 +32,85 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\DeviceAdminAccounts;
 use Ankamon\Core\NetifControl;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
+use Ankamon\Core\SettingsAccess;
 
-/** Sistem ayarları — yalnız yönetici. Cihaz parolaları hiçbir zaman geri gönderilmez. */
+/**
+ * Sistem ayarları. Her bölüm kendi yetkisiyle okunur ve yazılır (kullanıcı isteği 2026-12-22; Core\SettingsAccess): show() yalnız
+ * yetkili olunan bölümleri döner, update() yetkisiz bir alan içeren isteği bütünüyle reddeder. Cihaz parolaları hiçbir zaman
+ * geri gönderilmez.
+ */
 final class SettingsApi
 {
-    public function show(): array
+    /** GET /api/settings — yalnız kullanıcının yetkili olduğu bölümler; olmayan bölümün anahtarı yanıtta hiç yoktur. */
+    public function show(Request $request, array $user): array
     {
-        return [
+        $can = static fn(string $feature): bool => SettingsAccess::can($user, $feature);
+        $out = [];
+        if (Auth::can($user, 'screen')) {
+            // Kullanıcının kendi ekran izleme onayı (AuthApi::me ile aynı alan; başka sekmede değişmiş olabilir).
+            $out['screen_consent_at'] = PrivacyNoticeApi::acceptedAt((int) $user['id'], PrivacyNoticeApi::SCREEN_MONITORING);
+        }
+        if ($can('settings.screen_install')) {
+            $out['screen_vnc_autoinstall'] = (bool) Settings::get('screen_vnc_autoinstall');
+        }
+        if ($can('settings.accounts')) {
             // Cihaz yönetici hesapları tek listede (kullanıcı isteği 2026-12-21; Core\DeviceAdminAccounts). Eski üç anahtar o
             // listenin birincil hesaplarıdır; yalnız bilgi için (redacted) döner, kayıt listeden yapılır.
-            'admin_accounts' => DeviceAdminAccounts::public(),
-            'ssh_access' => self::redacted(Settings::get('ssh_access')),
-            'windows_admin_access' => self::redacted(Settings::get('windows_admin_access')),
-            'samba_access' => self::redacted(Settings::get('samba_access')),
+            $out += [
+                'admin_accounts' => DeviceAdminAccounts::public(),
+                'ssh_access' => self::redacted(Settings::get('ssh_access')),
+                'windows_admin_access' => self::redacted(Settings::get('windows_admin_access')),
+                'samba_access' => self::redacted(Settings::get('samba_access')),
+                'scrape_interval' => getenv('SCRAPE_INTERVAL') ?: '60s',
+            ];
+        }
+        if ($can('settings.trust')) {
             // Onaylı ama yönetilemeyen cihazı hesaplarla deneyip istemci yap (kullanıcı isteği 2026-12-21; worker
             // tasks/auto_client_enroll). Varsayılan: açık.
-            'auto_enroll_approved' => Settings::get('auto_enroll_approved') !== false,
-            'screen_vnc_autoinstall' => (bool) Settings::get('screen_vnc_autoinstall'),
-            // Ekran izleme ▸ KVKK bildirimi «Okudum, onaylıyorum» (kullanıcı isteği 2026-12-21): kim, ne zaman.
-            'screen_kvkk_ack' => Settings::get('screen_kvkk_ack'),
-            'organization' => Settings::get('organization'),
-            'interfaces' => self::interfaces(),
-            // Ayarlar ▸ Ağ: sunucunun bilgisayar adı {hostname, changeable} (kullanıcı isteği 2026-11-26).
-            'server_hostname' => NetifControl::hostname(),
-            // Ayarlar ▸ Ağ ▸ Bilgisayar adı: ağda adla bulunma + Linux cihazlara adın tanıtılması (kullanıcı isteği 2026-12-04).
-            ...self::nameStatusData(),
-            'https_port' => (int) (getenv('HTTPS_PORT') ?: 443),
-            'syslog_port' => (int) (getenv('SYSLOG_PORT') ?: 514),
-            'scrape_interval' => getenv('SCRAPE_INTERVAL') ?: '60s',
-        ];
+            $out['auto_enroll_approved'] = Settings::get('auto_enroll_approved') !== false;
+        }
+        if ($can('settings.organization')) {
+            $out['organization'] = Settings::get('organization');
+        }
+        if ($can('settings.network')) {
+            $out += [
+                'interfaces' => self::interfaces(),
+                // Ayarlar ▸ Ağ: sunucunun bilgisayar adı {hostname, changeable} (kullanıcı isteği 2026-11-26).
+                'server_hostname' => NetifControl::hostname(),
+                // Ayarlar ▸ Ağ ▸ Bilgisayar adı: ağda adla bulunma + Linux cihazlara adın tanıtılması (kullanıcı isteği 2026-12-04).
+                ...self::nameStatusData(),
+                'https_port' => (int) (getenv('HTTPS_PORT') ?: 443),
+            ];
+        }
+        if ($can('settings.accounts') || $can('settings.network')) {
+            $out['syslog_port'] = (int) (getenv('SYSLOG_PORT') ?: 514);
+        }
+        return $out;
     }
+
+    /** PUT /api/settings alanı → gereken yetki. Burada olmayan alan yok sayılır. */
+    private const FIELD_FEATURES = [
+        'admin_accounts' => 'settings.accounts.manage',
+        'auto_enroll_approved' => 'settings.trust.manage',
+        'screen_vnc_autoinstall' => 'settings.screen_install',
+        'server_name_hosts' => 'settings.network.manage',
+        'organization' => 'settings.organization.manage',
+    ];
 
     public function update(Request $request, array $user): array
     {
+        // Yetki önce, bütün alanlar için: istek yarım uygulanmasın. Atomlar SettingsAccess::need → Auth::can( ile denetlenir.
+        foreach (self::FIELD_FEATURES as $field => $feature) {
+            if ($request->input($field) !== null) {
+                SettingsAccess::need($user, $feature);
+            }
+        }
         $changed = [];
         $detail = [];
         $wake = false;
@@ -86,15 +127,12 @@ final class SettingsApi
             $changed[] = 'auto_enroll_approved:' . ($on ? 'açık' : 'kapalı');
             $wake = $wake || $on;
         }
-        if ($request->input('screen_kvkk_ack') !== null) {
-            $ack = (bool) $request->input('screen_kvkk_ack');
-            $current = Settings::get('screen_kvkk_ack');
-            if ($ack !== (bool) ($current['accepted'] ?? false)) {
-                Settings::set('screen_kvkk_ack', ['accepted' => $ack, 'by' => (string) $user['username'], 'at' => time()]);
-                $changed[] = 'screen_kvkk_ack:' . ($ack ? 'onaylandı' : 'onay geri alındı');
-            }
-        }
         if ($request->input('screen_vnc_autoinstall') !== null) {
+            // Programı cihazlara dağıtmayı yalnız ekran izleme bildirimini kendisi onaylamış kullanıcı açabilir (kapatmak serbest).
+            if ($request->input('screen_vnc_autoinstall')
+                && PrivacyNoticeApi::acceptedAt((int) $user['id'], PrivacyNoticeApi::SCREEN_MONITORING) === null) {
+                throw ApiError::badRequest('Önce ekran izleme bildirimini onaylayın.');
+            }
             Settings::set('screen_vnc_autoinstall', (bool) $request->input('screen_vnc_autoinstall'));
             $changed[] = 'screen_vnc_autoinstall';
         }
@@ -137,7 +175,7 @@ final class SettingsApi
         if ($wake) {
             SshTrustApi::wakeWorker();   // yeni hesaplar ve otomatik ekleme bir sonraki turu beklemesin
         }
-        return ['ok' => true, 'organization' => Settings::get('organization')];
+        return ['ok' => true] + (SettingsAccess::can($user, 'settings.organization') ? ['organization' => Settings::get('organization')] : []);
     }
 
     /**

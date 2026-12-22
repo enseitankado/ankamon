@@ -57,9 +57,10 @@ qx.Class.define("ankamon.ui.devices.DeviceAdminAccountsEditor", {
       "tanımlanmadan ağda bulunan cihazlar onaya sunulmaz."
   },
 
-  /** @param accounts {Array} settings.admin_accounts: [{id, os, service, user, password_set}] */
-  construct(accounts) {
+  /** @param accounts {Array} settings.admin_accounts: [{id, os, service, user, password_set}] @param readOnly {Boolean?} yalnız görme yetkisi */
+  construct(accounts, readOnly) {
     super(new qx.ui.layout.VBox(6));
+    this.__readOnly = !!readOnly;
     this.__rows = [];
     const C = ankamon.ui.devices.DeviceAdminAccountsEditor;
     const head = new qx.ui.container.Composite(this.__rowLayout());
@@ -79,9 +80,13 @@ qx.Class.define("ankamon.ui.devices.DeviceAdminAccountsEditor", {
       this.__addRow(a, false);
     }
     this.__sync();
+    if (readOnly) {
+      this.setEnabled(false);
+    }
   },
 
   members: {
+    __readOnly: false,
     __rows: null,
     __list: null,
     __add: null,
@@ -171,8 +176,8 @@ qx.Class.define("ankamon.ui.devices.DeviceAdminAccountsEditor", {
     },
 
     __sync() {
-      this.__rows.forEach((r, i) => r.up.setEnabled(i > 0));
-      this.__add.setEnabled(this.__rows.length < ankamon.ui.devices.DeviceAdminAccountsEditor.MAX);
+      this.__rows.forEach((r, i) => r.up.setEnabled(!this.__readOnly && i > 0));
+      this.__add.setEnabled(!this.__readOnly && this.__rows.length < ankamon.ui.devices.DeviceAdminAccountsEditor.MAX);
     }
   },
 

@@ -32,60 +32,60 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\Request;
 
 /**
- * Kişisel verilerin korunması (KVKK) ve yetki uyarı/beyanlarının kullanıcı başına kabul kaydı (göç 100, kullanıcı isteği
- * 2026-12-10/11). «screens-declaration»: Ekranlar görünümüne ilk geçişte istenen sorumluluk ve yetki beyanı
- * (frontend ui.devices.EkranlarKvkkUyarisi); eski «screens» satırları («bir daha gösterme») kabul sayılmaz.
- * Kullanıcı yalnız KENDİ kaydını yazar/siler; hangi uyarıları kapattığı /api/auth/me'nin privacy_notices_dismissed alanıyla gelir.
- * Kayıt ui_prefs'te değil ayrı tabloda tutulur: tercihlerin toptan yazılması/sıfırlanması onu silmesin, kabul anı saklansın.
+ * Kişisel verilerin korunması (KVKK) bildirimlerinin kullanıcı başına onay kaydı (göç 100 tablosu, göç 128). Tek bildirim:
+ * ekran izleme. Onay yalnız Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme'den verilir (kullanıcı isteği 2026-12-22; arayüz
+ * ui.devices.EkranIzlemeKvkk) ve hesaba bağlıdır: bir kullanıcının onayı başkası için geçmez. Onaysız kullanıcıya ekran
+ * bağlantısı açılmaz (AuthApi::screen). Kullanıcı yalnız KENDİ kaydını yazar ya da geri alır.
  */
 final class PrivacyNoticeApi
 {
-    /** Bilinen uyarılar (anahtar → audit hedefi). Yeni uyarı buraya ve arayüzdeki sınıfına eklenir. */
-    public const PRIVACY_NOTICE_KEYS = ['screens-declaration' => 'Ekranlar sorumluluk ve yetki beyanı'];
+    public const SCREEN_MONITORING = 'screen-monitoring';
 
-    /**
-     * Kullanıcının «bir daha gösterme» dediği uyarıların anahtarları.
-     * @return list<string>
-     */
-    public static function dismissedFor(int $userId): array
+    /** Bilinen bildirimler: anahtar → [audit hedefi, onaylayabilmek için gereken yetki]. */
+    private const PRIVACY_NOTICES = [self::SCREEN_MONITORING => ['Ekran izleme KVKK bildirimi', 'screen']];
+
+    /** Kullanıcının bildirimi onayladığı an (epoch sn); onaylamadıysa null. */
+    public static function acceptedAt(int $userId, string $key): ?int
     {
-        return array_map('strval', array_column(
-            Db::all('SELECT notice_key FROM privacy_notice_dismissals WHERE user_id = ? ORDER BY notice_key', [$userId]),
-            'notice_key'
-        ));
+        $at = Db::value(
+            'SELECT extract(epoch FROM dismissed_at)::bigint FROM privacy_notice_dismissals WHERE user_id = ? AND notice_key = ?',
+            [$userId, $key]
+        );
+        return $at === null || $at === false ? null : (int) $at;
     }
 
     /**
-     * PUT /api/auth/privacy-notice {key, dismissed}: dismissed=true «bir daha gösterme» kaydını yazar (zaman yenilenmez — ilk kabul
-     * anı kalır), false siler (uyarı yeniden her açılışta gösterilir). Yanıt güncel liste.
+     * PUT /api/auth/privacy-notice {key, accepted}: true onayı yazar (ilk onay anı korunur), false geri alır.
      * @param array<string,mixed> $user
      */
-    public function dismiss(Request $request, array $user): array
+    public function save(Request $request, array $user): array
     {
         $key = $request->input('key');
-        if (!is_string($key) || !array_key_exists($key, self::PRIVACY_NOTICE_KEYS)) {
-            throw ApiError::badRequest('Bilinmeyen uyarı.');
+        if (!is_string($key) || !array_key_exists($key, self::PRIVACY_NOTICES)) {
+            throw ApiError::badRequest('Bilinmeyen bildirim.');
         }
-        $dismissed = $request->input('dismissed', true);
-        if (!is_bool($dismissed)) {
-            throw ApiError::badRequest('dismissed true ya da false olmalı.');
+        [$target, $feature] = self::PRIVACY_NOTICES[$key];
+        if (!Auth::can($user, $feature)) {
+            throw ApiError::forbidden();
         }
-        if ($dismissed) {
-            $added = Db::exec(
+        $accepted = $request->input('accepted');
+        if (!is_bool($accepted)) {
+            throw ApiError::badRequest('accepted true ya da false olmalı.');
+        }
+        $changed = $accepted
+            ? Db::exec(
                 'INSERT INTO privacy_notice_dismissals (user_id, notice_key) VALUES (?, ?) ON CONFLICT (user_id, notice_key) DO NOTHING',
                 [$user['id'], $key]
-            );
-        } else {
-            $added = Db::exec('DELETE FROM privacy_notice_dismissals WHERE user_id = ? AND notice_key = ?', [$user['id'], $key]);
+            )
+            : Db::exec('DELETE FROM privacy_notice_dismissals WHERE user_id = ? AND notice_key = ?', [$user['id'], $key]);
+        if ($changed) {
+            Audit::log($user, $request, $accepted ? 'privacy_notice.accept' : 'privacy_notice.withdraw', $target);
         }
-        if ($added) {
-            // Uyarının okunup «bir daha gösterme» denmesi (ya da geri alınması) işlem kaydında da görünsün.
-            Audit::log($user, $request, $dismissed ? 'privacy_notice.dismiss' : 'privacy_notice.restore', self::PRIVACY_NOTICE_KEYS[$key]);
-        }
-        return ['ok' => true, 'dismissed' => self::dismissedFor((int) $user['id'])];
+        return ['ok' => true, 'accepted_at' => self::acceptedAt((int) $user['id'], $key)];
     }
 }

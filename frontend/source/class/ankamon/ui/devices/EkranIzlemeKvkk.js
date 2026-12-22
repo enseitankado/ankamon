@@ -26,15 +26,27 @@
  */
 
 /**
- * Ekran izlemenin kişisel verilerin korunması (KVKK) bildirimi ve sorumluluk sınırı (kullanıcı isteği 2026-12-01): yazılımın
- * üreticisi veri sorumlusu/veri işleyen değildir; sorumluluk kurumdadır. Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme bölümünün İÇİNDE
- * katlanmış olarak (kullanıcı isteği 2026-12-21; katlamanın dışında «Okudum, onaylıyorum» kutusu, settings.screen_kvkk_ack) ve
- * Ekranlar ▸ ? yardım penceresinde gösterilir (tek metin).
+ * Ekran izlemenin kişisel verilerin korunması (KVKK) bildirimi ve onayı — TEK NOKTA (kullanıcı isteği 2026-12-22). Her kullanıcı
+ * kendi adına, yalnız Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme'den onaylar; kayıt sunucuda hesaba bağlıdır (PUT
+ * /auth/privacy-notice, göç 128) ve ekran bağlantısı kurulurken sunucuda da aranır (AuthApi::screen). Önceki kurum onayının
+ * (settings.screen_kvkk_ack) ve Ekranlar'a ilk geçişte açılan beyan penceresinin yerini alır.
+ *
+ * Ekran açan her görünüm önce isAccepted(user)'a bakar (page.Devices __checkScreens, ui.DeviceOps.screen); onay yoksa
+ * kullanıcı openSettings() ile bu bölüme yönlendirilir. Kurumun ve üreticinin sorumluluğunu anlatan bölüm (html) Ekranlar ▸ ?
+ * yardımında da gösterilir (tek metin).
  */
 qx.Class.define("ankamon.ui.devices.EkranIzlemeKvkk", {
   type: "static",
 
   statics: {
+    /** Sunucudaki kayıt anahtarı (PrivacyNoticeApi::SCREEN_MONITORING). */
+    NOTICE_KEY: "screen-monitoring",
+    /** Bus iletisi: kullanıcı onayladı ya da onayını geri aldı (veri = onaylı mı); açık Ekranlar görünümü yeniden değerlendirir. */
+    CHANGED: "ankamon.ui.devices.EkranIzlemeKvkk.changed",
+    /** Onayın verildiği Ayarlar sekmesi. */
+    SETTINGS_TAB: "Cihaz erişimi",
+    TEXT_HEIGHT: 320,
+
     TITLE: "Ekran izleme — kişisel verilerin korunması (KVKK) ve sorumluluk bildirimi",
 
     html() {
@@ -59,44 +71,159 @@ qx.Class.define("ankamon.ui.devices.EkranIzlemeKvkk", {
         kurumunuzun hukuk birimine ya da kişisel veri sorumlusuna danışın.</p>`;
     },
 
+    /** Onaylayan kullanıcının kişisel beyanı (kullanıcı isteği 2026-12-11; Ayarlar'daki onay metninin ikinci bölümü). */
+    declarationHtml() {
+      const p = t => `<p style="margin:0 0 8px">${t}</p>`;
+      const h = t => `<p style="margin:10px 0 4px"><b>${t}</b></p>`;
+      const ul = items => `<ul style="margin:0 0 8px;padding-left:20px">${items.map(i => `<li style="margin-bottom:4px">${i}</li>`).join("")}</ul>`;
+      return p("Ekranlar görünümünde cihazların ekranları <b>canlı</b> olarak görüntülenir ve yetkiniz varsa uzaktan yönetilebilir. " +
+          "Ekranlarda üçüncü kişilere ait ad, yazışma, belge, fotoğraf, açık oturum gibi <b>kişisel veriler</b> ve özel hayata ilişkin " +
+          "bilgiler bulunabilir. Onaylamadan önce aşağıdaki bilgilendirmeyi okuyun.") +
+        h("1. İlgili mevzuat") +
+        ul(["<b>Türkiye Cumhuriyeti Anayasası m. 20 ve 22:</b> özel hayatın gizliliği, kişisel verilerin korunması ve haberleşmenin gizliliği temel haklardır.",
+          "<b>6698 sayılı Kişisel Verilerin Korunması Kanunu (KVKK):</b> kişisel veriler hukuka ve dürüstlük kurallarına uygun, belirli ve meşru " +
+            "amaçlarla, bu amaçla bağlantılı, sınırlı ve ölçülü işlenir (m. 4); işleme bir hukuki sebebe dayanır (m. 5, 6); ilgili kişiler " +
+            "aydınlatılır (m. 10); veriler yetkisiz erişime karşı korunur, öğrenilen veriler başkasına açıklanamaz ve amaç dışında kullanılamaz — " +
+            "bu yükümlülük görevden ayrıldıktan sonra da sürer (m. 12). Aykırılıkta suç ve idari para cezası hükümleri uygulanır (m. 17, 18).",
+          "<b>5237 sayılı Türk Ceza Kanunu:</b> haberleşmenin gizliliğini ihlal (m. 132), kişiler arasındaki konuşmaların dinlenmesi ve kayda alınması " +
+            "(m. 133), özel hayatın gizliliğini ihlal (m. 134), kişisel verilerin hukuka aykırı olarak kaydedilmesi, verilmesi, yayılması veya ele " +
+            "geçirilmesi (m. 135, 136) suçtur; bu suçların kamu görevlisince görevin verdiği yetki kötüye kullanılarak ya da meslek kolaylığından " +
+            "yararlanılarak işlenmesi cezayı artırır (m. 137). Bilişim sistemine hukuka aykırı girmek veya sistemi ve verileri bozmak da suçtur (m. 243, 244).",
+          "<b>5651 sayılı Kanun</b> ve ilgili düzenlemeler ile kurumunuzun bilgi güvenliği politikaları: ağ ve sistem erişimlerine ilişkin kayıt " +
+            "tutma ve kullanım kuralları uygulanır."]) +
+        h("2. Bilgilendirme") +
+        ul(["Ankamon'a girişleriniz, ekranı büyütüp izleme ve yönetme oturumlarınız ve yaptığınız işlemler <b>kullanıcı adınızla kaydedilir</b>.",
+          "Cihazları kullanan kişilerin izleme yapılabileceği konusunda önceden aydınlatılması kurumun yükümlülüğüdür; aydınlatma yapılmamışsa " +
+            "izlemeye başlamadan kurum yöneticinize bildirin.",
+          "Bu görünüm gizli gözetim için değildir; yalnız kurumun belirlediği amaçlarla (ör. teknik destek, bilgi güvenliği, kurum içi düzen) kullanılır."]) +
+        h("3. Yetki sahipliği ve sorumluluk beyanı") +
+        p("«Okudum, onaylıyorum» kutusunu işaretleyerek kendi adınıza şunları beyan edersiniz:") +
+        ul(["Bu cihazların ekranlarını görüntülemek için kurumumca <b>görevlendirildim ve yetkilendirildim</b>.",
+          "Ekranları yalnız görev kapsamımda, gerektiği kadar ve ölçülü biçimde izleyeceğim; merak ya da kişisel amaçla izlemeyeceğim.",
+          "Gördüğüm kişisel verileri görevim ve hukuki dayanağı olmadan kaydetmeyeceğim, fotoğraflamayacağım, kopyalamayacağım ve kimseyle paylaşmayacağım.",
+          "Hesabımı ve parolamı başkasına kullandırmayacağım; açık oturumumu gözetimsiz bırakmayacağım.",
+          "Yetkisiz, amaç dışı ya da hukuka aykırı kullanımdan doğacak <b>idari, hukuki ve cezai sorumluluğun</b> bana ait olabileceğini biliyorum."]) +
+        p("Bu metin hukuki danışmanlık değildir. Emin olmadığınız durumda onaylamayın; kurum yöneticinize ya da veri sorumlusuna danışın.");
+    },
+
+    /** Kullanıcı bildirimi onaylamış mı (/auth/me screen_consent_at). */
+    isAccepted(user) {
+      return !!(user && user.screen_consent_at);
+    },
+
+    /** Oturum sahibinin onay anını günceller; durum değiştiyse duyurur. */
+    apply(user, at) {
+      const before = this.isAccepted(user);
+      user.screen_consent_at = at || null;
+      if (before !== this.isAccepted(user)) {
+        qx.event.message.Bus.dispatchByName(this.CHANGED, this.isAccepted(user));
+      }
+    },
+
+    /** Onayın verildiği bölümü açar. */
+    openSettings() {
+      qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "settings", tab: this.SETTINGS_TAB });
+    },
+
+    /** Onaysız kullanıcı ekran penceresi açmak istedi: nedenini söyler, isterse bölüme götürür. */
+    async askInSettings() {
+      if (await ankamon.ui.Dialog.confirm("Cihaz ekranlarını görebilmek için ekran izleme bildirimini kendi hesabınızla onaylamanız " +
+        "gerekir.<br><br>Onay <b>Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme</b> bölümünden verilir.", "Bölümü aç")) {
+        this.openSettings();
+      }
+    },
+
     /**
-     * Ayarlar ▸ Ekran izleme bölümüne konan katlanır bildirim ve dışında onay kutusu (kullanıcı isteği 2026-12-21). Metin
-     * kapalı gelir, başlığa tıklayınca açılır. ack: settings.screen_kvkk_ack ({accepted, by, at}). Döner: {widget, checkbox}
-     * — kutunun değeri Kaydet'le gider.
+     * Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme'deki onay: katlanır metin ve «Okudum, onaylıyorum» kutusu. Onaylanmamışken metin açık
+     * gelir ve kutu ancak metin sonuna kadar kaydırılınca etkinleşir. Kutu değişince hemen kaydedilir (sayfanın Kaydet'i değil).
+     * @param user {Map} oturum sahibi @return {{widget, checkbox, stop: Function}}
      */
-    foldable(ack) {
+    consent(user) {
       const wrap = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
       const fold = new qx.ui.container.Composite(new qx.ui.layout.VBox(4)).set({
         padding: [6, 10], allowGrowX: true,
         decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "app-border", radius: 6 })
       });
       const head = new qx.ui.basic.Label().set({ rich: true, wrap: true, cursor: "pointer" });
-      const text = new qx.ui.basic.Label(this.html()).set({
-        rich: true, wrap: true, selectable: true, allowGrowX: true, textColor: "app-muted", visibility: "excluded"
+      const text = new qx.ui.basic.Label(`<p style="margin:4px 0"><b>Kurumun ve üreticinin sorumluluğu</b></p>${this.html()}
+        <p style="margin:14px 0 4px"><b>Sizin sorumluluğunuz ve beyanınız</b></p>${this.declarationHtml()}`)
+        .set({ rich: true, wrap: true, selectable: true, allowGrowX: true });
+      const scroll = new qx.ui.container.Scroll(text).set({
+        height: this.TEXT_HEIGHT, scrollbarX: "off", visibility: this.isAccepted(user) ? "excluded" : "visible"
       });
       const draw = () => {
-        const open = text.isVisible();
-        head.setValue(`<b>${open ? "▾" : "▸"} Kişisel verilerin korunması (KVKK) ve sorumluluk bildirimi</b>`);
+        const open = scroll.isVisible();
+        head.setValue(`<b>${open ? "▾" : "▸"} Kişisel verilerin korunması (KVKK), sorumluluk ve yetki beyanı</b>`);
         head.setToolTipText(open ? "Bildirimi kapat" : "Bildirimi aç");
       };
       head.addListener("tap", () => {
-        text.setVisibility(text.isVisible() ? "excluded" : "visible");
+        scroll.setVisibility(scroll.isVisible() ? "excluded" : "visible");
         draw();
       });
       draw();
       fold.add(head);
-      fold.add(text);
+      fold.add(scroll);
       wrap.add(fold);
-      const value = ack || {};
-      const checkbox = new qx.ui.form.CheckBox("Okudum, onaylıyorum").set({ value: value.accepted === true, allowGrowX: false });
+
+      const checkbox = new qx.ui.form.CheckBox("Okudum, onaylıyorum").set({
+        value: this.isAccepted(user), enabled: this.isAccepted(user), allowGrowX: false
+      });
+      const note = new qx.ui.basic.Label().set({ rich: true, wrap: true, textColor: "app-muted", marginLeft: 22 });
+      const redraw = () => note.setValue(this.isAccepted(user)
+        ? `Kendi hesabınızla onayladınız · ${new Date(user.screen_consent_at * 1000).toLocaleString("tr-TR")}`
+        : checkbox.isEnabled() ? "Onay yalnız sizin hesabınız için geçerlidir; onaylamadan cihaz ekranları açılmaz."
+          : "Onaylayabilmek için bildirimi açıp sonuna kadar kaydırın. Onay yalnız sizin hesabınız için geçerlidir.");
       wrap.add(checkbox);
-      if (value.accepted === true && value.by) {
-        const at = value.at ? new Date(value.at * 1000).toLocaleString("tr-TR") : "";
-        wrap.add(new qx.ui.basic.Label(`${qx.bom.String.escape(value.by)} onayladı${at ? " · " + at : ""}`).set({
-          rich: true, textColor: "app-muted", marginLeft: 22
-        }));
+      wrap.add(note);
+      redraw();
+
+      // Sona gelindi mi: kaydırma, pencere boyu ve yazı ölçümü ayrı ayrı olaylar ürettiğinden kısa aralıkla yoklanır.
+      const timer = new qx.event.Timer(300);
+      timer.addListener("interval", () => {
+        const pane = scroll.getChildControl("pane");
+        const view = pane.getBounds();
+        const body = text.getBounds();
+        if (scroll.isSeeable() && view && body && body.height > 0 && pane.getScrollY() + view.height >= body.height - 6) {
+          timer.stop();
+          checkbox.setEnabled(true); // sonuna kadar okundu
+          redraw();
+        }
+      });
+      if (!checkbox.isEnabled()) {
+        timer.start();
       }
-      return { widget: wrap, checkbox };
+
+      let quiet = false;
+      const revert = value => {
+        quiet = true;
+        checkbox.setValue(value);
+        quiet = false;
+      };
+      checkbox.addListener("changeValue", async e => {
+        if (quiet) {
+          return;
+        }
+        const accepted = e.getData();
+        if (!accepted && !await ankamon.ui.Dialog.confirm("Onayınız geri alınsın mı? Açık ekran görüntüleriniz birkaç saniye içinde kesilir ve yeniden " +
+          "onaylayana kadar hiçbir cihazın ekranını göremezsiniz.", "Onayı geri al")) {
+          revert(true);
+          return;
+        }
+        checkbox.setEnabled(false);
+        try {
+          const res = await ankamon.io.Api.put("/auth/privacy-notice", { key: this.NOTICE_KEY, accepted });
+          this.apply(user, res.accepted_at);
+        } catch (err) {
+          revert(!accepted);
+          ankamon.ui.Dialog.error(err);
+        }
+        if (!checkbox.isDisposed()) {
+          checkbox.setEnabled(true);
+          redraw();
+        }
+      });
+      // stop: sayfa bölümleri yeniden kurarken yoklamayı bitirir (TabView'un dispose'u alt öğeleri kapatmaz).
+      return { widget: wrap, checkbox, stop: () => !timer.isDisposed() && (timer.stop(), timer.dispose()) };
     }
   }
 });

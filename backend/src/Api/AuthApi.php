@@ -39,6 +39,7 @@ use Ankamon\Core\PasswordRetryBackoff;
 use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
+use Ankamon\Core\SettingsAccess;
 use Ankamon\Core\Shutdown;
 
 final class AuthApi
@@ -126,7 +127,7 @@ final class AuthApi
             'theme' => self::validTheme($user['theme']),
             'features' => $user['is_admin']
                 ? array_keys(require dirname(__DIR__, 2) . '/config/features.php')
-                : $user['features'],
+                : SettingsAccess::visible($user, $user['features']),
             'nav_order' => $user['nav_order'],
             'screen_order' => $user['screen_order'],
             // Boşken JSON nesnesi ({}) dönsün, dizi ([]) değil: frontend anahtarla okur.
@@ -135,11 +136,9 @@ final class AuthApi
             'idle_lock_minutes' => (int) ($user['idle_lock_minutes'] ?? 15),
             // ankamon hesabının parolası hâlâ kurulumdaki parola mı (ui.profile.InitialPasswordNotice girişte sorar).
             'password_initial' => self::initialPassword($user),
-            // Kabul ettiği KVKK/yetki beyanları (göç 100; ör. "screens-declaration" — ui.devices.EkranlarKvkkUyarisi).
-            'privacy_notices_dismissed' => PrivacyNoticeApi::dismissedFor((int) $user['id']),
-            // Kurum ekran izleme KVKK onayı verildi mi (Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme, settings.screen_kvkk_ack):
-            // verilmeden Ekranlar görünümü hiçbir cihazın ekranını çekmez (kullanıcı isteği 2026-12-22; page.Devices).
-            'screen_kvkk_ack' => (bool) ((Settings::get('screen_kvkk_ack')['accepted'] ?? false)),
+            // Ekran izleme KVKK bildirimini onayladığı an (epoch sn; null = onaylamadı): Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme'den
+            // verilir, onaysız hiçbir ekran açılmaz (kullanıcı isteği 2026-12-22; arayüz ui.devices.EkranIzlemeKvkk).
+            'screen_consent_at' => PrivacyNoticeApi::acceptedAt((int) $user['id'], PrivacyNoticeApi::SCREEN_MONITORING),
         ];
     }
 
@@ -328,7 +327,7 @@ final class AuthApi
     }
 
     /**
-     * nginx auth_request ucu: /screen/ (canlı cihaz ekranı) için oturum + "screen" yetkisi denetimi.
+     * nginx auth_request ucu: /screen/ (canlı cihaz ekranı) için oturum + "screen" yetkisi + kullanıcının KVKK onayı denetimi.
      * Kullanıcı adı ekran köprüsüne iletilir (kim hangi cihazı izledi, etkinlik günlüğüne yazılır).
      */
     public function screen(): array
@@ -339,6 +338,11 @@ final class AuthApi
         }
         if (!Auth::can($user, 'screen')) {
             throw ApiError::forbidden();
+        }
+        // Kişisel verilerin korunması: kullanıcı ekran izleme bildirimini Ayarlar'da kendisi onaylamadan ekran açılmaz. Onay sonradan
+        // geri alınırsa açık bağlantıları ekran köprüsü kapatır (worker screen/scope_guard.py).
+        if (PrivacyNoticeApi::acceptedAt((int) $user['id'], PrivacyNoticeApi::SCREEN_MONITORING) === null) {
+            throw ApiError::forbidden('Ekran izleme bildirimini onaylamadınız (Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme).');
         }
         // Varlık grubu yetkileri: izlemek için Okuma, müdahale için o cihazda Yönetme gerekir.
         AssetGroupScope::apply($user);

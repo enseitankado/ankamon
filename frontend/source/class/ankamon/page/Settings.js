@@ -26,16 +26,15 @@
  */
 
 /**
- * Ayarlar: herkese açık "Görünüm" (tema) sekmesi + yalnız yöneticiye görünen "Cihaz erişimi"
- * (SSH + Samba + ekran istemcisinin otomatik kurulumu), "Cihaz güveni" (eski "SSH güveni"; ui.devices.SshTrustPanel — onay bekleyen cihazlar,
- * bağlanma yöntemi, SSH kimliği; kullanıcı isteği 2026-12-07) ve "Ağ" (sunucunun bilgisayar adı + kartları). "Ders saatleri"
- * sekmesi ETAP eklentisine taşındı (kullanıcı isteği 2026-12-10; Sistem ▸ Eklentiler ▸ ETAP). Kuruluş sekmesinde tesisin çalışma saatleri de
- * (ui.FacilityWorkHoursEditor → organization.work_hours; Açık kalan cihaz anomalisi)
- * sekmeleri. Sayfa herkese açıktır (bkz. ui.Shell.PAGES); admin
- * olmayan kullanıcı yalnız kendi tema tercihini görür (sekme yok, tek bölüm doğrudan), `/settings`
- * admin uç noktasına hiç istek atılmaz. Admin'de bölümler dikey uzamak yerine kategori başına bir
- * sekmede toplanır; "Kaydet" tüm sekmelerdeki formları (hangisi görünür olursa olsun, hepsi DOM'da
- * kalır, TabView yalnız gizler) tek seferde kaydeder.
+ * Ayarlar: her bölüm kendi yetkisiyle görünür (kullanıcı isteği 2026-12-22; TABS, backend Core\SettingsAccess — GET /settings da
+ * yalnız yetkili bölümleri döner). Herkese açık "Görünüm" (tema); "Kuruluş" (kuruluş, tesis envanter kodu, çalışma saatleri —
+ * ui.FacilityWorkHoursEditor → organization.work_hours; Açık kalan cihaz anomalisi); "Cihaz erişimi" (cihaz yönetici hesapları +
+ * Ekran izleme: "screen" yetkili her kullanıcının KVKK onayını verdiği TEK yer, ui.devices.EkranIzlemeKvkk); "Cihaz güveni"
+ * (ui.devices.SshTrustPanel); "Ağ" (sunucunun bilgisayar adı + kartları). "Ders saatleri" ETAP eklentisinde.
+ *
+ * Görür düzeyinde bölüm salt okunurdur; değiştirme "….manage" ister. Yalnız teması olan kullanıcıda sekme yoktur. "Kaydet"
+ * değiştirilebilen formları (hangi sekme görünür olursa olsun, hepsi DOM'da kalır) tek seferde kaydeder; onay kutusu, Cihaz
+ * güveni ve Ağ işlemleri anında uygulanır.
  */
 qx.Class.define("ankamon.page.Settings", {
   extend: ankamon.page.Base,
@@ -55,8 +54,23 @@ qx.Class.define("ankamon.page.Settings", {
     this.__disposeTrust();
   },
 
+  statics: {
+    /**
+     * Sekmeler: [ad (= anahtar), açan yetkilerden biri]. Sol menü de (ui.Shell PAGES) buradan kurulur. Görünüm herkese açıktır;
+     * tek başına kaldığında sekme çizilmez, bu yüzden ötekilerden biri varken listelenir.
+     */
+    TABS: [
+      ["Görünüm", ["settings.organization", "settings.accounts", "screen", "settings.trust", "settings.network"]],
+      ["Kuruluş", ["settings.organization"]],
+      ["Cihaz erişimi", ["settings.accounts", "screen"]],
+      ["Cihaz güveni", ["settings.trust"]],
+      ["Ağ", ["settings.network"]]
+    ]
+  },
+
   members: {
     __body: null,
+    __consent: null,
     __trust: null,
     __org: null,
     __workHours: null,
@@ -73,13 +87,23 @@ qx.Class.define("ankamon.page.Settings", {
       // dispose'u alt öğeleri kapatmaz).
       this.__disposeTrust();
       this.__body.removeAll().forEach(widget => widget.dispose());
-      if (!this._user.is_admin) {
+      const allowed = new Set(ankamon.page.Settings.TABS.filter(tab => tab[1].some(f => this._can(f))).map(tab => tab[0]));
+      if (!allowed.size) {
         this.__addThemeSection(this.__body);
         return;
       }
 
       const settings = await ankamon.io.Api.get("/settings");
+      if (this.isDisposed()) {
+        return;
+      }
+      if ("screen_consent_at" in settings) {
+        ankamon.ui.devices.EkranIzlemeKvkk.apply(this._user, settings.screen_consent_at); // başka sekmede değişmiş olabilir
+      }
       const tabs = new qx.ui.tabview.TabView();
+      // Kaydet'e katılan bölümler: isteğin alanlarını döndüren işlevler (yalnız değiştirme yetkisi olanlar eklenir).
+      const collect = [];
+      const saveTabs = new Set();
 
       const view = this.__page("Görünüm");
       const themes = new qx.ui.container.Composite(new qx.ui.layout.VBox(12)).set({ paddingRight: 8 });
@@ -87,102 +111,98 @@ qx.Class.define("ankamon.page.Settings", {
       view.add(new qx.ui.container.Scroll(themes), { flex: 1 });
       tabs.add(view);
 
-      const orgPage = this.__page("Kuruluş");
-      // Kuruluş sekmesinin içeriği kaydırılır; kutuların hepsi aynı genişliktedir (__section varsayılanı).
-      const orgBody = new qx.ui.container.Composite(new qx.ui.layout.VBox(12)).set({ paddingRight: 8 });
-      orgPage.add(new qx.ui.container.Scroll(orgBody), { flex: 1 });
-      const org = this.__org = new ankamon.ui.OrganizationForm(settings.organization);
-      this.__section(orgBody, "Kuruluş", ankamon.ui.OrganizationForm.HINT, org);
-      // Tesis Envanteri kodunun kurum parçaları (kullanıcı isteği 2026-11-13): ASIL KAYNAK burası — cihazların Fiziksel konum
-      // önerisi ve Demirbaş eklentisinin demirbaş numarası öneki (eklenti ayarı yalnız burası boşken kendi değerini kullanır).
-      const facility = new ankamon.ui.Form();
-      const o = settings.organization || {};
-      facility.text("il_kodu", "İl kodu", o.il_kodu || "", "ör. 55 (en çok 2 basamak)");
-      facility.text("ilce_kodu", "İlçe kodu", o.ilce_kodu || "", "ör. 11 (en çok 2 basamak)");
-      facility.text("tesis_kodu", "Tesis kodu", o.tesis_kodu || "", "ör. 165 (en çok 4 basamak)");
-      facility.softPlaceholders();
-      // Bina listesi arayüzden kaldırıldı (kullanıcı isteği 2026-12-20): istekte buildings gönderilmez, kayıtlı değer korunur.
-      this.__section(orgBody, "Tesis envanter kodu", ankamon.ui.network.PhysicalLocation.HINT_HTML, facility);
-      // Çalışma saatleri (organization.work_hours) — Açık kalan cihaz anomalisi (worker anomaly/after_hours) bu saatlerin
-      // dışında çevrim içi görülen varlıkları bulur; tanımsızken o denetim çalışmaz.
-      const workHours = this.__workHours = new ankamon.ui.FacilityWorkHoursEditor(o.work_hours || null);
-      this.__section(orgBody, "Kurum çalışma saatleri", ankamon.ui.FacilityWorkHoursEditor.HINT, workHours);
-      tabs.add(orgPage);
-
-      // Bildirimle birlikte sayfa uzun: sekmenin içeriği kaydırılır.
-      const accessPage = this.__page("Cihaz erişimi");
-      const access = new qx.ui.container.Composite(new qx.ui.layout.VBox(12)).set({ paddingRight: 8 });
-      accessPage.add(new qx.ui.container.Scroll(access), { flex: 1 });
-      // Cihaz yönetici hesapları (kullanıcı isteği 2026-12-21): Linux, Windows ve Samba hesapları tek listede; işletim sistemi
-      // ve servis seçilerek birden çok hesap (settings.admin_accounts — backend Core\DeviceAdminAccounts eski ssh_access,
-      // windows_admin_access ve samba_access ayarlarını listenin birincil hesaplarından yazar). Bu sekmede «SSH» ve «root»
-      // geçmez (kullanıcıya «cihaz yönetici hesabı», kullanıcı isteği 2026-12-09).
-      const accounts = new ankamon.ui.devices.DeviceAdminAccountsEditor(settings.admin_accounts || []);
-      this.__section(access, "Cihaz yönetici hesapları", ankamon.ui.devices.DeviceAdminAccountsEditor.HINT, accounts, 900);
-      // Onay ve kimlikler ayrı sekmede (kullanıcı isteği 2026-12-07). «Cihaz onayları ve kimlikleri» kutusu kaldırıldı, «Onaylı
-      // cihazlar otomatik olarak eklenir» Cihaz güveni sekmesinde (kullanıcı isteği 2026-12-22; ui.devices.SshTrustPanel).
-      const trustPage = this.__page(ankamon.ui.devices.SshTrustPanel.TAB);
-      // Ekranlar: cihazda ekran paylaşım programı yoksa "Ekran istemcisini kur" arka planda kendiliğinden çalışsın mı
-      // (bkz. worker/ankamon/screen/__main__.py; kutucukta "İstemci yükleniyor…" görünür). Linux ve Windows için tek ayar;
-      // görünen metinde program adı (x11vnc, UltraVNC) yok (kullanıcı isteği 2026-12-09).
-      // KVKK bildirimi bölümün içinde katlanmış, dışında «Okudum, onaylıyorum» (kullanıcı isteği 2026-12-21; settings.screen_kvkk_ack).
-      const kvkk = ankamon.ui.devices.EkranIzlemeKvkk.foldable(settings.screen_kvkk_ack);
-      // Otomatik kurulum ancak KVKK onayı verilince seçilebilir (kullanıcı isteği 2026-12-22): «Okudum, onaylıyorum» kutusunun
-      // ALTINDA; onay kalkınca pasif ve kapalı (onay olmadan ekran paylaşım programı cihazlara dağıtılmaz).
-      const vncAuto = new qx.ui.form.CheckBox("Ekran paylaşım programını cihazlara otomatik kur").set({
-        marginLeft: 22, toolTipText: "Yalnız yukarıdaki KVKK bildirimi onaylandığında seçilebilir."
-      });
-      const syncVncAuto = () => {
-        const on = kvkk.checkbox.getValue() === true;
-        vncAuto.setEnabled(on);
-        if (!on) {
-          vncAuto.setValue(false);
+      let orgPage = null;
+      let workHours = null;
+      if (allowed.has("Kuruluş")) {
+        orgPage = this.__page("Kuruluş");
+        // Kuruluş sekmesinin içeriği kaydırılır; kutuların hepsi aynı genişliktedir (__section varsayılanı).
+        const orgBody = new qx.ui.container.Composite(new qx.ui.layout.VBox(12)).set({ paddingRight: 8 });
+        orgPage.add(new qx.ui.container.Scroll(orgBody), { flex: 1 });
+        const org = this.__org = new ankamon.ui.OrganizationForm(settings.organization);
+        this.__section(orgBody, "Kuruluş", ankamon.ui.OrganizationForm.HINT, org);
+        // Tesis Envanteri kodunun kurum parçaları (kullanıcı isteği 2026-11-13): ASIL KAYNAK burası — cihazların Fiziksel konum
+        // önerisi ve Demirbaş eklentisinin demirbaş numarası öneki (eklenti ayarı yalnız burası boşken kendi değerini kullanır).
+        const facility = new ankamon.ui.Form();
+        const o = settings.organization || {};
+        facility.text("il_kodu", "İl kodu", o.il_kodu || "", "ör. 55 (en çok 2 basamak)");
+        facility.text("ilce_kodu", "İlçe kodu", o.ilce_kodu || "", "ör. 11 (en çok 2 basamak)");
+        facility.text("tesis_kodu", "Tesis kodu", o.tesis_kodu || "", "ör. 165 (en çok 4 basamak)");
+        facility.softPlaceholders();
+        // Bina listesi arayüzden kaldırıldı (kullanıcı isteği 2026-12-20): istekte buildings gönderilmez, kayıtlı değer korunur.
+        this.__section(orgBody, "Tesis envanter kodu", ankamon.ui.network.PhysicalLocation.HINT_HTML, facility);
+        // Çalışma saatleri (organization.work_hours) — Açık kalan cihaz anomalisi (worker anomaly/after_hours) bu saatlerin
+        // dışında çevrim içi görülen varlıkları bulur; tanımsızken o denetim çalışmaz.
+        workHours = this.__workHours = new ankamon.ui.FacilityWorkHoursEditor(o.work_hours || null);
+        this.__section(orgBody, "Kurum çalışma saatleri", ankamon.ui.FacilityWorkHoursEditor.HINT, workHours);
+        orgBody.setEnabled(this._can("settings.organization.manage"));
+        if (this._can("settings.organization.manage")) {
+          saveTabs.add(orgPage);
+          collect.push(() => ({
+            organization: Object.assign(org.changes(), facility.values(), workHours.isChanged() ? { work_hours: workHours.getValue() } : {})
+          }));
         }
-      };
-      vncAuto.setValue(kvkk.checkbox.getValue() === true && settings.screen_vnc_autoinstall !== false);
-      kvkk.checkbox.addListener("changeValue", syncVncAuto);
-      syncVncAuto();
-      const screenBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(10));
-      screenBox.add(kvkk.widget);
-      screenBox.add(vncAuto);
-      this.__section(access, "Ekran izleme",
-        "Cihazlar sayfasındaki ekran önizlemesi ve fare/klavye ile müdahale için cihazda bir ekran paylaşım programı gerekir. " +
-        "Linux'ta yalnız izlenirken çalışır; Windows'ta kalıcı bir hizmet olarak kurulur, yalnız bilgisayarın kendi içinden " +
-        "bağlantı kabul eder ve kullanıcının açık oturumu kapanmaz. Seçenek açıkken ağda olan ama programı kurulu olmayan " +
-        "Linux ve Windows cihazlara Komut çalıştır ▸ Hazır komutlar'daki \"Ekran istemcisini kur\" arka planda kendiliğinden " +
-        "uygulanır; kurulum sürerken önizlemede \"İstemci yükleniyor…\" yazar. Kapalıyken program yalnız hazır komutla, " +
-        "seçtiğiniz cihazlara kurulur.", screenBox, 900);
-      access.add(new qx.ui.basic.Label(
-        `Cihazlar loglarını bu sunucunun <b>${settings.syslog_port}</b> numaralı portuna (TCP ya da UDP) gönderir. ` +
-        `Sensör verisi cihazlardan <b>${settings.scrape_interval}</b> aralıkla okunur.`
-      ).set({ rich: true, wrap: true, textColor: "app-muted" }));
-      tabs.add(accessPage);
+        tabs.add(orgPage);
+      }
 
-      this.__trust = new ankamon.ui.devices.SshTrustPanel(this, settings.auto_enroll_approved !== false);
-      trustPage.add(this.__trust, { flex: 1 });
-      tabs.add(trustPage);
+      if (allowed.has("Cihaz erişimi")) {
+        // Bildirimle birlikte sayfa uzun: sekmenin içeriği kaydırılır.
+        const accessPage = this.__page("Cihaz erişimi");
+        const access = new qx.ui.container.Composite(new qx.ui.layout.VBox(12)).set({ paddingRight: 8 });
+        accessPage.add(new qx.ui.container.Scroll(access), { flex: 1 });
+        if (this._can("settings.accounts")) {
+          // Cihaz yönetici hesapları (kullanıcı isteği 2026-12-21): Linux, Windows ve Samba hesapları tek listede; işletim sistemi
+          // ve servis seçilerek birden çok hesap (settings.admin_accounts — backend Core\DeviceAdminAccounts eski ssh_access,
+          // windows_admin_access ve samba_access ayarlarını listenin birincil hesaplarından yazar). Bu sekmede «SSH» ve «root»
+          // geçmez (kullanıcıya «cihaz yönetici hesabı», kullanıcı isteği 2026-12-09).
+          const accounts = new ankamon.ui.devices.DeviceAdminAccountsEditor(settings.admin_accounts || [],
+            !this._can("settings.accounts.manage"));
+          this.__section(access, "Cihaz yönetici hesapları", ankamon.ui.devices.DeviceAdminAccountsEditor.HINT, accounts, 900);
+          if (this._can("settings.accounts.manage")) {
+            saveTabs.add(accessPage);
+            collect.push(() => ({ admin_accounts: accounts.values() }));
+          }
+        }
+        if (this._can("screen")) {
+          this.__addScreenSection(access, settings, accessPage, saveTabs, collect);
+        }
+        if (this._can("settings.accounts")) {
+          access.add(new qx.ui.basic.Label(
+            `Cihazlar loglarını bu sunucunun <b>${settings.syslog_port}</b> numaralı portuna (TCP ya da UDP) gönderir. ` +
+            `Sensör verisi cihazlardan <b>${settings.scrape_interval}</b> aralıkla okunur.`
+          ).set({ rich: true, wrap: true, textColor: "app-muted" }));
+        }
+        tabs.add(accessPage);
+      }
 
-      // Ağ (eski adı "Ağ arabirimleri" — kullanıcı isteği 2026-11-26): önce sunucunun bilgisayar adı (mDNS <ad>.local), sonra
-      // kartlar. Kartlar (kullanıcı isteği 2026-11-10): cihaz ağı / idari ağ ayrımı YOK — sunucunun bütün kartları listelenir
-      // ve Ankamon bütün hizmetlerini hepsi üzerinden yürütür (bkz. worker/ankamon/netroles.py, SettingsApi::interfaces).
-      const netPage = this.__page("Ağ");
-      this.__addHostnameSection(netPage, settings);
-      this.__section(netPage, "Ağ arabirimleri",
-        "Sunucunun işletim sisteminde bulunan ağ kartları; \"Etkin\" kutusuyla bir kart kablo çıkarmadan devre dışı bırakılır ya da " +
-        "yeniden devreye alınır (sunucu yeniden başlasa da korunur). Ankamon'un bütün giriş/çıkış hizmetleri etkin kartların " +
-        "<b>hepsi</b> üzerinden çalışır; ağlar arasında rol ayrımı (cihaz ağı / idari ağ) yoktur: panel ve web terminal, " +
-        `log alımı (port ${settings.syslog_port}), sensör okuma, uzaktan yönetim bağlantısı ve Samba ile cihaz yönetimi, ağ taraması ve görülen akış ` +
-        "gözlemi, servis/paylaşım/etkinlik taramaları, loglardan cihaz kaydı, Wake-on-LAN (cihazın bulunduğu ağa), ekran " +
-        "yansıtma ve yerel ad duyurusu (Avahi). Bir cihazın akıllı tahta olup olmadığına hangi ağda görüldüğü değil MAC adresi karar " +
-        "verir (eklentilerin tanıdığı akıllı tahta MAC önekleri; uymayan cihazın Cihaz ayrıntıları'nda varlık türü \"Akıllı tahta\" seçilir). Yeni bir " +
-        "kart takılınca ya da adresi değişince bir sonraki ağ taramasında kendiliğinden kullanılmaya başlar; ağ başına taramayı " +
-        "durdurmak için Ağ ▸ Varlıklar ▸ <i>Ağlar</i> düğmesi. Kartlar arasında IP yönlendirmesi yapılmaz (ağlar birbirine " +
-        "açılmaz).", this.__ifaceTable(settings.interfaces), 900);
-      tabs.add(netPage);
+      if (allowed.has("Cihaz güveni")) {
+        const trustPage = this.__page(ankamon.ui.devices.SshTrustPanel.TAB);
+        this.__trust = new ankamon.ui.devices.SshTrustPanel(this, settings.auto_enroll_approved !== false,
+          { manage: this._can("settings.trust.manage"), admin: this._user.is_admin });
+        trustPage.add(this.__trust, { flex: 1 });
+        tabs.add(trustPage);
+      }
 
-      // "Ders saatleri" ETAP eklentisinde (kullanıcı isteği 2026-12-10): Sistem ▸ Eklentiler ▸ ETAP ▸ Ders saatleri.
-
-      // Eklentiler artık Sistem ▸ Eklentiler'de (kullanıcı isteği 2026-11-23; bkz. page.System).
+      if (allowed.has("Ağ")) {
+        // Ağ (eski adı "Ağ arabirimleri" — kullanıcı isteği 2026-11-26): önce sunucunun bilgisayar adı (mDNS <ad>.local), sonra
+        // kartlar. Kartlar (kullanıcı isteği 2026-11-10): cihaz ağı / idari ağ ayrımı YOK — sunucunun bütün kartları listelenir
+        // ve Ankamon bütün hizmetlerini hepsi üzerinden yürütür (bkz. worker/ankamon/netroles.py, SettingsApi::interfaces).
+        const netPage = this.__page("Ağ");
+        const netBody = new qx.ui.container.Composite(new qx.ui.layout.VBox(12)).set({ enabled: this._can("settings.network.manage") });
+        netPage.add(netBody);
+        this.__addHostnameSection(netBody, settings);
+        this.__section(netBody, "Ağ arabirimleri",
+          "Sunucunun işletim sisteminde bulunan ağ kartları; \"Etkin\" kutusuyla bir kart kablo çıkarmadan devre dışı bırakılır ya da " +
+          "yeniden devreye alınır (sunucu yeniden başlasa da korunur). Ankamon'un bütün giriş/çıkış hizmetleri etkin kartların " +
+          "<b>hepsi</b> üzerinden çalışır; ağlar arasında rol ayrımı (cihaz ağı / idari ağ) yoktur: panel ve web terminal, " +
+          `log alımı (port ${settings.syslog_port}), sensör okuma, uzaktan yönetim bağlantısı ve Samba ile cihaz yönetimi, ağ taraması ve görülen akış ` +
+          "gözlemi, servis/paylaşım/etkinlik taramaları, loglardan cihaz kaydı, Wake-on-LAN (cihazın bulunduğu ağa), ekran " +
+          "yansıtma ve yerel ad duyurusu (Avahi). Bir cihazın akıllı tahta olup olmadığına hangi ağda görüldüğü değil MAC adresi karar " +
+          "verir (eklentilerin tanıdığı akıllı tahta MAC önekleri; uymayan cihazın Cihaz ayrıntıları'nda varlık türü \"Akıllı tahta\" seçilir). Yeni bir " +
+          "kart takılınca ya da adresi değişince bir sonraki ağ taramasında kendiliğinden kullanılmaya başlar; ağ başına taramayı " +
+          "durdurmak için Ağ ▸ Varlıklar ▸ <i>Ağlar</i> düğmesi. Kartlar arasında IP yönlendirmesi yapılmaz (ağlar birbirine " +
+          "açılmaz).", this.__ifaceTable(settings.interfaces), 900);
+        tabs.add(netPage);
+      }
 
       // Sekme anahtarı = etiket: "Ağ arabirimleri" → "Ağ" oldu (kullanıcı isteği 2026-11-26); kayıtlı eski anahtar yeni sekmeye eşlenir.
       const prefs = this._user.ui_prefs || {};
@@ -197,24 +217,22 @@ qx.Class.define("ankamon.page.Settings", {
 
       this.__body.add(tabs, { flex: 1 });
 
+      if (!collect.length) {
+        return;
+      }
       const save = new qx.ui.form.Button("Kaydet").set({ allowGrowX: false, marginTop: 12 });
       save.addListener("execute", async () => {
-        const hoursError = workHours.validate();
+        const hoursError = workHours && this._can("settings.organization.manage") ? workHours.validate() : null;
         if (hoursError) {
           tabs.setSelection([orgPage]);
           ankamon.ui.Dialog.alert(qx.bom.String.escape(hoursError));
           return;
         }
         try {
-          const saved = await ankamon.io.Api.put("/settings", {
-            admin_accounts: accounts.values(),
-            screen_vnc_autoinstall: kvkk.checkbox.getValue() === true && vncAuto.getValue(),
-            screen_kvkk_ack: kvkk.checkbox.getValue(),
-            organization: Object.assign(org.changes(), facility.values(), workHours.isChanged() ? { work_hours: workHours.getValue() } : {})
-          });
-          qx.event.message.Bus.dispatchByName(ankamon.ui.OrganizationForm.CHANGED, saved.organization);
-          // Ekranlar kapısı (page.Devices) sayfa yenilenmeden güncellensin: KVKK onayı az önce verildiyse önizleme açılabilir.
-          qx.event.message.Bus.dispatchByName(ankamon.page.Devices.SCREEN_KVKK_CHANGED, kvkk.checkbox.getValue() === true);
+          const saved = await ankamon.io.Api.put("/settings", Object.assign({}, ...collect.map(part => part())));
+          if (saved.organization) {
+            qx.event.message.Bus.dispatchByName(ankamon.ui.OrganizationForm.CHANGED, saved.organization);
+          }
           ankamon.ui.Dialog.alert("Ayarlar kaydedildi.");
           this.refresh();
         } catch (e) {
@@ -222,13 +240,53 @@ qx.Class.define("ankamon.page.Settings", {
         }
       });
       this.__body.add(save);
-      // SSH güveninin işlemleri anında uygulanır, Kaydet'e bağlı değil: o sekmede düğme gizlenir.
-      const syncSave = () => save.setVisibility(tabs.getSelection()[0] === trustPage ? "excluded" : "visible");
+      // Kaydet yalnız kaydedilecek formu olan sekmede görünür (ötekilerde işlem anında uygulanır ya da bölüm salt okunurdur).
+      const syncSave = () => save.setVisibility(saveTabs.has(tabs.getSelection()[0]) ? "visible" : "excluded");
       tabs.addListener("changeSelection", syncSave);
       syncSave();
     },
 
+    /**
+     * Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme: "screen" yetkisi olan her kullanıcı KVKK bildirimini burada kendi adına onaylar
+     * (hemen kaydedilir). «settings.screen_install» yetkilisi ayrıca ekran paylaşım programının otomatik kurulumunu açıp kapatır
+     * (worker/ankamon/screen/__main__.py; Linux ve Windows için tek ayar). Kurulum ancak kendi onayı varken açılabilir
+     * (kullanıcı isteği 2026-12-22). Görünen metinde program adı (x11vnc, UltraVNC) yok (kullanıcı isteği 2026-12-09).
+     */
+    __addScreenSection(target, settings, tabPage, saveTabs, collect) {
+      const consent = this.__consent = ankamon.ui.devices.EkranIzlemeKvkk.consent(this._user);
+      const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(10));
+      box.add(consent.widget);
+      let hint = "Cihazların ekranlarını görmeden ve yönetmeden önce aşağıdaki bildirimi okuyup kendi hesabınızla onaylamanız gerekir. " +
+        "Onay hemen kaydedilir ve istediğinizde geri alınabilir.";
+      if (this._can("settings.screen_install")) {
+        const install = new qx.ui.form.CheckBox("Ekran paylaşım programını cihazlara otomatik kur").set({
+          marginLeft: 22, toolTipText: "Açmak için yukarıdaki bildirimi onaylamış olmanız gerekir.",
+          value: settings.screen_vnc_autoinstall !== false
+        });
+        const sync = () => install.setEnabled(consent.checkbox.getValue() === true || install.getValue() === true);
+        consent.checkbox.addListener("changeValue", sync);
+        install.addListener("changeValue", sync);
+        sync();
+        box.add(install);
+        saveTabs.add(tabPage);
+        const initial = install.getValue();
+        collect.push(() => install.getValue() === initial ? {} : { screen_vnc_autoinstall: install.getValue() });
+        hint += "<br><br>" +
+          "Cihazlar sayfasındaki ekran önizlemesi ve fare/klavye ile müdahale için cihazda bir ekran paylaşım programı gerekir. " +
+          "Linux'ta yalnız izlenirken çalışır; Windows'ta kalıcı bir hizmet olarak kurulur, yalnız bilgisayarın kendi içinden " +
+          "bağlantı kabul eder ve kullanıcının açık oturumu kapanmaz. Seçenek açıkken ağda olan ama programı kurulu olmayan " +
+          "Linux ve Windows cihazlara Komut çalıştır ▸ Hazır komutlar'daki \"Ekran istemcisini kur\" arka planda kendiliğinden " +
+          "uygulanır; kurulum sürerken önizlemede \"İstemci yükleniyor…\" yazar. Kapalıyken program yalnız hazır komutla, " +
+          "seçtiğiniz cihazlara kurulur.";
+      }
+      this.__section(target, "Ekran izleme", hint, box, 900);
+    },
+
     __disposeTrust() {
+      if (this.__consent) {
+        this.__consent.stop();
+        this.__consent = null;
+      }
       if (this.__trust && !this.__trust.isDisposed()) {
         this.__trust.dispose();
       }
@@ -278,6 +336,7 @@ qx.Class.define("ankamon.page.Settings", {
      */
     __addHostnameSection(target, settings) {
       const info = settings.server_hostname || { hostname: "", changeable: false };
+      const editable = !!info.changeable && this._can("settings.network.manage");
       const httpsPort = settings.https_port;
       const urlOf = name => httpsPort === 0 ? `http://${name}.local` : `https://${name}.local${httpsPort && httpsPort !== 443 ? ":" + httpsPort : ""}`;
       const esc = qx.bom.String.escape;
@@ -286,7 +345,7 @@ qx.Class.define("ankamon.page.Settings", {
       const form = new qx.ui.container.Composite(new qx.ui.layout.VBox(8));
       const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
       row.add(new qx.ui.basic.Label("Bilgisayar adı"));
-      const field = new qx.ui.form.TextField(info.hostname).set({ width: 260, maxLength: 63, enabled: !!info.changeable,
+      const field = new qx.ui.form.TextField(info.hostname).set({ width: 260, maxLength: 63, enabled: editable,
         placeholder: "ör. ankamon-sunucu" });
       row.add(field);
       const apply = new qx.ui.form.Button("Adı değiştir").set({ enabled: false, allowGrowY: false });
@@ -298,7 +357,7 @@ qx.Class.define("ankamon.page.Settings", {
       const update = () => {
         const name = (field.getValue() || "").trim().toLowerCase();
         const ok = valid(name);
-        apply.setEnabled(!!info.changeable && ok && name !== current);
+        apply.setEnabled(editable && ok && name !== current);
         if (!ok && name) {
           example.setValue("<span style='color:#c5221f'>Bu ad kullanılamaz. Yalnız küçük harf, rakam ve kısa çizgi (-) " +
             "kullanın; Türkçe harf (ç, ğ, ı, ö, ş, ü) ve boşluk olmaz. Ad kısa çizgiyle başlayamaz ve bitemez.</span>");
@@ -329,7 +388,7 @@ qx.Class.define("ankamon.page.Settings", {
         } catch (err) {
           ankamon.ui.Dialog.error(err);
         }
-        field.setEnabled(!!info.changeable);
+        field.setEnabled(editable);
         update();
       });
       // Kurulu değilse (changeable=false): host yardımcısı ankamon-hostctl yok — `sudo ./install.sh --update` kurar.

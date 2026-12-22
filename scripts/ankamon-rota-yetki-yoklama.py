@@ -43,7 +43,8 @@ istekler gönderilir. --yalniz-get ile hiçbir değiştiren istek gönderilmez (
 
 Kişiler dosyası (JSON): [{"ad": "yok", "cerez": "<ankamon_sid>", "atomlar": [], "kisitli": false}, ...]; "cerez" boş =
 anonim; "yonetici": true = yönetici (her rota izinli, değiştiren gönderilmez). --pasif-eklenti <ad>: sunucuda kapalı eklentinin
-rotaları herkese 403 beklenir (Router), ['pasifken' => true] işaretli yönetici uçları hariç. Kişiler/oturumlar GEÇİCİ veritabanında hazırlanır (canlıda kullanıcı açmayın).
+rotaları herkese 403 beklenir (Router), ['pasifken' => true] işaretli yönetici uçları hariç. Kişiler/oturumlar GEÇİCİ veritabanında hazırlanır (canlıda kullanıcı açmayın);
+"screen" yetkili kişiye ekran izleme onayı satırı da yazılır (privacy_notice_dismissals «screen-monitoring»), yoksa /api/auth/screen 403 döner.
 
 Örnekler:
   # geçici backend (ayrı konteyner + geçici veritabanı):
@@ -76,6 +77,7 @@ _spec.loader.exec_module(statik)
 IC_DENETIM = {
     "GET /api/device-health": [["anomalies", "diagnose"], ["anomalies.status", "anomalies.kinds"]],
     "GET /api/network/locations": ["network", "devices", "demirbas"],
+    "PUT /api/auth/privacy-notice": ["screen"],
 }
 # Rota atomuna EK olarak işleyicinin istediği yetkiler (her alt listeden en az biri): rota bulgu yolunu, işleyici sekme
 # yetkisini denetler (Sağlık sekmeleri — kullanıcı isteği 2026-12-10).
@@ -193,7 +195,8 @@ def beklenti(r: dict, kisi: dict, pasif: frozenset = frozenset()) -> str:
         return "atla"
     if not kisi["cerez"]:
         return "ret"
-    if anahtar in KISITLIYA_KAPALI and kisi.get("kisitli"):
+    # settings.* tesis genelidir (Core/SettingsAccess): varlık erişimi gruplarla sınırlı kişide geçmez.
+    if (anahtar in KISITLIYA_KAPALI or erisim.startswith("settings.")) and kisi.get("kisitli"):
         return "ret"
     if erisim in ("user", "locked"):
         return "izin" if anahtar not in IC_DENETIM or sahip(kisi, IC_DENETIM[anahtar]) else "ret"

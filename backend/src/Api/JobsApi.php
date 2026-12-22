@@ -42,10 +42,14 @@ use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
 use Ankamon\Core\Shutdown;
+use Ankamon\Core\SettingsAccess;
 
 /** Görev kuyruğu: API yalnız kuyruğa yazar; cihazlara bağlanan worker'dır. */
 final class JobsApi
 {
+    /** Ayarlar ▸ Cihaz güveni'nin cihazda çalışan işleri. */
+    private const TRUST_JOBS = ['ssh_key_install', 'ssh_root_rotate', 'ssh_login_test', 'ssh_hostkey_renew'];
+
     private const COLUMNS = "j.id, j.type, j.title, j.status, j.summary, u.username AS created_by,
         extract(epoch FROM j.created_at)::bigint AS created_at,
         extract(epoch FROM j.finished_at)::bigint AS finished_at";
@@ -248,13 +252,13 @@ final class JobsApi
             'password_change' => $this->adminPasswordJob($request, true),
             // Sağ menü "Web sitesi aç" (bkz. worker executor/open_url.py).
             'open_url' => $this->openUrlJob($request),
-            // SSH güveni (bkz. worker executor/ssh_key_jobs.py, Api\SshTrustApi): yalnız yönetici (aşağıda).
-            'ssh_key_install' => ['devices.manage', 'Anahtara geçir', [], true],
-            'ssh_root_rotate' => ['devices.manage', 'Cihaza özel yönetici parolası ver', [], true],
+            // SSH güveni (bkz. worker executor/ssh_key_jobs.py, Api\SshTrustApi): "settings.trust.manage", kurtarma işleri yalnız yönetici (aşağıda).
+            'ssh_key_install' => ['settings.trust.manage', 'Anahtara geçir', [], true],
+            'ssh_root_rotate' => ['settings.trust.manage', 'Cihaza özel yönetici parolası ver', [], true],
             // Cihaz güveni ▸ Cihaza özel parola ▸ kaydedilen parolanın cihazda sınanması (kullanıcı isteği 2026-12-22; parola
             // istekte gitmez, worker kayıtlı olanı okur — executor/ssh_key_jobs.test_login).
-            'ssh_login_test' => ['devices.manage', 'Cihaza özel parolayı dene', [], true],
-            'ssh_hostkey_renew' => ['devices.manage', 'Cihaz yönetim kimliğini yenile', [], true],
+            'ssh_login_test' => ['settings.trust.manage', 'Cihaza özel parolayı dene', [], true],
+            'ssh_hostkey_renew' => ['settings.trust.manage', 'Cihaz yönetim kimliğini yenile', [], true],
             'ssh_key_recovery' => $this->sshRecoveryJob($request, 'Giriş anahtarının kurtarma kopyası'),
             'ssh_key_restore' => $this->sshRecoveryJob($request, 'Giriş anahtarını geri yükle'),
             // Anomaliler ▸ Bildirimler ▸ Deneme gönder (cihazsız; bkz. worker executor/ntfy.py).
@@ -320,7 +324,11 @@ final class JobsApi
             }
         }
 
-        if ((str_starts_with($type, 'ssh_') || in_array($type, SchedulesApi::serverTypes(), true)) && !$user['is_admin']) {
+        // Cihaz güveni sekmesinin cihaz işlemleri "settings.trust.manage" ile (yukarıda); anahtarın kurtarma kopyası ve geri yükleme
+        // ile sunucu görevleri yalnız yöneticide.
+        if (in_array($type, self::TRUST_JOBS, true)) {
+            SettingsAccess::need($user, 'settings.trust.manage');
+        } elseif ((str_starts_with($type, 'ssh_') || in_array($type, SchedulesApi::serverTypes(), true)) && !$user['is_admin']) {
             throw ApiError::forbidden();
         }
         // Harici araç güncellemeleri (zamanlanmış görev ya da «şimdi güncelle» düğmesi) yalnız sistem sahibinde (ankamon).

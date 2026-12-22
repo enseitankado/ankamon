@@ -48,8 +48,8 @@ return [
     ['PUT',    '/api/auth/nav-order',    [Api\AuthApi::class, 'navOrder'],     'user'],
     ['PUT',    '/api/auth/screen-order', [Api\AuthApi::class, 'screenOrder'],  'user'],
     ['PUT',    '/api/auth/prefs',        [Api\AuthApi::class, 'prefs'],        'user'],
-    // KVKK/yetki uyarısında «bir daha gösterme» (göç 100; yalnız kendi kaydı — bkz. PrivacyNoticeApi).
-    ['PUT',    '/api/auth/privacy-notice', [Api\PrivacyNoticeApi::class, 'dismiss'], 'user'],
+    // Ekran izleme KVKK bildirimi onayı (göç 128; yalnız kendi kaydı, işleyici 'screen' ister — bkz. PrivacyNoticeApi).
+    ['PUT',    '/api/auth/privacy-notice', [Api\PrivacyNoticeApi::class, 'save'], 'user'],
     // Profil ve oturum kilidi (kullanıcı isteği 2026-11-27, bkz. Core\SessionLock): 'locked' = kilitliyken de çalışır.
     ['GET',    '/api/auth/lock',         [Api\ProfileApi::class, 'lockState'], 'locked'],
     ['POST',   '/api/auth/lock',         [Api\ProfileApi::class, 'lock'],      'locked'],
@@ -94,14 +94,14 @@ return [
     ['POST',   '/api/enroll/text',        [Api\EnrollApi::class, 'textEnroll'],  'public'],
     ['GET',    '/api/enroll/script',      [Api\EnrollApi::class, 'script'],      'public'],
     // SSH güveni: onay bekleyen cihazlar, kimlik ve anahtar durumu (kullanıcı isteği 2026-11-30).
-    ['GET',    '/api/ssh-trust',          [Api\SshTrustApi::class, 'index'],    'admin'],
-    ['POST',   '/api/ssh-trust/requests/{id}/approve', [Api\SshTrustApi::class, 'approve'], 'admin'],
-    ['POST',   '/api/ssh-trust/requests/{id}/reject',  [Api\SshTrustApi::class, 'reject'],  'admin'],
-    ['POST',   '/api/ssh-trust/devices',  [Api\SshTrustApi::class, 'devices'],  'admin'],
+    ['GET',    '/api/ssh-trust',          [Api\SshTrustApi::class, 'index'],    'settings.trust'],
+    ['POST',   '/api/ssh-trust/requests/{id}/approve', [Api\SshTrustApi::class, 'approve'], 'settings.trust.manage'],
+    ['POST',   '/api/ssh-trust/requests/{id}/reject',  [Api\SshTrustApi::class, 'reject'],  'settings.trust.manage'],
+    ['POST',   '/api/ssh-trust/devices',  [Api\SshTrustApi::class, 'devices'],  'settings.trust.manage'],
     ['POST',   '/api/ssh-trust/devices/{id}/reveal', [Api\SshTrustApi::class, 'reveal'], 'admin'],
     // Cihaza özel uzak kullanıcı adı/parola (Cihaz ayrıntıları) ve sahibin açık arayüzüne yeni istemci bildirimi (2026-12-01).
-    ['GET',    '/api/ssh-trust/devices/{id}/login', [Api\SshTrustApi::class, 'login'],    'admin'],
-    ['POST',   '/api/ssh-trust/login',    [Api\SshTrustApi::class, 'saveLogin'], 'admin'],
+    ['GET',    '/api/ssh-trust/devices/{id}/login', [Api\SshTrustApi::class, 'login'],    'settings.trust'],
+    ['POST',   '/api/ssh-trust/login',    [Api\SshTrustApi::class, 'saveLogin'], 'settings.trust.manage'],
     ['GET',    '/api/ssh-trust/feed',     [Api\SshTrustApi::class, 'feed'],     'admin'],
     ['POST',   '/api/enroll/done',        [Api\EnrollApi::class, 'done'],        'public'],
     ['GET',    '/api/devices/{id}',       [Api\DevicesApi::class, 'show'],       'devices'],
@@ -298,14 +298,16 @@ return [
     ['POST',   '/api/user-roles',        [Api\UsersApi::class, 'saveRole'],    'users.create'],
     ['DELETE', '/api/user-roles/{id}',   [Api\UsersApi::class, 'deleteRole'],  'users.create'],
 
-    ['GET',    '/api/settings',          [Api\SettingsApi::class, 'show'],     'admin'],
-    ['PUT',    '/api/settings',          [Api\SettingsApi::class, 'update'],   'admin'],
-    ['POST',   '/api/settings/interface', [Api\SettingsApi::class, 'setInterface'], 'admin'],
+    // Ayarlar: oturum yeter ama SettingsApi yalnız kullanıcının yetkili olduğu bölümleri döner/yazar (kullanıcı isteği 2026-12-22;
+    // Core\SettingsAccess, "settings.*" atomları).
+    ['GET',    '/api/settings',          [Api\SettingsApi::class, 'show'],     'user'],
+    ['PUT',    '/api/settings',          [Api\SettingsApi::class, 'update'],   'user'],
+    ['POST',   '/api/settings/interface', [Api\SettingsApi::class, 'setInterface'], 'settings.network.manage'],
     // Ayarlar ▸ Ağ: sunucunun bilgisayar adı (kullanıcı isteği 2026-11-26; host yardımcısı ankamon-hostctl).
-    ['POST',   '/api/settings/hostname', [Api\SettingsApi::class, 'setHostname'], 'admin'],
+    ['POST',   '/api/settings/hostname', [Api\SettingsApi::class, 'setHostname'], 'settings.network.manage'],
     // Ayarlar ▸ Ağ ▸ Bilgisayar adı: ağda adla bulunma durumu ve "Şimdi denetle" (kullanıcı isteği 2026-12-04).
-    ['GET',    '/api/settings/name-status', [Api\SettingsApi::class, 'nameStatus'], 'admin'],
-    ['POST',   '/api/settings/name-check',  [Api\SettingsApi::class, 'nameCheck'],  'admin'],
+    ['GET',    '/api/settings/name-status', [Api\SettingsApi::class, 'nameStatus'], 'settings.network'],
+    ['POST',   '/api/settings/name-check',  [Api\SettingsApi::class, 'nameCheck'],  'settings.network.manage'],
     // Eklentiler (ext/<ad>): çekirdek adlarını bilmez, EXT_DIR taranır (bkz. Core\Extensions). Ad gövdede
     // taşınır; Router'daki {id} yalnız rakam eşlediğinden yola konmaz.
     ['GET',    '/api/extensions',          [Api\ExtensionsApi::class, 'list'],         'system.extensions'],

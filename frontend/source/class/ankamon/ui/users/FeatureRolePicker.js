@@ -166,8 +166,15 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         keys: ["wifi", "wifi.manage", "wifi.ap", "wifi.ap.manage"] },
       { id: "sistem", label: "Sistem", hint: "Ankamon oturum denetimi, Ankamon'a kullanıcı ekleme",
         keys: ["logins", "users.create"] },
-      // Sistem menüsünün eskiden yalnız yöneticiye açık ekranları (kullanıcı isteği 2026-12-10). Kullanıcı/yetki yönetimi ve
-      // Ayarlar (cihaz yönetici hesabı, uzak bağlantı güveni, sunucunun ağı) burada yok: yalnız yöneticide.
+      // Ayarlar'ın bölümleri (kullanıcı isteği 2026-12-22): yetkisi olmayan bölüm sayfada hiç görünmez. Ekran izleme onayı burada
+      // yok: «Canlı ekran izleme» yetkisi olan herkes kendi onayını Ayarlar ▸ Cihaz erişimi'nden verir.
+      { id: "ayarlar", label: "Ayarlar",
+        hint: "Kuruluş, cihaz yönetici hesapları, cihaz güveni, sunucunun ağı — bölüm başına Görür / Yönetir. Varlık erişimi gruplarla "
+          + "sınırlı kullanıcıda geçmez (bu ayarlar bütün tesisi etkiler)",
+        keys: ["settings.organization", "settings.organization.manage", "settings.accounts", "settings.accounts.manage",
+          "settings.trust", "settings.trust.manage", "settings.network", "settings.network.manage", "settings.screen_install"] },
+      // Sistem menüsünün eskiden yalnız yöneticiye açık ekranları (kullanıcı isteği 2026-12-10). Var olan hesapları düzenleme
+      // burada yok: yalnız yöneticide.
       { id: "sunucu", label: "Ankamon sunucusu (Sistem menüsü)",
         hint: "Genel, Güncelle, Zamanlanmış görevler, Altyapı, Yedekler, Disk kullanımı, Eklentiler, Kapat — ekran başına Görür / Yönetir",
         keys: ["system.overview", "system.update", "system.update.manage", "system.schedules", "system.schedules.manage", "infra.services", "infra.services.manage",
@@ -200,7 +207,9 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       "anomalies": "Sürekli izleme bulguları", "diagnose": "Uzak bağlantı denetimi bulguları", "metrics": "Sensör grafikleri",
       "logs": "Oturumlar ve kayıtlar", "network.manage": "Ağ envanterini düzenleme", "logins": "Ankamon oturumları",
       "users.create": "Kullanıcı ekleme", "sessions.manage": "Oturum kayıtlarını silme", "leagues.exclude": "Sıralama dışı bırakma",
-      "sessions.hosts": "Kayıtlı olmayan bilgisayarın kayıtlarını silme"
+      "sessions.hosts": "Kayıtlı olmayan bilgisayarın kayıtlarını silme",
+      "settings.organization": "Kuruluş", "settings.accounts": "Cihaz yönetici hesapları", "settings.trust": "Cihaz güveni",
+      "settings.network": "Sunucunun adı ve ağı", "settings.screen_install": "Ekran programını otomatik kurma"
     },
 
     /** Seçim sütununun genişliği: onay kutuları ve düzey düğmeleri satırdan satıra hizalı dursun. */
@@ -280,12 +289,13 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         hint: "Tesisin günlük işletmesi: cihaz ve ağ yönetiminin tamamı (cihaz yönetici yetkisiyle komut, dosya sistemi, TiHA, parolalar, web "
           + "filtresi, bildirimler, zamanlanmış görevler dahil; Sistem ekranlarını görür). Kalıcı veri silme (loglar/oturum "
           + "kayıtları/demirbaş ve arıza kayıtları), Ankamon oturum denetimi ve Ankamon sunucusunun yönetimi (servisler, "
-          + "eklentiler, yedek planı, kapatma) hariç.",
+          + "eklentiler, yedek planı, kapatma) hariç; Ayarlar'ı görür, değiştiremez.",
         all: true, except: ["logs.manage", "sessions.manage", "sessions.hosts", "demirbas.yonetim", "ariza.yonetim", "logins", "users.create",
-          "infra.services.manage", "backups.manage", "system.extensions.manage", "system.update.manage", "system.shutdown", "system.shutdown.manage"] },
+          "infra.services.manage", "backups.manage", "system.extensions.manage", "system.update.manage", "system.shutdown", "system.shutdown.manage",
+          "settings.organization.manage", "settings.accounts.manage", "settings.trust.manage", "settings.network.manage"] },
       { id: "tam", label: "Tam yetki (yönetici olmadan)",
-        hint: "Listedeki bütün yetkiler (kendi yetkileri kadarıyla kullanıcı ekleme dahil). Var olan hesapları düzenleme/silme ve " +
-          "Ayarlar yine yalnız ankamon hesabındadır.",
+        hint: "Listedeki bütün yetkiler (kendi yetkileri kadarıyla kullanıcı ekleme dahil). Ayarlar'ın bütün bölümleri " +
+          "dahildir; var olan hesapları düzenleme/silme yine yalnız ankamon hesabındadır.",
         all: true }
     ]
   },

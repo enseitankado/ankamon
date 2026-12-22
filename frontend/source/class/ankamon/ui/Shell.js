@@ -445,17 +445,16 @@ qx.Class.define("ankamon.ui.Shell", {
       // users.create (kullanıcı isteği 2026-12-07): kullanıcı ekleyebilir yetkisi olan da görür (yalnız Hesaplar ▸ Ekle).
       { id: "users", label: "Kullanıcılar", features: ["logins", "users.create"], parent: "system", noIcon: true, create: u => new ankamon.page.Users(u),
         defaultTab: "users" },
-      // admin/feature yok: herkese açık (kendi tema tercihini herkes değiştirebilir); sayfa içinde
-      // sistem ayarları (SSH/Samba/keşif) yalnız admin'e gösterilir — bkz. page.Settings. Sistem
-      // yalnız yöneticiye açık olduğundan diğer kullanıcılarda kökte görünür (bkz. __createTree).
-      // Sekmeler yalnız yöneticide (diğer kullanıcı yalnız kendi temasını görür, sekme yok).
+      // admin/feature yok: herkese açık (kendi tema tercihini herkes değiştirebilir); öteki bölümler kendi yetkisiyle görünür
+      // (kullanıcı isteği 2026-12-22; page.Settings.TABS — sayfa ve ağaç aynı tablodan kurulur). Sistem'i göremeyen kullanıcıda
+      // kökte durur (bkz. __createTree). Yalnız teması olan kullanıcıda sekme yok.
       // first: Sistem'in ilk alt seçeneği (kullanıcı isteği 2026-12-20).
       { id: "settings", label: "Ayarlar", parent: "system", first: true, noIcon: true, create: u => new ankamon.page.Settings(u),
         // "Ağ" (eski "Ağ arabirimleri" — kullanıcı isteği 2026-11-26; kayıtlı eski sekme anahtarı page.Settings'te eşlenir).
         // "Cihaz güveni" (kullanıcı isteği 2026-12-07): eskiden Cihaz erişimi'nden açılan pencere, artık sekme (ui.devices.SshTrustPanel;
         // eski adı "SSH güveni" — 2026-12-10, kayıtlı eski sekme anahtarı page.Settings'te eşlenir).
         // "Ders saatleri" ETAP eklentisine taşındı (kullanıcı isteği 2026-12-10; Sistem ▸ Eklentiler ▸ ETAP).
-        tabs: ["Görünüm", "Kuruluş", "Cihaz erişimi", "Cihaz güveni", "Ağ"].map(label => ({ key: label, label, admin: true })) }
+        tabs: () => ankamon.page.Settings.TABS.map(([label, features]) => ({ key: label, label, features })) }
     ],
     LOG_KINDS: [
       { label: "Sistem logları", mode: "system" },

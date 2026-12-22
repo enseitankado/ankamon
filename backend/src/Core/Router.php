@@ -130,6 +130,9 @@ final class Router
         if (!in_array($access, ['user', 'locked', 'admin'], true) && !Auth::can($user, Auth::feature($access))) {
             throw ApiError::forbidden();
         }
+        if (str_starts_with($access, SettingsAccess::PREFIX)) {
+            SettingsAccess::need($user, $access);   // tesis geneli ayar: varlık erişimi gruplarla sınırlı kullanıcıda geçmez
+        }
         return $user;
     }
 }

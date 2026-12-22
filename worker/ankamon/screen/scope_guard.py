@@ -23,7 +23,7 @@
 # korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
 # kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
 
-"""Açık ekran bağlantılarında varlık grubu yetkisi denetimi (kullanıcı isteği 2026-12-20).
+"""Açık ekran bağlantılarında varlık grubu yetkisi (kullanıcı isteği 2026-12-20) ve ekran izleme onayı (2026-12-22) denetimi.
 
 Bağlantı kurulurken yetkiyi nginx auth_request denetler (PHP AuthApi::screen/taskmgr/chat → AssetGroupScope). Yayın cihaz
 başına tektir ve bütün kullanıcılara dağıtılır (bkz. shared_feed.py); ekran nesnesi de sayfa değişince yeniden kurulmadan
@@ -34,6 +34,10 @@ bağlantısını kapatır; aynı yayını izleyen öteki kullanıcılar etkilenm
 Bağlantı ↔ oturum eşlemesi session_lock_guard'ındır. Kural AssetGroupScope::apply ile aynı: yönetici ve erişimi sınırsız
 kullanıcı her cihazı görür; sınırlı kullanıcı, yetki verilmiş grupların üyesi varlıklara MAC ya da IP ile eşleşen cihazları.
 Veritabanına ulaşılamazsa bağlantılara dokunulmaz.
+
+Ekran izleme onayı (KVKK bildirimi; Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme, privacy_notice_dismissals «screen-monitoring»):
+kullanıcı onayını geri alınca açık ekran bağlantıları da kapanır. Görev yöneticisi, sohbet ve başarım akışı ekran görüntüsü
+taşımaz, onay istemez.
 """
 
 from __future__ import annotations
@@ -49,12 +53,15 @@ log = logging.getLogger("ankamon.screen.scope")
 
 CHECK_INTERVAL_MS = 10000
 CLOSE_CODE = 4403
+CONSENT_CLOSE_CODE = 4404   # kullanıcı ekran izleme onayını geri aldı
 READ, MANAGE = 1, 2
 
 # Uç → gereken düzey (nginx yetki uçlarıyla aynı); tanınmayan uç yalnız Okuma ile denetlenir. Eklentiler kendi 'yönetme'
 # isteyen türlerini ekler (ext.manage_kinds — ör. mic/cam); çekirdek bu türleri adıyla bilmez.
 _PATH = re.compile(r"^/screen/ws/(?:([a-z]+)/)?(\d+)/?$")
 _MANAGE_KINDS = frozenset({"taskmgr", "chat"})
+_NO_CONSENT_KINDS = frozenset({"taskmgr", "chat", "perf"})
+CONSENT_KEY = "screen-monitoring"   # backend PrivacyNoticeApi::SCREEN_MONITORING
 
 # Kısıtlı kullanıcıların oturumları ve o oturumların yetkili olduğu cihazlar (device_id boş: hiçbiri).
 _SQL = """SELECT s.id AS sid, a.device_id, a.level
@@ -69,6 +76,10 @@ _SQL = """SELECT s.id AS sid, a.device_id, a.level
                  GROUP BY b.id) a ON true
            WHERE s.id = ANY(%s) AND NOT u.is_admin AND u.asset_scope = 'groups'"""
 
+_CONSENT_SQL = """SELECT s.id FROM sessions s
+           WHERE s.id = ANY(%s) AND NOT EXISTS (
+                 SELECT 1 FROM privacy_notice_dismissals p WHERE p.user_id = s.user_id AND p.notice_key = %s)"""
+
 _timer = None
 
 
@@ -80,6 +91,12 @@ def need(path: str, control: bool) -> tuple[int, int] | None:
     kind = m.group(1)
     manage = control or kind in _MANAGE_KINDS or kind in ext.manage_kinds()
     return int(m.group(2)), MANAGE if manage else READ
+
+
+def needs_consent(path: str) -> bool:
+    """Bağlantı ekran görüntüsü, sesi ya da kamerası taşıyor mu (izleme onayı gerekir)."""
+    m = _PATH.match(path)
+    return bool(m) and m.group(1) not in _NO_CONSENT_KINDS
 
 
 def _load(device_ids: list[int], sids: list[str]) -> list[tuple] | None:
@@ -94,8 +111,21 @@ def _load(device_ids: list[int], sids: list[str]) -> list[tuple] | None:
         return None
 
 
+def _load_unconsented(sids: list[str]) -> set[str]:
+    """Sahibi ekran izleme bildirimini onaylamamış oturumlar; veritabanına ulaşılamazsa boş."""
+    psycopg = session_lock_guard.psycopg
+    if psycopg is None or not sids:
+        return set()
+    try:
+        with psycopg.connect(session_lock_guard._DSN, autocommit=True) as conn:
+            return {r[0] for r in conn.execute(_CONSENT_SQL, (sids, CONSENT_KEY)).fetchall()}
+    except Exception as exc:  # noqa: BLE001 — veritabanı yoksa bağlantılara dokunma
+        log.warning("ekran izleme onayı denetlenemedi: %s", exc)
+        return set()
+
+
 def check_now() -> int:
-    """Yetkisi kalmayan bağlantıları kapatır; kapatılan sayısını döner."""
+    """Yetkisi ya da izleme onayı kalmayan bağlantıları kapatır; kapatılan sayısını döner."""
     live = []
     for handler, sid in list(session_lock_guard._tracked.items()):
         if handler.ws_connection is None:
@@ -106,20 +136,23 @@ def check_now() -> int:
     if not live:
         return 0
     rows = _load(sorted({d for _, _, d, _ in live}), sorted({s for _, s, _, _ in live}))
-    if not rows:   # None: ulaşılamadı; boş: hiçbiri kısıtlı değil
+    unconsented = _load_unconsented(sorted({s for h, s, _, _ in live if needs_consent(h.request.path)}))
+    if not rows and not unconsented:   # rows None: ulaşılamadı; boş: hiçbiri kısıtlı değil
         return 0
+    rows = rows or []
     restricted = {r[0] for r in rows}
     levels = {(r[0], r[1]): r[2] for r in rows if r[1] is not None}
     closed = 0
     for handler, sid, device_id, level in live:
-        if sid in restricted and levels.get((sid, device_id), 0) < level:
+        no_consent = sid in unconsented and needs_consent(handler.request.path)
+        if no_consent or (sid in restricted and levels.get((sid, device_id), 0) < level):
             try:
-                handler.close(CLOSE_CODE, "scope")
+                handler.close(*((CONSENT_CLOSE_CODE, "consent") if no_consent else (CLOSE_CODE, "scope")))
                 closed += 1
             except Exception:  # noqa: BLE001
                 pass
     if closed:
-        log.info("varlık grubu yetkisi: %d ekran bağlantısı kapatıldı", closed)
+        log.info("varlık grubu yetkisi / izleme onayı: %d ekran bağlantısı kapatıldı", closed)
     return closed
 
 
