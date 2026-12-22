@@ -65,7 +65,7 @@ qx.Class.define("ankamon.ui.homebackup.Window", {
     this.set({
       layout: new qx.ui.layout.Grow(),
       contentPadding: 10,
-      width: Math.min(980, bounds.width - 30),
+      width: Math.min(1080, bounds.width - 30),
       height: Math.min(680, bounds.height - 30)
     });
     const can = feature => user.is_admin || user.features.includes(feature);

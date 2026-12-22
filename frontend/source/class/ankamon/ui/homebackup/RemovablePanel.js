@@ -76,6 +76,7 @@ qx.Class.define("ankamon.ui.homebackup.RemovablePanel", {
     this.__statusButton = new qx.ui.form.Button("Durumu oku (son yedekler, takılı diskler)").set({ enabled: false, allowGrowX: false });
     this.__statusButton.addListener("execute", () => this.__readStatus());
     step1.add(this.__statusButton);
+    step1.setWidth(280);
     body.add(step1, { flex: 2 });
 
     const step2 = ankamon.ui.StepBox.create(2, "Yedekleme ayarı");
@@ -86,6 +87,7 @@ qx.Class.define("ankamon.ui.homebackup.RemovablePanel", {
     this.__row = 0;
     this.__build();
     step2.add(new qx.ui.container.Scroll(this.__form), { flex: 1 });
+    step2.setWidth(520);
     body.add(step2, { flex: 3 });
     this.add(body, { flex: 1 });
 
@@ -131,9 +133,11 @@ qx.Class.define("ankamon.ui.homebackup.RemovablePanel", {
       this.__form.add(lab, { row: this.__row, column: 0 });
       let cell = widget;
       if (hint) {
+        // Kutu sabit genişlikte, açıklama kalan yeri alır (sarılır); kutu satır boyunca uzamaz.
         cell = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
-        cell.add(widget, { flex: widget instanceof qx.ui.form.Spinner ? 0 : 1 });
-        cell.add(new qx.ui.basic.Label(hint).set({ textColor: "app-muted", rich: true, alignY: "middle" }), { flex: widget instanceof qx.ui.form.Spinner ? 1 : 0 });
+        widget.set({ width: widget instanceof qx.ui.form.Spinner ? 110 : 230, allowGrowX: false, allowGrowY: false });
+        cell.add(widget);
+        cell.add(new qx.ui.basic.Label(hint).set({ textColor: "app-muted", rich: true, wrap: true, alignY: "middle" }), { flex: 1 });
       }
       this.__form.add(cell, { row: this.__row, column: 1 });
       this.__rows[key] = [lab, cell];
@@ -168,7 +172,7 @@ qx.Class.define("ankamon.ui.homebackup.RemovablePanel", {
       this.__f = {};
       this.__section("Ne zaman");
       this.__add("period", "Sıklık", this.__select(S.PERIODS, "day"),
-        "aynı disk bu süre içinde<br>bir kez yedeklenir");
+        "aynı disk bu süre içinde bir kez yedeklenir");
 
       this.__section("Neyi");
       this.__add("labels", "Disk etiketi", new qx.ui.form.TextField().set({ placeholder: "boş: bütün diskler — virgülle, ör. OGRENCI, ODEV" }));
