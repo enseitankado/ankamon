@@ -44,7 +44,7 @@ from __future__ import annotations
 import json
 
 from .. import ext
-from . import ansible_gate, avdev, inputlock, netif, screenlock, session_family, soundstate
+from . import ansible_gate, inputlock, netif, screenlock, session_family, soundstate
 
 # Son satır: etkin VT'deki X'in monitör güç durumu ("M On|Off|Standby|Suspend" — bkz. 025_device_display_state.sql;
 # X seçimi screen/remote.py ile aynı).
@@ -65,12 +65,12 @@ set -- $(ps -eo args= | awk -v vt="vt${vt#tty}" '
 [ -n "$1" ] && echo "M $(DISPLAY="$1" XAUTHORITY="$2" xset q 2>/dev/null | awk '/Monitor is/ { print $3 }')"
 # Ekranda Xorg yok ve hiçbir X soketi de yok (Xwayland/Xvnc dahil): masaüstüsüz cihaz (screen/remote.py ile aynı ölçüt).
 [ -z "$1" ] && ! ls /tmp/.X11-unix/X* >/dev/null 2>&1 && echo "X none"
-""" + netif.SCRIPT + avdev.SCRIPT + screenlock.SCRIPT + inputlock.SCRIPT + soundstate.LIMIT_SCRIPT
-# Aynı SSH turunda: ağ arabirimleri (NI/ND/NM/NW/NR satırları, bkz. executor/netif.py), mikrofon ve kameralar (MC/CM,
-# bkz. executor/avdev.py — netifs JSON'una girer), Ankamon ekran kilidi (L satırı,
+""" + netif.SCRIPT + screenlock.SCRIPT + inputlock.SCRIPT + soundstate.LIMIT_SCRIPT
+# Aynı SSH turunda: ağ arabirimleri (NI/ND/NM/NW/NR satırları, bkz. executor/netif.py), Ankamon ekran kilidi (L satırı,
 # bkz. executor/screenlock.py), ses SINIRI (AL satırı, bkz. executor/soundstate.py — ses düzeyi burada okunmaz: kullanıcı
 # isteği 2026-11-26, yalnız istenince) ve eklentilerin parçaları (ext.session_parts — ör. dağıtımın otomatik kapatma
-# geri sayımı; Ekranlar önizlemesinin alt barı için).
+# geri sayımı; ya da özel eklentinin cihaza bağlı mikrofon/kamera aygıtlarını netifs'e katması — Ekranlar önizlemesinin alt barı
+# için). Çekirdek eklenti parçalarını adıyla bilmez.
 
 
 def _script() -> str:
@@ -183,8 +183,17 @@ def _result(res: dict) -> dict:
         return {"ok": False, "user": None, "locked": False, "error": f"bağlantı çıkış kodu {res['rc']}"}
     out = res["stdout"]
     name, locked = parse(out)
+    # Ağ arabirimleri; eklentiler netifs'i zenginleştirebilir (ext SESSION_PARTS "netifs" — ör. mikrofon/kamera).
+    netifs = netif.parse(out)
+    for part in ext.session_parts():
+        enrich = part.get("netifs")
+        if callable(enrich):
+            try:
+                netifs = enrich(out, netifs) or netifs
+            except Exception:
+                pass  # bir eklenti ötekini ya da yoklamayı bozmasın
     return {"ok": True, "user": name, "locked": locked, "age": session_age(out, name), "display": display_state(out),
-            "netifs": avdev.merge(netif.parse(out), avdev.parse(out)), "shutdown": _shutdown(out),
+            "netifs": netifs, "shutdown": _shutdown(out),
             "no_graphics": "X none" in out.splitlines(),
             "screen_locked": "L 1" in out.splitlines(), "input_locks": inputlock.parse(out),
             "sound": soundstate.parse(out), "error": ""}

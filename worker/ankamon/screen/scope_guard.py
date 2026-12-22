@@ -43,7 +43,7 @@ import re
 
 import tornado.ioloop
 
-from .. import session_lock_guard
+from .. import ext, session_lock_guard
 
 log = logging.getLogger("ankamon.screen.scope")
 
@@ -51,9 +51,10 @@ CHECK_INTERVAL_MS = 10000
 CLOSE_CODE = 4403
 READ, MANAGE = 1, 2
 
-# Uç → gereken düzey (nginx yetki uçlarıyla aynı); tanınmayan uç (eklentininki) yalnız Okuma ile denetlenir.
+# Uç → gereken düzey (nginx yetki uçlarıyla aynı); tanınmayan uç yalnız Okuma ile denetlenir. Eklentiler kendi 'yönetme'
+# isteyen türlerini ekler (ext.manage_kinds — ör. mic/cam); çekirdek bu türleri adıyla bilmez.
 _PATH = re.compile(r"^/screen/ws/(?:([a-z]+)/)?(\d+)/?$")
-_MANAGE_KINDS = frozenset({"taskmgr", "chat", "mic", "cam"})
+_MANAGE_KINDS = frozenset({"taskmgr", "chat"})
 
 # Kısıtlı kullanıcıların oturumları ve o oturumların yetkili olduğu cihazlar (device_id boş: hiçbiri).
 _SQL = """SELECT s.id AS sid, a.device_id, a.level
@@ -76,7 +77,9 @@ def need(path: str, control: bool) -> tuple[int, int] | None:
     m = _PATH.match(path)
     if not m:
         return None
-    return int(m.group(2)), MANAGE if control or m.group(1) in _MANAGE_KINDS else READ
+    kind = m.group(1)
+    manage = control or kind in _MANAGE_KINDS or kind in ext.manage_kinds()
+    return int(m.group(2)), MANAGE if manage else READ
 
 
 def _load(device_ids: list[int], sids: list[str]) -> list[tuple] | None:

@@ -517,7 +517,7 @@ qx.Class.define("ankamon.page.Devices", {
 
     /** Alt bardaki göstergeler (sağ menüdeki sırayla) — anahtarlar screen/index.html Tile.setStats ile aynı. */
     STATS_ITEMS: [
-      ["net", "Ağ arabirimleri"], ["av", "Mikrofon ve kamera"], ["cpu", "İşlemci kullanımı"], ["temp", "İşlemci sıcaklığı"], ["mem", "Bellek (RAM)"],
+      ["net", "Ağ arabirimleri"], ["cpu", "İşlemci kullanımı"], ["temp", "İşlemci sıcaklığı"], ["mem", "Bellek (RAM)"],
       ["disk_temp", "Disk sıcaklığı (HDD)"], ["fan", "Fan hızı"], ["battery", "CMOS pili"]
     ],
 
@@ -852,6 +852,9 @@ qx.Class.define("ankamon.page.Devices", {
     }
     if (this.__onScreenKvkk) {
       qx.event.message.Bus.unsubscribe(ankamon.page.Devices.SCREEN_KVKK_CHANGED, this.__onScreenKvkk, this);
+    }
+    if (this.__onExtChanged) {
+      qx.event.message.Bus.unsubscribe(ankamon.ext.Extensions.CHANGED, this.__onExtChanged, this);
     }
   },
 
@@ -1328,8 +1331,11 @@ qx.Class.define("ankamon.page.Devices", {
             return;
           }
           ankamon.ui.DeviceOps.filemanager(device, device.session_username || null);
-        } else if (e.data.type === "tm-usb" || e.data.type === "tm-av" || e.data.type === "tm-rbk") {
+        } else if (e.data.type === "tm-usb" || e.data.type === "tm-rbk") {
           ankamon.ui.DeviceOps.iconMessage(e.data, this.__devices.get(e.data.id), this._user, this.__iframeEl());
+        } else if (e.data.type === "tm-exticon") {
+          // Eklenti kutucuk simgesine (ör. mic/cam) çift tıklama: eklenti kancası ele alır (bkz. ext.Extensions).
+          ankamon.ext.Extensions.handle("screen.iconMessage", e.data, this.__devices.get(e.data.id), this._user, this.__iframeEl());
         } else if (e.data.type === "tm-wake") {
           // Güç tasarrufundaki kutucuğa basıldı = sağ menü Ekran ▸ Uyandır (yalnız o cihaz).
           const device = this.__devices.get(e.data.id);
@@ -1379,6 +1385,16 @@ qx.Class.define("ankamon.page.Devices", {
         }
       };
       qx.event.message.Bus.subscribe(ankamon.page.Devices.SCREEN_KVKK_CHANGED, this.__onScreenKvkk, this);
+      // Eklenti kancaları değişince (ör. bir eklenti açıldı/kapandı): çalışan önizleme tazelenir ki spec'teki eklenti
+      // bayrakları (screen.previewFlags — ör. mic/cam simgeleri) yeni duruma göre yeniden alınsın (kullanıcı isteği 2026-12-22).
+      this.__onExtChanged = () => {
+        if (!this.isDisposed() && this.__screensRunning) {
+          ankamon.ui.devices.ScreenFrame.release(this);
+          this.__screensRunning = false;
+          this.__checkScreens();
+        }
+      };
+      qx.event.message.Bus.subscribe(ankamon.ext.Extensions.CHANGED, this.__onExtChanged, this);
 
       // Görünürlük yoklaması: hem görünüm değişimini hem Shell'deki sayfa değişimini yakalar.
       this.__screensTimer = new qx.event.Timer(1000);
@@ -2421,9 +2437,11 @@ qx.Class.define("ankamon.page.Devices", {
       // files: kutucuk başlığındaki klasör simgesi (dosya yöneticisi — sağ menüdeki "Dosya yöneticisi" ile aynı yetki).
       // sound: ses simgesine basınca Yönet ▸ Ses kontrolü alt menüsü açılır (yetki devices.sound — bkz. "tm-soundmenu").
       const spec = { devices: this.__previewList(), q: "thumb", control, embed: true, files: this._can("filemanager"),
-        sound: this._can("devices.sound"), mic: this._can("screen.mic"), cam: this._can("screen.cam"),
+        sound: this._can("devices.sound"),
         rbk: this._can("devices.removable_backup"),
         accent: qx.theme.manager.Color.getInstance().resolve("primary") }; // seçim çerçevesi; tuval saydam: tema zemini görünür
+      // Eklentiler spec'e kutucuk bayrağı katabilir (ör. mic/cam — yalnız eklenti etkinken; bkz. ext.Extensions).
+      ankamon.ext.Extensions.handle("screen.previewFlags", spec, this._user);
       this.__screensRunning = true;
       this.__previewKey = null;
       const url = "/screen/#" + btoa(unescape(encodeURIComponent(JSON.stringify(spec))));

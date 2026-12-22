@@ -108,8 +108,8 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         hint: "Genel bakış, cihaz listesi, ekranları canlı izleme — cihaz yetkilerinin çoğu 'Cihazları görüntüleme'yi gerektirir (kendiliğinden seçilir)",
         keys: ["dashboard", "devices", "screen", "screen.screenshot"] },
       { id: "sinif", label: "Sınıf etkileşimi (ekran ve iletişim)",
-        hint: "Sohbet, ekran yansıtma, web sitesi açma, ekran/klavye kilidi, ses kontrolü, ekran aktarımı, mikrofon ve kamera, uzaktan müdahale",
-        keys: ["devices.chat", "cast", "screen.web", "screen.lock", "screen.input", "devices.sound", "screen.relay", "screen.mic", "screen.cam", "screen.control"] },
+        hint: "Sohbet, ekran yansıtma, web sitesi açma, ekran/klavye kilidi, ses kontrolü, ekran aktarımı, uzaktan müdahale",
+        keys: ["devices.chat", "cast", "screen.web", "screen.lock", "screen.input", "devices.sound", "screen.relay", "screen.control"] },
       { id: "yonetim", label: "Cihaz yönetimi ve komut",
         hint: "Kayıt düzenleme, istemciyi Ankamon'dan çıkarma, aç/kapat, hazır işlemler, görev yöneticisi, cihaz yönetici yetkisiyle komut ve dosya erişimi",
         keys: ["devices.manage", "devices.unenroll", "power", "actions", "taskmgr", "devices.login", "shell", "filemanager"] },
@@ -190,7 +190,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       "actions": "Hazır işlemler", "power": "Aç, kapat, yeniden başlat", "shell": "Serbest komut", "filemanager": "Dosya yöneticisi",
       "screen": "Canlı ekran izleme", "screen.control": "Uzaktan müdahale (fare ve klavye)", "screen.lock": "Ekranı kilitleme",
       "screen.screenshot": "Ekran görüntüsü alma", "screen.input": "Klavye, fare ve dokunmatik kilidi",
-      "screen.relay": "Ekranı başka cihazlara aktarma", "screen.mic": "Mikrofonu dinleme", "screen.cam": "Kamerayı izleme", "screen.web": "Web sitesi açma", "cast": "Kendi ekranını yansıtma",
+      "screen.relay": "Ekranı başka cihazlara aktarma", "screen.web": "Web sitesi açma", "cast": "Kendi ekranını yansıtma",
       "devices.manage": "Cihaz kayıtlarını düzenleme", "devices.unenroll": "İstemciyi kaldırma",
       "devices.enroll": "Kendi istemcilerini ekleme", "devices.chat": "Sohbet", "devices.sound": "Ses kontrolü",
       "devices.backup": "Hesap yedekleme", "devices.restore": "Yedekten geri yükleme",
@@ -210,6 +210,10 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
     titleOf(key, label) {
       if (Object.prototype.hasOwnProperty.call(this.TITLES, key)) {
         return { title: this.TITLES[key], text: label };
+      }
+      const ext = ankamon.ext.Extensions.featureTitles();
+      if (Object.prototype.hasOwnProperty.call(ext, key)) {
+        return { title: ext[key], text: label };
       }
       const cut = /: | — | (?=\()/.exec(label);
       return cut ? { title: label.slice(0, cut.index), text: label.slice(cut.index + cut[0].length) } : { title: label, text: "" };
@@ -553,7 +557,8 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
     __buildGroups() {
       const statics = this.constructor;
       const known = new Set();
-      const groups = statics.GROUPS.map(g => {
+      // Eklentiler kendi konu gruplarını katabilir (ör. mic/cam — yalnız kuruluyken; bkz. ext.Extensions.addFeatureGroup).
+      const groups = statics.GROUPS.concat(ankamon.ext.Extensions.featureGroups()).map(g => {
         const keys = g.keys.filter(key => this.__labelOf.has(key) && !known.has(key));
         keys.forEach(key => known.add(key));
         return Object.assign({}, g, { keys });

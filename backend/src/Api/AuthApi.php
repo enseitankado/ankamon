@@ -390,42 +390,6 @@ final class AuthApi
         return ['ok' => true];
     }
 
-    /** nginx auth_request ucu: /screen/ws/mic/ (mikrofonu dinleme — bkz. worker screen/avstream.py), "screen.mic". */
-    public function mic(): array
-    {
-        $user = Auth::user();
-        if ($user === null) {
-            throw new ApiError(401, 'Oturum açmanız gerekiyor.');
-        }
-        if (!Auth::can($user, 'screen.mic')) {
-            throw ApiError::forbidden();
-        }
-        AssetGroupScope::apply($user);
-        // İzleme yetkisi yetmez, o cihazda yönetme gerekir: ortam sesi ve görüntüsü kişisel veridir.
-        AssetGroupScope::guardProxiedUri(AssetGroupScope::MANAGE);
-        PrivilegedMode::guardProxied($user);
-        header('X-Auth-User: ' . $user['username']);
-        return ['ok' => true];
-    }
-
-    /** nginx auth_request ucu: /screen/ws/cam/ (kamerayı izleme — bkz. worker screen/avstream.py), "screen.cam". */
-    public function cam(): array
-    {
-        $user = Auth::user();
-        if ($user === null) {
-            throw new ApiError(401, 'Oturum açmanız gerekiyor.');
-        }
-        if (!Auth::can($user, 'screen.cam')) {
-            throw ApiError::forbidden();
-        }
-        AssetGroupScope::apply($user);
-        // İzleme yetkisi yetmez, o cihazda yönetme gerekir: ortam sesi ve görüntüsü kişisel veridir.
-        AssetGroupScope::guardProxiedUri(AssetGroupScope::MANAGE);
-        PrivilegedMode::guardProxied($user);
-        header('X-Auth-User: ' . $user['username']);
-        return ['ok' => true];
-    }
-
     /**
      * nginx auth_request ucu: /cast/ (ekran yansıtma sayfası) ve /cast/mtx/ (WHIP → MediaMTX) için
      * oturum + "cast" yetkisi denetimi. Cihazlarda oynatıcıyı başlatmak ayrıca cast_start görevidir.

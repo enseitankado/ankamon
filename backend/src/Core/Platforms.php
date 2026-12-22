@@ -69,6 +69,11 @@ final class Platforms
                 }
                 $at = $index[(string) ($fn['id'] ?? '')] ?? null;
                 if ($at === null) {
+                    // Yeni işlev: index'e de yaz ki başka bir eklenti (ör. Windows, özel eklentinin mic_listen/cam_view'ine
+                    // kendi aile ek'ini) onu YENİ sanıp çiftlemesin, var olan tanıma eklesin.
+                    if (isset($fn['id'])) {
+                        $index[(string) $fn['id']] = count($data['functions']);
+                    }
                     $data['functions'][] = $fn;
                 } elseif (Extensions::active(basename(dirname($file)))) {
                     $data['functions'][$at]['impl'] = (array) ($data['functions'][$at]['impl'] ?? [])

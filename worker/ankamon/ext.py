@@ -18,9 +18,12 @@ Cihaz yoklamalarına eklenti parçaları (ext/<ad>/worker/device_probes.py — h
   - ACCOUNT_PROBES = [{"marker", "shell", "fact", "parse"}]: hesap listesi betiğine (executor/accounts.py) eklenen kabuk
     parçası; çıktıda "marker" ile başlayan satırı parse(metin, USERNAME_RE) → (özet, {hesap adı: {alan: değer}}) | None
     çözer; özet devices.facts.<fact>'e yazılır, bayraklar hesap listesinin öğelerine eklenir.
-  - SESSION_PARTS = [{"script", "shutdown"}]: oturum yoklamasına (executor/session_probe.py) eklenen kabuk parçası;
+  - SESSION_PARTS = [{"script", "shutdown", "netifs"}]: oturum yoklamasına (executor/session_probe.py) eklenen kabuk parçası;
     shutdown(çıktı) → otomatik kapanma geri sayımı ({"phase", "kind", "countdown", "dialog_at", "off_at"}) | None —
-    Ekranlar önizlemesinin alt barı ve devices.autoshutdown.
+    Ekranlar önizlemesinin alt barı ve devices.autoshutdown. netifs(çıktı, netifs) → ağ arabirimi JSON'unu zenginleştirir
+    (devices.netifs'e yazılır; ör. cihaza bağlı mikrofon/kamera aygıtları). Çekirdek bu alanları adıyla bilmez.
+  - screen_routes.py (ayrı dosya): ROUTES(lookup, ssh_opts) ek WebSocket yolları + isteğe bağlı MANAGE_KINDS kümesi
+    (o yolların 'yönetme' düzeyi isteyen tür adları; bkz. ext.manage_kinds, screen/scope_guard.py).
   - FACT_PARTS = [{"script", "keys"}]: donanım bilgisi betiğine (executor/hwfacts.py) eklenen kabuk parçası; "KEY=değer"
     satırları keys = {KEY: facts anahtarı} ile devices.facts'e yazılır.
 Donanım kimliği (ext/<ad>/worker/hw_identity.py — lookup(mac), dedicated_oui(mac), resolve(mac, anakart)): MAC'in /
@@ -167,6 +170,18 @@ def screen_routes(lookup, ssh_opts) -> list:
         except Exception:
             log.exception("eklenti ekran köprüsü yolları yüklenemedi: %s", name)
     return routes
+
+
+def manage_kinds() -> set:
+    """Ekran köprüsünde 'yönetme' (MANAGE) düzeyi isteyen eklenti uçlarının türleri (bkz. screen/scope_guard.py). Her
+    ext/<ad>/worker/screen_routes.py modülü MANAGE_KINDS = {"mic", …} tanımlayabilir (ör. mikrofon/kamera); çekirdek
+    bu türleri adıyla bilmez, tanınmayan uç yalnız Okuma ister."""
+    kinds: set = set()
+    for _name, mod in modules("screen_routes.py"):
+        for kind in getattr(mod, "MANAGE_KINDS", None) or ():
+            if isinstance(kind, str):
+                kinds.add(kind)
+    return kinds
 
 
 def _load_identity_modules() -> list:

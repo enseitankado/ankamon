@@ -85,6 +85,8 @@ def catalog() -> dict:
             base = index.get(fn.get("id"))
             if base is None:
                 functions.append(fn)
+                if fn.get("id"):
+                    index[fn.get("id")] = fn  # başka eklenti aynı id'ye aile eki katarsa çiftlemesin, buna eklesin
             else:
                 # Kataloğdaki işleve eklentinin aile eki (Core\Platforms ile aynı; var olan tanım ezilmez). Worker eklentinin
                 # etkinliğini burada bilmez — işlev yalnız menüyü ilgilendirir; hazır işlemin betiği action_script'te süzülür.
@@ -228,20 +230,6 @@ def ext_perf_agent(family: str, disabled: frozenset[str] | set[str] = frozenset(
         return None
     ext_dir = os.environ.get("EXT_DIR", "/opt/ankamon/ext")
     for path in sorted(glob.glob(os.path.join(ext_dir, "*", "perf", "agent" + os.path.splitext(script)[1]))):
-        if os.path.basename(os.path.dirname(os.path.dirname(path))) not in disabled:
-            return path
-    return None
-
-
-def ext_av_agent(family: str, disabled: frozenset[str] | set[str] = frozenset()) -> str | None:
-    """Linux dışı ailenin mikrofon/kamera ajanı: kapalı olmayan bir eklentinin ext/<ad>/av/agent.<uzantı> dosyası, yoksa None
-    (bkz. screen/avstream.py; kullanıcı isteği 2026-12-21)."""
-    import glob
-    script = script_name(family)
-    if not script or "." not in script:
-        return None
-    ext_dir = os.environ.get("EXT_DIR", "/opt/ankamon/ext")
-    for path in sorted(glob.glob(os.path.join(ext_dir, "*", "av", "agent" + os.path.splitext(script)[1]))):
         if os.path.basename(os.path.dirname(os.path.dirname(path))) not in disabled:
             return path
     return None

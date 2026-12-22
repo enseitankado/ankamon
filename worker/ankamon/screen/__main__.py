@@ -58,7 +58,7 @@ from psycopg.types.json import Jsonb
 from .. import activity, db, platforms
 from ..executor import inputlock
 from ..executor.jobs import _device_access
-from . import audio, avstream, chat, logon_wake, perf, remote, scope_guard, shared_feed, taskmgr, vncauth
+from . import audio, chat, logon_wake, perf, remote, scope_guard, shared_feed, taskmgr, vncauth
 from .. import ext
 from .. import session_lock_guard
 
@@ -575,11 +575,8 @@ async def main():
          (r"/screen/ws/taskmgr/(\d+)", taskmgr.TaskMgrSocket, {"lookup": _lookup, "ssh_opts": _SSH_OPTS}),
          # Ekran penceresindeki hoparlör düğmesi (bkz. audio.py) ve sağ menü "Sohbet" (bkz. chat.py).
          (r"/screen/ws/audio/(\d+)", audio.AudioSocket, {"lookup": _lookup, "ssh_opts": _SSH_OPTS}),
-         # Alt bardaki mikrofon / kamera simgesine çift tıklama (bkz. avstream.py; yetkiler screen.mic, screen.cam).
-         (r"/screen/ws/mic/(\d+)", avstream.AvSocket, {"kind": "mic", "lookup": _lookup, "ssh_opts": _SSH_OPTS}),
-         (r"/screen/ws/cam/(\d+)", avstream.AvSocket, {"kind": "cam", "lookup": _lookup, "ssh_opts": _SSH_OPTS}),
          (r"/screen/ws/chat/(\d+)", chat.ChatSocket, {"lookup": _lookup, "ssh_opts": _SSH_OPTS})]
-        # Eklentilerin ek yolları (ör. Wi-Fi Monitör — ext/wifi): ext/<ad>/worker/screen_routes.py ROUTES(lookup, ssh_opts).
+        # Eklentilerin ek yolları (ör. Wi-Fi Monitör — ext/wifi; mikrofon/kamera): ext/<ad>/worker/screen_routes.py ROUTES(lookup, ssh_opts).
         + ext.screen_routes(_lookup, _SSH_OPTS),
         # Ölü tarayıcı bağlantıları (sekme çökmesi, ağ kopması) ssh süreçlerini sonsuza dek tutmasın.
         websocket_ping_interval=30,

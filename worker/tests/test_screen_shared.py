@@ -116,8 +116,11 @@ class ScopeGuardTest(unittest.TestCase):
         self.assertEqual(scope_guard.need("/screen/ws/7", True), (7, scope_guard.MANAGE))
         self.assertEqual(scope_guard.need("/screen/ws/perf/7", False), (7, scope_guard.READ))
         self.assertEqual(scope_guard.need("/screen/ws/chat/7", False), (7, scope_guard.MANAGE))
-        self.assertEqual(scope_guard.need("/screen/ws/mic/7", False), (7, scope_guard.MANAGE))   # ortam sesi/görüntüsü
-        self.assertEqual(scope_guard.need("/screen/ws/cam/7", False), (7, scope_guard.MANAGE))
+        # Eklenti uçlarını (ör. mic/cam) çekirdek adıyla bilmez: varsayılan Okuma; ext.manage_kinds "yönetme" derse Yönetme.
+        self.assertEqual(scope_guard.need("/screen/ws/mic/7", False), (7, scope_guard.READ))
+        with mock.patch.object(scope_guard.ext, "manage_kinds", lambda: {"mic", "cam"}):
+            self.assertEqual(scope_guard.need("/screen/ws/mic/7", False), (7, scope_guard.MANAGE))   # ortam sesi/görüntüsü
+            self.assertEqual(scope_guard.need("/screen/ws/cam/7", False), (7, scope_guard.MANAGE))
         self.assertIsNone(scope_guard.need("/screen/", False))
 
     def test_only_unauthorized_viewer_is_closed(self):

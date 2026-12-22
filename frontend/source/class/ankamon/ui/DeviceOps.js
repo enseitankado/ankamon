@@ -377,9 +377,10 @@ qx.Class.define("ankamon.ui.DeviceOps", {
     },
 
     /**
-     * Ekran sayfasının alt barındaki USB / mikrofon / kamera simgesine çift tıklama (kullanıcı isteği 2026-12-21).
-     * USB: diskin dizini dosya yöneticisinde; birden çok bağlı bölüm varsa menüden seçilir. Mikrofon ve kamera: avWindow.
-     * @param data {Map} sayfanın iletisi {type: "tm-usb"|"tm-av"|"tm-rbk", kind?, x, y}
+     * Ekran sayfasının alt barındaki USB / taşınabilir disk simgesine çift tıklama (kullanıcı isteği 2026-12-21).
+     * USB: diskin dizini dosya yöneticisinde; birden çok bağlı bölüm varsa menüden seçilir. Eklenti simgeleri (ör.
+     * mic/cam) "tm-exticon" olarak gelir ve "screen.iconMessage" kancasına gider (bkz. ext.Extensions).
+     * @param data {Map} sayfanın iletisi {type: "tm-usb"|"tm-rbk", x, y}
      * @param frameEl {Element} iletiyi gönderen iframe (menünün konumu için)
      */
     iconMessage(data, device, user, frameEl) {
@@ -391,13 +392,6 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // Taşınabilir disk yedekleme simgesi: Yedekle/Geri al penceresi Taşınabilir Disk sekmesiyle (kullanıcı isteği 2026-12-22).
         if (can("devices.removable_backup")) {
           ankamon.ui.homebackup.Window.open([device], user, "Taşınabilir Disk");
-        }
-        return;
-      }
-      if (data.type === "tm-av") {
-        const kind = data.kind === "cam" ? "cam" : "mic";
-        if (can("screen." + kind)) {
-          this.avWindow(kind, device);
         }
         return;
       }
@@ -423,79 +417,6 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       menu.addListener("disappear", () => qx.event.Timer.once(() => menu.destroy(), null, 0));
       const rect = frameEl.getBoundingClientRect();
       menu.openAtPoint({ left: Math.round(rect.left + data.x), top: Math.round(rect.top + data.y) });
-    },
-
-    /** Açık mikrofon/kamera pencereleri: "mic:<cihaz>" → pencere (cihaz başına bir tane). */
-    __avWins: new Map(),
-
-    /**
-     * Mikrofon/kamera pencerelerine geçerli Ankamon temasının renklerini verir (bkz. docker/rootfs/screen/av-theme.js):
-     * ayrı iframe belgeleri oldukları için renkleri kendileri uygular. Çözülemeyen ad atlanır; hiçbiri yoksa pencere koyu
-     * varsayılanıyla açılır (kullanıcı isteği 2026-12-22).
-     */
-    __avPalette() {
-      const mgr = qx.theme.manager.Color.getInstance();
-      const pick = (...names) => {
-        for (const n of names) {
-          try {
-            const v = mgr.resolve(n);
-            if (typeof v === "string" && v) {
-              return v;
-            }
-          } catch (e) {
-            // bu temada tanımsız ad — sonrakini dene
-          }
-        }
-        return null;
-      };
-      return { bg: pick("app-background", "surface"), panel: pick("surface", "app-nav"),
-        text: pick("text-on-surface", "text-primary-on-surface", "text"), muted: pick("app-muted"),
-        border: pick("app-border"), primary: pick("primary"), primaryText: pick("text-on-primary") };
-    },
-
-    /**
-     * Mikrofon dinleme (docker/rootfs/screen/mic.html) ya da kamera izleme (cam.html) penceresi. Akış pencereyle başlar, kapanınca
-     * biter. Sunucu yetkiyi ("screen.mic"/"screen.cam" + cihazda yönetme) ayrıca denetler ve cihazda bildirim gösterir.
-     */
-    avWindow(kind, device) {
-      const key = kind + ":" + device.id;
-      const open = this.__avWins.get(key);
-      if (open) {
-        open.open();
-        open.focus();
-        return;
-      }
-      const name = device.label || device.hostname || device.ip;
-      const real = ((device.netifs || {})[kind] || []).filter(d => d.bus !== "virtual");
-      const label = d => [d.vendor, d.product].filter(Boolean).join(" ").trim() || d.name || d.id;
-      // noDriver: takılı ama sürücüsü kurulu olmayan kameralar — açılamaz, pencerede söylenir (kullanıcı isteği 2026-12-21).
-      const spec = { id: device.id, name, theme: this.__avPalette(),
-        devs: real.filter(d => d.state !== "nodriver").map(d => ({ id: d.id, label: label(d) })),
-        noDriver: real.filter(d => d.state === "nodriver").map(label) };
-      const mic = kind === "mic";
-      const root = qx.core.Init.getApplication().getRoot();
-      const bounds = root.getBounds() || { width: 1024, height: 700 };
-      const win = new qx.ui.window.Window((mic ? "Mikrofon — " : "Kamera — ") + name).set({
-        contentPadding: 0,
-        layout: new qx.ui.layout.Grow(),
-        minWidth: mic ? 560 : 300,
-        minHeight: mic ? 420 : 240,
-        width: Math.min(mic ? 1180 : 560, bounds.width - 40),
-        height: Math.min(mic ? 660 : 400, bounds.height - 40)
-      });
-      const frame = new qx.ui.embed.Iframe("/screen/" + kind + ".html#" + btoa(unescape(encodeURIComponent(JSON.stringify(spec)))));
-      frame.setDecorator(null);
-      frame.getContentElement().setAttribute("allow", "autoplay; fullscreen");
-      win.add(frame);
-      this.__avWins.set(key, win);
-      win.addListener("close", () => {
-        this.__avWins.delete(key);
-        frame.setSource("about:blank"); // akış hemen kapanır
-        win.destroy();
-      });
-      win.addListenerOnce("appear", () => win.center());
-      root.add(win);
-      win.open();
     },
 
     /**
@@ -556,12 +477,12 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const sound = !!user && (user.is_admin || user.features.includes("devices.sound"));
       // win: ayrı pencere kipi (kapatma düğmesi, Esc ve sürükleme sayfadan — bkz. screen/index.html spec.win).
       const spec = { devices: list, q: list.length > 1 ? "thumb" : "view", control, manage, input, sound,
-        // Alt bardaki USB / mikrofon / kamera simgelerine çift tıklama (bkz. iconMessage).
+        // Alt bardaki USB / taşınabilir disk simgelerine çift tıklama (bkz. iconMessage). Eklenti bayrakları (ör.
+        // mic/cam) aşağıda "screen.previewFlags" kancasıyla eklenir.
         files: !!user && (user.is_admin || user.features.includes("filemanager")),
-        mic: !!user && (user.is_admin || user.features.includes("screen.mic")),
-        cam: !!user && (user.is_admin || user.features.includes("screen.cam")),
         rbk: !!user && (user.is_admin || user.features.includes("devices.removable_backup")),
         chat: ankamon.ui.chat.Window.openIds(), win: true };
+      ankamon.ext.Extensions.handle("screen.previewFlags", spec, user);
       const hash = btoa(unescape(encodeURIComponent(JSON.stringify(spec))));
       const caption = list.length > 1 ? `Ekranlar (${list.length} cihaz)`
         : this.__screenCaption(manage, list[0].name, list[0].session);
@@ -631,9 +552,13 @@ qx.Class.define("ankamon.ui.DeviceOps", {
             const rect = dom.getBoundingClientRect();
             menu.openAtPoint({ left: Math.round(rect.left + e.data.x), top: Math.round(rect.top + e.data.y) });
           }
-        } else if (e.data.type === "tm-usb" || e.data.type === "tm-av" || e.data.type === "tm-rbk") {
+        } else if (e.data.type === "tm-usb" || e.data.type === "tm-rbk") {
           const open = single !== null && this.__screenWins.get(single);
           this.iconMessage(e.data, (open && open.device) || devices.find(b => b.id === e.data.id), user, frame.getContentElement().getDomElement());
+        } else if (e.data.type === "tm-exticon") {
+          // Eklenti kutucuk simgesine (ör. mic/cam) çift tıklama: eklenti kancası ele alır (bkz. ext.Extensions).
+          const open = single !== null && this.__screenWins.get(single);
+          ankamon.ext.Extensions.handle("screen.iconMessage", e.data, (open && open.device) || devices.find(b => b.id === e.data.id), user, frame.getContentElement().getDomElement());
         } else if (e.data.type === "tm-drag") {
           this.__screenDrag(win, e.data);
           if (e.data.phase === "end") {

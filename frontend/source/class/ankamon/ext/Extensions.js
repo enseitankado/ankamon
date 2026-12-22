@@ -93,6 +93,8 @@ qx.Class.define("ankamon.ext.Extensions", {
     __profileTabs: [],      // eklentilerin Profil penceresi sekmeleri (bkz. addProfileTab)
     __userMenuItems: [],     // eklentilerin profil menüsü maddeleri (bkz. addUserMenuItem)
     __recommendations: [],   // eklentilerin Genel bakış ▸ Öneriler satırları (bkz. addRecommendation)
+    __featureGroups: [],     // eklentilerin yetki seçicisine kattığı konu grupları (bkz. addFeatureGroup)
+    __featureTitles: {},     // eklenti yetkilerinin kısa adları: {yetki: ad} (bkz. addFeatureTitles)
     __context: null,        // start() bağlamı ({user, app}) — readyCommands'ın varsayılan kullanıcısı
     __initializing: null,   // init()'i o an çalışan eklentinin adı (kancanın sahibi — bkz. addWifiTrustedAction)
 
@@ -645,6 +647,33 @@ qx.Class.define("ankamon.ext.Extensions", {
     /** @return {Array} eklentilerin kayıtlı sayfa tanımları (bkz. addPage). */
     pages() {
       return this.__pages;
+    },
+
+    /**
+     * Eklenti, kullanıcı/rol yetki seçicisine (ui.users.FeatureRolePicker) kendi konu grubunu katar. Grup yalnız
+     * eklenti kuruluyken görünür — çekirdek yetki seçicisi eklenti yetki adlarını barındırmaz (özel eklentilerde yeteneğin
+     * public çekirdekte ifşa olmaması için; kullanıcı isteği 2026-12-22, mic/cam). spec: { id, label, hint, keys }
+     * (anahtar kataloga ekli değilse seçici onu atlar — eklentinin features.php'si belirler).
+     */
+    addFeatureGroup(spec) {
+      if (spec && spec.id && !this.__featureGroups.some(g => g.id === spec.id)) {
+        this.__featureGroups.push(spec);
+      }
+    },
+
+    /** @return {Array} eklentilerin yetki seçicisine kattığı konu grupları (bkz. addFeatureGroup). */
+    featureGroups() {
+      return this.__featureGroups.slice();
+    },
+
+    /** Eklenti yetkilerinin kısa adlarını katar (bkz. FeatureRolePicker.titleOf): {yetki: ad}. */
+    addFeatureTitles(map) {
+      Object.assign(this.__featureTitles, map || {});
+    },
+
+    /** @return {Map} {yetki: kısa ad} eklenti yetki adları (bkz. addFeatureTitles). */
+    featureTitles() {
+      return this.__featureTitles;
     },
 
     /** @param name {String} kanca adı  @param handler {Function} true dönerse olay işlendi sayılır */

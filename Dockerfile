@@ -230,6 +230,15 @@ RUN { echo "/* Ankamon eklentilerinin dosya yöneticisi betikleri (ext/<ad>/file
       for f in /opt/ankamon/ext/*/filemanager/*.js; do [ -f "$f" ] || continue; printf '\n;/* %s */\n' "${f#/opt/ankamon/}"; cat "$f"; done; \
     } > /var/www/filemanager-open/ankamon-fb-ext.js
 
+# Eklentilerin ekran (canlı önizleme) betikleri: ext/<ad>/screen/tile-icons.js tek dosyada birleşir — iframe (index.html)
+# window.registerTileIcons ile bu çizicileri alır ve alt bara eklenti simgesi ekler (ör. mikrofon/kamera). pages/
+# altındaki sayfalar (ör. mic.html, cam.html ve betikleri) /var/www/screen'e kopyalanır (avWindow /screen/<ad>.html açar).
+# Eklenti yoksa ankamon-screen-ext.js yalnız açıklama satırıdır (iframe yine yükler, çizici kaydedilmez). Çekirdek mic/cam bilmez.
+RUN { echo "/* Ankamon eklentilerinin ekran kutucuk simgesi betikleri (ext/<ad>/screen/tile-icons.js) — imaj derlenirken birleşir. */"; \
+      for f in /opt/ankamon/ext/*/screen/tile-icons.js; do [ -f "$f" ] || continue; printf '\n;/* %s */\n' "${f#/opt/ankamon/}"; cat "$f"; done; \
+    } > /var/www/screen/ankamon-screen-ext.js \
+ && for d in /opt/ankamon/ext/*/screen/pages; do [ -d "$d" ] || continue; cp -a "$d"/. /var/www/screen/; done
+
 # Sistem ▸ Yazılımlar: bileşen sürümleri imaj üretilirken bir kez toplanır (bkz. docker/rootfs/software-versions.py).
 COPY --from=frontend /out/frontend-versions.json /opt/ankamon/frontend-versions.json
 COPY docker/rootfs/software-versions.py /tmp/software-versions.py
