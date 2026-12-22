@@ -64,9 +64,12 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
     this.add(bar);
     this.__summary = new qx.ui.basic.Label("").set({ visibility: "excluded" }); // eski özet satırı (görünmez; uyumluluk)
 
+    // Uyarı kutusu temaya uyar (kullanıcı isteği 2026-12-22): yumuşak «app-warn» tonlu zemin + kenarlık, metin varsayılan
+    // (okunur). Sabit turuncu yerine geçerli temanın uyarı rengi.
+    const SC = ankamon.theme.SemanticColor;
     this.__notice = new qx.ui.basic.Label("").set({ rich: true, wrap: true, visibility: "excluded", allowGrowX: true, padding: [6, 10],
-      backgroundColor: "#fff4e5", textColor: "#7a4100",
-      decorator: new qx.ui.decoration.Decorator().set({ radius: 6, width: 1, color: "#f0b35b" }) });
+      backgroundColor: SC.mix("warn", "app-background", 0.84),
+      decorator: new qx.ui.decoration.Decorator().set({ radius: 6, width: 1, color: "app-warn" }) });
     this.add(this.__notice);
 
     // Liste (kullanıcı isteği 2026-12-21; 2026-12-22: WordPress düzeni): başlık satırı + eklenti başına satır; sütunlar COLS ile
@@ -197,8 +200,9 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       const list = this.__extensions || [];
       const on = list.filter(e => e.enabled).length;
       const views = [["all", "Tümü", list.length], ["on", "Etkin", on], ["off", "Pasif", list.length - on]];
+      const link = ankamon.theme.SemanticColor.resolve("info");
       this.__views.setValue(views.filter(v => v[0] === "all" || v[2] > 0).map(([key, label, n]) =>
-        `<span data-view="${key}" style="cursor:pointer;${key === this.__view ? "font-weight:bold" : "color:#2271b1"}">${label}` +
+        `<span data-view="${key}" style="cursor:pointer;${key === this.__view ? "font-weight:bold" : "color:" + link}">${label}` +
         ` <span style="opacity:.65">(${n})</span></span>`).join(' <span style="opacity:.4">|</span> '));
     },
 
@@ -345,13 +349,13 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       return "#" + f(0) + f(8) + f(4);
     },
 
-    /** Küçük renkli etiket (rich HTML parçası). */
+    /** Küçük renkli etiket (rich HTML parçası); renkler geçerli temadan (kullanıcı isteği 2026-12-22). */
     __chip(text, kind) {
-      const c = {
-        ok: ["#1e8e3e", "rgba(30,142,62,.14)"], idle: ["#5f6368", "rgba(128,134,139,.18)"], info: ["#1a73e8", "rgba(26,115,232,.14)"],
-        warn: ["#b06000", "rgba(227,116,0,.16)"]
-      }[kind] || ["#5f6368", "rgba(128,134,139,.18)"];
-      return `<span style="font-size:11px;font-weight:bold;padding:2px 8px;border-radius:9px;color:${c[0]};background:${c[1]}">${qx.bom.String.escape(text)}</span>`;
+      const SC = ankamon.theme.SemanticColor;
+      const role = { ok: "ok", idle: "muted", info: "info", warn: "warn" }[kind] || "muted";
+      const fg = SC.resolve(role);
+      const bg = SC.tint(role, 0.15);
+      return `<span style="font-size:11px;font-weight:bold;padding:2px 8px;border-radius:9px;color:${fg};background:${bg}">${qx.bom.String.escape(text)}</span>`;
     },
 
     /** Etkin satırın zemini: vurgu tonunun (ui.table.ActiveFilterTint) sayfa zeminiyle yarı yarıya karışımı — temaya uyar, göz yormaz. */
@@ -387,7 +391,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
         // Etkin satır: temaya uyan vurgu tonu (bkz. ui.table.ActiveFilterTint — açık temada açık mavi, koyu temada koyu).
         backgroundColor: ext.enabled ? this.__activeBg() : (index % 2 ? null : "surface"),
         decorator: new qx.ui.decoration.Decorator().set({ widthBottom: 1, colorBottom: "app-border",
-          widthLeft: ext.enabled ? 3 : 0, colorLeft: "#2271b1" })
+          widthLeft: ext.enabled ? 3 : 0, colorLeft: "primary" })
       });
       const cell = (key, widget) => {
         const width = S.COLS.find(c => c[0] === key)[2];
@@ -410,7 +414,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       const icon = this.__iconOf(ext);
       const tile = new qx.ui.basic.Atom(icon ? ankamon.ui.IconSet.svg(icon, 20) : (ext.badge || (ext.title || ext.name).trim().charAt(0).toUpperCase())).set({
         rich: true, center: true, height: 32, allowGrowY: false, font: "bold", textColor: "#ffffff",
-        backgroundColor: ext.enabled ? this.__color(ext.name) : "#9aa0a6", toolTipText: ext.title,
+        backgroundColor: ext.enabled ? this.__color(ext.name) : "app-muted", toolTipText: ext.title,
         decorator: new qx.ui.decoration.Decorator().set({ radius: 8 })
       });
       tile.getChildControl("label").setTextColor("#ffffff");
@@ -423,7 +427,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       const links = [];
       const link = (label, fn, opts = {}) => {
         const l = new qx.ui.basic.Label(label).set({ cursor: opts.enabled === false ? "default" : "pointer", font: "small",
-          textColor: opts.enabled === false ? "app-muted" : (opts.danger ? "#b32d2e" : "#2271b1"), toolTipText: opts.tip || null });
+          textColor: opts.enabled === false ? "app-muted" : (opts.danger ? "error" : "primary"), toolTipText: opts.tip || null });
         if (opts.enabled !== false) {
           l.addListener("click", fn);
         }
@@ -543,7 +547,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
         const cancel = new qx.ui.form.Button("Vazgeç");
         const ok = new qx.ui.form.Button(okLabel);
         if (danger) {
-          ok.set({ textColor: "#c5221f", font: "bold" });
+          ok.set({ textColor: "error", font: "bold" });
         }
         cancel.addListener("execute", () => win.close());
         ok.addListener("execute", () => {
@@ -587,7 +591,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       const more = [list.length > 10 ? `<li>… ve ${list.length - 10} görev daha</li>` : "",
         hidden ? `<li>${hidden} sistem görevi (yalnız sistem sahibi görür)</li>` : ""].join("");
       const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(4)).set({ padding: [8, 10], decorator: "main" });
-      box.add(this.__para(`<b style="color:#c5221f">⚠ Bu eklentiye bağlı ${list.length + hidden} zamanlanmış görev var</b>`));
+      box.add(this.__para(`<b style="color:${ankamon.theme.SemanticColor.resolve("warn")}">⚠ Bu eklentiye bağlı ${list.length + hidden} zamanlanmış görev var</b>`));
       box.add(this.__para(`Eklenti ${removing ? "kaldırılınca" : "devre dışı kalınca"} şu görevler çalışmaz:` +
         `<ul style="margin:4px 0 0 18px;padding:0">${items.join("")}${more}</ul>`));
       box.add(this.__para("Görevler silinmez: " + (removing ? "eklenti yeniden kurulursa" : "eklenti yeniden etkinleştirilirse") +

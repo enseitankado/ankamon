@@ -136,11 +136,13 @@ qx.Class.define("ankamon.page.Diagnose", {
   },
 
   statics: {
+    // Düzey rengi geçerli temadan gelir (kullanıcı isteği 2026-12-22): sabit kırmızı/turuncu/mavi/yeşil yerine tema rolü
+    // (ui.theme.SemanticColor). color bir getter'dır → her okumada güncel tema rengine çözülür (render anında tema hazır).
     LEVEL: {
-      bad: { text: "Acil", color: "#c5221f" },
-      warn: { text: "Dikkat", color: "#e37400" },
-      info: { text: "Bilgi", color: "#1a73e8" },
-      ok: { text: "Sorun yok", color: "#1e8e3e" }
+      bad: { text: "Acil", role: "bad", get color() { return ankamon.theme.SemanticColor.resolve(this.role); } },
+      warn: { text: "Dikkat", role: "warn", get color() { return ankamon.theme.SemanticColor.resolve(this.role); } },
+      info: { text: "Bilgi", role: "info", get color() { return ankamon.theme.SemanticColor.resolve(this.role); } },
+      ok: { text: "Sorun yok", role: "ok", get color() { return ankamon.theme.SemanticColor.resolve(this.role); } }
     },
     ORDER: ["bad", "warn", "info", "ok"],
     /** Tablo modeli sütunları (0 = cihaz anahtarı); ts ve rank görünmeyen sıralama değerleri. */

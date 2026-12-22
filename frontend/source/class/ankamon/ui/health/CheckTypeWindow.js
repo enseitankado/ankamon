@@ -134,7 +134,7 @@ qx.Class.define("ankamon.ui.health.CheckTypeWindow", {
         // (Denetim türleri «Yönetir»i; bkz. ui.anomaly.AfterHoursWindow, backend AfterHoursWatchApi).
         if (k.configurable && row.kind === ankamon.ui.anomaly.AfterHoursWindow.KIND) {
           const state = new qx.ui.basic.Label(esc(k.config_text || "")).set({
-            rich: true, wrap: true, allowGrowX: true, textColor: k.configured ? null : "#c5221f"
+            rich: true, wrap: true, allowGrowX: true, textColor: k.configured ? null : "error"
           });
           const configure = new qx.ui.form.Button("Yapılandır…").set({
             enabled: canEdit, allowGrowX: false, alignY: "middle",
@@ -144,7 +144,7 @@ qx.Class.define("ankamon.ui.health.CheckTypeWindow", {
           configure.addListener("execute", () => ankamon.ui.anomaly.AfterHoursWindow.open(status => {
             if (status && !state.isDisposed()) {
               state.setValue(esc(status.text));
-              state.setTextColor(status.active ? null : "#c5221f");
+              state.setTextColor(status.active ? null : "error");
             }
             if (onSaved) {
               onSaved();

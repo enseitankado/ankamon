@@ -98,6 +98,12 @@ qx.Class.define("ankamon.ui.TazeNav", {
       arizaservis: "tool", demirbas: "clipboard", mimari: "architecture", wifi: "wifi", schedules: "clock", extensions: "extension"
     },
 
+    /** Sekme yaprağı ("<sayfa id>:<sekme anahtarı>") → ui.IconSet simgesi. Üst düzey ve alt sayfa simgeleri ICONS'tan gelir;
+     *  sekme yaprakları (ör. Sistem ▸ Eklentiler) normalde simgesizdir — burada eşlenenler simge alır (kullanıcı isteği 2026-12-22). */
+    TAB_ICONS: {
+      "system:Eklentiler": "extension"
+    },
+
     /** Renk/ölçü değişkenlerinin varsayılanları («Ankamon Taze»). */
     VARS: {
       card: "#fff", bd: "#D3D3D9", "card-img": "none", "card-sh": "0 1px 3px rgba(0,0,0,.05),0 4px 16px rgba(0,0,0,.05)", rad: "16px", fg: "#3A3A3C", mut: "#8E8E93",
@@ -623,8 +629,11 @@ qx.Class.define("ankamon.ui.TazeNav", {
       const group = this.__isGroupNode(item) ? this.__shell.navGroup(item.getUserData("assetGroup")) : null;
       const page = item.getUserData("page");
       const ownPage = page && !item.getUserData("tab") && item.getParent().getUserData("page") !== page;
+      // Simgeli sekme yaprağı (ör. Sistem ▸ Eklentiler): normalde sekmeler simgesiz, eşlenenler TAB_ICONS'tan simge alır.
+      const tabKey = item.getUserData("tab");
+      const tabIcon = tabKey && page && !group ? ankamon.ui.TazeNav.TAB_ICONS[page.id + ":" + tabKey] : null;
       const icon = depth === 1 ? this.__iconOf(item) : !spec.kidIcons ? null
-        : group ? (open ? "folderOpen" : "folder") : ownPage ? this.__iconOf(item) : null;
+        : group ? (open ? "folderOpen" : "folder") : ownPage ? this.__iconOf(item) : (tabIcon || null);
       if (icon) {
         this.__el("span", "atz-ic", row).innerHTML = spec.expander === "solid" && group ? this.__solidFolder() : this.__svg(icon, depth === 1 ? (rail && spec.railText ? 19 : 16) : 15);
       } else if (spec.expander === "solid") {

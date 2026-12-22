@@ -125,14 +125,26 @@ qx.Class.define("ankamon.page.Settings", {
       // Ekranlar: cihazda ekran paylaşım programı yoksa "Ekran istemcisini kur" arka planda kendiliğinden çalışsın mı
       // (bkz. worker/ankamon/screen/__main__.py; kutucukta "İstemci yükleniyor…" görünür). Linux ve Windows için tek ayar;
       // görünen metinde program adı (x11vnc, UltraVNC) yok (kullanıcı isteği 2026-12-09).
-      const vncAuto = new qx.ui.form.CheckBox("Ekran paylaşım programını cihazlara otomatik kur").set({
-        value: settings.screen_vnc_autoinstall !== false
-      });
       // KVKK bildirimi bölümün içinde katlanmış, dışında «Okudum, onaylıyorum» (kullanıcı isteği 2026-12-21; settings.screen_kvkk_ack).
       const kvkk = ankamon.ui.devices.EkranIzlemeKvkk.foldable(settings.screen_kvkk_ack);
+      // Otomatik kurulum ancak KVKK onayı verilince seçilebilir (kullanıcı isteği 2026-12-22): «Okudum, onaylıyorum» kutusunun
+      // ALTINDA; onay kalkınca pasif ve kapalı (onay olmadan ekran paylaşım programı cihazlara dağıtılmaz).
+      const vncAuto = new qx.ui.form.CheckBox("Ekran paylaşım programını cihazlara otomatik kur").set({
+        marginLeft: 22, toolTipText: "Yalnız yukarıdaki KVKK bildirimi onaylandığında seçilebilir."
+      });
+      const syncVncAuto = () => {
+        const on = kvkk.checkbox.getValue() === true;
+        vncAuto.setEnabled(on);
+        if (!on) {
+          vncAuto.setValue(false);
+        }
+      };
+      vncAuto.setValue(kvkk.checkbox.getValue() === true && settings.screen_vnc_autoinstall !== false);
+      kvkk.checkbox.addListener("changeValue", syncVncAuto);
+      syncVncAuto();
       const screenBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(10));
-      screenBox.add(vncAuto);
       screenBox.add(kvkk.widget);
+      screenBox.add(vncAuto);
       this.__section(access, "Ekran izleme",
         "Cihazlar sayfasındaki ekran önizlemesi ve fare/klavye ile müdahale için cihazda bir ekran paylaşım programı gerekir. " +
         "Linux'ta yalnız izlenirken çalışır; Windows'ta kalıcı bir hizmet olarak kurulur, yalnız bilgisayarın kendi içinden " +
@@ -196,11 +208,13 @@ qx.Class.define("ankamon.page.Settings", {
         try {
           const saved = await ankamon.io.Api.put("/settings", {
             admin_accounts: accounts.values(),
-            screen_vnc_autoinstall: vncAuto.getValue(),
+            screen_vnc_autoinstall: kvkk.checkbox.getValue() === true && vncAuto.getValue(),
             screen_kvkk_ack: kvkk.checkbox.getValue(),
             organization: Object.assign(org.changes(), facility.values(), workHours.isChanged() ? { work_hours: workHours.getValue() } : {})
           });
           qx.event.message.Bus.dispatchByName(ankamon.ui.OrganizationForm.CHANGED, saved.organization);
+          // Ekranlar kapısı (page.Devices) sayfa yenilenmeden güncellensin: KVKK onayı az önce verildiyse önizleme açılabilir.
+          qx.event.message.Bus.dispatchByName(ankamon.page.Devices.SCREEN_KVKK_CHANGED, kvkk.checkbox.getValue() === true);
           ankamon.ui.Dialog.alert("Ayarlar kaydedildi.");
           this.refresh();
         } catch (e) {

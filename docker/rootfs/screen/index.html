@@ -92,6 +92,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .tile .msg .inst .bar.wait > div { width: 30% !important; animation: inst-wait 1.6s ease-in-out infinite alternate; }
   @keyframes inst-wait { from { margin-left: 0; } to { margin-left: 70%; } }
   .tile .msg .inst .st { font-size: 12px; color: #aaa; }
+  /* Grafik oturum yok / desteklenmiyor: mesajın üstünde orta boy anlamlı simge (kullanıcı isteği 2026-12-22). */
+  .tile .msg .noscr { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 320px; line-height: 1.4; }
+  .tile .msg .noscr .nic { opacity: .42; }
+  .tile .msg .noscr .nic svg { display: block; width: 46px; height: 46px; }
+  html.embed .tile .msg .noscr { gap: 7px; }
+  html.embed .tile .msg .noscr .nic svg { width: 34px; height: 34px; }
   /* Önizleme kutucukları küçük: ikinci cümle gizlenir, yazı biraz küçülür. */
   html.embed .tile .msg .inst { font-size: 12px; }
   html.embed .tile .msg .inst .sub { display: none; }
@@ -482,6 +488,13 @@ const STAT_ICON = {
   battery: "<svg viewBox='0 0 24 24' fill='currentColor' aria-hidden='true'><path d='M4.5 7.5H18C18.83 7.5 19.5 8.17 19.5 9V15C19.5 15.83 18.83 16.5 18 16.5H4.5C3.67 16.5 3 15.83 3 15V9C3 8.17 3.67 7.5 4.5 7.5ZM4.5 4.5C2.01 4.5 0 6.51 0 9V15C0 17.49 2.01 19.5 4.5 19.5H18C20.49 19.5 22.5 17.49 22.5 15V13.5H24V10.5H22.5V9C22.5 6.51 20.49 4.5 18 4.5H4.5ZM4.5 6H18C19.66 6 20.89 7.34 21 9V15C21 16.66 19.66 18 18 18H4.5C2.84 18 1.5 16.66 1.5 15V9C1.5 7.34 2.84 6 4.5 6Z'/></svg>",
 };
 // </simge-seti>
+// Masaüstü/ekran gösterilemiyor durumunda mesajın üstündeki orta boy anlamlı simge (kullanıcı isteği 2026-12-22): «görünmeyen
+// göz» (ui.IconSet eyeOff — ekranı gösterilemiyor). Elle yazıldı; yukarıdaki üretilen simge-seti bloğunun dışında.
+const NOSCREEN_ICON = "<svg viewBox='0 0 24 24' fill='currentColor' aria-hidden='true'><path d='M4.05 2.98 2.98 4.05 19.95 21.02 21.01 19.96 4.04 2.98H4.05ZM12 3.06C10.29 3.06 8.65 3.39 7.15 3.97L8.29 5.12C9.46 4.72 10.71 4.5 12 4.5C16.95 4.51 21.27 7.59 22.5 12.01C22 13.77 21.01 15.29 19.7 16.52L20.76 17.58C22.29 16.18 23.44 14.4 24.02 12.37C24.08 12.14 24.08 11.89 24.02 11.65C22.61 6.61 17.66 3.07 12 3.06C12 3.06 12 3.06 12 3.06ZM3.23 6.42C1.71 7.83 0.56 9.6 -0.01 11.62C-0.08 11.86 -0.08 12.11 -0.02 12.35C1.39 17.39 6.34 20.93 12 20.94C12 20.94 12 20.94 12 20.94C13.7 20.94 15.34 20.61 16.84 20.02L15.7 18.89C14.54 19.28 13.29 19.5 12 19.5C7.05 19.49 2.73 16.41 1.5 11.99C1.99 10.23 2.99 8.71 4.3 7.49L3.23 6.42ZM12 7.5C11.61 7.5 11.21 7.55 10.83 7.65L12.19 9.01C13.69 9.1 14.9 10.31 14.99 11.81L16.34 13.16C16.44 12.78 16.5 12.39 16.5 12C16.5 9.51 14.49 7.5 12 7.5ZM7.66 10.84C7.56 11.22 7.5 11.61 7.5 12C7.5 14.49 9.51 16.5 12 16.5C12.39 16.5 12.78 16.45 13.16 16.34L11.81 14.99C10.3 14.89 9.11 13.7 9.01 12.19L7.66 10.84Z'/></svg>";
+/** Mesajı orta boy «görünmeyen göz» simgesinin altına koyar (grafik oturum yok / ekran izleme desteklenmiyor). */
+function noScreenMsg(html) {
+  return `<div class="noscr"><div class="nic">${NOSCREEN_ICON}</div><div>${html}</div></div>`;
+}
 
 class Tile {
   constructor(device) {
@@ -1539,7 +1552,7 @@ class Tile {
     }
     this.quietRetry = false;
     if (code === 4031) {
-      this.setState("unsupported", unsupportedText(reason, "ekran izleme henüz desteklenmiyor"));
+      this.setState("unsupported", noScreenMsg(unsupportedText(reason, "ekran izleme henüz desteklenmiyor")));
       return;
     }
     if (code === 4007) {
@@ -1552,7 +1565,7 @@ class Tile {
     }
     if (code === 4009) {
       // Masaüstüsüz cihaz: hata değil bilgi; cihaza her denemede SSH açılacağından çok seyrek (masaüstü açılırsa kendiliğinden gelir).
-      this.setState("unsupported", hintText("Bu cihazda grafik oturum mevcut değil.", MESSAGES[4009]));
+      this.setState("unsupported", noScreenMsg(hintText("Bu cihazda grafik oturum mevcut değil.", MESSAGES[4009])));
       this.timer = setTimeout(() => this.connect(), Tile.NO_DISPLAY_RETRY_MS);
       return;
     }

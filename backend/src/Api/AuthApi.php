@@ -38,6 +38,7 @@ use Ankamon\Core\Db;
 use Ankamon\Core\PasswordRetryBackoff;
 use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
+use Ankamon\Core\Settings;
 use Ankamon\Core\Shutdown;
 
 final class AuthApi
@@ -136,6 +137,9 @@ final class AuthApi
             'password_initial' => self::initialPassword($user),
             // Kabul ettiği KVKK/yetki beyanları (göç 100; ör. "screens-declaration" — ui.devices.EkranlarKvkkUyarisi).
             'privacy_notices_dismissed' => PrivacyNoticeApi::dismissedFor((int) $user['id']),
+            // Kurum ekran izleme KVKK onayı verildi mi (Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme, settings.screen_kvkk_ack):
+            // verilmeden Ekranlar görünümü hiçbir cihazın ekranını çekmez (kullanıcı isteği 2026-12-22; page.Devices).
+            'screen_kvkk_ack' => (bool) ((Settings::get('screen_kvkk_ack')['accepted'] ?? false)),
         ];
     }
 

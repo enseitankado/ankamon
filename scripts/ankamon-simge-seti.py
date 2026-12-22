@@ -78,12 +78,19 @@ NAMES = {
     "terminal2": "apps/utilities-terminal", "messages": "actions/chat", "chart": "apps/power-statistics",
     "activity": "apps/utilities-system-monitor", "gauge": "apps/speedometer", "dashboard": "actions/view-app-grid",
     "health": "categories/applications-health", "temperature": "status/sensors-temperature", "diskUsage": "apps/disk-usage-app",
-    "infra": "devices/drive-multidisk", "building": "actions/building", "architecture": "actions/city", "clipboard": "actions/clipboard-copy", "task": "apps/task-list",
+    "infra": "devices/drive-multidisk", "building": "actions/building", "clipboard": "actions/clipboard-copy", "task": "apps/task-list",
     "calendar": "actions/calendar", "music": "actions/music-note", "extension": "mimetypes/application-x-addon",
     "volumeHigh": "status/audio-volume-high", "volumeLow": "status/audio-volume-low", "volumeZero": "status/audio-volume-low", "volumeMuted": "status/audio-volume-muted",
     "equalizer": "actions/multimedia-equalizer", "squareSmall": "status/stop", "toilet": "actions/toilets", "stairs": "actions/steps",
     "grid": "actions/show-grid", "cube": "actions/package-x-generic", "ruler": "actions/tool-measure", "sidebar": "actions/view-left-pane",
     "eye": "actions/view-reveal", "eyeOff": "actions/view-conceal", "book": "apps/accessories-dictionary", "tag": "actions/tag",
+}
+
+# Elle çizilmiş 24×24 dolgu yolları (kümede uygun karşılığı olmayan simgeler). Üretici bunları da IconSet.js'e ve yazı tipine
+# yazar; tema deposundan GELMEZ. architecture: kat/bina planı — üstten görünüm (dış duvarlar, kapı boşluklu iç duvar ve sağ
+# kanadı bölen duvar; kullanıcı isteği 2026-12-22, eski «şehir silueti» yerine daha anlaşılır bir plan simgesi).
+CUSTOM = {
+    "architecture": "M2 2H22V3.5H2ZM2 20.5H22V22H2ZM2 2H3.5V22H2ZM20.5 2H22V22H20.5ZM11.25 3.5H12.75V10H11.25ZM11.25 13H12.75V20.5H11.25ZM12.75 11.25H20.5V12.75H12.75Z",
 }
 
 # Metindeki simge karakteri → ad. Üçüncü değer: em'e göre boy (yazı içinde ok ve noktalar daha küçük).
@@ -154,6 +161,10 @@ def main():
         pen = SVGPathPen(None, ntos=lambda v: f"{v:.2f}".rstrip("0").rstrip(".") or "0")
         parse_path(d, TransformPen(pen, t))
         d24[key] = pen.getCommands()
+    # Elle çizilmiş yollar zaten 24'lük ızgarada: dönüşüm birim, yol olduğu gibi yazılır (yazı tipi glifi paths'ten üretilir).
+    for key, d in CUSTOM.items():
+        paths[key] = (d, Transform(1, 0, 0, 1, 0, 0))
+        d24[key] = d
 
     out = ROOT / "frontend/source/class/ankamon/ui/IconSet.js"
     body = ",\n".join(f'      {k}: "{v}"' for k, v in d24.items())

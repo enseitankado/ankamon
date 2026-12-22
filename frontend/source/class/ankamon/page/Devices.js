@@ -788,6 +788,9 @@ qx.Class.define("ankamon.page.Devices", {
     // Cihazın Wi-Fi radyosu değişti (Wi-Fi Monitör eklentisi geçici açıp kapattı): liste bir kez tazelenir. Ad eklentideki
     // ankamonext.wifi.WifiMonitor.RADIO_CHANGED ile aynı (çekirdek eklentiyi adıyla bilmez).
     WIFI_RADIO_CHANGED: "ankamon.wifimon.radio",
+    // Ayarlar'dan kurum ekran izleme KVKK onayı değişti (Ayarlar ▸ Cihaz erişimi kaydedilince): Ekranlar kapısı sayfa
+    // yenilenmeden güncellensin (page.Settings yayımlar; değer = onaylandı mı — kullanıcı isteği 2026-12-22).
+    SCREEN_KVKK_CHANGED: "ankamon.devices.screenKvkkChanged",
     // "Kapanıyor…" yazan cihaz kapanınca kutucukta bu süre "Kapandı" görünür, sonra kutucuk kalkar/kapalıya döner
     // (kullanıcı isteği 2026-11-13; süre iframe'de: screen/index.html CLOSED_NOTE_MS). Bilgi biraz daha uzun gönderilir.
     CLOSED_NOTE_MS: 3000,
@@ -846,6 +849,9 @@ qx.Class.define("ankamon.page.Devices", {
     }
     if (this.__onWifiRadio) {
       qx.event.message.Bus.unsubscribe(ankamon.page.Devices.WIFI_RADIO_CHANGED, this.__onWifiRadio, this);
+    }
+    if (this.__onScreenKvkk) {
+      qx.event.message.Bus.unsubscribe(ankamon.page.Devices.SCREEN_KVKK_CHANGED, this.__onScreenKvkk, this);
     }
   },
 
@@ -908,6 +914,8 @@ qx.Class.define("ankamon.page.Devices", {
     __screensPage: null,
     __screenView: null,
     __frame: null,
+    /** Kurum KVKK onayı yokken önizleme yerine gösterilen bilgi kutusu (bkz. __buildKvkkNotice, __checkScreens). */
+    __kvkkNotice: null,
     __screensTimer: null,
     __screensHiddenAt: null,
     __screensRunning: false,
@@ -1229,6 +1237,10 @@ qx.Class.define("ankamon.page.Devices", {
       // Eklenti görünümünün (Mimari) sekme ve yakınlık satırı: kutucukların üstünde, yalnız o görünümde (bkz. __showPlanView).
       page.add(this.__createPlanRow());
       page.add(this.__frame, { flex: 1 });
+      // Kurum KVKK onayı yoksa çerçeve yerine bu bilgi kutusu gösterilir (kullanıcı isteği 2026-12-22, bkz. __checkScreens).
+      this.__kvkkNotice = this.__buildKvkkNotice();
+      this.__kvkkNotice.exclude();
+      page.add(this.__kvkkNotice, { flex: 1 });
       this.__screenRes = new Map(); // cihaz id → ekran genişliği (px), bkz. "tm-res"
       this.__sizeRow = this.__createSizeRow();
       page.add(this.__sizeRow);
@@ -1359,6 +1371,14 @@ qx.Class.define("ankamon.page.Devices", {
         }
       };
       qx.event.message.Bus.subscribe(ankamon.page.Devices.WIFI_RADIO_CHANGED, this.__onWifiRadio, this);
+      // Kurum KVKK onayı Ayarlar'dan değişince (page.Settings yayımlar): _user güncellenip kapı yeniden değerlendirilir.
+      this.__onScreenKvkk = msg => {
+        if (!this.isDisposed() && this._user) {
+          this._user.screen_kvkk_ack = !!msg.getData();
+          this.__checkScreens();
+        }
+      };
+      qx.event.message.Bus.subscribe(ankamon.page.Devices.SCREEN_KVKK_CHANGED, this.__onScreenKvkk, this);
 
       // Görünürlük yoklaması: hem görünüm değişimini hem Shell'deki sayfa değişimini yakalar.
       this.__screensTimer = new qx.event.Timer(1000);
@@ -2104,6 +2124,18 @@ qx.Class.define("ankamon.page.Devices", {
       const opened = page.getVisibility() === "visible" && page.isSeeable();
       const openedNow = opened && !this.__screensOpenedBefore;
       this.__screensOpenedBefore = opened;
+      // Kurum KVKK onayı yoksa (Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme; AuthApi::me screen_kvkk_ack) hiçbir cihazın ekranı
+      // çekilmez (kullanıcı isteği 2026-12-22): istemcide ekran paylaşım programı kurulu olsa bile önizleme başlatılmaz, çerçeve
+      // yerine yönlendiren bir bilgi gösterilir. Kurumsal onay kişisel beyandan (aşağıdaki gate) önce gelir.
+      const facilityOk = !!(this._user && this._user.screen_kvkk_ack);
+      this.__setKvkkGate(opened && !facilityOk);
+      if (opened && !facilityOk) {
+        if (this.__screensRunning) {
+          ankamon.ui.devices.ScreenFrame.release(this);
+          this.__screensRunning = false;
+        }
+        return;
+      }
       // İlk geçişte sorumluluk ve yetki beyanı (kullanıcı isteği 2026-12-11): kabul edilmeden ekranlar yüklenmez, vazgeçilirse
       // Liste'ye dönülür. Kabul sunucuda saklanır, bir daha sorulmaz.
       const gate = ankamon.ui.devices.EkranlarKvkkUyarisi;
@@ -2133,6 +2165,57 @@ qx.Class.define("ankamon.page.Devices", {
           this.__pausePreview(true);
         }
       }
+    },
+
+    /** KVKK onayı yokken çerçeve yerine bilgi kutusunu gösterir (show), aksi halde çerçeveye döner. */
+    __setKvkkGate(show) {
+      if (!this.__kvkkNotice || !this.__frame) {
+        return;
+      }
+      const showing = this.__kvkkNotice.getVisibility() === "visible";
+      if (show === showing) {
+        return;
+      }
+      if (show) {
+        this.__frame.exclude();
+        this.__kvkkNotice.show();
+      } else {
+        this.__kvkkNotice.exclude();
+        this.__frame.show();
+      }
+    },
+
+    /**
+     * Kurum KVKK onayı (Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme) verilene dek önizleme yerine gösterilen bilgi kutusu: orta boy
+     * anlamlı simge (kalkan), kısa açıklama ve yetkiliyse ayarlara yönlendiren düğme (kullanıcı isteği 2026-12-22).
+     */
+    __buildKvkkNotice() {
+      const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(12).set({ alignX: "center", alignY: "middle" }));
+      const inner = new qx.ui.container.Composite(new qx.ui.layout.VBox(12).set({ alignX: "center" })).set({ allowGrowX: false, maxWidth: 520 });
+      inner.add(new qx.ui.basic.Label(ankamon.ui.IconSet.svg("shield", 52)).set({ rich: true, textColor: "app-muted", alignX: "center" }));
+      inner.add(new qx.ui.basic.Label("Ekran izleme için KVKK onayı gerekli").set({
+        font: "bold", rich: true, textAlign: "center", alignX: "center"
+      }));
+      // Ayarları yalnız yönetici açar (Cihaz erişimi sekmesi admin'e açık): yetkisize yönlendiren düğme gösterilmez.
+      const admin = !!(this._user && this._user.is_admin);
+      inner.add(new qx.ui.basic.Label(admin
+        ? "Cihazların ekranları görüntülenmeden önce, <b>Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme</b> bölümündeki kişisel " +
+          "verilerin korunması (KVKK) bildirimini okuyup «Okudum, onaylıyorum» kutusunu işaretleyin. Onay verilene kadar " +
+          "hiçbir cihazın ekranı çekilmez."
+        : "Cihazların ekranları görüntülenmeden önce kurum yöneticisinin ekran izleme KVKK onayını vermesi gerekir. Onay " +
+          "verilene kadar hiçbir cihazın ekranı çekilmez; lütfen kurum yöneticinize başvurun.").set({
+        rich: true, wrap: true, textAlign: "center", alignX: "center", maxWidth: 480, textColor: "app-muted"
+      }));
+      if (admin) {
+        const go = new qx.ui.form.Button("Ayarlar ▸ Cihaz erişimi'ne git").set({ allowGrowX: false, alignX: "center", marginTop: 4 });
+        go.addListener("execute", () =>
+          qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "settings", tab: "Cihaz erişimi" }));
+        inner.add(go);
+      }
+      box.add(new qx.ui.core.Spacer(), { flex: 1 });
+      box.add(inner);
+      box.add(new qx.ui.core.Spacer(), { flex: 1 });
+      return box;
     },
 
     /**

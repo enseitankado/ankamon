@@ -83,12 +83,13 @@ qx.Class.define("ankamon.page.Dashboard", {
     };
     qx.event.message.Bus.subscribe(ankamon.ui.profile.ProfileWindow.PASSWORD_CHANGED, this.__onPasswordChanged, this);
     this.__recoTitle = this.__recoBox.getChildren()[0].getChildren()[0];
-    this.__recoList = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
+    // Öneri satırları kompakt (kullanıcı isteği 2026-12-22): satırlar arası boşluk küçük.
+    this.__recoList = new qx.ui.container.Composite(new qx.ui.layout.VBox(4));
     // Panelin solunda sempatik bir amblem (kullanıcı isteği 2026-11-26: teknik olmayan son kullanıcı için): gülümseyen
     // ampul — satır içi SVG, kendi yumuşak zemini olduğundan açık/koyu temada okunur. Öneri satırları sağında.
-    const recoBody = new qx.ui.container.Composite(new qx.ui.layout.HBox(12));
+    const recoBody = new qx.ui.container.Composite(new qx.ui.layout.HBox(10));
     recoBody.add(new qx.ui.embed.Html(ankamon.page.Dashboard.RECO_EMBLEM).set({
-      width: 52, height: 52, allowGrowX: false, allowGrowY: false, alignY: "top", marginTop: 2,
+      width: 38, height: 38, allowGrowX: false, allowGrowY: false, alignY: "top", marginTop: 1,
       toolTipText: "Öneriler: Ankamon'un sizin için fark ettikleri ve yapmanızı önerdikleri"
     }));
     recoBody.add(this.__recoList, { flex: 1 });
@@ -498,18 +499,21 @@ qx.Class.define("ankamon.page.Dashboard", {
       this.__recoTitle.setValue(`Öneriler (${items.length})`);
       this.__recoBox.show();
       const esc = qx.bom.String.escape;
+      // Düzey rengi temadan (kullanıcı isteği 2026-12-22): dikkat → uyarı, bilgi → vurgu. Sabit turuncu/mavi değil.
+      const SC = ankamon.theme.SemanticColor;
       items.forEach(item => {
-        const color = item.level === "warn" ? "#e08a00" : "#1e88e5";
-        const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "middle" })).set({
-          padding: [6, 8], decorator: new qx.ui.decoration.Decorator().set({ widthLeft: 4, colorLeft: color, radius: 4 })
+        const color = SC.resolve(item.level === "warn" ? "warn" : "info");
+        const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" })).set({
+          padding: [4, 8], decorator: new qx.ui.decoration.Decorator().set({ widthLeft: 4, colorLeft: color, radius: 4 })
         });
+        // Kompakt (kullanıcı isteği 2026-12-22): başlık + açıklama tek satır gibi küçük yazıyla; cihaz adları yalnız ipucunda.
         const names = (item.devices || item.assets || []).map(d => d.label + (d.ip && d.label !== d.ip ? ` (${d.ip})` : ""));
-        const shown = names.slice(0, 6).map(esc).join(", ") + (names.length > 6 ? ` … +${names.length - 6}` : "");
-        const text = new qx.ui.basic.Label(`<b>${esc(item.title)}</b><br><span style="opacity:.85">${esc(item.text)}</span>` +
+        const shown = names.slice(0, 3).map(esc).join(", ") + (names.length > 3 ? ` … +${names.length - 3}` : "");
+        const text = new qx.ui.basic.Label(`<b>${esc(item.title)}</b> <span style="opacity:.85">${esc(item.text)}</span>` +
           (shown ? `<br><span style="opacity:.7">${shown}</span>` : "")).set({
-          rich: true, wrap: true, selectable: true,
+          rich: true, wrap: true, selectable: true, font: "small",
           // Önerinin açıklayıcı ipucu (hint, ör. yönetici hesabı Linux'ta root, Windows'ta Administrator) + uzun cihaz listesi.
-          toolTipText: [item.hint ? esc(item.hint) : "", names.length > 6 ? names.map(esc).join("<br>") : ""].filter(Boolean).join("<br><br>") || null
+          toolTipText: [item.hint ? esc(item.hint) : "", names.length > 3 ? names.map(esc).join("<br>") : ""].filter(Boolean).join("<br><br>") || null
         });
         row.add(text, { flex: 1 });
         const action = this.__recoAction(item);
@@ -773,7 +777,7 @@ qx.Class.define("ankamon.page.Dashboard", {
       const peak = hist.reduce((a, h) => (h.total > (a ? a.total : -1) ? h : a), null);
       const hour = ts => new Date(ts * 1000).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
       const pre = s => `<pre style="margin:4px 0 0;font-family:monospace;font-size:12px;line-height:1.35">${s}</pre>`;
-      const muted = s => `<span style="color:#888">${s}</span>`;
+      const muted = s => `<span style="color:${ankamon.theme.SemanticColor.resolve("muted")}">${s}</span>`;
       let title;
       let body;
 
@@ -849,7 +853,7 @@ qx.Class.define("ankamon.page.Dashboard", {
             "burada bekler; veritabanı açılınca sırayla yazılır ve kuyruk boşalır. Buradaki loglar<br>" +
             "henüz sorgulanamaz.<br>" +
             (data.log_queue.bytes > 50 * 1024 * 1024
-              ? "<b style='color:#d9534f'>Kuyruk büyük: loglar veritabanına ulaşmıyor olabilir.</b>"
+              ? `<b style='color:${ankamon.theme.SemanticColor.resolve("bad")}'>Kuyruk büyük: loglar veritabanına ulaşmıyor olabilir.</b>`
               : muted("Normalde boş ya da birkaç yüz KB'tır; sürekli büyüyorsa log yazımı aksıyor demektir."));
           break;
         case "db": {

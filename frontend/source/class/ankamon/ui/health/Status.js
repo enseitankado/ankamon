@@ -156,12 +156,14 @@ qx.Class.define("ankamon.ui.health.Status", {
     },
 
     // Yol adları kısa (kullanıcı isteği 2026-11-23): sürekli izleme = "Log", SSH denetimi = "Uzak bağlantı".
+    // Renkler geçerli temadan (kullanıcı isteği 2026-12-22): izleme = vurgu (info), uzak bağlantı = marka (app-header);
+    // color getter'dır → render anında güncel tema rengine çözülür (theme.SemanticColor).
     PATH: {
-      watch: { text: "Log", color: "#1a73e8" },
-      ssh: { text: "Uzak bağlantı", color: "#7b1fa2" },
+      watch: { text: "Log", role: "info", get color() { return ankamon.theme.SemanticColor.resolve(this.role); } },
+      ssh: { text: "Uzak bağlantı", role: "brand", get color() { return ankamon.theme.SemanticColor.resolve(this.role); } },
       // Sürekli izlenip logdan beslenmeyen kurallar (ör. "ETAP adı farklı" — ETAP sunucusunun kaydı): "Log" yanıltıcıydı
       // (kullanıcı isteği 2026-11-24). Renk sürekli izlemeyle aynı.
-      watchOther: { text: "İzleme", color: "#1a73e8" }
+      watchOther: { text: "İzleme", role: "info", get color() { return ankamon.theme.SemanticColor.resolve(this.role); } }
     },
 
     /** Bulgunun Yol yazısı: sürekli izleme kuralı logdan beslenmiyorsa (Kaynak "Log" değilse) "İzleme". */
@@ -329,7 +331,9 @@ qx.Class.define("ankamon.ui.health.Status", {
 
       const devicesBad = this.__deviceRows.filter(r => r.level === "bad").length;
       const devicesWarn = this.__deviceRows.filter(r => r.level === "warn").length;
-      const color = devicesBad ? "#c5221f" : devicesWarn ? "#e37400" : "#1e8e3e";
+      // Özet rengi temadan (kullanıcı isteği 2026-12-22): acil → hata, dikkat → uyarı, yoksa → olumlu.
+      const SC = ankamon.theme.SemanticColor;
+      const color = devicesBad ? SC.resolve("bad") : devicesWarn ? SC.resolve("warn") : SC.resolve("ok");
       this.__summary.setValue(`<span style="font-size:14px;font-weight:bold;color:${color}">` +
         (devicesBad || devicesWarn
           ? [devicesBad && `${devicesBad} cihazda acil`, devicesWarn && `${devicesWarn} cihazda dikkat gerektiren`].filter(Boolean).join(", ") + " bulgu var"
