@@ -70,6 +70,9 @@ final class NtfyApi
             'rules' => $rules,
             'intervals' => self::INTERVALS,
             'kinds' => AnomaliesApi::kinds(),
+            // Kural penceresinin «Basit / Ayrıntılı» karşılaştırması (kullanıcı isteği 2026-12-23): worker gerçek biçimleyiciyle
+            // üretir (tasks/ntfy_samples.py); örnek cihaz uydurmadır, kural adı yerinde rule_token durur.
+            'samples' => Settings::get('ntfy_samples'),
             // Bildirimin cihazı (Cihaz sütunu, kullanıcı isteği 2026-11-27): takma ad, yoksa bilgisayar adı / IP. Özet ve
             // deneme bildiriminde device_id boştur. Kısıtlı kullanıcıda ntfy_messages ve devices RLS ile süzülür.
             'messages' => Db::all(

@@ -43,7 +43,7 @@ import logging
 import time
 
 from ..executor import ntfy
-from . import ntfy_after_hours
+from . import ntfy_after_hours, ntfy_samples
 from . import ntfy_anomaly_text as text
 
 log = logging.getLogger(__name__)
@@ -182,6 +182,12 @@ def run(conn) -> None:
         return
     _last = time.monotonic()
     cfg = ntfy.config(conn)
+    labels = _labels()
+    explain = {**text.ext_explanations(), **text.EXPLAIN}
+    org = _org(conn)
+    prefix = f"{org}: " if org else "Ankamon: "
+    # Kural penceresindeki «Basit / Ayrıntılı» karşılaştırmasının örnekleri (konu tanımlı olmasa da; saatte bir).
+    ntfy_samples.refresh(conn, labels, explain, prefix)
     if not cfg["topic"]:
         return
     failed = conn.execute(
@@ -192,10 +198,6 @@ def run(conn) -> None:
     rules = conn.execute("SELECT * FROM ntfy_rules WHERE enabled ORDER BY id").fetchall()
     if not rules:
         return
-    labels = _labels()
-    explain = {**text.ext_explanations(), **text.EXPLAIN}
-    org = _org(conn)
-    prefix = f"{org}: " if org else "Ankamon: "
     for rule in rules:
         try:
             _HANDLERS[rule["mode"]](conn, rule, cfg, labels, prefix, explain)
