@@ -1275,7 +1275,7 @@ qx.Class.define("ankamon.page.Devices", {
             return;
           }
           ankamon.ui.DeviceOps.filemanager(device, device.session_username || null);
-        } else if (e.data.type === "tm-usb" || e.data.type === "tm-av") {
+        } else if (e.data.type === "tm-usb" || e.data.type === "tm-av" || e.data.type === "tm-rbk") {
           ankamon.ui.DeviceOps.iconMessage(e.data, this.__devices.get(e.data.id), this._user, this.__iframeEl());
         } else if (e.data.type === "tm-wake") {
           // Güç tasarrufundaki kutucuğa basıldı = sağ menü Ekran ▸ Uyandır (yalnız o cihaz).
@@ -2240,6 +2240,9 @@ qx.Class.define("ankamon.page.Devices", {
           // Simgeler bulundukları ağın renginde (kullanıcı isteği 2026-12-03 — Varlıklar ▸ Ağlar menüsüyle aynı renkler).
           net: b.online ? ankamon.ui.network.Ops.colorNetifs(b.netifs || null) : null,
           autoshutdown: b.online ? b.autoshutdown || null : null,
+          // Taşınabilir disk yedekleme kurulu (kullanıcı isteği 2026-12-22): alt barda simge, ipucunda ayarın özeti
+          // (bkz. DevicesApi removable_backup, ui.homebackup.RemovablePanel).
+          rbk: b.removable_backup ? ankamon.ui.homebackup.RemovablePanel.describe(b.removable_backup) : null,
           hide: this.__statsHidden()[b.id] || [],
           hw: this.__hwSummary(b.facts),
           stats: m ? {
@@ -2295,6 +2298,7 @@ qx.Class.define("ankamon.page.Devices", {
       // sound: ses simgesine basınca Yönet ▸ Ses kontrolü alt menüsü açılır (yetki devices.sound — bkz. "tm-soundmenu").
       const spec = { devices: this.__previewList(), q: "thumb", control, embed: true, files: this._can("filemanager"),
         sound: this._can("devices.sound"), mic: this._can("screen.mic"), cam: this._can("screen.cam"),
+        rbk: this._can("devices.removable_backup"),
         accent: qx.theme.manager.Color.getInstance().resolve("primary") }; // seçim çerçevesi; tuval saydam: tema zemini görünür
       this.__screensRunning = true;
       this.__previewKey = null;

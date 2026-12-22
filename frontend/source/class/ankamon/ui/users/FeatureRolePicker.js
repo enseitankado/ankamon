@@ -114,9 +114,9 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         hint: "Kayıt düzenleme, istemciyi Ankamon'dan çıkarma, aç/kapat, hazır işlemler, görev yöneticisi, cihaz yönetici yetkisiyle komut ve dosya erişimi",
         keys: ["devices.manage", "devices.unenroll", "power", "actions", "taskmgr", "devices.login", "shell", "filemanager"] },
       { id: "hesap", label: "Cihaz hesapları, parolalar ve yedek",
-        hint: "Cihazda kullanıcı açma/silme, parola ayarlama, ev dizini yedekleme ve geri yükleme",
+        hint: "Cihazda kullanıcı açma/silme, parola ayarlama, ev dizini yedekleme ve geri yükleme, taşınabilir disk (USB) otomatik yedekleme",
         keys: ["devices.users", "devices.passwords", "devices.passwords.etapadmin", "devices.passwords.root",
-          "devices.backup", "devices.restore"] },
+          "devices.backup", "devices.restore", "devices.removable_backup"] },
       // Sağlık (kullanıcı isteği 2026-12-10): iki bulgu yolu (hangi bulgular) + sekme başına Görür/Yönetir (hangi sekmeler).
       { id: "saglik", label: "Sağlık, bakım ve sensörler",
         hint: "Bulgu yolları (sürekli izleme, uzak bağlantı denetimi) ve Sağlık sekmeleri (Durum, Denetle, Rapor, Bildirimler, Denetim "
@@ -194,6 +194,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       "devices.manage": "Cihaz kayıtlarını düzenleme", "devices.unenroll": "İstemciyi kaldırma",
       "devices.enroll": "Kendi istemcilerini ekleme", "devices.chat": "Sohbet", "devices.sound": "Ses kontrolü",
       "devices.backup": "Hesap yedekleme", "devices.restore": "Yedekten geri yükleme",
+      "devices.removable_backup": "Taşınabilir disk (USB) yedekleme servisi",
       "devices.users": "Cihaz hesaplarını ekleme ve silme", "devices.passwords": "Hesap parolası ayarlama",
       "devices.passwords.root": "Cihaz yönetici hesabının parolası", "devices.login": "Parolasız oturum açma",
       "anomalies": "Sürekli izleme bulguları", "diagnose": "Uzak bağlantı denetimi bulguları", "metrics": "Sensör grafikleri",

@@ -35,7 +35,8 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .. import db, platforms
-from ..executor import auto_client_enroll, device_password, homesize, inputlock, ntfy, open_url, relay, screenshot, ssh_key_jobs, whoami
+from ..executor import (auto_client_enroll, device_password, homesize, inputlock, ntfy, open_url, relay, removable_backup, screenshot,
+                        ssh_key_jobs, whoami)
 from ..executor.jobs import _device_access, _write_one
 from . import stream
 
@@ -161,6 +162,18 @@ def run(conn, job, targets, names, results) -> None:
         _parallel(conn, job, targets, names, results, lambda t: homesize.query(t, user, password, fams[t["device_id"]], off))
     elif kind == "password_status":
         _parallel(conn, job, targets, names, results, lambda t: device_password.status(t, user, password))
+    elif kind in ("removable_test", "removable_install", "removable_remove", "removable_status"):
+        # Yedekle/Geri al ▸ Taşınabilir Disk (kullanıcı isteği 2026-12-22; bkz. executor/removable_backup.py).
+        off = platforms.disabled_extensions(conn)
+        by = job["username"] or "?"
+        if kind == "removable_remove":
+            work = own_conn(lambda c, t: removable_backup.remove(c, t, user, password, params, off))
+        elif kind == "removable_status":
+            work = own_conn(lambda c, t: removable_backup.status(c, t, user, password, off))
+        else:
+            mode = "test" if kind == "removable_test" else "install"
+            work = own_conn(lambda c, t: removable_backup.install_or_test(c, t, user, password, params, mode, by, off))
+        _parallel(conn, job, targets, names, results, work)
     elif kind == "password_verify":
         account, current = params.get("account", ""), params.get("current", "")
         _parallel(conn, job, targets, names, results,
@@ -175,5 +188,6 @@ def run(conn, job, targets, names, results) -> None:
 
 def scrub(conn, job) -> None:
     """Yönetici parolası görevlerinin parolaları görev bitince silinir (bkz. JobsApi::adminPasswordJob)."""
+    removable_backup.scrub(conn, job)
     if job["type"] in ("password_verify", "password_change", "ssh_key_recovery", "ssh_key_restore", "login"):
         conn.execute("UPDATE jobs SET params = params - 'current' - 'new' WHERE id = %s", (job["id"],))

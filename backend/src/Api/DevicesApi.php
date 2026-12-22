@@ -82,6 +82,11 @@ final class DevicesApi
         b.sound_muted, b.sound_volume, b.sound_limit, extract(epoch FROM b.sound_checked_at)::bigint AS sound_checked_at,
         (SELECT r.source_device_id FROM screen_relays r WHERE r.target_device_id = b.id) AS relay_source,
         EXISTS (SELECT 1 FROM screen_relays r WHERE r.source_device_id = b.id) AS relay_is_source,
+        -- Taşınabilir disk yedekleme kurulu (göç 127, Yedekle/Geri al ▸ Taşınabilir Disk — kullanıcı isteği 2026-12-22): Ekranlar
+        -- önizlemesinin alt barındaki simge ve ipucu. Parolalar dışarı çıkmaz.
+        (SELECT jsonb_build_object('period', r.config->'period', 'target', (r.config->'target') - 'password',
+                'protect', COALESCE((r.config->'archive'->>'protect')::boolean, false), 'installed_at', extract(epoch FROM r.installed_at)::bigint)
+            FROM removable_backups r WHERE r.device_id = b.id) AS removable_backup,
         extract(epoch FROM b.last_seen_at)::bigint AS last_seen_at,
         -- Ağ sütunu (kullanıcı isteği 2026-11-27): IP'nin düştüğü ağın adı (kullanıcının verdiği ad, yoksa arabirim adı).
         " . NetworkApi::NETWORK_OF_IP_SQL . 'b.ip' . NetworkApi::NETWORK_OF_IP_END . " AS network_name,
@@ -239,7 +244,7 @@ final class DevicesApi
             'facts' => new \stdClass(), 'etap' => null, 'session_username' => null, 'session_locked' => false,
             'session_checked_at' => null, 'no_session_since' => null, 'display_state' => null, 'netifs' => null,
             'autoshutdown' => null, 'screen_locked' => false, 'input_locks' => [], 'relay_source' => null, 'sound_muted' => null, 'sound_volume' => null, 'sound_limit' => null, 'sound_checked_at' => null,
-            'relay_is_source' => false, 'sensors_at' => null, 'group_assets' => [-(int) $r['id']],
+            'relay_is_source' => false, 'removable_backup' => null, 'sensors_at' => null, 'group_assets' => [-(int) $r['id']],
         ], $rows);
     }
 
@@ -480,6 +485,7 @@ final class DevicesApi
         $device['autoshutdown'] = isset($device['autoshutdown']) ? json_decode((string) $device['autoshutdown'], true) : null;
         $device['input_locks'] = json_decode((string) ($device['input_locks'] ?? '[]'), true) ?: [];
         $device['perf_detail'] = isset($device['perf_detail']) ? json_decode((string) $device['perf_detail'], true) : null;
+        $device['removable_backup'] = isset($device['removable_backup']) ? json_decode((string) $device['removable_backup'], true) : null;
         return $device;
     }
 }

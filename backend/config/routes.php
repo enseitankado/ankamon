@@ -279,6 +279,8 @@ return [
     ['POST',   '/api/jobs',              [Api\JobsApi::class, 'create'],       'user'],
     ['GET',    '/api/jobs/{id}',         [Api\JobsApi::class, 'show'],         'user'],
     ['GET',    '/api/home-backups/{id}', [Api\HomeBackupApi::class, 'download'], 'devices.backup'],
+    // Yedekle/Geri al ▸ Taşınabilir Disk: kurulu servislerin ayarı (parolasız; bkz. Api/RemovableBackupApi.php).
+    ['GET',    '/api/removable-backups', [Api\RemovableBackupApi::class, 'index'], 'devices.removable_backup'],
     ['GET',    '/api/jobs/{id}/events',  [Api\JobsApi::class, 'events'],       'user'],
     // Cihazlar ▸ Web sitesi aç ▸ Ön izle (kullanıcı isteği 2026-12-04): görevle aynı yetki; sunucu yalnız genel İnternet adreslerini
     // okur (SSRF koruması), page yalıtılmış (CSP sandbox, opak köken) HTML döndürür — bkz. Api/WebsitePreviewApi.php.

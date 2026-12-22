@@ -45,6 +45,7 @@ $ozellikKatalogu = [
     'devices.chat' => 'Cihazdaki kullanıcıyla sohbet (sağ menü Sohbet); geçmiş Oturumlar ▸ Sohbet geçmişi\'nde görünür',
     'devices.backup' => 'Cihazdaki hesapların ev dizinini (kişisel dosyalar dahil), parola özeti ve PIN anahtarıyla yedekleyip indirme (sağ menü "Yedekle/Geri al")',
     'devices.restore' => 'Yedek dosyasından cihazda kullanıcı hesabını, ev dizinini ve PIN anahtarını yeniden oluşturma (sağ menü "Yedekle/Geri al" ▸ Geri al) — yüklenen dosya cihaza cihaz yönetici yetkisiyle yazılır',
+    'devices.removable_backup' => 'İstemciye taşınabilir disk (USB) yedekleme servisi kurma, ayarlama ve kaldırma: takılan diskin içeriği seçilen hedefe (bu cihaz, başka bir cihaz, SSH, Samba, FTP) arşivlenir (sağ menü "Yedekle/Geri al" ▸ Taşınabilir Disk)',
     // Sağlık: iki bulgu yolu (anomalies = sürekli izleme, diagnose = uzak bağlantı denetimi) hangi bulguların görüneceğini, sekme
     // yetkileri hangi sekmelerin açılacağını belirler; X.manage = o sekmede değişiklik (kullanıcı isteği 2026-12-10, göç 094).
     'anomalies' => 'Sağlık ▸ sürekli izleme bulguları: cihazlardaki sıra dışı durumlar (ör. açık ama oturum açılmamış cihaz) — hangi sekmelerde görüneceği sekme yetkileriyle',

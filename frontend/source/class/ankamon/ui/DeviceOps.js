@@ -379,12 +379,19 @@ qx.Class.define("ankamon.ui.DeviceOps", {
     /**
      * Ekran sayfasının alt barındaki USB / mikrofon / kamera simgesine çift tıklama (kullanıcı isteği 2026-12-21).
      * USB: diskin dizini dosya yöneticisinde; birden çok bağlı bölüm varsa menüden seçilir. Mikrofon ve kamera: avWindow.
-     * @param data {Map} sayfanın iletisi {type: "tm-usb"|"tm-av", kind?, x, y}
+     * @param data {Map} sayfanın iletisi {type: "tm-usb"|"tm-av"|"tm-rbk", kind?, x, y}
      * @param frameEl {Element} iletiyi gönderen iframe (menünün konumu için)
      */
     iconMessage(data, device, user, frameEl) {
       const can = key => !!user && (user.is_admin || user.features.includes(key));
       if (!device || !device.online) {
+        return;
+      }
+      if (data.type === "tm-rbk") {
+        // Taşınabilir disk yedekleme simgesi: Yedekle/Geri al penceresi Taşınabilir Disk sekmesiyle (kullanıcı isteği 2026-12-22).
+        if (can("devices.removable_backup")) {
+          ankamon.ui.homebackup.Window.open([device], user, "Taşınabilir Disk");
+        }
         return;
       }
       if (data.type === "tm-av") {
@@ -519,7 +526,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         session: b.session_username || "", sound: ankamon.ui.devices.SoundControl.state(b),
         soundTip: ankamon.ui.devices.SoundControl.tip(b),
         // Alt bar (tek cihaz penceresi): ağ/Wi-Fi/USB simgeleri hemen; sensör verisi ilk tazelemede (syncScreenLocks).
-        online: b.online, net: b.online ? b.netifs || null : null,
+        online: b.online, net: b.online ? b.netifs || null : null, rbk: b.removable_backup ? ankamon.ui.homebackup.RemovablePanel.describe(b.removable_backup) : null,
         // Başlıktaki giriş kilidi ve ses aktarımı düğmeleri yalnız işlevin tanımlı olduğu ailede (Windows'ta ekran izlenir ama
         // bunlar yok — kullanıcı isteği 2026-12-09; bkz. platforms/catalog.json input_lock, sound_control).
         caps: { input: ankamon.ui.devices.Platforms.supports("Klavyeyi kilitle", ankamon.ui.devices.Platforms.familyOf(b)),
@@ -553,6 +560,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         files: !!user && (user.is_admin || user.features.includes("filemanager")),
         mic: !!user && (user.is_admin || user.features.includes("screen.mic")),
         cam: !!user && (user.is_admin || user.features.includes("screen.cam")),
+        rbk: !!user && (user.is_admin || user.features.includes("devices.removable_backup")),
         chat: ankamon.ui.chat.Window.openIds(), win: true };
       const hash = btoa(unescape(encodeURIComponent(JSON.stringify(spec))));
       const caption = list.length > 1 ? `Ekranlar (${list.length} cihaz)`
@@ -623,7 +631,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
             const rect = dom.getBoundingClientRect();
             menu.openAtPoint({ left: Math.round(rect.left + e.data.x), top: Math.round(rect.top + e.data.y) });
           }
-        } else if (e.data.type === "tm-usb" || e.data.type === "tm-av") {
+        } else if (e.data.type === "tm-usb" || e.data.type === "tm-av" || e.data.type === "tm-rbk") {
           const open = single !== null && this.__screenWins.get(single);
           this.iconMessage(e.data, (open && open.device) || devices.find(b => b.id === e.data.id), user, frame.getContentElement().getDomElement());
         } else if (e.data.type === "tm-drag") {
@@ -818,6 +826,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           if (bar) {
             const m = device.online ? (bar.metrics || {})[id] : null;
             target.postMessage({ type: "tm-stats", id, online: !!device.online, net: device.online ? ankamon.ui.network.Ops.colorNetifs(device.netifs || null) : null,
+              rbk: device.removable_backup ? ankamon.ui.homebackup.RemovablePanel.describe(device.removable_backup) : null,
               hide: (bar.hidden || {})[id] || [], statsOn: bar.statsOn !== false,
               stats: m ? { cpu: m.cpu_percent ?? null, mem: m.mem_percent ?? null, temp: m.cpu_temp ?? m.temp_max ?? null,
                 disk_temp: m.disk_temp ?? null, fan: m.fan_rpm ?? null, battery: m.battery_v ?? null } : null }, location.origin);
@@ -1810,7 +1819,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           // tersi; tek pencerede "Dağıt" ve "Topla" sekmeleri (bkz. ui.files.BulkWindow). Cihaz seçimi değiştirilebilir.
           subAdd(files, ICON.bulk, "Dosyaları dağıt/topla" + count, () => ankamon.ui.files.BulkWindow.open(os("Dosyaları dağıt/topla", online), user));
         }
-        if (can("devices.backup") || can("devices.restore")) {
+        if (can("devices.backup") || can("devices.restore") || can("devices.removable_backup")) {
           files.add(this.menuButton(ICON.backup, "Yedekle/Geri al" + count, () => ankamon.ui.homebackup.Window.open(os("Yedekle/Geri al", online), user)));
         }
         group(ICON.filemanager, "Dosyalar", files);

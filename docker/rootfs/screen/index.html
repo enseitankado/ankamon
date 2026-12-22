@@ -229,6 +229,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .tile .stats .net svg.up { color: #3fb950; }
   /* Mikrofon/kamera o an kullanımda (kayıt/görüntü alan program var — bkz. Tile.netIcons, avHint). */
   .tile .stats .net svg.busy { color: #f0883e; }
+  /* Taşınabilir disk yedekleme kurulu (kullanıcı isteği 2026-12-22 — bkz. Tile.netIcons, ui.homebackup.RemovablePanel). */
+  .tile .stats .net svg.rbk { color: #58a6ff; }
   /* Alt bar her zaman görünür (ağ/Wi-Fi/USB simgeleri — kullanıcı isteği 2026-11-26); Ekranlar araç çubuğunun
      "Sensörler" düğmesi kapalıyken yalnız simgelerin sağındaki sensör verisi (.sens) gizlenir (bkz. tm-view). */
   html.nostats .tile .stats .sens { display: none; }
@@ -469,6 +471,8 @@ const NET_ICON = {
 };
 const USB_ICON = "<svg viewBox='0 0 24 24' fill='currentColor' aria-hidden='true'><path d='M8.25 0H15.75C16.16 0 16.5 0.34 16.5 0.75V6C18.16 6 19.5 7.34 19.5 9V21C19.5 22.66 18.16 24 16.5 24H7.5C5.84 24 4.5 22.66 4.5 21V9C4.5 7.34 5.84 6 7.5 6V0.75C7.5 0.34 7.84 0 8.25 0ZM15 6V1.5H9V6H15ZM7.5 7.5C6.67 7.5 6 8.17 6 9V21C6 21.83 6.67 22.5 7.5 22.5H16.5C17.33 22.5 18 21.83 18 21V9C18 8.17 17.33 7.5 16.5 7.5H7.5Z'/></svg>";
 const MIC_ICON = "<svg viewBox='0 0 24 24' fill='currentColor' aria-hidden='true'><path d='M8.25 0C7.94 0 7.64 0.06 7.37 0.18C7.1 0.29 6.86 0.45 6.66 0.66C6.45 0.86 6.29 1.1 6.18 1.37C6.06 1.64 6 1.94 6 2.25V15.75C6 16.06 6.06 16.36 6.18 16.63C6.29 16.9 6.45 17.14 6.66 17.34C6.86 17.55 7.1 17.71 7.37 17.82C7.64 17.94 7.94 18 8.25 18H14.25C14.56 18 14.86 17.94 15.13 17.82C15.4 17.71 15.64 17.55 15.84 17.34C16.05 17.14 16.21 16.9 16.32 16.63C16.44 16.36 16.5 16.06 16.5 15.75V2.25C16.5 1.94 16.44 1.64 16.32 1.37C16.21 1.1 16.05 0.86 15.84 0.66C15.64 0.45 15.4 0.29 15.13 0.18C14.86 0.06 14.56 0 14.25 0H8.25ZM8.25 1.5H14.25C14.45 1.5 14.63 1.57 14.78 1.72C14.93 1.87 15 2.05 15 2.25V15.75C15 15.95 14.93 16.13 14.78 16.28C14.63 16.43 14.45 16.5 14.25 16.5H8.25C8.05 16.5 7.87 16.43 7.72 16.28C7.57 16.13 7.5 15.95 7.5 15.75V2.25C7.5 2.05 7.57 1.87 7.72 1.72C7.87 1.57 8.05 1.5 8.25 1.5ZM3 12V15.92C3 18.73 5.27 21 8.08 21H10.5V22.5H7.5V24H15V22.5H12V21H14.42C17.23 21 19.5 18.73 19.5 15.92V12H18V15.95C18 17.92 16.42 19.5 14.45 19.5H8.05C6.08 19.5 4.5 17.92 4.5 15.95V12H3Z'/></svg>";
+// Taşınabilir disk yedekleme: aşağı oklu arşiv kutusu (kullanıcı isteği 2026-12-22).
+const RBK_ICON = "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M3 4h18v5H3zM5 9v11h14V9M12 11.5v6M9 14.5l3 3 3-3'/></svg>";
 const CAM_ICON = "<svg viewBox='0 0 24 24' fill='currentColor' aria-hidden='true'><path d='M12 1.5C7.03 1.5 3 5.53 3 10.5C3 15.47 7.03 19.5 12 19.5C16.97 19.5 21 15.47 21 10.5C21 5.53 16.97 1.5 12 1.5ZM12 3C16.14 3 19.5 6.36 19.5 10.5C19.5 14.64 16.14 18 12 18C7.86 18 4.5 14.64 4.5 10.5C4.5 6.36 7.86 3 12 3ZM7.5 21C5.84 21 4.5 22.34 4.5 24H6C6 23.17 6.67 22.5 7.5 22.5H16.5C17.33 22.5 18 23.17 18 24H19.5C19.5 22.34 18.16 21 16.5 21H7.5ZM11.92 6C9.47 6.04 7.5 8.04 7.5 10.5C7.5 12.99 9.51 15 12 15C14.49 15 16.5 12.99 16.5 10.5C16.5 8.01 14.49 6 12 6C11.97 6 11.95 6 11.92 6ZM12 9C12.83 9 13.5 9.67 13.5 10.5C13.5 11.33 12.83 12 12 12C11.17 12 10.5 11.33 10.5 10.5C10.5 9.67 11.17 9 12 9Z'/></svg>";
 const STAT_ICON = {
   cpu: "<svg viewBox='0 0 24 24' fill='currentColor' aria-hidden='true'><path d='M3 3V21H21V3H3ZM4.5 4.5H19.5V19.5H4.5V4.5ZM1.5 4.5H4.5V6H1.5V4.5ZM1.5 7.5H4.5V9H1.5V7.5ZM1.5 10.5H4.5V12H1.5V10.5ZM1.5 13.5H4.5V15H1.5V13.5ZM1.5 16.5H4.5V18H1.5V16.5ZM19.5 4.5H22.5V6H19.5V4.5ZM19.5 7.5H22.5V9H19.5V7.5ZM19.5 10.5H22.5V12H19.5V10.5ZM19.5 13.5H22.5V15H19.5V13.5ZM19.5 16.5H22.5V18H19.5V16.5ZM4.5 4.5V1.5H6V4.5H4.5ZM7.5 4.5V1.5H9V4.5H7.5ZM10.5 4.5V1.5H12V4.5H10.5ZM13.5 4.5V1.5H15V4.5H13.5ZM16.5 4.5V1.5H18V4.5H16.5ZM4.5 22.5V19.5H6V22.5H4.5ZM7.5 22.5V19.5H9V22.5H7.5ZM10.5 22.5V19.5H12V22.5H10.5ZM13.5 22.5V19.5H15V22.5H13.5ZM16.5 22.5V19.5H18V22.5H16.5ZM6 6H7.5V7.5H6V6ZM16.5 6H18V7.5H16.5V6ZM6 16.5H7.5V18H6V16.5ZM16.5 16.5H18V18H16.5V16.5ZM10.5 10.5H12V12H10.5V10.5ZM12 12H13.5V13.5H12V12ZM7.5 7.5V16.5H16.5V7.5H7.5ZM9 9H15V15H9V9Z'/></svg>",
@@ -925,11 +929,13 @@ class Tile {
     // Mikrofon/kamera (kullanıcı isteği 2026-12-21) aynı JSON'da gelir (worker executor/avdev.py); ayrı gizlenir ("av").
     const av = !dnet || hide.has("av") ? null
       : { mic: dnet.mic || [], cam: dnet.cam || [], mic_apps: dnet.mic_apps || [], cam_apps: dnet.cam_apps || [] };
-    const key = JSON.stringify([stats || null, net || null, av, [...hide]]);
+    // Taşınabilir disk yedekleme kurulu: ipucu metni (cihaz kapalıyken de görünür — kurulum cihazda durur).
+    const rbk = this.device.rbk || null;
+    const key = JSON.stringify([stats || null, net || null, av, [...hide], rbk]);
     if (key === this.statsKey) return;
     this.statsKey = key;
     this.statsEl.textContent = "";
-    this.netIcons(net, av);
+    this.netIcons(net, av, rbk);
     this.placeVol();
     if (!stats) {
       // "Cihaz kapalı" sensör verisi değil, Sensörler kapalıyken de görünür; "Ölçüm yok" sensör verisine aittir.
@@ -989,11 +995,11 @@ class Tile {
    * worker executor/netif.py, ~30 sn'de bir) ya da null. Yeşil = etkin (kablolu: bağlantı var; Wi-Fi: kart açık),
    * gri = değil. Üzerine gelince ipucu (title) kartın özelliklerini ve yapılandırmasını gösterir.
    */
-  netIcons(net, av) {
+  netIcons(net, av, rbk) {
     // Mikrofon/kamera simgesi yalnız gerçek (sanal olmayan) aygıt bağlıyken; sanal olanlar ipucunda geçer (bkz. avHint).
     const real = list => (list || []).some(d => d.bus !== "virtual");
     const mic = av && real(av.mic), cam = av && real(av.cam);
-    if (!mic && !cam && (!net || !((net.ifaces && net.ifaces.length) || (net.usb && net.usb.length)))) return;
+    if (!mic && !cam && !rbk && (!net || !((net.ifaces && net.ifaces.length) || (net.usb && net.usb.length)))) return;
     net = net || {};
     const box = document.createElement("span");
     box.className = "net";
@@ -1041,6 +1047,19 @@ class Tile {
       const open = spec[kind];
       title.textContent = avHint(kind, list, apps || []) + (open ? "\n\nÇift tıklama: " + (kind === "mic" ? "mikrofonu dinleme penceresini açar" : "kamera görüntüsünü açar") : "");
       if (open) this.iconOpen(svg, { type: "tm-av", kind });
+      svg.appendChild(title);
+      box.appendChild(svg);
+    }
+    // En sağda taşınabilir disk yedekleme simgesi (kullanıcı isteği 2026-12-22): istemciye servis kuruluysa; ipucunda sıklık ve
+    // hedef, çift tıklama Yedekle/Geri al ▸ Taşınabilir Disk sekmesini açar.
+    if (rbk) {
+      const tmp = document.createElement("span");
+      tmp.innerHTML = RBK_ICON;
+      const svg = tmp.firstElementChild;
+      svg.classList.add("rbk");
+      const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+      title.textContent = rbk + (spec.rbk ? "\n\nÇift tıklama: Yedekle/Geri al ▸ Taşınabilir Disk" : "");
+      if (spec.rbk) this.iconOpen(svg, { type: "tm-rbk" });
       svg.appendChild(title);
       box.appendChild(svg);
     }
@@ -2642,7 +2661,7 @@ window.addEventListener("message", e => {
     // Ayrı ekran penceresinin alt barı: ağ/Wi-Fi/USB simgeleri ve (Ekranlar'ın Sensörler düğmesi açıksa) sensör verisi —
     // cihaz listesi tazelendikçe (bkz. DeviceOps.syncScreenLocks).
     const t = tiles.get(e.data.id);
-    t.device = Object.assign({}, t.device, { net: e.data.net || null, online: e.data.online, hide: e.data.hide || [] });
+    t.device = Object.assign({}, t.device, { net: e.data.net || null, online: e.data.online, hide: e.data.hide || [], rbk: e.data.rbk || null });
     document.documentElement.classList.toggle("nostats", e.data.statsOn === false);
     t.setStats(e.data.stats || null);
   } else if (e.data.type === "tm-sound" && tiles.has(e.data.id)) {

@@ -31,6 +31,7 @@ $ozellikBagimliliklari = [
     'taskmgr' => 'devices',
     'devices.backup' => 'devices',
     'devices.restore' => 'devices',
+    'devices.removable_backup' => 'devices',
     'devices.login' => 'devices',
     'devices.users' => 'devices',
     'anomalies' => 'devices',

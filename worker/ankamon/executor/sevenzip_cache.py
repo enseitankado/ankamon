@@ -45,6 +45,9 @@ TARGETS: dict[str, tuple[str, str, str | None]] = {
     "linux-arm": ("-linux-arm.tar.xz", "7zz", "7zz"),
     "linux-x86": ("-linux-x86.tar.xz", "7zz", "7zz"),
     "windows": ("7zr.exe", "7zr.exe", None),
+    # 7za.exe (AES şifreleme ve gizli dosya listesi -mhe destekler; 7zr.exe desteklemez) bu .7z paketinin içinde, cihazda 7zr.exe
+    # ile açılır — Yedekle/Geri al ▸ Taşınabilir Disk (kullanıcı isteği 2026-12-22, bkz. executor/removable_backup.py).
+    "windows-extra": ("-extra.7z", "7z-extra.7z", None),
 }
 _FAMILY_KEYS = {"linux": ("linux-x64", "linux-arm64", "linux-arm", "linux-x86"), "windows": ("windows",)}
 
@@ -98,6 +101,10 @@ def _download(url: str) -> bytes:
 def _extract(key: str, asset_name: str, blob: bytes) -> bytes:
     """İndirilen varlıktan çalıştırılacak ikiliyi çıkarır (Linux: tar.xz içindeki 7zz; Windows: dosyanın kendisi)."""
     _suffix, _file, member = TARGETS[key]
+    if member is None and asset_name.endswith(".7z"):
+        if blob[:6] != b"7z\xbc\xaf\x27\x1c":
+            raise RuntimeError(f"{asset_name}: 7z arşivi değil")
+        return blob
     if member is None:
         if blob[:2] != b"MZ":
             raise RuntimeError(f"{asset_name}: Windows çalıştırılabiliri değil")

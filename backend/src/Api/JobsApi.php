@@ -85,6 +85,9 @@ final class JobsApi
         if ($job['type'] === 'action' && is_array($job['params'])) {
             $job['params'] = Actions::redactParams($job['params']); // gizli değerler (parola) dışarı verilmez
         }
+        if (str_starts_with((string) $job['type'], 'removable_') && is_array($job['params'])) {
+            $job['params'] = RemovableBackupApi::redactJobParams($job['params']); // taşınabilir disk: arşiv/hedef parolası
+        }
         unset($job['created_by_id']);
         $job['targets'] = Db::all(
             "SELECT t.device_id, t.device_id AS board_id, COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip)) AS device, host(b.ip) AS ip,
@@ -215,6 +218,14 @@ final class JobsApi
             'backup_home' => $this->backupJob($request),
             // Aynı pencerenin Geri al sekmesi (bkz. worker executor/home_restore.py): yüklenen yedekten hesap.
             'restore_home' => $this->restoreJob($request),
+            // Aynı pencerenin Taşınabilir Disk sekmesi (kullanıcı isteği 2026-12-22; worker executor/removable_backup.py, göç 127):
+            // istemciye taşınabilir disk yedekleme servisi — sına, kur/güncelle, kaldır (istenirse hedefteki yedeklerle), durum.
+            'removable_test' => RemovableBackupApi::jobSpec($request, 'Taşınabilir disk: bağlantı ve yazma testi'),
+            'removable_install' => RemovableBackupApi::jobSpec($request, 'Taşınabilir disk yedeklemesini kur'),
+            'removable_remove' => ['devices.removable_backup', $request->input('delete_backups') === true
+                ? 'Taşınabilir disk yedeklemesini kaldır (alınmış yedeklerle birlikte)' : 'Taşınabilir disk yedeklemesini kaldır',
+                ['delete_backups' => $request->input('delete_backups') === true], true],
+            'removable_status' => ['devices.removable_backup', 'Taşınabilir disk yedekleme durumu', [], true],
             // "Ekranımı yansıt" (bkz. docker/rootfs/cast/, worker executor/cast.py): yayın sayfası önce
             // ekranı MediaMTX'e yollar, sonra seçili cihazlarda oynatıcıyı başlatır / durdurur.
             'cast_start' => $this->castJob($request),
@@ -381,7 +392,8 @@ final class JobsApi
         Db::exec("SELECT pg_notify('ankamon_jobs', ?)", [(string) $jobId]);
         $pdo->commit();
 
-        $logged = $type === 'action' ? Actions::redactParams($params) : $params; // parola denetim kaydına yazılmaz
+        $logged = $type === 'action' ? Actions::redactParams($params)
+            : (str_starts_with($type, 'removable_') ? RemovableBackupApi::redactJobParams($params) : $params); // parola denetim kaydına yazılmaz
         unset($logged['current'], $logged['new']);                               // (yönetici parolası görevleri)
         Audit::log($user, $request, 'job.create', $title, ['job_id' => $jobId, 'devices' => $deviceIds] + $logged);
         return ['id' => $jobId];
