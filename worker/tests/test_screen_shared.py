@@ -91,6 +91,97 @@ class SharedPreviewTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self._join("thumb")).key, (1, "thumb"))
 
 
+class NoSessionRecheckTest(unittest.IsolatedAsyncioTestCase):
+    """Konsolda oturum yokken durum yayın açıkken ölçülür; yayın yalnız değişince yenilenir (kullanıcı isteği 2026-12-23)."""
+
+    EMPTY = (5900, "1920x1080", "nosession")
+
+    def setUp(self):
+        shared_feed._feeds.clear()
+        self.opened = 0
+        self.measured = 0
+        self.state = self.EMPTY
+        self.refuse_open = False
+        patcher = mock.patch.object(shared_feed, "NO_SESSION_RECHECK_SECONDS", 0.01)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    async def asyncTearDown(self):
+        for feed in list(shared_feed._feeds.values()):
+            await feed.stop()
+        await asyncio.sleep(0.03)   # denetim görevleri bitsin
+
+    async def _join(self):
+        async def opener(feed):
+            self.opened += 1
+            if self.refuse_open:
+                raise shared_feed.FeedRefused(4005, "vnc-closed")
+            feed.source = self.state
+
+        async def measure(step):
+            self.measured += 1
+            self.assertEqual(step, "thumb")
+            if isinstance(self.state, Exception):
+                raise self.state
+            return self.state
+        return await shared_feed.join(1, "thumb", False, "cihaz", opener, measure=measure)
+
+    async def test_unchanged_state_keeps_the_feed(self):
+        feed = await self._join()
+        await asyncio.sleep(0.1)
+        self.assertGreater(self.measured, 2)
+        self.assertEqual((self.opened, feed.ended), (1, False))
+
+    async def test_login_renews_the_feed_and_stops_checking(self):
+        feed = await self._join()
+        self.state = (5900, "1920x1080", None)
+        await asyncio.sleep(0.1)
+        self.assertEqual((self.opened, feed.ended), (2, True))
+        renewed = shared_feed._feeds[(1, "thumb")]
+        self.assertIsNone(renewed.source[2])
+        self.assertEqual(self.measured, 1)          # oturum açık: artık denetlenmez
+
+    async def test_open_session_is_never_checked(self):
+        self.state = (5900, "1920x1080", None)
+        await self._join()
+        await asyncio.sleep(0.05)
+        self.assertEqual(self.measured, 0)
+
+    async def test_failed_check_keeps_the_feed(self):
+        feed = await self._join()
+        self.state = shared_feed.FeedRefused(4002, "timeout")
+        await asyncio.sleep(0.05)
+        self.assertGreater(self.measured, 1)
+        self.assertEqual((self.opened, feed.ended), (1, False))
+
+    async def test_failed_renewal_keeps_the_old_feed(self):
+        feed = await self._join()
+        self.state = (5900, "1920x1080", None)
+        self.refuse_open = True
+        await asyncio.sleep(0.05)
+        self.assertGreater(self.opened, 1)
+        self.assertFalse(feed.ended)
+        self.refuse_open = False
+        await asyncio.sleep(0.05)
+        self.assertTrue(feed.ended)
+
+    async def test_sleeping_monitor_resolution_is_not_a_change(self):
+        feed = await self._join()
+        self.state = (5900, None, "nosession")
+        await asyncio.sleep(0.05)
+        self.assertEqual((self.opened, feed.ended), (1, False))
+        self.state = (5900, "1280x720", "nosession")
+        await asyncio.sleep(0.05)
+        self.assertTrue(feed.ended)
+
+    async def test_no_viewer_no_check(self):
+        feed = await self._join()
+        shared_feed.leave(feed)
+        before = self.measured
+        await asyncio.sleep(0.05)
+        self.assertEqual(self.measured, before)
+
+
 class _Handler:
     def __init__(self, path, control="0"):
         self.request = types.SimpleNamespace(path=path)

@@ -123,6 +123,8 @@ qx.Class.define("ankamon.page.Network", {
     // Tarayıcı durumu (varlık/servis/paylaşım taraması) grid'in başında değil, alt çubukta "Ağ taraması" mini
     // panelinde (kullanıcı isteği 2026-11-10 — bütün ekranlardan görünür; bkz. ui.statusbar.ScanPanel).
 
+    // live: değeri her taramada değişen sütun; liste ona göre sıralansa da Ekranlar kutucukları yer değiştirmez (kullanıcı
+    // isteği 2026-12-23; bkz. __shownScope, page.Devices).
     this.__columns = [
       { id: "exp", label: "", width: 30 },
       { id: "status", label: "Durum", width: 90 },
@@ -148,9 +150,9 @@ qx.Class.define("ankamon.page.Network", {
       { id: "ports", label: "Açık port", width: 80 },
       { id: "iface", label: "Ağ arabirimi", hint: "Sunucunun bu cihazı gördüğü ağ arabirimi", width: 110 },
       { id: "first", label: "İlk görülme", width: 110 },
-      { id: "seen", label: "Son görülme", width: 110 },
+      { id: "seen", live: true, label: "Son görülme", width: 110 },
       // Cihaz log gönderiyorsa son gönderme anı (son 24 saatte "x saat y dakika önce", daha eskiyse tarih) — kullanıcı isteği 2026-11-09.
-      { id: "lastlog", label: "Son log", hint: "Cihazın Ankamon'a son log gönderdiği an (son 24 saatte ne kadar önce, daha eskiyse tarih ve saat)", width: 140 },
+      { id: "lastlog", live: true, label: "Son log", hint: "Cihazın Ankamon'a son log gönderdiği an (son 24 saatte ne kadar önce, daha eskiyse tarih ve saat)", width: 140 },
       // Keşif: satırın listeye nasıl girdiği — ağ taraması, log gönderimi ya da elle ekleme (kullanıcı isteği 2026-11-09).
       { id: "discovery", label: "Keşif", hint: "Cihazı bulan bütün kaynaklar (ilk sıradaki listeye ilk giriş yolu): Ankamon sunucusu, ağ taraması, log gönderimi, elle ekleme", width: 160 },
       { id: "notes", label: "Not", width: 150 },
@@ -159,8 +161,8 @@ qx.Class.define("ankamon.page.Network", {
       // Ağ etkinliği: IP ID örneklemesinden yaklaşık pkt/sn (yalnız Windows; bkz. worker netscan/activity.py,
       // bellek network-usage-study). Boş = ölçülmedi/güvenilmez (Linux/kamera/yanıt yok). Sona eklendi:
       // servis/paylaşım alt satırları sabit (düşük) sütun sırası kullanır, boş kalır.
-      { id: "activity", label: "Ağ etkinliği", hint: "Göreli ağ yoğunluğu 0–100 (anlık en yüksek görülen akış = 100; pasif gözlem). Ham değer: 'Ağ akışı' sütunu.", width: 120 },
-      { id: "activity_detail", label: "Ağ akışı", hint: "Görülen akış ayrıntısı: kbit/sn + baskın protokol; görünür akış yoksa Windows IP-ID gönderim hızı (sakin/boş).", width: 170 },
+      { id: "activity", live: true, label: "Ağ etkinliği", hint: "Göreli ağ yoğunluğu 0–100 (anlık en yüksek görülen akış = 100; pasif gözlem). Ham değer: 'Ağ akışı' sütunu.", width: 120 },
+      { id: "activity_detail", live: true, label: "Ağ akışı", hint: "Görülen akış ayrıntısı: kbit/sn + baskın protokol; görünür akış yoksa Windows IP-ID gönderim hızı (sakin/boş).", width: 170 },
       // Sensörler: bağlı cihaz kaydına son 24 saatte sensör verisi geldi mi — Var/Yok (kullanıcı isteği 2026-11-12;
       // backend Core\DeviceSensors::lastSeenAll). Sona eklendi: servis/paylaşım alt satırları sabit sütun sırası kullanır.
       { id: "sensors", label: "Sensörler", hint: "Sensör verisi geliyor mu (son 24 saat)", width: 90, choices: true },
@@ -400,6 +402,11 @@ qx.Class.define("ankamon.page.Network", {
       return ip.split(".").reduce((acc, part) => acc * 256 + (parseInt(part, 10) || 0), 0);
     },
 
+    /** Sıralanmamış listenin sırası: önce çevrim içi, sonra IP. */
+    defaultOrder(a, b) {
+      return (b.online - a.online) || (ankamon.page.Network.ipKey(a.ip) - ankamon.page.Network.ipKey(b.ip));
+    },
+
     /**
      * "Marka / model" (kullanıcı isteği 2026-12-07): Cihaz ayrıntıları penceresindeki Marka / model — elle yazılan, yoksa otomatik
      * bulunan (pencerede "otomatik: …"), o da yoksa bağlı cihaz kaydının donanım bilgisi (Cihaz ▸ Model; NetworkApi hw_product).
@@ -483,10 +490,17 @@ qx.Class.define("ankamon.page.Network", {
     /** Kayıtlı görünüm Ekranlar: liste ilk kez dolunca açılır. */
     __screensPending: false,
 
-    /** Grid'de o an listelenen varlıkların cihaz kayıtları (kimlik kümesi). */
+    /**
+     * Grid'de o an listelenen varlıkların cihaz kayıtları (kimlik → sıra). Liste ölçüm sütununa (live — Ağ etkinliği, Son
+     * görülme…) göre sıralıysa satırlar birkaç saniyede bir yer değiştirir: kutucuklara o sıra değil, sıralanmamış listenin
+     * sırası verilir ki Ekranlar yerinde kalsın (kullanıcı isteği 2026-12-23).
+     */
     __shownScope() {
-      return { rank: new Map(this.__managedOf(this.__shownDevices || []).map((b, i) => [b.id, i])),
-        sorted: this.__model.getSortColumnIndex() >= 2 };
+      const col = this.__model.getSortColumnIndex();
+      const live = col >= 2 && !!(this.__columns[col - 2] || {}).live;
+      const shown = this.__shownDevices || [];
+      const assets = live ? shown.slice().sort(ankamon.page.Network.defaultOrder) : shown;
+      return { rank: new Map(this.__managedOf(assets).map((b, i) => [b.id, i])), sorted: col >= 2 && !live, live };
     },
 
     /** @param view {String?} gömülü görünümde seçilecek görünüm: "screens" ya da "ext:<key>" (verilmezse kayıtlı tercih) */
@@ -1027,9 +1041,7 @@ qx.Class.define("ankamon.page.Network", {
           return asc ? c : -c;
         });
       } else {
-        // Varsayılan: önce çevrim içi, sonra IP sırası.
-        shown = shown.slice().sort((a, b) => (b.device.online - a.device.online) ||
-          (ankamon.page.Network.ipKey(a.device.ip) - ankamon.page.Network.ipKey(b.device.ip)));
+        shown = shown.slice().sort((a, b) => ankamon.page.Network.defaultOrder(a.device, b.device));
       }
 
       this.__shownDevices = shown.map(r => r.device);

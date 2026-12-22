@@ -139,6 +139,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .tile .view:has(> .perf:not([hidden])) .sleep > div { display: flex; flex-direction: column; }
   .tile .view:has(> .perf:not([hidden])) .sleep .sd { position: static; order: -1; margin-bottom: 1px; font-size: 11px; }
   .tile .view:has(> .perf:not([hidden])) .sleep .wk { display: none; }
+  /* Windows'ta oturum yokken sönmüş karşılama ekranı (bkz. Tile.checkBlank, wakeLogon): önizleme düz mavi kalıyor, arıza
+     sanılıyordu — yerine ne olduğu ve nasıl uyandırılacağı yazar (kullanıcı isteği 2026-12-23). Ekran güç tasarrufundaysa onun
+     yazısı, "Başarım" açıkken göstergeler geçerlidir. */
+  .tile .logon { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+    text-align: center; padding: 12px; font-size: 13px; color: #fff; font-weight: 600; pointer-events: none;
+    background: rgba(0, 0, 0, .82); }
+  .tile.live.logonidle:not(.blank):not(.powersave) .logon { display: flex; }
+  .tile.live.logonidle .view:has(> .perf:not([hidden])) .logon { display: none !important; }
+  .tile .logon .wk { margin-top: 6px; font-weight: 400; font-size: 11px; color: #ccc; }
+  .tile.live.logonidle .view, .tile.live.logonidle .view * { cursor: pointer !important; }
   html.single #toolbar { display: none; }
   /* Gömülü kip (Cihazlar sayfasının "Ekranlar" sekmesi): sabit oranlı küçük kutucuklar, aşağı kaydırılır.
      Sınıf <html>'e eklenir (bkz. baştaki senkron betik), body'ye değil: <body> ayrıştırılmadan önce
@@ -526,7 +536,7 @@ class Tile {
       <button class="vol${spec.sound ? " menu" : ""}"></button>
       ${embed && spec.files ? `<button class="fm">${FOLDER_ICON}</button>` : ""}
       ${spec.control ? '<button class="ctl" title="Fare ve klavye ile cihazı yönet (aç/kapat). Varsayılan boyutta tarayıcıda tam ekran (ölçekli) açılır; sağ üstteki ⛶ fiziksel ekranı kaplar. Özel boyut verdiyseniz yerinde açılır.">🖱 Müdahale</button>' : ""}
-      <button class="fs" title="Tam ekran (fiziksel monitör; görüntü ekrana sığdırılır)">⛶</button>${spec.win && single ? `<button class="cls" title="Kapat (Esc)">${CLOSE_ICON}</button>` : ""}</div><div class="view"><div class="perf" hidden><div class="in"></div></div><div class="msg">Bağlanıyor…</div><div class="sleep"><div>Ekran güç tasarrufu kipinde<div class="sd"></div>${embed ? '<div class="wk">Uyandırmak için tıklayın</div>' : ""}</div></div>
+      <button class="fs" title="Tam ekran (fiziksel monitör; görüntü ekrana sığdırılır)">⛶</button>${spec.win && single ? `<button class="cls" title="Kapat (Esc)">${CLOSE_ICON}</button>` : ""}</div><div class="view"><div class="perf" hidden><div class="in"></div></div><div class="msg">Bağlanıyor…</div><div class="sleep"><div>Ekran güç tasarrufu kipinde<div class="sd"></div>${embed ? '<div class="wk">Uyandırmak için tıklayın</div>' : ""}</div></div><div class="logon"><div><span></span><div class="wk"></div></div></div>
       <div class="whoami" hidden></div></div><div class="stats"></div>`;
     this.showName();
     this.syncRemoteButtons();
@@ -1360,20 +1370,14 @@ class Tile {
     // çözünürlük değişince (DesktopSize) gelir; noVNC bunu olay olarak yaymıyor, iç _resize sarılır.
     let native = false;
     // Ad «-nosession» / «-remote:<kullanıcılar>» ile bitiyorsa konsolda oturum yok, akış giriş/kilit ekranını gösterir
-    // (kullanıcı isteği 2026-12-13): çift tıklama hesap seçip oturum açmayı önerir (tm-show nosession).
+    // (kullanıcı isteği 2026-12-13): çift tıklama hesap seçip oturum açmayı önerir (tm-show nosession). Biri oturum açtı mı
+    // köprü yayın açıkken denetler, açtıysa yayını yeniler (4010 — bkz. worker screen/shared_feed.py _recheck).
     this.liveNoSession = false;
     rfb.addEventListener("desktopname", e => {
       const m = /^ankamon-(\d+)x(\d+)(?:-(nosession|remote:.*))?$/.exec((e.detail && e.detail.name) || "");
       if (m && this.token === token) {
         this.liveNoSession = !!m[3];
-        // Oturum durumu akış kurulurken ölçülür: biri oturum açınca eskimesin diye akış kesintisiz tazelenir (yeni
-        // yayın — fresh=1 — betiği yeniden çalıştırır; eski görüntü yenisi gelene dek kalır).
-        clearTimeout(this.noSessionTimer);
-        if (this.liveNoSession) {
-          this.noSessionTimer = setTimeout(() => {
-            if (this.token === token && this.liveNoSession && this.state === "live") this.refreshStream();
-          }, Tile.NO_SESSION_RECHECK_MS);
-        }
+        this.liveElsewhere = /^remote/.test(m[3] || "");
         if (+m[1]) {
           native = true;
           this.setResolution(+m[1], +m[2]);
@@ -1389,7 +1393,8 @@ class Tile {
       this.setState("live");
       if (this.control) rfb.focus();
       // "Bağlanıyor…" bitti: ana sayfa bu cihazın oturumunu sorgulasın (bkz. Devices.__onMessage "tm-live").
-      if (fresh) window.parent.postMessage({ type: "tm-live", id: this.device.id }, location.origin);
+      if (fresh || this.renewed) window.parent.postMessage({ type: "tm-live", id: this.device.id }, location.origin);
+      this.renewed = false;
       if (prev) {
         // "connect" ilk kareden hemen önce gelir; yeni akış ilk görüntüsünü çizene dek eskisi kalsın.
         const old = prev;
@@ -1424,10 +1429,12 @@ class Tile {
   /**
    * Görüntü tümüyle siyah mı: tuval küçük bir örnek tuvale indirgenip piksellere bakılır (ucuz; 2 sn'de
    * bir — bkz. aşağıdaki setInterval). Arka arkaya iki ölçüm siyahsa "blank" sınıfı verilir (geçişte
-   * anlık siyah kare yanlış uyarı vermesin); yalnız bağlı (live) kutucukta anlamlı.
+   * anlık siyah kare yanlış uyarı vermesin); yalnız bağlı (live) kutucukta anlamlı. Windows'ta oturum yokken sönmüş
+   * karşılama ekranı (tek renk zemin) da burada algılanır ("logonidle").
    */
   checkBlank() {
     if (this.frozen && !this.wrap) return;   // duraklatılmış: son durum kalır
+    if (this.pendingPrev) return;            // yeni akış kuruluyor, ekranda eskisi var: son durum kalır
     let blank = false;
     const c = this.el.classList.contains("live") && this.wrap && this.wrap.querySelector("canvas");
     if (c && c.width && c.height) {
@@ -1444,6 +1451,47 @@ class Tile {
     }
     this.blankHits = blank ? (this.blankHits || 0) + 1 : 0;
     this.el.classList.toggle("blank", this.blankHits >= 2);
+    if (blank && this.blankHits < 2) return;   // yeni akışın ilk karesi henüz çizilmemiş olabilir
+    this.showLogonIdle(!!c && !blank && this.liveNoSession && Tile.isFlat(c));
+  }
+
+  /** Sönmüş karşılama ekranının yazısı (bkz. .logon biçemi). Basıldıysa karşılama ekranı gelene dek uyandırıldığını söyler. */
+  showLogonIdle(on) {
+    this.el.classList.toggle("logonidle", on);
+    if (!on) {
+      this.wakingUntil = 0;   // uyandı
+      return;
+    }
+    const waking = Date.now() < (this.wakingUntil || 0);
+    this.el.querySelector(".logon span").textContent = this.liveElsewhere ? "Bu ekranda oturum açık değil" : "Oturum açık değil";
+    this.el.querySelector(".logon .wk").textContent = waking ? "Karşılama ekranı uyandırılıyor…" : "Uyandırmak için tıklayın";
+  }
+
+  /**
+   * Görüntü tek renk mi. İmleç görüntünün içinde gelir (bkz. worker screen/vncauth.py): FLAT_SPARE kadar sapan nokta sayılmaz —
+   * karşılama ekranının resmi, adı ya da saati bunun çok üstündedir. Başvuru rengi kanal başına ortancadır.
+   */
+  static isFlat(canvas) {
+    if (!Tile.flatProbe) {
+      const pc = Object.assign(document.createElement("canvas"), { width: 160, height: 90 });
+      Tile.flatProbe = pc.getContext("2d", { willReadFrequently: true });
+      Tile.flatProbe.imageSmoothingQuality = "high";   // ince yazı küçültülürken kaybolmasın
+    }
+    Tile.flatProbe.drawImage(canvas, 0, 0, 160, 90);
+    const d = Tile.flatProbe.getImageData(0, 0, 160, 90).data;
+    const median = ch => {
+      const count = new Uint32Array(256);
+      for (let i = ch; i < d.length; i += 4) count[d[i]]++;
+      let left = d.length / 8, v = 0;
+      while ((left -= count[v]) > 0) v++;
+      return v;
+    };
+    const [r, g, b] = [median(0), median(1), median(2)];
+    let off = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (Math.max(Math.abs(d[i] - r), Math.abs(d[i + 1] - g), Math.abs(d[i + 2] - b)) > Tile.FLAT_TOLERANCE && ++off > Tile.FLAT_SPARE) return false;
+    }
+    return true;
   }
 
   disconnect() {
@@ -1524,6 +1572,14 @@ class Tile {
   }
 
   onClose(code, reason) {
+    if (code === 4010 && this.wanted && this.rfb && this.el.classList.contains("live")) {
+      // Paylaşılan yayın yenilendi (oturum açıldı, başka kullanıcı büyük basamak açtı…): son kare yeni yayının ilk görüntüsü
+      // gelene dek kalır, kutucuk kararıp «Bağlanıyor…» yazmaz (kullanıcı isteği 2026-12-23).
+      this.freeze();
+      this.renewed = true;
+      this.connect();
+      return;
+    }
     this.rfb = null;
     this.token = null;
     if (this.wrap) { this.wrap.remove(); this.wrap = null; }   // ölü akışın katmanı birikmesin
@@ -1765,6 +1821,10 @@ class Tile {
     if (this.device.os_family !== "windows" || this.state !== "live" || !this.liveNoSession) return;
     if (Date.now() - (this.logonWakeAt || 0) < Tile.LOGON_WAKE_MS) return;
     this.logonWakeAt = Date.now();
+    if (this.el.classList.contains("logonidle")) {   // «uyandırılıyor…» hemen yazılsın
+      this.wakingUntil = Date.now() + Tile.LOGON_WAKING_MS;
+      this.showLogonIdle(true);
+    }
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     try {
       const ws = new WebSocket(`${proto}//${location.host}/screen/ws/${this.device.id}?wake=1&nolog=1`);
@@ -1860,6 +1920,11 @@ Tile.SWAP_MS = 700;
 Tile.WAKE_MS = 15000;
 // Windows karşılama ekranını basarak uyandırmada iki istek arası en kısa süre (bkz. Tile.wakeLogon).
 Tile.LOGON_WAKE_MS = 3000;
+// Basıldıktan sonra görüntü değişmezse «uyandırılıyor…» bu kadar sonra yeniden «Uyandırmak için tıklayın» olur.
+Tile.LOGON_WAKING_MS = 10000;
+// Sönmüş karşılama ekranı algısı (bkz. Tile.isFlat; 160×90 = 14400 noktalık örnek): renk sapması payı ve imlece ayrılan nokta.
+Tile.FLAT_TOLERANCE = 12;
+Tile.FLAT_SPARE = 24;
 // Köprü x11vnc'yi ~2 sn'de başlatır (ssh ConnectTimeout 8 sn, başlatma en çok 30 sn bekler) — bu
 // süre içinde "connect" gelmezse akış takılmış sayılır.
 Tile.CONNECT_TIMEOUT_MS = 40000;
@@ -1875,8 +1940,6 @@ Tile.NO_DISPLAY_RETRY_MS = 300000;
 Tile.NO_SESSION_RETRY_MS = 60000;
 // Ekran sunucusu bağlantıyı kapattıysa (vnc-closed — Windows'ta oturum değişirken) kısa aralıkla yeniden denenir.
 Tile.VNC_CLOSED_RETRY_MS = 5000;
-// Konsolda oturum yokken (giriş/kilit ekranı akışı) oturum durumunun yeniden ölçülme aralığı (bkz. desktopname).
-Tile.NO_SESSION_RECHECK_MS = 60000;
 // Cihazdaki VNC sunucusu geçici olarak engelliyken (4012): UltraVNC engeli her denemede uzatır, kalkması için beklenir.
 Tile.VNC_BLOCKED_RETRY_MS = 180000;
 // Kenardan boyutlandırmada en küçük kutucuk genişliği / görüntü yüksekliği (slider'ın alt sınırıyla uyumlu).

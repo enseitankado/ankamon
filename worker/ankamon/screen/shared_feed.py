@@ -44,6 +44,10 @@ ağ koptu) izleyicilerin bağlantısı 4010 ile kapanır, tarayıcı hemen yenid
 "Tazele" (fresh — ör. ekran kilidi teyidi, bkz. screen/index.html refreshStream) yeni yayın kurar; hazır olunca
 eskisindeki izleyiciler 4010 ile yenisine geçer.
 
+Konsolda oturum yokken (Windows giriş ekranı) durum yayın açıkken NO_SESSION_RECHECK_SECONDS'ta bir yeniden ölçülür
+(_recheck; kullanıcı isteği 2026-12-23): yayın yalnız durum gerçekten değişince (biri oturum açtı) yenilenir. Eskiden her
+kutucuk dakikada bir `fresh` ile bütün yayını baştan kuruyor, görüntü boşuna tazeleniyordu.
+
 Önizleme basamakları (remote.PROFILES thumb < thumb960 < thumb1366) da ortaktır (kullanıcı isteği 2026-12-20): cihazın daha
 büyük basamakta açık bir önizleme yayını varsa küçük kutucuk (alt grup sayfası, başka kullanıcının dar penceresi) ikinci bir
 süreç açtırmaz, ona katılır; tarayıcı görüntüyü kutuya sığdırır. Büyük basamak sonradan açılırsa küçüğün izleyicileri 4010 ile
@@ -66,6 +70,8 @@ log = logging.getLogger("ankamon.screen.shared")
 LINGER_SECONDS = int(os.environ.get("SCREEN_SHARED_LINGER", "15"))
 REFLECT_START_TIMEOUT = 20      # çoğaltıcının yerel portu açması için en uzun bekleme (sn)
 CLOSE_FEED_ENDED = 4010         # tarayıcı hemen yeniden bağlanır (bkz. screen/index.html onClose)
+# Konsolda oturum yokken oturum durumunun yeniden ölçülme aralığı: biri oturum açınca önizleme en geç bu kadar sonra onu bilir.
+NO_SESSION_RECHECK_SECONDS = 60
 # Çoğaltıcının açık dosya sınırı. libvncserver (0.9.15) her yeni izleyiciyi kabul ederken 3'ten sınıra kadar her fd'yi
 # fcntl(F_GETFD) ile tek tek yoklar. Debian'ın containerd'si (LimitNOFILE=infinity) konteynere ~1 milyar sınır verir:
 # yoklama ~3,5 dk sürer, izleyiciye RFB başlığı gelmez, tarayıcı 40 sn'de vazgeçer, ekran hiç görünmez (Raspberry Pi
@@ -108,6 +114,13 @@ class ScreenFeed:
         self._linger: asyncio.TimerHandle | None = None
         self._writers: set[asyncio.StreamWriter] = set()
         self.login_error: vncauth.VncAuthError | None = None
+        self.source: tuple[int, str | None, str | None] | None = None   # yayının kurulduğu (port, çözünürlük, oturum durumu)
+
+    def outdated(self, port: int, dim: str | None, session: str | None) -> bool:
+        """Cihazda yeniden ölçülen durum yayının kurulduğundan farklı mı. Ölçülemeyen çözünürlük (monitör uyuyunca Windows
+        bildirmez) değişiklik sayılmaz."""
+        old_port, old_dim, old_session = self.source
+        return (port, session) != (old_port, old_session) or (dim is not None and dim != old_dim)
 
     async def start(self, upstream, wait_ms: int, dim: str | None, ssh_argv: list[str], env: dict,
                     vnc_password: str | None = None, scale: str | None = None, session: str | None = None) -> None:
@@ -115,6 +128,7 @@ class ScreenFeed:
         vnc_password: cihazdaki sunucu parolalıysa (Windows UltraVNC) tünel cihaza bu parolayla oturum açar, çoğaltıcıya
         «güvenlik yok» sunar (bkz. vncauth.py). scale: çoğaltıcının küçültmesi (x11vnc -scale; Windows'ta sunucu
         küçültmediğinden önizleme kutucukları burada küçültülür)."""
+        self.source = (upstream, dim, session)
 
         async def tunnel(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
             # Yerel uca yalnız çoğaltıcı bağlanır (tek bağlantı; cihazdaki x11vnc -once).
@@ -274,9 +288,71 @@ def _smaller_previews(key: tuple[int, str]) -> list[ScreenFeed]:
     return [feed for feed in feeds if feed is not None and feed.ready.done() and not feed.ended]
 
 
-async def join(device_id: int, profile: str, fresh: bool, name: str, opener, alone: bool = False) -> ScreenFeed:
+def _open(key: tuple[int, str], name: str, opener, measure=None, old: ScreenFeed | None = None) -> ScreenFeed:
+    """Yeni yayını kurmaya başlar (sonuç feed.ready). old: yerine geçtiği açık yayın — yenisi hazır olunca kapanır, kurulamazsa
+    yerinde kalır. measure: bkz. _recheck."""
+    feed = ScreenFeed(key, name)
+    _feeds[key] = feed
+
+    async def run():
+        try:
+            await opener(feed)
+        except FeedRefused as e:
+            _forget(feed)
+            feed.ended = True
+            feed.ready.set_exception(e)
+        except Exception as e:  # noqa: BLE001 — beklenmeyen hata da bekleyenleri bırakmasın
+            log.exception("%s: paylaşılan yayın kurulamadı", name)
+            await feed.stop()
+            feed.ready.set_exception(FeedRefused(4005, type(e).__name__))
+        else:
+            feed.ready.set_result(True)
+            if old is not None:
+                await old.stop()   # tazelendi: eskisindeki izleyiciler 4010 ile yenisine geçer
+            for smaller in _smaller_previews(feed.key):
+                await smaller.stop()
+            if measure is not None and feed.source and feed.source[2]:
+                asyncio.ensure_future(_recheck(feed, opener, measure))
+            return
+        if old is not None and not old.ended:
+            _feeds.setdefault(key, old)   # izleyicileri duruyor: yeni gelen ona katılsın, akış sınırına sayılsın
+
+    asyncio.ensure_future(run())
+    return feed
+
+
+async def _recheck(feed: ScreenFeed, opener, measure) -> None:
+    """Konsolda oturum yokken durumu cihazda yeniden ölçer (measure(basamak) → port, çözünürlük, oturum durumu); değiştiyse
+    yayını yeniler. Ölçülemezse (cihaz meşgul, ağ yavaş) yayına dokunulmaz: cihaz gerçekten gittiyse tünel kendisi biter."""
+    while True:
+        await asyncio.sleep(NO_SESSION_RECHECK_SECONDS)
+        if feed.ended:
+            return
+        if feed.viewers <= 0 or _feeds.get(feed.key) is not feed:
+            continue   # kapanmak üzere ya da yerine yenisi kuruluyor
+        try:
+            state = await measure(feed.key[1])
+        except FeedRefused:
+            continue
+        except Exception:  # noqa: BLE001 — denetim yayını düşürmesin
+            log.exception("%s: oturum durumu ölçülemedi", feed.name)
+            continue
+        if feed.ended:
+            return
+        if _feeds.get(feed.key) is not feed or not feed.outdated(*state):
+            continue
+        log.info("%s: oturum durumu değişti (%s → %s), yayın yenileniyor", feed.name, feed.source[2], state[2] or "oturum açık")
+        try:
+            await _open(feed.key, feed.name, opener, measure, feed).ready
+        except FeedRefused:
+            continue   # eskisi yerinde duruyor (bkz. _open)
+        return         # yenisi gerekiyorsa kendi denetimini kurdu
+
+
+async def join(device_id: int, profile: str, fresh: bool, name: str, opener, alone: bool = False, measure=None) -> ScreenFeed:
     """Yayına izleyici olarak katılır (yoksa kurar). opener(feed): yayını başlatan eşyordam (bkz. __main__);
-    basamak feed.key[1]'dir (istenenden büyük olabilir — bkz. _shared_key).
+    basamak feed.key[1]'dir (istenenden büyük olabilir — bkz. _shared_key). measure: konsolda oturum yokken durumu
+    yeniden ölçen eşyordam (bkz. _recheck).
 
     Hata: FeedRefused. Dönen yayından ayrılırken leave() çağrılmalı.
     """
@@ -286,28 +362,7 @@ async def join(device_id: int, profile: str, fresh: bool, name: str, opener, alo
     if feed is not None and fresh and feed.ready.done():
         old, feed = feed, None
     if feed is None or feed.ended:
-        feed = ScreenFeed(key, name)
-        _feeds[key] = feed
-
-        async def run(f=feed):
-            try:
-                await opener(f)
-            except FeedRefused as e:
-                _forget(f)
-                f.ended = True
-                f.ready.set_exception(e)
-            except Exception as e:  # noqa: BLE001 — beklenmeyen hata da bekleyenleri bırakmasın
-                log.exception("%s: paylaşılan yayın kurulamadı", name)
-                await f.stop()
-                f.ready.set_exception(FeedRefused(4005, type(e).__name__))
-            else:
-                f.ready.set_result(True)
-                if old is not None:
-                    await old.stop()   # tazelendi: eskisindeki izleyiciler 4010 ile yenisine geçer
-                for smaller in _smaller_previews(f.key):
-                    await smaller.stop()
-
-        asyncio.ensure_future(run())
+        feed = _open(key, name, opener, measure, old)
     await asyncio.shield(feed.ready)
     feed.viewers += 1
     if feed._linger:
