@@ -33,6 +33,7 @@ namespace Ankamon\Api;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
+use Ankamon\Core\ClientComponents;
 use Ankamon\Core\Db;
 use Ankamon\Core\DevicePing;
 use Ankamon\Core\Request;
@@ -148,6 +149,11 @@ final class NetworkApi
                     b.id AS device_id, COALESCE(NULLIF(b.label, ''), b.hostname) AS device_name,
                     -- Başarım skoru (göç 107): 7-Zip benchmark, MIPS; Varlıklar'ın başta gizli «Başarım» sütunu.
                     b.perf_score, extract(epoch FROM b.perf_at)::bigint AS perf_at,
+                    -- İstemci ekleme (katılım) betiğinin bu cihazdaki kurulu sürümü (Varlıklar'ın «Kurulum sürümü» sütunu, kullanıcı
+                    -- isteği 2026-12-22): aile (os_family) katalogdaki son sürümle karşılaştırılır — bkz. aşağıdaki PHP döngüsü.
+                    device_os_family(b.id) AS os_family,
+                    b.facts#>>'{components,marks,katilim,version}' AS enroll_version,
+                    b.facts#>>'{components,marks,katilim,date}' AS enroll_date,
                     -- Onay bekleyen katılım isteği (kullanıcı isteği 2026-12-01): cihaz katılım komutunu çalıştırdı ama henüz
                     -- güvenilir istemci olarak onaylanmadı. Varlıklar grid'i «Yönetilebilir» hücresinde «Onay bekliyor»
                     -- gösterir ve bu id ile elle onay verir (POST /ssh-trust/requests/{id}/approve). MAC ile eşleşir.
@@ -193,11 +199,26 @@ final class NetworkApi
              ORDER BY d.online DESC, d.last_seen_at DESC NULLS LAST, d.ip NULLS LAST, d.mac",
             [$network, $network, $deviceFilter, $deviceFilter]
         );
+        $enrollLatest = [];   // aile → katalogdaki son katılım betiği sürümü (istek başına önbellek)
         foreach ($devices as &$device) {
             $device['services'] = json_decode((string) $device['services'], true) ?: [];
             $device['shares'] = json_decode((string) $device['shares'], true) ?: [];
             $device['discoveries'] = json_decode((string) $device['discoveries'], true) ?: [];
             $device['hw'] = json_decode((string) $device['hw'], true) ?: new \stdClass();
+            // «Kurulum sürümü» sütunu (kullanıcı isteği 2026-12-22): kurulu (cihaz izi) ve katalogdaki son sürüm, ikisi de
+            // tam sayı ya da null; ipucunda eski → yeni (frontend page.Devices.enrollVersionText/Hint).
+            $installed = $device['enroll_version'] ?? null;
+            $device['enroll_version'] = $installed !== null && ctype_digit((string) $installed) ? (int) $installed : null;
+            $family = in_array($device['os_family'] ?? null, ['linux', 'windows'], true) ? $device['os_family'] : '';
+            if ($family !== '' && !array_key_exists($family, $enrollLatest)) {
+                $c = ClientComponents::enrollComponent($family);
+                $enrollLatest[$family] = [
+                    'version' => $c !== null ? (int) ($c['version'] ?? 0) : null,
+                    'date' => $c !== null && is_string($c['date'] ?? null) ? $c['date'] : null,
+                ];
+            }
+            $device['enroll_latest'] = $family !== '' ? $enrollLatest[$family]['version'] : null;
+            $device['enroll_latest_date'] = $family !== '' ? $enrollLatest[$family]['date'] : null;
         }
         unset($device);
         // Sensörler sütunu: bağlı cihaz kaydına son 24 saatte sensör verisi geldi mi (bkz. Core\DeviceSensors::lastSeenAll).

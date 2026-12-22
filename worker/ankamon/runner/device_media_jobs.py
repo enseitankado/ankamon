@@ -111,8 +111,10 @@ def run(conn, job, targets, names, results) -> None:
         return
     if kind == "auto_client_enroll":
         # Onaylı cihazı otomatik istemci yap (kullanıcı isteği 2026-12-21): birincil parola değil, cihaz yönetici hesaplarının
-        # hepsi sırayla denenir (executor/auto_client_enroll.py).
-        _parallel(conn, job, targets, names, results, own_conn(auto_client_enroll.work))
+        # hepsi sırayla denenir (executor/auto_client_enroll.py). update: «İstemci kur & güncelle» hazır komutu/zamanlaması —
+        # anahtarlı ama eski sürümle kurulu cihazı güncel betikle yeniden kurar (kullanıcı isteği 2026-12-22).
+        update = bool(params.get("update"))
+        _parallel(conn, job, targets, names, results, own_conn(lambda c, t: auto_client_enroll.work(c, t, update=update)))
         return
     user, password = _device_access(conn)
     if not password:

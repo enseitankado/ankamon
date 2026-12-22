@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\ClientComponents;
 use Ankamon\Core\ClientUnenrollItems;
 use Ankamon\Core\Db;
 use Ankamon\Core\DeviceLogSensorStatus;
@@ -61,6 +62,10 @@ final class DevicesApi
         (SELECT COALESCE(NULLIF(d.model, ''), NULLIF(d.model_auto, '')) FROM net_devices d WHERE d.mac IN (b.mac, b.wifi_mac)
             ORDER BY (d.mac = b.mac) IS TRUE DESC LIMIT 1) AS asset_model,
         b.ssh_ok, b.exporter_ok, b.facts - '{disk_layout,firmware_boot,uefi_vars,mem_spd,components}'::text[] AS facts, b.etap,
+        -- İstemci ekleme (katılım) betiğinin bu cihazdaki kurulu sürümü ve tarihi (facts.components.marks.katilim; worker
+        -- executor/components.py). Grid'in «Kurulum sürümü» sütunu bunu katalogdaki son sürümle (enroll_latest) karşılaştırır.
+        b.facts#>>'{components,marks,katilim,version}' AS enroll_version,
+        b.facts#>>'{components,marks,katilim,date}' AS enroll_date,
         -- Başarım skoru (göç 107, 7-Zip benchmark — MIPS) ve ölçüm ayrıntısı (sıkıştırma/açma derecesi, iş parçacığı, sürüm).
         b.perf_score, extract(epoch FROM b.perf_at)::bigint AS perf_at, b.perf_detail,
         b.session_username, b.session_locked, b.no_graphics, extract(epoch FROM b.session_checked_at)::bigint AS session_checked_at,
@@ -475,9 +480,36 @@ final class DevicesApi
         return $fields;
     }
 
+    /** @var array<string,array{version:?int,date:?string}> aile → katalogdaki son katılım betiği sürümü (istek başına önbellek) */
+    private static array $enrollLatestCache = [];
+
+    /** Bu ailenin katalogdaki en güncel katılım betiği sürümü ve tarihi; katılımı olmayan aile (ör. macOS) için null. */
+    private static function enrollLatest(?string $family): array
+    {
+        $family = in_array($family, ['linux', 'windows'], true) ? $family : '';
+        if ($family === '') {
+            return ['version' => null, 'date' => null];
+        }
+        if (!isset(self::$enrollLatestCache[$family])) {
+            $c = ClientComponents::enrollComponent($family);
+            self::$enrollLatestCache[$family] = [
+                'version' => $c !== null ? (int) ($c['version'] ?? 0) : null,
+                'date' => $c !== null && is_string($c['date'] ?? null) ? $c['date'] : null,
+            ];
+        }
+        return self::$enrollLatestCache[$family];
+    }
+
     private static function deviceRowForPanel(array $device): array
     {
         $device['facts'] = json_decode((string) $device['facts'], true) ?: new \stdClass();
+        // İstemci ekleme betiği sürümü (Grid «Kurulum sürümü» sütunu, kullanıcı isteği 2026-12-22): kurulu (cihazdaki iz) ve
+        // katalogdaki son sürüm — ikisi de tam sayı ya da null. İpucunda eski → yeni gösterilir (frontend ServerGrid).
+        $installed = $device['enroll_version'] ?? null;
+        $device['enroll_version'] = $installed !== null && $installed !== '' && ctype_digit((string) $installed) ? (int) $installed : null;
+        $latest = self::enrollLatest($device['os_family'] ?? null);
+        $device['enroll_latest'] = $latest['version'];
+        $device['enroll_latest_date'] = $latest['date'];
         // Donanım sınıfı (bkz. migration 018, worker netscan/hwclass.py — eklentinin sağlayıcısı doldurur); yoksa null.
         $device['etap'] = isset($device['etap']) ? json_decode((string) $device['etap'], true) : null;
         // Ekranlar alt barı: ağ arabirimleri ve TiHA otomatik kapatma geri sayımı (bkz. migration 026); yoksa null.

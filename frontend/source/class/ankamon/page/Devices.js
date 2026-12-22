@@ -138,7 +138,12 @@ qx.Class.define("ankamon.page.Devices", {
       { id: "mac_vendor", label: "Marka (MAC)", hint: "Ağ kartını üreten firma — MAC adresinden bulunur; cihazın kendi markası olmayabilir", width: 170, hidden: true, choices: true },
       { id: "brand_model", label: "Marka / model", hint: "Cihazın kendi markası ve modeli (Cihaz ayrıntıları ▸ Marka / model): elle yazılan, yoksa otomatik bulunan, o da yoksa cihazın donanım bilgisi", width: 170, hidden: true },
       // Başarım skoru (kullanıcı isteği 2026-12-13): hazır komut «Başarım skorunu ölç» (7-Zip benchmark, MIPS); başta gizli.
-      { id: "perf_score", label: "Başarım", hint: ankamon.ui.network.PerfScore.COLUMN_HINT, width: 100, hidden: true }
+      { id: "perf_score", label: "Başarım", hint: ankamon.ui.network.PerfScore.COLUMN_HINT, width: 100, hidden: true },
+      // İstemciyi ekleyen kurulum (katılım) betiğinin sürümü (kullanıcı isteği 2026-12-22): son sürümün altındaysa hücrede ⬆,
+      // ipucunda eski → yeni gösterilir; «İstemci kur & güncelle» ile güncellenir. Başta gizli.
+      { id: "enroll_version", label: "Kurulum sürümü", width: 130, hidden: true,
+        hint: "İstemciyi ekleyen kurulum (katılım) betiğinin bu cihazdaki sürümü. Son sürümün altındaysa ⬆ ile işaretlenir ve " +
+          "ipucunda eski → yeni gösterilir; hazır komut «İstemci kur & güncelle» ile en güncel betikle yeniden kurulur." }
     ];
     // Eklentilerin sütunları (ankamon.ext.Extensions.addDeviceColumn — ör. ETAP eklentisinin Tahta sınıfı): "after" sütununun
     // hemen sağına; hücre değeri __load'da spec.value(device) ile aynı konuma girer (bkz. __extCells).
@@ -198,6 +203,11 @@ qx.Class.define("ankamon.page.Devices", {
       sensors: row => {
         const device = this.__devices && this.__devices.get(row[0]);
         return device && device.sensors_at ? "Son sensör verisi: " + ankamon.util.Format.ago(device.sensors_at) : null;
+      },
+      // Kurulum betiği sürümü: eski → yeni ok işaretiyle açıklama (kullanıcı isteği 2026-12-22).
+      enroll_version: row => {
+        const device = this.__devices && this.__devices.get(row[0]);
+        return device ? ankamon.page.Devices.enrollVersionHint(device) : null;
       }
     });
     // Değerin zamanı (kullanıcı isteği 2026-12-21): anlık ölçümler MetricsApi::latest «times»ından, donanım bilgisi cihazdan
@@ -667,6 +677,36 @@ qx.Class.define("ankamon.page.Devices", {
     },
 
     /**
+     * «Kurulum sürümü» hücresi (kullanıcı isteği 2026-12-22): istemciyi ekleyen kurulum (katılım) betiğinin bu cihazdaki kurulu
+     * sürümü. İz yoksa (istemci değil ya da sürümlemeden önce kurulmuş) boş; son sürümün altındaysa sürümün yanında ⬆ (ayrıntı
+     * ipucunda). DevicesApi/NetworkApi: enroll_version (kurulu) / enroll_latest (katalogdaki son). Tek kaynak: iki grid de kullanır.
+     */
+    enrollVersionText(device) {
+      const v = device.enroll_version;
+      if (v === null || v === undefined) {
+        return "";
+      }
+      const latest = device.enroll_latest;
+      return latest !== null && latest !== undefined && v < latest ? `${v} ⬆` : String(v);
+    },
+
+    /** «Kurulum sürümü» ipucu: kurulu ve son sürüm, eski → yeni ok işaretiyle (kullanıcı isteği 2026-12-22). */
+    enrollVersionHint(device) {
+      const v = device.enroll_version;
+      if (v === null || v === undefined) {
+        return null;   // iz yok: boş hücre, ipucu da yok
+      }
+      const latest = device.enroll_latest;
+      const latestDate = device.enroll_latest_date ? ` (${device.enroll_latest_date})` : "";
+      if (latest !== null && latest !== undefined && v < latest) {
+        return `Kurulum betiği eski: sürüm ${v} → ${latest}${latestDate}. Hazır komut «İstemci kur & güncelle» ile en güncel ` +
+          "betikle istemcinin başına gidilmeden yeniden kurulur.";
+      }
+      return `İstemci en güncel kurulum betiğiyle kurulu: sürüm ${v}` +
+        (latest !== null && latest !== undefined ? latestDate : "") + ".";
+    },
+
+    /**
      * "Wi-Fi" sütunu (ui.FactsView.wifiStatus kuralı). Bağlı/bağlı değil ve ağ adı, oturum yoklaması tazeyse
      * (netifs, 30 sn — CABLE_FRESH_S) ondan alınır; donanım bilgisi (facts) yalnız ilk tanınmada/Bilgi kartında
      * toplandığından günlerce eski kalabiliyor (bağlı görünüp bağlı olmayan cihaz). Bağlıysa "Bağlı (Ağ adı)".
@@ -1001,7 +1041,8 @@ qx.Class.define("ankamon.page.Devices", {
             device.network_name || "",
             device.mac_vendor || "",
             ankamon.page.Devices.brandModel(device),
-            ankamon.ui.network.PerfScore.text(device)
+            ankamon.ui.network.PerfScore.text(device),
+            ankamon.page.Devices.enrollVersionText(device)
           ]
         };
       });

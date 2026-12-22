@@ -47,7 +47,10 @@ qx.Class.define("ankamon.ui.devices.ReadyCommandCatalog", {
     async load(devices, user) {
       const canActions = user.is_admin || (user.features || []).includes("actions");
       const actions = canActions ? ((await ankamon.io.Api.get("/actions")).actions || []) : [];
-      const extEntries = await ankamon.ext.Extensions.readyCommands(user).catch(() => []);
+      // Çekirdeğin «İstemci kur & güncelle» / «İstemciyi kaldır» hazır komutları (kullanıcı isteği 2026-12-22): eklenti
+      // komutlarıyla aynı şekilde (extEntry) kataloğa girer, onların önünde durur (ui.devices.ClientLifecycleCommands).
+      const extEntries = ankamon.ui.devices.ClientLifecycleCommands.entries(user)
+        .concat(await ankamon.ext.Extensions.readyCommands(user).catch(() => []));
       await ankamon.ui.devices.Platforms.load().catch(() => {});
       return { actions, extEntries, groups: this.groups(actions, extEntries, devices) };
     },

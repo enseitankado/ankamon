@@ -168,13 +168,23 @@ final class ClientUnenrollItems
         );
     }
 
+    /** Bilinen bütün madde kimlikleri (zamanlanmış «İstemciyi kaldır» sıfır-iz kaldırmada tümünü seçer). */
+    public static function allIds(): array
+    {
+        return array_values(array_map(static fn(array $it): string => (string) $it['id'], self::all()));
+    }
+
     /**
      * Görev parametreleri (JobsApi::spec): items — bilinen madde kimlikleri; force — cihazdaki kaldırma tamamlanamasa da
-     * (cihaza ulaşılamadı ya da bir madde başarısız) Ankamon'dan çıkar.
+     * (cihaza ulaşılamadı ya da bir madde başarısız) Ankamon'dan çıkar. all=true (zamanlanmış görev — kullanıcı isteği
+     * 2026-12-22): bilinen bütün maddeler seçilir ve force açılır (sıfır iz); worker her maddeyi ailesine göre süzer.
      * @return array{items: list<string>, force: bool}
      */
     public static function jobParams(Request $request): array
     {
+        if ($request->input('all') === true) {
+            return ['items' => self::allIds(), 'force' => true];
+        }
         $raw = $request->input('items', []);
         if (!is_array($raw)) {
             throw ApiError::badRequest('Kaldırılacak maddeler liste olmalı.');

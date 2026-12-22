@@ -56,6 +56,7 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
      */
     GROUPS: [
       { id: "commands", label: "Cihaz komutları", types: ["action", "command"] },
+      { id: "client", label: "İstemci", types: ["auto_client_enroll", "client_unenroll"] },
       { id: "checks", label: "Denetim ve anomali taraması", types: ["anomaly_scan", "after_hours_scan", "diagnose", "speedtest_run"] },
       { id: "power", label: "Ekran ve güç", types: ["wol", "wake", "sleep", "screen_lock", "screen_unlock", "logout"] },
       { id: "ankamon", label: "Ankamon (varsayılan)",
@@ -63,8 +64,21 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
           "smart_cache_update"] }
     ],
 
+    /** Ayar istemeyen türlerde /api/jobs gövdesine eklenen sabit parametreler (kullanıcı isteği 2026-12-22). */
+    FIXED_PARAMS: {
+      auto_client_enroll: { update: true },   // her zaman güncelle kipi (eski sürümle kuruluyu yeniden kurar, güncelse dokunmaz)
+      client_unenroll: { all: true }           // sıfır iz: bilinen bütün maddeler + force (Core\ClientUnenrollItems::jobParams)
+    },
+
     /** Türlerin pencerede gösterilen açıklaması (ayar istemeyen türler için). */
     HINTS: {
+      auto_client_enroll: "Seçili cihazlarda istemci ekleme (katılım) betiğini çalıştırır: yönetilemeyen (anahtarsız) onaylı " +
+        "cihazları istemci yapar, eski sürümle kurulu istemcileri güncel betikle yeniden kurar (bağlantı kopmaz), zaten güncel " +
+        "olanlara dokunmaz. Cihaz yönetici hesapları (Ayarlar ▸ Cihaz erişimi) sırayla denenir. Komutun kendi kodu yoktur; " +
+        "güncel ekleme betiğine bağlıdır.",
+      client_unenroll: "Seçili cihazlardan istemciyi SIFIR İZ bırakarak kaldırır: bütün Ankamon izleri (ekran izleme, log, " +
+        "sensör, hazır tutma, sertifika, bağlantı anahtarı, yönetim hesabı ve servisi) cihazdan silinir, cihaz kaydı ve cihaza " +
+        "özel parolası kaldırılır. Cihaza ulaşılamazsa da Ankamon'dan çıkarılır (force). Varlık standart ağ varlığı olarak kalır.",
       diagnose: "Haftalık otomatik uzak bağlantı denetiminin aynısı: sonuç Sağlık ▸ Denetle (denetim raporları) ve Sağlık ▸ Durum'a yansır. Kapalı cihazlar denetlenemez.",
       anomaly_scan: "Seçilen sürekli izleme denetimlerinin cihazda anlık yoklaması: sonuç Sağlık ▸ Denetle'ye yansır.",
       after_hours_scan: "Görev çalıştığı anda açık olan cihazları bulur ve görev sonucuna adlarıyla yazar; bulunanlar Sağlık ▸ " +
@@ -289,7 +303,7 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
           }
         } else {
           typeBody.add(new qx.ui.basic.Label(esc(this.HINTS[type] || "")).set({ rich: true, wrap: true, textColor: "app-muted" }));
-          current = { values: () => ({ type }) };
+          current = { values: () => Object.assign({ type }, this.FIXED_PARAMS[type] || {}) };
         }
       };
       typeBox.addListener("changeSelection", () => {

@@ -283,6 +283,11 @@ final class JobsApi
                 'hours' => $request->input('hours') === 'always' ? 'always' : 'facility',
                 'scope' => $request->input('scope') === 'managed' ? 'managed' : 'all',
             ], false],
+            // «İstemci kur & güncelle» hazır komutu/zamanlaması (kullanıcı isteği 2026-12-22): seçilen cihazlarda istemci
+            // ekleme (katılım) betiğini çalıştırır — kendi kodu yok, güncel betiklere bağlıdır (worker executor/auto_client_enroll.py,
+            // update kipi). Anahtarsız cihazı istemci yapar; anahtarlı ama eski/bilinmeyen sürümle kurulu cihazı güncel betikle
+            // yeniden kurar (bağlantı kopmaz); güncelse hiçbir şey yapmaz. Katılım komutunu üretmek "devices.enroll" yetkisidir.
+            'auto_client_enroll' => ['devices.enroll', 'İstemci kur & güncelle', ['update' => true], true],
             // Varlıklar / Akıllı Tahtalar sağ menüsü «İstemciyi kaldır…» (kullanıcı isteği 2026-12-10; göç 096): seçilen izler
             // cihazdan kaldırılır, cihaz kaydı silinir (Core\ClientUnenrollItems, worker executor/client_unenroll.py). Grup
             // kapsamında Yönetme düzeyi: device_ids gövdede (AssetGroupScope::guard).
