@@ -236,3 +236,9 @@ def store(conn, device_id: int, user: str | None, locked: bool | None = None) ->
                session_checked_at = now()
            WHERE id = %(id)s""",
         {"user": (user or "").strip() or None, "locked": locked, "id": device_id})
+    # Onaydan sonraki ilk başarılı giriş = istemci artık yönetilebilir: «Yeni istemci eklendi» bildirimi bu anı bekler
+    # (göç 129, SshTrustApi::feed; kullanıcı isteği 2026-12-23). Birincil anahtarla, yalnız ilk kez yazar.
+    conn.execute(
+        """UPDATE device_ssh_trust SET first_managed_at = now()
+            WHERE device_id = %s AND first_managed_at IS NULL AND first_approved_at IS NOT NULL AND auth <> 'none'""",
+        (device_id,))

@@ -377,6 +377,8 @@ final class SshTrustApi
      * 2026-12-03 (kullanıcı isteği): "added" her ONAYLANAN katılım isteğinden de üretilir — zaten kayıtlı bir bilgisayar komutu
      * yeniden çalıştırdığında istemci "eklendi" derken arayüzde kart çıkmıyordu (yalnız ilk onay sayılıyordu). again = cihaz
      * bu katılımdan önce de kayıtlıydı. İstek dışı ilk onaylar (taramadan elle onay) eskisi gibi güven kaydından gelir.
+     * 2026-12-23 (kullanıcı isteği): yeni istemci kartı onay anında değil, istemci YÖNETİLEBİLİR olunca (first_managed_at,
+     * göç 129) çıkar; parolası/anahtarı tutmayan onaylı istemci için «eklendi» denmez.
      */
     public function feed(Request $request, array $user): array
     {
@@ -391,24 +393,27 @@ final class SshTrustApi
                FROM device_enroll_requests r
               WHERE r.status = 'pending' AND r.source = 'enroll' AND r.created_at > to_timestamp(?::float8 - 10)
              UNION ALL
+             -- Komutla yeniden katılan, zaten yönetilebilmiş bilgisayar: onay anında «yeniden eklendi».
              SELECT 'added:r' || r.id, 'added', r.id, b.id,
                     COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip), ''), COALESCE(b.hostname, ''), host(b.ip), COALESCE(b.mac, b.wifi_mac)::text,
-                    r.os, COALESCE(r.decided_by, ''), extract(epoch FROM r.decided_at)::bigint,
-                    COALESCE(t.first_approved_at < r.decided_at - interval '5 seconds', false)
+                    r.os, COALESCE(r.decided_by, ''), extract(epoch FROM r.decided_at)::bigint, true
                FROM device_enroll_requests r JOIN devices b ON b.id = r.device_id
-               LEFT JOIN device_ssh_trust t ON t.device_id = b.id
-              WHERE r.status = 'approved' AND r.decided_at > to_timestamp(?::float8 - 10)
+               JOIN device_ssh_trust t ON t.device_id = b.id
+              WHERE r.status = 'approved' AND r.source = 'enroll' AND r.decided_at > to_timestamp(?::float8 - 10)
+                AND t.first_managed_at < r.decided_at - interval '5 seconds'
              UNION ALL
-             SELECT 'added:' || b.id || ':' || extract(epoch FROM t.first_approved_at)::bigint, 'added', NULL, b.id,
+             -- Yeni istemci: yalnız YÖNETİLEBİLİR olduğu an (onaydan sonraki ilk başarılı giriş — göç 129; kullanıcı isteği
+             -- 2026-12-23). Cihaz güveninden onaylanıp parolası/anahtarı tutmayan istemci için kart çıkmaz; girilebilir olunca çıkar.
+             SELECT 'added:m' || b.id || ':' || extract(epoch FROM t.first_managed_at)::bigint, 'added', NULL, b.id,
                     COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip), ''), COALESCE(b.hostname, ''), host(b.ip), COALESCE(b.mac, b.wifi_mac)::text,
                     COALESCE((SELECT q.os FROM device_enroll_requests q WHERE q.device_id = b.id ORDER BY q.id DESC LIMIT 1), ''),
-                    t.approved_by, extract(epoch FROM t.first_approved_at)::bigint, false
+                    COALESCE((SELECT q.decided_by FROM device_enroll_requests q WHERE q.device_id = b.id AND q.status = 'approved'
+                               ORDER BY q.decided_at DESC NULLS LAST LIMIT 1), t.approved_by),
+                    extract(epoch FROM t.first_managed_at)::bigint, false
                FROM device_ssh_trust t JOIN devices b ON b.id = t.device_id
-              WHERE t.first_approved_at > to_timestamp(?::float8 - 10) AND t.auth <> 'none'
-                AND NOT EXISTS (SELECT 1 FROM device_enroll_requests q WHERE q.device_id = b.id AND q.status = 'approved'
-                                  AND q.decided_at > to_timestamp(?::float8 - 10))
+              WHERE t.first_managed_at > to_timestamp(?::float8 - 10)
               ORDER BY at LIMIT 100",
-            [$after, $after, $after, $after]
+            [$after, $after, $after]
         )];
     }
 
