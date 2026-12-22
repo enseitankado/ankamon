@@ -271,7 +271,10 @@ def upload(device: dict, user: str, password: str, name: str, local: dict, event
         return _upload_archive(device, user, password, name, local, events, timeout)
     dst = remote_path(name)
     version = os.path.join(os.path.dirname(local["path"]), "VERSION")
+    # copy modülü tek dosyada üst dizini açmaz: araç cihaza ilk kez giderken «Destination directory /opt/<araç> does not
+    # exist» ile düşüyordu (kullanıcı bildirimi 2026-12-23, eta-112 BIOS parolası okuma). Dizin önce açılır (varsa dokunulmaz).
     res = ansible_gate.run_one(device, user, password, timeout=timeout, connect_timeout=10, tasks=[
+        {"module": "ansible.builtin.file", "args": {"path": tool["remote_dir"], "state": "directory", "mode": "0755"}},
         {"module": "ansible.builtin.copy", "args": {"src": local["path"], "dest": dst, "mode": "0755"}},
         {"module": "ansible.builtin.copy", "args": {"src": version, "dest": f"{tool['remote_dir']}/VERSION", "mode": "0644"}},
     ])

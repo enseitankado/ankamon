@@ -187,9 +187,11 @@ class ToolUploadTest(unittest.TestCase):
 
     def test_copies_tool_and_version_with_copy_module(self):
         tasks = self._upload(_res(changed=True))
-        self.assertEqual([t["module"] for t in tasks], ["ansible.builtin.copy", "ansible.builtin.copy"])
-        self.assertEqual(tasks[0]["args"], {"src": self.path, "dest": "/opt/ornek/arac.py", "mode": "0755"})
-        self.assertEqual(tasks[1]["args"]["dest"], "/opt/ornek/VERSION")
+        # Hedef dizin önce açılır: copy modülü tek dosyada üst dizini oluşturmaz (2026-12-23, eta-112 ilk kopyalama hatası).
+        self.assertEqual([t["module"] for t in tasks], ["ansible.builtin.file", "ansible.builtin.copy", "ansible.builtin.copy"])
+        self.assertEqual(tasks[0]["args"], {"path": "/opt/ornek", "state": "directory", "mode": "0755"})
+        self.assertEqual(tasks[1]["args"], {"src": self.path, "dest": "/opt/ornek/arac.py", "mode": "0755"})
+        self.assertEqual(tasks[2]["args"]["dest"], "/opt/ornek/VERSION")
         self.assertIn("kopyalandı", self.events.add.call_args.args[1])
 
     def test_unchanged_is_skipped_message(self):
