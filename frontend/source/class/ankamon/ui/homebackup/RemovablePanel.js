@@ -472,7 +472,8 @@ qx.Class.define("ankamon.ui.homebackup.RemovablePanel", {
         `<b>${names}</b>: istemciden servis, program, ayar, anahtar, kayıtlar ve geçici dosyalar silinir; Ankamon'un kurduğu ` +
         "paketler kaldırılır, hedef cihaza açılan yedek hesabının bu istemciye ait yetkisi geri alınır. İstemci başlangıç durumuna döner."
       ).set({ rich: true, wrap: true }));
-      const del = new qx.ui.form.CheckBox("Bugüne kadar alınmış yedekleri de hedeften sil");
+      // Hedef sonradan değiştiyse eski hedeflerdeki yedekler de silinir (istemcinin yedek listesi her yedeğin hedefini taşır).
+      const del = new qx.ui.form.CheckBox("Bugüne kadar alınmış yedekleri de sil (hedef değiştiyse eski hedeflerdekiler dahil)");
       win.add(del);
       const confirm = new qx.ui.form.CheckBox("Evet, yedekler geri alınamaz biçimde silinsin").set({ visibility: "excluded", textColor: "app-danger", marginLeft: 20 });
       win.add(confirm);

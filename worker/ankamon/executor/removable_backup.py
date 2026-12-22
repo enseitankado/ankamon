@@ -145,7 +145,45 @@ def public(cfg: dict | None) -> dict | None:
     for part in ("archive", "target"):
         sec = out.get(part) or {}
         sec["has_password"] = bool(sec.pop("password", ""))
+    out.pop("previous_targets", None)
     return out
+
+
+def _ssh_id(t: dict) -> tuple:
+    """SSH hedefinin kimliği (aynı yetki): Ankamon cihazı ise cihaz no, değilse sunucu + port + kullanıcı."""
+    if t.get("device_id"):
+        return ("cihaz", int(t["device_id"]))
+    return ("sunucu", t.get("host"), int(t.get("port") or 22), t.get("user"))
+
+
+def _ssh_targets(stored: dict | None) -> list[dict]:
+    """İstemcinin anahtarının yetkili olduğu bütün SSH hedefleri: şimdiki + hedef değiştikçe biriken eskiler (previous_targets).
+    Eski hedeflerin yetkisi kaldırmaya dek korunur (kullanıcı isteği 2026-12-22): «yedekleri de sil» oradaki yedekleri de silebilsin."""
+    out: list[dict] = []
+    for t in [(stored or {}).get("target") or {}] + list((stored or {}).get("previous_targets") or []):
+        if t.get("kind") == "ssh" and not any(_ssh_id(t) == _ssh_id(x) and t.get("path") == x.get("path") for x in out):
+            out.append(t)
+    return out
+
+
+def _revoke_all(conn, stored: dict | None, pub: str, did: int, user: str, password: str, disabled) -> list[str]:
+    """Kaldırmada: şimdiki ve eski bütün SSH hedeflerinde istemcinin anahtarı (ve boş kalan <cihaz> dizini) geri alınır."""
+    lines: list[str] = []
+    host = (stored or {}).get("source_host") or ""
+    for tg in _ssh_targets(stored):
+        if tg.get("device_id"):
+            try:
+                _c, tdev = _resolve_target(conn, {"target": tg})
+                r = provision_target(conn, tdev, "remove", pub, did, host, tg.get("path") or "", user, password, disabled)
+                lines += [f"{tdev['name']}: {x}" for x in (r.get("output") or "").splitlines() if x.strip()]
+            except ConfigError as e:
+                lines.append(f"Hedef cihazdaki anahtar kaldırılamadı: {e}")
+        elif tg.get("password"):
+            lines.append(f"{tg.get('host')}: " + _authorize_with_password({"target": tg}, pub, did, "remove")["output"])
+        else:
+            lines.append(f"{tg.get('host')}: istemcinin anahtarını hedefteki authorized_keys'ten elle kaldırın "
+                         f"(«{_marker(did)}» ile biten satır).")
+    return lines
 
 
 def stored_config(conn, device_id: int) -> dict | None:
@@ -345,13 +383,13 @@ def install_or_test(conn, t: dict, user: str, password: str, params: dict, mode:
     res = _setup(device, user, password, family, mode, cfg, disabled)
     out, _pub, _host = _parse(res["output"])
     lines += out
-    # Sınama hedefte de iz bırakmaz: kurulu servis aynı hedefi kullanmıyorsa sınama için verilen yetki geri alınır.
-    old = (stored or {}).get("target") or {}
-    if (mode == "test" or res["status"] != "ok") and authorized:
-        if tdev and not (old.get("kind") == "ssh" and old.get("device_id") == tdev["device_id"]):
+    # Sınama hedefte de iz bırakmaz: kurulu servis (şimdiki ya da eski hedefleri — oradaki yedekler kaldırmada silinecek)
+    # aynı hedefi kullanmıyorsa sınama için verilen yetki geri alınır.
+    held = {_ssh_id(x) for x in _ssh_targets(stored)}
+    if (mode == "test" or res["status"] != "ok") and authorized and _ssh_id(cfg["target"]) not in held:
+        if tdev:
             provision_target(conn, tdev, "remove", pub, did, host, cfg["target"]["path"], user, password, disabled)
-        elif not tdev and not (old.get("kind") == "ssh" and old.get("host") == cfg["target"]["host"]
-                               and old.get("user") == cfg["target"]["user"]):
+        else:
             _authorize_with_password(cfg, pub, did, "remove")
     if res["status"] != "ok":
         if mode == "install" and not installed_before:
@@ -359,15 +397,16 @@ def install_or_test(conn, t: dict, user: str, password: str, params: dict, mode:
         return _fail(lines, "Bağlantı ve yazma testi başarısız." if mode == "test" else "Kurulum başarısız.", res["status"])
     if mode == "install":
         from psycopg.types.json import Jsonb
-        old = (stored or {}).get("target") or {}
-        if old.get("kind") == "ssh" and old.get("device_id") and pub and old.get("device_id") != cfg["target"].get("device_id"):
-            # Hedef cihaz değişti: eskisindeki anahtar kaldırılır (oradaki yedekler yerinde kalır).
-            try:
-                _c, old_dev = _resolve_target(conn, stored)
-                provision_target(conn, old_dev, "remove", pub, did, host, old.get("path") or "", user, password, disabled)
-            except ConfigError:
-                pass
+        # Hedef değişti: eski SSH hedefinin yetkisi hemen geri alınmaz, kaydedilir (kullanıcı isteği 2026-12-22). Oradaki
+        # yedekler devre dışı bırakırken «yedekleri de sil» ile silinebilsin; yetki kaldırmada (_revoke_all) geri alınır.
+        # Samba/FTP/yerel eski hedefler için kayıt gerekmez: istemcinin yedek listesi her yedeğin hedefini kendisi taşır.
+        new_t = cfg["target"]
+        same = lambda x: x.get("kind") == "ssh" and new_t.get("kind") == "ssh" and _ssh_id(x) == _ssh_id(new_t) \
+            and x.get("path") == new_t.get("path")
+        prev = [x for x in _ssh_targets(stored) if not same(x)]
         saved = copy.deepcopy(cfg)
+        if prev:
+            saved["previous_targets"] = prev[:20]
         if tdev:
             saved["target"]["device_name"] = tdev["name"]
         saved["source_host"] = host
@@ -391,18 +430,9 @@ def remove(conn, t: dict, user: str, password: str, params: dict, disabled=froze
     lines, pub, _host = _parse(res["output"])
     if res["status"] != "ok" and res.get("rc") not in (4,):
         return _fail(lines, "Kaldırılamadı.", res["status"])
-    t_cfg = (stored or {}).get("target") or {}
-    if pub and t_cfg.get("kind") == "ssh":
-        if t_cfg.get("device_id"):
-            try:
-                _c, tdev = _resolve_target(conn, stored)
-                r = provision_target(conn, tdev, "remove", pub, did, stored.get("source_host") or "", t_cfg.get("path") or "",
-                                     user, password, disabled)
-                lines += [x for x in (r.get("output") or "").splitlines() if x.strip()]
-            except ConfigError as e:
-                lines.append(f"Hedef cihazdaki anahtar kaldırılamadı: {e}")
-        elif t_cfg.get("password"):
-            lines.append(_authorize_with_password(stored, pub, did, "remove")["output"])
+    # Yedekler (istenirse, şimdiki ve eski bütün hedeflerden) silindikten SONRA anahtarın bütün SSH hedeflerindeki yetkisi geri alınır.
+    if pub:
+        lines += _revoke_all(conn, stored, pub, did, user, password, disabled)
     conn.execute("DELETE FROM removable_backups WHERE device_id = %s", (did,))
     if res.get("rc") == 4:
         lines.append("Bazı yedekler hedeften silinemedi (yukarıdaki satırlar); kurulumun geri kalanı temizlendi.")

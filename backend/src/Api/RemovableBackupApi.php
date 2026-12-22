@@ -43,6 +43,13 @@ final class RemovableBackupApi
                 unset($cfg[$part]['password']);
             }
         }
+        // Hedef değişince yetkisi kaldırmaya dek korunan eski SSH hedefleri (bkz. worker removable_backup._ssh_targets): parolasız.
+        if (isset($cfg['previous_targets']) && is_array($cfg['previous_targets'])) {
+            $cfg['previous_targets'] = array_map(static function ($t) {
+                unset($t['password']);
+                return $t;
+            }, $cfg['previous_targets']);
+        }
         return $cfg;
     }
 
