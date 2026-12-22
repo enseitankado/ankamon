@@ -34,6 +34,9 @@
  * yazılanla satır satır karşılaştırılır ve yalnız farklı satırların düğümü değiştirilir. HTML yine üretilir (çiziciler hücre
  * dışındaki bilgiye de bakabilir), kazanç DOM'da ve yerleşimdedir.
  *
+ * Yalnız ipucu değişen satırın düğümü de yerinde kalır, ipucu metni yerinde güncellenir (__syncHints): ölçüm hücrelerinin ipucu
+ * «Ölçüldü: 3 dk. 17 sn. önce» diye başladığından (page.Devices.timedHint) metin her saniye başkadır.
+ *
  * Satırlara dokunan öteki yollar (seçim/odak biçemi, tek satır güncellemesi, kısa kaydırma) son yazılanı geçersiz kılar:
  * ardından gelen ilk tazelemede bütün satırlar yazılır.
  */
@@ -49,6 +52,38 @@ qx.Class.define("ankamon.ui.table.RowDiffPatch", {
      */
     HOLD: "$$ankamonResorting",
 
+    /**
+     * Satırın yeni HTML'i eskisinden yalnız ipuçlarıyla ayrılıyorsa bunları var olan düğüme yazar. Fare altındaki hücrenin ipucu
+     * title'da değil data-ankamon-title'dadır (ui.ToolTipPolicy).
+     * @return {Boolean} düğüm güncel; false: satır değiştirilmeli
+     */
+    __syncHints(node, before, after) {
+      const hint = / title="[^"]*"/g;
+      if (before.replace(hint, "") !== after.replace(hint, "")) {
+        return false;
+      }
+      const box = document.createElement("div");
+      box.innerHTML = after;
+      const fresh = box.firstChild;
+      const from = fresh.querySelectorAll("[title]");
+      const to = node.querySelectorAll("[title],[data-ankamon-title]");
+      if (from.length !== to.length) {
+        return false;
+      }
+      from.forEach((el, i) => {
+        const text = el.getAttribute("title");
+        const name = to[i].hasAttribute("title") ? "title" : "data-ankamon-title";
+        if (name !== "title") {
+          el.removeAttribute("title");
+          el.setAttribute(name, text);
+        }
+        if (to[i].getAttribute(name) !== text) {
+          to[i].setAttribute(name, text);
+        }
+      });
+      return node.isEqualNode(fresh);
+    },
+
     /** Uygulama açılışında bir kez çağrılır (bkz. Application.main). */
     install() {
       if (this.__installed) {
@@ -56,6 +91,7 @@ qx.Class.define("ankamon.ui.table.RowDiffPatch", {
       }
       this.__installed = true;
       const hold = this.HOLD;
+      const syncHints = this.__syncHints;
       const proto = qx.ui.table.pane.Pane.prototype;
       const draw = proto._updateAllRows;
       const forget = name => {
@@ -110,8 +146,9 @@ qx.Class.define("ankamon.ui.table.RowDiffPatch", {
           this.$$ankamonRows = { body: el.firstChild, shape, html };
           return;
         }
-        const changed = last.html ? html.map((h, i) => (h === last.html[i] ? -1 : i)).filter(i => i >= 0) : null;
+        const before = last.html;
         last.html = html;
+        const changed = before && [...html.keys()].filter(i => html[i] !== before[i] && !syncHints(body.childNodes[i], before[i], html[i]));
         if (!changed || changed.length > count / 2) {
           body.innerHTML = html.join("");
         } else if (changed.length) {
