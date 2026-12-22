@@ -54,7 +54,8 @@ qx.Class.define("ankamon.page.Devices", {
   /**
    * @param user {Map} oturum kullanıcısı
    * @param embed {Map?} Ağ ▸ Varlıklar'ın ekran görünümü bu sayfayı gömer (kullanıcı isteği 2026-12-11 — kod kopyalanmaz):
-   *   {barHost: araç çubuğunun ekleneceği kap, assets: () → {rank: Map(cihaz kaydı → Varlıklar'daki sırası), sorted: sütunla sıralı mı},
+   *   {barHost: araç çubuğunun ekleneceği kap, assets: () → {rank: Map(cihaz kaydı → Varlıklar'daki sırası), sorted: sütunla sıralı mı,
+   *   live: ölçüm sütunuyla mı sıralı (o zaman rank varsayılan sıradır, sorted false)},
    *   onList: () → Liste düğmesine basıldı, onSelect: () → kutucuk seçimi değişti (Varlıklar'ın «Grup oluştur» düğmesi sayıyı gösterir)}
    */
   construct(user, embed = null) {
@@ -69,6 +70,8 @@ qx.Class.define("ankamon.page.Devices", {
     // Sütun tanımları: hem tabloya hem de her sütunun altındaki süzgeç kutusuna aynı dizi verilir.
     // Başlıklar kısa (kullanıcı isteği; ör. üç ayrı "Disk" sütunu); "hint" tam adı verir — sütun
     // gizleme menüsünde ve süzgeç ipucunda o görünür (bkz. Base _createTable/_addColumnFilters).
+    // live: değeri her ölçümde değişen sütun; liste ona göre sıralansa da Ekranlar kutucukları yer değiştirmez (kullanıcı
+    // isteği 2026-12-23; bkz. __syncShownOrder). Eklenti sütunu da (addDeviceColumn) aynı bayrağı verebilir.
     this.__columns = [
       // KALICI KURAL (kullanıcı 2026-11-10): Durum = ağda canlı mı (Varlıklar'la aynı); SSH erişimi ayrı "Yönetilebilir".
       { id: "status", label: "Durum", width: 100, hint: "Çevrimiçi: cihaz ağda canlı (Varlıklar'daki durumla aynı — ağ taraması görüyor ya da uzaktan yönetim bağlantısı yanıt veriyor). Kapalı: ağda görülmüyor." },
@@ -111,24 +114,24 @@ qx.Class.define("ankamon.page.Devices", {
       // Hyper-Threading'de fiziksel olandan büyük çıkar, ör. i3-4000M: 2 fiziksel/4 mantıksal).
       // "CPU core" etiketi kullanıcının beklediği anlamla (fiziksel) eşleşsin diye bu kullanılır.
       { id: "cpu_phys_cores", label: "CPU core", hint: "Fiziksel çekirdek sayısı", width: 110 },
-      { id: "cpu", label: "İşlemci", width: 80 },
-      { id: "mem", label: "Bellek", width: 80 },
+      { id: "cpu", live: true, label: "İşlemci", width: 80 },
+      { id: "mem", live: true, label: "Bellek", width: 80 },
       { id: "disk", label: "Disk", hint: "Disk doluluğu", width: 70 },
       // Ağ trafiği, Mbit/sn (bkz. backend MetricsApi::latest — node_exporter sayaçlarının son tarama aralığı).
       // Başlıkta birim (kullanıcı isteği: "D:/U:Mbit/sn", hücrede yalnız sayı); ne olduğu ipucunda açıkça.
-      { id: "net_rx", label: "D:Mbit/sn", hint: "D (download / indirme): cihazın ağdan ALDIĞI trafik, Mbit/sn — son ölçüm aralığının ortalaması", width: 95 },
-      { id: "net_tx", label: "U:Mbit/sn", hint: "U (upload / yükleme): cihazın ağa GÖNDERDİĞİ trafik, Mbit/sn — son ölçüm aralığının ortalaması", width: 95 },
+      { id: "net_rx", live: true, label: "D:Mbit/sn", hint: "D (download / indirme): cihazın ağdan ALDIĞI trafik, Mbit/sn — son ölçüm aralığının ortalaması", width: 95 },
+      { id: "net_tx", live: true, label: "U:Mbit/sn", hint: "U (upload / yükleme): cihazın ağa GÖNDERDİĞİ trafik, Mbit/sn — son ölçüm aralığının ortalaması", width: 95 },
       // Sensörler (bkz. backend Core/DeviceSensors.php). Fan/pil/anakart, cihazda Super I/O sürücüsü
       // yüklüyse gelir ("Metrik izlemeyi kur" işlemi); Kasa yoksa ACPI bölgesidir.
-      { id: "temp", label: "CPU sıcaklığı", width: 100 },
-      { id: "case_temp", label: "Kasa", hint: "Kasa sıcaklığı", width: 100 },
-      { id: "disk_temp", label: "Disk", hint: "Disk sıcaklığı", width: 100 },
-      { id: "fan_rpm", label: "Fan", hint: "Fan devri", width: 90 },
-      { id: "battery_v", label: "CMOS pili", width: 80 },
+      { id: "temp", live: true, label: "CPU sıcaklığı", width: 100 },
+      { id: "case_temp", live: true, label: "Kasa", hint: "Kasa sıcaklığı", width: 100 },
+      { id: "disk_temp", live: true, label: "Disk", hint: "Disk sıcaklığı", width: 100 },
+      { id: "fan_rpm", live: true, label: "Fan", hint: "Fan devri", width: 90 },
+      { id: "battery_v", live: true, label: "CMOS pili", width: 80 },
       // Son 24 saatte sensör verisi geldi mi — Var/Yok (Varlıklar'la aynı ölçüt; backend Core\DeviceSensors::lastSeenAll).
       { id: "sensors", label: "Sensörler", hint: "Sensör verisi geliyor mu (son 24 saat)", width: 90, choices: true },
-      { id: "seen", label: "Son görülme", width: 120 },
-      { id: "log", label: "Son log", width: 120 },
+      { id: "seen", live: true, label: "Son görülme", width: 120 },
+      { id: "log", live: true, label: "Son log", width: 120 },
       // Fiziksel konum (kullanıcı isteği 2026-11-13): Varlıklar'daki ile aynı değer (bkz. ui.network.PhysicalLocation, göç 054).
       { id: "location", label: ankamon.ui.network.PhysicalLocation.LABEL, hint: ankamon.ui.network.PhysicalLocation.HINT, width: 150, choices: true },
       // Ağ (kullanıcı isteği 2026-11-27): Varlıklar'daki Ağ sütunuyla aynı — IP'nin düştüğü ağın adı, yoksa arabirim adı.
@@ -1188,7 +1191,9 @@ qx.Class.define("ankamon.page.Devices", {
       this.__settingRows = true;
       try {
         // Varlıklar grid'i sütunla sıralıysa o sıra, değilse (gömülü ya da değil) sürükle-bırak sırası.
-        this.__table.getTableModel().setData((scope && scope.sorted ? shown : this.__inScreenOrder(shown)).map(r => r.cells));
+        const steady = scope && scope.sorted ? shown : this.__inScreenOrder(shown);
+        this.__steadyIds = steady.map(r => r.device.id);
+        this.__table.getTableModel().setData(steady.map(r => r.cells));
       } finally {
         this.__settingRows = false;
       }
@@ -1210,7 +1215,20 @@ qx.Class.define("ankamon.page.Devices", {
       return ranked.concat(rows.filter(r => !rank.has(r.device.id)));
     },
 
-    /** Gösterilen cihazlar, tablonun o anki satır sırasıyla; Ekranlar kutucukları aynı sırada çizilir. */
+    /** Kutucukların tablo sıralamasından bağımsız sırası (cihaz kimlikleri; bkz. __apply, __syncShownOrder). */
+    __steadyIds: null,
+
+    /** Tablo, değeri her ölçümde değişen bir sütuna (live) göre mi sıralı. */
+    __sortedLive() {
+      const column = this.__columns[this.__table.getTableModel().getSortColumnIndex() - 2];
+      return !!(column && column.live);
+    },
+
+    /**
+     * Gösterilen cihazlar, tablonun o anki satır sırasıyla; Ekranlar kutucukları aynı sırada çizilir. Liste ölçüm sütununa göre
+     * (live — CPU, ağ trafiği, sıcaklık…) sıralıysa satırlar her tazelemede yer değiştirir; kutucuklar sıralama yokmuş gibi
+     * yerinde kalır (kullanıcı isteği 2026-12-23).
+     */
     __syncShownOrder() {
       if (!this.__rows || this.__settingRows) {
         return;
@@ -1223,6 +1241,10 @@ qx.Class.define("ankamon.page.Devices", {
         if (device) {
           shown.push(device);
         }
+      }
+      if (this.__sortedLive()) {
+        const rank = new Map((this.__steadyIds || []).map((id, i) => [id, i]));
+        shown.sort((a, b) => rank.get(a.id) - rank.get(b.id));
       }
       this.__shownDevices = shown;
       this.__pushPreview();
@@ -2610,23 +2632,26 @@ qx.Class.define("ankamon.page.Devices", {
       const sortMenu = new qx.ui.menu.Menu();
       const sortCol = model.getSortColumnIndex();
       const asc = model.isSortAscending();
-      visible.filter(({ column }) => column.label).forEach(({ column, i }) => {
+      // Ölçüm sütunları (live) kutucuk sırasını belirlemez (bkz. __syncShownOrder): burada seçenek olarak da çıkmaz.
+      const liveSort = sortCol >= offset ? this.__sortedLive() : !!(this.__embed && this.__embed.assets().live);
+      visible.filter(({ column }) => column.label && !column.live).forEach(({ column, i }) => {
         const on = sortCol === i + offset;
         const item = new qx.ui.menu.Button((on ? (asc ? "▲ " : "▼ ") : "") + labelOf(column));
         item.addListener("execute", () => model.sortByColumn(i + offset, on ? !asc : true));
         sortMenu.add(item);
       });
       sortMenu.add(new qx.ui.menu.Separator());
-      const unsort = new qx.ui.menu.Button("Sıralamayı kaldır (kutucukların sürükle-bırak sırası)").set({ enabled: sortCol >= 0 });
+      const sortedBy = !this.__sortedLive() && sortCol >= offset && this.__columns[sortCol - offset];
+      const unsort = new qx.ui.menu.Button("Sıralamayı kaldır (kutucukların sürükle-bırak sırası)").set({ enabled: !!sortedBy });
       unsort.addListener("execute", () => {
         model.clearSorting();
         this.__apply();
       });
       sortMenu.add(unsort);
-      const sortedBy = sortCol >= offset && this.__columns[sortCol - offset];
       menu.add(new qx.ui.menu.Button(sortedBy ? `Sırala (${labelOf(sortedBy)} ${asc ? "▲" : "▼"})` : "Sırala", null, null, sortMenu));
       menu.add(new qx.ui.menu.Separator());
-      menu.add(new qx.ui.menu.Button("Süzme ve sıralama Liste görünümüyle ortaktır.").set({ enabled: false }));
+      menu.add(new qx.ui.menu.Button(liveSort ? "Liste bir ölçüm sütununa göre sıralı; kutucuklar yer değiştirmez."
+        : "Süzme ve sıralama Liste görünümüyle ortaktır.").set({ enabled: false }));
 
       if (this.__previewMenu) {
         const old = this.__previewMenu;

@@ -239,12 +239,16 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             await self._open_private(int(device_id), device, user, env, target)
             return
 
+        def measure(step: str):
+            """Oturum durumunun yeniden ölçümü (konsolda oturum yokken — bkz. shared_feed._recheck): yayın kurulmaz."""
+            return self._start_remote(int(device_id), device, user, env, target, step, False)
+
         async def opener(feed):
             # Yeni yayın eşzamanlı akış sınırına sayılır (kendisi zaten listede).
             if _streams + shared_feed.active_count() - 1 >= MAX_STREAMS:
                 raise shared_feed.FeedRefused(4029, "limit")
             step = feed.key[1]   # tazelenen yayın istenenden büyük basamakta olabilir (bkz. shared_feed._shared_key)
-            port, dim, session = await self._start_remote(int(device_id), device, user, env, target, step, False)
+            port, dim, session = await measure(step)
             try:
                 await feed.start(port, remote.PROFILES[step]["wait"], dim,
                                  ["sshpass", "-e", "ssh", *_SSH_OPTS, "-W", f"127.0.0.1:{port}", target], env,
@@ -259,7 +263,7 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
 
         try:
             feed = await shared_feed.join(int(device_id), profile, self.get_argument("fresh", "0") == "1",
-                                          device["name"], opener, self.get_argument("down", "0") == "1")
+                                          device["name"], opener, self.get_argument("down", "0") == "1", measure)
         except shared_feed.FeedRefused as e:
             self.close(e.code, e.reason)
             return
