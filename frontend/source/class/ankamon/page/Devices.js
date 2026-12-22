@@ -1471,6 +1471,7 @@ qx.Class.define("ankamon.page.Devices", {
       this.__viewButtons.get("perf").setValue(this.__screenView.perf);
       this.__viewButtons.get(list ? "list" : savedPlan ? "ext:" + savedPlan.key : "screens").setValue(true);
       this.__viewReady = true;
+      ankamon.ui.devices.EkranIzlemeKvkk.guardViews(this.__viewButtons, this._user);
       return list;
     },
 
@@ -2134,7 +2135,7 @@ qx.Class.define("ankamon.page.Devices", {
       const opened = page.getVisibility() === "visible" && page.isSeeable();
       // Kullanıcı ekran izleme bildirimini onaylamadıysa hiçbir cihazın ekranı çekilmez; çerçeve yerine onayın verildiği bölüme
       // (Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme) yönlendiren bilgi gösterilir. Onay hesaba bağlıdır ve sunucuda da aranır
-      // (kullanıcı isteği 2026-12-22; bkz. ui.devices.EkranIzlemeKvkk, AuthApi::screen).
+      // (kullanıcı isteği 2026-12-22; bkz. ui.devices.EkranIzlemeKvkk, Core\ScreenConsent).
       const consented = ankamon.ui.devices.EkranIzlemeKvkk.isAccepted(this._user);
       this.__setKvkkGate(opened && !consented);
       if (!consented) {

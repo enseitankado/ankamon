@@ -28,11 +28,13 @@
 /**
  * Ekran izlemenin kişisel verilerin korunması (KVKK) bildirimi ve onayı — TEK NOKTA (kullanıcı isteği 2026-12-22). Her kullanıcı
  * kendi adına, yalnız Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme'den onaylar; kayıt sunucuda hesaba bağlıdır (PUT
- * /auth/privacy-notice, göç 128) ve ekran bağlantısı kurulurken sunucuda da aranır (AuthApi::screen). Önceki kurum onayının
+ * /auth/privacy-notice, göç 128) ve cihaz ekranını gösteren her uçta sunucuda da aranır (Core\ScreenConsent). Önceki kurum onayının
  * (settings.screen_kvkk_ack) ve Ekranlar'a ilk geçişte açılan beyan penceresinin yerini alır.
  *
- * Ekran açan her görünüm önce isAccepted(user)'a bakar (page.Devices __checkScreens, ui.DeviceOps.screen); onay yoksa
- * kullanıcı openSettings() ile bu bölüme yönlendirilir. Kurumun ve üreticinin sorumluluğunu anlatan bölüm (html) Ekranlar ▸ ?
+ * Cihaz ekranını gösteren her işlev require(user) ile başlar: onay yoksa iş yapılmaz, kullanıcı doğrudan bu bölüme götürülür
+ * (kullanıcı isteği 2026-12-23) — Ekranı göster, Bilgisayarı kullan, Ekran görüntüsü al, Ekranı başka bilgisayara aktar, Zaman
+ * çizelgesi'ndeki görüntüler, Disk kullanımı'ndan görüntü indirme, Ekranlar/Mimari görünüm düğmeleri. Sağ menünün ve araç
+ * çubuğunun «Ekran»ı da onaya dek alt menü açmaz, bu bölüme götürür (ui.DeviceOps.menu). Kurumun ve üreticinin sorumluluğunu anlatan bölüm (html) Ekranlar ▸ ?
  * yardımında da gösterilir (tek metin).
  */
 qx.Class.define("ankamon.ui.devices.EkranIzlemeKvkk", {
@@ -46,6 +48,8 @@ qx.Class.define("ankamon.ui.devices.EkranIzlemeKvkk", {
     /** Onayın verildiği Ayarlar sekmesi. */
     SETTINGS_TAB: "Cihaz erişimi",
     TEXT_HEIGHT: 320,
+    /** Cihaz ekranı gösterebilen yetkiler: biri olan kullanıcı onay bölümünü görür (sunucudaki eşi Core\ScreenConsent::VIEW_FEATURES). */
+    VIEW_FEATURES: ["screen", "logs", "logs.manage"],
 
     TITLE: "Ekran izleme — kişisel verilerin korunması (KVKK) ve sorumluluk bildirimi",
 
@@ -120,17 +124,35 @@ qx.Class.define("ankamon.ui.devices.EkranIzlemeKvkk", {
       }
     },
 
-    /** Onayın verildiği bölümü açar. */
+    /** Onayın verildiği bölümü açar; bölüm görünür alana kaydırılır ve neden açıldığı üstünde yazar (page.Settings openWith). */
     openSettings() {
-      qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "settings", tab: this.SETTINGS_TAB });
+      qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "settings", tab: this.SETTINGS_TAB, consent: true });
     },
 
-    /** Onaysız kullanıcı ekran penceresi açmak istedi: nedenini söyler, isterse bölüme götürür. */
-    async askInSettings() {
-      if (await ankamon.ui.Dialog.confirm("Cihaz ekranlarını görebilmek için ekran izleme bildirimini kendi hesabınızla onaylamanız " +
-        "gerekir.<br><br>Onay <b>Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme</b> bölümünden verilir.", "Bölümü aç")) {
-        this.openSettings();
+    /**
+     * Cihaz ekranını gösteren işlevlerin kapısı (kullanıcı isteği 2026-12-23): kullanıcı onaylamadıysa onay bölümünü açar.
+     * @return {Boolean} devam edilebilir mi
+     */
+    require(user) {
+      if (this.isAccepted(user)) {
+        return true;
       }
+      this.openSettings();
+      return false;
+    },
+
+    /**
+     * Ekran kutucuklarını açan görünüm düğmeleri (Ekranlar ve eklenti görünümleri — ör. Mimari): tıklayan onaysız kullanıcı onay
+     * bölümüne götürülür. Yalnız tıklamada (execute): kayıtlı görünüm sayfa açılırken kendiliğinden seçilince yönlendirilmez,
+     * kutucukların yerinde bilgi kutusu durur (page.Devices __buildKvkkNotice) — yoksa sayfanın kendisine hiç ulaşılamazdı.
+     * @param buttons {Map} ui.devices.ActionBar.addViewControls'un döndürdüğü id → düğme
+     */
+    guardViews(buttons, user) {
+      buttons.forEach((button, id) => {
+        if (id === "screens" || id.startsWith("ext:")) {
+          button.addListener("execute", () => this.require(user));
+        }
+      });
     },
 
     /**

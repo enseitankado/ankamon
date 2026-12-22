@@ -294,7 +294,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
     /** Çizelgede görüntü işaretine tıklama: kalıcı pencerede normal boyutta. */
     __openShot(item) {
       const shot = this.__shotOf(item);
-      if (shot) {
+      if (shot && ankamon.ui.devices.EkranIzlemeKvkk.require(this.__page._user)) {
         ankamon.ui.sessions.ScreenshotViewer.open(shot, this.__page._can("logs.manage"), () => this.__loadShots());
       }
     },

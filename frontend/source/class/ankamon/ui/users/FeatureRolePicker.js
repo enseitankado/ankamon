@@ -167,7 +167,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       { id: "sistem", label: "Sistem", hint: "Ankamon oturum denetimi, Ankamon'a kullanıcı ekleme",
         keys: ["logins", "users.create"] },
       // Ayarlar'ın bölümleri (kullanıcı isteği 2026-12-22): yetkisi olmayan bölüm sayfada hiç görünmez. Ekran izleme onayı burada
-      // yok: «Canlı ekran izleme» yetkisi olan herkes kendi onayını Ayarlar ▸ Cihaz erişimi'nden verir.
+      // yok: cihaz ekranı görebilen herkes (EkranIzlemeKvkk.VIEW_FEATURES) kendi onayını Ayarlar ▸ Cihaz erişimi'nden verir.
       { id: "ayarlar", label: "Ayarlar",
         hint: "Kuruluş, cihaz yönetici hesapları, cihaz güveni, sunucunun ağı — bölüm başına Görür / Yönetir. Varlık erişimi gruplarla "
           + "sınırlı kullanıcıda geçmez (bu ayarlar bütün tesisi etkiler)",
