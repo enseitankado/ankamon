@@ -65,7 +65,7 @@ class FakeConn:
             key = params[0]
             return _Rows([{"value": self.settings[key]}] if key in self.settings else [])
         if "FROM devices b JOIN device_ssh_trust" in sql:
-            return _Rows([self.device])
+            return _Rows([{"katilim_mark": None, **self.device}])
         if sql.startswith("SELECT auth, key_error FROM device_ssh_trust"):
             keyed = self.keyed_after and self.ran_enroll
             return _Rows([{"auth": "key" if keyed else "password", "key_error": ""}])
@@ -203,6 +203,63 @@ class WorkTest(unittest.TestCase):
         result, calls = self._run(conn, lambda *a, **k: _ok())
         self.assertEqual(result["status"], "ok")
         self.assertEqual(calls, [])
+
+    # «İstemci kur & güncelle» (update=True) sürüm geçidi (kullanıcı isteği 2026-12-22): anahtarlı cihaz kurulu katılım
+    # betiği sürümü katalogdakiyle aynıysa dokunulmaz; eski ya da bilinmeyen sürümse betik cihazda yeniden çalıştırılır.
+    def _run_update(self, conn, gate, latest, installed_after=None):
+        patches = self._patches(conn, gate)
+        patches.append(mock.patch.object(ex, "_latest_enroll_version", return_value=latest))
+        if installed_after is not None:
+            patches.append(mock.patch.object(ex, "_installed_on_device", return_value=installed_after))
+        for p in patches:
+            p.start()
+        try:
+            return ex.work(conn, {"device_id": 7, "name": "B Blok"}, update=True), ex.ansible_gate.run_one.call_args_list
+        finally:
+            for p in patches:
+                p.stop()
+
+    def test_update_skips_when_already_latest(self):
+        conn = FakeConn({"admin_accounts": ACCOUNTS},
+                        {"ip": "192.0.2.10", "family": "linux", "auth": "key", "key_error": "", "pinned": True,
+                         "katilim_mark": {"version": 1, "date": "2026-12-22"}})
+        result, calls = self._run_update(conn, lambda *a, **k: _ok(), latest=1)
+        self.assertEqual(result["status"], "ok")
+        self.assertIn("zaten en güncel", result["output"])
+        self.assertEqual(calls, [])
+
+    def test_update_reenrolls_when_outdated(self):
+        conn = FakeConn({"admin_accounts": ACCOUNTS},
+                        {"ip": "192.0.2.10", "family": "linux", "auth": "key", "key_error": "", "pinned": True,
+                         "katilim_mark": {"version": 1, "date": "2026-12-01"}})
+
+        def gate(device, user, password, command=None, **kw):
+            return _ok("0\n") if command == "id -u" else _ok("tamam")
+        result, calls = self._run_update(conn, gate, latest=2, installed_after=2)
+        self.assertEqual(result["status"], "ok")
+        self.assertIn("yeniden kuruldu", result["output"])
+        self.assertTrue(any((c.kwargs.get("command") or "").startswith("sh -c") for c in calls))
+
+    def test_update_reenrolls_when_version_unknown(self):
+        conn = FakeConn({"admin_accounts": ACCOUNTS},
+                        {"ip": "192.0.2.10", "family": "linux", "auth": "key", "key_error": "", "pinned": True,
+                         "katilim_mark": None})
+
+        def gate(device, user, password, command=None, **kw):
+            return _ok("0\n") if command == "id -u" else _ok("tamam")
+        result, calls = self._run_update(conn, gate, latest=1, installed_after=1)
+        self.assertEqual(result["status"], "ok")
+        self.assertIn("yeniden kuruldu", result["output"])
+
+    def test_update_fails_when_device_version_not_raised(self):
+        conn = FakeConn({"admin_accounts": ACCOUNTS},
+                        {"ip": "192.0.2.10", "family": "linux", "auth": "key", "key_error": "", "pinned": True,
+                         "katilim_mark": {"version": 1, "date": "2026-12-01"}})
+
+        def gate(device, user, password, command=None, **kw):
+            return _ok("0\n") if command == "id -u" else _ok("tamam")
+        result, calls = self._run_update(conn, gate, latest=2, installed_after=1)   # cihazdaki sürüm yükselmedi
+        self.assertEqual(result["status"], "failed")
 
 
 if __name__ == "__main__":
