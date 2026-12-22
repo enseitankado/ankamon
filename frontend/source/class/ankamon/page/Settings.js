@@ -29,7 +29,7 @@
  * Ayarlar: her bölüm kendi yetkisiyle görünür (kullanıcı isteği 2026-12-22; TABS, backend Core\SettingsAccess — GET /settings da
  * yalnız yetkili bölümleri döner). Herkese açık "Görünüm" (tema); "Kuruluş" (kuruluş, tesis envanter kodu, çalışma saatleri —
  * ui.FacilityWorkHoursEditor → organization.work_hours; Açık kalan cihaz anomalisi); "Cihaz erişimi" (cihaz yönetici hesapları +
- * Ekran izleme: "screen" yetkili her kullanıcının KVKK onayını verdiği TEK yer, ui.devices.EkranIzlemeKvkk); "Cihaz güveni"
+ * Ekran izleme: cihaz ekranı görebilen her kullanıcının KVKK onayını verdiği TEK yer, ui.devices.EkranIzlemeKvkk); "Cihaz güveni"
  * (ui.devices.SshTrustPanel); "Ağ" (sunucunun bilgisayar adı + kartları). "Ders saatleri" ETAP eklentisinde.
  *
  * Görür düzeyinde bölüm salt okunurdur; değiştirme "….manage" ister. Yalnız teması olan kullanıcıda sekme yoktur. "Kaydet"
@@ -60,9 +60,10 @@ qx.Class.define("ankamon.page.Settings", {
      * tek başına kaldığında sekme çizilmez, bu yüzden ötekilerden biri varken listelenir.
      */
     TABS: [
-      ["Görünüm", ["settings.organization", "settings.accounts", "screen", "settings.trust", "settings.network"]],
+      ["Görünüm", ["settings.organization", "settings.accounts", "screen", "logs", "logs.manage", "settings.trust", "settings.network"]],
       ["Kuruluş", ["settings.organization"]],
-      ["Cihaz erişimi", ["settings.accounts", "screen"]],
+      // screen, logs, logs.manage: ekran izleme onayı (ui.devices.EkranIzlemeKvkk.VIEW_FEATURES — kullanıcı isteği 2026-12-23).
+      ["Cihaz erişimi", ["settings.accounts", "screen", "logs", "logs.manage"]],
       ["Cihaz güveni", ["settings.trust"]],
       ["Ağ", ["settings.network"]]
     ]
@@ -71,6 +72,8 @@ qx.Class.define("ankamon.page.Settings", {
   members: {
     __body: null,
     __consent: null,
+    /** Kullanıcı onay isteyen bir ekran işlevinden buraya yönlendirildi: bölümler kurulunca onay bölümü gösterilir (openWith). */
+    __consentAsked: false,
     __trust: null,
     __org: null,
     __workHours: null,
@@ -126,6 +129,8 @@ qx.Class.define("ankamon.page.Settings", {
 
       let orgPage = null;
       let workHours = null;
+      let accessScroll = null;
+      let consentBox = null;
       if (allowed.has("Kuruluş")) {
         orgPage = this.__page("Kuruluş");
         // Kuruluş sekmesinin içeriği kaydırılır; kutuların hepsi aynı genişliktedir (__section varsayılanı).
@@ -161,7 +166,8 @@ qx.Class.define("ankamon.page.Settings", {
         // Bildirimle birlikte sayfa uzun: sekmenin içeriği kaydırılır.
         const accessPage = this.__page("Cihaz erişimi");
         const access = new qx.ui.container.Composite(new qx.ui.layout.VBox(12)).set({ paddingRight: 8 });
-        accessPage.add(new qx.ui.container.Scroll(access), { flex: 1 });
+        accessScroll = new qx.ui.container.Scroll(access);
+        accessPage.add(accessScroll, { flex: 1 });
         if (this._can("settings.accounts")) {
           // Cihaz yönetici hesapları (kullanıcı isteği 2026-12-21): Linux, Windows ve Samba hesapları tek listede; işletim sistemi
           // ve servis seçilerek birden çok hesap (settings.admin_accounts — backend Core\DeviceAdminAccounts eski ssh_access,
@@ -175,8 +181,8 @@ qx.Class.define("ankamon.page.Settings", {
             collect.push(() => ({ admin_accounts: accounts.values() }));
           }
         }
-        if (this._can("screen")) {
-          this.__addScreenSection(access, settings, accessPage, saveTabs, collect);
+        if (ankamon.ui.devices.EkranIzlemeKvkk.VIEW_FEATURES.some(f => this._can(f))) {
+          consentBox = this.__addScreenSection(access, settings, accessPage, saveTabs, collect);
         }
         if (this._can("settings.accounts")) {
           access.add(new qx.ui.basic.Label(
@@ -229,6 +235,11 @@ qx.Class.define("ankamon.page.Settings", {
       this._rememberTab(tabs, "settings"); // sekmeler her yüklemede yeniden kurulur; son seçili geri gelir
 
       this.__body.add(tabs, { flex: 1 });
+      if (consentBox && this.__consentAsked) {
+        // Üstteki hesap listesi uzun olabilir: yönlendirilen kullanıcı onay bölümünü aramasın.
+        qx.event.Timer.once(() => !consentBox.isDisposed() && consentBox.getBounds() && accessScroll.scrollChildIntoViewY(consentBox, "top"), this, 50);
+      }
+      this.__consentAsked = false;
 
       if (!collect.length) {
         return;
@@ -259,17 +270,31 @@ qx.Class.define("ankamon.page.Settings", {
       syncSave();
     },
 
+    /** {page: "settings", tab, consent?} ile açılış (ui.Shell __openPage). Sayfa o sırada yenilenmektedir: istek _refresh'te uygulanır. */
+    openWith(data) {
+      this.__consentAsked = !!data.consent;
+      if (data.tab) {
+        this.selectTab(data.tab);
+      }
+    },
+
     /**
-     * Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme: "screen" yetkisi olan her kullanıcı KVKK bildirimini burada kendi adına onaylar
-     * (hemen kaydedilir). «settings.screen_install» yetkilisi ayrıca ekran paylaşım programının otomatik kurulumunu açıp kapatır
+     * Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme: cihaz ekranı görebilen her kullanıcı (EkranIzlemeKvkk.VIEW_FEATURES) KVKK bildirimini
+     * burada kendi adına onaylar (hemen kaydedilir). «settings.screen_install» yetkilisi ayrıca ekran paylaşım programının otomatik kurulumunu açıp kapatır
      * (worker/ankamon/screen/__main__.py; Linux ve Windows için tek ayar). Kurulum ancak kendi onayı varken açılabilir
      * (kullanıcı isteği 2026-12-22). Görünen metinde program adı (x11vnc, UltraVNC) yok (kullanıcı isteği 2026-12-09).
      */
     __addScreenSection(target, settings, tabPage, saveTabs, collect) {
       const consent = this.__consent = ankamon.ui.devices.EkranIzlemeKvkk.consent(this._user);
       const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(10));
+      if (this.__consentAsked && !consent.checkbox.getValue()) {
+        const asked = new qx.ui.basic.Label("<b>Açmak istediğiniz ekran işlevi onayınızı bekliyor.</b> Bildirimi okuyup onayladıktan sonra " +
+          "işlevi yeniden açabilirsiniz.").set({ rich: true, wrap: true });
+        consent.checkbox.addListener("changeValue", e => asked.setVisibility(e.getData() ? "excluded" : "visible"));
+        box.add(asked);
+      }
       box.add(consent.widget);
-      let hint = "Cihazların ekranlarını görmeden ve yönetmeden önce aşağıdaki bildirimi okuyup kendi hesabınızla onaylamanız gerekir. " +
+      let hint = "Cihazların ekranlarını ve alınmış ekran görüntülerini görmeden, cihazları ekrandan yönetmeden önce aşağıdaki bildirimi okuyup kendi hesabınızla onaylamanız gerekir. " +
         "Onay hemen kaydedilir ve istediğinizde geri alınabilir.";
       if (this._can("settings.screen_install")) {
         const install = new qx.ui.form.CheckBox("Ekran paylaşım programını cihazlara otomatik kur").set({
@@ -292,7 +317,7 @@ qx.Class.define("ankamon.page.Settings", {
           "uygulanır; kurulum sürerken önizlemede \"İstemci yükleniyor…\" yazar. Kapalıyken program yalnız hazır komutla, " +
           "seçtiğiniz cihazlara kurulur.";
       }
-      this.__section(target, "Ekran izleme", hint, box, 900);
+      return this.__section(target, "Ekran izleme", hint, box, 900);
     },
 
     __disposeTrust() {
@@ -744,6 +769,7 @@ qx.Class.define("ankamon.page.Settings", {
       box.add(new qx.ui.basic.Label(hint).set({ rich: true, wrap: true, textColor: "app-muted" }));
       box.add(form);
       target.add(box);
+      return box;
     }
   }
 });

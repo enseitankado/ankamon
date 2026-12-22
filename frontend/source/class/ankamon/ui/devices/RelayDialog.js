@@ -39,6 +39,9 @@ qx.Class.define("ankamon.ui.devices.RelayDialog", {
      * @param user {Map?} oturum sahibi (çıktı penceresindeki "bir daha gösterme" tercihi)
      */
     async open(source, selected, user) {
+      if (!ankamon.ui.devices.EkranIzlemeKvkk.require(user)) {
+        return;   // aktarılan görüntü cihazın ekranıdır (kullanıcı isteği 2026-12-23; sunucu da reddeder — JobsApi SCREEN_VIEW_JOBS)
+      }
       const name = b => b.label || b.hostname || b.ip || "#" + b.id;
       let devices;
       try {

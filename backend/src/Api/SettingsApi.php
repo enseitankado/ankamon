@@ -37,6 +37,7 @@ use Ankamon\Core\Db;
 use Ankamon\Core\DeviceAdminAccounts;
 use Ankamon\Core\NetifControl;
 use Ankamon\Core\Request;
+use Ankamon\Core\ScreenConsent;
 use Ankamon\Core\Settings;
 use Ankamon\Core\SettingsAccess;
 
@@ -52,7 +53,7 @@ final class SettingsApi
     {
         $can = static fn(string $feature): bool => SettingsAccess::can($user, $feature);
         $out = [];
-        if (Auth::can($user, 'screen')) {
+        if (array_filter(ScreenConsent::VIEW_FEATURES, static fn(string $f): bool => Auth::can($user, $f))) {
             // Kullanıcının kendi ekran izleme onayı (AuthApi::me ile aynı alan; başka sekmede değişmiş olabilir).
             $out['screen_consent_at'] = PrivacyNoticeApi::acceptedAt((int) $user['id'], PrivacyNoticeApi::SCREEN_MONITORING);
         }
@@ -130,7 +131,7 @@ final class SettingsApi
         if ($request->input('screen_vnc_autoinstall') !== null) {
             // Programı cihazlara dağıtmayı yalnız ekran izleme bildirimini kendisi onaylamış kullanıcı açabilir (kapatmak serbest).
             if ($request->input('screen_vnc_autoinstall')
-                && PrivacyNoticeApi::acceptedAt((int) $user['id'], PrivacyNoticeApi::SCREEN_MONITORING) === null) {
+                && !ScreenConsent::accepted($user)) {
                 throw ApiError::badRequest('Önce ekran izleme bildirimini onaylayın.');
             }
             Settings::set('screen_vnc_autoinstall', (bool) $request->input('screen_vnc_autoinstall'));

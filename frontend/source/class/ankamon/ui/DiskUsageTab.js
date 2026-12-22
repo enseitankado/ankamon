@@ -54,6 +54,7 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
   construct(page, spec) {
     super(spec.label);
     this.__spec = spec;
+    this.__user = page._user;
     this.__canManage = page._can("logs.manage");
     this.setLayout(new qx.ui.layout.VBox(8));
     this.setPadding(8);
@@ -154,6 +155,7 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
     __spec: null,
     __downloadBtn: null,
     __canManage: false,
+    __user: null,
 
     /** Sekmenin tanımı (page.DiskUsage.openWith sekmeyi spec.mode ile bulur). */
     getSpec() {
@@ -266,6 +268,9 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
     /** Seçili kapsamları birer dosya olarak indirir (tarayıcının indirme listesine düşer). */
     __downloadMany(selected) {
       const rows = this.__downloadable(selected);
+      if (rows.length && this.__spec.showsScreens && !ankamon.ui.devices.EkranIzlemeKvkk.require(this.__user)) {
+        return;
+      }
       rows.forEach((row, i) => {
         const url = typeof this.__spec.download === "function" ? this.__spec.download(row)
           : "/api/storage/export?" + new URLSearchParams(Object.assign({ mode: this.__spec.mode }, row.scope)).toString();

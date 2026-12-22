@@ -46,7 +46,7 @@ qx.Class.define("ankamon.ui.devices.ScreenshotCapture", {
      * @return {Promise<ankamon.ui.sessions.ScreenshotViewer|null>}
      */
     async run(devices, user) {
-      if (!devices || !devices.length) {
+      if (!devices || !devices.length || !ankamon.ui.devices.EkranIzlemeKvkk.require(user)) {
         return null;
       }
       const name = b => b.label || b.hostname || b.ip || "#" + b.id;

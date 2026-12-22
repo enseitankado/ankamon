@@ -62,13 +62,16 @@ def sync_networks(conn, detected: list[dict]) -> list[dict]:
     cidrs = []
     changed = False
     for net in detected:
+        # local_ips: sunucunun bu ağdaki BÜTÜN adresleri (Varlıklar ▸ Ağlar ipucu — kullanıcı isteği 2026-12-23). Önceden
+        # kendiliğinden bulunmuş blok sunucu ona adres alınca olağan ağ olur (source = iface).
+        local_ips = [f"{ip} ({name})" for ip, (_mac, name) in net["local_macs"].items()]
         row = conn.execute(
-            """INSERT INTO net_networks (cidr, ifaces, local_ip, gateway, attached)
-               VALUES (%s, %s, %s, %s, true)
+            """INSERT INTO net_networks (cidr, ifaces, local_ip, gateway, attached, local_ips)
+               VALUES (%s, %s, %s, %s, true, %s)
                ON CONFLICT (cidr) DO UPDATE SET ifaces = EXCLUDED.ifaces, local_ip = EXCLUDED.local_ip,
-                   gateway = EXCLUDED.gateway, attached = true
+                   gateway = EXCLUDED.gateway, attached = true, local_ips = EXCLUDED.local_ips, source = 'iface', scan_iface = ''
                RETURNING id, scan_enabled, (xmax = 0) AS inserted""",
-            (net["cidr"], net["ifaces"], net["local_ip"], net["gateway"]),
+            (net["cidr"], net["ifaces"], net["local_ip"], net["gateway"], local_ips),
         ).fetchone()
         net["id"], net["scan_enabled"] = row["id"], row["scan_enabled"]
         changed |= row["inserted"]
@@ -76,7 +79,7 @@ def sync_networks(conn, detected: list[dict]) -> list[dict]:
             activity.record(conn, f"Ağ: yeni ağ bulundu — {net['cidr']} ({', '.join(net['ifaces'])})")
         cidrs.append(net["cidr"])
     gone = conn.execute(
-        "UPDATE net_networks SET attached = false WHERE attached AND NOT (cidr::text = ANY(%s)) RETURNING cidr",
+        "UPDATE net_networks SET attached = false WHERE attached AND source = 'iface' AND NOT (cidr::text = ANY(%s)) RETURNING cidr",
         (cidrs,),
     ).fetchall()
     for row in gone:
@@ -86,6 +89,107 @@ def sync_networks(conn, detected: list[dict]) -> list[dict]:
     # Cihaz keşfi (ARP) bütün bağlı ağlarda — taraması açık olanlar (Ağ sayfasındaki ağ başına anahtar): cihazlar
     # hangi bağdaştırıcıdan olursa olsun bulunsun (kullanıcı isteği 2026-11-09).
     return _scannable(detected, netroles.roles(conn), device_only=False)
+
+
+# ---- Kendiliğinden bulunan bloklar (göç 130; kullanıcı isteği 2026-12-23 — bkz. discovery.py) ----
+# Sahte ARP seli ağ listesini doldurmasın: toplam ve saatlik üst sınır.
+MAX_DISCOVERED = 64
+NEW_PER_HOUR = 8
+DHCP_KEEP_DAYS = 3
+
+
+def network_cidrs(conn) -> list[str]:
+    """Kayıtlı bütün ağlar (bağlı, bağlı olmayan ve bulunan) — bunların kapsadığı adres «yabancı» değildir."""
+    return [r["cidr"] for r in conn.execute("SELECT cidr::text AS cidr FROM net_networks").fetchall()]
+
+
+def dhcp_cidrs(conn) -> list[str]:
+    return [r["cidr"] for r in conn.execute(
+        "SELECT DISTINCT cidr::text AS cidr FROM net_dhcp_offers WHERE last_seen_at > now() - make_interval(days => %s)",
+        (DHCP_KEEP_DAYS,)).fetchall()]
+
+
+def add_discovered(conn, cidr: str, source: str, iface: str, evidence: str, gateway: str | None = None) -> bool:
+    """Yabancı bloğu ağ listesine ekler (taraması açık); zaten kayıtlıysa yalnız son görülmesi tazelenir. Eklendiyse True."""
+    if conn.execute("SELECT 1 FROM net_networks WHERE cidr = %s", (cidr,)).fetchone():
+        conn.execute("UPDATE net_networks SET seen_at = now() WHERE cidr = %s AND source <> 'iface'", (cidr,))
+        return False
+    counts = conn.execute(
+        "SELECT count(*) AS total, count(*) FILTER (WHERE discovered_at > now() - interval '1 hour') AS recent"
+        " FROM net_networks WHERE source <> 'iface'").fetchone()
+    if counts["total"] >= MAX_DISCOVERED or counts["recent"] >= NEW_PER_HOUR:
+        log.warning("yabancı blok eklenmedi (sınır: toplam %d, son saatte %d): %s — %s",
+                    counts["total"], counts["recent"], cidr, evidence)
+        return False
+    row = conn.execute(
+        """INSERT INTO net_networks (cidr, ifaces, gateway, attached, scan_enabled, source, scan_iface, evidence, discovered_at, seen_at)
+           VALUES (%s, '{}', %s, true, true, %s, %s, %s, now(), now()) ON CONFLICT (cidr) DO NOTHING RETURNING id""",
+        (cidr, gateway, source, iface, evidence[:300])).fetchone()
+    if not row:
+        return False
+    activity.record(conn, f"Ağ: yabancı blok bulundu ve taranacak — {cidr} ({evidence})", "warn")
+    bump(conn)
+    return True
+
+
+def touch_discovered(conn, cidrs: set[str]) -> None:
+    if cidrs:
+        conn.execute("UPDATE net_networks SET seen_at = now() WHERE source <> 'iface' AND cidr::text = ANY(%s)", (sorted(cidrs),))
+
+
+def discovered_for_sweep(conn, physical: list[str]) -> list[dict]:
+    """Taranacak bulunan bloklar (apply_sweep'in beklediği biçimde). Bağlılık = tarandığı fiziksel arabirim şu an açık mı.
+    targets: bloğun içindeki daha dar kayıtlı ağlar çıkarılmış parçaları (discovery.scan_targets)."""
+    from . import discovery
+    rows = conn.execute(
+        "SELECT id, cidr::text AS cidr, scan_iface, host(gateway) AS gateway, scan_enabled, attached"
+        " FROM net_networks WHERE source <> 'iface' ORDER BY cidr").fetchall()
+    others = network_cidrs(conn)
+    out = []
+    for r in rows:
+        up = r["scan_iface"] in physical
+        if up != r["attached"]:
+            conn.execute("UPDATE net_networks SET attached = %s WHERE id = %s", (up, r["id"]))
+            bump(conn)
+        if not up or not r["scan_enabled"]:
+            continue
+        targets = discovery.scan_targets(r["cidr"], others)
+        if targets:
+            out.append({"id": r["id"], "cidr": r["cidr"], "iface": r["scan_iface"], "ifaces": [r["scan_iface"]],
+                        "local_ip": None, "local_macs": {}, "gateway": r["gateway"], "scan_enabled": True,
+                        "targets": targets, "discovered": True})
+    return out
+
+
+def apply_dhcp_offers(conn, iface: str, offers: list[dict]) -> list[str]:
+    """DHCP yoklamasının teklifleri: net_dhcp_offers'a yazılır; teklif edilen alt ağ kayıtlı bir ağa eşit değilse ve hiçbir
+    ağın içinde kalmıyorsa bulunan ağ olarak eklenir. Eklenen blokları döner."""
+    import ipaddress
+    from . import discovery
+    created = []
+    for fields in offers:
+        net = discovery.offer_cidr(fields)
+        server = fields.get("Server Identifier", "").strip()
+        if net is None or not server:
+            continue
+        conn.execute(
+            """INSERT INTO net_dhcp_offers (iface, server, cidr, offered, options) VALUES (%s, %s, %s, %s, %s)
+               ON CONFLICT (iface, server, cidr) DO UPDATE SET offered = EXCLUDED.offered, options = EXCLUDED.options,
+                   last_seen_at = now()""",
+            (iface, server, str(net), fields.get("IP Offered") or None, Jsonb(fields)))
+        known = [ipaddress.ip_network(c) for c in network_cidrs(conn)]
+        if any(net == k or net.subnet_of(k) for k in known):
+            continue
+        around = fields.get("IP Offered") or net.network_address
+        block = discovery.narrow(net, around)
+        gateway = (fields.get("Router") or "").split(",")[0].strip() or None
+        evidence = f"DHCP: {server} sunucusu {fields.get('IP Offered') or '?'} adresini {net} alt ağından teklif etti ({iface})"
+        if block != net:
+            evidence += f"; blok çok büyük, {block} taranıyor"
+        if add_discovered(conn, str(block), "dhcp", iface, evidence, gateway):
+            created.append(str(block))
+    conn.execute("DELETE FROM net_dhcp_offers WHERE last_seen_at < now() - make_interval(days => %s)", (DHCP_KEEP_DAYS,))
+    return created
 
 
 def _scannable(detected: list[dict], role: dict, device_only: bool = True) -> list[dict]:

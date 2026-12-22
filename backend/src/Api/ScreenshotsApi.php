@@ -35,6 +35,7 @@ use Ankamon\Core\Audit;
 use Ankamon\Core\Db;
 use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
+use Ankamon\Core\ScreenConsent;
 use Ankamon\Core\Storage;
 
 /**
@@ -56,8 +57,9 @@ final class ScreenshotsApi
         )];
     }
 
-    public function image(Request $request, ?array $user = null): array
+    public function image(Request $request, array $user): array
     {
+        ScreenConsent::need($user);   // cihaz ekranı gösterilir: kullanıcının kendi KVKK onayı (kullanıcı isteği 2026-12-23)
         $row = Db::one('SELECT file, device_id FROM screenshots WHERE id = ?', [$request->arg('id')]) ?? throw ApiError::notFound();
         // Gizli cihazın görüntüsü ayrıcalıklı olmayan kullanıcıya verilmez (sıradan "yok"; bkz. Core\PrivilegedMode).
         if ($row['device_id'] !== null) {
@@ -96,6 +98,7 @@ final class ScreenshotsApi
     /** @return list<array<string,mixed>> */
     private function jobShots(int $jobId, array $user): array
     {
+        ScreenConsent::need($user);
         $job = Db::one(
             'SELECT j.type, j.created_by, u.username FROM jobs j LEFT JOIN users u ON u.id = j.created_by WHERE j.id = ?',
             [$jobId]
@@ -127,7 +130,8 @@ final class ScreenshotsApi
             throw ApiError::notFound('Görüntü dosyası bulunamadı.');
         }
         header('Content-Type: image/jpeg');
-        header('Cache-Control: private, max-age=86400');
+        // Her gösterimde yeniden sorulur: onayını geri alan kullanıcıya görüntü tarayıcı önbelleğinden de verilmez.
+        header('Cache-Control: private, no-cache');
         header('X-Accel-Redirect: /_screenshots/' . $file);
         exit;
     }

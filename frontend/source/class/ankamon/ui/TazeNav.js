@@ -95,14 +95,20 @@ qx.Class.define("ankamon.ui.TazeNav", {
     ICONS: {
       dashboard: "dashboard", devices: "wired", network: "network", anomalies: "health", system: "settings", sessions: "user",
       diagnose: "temperature", logs: "logs", users: "users", settings: "adjustments", diskusage: "diskUsage", backups: "archive", infra: "infra",
-      arizaservis: "tool", demirbas: "clipboard", mimari: "architecture", wifi: "wifi", schedules: "clock", extensions: "extension"
+      arizaservis: "tool", demirbas: "clipboard", mimari: "architecture", wifi: "wifi", schedules: "clock", extensions: "extension",
+      termal: "temperature"
     },
 
     /** Sekme yaprağı ("<sayfa id>:<sekme anahtarı>") → ui.IconSet simgesi. Üst düzey ve alt sayfa simgeleri ICONS'tan gelir;
      *  sekme yaprakları (ör. Sistem ▸ Eklentiler) normalde simgesizdir — burada eşlenenler simge alır (kullanıcı isteği 2026-12-22). */
     TAB_ICONS: {
-      "system:Eklentiler": "extension"
+      "system:Eklentiler": "extension", "system:Genel": "infoCircle", "system:Güncelle": "refresh",
+      "system:Zamanlanmış görevler": "clock", "diagnose:metrics": "temperature", "diagnose:ahenk": "health",
+      "diagnose:mimari": "architecture"
     },
+    /** 1. ve 2. düzeydeki her satır simgelidir (kullanıcı isteği 2026-12-23; klasik ağaçta ui.Shell TAB_ICON): eşlenmemiş sekme
+     *  yaprağı bu simgeyi alır. 3. düzey ve altı temanın kidIcons ayarına bağlı kalır. */
+    TAB_ICON_DEFAULT: "dot",
 
     /** Renk/ölçü değişkenlerinin varsayılanları («Ankamon Taze»). */
     VARS: {
@@ -647,8 +653,9 @@ qx.Class.define("ankamon.ui.TazeNav", {
       // Simgeli sekme yaprağı (ör. Sistem ▸ Eklentiler): normalde sekmeler simgesiz, eşlenenler TAB_ICONS'tan simge alır.
       const tabKey = item.getUserData("tab");
       const tabIcon = tabKey && page && !group ? ankamon.ui.TazeNav.TAB_ICONS[page.id + ":" + tabKey] : null;
-      const icon = depth === 1 ? this.__iconOf(item) : !spec.kidIcons ? null
-        : group ? (open ? "folderOpen" : "folder") : ownPage ? this.__iconOf(item) : (tabIcon || null);
+      const icon = depth === 1 ? this.__iconOf(item) : depth > 2 && !spec.kidIcons ? null
+        : group ? (open ? "folderOpen" : "folder") : ownPage ? this.__iconOf(item)
+          : (tabIcon || (depth === 2 ? ankamon.ui.TazeNav.TAB_ICON_DEFAULT : null));
       if (icon) {
         this.__el("span", "atz-ic", row).innerHTML = spec.expander === "solid" && group ? this.__solidFolder() : this.__svg(icon, depth === 1 ? (rail && spec.railText ? 19 : 16) : 15);
       } else if (spec.expander === "solid") {
@@ -658,7 +665,8 @@ qx.Class.define("ankamon.ui.TazeNav", {
       this.__el("span", "atz-text", row, text);
       if (group) {
         // Yerleşik etiketteki sayı: (çevrim içi/toplam) — bkz. Shell.__labelGroupNode.
-        const count = String(item.getLabel()).slice(group.name.length).trim();
+        // Etiketin başında simge karakteri olabilir (ui.Shell GROUP_ICON): sayı sondaki parantezden okunur.
+        const count = (String(item.getLabel()).match(/\([^()]*\)\s*$/) || [""])[0].trim();
         this.__el("span", "atz-cnt", row, spec.badges ? count.replace(/[()]/g, "") : count);
       }
       const toggle = () => item.setOpen(!item.getOpen());

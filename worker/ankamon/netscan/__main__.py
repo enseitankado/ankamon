@@ -48,7 +48,7 @@ import threading
 import time
 
 from .. import db, ssh_trust
-from . import activity, flows, ifaces, load, probe, store
+from . import activity, discovery, flows, ifaces, load, probe, store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("ankamon.netscan")
@@ -70,6 +70,10 @@ FLOW_PAUSE = 5
 # Hostname çözme (NetBIOS + ters DNS): hostname'i boş çevrim içi cihazlar tek tek adlandırılmaya çalışılır.
 HOSTNAME_RETRY_HOURS = int(os.environ.get("NETSCAN_HOSTNAME_RETRY_HOURS", "6"))
 HOSTNAME_PAUSE = 3
+# Yabancı blok keşfi (kullanıcı isteği 2026-12-23; bkz. discovery.py): pasif ARP birikimi bu aralıkla değerlendirilir; DHCP
+# sunucuları bu aralıkla yoklanır (rastgele MAC ile DISCOVER — adres almaz; havuzda geçici teklif bırakır, sık olmasın).
+ARP_FLUSH_SECONDS = int(os.environ.get("NETSCAN_ARP_FLUSH_SECONDS", "30"))
+DHCP_EVERY_MINUTES = int(os.environ.get("NETSCAN_DHCP_MINUTES", "30"))
 # «Şimdi tara» sonrası servis isteği: bu kadar dakika içinde zaten taranmış cihaz yeniden istenmez.
 SERVICE_FRESH_MINUTES = int(os.environ.get("NETSCAN_SERVICE_FRESH_MINUTES", "60"))
 
@@ -77,6 +81,7 @@ _state_lock = threading.Lock()
 _state: dict = {"phase": "starting"}
 _wake_services = threading.Event()
 _wake_shares = threading.Event()
+_wake_dhcp = threading.Event()
 # Ana döngünün son yük kararı (load.sample() iki okuma arasındaki farkı ölçtüğünden tek yerden çağrılır).
 _decision: dict = {"busy": True, "reason": "başlıyor", "interval": load.DEFER_SECONDS, "services_ok": False}
 
@@ -248,34 +253,112 @@ def _hostname_loop() -> None:
             time.sleep(30)
 
 
+_arp_watch = discovery.ArpWatch(ifaces.physical_up, lambda: [ifaces.mac_of(n) for n in ifaces.physical_up()])
+
+
+def _arp_loop() -> None:
+    """Ayrı kanal: fiziksel arabirimlerdeki ARP'yi PASİF dinler (discovery.ArpWatch, kendi iş parçacığı); ARP_FLUSH_SECONDS'ta
+    bir biriken gönderenlere bakar. Kayıtlı hiçbir ağın kapsamadığı adres yabancı bloğu ağ listesine ekler ve tarama ister
+    (kullanıcı isteği 2026-12-23). Bulunan blokların son görülmesi de buradan tazelenir."""
+    threading.Thread(target=_arp_watch.run, name="arpwatch", daemon=True).start()
+    while True:
+        time.sleep(ARP_FLUSH_SECONDS)
+        try:
+            seen = _arp_watch.take()
+            if not seen:
+                continue
+            with db.connect() as conn:
+                known = [ipaddress.ip_network(c) for c in store.network_cidrs(conn)]
+                dhcp = store.dhcp_cidrs(conn)
+                touched: set[str] = set()
+                foreign: dict[str, list] = {}
+                for ip, (mac, iface, _ts) in sorted(seen.items()):
+                    addr = ipaddress.ip_address(ip)
+                    hits = [k for k in known if addr in k]
+                    if hits:
+                        touched.add(str(max(hits, key=lambda k: k.prefixlen)))
+                        continue
+                    foreign.setdefault(str(discovery.block_for(ip, dhcp)), []).append((ip, mac, iface))
+                store.touch_discovered(conn, touched)
+                created = []
+                for block, items in foreign.items():
+                    ip, mac, iface = items[0]
+                    more = f" ve {len(items) - 1} adres daha" if len(items) > 1 else ""
+                    if store.add_discovered(conn, block, "arp", iface, f"ARP: {ip} ({mac}) {iface}{more}"):
+                        created.append(block)
+                if created:
+                    log.info("pasif ARP: yabancı blok bulundu, taranacak: %s", ", ".join(created))
+                    conn.execute("SELECT pg_notify('ankamon_netscan', 'sweep')")
+        except Exception:
+            log.exception("pasif ARP değerlendirme hatası")
+
+
+def _dhcp_loop() -> None:
+    """Ayrı kanal: her fiziksel arabirimde DHCP sunucularını yoklar (nmap broadcast-dhcp-discover; DHCP_EVERY_MINUTES'ta bir,
+    «Şimdi tara» ile hemen). Teklifler Varlıklar ▸ Ağlar ipucuna yazılır; bilinmeyen alt ağ bulunan ağ olarak taranır
+    (kullanıcı isteği 2026-12-23)."""
+    _wake_dhcp.wait(45)   # açılışta ARP taraması önce bitsin
+    while True:
+        _wake_dhcp.clear()
+        try:
+            with db.connect() as conn:
+                created, total = [], 0
+                for iface in ifaces.physical_up():
+                    offers = discovery.dhcp_discover(iface)
+                    total += len(offers)
+                    created += store.apply_dhcp_offers(conn, iface, offers)
+                    log.info("DHCP yoklaması %s: %d teklif (%s)", iface, len(offers),
+                             ", ".join(f"{o.get('Server Identifier')} → {discovery.offer_cidr(o)}" for o in offers) or "yanıt yok")
+                if total:
+                    store.bump(conn)   # ipuçları tazelensin
+                if created:
+                    log.info("DHCP: bilinmeyen alt ağ bulundu, taranacak: %s", ", ".join(created))
+                    conn.execute("SELECT pg_notify('ankamon_netscan', 'sweep')")
+        except Exception:
+            log.exception("DHCP yoklaması hatası")
+        _wake_dhcp.wait(DHCP_EVERY_MINUTES * 60)
+
+
+def _sweep_one(conn, net: dict, index: int, count: int) -> None:
+    """Tek ağın ARP taraması + hedefli doğrulama. Bulunan blokta (net["discovered"]) yalnız targets parçaları taranır,
+    arabirimin IPv4 adresi yoksa ARP yoklamasıyla (gönderen 0.0.0.0)."""
+    _set(conn, phase="sweeping", current=net["cidr"],
+         progress={"pct": 0, "found": 0, "index": index + 1, "count": count})
+    started = time.monotonic()
+    previous = conn.execute("SELECT last_scan_ms FROM net_networks WHERE id = %s", (net["id"],)).fetchone()
+
+    def report(ratio, found_count):
+        _set(conn, progress={"pct": round(ratio * 100), "found": found_count, "index": index + 1, "count": count})
+
+    spa = None if not net.get("discovered") or ifaces.has_ipv4(net["iface"]) else "0.0.0.0"
+    found = probe.arp_sweep(net["iface"], net["cidr"], on_progress=report,
+                            expected=(previous["last_scan_ms"] or 0) / 1000 or None, targets=net.get("targets"), spa=spa)
+    # Tam taramanın kaçırdıkları: bilinen cihazlar ve ARP tablosundaki adaylar hedefli doğrulanır. ARP tablosu
+    # tek başına kanıt değildir (STALE girdiler kapalı makineleri çevrim içi gösteriyordu; bkz. probe.neighbors).
+    parts = [ipaddress.ip_network(t) for t in net.get("targets") or [net["cidr"]]]
+    candidates = set(store.known_ips(conn, net["id"]))
+    candidates.update(ip for ip in probe.neighbors(net["ifaces"]).values() if any(ipaddress.ip_address(ip) in p for p in parts))
+    candidates -= set(found.values()) | set(net["local_macs"])
+    swept = len(found)
+    found.update({mac: ip for mac, ip in probe.arp_verify(net["iface"], sorted(candidates), spa=spa).items() if mac not in found})
+    log.info("hedefli doğrulama %s: %d aday, %d yanıt daha", net["cidr"], len(candidates), len(found) - swept)
+    changes = store.apply_sweep(conn, net, found)
+    ms = int((time.monotonic() - started) * 1000)
+    conn.execute("UPDATE net_networks SET last_scan_ms = %s WHERE id = %s", (ms, net["id"]))
+    log.info("varlık taraması %s%s: %d cihaz yanıt verdi, %d değişiklik, %.1f sn", net["cidr"],
+             " (bulunan blok, " + net["iface"] + ")" if net.get("discovered") else "", len(found), changes, ms / 1000)
+
+
 def _sweep(conn) -> None:
     nets = store.sync_networks(conn, ifaces.networks())
+    # Kendiliğinden bulunan yabancı bloklar da aynı turda, görüldükleri arabirimden (kullanıcı isteği 2026-12-23).
+    nets += store.discovered_for_sweep(conn, ifaces.physical_up())
     _set(conn, networks=len(nets))
     for index, net in enumerate(nets):
-        _set(conn, phase="sweeping", current=net["cidr"],
-             progress={"pct": 0, "found": 0, "index": index + 1, "count": len(nets)})
-        started = time.monotonic()
-        previous = conn.execute("SELECT last_scan_ms FROM net_networks WHERE id = %s", (net["id"],)).fetchone()
-
-        def report(ratio, count, index=index):
-            _set(conn, progress={"pct": round(ratio * 100), "found": count, "index": index + 1, "count": len(nets)})
-
-        found = probe.arp_sweep(net["iface"], net["cidr"], on_progress=report,
-                                expected=(previous["last_scan_ms"] or 0) / 1000 or None)
-        # Tam taramanın kaçırdıkları: bilinen cihazlar ve ARP tablosundaki adaylar hedefli doğrulanır. ARP tablosu
-        # tek başına kanıt değildir (STALE girdiler kapalı makineleri çevrim içi gösteriyordu; bkz. probe.neighbors).
-        subnet = ipaddress.ip_network(net["cidr"])
-        candidates = set(store.known_ips(conn, net["id"]))
-        candidates.update(ip for ip in probe.neighbors(net["ifaces"]).values() if ipaddress.ip_address(ip) in subnet)
-        candidates -= set(found.values()) | set(net["local_macs"])
-        swept = len(found)
-        found.update({mac: ip for mac, ip in probe.arp_verify(net["iface"], sorted(candidates)).items() if mac not in found})
-        log.info("hedefli doğrulama %s: %d aday, %d yanıt daha", net["cidr"], len(candidates), len(found) - swept)
-        changes = store.apply_sweep(conn, net, found)
-        ms = int((time.monotonic() - started) * 1000)
-        conn.execute("UPDATE net_networks SET last_scan_ms = %s WHERE id = %s", (ms, net["id"]))
-        log.info("varlık taraması %s: %d cihaz yanıt verdi, %d değişiklik, %.1f sn",
-                 net["cidr"], len(found), changes, ms / 1000)
+        try:
+            _sweep_one(conn, net, index, len(nets))
+        except Exception:  # bir ağın hatası (ör. arabirim tam o an düştü) ötekilerin taramasını durdurmasın
+            log.exception("varlık taraması hatası: %s", net["cidr"])
     # Tarama sonu: boş takma adları Cihazlar'dan ve bilinen takma adlardan (net_known_aliases) doldur.
     filled = store.fill_labels(conn)
     if filled:
@@ -308,6 +391,8 @@ def main() -> None:
     threading.Thread(target=_activity_loop, name="activity", daemon=True).start()
     threading.Thread(target=_flow_loop, name="flows", daemon=True).start()
     threading.Thread(target=_hostname_loop, name="hostname", daemon=True).start()
+    threading.Thread(target=_arp_loop, name="arp", daemon=True).start()
+    threading.Thread(target=_dhcp_loop, name="dhcp", daemon=True).start()
 
     next_sweep = 0.0
     # «Şimdi tara» servis isteği: makine yoğunken tarama ertelense de unutulmaz, ilk tamamlanan taramadan sonra uygulanır.
@@ -319,6 +404,8 @@ def main() -> None:
             _wake_services.set()
         if "shares" in requests:
             _wake_shares.set()
+        if "dhcp" in requests or "sweep_services" in requests:   # «Şimdi tara» DHCP sunucularını da hemen yoklar
+            _wake_dhcp.set()
         requests.clear()
         try:
             with db.connect() as conn:

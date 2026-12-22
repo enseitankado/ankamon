@@ -422,12 +422,26 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
       const style = new qx.ui.form.SelectBox();
       Object.entries(N.STYLES).forEach(([key, label]) => style.add(new qx.ui.form.ListItem(label, null, key)));
       style.setSelection([style.getSelectables(true).find(i => i.getModel() === (rule ? rule.style : "simple"))]);
-      style.setToolTipText("Basit: cihaz, ne zaman, ölçüm ve tek satır öneri. Ayrıntılı: ayrıca ne demek olduğu, bakılacak yer ve kural adı.");
+      style.setToolTipText("Basit (varsayılan): cihaz, ne zaman, ölçüm ve tek satır öneri. Ayrıntılı: ayrıca ne demek olduğu, bakılacak yer ve kural adı." +
+        "<br>Farkı örneklerle görmek için yanındaki <b>Farkı gör…</b> düğmesine basın.");
       const flags = new qx.ui.container.Composite(new qx.ui.layout.HBox(8, null));
       flags.add(enabled);
       flags.add(new qx.ui.core.Spacer(), { flex: 1 });
       flags.add(new qx.ui.basic.Label("Mesaj biçimi:").set({ alignY: "middle" }));
       flags.add(style);
+      // Seçim listesinin yanında karşılaştırma (kullanıcı isteği 2026-12-23): bu kuralın gönderebileceği bütün mesajların
+      // basit ve ayrıntılı örnekleri yan yana; yalnız ayrıntılıda olan satırlar işaretli. Pencereden biçim seçilebilir.
+      const compare = new qx.ui.form.Button("Farkı gör…").set({
+        toolTipText: "Bu kuralın gönderebileceği her mesajın Basit ve Ayrıntılı örneğini yan yana gösterir; ikisi arasında seçim yapabilirsiniz."
+      });
+      compare.addListener("execute", () => this.__compareStyles({
+        style: style.getSelection()[0].getModel(),
+        mode: mode.getSelection()[0].getModel(),
+        kinds: kindList.getChecked(),
+        ruleName: (name.getValue() || "").trim() || "Yeni kural",
+        pick: key => style.setSelection([style.getSelectables(true).find(i => i.getModel() === key)])
+      }));
+      flags.add(compare);
       top.add(flags, { row: 4, column: 1 });
       win.add(top);
       const hint = new qx.ui.basic.Label("").set({ rich: true, wrap: true, textColor: "app-muted", allowGrowX: true });
@@ -499,6 +513,122 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
         }
       });
       ankamon.ui.Dialog.buttons(win, [ok]);
+      win.open();
+    },
+
+    /**
+     * «Basit / Ayrıntılı» karşılaştırma penceresi (kullanıcı isteği 2026-12-23). Örnekler sunucudan (NtfyApi samples — worker
+     * gerçek biçimleyiciyle, uydurma bir cihazla üretir). Kural canlıysa seçili türlerin (hiçbiri seçili değilse hepsinin) anlık
+     * bildirimleri ve mesai dışı toplu bildirimi, özetse özet bildirimi; «Bütün mesajlar» hepsini gösterir.
+     * @param opts {Map} style, mode, kinds, ruleName, pick(style)
+     */
+    __compareStyles(opts) {
+      const N = ankamon.ui.anomaly.Notifications;
+      const samples = this.__data && this.__data.samples;
+      if (!samples || !samples.live) {
+        ankamon.ui.Dialog.alert("Örnek mesajlar henüz hazırlanmadı (Ankamon açıldıktan sonraki ilk dakika içinde hazırlanır). Biraz sonra yeniden deneyin.");
+        return;
+      }
+      const esc = t => qx.bom.String.escape(String(t || ""));
+      const token = samples.rule_token || "{{kural}}";
+      const fill = t => String(t || "").split(token).join(opts.ruleName);
+      const win = ankamon.ui.Dialog.window("Mesaj biçimi: Basit ile Ayrıntılı arasındaki fark", 1000);
+      win.set({ height: 680 });
+      const intro = new qx.ui.basic.Label(
+        "<b>Basit</b>: telefonda bir bakışta okunur — başlıkta cihaz ve sorun, ardından yer, ne zaman ve ölçüm, tek satır öneri.<br>" +
+        "<b>Ayrıntılı</b>: ayrıca sorunun ne demek olduğu, uzun öneri, Ankamon'da bakılacak yer ve kuralın adı yazılır." +
+        " <span style='background:rgba(255,190,0,.28);padding:0 3px'>İşaretli satırlardaki bilgi</span> yalnız ayrıntılı biçimde vardır." +
+        "<br><span style='opacity:.75'>Örnekler uydurma bir cihazla, gerçek bildirimi üreten kodla hazırlanmıştır.</span>")
+        .set({ rich: true, wrap: true, allowGrowX: true, textColor: "text" });
+      win.add(intro);
+      const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
+      bar.add(new qx.ui.basic.Label("Gösterilen:"));
+      const scope = new qx.ui.form.SelectBox();
+      scope.add(new qx.ui.form.ListItem("Bu kuralın gönderebileceği mesajlar", null, "rule"));
+      scope.add(new qx.ui.form.ListItem("Bütün mesaj türleri", null, "all"));
+      bar.add(scope);
+      bar.add(new qx.ui.core.Spacer(), { flex: 1 });
+      const pickButtons = {};
+      Object.entries(N.STYLES).forEach(([key, label]) => {
+        const b = new qx.ui.form.Button(`${label} biçimi seç`);
+        b.addListener("execute", () => {
+          opts.pick(key);
+          win.close();
+        });
+        pickButtons[key] = b;
+        bar.add(b);
+      });
+      win.add(bar);
+      // Sütun başlıkları: seçili biçim işaretli.
+      const heads = new qx.ui.container.Composite(new qx.ui.layout.HBox(10));
+      Object.entries(N.STYLES).forEach(([key, label]) => heads.add(new qx.ui.basic.Label(
+        `<b>${label}</b>${key === opts.style ? " <span style='opacity:.75'>(şu an seçili)</span>" : ""}`)
+        .set({ rich: true, textColor: "text", allowGrowX: true }), { flex: 1 }));
+      win.add(heads);
+      const list = new qx.ui.container.Composite(new qx.ui.layout.VBox(14)).set({ padding: [2, 4] });
+      const scroll = new qx.ui.container.Scroll(list);
+      win.add(scroll, { flex: 1 });
+
+      // Bir örnek kartı: telefondaki bildirim gibi kalın başlık + satırlar; ayrıntılı kartta basitte olmayan satırlar işaretli.
+      const card = (pair, other, mark) => {
+        const lines = fill(pair[1]).split("\n");
+        // Satır biçimleri iki biçimde farklı («Cihaz: …» / «… · …»): satır, BİLGİSİ basitte yoksa işaretlenir — «Etiket:» öneki
+        // atılmış sözcüklerinin (3+ harf) çoğu basit metinde geçmiyorsa (ör. Ne demek, Bakılacak yer, Kural, tarih/saat).
+        const words = t => String(t || "").toLocaleLowerCase("tr").split(/[\s·,;:()«»"'.]+/).filter(w => w.length >= 3);
+        const pool = new Set(words(fill(other ? other[0] + "\n" + other[1] : "")));
+        const extra = l => {
+          const w = words(l.replace(/^[^:]{1,30}:\s*/, ""));
+          return w.length > 0 && w.filter(x => pool.has(x)).length / w.length < 0.6;
+        };
+        const body = lines.map(l => {
+          const html = esc(l) || "&nbsp;";
+          return mark && l.trim() && extra(l) ? `<div style="background:rgba(255,190,0,.28);border-radius:3px;padding:0 3px">${html}</div>` : `<div style="padding:0 3px">${html}</div>`;
+        }).join("");
+        const text = fill(pair[0]) + "\n" + fill(pair[1]);
+        const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(4)).set({
+          padding: [8, 10], backgroundColor: "surface", allowGrowY: true,
+          decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "app-border", radius: 8 })
+        });
+        box.add(new qx.ui.basic.Label(`<b>${esc(fill(pair[0]))}</b>${body}` +
+          `<div style="opacity:.6;font-size:90%;margin-top:4px">${lines.length + 1} satır · ${[...text].length} karakter</div>`)
+          .set({ rich: true, wrap: true, selectable: true, allowGrowX: true, textColor: "text" }));
+        return box;
+      };
+      const section = (title, entry) => {
+        if (!entry || !entry.simple || !entry.detailed) {
+          return;
+        }
+        list.add(new qx.ui.basic.Label(`<b>${esc(title)}</b>`).set({ rich: true, textColor: "text" }));
+        const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(10));
+        row.add(card(entry.simple, entry.detailed, false), { flex: 1 });
+        row.add(card(entry.detailed, entry.simple, true), { flex: 1 });
+        list.add(row);
+      };
+      const render = () => {
+        list.removeAll().forEach(w => w.dispose());
+        const all = scope.getSelection()[0].getModel() === "all";
+        const kinds = Object.keys(samples.live);
+        const chosen = all || !opts.kinds.length ? kinds : kinds.filter(k => opts.kinds.includes(k));
+        const live = all || opts.mode === "live";
+        const label = k => (this.__data.kinds[k] && this.__data.kinds[k].label) || samples.live[k].label || k;
+        if (live) {
+          chosen.sort((a, b) => label(a).localeCompare(label(b), "tr")).forEach(k => section(`${label(k)} — anomali başlayınca`, samples.live[k]));
+          if (all || !opts.kinds.length || opts.kinds.includes("after_hours_on")) {
+            section(`${samples.after_hours_label || "Açık kalan cihaz"} — mesai dışında toplu bildirim (günde en çok 3)`, samples.after_hours);
+          }
+        }
+        if (all || opts.mode === "summary") {
+          section("Düzenli özet", samples.summary);
+        }
+        if (!list.getChildren().length) {
+          list.add(new qx.ui.basic.Label("Bu kuralın seçimiyle gösterilecek örnek yok; «Bütün mesaj türleri»ni seçin.").set({ textColor: "app-muted" }));
+        }
+      };
+      scope.addListener("changeSelection", render);
+      render();
+      const close = new qx.ui.form.Button("Kapat");
+      close.addListener("execute", () => win.close());
+      ankamon.ui.Dialog.buttons(win, [close]);
       win.open();
     },
 

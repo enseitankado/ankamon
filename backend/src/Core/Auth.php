@@ -91,7 +91,9 @@ final class Auth
         $row['locked'] = $locked;
         // Ayrıcalıklı kip (bkz. Core\PrivilegedMode): yalnız doğru sırrı girip süresi (privileged_until) dolmamış oturum
         // ayrıcalıklıdır; kilitli oturum asla. Karar istemciden gelen hiçbir şeye değil, bu sunucu durumuna dayanır.
-        $row['privileged'] = !$locked && in_array($row['priv_active'] ?? null, [true, 't', 1, '1'], true);
+        // Yalnız sistem sahibinin oturumu (kullanıcı isteği 2026-12-23): başka hesapta privileged_until kalmış olsa da sayılmaz.
+        $row['privileged'] = !$locked && $row['username'] === self::ADMIN_USERNAME
+            && in_array($row['priv_active'] ?? null, [true, 't', 1, '1'], true);
         unset($row['priv_active']);
         unset($row['locked_at'], $row['unlock_failures'], $row['action_age']);
         $row['login_session_id'] = $row['login_session_id'] === null ? null : (int) $row['login_session_id'];

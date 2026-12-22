@@ -103,3 +103,22 @@ def networks() -> list[dict]:
         entry["local_macs"][str(iface.ip)] = (mac_of(name), name)
         entry["gateway"] = entry["gateway"] or gateways.get(name)
     return list(found.values())
+
+
+def physical_up() -> list[str]:
+    """Açık (operstate «down» olmayan) bütün FİZİKSEL arabirimler — IPv4 adresi olmasa da (kullanıcı isteği 2026-12-23):
+    pasif ARP dinleme ve DHCP yoklaması adressiz bir bacakta (ör. başka VLAN'a takılı ikinci kart) da yabancı bloğu görür."""
+    try:
+        names = sorted(os.listdir(_SYS))
+    except OSError:
+        return []
+    return [n for n in names if _physical(n) and _read(os.path.join(_SYS, n, "operstate")) != "down"]
+
+
+def has_ipv4(name: str) -> bool:
+    """Arabirimin IPv4 adresi var mı (yoksa arp-scan kaynak adresi 0.0.0.0 ile — ARP yoklaması — çalıştırılır)."""
+    try:
+        out = subprocess.run(["ip", "-o", "-4", "addr", "show", "dev", name], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return " inet " in out

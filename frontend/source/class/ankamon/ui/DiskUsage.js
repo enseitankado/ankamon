@@ -172,6 +172,7 @@ qx.Class.define("ankamon.ui.DiskUsage", {
     __shotSpec() {
       const F = ankamon.util.Format;
       const spec = this.__withDisk({
+        showsScreens: true,   // indirmek kullanıcının KVKK onayını ister (ui.DiskUsageTab; sunucuda StorageExportApi)
         mode: "screenshots", size: this.__sizer("/storage/screenshots"), label: "Ekran görüntüleri", noun: "ekran görüntüsü",
         columns: this.__scopeColumns("Görüntü sayısı").map(c => (c.id === "size" ? { id: "size", label: "Boyut", width: 140 } : c)),
         load: async () => {

@@ -79,15 +79,26 @@ final class NetworkApi
     public function index(): array
     {
         $networks = Db::all(
-            "SELECT n.id, n.cidr::text AS cidr, n.name, n.ifaces, host(n.local_ip) AS local_ip,
-                    host(n.gateway) AS gateway, n.attached, n.scan_enabled, n.notes,
+            // Varlıklar ▸ Ağlar ipucu (kullanıcı isteği 2026-12-23): ağ adresi, maske, geçit, sunucunun bu ağdaki BÜTÜN adresleri
+            // (local_ips) ve ağla örtüşen son DHCP teklifleri (worker netscan DHCP yoklaması, net_dhcp_offers — göç 130).
+            // source/scan_iface/evidence: kendiliğinden bulunan yabancı blok (pasif ARP ya da DHCP; bkz. netscan/discovery.py).
+            "SELECT n.id, n.cidr::text AS cidr, n.name, n.ifaces, host(n.local_ip) AS local_ip, n.local_ips,
+                    host(netmask(n.cidr)) AS netmask, host(n.gateway) AS gateway, n.attached, n.scan_enabled, n.notes,
+                    n.source, n.scan_iface, n.evidence, extract(epoch FROM n.discovered_at)::bigint AS discovered_at,
+                    extract(epoch FROM n.seen_at)::bigint AS seen_at,
                     extract(epoch FROM n.last_scan_at)::bigint AS last_scan_at, n.last_scan_ms,
+                    (SELECT COALESCE(json_agg(json_build_object('iface', o.iface, 'server', host(o.server), 'cidr', o.cidr::text,
+                                     'offered', host(o.offered), 'options', o.options, 'seen_at', extract(epoch FROM o.last_seen_at)::bigint)
+                                     ORDER BY o.last_seen_at DESC), '[]')
+                       FROM net_dhcp_offers o WHERE o.cidr && n.cidr) AS dhcp,
                     count(d.id) AS devices, count(d.id) FILTER (WHERE d.online) AS online
              FROM net_networks n LEFT JOIN net_devices d ON d.network_id = n.id
-             GROUP BY n.id ORDER BY n.attached DESC, n.cidr"
+             GROUP BY n.id ORDER BY n.attached DESC, n.source = 'iface' DESC, n.cidr"
         );
         foreach ($networks as &$network) {
             $network['ifaces'] = self::pgArray((string) $network['ifaces']);
+            $network['local_ips'] = self::pgArray((string) $network['local_ips']);
+            $network['dhcp'] = json_decode((string) $network['dhcp'], true) ?: [];
         }
         unset($network);
         return ['networks' => $networks] + $this->state();
@@ -378,8 +389,9 @@ final class NetworkApi
     public function deleteNetwork(Request $request, array $user): array
     {
         $id = $request->arg('id');
-        $network = Db::one('SELECT cidr::text AS cidr, attached FROM net_networks WHERE id = ?', [$id]) ?? throw ApiError::notFound();
-        if ($network['attached']) {
+        $network = Db::one('SELECT cidr::text AS cidr, attached, source FROM net_networks WHERE id = ?', [$id]) ?? throw ApiError::notFound();
+        // Kendiliğinden bulunan blok (source arp/dhcp) her zaman silinebilir; yeniden kanıt görülürse yeniden eklenir.
+        if ($network['attached'] && $network['source'] === 'iface') {
             throw ApiError::badRequest('Sunucu bu ağa hâlâ bağlı; silinemez (taramayı kapatabilirsiniz).');
         }
         Db::exec('DELETE FROM net_networks WHERE id = ?', [$id]);

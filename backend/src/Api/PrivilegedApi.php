@@ -68,6 +68,9 @@ final class PrivilegedApi
     /** POST /api/privileged/unlock {secret} — sırrı doğrular ve bu oturumu TTL_MINUTES boyunca ayrıcalıklı yapar. */
     public function unlock(Request $request, array $user): array
     {
+        // Yalnız sistem sahibi (ankamon) açabilir (kullanıcı isteği 2026-12-23); yükseltme yalnız BU oturuma (bu tarayıcıdaki
+        // girişe — sessions satırı) yazılır, aynı anda başka yerden bağlı ankamon oturumları etkilenmez.
+        self::ownerOnly($user);
         $keys = PasswordRetryBackoff::keys(self::THROTTLE_USER, $request->ip());
         $wait = PasswordRetryBackoff::remaining($keys);
         if ($wait > 0) {
@@ -95,6 +98,14 @@ final class PrivilegedApi
         Audit::log($user, $request, 'privileged.unlock', (string) $user['username']);
         $until = (int) Db::value('SELECT extract(epoch FROM privileged_until)::bigint FROM sessions WHERE id = ?', [$user['session_id']]);
         return ['active' => true, 'until' => $until, 'ttl_minutes' => PrivilegedMode::TTL_MINUTES];
+    }
+
+    /** Ayrıcalıklı kipi yalnız sistem sahibi (Auth::ADMIN_USERNAME) kullanır; ötekine sıradan «yasak». */
+    private static function ownerOnly(array $user): void
+    {
+        if ((string) ($user['username'] ?? '') !== Auth::ADMIN_USERNAME) {
+            throw ApiError::forbidden();
+        }
     }
 
     /** POST /api/privileged/lock — bu oturumun ayrıcalığını hemen bitirir. */

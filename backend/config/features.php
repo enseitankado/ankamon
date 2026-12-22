@@ -31,7 +31,7 @@ $ozellikKatalogu = [
     'actions' => 'Uzaktan hazır işlemleri çalıştırma',
     'power' => 'Cihazları açma, kapatma, yeniden başlatma',
     'shell' => 'Cihazlarda serbest komut çalıştırma',
-    'screen' => 'Cihaz ekranlarını canlı izleme',
+    'screen' => 'Cihaz ekranlarını canlı izleme — her kullanıcı önce kendi KVKK onayını verir (Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme; bu yetkiyle kendiliğinden açılır)',
     'screen.control' => 'Cihaz ekranını uzaktan yönetme (fare/klavye ile müdahale)',
     'screen.lock' => 'Cihaz ekranını kilitleme / kilidini açma (kilitliyken cihazda büyük "Kilitli" yazısı; klavye, fare ve dokunmatik çalışmaz)',
     'cast' => 'Kendi ekranını seçili cihazlara yansıtma (cihazda tam ekran gösterilir)',
@@ -89,7 +89,8 @@ $ozellikKatalogu = [
     'system.shutdown' => 'Sistem ▸ Kapat: kapatma önizlemesini görme (açık oturumlar, süren görevler)',
     'system.shutdown.manage' => 'Sistem ▸ Kapat: Ankamon\'u (isteğe bağlı bilgisayarı da) kontrollü kapatma ve kapatmadan vazgeçme — bütün oturumlar kapanır',
     // Sistem ▸ Ayarlar'ın bölümleri (kullanıcı isteği 2026-12-22; Core\SettingsAccess): yetkisi olmayan bölüm görünmez. Ekran izleme
-    // onayı ayrı yetki istemez: "screen" yetkisi olan herkes kendi onayını Ayarlar ▸ Cihaz erişimi'nden verir. Tesis geneli
+    // onayı ayrı yetki istemez: cihaz ekranı görebilen herkes ("screen", "logs", "logs.manage" — Core\ScreenConsent) kendi onayını
+    // Ayarlar ▸ Cihaz erişimi'nden verir. Tesis geneli
     // olduklarından varlık erişimi gruplarla sınırlı kullanıcıda geçmezler.
     'settings.organization' => 'Ayarlar ▸ Kuruluş: kuruluş bilgisini, tesis envanter kodunu ve çalışma saatlerini görme',
     'settings.organization.manage' => 'Ayarlar ▸ Kuruluş: kuruluş bilgisini, tesis envanter kodunu ve çalışma saatlerini değiştirme',

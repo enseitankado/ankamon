@@ -323,9 +323,23 @@ qx.Class.define("ankamon.ui.Shell", {
       dashboard: "◈", devices: "▭", logs: "▤", sessions: "♙", metrics: "∿", users: "◉", settings: "🎚",
       webshell: "▭", screen: "▣", screenControl: "🖱", reboot: "↻", filemanager: "▦", run: "▸", shutdown: "■", wol: "▲", edit: "✎", delete: "✕",
       info: "ℹ", backup: "⬇", copy: "⧉", distribute: "⇉", collect: "⇇", bulk: "⇄", wakeScreen: "☀", sleepScreen: "☾", screenLock: "🔐", screenUnlock: "🔓", cast: "⇪", logout: "⏏", lock: "🔒", password: "🔑", diagnose: "⚕", system: "⚙", diskusage: "⛁", software: "⬢",
-      network: "⇆", subnet: "▫", taskmgr: "☷", anomalies: "✚",
+      network: "⇆", subnet: "▫", taskmgr: "☷", anomalies: "✚", backups: "⛃", infra: "⚒",
       screenshot: "📷", keyboard: "⌨", mouse: "🖱", touch: "☝", unlockInput: "🔓", relay: "⇶", relayStop: "⏹", chat: "💬", web: "🌐", webFilter: "🛡", wifi: "📶", movements: "☰", measure: "📊"
     },
+
+    /**
+     * Sol menünün 1. ve 2. düzeyindeki HER seçenek simgelidir (kullanıcı isteği 2026-12-23; kart temalarında ui.TazeNav ICONS/
+     * TAB_ICONS aynı kuralı SVG ile uygular). Sayfa düğümleri ICON'dan (noIcon yalnız 3. düzey ve altında geçerli); sekme
+     * yaprakları buradan ("<sayfa id>:<sekme anahtarı>"); eşlenmemiş sekme TAB_ICON_DEFAULT, varlık grubu GROUP_ICON alır.
+     */
+    TAB_ICON: {
+      "system:Genel": "ℹ", "system:Güncelle": "⟳", "system:Zamanlanmış görevler": "🕑", "system:Eklentiler": "📦",
+      "diagnose:metrics": "∿", "diagnose:ahenk": "⚕", "diagnose:mimari": "🏙"
+    },
+    TAB_ICON_DEFAULT: "▫",
+    GROUP_ICON: "📁",
+    /** Simge alan en derin menü düzeyi (1 = kök). */
+    ICON_DEPTH: 2,
 
     // Uzaktan işlemler kaldırıldı; işlevi Cihazlar sayfasına ve ağaç sağ menülerine taşındı.
     //
@@ -534,6 +548,12 @@ qx.Class.define("ankamon.ui.Shell", {
      */
     __hideThemeIcon(item) {
       item.getChildControl("icon").exclude();
+    },
+
+    /** Sekme yaprağının simge karakteri (1.–2. düzey; bkz. TAB_ICON): eşlenmemişse sekmenin kendi icon'u ya da varsayılan. */
+    __tabIcon(page, tab) {
+      const S = ankamon.ui.Shell;
+      return S.TAB_ICON[`${page.id}:${tab.key}`] || tab.icon || S.TAB_ICON_DEFAULT;
     },
 
     __can(feature) {
@@ -1137,13 +1157,15 @@ qx.Class.define("ankamon.ui.Shell", {
      * sekme yapraklarından SONRA, kendi alt sayfalarıyla (iç içe — ör. Bakım ▸ Anomaliler).
      * @param childrenOf {Function} sayfa id → ağaçta altında duracak sayfalar
      */
-    __buildNode(page, childrenOf) {
+    __buildNode(page, childrenOf, depth = 1) {
+      const S = ankamon.ui.Shell;
       const all = childrenOf(page.id);
       // inline alt sayfa: kendi düğümü yok, sekmeleri doğrudan bu düğümün altında (ör. Cihazlar ▸ Sensörler/Ahenk).
       const children = all.filter(child => !child.inline);
       const inlineTabs = all.filter(child => child.inline).flatMap(child => this.__tabsOf(child).map(tab => ({ page: child, tab })));
-      // noIcon: düğüm simgesiz (ICON'daki karakter sağ menüler vb. için kalır).
-      const label = `${page.noIcon ? "" : ankamon.ui.Shell.ICON[page.id] || ""} ${page.label}`.trim();
+      // noIcon: düğüm simgesiz (ICON'daki karakter sağ menüler vb. için kalır) — yalnız 3. düzey ve altında; 1. ve 2. düzey
+      // her zaman simgeli (kullanıcı isteği 2026-12-23, bkz. TAB_ICON).
+      const label = `${page.noIcon && depth > S.ICON_DEPTH ? "" : S.ICON[page.id] || (depth <= S.ICON_DEPTH ? S.TAB_ICON_DEFAULT : "")} ${page.label}`.trim();
       const tabs = this.__tabsOf(page).map(tab => ({ page, tab }));
       const branch = children.length || tabs.length || inlineTabs.length || page.selfLeaf;
       const node = branch ? new qx.ui.tree.TreeFolder(label) : new qx.ui.tree.TreeFile(label);
@@ -1168,7 +1190,7 @@ qx.Class.define("ankamon.ui.Shell", {
         this.__addRetap(node);
       }
       // first: true alt sayfalar üst düğümün kendi seçeneğinden (selfLeaf) ÖNCE (ör. Ağ ▸ Liste, Akıllı Tahtalar).
-      children.filter(child => child.first).forEach(child => node.add(this.__buildNode(child, childrenOf)));
+      children.filter(child => child.first).forEach(child => node.add(this.__buildNode(child, childrenOf, depth + 1)));
       // underSelf: alt sayfa / satır içi sekme üst düğümün kendi seçeneğinin (selfLeaf) ALTINDA (ör. Ağ ▸ Akıllı Tahtalar ▸
       // Ahenk); o zaman kendi seçeneği de klasör olur (kendisine tıklamak yine sayfayı açar).
       const underSelf = page.selfLeaf ? children.filter(child => child.underSelf && !child.first) : [];
@@ -1176,7 +1198,8 @@ qx.Class.define("ankamon.ui.Shell", {
       let selfNode = null;
       if (page.selfLeaf) {
         // Sayfanın kendisi ilk alt seçenek (ör. Cihazlar ▸ Liste): üst düğüme tıklamak bunu seçer (bkz. changeSelection).
-        const self = underSelf.length || underSelfTabs ? new qx.ui.tree.TreeFolder(page.selfLeaf) : new qx.ui.tree.TreeFile(page.selfLeaf);
+        const selfLabel = depth + 1 <= S.ICON_DEPTH ? `${S.ICON[page.id] || S.TAB_ICON_DEFAULT} ${page.selfLeaf}` : page.selfLeaf;
+        const self = underSelf.length || underSelfTabs ? new qx.ui.tree.TreeFolder(selfLabel) : new qx.ui.tree.TreeFile(selfLabel);
         selfNode = self;
         this.__hideThemeIcon(self);
         self.setUserData("page", page);
@@ -1196,7 +1219,10 @@ qx.Class.define("ankamon.ui.Shell", {
       // Eklentiler — kullanıcı isteği 2026-11-26). Sekme kullanıcıya kapalıysa alt sayfa olağan yerinde (sonda) kalır.
       const afterTab = children.filter(child => child.afterTab && !child.first && tabs.some(({ tab }) => tab.key === child.afterTab));
       tabs.concat(inlineTabs).forEach(({ page: owner, tab }) => {
-        const leaf = new qx.ui.tree.TreeFile(tab.label);
+        // Yaprağın düzeyi: doğrudan düğümün altında depth+1; kendi seçeneğinin ya da sekme grubunun altında depth+2.
+        const leafDepth = depth + (tab.group || (tab.underSelf && selfNode) ? 2 : 1);
+        const leaf = new qx.ui.tree.TreeFile(leafDepth <= S.ICON_DEPTH ? this.__tabIcon(owner, tab) + " " + tab.label : tab.label);
+        leaf.setUserData("ankamon.navText", tab.label);
         this.__hideThemeIcon(leaf);
         leaf.setUserData("page", owner);
         leaf.setUserData("tab", tab.key);
@@ -1207,13 +1233,14 @@ qx.Class.define("ankamon.ui.Shell", {
         if (!tab.group) {
           (tab.underSelf && selfNode ? selfNode : node).add(leaf);
           if (owner === page && !tab.underSelf) {
-            afterTab.filter(child => child.afterTab === tab.key).forEach(child => node.add(this.__buildNode(child, childrenOf)));
+            afterTab.filter(child => child.afterTab === tab.key).forEach(child => node.add(this.__buildNode(child, childrenOf, depth + 1)));
           }
           return;
         }
         let group = groups[tab.group];
         if (!group) {
-          group = groups[tab.group] = new qx.ui.tree.TreeFolder(tab.group);
+          group = groups[tab.group] = new qx.ui.tree.TreeFolder(depth + 1 <= S.ICON_DEPTH ? `${S.GROUP_ICON} ${tab.group}` : tab.group);
+          group.setUserData("ankamon.navText", tab.group);
           this.__hideThemeIcon(group);
           group.setUserData("page", owner);
           group.setUserData("tab", tab.key);
@@ -1224,8 +1251,8 @@ qx.Class.define("ankamon.ui.Shell", {
         }
         group.add(leaf);
       });
-      underSelf.forEach(child => selfNode.add(this.__buildNode(child, childrenOf)));
-      children.filter(child => !child.first && !underSelf.includes(child) && !afterTab.includes(child)).forEach(child => node.add(this.__buildNode(child, childrenOf)));
+      underSelf.forEach(child => selfNode.add(this.__buildNode(child, childrenOf, depth + 2)));
+      children.filter(child => !child.first && !underSelf.includes(child) && !afterTab.includes(child)).forEach(child => node.add(this.__buildNode(child, childrenOf, depth + 1)));
       if (branch && !pathOnly) {
         this.__rememberOpen(node, page.id);
       }
@@ -1542,7 +1569,7 @@ qx.Class.define("ankamon.ui.Shell", {
       // Sıra (kullanıcı isteği 2026-11-23): Oturumlar, eklenti sekmeleri (Ahenk…), Sensörler.
       const sessions = pageOf("sessions");
       if (managed && allowed(sessions)) {
-        subs.push(this.__buildNode(sessions, () => []));
+        subs.push(this.__buildNode(sessions, () => [], 3));
       }
       const diag = pageOf("diagnose");
       const diagTabs = allowed(diag) ? this.__tabsOf(diag) : [];
@@ -1617,7 +1644,9 @@ qx.Class.define("ankamon.ui.Shell", {
     __labelGroupNode(node, group) {
       const total = group.members.length;
       const online = typeof group.online === "number" ? group.online : null;
-      const label = `${group.name} (${online === null ? total : `${online}/${total}`})`;
+      // Grup düğümü simgeli (kullanıcı isteği 2026-12-23; 1.–2. düzey kuralı — bkz. TAB_ICON). ui.TazeNav sayıyı sondaki
+      // parantezden okur.
+      const label = `${ankamon.ui.Shell.GROUP_ICON} ${group.name} (${online === null ? total : `${online}/${total}`})`;
       if (node.getLabel() !== label) {
         node.setLabel(label);
       }
