@@ -43,10 +43,12 @@ from . import stream
 TYPES = ("screenshot", "input_lock", "relay_start", "relay_stop", "home_sizes",
          "password_status", "password_verify", "password_change", "open_url", "ntfy_test",
          "ssh_key_install", "ssh_root_rotate", "ssh_login_test", "ssh_hostkey_renew", "ssh_key_recovery", "ssh_key_restore",
-         "auto_client_enroll")
+         "auto_client_enroll",
+         # Yedekle/Geri al ▸ Taşınabilir Disk (kullanıcı isteği 2026-12-22; bkz. executor/removable_backup.py).
+         "removable_test", "removable_install", "removable_remove", "removable_status")
 
 # Çıktısı JSON olan görevlerde canlı pencereye yazılmaz (arayüz okur, pencere açılmaz).
-_QUIET = ("home_sizes", "password_status")
+_QUIET = ("home_sizes", "password_status", "removable_status")
 
 
 def parallel(conn, job, targets, names, results, work, after=None, quiet=None) -> None:
