@@ -44,7 +44,8 @@ istekler gönderilir. --yalniz-get ile hiçbir değiştiren istek gönderilmez (
 Kişiler dosyası (JSON): [{"ad": "yok", "cerez": "<ankamon_sid>", "atomlar": [], "kisitli": false}, ...]; "cerez" boş =
 anonim; "yonetici": true = yönetici (her rota izinli, değiştiren gönderilmez). --pasif-eklenti <ad>: sunucuda kapalı eklentinin
 rotaları herkese 403 beklenir (Router), ['pasifken' => true] işaretli yönetici uçları hariç. Kişiler/oturumlar GEÇİCİ veritabanında hazırlanır (canlıda kullanıcı açmayın);
-"screen" yetkili kişiye ekran izleme onayı satırı da yazılır (privacy_notice_dismissals «screen-monitoring»), yoksa /api/auth/screen 403 döner.
+"screen", "logs" ya da "logs.manage" yetkili kişiye ekran izleme onayı satırı da yazılır (privacy_notice_dismissals «screen-monitoring»),
+yoksa cihaz ekranı gösteren uçlar (/api/auth/screen, /api/screenshots/{id}/image, screenshot görevi …) 403 döner (Core\\ScreenConsent).
 
 Örnekler:
   # geçici backend (ayrı konteyner + geçici veritabanı):
@@ -77,7 +78,7 @@ _spec.loader.exec_module(statik)
 IC_DENETIM = {
     "GET /api/device-health": [["anomalies", "diagnose"], ["anomalies.status", "anomalies.kinds"]],
     "GET /api/network/locations": ["network", "devices", "demirbas"],
-    "PUT /api/auth/privacy-notice": ["screen"],
+    "PUT /api/auth/privacy-notice": ["screen", "logs", "logs.manage"],
 }
 # Rota atomuna EK olarak işleyicinin istediği yetkiler (her alt listeden en az biri): rota bulgu yolunu, işleyici sekme
 # yetkisini denetler (Sağlık sekmeleri — kullanıcı isteği 2026-12-10).

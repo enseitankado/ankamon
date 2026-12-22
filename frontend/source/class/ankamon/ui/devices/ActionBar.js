@@ -95,6 +95,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
 
     /** Menü maddesi → grup (menüdeki etiket, cihaz sayısı eki olmadan — bkz. DeviceOps.menuButton). */
     ITEMS: {
+      "Ekran": "watch",   // yalnız KVKK onayı beklerken yaprak (ankamon.consentGate — bkz. DeviceOps.menu)
       "Ekranı göster": "watch", "Ekran görüntüsü al": "watch", "Bilgisayarı kullan": "watch",
       "Ekranı uyandır": "power", "Ekranı uyut": "power",
       "Ekranı kilitle": "watch", "Ekran kilidini aç": "watch",
@@ -224,9 +225,12 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
     this.add(this.__count);
     this.addListener("resize", this.__queueSeparators, this);
     this.refresh();
+    // Ekran izleme onayı verildi ya da geri alındı: Ekran düğmesi alt menü ile onay bölümüne yönlendirme arasında geçer.
+    qx.event.message.Bus.subscribe(ankamon.ui.devices.EkranIzlemeKvkk.CHANGED, this.__onScreenConsent, this);
   },
 
   destruct() {
+    qx.event.message.Bus.unsubscribe(ankamon.ui.devices.EkranIzlemeKvkk.CHANGED, this.__onScreenConsent, this);
     if (this.__open) {
       this.__dropMenu(this.__open);
     }
@@ -589,6 +593,13 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       return groups;
     },
 
+    __onScreenConsent() {
+      if (!this.isDisposed()) {
+        this.__stateKey = null;   // seçim değişmedi ama menü değişti
+        this.refresh();
+      }
+    },
+
     /** Seçim boşken yalnız noSelection maddeleri çalışır: sentetik kayıt üzerinde başka madde sunulmaz. */
     __leaves(group, groups, none, count) {
       let leaves = groups.get(group.id) || [];
@@ -600,6 +611,10 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       }
       if (group.mirror) {
         const box = groups.containers && groups.containers[group.mirror];
+        const gate = !box && (groups.get(group.id) || []).find(l => l.getUserData("ankamon.consentGate"));
+        if (gate) {
+          return none ? [] : [gate];   // KVKK onayı yok: düğme alt menü açmaz, onay bölümüne götürür (kullanıcı isteği 2026-12-23)
+        }
         const own = box ? box.getChildren().filter(item => item instanceof qx.ui.menu.Button) : [];
         // extra (ör. Ekranı göster): tek cihaz şartlı birincilse çoklu seçimde konmaz.
         const single = group.single !== "primary" || count === 1;
@@ -666,13 +681,13 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
         });
         // Tek maddeli grup (ör. Demirbaş): alt menü yok, ana düğme o maddeyi çalıştırır (kullanıcı isteği 2026-12-13).
         const sole = this.__sole(group, leaves);
-        w.arrow.setVisibility(leaves.length > 1 || group.menuOnly || (!group.primary && !sole) ? "visible" : "excluded");
+        w.arrow.setVisibility(leaves.length > 1 || (group.menuOnly && !sole) || (!group.primary && !sole) ? "visible" : "excluded");
         // Birincil madde zengin ipucu taşıyorsa (userData "ankamon.menuHint", HTML — ör. Ahenk ▸ ETAP kontrol)
         // düğmede de o gösterilir; yoksa (seçim yokken madde de yok) grubun sabit hint'i (HTML, eklenti verir).
         // Düz toolTipText tek satırdır, uzun açıklama sığmaz.
         const primary = group.primary && leaves.find(l => l.getUserData("ankamon.menuKey") === group.primary);
         const rich = (primary && primary.getUserData("ankamon.menuHint")) || group.hint;
-        if (group.single === "primary" && devices.length > 1) {
+        if (group.single === "primary" && devices.length > 1 && !sole) {
           w.main.setToolTip(null);
           w.main.setToolTipText(`${group.label}: seçenekler (${group.primary} yalnız tek cihaz seçiliyken)`);
         } else if (!single) {
@@ -702,13 +717,16 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       const primary = !group.menuOnly && group.primary && leaves.find(l => l.getUserData("ankamon.menuKey") === group.primary);
       const sole = this.__sole(group, leaves);
       if (sole) {
-        return sole.getUserData("ankamon.menuKey") || group.label;
+        return (sole.getUserData("ankamon.consentGate") && sole.getToolTipText()) || sole.getUserData("ankamon.menuKey") || group.label;
       }
       return primary && primary.getEnabled() ? group.primary : `${group.label}: seçenekler`;
     },
 
-    /** Grubun tek ve alt menüsüz maddesi (menuOnly ve birincili olmayan gruplarda); yoksa null. */
+    /** Grubun tek ve alt menüsüz maddesi (menuOnly ve birincili olmayan gruplarda; KVKK onayı bekleyen Ekran'da hep); yoksa null. */
     __sole(group, leaves) {
+      if (leaves.length === 1 && leaves[0].getUserData("ankamon.consentGate")) {
+        return leaves[0];
+      }
       return !group.menuOnly && !group.primary && leaves.length === 1 && !leaves[0].getMenu() ? leaves[0] : null;
     },
 

@@ -105,7 +105,7 @@ ZAYIF_ROTA_IZINLERI: dict[str, dict[str, str]] = {
     "PUT /api/auth/nav-order": {"neden": "Kendi sol menü sırası."},
     "PUT /api/auth/screen-order": {"neden": "Kendi Ekranlar sırası."},
     "PUT /api/auth/prefs": {"neden": "Kendi arayüz tercihleri (ui_prefs)."},
-    "PUT /api/auth/privacy-notice": {"neden": "Kendi ekran izleme KVKK onayı (göç 128): işleyici 'screen' ister; başka kullanıcıya yazamaz.", "tur": "ic"},
+    "PUT /api/auth/privacy-notice": {"neden": "Kendi ekran izleme KVKK onayı (göç 128): işleyici cihaz ekranı görebilen bir yetki ister (ScreenConsent::VIEW_FEATURES); başka kullanıcıya yazamaz.", "tur": "ic"},
     "GET /api/settings": {"neden": "Ayarlar: yalnız yetkili olunan bölümler döner ('screen' + settings.* atomları, SettingsAccess).", "tur": "ic"},
     "PUT /api/settings": {"neden": "Ayarlar: alan başına settings.* atomu (SettingsApi::FIELD_FEATURES); yetkisiz alan isteği reddeder.", "tur": "ic"},
     "GET /api/auth/profile": {"neden": "Kendi profili."},

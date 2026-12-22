@@ -38,6 +38,7 @@ use Ankamon\Core\Db;
 use Ankamon\Core\PasswordRetryBackoff;
 use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
+use Ankamon\Core\ScreenConsent;
 use Ankamon\Core\Settings;
 use Ankamon\Core\SettingsAccess;
 use Ankamon\Core\Shutdown;
@@ -341,9 +342,7 @@ final class AuthApi
         }
         // Kişisel verilerin korunması: kullanıcı ekran izleme bildirimini Ayarlar'da kendisi onaylamadan ekran açılmaz. Onay sonradan
         // geri alınırsa açık bağlantıları ekran köprüsü kapatır (worker screen/scope_guard.py).
-        if (PrivacyNoticeApi::acceptedAt((int) $user['id'], PrivacyNoticeApi::SCREEN_MONITORING) === null) {
-            throw ApiError::forbidden('Ekran izleme bildirimini onaylamadınız (Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme).');
-        }
+        ScreenConsent::need($user);
         // Varlık grubu yetkileri: izlemek için Okuma, müdahale için o cihazda Yönetme gerekir.
         AssetGroupScope::apply($user);
         AssetGroupScope::guardProxiedUri(AssetGroupScope::READ);

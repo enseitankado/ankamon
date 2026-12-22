@@ -34,6 +34,7 @@ use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Db;
 use Ankamon\Core\Request;
+use Ankamon\Core\ScreenConsent;
 use Ankamon\Core\Storage;
 
 /**
@@ -58,6 +59,9 @@ final class StorageExportApi
     public function export(Request $request, array $user): array
     {
         $mode = (string) $request->query('mode', '');
+        if ($mode === 'screenshots') {
+            ScreenConsent::need($user);   // cihaz ekranlarının görüntüleri: kişisel KVKK onayı (kullanıcı isteği 2026-12-23)
+        }
         set_time_limit(0);
         Audit::log($user, $request, 'storage.export', $mode, array_filter([
             'device' => $request->query('device'), 'all' => $request->query('all'), 'name' => $request->query('name'),

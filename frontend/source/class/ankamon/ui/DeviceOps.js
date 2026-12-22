@@ -455,9 +455,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       if (!list.length) {
         return;
       }
-      // Ekran izleme onayı (KVKK) olmadan ekran penceresi de açılmaz (kullanıcı isteği 2026-12-22; sunucu da reddeder).
-      if (!ankamon.ui.devices.EkranIzlemeKvkk.isAccepted(user)) {
-        ankamon.ui.devices.EkranIzlemeKvkk.askInSettings();
+      // Ekran izleme onayı (KVKK) olmadan ekran penceresi de açılmaz, onay bölümüne gidilir (kullanıcı isteği 2026-12-22/23; sunucu da
+      // reddeder).
+      if (!ankamon.ui.devices.EkranIzlemeKvkk.require(user)) {
         return;
       }
       const control = !!user && (user.is_admin || user.features.includes("screen.control"));
@@ -1328,6 +1328,10 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const afterOthers = [];
       const own = ankamon.ext.Extensions.deviceMenuItems(device, devices, user, scope).map(item => {
         const parent = item.getUserData("ankamon.menuParent");
+        if (parent && menu.getChildren().some(c => c.getUserData("ankamon.consentGate") && c.getUserData("ankamon.menuKey") === parent)) {
+          item.destroy();   // Ekran grubu KVKK onayını bekliyor: eklentinin o gruptaki maddesi de onaydan sonra gelir
+          return null;
+        }
         const host = parent && menu.getChildren().find(c => c instanceof qx.ui.menu.Button && c.getMenu()
           && c.getUserData("ankamon.menuKey") === parent);
         if (host) {
@@ -1530,6 +1534,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // Araç çubuğu (ui.devices.ActionBar) aynı maddeleri kendi düğmelerine dağıtır — değişiklik orada da gözden geçirilir.
         const screens = sub();
         const display = sub();
+        // Ekran görebilen ama KVKK bildirimini onaylamamış kullanıcı (kullanıcı isteği 2026-12-23): «Ekran» alt menü değil, onay bölümüne
+        // götüren tek maddedir (aşağıda). Cihaz ekranını göstermeyen maddeler onay beklemez, o sürede Yönet'te durur (free).
+        const Kvkk = ankamon.ui.devices.EkranIzlemeKvkk;
+        const gated = can("screen") && !Kvkk.isAccepted(user);
+        const free = gated ? screens : display;
         // Web sitesi aç: seçili cihazlardan oturumu açık olanlarda varsayılan tarayıcıyla, tam ekran; pencerede önce ön izlenebilir
         // (bkz. ui.devices.WebsiteOpenWindow, worker executor/open_url.py). Windows'ta oturum yoklaması yok (session_username hep
         // boş): çevrimiçi Windows cihazlar listeye girer, oturum yoksa görev "açık oturum yok" der (executor/open_url_windows.py).
@@ -1574,19 +1583,20 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // yoktu (yalnız Yönet'te). İkisi de aynı işi yapar; araç çubuğu aynı adlı maddeyi bir kez gösterir (ActionBar __leaves).
         // Yönet ▸ Ekranı göster kalktı (kullanıcı isteği 2026-12-13): Ekranı göster yalnız Ekran'da. Bilgisayarı kullan (fare/klavye
         // ile müdahale) da Yönet'ten Ekran'a taşındı; ekran önizlemelerinin sağ menüsü ve araç çubuğu aynı menüden türer.
-        if (can("screen")) {
+        if (can("screen") && !gated) {
           subAdd(display, ICON.screen, "Ekranı göster" + count, () => this.screen(os("Ekranı göster", devices), user));
         }
         if (can("screen") && can("screen.control")) {
           // Fare/klavye ile müdahale tek cihazda anlamlı: çoklu seçimde de yalnız sağ tıklanan cihaz.
           // Hem Ekran hem Yönet alt menüsünde (kullanıcı isteği 2026-12-14; araç çubuğu düğmeleri bu menülerin aynasıdır).
-          [screens, display].forEach(target => subAdd(target, ICON.screenControl, "Bilgisayarı kullan", () => this.screen([device], user, true)));
+          // Onaysız kullanıcıda da görünür; tıklayınca onay bölümüne gider (screen()).
+          (gated ? [screens] : [screens, display]).forEach(target => subAdd(target, ICON.screenControl, "Bilgisayarı kullan", () => this.screen([device], user, true)));
         }
         if (can("screen.lock")) {
           // Kapat/yeniden başlat gibi çıktı penceresinin altında "Bu pencereyi bir daha gösterme" kutusu
           // (kullanıcı isteği; __powerJob ile — kutu işaretliyse kilitleme yine yapılır, pencere açılmaz).
           // Durumu bilinmeyen cihaz (screen_locked gelmeyen çağıran) iki maddede de sayılır.
-          [display, locks].forEach(target => {
+          (gated ? [locks] : [display, locks]).forEach(target => {
             stateAdd(target, ICON.screenLock, "Ekranı kilitle" + count, online.filter(b => b.screen_locked !== true), list => (sessionOps && sessionOps.screenLock
               ? sessionOps.screenLock(list, true)
               : this.__powerJob({ type: "screen_lock", device_ids: list.map(b => b.id) }, "Ekranı kilitle",
@@ -1597,22 +1607,26 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           });
         }
         if (can("cast")) {
-          display.add(this.menuButton(ICON.cast, "Ekranımı yansıt" + count, null, this.__castMenu(os("Ekranımı yansıt", online))));
+          free.add(this.menuButton(ICON.cast, "Ekranımı yansıt" + count, null, this.__castMenu(os("Ekranımı yansıt", online))));
         }
         // Ekran görüntüsü: görev başlayınca izleyici açılır, görüntü gelince orada görünür / indirilir / kopyalanır (kullanıcı
         // isteği 2026-12-10 — bkz. ui.devices.ScreenshotCapture); Oturumlar ▸ Zaman çizelgesi'nde de işaret olarak görünür
         // (bkz. worker executor/screenshot.py).
-        if (can("screen.screenshot")) {
+        if (can("screen.screenshot") && !gated) {
           subAdd(display, ICON.screenshot, "Ekran görüntüsü al" + count, () => ankamon.ui.devices.ScreenshotCapture.run(online, user));
         }
         // Ekran aktarımı: sağ tıklanan cihazın ekranı başka cihazlarda (bkz. ui.devices.RelayDialog, executor/relay.py).
         if (can("screen.relay")) {
-          subAdd(display, ICON.relay, "Ekranı başka bilgisayara aktar…", () => ankamon.ui.devices.RelayDialog.open(device, os("Ekranı başka bilgisayara aktar…", online), user));
-          stateAdd(display, ICON.relayStop, "Ekran aktarımını durdur", online.filter(b => b.relay_source || b.relay_is_source || b.relay_source === undefined),
+          if (!gated) {
+            subAdd(display, ICON.relay, "Ekranı başka bilgisayara aktar…", () => ankamon.ui.devices.RelayDialog.open(device, os("Ekranı başka bilgisayara aktar…", online), user));
+          }
+          stateAdd(free, ICON.relayStop, "Ekran aktarımını durdur", online.filter(b => b.relay_source || b.relay_is_source || b.relay_source === undefined),
             list => this.__powerJob({ type: "relay_stop", device_ids: list.map(b => b.id) }, "Ekran aktarımını durdur", "relay_stop", "durdurma", user,
               { devices: list }));
         }
-        website(display);
+        if (!gated) {
+          website(display);
+        }
         // Klavye/fare/dokunmatik kilidi: seçili cihazların yalnız uygun olanlarına (bkz. worker executor/inputlock.py). Klavye
         // kilidi ekran klavyesini, fare kilidi dokunmayı da kapatır. Durumu bilinmeyen cihaz iki maddede de sayılır.
         if (can("screen.input")) {
@@ -1669,7 +1683,18 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           subAdd(screens, ICON.chat, "Sohbet" + chatCount, () => ankamon.ui.chat.Window.open(chatTargets.length ? chatTargets : [device]));
         }
         group(ICON.screenControl, "Yönet" + count, screens);
-        group(ICON.screen, "Ekran" + count, display);
+        if (gated) {
+          display.dispose();
+          const consent = this.menuButton(ICON.screen, "Ekran (onayınız gerekli)…", () => Kvkk.openSettings());
+          consent.setUserData("ankamon.menuKey", "Ekran");
+          consent.setUserData("ankamon.consentGate", true);   // araç çubuğunun Ekran düğmesi de bu maddeyi çalıştırır (ActionBar __leaves)
+          consent.setUserData("ankamon.platforms", "*");      // cihazın işletim sistemine bağlı değil (Platforms.decorate kapatmasın)
+          consent.setToolTipText("Cihaz ekranlarını görmek için önce kişisel verilerin korunması (KVKK) bildirimini kendi hesabınızla " +
+            "onaylayın: tıklayınca onay bölümü açılır");
+          menu.add(consent);
+        } else {
+          group(ICON.screen, "Ekran" + count, display);
+        }
 
         // "Bilgi kartı" burada değil: Cihazlar sayfasındaki "Logları göster"in hemen altında (kullanıcı
         // isteği) — bkz. page.Devices __rowMenu.

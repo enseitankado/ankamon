@@ -35,19 +35,21 @@ use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\Request;
+use Ankamon\Core\ScreenConsent;
 
 /**
  * Kişisel verilerin korunması (KVKK) bildirimlerinin kullanıcı başına onay kaydı (göç 100 tablosu, göç 128). Tek bildirim:
  * ekran izleme. Onay yalnız Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme'den verilir (kullanıcı isteği 2026-12-22; arayüz
  * ui.devices.EkranIzlemeKvkk) ve hesaba bağlıdır: bir kullanıcının onayı başkası için geçmez. Onaysız kullanıcıya ekran
- * bağlantısı açılmaz (AuthApi::screen). Kullanıcı yalnız KENDİ kaydını yazar ya da geri alır.
+ * bağlantısı açılmaz, ekran görüntüsü alınmaz ve gösterilmez (tek kapı: Core\ScreenConsent). Kullanıcı yalnız KENDİ kaydını
+ * yazar ya da geri alır.
  */
 final class PrivacyNoticeApi
 {
     public const SCREEN_MONITORING = 'screen-monitoring';
 
-    /** Bilinen bildirimler: anahtar → [audit hedefi, onaylayabilmek için gereken yetki]. */
-    private const PRIVACY_NOTICES = [self::SCREEN_MONITORING => ['Ekran izleme KVKK bildirimi', 'screen']];
+    /** Bilinen bildirimler: anahtar → [audit hedefi, onaylayabilmek için bunlardan biri gereken yetkiler]. */
+    private const PRIVACY_NOTICES = [self::SCREEN_MONITORING => ['Ekran izleme KVKK bildirimi', ScreenConsent::VIEW_FEATURES]];
 
     /** Kullanıcının bildirimi onayladığı an (epoch sn); onaylamadıysa null. */
     public static function acceptedAt(int $userId, string $key): ?int
@@ -69,8 +71,8 @@ final class PrivacyNoticeApi
         if (!is_string($key) || !array_key_exists($key, self::PRIVACY_NOTICES)) {
             throw ApiError::badRequest('Bilinmeyen bildirim.');
         }
-        [$target, $feature] = self::PRIVACY_NOTICES[$key];
-        if (!Auth::can($user, $feature)) {
+        [$target, $features] = self::PRIVACY_NOTICES[$key];
+        if (!array_filter($features, static fn(string $f): bool => Auth::can($user, $f))) {
             throw ApiError::forbidden();
         }
         $accepted = $request->input('accepted');

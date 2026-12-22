@@ -40,6 +40,7 @@ use Ankamon\Core\ExternalToolUpdates;
 use Ankamon\Core\JobTypes;
 use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
+use Ankamon\Core\ScreenConsent;
 use Ankamon\Core\Settings;
 use Ankamon\Core\Shutdown;
 use Ankamon\Core\SettingsAccess;
@@ -49,6 +50,11 @@ final class JobsApi
 {
     /** Ayarlar ▸ Cihaz güveni'nin cihazda çalışan işleri. */
     private const TRUST_JOBS = ['ssh_key_install', 'ssh_root_rotate', 'ssh_login_test', 'ssh_hostkey_renew'];
+    /**
+     * Cihaz ekranını gösteren görevler: isteyen kullanıcının kendi KVKK onayı gerekir (Core\ScreenConsent; kullanıcı isteği
+     * 2026-12-23). relay_stop bilerek yok: gösterimi durdurmak her zaman serbesttir.
+     */
+    private const SCREEN_VIEW_JOBS = ['screenshot', 'relay_start'];
 
     private const COLUMNS = "j.id, j.type, j.title, j.status, j.summary, u.username AS created_by,
         extract(epoch FROM j.created_at)::bigint AS created_at,
@@ -312,6 +318,9 @@ final class JobsApi
             }
         } elseif (!Auth::can($user, $feature)) {
             throw ApiError::forbidden();
+        }
+        if (in_array($type, self::SCREEN_VIEW_JOBS, true)) {
+            ScreenConsent::need($user);
         }
         // Parola ayarlama: cihazın yönetici hesapları (etapadmin, root) ayrı yetki ister — sağ menü penceresi,
         // Komut çalıştır listesi ya da doğrudan API, hangi yoldan gelirse gelsin (bkz. actions/user-password).

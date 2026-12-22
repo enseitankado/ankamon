@@ -475,6 +475,7 @@ qx.Class.define("ankamon.page.Network", {
       this.__viewButtons.get("list").setValue(true);
       ["stats", "perf"].forEach(id => this.__viewButtons.get(id).setEnabled(false)); // kutucuklara ait
       this.__viewReady = true;
+      ankamon.ui.devices.EkranIzlemeKvkk.guardViews(this.__viewButtons, this._user);
       this.__screensPending = (this._user.ui_prefs || {})["network.listView"] === false;
     },
 
