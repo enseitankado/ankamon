@@ -4,7 +4,7 @@
  */
 
 /**
- * «Ankamon 1 … 9» temaları (kullanıcı isteği 2026-12-20): her biri kullanıcının verdiği bir örnek görselin renklerini, köşe
+ * «Ankamon 1 … 11» temaları (kullanıcı isteği 2026-12-20): her biri kullanıcının verdiği bir örnek görselin renklerini, köşe
  * yuvarlaklığını, gölgesini ve sol menü düzenini taşır. Fluent görünümünün üstüne üç katman:
  *   1. renk teması — vurgu rampası (Derive.colors) + grilerin temanın koyu/açık uçları arasına taşınması (tint) + tek tek renkler (colors),
  *   2. skin — qx süslerinin (qx-button-box, qx-window…) ve kabuğun CSS'i; yalnız gövdede ank-N sınıfı varken geçerli,
@@ -171,12 +171,41 @@ qx.Class.define("ankamon.theme.AnkamonSet", {
         nav: { logo: "title", appIcon: true, user: "top", userBox: true, search: "top", kidIcons: true, expander: "solid", captions: true, split: true, railText: true,
           vars: { font: "'Ankamon Simge',Inter,'Open Sans','Noto Sans'", card: "#FFFFFF", "card-sh": "0 1px 3px rgba(30,45,90,.12)", bd: "#D5DEEA", rad: "12px", fg: "#14161F", mut: "#6B7385", hov: "#F3F4F7",
             "on-bg": "#E8F0FF", "on-fg": "#2F45E6", "in-fg": "#2F45E6", line: "#E3E7EE", "inp-bg": "#F5F7FA", "inp-fg": "#14161F", "inp-bd": "transparent", ic: "#3C4353", "kid-ic": "#5B67FA", rr: "7px", rh: "33px" } }
+      },
+      // Koyu petrol cam kartlar, köşelerden turuncu/kehribar ışıma, turuncu birincil düğme, camgöbeği simgeler; ExtJS gibi yoğun ağaç:
+      // başlık şeritli kökler, +/− açıcılar, turuncu alt simgeler, solunda turuncu çizgili etkin öğe.
+      // (Kullanıcının ornektema klasörü 2026-12-24: koyu petrol/turuncu panolar, camgöbeği HUD, ExtJS/qooxdoo klasik düzeni.)
+      11: {
+        dark: true, accent: "#E0601A", tint: ["#0B1C20", "#E9F4F3"], font: ["Open Sans", "Noto Sans", "Segoe UI", "Helvetica Neue", "Arial", "sans-serif"],
+        app: { bg: "#10262B", nav: "#10262C", border: "#2C5359", text: "#E9F3F1", muted: "#93B2B2", header: "#163339", ok: "#4FD8B8", warn: "#FFB45C", error: "#FF8E7A" },
+        colors: { NeutralForegroundDisabled: "#6F9393", "text-disabled": "#6F9393", NeutralStrokeDisabled: "#2F5258", "table-row-line": "#22454B",
+          "table-row-background-selected": "#1D555B", "table-row-background-focused": "#1D555B", "table-row-background-focused-selected": "#236169" },
+        skin: ".qx-button-box,.qx-button-box-hovered,.qx-button-box-pressed{border:1px solid rgba(120,205,200,.34)!important;border-radius:7px!important;background:rgba(14,38,44,.55)!important}" +
+          ".qx-button-box-hovered{border-color:#F28A3C!important;background:rgba(242,138,60,.14)!important}" +
+          ".qx-button-box-pressed{border-color:#FF9E4F!important;background:rgba(242,118,30,.28)!important}" +
+          ".qx-primary-button-box,.qx-primary-button-box-hovered,.qx-primary-button-box-pressed{border-radius:7px!important;border-color:transparent!important;" +
+          "background:linear-gradient(135deg,#F2923A,#D95A16)!important;box-shadow:0 0 12px rgba(242,118,30,.35)!important}" +
+          ".qx-primary-button-box-hovered{background:linear-gradient(135deg,#FFA04A,#E5641E)!important}" +
+          ".qx-textfield,.qx-textfield-hovered,.qx-textfield-common{border-radius:6px!important}" +
+          ".qx-window{border-radius:12px!important;border:1px solid rgba(95,190,190,.38)!important;box-shadow:0 -2px 0 #E0601A,0 20px 50px rgba(0,12,16,.6)!important}.qx-menu{border-radius:9px!important}" +
+          // Mimari'nin belgesi koyu renk düzeninde: çerçevesi de öyle olmazsa tarayıcı saydam zemini siyah boyar (bkz. Ankamon 8).
+          ".ank-stage iframe[src*='/mimari/']{color-scheme:dark;background:transparent!important}.ank-stage .qx-table-header-column-button{background:transparent!important}",
+        stage: { bd: "rgba(95,190,190,.32)", bg: "linear-gradient(160deg,rgba(22,52,58,.84) 0%,rgba(14,36,41,.8) 100%)",
+          page: "radial-gradient(50% 60% at 100% 0%,rgba(240,112,36,.55) 0%,rgba(240,112,36,0) 100%)," +
+            "radial-gradient(55% 65% at 0% 100%,rgba(255,150,60,.34) 0%,rgba(255,150,60,0) 100%)," +
+            "radial-gradient(70% 80% at 35% 35%,rgba(40,130,140,.35) 0%,rgba(40,130,140,0) 100%),linear-gradient(155deg,#0B1D22 0%,#123138 50%,#0A1B20 100%)" },
+        nav: { logo: "title", user: "bottom", search: "top", bars: true, badges: true, kidIcons: true, expander: "plus",
+          vars: { font: "'Ankamon Simge','Open Sans','Noto Sans'", card: "linear-gradient(170deg,rgba(20,48,54,.86),rgba(12,32,37,.82))", fly: "linear-gradient(160deg,#173A40,#0F282D)",
+            "card-sh": "inset 0 2px 0 #E0601A,0 8px 24px rgba(0,10,14,.45)", bd: "rgba(95,190,190,.32)", rad: "12px", fg: "#E6F2F0", mut: "#8FB0B0", hov: "rgba(95,210,205,.1)",
+            "on-bg": "linear-gradient(90deg,#F2761E 0 3px,transparent 3px),linear-gradient(90deg,rgba(242,118,30,.32),rgba(242,118,30,.08))", "on-fg": "#FFFFFF",
+            line: "rgba(110,200,195,.3)", sep: "rgba(110,200,195,.22)", "inp-bg": "rgba(6,20,24,.55)", "inp-fg": "#E9F4F3", "inp-bd": "rgba(95,190,190,.35)",
+            ic: "#7FE0D8", "kid-ic": "#F5A05A", "bar-row": "rgba(95,190,190,.09)", badge: "rgba(242,118,30,.18)", "badge-fg": "#FFB277", rr: "6px", rh: "30px" } }
       }
     },
 
     __built: {},
 
-    /** @return {Object} qx Meta teması (n: 1…10) */
+    /** @return {Object} qx Meta teması (n: 1…11) */
     theme(n) {
       if (this.__built[n]) {
         return this.__built[n];
