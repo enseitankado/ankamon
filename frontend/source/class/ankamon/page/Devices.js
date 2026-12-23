@@ -339,9 +339,7 @@ qx.Class.define("ankamon.page.Devices", {
     this.add(this.__views, { flex: 1 });
 
     // Sayfa açık kalsa bile kendiliğinden tazelenir (bkz. sınıf başı not — worker zinciriyle birlikte).
-    this.__timer = new qx.event.Timer(ankamon.page.Devices.REFRESH_MS);
-    this.__timer.addListener("interval", this.refresh, this);
-    this.__timer.start();
+    this.__timer = this._autoRefresh(ankamon.page.Devices.REFRESH_MS, () => this.__feedScreenWindows());
     // İstemci katıldı/onaylandı: yoklama beklenmeden tazelenir (kullanıcı isteği 2026-12-01).
     qx.event.message.Bus.subscribe(ankamon.ui.network.JoinedClientNotices.CHANGED, this.__onClientsChanged, this);
     // Varlık grubu üyeliği/yetkisi bu ya da başka bir oturumda değişti (kullanıcı isteği 2026-12-07): grup görünümünde gruba
@@ -802,6 +800,8 @@ qx.Class.define("ankamon.page.Devices", {
     // "online" artık API'de canlı hesaplanıyor (bkz. sınıf başı not); bu süre doğrudan algılama
     // gecikmesine eklenir, o yüzden eskisinden (20000) küçültüldü.
     REFRESH_MS: 5000,
+    /** Ekran pencerelerinin gizli sayfadan son beslendiği an (iki örnek ortak; bkz. __feedScreenWindows). */
+    __fedAt: 0,
 
     /**
      * Kutucukların oturum/işlem durumu (cihaz id → durum). Varlıklar ve varlık gruplarının Ekranlar görünümleri aynı kutucukları
@@ -813,6 +813,7 @@ qx.Class.define("ankamon.page.Devices", {
   destruct() {
     qx.event.message.Bus.unsubscribe(ankamon.ui.network.JoinedClientNotices.CHANGED, this.__onClientsChanged, this);
     qx.event.message.Bus.unsubscribe(ankamon.ui.network.Ops.MEMBERSHIP_CHANGED, this.__onMembershipChanged, this);
+    qx.event.message.Bus.unsubscribe(ankamon.ui.PageSwitch.REVEALED, this.__checkScreens, this);
     if (this.__timer) {
       this.__timer.stop();
       this.__timer.dispose();
@@ -980,7 +981,10 @@ qx.Class.define("ankamon.page.Devices", {
       if (this.__table) {
         this.__devices = new Map();
         this.__rows = [];
-        this.__groupLoading = true; // kutucuklar kalkar ama «Gösterilecek cihaz yok» yazmaz; ortak olanlar listeyle aynen döner
+        this.__groupLoading = true;
+        // Eski kutucuklar yeni liste gelene dek durur (bkz. __pushPreview); liste gecikirse artık o grubun olmadıklarından kalkar.
+        qx.event.Timer.once(() => !this.isDisposed() && this.__group === id && this.__groupLoading && this.__pushPreview(true), this,
+          ankamon.ui.PageSwitch.REVEAL_MAX_MS);
         // Bu grubun kayıtlı süzgeçleri; önceki grubun kutulardaki değerleri bu gruba taşınmaz (kullanıcı isteği 2026-12-09).
         if (this.__filterFields && this.__filterFields.restoreSaved) {
           this.__filterFields.restoreSaved();
@@ -996,6 +1000,26 @@ qx.Class.define("ankamon.page.Devices", {
 
     /** Grup değişti, listesi henüz gelmedi (bkz. setGroup). */
     __groupLoading: false,
+
+    /**
+     * Sayfa gizliyken açık duran ekran pencereleri (ui.DeviceOps): başlıkları, kilitleri, sesi ve alt barı bu sayfanın
+     * yenilemesiyle besleniyordu. Pencere varsa yalnız onların verisi okunur, gizli tablo çizilmez. Cihazlar'ın iki örneği
+     * (grup sayfası ve Varlıklar'a gömülü) olabilir: turu ilk gelen yapar.
+     */
+    async __feedScreenWindows() {
+      const D = ankamon.page.Devices;
+      if (!ankamon.ui.DeviceOps.hasScreenWindows() || Date.now() - D.__fedAt < D.REFRESH_MS / 2) {
+        return;
+      }
+      D.__fedAt = Date.now();
+      try {
+        const [devices, metrics] = await Promise.all([ankamon.io.Api.get("/devices?all=1"), ankamon.io.Api.get("/metrics/latest")]);
+        ankamon.ui.DeviceOps.syncScreenLocks(devices.devices, { metrics: metrics.latest || {}, hidden: this.__statsHidden(),
+          statsOn: (this.__screenView || this.__loadScreenView()).stats });
+      } catch (e) {
+        // arka plan beslemesi: sonraki turda yeniden denenir
+      }
+    },
 
     async _refresh() {
       const F = ankamon.util.Format;
@@ -1418,6 +1442,7 @@ qx.Class.define("ankamon.page.Devices", {
       this.__screensTimer.start();
       // Sayfa/grup değişince saniyelik yoklama beklenmesin (ortak ekran sayfası hemen devralınır).
       page.addListener("appear", () => qx.event.Timer.once(() => !this.isDisposed() && this.__checkScreens(), this, 0));
+      qx.event.message.Bus.subscribe(ankamon.ui.PageSwitch.REVEALED, this.__checkScreens, this);
       return page;
     },
 
@@ -1601,7 +1626,7 @@ qx.Class.define("ankamon.page.Devices", {
           return;
         }
         plan.tabs.forEach(tab => {
-          const button = new qx.ui.form.Button(String(tab.label)).set({ padding: [3, 12], toolTipText: tab.tip || null });
+          const button = new ankamon.ui.devices.PlanTab(String(tab.label), tab.tip);
           button.setUserData("ankamon.tabId", tab.id);
           button.addListener("execute", () => this.__selectPlanTab(plan, tab.id));
           this.__planTabs.add(button);
@@ -1629,11 +1654,7 @@ qx.Class.define("ankamon.page.Devices", {
       if (this.__plan !== plan) {
         return;
       }
-      const accent = this.__planAccent();
-      this.__planTabs.getChildren().forEach(button => {
-        const on = button.getUserData("ankamon.tabId") === tabId;
-        button.set({ backgroundColor: on ? accent.bg : null, textColor: on ? accent.text : null, font: on ? "bold" : null });
-      });
+      this.__planTabs.getChildren().forEach(button => button.setActive(button.getUserData("ankamon.tabId") === tabId));
       if (plan.tabId === tabId) {
         return;
       }
@@ -1665,14 +1686,6 @@ qx.Class.define("ankamon.page.Devices", {
         plan.seq++;
         this.__pushPlan();
       }
-    },
-
-    /** Seçili sekmenin görünümü: temanın vurgu rengi, üstünde okunur yazı (ActionBar görünüm düğmeleriyle aynı). */
-    __planAccent() {
-      const mgr = qx.theme.manager.Color.getInstance();
-      const bg = ["primary", "background-selected"].find(n => mgr.isDynamic(n)) || "#0067c0";
-      const [r, g, b] = qx.util.ColorUtil.cssStringToRgb(mgr.resolve(bg));
-      return { bg, text: (r * 299 + g * 587 + b * 114) / 1000 >= 130 ? "#111111" : "white" };
     },
 
     /** Eklenti görünümünden çıkılır (Liste ya da Ekranlar seçildi): plan kapanır, kutucuklar satırlara döner. */
@@ -2171,7 +2184,10 @@ qx.Class.define("ankamon.page.Devices", {
       if (seen) {
         this.__screensHiddenAt = null;
         if (!this.__screensRunning) {
-          this.__startPreview();
+          // Sayfa henüz hazırlanıyor, ekranda duran eski sayfa kutucukları gösteriyor (ui.PageSwitch): sayfa belirince devralınır.
+          if (!ankamon.ui.devices.ScreenFrame.isOnHeldPage() || !ankamon.ui.PageSwitch.isIncoming(page)) {
+            this.__startPreview();
+          }
         } else if (this.__screensPaused) {
           this.__pausePreview(false);
         }
@@ -2443,9 +2459,12 @@ qx.Class.define("ankamon.page.Devices", {
     },
 
     /** Grid'in cihaz listesi (süzgeç/yenileme) değiştiyse önizleme sayfasına bildirir; yalnız fark varsa. */
-    __pushPreview() {
+    __pushPreview(late) {
       if (!this.__frame || !this.__screensRunning) {
         return;
+      }
+      if (this.__groupLoading && this.__previewKey && !late) {
+        return; // grup değişti, listesi yolda: kutucuklar boşalmasın (kullanıcı isteği 2026-12-23)
       }
       let list = this.__previewList();
       // Eklenti görünümünde (plan) yalnız salonlara bağlı cihazların kutucukları; ötekiler iframe'de bekletilir.

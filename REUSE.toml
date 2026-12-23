@@ -30,6 +30,13 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = "T.C. Millî Eğitim Bakanlığı"
 SPDX-License-Identifier = "LicenseRef-MEB-CA"
 
+# Uygulama simgeleri: ui/Logo.js'teki çizimden (resource/ankamon/app/icon.svg) üretilir.
+[[annotations]]
+path = ["frontend/source/resource/ankamon/app/*.png", "frontend/source/resource/ankamon/app/icon.svg"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Özgür Koca <ozgurkoca@gmail.com>"
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+
 # Ortak simge kümesinin yazı tipi: Fluent-icon-theme "symbolic" çizimlerinden scripts/ankamon-simge-seti.py üretir.
 [[annotations]]
 path = "frontend/source/resource/ankamon/simge/*.woff2"

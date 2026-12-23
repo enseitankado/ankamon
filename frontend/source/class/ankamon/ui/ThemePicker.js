@@ -46,7 +46,7 @@ qx.Class.define("ankamon.ui.ThemePicker", {
   },
 
   statics: {
-    /** Ön izlemenin gerçek genişliği (px); küçük kartta genişliğe göre ölçeklenir (CSS). */
+    /** Ön izlemenin gerçek genişliği (px); küçük kartta (en az 158 px — kullanıcı isteği 2026-12-23) genişliğe göre ölçeklenir (CSS). */
     WIDTH: 340,
 
     GROUPS: [
@@ -60,9 +60,9 @@ qx.Class.define("ankamon.ui.ThemePicker", {
 
     CSS: [
       ".ankt{position:absolute;left:0;right:0;top:0;padding:2px;outline:0}",
-      ".ankt h4{margin:0 0 5px;font-size:11.5px;font-weight:600;color:var(--mut)}.ankt h4:not(:first-child){margin-top:9px}",
-      ".ankt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:7px 9px}",
-      ".ankt-card{cursor:pointer;min-width:0;color:var(--fg);font-size:11px;line-height:15px}",
+      ".ankt h4{margin:0 0 5px;font-size:11.5px;font-weight:600;color:var(--mut)}.ankt h4:not(:first-child){margin-top:14px}",
+      ".ankt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:12px 14px}",
+      ".ankt-card{cursor:pointer;min-width:0;color:var(--fg);font-size:12px;line-height:16px}",
       ".ankt-shot{position:relative;aspect-ratio:340/190;border-radius:7px;overflow:hidden;box-shadow:0 0 0 1px var(--bd)}",
       ".ankt-shot>.ankp{transform-origin:0 0;transform:scale(var(--s,.36))}",
       ".ankt-card:hover .ankt-shot{box-shadow:0 0 0 2px var(--mut)}",

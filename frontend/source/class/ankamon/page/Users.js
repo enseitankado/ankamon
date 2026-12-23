@@ -46,18 +46,15 @@ qx.Class.define("ankamon.page.Users", {
       // "Hesaplar" (kullanıcı isteği; eski adı "Kullanıcılar" — kimlik "users" kalır, kayıtlı sekme tercihi bozulmasın).
       const tab = new qx.ui.tabview.Page("Hesaplar").set({ layout: new qx.ui.layout.VBox(8), padding: 8 });
       tab.setUserData("key", "users");
-      const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
-      [["Yenile", () => this.__loadUsers()],
-        ["Ekle", () => this.__edit(null)]].concat(user.is_admin ? [
-        ["Düzenle", () => this.__withSelected(target => this.__edit(target))],
-        ["Sil", () => this.__withSelected(target => this.__delete(target))]] : []).forEach(([label, handler]) => {
-        const button = new qx.ui.form.Button(label);
-        button.addListener("execute", handler);
-        bar.add(button);
-      });
+      // Simgeli araç çubuğu (kullanıcı isteği 2026-12-23).
+      const bar = ankamon.ui.network.AssetToolbar.bar([
+        { icon: "plus", label: "Ekle", tip: "Yeni hesap ekle", handler: () => this.__edit(null) }].concat(user.is_admin ? [
+        { icon: "edit", label: "Düzenle", tip: "Seçili hesabı düzenle (satıra çift tıklamak da aynı)",
+          handler: () => this.__withSelected(target => this.__edit(target)) },
+        { icon: "trash", label: "Sil", tip: "Seçili hesabı sil", handler: () => this.__withSelected(target => this.__delete(target)) }] : [], [
+        null, { icon: "refresh", label: "Yenile", tip: "Listeyi yeniden oku", handler: () => this.__loadUsers() }]));
       if (!user.is_admin) {
-        bar.add(new qx.ui.basic.Label("Yalnız sizin eklediğiniz hesaplar listelenir; düzenleme ve silme yöneticidedir.")
-          .set({ textColor: "app-muted" }));
+        bar.addControl(new qx.ui.basic.Label("Yalnız sizin eklediğiniz hesaplar listelenir; düzenleme ve silme yöneticidedir."));
       }
       tab.add(bar);
       this.__createUsersTable();

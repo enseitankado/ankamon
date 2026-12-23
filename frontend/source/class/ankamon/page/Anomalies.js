@@ -120,9 +120,7 @@ qx.Class.define("ankamon.page.Anomalies", {
     });
     this.add(this.__tabs, { flex: 1 });
 
-    this.__timer = new qx.event.Timer(ankamon.page.Anomalies.REFRESH_MS);
-    this.__timer.addListener("interval", this.refresh, this);
-    this.__timer.start();
+    this.__timer = this._autoRefresh(ankamon.page.Anomalies.REFRESH_MS);
   },
 
   statics: {

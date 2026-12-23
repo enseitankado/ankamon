@@ -734,6 +734,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       }
     },
 
+    /** Açık ekran penceresi var mı (syncScreenLocks beslemesi gerekir mi). */
+    hasScreenWindows() {
+      return this.__screenWins.size > 0;
+    },
+
     /** Cihaz listesi tazelendi: açık ekran pencerelerindeki kilit düğmeleri güncel duruma gelsin. */
     syncScreenLocks(devices, bar = null) {
       this.__screenWins.forEach((open, id) => {
@@ -1332,6 +1337,10 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           item.destroy();   // Ekran grubu KVKK onayını bekliyor: eklentinin o gruptaki maddesi de onaydan sonra gelir
           return null;
         }
+        if (parent === "Dosyalar" && !ankamon.ext.Extensions.buildingBar()) {
+          item.destroy();   // Dosyalar yalnız araç çubuğunda (bkz. menu — kullanıcı isteği 2026-12-23): maddesi sağ menüye dağılmasın
+          return null;
+        }
         const host = parent && menu.getChildren().find(c => c instanceof qx.ui.menu.Button && c.getMenu()
           && c.getUserData("ankamon.menuKey") === parent);
         if (host) {
@@ -1562,10 +1571,14 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // Ekranı uyandır / Ekranı uyut (kullanıcı isteği 2026-11-13: araç çubuğunda Güç altında "Uyandır" bilgisayarı uyandırmak
         // sanılmasın diye başlarında "Ekranı" var). Uyandır: güç tasarrufuna girmiş (önizlemede siyah) ekranı uyandırır — çoklu seçimde tüm açık
         // cihazlar (bkz. worker executor/display.py). Ekranlar önizlemesinde iş penceresi açılmaz.
+        let wakeInto = null;
         if (can("screen")) {
-          subAdd(screens, ICON.wakeScreen, "Ekranı uyandır" + count, () => (sessionOps && sessionOps.wake
+          // Ekran alt menüsünde de, Ekranı göster'in ardında (kullanıcı isteği 2026-12-23: uykudaki / güç korumasındaki ekranı uyandırma
+          // Ekran'da aranıyor). Windows'taki uygulaması eklentide (ext/windows/session/wake.ps1 — executor/display.py).
+          wakeInto = target => subAdd(target, ICON.wakeScreen, "Ekranı uyandır" + count, () => (sessionOps && sessionOps.wake
             ? sessionOps.wake(online)
             : this.__job({ type: "wake", device_ids: online.map(b => b.id) }, "Ekranı uyandır")));
+          wakeInto(screens);
           // Uyut: ekranı güç tasarrufuna sokar (DPMS kapalı; cihaza dokunulunca açılır).
           stateAdd(screens, ICON.sleepScreen, "Ekranı uyut" + count, online.filter(b => !this.isScreenAsleep(b)), list => (sessionOps && sessionOps.sleep
             ? sessionOps.sleep(list)
@@ -1591,6 +1604,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           // Hem Ekran hem Yönet alt menüsünde (kullanıcı isteği 2026-12-14; araç çubuğu düğmeleri bu menülerin aynasıdır).
           // Onaysız kullanıcıda da görünür; tıklayınca onay bölümüne gider (screen()).
           (gated ? [screens] : [screens, display]).forEach(target => subAdd(target, ICON.screenControl, "Bilgisayarı kullan", () => this.screen([device], user, true)));
+        }
+        if (wakeInto && !gated) {
+          wakeInto(display);
         }
         if (can("screen.lock")) {
           // Kapat/yeniden başlat gibi çıktı penceresinin altında "Bu pencereyi bir daha gösterme" kutusu
@@ -1765,8 +1781,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // Dosyalar ▸ Dosya yöneticisi, Bilgisayarlar arasında kopyala, Dosyaları dağıt/topla, Yedekle/Geri al (kullanıcı isteği: eski
         // "Yedekle" + "Dosya yöneticisi" tek grupta; Dosya yöneticisi ilk sırada). Bilgisayarı aç/kapat
         // çiftinin hemen üstünde.
+        // Yalnız araç çubuğunda (kullanıcı isteği 2026-12-23: Liste, Ekranlar ve Mimari'de cihazın sağ menüsünden Dosyalar kalktı);
+        // çubuğun Dosyalar düğmesi menüyü forBar içinde kurar. Bu gruba asılan eklenti maddeleri de öyle (managedDeviceMenuBody).
         const files = sub();
-        if (can("filemanager")) {
+        const inBar = ankamon.ext.Extensions.buildingBar();
+        if (inBar && can("filemanager")) {
           subAdd(files, ICON.filemanager, "Dosya yöneticisi", () => this.filemanager(device));
           // İki panelli gezgin: bu cihazın kullanıcı dizinlerinden başka bir cihaza kopyalama.
           subAdd(files, ICON.copy, "Bilgisayarlar arasında kopyala", () => ankamon.ui.files.CopyWindow.open(device, user));
@@ -1774,7 +1793,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           // tersi; tek pencerede "Dağıt" ve "Topla" sekmeleri (bkz. ui.files.BulkWindow). Cihaz seçimi değiştirilebilir.
           subAdd(files, ICON.bulk, "Dosyaları dağıt/topla" + count, () => ankamon.ui.files.BulkWindow.open(os("Dosyaları dağıt/topla", online), user));
         }
-        if (can("devices.backup") || can("devices.restore") || can("devices.removable_backup")) {
+        if (inBar && (can("devices.backup") || can("devices.restore") || can("devices.removable_backup"))) {
           files.add(this.menuButton(ICON.backup, "Yedekle/Geri al" + count, () => ankamon.ui.homebackup.Window.open(os("Yedekle/Geri al", online), user)));
         }
         group(ICON.filemanager, "Dosyalar", files);

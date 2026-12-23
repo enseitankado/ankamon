@@ -201,7 +201,7 @@ qx.Class.define("ankamon.ui.sessions.List", {
           const res = await ankamon.io.Api.del("/device-sessions", { ids: b.slice(i, i + 10000), webshell_ids: w.slice(i, i + 10000) });
           deleted += res.deleted;
         }
-        ankamon.ui.Dialog.alert(`${deleted} oturum kaydı silindi.`, "Kayıtlar silindi");
+        ankamon.ui.Toast.show(`${deleted} oturum kaydı silindi.`);
         this.__page.refresh();
       } catch (e) {
         ankamon.ui.Dialog.error(e);

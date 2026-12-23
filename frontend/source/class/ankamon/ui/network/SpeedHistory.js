@@ -425,7 +425,7 @@ qx.Class.define("ankamon.ui.network.SpeedHistory", {
         }
         const draft = { name: "Periyodik hız testi", job_type: "speedtest_run", job_request: { type: "speedtest_run" }, repeat: "interval",
           interval_minutes: 60, enabled: true, draft: true };
-        ankamon.ui.system.ScheduleEditor.open(draft, res.types, () => ankamon.ui.Dialog.alert(
+        ankamon.ui.system.ScheduleEditor.open(draft, res.types, () => ankamon.ui.Toast.saved(
           "Zamanlanmış görev eklendi. Ölçümler çalıştıkça bu sekmede görünür."), res.server_types, res.ext_types || {}, res.ext_hints || {},
         false, { systemTasks: [], ntfyReady: res.ntfy_ready });
       } catch (e) {

@@ -75,7 +75,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
     // Liste (kullanıcı isteği 2026-12-21; 2026-12-22: WordPress düzeni): başlık satırı + eklenti başına satır; sütunlar COLS ile
     // hizalı. Lisans, yüklenme zamanı ve kaynak gibi ayrıntılar Ayarlar penceresinin «Bilgi» bölümünde.
     this.add(this.__headerRow());
-    this.__grid = new qx.ui.container.Composite(new qx.ui.layout.VBox(0)).set({ paddingRight: 8, paddingBottom: 8 });
+    this.__grid = new qx.ui.container.Composite(new qx.ui.layout.VBox(0)).set({ paddingRight: 8, paddingBottom: 8, backgroundColor: "transparent" });
     this.add(new qx.ui.container.Scroll(this.__grid), { flex: 1 });
     // Her görünüşte yeniden yüklenir: değerler, etkinlik durumu ve "settings.extensionHidden" kancasının kararı güncel olsun.
     this.addListener("appear", this._load, this);
@@ -124,7 +124,6 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
     },
 
     async _load() {
-      this.__grid.removeAll().forEach(widget => widget.dispose());
       let res;
       try {
         res = await ankamon.io.Api.get("/extensions");
@@ -147,6 +146,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       let extensions = res.extensions || [];
       // Bir eklenti kendi kartını gizleyebilir (kanca "settings.extensionHidden", bkz. ankamon.ext.Extensions).
       extensions = extensions.filter(ext => !ankamon.ext.Extensions.handle("settings.extensionHidden", ext.name));
+      this.__grid.removeAll().forEach(widget => widget.dispose()); // yanıt gelince: beklerken liste boş kalmasın
       const manage = this.__canManage();
       this.__upload.setEnabled(manage && res.helper && !res.operation);
       this.__upload.setToolTipText(!manage ? "Eklenti yükleme: yalnız Görür yetkiniz var."
@@ -171,8 +171,8 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
         ).set({ rich: true, wrap: true, textColor: "app-muted", width: 420 }));
         return;
       }
-      extensions.forEach((ext, i) => {
-        const row = this.__card(ext, manage && res.helper && !res.operation, i);
+      extensions.forEach(ext => {
+        const row = this.__card(ext, manage && res.helper && !res.operation);
         row.setUserData("search", [ext.title, ext.name, ext.summary, ext.description].join(" ").toLocaleLowerCase("tr"));
         row.setUserData("ext", ext);
         this.__grid.add(row);
@@ -299,7 +299,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
     /** Sütun başlıkları (COLS ile hizalı; satırlarla aynı iç boşluk). */
     __headerRow() {
       const head = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "middle" })).set({
-        padding: [4, 10], marginRight: 8,
+        padding: [4, 10], marginRight: 8, backgroundColor: "transparent",
         decorator: new qx.ui.decoration.Decorator().set({ widthBottom: 1, color: "app-border" })
       });
       ankamon.ui.ExtensionsSettings.COLS.forEach(col => {
@@ -358,17 +358,19 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       return `<span style="font-size:11px;font-weight:bold;padding:2px 8px;border-radius:9px;color:${fg};background:${bg}">${qx.bom.String.escape(text)}</span>`;
     },
 
-    /** Etkin satırın zemini: vurgu tonunun (ui.table.ActiveFilterTint) sayfa zeminiyle yarı yarıya karışımı — temaya uyar, göz yormaz. */
-    __activeBg() {
-      const C = qx.util.ColorUtil;
-      const M = qx.theme.manager.Color.getInstance();
-      try {
-        const tint = C.stringToRgb(ankamon.ui.table.ActiveFilterTint.color(null));
-        const base = C.stringToRgb(M.resolve("app-background") || "#ffffff");
-        return C.rgbToHexString([0, 1, 2].map(i => Math.round((tint[i] + base[i]) / 2)));
-      } catch (e) {
-        return null;
-      }
+    /**
+     * Satırın zemini (kullanıcı isteği 2026-12-23: sabit koyu renk olmasın, temayı yansıtsın): satırlar saydamdır, sayfanın kendi
+     * zemini görünür; etkin satırda onun üstüne vurgu renginin çok hafif bir tonu biner, üzerine gelince her satır biraz belirginleşir.
+     * Yarı saydam katman satır içi stille verilir (qx backgroundColor rgba kabul etmeyebilir — bkz. theme.SemanticColor.tint).
+     */
+    __paintRow(row, enabled) {
+      const SC = ankamon.theme.SemanticColor;
+      const paint = hover => row.getContentElement().setStyle("backgroundImage", (alpha => alpha
+        ? `linear-gradient(${SC.tint("primary", alpha)}, ${SC.tint("primary", alpha)})` : "none")((enabled ? 0.07 : 0) + (hover ? 0.05 : 0)));
+      row.setBackgroundColor("transparent");
+      row.addListener("pointerover", () => paint(true));
+      row.addListener("pointerout", () => paint(false));
+      paint(false);
     },
 
     /** Eklentinin simgesi (ui.IconSet adı) ya da null — bkz. ICONS. */
@@ -381,18 +383,17 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
     /**
      * Tek eklenti satırı — WordPress «Eklentiler» düzeni (kullanıcı isteği 2026-12-22): satır başında onay kutusu, simge, ad ve
      * altında eylem bağlantıları (Etkinleştir / Devre dışı bırak | Ayarlar | Kaldır), açıklama ve altında sürüm satırı. Etkin
-     * eklentinin satırı açık mavi zeminli, solunda mavi şerit. Lisans, yüklenme ve kaynak Ayarlar ▸ Bilgi'de.
+     * eklentinin solunda vurgu renginde şerit (zemin temanınki — bkz. __paintRow). Lisans, yüklenme ve kaynak Ayarlar ▸ Bilgi'de.
      */
-    __card(ext, canChange, index = 0) {
+    __card(ext, canChange) {
       const S = ankamon.ui.ExtensionsSettings;
       const esc = v => qx.bom.String.escape(String(v == null ? "" : v));
       const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "top" })).set({
         padding: [8, 10, 8, ext.enabled ? 7 : 10], minHeight: 52, allowGrowY: false,
-        // Etkin satır: temaya uyan vurgu tonu (bkz. ui.table.ActiveFilterTint — açık temada açık mavi, koyu temada koyu).
-        backgroundColor: ext.enabled ? this.__activeBg() : (index % 2 ? null : "surface"),
         decorator: new qx.ui.decoration.Decorator().set({ widthBottom: 1, colorBottom: "app-border",
           widthLeft: ext.enabled ? 3 : 0, colorLeft: "primary" })
       });
+      this.__paintRow(row, ext.enabled);
       const cell = (key, widget) => {
         const width = S.COLS.find(c => c[0] === key)[2];
         if (width) {
@@ -440,7 +441,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       link("Ayarlar", () => this.__openSettings(ext, tabs), { tip: "Ayarlar ve eklentinin ayrıntıları (lisans, kaynak, yüklenme)" });
       link("Kaldır", () => this.__confirmRemove(ext), { danger: true, enabled: canChange,
         tip: canChange ? "Eklentiyi sunucudan tamamen sil" : "Kaldırma kapalı (yetki yok, yardımcı kurulu değil ya da başka bir işlem sürüyor)" });
-      const actions = new qx.ui.container.Composite(new qx.ui.layout.HBox(5).set({ alignY: "middle" }));
+      const actions = new qx.ui.container.Composite(new qx.ui.layout.HBox(5).set({ alignY: "middle" })).set({ backgroundColor: "transparent" });
       links.forEach((l, i) => {
         if (i) {
           actions.add(new qx.ui.basic.Label("|").set({ textColor: "app-muted", font: "small" }));

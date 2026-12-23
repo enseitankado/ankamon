@@ -153,6 +153,19 @@ qx.Class.define("ankamon.theme.Registry", {
       this.__stage = entry.ank ? A.SPECS[entry.ank].stage : null;
       A.applySkin(entry.ank);
       qx.theme.manager.Meta.getInstance().setTheme(entry.ank ? A.theme(entry.ank) : entry.theme);
+      this.__paintBrowserBar();
+    },
+
+    /**
+     * Tarayıcının/kurulu uygulamanın başlık çubuğu temanın menü rengini alır (kullanıcı isteği 2026-12-23). boot/index.html'deki
+     * açık/koyu açılış renkleri kalkar.
+     */
+    __paintBrowserBar() {
+      const metas = [...document.querySelectorAll('meta[name="theme-color"]')];
+      const meta = metas.shift() || document.head.appendChild(Object.assign(document.createElement("meta"), { name: "theme-color" }));
+      metas.forEach(extra => extra.remove());
+      meta.removeAttribute("media");
+      meta.content = ankamon.theme.SemanticColor.resolve("app-nav", "#f3f5f8");
     },
 
     __fluentReady: false,
@@ -199,7 +212,20 @@ qx.Class.define("ankamon.theme.Registry", {
       const proto = qx.ui.tabview.TabView.prototype;
       const apply = proto._applyDynamicMark;
       proto._applyDynamicMark = function(mark, old) {
-        apply.call(this, mark, old);
+        // Sayfa önceden kurulmuş ama daha çizilmemişken sekme seçilirse animasyonun uygulanacağı öğe yoktur; temanın dinleyicisi
+        // hata verip sayfaya geçişi yarıda kesiyordu (2026-12-23). O sırada atlanır: çizgi yerini aşağıdaki yerleşimden alır.
+        const add = this.addListener;
+        this.addListener = (type, listener, ...rest) => add.call(this, type, type !== "changeSelection" ? listener : e => {
+          const drawn = [e.getData()[0], e.getOldData()[0]].every(page => !page || page.getButton().getBounds());
+          if (drawn && mark.getContentElement().getDomElement()) {
+            listener.call(this, e);
+          }
+        }, ...rest);
+        try {
+          apply.call(this, mark, old);
+        } finally {
+          delete this.addListener;
+        }
         const render = mark.renderLayout;
         mark.set({ width: 1, minWidth: 0, allowGrowX: false });
         mark.renderLayout = (left, top, width, height, ...rest) => {

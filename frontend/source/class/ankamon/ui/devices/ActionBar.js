@@ -585,7 +585,11 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
           // düğmesine (bar items/primary) dağıtılır, grubun kendisi düğme olmaz.
           walk(item.getMenu(), fallback);
         } else {
-          push(this.__items[name] || fallback || "other", item);
+          // Aynı madde iki alt menüde olabilir (Ekranı uyandır: Yönet ve Ekran); Güç düğmesinde bir kez görünür.
+          const id = this.__items[name] || fallback || "other";
+          if (!this.__items[name] || !(groups.get(id) || []).some(l => key(l) === name)) {
+            push(id, item);
+          }
         }
       });
       walk(menu, null);

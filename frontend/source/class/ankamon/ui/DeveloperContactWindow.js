@@ -75,7 +75,7 @@ qx.Class.define("ankamon.ui.DeveloperContactWindow", {
         try {
           await ankamon.io.Api.post("/developer-contact", { message: text.getValue() || "" });
           win.close();
-          ankamon.ui.Dialog.alert("Mesajınız geliştiriciye iletildi. Zaman ayırdığınız için teşekkürler!", "Teşekkürler");
+          ankamon.ui.Toast.show("Mesajınız geliştiriciye iletildi. Zaman ayırdığınız için teşekkürler!");
         } catch (e) {
           ankamon.ui.Dialog.error(e);
           if (!win.isDisposed()) {

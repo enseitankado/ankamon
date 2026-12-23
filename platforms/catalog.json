@@ -38,7 +38,9 @@
   "functions": [
     { "id": "screen_view", "title": "Ekranı izleme / yönetme", "menu": ["Ekranı göster", "Bilgisayarı kullan"],
       "impl": { "linux": "x11vnc + SSH tüneli (paylaşımlı izleme yansıtıcısı)" } },
-    { "id": "screen_power", "title": "Ekranı uyandır / uyut", "menu": ["Ekranı uyandır", "Ekranı uyut"], "jobs": ["wake", "sleep"],
+    { "id": "screen_wake", "title": "Ekranı uyandır", "menu": ["Ekranı uyandır"], "jobs": ["wake"],
+      "impl": { "linux": "xset s reset + dpms force on (X oturumu)" } },
+    { "id": "screen_power", "title": "Ekranı uyut", "menu": ["Ekranı uyut"], "jobs": ["sleep"],
       "impl": { "linux": "xset dpms (X oturumu)" } },
     { "id": "screen_lock", "title": "Ekran kilidi", "menu": ["Ekranı kilitle", "Ekran kilidini aç"], "jobs": ["screen_lock", "screen_unlock"],
       "impl": { "linux": "cihaz bekçisi + EVIOCGRAB + tam ekran pencere" } },

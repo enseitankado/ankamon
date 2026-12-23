@@ -1,0 +1,7 @@
+<!--
+SPDX-FileCopyrightText: 2026 Özgür Koca <ozgurkoca@gmail.com>
+SPDX-License-Identifier: AGPL-3.0-or-later
+
+ui/Logo.js'teki simge; bu dizindeki PNG'ler bundan üretilir.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="lgf0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fde047"/><stop offset=".5" stop-color="#f97316"/><stop offset="1" stop-color="#dc2626"/></linearGradient></defs><rect x="6" y="30" width="52" height="26" rx="3" fill="none" stroke="#2563eb" stroke-width="3"/><path d="M24 62h16M32 56v6" stroke="#2563eb" stroke-width="3" stroke-linecap="round"/><g transform="translate(9.5 -1) scale(.7)"><path d="M30 27 C24 22 14 14 5 8 C8 14 10 17 14 20 C10 20 7 19 4 18 C8 23 12 25 17 26 C14 27 11 27 8 27 C13 31 21 33 29 32 Z" fill="url(#lgf0)"/><path d="M34 27 C40 22 50 14 59 8 C56 14 54 17 50 20 C54 20 57 19 60 18 C56 23 52 25 47 26 C50 27 53 27 56 27 C51 31 43 33 35 32 Z" fill="url(#lgf0)"/><path d="M32 15 C35 15 36 19 35 24 C34 31 34 36 32 41 C30 36 30 31 29 24 C28 19 29 15 32 15 Z" fill="url(#lgf0)"/><path d="M32 11 C31 7 33 4 36 3 C35 6 36 8 34 11 Z" fill="url(#lgf0)"/><path d="M32 39 C29 45 26 50 23 57 C27 54 29 52 30.5 50 C30.5 55 31.5 59 32 63 C32.5 59 33.5 55 33.5 50 C35 52 37 54 41 57 C38 50 35 45 32 39 Z" fill="url(#lgf0)"/><circle cx="32" cy="13" r="3.2" fill="url(#lgf0)"/></g></svg>

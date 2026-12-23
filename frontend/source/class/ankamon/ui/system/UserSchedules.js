@@ -105,24 +105,23 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
 
     __buildTasks() {
       const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
-      const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
-      const B = (label, fn, tip) => {
-        const b = new qx.ui.form.Button(label).set({ padding: [3, 10], toolTipText: tip || null });
+      // Simgeli araç çubuğu (kullanıcı isteği 2026-12-23): düz düğme satırı pencerenin sol kenarına dayanıyordu.
+      const bar = ankamon.ui.network.AssetToolbar.bar();
+      const B = (icon, label, fn, tip) => {
+        const b = bar.addTool({ icon, label, tip, handler: () => fn() });
         b.setUserData("tip", tip || null);
-        b.addListener("execute", fn, this);
-        bar.add(b);
         return b;
       };
       this.__buttons = {
-        add: B("＋ Yeni görev", () => this.__edit(null), "Hazır komut, serbest komut, uzak bağlantı denetimi, anomali taraması… zamanla"),
-        edit: B("Düzenle", () => this.__edit(this.__selected())),
-        run: B("▸ Şimdi çalıştır", () => this.__runNow(), "İşaretli görevleri (yoksa seçili satırı) zamanlamasına dokunmadan bir kez çalıştırır"),
-        enable: B("Etkinleştir", () => this.__setEnabled(true), "İşaretli görevlerin (yoksa seçili satırın) zamanlamasını açar"),
-        stop: B("Durdur", () => this.__setEnabled(false), "İşaretli görevlerin (yoksa seçili satırın) zamanlamasını durdurur"),
-        del: B("Sil", () => this.__delete(), "İşaretli görevleri (yoksa seçili satırı) siler")
+        add: B("plus", "Yeni görev", () => this.__edit(null), "Hazır komut, serbest komut, uzak bağlantı denetimi, anomali taraması… zamanla"),
+        edit: B("edit", "Düzenle", () => this.__edit(this.__selected()), "Seçili görevi düzenler (satıra çift tıklamak da aynı)"),
+        run: B("play", "Şimdi çalıştır", () => this.__runNow(), "İşaretli görevleri (yoksa seçili satırı) zamanlamasına dokunmadan bir kez çalıştırır"),
+        enable: B("check", "Etkinleştir", () => this.__setEnabled(true), "İşaretli görevlerin (yoksa seçili satırın) zamanlamasını açar"),
+        stop: B("pause", "Durdur", () => this.__setEnabled(false), "İşaretli görevlerin (yoksa seçili satırın) zamanlamasını durdurur"),
+        del: B("trash", "Sil", () => this.__delete(), "İşaretli görevleri (yoksa seçili satırı) siler")
       };
-      bar.add(new qx.ui.core.Spacer(), { flex: 1 });
-      bar.add(this.__hideBox());
+      bar.addSeparator();
+      bar.addControl(this.__hideBox());
       box.add(bar);
       this.__table = this.__page._createTable([
         { id: "name", label: "Görev", width: 260 },

@@ -120,7 +120,13 @@ qx.Class.define("ankamon.page.Base", {
         }
         const column = this.getSortColumnIndex();
         const ascending = this.isSortAscending();
-        setData.call(this, rows, false);
+        // Sıralı listede gövde sırasız hâliyle çizilmez (bkz. ui.table.RowDiffPatch).
+        this[ankamon.ui.table.RowDiffPatch.HOLD] = column >= 0;
+        try {
+          setData.call(this, rows, false);
+        } finally {
+          this[ankamon.ui.table.RowDiffPatch.HOLD] = false;
+        }
         if (column >= 0) {
           this.sortByColumn(column, ascending);
         }
@@ -543,20 +549,63 @@ qx.Class.define("ankamon.page.Base", {
     _actions: null,
     _compact: false,
 
-    /** Shell sayfayı her gösterdiğinde çağırır. */
-    /** @return {Promise} yenileme bitince çözülür (ui.Shell sayfayı ancak o zaman gösterir — kullanıcı isteği 2026-12-22). */
+    /** Son yenilemenin başladığı an (epoch ms; 0: hiç yenilenmedi) — bkz. _autoRefresh. */
+    __refreshedAt: 0,
+
+    /**
+     * Shell sayfayı her gösterdiğinde çağırır.
+     * @return {Promise} yenileme bitince çözülür (ui.Shell sayfayı ancak o zaman gösterir — kullanıcı isteği 2026-12-22); değeri
+     *   yenileme başarılıysa true
+     */
     activate() {
       return this.refresh();
     },
 
     async refresh() {
+      this.__refreshedAt = Date.now();
       try {
         await this._refresh();
+        return true;
       } catch (e) {
         if (e.status !== 401) {
           ankamon.ui.Dialog.error(e);
         }
+        return false;
       }
+    },
+
+    /**
+     * Sayfa daha önce açıldığı kapsamla yeniden açılınca son hâliyle hemen gösterilsin mi (bkz. ui.Shell.__begin). Yenilemesi
+     * içeriği baştan kuran sayfalar (ör. page.Settings) false döner: gösterildikten hemen sonra değişen alanlara yazılıyor olabilir.
+     */
+    isReopenInstant() {
+      return true;
+    },
+
+    /**
+     * Sayfayı belirli aralıkla yeniler — yalnız görünürken (kullanıcı isteği 2026-12-23: başka sayfadayken de her sayfa kendi
+     * verisini çekip gizli tablosunu çiziyordu). Arada kaçırdığını, yeniden görününce bir kez yenileyerek kapatır; menüden
+     * açılışta Shell zaten yenilediğinden ikinci istek atılmaz.
+     * @param ms {Integer} aralık
+     * @param hidden {Function?} sayfa gizliyken yenileme yerine çağrılır
+     * @return {qx.event.Timer} kapatmak çağırana aittir (destruct)
+     */
+    _autoRefresh(ms, hidden) {
+      const timer = new qx.event.Timer(ms);
+      timer.addListener("interval", () => {
+        if (this.isSeeable()) {
+          this.refresh();
+        } else if (hidden) {
+          hidden();
+        }
+      });
+      timer.start();
+      this.addListener("appear", () => qx.event.Timer.once(() => {
+        if (!this.isDisposed() && this.__refreshedAt && Date.now() - this.__refreshedAt > ms) {
+          this.refresh();
+        }
+      }, this, 0));
+      return timer;
     },
 
     /** @abstract */

@@ -110,6 +110,12 @@ qx.Class.define("ankamon.ui.devices.EkranIzlemeKvkk", {
         p("Bu metin hukuki danışmanlık değildir. Emin olmadığınız durumda onaylamayın; kurum yöneticinize ya da veri sorumlusuna danışın.");
     },
 
+    /** Onayın ait olduğu hesap: "Ad Soyad (kullanıcı adı)" — HTML kaçışlı. */
+    accountName(user) {
+      const name = user.full_name && user.full_name !== user.username ? `${user.full_name} (${user.username})` : user.username;
+      return qx.bom.String.escape(String(name || ""));
+    },
+
     /** Kullanıcı bildirimi onaylamış mı (/auth/me screen_consent_at). */
     isAccepted(user) {
       return !!(user && user.screen_consent_at);
@@ -192,9 +198,9 @@ qx.Class.define("ankamon.ui.devices.EkranIzlemeKvkk", {
       });
       const note = new qx.ui.basic.Label().set({ rich: true, wrap: true, textColor: "app-muted", marginLeft: 22 });
       const redraw = () => note.setValue(this.isAccepted(user)
-        ? `Kendi hesabınızla onayladınız · ${new Date(user.screen_consent_at * 1000).toLocaleString("tr-TR")}`
-        : checkbox.isEnabled() ? "Onay yalnız sizin hesabınız için geçerlidir; onaylamadan cihaz ekranları açılmaz."
-          : "Onaylayabilmek için bildirimi açıp sonuna kadar kaydırın. Onay yalnız sizin hesabınız için geçerlidir.");
+        ? `<b>${this.accountName(user)}</b> hesabıyla onaylandı · ${new Date(user.screen_consent_at * 1000).toLocaleString("tr-TR")}`
+        : checkbox.isEnabled() ? `Onay yalnız <b>${this.accountName(user)}</b> hesabı için geçerlidir; onaylamadan cihaz ekranları açılmaz.`
+          : `Onaylayabilmek için bildirimi açıp sonuna kadar kaydırın. Onay yalnız <b>${this.accountName(user)}</b> hesabı için geçerlidir.`);
       wrap.add(checkbox);
       wrap.add(note);
       redraw();

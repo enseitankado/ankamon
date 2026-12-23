@@ -68,6 +68,8 @@ qx.Class.define("ankamon.Application", {
       });
       // Grid'lerde sağ tıklama işaret (✓) değiştirmez, yalnız satırı seçip sağ menüyü açar.
       ankamon.ui.table.RightClickPatch.install();
+      // Listeler tazelenince değişmeyen satır yeniden çizilmez (bkz. ui.table.RowDiffPatch).
+      ankamon.ui.table.RowDiffPatch.install();
       // Bütün grid'lerde (eklentiler dahil) sütun düğmesi menüsünde Yazdır / Dışa aktar (bkz. ui.table.GridExport).
       ankamon.ui.table.GridExport.install();
       // Bütün grid'lerde sütun başlığına sağ tıklama: sütunu gizle / soluna gizli sütun göster (bkz. ui.table.HeaderColumnMenu).
@@ -98,6 +100,8 @@ qx.Class.define("ankamon.Application", {
       ankamon.ui.WindowEscClose.install();
       // Boyutlandırılabilir her pencerenin sağ alt köşesinde boyutlandırma tutamağı (bkz. ui.WindowResizeGrip).
       ankamon.ui.WindowResizeGrip.install();
+      // Pencere, menü ve açılır kutular kısa bir hareketle açılır (bkz. ui.Motion).
+      ankamon.ui.Motion.install();
       // Bütün pencereler izlenir: alt çubukta "▣ N pencere" menüsü, Alt+Shift+W listesi, toplu açılış bildirimi.
       ankamon.ui.winfleet.WinFleetTracker.install();
 

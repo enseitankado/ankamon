@@ -73,9 +73,7 @@ qx.Class.define("ankamon.page.Sessions", {
 
     // Oturum açma/kapama worker'da "anında" (hızlı döngü) işlendiğinden, sayfa da kısa aralıkla
     // kendiliğinden tazelenir — bkz. page.Devices'taki aynı desen.
-    this.__timer = new qx.event.Timer(ankamon.page.Sessions.REFRESH_MS);
-    this.__timer.addListener("interval", this.refresh, this);
-    this.__timer.start();
+    this.__timer = this._autoRefresh(ankamon.page.Sessions.REFRESH_MS);
   },
 
   statics: {

@@ -294,8 +294,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   #plan .pfloor > img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; user-select: none;
     -webkit-user-drag: none; pointer-events: none; }
   #plan .pf-title { position: absolute; left: 0; bottom: 100%; margin-bottom: 4px; padding: 2px 10px; border-radius: 4px;
-    background: #1f2630; color: #e6edf3; font-size: 13px; font-weight: 600; white-space: nowrap; }
+    background: #1f2630; color: #e6edf3; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; user-select: none; }
   #plan .pf-title .sub { font-weight: 400; opacity: .75; margin-left: 8px; }
+  /* Kat adı düğmedir: tıklayınca kat gizlenir / gösterilir (kullanıcı isteği 2026-12-23 — bkz. togglePlanFloor). */
+  #plan .pf-title::before { content: "▾"; display: inline-block; width: 1.1em; opacity: .8; }
+  #plan .pf-title:hover { background: #2d3743; }
+  #plan .pf-title:focus-visible { outline: 2px solid var(--accent, #0b5cad); outline-offset: 1px; }
+  #plan .pfloor.gizli > img, #plan .pfloor.gizli > .proom { display: none; }
+  #plan .pfloor.gizli .pf-title { background: #57606a; color: #fff; font-weight: 400; }
+  #plan .pfloor.gizli .pf-title::before { content: "▸"; }
   /* Salonun kendisi (kutucuk yokken sağ tık: eklentinin salon menüsü — neden cihaz görünmediğini söyler). */
   #plan .proom { position: absolute; border-radius: 2px; }
   #plan .proom:hover { outline: 2px solid var(--accent, #0b5cad); outline-offset: -2px; background: rgba(11, 92, 173, .10); }
@@ -2482,7 +2489,9 @@ function setDevices(list, closed = {}, loading = false) {
 /*
  * Plan kipi (kullanıcı isteği 2026-12-22): üst sayfa ("tm-plan") bir binanın katlarını verir —
  *   {key, floors: [{id, title, sub?, image (adres), w, h, rooms: [{key, label, x, y, w, h, ids: [cihaz id…]}]}], empty?}
- * Katlar verildiği sırayla (alttaki kat en üstte) alt alta dizilir; görüntü genişliği 100 % yakınlıkta alana sığar. Salona bağlı
+ * Katlar verildiği sırayla (alttaki kat en üstte) soldan sağa, satır dolunca aşağıya dizilir (kullanıcı isteği 2026-12-23): görüntü
+ * genişliği 100 % yakınlıkta alana sığar (alt alta), uzaklaştırınca sağda yer kaldıkça katlar yan yana gelir. Kat adına tıklayınca kat
+ * gizlenir, yalnız adı kalır; gizliler plan başına bu tarayıcıda saklanır. Salona bağlı
  * cihazın kutucuğu salonun dikdörtgenini doldurur (birden çoksa salon eşit hücrelere bölünür); kutucuk aynı nesnedir: bağlantı,
  * seçim, sağ menü, müdahale Ekranlar'daki gibi çalışır. Kutucuğu olmayan salona sağ tık "tm-planmenu" ile üst sayfaya gider (eklenti
  * nedenini söyleyen menüyü açar). Ctrl+tekerlek (dokunmatik yüzeyde iki parmakla kıstırma) imlecin altındaki yeri sabit tutarak
@@ -2491,12 +2500,14 @@ function setDevices(list, closed = {}, loading = false) {
 let plan = null;
 let planZoom = 1;          // 1: en geniş kat alana sığar
 let planScale = 1;         // görüntü pikseli → ekran pikseli (layoutPlan)
-const PLAN_PAD = 12, PLAN_TITLE = 30, PLAN_GAP = 22, PLAN_ZOOM_MIN = 0.3, PLAN_ZOOM_MAX = 12;
+const PLAN_PAD = 12, PLAN_TITLE = 30, PLAN_GAP = 22, PLAN_ZOOM_MIN = 0.15, PLAN_ZOOM_MAX = 12;
 const planEl = document.createElement("div");
 planEl.id = "plan";
-let planFloors = [];       // [{el, img, rooms: [el…]}] — plan.floors ile aynı sıra
+let planFloors = [];       // [{id, el, src, title, rooms: [el…], x, y, w, h}] — plan.floors ile aynı sıra
+let planHidden = new Set();   // adına tıklanıp gizlenen katlar
 
 function planZoomKey() { return "ankamon.screens.planZoom." + (plan ? plan.key : ""); }
+function planHiddenKey() { return "ankamon.screens.planHidden." + (plan ? plan.key : ""); }
 
 function postPlanZoom() {
   window.parent.postMessage({ type: "tm-planzoom", zoom: planZoom }, location.origin);
@@ -2519,6 +2530,7 @@ function setPlan(p) {
     let z = 1;
     try { z = parseFloat(localStorage.getItem(planZoomKey()) || "") || 1; } catch (e) { z = 1; }
     planZoom = Math.min(PLAN_ZOOM_MAX, Math.max(PLAN_ZOOM_MIN, z));
+    try { planHidden = new Set(JSON.parse(localStorage.getItem(planHiddenKey()) || "[]")); } catch (e) { planHidden = new Set(); }
     grid.scrollTop = 0;
     grid.scrollLeft = 0;
   }
@@ -2547,7 +2559,14 @@ function setPlan(p) {
       sub.textContent = f.sub;
       title.appendChild(sub);
     }
+    title.setAttribute("role", "button");
+    title.tabIndex = 0;
+    title.addEventListener("click", () => togglePlanFloor(f.id));
+    title.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); togglePlanFloor(f.id); }
+    });
     pf.el.appendChild(title);
+    pf.title = title;
     pf.rooms = (f.rooms || []).map(r => {
       const el = document.createElement("div");
       el.className = "proom";
@@ -2569,6 +2588,18 @@ function setPlan(p) {
   if (!planEl.isConnected) grid.appendChild(planEl);
   layoutPlan();
   postPlanZoom();
+}
+
+/** Kat adına tıklandı: katı gizler ya da gösterir; tıklanan ad görünen yerinde kalır. */
+function togglePlanFloor(id) {
+  const pf = planFloors.find(f => f.id === id);
+  if (!plan || !pf) return;
+  if (!planHidden.delete(id)) planHidden.add(id);
+  try { localStorage.setItem(planHiddenKey(), JSON.stringify([...planHidden])); } catch (e) { /* kalıcılık önemsiz */ }
+  const before = pf.y - grid.scrollTop;
+  layoutPlan();
+  if (before > PLAN_TITLE || grid.scrollTop > 0) grid.scrollTop = pf.y - before;
+  tiles.forEach(t => t.refreshWanted());   // gizlenen katın kutucukları bağlantıyı bırakır, gösterilen bağlanır
 }
 
 /** Salonu n kutucuğa böler: hücredeki ekranın (16:10 sayılır; başlık ve alt bar payıyla) en büyük olduğu sütun sayısı. */
@@ -2593,25 +2624,40 @@ function layoutPlan() {
   const maxW = Math.max(1, ...plan.floors.map(f => Number(f.w) || 1));
   const s = planScale = avail / maxW * planZoom;
   const slots = new Map();
-  let y = PLAN_PAD;
+  // Katların yeri: soldan sağa; sıradaki kat satıra sığmazsa alt satıra. Gizli kat yalnız adı kadar yer tutar.
+  let x = PLAN_PAD, y = PLAN_PAD + PLAN_TITLE, rowH = 0, right = 0;
+  planFloors.forEach((pf, i) => {
+    const f = plan.floors[i], hidden = planHidden.has(f.id);
+    pf.el.classList.toggle("gizli", hidden);
+    pf.title.setAttribute("aria-expanded", String(!hidden));
+    pf.title.title = hidden ? "Katı göster" : "Katı gizle";
+    const w = hidden ? pf.title.offsetWidth : f.w * s, h = hidden ? 0 : f.h * s, room = Math.max(w, pf.title.offsetWidth);
+    if (x > PLAN_PAD && x + room > PLAN_PAD + avail + 1) {
+      x = PLAN_PAD;
+      y += rowH + PLAN_GAP + PLAN_TITLE;
+      rowH = 0;
+    }
+    Object.assign(pf, { x, y, w, h });
+    Object.assign(pf.el.style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
+    right = Math.max(right, x + room);
+    rowH = Math.max(rowH, h);
+    x += room + PLAN_GAP;
+  });
   plan.floors.forEach((f, i) => {
     const pf = planFloors[i];
-    y += PLAN_TITLE;
-    Object.assign(pf.el.style, { left: PLAN_PAD + "px", top: y + "px", width: f.w * s + "px", height: f.h * s + "px" });
-    pf.y = y;
+    if (planHidden.has(f.id)) return;
     (f.rooms || []).forEach((r, j) => {
       const el = pf.rooms[j];
       Object.assign(el.style, { left: r.x * s + "px", top: r.y * s + "px", width: r.w * s + "px", height: r.h * s + "px" });
       const ids = (r.ids || []).filter(id => tiles.has(id) && !slots.has(id));
       if (!ids.length) return;
       const inset = Math.min(3, r.w * s / 20, r.h * s / 20);
-      splitRoom(PLAN_PAD + r.x * s + inset, y + r.y * s + inset, r.w * s - 2 * inset, r.h * s - 2 * inset, ids.length)
+      splitRoom(pf.x + r.x * s + inset, pf.y + r.y * s + inset, r.w * s - 2 * inset, r.h * s - 2 * inset, ids.length)
         .forEach((rect, k) => slots.set(ids[k], rect));
     });
-    y += f.h * s + PLAN_GAP;
   });
-  planEl.style.width = 2 * PLAN_PAD + maxW * s + "px";
-  planEl.style.height = y - PLAN_GAP + PLAN_PAD + "px";
+  planEl.style.width = right + PLAN_PAD + "px";
+  planEl.style.height = y + rowH + PLAN_PAD + "px";
   tiles.forEach((t, id) => {
     const r = slots.get(id);
     t.el.classList.toggle("noslot", !r);
@@ -2636,15 +2682,14 @@ function zoomPlan(z, cx, cy) {
   }
   // Tutunma noktası en yakın katın kendi biriminde: katlar arası başlık/boşluk ölçekle büyümediğinden düz oran yetmez.
   const px = grid.scrollLeft + cx, py = grid.scrollTop + cy;
-  let fi = 0;
-  planFloors.forEach((pf, i) => { if (pf.y !== undefined && pf.y - PLAN_TITLE <= py) fi = i; });
-  const pf = planFloors[fi];
-  const ax = pf ? (px - PLAN_PAD) / planScale : 0, ay = pf ? (py - pf.y) / planScale : 0;
+  const uzak = f => Math.hypot(Math.max(f.x - px, 0, px - f.x - f.w), Math.max(f.y - py, 0, py - f.y - f.h));
+  const pf = planFloors.filter(f => f.y !== undefined && f.h).sort((a, b) => uzak(a) - uzak(b))[0];
+  const ax = pf ? (px - pf.x) / planScale : 0, ay = pf ? (py - pf.y) / planScale : 0;
   planZoom = z;
   try { localStorage.setItem(planZoomKey(), String(z)); } catch (e) { /* kalıcılık önemsiz */ }
   layoutPlan();
   if (pf) {
-    grid.scrollLeft = PLAN_PAD + ax * planScale - cx;
+    grid.scrollLeft = pf.x + ax * planScale - cx;
     grid.scrollTop = pf.y + ay * planScale - cy;
   }
   postPlanZoom();

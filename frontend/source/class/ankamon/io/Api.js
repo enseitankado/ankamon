@@ -56,6 +56,10 @@ qx.Class.define("ankamon.io.Api", {
       this.__clientLocked = !!locked;
     },
 
+    isClientLocked() {
+      return this.__clientLocked;
+    },
+
     /**
      * Arayüzün hangi kullanıcıyla kurulduğu (Application.__start /auth/me'den sonra; giriş ekranında null). Her isteğe
      * X-Ankamon-Ui-User başlığıyla gider; çerezin sahibi başkaysa sunucu isteği işlemeden 409 döner.
@@ -107,6 +111,10 @@ qx.Class.define("ankamon.io.Api", {
       if (body !== undefined) {
         options.headers["Content-Type"] = "application/json";
         options.body = JSON.stringify(body);
+      }
+
+      if (method !== "GET") {
+        this.__prefetched.clear(); // veri değişiyor: önceden okunmuş yanıt eskidi
       }
 
       // Yalnız GET yeniden denenir: değiştiren istekler (POST/PUT/DELETE) iki kez uygulanmasın.
@@ -188,10 +196,57 @@ qx.Class.define("ankamon.io.Api", {
       return error;
     },
 
-    get(path, query) {
+    /**
+     * Ön yüklenen yanıtın kullanılabileceği süre (ms). Ön yükleme basış ile bırakış arasındaki 80–200 ms'yi kazanmak içindir;
+     * önbellek değildir: yanıt bir kez kullanılır, bekleyen de bu süre sonunda sayılmaz.
+     */
+    PREFETCH_MS: 3000,
+    /** adres → {promise, at}: istenmiş, henüz kimsenin almadığı yanıtlar (bkz. prefetch). */
+    __prefetched: new Map(),
+    /** Süren okuma istekleri: söz → sıra numarası (bkz. mark, pendingBetween). */
+    __reading: new Map(),
+    __readSeq: 0,
+
+    __url(path, query) {
       const pairs = Object.entries(query || {}).filter(pair => pair[1] !== null && pair[1] !== undefined && pair[1] !== "");
-      const search = pairs.length ? "?" + new URLSearchParams(pairs).toString() : "";
-      return this.request("GET", path + search);
+      return path + (pairs.length ? "?" + new URLSearchParams(pairs).toString() : "");
+    },
+
+    get(path, query) {
+      const url = this.__url(path, query);
+      const early = this.__prefetched.get(url);
+      this.__prefetched.delete(url);
+      const promise = early && Date.now() - early.at < this.PREFETCH_MS ? early.promise : this.request("GET", url);
+      const done = () => this.__reading.delete(promise);
+      this.__reading.set(promise, ++this.__readSeq);
+      promise.then(done, done);
+      return promise;
+    },
+
+    /**
+     * Birazdan istenecek okumayı şimdiden başlatır (kullanıcı isteği 2026-12-23: menü satırına basılınca, tıklama bitmeden —
+     * bkz. ui.TazeNav, ui.Shell.navPrefetch). Aynı adresin ilk get() çağrısı bu yanıtı alır. Hata burada yutulur; get() ile
+     * alan onu her zamanki gibi görür.
+     */
+    prefetch(path, query) {
+      const url = this.__url(path, query);
+      const early = this.__prefetched.get(url);
+      if (this.__clientLocked || (early && Date.now() - early.at < this.PREFETCH_MS)) {
+        return;
+      }
+      const promise = this.request("GET", url);
+      promise.catch(() => this.__prefetched.delete(url));
+      this.__prefetched.set(url, { promise, at: Date.now() });
+    },
+
+    /** Şu ana dek başlayan okumaların sıra numarası; pendingBetween'e verilir. */
+    mark() {
+      return this.__readSeq;
+    },
+
+    /** İki mark() arasında başlayıp hâlâ süren okumaların hepsi bitince çözülür (hatayla bitenler dahil). */
+    pendingBetween(from, to) {
+      return Promise.allSettled([...this.__reading].filter(entry => entry[1] > from && entry[1] <= to).map(entry => entry[0]));
     },
 
     post(path, body) {

@@ -40,7 +40,7 @@
  *    olarak görünür (kurum kapalıyken boşluk ile "kimse oturum açmadı"yı ayırır — bkz. __loadUptime).
  *  - Aynı görünümde her cihaz satırının altında ince bir bar cihazın ağda çevrim içi (yeşil) / çevrim dışı (kırmızı) olduğu
  *    zamanları yazısız gösterir (kullanıcı isteği 2026-12-21). Kaynak ağ tarayıcısı; sunucu yalnız durum değişimlerini aralık
- *    olarak tutar (GET /device-presence — bkz. __loadPresence, db/migrations/126_net_presence.sql). Bilgi başlamadan önce bar yok.
+ *    olarak tutar; aralıkta oturumu olmayan kayıtlı cihazın da satırı ve barı vardır (GET /device-presence — bkz. __loadPresence, db/migrations/126_net_presence.sql). Bilgi başlamadan önce bar yok.
  *  - Satırların sırası satır adı sütunundan fareyle sürüklenerek canlı değiştirilir (kullanıcı isteği 2026-12-21); sıra kullanıcı
  *    başına sunucuda, görünüm (cihaz/kullanıcı) ve varlık grubu başına ayrı saklanır (ui_prefs "timeline.rows.<görünüm>.<grup>").
  *    Kaydedilmemiş satırlar kaydedilenlerin ardından ada göre dizilir. Satır sağ menüsünde «Satır sırasını sıfırla».
@@ -639,6 +639,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
       });
       items.push(...this.__shotItems(groups, byDevice, badOnly));
       if (byDevice) {
+        this.__presenceRows(groups, f, badOnly);
         items.push(...this.__offItems(new Set(groups.keys())));
         items.push(...this.__presenceItems(new Set(groups.keys())));
       }
@@ -827,6 +828,25 @@ qx.Class.define("ankamon.ui.sessions.Users", {
     },
 
     /**
+     * Aralıkta oturumu olmayan kayıtlı cihazlar da satır alır (kullanıcı isteği 2026-12-23): çevrim içi/dışı hattı yalnız oturumu
+     * olan cihazlarda çiziliyordu, sürekli açık duran cihazın hattı hiç görünmüyordu. Kullanıcı, web terminal ya da «düzgün
+     * kapanmayanlar» süzülürken eklenmez (o süzgeçler oturum arar). @param groups {Map} satır anahtarı → ad; yeni satırlar buna eklenir
+     */
+    __presenceRows(groups, f, badOnly) {
+      const c = this.__presence;
+      if (!c || !c.devices || badOnly || f.user || f.kind === `"${ankamon.ui.sessions.Users.KIND.webshell}"`) {
+        return;
+      }
+      const matches = ankamon.page.Base.filterMatch;
+      c.devices.forEach(d => {
+        const key = "b" + d.device_id;
+        if (d.device && !groups.has(key) && matches(d.device, f.device) && (!this.__groupDevices || this.__groupDevices.has(d.device_id))) {
+          groups.set(key, d.device);
+        }
+      });
+    },
+
+    /**
      * Kayıtlı cihaz satırlarının altındaki ince bar: çevrim içi aralıkları ve aralarındaki çevrim dışı süreler (bilginin başladığı
      * `since`tan önce bar yok). @param groups {Set} çizelgedeki cihaz satır anahtarları
      */
@@ -908,7 +928,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
       }
       if (this.__value(this.__groupBy) === "device") {
         const s = (this.__sessions || []).find(x => this.__deviceKey(x) === key);
-        this.__setFilter("device", s ? s.device || s.host : key.slice(1));
+        this.__setFilter("device", s ? s.device || s.host : (this.__lastGroups && this.__lastGroups.get(key)) || key.slice(1));
       } else {
         const i = key.indexOf(":");
         this.__updatingOptions = true;
@@ -1067,8 +1087,8 @@ qx.Class.define("ankamon.ui.sessions.Users", {
           this.__setFilter("device", "");
         }
         await this.__page.refresh();
-        ankamon.ui.Dialog.alert(`<b>${esc(host)}</b>: ${res.sessions} oturum kaydı, ${res.uptime} açık/kapalı aralığı` +
-          (logs.getValue() ? `, ${res.logs} log satırı` : "") + " silindi.", "Silindi");
+        ankamon.ui.Toast.show(`<b>${esc(host)}</b>: ${res.sessions} oturum kaydı, ${res.uptime} açık/kapalı aralığı` +
+          (logs.getValue() ? `, ${res.logs} log satırı` : "") + " silindi.", { html: true });
       } catch (e) {
         ankamon.ui.Dialog.error(e);
       }

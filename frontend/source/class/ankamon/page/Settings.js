@@ -85,21 +85,34 @@ qx.Class.define("ankamon.page.Settings", {
       }
     },
 
+    /** Yenileme alanları baştan kurar: eski hâli gösterilirse kullanıcı birazdan silinecek kutuya yazmaya başlayabilir. */
+    isReopenInstant() {
+      return false;
+    },
+
+    __refreshSeq: 0,
+
     async _refresh() {
       // SSH güveni paneli kendi zamanlayıcısıyla tabloyu okur: sekmeler yeniden kurulmadan önce açıkça kapatılır (TabView'un
-      // dispose'u alt öğeleri kapatmaz).
-      this.__disposeTrust();
-      this.__body.removeAll().forEach(widget => widget.dispose());
+      // dispose'u alt öğeleri kapatmaz). Eski içerik, yenisinin verisi gelene dek durur: önce silinirse sayfa boş kalıyordu
+      // (kullanıcı isteği 2026-12-23).
+      const clear = () => {
+        this.__disposeTrust();
+        this.__body.removeAll().forEach(widget => widget.dispose());
+      };
       const allowed = new Set(ankamon.page.Settings.TABS.filter(tab => tab[1].some(f => this._can(f))).map(tab => tab[0]));
       if (!allowed.size) {
+        clear();
         this.__addThemeSection(this.__body);
         return;
       }
 
+      const seq = ++this.__refreshSeq;
       const settings = await ankamon.io.Api.get("/settings");
-      if (this.isDisposed()) {
+      if (this.isDisposed() || seq !== this.__refreshSeq) {
         return;
       }
+      clear();
       if ("screen_consent_at" in settings) {
         ankamon.ui.devices.EkranIzlemeKvkk.apply(this._user, settings.screen_consent_at); // başka sekmede değişmiş olabilir
       }
@@ -244,7 +257,7 @@ qx.Class.define("ankamon.page.Settings", {
           if (saved.organization) {
             qx.event.message.Bus.dispatchByName(ankamon.ui.OrganizationForm.CHANGED, saved.organization);
           }
-          ankamon.ui.Dialog.alert("Ayarlar kaydedildi.");
+          ankamon.ui.Toast.saved("Ayarlar kaydedildi.");
           this.refresh();
         } catch (e) {
           ankamon.ui.Dialog.error(e);
@@ -281,30 +294,35 @@ qx.Class.define("ankamon.page.Settings", {
         box.add(asked);
       }
       box.add(consent.widget);
-      let hint = "Cihazların ekranlarını ve alınmış ekran görüntülerini görmeden, cihazları ekrandan yönetmeden önce aşağıdaki bildirimi okuyup kendi hesabınızla onaylamanız gerekir. " +
-        "Onay hemen kaydedilir ve istediğinizde geri alınabilir.";
+      // Bölüm oturum sahibine özeldir (kullanıcı isteği 2026-12-23): kimin onayı olduğu yazar; bütün kullanıcıları ilgilendiren kurulum
+      // ayarı aşağıda ayrı bölümdedir.
+      const account = ankamon.ui.devices.EkranIzlemeKvkk.accountName(this._user);
+      const section = this.__section(target, "Ekran izleme — kişisel onayınız",
+        `Bu bölüm yalnız <b>${account}</b> hesabına aittir. Her kullanıcı kendi hesabıyla girip kendi onayını verir; yöneticininki dahil ` +
+        "hiç kimsenin onayı başkasının yerine geçmez.<br><br>" +
+        "Cihazların ekranlarını ve alınmış ekran görüntülerini görmeden, cihazları ekrandan yönetmeden önce aşağıdaki bildirimi okuyup " +
+        "onaylamanız gerekir. Onay hemen kaydedilir ve istediğinizde geri alınabilir.", box, 900);
       if (this._can("settings.screen_install")) {
         const install = new qx.ui.form.CheckBox("Ekran paylaşım programını cihazlara otomatik kur").set({
-          marginLeft: 22, toolTipText: "Açmak için yukarıdaki bildirimi onaylamış olmanız gerekir.",
+          toolTipText: "Açmak için yukarıdaki bildirimi kendi hesabınızla onaylamış olmanız gerekir.",
           value: settings.screen_vnc_autoinstall !== false
         });
         const sync = () => install.setEnabled(consent.checkbox.getValue() === true || install.getValue() === true);
         consent.checkbox.addListener("changeValue", sync);
         install.addListener("changeValue", sync);
         sync();
-        box.add(install);
         saveTabs.add(tabPage);
         const initial = install.getValue();
         collect.push(() => install.getValue() === initial ? {} : { screen_vnc_autoinstall: install.getValue() });
-        hint += "<br><br>" +
+        this.__section(target, "Ekran paylaşım programı", "Kurumun ortak ayarıdır: bütün cihazlar ve kullanıcılar için geçerlidir.<br><br>" +
           "Cihazlar sayfasındaki ekran önizlemesi ve fare/klavye ile müdahale için cihazda bir ekran paylaşım programı gerekir. " +
           "Linux'ta yalnız izlenirken çalışır; Windows'ta kalıcı bir hizmet olarak kurulur, yalnız bilgisayarın kendi içinden " +
           "bağlantı kabul eder ve kullanıcının açık oturumu kapanmaz. Seçenek açıkken ağda olan ama programı kurulu olmayan " +
           "Linux ve Windows cihazlara Komut çalıştır ▸ Hazır komutlar'daki \"Ekran istemcisini kur\" arka planda kendiliğinden " +
           "uygulanır; kurulum sürerken önizlemede \"İstemci yükleniyor…\" yazar. Kapalıyken program yalnız hazır komutla, " +
-          "seçtiğiniz cihazlara kurulur.";
+          "seçtiğiniz cihazlara kurulur.", install, 900);
       }
-      return this.__section(target, "Ekran izleme", hint, box, 900);
+      return section;
     },
 
     __disposeTrust() {
