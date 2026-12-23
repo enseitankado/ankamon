@@ -352,7 +352,7 @@ qx.Class.define("ankamon.ui.profile.ProfileWindow", {
         }
         profile.idle_lock_minutes = user.idle_lock_minutes = value;
         ankamon.ui.profile.IdleLock.setMinutes(value);
-        ankamon.ui.Dialog.alert(value ? `Ekran zaman aşımı: ${value} dakika.` : "Ekran zaman aşımı kapatıldı.");
+        ankamon.ui.Toast.saved(value ? `Ekran zaman aşımı kaydedildi: ${value} dakika.` : "Ekran zaman aşımı kapatıldı.");
       });
       page.add(save);
       return page;

@@ -94,8 +94,11 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
     LANE_PX: 28,
 
     /** Satırın altındaki ince durum barının (çevrim içi / dışı) yüksekliği ve satıra eklenen yer (px). */
-    PRESENCE_PX: 5,
-    PRESENCE_ROOM_PX: 8,
+    PRESENCE_PX: 6,
+    PRESENCE_ROOM_PX: 9,
+
+    /** Satır adları sütununun en az genişliği (px); başlık (ör. «Bilgisayar») daha genişse ona göre açılır. */
+    LABEL_MIN_PX: 110,
 
     /**
      * Ctrl+tekerlek yalnız zaman eksenini ölçekler, satır yükseklikleri değişmez (kullanıcı isteği 2026-11-23). vis'in kendi
@@ -194,7 +197,8 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       .vis-item { border-radius: 3px; border-width: 1px; font-size: 11px; }
       .vis-item.vis-selected { box-shadow: 0 0 0 2px #1a73e8; }
       .vis-item .vis-item-content { padding: 1px 4px; }
-      .vis-labelset .vis-label .vis-inner { padding: 4px 8px; box-sizing: border-box; min-height: var(--tm-row-min, 0px); }
+      .vis-labelset .vis-label .vis-inner { padding: 4px 8px; box-sizing: border-box; min-height: var(--tm-row-min, 0px);
+        min-width: var(--tm-label-min, 0px); }
       .tm-mount .vis-panel.vis-vertical-scroll { scrollbar-width: none; }
       .tm-mount .vis-panel.vis-vertical-scroll::-webkit-scrollbar { display: none; }
       .tm-vscroll { position: absolute; right: 0; box-sizing: border-box; background: #f1f3f4; border: 1px solid #dadce0;
@@ -220,11 +224,11 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       .vis-item.vis-dot.tm-shot, .vis-item.vis-line.tm-shot { display: none; }
       .tm-nights-hidden .vis-grid.vis-vertical.vis-major { border-left: 2px solid #80868b; }
       .vis-item.vis-background.tm-pr { background: none; }
-      .vis-item.vis-background.tm-pr::after { content: ""; position: absolute; left: 0; right: 0; bottom: 1px; height: 5px;
+      .vis-item.vis-background.tm-pr::after { content: ""; position: absolute; left: 0; right: 0; bottom: 1px; height: 6px;
         border-radius: 1px; }
       .vis-item.vis-background.tm-pr-on::after, .tm-legend.tm-pr-on { background: #34a853; border-color: #34a853; }
       .vis-item.vis-background.tm-pr-off::after, .tm-legend.tm-pr-off { background: #ee675c; border-color: #ee675c; }
-      .tm-legend.tm-pr { height: 5px !important; vertical-align: 2px !important; }
+      .tm-legend.tm-pr { height: 6px !important; vertical-align: 2px !important; }
       .tm-orderable .vis-labelset .vis-label { cursor: grab; }
       .tm-orderable .vis-labelset .vis-label:hover { background: rgba(26,115,232,.06); }
       .vis-labelset .vis-label.vis-group-is-dragging { cursor: grabbing; background: rgba(26,115,232,.14);
@@ -279,6 +283,7 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
     __pendingFit: false,
     __header: "",
     __headerEl: null,
+    __labelMin: 0,
     __mount: null,
     __scroller: null,
     __thumb: null,
@@ -415,7 +420,8 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
 
     /**
      * Satır adları sütununun başlığı (ör. "Bilgisayar", "Kullanıcı"): eksen satırının solundaki boş köşeye
-     * yazılır; her yeniden çizimde sütunun genişliğine/eksenin yüksekliğine uydurulur.
+     * yazılır; her yeniden çizimde sütunun genişliğine/eksenin yüksekliğine uydurulur. Sütun en az başlık kadar geniştir: kısa
+     * bilgisayar adlarında («PC-1») başlık kırpılıyordu (kullanıcı isteği 2026-12-23).
      */
     setGroupHeader(text) {
       this.__header = text || "";
@@ -432,7 +438,17 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
         this.__headerEl.className = "tm-group-header";
         this.__timeline.dom.root.appendChild(this.__headerEl);
       }
-      this.__headerEl.textContent = this.__header;
+      if (this.__headerEl.textContent !== this.__header || !this.__labelMin) {
+        this.__headerEl.textContent = this.__header;
+        // Başlığın kendi genişliği (kabının genişliğinden bağımsız): sütun ona göre açılır, çizelge bir kez yeniden çizilir.
+        Object.assign(this.__headerEl.style, { width: "max-content", display: "flex" });
+        const min = Math.max(ankamon.ui.sessions.Timeline.LABEL_MIN_PX, this.__headerEl.offsetWidth + 4);
+        if (this.__headerEl.offsetWidth && min !== this.__labelMin) {
+          this.__labelMin = min;
+          this.__timeline.dom.root.style.setProperty("--tm-label-min", min + "px");
+          this.__timeline.redraw();
+        }
+      }
       // Sekme gizliyken (ör. sayfa açılışında Kullanıcılar sekmesi seçili değilken) çizim boyutsuz
       // yapılır: eksen yerleşene dek kısa aralıklarla yeniden ölçülür.
       const top = parseFloat(left.style.top) || 0;   // vis panelin yerini satır içi stille verir

@@ -42,7 +42,7 @@ _ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 os.environ.setdefault("PLATFORMS_DIR", os.path.join(_ROOT, "platforms"))
 
 from ankamon import platforms  # noqa: E402
-from ankamon.executor import accounts, ansible_gate, session_family, session_probe, whoami  # noqa: E402
+from ankamon.executor import accounts, ansible_gate, display, session_family, session_probe, whoami  # noqa: E402
 from ankamon.runner import stream  # noqa: E402
 
 _WIN_CATALOG = {
@@ -68,7 +68,7 @@ class _Fixture(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         base = os.path.join(self.tmp.name, "windows", "session")
         os.makedirs(base)
-        for name in ("whoami", "probe", "accounts", "logout", "lock", "login"):
+        for name in ("whoami", "probe", "accounts", "logout", "lock", "login", "wake"):
             with open(os.path.join(base, name + ".ps1"), "w", encoding="utf-8") as f:
                 f.write(f"# {name} betiği\n'{name}'\n")
         self.env = mock.patch.dict(os.environ, {"EXT_DIR": self.tmp.name})
@@ -173,6 +173,27 @@ class AccountsTest(_Fixture):
             res = accounts.logout({"ip": "192.0.2.5"}, "a", "p", "", "windows")
         self.assertEqual(res["status"], "failed")
         self.assertIn("Erişim reddedildi", res["output"])
+
+
+class WakeTest(_Fixture):
+    """Ekranı uyandır (kullanıcı isteği 2026-12-23): Windows'ta eklentinin session/wake betiği, Linux'ta xset."""
+
+    def test_windows_uses_extension_script(self):
+        with mock.patch.object(ansible_gate, "run_one", return_value=_res(stdout="Ekran uyandırıldı.\r\n")) as gate:
+            res = display.wake({"ip": "192.0.2.5"}, "Administrator", "p", "windows")
+        self.assertEqual((res["status"], res["output"]), ("ok", "Ekran uyandırıldı."))
+        self.assertIn("wake betiği", _payload(gate.call_args.kwargs["stdin"]))
+
+    def test_windows_without_extension_is_skipped(self):
+        with mock.patch.object(ansible_gate, "run_one") as gate:
+            res = display.wake({"ip": "192.0.2.5"}, "Administrator", "p", "windows", {"windows"})
+        self.assertEqual(res["status"], "skipped")
+        gate.assert_not_called()
+
+    def test_linux_uses_xset(self):
+        with mock.patch.object(ansible_gate, "run_one", return_value=_res(stdout="Ekran uyandırıldı.")) as gate:
+            display.wake({"ip": "192.0.2.6"}, "root", "p", "linux")
+        self.assertIn("dpms force on", gate.call_args.kwargs["command"])
 
 
 class ProbeTest(_Fixture):

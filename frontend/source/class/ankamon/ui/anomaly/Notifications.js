@@ -341,7 +341,7 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     async __saveConfig() {
       try {
         await ankamon.io.Api.put("/ntfy/config", { server: "https://ntfy.sh", topic: (this.__topic.getValue() || "").trim() });
-        ankamon.ui.Dialog.alert("Konu kaydedildi. Telefondaki ntfy uygulamasından bu konuya abone olun, sonra <b>Deneme gönder</b>.");
+        ankamon.ui.Toast.show("Konu kaydedildi. Telefondaki ntfy uygulamasından bu konuya abone olun, sonra <b>Deneme gönder</b>.", { html: true });
         this.load();
       } catch (e) {
         ankamon.ui.Dialog.error(e);
@@ -355,7 +355,11 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
         for (let i = 0; i < 40; i++) {
           const job = (await ankamon.io.Api.get(`/jobs/${id}`)).job;
           if (!["queued", "running"].includes(job.status)) {
-            ankamon.ui.Dialog.alert(job.status === "failed" ? "Gönderilemedi: " + qx.bom.String.escape(job.summary || "") : "Deneme bildirimi gönderildi.");
+            if (job.status === "failed") {
+              ankamon.ui.Dialog.alert("Gönderilemedi: " + qx.bom.String.escape(job.summary || ""));
+            } else {
+              ankamon.ui.Toast.show("Deneme bildirimi gönderildi.");
+            }
             break;
           }
           await new Promise(r => setTimeout(r, 500));

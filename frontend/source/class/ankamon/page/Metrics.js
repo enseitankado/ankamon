@@ -226,9 +226,9 @@ qx.Class.define("ankamon.page.Metrics", {
       }
       const ids = hit.getAttribute("data-sensor-wol").split(",").map(Number);
       ankamon.io.Api.post("/jobs", { type: "wol", device_ids: ids })
-        .then(() => ankamon.ui.Dialog.alert(
+        .then(() => ankamon.ui.Toast.show(
           `${ids.length} cihaza uyandırma (Wake-on-LAN) paketi gönderildi. WoL kurulumu yapılmışsa birkaç dakika ` +
-          "sonra cihazlar açılacaktır.", "Uyandırma (WoL)"))
+          "sonra cihazlar açılacaktır."))
         .catch(err => ankamon.ui.Dialog.error(err));
     },
 

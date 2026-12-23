@@ -24,6 +24,7 @@
  * lisansla yayımlanmalı, bu telif/atıf bildirimi ve değişiklik notu
  * korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
  * kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
+ */
 
 declare(strict_types=1);
 
@@ -40,7 +41,8 @@ use Ankamon\Core\Request;
  * kablosuz) üzerinden; iki arabirimin aralıkları birleştirilir.
  *
  * GET /api/device-presence?from=&to=[&device_ids=1,2]
- * Yanıt: {"devices":[{"device_id", "since", "up":[[başlangıç, bitiş|null], …]}], "now"} — epoch saniye, artan sırada; bitiş null =
+ * device: cihazın adı — aralıkta oturumu olmayan cihaz da çizelgede satır alır (kullanıcı isteği 2026-12-23).
+ * Yanıt: {"devices":[{"device_id", "device", "since", "up":[[başlangıç, bitiş|null], …]}], "now"} — epoch saniye, artan sırada; bitiş null =
  * hâlâ çevrim içi. since: bu cihaz için bilginin başladığı an (öncesi bilinmiyor, çizelgede renksiz). Aralık dışı = çevrim dışı.
  */
 final class PresenceApi
@@ -68,7 +70,7 @@ final class PresenceApi
         // Bilginin başladığı an: göçün anı ya da varlığın ilk görüldüğü an (hangisi sonraysa); daha önce açılmış aralık varsa o.
         $devices = [];
         foreach (Db::all(
-            "SELECT d.id AS device_id,
+            "SELECT d.id AS device_id, COALESCE(NULLIF(d.label, ''), d.hostname) AS device,
                     extract(epoch FROM LEAST(
                         (SELECT min(p.started_at) FROM net_presence p WHERE p.mac IN (d.mac, d.wifi_mac)),
                         GREATEST((SELECT value FROM task_cursors WHERE name = 'net_presence.since'), min(nd.first_seen_at))
@@ -80,7 +82,8 @@ final class PresenceApi
             $args
         ) as $row) {
             if ($row['since'] !== null && (int) $row['since'] <= $to) {
-                $devices[(int) $row['device_id']] = ['device_id' => (int) $row['device_id'], 'since' => (int) $row['since'], 'up' => []];
+                $devices[(int) $row['device_id']] = ['device_id' => (int) $row['device_id'], 'device' => (string) $row['device'],
+                    'since' => (int) $row['since'], 'up' => []];
             }
         }
         if (!$devices) {

@@ -19,6 +19,7 @@ erteler (bkz. screen/remote.py).
 
 from __future__ import annotations
 
+from . import session_family
 from .accounts import _ssh
 
 # Etkin VT'deki X sunucusu → DISPLAY/XAUTHORITY (yoksa çıkış 3).
@@ -90,8 +91,11 @@ esac
 """
 
 
-def wake(device: dict, user: str, password: str) -> dict:
-    """Döner: {"status", "rc", "output"} (bkz. accounts._ssh)."""
+def wake(device: dict, user: str, password: str, family: str | None = None, disabled=frozenset()) -> dict:
+    """Döner: {"status", "rc", "output"} (bkz. accounts._ssh). Linux dışı ailede eklentinin session/wake betiği (Windows:
+    ext/windows/session/wake.ps1 — kullanıcı isteği 2026-12-23)."""
+    if family and family != "linux":
+        return session_family.run(device, user, password, family, "wake", timeout=60, disabled=disabled)
     return _ssh(device, user, password, _WAKE_SCRIPT, timeout=20)
 
 

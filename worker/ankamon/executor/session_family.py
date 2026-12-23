@@ -38,6 +38,8 @@ Linux'un betikleri çekirdekte (executor/whoami.py, accounts.py, session_probe.p
                 görev parametresi, görev bitince silinir). Çıkış: 0 açıldı, 1 açılamadı, 3 parola verilmedi, 4 parola yanlış.
 - ``logout`` / ``lock``: ANKAMON_KULLANICI ortam değişkenindeki kullanıcının (boşsa etkin oturumun) oturumu kapatılır / kilitlenir;
                 çıkış kodu sonucu söyler, çıktı kullanıcıya gösterilir.
+- ``wake``    : güç tasarrufundaki ekranı uyandırır (Ekranı uyandır — executor/display.py; kullanıcı isteği 2026-12-23); çıkış
+                0 = uyandı/zaten açık, çıktı kullanıcıya gösterilir.
 
 Komut satırında yalnız küçük bir önyükleyici gider; betik ve değerleri (kullanıcı adı, parola) uzak komutun standart girdisinden
 base64 olarak okunur: Windows komut satırı sınırı (8191) yok, değerler komut satırına, süreç listesine ve SSH etkinlik kaydına

@@ -30,6 +30,9 @@
  * Grup oluştur, Ağlar…) ayrı bir düğme satırında değil, cihaz araç çubuğunun (ui.devices.ActionBar) SOLUNDA, onunla aynı
  * satırda ve aynı görünümde ikinci bir panel olarak durur — dikey alan kazanılır. Görünüm ActionBar'ın ortak
  * yardımcılarından gelir (panelLook, flattenTool, toolHtml); simgeler ui.devices.ActionIcons. İşlev kodu sayfadadır.
+ *
+ * Başka sayfaların simgeli araç çubuğu da budur (kullanıcı isteği 2026-12-23: Zamanlanmış görevler, Hesaplar, Cihaz güveni, Arızalar,
+ * Servis çağrıları): bar(…) onu sayfa kenarına hizalı kurar.
  */
 qx.Class.define("ankamon.ui.network.AssetToolbar", {
   extend: qx.ui.container.Composite,
@@ -47,7 +50,37 @@ qx.Class.define("ankamon.ui.network.AssetToolbar", {
     this.set({ padding: [3, 6], margin: [6, 0, 8, 8], allowGrowX: false });
   },
 
+  statics: {
+    /**
+     * Sayfa/sekme içindeki tablonun üstünde duran araç çubuğu: dar pencerede sarılır, soldan ve üstten sıfıra dayanmaz.
+     * @param tools {Array} addTool tanımları; null öğe grup ayırıcısıdır @return {ankamon.ui.network.AssetToolbar} userData "tools": düğmeler
+     */
+    bar(tools = []) {
+      const bar = new ankamon.ui.network.AssetToolbar({ wrap: true }).set({ margin: [4, 8, 4, 4], allowGrowY: false });
+      bar.setUserData("tools", tools.map(spec => (spec ? bar.addTool(spec) : bar.addSeparator())));
+      return bar;
+    }
+  },
+
   members: {
+    /** Düğme grupları arasında ince dikey çizgi. */
+    addSeparator() {
+      const line = new qx.ui.core.Widget().set({ width: 1, height: 34, allowGrowY: false, alignY: "middle", marginLeft: 5, marginRight: 5,
+        backgroundColor: "app-border" });
+      this.add(line);
+      return line;
+    },
+
+    /** Çubuğun içindeki yazı, onay kutusu, seçim kutusu… düğmelerle aynı zemin ve yazı renginde. @return {qx.ui.core.Widget} */
+    addControl(widget) {
+      widget.set({ alignY: "middle", allowGrowY: false, marginLeft: 8, marginRight: 4 });
+      if (widget instanceof qx.ui.basic.Label || widget instanceof qx.ui.form.CheckBox) {
+        widget.setTextColor(this.__colors.text);
+      }
+      this.add(widget);
+      return widget;
+    },
+
     __colors: null,
     __flat: null,
     __lines: 1,

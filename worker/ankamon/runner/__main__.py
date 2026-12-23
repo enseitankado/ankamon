@@ -761,7 +761,7 @@ def _run_job(job) -> None:
             elif job["type"] == "wake":
                 # Ekran ▸ Uyandır: güç tasarrufundaki ekranı uyandırır (bkz. executor/display.py).
                 def work(t):
-                    return display.wake(t, user, password)
+                    return display.wake(t, user, password, families[t["device_id"]], disabled)
             else:
                 # Ekran ▸ Uyut: ekranı DPMS ile kapatır (dokunulunca açılır).
                 def work(t):

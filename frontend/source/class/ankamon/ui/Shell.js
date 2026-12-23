@@ -530,6 +530,7 @@ qx.Class.define("ankamon.ui.Shell", {
     __historyReplace: true,
     __navTinted: null,
     __navQuery: "",
+    __autoFold: null,
     __navOpenSaved: null,
     __navHidden: null,
     __revealing: false,
@@ -918,6 +919,7 @@ qx.Class.define("ankamon.ui.Shell", {
       });
       const root = new qx.ui.tree.TreeFolder("root");
       this.__tree.setRoot(root);
+      this.__createAutoFold(root);
       // Gizli kök HER ZAMAN açık (2026-11-24, Chrome'da sol menü bomboş): qx kökü yalnız bir öğe seçilince açar
       // (Tree._onChangeSelection); açılışta seçim olmazsa ya da birinci düzeyde klavyeyle ← iki kez basılınca
       // (seçim gizli köke çıkar, sonra kök kapanır) bütün menü görünmez kalıyordu — kökün oku gizli, geri açılamaz.
@@ -1128,12 +1130,48 @@ qx.Class.define("ankamon.ui.Shell", {
       const page = ankamon.ui.Shell.PAGES.find(p => p.id === id);
       folder.setOpen(saved === undefined ? !(page && (page.parent || page.collapsed)) : !!saved);
       folder.addListener("changeOpen", e => {
+        this.__autoFold.changed(folder, e.getData());
         if (this.__revealing) {
           return; // bkz. __reveal: gezinme için açılış kullanıcı tercihi sayılmaz
         }
         const open = { ...(prefs["nav.open"] || {}), [id]: e.getData() };
         prefs["nav.open"] = open;
         ankamon.io.Api.put("/auth/prefs", { key: "nav.open", value: open }).catch(() => {});
+      });
+    },
+
+    /** Açılan düğüm menüyü taşırınca eskiden açılmış Oturumlar'ı, yetmezse grupları katlar (bkz. ui.NavAutoFold). */
+    __createAutoFold(root) {
+      const taze = () => (this.__tazeNav && !this.__navCollapsed ? this.__tazeNav : null);
+      this.__autoFold = new ankamon.ui.NavAutoFold({
+        root: () => root,
+        selection: () => this.__tree.getSelection()[0] || null,
+        active: () => !this.__navQuery && !this.__navCollapsed,
+        quietly: work => {
+          const before = this.__revealing;
+          this.__revealing = true;   // kullanıcı tercihi (nav.open) sayılmaz — bkz. __rememberOpen
+          try {
+            work();
+          } finally {
+            this.__revealing = before;
+          }
+        },
+        overflow: () => {
+          if (taze()) {
+            return taze().overflow();
+          }
+          qx.ui.core.queue.Manager.flush();
+          const pane = this.__tree.getChildControl("pane");
+          return pane.getBounds() ? pane.getScrollSize().height - pane.getInnerSize().height : 0;
+        },
+        show: node => {
+          if (taze()) {
+            taze().showBranch(node);
+          } else if (node.getBounds()) {
+            const kids = node.getOpen() ? node.getChildren() : [];
+            [kids[kids.length - 1], node].filter(Boolean).forEach(n => this.__tree.scrollChildIntoViewY(n, null, true));
+          }
+        }
       });
     },
 
@@ -1529,6 +1567,7 @@ qx.Class.define("ankamon.ui.Shell", {
           }
         }
         this.__applyOrder(folder);
+        this.__autoFold.reapply();
       } finally {
         this.__silentTree = false;
       }
@@ -2256,6 +2295,6 @@ qx.Class.define("ankamon.ui.Shell", {
     window.removeEventListener("popstate", this.__onPopState);
     clearTimeout(this.__historyTimer);
     clearTimeout(this.__preloadTimer);
-    this._disposeObjects("__switch");
+    this._disposeObjects("__switch", "__autoFold");
   }
 });

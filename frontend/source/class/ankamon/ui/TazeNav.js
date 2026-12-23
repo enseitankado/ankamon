@@ -299,6 +299,23 @@ qx.Class.define("ankamon.ui.TazeNav", {
       this.scheduleRender();
     },
 
+    /** @return {Integer} menünün görünür alandan taşan yüksekliği (px); o anki modelle, çizilerek ölçülür (bkz. ui.NavAutoFold). */
+    overflow() {
+      if (!this.__pressed) {
+        this.__render();
+      }
+      return this.__scroll.scrollHeight - this.__scroll.clientHeight;
+    },
+
+    /** Düğümü ve açık alt satırlarını görünür alana getirir (sığmazsa düğümün kendisi görünür kalır). */
+    showBranch(item) {
+      const row = this.__rowOf(item);
+      if (row) {
+        const kids = item.getOpen && item.getOpen() ? row.parentNode.querySelector(":scope > .atz-kids") : null;
+        [kids && kids.lastElementChild, row].filter(Boolean).forEach(el => el.scrollIntoView({ block: "nearest" }));
+      }
+    },
+
     /** Model değişti (seçim, açık/kapalı, etiket, gruplar, arama): bir sonraki turda yeniden çiz. */
     scheduleRender() {
       if (this.__pending) {

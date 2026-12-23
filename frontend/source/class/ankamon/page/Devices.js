@@ -1626,7 +1626,7 @@ qx.Class.define("ankamon.page.Devices", {
           return;
         }
         plan.tabs.forEach(tab => {
-          const button = new qx.ui.form.Button(String(tab.label)).set({ padding: [3, 12], toolTipText: tab.tip || null });
+          const button = new ankamon.ui.devices.PlanTab(String(tab.label), tab.tip);
           button.setUserData("ankamon.tabId", tab.id);
           button.addListener("execute", () => this.__selectPlanTab(plan, tab.id));
           this.__planTabs.add(button);
@@ -1654,11 +1654,7 @@ qx.Class.define("ankamon.page.Devices", {
       if (this.__plan !== plan) {
         return;
       }
-      const accent = this.__planAccent();
-      this.__planTabs.getChildren().forEach(button => {
-        const on = button.getUserData("ankamon.tabId") === tabId;
-        button.set({ backgroundColor: on ? accent.bg : null, textColor: on ? accent.text : null, font: on ? "bold" : null });
-      });
+      this.__planTabs.getChildren().forEach(button => button.setActive(button.getUserData("ankamon.tabId") === tabId));
       if (plan.tabId === tabId) {
         return;
       }
@@ -1690,14 +1686,6 @@ qx.Class.define("ankamon.page.Devices", {
         plan.seq++;
         this.__pushPlan();
       }
-    },
-
-    /** Seçili sekmenin görünümü: temanın vurgu rengi, üstünde okunur yazı (ActionBar görünüm düğmeleriyle aynı). */
-    __planAccent() {
-      const mgr = qx.theme.manager.Color.getInstance();
-      const bg = ["primary", "background-selected"].find(n => mgr.isDynamic(n)) || "#0067c0";
-      const [r, g, b] = qx.util.ColorUtil.cssStringToRgb(mgr.resolve(bg));
-      return { bg, text: (r * 299 + g * 587 + b * 114) / 1000 >= 130 ? "#111111" : "white" };
     },
 
     /** Eklenti görünümünden çıkılır (Liste ya da Ekranlar seçildi): plan kapanır, kutucuklar satırlara döner. */

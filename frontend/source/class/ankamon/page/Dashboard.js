@@ -74,6 +74,7 @@ qx.Class.define("ankamon.page.Dashboard", {
     // Öneriler (kullanıcı isteği 2026-11-24): kullanıcıya gerektiğinde bilgi verilen yer — öneri yoksa görünmez.
     // Kurallar sunucuda (backend Api/RecommendationsApi.php RULES); bkz. __refreshRecommendations.
     this.__recoBox = this.__panel("Öneriler");
+    this.__recoOpen = new Set(); // açıklaması açık öneriler (liste tazelenince de açık kalır)
     // Kullanıcı parolasını Profil'den değiştirince «ankamon hesabının parolasını değiştirin» önerisi hemen kalksın.
     this.__onPasswordChanged = () => {
       if (!this.isDisposed()) {
@@ -145,7 +146,7 @@ qx.Class.define("ankamon.page.Dashboard", {
      * temada da belirgin. Dış kaynak yok.
      */
     RECO_EMBLEM:
-      '<svg xmlns="http://www.w3.org/2000/svg" width="52" height="52" viewBox="0 0 52 52" role="img" aria-label="Öneriler">' +
+      '<svg xmlns="http://www.w3.org/2000/svg" width="38" height="38" viewBox="0 0 52 52" role="img" aria-label="Öneriler">' +
       '<defs><radialGradient id="ankamonRecoBulbGlass" cx="42%" cy="35%" r="65%">' +
       '<stop offset="0" stop-color="#fff8d6"/><stop offset=".55" stop-color="#ffd966"/><stop offset="1" stop-color="#f5b82e"/>' +
       '</radialGradient></defs>' +
@@ -244,6 +245,7 @@ qx.Class.define("ankamon.page.Dashboard", {
     __recoBox: null,
     __recoTitle: null,
     __recoList: null,
+    __recoOpen: null,
     __recoSig: null,
     __onPasswordChanged: null,
     __dashData: null,
@@ -463,8 +465,8 @@ qx.Class.define("ankamon.page.Dashboard", {
     },
 
     /**
-     * Öneriler paneli (GET /api/recommendations): her öneri bir satır — düzey rengi (dikkat turuncu, bilgi mavi), başlık,
-     * açıklama, ilgili cihazların adları (ilk birkaçı; tamamı ipucunda) ve önerinin işlem düğmesi. Öneri yoksa panel gizli.
+     * Öneriler paneli (GET /api/recommendations): her öneri bir satır — düzey rengi (dikkat turuncu, bilgi mavi), başlık ve
+     * önerinin işlem düğmesi; açıklama ile ilgili cihazların adları (ilk birkaçı; tamamı ipucunda) katlıdır, başlıkla açılır. Öneri yoksa panel gizli.
      */
     async __refreshRecommendations() {
       let res;
@@ -506,15 +508,45 @@ qx.Class.define("ankamon.page.Dashboard", {
         const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" })).set({
           padding: [4, 8], decorator: new qx.ui.decoration.Decorator().set({ widthLeft: 4, colorLeft: color, radius: 4 })
         });
-        // Kompakt (kullanıcı isteği 2026-12-22): başlık + açıklama tek satır gibi küçük yazıyla; cihaz adları yalnız ipucunda.
+        // Satırda yalnız başlık durur; açıklama ve cihaz adları başlığa tıklanınca altında açılır (kullanıcı isteği 2026-12-23). Yazı
+        // boyutu temanın varsayılanıdır (önceki küçük yazı okunmuyordu).
         const names = (item.devices || item.assets || []).map(d => d.label + (d.ip && d.label !== d.ip ? ` (${d.ip})` : ""));
         const shown = names.slice(0, 3).map(esc).join(", ") + (names.length > 3 ? ` … +${names.length - 3}` : "");
-        const text = new qx.ui.basic.Label(`<b>${esc(item.title)}</b> <span style="opacity:.85">${esc(item.text)}</span>` +
-          (shown ? `<br><span style="opacity:.7">${shown}</span>` : "")).set({
-          rich: true, wrap: true, selectable: true, font: "small",
-          // Önerinin açıklayıcı ipucu (hint, ör. yönetici hesabı Linux'ta root, Windows'ta Administrator) + uzun cihaz listesi.
-          toolTipText: [item.hint ? esc(item.hint) : "", names.length > 3 ? names.map(esc).join("<br>") : ""].filter(Boolean).join("<br><br>") || null
-        });
+        const detail = [item.text ? esc(item.text) : "", shown ? `<span style="opacity:.75">${shown}</span>` : ""].filter(Boolean).join("<br>");
+        const text = new qx.ui.container.Composite(new qx.ui.layout.VBox(3)).set({ backgroundColor: "transparent", alignY: "middle" });
+        const title = new qx.ui.basic.Label().set({ rich: true, wrap: true, allowGrowX: true });
+        text.add(title);
+        if (detail) {
+          const key = item.key || item.title;
+          const body = new qx.ui.basic.Label(detail).set({
+            rich: true, wrap: true, selectable: true, allowGrowX: true, paddingLeft: 18,
+            // Önerinin açıklayıcı ipucu (hint, ör. yönetici hesabı Linux'ta root, Windows'ta Administrator) + uzun cihaz listesi.
+            toolTipText: [item.hint ? esc(item.hint) : "", names.length > 3 ? names.map(esc).join("<br>") : ""].filter(Boolean).join("<br><br>") || null
+          });
+          text.add(body);
+          const fold = open => {
+            body.setVisibility(open ? "visible" : "excluded");
+            title.setValue(`<span style="display:inline-block;width:18px">${open ? "▾" : "▸"}</span><b>${esc(item.title)}</b>`);
+            title.getContentElement().setAttribute("aria-expanded", String(open));
+          };
+          const toggle = () => {
+            const open = !this.__recoOpen.has(key);
+            this.__recoOpen[open ? "add" : "delete"](key);
+            fold(open);
+          };
+          title.set({ cursor: "pointer", focusable: true });
+          title.getContentElement().setAttribute("role", "button");
+          title.addListener("tap", toggle);
+          title.addListener("keypress", e => {
+            if (["Enter", "Space"].includes(e.getKeyIdentifier())) {
+              e.preventDefault();
+              toggle();
+            }
+          });
+          fold(this.__recoOpen.has(key));
+        } else {
+          title.setValue(`<b>${esc(item.title)}</b>`);
+        }
         row.add(text, { flex: 1 });
         const action = this.__recoAction(item);
         if (action) {
