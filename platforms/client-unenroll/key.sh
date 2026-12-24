@@ -103,4 +103,25 @@ if [ -e "$isaret" ] && [ -L "$bag" ] && systemctl is-enabled --quiet ssh.socket 
         echo "Yönetim servisinin açılış ayarı katılımdan önceki hâline döndü (ssh.socket)."
     fi
 fi
+# Katılım, cihazda olmayan türdeki sunucu anahtarını da üretiyor (Ubuntu 20.04'te ssh_host_dsa_key): işaretle aynı dakikalarda oluşan
+# anahtar silinir. Cihazın daha eski anahtarı yoksa (yeni kurulmuş sistem) ya da ayarda adı geçiyorsa dokunulmaz.
+if [ -e "$isaret" ]; then
+    t=$(stat -c %Y "$isaret")
+    eski=
+    yeni=
+    for k in /etc/ssh/ssh_host_*_key; do
+        [ -f "$k" ] || continue
+        f=$(($(stat -c %Y "$k") - t))
+        if [ "${f#-}" -le 300 ]; then
+            yeni="$yeni $k"
+        elif [ "$f" -lt 0 ]; then
+            eski=1
+        fi
+    done
+    [ -z "$eski" ] || for k in $yeni; do
+        grep -qsiE "^[[:space:]]*HostKey[[:space:]]+\"?$k" /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf && continue
+        rm -f "$k" "$k.pub"
+        echo "Katılım sırasında üretilen sunucu anahtarı silindi: ${k##*/}"
+    done
+fi
 rm -f /etc/ssh/ankamon-ssh-kurdu "$isaret"
