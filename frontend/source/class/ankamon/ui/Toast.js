@@ -31,7 +31,7 @@
  * (ankamonext/mimari/js/main.js toast). Okunması ya da karar verilmesi gereken iletiler (hata, uyarı, sonuç listesi) burada
  * değil ui.Dialog'dadır.
  *
- * Odak çalmaz, altındaki öğelere tıklamayı engellemez; üzerine gelince bekler, × ile hemen kapanır. Üst üste gelenler yığılır,
+ * Odak çalmaz, altındaki öğelere tıklamayı engellemez; üzerine gelince ya da düğmesi odaklanınca bekler, × ile hemen kapanır. Üst üste gelenler yığılır,
  * aynı ileti ikinci kez eklenmez (süresi baştan başlar). Renkler geçerli temadan.
  */
 qx.Class.define("ankamon.ui.Toast", {
@@ -39,7 +39,7 @@ qx.Class.define("ankamon.ui.Toast", {
 
   statics: {
     /** Ekranda kalma süresi: en az / en çok (ms) ve karakter başına eklenen (uzun ileti okunacak kadar kalsın). */
-    MIN_MS: 3200,
+    MIN_MS: 5000,
     MAX_MS: 12000,
     CHAR_MS: 60,
     MAX_SHOWN: 4,
@@ -56,9 +56,12 @@ qx.Class.define("ankamon.ui.Toast", {
       ".ank-toast.out{opacity:0;transform:translateY(8px)}",
       ".ank-toast>svg{flex:none;margin:0!important;color:var(--tone)}",
       ".ank-toast-text{min-width:0;overflow-wrap:anywhere}",
-      ".ank-toast button{flex:none;width:22px;height:22px;margin:-1px 0 0 4px;padding:0;border:0;border-radius:5px;background:none;color:inherit;opacity:.6;cursor:pointer}",
-      ".ank-toast button:hover,.ank-toast button:focus-visible{opacity:1;background:color-mix(in srgb,currentColor 14%,transparent)}",
-      ".ank-toast button svg{margin:0!important;vertical-align:middle}",
+      ".ank-toast .x{flex:none;width:22px;height:22px;margin:-1px 0 0 4px;padding:0;border:0;border-radius:5px;background:none;color:inherit;opacity:.6;cursor:pointer}",
+      ".ank-toast .x:hover,.ank-toast .x:focus-visible{opacity:1;background:color-mix(in srgb,currentColor 14%,transparent)}",
+      ".ank-toast .x svg{margin:0!important;vertical-align:middle}",
+      ".ank-toast .act{flex:none;margin:-3px 0;padding:3px 10px;border:1px solid var(--bd);border-radius:6px;background:none;color:inherit;font:inherit;font-size:13px;white-space:nowrap}",
+      ".ank-toast .act:hover{background:color-mix(in srgb,currentColor 9%,transparent)}.ank-toast .act:active{background:color-mix(in srgb,currentColor 18%,transparent)}",
+      ".ank-toast .act:focus-visible{outline:2px solid var(--tone);outline-offset:1px}",
       "@keyframes ank-toast-in{from{opacity:0;transform:translateY(10px)}}",
       "@media (prefers-reduced-motion:reduce){.ank-toast{animation:none;transition:none}}"
     ].join(""),
@@ -67,7 +70,8 @@ qx.Class.define("ankamon.ui.Toast", {
 
     /**
      * @param message {String} düz metin (kaçışı burada yapılır); opts.html verilirse olduğu gibi HTML
-     * @param opts {Map?} {kind: "ok" (varsayılan) | "info" | "warn", html: Boolean, ms: süre}
+     * @param opts {Map?} {kind: "ok" (varsayılan) | "info" | "warn", html: Boolean, ms: süre, action: {label, run: () → void},
+     *   sticky: true → süren bir durumdur: kendiliğinden kaybolmaz, × yok; durum bitince çağıran hideToast(balon) ile kaldırır}
      * @return {Element} balon
      */
     show(message, opts = {}) {
@@ -86,7 +90,8 @@ qx.Class.define("ankamon.ui.Toast", {
       el.setAttribute("role", "status");
       T.__paint(el, role);
       el.innerHTML = `${ankamon.ui.IconSet.svg(icon, 19)}<div class="ank-toast-text">${html}</div>` +
-        `<button type="button" aria-label="Bildirimi kapat" title="Kapat">${ankamon.ui.IconSet.svg("x", 13)}</button>`;
+        (opts.action ? `<button type="button" class="act">${qx.bom.String.escape(opts.action.label)}</button>` : "") +
+        (opts.sticky ? "" : `<button type="button" class="x" aria-label="Bildirimi kapat" title="Kapat">${ankamon.ui.IconSet.svg("x", 13)}</button>`);
       const ms = opts.ms || Math.max(T.MIN_MS, Math.min(T.MAX_MS, el.textContent.length * T.CHAR_MS));
       let timer = null;
       const close = () => {
@@ -96,17 +101,34 @@ qx.Class.define("ankamon.ui.Toast", {
           setTimeout(() => el.remove(), 320);
         }
       };
+      el.__close = close;
       el.__arm = () => {
         clearTimeout(timer);
-        timer = setTimeout(close, ms);
+        if (!opts.sticky && !el.matches(":hover") && !el.contains(document.activeElement)) {
+          timer = setTimeout(close, ms);
+        }
       };
-      el.addEventListener("pointerenter", () => clearTimeout(timer));
-      el.addEventListener("pointerleave", () => el.__arm());
-      el.querySelector("button").addEventListener("click", close);
+      ["pointerenter", "focusin"].forEach(type => el.addEventListener(type, () => clearTimeout(timer)));
+      ["pointerleave", "focusout"].forEach(type => el.addEventListener(type, () => setTimeout(el.__arm, 0)));
+      if (opts.action) {
+        el.querySelector(".act").addEventListener("click", () => opts.action.run());
+      }
+      if (!opts.sticky) {
+        el.querySelector(".x").addEventListener("click", close);
+      }
+      // Düğmesine tıklamak yazılan alanın odağını almaz.
+      el.addEventListener("mousedown", e => e.target.closest("button") && e.preventDefault());
       layer.appendChild(el);
-      [...layer.children].filter(x => !x.classList.contains("out")).slice(0, -T.MAX_SHOWN).forEach(x => x.querySelector("button").click());
+      [...layer.children].filter(x => x.querySelector(".x") && !x.classList.contains("out")).slice(0, -T.MAX_SHOWN).forEach(x => x.__close());
       el.__arm();
       return el;
+    },
+
+    /** Kalıcı (sticky) balonu kaldırır. */
+    hideToast(el) {
+      if (el) {
+        el.__close();
+      }
     },
 
     /** «… kaydedildi» iletisi. */

@@ -65,8 +65,14 @@ qx.Class.define("ankamon.ui.table.FilterHeaderCell", {
     this.__filterField.addListener("dbltap", e => e.stopPropagation());
     // Tuşlar da tabloya kabarmasın: qx Table keypress'te Boşluk'u (satır seçimi) ve ok/Home/End/PageUp
     // tuşlarını kendisi işleyip varsayılanı engelliyor — kutuya boşluk yazılamıyordu ("Arge 2" → "Arge2").
-    this.__filterField.addListener("keypress", e => e.stopPropagation());
-    this.__filterField.addListener("keydown", e => e.stopPropagation());
+    // Tab hariç: Tab sırasını qx yönetir (qx.ui.core.FocusHandler). Durdurulunca tarayıcının sırası çalışıyor, son süzgeçten sonra grid
+    // atlanıyordu (2026-12-24).
+    ["keypress", "keydown"].forEach(type => this.__filterField.addListener(type, e => {
+      if (e.getKeyIdentifier() !== "Tab") {
+        e.stopPropagation();
+      }
+    }));
+    this.__filterField.addListener("focusin", () => qx.event.Timer.once(this.__followHeader, this, 0));
     // Hazır değer listesi düğmesi (▾): yalnız az çeşitli değerli sütunlarda görünür — görünürlüğü ve
     // açtığı onay kutulu liste Base._addColumnFilters'ta. Kutuyla aynı çerçeve/yükseklik, sağında.
     this.__choiceButton = new qx.ui.form.Button("▾").set({
@@ -116,6 +122,21 @@ qx.Class.define("ankamon.ui.table.FilterHeaderCell", {
   },
 
   members: {
+    /**
+     * Tab ile görünmeyen bir sütunun kutusuna gelinince tarayıcı yalnız başlığı kaydırıyordu; satırlar eski sütunlarda kalıyor, başlıkla
+     * veri birbirini tutmuyordu (2026-12-24). Gövde de başlığın yerine kaydırılır.
+     */
+    __followHeader() {
+      let scroller = this;
+      while (scroller && !(scroller instanceof qx.ui.table.pane.Scroller)) {
+        scroller = scroller.getLayoutParent();
+      }
+      const clipper = scroller && scroller.getHeader().getLayoutParent().getContentElement().getDomElement();
+      if (clipper && clipper.scrollLeft !== scroller.getScrollX()) {
+        scroller.setScrollX(clipper.scrollLeft);
+      }
+    },
+
     __filterField: null,
     __choiceButton: null,
 

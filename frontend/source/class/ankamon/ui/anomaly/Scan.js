@@ -80,6 +80,7 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
     outer.add(split, 0);
     split.addListener("changeHeight", e => this.__saveSplit("top", e.getData()));
     this.__topSaved = !!saved.top;
+    outer.setUserData("ankamon.defaultSize", ankamon.ui.anomaly.Scan.TOP_HEIGHT); // çizgiye çift tık (bkz. ui.SplitterKeys)
     if (!saved.top) {
       // Varsayılan: ① ile ③ eşit yükseklikte (kullanıcı isteği 2026-11-23) — pencere boyu değişince de, kullanıcı ayırıcıyı
       // sürükleyene dek (sürüklerse onun yüksekliği saklanır ve o kullanılır). Ayırıcının kalınlığı ilk görünümde

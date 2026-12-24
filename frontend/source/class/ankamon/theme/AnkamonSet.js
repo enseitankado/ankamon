@@ -193,7 +193,7 @@ qx.Class.define("ankamon.theme.AnkamonSet", {
         "text": a.text, "text-primary-on-surface": a.text,
         "app-background": a.bg, "app-header": a.header, "app-header-text": a.text, "app-nav": a.nav, "app-border": a.border, "app-muted": a.muted,
         "app-ok": a.ok || "#1E9E4A", "app-warn": a.warn || "#B86E00", "app-error": a.error || "#D92D20"
-      }, spec.colors);
+      }, spec.dark ? { "light-background": a.border } : null, spec.colors); // bölme çizgisi: Fluent koyu paletinde de açık mavi (2026-12-24)
       T.define(name("Color"), { extend: base, colors });
       const meta = {
         color: T.getByName(name("Color")), decoration: ville.theme.fluent.Decoration, font: ankamon.theme.FontMac,

@@ -220,6 +220,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
     this.__tools = [];
     this.set({ padding: [3, 6], margin: [6, 8, 8, 8] });
     this.__applyPanel();
+    ankamon.ui.ToolbarKeys.attach(this, "Seçili varlıklara uygulanan işler");
     this.__build();
     this.__count = new qx.ui.basic.Label("").set({ rich: true, textColor: "app-muted", alignY: "middle", marginLeft: 6 });
     this.add(this.__count);

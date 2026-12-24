@@ -1241,7 +1241,7 @@ qx.Class.define("ankamon.page.Network", {
 
     /** Tarayıcı durumu + sürüm; sürüm değiştiyse listeyi hemen tazeler. Sayfa görünmüyorsa çalışmaz. */
     async __pollState() {
-      if (this.__polling || !this.isSeeable()) {
+      if (this.__polling || !this.isSeeable() || document.hidden) {
         return;
       }
       this.__polling = true;

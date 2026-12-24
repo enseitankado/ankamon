@@ -86,7 +86,31 @@ qx.Class.define("ankamon.io.Api", {
      * Fırlatılan hata (Error): message (kısa açıklama) + status, method, path, time ve details
      * (sunucunun "detail"i, istek, arka uç ve zaman — bkz. ui.Dialog.error).
      */
-    async request(method, path, body) {
+    request(method, path, body) {
+      const promise = this.__request(method, path, body);
+      if (method !== "GET") {
+        const done = () => this.__writing.delete(promise);
+        this.__writing.set(promise, ++this.__writeSeq);
+        promise.then(done, done);
+      }
+      return promise;
+    },
+
+    /** Süren değiştiren istekler: söz → sıra numarası (bkz. writeMark, writesSince). */
+    __writing: new Map(),
+    __writeSeq: 0,
+
+    /** Şu ana dek başlayan değiştiren isteklerin sıra numarası; writesSince'e verilir. */
+    writeMark() {
+      return this.__writeSeq;
+    },
+
+    /** writeMark()'tan beri başlamış ve süren değiştiren istekler (bkz. ui.BusyButton). @return {Promise[]} */
+    writesSince(mark) {
+      return [...this.__writing].filter(entry => entry[1] > mark).map(entry => entry[0]);
+    },
+
+    async __request(method, path, body) {
       if (this.__clientLocked && !this.LOCK_FREE_PATHS.test(path)) {
         // Kilit ekranı açıkken yoklamalar sunucuya hiç gitmez (zaten 423 alırlardı); hata Dialog.error'da gösterilmez.
         throw this.__error(method, path, 423, { locked: true, error: "Oturum kilitli." }, "", 0);
@@ -134,6 +158,8 @@ qx.Class.define("ankamon.io.Api", {
         } catch (e) {
           response = null;
         }
+        const offline = ankamon.io.Connection.isFailure(response, data);
+        ankamon.io.Connection.report(offline);
         if (response && response.ok) {
           return data;
         }
@@ -143,6 +169,7 @@ qx.Class.define("ankamon.io.Api", {
           continue;
         }
         const error = this.__error(method, path, status, data, text, attempt);
+        error.offline = offline; // sunucuya ulaşılamadı: süren durumu io.Connection bildirir
         if (status === 401 && !path.startsWith("/auth/")) {
           // Veri: {revoked, message} — yönetici kapattıysa giriş ekranı nedeni gösterir (bkz. Application.__showLogin).
           qx.event.message.Bus.dispatchByName(this.UNAUTHORIZED, error.revoked ? { revoked: true, message: error.message } : null);

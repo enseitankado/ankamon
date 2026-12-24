@@ -120,11 +120,13 @@ qx.Class.define("ankamon.theme.Registry", {
     /**
      * Kullanıcının etkin teması bu tarayıcıda saklanır: sayfa kilitli oturumla yenilenince (F5) sunucu kilit açılana dek hiçbir
      * ayarı vermez, kilit ekranı varsayılan görünümle açılıyordu (kullanıcı isteği 2026-12-20: "kilit ekranı etkin temaya göre
-     * oluşturulsun"). Yalnız görünüm bilgisidir.
+     * oluşturulsun"). Yalnız görünüm bilgisidir. bg/dark: uygulanmış temanın zemini; betik yüklenmeden çizilen açılış ekranı
+     * (boot/index.html) bu renkle başlar. Tema uygulandıktan (apply) sonra çağrılır.
      */
     remember(username, key) {
       try {
-        localStorage.setItem("ankamon.theme", JSON.stringify({ user: username, theme: key }));
+        localStorage.setItem("ankamon.theme", JSON.stringify({ user: username, theme: key,
+          bg: ankamon.theme.SemanticColor.resolve("app-background", "#f3f5f8"), dark: this.isDark() }));
       } catch (e) {
         // saklanamazsa kilit ekranı varsayılan temayla açılır
       }
@@ -154,6 +156,48 @@ qx.Class.define("ankamon.theme.Registry", {
       A.applySkin(entry.ank);
       qx.theme.manager.Meta.getInstance().setTheme(entry.ank ? A.theme(entry.ank) : entry.theme);
       this.__paintBrowserBar();
+      this.__applyColorScheme();
+    },
+
+    /** Uygulanan tema koyu mu: sayfa zemininin parlaklığından. */
+    isDark() {
+      const rgb = qx.util.ColorUtil.stringToRgb(ankamon.theme.SemanticColor.resolve("app-background", "#ffffff"));
+      return (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000 < 128;
+    },
+
+    /**
+     * Tarayıcının kendi çizdikleri (kaydırma çubuğu, tarih/saat ve seçim kutusu, otomatik doldurma) temanın düzeninde olur
+     * (kullanıcı isteği 2026-12-24): önceden işletim sisteminin tercihine bakıyordu, koyu temada beyaz kaydırma çubuğu kalıyordu.
+     * iframe'ler hariç: çerçeve ile içindeki belgenin düzeni farklıysa tarayıcı saydam zemini boyar. İçteki sayfaların düzeni açıktır;
+     * temayı izleyen Mimari koyu temada koyudur.
+     */
+    __applyColorScheme() {
+      const scheme = this.isDark() ? "dark" : "light";
+      document.documentElement.style.colorScheme = scheme;
+      let style = document.getElementById("ankamon-color-scheme");
+      if (!style) {
+        style = document.head.appendChild(Object.assign(document.createElement("style"), { id: "ankamon-color-scheme" }));
+      }
+      style.textContent = `iframe{color-scheme:light}iframe[src*="/mimari/"]{color-scheme:${scheme}}`;
+      document.documentElement.style.setProperty("--ank-odak", this.__focusColor());
+    },
+
+    /** Odak halkasının rengi (bkz. ui.FocusRing): temanın vurgu rengi; sayfa zemininde seçilmiyorsa (karşıtlık < 3) yazı rengi. */
+    __focusColor() {
+      const luminance = color => {
+        const [r, g, b] = qx.util.ColorUtil.stringToRgb(color).map(c => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const S = ankamon.theme.SemanticColor;
+      try {
+        const [a, b] = [S.resolve("primary"), S.resolve("app-background")].map(luminance);
+        if ((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 3) {
+          return S.resolve("primary");
+        }
+      } catch (e) {
+        // temada vurgu rengi yok
+      }
+      return this.isDark() ? "#ffffff" : "#1f1f23";
     },
 
     /**

@@ -48,6 +48,7 @@ qx.Class.define("ankamon.ui.network.AssetToolbar", {
     this.__flat = new qx.ui.decoration.Decorator().set({ radius: 5 });
     // ActionBar'la aynı dolgu/kenar; sağ kenar boşluğu yanındaki çubuğun sol boşluğuyla birleşir.
     this.set({ padding: [3, 6], margin: [6, 0, 8, 8], allowGrowX: false });
+    ankamon.ui.ToolbarKeys.attach(this, opts.name);
   },
 
   statics: {
