@@ -68,7 +68,9 @@ CA_FILE = "/data/tls/ca.crt"   # docker/rootfs/services/tls.sh — Windows serti
 # Maddenin betiğinin önüne eklenen worker metni (tek kaynak başka modüldeyse): ekran kilidi executor/screenlock.py'nin kendi
 # açma betiğiyle açılır (klavye düzeni geri yüklemesi dahil) — platforms/client-unenroll/locks.sh ekranı bilmez.
 _PREFIXES = {("locks", "linux"): lambda: screenlock._UNLOCK,
-             **{(item, "linux"): lambda: pkg_track.REMOVE_FN for item in ("logs", "files")}}
+             ("logs", "linux"): lambda: pkg_track.REMOVE_FN,
+             ("files", "linux"): lambda: pkg_track.REMOVE_FN + pkg_track.ENROLL_FN,
+             ("service", "linux"): lambda: pkg_track.ENROLL_FN}
 
 
 def items_dir() -> str:

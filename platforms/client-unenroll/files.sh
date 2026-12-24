@@ -8,6 +8,12 @@
 set -u
 n=0
 sil() { for f in "$@"; do [ -e "$f" ] && rm -f "$f" && n=$((n + 1)); done; return 0; }
+# Katılımın kurduğu paketler (cihazda yoksa kurar: ethtool). SSH sunucusunu da o kurduysa paket adları servis maddesine bırakılır:
+# kayıt burada silinir, servis bu bağlantıyı taşıdığından en son kaldırılır (service.sh).
+p=$(ankamon_katilim_paketleri)
+for x in $p; do ankamon_tek_paket "$x" | grep -v '^Bırakıldı'; done
+for x in $p; do ankamon_tek_paket "$x"; done   # ikinci tur: ilkinde kaldırılanın bağımlılıkları
+ankamon_ssh_isaret
 sil /var/log/ankamon-katilim.log /etc/modules.ankamon-yedek /etc/lightdm/lightdm.conf.d/99-ankamon-oturum-ac.conf
 if systemctl is-active --quiet ankamon-sistem-guncelle 2>/dev/null; then
     echo "Sistem güncellemesi sürüyor; kaydı ve durum dosyaları bırakıldı."

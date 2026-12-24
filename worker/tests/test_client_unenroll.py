@@ -27,6 +27,7 @@
 sınırı ve hedef akışı (sıra, başarısızlıkta kaydın korunması, «yine de çıkar»). Cihaza bağlanılmaz, veritabanı sahtedir.
 python3 -m unittest discover -s worker/tests"""
 
+import subprocess
 import os
 import sys
 import tempfile
@@ -144,6 +145,36 @@ class CatalogTest(unittest.TestCase):
             part = {i["id"] for i, _ in cu.plan(items, wanted, "linux", frozenset(), ENV, frozenset({"service", "screen_program"}))}
             self.assertTrue(keep <= full)
             self.assertEqual(full - part, keep)
+
+    def test_enroll_package_evidence(self):
+        """SSH sunucusu yalnız katılım kaydı onu Ankamon'un kurduğunu gösteriyorsa kaldırılır (kullanıcı kararı 2026-12-24)."""
+        from ankamon.executor import pkg_track
+        kurdu = ("2026-12-24 07:44:52  Katılım başladı: pc1, Debian\n"
+                 "The following NEW packages will be installed:\n  ethtool libmnl0\n0 upgraded, 2 newly installed.\n"
+                 "2026-12-24 07:44:54  Ankamon paket önbelleği (https://a/b): ethtool → kuruldu\n"
+                 "2026-12-24 07:44:54  durum: Yönetim servisi yüklü değil; kuruluyor.\n"
+                 "The following NEW packages will be installed:\n  openssh-server openssh-sftp-server\n0 upgraded, 2 newly installed.\n"
+                 "2026-12-24 07:44:57  Ankamon paket önbelleği (https://a/b): openssh-server → kuruldu\n"
+                 "2026-12-24 07:44:57  durum: Yönetim servisi kuruldu.\n")
+        vardi = "2026-12-24 07:44:52  Katılım başladı: pc1, Debian\n2026-12-24 07:44:54  durum: Yönetim servisi zaten yüklü.\n"
+        with tempfile.TemporaryDirectory() as d:
+            fn = pkg_track.ENROLL_FN.replace("/var/log/ankamon-katilim.log", f"{d}/kayit").replace("/etc/ssh/", f"{d}/")
+
+            def kos(kayit, onceden=False):
+                for ad in ("ankamon-ssh-kurdu", "ankamon-ssh-onceden"):
+                    if os.path.exists(f"{d}/{ad}"):
+                        os.unlink(f"{d}/{ad}")
+                if onceden:
+                    open(f"{d}/ankamon-ssh-onceden", "w").close()
+                with open(f"{d}/kayit", "w", encoding="utf-8") as f:
+                    f.write(kayit)
+                r = subprocess.run(["sh", "-c", fn + f"ankamon_ssh_isaret; cat {d}/ankamon-ssh-kurdu 2>/dev/null; echo '|'; ankamon_katilim_paketleri"],
+                                   capture_output=True, text=True, check=False)
+                return [p.split() for p in r.stdout.split("|")]
+            self.assertEqual(kos(kurdu), [["openssh-server", "openssh-sftp-server"], ["ethtool", "libmnl0"]])
+            self.assertLess(os.path.getmtime(f"{d}/ankamon-ssh-kurdu"), os.path.getmtime(f"{d}/kayit"))
+            self.assertEqual(kos(kurdu, onceden=True)[0], [])
+            self.assertEqual(kos(vardi), [[], []])
 
 
 class _Conn:

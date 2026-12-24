@@ -87,4 +87,12 @@ if [ -n "$degisti" ]; then
 fi
 rm -rf "$geri"
 # Katılımın «yönetim servisi önceden de vardı» işareti: servis maddesi (varsa) bundan önce çalışıp okudu, artık gereksiz.
-rm -f /etc/ssh/ankamon-ssh-onceden
+# Ubuntu SSH'yi soketle açar (ssh.socket açık, ssh.service kapalı); katılım ssh.service'i de açılışta başlar yapıyor. Bağı o kurduysa
+# (işaret dosyasıyla aynı dakikalarda oluşmuş) eski hâline döner: çalışan servis durmaz, soket açık kalır (istemci denetimi 2026-12-24).
+isaret=/etc/ssh/ankamon-ssh-onceden
+bag=/etc/systemd/system/multi-user.target.wants/ssh.service
+if [ -e "$isaret" ] && [ -L "$bag" ] && systemctl is-enabled --quiet ssh.socket 2>/dev/null; then
+    f=$(($(stat -c %Y "$bag") - $(stat -c %Y "$isaret")))
+    [ "${f#-}" -gt 300 ] || ! systemctl disable --quiet ssh.service >/dev/null 2>&1 || echo "Yönetim servisinin açılış ayarı katılımdan önceki hâline döndü (ssh.socket)."
+fi
+rm -f /etc/ssh/ankamon-ssh-kurdu "$isaret"

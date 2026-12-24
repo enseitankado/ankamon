@@ -13,6 +13,6 @@
     {"id": "files", "order": 90, "phase": "remote", "default": true, "timeout": 60, "title": "Kurulum kayıtları ve yedek dosyaları", "hint": "Katılım/güncelleme kayıtları ve Ankamon'un yedek dosyaları silinir."},
     {"id": "key", "order": 120, "phase": "final", "default": true, "timeout": 60, "title": "Ankamon'un bağlantı anahtarı", "hint": "Ankamon'un bağlantı anahtarı ve katılımda yazılan yönetim ayarı kaldırılır."},
     {"id": "account", "order": 100, "phase": "final", "default": true, "timeout": 60, "title": "Ankamon yönetim hesabı", "hint": "Katılımda açılan Ankamon yönetim hesabı ve profili ~1 dk sonra silinir."},
-    {"id": "service", "keep_preexisting": true, "order": 110, "phase": "final", "default": false, "warn": true, "timeout": 60, "title": "Uzaktan yönetim servisi", "hint": "Yönetim servisi ~1 dk sonra kapatılır; ağdan hiçbir araç bağlanamaz, yeniden açmak için cihazın başına gidilir.", "hints": {"linux": "Yönetim servisi (SSH) ~1 dk sonra kapatılır ve duvar izni kaldırılır.", "windows": "Yönetim servisi ~1 dk sonra kapatılır; ağdan hiçbir araç bağlanamaz."}}
+    {"id": "service", "keep_preexisting": true, "order": 110, "phase": "final", "default": false, "warn": true, "timeout": 60, "title": "Uzaktan yönetim servisi", "hint": "Yönetim servisini (SSH) Ankamon kurduysa ~1 dk sonra programıyla birlikte silinir, Ankamon'dan önce varsa dokunulmaz. Kimin kurduğu bilinmiyorsa yalnız kapatılır. Kapanınca ağdan hiçbir araç bağlanamaz."}
   ]
 }

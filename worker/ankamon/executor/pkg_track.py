@@ -98,6 +98,41 @@ ankamon_paket_artik() {
 }
 """
 
+# Katılım betiğinin kurdukları (kullanıcı kararı 2026-12-24: OpenSSH'ı Ankamon kurduysa kaldırırken o da silinsin, Ankamon kurmadıysa
+# dokunulmasın). Kanıt, betiğin cihazdaki kendi kaydıdır: paketi yalnız cihazda yoksa kurar ve «ad → kuruldu» yazar.
+#   ankamon_katilim_paketleri: SSH dışındaki paketlerin adları (ör. ethtool; apt: o işlemde gelen bağımlılıklarla).
+#   ankamon_ssh_isaret: SSH sunucusunu katılım kurduysa paketlerinin adlarını /etc/ssh/ankamon-ssh-kurdu'ya yazar (dosyanın zamanı
+#   katılımın başladığı an: ondan eski ayar ve anahtarlar kullanıcınındır); kurmadıysa hiçbir şey yapmaz.
+#   ankamon_tek_paket <ad>: kuruluysa kaldırır; başka bir paket ona bağlıysa bırakır (rpm -e, pacman -R ve apk del bunu kendisi gözetir).
+ENROLL_FN = """ANKAMON_KATILIM=/var/log/ankamon-katilim.log
+ankamon_katilim_satir() { [ -f "$ANKAMON_KATILIM" ] && tr '\\r' '\\n' < "$ANKAMON_KATILIM"; }
+ankamon_katilim_yeni() {
+    ankamon_katilim_satir | awk '/^The following NEW packages will be installed:/ { a = 1; l = ""; next } a && /^  / { l = l $0; next } a { a = 0; print l }'
+    ankamon_katilim_satir | sed -n 's/^20[0-9][0-9]-[0-9-]* [0-9:]*  .*: \\(.*\\) → kuruldu$/ \\1/p' | tr ',' ' '
+}
+ankamon_katilim_paketleri() { ankamon_katilim_yeni | grep -v ssh | tr ' ' '\\n' | grep -E '^[a-z0-9][a-z0-9+._-]*$' | sort -u; }
+ankamon_ssh_isaret() {
+    [ ! -e /etc/ssh/ankamon-ssh-onceden ] && [ ! -e /etc/ssh/ankamon-ssh-kurdu ] || return 0
+    ankamon_katilim_satir | grep -q 'Yönetim servisi yüklü değil; kuruluyor' && ankamon_katilim_satir | grep -q 'Yönetim servisi kuruldu' || return 0
+    yeni=$(ankamon_katilim_yeni | grep openssh | tr ' ' '\\n' | grep -E '^[a-z0-9][a-z0-9+._-]*$' | sort -u)
+    echo ${yeni:-openssh-server} > /etc/ssh/ankamon-ssh-kurdu
+    touch -d "$(ankamon_katilim_satir | sed -n '1s/^\\(20[0-9-]* [0-9:]*\\) .*/\\1/p')" /etc/ssh/ankamon-ssh-kurdu || rm -f /etc/ssh/ankamon-ssh-kurdu
+}
+ankamon_tek_paket() {
+    if command -v dpkg-query >/dev/null 2>&1; then
+        [ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null)" = installed ] || return 0
+        [ -z "$(DEBIAN_FRONTEND=noninteractive apt-get -q -s purge "$1" 2>/dev/null | awk '/^(Purg|Remv) / { print $2 }' | grep -vxF "$1")" ] || { echo "Bırakıldı: $1 (başka bir paket kullanıyor)."; return 0; }
+        DEBIAN_FRONTEND=noninteractive apt-get -q -y -o DPkg::Lock::Timeout=300 purge "$1" >/dev/null 2>&1 || return 0
+    elif command -v rpm >/dev/null 2>&1; then
+        rpm -q "$1" >/dev/null 2>&1 || return 0
+        rpm -e "$1" >/dev/null 2>&1 || { echo "Bırakıldı: $1 (başka bir paket kullanıyor)."; return 0; }
+    elif command -v apk >/dev/null 2>&1; then apk info -e "$1" >/dev/null 2>&1 && apk del -q "$1" >/dev/null 2>&1 || return 0
+    elif command -v pacman >/dev/null 2>&1; then pacman -Qq "$1" >/dev/null 2>&1 && pacman -R --noconfirm "$1" >/dev/null 2>&1 || return 0
+    else return 0; fi
+    echo "Ankamon'un kurduğu paket kaldırıldı: $1."
+}
+"""
+
 
 def wrap(body: str) -> str:
     """Paket kuran Linux betiğini kayıt tutan kabukla sarar; betiğin çıkış kodu korunur."""
