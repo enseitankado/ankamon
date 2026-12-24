@@ -70,7 +70,8 @@ CA_FILE = "/data/tls/ca.crt"   # docker/rootfs/services/tls.sh — Windows serti
 _PREFIXES = {("locks", "linux"): lambda: screenlock._UNLOCK,
              ("logs", "linux"): lambda: pkg_track.REMOVE_FN,
              ("files", "linux"): lambda: pkg_track.REMOVE_FN + pkg_track.ENROLL_FN,
-             ("service", "linux"): lambda: pkg_track.ENROLL_FN}
+             ("service", "linux"): lambda: pkg_track.ENROLL_FN,
+             **{(item, "windows"): lambda: _read(os.path.join(items_dir(), "ortak", "openssh.ps1")) for item in ("service", "key")}}
 
 
 def items_dir() -> str:

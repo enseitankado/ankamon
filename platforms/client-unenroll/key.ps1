@@ -19,6 +19,12 @@ foreach ($f in $files) {
 # Yalnız Ankamon'un anahtarı için açılmış yönetici anahtar dosyası boş kaldıysa silinir.
 $f = "$env:ProgramData\ssh\administrators_authorized_keys"
 if ((Test-Path -LiteralPath $f) -and -not ("" + [IO.File]::ReadAllText($f)).Trim()) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+# Kullanıcının OpenSSH'ını katılım kendi kopyasına çevirdiyse eski hâline döner (ortak/openssh.ps1 «geri»; bağlantı kapandıktan sonra).
+$s = AnkSsh-Durum
+if ($s.Onceden -and $s.Kopya -and $s.Windows) {
+  AnkSsh-Zamanla 'geri' $s
+  "Cihazın kendi OpenSSH'ı yaklaşık bir dakika sonra katılımdan önceki hâline dönecek; Ankamon'un kopyası silinecek."
+}
 # Katılımın «cihazda önceden ne vardı» kaydı: öteki maddeler bitti, artık gerekmez.
 $d = Join-Path $env:ProgramData 'Ankamon'
 Remove-Item -LiteralPath (Join-Path $d 'onceden.txt') -Force -ErrorAction SilentlyContinue
