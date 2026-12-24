@@ -16,6 +16,7 @@ $task = 'Ankamon kaldirma - yonetim hesabi'
 $body = @'
 $ErrorActionPreference = 'Continue'
 & net.exe user "__AD__" /delete | Out-Null
+Remove-Item -LiteralPath "$env:ProgramData\Microsoft\User Account Pictures\__AD__.dat" -Force -ErrorAction SilentlyContinue
 # Hesabı oturum açma ekranından gizleyen kayıt; başka gizli hesap yoksa açtığı anahtarlar da.
 $g = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts'
 Remove-ItemProperty -LiteralPath "$g\UserList" -Name '__AD__' -ErrorAction SilentlyContinue
