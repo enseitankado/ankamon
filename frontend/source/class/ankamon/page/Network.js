@@ -71,10 +71,13 @@ qx.Class.define("ankamon.page.Network", {
     if (ankamon.ui.devices.EnrollDialog.allowed(this._user)) {
       // Ekle (kullanıcı isteği 2026-11-30): Genel bakış'taki "Ankamon istemcisi ekle" penceresini açar — ağda görünen
       // ama Ankamon'un yönetemediği bir cihazda çalıştırılacak tek komutu üretir (bkz. ui.devices.EnrollDialog).
+      // İşaretli satır varsa pencere «Seçili cihazlar» sekmesiyle açılır ve onları sırayla istemci yapar; yoksa «Yükleme betiği»
+      // sekmesiyle (kullanıcı isteği 2026-12-24). Ekranlar görünümünde seçili ekranların varlıkları (__groupSource).
       bar.addTool({ label: "Ekle", icon: "plus",
-        tip: "Ağda görünen ama yönetilemeyen bir cihazı Ankamon'a katmak için çalıştırılacak tek komutu üretir " +
-          "(«Ankamon istemcisi ekle» penceresi)",
-        handler: () => ankamon.ui.devices.EnrollDialog.open(this.__groupId) });
+        tip: "İşaretli cihazları Ankamon istemcisi yapar; işaretli satır yoksa bir bilgisayarda çalıştırılacak yükleme komutunu " +
+          "üretir («Ankamon istemcisi ekle» penceresi)",
+        handler: () => ankamon.ui.devices.EnrollDialog.open(this.__groupId,
+          this.__groupSource().map(d => ankamon.ui.devices.EnrollDialog.assetTarget(d)), this._user) });
       // «Şimdi tara» düğmesi yok (kullanıcı isteği 2026-12-13): alt çubuktaki «Ağ taraması» panelinde («Taranıyor…», «Tarama az önce»)
       // tıklamak bütün ağlarda taramayı anında başlatır (bkz. ui.StatusBar __onPanelActivate).
     }
@@ -1761,10 +1764,41 @@ qx.Class.define("ankamon.page.Network", {
       menu.open();
     },
 
-    /** Varlık olmayan yere (alt satır, boş alan) sağ tık: menü yok. Tek maddesi «İstemci ekle…» sağ menüden kalktı (kullanıcı
-     * isteği 2026-12-21): araç çubuğundaki «Ekle» düğmesinde. */
+    /**
+     * Varlık olmayan yere (alt satır, boş alan) sağ tık (kullanıcı isteği 2026-12-24): Varlık ekle…, Ping, Servisleri tara ve
+     * Ağ servislerini göster/gizle. Ping ve tarama işaretli varlıklara, işaretli yoksa listede görünen bütün varlıklara uygulanır;
+     * Ağ servislerini göster/gizle araç çubuğundaki «Servisler» düğmesiyle aynıdır (bütün alt satırlar). «İstemci ekle…» araç
+     * çubuğundaki «Ekle» düğmesindedir (2026-12-21).
+     */
     __emptyMenu() {
-      return null;
+      const menu = new qx.ui.menu.Menu();
+      const ICON = ankamon.ui.Shell.ICON;
+      const add = (icon, label, handler) => menu.add(ankamon.ui.DeviceOps.menuButton(icon, label, handler));
+      const checked = this.__checkedDevices();
+      const targets = checked.length ? checked : (this.__shownDevices || []);
+      const whose = checked.length ? "işaretli" : "listedeki";
+      if (this._can("network.manage")) {
+        add(ICON.add || "＋", "Varlık ekle…", () => this.__edit(null));
+        const pingable = targets.filter(d => d.ip);
+        if (pingable.length) {
+          menu.add(new qx.ui.menu.Separator());
+          add("⇄", `Ping... (${whose} ${pingable.length} varlık)`, () => ankamon.ui.network.PingWindow.show(pingable));
+        }
+        if (targets.length) {
+          if (!pingable.length) {
+            menu.add(new qx.ui.menu.Separator());
+          }
+          add("⟳", `Servisleri tara (${whose} ${targets.length} varlık)`, () => this.__scanServices(targets));
+        }
+      }
+      if ((this.__devices || new Map()).size) {
+        if (menu.getChildren().length) {
+          menu.add(new qx.ui.menu.Separator());
+        }
+        add("▾", this.__servicesOn ? "Ağ servislerini gizle" : "Ağ servislerini göster",
+          () => this.__servicesButton.setValue(!this.__servicesOn));
+      }
+      return menu.getChildren().length ? menu : null;
     },
 
     __rowMenu(device, devices) {

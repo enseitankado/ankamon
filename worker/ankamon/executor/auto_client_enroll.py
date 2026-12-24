@@ -142,6 +142,18 @@ def _login(device: dict, family: str, accounts: list[tuple[str, str]], lines: li
     return None
 
 
+def _pin_now(conn, device_id: int, ip: str) -> bool:
+    """Onaylı ama kimliği henüz sabitlenmemiş cihazın SSH kimliğini HEMEN kaydeder (tasks/ssh_trust_upkeep._pin ile aynı ilk
+    görüşte güven kuralı; «Ankamon istemcisi ekle» ▸ Seçili cihazlar hedefi yeni onayladığında bakım turunu beklemesin —
+    kullanıcı isteği 2026-12-24). Kimlik alınamadıysa (SSH kapalı) False."""
+    keys = ssh_trust.keyscan(ip)
+    conn.execute(
+        """UPDATE device_ssh_trust SET scanned_at = now(), host_keys = %s,
+                  host_keys_at = CASE WHEN cardinality(%s::text[]) > 0 THEN now() END
+            WHERE device_id = %s AND cardinality(host_keys) = 0""", (keys, keys, device_id))
+    return bool(keys)
+
+
 def _keyed(conn, device_id: int) -> bool:
     row = conn.execute("SELECT auth, key_error FROM device_ssh_trust WHERE device_id = %s", (device_id,)).fetchone()
     return bool(row) and row["auth"] == "key" and not (row["key_error"] or "").startswith(_KEY_REJECTED)
@@ -218,8 +230,17 @@ def work(conn, target: dict, update: bool = False) -> dict:
     row = conn.execute(
         """SELECT host(b.ip) AS ip, COALESCE(device_os_family(b.id), 'linux') AS family, t.auth, t.key_error,
                   cardinality(t.host_keys) > 0 AND cardinality(t.pending_host_keys) = 0 AS pinned,
+                  cardinality(t.host_keys) = 0 AS no_keys,
                   b.facts->'components'->'marks'->'katilim' AS katilim_mark
              FROM devices b JOIN device_ssh_trust t ON t.device_id = b.id WHERE b.id = %s""", (device_id,)).fetchone()
+    # Kimliği hiç kaydedilmemiş onaylı cihaz (yeni onaylandı): şimdi kaydet. Kimliği DEĞİŞMİŞ cihaz (pending_host_keys) burada
+    # kabul edilmez — o, yöneticinin Cihaz güveni'ndeki ayrı onayıdır.
+    fresh = bool(row) and row["auth"] != "none" and bool(row.get("no_keys")) and bool(row["ip"])
+    if fresh and _pin_now(conn, device_id, row["ip"]):
+        row = {**row, "pinned": True}
+    elif fresh:
+        return {"status": "skipped", "rc": None,
+                "output": "Atlandı: cihazın uzaktan yönetim servisi (SSH) yanıt vermiyor; yönetim kimliği kaydedilemedi."}
     if not row or row["auth"] == "none" or not row["pinned"] or not row["ip"]:
         return {"status": "skipped", "rc": None, "output": "Atlandı: cihaz onaylı değil ya da yönetim kimliği kaydedilmemiş."}
     family = row["family"] if row["family"] in ("linux", "windows") else "linux"

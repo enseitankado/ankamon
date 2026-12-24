@@ -312,7 +312,12 @@ qx.Class.define("ankamon.ui.Shell", {
      * Sayfaların boşta önceden kurulması (bkz. __preloadSoon): kullanıcı bu kadar süre hiçbir şeye dokunmadıysa sıradaki sayfa
      * kurulur; dokunduysa bu kadar sonra yeniden bakılır.
      */
-    PRELOAD_IDLE_MS: 1200,
+    PRELOAD_IDLE_MS: 3000,
+    /**
+     * Kurulan sayfanın tuttuğu sürenin kaç katı ara verilir (kullanıcı isteği 2026-12-24). Kurma sırasında fare simgesi ve hover
+     * güncellenemez; ara sabit 200 ms iken açılıştan sonraki saniyeler art arda donmalarla geçiyordu.
+     */
+    PRELOAD_REST: 10,
     /** Menüdeki bir seçim art arda birkaç düğüm seçebilir (klasör → yaprağı → sekmesi): geçmişe bu süre sonunda tek kayıt yazılır. */
     HISTORY_MS: 60,
     NAV_FONT_DEFAULT: 13,
@@ -1071,12 +1076,17 @@ qx.Class.define("ankamon.ui.Shell", {
       const prev = this.__navTinted;
       if (prev && !prev.isDisposed()) {
         prev.resetBackgroundColor();
+        prev.getChildControl("label").resetTextColor();
       }
       this.__navTinted = null;
+      if (this.__tree) {
+        this.__keepReadable(this.__tree, "app-nav"); // «Dark» teması ağaca yazı rengi vermiyor, koyu üstüne siyahtı
+      }
       const item = this.__tree && this.__tree.getSelection()[0];
       if (!item || item.isDisposed()) {
         return;
       }
+      item.syncAppearance(); // seçim durumu görünüme henüz işlenmemiş olabilir
       const C = qx.util.ColorUtil;
       const M = qx.theme.manager.Color.getInstance();
       const rgbOf = (value, fallback) => {
@@ -1091,8 +1101,30 @@ qx.Class.define("ankamon.ui.Shell", {
       const dark = (0.2126 * bg[0] + 0.7152 * bg[1] + 0.0722 * bg[2]) / 255 < 0.5;
       // Mobil temada seçili satır mobil listenin etkin öğesi gibi tam vurgu rengi (yazı beyaz — bkz. theme.AppearanceMobile).
       const mix = ankamon.theme.Registry.isTouch() ? 1 : dark ? 0.45 : 0.26;
-      item.setBackgroundColor(C.rgbToHexString(bg.map((v, i) => Math.round(v * (1 - mix) + accent[i] * mix))));
+      const tint = C.rgbToHexString(bg.map((v, i) => Math.round(v * (1 - mix) + accent[i] * mix)));
+      item.setBackgroundColor(tint);
       this.__navTinted = item;
+      // Satırı degradeyle (Modern, Graydient…) ya da etiketin zeminiyle (Classic) boyayan temada bu zemin örtülür, yazı temanındır.
+      const D = item.getDecorator();
+      const styles = D ? qx.theme.manager.Decoration.getInstance().resolve(D).getStyles() : {};
+      const label = item.getChildControl("label"); // seçili yazı rengini temalar etikete verir
+      label.syncAppearance();
+      if (!label.getBackgroundColor() && !styles.background && !styles.backgroundImage) {
+        this.__keepReadable(label, tint);
+      }
+    },
+
+    /**
+     * Temanın yazısı bu zeminde okunmuyorsa (karşıtlık < 4,5) okunan bir renk verir (2026-12-24): açık temaların seçili menü yazısı
+     * beyazdır, yukarıdaki soluk zeminde seçilmiyordu.
+     */
+    __keepReadable(widget, bg) {
+      const S = ankamon.theme.SemanticColor;
+      widget.resetTextColor();
+      widget.syncAppearance();
+      if (S.contrast(widget.getTextColor() || "#000000", bg) < 4.5) {
+        widget.setTextColor(S.readableOn(bg));
+      }
     },
 
     /**
@@ -2086,6 +2118,7 @@ qx.Class.define("ankamon.ui.Shell", {
           later(wait);
           return;
         }
+        const start = performance.now();
         try {
           this.__widget(page);
         } catch (e) {
@@ -2093,7 +2126,8 @@ qx.Class.define("ankamon.ui.Shell", {
           console.error(`Sayfa önceden kurulamadı: ${page.id}`, e);
           return;
         }
-        later(200);
+        // Yerleşim hesabı sonraki turlarda yapılır; süre onları da kapsasın diye iki tur sonra ölçülür.
+        setTimeout(() => setTimeout(() => later(Math.max(200, ankamon.ui.Shell.PRELOAD_REST * (performance.now() - start))), 0), 0);
       };
       later(ankamon.ui.Shell.PRELOAD_IDLE_MS);
     },

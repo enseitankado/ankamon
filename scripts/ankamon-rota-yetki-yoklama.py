@@ -104,6 +104,8 @@ AUTH_ISTEGI = {
     "/api/auth/grafana": "metrics", "/api/auth/shell": "shell", "/api/auth/devproxy": "network",
     "/api/auth/screen": "screen", "/api/auth/cast": "cast", "/api/auth/taskmgr": "taskmgr", "/api/auth/chat": "devices.chat",
     "/api/auth/filemanager": "filemanager", "/api/auth/home-restore": "devices.restore",
+    # Dizin seçici: dosya yöneticisi ya da eklentinin Core\\DirPicker::allow ile eklediği yetki (antivirüs: antivirus.scan).
+    "/api/auth/dirpicker": ["filemanager", "antivirus.scan"],
 }
 # Kapsam yoklaması: uç → cihaz kimliği taşıyan asıl adres kalıpları ({id}); son ikisi normalleştirme tuzakları.
 KAPSAM_ADRESLERI = {
@@ -144,6 +146,12 @@ def istek(temel: str, metod: str, yol: str, cerez: str, govde: dict | None = Non
         return e.code, e.read()
     except Exception as e:  # bağlantı hatası
         return 0, str(e).encode()
+
+
+def _auth_atomlari(uc: str) -> list:
+    """AUTH_ISTEGI değeri tek atom ya da (en az biri yeter) atom listesi."""
+    v = AUTH_ISTEGI[uc]
+    return list(v) if isinstance(v, list) else [v]
 
 
 def sahip(kisi: dict, atomlar: list) -> bool:
@@ -199,7 +207,7 @@ def beklenti(r: dict, kisi: dict, pasif: frozenset = frozenset()) -> str:
         if r["p"] in AUTH_ISTEGI:
             if not kisi["cerez"]:
                 return "ret"
-            ok = sahip(kisi, [AUTH_ISTEGI[r["p"]]]) and not (r["p"] == "/api/auth/grafana" and kisi.get("kisitli"))
+            ok = sahip(kisi, _auth_atomlari(r["p"])) and not (r["p"] == "/api/auth/grafana" and kisi.get("kisitli"))
             return "izin" if ok else "ret"
         return "atla"
     if not kisi["cerez"]:
@@ -284,7 +292,7 @@ def yokla(a) -> int:
         ic, dis = (int(x) for x in a.kapsam.split(","))
         for k in [k for k in kisiler if k.get("kisitli")]:
             for uc, kaliplar in KAPSAM_ADRESLERI.items():
-                if not sahip(k, [AUTH_ISTEGI[uc]]):
+                if not sahip(k, _auth_atomlari(uc)):
                     continue
                 for kalip in kaliplar:
                     for cihaz, izinli in ((ic, uc not in KAPSAM_YONETME or k.get("duzey", 3) >= 2), (dis, False)):

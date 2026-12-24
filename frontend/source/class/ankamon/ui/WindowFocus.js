@@ -108,7 +108,9 @@ qx.Class.define("ankamon.ui.WindowFocus", {
       }
       const find = widget => {
         for (const kid of widget._getChildren ? widget._getChildren() : []) {
-          if (!kid.isVisible() || !kid.isEnabled()) {
+          // Widget olmayan yerleşim öğesi (ör. SelectBox'ın içindeki qx.ui.core.Spacer) isVisible taşımaz: atlanır (yoksa
+          // açılır kutulu her pencerede hata atıp ilk alana odak vermiyordu; tarayıcıda görüldü 2026-12-24).
+          if (!(kid instanceof qx.ui.core.Widget) || !kid.isVisible() || !kid.isEnabled()) {
             continue;
           }
           const hit = kid instanceof qx.ui.form.AbstractField && kid.isFocusable() && !kid.getReadOnly() && kid.isSeeable() ? kid : find(kid);

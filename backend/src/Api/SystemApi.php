@@ -90,6 +90,10 @@ final class SystemApi
             'server_time' => round($now, 3),
             'server_tz' => date_default_timezone_get(),
             'server_tz_offset' => (int) date('Z'),
+            // Saatin ipucu (kullanıcı isteği 2026-12-24): sunucu saatinin gerçek saatten farkı (önbellekli NTP/HTTP ölçümü) ve ana
+            // makinenin açık kalma süresi.
+            'clock_check' => \Ankamon\Core\ClockCheck::status(),
+            'host_uptime' => \Ankamon\Core\ClockCheck::hostUptime(),
             // Varlık grubu değişiklik sayacı (göç 083, kullanıcı isteği 2026-12-07): üyelik, grup ya da grup yetkisi değişince
             // ilerler; arayüz değişince grupları ve listeleri hemen tazeler (ui.StatusBar → ui.network.Ops.MEMBERSHIP_CHANGED).
             'asset_groups_rev' => self::assetGroupsRevision(),

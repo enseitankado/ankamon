@@ -132,6 +132,7 @@ qx.Class.define("ankamon.ui.profile.IdleLock", {
       if (!this.__screen) {
         this.__screen = new ankamon.ui.profile.LockScreen();
         this.__screen.addListener("unlocked", () => {
+          this.__restoreWindows();
           const after = this.__onUnlocked;
           this.__onUnlocked = null;
           if (after) {
@@ -140,7 +141,29 @@ qx.Class.define("ankamon.ui.profile.IdleLock", {
         });
         this.__screen.addListener("closed", e => this.__closed(e.getData()));
       }
+      this.__hideWindows();
       this.__screen.open(info);
+    },
+
+    /** Kilitlenirken gizlenen pencereler; kilit açılınca geri gelir (bkz. __hideWindows). */
+    __hiddenWindows: null,
+
+    /**
+     * Kilitlenince açık pencereler gizlenir (kullanıcı isteği 2026-12-24): kilit ekranının üstünde kalan (en öne alınmış,
+     * modal) pencereler kilidi delmesin; kilit açılınca aynı yerlerinde yeniden görünür. Oturum kilit ekranından kapanırsa
+     * giriş ekranı onları kapatır (Application.__showLogin).
+     */
+    __hideWindows() {
+      const root = qx.core.Init.getApplication().getRoot();
+      const shown = root.getChildren().filter(w => w instanceof qx.ui.window.Window && w.isVisible());
+      shown.forEach(w => w.hide());
+      this.__hiddenWindows = (this.__hiddenWindows || []).concat(shown);
+    },
+
+    __restoreWindows() {
+      const list = this.__hiddenWindows || [];
+      this.__hiddenWindows = null;
+      list.filter(w => !w.isDisposed() && w.getLayoutParent()).forEach(w => w.show());
     },
 
     /**

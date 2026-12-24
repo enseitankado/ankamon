@@ -115,6 +115,9 @@
       "impl": { "linux": "cihazdaki izler (platforms/client-unenroll) + Ankamon kaydı",
                 "windows": "cihazdaki izler (platforms/client-unenroll, eklenti ekleri) + Ankamon kaydı",
                 "macos": "yalnız Ankamon kaydı", "other": "yalnız Ankamon kaydı" },
-      "note": "Cihazda kaldırılacak maddeler aileye göre betiği olanlardır (platforms/client-unenroll/items.json); betiği olmayan ailede yalnız Ankamon tarafı (kayıt) silinir." }
+      "note": "Cihazda kaldırılacak maddeler aileye göre betiği olanlardır (platforms/client-unenroll/items.json); betiği olmayan ailede yalnız Ankamon tarafı (kayıt) silinir." },
+    { "id": "client_enroll", "title": "İstemci kur & güncelle", "menu": [], "jobs": ["auto_client_enroll"],
+      "impl": { "linux": "katılım betiği SSH oturumunda, hesap root değilse sudo ile (worker executor/auto_client_enroll.py)" },
+      "note": "Windows eki Windows eklentisindedir (ext/windows/platforms.json; katılım betiği eklentinin sağlayıcısından). Katalogda olmadığında yürütücü Linux dışı hedefi atlıyordu (2026-12-24)." }
   ]
 }

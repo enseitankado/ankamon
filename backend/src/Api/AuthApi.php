@@ -57,7 +57,7 @@ final class AuthApi
         'qx-tangible-light', 'qx-tangible-dark',
         'fluent-light', 'fluent-dark', 'silverblue', 'graydient', 'darktheme', 'bernstein', 'mobile',
         'macos-light', 'ankamon-taze', 'ankamon-1', 'ankamon-2', 'ankamon-3', 'ankamon-4', 'ankamon-5', 'ankamon-6', 'ankamon-7',
-        'ankamon-8', 'ankamon-9', 'ankamon-10',
+        'ankamon-8', 'ankamon-9', 'ankamon-10', 'ankamon-11',
         'macos-dark', 'gnome-light', 'gnome-dark', 'ubuntu',
     ];
 
@@ -448,6 +448,25 @@ final class AuthApi
             throw ApiError::forbidden('Bu kullanıcı adı dosya yöneticisinde ayrılmıştır; başka adlı bir kullanıcıyla girin.');
         }
         // Kim bağladı: köprü bunu başarılı bağlamada komut loguna yazar (bkz. worker/ankamon/filemanager).
+        header('X-Auth-User: ' . $user['username']);
+        return ['ok' => true];
+    }
+
+    /**
+     * nginx auth_request: dizin seçici (/dirs-api/ — kullanıcı isteği 2026-12-24). Dosya yöneticisi ya da bir eklentinin
+     * Core\DirPicker::allow ile eklediği yetki (ör. antivirus.scan) yeter; cihaz kapsamını dosya servisi denetler.
+     */
+    public function dirpicker(): array
+    {
+        $user = Auth::user();
+        if ($user === null) {
+            throw new ApiError(401, 'Oturum açmanız gerekiyor.');
+        }
+        if (!Auth::can($user, 'filemanager') && !\Ankamon\Core\DirPicker::can($user)) {
+            throw ApiError::forbidden();
+        }
+        AssetGroupScope::apply($user);
+        AssetGroupScope::guardProxiedUri(AssetGroupScope::MANAGE);
         header('X-Auth-User: ' . $user['username']);
         return ['ok' => true];
     }
