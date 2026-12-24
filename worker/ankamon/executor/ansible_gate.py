@@ -184,7 +184,8 @@ def _strip_connect_prefix(msg: str) -> str:
 def to_result(line: dict) -> dict:
     """ankamon_results satırını cihaz sonucuna çevirir."""
     status = line.get("status")
-    stdout = (line.get("stdout") or "")[:_MAX_OUTPUT]
+    # PowerShell 2.0 (Windows 7) UTF-8 çıktının başına BOM koyar: ilk satır tanınmıyordu.
+    stdout = (line.get("stdout") or "").lstrip("\ufeff")[:_MAX_OUTPUT]
     stderr = _clean_stderr(line.get("stderr") or "")[:_MAX_OUTPUT]
     msg = line.get("msg") or ""
     if status == "unreachable":

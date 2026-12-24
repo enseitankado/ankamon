@@ -16,4 +16,13 @@ foreach ($f in $files) {
   $new = @($old | Where-Object { -not ((("" + $_) -split '\s+') -ccontains $blob) })
   if ($new.Count -ne $old.Count) { [IO.File]::WriteAllLines($f, [string[]]$new); $n++ }
 }
+# Katılımın yönetim servisi ayarına eklediği muafiyet (enroll-windows.ps1 Add-AnkamonPenaltyExempt): satırları silinir, dosyanın
+# gerisi olduğu gibi kalır. Servis yeniden başlatılmaz (bu bağlantı açık); sonraki başlayışta geçerli olur.
+$cfg = "$env:ProgramData\ssh\sshd_config"
+if (Test-Path -LiteralPath $cfg) {
+  $enc = [Text.Encoding]::GetEncoding(28591)
+  $old = [IO.File]::ReadAllText($cfg, $enc)
+  $new = $old -replace '(?m)^# Ankamon: yoklamalari engellenmesin\r?\nPerSourcePenaltyExemptList [^\r\n]*\r?\n', ''
+  if ($new -cne $old) { [IO.File]::WriteAllText($cfg, $new, $enc) }
+}
 if ($n) { "Ankamon'un bağlantı anahtarı $n anahtar dosyasından silindi." } else { "Cihazda Ankamon'un bağlantı anahtarı yok." }
