@@ -293,7 +293,8 @@ qx.Class.define("ankamon.page.Metrics", {
       // Cihaz listesi her açılışta tazelenir (yeni eklenen / çevrim içi-dışı değişen cihazlar); seçim korunur.
       let devices = [];
       try {
-        devices = (await ankamon.io.Api.get("/devices" + (this.__group ? `?group=${this.__group}` : ""))).devices.filter(b => !b.passive);
+        devices = this._can("devices")
+          ? (await ankamon.io.Api.get("/devices" + (this.__group ? `?group=${this.__group}` : ""))).devices.filter(b => !b.passive) : [];
       } catch (e) {
         // "devices" yetkisi yoksa yalnız "Tüm çevrim içi cihazlar" kalır.
       }

@@ -1325,9 +1325,6 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       device = anchor.online ? anchor : view.find(b => b.online) || anchor;
       devices = view;
       const menu = this.menu(device, user, devices, sessionOps) || new qx.ui.menu.Menu();
-      if (devices.some(b => b.read_only)) {
-        this.__lockForReadOnly(menu);
-      }
       const reachable = devices.some(b => b.online);
       // Eklentinin kendi grupları (parent çekirdekte bir grup değilse — ör. "Wi-Fi"): ad → alt menülü üst madde.
       const extGroups = new Map();
@@ -1399,6 +1396,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
         own.forEach(item => menu.add(item));
       }
+      if (devices.some(b => b.read_only)) {
+        this.__lockForReadOnly(menu);   // eklenti maddeleri de yerleştikten sonra
+      }
       const last = this.logsAndInfo(device, user, devices, { noLogs: true }).concat(tail);
       if (last.length) {
         if (menu.getChildren().length) {
@@ -1465,8 +1465,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      */
     __lockForReadOnly(menu) {
       menu.getChildren().forEach(item => {
-        if (!(item instanceof qx.ui.menu.AbstractButton)) {
-          return;
+        if (!(item instanceof qx.ui.menu.AbstractButton) || item.getUserData("ankamon.readOnlyOk")) {
+          return;   // readOnlyOk: eklentinin yalnız bakan maddesi (Extensions.addDeviceMenu readOnly)
         }
         const sub = item.getMenu && item.getMenu();
         if (sub) {

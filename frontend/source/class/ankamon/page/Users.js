@@ -117,7 +117,7 @@ qx.Class.define("ankamon.page.Users", {
       const [users, features, groups] = await Promise.all([
         ankamon.io.Api.get("/users"),
         this.__features ? { features: this.__features } : ankamon.io.Api.get("/features"),
-        ankamon.io.Api.get("/network/groups").catch(() => ({ groups: [] }))
+        this._can("network") ? ankamon.io.Api.get("/network/groups").catch(() => ({ groups: [] })) : { groups: [] }
       ]);
       this.__features = features.features;
       this.__groups = groups.groups || [];

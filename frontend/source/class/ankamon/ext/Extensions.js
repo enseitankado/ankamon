@@ -192,6 +192,8 @@ qx.Class.define("ankamon.ext.Extensions", {
      *   assetMenu: isteğe bağlı true → madde Varlıklar'ın kendi satır sağ menüsünde de (yönetilebilir varlıkta, parent adlı alt
      *     menünün altında — ör. "Wi-Fi ▸") görünür; o sayfanın araç çubuğundaki düğmesinin sağ menü karşılığı (bkz.
      *     ui.DeviceOps.assetMenuItems, page.Network __rowMenu).
+     *   readOnly: isteğe bağlı true → madde cihazda iş yapmaz, yalnız gösterir: varlık grubunda «Okuma» düzeyi olan kullanıcıda da
+     *     açık kalır (verilmezse kapalı ve nedeni yazılıdır; platforms "*" olanlar yalnız Ankamon kaydı tuttuğundan açık sayılır).
      *   platformsNote: isteğe bağlı — seçimde platforms'a uyan cihaz yokken kapalı maddenin ipucunda genel metin yerine
      *     nedeni anlatan cümle (ör. aracın hangi sistem için yazıldığı).
      *   barOnly: isteğe bağlı true → madde sağ menülerde (grid satırı, ekran kutucuğu, Varlıklar satırı) görünmez, yalnız araç
@@ -246,6 +248,9 @@ qx.Class.define("ankamon.ext.Extensions", {
         }
         try {
           const item = spec.build(device, devices, user, scope) || null;
+          if (item && (spec.readOnly || (spec.readOnly === undefined && spec.platforms === "*"))) {
+            item.setUserData("ankamon.readOnlyOk", true);   // ui.DeviceOps.__lockForReadOnly dokunmaz
+          }
           if (item && spec.noBar) {
             item.setUserData("ankamon.noBar", true);   // ui.devices.ActionBar.__collect atlar
           }
