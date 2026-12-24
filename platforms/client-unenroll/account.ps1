@@ -18,7 +18,7 @@ $task = 'Ankamon kaldirma - yonetim hesabi'
 $body = @'
 $ErrorActionPreference = 'Continue'
 $pl = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList'
-$yol = "$((Get-ItemProperty -LiteralPath "$pl\__SID__" -ErrorAction SilentlyContinue).ProfileImagePath)"
+$yol = '__YOL__'
 & net.exe user "__AD__" /delete | Out-Null
 Remove-Item -LiteralPath "$env:ProgramData\Microsoft\User Account Pictures\__AD__.dat" -Force -ErrorAction SilentlyContinue
 # Hesabı oturum açma ekranından gizleyen kayıt; başka gizli hesap yoksa açtığı anahtarlar da.
@@ -41,7 +41,10 @@ if ($yol -and $kok -and (Split-Path -Parent $yol) -eq $kok -and (Split-Path -Lea
 }
 & schtasks.exe /Delete /TN "\__TASK__" /F | Out-Null
 '@
-$body = $body.Replace('__AD__', $ad).Replace('__SID__', $acc.SID).Replace('__TASK__', $task)
+# Yol göreve şimdi yazılır: cihaz iş sürerken yeniden başlatılırsa ikinci çalışmada profil kaydı artık yoktur, klasör kalıyordu
+# (istemci denetimi 2026-12-25, Server 2016).
+$yol = "$((Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$($acc.SID)" -ErrorAction SilentlyContinue).ProfileImagePath)"
+$body = $body.Replace('__YOL__', $yol.Replace("'", "''")).Replace('__AD__', $ad).Replace('__SID__', $acc.SID).Replace('__TASK__', $task)
 $svc = New-Object -ComObject Schedule.Service
 $svc.Connect()
 $d = $svc.NewTask(0)
