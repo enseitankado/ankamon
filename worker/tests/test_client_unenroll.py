@@ -186,7 +186,15 @@ class PowerShell2Test(unittest.TestCase):
         kok = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         yollar = [p for d in ("platforms/client-unenroll", "platforms/client-unenroll/ortak", "ext/*/client-unenroll")
                   for p in glob.glob(os.path.join(kok, d, "*.ps1"))]
+        # Maddelerin arkasına eklenen hazır komutlar: yalnız söz dizimi (bir tanesi bile varsa betiğin tamamı başlamaz).
+        eylem = [p for a in ("node-exporter-remove", "server-name-hosts", "user-unlock") for d in ("actions", "ext/*/actions")
+                 for p in glob.glob(os.path.join(kok, d, a, "run.ps1"))]
         self.assertTrue(yollar)
+        self.assertTrue(eylem)
+        for p in eylem:
+            with open(p, encoding="utf-8-sig") as f:
+                satirlar = [n for n, x in enumerate(f, 1) if not x.lstrip().startswith("#") and re.search(r"\s-(notin|in|shl|shr)\s|::new\(", x)]
+            self.assertEqual(satirlar, [], os.path.relpath(p, kok))
         kotu = re.compile(r"\s-(notin|in|shl|shr)\s|\[ordered\]|\[pscustomobject\]|::new\(|Get-ChildItem[^|]*\s-(Directory|File)\b"
                           r"|\b(Get|Remove|Invoke)-Cim\w+|\bGet-Content\b[^|]*\s-Raw\b", re.I)
         for p in yollar:
