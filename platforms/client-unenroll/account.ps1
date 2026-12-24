@@ -6,7 +6,9 @@
 # silinir. Ankamon bu hesapla bağlı olduğundan iş bağlantı kapandıktan sonra yapılır: SYSTEM olarak bir kez, ~60 sn sonra çalışan
 # zamanlanmış görev (Görev Zamanlayıcı COM arabirimi; betik dosyaya yazılmaz, -EncodedCommand ile görevin içindedir — Temp'teki
 # dosyayı yetkisiz bir hesap değiştiremesin) hesabı ve profilini siler, sonra kendini siler. Açıklaması farklı hesaba (Ankamon
-# açmamış) ve yerleşik Administrator'a (RID 500) dokunulmaz.
+# açmamış) ve yerleşik Administrator'a (RID 500) dokunulmaz. Windows bazen profil kaydını silip klasör iskeletini bırakır (istemci
+# denetimi 2026-12-24): kayıt gittiyse, yolu profil dizininin hemen altındaysa ve başka hesap kullanmıyorsa klasör de silinir (rd
+# bağların hedefine girmez, yalnız bağı siler).
 $ad = "" + $env:ANKAMON_USER
 if ($ad -notmatch '^[A-Za-z0-9._-]{1,20}$') { "Ankamon yönetim hesabının adı ($ad) beklenen biçimde değil; hesaba dokunulmadı."; exit 0 }
 $acc = Get-CimInstance Win32_UserAccount -Filter "LocalAccount=True AND Name='$ad'" -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -15,6 +17,8 @@ if ($acc.Description -ne 'Ankamon yonetim hesabi' -or $acc.SID -like '*-500') { 
 $task = 'Ankamon kaldirma - yonetim hesabi'
 $body = @'
 $ErrorActionPreference = 'Continue'
+$pl = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList'
+$yol = "$((Get-ItemProperty -LiteralPath "$pl\__SID__" -ErrorAction SilentlyContinue).ProfileImagePath)"
 & net.exe user "__AD__" /delete | Out-Null
 Remove-Item -LiteralPath "$env:ProgramData\Microsoft\User Account Pictures\__AD__.dat" -Force -ErrorAction SilentlyContinue
 # Hesabı oturum açma ekranından gizleyen kayıt; başka gizli hesap yoksa açtığı anahtarlar da.
@@ -29,6 +33,11 @@ for ($i = 0; $i -lt 6; $i++) {
   if (-not $p) { break }
   $p | Remove-CimInstance -ErrorAction SilentlyContinue
   Start-Sleep -Seconds 20
+}
+$kok = "$((Get-ItemProperty -LiteralPath $pl).ProfilesDirectory)"
+$baska = @(Get-ChildItem -LiteralPath $pl | Where-Object { "$($_.GetValue('ProfileImagePath'))" -eq $yol }).Count
+if ($yol -and $kok -and (Split-Path -Parent $yol) -eq $kok -and (Split-Path -Leaf $yol) -like '__AD__*' -and -not $baska) {
+  for ($i = 0; $i -lt 6 -and (Test-Path -LiteralPath $yol); $i++) { if ($i) { Start-Sleep -Seconds 10 }; & cmd.exe /d /c rd /s /q $yol 2>&1 | Out-Null }
 }
 & schtasks.exe /Delete /TN "\__TASK__" /F | Out-Null
 '@
