@@ -1034,14 +1034,15 @@ qx.Class.define("ankamon.ui.StatusBar", {
     /**
      * Sensör verisi gelen cihazların imzası (GET /system/stats sensors_sig — kullanıcı isteği 2026-12-24): bir cihazdan ilk sensör
      * verisi gelince değişir; SENSORS_CHANGED yayılır, sol menüde o cihazın grubunda ve alt grubunda «Sensörler» hemen belirir.
-     * İlk okuma yalnız başlangıç değeridir; imza yoksa hiçbir şey yapılmaz.
+     * İmza yoksa (yetki yok) hiçbir şey yapılmaz.
      * @param sig {String|null|undefined}
      */
     __takeSensorsSignature(sig) {
       if (sig === null || sig === undefined) {
         return;
       }
-      const changed = this.__sensorsSig !== null && sig !== this.__sensorsSig;
+      // İlk imza da bildirilir: menüdeki grup listesi ondan önce okundu, arada gelen ilk veri yoksa hiç fark edilmezdi.
+      const changed = sig !== this.__sensorsSig;
       this.__sensorsSig = sig;
       if (changed) {
         qx.event.message.Bus.dispatchByName(ankamon.ui.network.Ops.SENSORS_CHANGED, { sig });

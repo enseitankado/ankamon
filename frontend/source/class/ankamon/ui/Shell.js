@@ -210,8 +210,16 @@ qx.Class.define("ankamon.ui.Shell", {
     });
     if (this.__allowed(networkPage)) {
       // Hata olsa da eşitlenir (boş): gruba bağlı, bekleyen sayfa (bkz. __pendingNav) yine açılsın.
+      // Tazelemelerle aynı sırada (bkz. __refreshGroupOnlineCounts): geç gelen bu ilk yanıt daha yeni listenin üstüne yazmasın.
+      const first = this.__groupCountsLoad = { again: false };
       ankamon.io.Api.get("/network/groups").then(data => this.__syncAssetGroups(data.groups || []))
-        .catch(() => this.__syncAssetGroups([]));
+        .catch(() => this.__syncAssetGroups([]))
+        .finally(() => {
+          this.__groupCountsLoad = null;
+          if (first.again && !this.isDisposed()) {
+            this.__refreshGroupOnlineCounts();
+          }
+        });
     } else {
       qx.event.Timer.once(() => this.__syncAssetGroups([]), this, 0);
     }

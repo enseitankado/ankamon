@@ -95,6 +95,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .tile.live .msg { display: none; }
   /* x11vnc otomatik kurulurken (4006): ev kullanıcısının anlayacağı sade açıklama + ilerleme çubuğu (bkz. Tile.showInstall). */
   .tile .msg .inst { max-width: 360px; line-height: 1.4; }
+  .tile .msg .need { max-width: 420px; line-height: 1.5; }
   .tile .msg .inst b { color: #fff; font-weight: 600; }
   .tile .msg .inst .bar { height: 6px; margin: 8px auto 4px; max-width: 240px; border-radius: 3px; background: rgba(255, 255, 255, .15); overflow: hidden; }
   .tile .msg .inst .bar > div { height: 100%; background: #4a9eff; border-radius: 3px; transition: width .6s ease; }
@@ -548,6 +549,13 @@ class Tile {
     this.syncRemoteButtons();
     this.view = this.el.querySelector(".view");
     this.msg = this.el.querySelector(".msg");
+    // Yazıdaki bağlantılar («Yeniden dene», «…tıklayın») katmandan dinlenir: yazı kapanış iletisiyle değişip geri konunca da çalışsın.
+    this.msg.addEventListener("click", ev => {
+      const link = ev.target.closest("[data-retry], [data-setup]");
+      if (!link) return;
+      ev.preventDefault();
+      if ("setup" in link.dataset) this.openSetup(); else this.connect();
+    });
     this.watchSize();
     this.state = "connecting";   // ilk yazı "Bağlanıyor…" (bkz. setState)
     this.whoamiEl = this.el.querySelector(".whoami");
@@ -1272,20 +1280,16 @@ class Tile {
    * köprü kurulumu başlatır (bkz. aşağıdaki «ankamon-screen-install» kanalı).
    */
   showNeedsProgram() {
-    this.setState("error", hintText(MESSAGES[4004], "Program elle de kurulabilir: Komut çalıştır ▸ Hazır komutlar ▸ «Ekran istemcisini kur».") +
-      ' <br><a href="#" data-setup>Otomatik kurulumu açmak için tıklayın</a> · <a href="#" data-retry>Yeniden dene</a>');
-    const on = (name, run) => this.msg.querySelector(`[data-${name}]`).addEventListener("click", ev => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      run();
-    });
-    on("setup", () => {
-      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-      window.parent.postMessage({ type: "tm-screen-setup", id: this.device.id }, location.origin);
-    });
-    on("retry", () => this.connect());
+    // Tek blok: .msg esnek kutudur, parçalar ayrı ayrı durursa yazı ile bağlantılar bitişik ve yan yana dizilir.
+    this.setState("error", `<div class="need">${hintText(MESSAGES[4004], "Program elle de kurulabilir: Komut çalıştır ▸ Hazır komutlar ▸ «Ekran istemcisini kur».")}` +
+      '<br><a href="#" data-setup>Otomatik kurulumu açmak için tıklayın</a> · <a href="#" data-retry>Yeniden dene</a></div>');
     this.needsProgram = true;
     this.quietRetry = true;
+  }
+
+  openSetup() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    window.parent.postMessage({ type: "tm-screen-setup", id: this.device.id }, location.origin);
   }
 
   /**
@@ -1673,8 +1677,6 @@ class Tile {
     if (code === 4005 && reason) text += ": " + reasonText(reason);
     if (code === 1006 && !this.el.classList.contains("live")) text = "Bağlantı kurulamadı (yetki ya da sunucu). Yeniden deneniyor…";
     this.setState("error", text + (FINAL.has(code) ? ' <br><a href="#" data-retry>Yeniden dene</a>' : ""));
-    const retry = this.msg.querySelector("[data-retry]");
-    if (retry) retry.addEventListener("click", ev => { ev.preventDefault(); this.connect(); });
     // Windows'ta oturum değişirken (uzak masaüstü girişi/çıkışı, kullanıcı değiştirme) ekran sunucusu birkaç saniye bağlantıyı
     // kapatır («vnc-closed»): profil aralığını beklemeden kısa aralıkla yeniden denenir (kullanıcı isteği 2026-12-13, eanpc).
     // Görüntü hiç gelmeden art arda kapanıyorsa (3. kez) kısa aralık bırakılır: her deneme UltraVNC'nin geçici engelini uzatır.

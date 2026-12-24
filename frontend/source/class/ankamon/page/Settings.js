@@ -115,7 +115,13 @@ qx.Class.define("ankamon.page.Settings", {
       if (this.isDisposed() || seq !== this.__refreshSeq) {
         return;
       }
+      // Açık sekme korunur: yönlendirmeyle açılan sekme tercihe yazılmadığından Kaydet'ten ya da ikinci yönlendirmeden sonra sayfa
+      // «Görünüm»e dönüyordu (2026-12-24, ekran kutucuğundan kurulum seçeneğine giderken).
+      const open = this.currentTab();
       clear();
+      if (open) {
+        this.selectTab(open);
+      }
       if ("screen_consent_at" in settings) {
         ankamon.ui.devices.EkranIzlemeKvkk.apply(this._user, settings.screen_consent_at); // başka sekmede değişmiş olabilir
       }
