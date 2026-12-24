@@ -46,6 +46,22 @@ qx.Class.define("ankamon.theme.SemanticColor", {
       }
     },
 
+    /** İki rengin (rol, tema renk adı ya da «#rrggbb») karşıtlık oranı, WCAG: 1 (aynı) … 21 (siyah/beyaz). @return {Number} */
+    contrast(a, b) {
+      const [x, y] = [a, b].map(color => {
+        const rgb = qx.util.ColorUtil.stringToRgb(String(color).startsWith("#") ? color : this.resolve(color));
+        const [r, g, bl] = rgb.map(c => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+        return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+      });
+      return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    },
+
+    /** Zeminin üstünde okunan yazı rengi: temanın yazısı yeterince seçiliyorsa (4,5) o, değilse siyaha/beyaza yakın olan. */
+    readableOn(bg) {
+      const best = [this.resolve("text-primary-on-surface", "#1f1f23"), "#1f1f23", "#ffffff"];
+      return best.find(color => this.contrast(color, bg) >= 4.5) || best.sort((a, b) => this.contrast(b, bg) - this.contrast(a, bg))[0];
+    },
+
     /**
      * Rolün yarı saydam hâli (satır içi HTML zemin/rozet için): rgba(r,g,b,alpha). Not: qx widget'ın backgroundColor
      * özelliği rgba'yı doğrulamada reddedebilir — orada mix() ile üretilen somut hex kullanın.

@@ -139,7 +139,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
     },
 
     CSS: [
-      ".atz,.atz-fly{font-family:var(--font,'Ankamon Simge'),'Ankamon Simge','Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,'Helvetica Neue','Noto Sans',Arial,sans-serif;color:var(--fg)}",
+      ".atz,.atz-fly{font-family:var(--font,'Ankamon Simge'),'Ankamon Simge','Segoe UI Variable Text','Segoe UI',system-ui,-apple-system,'Helvetica Neue','Noto Sans',Arial,sans-serif;color:var(--fg);user-select:none}",
       ".atz{position:absolute;inset:6px;display:flex;background:var(--card-img),var(--card);background-size:20px 20px,20px 20px,auto;border:1px solid var(--bd);border-radius:var(--rad);box-shadow:var(--card-sh)}",
       ".atz.plain{background:var(--card)}",
       ".atz,.atz *,.atz-fly,.atz-fly *{box-sizing:border-box}",
@@ -491,6 +491,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
       });
 
       this.__scroll = this.__el("div", "atz-scroll", main);
+      this.__scroll.tabIndex = -1; // menü sığmayınca tarayıcı kaydırma alanını ayrı Tab durağı yapıyordu; durak menünün kendisidir
       this.__scroll.addEventListener("pointerdown", () => this.__setPressed(true));
       this.__sorter.attach(this.__scroll);
       // Boş yere (ve kendi menüsü olmayan satıra) sağ tık: menü ayarları (kullanıcı isteği 2026-12-20).
