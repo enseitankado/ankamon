@@ -67,6 +67,7 @@
  * eklenti «çekirdekte yok» sanıp özelliği gizler (antivirüs «Dizin tara» gezgini böyle hiç görünmüyordu; 2026-12-24).
  *
  * @use(ankamon.ui.files.DirPicker)
+ * @use(ankamon.ui.FacilityWorkHoursEditor)
  */
 qx.Class.define("ankamon.ext.Extensions", {
   type: "static",

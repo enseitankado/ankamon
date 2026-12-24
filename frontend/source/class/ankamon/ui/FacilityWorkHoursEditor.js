@@ -83,6 +83,84 @@ qx.Class.define("ankamon.ui.FacilityWorkHoursEditor", {
       const h = Math.floor(minutes / 60);
       const m = minutes % 60;
       return [h ? `${h} saat` : "", m ? `${m} dk` : ""].filter(Boolean).join(" ");
+    },
+
+    /**
+     * Mesai saatlerini ayrı pencerede açar (kullanıcı isteği 2026-12-24 — ilk kullanan: antivirüs tarama penceresinin «Mesai
+     * saatleri…» düğmesi; ETAP'ın ders saatleri penceresinin karşılığı). Kuruluş yönetme yetkisi olan değiştirip kaydeder; yalnız
+     * görme yetkisi olan saatleri değiştiremez. Kayıt Ayarlar ▸ Kuruluş'la aynı yoldan (OrganizationForm.save: yalnız work_hours
+     * gönderilir, öteki kuruluş alanları korunur) ve açık Ayarlar sayfası kendini eşitler.
+     * @param user {Map} oturum kullanıcısı (features / is_admin) @return {qx.ui.window.Window}
+     */
+    openWindow(user) {
+      const S = ankamon.ui.FacilityWorkHoursEditor;
+      const can = f => !!user && (!!user.is_admin || (user.features || []).includes(f));
+      const manage = can("settings.organization.manage");
+      const win = ankamon.ui.Dialog.window("Mesai saatleri", 620);
+      win.set({ layout: new qx.ui.layout.VBox(10), contentPadding: 14 });
+      win.add(new qx.ui.basic.Label(S.HINT + (manage ? "" : "<br><i>Mesai saatlerini değiştirme yetkiniz yok; yalnız görüntülenir.</i>"))
+        .set({ rich: true, wrap: true, textColor: "app-muted" }));
+      const editor = new S(null);
+      editor.setEnabled(false);   // kayıtlı değer gelene dek
+      win.add(editor);
+      const note = new qx.ui.basic.Label("Mesai saatleri alınıyor…").set({ rich: true, wrap: true, textColor: "app-muted" });
+      win.add(note);
+      const say = (text, error) => {
+        if (!note.isDisposed()) {
+          note.set({ value: text, textColor: error ? "error" : "app-muted" });
+          note.show();
+        }
+      };
+      const buttons = [];
+      let save = null;
+      if (manage) {
+        save = new qx.ui.form.Button("Kaydet").set({ enabled: false });
+        save.addListener("execute", async () => {
+          const error = editor.validate();
+          if (error) {
+            say(qx.bom.String.escape(error), true);
+            return;
+          }
+          save.setEnabled(false);
+          try {
+            const organization = await ankamon.ui.OrganizationForm.save({ work_hours: editor.getValue() });
+            if (!editor.isDisposed()) {
+              editor.setValue(organization.work_hours || null);
+            }
+            say("Kaydedildi.");
+          } catch (e) {
+            say(qx.bom.String.escape(e.message || String(e)), true);
+          } finally {
+            if (!save.isDisposed()) {
+              save.setEnabled(true);
+            }
+          }
+        });
+        buttons.push(save);
+      }
+      const close = new qx.ui.form.Button(manage ? "Kapat" : "Tamam");
+      close.addListener("execute", () => win.close());
+      buttons.push(close);
+      ankamon.ui.Dialog.buttons(win, buttons);
+      // Başka yerde (Ayarlar ▸ Kuruluş, Profil) kaydedilen değer burada da görünür; burada yazılmış ama kaydedilmemişse dokunulmaz.
+      const onChanged = msg => !editor.isDisposed() && editor.sync((msg.getData() || {}).work_hours || null);
+      qx.event.message.Bus.subscribe(ankamon.ui.OrganizationForm.CHANGED, onChanged);
+      win.addListener("close", () => qx.event.message.Bus.unsubscribe(ankamon.ui.OrganizationForm.CHANGED, onChanged));
+      ankamon.io.Api.get("/settings").then(settings => {
+        if (editor.isDisposed()) {
+          return;
+        }
+        editor.setValue(((settings && settings.organization) || {}).work_hours || null);
+        editor.setEnabled(manage);
+        if (save) {
+          save.setEnabled(true);
+        }
+        note.setValue("");
+        note.exclude();
+      }).catch(e => say("Mesai saatleri alınamadı: " + qx.bom.String.escape(e.message || String(e)), true));
+      win.open();
+      win.center();
+      return win;
     }
   },
 
