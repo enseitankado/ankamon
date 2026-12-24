@@ -70,6 +70,8 @@ qx.Class.define("ankamon.Application", {
       ankamon.ui.table.RightClickPatch.install();
       // Menü tuşu ve Shift+F10 grid'lerde odaktaki satırın sağ menüsünü açar.
       ankamon.ui.table.MenuKeyPatch.install();
+      // Tablo başlığının hücreleri gereksiz yere iki kez kurulmaz (bkz. ui.table.HeaderReusePatch).
+      ankamon.ui.table.HeaderReusePatch.install();
       // Listeler tazelenince değişmeyen satır yeniden çizilmez (bkz. ui.table.RowDiffPatch).
       ankamon.ui.table.RowDiffPatch.install();
       // Bütün grid'lerde (eklentiler dahil) sütun düğmesi menüsünde Yazdır / Dışa aktar (bkz. ui.table.GridExport).

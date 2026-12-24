@@ -312,7 +312,12 @@ qx.Class.define("ankamon.ui.Shell", {
      * Sayfaların boşta önceden kurulması (bkz. __preloadSoon): kullanıcı bu kadar süre hiçbir şeye dokunmadıysa sıradaki sayfa
      * kurulur; dokunduysa bu kadar sonra yeniden bakılır.
      */
-    PRELOAD_IDLE_MS: 1200,
+    PRELOAD_IDLE_MS: 3000,
+    /**
+     * Kurulan sayfanın tuttuğu sürenin kaç katı ara verilir (kullanıcı isteği 2026-12-24). Kurma sırasında fare simgesi ve hover
+     * güncellenemez; ara sabit 200 ms iken açılıştan sonraki saniyeler art arda donmalarla geçiyordu.
+     */
+    PRELOAD_REST: 10,
     /** Menüdeki bir seçim art arda birkaç düğüm seçebilir (klasör → yaprağı → sekmesi): geçmişe bu süre sonunda tek kayıt yazılır. */
     HISTORY_MS: 60,
     NAV_FONT_DEFAULT: 13,
@@ -2106,6 +2111,7 @@ qx.Class.define("ankamon.ui.Shell", {
           later(wait);
           return;
         }
+        const start = performance.now();
         try {
           this.__widget(page);
         } catch (e) {
@@ -2113,7 +2119,8 @@ qx.Class.define("ankamon.ui.Shell", {
           console.error(`Sayfa önceden kurulamadı: ${page.id}`, e);
           return;
         }
-        later(200);
+        // Yerleşim hesabı sonraki turlarda yapılır; süre onları da kapsasın diye iki tur sonra ölçülür.
+        setTimeout(() => setTimeout(() => later(Math.max(200, ankamon.ui.Shell.PRELOAD_REST * (performance.now() - start))), 0), 0);
       };
       later(ankamon.ui.Shell.PRELOAD_IDLE_MS);
     },
