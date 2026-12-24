@@ -110,22 +110,25 @@ final class Auth
      * Bir kullanıcının açık oturumlarını hemen kapatır (kullanıcı isteği 2026-11-26: yönetici parolasını değiştirince, hesabı devre
      * dışı bırakınca ya da silince). Önce oturum geçmişine neden yazılır (login_sessions.end_detail "<neden>|<yönetici>", göç
      * 064), sonra sessions satırları silinir — karşı uçtaki tarayıcının sonraki isteği (alt çubuk saniyede bir sorar) 401 alır ve
-     * revokedNotice() iletisini gösterir. @param string $reason password | disabled | deleted
+     * revokedNotice() iletisini gösterir. @param string $reason password | disabled | deleted | admin (yönetici yalnız oturumu kapattı)
      * @param string|null $keepSessionId bu oturum kapatılmaz (yöneticinin kendi parolasını değiştirdiği oturum)
+     * @param string|null $ip verilirse yalnız bu adresteki oturumlar (kullanıcı isteği 2026-12-25)
+     * @return int kapatılan oturum sayısı
      */
-    public static function revokeUserSessions(int $userId, string $reason, string $by, ?string $keepSessionId = null): void
+    public static function revokeUserSessions(int $userId, string $reason, string $by, ?string $keepSessionId = null, ?string $ip = null): int
     {
         // Geçmiş satırı arayüz ilk yoklamayı yapınca açılır (LoginSessionsApi::active): henüz yoksa burada açılır ki neden yazılsın.
         Db::exec("INSERT INTO login_sessions (session_hash, user_id, username, ip, user_agent, started_at, last_seen_at, expires_at,
                                               ended_at, end_reason, end_detail)
                   SELECT s.id, s.user_id, u.username, s.ip, s.user_agent, s.created_at, s.created_at, s.expires_at, now(), 'revoked', ?
                     FROM sessions s JOIN users u ON u.id = s.user_id
-                   WHERE s.user_id = ? AND s.id IS DISTINCT FROM ?
+                   WHERE s.user_id = ? AND s.id IS DISTINCT FROM ? AND (?::text IS NULL OR s.ip = ?::text)
                   ON CONFLICT (session_hash) DO UPDATE
                      SET end_reason = 'revoked', end_detail = excluded.end_detail, ended_at = now()
                    WHERE login_sessions.ended_at IS NULL",
-            [$reason . '|' . $by, $userId, $keepSessionId]);
-        Db::exec('DELETE FROM sessions WHERE user_id = ? AND id IS DISTINCT FROM ?', [$userId, $keepSessionId]);
+            [$reason . '|' . $by, $userId, $keepSessionId, $ip, $ip]);
+        return Db::exec('DELETE FROM sessions WHERE user_id = ? AND id IS DISTINCT FROM ? AND (?::text IS NULL OR ip = ?::text)',
+            [$userId, $keepSessionId, $ip, $ip]);
     }
 
     /**

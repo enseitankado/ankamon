@@ -119,7 +119,10 @@ final class EnrollApi
         ];
     }
 
-    /** POST /api/enroll — yeni süreli kod {minutes, max_uses, group_id?: eklenen istemcinin konacağı varlık grubu}. */
+    /**
+     * POST /api/enroll — yeni süreli kod {minutes, max_uses, group_id?: eklenen istemcinin konacağı varlık grubu, debug?: betik her
+     * adımı ve bulguyu ekrana yazar; yoksa tek ilerleme satırı (kullanıcı isteği 2026-12-25)}.
+     */
     public function create(Request $request, array $user): array
     {
         self::requireAllowed($user);
@@ -135,7 +138,8 @@ final class EnrollApi
         // Varlıklar ▸ Ekle komutu (kullanıcı isteği 2026-12-12): komutu oturum açmış yönetici üretir; betikle gelen istemci ikinci
         // bir onay beklemeden doğrudan eklenir. Komut başka bilgisayarda çalışacağından IP'ye bağlanmaz (bind_ip yok); kod
         // süreli, cihaz sayısı sınırlı ve iptal edilebilir kalır.
-        return self::newToken($request, $user, $minutes, $uses, true, null, $group > 0 ? $group : null);
+        return self::newToken($request, $user, $minutes, $uses, true, null, $group > 0 ? $group : null, false,
+            filter_var($request->input('debug') ?? false, FILTER_VALIDATE_BOOL));
     }
 
     /**
@@ -407,8 +411,10 @@ SH;
     }
 
     private static function newToken(Request $request, array $user, int $minutes, int $uses, bool $autoApprove = false, ?string $bindIp = null,
-        ?int $groupId = null, bool $autoClient = false): array
+        ?int $groupId = null, bool $autoClient = false, bool $debug = false): array
     {
+        // Ankamon'un kendi çalıştırdığı kurulumun çıktısını insan izlemez, görev kaydına düşer: hep ayrıntılı.
+        $debug = $debug || $autoClient;
         if (SshTrustApi::publicKey() === '') {
             throw ApiError::badRequest("Ankamon'un giriş anahtarı henüz üretilmedi; birkaç saniye sonra yeniden deneyin.");
         }
@@ -428,13 +434,14 @@ SH;
         // createFromLogin/textEnroll herkese açıktır (oturum yok) → hiçbir zaman ayrıcalıklı değil → hidden = false.
         $hidden = Auth::privileged($user);
         Db::exec(
-            "INSERT INTO device_enroll_tokens (code, created_by, expires_at, max_uses, secret, auto_approve, bind_ip, hidden, group_id, auto_client)
-             VALUES (?, ?, now() + make_interval(mins => ?), ?, ?, ?, ?::inet, ?, ?, ?)",
-            [$code, $user['id'], $minutes, $uses, bin2hex(random_bytes(16)), $autoApprove, $bindIp, $hidden, $groupId, $autoClient]
+            "INSERT INTO device_enroll_tokens (code, created_by, expires_at, max_uses, secret, auto_approve, bind_ip, hidden, group_id, auto_client, debug)
+             VALUES (?, ?, now() + make_interval(mins => ?), ?, ?, ?, ?::inet, ?, ?, ?, ?)",
+            [$code, $user['id'], $minutes, $uses, bin2hex(random_bytes(16)), $autoApprove, $bindIp, $hidden, $groupId, $autoClient, $debug]
         );
         Audit::log($user, $request, 'device.enroll.token', $code,
             ['minutes' => $minutes, 'max_uses' => $uses, 'auto_approve' => $autoApprove, 'bind_ip' => $bindIp]
-            + ($groupId !== null ? ['group_id' => $groupId] : []) + ($autoClient ? ['otomatik_istemci' => true] : []));
+            + ($groupId !== null ? ['group_id' => $groupId] : []) + ($autoClient ? ['otomatik_istemci' => true] : [])
+            + ($debug && !$autoClient ? ['debug' => true] : []));
         return self::tokenOut(Db::one(
             'SELECT t.*, ? AS created_by_name, g.name AS group_name FROM device_enroll_tokens t
                LEFT JOIN net_device_groups g ON g.id = t.group_id WHERE t.code = ?', [$user['username'], $code]
@@ -699,7 +706,7 @@ SH;
         Db::exec('UPDATE device_enroll_tokens SET fetches = fetches + 1, last_fetch_at = now(), last_fetch_ip = ? WHERE code = ?',
             [$request->ip(), $code]);
         Audit::log(null, $request, 'device.enroll.fetch', $code, ['os' => $family]);
-        echo self::scriptBody($family, $code, (string) $token['expires_at'], $token['bind_ip'] ?? null);
+        echo self::scriptBody($family, $token);
         exit;
     }
 
@@ -707,9 +714,14 @@ SH;
      * Katılım betiği: aynı kod ve adres için hep aynı metin (komut, betiğin SHA-256'sını taşır — bkz. tokenOut). Linux şablonu
      * çekirdekte, öteki ailelerinki sağlayıcısında (çağıran sağlayıcının varlığını denetler); aileye özgü yer tutucuları
      * (Windows: OpenSSH paket tablosu, Wake-on-LAN betiği) sağlayıcı verir.
+     * @param array<string,mixed> $t kod satırı: code, expires_at, bind_ip, debug — betiği veren ve komutu üreten yer AYNI değerleri
+     *   vermeli, yoksa komuttaki özet tutmaz ve betik çalışmaz
      */
-    private static function scriptBody(string $family, string $code, string $expires, ?string $bindIp = null): string
+    private static function scriptBody(string $family, array $t): string
     {
+        $code = (string) $t['code'];
+        $expires = (string) $t['expires_at'];
+        $bindIp = $t['bind_ip'] ?? null;
         $linux = $family === 'linux';
         $provider = $linux ? null : EnrollFamilyProviders::get($family);
         $tpl = (string) @file_get_contents($linux ? dirname(__DIR__, 2) . '/config/enroll/enroll-linux.sh' : (string) ($provider['template'] ?? ''));
@@ -734,6 +746,8 @@ SH;
             // adrese bağlar). Boşsa (yönetici komutu) denetim yapılmaz. Değer SHA denetimli betiğe gömülü geldiği için
             // saldırgan adresi değiştiremez — çalınan betiği yamalamadan farklı bir makinede otomatik onaylatamaz.
             '__ANKAMON_BIND_IP__' => (string) ($bindIp ?? ''),
+            // Debug kodu (kullanıcı isteği 2026-12-25, göç 134): 1 → betik her adımı ve bulguyu yazar; 0 → tek ilerleme satırı.
+            '__ANKAMON_DEBUG__' => in_array($t['debug'] ?? false, [true, 't', 1, '1'], true) ? '1' : '0',
             // rpm/apk/pacman paket önbelleği (kullanıcı isteği 2026-12-07; yalnız Linux betiği): düz HTTP — depoyu cihaz
             // dağıtımın imzasıyla doğrular (bkz. worker executor/linux_pkg_cache_multi.py). Asıl adres ön denetimden (DEPO).
             '__ANKAMON_PKG_URL__' => $linux ? self::base() . '/ankamon-pkg' : '',
@@ -879,7 +893,11 @@ SH;
                 $deviceId = SshTrustApi::approveRequest($request, null, $reqId, (string) $creator['username']);
                 self::plain(200, "Cihaz Ankamon'a eklendi ve artık yönetilebilir.\n" . self::recordSummary($hostname, $deviceId, $wired, $wireless));
             } catch (\Throwable $e) {
-                // Onay başarısız: istek bekliyor olarak kalsın, yönetici Varlıklar'dan onaylasın.
+                // Onay başarısız: istek bekliyor olarak kalsın, yönetici Varlıklar'dan onaylasın. Neden kayda geçer — sessizce
+                // yutulunca «yeni istemci onay bekliyor»un nedeni anlaşılamıyordu (kullanıcı bildirimi 2026-12-25).
+                error_log("Ankamon: otomatik istemci onayı başarısız (istek $reqId): " . $e->getMessage());
+                Audit::log(null, $request, 'device.enroll.approve_failed', $hostname . ' ' . $all[0],
+                    ['code' => $code, 'istek' => $reqId, 'neden' => $e instanceof ApiError ? $e->getMessage() : 'Sunucu hatası (ayrıntı sunucu kaydında)']);
             }
         }
         if ($bindIp !== '' && !$ipMatches) {
@@ -1098,7 +1116,7 @@ SH;
             return null;
         }
         return Db::one(
-            "SELECT t.code, t.expires_at, t.max_uses, t.secret, t.auto_approve, t.created_by, t.bind_ip, t.group_id FROM device_enroll_tokens t
+            "SELECT t.code, t.expires_at, t.max_uses, t.secret, t.auto_approve, t.created_by, t.bind_ip, t.group_id, t.debug FROM device_enroll_tokens t
               WHERE t.code = ? AND NOT t.revoked AND t.expires_at > now() - make_interval(mins => ?)
                 AND EXISTS (SELECT 1 FROM device_enroll_checks c WHERE c.code = t.code AND c.macs && ?::text[] AND c.checked_at <= t.expires_at)",
             [$code, self::PRECHECK_GRACE_MIN, $macSet]
@@ -1226,7 +1244,7 @@ SH;
             return null;
         }
         return Db::one(
-            "SELECT code, expires_at, max_uses, secret, auto_approve, created_by, bind_ip, group_id FROM device_enroll_tokens
+            "SELECT code, expires_at, max_uses, secret, auto_approve, created_by, bind_ip, group_id, debug FROM device_enroll_tokens
               WHERE code = ? AND NOT revoked AND expires_at > now()", [$code]
         );
     }
@@ -1286,12 +1304,12 @@ SH;
         $url = self::base() . '/k/' . $code;
         $secret = (string) $t['secret'];
         // Linux: $(…) betiğin sondaki satır sonlarını atar, printf '%s\n' bir tane ekler — özet o metnin özetidir.
-        $linSha = hash('sha256', rtrim(self::scriptBody('linux', $code, (string) $t['expires_at'], $t['bind_ip'] ?? null), "\n") . "\n");
+        $linSha = hash('sha256', rtrim(self::scriptBody('linux', $t), "\n") . "\n");
         $commands = ['linux' => self::linuxCommand($url, $linSha, $secret)];
         // Öteki aileler (Windows: Windows eklentisi) yalnız sağlayıcısı etkinse: komut, betiğin ham baytlarının özetini taşır.
         foreach (EnrollFamilyProviders::families() as $family) {
             $provider = EnrollFamilyProviders::get($family);
-            $sha = hash('sha256', self::scriptBody($family, $code, (string) $t['expires_at'], $t['bind_ip'] ?? null));
+            $sha = hash('sha256', self::scriptBody($family, $t));
             $commands[$family] = (string) ($provider['command'])($url . $provider['url_suffix'], $sha, $secret);
         }
         return [
@@ -1300,6 +1318,7 @@ SH;
             'expires_at' => strtotime((string) $t['expires_at']),
             'created_by' => $t['created_by_name'] ?? null,
             'group' => $t['group_name'] ?? null,
+            'debug' => in_array($t['debug'] ?? false, [true, 't', 1, '1'], true),
             'fetches' => (int) $t['fetches'],
             'max_uses' => (int) $t['max_uses'],
             'uses' => self::uses($code),

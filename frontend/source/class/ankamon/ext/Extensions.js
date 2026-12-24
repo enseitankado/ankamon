@@ -46,6 +46,10 @@
  *    bölümü gösterilmez (yalnız arayüz; API yönetici yetkisiyle yine erişilebilir).
  *  - "statusBar.usersVisible" (): alt çubuktaki oturum açmış kullanıcılar göstergesi (👤 + ipucu).
  *    Varsayılan gizli; işlendi ise (true) görünür.
+ *  - "loginPresence.rowMenu" (menü, oturum, yenile): Bağlı Ankamon kullanıcıları penceresinde satırın sağ tık menüsü (kullanıcı
+ *    isteği 2026-12-25). İşleyici boş menüye maddelerini ekleyip true döndürür; üstlenen yoksa menü açılmaz. oturum:
+ *    GET /login-sessions/active satırı ({user_id, username, full_name, ip, sessions, mine, active, locked, …}); yenile():
+ *    listeyi hemen tazeler.
  *  - "statusBar.logsVisible" (): alt çubuktaki "Ankamon logs" şeridi (ok düğmesi, başlık, tıklayınca açılan log listesi).
  *    Varsayılan gizli ve kullanılamaz; işlendi ise (true) görünür.
  *  - "ext.privilegedFeature" (işlev anahtarı, ör. "wifi.frames"): eklentilerin ayrıcalıklı kipe bağlı işlevleri. Eklenti

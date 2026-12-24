@@ -252,7 +252,9 @@ final class LoginSessionsApi
         // değil: hesap adı sonradan değişebilir ve başka bir hesap o eski adı almış olabilir (sistem sahibinin eski adı etapadmin —
         // kullanıcı isteği 2026-12-10). Aynı tarayıcıda sekmeler arası kullanıcı değişimi ayrıca Core\Router'da reddedilir.
         $rows = Db::all(
-            "SELECT u.username, u.full_name, ls.ip, count(*) AS sessions,
+            "SELECT u.id AS user_id, u.username, u.full_name, ls.ip, count(*) AS sessions,
+                    -- Gruptaki bütün oturumlar kilitli mi (Durum «Kilitli»; kullanıcı isteği 2026-12-25).
+                    bool_and(s.locked_at IS NOT NULL) AS locked,
                     (extract(epoch FROM max(ls.started_at)) * 1000)::bigint AS started_ts,
                     (extract(epoch FROM max(ls.last_seen_at)) * 1000)::bigint AS last_seen_ts,
                     bool_or(ls.focused AND ls.focus_at > now() - make_interval(secs => ?)) AS active,

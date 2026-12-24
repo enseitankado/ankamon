@@ -156,16 +156,31 @@ final class SshTrustApi
      * isteği 'approved' yapar — hepsi tek işlemde. TEK KAYNAK: hem yönetici onayı (approve) hem giriş ekranı İstemci ekle
      * komutlarının otomatik onayı (EnrollApi::done, kullanıcı isteği 2026-12-01) buradan geçer. $decidedBy onaylayanın
      * kullanıcı adı (otomatikte sistem sahibi 'ankamon'); $user audit kaydı için (otomatikte null olabilir). Cihaz id döner.
+     * Reddedilmiş istek de onaylanabilir (kullanıcı isteği 2026-12-25: reddedilen cihaza sonradan onay verilebilsin).
+     * Hata olursa işlem geri alınır: istek bekliyor olarak kalır ve çağıran aynı bağlantıyla kayıt yazabilir.
      */
     public static function approveRequest(Request $request, ?array $user, int $requestId, string $decidedBy): int
     {
-        $pdo = Db::pdo();
-        $pdo->beginTransaction();
+        [$r, $id] = Db::transaction(static fn(): array => self::approveRow($request, $user, $requestId, $decidedBy));
+        self::showAsset((string) $r['ip_text'], self::textArray((string) $r['macs']), (string) $r['hostname']);
+        self::joinTokenGroup((string) $r['code'], (string) $r['macs']);
+        self::applyReportedOs((string) $r['macs'], (string) ($r['os'] ?? ''), (string) ($r['family'] ?? ''));
+        // İşletim sistemi bildirilmediyse yukarısı listeyi tazelemez: açık ekranlar kararı yine hemen görsün.
+        self::listChanged();
+        return $id;
+    }
+
+    /**
+     * approveRequest'in işlem (transaction) içindeki bölümü.
+     * @param array<string,mixed>|null $user
+     * @return array{0: array<string,mixed>, 1: int} istek satırı ve cihaz kimliği
+     */
+    private static function approveRow(Request $request, ?array $user, int $requestId, string $decidedBy): array
+    {
         $r = Db::one("SELECT *, host(ip) AS ip_text, macs[1] AS mac1, wifi_macs[1] AS wifi1 FROM device_enroll_requests
-                       WHERE id = ? AND status = 'pending' FOR UPDATE", [$requestId]);
+                       WHERE id = ? AND status IN ('pending', 'rejected') FOR UPDATE", [$requestId]);
         if (!$r) {
-            $pdo->rollBack();
-            throw ApiError::notFound();
+            throw ApiError::notFound('Onay bekleyen istek bulunamadı; başka bir yerden sonuçlandırılmış olabilir.');
         }
         // Kablolu ve Wi-Fi MAC'ine ayrı ayrı açılmış varlık kayıtları (göç 132) tek kayda iner; olağan kayıtlara dokunulmaz.
         Db::value('SELECT claim_asset_device(?::text[], ?::inet)', [$r['macs'], $r['ip_text']]);
@@ -174,7 +189,6 @@ final class SshTrustApi
             [$r['macs'], $r['macs']]
         );
         if (count($found) > 1) {
-            $pdo->rollBack();
             throw ApiError::badRequest("Bu MAC adresleri birden çok kayıtlı cihaza ait; önce Varlıklar'da kayıtları düzeltin.");
         }
         if ($found) {
@@ -227,9 +241,11 @@ final class SshTrustApi
         // yazılır; bundan sonra yönetilebilirliği ayrıcalıklı olmayan kullanıcılardan gizlenir (bkz. Core\PrivilegedMode,
         // göç 105). Hem elle onay hem otomatik onay (EnrollApi::done) buradan geçtiği için tek yer yeter.
         if (Db::value('SELECT 1 FROM device_enroll_tokens WHERE code = ? AND hidden', [$r['code']])) {
+            // ?::int zorunlu: SELECT DISTINCT listesindeki türsüz parametreyi PostgreSQL text sayar, created_by (integer) ile bütün
+            // onay düşerdi — bu komutla gelen istemci ne otomatik ne elle onaylanabiliyordu (kullanıcı bildirimi 2026-12-25).
             Db::exec(
                 "INSERT INTO hidden_devices (mac, created_by)
-                 SELECT DISTINCT lower(m), ? FROM unnest(?::text[] || COALESCE(?::text[], ARRAY[]::text[])) AS m
+                 SELECT DISTINCT lower(m), ?::int FROM unnest(?::text[] || COALESCE(?::text[], ARRAY[]::text[])) AS m
                   WHERE m IS NOT NULL AND m <> ''
                  ON CONFLICT (mac) DO NOTHING",
                 [$user['id'] ?? null, $r['macs'], $r['wifi_macs'] ?? null]
@@ -239,22 +255,89 @@ final class SshTrustApi
         ClientUnenrollItems::readmit($id, $decidedBy);
         Audit::log($user, $request, 'device.ssh.approve', $r['hostname'] . ' ' . $r['mac1'],
             ['device_id' => $id, 'auth' => $auth, 'by' => $decidedBy]);
-        $pdo->commit();
-        self::showAsset((string) $r['ip_text'], self::textArray((string) $r['macs']), (string) $r['hostname']);
-        self::joinTokenGroup((string) $r['code'], (string) $r['macs']);
-        self::applyReportedOs((string) $r['macs'], (string) ($r['os'] ?? ''), (string) ($r['family'] ?? ''));
-        return $id;
+        return [$r, $id];
     }
 
+    /**
+     * POST …/requests/{id}/reject — istek reddedilir: bilgisayara bağlanılmaz, yeniden sorulmaz. Aynı bilgisayarın daha ESKİ
+     * bekleyen istekleri de kapanır (kullanıcı isteği 2026-12-25): yoksa son istek reddedilince altından eskisi çıkar,
+     * «İstemcileri onayla (1)» yerinde kalırdı.
+     */
     public function reject(Request $request, array $user): array
     {
-        Db::exec(
-            "UPDATE device_enroll_requests SET status = 'rejected', decided_at = now(), decided_by = ? WHERE id = ? AND status = 'pending'",
-            [$user['username'], $request->arg('id')]
-        );
-        Audit::log($user, $request, 'device.ssh.reject', (string) $request->arg('id'));
+        $r = Db::transaction(static function () use ($request, $user): ?array {
+            $r = Db::one(
+                "UPDATE device_enroll_requests SET status = 'rejected', decided_at = now(), decided_by = ?
+                  WHERE id = ? AND status = 'pending' RETURNING id, hostname, macs, macs[1] AS mac1",
+                [$user['username'], $request->arg('id')]
+            );
+            if ($r !== null) {
+                Db::exec(
+                    "UPDATE device_enroll_requests SET status = 'rejected', decided_at = now(), decided_by = ?
+                      WHERE status = 'pending' AND id < ? AND macs && ?::text[]",
+                    [$user['username'], $r['id'], $r['macs']]
+                );
+            }
+            return $r;
+        });
+        if ($r === null) {
+            throw ApiError::notFound('Onay bekleyen istek bulunamadı; başka bir yerden sonuçlandırılmış olabilir.');
+        }
+        Audit::log($user, $request, 'device.ssh.reject', trim($r['hostname'] . ' ' . $r['mac1']), ['istek' => (int) $r['id']]);
         self::listChanged();
         return ['ok' => true];
+    }
+
+    /**
+     * Sonuçlanmamış ya da reddedilmiş son katılım istekleri, MAC → istek (kullanıcı isteği 2026-12-25). Varlıklar'ın ve grup
+     * sayfalarının «Yönetilebilir» hücresi «Onay bekliyor» / «Hayır (reddedildi)» yazar; «İstemcileri onayla» bu kimlikle
+     * çalışır. Bekleyen istek reddedilenden, yenisi eskisinden önce gelir. Reddin ardından başka bir istekle onaylanan bilgisayar
+     * reddedilmiş sayılmaz. $privileged false ise ayrıcalıklı kipte üretilen komutun isteği verilmez (bkz. Core\PrivilegedMode).
+     * @return array<string, array{enroll_request_id: ?int, enroll_request_source: ?string, enroll_rejected: ?array<string,mixed>}>
+     */
+    public static function openRequestsByMac(bool $privileged): array
+    {
+        $visible = $privileged ? 'true'
+            : 'NOT EXISTS (SELECT 1 FROM device_enroll_tokens tk WHERE tk.code = q.code AND tk.hidden)';
+        $rows = Db::all(
+            "SELECT q.id, q.source, q.status, COALESCE(q.decided_by, '') AS decided_by, extract(epoch FROM q.decided_at)::bigint AS decided_at,
+                    array_to_json(q.macs) AS macs
+               FROM device_enroll_requests q
+              WHERE $visible AND (" . self::shownRequestSql('q') . " OR (q.status = 'rejected' AND NOT EXISTS (
+                        SELECT 1 FROM device_enroll_requests a
+                         WHERE a.status = 'approved' AND a.macs && q.macs AND a.decided_at > q.decided_at)))
+              ORDER BY q.status = 'pending' DESC, q.id DESC"
+        );
+        $out = [];
+        foreach ($rows as $q) {
+            $pending = $q['status'] === 'pending';
+            foreach (json_decode((string) $q['macs'], true) ?: [] as $mac) {
+                $out[strtolower((string) $mac)] ??= [
+                    'enroll_request_id' => $pending ? (int) $q['id'] : null,
+                    'enroll_request_source' => $pending ? $q['source'] : null,
+                    'enroll_rejected' => $pending ? null
+                        : ['id' => (int) $q['id'], 'source' => $q['source'], 'by' => $q['decided_by'], 'at' => (int) $q['decided_at']],
+                ];
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Satırın MAC'lerinden birine düşen istek; yoksa boş alanlar (openRequestsByMac biçiminde).
+     * @param array<string, array<string,mixed>> $byMac
+     * @param list<?string> $macs
+     * @return array<string,mixed>
+     */
+    public static function openRequestOf(array $byMac, array $macs): array
+    {
+        foreach ($macs as $mac) {
+            $q = $byMac[strtolower((string) $mac)] ?? null;
+            if ($q !== null) {
+                return $q;
+            }
+        }
+        return ['enroll_request_id' => null, 'enroll_request_source' => null, 'enroll_rejected' => null];
     }
 
     /** POST …/devices {op, ids}: allow_password | block | accept_identity. */
@@ -398,7 +481,10 @@ final class SshTrustApi
         if ($after <= 0) {
             return ['now' => $now, 'events' => []];
         }
-        return ['now' => $now, 'events' => Db::all(
+        // pending_ids: hâlâ onay bekleyen katılım istekleri — başka yerden onaylanan ya da reddedilenin kartı arayüzde kapanır
+        // (kullanıcı isteği 2026-12-25).
+        $open = Db::all("SELECT id FROM device_enroll_requests WHERE status = 'pending' AND source = 'enroll'");
+        return ['now' => $now, 'pending_ids' => array_map('intval', array_column($open, 'id')), 'events' => Db::all(
             "SELECT 'pending:' || r.id AS key, 'pending' AS kind, r.id AS request_id, NULL::int AS device_id, r.hostname AS name, r.hostname, host(r.ip) AS ip,
                     r.macs[1] AS mac, r.os, '' AS approved_by, extract(epoch FROM r.created_at)::bigint AS at, false AS again
                FROM device_enroll_requests r

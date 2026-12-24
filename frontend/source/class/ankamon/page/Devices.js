@@ -550,15 +550,51 @@ qx.Class.define("ankamon.page.Devices", {
       "Hayır — yönetemiyor. Parantezde nedeni yazar:\n" +
       "• istemci değil: Ankamon'a istemci olarak eklenmemiş\n" +
       "• onaysız: yönetici henüz onaylamamış\n" +
+      "• reddedildi: eklenme isteği reddedilmiş; Varlıklar'da satırı işaretleyip «İstemcileri onayla» ile sonradan onaylanabilir\n" +
       "• yönetim kimliği değişti: kayıtlı olandan farklı bir cihaz yönetim kimliği gösteriyor\n" +
       "• anahtar / parola / cihaza özel parola: cihaz açık ama bu yolla giriş yapılamıyor (girişi kabul etmiyor ya da yönetim " +
       "servisi yanıt vermiyor)\n" +
       "• servis kapalı: yönetim servisine bugüne dek bağlanılamadı\n\n" +
       "Onay bekliyor — katılım komutu çalıştırılmış, yöneticinin onayı bekleniyor.",
 
+    /**
+     * Onaysız satırın katılım isteği (kullanıcı isteği 2026-12-25): bekliyorsa «Onay bekliyor», reddedildiyse «Hayır
+     * (reddedildi)»; istek yoksa null. Satır Varlıklar'ın varlığı ya da cihaz kaydı olabilir: alanlar ikisinde aynıdır
+     * (backend SshTrustApi::openRequestsByMac).
+     */
+    enrollStateText(row) {
+      return !row ? null : row.enroll_request_id ? "Onay bekliyor" : row.enroll_rejected ? "Hayır (reddedildi)" : null;
+    },
+
+    /** enrollStateText'in ipucu: ne olduğu ve onay vermek için yapılacak iş (kullanıcı isteği 2026-12-25); istek yoksa null. */
+    enrollStateHint(row) {
+      if (!this.enrollStateText(row)) {
+        return null;
+      }
+      const rejected = row.enroll_request_id ? null : row.enroll_rejected;
+      const scan = (rejected ? rejected.source : row.enroll_request_source) === "scan";
+      const how = "Onay vermek için: Ağ ▸ Varlıklar'da bu satırı işaretleyin, üstteki araç çubuğundan «İstemcileri onayla»ya basın " +
+        "ve açılan pencerede «Onayla»yı seçin (yönetici yetkisi gerekir).";
+      if (rejected) {
+        const who = [rejected.by, rejected.at ? ankamon.util.Format.dateTime(rejected.at * 1000) : ""].filter(Boolean).join(", ");
+        return `Bu bilgisayarın Ankamon'a eklenmesi reddedildi${who ? ` (${who})` : ""}. Ankamon bu bilgisayara bağlanmaz ve ` +
+          `onu yeniden sormaz.\n\n${how}`;
+      }
+      // Ağ taramasıyla gelen istek (kullanıcı isteği 2026-12-09): yönetim servisi açık bilgisayar; onay = cihaz yönetici hesabıyla bağlanma.
+      return (scan
+        ? "Ağ taramasında bu bilgisayarın yönetim servisi açık bulundu. Onaylarsanız Ankamon ona Sistem ▸ Ayarlar ▸ Cihaz " +
+          "erişimi'ndeki cihaz yönetici hesabıyla bağlanmayı dener; cihazdaki parola farklıysa yönetilemez. Yönetmeyeceğiniz " +
+          "cihazı aynı pencereden reddedin; bir daha sorulmaz."
+        : "Bu bilgisayar Ankamon'a katılma komutunu çalıştırdı ve güvenilir istemci olarak onayınızı bekliyor. Onay, " +
+          "Ankamon'un bu bilgisayarı uzaktan güvenle yönetebilmesi için gerekir.") + `\n\n${how}`;
+    },
+
     /** "Yönetilebilir" hücresinin ipucu: yalnız bu hücredeki değerin anlamı (kullanıcı isteği 2026-12-01). */
     manageableCellHint(device) {
       const text = this.manageableText(device);
+      if (text === this.enrollStateText(device)) {
+        return this.enrollStateHint(device);
+      }
       const note = this.manageableNote(device);
       const yes = {
         "anahtar": "Ankamon bu cihazı yönetebiliyor. Parola kullanmadan, kendi anahtarıyla bağlanıyor.",
@@ -609,11 +645,11 @@ qx.Class.define("ankamon.page.Devices", {
      */
     manageableText(device) {
       if (!device || device.passive) {
-        return "Hayır (istemci değil)";
+        return this.enrollStateText(device) || "Hayır (istemci değil)";
       }
       const method = this.sshMethodText(device);
       if (device.ssh_auth === "none") {
-        return "Hayır (onaysız)";
+        return this.enrollStateText(device) || "Hayır (onaysız)";
       }
       if (device.ssh_identity_changed) {
         return "Hayır (yönetim kimliği değişti)";
@@ -644,7 +680,7 @@ qx.Class.define("ankamon.page.Devices", {
         return null;
       }
       const text = this.manageableText(device);
-      return text.startsWith("Hayır") ? text : null;
+      return text.startsWith("Evet") ? null : text;   // «Onay bekliyor» da yönetilemez
     },
 
     /** Cihaz açık, onaylı, kimliği aynı ama yönetim servisi yanıt vermiyor mu (giriş reddi değil). */

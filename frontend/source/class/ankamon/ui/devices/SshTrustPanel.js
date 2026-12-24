@@ -415,6 +415,7 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
       } catch (e) {
         ankamon.ui.Dialog.error(e);
       }
+      ankamon.ui.network.JoinedClientNotices.refresh();   // sağ alttaki «onay bekliyor» kartı da kalksın
       if (approved.length) {
         this.__want = new Set(approved); // onaylanan cihazlar Onaylı Cihazlar tablosunda seçili görünür
       }
