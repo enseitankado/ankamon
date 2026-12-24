@@ -33,9 +33,9 @@
         "prometheus-node-exporter",
         "lm-sensors"
       ],
-      "version": 1,
-      "date": "2026-12-21",
-      "sha256": "bffbc272d9630b79eab21b37db37397fbe1b5ebac404b39d34ec48cbcd3922d6"
+      "version": 2,
+      "date": "2026-12-24",
+      "sha256": "8d1d6df5cbaf69eca282abf816ab0b4e5bee70f5224a8a4f3018945d8e03ca6b"
     },
     {
       "id": "syslog-target",
