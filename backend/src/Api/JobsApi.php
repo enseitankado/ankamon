@@ -34,6 +34,7 @@ use Ankamon\Core\Actions;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
+use Ankamon\Core\ClientInstallAccount;
 use Ankamon\Core\ClientUnenrollItems;
 use Ankamon\Core\Db;
 use Ankamon\Core\ExternalToolUpdates;
@@ -297,7 +298,9 @@ final class JobsApi
             // ekleme (katılım) betiğini çalıştırır — kendi kodu yok, güncel betiklere bağlıdır (worker executor/auto_client_enroll.py,
             // update kipi). Anahtarsız cihazı istemci yapar; anahtarlı ama eski/bilinmeyen sürümle kurulu cihazı güncel betikle
             // yeniden kurar (bağlantı kopmaz); güncelse hiçbir şey yapmaz. Katılım komutunu üretmek "devices.enroll" yetkisidir.
-            'auto_client_enroll' => ['devices.enroll', 'İstemci kur & güncelle', ['update' => true], true],
+            // Yönetim servisi olmayan Windows'a yönetici hesabıyla kurar; hesap Ayarlar'da yoksa istekle bir kereliğine verilir
+            // (account, password — Core\ClientInstallAccount, kullanıcı isteği 2026-12-24).
+            'auto_client_enroll' => ['devices.enroll', 'İstemci kur & güncelle', ['update' => true] + ClientInstallAccount::params($request), true],
             // Varlıklar / Akıllı Tahtalar sağ menüsü «İstemciyi kaldır…» (kullanıcı isteği 2026-12-10; göç 096): seçilen izler
             // cihazdan kaldırılır, cihaz kaydı silinir (Core\ClientUnenrollItems, worker executor/client_unenroll.py). Grup
             // kapsamında Yönetme düzeyi: device_ids gövdede (AssetGroupScope::guard).
@@ -363,7 +366,7 @@ final class JobsApi
         // Sorun tespiti sayfasının "Şimdi tara"sı cihaz seçmez: o an çevrimiçi TÜM cihazlar.
         if ($type === 'diagnose' && !$deviceIds && $request->input('all_online')) {
             $deviceIds = array_map('intval', array_column(
-                Db::all('SELECT id FROM devices WHERE online AND ip IS NOT NULL'), 'id'));
+                Db::all('SELECT id FROM devices WHERE online AND ip IS NOT NULL AND NOT asset_only'), 'id'));
             if (!$deviceIds) {
                 throw ApiError::badRequest('Şu an çevrimiçi cihaz yok; denetim için cihazların açık olması gerekir.');
             }
@@ -387,6 +390,7 @@ final class JobsApi
                 throw ApiError::badRequest('Kaynak cihazdan başka en az bir hedef bilgisayar seçin.');
             }
         }
+        ClientInstallAccount::check($type, $deviceIds, $params);
         if ($type === 'relay_start') {
             // Kaynak cihaz hedef olamaz: kendi ekranını kendine aktarmak anlamsız (görüntü döngüye girer).
             $deviceIds = array_values(array_diff($deviceIds, [$params['source_device_id']]));

@@ -72,7 +72,7 @@ LIMIT {_BATCH}
 
 
 def run(conn) -> None:
-    _pending.update(r["id"] for r in conn.execute("SELECT id FROM devices WHERE NOT online").fetchall())
+    _pending.update(r["id"] for r in conn.execute("SELECT id FROM devices WHERE NOT online AND NOT asset_only").fetchall())
     devices = conn.execute(_DUE, (list(_pending),)).fetchall()
     if not devices:
         return

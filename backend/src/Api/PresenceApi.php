@@ -77,7 +77,8 @@ final class PresenceApi
                     ))::bigint AS since
              FROM devices d
              JOIN net_devices nd ON nd.mac IN (d.mac, d.wifi_mac)
-             WHERE TRUE $cond
+             -- Yalnız varlığı temsil eden kayıtlar (yazıcı, telefon… — göç 132) zaman çizelgesine satır eklemez.
+             WHERE NOT d.asset_only $cond
              GROUP BY d.id",
             $args
         ) as $row) {

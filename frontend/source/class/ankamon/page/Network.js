@@ -683,8 +683,9 @@ qx.Class.define("ankamon.page.Network", {
         return;
       }
       try {
+        // Yalnız varlığı temsil eden kayıtlar (asset_only, göç 132) yönetilmez: araç çubuğuna ve «Yönetilebilir»e girmez.
         const data = await ankamon.io.Api.get("/devices", { all: 1 });
-        this.__managed = data.devices || [];
+        this.__managed = (data.devices || []).filter(b => !b.asset_only);
       } catch (e) {
         this.__managed = [];
       }

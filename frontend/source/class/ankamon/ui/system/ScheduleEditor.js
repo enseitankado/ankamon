@@ -72,8 +72,8 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
 
     /** Türlerin pencerede gösterilen açıklaması (ayar istemeyen türler için). */
     HINTS: {
-      auto_client_enroll: "Seçili cihazlarda istemci ekleme (katılım) betiğini çalıştırır: yönetilemeyen (anahtarsız) onaylı " +
-        "cihazları istemci yapar, eski sürümle kurulu istemcileri güncel betikle yeniden kurar (bağlantı kopmaz), zaten güncel " +
+      auto_client_enroll: "Seçili cihazlarda istemci ekleme (katılım) betiğini çalıştırır: henüz yönetilmeyen " +
+        "cihazları istemci yapar (Windows'a yönetici hesabıyla uzaktan kurar), eski sürümle kurulu istemcileri güncel betikle yeniden kurar (bağlantı kopmaz), zaten güncel " +
         "olanlara dokunmaz. Cihaz yönetici hesapları (Ayarlar ▸ Cihaz erişimi) sırayla denenir. Komutun kendi kodu yoktur; " +
         "güncel ekleme betiğine bağlıdır.",
       client_unenroll: "Seçili cihazlardan istemciyi SIFIR İZ bırakarak kaldırır: bütün Ankamon izleri (ekran izleme, log, " +

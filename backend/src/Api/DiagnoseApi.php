@@ -131,7 +131,7 @@ final class DiagnoseApi
              ORDER BY t.device_id, t.finished_at DESC NULLS LAST, j.id DESC"
         );
         return ['job' => ['id' => 'latest', 'status' => 'done', 'latest' => true, 'auto' => false, 'created_by' => null,
-            'targets' => $targets, 'devices' => (int) Db::value('SELECT count(*) FROM devices')]];
+            'targets' => $targets, 'devices' => (int) Db::value('SELECT count(*) FROM devices WHERE NOT asset_only')]];
     }
 
     public function show(Request $request, ?array $user = null): array
@@ -170,6 +170,7 @@ final class DiagnoseApi
              FROM devices b
              LEFT JOIN job_targets t ON t.device_id = b.id AND t.status = 'ok'
              LEFT JOIN jobs j ON j.id = t.job_id AND j.type = 'diagnose'
+             WHERE NOT b.asset_only
              GROUP BY b.id"
         );
         $lasts = array_map(fn($r) => $r['last'] === null ? null : (int) $r['last'], $rows);

@@ -366,6 +366,10 @@ def _sweep(conn) -> None:
     created = store.devices_from_devices(conn)
     if created:
         log.info("ağ envanterindeki akıllı tahtalar için cihaz kaydı açıldı: %d", created)
+    recorded = store.ensure_asset_devices(conn)
+    if recorded:
+        log.info("varlıklar için cihaz kaydı açıldı: %d", recorded)
+        store.bump(conn)
     ips = store.fill_device_ips(conn)
     moved = store.device_ips_from_devices(conn)
     if moved:

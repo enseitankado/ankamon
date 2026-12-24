@@ -280,7 +280,7 @@ final class RecommendationsApi
                 AND COALESCE(NULLIF(n.device_type, ''), n.type_auto) IN ('Bilgisayar', 'Akıllı tahta')
                 -- Cihaz kaydı olup SSH'le en az bir kez erişilmiş (donanım bilgisi SSH'le toplanır) cihaz şu an kapalı
                 -- olsa da yönetilebilir sayılır.
-                AND NOT EXISTS (SELECT 1 FROM devices b WHERE (b.mac = n.mac OR b.wifi_mac = n.mac)
+                AND NOT EXISTS (SELECT 1 FROM devices b WHERE (b.mac = n.mac OR b.wifi_mac = n.mac) AND NOT b.asset_only
                                   AND (b.ssh_ok OR b.facts->>'cpu_model' IS NOT NULL))
               ORDER BY n.mac, n.last_seen_at DESC"
         );

@@ -103,8 +103,8 @@ final class SshTrustApi
                     (device_os_family_of(r.os) = 'windows' OR r.family = 'windows') AS windows,
                     d.id AS device_id, COALESCE(NULLIF(d.label, ''), d.hostname) AS device_name, host(d.ip) AS device_ip
                FROM device_enroll_requests r
-               LEFT JOIN LATERAL (SELECT * FROM devices x WHERE COALESCE(x.mac::text, '') = ANY(r.macs)
-                                     OR COALESCE(x.wifi_mac::text, '') = ANY(r.macs) ORDER BY x.id LIMIT 1) d ON true
+               LEFT JOIN LATERAL (SELECT * FROM devices x WHERE NOT x.asset_only AND (COALESCE(x.mac::text, '') = ANY(r.macs)
+                                     OR COALESCE(x.wifi_mac::text, '') = ANY(r.macs)) ORDER BY x.id LIMIT 1) d ON true
                LEFT JOIN LATERAL (SELECT nd.label, nd.hostname, nd.vendor, nd.last_seen_at FROM net_devices nd
                                    WHERE nd.mac::text = ANY(r.macs) ORDER BY nd.last_seen_at DESC NULLS LAST LIMIT 1) n ON true
               WHERE " . self::shownRequestSql() . " ORDER BY r.updated_at DESC"
@@ -120,6 +120,7 @@ final class SshTrustApi
                     t.key_error, t.approved_by, COALESCE(t.hostkey_renew_due, false) AS renew_due,
                     (SELECT count(*) FROM device_ssh_trust o WHERE o.device_id <> b.id AND o.host_keys && t.host_keys) AS twins
                FROM devices b LEFT JOIN device_ssh_trust t ON t.device_id = b.id
+              WHERE NOT b.asset_only
               ORDER BY (t.auth <> 'none' AND cardinality(t.pending_host_keys) > 0) IS TRUE DESC, name, b.id"
         );
         foreach ($devices as &$d) {
@@ -166,6 +167,8 @@ final class SshTrustApi
             $pdo->rollBack();
             throw ApiError::notFound();
         }
+        // Kablolu ve Wi-Fi MAC'ine ayrı ayrı açılmış varlık kayıtları (göç 132) tek kayda iner; olağan kayıtlara dokunulmaz.
+        Db::value('SELECT claim_asset_device(?::text[], ?::inet)', [$r['macs'], $r['ip_text']]);
         $found = Db::all(
             "SELECT id FROM devices WHERE COALESCE(mac::text, '') = ANY(?::text[]) OR COALESCE(wifi_mac::text, '') = ANY(?::text[]) FOR UPDATE",
             [$r['macs'], $r['macs']]
@@ -176,7 +179,15 @@ final class SshTrustApi
         }
         if ($found) {
             $id = (int) $found[0]['id'];
-            Db::exec('UPDATE devices SET ip = COALESCE(?::inet, ip) WHERE id = ?', [$r['ip_text'], $id]);
+            // Varlık kaydının (asset_only) Wi-Fi MAC'i ve adı bilinmez: istemcinin bildirdiği yazılır. Kayıt, aşağıda güven kaydı
+            // yazılınca olağan cihaz olur (tetikleyici, göç 132).
+            Db::exec("UPDATE devices SET ip = COALESCE(?::inet, ip),
+                        hostname = CASE WHEN asset_only THEN COALESCE(NULLIF(?, ''), hostname) ELSE hostname END,
+                        os_family = CASE WHEN asset_only THEN COALESCE(os_family, NULLIF(?, '')) ELSE os_family END,
+                        source = CASE WHEN asset_only THEN ? ELSE source END,
+                        wifi_mac = CASE WHEN asset_only AND ?::macaddr IS DISTINCT FROM mac THEN COALESCE(wifi_mac, ?::macaddr) ELSE wifi_mac END
+                      WHERE id = ?",
+                [$r['ip_text'], (string) $r['hostname'], (string) $r['family'], $r['source'], $r['wifi1'], $r['wifi1'], $id]);
         } else {
             $wifi = $r['wifi1'] !== $r['mac1'] ? $r['wifi1'] : null;
             $id = (int) Db::value(

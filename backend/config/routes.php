@@ -87,6 +87,9 @@ return [
     ['GET',    '/api/recommendations',    [Api\RecommendationsApi::class, 'index'], 'dashboard'],
     ['GET',    '/api/enroll',             [Api\EnrollApi::class, 'status'],      'user'],
     ['POST',   '/api/enroll',             [Api\EnrollApi::class, 'create'],      'user'],
+    // «İstemci kur & güncelle» öncesi: seçilen Windows'lar için yönetici hesabı gerekiyor mu, tanımlı mı (kullanıcı isteği 2026-12-24).
+    ['POST',   '/api/enroll/account',     [Api\EnrollApi::class, 'account'],     'devices.enroll'],
+    ['PUT',    '/api/enroll/account',     [Api\EnrollApi::class, 'saveAccount'], 'settings.accounts.manage'],
     ['POST',   '/api/enroll/revoke',      [Api\EnrollApi::class, 'revoke'],      'user'],
     // «Ankamon istemcisi ekle» ▸ Seçili cihazlar (kullanıcı isteği 2026-12-24): hedefleri hazırlar, güveni onaylar.
     ['POST',   '/api/enroll/targets',     [Api\EnrollApi::class, 'targets'],     'user'],

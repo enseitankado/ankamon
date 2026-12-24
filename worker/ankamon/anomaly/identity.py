@@ -53,7 +53,7 @@ GROUP BY 1, 2 HAVING count(DISTINCT from_ip) > 1
 _SAME_IP = """
 SELECT host(ip) AS ip, array_agg(id ORDER BY id) AS ids, array_agg(COALESCE(NULLIF(label, ''), hostname, host(ip)) ORDER BY id) AS names,
        array_agg(lower(hostname) ORDER BY id) AS hosts
-FROM devices WHERE ip IS NOT NULL GROUP BY 1 HAVING count(*) > 1
+FROM devices WHERE ip IS NOT NULL AND NOT asset_only GROUP BY 1 HAVING count(*) > 1
 """
 
 

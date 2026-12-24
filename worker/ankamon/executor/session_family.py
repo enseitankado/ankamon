@@ -112,13 +112,18 @@ def stdin_command(family: str | None, body: str, env: dict | None = None) -> tup
     return BASH_COMMAND, bash_payload(body, env)
 
 
+_INCLUDE = re.compile(r"^# @ekle ([a-z0-9_]+)[ \t]*$", re.M)
+
+
 def script_body(name: str, family: str | None, disabled=frozenset()) -> str | None:
-    """Eklentideki oturum betiğinin metni (yoksa None — işlev bu ailede yok)."""
+    """Eklentideki oturum betiğinin metni (yoksa None — işlev bu ailede yok). Kendi satırındaki «# @ekle <ad>» yerine aynı
+    dizindeki öteki betik konur (ör. Windows'un eski sürüm uyumluluğu: eski_windows; kullanıcı isteği 2026-12-24)."""
     path = platforms.ext_session_script(name, family or "linux", disabled)
     if not path:
         return None
     with open(path, encoding="utf-8-sig") as f:
-        return f.read()
+        text = f.read()
+    return _INCLUDE.sub(lambda m: script_body(m[1], family, disabled) or "", text)
 
 
 def run(device: dict, user: str, password: str, family: str | None, name: str, *, env: dict | None = None,

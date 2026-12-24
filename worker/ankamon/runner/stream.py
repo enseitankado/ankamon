@@ -234,6 +234,8 @@ def run(device: dict, user: str, password: str, *, body: str, env: dict | None, 
             continue
         if shell == "powershell":
             line = _ANSI_RE.sub("", line)
+        if kind == "out" and not ready:
+            line = line.lstrip("\ufeff")   # PowerShell 2.0 (Windows 7) UTF-8 çıktının başına BOM koyar: işaret tanınmayıp «bağlanılamadı» deniyordu
         if kind == "out" and not ready and line.strip() == _READY:
             ready = True
             events.add("info", f"Bağlandı ({time.monotonic() - started:.1f} sn) — komut çalıştırılıyor")

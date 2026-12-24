@@ -57,7 +57,7 @@ LEVELS = {3: "tesis", 4: "bina", 5: "kat", 6: "salon"}
 _LOCATED = """
 SELECT id, lower(hostname) AS host, hostname, COALESCE(NULLIF(label, ''), hostname, host(ip)) AS name, location,
        online, last_seen_at, shutdown_at
-FROM devices WHERE location ~ '^[^.]+\\.[^.]+\\.[^.]+\\.[^.]+'
+FROM devices WHERE NOT asset_only AND location ~ '^[^.]+\\.[^.]+\\.[^.]+\\.[^.]+'
 """
 
 _LOSSES = """

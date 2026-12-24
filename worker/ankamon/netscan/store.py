@@ -45,7 +45,7 @@ MISSES_BEFORE_OFFLINE = 2
 # (kullanıcı isteği 2026-11-09: cihazlar bütün ağ bağdaştırıcılarından algılanır). Tür Varlıklar'daki gibidir: elle seçilen tür
 # otomatik türü ezer (kullanıcı isteği 2026-12-07 — MAC'i tahta diyen ama elle «Bilgisayar» yapılan varlık cihaz sayılmaz).
 _DEVICE_NET = ("(" + netroles.device_net_sql("n") + f" OR COALESCE(NULLIF(d.device_type, ''), d.type_auto) = '{classify.DEVICE}'"
-              " OR EXISTS (SELECT 1 FROM devices bb WHERE bb.mac = d.mac OR bb.wifi_mac = d.mac))")
+              " OR EXISTS (SELECT 1 FROM devices bb WHERE (bb.mac = d.mac OR bb.wifi_mac = d.mac) AND NOT bb.asset_only))")
 
 
 def bump(conn) -> None:
@@ -453,12 +453,27 @@ def devices_from_devices(conn) -> int:
     2026-11-10: "A1-1" (etap-973494, MAC'siz) varken aynı cihaz için ikinci kayıt ("A Blok - 10C") açılmıştı.
 
     «İstemciyi kaldır» ile Ankamon'dan çıkarılmış MAC'e (göç 096 device_unenrolled) ikisi de yapılmaz: varlık standart ağ
-    varlığı kalır, ancak açıkça yeniden eklenince (katılım onayı, Cihaz ekle) engel kalkar."""
+    varlığı kalır, ancak açıkça yeniden eklenince (katılım onayı, Cihaz ekle) engel kalkar.
+
+    Tahtadan başka her varlığın kaydını ensure_asset_devices açar (göç 132, asset_only). Türü sonradan «Akıllı tahta» olan
+    varlığın o kaydı burada olağan cihaz kaydına çevrilir."""
+    promoted = conn.execute(
+        f"""UPDATE devices b SET asset_only = false, monitor_enabled = true, updated_at = now()
+            FROM net_devices d
+            WHERE b.asset_only AND b.mac = d.mac AND d.source <> 'self' AND NOT device_unenrolled(d.mac)
+              AND COALESCE(NULLIF(d.device_type, ''), d.type_auto) = '{classify.DEVICE}'
+              -- MAC'siz eski kayıt (loglardan açılmış) aynı cihazsa aşağıdaki sahiplenme kullanılır: varlık kaydı ona bırakılır.
+              AND NOT EXISTS (SELECT 1 FROM devices y WHERE y.mac IS NULL
+                                AND ((d.hostname <> '' AND lower(y.hostname) = lower(d.hostname)) OR y.ip = d.ip))
+            RETURNING b.id, b.mac::text AS mac"""
+    ).fetchall()
+    for r in promoted:
+        activity.record(conn, f"Varlık kaydı cihaz oldu (ağ envanterinde akıllı tahta): #{r['id']} {r['mac']}")
     adopted = conn.execute(
         f"""UPDATE devices b SET mac = d.mac, updated_at = now()
             FROM (SELECT DISTINCT ON (d.mac) d.mac, d.ip, d.hostname FROM net_devices d
                   WHERE COALESCE(NULLIF(d.device_type, ''), d.type_auto) = '{classify.DEVICE}' AND d.source <> 'self'
-                    AND NOT EXISTS (SELECT 1 FROM devices x WHERE x.mac = d.mac OR x.wifi_mac = d.mac)
+                    AND NOT EXISTS (SELECT 1 FROM devices x WHERE (x.mac = d.mac OR x.wifi_mac = d.mac) AND NOT x.asset_only)
                     AND NOT device_unenrolled(d.mac)
                   ORDER BY d.mac, d.online DESC, d.last_seen_at DESC NULLS LAST) d
             WHERE b.mac IS NULL AND b.id = (
@@ -496,6 +511,13 @@ def devices_from_devices(conn) -> int:
     for r in named:
         activity.record(conn, f"Cihaz kaydına bilgisayar adı eklendi (ağ envanterinden): #{r['id']} {r['hostname']}")
     return len(rows)
+
+
+def ensure_asset_devices(conn) -> int:
+    """Varlıklar'da görünen, cihaz kaydı olmayan her varlığa (yazıcı, telefon, kayıtsız bilgisayar, sunucunun kendisi…) yalnız
+    varlığı temsil eden kayıt açar (kullanıcı isteği 2026-12-24; SQL ve asset_only'nin anlamı: göç 132). Her tarama sonunda,
+    devices_from_devices'tan SONRA çağrılır: tahtalar önce olağan kayıt olarak açılır ya da eski kayda bağlanır."""
+    return conn.execute("SELECT ensure_asset_devices() AS n").fetchone()["n"]
 
 
 def device_ips_from_devices(conn) -> int:
@@ -703,7 +725,7 @@ def next_shares_target(conn, rescan_hours: int, requested_only: bool) -> dict | 
         " OR d.shares_scanned_at < now() - make_interval(hours => %s))")
     return conn.execute(
         f"""SELECT d.id, host(d.ip) AS ip, d.mac::text AS mac, d.hostname,
-                  EXISTS (SELECT 1 FROM devices b WHERE b.mac = d.mac OR b.wifi_mac = d.mac OR b.ip = d.ip) AS is_device
+                  EXISTS (SELECT 1 FROM devices b WHERE (b.mac = d.mac OR b.wifi_mac = d.mac OR b.ip = d.ip) AND NOT b.asset_only) AS is_device
            FROM net_devices d JOIN net_networks n ON n.id = d.network_id
            WHERE {_SHARE_CAND} AND {cond}
            ORDER BY d.shares_requested_at DESC NULLS LAST, d.shares_scanned_at NULLS FIRST, d.id

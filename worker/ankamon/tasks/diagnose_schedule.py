@@ -124,7 +124,7 @@ def run(conn) -> None:
            FROM devices b
            LEFT JOIN job_targets t ON t.device_id = b.id
            LEFT JOIN jobs j ON j.id = t.job_id AND j.type = 'diagnose'
-           WHERE b.online AND b.ip IS NOT NULL
+           WHERE b.online AND b.ip IS NOT NULL AND NOT b.asset_only
            GROUP BY b.id"""
     ).fetchall()
     now = time.time()
