@@ -97,13 +97,15 @@ class AccountsTest(unittest.TestCase):
         self.assertEqual(device_admin_accounts.for_family(conn, "linux", "ssh"), [("root", "p1"), ("bakim", "p2")])
         self.assertEqual(device_admin_accounts.for_family(conn, "windows", "ssh"), [("Administrator", "w1"), ("bakim", "p2")])
         self.assertEqual(device_admin_accounts.for_family(conn, "macos", "ssh"), [("root", "p1"), ("bakim", "p2")])
-        self.assertEqual(device_admin_accounts.for_family(conn, "linux", "samba"), [("root", "s1")])
+        # Samba türü kaldırıldı (2026-12-24): eski kayıtlı samba satırı listeden düşer.
+        self.assertEqual(device_admin_accounts.for_family(conn, "linux", "samba"), [])
+        self.assertNotIn("d", [a["id"] for a in device_admin_accounts.accounts(conn)])
 
     def test_legacy_keys_when_list_never_saved(self):
         conn = FakeConn({"ssh_access": {"user": "root", "password": "x"}, "samba_access": {"user": "root", "password": ""}})
         got = device_admin_accounts.accounts(conn)
         self.assertEqual([(a["os"], a["service"], a["user"]) for a in got],
-                         [("linux", "ssh", "root"), ("windows", "ssh", "Administrator"), ("all", "samba", "root")])
+                         [("linux", "ssh", "root"), ("windows", "ssh", "Administrator")])
         self.assertEqual(device_admin_accounts.for_family(conn, "windows", "ssh"), [])
 
 
