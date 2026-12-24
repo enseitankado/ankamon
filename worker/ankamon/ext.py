@@ -166,10 +166,65 @@ def screen_routes(lookup, ssh_opts) -> list:
             spec = importlib.util.spec_from_file_location(f"ext_screen_routes_{name}", path)
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
-            routes.extend(mod.ROUTES(lookup, ssh_opts))
+            routes.extend(_only_when_active(name, route) for route in mod.ROUTES(lookup, ssh_opts))
         except Exception:
             log.exception("eklenti ekran köprüsü yolları yüklenemedi: %s", name)
     return routes
+
+
+def _only_when_active(name: str, route: tuple) -> tuple:
+    """Eklenti kapatılınca ekran köprüsü yeniden başlamaz: yol kayıtlı kalır, bağlantı anında eklentinin açık olduğuna bakılır
+    (yetki denetimi 2026-12-24: kapalı eklentinin soketleri çalışmayı sürdürüyordu). Veritabanı okunamazsa reddedilir."""
+    import asyncio
+
+    import tornado.web
+
+    def is_on() -> bool:
+        from . import db
+        with db.connect() as conn:
+            return active(conn, name)
+
+    async def prepare(self):
+        try:
+            on = await asyncio.to_thread(is_on)
+        except Exception:
+            log.exception("eklentinin açık olduğu okunamadı: %s", name)
+            on = False
+        if not on:
+            raise tornado.web.HTTPError(404)
+
+    pattern, handler, *rest = route
+    return (pattern, type(handler.__name__, (handler,), {"prepare": prepare}), *rest)
+
+
+def screen_kinds() -> dict:
+    """Eklentilerin ekran köprüsü türleri: ext/<ad>/screen-kinds.json — {"<tür>": {"feature": "<yetki>", "consent": bool}}. Bu dosyada
+    bildirilen tür "screen" yerine KENDİ yetkisini ister (backend Core\\\\ExtScreenKinds aynı dosyayı okur); consent: ekran izleme
+    onayı (KVKK) gerekir mi — bildirilmezse gerekir."""
+    global _screen_kinds
+    if _screen_kinds is None:
+        found: dict = {}
+        for path in sorted(glob.glob(os.path.join(EXT_DIR, "*", "screen-kinds.json"))):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    for kind, spec in json.load(f).items():
+                        if isinstance(spec, dict) and spec.get("feature"):
+                            found.setdefault(kind, spec)
+            except (OSError, ValueError, AttributeError):
+                log.exception("eklentinin ekran köprüsü türleri okunamadı: %s", path)
+        _screen_kinds = found
+    return _screen_kinds
+
+
+_screen_kinds: dict | None = None
+
+
+def kind_features() -> dict:
+    return {kind: spec["feature"] for kind, spec in screen_kinds().items()}
+
+
+def no_consent_kinds() -> set:
+    return {kind for kind, spec in screen_kinds().items() if spec.get("consent") is False}
 
 
 def manage_kinds() -> set:

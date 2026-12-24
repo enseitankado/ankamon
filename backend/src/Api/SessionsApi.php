@@ -248,6 +248,7 @@ final class SessionsApi
      */
     public function deleteHost(Request $request, array $user): array
     {
+        AnomaliesApi::requireFacilityWide($user);   // kayıtlı olmayan bilgisayar hiçbir varlık grubunun kapsamında değildir
         $host = trim((string) $request->input('host', ''));
         if ($host === '') {
             throw ApiError::badRequest('Bilgisayar seçilmedi.');

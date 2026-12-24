@@ -78,6 +78,7 @@ final class BackupStatsApi
      */
     public function delete(Request $request, array $user): array
     {
+        AnomaliesApi::requireFacilityWide($user);
         $kind = $request->query('kind');
         if ($request->query('all') === '1') {
             $names = ['*'];

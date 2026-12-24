@@ -97,7 +97,13 @@ def _prune() -> None:
             jobs.pop(job_id, None)
 
 
-def start(src: dict, src_dir: str, names: list[str], dst: dict, dst_dir: str, on_done) -> int:
+def owned(job_id: int, username: str) -> dict | None:
+    """Bu kullanıcının başlattığı kopyalama; yoksa ya da başkasınınsa None."""
+    job = jobs.get(job_id)
+    return job if job and job.get("_owner") == username else None
+
+
+def start(src: dict, src_dir: str, names: list[str], dst: dict, dst_dir: str, on_done, owner: str = "") -> int:
     """Kopyalamayı arka planda başlatır, iş numarası döner. src/dst: {id, name, ip, user, password}.
     on_done(job) iş bittiğinde (başarılı/başarısız/iptal) çağrılır (kayıt için)."""
     src_dir = check_path(src_dir)
@@ -119,7 +125,7 @@ def start(src: dict, src_dir: str, names: list[str], dst: dict, dst_dir: str, on
         "src": {"id": src["id"], "name": src["name"], "dir": src_dir},
         "dst": {"id": dst["id"], "name": dst["name"], "dir": dst_dir},
         "skipped": 0, "skipped_names": [], "note": "",
-        "_procs": [], "_cancel": False,
+        "_procs": [], "_cancel": False, "_owner": owner,
     }
     jobs[job_id] = job
     _prune()

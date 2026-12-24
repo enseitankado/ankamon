@@ -14,8 +14,11 @@ SELECT 'CREATE ROLE ankamon_ro LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHE
 ALTER ROLE ankamon_ro PASSWORD :'readonly_password';
 GRANT CONNECT ON DATABASE ankamon TO ankamon_ro;
 GRANT USAGE ON SCHEMA public TO ankamon_ro;
-GRANT SELECT ON logs, metrics, metrics_tag, metrics_5m, metrics_1h,
+GRANT SELECT ON metrics, metrics_tag, metrics_5m, metrics_1h,
                 v_metrics, v_metrics_5m, v_metrics_1h, v_devices TO ankamon_ro;
+-- Loglar bu rolde YOK (yetki denetimi 2026-12-24): Grafana'yı «Sensörler» (metrics) yetkisi açar ve Grafana'da her izleyici veri
+-- kaynağına serbest sorgu yazabilir — sistem loglarını görme yetkisi (logs.system) olmayan kullanıcı bütün logları okuyabiliyordu.
+REVOKE ALL ON logs FROM ankamon_ro;
 -- v_devices çağıranın yetkisiyle çalışır (göç 063 security_invoker): alttaki tabloda yalnız görünümün sütunları okunur. Bu yetki
 -- yokken Grafana panoları boş kalıyordu (kullanıcı bildirimi 2026-12-01).
 GRANT SELECT (id, label, hostname, ip, mac, location, online, exporter_ok, last_seen_at) ON devices TO ankamon_ro;

@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
@@ -56,9 +57,12 @@ final class SessionActivityApi
     {
         // Gizli cihazların oturum etkinliği ayrıcalıklı olmayan kullanıcıdan gizlenir (bkz. Core\PrivilegedMode).
         $hidden = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('a.device_id'));
-        $tz = SessionGridQuery::timeZone($request);
-        $grid = new SessionGridQuery('SELECT a.id, a.at, a.device_id, a.device_name, a.session_id, a.username, a.kind, a.summary, a.detail
-            FROM session_activity a' . ($hidden ? " WHERE $hidden" : ''), [], [
+        // Hareketler sistem ve komut loglarından türetilir: asıl sekmeyi göremeyen kullanıcı ham metni buradan da okuyamaz (yetki
+        // denetimi 2026-12-24). Koşul en içteki sorgudadır: süzme, arama ve sıralama da görünmeyen metni ele vermez.
+        $where = array_values(array_filter([$hidden, Auth::can($user, 'logs.command') ? '' : "a.kind NOT IN ('komut', 'ankamon')"]));
+        $detail = Auth::can($user, 'logs.system') ? 'a.detail' : "NULL::text AS detail";
+        $grid = new SessionGridQuery("SELECT a.id, a.at, a.device_id, a.device_name, a.session_id, a.username, a.kind, a.summary, $detail
+            FROM session_activity a" . ($where ? ' WHERE ' . implode(' AND ', $where) : ''), [], [
             'time' => ['text' => SessionGridQuery::dateText('g.at', $tz), 'time' => 'g.at', 'order' => ['g.at']],
             'device' => ['text' => 'g.device_name'],
             'user' => ['text' => 'g.username'],

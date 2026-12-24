@@ -107,7 +107,9 @@ def _creator_check(conn, s: dict, ids: list[int]) -> tuple[list[int], str | None
     """Görevi oluşturanın yetkisi ve varlık kapsamı çalışma anında da geçerli (kullanıcı isteği 2026-12-11):
     (çalışabilecek cihazlar, hiç çalışmayacaksa nedeni). Ankamon'un varsayılan görevlerinde (oluşturan yok) denetim yok."""
     if s.get("created_by") is None:
-        return ids, None
+        # Oluşturanı olmayan satır ya Ankamon'un varsayılan görevidir ya da hesabı silinmiş kullanıcının görevidir (FK SET NULL):
+        # ikincisi kimsenin yetkisiyle çalışmaz (yetki denetimi 2026-12-24). Yönetici görevi açıp kaydederse sahibi olur.
+        return (ids, None) if s.get("builtin") else ([], "Görevi oluşturan hesap silinmiş")
     user = conn.execute("SELECT username, is_admin, is_active, features FROM users WHERE id = %s",
                         (s["created_by"],)).fetchone()
     if user is None or not user["is_active"]:

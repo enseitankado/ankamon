@@ -31,10 +31,13 @@ declare(strict_types=1);
 namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
+use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Audit;
+use Ankamon\Core\Auth;
 use Ankamon\Core\ClientComponents;
 use Ankamon\Core\ClientUnenrollItems;
 use Ankamon\Core\Db;
+use Ankamon\Core\DeviceAccounts;
 use Ankamon\Core\DeviceLogSensorStatus;
 use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
@@ -198,11 +201,15 @@ final class DevicesApi
                 . ' ORDER BY b.label, b.hostname, b.ip');
         // Sensörler sütunu (Varlıklar'la aynı ölçüt — bkz. Core\DeviceSensors::lastSeenAll).
         $sensors = \Ankamon\Core\DeviceSensors::lastSeenAll();
-        $rows = array_map(static fn(array $b) => self::deviceRowForPanel($b) + ['sensors_at' => $sensors[(int) $b['id']] ?? null], $devices);
+        $rows = array_map(static fn(array $b) => self::visibleTo(self::deviceRowForPanel($b), $user)
+            + ['sensors_at' => $sensors[(int) $b['id']] ?? null], $devices);
         if ($group > 0) {
             $assets = self::groupAssetsOfDevices($group);
             $rows = array_map(static fn(array $b) => $b + ['group_assets' => $assets[(int) $b['id']] ?? []], $rows);
-            $rows = array_merge($rows, self::passiveGroupRows($group));
+            // Cihaz kaydı olmayan üyeler ağ envanterinin satırlarıdır: «Ağ» yetkisi ister (yetki denetimi 2026-12-24).
+            if ($user === null || Auth::can($user, 'network')) {
+                $rows = array_merge($rows, self::passiveGroupRows($group));
+            }
         }
         // Ayrıcalıklı olmayan kullanıcı için gizli cihazları "sıradan, yönetilemez" göster (bkz. Core\PrivilegedMode).
         return ['devices' => PrivilegedMode::neutralizeDeviceRows($rows, $user)];
@@ -258,7 +265,7 @@ final class DevicesApi
         $device = Db::one('SELECT ' . self::COLUMNS . ' ' . self::FROM . ' WHERE b.id = ?', [$request->arg('id')])
             ?? throw ApiError::notFound();
         // Ayrıcalıklı olmayan kullanıcıya gizli cihaz "sıradan, yönetilemez" görünür (bkz. Core\PrivilegedMode).
-        $row = PrivilegedMode::neutralizeDeviceRows([self::deviceRowForPanel($device)], $user)[0];
+        $row = PrivilegedMode::neutralizeDeviceRows([self::visibleTo(self::deviceRowForPanel($device), $user)], $user)[0];
         // ?feeds=1 (Cihaz ayrıntıları penceresi, kullanıcı isteği 2026-12-09): cihazdan log ve sensör verisi alınıyor mu
         // (Core\DeviceLogSensorStatus — log tablosuna bakar; ~60 ms, logu gelmeyen cihazda ~0,2 sn). Başka çağıranlar ödemez.
         if ($request->query('feeds')) {
@@ -320,6 +327,7 @@ final class DevicesApi
         $id = $request->arg('id');
         Db::value('SELECT 1 FROM devices WHERE id = ?', [$id]) ?? throw ApiError::notFound();
         $fields = self::validatedDeviceFields($request);
+        AssetGroupScope::requireIdentityUnchanged($user, 'devices', (int) $id, $fields);
         if ($fields) {
             $sets = implode(', ', array_map(static fn($column) => "$column = ?", array_keys($fields)));
             Db::exec("UPDATE devices SET $sets, updated_at = now() WHERE id = ?", [...array_values($fields), $id]);
@@ -498,6 +506,16 @@ final class DevicesApi
             ];
         }
         return self::$enrollLatestCache[$family];
+    }
+
+    /** «Cihazlar» yetkisinin taşımadığı bilgiler: cihazdaki hesap listesi ve taşınabilir disk yedeğinin hedefi. */
+    private static function visibleTo(array $row, ?array $user): array
+    {
+        $row['facts'] = DeviceAccounts::visibleFacts($row['facts'], $user);
+        if ($user !== null && !Auth::can($user, 'devices.removable_backup')) {
+            $row['removable_backup'] = null;
+        }
+        return $row;
     }
 
     private static function deviceRowForPanel(array $device): array

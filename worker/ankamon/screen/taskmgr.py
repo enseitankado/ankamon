@@ -50,7 +50,7 @@ import os
 
 import tornado.websocket
 
-from .. import db, platforms
+from .. import asset_scope_access, db, platforms
 from ..executor import memspd
 from .remote import CLOSE_UNSUPPORTED
 
@@ -68,6 +68,9 @@ _REMOTE = ("command -v python3 >/dev/null 2>&1 || { echo NO_PYTHON >&2; exit 44;
 _READ_OPS = {"interval", "want", "props", "getaffinity"}
 _WRITE_OPS = {"kill", "killtree", "renice", "affinity", "efficiency", "svc", "startup", "logout", "lock", "run",
               "netclose"}
+# Görev yöneticisi yetkisinin ötesine geçen işlemler kendi yetkisini de ister (yetki denetimi 2026-12-24): «Yeni görev çalıştır»
+# serbest komuttur (yönetici hesabıyla da) → Komut çalıştır'ın yetkisi; oturum kapatma/kilitleme → sağ menüdekinin yetkisi.
+_OP_FEATURES = {"run": "shell", "logout": "devices.login", "lock": "devices.login"}
 _ACTION_TITLE = {
     "kill": "Görevi sonlandır", "killtree": "İşlem ağacını sonlandır", "renice": "Öncelik ayarla",
     "affinity": "Benzeşim ayarla", "efficiency": "Verimlilik modu", "svc": "Hizmet", "startup": "Başlangıç uygulaması",
@@ -200,6 +203,32 @@ class TaskMgrSocket(tornado.websocket.WebSocketHandler):
         except ValueError:
             return
         if not isinstance(cmd, dict) or cmd.get("op") not in _READ_OPS | _WRITE_OPS:
+            return
+        need = _OP_FEATURES.get(cmd["op"])
+        if need:
+            asyncio.ensure_future(self._send_if_permitted(cmd, need))
+            return
+        self._send(cmd)
+
+    async def _send_if_permitted(self, cmd: dict, feature: str) -> None:
+        def permitted() -> bool:
+            with db.connect() as conn:
+                features = asset_scope_access.user_features(conn, self.user)
+                return features is None or feature in features
+        try:
+            ok = await asyncio.to_thread(permitted)
+        except Exception:  # noqa: BLE001 — yetki okunamazsa işlem yapılmaz
+            log.exception("görev yöneticisi: işlem yetkisi okunamadı")
+            ok = False
+        if ok:
+            self._send(cmd)
+        elif self.ws_connection is not None:
+            await self.write_message(json.dumps({"t": "res", "id": cmd.get("id"), "op": cmd["op"], "ok": False,
+                                                 "msg": "Bu işlem için yetkiniz yok."}, ensure_ascii=False))
+
+    def _send(self, cmd: dict) -> None:
+        proc = self.proc
+        if not proc or proc.returncode is not None or not proc.stdin or proc.stdin.is_closing():
             return
         if cmd["op"] in _WRITE_OPS:
             self.pending[cmd.get("id")] = cmd

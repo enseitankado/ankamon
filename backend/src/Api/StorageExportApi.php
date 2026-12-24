@@ -32,7 +32,9 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
+use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
 use Ankamon\Core\ScreenConsent;
 use Ankamon\Core\Storage;
@@ -59,6 +61,8 @@ final class StorageExportApi
     public function export(Request $request, array $user): array
     {
         $mode = (string) $request->query('mode', '');
+        self::need($mode, $user);
+        $this->hidden = !PrivilegedMode::active($user) && PrivilegedMode::any();
         if ($mode === 'screenshots') {
             ScreenConsent::need($user);   // cihaz ekranlarının görüntüleri: kişisel KVKK onayı (kullanıcı isteği 2026-12-23)
         }
@@ -85,6 +89,45 @@ final class StorageExportApi
         exit;
     }
 
+    /** Ayrıcalıklı olmayan oturum ve gizli cihaz var: gizli cihazın satırları dosyaya yazılmaz (bkz. Core\PrivilegedMode). */
+    private bool $hidden = false;
+
+    /**
+     * İndirmek görmektir (yetki denetimi 2026-12-24): «Disk kullanımı: Yönetir» (logs.manage) silmeye yeter, ama dosyanın içeriğini
+     * kullanıcı asıl sayfasında göremiyorsa buradan da indiremez. Veritabanı yedekleri (cihaz parolalarını da taşır) ve başkalarının
+     * görev kayıtları yalnız yöneticide; log kuyruğu bütün tesisin ham logudur. Arayüz aynı eşlemeyle düğmeyi gizler
+     * (ui.DiskUsageTab EXPORT_NEEDS).
+     */
+    private const NEEDS = [
+        'system' => ['logs.system'], 'command' => ['logs.command'], 'metrics' => ['metrics'], 'diagnose' => ['diagnose'],
+        'chat' => ['logs'], 'movements' => ['logs', 'logs.system', 'logs.command'], 'ntfy' => ['anomalies.notify'],
+        'screenshots' => ['logs', 'screen'], 'queue' => ['logs.system', 'logs.command'], 'jobs' => null, 'backups' => null,
+    ];
+
+    private static function need(string $mode, array $user): void
+    {
+        if (!array_key_exists($mode, self::NEEDS)) {
+            throw ApiError::badRequest('Bilinmeyen veri türü: ' . $mode);
+        }
+        if (self::NEEDS[$mode] === null && empty($user['is_admin'])) {
+            throw ApiError::forbidden('Bu verileri yalnız yönetici indirebilir.');
+        }
+        foreach (self::NEEDS[$mode] ?? [] as $feature) {
+            if (!Auth::can($user, $feature)) {
+                throw ApiError::forbidden('Bu verileri görme yetkiniz yok; indiremezsiniz.');
+            }
+        }
+        if (in_array($mode, ['queue', 'diagnose'], true)) {
+            AnomaliesApi::requireFacilityWide($user);
+        }
+    }
+
+    /** Gizli cihazların satırlarını eleyen koşul (gizli cihaz yoksa boş). */
+    private function visible(string $expression): array
+    {
+        return $this->hidden ? ["NOT ($expression)"] : [];
+    }
+
     /** Sistem / komut logları; device = id | "unmatched" | yok (tümü) — LogStatsApi::delete ile aynı kapsam. */
     private function logs(Request $request, string $type): void
     {
@@ -101,6 +144,7 @@ final class StorageExportApi
                 $params[] = (int) $device;
                 $scope = self::deviceSlug((int) $device);
             }
+            $where = [...$where, ...$this->visible(PrivilegedMode::pDeviceId('command_log.device_id'))];
             $sql = 'SELECT time, device_name, username, source, command, exit_code, status FROM command_log'
                 . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY time';
             $header = ['zaman', 'cihaz', 'kullanici', 'kaynak', 'komut', 'cikis_kodu', 'durum'];
@@ -115,6 +159,7 @@ final class StorageExportApi
                 array_push($params, (string) $b['hostname'], (string) $b['ip']);
                 $scope = self::deviceSlug((int) $device);
             }
+            $where = [...$where, ...$this->visible(PrivilegedMode::pHostname('logs.host') . ' OR ' . PrivilegedMode::pIp('logs.from_ip'))];
             $sql = 'SELECT received_at, device_time, host, from_ip, facility, severity, program, message FROM logs'
                 . ($where ? ' WHERE ' . implode(' AND ', $where) : '') . ' ORDER BY received_at';
             $header = ['alinma', 'cihaz_zamani', 'host', 'ip', 'facility', 'severity', 'program', 'mesaj'];
@@ -126,17 +171,18 @@ final class StorageExportApi
     private function metrics(Request $request): void
     {
         $device = $request->query('device');
-        $where = '';
+        $where = $this->visible(PrivilegedMode::pDeviceIdText('t.device_id'));
         $params = [];
         $scope = 'tum-cihazlar';
         if ($device === 'unmatched') {
-            $where = " WHERE NULLIF(t.device_id, '') IS NULL OR NOT EXISTS (SELECT 1 FROM devices b WHERE b.id::text = t.device_id)";
+            $where[] = "(NULLIF(t.device_id, '') IS NULL OR NOT EXISTS (SELECT 1 FROM devices b WHERE b.id::text = t.device_id))";
             $scope = 'eslesmeyen';
         } elseif ($device !== null) {
-            $where = ' WHERE t.device_id = ?';
+            $where[] = 't.device_id = ?';
             $params[] = (string) (int) $device;
             $scope = self::deviceSlug((int) $device);
         }
+        $where = $where ? ' WHERE ' . implode(' AND ', $where) : '';
         $this->csv('sensor-verileri-' . $scope,
             ['zaman', 'cihaz_id', 'olcum', 'cpu', 'mode', 'device', 'mountpoint', 'fstype', 'chip', 'sensor', 'type', 'zone', 'deger'],
             "SELECT m.time, t.device_id, t.name, t.cpu, t.mode, t.device, t.mountpoint, t.fstype, t.chip, t.sensor, t.type, t.zone, m.value
@@ -161,6 +207,9 @@ final class StorageExportApi
             $scope = count($ids) . '-kayit';
         } else {
             throw ApiError::badRequest('İndirilecek kapsam seçilmedi.');
+        }
+        foreach ($this->visible(PrivilegedMode::pDeviceId("$table.device_id")) as $condition) {
+            $where .= ($where === '' ? ' WHERE ' : ' AND ') . $condition;
         }
         $this->csv("$file-$scope", array_map('trim', explode(',', $columns)),
             "SELECT $columns FROM $table$where ORDER BY $order", $params);
@@ -200,15 +249,17 @@ final class StorageExportApi
     /** Ekran görüntüleri: all=1 ya da name=<cihaz adı> — tar, içinde kayıtlı göreli yollarıyla. */
     private function screenshots(Request $request): void
     {
+        $visible = $this->visible(PrivilegedMode::pDeviceId('screenshots.device_id'));
         if ($request->query('all') === '1') {
-            $files = array_column(Db::all('SELECT file FROM screenshots ORDER BY taken_at'), 'file');
+            $files = array_column(Db::all('SELECT file FROM screenshots' . ($visible ? " WHERE $visible[0]" : '') . ' ORDER BY taken_at'), 'file');
             $scope = 'tumu';
         } else {
             $name = (string) $request->query('name', '');
             if ($name === '') {
                 throw ApiError::badRequest('İndirilecek kapsam seçilmedi.');
             }
-            $files = array_column(Db::all('SELECT file FROM screenshots WHERE device_name = ? ORDER BY taken_at', [$name]), 'file');
+            $files = array_column(Db::all('SELECT file FROM screenshots WHERE device_name = ?' . ($visible ? " AND $visible[0]" : '')
+                . ' ORDER BY taken_at', [$name]), 'file');
             $scope = self::slug($name);
         }
         // Yalnız dizin içindeki düz göreli yollar (kayıt bozuksa dışarı çıkılamasın).

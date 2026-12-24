@@ -80,6 +80,7 @@ final class LogExclusionsApi
 
     public function create(Request $request, array $user): array
     {
+        AnomaliesApi::requireFacilityWide($user);
         [$pattern, $program] = self::validatedLogExclusionRule($request->input('pattern'), $request->input('program'));
         $id = Db::value(
             'INSERT INTO log_exclusions (pattern, program, created_by) VALUES (?, ?, ?)
@@ -95,6 +96,7 @@ final class LogExclusionsApi
 
     public function delete(Request $request, array $user): array
     {
+        AnomaliesApi::requireFacilityWide($user);
         $ids = array_values(array_unique(array_map('intval', (array) $request->input('ids', []))));
         if (!$ids) {
             throw ApiError::badRequest('Silinecek dışlama seçilmedi.');

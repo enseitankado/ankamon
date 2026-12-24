@@ -91,6 +91,7 @@ final class NtfyApi
 
     public function saveConfig(Request $request, array $user): array
     {
+        AnomaliesApi::requireFacilityWide($user);
         // Sunucu sabit: ntfy.sh (kullanıcı isteği 2026-12-14); istekteki 'server' yok sayılır.
         $server = 'https://ntfy.sh';
         $topic = trim((string) $request->input('topic', ''));

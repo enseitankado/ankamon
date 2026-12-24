@@ -45,14 +45,19 @@ use Ankamon\Core\Request;
  *
  * Vekil (docker/rootfs/nginx-devproxy.conf, port DEVPROXY_PORT, vars. 8444): sayfanın KÖKÜNDEN yayın yapar — cihaz
  * arayüzlerinin mutlak yolları (/login.html, /cgi-bin/…) bozulmasın diye yol öneki kullanılmaz. Hedef, bu uçtan dönen
- * çerezdedir (ankamon_devproxy = "<şema>|<ip>|<port>|<imza>"); imza oturum anahtarıyla (ankamon_sid) HMAC — çerez başka
- * oturuma taşınamaz, sunucuya ayrı gizli anahtar gerekmez. nginx her istekte proxyAuth()'a sorar: oturum + "network" yetkisi
- * + imza + hedef IP'nin hâlâ envanterde olması (keyfi adrese vekil — SSRF — olmaz). Ankamon çerezleri cihaza iletilmez.
+ * çerezdedir (ankamon_devproxy = "<şema>|<ip>|<port>|<imza>"); imza sunucunun gizli anahtarı + oturum anahtarıyla
+ * (ankamon_sid) HMAC — çerez başka oturuma taşınamaz, kullanıcı da kendi oturum çereziyle imza üretemez (yetki denetimi
+ * 2026-12-24: yalnız oturum anahtarıyla imzalanıyordu, kullanıcı istediği adresi kendisi imzalayabiliyordu). nginx her istekte
+ * proxyAuth()'a sorar: oturum + "network" yetkisi + imza + hedefin hâlâ envanterde, web portu açık ve bu kullanıcıya görünür
+ * olması; Ankamon'un kendi adresleri hiçbir zaman hedef olmaz (iç servisler kimlik başlığına güvenir). Ankamon çerezleri ve
+ * kimlik başlıkları cihaza iletilmez.
  */
 final class DeviceWebProxyApi
 {
     public const COOKIE = 'ankamon_devproxy';
     private const WEB_PORTS = [80, 443, 8080, 8443, 8000, 8008, 8081, 8888, 9443];
+    /** İmza anahtarı: sunucunun şifreleme anahtarı (worker ssh_trust.CRED_KEY, SchedulesApi::SECRET_KEY_FILE ile aynı dosya). */
+    private const SECRET_KEY_FILE = '/data/ssh/cred.key';
 
     /** POST /api/network/devices/{id}/web {port?, scheme?} → {direct, url} (direct değilse vekil çerezi yazılır). */
     public function open(Request $request, array $user): array
@@ -71,9 +76,11 @@ final class DeviceWebProxyApi
         if (empty($device['ip'])) {
             throw ApiError::badRequest('Bu varlığın bilinen bir IP adresi yok.');
         }
+        if (self::isServerAddress((string) $device['ip'])) {
+            throw ApiError::badRequest('Bu adres Ankamon sunucusunun kendisi; web arayüzü buradan açılmaz.');
+        }
         $port = (int) $request->input('port', 80);
-        $open = Db::value("SELECT 1 FROM net_services WHERE device_id = ? AND proto = 'tcp' AND port = ?", [$id, $port]) !== null;
-        if ($port < 1 || $port > 65535 || (!$open && !in_array($port, self::WEB_PORTS, true))) {
+        if (!self::isWebPort((int) $id, $port)) {
             throw ApiError::badRequest('Bu port bir web arayüzü portu değil.');
         }
         $scheme = $request->input('scheme') === 'https' || in_array($port, [443, 8443, 9443], true) ? 'https' : 'http';
@@ -111,17 +118,62 @@ final class DeviceWebProxyApi
             || filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false || !ctype_digit($port)) {
             throw ApiError::forbidden();
         }
-        // Hedef hâlâ envanterde (silinmiş / IP'si değişmiş varlığa eski çerezle gidilmez).
-        if (Db::value('SELECT 1 FROM net_devices WHERE ip = ?::inet', [$ip]) === null) {
+        // Hedef hâlâ envanterde (silinmiş / IP'si değişmiş varlığa eski çerezle gidilmez), web portu ve bu kullanıcıya açık.
+        $allowed = false;
+        foreach (self::isServerAddress($ip) ? [] : Db::all('SELECT id, mac::text AS mac FROM net_devices WHERE ip = ?::inet', [$ip]) as $row) {
+            if (!PrivilegedMode::active($user) && PrivilegedMode::isHiddenMac($row['mac'])) {
+                throw ApiError::forbidden();
+            }
+            $allowed = $allowed || self::isWebPort((int) $row['id'], (int) $port);
+        }
+        if (!$allowed) {
             throw ApiError::forbidden();
         }
         header("X-Proxy-Target: $scheme://$ip:$port");
         return ['ok' => true];
     }
 
+    /** Bilinen bir web portu ya da ağ taramasının bu varlıkta açık gördüğü TCP portu. */
+    private static function isWebPort(int $netDeviceId, int $port): bool
+    {
+        return $port >= 1 && $port <= 65535 && (in_array($port, self::WEB_PORTS, true)
+            || Db::value("SELECT 1 FROM net_services WHERE device_id = ? AND proto = 'tcp' AND port = ?", [$netDeviceId, $port]) !== null);
+    }
+
+    /** Hiçbir varlığın gerçek adresi olamayacak IPv4: 0/8, döngü (127/8), bağlantı yereli (169.254/16), çoklu yayın ve ayrılmış. */
+    public static function isReservedAddress(string $ip): bool
+    {
+        $n = ip2long($ip);
+        if ($n === false) {
+            return true;
+        }
+        $first = $n >> 24 & 0xFF;
+        return $first === 0 || $first === 127 || $first >= 224 || ($n >> 16 & 0xFFFF) === 0xA9FE;
+    }
+
+    /** Ayrılmış adres ya da sunucunun kendi arabirimlerinden birinin adresi. */
+    private static function isServerAddress(string $ip): bool
+    {
+        if (self::isReservedAddress($ip) || $ip === ($_SERVER['SERVER_ADDR'] ?? '')) {
+            return true;
+        }
+        foreach (net_get_interfaces() ?: [] as $iface) {
+            foreach ($iface['unicast'] ?? [] as $address) {
+                if (($address['address'] ?? '') === $ip) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static function sign(string $target): string
     {
-        return hash_hmac('sha256', $target, 'ankamon-devproxy|' . ($_COOKIE[Auth::COOKIE] ?? ''));
+        $key = trim((string) @file_get_contents(self::SECRET_KEY_FILE));
+        if ($key === '') {
+            throw ApiError::badRequest('Web arayüzü vekili hazır değil: sunucunun imza anahtarı bulunamadı.');
+        }
+        return hash_hmac('sha256', $target, 'ankamon-devproxy|' . $key . '|' . ($_COOKIE[Auth::COOKIE] ?? ''));
     }
 
     private static function clientIp(): string

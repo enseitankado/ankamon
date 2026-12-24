@@ -63,7 +63,7 @@ import tornado.iostream
 import tornado.web
 
 from .. import activity, db, platforms
-from ..asset_scope_access import MANAGE, scope_denied_device_ids
+from ..asset_scope_access import MANAGE, hidden_from, scope_denied_device_ids
 from ..executor import home_restore
 from ..executor.jobs import _device_access
 from . import bulk, copy, remote
@@ -84,7 +84,7 @@ def _access(device_id: int, username: str) -> dict:
             "SELECT id, host(ip) AS ip, coalesce(nullif(label, ''), hostname, host(ip)) AS name"
             " FROM devices WHERE id = %s", (device_id,),
         ).fetchone()
-        if not device or not device["ip"]:
+        if not device or not device["ip"] or hidden_from(conn, username, [device_id]):
             raise RemoteError("Cihaz bulunamadı ya da IP adresi yok.")
         user, password = _device_access(conn)
         family = platforms.families(conn, [device_id]).get(device_id, "linux")
@@ -212,14 +212,14 @@ class DeviceFileCopyHandler(DeviceFilesRequestHandler):
                            f"{src['name']}:{job['src']['dir']}/{{{what}}} → {job['dst']['dir']} — {job['message']}"
                 _record(dst, user, text, job["state"] == "done")
 
-            job_id = copy.start(src, data.get("src_dir", ""), names, dst, data.get("dst_dir", ""), done)
+            job_id = copy.start(src, data.get("src_dir", ""), names, dst, data.get("dst_dir", ""), done, owner=user)
             return {"id": job_id}
         await self.respond_device_file_op(work())
 
 
 class CopyStatusHandler(DeviceFilesRequestHandler):
     def get(self, job_id: str):
-        job = copy.jobs.get(int(job_id))
+        job = copy.owned(int(job_id), self.user)   # başkasının kopyalaması yok gibidir (bulk işleriyle aynı; yetki denetimi 2026-12-24)
         if not job:
             self.set_status(404)
             self.write({"error": "Kopyalama bulunamadı."})
@@ -229,7 +229,7 @@ class CopyStatusHandler(DeviceFilesRequestHandler):
 
 class CopyCancelHandler(DeviceFilesRequestHandler):
     def post(self, job_id: str):
-        self.write({"ok": copy.cancel(int(job_id))})
+        self.write({"ok": bool(copy.owned(int(job_id), self.user)) and copy.cancel(int(job_id))})
 
 
 def _device_ids(data: dict) -> list[int]:

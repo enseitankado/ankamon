@@ -115,10 +115,17 @@ final class JobTypes
         return $out;
     }
 
-    /** @return ?array [yetki, başlık, parametreler, cihaz gerekir mi]; tür kayıtlı değilse null. */
+    /** Türün sahibi eklenti kapalıysa tür yok sayılır (yetki denetimi 2026-12-24: kapalı eklentinin görevi başlatılabiliyordu). */
+    private static function usable(string $type): bool
+    {
+        $ext = self::$types[$type]['ext'] ?? '';
+        return $ext === '' || Extensions::active($ext);
+    }
+
+    /** @return ?array [yetki, başlık, parametreler, cihaz gerekir mi]; tür kayıtlı değilse ya da eklentisi kapalıysa null. */
     public static function spec(string $type, Request $request, array $user): ?array
     {
-        return isset(self::$types[$type]) ? (self::$types[$type]['spec'])($request, $user) : null;
+        return isset(self::$types[$type]) && self::usable($type) ? (self::$types[$type]['spec'])($request, $user) : null;
     }
 
     /** @return array<string, string> zamanlanabilen eklenti türleri: tür → ad. */
@@ -126,7 +133,7 @@ final class JobTypes
     {
         $out = [];
         foreach (self::$types as $type => $def) {
-            if ($def['schedule'] !== null) {
+            if ($def['schedule'] !== null && self::usable((string) $type)) {
                 $out[$type] = $def['schedule'];
             }
         }

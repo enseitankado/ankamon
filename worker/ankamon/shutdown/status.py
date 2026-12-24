@@ -105,23 +105,30 @@ class Status:
     def save(self) -> None:
         self.data["updated"] = time.time()
         _write(STATUS_FILE, self.data, 0o640, self.__nobody)
-        _write(PUBLIC_FILE, {k: self.data[k] for k in PUBLIC_KEYS}, 0o644, None)
+        public = {k: self.data[k] for k in PUBLIC_KEYS}
+        # Oturumsuz okunur: görev başlıkları (komutun ilk sözcükleri) gibi içerik taşıyan ayrıntı yerine public_detail yazılır.
+        public["steps"] = [{**{k: v for k, v in s.items() if k != "public_detail"}, "detail": s.get("public_detail", s["detail"])}
+                           for s in self.data["steps"]]
+        _write(PUBLIC_FILE, public, 0o644, None)
 
     def has(self, key: str) -> bool:
         return any(s["key"] == key for s in self.data["steps"])
 
-    def step(self, key: str, state: str, detail: str | None = None) -> None:
+    def step(self, key: str, state: str, detail: str | None = None, public: str | None = None) -> None:
         for s in self.data["steps"]:
             if s["key"] == key:
                 s["state"] = state
                 if detail is not None:
                     s["detail"] = detail
+                    s.pop("public_detail", None)
+                    if public is not None:
+                        s["public_detail"] = public
         if state == "running":
             self.data["current"] = key
         self.save()
 
-    def detail(self, key: str, detail: str) -> None:
-        self.step(key, next(s["state"] for s in self.data["steps"] if s["key"] == key), detail)
+    def detail(self, key: str, detail: str, public: str | None = None) -> None:
+        self.step(key, next(s["state"] for s in self.data["steps"] if s["key"] == key), detail, public)
 
     def phase(self, phase: str, message: str | None = None, cancellable: bool | None = None) -> None:
         self.data["phase"] = phase

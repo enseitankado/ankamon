@@ -51,6 +51,26 @@ HAVING max(nd.lvl) >= %(level)s
 """
 
 
+def user_features(conn, username: str) -> set[str] | None:
+    """Kullanıcının yetki atomları; yönetici için None (hepsi). Hesap yoksa ya da kapalıysa boş küme."""
+    user = conn.execute("SELECT is_admin, features FROM users WHERE username = %s AND is_active", (username or "",)).fetchone()
+    if user is None:
+        return set()
+    return None if user["is_admin"] else set(user["features"] or ())
+
+
+def hidden_from(conn, username: str, device_ids: list[int]) -> list[int]:
+    """Bu kullanıcıdan gizlenen (ayrıcalıklı kipte eklenmiş) cihazlar — backend Core\\\\PrivilegedMode karşılığı: kullanıcının o an
+    ayrıcalıklı bir oturumu yoksa gizli cihaz onun için yoktur."""
+    rows = conn.execute(
+        "SELECT b.id FROM devices b WHERE b.id = ANY(%s) AND EXISTS (SELECT 1 FROM hidden_devices h"
+        " WHERE h.mac IN (lower(b.mac::text), lower(b.wifi_mac::text)))"
+        " AND NOT EXISTS (SELECT 1 FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.username = %s"
+        "                 AND s.privileged_until > now() AND s.locked_at IS NULL AND s.expires_at > now())",
+        ([int(i) for i in device_ids], username or "")).fetchall()
+    return [r["id"] for r in rows]
+
+
 def scope_denied_device_ids(conn, username: str, device_ids: list[int], level: int = MANAGE) -> list[int]:
     """Kullanıcının bu düzeyde erişemediği cihaz kimlikleri (boş liste = hepsine erişir).
 

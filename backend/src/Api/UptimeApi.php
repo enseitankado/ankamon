@@ -30,6 +30,7 @@ declare(strict_types=1);
 
 namespace Ankamon\Api;
 
+use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Db;
 use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
@@ -54,7 +55,10 @@ final class UptimeApi
         $from = $request->queryInt('from', $to - 7 * 86400, 0, $to);
         $computed = Db::value("SELECT extract(epoch FROM value)::bigint FROM task_cursors WHERE name = 'device_uptime.watermark'");
         // Gizli cihazların açık/kapalı geçmişi ayrıcalıklı olmayan kullanıcıdan gizlenir (hostname ile; bkz. Core\PrivilegedMode).
-        $ex = PrivilegedMode::excludeWhere($user, PrivilegedMode::pHostname('u.host'));
+        // Tabloda cihaz sütunu yok (RLS süzemez): varlık erişimi gruplarla sınırlı kullanıcı yalnız kapsamındaki cihazların adını
+        // görür (devices RLS'li; yetki denetimi 2026-12-24).
+        $ex = implode(' AND ', array_filter([PrivilegedMode::excludeWhere($user, PrivilegedMode::pHostname('u.host')),
+            AssetGroupScope::active() ? 'EXISTS (SELECT 1 FROM devices sd WHERE lower(sd.hostname) = lower(u.host))' : '']));
 
         $rows = Db::all(
             "SELECT u.host, b.id AS device_id,

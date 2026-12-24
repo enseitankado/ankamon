@@ -201,12 +201,21 @@ def _scan_members(path: str, meta: dict) -> None:
         parts = name.split("/")
         return parts[0] == base and ".." not in parts
 
+    folders: set[str] = set()
     try:
         with tarfile.open(path, "r|gz") as tar:
             for member in tar:
                 if member.name == HOME_BACKUP_META:
                     continue
                 name = member.name.rstrip("/")
+                # Yedek, dizinleri içeriklerinden önce yazar. Üst dizini arşivde olmayan öğe, cihazda o adla duran bir simgesel bağın
+                # ÜSTÜNDEN ev dizini dışına yazılabilirdi (tar var olan bağı ancak dizinin kendisini açarken değiştirir).
+                if meta.get("family") != "windows" and posixpath.dirname(name) and posixpath.dirname(name) not in folders:
+                    raise HomeRestoreRefused(f"Yedek reddedildi: klasörü arşivde olmayan öğe var ({member.name[:120]}).")
+                if member.isdir():
+                    folders.add(name)
+                else:
+                    folders.discard(name)
                 if not inside(name):
                     raise HomeRestoreRefused(f"Yedek reddedildi: ev dizini dışına yazan öğe var ({member.name[:120]}).")
                 if member.isdev():
@@ -296,6 +305,18 @@ if ent:
             die("Yetkili bir hesabın üzerine yalnız yönetici yazabilir.")
 elif os.path.lexists(home) and not req["overwrite"]:
     die(home + " zaten var (hesabı yok); değiştirilmedi. Üzerine yazmak için seçeneği işaretleyin.")
+
+# Ev dizini gerçekten bu hesabın mı (yetki denetimi 2026-12-24): başka hesabın evini gösteren bir yedek o eve yazıp sahibini
+# değiştirebiliyordu.
+if os.path.islink(home):
+    die(home + " simgesel bağ; geri alınmadı.")
+for other in pwd.getpwall():
+    if other.pw_name != name and os.path.normpath(other.pw_dir) == os.path.normpath(home):
+        die(home + " dizini " + other.pw_name + " hesabının; geri alınmadı.")
+if os.path.lexists(home):
+    owner = lookup(pwd.getpwuid, os.lstat(home).st_uid)
+    if owner and owner.pw_name != name and (m.get("restricted") or owner.pw_uid >= 1000):
+        die(home + " dizini " + owner.pw_name + " hesabına ait; geri alınmadı.")
 
 created = False
 if not ent:

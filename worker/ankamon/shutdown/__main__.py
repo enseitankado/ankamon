@@ -172,7 +172,8 @@ def wait_jobs(st: Status, conn, key: str, only: list[int] | None, limit: int) ->
             st.data["wait_skipped"] = True
             return open_
         names = ", ".join(j["title"] for j in open_[:3]) + (" …" if len(open_) > 3 else "")
-        st.detail(key, f"{len(open_)} görev sürüyor: {names} (en çok {fmt(deadline - time.time())} daha)")
+        left = f"(en çok {fmt(deadline - time.time())} daha)"
+        st.detail(key, f"{len(open_)} görev sürüyor: {names} {left}", public=f"{len(open_)} görev sürüyor {left}")
         time.sleep(1)
 
 

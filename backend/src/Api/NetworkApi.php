@@ -31,6 +31,7 @@ declare(strict_types=1);
 namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
+use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
 use Ankamon\Core\ClientComponents;
@@ -325,6 +326,7 @@ final class NetworkApi
         $id = $request->arg('id');
         Db::value('SELECT 1 FROM net_devices WHERE id = ?', [$id]) ?? throw ApiError::notFound();
         $fields = self::fields($request);
+        AssetGroupScope::requireIdentityUnchanged($user, 'net_devices', (int) $id, $fields);
         if ($fields) {
             $sets = implode(', ', array_map(static fn($c) => "$c = ?", array_keys($fields)));
             Db::exec("UPDATE net_devices SET $sets WHERE id = ?", [...array_values($fields), $id]);
@@ -347,6 +349,7 @@ final class NetworkApi
     /** Ağın adı/notu/taramaya açık olup olmadığı. */
     public function updateNetwork(Request $request, array $user): array
     {
+        AnomaliesApi::requireFacilityWide($user);
         $id = $request->arg('id');
         Db::value('SELECT 1 FROM net_networks WHERE id = ?', [$id]) ?? throw ApiError::notFound();
         $sets = [];
@@ -388,6 +391,7 @@ final class NetworkApi
     /** Yalnız artık bağlı olmayan ağ (kayıtlarıyla birlikte) silinir; bağlı ağ bir sonraki taramada geri gelirdi. */
     public function deleteNetwork(Request $request, array $user): array
     {
+        AnomaliesApi::requireFacilityWide($user);
         $id = $request->arg('id');
         $network = Db::one('SELECT cidr::text AS cidr, attached, source FROM net_networks WHERE id = ?', [$id]) ?? throw ApiError::notFound();
         // Kendiliğinden bulunan blok (source arp/dhcp) her zaman silinebilir; yeniden kanıt görülürse yeniden eklenir.
@@ -419,6 +423,7 @@ final class NetworkApi
             self::changed();
             Audit::log($user, $request, 'network.scan.shares', implode(',', $ids));
         } else {
+            AnomaliesApi::requireFacilityWide($user);   // bütün ağlar taranır
             // Varlıklar ▸ «Şimdi tara» (with_services): bütün ağlarda varlık taraması, bitince çevrim içi cihazların servis
             // taraması (kullanıcı isteği 2026-11-24 — ayrı «Servisleri tara» düğmesi kalktı; bkz. worker netscan).
             Db::exec($request->input('with_services')
@@ -474,6 +479,9 @@ final class NetworkApi
             $ip = trim((string) $request->input('ip'));
             if ($ip !== '' && !filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
                 throw ApiError::badRequest('Geçersiz IPv4 adresi.');
+            }
+            if ($ip !== '' && DeviceWebProxyApi::isReservedAddress($ip)) {
+                throw ApiError::badRequest('Bu adres bir varlığa ait olamaz (döngü, bağlantı yereli ya da ayrılmış adres).');
             }
             $fields['ip'] = $ip === '' ? null : $ip;
         }

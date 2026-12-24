@@ -36,6 +36,7 @@ use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
+use Ankamon\Core\DeviceAccounts;
 use Ankamon\Core\ExternalToolUpdates;
 use Ankamon\Core\JobTypes;
 use Ankamon\Core\Platforms;
@@ -346,7 +347,6 @@ final class SchedulesApi
         }
         // Elle başlatılan görevin AYNI doğrulaması ve yetki denetimi.
         [$type, $feature, $title, $params, $needsDevices] = (new JobsApi())->spec(Request::fromBody($job), $user);
-        $required = self::requiredFeatures($type, $feature, $params);
 
         $secrets = [];
         foreach ($secretKeys as $key) {
@@ -394,6 +394,12 @@ final class SchedulesApi
             }
         } else {
             $deviceIds = [];
+        }
+        $required = self::requiredFeatures($type, $feature, $params, $mode === 'devices' ? $deviceIds : null);
+        foreach ($required as $needed) {
+            if (!Auth::can($user, $needed)) {
+                throw ApiError::forbidden('Bu görev için ayrıca şu yetki gerekir: ' . Actions::featureLabel($needed));
+            }
         }
 
         $repeat = (string) $request->input('repeat', '');
@@ -465,9 +471,15 @@ final class SchedulesApi
                         run_at = to_timestamp(?::bigint), interval_minutes = ?::int, time_of_day = ?::time,
                         weekdays = ?::smallint[], target_os = ?::text[], required_features = ?::text[], notify = ?::boolean,
                         secrets_enc = CASE WHEN ?::text IS NULL THEN NULL ELSE pgp_sym_encrypt(?::text, ?::text) END,
-                        next_run_at = NULL, fired_device_ids = '{}', updated_at = now()
+                        next_run_at = NULL, fired_device_ids = '{}', updated_at = now(),
+                        -- Ne yapılacağını ya da nerede yapılacağını değiştiren kişi görevin sahibi olur: görev sahibinin yetkisiyle
+                        -- çalışır, başkasının (ör. yöneticinin) kimliğini taşımaz (yetki denetimi 2026-12-24).
+                        created_by = CASE WHEN builtin THEN created_by
+                            WHEN created_by IS NULL OR job_request IS DISTINCT FROM ?::jsonb OR target_mode IS DISTINCT FROM ?
+                                 OR device_ids IS DISTINCT FROM ?::int[] OR target_os IS DISTINCT FROM ?::text[] THEN ?::int
+                            ELSE created_by END
                  WHERE id = ?",
-                array_merge($values, [$id])
+                array_merge($values, [$values[5], $mode, $values[7], $values[13], $user['id'], $id])
             );
             if (!$updated) {
                 throw ApiError::notFound();
@@ -494,6 +506,32 @@ final class SchedulesApi
      * Zamanlama listesi yönetici sayfasında olduğu halde bu uç görevi elle başlatabilen kullanıcıya açıktır: görev tanımı
      * save() içinde JobsApi::spec'ten (yetki dahil) geçer; yineleme ve hedef sabittir.
      */
+    public function mine(Request $request, array $user): array
+    {
+        $rows = Db::all(
+            "SELECT s.id, s.name, s.job_type, s.job_title, s.enabled, extract(epoch FROM s.created_at)::bigint AS created_at,
+                    s.device_ids, s.fired_device_ids,
+                    (SELECT string_agg(COALESCE(NULLIF(d.label, ''), d.hostname, host(d.ip)), ', ' ORDER BY d.label)
+                       FROM devices d WHERE d.id = ANY(s.device_ids) AND NOT d.id = ANY(s.fired_device_ids)) AS waiting_names
+             FROM user_schedules s WHERE s.created_by = ? AND s.repeat = 'when_online' AND NOT s.builtin ORDER BY s.id DESC",
+            [$user['id']]
+        );
+        return ['schedules' => array_map(static function (array $row): array {
+            $row['waiting'] = count(array_diff(self::intArray($row['device_ids']), self::intArray($row['fired_device_ids'])));
+            unset($row['device_ids'], $row['fired_device_ids']);
+            return $row;
+        }, $rows)];
+    }
+
+    /** DELETE /api/schedules/mine/{id} — kendi «Çevrimiçi olunca» görevini siler (cihazda başlamış iş durmaz). */
+    public function deleteMine(Request $request, array $user): array
+    {
+        $name = Db::value("DELETE FROM user_schedules WHERE id = ? AND created_by = ? AND repeat = 'when_online' AND NOT builtin RETURNING name",
+            [$request->arg('id'), $user['id']]) ?? throw ApiError::notFound();
+        Audit::log($user, $request, 'schedule.delete', (string) $name);
+        return ['ok' => true];
+    }
+
     public function whenOnline(Request $request, array $user): array
     {
         $job = $request->input('job', []);
@@ -615,17 +653,20 @@ final class SchedulesApi
      * @param array<string,mixed> $params
      * @return list<string>
      */
-    private static function requiredFeatures(string $type, string $feature, array $params): array
+    private static function requiredFeatures(string $type, string $feature, array $params, ?array $deviceIds): array
     {
         $list = [Auth::feature($feature)];
         if (in_array($type, ['diagnose', 'anomaly_scan'], true)) {
             $list[] = 'anomalies.reports.manage';
         }
+        if ($type === 'action') {
+            $action = Actions::all()[(string) ($params['action'] ?? '')] ?? [];
+            $list = array_merge($list, Actions::optionFeatures($action, (array) ($params['values'] ?? [])),
+                array_map('strval', (array) ($params['required_features'] ?? [])));
+        }
         if ($type === 'action' && ($params['action'] ?? '') === 'user-password') {
-            $names = preg_split('/[\s,]+/', strtolower((string) ($params['values']['KULLANICILAR'] ?? '')), -1, PREG_SPLIT_NO_EMPTY);
-            foreach (array_intersect(['etapadmin', 'root'], $names) as $account) {
-                $list[] = "devices.passwords.$account";
-            }
+            $list = array_merge($list, array_keys(DeviceAccounts::passwordFeatures(
+                DeviceAccounts::names($params['values']['KULLANICILAR'] ?? ''), $deviceIds)));
         }
         return array_values(array_unique($list));
     }

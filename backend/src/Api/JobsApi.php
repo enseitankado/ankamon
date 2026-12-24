@@ -36,6 +36,7 @@ use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
 use Ankamon\Core\ClientUnenrollItems;
 use Ankamon\Core\Db;
+use Ankamon\Core\DeviceAccounts;
 use Ankamon\Core\ExternalToolUpdates;
 use Ankamon\Core\JobTypes;
 use Ankamon\Core\PrivilegedMode;
@@ -322,15 +323,12 @@ final class JobsApi
         if (in_array($type, self::SCREEN_VIEW_JOBS, true)) {
             ScreenConsent::need($user);
         }
-        // Parola ayarlama: cihazın yönetici hesapları (etapadmin, root) ayrı yetki ister — sağ menü penceresi,
+        // Parola ayarlama: cihazın yönetici hesapları (etapadmin, root, Ankamon'un bağlandığı hesap, cihazda yönetici olanlar) ayrı yetki ister — sağ menü penceresi,
         // Komut çalıştır listesi ya da doğrudan API, hangi yoldan gelirse gelsin (bkz. actions/user-password).
         if ($type === 'action' && $params['action'] === 'user-password') {
-            $names = preg_split('/[\s,]+/', strtolower((string) $params['values']['KULLANICILAR']), -1, PREG_SPLIT_NO_EMPTY);
-            foreach (self::ADMIN_ACCOUNTS as $account) {
-                if (in_array($account, $names, true) && !Auth::can($user, "devices.passwords.$account")) {
-                    throw ApiError::forbidden("$account parolasını ayarlama yetkiniz yok.");
-                }
-            }
+            // Hedefler zamanlanmış görev kaydında istekte bulunmaz: cihazda yönetici olan hesaplara SchedulesApi::save bakar.
+            DeviceAccounts::requirePasswordFeatures(DeviceAccounts::names($params['values']['KULLANICILAR'] ?? ''),
+                array_map('intval', (array) $request->input('device_ids', $request->input('board_ids', []))), $user);
         }
 
         // Cihaz güveni sekmesinin cihaz işlemleri "settings.trust.manage" ile (yukarıda); anahtarın kurtarma kopyası ve geri yükleme
@@ -421,12 +419,6 @@ final class JobsApi
         return ['id' => $jobId];
     }
 
-    /** "Kullanıcı sil" ile asla silinmeyen cihaz hesapları (bkz. actionJob, actions/user-delete/run.sh). */
-    private const UNDELETABLE_USERS = ['etapadmin', 'root'];
-
-    /** "Hesabı kilitle" ile asla kilitlenmeyen cihaz hesapları; Ankamon'un bağlandığı hesaplar da (bkz. actionJob, actions/user-lock). */
-    private const UNLOCKABLE_USERS = ['etapadmin', 'root'];
-
     /** Parolası ayrı yetkiyle ("devices.passwords.<hesap>") ayarlanabilen cihaz hesapları (bkz. create). */
     private const ADMIN_ACCOUNTS = ['etapadmin', 'root'];
 
@@ -448,8 +440,7 @@ final class JobsApi
         if ($action['id'] === 'user-delete') {
             // Barikat: cihazın yönetici hesabı (ve root) hiçbir yoldan (sağ menü, Komut çalıştır listesi,
             // doğrudan API) silinemez — cihazda actions/user-delete/run.sh de aynı listeyi ayrıca reddeder.
-            $names = preg_split('/[\s,]+/', strtolower((string) ($values['KULLANICILAR'] ?? '')), -1, PREG_SPLIT_NO_EMPTY);
-            $blocked = array_values(array_intersect($names, self::UNDELETABLE_USERS));
+            $blocked = DeviceAccounts::blocked(DeviceAccounts::names($values['KULLANICILAR'] ?? ''));
             if ($blocked) {
                 throw ApiError::badRequest(implode(', ', $blocked) . ' hesabı silinemez (cihaz yönetimi için korunur).');
             }
@@ -457,12 +448,12 @@ final class JobsApi
         if (in_array($action['id'], ['user-settings-reset', 'user-settings-restore'], true)) {
             // Kullanıcı ayarlarını sıfırla / geri al: korunan hesaplara aynı barikat (cihazdaki run.sh de reddeder);
             // "Bütün kullanıcılar" seçilmediyse en az bir kullanıcı adı gerekir.
-            $names = preg_split('/[\s,]+/', strtolower((string) ($values['KULLANICILAR'] ?? '')), -1, PREG_SPLIT_NO_EMPTY);
+            $names = DeviceAccounts::names($values['KULLANICILAR'] ?? '');
             if (($values['HEDEF'] ?? 'liste') !== 'hepsi') {
                 if (!$names) {
                     throw ApiError::badRequest('Kullanıcı adı yazın ya da «Cihazdaki bütün kullanıcılar»ı seçin.');
                 }
-                $blocked = array_values(array_intersect($names, self::UNDELETABLE_USERS));
+                $blocked = DeviceAccounts::blocked($names);
                 if ($blocked) {
                     throw ApiError::badRequest(implode(', ', $blocked) . ' hesabının ayarlarına dokunulmaz (cihaz yönetimi için korunur).');
                 }
@@ -472,12 +463,8 @@ final class JobsApi
             // Aynı barikat kilitte (kullanıcı isteği 2026-12-03): yönetici hesapları ve Ankamon'un cihazlara bağlandığı
             // hesaplar (genel SSH kullanıcısı + cihaza özel giriş hesapları) kilitlenemez — kilitlenirse cihaz yönetilemez.
             // Cihazda actions/user-lock/run.sh de bunları ve UID 1000'in altını ayrıca reddeder.
-            $names = preg_split('/[\s,]+/', strtolower((string) ($values['KULLANICILAR'] ?? '')), -1, PREG_SPLIT_NO_EMPTY);
             // Windows cihaz yönetici hesabı da korunur (kullanıcı isteği 2026-12-09; settings.windows_admin_access).
-            $protected = array_merge(self::UNLOCKABLE_USERS, [strtolower((string) (Settings::get('ssh_access')['user'] ?? '') ?: 'root'),
-                    mb_strtolower((string) (Settings::get('windows_admin_access')['user'] ?? '') ?: 'administrator')],
-                array_column(Db::all("SELECT DISTINCT lower(login_user) AS u FROM device_ssh_trust WHERE login_user <> ''"), 'u'));
-            $blocked = array_values(array_unique(array_intersect($names, $protected)));
+            $blocked = DeviceAccounts::blocked(DeviceAccounts::names($values['KULLANICILAR'] ?? ''));
             if ($blocked) {
                 throw ApiError::badRequest(implode(', ', $blocked) . ' hesabı kilitlenemez (cihaz yönetimi için korunur).');
             }
@@ -491,6 +478,11 @@ final class JobsApi
         }
         // Eklentinin bu işleme bağladığı ek doğrulama (ör. TiHA adımı şemada var mı, ayarlar) — bkz. Actions::addJobCheck.
         [$values, $title, $osFilter] = Actions::checkJob($action, $values, $user);
+        foreach (array_merge(Actions::optionFeatures($action, $values), $osFilter['required_features'] ?? []) as $needed) {
+            if (!Auth::can($user, $needed)) {
+                throw ApiError::forbidden('Seçtiğiniz işlem için ayrıca şu yetki gerekir: ' . Actions::featureLabel($needed));
+            }
+        }
         if ($action['id'] === 'sound-control') {
             // Görev başlığı ne yapıldığını söylesin (İşlemler/denetim kaydında "Ses kontrolü" tek başına anlaşılmıyor).
             $level = (int) ($values['DUZEY'] ?? 0);
