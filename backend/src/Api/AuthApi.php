@@ -439,6 +439,25 @@ final class AuthApi
         return ['ok' => true];
     }
 
+    /**
+     * nginx auth_request: dizin seçici (/dirs-api/ — kullanıcı isteği 2026-12-24). Dosya yöneticisi ya da bir eklentinin
+     * Core\DirPicker::allow ile eklediği yetki (ör. antivirus.scan) yeter; cihaz kapsamını dosya servisi denetler.
+     */
+    public function dirpicker(): array
+    {
+        $user = Auth::user();
+        if ($user === null) {
+            throw new ApiError(401, 'Oturum açmanız gerekiyor.');
+        }
+        if (!Auth::can($user, 'filemanager') && !\Ankamon\Core\DirPicker::can($user)) {
+            throw ApiError::forbidden();
+        }
+        AssetGroupScope::apply($user);
+        AssetGroupScope::guardProxiedUri(AssetGroupScope::MANAGE);
+        header('X-Auth-User: ' . $user['username']);
+        return ['ok' => true];
+    }
+
     /** nginx auth_request: "Yedekle/Geri al" ▸ Geri al yedek yüklemesi (bkz. /home-restore-api/). */
     public function homeRestore(): array
     {

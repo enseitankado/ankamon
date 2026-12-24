@@ -33,7 +33,8 @@ qx.Class.define("ankamon.ui.files.Api", {
   type: "static",
 
   statics: {
-    async request(method, path, body) {
+    /** @param base {String?} servis öneki (varsayılan /files-api; dizin seçici /dirs-api) */
+    async request(method, path, body, base = "/files-api") {
       const options = { method, credentials: "same-origin", headers: { "X-Requested-With": "ankamon" } };
       if (body !== undefined) {
         options.headers["Content-Type"] = "application/json";
@@ -41,7 +42,7 @@ qx.Class.define("ankamon.ui.files.Api", {
       }
       let response;
       try {
-        response = await fetch("/files-api" + path, options);
+        response = await fetch(base + path, options);
       } catch (e) {
         throw new Error("Sunucuya ulaşılamıyor.");
       }
@@ -80,6 +81,15 @@ qx.Class.define("ankamon.ui.files.Api", {
 
     list(device, path) {
       return this.request("GET", "/list?" + new URLSearchParams({ device, path }).toString());
+    },
+
+    /**
+     * Dizin seçicinin listesi (kullanıcı isteği 2026-12-24 — ui.files.DirPicker): yalnız alt dizin adları,
+     * {path, real, family, dirs:[ad…], truncated}. Dosya yöneticisi yetkisi olmayan ama eklentinin açtığı yetkisi
+     * (ör. antivirus.scan) olan kullanıcı da kullanır (nginx /dirs-api/, Core\DirPicker).
+     */
+    dirs(device, path) {
+      return this.request("GET", "/dirs?" + new URLSearchParams({ device, path }).toString(), undefined, "/dirs-api");
     },
 
     post(path, body) {
