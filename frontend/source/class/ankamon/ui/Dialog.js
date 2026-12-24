@@ -94,28 +94,31 @@ qx.Class.define("ankamon.ui.Dialog", {
       return row;
     },
 
+    /** @return {qx.ui.window.Window} */
     alert(message, caption, opts) {
       const win = this.window(caption || "Bilgi", undefined, opts);
       win.add(new qx.ui.basic.Label(message).set({ rich: true, wrap: true, selectable: true }));
       const ok = new qx.ui.form.Button("Tamam");
       ok.addListener("execute", () => win.close());
       this.buttons(win, [ok]);
-      win.open();
+      ankamon.ui.WindowFocus.first(win, ok).open();
+      return win;
     },
 
     /**
      * Hata penceresi. API hatalarında (bkz. io.Api) kısa açıklamanın altında tanı ayrıntıları da
      * gösterilir: sunucunun açıklaması, istek, durum kodu, arka uç ve zaman (seçilip kopyalanabilir).
+     * @return {qx.ui.window.Window|null} açılan pencere (gösterilmeyen hatada null)
      */
     error(error) {
       if (error && error.locked) {
         // Oturum kilitli (423): kilit ekranı zaten açık; kilit sırasında düşen isteklerin hata pencereleri birikmesin
         // (kullanıcı isteği 2026-11-27 — bkz. ui.profile.IdleLock).
-        return;
+        return null;
       }
       if (error && error.userChanged) {
         // Tarayıcıda başka kullanıcıyla giriş yapıldı (409): Application tek bir bilgi gösterip sekmeyi yeniden yükler.
-        return;
+        return null;
       }
       const esc = qx.bom.String.escape;
       let html = esc(error && error.message ? error.message : String(error));
@@ -123,7 +126,7 @@ qx.Class.define("ankamon.ui.Dialog", {
         html += '<div style="margin-top:10px;font-size:11px;line-height:1.5;opacity:.75;font-family:monospace">' +
           error.details.map(line => esc(line)).join("<br>") + "</div>";
       }
-      this.alert(html, "Hata");
+      return this.alert(html, "Hata");
     },
 
     /**
@@ -192,7 +195,7 @@ qx.Class.define("ankamon.ui.Dialog", {
       });
     },
 
-    /** @return {Promise<Boolean>} */
+    /** İlk odak olumsuz düğmededir: Enter yanlışlıkla onaylamaz (bkz. ui.WindowFocus). @return {Promise<Boolean>} */
     confirm(message, okLabel, opts) {
       return new Promise(resolve => {
         const win = this.window("Onay", undefined, opts);
@@ -208,7 +211,7 @@ qx.Class.define("ankamon.ui.Dialog", {
         });
         win.addListener("close", () => resolve(answer));
         this.buttons(win, [cancel, ok]);
-        win.open();
+        ankamon.ui.WindowFocus.first(win, cancel).open();
       });
     }
   }

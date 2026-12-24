@@ -126,6 +126,7 @@ qx.Class.define("ankamon.ui.Shell", {
         });
       }
     });
+    split.setUserData("ankamon.defaultSize", this.__defaultNavWidth()); // çizgiye çift tık (bkz. ui.SplitterKeys)
     this.add(split, { edge: "center" });
 
     const statusBar = new ankamon.ui.StatusBar(user);
@@ -177,6 +178,8 @@ qx.Class.define("ankamon.ui.Shell", {
     // StatusBar'ın sağ menüsündeki "Sistem logları"/"Komut logları" buradan tetiklenir — cihaz
     // süzgeci olmadan, yalnız ilgili moda geçer (bkz. __openLogsForDevice'daki cihazlı benzeri).
     qx.event.message.Bus.subscribe(ankamon.ui.Shell.OPEN_LOGS_MODE, msg => this.__openLogsMode(msg.getData()));
+    // Sunucuyla bağlantı geri geldi (io.Connection): açık sayfa beklemeden tazelenir (kullanıcı isteği 2026-12-24).
+    qx.event.message.Bus.subscribe(ankamon.io.Connection.RESTORED, this.__refreshOpenPage, this);
     // Genel bakış kartları (bkz. page.Dashboard __target) buradan sayfa/pencere açar.
     qx.event.message.Bus.subscribe(ankamon.ui.Shell.OPEN_PAGE, msg => this.__openPage(msg.getData()));
     // Varlık grupları: Varlıklar ▸ <grup> düğümleri sunucudaki gruplarla eşitlenir (açılışta ve grup değişince).
@@ -522,6 +525,7 @@ qx.Class.define("ankamon.ui.Shell", {
     __preloading: false,
     __preloadTimer: null,
     __onPopState: null,
+    __title: null,
     /** Bu sekmenin geçmişindeki yerimiz; geri dönülemeyecek durumda (açık pencere, kilit) aynı yere dönmek için. */
     __historyAt: 0,
     __historyTimer: null,
@@ -895,11 +899,15 @@ qx.Class.define("ankamon.ui.Shell", {
       return !R.isTaze() ? "nav.width" : (R.navSpec() || {}).duo ? "nav.width.kartSeritli" : "nav.width.kart";
     },
 
+    __defaultNavWidth() {
+      const R = ankamon.theme.Registry;
+      const T = ankamon.ui.TazeNav;
+      return R.isTaze() ? T.PANE_WIDTH + ((R.navSpec() || {}).duo ? T.BAR_WIDTH : 0) : ankamon.ui.Shell.NAV_DEFAULT;
+    },
+
     __savedNavWidth() {
       const NAV = ankamon.ui.Shell;
-      const T = ankamon.ui.TazeNav;
-      const fallback = ankamon.theme.Registry.isTaze() ? T.PANE_WIDTH + ((ankamon.theme.Registry.navSpec() || {}).duo ? T.BAR_WIDTH : 0) : NAV.NAV_DEFAULT;
-      return Math.min(NAV.NAV_MAX, Math.max(NAV.NAV_MIN, Number((this.__user.ui_prefs || {})[this.__navWidthKey()]) || fallback));
+      return Math.min(NAV.NAV_MAX, Math.max(NAV.NAV_MIN, Number((this.__user.ui_prefs || {})[this.__navWidthKey()]) || this.__defaultNavWidth()));
     },
 
     __refreshTazeNav() {
@@ -1940,10 +1948,33 @@ qx.Class.define("ankamon.ui.Shell", {
         nav.group = item.getUserData("assetGroup");
       }
       this.__recordHistory(nav);
+      this.__showTitle(item, page);
       try {
         sessionStorage.setItem(ankamon.ui.Shell.LAST_NAV_KEY, JSON.stringify(nav));
       } catch (e) {
         // sessionStorage erişilemiyor: yenilemede ilk sayfa açılır.
+      }
+    },
+
+    /**
+     * Tarayıcı sekmesinin (kurulu uygulamada görev çubuğunun, geçmiş listesinin) adı açık sayfadır (kullanıcı isteği 2026-12-24):
+     * «Zaman çizelgesi · Oturumlar — Ankamon». Birkaç Ankamon sekmesi açıkken hangisinin ne olduğu adından anlaşılır.
+     */
+    __showTitle(item, page) {
+      const group = this.__groupInfo && this.__groupInfo.get(item.getUserData("assetGroup"));
+      const text = this.__navItemText(item).replace(/\s*\([^()]*\)\s*$/, "").trim();
+      const parts = [item.getUserData("tab") && !item.getUserData("group") ? text : null, page.label, group ? group.name : null];
+      this.__title = `${[...new Set(parts.filter(Boolean))].join(" · ")} — Ankamon`;
+      document.title = this.__title;
+    },
+
+    /** Bağlantı geri gelince açık sayfa yeniden okunur. */
+    __refreshOpenPage() {
+      if (!this.isDisposed()) {
+        const id = Object.keys(this.__pages).find(k => this.__pages[k].isSeeable());
+        if (id) {
+          this.__pages[id].refresh();
+        }
       }
     },
 
@@ -2077,18 +2108,26 @@ qx.Class.define("ankamon.ui.Shell", {
     /**
      * Tarayıcının (ve telefonun) Geri/İleri düğmesi menüde gezinilen sayfalar arasında dolaşır (kullanıcı isteği 2026-12-23); eskiden
      * Ankamon'dan çıkıyordu. Adres çubuğu değişmez: girişin sayfası history.state'te durur ({ankNav, ankAt}).
+     *
+     * Kullanıcı bir pencerenin içindeyken Geri önce o pencereyi kapatır, sayfa değişmez (kullanıcı isteği 2026-12-24) — kural Esc ile
+     * aynıdır (ui.WindowEscClose.closeForBack). Arkada açık duran, kullanıcının içinde olmadığı pencerelere dokunulmaz.
      */
     __startHistory() {
       const state = history.state;
       this.__historyAt = (state && state.ankAt) || 0;
       this.__onPopState = e => {
         const to = e.state;
-        if (!to || !to.ankNav) {
+        const from = this.__historyAt;
+        const at = (to && to.ankAt) || 0; // 0: Ankamon açılmadan önceki boş giriş
+        if (at === from) {
+          return; // aşağıdaki geri alma
+        }
+        if (at < from && !ankamon.io.Api.isClientLocked() && ankamon.ui.WindowEscClose.closeForBack()) {
+          history.go(from - at);
           return;
         }
-        const from = this.__historyAt;
-        if (to.ankAt === from) {
-          return; // aşağıdaki geri alma
+        if (!to || !to.ankNav) {
+          return;
         }
         // Açık iletişim kutusunun (yazılmış olabilecek alanlarıyla) ya da kilit ekranının arkasında sayfa değişmez.
         const root = qx.core.Init.getApplication().getRoot();
@@ -2292,7 +2331,11 @@ qx.Class.define("ankamon.ui.Shell", {
   },
 
   destruct() {
+    qx.event.message.Bus.unsubscribe(ankamon.io.Connection.RESTORED, this.__refreshOpenPage, this);
     window.removeEventListener("popstate", this.__onPopState);
+    if (this.__title && document.title === this.__title) {
+      document.title = "Ankamon — Ağ Varlıkları İzleme ve Yönetim Merkezi"; // giriş ekranı
+    }
     clearTimeout(this.__historyTimer);
     clearTimeout(this.__preloadTimer);
     this._disposeObjects("__switch", "__autoFold");

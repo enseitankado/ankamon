@@ -121,6 +121,22 @@ qx.Class.define("ankamon.ui.WindowEscClose", {
       return true;
     },
 
+    /**
+     * Tarayıcının Geri düğmesi (bkz. ui.Shell.__startHistory): kullanıcının içinde olduğu (klavye odağını taşıyan) pencereyi kapatır;
+     * qx'in etkin pencere bilgisi sayfaya tıklayınca değişmediğinden ona bakılmaz. Terminal, uzak ekran gibi iframe taşıyan pencereye
+     * dokunulmaz: Geri yanlışlıkla oturumu kapatmasın. @return {Boolean} pencere vardı
+     */
+    closeForBack() {
+      const win = this.__windowOf(qx.ui.core.FocusHandler.getInstance().getFocusedWidget());
+      if (!win || !win.isVisible() || !win.isAllowClose() || win.getContentElement().getDomElement().querySelector("iframe")) {
+        return false;
+      }
+      if (this.__asking !== win) {
+        this.__close(win);
+      }
+      return true;
+    },
+
     async __close(win) {
       if (this.__dirty(win)) {
         this.__asking = win;

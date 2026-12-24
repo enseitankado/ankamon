@@ -68,6 +68,8 @@ qx.Class.define("ankamon.Application", {
       });
       // Grid'lerde sağ tıklama işaret (✓) değiştirmez, yalnız satırı seçip sağ menüyü açar.
       ankamon.ui.table.RightClickPatch.install();
+      // Menü tuşu ve Shift+F10 grid'lerde odaktaki satırın sağ menüsünü açar.
+      ankamon.ui.table.MenuKeyPatch.install();
       // Listeler tazelenince değişmeyen satır yeniden çizilmez (bkz. ui.table.RowDiffPatch).
       ankamon.ui.table.RowDiffPatch.install();
       // Bütün grid'lerde (eklentiler dahil) sütun düğmesi menüsünde Yazdır / Dışa aktar (bkz. ui.table.GridExport).
@@ -98,6 +100,16 @@ qx.Class.define("ankamon.Application", {
       ankamon.ui.Dialog.installSlimWindowCaptions();
       // Ön plandaki pencere ESC ile kapanır (kaydedilmemiş değişiklik varsa onayla — bkz. ui.WindowEscClose).
       ankamon.ui.WindowEscClose.install();
+      // Klavye odağının halkası, zorlanmış renklerde seçim (bkz. ui.FocusRing).
+      ankamon.ui.FocusRing.install();
+      // Pencere açılınca ilk odak; sürüklerken Esc eski hâle döndürür (bkz. ui.WindowFocus).
+      ankamon.ui.WindowFocus.install();
+      // Bölme çizgileri klavyeyle de çalışır, çift tıkla varsayılan yerine döner (bkz. ui.SplitterKeys).
+      ankamon.ui.SplitterKeys.install();
+      // Kaydetme düğmesi yanıt gelene dek meşgul: ikinci basış ikinci kayıt oluşturmaz (bkz. ui.BusyButton).
+      ankamon.ui.BusyButton.install();
+      // Yanlış yere bırakılan dosya, Ctrl+A, yazı alanında sağ tık (bkz. ui.BrowserTraces).
+      ankamon.ui.BrowserTraces.install();
       // Boyutlandırılabilir her pencerenin sağ alt köşesinde boyutlandırma tutamağı (bkz. ui.WindowResizeGrip).
       ankamon.ui.WindowResizeGrip.install();
       // Pencere, menü ve açılır kutular kısa bir hareketle açılır (bkz. ui.Motion).

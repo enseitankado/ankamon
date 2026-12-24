@@ -47,8 +47,26 @@ qx.Class.define("ankamon.ui.TazeNav", {
     });
     this.__build();
     this.addListenerOnce("appear", () => {
-      this.getContentElement().getDomElement().appendChild(this.__root);
+      const el = this.getContentElement().getDomElement();
+      el.appendChild(this.__root);
+      el.addEventListener("keydown", e => {
+        if (e.key === "Tab" && !e.shiftKey && e.target === el && !this.__collapsed) {
+          e.preventDefault();
+          e.stopPropagation();
+          this.__search.focus(); // sonra kullanıcı düğmesi, ardından sayfa
+        } else if (e.target !== this.__search) {
+          this.__onTreeKey(e);
+        }
+      });
       this.scheduleRender();
+    });
+    // Menü de Tab durağıdır (kullanıcı isteği 2026-12-24): içinde ok tuşlarıyla gezilir (bkz. __onTreeKey), açık sayfanın satırı görünür kalır.
+    this.setFocusable(true);
+    this.addListener("focus", () => {
+      const row = this.__scroll && this.__scroll.querySelector(".atz-row.on");
+      if (row) {
+        row.scrollIntoView({ block: "nearest" });
+      }
     });
     shell.navTree().addListener("changeSelection", () => {
       this.__closeFlyout();
@@ -446,7 +464,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
       }
 
       const box = this.__el("div", "atz-search", main);
-      box.title = "Yazdıkça menü süzülür (Ctrl+S). Enter ilk eşleşeni açar, Esc temizler.";
+      box.title = "Yazdıkça menü süzülür (Ctrl+S). Enter ilk eşleşeni açar, ↓ sonuçlara geçer, Esc temizler.";
       box.insertAdjacentHTML("beforeend", this.__svg("search", 15));
       const input = this.__search = this.__el("input", null, box);
       input.placeholder = "Menüde ara…";
@@ -466,11 +484,13 @@ qx.Class.define("ankamon.ui.TazeNav", {
           this.__shell.navSearch("");
         } else if (e.key === "Enter") {
           this.__shell.navSearchOpenFirst();
+        } else if (e.key === "ArrowDown") {
+          e.preventDefault();
+          this.focus(); // aramadan sonuçlara
         }
       });
 
       this.__scroll = this.__el("div", "atz-scroll", main);
-      this.__scroll.tabIndex = 0;
       this.__scroll.addEventListener("pointerdown", () => this.__setPressed(true));
       this.__sorter.attach(this.__scroll);
       // Boş yere (ve kendi menüsü olmayan satıra) sağ tık: menü ayarları (kullanıcı isteği 2026-12-20).
@@ -479,7 +499,6 @@ qx.Class.define("ankamon.ui.TazeNav", {
           this.__openMenuAt(this.__shell.navMenu(), e);
         }
       });
-      this.__scroll.addEventListener("keydown", e => this.__onTreeKey(e));
       this.__scroll.addEventListener("scroll", () => this.__closeFlyout());
       // qx kök öğesi tekerlek olayını kendi kaydırmasına alır; yerel kaydırma çalışsın.
       this.__scroll.addEventListener("wheel", e => e.stopPropagation(), { passive: true });
