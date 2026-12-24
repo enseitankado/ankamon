@@ -27,8 +27,10 @@
 sınırı ve hedef akışı (sıra, başarısızlıkta kaydın korunması, «yine de çıkar»). Cihaza bağlanılmaz, veritabanı sahtedir.
 python3 -m unittest discover -s worker/tests"""
 
-import subprocess
+import glob
 import os
+import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -175,6 +177,22 @@ class CatalogTest(unittest.TestCase):
             self.assertLess(os.path.getmtime(f"{d}/ankamon-ssh-kurdu"), os.path.getmtime(f"{d}/kayit"))
             self.assertEqual(kos(kurdu, onceden=True)[0], [])
             self.assertEqual(kos(vardi), [[], []])
+
+
+class PowerShell2Test(unittest.TestCase):
+    def test_removal_scripts_avoid_powershell_3(self):
+        """Kaldırma betikleri Windows 7 / Server 2008 R2'de (PowerShell 2.0) de çalışır: PowerShell 3 söz dizimi, parametresi ve
+        komutu yasak (denetimsiz Get-NetFirewall* hariç — onlar Get-Command ile sorularak kullanılır)."""
+        kok = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        yollar = [p for d in ("platforms/client-unenroll", "platforms/client-unenroll/ortak", "ext/*/client-unenroll")
+                  for p in glob.glob(os.path.join(kok, d, "*.ps1"))]
+        self.assertTrue(yollar)
+        kotu = re.compile(r"\s-(notin|in|shl|shr)\s|\[ordered\]|\[pscustomobject\]|::new\(|Get-ChildItem[^|]*\s-(Directory|File)\b"
+                          r"|\b(Get|Remove|Invoke)-Cim\w+|\bGet-Content\b[^|]*\s-Raw\b", re.I)
+        for p in yollar:
+            with open(p, encoding="utf-8-sig") as f:
+                satirlar = [n for n, x in enumerate(f, 1) if not x.lstrip().startswith("#") and kotu.search(x)]
+            self.assertEqual(satirlar, [], os.path.relpath(p, kok))
 
 
 class _Conn:

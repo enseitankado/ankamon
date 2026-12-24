@@ -102,7 +102,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       line("Linux", commands.linux, "Terminale yapıştırın. curl ya da wget ile çalışır; terminal cihaz yönetici hesabında değilse sudo (ya da doas) " +
         "parolası sorulur. Debian/Ubuntu/Pardus, RHEL/AlmaLinux/Rocky/CentOS, Fedora, openSUSE, Alpine ve Arch'ta çalışır.");
       line("Windows (cmd / PowerShell)", commands.windows, "Komut İstemi'ni ya da PowerShell'i \"Yönetici olarak çalıştır\" ile " +
-        "açıp yapıştırın (aynı satır ikisinde de çalışır). Windows 8 / Server 2012 ve sonrası. " +
+        "açıp yapıştırın (aynı satır ikisinde de çalışır). Windows 7 / Server 2008 R2 ve sonrası. " +
         `Windows'ta '${sshUser}' adlı yerel yönetici hesabı (yoksa) rastgele parolayla açılır.`);
       // Katılımı eklentide olan ama eklentisi yüklü olmayan/kapalı aileler (ör. Windows): komut yok, neden yazılır.
       const NAMES = { windows: "Windows", macos: "macOS" };
@@ -154,7 +154,8 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
     /** Grup sayfası satırı (DevicesApi): cihaz kaydı olmayan (passive) satırın kimliği varlık kimliğinin eksisidir. */
     deviceTarget(b) {
       const name = b.label || b.hostname || b.ip || "#" + Math.abs(b.id);
-      return b.passive ? { asset_id: -b.id, name, ip: b.ip || "", family: null, os: b.os_name || "" }
+      // Yalnız varlığı temsil eden kayıt (asset_only, göç 132) da pasiftir ama kendi cihaz kaydı vardır (kimliği artı).
+      return b.passive && b.id < 0 ? { asset_id: -b.id, name, ip: b.ip || "", family: null, os: b.os_name || "" }
         : { device_id: b.id, name, ip: b.ip || "", family: b.os_family || null, os: b.os_name || "" };
     },
 
@@ -214,6 +215,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
     __summary: null,
     __addButton: null,
     __running: false,
+    __accountJob: null,  // işlere eklenecek tek kullanımlık Windows hesabı ({account, password} ya da boş)
 
     /** Hedef varlık grubu (pencere zaten açıksa yeniden çizilir). */
     setGroup(id) {
@@ -392,6 +394,15 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       if (!rows.length) {
         return;
       }
+      // Cihaz erişimi'nde parolalı Windows hesabı yoksa bildirir ve hesabı ister (kullanıcı isteği 2026-12-24); vazgeçilirse durur.
+      const account = await ankamon.ui.devices.WindowsAccountDialog.ensure({
+        device_ids: rows.filter(r => r.device_id).map(r => r.device_id),
+        asset_ids: rows.filter(r => !r.device_id && r.asset_id).map(r => r.asset_id)
+      }, "İstemci ekle");
+      if (!account || this.isDisposed() || this.__running) {
+        return;
+      }
+      this.__accountJob = account.job;
       this.__running = true;
       this.__syncAddButton();
       rows.forEach(r => this.__setState(r, "pending"));
@@ -408,6 +419,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
           }
         }
       } finally {
+        this.__accountJob = {};   // bir kereliğine girilen parola pencerede kalmasın
         if (!this.isDisposed()) {
           this.__running = false;
           this.__syncAddButton();
@@ -486,7 +498,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       const W = ankamon.ui.devices.EnrollDialog;
       let id;
       try {
-        id = (await ankamon.io.Api.post("/jobs", Object.assign({}, entry.enroll.job(), { device_ids: [deviceId] }))).id;
+        id = (await ankamon.io.Api.post("/jobs", Object.assign({}, entry.enroll.job(), this.__accountJob, { device_ids: [deviceId] }))).id;
       } catch (e) {
         return { status: "failed", output: e.message || String(e) };
       }

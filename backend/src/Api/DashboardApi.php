@@ -67,7 +67,7 @@ final class DashboardApi
                         count(*) FILTER (WHERE b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes') AS manageable,
                         count(*) FILTER (WHERE b.exporter_ok) AS exporter_ok,
                         count(*) FILTER (WHERE b.last_log_at > now() - interval '24 hours') AS logging
-                 FROM devices b " . ($exDev ? "WHERE $exDev" : '')
+                 FROM devices b WHERE NOT b.asset_only" . ($exDev ? " AND $exDev" : '')
             ),
             // Son 24 saat, saatlik: toplam ve hata düzeyi (severity ≤ 3) log sayıları.
             'log_histogram' => !$canLogs ? [] : Db::all(

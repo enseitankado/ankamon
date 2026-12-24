@@ -149,6 +149,8 @@ final class DevicesApi
          AND COALESCE((SELECT s.value->>'password' FROM settings s
                         WHERE s.key = CASE WHEN device_os_family(b.id) = 'windows' THEN 'windows_admin_access' ELSE 'ssh_access' END),
                       '') = '') AS admin_password_missing,
+        -- Yalnız varlığı temsil eden kayıt (göç 132; kullanıcı isteği 2026-12-24): yönetilmez, yoklanmaz; arayüzde pasif satır.
+        b.asset_only, b.asset_only AS passive,
         -- Varlık türü «Akıllı tahta» mı (grup listesinde Tahta sınıfı sütunu buna göre görünür; kullanıcı isteği 2026-12-01).
         EXISTS (SELECT 1 FROM net_devices nd WHERE (nd.mac = b.mac OR nd.mac = b.wifi_mac)
                 AND COALESCE(NULLIF(nd.device_type, ''), nd.type_auto) = 'Akıllı tahta') AS asset_is_board";
@@ -178,8 +180,9 @@ final class DevicesApi
      * bir şeye çevrilirse listeden kendiliğinden çıkar (kayıt, geçmişi/oturumları için silinmez — tür geri alınınca
      * döner). Varlıklar'da henüz hiç görülmemiş kayıt (elle eklenmiş, ağda henüz taranmamış cihaz) listede kalır.
      * Varlıklar'da türü "Akıllı tahta" olup kaydı olmayan cihaza kayıt worker'da açılır (netscan store.devices_from_devices).
+     * Yalnız varlığı temsil eden kayıtlar (asset_only, göç 132) bu listeye girmez: Ağ ▸ Varlıklar'da ve gruplarda görünürler.
      */
-    private const LISTED = "(EXISTS (SELECT 1 FROM net_devices d WHERE d.mac IN (b.mac, b.wifi_mac)
+    private const LISTED = "NOT b.asset_only AND (EXISTS (SELECT 1 FROM net_devices d WHERE d.mac IN (b.mac, b.wifi_mac)
             AND COALESCE(NULLIF(d.device_type, ''), d.type_auto) = '" . self::DEVICE_TYPE . "')
         OR NOT EXISTS (SELECT 1 FROM net_devices d WHERE d.mac IN (b.mac, b.wifi_mac)))";
 
@@ -286,7 +289,8 @@ final class DevicesApi
         if (empty($fields['mac'])) {
             throw ApiError::badRequest('Kablolu MAC adresi gerekli (de:ad:de:ad:de:ad).');
         }
-        if (Db::value('SELECT 1 FROM devices WHERE mac = ?', [$fields['mac']])) {
+        // Varlığın kendiliğinden açılmış kaydı (asset_only, göç 132) engel değil: yeni kayıt onun yerini alır (tetikleyici siler).
+        if (Db::value('SELECT 1 FROM devices WHERE mac = ? AND NOT asset_only', [$fields['mac']])) {
             throw ApiError::badRequest('Bu kablolu MAC adresiyle kayıtlı bir cihaz zaten var.');
         }
         // IP girilmediyse ağ taramasının bu MAC için bildiği adres — önce kablolu, yoksa kablosuz MAC (yoksa tarama
@@ -299,8 +303,12 @@ final class DevicesApi
             );
         }
         $fields['source'] = 'manual';
+        // Kimlik korunur: varlık kaydı varsa yeni satır açılmaz, o kayıt olağan cihaza çevrilir (görev geçmişi ona bağlıdır).
+        $assetId = Db::value('SELECT id FROM devices WHERE mac = ? AND asset_only', [$fields['mac']]);
         $columns = array_keys($fields);
-        $id = Db::value(
+        $id = $assetId !== null ? Db::value('UPDATE devices SET ' . implode(', ', array_map(static fn($c) => "$c = ?", $columns))
+            . ', asset_only = false, monitor_enabled = true, updated_at = now() WHERE id = ? RETURNING id',
+            [...array_values($fields), $assetId]) : Db::value(
             'INSERT INTO devices (' . implode(', ', $columns) . ') VALUES (' . implode(', ', array_fill(0, count($columns), '?')) . ') RETURNING id',
             array_values($fields)
         );

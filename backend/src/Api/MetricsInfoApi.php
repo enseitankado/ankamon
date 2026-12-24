@@ -153,7 +153,7 @@ final class MetricsInfoApi
         foreach (Db::all(
             "SELECT id, COALESCE(NULLIF(label, ''), hostname, host(ip)) AS name, host(ip) AS ip, exporter_port,
                     online, exporter_ok, monitor_enabled
-             FROM devices ORDER BY name"
+             FROM devices WHERE NOT asset_only ORDER BY name"
         ) as $b) {
             $key = (string) $b['id'];
             $out[] = $b + [

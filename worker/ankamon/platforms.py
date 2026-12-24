@@ -316,7 +316,14 @@ def powershell_agent(script: str) -> tuple[str, bytes]:
 
 # Windows sshd 32 KB'tan uzun tek satırı iletmediği için betik parçalanır.
 POWERSHELL_LINE = 8000
+# Windows 8/8.1 ve Server 2012/2012 R2 ile gelen .NET 4.5'in konsol okuyucusu, girdi ~32 KB'ı geçince borudaki veriyi görmeyip
+# sonsuza dek bekliyor; bağlantı 75 sn sonra «bağlantı çıkış kodu 255» ile düşüyordu (Server 2012 R2'de ölçüldü 2026-12-24:
+# 160 KB'ta 3/3 takıldı, aynı boru doğrudan okununca 6/6 geçti). Yalnız o sürümlerde (6.2, 6.3) girdi tutamacı doğrudan okunur.
 POWERSHELL_BOOT = (
-    "$r = New-Object System.IO.StreamReader([Console]::OpenStandardInput(), (New-Object System.Text.UTF8Encoding $false)); "
+    "$i = $null; $v = [Environment]::OSVersion.Version; if ($v.Major -eq 6 -and $v.Minor -ge 2) { "
+    "$h = [Console].GetProperty('ConsoleInputHandle', [Reflection.BindingFlags]'NonPublic,Static'); "
+    "if ($h) { $i = New-Object IO.FileStream([IntPtr]$h.GetValue($null, $null), [IO.FileAccess]'Read') } }; "
+    "if (!$i) { $i = [Console]::OpenStandardInput() }; "
+    "$r = New-Object System.IO.StreamReader($i, (New-Object System.Text.UTF8Encoding $false)); "
     "$b = ''; while (($l = $r.ReadLine()) -ne $null -and $l -ne '') { $b += $l }; "
     "iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))")

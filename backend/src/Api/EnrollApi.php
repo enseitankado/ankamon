@@ -34,6 +34,7 @@ use Ankamon\Core\ApiError;
 use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Audit;
 use Ankamon\Core\ClientComponents;
+use Ankamon\Core\ClientInstallAccount;
 use Ankamon\Core\ClientUnenrollItems;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
@@ -43,6 +44,7 @@ use Ankamon\Core\NeighborMacLookup;
 use Ankamon\Core\Platforms;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
+use Ankamon\Core\SettingsAccess;
 
 /**
  * Yönetilemeyen cihazın Ankamon'a katılımı (kullanıcı isteği 2026-11-24; anahtarlı katılım 2026-11-30). Cihazda TEK komut
@@ -439,6 +441,30 @@ SH;
         ));
     }
 
+    /**
+     * POST /api/enroll/account {device_ids?, asset_ids?} — istemci kurulumu öncesi: seçilenlerden hangi Windows'lar yönetici hesabı ister,
+     * Ayarlar ▸ Cihaz erişimi'nde uygun hesap var mı ve bu kullanıcı hesabı oraya kaydedebilir mi (Core\ClientInstallAccount;
+     * kullanıcı isteği 2026-12-24).
+     */
+    public function account(Request $request, array $user): array
+    {
+        $ids = static fn(string $key): array => array_values(array_unique(array_map('intval', (array) $request->input($key, []))));
+        return ClientInstallAccount::need($ids('device_ids'), $ids('asset_ids'))
+            + ['can_save' => SettingsAccess::can($user, 'settings.accounts.manage')];
+    }
+
+    /** PUT /api/enroll/account {account, password} — hesabı Ayarlar ▸ Cihaz erişimi listesinin başına ekler (kullanıcı isteği 2026-12-24). */
+    public function saveAccount(Request $request, array $user): array
+    {
+        $given = ClientInstallAccount::params($request);
+        if (!$given) {
+            throw ApiError::badRequest('Windows hesabının parolasını girin.');
+        }
+        ClientInstallAccount::store($given['account'], $given['new']);
+        Audit::log($user, $request, 'settings.update', 'admin_accounts: + windows/ssh ' . $given['account']);
+        return ['ok' => true];
+    }
+
     /** POST /api/enroll/revoke {code} — kodu süresinden önce geçersiz kılar (yönetici olmayan yalnız kendi kodunu). */
     public function revoke(Request $request, array $user): array
     {
@@ -555,6 +581,14 @@ SH;
         if ($family !== null && $family !== 'linux' && $family !== 'windows') {
             $label = (string) (Platforms::catalog()['families'][$family]['label'] ?? $family);
             return $base + ['ok' => false, 'reason' => "Bu cihazın işletim sistemi ($label) için istemci ekleme şu an desteklenmiyor."];
+        }
+        // Yönetim servisi olmayan Windows'a (ve ailesi bilinmeyen cihaza: Windows olup olmadığına iş bakar) yönetici hesabıyla
+        // kurulur; güveni kurulum betiği cihazı bildirince onaylanır. Burada önceden onaylanmaz (kullanıcı isteği 2026-12-24):
+        // kurulum olmazsa cihaz «yönetilen» görünürdü; tanınmayan cihaz yazıcıysa yoklanan 9100 kapısı kâğıt basardı (göç 132).
+        if (!$ssh && $family !== 'linux' && $deviceId && $a['ip'] && !$trust && !AssetGroupScope::restricted($user)
+            && EnrollFamilyProviders::get('windows') !== null) {
+            ClientUnenrollItems::readmit($deviceId, (string) $user['username']);
+            return $base + ['ok' => true, 'device_id' => $deviceId, 'client' => false];
         }
         if ($family === null && !$ssh) {
             return $base + ['ok' => false, 'reason' => 'Cihazın işletim sistemi tanınmadı ve uzaktan yönetim servisi (SSH) kapalı: ' .
@@ -896,7 +930,7 @@ SH;
      *   DOLDU         → komutun cihaz sayısı doldu.
      *   GECERSIZ      → kod yok ya da iptal edilmiş.
      *   MAC-YOK       → ağ kartı okunamadı (Ankamon bilgisayarı tanıyamaz; bildirim zaten kabul edilmezdi).
-     *   DESTEKSIZ     → bu sistem desteklenmiyor (Windows 7 / Server 2008 R2, PowerShell 3 / .NET 4.5 öncesi); kurulum yapılmaz.
+     *   DESTEKSIZ     → bu sistem desteklenmiyor (Windows 7 / Server 2008 R2 öncesi); kurulum yapılmaz.
      *   BELIRSIZ      → teşhis kesin değil (paket biçimi ile araç çelişiyor, os-release yok, mimari okunamadı); kurulum yapılmaz.
      * İstemci teşhisi (kullanıcı isteği 2026-12-07, teshis.htm): betik yoklama olgularını "facts" alanında gönderir (anahtar=değer
      * satırları; Core\EnrollPlatform). OK yanıtında sonraki satırlar betiğe kurulum yolunu söyler (eski betikler yalnız ilk
@@ -1156,7 +1190,8 @@ SH;
             return $creator !== null;
         }
         $ids = array_column(Db::all(
-            "SELECT id FROM devices WHERE COALESCE(mac::text, '') = ANY(?::text[]) OR COALESCE(wifi_mac::text, '') = ANY(?::text[])",
+            // Varlığın kendiliğinden açılmış kaydı (asset_only, göç 132) yönetilen bir cihaz değildir: üstüne alınması serbest.
+            "SELECT id FROM devices WHERE NOT asset_only AND (COALESCE(mac::text, '') = ANY(?::text[]) OR COALESCE(wifi_mac::text, '') = ANY(?::text[]))",
             [$macSet, $macSet]), 'id');
         if (!$ids) {
             return true;

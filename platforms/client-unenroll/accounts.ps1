@@ -4,7 +4,7 @@
 # İstemciyi kaldır ▸ Ankamon'un kilitlediği hesaplar (Windows): hazırlık. Kayıt dizinindeki hesaplar (satır sonuyla ayrılır:
 # adda boşluk olabilir) Windows eklentisinin user-unlock betiğine verilir; o betik bunun ARKASINA eklenir (items.json "action").
 $k = Join-Path $env:ProgramData 'Ankamon\kilitli-hesaplar'
-$adlar = @(Get-ChildItem -LiteralPath $k -File -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+$adlar = @(Get-ChildItem -LiteralPath $k -ErrorAction SilentlyContinue | Where-Object { -not $_.PSIsContainer } | ForEach-Object { $_.Name })
 if (-not $adlar.Count) {
   Remove-Item -LiteralPath $k -Force -ErrorAction SilentlyContinue
   "Ankamon'un kilitlediği hesap yok."

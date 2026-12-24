@@ -87,7 +87,7 @@ final class BreakLeagueApi
             'by' => $by,
             'sort' => isset(self::BREAK_LEAGUE_SORTS[$sort]) ? $sort : 'total',
             'breaks' => self::breakWindows($lessons),
-            'devices' => (int) Db::value('SELECT count(*) FROM devices'),
+            'devices' => (int) Db::value('SELECT count(*) FROM devices WHERE NOT asset_only'),
             'with_excluded' => $withOut,
             'excluded' => $leagueOut,
             'periods' => $periods,

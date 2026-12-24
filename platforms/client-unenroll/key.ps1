@@ -8,7 +8,7 @@
 $blob = @(("" + $env:ANKAMON_PUBKEY) -split '\s+' | Where-Object { $_ -clike 'AAAA*' })[0]
 if (-not $blob) { [Console]::Error.WriteLine("Ankamon'un anahtarı bilinmiyor; anahtar kaldırılamadı."); exit 2 }
 $files = @("$env:ProgramData\ssh\administrators_authorized_keys") +
-  @(Get-ChildItem "$env:SystemDrive\Users" -Directory -Force -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName '.ssh\authorized_keys' })
+  @(Get-ChildItem "$env:SystemDrive\Users" -Force -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer } | ForEach-Object { Join-Path $_.FullName '.ssh\authorized_keys' })
 $n = 0
 foreach ($f in $files) {
   if (-not (Test-Path -LiteralPath $f)) { continue }
@@ -19,6 +19,15 @@ foreach ($f in $files) {
 # Yalnız Ankamon'un anahtarı için açılmış yönetici anahtar dosyası boş kaldıysa silinir.
 $f = "$env:ProgramData\ssh\administrators_authorized_keys"
 if ((Test-Path -LiteralPath $f) -and -not ("" + [IO.File]::ReadAllText($f)).Trim()) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+# Katılımın yönetim servisi ayarına eklediği muafiyet (enroll-windows.ps1 Add-AnkamonPenaltyExempt): satırları silinir, dosyanın
+# gerisi olduğu gibi kalır. Servis yeniden başlatılmaz (bu bağlantı açık); sonraki başlayışta geçerli olur.
+$cfg = "$env:ProgramData\ssh\sshd_config"
+if (Test-Path -LiteralPath $cfg) {
+  $enc = [Text.Encoding]::GetEncoding(28591)
+  $old = [IO.File]::ReadAllText($cfg, $enc)
+  $new = $old -replace '(?m)^# Ankamon: yoklamalari engellenmesin\r?\nPerSourcePenaltyExemptList [^\r\n]*\r?\n', ''
+  if ($new -cne $old) { [IO.File]::WriteAllText($cfg, $new, $enc) }
+}
 # Kullanıcının OpenSSH'ını katılım kendi kopyasına çevirdiyse eski hâline döner (ortak/openssh.ps1 «geri»; bağlantı kapandıktan sonra).
 $s = AnkSsh-Durum
 if ($s.Onceden -and $s.Kopya -and $s.Windows) {

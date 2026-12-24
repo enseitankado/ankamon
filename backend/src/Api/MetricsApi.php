@@ -62,7 +62,7 @@ final class MetricsApi
                               AND (j.params->>'action' = 'sensors-superio'
                                    OR (j.params->>'action' = 'node-exporter'
                                        AND jt.output LIKE '%[Super I/O]%'))) AS superio_done
-             FROM devices b " . ($ex ? "WHERE $ex " : '') . "ORDER BY name");
+             FROM devices b WHERE NOT b.asset_only " . ($ex ? "AND $ex " : '') . "ORDER BY name");
         return ['devices' => $rows];
     }
 

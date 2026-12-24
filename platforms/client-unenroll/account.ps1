@@ -11,7 +11,7 @@
 # bağların hedefine girmez, yalnız bağı siler).
 $ad = "" + $env:ANKAMON_USER
 if ($ad -notmatch '^[A-Za-z0-9._-]{1,20}$') { "Ankamon yönetim hesabının adı ($ad) beklenen biçimde değil; hesaba dokunulmadı."; exit 0 }
-$acc = Get-CimInstance Win32_UserAccount -Filter "LocalAccount=True AND Name='$ad'" -ErrorAction SilentlyContinue | Select-Object -First 1
+$acc = Get-WmiObject Win32_UserAccount -Filter "LocalAccount=True AND Name='$ad'" -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $acc) { "Ankamon yönetim hesabı ($ad) bu cihazda yok."; exit 0 }
 if ($acc.Description -ne 'Ankamon yonetim hesabi' -or $acc.SID -like '*-500') { "«$ad» hesabını Ankamon açmamış; dokunulmadı."; exit 0 }
 $task = 'Ankamon kaldirma - yonetim hesabi'
@@ -29,9 +29,9 @@ foreach ($k in "$g\UserList", $g) {
   if ($i -and -not $i.ValueCount -and -not $i.SubKeyCount) { Remove-Item -LiteralPath $k -Force -ErrorAction SilentlyContinue }
 }
 for ($i = 0; $i -lt 6; $i++) {
-  $p = Get-CimInstance Win32_UserProfile -Filter "SID='__SID__'" -ErrorAction SilentlyContinue
+  $p = Get-WmiObject Win32_UserProfile -Filter "SID='__SID__'" -ErrorAction SilentlyContinue
   if (-not $p) { break }
-  $p | Remove-CimInstance -ErrorAction SilentlyContinue
+  try { $p.Delete() } catch { }
   Start-Sleep -Seconds 20
 }
 $kok = "$((Get-ItemProperty -LiteralPath $pl).ProfilesDirectory)"

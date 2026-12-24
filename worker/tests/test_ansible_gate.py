@@ -92,6 +92,10 @@ class UnitTest(unittest.TestCase):
         bare = ansible_gate.to_result({"status": "failed", "rc": 3, "stdout": "", "stderr": "", "msg": "non-zero return code"})
         self.assertEqual((bare["status"], bare["rc"], bare["output"]), ("failed", 3, ""))
 
+    def test_powershell2_bom_is_dropped(self):
+        """Windows 7 (PowerShell 2.0) çıktının başına BOM koyar: ilk satır («OS_NAME=…», «S») tanınmıyordu (2026-12-24)."""
+        self.assertEqual(ansible_gate.to_result({"status": "ok", "rc": 0, "stdout": "\ufeffS\nName=ali\n"})["stdout"], "S\nName=ali\n")
+
     def test_stdin_playbook(self):
         play = ansible_gate._playbook(30, stdin=True)
         self.assertIn("ankamon_stdin_raw:", play)

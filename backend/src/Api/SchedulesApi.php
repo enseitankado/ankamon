@@ -35,6 +35,7 @@ use Ankamon\Core\ApiError;
 use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
+use Ankamon\Core\ClientInstallAccount;
 use Ankamon\Core\Db;
 use Ankamon\Core\DeviceAccounts;
 use Ankamon\Core\ExternalToolUpdates;
@@ -344,6 +345,11 @@ final class SchedulesApi
                 }
             }
             $job = self::keepSecrets($id, $job, $secretKeys, $user);
+        }
+        // İstemci kurulumunda bir kereliğine verilen Windows hesabı zamanlanmış göreve yazılmaz (kullanıcı isteği 2026-12-24): zamanlama
+        // Ayarlar ▸ Cihaz erişimi'ndeki hesapları kullanır.
+        if (in_array($job['type'] ?? '', ClientInstallAccount::JOB_TYPES, true)) {
+            unset($job['account'], $job['password']);
         }
         // Elle başlatılan görevin AYNI doğrulaması ve yetki denetimi.
         [$type, $feature, $title, $params, $needsDevices] = (new JobsApi())->spec(Request::fromBody($job), $user);

@@ -44,7 +44,7 @@ from ..executor import (accounts, backup, device_password, cast, diagnose, displ
 from ..anomaly import disk_health
 from ..anomaly import after_hours_scan
 from ..anomaly import scan as anomaly_scan_mod
-from ..executor import client_unenroll, components, linux_pkg_cache, pkg_track, screen_client_cache, sevenzip_cache, smart_cache
+from ..executor import auto_client_enroll, client_unenroll, components, linux_pkg_cache, pkg_track, screen_client_cache, sevenzip_cache, smart_cache
 from ..executor.jobs import _action_dir, _device_access, _claim, _targets, _write_one, _write_results
 from .. import platforms
 from . import device_media_jobs, stream
@@ -106,6 +106,9 @@ def _load_ext_job_types() -> tuple[dict, dict, dict, dict]:
     etkin eklentilerin parçalarını çağırır (_run_server_parts).
     SERVER_ENV = {ad: fn(aile) → {AD: değer}}: hazır işlemin action.json "server_env" sağlayıcısı (ör. Windows eklentisinin
     log istemcisi önbelleği — «Log sunucusunu ayarla»nın Windows betiğine paket adresi ve özetleri); _EXT_SERVER_ENV'e yazılır.
+    CLIENT_INSTALLERS = {aile: {"install": fn(conn, device_id, ip, hesaplar) → sonuç, "detect": fn(ip) → bool}}: yönetim servisi
+    olmayan bilgisayara istemciyi yönetici hesabıyla kuran yol («İstemci kur & güncelle» işi kullanır; kullanıcı isteği
+    2026-12-24) — executor.auto_client_enroll.REMOTE_INSTALLERS'a yazılır.
     Döner: (JOB_TYPES, SERVER_JOB_TYPES, JOB_RUNNERS, {tür: [(eklenti adı, fn), …]})."""
     import glob
     import importlib.util
@@ -131,6 +134,9 @@ def _load_ext_job_types() -> tuple[dict, dict, dict, dict]:
             for core_type, fn in (getattr(mod, "SERVER_JOB_PARTS", {}) or {}).items():
                 parts.setdefault(core_type, []).append((os.path.basename(os.path.dirname(worker_dir)), fn))
             _EXT_SERVER_ENV.update(getattr(mod, "SERVER_ENV", {}) or {})
+            for family, installer in (getattr(mod, "CLIENT_INSTALLERS", {}) or {}).items():
+                auto_client_enroll.REMOTE_INSTALLERS.setdefault(family, []).append(
+                    (os.path.basename(os.path.dirname(worker_dir)), installer))
         except Exception:
             log.exception("eklenti görev türleri yüklenemedi: %s", path)
     return types, server_types, runners, parts
@@ -1039,7 +1045,8 @@ def main() -> None:
     with db.connect() as conn:
         # Yürütücü bir görevin ortasında durduysa (yeniden başlatma) o görev sonsuza dek "çalışıyor" kalmasın.
         n = conn.execute(
-            "UPDATE jobs SET status = 'failed', finished_at = now(), summary = 'Yürütücü yeniden başladı; görev yarıda kaldı.'"
+            "UPDATE jobs SET status = 'failed', finished_at = now(), summary = 'Yürütücü yeniden başladı; görev yarıda kaldı.',"
+            " params = params - 'current' - 'new'"     # tek kullanımlık parolalar yarım kalan görevde de saklanmasın
             " WHERE status = 'running'").rowcount
         if n:
             log.warning("%d yarım görev başarısız işaretlendi", n)

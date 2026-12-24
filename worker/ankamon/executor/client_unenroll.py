@@ -29,7 +29,7 @@ Varlıklar / Akıllı Tahtalar sağ menüsü «İstemciyi kaldır…» onay penc
 items.json — ekran izleme, log yönlendirme, sensör, kilitler, hazır tutma hizmetleri, sertifika, bağlantı anahtarı, yönetim
 hesabı, yönetim servisi…; eklentiler ext/<ad>/client-unenroll/ ile ekler) cihazda kaldırılır, ardından Ankamon tarafı silinir:
 cihaz kaydı (devices) ve ona bağlı her şey (cihaza özel parola/kullanıcı, sabitlenmiş kimlik — FK CASCADE), onay bekleyen
-katılım istekleri. Varlık (net_devices) Varlıklar'da standart ağ varlığı olarak kalır. device_unenrollments satırı hem kaydı
+katılım istekleri. Varlık (net_devices) Varlıklar'da standart ağ varlığı olarak kalır (sonraki tarama ona yalnız varlık kaydı açar — göç 132). device_unenrollments satırı hem kaydı
 hem ENGELİ tutar: ağ taraması, loglardan cihaz bulma ve yönetim portu taraması aynı MAC'i sessizce yeniden istemci yapmaz
 (netscan/store.py devices_from_devices, tasks/devices_from_logs.py, tasks/asset_ssh_check.py — SQL device_unenrolled()).
 

@@ -88,6 +88,14 @@ class ScriptLookupTest(_Fixture):
         self.assertIsNone(platforms.ext_session_script("whoami", "windows", {"windows"}))   # eklenti kapalı
         self.assertIsNone(platforms.ext_session_script("yok", "windows"))
 
+    def test_include_line_is_replaced_by_the_other_script(self):
+        """«# @ekle <ad>»: Windows'un eski sürüm uyumluluğu oturum betiklerine böyle girer (kullanıcı isteği 2026-12-24)."""
+        base = os.path.join(self.tmp.name, "windows", "session")
+        with open(os.path.join(base, "probe.ps1"), "w", encoding="utf-8") as f:
+            f.write("'önce'\n# @ekle lock\n'sonra' # @ekle login\n# @ekle yok\n")
+        self.assertEqual(session_family.script_body("probe", "windows"),
+                         "'önce'\n# lock betiği\n'lock'\n\n'sonra' # @ekle login\n\n")
+
     def test_name_rules(self):
         self.assertTrue(session_family.name_valid("windows", "Konferans Salonu"))
         self.assertFalse(session_family.name_valid("windows", "a*b"))

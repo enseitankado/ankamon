@@ -119,7 +119,8 @@ final class LogStatsApi
              FROM logs GROUP BY host, from_ip"
         );
         $devices = Db::all(
-            "SELECT id, hostname, host(ip) AS ip, COALESCE(NULLIF(label,''), hostname, host(ip)) AS name FROM devices"
+            "SELECT id, hostname, host(ip) AS ip, COALESCE(NULLIF(label,''), hostname, host(ip)) AS name
+               FROM devices ORDER BY asset_only, id"   // yalnız varlık kaydı (göç 132) olağan cihazdan sonra eşleşir
         );
         $bytesTotal = Storage::relationBytes('logs');
 

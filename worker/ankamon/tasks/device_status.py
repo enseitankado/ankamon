@@ -83,7 +83,8 @@ def run(conn) -> None:
         f"""SELECT id, host(ip) AS ip, exporter_port, online AS was_online,
                   (shutdown_at IS NOT NULL AND (last_seen_at IS NULL OR last_seen_at < shutdown_at + interval '{SHUTDOWN_GRACE}'))
                   AS shut_down
-           FROM devices WHERE ip IS NOT NULL""").fetchall()
+           FROM devices WHERE ip IS NOT NULL AND NOT asset_only""").fetchall()
+    _sync_asset_only(conn)
     if not devices:
         return
     shut_down = {b["id"] for b in devices if b["shut_down"]}
@@ -127,6 +128,14 @@ def run(conn) -> None:
         _fails.pop(stale_id, None)
     for stale_id in set(_exporter_fails) - seen_ids:
         _exporter_fails.pop(stale_id, None)
+
+
+def _sync_asset_only(conn) -> None:
+    """Yalnız varlığı temsil eden kayıtlar (göç 132) YOKLANMAZ: 9100'e bağlanmak yazıcıda sayfa bastırır. Çevrim içi durumları ağ
+    taramasından alınır; hedefi «çevrim içi Windows» olan işler (istemci kurma) onları görebilsin."""
+    conn.execute(
+        """UPDATE devices b SET online = n.online, online_since = CASE WHEN n.online THEN now() END
+             FROM net_devices n WHERE b.asset_only AND n.mac = b.mac AND b.online IS DISTINCT FROM n.online""")
 
 
 def _mark_shut_down_offline(conn) -> None:
