@@ -49,6 +49,8 @@ _MAX_DATA_LINE = 16000
 # olup asıl hatayı gömüyordu (kullanıcı bildirdi 2026-12-04, WinFix işleri). Kayıtlar okunur metne çevrilir: hata/uyarı/bilgi
 # metni satır satır, ilerleme atılır.
 _CLIXML_MARK = "#< CLIXML"
+# PowerShell 2.0 yeni söz dizimli betiği hiç başlatamaz (iex ayrıştırma hatası): bağlantı sağlamken «bağlanılamadı» deniyordu.
+_PS_PARSE_RE = re.compile(r"ParserError: .*\[Invoke-Expression\]")
 _CLIXML_TEXT_RE = re.compile(r'<S S="(Error|Warning|Verbose|Debug|Information)">(.*?)</S>', re.S)
 _CLIXML_ESC_RE = re.compile(r"_x([0-9A-Fa-f]{4})_")
 _CLIXML_PREFIX = {"Warning": "UYARI: ", "Verbose": "AYRINTI: ", "Debug": "HATA AYIKLAMA: "}
@@ -57,7 +59,7 @@ _CLIXML_PREFIX = {"Warning": "UYARI: ", "Verbose": "AYRINTI: ", "Debug": "HATA A
 def clixml_lines(line: str) -> list[str] | None:
     """PowerShell CLIXML stderr satırını okunur satırlara çevirir; CLIXML değilse None. İlerleme kayıtları atılır
     (yalnız ilerleme içeren satır için boş liste döner)."""
-    text = line.strip()
+    text = line.strip().lstrip("\ufeff")   # PowerShell 2.0 akışın başına BOM koyar
     if text.startswith(_CLIXML_MARK):
         text = text[len(_CLIXML_MARK):].strip()
         if not text:
@@ -219,7 +221,7 @@ def run(device: dict, user: str, password: str, *, body: str, env: dict | None, 
     kept: list[str] = []
     dropped = 0
     err_tail: list[str] = []
-    timed_out = False
+    timed_out = old_powershell = False
     while open_pipes:
         try:
             kind, line = q.get(timeout=0.5)
@@ -245,6 +247,7 @@ def run(device: dict, user: str, password: str, *, body: str, env: dict | None, 
             continue
         if kind == "err":
             err_tail = (err_tail + [line])[-5:]
+            old_powershell = old_powershell or (not ready and bool(_PS_PARSE_RE.search(line)))
         if len(kept) < _MAX_LINES:
             kept.append(line)
             events.add(kind, line)
@@ -257,6 +260,10 @@ def run(device: dict, user: str, password: str, *, body: str, env: dict | None, 
 
     if timed_out:
         status, text, rc = "failed", f"Zaman aşımı: {timeout} sn içinde bitmedi, durduruldu.", None
+    elif old_powershell:
+        status = "failed"
+        text = ("Bu işlem cihazdaki PowerShell'de çalışmıyor: betik daha yeni bir sürüm istiyor (Windows 7 ve Server 2008 R2, PowerShell 2.0 "
+                "ile gelir).")
     elif not ready:
         status = "unreachable"
         if rc == 5:
