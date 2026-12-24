@@ -53,6 +53,8 @@ qx.Class.define("ankamon.ui.StatusBar", {
   extend: qx.ui.container.Composite,
 
   statics: {
+    /** Sunucu saati gerçek saatten bu kadar (sn) kaymışsa saat uyarı renginde, ipucunda uyarı (kullanıcı isteği 2026-12-24). */
+    CLOCK_WARN_SEC: 10,
     STORAGE_KEY: "ankamon.statusbar.height",
     DEFAULT_HEIGHT: 160,
     MIN_HEIGHT: 80,
@@ -705,6 +707,8 @@ qx.Class.define("ankamon.ui.StatusBar", {
     __clockSkew: null,
     __clockTz: null,
     __clockTip: null,
+    __clockCheck: null,
+    __clockUptime: null,
 
     /** Sunucu saati: yanıttaki sunucu zamanından tarayıcı saati farkı (skew) ve saat dilimi; gösterim __showClock. */
     __takeServerTime(s) {
@@ -713,10 +717,17 @@ qx.Class.define("ankamon.ui.StatusBar", {
       }
       this.__clockSkew = s.server_time - Date.now() / 1000;
       this.__clockTz = { name: s.server_tz || "", offset: s.server_tz_offset || 0 };
+      this.__clockCheck = s.clock_check || null;
+      // Açık kalma süresi: yanıttaki değer + o andan beri geçen (ipucu saniyede bir yenilenir).
+      this.__clockUptime = typeof s.host_uptime === "number" ? { sec: s.host_uptime, at: Date.now() / 1000 } : null;
       this.__showClock();
     },
 
-    /** Sunucunun yerel saatiyle "26.11.2026 10:15:03" (saat dilimi sunucununki; UTC alanlarıyla kaydırılarak). */
+    /**
+     * Çubukta yalnız sunucunun saati («10:15»); tam tarih ve saat, saat dilimi, sunucu saatinin gerçek saatten farkı (sunucunun
+     * NTP/HTTP ölçümü — ClockCheck), ana makinenin açık kalma süresi ve bu bilgisayarın saat farkı ipucunda (kullanıcı isteği
+     * 2026-12-24). Saat dilimi sunucununki: UTC alanlarıyla kaydırılarak. Fark eşiği aşılınca saat uyarı renginde.
+     */
     __showClock() {
       if (this.__clockSkew === null || !this.__clock) {
         return;
@@ -724,21 +735,49 @@ qx.Class.define("ankamon.ui.StatusBar", {
       const tz = this.__clockTz;
       const at = new Date((Date.now() / 1000 + this.__clockSkew + tz.offset) * 1000);
       const p2 = n => String(n).padStart(2, "0");
-      const date = `${p2(at.getUTCDate())}.${p2(at.getUTCMonth() + 1)}.${at.getUTCFullYear()}`;
+      const DAYS = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
+      const date = `${p2(at.getUTCDate())}.${p2(at.getUTCMonth() + 1)}.${at.getUTCFullYear()} ${DAYS[at.getUTCDay()]}`;
       const time = `${p2(at.getUTCHours())}:${p2(at.getUTCMinutes())}:${p2(at.getUTCSeconds())}`;
-      this.__clock.setValue(`${date} ${time}`);
       const off = tz.offset;
       const utc = `UTC${off < 0 ? "−" : "+"}${p2(Math.floor(Math.abs(off) / 3600))}:${p2(Math.floor(Math.abs(off) % 3600 / 60))}`;
+      const esc = qx.bom.String.escape;
+      const warn = t => `<span style="color:#e8590c;font-weight:600">⚠ ${t}</span>`;
+      const fmtSec = v => Math.abs(v) >= 120 ? ankamon.util.Format.span(Math.abs(v)) : `${Math.abs(v).toFixed(Math.abs(v) < 10 ? 1 : 0).replace(".", ",")} sn`;
+      const lines = ["<b>Ankamon sunucusunun tarihi ve saati</b>", `${date} <b>${time}</b>`, `Saat dilimi: ${esc(tz.name)} (${utc})`];
+      // Sunucu saati gerçek saatten CLOCK_WARN_SEC'ten çok kaymışsa uyarı (loglar, zamanlanmış işler bu saatle çalışır).
+      const c = this.__clockCheck;
+      let bad = false;
+      if (c && typeof c.offset === "number") {
+        const when = c.checked_at ? ` · ${ankamon.util.Format.span(Date.now() / 1000 - c.checked_at)} önce` : "";
+        if (Math.abs(c.offset) >= ankamon.ui.StatusBar.CLOCK_WARN_SEC) {
+          bad = true;
+          lines.push(warn(`Sunucunun saati gerçek saatten ${fmtSec(c.offset)} ${c.offset > 0 ? "ileri" : "geri"}`) +
+            `<br><span style="opacity:.75">Ölçüm: ${esc(c.source || "")}${when}. Sunucunun saat eşitlemesini (NTP) denetleyin.</span>`);
+        } else {
+          lines.push(`Gerçek saatle uyumlu (fark ${fmtSec(c.offset)}) <span style="opacity:.75">— ${esc(c.source || "")}${when}</span>`);
+        }
+      } else if (c && c.checked_at) {
+        lines.push(`<span style="opacity:.75">Gerçek saatle karşılaştırılamadı: internet saat sunucusuna ulaşılamadı.</span>`);
+      }
+      if (this.__clockUptime) {
+        const up = this.__clockUptime.sec + (Date.now() / 1000 - this.__clockUptime.at);
+        lines.push(`Açık kalma süresi: ${ankamon.util.Format.span(up)} <span style="opacity:.75">(son açılış ` +
+          `${ankamon.util.Format.dateTime((Date.now() / 1000 - up) * 1000)})</span>`);
+      }
       const skew = Math.round(this.__clockSkew);
-      const tip = `Ankamon sunucusunun tarihi ve saati\nSaat dilimi: ${tz.name} (${utc})` +
-        (Math.abs(skew) >= 30 ? `\nDikkat: bu bilgisayarın saati sunucudan ${Math.abs(skew)} sn ${skew > 0 ? "geri" : "ileri"}` : "");
+      if (Math.abs(skew) >= 30) {
+        lines.push(warn(`Bu bilgisayarın saati sunucudan ${fmtSec(skew)} ${skew > 0 ? "geri" : "ileri"}`));
+      }
+      this.__clock.setValue(`${bad ? "⚠ " : ""}${time.slice(0, 5)}`);
+      this.__clock.setTextColor(bad ? "app-warn" : "app-muted");
+      const tip = `<div style="white-space:nowrap">${lines.join("<br>")}</div>`;
       if (this.__clockTip !== tip) {
         this.__clockTip = tip;
-        const old = this.__clock.getToolTip();
-        this.__clock.setToolTip(ankamon.ui.ToolTipPolicy.wrapped(tip));
-        if (old) {
-          old.dispose();
+        if (!this.__clock.getToolTip()) {
+          // Tek ipucu nesnesi: içerik saniyede bir değişir, görünür ipucu yerinde güncellenir (kapanıp açılmaz).
+          this.__clock.setToolTip(new qx.ui.tooltip.ToolTip("").set({ rich: true }));
         }
+        this.__clock.getToolTip().setLabel(tip);
       }
     },
     __usersTimer: null,
