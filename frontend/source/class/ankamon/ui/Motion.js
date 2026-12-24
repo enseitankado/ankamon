@@ -50,6 +50,12 @@ qx.Class.define("ankamon.ui.Motion", {
       root.getWindows().forEach(win => this.__watchWindow(win));
       root.addListener("windowAdded", e => this.__watchWindow(e.getData()));
       [qx.ui.menu.Menu, qx.ui.popup.Popup].forEach(clazz => this.__watchPopups(clazz.prototype));
+      // qx'in ve Fluent temasının kendi hareketleri (menü, sekme çizgisi) hareketi azaltmış kullanıcıda anında son hâline geçer.
+      const css = qx.bom.element.AnimationCss;
+      const animate = css.animate;
+      css.animate = function(el, desc, duration) {
+        return ankamon.ui.PageSwitch.reducedMotion() ? animate.call(this, el, desc, 1) : animate.call(this, el, desc, duration);
+      };
     },
 
     __watchWindow(win) {

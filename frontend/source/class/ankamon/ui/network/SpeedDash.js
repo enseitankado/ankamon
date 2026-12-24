@@ -155,7 +155,7 @@ qx.Class.define("ankamon.ui.network.SpeedDash", {
 .ank-sd-pbar.run i{background-size:200% 100%;animation:ank-sd-shine 1.6s linear infinite}
 @keyframes ank-sd-shine{from{background-position:0 0}to{background-position:-200% 0}}
 .ank-sd-steps{display:flex;gap:6px;margin-top:7px}
-.ank-sd-step{flex:1;text-align:center;padding:3px 0;border-radius:12px;font-size:12px;border:1px solid rgba(128,128,128,.28);opacity:.55;transition:all .3s}
+.ank-sd-step{flex:1;text-align:center;padding:3px 0;border-radius:12px;font-size:12px;border:1px solid rgba(128,128,128,.28);opacity:.55;transition:opacity .3s,background-color .3s,border-color .3s,color .3s}
 .ank-sd-step.act{opacity:1;border-color:var(--c);color:var(--c);font-weight:600;background:rgba(128,128,128,.08)}
 .ank-sd-step.done{opacity:1;border-color:transparent;background:var(--c);color:#fff}
 .ank-sd-gauges{display:flex;gap:8px;flex:1;min-width:0}
@@ -175,13 +175,14 @@ qx.Class.define("ankamon.ui.network.SpeedDash", {
 .ank-sd-gsub{font-size:12px;min-height:17px;opacity:.78}
 .ank-sd-top{display:flex;gap:10px;align-items:stretch}
 .ank-sd-chips{display:flex;flex-direction:column;gap:6px;width:150px;flex:none;justify-content:center}
-.ank-sd-chip{cursor:pointer;border:1px solid rgba(128,128,128,.3);border-radius:7px;padding:5px 8px;font-size:12px;background:rgba(128,128,128,.05);transition:all .2s;display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden}
+.ank-sd-chip{cursor:pointer;border:1px solid rgba(128,128,128,.3);border-radius:7px;padding:5px 8px;font-size:12px;background:rgba(128,128,128,.05);transition:background-color .2s,border-color .2s,box-shadow .2s;display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden}
 .ank-sd-chip span{overflow:hidden;text-overflow:ellipsis}
 .ank-sd-dot{width:8px;height:8px;border-radius:50%;flex:none;background:rgba(128,128,128,.5)}
 .ank-sd-chip.cur{background:#2f80ed;border-color:#2f80ed;color:#fff;font-weight:600;box-shadow:0 0 0 3px rgba(47,128,237,.28)}
 .ank-sd-chip.cur .ank-sd-dot{background:#fff}
 .ank-sd-dot.ok{background:#16a34a}.ank-sd-dot.err{background:#dc2626}.ank-sd-dot.cur{background:#2f80ed;animation:ank-sd-blink 1s ease-in-out infinite}
 @keyframes ank-sd-blink{50%{opacity:.3}}
+@media (prefers-reduced-motion:reduce){.ank-sd-pbar.run i,.ank-sd-dot.cur{animation:none}.ank-sd-step,.ank-sd-chip{transition:none}}
 .ank-sd-chip:hover{background:rgba(128,128,128,.14)}
 .ank-sd-chip.sel{border-color:${C.down};box-shadow:0 0 0 1px ${C.down} inset;background:rgba(47,128,237,.1)}
 .ank-sd-chip b{font-weight:600}

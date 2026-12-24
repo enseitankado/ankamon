@@ -114,7 +114,7 @@ qx.Class.define("ankamon.ui.devices.ScreenFrame", {
         const style = document.createElement("style");
         style.id = "ankamon-screen-expanded-css";
         style.textContent = ".ankamon-screen-expanded { position: fixed !important; left: 0 !important; top: 0 !important; " +
-          "width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important; " +
+          "width: 100vw !important; height: 100vh !important; height: 100dvh !important; max-width: none !important; max-height: none !important; " +
           "z-index: 2147483000 !important; background: #000; }" +
           "html.ankamon-screen-spread .ank-stage::after { display: none !important; }" +
           "html.ankamon-screen-spread .ankamon-statusbar { visibility: hidden !important; }" +

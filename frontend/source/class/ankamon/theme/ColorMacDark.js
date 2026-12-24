@@ -29,6 +29,7 @@ qx.Theme.define("ankamon.theme.ColorMacDark", {
     "app-muted": "#98989D",
     "app-ok": "#32D74B",
     "app-warn": "#FF9F0A",
-    "app-error": "#FF453A"
+    "app-error": "#FF453A",
+    "light-background": "#38383A" // bölme çizgisi; Fluent koyu paletinde de açık mavi kalmış (2026-12-24)
   })
 });
