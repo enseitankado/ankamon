@@ -125,6 +125,7 @@ frontend:
       ankamon-8: { description: "Ankamon 8 — koyu kiple kullanın", css: "$THEMES/macos-dark.css" }
       ankamon-9: { description: "Ankamon 9", css: "$THEMES/macos-light.css" }
       ankamon-10: { description: "Ankamon 10", css: "$THEMES/macos-light.css" }
+      ankamon-11: { description: "Ankamon 11 — koyu kiple kullanın", css: "$THEMES/macos-dark.css" }
       macos-dark: { description: "macOS Koyu — koyu kiple kullanın", css: "$THEMES/macos-dark.css" }
       gnome-light: { description: "GNOME Açık (Linux)", css: "$THEMES/gnome-light.css" }
       gnome-dark: { description: "GNOME Koyu (Linux) — koyu kiple kullanın", css: "$THEMES/gnome-dark.css" }
