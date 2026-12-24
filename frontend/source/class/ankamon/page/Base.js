@@ -551,6 +551,8 @@ qx.Class.define("ankamon.page.Base", {
 
     /** Son yenilemenin başladığı an (epoch ms; 0: hiç yenilenmedi) — bkz. _autoRefresh. */
     __refreshedAt: 0,
+    /** Son yenileme hatasının penceresi (bkz. refresh). */
+    __errorWindow: null,
 
     /**
      * Shell sayfayı her gösterdiğinde çağırır.
@@ -567,8 +569,11 @@ qx.Class.define("ankamon.page.Base", {
         await this._refresh();
         return true;
       } catch (e) {
-        if (e.status !== 401) {
-          ankamon.ui.Dialog.error(e);
+        // Sunucuya ulaşılamıyorsa pencere açılmaz: durumu io.Connection bildirir, dönünce sayfa tazelenir. Kendini yenileyen sayfa
+        // öteki hatalarda da, önceki hata penceresi açık dururken üstüne yenisini açmaz.
+        const open = this.__errorWindow && !this.__errorWindow.isDisposed() && this.__errorWindow.isVisible();
+        if (e.status !== 401 && !e.offline && !open) {
+          this.__errorWindow = ankamon.ui.Dialog.error(e);
         }
         return false;
       }
@@ -585,7 +590,8 @@ qx.Class.define("ankamon.page.Base", {
     /**
      * Sayfayı belirli aralıkla yeniler — yalnız görünürken (kullanıcı isteği 2026-12-23: başka sayfadayken de her sayfa kendi
      * verisini çekip gizli tablosunu çiziyordu). Arada kaçırdığını, yeniden görününce bir kez yenileyerek kapatır; menüden
-     * açılışta Shell zaten yenilediğinden ikinci istek atılmaz.
+     * açılışta Shell zaten yenilediğinden ikinci istek atılmaz. Tarayıcı sekmesi arkadayken de yenilenmez (kullanıcı isteği
+     * 2026-12-24), öne gelince geciken yenileme hemen yapılır.
      * @param ms {Integer} aralık
      * @param hidden {Function?} sayfa gizliyken yenileme yerine çağrılır
      * @return {qx.event.Timer} kapatmak çağırana aittir (destruct)
@@ -594,17 +600,23 @@ qx.Class.define("ankamon.page.Base", {
       const timer = new qx.event.Timer(ms);
       timer.addListener("interval", () => {
         if (this.isSeeable()) {
-          this.refresh();
+          if (!document.hidden) {
+            this.refresh();
+          }
         } else if (hidden) {
           hidden();
         }
       });
       timer.start();
-      this.addListener("appear", () => qx.event.Timer.once(() => {
-        if (!this.isDisposed() && this.__refreshedAt && Date.now() - this.__refreshedAt > ms) {
+      const catchUp = () => {
+        if (this.isDisposed()) {
+          document.removeEventListener("visibilitychange", catchUp);
+        } else if (this.isSeeable() && !document.hidden && this.__refreshedAt && Date.now() - this.__refreshedAt > ms) {
           this.refresh();
         }
-      }, this, 0));
+      };
+      this.addListener("appear", () => qx.event.Timer.once(catchUp, this, 0));
+      document.addEventListener("visibilitychange", catchUp);
       return timer;
     },
 

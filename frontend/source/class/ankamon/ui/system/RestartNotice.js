@@ -41,6 +41,11 @@ qx.Class.define("ankamon.ui.system.RestartNotice", {
       }
     },
 
+    /** Planlı yeniden başlatma penceresi açık mı (bağlantı kopması ayrıca bildirilmez — bkz. io.Connection). */
+    isOpen() {
+      return !!this.__win;
+    },
+
     __open() {
       const D = ankamon.ui.Dialog;
       const win = D.window("Ankamon yeniden başlayacak", 400);
