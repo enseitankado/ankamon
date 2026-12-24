@@ -194,7 +194,10 @@ qx.Class.define("ankamon.page.Network", {
       // ipucunda eski → yeni; «İstemci kur & güncelle» ile güncellenir. En sona eklendi (alt satırlar sabit sıra); başta gizli.
       { id: "enroll_version", label: "Kurulum sürümü", width: 130, hidden: true,
         hint: "İstemciyi ekleyen kurulum (katılım) betiğinin bu cihazdaki sürümü. Son sürümün altındaysa ⬆ ile işaretlenir ve " +
-          "ipucunda eski → yeni gösterilir; hazır komut «İstemci kur & güncelle» ile en güncel betikle yeniden kurulur." }
+          "ipucunda eski → yeni gösterilir; hazır komut «İstemci kur & güncelle» ile en güncel betikle yeniden kurulur." },
+      // Erişim (kullanıcı isteği 2026-12-25): Durum ve Yönetilebilir'den ayrı, kendiliğinden belirlenir (göç 135). En sona eklendi.
+      { id: "access", label: "Erişim", width: 120, choices: true,
+        hint: "Ankamon varlığa IP ile ulaşabiliyor mu: «Yalnız görünür» varlık ağda ARP ile görülür ama IP ile ulaşılamaz" }
     ]);
     this.__model = new ankamon.ui.table.GroupModel(() => this.__apply());
     this.__table = this._createTable(this.__columns, { checkable: true, storageKey: "network.columns", model: this.__model, persistSort: true });
@@ -204,7 +207,7 @@ qx.Class.define("ankamon.page.Network", {
     // 2026-11-30; bkz. ui.table.GroupRowRenderer). ▸ sütunu: satırın açılabildiğini gösteren ok daha büyük.
     // Açılan grup tek blok: aralarında yatay çizgi yok, alt satırlar üst satırın zemininde; onay kutusu da yok (checkableRow
     // → ui.table.CheckRenderer) — kullanıcı isteği 2026-12-04.
-    this.__table.setDataRowRenderer(new ankamon.ui.table.GroupRowRenderer(row => typeof row[0] !== "number", true, true));
+    this.__table.setDataRowRenderer(new ankamon.ui.table.GroupRowRenderer(row => /^[hs]:/.test(String(row[0])), true, true));
     this.__table.getTableColumnModel().setDataCellRenderer(2, new ankamon.ui.table.ExpandArrowRenderer());
     // "Durum" sütunu: çevrim içi yeşil, çevrim dışı kırmızı (bkz. ui.table.StatusRenderer).
     // Sütun indeksi: id + onay kutusu (2) + "exp" (0) + "status" (1) = 3.
@@ -281,9 +284,12 @@ qx.Class.define("ankamon.page.Network", {
     }, "Gözlendi"));
     this.__columns.forEach(column => {
       const hint = column.cellHint;
-      if (hint) {
-        column.cellHint = (row, value) => (deviceRow(row) ? (typeof hint === "function" ? hint(row, value) : hint) : null);
-      }
+      column.cellHint = (row, value) => {
+        if (row[0] === ankamon.page.Network.VISIBLE_ROW) {
+          return "Tıklayınca açılır, yeniden tıklayınca kapanır. " + Ops.VISIBLE_ONLY_TIP;
+        }
+        return hint && deviceRow(row) ? (typeof hint === "function" ? hint(row, value) : hint) : null;
+      };
     });
     ankamon.page.Base.setCellHints(this.__table, this.__columns);
     // Süzgeçler görünüm başına saklanır: Varlıklar ve her varlık grubu kendi süzgeciyle açılır (bkz. setGroup).
@@ -299,6 +305,15 @@ qx.Class.define("ankamon.page.Network", {
         return;
       }
       const id = this.__model.getValue(0, row);
+      if (id === ankamon.page.Network.VISIBLE_ROW) {
+        // Çift tıklamanın ikinci tıklaması açılanı geri kapatmasın.
+        if (Date.now() - this.__visibleTapAt > 400) {
+          this.__visibleTapAt = Date.now();
+          this.__visibleOpen = !this.__visibleOpen;
+          this.__keepChecks(() => this.__apply());
+        }
+        return;
+      }
       if (typeof id !== "number") {
         return;
       }
@@ -383,6 +398,8 @@ qx.Class.define("ankamon.page.Network", {
   },
 
   statics: {
+    /** Yalnız görünür varlıkların özet satırının kimliği (bkz. __apply). */
+    VISIBLE_ROW: "v:0",
     STATE_MS: 3000,
     // Tarama sürerken ilerleme çubuğu akıcı ilerlesin diye daha sık okunur.
     STATE_FAST_MS: 700,
@@ -620,6 +637,7 @@ qx.Class.define("ankamon.page.Network", {
             field.setValue("");
           }
         });
+        this.__visibleOpen = this.__visibleOpen || ankamon.ui.network.Ops.visibleOnly(hit.device); // özet satırında toplanmış olabilir
         this.__apply();
         index = indexOf();
         if (index < 0) {
@@ -650,6 +668,10 @@ qx.Class.define("ankamon.page.Network", {
     __devices: null,
     __rows: null,
     __shownDevices: null,
+    /** Yalnız görünür varlıkların özet satırı açık mı; özet satırında toplanan (listelenmeyen) varlık sayısı. */
+    __visibleOpen: false,
+    __visibleTapAt: 0,
+    __collapsedCount: 0,
     __focusMac: null,
     __focusUntil: 0,
     __expanded: null,
@@ -959,7 +981,7 @@ qx.Class.define("ankamon.page.Network", {
           d.network_name || "",
           ankamon.page.Network.brandModel(d),
           ankamon.ui.network.PerfScore.text(d)
-        ].concat(ankamon.ui.network.HardwareColumns.cells(d)).concat([ankamon.page.Devices.enrollVersionText(d)])
+        ].concat(ankamon.ui.network.HardwareColumns.cells(d)).concat([ankamon.page.Devices.enrollVersionText(d), Ops.accessText(d)])
       }));
       this.__apply();
       this.__maybeGroupTip(data.devices);
@@ -997,6 +1019,7 @@ qx.Class.define("ankamon.page.Network", {
       const online = devices.filter(d => d.online).length;
       this.__note.setValue((group ? `<b>${qx.bom.String.escape(this.__groupLabel(group))}</b> ${group.parent_id ? "alt grubu" : "grubu"}: ` : "") +
         `${devices.length} cihaz, ${online} çevrim içi, ${devices.length - online} çevrim dışı.` +
+        (this.__collapsedCount ? ` Ayrıca ${this.__collapsedCount} yalnız görünür varlık (listenin sonundaki özet satırında).` : "") +
         (group && ankamon.ui.network.GroupAutoRules.ofGroup(group) ? ` <span title="Grup ▾ ▸ Otomatik üyelik… ile değiştirilebilir">` +
           `Otomatik üyelik açık: ${ankamon.ui.network.GroupAutoRules.summaryHtml(group)}.</span>` : "") +
         (this.__netNote ? " " + this.__netNote : ""));
@@ -1048,12 +1071,35 @@ qx.Class.define("ankamon.page.Network", {
         shown = shown.slice().sort((a, b) => ankamon.page.Network.defaultOrder(a.device, b.device));
       }
 
+      // Yalnız görünür varlıklar varsayılan listede tek özet satırında toplanır (kullanıcı isteği 2026-12-25); satıra tıklayınca
+      // açılır. Süzgeç yazılmışsa, bir grup ya da tek ağ seçiliyse doğrudan listelenir: orada aranan onlardır. Ankamon'un
+      // yönettiği cihaz (cihaz kaydı var) toplanmaz — araç çubuğu ve Ekranlar listedeki satırlardan beslenir.
+      const collapsible = !group && !colFilters.length && !this.__networkId;
+      const quiet = collapsible ? shown.filter(r => ankamon.ui.network.Ops.visibleOnly(r.device) && !this.__managedFor(r.device)) : [];
+      if (quiet.length) {
+        const set = new Set(quiet);
+        const listed = shown.filter(r => !set.has(r));
+        shown = this.__visibleOpen ? listed.concat(quiet) : listed;
+      }
+      this.__collapsedCount = this.__visibleOpen ? 0 : quiet.length;
       this.__shownDevices = shown.map(r => r.device);
       const out = [];
       const blank = this.__columns.map(() => "");
       const ix = id => 2 + this.__columns.findIndex(c => c.id === id); // alt satır hücreleri sütun kimliğiyle
+      const summary = () => {
+        const cells = [ankamon.page.Network.VISIBLE_ROW, false].concat(blank);
+        const online = quiet.filter(r => r.device.online).length;
+        cells[2] = this.__visibleOpen ? "▾" : "▸";
+        cells[ix("name")] = `Yalnız görünür: ${quiet.length} varlık`;
+        cells[ix("type")] = `${online} açık, ${quiet.length - online} kapalı`;
+        cells[ix("access")] = "Yalnız görünür";
+        out.push(cells);
+      };
       shown.forEach(row => {
         const d = row.device;
+        if (row === quiet[0]) {
+          summary(); // açık özet: satırı, topladığı varlıkların hemen üstünde
+        }
         const subCount = d.services.length + (d.shares ? d.shares.length : 0);
         const open = this.__expanded.has(d.id) && subCount;
         row.cells[2] = subCount ? (open ? "▾" : "▸") : "";
@@ -1077,6 +1123,9 @@ qx.Class.define("ankamon.page.Network", {
           });
         }
       });
+      if (quiet.length && !this.__visibleOpen) {
+        summary();
+      }
       this.__model.setData(out, false);
       this.__updateNote();
       if (this.__screens && this.__screens.isVisible()) {
@@ -1732,7 +1781,11 @@ qx.Class.define("ankamon.page.Network", {
       }
     },
 
-    /** "Ağlar" düğmesinin menüsü: ağ başına alt menü (bkz. ui.network.Ops.networkMenu). */
+    /**
+     * "Ağlar" düğmesinin menüsü: ağ başına alt menü (bkz. ui.network.Ops.networkMenu). Sunucu arabirimlerinin ağları eth0, eth1,
+     * eth2… sırasıyla; IP/maskesi hiçbir arabirimin kapsamına girmeyen, ARP ya da DHCP duyumuyla bulunmuş bloklar tek başlığın
+     * altında (kullanıcı isteği 2026-12-25).
+     */
     __openNetworksMenu(button) {
       const Ops = ankamon.ui.network.Ops;
       const nets = this.__networks || [];
@@ -1743,16 +1796,28 @@ qx.Class.define("ankamon.page.Network", {
       // Her ağın solunda kendi renginde ağ simgesi (kullanıcı isteği 2026-12-03): en kalabalık ağ yeşil; Ekranlar
       // kutucuklarındaki ağ simgeleri aynı renkleri kullanır (bkz. Ops.networkColors / colorNetifs).
       const colors = Ops.networkColors(nets);
-      nets.forEach(net => {
+      const addNet = (target, net) => {
         const label = `${Ops.networkLabel(net)} (${net.online}/${net.devices})` + (net.attached ? "" : " — bağlı değil") +
-          (net.source && net.source !== "iface" ? ` — kendiliğinden bulundu (${net.source === "dhcp" ? "DHCP" : "ARP"}, ${net.scan_iface})` : "") +
+          (Ops.isInterfaceNetwork(net) ? "" : ` — ${net.source === "dhcp" ? "DHCP" : "ARP"}${net.scan_iface ? `, ${net.scan_iface}` : ""}`) +
           (net.scan_enabled ? "" : " — tarama kapalı");
         const item = ankamon.ui.DeviceOps.menuButton(Ops.networkIcon(colors.get(net.id)), label, null,
           Ops.networkMenu(net, () => this.refresh()));
         // İpucu: ağ adresi, maske, geçit, sunucunun IP'leri, DHCP ayarları alt alta (kullanıcı isteği 2026-12-23; bkz. Ops.networkTip).
         item.setToolTipText(Ops.networkTip(net));
-        menu.add(item);
-      });
+        target.add(item);
+      };
+      Ops.sortNetworks(nets.filter(net => Ops.isInterfaceNetwork(net))).forEach(net => addNet(menu, net));
+      const heard = nets.filter(net => !Ops.isInterfaceNetwork(net));
+      if (heard.length) {
+        const sum = key => heard.reduce((total, net) => total + (Number(net[key]) || 0), 0);
+        const sub = new qx.ui.menu.Menu();
+        Ops.sortNetworks(heard).forEach(net => addNet(sub, net));
+        const parent = ankamon.ui.DeviceOps.menuButton(Ops.networkIcon(Ops.NET_UNKNOWN_COLOR),
+          `Kapsam dışı ağlar — ARP duyumları (${sum("online")}/${sum("devices")})`, null, sub);
+        parent.setToolTipText("Sunucunun hiçbir arabiriminin IP/maskesiyle kapsamadığı, kablodaki ARP ya da DHCP trafiğinden bulunan " +
+          "adres blokları. Buradaki cihazlar ağda görünür ama sunucudan IP ile ulaşılamayabilir.");
+        menu.add(parent);
+      }
       // Hız testi (kullanıcı isteği 2026-12-14): ağa değil sunucunun bütün arabirimlerine ait olduğundan ağ listesinin altında.
       if (nets.length) {
         menu.add(new qx.ui.menu.Separator());
@@ -1780,16 +1845,17 @@ qx.Class.define("ankamon.page.Network", {
       const whose = checked.length ? "işaretli" : "listedeki";
       if (this._can("network.manage")) {
         add(ICON.add || "＋", "Varlık ekle…", () => this.__edit(null));
-        const pingable = targets.filter(d => d.ip);
+        const pingable = targets.filter(ankamon.ui.network.Ops.canReach);
+        const scannable = targets.filter(d => !ankamon.ui.network.Ops.visibleOnly(d));
         if (pingable.length) {
           menu.add(new qx.ui.menu.Separator());
           add("⇄", `Ping... (${whose} ${pingable.length} varlık)`, () => ankamon.ui.network.PingWindow.show(pingable));
         }
-        if (targets.length) {
+        if (scannable.length) {
           if (!pingable.length) {
             menu.add(new qx.ui.menu.Separator());
           }
-          add("⟳", `Servisleri tara (${whose} ${targets.length} varlık)`, () => this.__scanServices(targets));
+          add("⟳", `Servisleri tara (${whose} ${scannable.length} varlık)`, () => this.__scanServices(scannable));
         }
       }
       if ((this.__devices || new Map()).size) {
@@ -1807,6 +1873,16 @@ qx.Class.define("ankamon.page.Network", {
       const ICON = ankamon.ui.Shell.ICON;
       const add = (icon, label, handler) => menu.add(ankamon.ui.DeviceOps.menuButton(icon, label, handler));
       const count = devices.length > 1 ? ` (${devices.length} cihaz)` : "";
+      // IP isteyen maddeler (kullanıcı isteği 2026-12-25): yalnız görünür varlıklar atlanır, hepsi öyleyse madde kapalıdır.
+      const reachable = devices.filter(d => !ankamon.ui.network.Ops.visibleOnly(d));
+      const reachCount = reachable.length > 1 ? ` (${reachable.length} cihaz)` : "";
+      const addIp = (icon, label, handler, on = reachable.length > 0) => {
+        const item = ankamon.ui.DeviceOps.menuButton(icon, label, handler);
+        if (!on) {
+          item.set({ enabled: false, showToolTipWhenDisabled: true, toolTipText: ankamon.ui.network.Ops.VISIBLE_ONLY_TIP });
+        }
+        menu.add(item);
+      };
       // İstemciyi kaldır… (kullanıcı isteği 2026-12-10): yalnız cihaz kaydı olan (yönetilen istemci) satırlarda; seçimde kaydı olmayan
       // varlıklar atlanır. Ankamon izleri cihazdan kaldırılır, kayıt silinir, varlık standart ağ varlığı olarak kalır.
       const unenroll = this.__managed
@@ -1820,13 +1896,14 @@ qx.Class.define("ankamon.page.Network", {
       // NetBIOS/SMB portu açıksa ağ paylaşımlarını tara (ayrı kanal).
       const smb = device.services.some(s => [139, 445].includes(s.port));
       if (smb && this._can("network.manage")) {
-        add("📁", "Ağ paylaşımlarını tara" + count, () => this.__scanShares(devices));
+        addIp("📁", "Ağ paylaşımlarını tara" + reachCount, () => this.__scanShares(reachable));
       }
       const web = device.services.find(s => s.proto === "tcp" && [80, 443, 8080, 8443].includes(s.port));
       if (web && device.ip) {
         const scheme = [443, 8443].includes(web.port) ? "https" : "http";
         // Aynı ağdaysa yeni sekmede, değilse konteyner vekiliyle pencerede (bkz. ui.network.Ops.openWeb).
-        add("⇗", `Web arayüzünü aç (${web.port})`, () => ankamon.ui.network.Ops.openWeb(device, web.port, scheme));
+        addIp("⇗", `Web arayüzünü aç (${web.port})`, () => ankamon.ui.network.Ops.openWeb(device, web.port, scheme),
+          ankamon.ui.network.Ops.canReach(device));
       }
       if (device.ip) {
         add(ICON.copy, "IP adresini kopyala", () => ankamon.util.Clipboard.copy(device.ip));
@@ -1857,12 +1934,12 @@ qx.Class.define("ankamon.page.Network", {
       const extEdits = this.__assetEditItems(device, devices);
       if (this._can("network.manage")) {
         menu.add(new qx.ui.menu.Separator());
-        const pingable = devices.filter(d => d.ip);
-        if (pingable.length) {
-          add("⇄", "Ping..." + (pingable.length > 1 ? ` (${pingable.length} cihaz)` : ""),
-            () => ankamon.ui.network.PingWindow.show(pingable));
+        const pingable = reachable.filter(d => d.ip);
+        if (devices.some(d => d.ip)) {
+          addIp("⇄", "Ping..." + (pingable.length > 1 ? ` (${pingable.length} cihaz)` : ""),
+            () => ankamon.ui.network.PingWindow.show(pingable), pingable.length > 0);
         }
-        add("⟳", "Servisleri tara" + count, () => this.__scanServices(devices));
+        addIp("⟳", "Servisleri tara" + reachCount, () => this.__scanServices(reachable));
         // Varlık grupları: Gruba ekle ▸ (var olan gruplar + yeni grup), Gruptan çıkar ▸ (bkz. __addGroupItems).
         this.__addGroupItems(menu, devices, count);
         // «Düzenle» → «Varlığı düzenle» (kullanıcı isteği 2026-12-15: altındaki eklenti düzenleme maddelerinden ayrılsın).

@@ -43,7 +43,12 @@
  *    Sistem ▸ Ayarlar ▸ Cihaz güveni'nde (ui.devices.SshTrustPanel) bekler. Kod süreli ve cihaz sayısı sınırlıdır; iptal edilebilir.
  *    Açıkken 5 sn'de bir tazelenir: betiğin kaç kez çekildiği ve katılan cihazlar canlı görünür.
  *
- * İki sekmede de Ayarlar ▸ Cihaz erişimi (uzaktan kurulumda kullanılan yönetici hesapları) ve Cihaz güveni düğmeleri vardır.
+ *
+ * Kodun bitişi (kullanıcı isteği 2026-12-25): ekrandaki kodla istemci eklendikçe pencerenin ortasında kalan sayı bildirilir; son
+ * istemci de eklenince «artık kullanılamaz» bildirimiyle kodun kutusu kalkar. Biten kod hiçbir oturumda listelenmez (göç 134).
+ *
+ * Ayarlar ▸ Cihaz erişimi (uzaktan kurulumda kullanılan yönetici hesapları) ve Cihaz güveni düğmeleri pencerenin alt satırında,
+ * Kapat'ın solundadır (kullanıcı isteği 2026-12-25); iki sekmede de görünürler.
  */
 qx.Class.define("ankamon.ui.devices.EnrollDialog", {
   extend: qx.core.Object,
@@ -148,7 +153,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
     /** Ağ ▸ Varlıklar satırı (NetworkApi::devices) → hedef. */
     assetTarget(d) {
       return { asset_id: d.id, name: d.label || d.device_name || d.hostname || d.ip || d.mac || "#" + d.id, ip: d.ip || "",
-        family: d.os_family || null, os: d.os_guess || "" };
+        family: d.os_family || null, os: d.os_guess || "", unreachable: ankamon.ui.network.Ops.visibleOnly(d) };
     },
 
     /** Grup sayfası satırı (DevicesApi): cihaz kaydı olmayan (passive) satırın kimliği varlık kimliğinin eksisidir. */
@@ -181,15 +186,23 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
     this.__buildSelectedPage();
     const close = new qx.ui.form.Button("Kapat");
     close.addListener("execute", () => win.close());
-    ankamon.ui.Dialog.buttons(win, [close]);
+    const footer = ankamon.ui.Dialog.buttons(win, [close]);
+    this.__nav = new qx.ui.container.Composite(new qx.ui.layout.HBox(8));
+    footer.addAt(this.__nav, 0);
+    footer.addAt(new qx.ui.core.Spacer(), 1, { flex: 1 });
+    this.__syncNav(false);
     this.__timer = new qx.event.Timer(5000);
     this.__timer.addListener("interval", () => this.__load(false));
     this.__timer.start();
+    // İstemci eklendi bildirimi gelince 5 sn beklenmez: kodun kalan sayısı hemen okunur.
+    this.__onJoined = () => this.__load(false);
+    qx.event.message.Bus.subscribe(ankamon.ui.network.JoinedClientNotices.CHANGED, this.__onJoined, this);
     win.addListener("close", () => this.dispose());
     this.__load(true);
   },
 
   destruct() {
+    qx.event.message.Bus.unsubscribe(ankamon.ui.network.JoinedClientNotices.CHANGED, this.__onJoined, this);
     this.__timer.stop();
     this.__timer.dispose();
     if (ankamon.ui.devices.EnrollDialog.__instance === this) {
@@ -203,6 +216,9 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
     __selPage: null,
     __scriptPage: null,
     __body: null,
+    __nav: null,         // alt satırın solu: Cihaz erişimi, Cihaz güveni
+    __navTrust: null,
+    __onJoined: null,
     __timer: null,
     __sig: null,
     __minutes: 60,
@@ -247,7 +263,9 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       this.__rows = list.filter(t => {
         const key = t.device_id ? "d" + t.device_id : "a" + t.asset_id;
         return (t.device_id || t.asset_id) && !seen.has(key) && seen.add(key);
-      }).map(t => Object.assign({}, t, { state: "pending" }));
+      }).map(t => Object.assign({}, t, t.unreachable
+        // Yalnız görünür varlığa (kullanıcı isteği 2026-12-25) uzaktan istemci kurulamaz; ekleme denenmez.
+        ? { state: "fail", text: "Yalnız görünür varlık: IP ile ulaşılamıyor, uzaktan eklenemez." } : { state: "pending" }));
       this.__renderRows();
       this.__tabs.setSelection([this.__selPage]);
     },
@@ -281,7 +299,35 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       return out;
     },
 
-    /** «Seçili cihazlar» sekmesinin iskeleti: açıklama, liste, özet, düğmeler (Cihaz erişimi, Cihaz güveni, Ekle). */
+    /** Alt satırın solundaki düğmeler; sunucunun can_approve yanıtı gelince (kullanıcı bilinmiyorsa) yeniden kurulur. */
+    __syncNav(trustFallback) {
+      if (this.__navTrust === trustFallback) {
+        return;
+      }
+      this.__navTrust = trustFallback;
+      this.__nav.removeAll().forEach(w => w.dispose());
+      this.__navButtons(trustFallback).forEach(b => this.__nav.add(b));
+    },
+
+    /**
+     * Ekrandaki kodlarla istemci eklendiyse pencerenin ortasında bildirir (kullanıcı isteği 2026-12-25): kod bittiyse artık
+     * kullanılamadığı (kutusu yeni yanıtta yoktur, çizimde kalkar), bitmediyse kaç istemci kaldığı.
+     * @param before {Map} ekrandaki son yanıt   @param now {Map} yeni yanıt (GET /enroll)
+     */
+    __announceJoined(before, now) {
+      const say = (text, kind) => ankamon.ui.Toast.show(text, { kind, over: this.__win });
+      (before.tokens || []).forEach(old => {
+        const done = (now.finished || []).find(t => t.code === old.code);
+        const live = now.tokens.find(t => t.code === old.code);
+        if (done) {
+          say(`Bu kod ${done.max_uses} istemci için üretilmişti, artık kullanılamaz.`, "info");
+        } else if (live && live.joined > old.joined) {
+          say(`${live.max_uses - live.joined} istemci kaldı.`, "ok");
+        }
+      });
+    },
+
+    /** «Seçili cihazlar» sekmesinin iskeleti: açıklama, liste, özet, Ekle düğmesi. */
     __buildSelectedPage() {
       const page = this.__selPage;
       page.add(new qx.ui.basic.Label("İşaretlediğiniz cihazlar Ankamon istemcisi olarak <b>sırayla</b> eklenir. Hedef olarak " +
@@ -299,7 +345,6 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         toolTipText: "Listedeki cihazları sırayla Ankamon istemcisi yapar (eklenmiş olanlar atlanır)" });
       add.addListener("execute", () => this.__addSelected());
       const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(8, "right"));
-      this.__navButtons().forEach(b => row.add(b));
       row.add(add);
       page.add(row);
       this.__renderRows();
@@ -370,9 +415,9 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
     },
 
     __syncAddButton() {
-      const left = (this.__rows || []).filter(r => r.state !== "ok").length;
+      const left = (this.__rows || []).filter(r => r.state !== "ok" && !r.unreachable).length;
       this.__addButton.setEnabled(!this.__running && left > 0);
-      this.__addButton.setLabel(this.__running ? "Ekleniyor…" : (this.__rows.some(r => r.state === "fail") ? "Yeniden dene" : "Ekle"));
+      this.__addButton.setLabel(this.__running ? "Ekleniyor…" : (this.__rows.some(r => r.state === "fail" && !r.unreachable) ? "Yeniden dene" : "Ekle"));
     },
 
     /**
@@ -390,7 +435,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       if (this.__running) {
         return;
       }
-      const rows = this.__rows.filter(r => r.state !== "ok");
+      const rows = this.__rows.filter(r => r.state !== "ok" && !r.unreachable);
       if (!rows.length) {
         return;
       }
@@ -552,9 +597,13 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       if (!force && sig === this.__sig) {
         return;
       }
+      const before = this.__last;
       this.__sig = sig;
       this.__last = res;
       this.__render(res);
+      if (before && this.__win.isSeeable()) {
+        this.__announceJoined(before, res);
+      }
     },
 
     /**
@@ -645,10 +694,10 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         }
       });
       body.add(bar);
-      // Düğmeler ikinci satırda, sağa hizalı (kullanıcı isteği 2026-12-24): Cihaz erişimi, Cihaz güveni (eski «Onay bekleyenler…»),
-      // Komut üret. Üst satırda yalnız seçenekler (geçerlilik, cihaz sayısı, grup).
+      // Komut üret ikinci satırda, sağa hizalı (kullanıcı isteği 2026-12-24); Cihaz erişimi ve Cihaz güveni pencerenin alt
+      // satırında (2026-12-25). Üst satırda yalnız seçenekler (geçerlilik, cihaz sayısı, grup).
+      this.__syncNav(!!res.can_approve);
       const buttons = new qx.ui.container.Composite(new qx.ui.layout.HBox(8, "right"));
-      this.__navButtons(!!res.can_approve).forEach(b => buttons.add(b));
       buttons.add(make);
       body.add(buttons);
       // Seçenek satırı (grup seçimiyle) 760 px'e sığmayınca sağdaki öğeler pencere kenarında kesiliyordu (kullanıcı isteği

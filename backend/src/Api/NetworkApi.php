@@ -74,6 +74,10 @@ final class NetworkApi
         'phys_disk_bytes', 'phys_disk_count', 'phys_disk_model', 'phys_disk_kind', 'phys_ram_bytes', 'phys_ram_modules',
         'phys_ram_type', 'phys_ram_speed', 'phys_ram_estimated'];
 
+    /** Yalnız görünür varlık (IP ile ulaşılamaz; göç 135) — net_devices d takma adıyla. */
+    public const VISIBLE_ONLY_SQL = 'net_visible_only(d.network_id, d.ip, d.source, d.ip_reach)';
+    public const VISIBLE_ONLY_MESSAGE = 'Yalnız görünür varlık: ağda ARP ile görülüyor ama Ankamon ona IP ile ulaşamıyor; bu işlem yapılamaz.';
+
     private const TEXT_LIMITS = ['label' => 120, 'device_type' => 60, 'model' => 160, 'notes' => 2000, 'hostname' => 160, 'location' => 120];
 
     public function index(): array
@@ -143,6 +147,10 @@ final class NetworkApi
                     -- Fiziksel disk/RAM'in okunduğu an (worker executor/hwphys): Disk/RAM hücresinin ipucu (kullanıcı isteği 2026-12-21).
                     CASE WHEN (b.facts->>'phys_at') ~ '^[0-9]+$' THEN (b.facts->>'phys_at')::bigint END AS phys_at,
                     d.os_guess, extract(epoch FROM d.os_guess_at)::bigint AS os_guess_at, d.notes, d.location, d.source, d.online, d.etap,
+                    -- Erişim (kullanıcı isteği 2026-12-25, göç 135): 'visible' = yalnız ARP'de görünüyor, IP ile ulaşılamıyor; 'ip' = IP ile
+                    -- ulaşılır. Durum ve Yönetilebilir'den bağımsızdır. ip_reach_at: tarayıcının son IP yoklaması.
+                    CASE WHEN " . self::VISIBLE_ONLY_SQL . " THEN 'visible' ELSE 'ip' END AS access,
+                    extract(epoch FROM d.ip_reach_at)::bigint AS ip_reach_at,
                     -- IP/maske ve sunucunun o ağa bağlı olduğu arabirim(ler) (kullanıcı isteği 2026-11-09: tek listede iki sütun).
                     CASE WHEN d.ip IS NULL THEN NULL ELSE host(d.ip) || '/' || masklen(n.cidr) END AS ip_mask,
                     array_to_string(n.ifaces, ', ') AS iface,
@@ -381,8 +389,8 @@ final class NetworkApi
             throw ApiError::badRequest('En çok ' . DevicePing::MAX_TARGETS . ' cihaz birden pinglenebilir.');
         }
         $rows = Db::all(
-            'SELECT id, host(ip) AS ip FROM net_devices WHERE id = ANY(?::int[]) AND family(ip) = 4',
-            ['{' . implode(',', $ids) . '}']
+            'SELECT d.id, host(d.ip) AS ip FROM net_devices d WHERE d.id = ANY(?::int[]) AND family(d.ip) = 4 AND NOT ' . self::VISIBLE_ONLY_SQL,
+            ['{' . implode(',', self::reachableIds($ids)) . '}']
         );
         $byIp = DevicePing::run(array_column($rows, 'ip'));
         Audit::log($user, $request, 'network.ping', implode(',', array_column($rows, 'ip')));
@@ -411,13 +419,13 @@ final class NetworkApi
     public function scan(Request $request, array $user): array
     {
         if ($request->has('services')) {
-            $ids = self::ids($request->input('services'));
+            $ids = self::reachableIds(self::ids($request->input('services')));
             Db::exec('UPDATE net_devices SET services_requested_at = now() WHERE id = ANY(?::int[])', ['{' . implode(',', $ids) . '}']);
             Db::exec("SELECT pg_notify('ankamon_netscan', 'services')");
             self::changed();
             Audit::log($user, $request, 'network.scan.services', implode(',', $ids));
         } elseif ($request->has('shares')) {
-            $ids = self::ids($request->input('shares'));
+            $ids = self::reachableIds(self::ids($request->input('shares')));
             Db::exec('UPDATE net_devices SET shares_requested_at = now() WHERE id = ANY(?::int[])', ['{' . implode(',', $ids) . '}']);
             Db::exec("SELECT pg_notify('ankamon_netscan', 'shares')");
             self::changed();
@@ -430,6 +438,25 @@ final class NetworkApi
                 : "SELECT pg_notify('ankamon_netscan', 'sweep')");
         }
         return ['ok' => true];
+    }
+
+    /**
+     * IP isteyen işlemin (ping, servis/paylaşım taraması) hedefleri: yalnız görünür varlıklar çıkarılır; geriye hiçbiri
+     * kalmıyorsa işlem reddedilir (kullanıcı isteği 2026-12-25).
+     * @param list<int> $ids
+     * @return list<int>
+     */
+    private static function reachableIds(array $ids): array
+    {
+        $skip = array_map('intval', array_column(Db::all(
+            'SELECT d.id FROM net_devices d WHERE d.id = ANY(?::int[]) AND ' . self::VISIBLE_ONLY_SQL,
+            ['{' . implode(',', $ids) . '}']
+        ), 'id'));
+        $left = array_values(array_diff($ids, $skip));
+        if (!$left) {
+            throw ApiError::badRequest(self::VISIBLE_ONLY_MESSAGE);
+        }
+        return $left;
     }
 
     private static function changed(): void

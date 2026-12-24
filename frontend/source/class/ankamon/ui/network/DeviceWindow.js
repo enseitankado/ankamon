@@ -138,7 +138,8 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       const PerfScore = ankamon.ui.network.PerfScore;
       const hint = PerfScore.infoHint(device ? Object.assign({}, d, {
         perf_score: device.perf_score, perf_at: device.perf_at, perf_detail: device.perf_detail }) : d);
-      return hint ? { "Başarım skoru": hint } : {};
+      return Object.assign(hint ? { "Başarım skoru": hint } : {},
+        ankamon.ui.network.Ops.visibleOnly(d) ? { "Erişim": ankamon.ui.network.Ops.VISIBLE_ONLY_TIP } : {});
     },
 
     /** Genel sekmesindeki salt okunur bilgiler: [etiket, değer] (Ağ ▸ Varlıklar sütunlarıyla aynı içerik, tam tarihlerle). */
@@ -150,6 +151,8 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         .map(k => ankamon.page.Network.DISCOVERY[k] || k).filter(Boolean).join(", ");
       return [
         ["Durum", d.online ? "Çevrim içi" : "Çevrim dışı"],
+        // Erişim (kullanıcı isteği 2026-12-25): kendiliğinden belirlenir, Durum ve Yönetilebilir'den ayrı.
+        ["Erişim", (Ops.accessText(d) || "—") + (d.ip_reach_at ? ` (son yoklama: ${F.ago(d.ip_reach_at)})` : "")],
         ["Takma ad / Ad", Ops.deviceName(d)],
         ["IP/Maske", d.ip_mask || d.ip || "—"],
         ["MAC", Ops.macText(d.mac, d.host_iface) || "—"],
@@ -449,9 +452,9 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       }
 
       // Uzak bağlantı (kullanıcı isteği 2026-12-01): yönetilebilirliği Hayır olan cihaza özel kullanıcı adı/parola; kayıtlı bilgi varsa
-      // da görünür (değiştirme/silme). Ankamon'un kendi satırında yok.
+      // da görünür (değiştirme/silme). Ankamon'un kendi satırında ve yalnız görünür (IP ile ulaşılamayan) varlıkta yok.
       if (user.is_admin && !(asset && (asset.source === "self" || asset.host_iface)) &&
-          (device || (asset && asset.ip)) && (!ankamon.page.Devices.manageableYes(device) || device.ssh_own_password)) {
+          (device || (asset && Ops.canReach(asset))) && (!ankamon.page.Devices.manageableYes(device) || device.ssh_own_password)) {
         const page = this.__page("Uzak bağlantı");
         page.add(new qx.ui.container.Scroll(new ankamon.ui.network.DeviceLoginPanel(device, asset, onSaved)), { flex: 1 });
         tabs.add(page);
@@ -477,10 +480,17 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         }
         if (!count) {
           body.add(new qx.ui.basic.Label(asset.services_scanned_at
-            ? "Açık port ya da ağ paylaşımı bulunmadı." : "Bu cihazın portları henüz taranmadı (Ağ ▸ Varlıklar ▸ Servisleri tara).")
+            ? "Açık port ya da ağ paylaşımı bulunmadı."
+            : Ops.visibleOnly(asset) ? Ops.VISIBLE_ONLY_TIP : "Bu cihazın portları henüz taranmadı (Ağ ▸ Varlıklar ▸ Servisleri tara).")
             .set({ textColor: "app-muted", rich: true, wrap: true }));
         }
         page.add(new qx.ui.container.Scroll(body), { flex: 1 });
+        tabs.add(page);
+      }
+      // Açık/kapalı tarihçesi (kullanıcı isteği 2026-12-25): yalnız görünür varlıklar dahil bütün Varlıklar satırlarında.
+      if (asset && asset.mac && can("network")) {
+        const page = this.__page("Açık/kapalı");
+        page.add(new ankamon.ui.network.PresenceHistory(asset), { flex: 1 });
         tabs.add(page);
       }
       // Eklenti sekmeleri (ör. Demirbaş: demirbaş kartı ilişkisi ve tesis envanter konumu — bkz. Extensions.addAssetDetailsTab).

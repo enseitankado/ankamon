@@ -210,26 +210,96 @@ qx.Class.define("ankamon.ui.network.Ops", {
     },
 
     /**
-     * Varlıklar ▸ Ağlar menüsünde ağın ipucu (kullanıcı isteği 2026-12-23): alt alta ve bu sırayla ağ adresi, maske, geçit, sunucunun
-     * bu ağdaki IP adres(ler)i, varsa DHCP sunucusunun verdiği öteki ayarlar. Kendiliğinden bulunan blokta neyle bulunduğu.
+     * Varlığa IP ile ulaşılabiliyor mu (kullanıcı isteği 2026-12-25). «Yalnız görünür» varlık (NetworkApi access "visible", göç 135)
+     * ARP'de görülür ama sunucunun o blokta adresi yoktur: ping, servis/paylaşım taraması, web arayüzü ve istemci kurma kapalıdır.
+     */
+    canReach(d) {
+      return !!d.ip && !ankamon.ui.network.Ops.visibleOnly(d);
+    },
+
+    visibleOnly(d) {
+      return d.access === "visible";
+    },
+
+    /** «Erişim» değerleri (sütun, Cihaz ayrıntıları). */
+    accessText(d) {
+      return ankamon.ui.network.Ops.visibleOnly(d) ? "Yalnız görünür" : d.ip ? "IP ile erişilir" : "";
+    },
+
+    VISIBLE_ONLY_TIP: "Yalnız görünür varlık: ağda ARP ile görülüyor ama Ankamon'un o adres aralığında adresi olmadığından IP ile " +
+      "ulaşılamıyor. Açık/kapalı takibi ve envanter bilgileri kullanılabilir; IP isteyen işlemler kapalıdır.",
+
+    /**
+     * Ağın kapsadığı adres aralığı, ilk – son (kullanıcı isteği 2026-12-25): "192.168.16.0/21" → "192.168.16.0 – 192.168.23.255".
+     * CIDR çözülemezse boş.
+     */
+    networkRange(cidr) {
+      const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)\/(\d+)$/.exec(String(cidr || "").trim());
+      const parts = m ? m.slice(1, 5).map(Number) : [];
+      const bits = m ? Number(m[5]) : 33;
+      if (!m || bits > 32 || parts.some(x => x > 255)) {
+        return "";
+      }
+      const size = 2 ** (32 - bits);
+      const addr = parts.reduce((acc, x) => acc * 256 + x, 0);
+      const first = Math.floor(addr / size) * size;
+      const text = n => [24, 16, 8, 0].map(shift => Math.floor(n / 2 ** shift) % 256).join(".");
+      return size === 1 ? text(first) : `${text(first)} – ${text(first + size - 1)}`;
+    },
+
+    /** Arabirim adları doğal sırayla: önce ethN (eth0, eth1, eth2 … eth10 — kullanıcı isteği 2026-12-25), sonra ötekiler. */
+    compareIfaces(a, b) {
+      const eth = name => {
+        const m = /^eth(\d+)/.exec(name || "");
+        return m ? Number(m[1]) : Infinity;
+      };
+      const [x, y] = [eth(a), eth(b)];
+      return x !== y ? (x < y ? -1 : 1) : String(a || "").localeCompare(String(b || ""), "tr", { numeric: true });
+    },
+
+    sortedIfaces(net) {
+      return (net.ifaces || []).slice().sort((a, b) => this.compareIfaces(a, b));
+    },
+
+    /** Ağ, sunucunun bir arabiriminin IP/maskesiyle kapsadığı ağ mı; değilse ARP ya da DHCP duyumuyla bulunmuş bloktur. */
+    isInterfaceNetwork(net) {
+      return !net.source || net.source === "iface";
+    },
+
+    /** Arabirim ağları menü sırasıyla: bağlı olanlar önce, arabirim adına göre (compareIfaces), aynı arabirimde ağ adresine göre. */
+    sortNetworks(nets) {
+      return nets.slice().sort((a, b) => {
+        const [x, y] = [this.sortedIfaces(a)[0], this.sortedIfaces(b)[0]];
+        return (b.attached ? 1 : 0) - (a.attached ? 1 : 0) || (y ? 1 : 0) - (x ? 1 : 0) || this.compareIfaces(x, y) ||
+          String(a.cidr).localeCompare(String(b.cidr), "tr", { numeric: true });
+      });
+    },
+
+    /**
+     * Varlıklar ▸ Ağlar menüsünde ağın ipucu (kullanıcı isteği 2026-12-23): alt alta ve bu sırayla sunucunun bu ağdaki IP adres(ler)i
+     * (en üstte — kullanıcı isteği 2026-12-25), ağ adresi, adres aralığı, maske, geçit, varsa DHCP sunucusunun verdiği öteki
+     * ayarlar. Kendiliğinden bulunan blokta neyle bulunduğu.
      */
     networkTip(net) {
       const esc = t => qx.bom.String.escape(String(t === null || t === undefined ? "" : t));
       const time = sec => sec ? new Date(sec * 1000).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "?";
       const prefix = String(net.cidr || "").split("/")[1];
-      const lines = [`<b>${esc(this.networkLabel(net))}</b>`,
-        `Ağ adresi: <b>${esc(net.cidr)}</b>`,
-        `Maske: ${esc(net.netmask || "—")}${prefix ? ` (/${esc(prefix)})` : ""}`,
-        `Geçit: ${esc(net.gateway || "—")}`];
+      const range = this.networkRange(net.cidr);
+      const lines = [`<b>${esc(this.networkLabel(net))}</b>`];
       const ips = (net.local_ips && net.local_ips.length ? net.local_ips : net.local_ip ? [net.local_ip] : []);
       if (ips.length > 1) {
         lines.push("IP adresleri:");
         ips.forEach(ip => lines.push(`&nbsp;&nbsp;• ${esc(ip)}`));
       } else if (ips.length === 1) {
-        lines.push(`IP adresi: ${esc(ips[0])}`);
+        lines.push(`IP adresi: <b>${esc(ips[0])}</b>`);
       } else {
         lines.push(`IP adresi: — <span style="opacity:.75">(sunucunun bu blokta adresi yok${net.scan_iface ? `; ${esc(net.scan_iface)} üzerinden ARP ile taranıyor` : ""})</span>`);
       }
+      lines.push(`Ağ adresi: ${esc(net.cidr)}`);
+      if (range) {
+        lines.push(`Adres aralığı: ${esc(range)}`);
+      }
+      lines.push(`Maske: ${esc(net.netmask || "—")}${prefix ? ` (/${esc(prefix)})` : ""}`, `Geçit: ${esc(net.gateway || "—")}`);
       const offers = net.dhcp || [];
       if (!offers.length) {
         lines.push(`DHCP: <span style="opacity:.75">son yoklamalarda bu ağa adres dağıtan DHCP sunucusu görülmedi</span>`);
@@ -251,7 +321,7 @@ qx.Class.define("ankamon.ui.network.Ops", {
         lines.push(`<span style="opacity:.8">Kendiliğinden bulundu (${net.source === "dhcp" ? "DHCP" : "pasif ARP"}), ${time(net.discovered_at)}: ${esc(net.evidence)}` +
           `<br>Son kanıt: ${time(net.seen_at)}</span>`);
       } else if ((net.ifaces || []).length) {
-        lines.push(`<span style="opacity:.75">Arabirim: ${esc(net.ifaces.join(", "))}</span>`);
+        lines.push(`<span style="opacity:.75">Arabirim: ${esc(this.sortedIfaces(net).join(", "))}</span>`);
       }
       // Satırlar kırılmaz (kullanıcı isteği 2026-12-24): uzun DHCP/arabirim satırları ipucunun dar sütununa sığmak için bölünüyordu.
       return `<div style="white-space:nowrap">${lines.join("<br>")}</div>`;
@@ -259,7 +329,7 @@ qx.Class.define("ankamon.ui.network.Ops", {
 
     /** Ağın görünen adı: kullanıcı adı verdiyse o, yoksa CIDR (+ arabirimler). */
     networkLabel(net) {
-      return net.name || `${net.cidr}${net.ifaces && net.ifaces.length ? " (" + net.ifaces.join(", ") + ")" : ""}`;
+      return net.name || `${net.cidr}${net.ifaces && net.ifaces.length ? " (" + this.sortedIfaces(net).join(", ") + ")" : ""}`;
     },
 
     /**

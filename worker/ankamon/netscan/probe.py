@@ -169,6 +169,38 @@ def neighbors(iface_names: list[str]) -> dict[str, str]:
     return found
 
 
+def ip_reachable(ips: list[str]) -> set[str] | None:
+    """Verilen adreslerden IP düzeyinde yanıt verenler; ölçülemediyse (nmap çalışmadı) None.
+
+    Varlıklar ▸ Erişim «Yalnız görünür» (kullanıcı isteği 2026-12-25): cihaz ARP'de görünür ama sunucunun o blokta adresi yoktur.
+    Yalnız ping'e bakılmaz: ICMP'yi engelleyen ama ulaşılabilen cihaz (Windows güvenlik duvarı) TCP'ye verdiği yanıttan
+    (SYN-ACK ya da RST) anlaşılır. Port taraması yapılmaz (-sn); hız düşük tutulur.
+    """
+    found: set[str] = set()
+    for i in range(0, len(ips), 128):
+        out = _run(["nmap", "-sn", "-n", "-PE", "-PS22,80,135,443,445,3389,9100", "-T3", "--max-retries", "1", "--max-rate", "100",
+                    "-oX", "-", *ips[i:i + 128]], timeout=180)
+        up = parse_up(out) if out else None
+        if up is None:
+            return None
+        found |= up
+    return found
+
+
+def parse_up(xml: str) -> set[str] | None:
+    """nmap -sn çıktısında «up» olan IPv4 adresleri; çıktı bozuksa None."""
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:
+        return None
+    up = set()
+    for host in root.iter("host"):
+        status, addr = host.find("status"), host.find("address[@addrtype='ipv4']")
+        if status is not None and status.get("state") == "up" and addr is not None:
+            up.add(addr.get("addr"))
+    return up
+
+
 def service_scan(ip: str, top_ports: int) -> dict | None:
     """nmap -sV -O ile tek cihazı tarar. Hata/zaman aşımında None.
 

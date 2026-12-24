@@ -130,6 +130,7 @@ return [
     ['GET',    '/api/network/locations',     [Api\NetworkApi::class, 'locations'],      'user'],
     // Varlıklar ▸ Web arayüzünü aç: aynı ağ → doğrudan adres, değilse konteyner vekili (bkz. Api\DeviceWebProxyApi).
     ['POST',   '/api/network/devices/{id}/web', [Api\DeviceWebProxyApi::class, 'open'], 'network'],
+    ['GET',    '/api/network/devices/{id}/presence', [Api\PresenceApi::class, 'asset'], 'network'],
     ['PATCH',  '/api/network/networks/{id}', [Api\NetworkApi::class, 'updateNetwork'],  'network.manage'],
     ['DELETE', '/api/network/networks/{id}', [Api\NetworkApi::class, 'deleteNetwork'],  'network.manage'],
     // Varlık grupları (Ağ ▸ Varlıklar ▸ <grup>) — bkz. Api\NetDeviceGroupsApi.
