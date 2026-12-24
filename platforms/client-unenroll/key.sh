@@ -92,7 +92,15 @@ rm -rf "$geri"
 isaret=/etc/ssh/ankamon-ssh-onceden
 bag=/etc/systemd/system/multi-user.target.wants/ssh.service
 if [ -e "$isaret" ] && [ -L "$bag" ] && systemctl is-enabled --quiet ssh.socket 2>/dev/null; then
-    f=$(($(stat -c %Y "$bag") - $(stat -c %Y "$isaret")))
-    [ "${f#-}" -gt 300 ] || ! systemctl disable --quiet ssh.service >/dev/null 2>&1 || echo "Yönetim servisinin açılış ayarı katılımdan önceki hâline döndü (ssh.socket)."
+    t=$(stat -c %Y "$isaret")
+    f=$(($(stat -c %Y "$bag") - t))
+    if [ "${f#-}" -le 300 ]; then
+        # Bağlar doğrudan silinir: «systemctl disable», /etc/rc?.d bağlarını da çevirir (onlara katılım dokunmuyor).
+        rm -f "$bag"
+        ad=/etc/systemd/system/sshd.service
+        if [ -L "$ad" ]; then f=$(($(stat -c %Y "$ad") - t)); [ "${f#-}" -gt 300 ] || rm -f "$ad"; fi
+        systemctl daemon-reload >/dev/null 2>&1
+        echo "Yönetim servisinin açılış ayarı katılımdan önceki hâline döndü (ssh.socket)."
+    fi
 fi
 rm -f /etc/ssh/ankamon-ssh-kurdu "$isaret"
