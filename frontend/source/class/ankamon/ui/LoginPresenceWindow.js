@@ -182,6 +182,16 @@ qx.Class.define("ankamon.ui.LoginPresenceWindow", {
       const session = row && this.__sessions && this.__sessions.get(row[0]);
       const menu = new qx.ui.menu.Menu();
       const shown = !!session && ankamon.ext.Extensions.handle("loginPresence.rowMenu", menu, session, () => this.__poll());
+      // Menü açıkken tablonun genel ipucu menünün üstünde açılıp maddeleri örtüyordu.
+      menu.addListener("appear", () => {
+        this.__table.setBlockToolTip(true);
+        qx.ui.tooltip.Manager.getInstance().setCurrent(null);
+      });
+      menu.addListener("disappear", () => {
+        if (!this.isDisposed() && !this.__table.isDisposed()) {
+          this.__table.setBlockToolTip(false);
+        }
+      });
       const old = this.__menu;
       this.__menu = shown ? menu : null;
       this.__table.setContextMenu(this.__menu);
