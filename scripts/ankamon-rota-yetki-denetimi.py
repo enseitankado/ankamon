@@ -93,6 +93,9 @@ ZAYIF_ROTA_IZINLERI: dict[str, dict[str, str]] = {
     "GET /api/auth/chat": {"neden": "nginx auth_request (/screen/ws/chat/): 'devices.chat' + cihaz kapsamı.", "tur": "kendi"},
     "GET /api/auth/filemanager": {"neden": "nginx auth_request (dosya yöneticisi, /files-api/): 'filemanager'.", "tur": "kendi"},
     "GET /api/auth/home-restore": {"neden": "nginx auth_request (/home-restore-api/): 'devices.restore'.", "tur": "kendi"},
+    "GET /api/auth/dirpicker": {"neden": "nginx auth_request (dizin seçici, /dirs-api/): 'filemanager' ya da eklentinin "
+                                         "Core\\DirPicker::allow ile eklediği yetki (ör. antivirus.scan); cihaz kapsamı dosya servisinde.",
+                                "tur": "kendi"},
     # --- locked: kilitli oturumda da çalışır (Core\SessionLock) ---
     "GET /api/auth/lock": {"neden": "Kilit durumu: kilit ekranı okur."},
     "POST /api/auth/lock": {"neden": "Oturumu kilitleme: kullanıcının kendi oturumu."},

@@ -43,27 +43,27 @@ qx.Class.define("ankamon.ui.devices.DeviceAdminAccountsEditor", {
     // Sütun genişlikleri: başlık satırı ve hesap satırları aynı temel genişliklerle kurulur, esneyen iki sütun (kullanıcı adı,
     // parola) ikisinde de aynı paylaşılır — başlıklar kutuların tam üstünde kalır.
     W_OS: 150,
-    W_SERVICE: 215,
     W_TEXT: 120,
     W_ACTIONS: 76,
     OS: [["linux", "Linux / macOS"], ["windows", "Windows"], ["all", "Tüm sistemler"]],
-    SERVICES: [["ssh", "Uzaktan yönetim"], ["samba", "Samba (dosya paylaşımı)"]],
     // Açıklama metni (kullanıcı isteği 2026-12-24).
-    HINT: "Ankamon sizin tarafınızdan onay verilen cihazlara bu hesaplarla bağlanarak uzaktan işlemleri gerçekleştirir. Samba " +
-      "hesapları cihazlardaki dosya paylaşımlarına erişirken kullanılır. <b>Sıra önceliktir</b> (sırayı değiştirebilirsiniz): " +
-      "her işletim sistemi ve servis için en üstteki hesap kullanılır. Ankamon'un anahtarını almış cihazlarda parola " +
+    // Servis türü seçimi ve Samba türü kaldırıldı (kullanıcı isteği 2026-12-24): her hesap uzaktan yönetim hesabıdır; dosya
+    // paylaşımı (SMB) taramasında birincil Windows hesabı kullanılır.
+    HINT: "Ankamon sizin tarafınızdan onay verilen cihazlara bu hesaplarla bağlanarak uzaktan işlemleri gerçekleştirir; Windows " +
+      "hesabı dosya paylaşımlarına erişirken de kullanılır. <b>Sıra önceliktir</b> (sırayı değiştirebilirsiniz): " +
+      "her işletim sistemi için en üstteki hesap kullanılır. Ankamon'un anahtarını almış cihazlarda parola " +
       "kullanılmaz; parola yalnızca sizin seçtiğiniz/onayladığınız cihazlara gönderilir. Windows'un yerleşik yönetici hesabı " +
       "(Administrator) çoğu zaman kapalı gelir; cihazlarınızda açık değilse etkinleştirin ve parolasını ayarlayın."
   },
 
-  /** @param accounts {Array} settings.admin_accounts: [{id, os, service, user, password_set}] @param readOnly {Boolean?} yalnız görme yetkisi */
+  /** @param accounts {Array} settings.admin_accounts: [{id, os, user, password_set}] @param readOnly {Boolean?} yalnız görme yetkisi */
   construct(accounts, readOnly) {
     super(new qx.ui.layout.VBox(6));
     this.__readOnly = !!readOnly;
     this.__rows = [];
     const C = ankamon.ui.devices.DeviceAdminAccountsEditor;
     const head = new qx.ui.container.Composite(this.__rowLayout());
-    for (const [text, width, flex] of [["İşletim sistemi", C.W_OS, 0], ["Servis", C.W_SERVICE, 0], ["Kullanıcı adı", C.W_TEXT, 1],
+    for (const [text, width, flex] of [["İşletim sistemi", C.W_OS, 0], ["Kullanıcı adı", C.W_TEXT, 1],
       ["Parola", C.W_TEXT, 1]]) {
       head.add(new qx.ui.basic.Label(text).set({ textColor: "app-muted", width, minWidth: width, allowGrowX: !!flex }),
         flex ? { flex } : undefined);
@@ -73,7 +73,7 @@ qx.Class.define("ankamon.ui.devices.DeviceAdminAccountsEditor", {
     this.__list = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
     this.add(this.__list);
     this.__add = new qx.ui.form.Button("＋ Hesap ekle").set({ allowGrowX: false });
-    this.__add.addListener("execute", () => this.__addRow({ os: "linux", service: "ssh", user: "" }, true));
+    this.__add.addListener("execute", () => this.__addRow({ os: "linux", user: "" }, true));
     this.add(this.__add);
     for (const a of accounts || []) {
       this.__addRow(a, false);
@@ -90,12 +90,12 @@ qx.Class.define("ankamon.ui.devices.DeviceAdminAccountsEditor", {
     __list: null,
     __add: null,
 
-    /** Kaydet'e giden liste: [{id, os, service, user, password}] — boş parola kayıtlı olanı korur. */
+    /** Kaydet'e giden liste: [{id, os, service: "ssh", user, password}] — boş parola kayıtlı olanı korur. */
     values() {
       return this.__rows.map(r => ({
         id: r.id || "",
         os: r.os.getModelSelection().getItem(0),
-        service: r.service.getModelSelection().getItem(0),
+        service: "ssh",
         user: (r.user.getValue() || "").trim(),
         password: r.password.getValue() || ""
       }));
@@ -122,8 +122,6 @@ qx.Class.define("ankamon.ui.devices.DeviceAdminAccountsEditor", {
       const C = ankamon.ui.devices.DeviceAdminAccountsEditor;
       row.os = this.__select(C.OS, a.os, C.W_OS);
       row.os.setToolTipText("Hesabın kullanılacağı cihazların işletim sistemi");
-      row.service = this.__select(C.SERVICES, a.service, C.W_SERVICE);
-      row.service.setToolTipText("Uzaktan yönetim: komutlar, terminal, istemci ekleme. Samba: dosya paylaşımları.");
       row.user = new qx.ui.form.TextField(a.user || "").set({ width: C.W_TEXT, minWidth: C.W_TEXT, placeholder: "kullanıcı adı" });
       row.password = new qx.ui.form.PasswordField().set({
         width: C.W_TEXT, minWidth: C.W_TEXT, placeholder: a.password_set ? "kayıtlı — değiştirmek için yazın" : "henüz girilmedi"
@@ -133,7 +131,6 @@ qx.Class.define("ankamon.ui.devices.DeviceAdminAccountsEditor", {
       const remove = new qx.ui.form.Button("✕").set({ padding: [2, 8], focusable: false, toolTipText: "Hesabı listeden çıkar" });
       remove.addListener("execute", () => this.__remove(row));
       row.box.add(row.os);
-      row.box.add(row.service);
       row.box.add(row.user, { flex: 1 });
       row.box.add(row.password, { flex: 1 });
       const actions = new qx.ui.container.Composite(new qx.ui.layout.HBox(4).set({ alignY: "middle" })).set({

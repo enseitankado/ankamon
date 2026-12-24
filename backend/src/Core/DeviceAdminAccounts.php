@@ -42,6 +42,9 @@ namespace Ankamon\Core;
  * onaylı cihazların otomatik istemci yapılması (worker tasks/auto_client_enroll) ve Samba paylaşım taraması sırayla dener.
  * Liste hiç kaydedilmemişse (eski kurulum) üç eski anahtardan türetilir.
  *
+ * Servis türü seçimi ve Samba türü kaldırıldı (kullanıcı isteği 2026-12-24): her hesap uzaktan yönetim (ssh) hesabıdır; eski kayıtlı
+ * samba satırları listeden düşer. samba_access (Samba paylaşım taraması) birincil Windows hesabından yazılır.
+ *
  * Parolalar arayüze hiçbir zaman geri gönderilmez (public()); kayıtta boş parola «değiştirme» demektir ve hesap kimliğiyle
  * (id) eşleştirilir.
  */
@@ -50,7 +53,7 @@ final class DeviceAdminAccounts
     public const KEY = 'admin_accounts';
     /** linux: Linux ve macOS (eski ssh_access'in kapsamı); all: her işletim sistemi. */
     public const OS = ['linux', 'windows', 'all'];
-    public const SERVICES = ['ssh', 'samba'];
+    public const SERVICES = ['ssh'];
     private const MAX = 30;
 
     /**
@@ -65,7 +68,7 @@ final class DeviceAdminAccounts
             return array_values(array_filter(array_map([self::class, 'clean'], $list)));
         }
         $out = [];
-        foreach ([['ssh_access', 'linux', 'ssh'], ['windows_admin_access', 'windows', 'ssh'], ['samba_access', 'all', 'samba']] as [$key, $os, $service]) {
+        foreach ([['ssh_access', 'linux', 'ssh'], ['windows_admin_access', 'windows', 'ssh']] as [$key, $os, $service]) {
             $access = Settings::get($key);
             $out[] = ['id' => $key, 'os' => $os, 'service' => $service, 'user' => (string) ($access['user'] ?? ''),
                 'password' => (string) ($access['password'] ?? '')];
@@ -105,7 +108,7 @@ final class DeviceAdminAccounts
                 throw ApiError::badRequest('Cihaz yönetici hesapları geçersiz.');
             }
             $os = (string) ($item['os'] ?? '');
-            $service = (string) ($item['service'] ?? '');
+            $service = (string) ($item['service'] ?? 'ssh');
             if (!in_array($os, self::OS, true) || !in_array($service, self::SERVICES, true)) {
                 throw ApiError::badRequest("$n. hesabın işletim sistemi ya da servisi geçersiz.");
             }
@@ -136,11 +139,10 @@ final class DeviceAdminAccounts
         $first = static fn(callable $ok): ?array => array_values(array_filter($list, $ok))[0] ?? null;
         $linux = $first(static fn(array $a) => $a['service'] === 'ssh' && $a['os'] !== 'windows');
         $windows = $first(static fn(array $a) => $a['service'] === 'ssh' && $a['os'] !== 'linux');
-        $samba = $first(static fn(array $a) => $a['service'] === 'samba');
         // Linux hesabı yoksa kullanıcı adı korunur: anahtarlı cihazlara o adla anahtarla bağlanılır (parolasız).
         Settings::set('ssh_access', ['user' => $linux['user'] ?? (Settings::get('ssh_access')['user'] ?: 'root'), 'password' => $linux['password'] ?? '']);
         Settings::set('windows_admin_access', ['user' => $windows['user'] ?? 'Administrator', 'password' => $windows['password'] ?? '']);
-        Settings::set('samba_access', ['user' => $samba['user'] ?? 'root', 'password' => $samba['password'] ?? '']);
+        Settings::set('samba_access', ['user' => $windows['user'] ?? 'root', 'password' => $windows['password'] ?? '']);
         return array_map(static fn(array $a): string => "{$a['os']}/{$a['service']} {$a['user']}", $list);
     }
 

@@ -169,7 +169,7 @@ qx.Class.define("ankamon.page.Settings", {
         accessScroll = new qx.ui.container.Scroll(access);
         accessPage.add(accessScroll, { flex: 1 });
         if (this._can("settings.accounts")) {
-          // Cihaz yönetici hesapları (kullanıcı isteği 2026-12-21): Linux, Windows ve Samba hesapları tek listede; işletim sistemi
+          // Cihaz yönetici hesapları (kullanıcı isteği 2026-12-21; servis türü ve Samba 2026-12-24 kaldırıldı): Linux ve Windows hesapları tek listede; işletim sistemi
           // ve servis seçilerek birden çok hesap (settings.admin_accounts — backend Core\DeviceAdminAccounts eski ssh_access,
           // windows_admin_access ve samba_access ayarlarını listenin birincil hesaplarından yazar). Bu sekmede «SSH» ve «root»
           // geçmez (kullanıcıya «cihaz yönetici hesabı», kullanıcı isteği 2026-12-09).

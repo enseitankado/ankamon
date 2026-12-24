@@ -34,9 +34,8 @@ paylaşım taraması (netscan). Liste hiç kaydedilmemişse eski üç anahtardan
 from __future__ import annotations
 
 OS = ("linux", "windows", "all")
-SERVICES = ("ssh", "samba")
-_LEGACY = (("ssh_access", "linux", "ssh", "root"), ("windows_admin_access", "windows", "ssh", "Administrator"),
-           ("samba_access", "all", "samba", "root"))
+SERVICES = ("ssh",)  # samba türü kaldırıldı (kullanıcı isteği 2026-12-24)
+_LEGACY = (("ssh_access", "linux", "ssh", "root"), ("windows_admin_access", "windows", "ssh", "Administrator"))
 
 
 def _value(conn, key: str):

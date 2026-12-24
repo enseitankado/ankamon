@@ -26,6 +26,7 @@
 """Dosya gezgini servisi: http://127.0.0.1:8895 (nginx /files-api/ → yetki: oturum + "filemanager").
 
 GET  /list?device=<id>&path=/home                  → {path, real, owner, group, mode, items:[…]}
+GET  /dirs?device=<id>&path=/                      → {path, real, family, dirs:[ad…], truncated}  (dizin seçici; /dirs-api/)
 POST /delete  {device, paths:[…]}                 → {ok}
 POST /rename  {device, path, name}                → {ok, path}
 POST /mkdir   {device, path, name}                → {ok, path}
@@ -153,6 +154,16 @@ class DeviceDirListHandler(DeviceFilesRequestHandler):
         async def work():
             device = await self.resolve_device_access(self.get_argument("device", ""))
             return await remote.listdir(device, self.get_argument("path", "/home"))
+        await self.respond_device_file_op(work())
+
+
+class DeviceDirPickHandler(DeviceFilesRequestHandler):
+    """Dizin seçici (kullanıcı isteği 2026-12-24): yalnız alt dizin adları, yalnız okuma. nginx /dirs-api/ (yetki: dosya
+    yöneticisi ya da bir eklentinin DirPicker::allow (PHP, Core) ile açtığı yetki — ör. antivirus.scan); cihaz kapsamı _access'te."""
+    async def get(self):
+        async def work():
+            device = await self.resolve_device_access(self.get_argument("device", ""))
+            return await remote.listdirs(device, self.get_argument("path", "/"))
         await self.respond_device_file_op(work())
 
 
@@ -525,6 +536,7 @@ def main() -> None:
     os.makedirs(remote.CM_DIR, mode=0o700, exist_ok=True)
     app = tornado.web.Application([
         (r"/list", DeviceDirListHandler),
+        (r"/dirs", DeviceDirPickHandler),
         (r"/delete", DeviceFileDeleteHandler),
         (r"/rename", DeviceFileRenameHandler),
         (r"/mkdir", DeviceDirCreateHandler),
