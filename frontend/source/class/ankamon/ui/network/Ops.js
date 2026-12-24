@@ -250,7 +250,8 @@ qx.Class.define("ankamon.ui.network.Ops", {
       } else if ((net.ifaces || []).length) {
         lines.push(`<span style="opacity:.75">Arabirim: ${esc(net.ifaces.join(", "))}</span>`);
       }
-      return lines.join("<br>");
+      // Satırlar kırılmaz (kullanıcı isteği 2026-12-24): uzun DHCP/arabirim satırları ipucunun dar sütununa sığmak için bölünüyordu.
+      return `<div style="white-space:nowrap">${lines.join("<br>")}</div>`;
     },
 
     /** Ağın görünen adı: kullanıcı adı verdiyse o, yoksa CIDR (+ arabirimler). */
