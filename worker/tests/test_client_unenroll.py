@@ -202,6 +202,16 @@ class PowerShell2Test(unittest.TestCase):
                 satirlar = [n for n, x in enumerate(f, 1) if not x.lstrip().startswith("#") and kotu.search(x)]
             self.assertEqual(satirlar, [], os.path.relpath(p, kok))
 
+    def test_actions_avoid_powershell_5_only_calls(self):
+        """Windows 8.1 / Server 2012 R2 (PowerShell 4) hazır komutları da çalıştırır (istemci denetimi 2026-12-25): orada
+        Invoke-RestMethod'un -UseBasicParsing parametresi, New-ScheduledTaskTrigger nesnesinin Delay özelliği yoktur."""
+        kok = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        kotu = re.compile(r"Invoke-RestMethod[^|]*-UseBasicParsing|\.Delay\s*=|::new\(", re.I)
+        for p in [p for d in ("actions/*", "agent", "session") for p in glob.glob(os.path.join(kok, "ext/windows", d, "*.ps1"))]:
+            with open(p, encoding="utf-8-sig") as f:
+                satirlar = [n for n, x in enumerate(f, 1) if not x.lstrip().startswith("#") and kotu.search(x)]
+            self.assertEqual(satirlar, [], os.path.relpath(p, kok))
+
 
 class _Conn:
     def __init__(self):

@@ -88,7 +88,7 @@ def name_valid(family: str | None, name: str) -> bool:
 def powershell_payload(body: str, env: dict | None = None) -> str:
     """PowerShell betiği: çıktı UTF-8 (ilk çıktıdan ÖNCE — bkz. runner/stream._wrapper_powershell), ilerleme kayıtları kapalı,
     $env: değerleri base64'ten (tırnak/kaçış sorunu yok)."""
-    lines = ["[Console]::OutputEncoding = [System.Text.Encoding]::UTF8", "$ProgressPreference = 'SilentlyContinue'"]
+    lines = [platforms.POWERSHELL_UTF8, "$ProgressPreference = 'SilentlyContinue'"]
     for key, value in (env or {}).items():
         if not re.match(r"^[A-Z_][A-Z0-9_]*$", key):
             raise ValueError(f"geçersiz ortam değişkeni adı: {key}")

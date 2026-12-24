@@ -133,7 +133,8 @@ def _wrapper_powershell(body: str, env: dict | None) -> str:
     # Kodlama İLK çıktıdan önce: PowerShell'in çıktı yazıcısı ilk yazımda o anki kodlamayla kurulur ve sonra değişmez —
     # hazır işaretinden sonra ayarlanınca betiğin Türkçe çıktısı OEM (cp857) gidip "��letim sistemi" oluyordu
     # (Konferans Salonu'nda ölçüldü 2026-12-04; yerel komutların çıktısı ise ikisinde de UTF-8).
-    lines = ["[Console]::OutputEncoding = [System.Text.Encoding]::UTF8", f"Write-Output '{_READY}'",
+    from .. import platforms
+    lines = [platforms.POWERSHELL_UTF8, f"Write-Output '{_READY}'",
              "$ErrorActionPreference = 'Continue'", "$ProgressPreference = 'SilentlyContinue'"]
     for key, value in (env or {}).items():
         lines.append(f"$env:{key} = '" + str(value).replace("'", "''") + "'")
