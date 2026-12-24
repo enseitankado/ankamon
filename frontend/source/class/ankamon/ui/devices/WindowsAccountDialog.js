@@ -84,8 +84,8 @@ qx.Class.define("ankamon.ui.devices.WindowsAccountDialog", {
         win.add(form);
         win.add(new qx.ui.basic.Label("Yerleşik Administrator hesabı masaüstü Windows'larda kapalı gelir; kullanacaksanız bilgisayarda " +
           "açık ve parolalı olmalıdır.").set({ rich: true, wrap: true, textColor: "app-muted" }));
-        const save = need.can_save ? new qx.ui.form.CheckBox("Sistem ▸ Ayarlar ▸ Cihaz erişimi'ne kaydet (sonraki kurulumlarda da kullanılır)")
-          .set({ value: true }) : null;
+        const save = need.can_save ? new qx.ui.form.CheckBox("Cihaz erişimi'ne kaydet (sonraki kurulumlarda da kullanılır)")
+          .set({ value: true, toolTipText: "Sistem ▸ Ayarlar ▸ Cihaz erişimi" }) : null;
         win.add(save || new qx.ui.basic.Label("Hesap yalnız bu kurulumda kullanılır, Ankamon'da saklanmaz.").set({ textColor: "app-muted" }));
         const error = new qx.ui.basic.Label("").set({ rich: true, wrap: true, textColor: "app-warn", visibility: "excluded" });
         win.add(error);
@@ -136,8 +136,8 @@ qx.Class.define("ankamon.ui.devices.WindowsAccountDialog", {
         }
         win.addListener("close", () => resolve(answer));
         ankamon.ui.Dialog.buttons(win, buttons);
-        win.open();
-        win.addListenerOnce("appear", () => password.focus());
+        // İlk odak parolada: kullanıcı adı dolu gelir, hemen yazılan parola görünür kutuya gitmesin.
+        ankamon.ui.WindowFocus.first(win, password).open();
       });
     }
   }
