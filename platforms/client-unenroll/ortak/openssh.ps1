@@ -63,6 +63,17 @@ if ($ajan -and $win) {
 if ($win) {
   $y = Get-Item -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WINEVT\Publishers\{c4b57d35-0636-4bc3-a262-370f249f9802}' -ErrorAction SilentlyContinue
   if ($y) { foreach ($n in $y.GetValueNames()) { if (('' + $y.GetValue($n)) -like "$d\*") { Set-ItemProperty -LiteralPath $y.PSPath -Name $n -Value '%windir%\system32\openssh\ssh-agent.exe' -Type ExpandString } } }
+  # Kayıt defteri anahtarı: Windows'unki eskidir ve kalır; Ankamon'un kurulumu açtıysa (kayıttan sonra değişmiş, değeri yok) silinir.
+  $r = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\OpenSSH')
+  if ($r -and -not $r.ValueCount) {
+    try {
+      $n = Add-Type -PassThru -Namespace Ankamon -Name Kayit -MemberDefinition '[DllImport("advapi32.dll", CharSet = CharSet.Unicode)] public static extern int RegQueryInfoKey(IntPtr k, IntPtr a, IntPtr b, IntPtr c, IntPtr d, IntPtr e, IntPtr f, IntPtr g, IntPtr h, IntPtr i, IntPtr j, out long t);'
+      $o = [IntPtr]::Zero; $t = [long]0
+      if (-not $n::RegQueryInfoKey($r.Handle.DangerousGetHandle(), $o, $o, $o, $o, $o, $o, $o, $o, $o, $o, [ref]$t) -and [DateTime]::FromFileTimeUtc($t) -ge $z) {
+        $r.Close(); Remove-Item -LiteralPath 'HKLM:\SOFTWARE\OpenSSH' -Recurse -Force -ErrorAction SilentlyContinue
+      }
+    } catch { }
+  }
 } else {
   & wevtutil.exe um "$d\openssh-events.man" 2>&1 | Out-Null
   Remove-Item -Path "$env:SystemRoot\System32\winevt\Logs\OpenSSH%4*.evtx" -Force -ErrorAction SilentlyContinue
@@ -107,6 +118,7 @@ function AnkSsh-Zamanla([string]$Kip, $Durum) {
   $d.Settings.ExecutionTimeLimit = 'PT10M'
   $t = $d.Triggers.Create(1)
   $t.StartBoundary = (Get-Date).AddSeconds(60).ToString('s')
+  $null = $d.Triggers.Create(8)   # cihaz iş bitmeden kapatılırsa sonraki açılışta tamamlanır (görev bitince kendini siler)
   $a = $d.Actions.Create(0)
   $a.Path = 'powershell.exe'
   $a.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ' +

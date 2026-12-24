@@ -55,6 +55,7 @@ $d.Settings.StartWhenAvailable = $true
 $d.Settings.ExecutionTimeLimit = 'PT10M'
 $t = $d.Triggers.Create(1)
 $t.StartBoundary = (Get-Date).AddSeconds(60).ToString('s')
+$null = $d.Triggers.Create(8)   # cihaz iş bitmeden kapatılırsa sonraki açılışta tamamlanır (görev bitince kendini siler)
 $a = $d.Actions.Create(0)
 $a.Path = 'powershell.exe'
 $a.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand ' +
