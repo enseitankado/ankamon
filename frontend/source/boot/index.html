@@ -47,6 +47,19 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       animation: boot-slide 1.15s cubic-bezier(.45,0,.2,1) infinite; }
     #boot .lbl { font-size: 12.5px; letter-spacing: .05em; color: var(--boot-muted);
       opacity: 0; animation: boot-fade .7s ease .2s forwards; }
+    /* Sunucu yanıt vermiyor ekranı (kullanıcı isteği 2026-12-24): bkz. aşağıdaki ankamonServerDown. */
+    #boot .down { display: none; max-width: 460px; margin: 0 16px; text-align: center; font-size: 14px; line-height: 1.5; }
+    #boot.is-down .bar, #boot.is-down .lbl { display: none; }
+    #boot.is-down .down { display: block; }
+    #boot .down h2 { margin: 0 0 6px; font-size: 18px; font-weight: 600; }
+    #boot .down p { margin: 0 0 10px; color: var(--boot-muted); }
+    #boot .down .why { color: var(--boot-fg); }
+    #boot .down details { margin: 8px 0 14px; font-size: 12px; color: var(--boot-muted); text-align: left; }
+    #boot .down pre { white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; font-size: 11.5px; }
+    #boot .down button { font: inherit; padding: 7px 18px; border-radius: 7px; border: 1px solid var(--boot-accent);
+      background: var(--boot-accent); color: #fff; cursor: pointer; }
+    #boot .down button:disabled { opacity: .6; cursor: default; }
+    #boot .down .cnt { display: block; margin-top: 10px; font-size: 12.5px; color: var(--boot-muted); }
     @keyframes boot-fade { to { opacity: 1; } }
     @keyframes boot-slide { 0% { transform: translateX(-120%); } 100% { transform: translateX(520%); } }
     @media (prefers-reduced-motion: reduce) {
@@ -68,15 +81,98 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       }
     } catch (e) { /* kayıt okunamadı: sistemin düzeni */ }
   </script>
+  <script>
+    /* Sunucu yanıt vermiyor ekranı (kullanıcı isteği 2026-12-24): sunucu çökmüşken sayfa yenilenince açılış ekranında yalnız logo
+       kalıyor, içerik gelmiyordu. Uygulama betiği yüklenemezse, uygulama ANKAMON_BOOT_MS içinde başlamazsa ya da başlarken
+       sunucu 5xx/bağlantı hatası verirse (Application.__start → window.ankamonServerDown) açılış ekranı sorunun ne olduğunu
+       söyleyen bir karta döner: geri sayımla kendiliğinden yeniden dener (10 → 20 → 30 → 60 sn), «Şimdi dene» hemen dener.
+       Sunucu yanıt verince sayfa yeniden yüklenir. Yoklama oturum gerektirmeyen /api/login-theme ucuyladır. */
+    (function () {
+      var ANKAMON_BOOT_MS = 20000, WAITS = [10, 20, 30, 60], tries = 0, left = 0, tick = null, busy = false;
+      function el(id) { return document.getElementById(id); }
+      function text(id, v) { var e = el(id); if (e) { e.textContent = v; } }
+      function explain(info) {
+        var st = info && info.status, d = (info && info.data) || {};
+        if (!st) { return ["Ankamon sunucusuna ulaşılamıyor.", "Sunucu kapalı, yeniden başlıyor ya da bu bilgisayarın ağ bağlantısı kesik olabilir."]; }
+        if (st === 502) { return ["Ankamon hizmeti yanıt vermiyor (502).", "Web sunucusu çalışıyor ama uygulama arka ucu (PHP) çalışmıyor; sunucu yeni başlıyor ya da bir hizmet çökmüş olabilir."]; }
+        if (st === 503) { return ["Ankamon şu anda hizmet veremiyor (503).", "Sunucu başlıyor, güncelleniyor ya da bakımda olabilir."]; }
+        if (st === 504) { return ["Ankamon zamanında yanıt vermedi (504).", "Sunucu aşırı yüklü ya da veritabanı yanıt vermiyor olabilir."]; }
+        return ["Ankamon sunucusunda bir hata var (" + st + ").", d.error || "Sunucu isteği işleyemedi; veritabanı ya da bir hizmet çalışmıyor olabilir."];
+      }
+      function show(info) {
+        var boot = el("boot");
+        if (!boot) { return; }
+        boot.classList.add("is-down");
+        var e = explain(info), d = (info && info.data) || {}, tech = [];
+        text("boot-down-title", e[0]);
+        text("boot-down-why", e[1]);
+        if (d.detail) { tech.push(d.detail); }
+        if (info && info.path) { tech.push("İstek: " + info.path); }
+        tech.push("Durum: " + ((info && info.status) || "bağlantı yok"));
+        tech.push("Son deneme: " + new Date().toLocaleTimeString("tr-TR"));
+        text("boot-down-tech", tech.join("\n"));
+        countdown();
+      }
+      function countdown() {
+        clearInterval(tick);
+        left = WAITS[Math.min(tries, WAITS.length - 1)];
+        tries++;
+        render();
+        tick = setInterval(function () { left--; render(); if (left <= 0) { clearInterval(tick); probe(); } }, 1000);
+      }
+      function render() { text("boot-down-cnt", busy ? "Deneniyor…" : left + " sn sonra yeniden denenecek."); var b = el("boot-down-btn"); if (b) { b.disabled = busy; } }
+      function probe() {
+        if (busy) { return; }
+        busy = true; clearInterval(tick); render();
+        var done = function (info) {
+          busy = false;
+          if (!info) { location.reload(); return; }
+          show(info);
+        };
+        var ctl = window.AbortController ? new AbortController() : null, t = setTimeout(function () { if (ctl) { ctl.abort(); } }, 8000);
+        fetch("/api/login-theme", { cache: "no-store", credentials: "same-origin", headers: { "X-Requested-With": "ankamon" }, signal: ctl && ctl.signal })
+          .then(function (r) {
+            clearTimeout(t);
+            if (r.status < 500) { done(null); return; }
+            return r.text().then(function (body) { var data = null; try { data = JSON.parse(body); } catch (x) { /* JSON değil */ } done({ status: r.status, data: data, path: "GET /api/login-theme" }); });
+          })
+          .catch(function () { clearTimeout(t); done({ status: 0, path: "GET /api/login-theme" }); });
+      }
+      window.ankamonRetryNow = function () { probe(); };
+      /** Uygulama başlarken sunucu hatası: {status, data, path}. Uygulama arayüzü kurulmadan çağrılır. */
+      window.ankamonServerDown = function (info) {
+        var boot = el("boot");
+        if (!boot) {
+          boot = document.createElement("div"); boot.id = "boot";
+          boot.innerHTML = window.ANKAMON_BOOT_HTML;
+          document.body.appendChild(boot);
+        }
+        boot.style.zIndex = 2147483000;
+        show(info);
+      };
+      /** Uygulama başladı: bekçi durur (Application.main). */
+      window.ankamonBooted = function () { clearTimeout(watch); };
+      window.ankamonScriptFailed = function () { clearTimeout(watch); probe(); };
+      var watch = setTimeout(probe, ANKAMON_BOOT_MS);
+    })();
+  </script>
   ${preBootJs}
-  <script src="${appPath}index.js" defer></script>
+  <script src="${appPath}index.js" defer onerror="window.ankamonScriptFailed && window.ankamonScriptFailed()"></script>
 </head>
 <body>
   <div id="boot">
     <div class="wm">Ankamon</div>
     <div class="bar" role="progressbar" aria-label="Yükleniyor"></div>
     <div class="lbl">yükleniyor…</div>
+    <div class="down" role="alert">
+      <h2 id="boot-down-title">Ankamon sunucusuna ulaşılamıyor.</h2>
+      <p class="why" id="boot-down-why"></p>
+      <details><summary>Teknik ayrıntı</summary><pre id="boot-down-tech"></pre></details>
+      <button type="button" id="boot-down-btn" onclick="window.ankamonRetryNow()">Şimdi dene</button>
+      <span class="cnt" id="boot-down-cnt"></span>
+    </div>
   </div>
+  <script>window.ANKAMON_BOOT_HTML = document.getElementById("boot").innerHTML;</script>
   <!-- JavaScript çalıştıramayan METİN TARAYICILAR (lynx, w3m…) için giriş geri çekimi (kullanıcı isteği 2026-12-02):
        tam arayüz yüklenemediğinden yalnız "İstemci ekle" (parola doğrulamalı) sunulur; form sunucuda düz HTML döndüren
        uca POST eder (bkz. backend Api/EnrollApi.php textEnroll). Metin tarayıcılar CSS'i yoksaydığından sade tutulmuştur. -->

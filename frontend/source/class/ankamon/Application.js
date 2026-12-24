@@ -121,6 +121,10 @@ qx.Class.define("ankamon.Application", {
       if (boot) {
         boot.remove();
       }
+      // Açılış sayfasının bekçisi durur: uygulama betiği yüklendi ve başladı (bkz. boot/index.html ankamonServerDown).
+      if (window.ankamonBooted) {
+        window.ankamonBooted();
+      }
 
       qx.event.message.Bus.subscribe(ankamon.io.Api.UNAUTHORIZED, msg => this.__showLogin(msg.getData()));
       qx.event.message.Bus.subscribe(ankamon.io.Api.USER_CHANGED, msg => this.__onSessionUserChanged(msg.getData()));
@@ -173,6 +177,12 @@ qx.Class.define("ankamon.Application", {
         ankamon.ui.profile.InitialPasswordNotice.check(user).catch(() => {})
           .then(() => ankamon.ui.devices.DeviceAdminPasswordNotice.check(user));
       } catch (e) {
+        if (!user && e && (e.offline || e.status === 0 || e.status >= 500) && window.ankamonServerDown) {
+          // Sunucu yanıt vermiyor ya da hata veriyor (kullanıcı isteği 2026-12-24): boş sayfa / giriş ekranı yerine sorunun ne
+          // olduğunu söyleyen, geri sayımla yeniden deneyen kart (boot/index.html); sunucu dönünce sayfa yeniden yüklenir.
+          window.ankamonServerDown({ status: e.status || 0, data: e.data || null, path: `${e.method || "GET"} /api${e.path || ""}` });
+          return;
+        }
         if (!user && e && e.locked) {
           // Sayfa kilitli oturumla açıldı (F5 kilidi kaldırmaz): kilit açılınca arayüz kurulur. Kilit ekranı kullanıcının etkin
           // temasıyla çizilir; bu tarayıcıda bilinmiyorsa varsayılan temayla (tema uygulanmadan ham qooxdoo görünümü kalıyordu).
@@ -197,15 +207,16 @@ qx.Class.define("ankamon.Application", {
     async __showLogin(notice) {
       ankamon.ui.profile.IdleLock.stop();
       ankamon.ui.network.JoinedClientNotices.stop();
-      if (notice && notice.revoked) {
-        this.__closeAllWindows();
-      }
       if (this.__view instanceof ankamon.ui.Login) {
         if (notice && notice.revoked) {
           this.__view.setNotice(notice.message);
         }
         return;
       }
+      // Oturum kapanınca (Çıkış, kilit ekranından çıkış, zaman aşımı, yöneticinin kapatması) açık pencereler de kapanır
+      // (kullanıcı isteği 2026-12-24): önceden yalnız yöneticinin kapattığı oturumda kapanıyor, Çıkış'ta ekranda kalıyordu.
+      // Giriş ekranı zaten açıkken gelen 401'de (yanlış parola uyarısı …) dokunulmaz.
+      this.__closeAllWindows();
       // Giriş ekranı sistem yöneticisinin (ankamon) seçtiği temayla çizilir (kullanıcı isteği 2026-12-20) — çıkış yapan
       // kullanıcının teması değil. Alınamazsa varsayılan tema; derleme teması (ankamon.theme.Theme) yalnız iskelettir.
       const turn = this.__loginTurn = (this.__loginTurn || 0) + 1;
