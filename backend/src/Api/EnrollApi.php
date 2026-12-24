@@ -471,7 +471,11 @@ SH;
      */
     public function targets(Request $request, array $user): array
     {
-        self::requireAllowed($user);
+        // Güveni onaylayıp kurulum işini başlatan uçtur: kurulum komutları (auto_client_enroll, windows_admin_install) devices.enroll
+        // ister; yalnız devices.manage'i olan kullanıcı burada güven onaylayıp sonra işi başlatamazdı (onay yarım kalırdı).
+        if (!Auth::can($user, self::FEATURE)) {
+            throw ApiError::forbidden('İstemci kurma yetkiniz yok (Kendi istemcilerini ekleme).');
+        }
         $clean = static fn(string $key): array => array_values(array_unique(array_filter(
             array_map('intval', (array) $request->input($key, [])), static fn(int $v): bool => $v > 0)));
         // Ağ ▸ Varlıklar satırı varlıktır (asset_ids); grup sayfasındaki cihaz kaydı olan satır cihazdır (device_ids).
@@ -489,9 +493,15 @@ SH;
                 $out[] = self::prepareTarget($request, $user, $assetId, $deviceId);
             } catch (ApiError $e) {
                 $out[] = ['asset_id' => $assetId ?: null, 'device_id' => $deviceId ?: null, 'ok' => false, 'reason' => $e->getMessage()];
+            } catch (\PDOException $e) {
+                // Veritabanının reddi (ör. göç 131 işlevinin kapsam iletisi): satırda okunur ileti, ayrıntı sunucu günlüğünde.
+                error_log('enroll/targets: ' . $e->getMessage());
+                $text = preg_match('/ERROR:\s+(.+?)(?:\n|$)/u', $e->getMessage(), $m) ? $m[1] : 'Veritabanı hatası; ayrıntı sunucu günlüğünde.';
+                $out[] = ['asset_id' => $assetId ?: null, 'device_id' => $deviceId ?: null, 'ok' => false, 'reason' => $text];
             }
         }
-        SshTrustApi::wakeWorker();   // süzgeç dosyaları ve kimlik sabitleme bir sonraki turu beklemesin
+        // Worker uyandırılmaz: kimlik sabitleme ve süzgeç dosyaları kurulum işinin başında yapılır (executor/auto_client_enroll). Otomatik
+        // istemci yapma görevi de bu cihazları hemen almaz (auto_enroll_at aşağıda/işlevde yazılır): pencerenin işiyle çakışmasın.
         return ['targets' => $out];
     }
 
@@ -553,8 +563,20 @@ SH;
         if ($trust && $trust['auth'] === 'key' && !str_starts_with((string) $trust['key_error'], 'Anahtar reddediliyor')) {
             return $base + ['ok' => true, 'device_id' => $deviceId, 'client' => true];
         }
+        $by = (string) $user['username'];
+        if (AssetGroupScope::restricted($user)) {
+            // Erişimi gruplarla sınırlı kullanıcı: RLS yeni cihaz kaydını ve Yönetme düzeyindeki satırın güncellenmesini kısıtlı role
+            // yazdırmaz. Göç 131 işlevi kapsamı (varlık net_m / cihaz dev_m) denetleyip hedefi tek adımda hazırlar; bekleyen isteğin
+            // kimliğini de alır. approveRequest kullanılmaz (aynı RLS engeli).
+            $deviceId = (int) Db::value('SELECT ankamon_scoped_enroll_target(?, ?, ?, ?)',
+                [$deviceId ? null : $a['id'], $deviceId ?: null, $req ? (int) $req['id'] : null, $by]);
+            Audit::log($user, $request, 'device.ssh.approve', $name, ['device_id' => $deviceId, 'via' => 'enroll.targets', 'scoped' => true]);
+            Db::exec('UPDATE netscan_state SET version = version + 1 WHERE id = 1');
+            return $base + ['ok' => true, 'device_id' => $deviceId, 'client' => false];
+        }
         if ($req) {
-            $deviceId = SshTrustApi::approveRequest($request, $user, (int) $req['id'], (string) $user['username']);
+            $deviceId = SshTrustApi::approveRequest($request, $user, (int) $req['id'], $by);
+            self::holdAutoEnroll($deviceId);
             return $base + ['ok' => true, 'device_id' => $deviceId, 'client' => false];
         }
         if (!$a['ip']) {
@@ -567,27 +589,41 @@ SH;
                 $deviceId = (int) Db::value('INSERT INTO devices (label, hostname, mac, ip, source) VALUES (?, ?, ?::macaddr, ?::inet, ?) RETURNING id',
                     [$name, $a['hostname'] ?: null, $a['mac'] ?: null, $a['ip'], 'manual']);
             }
+            // Anahtarı reddeden cihaz (imajı yenilenmiş) parolaya döner: kurulum işi onu ilk kurulum gibi yeniden kurar. Anahtar
+            // durumu korunup yalnız hata silinseydi iş «zaten güncel» deyip hiçbir şey yapmadan başarı bildirirdi.
             Db::exec(
                 "INSERT INTO device_ssh_trust (device_id, auth, approved_by, approved_at, first_approved_at, hostkey_renew_due)
                  VALUES (?, 'password', ?, now(), now(), true)
                  ON CONFLICT (device_id) DO UPDATE SET
-                   auth = CASE WHEN device_ssh_trust.auth = 'key' THEN 'key' ELSE 'password' END,
+                   auth = CASE WHEN device_ssh_trust.auth = 'key'
+                                    AND COALESCE(device_ssh_trust.key_error, '') NOT LIKE 'Anahtar reddediliyor%' THEN 'key'
+                               ELSE 'password' END,
                    key_tried_at = NULL, key_error = '', scanned_at = NULL,
                    approved_by = EXCLUDED.approved_by, approved_at = now(),
                    hostkey_renew_due = device_ssh_trust.hostkey_renew_due OR device_ssh_trust.first_approved_at IS NULL,
                    first_approved_at = COALESCE(device_ssh_trust.first_approved_at, now())",
-                [$deviceId, $user['username']]
+                [$deviceId, $by]
             );
             // Hedef olarak seçmek açık yeniden eklemedir: «İstemciyi kaldır» engeli kalkar (göç 096).
-            ClientUnenrollItems::readmit($deviceId, (string) $user['username']);
+            ClientUnenrollItems::readmit($deviceId, $by);
             $pdo->commit();
         } catch (\Throwable $e) {
             $pdo->rollBack();
             throw $e;
         }
+        self::holdAutoEnroll($deviceId);
         Audit::log($user, $request, 'device.ssh.approve', $name, ['device_id' => $deviceId, 'auth' => 'password', 'via' => 'enroll.targets']);
         Db::exec('UPDATE netscan_state SET version = version + 1 WHERE id = 1');
         return $base + ['ok' => true, 'device_id' => $deviceId, 'client' => false];
+    }
+
+    /**
+     * Otomatik istemci yapma görevi (worker tasks/auto_client_enroll) bu cihazı hemen almasın: pencere kurulum işini birazdan
+     * kendisi başlatır; ikisi aynı cihazda aynı anda ekleme betiği çalıştırmasın. Görev, son denemeden 30 dakika sonrasını bekler.
+     */
+    private static function holdAutoEnroll(int $deviceId): void
+    {
+        Db::exec('UPDATE device_ssh_trust SET auto_enroll_at = now() WHERE device_id = ?', [$deviceId]);
     }
 
     /**
