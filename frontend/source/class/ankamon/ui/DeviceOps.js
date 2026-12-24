@@ -2304,7 +2304,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           desc.setValue(desc.getValue() + `<br><b>${ids.length === 1 ? "Çalıştır, işlemin penceresini açar."
             : "Bu hazır komut tek cihazda çalışır — yalnız bir cihaz işaretleyin."}</b>`);
         } else {
-          form = this.actionForm(action, devices);
+          form = this.actionForm(action, devices, user);
           if (form) {
             body.add(form);
           }
@@ -2390,9 +2390,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      * (ui.ssh.TerminalActions) ortak kullanır.
      * @param action {Map} /api/actions öğesi
      * @param devices {Array?} hedef cihazlar — ETAP'a özgü not (açılışta parola sıfırlama) yalnız seçimde ETAP varsa
+     * @param user {Map?} verilirse yetkisi yetmeyen seçenekler (options[].feature) gösterilmez; sunucu ayrıca denetler
      * @return {ankamon.ui.Form|null}
      */
-    actionForm(action, devices = []) {
+    actionForm(action, devices = [], user = null) {
+      const may = o => !o.feature || !user || user.is_admin || (user.features || []).includes(o.feature);
       const bootWipe = this.etapIn(devices);
       if (!action.params.length) {
         return null;
@@ -2400,7 +2402,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const form = new ankamon.ui.Form();
       action.params.forEach(p => {
         if (p.type === "select") {
-          form.select(p.key, p.label, p.options, p.default);
+          form.select(p.key, p.label, p.options.filter(may), p.default);   // kendi yetkisini isteyen seçenek (ör. yeniden başlat → power)
         } else if (p.type === "password") {
           // Gizli değer (ör. BIOS parolası): maskeli; tarayıcı kayıtlı oturum parolasını buraya
           // kendiliğinden doldurmasın diye "new-password" (Ankamon parolası BIOS'a yazılmasın).
@@ -2442,7 +2444,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         return;
       }
       const caption = `Komut çıktısı — ${action.title}`;
-      const form = this.actionForm(action, devices);
+      const form = this.actionForm(action, devices, user);
       const description = ankamon.ui.devices.ReadyCommandCatalog.description(action, devices);
       if (!form) {
         if (action.confirm && !await ankamon.ui.Dialog.confirm(
@@ -2548,7 +2550,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const add = await ankamon.ui.Dialog.confirm(
         `<b>Seçilenlerden ${offline.length} varlık çevrimdışı:</b> ${names}<br><br>Bu varlıklar ilk kez çevrimiçi olduklarında ` +
         "komutun bir kez kendiliğinden çalıştırılması için zamanlanmış görev eklensin mi? Görev tek bir kayıttır; her varlıkta " +
-        "çalışınca, hedef listesi tükenince kendiliğinden silinir. Sonuçlar: Sistem ▸ Zamanlanmış görevler ▸ Sonuçlar." +
+        "çalışınca, hedef listesi tükenince kendiliğinden silinir. Bekleyenler: profil menüsü ▸ Bekleyen görevlerim." +
         (online.length ? `<br><br>Komut şimdi yalnız çevrimiçi ${online.length} varlıkta çalışır.` : ""),
         "Zamanlanmış görev ekle", { cancelLabel: "Ekleme" });
       if (!add) {

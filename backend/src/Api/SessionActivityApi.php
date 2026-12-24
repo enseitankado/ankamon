@@ -55,6 +55,7 @@ final class SessionActivityApi
 
     public function index(Request $request, ?array $user = null): array
     {
+        $tz = SessionGridQuery::timeZone($request);
         // Gizli cihazların oturum etkinliği ayrıcalıklı olmayan kullanıcıdan gizlenir (bkz. Core\PrivilegedMode).
         $hidden = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('a.device_id'));
         // Hareketler sistem ve komut loglarından türetilir: asıl sekmeyi göremeyen kullanıcı ham metni buradan da okuyamaz (yetki

@@ -53,14 +53,19 @@ qx.Class.define("ankamon.ui.profile.UserMenu", {
     // yetkisi olmayana gösterilmez.
     const can = f => this.__user.is_admin || (this.__user.features || []).includes(f);
     const go = tab => () => qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "system", tab });
+    if (can("actions")) {
+      const pending = item("Bekleyen görevlerim");
+      pending.addListener("execute", () => ankamon.ui.system.PendingJobsWindow.open());
+      menu.add(pending);
+    }
     const actions = [];
     // Ankamon sunucusunu kapat (kullanıcı isteği 2026-12-17): Sistem ▸ Kapat sekmesi kaldırıldı, işlev doğrudan buraya
     // taşındı — bir sayfaya gitmez, önizleme/onay akışını (ui.system.Shutdown) içeren bir pencere açar.
     if (can("system.shutdown")) {
       actions.push(["Ankamon sunucusunu kapat", () => ankamon.ui.system.ShutdownWindow.open(this.__user)]);
     }
-    if (can("system.overview")) {
-      actions.push(["Ankamon'u güncelle", go("Genel")]);
+    if (can("system.update")) {
+      actions.push(["Ankamon'u güncelle", go(can("system.overview") ? "Genel" : "Güncelle")]);
     }
     if (actions.length) {
       menu.addSeparator();

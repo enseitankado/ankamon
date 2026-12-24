@@ -500,12 +500,7 @@ final class SchedulesApi
         return ['id' => $id];
     }
 
-    /**
-     * POST /api/schedules/when-online {job, device_ids, name?} — "cihaz çevrimiçi olunca, bir kez" çalışacak görev
-     * (kullanıcı isteği 2026-11-24: ör. Bakım ▸ Ahenk ▸ ETA Kayıt güncelle'de işaretli cihazların çevrimdışı olanları).
-     * Zamanlama listesi yönetici sayfasında olduğu halde bu uç görevi elle başlatabilen kullanıcıya açıktır: görev tanımı
-     * save() içinde JobsApi::spec'ten (yetki dahil) geçer; yineleme ve hedef sabittir.
-     */
+    /** GET /api/schedules/mine — kullanıcının kendi bıraktığı, varlıklar çevrim içi olunca çalışacak görevler. */
     public function mine(Request $request, array $user): array
     {
         $rows = Db::all(
@@ -532,6 +527,12 @@ final class SchedulesApi
         return ['ok' => true];
     }
 
+    /**
+     * POST /api/schedules/when-online {job, device_ids, name?} — "cihaz çevrimiçi olunca, bir kez" çalışacak görev
+     * (kullanıcı isteği 2026-11-24: ör. Bakım ▸ Ahenk ▸ ETA Kayıt güncelle'de işaretli cihazların çevrimdışı olanları).
+     * Zamanlama listesi yönetici sayfasında olduğu halde bu uç görevi elle başlatabilen kullanıcıya açıktır: görev tanımı
+     * save() içinde JobsApi::spec'ten (yetki dahil) geçer; yineleme ve hedef sabittir.
+     */
     public function whenOnline(Request $request, array $user): array
     {
         $job = $request->input('job', []);

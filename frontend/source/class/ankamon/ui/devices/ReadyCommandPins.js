@@ -104,6 +104,9 @@ qx.Class.define("ankamon.ui.devices.ReadyCommandPins", {
       if (pin.key.startsWith("action:")) {
         return can("actions");
       }
+      if (pin.key.startsWith("core:")) {   // ClientLifecycleCommands: İstemci kur & güncelle, İstemciyi kaldır
+        return ankamon.ui.devices.ClientLifecycleCommands.entries(user).some(e => e.key === pin.key);
+      }
       const m = /^ext:([^:]*):/.exec(pin.key);
       return !!m && ankamon.ext.Extensions.hasReadyCommandSource(m[1]);
     },
@@ -155,7 +158,8 @@ qx.Class.define("ankamon.ui.devices.ReadyCommandPins", {
           ankamon.ui.DeviceOps.runReadyAction(action, devices, user);
           return;
         }
-        const entry = (await ankamon.ext.Extensions.readyCommands(user)).find(e => e.key === pin.key);
+        const entry = ankamon.ui.devices.ClientLifecycleCommands.entries(user)
+          .concat(await ankamon.ext.Extensions.readyCommands(user)).find(e => e.key === pin.key);
         if (!entry) {
           ankamon.ui.Dialog.alert(`«${qx.bom.String.escape(pin.label)}» hazır komutu artık yok (eklenti kapalı ya da adım kaldırılmış).`);
           return;

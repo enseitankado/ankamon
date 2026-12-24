@@ -19,14 +19,14 @@ $ozellikKatalogu = [
     'devices.unenroll' => 'İstemciyi Ankamon\'dan çıkarma (sağ menü "İstemciyi kaldır…"): seçilen Ankamon izleri (ekran izleme, log yönlendirme, sensör toplama, bağlantı anahtarı, yönetim servisi…) cihazdan kaldırılır, cihaz kaydı ve cihaza özel parolası silinir; varlık standart ağ varlığı olarak kalır',
     // Kayıtların temel yetkisi: Oturumlar (Kullanımlar dahil), sohbet geçmişi, ekran görüntüleri ve eklentilerin günlük okuması. Loglar
     // sayfasının sekmeleri ayrı yetkilerdir (logs.system / logs.command — kullanıcı isteği 2026-12-10, göç 094).
-    'logs' => 'Logları ve kayıtları görüntüleme: Oturumlar (zaman çizelgesi, hareketler, kullanım sıralamaları), sohbet geçmişi, ekran görüntüleri (Loglar sayfasının sekmeleri aşağıda ayrıca seçilir)',
+    'logs' => 'Logları ve kayıtları görüntüleme: Oturumlar (zaman çizelgesi, hareketler, kullanım sıralamaları), sohbet geçmişi (alınmış ekran görüntüleri için ayrıca «ekranları izleme» gerekir; Loglar sayfasının sekmeleri aşağıda ayrıca seçilir)',
     'logs.system' => 'Loglar ▸ Sistem logları sekmesi: cihazların gönderdiği sistem loglarını görme',
     'logs.exclude' => 'Loglar ▸ Sistem logları: önemsiz mesajları dışlama ve dışlamaları kaldırma (tüm kullanıcılar için gizler, kayıt silinmez)',
     'logs.command' => 'Loglar ▸ Komut logları sekmesi: cihazlarda çalıştırılan komutları görme',
     // Disk kullanımı: görme (diskusage) ve silme/dışa aktarma (logs.manage — eski anahtar korunur; arayüzde Disk kullanımı'nın
     // «Yönetir» düzeyi, bkz. ui.users.FeatureRolePicker MANAGE_OF).
     'diskusage' => 'Sistem ▸ Disk kullanımı: logların, sensör verilerinin, görev kayıtlarının ve yedeklerin kapladığı alanı görme',
-    'logs.manage' => 'Sistem ▸ Disk kullanımı: logları, sensör verilerini, görev kayıtlarını ve yedekleri kalıcı olarak silme ve dışa aktarma (indirme)',
+    'logs.manage' => 'Sistem ▸ Disk kullanımı: logları, sensör verilerini, görev kayıtlarını ve yedekleri kalıcı olarak silme ve dışa aktarma (indirme) — yalnız görme yetkisi de olan veriler indirilir; yedekleri ve görev kayıtlarını yalnız yönetici indirir',
     'metrics' => 'Sensörler (Grafana grafikleri)',
     'actions' => 'Uzaktan hazır işlemleri çalıştırma',
     'power' => 'Cihazları açma, kapatma, yeniden başlatma',
@@ -35,7 +35,7 @@ $ozellikKatalogu = [
     'screen.control' => 'Cihaz ekranını uzaktan yönetme (fare/klavye ile müdahale)',
     'screen.lock' => 'Cihaz ekranını kilitleme / kilidini açma (kilitliyken cihazda büyük "Kilitli" yazısı; klavye, fare ve dokunmatik çalışmaz)',
     'cast' => 'Kendi ekranını seçili cihazlara yansıtma (cihazda tam ekran gösterilir)',
-    'taskmgr' => 'Görev yöneticisi: cihazdaki işlemleri, performansı, hizmetleri, başlangıç uygulamalarını ve oturumları canlı görme; işlem sonlandırma, öncelik, hizmet başlatma/durdurma, yeni görev çalıştırma (cihazda cihaz yönetici yetkisiyle)',
+    'taskmgr' => 'Görev yöneticisi: cihazdaki işlemleri, performansı, hizmetleri, başlangıç uygulamalarını ve oturumları canlı görme; işlem sonlandırma, öncelik, hizmet başlatma/durdurma (cihazda cihaz yönetici yetkisiyle). Yeni görev çalıştırmak için ayrıca «serbest komut çalıştırma», oturum kapatmak için «parolasız oturum açma» gerekir',
     'filemanager' => 'Cihazın tüm dosya sistemine (cihaz yönetici yetkisiyle) web üzerinden erişim — gezinme, indirme, yükleme',
     'screen.screenshot' => 'Cihazın ekran görüntüsünü alma (sağ menü Ekran ▸ Ekran görüntüsü al); görüntüler Oturumlar ▸ Zaman çizelgesi\'nde görünür',
     'screen.input' => 'Cihazın klavye, fare ve dokunmatiğini kilitleme / açma (sağ menü Ekran); klavye kilidi ekran klavyesini, fare kilidi dokunmayı da kapatır',

@@ -131,6 +131,8 @@ final class AuthApi
             'features' => $user['is_admin']
                 ? array_keys(require dirname(__DIR__, 2) . '/config/features.php')
                 : SettingsAccess::visible($user, $user['features']),
+            // Yalnız bazı varlık gruplarına yetkili mi: bütün tesisi gösteren ekranlar (ör. Sensörler panosu) ona sunulmaz.
+            'restricted' => AssetGroupScope::restricted($user),
             'nav_order' => $user['nav_order'],
             'screen_order' => $user['screen_order'],
             // Boşken JSON nesnesi ({}) dönsün, dizi ([]) değil: frontend anahtarla okur.

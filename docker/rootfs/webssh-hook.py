@@ -83,6 +83,8 @@ def _ssh_log(entry):
 
 def opened(worker):
     """Bu IP için henüz eşleşmemiş en eski isteği (son 2 dk) bu worker'a bağlar."""
+    _workers[worker.id] = worker
+    _start_scope_check()
     try:
         user = worker.ssh.get_transport().get_username() or ""
     except Exception:  # noqa: BLE001
@@ -108,6 +110,7 @@ def opened(worker):
 
 
 def closed(worker):
+    _workers.pop(worker.id, None)
     if worker.id in _ssh_started:
         _ssh_log({"ev": "end", "ts": int(time.time()), "pid": "webssh:" + str(worker.id),
                   "start": _ssh_started.pop(worker.id)})
@@ -127,9 +130,51 @@ def _install_session_lock_guard():
             "ankamon_session_lock_guard", "/opt/ankamon/worker/ankamon/session_lock_guard.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
+        # Web terminal yetkisi geri alınan kullanıcının açık terminali de kapanır (yetki denetimi 2026-12-24).
+        mod.features_of = lambda handler: ("shell",)
         mod.install()
     except Exception as exc:  # noqa: BLE001 — kanca webssh'i bozmamalı
         logging.warning("ankamon oturum kilidi bekçisi kurulamadı: %s", exc)
+
+
+_SCOPE_CHECK_MS = 15_000
+_workers = {}   # açık terminaller: worker_id → worker
+
+
+def _close_out_of_scope():
+    """Cihaza varlık grubu yetkisi geri alınmış ya da cihazı ondan gizlenmiş kullanıcıların açık terminallerini kapatır (yetki
+    denetimi 2026-12-24). Yetki atomunu oturum bekçisi izler; burası hangi cihaza erişebildiğini. Okuma hatasında dokunulmaz."""
+    if not _workers or psycopg is None:
+        return
+    try:
+        import importlib.util
+
+        from psycopg.rows import dict_row
+
+        spec = importlib.util.spec_from_file_location(
+            "ankamon_asset_scope_access", "/opt/ankamon/worker/ankamon/asset_scope_access.py")
+        scope = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(scope)
+        with psycopg.connect(_DSN, autocommit=True, row_factory=dict_row) as conn:
+            rows = conn.execute("SELECT worker_id, device_id, username FROM webshell_sessions"
+                                " WHERE worker_id = ANY(%s) AND ended_at IS NULL AND device_id IS NOT NULL", (list(_workers),)).fetchall()
+            for r in rows:
+                if scope.scope_denied_device_ids(conn, r["username"], [r["device_id"]], scope.MANAGE) \
+                        or scope.hidden_from(conn, r["username"], [r["device_id"]]):
+                    worker = _workers.get(r["worker_id"])
+                    if worker is not None:
+                        worker.close(reason="erişim yetkisi geri alındı")
+    except Exception as exc:  # noqa: BLE001 — kanca webssh'i bozmamalı
+        logging.warning("ankamon terminal kapsam denetimi: %s", exc)
+
+
+def _start_scope_check():
+    """Denetim ilk terminal açılınca başlar: tornado döngüsü o anda kesin çalışıyordur."""
+    if not getattr(_start_scope_check, "timer", None):
+        from tornado.ioloop import PeriodicCallback
+
+        _start_scope_check.timer = PeriodicCallback(_close_out_of_scope, _SCOPE_CHECK_MS)
+        _start_scope_check.timer.start()
 
 
 def startup():

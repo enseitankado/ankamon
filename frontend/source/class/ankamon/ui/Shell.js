@@ -416,7 +416,7 @@ qx.Class.define("ankamon.ui.Shell", {
       { id: "diagnose", label: "Sensörler", features: ["metrics", "diagnose"], groupScoped: true, collapsed: true,
         create: u => new ankamon.page.Maintenance(u),
         prefetch: nav => (nav.tab === "metrics" ? ["/metrics/coverage"].concat(nav.group ? [`/devices?group=${nav.group}`] : []) : []),
-        tabs: () => [{ key: "metrics", label: "Sensörler", feature: "metrics" }]
+        tabs: () => [{ key: "metrics", label: "Sensörler", feature: "metrics", wholeFacility: true }]
           .concat(ankamon.ext.Extensions.maintenanceTabs().map(t => ({ key: t.key, label: t.label, feature: t.feature }))) },
       // Loglar Sistem'in altında (kullanıcı isteği 2026-11-06); Sistem'e yetkisi olmayanlarda kökte (bkz. __createTree).
       // Sekmeleri (Sistem logları / Komut logları) ağaçta alt seçenek DEĞİL (kullanıcı isteği 2026-12-03): yalnız sayfanın sekme
@@ -566,7 +566,9 @@ qx.Class.define("ankamon.ui.Shell", {
       const tabs = typeof page.tabs === "function" ? page.tabs() : (page.tabs || []);
       // requires: sekme ayrıca bu yetkilerden birini ister (ör. Sağlık sekmeleri bulgu yolunu — bkz. PAGES anomalies).
       return tabs.filter(tab => (tab.admin ? this.__user.is_admin : tab.features ? tab.features.some(f => this.__can(f)) : !tab.feature || this.__can(tab.feature))
-        && (!tab.requires || tab.requires.some(f => this.__can(f))));
+        && (!tab.requires || tab.requires.some(f => this.__can(f)))
+        // wholeFacility: bütün tesisi gösteren sekme; yalnız bazı varlık gruplarına yetkili kullanıcıda sunucu da reddeder.
+        && !(tab.wholeFacility && this.__user.restricted));
     },
 
     __allowed(page) {
@@ -987,6 +989,10 @@ qx.Class.define("ankamon.ui.Shell", {
           const assets = item.getChildren ? item.getChildren().find(n => this.__isAssetsNode(n)) : null;
           if (assets) {
             qx.event.Timer.once(() => this.__tree.setSelection([assets]), this, 0);
+          } else if (!this.__can("network")) {
+            // Cihaz yetkisi var, Varlıklar yetkisi yok: açılacak liste yoktur; boş sayfa yerine nedeni söylenir (yetki denetimi 2026-12-24).
+            ankamon.ui.Dialog.alert("Hesabınızda «Varlıklar» listesini görme yetkisi yok; cihazlara bu liste üzerinden ulaşılır. " +
+              "Yöneticinizden kullanıcı düzenleme penceresinde bu yetkiyi vermesini isteyin.", "Cihaz listesi kapalı");
           }
           return;
         }

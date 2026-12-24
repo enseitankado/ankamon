@@ -52,8 +52,11 @@ qx.Class.define("ankamon.ui.taskmgr.UsersTab", {
     this.__info = new qx.ui.basic.Label("").set({ textColor: "app-muted" });
     bar.add(this.__info, { flex: 1 });
     bar.add(H.legend());
-    bar.add(this._button("Bağlantıyı kes", () => this.__session("lock")));
-    bar.add(this._button("Oturumu kapat", () => this.__session("logout")));
+    const canEnd = win.can("devices.login");   // sağ menüdeki oturum işlemleriyle aynı yetki (sunucu: worker screen/taskmgr.py)
+    if (canEnd) {
+      bar.add(this._button("Bağlantıyı kes", () => this.__session("lock")));
+      bar.add(this._button("Oturumu kapat", () => this.__session("logout")));
+    }
     this.add(bar);
     const memMax = () => Math.max(1, ...this._win.getLinks().map(l => l.getModel().memTotal || 0)) * 0.5;
     this.__tm = new ankamon.ui.table.GroupModel(() => this.update());
@@ -79,9 +82,11 @@ qx.Class.define("ankamon.ui.taskmgr.UsersTab", {
       }
       const menu = new qx.ui.menu.Menu();
       this._item(menu, this.__expanded.has(id) ? "Daralt" : "Genişlet", () => this.__toggle(id));
-      menu.add(new qx.ui.menu.Separator());
-      this._item(menu, "Bağlantıyı kes", () => this.__session("lock"));
-      this._item(menu, "Oturumu kapat", () => this.__session("logout"));
+      if (canEnd) {
+        menu.add(new qx.ui.menu.Separator());
+        this._item(menu, "Bağlantıyı kes", () => this.__session("lock"));
+        this._item(menu, "Oturumu kapat", () => this.__session("logout"));
+      }
       return menu;
     });
     this.add(this.__table, { flex: 1 });

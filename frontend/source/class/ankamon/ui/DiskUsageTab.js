@@ -39,7 +39,7 @@
  *                       all?, group?, groupAll?, cells}] (cells: columns ile aynı sırada), info: durum satırı metni
  *   remove   {Function} async row => silinen kayıt sayısı
  *   onDeleted{Function?} silme bittikten sonra (ör. arkadaki log grid'ini tazelemek için)
- *   download {Function?} row => indirme adresi (eklenti sekmeleri; çekirdek sekmeler EXPORT_MODES ile /api/storage/export)
+ *   download {Function?} row => indirme adresi (eklenti sekmeleri; çekirdek sekmeler EXPORT_NEEDS ile /api/storage/export)
  *
  * Yetki (kullanıcı isteği 2026-12-10): sayfayı "diskusage" açar (Görür); silme ve indirme Disk kullanımı'nın Yönetir'i
  * "logs.manage" — yalnız Görür'de bu düğmeler ve menü maddeleri yok (sunucu da 403 döner).
@@ -71,9 +71,11 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
     refresh.addListener("execute", () => this.load());
     bar.add(refresh);
     // İndir (kullanıcı isteği 2026-11-12): seçili kapsamların verisi dosya olarak — silmeyle aynı kapsam (bkz. backend
-    // StorageExportApi; EXPORT_MODES). Eklenti sekmesi kendi indirme adresini spec.download(row) → url ile verir; ikisi de
+    // StorageExportApi; EXPORT_NEEDS). Eklenti sekmesi kendi indirme adresini spec.download(row) → url ile verir; ikisi de
     // yoksa düğme konmaz.
-    if (this.__canManage && (typeof spec.download === "function" || ankamon.ui.DiskUsageTab.EXPORT_MODES.includes(spec.mode))) {
+    const needs = ankamon.ui.DiskUsageTab.EXPORT_NEEDS[spec.mode];
+    const mayExport = needs === "admin" ? this.__user.is_admin : needs && needs.every(f => page._can(f));
+    if (this.__canManage && (typeof spec.download === "function" || mayExport)) {
       this.__downloadBtn = new qx.ui.form.Button(`${ankamon.ui.Shell.ICON.backup} Seçilenleri indir`).set({
         enabled: false, toolTipText: "Seçili satırların verisini bilgisayarınıza indirir (loglar/ölçümler gzip'li CSV, görevler NDJSON, " +
           "ekran görüntüleri tar, yedekler kendi dosyası)"
@@ -117,8 +119,13 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
   },
 
   statics: {
-    /** Çekirdek indirme uç noktasının (GET /api/storage/export?mode=…) bildiği sekmeler. */
-    EXPORT_MODES: ["system", "command", "queue", "metrics", "jobs", "diagnose", "backups", "screenshots", "chat", "movements", "ntfy"],
+    /**
+     * Çekirdek indirme uç noktasının (GET /api/storage/export?mode=…) bildiği sekmeler ve indirilen verinin görme yetkileri
+     * (sunucudaki eşi StorageExportApi::NEEDS; "admin": yalnız yönetici).
+     */
+    EXPORT_NEEDS: { system: ["logs.system"], command: ["logs.command"], queue: ["logs.system", "logs.command"], metrics: ["metrics"],
+      jobs: "admin", diagnose: ["diagnose"], backups: "admin", screenshots: ["logs", "screen"], chat: ["logs"],
+      movements: ["logs", "logs.system", "logs.command"], ntfy: ["anomalies.notify"] },
 
     /**
      * url'yi gizli bir iframe'de açar: sunucu dosyayı ek (attachment) olarak verirse tarayıcı indirir, sayfa değişmez.
