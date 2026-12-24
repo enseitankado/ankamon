@@ -248,9 +248,13 @@ qx.Class.define("ankamon.page.Devices", {
     // Ekle (kullanıcı isteği 2026-12-20): grup sayfasında da istemci ekleme komutu; istemci açık gruba konur. Varlıklar'a gömülü
     // görünümde yok — orada sayfanın kendi «Ekle» düğmesi var.
     if (!embed && ankamon.ui.devices.EnrollDialog.allowed(user)) {
+      // İşaretli satırlar (cihaz kaydı olmayanlar dahil) «Seçili cihazlar» sekmesine gider (kullanıcı isteği 2026-12-24).
       this.__actionBar.addTool({ label: "Ekle", icon: "plus",
-        tip: "Bir bilgisayarı Ankamon'a katmak ve bu gruba eklemek için çalıştırılacak tek komutu üretir",
-        handler: () => ankamon.ui.devices.EnrollDialog.open(this.__group) });
+        tip: "İşaretli cihazları Ankamon istemcisi yapar; işaretli satır yoksa bir bilgisayarı Ankamon'a katıp bu gruba eklemek " +
+          "için çalıştırılacak yükleme komutunu üretir",
+        handler: () => ankamon.ui.devices.EnrollDialog.open(this.__group,
+          this._checkedIds(this.__table).map(id => this.__devices && this.__devices.get(id)).filter(Boolean)
+            .map(b => ankamon.ui.devices.EnrollDialog.deviceTarget(b)), user) });
     }
     // Eklentilerin düğmeleri (Extensions.addAssetBarTool — kullanıcı isteği 2026-12-21: Mimari ▾ binalar ▸ katlar ▸ kat planı;
     // plandaki salonun sağ menüsü bu grid'in satır sağ menüsüdür — bkz. __assetToolContext). Gömülü görünümde Varlıklar'ın kendi

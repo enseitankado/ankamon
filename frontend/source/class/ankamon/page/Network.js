@@ -71,10 +71,13 @@ qx.Class.define("ankamon.page.Network", {
     if (ankamon.ui.devices.EnrollDialog.allowed(this._user)) {
       // Ekle (kullanıcı isteği 2026-11-30): Genel bakış'taki "Ankamon istemcisi ekle" penceresini açar — ağda görünen
       // ama Ankamon'un yönetemediği bir cihazda çalıştırılacak tek komutu üretir (bkz. ui.devices.EnrollDialog).
+      // İşaretli satır varsa pencere «Seçili cihazlar» sekmesiyle açılır ve onları sırayla istemci yapar; yoksa «Yükleme betiği»
+      // sekmesiyle (kullanıcı isteği 2026-12-24). Ekranlar görünümünde seçili ekranların varlıkları (__groupSource).
       bar.addTool({ label: "Ekle", icon: "plus",
-        tip: "Ağda görünen ama yönetilemeyen bir cihazı Ankamon'a katmak için çalıştırılacak tek komutu üretir " +
-          "(«Ankamon istemcisi ekle» penceresi)",
-        handler: () => ankamon.ui.devices.EnrollDialog.open(this.__groupId) });
+        tip: "İşaretli cihazları Ankamon istemcisi yapar; işaretli satır yoksa bir bilgisayarda çalıştırılacak yükleme komutunu " +
+          "üretir («Ankamon istemcisi ekle» penceresi)",
+        handler: () => ankamon.ui.devices.EnrollDialog.open(this.__groupId,
+          this.__groupSource().map(d => ankamon.ui.devices.EnrollDialog.assetTarget(d)), this._user) });
       // «Şimdi tara» düğmesi yok (kullanıcı isteği 2026-12-13): alt çubuktaki «Ağ taraması» panelinde («Taranıyor…», «Tarama az önce»)
       // tıklamak bütün ağlarda taramayı anında başlatır (bkz. ui.StatusBar __onPanelActivate).
     }

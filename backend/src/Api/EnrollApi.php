@@ -453,6 +453,143 @@ SH;
         return ['ok' => true];
     }
 
+    /** «Seçili cihazlar» sekmesinin bir çağrıda kabul ettiği en çok hedef. */
+    private const MAX_TARGETS = 200;
+
+    /**
+     * POST /api/enroll/targets {asset_ids} — «Ankamon istemcisi ekle» ▸ Seçili cihazlar (kullanıcı isteği 2026-12-24): Varlıklar'da
+     * işaretlenip eklenen varlıkları istemci eklemeye HAZIRLAR; ekleme işinin kendisi hazır komutlardır (çekirdek
+     * auto_client_enroll, Windows eklentisinin windows_admin_install — pencere bunları parametreyle çalıştırır, kendi kodu yok).
+     * Varlığı hedef olarak seçmek açık onaydır: güveni burada onaylanır. Varlık başına:
+     *  - işletim sistemi desteklenmiyorsa (macOS, bilinmeyen; Windows'ta eklenti yok/kapalı) hiçbir şey değişmez, nedeni döner;
+     *  - zaten anahtarla yönetiliyorsa dokunulmaz (client: true);
+     *  - bekleyen katılım isteği varsa (ağ taraması kimliğini kaydetmiş) SshTrustApi::approveRequest — Cihaz güveni'ndeki onayla
+     *    aynı tek kaynak;
+     *  - yoksa cihaz kaydı açılır (yoksa) ve güven parolayla onaylanır (auth = password; kimlik ilk bağlantıda sabitlenir — worker
+     *    auto_client_enroll / tasks/ssh_trust_upkeep). Parola yalnız bu onaylı cihaza gider (Cihaz erişimi ▸ yönetici hesapları).
+     * Erişimi gruplarla sınırlı kullanıcıda varlık Yönetme düzeyinde kapsamda olmalı. Bir varlığın hatası ötekileri durdurmaz.
+     */
+    public function targets(Request $request, array $user): array
+    {
+        self::requireAllowed($user);
+        $clean = static fn(string $key): array => array_values(array_unique(array_filter(
+            array_map('intval', (array) $request->input($key, [])), static fn(int $v): bool => $v > 0)));
+        // Ağ ▸ Varlıklar satırı varlıktır (asset_ids); grup sayfasındaki cihaz kaydı olan satır cihazdır (device_ids).
+        $items = array_merge(array_map(static fn(int $id): array => [$id, 0], $clean('asset_ids')),
+            array_map(static fn(int $id): array => [0, $id], $clean('device_ids')));
+        if (!$items) {
+            throw ApiError::badRequest('Hedef varlık seçilmedi.');
+        }
+        if (count($items) > self::MAX_TARGETS) {
+            throw ApiError::badRequest('Bir seferde en çok ' . self::MAX_TARGETS . ' varlık eklenebilir.');
+        }
+        $out = [];
+        foreach ($items as [$assetId, $deviceId]) {
+            try {
+                $out[] = self::prepareTarget($request, $user, $assetId, $deviceId);
+            } catch (ApiError $e) {
+                $out[] = ['asset_id' => $assetId ?: null, 'device_id' => $deviceId ?: null, 'ok' => false, 'reason' => $e->getMessage()];
+            }
+        }
+        SshTrustApi::wakeWorker();   // süzgeç dosyaları ve kimlik sabitleme bir sonraki turu beklemesin
+        return ['targets' => $out];
+    }
+
+    /**
+     * Tek hedef: $assetId (net_devices) ya da $deviceId (devices) verilir; öteki MAC'ten bulunur.
+     * @return array<string,mixed> {asset_id, device_id, ok, reason?, family?, client?, ssh?, name, ip}
+     */
+    private static function prepareTarget(Request $request, array $user, int $assetId, int $deviceId): array
+    {
+        $assetSql = "SELECT d.id, lower(d.mac::text) AS mac, host(d.ip) AS ip, d.label, d.hostname, d.os_guess,
+                            EXISTS (SELECT 1 FROM net_services s WHERE s.device_id = d.id AND s.proto = 'tcp' AND s.port = 22) AS port22
+                       FROM net_devices d";
+        if ($deviceId) {
+            AssetGroupScope::requireDevice($deviceId, AssetGroupScope::MANAGE);
+            $dev = Db::one("SELECT id, lower(mac::text) AS mac, lower(wifi_mac::text) AS wifi_mac, host(ip) AS ip,
+                                   COALESCE(NULLIF(label, ''), hostname) AS label, hostname FROM devices WHERE id = ?", [$deviceId])
+                ?? throw ApiError::notFound('Cihaz bulunamadı.');
+            $a = Db::one("$assetSql WHERE d.mac IN (?::macaddr, ?::macaddr) ORDER BY d.last_seen_at DESC NULLS LAST LIMIT 1",
+                [$dev['mac'], $dev['wifi_mac'] ?? $dev['mac']])
+                ?? ['id' => null, 'mac' => $dev['mac'], 'ip' => $dev['ip'], 'label' => $dev['label'], 'hostname' => $dev['hostname'],
+                    'os_guess' => null, 'port22' => false];
+            $a['ip'] = $dev['ip'] ?: $a['ip'];
+        } else {
+            AssetGroupScope::requireNetDevice($assetId, AssetGroupScope::MANAGE);
+            $a = Db::one("$assetSql WHERE d.id = ?", [$assetId]) ?? throw ApiError::notFound('Varlık bulunamadı.');
+            $deviceId = $a['mac'] ? (int) (Db::value('SELECT id FROM devices WHERE mac = ?::macaddr OR wifi_mac = ?::macaddr
+                                                      ORDER BY (mac = ?::macaddr) IS TRUE DESC, id LIMIT 1', [$a['mac'], $a['mac'], $a['mac']]) ?? 0) : 0;
+        }
+        $name = (string) ($a['label'] ?: ($a['hostname'] ?: ($a['ip'] ?: $a['mac'])));
+        $base = ['asset_id' => $a['id'] ?? null, 'name' => $name, 'ip' => $a['ip']];
+        $req = $a['mac'] ? Db::one("SELECT q.id, q.os, q.family FROM device_enroll_requests q
+                                     WHERE " . SshTrustApi::shownRequestSql('q') . " AND q.macs && ARRAY[?::text]
+                                     ORDER BY q.id DESC LIMIT 1", [$a['mac']]) : null;
+        // İşletim sistemi: cihaz kaydınınki (elle seçilen, bildirilen, taranan), yoksa katılım isteğinin, yoksa taramanın tahmini.
+        $family = $deviceId ? Db::value('SELECT device_os_family(?)', [$deviceId]) : null;
+        if (!$family && $req) {
+            $family = Db::value('SELECT device_os_family_of(?)', [(string) $req['os']]) ?: ($req['family'] ?: null);
+        }
+        $family = $family ?: Db::value('SELECT device_os_family_of(?)', [(string) $a['os_guess']]);
+        $trust = $deviceId ? Db::one("SELECT auth, key_error, cardinality(host_keys) > 0 AS pinned FROM device_ssh_trust WHERE device_id = ?",
+            [$deviceId]) : null;
+        $ssh = (bool) $a['port22'] || $req !== null || ($trust && $trust['pinned'])
+            || ($deviceId && Db::value('SELECT ssh_ok FROM devices WHERE id = ?', [$deviceId]));
+        $base += ['family' => $family, 'ssh' => $ssh];
+        // Desteklenen: Linux ve sağlayıcısı (eklentisi) etkin aileler. Ailesi bilinmeyen ama yönetim servisi (SSH) açık cihaz
+        // Linux gibi denenir (worker auto_client_enroll'ün varsayılanı); servisi de kapalıysa nasıl kurulacağı bilinemez.
+        if ($family === 'windows' && EnrollFamilyProviders::get('windows') === null) {
+            return $base + ['ok' => false, 'reason' => EnrollFamilyProviders::missingMessage('windows')
+                ?? "Windows bilgisayarları ekleyen eklenti yüklü değil ya da etkin değil."];
+        }
+        if ($family !== null && $family !== 'linux' && $family !== 'windows') {
+            $label = (string) (Platforms::catalog()['families'][$family]['label'] ?? $family);
+            return $base + ['ok' => false, 'reason' => "Bu cihazın işletim sistemi ($label) için istemci ekleme şu an desteklenmiyor."];
+        }
+        if ($family === null && !$ssh) {
+            return $base + ['ok' => false, 'reason' => 'Cihazın işletim sistemi tanınmadı ve uzaktan yönetim servisi (SSH) kapalı: ' .
+                'uzaktan kurulamaz. «Yükleme betiği» sekmesindeki komutu o bilgisayarda çalıştırın.'];
+        }
+        if ($trust && $trust['auth'] === 'key' && !str_starts_with((string) $trust['key_error'], 'Anahtar reddediliyor')) {
+            return $base + ['ok' => true, 'device_id' => $deviceId, 'client' => true];
+        }
+        if ($req) {
+            $deviceId = SshTrustApi::approveRequest($request, $user, (int) $req['id'], (string) $user['username']);
+            return $base + ['ok' => true, 'device_id' => $deviceId, 'client' => false];
+        }
+        if (!$a['ip']) {
+            return $base + ['ok' => false, 'reason' => 'Bu varlığın IP adresi bilinmiyor; önce ağda görülmeli.'];
+        }
+        $pdo = Db::pdo();
+        $pdo->beginTransaction();
+        try {
+            if (!$deviceId) {
+                $deviceId = (int) Db::value('INSERT INTO devices (label, hostname, mac, ip, source) VALUES (?, ?, ?::macaddr, ?::inet, ?) RETURNING id',
+                    [$name, $a['hostname'] ?: null, $a['mac'] ?: null, $a['ip'], 'manual']);
+            }
+            Db::exec(
+                "INSERT INTO device_ssh_trust (device_id, auth, approved_by, approved_at, first_approved_at, hostkey_renew_due)
+                 VALUES (?, 'password', ?, now(), now(), true)
+                 ON CONFLICT (device_id) DO UPDATE SET
+                   auth = CASE WHEN device_ssh_trust.auth = 'key' THEN 'key' ELSE 'password' END,
+                   key_tried_at = NULL, key_error = '', scanned_at = NULL,
+                   approved_by = EXCLUDED.approved_by, approved_at = now(),
+                   hostkey_renew_due = device_ssh_trust.hostkey_renew_due OR device_ssh_trust.first_approved_at IS NULL,
+                   first_approved_at = COALESCE(device_ssh_trust.first_approved_at, now())",
+                [$deviceId, $user['username']]
+            );
+            // Hedef olarak seçmek açık yeniden eklemedir: «İstemciyi kaldır» engeli kalkar (göç 096).
+            ClientUnenrollItems::readmit($deviceId, (string) $user['username']);
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            $pdo->rollBack();
+            throw $e;
+        }
+        Audit::log($user, $request, 'device.ssh.approve', $name, ['device_id' => $deviceId, 'auth' => 'password', 'via' => 'enroll.targets']);
+        Db::exec('UPDATE netscan_state SET version = version + 1 WHERE id = 1');
+        return $base + ['ok' => true, 'device_id' => $deviceId, 'client' => false];
+    }
+
     /**
      * GET /api/enroll/script?c=<kod>[&os=<aile>] (herkese açık — /k/<kod>; nginx /k/<kod>.ps1 → os=windows): katılım betiği,
      * düz metin. Linux dışı ailenin betiği sağlayıcısından (Windows eklentisi); sağlayıcı yoksa yalnız ileti döner — komut

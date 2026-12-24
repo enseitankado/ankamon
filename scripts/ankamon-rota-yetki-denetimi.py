@@ -76,6 +76,7 @@ ZAYIF_ROTA_IZINLERI: dict[str, dict[str, str]] = {
     "GET /api/enroll": {"neden": "İstemci ekleme: işleyici devices.enroll ya da devices.manage ister (EnrollApi::allowed); yalnız kendi komutları."},
     "POST /api/enroll": {"neden": "Katılım komutu üretme: işleyici devices.enroll ya da devices.manage ve grup kapsamı ister (EnrollApi::create)."},
     "POST /api/enroll/revoke": {"neden": "Katılım komutunu iptal: aynı yetki, yönetici değilse yalnız kendi komutu (EnrollApi::revoke)."},
+    "POST /api/enroll/targets": {"neden": "İstemci ekle ▸ Seçili cihazlar: işleyici devices.enroll ya da devices.manage ister (EnrollApi::allowed), her hedef için grup kapsamında Yönetme düzeyi (AssetGroupScope::requireNetDevice/requireDevice)."},
     "GET /api/enroll/text": {"neden": "Metin tarayıcı (lynx…) giriş geri çekimi: parolasız boş form; gizli veri dönmez."},
     "POST /api/enroll/text": {"neden": "Metin tarayıcı ▸ İstemci ekle: sistem sahibinin parolası ve hız sınırı işleyicide (AuthApi::checkPassword), enroll/login ile aynı."},
     "GET /api/enroll/script": {"neden": "Katılım betiği: yetki süreli tek kullanımlık katılım kodundadır (EnrollApi)."},

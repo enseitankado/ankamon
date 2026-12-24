@@ -181,14 +181,15 @@ qx.Class.define("ankamon.page.Settings", {
             collect.push(() => ({ admin_accounts: accounts.values() }));
           }
         }
-        if (ankamon.ui.devices.EkranIzlemeKvkk.VIEW_FEATURES.some(f => this._can(f))) {
-          consentBox = this.__addScreenSection(access, settings, accessPage, saveTabs, collect);
-        }
         if (this._can("settings.accounts")) {
           access.add(new qx.ui.basic.Label(
             `Cihazlar loglarını bu sunucunun <b>${settings.syslog_port}</b> numaralı portuna (TCP ya da UDP) gönderir. ` +
             `Sensör verisi cihazlardan <b>${settings.scrape_interval}</b> aralıkla okunur.`
           ).set({ rich: true, wrap: true, textColor: "app-muted" }));
+        }
+        // KVKK (ekran izleme) onay bölümü sayfanın sonunda (kullanıcı isteği 2026-12-24); bkz. __addScreenSection.
+        if (ankamon.ui.devices.EkranIzlemeKvkk.VIEW_FEATURES.some(f => this._can(f))) {
+          consentBox = this.__addScreenSection(access, settings, accessPage, saveTabs, collect);
         }
         tabs.add(accessPage);
       }
@@ -291,17 +292,9 @@ qx.Class.define("ankamon.page.Settings", {
         box.add(asked);
       }
       box.add(consent.widget);
-      // Bölüm oturum sahibine özeldir (kullanıcı isteği 2026-12-23): kimin onayı olduğu yazar; bütün kullanıcıları ilgilendiren kurulum
-      // ayarı aşağıda ayrı bölümdedir.
-      const account = ankamon.ui.devices.EkranIzlemeKvkk.accountName(this._user);
-      const section = this.__section(target, "Ekran izleme — kişisel onayınız",
-        `Bu bölüm yalnız <b>${account}</b> hesabına aittir. Her kullanıcı kendi hesabıyla girip kendi onayını verir; yöneticininki dahil ` +
-        "hiç kimsenin onayı başkasının yerine geçmez.<br><br>" +
-        "Cihazların ekranlarını ve alınmış ekran görüntülerini görmeden, cihazları ekrandan yönetmeden önce aşağıdaki bildirimi okuyup " +
-        "onaylamanız gerekir. Onay hemen kaydedilir ve istediğinizde geri alınabilir.", box, 900);
       if (this._can("settings.screen_install")) {
         const install = new qx.ui.form.CheckBox("Ekran paylaşım programını cihazlara otomatik kur").set({
-          toolTipText: "Açmak için yukarıdaki bildirimi kendi hesabınızla onaylamış olmanız gerekir.",
+          toolTipText: "Açmak için aşağıdaki bildirimi kendi hesabınızla onaylamış olmanız gerekir.",
           value: settings.screen_vnc_autoinstall !== false
         });
         const sync = () => install.setEnabled(consent.checkbox.getValue() === true || install.getValue() === true);
@@ -319,6 +312,14 @@ qx.Class.define("ankamon.page.Settings", {
           "uygulanır; kurulum sürerken önizlemede \"İstemci yükleniyor…\" yazar. Kapalıyken program yalnız hazır komutla, " +
           "seçtiğiniz cihazlara kurulur.", install, 900);
       }
+      // Bölüm oturum sahibine özeldir (kullanıcı isteği 2026-12-23): kimin onayı olduğu yazar; bütün kullanıcıları ilgilendiren kurulum
+      // ayarı yukarıda ayrı bölümdedir. KVKK onay bölümü sayfanın en sonundadır (kullanıcı isteği 2026-12-24).
+      const account = ankamon.ui.devices.EkranIzlemeKvkk.accountName(this._user);
+      const section = this.__section(target, "Ekran izleme — kişisel onayınız",
+        `Bu bölüm yalnız <b>${account}</b> hesabına aittir. Her kullanıcı kendi hesabıyla girip kendi onayını verir; yöneticininki dahil ` +
+        "hiç kimsenin onayı başkasının yerine geçmez.<br><br>" +
+        "Cihazların ekranlarını ve alınmış ekran görüntülerini görmeden, cihazları ekrandan yönetmeden önce aşağıdaki bildirimi okuyup " +
+        "onaylamanız gerekir. Onay hemen kaydedilir ve istediğinizde geri alınabilir.", box, 900);
       return section;
     },
 
