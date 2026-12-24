@@ -57,6 +57,12 @@ qx.Class.define("ankamon.ui.SplitterKeys", {
         }
         return control;
       };
+      // qx ölçüyü bölmenin dış kenarından hesaplar; çerçeveli bölmede (Modern) çizgi her sürüklemede çerçeve payı (3 px) kadar atlıyordu.
+      const setPointer = proto._setLastPointerPosition;
+      proto._setLastPointerPosition = function(x, y) {
+        const insets = this.getInsets();
+        setPointer.call(this, x - insets.left, y - insets.top);
+      };
     },
 
     __equip(pane, splitter) {

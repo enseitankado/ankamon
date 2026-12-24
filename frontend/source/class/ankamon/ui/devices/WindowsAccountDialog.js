@@ -38,15 +38,15 @@ qx.Class.define("ankamon.ui.devices.WindowsAccountDialog", {
 
   statics: {
     /**
-     * @param ids {Array} hedef cihaz kimlikleri
+     * @param targets {Map} {device_ids?: cihaz kayıtları, asset_ids?: Ağ ▸ Varlıklar satırları}
      * @param title {String} çalıştırılacak komutun adı
      * @return {Promise<Map|null>} null: vazgeçildi; {asked: false}: hesap gerekmiyor ya da tanımlı; {asked: true, job}: pencere
      *   gösterildi, job göreve eklenecek alanlar ({account, password} ya da boş — hesap kaydedildi / hesapsız devam)
      */
-    async ensure(ids, title) {
+    async ensure(targets, title) {
       let need;
       try {
-        need = await ankamon.io.Api.post("/enroll/account", { device_ids: ids });
+        need = await ankamon.io.Api.post("/enroll/account", targets);
       } catch (e) {
         ankamon.ui.Dialog.error(e);
         return null;
@@ -54,7 +54,8 @@ qx.Class.define("ankamon.ui.devices.WindowsAccountDialog", {
       if (need.stored || !(need.windows.length + need.unknown)) {
         return { asked: false, job: {} };
       }
-      const answer = await this.__open(need, ids.length, title);
+      const total = (targets.device_ids || []).length + (targets.asset_ids || []).length;
+      const answer = await this.__open(need, total, title);
       return answer && { asked: true, job: answer };
     },
 

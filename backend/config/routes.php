@@ -75,6 +75,7 @@ return [
     ['GET',    '/api/cast/stats',        [Api\CastApi::class, 'stats'],        'cast'],
     ['GET',    '/api/auth/filemanager',  [Api\AuthApi::class, 'filemanager'],  'public'],
     ['GET',    '/api/auth/home-restore', [Api\AuthApi::class, 'homeRestore'],  'public'],
+    ['GET',    '/api/auth/dirpicker',    [Api\AuthApi::class, 'dirpicker'],    'public'],
 
     ['GET',    '/api/dashboard',         [Api\DashboardApi::class, 'summary'], 'dashboard'],
 
@@ -90,6 +91,8 @@ return [
     ['POST',   '/api/enroll/account',     [Api\EnrollApi::class, 'account'],     'devices.enroll'],
     ['PUT',    '/api/enroll/account',     [Api\EnrollApi::class, 'saveAccount'], 'settings.accounts.manage'],
     ['POST',   '/api/enroll/revoke',      [Api\EnrollApi::class, 'revoke'],      'user'],
+    // «Ankamon istemcisi ekle» ▸ Seçili cihazlar (kullanıcı isteği 2026-12-24): hedefleri hazırlar, güveni onaylar.
+    ['POST',   '/api/enroll/targets',     [Api\EnrollApi::class, 'targets'],     'user'],
     ['POST',   '/api/enroll/login',       [Api\EnrollApi::class, 'createFromLogin'], 'public'],
     // Giriş ekranı İstemci ekle penceresinin canlı izlemesi (kullanıcı isteği 2026-12-07): yalnız izleme değeriyle (göç 088).
     ['POST',   '/api/enroll/login/watch', [Api\EnrollApi::class, 'loginWatch'], 'public'],

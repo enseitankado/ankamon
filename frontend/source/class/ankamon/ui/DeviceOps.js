@@ -2515,7 +2515,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         ankamon.ui.Dialog.alert("Önce bir ya da daha fazla cihaz işaretleyin.");
         return;
       }
-      const account = await ankamon.ui.devices.WindowsAccountDialog.ensure(ids, "İstemci kur & güncelle");
+      const account = await ankamon.ui.devices.WindowsAccountDialog.ensure({ device_ids: ids }, "İstemci kur & güncelle");
       if (!account) {
         return;
       }

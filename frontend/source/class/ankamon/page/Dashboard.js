@@ -597,7 +597,7 @@ qx.Class.define("ankamon.page.Dashboard", {
         } else if (a.type === "page") {
           qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: a.page, tab: a.tab, newRule: a.newRule });
         } else if (a.type === "enroll") {
-          ankamon.ui.devices.EnrollDialog.open();
+          ankamon.ui.devices.EnrollDialog.open(null, null, this._user);
         } else if (a.type === "sshtrust") {
           ankamon.ui.devices.SshTrustPanel.show((item.devices || []).map(d => d.id));
         } else if (a.type === "ready") {

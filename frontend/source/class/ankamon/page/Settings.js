@@ -169,7 +169,7 @@ qx.Class.define("ankamon.page.Settings", {
         accessScroll = new qx.ui.container.Scroll(access);
         accessPage.add(accessScroll, { flex: 1 });
         if (this._can("settings.accounts")) {
-          // Cihaz yönetici hesapları (kullanıcı isteği 2026-12-21): Linux, Windows ve Samba hesapları tek listede; işletim sistemi
+          // Cihaz yönetici hesapları (kullanıcı isteği 2026-12-21; servis türü ve Samba 2026-12-24 kaldırıldı): Linux ve Windows hesapları tek listede; işletim sistemi
           // ve servis seçilerek birden çok hesap (settings.admin_accounts — backend Core\DeviceAdminAccounts eski ssh_access,
           // windows_admin_access ve samba_access ayarlarını listenin birincil hesaplarından yazar). Bu sekmede «SSH» ve «root»
           // geçmez (kullanıcıya «cihaz yönetici hesabı», kullanıcı isteği 2026-12-09).
@@ -181,14 +181,15 @@ qx.Class.define("ankamon.page.Settings", {
             collect.push(() => ({ admin_accounts: accounts.values() }));
           }
         }
-        if (ankamon.ui.devices.EkranIzlemeKvkk.VIEW_FEATURES.some(f => this._can(f))) {
-          consentBox = this.__addScreenSection(access, settings, accessPage, saveTabs, collect);
-        }
         if (this._can("settings.accounts")) {
           access.add(new qx.ui.basic.Label(
             `Cihazlar loglarını bu sunucunun <b>${settings.syslog_port}</b> numaralı portuna (TCP ya da UDP) gönderir. ` +
             `Sensör verisi cihazlardan <b>${settings.scrape_interval}</b> aralıkla okunur.`
           ).set({ rich: true, wrap: true, textColor: "app-muted" }));
+        }
+        // KVKK (ekran izleme) onay bölümü sayfanın sonunda (kullanıcı isteği 2026-12-24); bkz. __addScreenSection.
+        if (ankamon.ui.devices.EkranIzlemeKvkk.VIEW_FEATURES.some(f => this._can(f))) {
+          consentBox = this.__addScreenSection(access, settings, accessPage, saveTabs, collect);
         }
         tabs.add(accessPage);
       }
@@ -209,17 +210,14 @@ qx.Class.define("ankamon.page.Settings", {
         const netBody = new qx.ui.container.Composite(new qx.ui.layout.VBox(12)).set({ enabled: this._can("settings.network.manage") });
         netPage.add(netBody);
         this.__addHostnameSection(netBody, settings);
+        // Açıklama metni (kullanıcı isteği 2026-12-24). «Sunucu» = Ankamon'un kurulu olduğu bilgisayar: kart host'ta `ip link` ile
+        // kapatılır, pasif kartlar /data/netif/disabled'da saklanır ve Ankamon her açılışta yeniden uygular (netif-ops.sh).
         this.__section(netBody, "Ağ arabirimleri",
-          "Sunucunun işletim sisteminde bulunan ağ kartları; \"Etkin\" kutusuyla bir kart kablo çıkarmadan devre dışı bırakılır ya da " +
-          "yeniden devreye alınır (sunucu yeniden başlasa da korunur). Ankamon'un bütün giriş/çıkış hizmetleri etkin kartların " +
-          "<b>hepsi</b> üzerinden çalışır; ağlar arasında rol ayrımı (cihaz ağı / idari ağ) yoktur: panel ve web terminal, " +
-          `log alımı (port ${settings.syslog_port}), sensör okuma, uzaktan yönetim bağlantısı ve Samba ile cihaz yönetimi, ağ taraması ve görülen akış ` +
-          "gözlemi, servis/paylaşım/etkinlik taramaları, loglardan cihaz kaydı, Wake-on-LAN (cihazın bulunduğu ağa), ekran " +
-          "yansıtma ve yerel ad duyurusu (Avahi). Bir cihazın akıllı tahta olup olmadığına hangi ağda görüldüğü değil MAC adresi karar " +
-          "verir (eklentilerin tanıdığı akıllı tahta MAC önekleri; uymayan cihazın Cihaz ayrıntıları'nda varlık türü \"Akıllı tahta\" seçilir). Yeni bir " +
-          "kart takılınca ya da adresi değişince bir sonraki ağ taramasında kendiliğinden kullanılmaya başlar; ağ başına taramayı " +
-          "durdurmak için Ağ ▸ Varlıklar ▸ <i>Ağlar</i> düğmesi. Kartlar arasında IP yönlendirmesi yapılmaz (ağlar birbirine " +
-          "açılmaz).", this.__ifaceTable(settings.interfaces), 900);
+          "Ankamon'un kurulu olduğu bilgisayarda (sunucu) bulunan ağ kartları \"Etkin\" kutusuyla devre dışı bırakılır ya da " +
+          "yeniden devreye alınır; bu ayar bilgisayar ya da Ankamon yeniden başlasa da korunur (Ankamon her açılışta yeniden " +
+          "uygular). Ağ varlıklarını algılamak için etkin olan arabirimlerin <b>hepsi</b> kullanılır; algılamayı durdurmak için " +
+          "Ağ ▸ Varlıklar ▸ <i>Ağlar</i> düğmesini kullanabilirsiniz. Ağ kartları birbirinden yalıtılmıştır: kartlar arasında IP " +
+          "yönlendirmesi yapılmaz, ağlar birbirine açılmaz.", this.__ifaceTable(settings.interfaces), 900);
         tabs.add(netPage);
       }
 
@@ -294,17 +292,9 @@ qx.Class.define("ankamon.page.Settings", {
         box.add(asked);
       }
       box.add(consent.widget);
-      // Bölüm oturum sahibine özeldir (kullanıcı isteği 2026-12-23): kimin onayı olduğu yazar; bütün kullanıcıları ilgilendiren kurulum
-      // ayarı aşağıda ayrı bölümdedir.
-      const account = ankamon.ui.devices.EkranIzlemeKvkk.accountName(this._user);
-      const section = this.__section(target, "Ekran izleme — kişisel onayınız",
-        `Bu bölüm yalnız <b>${account}</b> hesabına aittir. Her kullanıcı kendi hesabıyla girip kendi onayını verir; yöneticininki dahil ` +
-        "hiç kimsenin onayı başkasının yerine geçmez.<br><br>" +
-        "Cihazların ekranlarını ve alınmış ekran görüntülerini görmeden, cihazları ekrandan yönetmeden önce aşağıdaki bildirimi okuyup " +
-        "onaylamanız gerekir. Onay hemen kaydedilir ve istediğinizde geri alınabilir.", box, 900);
       if (this._can("settings.screen_install")) {
         const install = new qx.ui.form.CheckBox("Ekran paylaşım programını cihazlara otomatik kur").set({
-          toolTipText: "Açmak için yukarıdaki bildirimi kendi hesabınızla onaylamış olmanız gerekir.",
+          toolTipText: "Açmak için aşağıdaki bildirimi kendi hesabınızla onaylamış olmanız gerekir.",
           value: settings.screen_vnc_autoinstall !== false
         });
         const sync = () => install.setEnabled(consent.checkbox.getValue() === true || install.getValue() === true);
@@ -322,6 +312,14 @@ qx.Class.define("ankamon.page.Settings", {
           "uygulanır; kurulum sürerken önizlemede \"İstemci yükleniyor…\" yazar. Kapalıyken program yalnız hazır komutla, " +
           "seçtiğiniz cihazlara kurulur.", install, 900);
       }
+      // Bölüm oturum sahibine özeldir (kullanıcı isteği 2026-12-23): kimin onayı olduğu yazar; bütün kullanıcıları ilgilendiren kurulum
+      // ayarı yukarıda ayrı bölümdedir. KVKK onay bölümü sayfanın en sonundadır (kullanıcı isteği 2026-12-24).
+      const account = ankamon.ui.devices.EkranIzlemeKvkk.accountName(this._user);
+      const section = this.__section(target, "Ekran izleme — kişisel onayınız",
+        `Bu bölüm yalnız <b>${account}</b> hesabına aittir. Her kullanıcı kendi hesabıyla girip kendi onayını verir; yöneticininki dahil ` +
+        "hiç kimsenin onayı başkasının yerine geçmez.<br><br>" +
+        "Cihazların ekranlarını ve alınmış ekran görüntülerini görmeden, cihazları ekrandan yönetmeden önce aşağıdaki bildirimi okuyup " +
+        "onaylamanız gerekir. Onay hemen kaydedilir ve istediğinizde geri alınabilir.", box, 900);
       return section;
     },
 

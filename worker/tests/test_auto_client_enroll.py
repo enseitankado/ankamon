@@ -99,13 +99,15 @@ class AccountsTest(unittest.TestCase):
         self.assertEqual(device_admin_accounts.for_family(conn, "linux", "ssh"), [("root", "p1"), ("bakim", "p2")])
         self.assertEqual(device_admin_accounts.for_family(conn, "windows", "ssh"), [("Administrator", "w1"), ("bakim", "p2")])
         self.assertEqual(device_admin_accounts.for_family(conn, "macos", "ssh"), [("root", "p1"), ("bakim", "p2")])
-        self.assertEqual(device_admin_accounts.for_family(conn, "linux", "samba"), [("root", "s1")])
+        # Samba türü kaldırıldı (2026-12-24): eski kayıtlı samba satırı listeden düşer.
+        self.assertEqual(device_admin_accounts.for_family(conn, "linux", "samba"), [])
+        self.assertNotIn("d", [a["id"] for a in device_admin_accounts.accounts(conn)])
 
     def test_legacy_keys_when_list_never_saved(self):
         conn = FakeConn({"ssh_access": {"user": "root", "password": "x"}, "samba_access": {"user": "root", "password": ""}})
         got = device_admin_accounts.accounts(conn)
         self.assertEqual([(a["os"], a["service"], a["user"]) for a in got],
-                         [("linux", "ssh", "root"), ("windows", "ssh", "Administrator"), ("all", "samba", "root")])
+                         [("linux", "ssh", "root"), ("windows", "ssh", "Administrator")])
         self.assertEqual(device_admin_accounts.for_family(conn, "windows", "ssh"), [])
 
 
@@ -206,6 +208,39 @@ class WorkTest(unittest.TestCase):
                         {"ip": "192.0.2.10", "family": "linux", "auth": "key", "key_error": "", "pinned": True})
         result, calls = self._run(conn, lambda *a, **k: _ok())
         self.assertEqual(result["status"], "ok")
+        self.assertEqual(calls, [])
+
+    # «Ankamon istemcisi ekle» ▸ Seçili cihazlar (kullanıcı isteği 2026-12-24): yeni onaylanan, kimliği henüz kaydedilmemiş cihazın
+    # SSH kimliği iş başında kaydedilir; SSH yanıt vermiyorsa anlaşılır biçimde atlanır; kimliği DEĞİŞMİŞ cihaz kabul edilmez.
+    def test_fresh_approval_pins_identity_then_enrolls(self):
+        conn = FakeConn({"admin_accounts": ACCOUNTS},
+                        {"ip": "192.0.2.10", "family": "linux", "auth": "password", "key_error": "", "pinned": False,
+                         "no_keys": True}, keyed_after=True)
+        with mock.patch.object(ex.ssh_trust, "keyscan", return_value=["ssh-ed25519 AAAA"]) as scan:
+            result, calls = self._run(conn, lambda *a, **k: _ok("0"))
+        scan.assert_called_once_with("192.0.2.10")
+        self.assertTrue(any("host_keys = %s" in sql for sql, _ in conn.writes))
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(calls)
+
+    def test_fresh_approval_without_ssh_is_skipped(self):
+        conn = FakeConn({"admin_accounts": ACCOUNTS},
+                        {"ip": "192.0.2.10", "family": "windows", "auth": "password", "key_error": "", "pinned": False,
+                         "no_keys": True})
+        with mock.patch.object(ex.ssh_trust, "keyscan", return_value=[]):
+            result, calls = self._run(conn, lambda *a, **k: _ok())
+        self.assertEqual(result["status"], "skipped")
+        self.assertIn("SSH", result["output"])
+        self.assertEqual(calls, [])
+
+    def test_changed_identity_is_not_accepted(self):
+        conn = FakeConn({"admin_accounts": ACCOUNTS},
+                        {"ip": "192.0.2.10", "family": "linux", "auth": "password", "key_error": "", "pinned": False,
+                         "no_keys": False})
+        with mock.patch.object(ex.ssh_trust, "keyscan") as scan:
+            result, calls = self._run(conn, lambda *a, **k: _ok())
+        scan.assert_not_called()
+        self.assertEqual(result["status"], "skipped")
         self.assertEqual(calls, [])
 
     # «İstemci kur & güncelle» (update=True) sürüm geçidi (kullanıcı isteği 2026-12-22): anahtarlı cihaz kurulu katılım

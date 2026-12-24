@@ -36,17 +36,20 @@ final class ClientInstallAccount
      * Seçilen hedeflerden henüz anahtarla yönetilmeyen ve cihaza özel parolası olmayan Windows'lar (windows) ile işletim sistemi
      * bilinmeyenler (unknown: worker kurulumda Windows olup olmadığına bakar).
      * @param list<int> $deviceIds
+     * @param list<int> $assetIds Ağ ▸ Varlıklar satırları (net_devices); cihaz kaydı MAC'inden bulunur (göç 132)
      * @return array{stored: bool, windows: list<array{id: int, name: string}>, unknown: int}
      */
-    public static function need(array $deviceIds): array
+    public static function need(array $deviceIds, array $assetIds = []): array
     {
-        $rows = $deviceIds ? Db::all(
+        $list = static fn(array $ids): string => '{' . implode(',', array_map('intval', $ids)) . '}';
+        $rows = $deviceIds || $assetIds ? Db::all(
             "SELECT b.id, COALESCE(NULLIF(b.label, ''), NULLIF(b.hostname, ''), host(b.ip), b.mac::text) AS name, device_os_family(b.id) AS family
                FROM devices b LEFT JOIN device_ssh_trust t ON t.device_id = b.id
-              WHERE b.id = ANY(?::int[]) AND COALESCE(t.auth, 'none') <> 'key' AND t.login_secret IS NULL AND t.root_secret IS NULL
+              WHERE (b.id = ANY(?::int[]) OR EXISTS (SELECT 1 FROM net_devices n WHERE n.id = ANY(?::int[]) AND n.mac IN (b.mac, b.wifi_mac)))
+                AND COALESCE(t.auth, 'none') <> 'key' AND t.login_secret IS NULL AND t.root_secret IS NULL
                 AND COALESCE(device_os_family(b.id), 'windows') = 'windows'
               ORDER BY name",
-            ['{' . implode(',', array_map('intval', $deviceIds)) . '}']
+            [$list($deviceIds), $list($assetIds)]
         ) : [];
         $windows = array_values(array_filter($rows, static fn(array $r): bool => $r['family'] === 'windows'));
         return ['stored' => self::stored(), 'unknown' => count($rows) - count($windows),

@@ -166,6 +166,18 @@ def _login(device: dict, family: str, accounts: list[tuple[str, str]], lines: li
     return None
 
 
+def _pin_now(conn, device_id: int, ip: str) -> bool:
+    """Onaylı ama kimliği henüz sabitlenmemiş cihazın SSH kimliğini HEMEN kaydeder (tasks/ssh_trust_upkeep._pin ile aynı ilk
+    görüşte güven kuralı; «Ankamon istemcisi ekle» ▸ Seçili cihazlar hedefi yeni onayladığında bakım turunu beklemesin —
+    kullanıcı isteği 2026-12-24). Kimlik alınamadıysa (SSH kapalı) False."""
+    keys = ssh_trust.keyscan(ip)
+    conn.execute(
+        """UPDATE device_ssh_trust SET scanned_at = now(), host_keys = %s,
+                  host_keys_at = CASE WHEN cardinality(%s::text[]) > 0 THEN now() END
+            WHERE device_id = %s AND cardinality(host_keys) = 0""", (keys, keys, device_id))
+    return bool(keys)
+
+
 def _keyed(conn, device_id: int) -> bool:
     row = conn.execute("SELECT auth, key_error FROM device_ssh_trust WHERE device_id = %s", (device_id,)).fetchone()
     return bool(row) and row["auth"] == "key" and not (row["key_error"] or "").startswith(_KEY_REJECTED)
@@ -326,16 +338,25 @@ def work(conn, target: dict, update: bool = False, params: dict | None = None) -
     row = conn.execute(
         """SELECT host(b.ip) AS ip, device_os_family(b.id) AS family, t.auth, t.key_error,
                   COALESCE(cardinality(t.host_keys) > 0 AND cardinality(t.pending_host_keys) = 0, false) AS pinned,
+                  COALESCE(cardinality(t.host_keys) = 0, false) AS no_keys,
                   b.facts->'components'->'marks'->'katilim' AS katilim_mark
              FROM devices b LEFT JOIN device_ssh_trust t ON t.device_id = b.id WHERE b.id = %s""", (device_id,)).fetchone()
     if not row or not row["ip"]:
         return {"status": "skipped", "rc": None, "output": "Atlandı: cihazın IP adresi bilinmiyor."}
     family = row["family"]
+    # Kimliği hiç kaydedilmemiş onaylı cihaz (yeni onaylandı): şimdi kaydet. Kimliği DEĞİŞMİŞ cihaz (pending_host_keys) burada
+    # kabul edilmez — o, yöneticinin Cihaz güveni'ndeki ayrı onayıdır.
+    fresh = row["auth"] not in (None, "none") and bool(row.get("no_keys"))
+    if fresh and _pin_now(conn, device_id, row["ip"]):
+        row, fresh = {**row, "pinned": True}, False
     approved = row["auth"] not in (None, "none") and row["pinned"]
     if not approved:
         family = family or _detect_family(conn, row["ip"])
         if _installer(conn, family):
             return install_remote(conn, target, family, params)
+        if fresh:
+            return {"status": "skipped", "rc": None,
+                    "output": "Atlandı: cihazın uzaktan yönetim servisi (SSH) yanıt vermiyor; yönetim kimliği kaydedilemedi."}
         return {"status": "skipped", "rc": None, "output":
                 "Atlandı: cihaz henüz yönetilmiyor. " + (
                     "Bu Ankamon'da Windows bilgisayarları ekleyen eklenti yüklü değil ya da etkin değil." if family == "windows" else

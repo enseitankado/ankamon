@@ -111,14 +111,13 @@
       "impl": { "linux": "SSH denetimi" } },
     { "id": "record", "title": "Kayıt işlemleri", "menu": ["Logları göster", "Düzenle", "Sil", "Cihaz ekle…", "Gruptan çıkar"],
       "impl": { "linux": "Ankamon", "windows": "Ankamon", "macos": "Ankamon", "other": "Ankamon" } },
-    { "id": "client_enroll", "title": "İstemci kur & güncelle", "jobs": ["auto_client_enroll"],
-      "impl": { "linux": "istemci ekleme betiği, uzaktan yönetim bağlantısıyla",
-                "windows": "istemci ekleme betiği; yönetim servisi yoksa Windows eklentisinin yönetici hesabıyla uzaktan kurulumu" },
-      "note": "Buraya yazılmayan görev türü runner'da yalnız Linux'ta çalışır (platforms.job_supported) — Windows'lar bu yüzden atlanıyordu (kullanıcı isteği 2026-12-24)." },
     { "id": "client_unenroll", "title": "İstemciyi kaldır", "menu": ["İstemciyi kaldır…"], "jobs": ["client_unenroll"],
       "impl": { "linux": "cihazdaki izler (platforms/client-unenroll) + Ankamon kaydı",
                 "windows": "cihazdaki izler (platforms/client-unenroll, eklenti ekleri) + Ankamon kaydı",
                 "macos": "yalnız Ankamon kaydı", "other": "yalnız Ankamon kaydı" },
-      "note": "Cihazda kaldırılacak maddeler aileye göre betiği olanlardır (platforms/client-unenroll/items.json); betiği olmayan ailede yalnız Ankamon tarafı (kayıt) silinir." }
+      "note": "Cihazda kaldırılacak maddeler aileye göre betiği olanlardır (platforms/client-unenroll/items.json); betiği olmayan ailede yalnız Ankamon tarafı (kayıt) silinir." },
+    { "id": "client_enroll", "title": "İstemci kur & güncelle", "menu": [], "jobs": ["auto_client_enroll"],
+      "impl": { "linux": "katılım betiği SSH oturumunda, hesap root değilse sudo ile (worker executor/auto_client_enroll.py)" },
+      "note": "Windows eki Windows eklentisindedir (ext/windows/platforms.json; katılım betiği eklentinin sağlayıcısından). Katalogda olmadığında yürütücü Linux dışı hedefi atlıyordu (2026-12-24)." }
   ]
 }

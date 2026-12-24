@@ -47,9 +47,10 @@ qx.Class.define("ankamon.ui.FocusRing", {
       // Grid, liste ve bölme çizgisi: içindekiler ve komşular çizgiyi örttüğünden halka üste çizilir.
       ".ank-klavye .ank-odak.ic{outline:none!important}",
       ".ank-klavye .ank-odak.ic::after{content:'';position:absolute;inset:0;border:2px solid var(--ank-odak,#0067c0);pointer-events:none;z-index:2147483000}",
-      ".ank-klavye :focus>.atz .atz-row.on{outline:2px solid var(--ank-odak,#0067c0);outline-offset:1px}",
+      // Kart menü: kartın zemini sayfanınkinden farklı olabildiğinden (açık temada koyu kart) kartın kendi yazı rengi.
+      ".ank-klavye :focus>.atz .atz-row.on,.ank-klavye .atz-scroll:focus .atz-row.on{outline:2px solid var(--fg);outline-offset:1px}",
       "@media (forced-colors:active){",
-      ".ank-klavye .ank-odak{outline-color:Highlight!important}.ank-klavye .ank-odak.ic::after{border-color:Highlight}",
+      ".ank-klavye .ank-odak{outline-color:Highlight!important}.ank-klavye .ank-odak.ic::after{border-color:Highlight}.ank-klavye :focus>.atz .atz-row.on{outline-color:CanvasText}",
       ".atz-row.on,.atz-bar>.on,[aria-selected=true],[aria-checked=true],[aria-pressed=true]{forced-color-adjust:none;background:Highlight!important;color:HighlightText!important}",
       ".atz-row.on *,.atz-bar>.on *,[aria-selected=true] *,[aria-checked=true] *,[aria-pressed=true] *{background:none!important;color:HighlightText!important}",
       "}"

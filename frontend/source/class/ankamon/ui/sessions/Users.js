@@ -142,6 +142,18 @@ qx.Class.define("ankamon.ui.sessions.Users", {
       this.__timeline.setNightsHidden(e.getData());
       ankamon.page.Base.savePref(page._user, ankamon.ui.sessions.Users.PREF_SHOW_NIGHTS, e.getData() ? null : true);
     });
+    // "Cihaz çevrim içi/dışı zamanlarını gizle" (kullanıcı isteği 2026-12-24): «Gece saatlerini gizle»nin yanında, varsayılan
+    // işaretli. İşaretliyken cihaz satırlarının altındaki ağ durumu barı çizilmez ve yalnız bu bar için eklenen (oturumsuz cihaz)
+    // satırlar gelmez; seçim users.ui_prefs["timeline.presence.show"] (yalnız işaret kaldırılınca yazılır).
+    this.__presenceHide = new qx.ui.form.CheckBox("Cihaz çevrim içi/dışı zamanlarını gizle").set({
+      value: prefs[ankamon.ui.sessions.Users.PREF_SHOW_PRESENCE] !== true, alignY: "middle", marginLeft: 12,
+      toolTipText: "Cihaz görünümünde her satırın altındaki ince bar: cihazın ağda çevrim içi (yeşil) ve çevrim dışı (kırmızı) olduğu zamanlar."
+    });
+    this.__presenceHide.addListener("changeValue", e => {
+      ankamon.page.Base.savePref(page._user, ankamon.ui.sessions.Users.PREF_SHOW_PRESENCE, e.getData() ? null : true);
+      this.__loadPresence();
+      this.__render();
+    });
     lower.add(this.__summary);
     // Süzgeç kutuları çizelgenin hemen üstünde, «Gece saatlerini gizle» onların sağında (kullanıcı isteği 2026-12-22).
     const filterRow = new qx.ui.container.Composite(new qx.ui.layout.Flow(6, 6).set({ alignY: "middle" }));
@@ -174,6 +186,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
     filterRow.add(this.__filters.user);
     filterRow.add(kindBox);
     filterRow.add(nights);
+    filterRow.add(this.__presenceHide);
     this.add(lower, { flex: 1 });
   },
 
@@ -183,6 +196,9 @@ qx.Class.define("ankamon.ui.sessions.Users", {
 
     /** ui_prefs anahtarı: true = gece saatleri de gösterilsin (varsayılan: gizli). */
     PREF_SHOW_NIGHTS: "timeline.nights.show",
+
+    /** ui_prefs anahtarı: true = cihazların çevrim içi/dışı barı da gösterilsin (varsayılan: gizli). */
+    PREF_SHOW_PRESENCE: "timeline.presence.show",
 
     /** ui_prefs anahtarının öneki: satır sırası (dizi: satır anahtarları, yukarıdan aşağı) — ardından "<görünüm>.<grup>". */
     PREF_ROW_ORDER: "timeline.rows.",
@@ -227,6 +243,8 @@ qx.Class.define("ankamon.ui.sessions.Users", {
     __scopeId: 0,
     __presence: null,
     __presenceLoading: false,
+    /** «Cihaz çevrim içi/dışı zamanlarını gizle» kutusu. */
+    __presenceHide: null,
     /** Son çizimin satırları (Map anahtar → ad) ve öğeleri: rapor bunlardan kurulur. */
     __lastGroups: null,
     __lastItems: null,
@@ -638,10 +656,15 @@ qx.Class.define("ankamon.ui.sessions.Users", {
         };
       });
       items.push(...this.__shotItems(groups, byDevice, badOnly));
+      const presence = byDevice && !this.__presenceHide.getValue();
       if (byDevice) {
-        this.__presenceRows(groups, f, badOnly);
+        if (presence) {
+          this.__presenceRows(groups, f, badOnly);
+        }
         items.push(...this.__offItems(new Set(groups.keys())));
-        items.push(...this.__presenceItems(new Set(groups.keys())));
+        if (presence) {
+          items.push(...this.__presenceItems(new Set(groups.keys())));
+        }
       }
       this.__lastGroups = groups;
       this.__lastItems = items;
@@ -649,7 +672,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
       // Cihaz görünümünde her satır tek şerit: web terminal çubuğu ve 📷 oturum çubuğunun üstüne biner (bkz. Timeline.assignLanes);
       // satırın altında ince çevrim içi barına yer ayrılır.
       this.__timeline.setData([...groups.entries()].map(([id, content]) => ({ id, content: esc(content), order: order.get(id) })),
-        items, byDevice, byDevice ? ankamon.ui.sessions.Timeline.PRESENCE_ROOM_PX : 0);
+        items, byDevice, presence ? ankamon.ui.sessions.Timeline.PRESENCE_ROOM_PX : 0);
       // Satır adları sütununun başlığı: cihaz satırlarında kayıtlı cihazlar dışında, log gönderen ama
       // cihaz olarak eklenmemiş makineler (bilgisayar adıyla) de bulunabildiğinden "Bilgisayar".
       this.__timeline.setGroupHeader(byDevice ? "Bilgisayar" : "Kullanıcı");
@@ -799,7 +822,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
      * __loadUptime ile aynı önbellek kuralı: görünen aralık iki yanında birer aralık payla, 60 sn'den yeniyse yeniden istenmez.
      */
     async __loadPresence() {
-      if (this.__presenceLoading || !this.__range || this.__value(this.__groupBy) !== "device") {
+      if (this.__presenceLoading || !this.__range || this.__value(this.__groupBy) !== "device" || this.__presenceHide.getValue()) {
         return;
       }
       const from = this.__range.start.getTime() / 1000;
@@ -903,7 +926,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
           key: id,
           label: this.__lastGroups.get(id),
           bars: mine.filter(i => i._state).map(i => ({ start: sec(i.start), end: sec(i.end), state: i._state, label: i._label })),
-          presence: byDevice && id.startsWith("b") ? mine.filter(i => i._on !== undefined)
+          presence: byDevice && !this.__presenceHide.getValue() && id.startsWith("b") ? mine.filter(i => i._on !== undefined)
             .map(i => ({ start: sec(i.start), end: sec(i.end), on: i._on })) : null,
           off: mine.filter(i => i.className === "tm-off").map(i => ({ start: sec(i.start), end: sec(i.end) }))
         };

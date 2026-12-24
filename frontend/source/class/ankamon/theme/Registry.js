@@ -66,6 +66,7 @@ qx.Class.define("ankamon.theme.Registry", {
       "ankamon-8": { ank: 8, label: "Ankamon 8", fluent: true, taze: true },
       "ankamon-9": { ank: 9, label: "Ankamon 9", fluent: true, taze: true },
       "ankamon-10": { ank: 10, label: "Ankamon 10", fluent: true, taze: true },
+      "ankamon-11": { ank: 11, label: "Ankamon 11", fluent: true, taze: true },
       "macos-dark": { theme: ankamon.theme.ThemeMacDark, label: "macOS Koyu", fluent: true },
       "gnome-light": { theme: ankamon.theme.ThemeGnomeLight, label: "GNOME Açık (Linux)", fluent: true },
       "gnome-dark": { theme: ankamon.theme.ThemeGnomeDark, label: "GNOME Koyu (Linux)", fluent: true },
@@ -182,22 +183,11 @@ qx.Class.define("ankamon.theme.Registry", {
       document.documentElement.style.setProperty("--ank-odak", this.__focusColor());
     },
 
-    /** Odak halkasının rengi (bkz. ui.FocusRing): temanın vurgu rengi; sayfa zemininde seçilmiyorsa (karşıtlık < 3) yazı rengi. */
+    /** Odak halkasının rengi (bkz. ui.FocusRing): temanın vurgu rengi; zeminlerden birinde seçilmiyorsa (karşıtlık < 3) siyah/beyaz. */
     __focusColor() {
-      const luminance = color => {
-        const [r, g, b] = qx.util.ColorUtil.stringToRgb(color).map(c => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
-        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      };
       const S = ankamon.theme.SemanticColor;
-      try {
-        const [a, b] = [S.resolve("primary"), S.resolve("app-background")].map(luminance);
-        if ((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 3) {
-          return S.resolve("primary");
-        }
-      } catch (e) {
-        // temada vurgu rengi yok
-      }
-      return this.isDark() ? "#ffffff" : "#1f1f23";
+      const seen = ["app-background", "app-nav", "surface"].every(bg => S.contrast("primary", bg) >= 3);
+      return seen ? S.resolve("primary") : this.isDark() ? "#ffffff" : "#1f1f23";
     },
 
     /**

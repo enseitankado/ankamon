@@ -282,6 +282,45 @@ async def listdir(access: dict, path: str) -> dict:
     }
 
 
+# Yalnız alt dizin adları (dizin seçici — kullanıcı isteği 2026-12-24, ör. antivirüs «Dizin tara» gezgini): ilk kayıt gerçek
+# yol, sonra her alt dizinin (dizini gösteren bağlantı dahil) adı; NUL ayraçlı. Dosyalar ve ayrıntılar okunmaz: büyük dizinde hızlı.
+_DIRS = r"""
+cd -- "$1" 2>/dev/null || { echo "Dizin açılamadı: $1" >&2; exit 3; }
+printf '%s\0' "$(pwd -P)"
+find . -mindepth 1 -maxdepth 1 \( -type d -o -xtype d \) -printf '%f\0' 2>/dev/null
+exit 0
+"""
+
+DIRS_LIMIT = 2000   # bir dizinde gösterilen en çok alt dizin (fazlası «truncated»)
+
+
+async def listdirs(access: dict, path: str) -> dict:
+    """Dizin seçicinin listesi: {path, real, family, dirs:[ad…] (sıralı), truncated}. Windows'ta «/» sürücülerdir, «real»
+    C:/… biçimindedir; betik Windows eklentisinde (session/files_dirs.ps1 — yoksa eski eklentinin files_list'i süzülür)."""
+    path = check_path(path)
+    family = access.get("family") or "linux"
+    if is_win(access):
+        from ..executor import session_family
+        if session_family.script_body("files_dirs", access.get("family"), access.get("disabled") or frozenset()) is not None:
+            out = await run_win(access, "dirs", {"ANKAMON_YOL": path}, timeout=30)
+            try:
+                data = json.loads(out.decode("utf-8-sig"))
+            except ValueError:
+                raise RemoteError("Windows dizin listesi okunamadı.")
+            names = [str(d) for d in (data.get("dirs") or [])]
+            real = data.get("real") or path
+        else:
+            full = await _win_listdir(access, path)
+            names = [it["name"] for it in full["items"] if it["type"] == "dir"]
+            real = full["real"]
+    else:
+        records = (await run(access, _DIRS, path, timeout=30)).split(b"\0")
+        real = records[0].decode("utf-8", "replace") or path
+        names = [r.decode("utf-8", "replace") for r in records[1:] if r]
+    names.sort(key=lambda n: (n.startswith("."), n.casefold()))
+    return {"path": path, "real": real, "family": family, "dirs": names[:DIRS_LIMIT], "truncated": len(names) > DIRS_LIMIT}
+
+
 def _mode_text(kind: str, octal: str) -> str:
     """"755" → "drwxr-xr-x" (ls -l biçimi; özel bitler s/t olarak)."""
     try:
