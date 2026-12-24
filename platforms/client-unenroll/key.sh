@@ -86,3 +86,5 @@ if [ -n "$degisti" ]; then
     echo "Katılımda yazılan yönetim servisi ayarı kaldırıldı."
 fi
 rm -rf "$geri"
+# Katılımın «yönetim servisi önceden de vardı» işareti: servis maddesi (varsa) bundan önce çalışıp okudu, artık gereksiz.
+rm -f /etc/ssh/ankamon-ssh-onceden

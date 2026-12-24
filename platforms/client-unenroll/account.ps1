@@ -16,6 +16,13 @@ $task = 'Ankamon kaldirma - yonetim hesabi'
 $body = @'
 $ErrorActionPreference = 'Continue'
 & net.exe user "__AD__" /delete | Out-Null
+# Hesabı oturum açma ekranından gizleyen kayıt; başka gizli hesap yoksa açtığı anahtarlar da.
+$g = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts'
+Remove-ItemProperty -LiteralPath "$g\UserList" -Name '__AD__' -ErrorAction SilentlyContinue
+foreach ($k in "$g\UserList", $g) {
+  $i = Get-Item -LiteralPath $k -ErrorAction SilentlyContinue
+  if ($i -and -not $i.ValueCount -and -not $i.SubKeyCount) { Remove-Item -LiteralPath $k -Force -ErrorAction SilentlyContinue }
+}
 for ($i = 0; $i -lt 6; $i++) {
   $p = Get-CimInstance Win32_UserProfile -Filter "SID='__SID__'" -ErrorAction SilentlyContinue
   if (-not $p) { break }

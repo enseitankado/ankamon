@@ -5,6 +5,7 @@
   "feature": "actions",
   "confirm": false,
   "timeout": 900,
+  "tracks_packages": true,
   "server_env": ["screen_client_cache"],
   "params": []
 }

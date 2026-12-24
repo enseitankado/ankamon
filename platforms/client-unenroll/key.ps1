@@ -16,4 +16,12 @@ foreach ($f in $files) {
   $new = @($old | Where-Object { -not ((("" + $_) -split '\s+') -ccontains $blob) })
   if ($new.Count -ne $old.Count) { [IO.File]::WriteAllLines($f, [string[]]$new); $n++ }
 }
+# Yalnız Ankamon'un anahtarı için açılmış yönetici anahtar dosyası boş kaldıysa silinir.
+$f = "$env:ProgramData\ssh\administrators_authorized_keys"
+if ((Test-Path -LiteralPath $f) -and -not ("" + [IO.File]::ReadAllText($f)).Trim()) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+# Katılımın «cihazda önceden ne vardı» kaydı: öteki maddeler bitti, artık gerekmez.
+$d = Join-Path $env:ProgramData 'Ankamon'
+Remove-Item -LiteralPath (Join-Path $d 'onceden.txt') -Force -ErrorAction SilentlyContinue
+if ((Test-Path -LiteralPath $d) -and -not @(Get-ChildItem -LiteralPath $d -Force).Count) { Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue }
 if ($n) { "Ankamon'un bağlantı anahtarı $n anahtar dosyasından silindi." } else { "Cihazda Ankamon'un bağlantı anahtarı yok." }
+exit 0

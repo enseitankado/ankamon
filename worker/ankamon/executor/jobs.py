@@ -37,7 +37,7 @@ import logging
 import os
 import traceback
 
-from . import ansible_gate, wol
+from . import ansible_gate, pkg_track, wol
 from .. import activity, ssh_trust
 
 log = logging.getLogger(__name__)
@@ -158,9 +158,10 @@ def _run_action(hosts, user, password, params, on_result) -> dict[int, dict]:
     action_id = params["action"]
     action_dir = _action_dir(action_id)
     with open(os.path.join(action_dir, "action.json"), encoding="utf-8") as f:
-        timeout = int(json.load(f).get("timeout", 120))
+        spec = json.load(f)
+    timeout = int(spec.get("timeout", 120))
     with open(os.path.join(action_dir, "run.sh"), encoding="utf-8") as f:
-        script = f.read()
+        script = pkg_track.for_action(spec, "linux", f.read())
     env = {k: str(v) for k, v in (params.get("values") or {}).items()}
     return ansible_gate.run(hosts, user, password, body=script, env=env, timeout=timeout, on_result=on_result)
 

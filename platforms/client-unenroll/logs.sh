@@ -9,6 +9,7 @@ set -u
 CONF=/etc/rsyslog.d/90-tiha-remote.conf
 if [ ! -e "$CONF" ]; then
     echo "Cihazda Ankamon'a log gönderen ayar yok."
+    ankamon_paket_kaldir rsyslog   # ayar yazılamadan kalmış kurulum (yalnız Ankamon kurduysa)
     exit 0
 fi
 hedef=$(sed -n 's/.*target="\([^"]*\)".*/\1/p' "$CONF" | head -n 1 | LC_ALL=C tr '[:upper:]' '[:lower:]')
@@ -36,3 +37,8 @@ for d in /var/lib/rsyslog /var/spool/rsyslog; do
     rm -f "$d"/tiha_remote* 2>/dev/null
 done
 echo "Ankamon'a ($hedef) log gönderen ayar kaldırıldı; gönderilmeyi bekleyen loglar silindi."
+# Log servisini Ankamon kurduysa (executor/pkg_track kaydı) o da kaldırılır; önceden varsa kayıtta yoktur, dokunulmaz.
+ankamon_paket_kaldir rsyslog
+# Kuyruk dizinini de log ayarı açmıştı: boşsa ve hiçbir paketin değilse silinir.
+if command -v dpkg >/dev/null 2>&1 && ! dpkg -S /var/lib/rsyslog >/dev/null 2>&1; then rmdir /var/lib/rsyslog 2>/dev/null; fi
+exit 0

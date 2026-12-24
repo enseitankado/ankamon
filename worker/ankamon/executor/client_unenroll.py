@@ -57,7 +57,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .. import activity, platforms, ssh_trust
 from ..runner import stream
-from . import screenlock, target_steps, whoami
+from . import pkg_track, screenlock, target_steps, whoami
 from .jobs import ACTIONS_DIR, _device_access
 
 log = logging.getLogger(__name__)
@@ -67,7 +67,8 @@ CA_FILE = "/data/tls/ca.crt"   # docker/rootfs/services/tls.sh — Windows serti
 
 # Maddenin betiğinin önüne eklenen worker metni (tek kaynak başka modüldeyse): ekran kilidi executor/screenlock.py'nin kendi
 # açma betiğiyle açılır (klavye düzeni geri yüklemesi dahil) — platforms/client-unenroll/locks.sh ekranı bilmez.
-_PREFIXES = {("locks", "linux"): lambda: screenlock._UNLOCK}
+_PREFIXES = {("locks", "linux"): lambda: screenlock._UNLOCK,
+             **{(item, "linux"): lambda: pkg_track.REMOVE_FN for item in ("logs", "files")}}
 
 
 def items_dir() -> str:
