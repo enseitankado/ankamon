@@ -18,8 +18,9 @@ _PY_B = re.compile(r"^\d{4}-\d\d-\d\d[ T][\d:.,]+ ([\w.]+) (DEBUG|INFO|WARNING|E
 # PHP-FPM (decorate_workers_output = no): "[26-Oct-2026 13:11:42] WARNING: [pool www] ..." ya da "NOTICE: PHP message: ..."
 _FPM = re.compile(r"^(?:\[[^\]]+\] )?(NOTICE|WARNING|ERROR|ALERT|EMERG): (.*)$")
 # PostgreSQL: "2026-10-26 13:11:42.123 +03 [123] FATAL:  sorry, too many clients already"
-_PG = re.compile(r"\[\d+\] (WARNING|ERROR|FATAL|PANIC):\s+(.*)$")
-_PG_CONT = re.compile(r"\[\d+\] (DETAIL|HINT|STATEMENT|CONTEXT):\s+(.*)$")
+# app=<application_name>: services/postgres.sh log_line_prefix (2026-12-25'ten önceki satırlarda yok).
+_PG = re.compile(r"\[\d+\] (?:app=(.*?) )?(WARNING|ERROR|FATAL|PANIC):\s+(.*)$")
+_PG_CONT = re.compile(r"\[\d+\] (?:app=.*? )?(DETAIL|HINT|STATEMENT|CONTEXT):\s+(.*)$")
 # Grafana (logfmt): logger=… level=error msg="…" error="…"
 _LOGFMT_LEVEL = re.compile(r"\blevel=(warn|warning|error|crit|critical|fatal)\b")
 _LOGFMT_FIELD = re.compile(r'\b(logger|msg|error|err)=("(?:[^"\\]|\\.)*"|\S+)')
@@ -31,6 +32,11 @@ _TELEGRAF = re.compile(r"\s(E|W)! (.*)$")
 _GO = re.compile(r"\[(WARN|ERR|ERROR) ?\]\s*(.*)$")
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
+# Elle açılan veritabanı oturumu (konteynerde psql): sorgudaki yazım hatası Ankamon'un hatası değildir; üstelik sorgu metni
+# (yanlışlıkla psql'e giden bir parola bile) pencereye düşüyordu (2026-12-25). Ankamon'un kendi betikleri PGAPPNAME verir.
+MANUAL_APPS = {"psql"}
+MANUAL = "manual"  # classify düzeyi: satır ve devamı (STATEMENT …) tanınır ama kaydedilmez
+
 _PY_LEVEL = {"WARNING": "warn", "ERROR": "error", "CRITICAL": "error"}
 
 # Bilinen zararsız gürültü (kaynak ya da "*" = her kaynak, düzenli ifade): kaydedilmez. Yeni bir gürültü
@@ -41,9 +47,14 @@ NOISE = [
                 r"Failed to load external plugins|provisioning files from directory|"
                 r"Problem deleting stale short urls|update checker|Failed to check for (?:grafana|plugin) update"),
     # Grafana'nın önbellek/kısa adres tabloları: Postgres'in yazdığı yarış hataları zararsız.
-    # dbinit her açılışta eski adla (tihamon → ankamon göçü) bağlanmayı dener; rol yoksa göç gerekmez.
+    # dbinit 'ankamon' ile bağlanamazsa eski adı (tihamon → ankamon göçü) dener; rol yoksa göç gerekmez.
     ("postgres", r'cache_data_pkey|relation "short_url" does not exist|role "tihamon" does not exist'),
-    ("filemanager", r"is deprecated|cacheDir only has|ffmpeg unavailable"),
+    # cacheDir hızı açılışta bir kez, bütün servisler SD kartı kullanırken ölçülür: önbelleğin yavaş görünmesi olağan.
+    ("filemanager", r"is deprecated|cacheDir only has|cacheDir slow write speed|ffmpeg unavailable"),
+    # Cihaz kapanınca, çevrim dışı sayılıp hedef listesinden düşene dek (bkz. tasks/telegraf_targets.py) okunamaması olağandır;
+    # cihazın durumu zaten izlenir. Yalnız bağlantı hataları: bozuk ölçüm yanıtı yine kaydedilir.
+    ("telegraf", r"\[inputs\.prometheus\].*error making HTTP request to .*(?:deadline exceeded|Client\.Timeout|connection refused|"
+                 r"connection reset|no route to host|network is unreachable|i/o timeout|EOF)"),
     # Tornado'nun ayar uyarısı; tornado kullanan her serviste (webssh, screen …) çıkar.
     ("*", r"websocket_ping_timeout"),
     # Windows olmayan cihazlar NetBIOS'a yanıt vermez; ad çözümü zaten başka yollarla denenir.
@@ -64,7 +75,7 @@ def _short(logger: str) -> str:
 
 
 def classify(line: str) -> tuple[str, str] | None:
-    """(düzey, ileti) ya da None (kaydedilmez). Düzey: "warn" | "error"."""
+    """(düzey, ileti) ya da None (kaydedilmez). Düzey: "warn" | "error" | MANUAL (kaydedilmez, devam satırları da atlanır)."""
     line = _ANSI.sub("", line).rstrip()
     if not line.strip():
         return None
@@ -78,8 +89,11 @@ def classify(line: str) -> tuple[str, str] | None:
         return (level, f"{_short(m.group(1))}: {m.group(3)}") if level else None
     m = _PG.search(line)
     if m:
+        app, kind, text = m.groups()
         # Postgres ERROR çoğunlukla tek sorgunun hatasıdır (uyarı); FATAL/PANIC bağlantıyı/sunucuyu düşürür.
-        return ("error" if m.group(1) in ("FATAL", "PANIC") else "warn", f"{m.group(1)}: {m.group(2)}")
+        if kind in ("FATAL", "PANIC"):
+            return ("error", f"{kind}: {text}")
+        return (MANUAL if app in MANUAL_APPS else "warn", f"{kind}: {text}")
     m = _FPM.match(line)
     if m:
         kind, text = m.groups()
