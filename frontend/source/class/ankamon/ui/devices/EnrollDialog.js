@@ -327,6 +327,13 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         grid.add(r.status, { row: i + 1, column: 3 });
         this.__showState(r);
       });
+      // İşletim sistemi adları katalogdan gelir (Windows ailesi eklentinin kataloğunda); pencere kataloğu yükleyen bir sayfadan
+      // önce açıldıysa adlar katalog gelince yenilenir (yoksa «windows» ham kalıyordu; tarayıcıda görüldü 2026-12-24).
+      ankamon.ui.devices.Platforms.load().then(() => rows.forEach(r => {
+        if (r.osLabel && !r.osLabel.isDisposed()) {
+          r.osLabel.setValue(this.__osText(r));
+        }
+      })).catch(() => {});
       this.__syncAddButton();
     },
 
