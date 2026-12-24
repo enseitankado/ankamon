@@ -1325,6 +1325,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       device = anchor.online ? anchor : view.find(b => b.online) || anchor;
       devices = view;
       const menu = this.menu(device, user, devices, sessionOps) || new qx.ui.menu.Menu();
+      if (devices.some(b => b.read_only)) {
+        this.__lockForReadOnly(menu);
+      }
       const reachable = devices.some(b => b.online);
       // Eklentinin kendi grupları (parent çekirdekte bir grup değilse — ör. "Wi-Fi"): ad → alt menülü üst madde.
       const extGroups = new Map();
@@ -1451,6 +1454,29 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const blocked = ankamon.page.Devices.sshBlocked(device);
       // ssh_silent: servis/sensör portu da yanıt vermiyor — ağ kaydı uyuyan cihazı da canlı gösterebilir, WoL açık kalır.
       return blocked ? Object.assign({}, device, { online: false, ssh_blocked: blocked, ssh_silent: !device.online }) : device;
+    },
+
+    /** Varlık grubunda yalnız «Okuma» düzeyi olan kullanıcının da kullanabildiği çekirdek maddeler. */
+    READ_ONLY_ITEMS: ["Ekranı göster", "Oturum geçmişi", "Oturum hareketleri"],
+
+    /**
+     * Seçimde yalnız Okuma yetkisi olan cihaz varsa (device.read_only — DevicesApi) işlem maddeleri kapalı durur ve nedenini söyler;
+     * etkin görünüp sunucuda reddediliyordu (yetki denetimi 2026-12-24).
+     */
+    __lockForReadOnly(menu) {
+      menu.getChildren().forEach(item => {
+        if (!(item instanceof qx.ui.menu.AbstractButton)) {
+          return;
+        }
+        const sub = item.getMenu && item.getMenu();
+        if (sub) {
+          this.__lockForReadOnly(sub);
+        } else if (!this.READ_ONLY_ITEMS.includes(item.getUserData("ankamon.menuKey"))) {
+          item.setEnabled(false);
+          item.setToolTipText("Bu varlık grubunda yetkiniz «Okuma» düzeyinde: işlem yapılamaz.");
+          item.setShowToolTipWhenDisabled(true);
+        }
+      });
     },
 
     /** Devre dışı sağ menü maddelerinin opaklığı (bkz. menuButton). */

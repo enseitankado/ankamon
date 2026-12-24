@@ -515,6 +515,8 @@ final class DevicesApi
         if ($user !== null && !Auth::can($user, 'devices.removable_backup')) {
             $row['removable_backup'] = null;
         }
+        // Varlık grubunda yalnız Okuma düzeyi: arayüz işlem maddelerini kapalı gösterir (sunucu zaten reddeder).
+        $row['read_only'] = AssetGroupScope::active() && !AssetGroupScope::allowsDevice((int) $row['id'], AssetGroupScope::MANAGE);
         return $row;
     }
 
