@@ -93,6 +93,8 @@ return [
     ['POST',   '/api/enroll/revoke',      [Api\EnrollApi::class, 'revoke'],      'user'],
     // «Ankamon istemcisi ekle» ▸ Seçili cihazlar (kullanıcı isteği 2026-12-24): hedefleri hazırlar, güveni onaylar.
     ['POST',   '/api/enroll/targets',     [Api\EnrollApi::class, 'targets'],     'user'],
+    // Giriş ekranı ▸ İstemci ekle: kullanıcı adı da sorulsun mu (kullanıcı isteği 2026-12-25), komutu üretme.
+    ['GET',    '/api/enroll/login',       [Api\EnrollApi::class, 'loginForm'],  'public'],
     ['POST',   '/api/enroll/login',       [Api\EnrollApi::class, 'createFromLogin'], 'public'],
     // Giriş ekranı İstemci ekle penceresinin canlı izlemesi (kullanıcı isteği 2026-12-07): yalnız izleme değeriyle (göç 088).
     ['POST',   '/api/enroll/login/watch', [Api\EnrollApi::class, 'loginWatch'], 'public'],

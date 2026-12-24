@@ -109,11 +109,20 @@ final class EnrollApi
             'base' => self::base(),
             // Komutu verilemeyen aileler (sağlayıcı eklentisi yok ya da kapalı): aile → ileti; pencere komut yerine gösterir.
             'missing' => EnrollFamilyProviders::missing() ?: new \stdClass(),
-            'tokens' => array_map([self::class, 'tokenOut'], Db::all(
+            // joined: bu kodla eklenen istemci sayısı (joined_count, göç 134); pencere artışı görünce «n istemci kaldı» der.
+            'tokens' => array_map(static fn(array $t): array => self::tokenOut($t) + ['joined' => (int) $t['joined_count']], Db::all(
                 "SELECT t.*, u.username AS created_by_name, g.name AS group_name FROM device_enroll_tokens t
                    LEFT JOIN users u ON u.id = t.created_by LEFT JOIN net_device_groups g ON g.id = t.group_id
                   WHERE NOT t.revoked AND NOT t.auto_client AND t.expires_at > now() AND (t.created_by = ? OR ?::boolean)
                   ORDER BY t.created_at DESC",
+                [$user['id'], (bool) $user['is_admin']]
+            )),
+            // Bütün istemcileri eklenmiş kodlar (kullanıcı isteği 2026-12-25): yukarıdaki listede yoktur, yeniden verilmez. Açık pencere
+            // ekrandaki kodun neden kalktığını (bitti mi, iptal mi edildi, süresi mi doldu) buradan anlar.
+            'finished' => array_map(static fn(array $t): array => ['code' => (string) $t['code'], 'max_uses' => (int) $t['max_uses']], Db::all(
+                "SELECT code, max_uses FROM device_enroll_tokens
+                  WHERE finished_at > now() - interval '1 day' AND NOT auto_client AND (created_by = ? OR ?::boolean)
+                  ORDER BY finished_at DESC LIMIT 100",
                 [$user['id'], (bool) $user['is_admin']]
             )),
         ];
@@ -139,19 +148,89 @@ final class EnrollApi
     }
 
     /**
-     * POST /api/enroll/login {password} (herkese açık — giriş ekranı ▸ "İstemci ekle", kullanıcı isteği 2026-12-01): sistem sahibinin
-     * (ankamon) parolasıyla, oturum açmadan, 60 dakikalık ve tek cihazlık komut. Hatalı parola giriş denemesi sayılır.
+     * Oturumsuz «İstemci ekle» kullanıcı adını da sorsun mu (kullanıcı isteği 2026-12-25): ankamon dışında istemci ekleme yetkisi
+     * olan (yönetici, devices.enroll ya da devices.manage — bkz. allowed) en az bir etkin hesap varsa evet; yoksa yalnız
+     * ankamon parolası sorulur.
+     */
+    private static function loginAsksUsername(): bool
+    {
+        foreach (Db::all('SELECT id, username, is_admin, to_json(features) AS features FROM users WHERE is_active AND username <> ?',
+            [Auth::ADMIN_USERNAME]) as $u) {
+            $u['features'] = json_decode((string) $u['features'], true) ?: [];
+            if (self::allowed($u)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Oturumsuz «İstemci ekle» komutunu üretecek hesap ve istemcinin ekleneceği varlık grubu — giriş ekranı, metin tarayıcı formu
+     * ve /ekle betiği hep buradan geçer. Parola ve hız sınırı AuthApi::checkPassword'dedir; yetki parola doğrulandıktan SONRA
+     * bakılır (yetkisizlik iletisi hesabın varlığını ele vermesin). Kullanıcı adı boşsa ve sorulması gerekiyorsa 400 +
+     * need_username: yetki verilmeden önce açılmış pencere alanı o an gösterir.
+     * Varlık erişimi gruplarla sınırlı kullanıcı: Yönetme düzeyinde tek grubu varsa o, birden çoksa 400 + groups (pencere sorar).
+     * @return array{0: array<string,mixed>, 1: int|null} [kullanıcı, varlık grubu]
+     */
+    private static function loginOwner(Request $request, string $username, string $password, int $group): array
+    {
+        $username = trim($username);
+        $asks = self::loginAsksUsername();
+        if ($username === '' && $asks) {
+            throw new ApiError(400, 'Kullanıcı adınızı ve parolanızı yazın.', ['need_username' => true]);
+        }
+        $row = AuthApi::checkPassword($request, $username !== '' ? $username : Auth::ADMIN_USERNAME, $password, 403,
+            $username !== '' ? 'Kullanıcı adı ya da parola hatalı.' : null);
+        $owner = Db::one('SELECT id, username, is_admin, is_active, asset_scope, to_json(features) AS features FROM users WHERE id = ?',
+            [(int) $row['id']]);
+        if ($owner === null) {
+            throw ApiError::forbidden('İstemci ekleme yetkiniz yok.');
+        }
+        $owner['features'] = json_decode((string) $owner['features'], true) ?: [];
+        self::requireAllowed($owner);
+        if (!AssetGroupScope::restricted($owner)) {
+            return [$owner, null];
+        }
+        $groups = array_map(static fn(array $g) => ['id' => (int) $g['id'], 'name' => (string) $g['name']], Db::all(
+            "SELECT g.id, CASE WHEN p.id IS NULL THEN g.name ELSE p.name || ' ▸ ' || g.name END AS name
+               FROM net_device_groups g
+               JOIN user_asset_group_grants x ON x.group_id = g.id AND x.user_id = ? AND x.level >= ?
+               LEFT JOIN net_device_groups p ON p.id = g.parent_id ORDER BY 2", [(int) $owner['id'], AssetGroupScope::MANAGE]));
+        if (!$groups) {
+            throw ApiError::forbidden('Varlık erişiminiz gruplarla sınırlı ve hiçbir grupta Yönetme yetkiniz yok; istemci ekleyemezsiniz.');
+        }
+        if ($group <= 0 && count($groups) === 1) {
+            $group = $groups[0]['id'];
+        }
+        if (!in_array($group, array_column($groups, 'id'), true)) {
+            throw new ApiError(400, 'İstemcinin ekleneceği varlık grubunu seçin.', ['groups' => $groups]);
+        }
+        return [$owner, $group];
+    }
+
+    /** GET /api/enroll/login (herkese açık) — giriş ekranı ▸ «İstemci ekle» penceresi kullanıcı adını da sorsun mu. */
+    public function loginForm(Request $request, ?array $user): array
+    {
+        return ['ask_username' => self::loginAsksUsername()];
+    }
+
+    /**
+     * POST /api/enroll/login {username?, password, group_id?} (herkese açık — giriş ekranı ▸ "İstemci ekle", kullanıcı isteği
+     * 2026-12-01): oturum açmadan, 60 dakikalık ve tek cihazlık komut. İstemci ekleme yetkisi ankamon dışında birine de verilmişse
+     * kullanıcı adı ve parola birlikte, verilmemişse yalnız sistem sahibinin (ankamon) parolası sorulur (kullanıcı isteği
+     * 2026-12-25; bkz. loginOwner). Hatalı parola giriş denemesi sayılır.
      */
     public function createFromLogin(Request $request, ?array $user): array
     {
-        $owner = AuthApi::checkPassword($request, Auth::ADMIN_USERNAME, (string) $request->input('password', ''), 403);
+        [$owner, $group] = self::loginOwner($request, (string) $request->input('username', ''), (string) $request->input('password', ''),
+            (int) ($request->input('group_id') ?? 0));
         // Giriş ekranı komutu: sahibi parolasıyla ürettiği için cihaz bildirince otomatik onaylanır (auto_approve). Ömür 60 dk
         // (kullanıcı isteği 2026-12-01): teknisyen komutu üretip hedef makineye gidip çalıştırana dek — yavaş ağda kurulum da
         // sürer — 15 dk yetmiyor, son bildirim adımı "süresi doldu" (410) ile düşüyordu. Tek kullanımlık olduğundan güvenli.
         // IP bağlama (göç 077): komutu üreten tarayıcının adresi token'a yazılır (bind_ip). Komut panodan çalınıp başka bir
         // makinede çalıştırılırsa done() otomatik onay vermez (pending kalır). Böylece RAT/keylogger ile çalınan komut
         // saldırganın makinesini sessizce güvenilir istemci yapamaz; betik de kendi adresini denetler (yamalanmadan çalışmaz).
-        $out = self::newToken($request, $owner, 60, 1, true, $request->ip() ?: null);
+        $out = self::newToken($request, $owner, 60, 1, true, $request->ip() ?: null, $group);
         // Canlı izleme (kullanıcı isteği 2026-12-07, göç 088): yalnız bu tarayıcıya verilen izleme değeri; sunucuda özeti durur.
         $watch = bin2hex(random_bytes(16));
         Db::exec('UPDATE device_enroll_tokens SET watch_hash = ? WHERE code = ?', [hash('sha256', $watch), $out['code']]);
@@ -227,17 +306,18 @@ final class EnrollApi
 
     /**
      * GET/POST /api/enroll/text (herkese açık): JavaScript çalıştıramayan METİN TARAYICI (lynx, w3m, links…) için giriş
-     * geri çekimi (kullanıcı isteği 2026-12-02). qooxdoo arayüzü yüklenemediğinden boot/index.html'in <noscript> formu
-     * buraya POST eder; yanıt düz HTML'dir. Tek işlev: sistem sahibinin (ankamon) parolasıyla "İstemci ekle" komutu üretmek
-     * (başka hiçbir giriş/özellik sunulmaz). Parola ve hız sınırı createFromLogin ile AYNI yoldan (AuthApi::checkPassword)
-     * denetlenir; üretilen komut üreten bilgisayarın IP'sine bağlanır (bind_ip). Yanıt düz HTTP'de kalır (bkz. nginx: metin
-     * tarayıcılar HTTPS'e yönlendirilmez — yerel CA'ya güvenemezler).
+     * geri çekimi (kullanıcı isteği 2026-12-02). qooxdoo arayüzü yüklenemediğinden boot/index.html'in <noscript> bağlantısı
+     * buradaki forma gelir; yanıt düz HTML'dir. Tek işlev: "İstemci ekle" komutu üretmek (başka hiçbir giriş/özellik sunulmaz).
+     * Kullanıcı adı, parola, yetki ve hız sınırı createFromLogin ile AYNI yoldan (loginOwner) denetlenir; üretilen komut üreten
+     * bilgisayarın IP'sine bağlanır (bind_ip). Yanıt düz HTTP'de kalır (bkz. nginx: metin tarayıcılar HTTPS'e yönlendirilmez —
+     * yerel CA'ya güvenemezler).
      */
     public function textEnroll(Request $request, ?array $user): never
     {
         header('X-Content-Type-Options: nosniff');
         header('Cache-Control: no-store');
         $pw = is_string($_POST['password'] ?? null) ? (string) $_POST['password'] : '';
+        $name = is_string($_POST['username'] ?? null) ? trim((string) $_POST['username']) : '';
         $form = (string) ($request->query('bicim') ?? '');
         if ($form === 'tarayici') {
             self::textBrowserNotice();
@@ -246,16 +326,17 @@ final class EnrollApi
             self::textBootstrap();
         }
         if ($form === 'komut') {
-            self::textCommand($request, $pw);
+            self::textCommand($request, $name, $pw);
         }
         header('Content-Type: text/html; charset=utf-8');
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $pw !== '') {
             try {
-                $owner = AuthApi::checkPassword($request, Auth::ADMIN_USERNAME, $pw, 403);
-            } catch (\Throwable $e) {
-                self::textPage(403, 'Parola doğrulanamadı', self::textForm('Parola hatalı. Lütfen yeniden deneyin.'));
+                [$owner, $group] = self::loginOwner($request, $name, $pw, (int) ($_POST['group_id'] ?? 0));
+            } catch (ApiError $e) {
+                // Grup seçimi (birden çok grupta Yönetme yetkisi): form seçenekle yeniden gelir, parola yeniden yazılır.
+                self::textPage(403, 'Komut üretilemedi', self::textForm($e->getMessage(), $name, (array) ($e->extra['groups'] ?? [])));
             }
-            $out = self::newToken($request, $owner, 60, 1, true, $request->ip() ?: null);
+            $out = self::newToken($request, $owner, 60, 1, true, $request->ip() ?: null, $group);
             $esc = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
             // Metin tarayıcı (Lynx, w3m…) işletim sistemi bildirmez: talimat sınıfı çoğu kez "bilinmiyor" → iki talimat.
             $how = EnrollPlatform::howto(EnrollPlatform::fromHeaders($_SERVER));
@@ -298,19 +379,28 @@ final class EnrollApi
 
     /**
      * GET /ekle: metin tarayıcının gösterdiği komutun çektiği küçük betik. Parolasız komut ÜRETMEZ (otomatik onaylı komut
-     * ağdaki herkese verilmiş olurdu): ankamon parolasını terminalde sorar, giriş ekranıyla aynı komutu alıp çalıştırır.
+     * ağdaki herkese verilmiş olurdu): giriş ekranı neyi soruyorsa (yalnız ankamon parolası ya da kullanıcı adı + parola —
+     * loginAsksUsername) terminalde onu sorar, giriş ekranıyla aynı komutu alıp çalıştırır.
      */
     private static function textBootstrap(): never
     {
         header('Content-Type: text/plain; charset=utf-8');
         $url = str_replace("'", '', self::base()) . '/api/enroll/text?bicim=komut';
+        $asks = self::loginAsksUsername();
         $script = <<<'SH'
 #!/bin/sh
 # Ankamon: bu bilgisayarı ekleme (parola sorulur, süreli ve tek kullanımlık komut alınıp çalıştırılır).
 ankamon_ekle() {
   u='__ANKAMON_URL__'
   if ! ( : </dev/tty ) 2>/dev/null; then echo 'Ankamon: parola sorulamıyor; komutu bir terminalde çalıştırın.' >&2; return 1; fi
-  printf 'Bu bilgisayarı eklemek için ankamon kullanıcısının parolasını yazın: ' >/dev/tty
+  k=
+  if [ '__ANKAMON_AD__' = 1 ]; then
+    printf 'Bu bilgisayarı eklemek için Ankamon kullanıcı adınızı yazın: ' >/dev/tty
+    IFS= read -r k </dev/tty
+    printf 'Parolanız: ' >/dev/tty
+  else
+    printf 'Bu bilgisayarı eklemek için ankamon kullanıcısının parolasını yazın: ' >/dev/tty
+  fi
   trap 'stty echo </dev/tty 2>/dev/null; exit 130' INT TERM
   stty -echo </dev/tty 2>/dev/null
   IFS= read -r p </dev/tty
@@ -318,10 +408,11 @@ ankamon_ekle() {
   trap - INT TERM
   echo >/dev/tty
   if command -v curl >/dev/null 2>&1; then
-    c=$(printf '%s' "$p" | curl -sS --max-time 60 --data-urlencode password@- "$u")
+    c=$(printf '%s' "$p" | curl -sS --max-time 60 --data-urlencode "username=$k" --data-urlencode password@- "$u")
   else
     e=$(printf '%s' "$p" | sed 's/%/%25/g; s/&/%26/g; s/+/%2B/g; s/=/%3D/g; s/ /%20/g')
-    c=$(wget -qO- -T 60 --post-data "password=$e" "$u")
+    k=$(printf '%s' "$k" | sed 's/%/%25/g; s/&/%26/g; s/+/%2B/g; s/=/%3D/g; s/ /%20/g')
+    c=$(wget -qO- -T 60 --post-data "username=$k&password=$e" "$u")
   fi
   p=; e=
   [ -n "$c" ] || { echo "Ankamon'a ulaşılamadı." >&2; return 1; }
@@ -329,15 +420,15 @@ ankamon_ekle() {
 }
 ankamon_ekle
 SH;
-        echo str_replace('__ANKAMON_URL__', $url, $script) . "\n";
+        echo str_replace(['__ANKAMON_URL__', '__ANKAMON_AD__'], [$url, $asks ? '1' : '0'], $script) . "\n";
         exit;
     }
 
     /**
-     * POST /api/enroll/text?bicim=komut (form: password) — /ekle betiğinin komutu aldığı uç. Yanıt hep kabuk kodu (200;
+     * POST /api/enroll/text?bicim=komut (form: username?, password) — /ekle betiğinin komutu aldığı uç. Yanıt hep kabuk kodu (200;
      * busybox wget hata gövdesini okuyamaz): başarıda giriş ekranındakiyle aynı Linux komutu, aksi halde iletiyi yazdırır.
      */
-    private static function textCommand(Request $request, string $pw): never
+    private static function textCommand(Request $request, string $name, string $pw): never
     {
         header('Content-Type: text/plain; charset=utf-8');
         $fail = static function (string $why): never {
@@ -348,23 +439,38 @@ SH;
             $fail('parola boş.');
         }
         try {
-            $owner = AuthApi::checkPassword($request, Auth::ADMIN_USERNAME, $pw, 403);
-            $out = self::newToken($request, $owner, 60, 1, true, $request->ip() ?: null);
+            [$owner, $group] = self::loginOwner($request, $name, $pw, 0);
+            $out = self::newToken($request, $owner, 60, 1, true, $request->ip() ?: null, $group);
         } catch (ApiError $e) {
-            $fail($e->getMessage());
+            // Terminalde grup listesi sorulmaz: birden çok grupta yetkisi olan kullanıcı komutu giriş ekranından alır.
+            $fail(isset($e->extra['groups'])
+                ? 'birden çok varlık grubunda yetkiniz var; komutu Ankamon giriş ekranındaki İstemci ekle düğmesinden, grubu seçerek alın.'
+                : $e->getMessage());
         }
         echo $out['commands']['linux'] . "\n";
         exit;
     }
 
-    /** Metin tarayıcı geri çekimi: parola formu (hata varsa üstte). Yalnız "İstemci ekle" sunulur. */
-    private static function textForm(string $error): string
+    /**
+     * Metin tarayıcı geri çekimi: giriş formu (hata varsa üstte). Yalnız "İstemci ekle" sunulur. Kullanıcı adı, giriş ekranındaki
+     * kuralla sorulur (loginAsksUsername).
+     * @param list<array{id: int, name: string}> $groups istemcinin ekleneceği grup seçilecekse seçenekler
+     */
+    private static function textForm(string $error, string $name = '', array $groups = []): string
     {
-        $err = $error === '' ? '' : '<p><b>' . htmlspecialchars($error, ENT_QUOTES, 'UTF-8') . '</b></p>';
-        return $err
+        $esc = static fn(string $s): string => htmlspecialchars($s, ENT_QUOTES, 'UTF-8');
+        $asks = self::loginAsksUsername();
+        return ($error === '' ? '' : '<p><b>' . $esc($error) . '</b></p>')
             . '<form method="post" action="/api/enroll/text">'
-            . '<p>Bu bilgisayarı Ankamon\'a eklemek için yönetici parolasını girin:</p>'
-            . '<p>Parola: <input type="password" name="password" autofocus> <b id="caps" hidden>Caps Lock açık!</b></p>'
+            . ($asks
+                ? '<p>Bu bilgisayarı Ankamon\'a eklemek için istemci ekleme yetkisi olan bir Ankamon kullanıcısının adını ve parolasını girin:</p>'
+                    . '<p>Kullanıcı adı: <input type="text" name="username" value="' . $esc($name) . '"' . ($name === '' ? ' autofocus' : '') . '></p>'
+                : '<p>Bu bilgisayarı Ankamon\'a eklemek için ankamon kullanıcısının parolasını girin:</p>')
+            . '<p>Parola: <input type="password" name="password"' . (!$asks || $name !== '' ? ' autofocus' : '')
+            . '> <b id="caps" hidden>Caps Lock açık!</b></p>'
+            . ($groups ? '<p>Varlık grubu: <select name="group_id">' . implode('', array_map(
+                static fn(array $g): string => '<option value="' . (int) $g['id'] . '">' . $esc((string) $g['name']) . '</option>', $groups))
+                . '</select></p>' : '')
             . '<p><button type="submit">İstemci kurulum komutu üret</button></p>'
             . '</form>'
             // Arayüzün dışındaki sayfa: ui.CapsLockNotice buraya ulaşmaz (kullanıcı isteği 2026-12-20). Metin tarayıcı yok sayar.
