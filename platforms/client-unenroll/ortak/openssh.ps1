@@ -12,8 +12,10 @@
 #   geri  : servis önceden vardı ama katılım onu eski bulup kendi kopyasına çevirdi (Windows'un OpenSSH özelliği yerinde duruyor) →
 #           servis yeniden Windows'un sshd'siyle çalışır; Ankamon'un kopyası ve onun ürettiği ek sunucu anahtarları silinir.
 #           Kullanıcının sshd_config'i, sunucu anahtarları ve yetkili anahtarları aynen kalır.
+#   uyut  : Windows'un kendi SSH sunucusu vardı ama kapalıydı (Server 2025'te hazır gelir; kayıtta «service» yazmaz), katılım açtı →
+#           yine Windows'un sshd'siyle, elle başlatılan ve durmuş hâline döner; Ankamon'un kopyası ve ürettiği dosyalar silinir.
 #   kapat : kimin kurduğu bilinmiyor (kayıt yok: 2026-12-13'ten önce eklenmiş istemci) → servis durdurulup kapatılır, program kalır.
-# sil ve geri, Windows'un kendi ssh-agent'ını da (kurulum onu kendi kopyasına çevirir) eski hâline döndürür. Servis bu bağlantıyı
+# sil, geri ve uyut, Windows'un kendi ssh-agent'ını da (kurulum onu kendi kopyasına çevirir) eski hâline döndürür. Servis bu bağlantıyı
 # taşıdığından iş ~60 sn sonra SYSTEM olarak bir kez çalışan zamanlanmış görevle yapılır (betik -EncodedCommand ile görevin içinde).
 function AnkSsh-Durum {
   $pf = $(if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles })
@@ -32,7 +34,7 @@ $ankSshOrtak = @'
 $ErrorActionPreference = 'Continue'
 $kip = '__KIP__'
 Stop-Service -Name sshd -Force -ErrorAction SilentlyContinue
-if ($kip -ne 'geri') {
+if ($kip -ne 'geri' -and $kip -ne 'uyut') {
   if (Get-Command Remove-NetFirewallRule -ErrorAction SilentlyContinue) {
     Remove-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue
   } else {
@@ -51,7 +53,8 @@ $win = Test-Path -LiteralPath "$env:SystemRoot\System32\OpenSSH\ssh-agent.exe"
 $ajan = ('' + (Get-ItemProperty -LiteralPath "$sv\ssh-agent" -ErrorAction SilentlyContinue).ImagePath) -like "*$d\*"
 if ($ajan) { Stop-Service -Name ssh-agent -Force -ErrorAction SilentlyContinue }
 Get-Process | Where-Object { $_.Path -like "$d\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
-if ($kip -eq 'geri') { & sc.exe config sshd binPath= '%SystemRoot%\System32\OpenSSH\sshd.exe' | Out-Null } else { & sc.exe delete sshd | Out-Null }
+if ($kip -eq 'geri') { & sc.exe config sshd binPath= '%SystemRoot%\System32\OpenSSH\sshd.exe' | Out-Null }
+elseif ($kip -eq 'uyut') { & sc.exe config sshd binPath= '%SystemRoot%\System32\OpenSSH\sshd.exe' start= demand | Out-Null } else { & sc.exe delete sshd | Out-Null }
 if ($ajan -and $win) {
   $anahtarli = @(Get-ChildItem 'Registry::HKEY_USERS\*\Software\OpenSSH\Agent\Keys\*' -ErrorAction SilentlyContinue).Count
   & sc.exe config ssh-agent binPath= '%SystemRoot%\System32\OpenSSH\ssh-agent.exe' start= $(if ($anahtarli) { 'demand' } else { 'disabled' }) | Out-Null
@@ -76,13 +79,15 @@ Get-ChildItem -LiteralPath $s -Force -ErrorAction SilentlyContinue | Where-Objec
   Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 $g = Get-Item -LiteralPath $s -Force -ErrorAction SilentlyContinue
 if ($g -and $g.CreationTimeUtc -ge $z -and -not @(Get-ChildItem -LiteralPath $s -Force).Count) { Remove-Item -LiteralPath $s -Force -ErrorAction SilentlyContinue }
-if ($kip -eq 'geri') {
+if ($kip -eq 'geri' -or $kip -eq 'uyut') {
   # Katılım, izin yalnız Windows'un sshd'sine verilmişse programdan bağımsız yapıyor: o hâline döner.
   if (Get-Command Get-NetFirewallRule -ErrorAction SilentlyContinue) {
     Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue | Get-NetFirewallApplicationFilter | Where-Object { $_.Program -eq 'Any' } |
       Set-NetFirewallApplicationFilter -Program '%SystemRoot%\system32\OpenSSH\sshd.exe' -ErrorAction SilentlyContinue
+    # Windows 11 24H2 / Server 2025'ten beri Windows'un kendi izni yalnız özel ağdadır; katılım bütün ağlara açıyor.
+    if ($kip -eq 'uyut' -and [int](Get-WmiObject Win32_OperatingSystem).BuildNumber -ge 26100) { Set-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -Profile Private -ErrorAction SilentlyContinue }
   }
-  if ((Get-WmiObject Win32_Service -Filter "Name='sshd'").StartMode -eq 'Auto') { Start-Service -Name sshd -ErrorAction SilentlyContinue }
+  if ($kip -eq 'geri' -and (Get-WmiObject Win32_Service -Filter "Name='sshd'").StartMode -eq 'Auto') { Start-Service -Name sshd -ErrorAction SilentlyContinue }
 }
 '@
 function AnkSsh-Zamanla([string]$Kip, $Durum) {

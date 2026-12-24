@@ -11,6 +11,9 @@ if (-not (Get-Service -Name sshd -ErrorAction SilentlyContinue)) { 'Cihazda yön
 $s = AnkSsh-Durum
 if ($s.Onceden) {
   "Yönetim servisi (OpenSSH) Ankamon'dan önce de vardı; ona ve yetkilendirmelerine dokunulmadı (yalnız Ankamon'un anahtarı silinir)."
+} elseif ($s.Kayit -and $s.Windows) {
+  AnkSsh-Zamanla 'uyut' $s
+  "Windows'un kendi SSH sunucusu, bu bağlantı kapandıktan yaklaşık bir dakika sonra Ankamon'dan önceki kapalı hâline dönecek; Ankamon'un OpenSSH kopyası silinecek."
 } elseif ($s.Kopya) {
   AnkSsh-Zamanla 'sil' $s
   "Ankamon'un kurduğu OpenSSH, bu bağlantı kapandıktan yaklaşık bir dakika sonra programıyla birlikte silinecek; güvenlik duvarı izni de kaldırılacak."
