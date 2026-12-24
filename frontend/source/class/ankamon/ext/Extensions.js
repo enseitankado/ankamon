@@ -61,6 +61,12 @@
  *
  * Bir eklentinin durumu değişip kanca yanıtları farklılaşınca changed() çağrılır (CHANGED mesajı): kancayı
  * sürekli gösterilen bir öğe için soran çekirdek bileşenleri (ör. alt çubuk) yanıtı yeniden değerlendirir.
+ *
+ * Yalnız eklentilerin kullandığı çekirdek sınıfları: eklenti onları qx.Class.getByName ile arar (eski çekirdekte de çalışsın
+ * diye); derleyici yalnız koddan başvurulan sınıfı pakete aldığından burada @use ile katılır. Yoksa sınıf derlemeye hiç girmez,
+ * eklenti «çekirdekte yok» sanıp özelliği gizler (antivirüs «Dizin tara» gezgini böyle hiç görünmüyordu; 2026-12-24).
+ *
+ * @use(ankamon.ui.files.DirPicker)
  */
 qx.Class.define("ankamon.ext.Extensions", {
   type: "static",
