@@ -130,9 +130,57 @@ qx.Class.define("ankamon.ui.devices.EkranIzlemeKvkk", {
       }
     },
 
-    /** Onayın verildiği bölümü açar; bölüm görünür alana kaydırılır ve neden açıldığı üstünde yazar (page.Settings openWith). */
-    openSettings() {
-      qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "settings", tab: this.SETTINGS_TAB, consent: true });
+    /**
+     * Onayın verildiği bölümü açar; bölüm görünür alana kaydırılır ve neden açıldığı üstünde yazar (page.Settings openWith).
+     * @param install {Boolean?} onaydan sonra otomatik kurulum seçeneğine de götürülsün (bkz. setupInstall)
+     */
+    openSettings(install) {
+      qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE,
+        { page: "settings", tab: this.SETTINGS_TAB, consent: true, install: install === true });
+    },
+
+    /**
+     * Cihazda ekran programı yok ve otomatik kurulum kapalı — kullanıcı kutucuktaki bağlantıya tıkladı (kullanıcı isteği
+     * 2026-12-24). Sıra: önce KVKK onayı (onaylayınca sayfa kurulum seçeneğine geçer), onay varsa doğrudan Ayarlar ▸ Cihaz erişimi ▸
+     * «Ekran paylaşım programını cihazlara otomatik kur». Ayarı değiştirme yetkisi olmayana kimden isteyeceği söylenir.
+     */
+    setupInstall(user) {
+      const allowed = user.is_admin || (user.features || []).includes("settings.screen_install");
+      if (!this.isAccepted(user)) {
+        this.openSettings(allowed);
+        return;
+      }
+      if (!allowed) {
+        ankamon.ui.Dialog.alert("Bu bilgisayarın ekranını göstermek için küçük bir yardımcı program gerekiyor ve programın cihazlara otomatik " +
+          "kurulması kapalı. Bu ayarı değiştirme yetkiniz yok; yöneticinizden <b>Ayarlar ▸ Cihaz erişimi ▸ Ekran paylaşım programı</b> " +
+          "bölümündeki «Ekran paylaşım programını cihazlara otomatik kur» seçeneğini açmasını isteyin.", "Yardımcı program kurulu değil");
+        return;
+      }
+      qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "settings", tab: this.SETTINGS_TAB, install: true });
+    },
+
+    /** Ekran sayfasının (docker/rootfs/screen/index.html) «tm-screen-setup» iletisini dinler: hangi pencerede açık olursa olsun. */
+    __listener: null,
+
+    listen(user) {
+      if (this.__listener) {
+        window.removeEventListener("message", this.__listener); // oturum değişti: eski kullanıcının dinleyicisi kalmasın
+      }
+      this.__listener = e => {
+        if (e.origin === window.location.origin && e.data && e.data.type === "tm-screen-setup") {
+          this.setupInstall(user);
+        }
+      };
+      window.addEventListener("message", this.__listener);
+    },
+
+    /** Otomatik kurulum açıldı: programı olmayan kutucuklar (öteki sekmelerdekiler dahil) hemen bağlanır, köprü kuruluma başlar. */
+    installEnabled() {
+      if (window.BroadcastChannel) {
+        const channel = new BroadcastChannel("ankamon-screen-install");
+        channel.postMessage("on");
+        channel.close();
+      }
     },
 
     /**

@@ -303,8 +303,20 @@ final class SchedulesApi
         );
     }
 
-    /** POST /api/schedules — yeni zamanlama ya da (id ile) düzenleme. */
+    /**
+     * POST /api/schedules — yeni zamanlama ya da (id ile) düzenleme. Birbirinin aynısı iki görev olmaz (refuseDuplicate; kullanıcı
+     * isteği 2026-12-24): denetim ve yazma tek işlemde, danışma kilidi altındadır — «Kaydet»e çift basmak ya da iki oturumdan aynı
+     * anda eklemek de ikinciyi yazamaz.
+     */
     public function save(Request $request, array $user): array
+    {
+        return Db::transaction(function () use ($request, $user): array {
+            Db::value("SELECT pg_advisory_xact_lock(hashtext('user_schedules.save'))");
+            return $this->saveLocked($request, $user);
+        });
+    }
+
+    private function saveLocked(Request $request, array $user): array
     {
         $id = (int) $request->input('id', 0);
         $existing = null;
@@ -457,6 +469,8 @@ final class SchedulesApi
             $runAt, $interval, $timeOfDay, '{' . implode(',', $weekdays) . '}',
             '{' . implode(',', $targetOs) . '}', '{' . implode(',', $required) . '}', $notify, $secretText, $secretText, $secretKey,
         ];
+        self::refuseDuplicate($id, $type, $params, $mode, $deviceIds, $targetOs, $repeat, $runAt, $interval, $timeOfDay, $weekdays,
+            $secretText, $secretKey, $user);
         // next_run_at boşaltılır: worker (≤10 sn) yeni zamanı hesaplar (tek hesap yeri — tasks/user_schedules.py).
         if ($id) {
             $updated = Db::exec(
@@ -486,6 +500,52 @@ final class SchedulesApi
         Audit::log($user, $request, 'schedule.save', $name, ['id' => $id, 'type' => $type, 'repeat' => $repeat,
             'target_mode' => $mode, 'devices' => $deviceIds]);
         return ['id' => $id];
+    }
+
+    /**
+     * Aynı işi, aynı hedefte, aynı zamanlamayla yapan başka bir görev varsa 409 (kullanıcı isteği 2026-12-24). Ad, bildirim ve
+     * açık/duraklatılmış olması ayırt etmez: adı farklı ama kendisi aynı görev yine aynı işi iki kez yapar.
+     *  - Hedef cihazların sırası önemsizdir; «Çevrimiçi olunca»da görevin henüz çalışmadığı cihazlar karşılaştırılır (çalıştıkları için
+     *    yeniden eklenebilir).
+     *  - «Belirli aralıkla»da başlangıçlar aynı ana denk geliyorsa (farkları aralığın katıysa) zamanlama aynıdır.
+     *  - Parola alanı olan görevde parola da karşılaştırılır (yalnız parolası farklı görev aynı sayılmaz).
+     * Kullanıcının göremediği görevin (yalnız sistem sahibine açık türler) adı iletide geçmez.
+     * @param array<string,mixed> $params @param list<int> $deviceIds @param list<string> $targetOs @param list<int> $weekdays
+     * @param array<string,mixed> $user
+     */
+    private static function refuseDuplicate(int $id, string $type, array $params, string $mode, array $deviceIds, array $targetOs,
+        string $repeat, ?int $runAt, ?int $interval, ?string $timeOfDay, array $weekdays, ?string $secretText, string $secretKey,
+        array $user): void
+    {
+        $sorted = static fn(string $array): string => "(SELECT COALESCE(array_agg(x ORDER BY x), '{}') FROM unnest($array) x)";
+        $row = Db::one(
+            "SELECT id, name, enabled, job_type FROM user_schedules
+              WHERE id <> ? AND job_type = ? AND job_params = ?::jsonb AND target_mode = ? AND repeat = ?
+                AND " . $sorted("CASE WHEN repeat = 'when_online' THEN ARRAY(SELECT unnest(device_ids) EXCEPT SELECT unnest(fired_device_ids))
+                                      ELSE device_ids END") . ' = ' . $sorted('?::int[]') . '
+                AND ' . $sorted('target_os') . ' = ' . $sorted('?::text[]') . "
+                AND CASE repeat
+                      WHEN 'once' THEN run_at IS NOT DISTINCT FROM to_timestamp(?::bigint)
+                      WHEN 'interval' THEN interval_minutes = ?::int
+                           AND mod(abs(extract(epoch FROM COALESCE(run_at, created_at))::bigint - COALESCE(?::bigint, extract(epoch FROM now())::bigint)),
+                                   interval_minutes * 60) = 0
+                      WHEN 'when_online' THEN true
+                      ELSE time_of_day = ?::time AND interval_minutes IS NOT DISTINCT FROM ?::int
+                           AND " . $sorted('weekdays') . ' = ' . $sorted('?::smallint[]') . "
+                    END
+                AND CASE WHEN secrets_enc IS NULL OR ?::text IS NULL THEN secrets_enc IS NULL AND ?::text IS NULL
+                         ELSE pgp_sym_decrypt(secrets_enc, ?::text)::jsonb = ?::jsonb END
+              ORDER BY enabled DESC, id LIMIT 1",
+            [$id, $type, json_encode($params ?: new \stdClass(), JSON_UNESCAPED_UNICODE), $mode, $repeat,
+                '{' . implode(',', $deviceIds) . '}', '{' . implode(',', $targetOs) . '}', $runAt, $interval, $runAt,
+                $timeOfDay, $interval, '{' . implode(',', $weekdays) . '}', $secretText, $secretText, $secretKey, $secretText]
+        );
+        if ($row === null) {
+            return;
+        }
+        throw new ApiError(409, 'Bu görevin aynısı zaten var' .
+            (self::rowVisibleTo($row, $user) ? ': «' . $row['name'] . '»' . (empty($row['enabled']) ? ' (duraklatılmış)' : '') : '') .
+            '. Aynı iş, aynı hedef ve aynı zamanlamayla ikinci bir görev eklenmez; var olan görevi düzenleyebilirsiniz.');
     }
 
     /**

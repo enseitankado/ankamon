@@ -14,7 +14,21 @@
     "to": "now"
   },
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "grup",
+        "label": "Varlık grubu",
+        "description": "Sensörler sayfası bir varlık grubunun altından açılınca grubun kimliği (page.Metrics); boş = bütün cihazlar.",
+        "type": "textbox",
+        "hide": 2,
+        "skipUrlSync": false,
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        }
+      }
+    ]
   },
   "panels": [
     {
@@ -71,7 +85,7 @@
           "format": "time_series",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "SELECT $__timeGroup(time, '5m') AS time, device AS metric, (1 - avg(rate)) * 100 AS value\nFROM (SELECT m.time, b.name AS device,\n             (m.value - lag(m.value) OVER w) / NULLIF(extract(epoch FROM m.time - lag(m.time) OVER w), 0) AS rate\n      FROM v_metrics m JOIN v_devices b ON b.id = m.device_id AND b.online\n      WHERE $__timeFilter(m.time) AND m.name = 'node_cpu_seconds_total' AND m.mode = 'idle'\n      WINDOW w AS (PARTITION BY m.device_id, m.cpu ORDER BY m.time)) s\nWHERE rate BETWEEN 0 AND 1.05 GROUP BY 1, 2 ORDER BY 1"
+          "rawSql": "SELECT $__timeGroup(time, '5m') AS time, device AS metric, (1 - avg(rate)) * 100 AS value\nFROM (SELECT m.time, b.name AS device,\n             (m.value - lag(m.value) OVER w) / NULLIF(extract(epoch FROM m.time - lag(m.time) OVER w), 0) AS rate\n      FROM v_metrics m JOIN v_devices b ON b.id = m.device_id AND b.online AND (${grup:sqlstring} = '' OR b.id IN (SELECT ankamon_group_devices(${grup:sqlstring})))\n      WHERE $__timeFilter(m.time) AND m.name = 'node_cpu_seconds_total' AND m.mode = 'idle'\n      WINDOW w AS (PARTITION BY m.device_id, m.cpu ORDER BY m.time)) s\nWHERE rate BETWEEN 0 AND 1.05 GROUP BY 1, 2 ORDER BY 1"
         }
       ]
     },
@@ -129,7 +143,7 @@
           "format": "time_series",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "SELECT $__timeGroup(m.time, '5m') AS time, b.name AS metric,\n       (1 - avg(m.value) FILTER (WHERE m.name = 'node_memory_MemAvailable_bytes')\n          / NULLIF(avg(m.value) FILTER (WHERE m.name = 'node_memory_MemTotal_bytes'), 0)) * 100 AS value\nFROM v_metrics m JOIN v_devices b ON b.id = m.device_id AND b.online\nWHERE $__timeFilter(m.time) AND m.name IN ('node_memory_MemAvailable_bytes', 'node_memory_MemTotal_bytes')\nGROUP BY 1, 2 ORDER BY 1"
+          "rawSql": "SELECT $__timeGroup(m.time, '5m') AS time, b.name AS metric,\n       (1 - avg(m.value) FILTER (WHERE m.name = 'node_memory_MemAvailable_bytes')\n          / NULLIF(avg(m.value) FILTER (WHERE m.name = 'node_memory_MemTotal_bytes'), 0)) * 100 AS value\nFROM v_metrics m JOIN v_devices b ON b.id = m.device_id AND b.online AND (${grup:sqlstring} = '' OR b.id IN (SELECT ankamon_group_devices(${grup:sqlstring})))\nWHERE $__timeFilter(m.time) AND m.name IN ('node_memory_MemAvailable_bytes', 'node_memory_MemTotal_bytes')\nGROUP BY 1, 2 ORDER BY 1"
         }
       ]
     },
@@ -185,7 +199,7 @@
           "format": "time_series",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "SELECT $__timeGroup(m.time, '5m') AS time, b.name AS metric, max(m.value) AS value\nFROM v_metrics m JOIN v_devices b ON b.id = m.device_id AND b.online\nWHERE $__timeFilter(m.time) AND m.name IN ('node_hwmon_temp_celsius', 'node_thermal_zone_temp')\n  AND m.value BETWEEN 5 AND 110\nGROUP BY 1, 2 ORDER BY 1"
+          "rawSql": "SELECT $__timeGroup(m.time, '5m') AS time, b.name AS metric, max(m.value) AS value\nFROM v_metrics m JOIN v_devices b ON b.id = m.device_id AND b.online AND (${grup:sqlstring} = '' OR b.id IN (SELECT ankamon_group_devices(${grup:sqlstring})))\nWHERE $__timeFilter(m.time) AND m.name IN ('node_hwmon_temp_celsius', 'node_thermal_zone_temp')\n  AND m.value BETWEEN 5 AND 110\nGROUP BY 1, 2 ORDER BY 1"
         }
       ]
     },
@@ -242,7 +256,7 @@
           "format": "time_series",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "SELECT $__timeGroup(m.time, '5m') AS time, b.name AS metric, avg(m.value) AS value\nFROM v_metrics m JOIN v_devices b ON b.id = m.device_id AND b.online\nWHERE $__timeFilter(m.time) AND m.name = 'node_load1'\nGROUP BY 1, 2 ORDER BY 1"
+          "rawSql": "SELECT $__timeGroup(m.time, '5m') AS time, b.name AS metric, avg(m.value) AS value\nFROM v_metrics m JOIN v_devices b ON b.id = m.device_id AND b.online AND (${grup:sqlstring} = '' OR b.id IN (SELECT ankamon_group_devices(${grup:sqlstring})))\nWHERE $__timeFilter(m.time) AND m.name = 'node_load1'\nGROUP BY 1, 2 ORDER BY 1"
         }
       ]
     },
@@ -300,7 +314,7 @@
           "format": "time_series",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "SELECT $__timeGroup(m.time, '15m') AS time, b.name AS metric,\n       (1 - avg(m.value) FILTER (WHERE m.name = 'node_filesystem_avail_bytes')\n          / NULLIF(avg(m.value) FILTER (WHERE m.name = 'node_filesystem_size_bytes'), 0)) * 100 AS value\nFROM v_metrics m JOIN v_devices b ON b.id = m.device_id AND b.online\nWHERE $__timeFilter(m.time) AND m.mountpoint = '/'\n  AND m.name IN ('node_filesystem_avail_bytes', 'node_filesystem_size_bytes')\nGROUP BY 1, 2 ORDER BY 1"
+          "rawSql": "SELECT $__timeGroup(m.time, '15m') AS time, b.name AS metric,\n       (1 - avg(m.value) FILTER (WHERE m.name = 'node_filesystem_avail_bytes')\n          / NULLIF(avg(m.value) FILTER (WHERE m.name = 'node_filesystem_size_bytes'), 0)) * 100 AS value\nFROM v_metrics m JOIN v_devices b ON b.id = m.device_id AND b.online AND (${grup:sqlstring} = '' OR b.id IN (SELECT ankamon_group_devices(${grup:sqlstring})))\nWHERE $__timeFilter(m.time) AND m.mountpoint = '/'\n  AND m.name IN ('node_filesystem_avail_bytes', 'node_filesystem_size_bytes')\nGROUP BY 1, 2 ORDER BY 1"
         }
       ]
     },
@@ -357,7 +371,7 @@
           "format": "time_series",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "SELECT time, cihaz AS metric, sum(r) AS value\nFROM (SELECT $__timeGroup(time, '5m') AS time, cihaz, device, avg(rate) AS r\n      FROM (SELECT m.time, b.name AS cihaz, m.device,\n             (m.value - lag(m.value) OVER w) / NULLIF(extract(epoch FROM m.time - lag(m.time) OVER w), 0) AS rate\n      FROM v_metrics m JOIN v_devices b ON b.id = m.device_id AND b.online\n      WHERE $__timeFilter(m.time) AND m.name = 'node_network_receive_bytes_total' AND m.device <> 'lo'\n      WINDOW w AS (PARTITION BY m.device_id, m.device ORDER BY m.time)) s\n      WHERE rate >= 0 GROUP BY 1, 2, 3) t\nGROUP BY 1, 2 ORDER BY 1"
+          "rawSql": "SELECT time, cihaz AS metric, sum(r) AS value\nFROM (SELECT $__timeGroup(time, '5m') AS time, cihaz, device, avg(rate) AS r\n      FROM (SELECT m.time, b.name AS cihaz, m.device,\n             (m.value - lag(m.value) OVER w) / NULLIF(extract(epoch FROM m.time - lag(m.time) OVER w), 0) AS rate\n      FROM v_metrics m JOIN v_devices b ON b.id = m.device_id AND b.online AND (${grup:sqlstring} = '' OR b.id IN (SELECT ankamon_group_devices(${grup:sqlstring})))\n      WHERE $__timeFilter(m.time) AND m.name = 'node_network_receive_bytes_total' AND m.device <> 'lo'\n      WINDOW w AS (PARTITION BY m.device_id, m.device ORDER BY m.time)) s\n      WHERE rate >= 0 GROUP BY 1, 2, 3) t\nGROUP BY 1, 2 ORDER BY 1"
         }
       ]
     },
@@ -414,7 +428,7 @@
           "format": "time_series",
           "rawQuery": true,
           "editorMode": "code",
-          "rawSql": "SELECT time, cihaz AS metric, sum(r) AS value\nFROM (SELECT $__timeGroup(time, '5m') AS time, cihaz, device, avg(rate) AS r\n      FROM (SELECT m.time, b.name AS cihaz, m.device,\n             (m.value - lag(m.value) OVER w) / NULLIF(extract(epoch FROM m.time - lag(m.time) OVER w), 0) AS rate\n      FROM v_metrics m JOIN v_devices b ON b.id = m.device_id AND b.online\n      WHERE $__timeFilter(m.time) AND m.name = 'node_network_transmit_bytes_total' AND m.device <> 'lo'\n      WINDOW w AS (PARTITION BY m.device_id, m.device ORDER BY m.time)) s\n      WHERE rate >= 0 GROUP BY 1, 2, 3) t\nGROUP BY 1, 2 ORDER BY 1"
+          "rawSql": "SELECT time, cihaz AS metric, sum(r) AS value\nFROM (SELECT $__timeGroup(time, '5m') AS time, cihaz, device, avg(rate) AS r\n      FROM (SELECT m.time, b.name AS cihaz, m.device,\n             (m.value - lag(m.value) OVER w) / NULLIF(extract(epoch FROM m.time - lag(m.time) OVER w), 0) AS rate\n      FROM v_metrics m JOIN v_devices b ON b.id = m.device_id AND b.online AND (${grup:sqlstring} = '' OR b.id IN (SELECT ankamon_group_devices(${grup:sqlstring})))\n      WHERE $__timeFilter(m.time) AND m.name = 'node_network_transmit_bytes_total' AND m.device <> 'lo'\n      WINDOW w AS (PARTITION BY m.device_id, m.device ORDER BY m.time)) s\n      WHERE rate >= 0 GROUP BY 1, 2, 3) t\nGROUP BY 1, 2 ORDER BY 1"
         }
       ]
     }

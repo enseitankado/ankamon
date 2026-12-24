@@ -569,6 +569,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           if (e.data.phase === "end") {
             announceCustom();
           }
+        } else if (e.data.type === "tm-screen-setup") {
+          win.close(); // Ayarlar açılıyor (ui.devices.EkranIzlemeKvkk.listen): pencere önünü kapatmasın
         } else if (e.data.type === "tm-close" || e.data.type === "tm-esc") {
           win.close(); // Esc: sayfa yalnız müdahale kapalıyken ve tam ekran değilken iletir (açıkken tuş cihaza gider)
         } else if (e.data.type === "tm-inputlock" && input) {
@@ -2561,7 +2563,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         });
       } catch (e) {
         ankamon.ui.Dialog.error(e);
-        return devices;
+        // 409: bu varlıklar için aynı görev zaten bekliyor (SchedulesApi::refuseDuplicate) — komut şimdi yalnız çevrim içi olanlarda çalışır.
+        return e.status === 409 ? online : devices;
       }
       ankamon.ui.CommandBadge.show("Çevrimiçi olunca çalışacak görev eklendi", { sub: `${offline.length} varlık` });
       return online;

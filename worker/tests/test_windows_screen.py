@@ -334,6 +334,37 @@ class AutoinstallSettingTest(unittest.TestCase):
             self.assertEqual((code, reason), (4004, program))
             self.assertEqual(queries[0][1], ("screen_vnc_autoinstall",))
 
+    def test_install_needs_consent_of_the_viewer(self):
+        """Ayar açık olsa da kurulum ancak ekran izleme bildirimini onaylamış kullanıcının isteğiyle başlar (kullanıcı isteği 2026-12-24)."""
+        from ankamon.screen import __main__ as screen_main
+        for consented in (False, True):
+            queries = []
+
+            class Conn:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    return False
+
+                def transaction(self):
+                    return self
+
+                def execute(self, sql, params=None):
+                    queries.append(sql)
+                    row = {"value": True} if "FROM settings" in sql else {"id": 7}
+                    if "privacy_notice_dismissals" in sql:
+                        row = {"?column?": 1} if consented else None
+                    elif "FROM jobs" in sql:
+                        row = None
+                    return mock.Mock(fetchone=lambda: row)
+
+            with mock.patch.object(screen_main.db, "connect", return_value=Conn()), \
+                    mock.patch.object(screen_main.activity, "record"):
+                result = screen_main._autoinstall(1, "cihaz", "ali", "linux")
+            self.assertEqual(result, (4006, "job 7") if consented else (4404, "consent"))
+            self.assertEqual(any("INSERT INTO jobs" in q for q in queries), consented)
+
 
 class ReflectorNofileTest(unittest.TestCase):
     """Çoğaltıcı (x11vnc -reflect) yüksek açık dosya sınırıyla başlamamalı: libvncserver her izleyici kabulünde 3'ten
