@@ -48,13 +48,12 @@ qx.Class.define("ankamon.ui.devices.DeviceAdminAccountsEditor", {
     W_ACTIONS: 76,
     OS: [["linux", "Linux / macOS"], ["windows", "Windows"], ["all", "Tüm sistemler"]],
     SERVICES: [["ssh", "Uzaktan yönetim"], ["samba", "Samba (dosya paylaşımı)"]],
-    HINT: "Ankamon cihazlara bu hesaplarla bağlanarak uzaktan işlemleri, toplu komutları ve web terminali çalıştırır; Samba " +
-      "hesapları cihazlardaki dosya paylaşımlarına erişirken kullanılır. Hesap, cihazda tam yetkili yönetici hesabı olmalıdır. " +
-      "<b>Sıra önceliktir:</b> her işletim sistemi ve servis için en üstteki hesap kullanılır; onaylı cihazlar otomatik istemci " +
-      "yapılırken sonraki hesaplar da sırayla denenir. Ankamon'un anahtarını almış cihazlarda parola kullanılmaz; parola yalnız " +
-      "onayladığınız ve kimliği kaydedilmiş cihazlara gönderilir. Windows'un yerleşik yönetici hesabı (Administrator) çoğu zaman " +
-      "kapalı gelir; cihazlarınızda açık değilse yönetici yetkili başka bir hesap yazın. Uzaktan yönetim hesabının parolası " +
-      "tanımlanmadan ağda bulunan cihazlar onaya sunulmaz."
+    // Açıklama metni (kullanıcı isteği 2026-12-24).
+    HINT: "Ankamon sizin tarafınızdan onay verilen cihazlara bu hesaplarla bağlanarak uzaktan işlemleri gerçekleştirir. Samba " +
+      "hesapları cihazlardaki dosya paylaşımlarına erişirken kullanılır. <b>Sıra önceliktir</b> (sırayı değiştirebilirsiniz): " +
+      "her işletim sistemi ve servis için en üstteki hesap kullanılır. Ankamon'un anahtarını almış cihazlarda parola " +
+      "kullanılmaz; parola yalnızca sizin seçtiğiniz/onayladığınız cihazlara gönderilir. Windows'un yerleşik yönetici hesabı " +
+      "(Administrator) çoğu zaman kapalı gelir; cihazlarınızda açık değilse etkinleştirin ve parolasını ayarlayın."
   },
 
   /** @param accounts {Array} settings.admin_accounts: [{id, os, service, user, password_set}] @param readOnly {Boolean?} yalnız görme yetkisi */

@@ -209,17 +209,14 @@ qx.Class.define("ankamon.page.Settings", {
         const netBody = new qx.ui.container.Composite(new qx.ui.layout.VBox(12)).set({ enabled: this._can("settings.network.manage") });
         netPage.add(netBody);
         this.__addHostnameSection(netBody, settings);
+        // Açıklama metni (kullanıcı isteği 2026-12-24). «Sunucu» = Ankamon'un kurulu olduğu bilgisayar: kart host'ta `ip link` ile
+        // kapatılır, pasif kartlar /data/netif/disabled'da saklanır ve Ankamon her açılışta yeniden uygular (netif-ops.sh).
         this.__section(netBody, "Ağ arabirimleri",
-          "Sunucunun işletim sisteminde bulunan ağ kartları; \"Etkin\" kutusuyla bir kart kablo çıkarmadan devre dışı bırakılır ya da " +
-          "yeniden devreye alınır (sunucu yeniden başlasa da korunur). Ankamon'un bütün giriş/çıkış hizmetleri etkin kartların " +
-          "<b>hepsi</b> üzerinden çalışır; ağlar arasında rol ayrımı (cihaz ağı / idari ağ) yoktur: panel ve web terminal, " +
-          `log alımı (port ${settings.syslog_port}), sensör okuma, uzaktan yönetim bağlantısı ve Samba ile cihaz yönetimi, ağ taraması ve görülen akış ` +
-          "gözlemi, servis/paylaşım/etkinlik taramaları, loglardan cihaz kaydı, Wake-on-LAN (cihazın bulunduğu ağa), ekran " +
-          "yansıtma ve yerel ad duyurusu (Avahi). Bir cihazın akıllı tahta olup olmadığına hangi ağda görüldüğü değil MAC adresi karar " +
-          "verir (eklentilerin tanıdığı akıllı tahta MAC önekleri; uymayan cihazın Cihaz ayrıntıları'nda varlık türü \"Akıllı tahta\" seçilir). Yeni bir " +
-          "kart takılınca ya da adresi değişince bir sonraki ağ taramasında kendiliğinden kullanılmaya başlar; ağ başına taramayı " +
-          "durdurmak için Ağ ▸ Varlıklar ▸ <i>Ağlar</i> düğmesi. Kartlar arasında IP yönlendirmesi yapılmaz (ağlar birbirine " +
-          "açılmaz).", this.__ifaceTable(settings.interfaces), 900);
+          "Ankamon'un kurulu olduğu bilgisayarda (sunucu) bulunan ağ kartları \"Etkin\" kutusuyla devre dışı bırakılır ya da " +
+          "yeniden devreye alınır; bu ayar bilgisayar ya da Ankamon yeniden başlasa da korunur (Ankamon her açılışta yeniden " +
+          "uygular). Ağ varlıklarını algılamak için etkin olan arabirimlerin <b>hepsi</b> kullanılır; algılamayı durdurmak için " +
+          "Ağ ▸ Varlıklar ▸ <i>Ağlar</i> düğmesini kullanabilirsiniz. Ağ kartları birbirinden yalıtılmıştır: kartlar arasında IP " +
+          "yönlendirmesi yapılmaz, ağlar birbirine açılmaz.", this.__ifaceTable(settings.interfaces), 900);
         tabs.add(netPage);
       }
 
