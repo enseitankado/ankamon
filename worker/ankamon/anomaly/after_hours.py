@@ -81,7 +81,7 @@ SELECT n.mac::text AS mac, host(n.ip) AS ip, n.online AS net_online, n.state_cha
        COALESCE(NULLIF(w.name, ''), w.cidr::text) AS network
 FROM net_devices n
 JOIN net_networks w ON w.id = n.network_id
-LEFT JOIN devices b ON b.id = (SELECT x.id FROM devices x WHERE x.mac = n.mac OR x.wifi_mac = n.mac
+LEFT JOIN devices b ON b.id = (SELECT x.id FROM devices x WHERE (x.mac = n.mac OR x.wifi_mac = n.mac) AND NOT x.asset_only
                                ORDER BY (x.mac = n.mac) IS TRUE DESC, x.id LIMIT 1)
 LEFT JOIN net_known_aliases k ON k.mac = n.mac
 WHERE n.source <> 'self'

@@ -94,7 +94,7 @@ def _targets(conn, s: dict) -> list[int]:
         # target_os boşsa bütün işletim sistemleri (göç 102); ailesi bilinmeyen cihaz Linux sayılır (platforms/catalog.json).
         families = list(s.get("target_os") or [])
         rows = conn.execute(
-            "SELECT id FROM devices WHERE online AND ip IS NOT NULL AND (cardinality(%s::text[]) = 0"
+            "SELECT id FROM devices WHERE online AND ip IS NOT NULL AND NOT asset_only AND (cardinality(%s::text[]) = 0"
             " OR coalesce(device_os_family(id), 'linux') = ANY(%s::text[])) ORDER BY id", (families, families)).fetchall()
     elif s["target_mode"] == "devices":
         rows = conn.execute("SELECT id FROM devices WHERE id = ANY(%s::int[]) ORDER BY id", (s["device_ids"] or [],)).fetchall()

@@ -114,9 +114,10 @@ def run(conn, job, targets, names, results) -> None:
     if kind == "auto_client_enroll":
         # Onaylı cihazı otomatik istemci yap (kullanıcı isteği 2026-12-21): birincil parola değil, cihaz yönetici hesaplarının
         # hepsi sırayla denenir (executor/auto_client_enroll.py). update: «İstemci kur & güncelle» hazır komutu/zamanlaması —
-        # anahtarlı ama eski sürümle kurulu cihazı güncel betikle yeniden kurar (kullanıcı isteği 2026-12-22).
-        update = bool(params.get("update"))
-        _parallel(conn, job, targets, names, results, own_conn(lambda c, t: auto_client_enroll.work(c, t, update=update)))
+        # anahtarlı ama eski sürümle kurulu cihazı güncel betikle yeniden kurar (kullanıcı isteği 2026-12-22). params.account/new:
+        # Windows hedefler için bir kereliğine verilen yönetici hesabı (kullanıcı isteği 2026-12-24; bitince scrub siler).
+        _parallel(conn, job, targets, names, results, own_conn(lambda c, t: auto_client_enroll.work(
+            c, t, update=bool(params.get("update")), params=params)))
         return
     user, password = _device_access(conn)
     if not password:
@@ -193,5 +194,6 @@ def run(conn, job, targets, names, results) -> None:
 def scrub(conn, job) -> None:
     """Yönetici parolası görevlerinin parolaları görev bitince silinir (bkz. JobsApi::adminPasswordJob)."""
     removable_backup.scrub(conn, job)
-    if job["type"] in ("password_verify", "password_change", "ssh_key_recovery", "ssh_key_restore", "login"):
+    # Türden bağımsız: tek kullanımlık parola taşıyan her görev (eklentininkiler dahil) bu iki anahtarı kullanır.
+    if {"current", "new"} & set(job["params"] or {}):
         conn.execute("UPDATE jobs SET params = params - 'current' - 'new' WHERE id = %s", (job["id"],))

@@ -111,8 +111,8 @@ final class DeviceAdminAccounts
             }
             $user = trim((string) ($item['user'] ?? ''));
             // Linux'ta (ve her sisteme uygulanan uzaktan yönetim hesabında: o da Linux cihazlara gider) POSIX kullanıcı adı;
-            // Windows ve Samba adları büyük harf ve Türkçe harf taşıyabilir (Administrator, Öğretmen).
-            $pattern = $service === 'ssh' && $os !== 'windows' ? '/^[a-z_][a-z0-9_.-]{0,31}$/' : '/^[\p{L}_][\p{L}\p{N}_. -]{0,63}$/u';
+            // Windows ve Samba adları büyük harf ve Türkçe harf taşıyabilir (Administrator, Öğretmen); etki alanı hesabı «ALAN\ad».
+            $pattern = $service === 'ssh' && $os !== 'windows' ? '/^[a-z_][a-z0-9_.-]{0,31}$/' : ClientInstallAccount::USER_PATTERN;
             if (!preg_match($pattern, $user)) {
                 throw ApiError::badRequest("$n. hesabın kullanıcı adı geçersiz" . ($service === 'ssh' && $os !== 'windows'
                     ? ' (Linux kullanıcı adı küçük harf, rakam, «_», «.» ve «-» taşıyabilir).' : '.'));

@@ -59,7 +59,7 @@ final class NetDeviceGroupsApi
         $rows = Db::all(
             "SELECT g.id, g.name, g.parent_id, to_json(g.auto_vendors) AS auto_vendors, g.auto_type, g.auto_type_rule,
                     COALESCE(array_agg(DISTINCT m.device_id) FILTER (WHERE m.device_id IS NOT NULL), '{}') AS members,
-                    COALESCE(array_agg(DISTINCT b.id) FILTER (WHERE b.id IS NOT NULL), '{}') AS devices,
+                    COALESCE(array_agg(DISTINCT b.id) FILTER (WHERE b.id IS NOT NULL AND NOT b.asset_only), '{}') AS devices,
                     count(DISTINCT d.id) FILTER (WHERE COALESCE(NULLIF(d.device_type, ''), d.type_auto) = 'Akıllı tahta') AS smart,
                     count(DISTINCT d.id) FILTER (WHERE d.online) AS online,
                     -- Şu an yönetilebilen cihaz kayıtları: Varlıklar'ın «Yönetilebilir» sütunuyla aynı ölçüt (DevicesApi manageable —

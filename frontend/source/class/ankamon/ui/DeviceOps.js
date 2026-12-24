@@ -2503,9 +2503,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
 
     /**
      * «İstemci kur & güncelle» hazır komutu (kullanıcı isteği 2026-12-22; ui.devices.ClientLifecycleCommands): seçili cihazlarda
-     * istemci ekleme betiğini çalıştıran auto_client_enroll işini (update kipi) başlatır — anahtarsız cihazı istemci yapar, eski
+     * istemci ekleme betiğini çalıştıran auto_client_enroll işini (update kipi) başlatır — yönetilmeyen cihazı istemci yapar, eski
      * sürümle kuruluyu güncel betikle yeniden kurar, güncelse dokunmaz (worker executor/auto_client_enroll.py). Çevrimdışı
      * varlıklar için «çevrimiçi olunca bir kez» zamanlaması önerilir. Komutun kendi kodu yok: güncel betiklere bağlıdır.
+     * Yönetilmeyen Windows'a yönetici hesabıyla uzaktan kurar; Cihaz erişimi'nde parolalı Windows hesabı yoksa sorulur (kullanıcı
+     * isteği 2026-12-24, ui.devices.WindowsAccountDialog).
      */
     async clientInstallUpdate(devices, user) {
       const ids = (devices || []).map(b => b.id);
@@ -2513,18 +2515,25 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         ankamon.ui.Dialog.alert("Önce bir ya da daha fazla cihaz işaretleyin.");
         return;
       }
-      const confirmed = await ankamon.ui.Dialog.confirm(
+      const account = await ankamon.ui.devices.WindowsAccountDialog.ensure(ids, "İstemci kur & güncelle");
+      if (!account) {
+        return;
+      }
+      const confirmed = account.asked || await ankamon.ui.Dialog.confirm(
         `<b>İstemci kur & güncelle</b> ${ids.length > 1 ? `<b>${ids.length} cihazda</b>` : "seçili cihazda"} çalıştırılsın mı?` +
-        "<br><br>Yönetilemeyen (anahtarsız) onaylı cihazlar istemci yapılır; eski sürümle kurulu istemciler güncel ekleme " +
+        "<br><br>Henüz yönetilmeyen cihazlar istemci yapılır (Linux'ta cihazın önce onaylanmış olması gerekir, Windows'a yönetici " +
+        "hesabıyla uzaktan kurulur); eski sürümle kurulu istemciler güncel ekleme " +
         "betiğiyle istemcinin başına gidilmeden, bağlantı kopmadan yeniden kurulur; zaten güncel olanlara dokunulmaz. " +
         "Cihaz yönetici hesapları (Ayarlar ▸ Cihaz erişimi) sırayla denenir.", "Çalıştır");
       if (!confirmed) {
         return;
       }
       const job = { type: "auto_client_enroll", update: true };
-      const now = await this.scheduleOfflineOffer(devices, user, job, "İstemci kur & güncelle");
+      // Çevrim içi ölçüsü ağda canlılık: yönetilmeyen varlıkta «online» (yönetim servisi) hep kapalıdır.
+      const now = await this.scheduleOfflineOffer(devices.map(b => Object.assign({}, b, { online: !!(b.alive ?? b.online) })), user, job,
+        "İstemci kur & güncelle");
       if (now.length) {
-        this.__job(Object.assign({}, job, { device_ids: now.map(b => b.id) }), "İstemci kur & güncelle");
+        this.__job(Object.assign({}, job, account.job, { device_ids: now.map(b => b.id) }), "İstemci kur & güncelle");
       }
     },
 

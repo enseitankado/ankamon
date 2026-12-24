@@ -67,7 +67,7 @@ final class DeviceHealthApi
         }
         $devices = $status ? Db::all(
             "SELECT id, COALESCE(NULLIF(label, ''), hostname, host(ip)) AS name, online, host(ip) AS ip
-             FROM devices ORDER BY 2"
+             FROM devices WHERE NOT asset_only ORDER BY 2"
         ) : [];
         $findings = [];
         $kinds = AnomaliesApi::kinds();

@@ -1,0 +1,105 @@
+<?php
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+declare(strict_types=1);
+
+namespace Ankamon\Core;
+
+/**
+ * İstemci kurulumunda Windows yönetici hesabı (kullanıcı isteği 2026-12-24: «cihaz erişiminde parolası girilmiş bir Windows hesabı
+ * yoksa istemci ekleme işlevi bunun bilgisini versin ve Administrator veya yetkili kullanıcı hesabı bilgilerini istesin»).
+ *
+ * Henüz yönetilmeyen Windows bilgisayara istemci yalnız bir yönetici hesabıyla kurulur (worker executor/auto_client_enroll.py).
+ * need(): seçilen hedeflerden hangileri hesap ister ve Ayarlar ▸ Cihaz erişimi'nde uygun hesap var mı (arayüz penceresi buna göre
+ * sorar). params(): görevle birlikte bir kereliğine verilen hesap — parola params.new'da taşınır: denetim kaydına ve görev
+ * okumasına girmez (Api\JobsApi), görev bitince silinir (worker device_media_jobs.scrub), zamanlanmış göreve hiç yazılmaz.
+ */
+final class ClientInstallAccount
+{
+    /** Bu hesabı kullanan görev türleri. */
+    public const JOB_TYPES = ['auto_client_enroll', 'windows_admin_install'];
+    /** Windows hesap adı; isteğe bağlı «ALAN\» öneki (etki alanı hesabı). */
+    public const USER_PATTERN = '/^(?:[\p{L}\p{N}_.-]{1,64}\\\\)?[\p{L}_][\p{L}\p{N}_. -]{0,63}$/u';
+
+    /** Ayarlar ▸ Cihaz erişimi'nde Windows'ta kullanılacak, parolası girilmiş uzaktan yönetim hesabı var mı. */
+    public static function stored(): bool
+    {
+        foreach (DeviceAdminAccounts::all() as $a) {
+            if ($a['service'] === 'ssh' && $a['os'] !== 'linux' && $a['user'] !== '' && $a['password'] !== '') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Seçilen hedeflerden henüz anahtarla yönetilmeyen ve cihaza özel parolası olmayan Windows'lar (windows) ile işletim sistemi
+     * bilinmeyenler (unknown: worker kurulumda Windows olup olmadığına bakar).
+     * @param list<int> $deviceIds
+     * @return array{stored: bool, windows: list<array{id: int, name: string}>, unknown: int}
+     */
+    public static function need(array $deviceIds): array
+    {
+        $rows = $deviceIds ? Db::all(
+            "SELECT b.id, COALESCE(NULLIF(b.label, ''), NULLIF(b.hostname, ''), host(b.ip), b.mac::text) AS name, device_os_family(b.id) AS family
+               FROM devices b LEFT JOIN device_ssh_trust t ON t.device_id = b.id
+              WHERE b.id = ANY(?::int[]) AND COALESCE(t.auth, 'none') <> 'key' AND t.login_secret IS NULL AND t.root_secret IS NULL
+                AND COALESCE(device_os_family(b.id), 'windows') = 'windows'
+              ORDER BY name",
+            ['{' . implode(',', array_map('intval', $deviceIds)) . '}']
+        ) : [];
+        $windows = array_values(array_filter($rows, static fn(array $r): bool => $r['family'] === 'windows'));
+        return ['stored' => self::stored(), 'unknown' => count($rows) - count($windows),
+            'windows' => array_map(static fn(array $r): array => ['id' => (int) $r['id'], 'name' => (string) $r['name']], $windows)];
+    }
+
+    /**
+     * Hesabı Cihaz erişimi listesinin başına ekler (Windows'ta ilk o denenir); parolası hiç girilmemiş Windows satırları listeden
+     * çıkar, öteki hesaplar parolalarıyla korunur. @return string denetim kaydı için hesap adı
+     */
+    public static function store(string $account, string $password): string
+    {
+        $kept = array_values(array_filter(DeviceAdminAccounts::all(), static fn(array $a): bool => $a['password'] !== ''
+            || ($a['user'] !== '' && !($a['os'] === 'windows' && $a['service'] === 'ssh'))));
+        DeviceAdminAccounts::save([['os' => 'windows', 'service' => 'ssh', 'user' => $account, 'password' => $password], ...$kept]);
+        return $account;
+    }
+
+    /**
+     * Görev isteğindeki tek kullanımlık hesap ({account, password}) → görev parametreleri; verilmemişse [].
+     * @return array{account?: string, new?: string}
+     */
+    public static function params(Request $request): array
+    {
+        $password = (string) $request->input('password', '');
+        $account = trim((string) $request->input('account', ''));
+        if ($password === '' && $account === '') {
+            return [];
+        }
+        $account = $account !== '' ? $account : 'Administrator';
+        if (!preg_match(self::USER_PATTERN, $account)) {
+            throw ApiError::badRequest('Windows hesap adı geçersiz (ör. Administrator ya da ALAN\\kullanıcı).');
+        }
+        if ($password === '' || strlen($password) > 256 || preg_match('/[\x00-\x1f]/', $password)) {
+            throw ApiError::badRequest('Windows hesabının parolasını girin.');
+        }
+        return ['account' => $account, 'new' => $password];
+    }
+
+    /**
+     * Hesap hiç yoksa ve hedeflerin HEPSİ hesap isteyen Windows ise görev başlatılmaz (kuyrukta boşuna başarısız olmasın); karışık
+     * seçimde öteki cihazlar çalışır, Windows'ların sonucunda aynı bilgi yazar.
+     * @param list<int> $deviceIds
+     * @param array<string,mixed> $params
+     */
+    public static function check(string $type, array $deviceIds, array $params): void
+    {
+        if (!in_array($type, self::JOB_TYPES, true) || isset($params['new']) || self::stored()) {
+            return;
+        }
+        if (count(self::need($deviceIds)['windows']) === count($deviceIds)) {
+            throw ApiError::badRequest('Cihaz erişiminde parolası girilmiş bir Windows hesabı yok. İstemci kurmak için Administrator ya da '
+                . 'yetkili bir Windows hesabının bilgilerini girin veya Ayarlar ▸ Cihaz erişimi\'nde tanımlayın.');
+        }
+    }
+}

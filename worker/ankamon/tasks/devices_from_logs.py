@@ -124,7 +124,9 @@ def run(conn) -> None:
     macs = devicemac.ip_macs(conn)
     devices = {r["host"]: r for r in conn.execute(
         """SELECT lower(hostname) AS host, id, mac::text AS mac, wifi_mac::text AS wifi_mac, smart_board
-           FROM devices WHERE hostname IS NOT NULL""").fetchall()}
+           FROM devices WHERE hostname IS NOT NULL
+             -- Yalnız varlığı temsil eden kayıt (göç 132) ada göre değil MAC'iyle bulunur: ağdaki adı başka cihazla aynı olabilir.
+             AND NOT asset_only""").fetchall()}
     for row in conn.execute(RECENT).fetchall():
         ip = row["ip"]
         mac = macs.get(ip) if ip else None
@@ -146,7 +148,8 @@ def run(conn) -> None:
         # "Bilgisayar adı" sonsuza dek boş kalıyordu (kullanıcı bildirimi 2026-11-11). Ad varsa değiştirilmez.
         if mac and conn.execute(
                 """UPDATE devices SET ip = %(ip)s::inet, last_log_at = %(last_log_at)s, updated_at = now(),
-                          hostname = CASE WHEN %(fill)s THEN COALESCE(NULLIF(hostname, ''), %(host)s) ELSE hostname END
+                          hostname = CASE WHEN %(fill)s THEN COALESCE(CASE WHEN NOT asset_only THEN NULLIF(hostname, '') END, %(host)s)
+                                          ELSE hostname END
                    WHERE mac = %(mac)s::macaddr OR (wifi_mac = %(mac)s::macaddr AND NOT EXISTS (
                        SELECT 1 FROM devices x WHERE x.mac = %(mac)s::macaddr))""",
                 dict(row, mac=mac, fill=bool(row["host"]) and not _looks_fake(row["host"], ip))).rowcount:

@@ -64,8 +64,10 @@ class FakeConn:
         if "FROM settings" in sql:
             key = params[0]
             return _Rows([{"value": self.settings[key]}] if key in self.settings else [])
-        if "FROM devices b JOIN device_ssh_trust" in sql:
+        if "FROM devices b LEFT JOIN device_ssh_trust" in sql:
             return _Rows([{"katilim_mark": None, **self.device}])
+        if sql.startswith("SELECT host(ip) AS ip FROM devices"):
+            return _Rows([{"ip": self.device.get("ip")}])
         if sql.startswith("SELECT auth, key_error FROM device_ssh_trust"):
             keyed = self.keyed_after and self.ran_enroll
             return _Rows([{"auth": "key" if keyed else "password", "key_error": ""}])
@@ -125,6 +127,7 @@ class WorkTest(unittest.TestCase):
                                                              "commands": {"linux": "echo katil G=GIZLI",
                                                                           "windows": "powershell -Command \"katil GIZLI\""}}),
                 mock.patch.object(ex, "_server_addr", return_value="192.0.2.1"),
+                mock.patch.object(ex, "_ssh_open", return_value=True),
                 mock.patch.object(ex.ssh_trust, "sync"), mock.patch.object(ex.activity, "record"),
                 mock.patch.object(ex.time, "sleep")]
 
@@ -179,7 +182,8 @@ class WorkTest(unittest.TestCase):
         start = calls[1].kwargs
         self.assertNotIn("GIZLI", start["command"])
         script = base64.b64decode(start["stdin"]).decode("utf-8")
-        self.assertIn("Register-ScheduledTask", script)
+        self.assertIn("RegisterTaskDefinition", script)
+        self.assertNotIn("New-ScheduledTask", script)   # Windows 7'de ScheduledTasks modülü yok
         self.assertIn("S-1-5-18", script)
         encoded = script.split("FromBase64String('")[1].split("'")[0]
         self.assertEqual(base64.b64decode(encoded).decode("utf-8"), "powershell -Command \"katil GIZLI\"")
@@ -239,6 +243,21 @@ class WorkTest(unittest.TestCase):
         self.assertEqual(result["status"], "ok")
         self.assertIn("yeniden kuruldu", result["output"])
         self.assertTrue(any((c.kwargs.get("command") or "").startswith("sh -c") for c in calls))
+        # Anahtarlı cihaza Ankamon'un anahtarıyla girilir: yönetici hesaplarının parolası denenmez, süzgeç olağan kipte.
+        self.assertTrue(all(c.kwargs.get("extra_env") == {} for c in calls))
+        self.assertTrue(all(c.args[2] == ex.ssh_trust.NO_PASSWORD for c in calls))
+
+    def test_update_falls_back_to_accounts_when_key_login_fails(self):
+        conn = FakeConn({"admin_accounts": ACCOUNTS},
+                        {"ip": "192.0.2.10", "family": "linux", "auth": "key", "key_error": "", "pinned": True, "katilim_mark": None})
+
+        def gate(device, user, password, command=None, extra_env=None, **kw):
+            if not extra_env:
+                return _denied()
+            return _ok("0\n") if command == "id -u" else _ok("tamam")
+        result, calls = self._run_update(conn, gate, latest=1, installed_after=1)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(calls[-1].kwargs["extra_env"], {"ANKAMON_SSHPASS_DIRECT": "1"})
 
     def test_update_reenrolls_when_version_unknown(self):
         conn = FakeConn({"admin_accounts": ACCOUNTS},
@@ -260,6 +279,65 @@ class WorkTest(unittest.TestCase):
             return _ok("0\n") if command == "id -u" else _ok("tamam")
         result, calls = self._run_update(conn, gate, latest=2, installed_after=1)   # cihazdaki sürüm yükselmedi
         self.assertEqual(result["status"], "failed")
+
+
+class RemoteInstallTest(unittest.TestCase):
+    """Yönetim servisi olmayan / onaysız varlık (kullanıcı isteği 2026-12-24): eklentinin kurucusu kullanılır."""
+
+    def _run(self, device, settings=None, params=None, detect=False, disabled=(), ssh_open=False, status="ok"):
+        conn = FakeConn({"admin_accounts": ACCOUNTS} if settings is None else settings, {"ip": "192.0.2.20", **device})
+        install = mock.Mock(return_value={"status": status, "rc": 0, "output": "satır\nson satır", "user": "Administrator"})
+        table = {"windows": [("windows", {"install": install, "detect": lambda ip: detect})]}
+        with mock.patch.object(ex, "REMOTE_INSTALLERS", table), mock.patch.object(ex, "_ssh_open", return_value=ssh_open), \
+                mock.patch.object(ex.platforms, "disabled_extensions", return_value=frozenset(disabled)), \
+                mock.patch.object(ex.activity, "record"), mock.patch.object(ex.ansible_gate, "run_one") as gate:
+            res = ex.work(conn, {"device_id": 7, "name": "PC"}, update=True, params=params)
+        gate.assert_not_called()   # onaysız cihaza SSH ile parola gönderilmez
+        return res, install, conn
+
+    FRESH = {"family": "windows", "auth": None, "key_error": None, "pinned": False}
+
+    def test_fresh_windows_uses_installer_with_stored_accounts(self):
+        res, install, _ = self._run(self.FRESH)
+        self.assertEqual(res, {"status": "ok", "rc": 0, "output": "satır\nson satır"})
+        self.assertEqual(install.call_args.args[1:], (7, "192.0.2.20", [("Administrator", "w1"), ("bakim", "p2")], "auto"))
+
+    def test_one_time_account_is_used_alone(self):
+        _, install, _ = self._run(self.FRESH, params={"account": "PC\\mudur", "new": "tek"})
+        self.assertEqual(install.call_args.args[3], [("PC\\mudur", "tek")])
+
+    def test_missing_account_is_reported_not_skipped(self):
+        res, install, _ = self._run(self.FRESH, settings={"admin_accounts": ACCOUNTS[:1]})
+        self.assertEqual(res["status"], "failed")
+        self.assertIn("parolası girilmiş bir Windows hesabı yok", res["output"])
+        install.assert_not_called()
+
+    def test_unknown_os_is_probed(self):
+        res, install, _ = self._run({**self.FRESH, "family": None}, detect=True)
+        self.assertEqual(res["status"], "ok")
+        res, install, _ = self._run({**self.FRESH, "family": None}, detect=False)
+        self.assertEqual(res["status"], "skipped")
+        install.assert_not_called()
+
+    def test_fresh_linux_is_not_given_a_password(self):
+        res, install, _ = self._run({**self.FRESH, "family": "linux"})
+        self.assertEqual(res["status"], "skipped")
+        install.assert_not_called()
+
+    def test_disabled_extension_is_not_used(self):
+        res, install, _ = self._run(self.FRESH, disabled=("windows",))
+        self.assertEqual(res["status"], "skipped")
+        install.assert_not_called()
+
+    def test_approved_windows_without_service_uses_installer(self):
+        res, install, _ = self._run({"family": "windows", "auth": "password", "key_error": "", "pinned": True})
+        self.assertEqual(res["status"], "ok")
+        install.assert_called_once()
+
+    def test_failure_note_is_last_line(self):
+        res, _, conn = self._run(self.FRESH, status="failed")
+        self.assertEqual(res["status"], "failed")
+        self.assertTrue(any("auto_enroll_note" in sql and p[0] == "son satır" for sql, p in conn.writes))
 
 
 if __name__ == "__main__":

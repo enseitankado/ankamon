@@ -92,7 +92,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       line("Linux", commands.linux, "Terminale yapıştırın. curl ya da wget ile çalışır; terminal cihaz yönetici hesabında değilse sudo (ya da doas) " +
         "parolası sorulur. Debian/Ubuntu/Pardus, RHEL/AlmaLinux/Rocky/CentOS, Fedora, openSUSE, Alpine ve Arch'ta çalışır.");
       line("Windows (cmd / PowerShell)", commands.windows, "Komut İstemi'ni ya da PowerShell'i \"Yönetici olarak çalıştır\" ile " +
-        "açıp yapıştırın (aynı satır ikisinde de çalışır). Windows 8 / Server 2012 ve sonrası. " +
+        "açıp yapıştırın (aynı satır ikisinde de çalışır). Windows 7 / Server 2008 R2 ve sonrası. " +
         `Windows'ta '${sshUser}' adlı yerel yönetici hesabı (yoksa) rastgele parolayla açılır.`);
       // Katılımı eklentide olan ama eklentisi yüklü olmayan/kapalı aileler (ör. Windows): komut yok, neden yazılır.
       const NAMES = { windows: "Windows", macos: "macOS" };

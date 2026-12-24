@@ -39,6 +39,12 @@ Cihaz başına:
                  zamanlanmış görevle (oturumdan bağımsız) başlatılır, çıktısı %ProgramData%\\Ankamon\\oto-katilim\\cikti.txt.
   3. Betik cihazı bildirir (EnrollApi::done → SshTrustApi::approveRequest): cihaz anahtara geçer. Başarı veritabanından
      (device_ssh_trust.auth = 'key') doğrulanır; Windows'ta bildirim beklenir.
+Yönetim servisi olmayan bilgisayar (kullanıcı isteği 2026-12-24: «İstemci kur & güncelle» Windows'ları atlamasın, varlıklar
+grid'indeki her varlıkta çalışsın): onaysız/kimliksiz cihaza SSH ile girilmez. Bu ailenin eklenti kurucusu varsa (job_types.py
+CLIENT_INSTALLERS → REMOTE_INSTALLERS; Windows eklentisi: SMB/WinRM/WMI) istemci yönetici hesabıyla oradan kurulur; işletim sistemi
+bilinmiyorsa kurucuların detect'i sorulur. Yalnız kullanıcının başlattığı iş/zamanlama buraya gelir (arka plan görevi
+tasks/auto_client_enroll yalnız onaylı cihazı seçer).
+Güncellemede (anahtarlı cihaz) yönetici parolası gerekmez: Ankamon'un anahtarıyla girilir, olmazsa hesaplar denenir.
 Gizli değerler (parola, komuttaki tek kullanımlık değer) komut satırına yazılmaz: uzak komutun standart girdisinden gider.
 """
 
@@ -59,6 +65,8 @@ TOKEN_CLI = "/opt/ankamon/app/bin/auto-client-enroll-token.php"
 # Katılım betiği paket kurabilir (Linux: OpenSSH/ethtool; Windows: OpenSSH sunucusu): yavaş ağda dakikalar sürer.
 TIMEOUT = {"linux": 900, "windows": 1500}
 _DIRECT = {"ANKAMON_SSHPASS_DIRECT": "1"}
+# Eklentilerin uzaktan kurucuları: {aile: [(eklenti adı, {"install": fn, "detect": fn}), …]} — runner/__main__._load_ext_job_types.
+REMOTE_INSTALLERS: dict[str, list[tuple[str, dict]]] = {}
 _KEY_REJECTED = "Anahtar reddediliyor"   # tasks/ssh_trust_upkeep.KEY_REJECTED
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
@@ -70,7 +78,8 @@ _LINUX_RUN = ("IFS= read -r p; c=$(cat); if [ \"$(id -u)\" -eq 0 ]; then printf 
 # Windows: komut satırında önyükleyici; betik stdin'den base64 (open_url_windows ile aynı yol).
 _WIN_BOOT = "$s = $input | Out-String; iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s)))"
 # Zamanlanmış görev SYSTEM adına; katil.cmd (tek kullanımlık değeri içerir) yalnız SYSTEM ve Yöneticiler okuyabilir, bitince
-# kendini ve görevi siler. Katılım komutu cmd.exe'de çalışacak biçimde üretilir (WindowsEnroll::command — $ ve % içermez).
+# kendini ve görevi siler. Katılım komutu cmd.exe'de çalışacak biçimde üretilir (WindowsEnroll::command — $ ve % içermez). Görev
+# Schedule.Service COM arabirimiyle kaydedilir: ScheduledTasks komutları Windows 7 / Server 2008 R2'de yoktur.
 _WIN_START = r"""
 $ErrorActionPreference = 'Stop'
 $k = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('__KOMUT__'))
@@ -80,16 +89,26 @@ New-Item -ItemType Directory -Force -Path $d | Out-Null
 & icacls.exe $d /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
 $f = Join-Path $d 'katil.cmd'
 $o = Join-Path $d 'cikti.txt'
-$t = "@echo off`r`nset ANKAMON_KATILIM_AYRINTI=1`r`n$k > `"$o`" 2>&1`r`nschtasks /Delete /TN $n /F >nul 2>&1`r`n(goto) 2>nul & del `"%~f0`"`r`n"
+$t = "@echo off`r`nset ANKAMON_UZAKTAN=1`r`nset ANKAMON_KATILIM_AYRINTI=1`r`n$k > `"$o`" 2>&1`r`nschtasks /Delete /TN $n /F >nul 2>&1`r`n(goto) 2>nul & del `"%~f0`"`r`n"
 [IO.File]::WriteAllText($f, $t, [Text.Encoding]::ASCII)
-$a = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$f`""
-$p = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
-$st = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 40)
-Register-ScheduledTask -TaskName $n -Action $a -Principal $p -Settings $st -Force | Out-Null
-Start-ScheduledTask -TaskName $n
+$z = New-Object -ComObject Schedule.Service
+$z.Connect()
+$g = $z.NewTask(0)
+$g.Principal.UserId = 'S-1-5-18'
+$g.Principal.LogonType = 5
+$g.Principal.RunLevel = 1
+$g.Settings.DisallowStartIfOnBatteries = $false
+$g.Settings.StopIfGoingOnBatteries = $false
+$g.Settings.ExecutionTimeLimit = 'PT40M'
+$a = $g.Actions.Create(0)
+$a.Path = 'cmd.exe'
+$a.Arguments = "/c `"$f`""
+$r = $z.GetFolder('\').RegisterTaskDefinition($n, $g, 6, $null, $null, 5)
+$null = $r.Run($null)
 '@basladi'
 """
-_WIN_TAIL = "Get-Content -Tail 12 -ErrorAction SilentlyContinue (Join-Path $env:ProgramData 'Ankamon\\oto-katilim\\cikti.txt')"
+_WIN_TAIL = ("Get-Content -ErrorAction SilentlyContinue (Join-Path $env:ProgramData 'Ankamon\\oto-katilim\\cikti.txt') | "
+             "Select-Object -Last 12")
 
 
 def _server_addr(ip: str) -> str:
@@ -121,16 +140,21 @@ def _note(conn, device_id: int, note: str, ok: bool = False) -> None:
         "WHERE device_id = %s", (note[:500], ok, device_id))
 
 
+def _probe(device: dict, family: str, user: str, password: str, env: dict) -> tuple[dict, bool]:
+    """Bu hesapla girilebiliyor mu ve hesap yönetici mi (Windows: Yöneticiler grubu S-1-5-32-544 oturumun belirtecinde; Linux:
+    uid 0). Döner: (kapı sonucu, yönetici mi)."""
+    res = ansible_gate.run_one(device, user, password, command="whoami /groups" if family == "windows" else "id -u",
+                               timeout=30, connect_timeout=8, extra_env=env)
+    out = (res.get("stdout") or "").strip()
+    return res, res["rc"] == 0 and ("S-1-5-32-544" in out if family == "windows" else out.splitlines()[-1:] == ["0"])
+
+
 def _login(device: dict, family: str, accounts: list[tuple[str, str]], lines: list[str]) -> tuple[str, str, bool] | None:
     """Hesapları sırayla dener. Döner: (kullanıcı, parola, yönetici mi) ya da None. Cihaza hiç ulaşılamıyorsa erken biter."""
-    probe = "whoami /groups" if family == "windows" else "id -u"
     for user, password in accounts:
-        res = ansible_gate.run_one(device, user, password, command=probe, timeout=30, connect_timeout=8, extra_env=_DIRECT)
-        out = (res.get("stdout") or "").strip()
+        res, admin = _probe(device, family, user, password, _DIRECT)
         if res["rc"] == 0:
             lines.append(f"«{user}» hesabıyla girildi.")
-            # Windows: Yöneticiler grubu (S-1-5-32-544) oturumun belirtecinde; Linux: uid 0.
-            admin = "S-1-5-32-544" in out if family == "windows" else out.splitlines()[-1:] == ["0"]
             return user, password, admin
         text = (res.get("stderr") or "") + (res.get("output") or "")
         if res["rc"] == 5 or "Permission denied" in text or "denied" in text.lower():
@@ -145,6 +169,90 @@ def _login(device: dict, family: str, accounts: list[tuple[str, str]], lines: li
 def _keyed(conn, device_id: int) -> bool:
     row = conn.execute("SELECT auth, key_error FROM device_ssh_trust WHERE device_id = %s", (device_id,)).fetchone()
     return bool(row) and row["auth"] == "key" and not (row["key_error"] or "").startswith(_KEY_REJECTED)
+
+
+def _keyed_at(conn, device_id: int, ip: str) -> bool:
+    """Kurulum sonrası: cihaz (ya da bildirimiyle birleştiği, bu adresteki kayıt — claim_asset_device) anahtara geçti mi."""
+    if _keyed(conn, device_id):
+        return True
+    rows = conn.execute("SELECT b.id FROM devices b JOIN device_ssh_trust t ON t.device_id = b.id "
+                        "WHERE b.ip = %s::inet AND t.auth = 'key'", (ip,)).fetchall()
+    return any(_keyed(conn, r["id"]) for r in rows)
+
+
+def _own_account(conn, device_id: int, default_user: str) -> tuple[str, str] | None:
+    """Cihaza özel hesap (Cihaz güveni ▸ Cihaza özel parola; kullanıcı isteği 2026-12-22); varsa hesaplar havuzu bu cihazda
+    kullanılmaz."""
+    has = conn.execute("SELECT 1 FROM device_ssh_trust WHERE device_id = %s AND (login_secret IS NOT NULL OR root_secret IS NOT NULL)",
+                       (device_id,)).fetchone()
+    password = ssh_trust.root_password(conn, device_id) if has else None
+    return (ssh_trust.login_user(conn, device_id) or default_user, password) if password else None
+
+
+def _accounts(conn, device_id: int, family: str, params: dict | None = None) -> list[tuple[str, str]]:
+    """Denenecek (kullanıcı, parola) çiftleri: görevde bir kereliğine verilen (yalnız Windows; kullanıcı isteği 2026-12-24), yoksa
+    cihaza özel, yoksa Ayarlar ▸ Cihaz erişimi'ndeki bu ailenin hesapları."""
+    if family == "windows" and (params or {}).get("new"):
+        return [((params.get("account") or "Administrator"), params["new"])]
+    pool = device_admin_accounts.for_family(conn, family, "ssh")
+    own = _own_account(conn, device_id, pool[0][0] if pool else ("Administrator" if family == "windows" else "root"))
+    return [own] if own else pool
+
+
+def _no_account(family: str) -> str:
+    if family == "windows":
+        return ("Cihaz erişiminde parolası girilmiş bir Windows hesabı yok: Ayarlar ▸ Cihaz erişimi'nde Windows için yönetici hesabı "
+                "(Administrator ya da yetkili bir kullanıcı) tanımlayın veya komutu pencereden çalıştırıp hesabı orada girin.")
+    return "Uygun cihaz yönetici hesabı yok: Ayarlar ▸ Cihaz erişimi'nde Linux için parolalı bir uzaktan yönetim hesabı tanımlayın."
+
+
+def _installer(conn, family: str | None) -> dict | None:
+    """Bu ailenin etkin eklentisindeki uzaktan kurucu."""
+    entries = REMOTE_INSTALLERS.get(family or "", [])
+    off = platforms.disabled_extensions(conn) if entries else frozenset()
+    return next((x for ext, x in entries if ext not in off), None)
+
+
+def _detect_family(conn, ip: str) -> str | None:
+    """İşletim sistemi bilinmeyen varlık: kurucusu olan ailelerden hangisi (kurucunun kendi yoklaması)."""
+    for family in REMOTE_INSTALLERS:
+        entry = _installer(conn, family)
+        if entry and entry.get("detect") and entry["detect"](ip):
+            return family
+    return None
+
+
+def _ssh_open(ip: str) -> bool:
+    try:
+        with socket.create_connection((ip, 22), timeout=4):
+            return True
+    except OSError:
+        return False
+
+
+def install_remote(conn, target: dict, family: str, params: dict | None = None) -> dict:
+    """İstemciyi eklentinin kurucusuyla (yönetim servisi olmadan) kurar: hesaplar, kayıt notu ve etkinlik burada, kanal
+    eklentide. Anahtarlı cihaza dokunmaz."""
+    device_id = target["device_id"]
+    row = conn.execute("SELECT host(ip) AS ip FROM devices WHERE id = %s", (device_id,)).fetchone()
+    if not row or not row["ip"]:
+        return {"status": "skipped", "rc": None, "output": "Atlandı: cihazın IP adresi yok."}
+    if _keyed(conn, device_id):
+        return {"status": "ok", "rc": 0, "output": "Cihaz zaten yönetilebilir (anahtarlı); işlem yapılmadı."}
+    entry = _installer(conn, family)
+    if not entry:
+        note = "Bu Ankamon'da Windows bilgisayarları ekleyen eklenti yüklü değil ya da etkin değil."
+        return {"status": "failed", "rc": None, "output": note}
+    accounts = _accounts(conn, device_id, family, params)
+    if not accounts:
+        _note(conn, device_id, _no_account(family))
+        return {"status": "failed", "rc": None, "output": _no_account(family)}
+    res = entry["install"](conn, device_id, row["ip"], accounts, (params or {}).get("method") or "auto")
+    ok = res["status"] == "ok"
+    _note(conn, device_id, "" if ok else (res.get("output") or "").strip().splitlines()[-1], ok=ok)
+    if ok:
+        activity.record(conn, f"İstemci uzaktan kuruldu («{res.get('user')}» hesabıyla): {target.get('name') or row['ip']}")
+    return {k: res.get(k) for k in ("status", "rc", "output")}
 
 
 def _latest_enroll_version(family: str) -> int:
@@ -169,7 +277,7 @@ def _mark_version(mark) -> int | None:
     return None
 
 
-def _installed_on_device(device: dict, user: str, password: str, family: str) -> int | None:
+def _installed_on_device(device: dict, user: str, password: str, family: str, env: dict) -> int | None:
     """Cihazdaki katılım izinin sürümünü uzaktan okur (güncelleme sonrası doğrulama için). Okunamazsa None."""
     if family == "windows":
         cmd = platforms.powershell_command(
@@ -177,7 +285,7 @@ def _installed_on_device(device: dict, user: str, password: str, family: str) ->
             "-ErrorAction SilentlyContinue).katilim; if ($v) { ($v -split '\\|')[0] }")
     else:
         cmd = "head -n1 /var/lib/ankamon/bilesenler/katilim 2>/dev/null | cut -d'|' -f1"
-    res = ansible_gate.run_one(device, user, password, command=cmd, timeout=30, connect_timeout=8, extra_env=_DIRECT)
+    res = ansible_gate.run_one(device, user, password, command=cmd, timeout=30, connect_timeout=8, extra_env=env)
     if res.get("rc") != 0:
         return None
     for line in reversed(_ANSI.sub("", (res.get("stdout") or "")).strip().splitlines()):
@@ -186,14 +294,14 @@ def _installed_on_device(device: dict, user: str, password: str, family: str) ->
     return None
 
 
-def _run_windows(conn, device: dict, user: str, password: str, command: str, done_check=None) -> dict:
+def _run_windows(conn, device: dict, user: str, password: str, command: str, env: dict, done_check=None) -> dict:
     """Görevi başlatır, bitmesini bekler. İlk kurulumda cihazın anahtara geçmesini bekler (betik bitince Ankamon'a kendisi
     bildirir); güncellemede cihaz zaten anahtarlı olduğundan done_check (cihazdaki sürüm izi güncellendi mi) ile beklenir."""
     script = "\n".join(x.strip() for x in _WIN_START.strip().splitlines()).replace(
         "__KOMUT__", base64.b64encode(command.encode("utf-8")).decode("ascii"))
     res = ansible_gate.run_one(device, user, password, command=platforms.powershell_command(_WIN_BOOT),
                                stdin=base64.b64encode(script.encode("utf-8")).decode("ascii") + "\n", timeout=90,
-                               connect_timeout=10, extra_env=_DIRECT)
+                               connect_timeout=10, extra_env=env)
     if "@basladi" not in (res.get("stdout") or ""):
         return res if res["rc"] not in (0, None) else {**res, "status": "failed", "rc": 1}
     check = done_check or (lambda: _keyed(conn, device["id"]))
@@ -204,25 +312,37 @@ def _run_windows(conn, device: dict, user: str, password: str, command: str, don
             return {"status": "ok", "rc": 0, "stdout": "Betik tamamlandı; cihaz Ankamon'a bildirildi.", "stderr": "", "output": ""}
     # Süre doldu: betiğin çıktısının sonu (cihaz anahtara geçmediyse parolayla; geçtiyse süzgeç anahtarla bağlanır).
     tail = ansible_gate.run_one(device, user, password, command=platforms.powershell_command(_WIN_TAIL), timeout=40,
-                                connect_timeout=8, extra_env=_DIRECT)
+                                connect_timeout=8, extra_env=env)
     return {"status": "failed", "rc": 1, "stdout": tail.get("stdout") or "",
             "stderr": f"Betik {TIMEOUT['windows'] // 60} dakikada tamamlanmadı.", "output": ""}
 
 
-def work(conn, target: dict, update: bool = False) -> dict:
+def work(conn, target: dict, update: bool = False, params: dict | None = None) -> dict:
     """update=False (otomatik istemci yapma): yalnız yönetilemeyen (anahtarsız) cihazı istemci yapar; anahtarlı cihaza
     dokunmaz. update=True («İstemci kur & güncelle» hazır komutu/zamanlaması): anahtarlı ama kurulu katılım betiği sürümü
     katalogdakinden eskiyse (ya da bilinmiyorsa) istemci ekleme betiğini cihazda YENİDEN çalıştırır (bağlantı kopmaz);
-    kurulu sürüm güncelse hiçbir şey yapmadan çıkar."""
+    kurulu sürüm güncelse hiçbir şey yapmadan çıkar. params: görevin parametreleri (account/new — bkz. _accounts)."""
     device_id = target["device_id"]
     row = conn.execute(
-        """SELECT host(b.ip) AS ip, COALESCE(device_os_family(b.id), 'linux') AS family, t.auth, t.key_error,
-                  cardinality(t.host_keys) > 0 AND cardinality(t.pending_host_keys) = 0 AS pinned,
+        """SELECT host(b.ip) AS ip, device_os_family(b.id) AS family, t.auth, t.key_error,
+                  COALESCE(cardinality(t.host_keys) > 0 AND cardinality(t.pending_host_keys) = 0, false) AS pinned,
                   b.facts->'components'->'marks'->'katilim' AS katilim_mark
-             FROM devices b JOIN device_ssh_trust t ON t.device_id = b.id WHERE b.id = %s""", (device_id,)).fetchone()
-    if not row or row["auth"] == "none" or not row["pinned"] or not row["ip"]:
-        return {"status": "skipped", "rc": None, "output": "Atlandı: cihaz onaylı değil ya da yönetim kimliği kaydedilmemiş."}
-    family = row["family"] if row["family"] in ("linux", "windows") else "linux"
+             FROM devices b LEFT JOIN device_ssh_trust t ON t.device_id = b.id WHERE b.id = %s""", (device_id,)).fetchone()
+    if not row or not row["ip"]:
+        return {"status": "skipped", "rc": None, "output": "Atlandı: cihazın IP adresi bilinmiyor."}
+    family = row["family"]
+    approved = row["auth"] not in (None, "none") and row["pinned"]
+    if not approved:
+        family = family or _detect_family(conn, row["ip"])
+        if _installer(conn, family):
+            return install_remote(conn, target, family, params)
+        return {"status": "skipped", "rc": None, "output":
+                "Atlandı: cihaz henüz yönetilmiyor. " + (
+                    "Bu Ankamon'da Windows bilgisayarları ekleyen eklenti yüklü değil ya da etkin değil." if family == "windows" else
+                    "Bu bilgisayarda «İstemci ekle» komutunu çalıştırın ya da Cihaz güveni'nden onaylayın." if family == "linux" else
+                    "İşletim sistemi belirlenemedi (Windows ya da Linux olarak tanınmadı); bilgisayarda «İstemci ekle» komutunu "
+                    "çalıştırın.")}
+    family = family if family in ("linux", "windows") else "linux"
     latest = _latest_enroll_version(family)
     installed = _mark_version(row["katilim_mark"])
     keyed = row["auth"] == "key" and not (row["key_error"] or "").startswith(_KEY_REJECTED)
@@ -233,24 +353,25 @@ def work(conn, target: dict, update: bool = False) -> dict:
                 "output": f"İstemci zaten en güncel ekleme betiğiyle kurulu (sürüm {installed}); işlem yapılmadı."}
     # Buraya gelen: anahtarsız (ilk kurulum) ya da güncelle kipinde eski/bilinmeyen sürümle kurulu (yeniden kurulacak).
     reenroll = keyed
-    accounts = device_admin_accounts.for_family(conn, family, "ssh")
-    # Cihaza özel parola varsa (Cihaz güveni ▸ Cihaza özel parola; kullanıcı isteği 2026-12-22) hesaplar havuzu bu cihazda
-    # kullanılmaz: yalnız o hesap/parola denenir.
-    own = ssh_trust.root_password(conn, device_id) if conn.execute(
-        "SELECT 1 FROM device_ssh_trust WHERE device_id = %s AND (login_secret IS NOT NULL OR root_secret IS NOT NULL)",
-        (device_id,)).fetchone() else None
-    if own:
-        default_user = (accounts[0][0] if accounts else ("Administrator" if family == "windows" else "root"))
-        accounts = [(ssh_trust.login_user(conn, device_id) or default_user, own)]
-    if not accounts:
-        note = ("Uygun cihaz yönetici hesabı yok: Ayarlar ▸ Cihaz erişimi'nde " + ("Windows" if family == "windows" else "Linux")
-                + " için parolalı bir uzaktan yönetim hesabı tanımlayın.")
-        _note(conn, device_id, note)
-        return {"status": "failed", "rc": None, "output": note}
+    if not keyed and _installer(conn, family) and not _ssh_open(row["ip"]):
+        return install_remote(conn, target, family, params)   # onaylı ama yönetim servisi kapalı/kaldırılmış
     ssh_trust.sync(conn)   # süzgecin onay/kimlik dosyaları güncel olsun
     device = {"id": device_id, "ip": row["ip"]}
     lines: list[str] = []
-    login = _login(device, family, accounts, lines)
+    login, env = None, _DIRECT
+    if keyed:
+        # Anahtarlı cihaz: katılımın açtığı hesapla, Ankamon'un anahtarıyla girilir (parola yalnız root olmayan hesabın sudo'suna).
+        key_user, key_password = ssh_trust.admin_access(conn, None)
+        res, admin = _probe(device, family, key_user, key_password or ssh_trust.NO_PASSWORD, {})
+        if res["rc"] == 0:
+            login, env = (key_user, key_password or ssh_trust.NO_PASSWORD, admin), {}
+            lines.append("Ankamon'un anahtarıyla girildi.")
+    if login is None:
+        accounts = _accounts(conn, device_id, family, params)
+        if not accounts:
+            _note(conn, device_id, _no_account(family))
+            return {"status": "failed", "rc": None, "output": _no_account(family)}
+        login = _login(device, family, accounts, lines)
     if login is None:
         note = "Hiçbir cihaz yönetici hesabıyla girilemedi. " + " ".join(lines)
         _note(conn, device_id, note)
@@ -275,12 +396,12 @@ def work(conn, target: dict, update: bool = False) -> dict:
                      else "İstemci ekleme betiği çalıştırılıyor…")
         if family == "windows":
             # Güncellemede cihaz zaten anahtarlı: bitişi anahtara geçişle değil, cihazdaki sürüm izinin yükselmesiyle anla.
-            done = (lambda: (_installed_on_device(device, user, password, family) or 0) >= (latest or 1)) if reenroll else None
-            res = _run_windows(conn, device, user, password, command, done_check=done)
+            done = (lambda: (_installed_on_device(device, user, password, family, env) or 0) >= (latest or 1)) if reenroll else None
+            res = _run_windows(conn, device, user, password, command, env, done_check=done)
         else:
             res = ansible_gate.run_one(device, user, password, command="sh -c " + shlex.quote(_LINUX_RUN),
                                        stdin=password + "\n" + command + "\n", timeout=TIMEOUT["linux"], connect_timeout=10,
-                                       extra_env=_DIRECT)
+                                       extra_env=env)
     finally:
         _revoke(conn, token["code"])
     output = _ANSI.sub("", ((res.get("stdout") or "") + "\n" + (res.get("stderr") or "")).strip())[-6000:]
@@ -288,7 +409,7 @@ def work(conn, target: dict, update: bool = False) -> dict:
     ssh_trust.sync(conn)
     if reenroll:
         # Yeniden kurulum: cihaz baştan beri anahtarlı; başarıyı cihazdaki katılım sürümünün güncellendiğiyle doğrula.
-        now_ver = _installed_on_device(device, user, password, family)
+        now_ver = _installed_on_device(device, user, password, family, env)
         if now_ver is not None and (not latest or now_ver >= latest):
             _note(conn, device_id, "", ok=True)
             activity.record(conn, f"İstemci güncellendi (ekleme betiği sürüm {now_ver}, «{user}» hesabıyla): {name}")

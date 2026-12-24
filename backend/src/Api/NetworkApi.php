@@ -157,7 +157,10 @@ final class NetworkApi
                     d.shares_requested_at IS NOT NULL AS shares_requested, d.shares_auth,
                     extract(epoch FROM d.activity_at)::bigint AS activity_at, d.activity_pps,
                     extract(epoch FROM d.flow_at)::bigint AS flow_at, d.flow_pps, d.flow_kbps, d.flow_proto,
-                    b.id AS device_id, COALESCE(NULLIF(b.label, ''), b.hostname) AS device_name,
+                    -- device_id: Ankamon'un yönettiği cihaz kaydı. record_id: varlığın kaydı, yönetilmese de (göç 132, kullanıcı
+                    -- isteği 2026-12-24) — istemci kurma işinin hedefi.
+                    CASE WHEN NOT b.asset_only THEN b.id END AS device_id, b.id AS record_id,
+                    CASE WHEN NOT b.asset_only THEN COALESCE(NULLIF(b.label, ''), b.hostname) END AS device_name,
                     -- Başarım skoru (göç 107): 7-Zip benchmark, MIPS; Varlıklar'ın başta gizli «Başarım» sütunu.
                     b.perf_score, extract(epoch FROM b.perf_at)::bigint AS perf_at,
                     -- İstemci ekleme (katılım) betiğinin bu cihazdaki kurulu sürümü (Varlıklar'ın «Kurulum sürümü» sütunu, kullanıcı
@@ -196,7 +199,7 @@ final class NetworkApi
              -- Cihaz bir cihaza ait mi: kablolu MAC (devices.mac) ya da Wi-Fi kartının MAC'i (devices.wifi_mac, göç 043);
              -- aynı adres iki kayıtta varsa kablolu eşleşme önce.
              LEFT JOIN devices b ON b.id = (SELECT x.id FROM devices x WHERE x.mac = d.mac OR x.wifi_mac = d.mac
-                                           ORDER BY (x.mac = d.mac) IS TRUE DESC, x.id LIMIT 1)
+                                           ORDER BY x.asset_only, (x.mac = d.mac) IS TRUE DESC, x.id LIMIT 1)
              -- MAC ↔ takma ad kaydı (göç 016; okul envanterinden): grid'in Takma ad sütunu.
              LEFT JOIN net_known_aliases k ON k.mac = d.mac
              -- Bu varlığın (MAC'inin) bekleyen katılım isteği (göç 072 device_enroll_requests). macaddr metni küçük harf,
@@ -315,6 +318,7 @@ final class NetworkApi
             'INSERT INTO net_devices (' . implode(', ', $columns) . ') VALUES (' . implode(', ', array_fill(0, count($columns), '?')) . ') RETURNING id',
             array_values($fields)
         );
+        Db::value('SELECT ensure_asset_devices()');   // elle eklenen varlığın cihaz kaydı da hemen açılır (göç 132)
         self::changed();
         Audit::log($user, $request, 'network.device.create', $mac);
         return ['id' => $id];

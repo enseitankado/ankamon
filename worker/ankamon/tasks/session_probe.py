@@ -64,7 +64,8 @@ def run(conn) -> None:
     devices = conn.execute(
         # Sensör toplaması kapalı cihazlar da (monitor_enabled): başarılı root girişi «Yönetilebilir»in tek ölçütü
         # (DevicesApi manageable — kullanıcı isteği 2026-11-10); SSH portu kapalı cihaza girilemez, yoklanmaz.
-        "SELECT id AS device_id, host(ip) AS ip FROM devices WHERE online AND ip IS NOT NULL"
+        # Yalnız varlığı temsil eden kayıt (göç 132, asset_only) yönetilmez; yoklanmaz.
+        "SELECT id AS device_id, host(ip) AS ip FROM devices WHERE online AND ip IS NOT NULL AND NOT asset_only"
     ).fetchall()
     # Yeni çevrim içi olan (açılan, ağ değiştiren, kaydı yeni açılan) cihaz aralığı beklemeden yoklanır (kullanıcı isteği
     # 2026-11-26: Varlıklar'a giren cihazın «Yönetilebilir»i bir dakikaya yakın «Hayır» kalıyordu).

@@ -56,7 +56,7 @@ qx.Class.define("ankamon.ui.devices.ClientLifecycleCommands", {
         out.push({
           id: "client-install", key: "core:client-install", label: "İstemci kur & güncelle", category: this.CATEGORY,
           platforms: this.PLATFORMS,
-          hint: "Yönetilemeyen (anahtarsız) onaylı cihazları istemci yapar; eski sürümle kurulu istemcileri güncel ekleme " +
+          hint: "Henüz yönetilmeyen cihazları istemci yapar (Windows'a yönetici hesabıyla uzaktan kurar); eski sürümle kurulu istemcileri güncel ekleme " +
             "betiğiyle istemcinin başına gitmeden, bağlantı kopmadan yeniden kurar; zaten güncel olanlara dokunmaz. " +
             "İstemci ekleme betiğini çalıştırır — kendi kodu yoktur.",
           runNote: "Çalıştır, istemci kurulumunu/güncellemesini başlatır (canlı çıktı penceresi açılır).",

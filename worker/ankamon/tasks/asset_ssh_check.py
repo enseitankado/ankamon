@@ -4,7 +4,7 @@
 
 Eskiden yalnız akıllı tahta türündeki varlıklara (netscan store.devices_from_devices), log gönderenlere ya da elle eklenenlere
 cihaz kaydı açılıyordu; SSH ile yönetilebilen başka bir bilgisayar Varlıklar'da hep «Yönetilebilir: Hayır» kalıyordu. Bu görev
-worker'ın hızlı döngüsünde (10 sn) cihaz kaydı OLMAYAN çevrim içi varlıkları alır: 22. port açıksa SSH kimliğini okur ve YALNIZ
+worker'ın hızlı döngüsünde (10 sn) olağan cihaz kaydı OLMAYAN (kaydı yok ya da yalnız varlık kaydı — göç 132) çevrim içi varlıkları alır: 22. port açıksa SSH kimliğini okur ve YALNIZ
 Ankamon'un anahtarıyla girişi dener. Ortak root parolası bilinmeyen cihaza ASLA gönderilmez (kullanıcı isteği 2026-11-30: ağa
 takılan sahte bir SSH sunucusu parolayı öğrenebiliyordu). Cihaz kaydı açılmaz; onay bekleyenlere yazılır
 (device_enroll_requests, source 'scan') — yönetici onaylayınca yönetilir. Sonuç net_devices.ssh_checked_at/ssh_check'e yazılır
@@ -83,7 +83,7 @@ def run(conn) -> None:
               AND device_scan_enroll_type_ok({_EFFECTIVE_TYPE})
               AND CASE WHEN device_os_family_of(d.os_guess) = 'windows' THEN %(windows)s ELSE %(linux)s END
               AND (d.ssh_checked_at IS NULL OR d.ssh_checked_at < now() - interval '{RECHECK}')
-              AND NOT EXISTS (SELECT 1 FROM devices b WHERE d.mac IN (b.mac, b.wifi_mac))
+              AND NOT EXISTS (SELECT 1 FROM devices b WHERE d.mac IN (b.mac, b.wifi_mac) AND NOT b.asset_only)
               -- «İstemciyi kaldır» ile çıkarılan cihaz (göç 096): yönetim servisi açık kalsa da yeniden onaya sorulmaz.
               AND NOT device_unenrolled(d.mac)
             ORDER BY d.ssh_checked_at NULLS FIRST, d.first_seen_at DESC

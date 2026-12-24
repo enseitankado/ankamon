@@ -86,6 +86,9 @@ return [
     ['GET',    '/api/recommendations',    [Api\RecommendationsApi::class, 'index'], 'dashboard'],
     ['GET',    '/api/enroll',             [Api\EnrollApi::class, 'status'],      'user'],
     ['POST',   '/api/enroll',             [Api\EnrollApi::class, 'create'],      'user'],
+    // «İstemci kur & güncelle» öncesi: seçilen Windows'lar için yönetici hesabı gerekiyor mu, tanımlı mı (kullanıcı isteği 2026-12-24).
+    ['POST',   '/api/enroll/account',     [Api\EnrollApi::class, 'account'],     'devices.enroll'],
+    ['PUT',    '/api/enroll/account',     [Api\EnrollApi::class, 'saveAccount'], 'settings.accounts.manage'],
     ['POST',   '/api/enroll/revoke',      [Api\EnrollApi::class, 'revoke'],      'user'],
     ['POST',   '/api/enroll/login',       [Api\EnrollApi::class, 'createFromLogin'], 'public'],
     // Giriş ekranı İstemci ekle penceresinin canlı izlemesi (kullanıcı isteği 2026-12-07): yalnız izleme değeriyle (göç 088).

@@ -544,7 +544,7 @@ qx.Class.define("ankamon.page.Devices", {
       "• parola: Cihaz erişimi'nde tanımlı cihaz yönetici hesabıyla\n" +
       "• cihaza özel parola: yalnız bu cihaz için girilen parolayla\n\n" +
       "Hayır — yönetemiyor. Parantezde nedeni yazar:\n" +
-      "• kayıt yok: Ankamon'a istemci olarak eklenmemiş\n" +
+      "• istemci değil: Ankamon'a istemci olarak eklenmemiş\n" +
       "• onaysız: yönetici henüz onaylamamış\n" +
       "• yönetim kimliği değişti: kayıtlı olandan farklı bir cihaz yönetim kimliği gösteriyor\n" +
       "• anahtar / parola / cihaza özel parola: cihaz açık ama bu yolla giriş yapılamıyor (girişi kabul etmiyor ya da yönetim " +
@@ -563,8 +563,8 @@ qx.Class.define("ankamon.page.Devices", {
       };
       const own = "Cihaz ayrıntıları ▸ Uzak bağlantı'dan bu cihaza özel kullanıcı adı ve parola girilebilir.";
       const no = {
-        "kayıt yok": "Bu varlık Ankamon'a istemci olarak eklenmemiş; uzaktan yönetilemez. Eklemek için araç çubuğundaki «Ekle» ile " +
-          "katılım komutu alınır. " + own,
+        "istemci değil": "Bu varlık Ankamon'a istemci olarak eklenmemiş; uzaktan yönetilemez. Eklemek için satırı işaretleyip araç " +
+          "çubuğundaki «Ekle»ye basın.",
         "onaysız": "Yönetici bu cihazı henüz onaylamadı; Ankamon bağlanmıyor. Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesinden onaylanır. " + own,
         "yönetim kimliği değişti": "Cihaz kayıtlı olandan farklı bir cihaz yönetim kimliği gösteriyor; güvenlik için bağlanılmıyor. İmajı yenilendiyse yeni " +
           "cihaz yönetim kimliği Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesinden «Kimliği onayla» ile kabul edilir.",
@@ -605,7 +605,7 @@ qx.Class.define("ankamon.page.Devices", {
      */
     manageableText(device) {
       if (!device || device.passive) {
-        return "Hayır (kayıt yok)";
+        return "Hayır (istemci değil)";
       }
       const method = this.sshMethodText(device);
       if (device.ssh_auth === "none") {
@@ -1090,7 +1090,7 @@ qx.Class.define("ankamon.page.Devices", {
         note = group ? "Bu grupta varlık yok. Ağ ▸ Varlıklar'da işaretleyip sağ menüden gruba ekleyebilirsiniz."
           : "Henüz kayıtlı cihaz yok. Cihazlar log göndermeye başladığında kendiliğinden listelenir; elle de ekleyebilirsiniz.";
       } else if (passive) {
-        note = `${passive} varlığın Ankamon'da cihaz kaydı yok (Yönetilebilir: Hayır (kayıt yok)): listede görünür, araç çubuğu ve sağ menü ` +
+        note = `${passive} varlık Ankamon istemcisi değil (Yönetilebilir: Hayır (istemci değil)): listede görünür, araç çubuğu ve sağ menü ` +
           "yalnız yönetilebilir varlıklarda çalışır; Ekranlar'da kutucukları yoktur. Ayrıntıları Ağ ▸ Varlıklar'da.";
       }
       this.__extraNote = note;
