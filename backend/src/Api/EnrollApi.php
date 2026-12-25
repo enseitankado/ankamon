@@ -771,8 +771,11 @@ SH;
         }
         // HTTPS + sabitlenmiş anahtarla gelmeyen bildirim (Windows, düz HTTP) komut satırındaki gizli değerle imzalı olmalı.
         if (($_SERVER['HTTPS'] ?? '') === '' || $family === 'windows') {
-            $want = hash_hmac('sha256', implode("\n", [$post('hostname'), $post('os'), $post('macs'), trim($post('hostkeys'))]), (string) $token['secret']);
-            if (!hash_equals($want, strtolower($post('sig')))) {
+            // İmza gelen değerin kendisiyle denetlenir: eski OpenSSH (CentOS/RHEL 7) açıklaması boş anahtarın satır sonuna boşluk
+            // koyar; yalnız kırpılmış değere bakılınca bu cihazlar hiç eklenemiyordu (2026-12-25). Kırpılmış hâli de geçerlidir.
+            $imza = static fn(string $keys): string => hash_hmac('sha256', implode("\n", [$post('hostname'), $post('os'), $post('macs'), $keys]), (string) $token['secret']);
+            $sig = strtolower($post('sig'));
+            if (!hash_equals($imza($post('hostkeys')), $sig) && !hash_equals($imza(trim($post('hostkeys'))), $sig)) {
                 self::plain(403, 'Bildirim doğrulanamadı; Ankamon arayüzünden yeni komut alın.');
             }
         }
