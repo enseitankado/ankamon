@@ -7,7 +7,8 @@ PORT="${PORT:-9100}"
 
 apt-get update -q || echo "Uyarı: paket listesi güncellenemedi, mevcut listeyle deneniyor." >&2
 # Önerilen paketler bilinçli olarak alınmaz: cihaza sunucu donanımı yığını (ipmitool, openipmi) getirir.
-apt-get install -y --no-install-recommends prometheus-node-exporter lm-sensors
+# Lock::Timeout: cihaz o sırada kendini güncelliyorsa (unattended-upgrades) kilidin boşalması beklenir (Ubuntu 24.04 VM, 2026-12-25).
+apt-get install -y -o DPkg::Lock::Timeout=300 --no-install-recommends prometheus-node-exporter lm-sensors
 
 DEFAULTS=/etc/default/prometheus-node-exporter
 if grep -q '^ARGS=' "$DEFAULTS" 2>/dev/null; then

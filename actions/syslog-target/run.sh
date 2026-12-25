@@ -84,7 +84,7 @@ elif ! is_address "$HOST"; then
     fi
 fi
 
-command -v rsyslogd >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y rsyslog
+command -v rsyslogd >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y -o DPkg::Lock::Timeout=90 rsyslog
 mkdir -p /var/lib/rsyslog
 chown -R syslog:adm /var/lib/rsyslog 2>/dev/null || true
 
@@ -133,7 +133,12 @@ chmod 644 "$CONF"
 # Bozuk yapılandırma rsyslog'u (ve yerel kayıtları) durdurur: doğrula, olmadıysa eskiye dön.
 # (TiHA'nın yazdığı action.resumeintervalmultiplier ETAP'taki rsyslog 8.2302'de yok → burada yazılmaz;
 # yazılırsa -N1 her seferinde hata verir ve bu işlem hep geri dönerdi.)
+# action.resumeintervalmax eski rsyslog'da yok (CentOS/RHEL 7'nin 8.24'ü; VM'de ölçüldü, 2026-12-25): o zaman bu satır olmadan denenir.
 if ! rsyslogd -N1 >/dev/null 2>&1; then
+    sed -i 's/^ *action\.resumeintervalmax="600")/           )/' "$CONF"
+fi
+if ! HATA=$(rsyslogd -N1 2>&1); then
+    printf '%s\n' "$HATA" | grep -i error | head -n 2 >&2 || true
     if [ -n "$BACKUP" ]; then cp -p "$BACKUP" "$CONF"; else rm -f "$CONF"; fi
     echo "Yeni yapılandırma doğrulanamadı; önceki duruma dönüldü." >&2
     exit 1

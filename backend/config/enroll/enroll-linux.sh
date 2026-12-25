@@ -394,8 +394,8 @@ pacman_from_ankamon() {
 # İnternetteki depolardan (bilgisayarın kendi depo ayarıyla).
 install_from_internet() {
   case "$P_FE" in
-    apt) wait_run "Kuruluyor..." apt-get install -y -q "$@" ||
-         { wait_run "Paket listesi güncelleniyor..." apt-get update -q; wait_run "Kuruluyor..." apt-get install -y -q "$@"; } ;;
+    apt) wait_run "Kuruluyor..." apt-get install -y -q -o DPkg::Lock::Timeout=120 "$@" ||
+         { wait_run "Paket listesi güncelleniyor..." apt-get update -q; wait_run "Kuruluyor..." apt-get install -y -q -o DPkg::Lock::Timeout=120 "$@"; } ;;
     dnf5) wait_run "Kuruluyor..." dnf5 install -y -q "$@" ;;
     dnf) wait_run "Kuruluyor..." dnf install -y -q "$@" ;;
     yum) wait_run "Kuruluyor..." yum install -y -q "$@" ;;

@@ -14,9 +14,9 @@
         "openssh-server",
         "ethtool"
       ],
-      "version": 3,
+      "version": 4,
       "date": "2026-12-25",
-      "sha256": "da74417ddfb5fb0b837e15b3f03fc2421a99604d42dfbdb04f0940f506dcd6aa"
+      "sha256": "84249a63e9f83cd094b10ad36273d2eba1812acf375efaf64c1d7378cad5baf1"
     },
     {
       "id": "node-exporter",
@@ -33,9 +33,9 @@
         "prometheus-node-exporter",
         "lm-sensors"
       ],
-      "version": 2,
-      "date": "2026-12-24",
-      "sha256": "8d1d6df5cbaf69eca282abf816ab0b4e5bee70f5224a8a4f3018945d8e03ca6b"
+      "version": 3,
+      "date": "2026-12-25",
+      "sha256": "8c257f7ccfc9bd01282fccd576309562c1523604cc2345fe498e2f495d501b65"
     },
     {
       "id": "syslog-target",
@@ -49,9 +49,9 @@
       "packages": [
         "rsyslog"
       ],
-      "version": 1,
-      "date": "2026-12-21",
-      "sha256": "d58a2e3ba7e83e396ef7b025632dab8c49ff804945d6ee74251da1968297c373"
+      "version": 2,
+      "date": "2026-12-25",
+      "sha256": "014751468f290d06218109abdb443847cb2b54be6a09eefc5ee1a14a67cd91ab"
     },
     {
       "id": "vnc-install",
@@ -81,9 +81,9 @@
       "packages": [
         "ethtool"
       ],
-      "version": 1,
-      "date": "2026-12-21",
-      "sha256": "e4c49b22b67c956634c045a4ab51a527355b4c89ba53608c531528cb169677c0"
+      "version": 2,
+      "date": "2026-12-25",
+      "sha256": "5e738166527ac7765382a607609611429884c8b9328fef363b6f79b77863357f"
     },
     {
       "id": "server-name-hosts",

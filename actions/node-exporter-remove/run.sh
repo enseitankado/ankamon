@@ -10,7 +10,7 @@ export DEBIAN_FRONTEND=noninteractive
 # 1) node_exporter: servis durdurulur, paket ayarlarıyla (/etc/default/prometheus-node-exporter) silinir.
 if dpkg -s prometheus-node-exporter >/dev/null 2>&1; then
     systemctl disable --now prometheus-node-exporter >/dev/null 2>&1 || true
-    apt-get purge -y -q prometheus-node-exporter >/dev/null && echo "prometheus-node-exporter kaldırıldı."
+    apt-get purge -y -q -o DPkg::Lock::Timeout=120 prometheus-node-exporter >/dev/null && echo "prometheus-node-exporter kaldırıldı."
 else
     echo "prometheus-node-exporter zaten kurulu değil."
 fi
@@ -39,7 +39,7 @@ if dpkg -s lm-sensors >/dev/null 2>&1; then
     others=$(apt-get -s purge lm-sensors 2>/dev/null | awk '/^Purg /{print $2}' | grep -vx 'lm-sensors' || true)
     if [ -z "$others" ]; then
         systemctl disable --now lm-sensors >/dev/null 2>&1 || true
-        apt-get purge -y -q lm-sensors >/dev/null && echo "lm-sensors kaldırıldı."
+        apt-get purge -y -q -o DPkg::Lock::Timeout=120 lm-sensors >/dev/null && echo "lm-sensors kaldırıldı."
     else
         echo "lm-sensors bırakıldı: kaldırılırsa şu paketler de giderdi: $(echo $others)."
     fi
@@ -48,7 +48,7 @@ fi
 if ! dpkg -s lm-sensors >/dev/null 2>&1; then
     libs=$(apt-mark showauto libsensors5 libsensors-config 2>/dev/null)
     if [ -n "$libs" ] && [ -z "$(apt-get -s purge $libs 2>/dev/null | awk '/^Purg /{print $2}' | grep -vx -e libsensors5 -e libsensors-config)" ]; then
-        apt-get purge -y -q $libs >/dev/null 2>&1 && echo "Sensör kitaplıkları kaldırıldı: $(echo $libs)."
+        apt-get purge -y -q -o DPkg::Lock::Timeout=120 $libs >/dev/null 2>&1 && echo "Sensör kitaplıkları kaldırıldı: $(echo $libs)."
     fi
 fi
 # prometheus-node-exporter'ın açtığı sistem hesabı: paket silinirken kalır. Başka prometheus paketi varsa ya da hesap onun değilse dokunulmaz.
