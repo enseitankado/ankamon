@@ -63,7 +63,7 @@ qx.Class.define("ankamon.ui.network.SpeedHistory", {
       this.__zoom = null;
       this.reload();
     });
-    this.__ifaceBox = new qx.ui.form.SelectBox().set({ minWidth: 140, toolTipText: "Yalnız bir arabirimin geçmişini göster" });
+    this.__ifaceBox = new qx.ui.form.SelectBox().set({ minWidth: 140, allowGrowY: false, alignY: "middle", marginLeft: 8, toolTipText: "Yalnız bir arabirimin geçmişini göster" });
     this.__ifaceBox.addListener("changeSelection", e => {
       const sel = e.getData()[0];
       if (sel && !this.__fill) {
@@ -72,14 +72,18 @@ qx.Class.define("ankamon.ui.network.SpeedHistory", {
       }
     });
     bar.add(this.__ifaceBox, { flex: 0 });
-    this.__info = new qx.ui.basic.Label("").set({ textColor: "app-muted", alignY: "middle", rich: true });
-    bar.add(this.__info, { flex: 1 });
+    bar.add(new qx.ui.core.Spacer(), { flex: 1 });
     const schedule = new qx.ui.form.Button("⏱ Zamanlanmış görev ekle").set({
+      allowGrowY: false, alignY: "middle",
       toolTipText: "Hız testini düzenli aralıklarla kendiliğinden çalıştıran bir zamanlanmış görev oluşturur: geçmiş kendiliğinden dolar."
     });
     schedule.addListener("execute", () => this.__addSchedule(schedule));
     bar.add(schedule);
     this.add(bar);
+    // Ölçüm sayısı kendi satırında (kullanıcı isteği 2026-12-26): düğmelerin arasındayken dar pencerede satır satır bölünüyor, üst
+    // çubuk ve bütün düğmeleri onunla birlikte uzuyordu.
+    this.__info = new qx.ui.basic.Label("").set({ textColor: "app-muted", font: "small", allowShrinkX: true });
+    this.add(this.__info);
 
     this.__canvas = new qx.ui.embed.Canvas().set({ syncDimension: true, cursor: "crosshair", minHeight: 240 });
     this.__canvas.addListener("redraw", e => this.__draw(e.getData()));

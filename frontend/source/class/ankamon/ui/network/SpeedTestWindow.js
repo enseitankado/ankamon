@@ -43,10 +43,11 @@ qx.Class.define("ankamon.ui.network.SpeedTestWindow", {
 
     show() {
       const W = ankamon.ui.network.SpeedTestWindow, S = ankamon.ui.network.SpeedDash;
-      const win = ankamon.ui.Dialog.window("Hız testi", 820, { maximizable: true });
+      const root = qx.core.Init.getApplication().getRoot().getBounds();
+      // 820 → 980: «Geçmiş» sekmesinin üst çubuğu rahat sığsın (kullanıcı isteği 2026-12-26).
+      const win = ankamon.ui.Dialog.window("Hız testi", Math.min(980, (root ? root.width : 1020) - 40), { maximizable: true });
       win.set({ contentPadding: [8, 10, 10, 10] });
       win.getLayout().setSpacing(6);
-      const root = qx.core.Init.getApplication().getRoot().getBounds();
       win.setHeight(Math.max(500, Math.min(680, (root ? root.height : 780) - 60)));
       const when = ts => new Date(ts * 1000).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" });
 

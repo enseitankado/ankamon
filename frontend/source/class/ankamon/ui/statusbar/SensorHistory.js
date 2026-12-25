@@ -39,13 +39,14 @@ qx.Class.define("ankamon.ui.statusbar.SensorHistory", {
     /**
      * Süre seçici: yan yana düğmeler, biri basılı (hız testi geçmişi de kullanır). ToggleButton'ın "model" özelliği yoktur
      * (RadioButton'ın var), süre userData'dadır; seçili olmayanlar soluk yazılır — basılı hâl her temada belli olmuyor.
+     * Düğmeler satırla birlikte uzamaz: dar pencerede yanlarındaki bilgi yazısı alt satırlara bölününce onun boyunu alıyorlardı.
      * @param ranges {Array} [[etiket, saniye], …] @param selected {Integer} saniye @param onPick {Function} (saniye)
      */
     rangeButtons(bar, ranges, selected, onPick) {
       bar.add(new qx.ui.basic.Label("Süre:").set({ textColor: "app-muted" }));
       const group = new qx.ui.form.RadioGroup().set({ allowEmptySelection: false });
       const buttons = ranges.map(([text, secs]) => {
-        const b = new qx.ui.form.ToggleButton(text).set({ padding: [2, 8] });
+        const b = new qx.ui.form.ToggleButton(text).set({ padding: [2, 8], allowGrowY: false, alignY: "middle" });
         b.setUserData("secs", secs);
         group.add(b);
         bar.add(b);
