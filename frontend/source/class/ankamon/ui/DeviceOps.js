@@ -2712,22 +2712,27 @@ qx.Class.define("ankamon.ui.DeviceOps", {
     async __login(devices, acc, label, sessionOps) {
       const esc = qx.bom.String.escape;
       const where = devices.length > 1 ? `<b>${devices.length} cihazda</b>` : `<b>${esc(devices[0].label || devices[0].hostname || devices[0].ip)}</b> cihazında`;
-      const ok = await ankamon.ui.Dialog.confirm(
-        `${where} <b>${esc(label)}</b> hesabıyla oturum açılsın mı?<br><br>` +
-        "Cihazda açık bir oturum varsa <b>kullanıcı değiştirilir</b>: mevcut oturum kapanmaz, programları arka planda çalışmaya devam eder.",
-        "Oturum aç");
-      if (!ok) {
+      const P = ankamon.ui.devices.Platforms;
+      const windows = devices.filter(b => P.familyOf(b) === "windows");
+      const switches = "Cihazda açık bir oturum varsa <b>kullanıcı değiştirilir</b>: mevcut oturum kapanmaz, programları arka planda " +
+        "çalışmaya devam eder.";
+      // Seçilenlerin hepsi Windows ise onay sorulmaz, doğrudan parola istenir (kullanıcı isteği 2026-12-25): parola penceresinde
+      // «Vazgeç» zaten var; onayın söylediği not oraya yazılır. Parola istenmeyen (Linux) cihaz varsa onay sorulur.
+      const direct = windows.length === devices.length;
+      if (!direct && !await ankamon.ui.Dialog.confirm(
+        `${where} <b>${esc(label)}</b> hesabıyla oturum açılsın mı?<br><br>${switches}`, "Oturum aç")) {
         return;
       }
       // Windows: hesabın parolası Ankamon'da tutulmaz — her oturum açışta sorulur, yalnız o görev boyunca kullanılır
       // (kullanıcı isteği 2026-12-13). Seçimde Windows cihaz yoksa parola istenmez.
-      const P = ankamon.ui.devices.Platforms;
-      const windows = devices.filter(b => P.familyOf(b) === "windows");
       let password = "";
       if (windows.length) {
         password = await ankamon.ui.Dialog.promptPassword(
-          `<b>${esc(label)}</b> hesabının Windows parolası` + (windows.length > 1 ? ` (${windows.length} Windows cihazda aynı parola denenir)` : "") +
-          ":<br><small>Parola kaydedilmez; yalnız bu oturum açma işi boyunca kullanılır.</small>", "Oturum aç", "Parola");
+          (direct ? `${where} <b>${esc(label)}</b> hesabıyla oturum açmak için hesabın Windows parolasını girin`
+            : `<b>${esc(label)}</b> hesabının Windows parolası`) +
+          (windows.length > 1 ? ` (${windows.length} Windows cihazda aynı parola denenir)` : "") +
+          `:<br><small>${direct ? switches + " " : ""}Parola kaydedilmez; yalnız bu oturum açma işi boyunca kullanılır.</small>`,
+          "Oturum aç", "Parola");
         if (!password) {
           return;
         }

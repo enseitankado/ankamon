@@ -217,6 +217,9 @@ final class DevicesApi
                 $rows = array_merge($rows, self::passiveGroupRows($group));
             }
         }
+        // Onaysız kayıtta bekleyen ya da reddedilmiş katılım isteği «Yönetilebilir» hücresinde görünür (kullanıcı isteği 2026-12-25).
+        $requests = SshTrustApi::openRequestsByMac(Auth::privileged($user));
+        $rows = array_map(static fn(array $b) => $b + SshTrustApi::openRequestOf($requests, [$b['mac'], $b['wifi_mac']]), $rows);
         // Ayrıcalıklı olmayan kullanıcı için gizli cihazları "sıradan, yönetilemez" göster (bkz. Core\PrivilegedMode).
         return ['devices' => PrivilegedMode::neutralizeDeviceRows($rows, $user)];
     }

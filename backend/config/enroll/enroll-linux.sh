@@ -34,7 +34,8 @@
 # güvenlik duvarında 22/tcp'yi açar; Ankamon'un yerel CA'sını güven depolarına kurar; cihazı SSH kimliğiyle Ankamon'a bildirir
 # (yönetici onaylar); bildirim başarılıysa uzaktan açmayı hazır tutan hizmeti kurar.
 # Yalnız POSIX sh (bash, python, perl varsayılmaz: CentOS 7'de python yok, Alpine'de bash yok); curl ya da (busybox) wget.
-# Ekranda Windows betiğiyle aynı sade adımlar görünür; teknik ayrıntı /var/log/ankamon-katilim.log'a yazılır.
+# Ekranda Windows betiğiyle aynı sade görünüm: debug'lı kodda bütün adımlar ve durumlar, değilse tek ilerleme satırı ve sonuç
+# (kullanıcı isteği 2026-12-25). Teknik ayrıntı iki durumda da /var/log/ankamon-katilim.log'a yazılır.
 # Komut satırı betiği SHA-256'sıyla doğrular ve önüne gizli değeri ("G=…") ekler: Ankamon'a gidenler onunla imzalanır (HMAC).
 # Kod geçerlilik sonu: __ANKAMON_EXPIRES__
 ANKAMON_URL='__ANKAMON_URL__'
@@ -53,32 +54,59 @@ unset G
 LOG=/var/log/ankamon-katilim.log
 STEP=0
 STEPS=6
+# Debug kodu (Ankamon istemcisi ekle ▸ Debug; kullanıcı isteği 2026-12-25): dolu → adımlar, durumlar ve bulgular ekrana yazılır;
+# boş → ekranda tek ilerleme satırı, sonda sonuç ve yalnız elle iş isteyen uyarılar.
+AYRINTI='__ANKAMON_DEBUG__'
+[ "$AYRINTI" = 1 ] || AYRINTI=
 
 # Ekran: adım başlığı (camgöbeği), yeşil "tamam", sarı uyarı, aynı satırda güncellenen durum (now). Teknik ayrıntı log()'a.
 say() { printf '%s\n' "$*"; }
 log() { printf '%s  %s\n' "$(date '+%F %T' 2>/dev/null)" "$*" >> "$LOG" 2>/dev/null; }
-step() { STEP=$((STEP + 1)); printf '\n  \033[36m[%d/%d]  %s\033[0m\n' "$STEP" "$STEPS" "$*"; log "=== Adım $STEP: $*"; }
-now() { printf '\r          \033[90m%-64s\033[0m' "$*"; }
+step() {
+  STEP=$((STEP + 1)); log "=== Adım $STEP: $*"
+  if [ -n "$AYRINTI" ]; then printf '\n  \033[36m[%d/%d]  %s\033[0m\n' "$STEP" "$STEPS" "$*"; else ilerle 0; fi
+}
+# Tek ilerleme satırı (debug'sız kod): yüzde adımdan ve süren işte geçen saniyeden ($1) gelir, geri gitmez.
+ILERI=0
+ilerle() {
+  il_p=0
+  [ "$STEP" -eq 0 ] || il_p=$(((STEP - 1) * 100 / STEPS + $1 * 16 / ($1 + 20)))
+  [ "$il_p" -le "$ILERI" ] || ILERI=$il_p
+  il_s=; [ "$1" -lt 3 ] || il_s="($1 sn)"
+  il_b=; il_i=0
+  while [ "$il_i" -lt 20 ]; do
+    if [ $((il_i * 5)) -lt "$ILERI" ]; then il_b="$il_b#"; else il_b="$il_b."; fi
+    il_i=$((il_i + 1))
+  done
+  printf '\r  Ankamon istemcisi kuruluyor  \033[36m[%s]\033[0m %3d%%  %-10s' "$il_b" "$ILERI" "$il_s"
+}
+now() { if [ -n "$AYRINTI" ]; then printf '\r          \033[90m%-64s\033[0m' "$*"; else ilerle 0; fi; }
 clr() { printf '\r%76s\r' ''; }
-ok() { clr; printf '          \033[32m%s\033[0m\n' "$*"; }
-warn() { clr; printf '          \033[33m%s\033[0m\n' "$*"; }
+ok() { [ -n "$AYRINTI" ] || { log "$*"; return 0; }; clr; printf '          \033[32m%s\033[0m\n' "$*"; }
+warn() { [ -n "$AYRINTI" ] || { log "uyarı: $*"; return 0; }; clr; printf '          \033[33m%s\033[0m\n' "$*"; }
 # Teşhis çıktısı (kullanıcı isteği 2026-12-11): info = mevcut durum / yapılan iş, bulgu = yönetimi bozan (bozacak) bir durum.
 # Bulgular sonda yeniden listelenir ve Ankamon'a bildirilir: daha önce eklenmiş bilgisayarda neyin bozulduğu anlaşılsın.
 BULGULAR=
-COZULMEDI=
+COZULMEDI=   # elle düzeltme isteyen bulgular (satır satır)
 ESKI=
-info() { clr; printf '          \033[90m- %s\033[0m\n' "$*"; log "durum: $*"; }
+info() { log "durum: $*"; [ -n "$AYRINTI" ] || return 0; clr; printf '          \033[90m- %s\033[0m\n' "$*"; }
 bulgu() {
-  clr; printf '          \033[33m! %s\033[0m\n' "$*"; log "BULGU: $*"
+  log "BULGU: $*"
+  [ -z "$AYRINTI" ] || { clr; printf '          \033[33m! %s\033[0m\n' "$*"; }
   BULGULAR="$BULGULAR${BULGULAR:+
 }$*"
   # Elle düzeltme isteyen bulgu çözülmemiş sayılır: sondaki mesaj "yönetilebilir" demesin.
-  case "$*" in *\ elle\ *|*hâlâ*|*denetlenmeli*|*kalıcı\ izin*) COZULMEDI=1 ;; esac
+  case "$*" in *\ elle\ *|*hâlâ*|*denetlenmeli*|*kalıcı\ izin*) COZULMEDI="$COZULMEDI${COZULMEDI:+
+}$*" ;; esac
 }
 # Daha önce eklenmiş bilgisayarda eksik olan şey bir bulgudur, ilk eklemede olağandır: eksikse "$1" ya da "$2".
 eksik() { if [ -n "$ESKI" ]; then bulgu "$1"; else info "$2"; fi; }
 ozet() {
-  if [ -n "$BULGULAR" ]; then
+  if [ -z "$AYRINTI" ]; then
+    [ -n "$COZULMEDI" ] || return 0
+    printf '\n  \033[33mElle düzeltilmesi gerekenler:\033[0m\n'
+    printf '%s\n' "$COZULMEDI" | while IFS= read -r satir; do printf '    \033[33m! %s\033[0m\n' "$satir"; done
+  elif [ -n "$BULGULAR" ]; then
     printf '\n  \033[33mBu bilgisayarda dikkat edilen durumlar:\033[0m\n'
     printf '%s\n' "$BULGULAR" | while IFS= read -r satir; do printf '    \033[33m! %s\033[0m\n' "$satir"; done
   elif [ -n "$ESKI" ]; then
@@ -100,7 +128,7 @@ wait_run() {
   "$@" >> "$LOG" 2>&1 &
   pid=$!; s=0
   while kill -0 "$pid" 2>/dev/null; do
-    now "$msg ($s sn)"
+    if [ -n "$AYRINTI" ]; then now "$msg ($s sn)"; else ilerle "$s"; fi
     sleep 1; s=$((s + 1))
   done
   wait "$pid"
@@ -865,11 +893,15 @@ main() {
   log "Katılım başladı: $host, $os"
   log "Yoklama: $(printf '%s' "$FACTS" | tr '\n' ' ')"
 
-  printf '\n   \033[36m==================================================\033[0m\n'
-  printf '   \033[36m             ANKAMON  -  Bilgisayar Ekleme\033[0m\n'
-  printf '   \033[36m==================================================\033[0m\n'
-  printf '     \033[90mBilgisayar : %s\033[0m\n' "$host"
-  printf '     \033[90mLütfen işlem tamamlanana kadar bekleyin (birkaç dakika sürebilir)...\033[0m\n'
+  if [ -n "$AYRINTI" ]; then
+    printf '\n   \033[36m==================================================\033[0m\n'
+    printf '   \033[36m             ANKAMON  -  Bilgisayar Ekleme\033[0m\n'
+    printf '   \033[36m==================================================\033[0m\n'
+    printf '     \033[90mBilgisayar : %s\033[0m\n' "$host"
+    printf '     \033[90mLütfen işlem tamamlanana kadar bekleyin (birkaç dakika sürebilir)...\033[0m\n'
+  else
+    printf '\n'
+  fi
 
   # Ön denetim (kullanıcı isteği 2026-12-04) + teşhis (2026-12-07): kurulumdan ÖNCE komutun geçerliliği sorulur ve yoklama
   # olguları gönderilir (EnrollApi::precheck). Yanıtın ilk satırı karar (OK, ONAYLI, REDDEDILDI, SURESI-DOLDU, DOLDU, GECERSIZ,
@@ -888,8 +920,10 @@ main() {
     200:OK)
       PAKET=$(printf '%s\n' "$res" | sed -n 's/^PAKET //p' | head -n 1)
       DEPO=$(printf '%s\n' "$res" | sed -n 's/^DEPO //p' | head -n 1)
-      [ -n "$SISTEM" ] && printf '     \033[90mSistem     : %s\033[0m\n' "$SISTEM"
-      printf '     \033[90mKomut      : geçerli\033[0m\n'
+      if [ -n "$AYRINTI" ]; then
+        [ -n "$SISTEM" ] && printf '     \033[90mSistem     : %s\033[0m\n' "$SISTEM"
+        printf '     \033[90mKomut      : geçerli\033[0m\n'
+      fi
       log "Paket: ${PAKET:--} — depo: ${DEPO:--}" ;;
     200:ONAYLI|200:REDDEDILDI|200:SURESI-DOLDU|200:DOLDU|200:GECERSIZ|200:MAC-YOK|200:DESTEKSIZ|200:BELIRSIZ)
       renk=33; [ "$karar" = ONAYLI ] && renk=32
@@ -912,7 +946,7 @@ main() {
       exit 1 ;;
   esac
 
-  [ -z "$ESKI" ] || printf '\n  Bu bilgisayar daha önce eklenmiş: yönetimi neyin bozduğu denetlenerek yeniden hazırlanıyor.\n'
+  [ -z "$ESKI" ] || [ -z "$AYRINTI" ] || printf '\n  Bu bilgisayar daha önce eklenmiş: yönetimi neyin bozduğu denetlenerek yeniden hazırlanıyor.\n'
 
   step "Uzaktan açma özelliği hazırlanıyor"
   wol_teshis
@@ -1037,6 +1071,13 @@ main() {
       if wol_keeper; then ok "uzaktan açma her açılışta hazır tutulacak"
       else info "Uzaktan açmayı hazır tutan hizmet bu sistemde kurulamadı (önemli değil)."; fi
     fi
+    if [ -z "$AYRINTI" ]; then
+      # Tek satırlık sonuç: sunucu yanıtının ilk satırı (eklendi / yönetici onayı bekliyor) ve varsa elle yapılacaklar.
+      STEP=$((STEPS + 1)); ilerle 0; printf '\n'
+      printf '  \033[32m%s\033[0m\n' "$(printf '%s\n' "$res" | head -n 1)"
+      ozet
+      return 0
+    fi
     ozet
     printf '\n   \033[32m==================================================\033[0m\n'
     # Sunucu yanıtının ilk satırı sonuç cümlesi (otomatik onay / yönetici onayı bekliyor), sonrakiler kaydın özeti.
@@ -1050,8 +1091,9 @@ main() {
     # Sunucunun açıklaması (Türkçe, son kullanıcıya uygun) varsa o; bağlantı hatası gösterilmez.
     [ "$kod" = 0 ] && res="Ankamon'a ulaşılamadı."
     [ -n "$res" ] || res="Son adım tamamlanamadı."
+    clr
     ozet
-    warn "$res"
+    printf '          \033[33m%s\033[0m\n' "$res"
     say "Diğer adımlar tamam. Lütfen Ankamon giriş ekranından yeni bir komut alıp yeniden çalıştırın (bu kez çok hızlı olacak)."
   fi
 }

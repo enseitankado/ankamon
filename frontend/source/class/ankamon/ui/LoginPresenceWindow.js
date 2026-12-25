@@ -27,13 +27,17 @@
 
 /**
  * Bağlı Ankamon kullanıcıları penceresi (kullanıcı isteği 2026-11-24): alt çubuktaki 👤 göstergesine tıklanınca açılan,
- * kendiliğinden tazelenen kipli pencere. Eskiden ayrıntı göstergenin üzerine gelince açılan balondaydı; balon kırpılıyor,
- * içinde gezinilemiyordu. Gösterge (ve bu pencere) yalnız bir eklenti "statusBar.usersVisible" kancasını üstlenince
+ * kendiliğinden tazelenen pencere. Eskiden ayrıntı göstergenin üzerine gelince açılan balondaydı; balon kırpılıyor,
+ * içinde gezinilemiyordu. Kipli değildir (kullanıcı isteği 2026-12-25; önceden kipliydi): ekranda dururken arkadaki sayfa,
+ * menüler ve öteki pencereler kullanılır. Gösterge (ve bu pencere) yalnız bir eklenti "statusBar.usersVisible" kancasını üstlenince
  * görünür.
  *
  * Veri: GET /api/login-sessions/active PARAMETRESİZ (yalnız okur; bu oturumun odak/sayfa bildirimini alt çubuk 15 sn'de
  * bir kendisi yapar — bkz. ui.StatusBar.__pollUsers). Ayrıntı satırları yalnız 'logins' yetkisine (sunucu süzer); yoksa
  * yalnız sayı. Satır = kullanıcı + IP (sunucu gruplar).
+ *
+ * Satırın sağ tık menüsünü eklentiler doldurur ("loginPresence.rowMenu" kancası, kullanıcı isteği 2026-12-25); üstlenen yoksa
+ * menü açılmaz.
  */
 qx.Class.define("ankamon.ui.LoginPresenceWindow", {
   extend: qx.core.Object,
@@ -98,9 +102,7 @@ qx.Class.define("ankamon.ui.LoginPresenceWindow", {
     const root = qx.core.Init.getApplication().getRoot().getBounds() || { width: 1200, height: 700 };
     const win = this.__win = ankamon.ui.Dialog.window("Bağlı Ankamon kullanıcıları", Math.min(1100, root.width - 40),
       { maximizable: true });
-    // Kipli kalır (kullanıcı isteği): WindowDock bütün pencereleri küçültülebilir yapıp kipliliği kaldırır; istisna işareti.
-    win.setUserData("ankamon.keepModal", true);
-    win.set({ modal: true, height: Math.min(460, root.height - 60), minWidth: 420, minHeight: 220, resizable: true,
+    win.set({ height: Math.min(460, root.height - 60), minWidth: 420, minHeight: 220, resizable: true,
       contentPadding: 8, layout: new qx.ui.layout.VBox(6) });
 
     const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
@@ -140,9 +142,10 @@ qx.Class.define("ankamon.ui.LoginPresenceWindow", {
     // API isteği (Auth::user dakikada bir yazar) login_sessions.last_seen_at'i ilerletir; satır kullanıcı+IP'nin en yenisidir.
     ankamon.page.Base.setCellHints(table, [{ id: "seen", cellHint: row => ankamon.ui.LoginPresenceWindow.seenHint(row[cols.length + 1], row[3], row[9]) }]);
     table.setToolTipText("Aktif: Ankamon o kişinin tarayıcısında görünür sekmede ve pencere odakta. " +
-      "Arka planda: bağlı ama sekme/pencere odakta değil. Liste " + (ankamon.ui.LoginPresenceWindow.POLL_MS / 1000) +
+      "Arka planda: bağlı ama sekme/pencere odakta değil. Kilitli: oturum kilit ekranında bekliyor. Liste " + (ankamon.ui.LoginPresenceWindow.POLL_MS / 1000) +
       " sn'de bir tazelenir.");
     win.add(table, { flex: 1 });
+    table.addListener("cellContextmenu", e => this.__rowMenu(e.getRow()));
 
     this.__timer = new qx.event.Timer(ankamon.ui.LoginPresenceWindow.POLL_MS);
     this.__timer.addListener("interval", this.__poll, this);
@@ -154,6 +157,9 @@ qx.Class.define("ankamon.ui.LoginPresenceWindow", {
   destruct() {
     this.__timer.stop();
     this.__timer.dispose();
+    if (this.__menu) {
+      this.__menu.destroy();
+    }
     if (ankamon.ui.LoginPresenceWindow.__instance === this) {
       ankamon.ui.LoginPresenceWindow.__instance = null;
     }
@@ -167,6 +173,30 @@ qx.Class.define("ankamon.ui.LoginPresenceWindow", {
     __stamp: null,
     __timer: null,
     __busy: false,
+    __sessions: null,   // {satır anahtarı: sunucunun satırı} — sağ tık menüsü için
+    __menu: null,
+
+    /** Satırın sağ tık menüsü: maddeleri eklenti kancası ekler; üstlenen yoksa menü açılmaz. */
+    __rowMenu(index) {
+      const row = index === null || index === undefined ? null : this.__model.getRowData(index);
+      const session = row && this.__sessions && this.__sessions.get(row[0]);
+      const menu = new qx.ui.menu.Menu();
+      const shown = !!session && ankamon.ext.Extensions.handle("loginPresence.rowMenu", menu, session, () => this.__poll());
+      // Menü açıkken tablonun genel ipucu menünün üstünde açılıp maddeleri örtüyordu.
+      menu.addListener("appear", () => {
+        this.__table.setBlockToolTip(true);
+        qx.ui.tooltip.Manager.getInstance().setCurrent(null);
+      });
+      menu.addListener("disappear", () => {
+        if (!this.isDisposed() && !this.__table.isDisposed()) {
+          this.__table.setBlockToolTip(false);
+        }
+      });
+      const old = this.__menu;
+      this.__menu = shown ? menu : null;
+      this.__table.setContextMenu(this.__menu);
+      [old, shown ? null : menu].filter(Boolean).forEach(m => m.destroy());
+    },
 
     show() {
       this.__win.open();
@@ -204,13 +234,14 @@ qx.Class.define("ankamon.ui.LoginPresenceWindow", {
         this.__table.setToolTipText("Ayrıntı için 'Oturumlar' (logins) yetkisi gerekir; yalnız sayı gösterilir.");
         return;
       }
+      this.__sessions = new Map(res.sessions.map(s => [`${s.username}|${s.ip || ""}`, s]));
       const rows = res.sessions.map(s => {
         const flags = [s.mine ? "siz" : ""].filter(Boolean).join(", ");
         return [
           `${s.username}|${s.ip || ""}`,
           s.username + (flags ? ` (${flags})` : ""),
           s.full_name || "",
-          s.active ? "Aktif" : "Arka planda",
+          s.locked ? "Kilitli" : s.active ? "Aktif" : "Arka planda",
           s.view || "",
           s.computer || "",
           s.ip || "",
