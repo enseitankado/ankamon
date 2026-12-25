@@ -603,6 +603,9 @@ SH;
      */
     public function targets(Request $request, array $user): array
     {
+        self::requireAllowed($user);
+        // Yalnız ARP'de görünen, IP ile ulaşılamayan varlığa uzaktan istemci kurulamaz (kullanıcı isteği 2026-12-25).
+        NetworkApi::refuseVisibleOnly($request->input('asset_ids'), $request->input('device_ids'));
         // Güveni onaylayıp kurulum işini başlatan uçtur: kurulum komutları (auto_client_enroll, windows_admin_install) devices.enroll
         // ister; yalnız devices.manage'i olan kullanıcı burada güven onaylayıp sonra işi başlatamazdı (onay yarım kalırdı).
         if (!Auth::can($user, self::FEATURE)) {

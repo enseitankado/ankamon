@@ -459,6 +459,26 @@ final class NetworkApi
         return $left;
     }
 
+    /**
+     * Uzaktan istemci kurma (POST /enroll/targets) hedefe IP ile bağlanır: yalnız görünür varlık reddedilir (kullanıcı isteği
+     * 2026-12-25). Pencere bu varlığı zaten göndermez; kural sunucuda da geçerlidir. Cihaz kaydının iki arabiriminden (kablolu,
+     * kablosuz) birine ulaşılıyorsa cihaz reddedilmez.
+     * @param mixed $assetIds varlık kimlikleri (net_devices)   @param mixed $deviceIds cihaz kaydı kimlikleri (devices)
+     */
+    public static function refuseVisibleOnly(mixed $assetIds, mixed $deviceIds): void
+    {
+        $list = static fn(mixed $ids): string => '{' . implode(',', array_map('intval', array_filter(is_array($ids) ? $ids : [], 'is_numeric'))) . '}';
+        $hit = Db::value(
+            'SELECT 1 WHERE EXISTS (SELECT 1 FROM net_devices d WHERE d.id = ANY(?::int[]) AND ' . self::VISIBLE_ONLY_SQL . ')
+                OR EXISTS (SELECT 1 FROM devices b JOIN net_devices d ON d.mac IN (b.mac, b.wifi_mac)
+                            WHERE b.id = ANY(?::int[]) GROUP BY b.id HAVING bool_and(' . self::VISIBLE_ONLY_SQL . '))',
+            [$list($assetIds), $list($deviceIds)]
+        );
+        if ($hit !== null) {
+            throw ApiError::badRequest(self::VISIBLE_ONLY_MESSAGE);
+        }
+    }
+
     private static function changed(): void
     {
         Db::exec('UPDATE netscan_state SET version = version + 1 WHERE id = 1');
