@@ -174,7 +174,7 @@ final class EnrollApi
      */
     private static function loginOwner(Request $request, string $username, string $password, int $group): array
     {
-        $username = trim($username);
+        $username = strtolower(trim($username));   // oturum açmayla aynı (AuthApi::login): «Ali» yazan da girer
         $asks = self::loginAsksUsername();
         if ($username === '' && $asks) {
             throw new ApiError(400, 'Kullanıcı adınızı ve parolanızı yazın.', ['need_username' => true]);
