@@ -45,12 +45,14 @@
  * iken soldaki satır adı fareyle (dokunmatikte parmakla) tutulup sürüklenir; satırlar sürükleme SIRASINDA yer değiştirir (vis
  * groupEditable.order). Bırakınca "groupOrder" olayı yeni sırayı verir; kaydetmek çağıranın işidir. Sürükleme sürerken gelen setData
  * bekletilir (tazeleme satırı elden almasın); kenara yaklaşınca liste kendiliğinden kayar. Esc sürüklemeyi başladığı sıraya döndürür.
+ * Satırların taşınabildiği ilk bakışta anlaşılsın diye (kullanıcı isteği 2026-12-26) her satır adının başında noktalı tutamak,
+ * sütun başlığında ⇅ vardır; ikisinin de ipucu ne yapılacağını söyler (ORDER_HINT).
  *
  * İnce alt bar (kullanıcı isteği 2026-12-21): arka plan öğesi (type "background") className "tm-pr tm-pr-on|tm-pr-off" ile satırın
  * ALTINDA PRESENCE_PX yüksekliğinde renkli şerit olarak çizilir (yazısız; bkz. CSS). Satırlara bu yer setData'nın `barPx`
  * argümanıyla ayrılır.
  *
- * Olaylar: "changeRange" {start, end: Date} (kullanıcı kaydırma/yakınlaştırmayı bitirince ya da
+ * Olaylar: "changeRange" {start, end: Date, byUser} (kullanıcı kaydırma/yakınlaştırmayı bitirince — byUser — ya da
  * setWindow/fit ile), "itemContextmenu" {item: öğe kimliği, event: DOM olayı}, "groupContextmenu"
  * {group: satır kimliği, event: DOM olayı} (soldaki satır adına sağ tıklama), "groupOrder" {order: satır kimlikleri, yukarıdan
  * aşağı} (satır sürükleyip bırakınca).
@@ -96,6 +98,9 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
     /** Satırın altındaki ince durum barının (çevrim içi / dışı) yüksekliği ve satıra eklenen yer (px). */
     PRESENCE_PX: 6,
     PRESENCE_ROOM_PX: 9,
+
+    /** Satır adlarının ve sütun başlığının ipucu (setOrderable açıkken). */
+    ORDER_HINT: "Sırayı değiştirmek için adından tutup yukarı ya da aşağı sürükleyin (Esc: vazgeç)",
 
     /** Satır adları sütununun en az genişliği (px); başlık (ör. «Bilgisayar») daha genişse ona göre açılır. */
     LABEL_MIN_PX: 110,
@@ -191,9 +196,17 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       return this.__loading;
     },
 
-    /** Oturum durumu sınıfları (bkz. ui.sessions.Users.STATES) ve uygulama temasına uyum. */
+    /**
+     * Oturum durumu sınıfları (bkz. ui.sessions.Users.STATES) ve uygulama temasına uyum: satır adları ile saat ekseni temanın yazı
+     * rengini alır, çizgiler iki zeminde de okunan yarı saydam gridir (vis'in sabit koyu grisi koyu temada görünmüyordu — 2026-12-26).
+     */
     CSS: `
       .vis-timeline { border-color: #dadce0; font-family: inherit; font-size: 12px; }
+      .tm-mount .vis-labelset .vis-label, .tm-mount .vis-time-axis .vis-text { color: inherit; }
+      .tm-mount .vis-time-axis .vis-text { opacity: .8; }
+      .tm-mount .vis-timeline, .tm-mount .vis-timeline .vis-panel, .tm-mount .vis-labelset .vis-label, .tm-mount .vis-foreground .vis-group,
+      .tm-mount .vis-time-axis .vis-grid.vis-major { border-color: rgba(128,134,139,.5); }
+      .tm-mount .vis-time-axis .vis-grid.vis-minor { border-color: rgba(128,134,139,.25); }
       .vis-item { border-radius: 3px; border-width: 1px; font-size: 11px; }
       .vis-item.vis-selected { box-shadow: 0 0 0 2px #1a73e8; }
       .vis-item .vis-item-content { padding: 1px 4px; }
@@ -229,9 +242,15 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       .vis-item.vis-background.tm-pr-on::after, .tm-legend.tm-pr-on { background: #34a853; border-color: #34a853; }
       .vis-item.vis-background.tm-pr-off::after, .tm-legend.tm-pr-off { background: #ee675c; border-color: #ee675c; }
       .tm-legend.tm-pr { height: 6px !important; vertical-align: 2px !important; }
-      .tm-orderable .vis-labelset .vis-label { cursor: grab; }
+      .tm-orderable .vis-labelset .vis-label, .tm-orderable .vis-labelset .vis-label.draggable { cursor: grab; }
       .tm-orderable .vis-labelset .vis-label:hover { background: rgba(26,115,232,.06); }
-      .vis-labelset .vis-label.vis-group-is-dragging { cursor: grabbing; background: rgba(26,115,232,.14);
+      .tm-orderable .vis-labelset .vis-label .vis-inner::before { content: ""; display: inline-block; width: 8px; height: 13px;
+        margin: 0 7px 0 -3px; vertical-align: -2px; opacity: .45; background: radial-gradient(circle, currentColor 1.1px, transparent 1.5px)
+        0 0 / 4px 4.33px; }
+      .tm-orderable .vis-labelset .vis-label:hover .vis-inner::before { opacity: 1; color: #1a73e8; }
+      .tm-orderable .tm-group-header { cursor: help; }
+      .tm-orderable .tm-group-header::after { content: "⇅"; margin-left: 6px; font-weight: normal; opacity: .65; }
+      .tm-orderable .vis-labelset .vis-label.vis-group-is-dragging { cursor: grabbing !important; background: rgba(26,115,232,.14);
         box-shadow: inset 3px 0 0 #1a73e8; }
       .vis-foreground .vis-group.vis-group-is-dragging { background: rgba(26,115,232,.06); }
       .tm-legend { display: inline-block; width: 12px; height: 12px; border-radius: 2px;
@@ -440,6 +459,7 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       }
       if (this.__headerEl.textContent !== this.__header || !this.__labelMin) {
         this.__headerEl.textContent = this.__header;
+        this.__headerEl.title = this.__orderable ? ankamon.ui.sessions.Timeline.ORDER_HINT : "";
         // Başlığın kendi genişliği (kabının genişliğinden bağımsız): sütun ona göre açılır, çizelge bir kez yeniden çizilir.
         Object.assign(this.__headerEl.style, { width: "max-content", display: "flex" });
         const min = Math.max(ankamon.ui.sessions.Timeline.LABEL_MIN_PX, this.__headerEl.offsetWidth + 4);
@@ -552,6 +572,11 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
      */
     setData(groups, items, singleLane, barPx) {
       ankamon.ui.sessions.Timeline.assignLanes(groups, items, singleLane, barPx);
+      if (this.__orderable) {
+        groups.forEach(g => {
+          g.title = ankamon.ui.sessions.Timeline.ORDER_HINT;
+        });
+      }
       if (!this.__timeline || this.isDragging()) {
         // Sürükleme sürerken gelen veri bırakınca uygulanır.
         this.__pending = { groups, items, singleLane, barPx };
@@ -600,9 +625,9 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       dataSet.update(rows);
     },
 
-    __fireRange() {
+    __fireRange(byUser = false) {
       const w = this.__timeline.getWindow();
-      this.fireDataEvent("changeRange", { start: w.start, end: w.end });
+      this.fireDataEvent("changeRange", { start: w.start, end: w.end, byUser });
     },
 
     async __init() {
@@ -665,7 +690,7 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       this.__timeline.on("changed", () => qx.event.Timer.once(this.__syncScrollbar, this, 0));
       this.__timeline.on("rangechanged", props => {
         if (props.byUser) {
-          this.__fireRange();
+          this.__fireRange(true);
         }
       });
       this.__timeline.on("click", props => {
