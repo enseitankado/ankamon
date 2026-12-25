@@ -550,6 +550,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
               return;
             }
           }
+          save.setEnabled(false); // Enter'a art arda basınca iki kez yazılmasın
           try {
             let label = null;
             let location = null;
@@ -584,9 +585,15 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
             }
           } catch (e) {
             ankamon.ui.Dialog.error(e);
+          } finally {
+            if (!save.isDisposed()) {
+              save.setEnabled(true);
+            }
           }
         });
         buttons.push(save);
+        // Enter = Kaydet (kullanıcı isteği 2026-12-26); öteki sekmelerin alanları bu düğmeyle kaydedilmez, onlarda çalışmaz.
+        ankamon.ui.WindowEnterSave.attach(win, save, { fields: tabs.getChildren().find(p => p.getLabel() === "Genel") });
       }
       ankamon.ui.Dialog.buttons(win, buttons);
       win.open();

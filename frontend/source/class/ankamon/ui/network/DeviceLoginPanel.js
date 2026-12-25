@@ -56,6 +56,7 @@ qx.Class.define("ankamon.ui.network.DeviceLoginPanel", {
     const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
     this.__save = new qx.ui.form.Button("Bağlantı bilgisini kaydet");
     this.__save.addListener("execute", this.__submit, this);
+    ankamon.ui.WindowEnterSave.attach(this, this.__save); // Enter bu bölümü kaydeder, pencereyi değil
     row.add(this.__save);
     this.__clear = new qx.ui.form.Button("Bilgiyi sil").set({ visibility: "excluded",
       toolTipText: "Kayıtlı kullanıcı adı ve parolayı siler; cihaz onaysıza döner." });
