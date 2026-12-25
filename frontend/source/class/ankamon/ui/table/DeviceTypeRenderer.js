@@ -40,7 +40,7 @@ qx.Class.define("ankamon.ui.table.DeviceTypeRenderer", {
     TYPE_SHAPE: {
       "Bilgisayar": "computer",
       "Sunucu": "server",
-      "Akıllı tahta": "projector",
+      "Akıllı tahta": "smartBoard",   // dokunmatik PC (kullanıcı isteği 2026-12-25)
       "Yazıcı": "printer",
       "IP kamera": "cameraVideo",
       "Ağ cihazı": "wired",

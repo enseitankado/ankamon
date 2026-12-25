@@ -93,7 +93,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
      * Eklentinin simgesi (ui.IconSet adı; kullanıcı isteği 2026-12-22: sol menü ve araç çubuğundakiyle aynı). Sıra: eklentinin
      * extension.json «icon»u, sol menü simgesi (ui.TazeNav.ICONS), bu liste; hiçbiri yoksa ad başharfli rozet.
      */
-    ICONS: { antivirus: "shield", destek: "remote", etap: "projector", godmode: "key", termal: "temperature", tiha: "terminal2",
+    ICONS: { antivirus: "shield", destek: "remote", etap: "smartBoard", godmode: "key", termal: "temperature", tiha: "terminal2",
       windows: "windows" },
     MAX_ZIP_BYTES: 16 * 1024 * 1024,
     // Ayar formunda etiket sütununun en geniş hâli: daha uzun etiket alt satıra iner, kutu daralmaz (kullanıcı isteği 2026-12-18:
