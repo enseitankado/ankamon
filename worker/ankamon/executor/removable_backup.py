@@ -555,7 +555,7 @@ if [ "$RB_MODE" = prepare ]; then
   esac
   if [ "${RB_KEY:-0}" = 1 ]; then
     inst ssh-keygen openssh-client || exit 3
-    [ -f "$E/id_ed25519" ] || ssh-keygen -q -t ed25519 -N "" -C "ankamon-tasinabilir@$(hostname)" -f "$E/id_ed25519" </dev/null \
+    [ -f "$E/id_ed25519" ] || ssh-keygen -q -t ed25519 -N "" -C "ankamon-tasinabilir@$(hostname 2>/dev/null || uname -n)" -f "$E/id_ed25519" </dev/null \
       || { echo "SSH anahtarı üretilemedi."; exit 3; }
     pubkey
   fi

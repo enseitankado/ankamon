@@ -58,7 +58,7 @@ for d in /sys/class/net/*; do
     [ -e "$d/device" ] && [ ! -e "$d/wireless" ] && [ ! -e "$d/phy80211" ] && { iface=${d##*/}; break; }
 done
 [ -n "$iface" ] || iface=$(ip -o route show default 2>/dev/null | awk '{print $5; exit}')
-echo "HOSTNAME=$(hostname)"
+echo "HOSTNAME=$(hostname 2>/dev/null || uname -n)"
 echo "MAC=$(cat /sys/class/net/$iface/address 2>/dev/null)"
 """ + hwfacts.script()
 

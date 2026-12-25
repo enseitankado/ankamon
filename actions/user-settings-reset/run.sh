@@ -354,7 +354,7 @@ arsiv_bilgisi_yaz() {
         echo "Arşiv: $(basename -- "$ARS")"
         echo "$2"
         echo "Kullanıcı: $U (UID $HUID), ev dizini $EV"
-        echo "Cihaz: $(hostname)"
+        echo "Cihaz: $(hostname 2>/dev/null || uname -n)"
         echo "Tarih: $(date '+%Y-%m-%d %H:%M:%S %z')"
         echo "Kapsam: $KAPSAM — $(kapsam_metni "$KAPSAM")"
         echo "Taşınan öğeler (ev dizinine göre; ev/ altında):"
