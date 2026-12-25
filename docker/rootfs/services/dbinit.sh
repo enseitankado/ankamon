@@ -29,6 +29,8 @@
 set -eu
 
 export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=ankamon PGPASSWORD="$POSTGRES_PASSWORD"
+# Göç hataları log penceresinde görünsün: adı «psql» olan oturumlar elle açılmış sayılır (bkz. logwatch/rules.py MANUAL_APPS).
+export PGAPPNAME=ankamon-dbinit
 
 # Ani kapanıştan (elektrik kesintisi, yeniden başlatma) sonra PostgreSQL önce kurtarma yapar; yavaş diskte dakikalar
 # sürebilir. Eski 60 sn sınırı aşılınca dbinit düşüyor (autorestart yok), db-ready bayrağı oluşmadığından php-fpm ve
@@ -47,7 +49,10 @@ pg_isready -q || { echo "ankamon: PostgreSQL ${dbinit_pg_bekleme} sn içinde aç
 # superuser'la bağlanıp rol+veritabanını yeniden adlandırırız. Kendi rolünü yeniden adlandıramadığından
 # geçici superuser (ankamon_migrate) kullanılır; TimescaleDB arka plan işçileri yeniden bağlanmasın diye
 # önce ALLOW_CONNECTIONS false + oturum kesme (bkz. not). SCRAM parola yeniden adlandırmada korunur.
-if PGUSER=tihamon psql -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname='tihamon'" 2>/dev/null | grep -q 1 \
+# Önce 'ankamon' denenir: bağlanabiliyorsa göç çoktan bitmiştir. Eski adla her açılışta denemek PostgreSQL günlüğüne
+# «password authentication failed for user "tihamon"» yazdırıyordu (log penceresi, 2026-12-25).
+if ! psql -d postgres -tAc "SELECT 1" >/dev/null 2>&1 \
+   && PGUSER=tihamon psql -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname='tihamon'" 2>/dev/null | grep -q 1 \
    && ! PGUSER=tihamon psql -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname='ankamon'" 2>/dev/null | grep -q 1; then
     echo "ankamon: eski 'tihamon' rol/veritabanı 'ankamon'a göç ediliyor…"
     PGUSER=tihamon psql -d postgres -q -v ON_ERROR_STOP=1 \

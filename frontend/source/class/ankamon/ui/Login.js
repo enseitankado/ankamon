@@ -76,9 +76,10 @@ qx.Class.define("ankamon.ui.Login", {
     card.add(this.__message);
     card.add(this.__waitLine);
     card.add(this.__button);
-    // Oturum açmadan istemci ekleme (kullanıcı isteği 2026-12-01): ankamon parolasıyla 15 dk'lık, tek cihazlık katılım komutu.
+    // Oturum açmadan istemci ekleme (kullanıcı isteği 2026-12-01, 2026-12-25): ankamon parolasıyla ya da — ankamon dışında yetkili kullanıcı
+    // varsa — istemci ekleme yetkisi olan kullanıcının adı ve parolasıyla (bkz. ui.devices.EnrollLoginDialog).
     const enroll = new qx.ui.form.Button("İstemci ekle…").set({
-      toolTipText: "Yeni bir bilgisayarı Ankamon'a katmak için kurulum komutu verir (ankamon kullanıcısının parolası sorulur)"
+      toolTipText: "Yeni bir bilgisayarı Ankamon'a katmak için kurulum komutu verir (istemci ekleme yetkisi olan bir kullanıcının parolası sorulur)"
     });
     enroll.addListener("execute", () => ankamon.ui.devices.EnrollLoginDialog.open());
     card.add(enroll);

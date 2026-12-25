@@ -359,6 +359,13 @@ def _sweep(conn) -> None:
             _sweep_one(conn, net, index, len(nets))
         except Exception:  # bir ağın hatası (ör. arabirim tam o an düştü) ötekilerin taramasını durdurmasın
             log.exception("varlık taraması hatası: %s", net["cidr"])
+    # Kapsam dışı bloklarda görülenlere IP ile ulaşılıyor mu (Varlıklar ▸ Erişim «Yalnız görünür» — kullanıcı isteği 2026-12-25).
+    targets = store.reach_targets(conn)
+    if targets:
+        reachable = probe.ip_reachable([t["ip"] for t in targets])
+        if reachable is not None:
+            log.info("IP erişimi: kapsam dışı %d cihaza bakıldı, %d tanesine ulaşılıyor, %d değişiklik", len(targets),
+                     len(reachable), store.apply_reach(conn, targets, reachable))
     # Tarama sonu: boş takma adları Cihazlar'dan ve bilinen takma adlardan (net_known_aliases) doldur.
     filled = store.fill_labels(conn)
     if filled:

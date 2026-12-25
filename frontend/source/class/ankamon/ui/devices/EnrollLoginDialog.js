@@ -26,8 +26,10 @@
  */
 
 /**
- * Giriş ekranı ▸ "İstemci ekle" (kullanıcı isteği 2026-12-01): oturum açmadan, sistem sahibinin (ankamon) parolasıyla 60 dakikalık
- * katılım komutu (POST /enroll/login — backend EnrollApi::createFromLogin). Parola saklanmaz. Komut penceresi, ev hanımı bir
+ * Giriş ekranı ▸ "İstemci ekle" (kullanıcı isteği 2026-12-01): oturum açmadan 60 dakikalık katılım komutu (POST /enroll/login —
+ * backend EnrollApi::createFromLogin). İstemci ekleme yetkisi ankamon dışında birine de verilmişse kullanıcı adı ve parola birlikte,
+ * verilmemişse yalnız ankamon parolası sorulur (kullanıcı isteği 2026-12-25; GET /enroll/login ask_username). Varlık erişimi
+ * gruplarla sınırlı kullanıcının birden çok grubu varsa grup da sorulur. Parola saklanmaz. Komut penceresi, ev hanımı bir
  * kullanıcının bile izleyebileceği sadelikte tutulur (kullanıcı isteği 2026-12-01): YALNIZ bu bilgisayarın işletim sistemine
  * özgü komut ve adım adım çalıştırma talimatı gösterilir; teknik ayrıntı (OpenSSH, anahtar…) yazılmaz.
  * Talimat sunucudan gelir (kullanıcı isteği 2026-12-07, teshis.htm — backend Core/EnrollPlatform::howto): sunucu istek
@@ -46,9 +48,27 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
 
   statics: {
     WATCH_MS: 1500,
+    /** Kullanıcı adının sorulup sorulmayacağı bu sürede öğrenilemezse pencere beklemeden açılır (sunucu gerekirse yine ister). */
+    ASK_MS: 1500,
+    /** Pencere açılmadan sunucuya soruluyor (bkz. open): düğmeye üst üste basılınca ikinci pencere açılmaz. */
+    __opening: false,
 
     /** @param desktop {qx.ui.window.Desktop?} pencerelerin açılacağı yer (kilit ekranı); verilmezse uygulamanın kökü */
-    open(desktop = null) {
+    async open(desktop = null) {
+      if (this.__opening) {
+        return;
+      }
+      this.__opening = true;
+      let ask = false;
+      try {
+        const answer = await Promise.race([ankamon.io.Api.get("/enroll/login"),
+          new Promise(resolve => setTimeout(() => resolve(null), this.ASK_MS))]);
+        ask = !!(answer && answer.ask_username);
+      } catch (e) {
+        ask = false; // sunucu kullanıcı adı isterse yanıtında söyler (need_username)
+      } finally {
+        this.__opening = false;
+      }
       const win = ankamon.ui.Dialog.window("İstemci ekle", 440);
       if (desktop) {
         desktop.add(win);
@@ -57,12 +77,33 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
       win.set({ contentPadding: 12, layout: new qx.ui.layout.VBox(10), resizable: true });
       const label = (html, extra) => new qx.ui.basic.Label(html).set(Object.assign({ rich: true, wrap: true, selectable: true }, extra));
       win.add(label("Yeni bir bilgisayarı Ankamon'a katmak için <b>60 dakika</b> geçerli bir kurulum komutu verilir. " +
-        "Bu komutla eklenen bilgisayar <b>Varlıklar listesine otomatik olarak eklenir</b> (yönetici onayı beklenmez). " +
-        "Devam etmek için <b>ankamon</b> kullanıcısının parolasını yazın."));
-      const password = new qx.ui.form.PasswordField().set({ placeholder: "ankamon kullanıcısının parolası" });
+        "Bu komutla eklenen bilgisayar <b>Varlıklar listesine otomatik olarak eklenir</b> (yönetici onayı beklenmez)."));
+      const who = label("");
+      const username = new qx.ui.form.TextField().set({ placeholder: "Kullanıcı adı" });
+      const password = new qx.ui.form.PasswordField();
+      const groupLabel = label("İstemcinin ekleneceği varlık grubu:", { visibility: "excluded" });
+      const group = new qx.ui.form.SelectBox().set({ visibility: "excluded" });
       const message = label("", { textColor: "error", visibility: "excluded" });
-      win.add(password);
-      win.add(message);
+      const showUsername = on => {
+        ask = on;
+        username.setVisibility(on ? "visible" : "excluded");
+        password.setPlaceholder(on ? "Parola" : "ankamon kullanıcısının parolası");
+        who.setValue(on ? "Devam etmek için <b>istemci ekleme yetkisi olan</b> bir Ankamon kullanıcısının adını ve parolasını yazın."
+          : "Devam etmek için <b>ankamon</b> kullanıcısının parolasını yazın.");
+      };
+      showUsername(ask);
+      [who, username, password, groupLabel, group, message].forEach(widget => win.add(widget));
+      // Birden çok grupta yetkisi olan kısıtlı kullanıcı: sunucu grup listesiyle yanıt verir, parola yeniden yazılmaz.
+      const showGroups = groups => {
+        group.removeAll().forEach(item => item.dispose());
+        groups.forEach(g => group.add(new qx.ui.form.ListItem(g.name, null, g.id)));
+        groupLabel.show();
+        group.show();
+      };
+      username.addListener("input", () => { // listelenen gruplar önceki kullanıcınındır
+        groupLabel.exclude();
+        group.exclude();
+      });
       const make = new qx.ui.form.Button("Komut üret");
       const close = new qx.ui.form.Button("Kapat");
       close.addListener("execute", () => win.close());
@@ -73,7 +114,15 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
         make.setEnabled(false);
         message.exclude();
         try {
-          const res = await ankamon.io.Api.post("/enroll/login", { password: password.getValue() || "" });
+          const body = { password: password.getValue() || "" };
+          if (ask) {
+            body.username = (username.getValue() || "").trim();
+          }
+          const picked = group.isVisible() ? group.getSelection()[0] : null;
+          if (picked) {
+            body.group_id = picked.getModel();
+          }
+          const res = await ankamon.io.Api.post("/enroll/login", body);
           if (!win.isDisposed()) {
             win.close();
             this.__show(res, label, desktop);
@@ -82,16 +131,26 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
           if (!win.isDisposed()) {
             message.setValue(qx.bom.String.escape(e.message));
             message.show();
-            password.setValue("");
-            password.focus();
             make.setEnabled(true);
+            const data = e.data || {};
+            if (Array.isArray(data.groups)) {
+              showGroups(data.groups);
+              group.focus();
+              return;
+            }
+            if (data.need_username) {
+              showUsername(true); // yetki, pencere açıldıktan sonra verilmiş
+            }
+            password.setValue("");
+            (ask && !(username.getValue() || "").trim() ? username : password).focus();
           }
         }
       };
       make.addListener("execute", submit);
+      username.addListener("keypress", e => e.getKeyIdentifier() === "Enter" && password.focus());
       password.addListener("keypress", e => e.getKeyIdentifier() === "Enter" && submit());
       ankamon.ui.Dialog.buttons(win, [make, close]);
-      win.addListenerOnce("appear", () => password.focus());
+      win.addListenerOnce("appear", () => (ask ? username : password).focus());
       win.open();
     },
 
@@ -126,7 +185,7 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
       } else {
         win.add(label("Bu bilgisayarı Ankamon'a eklemek için aşağıdaki adımları izleyin."));
       }
-      // Otomatik ekleme bilgisi (kullanıcı isteği 2026-12-04): ankamon parolasıyla alınan komut auto_approve taşır
+      // Otomatik ekleme bilgisi (kullanıcı isteği 2026-12-04): giriş ekranından alınan komut auto_approve taşır
       // (EnrollApi::createFromLogin → done otomatik onay); bilgisayar yönetici onayı beklemeden Varlıklar'a girer.
       // Komut bu bilgisayarın adresine bağlıdır (bind_ip): başka bilgisayarda çalıştırılırsa onay yöneticiye kalır.
       const auto = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" })).set({ padding: [8, 10],
@@ -134,7 +193,7 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
       auto.add(new qx.ui.basic.Label("ℹ").set({ font: "app-title", textColor: "app-header" }));
       auto.add(label("Komut çalışıp bitince bu bilgisayar <b>yönetici onayı beklemeden Ankamon'un Varlıklar listesine " +
         "otomatik olarak eklenir</b> ve Ankamon'dan yönetilebilir olur.", { toolTipText:
-        "Ankamon parolasıyla alınan komut otomatik onay taşır. Komut yalnız bu pencereyi açtığınız bilgisayar için geçerlidir; " +
+        "Giriş ekranından alınan komut otomatik onay taşır. Komut yalnız bu pencereyi açtığınız bilgisayar için geçerlidir; " +
         "başka bir bilgisayarda çalıştırılırsa güvenlik gereği otomatik eklenmez, yönetici Varlıklar listesinden onaylar." }), { flex: 1 });
       if (!blocked) {
         win.add(auto);

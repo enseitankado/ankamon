@@ -423,7 +423,12 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
                 return
             self.gate = vncauth.NoneGate()
             self.cfilter = vncauth.ClientFilter()
-            await self.write_message(self.gate.greeting(), binary=True)
+            try:
+                await self.write_message(self.gate.greeting(), binary=True)
+            except tornado.websocket.WebSocketClosedError:   # tarayıcı tam bu sırada kapattı: olağan son
+                if self.proc.returncode is None:
+                    self.proc.kill()
+                return
         elif self.family == "linux":
             await self._start_input_lock(device["name"], env, target)
         asyncio.ensure_future(self._pump(device["name"]))

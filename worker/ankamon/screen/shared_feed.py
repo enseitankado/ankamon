@@ -97,6 +97,23 @@ class FeedRefused(Exception):
         self.reason = reason
 
 
+async def _until_first_ends(*directions) -> None:
+    """Tünelin iki yönünü birlikte yürütür; biri bitince öbürünü iptal eder ve ikisinin de sonucunu okur.
+
+    asyncio.wait görevlerin istisnasını yükseltmez: okunmayan her bağlantı kopması loga «Task exception was never retrieved»
+    + ConnectionResetError olarak düşüyordu (log penceresinin en sık hatası, 2026-12-25). Kopma olağan sondur; başka bir
+    hata ise loglanır."""
+    tasks = [asyncio.ensure_future(d) for d in directions]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in tasks:
+            task.cancel()
+        for result in await asyncio.gather(*tasks, return_exceptions=True):
+            if isinstance(result, Exception) and not isinstance(result, OSError):   # ConnectionError da OSError'dır
+                log.error("ekran tüneli beklenmedik hatayla durdu", exc_info=result)
+
+
 class ScreenFeed:
     """(cihaz, profil) başına tek yayın. start(): cihazda x11vnc + SSH tüneli + yerel çoğaltıcı."""
 
@@ -164,10 +181,7 @@ class ScreenFeed:
                     await proc.stdin.drain()
 
             try:
-                await asyncio.wait([asyncio.ensure_future(down()), asyncio.ensure_future(up())],
-                                   return_when=asyncio.FIRST_COMPLETED)
-            except (ConnectionError, OSError):
-                pass
+                await _until_first_ends(down(), up())
             finally:
                 if proc.returncode is None:
                     proc.kill()

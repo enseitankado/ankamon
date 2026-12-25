@@ -134,7 +134,7 @@ class Watch:
             message = f"Python hatası: {lines[-1].strip()}"  # son satır istisnanın kendisidir
         elif lines and lines[-1] and not lines[-1][:1].isspace() and "Traceback" in detail:
             message += f" — {lines[-1].strip()}"
-        if rules.is_noise(source, message):
+        if level == rules.MANUAL or rules.is_noise(source, message):
             return
         self.emit(level, source, message, detail)
 

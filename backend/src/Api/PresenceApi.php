@@ -30,6 +30,7 @@ declare(strict_types=1);
 
 namespace Ankamon\Api;
 
+use Ankamon\Core\ApiError;
 use Ankamon\Core\Db;
 use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
@@ -49,6 +50,43 @@ final class PresenceApi
 {
     /** Göç 126 PRESENCE_STALE ile aynı: son görülme bundan eskiyse açık aralık «sürüyor» sayılmaz (tarayıcı durmuş). */
     private const STALE_SECONDS = 1200;
+
+    /**
+     * GET /api/network/devices/{id}/presence?days= — tek varlığın açık/kapalı tarihçesi (Cihaz ayrıntıları; kullanıcı isteği
+     * 2026-12-25). index()'ten ayrı: orada yalnız yönetilen cihazlar vardır; bu uç yalnız görünür (ARP duyumu) varlık dahil bütün
+     * Varlıklar satırları içindir ve «Ağ» yetkisi ister.
+     * Yanıt: {"since": bilginin başladığı an, "up": [[başlangıç, bitiş|null], …] (yeniden eskiye), "now"}
+     */
+    public function asset(Request $request, array $user): array
+    {
+        $days = $request->queryInt('days', 30, 1, 366);
+        $device = Db::one(
+            "SELECT d.mac::text AS mac, d.online, extract(epoch FROM d.last_seen_at)::bigint AS last_seen_at,
+                    extract(epoch FROM LEAST((SELECT min(p.started_at) FROM net_presence p WHERE p.mac = d.mac),
+                        GREATEST((SELECT value FROM task_cursors WHERE name = 'net_presence.since'), d.first_seen_at)))::bigint AS since
+               FROM net_devices d WHERE d.id = ?",
+            [$request->arg('id')]
+        ) ?? throw ApiError::notFound();
+        if (!PrivilegedMode::active($user) && PrivilegedMode::isHiddenMac($device['mac'])) {
+            throw ApiError::notFound();   // gizli cihaz, ayrıcalıklı olmayan kullanıcı için yoktur
+        }
+        $now = time();
+        $live = $device['online'] && (int) $device['last_seen_at'] > $now - self::STALE_SECONDS;
+        $up = [];
+        foreach (Db::all(
+            "SELECT extract(epoch FROM started_at)::bigint AS a, extract(epoch FROM ended_at)::bigint AS b FROM net_presence
+              WHERE mac = ?::macaddr AND (ended_at IS NULL OR ended_at > now() - make_interval(days => ?))
+              ORDER BY started_at DESC LIMIT 500",
+            [$device['mac'], $days]
+        ) as $row) {
+            $start = (int) $row['a'];
+            $end = $row['b'] !== null ? (int) $row['b'] : ($live ? null : max($start, (int) $device['last_seen_at']));
+            if ($end === null || $end > $start) {
+                $up[] = [$start, $end];
+            }
+        }
+        return ['since' => $device['since'] === null ? null : (int) $device['since'], 'up' => $up, 'now' => $now];
+    }
 
     public function index(Request $request, ?array $user = null): array
     {

@@ -62,23 +62,29 @@ qx.Class.define("ankamon.ui.Toast", {
       ".ank-toast .act{flex:none;margin:-3px 0;padding:3px 10px;border:1px solid var(--bd);border-radius:6px;background:none;color:inherit;font:inherit;font-size:13px;white-space:nowrap}",
       ".ank-toast .act:hover{background:color-mix(in srgb,currentColor 9%,transparent)}.ank-toast .act:active{background:color-mix(in srgb,currentColor 18%,transparent)}",
       ".ank-toast .act:focus-visible{outline:2px solid var(--tone);outline-offset:1px}",
+      // Bir pencerenin ortasındaki balonlar (opts.over): yer __overLayer'da verilir.
+      ".ank-toasts.over{right:auto;bottom:auto;transform:translate(-50%,-50%);align-items:center}",
       "@keyframes ank-toast-in{from{opacity:0;transform:translateY(10px)}}",
       "@media (prefers-reduced-motion:reduce){.ank-toast{animation:none;transition:none}}"
     ].join(""),
 
     __layer: null,
+    /** Pencere ortası katmanı (opts.over). */
+    __over: null,
 
     /**
      * @param message {String} düz metin (kaçışı burada yapılır); opts.html verilirse olduğu gibi HTML
      * @param opts {Map?} {kind: "ok" (varsayılan) | "info" | "warn", html: Boolean, ms: süre, action: {label, run: () → void},
-     *   sticky: true → süren bir durumdur: kendiliğinden kaybolmaz, × yok; durum bitince çağıran hideToast(balon) ile kaldırır}
+     *   sticky: true → süren bir durumdur: kendiliğinden kaybolmaz, × yok; durum bitince çağıran hideToast(balon) ile kaldırır,
+     *   over: {qx.ui.core.Widget} → sağ altta değil bu pencerenin ortasında (iletinin konusu ekrandaki pencereyse; kullanıcı isteği
+     *   2026-12-25). Pencere görünmüyorsa olağan yerinde}
      * @return {Element} balon
      */
     show(message, opts = {}) {
       const T = ankamon.ui.Toast;
       const [icon, role] = T.KINDS[opts.kind] || T.KINDS.ok;
       const html = opts.html ? String(message) : qx.bom.String.escape(String(message));
-      const layer = T.__ensureLayer();
+      const layer = T.__overLayer(opts.over) || T.__ensureLayer();
       const same = [...layer.children].find(el => el.__html === html && !el.classList.contains("out"));
       if (same) {
         same.__arm();
@@ -148,6 +154,26 @@ qx.Class.define("ankamon.ui.Toast", {
         document.body.appendChild(T.__layer);
       }
       return T.__layer;
+    },
+
+    /** Pencerenin ortasına konmuş katman (balonlar oradan yığılır); pencere yoksa ya da görünmüyorsa null. */
+    __overLayer(widget) {
+      const el = widget && !widget.isDisposed() && widget.isSeeable() && widget.getContentElement().getDomElement();
+      if (!el) {
+        return null;
+      }
+      const T = ankamon.ui.Toast;
+      T.__ensureLayer(); // biçem sayfası
+      if (!T.__over || !T.__over.isConnected) {
+        T.__over = document.createElement("div");
+        T.__over.className = "ank-toasts over";
+        T.__over.setAttribute("aria-live", "polite");
+        document.body.appendChild(T.__over);
+      }
+      const box = el.getBoundingClientRect();
+      T.__over.style.left = `${Math.round(box.left + box.width / 2)}px`;
+      T.__over.style.top = `${Math.round(box.top + box.height / 2)}px`;
+      return T.__over;
     },
 
     /** Balonun renkleri: temanın yüzeyi ve ona okunur yazı (bazı temalarda yazı rengi zeminle aynı koyulukta tanımlı). */

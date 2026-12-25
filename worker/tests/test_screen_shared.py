@@ -25,6 +25,7 @@
 """Ortak önizleme yayını (screen/shared_feed.join) ve varlık grubu yetkisi bekçisi (screen/scope_guard)."""
 
 import asyncio
+import gc
 import types
 import unittest
 from unittest import mock
@@ -196,6 +197,44 @@ class _Handler:
         self.closed = code
 
 
+class TunnelEndTest(unittest.IsolatedAsyncioTestCase):
+    """Tünelin bir yönü kopunca (cihaz ya da çoğaltıcı kapandı) loga okunmamış istisna düşmez (2026-12-25)."""
+
+    async def _run(self, *directions):
+        unread = []
+        asyncio.get_running_loop().set_exception_handler(lambda loop, context: unread.append(context["message"]))
+        await asyncio.wait_for(shared_feed._until_first_ends(*directions), 2)
+        gc.collect()
+        await asyncio.sleep(0)
+        return unread
+
+    async def test_reset_is_silent_and_other_direction_is_cancelled(self):
+        ended = []
+
+        async def reset():
+            raise ConnectionResetError(104, "Connection reset by peer")
+
+        async def waiting():
+            try:
+                await asyncio.sleep(60)
+            finally:
+                ended.append(True)
+        with self.assertNoLogs("ankamon.screen.shared", "ERROR"):
+            self.assertEqual(await self._run(reset(), waiting()), [])
+        self.assertEqual(ended, [True])
+
+    async def test_both_directions_may_break(self):
+        async def reset():
+            raise ConnectionResetError("Connection lost")
+        self.assertEqual(await self._run(reset(), reset()), [])
+
+    async def test_unexpected_error_is_logged(self):
+        async def broken():
+            raise ValueError("beklenmedik")
+        with self.assertLogs("ankamon.screen.shared", "ERROR"):
+            self.assertEqual(await self._run(broken(), asyncio.sleep(60)), [])
+
+
 class ScopeGuardTest(unittest.TestCase):
     def _run(self, handlers, rows, unconsented=()):
         with mock.patch.object(session_lock_guard, "_tracked", handlers), \
@@ -209,7 +248,9 @@ class ScopeGuardTest(unittest.TestCase):
         self.assertEqual(scope_guard.need("/screen/ws/perf/7", False), (7, scope_guard.READ))
         self.assertEqual(scope_guard.need("/screen/ws/chat/7", False), (7, scope_guard.MANAGE))
         # Eklenti uçlarını (ör. mic/cam) çekirdek adıyla bilmez: varsayılan Okuma; ext.manage_kinds "yönetme" derse Yönetme.
-        self.assertEqual(scope_guard.need("/screen/ws/mic/7", False), (7, scope_guard.READ))
+        # (Kurulu eklentiler okunmasın: godmode'un kurulu olduğu makinede test bozuluyordu.)
+        with mock.patch.object(scope_guard.ext, "manage_kinds", frozenset):
+            self.assertEqual(scope_guard.need("/screen/ws/mic/7", False), (7, scope_guard.READ))
         with mock.patch.object(scope_guard.ext, "manage_kinds", lambda: {"mic", "cam"}):
             self.assertEqual(scope_guard.need("/screen/ws/mic/7", False), (7, scope_guard.MANAGE))   # ortam sesi/görüntüsü
             self.assertEqual(scope_guard.need("/screen/ws/cam/7", False), (7, scope_guard.MANAGE))

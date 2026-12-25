@@ -35,6 +35,7 @@
 # /run/ankamon/backup-status.json'a yazılır. Dosyalar önce .tmp olarak yazılır, diske eşitlenip yeniden adlandırılır:
 # yarıda kesilen yedek geçerli görünmez.
 set -u
+export PGAPPNAME=ankamon-backup   # adı «psql» olan oturumun hatası log penceresine yazılmaz (logwatch/rules.py)
 
 DIR="${BACKUP_DIR:-/backups}"
 HERE=$(dirname "$0")

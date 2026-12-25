@@ -37,4 +37,5 @@ exec su-exec postgres postgres -D "$PGDATA" \
     -c wal_compression=on -c max_wal_size=1GB -c checkpoint_timeout=5min \
     -c shared_preload_libraries=timescaledb \
     -c timescaledb.telemetry_level=off \
+    -c log_line_prefix='%m [%p] app=%a ' \
     -c log_min_duration_statement=2000

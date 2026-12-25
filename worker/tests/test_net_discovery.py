@@ -34,6 +34,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 from ankamon.netscan import discovery as d  # noqa: E402
+from ankamon.netscan import probe  # noqa: E402
 
 _XML = """<?xml version="1.0"?><nmaprun><prescript><script id="broadcast-dhcp-discover" output="x">
 <table key="Response 1 of 1"><elem key="Interface">eth0</elem><elem key="IP Offered">192.168.3.20</elem>
@@ -67,6 +68,15 @@ class DiscoveryTest(unittest.TestCase):
         self.assertEqual(d.scan_targets("192.168.0.0/21", ["192.168.0.0/24", "192.168.0.0/21", "10.0.0.0/8"]),
                          ["192.168.1.0/24", "192.168.2.0/23", "192.168.4.0/22"])
         self.assertEqual(d.scan_targets("10.0.8.0/24", []), ["10.0.8.0/24"])
+
+    def test_parse_up(self):
+        """Varlıklar ▸ Erişim (2026-12-25): yalnız yanıt veren adresler ulaşılır sayılır; bozuk çıktı «ölçülemedi»dir."""
+        host = ('<host><status state="%s" reason="%s"/><address addr="%s" addrtype="ipv4"/>'
+                '<address addr="AA:BB:CC:00:00:01" addrtype="mac"/></host>')
+        xml = "<nmaprun>" + host % ("up", "reset", "192.168.3.5") + host % ("down", "no-response", "192.168.3.6") + "</nmaprun>"
+        self.assertEqual(probe.parse_up(xml), {"192.168.3.5"})
+        self.assertEqual(probe.parse_up("<nmaprun></nmaprun>"), set())
+        self.assertIsNone(probe.parse_up("<nmaprun>"))
 
     def test_dhcp_xml(self):
         offers = d.parse_dhcp_xml(_XML)
