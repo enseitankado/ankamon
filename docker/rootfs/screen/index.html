@@ -2343,10 +2343,20 @@ if (io) {
 
 // Ağ arabirimi simgeleri (renk currentColor — CSS .net svg / .up).
 
-/** USB simgesinin ipucu: her aygıt (üretici/model, boyut, seri) ve bölümleri (dosya sistemi, etiket, bağlama, dolu/boş). */
+/** Takılı USB disklerin birim adları (volume label), aygıt ve bölüm sırasıyla. Hiç adı olmayan aygıt da sayılır. */
+function usbLabels(list) {
+  return list.flatMap(d => {
+    const labels = (d.parts || []).map(p => (p.label || "").trim()).filter(Boolean);
+    return labels.length ? labels : ["(adsız disk)"];
+  });
+}
+/**
+ * USB simgesinin ipucu: EN BAŞTA takılı disklerin birim adları, birden fazlaysa hepsi alt alta (kullanıcı isteği 2026-12-26);
+ * ardından her aygıt (üretici/model, boyut, seri) ve bölümleri (dosya sistemi, etiket, bağlama, dolu/boş).
+ */
 function usbHint(list) {
   const gb = b => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.round(b / 1e6) + " MB";
-  const lines = [list.length > 1 ? `Takılı USB depolama: ${list.length} aygıt` : "Takılı USB depolama"];
+  const lines = [...usbLabels(list), "", list.length > 1 ? `Takılı USB depolama: ${list.length} aygıt` : "Takılı USB depolama"];
   for (const d of list) {
     // Windows'ta ad "PhysicalDrive<N>" (Windows eklentisinin probe.ps1'i — Disk Yönetimi'ndeki «Disk N»), Linux'ta /dev/sdX.
     const dev = /^PhysicalDrive\d+$/.test(d.name) ? "Disk " + d.name.slice(13) : "/dev/" + d.name;
