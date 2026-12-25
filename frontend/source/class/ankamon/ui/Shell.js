@@ -836,7 +836,6 @@ qx.Class.define("ankamon.ui.Shell", {
       this.__openFirstNavMatch();
     },
 
-    /** Menü düğümüne tıklama: seçili değilse seçilir; seçiliyse ağaçtaki «yeniden tıklama» (yenile) davranışı. */
     /**
      * Açık sayfa (ağaçtaki seçim) bu düğümün kendisi ya da altında mı. Açık düğüme yeniden tıklanınca katlanıp
      * katlanmayacağına bakılır (kullanıcı isteği 2026-12-25; yerleşik ağaç __installFoldOnRetap, kart menü ui.TazeNav).
@@ -888,6 +887,7 @@ qx.Class.define("ankamon.ui.Shell", {
       }, this, true);
     },
 
+    /** Menü düğümüne tıklama: seçili değilse seçilir; seçiliyse ağaçtaki «yeniden tıklama» (yenile) davranışı. */
     navActivate(item) {
       if (this.__tree.isSelected(item)) {
         item.fireEvent("tap");

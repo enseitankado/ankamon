@@ -179,6 +179,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
     this.__scriptPage = new qx.ui.tabview.Page("Yükleme betiği").set({ layout: new qx.ui.layout.VBox(10) });
     tabs.add(this.__selPage);
     tabs.add(this.__scriptPage);
+    tabs.addListener("changeSelection", () => qx.event.Timer.once(() => this.__fitWidth(), this, 0));
     win.add(tabs, { flex: 1 });
     this.__body = new qx.ui.container.Composite(new qx.ui.layout.VBox(10));
     this.__scriptPage.add(this.__body, { flex: 1 });
@@ -353,31 +354,6 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       this.__fitWidth();
     },
 
-    /**
-     * Pencereyi satırlara sığacak kadar genişletir (kullanıcı isteği 2026-12-25: sütunlar satır kırmasın); yalnız büyütür, ekranı
-     * aşmaz. Durum metni değişince de çağrılır.
-     */
-    __fitWidth() {
-      qx.event.Timer.once(() => {
-        const win = this.__win;
-        if (this.isDisposed() || !win || win.isDisposed() || !this.__grid) {
-          return;
-        }
-        qx.ui.core.queue.Manager.flush();
-        const hint = this.__grid.getSizeHint();
-        const max = qx.bom.Viewport.getWidth() - 40;
-        const want = Math.min(max, hint.width + 90);   // pencere ve sekme dolguları + kaydırma çubuğu
-        const now = win.getBounds() ? win.getBounds().width : win.getWidth();
-        if (want > now) {
-          win.setWidth(want);
-          const left = win.getBounds() ? win.getBounds().left : 0;
-          if (left + want > max + 20) {
-            win.moveTo(Math.max(20, max + 20 - want), win.getBounds().top);
-          }
-        }
-      }, this, 0);
-    },
-
     __osText(r) {
       const esc = qx.bom.String.escape;
       if (r.family) {
@@ -391,7 +367,8 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
      * tamamı ve sunucunun özgün çıktısı (detail) «Ayrıntı» penceresindedir (kullanıcı isteği 2026-12-25).
      */
     __setState(r, state, text, detail = "") {
-      const MAX = state === "busy" ? 80 : 96;
+      // Genel neden cümleleri (__cause, en uzunu ~100 karakter) kesilmeden sığar; tanınmayan uzun çıktı kısaltılır.
+      const MAX = state === "busy" ? 90 : 120;
       const full = String(text || "");
       const shown = full.length > MAX ? full.slice(0, MAX - 1).trimEnd() + "…" : full;
       const extra = shown !== full && !String(detail).includes(full) ? full + (detail ? "\n\n" + detail : "") : detail;
@@ -425,7 +402,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       win.set({ resizable: true, height: 460 });
       const esc = qx.bom.String.escape;
       win.add(new qx.ui.basic.Label(`<b>${esc(r.text || "")}</b>`).set({ rich: true, wrap: true, selectable: true }));
-      const area = new qx.ui.form.TextArea(String(r.detail || "")).set({ readOnly: true, font: "app-mono", wrap: false });
+      const area = new qx.ui.form.TextArea(String(r.detail || "")).set({ readOnly: true, font: "app-mono", wrap: true });   // uzun satır yana kaçmasın
       win.add(area, { flex: 1 });
       const copy = new qx.ui.form.Button("Kopyala");
       copy.addListener("execute", async () => {
@@ -666,6 +643,9 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
      * Pencereyi içeriğin sığacağı genişliğe açar (ekranı aşmadan); daraltmaz. qooxdoo sığmayan içeriği kırpmaz: pencerenin iç
      * bölmesi (pane) içeriğin en küçük genişliğine büyüyüp pencerenin dışına taşar (tarayıcıda ölçüldü: pencere 760, bölme 858).
      * Taşma = bölmenin genişliği − pencerenin iç genişliği.
+     * «Seçili cihazlar» listesi kaydırma kabındadır: kap taşmayı yatay kaydırma çubuğuyla yutar, bölme taşmaz. Sütunlar satır
+     * kırmasın ve Durum kesilmesin diye (kullanıcı isteği 2026-12-25) ızgaranın istediği genişliğin kabın görünen genişliğini
+     * aştığı kadarı da taşmadır. Satırlar çizilince, durum metni değişince ve sekme değişince çağrılır.
      */
     __fitWidth() {
       const win = this.__win;
@@ -683,7 +663,12 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         return;
       }
       const insets = win.getInsets();
-      const overflow = pane.width - (own.width - insets.left - insets.right);
+      let overflow = pane.width - (own.width - insets.left - insets.right);
+      const grid = this.__grid;
+      const view = grid && grid.isSeeable() ? grid.getLayoutParent().getBounds() : null;
+      if (view) {
+        overflow = Math.max(overflow, grid.getSizeHint().width - view.width);
+      }
       if (overflow <= 0) {
         return;
       }
