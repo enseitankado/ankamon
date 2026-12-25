@@ -104,7 +104,7 @@ qx.Class.define("ankamon.ui.ThemePicker", {
       ".ankp-bar i{width:11px;height:11px;border-radius:3px;background:currentColor;opacity:.8}",
       ".ankp.kart .ankp-list{flex:1;min-width:0;padding:6px 5px}",
       ".ankp-logo{display:flex;align-items:center;gap:4px;font-weight:700;padding:0 4px 5px}.ankp-logo i{width:6px;height:6px;border-radius:50%}",
-      ".ankp-find{height:18px;border:1px solid var(--k-inp-bd);border-radius:min(var(--k-rr),9px);background:var(--k-inp-bg);box-shadow:var(--k-inp-sh);color:var(--k-mut);font-size:9px;padding:3px 7px;margin-bottom:4px}",
+      ".ankp-find{height:18px;border:1px solid var(--k-inp-bd);border-radius:min(var(--k-rr),9px);background:var(--k-inp-bg);box-shadow:var(--k-inp-sh);color:var(--k-inp-mut);font-size:9px;padding:3px 7px;margin-bottom:4px}",
       ".ankp.kart .ankp-row{border-radius:min(var(--k-rr),11px);padding:0 6px}",
       ".ankp.kart .ankp-row i{color:var(--k-ic)}.ankp.kart .ankp-row.sel i{color:inherit}",
       ".ankp.kart .ankp-row.sel{background:var(--k-on-bg);color:var(--k-on-fg);box-shadow:var(--k-on-sh)}",
@@ -115,7 +115,7 @@ qx.Class.define("ankamon.ui.ThemePicker", {
       ".ankp.kart.bars .ankp-row.top:not(.sel){background:var(--k-bar-row)}",
       ".ankp.kart.box .ankp-row.end{background:var(--k-box-bg);color:var(--k-box-fg);margin-top:5px}",
       ".ankp.kart.tiles .ankp-row i,.ankp.kart.duotone .ankp-row i{outline:3px solid #F0F2F6}.ankp.kart.duotone .ankp-row i{outline-color:var(--k-tile)}.ankp.kart.tiles .ankp-row.sel i{outline:0}",
-      ".ankp.kart.hues .ankp-row.top i{width:12px;height:12px;border-radius:50%;opacity:1;background:#7CC4F8}.ankp.kart.hues .ankp-row.in i{background:#45DDB9}.ankp.kart.hues .ankp-row.end i{background:#FFD23F}",
+      ".ankp.kart.hues .ankp-row.top i{width:12px;height:12px;border-radius:var(--k-disc-rad);opacity:1;box-shadow:var(--k-disc-sh)}",
       ".ankp.kart .ankp-main{border:1px solid var(--stage-bd);border-radius:min(var(--k-rad),14px);background:var(--stage);box-shadow:var(--k-card-sh)}"
     ].join(""),
 
@@ -176,7 +176,7 @@ qx.Class.define("ankamon.ui.ThemePicker", {
       if (!spec && meta.font.fonts.default) {
         family = [].concat(meta.font.fonts.default.family || []).join(",");
       }
-      const row = (label, c = "", badge = "") => `<div class="ankp-row ${c}"><i></i>${label}${badge && `<em>${badge}</em>`}</div>`;
+      const row = (label, c = "", badge = "", disc = "") => `<div class="ankp-row ${c}"><i${disc && ` style="background:${disc}"`}></i>${label}${badge && `<em>${badge}</em>`}</div>`;
       let navHtml;
       if (entry.taze) {
         const layout = spec ? spec.nav : {};
@@ -188,10 +188,11 @@ qx.Class.define("ankamon.ui.ThemePicker", {
           vars.panel = "transparent";
         }
         cls += " kart" + ["duo", "box", "tiles", "duotone", "caps", "bars", "hues"].filter(k => layout[k]).map(k => " " + k).join("") + (spec ? ` ankp-${entry.ank}` : "");
+        const disc = id => (layout.hues ? ankamon.ui.TazeNav.hue(layout.hues, id).disc : "");
         navHtml = (layout.duo ? `<div class="ankp-bar">${"<i></i>".repeat(5)}</div>` : "") + '<div class="ankp-list"><div class="ankp-logo">' +
           (layout.logo === "dots" ? ["#F0655A", "#F6BE4F", "#62C554"].map(c => `<i style="background:${c}"></i>`).join("") : "") + "Ankamon</div>" +
-          '<div class="ankp-find">Menüde ara…</div>' + row("Genel bakış", "top") + row("Ağ", "top in") +
-          `<div class="ankp-kids">${row("Varlıklar", "kid sel")}${row("Salonlar", "kid", "12/30")}</div>` + row("Sistem", "top end") + "</div>";
+          '<div class="ankp-find">Menüde ara…</div>' + row("Genel bakış", "top", "", disc("dashboard")) + row("Ağ", "top in", "", disc("devices")) +
+          `<div class="ankp-kids">${row("Varlıklar", "kid sel")}${row("Salonlar", "kid", "12/30")}</div>` + row("Sistem", "top end", "", disc("system")) + "</div>";
       } else {
         navHtml = row("<b>Genel bakış</b>") + row("<b>Ağ</b>") + row("Varlıklar", "kid sel") + row("Salonlar", "kid") + row("<b>Sağlık</b>") + row("<b>Sistem</b>");
       }

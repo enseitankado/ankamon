@@ -68,6 +68,12 @@ qx.Class.define("ankamon.theme.Registry", {
       "ankamon-10": { ank: 10, label: "Ankamon 10", fluent: true, taze: true },
       "ankamon-11": { ank: 11, label: "Ankamon 11", fluent: true, taze: true },
       "ankamon-12": { ank: 12, label: "Ankamon 12", fluent: true, taze: true },
+      "ankamon-13": { ank: 13, label: "Ankamon 13", fluent: true, taze: true },
+      "ankamon-14": { ank: 14, label: "Ankamon 14", fluent: true, taze: true },
+      "ankamon-15": { ank: 15, label: "Ankamon 15", fluent: true, taze: true },
+      "ankamon-16": { ank: 16, label: "Ankamon 16", fluent: true, taze: true },
+      "ankamon-17": { ank: 17, label: "Ankamon 17", fluent: true, taze: true },
+      "ankamon-18": { ank: 18, label: "Ankamon 18", fluent: true, taze: true },
       "macos-dark": { theme: ankamon.theme.ThemeMacDark, label: "macOS Koyu", fluent: true },
       "gnome-light": { theme: ankamon.theme.ThemeGnomeLight, label: "GNOME Açık (Linux)", fluent: true },
       "gnome-dark": { theme: ankamon.theme.ThemeGnomeDark, label: "GNOME Koyu (Linux)", fluent: true },
@@ -101,6 +107,13 @@ qx.Class.define("ankamon.theme.Registry", {
     /** @return {Object|null} sol menü kartının düzeni (AnkamonSet.SPECS nav); «Ankamon Taze»de null (ui.TazeNav varsayılanı). */
     navSpec() {
       return this.__nav;
+    },
+
+    __panel: null,
+
+    /** @return {Object|null} araç çubuklarının temaya özgü renkleri {text, hover, pressed} (AnkamonSet.SPECS panel) */
+    panel() {
+      return this.__panel;
     },
 
     __stage: null,
@@ -155,6 +168,7 @@ qx.Class.define("ankamon.theme.Registry", {
       const A = ankamon.theme.AnkamonSet;
       this.__nav = entry.ank ? A.SPECS[entry.ank].nav : null;
       this.__stage = entry.ank ? A.SPECS[entry.ank].stage : null;
+      this.__panel = (entry.ank && A.SPECS[entry.ank].panel) || null;
       A.applySkin(entry.ank);
       qx.theme.manager.Meta.getInstance().setTheme(entry.ank ? A.theme(entry.ank) : entry.theme);
       this.__paintBrowserBar();

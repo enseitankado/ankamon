@@ -140,8 +140,8 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
           shadowColor: light ? "rgba(0,0,0,0.16)" : "rgba(0,0,0,0.45)"
         })
       });
-      widget.getContentElement().addClass("ank-panel"); // temanın skin'i çubuğu yeniden biçimleyebilsin (theme.AnkamonSet 12)
-      return { hover: shade(0.13), pressed: shade(0.2), text: light ? "#242424" : "#f2f2f2" };
+      widget.getContentElement().addClass("ank-panel"); // zemini, köşeyi ve gölgeyi temanın skin'i değiştirebilir (theme.AnkamonSet)
+      return ankamon.theme.Registry.panel() || { hover: shade(0.13), pressed: shade(0.2), text: light ? "#242424" : "#f2f2f2" };
     },
 
     /** Düz panel düğmesi (panelLook renkleriyle): yalnız üzerine gelince ya da basılıyken renklenir. */

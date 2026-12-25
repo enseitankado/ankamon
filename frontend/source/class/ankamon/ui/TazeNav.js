@@ -4,7 +4,7 @@
  */
 
 /**
- * «Ankamon Taze» ve «Ankamon 1 … 12» temalarının sol menüsü (kullanıcı isteği 2026-12-19/20): yuvarlak köşeli kart — logo,
+ * «Ankamon Taze» ve «Ankamon 1 … 18» temalarının sol menüsü (kullanıcı isteği 2026-12-19/20): yuvarlak köşeli kart — logo,
  * katlama düğmesi, arama, menü ağacı, kullanıcı kartı (üst çubuk bu temalarda yok). Katlanınca simge şeridi olur; alt
  * seçenekler sağda açılan kutuda durur. Düzen ve renkler temadan gelir (theme.AnkamonSet SPECS nav; Taze'de varsayılanlar).
  *
@@ -117,12 +117,11 @@ qx.Class.define("ankamon.ui.TazeNav", {
       termal: "temperature"
     },
 
-    /** Kök seçeneğin disk rengi (spec.hues): öğeye bağlıdır, sıralama ve aramada değişmez. */
-    HUES: {
-      dashboard: "#7CC4F8", devices: "#45DDB9", network: "#45DDB9", demirbas: "#FFD23F", mimari: "#C8A8F0", termal: "#FF8577", anomalies: "#F3A0D3",
-      arizaservis: "#FFAF57", system: "#D3DAE6"
+    /** Kök seçeneğin disk ve simge rengi (spec.hues): öğeye bağlıdır, sıralama ve aramada değişmez. @return {Object} {disc, ink} */
+    hue(hues, id) {
+      const own = v => (typeof v === "string" ? v : v[id] || v.def);
+      return { disc: own(hues.disc), ink: own(hues.ink) };
     },
-    HUE_DEFAULT: "#A9B8FF",
 
     /** Sekme yaprağı ("<sayfa id>:<sekme anahtarı>") → ui.IconSet simgesi. Üst düzey ve alt sayfa simgeleri ICONS'tan gelir;
      *  sekme yaprakları (ör. Sistem ▸ Eklentiler) normalde simgesizdir — burada eşlenenler simge alır (kullanıcı isteği 2026-12-22). */
@@ -142,6 +141,9 @@ qx.Class.define("ankamon.ui.TazeNav", {
       "inp-bg": "#fff", "inp-fg": "#111", "inp-bd": "#E5E5E8", "inp-sh": "none", ic: "currentColor", "kid-ic": "currentColor", tile: "none", "tile-sh": "none",
       "box-bg": "none", "box-fg": "inherit", "bar-bg": "none", "bar-fg": "inherit", "bar-on": "none", "bar-tile": "none", "bar-rad": "0px",
       fly: "var(--card)", "bar-row": "none",
+      // Arama kutusunun yazı ipucu ve odak çerçevesi, kullanıcı simgesi, simge diski (hues): menüden ayrı renk isteyen temalar için.
+      "inp-mut": "var(--mut)", "inp-on": "var(--on-fg)", face: "var(--on-bg)", "face-fg": "var(--on-fg)", gloss: "none", "disc-sh": "none", "disc-rad": "50%",
+      "kid-on": "var(--kid-ic)", // seçili alt satırın simgesi
       badge: "none", "badge-fg": "inherit", rr: "8px", rh: "30px"
     },
 
@@ -162,8 +164,8 @@ qx.Class.define("ankamon.ui.TazeNav", {
       ".atz-fold:hover{color:var(--fg);background:var(--hov)}",
       /* Arama */
       ".atz-search{display:flex;align-items:center;gap:8px;height:30px;border:1px solid var(--inp-bd);border-radius:min(var(--rr),15px);padding:0 4px 0 9px;margin:0 0 7px;",
-      "color:var(--mut);flex:none;cursor:text;background:var(--inp-bg);box-shadow:var(--inp-sh)}",
-      ".atz-search:focus-within{outline:1.5px solid var(--on-fg);outline-offset:-1px}",
+      "--mut:var(--inp-mut);color:var(--mut);flex:none;cursor:text;background:var(--inp-bg);box-shadow:var(--inp-sh)}",
+      ".atz-search:focus-within{outline:1.5px solid var(--inp-on);outline-offset:-1px}",
       ".atz-search input{flex:1;min-width:0;border:0;outline:0;background:none;font:inherit;color:var(--inp-fg);padding:0;user-select:text}",
       ".atz-search input::placeholder{color:var(--mut)}",
       ".atz-keys{font-size:11px;padding:2px 6px;border:1px solid var(--inp-bd);border-radius:6px;white-space:nowrap}",
@@ -179,7 +181,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
       ".atz-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
       ".atz.caps .atz-row.top .atz-text{text-transform:uppercase;letter-spacing:.05em}",
       ".atz-ic{display:flex;color:var(--ic)}.on>.atz-ic,.in>.atz-ic{color:inherit}",
-      ".atz-kids .atz-ic{color:var(--kid-ic)}",
+      ".atz-kids .atz-ic{color:var(--kid-ic)}.atz-kids .atz-row.on>.atz-ic{color:var(--kid-on)}",
       ".atz.tiles .atz-row.top>.atz-ic,.atz.duotone .atz-row.top>.atz-ic{background:var(--tile);box-shadow:var(--tile-sh);border-radius:6px;padding:4px;margin-left:-4px}",
       ".atz.tiles .atz-row.on>.atz-ic{background:rgba(255,255,255,.2);box-shadow:none}",
       ".atz-cnt{font-weight:400;opacity:.75;white-space:nowrap}",
@@ -209,7 +211,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
       ".atz-user{display:flex;align-items:center;gap:9px;flex:none;height:42px;border-top:1px solid var(--sep);margin-top:6px;padding:6px 5px 0;cursor:pointer;user-select:none}",
       ".atz-user.up{border-top:0;border-bottom:1px solid var(--sep);margin:0 0 8px;padding:0 5px 7px}",
       ".atz-user:hover .atz-who b{text-decoration:underline}",
-      ".atz-face{width:28px;height:28px;border-radius:50%;background:var(--on-bg);color:var(--on-fg);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:11px;flex:none}",
+      ".atz-face{width:28px;height:28px;border-radius:50%;background:var(--face);color:var(--face-fg);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:11px;flex:none}",
       ".atz-who{flex:1;min-width:0;line-height:1.25}",
       ".atz-who b,.atz-who small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
       ".atz-who b{font-weight:600}.atz-who small{font-size:10.5px;color:var(--mut)}",
@@ -248,10 +250,9 @@ qx.Class.define("ankamon.ui.TazeNav", {
       ".atz.rail.railtext .atz-main .atz-row .atz-text{display:block;flex:none;max-width:100%;font-size:11px;font-weight:500;line-height:1.2;text-align:center;white-space:normal;color:var(--mut)}",
       ".atz.rail.railtext .atz-main .atz-row.on .atz-text{color:inherit}",
       ".atz.rail.railtext .atz-user.up{order:9;margin:6px 0 0;padding:8px 0 0;border:0;border-top:1px solid var(--line);width:100%;height:46px}.atz.rail.railtext .atz-fold{right:30px}.atz.rail.railtext .atz-main{padding:9px 4px}.atz.rail .atz-user>svg{display:none!important}",
-      /* Ankamon 12: kök simgeler kil düğme gibi renkli yuvarlak diskte (HUES); koyu kartta arama odağı beyaz çerçeveli */
-      ".atz.hues .atz-row.top>.atz-ic{width:25px;height:25px;margin-left:-4px;align-items:center;justify-content:center;border-radius:50%;color:#1F2439;",
-      "background:radial-gradient(circle at 32% 24%,rgba(255,255,255,.6),rgba(255,255,255,0) 58%),var(--hue);box-shadow:0 2px 4px rgba(16,19,36,.4),inset 0 -2px 3px rgba(20,24,44,.16)}",
-      ".atz.hues .atz-kids .atz-row.on>.atz-ic{color:inherit}.atz.hues .atz-search:focus-within{outline-color:#fff}",
+      /* Ankamon 12, 13, 14, 17: kök simgeler diskte (spec.hues) */
+      ".atz.hues .atz-row.top>.atz-ic{width:25px;height:25px;margin-left:-4px;align-items:center;justify-content:center;border-radius:var(--disc-rad);color:var(--ink);",
+      "background:var(--gloss),var(--hue);box-shadow:var(--disc-sh)}",
       /* Uçan alt menü */
       ".atz-fly{position:fixed;z-index:50000;min-width:170px;max-width:340px;overflow-y:auto;background:var(--fly);border-radius:min(var(--rad),14px);scrollbar-width:thin;",
       "box-shadow:0 14px 36px rgba(0,0,0,.25),0 0 0 1px var(--line);padding:5px}",
@@ -708,7 +709,9 @@ qx.Class.define("ankamon.ui.TazeNav", {
         : group ? (open ? "folderOpen" : "folder") : ownPage ? this.__iconOf(item)
           : (tabIcon || (depth === 2 ? ankamon.ui.TazeNav.TAB_ICON_DEFAULT : null));
       if (spec.hues && depth === 1) {
-        row.style.setProperty("--hue", (page && ankamon.ui.TazeNav.HUES[page.id]) || ankamon.ui.TazeNav.HUE_DEFAULT);
+        const hue = ankamon.ui.TazeNav.hue(spec.hues, page && page.id);
+        row.style.setProperty("--hue", hue.disc);
+        row.style.setProperty("--ink", hue.ink);
       }
       if (icon) {
         this.__el("span", "atz-ic", row).innerHTML = spec.expander === "solid" && group ? this.__solidFolder() : this.__svg(icon, depth === 1 ? (rail && spec.railText ? 19 : 16) : 15);
