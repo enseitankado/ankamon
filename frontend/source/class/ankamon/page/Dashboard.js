@@ -71,10 +71,15 @@ qx.Class.define("ankamon.page.Dashboard", {
       }
     });
 
-    // Öneriler (kullanıcı isteği 2026-11-24): kullanıcıya gerektiğinde bilgi verilen yer — öneri yoksa görünmez.
-    // Kurallar sunucuda (backend Api/RecommendationsApi.php RULES); bkz. __refreshRecommendations.
-    this.__recoBox = this.__panel("Öneriler");
-    this.__recoOpen = new Set(); // açıklaması açık öneriler (liste tazelenince de açık kalır)
+    // Uyarılar ve Öneriler (kullanıcı isteği 2026-11-24; ikiye ayrılması 2026-12-26): çalışan sistemdeki uyarı/hata bildirimleri
+    // üstte kendi panelinde, kurulumu iyileştiren ipuçları altındakinde; satırı olmayan panel görünmez. Kurallar ve kümeleri
+    // sunucuda (backend Api/RecommendationsApi.php RULES, ALERTS); bkz. __refreshRecommendations.
+    const D = ankamon.page.Dashboard;
+    this.__recoPanels = {
+      alert: this.__recoPanel("Uyarılar", D.ALERT_EMBLEM, "Uyarılar: çalışan sistemde ilgilenmeniz gereken durumlar"),
+      tip: this.__recoPanel("Öneriler", D.RECO_EMBLEM, "Öneriler: Ankamon'un sizin için fark ettikleri ve yapmanızı önerdikleri")
+    };
+    this.__recoOpen = new Set(); // açıklaması açık satırlar (liste tazelenince de açık kalır)
     // Kullanıcı parolasını Profil'den değiştirince «ankamon hesabının parolasını değiştirin» önerisi hemen kalksın.
     this.__onPasswordChanged = () => {
       if (!this.isDisposed()) {
@@ -83,20 +88,6 @@ qx.Class.define("ankamon.page.Dashboard", {
       }
     };
     qx.event.message.Bus.subscribe(ankamon.ui.profile.ProfileWindow.PASSWORD_CHANGED, this.__onPasswordChanged, this);
-    this.__recoTitle = this.__recoBox.getChildren()[0].getChildren()[0];
-    // Öneri satırları kompakt (kullanıcı isteği 2026-12-22): satırlar arası boşluk küçük.
-    this.__recoList = new qx.ui.container.Composite(new qx.ui.layout.VBox(4));
-    // Panelin solunda sempatik bir amblem (kullanıcı isteği 2026-11-26: teknik olmayan son kullanıcı için): gülümseyen
-    // ampul — satır içi SVG, kendi yumuşak zemini olduğundan açık/koyu temada okunur. Öneri satırları sağında.
-    const recoBody = new qx.ui.container.Composite(new qx.ui.layout.HBox(10));
-    recoBody.add(new qx.ui.embed.Html(ankamon.page.Dashboard.RECO_EMBLEM).set({
-      width: 38, height: 38, allowGrowX: false, allowGrowY: false, alignY: "top", marginTop: 1,
-      toolTipText: "Öneriler: Ankamon'un sizin için fark ettikleri ve yapmanızı önerdikleri"
-    }));
-    recoBody.add(this.__recoList, { flex: 1 });
-    this.__recoBox.add(recoBody);
-    this.__recoBox.exclude();
-    this.add(this.__recoBox);
 
     // Paneller (acil bulgular, son hatalar, son görevler) kenarlıklı kutularda; aralarındaki ayırıcılar fareyle sürüklenir,
     // boyutlar kullanıcı başına sunucuda saklanır (bkz. __remember). Hangi panellerin görüneceği "⚙ Görünüm"den (__layoutPanels).
@@ -140,6 +131,14 @@ qx.Class.define("ankamon.page.Dashboard", {
   },
 
   statics: {
+    /** Uyarılar panelinin amblemi: Öneriler'inkiyle aynı ölçü ve çizgide, yumuşak turuncu zeminde uyarı üçgeni. */
+    ALERT_EMBLEM:
+      '<svg xmlns="http://www.w3.org/2000/svg" width="38" height="38" viewBox="0 0 52 52" role="img" aria-label="Uyarılar">' +
+      '<circle cx="26" cy="26" r="25" fill="rgba(245,124,0,.16)" stroke="rgba(245,124,0,.42)" stroke-width="1"/>' +
+      '<path d="M23.6 12.6c1.1-1.9 3.7-1.9 4.8 0l11.4 20c1.1 1.9-.3 4.2-2.4 4.2H14.6c-2.1 0-3.5-2.3-2.4-4.2z" fill="#f59e0b" stroke="#c77700" ' +
+      'stroke-width="1.3" stroke-linejoin="round"/>' +
+      '<path d="M26 19.5v8.2" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/><circle cx="26" cy="32.4" r="1.9" fill="#fff"/></svg>',
+
     /**
      * Öneriler panelinin amblemi (kullanıcı isteği 2026-11-26): yumuşak mavi daire zeminde gülümseyen sarı ampul ve
      * çevresinde ışık çizgileri — "yardımsever asistan". Renkler sabit; zemin yarı saydam mavi olduğundan açık ve koyu
@@ -242,9 +241,8 @@ qx.Class.define("ankamon.page.Dashboard", {
 
   members: {
     __disk: null,
-    __recoBox: null,
-    __recoTitle: null,
-    __recoList: null,
+    /** {alert, tip}: {box, title (Label), list, name} — bkz. __recoPanel */
+    __recoPanels: null,
     __recoOpen: null,
     __recoSig: null,
     __onPasswordChanged: null,
@@ -390,6 +388,24 @@ qx.Class.define("ankamon.page.Dashboard", {
       return box;
     },
 
+    /**
+     * Uyarılar / Öneriler paneli: solunda amblemi (kullanıcı isteği 2026-11-26: teknik olmayan son kullanıcı için — satır içi SVG,
+     * kendi yumuşak zemini olduğundan açık/koyu temada okunur), sağında satırları. Satır gelene dek gizli.
+     */
+    __recoPanel(name, emblem, tip) {
+      const box = this.__panel(name);
+      const list = new qx.ui.container.Composite(new qx.ui.layout.VBox(4)); // satırlar kompakt (kullanıcı isteği 2026-12-22)
+      const body = new qx.ui.container.Composite(new qx.ui.layout.HBox(10));
+      body.add(new qx.ui.embed.Html(emblem).set({
+        width: 38, height: 38, allowGrowX: false, allowGrowY: false, alignY: "top", marginTop: 1, toolTipText: tip
+      }));
+      body.add(list, { flex: 1 });
+      box.add(body);
+      box.exclude();
+      this.add(box);
+      return { box, list, name, title: box.getChildren()[0].getChildren()[0] };
+    },
+
     /** Paneller arası ayırıcı: fareyle tutulacak kadar kalın, kendisi boş (panellerin kenarlığı sınırı gösterir). */
     __split(orientation) {
       const split = new qx.ui.splitpane.Pane(orientation);
@@ -465,8 +481,8 @@ qx.Class.define("ankamon.page.Dashboard", {
     },
 
     /**
-     * Öneriler paneli (GET /api/recommendations): her öneri bir satır — düzey rengi (dikkat turuncu, bilgi mavi), başlık ve
-     * önerinin işlem düğmesi; açıklama ile ilgili cihazların adları (ilk birkaçı; tamamı ipucunda) katlıdır, başlıkla açılır. Öneri yoksa panel gizli.
+     * Uyarılar ve Öneriler panelleri (GET /api/recommendations): her kayıt kendi kümesinin panelinde bir satır — düzey rengi (dikkat turuncu, bilgi mavi), başlık ve
+     * önerinin işlem düğmesi; açıklama ile ilgili cihazların adları (ilk birkaçı; tamamı ipucunda) katlıdır, başlıkla açılır. Satırı olmayan panel gizli.
      */
     async __refreshRecommendations() {
       let res;
@@ -493,67 +509,71 @@ qx.Class.define("ankamon.page.Dashboard", {
         return;
       }
       this.__recoSig = sig;
-      this.__recoList.removeAll().forEach(w => w.dispose());
-      if (!items.length) {
-        this.__recoBox.exclude();
-        return;
-      }
-      this.__recoTitle.setValue(`Öneriler (${items.length})`);
-      this.__recoBox.show();
+      const groupOf = item => (item.group === "alert" || item.group === "tip" ? item.group : item.level === "warn" ? "alert" : "tip");
+      Object.entries(this.__recoPanels).forEach(([group, panel]) => {
+        // Uyarılarda dikkat isteyenler önce; sıra kendi içinde değişmez.
+        const rows = items.filter(item => groupOf(item) === group).sort((a, b) => (b.level === "warn") - (a.level === "warn"));
+        panel.list.removeAll().forEach(w => w.dispose());
+        panel.title.setValue(`${panel.name} (${rows.length})`);
+        panel.box.setVisibility(rows.length ? "visible" : "excluded");
+        rows.forEach(item => panel.list.add(this.__recoRow(item)));
+      });
+    },
+
+    /** Uyarı/öneri satırı: düzey rengi, katlanır açıklama, işlem düğmesi. @return {qx.ui.core.Widget} */
+    __recoRow(item) {
       const esc = qx.bom.String.escape;
       // Düzey rengi temadan (kullanıcı isteği 2026-12-22): dikkat → uyarı, bilgi → vurgu. Sabit turuncu/mavi değil.
       const SC = ankamon.theme.SemanticColor;
-      items.forEach(item => {
-        const color = SC.resolve(item.level === "warn" ? "warn" : "info");
-        const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" })).set({
-          padding: [4, 8], decorator: new qx.ui.decoration.Decorator().set({ widthLeft: 4, colorLeft: color, radius: 4 })
-        });
-        // Satırda yalnız başlık durur; açıklama ve cihaz adları başlığa tıklanınca altında açılır (kullanıcı isteği 2026-12-23). Yazı
-        // boyutu temanın varsayılanıdır (önceki küçük yazı okunmuyordu).
-        const names = (item.devices || item.assets || []).map(d => d.label + (d.ip && d.label !== d.ip ? ` (${d.ip})` : ""));
-        const shown = names.slice(0, 3).map(esc).join(", ") + (names.length > 3 ? ` … +${names.length - 3}` : "");
-        const detail = [item.text ? esc(item.text) : "", shown ? `<span style="opacity:.75">${shown}</span>` : ""].filter(Boolean).join("<br>");
-        const text = new qx.ui.container.Composite(new qx.ui.layout.VBox(3)).set({ backgroundColor: "transparent", alignY: "middle" });
-        const title = new qx.ui.basic.Label().set({ rich: true, wrap: true, allowGrowX: true });
-        text.add(title);
-        if (detail) {
-          const key = item.key || item.title;
-          const body = new qx.ui.basic.Label(detail).set({
-            rich: true, wrap: true, selectable: true, allowGrowX: true, paddingLeft: 18,
-            // Önerinin açıklayıcı ipucu (hint, ör. yönetici hesabı Linux'ta root, Windows'ta Administrator) + uzun cihaz listesi.
-            toolTipText: [item.hint ? esc(item.hint) : "", names.length > 3 ? names.map(esc).join("<br>") : ""].filter(Boolean).join("<br><br>") || null
-          });
-          text.add(body);
-          const fold = open => {
-            body.setVisibility(open ? "visible" : "excluded");
-            title.setValue(`<span style="display:inline-block;width:18px">${open ? "▾" : "▸"}</span><b>${esc(item.title)}</b>`);
-            title.getContentElement().setAttribute("aria-expanded", String(open));
-          };
-          const toggle = () => {
-            const open = !this.__recoOpen.has(key);
-            this.__recoOpen[open ? "add" : "delete"](key);
-            fold(open);
-          };
-          title.set({ cursor: "pointer", focusable: true });
-          title.getContentElement().setAttribute("role", "button");
-          title.addListener("tap", toggle);
-          title.addListener("keypress", e => {
-            if (["Enter", "Space"].includes(e.getKeyIdentifier())) {
-              e.preventDefault();
-              toggle();
-            }
-          });
-          fold(this.__recoOpen.has(key));
-        } else {
-          title.setValue(`<b>${esc(item.title)}</b>`);
-        }
-        row.add(text, { flex: 1 });
-        const action = this.__recoAction(item);
-        if (action) {
-          row.add(action);
-        }
-        this.__recoList.add(row);
+      const color = SC.resolve(item.level === "warn" ? "warn" : "info");
+      const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" })).set({
+        padding: [4, 8], decorator: new qx.ui.decoration.Decorator().set({ widthLeft: 4, colorLeft: color, radius: 4 })
       });
+      // Satırda yalnız başlık durur; açıklama ve cihaz adları başlığa tıklanınca altında açılır (kullanıcı isteği 2026-12-23). Yazı
+      // boyutu temanın varsayılanıdır (önceki küçük yazı okunmuyordu).
+      const names = (item.devices || item.assets || []).map(d => d.label + (d.ip && d.label !== d.ip ? ` (${d.ip})` : ""));
+      const shown = names.slice(0, 3).map(esc).join(", ") + (names.length > 3 ? ` … +${names.length - 3}` : "");
+      const detail = [item.text ? esc(item.text) : "", shown ? `<span style="opacity:.75">${shown}</span>` : ""].filter(Boolean).join("<br>");
+      const text = new qx.ui.container.Composite(new qx.ui.layout.VBox(3)).set({ backgroundColor: "transparent", alignY: "middle" });
+      const title = new qx.ui.basic.Label().set({ rich: true, wrap: true, allowGrowX: true });
+      text.add(title);
+      if (detail) {
+        const key = item.key || item.title;
+        const body = new qx.ui.basic.Label(detail).set({
+          rich: true, wrap: true, selectable: true, allowGrowX: true, paddingLeft: 18,
+          // Önerinin açıklayıcı ipucu (hint, ör. yönetici hesabı Linux'ta root, Windows'ta Administrator) + uzun cihaz listesi.
+          toolTipText: [item.hint ? esc(item.hint) : "", names.length > 3 ? names.map(esc).join("<br>") : ""].filter(Boolean).join("<br><br>") || null
+        });
+        text.add(body);
+        const fold = open => {
+          body.setVisibility(open ? "visible" : "excluded");
+          title.setValue(`<span style="display:inline-block;width:18px">${open ? "▾" : "▸"}</span><b>${esc(item.title)}</b>`);
+          title.getContentElement().setAttribute("aria-expanded", String(open));
+        };
+        const toggle = () => {
+          const open = !this.__recoOpen.has(key);
+          this.__recoOpen[open ? "add" : "delete"](key);
+          fold(open);
+        };
+        title.set({ cursor: "pointer", focusable: true });
+        title.getContentElement().setAttribute("role", "button");
+        title.addListener("tap", toggle);
+        title.addListener("keypress", e => {
+          if (["Enter", "Space"].includes(e.getKeyIdentifier())) {
+            e.preventDefault();
+            toggle();
+          }
+        });
+        fold(this.__recoOpen.has(key));
+      } else {
+        title.setValue(`<b>${esc(item.title)}</b>`);
+      }
+      row.add(text, { flex: 1 });
+      const action = this.__recoAction(item);
+      if (action) {
+        row.add(action);
+      }
+      return row;
     },
 
     /** Sistem ▸ Güncelle durumundan Öneriler satırı; yeni sürüm yoksa (ya da yetki yoksa) null. */
@@ -570,7 +590,7 @@ qx.Class.define("ankamon.page.Dashboard", {
       const label = i => i.kind === "core" ? `Ankamon (${i.current} → ${i.latest})` : `${i.title} eklentisi (${i.current} → ${i.latest})`;
       const action = { type: "page", page: "system", tab: "Güncelle", label: "Güncelle sayfasına git" };
       if (u.run && u.run.state === "running") {
-        return { level: "info", title: "Güncelleme sürüyor", text: "Ankamon güncelleniyor; tamamlanınca kısa süre yeniden başlayabilir.", action };
+        return { level: "info", group: "alert", title: "Güncelleme sürüyor", text: "Ankamon güncelleniyor; tamamlanınca kısa süre yeniden başlayabilir.", action };
       }
       const avail = (u.items || []).filter(i => i.state === "available");
       if (!avail.length) {

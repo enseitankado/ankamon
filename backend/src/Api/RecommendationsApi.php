@@ -41,7 +41,10 @@ use Ankamon\Core\Settings;
  * ayrı bir işlev (RULES); koşulu tutan kural bir öneri döndürür, tutmayan null. Yeni öneri eklemek = RULES'a bir satır +
  * aynı adlı işlev. Arayüz (page.Dashboard __renderRecommendations) öneriyi düzey rengiyle listeler, "action"a göre düğme koyar.
  *
- * Öneri: {key, level: warn|info, title, text, count?, devices?: [{id, label, hostname, ip, online, os_family}],
+ * İki küme (kullanıcı isteği 2026-12-26): «group» alert — çalışan sistemde bir şey ters gidiyor ya da onay bekliyor (Genel bakış ▸
+ * Uyarılar), tip — kurulumu tamamlayan/iyileştiren öneri (Öneriler). Kural kendi «group»unu vermezse ALERTS belirler.
+ *
+ * Öneri: {key, group: alert|tip, level: warn|info, title, text, count?, devices?: [{id, label, hostname, ip, online, os_family}],
  *         action?: {type: settings|ready|enroll|page, label, …}}
  *  - settings: Sistem ▸ Ayarlar'ın sekmesini açar {tab}
  *  - ready: hazır işlemi devices için Komut çalıştır penceresinde seçili açar {id}
@@ -54,6 +57,8 @@ use Ankamon\Core\Settings;
 final class RecommendationsApi
 {
     private const RULES = ['initialPassword', 'accessPassword', 'sshApproval', 'sshKeyRejected', 'passwordRejected', 'sshRecovery', 'unmanagedComputers', 'noLogForwarding', 'noSensorData', 'wakeOnLanOff', 'syslogUnknownParam', 'newNetDeviceRule'];
+    /** Uyarı kümesindeki kurallar (sınıf notu); sshApproval kümesini duruma göre kendisi verir. */
+    private const ALERTS = ['sshKeyRejected', 'passwordRejected', 'noLogForwarding', 'noSensorData', 'syslogUnknownParam'];
     /** Yönetilebilir: SSH ile oturum açılabiliyor ve yoklama taze (DevicesApi "manageable" ile aynı). */
     private const MANAGEABLE = "b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes'";
 
@@ -63,7 +68,7 @@ final class RecommendationsApi
         foreach (self::RULES as $rule) {
             $item = $this->{$rule}($user);
             if ($item !== null) {
-                $out[] = ['key' => $rule] + $item;
+                $out[] = ['key' => $rule] + $item + ['group' => in_array($rule, self::ALERTS, true) ? 'alert' : 'tip'];
             }
         }
         return ['items' => $out, 'at' => time()];
@@ -147,6 +152,8 @@ final class RecommendationsApi
         $text[] = 'Ankamon tanımadığı cihaza bağlanmaz.' . ($changed ? ' Kimliği değişen cihazın imajı yenilenmiş olabilir ya da yerine ' .
             'başka bir cihaz geçmiştir; emin değilseniz onaylamayın.' : '');
         return [
+            // Katılım isteği ve kimlik değişikliği yanıt bekler; yalnız taramada bulunan bilgisayar öneridir.
+            'group' => $changed || $enroll ? 'alert' : 'tip',
             'level' => $changed ? 'warn' : 'info',
             'title' => implode(', ', array_filter([
                 $scan ? "Ağda yönetim servisi açık $scan yeni cihaz bulundu" : '',
