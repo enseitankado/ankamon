@@ -32,12 +32,15 @@ for ($i = 0; $i -lt 6; $i++) {
   $p = Get-WmiObject Win32_UserProfile -Filter "SID='__SID__'" -ErrorAction SilentlyContinue
   if (-not $p) { break }
   try { $p.Delete() } catch { }
-  Start-Sleep -Seconds 20
+  Start-Sleep -Seconds 10
 }
 $kok = "$((Get-ItemProperty -LiteralPath $pl).ProfilesDirectory)"
-$baska = @(Get-ChildItem -LiteralPath $pl | Where-Object { "$($_.GetValue('ProfileImagePath'))" -eq $yol }).Count
+# Hesabın kendi kaydı «başka hesap» sayılmaz: Windows silmeyi yarıda bırakınca o kayıt durur, klasör de kalıyordu (Windows 10, 2026-12-25).
+$oz = '__SID__', '__SID__.bak'
+$baska = @(Get-ChildItem -LiteralPath $pl | Where-Object { $oz -notcontains $_.PSChildName -and "$($_.GetValue('ProfileImagePath'))" -eq $yol }).Count
 if ($yol -and $kok -and (Split-Path -Parent $yol) -eq $kok -and (Split-Path -Leaf $yol) -like '__AD__*' -and -not $baska) {
   for ($i = 0; $i -lt 6 -and (Test-Path -LiteralPath $yol); $i++) { if ($i) { Start-Sleep -Seconds 10 }; & cmd.exe /d /c rd /s /q $yol 2>&1 | Out-Null }
+  if (-not (Test-Path -LiteralPath $yol)) { foreach ($k in $oz) { Remove-Item -LiteralPath "$pl\$k" -Recurse -Force -ErrorAction SilentlyContinue } }
 }
 & schtasks.exe /Delete /TN "\__TASK__" /F | Out-Null
 '@
