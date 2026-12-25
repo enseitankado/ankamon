@@ -126,8 +126,13 @@ ankamon_tek_paket() {
     elif command -v rpm >/dev/null 2>&1; then
         rpm -q "$1" >/dev/null 2>&1 || return 0
         rpm -e "$1" >/dev/null 2>&1 || { echo "Bırakıldı: $1 (başka bir paket kullanıyor)."; return 0; }
-    elif command -v apk >/dev/null 2>&1; then apk info -e "$1" >/dev/null 2>&1 && apk del -q "$1" >/dev/null 2>&1 || return 0
-    elif command -v pacman >/dev/null 2>&1; then pacman -Qq "$1" >/dev/null 2>&1 && pacman -R --noconfirm "$1" >/dev/null 2>&1 || return 0
+    elif command -v apk >/dev/null 2>&1; then
+        apk info -e "$1" >/dev/null 2>&1 || return 0
+        apk del -q "$1" >/dev/null 2>&1
+        ! apk info -e "$1" >/dev/null 2>&1 || { echo "Bırakıldı: $1 (başka bir paket kullanıyor)."; return 0; }
+    elif command -v pacman >/dev/null 2>&1; then
+        pacman -Qq "$1" >/dev/null 2>&1 || return 0
+        neden=$(LC_ALL=C pacman -R --noconfirm "$1" 2>&1) || { echo "Bırakıldı: $1 ($(printf '%s\n' "$neden" | grep -i '^error' | head -n 1))."; return 0; }
     else return 0; fi
     echo "Ankamon'un kurduğu paket kaldırıldı: $1."
 }
