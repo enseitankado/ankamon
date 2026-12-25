@@ -837,6 +837,57 @@ qx.Class.define("ankamon.ui.Shell", {
     },
 
     /** Menü düğümüne tıklama: seçili değilse seçilir; seçiliyse ağaçtaki «yeniden tıklama» (yenile) davranışı. */
+    /**
+     * Açık sayfa (ağaçtaki seçim) bu düğümün kendisi ya da altında mı. Açık düğüme yeniden tıklanınca katlanıp
+     * katlanmayacağına bakılır (kullanıcı isteği 2026-12-25; yerleşik ağaç __installFoldOnRetap, kart menü ui.TazeNav).
+     */
+    isNavActiveWithin(item) {
+      for (let n = this.__tree.getSelection()[0]; n; n = n.getParent()) {
+        if (n === item) {
+          return true;
+        }
+      }
+      return false;
+    },
+
+    /**
+     * Açık düğüme yeniden tıklamak onu katlar (kullanıcı isteği 2026-12-25: «Sistem menüsünün ağacı açıkken Sistem'e tekrar
+     * tıklarsam katlansın; diğer seçeneklerde de»). Yalnız açık sayfa o düğümün içindeyken: başka sayfadayken açık bir düğüme
+     * tıklamak olağan gezinmedir (sayfası açılır). Katlanırken seçim değişmez, sayfa yenilenmez: olaylar ağacın yakalama
+     * evresinde durdurulur (seçim ağacın kendi pointerdown/tap dinleyicisinde değişir). Aç/kapa okuna basmak eskisi gibi.
+     */
+    __installFoldOnRetap() {
+      const tree = this.__tree;
+      let fold = null;
+      const arrow = target => {
+        for (let w = target; w && w !== tree; w = w.getLayoutParent && w.getLayoutParent()) {
+          if (w instanceof qx.ui.tree.core.FolderOpenButton) {
+            return true;
+          }
+        }
+        return false;
+      };
+      tree.addListener("pointerdown", e => {
+        fold = null;
+        const item = tree.getTreeItem(e.getTarget());
+        if (!item || item === tree.getRoot() || !item.isOpen() || !item.isOpenable() || item.getOpenSymbolMode() === "never"
+          || (e.getButton && e.getButton() !== "left") || arrow(e.getTarget()) || !this.isNavActiveWithin(item)) {
+          return;
+        }
+        fold = item;
+        e.stopPropagation();
+      }, this, true);
+      tree.addListener("tap", e => {
+        const item = fold;
+        fold = null;
+        if (!item || (this.__sorter && this.__sorter.justDragged()) || tree.getTreeItem(e.getTarget()) !== item) {
+          return;
+        }
+        e.stopPropagation();
+        item.setOpen(false);
+      }, this, true);
+    },
+
     navActivate(item) {
       if (this.__tree.isSelected(item)) {
         item.fireEvent("tap");
@@ -1006,6 +1057,7 @@ qx.Class.define("ankamon.ui.Shell", {
       this.__tree.addListener("changeSelection", () => this.__tintNavSelection());
       qx.theme.manager.Color.getInstance().addListener("changeTheme", () => qx.event.Timer.once(() => this.__tintNavSelection(), this, 0));
       this.__tree.addListener("changeSelection", e => this.__markPathOnlyHost(e.getData()));
+      this.__installFoldOnRetap();
       this.__tree.addListener("changeSelection", e => {
         const item = e.getData()[0];
         if (this.__silentTree || !item || !item.getUserData("page")) {
