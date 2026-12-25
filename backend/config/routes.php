@@ -208,6 +208,7 @@ return [
     ['GET',    '/api/ssh-activity',      [Api\SshActivityApi::class, 'index'], 'admin'],
     ['GET',    '/api/ssh-activity/output', [Api\SshActivityApi::class, 'output'], 'admin'],
     ['GET',    '/api/ssh-activity/connections', [Api\SshActivityApi::class, 'connections'], 'admin'],
+    ['GET',    '/api/ssh-activity/traffic', [Api\SshActivityApi::class, 'traffic'], 'admin'],
     ['GET',    '/api/storage/session-activity', [Api\SessionActivityApi::class, 'stats'], 'diskusage'],
     ['DELETE', '/api/storage/session-activity', [Api\SessionActivityApi::class, 'delete'], 'logs.manage'],
     ['GET',    '/api/ntfy',              [Api\NtfyApi::class, 'index'],        'anomalies.notify'],

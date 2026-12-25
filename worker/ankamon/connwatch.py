@@ -33,6 +33,9 @@ Yalnız pencere açıkken çalışır: API (backend SshActivityApi::connections)
 WANT_SECONDS'dan eskiyse örnek alınmaz (boşta neredeyse sıfır maliyet). Konteyner host ağında: ana makinenin öteki
 süreçlerinin soketleri de görünür ama süreç bilgisi (users:) yalnız konteyner süreçleri için çözülür — yalnız onlar
 alınır. Döngü (loopback) bağlantıları (iç servisler arası: postgres, php-fpm, websocket köprüleri) alınmaz.
+
+Pencerenin Trafik sekmesi (kullanıcı isteği 2026-12-26) açıkken içerik yakalayan süreç de (trafficwatch.py) buradan başlatılır;
+sekme kapanınca o süreç kendi çıkar.
 """
 
 import json
@@ -40,6 +43,7 @@ import logging
 import os
 import re
 import subprocess
+import sys
 import time
 
 from . import serversensors, serverusage
@@ -186,15 +190,42 @@ def sample(prev: dict, prev_ts: float | None) -> tuple[dict, list]:
     return seen, conns
 
 
+class TrafficChild:
+    """Trafik sekmesi istenince `python3 -m ankamon.trafficwatch`; istek kesilince süreç kendi durur, burada yalnız toplanır."""
+
+    def __init__(self):
+        self.want = os.path.join(DIR, "want-traffic")
+        self.process = None
+        self.started = 0.0
+
+    def tick(self) -> None:
+        if self.process and self.process.poll() is not None:
+            self.process = None
+        try:
+            fresh = time.time() - os.path.getmtime(self.want) < WANT_SECONDS / 2
+        except OSError:
+            fresh = False
+        # Süreç hata verip hemen çıkarsa her turda yeniden denenmez.
+        if fresh and not self.process and time.time() - self.started > 5:
+            self.started = time.time()
+            try:
+                self.process = subprocess.Popen([sys.executable, "-m", "ankamon.trafficwatch"])
+            except OSError as exc:
+                log.warning("trafik izleme başlatılamadı: %s", exc)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     os.makedirs(DIR, exist_ok=True)
-    try:
-        if not os.path.exists(WANT):
-            open(WANT, "w").close()
-        os.chmod(WANT, 0o666)  # API (php-fpm, nobody) dokunabilsin
-    except OSError as exc:
-        log.warning("want dosyası: %s", exc)
+    traffic = TrafficChild()
+    for path in (WANT, traffic.want):
+        try:
+            if not os.path.exists(path):
+                open(path, "w").close()
+                os.utime(path, (0, 0))  # dosyayı kurmak istek sayılmasın
+            os.chmod(path, 0o666)  # API (php-fpm, nobody) dokunabilsin
+        except OSError as exc:
+            log.warning("want dosyası: %s", exc)
     prev, prev_ts = {}, None
     while True:
         started = time.time()
@@ -205,6 +236,7 @@ def main() -> None:
         serverusage.tick()
         # Alt çubuğun Sıcaklık paneli (kullanıcı isteği 2026-12-20): 10 sn'de bir birkaç küçük /sys dosyası.
         serversensors.tick()
+        traffic.tick()
         interval = serverusage.FAST_INTERVAL if serverusage.active() else INTERVAL
         try:
             fresh = time.time() - os.path.getmtime(WANT) < WANT_SECONDS

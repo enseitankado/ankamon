@@ -51,9 +51,14 @@ final class SshActivityApi
     /** İlk yüklemede dosya sonundan okunacak en çok bayt ve olay. */
     private const INITIAL_BYTES = 1500000;
     private const MAX_EVENTS = 3000;
+    /** Trafik kaydı (trafficwatch.py DIR), açılışta ve bir istekte okunacak en çok bayt. */
+    private const TRAFFIC_DIR = '/dev/shm/ankamon-traffic';
+    private const TRAFFIC_INITIAL = 200000;
+    private const TRAFFIC_BYTES = 1500000;
 
     public function index(Request $request, array $user): array
     {
+        $this->quiet();
         $log = self::DIR . '/log';
         $old = $log . '.1';
         clearstatcache();
@@ -191,6 +196,7 @@ final class SshActivityApi
      */
     public function connections(Request $request, array $user): array
     {
+        $this->quiet();
         @touch(self::DIR . '/want');
         $data = json_decode((string) @file_get_contents(self::DIR . '/conns.json'), true);
         if (!is_array($data) || !isset($data['ts']) || $data['ts'] < time() - 15) {
@@ -203,6 +209,70 @@ final class SshActivityApi
             }
         }
         return ['ready' => true, 'ts' => $data['ts'], 'conns' => $data['conns'] ?? [], 'names' => $this->ipNames(array_keys($ips))];
+    }
+
+    /**
+     * Trafik sekmesi (kullanıcı isteği 2026-12-26): Ankamon'un bütün ağ arabirimlerinden geçen verinin okunabilen içeriği, süreciyle.
+     * Yakalayan worker/ankamon/trafficwatch.py; kaydı bellekte (/dev/shm) tutar ve istek gelmeyince durup siler. Artımlı okuma
+     * index() ile aynı: istemci ino/off'u geri gönderir. Gizli değerler (parola, çerez, anahtar) kayda maskelenmiş yazılır.
+     */
+    public function traffic(Request $request, array $user): array
+    {
+        $this->quiet();
+        @touch(self::DIR . '/want-traffic');
+        $log = self::TRAFFIC_DIR . '/log';
+        clearstatcache();
+        $ino = @fileinode($log) ?: 0;
+        $size = @filesize($log) ?: 0;
+        $state = json_decode((string) @file_get_contents(self::TRAFFIC_DIR . '/state.json'), true);
+        if (!$ino || !is_array($state) || ($state['ts'] ?? 0) < time() - 10) {
+            return ['ready' => false, 'ino' => 0, 'off' => 0, 'events' => [], 'names' => [], 'more' => false];
+        }
+        $qIno = (int) ($request->query('ino') ?? 0);
+        $off = max(0, (int) ($request->query('off') ?? 0));
+        $text = '';
+        if ($qIno === 0) {
+            $off = max(0, $size - self::TRAFFIC_INITIAL);
+        } elseif ($qIno !== $ino) {
+            // Dosya döndü: eskisinin (artık .1) kalanı, sonra yenisi baştan.
+            if ((@fileinode($log . '.1') ?: 0) === $qIno) {
+                $oldSize = @filesize($log . '.1') ?: 0;
+                $text = $this->read($log . '.1', max($off, $oldSize - self::TRAFFIC_BYTES), $oldSize)[0];
+            }
+            $off = 0;
+        } elseif ($off > $size) {
+            $off = 0;
+        }
+        [$chunk, $end] = $this->read($log, $off, min($size, $off + self::TRAFFIC_BYTES));
+        $events = [];
+        $ips = [];
+        foreach (explode("\n", $text . $chunk) as $line) {
+            $ev = $line === '' ? null : json_decode($line, true, 8, JSON_INVALID_UTF8_SUBSTITUTE);
+            if (!is_array($ev)) {
+                continue;
+            }
+            $events[] = $ev;
+            foreach (['from', 'to'] as $side) {
+                $ip = (string) ($ev[$side]['ip'] ?? '');
+                if ($ip !== '' && !str_starts_with($ip, '127.') && filter_var($ip, FILTER_VALIDATE_IP)) {
+                    $ips[$ip] = true;
+                }
+            }
+        }
+        return [
+            'ready' => true, 'ino' => $ino, 'off' => $end, 'events' => $events, 'names' => $this->ipNames(array_keys($ips)),
+            'more' => $end < $size && $chunk !== '',
+            'other' => (int) ($state['other'] ?? 0), 'dropped' => (int) ($state['dropped'] ?? 0),
+        ];
+    }
+
+    /**
+     * Bu isteğin veritabanı sorguları Trafik akışına yazılmasın: pencere kendi yoklamasını gösterirdi. trafficproto.py QUIET_SQL
+     * metnini gören yakalayıcı bağlantının (istek başına bir tane) bütün olaylarını atar.
+     */
+    private function quiet(): void
+    {
+        Db::value("SELECT 'ankamon-trafik-izleyici'");
     }
 
     private function read(string $path, int $from, int $to): array

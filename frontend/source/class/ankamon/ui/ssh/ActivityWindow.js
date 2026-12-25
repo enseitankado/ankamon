@@ -33,6 +33,7 @@
  *  - "Tüm bağlantılar": Ankamon süreçlerinin bütün açık TCP bağlantıları (SSH, Telegraf → node_exporter, rsyslog'a
  *    gelen loglar, web/API istemcileri, ekran yansıtma …) — yön, servis, cihaz, anlık hız ve toplam (bkz.
  *    worker/ankamon/connwatch.py; yalnız bu pencere açıkken örneklenir).
+ *  - "Trafik" (kullanıcı isteği 2026-12-26): bütün arabirimlerden geçen verinin okunabilen içeriği, süreciyle, canlı (ui.ssh.TrafficTab).
  * Üstte açık bağlantıların toplam anlık trafiği. Satıra çift tıklama: komut (sözdizimi renkli) + çıktısı
  * (ui.ssh.CommandView). Pencere küçültülebilir (ui.WindowDock), boyutlandırılabilir, büyütülebilir.
  */
@@ -68,7 +69,7 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
   construct() {
     super();
     const store = ankamon.ui.ssh.ActivityStore.getInstance();
-    const win = this.__win = ankamon.ui.Dialog.window("Uzaktan yönetim etkinliği — Ankamon'un dışarıya açtığı bağlantılar", 1250,
+    const win = this.__win = ankamon.ui.Dialog.window("Uzaktan yönetim etkinliği — Ankamon'un bağlantıları ve trafiği", 1250,
       { maximizable: true });
     // Fareyle rahat boyutlandırma (kullanıcı bildirimi 2026-11-11: kenarlar zor tutuluyordu): tutma payı 5 → 10 piksel,
     // pencere ekrana sığarak açılır (sabit 1250×580 küçük ekranda sağ/alt kenarı dışarı taşırıyordu), içerik daralabilir
@@ -81,7 +82,10 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
     this.__filter = new qx.ui.form.TextField().set({ placeholder: "Süz (cihaz, IP, kaynak, komut …)", width: 280, minWidth: 120 });
     // Dolu süzgeç kutusu vurgu tonuna boyanır (kullanıcı isteği 2026-11-26, bkz. ui.table.ActiveFilterTint).
     ankamon.ui.table.ActiveFilterTint.attach(this.__filter);
-    this.__filter.addListener("input", () => this.__renderAll());
+    this.__filter.addListener("input", () => {
+      this.__renderAll();
+      this.__trafficTab.setFilterText(this.__filter.getValue());
+    });
     bar.add(this.__filter);
     // Varsayılan: yalnız açık bağlantılar (kullanıcı isteği 2026-11-11).
     this.__openOnly = new qx.ui.form.CheckBox("Yalnız açık bağlantılar").set({ value: true });
@@ -90,13 +94,14 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
     this.__pause = new qx.ui.form.ToggleButton("Duraklat").set({ toolTipText: "Liste donar; kayıt arka planda sürer" });
     this.__pause.addListener("changeValue", e => {
       this.__pause.setLabel(e.getData() ? "Sürdür" : "Duraklat");
+      this.__trafficTab.setPaused(e.getData());
       if (!e.getData()) {
         this.__renderAll();
       }
     });
     bar.add(this.__pause);
-    const clear = new qx.ui.form.Button("Temizle").set({ toolTipText: "Bitmiş bağlantıları listeden kaldırır (açık olanlar kalır)" });
-    clear.addListener("execute", () => store.clearFinished());
+    const clear = new qx.ui.form.Button("Temizle").set({ toolTipText: "Bitmiş bağlantıları listeden kaldırır (açık olanlar kalır); Trafik sekmesinde akan yazıları siler" });
+    clear.addListener("execute", () => (tabs.getSelection()[0] === this.__trafficTab ? this.__trafficTab.clear() : store.clearFinished()));
     bar.add(clear);
     bar.add(new qx.ui.core.Spacer(), { flex: 1 });
     // Açık bağlantıların toplam anlık trafiği (kullanıcı isteği): ↓ alınan, ↑ gönderilen.
@@ -142,6 +147,11 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
     this.__ccount = new qx.ui.basic.Label("").set({ textColor: "app-muted", rich: true });
     allPage.add(this.__ccount);
     tabs.add(allPage);
+
+    // --- Trafik (canlı içerik)
+    this.__trafficTab = new ankamon.ui.ssh.TrafficTab();
+    tabs.add(this.__trafficTab);
+    tabs.addListener("changeSelection", () => this.__openOnly.setEnabled(tabs.getSelection()[0] === sshPage));
     win.add(tabs, { flex: 1 });
 
     this.__onChanged = () => this.__render();
@@ -185,6 +195,7 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
     __count: null,
     __ccount: null,
     __traffic: null,
+    __trafficTab: null,
     __tick: null,
     __connTimer: null,
     __onChanged: null,
