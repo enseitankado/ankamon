@@ -46,6 +46,70 @@ qx.Class.define("ankamon.theme.SemanticColor", {
       }
     },
 
+    /** Durum düzeylerinin yazı rengi tablonun/içeriğin zeminine karşı en az bu karşıtlıkta (WCAG AA). */
+    STATUS_CONTRAST: 4.5,
+
+    /**
+     * Durum düzeyinin (ok, warn, bad, info) yazı rengi — geçerli temadan, çizim anında (kullanıcı isteği 2026-12-25: Sağlık ▸
+     * Durum renkleri temayla uyumlu olsun). Temanın kendi rengi kullanılır; zeminde okunmuyorsa aynı ton koyulaştırılır (açık
+     * tema) ya da açılır (koyu tema). Bilgi temanın vurgu rengidir; vurgu rengi gri/siyah olan temalarda (Ankamon 4, 6 …) yazıdan
+     * ayırt edilmediği için mavi tona düşer.
+     * @param role {String} ok | warn | bad | error | info (ya da başka bir ROLES anahtarı)
+     * @return {String} «#rrggbb»
+     */
+    status(role) {
+      const C = qx.util.ColorUtil;
+      const hex = value => (/^#|^rgb/i.test(String(value)) ? value : null);
+      const bg = ["table-row-background-even", "surface", "app-background"].map(n => hex(this.resolve(n, ""))).find(Boolean) || "#ffffff";
+      let color = hex(this.resolve(role, "")) || "#5f6368";
+      try {
+        const dark = this.contrast(bg, "#000000") < this.contrast(bg, "#ffffff");
+        if (role === "info") {
+          const hsb = C.rgbToHsb(C.stringToRgb(color));
+          if (hsb[1] < 20) {
+            color = dark ? "#7FB0FF" : "#2F6FD0";
+          }
+        }
+        const target = dark ? "#ffffff" : "#000000";
+        for (let k = 1; k <= 8 && this.contrast(color, bg) < this.STATUS_CONTRAST; k++) {
+          const a = C.stringToRgb(color);
+          const b = C.stringToRgb(target);
+          color = C.rgbToHexString([0, 1, 2].map(i => Math.round(a[i] + (b[i] - a[i]) * 0.12)));
+        }
+      } catch (e) {
+        // çözülemeyen renk: temanın değeri olduğu gibi
+      }
+      return color;
+    },
+
+    /**
+     * Tablo çizicisine (qx Conditional addRegex) verilecek «canlı» renk: her çizimde dizgeye çevrilirken güncel temadan
+     * çözülür (status) — tema değişince sayfa yeniden kurulmadan tablo yeni renkleri alır (önceden renk kurulumda bir kez
+     * okunuyor, tema değiştirilince eski temanın rengi kalıyordu).
+     * @param role {String}
+     * @return {Object} toString() → «#rrggbb»
+     */
+    live(role) {
+      return { toString: () => this.status(role) };
+    },
+
+    /**
+     * Tema değişince fn çağrılır (ör. tabloyu yeniden çizmek, HTML'e gömülü renkleri yenilemek); sahibi yok edildiyse
+     * çağrılmaz, dinleyici ilk değişimde kalkar.
+     * @param owner {qx.core.Object} sahibi (widget)
+     * @param fn {Function}
+     */
+    onThemeChange(owner, fn) {
+      const manager = qx.theme.manager.Color.getInstance();
+      const id = manager.addListener("changeTheme", () => {
+        if (owner.isDisposed()) {
+          manager.removeListenerById(id);
+          return;
+        }
+        fn();
+      });
+    },
+
     /** İki rengin (rol, tema renk adı ya da «#rrggbb») karşıtlık oranı, WCAG: 1 (aynı) … 21 (siyah/beyaz). @return {Number} */
     contrast(a, b) {
       const [x, y] = [a, b].map(color => {

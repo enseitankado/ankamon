@@ -104,6 +104,7 @@ qx.Class.define("ankamon.page.Diagnose", {
     this.__filters = this._addColumnFilters(this.__table, this.__columns, () => this.__apply(), { rows: () => this.__allRows || [], persist: true });
     const C = ankamon.page.Diagnose.COL;
     this.__table.getTableColumnModel().setDataCellRenderer(C.state, new ankamon.ui.table.DiagnoseStateRenderer());
+    ankamon.theme.SemanticColor.onThemeChange(this.__table, () => this.__table.updateContent());   // renkler temadan (2026-12-25)
     // Sıralama: Genel durum en kötüden, sayılar sayı olarak, zaman ham zamanla (satır sonundaki gizli değerler).
     const model = this.__table.getTableModel();
     const num = v => (typeof v === "number" ? v : -1);
@@ -138,11 +139,17 @@ qx.Class.define("ankamon.page.Diagnose", {
   statics: {
     // Düzey rengi geçerli temadan gelir (kullanıcı isteği 2026-12-22): sabit kırmızı/turuncu/mavi/yeşil yerine tema rolü
     // (ui.theme.SemanticColor). color bir getter'dır → her okumada güncel tema rengine çözülür (render anında tema hazır).
+    // 2026-12-25 (kullanıcı isteği): renk SemanticColor.status'tan — zeminde okunur, vurgusu gri temada Bilgi mavi; tablolar
+    // live (her çizimde çözülen renk) kullanır, tema değişince yeniden çizilir.
     LEVEL: {
-      bad: { text: "Acil", role: "bad", get color() { return ankamon.theme.SemanticColor.resolve(this.role); } },
-      warn: { text: "Dikkat", role: "warn", get color() { return ankamon.theme.SemanticColor.resolve(this.role); } },
-      info: { text: "Bilgi", role: "info", get color() { return ankamon.theme.SemanticColor.resolve(this.role); } },
-      ok: { text: "Sorun yok", role: "ok", get color() { return ankamon.theme.SemanticColor.resolve(this.role); } }
+      bad: { text: "Acil", role: "bad", get color() { return ankamon.theme.SemanticColor.status(this.role); },
+        get live() { return ankamon.theme.SemanticColor.live(this.role); } },
+      warn: { text: "Dikkat", role: "warn", get color() { return ankamon.theme.SemanticColor.status(this.role); },
+        get live() { return ankamon.theme.SemanticColor.live(this.role); } },
+      info: { text: "Bilgi", role: "info", get color() { return ankamon.theme.SemanticColor.status(this.role); },
+        get live() { return ankamon.theme.SemanticColor.live(this.role); } },
+      ok: { text: "Sorun yok", role: "ok", get color() { return ankamon.theme.SemanticColor.status(this.role); },
+        get live() { return ankamon.theme.SemanticColor.live(this.role); } }
     },
     ORDER: ["bad", "warn", "info", "ok"],
     /** Tablo modeli sütunları (0 = cihaz anahtarı); ts ve rank görünmeyen sıralama değerleri. */

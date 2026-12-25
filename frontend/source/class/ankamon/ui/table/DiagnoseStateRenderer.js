@@ -14,9 +14,10 @@ qx.Class.define("ankamon.ui.table.DiagnoseStateRenderer", {
   construct() {
     super();
     const L = ankamon.page.Diagnose.LEVEL;
-    Object.values(L).forEach(level => this.addRegex(`^${level.text}$`, null, level.color, null, "bold"));
-    this.addRegex(`^${ankamon.ui.table.DiagnoseStateRenderer.UNREACHABLE}$`, null, L.bad.color, null, "bold");
-    this.addRegex(`^${ankamon.ui.table.DiagnoseStateRenderer.HALTED}$`, null, L.warn.color, null, "bold");
+    // live: renk her çizimde güncel temadan (kullanıcı isteği 2026-12-25).
+    Object.values(L).forEach(level => this.addRegex(`^${level.text}$`, null, level.live, null, "bold"));
+    this.addRegex(`^${ankamon.ui.table.DiagnoseStateRenderer.UNREACHABLE}$`, null, L.bad.live, null, "bold");
+    this.addRegex(`^${ankamon.ui.table.DiagnoseStateRenderer.HALTED}$`, null, L.warn.live, null, "bold");
   },
 
   statics: {
