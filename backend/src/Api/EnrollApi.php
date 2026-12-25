@@ -746,7 +746,7 @@ SH;
             // adrese bağlar). Boşsa (yönetici komutu) denetim yapılmaz. Değer SHA denetimli betiğe gömülü geldiği için
             // saldırgan adresi değiştiremez — çalınan betiği yamalamadan farklı bir makinede otomatik onaylatamaz.
             '__ANKAMON_BIND_IP__' => (string) ($bindIp ?? ''),
-            // Debug kodu (kullanıcı isteği 2026-12-25, göç 134): 1 → betik her adımı ve bulguyu yazar; 0 → tek ilerleme satırı.
+            // Debug kodu (kullanıcı isteği 2026-12-25, göç 136): 1 → betik her adımı ve bulguyu yazar; 0 → tek ilerleme satırı.
             '__ANKAMON_DEBUG__' => in_array($t['debug'] ?? false, [true, 't', 1, '1'], true) ? '1' : '0',
             // rpm/apk/pacman paket önbelleği (kullanıcı isteği 2026-12-07; yalnız Linux betiği): düz HTTP — depoyu cihaz
             // dağıtımın imzasıyla doğrular (bkz. worker executor/linux_pkg_cache_multi.py). Asıl adres ön denetimden (DEPO).

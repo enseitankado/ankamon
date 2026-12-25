@@ -241,11 +241,11 @@ final class SshTrustApi
         // yazılır; bundan sonra yönetilebilirliği ayrıcalıklı olmayan kullanıcılardan gizlenir (bkz. Core\PrivilegedMode,
         // göç 105). Hem elle onay hem otomatik onay (EnrollApi::done) buradan geçtiği için tek yer yeter.
         if (Db::value('SELECT 1 FROM device_enroll_tokens WHERE code = ? AND hidden', [$r['code']])) {
-            // ?::int zorunlu: SELECT DISTINCT listesindeki türsüz parametreyi PostgreSQL text sayar, created_by (integer) ile bütün
+            // ?::integer zorunlu: SELECT DISTINCT listesindeki türsüz parametreyi PostgreSQL text sayar, created_by (integer) ile bütün
             // onay düşerdi — bu komutla gelen istemci ne otomatik ne elle onaylanabiliyordu (kullanıcı bildirimi 2026-12-25).
             Db::exec(
                 "INSERT INTO hidden_devices (mac, created_by)
-                 SELECT DISTINCT lower(m), ?::int FROM unnest(?::text[] || COALESCE(?::text[], ARRAY[]::text[])) AS m
+                 SELECT DISTINCT lower(m), ?::integer FROM unnest(?::text[] || COALESCE(?::text[], ARRAY[]::text[])) AS m
                   WHERE m IS NOT NULL AND m <> ''
                  ON CONFLICT (mac) DO NOTHING",
                 [$user['id'] ?? null, $r['macs'], $r['wifi_macs'] ?? null]
