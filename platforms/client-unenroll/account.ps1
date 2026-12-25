@@ -51,12 +51,19 @@ if ($yol -and $kok -and (Split-Path -Parent $yol) -eq $kok -and (Split-Path -Lea
   for ($i = 0; $i -lt 6 -and (Test-Path -LiteralPath $yol); $i++) { if ($i) { Start-Sleep -Seconds 10 }; & cmd.exe /d /c rd /s /q $yol 2>&1 | Out-Null }
   if (-not (Test-Path -LiteralPath $yol)) { foreach ($k in $oz) { Remove-Item -LiteralPath "$pl\$k" -Recurse -Force -ErrorAction SilentlyContinue } }
 }
+# Windows Server 2012 R2 ortak hesap resimleri klasörünü ilk yeni hesapta açar: katılımdan sonra açılmış ve boşsa o da silinir.
+$o = "$kok\Public\AccountPictures"
+$k = Get-Item -LiteralPath $o -Force -ErrorAction SilentlyContinue
+if (__ZAMAN__ -and $kok -and $k -and $k.CreationTimeUtc.Ticks -ge __ZAMAN__ -and -not @(Get-ChildItem -LiteralPath $o -Force | Where-Object { $_.Name -ne 'desktop.ini' }).Count) {
+  & cmd.exe /d /c rd /s /q $o 2>&1 | Out-Null
+}
 if (-not $sil -or -not (Test-Path -LiteralPath $yol)) { & schtasks.exe /Delete /TN "\__TASK__" /F | Out-Null }
 '@
 # Yol göreve şimdi yazılır: cihaz iş sürerken yeniden başlatılırsa ikinci çalışmada profil kaydı artık yoktur, klasör kalıyordu
 # (istemci denetimi 2026-12-25, Server 2016).
 $yol = "$((Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$($acc.SID)" -ErrorAction SilentlyContinue).ProfileImagePath)"
-$body = $body.Replace('__YOL__', $yol.Replace("'", "''")).Replace('__AD__', $ad).Replace('__SID__', $acc.SID).Replace('__TASK__', $task)
+$f = Get-Item -LiteralPath (Join-Path $env:ProgramData 'Ankamon\onceden.txt') -Force -ErrorAction SilentlyContinue   # katılımın ilk yazdığı dosya
+$body = $body.Replace('__ZAMAN__', $(if ($f) { '' + $f.CreationTimeUtc.Ticks } else { '0' })).Replace('__YOL__', $yol.Replace("'", "''")).Replace('__AD__', $ad).Replace('__SID__', $acc.SID).Replace('__TASK__', $task)
 $svc = New-Object -ComObject Schedule.Service
 $svc.Connect()
 $d = $svc.NewTask(0)
