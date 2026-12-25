@@ -335,21 +335,19 @@ qx.Class.define("ankamon.page.Settings", {
           installForm.add(asked);
         }
         installForm.add(install);
-        this.__installBox = this.__section(target, "Ekran paylaşım programı", "Kurumun ortak ayarıdır: bütün cihazlar ve kullanıcılar için geçerlidir.<br><br>" +
-          "Cihazlar sayfasındaki ekran önizlemesi ve fare/klavye ile müdahale için cihazda bir ekran paylaşım programı gerekir. " +
-          "Linux'ta yalnız izlenirken çalışır; Windows'ta kalıcı bir hizmet olarak kurulur, yalnız bilgisayarın kendi içinden " +
-          "bağlantı kabul eder ve kullanıcının açık oturumu kapanmaz. Seçenek açıkken ağda olan ama programı kurulu olmayan " +
-          "Linux ve Windows cihazlara Komut çalıştır ▸ Hazır komutlar'daki \"Ekran istemcisini kur\" arka planda kendiliğinden " +
-          "uygulanır; kurulum sürerken önizlemede \"bu bilgisayara küçük bir yardımcı program kuruluyor\" yazar. Kapalıyken program " +
-          "yalnız hazır komutla, seçtiğiniz cihazlara kurulur; programı olmayan bilgisayarın kutucuğu bu ayara yönlendirir.",
+        // Başlık ve açıklama kullanıcının metnidir (kullanıcı isteği 2026-12-26).
+        this.__installBox = this.__section(target, "Ekran paylaşımı",
+          "Kurumun ortak ayarıdır: bütün cihazlar ve kullanıcılar için geçerlidir. Cihazlar sayfasındaki ekran önizlemesi ve " +
+          "fare/klavye ile müdahale için cihazın ekran erişimini açar. Bu erişim yalnızca cihazın kendi içinden bağlantı kabul eder " +
+          "ve kullanıcının açık oturumu kapanmaz. Hazır komutlardaki \"Ekran istemcisini kur\" komutu kendiliğinden uygulanır.",
           installForm, 900);
       }
       // Bölüm oturum sahibine özeldir (kullanıcı isteği 2026-12-23): kimin onayı olduğu yazar; bütün kullanıcıları ilgilendiren kurulum
       // ayarı yukarıda ayrı bölümdedir. KVKK onay bölümü sayfanın en sonundadır (kullanıcı isteği 2026-12-24).
       const account = ankamon.ui.devices.EkranIzlemeKvkk.accountName(this._user);
       const section = this.__section(target, "Ekran izleme — kişisel onayınız",
-        `Bu bölüm yalnız <b>${account}</b> hesabına aittir. Her kullanıcı kendi hesabıyla girip kendi onayını verir; yöneticininki dahil ` +
-        "hiç kimsenin onayı başkasının yerine geçmez.<br><br>" +
+        `Bu bölüm yalnız <b>${account}</b> hesabına aittir. Her kullanıcı kendi onayını verir, yöneticininki dahil hiç kimsenin ` +
+        "onayı başkasının yerine geçmez.<br><br>" +
         "Cihazların ekranlarını ve alınmış ekran görüntülerini görmeden, cihazları ekrandan yönetmeden önce aşağıdaki bildirimi okuyup " +
         "onaylamanız gerekir. Onay hemen kaydedilir ve istediğinizde geri alınabilir.", box, 900);
       return section;
@@ -522,7 +520,7 @@ qx.Class.define("ankamon.page.Settings", {
         const where = `<b>${esc(i.iface)}</b> ağı (${esc(i.addr || "")})`;
         switch (i.status) {
           case "tasiyor":
-            return `<span style="color:#188038">✓</span> ${where}: bilgisayarlar Ankamon'u adıyla bulabiliyor.`;
+            return `<span style="color:#188038">✓</span> ${where}: bilgisayarlar Ankamon'u ${name ? `<b>${esc(name)}</b> ` : ""}adıyla bulabiliyor.`;
           case "kismen":
             return `<span style="color:#e37400">⚠</span> ${where}: ağ cihazları ad duyurularının bir kısmını engelliyor — ` +
               `yanıt veren ${i.legacy} bilgisayardan ${i.filtered_count} tanesi Ankamon'un adını ağdan öğrenemiyor.`;

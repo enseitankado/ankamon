@@ -152,7 +152,7 @@ qx.Class.define("ankamon.ui.devices.EkranIzlemeKvkk", {
       }
       if (!allowed) {
         ankamon.ui.Dialog.alert("Bu bilgisayarın ekranını göstermek için küçük bir yardımcı program gerekiyor ve programın cihazlara otomatik " +
-          "kurulması kapalı. Bu ayarı değiştirme yetkiniz yok; yöneticinizden <b>Ayarlar ▸ Cihaz erişimi ▸ Ekran paylaşım programı</b> " +
+          "kurulması kapalı. Bu ayarı değiştirme yetkiniz yok; yöneticinizden <b>Ayarlar ▸ Cihaz erişimi ▸ Ekran paylaşımı</b> " +
           "bölümündeki «Ekran paylaşım programını cihazlara otomatik kur» seçeneğini açmasını isteyin.", "Yardımcı program kurulu değil");
         return;
       }

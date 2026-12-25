@@ -68,7 +68,7 @@ qx.Class.define("ankamon.ui.system.ServerNameReachHelp", {
         .snrh .muted{opacity:.7;font-size:12px;margin-top:14px}
         .snrh code{font-family:monospace;font-size:12px;background:rgba(128,128,128,.15);padding:0 3px;border-radius:3px}
       </style><div class="snrh">
-      <div class="tip">Bu işaret açıkken Ankamon, kendisini bulamayan Linux cihazlara (akıllı tahtalar dahil) nerede olduğunu
+      <div class="tip">Bu işaret açıkken Ankamon, kendisini bulamayan Linux cihazlara nerede olduğunu
       kendisi öğretir. Böylece o cihazlar Ankamon'a ulaşır ve günlük kayıtlarını (loglarını) gönderebilir.
       <b>Açık bırakmanız önerilir.</b></div>
 
