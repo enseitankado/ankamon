@@ -87,7 +87,9 @@ if ($q -and $q -ne $p) { $o.SetValue('Path', $q, $o.GetValueKind('Path')) }
 $o.Close()
 for ($i = 0; $i -lt 6 -and (Test-Path -LiteralPath $d); $i++) { if ($i) { Start-Sleep -Seconds 10 }; & cmd.exe /d /c rd /s /q $d 2>&1 | Out-Null }
 $s = "$env:ProgramData\ssh"
-Get-ChildItem -LiteralPath $s -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(sshd_config|sshd\.pid|ssh_host_.+|logs)$' -and $_.CreationTimeUtc -ge $z } |
+# sshd.pid yalnız çalışan servisin numarasıdır, her başlayışta yeniden yazılır: tarihine bakılmaz (saati kurulumdan sonra geri alınan
+# cihazda «önceden varmış» görünüp klasörüyle birlikte kalıyordu; Server 2012 R2, 2026-12-25).
+Get-ChildItem -LiteralPath $s -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'sshd.pid' -or ($_.Name -match '^(sshd_config|ssh_host_.+|logs)$' -and $_.CreationTimeUtc -ge $z) } |
   Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 $g = Get-Item -LiteralPath $s -Force -ErrorAction SilentlyContinue
 if ($g -and $g.CreationTimeUtc -ge $z -and -not @(Get-ChildItem -LiteralPath $s -Force).Count) { Remove-Item -LiteralPath $s -Force -ErrorAction SilentlyContinue }
