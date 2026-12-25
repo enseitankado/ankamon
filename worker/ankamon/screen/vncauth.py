@@ -215,6 +215,13 @@ async def serve_none(reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
 # bulanıktı; ağ yerel, bant yeterli).
 UPSTREAM_DROP_ENCODINGS = frozenset({-308, -232, -239, -240, -314, 0x574D5664, *range(-32, -22)})
 
+# Müdahale (kullanıcı bildirimi 2026-12-26: fare ve pencere hareketleri akmıyor): imleç biçimi (RichCursor -239) geçer, imleci
+# tarayıcı kendi çizer — hareket ağı beklemez. Biçimin takılı kalması UltraVNC 1.8.3.2'nin imleci yalnız fare hareket ederken
+# okumasındandı: sayfa fare durunca SetEncodings'i yeniden yollar, UltraVNC imleci o anda yeniden okuyup gönderir (vncclient.cpp
+# requestMouseShapeUpdate; bkz. screen/index.html Tile.syncCursor). JPEG düzeyleri de geçer; en yüksek düzey (9, -23) süzülür ve
+# «kayıpsız» demektir: sayfadaki «Akıcı / Net» seçimi bağlantı yenilenmeden değişir. Salt izleme (çoğaltıcı) yukarıdaki kuralda.
+CONTROL_DROP_ENCODINGS = frozenset({-308, -232, -240, -314, 0x574D5664, -23})
+
 
 def _client_msg_len(buf: bytes, i: int) -> int | None:
     """buf[i:]'deki istemci iletisinin bayt uzunluğu (gövde henüz gelmemiş olabilir); uzunluğu belirleyen başlık

@@ -194,6 +194,15 @@ class ClientFilterTest(unittest.TestCase):
         out = f.feed(b"\x01" + _set_encodings(7, -239, -240, -232, -314, 0x574D5664, -26, -32, -23, -254, -223))
         self.assertEqual(out, b"\x01" + _set_encodings(7, -254, -223))
 
+    def test_control_keeps_cursor_shape_and_jpeg(self):
+        """Müdahalede imleci tarayıcı çizer, görüntü JPEG gelir; düzey 9 (-23) «kayıpsız» demektir (kullanıcı isteği 2026-12-26)."""
+        f = vncauth.ClientFilter(vncauth.CONTROL_DROP_ENCODINGS)
+        out = f.feed(b"\x01" + _set_encodings(1, 7, -239, -240, -232, -314, -308, 0x574D5664, -24, -254, -223))
+        self.assertEqual(out, b"\x01" + _set_encodings(1, 7, -239, -24, -254, -223))
+        # Sayfa fare durunca listeyi yeniden yollar: her seferinde aynı süzülür; «Net» seçilince JPEG düzeyi düşer.
+        self.assertEqual(f.feed(_set_encodings(7, -23, -239, -308)), _set_encodings(7, -239))
+        self.assertFalse(f.passthrough)
+
     def test_complete_messages_pass_without_waiting(self):
         f = vncauth.ClientFilter()
         self.assertEqual(f.feed(b"\x01" + self.KEY + self.POINTER[:3]), b"\x01" + self.KEY)
@@ -211,6 +220,9 @@ class ClientFilterTest(unittest.TestCase):
         self.assertEqual(f.feed(b"\x01\x63whatever" + later), b"\x01\x63whatever" + later)
         self.assertTrue(f.passthrough)
         self.assertEqual(f.feed(later), later)
+
+
+POLL = {"EnableDriver": "0", "PollForeground": "1", "PollUnderCursor": "1"}
 
 
 class ExtScriptTest(unittest.TestCase):
@@ -257,7 +269,8 @@ class ExtScriptTest(unittest.TestCase):
         sections = table("UvncIni")
         from_agent = {sec: table(var.lstrip("$")) for sec, var in sections.items()}
         self.assertEqual(from_start, from_agent)
-        self.assertEqual(from_start["poll"], {"EnableDriver": "0"})
+        # Öndeki ve farenin altındaki pencere fare oynarken de taransın (UltraVNC tam taramayı o sırada erteler; 2026-12-26).
+        self.assertEqual(from_start["poll"], POLL)
         self.assertEqual(from_start["admin"]["LoopbackOnly"], "1")
         # noVNC imleç konumu (PointerPos) istemez; bu ayar olmadan UltraVNC imleç biçimini sunucu genelinde kapatıp imleci
         # kareye çiziyordu (fare geç ilerler, iz bırakır; 2026-12-09).
@@ -271,7 +284,7 @@ class ExtScriptTest(unittest.TestCase):
         if not pwsh or not os.path.exists(script):
             self.skipTest("pwsh ya da ext/windows yok")
         lines = [ln.strip() for ln in _read(script).splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
-        start = lines.index("$t = $o")
+        start = lines.index("$t=$o")
         end = next(i for i, ln in enumerate(lines) if ln.startswith("if ($t -ne $o)"))
         before = "[UltraVNC]\r\npasswd=0011\r\n[admin]\r\nLoopbackOnly=0\r\nPortNumber=5901\r\n"
         code = f'$o = "{before.replace(chr(92) + "r", "`r").replace(chr(92) + "n", "`n")}"\n' + "\n".join(lines[start:end]) + "\n$t"
@@ -290,11 +303,52 @@ class ExtScriptTest(unittest.TestCase):
             self.assertIn("=", ln, f"anahtarsız satır: {ln!r}")
             k, v = ln.split("=", 1)
             cur[k] = v
-        self.assertEqual(sections["poll"], {"EnableDriver": "0"})
+        self.assertEqual(sections["poll"], POLL)
         self.assertEqual(sections["UltraVNC"], {"passwd": "0011"})
         self.assertEqual((sections["admin"]["LoopbackOnly"], sections["admin"]["PortNumber"]), ("1", "5900"))
         self.assertNotIn("EnableDriver", sections["admin"])
         self.assertEqual(sections["admin"]["ForceCursorShape"], "1")
+
+    def test_stale_rdp_copy_is_stopped(self):
+        # Uzak masaüstü oturumu için açılan winvnc kopyası oturum konsola geçince orada kalırsa hizmetin winvnc'si çalışmaz
+        # («ultravnc-not-listening», fanpc/eanpc 2026-12-26). Etkin uzak oturumdaki kopyaya dokunulmaz.
+        pwsh = shutil.which("pwsh")
+        ext = os.path.join(ROOT, "ext", "windows")
+        if not pwsh or not os.path.exists(os.path.join(ext, "screen", "start.ps1")):
+            self.skipTest("pwsh ya da ext/windows yok")
+        lines = _read(os.path.join(ext, "screen", "start.ps1")).splitlines()
+        clean = next(ln for ln in lines if ln.startswith("gwmi Win32_Process") and "rdp_ultravnc" in ln)
+        agent = _read(os.path.join(ext, "agent", "windows-agent.ps1"))
+        func = re.search(r"^function Stop-UvncKopya \{.*?^\}", agent, re.S | re.M).group(0)
+        head = " SESSIONNAME       USERNAME                 ID  STATE   TYPE        DEVICE"
+        listen = " rdp-tcp                                 65536  Listen"
+        cases = {
+            # oturum 1 konsola geçmiş, uzak oturum yok → kopya kapanır
+            "konsol": ([head, " services                                    0  Disc", ">console           fan                       1  Active", listen], "71"),
+            # etkin uzak oturum (Türkçe durum, boşluklu ad) → kopya kalır
+            "uzak": ([head, " console                                     3  Bağ.", " rdp-tcp#12        Ali Veli                  1  Etkin", listen], ""),
+            # başka kullanıcının uzak oturumu açık, kopya ise bağlantısı kesik oturumda → kapanır
+            "kesik": ([head, "                   fan                       1  Disc", " rdp-tcp#4         ean                       2  Active", listen], "71"),
+            # adı «… 1» olan başka kullanıcı: ad oturum numarası sanılmaz → kapanır
+            "adda sayi": ([head, " rdp-tcp#4         Sinif 1                   2  Active", listen], "71"),
+            # kopya yokken qwinsta hiç çağrılmaz (Windows Home'da komut yok; betik hatayla dururdu)
+            "qwinsta yok": (None, ""),
+        }
+        for name, (out_lines, expected) in cases.items():
+            for source, code in (("start.ps1", clean), ("ajan", func + "\nStop-UvncKopya")):
+                with self.subTest(name, source=source):
+                    copy = ("[pscustomobject]@{ ProcessId = 71; SessionId = [uint32]1 }" if out_lines else "")
+                    mocks = ("$durdu = @()\n"
+                             "function gwmi($c, $Filter) { if ($Filter -notmatch 'winvnc\\.exe.*%rdp_ultravnc%') { throw $Filter }; " + copy + " }\n"
+                             "Set-Alias Get-WmiObject gwmi\n"
+                             "function Stop-Process { [CmdletBinding()] param([Parameter(Position=0)]$Id, [switch]$Force) $script:durdu += $Id }\n")
+                    if out_lines:
+                        mocks += "function qwinsta { " + ",".join("'" + ln + "'" for ln in out_lines) + " }\n"
+                    out = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-Command",
+                                          "$ErrorActionPreference = 'Stop'\n" + mocks + code + "\n'DURDU=' + ($durdu -join ',')"],
+                                         capture_output=True, text=True, timeout=60)
+                    self.assertEqual(out.returncode, 0, out.stderr)
+                    self.assertIn("DURDU=" + expected, out.stdout.split("\n"))
 
     def test_rejects_odd_password(self):
         with tempfile.NamedTemporaryFile("w", suffix=".ps1", delete=False) as f:

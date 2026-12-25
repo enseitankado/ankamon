@@ -422,7 +422,7 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
                 self.proc.kill()
                 return
             self.gate = vncauth.NoneGate()
-            self.cfilter = vncauth.ClientFilter()
+            self.cfilter = vncauth.ClientFilter(vncauth.CONTROL_DROP_ENCODINGS)
             try:
                 await self.write_message(self.gate.greeting(), binary=True)
             except tornado.websocket.WebSocketClosedError:   # tarayıcı tam bu sırada kapattı: olağan son

@@ -322,6 +322,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   html.embed #grid.plan .tile.tiny:not(.expanded) .title { padding: 0 4px; font-size: 10px; }
   html.embed #grid.plan .tile.tiny:not(.expanded) .title button { display: none; }
   .tile .title button.ctl.on { color: #fff; background: #c62828; border-radius: 3px; }
+  /* Müdahalede görüntü seçimi «Akıcı / Net» (yalnız Windows; kullanıcı isteği 2026-12-26 — bkz. Tile.showSmooth). */
+  .tile .title button.ql { padding: 1px 6px; border: 1px solid #5b6572; border-radius: 4px; font-size: 11px; }
+  .tile .title button.ql[hidden] { display: none; }
   /* Ses durumu (Devices.js __previewList / DeviceOps.screen "sound"; kullanıcı isteği 2026-11-23/24): klasörün ve Müdahale'nin
      solunda, müdahale kipinden bağımsız hep görünür. Sessiz kırmızı, düzey 0 / kısık / açık ayrı simge; sınır varsa "⤒70".
      Bilinmiyorsa (oturum yok, ekran kapalı) soluk. Basınca (yetki varsa) Yönet ▸ Ses kontrolü menüsü — bkz. "tm-soundmenu". */
@@ -542,7 +545,7 @@ class Tile {
       ${!embed && spec.input && caps.input !== false ? `<button class="lk" data-device="keyboard">${KEYBOARD_ICON}</button><button class="lk" data-device="mouse">${MOUSE_ICON}</button>` : ""}
       <button class="vol${spec.sound ? " menu" : ""}"></button>
       ${embed && spec.files ? `<button class="fm">${FOLDER_ICON}</button>` : ""}
-      ${spec.control ? '<button class="ctl" title="Fare ve klavye ile cihazı yönet (aç/kapat). Varsayılan boyutta tarayıcıda tam ekran (ölçekli) açılır; sağ üstteki ⛶ fiziksel ekranı kaplar. Özel boyut verdiyseniz yerinde açılır.">🖱 Müdahale</button>' : ""}
+      ${spec.control ? '<button class="ctl" title="Fare ve klavye ile cihazı yönet (aç/kapat). Varsayılan boyutta tarayıcıda tam ekran (ölçekli) açılır; sağ üstteki ⛶ fiziksel ekranı kaplar. Özel boyut verdiyseniz yerinde açılır.">🖱 Müdahale</button><button class="ql" hidden></button>' : ""}
       <button class="fs" title="Tam ekran (fiziksel monitör; görüntü ekrana sığdırılır)">⛶</button>${spec.win && single ? `<button class="cls" title="Kapat (Esc)">${CLOSE_ICON}</button>` : ""}</div><div class="view"><div class="perf" hidden><div class="in"></div></div><div class="msg">Bağlanıyor…</div><div class="sleep"><div>Ekran güç tasarrufu kipinde<div class="sd"></div>${embed ? '<div class="wk">Uyandırmak için tıklayın</div>' : ""}</div></div><div class="logon"><div><span></span><div class="wk"></div></div></div>
       <div class="whoami" hidden></div></div><div class="stats"></div>`;
     this.showName();
@@ -608,6 +611,17 @@ class Tile {
         this.setControl(false);
       }
       if (this.control && this.rfb) this.rfb.focus();
+    });
+    // Akıcı / Net: bağlantı yenilenmez, UltraVNC sonraki kareleri yeni ayarla gönderir (bkz. connect, smoothQuality).
+    const ql = this.el.querySelector("button.ql");
+    if (ql) ql.addEventListener("click", () => {
+      smoothControl = !smoothControl;
+      try { localStorage.setItem(SMOOTH_KEY, smoothControl ? "1" : "0"); } catch (e) { /* kalıcılık önemsiz */ }
+      tiles.forEach(t => {
+        t.showSmooth();
+        if (t.rfb && t.localCursor) t.rfb.qualityLevel = smoothQuality();
+      });
+      if (this.rfb) this.rfb.focus();
     });
     // Güç tasarrufundaki ekrana basmak onu uyandırır (gömülü kip; seçim/çift tıklama da aynen sürer). Windows'ta oturum
     // yokken sönmüş karşılama ekranı da basınca uyandırılır (her iki kipte — bkz. wakeLogon).
@@ -1388,12 +1402,15 @@ class Tile {
     rfb.scaleViewport = true;
     rfb.resizeSession = false;
     rfb.focusOnClick = this.control;   // müdahalede ekrana tıklayınca klavye de cihaza gider
-    // Windows (kullanıcı bildirimi 2026-12-11): imleç görüntünün içinde gelir (bkz. worker screen/vncauth.py); müdahalede
-    // farenin yerini gecikmesiz gösteren küçük nokta açılır. Görüntü kayıpsız alınır; paylaşılan yayından tarayıcıya giden
-    // ikinci sıkıştırma da en yüksek kalitede olsun.
+    // Windows: salt izlemede imleç görüntünün içinde, görüntü kayıpsız gelir (kullanıcı bildirimi 2026-12-11; bkz. worker
+    // screen/vncauth.py) — paylaşılan yayından tarayıcıya giden ikinci sıkıştırma da en yüksek kalitede olsun. Müdahalede imleci
+    // tarayıcı çizer (gecikmesiz; kullanıcı bildirimi 2026-12-26), biçimi syncCursor tazeler; cihaz imleç vermezse (gizli) yerini
+    // küçük nokta gösterir. Görüntü «Akıcı»da JPEG, «Net»te kayıpsızdır.
     const windows = this.device.os_family === "windows";
-    rfb.showDotCursor = windows && this.control;
-    rfb.qualityLevel = windows && !p.width ? 9 : p.quality;
+    this.localCursor = windows && this.control;
+    rfb.showDotCursor = this.localCursor;
+    rfb.qualityLevel = this.localCursor ? smoothQuality() : windows && !p.width ? 9 : p.quality;
+    if (this.localCursor) this.syncCursor(rfb, wrap, token);
     rfb.compressionLevel = p.compression;
     rfb.background = "#000";
     const fresh = !prev;                // kalite değişimi (kesintisiz geçiş) yeni bağlantı sayılmaz
@@ -1457,6 +1474,37 @@ class Tile {
       this.pendingPrev = null;
       this.onClose(4900, "");
     }, Tile.CONNECT_TIMEOUT_MS);
+  }
+
+  /**
+   * Windows müdahalesi: UltraVNC (1.8.3.2) imleç biçimini yalnız fare hareket ederken okur; uygulama biçimi fare durduktan sonra
+   * değiştirirse eskisi (ör. boyutlandırma oku) takılı kalırdı. Ayrıca sonradan bağlanan bir önizleme, UltraVNC'nin sunucu
+   * genelindeki imleç biçimi iznini kapatır. Fare durunca, tuşa/düğmeye basınca ve bırakınca kodlama listesi yeniden gönderilir:
+   * UltraVNC izni geri açar, imleci yeniden okur ve gönderir (görüntü yenilenmez, sıkıştırma durumu korunur). Düğme basılıyken
+   * (sürükleme) gönderilmez.
+   */
+  syncCursor(rfb, wrap, token) {
+    let timers = [], buttons = 0;
+    const later = e => {
+      if (e.type !== "keyup") buttons = e.buttons;
+      timers.forEach(clearTimeout);
+      timers = Tile.CURSOR_SYNC_MS.map(ms => setTimeout(() => {
+        if (this.token === token && !buttons && rfb._rfbConnectionState === "connected") rfb._sendEncodings();
+      }, ms));
+    };
+    // Yakalama aşaması: noVNC olayı tuvalde durdurur. Dinleyiciler katmanla (wrap) birlikte gider.
+    for (const type of ["mousemove", "mousedown", "mouseup", "wheel", "keyup"]) wrap.addEventListener(type, later, { capture: true, passive: true });
+  }
+
+  /** «Akıcı / Net» düğmesi: yalnız Windows müdahalesinde görünür (Linux'ta görüntü zaten JPEG'dir, imleci tarayıcı çizer). */
+  showSmooth() {
+    const ql = this.el.querySelector("button.ql");
+    if (!ql) return;
+    ql.hidden = !(this.control && this.device.os_family === "windows");
+    ql.textContent = smoothControl ? "Akıcı" : "Net";
+    ql.title = smoothControl
+      ? "Akıcı görüntü: hareketli ve resimli ekran daha az veriyle gelir. Kayıpsız görüntü için tıklayın."
+      : "Net görüntü: ekran kayıpsız gelir, yavaş ağda hareket takılabilir. Akıcı görüntü için tıklayın.";
   }
 
   /**
@@ -1814,6 +1862,7 @@ class Tile {
     if (ctl) ctl.classList.toggle("on", on);
     this.el.classList.toggle("control", on); // görünüm değişmez; yalnız imleç kuralı (bkz. CSS)
     this.syncRemoteButtons();
+    this.showSmooth();
     // Kırmızı bilgi bandı (kullanıcı isteği 2026-12-10): müdahale sürerken cihazın fare ve dokunmatiği kilitlidir, klavyesi
     // açıktır; müdahale bitince (kapatılınca, pencere kapanınca, bağlantı kopunca) kilit kendiliğinden kalkar. Kilit yalnız
     // Linux cihazlarda kurulur (Windows müdahalesinde yerel girdi açık kalır) — bant da yalnız onlarda.
@@ -1975,12 +2024,20 @@ Tile.VNC_BLOCKED_RETRY_MS = 180000;
 // Kenardan boyutlandırmada en küçük kutucuk genişliği / görüntü yüksekliği (slider'ın alt sınırıyla uyumlu).
 Tile.MIN_W = 140;
 
+// Fare durduktan kaç ms sonra imleç biçimi tazelenir (bkz. syncCursor): hemen ve uygulama biçimi geç değiştirdiyse bir kez daha.
+Tile.CURSOR_SYNC_MS = [120, 800];
+const SMOOTH_KEY = "ankamon.screens.smoothControl";
+let smoothControl = true;
+/** noVNC JPEG düzeyi: 8 = JPEG 92 (yazı okunur kalır); 9'u köprü süzer, görüntü kayıpsız gelir (vncauth.CONTROL_DROP_ENCODINGS). */
+const smoothQuality = () => smoothControl ? 8 : 9;
 // Kutucukların kendi boyutları (cihaz id → {w?, h?}, piksel) — bu tarayıcıda kalıcı (bkz. Tile.makeResizable).
 const TILE_SIZES_KEY = "ankamon.screens.tileSizes";
 let tileSizes = {};
 // Cihaz başına son bilinen ekran çözünürlüğü [genişlik, yükseklik] (bkz. Tile.setResolution).
 const TILE_RES_KEY = "ankamon.screens.tileRes";
 let tileRes = {};
+// Windows müdahalesinde «Akıcı / Net» (kullanıcı isteği 2026-12-26): tarayıcıda saklanır, varsayılan Akıcı.
+try { smoothControl = localStorage.getItem(SMOOTH_KEY) !== "0"; } catch (e) { smoothControl = true; }
 try { tileRes = JSON.parse(localStorage.getItem(TILE_RES_KEY) || "{}") || {}; } catch (e) { tileRes = {}; }
 try { tileSizes = JSON.parse(localStorage.getItem(TILE_SIZES_KEY) || "{}") || {}; } catch (e) { tileSizes = {}; }
 
