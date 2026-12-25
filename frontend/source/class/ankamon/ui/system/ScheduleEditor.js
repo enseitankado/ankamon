@@ -56,13 +56,20 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
      */
     GROUPS: [
       { id: "commands", label: "Cihaz komutları", types: ["action", "command"] },
-      { id: "client", label: "İstemci", types: ["auto_client_enroll", "client_unenroll"] },
+      { id: "client", label: "İstemci", types: ["client_install", "client_update", "client_unenroll", "auto_client_enroll",
+        "windows_admin_install"] },
       { id: "checks", label: "Denetim ve anomali taraması", types: ["anomaly_scan", "after_hours_scan", "diagnose", "speedtest_run"] },
       { id: "power", label: "Ekran ve güç", types: ["wol", "wake", "sleep", "screen_lock", "screen_unlock", "logout"] },
       { id: "ankamon", label: "Ankamon (varsayılan)",
         types: ["linux_pkg_cache_update", "screen_client_cache_update", "device_tools_update", "sevenzip_cache_update",
           "smart_cache_update"] }
     ],
+
+    /**
+     * Yeni görevde seçilemeyen eski türler (kullanıcı isteği 2026-12-25: kur ve güncelle ayrı hazır komutlar oldu): yalnız onları
+     * kullanan eski zamanlanmış görev düzenlenirken listede görünür.
+     */
+    LEGACY: ["auto_client_enroll", "windows_admin_install"],
 
     /** Ayar istemeyen türlerde /api/jobs gövdesine eklenen sabit parametreler (kullanıcı isteği 2026-12-22). */
     FIXED_PARAMS: {
@@ -72,10 +79,14 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
 
     /** Türlerin pencerede gösterilen açıklaması (ayar istemeyen türler için). */
     HINTS: {
-      auto_client_enroll: "Seçili cihazlarda istemci ekleme (katılım) betiğini çalıştırır: henüz yönetilmeyen " +
-        "cihazları istemci yapar (Windows'a yönetici hesabıyla uzaktan kurar), eski sürümle kurulu istemcileri güncel betikle yeniden kurar (bağlantı kopmaz), zaten güncel " +
-        "olanlara dokunmaz. Cihaz yönetici hesapları (Ayarlar ▸ Cihaz erişimi) sırayla denenir. Komutun kendi kodu yoktur; " +
-        "güncel ekleme betiğine bağlıdır.",
+      client_install: "Seçili cihazlardan henüz yönetilmeyenlere Ankamon istemcisini kurar; zaten yönetilebilenlere dokunmaz. " +
+        "Windows'a Windows hesabıyla, Windows'un kendi yönetim kanallarından (dosya paylaşımı, WinRM ya da WMI) kurar; Linux'a " +
+        "uzaktan yönetim servisiyle (cihaz onaylı olmalı). Cihaz yönetici hesapları (Ayarlar ▸ Cihaz erişimi) sırayla denenir.",
+      client_update: "Seçili cihazlarda istemci eski sürümle kuruluysa güncel istemci ekleme betiğiyle yeniden kurar (bağlantı " +
+        "kopmaz); zaten güncel olanlara ve henüz istemci olmayanlara dokunmaz.",
+      auto_client_enroll: "Eski birleşik görev: henüz yönetilmeyen cihazlara istemciyi kurar, eski sürümle kurulu olanları " +
+        "günceller. Yeni görevlerde «İstemci kur» ve «İstemci güncelle» ayrı ayrı seçilir.",
+      windows_admin_install: "Eski görev: artık «İstemci kur» ile aynıdır (Windows'a Windows hesabıyla kurar).",
       client_unenroll: "Seçili cihazlardan istemciyi SIFIR İZ bırakarak kaldırır: bütün Ankamon izleri (ekran izleme, log, " +
         "sensör, hazır tutma, sertifika, bağlantı anahtarı, yönetim hesabı ve servisi) cihazdan silinir, cihaz kaydı ve cihaza " +
         "özel parolası kaldırılır. Cihaza ulaşılamazsa da Ankamon'dan çıkarılır (force). Varlık standart ağ varlığı olarak kalır.",
@@ -198,7 +209,8 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       const initialType = s.job_type && (types[s.job_type] || extTypes[s.job_type]) ? s.job_type : "action";
       // Tür → Görev (GROUPS): önce türün, sonra o türe bağlı görevin seçimi.
       const systemTasks = extra.systemTasks || [];
-      const entries = Object.entries(types).concat(Object.entries(extTypes).filter(([key]) => !types[key]));
+      const entries = Object.entries(types).concat(Object.entries(extTypes).filter(([key]) => !types[key]))
+        .filter(([key]) => !this.LEGACY.includes(key) || key === s.job_type);
       const groups = [];
       const placed = new Set();
       this.GROUPS.forEach(g => {

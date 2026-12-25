@@ -29,7 +29,7 @@ cihazlar otomatik olarak eklenir», settings.auto_enroll_approved — varsayıla
 Aday: onaylı (device_ssh_trust.auth <> 'none'), cihaz yönetim kimliği sabitlenmiş ve değişmemiş, şu an ağda ve yönetim servisi
 açık ama yönetilemeyen cihaz — Ankamon'un anahtarını hiç almamış (auth = 'password') ya da anahtarı reddediliyor (imajı yenilenmiş,
 KEY_REJECTED). Yalnız Linux ve Windows (katılım betiği olan aileler). Bu görev yalnız seçer ve kuyruğa «auto_client_enroll» işi
-yazar; hesapları deneme ve katılım betiğini çalıştırma runner'da (executor/auto_client_enroll.py) yapılır: betik dakikalar
+yazar; hesapları deneme ve katılım betiğini çalıştırma runner'da («İstemci kur» — executor/client_lifecycle.py) yapılır: betik dakikalar
 sürebilir, hızlı döngü beklemez. İş Görevler listesinde görünür.
 
 Deneme aralığı deneme sayısıyla uzar (30 dk, 2 sa, 8 sa, sonra günde bir); başarıda sayaç sıfırlanır. Ayar kapalıyken eski

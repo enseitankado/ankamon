@@ -27,13 +27,13 @@
 
 settings.admin_accounts = [{id, os: linux|windows|all, service: ssh|samba, user, password}] — liste sırası önceliktir. Eski üç
 anahtar (ssh_access, windows_admin_access, samba_access) listenin birincil hesaplarıdır ve onları okuyan kod değişmedi; bu
-modül listenin TAMAMINI isteyenler içindir: onaylı cihazı otomatik istemci yapma (executor/auto_client_enroll.py) ve Samba
+modül listenin TAMAMINI isteyenler içindir: onaylı cihazı otomatik istemci yapma (executor/client_lifecycle.py) ve Samba
 paylaşım taraması (netscan). Liste hiç kaydedilmemişse eski üç anahtardan türetilir.
 """
 
 from __future__ import annotations
 
-OS = ("linux", "windows", "all")
+OS = ("linux", "macos", "windows", "all")   # macos: kullanıcı isteği 2026-12-25
 SERVICES = ("ssh",)  # samba türü kaldırıldı (kullanıcı isteği 2026-12-24)
 _LEGACY = (("ssh_access", "linux", "ssh", "root"), ("windows_admin_access", "windows", "ssh", "Administrator"))
 
@@ -59,9 +59,15 @@ def accounts(conn) -> list[dict]:
 
 
 def account_os(family: str | None) -> str:
-    """Cihazın işletim sistemi ailesinin hesap listesindeki karşılığı: windows → windows, öteki her şey (Linux, macOS,
+    """Cihazın işletim sistemi ailesinin hesap listesindeki karşılığı: windows → windows, macos → macos, öteki her şey (Linux,
     bilinmeyen) → linux (eski ssh_access'in kapsamı)."""
-    return "windows" if family == "windows" else "linux"
+    return family if family in ("windows", "macos") else "linux"
+
+
+def _matches(account_os_name: str, want: str) -> bool:
+    """Hesap bu ailede denenir mi: kendi ailesi ve «Tüm sistemler»; macOS'ta ayrıca Linux hesapları (macOS 2026-12-25'e dek
+    «Linux / macOS» seçeneğindeydi, o hesaplar "linux" olarak kayıtlı)."""
+    return account_os_name in (want, "all") or (want == "macos" and account_os_name == "linux")
 
 
 def for_family(conn, family: str | None, service: str) -> list[tuple[str, str]]:
@@ -69,7 +75,7 @@ def for_family(conn, family: str | None, service: str) -> list[tuple[str, str]]:
     want = account_os(family)
     seen, out = set(), []
     for a in accounts(conn):
-        if a["service"] != service or a["os"] not in (want, "all") or not a["password"] or not a["user"]:
+        if a["service"] != service or not _matches(a["os"], want) or not a["password"] or not a["user"]:
             continue
         pair = (a["user"], a["password"])
         if pair not in seen:

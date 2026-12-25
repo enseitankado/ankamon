@@ -26,18 +26,18 @@
  */
 
 /**
- * Çekirdeğin «İstemci yaşam döngüsü» hazır komutları (kullanıcı isteği 2026-12-22): «İstemci kur & güncelle» ve «İstemciyi
- * kaldır». Bunlar cihazda run.sh çalıştıran olağan hazır işlemler DEĞİLDİR: kendi kodları yoktur, güncel istemci ekleme /
- * kaldırma akışlarına bağlıdırlar (worker auto_client_enroll / client_unenroll). Bu yüzden eklenti hazır komutlarıyla (extEntry)
- * aynı şekle sahip çekirdek girişler olarak kataloğa girerler (ui.devices.ReadyCommandCatalog.load) — böylece Komut çalıştır
- * penceresinde, web terminalin Hazır komutlar menüsünde ve sabitlemede ötekilerle birlikte görünür ve çalışır. Zamanlama ayrı
- * yoldan: SchedulesApi::TYPES (auto_client_enroll / client_unenroll) — Sistem ▸ Zamanlanmış görevler.
+ * Çekirdeğin «İstemci yaşam döngüsü» hazır komutları (kullanıcı isteği 2026-12-22, 2026-12-25): «İstemci kur», «İstemci güncelle»
+ * ve «İstemciyi kaldır» — üç ayrı, parametrik hazır komut; istemci kurulum/güncelleme/kaldırma kodu yalnız bunlardadır (worker
+ * executor/client_lifecycle.py, client_linux.py, client_unenroll.py; Windows'unki Windows eklentisinin worker/client_windows.py'sinde).
+ * Bunlar cihazda run.sh çalıştıran olağan hazır işlemler DEĞİLDİR; eklenti hazır komutlarıyla (extEntry) aynı şekle sahip çekirdek
+ * girişler olarak kataloğa girerler (ui.devices.ReadyCommandCatalog.load) — böylece Komut çalıştır penceresinde, web terminalin
+ * Hazır komutlar menüsünde ve sabitlemede ötekilerle birlikte görünür ve çalışır. Zamanlama ayrı yoldan: SchedulesApi::TYPES
+ * (client_install / client_update / client_unenroll) — Sistem ▸ Zamanlanmış görevler.
  *
  * Giriş şekli (extEntry): {id, key, label, category, platforms, hint, runNote, run(devices, user), enroll?}.
- * enroll (kullanıcı isteği 2026-12-24): istemci ekleme komutlarının «Ankamon istemcisi ekle» ▸ Seçili cihazlar sekmesinin
- * (ui.devices.EnrollDialog) sorusuz, parametreyle çalıştırdığı tanımı — {via: "ssh"|"admin", platforms, job() → /api/jobs
- * gövdesi (device_ids hariç)}. "ssh": uzaktan yönetim servisi üzerinden (çekirdek); "admin": SSH yokken yönetici hesabıyla
- * (Windows eklentisi). Eklenti hazır komutu da aynı alanı verebilir.
+ * enroll (kullanıcı isteği 2026-12-24): «Ankamon istemcisi ekle» ▸ Seçili cihazlar sekmesinin (ui.devices.EnrollDialog) sorusuz,
+ * parametreyle çalıştırdığı tanım — {platforms, job() → /api/jobs gövdesi (device_ids hariç)}. Hangi ailede nasıl kurulacağını
+ * (Windows: Windows hesabıyla yönetim kanalları; Linux: uzaktan yönetim servisi) sunucu seçer.
  */
 qx.Class.define("ankamon.ui.devices.ClientLifecycleCommands", {
   type: "static",
@@ -58,16 +58,24 @@ qx.Class.define("ankamon.ui.devices.ClientLifecycleCommands", {
       const out = [];
       if (can("devices.enroll")) {
         out.push({
-          id: "client-install", key: "core:client-install", label: "İstemci kur & güncelle", category: this.CATEGORY,
+          id: "client-install", key: "core:client-install", label: "İstemci kur", category: this.CATEGORY,
           platforms: this.PLATFORMS,
-          hint: "Henüz yönetilmeyen cihazları istemci yapar (Windows'a yönetici hesabıyla uzaktan kurar); eski sürümle kurulu istemcileri güncel ekleme " +
-            "betiğiyle istemcinin başına gitmeden, bağlantı kopmadan yeniden kurar; zaten güncel olanlara dokunmaz. " +
-            "İstemci ekleme betiğini çalıştırır — kendi kodu yoktur.",
-          runNote: "Çalıştır, istemci kurulumunu/güncellemesini başlatır (canlı çıktı penceresi açılır).",
-          run: (devices, u) => ankamon.ui.DeviceOps.clientInstallUpdate(devices, u || user),
+          hint: "Henüz yönetilmeyen cihazlara Ankamon istemcisini kurar; zaten yönetilebilenlere dokunmaz. Windows'a Windows " +
+            "hesabıyla, Windows'un yönetim kanallarından (dosya paylaşımı, WinRM ya da WMI) kurar; Linux'a uzaktan yönetim " +
+            "servisiyle. Cihaz yönetici hesapları (Ayarlar ▸ Cihaz erişimi) sırayla denenir.",
+          runNote: "Çalıştır, istemci kurulumunu başlatır (canlı çıktı penceresi açılır).",
+          run: (devices, u) => ankamon.ui.DeviceOps.clientInstall(devices, u || user),
           // «Ankamon istemcisi ekle» ▸ Seçili cihazlar bu komutu parametreyle çalıştırır (kullanıcı isteği 2026-12-24; bkz.
-          // ui.devices.EnrollDialog __addSelected): via "ssh" — uzaktan yönetim servisi (SSH) üzerinden, hesaplar sırayla.
-          enroll: { via: "ssh", platforms: this.PLATFORMS, job: () => ({ type: "auto_client_enroll" }) }
+          // ui.devices.EnrollDialog __addSelected).
+          enroll: { platforms: this.PLATFORMS, job: () => ({ type: "client_install" }) }
+        });
+        out.push({
+          id: "client-update", key: "core:client-update", label: "İstemci güncelle", category: this.CATEGORY,
+          platforms: this.PLATFORMS,
+          hint: "Eski sürümle kurulu istemcileri güncel istemci ekleme betiğiyle, cihazın başına gitmeden ve bağlantı kopmadan " +
+            "yeniden kurar; zaten güncel olanlara ve henüz istemci olmayanlara dokunmaz.",
+          runNote: "Çalıştır, istemci güncellemesini başlatır (canlı çıktı penceresi açılır).",
+          run: (devices, u) => ankamon.ui.DeviceOps.clientUpdate(devices, u || user)
         });
       }
       if (can("devices.unenroll")) {

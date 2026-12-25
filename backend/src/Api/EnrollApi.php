@@ -484,20 +484,20 @@ SH;
 
     /**
      * POST /api/enroll/targets {asset_ids} — «Ankamon istemcisi ekle» ▸ Seçili cihazlar (kullanıcı isteği 2026-12-24): Varlıklar'da
-     * işaretlenip eklenen varlıkları istemci eklemeye HAZIRLAR; ekleme işinin kendisi hazır komutlardır (çekirdek
-     * auto_client_enroll, Windows eklentisinin windows_admin_install — pencere bunları parametreyle çalıştırır, kendi kodu yok).
+     * işaretlenip eklenen varlıkları istemci eklemeye HAZIRLAR; ekleme işinin kendisi «İstemci kur» hazır komutudur (client_install —
+     * worker executor/client_lifecycle.py; Windows'unki Windows eklentisinde): pencere onu parametreyle çalıştırır, kendi kodu yok.
      * Varlığı hedef olarak seçmek açık onaydır: güveni burada onaylanır. Varlık başına:
      *  - işletim sistemi desteklenmiyorsa (macOS, bilinmeyen; Windows'ta eklenti yok/kapalı) hiçbir şey değişmez, nedeni döner;
      *  - zaten anahtarla yönetiliyorsa dokunulmaz (client: true);
      *  - bekleyen katılım isteği varsa (ağ taraması kimliğini kaydetmiş) SshTrustApi::approveRequest — Cihaz güveni'ndeki onayla
      *    aynı tek kaynak;
      *  - yoksa cihaz kaydı açılır (yoksa) ve güven parolayla onaylanır (auth = password; kimlik ilk bağlantıda sabitlenir — worker
-     *    auto_client_enroll / tasks/ssh_trust_upkeep). Parola yalnız bu onaylı cihaza gider (Cihaz erişimi ▸ yönetici hesapları).
+     *    client_install / tasks/ssh_trust_upkeep). Parola yalnız bu onaylı cihaza gider (Cihaz erişimi ▸ yönetici hesapları).
      * Erişimi gruplarla sınırlı kullanıcıda varlık Yönetme düzeyinde kapsamda olmalı. Bir varlığın hatası ötekileri durdurmaz.
      */
     public function targets(Request $request, array $user): array
     {
-        // Güveni onaylayıp kurulum işini başlatan uçtur: kurulum komutları (auto_client_enroll, windows_admin_install) devices.enroll
+        // Güveni onaylayıp kurulum işini başlatan uçtur: kurulum komutu (client_install) devices.enroll
         // ister; yalnız devices.manage'i olan kullanıcı burada güven onaylayıp sonra işi başlatamazdı (onay yarım kalırdı).
         if (!Auth::can($user, self::FEATURE)) {
             throw ApiError::forbidden('İstemci kurma yetkiniz yok (Kendi istemcilerini ekleme).');
@@ -526,7 +526,7 @@ SH;
                 $out[] = ['asset_id' => $assetId ?: null, 'device_id' => $deviceId ?: null, 'ok' => false, 'reason' => $text];
             }
         }
-        // Worker uyandırılmaz: kimlik sabitleme ve süzgeç dosyaları kurulum işinin başında yapılır (executor/auto_client_enroll). Otomatik
+        // Worker uyandırılmaz: kimlik sabitleme ve süzgeç dosyaları kurulum işinin başında yapılır (executor/client_linux). Otomatik
         // istemci yapma görevi de bu cihazları hemen almaz (auto_enroll_at aşağıda/işlevde yazılır): pencerenin işiyle çakışmasın.
         return ['targets' => $out];
     }
@@ -573,7 +573,7 @@ SH;
             || ($deviceId && Db::value('SELECT ssh_ok FROM devices WHERE id = ?', [$deviceId]));
         $base += ['family' => $family, 'ssh' => $ssh];
         // Desteklenen: Linux ve sağlayıcısı (eklentisi) etkin aileler. Ailesi bilinmeyen ama yönetim servisi (SSH) açık cihaz
-        // Linux gibi denenir (worker auto_client_enroll'ün varsayılanı); servisi de kapalıysa nasıl kurulacağı bilinemez.
+        // Linux gibi denenir (worker client_lifecycle'ın varsayılanı); servisi de kapalıysa nasıl kurulacağı bilinemez.
         if ($family === 'windows' && EnrollFamilyProviders::get('windows') === null) {
             return $base + ['ok' => false, 'reason' => EnrollFamilyProviders::missingMessage('windows')
                 ?? "Windows bilgisayarları ekleyen eklenti yüklü değil ya da etkin değil."];

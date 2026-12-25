@@ -27,11 +27,11 @@
 
 /**
  * Ayarlar ▸ Cihaz erişimi ▸ Cihaz yönetici hesapları (kullanıcı isteği 2026-12-21): eskiden ayrı olan Linux yönetici hesabı,
- * Windows yönetici hesabı ve Samba erişimi bölümleri tek listede. Her satır: işletim sistemi (Linux / macOS, Windows, tüm
+ * Windows yönetici hesabı ve Samba erişimi bölümleri tek listede. Her satır: işletim sistemi (Linux, macOS, Windows, tüm
  * sistemler), servis (uzaktan yönetim ya da Samba dosya paylaşımı), kullanıcı adı ve parola; birden çok hesap girilebilir.
  * Liste sırası önceliktir: bağlantılarda her işletim sistemi ve servis için en üstteki hesap kullanılır (backend
  * Core\DeviceAdminAccounts eski üç ayarı bundan yazar); onaylı cihazlar otomatik istemci yapılırken sonrakiler de sırayla
- * denenir (worker executor/auto_client_enroll.py). Görünen metinde «SSH» ve «root» geçmez (ui-text-terminology).
+ * denenir (worker executor/client_lifecycle.py). Görünen metinde «SSH» ve «root» geçmez (ui-text-terminology).
  *
  * Parolalar sunucudan gelmez (yalnız password_set): boş bırakılan parola kutusu kayıtlı parolayı korur.
  */
@@ -45,7 +45,12 @@ qx.Class.define("ankamon.ui.devices.DeviceAdminAccountsEditor", {
     W_OS: 150,
     W_TEXT: 120,
     W_ACTIONS: 76,
-    OS: [["linux", "Linux / macOS"], ["windows", "Windows"], ["all", "Tüm sistemler"]],
+    // macOS ayrı seçenek (kullanıcı isteği 2026-12-25); eski «Linux / macOS» hesapları "linux" olarak kayıtlı kalır ve macOS
+    // cihazlarda da denenir (backend Core\DeviceAdminAccounts, worker device_admin_accounts.for_family).
+    OS: [["linux", "Linux"], ["macos", "macOS"], ["windows", "Windows"], ["all", "Tüm sistemler"]],
+    // Yeni hesap satırında işletim sistemine göre hazır gelen kullanıcı adı (kullanıcı isteği 2026-12-25): metin seçili gelir,
+    // tek tuşla değiştirilir. macOS'ta root kapalı gelir; kurulumda açılan yönetici hesabının yaygın adı «admin».
+    DEFAULT_USER: { linux: "root", macos: "admin", windows: "Administrator", all: "" },
     // Açıklama metni (kullanıcı isteği 2026-12-24).
     // Servis türü seçimi ve Samba türü kaldırıldı (kullanıcı isteği 2026-12-24): her hesap uzaktan yönetim hesabıdır; dosya
     // paylaşımı (SMB) taramasında birincil Windows hesabı kullanılır.
@@ -73,7 +78,7 @@ qx.Class.define("ankamon.ui.devices.DeviceAdminAccountsEditor", {
     this.__list = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
     this.add(this.__list);
     this.__add = new qx.ui.form.Button("＋ Hesap ekle").set({ allowGrowX: false });
-    this.__add.addListener("execute", () => this.__addRow({ os: "linux", user: "" }, true));
+    this.__add.addListener("execute", () => this.__addRow({ os: "linux", user: null }, true));
     this.add(this.__add);
     for (const a of accounts || []) {
       this.__addRow(a, false);
@@ -122,17 +127,55 @@ qx.Class.define("ankamon.ui.devices.DeviceAdminAccountsEditor", {
       const C = ankamon.ui.devices.DeviceAdminAccountsEditor;
       row.os = this.__select(C.OS, a.os, C.W_OS);
       row.os.setToolTipText("Hesabın kullanılacağı cihazların işletim sistemi");
-      row.user = new qx.ui.form.TextField(a.user || "").set({ width: C.W_TEXT, minWidth: C.W_TEXT, placeholder: "kullanıcı adı" });
-      row.password = new qx.ui.form.PasswordField().set({
+      // Yeni satır (user null): kullanıcı adı işletim sistemine göre hazır gelir ve sistem değiştikçe, kullanıcı elle
+      // değiştirmediyse, yenisininkiyle değişir (kullanıcı isteği 2026-12-25). Kayıtlı satırda kullanıcı adına dokunulmaz.
+      const fresh = a.user === null || a.user === undefined;
+      row.auto = fresh ? (C.DEFAULT_USER[row.os.getModelSelection().getItem(0)] || "") : null;
+      row.user = new qx.ui.form.TextField(fresh ? row.auto : (a.user || "")).set({ width: C.W_TEXT, minWidth: C.W_TEXT,
+        placeholder: "kullanıcı adı" });
+      if (fresh) {
+        row.os.addListener("changeSelection", () => {
+          const current = row.user.getValue() || "";
+          if (row.auto === null || (current !== "" && current !== row.auto)) {
+            row.auto = null;   // kullanıcı kendi adını yazdı: artık hazır ad yazılmaz
+            return;
+          }
+          row.auto = C.DEFAULT_USER[row.os.getModelSelection().getItem(0)] || "";
+          row.user.setValue(row.auto);
+          this.__focusUser(row);
+        });
+      }
+      row.password = new qx.ui.form.PasswordField().set({ liveUpdate: true,
         width: C.W_TEXT, minWidth: C.W_TEXT, placeholder: a.password_set ? "kayıtlı — değiştirmek için yazın" : "henüz girilmedi"
       });
+      // Parolayı göster (kullanıcı isteği 2026-12-25): yalnız parola yazılırken (kutu doluyken) görünür; kayıttan sonra sayfa
+      // yeniden kurulur, kutu boş ve gizli gelir (sunucu parolayı geri vermez).
+      row.reveal = new qx.ui.form.ToggleButton(ankamon.ui.IconSet.svg("eye", 14)).set({ rich: true, padding: [2, 5],
+        focusable: false, visibility: "hidden", toolTipText: "Yazdığınız parolayı göster" });
+      row.reveal.addListener("changeValue", e => {
+        const on = !!e.getData();
+        ankamon.ui.PasswordDice.reveal([row.password], on);
+        row.reveal.setLabel(ankamon.ui.IconSet.svg(on ? "eyeOff" : "eye", 14));
+        row.reveal.setToolTipText(on ? "Parolayı gizle" : "Yazdığınız parolayı göster");
+      });
+      row.password.addListener("changeValue", e => {
+        const filled = !!e.getData();
+        row.reveal.setVisibility(filled ? "visible" : "hidden");
+        if (!filled) {
+          row.reveal.setValue(false);
+        }
+      });
+      row.pass = new qx.ui.container.Composite(new qx.ui.layout.HBox(4).set({ alignY: "middle" })).set({
+        width: C.W_TEXT, minWidth: C.W_TEXT });
+      row.pass.add(row.password, { flex: 1 });
+      row.pass.add(row.reveal);
       row.up = new qx.ui.form.Button("↑").set({ padding: [2, 8], focusable: false, toolTipText: "Önceliği artır (yukarı taşı)" });
       row.up.addListener("execute", () => this.__move(row, -1));
       const remove = new qx.ui.form.Button("✕").set({ padding: [2, 8], focusable: false, toolTipText: "Hesabı listeden çıkar" });
       remove.addListener("execute", () => this.__remove(row));
       row.box.add(row.os);
       row.box.add(row.user, { flex: 1 });
-      row.box.add(row.password, { flex: 1 });
+      row.box.add(row.pass, { flex: 1 });
       const actions = new qx.ui.container.Composite(new qx.ui.layout.HBox(4).set({ alignY: "middle" })).set({
         width: C.W_ACTIONS, minWidth: C.W_ACTIONS, maxWidth: C.W_ACTIONS
       });
@@ -143,8 +186,18 @@ qx.Class.define("ankamon.ui.devices.DeviceAdminAccountsEditor", {
       this.__list.add(row.box);
       this.__sync();
       if (focus) {
-        row.user.focus();
+        this.__focusUser(row);
       }
+    },
+
+    /** Kullanıcı adı kutusuna odaklanır, metni seçer: hazır gelen ad tek tuşla değiştirilir (kullanıcı isteği 2026-12-25). */
+    __focusUser(row) {
+      qx.event.Timer.once(() => {
+        if (!row.user.isDisposed()) {
+          row.user.focus();
+          row.user.selectAllText();
+        }
+      }, this, 0);
     },
 
     __move(row, by) {

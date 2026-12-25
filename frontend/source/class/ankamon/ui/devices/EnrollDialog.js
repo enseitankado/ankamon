@@ -31,11 +31,15 @@
  *
  * 1. «Seçili cihazlar»: Varlıklar'da / grup sayfasında işaretli satırlarla «Ekle»ye basılınca bu sekmeyle açılır. Liste ve «Ekle»
  *    düğmesi; cihazlar AYNI pencerede SIRAYLA eklenir, her satıra «İstemci eklendi» ya da eklenemediyse nedeni yazılır. Pencerenin
- *    kendi kurulum kodu YOKTUR: hazır komutlardaki istemci ekleme komutlarını (extEntry.enroll — ui.devices.ClientLifecycleCommands)
- *    parametreyle, sorusuz çalıştırır: «İstemci kur & güncelle» (çekirdek, uzaktan yönetim servisi/SSH üzerinden; işletim
- *    sistemine özel ekleme betiği) ve SSH'ı olmayan Windows'ta Windows eklentisinin yönetici hesabıyla kurulum komutu. Windows
- *    eklentisi yüklü/etkin değilse Windows hedefe neden eklenemediği yazılır; desteklenmeyen işletim sistemi (macOS…) belirtilir.
- *    Hedef olarak seçmek açık onaydır: güven kendiliğinden onaylanır (backend POST /api/enroll/targets).
+ *    kendi kurulum kodu YOKTUR: «İstemci kur» hazır komutunu (extEntry.enroll — ui.devices.ClientLifecycleCommands) parametreyle,
+ *    sorusuz çalıştırır; hangi ailede nasıl kurulacağını sunucu seçer (kullanıcı isteği 2026-12-25: Windows'a SSH değil Windows
+ *    hesabıyla, yönetim kanallarından — Windows eklentisi; Linux'a uzaktan yönetim servisiyle). Windows eklentisi yüklü/etkin
+ *    değilse Windows hedefe neden eklenemediği yazılır; desteklenmeyen işletim sistemi (macOS…) belirtilir. Hedef olarak seçmek
+ *    açık onaydır: güven kendiliğinden onaylanır (backend POST /api/enroll/targets).
+ *    Satır görünümü (kullanıcı isteği 2026-12-25): sütunlar satır kırmaz, pencere içeriğe göre genişler; iş sürerken satırda
+ *    kurulumun o anki adımı görünür (job_targets.progress); eklenemeyen satırda genel neden yazar, sunucunun özgün çıktısı
+ *    «Ayrıntı»ya tıklanınca açılır. Uzaktan eklenemeyen cihaz kalırsa sonunda cihazın başında tarayıcıyla Ankamon'u açıp
+ *    «İstemci ekle» talimatlarını uygulama hatırlatılır (sunucunun o anki adresiyle).
  * 2. «Yükleme betiği»: seçim yokken bu sekmeyle açılır. Ağda görünen ama Ankamon'un yönetemediği bir bilgisayarda çalıştırılacak
  *    TEK komut. Komut Ankamon'dan süreli bir betik çeker (bkz. backend Api/EnrollApi.php): yönetici değilse sudo ister, OpenSSH'i
  *    kurar, Ankamon'un açık anahtarını ekler (parola taşımaz), cihazı bildirir; cihaz ikinci bir onay beklemeden doğrudan eklenir
@@ -286,11 +290,12 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       const page = this.__selPage;
       page.add(new qx.ui.basic.Label("İşaretlediğiniz cihazlar Ankamon istemcisi olarak <b>sırayla</b> eklenir. Hedef olarak " +
         "seçtiğiniz cihazların güveni kendiliğinden onaylanır. Ankamon cihaza Ayarlar ▸ Cihaz erişimi'ndeki yönetici " +
-        "hesaplarıyla sırayla bağlanır ve işletim sistemine özel kurulumu çalıştırır: Linux'ta ve uzaktan yönetim servisi (SSH) " +
-        "açık Windows'ta bu servis üzerinden; SSH'ı olmayan Windows'ta Windows yönetici hesabıyla. Kurulum, Komut çalıştır ▸ " +
-        "Hazır komutlar ▸ İstemci'deki komutlarla yapılır.").set({ rich: true, wrap: true, selectable: true }));
+        "hesaplarıyla sırayla bağlanır ve işletim sistemine özel kurulumu çalıştırır: Windows'ta Windows hesabıyla (dosya " +
+        "paylaşımı, WinRM ya da WMI üzerinden), Linux'ta uzaktan yönetim servisiyle. Kurulum, Komut çalıştır ▸ Hazır komutlar ▸ " +
+        "İstemci ▸ «İstemci kur» komutuyla yapılır.").set({ rich: true, wrap: true, selectable: true }));
       const gridLayout = new qx.ui.layout.Grid(14, 6);
       gridLayout.setColumnFlex(3, 1);
+      gridLayout.setColumnMinWidth(3, 320);
       const grid = this.__grid = new qx.ui.container.Composite(gridLayout);
       page.add(new qx.ui.container.Scroll(grid).set({ minHeight: 120, maxHeight: 380 }), { flex: 1 });
       this.__summary = new qx.ui.basic.Label("").set({ rich: true, wrap: true, textColor: "app-muted" });
@@ -320,13 +325,21 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       ["Cihaz", "IP", "İşletim sistemi", "Durum"].forEach((h, column) =>
         grid.add(new qx.ui.basic.Label(`<b>${h}</b>`).set({ rich: true }), { row: 0, column }));
       const esc = qx.bom.String.escape;
+      // Sütunlar satır kırmaz (kullanıcı isteği 2026-12-25): hücreler tek satır, pencere içeriğe göre genişler (__fitWidth).
       rows.forEach((r, i) => {
-        grid.add(new qx.ui.basic.Label(esc(r.name)).set({ rich: true, maxWidth: 220 }), { row: i + 1, column: 0 });
-        grid.add(new qx.ui.basic.Label(esc(r.ip || "")).set({ rich: true }), { row: i + 1, column: 1 });
-        r.osLabel = new qx.ui.basic.Label(this.__osText(r)).set({ rich: true, maxWidth: 160 });
+        grid.add(new qx.ui.basic.Label(esc(r.name)).set({ rich: true, wrap: false }), { row: i + 1, column: 0 });
+        grid.add(new qx.ui.basic.Label(esc(r.ip || "")).set({ rich: true, wrap: false }), { row: i + 1, column: 1 });
+        r.osLabel = new qx.ui.basic.Label(this.__osText(r)).set({ rich: true, wrap: false });
         grid.add(r.osLabel, { row: i + 1, column: 2 });
-        r.status = new qx.ui.basic.Label("").set({ rich: true, wrap: true, selectable: true });
-        grid.add(r.status, { row: i + 1, column: 3 });
+        const cell = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
+        r.status = new qx.ui.basic.Label("").set({ rich: true, wrap: false, selectable: true });
+        // Özgün çıktı satıra yazılmaz (kullanıcı isteği 2026-12-25): «Ayrıntı» ile ayrı pencerede açılır.
+        r.more = new qx.ui.basic.Label("<u>Ayrıntı</u>").set({ rich: true, cursor: "pointer", visibility: "excluded",
+          toolTipText: "Sunucunun bu cihaz için verdiği çıktının tamamını gösterir" });
+        r.more.addListener("tap", () => this.__showDetail(r));
+        cell.add(r.status);
+        cell.add(r.more);
+        grid.add(cell, { row: i + 1, column: 3 });
         this.__showState(r);
       });
       // İşletim sistemi adları katalogdan gelir (Windows ailesi eklentinin kataloğunda); pencere kataloğu yükleyen bir sayfadan
@@ -337,6 +350,32 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         }
       })).catch(() => {});
       this.__syncAddButton();
+      this.__fitWidth();
+    },
+
+    /**
+     * Pencereyi satırlara sığacak kadar genişletir (kullanıcı isteği 2026-12-25: sütunlar satır kırmasın); yalnız büyütür, ekranı
+     * aşmaz. Durum metni değişince de çağrılır.
+     */
+    __fitWidth() {
+      qx.event.Timer.once(() => {
+        const win = this.__win;
+        if (this.isDisposed() || !win || win.isDisposed() || !this.__grid) {
+          return;
+        }
+        qx.ui.core.queue.Manager.flush();
+        const hint = this.__grid.getSizeHint();
+        const max = qx.bom.Viewport.getWidth() - 40;
+        const want = Math.min(max, hint.width + 90);   // pencere ve sekme dolguları + kaydırma çubuğu
+        const now = win.getBounds() ? win.getBounds().width : win.getWidth();
+        if (want > now) {
+          win.setWidth(want);
+          const left = win.getBounds() ? win.getBounds().left : 0;
+          if (left + want > max + 20) {
+            win.moveTo(Math.max(20, max + 20 - want), win.getBounds().top);
+          }
+        }
+      }, this, 0);
     },
 
     __osText(r) {
@@ -347,10 +386,18 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       return r.os ? esc(r.os) : "<span style='color:gray'>bilinmiyor</span>";
     },
 
-    /** Satırın durum hücresi: bekliyor / sürüyor / eklendi / eklenemedi (nedeniyle). */
+    /**
+     * Satırın durum hücresi: bekliyor / sürüyor / eklendi / eklenemedi (genel nedeniyle). Hücre tek satırdır: uzun metin kısaltılır,
+     * tamamı ve sunucunun özgün çıktısı (detail) «Ayrıntı» penceresindedir (kullanıcı isteği 2026-12-25).
+     */
     __setState(r, state, text, detail = "") {
-      Object.assign(r, { state, text, detail });
+      const MAX = state === "busy" ? 80 : 96;
+      const full = String(text || "");
+      const shown = full.length > MAX ? full.slice(0, MAX - 1).trimEnd() + "…" : full;
+      const extra = shown !== full && !String(detail).includes(full) ? full + (detail ? "\n\n" + detail : "") : detail;
+      Object.assign(r, { state, text: shown, detail: extra });
       this.__showState(r);
+      this.__fitWidth();
     },
 
     __showState(r) {
@@ -358,15 +405,38 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         return;
       }
       const esc = qx.bom.String.escape;
+      const SC = ankamon.theme.SemanticColor;
       const text = esc(r.text || "");
       const html = {
         pending: "<span style='color:gray'>Eklenmeyi bekliyor</span>",
         busy: `${ankamon.ui.JobSpinner.html()} ${text}`,
-        ok: `<span style='color:#2e7d32'>✓ ${text || "İstemci eklendi."}</span>`,
-        fail: `<span style='color:#c5221f'>✕ ${text}</span>`
+        ok: `<span style='color:${SC.status("ok")}'>✓ ${text || "İstemci eklendi."}</span>`,
+        fail: `<span style='color:${SC.status("bad")}'>✕ ${text}</span>`
       }[r.state] || text;
       r.status.setValue(html);
-      r.status.setToolTipText(r.detail ? r.detail.slice(-3000) : null);
+      if (r.more && !r.more.isDisposed()) {
+        r.more.setVisibility(r.detail && r.state !== "busy" ? "visible" : "excluded");
+      }
+    },
+
+    /** «Ayrıntı»: satırın tam metni ve sunucunun özgün çıktısı, seçilip kopyalanabilir. */
+    __showDetail(r) {
+      const win = ankamon.ui.Dialog.window(`${r.name} — ayrıntı`, 760, { maximizable: true });
+      win.set({ resizable: true, height: 460 });
+      const esc = qx.bom.String.escape;
+      win.add(new qx.ui.basic.Label(`<b>${esc(r.text || "")}</b>`).set({ rich: true, wrap: true, selectable: true }));
+      const area = new qx.ui.form.TextArea(String(r.detail || "")).set({ readOnly: true, font: "app-mono", wrap: false });
+      win.add(area, { flex: 1 });
+      const copy = new qx.ui.form.Button("Kopyala");
+      copy.addListener("execute", async () => {
+        await ankamon.util.Clipboard.copy(String(r.detail || ""));
+        copy.setLabel("Kopyalandı ✓");
+        qx.event.Timer.once(() => !copy.isDisposed() && copy.setLabel("Kopyala"), null, 1500);
+      });
+      const close = new qx.ui.form.Button("Kapat");
+      close.addListener("execute", () => win.close());
+      ankamon.ui.Dialog.buttons(win, [copy, close]);
+      ankamon.ui.WindowFocus.first(win, close).open();
     },
 
     __syncAddButton() {
@@ -376,8 +446,8 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
     },
 
     /**
-     * Hazır komutlardaki istemci ekleme tanımları (extEntry.enroll): çekirdeğin «İstemci kur & güncelle»si ve etkin
-     * eklentilerinki (Windows: yönetici hesabıyla kurulum). Kullanıcının yetkisine göre süzülmüş gelir.
+     * Hazır komutlardaki istemci ekleme tanımları (extEntry.enroll): çekirdeğin «İstemci kur»u (her aile; aileye özel yolu sunucu
+     * seçer) ve varsa eklentilerinki. Kullanıcının yetkisine göre süzülmüş gelir.
      */
     async __enrollEntries() {
       const core = ankamon.ui.devices.ClientLifecycleCommands.entries(this.__user);
@@ -424,14 +494,35 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
           this.__running = false;
           this.__syncAddButton();
           const ok = this.__rows.filter(r => r.state === "ok").length;
-          const fail = this.__rows.filter(r => r.state === "fail").length;
-          this.__summary.setValue(`${ok} cihaz Ankamon istemcisi` + (fail ? `, <b>${fail} cihaz eklenemedi</b> (nedeni satırında; ` +
-            "ayrıntı için durumun üstüne gelin)." : "."));
+          const failed = this.__rows.filter(r => r.state === "fail");
+          this.__summary.setValue(`${ok} cihaz Ankamon istemcisi` + (failed.length ? `, <b>${failed.length} cihaz eklenemedi</b> ` +
+            "(genel nedeni satırında; özgün çıktı için «Ayrıntı»ya tıklayın).<br>" + this.__manualHint() : "."));
+          if (failed.some(r => rows.includes(r))) {
+            this.__remindManual(failed);
+          }
         }
       }
     },
 
-    /** Tek cihaz: hedefi hazırla (güveni onayla) → uygun hazır komut(lar)ı sırayla çalıştır → sonucu yaz. */
+    /**
+     * Uzaktan eklenemeyen cihaz için son çare (kullanıcı isteği 2026-12-25): cihazın başında tarayıcıyla Ankamon'u açıp «İstemci
+     * ekle» talimatlarını uygulamak. Adres sunucunun o anki adresidir (bu sayfanın açıldığı adres; komutlar da onu kullanır).
+     */
+    __manualHint() {
+      const url = qx.bom.String.escape(`${window.location.protocol}//${window.location.host}`);
+      return "Uzaktan istemci ekleme başarılı olmadı. Cihazınızı bir Ankamon istemcisi olarak yapılandırmak için cihazın başına " +
+        `gidin, bir web tarayıcısıyla <b>${url}</b> adresini ziyaret edin ve <b>«İstemci ekle»</b> düğmesine tıklayarak ` +
+        "talimatları uygulayın.";
+    },
+
+    __remindManual(failed) {
+      const esc = qx.bom.String.escape;
+      const names = failed.slice(0, 8).map(r => esc(r.name)).join(", ") + (failed.length > 8 ? ` … (+${failed.length - 8})` : "");
+      ankamon.ui.Dialog.alert(`<b>Eklenemeyen cihaz${failed.length > 1 ? "lar" : ""}:</b> ${names}<br><br>` + this.__manualHint(),
+        "İstemci eklenemedi");
+    },
+
+    /** Tek cihaz: hedefi hazırla (güveni onayla) → «İstemci kur» hazır komutunu çalıştır → sonucu yaz. */
     async __addOne(r, entries) {
       this.__setState(r, "busy", "Hazırlanıyor, güven onaylanıyor…");
       const body = r.device_id ? { device_ids: [r.device_id] } : { asset_ids: [r.asset_id] };
@@ -453,41 +544,52 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         this.__setState(r, "ok", "Zaten Ankamon istemcisi.");
         return;
       }
+      // Tek komut, tek iş (kullanıcı isteği 2026-12-25): yol seçimi (Windows'ta Windows hesabıyla yönetim kanalları, olmazsa SSH;
+      // Linux'ta SSH) sunucuda — önceden pencere Windows'ta önce SSH'ı deniyor, SSH zaman aşımında yönetici hesabına geçmiyordu.
       const family = t.family || "linux";
-      const find = via => entries.find(e => e.enroll.via === via && (e.enroll.platforms || []).includes(family));
-      const ssh = find("ssh");
-      const admin = find("admin");
-      // İşletim sistemine özel yol: Linux yalnız SSH; Windows'ta SSH açıksa önce SSH, servis yanıt vermezse yönetici hesabı.
-      const plan = (family === "windows" ? (t.ssh ? [ssh, admin] : [admin]) : [ssh]).filter(Boolean);
-      if (!plan.length) {
-        this.__setState(r, "fail", family === "windows" && !t.ssh
-          ? "Bu Windows bilgisayarda uzaktan yönetim servisi (SSH) yok ve Windows yönetici hesabıyla kurulum komutu kullanılamıyor " +
-            "(Windows eklentisi bu komutu sağlamıyor ya da çalıştırma yetkiniz yok). «Yükleme betiği» sekmesindeki komutu o " +
-            "bilgisayarda çalıştırın."
-          : "İstemci kurma hazır komutunu çalıştırma yetkiniz yok.");
+      const entry = entries.find(e => (e.enroll.platforms || []).includes(family));
+      if (!entry) {
+        this.__setState(r, "fail", "İstemci kurma hazır komutunu çalıştırma yetkiniz yok.");
         return;
       }
-      let last = null;
-      for (const entry of plan) {
-        last = await this.__runJob(entry, t.device_id, r);
-        if (this.isDisposed()) {
-          return;
-        }
-        if (last.status === "ok") {
-          this.__setState(r, "ok", "İstemci eklendi.", last.output || "");
-          return;
-        }
-        if (last.status !== "skipped") {
-          break;   // gerçek hata: öteki yol denenmez (aynı hesaplar, aynı engel)
-        }
+      const res = await this.__runJob(entry, t.device_id, r);
+      if (this.isDisposed()) {
+        return;
       }
-      this.__setState(r, "fail", "Eklenemedi: " + this.__reason(last.output), last.output || "");
+      if (res.status === "ok") {
+        this.__setState(r, "ok", "İstemci eklendi.", res.output || "");
+        return;
+      }
+      this.__setState(r, "fail", "Eklenemedi: " + this.__cause(res.output), res.output || "");
     },
 
-    /** İş çıktısından kısa neden: anlamlı son satırlar (en çok üç). */
-    __reason(output) {
-      const lines = String(output || "").split("\n").map(s => s.trim()).filter(Boolean);
-      return lines.length ? lines.slice(-3).join(" ").slice(0, 400) : "neden bildirilmedi.";
+    /**
+     * İş çıktısından eklenememenin GENEL nedeni (kullanıcı isteği 2026-12-25: özgün hata satıra yazılmasın; tamamı «Ayrıntı»da).
+     * Bilinen durumlar sade bir cümleye çevrilir; tanınmayan çıktıda son anlamlı satır (kısaltılmış) gösterilir.
+     */
+    __cause(output) {
+      const text = String(output || "");
+      const CAUSES = [
+        [/445, 5985, 135|bağlantı noktalarının hepsi kapalı/i,
+          "Windows'un uzaktan yönetim kanalları kapalı (güvenlik duvarı ya da bilgisayar kapalı)."],
+        [/bildirildi ama Ankamon'un anahtarıyla/i, "Bilgisayar eklendi ama yönetim bağlantısı kurulamadı (güvenlik duvarı)."],
+        [/betik çalıştı ama/i, "Kurulum betiği çalıştı ama bilgisayar Ankamon'a eklenmedi."],
+        [/parolası girilmiş bir .* hesabı yok|yönetici hesabı yok/i, "Cihaz erişiminde bu işletim sistemi için yönetici hesabı yok."],
+        [/yönetici yetkisi yok|ağ üzerinden yönetici/i, "Hesabın bu bilgisayarda (ağ üzerinden) yönetici yetkisi yok."],
+        [/kabul edilmedi|parola yanlış|kullanıcı adı ya da parola|devre dışı|kilitlenmiş|Permission denied/i,
+          "Yönetici hesabı kabul edilmedi (kullanıcı adı ya da parola)."],
+        [/eklenti(si)? yüklü değil|eklenti .* etkin değil/i, "Bu işletim sistemini ekleyen eklenti yüklü ya da etkin değil."],
+        [/impacket/i, "Ankamon'da Windows'a uzaktan kurulum bileşeni eksik."],
+        [/dakikada (tamamlanmadı|bitmedi)/i, "Kurulum zamanında bitmedi."],
+        [/timed out|zaman aşımı|No route to host|Connection refused|bağlanılamadı|yanıt vermiyor/i,
+          "Cihaza bağlanılamadı (kapalı ya da güvenlik duvarı engelliyor)."]
+      ];
+      const hit = CAUSES.find(([rx]) => rx.test(text));
+      if (hit) {
+        return hit[1];
+      }
+      const lines = text.split("\n").map(x => x.trim()).filter(x => x && !x.startsWith("|"));
+      return lines.length ? lines[lines.length - 1].replace(/^Atlandı:\s*/, "") : "neden bildirilmedi.";
     },
 
     /**
@@ -510,7 +612,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
           return { status: "failed", output: "" };
         }
         const s = Math.floor((Date.now() - started) / 1000);
-        this.__setState(r, "busy", `${entry.label} çalışıyor… ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
+        const clock = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
         let job;
         try {
           job = (await ankamon.io.Api.get("/jobs/" + id)).job;
@@ -522,6 +624,9 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
           continue;
         }
         const target = (job.targets || []).find(x => Number(x.device_id) === Number(deviceId));
+        // Kurulumun o anki adımı (kullanıcı isteği 2026-12-25; worker job_targets.progress): dakikalarca yalnız «çalışıyor…» kalmasın.
+        const step = target && target.progress && target.progress.text;
+        this.__setState(r, "busy", `${clock} · ${step || entry.label + " çalışıyor…"}`);
         if (target && !["queued", "running"].includes(target.status)) {
           return { status: target.status, output: target.output || "" };
         }

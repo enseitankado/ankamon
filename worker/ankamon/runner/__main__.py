@@ -106,13 +106,14 @@ def _load_ext_job_types() -> tuple[dict, dict, dict, dict]:
     etkin eklentilerin parçalarını çağırır (_run_server_parts).
     SERVER_ENV = {ad: fn(aile) → {AD: değer}}: hazır işlemin action.json "server_env" sağlayıcısı (ör. Windows eklentisinin
     log istemcisi önbelleği — «Log sunucusunu ayarla»nın Windows betiğine paket adresi ve özetleri); _EXT_SERVER_ENV'e yazılır.
-    CLIENT_INSTALLERS = {aile: {"install": fn(conn, device_id, ip, hesaplar) → sonuç, "detect": fn(ip) → bool}}: yönetim servisi
-    olmayan bilgisayara istemciyi yönetici hesabıyla kuran yol («İstemci kur & güncelle» işi kullanır; kullanıcı isteği
-    2026-12-24) — executor.auto_client_enroll.REMOTE_INSTALLERS'a yazılır.
+    CLIENT_LIFECYCLE = {aile: {"install": fn(conn, hedef) → sonuç, "update": fn(conn, hedef) → sonuç, "detect": fn(ip) → bool}}:
+    «İstemci kur» / «İstemci güncelle» hazır komutlarının o aileye özel uygulaması (kullanıcı isteği 2026-12-25; Windows'unki Windows
+    eklentisinde) — executor.client_lifecycle.FAMILIES'e yazılır (sözleşme orada).
     Döner: (JOB_TYPES, SERVER_JOB_TYPES, JOB_RUNNERS, {tür: [(eklenti adı, fn), …]})."""
     import glob
     import importlib.util
     import sys
+    from ..executor import client_lifecycle
     types: dict = {}
     server_types: dict = {}
     runners: dict = {}
@@ -134,9 +135,8 @@ def _load_ext_job_types() -> tuple[dict, dict, dict, dict]:
             for core_type, fn in (getattr(mod, "SERVER_JOB_PARTS", {}) or {}).items():
                 parts.setdefault(core_type, []).append((os.path.basename(os.path.dirname(worker_dir)), fn))
             _EXT_SERVER_ENV.update(getattr(mod, "SERVER_ENV", {}) or {})
-            for family, installer in (getattr(mod, "CLIENT_INSTALLERS", {}) or {}).items():
-                auto_client_enroll.REMOTE_INSTALLERS.setdefault(family, []).append(
-                    (os.path.basename(os.path.dirname(worker_dir)), installer))
+            for family, impl in (getattr(mod, "CLIENT_LIFECYCLE", {}) or {}).items():
+                client_lifecycle.register(family, os.path.basename(os.path.dirname(worker_dir)), impl)
         except Exception:
             log.exception("eklenti görev türleri yüklenemedi: %s", path)
     return types, server_types, runners, parts
