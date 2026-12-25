@@ -47,15 +47,15 @@ qx.Class.define("ankamon.ui.devices.SoundControl", {
      * Cihazın bilinen ses durumu: {muted: bool|null, volume: int|null, limit: int|null} ya da null (çevrim dışı ya da
      * hiçbir değer bilinmiyor). Düzey/sessiz sürekli yoklanmaz (kullanıcı isteği 2026-11-26): yalnız Ses kontrolü
      * işleminden sonra ve "Ses durumunu oku" ile okunur (sound_checked_at, göç 069) — son okunan değer gösterilir, yaşı
-     * ipucunda. Sınır cihazdaki dosyadan oturum yoklamasıyla (30 sn) okunur; yoklama eskiyse bilinmez.
+     * ipucunda. Sınır cihazdaki dosyadan oturum yoklamasıyla (30 sn; Windows'ta 2 dk) okunur; yoklama eskiyse bilinmez.
      */
     state(device) {
       if (!device || !device.online) {
         return null;
       }
       const v = x => (x === undefined ? null : x);
-      const probeFresh = !!device.session_checked_at &&
-        Date.now() / 1000 - device.session_checked_at < ankamon.page.Devices.CABLE_FRESH_S;
+      const at = device.netifs_at || device.session_checked_at;   // sınır ağ kartı bilgisiyle aynı turda okunur (göç 137)
+      const probeFresh = !!at && Date.now() / 1000 - at < ankamon.page.Devices.CABLE_FRESH_S;
       const read = !!device.sound_checked_at;
       const s = { muted: read ? v(device.sound_muted) : null, volume: read ? v(device.sound_volume) : null,
         limit: probeFresh || read ? v(device.sound_limit) : null };

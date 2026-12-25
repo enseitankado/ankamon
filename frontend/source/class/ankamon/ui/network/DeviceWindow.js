@@ -99,6 +99,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       // Kararlı ölçü + anlık not (tek kaynak page.Devices.manageableText/manageableNote — kullanıcı isteği 2026-11-24).
       general.push(["Yönetilebilir", ankamon.page.Devices.manageableText(device) + (ankamon.page.Devices.manageableNote(device)
         ? " — " + ankamon.page.Devices.manageableNote(device)
+        : device.ssh_slow ? " — cihaz açık ama oturum bilgisini süresinde veremiyor (çok yavaş ya da çok meşgul)"
         : device.ssh_login_failing && device.ssh_auth === "password"
           ? (device.admin_password_missing
             ? " — cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi)"

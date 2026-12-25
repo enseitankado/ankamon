@@ -143,33 +143,58 @@ def probe(device: dict, user: str, password: str, timeout: int = 8, family: str 
                       forks=1, families={device_id: family} if family else None, disabled=disabled)[device_id]
 
 
+def scripted(family: str | None, disabled=frozenset()) -> bool:
+    """Bu aile eklentinin kendi betiğiyle mi yoklanıyor (Windows)? Değilse Linux betiği."""
+    return bool(family and family != "linux" and session_family.script_body("probe", family, disabled))
+
+
 def probe_many(devices: list[dict], user: str, password: str, timeout: int = 8, forks: int = 20,
-               families: dict | None = None, disabled=frozenset()) -> dict:
+               families: dict | None = None, disabled=frozenset(), details=frozenset(), on_result=None) -> dict:
     """Birçok cihazı tek Ansible çalıştırmasıyla yoklar (SSH güveni süzgecinden; executor/ansible_gate, kullanıcı isteği
     2026-12-09). devices: [{"device_id", "ip"}]. Döner: device_id → probe() sonucu.
     families: device_id → işletim sistemi ailesi. Betiği eklentide olan aile (Windows: ext/windows/session/probe.ps1 —
     kullanıcı isteği 2026-12-10) kendi betiğiyle, ayrı bir Ansible çalıştırmasında yoklanır; çıktısı aynı biçimdedir
-    (loginctl satırları, bkz. parse). Öteki aileler bugüne dek olduğu gibi Linux betiğiyle."""
+    (loginctl satırları, bkz. parse). Öteki aileler bugüne dek olduğu gibi Linux betiğiyle.
+    details: ayrıntısı da (ağ kartı, USB, ses sınırı, mikrofon, kamera) istenen cihazlar — yalnız eklentide «probe_ayrinti» betiği olan
+    ailede anlamlıdır (kullanıcı isteği 2026-12-26); ötekilerde betik zaten hepsini okur. Sonucun "details" alanı ayrıntının okunup
+    okunmadığını söyler: okunmadıysa store_extras ÇAĞRILMAZ (eldeki bilgi silinirdi).
+    on_result(device_id, sonuç): cihaz biter bitmez, çağıranın iş parçacığında."""
     families = families or {}
-    groups: dict[str | None, list] = {}
+    groups: dict[tuple | None, list] = {}
     for d in devices:
         family = families.get(d["device_id"])
-        key = family if family and family != "linux" and session_family.script_body("probe", family, disabled) else None
+        key = None
+        if scripted(family, disabled):
+            split = session_family.script_body("probe_ayrinti", family, disabled) is not None
+            key = (family, "probe_ayrinti" if split and d["device_id"] in details else "probe", split)
         groups.setdefault(key, []).append({"id": d["device_id"], "ip": d.get("ip")})
     out: dict = {}
-    for family, hosts in groups.items():
-        if family is None:
+
+    def finish(key: tuple | None, device_id: int, res: dict) -> None:
+        if device_id in out:
+            return
+        r = _result(res)
+        r["details"] = key is None or not key[2] or key[1] == "probe_ayrinti"
+        if key is not None:      # Linux dışı aileler X sunucusu kavramını taşımaz (NULL = bilinmiyor)
+            r["no_graphics"] = None
+        out[device_id] = r
+        if on_result:
+            on_result(device_id, r)
+
+    for key, hosts in groups.items():
+        # Kapı her cihazın sonucunu geldiği an bildirir: aynı gruptaki yavaş cihaz ötekilerin sonucunu bekletmez.
+        notify = {"on_result": lambda device_id, res, key=key: finish(key, device_id, res)} if on_result else {}
+        if key is None:
             res = ansible_gate.run(hosts, user, password, command=_script(), timeout=timeout,
-                                   connect_timeout=min(timeout, 6), forks=forks)
+                                   connect_timeout=min(timeout, 6), forks=forks, **notify)
         else:
-            command, stdin = session_family.stdin_command(family, session_family.script_body("probe", family, disabled))
-            # PowerShell'in açılışı (~1-2 sn) ve CIM sorguları Linux'tan yavaş: süre en az 20 sn.
-            res = ansible_gate.run(hosts, user, password, command=command, stdin=stdin, timeout=max(timeout, 20),
-                                   connect_timeout=min(timeout, 6), forks=forks)
+            family, name, _split = key
+            command, stdin = session_family.stdin_command(family, session_family.script_body(name, family, disabled))
+            res = ansible_gate.run(hosts, user, password, command=command, stdin=stdin,
+                                   timeout=max(timeout, session_family.POWERSHELL_MIN_TIMEOUT),
+                                   connect_timeout=min(timeout, 6), forks=forks, **notify)
         for h in hosts:
-            r = out[h["id"]] = _result(res[h["id"]])
-            if family is not None:      # Linux dışı aileler X sunucusu kavramını taşımaz (NULL = bilinmiyor)
-                r["no_graphics"] = None
+            finish(key, h["id"], res[h["id"]])
 
     return out
 
@@ -178,7 +203,7 @@ def _result(res: dict) -> dict:
     if res["status"] == "unreachable" and res["output"] == "Cihazın IP adresi yok.":
         return {"ok": False, "user": None, "locked": False, "error": "IP yok"}
     if res["status"] == "timeout":
-        return {"ok": False, "user": None, "locked": False, "error": "zaman aşımı"}
+        return {"ok": False, "user": None, "locked": False, "error": "zaman aşımı", "timeout": True}
     if res["rc"] != 0:
         return {"ok": False, "user": None, "locked": False, "error": f"bağlantı çıkış kodu {res['rc']}"}
     out = res["stdout"]
@@ -206,11 +231,19 @@ def store_extras(conn, device_id: int, res: dict) -> None:
     sound = res.get("sound") or {}
     conn.execute(
         "UPDATE devices SET netifs = %s::jsonb, autoshutdown = %s::jsonb, screen_locked = %s, input_locks = %s,"
-        " wifi_mac = COALESCE(%s::macaddr, wifi_mac), sound_limit = %s, no_graphics = %s WHERE id = %s",
+        " wifi_mac = COALESCE(%s::macaddr, wifi_mac), sound_limit = %s, no_graphics = %s, netifs_at = now() WHERE id = %s",
         (json.dumps(res.get("netifs")) if res.get("netifs") else None,
          json.dumps(res.get("shutdown")) if res.get("shutdown") else None,
          bool(res.get("screen_locked")), res.get("input_locks") or [], netif.wifi_mac(res.get("netifs")),
          sound.get("limit"), res.get("no_graphics"), device_id))
+
+
+def store_failure(conn, device_id: int, res: dict) -> None:
+    """Başarısız yoklamanın nedeni (göç 137, kullanıcı isteği 2026-12-26): cihaz bağlantıyı kabul edip süresinde yanıt vermediyse
+    «yavaş yanıt veriyor» denir — anahtar ya da parola reddiyle karışıyordu. Başarılı yoklama (store) işareti kaldırır."""
+    slow = bool(res.get("timeout"))
+    conn.execute("UPDATE devices SET session_probe_timeout = %s WHERE id = %s AND session_probe_timeout IS DISTINCT FROM %s",
+                 (slow, device_id, slow))
 
 
 def store_screen_lock(conn, device_id: int, locked: bool) -> None:
@@ -233,7 +266,8 @@ def store(conn, device_id: int, user: str | None, locked: bool | None = None) ->
                                      WHEN session_username IS NOT DISTINCT FROM %(user)s THEN session_locked
                                      ELSE false END,
                session_username = %(user)s,
-               session_checked_at = now()
+               session_checked_at = now(),
+               session_probe_timeout = false
            WHERE id = %(id)s""",
         {"user": (user or "").strip() or None, "locked": locked, "id": device_id})
     # Onaydan sonraki ilk başarılı giriş = istemci artık yönetilebilir: «Yeni istemci eklendi» bildirimi bu anı bekler

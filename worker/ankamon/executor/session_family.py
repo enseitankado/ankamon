@@ -33,6 +33,8 @@ Linux'un betikleri çekirdekte (executor/whoami.py, accounts.py, session_probe.p
 - ``whoami``  : açık oturumların kullanıcı adları, oturum açma sırasıyla (ilk açan önce) ", " ile ayrılmış tek satır; boş = yok.
 - ``probe``   : Oturum sütunu yoklaması — loginctl biçiminde ("S", "Name=…", "Class=user", "Active=yes|no", "LockedHint=yes|no"
                 satırları; bkz. session_probe.parse), istenirse "M On|Off" (ekran gücü).
+- ``probe_ayrinti``: isteğe bağlı; ``probe``un satırları + yavaş okunan ayrıntılar (NI/ND/NM/NW, UB/UV, AL, MC/CM, MU/CU). Varsa ``probe`` hafif
+                kalır (yalnız oturum) ve çekirdek ayrıntıyı daha seyrek ister (tasks/session_probe.py; kullanıcı isteği 2026-12-26).
 - ``accounts``: oturum açabilen yerel hesaplar, satır başına "ad<TAB>tam ad<TAB>kilitli(0|1)".
 - ``login``  : ANKAMON_KULLANICI hesabıyla konsolda oturum açar; hesabın parolası ANKAMON_PAROLA ile gelir (Ankamon'da saklanmaz —
                 görev parametresi, görev bitince silinir). Çıkış: 0 açıldı, 1 açılamadı, 3 parola verilmedi, 4 parola yanlış.
@@ -59,6 +61,10 @@ from . import ansible_gate
 
 # Standart girdideki base64 betiği (UTF-8) açıp çalıştırır — kod sayfasından bağımsız (bkz. open_url_windows._BOOT).
 POWERSHELL_BOOT = "$s = $input | Out-String; iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s)))"
+
+# PowerShell'in en kısa süresi (saniye): zayıf işlemcili bilgisayarda yalnız açılışı 6-8 sn sürer; 20 sn'lik sınır açık ve sağlam cihazı
+# «yönetilemiyor» gösteriyordu (kullanıcı isteği 2026-12-26).
+POWERSHELL_MIN_TIMEOUT = 45
 
 # Linux: betik standart girdiden RAM'deki geçici dosyaya (yalnız bağlanan hesap okur, iş bitince silinir), oradan bash ile —
 # betiğin kendisi standart girdiden okumaz (</dev/null); parola gibi değerler `ps`te görünmez.
@@ -137,6 +143,8 @@ def run(device: dict, user: str, password: str, family: str | None, name: str, *
                 "output": f"Atlandı: bu işlevin {platforms.label(family or 'linux')} için uygulaması yok (eklenti kapalı ya da kurulu değil)."}
     if not device.get("ip"):
         return {"status": "unreachable", "rc": None, "output": "Cihazın IP adresi yok."}
+    if is_powershell(family):
+        timeout = max(timeout, POWERSHELL_MIN_TIMEOUT)
     command, stdin = stdin_command(family, body, env)
     res = ansible_gate.run_one(device, user, password, command=command, stdin=stdin, timeout=timeout,
                                connect_timeout=min(timeout, 8))
