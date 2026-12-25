@@ -219,6 +219,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
     this.__getListed = config.getListed || null;
     this.__widgets = new Map();
     this.__tools = [];
+    this.__arrowed = new Set();
     this.set({ padding: [3, 6], margin: [6, 8, 8, 8] });
     this.__applyPanel();
     ankamon.ui.ToolbarKeys.attach(this, "Seçili varlıklara uygulanan işler");
@@ -262,6 +263,8 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
     __separators: null,
     __separatorTimer: null,
     __tools: null,
+    /** ▾ düğmesi yer tutan gruplar: olası menülerinden (bkz. __build) ya da bir kez gerekmişse. */
+    __arrowed: null,
     __iconOnly: false,
     __fullWidth: 0,
     __selectedCount: 0,
@@ -535,6 +538,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
           const groups = this.__collect(menu);
           groups.forEach((leaves, id) => leaves.length && present.add(id));
           this.__groups.filter(g => g.mirror && groups.containers[g.mirror]).forEach(g => present.add(g.id));
+          this.__groups.filter(g => this.__wantsArrow(g, this.__leaves(g, groups, false, 2))).forEach(g => this.__arrowed.add(g.id));
           this.__dropMenu(menu);
         }
       });
@@ -681,13 +685,19 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
         // single: true → düğmenin tamamı tek cihazda; "primary" → menü çoklu seçimde de açılır, birincil yalnız tek cihazda.
         const single = !group.single || group.single === "primary" || devices.length === 1;
         const on = single && leaves.some(l => l.getEnabled());
-        [w.main, w.arrow].forEach(b => {
-          b.setEnabled(on);
-          b.setOpacity(on ? 1 : ankamon.ui.devices.ActionBar.OFF_OPACITY);
+        const arrowOn = this.__wantsArrow(group, leaves);
+        [[w.main, on], [w.arrow, on && arrowOn]].forEach(([b, enabled]) => {
+          b.setEnabled(enabled);
+          b.setOpacity(enabled ? 1 : ankamon.ui.devices.ActionBar.OFF_OPACITY);
         });
-        // Tek maddeli grup (ör. Demirbaş): alt menü yok, ana düğme o maddeyi çalıştırır (kullanıcı isteği 2026-12-13).
+        // Tek maddeli grup (ör. Demirbaş): alt menü yok, ana düğme o maddeyi çalıştırır (kullanıcı isteği 2026-12-13). Alt menüsü
+        // cihazın durumuna göre gelip giden grupta (ör. Kullanıcı/oturum: kapalı cihazda tek madde kalır) ▾ kaybolmaz, pasifleşir:
+        // yoksa sağındaki düğmeler ötelenip geri geliyordu (kullanıcı isteği 2026-12-26).
         const sole = this.__sole(group, leaves);
-        w.arrow.setVisibility(leaves.length > 1 || (group.menuOnly && !sole) || (!group.primary && !sole) ? "visible" : "excluded");
+        if (arrowOn) {
+          this.__arrowed.add(group.id);
+        }
+        w.arrow.setVisibility(this.__arrowed.has(group.id) ? "visible" : "excluded");
         // Birincil madde zengin ipucu taşıyorsa (userData "ankamon.menuHint", HTML — ör. Ahenk ▸ ETAP kontrol)
         // düğmede de o gösterilir; yoksa (seçim yokken madde de yok) grubun sabit hint'i (HTML, eklenti verir).
         // Düz toolTipText tek satırdır, uzun açıklama sığmaz.
@@ -726,6 +736,12 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
         return (sole.getUserData("ankamon.consentGate") && sole.getToolTipText()) || sole.getUserData("ankamon.menuKey") || group.label;
       }
       return primary && primary.getEnabled() ? group.primary : `${group.label}: seçenekler`;
+    },
+
+    /** Grubun şu anki maddeleriyle ▾ (alt seçenekler) bir işe yarıyor mu. */
+    __wantsArrow(group, leaves) {
+      const sole = this.__sole(group, leaves);
+      return leaves.length > 1 || (leaves.length > 0 && !sole && (!!group.menuOnly || !group.primary));
     },
 
     /** Grubun tek ve alt menüsüz maddesi (menuOnly ve birincili olmayan gruplarda; KVKK onayı bekleyen Ekran'da hep); yoksa null. */

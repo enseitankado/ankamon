@@ -26,7 +26,8 @@
  */
 
 /**
- * Canlı görev çıktısı penceresi (Komut çalıştır, Kapat, Uyandır… hepsi buradan izlenir).
+ * Canlı görev çıktısı penceresi (Komut çalıştır…; Kapat, Uyandır gibi penceresiz komutlarda bildirimdeki «Çıktı» açar —
+ * bkz. DeviceOps.toastJob).
  *
  * Görev başlar başlamaz açılır ve /api/jobs/{id}/events'i kısa aralıkla artımlı okur: her cihaz için
  * "bağlanılıyor → bağlandı → çıktı satırları → çıkış kodu" akışı oluştukça görünür (bkz.
@@ -65,8 +66,7 @@ qx.Class.define("ankamon.ui.Jobs", {
      *   worker/ankamon/executor/backup.py); {downloads: url(jobId, name)} — "file" olaylarındaki dosyalar
      *   indirme listesine eklenir ve DOWNLOAD_GAP_MS aralıklarla sırayla otomatik indirilir;
      *   {intro: "metin"} — çıktı kutusunun EN BAŞINDA (her görünümde, cihaz seçiminden bağımsız) duran
-     *   sabit açıklama, ör. Uyandır'da "cihaz açılmazsa neden" bilgisi (bkz. DeviceOps.WOL_INTRO);
-     *   {footer: widget} — pencerenin en altına eklenir, ör. Uyandır'da "Bu pencereyi bir daha gösterme".
+     *   sabit açıklama, ör. Uyandır'da "cihaz açılmazsa neden" bilgisi (bkz. DeviceOps.WOL_INTRO).
      */
     async show(jobOrPromise, caption, opts = {}) {
       const root = qx.core.Init.getApplication().getRoot();
@@ -106,9 +106,6 @@ qx.Class.define("ankamon.ui.Jobs", {
       split.add(list, 0);
       split.add(log, 1);
       win.add(split, { flex: 1 });
-      if (opts.footer) {
-        win.add(opts.footer);
-      }
       root.add(win);
       win.open();
 

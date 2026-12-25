@@ -36,7 +36,7 @@ qx.Class.define("ankamon.ui.devices.RelayDialog", {
     /**
      * @param source {Map} görüntüsü aktarılacak cihaz
      * @param selected {Array} sağ menünün uygulandığı cihazlar
-     * @param user {Map?} oturum sahibi (çıktı penceresindeki "bir daha gösterme" tercihi)
+     * @param user {Map?} oturum sahibi
      */
     async open(source, selected, user) {
       if (!ankamon.ui.devices.EkranIzlemeKvkk.require(user)) {
@@ -69,8 +69,8 @@ qx.Class.define("ankamon.ui.devices.RelayDialog", {
       go.addListener("execute", () => {
         const ids = list.getChecked();
         win.close();
-        ankamon.ui.DeviceOps.hideableJob({ type: "relay_start", source_device_id: source.id, device_ids: ids },
-          `Ekranı aktar — ${name(source)}`, "relay_start", "aktarım", user);
+        ankamon.ui.DeviceOps.toastJob({ type: "relay_start", source_device_id: source.id, device_ids: ids },
+          `Ekranı aktar — ${name(source)}`, "Ekran aktarımı komutu gönderildi", { devices: devices.filter(b => ids.includes(b.id)) });
       });
       ankamon.ui.Dialog.buttons(win, [go]);
       win.open();

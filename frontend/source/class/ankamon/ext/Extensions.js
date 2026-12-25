@@ -190,7 +190,8 @@ qx.Class.define("ankamon.ext.Extensions", {
      *   parent: isteğe bağlı çekirdek grubunun etiketi (ör. "Komut çalıştır"): madde o grubun alt menüsüne girer;
      *     araç çubuğunda da o grubun düğmesinde görünür (grup yoksa — yetki/çevrimdışı — eklentinin kendi bölümüne).
      *   after: isteğe bağlı — parent grubunda hemen ardına girilecek kardeş maddenin menü anahtarı (ör. "TiHA"; eklenti
-     *     kayıt sırasından bağımsız). O madde grupta yoksa grubun sonuna.
+     *     kayıt sırasından bağımsız). O madde grupta yoksa grubun sonuna. parent verilmezse kardeş ana menüde aranır (kullanıcı
+     *     isteği 2026-12-26: Windows ▸ ana menüde Komut çalıştır'ın ardında); ana menüde yoksa eklentinin kendi bölümüne.
      *   parentOnly: true → parent grubu menüde yoksa madde hiç eklenmez (eklentinin kendi bölümüne düşmez). Aynı maddenin
      *     ikinci bir gruptaki kopyası için (ör. Yönet ▸ Windows'un Komut çalıştır altındaki aynısı): grup yokken çift görünmesin.
      *   bar: {id, label, iconSvg|icon, mirror?, primary?, items?, menuOnly?, sep?, single?, hint?} — isteğe bağlı ayrı araç
@@ -265,9 +266,11 @@ qx.Class.define("ankamon.ext.Extensions", {
           if (item && spec.noBar) {
             item.setUserData("ankamon.noBar", true);   // ui.devices.ActionBar.__collect atlar
           }
+          if (item) {
+            item.setUserData("ankamon.menuAfter", spec.after || null);
+          }
           if (item && spec.parent) {
             item.setUserData("ankamon.menuParent", spec.parent);
-            item.setUserData("ankamon.menuAfter", spec.after || null);
             item.setUserData("ankamon.menuParentOnly", !!spec.parentOnly);
           }
           if (item && spec.platforms) {
@@ -637,7 +640,8 @@ qx.Class.define("ankamon.ext.Extensions", {
 
     /**
      * Genel bakış ▸ Öneriler'e satır ekler (kullanıcı isteği 2026-12-20): {key, load() → Promise<öneri|null>}. Öneri biçimi
-     * Api\RecommendationsApi'dekiyle aynıdır: {level: "info"|"warn", title, text, hint?, action?}. Genel bakış her tazelendiğinde
+     * Api\RecommendationsApi'dekiyle aynıdır: {level: "info"|"warn", group?: "alert"|"tip", title, text, hint?, action?}. group
+     * verilmezse warn «Uyarılar»a, info «Öneriler»e girer (kullanıcı isteği 2026-12-26). Genel bakış her tazelendiğinde
      * sorulur; null dönen ya da hata veren atlanır. init() içinde yalnız eklenti etkin ve kullanıcı yetkiliyse çağrılmalı.
      */
     addRecommendation(spec) {

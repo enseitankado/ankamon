@@ -27,7 +27,7 @@
 
 /**
  * Ekranın ortasında beliren ve kendiliğinden solarak kaybolan "komut gönderildi" rozeti (kullanıcı isteği 2026-12-09).
- * Pencere açmadan çalışan işlerde (çıktı penceresi gizlenmiş Kapat/Yeniden başlat/Uyandır, Oturum aç/kapat, Ekran ▸ Kilitle,
+ * Pencere açmadan çalışan işlerde (Ekranlar kutucuğundan Oturum aç/kapat, Ekran ▸ Kilitle,
  * Ses durumunu oku…) komutun gönderildiğine dair hiçbir iz kalmıyordu. Rozet bilgi verir, bir şey sordurmaz: tıklamayı
  * engellemez (pointer-events yok), odağı çalmaz, düğmesi yoktur. Aynı bilgi kalıcı olarak başka yerde de görünür (Ekranlar
  * kutucuğunun sol altı, grid'in Oturum/Ses sütunları, Arka plan işlemleri) — rozet kaçırılsa da bilgi kaybolmaz.

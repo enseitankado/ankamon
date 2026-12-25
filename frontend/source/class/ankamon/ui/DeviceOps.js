@@ -1063,9 +1063,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
     },
 
     /**
-     * Seçili cihazları kapatır (SSH ile). Birden fazlaysa önce onay alır (onay her zaman sorulur; "bir
-     * daha gösterme" yalnız çıktı penceresi içindir — bkz. __powerJob).
-     * @param user {Map?} oturum sahibi (pencere gizleme tercihi)
+     * Seçili cihazları kapatır (SSH ile). Birden fazlaysa önce onay alır. Çıktı penceresi açılmaz, bildirim gösterilir (toastJob).
+     * @param user {Map?} oturum sahibi
      * @param sessionOps {Map?} Cihazlar sayfasının işleyicileri (bkz. Devices.__sessionOps): varsa kapatma komutu
      *   cihaza ulaşınca kutucuğun sol altında "Kapanıyor…" (shutdownSent; kullanıcı isteği 2026-11-10).
      */
@@ -1081,7 +1080,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           return;
         }
       }
-      const job = this.__powerJob({ type: "action", action: "shutdown", device_ids: ids }, "Kapatma çıktısı", "shutdown", "kapatma", user,
+      const job = this.toastJob({ type: "action", action: "shutdown", device_ids: ids }, "Bilgisayarı kapat", "Kapatma komutu gönderildi",
         { devices });
       if (sessionOps && sessionOps.shutdownSent) {
         job.then(jobId => sessionOps.shutdownSent(jobId, devices)).catch(() => {});
@@ -1105,29 +1104,23 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           return;
         }
       }
-      const job = this.__powerJob({ type: "action", action: "reboot", device_ids: ids }, "Yeniden başlatma çıktısı", "reboot",
-        "yeniden başlatma", user, { devices });
+      const job = this.toastJob({ type: "action", action: "reboot", device_ids: ids }, "Bilgisayarı yeniden başlat",
+        "Yeniden başlatma komutu gönderildi", { devices });
       if (sessionOps && sessionOps.rebootSent) {
         job.then(jobId => sessionOps.rebootSent(jobId, devices)).catch(() => {});
       }
     },
 
-    // "Bu pencereyi bir daha gösterme" (kullanıcı isteği) bu kadar süre geçerli; sonra pencere yeniden
-    // görünür ve kutu işaretsiz gelir. Bitiş anı kullanıcı başına sunucuda, işlem başına ayrı:
-    // users.ui_prefs["<wol|shutdown|reboot>.hideUntil"].
-    POWER_HIDE_MS: 7 * 24 * 3600 * 1000,
-
     /**
-     * Seçili (kapalı) cihazları ağdan uyandırır (WoL). Pencere gizlenmişse (bkz. POWER_HIDE_MS) uyandırma
-     * yine yapılır, yalnız çıktı penceresi açılmaz — başlatma hatası ise her durumda gösterilir.
-     * @param user {Map?} oturum sahibi (pencere gizleme tercihi okunur/yazılır)
+     * Seçili (kapalı) cihazları ağdan uyandırır (WoL). Cihazın neden açılmayabileceği (WOL_INTRO) bildirimin «Çıktı»sında.
+     * @param user {Map?} oturum sahibi
      * @param sessionOps {Map?} Cihazlar sayfasının işleyicileri (bkz. Devices.__sessionOps): varsa görev
      *   başlayınca kutucuğun kullanıcı adı alanına "SS:DD:sn Magic paket gönderildi" yazılır (wolSent).
      */
     wol(devices, user, sessionOps) {
       const ids = devices.map(b => b.id);
       if (ids.length) {
-        const job = this.__powerJob({ type: "wol", device_ids: ids }, "Uyandırma (WoL)", "wol", "uyandırma", user,
+        const job = this.toastJob({ type: "wol", device_ids: ids }, "Uyandırma (WoL)", "Uyandırma paketi gönderildi",
           { intro: this.WOL_INTRO, devices });
         if (sessionOps && sessionOps.wolSent) {
           job.then(() => sessionOps.wolSent(devices)).catch(() => {});
@@ -1135,65 +1128,60 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       }
     },
 
-    /**
-     * Güç işlemi (aç/kapat/yeniden başlat) görevini başlatır ve çıktı penceresini açar; pencerenin altında
-     * "Bu pencereyi bir daha gösterme" kutusu (kullanıcı isteği). Kullanıcı gizlediyse POWER_HIDE_MS boyunca
-     * pencere açılmaz, işlem yine yapılır; görev başlatılamazsa hata her durumda gösterilir.
-     * @param kind {String} tercih anahtarı öneki ("wol" | "shutdown" | "reboot")
-     * @param verb {String} kutu metnindeki işlem adı ("uyandırma" …)
-     */
-    /** Çıktı penceresinin altında "bir daha gösterme" kutusu olan iş (bkz. __powerJob) — başka sınıflar için. */
-    hideableJob(body, caption, kind, verb, user) {
-      this.__powerJob(body, caption, kind, verb, user);
-    },
-
-    // Çıktı penceresi gizlenmiş işin ekran ortasındaki rozeti (bkz. __powerJob, ui.CommandBadge); listede olmayan iş için
-    // "<Fiil> komutu gönderildi".
-    POWER_BADGE: {
-      wol: "Uyandırma paketi gönderildi",
-      shutdown: "Kapatma komutu gönderildi",
-      reboot: "Yeniden başlatma komutu gönderildi",
-      screen_lock: "Ekranı kilitleme komutu gönderildi",
-      screenshot: "Ekran görüntüsü alma komutu gönderildi",
-      relay_stop: "Ekran aktarımını durdurma komutu gönderildi"
-    },
+    // Bildirimle izlenen işin sonucu bu aralıkla ve en çok bu kadar süre sorulur (bkz. __watchToastJob).
+    TOAST_JOB_POLL_MS: 1500,
+    TOAST_JOB_WATCH_MS: 5 * 60 * 1000,
 
     /**
-     * @param opts {Map?} {devices: Array — hedef cihaz kayıtları (rozetin ikinci satırında ad/sayı), badge: String — rozet metni}
+     * Sonucu yalnız «yapıldı» olan komutlar (kapat, yeniden başlat, uyandır, kilitle…) çıktı penceresi açmaz, bildirim gösterir
+     * (kullanıcı isteği 2026-12-26; önceden pencere açılıyor, altındaki kutuyla 7 gün gizlenebiliyordu). Bildirimdeki «Çıktı» eski
+     * pencereyi açar. Pencere olmadığından başarısızlık ayrıca bildirilir (__watchToastJob); görev başlatılamazsa hata penceresi.
+     * @param body {Map} POST /jobs gövdesi  @param caption {String} çıktı penceresinin başlığı ve işin adı
+     * @param text {String} bildirim metni ("Kapatma komutu gönderildi")
+     * @param opts {Map?} {devices: Array — hedef cihaz kayıtları (bildirimin ikinci satırında ad/sayı), intro: bkz. ui.Jobs.show}
      * @return {Promise} görev kimliği (başlatılamazsa reddedilir; hata zaten gösterilir)
      */
-    __powerJob(body, caption, kind, verb, user, opts = {}) {
+    toastJob(body, caption, text, opts = {}) {
+      const esc = qx.bom.String.escape;
       const job = ankamon.io.Api.post("/jobs", body).then(res => res.id);
-      const key = kind + ".hideUntil";
-      const prefs = user ? user.ui_prefs || (user.ui_prefs = {}) : {};
-      if ((prefs[key] || 0) > Date.now()) {
-        // Pencere gizli: komutun gittiği ekranın ortasında beliren, kendiliğinden solan rozetle bildirilir (kullanıcı isteği
-        // 2026-12-09 — kapat komutu verilince hiçbir iz kalmıyordu). Rozet iş kuyruğa alınınca; başlatma hatası her durumda pencerede.
-        job.then(() => {
-          const text = opts.badge || this.POWER_BADGE[kind] || `${verb.charAt(0).toLocaleUpperCase("tr-TR")}${verb.slice(1)} komutu gönderildi`;
-          ankamon.ui.CommandBadge.show(text, { sub: opts.devices ? ankamon.ui.CommandBadge.target(opts.devices)
-            : (body.device_ids && body.device_ids.length > 1 ? `${body.device_ids.length} cihaz` : "") });
-        }, e => ankamon.ui.Dialog.error(e));
-        return job;
-      }
-      let footer = null;
-      if (user) {
-        footer = new qx.ui.form.CheckBox(`Bu pencereyi bir daha gösterme (${verb} yine yapılır; 7 gün sonra pencere yeniden gösterilir)`);
-        footer.addListener("changeValue", e => {
-          const value = e.getData() ? Date.now() + this.POWER_HIDE_MS : null;
-          if (value) {
-            prefs[key] = value;
-          } else {
-            delete prefs[key];
-          }
-          ankamon.io.Api.put("/auth/prefs", { key, value }).catch(err => ankamon.ui.Dialog.error(err));
-        });
-      }
-      ankamon.ui.Jobs.show(job, caption, Object.assign({}, opts, { footer }));
+      const ids = body.device_ids || [];
+      const target = opts.devices ? ankamon.ui.CommandBadge.target(opts.devices) : ids.length > 1 ? `${ids.length} cihaz` : "";
+      const output = { label: "Çıktı", run: () => ankamon.ui.Jobs.show(job, caption, opts.intro ? { intro: opts.intro } : {}) };
+      job.then(id => {
+        ankamon.ui.Toast.show(`<b>${esc(text)}</b>` + (target ? `<br>${esc(target)}` : ""), { html: true, action: output });
+        this.__watchToastJob(id, caption, output);
+      }, e => ankamon.ui.Dialog.error(e));
       return job;
     },
 
-    // Uyandırma penceresinin çıktı kutusunun başındaki sabit açıklama (bkz. ui.Jobs opts.intro):
+    /** Penceresiz işin sonucunu bekler; yapılamayan cihaz varsa uyarı bildirimi gösterir (başarı zaten bildirildi). */
+    async __watchToastJob(id, caption, output) {
+      const until = Date.now() + this.TOAST_JOB_WATCH_MS;
+      let job = null;
+      while (Date.now() < until) {
+        await new Promise(resolve => setTimeout(resolve, this.TOAST_JOB_POLL_MS));
+        try {
+          job = (await ankamon.io.Api.get(`/jobs/${id}`)).job;
+        } catch (e) {
+          return; // oturum kapandı ya da bağlantı koptu: sonuç Arka plan işlemlerinde durur
+        }
+        if (!["queued", "running"].includes(job.status)) {
+          break;
+        }
+      }
+      const failed = ((job && job.targets) || []).filter(t => ["failed", "unreachable", "skipped"].includes(t.status));
+      if (!failed.length) {
+        return;
+      }
+      const esc = qx.bom.String.escape;
+      const names = failed.slice(0, 3).map(t => esc(t.device || "#" + t.device_id)).join(", ") + (failed.length > 3 ? ` … +${failed.length - 3}` : "");
+      // Tek cihazda nedeni de yazar: çıktının son dolu satırı.
+      const reason = failed.length === 1 ? String(failed[0].output || "").trim().split("\n").pop().trim().slice(0, 200) : "";
+      ankamon.ui.Toast.show(`<b>${esc(caption)}: ${failed.length > 1 ? `${failed.length} cihazda ` : ""}yapılamadı</b><br>${names}` +
+        (reason ? `<br><span style="opacity:.8">${esc(reason)}</span>` : ""), { html: true, kind: "warn", ms: 12000, action: output });
+    },
+
+    // Uyandırma çıktısının başındaki sabit açıklama (bkz. ui.Jobs opts.intro):
     // "paket gönderildi" görünse de cihazın neden açılmayabileceği ve TiHA'nın WoL ön koşulları.
     // Kaynak: TiHA sihirbazının "Wake-on-LAN" adımı (m15, tiha-wake-on-lan.service) — bkz.
     // https://github.com/enseitankado/tiha
@@ -1335,6 +1323,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const afterOthers = [];
       const own = ankamon.ext.Extensions.deviceMenuItems(device, devices, user, scope).map(item => {
         const parent = item.getUserData("ankamon.menuParent");
+        const after = item.getUserData("ankamon.menuAfter");
+        if (!parent && after && menu.getChildren().some(c => c.getUserData("ankamon.menuKey") === after)) {
+          afterOthers.push([item, menu]);   // ana menüde kardeşinin hemen ardında (ör. Windows ▸, Komut çalıştır'ın altında)
+          return null;
+        }
         if (parent && menu.getChildren().some(c => c.getUserData("ankamon.consentGate") && c.getUserData("ankamon.menuKey") === parent)) {
           item.destroy();   // Ekran grubu KVKK onayını bekliyor: eklentinin o gruptaki maddesi de onaydan sonra gelir
           return null;
@@ -1605,12 +1598,14 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           // Ekran'da aranıyor). Windows'taki uygulaması eklentide (ext/windows/session/wake.ps1 — executor/display.py).
           wakeInto = target => subAdd(target, ICON.wakeScreen, "Ekranı uyandır" + count, () => (sessionOps && sessionOps.wake
             ? sessionOps.wake(online)
-            : this.__job({ type: "wake", device_ids: online.map(b => b.id) }, "Ekranı uyandır")));
+            : this.toastJob({ type: "wake", device_ids: online.map(b => b.id) }, "Ekranı uyandır", "Ekranı uyandırma komutu gönderildi",
+              { devices: online })));
           wakeInto(screens);
           // Uyut: ekranı güç tasarrufuna sokar (DPMS kapalı; cihaza dokunulunca açılır).
           stateAdd(screens, ICON.sleepScreen, "Ekranı uyut" + count, online.filter(b => !this.isScreenAsleep(b)), list => (sessionOps && sessionOps.sleep
             ? sessionOps.sleep(list)
-            : this.__job({ type: "sleep", device_ids: list.map(b => b.id) }, "Ekranı uyut")));
+            : this.toastJob({ type: "sleep", device_ids: list.map(b => b.id) }, "Ekranı uyut", "Ekranı uyutma komutu gönderildi",
+              { devices: list })));
         }
         // Ekranı kilitle: "Ekran kilidini aç"a dek cihazda tam ekran "Kilitli"; klavye, fare ve dokunmatik çalışmaz, yeniden
         // açılışta da sürer (bkz. worker executor/screenlock.py). Oturumu kilitle'den (parolayla açılır) ayrı. Ekran grubunda
@@ -1637,17 +1632,16 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           wakeInto(display);
         }
         if (can("screen.lock")) {
-          // Kapat/yeniden başlat gibi çıktı penceresinin altında "Bu pencereyi bir daha gösterme" kutusu
-          // (kullanıcı isteği; __powerJob ile — kutu işaretliyse kilitleme yine yapılır, pencere açılmaz).
-          // Durumu bilinmeyen cihaz (screen_locked gelmeyen çağıran) iki maddede de sayılır.
+          // Kapat/yeniden başlat gibi pencere açmaz, bildirim gösterir (toastJob). Durumu bilinmeyen cihaz (screen_locked gelmeyen çağıran) iki maddede de sayılır.
           (gated ? [locks] : [display, locks]).forEach(target => {
             stateAdd(target, ICON.screenLock, "Ekranı kilitle" + count, online.filter(b => b.screen_locked !== true), list => (sessionOps && sessionOps.screenLock
               ? sessionOps.screenLock(list, true)
-              : this.__powerJob({ type: "screen_lock", device_ids: list.map(b => b.id) }, "Ekranı kilitle",
-                  "screen_lock", "kilitleme", user, { devices: list })));
+              : this.toastJob({ type: "screen_lock", device_ids: list.map(b => b.id) }, "Ekranı kilitle",
+                  "Ekranı kilitleme komutu gönderildi", { devices: list })));
             stateAdd(target, ICON.screenUnlock, "Ekran kilidini aç" + count, online.filter(b => b.screen_locked !== false), list => (sessionOps && sessionOps.screenLock
               ? sessionOps.screenLock(list, false)
-              : this.__job({ type: "screen_unlock", device_ids: list.map(b => b.id) }, "Ekran kilidini aç")));
+              : this.toastJob({ type: "screen_unlock", device_ids: list.map(b => b.id) }, "Ekran kilidini aç",
+                  "Ekran kilidini açma komutu gönderildi", { devices: list })));
           });
         }
         if (can("cast")) {
@@ -1665,8 +1659,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
             subAdd(display, ICON.relay, "Ekranı başka bilgisayara aktar…", () => ankamon.ui.devices.RelayDialog.open(device, os("Ekranı başka bilgisayara aktar…", online), user));
           }
           stateAdd(free, ICON.relayStop, "Ekran aktarımını durdur", online.filter(b => b.relay_source || b.relay_is_source || b.relay_source === undefined),
-            list => this.__powerJob({ type: "relay_stop", device_ids: list.map(b => b.id) }, "Ekran aktarımını durdur", "relay_stop", "durdurma", user,
-              { devices: list }));
+            list => this.toastJob({ type: "relay_stop", device_ids: list.map(b => b.id) }, "Ekran aktarımını durdur",
+              "Ekran aktarımını durdurma komutu gönderildi", { devices: list }));
         }
         if (!gated) {
           website(display);
@@ -1687,11 +1681,12 @@ qx.Class.define("ankamon.ui.DeviceOps", {
             ["touch", ICON.touch, "Dokunmatiği kilitle", "Dokunmatik kilidini aç", "Dokunmatik kilitle"]].forEach(([inputDev, icon, on, off, caption]) => {
             const lockable = online.filter(b => !known(b) || !held(b, inputDev));
             const unlockable = online.filter(b => !known(b) || inputLocks(b).includes(inputDev));
-            stateAdd(locks, icon, on + n(lockable), lockable, list => this.__powerJob(
-              { type: "input_lock", device: inputDev, lock: true, device_ids: list.map(b => b.id) }, caption, "input_lock", "kilitleme", user,
-              { devices: list, badge: `${caption}me komutu gönderildi` }));
-            stateAdd(locks, ICON.unlockInput, off + n(unlockable), unlockable, list => this.__job(
-              { type: "input_lock", device: inputDev, lock: false, device_ids: list.map(b => b.id) }, off));
+            stateAdd(locks, icon, on + n(lockable), lockable, list => this.toastJob(
+              { type: "input_lock", device: inputDev, lock: true, device_ids: list.map(b => b.id) }, on, `${caption}me komutu gönderildi`,
+              { devices: list }));
+            stateAdd(locks, ICON.unlockInput, off + n(unlockable), unlockable, list => this.toastJob(
+              { type: "input_lock", device: inputDev, lock: false, device_ids: list.map(b => b.id) }, off, `${off}ma komutu gönderildi`,
+              { devices: list }));
           });
         }
         // Oturumu kilitle (Kullanıcı/oturum'daki maddenin eşi — eski Kilit düğmesinde de vardı).
