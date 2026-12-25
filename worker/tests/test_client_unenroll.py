@@ -242,13 +242,15 @@ DEVICE = {"id": 7, "name": "etap-0a0b0c", "hostname": "etap-0a0b0c", "ip": "192.
 
 class FlowTest(unittest.TestCase):
     def _run(self, wanted, results, force=False):
-        """results: madde kimliği → stream.run durumu (verilmeyen ok)."""
+        """results: madde kimliği → stream.run durumu (verilmeyen ok); liste verilirse her denemede sıradaki."""
         ran = []
 
         def fake_run(t, user, password, *, body, env, timeout, events, secrets=(), shell="bash"):
             item = next(i for i, b in plan if b == body)
             ran.append(item["id"])
             status = results.get(item["id"], "ok")
+            if isinstance(status, list):
+                status = status.pop(0) if status else "ok"
             return {"status": status, "rc": 0 if status == "ok" else None, "output": status}
 
         with _empty_ext():
@@ -258,6 +260,7 @@ class FlowTest(unittest.TestCase):
             with mock.patch.object(cu, "_device_row", return_value=dict(DEVICE)), \
                     mock.patch.object(cu, "common_env", return_value=dict(ENV)), \
                     mock.patch.object(cu, "_remove_record") as remove, \
+                    mock.patch.object(cu, "RETRY_WAITS", (0, 0, 0)), \
                     mock.patch.object(stream, "run", side_effect=fake_run):
                 res = cu.unenroll_one(_Conn(), job, {"device_id": 7, "ip": DEVICE["ip"]}, "linux", items, frozenset(),
                                       "root", "-", _Ev())
@@ -287,6 +290,16 @@ class FlowTest(unittest.TestCase):
         res, ran, remove = self._run(["screen", "key"], {"screen": "unreachable"})
         self.assertEqual(res["status"], "unreachable")
         self.assertFalse(res["removed"])
+        remove.assert_not_called()
+
+    def test_dropped_connection_is_retried_once_device_answered(self):
+        """Yarıda kopan bağlantı kaldırmayı yarıda bırakmaz (istemci denetimi 2026-12-25)."""
+        res, ran, remove = self._run(["screen", "logs", "key"], {"logs": ["unreachable", "unreachable"]})
+        self.assertEqual(ran, ["screen", "logs", "logs", "logs", "key"])
+        self.assertTrue(res["removed"])
+        res, ran, remove = self._run(["screen", "logs", "key"], {"logs": "unreachable"})
+        self.assertEqual(ran, ["screen"] + ["logs"] * 4)   # cihaz kapatılmış: vazgeçilir, kayıt kalır
+        self.assertEqual(res["status"], "failed")
         remove.assert_not_called()
 
     def test_nothing_selected_server_only(self):

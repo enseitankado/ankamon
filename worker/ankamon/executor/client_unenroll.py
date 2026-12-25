@@ -53,6 +53,7 @@ import json
 import logging
 import os
 import ssl
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .. import activity, platforms, ssh_trust
@@ -64,6 +65,10 @@ log = logging.getLogger(__name__)
 
 JOB_TYPE = "client_unenroll"
 CA_FILE = "/data/tls/ca.crt"   # docker/rootfs/services/tls.sh — Windows sertifika maddesi parmak iziyle siler
+
+# Her madde ayrı bağlantıdır: yoğun bilgisayarda ya da zayıf Wi-Fi'da tek bir kopma işi yarıda bırakıyordu (istemci denetimi
+# 2026-12-25). En az bir madde başarılmışsa cihaz ayaktadır: kopan madde bu aralıklarla (sn) yeniden denenir — maddeler yinelenebilir.
+RETRY_WAITS = (5, 15, 30)
 
 # Maddenin betiğinin önüne eklenen worker metni (tek kaynak başka modüldeyse): ekran kilidi executor/screenlock.py'nin kendi
 # açma betiğiyle açılır (klavye düzeni geri yüklemesi dahil) — platforms/client-unenroll/locks.sh ekranı bilmez.
@@ -277,8 +282,14 @@ def unenroll_one(conn, job: dict, t: dict, family: str, items: list[dict], disab
                 continue
             steps.step(title)
             ev.add("info", f"── {title}")
-            res = stream.run(t, user, password, body=body, env={**env, **(item.get("env") or {})},
-                             timeout=int(item.get("timeout") or 120), events=ev, shell=shell)
+            for wait in (*(RETRY_WAITS if done else ()), None):
+                res = stream.run(t, user, password, body=body, env={**env, **(item.get("env") or {})},
+                                 timeout=int(item.get("timeout") or 120), events=ev, shell=shell)
+                if res["status"] != "unreachable" or wait is None:
+                    break
+                ev.add("info", f"Bağlantı kurulamadı ya da koptu; {wait} sn sonra yeniden denenecek.")
+                ev.flush()
+                time.sleep(wait)
             if res["status"] == "ok":
                 done.append(title)
             else:
