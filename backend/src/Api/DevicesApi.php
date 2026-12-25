@@ -196,21 +196,24 @@ final class DevicesApi
     public function index(Request $request, ?array $user = null): array
     {
         $group = (int) ($request->query('group') ?? 0);
+        // Yalnız varlığı temsil eden kayıtlar (asset_only) ağ envanteridir: «Ağ» yetkisi ister (yetki denetimi 2026-12-25).
+        $assets = $user === null || Auth::can($user, 'network');
+        $managed = $assets ? '' : ' AND NOT b.asset_only';
         $devices = $group > 0
             ? Db::all('SELECT ' . self::COLUMNS . ' ' . self::FROM . ' WHERE EXISTS (SELECT 1 FROM net_device_group_members m
-                  JOIN net_devices d ON d.id = m.device_id WHERE m.group_id = ? AND d.mac IN (b.mac, b.wifi_mac))
+                  JOIN net_devices d ON d.id = m.device_id WHERE m.group_id = ? AND d.mac IN (b.mac, b.wifi_mac))' . $managed . '
                   ORDER BY b.label, b.hostname, b.ip', [$group])
-            : Db::all('SELECT ' . self::COLUMNS . ' ' . self::FROM . ' WHERE ' . ($request->query('all') ? 'TRUE' : self::LISTED)
+            : Db::all('SELECT ' . self::COLUMNS . ' ' . self::FROM . ' WHERE ' . ($request->query('all') ? 'TRUE' : self::LISTED) . $managed
                 . ' ORDER BY b.label, b.hostname, b.ip');
         // Sensörler sütunu (Varlıklar'la aynı ölçüt — bkz. Core\DeviceSensors::lastSeenAll).
         $sensors = \Ankamon\Core\DeviceSensors::lastSeenAll();
         $rows = array_map(static fn(array $b) => self::visibleTo(self::deviceRowForPanel($b), $user)
             + ['sensors_at' => $sensors[(int) $b['id']] ?? null], $devices);
         if ($group > 0) {
-            $assets = self::groupAssetsOfDevices($group);
-            $rows = array_map(static fn(array $b) => $b + ['group_assets' => $assets[(int) $b['id']] ?? []], $rows);
+            $members = self::groupAssetsOfDevices($group);
+            $rows = array_map(static fn(array $b) => $b + ['group_assets' => $members[(int) $b['id']] ?? []], $rows);
             // Cihaz kaydı olmayan üyeler ağ envanterinin satırlarıdır: «Ağ» yetkisi ister (yetki denetimi 2026-12-24).
-            if ($user === null || Auth::can($user, 'network')) {
+            if ($assets) {
                 $rows = array_merge($rows, self::passiveGroupRows($group));
             }
         }
@@ -267,6 +270,9 @@ final class DevicesApi
     {
         $device = Db::one('SELECT ' . self::COLUMNS . ' ' . self::FROM . ' WHERE b.id = ?', [$request->arg('id')])
             ?? throw ApiError::notFound();
+        if (!empty($device['asset_only']) && $user !== null && !Auth::can($user, 'network')) {
+            throw ApiError::notFound();   // yönetilmeyen varlık: bkz. index()
+        }
         // Ayrıcalıklı olmayan kullanıcıya gizli cihaz "sıradan, yönetilemez" görünür (bkz. Core\PrivilegedMode).
         $row = PrivilegedMode::neutralizeDeviceRows([self::visibleTo(self::deviceRowForPanel($device), $user)], $user)[0];
         // ?feeds=1 (Cihaz ayrıntıları penceresi, kullanıcı isteği 2026-12-09): cihazdan log ve sensör verisi alınıyor mu

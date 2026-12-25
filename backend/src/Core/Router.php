@@ -72,6 +72,9 @@ final class Router
             // Varlık grubu yetkileri: kısıtlı kullanıcının isteği kapsamlı veritabanı rolüyle sürer (bkz. AssetGroupScope).
             AssetGroupScope::apply($user);
             AssetGroupScope::guard($request, $pattern);
+            if (isset($opts['ext'])) {
+                ManagedDevices::apply();
+            }
             if (isset($opts['ext']) && $request->method !== 'GET') {
                 PrivilegedMode::guardRequest($request, $user);
             }
