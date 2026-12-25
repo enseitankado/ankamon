@@ -65,7 +65,7 @@ final class DeviceWebProxyApi
         $id = $request->arg('id');
         $device = Db::one(
             "SELECT d.id, host(d.ip) AS ip, d.mac::text AS mac, n.cidr::text AS cidr,
-                    (?::inet << n.cidr) AS same_net
+                    (?::inet << n.cidr) AS same_net, " . NetworkApi::VISIBLE_ONLY_SQL . " AS visible_only
              FROM net_devices d JOIN net_networks n ON n.id = d.network_id WHERE d.id = ?",
             [self::clientIp(), $id]
         ) ?? throw ApiError::notFound();
@@ -78,6 +78,10 @@ final class DeviceWebProxyApi
         }
         if (self::isServerAddress((string) $device['ip'])) {
             throw ApiError::badRequest('Bu adres Ankamon sunucusunun kendisi; web arayüzü buradan açılmaz.');
+        }
+        // Yalnız görünür varlığa (göç 135) vekil de tarayıcı da ulaşamaz; istisna: tarayıcı varlıkla aynı ağda.
+        if ($device['visible_only'] && !$device['same_net']) {
+            throw ApiError::badRequest(NetworkApi::VISIBLE_ONLY_MESSAGE);
         }
         $port = (int) $request->input('port', 80);
         if (!self::isWebPort((int) $id, $port)) {

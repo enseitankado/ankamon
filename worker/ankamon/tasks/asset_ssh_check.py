@@ -80,6 +80,8 @@ def run(conn) -> None:
                    COALESCE(d.os_guess, '') AS os
             FROM net_devices d
             WHERE d.online AND d.ip IS NOT NULL AND d.mac IS NOT NULL AND d.source <> 'self'
+              -- Yalnız ARP'de görünen, IP ile ulaşılamayan varlık denenmez (göç 135).
+              AND NOT net_visible_only(d.network_id, d.ip, d.source, d.ip_reach)
               AND device_scan_enroll_type_ok({_EFFECTIVE_TYPE})
               AND CASE WHEN device_os_family_of(d.os_guess) = 'windows' THEN %(windows)s ELSE %(linux)s END
               AND (d.ssh_checked_at IS NULL OR d.ssh_checked_at < now() - interval '{RECHECK}')

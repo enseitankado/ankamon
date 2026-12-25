@@ -128,7 +128,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         hint: "Cihaz oturumları, sohbet geçmişi, kullanım sıralamaları ('Logları ve kayıtları görüntüleme' bunları açar) ve Loglar "
           + "sayfasının sekmeleri (Sistem logları, Komut logları)",
         keys: ["logs", "logs.system", "logs.exclude", "logs.command", "leagues.exclude", "sessions.hosts", "sessions.manage"] },
-      { id: "ag", label: "Ağ ve varlıklar", hint: "Ağ envanteri (Varlıklar): ağdaki bütün cihazlar ve servisleri; kendi istemcilerini ekleme",
+      { id: "ag", label: "Ağ ve varlıklar", hint: "Ağ envanteri (Varlıklar): ağdaki bütün cihazlar ve servisleri; istemci ekleme",
         keys: ["network", "devices.enroll", "network.manage"] },
       // Eklenti grupları (kullanıcı isteği 2026-12-10: her eklenti ekranı/sekmesi için Yok / Görür / Yönetir — görme yetkisi
       // X, yönetme X.manage; eklentinin eski geniş yetkisi alan yetkisi olarak kalır, eklentinin göçü onu alt yetkilere dağıttı).
@@ -199,7 +199,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       "screen.screenshot": "Ekran görüntüsü alma", "screen.input": "Klavye, fare ve dokunmatik kilidi",
       "screen.relay": "Ekranı başka cihazlara aktarma", "screen.web": "Web sitesi açma", "cast": "Kendi ekranını yansıtma",
       "devices.manage": "Cihaz kayıtlarını düzenleme", "devices.unenroll": "İstemciyi kaldırma",
-      "devices.enroll": "Kendi istemcilerini ekleme", "devices.chat": "Sohbet", "devices.sound": "Ses kontrolü",
+      "devices.enroll": "İstemci ekleme", "devices.chat": "Sohbet", "devices.sound": "Ses kontrolü",
       "devices.backup": "Hesap yedekleme", "devices.restore": "Yedekten geri yükleme",
       "devices.removable_backup": "Taşınabilir disk (USB) yedekleme servisi",
       "devices.users": "Cihaz hesaplarını ekleme ve silme", "devices.passwords": "Hesap parolası ayarlama",

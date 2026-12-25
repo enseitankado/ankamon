@@ -44,8 +44,13 @@ MISSES_BEFORE_OFFLINE = 2
 # etkinlik, ad) idari ağdaki sıradan bilgisayarlara yapılmaz ama cihazlar hangi ağda olursa olsun taranır
 # (kullanıcı isteği 2026-11-09: cihazlar bütün ağ bağdaştırıcılarından algılanır). Tür Varlıklar'daki gibidir: elle seçilen tür
 # otomatik türü ezer (kullanıcı isteği 2026-12-07 — MAC'i tahta diyen ama elle «Bilgisayar» yapılan varlık cihaz sayılmaz).
+# Bu taramaların hepsi cihaza IP ile gider: yalnız ARP'de görünen, IP ile ulaşılamayan varlık aday olmaz (kullanıcı isteği
+# 2026-12-25; kural göç 135'teki net_visible_only).
 _DEVICE_NET = ("(" + netroles.device_net_sql("n") + f" OR COALESCE(NULLIF(d.device_type, ''), d.type_auto) = '{classify.DEVICE}'"
-              " OR EXISTS (SELECT 1 FROM devices bb WHERE (bb.mac = d.mac OR bb.wifi_mac = d.mac) AND NOT bb.asset_only))")
+              " OR EXISTS (SELECT 1 FROM devices bb WHERE (bb.mac = d.mac OR bb.wifi_mac = d.mac) AND NOT bb.asset_only))"
+              " AND NOT net_visible_only(d.network_id, d.ip, d.source, d.ip_reach)")
+# Kapsam dışı bloklardaki çevrim içi cihaza IP ile ulaşılıp ulaşılmadığı bu aralıkla yeniden yoklanır.
+REACH_MINUTES = 30
 
 
 def bump(conn) -> None:
@@ -159,6 +164,36 @@ def discovered_for_sweep(conn, physical: list[str]) -> list[dict]:
                         "local_ip": None, "local_macs": {}, "gateway": r["gateway"], "scan_enabled": True,
                         "targets": targets, "discovered": True})
     return out
+
+
+def reach_targets(conn) -> list[dict]:
+    """IP ile ulaşılıp ulaşılmadığı yoklanacak varlıklar (göç 135): duyumla bulunan bloklarda, çevrim içi, REACH_MINUTES'tir
+    bakılmamış ya da adresi son bakıştan sonra değişmiş olabilecek (ağ/adres değişince apply_sweep ip_reach_at'i boşaltır)."""
+    return conn.execute(
+        """SELECT d.id, host(d.ip) AS ip FROM net_devices d JOIN net_networks n ON n.id = d.network_id
+           WHERE n.source <> 'iface' AND n.attached AND d.online AND d.ip IS NOT NULL AND d.source <> 'self'
+             AND (d.ip_reach_at IS NULL OR d.ip_reach_at < now() - make_interval(mins => %s))
+           ORDER BY d.ip_reach_at NULLS FIRST, d.id""", (REACH_MINUTES,)).fetchall()
+
+
+def apply_reach(conn, targets: list[dict], reachable: set[str]) -> int:
+    """probe.ip_reachable sonucunu yazar; erişimi değişen varlık sayısını döner (arayüzde «Yalnız görünür» işareti değişir)."""
+    changed = 0
+    for dev in targets:
+        row = conn.execute(
+            """UPDATE net_devices d SET ip_reach = %(ok)s, ip_reach_at = now()
+               FROM (SELECT id, ip_reach FROM net_devices WHERE id = %(id)s) old
+               WHERE d.id = old.id AND host(d.ip) = %(ip)s RETURNING (old.ip_reach IS TRUE) <> %(ok)s AS changed""",
+            {"ok": dev["ip"] in reachable, "id": dev["id"], "ip": dev["ip"]}).fetchone()
+        changed += bool(row and row["changed"])   # satır yok: yoklama sürerken silindi ya da adresi değişti
+    # Ulaşılamayan varlığın sırada bekleyen servis/paylaşım isteği düşer: aday olmadığından sonsuza dek «sırada» görünürdü.
+    conn.execute(
+        """UPDATE net_devices d SET services_requested_at = NULL, shares_requested_at = NULL
+           WHERE (d.services_requested_at IS NOT NULL OR d.shares_requested_at IS NOT NULL)
+             AND net_visible_only(d.network_id, d.ip, d.source, d.ip_reach)""")
+    if changed:
+        bump(conn)
+    return changed
 
 
 def apply_dhcp_offers(conn, iface: str, offers: list[dict]) -> list[str]:
@@ -295,7 +330,7 @@ def _adopt_moved(conn, net: dict, found: dict[str, str], existing: dict[str, dic
         ip = found[mac]
         conn.execute(
             "UPDATE net_devices SET network_id = %s, ip = %s, online = true, misses = 0, last_seen_at = now(),"
-            " state_changed_at = now() WHERE id = %s", (net["id"], ip, r["id"]))
+            " state_changed_at = now(), ip_reach = NULL, ip_reach_at = NULL WHERE id = %s", (net["id"], ip, r["id"]))
         activity.record(conn, f"Ağ: {mac} {r['hostname'] or ''} {r['cidr']} ağından {net['cidr']} ağına geçti ({r['ip'] or '?'} → {ip})"
                         .replace("  ", " "))
         existing[mac] = {**r, "ip": ip, "online": True, "misses": 0}
@@ -360,7 +395,7 @@ def apply_sweep(conn, net: dict, found: dict[str, str]) -> int:
                 sets += ["online = true", "state_changed_at = now()"]
                 changed = True
             if dev["ip"] != ip:
-                sets.append("ip = %s")
+                sets += ["ip_reach_at = NULL", "ip = %s"]   # yeni adrese ulaşılıyor mu, yeniden yoklanır
                 args.append(ip)
                 changed = True
             # Sonradan Ankamon'a cihaz olarak kaydedilen cihaz: türü/modeli cihazdan gelsin. Katılım betiğiyle eklenen ve

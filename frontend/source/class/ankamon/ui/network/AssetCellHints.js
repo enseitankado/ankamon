@@ -38,6 +38,10 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
     /** Varlıklar (page.Network) — ağda görülen bütün cihazlar. */
     NETWORK: {
       // manageable yok: hücre ipucu yalnız o hücrenin durumunu anlatır (page.Devices.manageableCellHint — kullanıcı isteği 2026-12-01).
+      // Erişim (kullanıcı isteği 2026-12-25): otomatik belirlenir, Durum ve Yönetilebilir'den ayrıdır (göç 135).
+      access: "Ankamon bu varlığa IP ile ulaşabiliyor mu? Kendiliğinden belirlenir. 'Yalnız görünür': varlık ağda ARP ile görülüyor " +
+        "ama sunucunun o adres aralığında adresi yok ve varlık IP yoklamasına yanıt vermiyor. Açık/kapalı takibi, tarihçesi ve " +
+        "envanter bilgileri sürer; ping, port taraması, web arayüzü ve istemci kurma kapalıdır.",
       exp: "Bu cihazın açık portları ve paylaşılan klasörleri varsa ▸ işaretine tıklayınca altında listelenir.",
       status: "Cihaz şu an ağda mı? Ankamon ağı birkaç dakikada bir tarar (ARP/ping ile 'orada mısın?' diye sorar). " +
         "Yanıt veren cihaz 'Çevrim içi', son taramalarda görülmeyen 'Çevrim dışı' olur.",

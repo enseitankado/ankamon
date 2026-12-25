@@ -82,9 +82,10 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
     });
     const logout = new qx.ui.form.Button("Çıkış yap (başka kullanıcıyla gir)");
     card.add(logout);
-    // İstemci ekleme (kullanıcı isteği 2026-12-01; giriş ekranındakiyle aynı): ankamon parolası ister, oturum kilidini açmaz.
-    const enroll = new qx.ui.form.Button("İstemci ekle…").set({
-      toolTipText: "Yeni bir bilgisayarı Ankamon'a katmak için kurulum komutu verir (ankamon kullanıcısının parolası sorulur)"
+    // İstemci ekleme (kullanıcı isteği 2026-12-01; giriş ekranındakiyle aynı): oturum kilidini açmaz. Yalnız elle kilitlemede
+    // görünür; zaman aşımı kilidinde gizlidir (kullanıcı isteği 2026-12-25, bkz. open).
+    const enroll = this.__enrollButton = new qx.ui.form.Button("İstemci ekle…").set({
+      toolTipText: "Yeni bir bilgisayarı Ankamon'a katmak için kurulum komutu verir (istemci ekleme yetkisi olan bir kullanıcının parolası sorulur)"
     });
     enroll.addListener("execute", () => ankamon.ui.devices.EnrollLoginDialog.open(this.__desktop));
     card.add(enroll);
@@ -140,6 +141,9 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
   },
 
   statics: {
+    /** Zaman aşımıyla kendiliğinden kilitlenme (Core\SessionLock nedenleri). */
+    AUTO_REASONS: ["idle", "idle_server"],
+
     REASON_TEXT: {
       manual: "Oturum kilitlendi.",
       idle: "Arayüz bir süre kullanılmadığı için oturum kilitlendi (ekran zaman aşımı).",
@@ -155,6 +159,7 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
     __waitLine: null,
     __wait: null,
     __unlockButton: null,
+    __enrollButton: null,
     __timer: null,
     __keyGuard: null,
     __desktop: null,
@@ -209,7 +214,10 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
       this.__dress();
       info = info || {};
       const esc = qx.bom.String.escape;
-      const name = info.full_name || info.username || "";
+      // Zaman aşımı kilidinde (kullanıcı isteği 2026-12-25) yalnız parola sorulur: kullanıcı adı ve «İstemci ekle» gösterilmez.
+      const auto = ankamon.ui.profile.LockScreen.AUTO_REASONS.includes(info.reason);
+      this.__enrollButton.setVisibility(auto ? "excluded" : "visible");
+      const name = auto ? "" : info.full_name || info.username || "";
       this.__title.setValue(`<div style="font-size:17px;font-weight:600;text-align:center">🔒 Oturum kilitli</div>` +
         (name ? `<div style="text-align:center;opacity:.8;margin-top:4px">${esc(name)}` +
           (info.username && info.full_name ? ` <span style="opacity:.7">(${esc(info.username)})</span>` : "") + "</div>" : ""));

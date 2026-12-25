@@ -85,7 +85,8 @@ final class AuthApi
      * beklemeyi başlatan hatalı denemenin yanıtında da retry_after vardır, arayüz geri sayımı hemen başlatır.
      * @return array{id: int, username: string, password_hash: string}
      */
-    public static function checkPassword(Request $request, string $username, string $password, int $status = 401): array
+    public static function checkPassword(Request $request, string $username, string $password, int $status = 401,
+        ?string $wrong = null): array
     {
         $keys = PasswordRetryBackoff::keys($username, $request->ip());
         $wait = PasswordRetryBackoff::remaining($keys);
@@ -98,7 +99,8 @@ final class AuthApi
         if ($user === null || !password_verify($password, $user['password_hash'])) {
             Audit::log(null, $request, 'login.failed', $username);
             $wait = PasswordRetryBackoff::fail($keys);
-            $message = $status === 401 ? 'Kullanıcı adı ya da parola hatalı.' : 'Parola hatalı.';
+            // $wrong: kullanıcı adını da soran ama 401 dönmeyen ekranın (giriş ekranı ▸ İstemci ekle) iletisi.
+            $message = $wrong ?? ($status === 401 ? 'Kullanıcı adı ya da parola hatalı.' : 'Parola hatalı.');
             if ($wait > 0) {
                 header('Retry-After: ' . $wait);
                 throw new ApiError($status, $message . ' Çok sayıda hatalı deneme: güvenlik için yeniden denemeden önce '

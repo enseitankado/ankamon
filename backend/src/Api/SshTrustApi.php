@@ -226,10 +226,12 @@ final class SshTrustApi
         // Ayrıcalıklı kipte ("godmode") üretilen komutla gelen istemci "gizli yönetilen" olur: MAC'leri hidden_devices'a
         // yazılır; bundan sonra yönetilebilirliği ayrıcalıklı olmayan kullanıcılardan gizlenir (bkz. Core\PrivilegedMode,
         // göç 105). Hem elle onay hem otomatik onay (EnrollApi::done) buradan geçtiği için tek yer yeter.
+        // ?::integer şart: SELECT DISTINCT türü bilinmeyen parametreyi metne çözer, «created_by is of type integer» hatası bütün
+        // onayı geri alıyordu (gizli istemci onaylanamıyordu; log penceresinden bulundu 2026-12-25).
         if (Db::value('SELECT 1 FROM device_enroll_tokens WHERE code = ? AND hidden', [$r['code']])) {
             Db::exec(
                 "INSERT INTO hidden_devices (mac, created_by)
-                 SELECT DISTINCT lower(m), ? FROM unnest(?::text[] || COALESCE(?::text[], ARRAY[]::text[])) AS m
+                 SELECT DISTINCT lower(m), ?::integer FROM unnest(?::text[] || COALESCE(?::text[], ARRAY[]::text[])) AS m
                   WHERE m IS NOT NULL AND m <> ''
                  ON CONFLICT (mac) DO NOTHING",
                 [$user['id'] ?? null, $r['macs'], $r['wifi_macs'] ?? null]
