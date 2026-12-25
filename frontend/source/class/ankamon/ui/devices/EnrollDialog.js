@@ -587,11 +587,14 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
 
     /**
      * İş çıktısından eklenememenin GENEL nedeni (kullanıcı isteği 2026-12-25: özgün hata satıra yazılmasın; tamamı «Ayrıntı»da).
-     * Bilinen durumlar sade bir cümleye çevrilir; tanınmayan çıktıda son anlamlı satır (kısaltılmış) gösterilir.
+     * Bilinen durumlar sade bir cümleye çevrilir; tanınmayan çıktıda son anlamlı satır (kısaltılmış) gösterilir. Çıktıda birden çok
+     * durum geçiyorsa en son geçeni (son aşamanın sonucu) seçilir: Windows'ta kanallar kapalıyken SSH'a geçilir, çıktının başındaki
+     * «kanallar kapalı» asıl neden değildir.
      */
     __cause(output) {
       const text = String(output || "");
       const CAUSES = [
+        [/yarım kalmış olabilir/i, "Kurulum bilgisayarda yarım kaldı: başladıktan sonra bilgisayara ulaşılamadı."],
         [/445, 5985, 135|bağlantı noktalarının hepsi kapalı/i,
           "Windows'un uzaktan yönetim kanalları kapalı (güvenlik duvarı ya da bilgisayar kapalı)."],
         [/bildirildi ama Ankamon'un anahtarıyla/i, "Bilgisayar eklendi ama yönetim bağlantısı kurulamadı (güvenlik duvarı)."],
@@ -606,9 +609,16 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         [/timed out|zaman aşımı|No route to host|Connection refused|bağlanılamadı|yanıt vermiyor/i,
           "Cihaza bağlanılamadı (kapalı ya da güvenlik duvarı engelliyor)."]
       ];
-      const hit = CAUSES.find(([rx]) => rx.test(text));
-      if (hit) {
-        return hit[1];
+      // Her durumun çıktıdaki son geçtiği satırın başı; en sondaki kazanır, aynı satırda listede önce gelen (daha özel olan).
+      const hits = CAUSES.map(([rx, cause], order) => {
+        let at = -1;
+        for (const m of text.matchAll(new RegExp(rx.source, rx.flags + "g"))) {
+          at = text.lastIndexOf("\n", m.index) + 1;
+        }
+        return { at, order, cause };
+      }).filter(h => h.at >= 0).sort((a, b) => b.at - a.at || a.order - b.order);
+      if (hits.length) {
+        return hits[0].cause;
       }
       const lines = text.split("\n").map(x => x.trim()).filter(x => x && !x.startsWith("|"));
       return lines.length ? lines[lines.length - 1].replace(/^Atlandı:\s*/, "") : "neden bildirilmedi.";

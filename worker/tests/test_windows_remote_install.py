@@ -95,7 +95,7 @@ class WaitTest(unittest.TestCase):
     """Bekleme (kullanıcı isteği 2026-12-25): betiğin yeni satırları iş sürerken yazılır; bilgisayar Ankamon'a eklenince betiğin kalan
     «son ayarlar»ı beklenmez (önceden yalnız betiğin bitiş işareti bekleniyordu, pencere dakikalarca «çalışıyor…» gösteriyordu)."""
 
-    def _wait(self, outputs, finished):
+    def _wait(self, outputs, finished, channels=()):
         said, clock = [], [0.0]
         reads = iter(outputs)
 
@@ -105,6 +105,7 @@ class WaitTest(unittest.TestCase):
         def sleep(sec):
             clock[0] += sec
         with mock.patch.object(ri, "_read_output", side_effect=read), mock.patch.object(ri.time, "sleep", side_effect=sleep), \
+                mock.patch.object(ri, "open_channels", return_value=list(channels)), \
                 mock.patch.object(ri.time, "monotonic", side_effect=lambda: clock[0]):
             text, done = ri._wait_file("192.0.2.1", "u", "p", "f.log", finished, True, said.append)
         return text, done, said, clock[0]
@@ -120,6 +121,21 @@ class WaitTest(unittest.TestCase):
         text, done, said, elapsed = self._wait(["Adım 1\r\nSon ayarlar\r\n"], lambda: True)
         self.assertFalse(done)
         self.assertLess(elapsed, ri.GRACE + 2 * ri.POLL)
+
+    def test_unreachable_computer_ends_wait(self):
+        """Vaka danpc 2026-12-24: kurulum başladıktan sonra bilgisayar ağdan düştü, iş 25 dakika sessiz bekledi."""
+        text, done, said, elapsed = self._wait(["Adım 1\r\nAdım 2\r\n", None], lambda: False)
+        self.assertFalse(done)
+        self.assertLess(elapsed, ri.DARK + ri.PROBE + 2 * ri.POLL)
+        self.assertEqual(said[0], "  Adım 1")
+        self.assertTrue(said[-1].endswith(ri.LOST + "."), said[-1])
+        self.assertTrue(any(x.endswith("bilgisayar şu an yanıt vermiyor") for x in said))
+
+    def test_unreadable_but_reachable_computer_is_waited(self):
+        """Çıktı okunamasa da yönetim kanalı açıksa bilgisayar çalışıyordur: süre dolana dek beklenir."""
+        _, _, said, elapsed = self._wait([None], lambda: False, channels=["wmi"])
+        self.assertGreaterEqual(elapsed, ri.TIMEOUT)
+        self.assertFalse(any(ri.LOST in x for x in said))
 
 
 if __name__ == "__main__":

@@ -60,8 +60,10 @@ class InstallTest(unittest.TestCase):
                 conn.ran_enroll = True
             return res
         said = []
-        with mock.patch.object(cw.remote_install, "install", return_value=remote) as inst, \
-                mock.patch.object(cl, "port_open", return_value=port22), \
+        with mock.patch.object(cw.remote_install, "install", **({"side_effect": remote} if callable(remote)
+                                                                else {"return_value": remote})) as inst, \
+                mock.patch.object(cl, "port_open", **({"side_effect": lambda *a, **k: port22(conn)} if callable(port22)
+                                                       else {"return_value": port22})), \
                 mock.patch.object(cw.ansible_gate, "run_one", side_effect=run_one) as gate_, \
                 mock.patch.object(cl, "token", return_value={"code": "K", "commands": {"windows": "powershell -Command \"katil GIZLI\""}}), \
                 mock.patch.object(cl, "server_addr", return_value="192.0.2.1"), mock.patch.object(cw.ssh_trust, "sync"), \
@@ -121,6 +123,67 @@ class InstallTest(unittest.TestCase):
         gate.assert_not_called()
         self.assertIn("İstemci kurulamadı: betik çalıştı ama bilgisayar Ankamon'a eklenmedi.", said)
         self.assertTrue(any("auto_enroll_note" in sql for sql, _ in conn.writes))
+
+    CLOSED = {"status": "failed", "rc": None, "output": "kapalı", "started": False, "closed": True}
+
+    @staticmethod
+    def _admin_gate(device, user, password, command=None, stdin=None, **kw):
+        if command == "whoami /groups":
+            return _ok("BUILTIN\\Administrators Alias S-1-5-32-544 Enabled group")
+        return _ok("@basladi\n")
+
+    def test_token_stays_valid_until_registration(self):
+        """2026-12-25'te bulundu: SSH yolunda katılım kodu betik başlar başlamaz iptal ediliyordu; betik arka planda çalışıp kodu
+        en sonda (Ankamon'a kaydolurken) kullandığından kayıt reddedilirdi. Kod bekleme bitince iptal edilir."""
+        events = []
+        with mock.patch.object(cl, "revoke", side_effect=lambda conn, code: events.append("iptal")), \
+                mock.patch.object(cl, "keyed_at", side_effect=lambda *a: events.append("kayıt denetimi") or True):
+            res, _, _, _, _ = self._run(remote=self.CLOSED, gate=self._admin_gate)
+        self.assertEqual(res["status"], "ok")
+        self.assertEqual(events, ["kayıt denetimi", "iptal"])
+
+    def _clock(self):
+        """Sahte saat: her okunuşta 1 sn ilerler (_run time.sleep'i boşa çıkarır)."""
+        now = [1000.0]
+
+        def tick():
+            now[0] += 1
+            return now[0]
+        return now, mock.patch.object(cw.time, "monotonic", side_effect=tick)
+
+    def test_gives_up_when_port22_goes_dark_and_device_never_reports(self):
+        """Vaka danpc 2026-12-24: betik başladıktan sonra 22 karardı, bilgisayar hiç bildirilmedi; iş 25 dakika sessiz bekledi."""
+        now, clock = self._clock()
+        with clock:
+            res, _, _, said, conn = self._run(remote=self.CLOSED, gate=self._admin_gate, keyed_after=False,
+                                              port22=lambda conn: not conn.ran_enroll)
+        self.assertEqual(res["status"], "failed")
+        self.assertTrue(any("5 dakikadır ulaşılamıyor" in x and "yarım kalmış olabilir" in x for x in said), said)
+        self.assertTrue(any(x.endswith("yönetim servisi (22) şu an yanıt vermiyor") for x in said))
+        self.assertLess(now[0] - 1000.0, cw.DARK + 2 * cw.POLL)          # 25 dakika beklenmedi
+        self.assertTrue(any("device_enroll_tokens" in sql for sql, _ in conn.writes))   # kod yine de iptal edildi
+
+    def test_keeps_waiting_when_device_reported(self):
+        now, clock = self._clock()
+        with clock, mock.patch.object(cl, "reported_at", return_value=True):
+            res, _, _, said, _ = self._run(remote=self.CLOSED, gate=self._admin_gate, keyed_after=False,
+                                           port22=lambda conn: not conn.ran_enroll)
+        self.assertEqual(res["status"], "failed")
+        self.assertFalse(any("yarım kalmış" in x for x in said))
+        self.assertTrue(any("dakikada tamamlanmadı" in x for x in said))
+        self.assertGreaterEqual(now[0] - 1000.0, cw.TIMEOUT)
+
+    def test_unreachable_after_start_is_the_reported_cause(self):
+        """Kanal yolunda bilgisayara ulaşılamayınca yazılan neden, genel «betik çalıştı ama eklenmedi» satırıyla örtülmez."""
+        lost = {"status": "failed", "rc": 1, "output": "", "started": True}
+
+        def install(conn, device_id, ip, accounts, method, log, **kw):
+            log("Betik başladıktan sonra bilgisayara 5 dakikadır ulaşılamıyor (kapandı ya da ağdan düştü): " + cw.remote_install.LOST + ".")
+            return lost
+        res, _, _, said, _ = self._run(remote=install, keyed_after=False)
+        self.assertEqual(res["status"], "failed")
+        self.assertTrue(said[-1].endswith(cw.remote_install.LOST + "."), said)
+        self.assertFalse(any("betik çalıştı ama" in x for x in said))
 
     def test_account_without_admin_rights_over_ssh(self):
         closed = {"status": "failed", "rc": None, "output": "kapalı", "started": False, "closed": True}
