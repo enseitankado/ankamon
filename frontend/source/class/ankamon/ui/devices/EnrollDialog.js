@@ -122,6 +122,16 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       });
     },
 
+    /**
+     * «Debug» kutusu (kullanıcı isteği 2026-12-25; varsayılan kapalı): işaretliyken üretilen komutun betiği bütün adımları ve
+     * durumları yazar, işaretsizken tek ilerleme satırı ve sonucu gösterir. Betiğe gömülür; üretilmiş komutu değiştirmez. Giriş
+     * ekranındaki «İstemci ekle» de kullanır (ui.devices.EnrollLoginDialog; kullanıcı isteği 2026-12-26).
+     */
+    debugBox(value = false) {
+      return new qx.ui.form.CheckBox("Debug").set({ value, toolTipText: "İşaretliyken üretilen komut, istemci " +
+        "ekleme adımlarını ve durumlarını ekrana ayrıntılı yazar (sorun ararken). İşaretsizken yalnız ilerleme ve sonuç görünür." });
+    },
+
     /** Kullanıcı istemci ekleyebilir mi (backend EnrollApi::allowed; asıl denetim sunucuda). */
     allowed(user) {
       const features = (user && user.features) || [];
@@ -706,6 +716,8 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
      * «Seçili cihazlar» listesi kaydırma kabındadır: kap taşmayı yatay kaydırma çubuğuyla yutar, bölme taşmaz. Sütunlar satır
      * kırmasın ve Durum kesilmesin diye (kullanıcı isteği 2026-12-25) ızgaranın istediği genişliğin kabın görünen genişliğini
      * aştığı kadarı da taşmadır. Satırlar çizilince, durum metni değişince ve sekme değişince çağrılır.
+     * Liste boşken ızgaraya bakılmaz (kullanıcı isteği 2026-12-26): içinde yalnız satır kıran «Seçili cihaz yok…» açıklaması vardır,
+     * onun istediği genişlik tek satıra yazılmış hâlidir — sekmeye geçince pencere ekran boyunca uzuyordu.
      */
     __fitWidth() {
       const win = this.__win;
@@ -725,7 +737,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       const insets = win.getInsets();
       let overflow = pane.width - (own.width - insets.left - insets.right);
       const grid = this.__grid;
-      const view = grid && grid.isSeeable() ? grid.getLayoutParent().getBounds() : null;
+      const view = grid && (this.__rows || []).length && grid.isSeeable() ? grid.getLayoutParent().getBounds() : null;
       if (view) {
         overflow = Math.max(overflow, grid.getSizeHint().width - view.width);
       }
@@ -782,10 +794,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         pick.addListener("changeSelection", e => (this.__group = e.getData()[0].getModel()));
         bar.add(pick);
       }
-      // Debug (kullanıcı isteği 2026-12-25; varsayılan kapalı): işaretliyken üretilen komutun betiği bütün adımları ve durumları yazar,
-      // işaretsizken tek ilerleme satırı ve sonucu gösterir. Betiğe gömülür; üretilmiş komutu değiştirmez.
-      const debug = new qx.ui.form.CheckBox("Debug").set({ value: this.__debug, toolTipText: "İşaretliyken üretilen komut, istemci " +
-        "ekleme adımlarını ve durumlarını ekrana ayrıntılı yazar (sorun ararken). İşaretsizken yalnız ilerleme ve sonuç görünür." });
+      const debug = ankamon.ui.devices.EnrollDialog.debugBox(this.__debug);
       debug.addListener("changeValue", e => (this.__debug = !!e.getData()));
       bar.add(debug);
       const blocked = res.group_required && !groups.length;

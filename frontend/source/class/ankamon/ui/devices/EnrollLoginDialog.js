@@ -29,7 +29,8 @@
  * Giriş ekranı ▸ "İstemci ekle" (kullanıcı isteği 2026-12-01): oturum açmadan 60 dakikalık katılım komutu (POST /enroll/login —
  * backend EnrollApi::createFromLogin). İstemci ekleme yetkisi ankamon dışında birine de verilmişse kullanıcı adı ve parola birlikte,
  * verilmemişse yalnız ankamon parolası sorulur (kullanıcı isteği 2026-12-25; GET /enroll/login ask_username). Varlık erişimi
- * gruplarla sınırlı kullanıcının birden çok grubu varsa grup da sorulur. Parola saklanmaz. Komut penceresi, ev hanımı bir
+ * gruplarla sınırlı kullanıcının birden çok grubu varsa grup da sorulur. «Debug» işaretlenirse komutun betiği ayrıntılı çıktı verir
+ * (kullanıcı isteği 2026-12-26). Parola saklanmaz. Komut penceresi, ev hanımı bir
  * kullanıcının bile izleyebileceği sadelikte tutulur (kullanıcı isteği 2026-12-01): YALNIZ bu bilgisayarın işletim sistemine
  * özgü komut ve adım adım çalıştırma talimatı gösterilir; teknik ayrıntı (OpenSSH, anahtar…) yazılmaz.
  * Talimat sunucudan gelir (kullanıcı isteği 2026-12-07, teshis.htm — backend Core/EnrollPlatform::howto): sunucu istek
@@ -83,6 +84,7 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
       const password = new qx.ui.form.PasswordField();
       const groupLabel = label("İstemcinin ekleneceği varlık grubu:", { visibility: "excluded" });
       const group = new qx.ui.form.SelectBox().set({ visibility: "excluded" });
+      const debug = ankamon.ui.devices.EnrollDialog.debugBox();   // kullanıcı isteği 2026-12-26
       const message = label("", { textColor: "error", visibility: "excluded" });
       const showUsername = on => {
         ask = on;
@@ -92,7 +94,7 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
           : "Devam etmek için <b>ankamon</b> kullanıcısının parolasını yazın.");
       };
       showUsername(ask);
-      [who, username, password, groupLabel, group, message].forEach(widget => win.add(widget));
+      [who, username, password, groupLabel, group, debug, message].forEach(widget => win.add(widget));
       // Birden çok grupta yetkisi olan kısıtlı kullanıcı: sunucu grup listesiyle yanıt verir, parola yeniden yazılmaz.
       const showGroups = groups => {
         group.removeAll().forEach(item => item.dispose());
@@ -114,7 +116,7 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
         make.setEnabled(false);
         message.exclude();
         try {
-          const body = { password: password.getValue() || "" };
+          const body = { password: password.getValue() || "", debug: !!debug.getValue() };
           if (ask) {
             body.username = (username.getValue() || "").trim();
           }
@@ -230,7 +232,8 @@ qx.Class.define("ankamon.ui.devices.EnrollLoginDialog", {
       win.add(status);
       const tick = () => {
         const left = Math.max(0, Math.round(res.expires_at - Date.now() / 1000));
-        status.setValue(left ? `Bu komut <b>${Math.ceil(left / 60)} dakika</b> daha geçerli.`
+        status.setValue(left ? `Bu komut <b>${Math.ceil(left / 60)} dakika</b> daha geçerli.` +
+          (res.debug ? " Debug açık: komut, adımlarını ekrana ayrıntılı yazar." : "")
           : "<b>Bu komutun süresi doldu.</b> Giriş ekranından yeniden alın.");
       };
       tick();
