@@ -7,9 +7,12 @@
 # ile doğrulanmazsa dosya geri konur. Kuyruk dosyaları (tiha_remote*) gönderilmeyi bekleyen loglardır, silinir.
 set -u
 CONF=/etc/rsyslog.d/90-tiha-remote.conf
-# Kuyruk dizinini log ayarı açar (rsyslog kurulamayan sistemde bile: Alpine, 2026-12-25): boşsa ve hiçbir paketin değilse silinir.
+# Kuyruk dizinini log ayarı açar (rsyslog'u hazır gelen openSUSE'de ve kurulamayan Alpine'de de, 2026-12-25): boşsa ve hiçbir paketin
+# değilse silinir.
 kuyruk_dizini() {
     if command -v dpkg >/dev/null 2>&1; then dpkg -S /var/lib/rsyslog >/dev/null 2>&1 && return 0
+    elif command -v rpm >/dev/null 2>&1; then rpm -qf /var/lib/rsyslog >/dev/null 2>&1 && return 0
+    elif command -v pacman >/dev/null 2>&1; then pacman -Qo /var/lib/rsyslog >/dev/null 2>&1 && return 0
     elif command -v rsyslogd >/dev/null 2>&1; then return 0; fi
     rmdir /var/lib/rsyslog 2>/dev/null
     return 0
