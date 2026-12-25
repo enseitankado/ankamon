@@ -219,10 +219,11 @@ final class EnrollApi
     }
 
     /**
-     * POST /api/enroll/login {username?, password, group_id?} (herkese açık — giriş ekranı ▸ "İstemci ekle", kullanıcı isteği
-     * 2026-12-01): oturum açmadan, 60 dakikalık ve tek cihazlık komut. İstemci ekleme yetkisi ankamon dışında birine de verilmişse
-     * kullanıcı adı ve parola birlikte, verilmemişse yalnız sistem sahibinin (ankamon) parolası sorulur (kullanıcı isteği
-     * 2026-12-25; bkz. loginOwner). Hatalı parola giriş denemesi sayılır.
+     * POST /api/enroll/login {username?, password, group_id?, debug?: betik ayrıntılı çıktı verir (bkz. create; kullanıcı isteği
+     * 2026-12-26)} (herkese açık — giriş ekranı ▸ "İstemci ekle", kullanıcı isteği 2026-12-01): oturum açmadan, 60 dakikalık ve
+     * tek cihazlık komut. İstemci ekleme yetkisi ankamon dışında birine de verilmişse kullanıcı adı ve parola birlikte,
+     * verilmemişse yalnız sistem sahibinin (ankamon) parolası sorulur (kullanıcı isteği 2026-12-25; bkz. loginOwner). Hatalı
+     * parola giriş denemesi sayılır.
      */
     public function createFromLogin(Request $request, ?array $user): array
     {
@@ -234,7 +235,8 @@ final class EnrollApi
         // IP bağlama (göç 077): komutu üreten tarayıcının adresi token'a yazılır (bind_ip). Komut panodan çalınıp başka bir
         // makinede çalıştırılırsa done() otomatik onay vermez (pending kalır). Böylece RAT/keylogger ile çalınan komut
         // saldırganın makinesini sessizce güvenilir istemci yapamaz; betik de kendi adresini denetler (yamalanmadan çalışmaz).
-        $out = self::newToken($request, $owner, 60, 1, true, $request->ip() ?: null, $group);
+        $out = self::newToken($request, $owner, 60, 1, true, $request->ip() ?: null, $group, false,
+            filter_var($request->input('debug') ?? false, FILTER_VALIDATE_BOOL));
         // Canlı izleme (kullanıcı isteği 2026-12-07, göç 088): yalnız bu tarayıcıya verilen izleme değeri; sunucuda özeti durur.
         $watch = bin2hex(random_bytes(16));
         Db::exec('UPDATE device_enroll_tokens SET watch_hash = ? WHERE code = ?', [hash('sha256', $watch), $out['code']]);
@@ -242,7 +244,7 @@ final class EnrollApi
         // talimatın gösterileceğini seçer; aile bilinmiyorsa pencere Windows ve Linux talimatlarının ikisini de gösterir.
         $client = EnrollPlatform::fromHeaders($_SERVER);
         return ['ssh_user' => self::sshUser(), 'code' => $out['code'], 'expires_at' => $out['expires_at'], 'commands' => $out['commands'],
-            'client' => $client, 'howto' => EnrollPlatform::howto($client), 'watch' => $watch];
+            'client' => $client, 'howto' => EnrollPlatform::howto($client), 'watch' => $watch, 'debug' => $out['debug']];
     }
 
     /**
