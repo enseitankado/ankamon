@@ -104,7 +104,8 @@ if [ -e "$isaret" ] && [ -L "$bag" ] && systemctl is-enabled --quiet ssh.socket 
     fi
 fi
 # Katılım, cihazda olmayan türdeki sunucu anahtarını da üretiyor (Ubuntu 20.04'te ssh_host_dsa_key): işaretle aynı dakikalarda oluşan
-# anahtar silinir. Cihazın daha eski anahtarı yoksa (yeni kurulmuş sistem) ya da ayarda adı geçiyorsa dokunulmaz.
+# anahtar silinir. Katılım önce işareti yazar, sonra anahtar üretir: işaretten az önce oluşmuş anahtar cihazındır (Arch, eksik türü
+# açılışta kendisi üretiyor; 2026-12-25). Cihazın daha eski anahtarı yoksa (yeni kurulmuş sistem) ya da ayarda adı geçiyorsa dokunulmaz.
 if [ -e "$isaret" ]; then
     t=$(stat -c %Y "$isaret")
     eski=
@@ -112,10 +113,10 @@ if [ -e "$isaret" ]; then
     for k in /etc/ssh/ssh_host_*_key; do
         [ -f "$k" ] || continue
         f=$(($(stat -c %Y "$k") - t))
-        if [ "${f#-}" -le 300 ]; then
-            yeni="$yeni $k"
-        elif [ "$f" -lt 0 ]; then
+        if [ "$f" -lt 0 ]; then
             eski=1
+        elif [ "$f" -le 300 ]; then
+            yeni="$yeni $k"
         fi
     done
     [ -z "$eski" ] || for k in $yeni; do
