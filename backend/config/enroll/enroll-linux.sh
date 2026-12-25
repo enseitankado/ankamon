@@ -413,7 +413,9 @@ install_pkgs() {
     apk/*) apk_from_ankamon "$@" && return 0 ;;
     pacman/*) pacman_from_ankamon "$@" && return 0 ;;
   esac
-  install_from_internet "$@"
+  install_from_internet "$@" || return 1
+  # Kaldırma, Ankamon'un kurduğu paketleri bu satırdan tanır (pkg_track.ENROLL_FN); yazılmadığında kalıyorlardı (Arch, 2026-12-25).
+  log "İnternetteki depolar: $* → kuruldu"
 }
 
 # Uzaktan açmayı HAZIR TUTMA (kullanıcı isteği 2026-12-04): katılım başarılı olunca kurulan systemd hizmeti, kablolu kartlarda
@@ -687,14 +689,18 @@ servis_teshis() {
 
 # Yönetim servisinin geçerli ayarı (sshd -T: dosyaların toplam etkisi). Yönetimi engelleyen her ayar söylenir; 22 numaralı
 # bağlantı noktası ve anahtar dosyasının yeri için gereken ek satırlar EKLE_PORT / EKLE_ANAHTAR ile bildirilir.
+# OpenSSH 10.x anahtar sözcükleri «Port», «AuthorizedKeysFile» diye büyük harfle yazar, eskisi küçük: küçüğe çevrilir (Fedora 45,
+# Arch; 2026-12-25). Çevrilmeyince her cihazda «başka bağlantı noktasında dinliyordu» uyarısı çıkıyor, gerçek kısıtlar görülmüyordu.
+sshd_ayari() { "$SSHD" -T "$@" 2>/dev/null | awk '{ $1 = tolower($1); print }'; }
+
 ayar_teshis() {
   EKLE_PORT=; EKLE_ANAHTAR=
   if ! "$SSHD" -t >> "$LOG" 2>&1; then
     bulgu "Yönetim servisinin ayar dosyasında hata var; servis bu yüzden başlamıyor olabilir (ayrıntı $LOG dosyasında)."
     return
   fi
-  T=$("$SSHD" -T -C "user=$SSH_USER,host=localhost,addr=127.0.0.1" 2>/dev/null) || T=
-  [ -n "$T" ] || T=$("$SSHD" -T 2>/dev/null)
+  T=$(sshd_ayari -C "user=$SSH_USER,host=localhost,addr=127.0.0.1")
+  [ -n "$T" ] || T=$(sshd_ayari)
   [ -n "$T" ] || return
   if ! printf '%s\n' "$T" | grep -qx 'port 22'; then
     bulgu "Yönetim servisi başka bir bağlantı noktasında dinliyordu ($(printf '%s\n' "$T" | sed -n 's/^port //p' | tr '\n' ' ' | sed 's/ $//')); Ankamon'un kullandığı 22 ekleniyor."
@@ -725,7 +731,7 @@ ayar_teshis() {
 
 # Ayar yazıldıktan sonra: giriş gerçekten açıldı mı (başka bir satır hâlâ eziyor olabilir).
 ayar_dogrula() {
-  T=$("$SSHD" -T -C "user=$SSH_USER,host=localhost,addr=127.0.0.1" 2>/dev/null) || return 0
+  T=$(sshd_ayari -C "user=$SSH_USER,host=localhost,addr=127.0.0.1")
   if printf '%s\n' "$T" | grep -qx 'pubkeyauthentication no' ||
      { [ "$SSH_USER" = root ] && printf '%s\n' "$T" | grep -qxE 'permitrootlogin (no|forced-commands-only)'; }; then
     bulgu "Yönetim servisinde giriş hâlâ kapalı görünüyor: ayar dosyalarında bunu ezen bir satır var, elle düzeltilmeli."
@@ -876,7 +882,8 @@ main() {
     *) say "Komut eksik kopyalanmış görünüyor; Ankamon giriş ekranından yeni bir komut alın."; exit 1 ;;
   esac
   PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-  case "$(locale -a 2>/dev/null)" in *C.UTF-8*|*C.utf8*) LC_ALL=C.UTF-8 ;; *) LC_ALL=C ;; esac
+  # Satırın tamamına bakılır: CentOS 7'de C.UTF-8 yok ama «es_EC.utf8» var (2026-12-25).
+  if locale -a 2>/dev/null | grep -qiE '^C\.utf-?8$'; then LC_ALL=C.UTF-8; else LC_ALL=C; fi
   DEBIAN_FRONTEND=noninteractive
   export PATH LC_ALL DEBIAN_FRONTEND
   : >> "$LOG" 2>/dev/null; chmod 600 "$LOG" 2>/dev/null
@@ -964,7 +971,7 @@ main() {
     [ -n "$P_FE" ] || fail "Bu bilgisayarda program kurma aracı bulunamadı."
     case "$P_FMT" in pacman) ssh_pkg=openssh ;; *) ssh_pkg=openssh-server ;; esac
     install_pkgs "$ssh_pkg"
-    if [ "$P_FE" = zypper ] && ! { has sshd || [ -x /usr/sbin/sshd ]; }; then install_from_internet openssh; fi
+    if [ "$P_FE" = zypper ] && ! { has sshd || [ -x /usr/sbin/sshd ]; }; then install_from_internet openssh && log "İnternetteki depolar: openssh → kuruldu"; fi
     { has sshd || [ -x /usr/sbin/sshd ]; } || fail "Gerekli bileşen kurulamadı (Ankamon'da bu sistem için paket yok ve bilgisayar internete erişemiyor)."
     info "Yönetim servisi kuruldu."
   fi

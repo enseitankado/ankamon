@@ -14,9 +14,9 @@
         "openssh-server",
         "ethtool"
       ],
-      "version": 2,
+      "version": 3,
       "date": "2026-12-25",
-      "sha256": "a4430d477a3b2c53ae2cd553f533289b236a5feed6ebbf42ab6b5a46cedb3120"
+      "sha256": "da74417ddfb5fb0b837e15b3f03fc2421a99604d42dfbdb04f0940f506dcd6aa"
     },
     {
       "id": "node-exporter",
@@ -65,9 +65,9 @@
       "packages": [
         "x11vnc"
       ],
-      "version": 1,
-      "date": "2026-12-21",
-      "sha256": "f7cf0945e5623767b037043b20780ad05929eda37060f5f56cecca090fa02930"
+      "version": 2,
+      "date": "2026-12-25",
+      "sha256": "4af9fa343da006a7bf9325a8868f05fac4782d601b4dff95db33fd73db2db0bc"
     },
     {
       "id": "wake-on-lan",

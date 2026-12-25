@@ -189,7 +189,7 @@ fi
 systemctl disable --now x11vnc.service >/dev/null 2>&1 || true
 
 # Ankamon x11vnc'ye "ssh -W 127.0.0.1:<port>" tüneliyle bağlanır; sshd'de TCP yönlendirme gerekir.
-if [ "$(sshd -T 2>/dev/null | awk '/^allowtcpforwarding /{print $2}')" = "no" ]; then
+if [ "$(sshd -T 2>/dev/null | awk 'tolower($1) == "allowtcpforwarding" { print $2 }')" = "no" ]; then
     echo "AllowTcpForwarding local" > /etc/ssh/sshd_config.d/90-ankamon-screen.conf
     if sshd -t; then
         systemctl reload ssh 2>/dev/null || systemctl reload sshd
