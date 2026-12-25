@@ -8,7 +8,7 @@
 $blob = @(("" + $env:ANKAMON_PUBKEY) -split '\s+' | Where-Object { $_ -clike 'AAAA*' })[0]
 if (-not $blob) { [Console]::Error.WriteLine("Ankamon'un anahtarı bilinmiyor; anahtar kaldırılamadı."); exit 2 }
 $files = @("$env:ProgramData\ssh\administrators_authorized_keys") +
-  @(Get-ChildItem "$env:SystemDrive\Users" -Directory -Force -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName '.ssh\authorized_keys' })
+  @(Get-ChildItem "$env:SystemDrive\Users" -Force -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer } | ForEach-Object { Join-Path $_.FullName '.ssh\authorized_keys' })
 $n = 0
 foreach ($f in $files) {
   if (-not (Test-Path -LiteralPath $f)) { continue }
@@ -16,6 +16,9 @@ foreach ($f in $files) {
   $new = @($old | Where-Object { -not ((("" + $_) -split '\s+') -ccontains $blob) })
   if ($new.Count -ne $old.Count) { [IO.File]::WriteAllLines($f, [string[]]$new); $n++ }
 }
+# Yalnız Ankamon'un anahtarı için açılmış yönetici anahtar dosyası boş kaldıysa silinir.
+$f = "$env:ProgramData\ssh\administrators_authorized_keys"
+if ((Test-Path -LiteralPath $f) -and -not ("" + [IO.File]::ReadAllText($f)).Trim()) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
 # Katılımın yönetim servisi ayarına eklediği muafiyet (enroll-windows.ps1 Add-AnkamonPenaltyExempt): satırları silinir, dosyanın
 # gerisi olduğu gibi kalır. Servis yeniden başlatılmaz (bu bağlantı açık); sonraki başlayışta geçerli olur.
 $cfg = "$env:ProgramData\ssh\sshd_config"
@@ -25,4 +28,15 @@ if (Test-Path -LiteralPath $cfg) {
   $new = $old -replace '(?m)^# Ankamon: yoklamalari engellenmesin\r?\nPerSourcePenaltyExemptList [^\r\n]*\r?\n', ''
   if ($new -cne $old) { [IO.File]::WriteAllText($cfg, $new, $enc) }
 }
+# Kullanıcının OpenSSH'ını katılım kendi kopyasına çevirdiyse eski hâline döner (ortak/openssh.ps1 «geri»; bağlantı kapandıktan sonra).
+$s = AnkSsh-Durum
+if ($s.Onceden -and $s.Kopya -and $s.Windows) {
+  AnkSsh-Zamanla 'geri' $s
+  "Cihazın kendi OpenSSH'ı yaklaşık bir dakika sonra katılımdan önceki hâline dönecek; Ankamon'un kopyası silinecek."
+}
+# Katılımın «cihazda önceden ne vardı» kaydı: öteki maddeler bitti, artık gerekmez.
+$d = Join-Path $env:ProgramData 'Ankamon'
+Remove-Item -LiteralPath (Join-Path $d 'onceden.txt') -Force -ErrorAction SilentlyContinue
+if ((Test-Path -LiteralPath $d) -and -not @(Get-ChildItem -LiteralPath $d -Force).Count) { Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue }
 if ($n) { "Ankamon'un bağlantı anahtarı $n anahtar dosyasından silindi." } else { "Cihazda Ankamon'un bağlantı anahtarı yok." }
+exit 0

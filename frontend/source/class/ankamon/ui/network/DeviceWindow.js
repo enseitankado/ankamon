@@ -69,7 +69,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           asset = (await ankamon.io.Api.get("/network/devices", { device: device.id })).devices[0] || null;
         }
         const deviceId = (device && device.id) || (asset && asset.device_id);
-        if (deviceId) {
+        if (deviceId && can("devices")) {   // yalnız «Ağ» yetkisi olan, varlığın envanter bilgisini görür
           // feeds: log ve sensör verisi alınıyor mu (pencerenin üstündeki durum satırları — ui.network.LogSensorStatus).
           device = (await ankamon.io.Api.get("/devices/" + deviceId, { feeds: 1 })).device;
         }

@@ -19,7 +19,7 @@ if dpkg-query -W -f='${Status}' ethtool 2>/dev/null | grep -q "install ok instal
     echo "ethtool zaten kurulu."
 else
     echo "ethtool kuruluyor…"
-    apt-get install -y -q ethtool || { echo "HATA: ethtool kurulamadı (paket deposuna erişim gerekir)."; exit 1; }
+    apt-get install -y -q -o DPkg::Lock::Timeout=150 ethtool || { echo "HATA: ethtool kurulamadı (paket deposuna erişim gerekir)."; exit 1; }
 fi
 
 echo "Betik yazılıyor: $SCRIPT"

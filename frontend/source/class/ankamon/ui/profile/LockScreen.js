@@ -147,7 +147,9 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
     REASON_TEXT: {
       manual: "Oturum kilitlendi.",
       idle: "Arayüz bir süre kullanılmadığı için oturum kilitlendi (ekran zaman aşımı).",
-      idle_server: "Arayüz bir süre kullanılmadığı için oturum sunucu tarafından kilitlendi (ekran zaman aşımı)."
+      idle_server: "Arayüz bir süre kullanılmadığı için oturum sunucu tarafından kilitlendi (ekran zaman aşımı).",
+      // Bir yönetici bu oturumu uzaktan kilitledi (SessionLock::lockUserSessions, kullanıcı isteği 2026-12-25).
+      admin: "Oturumunuz bir yönetici tarafından kilitlendi."
     }
   },
 

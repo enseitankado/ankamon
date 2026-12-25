@@ -9,7 +9,7 @@
     {"key": "REBOOT", "label": "Güncelleme yeniden başlatma gerektirirse", "type": "select", "default": "hayir",
      "options": [
        {"value": "hayir", "label": "Yeniden başlatma, yalnız bildir"},
-       {"value": "evet", "label": "1 dakika sonra yeniden başlat"}
+       {"value": "evet", "label": "1 dakika sonra yeniden başlat", "feature": "power"}
      ]}
   ]
 }

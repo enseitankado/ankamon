@@ -229,6 +229,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
     __minutes: 60,
     __uses: 1,
     __group: 0,
+    __debug: false,
     __last: null,
     __user: null,
     __rows: null,        // Seçili cihazlar: [{asset_id?, device_id?, name, ip, family, os, state, status: Label}]
@@ -781,12 +782,19 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         pick.addListener("changeSelection", e => (this.__group = e.getData()[0].getModel()));
         bar.add(pick);
       }
+      // Debug (kullanıcı isteği 2026-12-25; varsayılan kapalı): işaretliyken üretilen komutun betiği bütün adımları ve durumları yazar,
+      // işaretsizken tek ilerleme satırı ve sonucu gösterir. Betiğe gömülür; üretilmiş komutu değiştirmez.
+      const debug = new qx.ui.form.CheckBox("Debug").set({ value: this.__debug, toolTipText: "İşaretliyken üretilen komut, istemci " +
+        "ekleme adımlarını ve durumlarını ekrana ayrıntılı yazar (sorun ararken). İşaretsizken yalnız ilerleme ve sonuç görünür." });
+      debug.addListener("changeValue", e => (this.__debug = !!e.getData()));
+      bar.add(debug);
       const blocked = res.group_required && !groups.length;
       const make = new qx.ui.form.Button(res.tokens.length ? "Yeni komut üret" : "Komut üret");
       make.addListener("execute", async () => {
         make.setEnabled(false);
         try {
-          await ankamon.io.Api.post("/enroll", { minutes: this.__minutes, max_uses: this.__uses, group_id: this.__group || null });
+          await ankamon.io.Api.post("/enroll", { minutes: this.__minutes, max_uses: this.__uses, group_id: this.__group || null,
+            debug: this.__debug });
           await this.__load(true);
         } catch (e) {
           ankamon.ui.Dialog.error(e);
@@ -814,7 +822,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
           padding: 10, decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "app-border", radius: 6 })
         });
         const left = Math.max(0, t.expires_at - Math.floor(Date.now() / 1000));
-        box.add(label(`<b>Kod ${esc(t.code)}</b> — ${left >= 3600 ? Math.floor(left / 3600) + " sa " : ""}${Math.ceil(left % 3600 / 60)} dk ` +
+        box.add(label(`<b>Kod ${esc(t.code)}</b>${t.debug ? " <b>(debug kodu: betik ayrıntılı çıktı verir)</b>" : ""} — ${left >= 3600 ? Math.floor(left / 3600) + " sa " : ""}${Math.ceil(left % 3600 / 60)} dk ` +
           `daha geçerli (${F.dateTime(t.expires_at * 1000)}'e kadar) · ${t.uses}/${t.max_uses} cihaz katıldı · betik ${t.fetches} kez çekildi` +
           (t.group ? ` · grup: ${esc(t.group)}` : "") +
           (t.created_by ? ` · üreten: ${esc(t.created_by)}` : "")));

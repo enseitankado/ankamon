@@ -1398,6 +1398,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
         own.forEach(item => menu.add(item));
       }
+      if (devices.some(b => b.read_only)) {
+        this.__lockForReadOnly(menu);   // eklenti maddeleri de yerleştikten sonra
+      }
       const last = this.logsAndInfo(device, user, devices, { noLogs: true }).concat(tail);
       if (last.length) {
         if (menu.getChildren().length) {
@@ -1453,6 +1456,29 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const blocked = ankamon.page.Devices.sshBlocked(device);
       // ssh_silent: servis/sensör portu da yanıt vermiyor — ağ kaydı uyuyan cihazı da canlı gösterebilir, WoL açık kalır.
       return blocked ? Object.assign({}, device, { online: false, ssh_blocked: blocked, ssh_silent: !device.online }) : device;
+    },
+
+    /** Varlık grubunda yalnız «Okuma» düzeyi olan kullanıcının da kullanabildiği çekirdek maddeler. */
+    READ_ONLY_ITEMS: ["Ekranı göster", "Oturum geçmişi", "Oturum hareketleri"],
+
+    /**
+     * Seçimde yalnız Okuma yetkisi olan cihaz varsa (device.read_only — DevicesApi) işlem maddeleri kapalı durur ve nedenini söyler;
+     * etkin görünüp sunucuda reddediliyordu (yetki denetimi 2026-12-24).
+     */
+    __lockForReadOnly(menu) {
+      menu.getChildren().forEach(item => {
+        if (!(item instanceof qx.ui.menu.AbstractButton) || item.getUserData("ankamon.readOnlyOk")) {
+          return;   // readOnlyOk: eklentinin yalnız bakan maddesi (Extensions.addDeviceMenu readOnly)
+        }
+        const sub = item.getMenu && item.getMenu();
+        if (sub) {
+          this.__lockForReadOnly(sub);
+        } else if (!this.READ_ONLY_ITEMS.includes(item.getUserData("ankamon.menuKey"))) {
+          item.setEnabled(false);
+          item.setToolTipText("Bu varlık grubunda yetkiniz «Okuma» düzeyinde: işlem yapılamaz.");
+          item.setShowToolTipWhenDisabled(true);
+        }
+      });
     },
 
     /** Devre dışı sağ menü maddelerinin opaklığı (bkz. menuButton). */
@@ -2306,7 +2332,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           desc.setValue(desc.getValue() + `<br><b>${ids.length === 1 ? "Çalıştır, işlemin penceresini açar."
             : "Bu hazır komut tek cihazda çalışır — yalnız bir cihaz işaretleyin."}</b>`);
         } else {
-          form = this.actionForm(action, devices);
+          form = this.actionForm(action, devices, user);
           if (form) {
             body.add(form);
           }
@@ -2392,9 +2418,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      * (ui.ssh.TerminalActions) ortak kullanır.
      * @param action {Map} /api/actions öğesi
      * @param devices {Array?} hedef cihazlar — ETAP'a özgü not (açılışta parola sıfırlama) yalnız seçimde ETAP varsa
+     * @param user {Map?} verilirse yetkisi yetmeyen seçenekler (options[].feature) gösterilmez; sunucu ayrıca denetler
      * @return {ankamon.ui.Form|null}
      */
-    actionForm(action, devices = []) {
+    actionForm(action, devices = [], user = null) {
+      const may = o => !o.feature || !user || user.is_admin || (user.features || []).includes(o.feature);
       const bootWipe = this.etapIn(devices);
       if (!action.params.length) {
         return null;
@@ -2402,7 +2430,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const form = new ankamon.ui.Form();
       action.params.forEach(p => {
         if (p.type === "select") {
-          form.select(p.key, p.label, p.options, p.default);
+          form.select(p.key, p.label, p.options.filter(may), p.default);   // kendi yetkisini isteyen seçenek (ör. yeniden başlat → power)
         } else if (p.type === "password") {
           // Gizli değer (ör. BIOS parolası): maskeli; tarayıcı kayıtlı oturum parolasını buraya
           // kendiliğinden doldurmasın diye "new-password" (Ankamon parolası BIOS'a yazılmasın).
@@ -2444,7 +2472,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         return;
       }
       const caption = `Komut çıktısı — ${action.title}`;
-      const form = this.actionForm(action, devices);
+      const form = this.actionForm(action, devices, user);
       const description = ankamon.ui.devices.ReadyCommandCatalog.description(action, devices);
       if (!form) {
         if (action.confirm && !await ankamon.ui.Dialog.confirm(
@@ -2584,7 +2612,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const add = await ankamon.ui.Dialog.confirm(
         `<b>Seçilenlerden ${offline.length} varlık çevrimdışı:</b> ${names}<br><br>Bu varlıklar ilk kez çevrimiçi olduklarında ` +
         "komutun bir kez kendiliğinden çalıştırılması için zamanlanmış görev eklensin mi? Görev tek bir kayıttır; her varlıkta " +
-        "çalışınca, hedef listesi tükenince kendiliğinden silinir. Sonuçlar: Sistem ▸ Zamanlanmış görevler ▸ Sonuçlar." +
+        "çalışınca, hedef listesi tükenince kendiliğinden silinir. Bekleyenler: profil menüsü ▸ Bekleyen görevlerim." +
         (online.length ? `<br><br>Komut şimdi yalnız çevrimiçi ${online.length} varlıkta çalışır.` : ""),
         "Zamanlanmış görev ekle", { cancelLabel: "Ekleme" });
       if (!add) {
@@ -2709,22 +2737,27 @@ qx.Class.define("ankamon.ui.DeviceOps", {
     async __login(devices, acc, label, sessionOps) {
       const esc = qx.bom.String.escape;
       const where = devices.length > 1 ? `<b>${devices.length} cihazda</b>` : `<b>${esc(devices[0].label || devices[0].hostname || devices[0].ip)}</b> cihazında`;
-      const ok = await ankamon.ui.Dialog.confirm(
-        `${where} <b>${esc(label)}</b> hesabıyla oturum açılsın mı?<br><br>` +
-        "Cihazda açık bir oturum varsa <b>kullanıcı değiştirilir</b>: mevcut oturum kapanmaz, programları arka planda çalışmaya devam eder.",
-        "Oturum aç");
-      if (!ok) {
+      const P = ankamon.ui.devices.Platforms;
+      const windows = devices.filter(b => P.familyOf(b) === "windows");
+      const switches = "Cihazda açık bir oturum varsa <b>kullanıcı değiştirilir</b>: mevcut oturum kapanmaz, programları arka planda " +
+        "çalışmaya devam eder.";
+      // Seçilenlerin hepsi Windows ise onay sorulmaz, doğrudan parola istenir (kullanıcı isteği 2026-12-25): parola penceresinde
+      // «Vazgeç» zaten var; onayın söylediği not oraya yazılır. Parola istenmeyen (Linux) cihaz varsa onay sorulur.
+      const direct = windows.length === devices.length;
+      if (!direct && !await ankamon.ui.Dialog.confirm(
+        `${where} <b>${esc(label)}</b> hesabıyla oturum açılsın mı?<br><br>${switches}`, "Oturum aç")) {
         return;
       }
       // Windows: hesabın parolası Ankamon'da tutulmaz — her oturum açışta sorulur, yalnız o görev boyunca kullanılır
       // (kullanıcı isteği 2026-12-13). Seçimde Windows cihaz yoksa parola istenmez.
-      const P = ankamon.ui.devices.Platforms;
-      const windows = devices.filter(b => P.familyOf(b) === "windows");
       let password = "";
       if (windows.length) {
         password = await ankamon.ui.Dialog.promptPassword(
-          `<b>${esc(label)}</b> hesabının Windows parolası` + (windows.length > 1 ? ` (${windows.length} Windows cihazda aynı parola denenir)` : "") +
-          ":<br><small>Parola kaydedilmez; yalnız bu oturum açma işi boyunca kullanılır.</small>", "Oturum aç", "Parola");
+          (direct ? `${where} <b>${esc(label)}</b> hesabıyla oturum açmak için hesabın Windows parolasını girin`
+            : `<b>${esc(label)}</b> hesabının Windows parolası`) +
+          (windows.length > 1 ? ` (${windows.length} Windows cihazda aynı parola denenir)` : "") +
+          `:<br><small>${direct ? switches + " " : ""}Parola kaydedilmez; yalnız bu oturum açma işi boyunca kullanılır.</small>`,
+          "Oturum aç", "Parola");
         if (!password) {
           return;
         }

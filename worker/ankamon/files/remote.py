@@ -41,6 +41,8 @@ import os
 import posixpath
 import shlex
 
+from .. import platforms
+
 CM_DIR = "/run/ankamon/files"
 CONTROL_PERSIST = int(os.environ.get("FILES_SSH_PERSIST", "300"))
 
@@ -96,7 +98,7 @@ _STAGE_LIMIT = 7600
 _STAGE_DIR = "C:\\ProgramData\\Ankamon\\fs"
 _STAGED: set[tuple[str, str]] = set()
 _STAGE_PRELUDE = (
-    "$ProgressPreference = 'SilentlyContinue'\n[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)\n"
+    "$ProgressPreference = 'SilentlyContinue'\n" + platforms.POWERSHELL_UTF8 + "\n"
     "if ($args.Count) { $e = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($args[0])) | ConvertFrom-Json\n"
     "  foreach ($p in $e.PSObject.Properties) { [Environment]::SetEnvironmentVariable($p.Name, [string]$p.Value, 'Process') } }\n")
 
@@ -127,7 +129,6 @@ def _stage(access: dict, name: str, code: str) -> None:
         return
     import base64
     import subprocess
-    from .. import platforms
     from ..executor import session_family
     data = base64.b64encode(b"\xef\xbb\xbf" + (_STAGE_PRELUDE + code).encode("utf-8")).decode("ascii")
     body = (f"$d = '{_STAGE_DIR}'; New-Item -ItemType Directory -Force $d | Out-Null; $f = Join-Path $d '{name}'\n"
@@ -147,7 +148,6 @@ def win_ssh_command(access: dict, op: str, env: dict | None = None) -> tuple[lis
     (ilk çağrıda ssh yapar: eşzamansız kodda asyncio.to_thread ile çağırın)."""
     import base64
     import hashlib
-    from .. import platforms
     from ..executor import session_family
     code = _win_code(access, op)
     command = platforms.powershell_command(session_family.powershell_payload(code, env))

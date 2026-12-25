@@ -27,7 +27,10 @@
 sınırı ve hedef akışı (sıra, başarısızlıkta kaydın korunması, «yine de çıkar»). Cihaza bağlanılmaz, veritabanı sahtedir.
 python3 -m unittest discover -s worker/tests"""
 
+import glob
 import os
+import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -145,6 +148,70 @@ class CatalogTest(unittest.TestCase):
             self.assertTrue(keep <= full)
             self.assertEqual(full - part, keep)
 
+    def test_enroll_package_evidence(self):
+        """SSH sunucusu yalnız katılım kaydı onu Ankamon'un kurduğunu gösteriyorsa kaldırılır (kullanıcı kararı 2026-12-24)."""
+        from ankamon.executor import pkg_track
+        kurdu = ("2026-12-24 07:44:52  Katılım başladı: pc1, Debian\n"
+                 "The following NEW packages will be installed:\n  ethtool libmnl0\n0 upgraded, 2 newly installed.\n"
+                 "2026-12-24 07:44:54  Ankamon paket önbelleği (https://a/b): ethtool → kuruldu\n"
+                 "2026-12-24 07:44:54  durum: Yönetim servisi yüklü değil; kuruluyor.\n"
+                 "The following NEW packages will be installed:\n  openssh-server openssh-sftp-server\n0 upgraded, 2 newly installed.\n"
+                 "2026-12-24 07:44:57  Ankamon paket önbelleği (https://a/b): openssh-server → kuruldu\n"
+                 "2026-12-24 07:44:57  durum: Yönetim servisi kuruldu.\n")
+        vardi = "2026-12-24 07:44:52  Katılım başladı: pc1, Debian\n2026-12-24 07:44:54  durum: Yönetim servisi zaten yüklü.\n"
+        with tempfile.TemporaryDirectory() as d:
+            fn = pkg_track.ENROLL_FN.replace("/var/log/ankamon-katilim.log", f"{d}/kayit").replace("/etc/ssh/", f"{d}/")
+
+            def kos(kayit, onceden=False):
+                for ad in ("ankamon-ssh-kurdu", "ankamon-ssh-onceden"):
+                    if os.path.exists(f"{d}/{ad}"):
+                        os.unlink(f"{d}/{ad}")
+                if onceden:
+                    open(f"{d}/ankamon-ssh-onceden", "w").close()
+                with open(f"{d}/kayit", "w", encoding="utf-8") as f:
+                    f.write(kayit)
+                r = subprocess.run(["sh", "-c", fn + f"ankamon_ssh_isaret; cat {d}/ankamon-ssh-kurdu 2>/dev/null; echo '|'; ankamon_katilim_paketleri"],
+                                   capture_output=True, text=True, check=False)
+                return [p.split() for p in r.stdout.split("|")]
+            self.assertEqual(kos(kurdu), [["openssh-server", "openssh-sftp-server"], ["ethtool", "libmnl0"]])
+            self.assertLess(os.path.getmtime(f"{d}/ankamon-ssh-kurdu"), os.path.getmtime(f"{d}/kayit"))
+            self.assertEqual(kos(kurdu, onceden=True)[0], [])
+            self.assertEqual(kos(vardi), [[], []])
+
+
+class PowerShell2Test(unittest.TestCase):
+    def test_removal_scripts_avoid_powershell_3(self):
+        """Kaldırma betikleri Windows 7 / Server 2008 R2'de (PowerShell 2.0) de çalışır: PowerShell 3 söz dizimi, parametresi ve
+        komutu yasak (denetimsiz Get-NetFirewall* hariç — onlar Get-Command ile sorularak kullanılır)."""
+        kok = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        yollar = [p for d in ("platforms/client-unenroll", "platforms/client-unenroll/ortak", "ext/*/client-unenroll")
+                  for p in glob.glob(os.path.join(kok, d, "*.ps1"))]
+        # Maddelerin arkasına eklenen hazır komutlar: yalnız söz dizimi (bir tanesi bile varsa betiğin tamamı başlamaz).
+        eylem = [p for a in ("node-exporter-remove", "server-name-hosts", "user-unlock") for d in ("actions", "ext/*/actions")
+                 for p in glob.glob(os.path.join(kok, d, a, "run.ps1"))]
+        self.assertTrue(yollar)
+        self.assertTrue(eylem)
+        for p in eylem:
+            with open(p, encoding="utf-8-sig") as f:
+                satirlar = [n for n, x in enumerate(f, 1) if not x.lstrip().startswith("#") and re.search(r"\s-(notin|in|shl|shr)\s|::new\(", x)]
+            self.assertEqual(satirlar, [], os.path.relpath(p, kok))
+        kotu = re.compile(r"\s-(notin|in|shl|shr)\s|\[ordered\]|\[pscustomobject\]|::new\(|Get-ChildItem[^|]*\s-(Directory|File)\b"
+                          r"|\b(Get|Remove|Invoke)-Cim\w+|\bGet-Content\b[^|]*\s-Raw\b", re.I)
+        for p in yollar:
+            with open(p, encoding="utf-8-sig") as f:
+                satirlar = [n for n, x in enumerate(f, 1) if not x.lstrip().startswith("#") and kotu.search(x)]
+            self.assertEqual(satirlar, [], os.path.relpath(p, kok))
+
+    def test_actions_avoid_powershell_5_only_calls(self):
+        """Windows 8.1 / Server 2012 R2 (PowerShell 4) hazır komutları da çalıştırır (istemci denetimi 2026-12-25): orada
+        Invoke-RestMethod'un -UseBasicParsing parametresi, New-ScheduledTaskTrigger nesnesinin Delay özelliği yoktur."""
+        kok = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        kotu = re.compile(r"Invoke-RestMethod[^|]*-UseBasicParsing|\.Delay\s*=|::new\(", re.I)
+        for p in [p for d in ("actions/*", "agent", "session") for p in glob.glob(os.path.join(kok, "ext/windows", d, "*.ps1"))]:
+            with open(p, encoding="utf-8-sig") as f:
+                satirlar = [n for n, x in enumerate(f, 1) if not x.lstrip().startswith("#") and kotu.search(x)]
+            self.assertEqual(satirlar, [], os.path.relpath(p, kok))
+
 
 class _Conn:
     def __init__(self):
@@ -175,13 +242,15 @@ DEVICE = {"id": 7, "name": "etap-0a0b0c", "hostname": "etap-0a0b0c", "ip": "192.
 
 class FlowTest(unittest.TestCase):
     def _run(self, wanted, results, force=False):
-        """results: madde kimliği → stream.run durumu (verilmeyen ok)."""
+        """results: madde kimliği → stream.run durumu (verilmeyen ok); liste verilirse her denemede sıradaki."""
         ran = []
 
         def fake_run(t, user, password, *, body, env, timeout, events, secrets=(), shell="bash"):
             item = next(i for i, b in plan if b == body)
             ran.append(item["id"])
             status = results.get(item["id"], "ok")
+            if isinstance(status, list):
+                status = status.pop(0) if status else "ok"
             return {"status": status, "rc": 0 if status == "ok" else None, "output": status}
 
         with _empty_ext():
@@ -191,6 +260,7 @@ class FlowTest(unittest.TestCase):
             with mock.patch.object(cu, "_device_row", return_value=dict(DEVICE)), \
                     mock.patch.object(cu, "common_env", return_value=dict(ENV)), \
                     mock.patch.object(cu, "_remove_record") as remove, \
+                    mock.patch.object(cu, "RETRY_WAITS", (0, 0, 0)), \
                     mock.patch.object(stream, "run", side_effect=fake_run):
                 res = cu.unenroll_one(_Conn(), job, {"device_id": 7, "ip": DEVICE["ip"]}, "linux", items, frozenset(),
                                       "root", "-", _Ev())
@@ -220,6 +290,16 @@ class FlowTest(unittest.TestCase):
         res, ran, remove = self._run(["screen", "key"], {"screen": "unreachable"})
         self.assertEqual(res["status"], "unreachable")
         self.assertFalse(res["removed"])
+        remove.assert_not_called()
+
+    def test_dropped_connection_is_retried_once_device_answered(self):
+        """Yarıda kopan bağlantı kaldırmayı yarıda bırakmaz (istemci denetimi 2026-12-25)."""
+        res, ran, remove = self._run(["screen", "logs", "key"], {"logs": ["unreachable", "unreachable"]})
+        self.assertEqual(ran, ["screen", "logs", "logs", "logs", "key"])
+        self.assertTrue(res["removed"])
+        res, ran, remove = self._run(["screen", "logs", "key"], {"logs": "unreachable"})
+        self.assertEqual(ran, ["screen"] + ["logs"] * 4)   # cihaz kapatılmış: vazgeçilir, kayıt kalır
+        self.assertEqual(res["status"], "failed")
         remove.assert_not_called()
 
     def test_nothing_selected_server_only(self):

@@ -49,7 +49,7 @@ qx.Class.define("ankamon.ui.devices.EkranIzlemeKvkk", {
     SETTINGS_TAB: "Cihaz erişimi",
     TEXT_HEIGHT: 320,
     /** Cihaz ekranı gösterebilen yetkiler: biri olan kullanıcı onay bölümünü görür (sunucudaki eşi Core\ScreenConsent::VIEW_FEATURES). */
-    VIEW_FEATURES: ["screen", "logs", "logs.manage"],
+    VIEW_FEATURES: ["screen"],
 
     TITLE: "Ekran izleme — kişisel verilerin korunması (KVKK) ve sorumluluk bildirimi",
 

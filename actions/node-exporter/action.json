@@ -5,6 +5,7 @@
   "feature": "actions",
   "confirm": true,
   "timeout": 600,
+  "tracks_packages": true,
   "params": [
     {
       "key": "PORT",

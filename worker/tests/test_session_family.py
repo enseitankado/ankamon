@@ -108,7 +108,7 @@ class ScriptLookupTest(_Fixture):
         self.assertNotIn("a'b", command)
         payload = _payload(stdin)
         self.assertIn("FromBase64String('" + base64.b64encode("a'b’c".encode()).decode() + "')", payload)
-        self.assertTrue(payload.startswith("[Console]::OutputEncoding"))
+        self.assertTrue(payload.startswith(platforms.POWERSHELL_UTF8))
         command, stdin = session_family.stdin_command("linux", "echo $PAROLA", {"PAROLA": "gizli"})
         self.assertEqual(command, session_family.BASH_COMMAND)
         self.assertNotIn("gizli", command)

@@ -79,7 +79,10 @@ IC_DENETIM = {
     "GET /api/device-health": [["anomalies", "diagnose"], ["anomalies.status", "anomalies.kinds"]],
     "GET /api/network/locations": ["network", "devices", "demirbas"],
     "PUT /api/auth/privacy-notice": ["screen", "logs", "logs.manage"],
+    "GET /api/enroll": ["devices.enroll", "devices.manage", "devices.unenroll"],
 }
+# İşleyici önce gövdeyi doğruluyorsa (400), yetki reddini görmek için geçerli gövde gerekir.
+GOVDELER = {"PUT /api/auth/privacy-notice": {"key": "screen-monitoring"}}
 # Rota atomuna EK olarak işleyicinin istediği yetkiler (her alt listeden en az biri): rota bulgu yolunu, işleyici sekme
 # yetkisini denetler (Sağlık sekmeleri — kullanıcı isteği 2026-12-10).
 EK_ATOMLAR = {
@@ -87,18 +90,19 @@ EK_ATOMLAR = {
     "GET /api/diagnose": [["anomalies.reports"]],
     "GET /api/diagnose/latest": [["anomalies.reports"]],
     "GET /api/diagnose/{id}": [["anomalies.reports"]],
+    "GET /api/screenshots/{id}/image": [["screen"]],  # geçmiş ekran görüntüsü de ekran izlemedir (yetki denetimi 2026-12-24)
 }
 # Varlık erişimi gruplarla sınırlı kullanıcıya bilerek kapalı (tüm cihazların toplu verisi; ret = güvenli yön).
 KISITLIYA_KAPALI = {
     "GET /api/metrics/info",  # Ölçüm bilgisi: tüm cihazların seri/sıkıştırma istatistiği; kapsamlı rol tabloyu okuyamaz → 403
     # Denetim türleri ayarları bütün tesisi etkiler (AnomaliesApi::requireFacilityWide).
     "PUT /api/anomaly-kinds", "GET /api/after-hours-watch", "PUT /api/after-hours-watch", "PUT /api/diagnose/interval",
+    "GET /api/storage/metrics",  # bütün tesisin sensör özeti (MetricStatsApi)
 }
 # nginx auth_request uçları → gereken atom (grafana ayrıca kısıtsız kapsam ister).
 AUTH_ISTEGI = {
     "/api/auth/grafana": "metrics", "/api/auth/shell": "shell", "/api/auth/devproxy": "network",
     "/api/auth/screen": "screen", "/api/auth/cast": "cast", "/api/auth/taskmgr": "taskmgr", "/api/auth/chat": "devices.chat",
-    "/api/auth/mic": "screen.mic", "/api/auth/cam": "screen.cam",
     "/api/auth/filemanager": "filemanager", "/api/auth/home-restore": "devices.restore",
     # Dizin seçici: dosya yöneticisi ya da eklentinin Core\\DirPicker::allow ile eklediği yetki (antivirüs: antivirus.scan).
     "/api/auth/dirpicker": ["filemanager", "antivirus.scan"],
@@ -108,11 +112,12 @@ KAPSAM_ADRESLERI = {
     "/api/auth/screen": ["/screen/ws/{id}", "/screen/ws/audio/{id}", "/screen/ws/perf/{id}"],
     "/api/auth/taskmgr": ["/screen/ws/taskmgr/{id}"],
     "/api/auth/chat": ["/screen/ws/chat/{id}?x=1"],
-    "/api/auth/mic": ["/screen/ws/mic/{id}?dev=1"], "/api/auth/cam": ["/screen/ws/cam/{id}?dev=1"],
     "/api/auth/cast": ["/cast/ws/perf/{id}"],
     "/api/auth/filemanager": ["/filemanager-mount/mount/{id}", "/filemanager-mount//mount/{id}",
                               "/filemanager-mount/x/../mount/{id}", "/filemanager-mount/mount/%3{d}"],
 }
+# Cihazda iş yapan soketler: varlık grubunda en az «Yönetme» düzeyi ister (kişinin "duzey"i 1 ise ret beklenir).
+KAPSAM_YONETME = {"/api/auth/taskmgr", "/api/auth/chat", "/api/auth/cast", "/api/auth/filemanager"}
 # Cihazsız görev matrisi: tür → atomlardan biri (spec cihaz denetiminden ÖNCE yetkiyi sorar; cihaz yoksa 400, görev yazılmaz).
 GOREV_MATRISI = {
     "wol": ["power"], "whoami": ["screen"], "wake": ["screen"], "sleep": ["screen"], "facts": ["devices", "screen"],
@@ -160,7 +165,8 @@ def eklenti_denetimleri(ext: Path | None) -> tuple[dict[str, list], dict[str, li
     """Eklentinin işleyicide yaptığı atom denetimleri, ext/<ad>/backend/rota-yetki-izinleri.json'dan (çekirdek eklenti yollarını
     bilmez — 2026-12-10: Mimari «mimari», Arıza künyesi sekme yetkisi; yoklama bunları bilmeden yanlış uyumsuzluk veriyordu):
       - "tur": "ic" + "atomlar": 'user' düzeyindeki uç → IC_DENETIM (en az biri; liste listesi = her alt listeden en az biri);
-      - "ek_atomlar": atom rotasında işleyicinin rota atomuna EK istediği → EK_ATOMLAR (her alt listeden en az biri)."""
+      - "ek_atomlar": atom rotasında işleyicinin rota atomuna EK istediği → EK_ATOMLAR (her alt listeden en az biri);
+      - "kisitliya_kapali": true = varlık erişimi gruplarla sınırlı kişide 403 → KISITLIYA_KAPALI."""
     ic: dict[str, list] = {}
     ek: dict[str, list] = {}
     for f in sorted(ext.glob("*/backend/rota-yetki-izinleri.json")) if ext else []:
@@ -171,6 +177,8 @@ def eklenti_denetimleri(ext: Path | None) -> tuple[dict[str, list], dict[str, li
                 ic[anahtar] = v["atomlar"]
             if v.get("ek_atomlar"):
                 ek[anahtar] = v["ek_atomlar"]
+            if v.get("kisitliya_kapali"):
+                KISITLIYA_KAPALI.add(anahtar)
     return ic, ek
 
 
@@ -234,7 +242,7 @@ def yokla(a) -> int:
         yol = re.sub(r"\{\w+\}", "999999", r["p"])
         if r["p"] == "/api/auth/devproxy" and b == "izin":
             return r, k, "atla", 0  # imzalı hedef çerezi olmadan 403 döner; atom denetimi ret yönünde yoklanır
-        durum, _ = istek(a.temel, r["m"], yol, k["cerez"])
+        durum, _ = istek(a.temel, r["m"], yol, k["cerez"], GOVDELER.get(f"{r['m']} {r['p']}"))
         return r, k, b, durum
 
     hatalar, sonuc = [], {}
@@ -287,7 +295,7 @@ def yokla(a) -> int:
                 if not sahip(k, _auth_atomlari(uc)):
                     continue
                 for kalip in kaliplar:
-                    for cihaz, izinli in ((ic, True), (dis, False)):
+                    for cihaz, izinli in ((ic, uc not in KAPSAM_YONETME or k.get("duzey", 3) >= 2), (dis, False)):
                         adres = kalip.replace("{id}", str(cihaz)).replace("%3{d}", "%3" + str(cihaz)[0] + str(cihaz)[1:])
                         durum, _ = istek(a.temel, "GET", uc, k["cerez"], baslik={"X-Original-URI": adres})
                         uygun = durum == 200 if izinli else durum in (403, 404)

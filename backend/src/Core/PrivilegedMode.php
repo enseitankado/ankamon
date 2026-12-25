@@ -115,6 +115,29 @@ final class PrivilegedMode
         }
     }
 
+    /**
+     * Eklenti uçlarının cihazda iş yapan istekleri (Router çağırır; yetki denetimi 2026-12-24): gövdede ya da sorguda gizli cihaz
+     * varsa "yok" yanıtı. Çekirdek uçları gizli cihazı kendileri ayıklar (JobsApi::create); eklentiler kendi iş kuyruğunu kurar ve
+     * gizli cihazı bilmez.
+     * @param array<string,mixed>|null $user
+     */
+    public static function guardRequest(Request $request, ?array $user): void
+    {
+        if (self::active($user) || !self::any()) {
+            return;
+        }
+        foreach (['device_id', 'device_ids', 'board_id', 'board_ids'] as $key) {
+            $values = [$request->input($key), $request->query($key)];
+            array_walk_recursive($values, static function (mixed $raw) use ($user): void {
+                foreach (preg_split('/[\s,]+/', is_scalar($raw) ? (string) $raw : '', -1, PREG_SPLIT_NO_EMPTY) as $id) {
+                    if (ctype_digit($id)) {
+                        self::guardDevice((int) $id, $user);
+                    }
+                }
+            });
+        }
+    }
+
     /** devices.id gizliyse ve oturum ayrıcalıklı değilse reddeder (sıradan "yok" yanıtı). */
     public static function guardDevice(int $deviceId, ?array $user): void
     {

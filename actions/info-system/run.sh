@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Özgür Koca <ozgurkoca@gmail.com>
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-echo "Bilgisayar adı : $(hostname)"
+echo "Bilgisayar adı : $(hostname 2>/dev/null || uname -n)"
 . /etc/os-release 2>/dev/null && echo "İşletim sistemi: ${PRETTY_NAME:-bilinmiyor}"
 echo "Çekirdek       : $(uname -r)"
 echo "Model          : $(cat /sys/class/dmi/id/sys_vendor 2>/dev/null) $(cat /sys/class/dmi/id/product_name 2>/dev/null)"

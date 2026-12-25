@@ -38,6 +38,7 @@ import base64
 import json
 import logging
 import os
+import shlex
 
 log = logging.getLogger(__name__)
 
@@ -271,6 +272,18 @@ def unsupported_text(what: str, family: str) -> str:
             "(bkz. platforms/catalog.json — işletim sistemi Düzenle ▸ İşletim sistemi ile değiştirilebilir).")
 
 
+# PowerShell betiklerinin ilk satırları: çıktı UTF-8. Windows 8/8.1 ve Server 2012/2012 R2'deki PowerShell 3-4 çıktı yazıcısını
+# betikten önce OEM kod sayfasıyla kurar ve OutputEncoding'i sonradan dinlemez: Türkçe çıktı «g�nderiliyor» oluyordu (Server
+# 2012 R2'de ölçüldü 2026-12-25). Yalnız o sürümlerde, kurulmuş yazıcının kodlaması yerinde değiştirilir; olmazsa eskisi sürer.
+POWERSHELL_UTF8 = (
+    "if (3,4 -contains $PSVersionTable.PSVersion.Major) { try { $f = [Reflection.BindingFlags]'NonPublic,Instance'; "
+    "$t = [IO.StreamWriter]; $u = New-Object Text.UTF8Encoding($false); foreach ($o in [Console]::Out, [Console]::Error) { "
+    "$w = $o.GetType().GetField('_out', $f).GetValue($o); $t.GetField('encoding', $f).SetValue($w, $u); "
+    "$t.GetField('encoder', $f).SetValue($w, $u.GetEncoder()); $t.GetField('byteBuffer', $f).SetValue($w, "
+    "(New-Object byte[] ($u.GetMaxByteCount($t.GetField('charLen', $f).GetValue($w))))) } } catch { } }\n"
+    "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8")
+
+
 def powershell_command(script: str) -> str:
     """PowerShell betiğini SSH komut satırına güvenle taşır: UTF-16LE + base64 (-EncodedCommand; tırnak/kaçış sorunu yok)."""
     encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
@@ -327,3 +340,11 @@ POWERSHELL_BOOT = (
     "$r = New-Object System.IO.StreamReader($i, (New-Object System.Text.UTF8Encoding $false)); "
     "$b = ''; while (($l = $r.ReadLine()) -ne $null -and $l -ne '') { $b += $l }; "
     "iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))")
+
+
+def posix_command(script: str) -> str:
+    """Linux/macOS'ta betiği çalıştıracak SSH komut satırı: bash ile, bash kurulu değilse (Alpine…) sh ile. Önceden bash'sız cihaza
+    istemci ekleniyor ama hiçbir iş, kaldırma bile çalışmıyordu («sh: bash: not found»): Ankamon'un anahtarı cihazda kalıyordu
+    (istemci denetimi 2026-12-25). Betikte $0 seçilen kabuğun yoludur."""
+    return ("sh -c " + shlex.quote('k=$(command -v bash || command -v sh); k=${k:-/bin/sh}; exec "$k" -c "$1" "$k"')
+            + " ankamon " + shlex.quote(script))

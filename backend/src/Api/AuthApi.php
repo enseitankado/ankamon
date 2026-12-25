@@ -35,6 +35,8 @@ use Ankamon\Core\Audit;
 use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
+use Ankamon\Core\ExtScreenKinds;
+use Ankamon\Core\FileManagerScope;
 use Ankamon\Core\PasswordRetryBackoff;
 use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
@@ -131,6 +133,8 @@ final class AuthApi
             'features' => $user['is_admin']
                 ? array_keys(require dirname(__DIR__, 2) . '/config/features.php')
                 : SettingsAccess::visible($user, $user['features']),
+            // Yalnız bazı varlık gruplarına yetkili mi: bütün tesisi gösteren ekranlar (ör. Sensörler panosu) ona sunulmaz.
+            'restricted' => AssetGroupScope::restricted($user),
             'nav_order' => $user['nav_order'],
             'screen_order' => $user['screen_order'],
             // Boşken JSON nesnesi ({}) dönsün, dizi ([]) değil: frontend anahtarla okur.
@@ -339,12 +343,16 @@ final class AuthApi
         if ($user === null) {
             throw new ApiError(401, 'Oturum açmanız gerekiyor.');
         }
-        if (!Auth::can($user, 'screen')) {
+        // Ekran göstermeyen eklenti akışı (ör. canlı Wi-Fi taraması) kendi yetkisini ister; ekran yetkisi vermez ve gerektirmez.
+        $own = ExtScreenKinds::get(ExtScreenKinds::kindOf(AssetGroupScope::proxiedPath()));
+        if (!Auth::can($user, $own['feature'] ?? 'screen')) {
             throw ApiError::forbidden();
         }
         // Kişisel verilerin korunması: kullanıcı ekran izleme bildirimini Ayarlar'da kendisi onaylamadan ekran açılmaz. Onay sonradan
         // geri alınırsa açık bağlantıları ekran köprüsü kapatır (worker screen/scope_guard.py).
-        ScreenConsent::need($user);
+        if ($own === null || $own['consent']) {
+            ScreenConsent::need($user);
+        }
         // Varlık grubu yetkileri: izlemek için Okuma, müdahale için o cihazda Yönetme gerekir.
         AssetGroupScope::apply($user);
         AssetGroupScope::guardProxiedUri(AssetGroupScope::READ);
@@ -430,6 +438,11 @@ final class AuthApi
         AssetGroupScope::apply($user);
         AssetGroupScope::guardProxiedUri(AssetGroupScope::MANAGE);
         PrivilegedMode::guardProxied($user);
+        FileManagerScope::guard($user);
+        // Ev dizini geri alma aynı köprüdedir ama kendi yetkisi vardır (devices.restore): yalnız /home-restore-api/ üzerinden.
+        if (preg_match('#^/files-api/home-restore(?:/|$)#', AssetGroupScope::proxiedPath()) === 1) {
+            throw ApiError::forbidden();
+        }
         // FileBrowser 2.x'in yönetici hesap adları (varsayılan "admin" + services/filemanager.sh
         // auth.adminUsername): bu adla gelen proxy başlığı FileBrowser'da yönetici oturumu açar. Aynı adlı
         // bir Ankamon kullanıcısı dosya yöneticisine (FileBrowser hesabıyla) giremez.

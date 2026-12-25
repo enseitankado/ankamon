@@ -115,16 +115,16 @@ qx.Class.define("ankamon.ui.ssh.TerminalActions", {
         ankamon.ui.DeviceOps.runReadyAction(model, devices, user);
         return;
       }
-      this.__pick(model, devices, frame);
+      this.__pick(model, devices, frame, user);
     },
 
     /** Parametreleri sorar (yoksa ve onay istemiyorsa doğrudan gönderir). */
-    async __pick(action, devices, frame) {
+    async __pick(action, devices, frame, user) {
       if (action.ui) {
         ankamon.ui.DeviceOps.openActionUi(action, devices[0]);
         return;
       }
-      const form = ankamon.ui.DeviceOps.actionForm(action, devices);
+      const form = ankamon.ui.DeviceOps.actionForm(action, devices, user);
       if (!form && !action.confirm) {
         this.__send(action, {}, devices, frame);
         return;

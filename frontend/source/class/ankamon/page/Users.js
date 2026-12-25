@@ -117,7 +117,7 @@ qx.Class.define("ankamon.page.Users", {
       const [users, features, groups] = await Promise.all([
         ankamon.io.Api.get("/users"),
         this.__features ? { features: this.__features } : ankamon.io.Api.get("/features"),
-        ankamon.io.Api.get("/network/groups").catch(() => ({ groups: [] }))
+        this._can("network") ? ankamon.io.Api.get("/network/groups").catch(() => ({ groups: [] })) : { groups: [] }
       ]);
       this.__features = features.features;
       this.__groups = groups.groups || [];
@@ -149,7 +149,8 @@ qx.Class.define("ankamon.page.Users", {
       const isNew = !target;
       // Yeni kullanıcının varsayılan yetkileri (kullanıcı isteği): açma/kapatma/yeniden başlatma ve ekran
       // yansıtma işaretli; Sensörler (metrics) işaretsiz. Loglar sayfasının iki sekmesi de (2026-12-10: sekme başına yetki).
-      target = target || { is_active: true, features: ["dashboard", "devices", "logs", "logs.system", "logs.command", "power", "cast"] };
+      // "network": cihazlara Varlıklar listesinden ulaşılır, o olmadan yeni kullanıcı boş sayfa görüyordu (yetki denetimi 2026-12-24).
+      target = target || { is_active: true, features: ["dashboard", "devices", "network", "logs", "logs.system", "logs.command", "power", "cast"] };
       // Yönetici olmayan ekleyici (users.create): katalog kendi yetkileriyle sınırlı, varsayılanlar da onlardan.
       const limits = isNew && !this._user.is_admin ? this.__limits : null;
       const catalog = limits ? this.__features.filter(f => limits.features.includes(f.key)) : this.__features;

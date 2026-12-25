@@ -423,7 +423,7 @@ qx.Class.define("ankamon.ui.Shell", {
         tabs: [{ key: "status", label: "Durum", feature: "anomalies.status", requires: ["anomalies", "diagnose"] },
           { key: "reports", label: "Denetle", feature: "anomalies.reports", requires: ["anomalies", "diagnose"] },
           { key: "Geçmiş", label: "Rapor", feature: "anomalies.history", requires: ["anomalies"] },
-          { key: "notifications", label: "Bildirimler", feature: "anomalies.notify", requires: ["anomalies"] }, { key: "help", label: "Yardım" }] },
+          { key: "notifications", label: "Bildirimler", feature: "anomalies.notify", requires: ["anomalies"] }, { key: "help", label: "Yardım", requires: ["anomalies", "diagnose"] }] },
       // Bakım: "Sensörler" (Grafana) ve eklenti sekmeleri (ör. Ahenk) — bkz. page.Maintenance. Sorun tespiti raporu
       // "Sağlık"a taşındı. features: herhangi biri yeterli (sekme başına yetki sayfanın içinde). Sensörler ayrı menü öğesi DEĞİL (kullanıcı
       // isteği); eski {page: "metrics"} bağlantıları __openPage'de buraya yönlenir. id "diagnose" kalır
@@ -441,7 +441,7 @@ qx.Class.define("ankamon.ui.Shell", {
       { id: "diagnose", label: "Sensörler", features: ["metrics", "diagnose"], groupScoped: true, collapsed: true,
         create: u => new ankamon.page.Maintenance(u),
         prefetch: nav => (nav.tab === "metrics" ? ["/metrics/coverage"].concat(nav.group ? [`/devices?group=${nav.group}`] : []) : []),
-        tabs: () => [{ key: "metrics", label: "Sensörler", feature: "metrics" }]
+        tabs: () => [{ key: "metrics", label: "Sensörler", feature: "metrics", wholeFacility: true }]
           .concat(ankamon.ext.Extensions.maintenanceTabs().map(t => ({ key: t.key, label: t.label, feature: t.feature }))) },
       // Loglar Sistem'in altında (kullanıcı isteği 2026-11-06); Sistem'e yetkisi olmayanlarda kökte (bkz. __createTree).
       // Sekmeleri (Sistem logları / Komut logları) ağaçta alt seçenek DEĞİL (kullanıcı isteği 2026-12-03): yalnız sayfanın sekme
@@ -497,7 +497,7 @@ qx.Class.define("ankamon.ui.Shell", {
       // açılışta Hesaplar (defaultTab — sekme yoksa, ör. yalnız 'logins' yetkilide, sayfanın ilk sekmesi kalır).
       // users.create (kullanıcı isteği 2026-12-07): kullanıcı ekleyebilir yetkisi olan da görür (yalnız Hesaplar ▸ Ekle).
       { id: "users", label: "Kullanıcılar", features: ["logins", "users.create"], parent: "system", noIcon: true, create: u => new ankamon.page.Users(u),
-        defaultTab: "users", prefetch: nav => (nav.can("users.create") ? ["/users", "/network/groups"] : []) },
+        defaultTab: "users", prefetch: nav => (nav.can("users.create") ? ["/users"].concat(nav.can("network") ? ["/network/groups"] : []) : []) },
       // admin/feature yok: herkese açık (kendi tema tercihini herkes değiştirebilir); öteki bölümler kendi yetkisiyle görünür
       // (kullanıcı isteği 2026-12-22; page.Settings.TABS — sayfa ve ağaç aynı tablodan kurulur). Sistem'i göremeyen kullanıcıda
       // kökte durur (bkz. __createTree). Yalnız teması olan kullanıcıda sekme yok.
@@ -592,7 +592,9 @@ qx.Class.define("ankamon.ui.Shell", {
       const tabs = typeof page.tabs === "function" ? page.tabs() : (page.tabs || []);
       // requires: sekme ayrıca bu yetkilerden birini ister (ör. Sağlık sekmeleri bulgu yolunu — bkz. PAGES anomalies).
       return tabs.filter(tab => (tab.admin ? this.__user.is_admin : tab.features ? tab.features.some(f => this.__can(f)) : !tab.feature || this.__can(tab.feature))
-        && (!tab.requires || tab.requires.some(f => this.__can(f))));
+        && (!tab.requires || tab.requires.some(f => this.__can(f)))
+        // wholeFacility: bütün tesisi gösteren sekme; yalnız bazı varlık gruplarına yetkili kullanıcıda sunucu da reddeder.
+        && !(tab.wholeFacility && this.__user.restricted));
     },
 
     __allowed(page) {
@@ -600,7 +602,8 @@ qx.Class.define("ankamon.ui.Shell", {
         return this.__user.is_admin;
       }
       if (page.features) {
-        return page.features.some(feature => this.__can(feature));
+        // Sekmeli sayfa, kişinin görebileceği hiçbir sekme yoksa boş açılıyordu (ör. bulgu yetkisi olmadan Sağlık; yetki denetimi 2026-12-24).
+        return page.features.some(feature => this.__can(feature)) && !(Array.isArray(page.tabs) && page.tabs.length && !this.__tabsOf(page).length);
       }
       if (!page.feature) {
         return true; // ne admin ne feature: herkese açık sayfa (ör. Ayarlar — bkz. PAGES)
@@ -1069,6 +1072,10 @@ qx.Class.define("ankamon.ui.Shell", {
           const assets = item.getChildren ? item.getChildren().find(n => this.__isAssetsNode(n)) : null;
           if (assets) {
             qx.event.Timer.once(() => this.__tree.setSelection([assets]), this, 0);
+          } else if (!this.__can("network")) {
+            // Cihaz yetkisi var, Varlıklar yetkisi yok: açılacak liste yoktur; boş sayfa yerine nedeni söylenir (yetki denetimi 2026-12-24).
+            ankamon.ui.Dialog.alert("Hesabınızda «Varlıklar» listesini görme yetkisi yok; cihazlara bu liste üzerinden ulaşılır. " +
+              "Yöneticinizden kullanıcı düzenleme penceresinde bu yetkiyi vermesini isteyin.", "Cihaz listesi kapalı");
           }
           return;
         }

@@ -61,6 +61,8 @@ READ, MANAGE = 1, 2
 _PATH = re.compile(r"^/screen/ws/(?:([a-z]+)/)?(\d+)/?$")
 _MANAGE_KINDS = frozenset({"taskmgr", "chat"})
 _NO_CONSENT_KINDS = frozenset({"taskmgr", "chat", "perf"})
+# Kendi yetkisi olan türler; perf: Yansıtma penceresi de açar (/cast/ws/perf → "cast"). Kalanlar "screen".
+_KIND_FEATURES = {"taskmgr": "taskmgr", "chat": "devices.chat", "perf": ("screen", "cast")}
 CONSENT_KEY = "screen-monitoring"   # backend PrivacyNoticeApi::SCREEN_MONITORING
 
 # Kısıtlı kullanıcıların oturumları ve o oturumların yetkili olduğu cihazlar (device_id boş: hiçbiri).
@@ -93,10 +95,25 @@ def need(path: str, control: bool) -> tuple[int, int] | None:
     return int(m.group(2)), MANAGE if manage else READ
 
 
+def features_of(handler) -> tuple:
+    """Bağlantının istediği yetkiler (nginx yetki uçlarıyla aynı; session_lock_guard.features_of). Yetkisi alınan kullanıcının açık
+    ekranı, görev yöneticisi, sohbeti ve eklenti akışı birkaç saniyede kapanır (yetki denetimi 2026-12-24)."""
+    m = _PATH.match(handler.request.path)
+    if not m:
+        return ()
+    kind = m.group(1)
+    if kind in _KIND_FEATURES:
+        return (_KIND_FEATURES[kind],)
+    own = ext.kind_features().get(kind) if kind else None
+    if own:
+        return (own,)
+    return ("screen", "screen.control") if handler.get_argument("control", "0") == "1" else ("screen",)
+
+
 def needs_consent(path: str) -> bool:
     """Bağlantı ekran görüntüsü, sesi ya da kamerası taşıyor mu (izleme onayı gerekir)."""
     m = _PATH.match(path)
-    return bool(m) and m.group(1) not in _NO_CONSENT_KINDS
+    return bool(m) and m.group(1) not in _NO_CONSENT_KINDS and m.group(1) not in ext.no_consent_kinds()
 
 
 def _load(device_ids: list[int], sids: list[str]) -> list[tuple] | None:
@@ -159,6 +176,7 @@ def check_now() -> int:
 def install() -> None:
     """Bekçiyi başlatır (süreçte bir kez; olay döngüsü çalışırken çağrılır)."""
     global _timer
+    session_lock_guard.features_of = features_of
     if _timer is None:
         _timer = tornado.ioloop.PeriodicCallback(check_now, CHECK_INTERVAL_MS)
         _timer.start()

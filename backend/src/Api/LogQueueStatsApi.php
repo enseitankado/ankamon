@@ -97,6 +97,7 @@ final class LogQueueStatsApi
      */
     public function delete(Request $request, array $user): array
     {
+        AnomaliesApi::requireFacilityWide($user);
         if ($request->query('all') === '1') {
             $names = array_merge(['live'], array_column($this->stats($request)['quarantine'], 'name'));
         } else {

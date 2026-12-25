@@ -217,8 +217,11 @@ final class UsersApi
         }
         // Silinmeden önce oturumlar nedeniyle kapatılır (CASCADE de silerdi ama karşı uç "hesabınız silindi" iletisini alsın).
         Auth::revokeUserSessions((int) $target['id'], 'deleted', (string) $admin['username']);
+        // Zamanlanmış görevleri kimsenin yetkisiyle çalışmaz: durdurulur (satır kalır; yönetici açıp kaydederse sahibi olur).
+        $stopped = Db::exec('UPDATE user_schedules SET enabled = false, next_run_at = NULL, updated_at = now()
+            WHERE created_by = ? AND NOT builtin AND enabled', [$target['id']]);
         Db::exec('DELETE FROM users WHERE id = ?', [$target['id']]);
-        Audit::log($admin, $request, 'user.delete', $target['username']);
+        Audit::log($admin, $request, 'user.delete', $target['username'], ['stopped_schedules' => $stopped]);
         return ['ok' => true];
     }
 

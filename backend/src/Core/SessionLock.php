@@ -125,6 +125,30 @@ final class SessionLock
     }
 
     /**
+     * Bir kullanıcının açık oturumlarını yönetici adına kilitler (kullanıcı isteği 2026-12-25): karşı uçtaki tarayıcı sonraki
+     * isteğinde 423 alır ve kilit ekranını açar; oturum kapanmaz, kullanıcı kendi parolasıyla sürdürür. Kilitli olana dokunulmaz.
+     * Denetim kaydını çağıran yazar (işlemi yapan kilitlenen değil, yöneticidir).
+     * @param string|null $ip verilirse yalnız bu adresteki oturumlar
+     * @param string|null $keepSessionId bu oturum kilitlenmez (yöneticinin kendisi)
+     * @return int kilitlenen oturum sayısı
+     */
+    public static function lockUserSessions(int $userId, ?string $ip = null, ?string $keepSessionId = null): int
+    {
+        return Db::transaction(static function () use ($userId, $ip, $keepSessionId): int {
+            $ids = array_column(Db::all(
+                "UPDATE sessions SET locked_at = now(), lock_reason = 'admin', unlock_failures = 0
+                  WHERE user_id = ? AND locked_at IS NULL AND expires_at > now() AND (?::text IS NULL OR ip = ?::text)
+                    AND id IS DISTINCT FROM ? RETURNING id",
+                [$userId, $ip, $ip, $keepSessionId]), 'id');
+            if ($ids) {
+                Db::exec('UPDATE login_sessions SET lock_count = lock_count + 1, locked_at = now() WHERE session_hash = ANY(?::text[])',
+                    [Db::textArray($ids)]);
+            }
+            return count($ids);
+        });
+    }
+
+    /**
      * Kilit ekranındaki parola denemesi. Doğruysa kilit kalkar; yanlışsa sayaç artar, MAX_UNLOCK_FAILURES'ta oturum kapatılır.
      * Artan bekleme (kullanıcı isteği 2026-12-07): giriş ekranıyla aynı sayaç (kullanıcı adı + adres — Core\PasswordRetryBackoff);
      * ilk 3 hata serbest, sonra her hata beklemeyi iki katına çıkarır. Bekleme sürerken gelen deneme parolası denetlenmeden ve

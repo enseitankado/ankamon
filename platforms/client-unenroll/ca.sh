@@ -8,6 +8,11 @@ set -u
 sistem=
 f=/usr/local/share/ca-certificates/ankamon.crt
 [ -e "$f" ] && rm -f "$f" && update-ca-certificates >/dev/null 2>&1 && sistem=1
+# update-ca-certificates silinen sertifikanın bağlarını (ankamon.pem ve <özet>.0) boşta bırakır; yalnız Ankamon'unkiler silinir.
+for l in /etc/ssl/certs/*; do
+    [ -L "$l" ] && [ ! -e "$l" ] || continue
+    case "$(basename "$l") $(readlink "$l")" in *ankamon.pem*|*ankamon.crt*) rm -f "$l"; sistem=1 ;; esac
+done
 f=/etc/pki/ca-trust/source/anchors/ankamon.crt
 [ -e "$f" ] && rm -f "$f" && update-ca-trust extract >/dev/null 2>&1 && sistem=1
 f=/etc/ca-certificates/trust-source/anchors/ankamon.crt

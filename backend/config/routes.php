@@ -261,6 +261,9 @@ return [
     ['POST',   '/api/schedules',         [Api\SchedulesApi::class, 'save'],      'system.schedules.manage'],
     // "Cihaz çevrimiçi olunca, bir kez" görevi (ör. Ahenk ▸ ETA Kayıt güncelle): görevi başlatabilen kullanıcıya açık.
     ['POST',   '/api/schedules/when-online', [Api\SchedulesApi::class, 'whenOnline'], 'actions'],
+    // Kendi bıraktığı bekleyen görevler: Zamanlanmış görevler yetkisi olmayan da görür ve siler (yetki denetimi 2026-12-24).
+    ['GET',    '/api/schedules/mine',      [Api\SchedulesApi::class, 'mine'],       'actions'],
+    ['DELETE', '/api/schedules/mine/{id}', [Api\SchedulesApi::class, 'deleteMine'], 'actions'],
     ['PUT',    '/api/schedules/{id}/enabled', [Api\SchedulesApi::class, 'setEnabled'], 'system.schedules.manage'],
     ['POST',   '/api/schedules/{id}/run', [Api\SchedulesApi::class, 'runNow'],   'system.schedules.manage'],
     ['DELETE', '/api/schedules/{id}',    [Api\SchedulesApi::class, 'delete'],    'system.schedules.manage'],

@@ -54,9 +54,38 @@ final class Actions
         self::$jobChecks[$actionId][] = $check;
     }
 
+    /** Yetkinin kullanıcı panelindeki adı (reddetme iletilerinde). */
+    public static function featureLabel(string $feature): string
+    {
+        return '«' . ((require dirname(__DIR__, 2) . '/config/features.php')[Auth::feature($feature)] ?? $feature) . '»';
+    }
+
     /**
-     * Kayıtlı ek doğrulayıcıları sırayla uygular. @return array{0: array<string,string>, 1: string, 2: array<string,string>}
-     * [değerler, görev başlığı, görev parametrelerine eklenecek işletim sistemi süzgeci]
+     * Seçilen seçeneğin kendi istediği yetkiler: action.json'da select parametresinin seçeneğine "feature" yazılır (ör. «Sistem
+     * güncelleme» ▸ «yeniden başlat» → power; yetki denetimi 2026-12-24).
+     * @param array<string,mixed> $action
+     * @param array<string,string> $values
+     * @return list<string>
+     */
+    public static function optionFeatures(array $action, array $values): array
+    {
+        $needed = [];
+        foreach ($action['params'] ?? [] as $param) {
+            foreach ($param['options'] ?? [] as $option) {
+                if (is_array($option) && is_string($option['feature'] ?? null)
+                    && (string) ($values[$param['key'] ?? ''] ?? '') === (string) ($option['value'] ?? '')) {
+                    $needed[] = $option['feature'];
+                }
+            }
+        }
+        return array_values(array_unique($needed));
+    }
+
+    /**
+     * Kayıtlı ek doğrulayıcıları sırayla uygular; dönen "required_features" (istekteki seçime bağlı ek yetkiler) görev parametrelerine
+     * yazılır: zamanlanmış görev her çalışmada onları da arar (SchedulesApi::requiredFeatures).
+     * @return array{0: array<string,string>, 1: string, 2: array<string,mixed>} [değerler, görev başlığı, görev parametrelerine
+     *         eklenecek işletim sistemi süzgeci ve ek yetkiler]
      */
     public static function checkJob(array $action, array $values, array $user): array
     {
@@ -67,8 +96,12 @@ final class Actions
             if (is_array($result)) {
                 $values = $result['values'] ?? $values;
                 $title = (string) ($result['title'] ?? $title);
+                if (!empty($result['required_features'])) {
+                    $extra['required_features'] = array_values(array_unique(array_merge($extra['required_features'] ?? [],
+                        array_map('strval', (array) $result['required_features']))));
+                }
                 if ((string) ($result['os_match'] ?? '') !== '') {
-                    $extra = ['os_match' => (string) $result['os_match'], 'os_label' => (string) ($result['os_label'] ?? $result['os_match'])];
+                    $extra += ['os_match' => (string) $result['os_match'], 'os_label' => (string) ($result['os_label'] ?? $result['os_match'])];
                 }
             }
         }

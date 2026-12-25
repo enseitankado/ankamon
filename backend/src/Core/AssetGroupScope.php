@@ -257,12 +257,24 @@ final class AssetGroupScope
             ? (int) $m[1] : null;
     }
 
-    /** nginx'in konum eşlemesindeki gibi: yüzde kodu çözülmüş, ardışık / tekleşmiş, . ve .. bölümleri ayıklanmış yol. */
+    /**
+     * nginx'in konum eşlemesindeki gibi: yüzde kodu çözülmüş, ardışık / tekleşmiş, . ve .. bölümleri ayıklanmış yol. parse_url
+     * KULLANILMAZ: «//filemanager-mount/mount/3» adresinde ilk bölümü sunucu adı sayıyor, cihaz tanınmadan geçiyordu (yetki
+     * denetimi 2026-12-24).
+     */
+    /** Vekile giden asıl adresin (X-Original-URI) çözülmüş yolu — FileManagerScope, ExtScreenKinds. */
+    public static function proxiedPath(): string
+    {
+        return self::normalizedProxiedPath(null);
+    }
+
     private static function normalizedProxiedPath(?string $uri): string
     {
         $uri ??= (string) ($_SERVER['HTTP_X_ORIGINAL_URI'] ?? '');
+        $uri = (string) preg_replace('~^[a-z][a-z0-9+.-]*://[^/?#]*~i', '', $uri);
+        $path = substr($uri, 0, strcspn($uri, '?#'));
         $parts = [];
-        foreach (explode('/', rawurldecode((string) parse_url($uri, PHP_URL_PATH))) as $part) {
+        foreach (explode('/', rawurldecode($path)) as $part) {
             if ($part === '' || $part === '.') {
                 continue;
             }
@@ -288,6 +300,31 @@ final class AssetGroupScope
         } elseif (self::$sets !== null
             && preg_match('#^/(?:(?:screen|cast)/ws|filemanager-mount)(?:/|$)#', self::normalizedProxiedPath(null)) === 1) {
             throw ApiError::forbidden('Varlık erişiminiz gruplarla sınırlı: bu adreste cihaz tanınamadı.');
+        }
+    }
+
+    /**
+     * Varlık grubu kısıtlı kullanıcı bir kaydın KİMLİĞİNİ (IP, MAC, bilgisayar adı) değiştiremez: kapsam bu alanlarla kurulur
+     * (apply: MAC/IP eşleşmesi, ip_r/host_r) — kendi varlığının IP'sini kapsam dışı bir cihazınkine çeviren kullanıcı o cihazı
+     * kapsamına alıyordu (yetki denetimi 2026-12-24). Aynı değer yeniden gönderilirse (düzenleme formu) sorun yok.
+     * @param array<string,mixed>|null $user
+     * @param 'devices'|'net_devices' $table
+     * @param array<string,mixed> $fields yazılacak sütunlar
+     */
+    public static function requireIdentityUnchanged(?array $user, string $table, int $id, array $fields): void
+    {
+        $keys = array_values(array_intersect(['ip', 'mac', 'wifi_mac', 'hostname'], array_keys($fields)));
+        if (!$keys || !self::restricted($user)) {
+            return;
+        }
+        $columns = ['ip' => 'host(ip)', 'mac' => 'mac::text', 'wifi_mac' => 'wifi_mac::text', 'hostname' => 'hostname'];
+        $row = Db::one('SELECT ' . implode(', ', array_map(static fn($k) => "{$columns[$k]} AS $k", $keys))
+            . " FROM $table WHERE id = ?", [$id]) ?? [];
+        foreach ($keys as $key) {
+            if (strtolower((string) ($row[$key] ?? '')) !== strtolower((string) ($fields[$key] ?? ''))) {
+                throw ApiError::forbidden('Varlık erişimi gruplarla sınırlı hesap bir kaydın IP, MAC ya da bilgisayar adını değiştiremez '
+                    . '(erişim kapsamı bu bilgilerle belirlenir).');
+            }
         }
     }
 

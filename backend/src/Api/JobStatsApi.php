@@ -111,6 +111,12 @@ final class JobStatsApi
 
         $jobs = array_values(array_filter($jobs, fn($j) => ($j['type'] === 'diagnose') === $diagnose
             && !ExternalToolUpdates::hides((string) $j['type'], $user)));
+        // Başlık (komutun ilk sözcükleri, hedef hesap…) ve cihaz adları görevin içeriğidir: Görevler listesindeki gibi yalnız
+        // görevin sahibi ve yönetici görür (yetki denetimi 2026-12-24). Satırın kendisi — tür, tarih, boyut — disk kullanımıdır.
+        if (empty($user['is_admin'])) {
+            $jobs = array_map(static fn(array $j): array => $j['created_by'] !== null && $j['created_by'] === ($user['username'] ?? null) ? $j
+                : ['title' => SchedulesApi::TYPES[$j['type']] ?? 'Başka kullanıcının görevi', 'names' => null] + $j, $jobs);
+        }
         $finished = ['n' => 0, 'est_bytes' => 0];
         $out = array_map(function (array $j) use ($bytes, $weightTotal, &$finished) {
             $est = Storage::share($bytes, (int) $j['weight'], $weightTotal);
@@ -146,6 +152,7 @@ final class JobStatsApi
      */
     private function remove(Request $request, array $user, string $scope, string $auditAction): array
     {
+        AnomaliesApi::requireFacilityWide($user);   // görev kaydı kapsam dışındaki cihazların sonuçlarını da taşır
         if ($request->query('all') === '1') {
             [$deleted] = Storage::delete([["DELETE FROM jobs WHERE $scope AND status IN " . self::FINISHED, []]]);
             $ids = 'all';

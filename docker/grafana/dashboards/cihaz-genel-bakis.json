@@ -325,40 +325,6 @@
           "rawSql": "SELECT $__timeGroup(time, '5m') AS time, device AS metric, avg(rate) AS value\nFROM (SELECT time, device,\n             (value - lag(value) OVER w) / NULLIF(extract(epoch FROM time - lag(time) OVER w), 0) AS rate\n      FROM v_metrics WHERE $__timeFilter(time) AND device_id = $device AND name = 'node_network_receive_bytes_total' \n      WINDOW w AS (PARTITION BY device ORDER BY time)) s\nWHERE rate >= 0 GROUP BY 1, 2 ORDER BY 1"
         }
       ]
-    },
-    {
-      "id": 7,
-      "type": "table",
-      "title": "Son loglar",
-      "datasource": {
-        "type": "grafana-postgresql-datasource",
-        "uid": "ankamon"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 24,
-        "w": 24,
-        "h": 10
-      },
-      "fieldConfig": {
-        "defaults": {},
-        "overrides": []
-      },
-      "options": {
-        "showHeader": true
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "grafana-postgresql-datasource",
-            "uid": "ankamon"
-          },
-          "format": "table",
-          "rawQuery": true,
-          "rawSql": "SELECT l.received_at AS \"Zaman\", l.severity AS \"Önem\", l.program AS \"Program\", ltrim(l.message) AS \"Mesaj\"\nFROM logs l JOIN v_devices b ON b.id = $device AND (l.host = b.hostname OR l.from_ip = b.ip)\nWHERE $__timeFilter(l.received_at)\nORDER BY l.received_at DESC LIMIT 200"
-        }
-      ]
     }
   ]
 }

@@ -147,7 +147,7 @@ exit 0
 # SSH (oturum 0, root) tarafı. Son satır "@sonuc <kod|yok|zaman|hata> [kullanıcı]" — Python iletisini kurar (betik kısa kalsın).
 _OUTER = r"""
 $ProgressPreference = 'SilentlyContinue'
-try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
+try { __UTF8__ } catch {}
 $who = (Get-CimInstance Win32_ComputerSystem).UserName
 if (-not $who) {
   $p = Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" | Select-Object -First 1
@@ -218,7 +218,7 @@ def _compact(script: str) -> str:
 
 def command(url: str) -> tuple[str, bytes]:
     """SSH komut satırı (önyükleyici, -EncodedCommand) ve uzak komutun standart girdisine yazılacak betik (base64)."""
-    script = _compact(_OUTER).replace("__INNER__", _compact(_INNER)).replace(
+    script = _compact(_OUTER).replace("__UTF8__", platforms.POWERSHELL_UTF8).replace("__INNER__", _compact(_INNER)).replace(
         "__URL__", base64.b64encode(url.encode("utf-8")).decode("ascii"))
     return platforms.powershell_command(_BOOT), base64.b64encode(script.encode("utf-8")) + b"\n"
 

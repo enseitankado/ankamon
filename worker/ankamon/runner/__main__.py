@@ -44,7 +44,7 @@ from ..executor import (accounts, backup, device_password, cast, diagnose, displ
 from ..anomaly import disk_health
 from ..anomaly import after_hours_scan
 from ..anomaly import scan as anomaly_scan_mod
-from ..executor import auto_client_enroll, client_unenroll, components, linux_pkg_cache, screen_client_cache, sevenzip_cache, smart_cache
+from ..executor import auto_client_enroll, client_unenroll, components, linux_pkg_cache, pkg_track, screen_client_cache, sevenzip_cache, smart_cache
 from ..executor.jobs import _action_dir, _device_access, _claim, _targets, _write_one, _write_results
 from .. import platforms
 from . import device_media_jobs, stream
@@ -223,7 +223,7 @@ def _job_text(job, family: str = "linux", disabled: frozenset[str] = frozenset()
     if path is None:
         raise ValueError(f"işlemin {platforms.label(family)} betiği yok")
     with open(path, encoding="utf-8") as f:
-        script = f.read()
+        script = pkg_track.for_action(spec, family, f.read())   # paket kuran işlem: kurduklarını cihazda kayda geçirir
     # «_» ile başlayan değerler sunucuda kalır, cihaza gitmez (komut satırına sığmayan uzun listeler; ör. Windows eklentisinin
     # _SECIM'i — cihaz listeyi OTURUM kimliğiyle sunucudan çeker; kullanıcı isteği 2026-12-15).
     env = {k: str(v) for k, v in (params.get("values") or {}).items() if not str(k).startswith("_")}

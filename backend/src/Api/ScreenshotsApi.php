@@ -31,6 +31,7 @@ declare(strict_types=1);
 namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
+use Ankamon\Core\Auth;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Db;
 use Ankamon\Core\PrivilegedMode;
@@ -46,8 +47,17 @@ final class ScreenshotsApi
 {
     private const BASE_DIR = '/data/screenshots';
 
+    /** Cihaz ekranını gösterdiği için «Oturumlar» (logs) yetkisi yetmez (yetki denetimi 2026-12-24). */
+    private static function maySee(?array $user): bool
+    {
+        return $user !== null && Auth::can($user, 'screen');
+    }
+
     public function index(Request $request, ?array $user = null): array
     {
+        if (!self::maySee($user)) {
+            return ['screenshots' => []];   // Zaman çizelgesi görüntü işaretleri olmadan çizilir
+        }
         // Gizli cihazların ekran görüntüleri ayrıcalıklı olmayan kullanıcıdan gizlenir (bkz. Core\PrivilegedMode).
         $ex = PrivilegedMode::excludeWhere($user, PrivilegedMode::pDeviceId('device_id'));
         return ['screenshots' => Db::all(
@@ -59,6 +69,9 @@ final class ScreenshotsApi
 
     public function image(Request $request, array $user): array
     {
+        if (!self::maySee($user)) {
+            throw ApiError::forbidden();
+        }
         ScreenConsent::need($user);   // cihaz ekranı gösterilir: kullanıcının kendi KVKK onayı (kullanıcı isteği 2026-12-23)
         $row = Db::one('SELECT file, device_id FROM screenshots WHERE id = ?', [$request->arg('id')]) ?? throw ApiError::notFound();
         // Gizli cihazın görüntüsü ayrıcalıklı olmayan kullanıcıya verilmez (sıradan "yok"; bkz. Core\PrivilegedMode).

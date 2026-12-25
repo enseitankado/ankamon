@@ -46,6 +46,10 @@
  *    bölümü gösterilmez (yalnız arayüz; API yönetici yetkisiyle yine erişilebilir).
  *  - "statusBar.usersVisible" (): alt çubuktaki oturum açmış kullanıcılar göstergesi (👤 + ipucu).
  *    Varsayılan gizli; işlendi ise (true) görünür.
+ *  - "loginPresence.rowMenu" (menü, oturum, yenile): Bağlı Ankamon kullanıcıları penceresinde satırın sağ tık menüsü (kullanıcı
+ *    isteği 2026-12-25). İşleyici boş menüye maddelerini ekleyip true döndürür; üstlenen yoksa menü açılmaz. oturum:
+ *    GET /login-sessions/active satırı ({user_id, username, full_name, ip, sessions, mine, active, locked, …}); yenile():
+ *    listeyi hemen tazeler.
  *  - "statusBar.logsVisible" (): alt çubuktaki "Ankamon logs" şeridi (ok düğmesi, başlık, tıklayınca açılan log listesi).
  *    Varsayılan gizli ve kullanılamaz; işlendi ise (true) görünür.
  *  - "ext.privilegedFeature" (işlev anahtarı, ör. "wifi.frames"): eklentilerin ayrıcalıklı kipe bağlı işlevleri. Eklenti
@@ -199,6 +203,8 @@ qx.Class.define("ankamon.ext.Extensions", {
      *   assetMenu: isteğe bağlı true → madde Varlıklar'ın kendi satır sağ menüsünde de (yönetilebilir varlıkta, parent adlı alt
      *     menünün altında — ör. "Wi-Fi ▸") görünür; o sayfanın araç çubuğundaki düğmesinin sağ menü karşılığı (bkz.
      *     ui.DeviceOps.assetMenuItems, page.Network __rowMenu).
+     *   readOnly: isteğe bağlı true → madde cihazda iş yapmaz, yalnız gösterir: varlık grubunda «Okuma» düzeyi olan kullanıcıda da
+     *     açık kalır (verilmezse kapalı ve nedeni yazılıdır; platforms "*" olanlar yalnız Ankamon kaydı tuttuğundan açık sayılır).
      *   platformsNote: isteğe bağlı — seçimde platforms'a uyan cihaz yokken kapalı maddenin ipucunda genel metin yerine
      *     nedeni anlatan cümle (ör. aracın hangi sistem için yazıldığı).
      *   barOnly: isteğe bağlı true → madde sağ menülerde (grid satırı, ekran kutucuğu, Varlıklar satırı) görünmez, yalnız araç
@@ -253,6 +259,9 @@ qx.Class.define("ankamon.ext.Extensions", {
         }
         try {
           const item = spec.build(device, devices, user, scope) || null;
+          if (item && (spec.readOnly || (spec.readOnly === undefined && spec.platforms === "*"))) {
+            item.setUserData("ankamon.readOnlyOk", true);   // ui.DeviceOps.__lockForReadOnly dokunmaz
+          }
           if (item && spec.noBar) {
             item.setUserData("ankamon.noBar", true);   // ui.devices.ActionBar.__collect atlar
           }

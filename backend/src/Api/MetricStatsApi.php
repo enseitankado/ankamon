@@ -31,6 +31,7 @@ declare(strict_types=1);
 namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
+use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Db;
 use Ankamon\Core\Request;
@@ -50,8 +51,12 @@ use Ankamon\Core\Storage;
  */
 final class MetricStatsApi
 {
-    public function stats(Request $request): array
+    public function stats(Request $request, ?array $user = null): array
     {
+        // Özet katmanları (TimescaleDB'nin iç tabloları) grup kapsamına süzülemez; ham izin hatası yerine nedeni söylenir.
+        if ($user !== null && AssetGroupScope::restricted($user)) {
+            throw ApiError::forbidden('Sensör verisinin diskte kapladığı yer bütün tesis için hesaplanır; yalnız bazı varlık gruplarına yetkili hesaplara gösterilmez.');
+        }
         $layers = $this->layers();
         $devices = [];
         foreach (Db::all("SELECT id::text AS id, COALESCE(NULLIF(label,''), hostname, host(ip)) AS name FROM devices") as $b) {

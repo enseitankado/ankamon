@@ -45,9 +45,9 @@ final class ScreenConsent
 {
     /**
      * Cihaz ekranı gösterebilen yetkiler; biri olan kullanıcı kendi onayını Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme'den verebilir.
-     * logs: Oturumlar ▸ Zaman çizelgesi'ndeki ekran görüntüleri; logs.manage: Disk kullanımı ▸ Ekran görüntüleri ▸ indirme.
+     * Oturumlar ▸ Zaman çizelgesi'ndeki ve Disk kullanımı'ndaki görüntüler de "screen" ister (yetki denetimi 2026-12-24).
      */
-    public const VIEW_FEATURES = ['screen', 'logs', 'logs.manage'];
+    public const VIEW_FEATURES = ['screen'];
 
     /** @param array<string,mixed> $user */
     public static function accepted(array $user): bool

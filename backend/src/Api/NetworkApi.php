@@ -31,6 +31,7 @@ declare(strict_types=1);
 namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
+use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
 use Ankamon\Core\ClientComponents;
@@ -128,9 +129,10 @@ final class NetworkApi
         $deviceFilter = $request->queryInt('device', 0, 0, PHP_INT_MAX);
         $state = $this->state();
         // Ayrıcalıklı kip (bkz. Core\PrivilegedMode): ayrıcalıklı olmayan kullanıcıya, gizli kipte üretilen komutla gelen
-        // (henüz onaylanmamış) istemcinin "Onay bekliyor" durumu da gösterilmez. Değer sunucuda belirlenir; SQL'e güvenli
-        // sabit (TRUE/FALSE) olarak gömülür (kullanıcı girdisi değil — enjeksiyon yok).
-        $priv = Auth::privileged($user) ? 'TRUE' : 'FALSE';
+        // (henüz onaylanmamış) istemcinin "Onay bekliyor" durumu da gösterilmez.
+        // Onay bekleyen katılım isteği (kullanıcı isteği 2026-12-01): cihaz katılım komutunu çalıştırdı ama henüz güvenilir istemci
+        // olarak onaylanmadı; reddedilen istek de verilir (kullanıcı isteği 2026-12-25). MAC ile eşleşir, tek kaynak SshTrustApi.
+        $requests = SshTrustApi::openRequestsByMac(Auth::privileged($user));
         $devices = Db::all(
             "SELECT d.id, d.network_id, n.cidr::text AS network, d.mac::text AS mac, host(d.ip) AS ip, d.hostname,
                     d.label, d.vendor, COALESCE(NULLIF(d.device_type, ''), d.type_auto) AS device_type,
@@ -176,10 +178,6 @@ final class NetworkApi
                     device_os_family(b.id) AS os_family,
                     b.facts#>>'{components,marks,katilim,version}' AS enroll_version,
                     b.facts#>>'{components,marks,katilim,date}' AS enroll_date,
-                    -- Onay bekleyen katılım isteği (kullanıcı isteği 2026-12-01): cihaz katılım komutunu çalıştırdı ama henüz
-                    -- güvenilir istemci olarak onaylanmadı. Varlıklar grid'i «Yönetilebilir» hücresinde «Onay bekliyor»
-                    -- gösterir ve bu id ile elle onay verir (POST /ssh-trust/requests/{id}/approve). MAC ile eşleşir.
-                    er.id AS enroll_request_id, er.source AS enroll_request_source,
                     -- Keşif: satır listeye nasıl girdi (scan|syslog|manual|self). Taramayla açılmış ama cihaz daha önce
                     -- Cihazlar'a loglarından (syslog) ya da elle (manual) girmişse o ilk yol.
                     CASE WHEN d.source = 'scan' AND b.source IN ('syslog', 'manual') AND b.created_at < d.first_seen_at
@@ -210,19 +208,13 @@ final class NetworkApi
                                            ORDER BY x.asset_only, (x.mac = d.mac) IS TRUE DESC, x.id LIMIT 1)
              -- MAC ↔ takma ad kaydı (göç 016; okul envanterinden): grid'in Takma ad sütunu.
              LEFT JOIN net_known_aliases k ON k.mac = d.mac
-             -- Bu varlığın (MAC'inin) bekleyen katılım isteği (göç 072 device_enroll_requests). macaddr metni küçük harf,
-             -- istek macs[] de küçük harf (EnrollApi::done). En yeni bekleyen istek alınır. Taramayla gelen istek, cihaz yönetici
-             -- parolası tanımlı değilken SSH güveni sekmesinde olduğu gibi burada da yok sayılır (SshTrustApi::shownRequestSql).
-             LEFT JOIN LATERAL (SELECT q.id, q.source FROM device_enroll_requests q
-                               WHERE " . SshTrustApi::shownRequestSql('q') . " AND q.macs && ARRAY[d.mac::text]
-                                 AND ($priv OR NOT EXISTS (SELECT 1 FROM device_enroll_tokens tk WHERE tk.code = q.code AND tk.hidden))
-                               ORDER BY q.id DESC LIMIT 1) er ON true
              WHERE (? = 0 OR d.network_id = ?) AND (? = 0 OR b.id = ?)
              ORDER BY d.online DESC, d.last_seen_at DESC NULLS LAST, d.ip NULLS LAST, d.mac",
             [$network, $network, $deviceFilter, $deviceFilter]
         );
         $enrollLatest = [];   // aile → katalogdaki son katılım betiği sürümü (istek başına önbellek)
         foreach ($devices as &$device) {
+            $device += SshTrustApi::openRequestOf($requests, [$device['mac']]);
             $device['services'] = json_decode((string) $device['services'], true) ?: [];
             $device['shares'] = json_decode((string) $device['shares'], true) ?: [];
             $device['discoveries'] = json_decode((string) $device['discoveries'], true) ?: [];
@@ -337,6 +329,7 @@ final class NetworkApi
         $id = $request->arg('id');
         Db::value('SELECT 1 FROM net_devices WHERE id = ?', [$id]) ?? throw ApiError::notFound();
         $fields = self::fields($request);
+        AssetGroupScope::requireIdentityUnchanged($user, 'net_devices', (int) $id, $fields);
         if ($fields) {
             $sets = implode(', ', array_map(static fn($c) => "$c = ?", array_keys($fields)));
             Db::exec("UPDATE net_devices SET $sets WHERE id = ?", [...array_values($fields), $id]);
@@ -359,6 +352,7 @@ final class NetworkApi
     /** Ağın adı/notu/taramaya açık olup olmadığı. */
     public function updateNetwork(Request $request, array $user): array
     {
+        AnomaliesApi::requireFacilityWide($user);
         $id = $request->arg('id');
         Db::value('SELECT 1 FROM net_networks WHERE id = ?', [$id]) ?? throw ApiError::notFound();
         $sets = [];
@@ -400,6 +394,7 @@ final class NetworkApi
     /** Yalnız artık bağlı olmayan ağ (kayıtlarıyla birlikte) silinir; bağlı ağ bir sonraki taramada geri gelirdi. */
     public function deleteNetwork(Request $request, array $user): array
     {
+        AnomaliesApi::requireFacilityWide($user);
         $id = $request->arg('id');
         $network = Db::one('SELECT cidr::text AS cidr, attached, source FROM net_networks WHERE id = ?', [$id]) ?? throw ApiError::notFound();
         // Kendiliğinden bulunan blok (source arp/dhcp) her zaman silinebilir; yeniden kanıt görülürse yeniden eklenir.
@@ -431,6 +426,7 @@ final class NetworkApi
             self::changed();
             Audit::log($user, $request, 'network.scan.shares', implode(',', $ids));
         } else {
+            AnomaliesApi::requireFacilityWide($user);   // bütün ağlar taranır
             // Varlıklar ▸ «Şimdi tara» (with_services): bütün ağlarda varlık taraması, bitince çevrim içi cihazların servis
             // taraması (kullanıcı isteği 2026-11-24 — ayrı «Servisleri tara» düğmesi kalktı; bkz. worker netscan).
             Db::exec($request->input('with_services')
@@ -525,6 +521,9 @@ final class NetworkApi
             $ip = trim((string) $request->input('ip'));
             if ($ip !== '' && !filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
                 throw ApiError::badRequest('Geçersiz IPv4 adresi.');
+            }
+            if ($ip !== '' && DeviceWebProxyApi::isReservedAddress($ip)) {
+                throw ApiError::badRequest('Bu adres bir varlığa ait olamaz (döngü, bağlantı yereli ya da ayrılmış adres).');
             }
             $fields['ip'] = $ip === '' ? null : $ip;
         }

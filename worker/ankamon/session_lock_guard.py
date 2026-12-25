@@ -69,7 +69,7 @@ _DSN = "host={} port={} dbname={} user={} password={} connect_timeout=2".format(
     os.environ.get("PG_PASSWORD", ""),
 )
 
-_SQL = """SELECT s.id FROM sessions s JOIN users u ON u.id = s.user_id
+_SQL = """SELECT s.id, u.is_admin, u.features FROM sessions s JOIN users u ON u.id = s.user_id
            WHERE s.id = ANY(%s) AND s.expires_at > now() AND u.is_active AND s.locked_at IS NULL
              AND (u.idle_lock_minutes = 0
                   OR s.last_action_at > now() - make_interval(secs => u.idle_lock_minutes * 60 + %s))"""
@@ -78,6 +78,22 @@ _SQL = """SELECT s.id FROM sessions s JOIN users u ON u.id = s.user_id
 _tracked: "weakref.WeakKeyDictionary[tornado.websocket.WebSocketHandler, str]" = weakref.WeakKeyDictionary()
 _installed = False
 _timer = None
+
+# Bağlantının istediği yetki (yetki denetimi 2026-12-24): süreç kendi kuralını koyar — bağlantı → yetki atomları (hepsi gerekir;
+# bir öğe demetse içindekilerden biri yeter), boşsa denetlenmez. nginx auth_request yalnız el sıkışmada sorar: yetkisi sonradan
+# alınan kullanıcının açık ekranı/terminali kapanmadan sürüyordu.
+features_of = None
+FEATURE_CLOSE_CODE = 4403
+
+
+def _permitted(handler, is_admin: bool, features: set[str]) -> bool:
+    if is_admin or features_of is None:
+        return True
+    try:
+        needed = features_of(handler) or ()
+    except Exception:  # noqa: BLE001 — kuralı okunamayan bağlantıya dokunma
+        return True
+    return all(any(a in features for a in ((n,) if isinstance(n, str) else n)) for n in needed)
 
 
 def _session_of(handler) -> str | None:
@@ -88,12 +104,13 @@ def _session_of(handler) -> str | None:
     return hashlib.sha256(token.encode()).hexdigest() if token else None
 
 
-def _valid_sessions(ids: list[str]) -> set[str] | None:
+def _valid_sessions(ids: list[str]) -> dict[str, tuple[bool, set[str]]] | None:
+    """Geçerli oturumlar → (yönetici mi, yetki atomları)."""
     if psycopg is None:
         return None
     try:
         with psycopg.connect(_DSN, autocommit=True) as conn:
-            return {row[0] for row in conn.execute(_SQL, (ids, IDLE_GRACE_SECONDS)).fetchall()}
+            return {row[0]: (bool(row[1]), set(row[2] or ())) for row in conn.execute(_SQL, (ids, IDLE_GRACE_SECONDS)).fetchall()}
     except Exception as exc:  # noqa: BLE001 — veritabanı yoksa bağlantılara dokunma
         log.warning("oturum kilidi denetimi yapılamadı: %s", exc)
         return None
@@ -109,15 +126,18 @@ def check_now() -> int:
         return 0
     closed = 0
     for handler, sid in live.items():
-        if sid not in valid:
+        if sid not in valid or not _permitted(handler, *valid[sid]):
             _tracked.pop(handler, None)
             try:
-                handler.close(CLOSE_CODE, "Ankamon oturumu kilitlendi ya da kapandı")
+                if sid in valid:
+                    handler.close(FEATURE_CLOSE_CODE, "yetki")
+                else:
+                    handler.close(CLOSE_CODE, "Ankamon oturumu kilitlendi ya da kapandı")
                 closed += 1
             except Exception:  # noqa: BLE001
                 pass
     if closed:
-        log.info("oturum kilidi: %d WebSocket bağlantısı kapatıldı", closed)
+        log.info("oturum kilidi / yetki: %d WebSocket bağlantısı kapatıldı", closed)
     return closed
 
 

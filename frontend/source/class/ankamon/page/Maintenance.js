@@ -55,7 +55,9 @@ qx.Class.define("ankamon.page.Maintenance", {
       tab.add(tab.getUserData("page"));
       this.__tabs.add(tab);
     };
-    add("metrics", "Sensörler", "metrics", u => new ankamon.page.Metrics(u));
+    if (!user.restricted) {   // pano bütün tesisi gösterir; yalnız bazı varlık gruplarına yetkili kullanıcıda sunucu reddeder
+      add("metrics", "Sensörler", "metrics", u => new ankamon.page.Metrics(u));
+    }
     // Eklentiler Bakım'a sekme ekleyebilir (bkz. ankamon.ext.Extensions.addMaintenanceTab). Ahenk artık bir
     // eklenti (ext/ankamon-ahenk) ve kendi init'inde etkinse bu sekmeyi kaydeder; burada yalnız yetki bakılır.
     ankamon.ext.Extensions.maintenanceTabs().forEach(t => add(t.key, t.label, t.feature, t.create));

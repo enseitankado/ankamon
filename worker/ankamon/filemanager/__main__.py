@@ -362,6 +362,16 @@ class LocateHandler(tornado.web.RequestHandler):
         self.write({"device_id": hit[0], "path": hit[1]})
 
 
+class MountsHandler(tornado.web.RequestHandler):
+    """GET /mounts → {mounts: {<bağlama dizini>: cihaz id}}: o an bağlı cihazlar. Yalnız sunucu içinden (backend
+    Core\\FileManagerScope sorar); nginx'ten gelen istek X-Auth-User taşır, ona yok denir."""
+
+    def get(self):
+        if "X-Auth-User" in self.request.headers:
+            raise tornado.web.HTTPError(404)
+        self.write({"mounts": {os.path.basename(path): device_id for device_id, path in _mount_paths.items()}})
+
+
 async def _access(device_id: int):
     looked_up = await asyncio.to_thread(_lookup, device_id)
     if looked_up is None or not looked_up[2]:
@@ -397,6 +407,7 @@ def main() -> None:
     app = tornado.web.Application([
         (r"/mount/(\d+)", MountHandler),
         (r"/locate", LocateHandler),
+        (r"/mounts", MountsHandler),
         (r"/filemanager/api/resources", writes.ResourcesProxy, proxy),
         (r"/filemanager/api/resources/(archive|unarchive)", writes.ResourcesProxy, proxy),
     ])

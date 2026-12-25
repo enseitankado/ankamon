@@ -87,8 +87,9 @@ qx.Class.define("ankamon.page.Network", {
     if (this._user && this._user.is_admin) {
       this.__approveButton = bar.addTool({ label: "İstemcileri onayla", icon: "checkbox",
         tip: "Onay bekleyen istemcileri (katılım komutunu çalıştıranlar ve ağ taramasında yönetim servisi açık bulunan " +
-          "bilgisayarlar), Ankamon'un uzaktan güvenle yönetebileceği cihazlar olarak onaylar. İşaretli satır varsa yalnız onlar, " +
-          "yoksa onay bekleyen tüm istemciler onaylanır.",
+          "bilgisayarlar) listeler: Ankamon'un uzaktan güvenle yönetebileceği cihazlar olarak onaylar ya da reddedersiniz. İşaretli " +
+          "satır varsa yalnız onlar, yoksa onay bekleyenlerin tümü gelir. Reddedilmiş bir bilgisayara onay vermek için satırını " +
+          "işaretleyin.",
         handler: () => this.__approveClients() });
       this.__approveButton.exclude();  // onay bekleyen istemci yokken gizli (bkz. __updateActionState).
     }
@@ -226,18 +227,9 @@ qx.Class.define("ankamon.page.Network", {
         if (!d) {
           return null;
         }
+        // Onay bekleyen ve reddedilen istek: durum ve yapılacak iş (page.Devices.enrollStateHint).
         const managed = this.__managedFor(d);
-        if (!managed && d.enroll_request_id) {
-          // Ağ taramasıyla gelen istek (kullanıcı isteği 2026-12-09): yönetim servisi açık bilgisayar; onay = cihaz yönetici hesabıyla bağlanma.
-          return (d.enroll_request_source === "scan"
-            ? "Ağ taramasında bu bilgisayarın yönetim servisi açık bulundu. Onaylarsanız Ankamon ona Sistem ▸ Ayarlar ▸ Cihaz " +
-              "erişimi'ndeki cihaz yönetici hesabıyla bağlanmayı dener; cihazdaki parola farklıysa yönetilemez. Yönetmeyeceğiniz " +
-              "cihazı Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesinden reddedin; bir daha sorulmaz. "
-            : "Bu bilgisayar Ankamon'a katılma komutunu çalıştırdı ve güvenilir istemci olarak onayınızı bekliyor. Onay, " +
-              "Ankamon'un bu bilgisayarı uzaktan güvenle yönetebilmesi için gerekir. ") +
-            "Onaylamak üzere bu satırı seçip üstteki araç çubuğundan «İstemcileri onayla» düğmesine tıklamanız yeterlidir.";
-        }
-        return this.__managed ? ankamon.page.Devices.manageableCellHint(managed) : null;
+        return this.__managed ? (!managed && ankamon.page.Devices.enrollStateHint(d)) || ankamon.page.Devices.manageableCellHint(managed) : null;
       },
       sound: row => {
         const b = deviceRow(row) && this.__devices && this.__managedFor(this.__devices.get(row[0]));
@@ -731,17 +723,39 @@ qx.Class.define("ankamon.page.Network", {
     /**
      * "Yönetilebilir" hücresi (page.Devices.manageableText — tek kaynak); cihaz kayıtları okunamadıysa boş. Henüz cihaz
      * kaydı olmayan ama katılım komutunu çalıştırıp onay bekleyen istemci (NetworkApi enroll_request_id) "Onay bekliyor"
-     * gösterir (kullanıcı isteği 2026-12-01) — üstteki «İstemcileri onayla» düğmesiyle onaylanır.
+     * gösterir (kullanıcı isteği 2026-12-01), reddedilen "Hayır (reddedildi)" (kullanıcı isteği 2026-12-25) — ikisi de üstteki
+     * «İstemcileri onayla» düğmesiyle onaylanır.
      */
     __manageableCell(d) {
       if (!this.__managed) {
         return "";
       }
       const managed = this.__managedFor(d);
-      if (!managed && d && d.enroll_request_id) {
-        return "Onay bekliyor";
+      return (!managed && ankamon.page.Devices.enrollStateText(d)) || ankamon.page.Devices.manageableText(managed);
+    },
+
+    /**
+     * Varlığın onaylanabilecek katılım isteği (kullanıcı isteği 2026-12-25): cihaz kaydı yoksa varlık satırından, kaydı olup
+     * onaysızsa kayıttan; onaylı cihazda null. @return {Map|null} ClientApprovalDialog öğesi
+     */
+    __enrollItem(d) {
+      const managed = this.__managedFor(d);
+      const row = !managed ? d : managed.ssh_auth === "none" ? managed : null;
+      if (!row || !(row.enroll_request_id || row.enroll_rejected)) {
+        return null;
       }
-      return ankamon.page.Devices.manageableText(managed);
+      const rejected = !row.enroll_request_id;
+      return {
+        id: rejected ? row.enroll_rejected.id : row.enroll_request_id,
+        name: ankamon.ui.network.Ops.deviceName(d), ip: d.ip, mac: d.mac, os: d.os_guess, rejected,
+        scan: (rejected ? row.enroll_rejected.source : row.enroll_request_source) === "scan"
+      };
+    },
+
+    /** Varlıkların istekleri; kablolu ve Wi-Fi kartı ayrı satır olan bilgisayarın isteği bir kez. */
+    __enrollItems(devices) {
+      const seen = new Set();
+      return devices.map(d => this.__enrollItem(d)).filter(item => item && !seen.has(item.id) && seen.add(item.id));
     },
 
     /**
@@ -1232,12 +1246,13 @@ qx.Class.define("ankamon.page.Network", {
         const picked = this.__screensShown() ? this.__groupSource().length : count;
         this.__assetBar.setToolLabel(this.__groupButton, picked ? `Grup oluştur (${picked})` : "Grup oluştur");
       }
-      // "İstemcileri onayla": onay bekleyen istemci varken görünür, sayı rozetiyle; hiç yoksa gizli.
+      // "İstemcileri onayla": onay bekleyen istemci varken görünür, sayı rozetiyle. Bekleyen yokken yalnız reddedilmiş bir satır
+      // işaretliyse çıkar, sayısız (kullanıcı isteği 2026-12-25: reddedilene sonradan onay verilebilsin); yoksa gizli.
       if (this.__approveButton) {
         const pending = this.__pendingClients().length;
-        if (pending) {
+        if (pending || (count && this.__enrollItems(this.__checkedDevices()).length)) {
           this.__approveButton.show();
-          this.__assetBar.setToolLabel(this.__approveButton, `İstemcileri onayla (${pending})`);
+          this.__assetBar.setToolLabel(this.__approveButton, pending ? `İstemcileri onayla (${pending})` : "İstemcileri onayla");
         } else {
           this.__approveButton.exclude();
         }
@@ -1247,51 +1262,31 @@ qx.Class.define("ankamon.page.Network", {
       }
     },
 
-    /** Katılım komutunu çalıştırıp onay bekleyen (henüz cihaz kaydı olmayan) istemciler — NetworkApi enroll_request_id. */
+    /** Onay bekleyen istekler (reddedilenler sayılmaz) — «İstemcileri onayla»nın sayısı. */
     __pendingClients() {
-      if (!this.__devices) {
-        return [];
-      }
-      return Array.from(this.__devices.values()).filter(d => d && d.enroll_request_id && !this.__managedFor(d));
+      return this.__devices ? this.__enrollItems(Array.from(this.__devices.values())).filter(item => !item.rejected) : [];
     },
 
     /**
-     * İşaretli (varsa yalnız onlar, yoksa tümü) "Onay bekliyor" istemcilerini güvenilir istemci olarak onaylar
-     * (POST /ssh-trust/requests/{id}/approve). Onaydan sonra liste tazelenir; cihazlar "Evet (anahtar)" olur.
+     * İşaretli (varsa yalnız onlar, yoksa onay bekleyenlerin tümü) istemcileri onaylama / reddetme penceresi
+     * (ui.network.ClientApprovalDialog). Karardan sonra liste tazelenir; onaylanan cihazlar "Evet (anahtar)" olur.
      */
     async __approveClients() {
-      const checked = this.__checkedDevices().filter(d => d.enroll_request_id && !this.__managedFor(d));
+      const checked = this.__enrollItems(this.__checkedDevices());
       const list = checked.length ? checked : this.__pendingClients();
       if (!list.length) {
         ankamon.ui.Dialog.alert("Onay bekleyen istemci yok.");
         return;
       }
-      const names = list.map(d => "• " + qx.bom.String.escape(ankamon.ui.network.Ops.deviceName(d))).join("<br>");
-      // Ağ taramasıyla gelenlere Ankamon cihaz yönetici hesabıyla bağlanmayı dener (kullanıcı isteği 2026-12-09: onay bunu söyler).
-      const scanned = list.filter(d => d.enroll_request_source === "scan").length;
-      const ok = await ankamon.ui.Dialog.confirm("Aşağıdaki " + list.length + " istemci Ankamon'a güvenilir cihaz olarak " +
-        "eklensin ve uzaktan yönetime açılsın mı?<br><br>" + names + (scanned
-        ? "<br><br>Ağ taramasıyla bulunan cihazlara Ankamon, Sistem ▸ Ayarlar ▸ Cihaz erişimi'ndeki cihaz yönetici hesabıyla " +
-          "bağlanmayı dener (parola cihaza gönderilir). Cihazdaki parola farklıysa cihaz yönetilemez; yönetmeyeceğiniz cihazı " +
-          "(modem, başkasına ait bilgisayar…) onaylamayın."
-        : ""), "Onayla");
-      if (!ok) {
-        return;
-      }
-      let done = 0;
-      const errors = [];
-      for (const d of list) {
-        try {
-          await ankamon.io.Api.post("/ssh-trust/requests/" + d.enroll_request_id + "/approve", {});
-          done++;
-        } catch (e) {
-          errors.push(ankamon.ui.network.Ops.deviceName(d) + ": " + e.message);
+      const marked = new Set(this.__checkedDevices().filter(d => this.__enrollItem(d)).map(d => d.id));
+      if (await ankamon.ui.network.ClientApprovalDialog.open(list) && !this.isDisposed()) {
+        // Karar verilen satırların işareti kalkar: reddedilen satır işaretli kalınca düğme araç çubuğunda dururdu.
+        for (let row = 0; row < this.__model.getRowCount(); row++) {
+          if (this.__model.getValue(1, row) && marked.has(this.__model.getValue(0, row))) {
+            this.__model.setValue(1, row, false);
+          }
         }
-      }
-      await this._refresh();
-      if (errors.length) {
-        ankamon.ui.Dialog.alert(done + " istemci onaylandı. Şu istemciler onaylanamadı:<br>" +
-          qx.bom.String.escape(errors.join("\n")).replace(/\n/g, "<br>"));
+        await this._refresh();
       }
     },
 

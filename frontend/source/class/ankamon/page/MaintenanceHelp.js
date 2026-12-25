@@ -56,7 +56,8 @@ qx.Class.define("ankamon.page.MaintenanceHelp", {
     async _refresh() {
       // Algılama tablosu tür tanımlarından üretilir (çekirdek + eklentiler; yöneticinin sıklık ayarı yansır).
       try {
-        this.__kinds = (await ankamon.io.Api.get("/device-health")).kinds || null;
+        this.__kinds = this._can("anomalies.status") || this._can("anomalies.kinds")
+          ? (await ankamon.io.Api.get("/device-health")).kinds || null : null;
       } catch (e) {
         this.__kinds = null;
       }

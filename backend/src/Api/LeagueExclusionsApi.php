@@ -113,6 +113,7 @@ final class LeagueExclusionsApi
     /** Ligin o türden dışlananlarını verilen listeyle değiştirir (values: tam liste; boş = hiçbiri dışlanmaz). */
     public function update(Request $request, array $user): array
     {
+        AnomaliesApi::requireFacilityWide($user);
         [$league, $kind] = self::validatedLeagueKind($request->input('league'), $request->input('kind'));
         $values = [];
         foreach ((array) $request->input('values', []) as $v) {

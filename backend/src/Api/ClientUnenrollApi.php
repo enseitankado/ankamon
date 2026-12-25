@@ -68,7 +68,11 @@ final class ClientUnenrollApi
                     -- Yönetilebilir: çevrimiçi, yönetim bağlantısı açık ve onaylı (worker ssh_trust.approved_sql ile aynı ölçüt).
                     (b.online AND b.ip IS NOT NULL AND COALESCE(b.ssh_ok, false) AND t.auth IS NOT NULL AND t.auth <> 'none'
                      AND cardinality(t.host_keys) > 0 AND cardinality(t.pending_host_keys) = 0) AS manageable,
-                    (t.root_secret IS NOT NULL) AS own_password, b.preexisting
+                    (t.root_secret IS NOT NULL) AS own_password, b.preexisting,
+                    -- Katılımda «cihazda önceden ne vardı» bildirildi mi (göç 108'den sonra komutla eklenmiş): boş preexisting ancak o
+                    -- zaman «yoktu, Ankamon kurdu» demektir.
+                    EXISTS (SELECT 1 FROM device_enroll_requests r WHERE r.device_id = b.id AND r.source = 'enroll' AND r.status = 'approved'
+                             AND r.created_at >= (SELECT applied_at FROM schema_migrations WHERE name LIKE '108\\_%' LIMIT 1)) AS origin_known
                FROM devices b LEFT JOIN device_ssh_trust t ON t.device_id = b.id
               WHERE b.id = ANY(?::int[]) ORDER BY 2",
             [$default, '{' . implode(',', $ids) . '}']
@@ -90,12 +94,19 @@ final class ClientUnenrollApi
                 if ($mine && count($it['kept']) === count($mine)) {
                     continue;
                 }
+                // Uzaktan yönetim servisini (OpenSSH) Ankamon kurduysa kaldırma onu da siler (kullanıcı kararı 2026-12-24): madde seçili
+                // gelir. Kimin kurduğu bilinmeyen cihaz varsa seçim kullanıcıya kalır. Son söz cihazdaki kayıttadır (service.ps1/.sh).
+                if ($it['id'] === 'service' && !array_filter($mine, static fn(array $d): bool => !$d['origin_known']
+                        && !in_array('service', self::pgList($d['preexisting'] ?? ''), true))) {
+                    $it['default'] = true;
+                }
             }
             unset($it['keep_preexisting']);
             $items[] = $it;
         }
         foreach ($devices as &$d) {
             $d['preexisting'] = self::pgList($d['preexisting'] ?? '');
+            unset($d['origin_known']);
         }
         unset($d);
         return [

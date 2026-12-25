@@ -81,6 +81,13 @@ qx.Class.define("ankamon.ui.network.JoinedClientNotices", {
       }
     },
 
+    /** Bir istek başka yerden sonuçlandırıldı (Varlıklar, Cihaz güveni): kartlar sıradaki yoklamayı beklemeden yenilenir. */
+    refresh() {
+      if (this.__timer) {
+        this.__poll();
+      }
+    },
+
     async __poll() {
       if (this.__busy) {
         return;
@@ -99,7 +106,11 @@ qx.Class.define("ankamon.ui.network.JoinedClientNotices", {
           this.__seen.add(e.key);
           this.__show(e);
         });
-        if (fresh.length) {
+        // Başka yerden onaylanan ya da reddedilen isteğin «onay bekliyor» kartı kalkar (kullanıcı isteği 2026-12-25).
+        const open = res.pending_ids && new Set(res.pending_ids);
+        const closed = open ? [...this.__cards.entries()].filter(item => item[1].request && !open.has(item[1].request)) : [];
+        closed.forEach(item => this.__remove(item[0]));
+        if (fresh.length || closed.length) {
           qx.event.message.Bus.dispatchByName(this.CHANGED);
         }
       } catch (e) {
@@ -143,27 +154,32 @@ qx.Class.define("ankamon.ui.network.JoinedClientNotices", {
       const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(6));
       if (pending) {
         const approve = new qx.ui.form.Button("Onayla").set({ toolTipText: "Bu bilgisayarı güvenilir istemci olarak onaylar" });
-        approve.addListener("execute", async () => {
-          approve.setEnabled(false);
+        // Reddet (kullanıcı isteği 2026-12-25): önceden kart yalnız kapatılabiliyordu, istek beklemede kalıyordu.
+        const reject = new qx.ui.form.Button("Reddet").set({ toolTipText: "Bu bilgisayar eklenmez, Ankamon ona bağlanmaz ve yeniden " +
+          "sormaz. Sonradan Varlıklar'da satırı işaretlenip «İstemcileri onayla» ile onaylanabilir." });
+        const decide = async what => {
+          [approve, reject].forEach(b => b.setEnabled(false));
           try {
-            await ankamon.io.Api.post(`/ssh-trust/requests/${e.request_id}/approve`, {});
+            await ankamon.io.Api.post(`/ssh-trust/requests/${e.request_id}/${what}`, {});
             this.__remove(e.key);
+            qx.event.message.Bus.dispatchByName(this.CHANGED);
             this.__poll();
           } catch (err) {
-            if (!approve.isDisposed()) {
-              approve.setEnabled(true);
-            }
+            [approve, reject].filter(b => !b.isDisposed()).forEach(b => b.setEnabled(true));
             ankamon.ui.Dialog.error(err);
           }
-        });
+        };
+        approve.addListener("execute", () => decide("approve"));
+        reject.addListener("execute", () => decide("reject"));
         row.add(approve);
+        row.add(reject);
       }
       const show = new qx.ui.form.Button("Varlıklar'da göster");
       // Varlıklar'ı açıp bu istemcinin satırını işaretli, seçili ve görünür getirir (kullanıcı isteği 2026-12-10; bkz. page.Network openWith).
       show.addListener("execute", () => qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "network", focusMac: e.mac }));
       row.add(show);
       card.add(row);
-      this.__cards.set(e.key, { card, mac: e.mac });
+      this.__cards.set(e.key, { card, mac: e.mac, request: pending ? e.request_id : null });
       this.__ensureBox().addAt(card, 1);
       this.__layout();
     },

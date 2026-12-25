@@ -12,6 +12,8 @@ foreach ($p in @('ankamon-dagit-*', 'ankamon-geri-*', 'ankamon-topla-*')) {
 }
 # Bileşen sürüm izleri (kullanıcı isteği 2026-12-21; worker executor/components.py).
 if (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Ankamon\Bilesenler') { Remove-Item -LiteralPath 'HKLM:\SOFTWARE\Ankamon\Bilesenler' -Recurse -Force -ErrorAction SilentlyContinue; $n++ }
+# «Log göndermeyi dene» işleminin Uygulama günlüğüne kaydettiği olay kaynağı.
+try { if ([Diagnostics.EventLog]::SourceExists('Ankamon')) { [Diagnostics.EventLog]::DeleteEventSource('Ankamon'); $n++ } } catch { }
 if ((Test-Path -LiteralPath $d) -and -not @(Get-ChildItem -LiteralPath $d -Force).Count) { Remove-Item -LiteralPath $d -Force }
 if ($n) { 'Dosyalar menüsünün cihazdaki betikleri ve geçici dosyaları silindi.' } else { 'Cihazda silinecek dosya izi yok.' }
 exit 0

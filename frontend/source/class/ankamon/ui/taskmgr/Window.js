@@ -124,7 +124,9 @@ qx.Class.define("ankamon.ui.taskmgr.Window", {
       bar.add(b);
       return b;
     };
-    btn("▸ Yeni görev çalıştır", () => this.runTask(), "Cihazda bir program/komut başlatır");
+    if (this.can("shell")) {   // yeni görev serbest komuttur (sunucu: worker screen/taskmgr.py _OP_FEATURES)
+      btn("▸ Yeni görev çalıştır", () => this.runTask(), "Cihazda bir program/komut başlatır");
+    }
     this.__endBtn = btn("✕ Görevi sonlandır", () => this.__endSelected(), "Seçili işlemi sonlandırır (Delete)");
     this.__ecoBtn = btn("🍃 Verimlilik modu", () => this.__ecoSelected(), "Seçili işlemin önceliğini ve disk önceliğini en düşüğe alır");
     const view = new qx.ui.menu.Menu();
@@ -237,6 +239,11 @@ qx.Class.define("ankamon.ui.taskmgr.Window", {
     __onTopBox: null,
     __pendingServices: null,
     __refreshTimer: null,
+
+    can(feature) {
+      const user = this.getUser();
+      return user.is_admin || (user.features || []).includes(feature);
+    },
 
     getUser() {
       return this.__user;

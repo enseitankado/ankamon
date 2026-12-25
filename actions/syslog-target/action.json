@@ -5,6 +5,7 @@
   "feature": "actions",
   "confirm": true,
   "timeout": 180,
+  "tracks_packages": true,
   "server_env": ["log_client"],
   "params": [
     {"key": "HOST", "label": "Log sunucusu (ad ya da IP)", "type": "text", "default": "", "default_from": "ankamon_mdns_name",
