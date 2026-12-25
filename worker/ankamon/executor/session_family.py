@@ -65,8 +65,8 @@ POWERSHELL_BOOT = "$s = $input | Out-String; iex ([Text.Encoding]::UTF8.GetStrin
 _BASH_STDIN = ("f=$(mktemp /dev/shm/ankamon-is.XXXXXX 2>/dev/null || mktemp) || exit 97\n"
                "trap 'rm -f \"$f\"' EXIT\n"
                "cat > \"$f\" || exit 97\n"
-               "bash \"$f\" </dev/null\n")
-BASH_COMMAND = "bash -c " + shlex.quote(_BASH_STDIN)
+               "\"$0\" \"$f\" </dev/null\n")      # $0: seçilen kabuk (bkz. platforms.posix_command)
+BASH_COMMAND = platforms.posix_command(_BASH_STDIN)
 
 # Windows yerel hesap adı (net user kuralları): denetim karakteri ve " / \ [ ] : ; | = , + * ? < > @ içermez, en çok 64
 # karakter; boşluk ve Türkçe harf olabilir (ör. "Konferans Salonu"). Değer betiğe base64'ten açılarak gider.

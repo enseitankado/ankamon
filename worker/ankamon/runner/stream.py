@@ -161,7 +161,8 @@ def remote_command(body: str, env: dict | None, shell: str = "bash", secret: boo
         if secret or len(cmd) > _MAX_POWERSHELL_CMDLINE:
             return platforms.powershell_agent(script)
         return cmd, None
-    return "bash -c " + shlex.quote(_wrapper(body, env)), None
+    from .. import platforms
+    return platforms.posix_command(_wrapper(body, env)), None
 
 
 def _feed(pipe, data: bytes) -> None:

@@ -38,6 +38,7 @@ import base64
 import json
 import logging
 import os
+import shlex
 
 log = logging.getLogger(__name__)
 
@@ -339,3 +340,11 @@ POWERSHELL_BOOT = (
     "$r = New-Object System.IO.StreamReader($i, (New-Object System.Text.UTF8Encoding $false)); "
     "$b = ''; while (($l = $r.ReadLine()) -ne $null -and $l -ne '') { $b += $l }; "
     "iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b)))")
+
+
+def posix_command(script: str) -> str:
+    """Linux/macOS'ta betiği çalıştıracak SSH komut satırı: bash ile, bash kurulu değilse (Alpine…) sh ile. Önceden bash'sız cihaza
+    istemci ekleniyor ama hiçbir iş, kaldırma bile çalışmıyordu («sh: bash: not found»): Ankamon'un anahtarı cihazda kalıyordu
+    (istemci denetimi 2026-12-25). Betikte $0 seçilen kabuğun yoludur."""
+    return ("sh -c " + shlex.quote('k=$(command -v bash || command -v sh); k=${k:-/bin/sh}; exec "$k" -c "$1" "$k"')
+            + " ankamon " + shlex.quote(script))
