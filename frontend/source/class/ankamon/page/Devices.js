@@ -608,6 +608,8 @@ qx.Class.define("ankamon.page.Devices", {
         "onaysız": "Yönetici bu cihazı henüz onaylamadı; Ankamon bağlanmıyor. Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesinden onaylanır. " + own,
         "yönetim kimliği değişti": "Cihaz kayıtlı olandan farklı bir cihaz yönetim kimliği gösteriyor; güvenlik için bağlanılmıyor. İmajı yenilendiyse yeni " +
           "cihaz yönetim kimliği Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesinden «Kimliği onayla» ile kabul edilir.",
+        "yavaş yanıt veriyor": "Cihaz açık ve Ankamon'un bağlantısını kabul ediyor, ama oturum bilgisini süresinde veremiyor: bilgisayar " +
+          "çok yavaş ya da şu an çok meşgul. Anahtarı ya da parolayı değiştirmek gerekmez; cihaz rahatlayınca kendiliğinden «Evet» olur.",
         // Kullanıcı isteği 2026-12-07: ortak parolayla yönetilebilecek cihazın SSH güveninde onay beklediği ve onayın yolu açıkça yazılır.
         "anahtar": "Cihaz açık ama Ankamon'un anahtarını kabul etmiyor (imajı yenilenince Ankamon'un anahtarı silinmiş olabilir). " +
           "Cihaz ortak parolayla yönetilebilir, ancak Cihaz güveni'nde bu cihaza parolayla bağlanma onayı yok.\n\n" +
@@ -642,6 +644,7 @@ qx.Class.define("ankamon.page.Devices", {
      * servis kapalı ya da giriş reddediliyor — hemen «Hayır (yöntem)». Kapalı cihazda kararlı ölçü (kullanıcı isteği
      * 2026-11-24): daha önce en az bir kez başarılı oturum yoklaması (session_checked_at; worker tasks/session_probe yalnız
      * başarılı girişte yazar) varsa «Evet (yöntem)».
+     * Giriş reddedilmeyip yoklama süresinde bitmiyorsa (DevicesApi ssh_slow) «yavaş yanıt veriyor» (kullanıcı isteği 2026-12-26).
      */
     manageableText(device) {
       if (!device || device.passive) {
@@ -656,6 +659,9 @@ qx.Class.define("ankamon.page.Devices", {
       }
       if (device.manageable ?? device.online) {
         return `Evet (${method})`;
+      }
+      if (device.ssh_slow) {
+        return "Hayır (yavaş yanıt veriyor)";
       }
       if (device.ssh_login_failing || (device.alive ?? device.online)) {
         return `Hayır (${method})`;
@@ -747,6 +753,12 @@ qx.Class.define("ankamon.page.Devices", {
         (latest !== null && latest !== undefined ? latestDate : "") + ".";
     },
 
+    /** Ağ kartı bilgisi taze mi: okunma anı netifs_at (Windows'ta oturumdan daha seyrek okunur — göç 137), yoksa oturum yoklaması. */
+    netifsFresh(device) {
+      const at = device.netifs_at || device.session_checked_at;
+      return !!(device.netifs && at) && Date.now() / 1000 - at < ankamon.page.Devices.CABLE_FRESH_S;
+    },
+
     /**
      * "Wi-Fi" sütunu (ui.FactsView.wifiStatus kuralı). Bağlı/bağlı değil ve ağ adı, oturum yoklaması tazeyse
      * (netifs, 30 sn — CABLE_FRESH_S) ondan alınır; donanım bilgisi (facts) yalnız ilk tanınmada/Bilgi kartında
@@ -754,8 +766,7 @@ qx.Class.define("ankamon.page.Devices", {
      */
     wifiText(device) {
       const f = device.facts || {};
-      const fresh = device.netifs && device.session_checked_at &&
-        Date.now() / 1000 - device.session_checked_at < ankamon.page.Devices.CABLE_FRESH_S;
+      const fresh = this.netifsFresh(device);
       const live = fresh && (device.netifs.ifaces || []).find(i => i.kind === "wifi");
       const merged = live ? Object.assign({}, f, live.state === 100
         ? { wifi_state: "connected", wifi_ssid: live.ssid || live.connection || "" }
@@ -768,8 +779,7 @@ qx.Class.define("ankamon.page.Devices", {
       if (!device.online) {
         return "";
       }
-      const fresh = device.netifs && device.session_checked_at &&
-        Date.now() / 1000 - device.session_checked_at < ankamon.page.Devices.CABLE_FRESH_S;
+      const fresh = this.netifsFresh(device);
       if (fresh) {
         if (!wired.length) {
           return "Kart yok";

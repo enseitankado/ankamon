@@ -34,6 +34,7 @@ class WindowsScripts(unittest.TestCase):
         """Windows 7 / Server 2008 R2'de de çalışması gereken betiklerde PowerShell 3 söz dizimi olmamalı: betiğin tamamı
         ayrıştırılamaz (sınama 2026-12-24: cihaz kuruluyor ama «Yönetilebilir: Hayır» kalıyordu)."""
         for rel in ("enroll/enroll-windows.ps1", "session/eski_windows.ps1", "session/facts.ps1", "session/probe.ps1",
+                    "session/probe_oturum.ps1", "session/probe_ayrinti.ps1",
                     "session/whoami.ps1", "session/accounts.ps1", "actions/syslog-target/run.ps1", "actions/wake-on-lan/run.ps1"):
             path = os.path.join(_EXT, rel)
             if not os.path.isfile(path):
@@ -42,6 +43,23 @@ class WindowsScripts(unittest.TestCase):
                 bad = [n for n, line in enumerate((re.sub(r"\s# .*", "", x) for x in f), 1) if not line.lstrip().startswith("#")
                        and re.search(r"\s-(notin|in|shl|shr)\s|\sforeach\s*\([^)]*\)\s*\{[^{}]*\}\s*\|", line)]
             self.assertEqual(bad, [], rel)
+
+    def test_light_probe_loads_no_module(self):
+        """30 sn'de bir çalışan yoklama yalnız WMI okur; uyumluluk bölümü de sürüm denetiminin içindedir (kullanıcı isteği 2026-12-26:
+        modül yükleyen komutlar yavaş dizüstünde yoklamayı 20 sn'lik sınırın üstüne çıkarıyordu)."""
+        session = os.path.join(_EXT, "session")
+        if not os.path.isfile(os.path.join(session, "probe_oturum.ps1")):
+            self.skipTest("Windows eklentisi yok")
+
+        def code(name):
+            with open(os.path.join(session, name), encoding="utf-8-sig") as f:
+                return [x for x in f.read().splitlines() if x.strip() and not x.lstrip().startswith("#")]
+        self.assertEqual(code("probe.ps1"), ["exit 0"])
+        light = "\n".join(code("probe_oturum.ps1"))
+        self.assertNotRegex(light, r"Get-(Cim|Net|Command|Disk|ScheduledTask|PnpDevice)|^\s*exit\b")
+        compat = code("eski_windows.ps1")
+        self.assertRegex(compat[0], r"^if \(\$PSVersionTable\.PSVersion\.Major -lt 3 -or .*OSVersion\.Version -lt \[version\]'6\.2'\) \{$")
+        self.assertEqual(compat[-1], "}")
 
 
 if __name__ == "__main__":

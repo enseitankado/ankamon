@@ -224,6 +224,40 @@ class ProbeTest(_Fixture):
         self.assertEqual((res[1]["user"], res[1]["locked"]), ("Konferans Salonu", True))   # konsolda değil: giriş ekranı
         self.assertEqual((res[2]["user"], res[2]["locked"]), ("ali", False))
 
+    def _details(self):
+        with open(os.path.join(self.tmp.name, "windows", "session", "probe_ayrinti.ps1"), "w", encoding="utf-8") as f:
+            f.write("'ayrıntı betiği'\n")
+
+    def test_details_only_when_asked(self):
+        """Hafif yoklama her tur, ayrıntı yalnız istenen cihazda (kullanıcı isteği 2026-12-26)."""
+        self._details()
+        calls = {}
+
+        def fake_run(hosts, user, password, **kw):
+            for h in hosts:
+                calls[h["id"]] = (_payload(kw["stdin"]), kw["timeout"])
+            return {h["id"]: _res(stdout="") for h in hosts}
+
+        devices = [{"device_id": i, "ip": f"192.0.2.{i}"} for i in (1, 2)]
+        with mock.patch.object(ansible_gate, "run", side_effect=fake_run):
+            res = session_probe.probe_many(devices, "root", "p", families={1: "windows", 2: "windows"}, details={2})
+        self.assertIn("probe betiği", calls[1][0])
+        self.assertIn("ayrıntı betiği", calls[2][0])
+        self.assertEqual((res[1]["details"], res[2]["details"]), (False, True))
+        self.assertEqual({t for _p, t in calls.values()}, {45})
+
+    def test_extension_without_details_script_reads_everything(self):
+        with mock.patch.object(ansible_gate, "run", return_value={1: _res(stdout="")}):
+            res = session_probe.probe_many([{"device_id": 1, "ip": "192.0.2.1"}], "root", "p", families={1: "windows"})
+        self.assertTrue(res[1]["details"])
+
+    def test_powershell_gets_at_least_45_seconds(self):
+        with mock.patch.object(ansible_gate, "run_one", return_value=_res(stdout="ali")) as gate:
+            session_family.run({"ip": "192.0.2.5"}, "root", "p", "windows", "whoami", timeout=20)
+            self.assertEqual(gate.call_args.kwargs["timeout"], 45)
+            session_family.run({"ip": "192.0.2.5"}, "root", "p", "windows", "whoami", timeout=300)
+            self.assertEqual(gate.call_args.kwargs["timeout"], 300)
+
 
 class _Events:
     def __init__(self):
