@@ -140,6 +140,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
           shadowColor: light ? "rgba(0,0,0,0.16)" : "rgba(0,0,0,0.45)"
         })
       });
+      widget.getContentElement().addClass("ank-panel"); // temanın skin'i çubuğu yeniden biçimleyebilsin (theme.AnkamonSet 12)
       return { hover: shade(0.13), pressed: shade(0.2), text: light ? "#242424" : "#f2f2f2" };
     },
 

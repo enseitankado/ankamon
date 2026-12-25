@@ -55,7 +55,7 @@ final class AuthApi
         'qx-tangible-light', 'qx-tangible-dark',
         'fluent-light', 'fluent-dark', 'silverblue', 'graydient', 'darktheme', 'bernstein', 'mobile',
         'macos-light', 'ankamon-taze', 'ankamon-1', 'ankamon-2', 'ankamon-3', 'ankamon-4', 'ankamon-5', 'ankamon-6', 'ankamon-7',
-        'ankamon-8', 'ankamon-9', 'ankamon-10', 'ankamon-11',
+        'ankamon-8', 'ankamon-9', 'ankamon-10', 'ankamon-11', 'ankamon-12',
         'macos-dark', 'gnome-light', 'gnome-dark', 'ubuntu',
     ];
 

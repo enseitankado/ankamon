@@ -4,7 +4,7 @@
  */
 
 /**
- * «Ankamon 1 … 11» temaları (kullanıcı isteği 2026-12-20): her biri kullanıcının verdiği bir örnek görselin renklerini, köşe
+ * «Ankamon 1 … 12» temaları (kullanıcı isteği 2026-12-20): her biri kullanıcının verdiği bir örnek görselin renklerini, köşe
  * yuvarlaklığını, gölgesini ve sol menü düzenini taşır. Fluent görünümünün üstüne üç katman:
  *   1. renk teması — vurgu rampası (Derive.colors) + grilerin temanın koyu/açık uçları arasına taşınması (tint) + tek tek renkler (colors),
  *   2. skin — qx süslerinin (qx-button-box, qx-window…) ve kabuğun CSS'i; yalnız gövdede ank-N sınıfı varken geçerli,
@@ -20,7 +20,8 @@ qx.Class.define("ankamon.theme.AnkamonSet", {
   statics: {
     /* nav: logo (dots: önünde pencere noktaları | title), user (top|bottom|bar), duo (solda ayrı simge şeridi), box (son kök açık kutuda), search (top|low),
        kidIcons, expander (chevron|plus|solid: dolu üçgen, ağaçta solda), badges (grup sayısı rozet), bars (kök satırlar başlık şeridi), appIcon (logo mavi karede, yazı iki tonlu), userBox (kullanıcı çerçeveli kutuda),
-       captions (ağaçta «Gruplar» başlığı), split (son kökten önce çizgi), railText (katlıyken simgenin altında adı), vars (CSS değişkenleri; adlar ui.TazeNav CSS'inde). */
+       captions (ağaçta «Gruplar» başlığı), split (son kökten önce çizgi), railText (katlıyken simgenin altında adı),
+       hues (kök simgeler öğeye özgü renkte yuvarlak diskte), vars (CSS değişkenleri; adlar ui.TazeNav CSS'inde). */
     SPECS: {
       // Koyu lacivert kart, açık arama/seçim kutuları, pencere noktaları, altta açık kutu.
       1: {
@@ -200,12 +201,46 @@ qx.Class.define("ankamon.theme.AnkamonSet", {
             "on-bg": "linear-gradient(90deg,#F2761E 0 3px,transparent 3px),linear-gradient(90deg,rgba(242,118,30,.32),rgba(242,118,30,.08))", "on-fg": "#FFFFFF",
             line: "rgba(110,200,195,.3)", sep: "rgba(110,200,195,.22)", "inp-bg": "rgba(6,20,24,.55)", "inp-fg": "#E9F4F3", "inp-bd": "rgba(95,190,190,.35)",
             ic: "#7FE0D8", "kid-ic": "#F5A05A", "bar-row": "rgba(95,190,190,.09)", badge: "rgba(242,118,30,.18)", "badge-fg": "#FFB277", rr: "6px", rh: "30px" } }
+      },
+      // Kil ve cam: soğuk gri degrade sayfada kabartma beyaz yüzeyler (ışık sol üstten), içe gömük giriş kutuları, kobalt degrade birincil düğme;
+      // menü arduvaz mavisi kil panel: pencere noktaları, renkli yuvarlak kök simgeler, mercan halkalı beyaz hap etkin öğe.
+      // (Kullanıcının ornektema klasörü 2026-12-25: cam denetimler, kil biçimli 3B pencereler, kabartma arayüz takımları.)
+      12: {
+        accent: "#2B4BEE", tint: ["#1B2036", "#FCFDFE"], font: ["Open Sans", "Noto Sans", "Segoe UI", "Helvetica Neue", "Arial", "sans-serif"],
+        app: { bg: "#DCE4EA", nav: "#D9E2E8", border: "#C7D1DB", text: "#1F2439", muted: "#4B546A", header: "#E6ECF1", ok: "#086339", warn: "#8A4200", error: "#B21F2B" },
+        colors: { "light-background": "#C7D1DB", "table-row-background-selected": "#E0E7FF", "table-row-background-focused": "#E0E7FF",
+          "table-row-background-focused-selected": "#D3DDFF" },
+        // Düğmenin derinliği içeride: kapsayıcısı çoğu yerde tam düğme kadar yüksek, büyük dış gölge altta düz kesiliyor.
+        skin: ".qx-button-box,.qx-button-box-hovered,.qx-button-box-pressed{border-radius:12px!important;border-color:#C6D1DC!important;background:linear-gradient(165deg,#FFFFFF,#E9EEF3)!important;" +
+          "box-shadow:0 1px 3px rgba(84,104,128,.22),inset 0 -2px 3px rgba(84,104,128,.16),inset 0 1px 0 #FFFFFF!important}" +
+          ".qx-button-box-hovered{border-color:#7F95F6!important;box-shadow:0 2px 6px rgba(43,75,238,.22),inset 0 -2px 3px rgba(43,75,238,.12),inset 0 1px 0 #FFFFFF!important}" +
+          ".qx-button-box-pressed{border-color:#7F95F6!important;background:#E4EAF0!important;box-shadow:inset 2px 2px 5px rgba(84,104,128,.42),inset -2px -2px 4px #FFFFFF!important}" +
+          ".qx-primary-button-box,.qx-primary-button-box-hovered,.qx-primary-button-box-pressed{border-radius:12px!important;border-color:transparent!important;" +
+          "background:linear-gradient(100deg,#1C72DE,#3036F0)!important;box-shadow:0 4px 10px rgba(43,75,238,.38),inset 0 1px 0 rgba(255,255,255,.4)!important}" +
+          ".qx-primary-button-box-hovered{background:linear-gradient(100deg,#1763C6,#2429D6)!important}" +
+          ".qx-primary-button-box-pressed{background:linear-gradient(100deg,#1455AC,#1F24BE)!important;box-shadow:inset 0 2px 6px rgba(10,16,80,.5)!important}" +
+          ".qx-textfield,.qx-textfield-hovered,.qx-textfield-common,.qx-textfield-focused,.qx-textfield-disabled,.qx-textfield-invalid,.qx-comboboxfield{border-radius:10px!important}" +
+          ".qx-textfield,.qx-textfield-hovered,.qx-textfield-common,.qx-comboboxfield{box-shadow:inset 2px 2px 4px rgba(84,104,128,.24),inset -1px -1px 2px #FFFFFF!important}" +
+          ".qx-window{border-radius:20px!important;border:1px solid #FFFFFF!important;box-shadow:0 24px 56px rgba(48,60,92,.36),0 2px 6px rgba(48,60,92,.16)!important}" +
+          ".qx-popup{border-radius:12px!important;box-shadow:0 12px 30px rgba(48,60,92,.28),0 0 0 1px rgba(120,140,164,.24)!important}" + // menüler
+          // Araç çubukları cam şerit (ui.devices.ActionBar.panelLook).
+          ".ank-panel{border-radius:16px!important;border-color:#FFFFFF!important;background:linear-gradient(180deg,#FFFFFF 0%,#EFF3F7 45%,#E0E7ED 100%)!important;" +
+          "box-shadow:0 0 0 1px rgba(120,140,164,.28),2px 4px 10px rgba(84,104,128,.26),inset 0 -2px 4px rgba(84,104,128,.12)!important}" +
+          ".ank-stage .qx-table-header-column-button{background:transparent!important}",
+        stage: { bd: "#FFFFFF", bg: "linear-gradient(150deg,#FFFFFF 0%,#F6F8FA 50%,#EBF0F4 100%)",
+          page: "radial-gradient(70% 80% at 0% 0%,rgba(255,255,255,.85) 0%,rgba(255,255,255,0) 100%),linear-gradient(155deg,#E3EAEF 0%,#CBD5DC 60%,#C2CED6 100%)" },
+        nav: { logo: "dots", user: "bottom", search: "top", hues: true, badges: true, kidIcons: true,
+          vars: { font: "'Ankamon Simge','Open Sans','Noto Sans'", card: "linear-gradient(160deg,#525B7A 0%,#454D69 48%,#3A415A 100%)", fly: "linear-gradient(160deg,#4C5472,#3C435D)",
+            "card-sh": "3px 5px 12px rgba(58,74,98,.34),-2px -2px 6px rgba(255,255,255,.7),inset 0 1px 0 rgba(255,255,255,.3)", bd: "#6C7596", rad: "20px", fg: "#F5F7FC", mut: "#CFD5E6",
+            hov: "rgba(255,255,255,.12)", "on-bg": "linear-gradient(150deg,#FFFFFF,#EDF0F5)", "on-fg": "#252B45", "on-sh": "inset 0 0 0 2px #FF6B5E,0 4px 10px rgba(20,24,44,.38)",
+            line: "rgba(255,255,255,.3)", sep: "rgba(255,255,255,.2)", "inp-bg": "rgba(26,30,50,.36)", "inp-fg": "#FFFFFF", "inp-bd": "transparent",
+            "inp-sh": "inset 2px 2px 5px rgba(16,19,36,.45),inset -1px -1px 1px rgba(255,255,255,.18)", "kid-ic": "#8FEBD4", badge: "#CDBBF7", "badge-fg": "#252B45", rr: "999px", rh: "33px" } }
       }
     },
 
     __built: {},
 
-    /** @return {Object} qx Meta teması (n: 1…11) */
+    /** @return {Object} qx Meta teması (n: 1…12) */
     theme(n) {
       if (this.__built[n]) {
         return this.__built[n];

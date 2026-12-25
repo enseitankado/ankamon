@@ -115,6 +115,7 @@ qx.Class.define("ankamon.ui.ThemePicker", {
       ".ankp.kart.bars .ankp-row.top:not(.sel){background:var(--k-bar-row)}",
       ".ankp.kart.box .ankp-row.end{background:var(--k-box-bg);color:var(--k-box-fg);margin-top:5px}",
       ".ankp.kart.tiles .ankp-row i,.ankp.kart.duotone .ankp-row i{outline:3px solid #F0F2F6}.ankp.kart.duotone .ankp-row i{outline-color:var(--k-tile)}.ankp.kart.tiles .ankp-row.sel i{outline:0}",
+      ".ankp.kart.hues .ankp-row.top i{width:12px;height:12px;border-radius:50%;opacity:1;background:#7CC4F8}.ankp.kart.hues .ankp-row.in i{background:#45DDB9}.ankp.kart.hues .ankp-row.end i{background:#FFD23F}",
       ".ankp.kart .ankp-main{border:1px solid var(--stage-bd);border-radius:min(var(--k-rad),14px);background:var(--stage);box-shadow:var(--k-card-sh)}"
     ].join(""),
 
@@ -186,7 +187,7 @@ qx.Class.define("ankamon.ui.ThemePicker", {
         if (stage.bg) {
           vars.panel = "transparent";
         }
-        cls += " kart" + ["duo", "box", "tiles", "duotone", "caps", "bars"].filter(k => layout[k]).map(k => " " + k).join("") + (spec ? ` ankp-${entry.ank}` : "");
+        cls += " kart" + ["duo", "box", "tiles", "duotone", "caps", "bars", "hues"].filter(k => layout[k]).map(k => " " + k).join("") + (spec ? ` ankp-${entry.ank}` : "");
         navHtml = (layout.duo ? `<div class="ankp-bar">${"<i></i>".repeat(5)}</div>` : "") + '<div class="ankp-list"><div class="ankp-logo">' +
           (layout.logo === "dots" ? ["#F0655A", "#F6BE4F", "#62C554"].map(c => `<i style="background:${c}"></i>`).join("") : "") + "Ankamon</div>" +
           '<div class="ankp-find">Menüde ara…</div>' + row("Genel bakış", "top") + row("Ağ", "top in") +
