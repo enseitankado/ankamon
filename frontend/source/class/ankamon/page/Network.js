@@ -518,7 +518,7 @@ qx.Class.define("ankamon.page.Network", {
     __shownScope() {
       const col = this.__model.getSortColumnIndex();
       const live = col >= 2 && !!(this.__columns[col - 2] || {}).live;
-      const shown = this.__shownDevices || [];
+      const shown = (this.__shownDevices || []).concat(this.__collapsedManaged || []);
       const assets = live ? shown.slice().sort(ankamon.page.Network.defaultOrder) : shown;
       return { rank: new Map(this.__managedOf(assets).map((b, i) => [b.id, i])), sorted: col >= 2 && !live, live };
     },
@@ -672,6 +672,8 @@ qx.Class.define("ankamon.page.Network", {
     __visibleOpen: false,
     __visibleTapAt: 0,
     __collapsedCount: 0,
+    /** Özet satırında toplanan varlıklardan istemcisi kurulu olanlar: listede yokken de Ekranlar'da görünürler. */
+    __collapsedManaged: null,
     __focusMac: null,
     __focusUntil: 0,
     __expanded: null,
@@ -1072,16 +1074,17 @@ qx.Class.define("ankamon.page.Network", {
       }
 
       // Yalnız görünür varlıklar varsayılan listede tek özet satırında toplanır (kullanıcı isteği 2026-12-25); satıra tıklayınca
-      // açılır. Süzgeç yazılmışsa, bir grup ya da tek ağ seçiliyse doğrudan listelenir: orada aranan onlardır. Ankamon'un
-      // yönettiği cihaz (cihaz kaydı var) toplanmaz — araç çubuğu ve Ekranlar listedeki satırlardan beslenir.
+      // açılır. Süzgeç yazılmışsa, bir grup ya da tek ağ seçiliyse doğrudan listelenir: orada aranan onlardır. İstemcisi kurulu
+      // cihaz da toplanır; Ekranlar listedeki satırlardan beslendiğinden toplananlar ona ayrıca verilir (__collapsedManaged).
       const collapsible = !group && !colFilters.length && !this.__networkId;
-      const quiet = collapsible ? shown.filter(r => ankamon.ui.network.Ops.visibleOnly(r.device) && !this.__managedFor(r.device)) : [];
+      const quiet = collapsible ? shown.filter(r => ankamon.ui.network.Ops.visibleOnly(r.device)) : [];
       if (quiet.length) {
         const set = new Set(quiet);
         const listed = shown.filter(r => !set.has(r));
         shown = this.__visibleOpen ? listed.concat(quiet) : listed;
       }
       this.__collapsedCount = this.__visibleOpen ? 0 : quiet.length;
+      this.__collapsedManaged = this.__visibleOpen ? [] : quiet.map(r => r.device).filter(d => this.__managedFor(d));
       this.__shownDevices = shown.map(r => r.device);
       const out = [];
       const blank = this.__columns.map(() => "");
@@ -1131,7 +1134,7 @@ qx.Class.define("ankamon.page.Network", {
       if (this.__screens && this.__screens.isVisible()) {
         this.__screens.applyScope();
       }
-      if (this.__screensPending && this.__managed && this.__managedOf(this.__shownDevices).length) {
+      if (this.__screensPending && this.__managed && this.__managedOf(this.__shownDevices.concat(this.__collapsedManaged)).length) {
         this.__screensPending = false;
         const saved = ankamon.page.Devices.extView("ext:" + ((this._user.ui_prefs || {})["network.planView"] || ""));
         this.__viewButtons.get(saved ? "ext:" + saved.key : "screens").setValue(true);
