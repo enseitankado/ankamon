@@ -238,7 +238,14 @@ def store(conn, device_id: int, user: str | None, locked: bool | None = None) ->
         {"user": (user or "").strip() or None, "locked": locked, "id": device_id})
     # Onaydan sonraki ilk başarılı giriş = istemci artık yönetilebilir: «Yeni istemci eklendi» bildirimi bu anı bekler
     # (göç 129, SshTrustApi::feed; kullanıcı isteği 2026-12-23). Birincil anahtarla, yalnız ilk kez yazar.
+    # İstemci kurulumu sürerken ya da son kurulum denemesi başarısızken PAROLALI giriş «eklendi» sayılmaz (kullanıcı isteği
+    # 2026-12-25: «Ekle»den ~20 sn sonra kart çıkıyordu; pencerede kurulum dakikalarca sürüyor, Varlıklar «Hayır (parola)» diyordu).
+    # Kurulum başarıyla bitince not temizlenir (client_lifecycle.note ok=True), cihaz anahtara geçer: kart o an çıkar.
     conn.execute(
-        """UPDATE device_ssh_trust SET first_managed_at = now()
-            WHERE device_id = %s AND first_managed_at IS NULL AND first_approved_at IS NOT NULL AND auth <> 'none'""",
+        """UPDATE device_ssh_trust t SET first_managed_at = now()
+            WHERE t.device_id = %s AND t.first_managed_at IS NULL AND t.first_approved_at IS NOT NULL AND t.auth <> 'none'
+              AND (t.auth = 'key' OR (COALESCE(t.auto_enroll_note, '') = ''
+                   AND NOT EXISTS (SELECT 1 FROM job_targets jt JOIN jobs j ON j.id = jt.job_id
+                                    WHERE jt.device_id = t.device_id AND jt.status IN ('queued', 'running')
+                                      AND j.type IN ('client_install', 'auto_client_enroll', 'windows_admin_install'))))""",
         (device_id,))

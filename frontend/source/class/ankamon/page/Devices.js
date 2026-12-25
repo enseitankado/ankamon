@@ -143,10 +143,10 @@ qx.Class.define("ankamon.page.Devices", {
       // Başarım skoru (kullanıcı isteği 2026-12-13): hazır komut «Başarım skorunu ölç» (7-Zip benchmark, MIPS); başta gizli.
       { id: "perf_score", label: "Başarım", hint: ankamon.ui.network.PerfScore.COLUMN_HINT, width: 100, hidden: true },
       // İstemciyi ekleyen kurulum (katılım) betiğinin sürümü (kullanıcı isteği 2026-12-22): son sürümün altındaysa hücrede ⬆,
-      // ipucunda eski → yeni gösterilir; «İstemci kur & güncelle» ile güncellenir. Başta gizli.
+      // ipucunda eski → yeni gösterilir; «İstemci güncelle» ile güncellenir. Başta gizli.
       { id: "enroll_version", label: "Kurulum sürümü", width: 130, hidden: true,
         hint: "İstemciyi ekleyen kurulum (katılım) betiğinin bu cihazdaki sürümü. Son sürümün altındaysa ⬆ ile işaretlenir ve " +
-          "ipucunda eski → yeni gösterilir; hazır komut «İstemci kur & güncelle» ile en güncel betikle yeniden kurulur." }
+          "ipucunda eski → yeni gösterilir; hazır komut «İstemci güncelle» ile en güncel betikle yeniden kurulur." }
     ];
     // Eklentilerin sütunları (ankamon.ext.Extensions.addDeviceColumn — ör. ETAP eklentisinin Tahta sınıfı): "after" sütununun
     // hemen sağına; hücre değeri __load'da spec.value(device) ile aynı konuma girer (bkz. __extCells).
@@ -740,7 +740,7 @@ qx.Class.define("ankamon.page.Devices", {
       const latest = device.enroll_latest;
       const latestDate = device.enroll_latest_date ? ` (${device.enroll_latest_date})` : "";
       if (latest !== null && latest !== undefined && v < latest) {
-        return `Kurulum betiği eski: sürüm ${v} → ${latest}${latestDate}. Hazır komut «İstemci kur & güncelle» ile en güncel ` +
+        return `Kurulum betiği eski: sürüm ${v} → ${latest}${latestDate}. Hazır komut «İstemci güncelle» ile en güncel ` +
           "betikle istemcinin başına gidilmeden yeniden kurulur.";
       }
       return `İstemci en güncel kurulum betiğiyle kurulu: sürüm ${v}` +

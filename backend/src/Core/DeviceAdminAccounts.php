@@ -51,8 +51,11 @@ namespace Ankamon\Core;
 final class DeviceAdminAccounts
 {
     public const KEY = 'admin_accounts';
-    /** linux: Linux ve macOS (eski ssh_access'in kapsamı); all: her işletim sistemi. */
-    public const OS = ['linux', 'windows', 'all'];
+    /**
+     * linux: Linux (eski kayıtlarda «Linux / macOS»: macOS cihazlarda da denenir); macos: yalnız macOS (kullanıcı isteği
+     * 2026-12-25); all: her işletim sistemi.
+     */
+    public const OS = ['linux', 'macos', 'windows', 'all'];
     public const SERVICES = ['ssh'];
     private const MAX = 30;
 
@@ -118,7 +121,7 @@ final class DeviceAdminAccounts
             $pattern = $service === 'ssh' && $os !== 'windows' ? '/^[a-z_][a-z0-9_.-]{0,31}$/' : ClientInstallAccount::USER_PATTERN;
             if (!preg_match($pattern, $user)) {
                 throw ApiError::badRequest("$n. hesabın kullanıcı adı geçersiz" . ($service === 'ssh' && $os !== 'windows'
-                    ? ' (Linux kullanıcı adı küçük harf, rakam, «_», «.» ve «-» taşıyabilir).' : '.'));
+                    ? ' (' . ($os === 'macos' ? 'macOS' : 'Linux') . ' kullanıcı adı küçük harf, rakam, «_», «.» ve «-» taşıyabilir).' : '.'));
             }
             $id = (string) ($item['id'] ?? '');
             if (!preg_match('/^[a-z0-9_]{1,40}$/', $id) || isset($seen[$id])) {
@@ -137,8 +140,9 @@ final class DeviceAdminAccounts
         Settings::set(self::KEY, $list);
         // Birincil hesaplar: eski anahtarları okuyan kod onları kullanır. Uygun hesap yoksa parola boşalır (o işe bağlanılmaz).
         $first = static fn(callable $ok): ?array => array_values(array_filter($list, $ok))[0] ?? null;
-        $linux = $first(static fn(array $a) => $a['service'] === 'ssh' && $a['os'] !== 'windows');
-        $windows = $first(static fn(array $a) => $a['service'] === 'ssh' && $a['os'] !== 'linux');
+        // macOS hesabı birincil Linux/Windows hesabı olmaz (eski anahtarlar bütün Linux ve Windows cihazlarda kullanılır).
+        $linux = $first(static fn(array $a) => $a['service'] === 'ssh' && in_array($a['os'], ['linux', 'all'], true));
+        $windows = $first(static fn(array $a) => $a['service'] === 'ssh' && in_array($a['os'], ['windows', 'all'], true));
         // Linux hesabı yoksa kullanıcı adı korunur: anahtarlı cihazlara o adla anahtarla bağlanılır (parolasız).
         Settings::set('ssh_access', ['user' => $linux['user'] ?? (Settings::get('ssh_access')['user'] ?: 'root'), 'password' => $linux['password'] ?? '']);
         Settings::set('windows_admin_access', ['user' => $windows['user'] ?? 'Administrator', 'password' => $windows['password'] ?? '']);

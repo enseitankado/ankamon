@@ -728,6 +728,13 @@ qx.Class.define("ankamon.ui.TazeNav", {
           toggle();
           return;
         }
+        // Açık düğüme yeniden tıklamak onu katlar (kullanıcı isteği 2026-12-25), yalnız açık sayfa o düğümün içindeyken;
+        // sayfa değişmez. Başka sayfadayken tıklamak olağan gezinmedir (yerleşik ağaçla aynı kural — Shell.__installFoldOnRetap).
+        if (open && !rail && this.__shell.isNavActiveWithin(item)) {
+          this.__tapItem = null;
+          toggle();
+          return;
+        }
         if (inFly && !kids.length) {
           this.__closeFlyout();
         }

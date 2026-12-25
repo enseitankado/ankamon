@@ -62,6 +62,8 @@ qx.Class.define("ankamon.ui.health.Status", {
     head.add(this.__summary, { flex: 1 });
     this.add(head);
     this.getButton().setToolTipText(this.__legendHtml(["watch", "ssh"]));
+    // Tema değişince özetin rengi yenilenir (tablolar installLevelRenderer'da kendiliğinden; kullanıcı isteği 2026-12-25).
+    ankamon.theme.SemanticColor.onThemeChange(this, () => this.__renderSummary());
     this.__info.setToolTipText(this.__legendHtml(["watch", "ssh"]));
 
     const split = new qx.ui.splitpane.Pane("vertical");
@@ -114,7 +116,7 @@ qx.Class.define("ankamon.ui.health.Status", {
     this.__levelRenderer(this.__findingTable, 2);
     // Yol sütunu, üstteki açıklamanın rozetleriyle aynı renkte: bulgunun hangi yoldan geldiği bir bakışta seçilsin.
     const pathRenderer = new qx.ui.table.cellrenderer.Conditional();
-    Object.values(ankamon.ui.health.Status.PATH).forEach(P => pathRenderer.addRegex(`^${P.text}$`, null, P.color, null, "bold"));
+    Object.values(ankamon.ui.health.Status.PATH).forEach(P => pathRenderer.addRegex(`^${P.text}$`, null, P.live, null, "bold"));
     this.__findingTable.getTableColumnModel().setDataCellRenderer(4, pathRenderer);
     this.__findingTable.addListener("cellDbltap", e => {
       const row = (this.__shownFindings || [])[e.getRow()];
@@ -159,11 +161,14 @@ qx.Class.define("ankamon.ui.health.Status", {
     // Renkler geçerli temadan (kullanıcı isteği 2026-12-22): izleme = vurgu (info), uzak bağlantı = marka (app-header);
     // color getter'dır → render anında güncel tema rengine çözülür (theme.SemanticColor).
     PATH: {
-      watch: { text: "Log", role: "info", get color() { return ankamon.theme.SemanticColor.resolve(this.role); } },
-      ssh: { text: "Uzak bağlantı", role: "brand", get color() { return ankamon.theme.SemanticColor.resolve(this.role); } },
+      watch: { text: "Log", role: "info", get color() { return ankamon.theme.SemanticColor.resolve(this.role); },
+        get live() { return ankamon.theme.SemanticColor.live(this.role); } },
+      ssh: { text: "Uzak bağlantı", role: "brand", get color() { return ankamon.theme.SemanticColor.resolve(this.role); },
+        get live() { return ankamon.theme.SemanticColor.live(this.role); } },
       // Sürekli izlenip logdan beslenmeyen kurallar (ör. "ETAP adı farklı" — ETAP sunucusunun kaydı): "Log" yanıltıcıydı
       // (kullanıcı isteği 2026-11-24). Renk sürekli izlemeyle aynı.
-      watchOther: { text: "İzleme", role: "info", get color() { return ankamon.theme.SemanticColor.resolve(this.role); } }
+      watchOther: { text: "İzleme", role: "info", get color() { return ankamon.theme.SemanticColor.resolve(this.role); },
+        get live() { return ankamon.theme.SemanticColor.live(this.role); } }
     },
 
     /** Bulgunun Yol yazısı: sürekli izleme kuralı logdan beslenmiyorsa (Kaynak "Log" değilse) "İzleme". */
@@ -181,8 +186,10 @@ qx.Class.define("ankamon.ui.health.Status", {
      */
     installLevelRenderer(table, column) {
       const r = new qx.ui.table.cellrenderer.Conditional();
-      Object.values(ankamon.page.Diagnose.LEVEL).forEach(L => r.addRegex(`^${L.text}(:|$)`, null, L.color, null, "bold"));
+      // Renk her çizimde güncel temadan (live; kullanıcı isteği 2026-12-25): tema değişince tablo yeniden çizilir.
+      Object.values(ankamon.page.Diagnose.LEVEL).forEach(L => r.addRegex(`^${L.text}(:|$)`, null, L.live, null, "bold"));
       table.getTableColumnModel().setDataCellRenderer(column, r);
+      ankamon.theme.SemanticColor.onThemeChange(table, () => table.updateContent());
     },
 
     /** Düzey adları Bakım raporuyla aynı (bkz. page.Diagnose LEVEL). */
@@ -329,17 +336,28 @@ qx.Class.define("ankamon.ui.health.Status", {
         return { finding: f, cells };
       });
 
+      this.__renderSummary();
+      this.__applyDevices();
+    },
+
+    /** Özet satırı (tema değişince de yeniden yazılır: renk HTML'e gömülü). */
+    __renderSummary() {
+      const data = this.__data;
+      if (!data || !this.__deviceRows) {
+        return;
+      }
+      const esc = qx.bom.String.escape;
       const devicesBad = this.__deviceRows.filter(r => r.level === "bad").length;
       const devicesWarn = this.__deviceRows.filter(r => r.level === "warn").length;
-      // Özet rengi temadan (kullanıcı isteği 2026-12-22): acil → hata, dikkat → uyarı, yoksa → olumlu.
+      // Özet rengi temadan (kullanıcı isteği 2026-12-22; 2026-12-25 SemanticColor.status — zeminde okunur): acil → hata,
+      // dikkat → uyarı, yoksa → olumlu.
       const SC = ankamon.theme.SemanticColor;
-      const color = devicesBad ? SC.resolve("bad") : devicesWarn ? SC.resolve("warn") : SC.resolve("ok");
+      const color = SC.status(devicesBad ? "bad" : devicesWarn ? "warn" : "ok");
       this.__summary.setValue(`<span style="font-size:14px;font-weight:bold;color:${color}">` +
         (devicesBad || devicesWarn
           ? [devicesBad && `${devicesBad} cihazda acil`, devicesWarn && `${devicesWarn} cihazda dikkat gerektiren`].filter(Boolean).join(", ") + " bulgu var"
           : "Şu an acil ya da dikkat gerektiren bulgu yok") +
         `</span> <span style="opacity:.7">· ${esc(String(this.__deviceRows.length))} cihaz · güncellendi ${new Date(data.generated_at * 1000).toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}</span>`);
-      this.__applyDevices();
     },
 
     /**

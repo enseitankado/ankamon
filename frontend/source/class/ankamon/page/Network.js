@@ -192,10 +192,10 @@ qx.Class.define("ankamon.page.Network", {
       // MAC ↔ takma ad kaydı "Takma ad / Ad"ın kendisini besler — bkz. ui.network.Ops.deviceName (known_alias).
     ].concat(ankamon.ui.network.HardwareColumns.columns()).concat([
       // İstemciyi ekleyen kurulum (katılım) betiğinin sürümü (kullanıcı isteği 2026-12-22): son sürümün altındaysa hücrede ⬆,
-      // ipucunda eski → yeni; «İstemci kur & güncelle» ile güncellenir. En sona eklendi (alt satırlar sabit sıra); başta gizli.
+      // ipucunda eski → yeni; «İstemci güncelle» ile güncellenir. En sona eklendi (alt satırlar sabit sıra); başta gizli.
       { id: "enroll_version", label: "Kurulum sürümü", width: 130, hidden: true,
         hint: "İstemciyi ekleyen kurulum (katılım) betiğinin bu cihazdaki sürümü. Son sürümün altındaysa ⬆ ile işaretlenir ve " +
-          "ipucunda eski → yeni gösterilir; hazır komut «İstemci kur & güncelle» ile en güncel betikle yeniden kurulur." },
+          "ipucunda eski → yeni gösterilir; hazır komut «İstemci güncelle» ile en güncel betikle yeniden kurulur." },
       // Erişim (kullanıcı isteği 2026-12-25): Durum ve Yönetilebilir'den ayrı, kendiliğinden belirlenir (göç 135). En sona eklendi.
       { id: "access", label: "Erişim", width: 120, choices: true,
         hint: "Ankamon varlığa IP ile ulaşabiliyor mu: «Yalnız görünür» varlık ağda ARP ile görülür ama IP ile ulaşılamaz" }

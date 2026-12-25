@@ -9,7 +9,8 @@ namespace Ankamon\Core;
  * İstemci kurulumunda Windows yönetici hesabı (kullanıcı isteği 2026-12-24: «cihaz erişiminde parolası girilmiş bir Windows hesabı
  * yoksa istemci ekleme işlevi bunun bilgisini versin ve Administrator veya yetkili kullanıcı hesabı bilgilerini istesin»).
  *
- * Henüz yönetilmeyen Windows bilgisayara istemci yalnız bir yönetici hesabıyla kurulur (worker executor/auto_client_enroll.py).
+ * Henüz yönetilmeyen Windows bilgisayara istemci yalnız bir yönetici hesabıyla kurulur (worker executor/client_lifecycle.py, Windows
+ * eklentisinin client_windows.py'si).
  * need(): seçilen hedeflerden hangileri hesap ister ve Ayarlar ▸ Cihaz erişimi'nde uygun hesap var mı (arayüz penceresi buna göre
  * sorar). params(): görevle birlikte bir kereliğine verilen hesap — parola params.new'da taşınır: denetim kaydına ve görev
  * okumasına girmez (Api\JobsApi), görev bitince silinir (worker device_media_jobs.scrub), zamanlanmış göreve hiç yazılmaz.
@@ -17,7 +18,7 @@ namespace Ankamon\Core;
 final class ClientInstallAccount
 {
     /** Bu hesabı kullanan görev türleri. */
-    public const JOB_TYPES = ['auto_client_enroll', 'windows_admin_install'];
+    public const JOB_TYPES = ['client_install', 'client_update', 'auto_client_enroll', 'windows_admin_install'];
     /** Windows hesap adı; isteğe bağlı «ALAN\» öneki (etki alanı hesabı). */
     public const USER_PATTERN = '/^(?:[\p{L}\p{N}_.-]{1,64}\\\\)?[\p{L}_][\p{L}\p{N}_. -]{0,63}$/u';
 
@@ -25,7 +26,7 @@ final class ClientInstallAccount
     public static function stored(): bool
     {
         foreach (DeviceAdminAccounts::all() as $a) {
-            if ($a['service'] === 'ssh' && $a['os'] !== 'linux' && $a['user'] !== '' && $a['password'] !== '') {
+            if ($a['service'] === 'ssh' && in_array($a['os'], ['windows', 'all'], true) && $a['user'] !== '' && $a['password'] !== '') {
                 return true;
             }
         }

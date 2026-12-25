@@ -79,6 +79,13 @@ qx.Class.define("ankamon.ui.PasswordDice", {
     reveal(fields, on) {
       fields.forEach(f => {
         const el = f.getContentElement();
+        // Maskeli metin kutusu (ui.PasswordSavePolicy): türü hep "text"tir, gizleyen CSS maskesidir. Yalnız türü değiştirmek
+        // parolayı göstermiyor, gizlerken kutuyu gerçek parola alanına çevirip tarayıcıya «parolayı kaydet» sorduruyordu
+        // (2026-12-25, Cihaz erişimi ▸ parolayı göster sınamasında görüldü). Maske açılıp kapanır, tür değişmez.
+        if (el.getStyle("-webkit-text-security")) {
+          el.setStyle("-webkit-text-security", on ? "none" : "disc");
+          return;
+        }
         el.setAttribute("type", on ? "text" : "password");
         const dom = el.getDomElement();
         if (dom) {

@@ -64,8 +64,11 @@ final class SchedulesApi
     public const TYPES = [
         'action' => 'Hazır komut',
         'command' => 'Serbest komut',
-        // İstemci yaşam döngüsü hazır komutları (kullanıcı isteği 2026-12-22). Kur & güncelle: güncel katılım betiğini çalıştırır
-        // (eski sürümle kuruluysa yeniden kurar, güncelse dokunmaz). Kaldır: sıfır iz (bütün maddeler + force). Hedef: cihaz.
+        // İstemci yaşam döngüsü hazır komutları (kullanıcı isteği 2026-12-22, 2026-12-25 — kur ve güncelle ayrı). Kur: yönetilmeyen
+        // cihaza istemciyi kurar. Güncelle: eski sürümle kuruluysa güncel katılım betiğiyle yeniden kurar, güncelse dokunmaz. Kaldır:
+        // sıfır iz (bütün maddeler + force). Hedef: cihaz. «İstemci kur & güncelle» eski zamanlamalar için kalır (seçicide yok).
+        'client_install' => 'İstemci kur',
+        'client_update' => 'İstemci güncelle',
         'auto_client_enroll' => 'İstemci kur & güncelle',
         'client_unenroll' => 'İstemciyi kaldır (sıfır iz)',
         'diagnose' => 'Uzak bağlantı denetimi (tam)',

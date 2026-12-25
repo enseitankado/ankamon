@@ -36,14 +36,14 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .. import db, platforms
 from ..executor import (auto_client_enroll, device_password, homesize, inputlock, ntfy, open_url, relay, removable_backup, screenshot,
-                        ssh_key_jobs, whoami)
+                        ssh_key_jobs, target_steps, whoami)
 from ..executor.jobs import _device_access, _write_one
 from . import stream
 
 TYPES = ("screenshot", "input_lock", "relay_start", "relay_stop", "home_sizes",
          "password_status", "password_verify", "password_change", "open_url", "ntfy_test",
          "ssh_key_install", "ssh_root_rotate", "ssh_login_test", "ssh_hostkey_renew", "ssh_key_recovery", "ssh_key_restore",
-         "auto_client_enroll",
+         "auto_client_enroll", "client_install", "client_update",
          # Yedekle/Geri al ▸ Taşınabilir Disk (kullanıcı isteği 2026-12-22; bkz. executor/removable_backup.py).
          "removable_test", "removable_install", "removable_remove", "removable_status")
 
@@ -65,7 +65,7 @@ def parallel(conn, job, targets, names, results, work, after=None, quiet=None) -
             t = futures[future]
             result = future.result()
             ev = stream.Events(conn, job["id"], t["device_id"])
-            if not quiet:
+            if not quiet and not result.get("streamed"):   # streamed: satırlar iş sürerken yazıldı (bkz. live_say)
                 for line in (result.get("output") or "").splitlines():
                     if line.strip() and not (job["type"] == "input_lock" and line.startswith("I")):
                         ev.add("out", line)
@@ -78,6 +78,30 @@ def parallel(conn, job, targets, names, results, work, after=None, quiet=None) -
 
 
 _parallel = parallel
+
+
+def live_say(conn, job, device_id: int):
+    """İş sürerken satırı canlı çıktıya HEMEN yazan say(metin) ve kapatıcı (kullanıcı isteği 2026-12-25: «İstemci kur» dakikalar
+    sürer, pencere yalnız «çalışıyor…» gösteriyordu). İş sonucuna "streamed": True konur ki parallel satırları yinelemesin;
+    say'den geçmemiş sonuç satırları finish'te yazılır. Son satır hedefin ara adımıdır da (job_targets.progress — /api/jobs/{id};
+    «Ankamon istemcisi ekle» penceresi satırda gösterir). Hedefin kendi bağlantısıyla (own_conn) kullanılır."""
+    ev = stream.Events(conn, job["id"], device_id)
+    steps = target_steps.TargetSteps(conn, job["id"], device_id, 1)
+    said: set[str] = set()
+
+    def say(text: str) -> None:
+        said.add(text)
+        ev.add("out", text)
+        ev.flush()
+        steps.step(text.strip(), index=0)
+
+    def finish(result: dict) -> dict:
+        for line in (result.get("output") or "").splitlines():
+            if line.strip() and line not in said:
+                ev.add("out", line)
+        ev.close()
+        return {**result, "streamed": True}
+    return say, finish
 
 
 def own_conn(fn):
@@ -111,13 +135,21 @@ def run(conn, job, targets, names, results) -> None:
         fn = ssh_key_jobs.recovery_save if kind == "ssh_key_recovery" else ssh_key_jobs.recovery_load
         fn(params.get("new") or "")
         return
-    if kind == "auto_client_enroll":
-        # Onaylı cihazı otomatik istemci yap (kullanıcı isteği 2026-12-21): birincil parola değil, cihaz yönetici hesaplarının
-        # hepsi sırayla denenir (executor/auto_client_enroll.py). update: «İstemci kur & güncelle» hazır komutu/zamanlaması —
-        # anahtarlı ama eski sürümle kurulu cihazı güncel betikle yeniden kurar (kullanıcı isteği 2026-12-22). params.account/new:
-        # Windows hedefler için bir kereliğine verilen yönetici hesabı (kullanıcı isteği 2026-12-24; bitince scrub siler).
-        _parallel(conn, job, targets, names, results, own_conn(lambda c, t: auto_client_enroll.work(
-            c, t, update=bool(params.get("update")), params=params)))
+    if kind in ("client_install", "client_update", "auto_client_enroll"):
+        # «İstemci kur» / «İstemci güncelle» hazır komutları (kullanıcı isteği 2026-12-25; executor/client_lifecycle.py, aileye özel
+        # kod client_linux.py ve Windows eklentisinde) ve eski birleşik «İstemci kur & güncelle» (auto_client_enroll: otomatik istemci
+        # yapma görevi, eski zamanlamalar). Cihaz yönetici hesapları sırayla denenir; params.account/new: bir kereliğine verilen
+        # hesap (bitince scrub siler), params.method: Windows kanalı. Her adım canlı çıktıya hemen yazılır.
+        from ..executor import client_lifecycle
+
+        def client_work(c, t):
+            say, finish = live_say(c, job, t["device_id"])
+            if kind == "client_install":
+                return finish(client_lifecycle.install(c, t, params, say))
+            if kind == "client_update":
+                return finish(client_lifecycle.update(c, t, params, say))
+            return finish(auto_client_enroll.work(c, t, update=bool(params.get("update")), params=params, say=say))
+        _parallel(conn, job, targets, names, results, own_conn(client_work))
         return
     user, password = _device_access(conn)
     if not password:

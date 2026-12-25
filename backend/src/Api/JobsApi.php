@@ -125,6 +125,20 @@ final class JobsApi
     }
 
     /**
+     * «İstemci kur»un Windows kanalı (kullanıcı isteği 2026-12-25; Windows eklentisi worker/client_windows.py): auto — açık olan
+     * yönetim kanalı (445 zamanlanmış görev, 5985 WinRM, 135 WMI), hepsi kapalıysa yönetim servisi (SSH); ya da biri zorlanır.
+     * @return array{method?: string}
+     */
+    private static function clientMethod(Request $request): array
+    {
+        $method = (string) $request->input('method', 'auto');
+        if (!in_array($method, ['auto', 'tsch', 'winrm', 'wmi', 'ssh'], true)) {
+            throw ApiError::badRequest('Geçersiz kurulum yöntemi.');
+        }
+        return $method === 'auto' ? [] : ['method' => $method];
+    }
+
+    /**
      * Süren hedefin ara adımı (job_targets.progress, göç 066 — bkz. worker executor/target_steps.py):
      * {"i", "n", "text", "kind"?} nesnesine çevrilir; adım bildirmeyen görevde/biten hedefte null.
      * @param list<array<string,mixed>> $targets
@@ -295,12 +309,18 @@ final class JobsApi
                 'hours' => $request->input('hours') === 'always' ? 'always' : 'facility',
                 'scope' => $request->input('scope') === 'managed' ? 'managed' : 'all',
             ], false],
-            // «İstemci kur & güncelle» hazır komutu/zamanlaması (kullanıcı isteği 2026-12-22): seçilen cihazlarda istemci
-            // ekleme (katılım) betiğini çalıştırır — kendi kodu yok, güncel betiklere bağlıdır (worker executor/auto_client_enroll.py,
-            // update kipi). Anahtarsız cihazı istemci yapar; anahtarlı ama eski/bilinmeyen sürümle kurulu cihazı güncel betikle
-            // yeniden kurar (bağlantı kopmaz); güncelse hiçbir şey yapmaz. Katılım komutunu üretmek "devices.enroll" yetkisidir.
-            // Yönetim servisi olmayan Windows'a yönetici hesabıyla kurar; hesap Ayarlar'da yoksa istekle bir kereliğine verilir
-            // (account, password — Core\ClientInstallAccount, kullanıcı isteği 2026-12-24).
+            // İstemci yaşam döngüsü hazır komutları (kullanıcı isteği 2026-12-25: kur, güncelle ve kaldır ayrı, parametrik hazır
+            // komutlardır; kod yalnız onlarda — worker executor/client_lifecycle.py, aileye özeli client_linux.py ve Windows
+            // eklentisinin client_windows.py'si). Katılım komutunu üretmek "devices.enroll" yetkisidir.
+            // «İstemci kur»: yönetilmeyen cihaza istemci ekleme (katılım) betiğini çalıştırır; yönetilebilene dokunmaz. Windows'a
+            // Windows hesabıyla, yönetim kanallarından (445/5985/135) kurar; method kanalı zorlar. Hesap Ayarlar'da yoksa istekle bir
+            // kereliğine verilir (account, password — Core\ClientInstallAccount, kullanıcı isteği 2026-12-24).
+            'client_install' => ['devices.enroll', 'İstemci kur', self::clientMethod($request) + ClientInstallAccount::params($request), true],
+            // «İstemci güncelle»: yönetilebilen cihazda katılım betiği eski ya da bilinmeyen sürümle kuruluysa güncel betikle yeniden
+            // kurar (bağlantı kopmaz); güncelse dokunmaz.
+            'client_update' => ['devices.enroll', 'İstemci güncelle', ClientInstallAccount::params($request), true],
+            // Eski birleşik «İstemci kur & güncelle» (kullanıcı isteği 2026-12-22): yalnız eski zamanlamalar ve otomatik istemci yapma
+            // görevi için kalır; arayüz artık başlatmaz (worker executor/auto_client_enroll.py = kur + güncelle).
             'auto_client_enroll' => ['devices.enroll', 'İstemci kur & güncelle', ['update' => true] + ClientInstallAccount::params($request), true],
             // Varlıklar / Akıllı Tahtalar sağ menüsü «İstemciyi kaldır…» (kullanıcı isteği 2026-12-10; göç 096): seçilen izler
             // cihazdan kaldırılır, cihaz kaydı silinir (Core\ClientUnenrollItems, worker executor/client_unenroll.py). Grup
