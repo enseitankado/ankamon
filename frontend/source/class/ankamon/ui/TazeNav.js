@@ -504,6 +504,9 @@ qx.Class.define("ankamon.ui.TazeNav", {
       this.__scroll = this.__el("div", "atz-scroll", main);
       this.__scroll.tabIndex = -1; // menü sığmayınca tarayıcı kaydırma alanını ayrı Tab durağı yapıyordu; durak menünün kendisidir
       this.__scroll.addEventListener("pointerdown", () => this.__setPressed(true));
+      // Tıklama geldiyse basma bitmiştir: açılan düğümün menüsü (ve taşma ölçüsü, ui.NavAutoFold) ilk boyamaya yetişir. __onRelease
+      // bir tur sonra bırakır, o zamana dek ölçüm eski çizimden yapılıyordu.
+      this.__scroll.addEventListener("click", () => !this.__sorter.isActive() && this.__setPressed(false), true);
       this.__sorter.attach(this.__scroll);
       // Boş yere (ve kendi menüsü olmayan satıra) sağ tık: menü ayarları (kullanıcı isteği 2026-12-20).
       root.addEventListener("contextmenu", e => {

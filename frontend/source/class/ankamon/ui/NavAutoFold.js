@@ -68,6 +68,7 @@ qx.Class.define("ankamon.ui.NavAutoFold", {
     __folded: null,
     __busy: false,
     __timer: null,
+    __frame: 0,
 
     /** Klasör açıldı ya da kapandı (Shell.__rememberOpen dinleyicisi — programın açtıkları dahil). */
     changed(folder, open) {
@@ -84,9 +85,15 @@ qx.Class.define("ankamon.ui.NavAutoFold", {
       if (!this.__host.active()) {
         return;
       }
-      // Bir tıklama birkaç düğümü açabilir (üst klasörler): son açılan için, menü çizildikten sonra bir kez.
+      // Bir tıklama birkaç düğümü açabilir (üst klasörler): son açılan için bir kez. Tarayıcı menünün yeni hâlini boyamadan önce
+      // (requestAnimationFrame) ölçülüp katlanır: sonraya kalınca menü önce taşmış boyanıyor, kaydırma çubuğu bir an görünüp
+      // kayboluyordu (kullanıcı isteği 2026-12-26). Süre dolunca bir daha bakılır: arka plandaki sekmede çizim beklenmez, açılışta
+      // menü ilk seferinde henüz ölçülemeyebilir; menü zaten sığıyorsa ikinci bakış bir şey değiştirmez.
+      const run = () => !this.isDisposed() && this.__host.active() && (open ? this.__fit(folder) : this.__restore());
+      cancelAnimationFrame(this.__frame);
       clearTimeout(this.__timer);
-      this.__timer = setTimeout(() => !this.isDisposed() && this.__host.active() && (open ? this.__fit(folder) : this.__restore()), 40);
+      this.__frame = requestAnimationFrame(run);
+      this.__timer = setTimeout(run, 60);
     },
 
     /** Grup düğümleri yeniden kuruldu (tercihteki açık/kapalı durumla): kendiliğinden katlanmış olanlar yine katlanır. */
@@ -212,6 +219,7 @@ qx.Class.define("ankamon.ui.NavAutoFold", {
 
   destruct() {
     clearTimeout(this.__timer);
+    cancelAnimationFrame(this.__frame);
     this.__host = this.__openedAt = this.__folded = null;
   }
 });
