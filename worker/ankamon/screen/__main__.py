@@ -36,7 +36,7 @@ Tek cihaz izleme ve müdahale oturumları komut loglarına (source=screen) ve et
 
 Kapanış kodları (tarayıcıdaki /screen/ sayfası bunları Türkçe iletiye çevirir):
   4001 cihaz yok/IP'si yok · 4002 SSH ile ulaşılamadı · 4003 SSH girişi reddedildi
-  4004 cihazda x11vnc kurulu değil (otomatik kurulum kapalı) · 4005 x11vnc hatası
+  4004 cihazda x11vnc kurulu değil (otomatik kurulum kapalı; kutucuk ayara yönlendirir) · 4005 x11vnc hatası
   4006 x11vnc otomatik kuruluyor ("job <id>[ <yüzde> <aşama>]") · 4007 otomatik kurulum yakın zamanda başarısız oldu
   4009 cihazda grafik oturumu (X sunucusu) yok — masaüstüsüz cihaz; kurulum denenmez, arayüz net ileti gösterir
   4010 paylaşılan yayın bitti/tazelendi (tarayıcı hemen yeniden bağlanır)
@@ -137,7 +137,9 @@ def _autoinstall(device_id: int, name: str, username: str, family: str = "linux"
     """Cihazda x11vnc yok (4004): ayar açıksa kurulumu arka plan görevi olarak başlatır.
 
     Döner: (4006, "job <id>") kurulum sürüyor/başlatıldı · (4007, "job <id>") son
-    VNC_RETRY_AFTER_FAIL_MIN dakikada başarısız olmuş (sonsuz döngüye girmesin) · (4004, ...) ayar kapalı.
+    VNC_RETRY_AFTER_FAIL_MIN dakikada başarısız olmuş (sonsuz döngüye girmesin) · (4004, ...) ayar kapalı ·
+    (4404, "consent") isteyen kullanıcı ekran izleme (KVKK) bildirimini onaylamamış: programı ancak onaylamış kullanıcının
+    isteği kurdurur (kullanıcı isteği 2026-12-24; nginx yetki ucu onaysız bağlantıyı zaten açmaz, burada bir kez daha aranır).
     Aynı cihazın onlarca kutucuğu aynı anda buraya gelebilir: görev cihaz başına danışma kilidi
     altında, tek transaction'da açılır — yinelenen kurulum olmaz. Görev olağan "action" görevidir
     (runner çalıştırır; Görevler/komut loglarında görünür) ama arayüzde çıktı penceresi açılmaz.
@@ -147,6 +149,9 @@ def _autoinstall(device_id: int, name: str, username: str, family: str = "linux"
         row = conn.execute("SELECT value FROM settings WHERE key = %s", (VNC_AUTOINSTALL_KEY,)).fetchone()
         if (row["value"] if row is not None else True) is not True:
             return 4004, program
+        if conn.execute("SELECT 1 FROM users u JOIN privacy_notice_dismissals p ON p.user_id = u.id"
+                        " WHERE u.username = %s AND p.notice_key = %s", (username, scope_guard.CONSENT_KEY)).fetchone() is None:
+            return scope_guard.CONSENT_CLOSE_CODE, "consent"
         with conn.transaction():
             conn.execute("SELECT pg_advisory_xact_lock(hashtext('screen.vnc-install'), %s)", (device_id,))
             last = conn.execute(

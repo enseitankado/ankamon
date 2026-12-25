@@ -88,6 +88,31 @@ final class DeviceSensors
         return $out;
     }
 
+    /** Sensörlü cihaz kümesinin saklanan imzası (FPM havuzunun yazabildiği dizin) ve yenilenme aralığı (sn). */
+    private const SIGNATURE_FILE = '/run/ankamon/php/sensor-sig-';
+    private const SIGNATURE_TTL = 5;
+
+    /**
+     * Sensör verisi gelen cihaz kümesinin imzası ("3:1f0c…"): bir cihazdan ilk sensör verisi gelince ya da SEEN_WINDOW boyunca hiç
+     * gelmeyince değişir; arayüz sol menüdeki grup ve alt grupların «Sensörler» seçeneğini sayfa yenilenmeden ekler/kaldırır
+     * (kullanıcı isteği 2026-12-24; ui.StatusBar → ui.network.Ops.SENSORS_CHANGED). /system/stats her oturumdan saniyede bir
+     * sorulduğundan sonuç SIGNATURE_TTL saniye saklanır; varlık erişimi kısıtlı kullanıcının kümesi (RLS) kendine ayrıdır.
+     * @param array<string,mixed> $user
+     */
+    public static function signature(array $user): string
+    {
+        $file = self::SIGNATURE_FILE . (AssetGroupScope::restricted($user) ? 'u' . (int) $user['id'] : 'all');
+        $age = time() - (int) @filemtime($file);
+        if ($age >= 0 && $age < self::SIGNATURE_TTL && ($kept = (string) @file_get_contents($file)) !== '') {
+            return $kept;
+        }
+        $ids = array_keys(self::lastSeenAll());
+        sort($ids);
+        $signature = count($ids) . ':' . substr(md5(implode(',', $ids)), 0, 12);
+        @file_put_contents($file, $signature, LOCK_EX);
+        return $signature;
+    }
+
     /**
      * Tüm cihazların son 5 dakikadaki değerleri: [device_id => [key => değer]]. $times verilirse aynı biçimde seçilen değerin
      * ölçüm anı (epoch sn) yazılır — grid hücresinin ipucu değerin hangi zamana ait olduğunu söyler (kullanıcı isteği 2026-12-21).

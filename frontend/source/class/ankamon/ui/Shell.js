@@ -201,13 +201,30 @@ qx.Class.define("ankamon.ui.Shell", {
         this.__refreshGroupOnlineCounts();
       }
     });
+    // Bir cihazdan ilk sensör verisi geldi (ui.StatusBar imzası, kullanıcı isteği 2026-12-24): grubunun ve alt grubunun altında
+    // «Sensörler» seçeneği sayfa yenilenmeden oluşur (grup listesindeki sensors sayısı → __groupSig → __groupNode).
+    qx.event.message.Bus.subscribe(ankamon.ui.network.Ops.SENSORS_CHANGED, () => {
+      if (this.__allowed(networkPage)) {
+        this.__refreshGroupOnlineCounts();
+      }
+    });
     if (this.__allowed(networkPage)) {
       // Hata olsa da eşitlenir (boş): gruba bağlı, bekleyen sayfa (bkz. __pendingNav) yine açılsın.
+      // Tazelemelerle aynı sırada (bkz. __refreshGroupOnlineCounts): geç gelen bu ilk yanıt daha yeni listenin üstüne yazmasın.
+      const first = this.__groupCountsLoad = { again: false };
       ankamon.io.Api.get("/network/groups").then(data => this.__syncAssetGroups(data.groups || []))
-        .catch(() => this.__syncAssetGroups([]));
+        .catch(() => this.__syncAssetGroups([]))
+        .finally(() => {
+          this.__groupCountsLoad = null;
+          if (first.again && !this.isDisposed()) {
+            this.__refreshGroupOnlineCounts();
+          }
+        });
     } else {
       qx.event.Timer.once(() => this.__syncAssetGroups([]), this, 0);
     }
+    // Ekran kutucuğundaki «Otomatik kurulumu açmak için tıklayın» bağlantısı (kullanıcı isteği 2026-12-24).
+    ankamon.ui.devices.EkranIzlemeKvkk.listen(user);
     // Yeni katılan istemciler: sahibin ekranında sağ altta biriken bildirimler (kullanıcı isteği 2026-12-01).
     ankamon.ui.network.JoinedClientNotices.start(user);
     // Sekmeli sayfa sekmesini kendisi değiştirince (ör. Disk kullanımı ▸ Özet'te dilime tıklama) ağaçtaki
@@ -1754,7 +1771,7 @@ qx.Class.define("ankamon.ui.Shell", {
     },
 
     /**
-     * Çevrim içi sayıları tazeler (bkz. ui.network.Ops.ONLINE_CHANGED): grup listesi yeniden okunur, GROUPS_CHANGED ile düğümler
+     * Çevrim içi sayılarını ve sensör koşulunu tazeler (bkz. ui.network.Ops.ONLINE_CHANGED, SENSORS_CHANGED): grup listesi yeniden okunur, GROUPS_CHANGED ile düğümler
      * eşitlenir (yalnız sayı değiştiyse etiketler yerinde). Okuma sürerken gelen istek, okuma bitince bir kez daha okutur.
      */
     async __refreshGroupOnlineCounts() {

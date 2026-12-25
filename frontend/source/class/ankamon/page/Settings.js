@@ -74,6 +74,9 @@ qx.Class.define("ankamon.page.Settings", {
     __consent: null,
     /** Kullanıcı onay isteyen bir ekran işlevinden buraya yönlendirildi: bölümler kurulunca onay bölümü gösterilir (openWith). */
     __consentAsked: false,
+    /** Ekran kutucuğundan otomatik kurulum seçeneğine yönlendirildi (EkranIzlemeKvkk.setupInstall): onaydan sonra o bölüm gösterilir. */
+    __installAsked: false,
+    __installBox: null,
     __trust: null,
     __org: null,
     __workHours: null,
@@ -112,7 +115,13 @@ qx.Class.define("ankamon.page.Settings", {
       if (this.isDisposed() || seq !== this.__refreshSeq) {
         return;
       }
+      // Açık sekme korunur: yönlendirmeyle açılan sekme tercihe yazılmadığından Kaydet'ten ya da ikinci yönlendirmeden sonra sayfa
+      // «Görünüm»e dönüyordu (2026-12-24, ekran kutucuğundan kurulum seçeneğine giderken).
+      const open = this.currentTab();
       clear();
+      if (open) {
+        this.selectTab(open);
+      }
       if ("screen_consent_at" in settings) {
         ankamon.ui.devices.EkranIzlemeKvkk.apply(this._user, settings.screen_consent_at); // başka sekmede değişmiş olabilir
       }
@@ -131,6 +140,7 @@ qx.Class.define("ankamon.page.Settings", {
       let workHours = null;
       let accessScroll = null;
       let consentBox = null;
+      this.__installBox = null;
       if (allowed.has("Kuruluş")) {
         orgPage = this.__page("Kuruluş");
         // Kuruluş sekmesinin içeriği kaydırılır; kutuların hepsi aynı genişliktedir (__section varsayılanı).
@@ -233,11 +243,19 @@ qx.Class.define("ankamon.page.Settings", {
       this._rememberTab(tabs, "settings"); // sekmeler her yüklemede yeniden kurulur; son seçili geri gelir
 
       this.__body.add(tabs, { flex: 1 });
-      if (consentBox && this.__consentAsked) {
-        // Üstteki hesap listesi uzun olabilir: yönlendirilen kullanıcı onay bölümünü aramasın.
-        qx.event.Timer.once(() => !consentBox.isDisposed() && consentBox.getBounds() && accessScroll.scrollChildIntoViewY(consentBox, "top"), this, 50);
+      // Üstteki hesap listesi uzun olabilir: yönlendirilen kullanıcı bölümü aramasın. Önce KVKK onayı, sonra kurulum seçeneği.
+      const reveal = box => qx.event.Timer.once(() => box && !box.isDisposed() && box.getBounds() && accessScroll.scrollChildIntoViewY(box, "top"), this, 50);
+      const installBox = this.__installAsked ? this.__installBox : null;
+      if (consentBox && !ankamon.ui.devices.EkranIzlemeKvkk.isAccepted(this._user) && (this.__consentAsked || this.__installAsked)) {
+        reveal(consentBox);
+        if (installBox) {
+          this.__consent.checkbox.addListener("changeValue", e => e.getData() && reveal(installBox));
+        }
+      } else if (installBox || (consentBox && this.__consentAsked)) {
+        reveal(installBox || consentBox);
       }
       this.__consentAsked = false;
+      this.__installAsked = false;
 
       if (!collect.length) {
         return;
@@ -251,7 +269,11 @@ qx.Class.define("ankamon.page.Settings", {
           return;
         }
         try {
-          const saved = await ankamon.io.Api.put("/settings", Object.assign({}, ...collect.map(part => part())));
+          const body = Object.assign({}, ...collect.map(part => part()));
+          const saved = await ankamon.io.Api.put("/settings", body);
+          if (body.screen_vnc_autoinstall) {
+            ankamon.ui.devices.EkranIzlemeKvkk.installEnabled(); // programı olmayan ekran kutucukları beklemeden kuruluma başlar
+          }
           if (saved.organization) {
             qx.event.message.Bus.dispatchByName(ankamon.ui.OrganizationForm.CHANGED, saved.organization);
           }
@@ -268,9 +290,10 @@ qx.Class.define("ankamon.page.Settings", {
       syncSave();
     },
 
-    /** {page: "settings", tab, consent?} ile açılış (ui.Shell __openPage). Sayfa o sırada yenilenmektedir: istek _refresh'te uygulanır. */
+    /** {page: "settings", tab, consent?, install?} ile açılış (ui.Shell __openPage). Sayfa o sırada yenilenmektedir: istek _refresh'te uygulanır. */
     openWith(data) {
       this.__consentAsked = !!data.consent;
+      this.__installAsked = !!data.install;
       if (data.tab) {
         this.selectTab(data.tab);
       }
@@ -304,13 +327,22 @@ qx.Class.define("ankamon.page.Settings", {
         saveTabs.add(tabPage);
         const initial = install.getValue();
         collect.push(() => install.getValue() === initial ? {} : { screen_vnc_autoinstall: install.getValue() });
-        this.__section(target, "Ekran paylaşım programı", "Kurumun ortak ayarıdır: bütün cihazlar ve kullanıcılar için geçerlidir.<br><br>" +
+        const installForm = new qx.ui.container.Composite(new qx.ui.layout.VBox(10));
+        if (this.__installAsked && !initial) {
+          const asked = new qx.ui.basic.Label("<b>Ekranını açmak istediğiniz bilgisayarda yardımcı program kurulu değil.</b> Aşağıdaki " +
+            "seçeneği işaretleyip <b>Kaydet</b>'e basın; program kendiliğinden kurulur ve ekran açılır.").set({ rich: true, wrap: true });
+          install.addListener("changeValue", e => asked.setVisibility(e.getData() ? "excluded" : "visible"));
+          installForm.add(asked);
+        }
+        installForm.add(install);
+        this.__installBox = this.__section(target, "Ekran paylaşım programı", "Kurumun ortak ayarıdır: bütün cihazlar ve kullanıcılar için geçerlidir.<br><br>" +
           "Cihazlar sayfasındaki ekran önizlemesi ve fare/klavye ile müdahale için cihazda bir ekran paylaşım programı gerekir. " +
           "Linux'ta yalnız izlenirken çalışır; Windows'ta kalıcı bir hizmet olarak kurulur, yalnız bilgisayarın kendi içinden " +
           "bağlantı kabul eder ve kullanıcının açık oturumu kapanmaz. Seçenek açıkken ağda olan ama programı kurulu olmayan " +
           "Linux ve Windows cihazlara Komut çalıştır ▸ Hazır komutlar'daki \"Ekran istemcisini kur\" arka planda kendiliğinden " +
-          "uygulanır; kurulum sürerken önizlemede \"İstemci yükleniyor…\" yazar. Kapalıyken program yalnız hazır komutla, " +
-          "seçtiğiniz cihazlara kurulur.", install, 900);
+          "uygulanır; kurulum sürerken önizlemede \"bu bilgisayara küçük bir yardımcı program kuruluyor\" yazar. Kapalıyken program " +
+          "yalnız hazır komutla, seçtiğiniz cihazlara kurulur; programı olmayan bilgisayarın kutucuğu bu ayara yönlendirir.",
+          installForm, 900);
       }
       // Bölüm oturum sahibine özeldir (kullanıcı isteği 2026-12-23): kimin onayı olduğu yazar; bütün kullanıcıları ilgilendiren kurulum
       // ayarı yukarıda ayrı bölümdedir. KVKK onay bölümü sayfanın en sonundadır (kullanıcı isteği 2026-12-24).

@@ -100,6 +100,9 @@ final class SystemApi
             // Varlıkların çevrim içi durumu imzası (kullanıcı isteği 2026-12-10): bir varlık açılınca/kapanınca değişir; arayüz sol
             // menüdeki grup sayılarını («Grup (çevrim içi/toplam)») beklemeden tazeler (ui.StatusBar → ui.network.Ops.ONLINE_CHANGED).
             'assets_online_sig' => self::assetsOnlineSignature($user),
+            // Sensör verisi gelen cihazların imzası (kullanıcı isteği 2026-12-24): bir cihazdan ilk veri gelince değişir; arayüz sol
+            // menüde grubun ve alt grubun «Sensörler» seçeneğini hemen oluşturur (ui.network.Ops.SENSORS_CHANGED).
+            'sensors_sig' => self::sensorsSignature($user),
             // Kontrollü kapatma duyurusu (Sistem ▸ Kapat, kullanıcı isteği 2026-12-09): açık her oturum saniyede bir sorduğundan
             // geri sayım penceresi (ui.system.ShutdownNotice) ~1 sn'de açılır; kapatmayı yapan oturumda mine=true.
             'shutdown' => \Ankamon\Core\Shutdown::notice($user),
@@ -164,6 +167,19 @@ final class SystemApi
             $v = \Ankamon\Core\Db::value("SELECT count(*) FILTER (WHERE online) || ':' ||
                 COALESCE(extract(epoch FROM max(state_changed_at))::bigint, 0) FROM net_devices");
             return $v === null ? null : (string) $v;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /** Bkz. DeviceSensors::signature; Varlıklar yetkisi olmayan oturumda ya da okunamazsa null (arayüz tazeleme yapmaz). */
+    private static function sensorsSignature(?array $user): ?string
+    {
+        if ($user === null || !\Ankamon\Core\Auth::can($user, 'network')) {
+            return null;
+        }
+        try {
+            return \Ankamon\Core\DeviceSensors::signature($user);
         } catch (\Throwable) {
             return null;
         }

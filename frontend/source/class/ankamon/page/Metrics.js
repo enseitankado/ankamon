@@ -33,12 +33,15 @@
  * çevrim içi TÜM cihazlar, her grafikte cihaz başına bir çizgi; lejant tablosunda son/en yüksek değerler.
  * Düğme satırındaki seçim kutusundan tek bir cihaz seçilince o cihazın ayrıntılı panosu (cihaz-genel-bakis,
  * var-device) açılır. Seçim yalnız bu sayfa açıkken hatırlanır.
+ *
+ * Sol menüde bir varlık grubunun ya da alt grubun altından açılınca her şey o grubun cihazlarıyla sınırlıdır (kullanıcı isteği
+ * 2026-12-24): pano grubu var-grup ile alır (sunucudaki üyelik — göç 133), seçim kutusu ve sensörü eksik cihaz uyarısı da süzülür.
  */
 qx.Class.define("ankamon.page.Metrics", {
   extend: ankamon.page.Base,
 
   statics: {
-    ALL_URL: "/grafana/d/ankamon-cevrimici/cevrim-ici-cihazlar?kiosk",
+    ALL_URL: "/grafana/d/ankamon-cevrimici/cevrim-ici-cihazlar?kiosk&var-grup=",
     DEVICE_URL: "/grafana/d/ankamon-genel/cihaz-genel-bakis?kiosk&var-device="
   },
 
@@ -46,7 +49,8 @@ qx.Class.define("ankamon.page.Metrics", {
     // Başlık yok: Bakım sayfasının "Sensörler" sekmesinde durur, sekme adı yeterli (bkz. page.Maintenance).
     super(user, null);
     this.__select = new qx.ui.form.SelectBox().set({ width: 280, toolTipText: "Gösterilecek cihazlar" });
-    this.__select.add(new qx.ui.form.ListItem("Tüm çevrim içi cihazlar", null, null));
+    this.__all = new qx.ui.form.ListItem("Tüm çevrim içi cihazlar", null, null);
+    this.__select.add(this.__all);
     this.__select.addListener("changeSelection", () => {
       if (!this.__filling) {
         this.__show();
@@ -110,7 +114,12 @@ qx.Class.define("ankamon.page.Metrics", {
     __noticeTargets: null,
     __coverage: null,
     __select: null,
+    __all: null,
     __filling: false,
+    /** Süren son yenileme: grup değişince eski grubun geç gelen yanıtı yenisinin üstüne yazılmaz. */
+    __refreshSeq: 0,
+    /** showDevice ile istenen cihaz; liste gelince seçilir. */
+    __wanted: null,
     __shown: null,
 
     /** Seçili cihaz kimliği; null = tüm çevrim içi cihazlar. */
@@ -121,7 +130,7 @@ qx.Class.define("ankamon.page.Metrics", {
 
     __url() {
       const id = this.__deviceId();
-      return id === null ? ankamon.page.Metrics.ALL_URL : ankamon.page.Metrics.DEVICE_URL + id;
+      return id === null ? ankamon.page.Metrics.ALL_URL + (this.__group || "") : ankamon.page.Metrics.DEVICE_URL + id;
     },
 
     /**
@@ -270,22 +279,38 @@ qx.Class.define("ankamon.page.Metrics", {
 
     /** Belirli bir cihazın ayrıntılı grafiklerini göster. */
     async showDevice(deviceId) {
+      this.__wanted = deviceId; // liste gelince seçilir (araya giren yenileme de uygular)
       await this._refresh();
-      const item = this.__select.getChildren().find(i => i.getModel() === deviceId);
-      if (item) {
-        this.__select.setSelection([item]);
-      }
     },
 
     /** Sol menüde grubun altından açıldıysa o grup (0: bütün cihazlar) — bkz. setGroup. */
     __group: 0,
 
-    /** Sensörler her varlık grubunun altında (kullanıcı isteği 2026-11-23): cihaz seçici o grubun cihazlarıyla dolar. */
+    /**
+     * Sensörler her varlık grubunun ve alt grubun altında (kullanıcı isteği 2026-11-23): sayfa yalnız o grubun cihazlarını gösterir.
+     * Grup değişince seçim «çevrim içi cihazlar»a döner ve önceki grubun panosu yenisi gelene dek gizlenir (kullanıcı isteği 2026-12-24).
+     */
     setGroup(id) {
-      this.__group = id || 0;
+      const group = id || 0;
+      if (group === this.__group) {
+        return;
+      }
+      this.__group = group;
+      this.__all.setLabel(group ? "Grubun çevrim içi cihazları" : "Tüm çevrim içi cihazlar");
+      this.__filling = true;
+      this.__select.setSelection([this.__all]);
+      this.__filling = false;
+      this.__coverage = null;
+      if (this.__shown) {
+        this.__shown = null;
+        this.__poll.stop();
+        this.__frame.setSource("about:blank");
+      }
     },
 
     async _refresh() {
+      const seq = ++this.__refreshSeq;
+      const group = this.__group;
       // İlk açılışta cihaz listesi istekleri de beklenir; yazı o sırada da görünsün (sonraki dönüşlerde pano durur).
       if (!this.__shown) {
         this.__loading.show();
@@ -298,12 +323,19 @@ qx.Class.define("ankamon.page.Metrics", {
       } catch (e) {
         // "devices" yetkisi yoksa yalnız "Tüm çevrim içi cihazlar" kalır.
       }
+      let coverage = null; // okunamazsa bilgilendirme gösterilmez; grafikler yine açılır
       try {
-        this.__coverage = (await ankamon.io.Api.get("/metrics/coverage")).devices;
+        coverage = (await ankamon.io.Api.get("/metrics/coverage")).devices;
       } catch (e) {
-        this.__coverage = null; // bilgilendirme gösterilmez; grafikler yine açılır
+        // yukarıdaki varsayılan
       }
-      const keep = this.__deviceId();
+      if (this.isDisposed() || seq !== this.__refreshSeq) {
+        return; // bu sırada başka gruba geçildi ya da yeniden yenilendi
+      }
+      const members = new Set(devices.map(b => b.id));
+      this.__coverage = coverage && group ? coverage.filter(b => members.has(b.id)) : coverage;
+      const keep = this.__wanted === null ? this.__deviceId() : this.__wanted;
+      this.__wanted = null;
       this.__filling = true;
       try {
         this.__select.getChildren().slice(1).forEach(item => {

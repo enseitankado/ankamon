@@ -702,6 +702,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
     __statsTimer: null,
     __groupsRev: null,
     __onlineSig: null,
+    __sensorsSig: null,
     __clock: null,
     __clockTimer: null,
     __clockSkew: null,
@@ -1030,6 +1031,24 @@ qx.Class.define("ankamon.ui.StatusBar", {
       }
     },
 
+    /**
+     * Sensör verisi gelen cihazların imzası (GET /system/stats sensors_sig — kullanıcı isteği 2026-12-24): bir cihazdan ilk sensör
+     * verisi gelince değişir; SENSORS_CHANGED yayılır, sol menüde o cihazın grubunda ve alt grubunda «Sensörler» hemen belirir.
+     * İmza yoksa (yetki yok) hiçbir şey yapılmaz.
+     * @param sig {String|null|undefined}
+     */
+    __takeSensorsSignature(sig) {
+      if (sig === null || sig === undefined) {
+        return;
+      }
+      // İlk imza da bildirilir: menüdeki grup listesi ondan önce okundu, arada gelen ilk veri yoksa hiç fark edilmezdi.
+      const changed = sig !== this.__sensorsSig;
+      this.__sensorsSig = sig;
+      if (changed) {
+        qx.event.message.Bus.dispatchByName(ankamon.ui.network.Ops.SENSORS_CHANGED, { sig });
+      }
+    },
+
     /** @param mb {Number} megabayt; 1024'ü geçince GB'a döner. */
     __formatMb(mb) {
       return mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : Math.round(mb) + " MB";
@@ -1050,6 +1069,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
       this.__takeServerTime(s);
       this.__takeGroupsRevision(s.asset_groups_rev);
       this.__takeOnlineSignature(s.assets_online_sig);
+      this.__takeSensorsSignature(s.sensors_sig);
       // Kontrollü kapatma (Sistem ▸ Kapat): öteki oturumlarda geri sayımlı uyarı, başlatanda ilerleme penceresi.
       ankamon.ui.system.ShutdownNotice.take(s.shutdown || null);
       // Yaklaşan yeniden başlatma (eklenti ekleme/silme, güncelleme): başlatan hariç herkese uyarı.

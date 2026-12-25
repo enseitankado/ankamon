@@ -52,6 +52,9 @@ qx.Class.define("ankamon.ui.network.Ops", {
     // Bir varlık çevrim içi/dışı oldu (GET /system/stats assets_online_sig; ui.StatusBar saniyede bir okur, kullanıcı isteği
     // 2026-12-10): sol menüdeki grup düğümlerinin «(çevrim içi/toplam)» sayısı tazelenir (ui.Shell). payload {sig}
     ONLINE_CHANGED: "ankamon.assetOnlineChanged",
+    // Sensör verisi gelen cihazlar değişti (GET /system/stats sensors_sig; ui.StatusBar saniyede bir okur, kullanıcı isteği
+    // 2026-12-24): sol menüde grubun ve alt grubun «Sensörler» seçeneği sayfa yenilenmeden oluşur/kalkar (ui.Shell). payload {sig}
+    SENSORS_CHANGED: "ankamon.assetSensorsChanged",
     // refreshOnMembership: sayfa başına süren tazeleme {again} (WeakMap — sayfa yok edilince kendiliğinden düşer)
     __membershipRefresh: new WeakMap(),
 
