@@ -4,7 +4,7 @@
  */
 
 /**
- * «Ankamon Taze» ve «Ankamon 1 … 9» temalarının sol menüsü (kullanıcı isteği 2026-12-19/20): yuvarlak köşeli kart — logo,
+ * «Ankamon Taze» ve «Ankamon 1 … 12» temalarının sol menüsü (kullanıcı isteği 2026-12-19/20): yuvarlak köşeli kart — logo,
  * katlama düğmesi, arama, menü ağacı, kullanıcı kartı (üst çubuk bu temalarda yok). Katlanınca simge şeridi olur; alt
  * seçenekler sağda açılan kutuda durur. Düzen ve renkler temadan gelir (theme.AnkamonSet SPECS nav; Taze'de varsayılanlar).
  *
@@ -116,6 +116,13 @@ qx.Class.define("ankamon.ui.TazeNav", {
       arizaservis: "tool", demirbas: "clipboard", mimari: "architecture", wifi: "wifi", schedules: "clock", extensions: "extension",
       termal: "temperature"
     },
+
+    /** Kök seçeneğin disk rengi (spec.hues): öğeye bağlıdır, sıralama ve aramada değişmez. */
+    HUES: {
+      dashboard: "#7CC4F8", devices: "#45DDB9", network: "#45DDB9", demirbas: "#FFD23F", mimari: "#C8A8F0", termal: "#FF8577", anomalies: "#F3A0D3",
+      arizaservis: "#FFAF57", system: "#D3DAE6"
+    },
+    HUE_DEFAULT: "#A9B8FF",
 
     /** Sekme yaprağı ("<sayfa id>:<sekme anahtarı>") → ui.IconSet simgesi. Üst düzey ve alt sayfa simgeleri ICONS'tan gelir;
      *  sekme yaprakları (ör. Sistem ▸ Eklentiler) normalde simgesizdir — burada eşlenenler simge alır (kullanıcı isteği 2026-12-22). */
@@ -241,6 +248,10 @@ qx.Class.define("ankamon.ui.TazeNav", {
       ".atz.rail.railtext .atz-main .atz-row .atz-text{display:block;flex:none;max-width:100%;font-size:11px;font-weight:500;line-height:1.2;text-align:center;white-space:normal;color:var(--mut)}",
       ".atz.rail.railtext .atz-main .atz-row.on .atz-text{color:inherit}",
       ".atz.rail.railtext .atz-user.up{order:9;margin:6px 0 0;padding:8px 0 0;border:0;border-top:1px solid var(--line);width:100%;height:46px}.atz.rail.railtext .atz-fold{right:30px}.atz.rail.railtext .atz-main{padding:9px 4px}.atz.rail .atz-user>svg{display:none!important}",
+      /* Ankamon 12: kök simgeler kil düğme gibi renkli yuvarlak diskte (HUES); koyu kartta arama odağı beyaz çerçeveli */
+      ".atz.hues .atz-row.top>.atz-ic{width:25px;height:25px;margin-left:-4px;align-items:center;justify-content:center;border-radius:50%;color:#1F2439;",
+      "background:radial-gradient(circle at 32% 24%,rgba(255,255,255,.6),rgba(255,255,255,0) 58%),var(--hue);box-shadow:0 2px 4px rgba(16,19,36,.4),inset 0 -2px 3px rgba(20,24,44,.16)}",
+      ".atz.hues .atz-kids .atz-row.on>.atz-ic{color:inherit}.atz.hues .atz-search:focus-within{outline-color:#fff}",
       /* Uçan alt menü */
       ".atz-fly{position:fixed;z-index:50000;min-width:170px;max-width:340px;overflow-y:auto;background:var(--fly);border-radius:min(var(--rad),14px);scrollbar-width:thin;",
       "box-shadow:0 14px 36px rgba(0,0,0,.25),0 0 0 1px var(--line);padding:5px}",
@@ -402,7 +413,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
       const spec = this.__spec;
       const vars = Object.assign({}, ankamon.ui.TazeNav.VARS, spec.vars);
       Object.keys(vars).forEach(key => el.style.setProperty("--" + key, vars[key]));
-      ["duo", "box", "tiles", "duotone", "badges", "frame", "caps", "bars", "appIcon", "userBox", "split", "railText"].forEach(key => el.classList.toggle(key.toLowerCase(), !!spec[key]));
+      ["duo", "box", "tiles", "duotone", "badges", "frame", "caps", "bars", "appIcon", "userBox", "split", "railText", "hues"].forEach(key => el.classList.toggle(key.toLowerCase(), !!spec[key]));
       el.classList.toggle("solid", spec.expander === "solid");
       el.classList.toggle("plusline", spec.expander === "plus");
       el.classList.toggle("ubar", spec.user === "bar");
@@ -693,6 +704,9 @@ qx.Class.define("ankamon.ui.TazeNav", {
       const icon = depth === 1 ? this.__iconOf(item) : depth > 2 && !spec.kidIcons ? null
         : group ? (open ? "folderOpen" : "folder") : ownPage ? this.__iconOf(item)
           : (tabIcon || (depth === 2 ? ankamon.ui.TazeNav.TAB_ICON_DEFAULT : null));
+      if (spec.hues && depth === 1) {
+        row.style.setProperty("--hue", (page && ankamon.ui.TazeNav.HUES[page.id]) || ankamon.ui.TazeNav.HUE_DEFAULT);
+      }
       if (icon) {
         this.__el("span", "atz-ic", row).innerHTML = spec.expander === "solid" && group ? this.__solidFolder() : this.__svg(icon, depth === 1 ? (rail && spec.railText ? 19 : 16) : 15);
       } else if (spec.expander === "solid") {
