@@ -64,28 +64,29 @@ export \
     GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/etc/ankamon/grafana/dashboards/cihaz-genel-bakis.json \
     ANKAMON_RO_PASSWORD="$PG_READONLY_PASSWORD"
 
-# Eski ad artığı (tihamon -> ankamon): eski panolar sahipsiz provisioning temizliğiyle silinince "Tiha-Mon"
-# klasörü boş kalır; Grafana açıldıktan sonra boşsa kaldırılır (içinde kullanıcı panosu varsa dokunulmaz).
-# Klasör yoksa hiçbir şey yapmaz. Kimlik: auth proxy başlığı (yalnız 127.0.0.1'den erişilebilir).
-python3 - <<'PY' >/dev/null 2>&1 &
-import json, time, urllib.request
-API = "http://127.0.0.1:3000/api"
-def call(path, method="GET"):
-    req = urllib.request.Request(API + path, method=method, headers={"X-WEBAUTH-USER": "ankamon"})
-    with urllib.request.urlopen(req, timeout=10) as r:
-        return json.loads(r.read() or b"null")
-for _ in range(20):
-    time.sleep(15)
-    try:
-        old = [f for f in call("/folders") if f.get("title") == "Tiha-Mon"]
-        if not old:
-            break
-        if all(not call("/search?folderUIDs=" + f["uid"]) for f in old):
-            for f in old:
-                call("/folders/" + f["uid"], "DELETE")
-            break
-    except Exception:
-        pass
-PY
+# Eski ad artığı (tihamon -> ankamon): eski panolar sahipsiz provisioning temizliğiyle silinince "Tiha-Mon" klasörü boş kalır.
+# Grafana AÇILMADAN, kendi veritabanından silinir: kayıt başka bir Grafana sürümünün biçimiyle (folder.grafana.app/v1) yazılmışsa
+# kurulu sürüm onu API'den ne okuyabilir ne silebilir ("no kind Folder is registered", 500; 2026-12-27). İçinde herhangi bir şey
+# varsa dokunulmaz; tablo ya da klasör yoksa hiçbir şey yapmaz. Hata Grafana'nın açılmasını engellemez.
+PGAPPNAME=ankamon-grafana PGPASSWORD="$PG_GRAFANA_PASSWORD" psql -h 127.0.0.1 -U grafana -d grafana -qAtX -v ON_ERROR_STOP=1 <<'SQL' || echo "grafana: eski Tiha-Mon klasörü temizlenemedi" >&2
+DO $eski$
+DECLARE k text;
+BEGIN
+    IF to_regclass('resource') IS NULL OR to_regclass('resource_history') IS NULL OR to_regclass('dashboard') IS NULL THEN
+        RETURN;
+    END IF;
+    FOR k IN SELECT r.name FROM resource r
+              WHERE r."group" = 'folder.grafana.app' AND r.resource = 'folders'
+                AND r.value::jsonb #>> '{spec,title}' = 'Tiha-Mon'
+                AND r.value::jsonb #>> '{metadata,annotations,grafana.app/managedBy}' = 'classic-file-provisioning'
+                AND NOT EXISTS (SELECT 1 FROM resource i WHERE i.folder = r.name)
+                AND NOT EXISTS (SELECT 1 FROM dashboard d WHERE d.folder_uid = r.name)
+    LOOP
+        DELETE FROM resource_history WHERE "group" = 'folder.grafana.app' AND resource = 'folders' AND name = k;
+        DELETE FROM resource WHERE "group" = 'folder.grafana.app' AND resource = 'folders' AND name = k;
+        RAISE NOTICE 'eski Tiha-Mon klasörü kaldırıldı';
+    END LOOP;
+END $eski$;
+SQL
 
 exec grafana server --homepath=/usr/share/grafana --config=/etc/grafana.ini
