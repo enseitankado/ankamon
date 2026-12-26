@@ -382,6 +382,9 @@ const MESSAGES = {
   4001: "Cihaz kaydı ya da IP adresi bulunamadı.",
   4002: "Cihaza uzaktan yönetim bağlantısıyla ulaşılamadı (kapalı ya da ağda değil). Yeniden deneniyor…",
   4003: "Uzaktan yönetim bağlantısında giriş reddedildi — Ayarlar ▸ Cihaz erişimi'ndeki cihaz yönetici hesabını denetleyin.",
+  // 4003 + neden "key": cihaz açık ama Ankamon'un anahtarını kabul etmiyor (kullanıcı bildirimi 2026-12-26: «kapalı ya da ağda
+  // değil» yazıyordu).
+  key: "Cihaz açık ama Ankamon'un yönetim girişini reddediyor. Varlıklar'da cihazı işaretleyip «Ekle» ile istemciyi yeniden kurun; düzelmezse nedeni orada yazar. Birkaç dakikada bir yeniden denenir.",
   // Kullanıcıya teknik ad (x11vnc, UltraVNC) gösterilmez; hazır komutların yeri «Komut çalıştır ▸ Hazır komutlar» (kullanıcı
   // isteği 2026-12-09).
   // Yanında «tıklayın» bağlantısı durur: otomatik kurulum ayarına götürür (bkz. Tile.showNeedsProgram; kullanıcı isteği 2026-12-24).
@@ -1718,6 +1721,13 @@ class Tile {
     if (code === 4004) {
       // Program yok ve otomatik kurulum kapalı: yönerge kalır, seyrek ve sessizce yeniden denenir (ayar açılınca kurulur).
       this.showNeedsProgram();
+      this.timer = setTimeout(() => this.connect(), Tile.NOT_INSTALLED_RETRY_MS);
+      return;
+    }
+    if (code === 4003 && reason === "key") {
+      // Düzeltilince sayfa yenilenmeden açılsın; her ret cihazda ceza puanı biriktirebildiğinden seyrek denenir.
+      this.setState("error", hintText("Cihaz açık ama Ankamon'un girişini reddediyor.", MESSAGES.key));
+      this.quietRetry = true;
       this.timer = setTimeout(() => this.connect(), Tile.NOT_INSTALLED_RETRY_MS);
       return;
     }

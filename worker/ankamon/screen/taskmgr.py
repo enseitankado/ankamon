@@ -187,7 +187,7 @@ class TaskMgrSocket(tornado.websocket.WebSocketHandler):
         if self.ws_connection is not None:
             if rc == 44 or "NO_PYTHON" in err:
                 self.close(4004, "python")
-            elif rc == 5:
+            elif rc == 5 or (rc == 255 and "Permission denied" in err):
                 self.close(4003, "auth")
             elif rc == 255:
                 self.close(4002, "ssh")

@@ -605,6 +605,8 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
     __cause(output) {
       const text = String(output || "");
       const CAUSES = [
+        [/yönetim girişini reddediyor/i, "Kurulum yapıldı ama bilgisayar Ankamon'un hesabıyla girişe izin vermiyor (yönetim servisi " +
+          "ayarında hesap kısıtlaması olabilir)."],
         [/yarım kalmış olabilir/i, "Kurulum bilgisayarda yarım kaldı: başladıktan sonra bilgisayara ulaşılamadı."],
         [/445, 5985, 135|bağlantı noktalarının hepsi kapalı/i,
           "Windows'un uzaktan yönetim kanalları kapalı (güvenlik duvarı ya da bilgisayar kapalı)."],

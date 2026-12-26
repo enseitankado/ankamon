@@ -51,6 +51,8 @@ BATCH = 8
 # key_error'un bu notla başlaması = cihaz Ankamon'un anahtarını reddediyor. Genel bakış ▸ Öneriler (RecommendationsApi
 # sshKeyRejected) bu öneki arar: metni değiştirirsen orayı da değiştir.
 KEY_REJECTED = "Anahtar reddediliyor"
+# executor/client_lifecycle.LOGIN_REFUSED: kurulumdan sonra giriş reddedildi (yalnız silinmesi burada, _key_check).
+LOGIN_REFUSED = "Yönetim girişi reddediliyor"
 
 
 def run(conn) -> None:
@@ -161,8 +163,8 @@ def _key_check(conn) -> None:
     anahtarı yeniden kurar ve notu siler. Giriş yeniden tutarsa (anahtar elle eklendi) not burada silinir."""
     conn.execute(
         """UPDATE device_ssh_trust t SET key_error = '' FROM devices b
-            WHERE b.id = t.device_id AND t.auth = 'key' AND t.key_error LIKE %s
-              AND b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes'""", (KEY_REJECTED + "%",))
+            WHERE b.id = t.device_id AND t.auth = 'key' AND (t.key_error LIKE %s OR t.key_error LIKE %s)
+              AND b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes'""", (KEY_REJECTED + "%", LOGIN_REFUSED + "%"))
     rows = conn.execute(
         """SELECT t.device_id, host(b.ip) AS ip FROM device_ssh_trust t JOIN devices b ON b.id = t.device_id
             WHERE t.auth = 'key' AND cardinality(t.host_keys) > 0 AND cardinality(t.pending_host_keys) = 0

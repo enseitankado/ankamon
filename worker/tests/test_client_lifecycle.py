@@ -60,6 +60,7 @@ class FakeConn:
         self.device = device or {}
         self.keyed_after = keyed_after
         self.ran_enroll = False
+        self.refused = ""       # _refuse'ün yazdığı not; katılım betiği yeniden çalışınca (onay) silinir
         self.writes = []
 
     def execute(self, sql, params=()):
@@ -67,10 +68,12 @@ class FakeConn:
             key = params[0]
             return _Rows([{"value": self.settings[key]}] if key in self.settings else [])
         if "FROM devices b LEFT JOIN device_ssh_trust" in sql:
-            return _Rows([{"katilim_mark": None, "no_keys": False, **self.device}])
+            return _Rows([{"katilim_mark": None, "no_keys": False, "manageable": True, **self.device}])
         if sql.startswith("SELECT auth, key_error FROM device_ssh_trust"):
             keyed = (self.keyed_after and self.ran_enroll) or self.device.get("auth") == "key"
-            return _Rows([{"auth": "key" if keyed else "password", "key_error": ""}])
+            return _Rows([{"auth": "key" if keyed else "password", "key_error": "" if self.ran_enroll else self.refused}])
+        if "SET key_error" in sql and str(params[0]).startswith(cl.LOGIN_REFUSED):
+            self.refused = params[0]
         self.writes.append((sql, params))
         return _Rows([])
 
@@ -151,8 +154,10 @@ class LinuxInstallTest(_Base):
             return _ok("tamam")
         result, calls, said = self._run(conn, gate)
         self.assertEqual(result["status"], "ok")
-        self.assertEqual([c.args[1] for c in calls], ["root", "bakim", "bakim"])
-        enroll = calls[-1].kwargs
+        # Son bağlantı kurulumdan sonraki giriş sınamasıdır: Ankamon'un hesabı, yalnız anahtar.
+        self.assertEqual([c.args[1] for c in calls], ["root", "bakim", "bakim", "root"])
+        self.assertEqual(calls[-1].args[2], lx.ssh_trust.NO_PASSWORD)
+        enroll = calls[-2].kwargs
         self.assertNotIn("p2", enroll["command"])
         self.assertNotIn("GIZLI", enroll["command"])
         self.assertTrue(enroll["stdin"].startswith("p2\n"))
@@ -187,6 +192,63 @@ class LinuxInstallTest(_Base):
         self.assertEqual(result["status"], "ok")
         self.assertIn("İstemci güncelle", result["output"])
         self.assertEqual(calls, [])
+
+    # Kullanıcı bildirimi 2026-12-26: cihaz anahtarlı kayıtlı ama anahtarı kabul etmiyordu; «Ekle» «zaten istemci» deyip duruyordu.
+    KEYED = {**LINUX, "auth": "key", "manageable": False}
+
+    @staticmethod
+    def _gate(key_ok):
+        """Anahtarla giriş (NO_PASSWORD, olağan süzgeç) key_ok(kaçıncı deneme) ise tutar; hesapla giriş hep tutar."""
+        seen = []
+
+        def gate(device, user, password, command=None, extra_env=None, **kw):
+            if extra_env == {}:
+                seen.append(command)
+                return key_ok(len(seen))
+            return _ok("0\n") if command == "id -u" else _ok("tamam")
+        return gate
+
+    def _install(self, conn, key_ok):
+        return self._run(conn, self._gate(key_ok), extra=[mock.patch.object(cl.time, "sleep")])
+
+    def test_keyed_but_silent_device_is_checked_before_saying_already_client(self):
+        result, calls, _ = self._install(FakeConn({"admin_accounts": ACCOUNTS}, self.KEYED), lambda n: _ok("ankamon"))
+        self.assertEqual(result["status"], "ok")
+        self.assertIn("zaten Ankamon istemcisi", result["output"])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].args[2], lx.ssh_trust.NO_PASSWORD)   # sınama parola göndermez
+
+    def test_device_rejecting_the_key_is_reinstalled(self):
+        conn = FakeConn({"admin_accounts": ACCOUNTS}, self.KEYED)
+        result, calls, said = self._install(conn, lambda n: _denied() if n == 1 else _ok("ankamon"))
+        self.assertEqual(result["status"], "ok")
+        self.assertTrue(any((c.kwargs.get("command") or "").startswith("sh -c") for c in calls))
+        self.assertTrue(any("yeniden kuruluyor" in x for x in said))
+
+    def test_unreachable_client_is_not_reinstalled(self):
+        down = {"status": "unreachable", "rc": 255, "stdout": "", "stderr": "Connection timed out", "output": "", "changed": False}
+        conn = FakeConn({"admin_accounts": ACCOUNTS}, self.KEYED)
+        result, calls, _ = self._install(conn, lambda n: down)
+        self.assertEqual(result["status"], "ok")
+        self.assertIn("sınanamadı", result["output"])
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(conn.refused, "")
+
+    def test_install_fails_when_device_refuses_the_new_key(self):
+        refused = {**_denied(), "rc": 255, "stderr": "root@192.0.2.10: Permission denied (publickey)."}
+        conn = FakeConn({"admin_accounts": ACCOUNTS}, LINUX, keyed_after=True)
+        result, _, said = self._install(conn, lambda n: refused)
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("AllowUsers", result["output"])
+        self.assertTrue(conn.refused.startswith(cl.LOGIN_REFUSED))
+        self.assertEqual(said[-1], result["output"].splitlines()[-1])   # pencerenin son adımı da nedeni gösterir
+        self.assertFalse(cl.Target(7, "x", auth="key", key_error=conn.refused).keyed)
+
+    def test_install_survives_one_missed_login(self):
+        conn = FakeConn({"admin_accounts": ACCOUNTS}, LINUX, keyed_after=True)
+        result, _, _ = self._install(conn, lambda n: _denied() if n == 1 else _ok("ankamon"))
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(conn.refused, "")
 
     # «Ankamon istemcisi ekle» ▸ Seçili cihazlar (kullanıcı isteği 2026-12-24): yeni onaylanan, kimliği henüz kaydedilmemiş cihazın
     # SSH kimliği iş başında kaydedilir; SSH yanıt vermiyorsa anlaşılır biçimde atlanır; kimliği DEĞİŞMİŞ cihaz kabul edilmez.
@@ -243,6 +305,18 @@ class UpdateTest(_Base):
         self.assertIn("zaten en güncel", result["output"])
         self.assertEqual(calls, [])
 
+    def test_latest_version_that_rejects_the_key_is_repaired(self):
+        conn = self._keyed({"version": 1, "date": "2026-12-22"})
+        conn.device["manageable"] = False
+
+        def gate(device, user, password, command=None, extra_env=None, **kw):
+            if not extra_env:
+                return _denied()
+            return _ok("0\n") if command == "id -u" else _ok("tamam")
+        result, calls, _ = self._update(conn, gate, latest=1, installed_after=1)
+        self.assertNotIn("zaten en güncel", result["output"])
+        self.assertTrue(any((c.kwargs.get("command") or "").startswith("sh -c") for c in calls))
+
     def test_reenrolls_when_outdated(self):
         def gate(device, user, password, command=None, **kw):
             return _ok("0\n") if command == "id -u" else _ok("tamam")
@@ -288,9 +362,11 @@ class DispatchTest(unittest.TestCase):
         table = {"linux": cl.FAMILIES["linux"], "windows": [("windows", impl)]}
         with mock.patch.dict(cl.FAMILIES, table, clear=True), mock.patch.object(cl, "port_open", return_value=port22), \
                 mock.patch.object(cl.platforms, "disabled_extensions", return_value=frozenset(disabled)), \
-                mock.patch.object(lx.ansible_gate, "run_one") as gate:
+                mock.patch.object(cl.ssh_trust, "sync"), \
+                mock.patch.object(lx.ansible_gate, "run_one", return_value=_ok("ankamon")) as gate:
             res = (cl.update if update else cl.install)(conn, {"device_id": 7, "name": "PC"}, {"method": "tsch"})
-        gate.assert_not_called()   # onaysız cihaza SSH ile parola gönderilmez
+        # Onaysız cihaza SSH ile parola gönderilmez; kurulumdan sonraki giriş sınaması yalnız anahtarladır.
+        self.assertTrue(all(c.args[2] == cl.ssh_trust.NO_PASSWORD for c in gate.call_args_list))
         return res, impl
 
     FRESH = {"family": "windows", "auth": None}

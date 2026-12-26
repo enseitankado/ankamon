@@ -40,6 +40,11 @@ yönetilebilen (anahtarlı) cihaz; kurulu katılım betiği sürümü katalogdak
 çalıştırılır (bağlantı kopmaz), güncelse dokunulmaz. «İstemci kur & güncelle» (auto_client_enroll: eski zamanlamalar ve onaylı
 cihazları otomatik istemci yapma görevi) ikisinin birleşimidir — executor/auto_client_enroll.py.
 
+Giriş doğrulaması (kullanıcı bildirimi 2026-12-26): katılım betiğinin «bitti» bildirimi cihazı anahtarlı yazar ama Ankamon'un hesabıyla
+girilebildiğini göstermez (cihazın yönetim servisi yalnız belirli hesaplara izin veriyor olabilir). Ekleme başarılı görünüyor, cihaz
+«Hayır (anahtar)» kalıyor, yeniden «Ekle» de «zaten istemci» deyip bir şey yapmıyordu. Bu yüzden kurulumdan sonra anahtarla girilir;
+«zaten istemci» yanıtı da ancak giriş tutuyorsa (ya da cihaza şu an ulaşılamıyorsa) verilir, reddediliyorsa istemci yeniden kurulur.
+
 İlerleme (kullanıcı isteği 2026-12-25: pencerede dakikalarca yalnız «çalışıyor…» görünüyordu): uygulama her adımı Target.log ile
 yazar; satır görevin canlı çıktısına HEMEN gider (job_events) — «Ankamon istemcisi ekle» penceresi satırında son adımı gösterir.
 Gizli değerler (parola, katılım komutundaki tek kullanımlık değer) hiçbir satıra ve komut satırına yazılmaz.
@@ -51,14 +56,22 @@ import json
 import re
 import socket
 import subprocess
+import time
 from dataclasses import dataclass, field
 from typing import Callable
 
 from .. import device_admin_accounts, platforms, ssh_trust
-from . import components
+from . import ansible_gate, components
 
 TOKEN_CLI = "/opt/ankamon/app/bin/auto-client-enroll-token.php"
 KEY_REJECTED = "Anahtar reddediliyor"   # tasks/ssh_trust_upkeep.KEY_REJECTED
+# Kurulumun hemen ardından anahtarla giriş reddedildi. KEY_REJECTED'dan ayrı önek: otomatik istemci yapma görevi yalnız ona bakar;
+# betik az önce çalıştı, kendiliğinden yinelemek bir şey düzeltmez (cihazdaki kısıt elle kaldırılır). Giriş tutunca
+# tasks/ssh_trust_upkeep siler.
+LOGIN_REFUSED = "Yönetim girişi reddediliyor"
+REFUSED = (KEY_REJECTED, LOGIN_REFUSED)
+VERIFY_TRIES = 2
+VERIFY_GAP = 5          # sn; yeni açılan yönetim servisi ilk girişi kaçırabilir
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # Aileye özel uygulamalar: {aile: [(sağlayıcı, uygulama), …]} — çekirdeğin Linux'u aşağıda, eklentilerinki runner açılışında.
 FAMILIES: dict[str, list[tuple[str, dict]]] = {}
@@ -76,6 +89,7 @@ class Target:
     key_error: str = ""
     pinned: bool = False
     no_keys: bool = False
+    manageable: bool = False     # son 3 dakikada yönetim girişi başarılı (DevicesApi manageable)
     katilim_mark: object = None
     params: dict = field(default_factory=dict)
     say: Callable[[str], None] | None = None
@@ -83,7 +97,7 @@ class Target:
 
     @property
     def keyed(self) -> bool:
-        return self.auth == "key" and not (self.key_error or "").startswith(KEY_REJECTED)
+        return self.auth == "key" and not (self.key_error or "").startswith(REFUSED)
 
     @property
     def approved(self) -> bool:
@@ -114,13 +128,14 @@ def load(conn, device_id: int, name: str, params: dict | None = None, say=None) 
         """SELECT host(b.ip) AS ip, device_os_family(b.id) AS family, t.auth, t.key_error,
                   COALESCE(cardinality(t.host_keys) > 0 AND cardinality(t.pending_host_keys) = 0, false) AS pinned,
                   COALESCE(cardinality(t.host_keys) = 0, false) AS no_keys,
+                  COALESCE(b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes', false) AS manageable,
                   b.facts->'components'->'marks'->'katilim' AS katilim_mark
              FROM devices b LEFT JOIN device_ssh_trust t ON t.device_id = b.id WHERE b.id = %s""", (device_id,)).fetchone()
     if not row:
         return None
     return Target(device_id=device_id, name=name or row["ip"] or f"#{device_id}", ip=row["ip"], family=row["family"],
                   auth=row["auth"], key_error=row["key_error"] or "", pinned=bool(row["pinned"]), no_keys=bool(row["no_keys"]),
-                  katilim_mark=row["katilim_mark"], params=dict(params or {}), say=say)
+                  manageable=bool(row["manageable"]), katilim_mark=row["katilim_mark"], params=dict(params or {}), say=say)
 
 
 # --- Aileye özel uygulamanın seçimi ----------------------------------------------------------------------------------------
@@ -158,6 +173,56 @@ def missing_message(family: str | None) -> str:
             "kurulamaz.")
 
 
+# --- Giriş doğrulaması ------------------------------------------------------------------------------------------------------
+
+def key_login(conn, t: Target) -> tuple[str, str]:
+    """Ankamon'un anahtarıyla cihaza şu an girilebiliyor mu (parola gönderilmez). Döner: ("ok" | "denied" | "unknown", ileti);
+    unknown: ulaşılamadı, zaman aşımı… — karar verilmez. Komut cmd.exe, PowerShell ve sh'de aynıdır."""
+    ssh_trust.sync(conn)
+    user = ssh_trust.admin_access(conn, None)[0]
+    res = ansible_gate.run_one({"id": t.device_id, "ip": t.ip}, user, ssh_trust.NO_PASSWORD, command="echo ankamon", timeout=30,
+                               connect_timeout=8, extra_env={})
+    if res["rc"] == 0:
+        return "ok", ""
+    text = (res.get("stderr") or "") + "\n" + (res.get("output") or "")
+    return ("denied" if res["rc"] == 5 or "Permission denied" in text else "unknown"), short(res)
+
+
+def _refuse(conn, t: Target, text: str) -> None:
+    """Giriş reddini güven kaydına yazar: cihaz anahtarlı sayılmaz (keyed, keyed_at), neden Cihaz güveni'nde görünür. Bildirim cihazı
+    bu adresteki başka bir kayıtla birleştirmiş olabilir: o kayıt da işaretlenir."""
+    conn.execute(
+        """UPDATE device_ssh_trust t SET key_error = %s, key_tried_at = now() FROM devices b
+            WHERE b.id = t.device_id AND t.auth = 'key' AND (b.id = %s OR b.ip = %s::inet)""",
+        (f"{LOGIN_REFUSED}: {text}"[:300], t.device_id, t.ip))
+
+
+def _verified(conn, t: Target, res: dict) -> dict:
+    """Kurulum başarılı bittiyse Ankamon'un anahtarıyla girer; cihaz reddediyorsa kurulum başarısız sayılır ve nedeni yazılır.
+    Yalnız kesin ret (denied) sonucu değiştirir: ulaşılamama geçici olabilir, oturum yoklaması zaten sürer."""
+    if res.get("status") != "ok":
+        return res
+    for attempt in range(VERIFY_TRIES):
+        if attempt:
+            time.sleep(VERIFY_GAP)
+        state, _ = key_login(conn, t)
+        if state == "ok":
+            return res
+        if state == "unknown":
+            break
+    if state == "unknown":
+        text = "Yönetim girişi şu an sınanamadı; cihaz yanıt verince Varlıklar'daki «Yönetilebilir» kendiliğinden güncellenir."
+        t.log(text)
+        return {**res, "output": f"{res.get('output') or ''}\n{text}".strip()}
+    text = ("Betik cihazda tamamlandı ama cihaz Ankamon'un hesabıyla yönetim girişini reddediyor. Cihazın yönetim servisi ayarında "
+            "(sshd_config) yalnız belirli hesaplara izin veren bir satır (AllowUsers, AllowGroups, DenyUsers, DenyGroups) olabilir: "
+            "Ankamon'un hesabı da eklenmeli ya da satır kaldırılmalı.")
+    _refuse(conn, t, "cihaz Ankamon'un hesabını ya da anahtarını kabul etmiyor; yönetim servisi ayarında hesap kısıtlaması olabilir.")
+    note(conn, t.device_id, text)
+    t.log(text)
+    return {**res, "status": "failed", "rc": 1, "output": f"{res.get('output') or ''}\n{text}".strip()}
+
+
 def _family_of(conn, t: Target) -> str | None:
     if t.family:
         return t.family
@@ -167,10 +232,19 @@ def _family_of(conn, t: Target) -> str | None:
 # --- Komutlar ----------------------------------------------------------------------------------------------------------------
 
 def install(conn, target: dict, params: dict | None = None, say=None) -> dict:
-    """«İstemci kur»: yönetilmeyen cihaza istemciyi kurar; yönetilebilen cihaza dokunmaz."""
+    """«İstemci kur»: yönetilmeyen cihaza istemciyi kurar; yönetilebilen cihaza dokunmaz. Anahtarlı kayıtlı ama son yoklamada
+    girilemeyen cihaz önce sınanır: girişi reddediyorsa yönetilmiyor demektir, istemci yeniden kurulur."""
     t = load(conn, target["device_id"], target.get("name") or "", params, say)
     if t is None or not t.ip:
         return {"status": "skipped", "rc": None, "output": "Atlandı: cihazın IP adresi bilinmiyor."}
+    if t.keyed and not t.manageable:
+        state, text = key_login(conn, t)
+        if state == "denied":
+            t.log("Cihaz Ankamon istemcisi olarak kayıtlı ama Ankamon'un anahtarını kabul etmiyor; istemci yeniden kuruluyor…")
+            t.key_error = f"{LOGIN_REFUSED}: anahtar kabul edilmiyor."
+            _refuse(conn, t, "anahtar kabul edilmiyor.")
+        elif state == "unknown":
+            return {"status": "ok", "rc": 0, "output": "Cihaz zaten Ankamon istemcisi, ama şu an bağlanılıp sınanamadı: " + text}
     if t.keyed:
         return {"status": "ok", "rc": 0, "output": "Cihaz zaten Ankamon istemcisi (yönetilebilir); kurulacak bir şey yok. Kurulumu "
                 "güncellemek için «İstemci güncelle» hazır komutunu kullanın."}
@@ -179,7 +253,7 @@ def install(conn, target: dict, params: dict | None = None, say=None) -> dict:
     if not impl or not impl.get("install"):
         return {"status": "failed", "rc": None, "output": missing_message(family)}
     t.family = family
-    return impl["install"](conn, t)
+    return _verified(conn, t, impl["install"](conn, t))
 
 
 def update(conn, target: dict, params: dict | None = None, say=None) -> dict:
@@ -193,7 +267,7 @@ def update(conn, target: dict, params: dict | None = None, say=None) -> dict:
     family = t.family if t.family in FAMILIES else "linux"
     latest = latest_enroll_version(family)
     installed = mark_version(t.katilim_mark)
-    if installed is not None and latest and installed >= latest:
+    if installed is not None and latest and installed >= latest and (t.manageable or key_login(conn, t)[0] != "denied"):
         return {"status": "ok", "rc": 0,
                 "output": f"İstemci zaten en güncel ekleme betiğiyle kurulu (sürüm {installed}); işlem yapılmadı."}
     impl = implementation(conn, family)
@@ -239,7 +313,7 @@ def note(conn, device_id: int, text: str, ok: bool = False) -> None:
 
 def keyed(conn, device_id: int) -> bool:
     row = conn.execute("SELECT auth, key_error FROM device_ssh_trust WHERE device_id = %s", (device_id,)).fetchone()
-    return bool(row) and row["auth"] == "key" and not (row["key_error"] or "").startswith(KEY_REJECTED)
+    return bool(row) and row["auth"] == "key" and not (row["key_error"] or "").startswith(REFUSED)
 
 
 def keyed_at(conn, device_id: int, ip: str) -> bool:

@@ -22,6 +22,14 @@ final class ClientInstallAccount
     /** Windows hesap adı; isteğe bağlı «ALAN\» öneki (etki alanı hesabı). */
     public const USER_PATTERN = '/^(?:[\p{L}\p{N}_.-]{1,64}\\\\)?[\p{L}_][\p{L}\p{N}_. -]{0,63}$/u';
 
+    /**
+     * Anahtarlı kayıtlı ama yönetim girişi şu an tutmayan cihaz (b = devices): servis yanıt veriyor, son 3 dakikada başarılı giriş yok,
+     * yavaş da değil — DevicesApi ssh_login_failing ve ssh_slow ile aynı ölçüt. Böyle cihaz «zaten istemci» sayılmaz: kurulum işi
+     * girişi sınar, reddediliyorsa istemciyi yeniden kurar (kullanıcı bildirimi 2026-12-26).
+     */
+    public const REFUSED_SQL = "COALESCE(b.ssh_ok AND NOT b.session_probe_timeout
+        AND (b.session_checked_at IS NULL OR b.session_checked_at < now() - interval '3 minutes'), false)";
+
     /** Ayarlar ▸ Cihaz erişimi'nde Windows'ta kullanılacak, parolası girilmiş uzaktan yönetim hesabı var mı. */
     public static function stored(): bool
     {
@@ -34,7 +42,7 @@ final class ClientInstallAccount
     }
 
     /**
-     * Seçilen hedeflerden henüz anahtarla yönetilmeyen ve cihaza özel parolası olmayan Windows'lar (windows) ile işletim sistemi
+     * Seçilen hedeflerden henüz anahtarla yönetilmeyen (ya da anahtarı şu an kabul etmeyen) ve cihaza özel parolası olmayan Windows'lar (windows) ile işletim sistemi
      * bilinmeyenler (unknown: worker kurulumda Windows olup olmadığına bakar).
      * @param list<int> $deviceIds
      * @param list<int> $assetIds Ağ ▸ Varlıklar satırları (net_devices); cihaz kaydı MAC'inden bulunur (göç 132)
@@ -47,7 +55,7 @@ final class ClientInstallAccount
             "SELECT b.id, COALESCE(NULLIF(b.label, ''), NULLIF(b.hostname, ''), host(b.ip), b.mac::text) AS name, device_os_family(b.id) AS family
                FROM devices b LEFT JOIN device_ssh_trust t ON t.device_id = b.id
               WHERE (b.id = ANY(?::int[]) OR EXISTS (SELECT 1 FROM net_devices n WHERE n.id = ANY(?::int[]) AND n.mac IN (b.mac, b.wifi_mac)))
-                AND COALESCE(t.auth, 'none') <> 'key' AND t.login_secret IS NULL AND t.root_secret IS NULL
+                AND (COALESCE(t.auth, 'none') <> 'key' OR " . self::REFUSED_SQL . ") AND t.login_secret IS NULL AND t.root_secret IS NULL
                 AND COALESCE(device_os_family(b.id), 'windows') = 'windows'
               ORDER BY name",
             [$list($deviceIds), $list($assetIds)]

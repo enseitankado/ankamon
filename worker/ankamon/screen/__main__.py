@@ -530,7 +530,8 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
         if rc in (5, 6):  # sshpass: parola reddedildi / anahtar sorunu
             return 4003, "auth"
         if rc == 255:
-            return 4002, "ssh"
+            # Anahtarı reddeden cihazda da ssh 255 ile çıkar; «kapalı ya da ağda değil» denmesin (kullanıcı bildirimi 2026-12-26).
+            return (4003, "key") if "Permission denied" in err else (4002, "ssh")
         # Kısa, ASCII bir ipucu (kapanış nedeni 123 baytla sınırlı).
         hint = err.splitlines()[-1] if err else f"exit {rc}"
         return 4005, hint.encode("ascii", "replace").decode()[:100]

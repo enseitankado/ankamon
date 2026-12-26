@@ -78,8 +78,18 @@ class InstallTest(unittest.TestCase):
         res, inst, gate, said, _ = self._run()
         self.assertEqual(res["status"], "ok")
         self.assertEqual(inst.call_args.args[1:5], (7, "192.0.2.30", [("Administrator", "w1"), ("bakim", "p2")], "auto"))
-        gate.assert_not_called()
+        # SSH'ye yalnız kurulumdan sonra, anahtarla girilir (giriş doğrulaması; kullanıcı bildirimi 2026-12-26).
+        self.assertEqual([c.args[2] for c in gate.call_args_list], [cl.ssh_trust.NO_PASSWORD])
         self.assertIn("İstemci kuruldu; bilgisayar artık Ankamon'dan yönetilebilir.", said)
+
+    def test_refused_key_login_fails_the_install(self):
+        """Vaka 2026-12-26: betik «bitti» deyip cihaz anahtarlı yazıldı, yönetim servisi Ankamon'un hesabını kabul etmiyordu."""
+        def gate(device, user, password, command=None, **kw):
+            return {"status": "unreachable", "rc": 255, "stdout": "", "stderr": "Permission denied (publickey).", "output": ""}
+        res, _, _, said, conn = self._run(gate=gate)
+        self.assertEqual(res["status"], "failed")
+        self.assertIn("AllowUsers", said[-1])
+        self.assertTrue(conn.refused.startswith(cl.LOGIN_REFUSED))
 
     def test_one_time_account_and_method(self):
         _, inst, _, _, _ = self._run(params={"account": "PC\\mudur", "new": "tek", "method": "winrm"})

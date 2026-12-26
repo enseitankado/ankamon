@@ -603,7 +603,7 @@ SH;
      * worker executor/client_lifecycle.py; Windows'unki Windows eklentisinde): pencere onu parametreyle çalıştırır, kendi kodu yok.
      * Varlığı hedef olarak seçmek açık onaydır: güveni burada onaylanır. Varlık başına:
      *  - işletim sistemi desteklenmiyorsa (macOS, bilinmeyen; Windows'ta eklenti yok/kapalı) hiçbir şey değişmez, nedeni döner;
-     *  - zaten anahtarla yönetiliyorsa dokunulmaz (client: true);
+     *  - zaten anahtarla yönetiliyorsa dokunulmaz (client: true; giriş şu an tutmuyorsa false — kurulum işi sınar, gerekirse yeniden kurar);
      *  - bekleyen katılım isteği varsa (ağ taraması kimliğini kaydetmiş) SshTrustApi::approveRequest — Cihaz güveni'ndeki onayla
      *    aynı tek kaynak;
      *  - yoksa cihaz kaydı açılır (yoksa) ve güven parolayla onaylanır (auth = password; kimlik ilk bağlantıda sabitlenir — worker
@@ -713,7 +713,9 @@ SH;
                 'uzaktan kurulamaz. «Yükleme betiği» sekmesindeki komutu o bilgisayarda çalıştırın.'];
         }
         if ($trust && $trust['auth'] === 'key' && !str_starts_with((string) $trust['key_error'], 'Anahtar reddediliyor')) {
-            return $base + ['ok' => true, 'device_id' => $deviceId, 'client' => true];
+            // Kayıt anahtarlı ama giriş şu an tutmuyorsa «zaten istemci» denmez: güvene dokunulmadan iş başlatılır, girişi o sınar.
+            $refused = (bool) Db::value('SELECT ' . ClientInstallAccount::REFUSED_SQL . ' FROM devices b WHERE b.id = ?', [$deviceId]);
+            return $base + ['ok' => true, 'device_id' => $deviceId, 'client' => !$refused];
         }
         $by = (string) $user['username'];
         if (AssetGroupScope::restricted($user)) {
