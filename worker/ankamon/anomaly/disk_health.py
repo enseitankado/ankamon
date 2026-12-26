@@ -297,7 +297,11 @@ def analyze(text: str) -> dict:
         old = unique.get(key)
         if old is None or (disk["readable"], len(disk["attrs"])) > (old["readable"], len(old["attrs"])):
             unique[key] = disk
-    disks = [assess(d) for d in unique.values()]
+    return _conclude([assess(d) for d in unique.values()])
+
+
+def _conclude(disks: list[dict]) -> dict:
+    """Disk değerlendirmelerinden cihazın genel hükmü (analyze ve tek disk okumasının birleştirilmesi — _merge — ortak kullanır)."""
     readable = [d for d in disks if d["readable"]]
     unreadable = [d for d in disks if not d["readable"]]
     level = max((d["level"] for d in readable), key=_LEVEL_ORDER.get, default="ok")
@@ -326,10 +330,31 @@ def judge(text: str) -> tuple[bool | None, str, dict]:
     result = analyze(text)
     if not result["readable"]:
         return None, result["verdict"], {}
+    return _judged(result)
+
+
+def _judged(result: dict) -> tuple[bool, str, dict]:
     detail = {"level": result["level"], "text": result["bad_text"] or result["verdict"], "report": result["text"],
-              "disks": [{k: d[k] for k in ("dev", "name", "serial", "level", "temp", "hours", "life_left")} |
-                        {"findings": [t for _, t in d["findings"]]} for d in result["disks"]]}
+              "disks": [{k: d[k] for k in ("dev", "name", "serial", "level", "temp", "hours", "life_left", "readable", "summary")} |
+                        {"findings": [t if isinstance(t, str) else t[1] for t in d["findings"]]} for d in result["disks"]]}
     return result["level"] == "bad", result["verdict"] if result["level"] != "bad" else result["bad_text"], detail
+
+
+def _merge(old: dict, new: dict) -> tuple[bool, str, dict]:
+    """Tek disk okuması (info-smart'ın DISK parametresi; kullanıcı isteği 2026-12-27): okunan diskin değerlendirmesi yenilenir, cihazın
+    öteki disklerinin son okuması korunur — yoksa sorunlu diskin anomalisi, sağlam disk okununca kapanırdı. Aynı disk: seri numarası,
+    yoksa aygıt adı. old/new: judge'ın ayrıntısı (eski kayıtta readable ve summary olmayabilir)."""
+    def same(a: dict, b: dict) -> bool:
+        return a["serial"] == b["serial"] if a.get("serial") and b.get("serial") else a["dev"] == b["dev"]
+    kept = []
+    for d in old.get("disks") or []:
+        if any(same(d, n) for n in new["disks"]):
+            continue
+        finds = d.get("findings") or []
+        readable = d.get("readable", not any(t.startswith("SMART verisi okunamadı") for t in finds))
+        kept.append({**d, "readable": readable, "findings": finds,
+                     "summary": d.get("summary") or f"{d['name']}: {'; '.join(finds) or 'sorun yok'}."})
+    return _judged(_conclude(kept + new["disks"]))
 
 
 # --- Sürekli izleme: cihaz başına son okuma (device_disk_health, göç 110) -------------------------------------------------
@@ -346,10 +371,15 @@ WHERE h.readable
 """
 
 
-def store(conn, device_id: int, text: str) -> dict:
+def store(conn, device_id: int, text: str, one_disk: bool = False) -> dict:
     """Hazır komutun TAM çıktısını değerlendirir ve cihazın son okuması olarak yazar (runner bitiş kancası).
-    Okunamayan/boş çıktı (smartctl yok, SMART sunan disk yok) önceki okumanın üzerine yazılmaz; döner: analiz."""
+    Okunamayan/boş çıktı (smartctl yok, SMART sunan disk yok) önceki okumanın üzerine yazılmaz; döner: analiz.
+    one_disk: yalnız bir disk okundu — önceki okumayla birleştirilir (bkz. _merge)."""
     anomaly, summary, detail = judge(text)
+    if anomaly is not None and one_disk:
+        row = conn.execute("SELECT detail FROM device_disk_health WHERE device_id = %s", (device_id,)).fetchone()
+        if row and row["detail"]:
+            anomaly, summary, detail = _merge(row["detail"], detail)
     if anomaly is not None:
         conn.execute(
             """INSERT INTO device_disk_health (device_id, checked_at, readable, bad, summary, detail)
@@ -388,6 +418,7 @@ if [ -z "$sc" ]; then
 else
   export LC_ALL=C
   "$sc" --scan 2>/dev/null | sed 's/#.*//' | awk 'NF' | while read -r dev rest; do
+    [ "$rest" = "-d scsi" ] && rest=   # tarama SATA diski de scsi yazar; türü smartctl kendisi bulsun (bkz. actions/info-smart)
     echo "══════ $dev ($rest) ══════"
     "$sc" -i -H -A $rest "$dev" </dev/null 2>&1 | grep -Ev '^(smartctl [0-9]|Copyright \(C\)|$)' | sed 's/^=== START OF \(.*\) ===$/-- \1 --/'
   done | awk '{printf "l%d=%s\n", NR, $0}'

@@ -1,8 +1,17 @@
 {
   "title": "Sıcaklık ve disk sağlığı",
-  "description": "lm-sensors sıcaklık okumalarını ve disklerin SMART sağlık özetini gösterir. Cihazda değişiklik yapmaz.",
+  "description": "Sıcaklık sensörlerinin okumalarını ve disklerin SMART sağlık özetini (sağlık sonucu, sıcaklık, çalışma süresi, kalan SSD ömrü, bozuk sektörler) gösterir. Disk adı yazılırsa yalnız o diskin sıcaklığı ve sağlığı gösterilir. Cihazda değişiklik yapmaz.",
   "category": "Bilgi",
   "feature": "actions",
   "timeout": 60,
-  "params": []
+  "params": [
+    {
+      "key": "DISK",
+      "label": "Disk adı (boş bırakın: sensörler ve bütün diskler)",
+      "type": "text",
+      "default": "",
+      "pattern": "^(/dev/)?[A-Za-z0-9]{1,40}$",
+      "pattern_error": "diskin cihazdaki adını yazın (Linux: sda, nvme0n1; Windows: PhysicalDrive0) ya da boş bırakın"
+    }
+  ]
 }

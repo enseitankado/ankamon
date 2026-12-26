@@ -22,9 +22,12 @@
 # lisansla yayımlanmalı, bu telif/atıf bildirimi ve değişiklik notu
 # korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
 
+import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -123,6 +126,61 @@ class DiskHealthTest(unittest.TestCase):
         self.assertEqual((7, True), conn.calls[0][:2])
         dh.store(conn, 7, "══════ /dev/sdb (-d ata) ══════\nRead Device Identity failed\n")
         self.assertEqual(1, len(conn.calls))   # okunamayan okuma önceki okumanın üzerine yazılmaz
+
+    def one_disk(self, old, text):
+        """Tek disk okuması: önceki ayrıntı old iken store'un yazdığı (kötü mü, özet, ayrıntı)."""
+        class Conn:
+            written = None
+
+            def execute(self, sql, params=()):
+                if sql.startswith("SELECT"):
+                    return self
+                Conn.written = params
+
+            def fetchone(self):
+                return {"detail": old} if old is not None else None
+
+        out = dh.store(Conn(), 7, text, one_disk=True)
+        self.assertEqual((7, out["anomaly"], out["summary"], out["detail"]), (*Conn.written[:3], json.loads(Conn.written[3])))
+        return out["anomaly"], out["summary"], out["detail"]
+
+    def test_single_disk_read_keeps_the_other_disks(self):
+        """Ekranlar'daki disk simgesinden yalnız bir disk okunur (kullanıcı isteği 2026-12-27): öteki diskin sorunu kaybolmaz."""
+        def disk(dev, serial, realloc=0):
+            return (f"══════ {dev} ══════\nDevice Model:     ORNEK {serial}\nSerial Number:    {serial}\n"
+                    "SMART overall-health self-assessment test result: PASSED\nID# ATTRIBUTE_NAME\n"
+                    f"  5 Reallocated_Sector_Ct   0x0033   100   100   010    Pre-fail  Always       -       {realloc}\n")
+        both = dh.judge(disk("/dev/sda", "ORN-1", 48) + disk("/dev/sdb", "ORN-2"))[2]
+        bad, summary, detail = self.one_disk(both, disk("/dev/sdb", "ORN-2"))
+        self.assertTrue(bad)
+        self.assertIn("48 sektör", summary)
+        self.assertEqual({"ORN-1": "bad", "ORN-2": "ok"}, {d["serial"]: d["level"] for d in detail["disks"]})
+        self.assertIn("1 diskte ciddi sorun var", detail["report"])
+        # Sorunlu diskin yeni okuması temizse anomali biter; adı değişen disk (aynı seri no) iki kez yazılmaz.
+        bad, _, detail = self.one_disk(both, disk("/dev/sdc", "ORN-1"))
+        self.assertFalse(bad)
+        self.assertEqual(["/dev/sdb", "/dev/sdc"], sorted(d["dev"] for d in detail["disks"]))
+        # Bu alanlar eklenmeden önce yazılmış kayıt da birleşir.
+        old = {**both, "disks": [{k: v for k, v in d.items() if k not in ("readable", "summary")} for d in both["disks"]]}
+        bad, summary, detail = self.one_disk(old, disk("/dev/sdb", "ORN-2", 3))
+        self.assertTrue(bad)
+        self.assertIn("48 sektör", summary)
+        # Önceki okuma yoksa yalnız bu disk yazılır.
+        bad, _, detail = self.one_disk(None, disk("/dev/sdb", "ORN-2"))
+        self.assertFalse(bad)
+        self.assertEqual(1, len(detail["disks"]))
+
+    def test_probe_lets_smartctl_find_the_type_of_sata_disks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = os.path.join(tmp, "smartctl")
+            with open(fake, "w", encoding="utf-8") as f:
+                f.write('#!/bin/sh\ncase "$*" in --scan) echo "/dev/sda -d scsi # /dev/sda, SCSI device"; echo "/dev/nvme0 -d nvme # x" ;;'
+                        ' *) echo "args: $*" ;; esac\n')
+            os.chmod(fake, 0o755)
+            out = subprocess.run(["sh", "-s"], input=dh.PROBE, env={"PATH": tmp + ":" + os.environ.get("PATH", "/usr/bin:/bin")},
+                                 capture_output=True, text=True, timeout=30, check=True).stdout
+        self.assertIn("args: -i -H -A /dev/sda\n", out)
+        self.assertIn("args: -i -H -A -d nvme /dev/nvme0\n", out)
 
 
 if __name__ == "__main__":

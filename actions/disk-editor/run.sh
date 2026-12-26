@@ -100,6 +100,8 @@ def scan():
         except (OSError, ValueError):
             sector = 512
         size = int(d.get("size") or 0)
+        if not size:
+            continue   # kart takılı olmayan okuyucu yuvası
         total = size // sector
         disk = {"path": path, "name": name, "model": " ".join(filter(None, [(d.get("vendor") or "").strip(), (d.get("model") or "").strip()])),
                 "serial": (d.get("serial") or "").strip(), "size": size, "sector": sector, "sectors": total,
@@ -114,6 +116,12 @@ def scan():
         if len(lines) >= 2:
             head = lines[1].split(":")
             disk["table"] = head[5] if len(head) > 5 and head[5] else (disk["table"] or "unknown")
+        # Bölüm tablosu yok, dosya sistemi doğrudan diskte (parted: "loop"; çoğu USB bellek — kullanıcı isteği 2026-12-27): tek bölüm
+        # diskin kendisidir. parted'in tanımadığı dosya sistemi (exFAT, ISO…) «boş disk» görünmesin diye burada eklenir.
+        if disk["table"] == "none" and d.get("fstype"):
+            disk["table"] = "loop"
+            lines = ["", "", f"1:0s:{total - 1}s:{total}s:::"]
+        whole = disk["table"] == "loop"
         children = {c.get("name"): c for c in d.get("children") or []}
         numbers = part_numbers(name)
         extended = set()
@@ -138,8 +146,8 @@ def scan():
                     disk["parts"].append({"kind": "free", "start": start, "end": end})
                 continue
             n = int(f[0])
-            child = children.get(numbers.get(n)) or {}
-            ppath = child.get("path") or ("/dev/" + numbers[n] if n in numbers else None)
+            child = d if whole else children.get(numbers.get(n)) or {}
+            ppath = path if whole else child.get("path") or ("/dev/" + numbers[n] if n in numbers else None)
             fs = child.get("fstype") or (f[4] or None)
             if fs == "swap":
                 fs = "linux-swap"

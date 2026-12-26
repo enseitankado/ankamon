@@ -6,11 +6,25 @@
 # kurulu değilse önce Ankamon'un önbelleğinden (nginx /ankamon-smart/apt/; Sistem ▸ Zamanlanmış görevler ▸ «SMART aracı
 # önbelleğini güncelle», ayda bir), olmazsa cihazın kendi paket depolarından kurulur. Kurulu araç varsa hiçbir şey kurulmaz.
 # Ortam (worker executor/smart_cache.py): ANKAMON_SMART_DEPOLARI "<ID>/<kod adı>/<mimari>=<Packages sha256> …",
-# ANKAMON_SMART_PORT, ANKAMON_SMART_YOL. Çıkış kodu: 0 okundu (sağlıksız disk bulunsa da — sonuç metindedir), 1 araç kurulamadı
-# ya da hiçbir disk okunamadı.
+# ANKAMON_SMART_PORT, ANKAMON_SMART_YOL. DISK (isteğe bağlı parametre; ör. sda, nvme0n1): yalnız bu disk okunur — Ekranlar'daki disk
+# simgesinin sağ menüsü verir (kullanıcı isteği 2026-12-27). Çıkış kodu: 0 okundu (sağlıksız disk bulunsa da — sonuç metindedir),
+# 1 araç kurulamadı ya da hiçbir disk okunamadı.
 set -u
 export DEBIAN_FRONTEND=noninteractive
 export LC_ALL=C
+
+# Seçilen disk (/dev/ öneki ve bölüm adı kabul edilir): araç kurulmadan önce denetlenir.
+secilen=${DISK:-}
+secilen=${secilen#/dev/}
+if [ -n "$secilen" ]; then
+    case $secilen in *[!A-Za-z0-9]*) echo "HATA: geçersiz disk adı: $secilen" >&2; exit 1 ;; esac
+    ust=$(readlink -f "/sys/class/block/$secilen" 2>/dev/null)
+    [ -n "$ust" ] && [ -e "$ust/partition" ] && secilen=$(basename "$(dirname "$ust")")
+    if [ ! -e "/sys/block/$secilen" ]; then
+        echo "HATA: «$secilen» adlı disk cihazda yok (çıkarılmış ya da adı değişmiş olabilir)." >&2
+        exit 1
+    fi
+fi
 
 smartctl_bul() {
     command -v smartctl 2>/dev/null && return 0
@@ -160,11 +174,36 @@ if [ "$(id -u)" != 0 ]; then
 fi
 
 # Disk listesi: "/dev/sda -d scsi # /dev/sda, SCSI device" — yorumdan önceki kısım smartctl'ye aynen verilecek bağımsız değişkenlerdir.
-scan=$("$SC" --scan 2>/dev/null | sed 's/#.*//' | awk 'NF')
+if [ -n "$secilen" ]; then
+    case $secilen in nvme*n*) scan=/dev/${secilen%n*} ;; *) scan=/dev/$secilen ;; esac   # NVMe'de SMART denetleyiciden okunur (nvme0n1 → nvme0)
+else
+    scan=$("$SC" --scan 2>/dev/null | sed 's/#.*//' | awk 'NF')
+fi
 if [ -z "$scan" ]; then
     echo "SMART okunabilen disk bulunamadı (sanal makine, SMART sunmayan disk ya da SD kart olabilir)."
     exit 0
 fi
+
+# Bir diski okur: diskoku <aygıt> [-d tür …] → cikti, rc, tur (okunduğu tür). --scan aygıtı açmadan listeler ve SATA diski de
+# «-d scsi» yazar; o türle okunan SATA diskin SMART'ı yok görünür (2026-12-27) — bu yüzden scsi yazılmışsa türü smartctl kendisi
+# bulur. Tanımadığı USB kutuda, içindeki disk çıkarılabilir değilse SATA komutları denenir (udev'in ölçüsü); flaş bellekte denenmez.
+diskoku() {
+    local aygit=$1 d
+    shift
+    [ "$*" = "-d scsi" ] && shift 2
+    tur=$*
+    cikti=$("$SC" -i -H -A "$@" "$aygit" </dev/null 2>&1)
+    rc=$?
+    [ -z "$tur" ] && printf '%s\n' "$cikti" | grep -q 'specify device type with the -d option' || return 0
+    for d in sat scsi; do
+        [ $d = sat ] && [ "$(cat "/sys/block/${aygit#/dev/}/removable" 2>/dev/null)" != 0 ] && continue
+        tur="-d $d"
+        cikti=$("$SC" -i -H -A -d $d "$aygit" </dev/null 2>&1)
+        rc=$?
+        [ $((rc & 3)) -eq 0 ] && return 0
+    done
+    return 0
+}
 
 ozet=""
 okunan=0
@@ -176,9 +215,8 @@ while IFS= read -r satir; do
     dev=$1
     shift
     toplam=$((toplam + 1))
-    cikti=$("$SC" -i -H -A "$@" "$dev" </dev/null 2>&1)
-    rc=$?
-    echo "══════ $dev ${*:+($*)} ══════"
+    diskoku "$dev" "$@"
+    echo "══════ $dev${tur:+ ($tur)} ══════"
     # Başlık (sürüm/telif) satırları atılır; geri kalan aynen yazılır.
     printf '%s\n' "$cikti" | grep -Ev '^(smartctl [0-9]|Copyright \(C\)|$)' | sed 's/^=== START OF \(.*\) ===$/-- \1 --/'
     echo
@@ -194,7 +232,9 @@ while IFS= read -r satir; do
     saat=$(printf '%s\n' "$cikti" | awk '$2 == "Power_On_Hours" {print $10 " sa"; exit} /^Power On Hours:/ {gsub(/,/, "", $4); print $4 " sa"; exit}')
     [ "$saglik" ] || saglik="bilinmiyor"
     uyari=""
-    if [ $((rc & 8)) -ne 0 ] || printf '%s' "$saglik" | grep -qi "fail"; then
+    if printf '%s\n' "$cikti" | grep -q '^SMART support is: *Unavailable'; then
+        uyari="disk SMART verisi sunmuyor (USB flaş bellek, sanal disk…)"
+    elif [ $((rc & 8)) -ne 0 ] || printf '%s' "$saglik" | grep -qi "fail"; then
         uyari="⚠ DİSK ARIZALI (SMART sağlık testi başarısız)"
     elif [ $((rc & 16)) -ne 0 ]; then
         uyari="⚠ bir öznitelik eşiğin altında"

@@ -10,10 +10,13 @@
 # bölüm adı, bayrak, ayır/takası kapat. Silme, biçimlendirme, küçültme, taşıma, denetleme, yeni UUID bağlı değilken.
 # Bölüm tablosu yazımı: parted (mkpart/mklabel/set) ve sfdisk --no-reread (resize, taşıma --move-data, silme, ad);
 # çekirdek partx ile bilgilendirilir (kullanımdaki diskte de çalışır). GParted kurulmaz: aynı alt araçlar doğrudan.
+#
+# Çıkarılabilir diskler (kullanıcı isteği 2026-12-27): bölüm tablosu olmayan disk (dosya sistemi doğrudan diskte — çoğu USB bellek)
+# tek bölüm gibi işlenir (WHOLE); işlemler sürerken masaüstünün belleği yeniden bağlaması engellenir (automount_off).
 set -u
 command -v python3 >/dev/null 2>&1 || { echo "Bu cihazda python3 yok." >&2; exit 2; }
 LC_ALL=C python3 - <<'ANKAMON_DISK_PY'
-import base64, contextlib, json, os, re, shutil, subprocess, sys, time
+import base64, contextlib, json, os, re, shutil, signal, subprocess, sys, time
 
 class Fail(Exception):
     pass
@@ -73,11 +76,19 @@ def check_disk():
         if serial and serial != spec["serial"]:
             raise Fail(f"{DISK} başka bir disk (seri {serial}) — pencereyi yenileyin.")
 
+WHOLE = False   # dosya sistemi bölüm tablosu olmadan doğrudan diskte: tek «bölüm» diskin kendisidir (table() her okuyuşta belirler)
+
 def table():
-    """{"type": gpt|msdos|none, "parts": {numara: {start, end, fs, flags}}}"""
+    """{"type": gpt|msdos|loop|none, "parts": {numara: {start, end, fs, flags}}} — loop: bkz. WHOLE (parted'in adı)."""
+    global WHOLE
+    WHOLE = False
     r = subprocess.run(["parted", "-m", "-s", DISK, "unit", "s", "print"], capture_output=True, text=True)
     lines = [l.rstrip(";") for l in r.stdout.splitlines()]
     if r.returncode != 0 and "unrecognised disk label" in (r.stdout + r.stderr).lower():
+        # parted'in tanımadığı dosya sistemi (exFAT, ISO…) doğrudan diskte olabilir: disk boş sayılmasın.
+        if subprocess.run(["blkid", "-p", "-o", "value", "-s", "TYPE", DISK], capture_output=True, text=True).stdout.strip():
+            WHOLE = True
+            return {"type": "loop", "parts": {1: {"start": 0, "end": SIZE // SECTOR - 1, "fs": "", "flags": []}}}
         return {"type": "none", "parts": {}}
     if len(lines) < 2:
         raise Fail("Bölüm tablosu okunamadı: " + (r.stderr or r.stdout).strip()[:200])
@@ -88,7 +99,9 @@ def table():
         if len(f) >= 4 and f[0].isdigit():
             parts[int(f[0])] = {"start": int(f[1].rstrip("s")), "end": int(f[2].rstrip("s")), "fs": f[4] if len(f) > 4 else "",
                                 "flags": [x.strip() for x in (f[6] if len(f) > 6 else "").split(",") if x.strip()]}
-    return {"type": head[5] if len(head) > 5 else "unknown", "parts": parts}
+    kind = head[5] if len(head) > 5 else "unknown"
+    WHOLE = kind == "loop"
+    return {"type": kind, "parts": parts}
 
 def extended_numbers():
     """msdos genişletilmiş bölüm numaraları (sfdisk -J tür kodu 5/f/85)."""
@@ -105,7 +118,11 @@ def extended_numbers():
     return out
 
 def ppath(n):
-    return f"{DISK}{SEP}{n}"
+    return DISK if WHOLE else f"{DISK}{SEP}{n}"
+
+def partitioned(t, what):
+    if t["type"] == "loop":
+        raise Fail(f"Diskte bölüm tablosu yok (dosya sistemi doğrudan diskte) — {what} için önce bölüm tablosu oluşturun.")
 
 def settle(n=None):
     """Çekirdeği bilgilendir (kullanımdaki diskte partprobe başarısız olur; partx tek tek çalışır)."""
@@ -224,7 +241,8 @@ def mkfs(path, fs, label):
         run(f"mkfs.{fs}", "-F", "-q", *(["-L", label] if label else []), path)
     elif fs in ("fat16", "fat32"):
         need("mkfs.vfat")
-        run("mkfs.vfat", "-F", fs[3:], *(["-n", label.upper()[:11]] if label else []), path)
+        # -I: bölüm tablosu olmayan diskin tamamı (yoksa araç reddeder).
+        run("mkfs.vfat", *(["-I"] if path == DISK else []), "-F", fs[3:], *(["-n", label.upper()[:11]] if label else []), path)
     elif fs == "ntfs":
         need("mkfs.ntfs")
         run("mkfs.ntfs", "-Q", "-F", *(["-L", label] if label else []), path, quiet=True)
@@ -319,6 +337,10 @@ def op_mklabel(op):
         raise Fail("Geçersiz bölüm tablosu türü.")
     for n in table()["parts"]:
         not_busy(ppath(n), "yeni bölüm tablosu")
+    if shutil.which("wipefs"):
+        # Diskin kendisindeki eski imza (tablosuz dosya sistemi, ISO yazılmış kurulum belleği) yeni tablonun altında kalıp masaüstünü
+        # ve blkid'i yanıltmasın.
+        run("wipefs", "-a", DISK)
     write_table("mklabel", tbl)
 
 def op_create(op):
@@ -360,6 +382,7 @@ def op_create(op):
 
 def op_delete(op):
     n, p, t = find(op)
+    partitioned(t, "silme")
     not_busy(ppath(n), "silme")
     if n in (extended_numbers() if t["type"] == "msdos" else set()) and any(
             q["start"] >= p["start"] and q["end"] <= p["end"] for m, q in t["parts"].items() if m >= 5):
@@ -388,6 +411,7 @@ def op_format(op):
 
 def op_resize(op):
     n, p, t = find(op)
+    partitioned(t, "yeniden boyutlandırma")
     path = ppath(n)
     new_start, new_end = int(op["new_start"]), int(op["new_end"])
     old_start, old_end = p["start"], p["end"]
@@ -467,6 +491,7 @@ FLAGS = {"boot", "esp", "bios_grub", "legacy_boot", "msftdata", "msftres", "hidd
 
 def op_flag(op):
     n, p, t = find(op)
+    partitioned(t, "bayrak")
     flag = op.get("flag")
     if flag not in FLAGS:
         raise Fail(f"Geçersiz bayrak: {flag}")
@@ -519,7 +544,8 @@ def op_umount(op):
     for target in reversed(mounts_of(path)):
         if target in ("/", "/boot", "/boot/efi", "/usr", "/var", "/home"):
             raise Fail(f"{target} sistem bağlama noktası — ayrılamaz.")
-        run("umount", target)
+        if run("umount", target, check=False)[0] != 0:
+            raise Fail(f"{target} ayrılamadı — cihazda bu diski kullanan bir program ya da açık pencere var; kapatıp yeniden deneyin.")
         if target.startswith("/media/ankamon/"):
             # Bağla'nın açtığı boş dizin kalmasın (doluysa rmdir zaten dokunmaz).
             for d in (target, "/media/ankamon"):
@@ -550,6 +576,38 @@ def op_uuid(op):
     else:
         raise Fail(f"{fs or 'bilinmeyen'} dosya sisteminde UUID değiştirilemez.")
 
+@contextlib.contextmanager
+def automount_off():
+    """Çıkarılabilir diskte işlemler sürerken masaüstü onu yeniden bağlamasın: tablo ya da dosya sistemi yazılınca udisks belleği yeni
+    takılmış sayıp bağlar, sıradaki işlem «kullanımda» diye dururdu. udisks2-inhibit'in yolu, yalnız bu diske: geçici udev kuralı diski
+    udisks'ten gizler; iş bitince (hata olsa da) kalkar, disk yeniden duyurulur ve masaüstü yeni dosya sistemini kendisi bağlar."""
+    r = subprocess.run(["lsblk", "-dno", "RM,HOTPLUG", DISK], capture_output=True, text=True)
+    if "1" not in (r.stdout or "").split() or not shutil.which("udevadm") or not os.path.isdir("/run/udev"):
+        yield
+        return
+    rule = f"/run/udev/rules.d/90-ankamon-disk-editoru-{DNAME}.rules"
+    names = (DNAME, f"{DNAME}{SEP}[0-9]*")
+
+    def announce():
+        subprocess.run(["udevadm", "control", "--reload"], capture_output=True)
+        subprocess.run(["udevadm", "trigger", "--action=change", "--subsystem-match=block", *(f"--sysname-match={x}" for x in names)],
+                       capture_output=True)
+        subprocess.run(["udevadm", "settle", "-t", "10"], capture_output=True)
+
+    # Süre aşımında ya da kesilen bağlantıda da kural kalkar (yoksa cihaz yeniden başlayana dek o addaki bellek bağlanmazdı).
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, lambda *_: sys.exit(1))
+    os.makedirs(os.path.dirname(rule), exist_ok=True)
+    try:
+        with open(rule, "w") as f:
+            f.write(f'SUBSYSTEM=="block", KERNEL=="{names[0]}|{names[1]}", ENV{{UDISKS_IGNORE}}="1"\n')
+        announce()
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(rule)
+        announce()
+
 OPS = {"mklabel": op_mklabel, "create": op_create, "delete": op_delete, "format": op_format, "resize": op_resize,
        "label": op_label, "name": op_name, "flag": op_flag, "check": op_check, "mount": op_mount, "umount": op_umount,
        "uuid": op_uuid}
@@ -561,14 +619,15 @@ try:
     ops = spec.get("ops") or []
     if not ops:
         raise Fail("Uygulanacak işlem yok.")
-    for i, op in enumerate(ops, 1):
-        fn = OPS.get(op.get("op"))
-        if fn is None:
-            raise Fail(f"Bilinmeyen işlem: {op.get('op')}")
-        log(f"▸ {i}/{len(ops)}: {op.get('title') or op.get('op')}")
-        fn(op)
-        log("  ✓ tamam")
-    settle()
+    with automount_off():
+        for i, op in enumerate(ops, 1):
+            fn = OPS.get(op.get("op"))
+            if fn is None:
+                raise Fail(f"Bilinmeyen işlem: {op.get('op')}")
+            log(f"▸ {i}/{len(ops)}: {op.get('title') or op.get('op')}")
+            fn(op)
+            log("  ✓ tamam")
+        settle()
     log(f"Bütün işlemler uygulandı ({len(ops)}).")
 except Fail as e:
     log(f"✗ {e}")

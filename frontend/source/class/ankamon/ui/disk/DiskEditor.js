@@ -32,7 +32,8 @@
  * renkleriyle; dolu kısım koyu), altında bölüm tablosu, en altta bekleyen işlemler. İşlemler hemen yapılmaz: kuyruğa
  * alınır, çubuk/tablo "uygulanınca" hâlini gösterir (ui.disk.DiskModel.simulate); Geri al / Temizle / Uygula. Uygula,
  * kuyruğu cihaza tek görev olarak gönderir (hazır işlem disk-editor-apply — canlı çıktı penceresi), bitince disk yeniden
- * okunur. Okuma da bir görevdir (disk-editor). GParted'in kendisi kurulmaz: cihazda parted/sfdisk/mkfs/resize2fs/
+ * okunur. Okuma da bir görevdir (disk-editor). Çıkarılabilir diskte (USB bellek — kullanıcı isteği 2026-12-27) bağlı bölüm engel
+ * değildir: işlemin önüne «Ayır» kendiliğinden girer (DiskModel.unmountOps). GParted'in kendisi kurulmaz: cihazda parted/sfdisk/mkfs/resize2fs/
  * ntfsresize/btrfs… doğrudan kullanılır (GParted de bunları çağırır); cihazda çalışırken yapılamayacak işlemler (bağlı
  * bölümü silme/küçültme/taşıma…) düğmede soluk, nedeni ipucunda.
  *
@@ -41,11 +42,15 @@
 qx.Class.define("ankamon.ui.disk.DiskEditor", {
   extend: qx.ui.window.Window,
 
-  /** @param device {Map} {id, label|hostname|ip, online} */
-  construct(device) {
+  /**
+   * @param device {Map} {id, label|hostname|ip, online}
+   * @param disk {Map?} açılışta seçilecek disk {name, serial, model} (bkz. ui.devices.DiskIconMenu); verilmezse ilk disk
+   */
+  construct(device, disk = null) {
     const name = device.label || device.hostname || device.ip;
     super(`Disk editörü — ${name}`);
     this.__device = device;
+    this.__wanted = disk;
     this.__ops = [];
     const root = qx.core.Init.getApplication().getRoot();
     // Boyut verilmez: pencere içeriğin kırpılmadan sığdığı en küçük boyutta açılır (kullanıcı isteği 2026-11-23 — bkz. __fit).
@@ -191,13 +196,13 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
     /** Bölüm tablosu sütun genişlikleri (pencerenin en küçük genişliği bunlardan hesaplanır). */
     COLUMN_WIDTHS: [26, 120, 90, 105, 90, 140, 80, 80, 92, 120],
 
-    /** Komut çalıştır / terminal Hazır komutlar ▸ Disk editörü. */
-    open(device) {
+    /** Komut çalıştır / terminal Hazır komutlar ▸ Disk editörü; disk: açılışta seçilecek disk (Ekranlar'daki disk simgesinin sağ menüsü). */
+    open(device, disk = null) {
       if (device.online === false) {
         ankamon.ui.Dialog.alert("Disk editörü yalnız açık (çevrimiçi) cihazda çalışır.");
         return null;
       }
-      const win = new ankamon.ui.disk.DiskEditor(device);
+      const win = new ankamon.ui.disk.DiskEditor(device, disk);
       win.open();
       win.reload();
       return win;
@@ -218,6 +223,7 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
 
   members: {
     __device: null,
+    __wanted: null,
     __scan: null,
     __base: null,
     __disk: null,
@@ -269,14 +275,20 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
       }
       this.setEnabled(true);
       const keep = this.__base ? this.__base.path : null;
+      const wanted = keep ? null : this.__wanted;
       this.__diskBox.removeAll().forEach(w => w.dispose());
       const F = ankamon.util.Format;
       this.__scan.disks.forEach(d => {
         this.__diskBox.add(new qx.ui.form.ListItem(`${d.path} — ${d.model || "disk"} (${F.bytes(d.size)})`, null, d));
       });
-      const again = this.__diskBox.getChildren().find(i => i.getModel().path === keep);
+      const items = this.__diskBox.getChildren();
+      const again = wanted ? items.find(i => wanted.serial && i.getModel().serial === wanted.serial) || items.find(i => i.getModel().name === wanted.name)
+        : items.find(i => i.getModel().path === keep);
       if (again) {
         this.__diskBox.setSelection([again]);
+      } else if (wanted && items.length) {
+        ankamon.ui.Dialog.alert(`«${qx.bom.String.escape(wanted.model || wanted.name)}» cihazda artık görünmüyor (çıkarılmış olabilir). ` +
+          `Seçili disk: <b>${qx.bom.String.escape(items[0].getLabel())}</b>`);
       }
       this.__ops = [];
       this.__selectDisk();
@@ -383,14 +395,17 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
         item.addListener("execute", fn, this);
         menu.add(item);
       };
-      if (part && part.kind === "free") {
-        add("create", "＋ Yeni bölüm…", () => this.__createDialog());
+      const addMklabel = () => {
         if (this.__mklabelBtn.getEnabled()) {
           menu.add(new qx.ui.menu.Separator());
           const mk = new qx.ui.menu.Button("Bölüm tablosu oluştur…");
           mk.addListener("execute", () => this.__mklabelDialog());
           menu.add(mk);
         }
+      };
+      if (part && part.kind === "free") {
+        add("create", "＋ Yeni bölüm…", () => this.__createDialog());
+        addMklabel();
         return menu;
       }
       add("resize", "Boyutlandır / Taşı…", () => this.__resizeDialog());
@@ -405,6 +420,9 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
       add("mount", "Bağla", () => this.__queue({ op: "mount" }, "Bağla"));
       add("umount", "Ayır", () => this.__queue({ op: "umount" }, "Ayır"));
       add("uuid", "Yeni UUID", () => this.__queue({ op: "uuid" }, "Yeni UUID"));
+      if (M.isWhole(this.__disk)) {
+        addMklabel();   // tablosu olmayan disk (çoğu USB bellek) ancak böyle bölümlenir
+      }
       menu.add(new qx.ui.menu.Separator());
       add("info", "Bilgi", () => this.__info());
       return menu;
@@ -439,11 +457,13 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
         return;
       }
       const disk = this.__disk = M.simulate(base, this.__ops);
-      const tableName = { gpt: "GPT", msdos: "MBR (msdos)", none: "bölüm tablosu yok", unknown: "tanınmayan" }[disk.table] || disk.table;
+      const tableName = { gpt: "GPT", msdos: "MBR (msdos)", none: "bölüm tablosu yok", loop: "bölüm tablosu yok (dosya sistemi doğrudan diskte)",
+        unknown: "tanınmayan" }[disk.table] || disk.table;
       this.__diskInfo.setValue(qx.bom.String.escape(
         `${disk.model || "Disk"} · ${F.bytes(disk.size)} · ${disk.sectors} sektör × ${disk.sector} B · ${tableName}` +
         (disk.transport ? ` · ${disk.transport.toUpperCase()}` : "") + (disk.serial ? ` · seri ${disk.serial}` : "")) +
         (base.system ? " · <b>sistem diski</b> (kullanımdaki bölümlerde yalnız çevrimiçi işlemler)" : "") +
+        (base.readonly ? " · <b>yazmaya karşı korumalı</b>" : "") +
         (base.error ? ` · <span style="color:#c5221f">${qx.bom.String.escape(base.error)}</span>` : ""));
       this.__graph.setHtml(this.__graphHtml(disk));
       const rows = disk.parts.map(p => {
@@ -535,12 +555,16 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
         item.setToolTipText(part && id !== "info" ? M.why(this.__disk, part, id, tools) : null);
       });
       this.__moreBtn.setEnabled(!!part && part.kind !== "free");
-      this.__mklabelBtn.setEnabled(!!this.__disk && !this.__disk.busy);
-      this.__mklabelBtn.setToolTipText(this.__disk && this.__disk.busy ? "Diskte kullanımdaki bölüm var — bölüm tablosu yeniden oluşturulamaz." : null);
+      const disk = this.__disk;
+      const why = !disk ? null : disk.readonly ? M.READONLY_WHY : disk.parts.some(p => M.locked(disk, p))
+        ? "Diskte kullanımdaki bölüm var — bölüm tablosu yeniden oluşturulamaz." : null;
+      this.__mklabelBtn.setEnabled(!!disk && !why);
+      this.__mklabelBtn.setToolTipText(why);
     },
 
-    /** Seçili bölüme işlem ekler (başlangıç sektörü ve beklenen dosya sistemiyle). */
+    /** Seçili bölüme işlem ekler (başlangıç sektörü ve beklenen dosya sistemiyle); çıkarılabilir diskte bağlıysa önce «Ayır». */
     __queue(op, verb) {
+      const M = ankamon.ui.disk.DiskModel;
       const part = this.__part();
       if (!part) {
         return;
@@ -548,7 +572,7 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
       const name = part.path || "yeni bölüm";
       const full = Object.assign({ disk: this.__base.path, start: part.start, fs_expect: part.fs || "",
         title: `${verb}: ${name}${part.label ? " (" + part.label + ")" : ""}` }, op);
-      this.__setOps(this.__ops.concat(full));
+      this.__setOps(this.__ops.concat(M.worksMounted(op.op, part) ? [] : M.unmountOps(this.__disk, [part]), full));
     },
 
     /** Sayı + birim (MiB) alanı. */
@@ -746,7 +770,8 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
         form.select("table", "Tür", [{ value: "gpt", label: "GPT (önerilen)" }, { value: "msdos", label: "MBR (msdos)" }], "gpt");
         return new qx.ui.basic.Label("Diskteki BÜTÜN bölümler ve veriler silinir.").set({ textColor: "app-warn", font: "bold" });
       }, v => {
-        this.__setOps(this.__ops.concat({ op: "mklabel", disk: base.path, table: v.table,
+        const M = ankamon.ui.disk.DiskModel;
+        this.__setOps(this.__ops.concat(M.unmountOps(this.__disk, this.__disk.parts), { op: "mklabel", disk: base.path, table: v.table,
           title: `Bölüm tablosu oluştur: ${v.table === "gpt" ? "GPT" : "MBR"} (${base.path} silinir)` }));
         return null;
       });

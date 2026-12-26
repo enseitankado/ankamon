@@ -572,7 +572,8 @@ def _run_job(job) -> None:
                     # (anomaly/disk_health.py) «Disk arızası riski» olarak raporlar.
                     if action == "info-smart" and result["status"] == "ok":
                         try:
-                            disk_health.store(wconn, t["device_id"], result.get("full") or result["output"])
+                            disk_health.store(wconn, t["device_id"], result.get("full") or result["output"],
+                                              one_disk=bool(((job["params"] or {}).get("values") or {}).get("DISK")))
                         except Exception:  # noqa: BLE001 — analiz hatası görevi bozmasın
                             log.exception("disk sağlığı çözümlenemedi: cihaz %s", t["device_id"])
                     # Wi-Fi aç/kapat: grid'in "Wi-Fi" sütunu ve Bilgi kartı yeni durumu hemen göstersin.

@@ -200,8 +200,42 @@ qx.Class.define("ankamon.ui.disk.DiskModel", {
       return (part.end - part.start + 1) * disk.sector;
     },
 
+    /**
+     * Bölüm kullanımda olduğu için kilitli mi. Çıkarılabilir diskte (USB bellek) masaüstünün /media altına bağladığı bölüm kilitli
+     * sayılmaz: işlem kuyruğa alınırken önüne «Ayır» kendiliğinden eklenir (kullanıcı isteği 2026-12-27; bkz. unmountOps). Başka yere
+     * bağlı bölüm (sistem) ve etkin takas her diskte kilitlidir.
+     */
+    locked(disk, part) {
+      const mounts = part.mounts || [];
+      return !!part.busy && !(disk.removable && mounts.length && mounts.every(m => this.USER_MOUNT.test(m)));
+    },
+
+    USER_MOUNT: /^\/(media|run\/media|mnt)(\/|$)/,
+
+    /** Kilitli olmayan ama bağlı bölümleri ayıran işlemler. @param parts {Array} işlemin dokunacağı bölümler */
+    unmountOps(disk, parts) {
+      return parts.filter(p => p.busy && !this.locked(disk, p)).map(p => ({ op: "umount", disk: disk.path, start: p.start, fs_expect: p.fs || "",
+        title: `Ayır: ${p.path || "yeni bölüm"}${p.label ? " (" + p.label + ")" : ""}` }));
+    },
+
+    /** İşlem bağlı bölümde yapılabilir mi (önce ayırmak gerekmez): bağla/ayır, ad, bayrak, bağlıyken değişebilen etiket. */
+    worksMounted(op, part) {
+      return ["mount", "umount", "name", "flag"].includes(op) || (op === "label" && (this.FS[part.fs] || {}).label === "online");
+    },
+
+    /** Dosya sistemi bölüm tablosu olmadan doğrudan diskte mi (parted'in "loop" türü; çoğu USB bellek). */
+    isWhole(disk) {
+      return disk.table === "loop";
+    },
+
+    WHOLE_WHY: "Diskte bölüm tablosu yok, dosya sistemi doğrudan diskte — bölümlemek için Aygıt ▸ Bölüm tablosu oluştur.",
+    READONLY_WHY: "Disk yazmaya karşı korumalı (kilit anahtarı kapalı ya da bellek arızalı).",
+
     /** Bölüm sağlanabilir mi: tablo, birincil sayısı, genişletilmiş. → {ok, kinds:[…], why} */
     creatable(disk, free) {
+      if (disk.readonly) {
+        return { ok: false, why: this.READONLY_WHY };
+      }
       if (!disk.table || ["none", "unknown", "loop"].includes(disk.table)) {
         return { ok: false, why: "Diskte bölüm tablosu yok — önce Aygıt ▸ Bölüm tablosu oluştur." };
       }
@@ -221,10 +255,16 @@ qx.Class.define("ankamon.ui.disk.DiskModel", {
     /** Seçili bölümde bir işlemin yapılıp yapılamayacağı → null (yapılabilir) ya da neden. */
     why(disk, part, action, tools) {
       const fs = this.FS[part.fs] || null;
-      const busy = part.busy;
+      const busy = this.locked(disk, part);
       const sys = (part.mounts || []).some(m => this.SYSTEM_MOUNTS.includes(m));
       if (part.kind === "free") {
         return action === "create" ? (this.creatable(disk, part).ok ? null : this.creatable(disk, part).why) : "Boş alan seçili.";
+      }
+      if (disk.readonly && !["create", "mount", "umount"].includes(action)) {
+        return this.READONLY_WHY;
+      }
+      if (this.isWhole(disk) && ["delete", "resize", "name", "flags"].includes(action)) {
+        return this.WHOLE_WHY;
       }
       switch (action) {
         case "create":
@@ -277,9 +317,9 @@ qx.Class.define("ankamon.ui.disk.DiskModel", {
           if (part.kind === "extended" || !part.fs || part.fs === "none") {
             return "Bağlanacak dosya sistemi yok.";
           }
-          return busy ? "Zaten bağlı." : null;
+          return part.busy ? "Zaten bağlı." : null;
         case "umount":
-          if (!busy) {
+          if (!part.busy) {
             return "Bölüm bağlı değil.";
           }
           return sys ? "Sistem bölümü (/, /boot …) çalışırken ayrılamaz." : null;
@@ -307,7 +347,8 @@ qx.Class.define("ankamon.ui.disk.DiskModel", {
       const fs = this.FS[part.fs] || null;
       const raw = !part.fs || part.fs === "none";
       const size = part.end - part.start + 1;
-      const canMove = !part.busy;
+      const busy = this.locked(disk, part);
+      const canMove = !busy;
       let minStart = canMove && before ? before.start : part.start;
       if (part.kind === "logical" && before) {
         minStart = before.start + a;   // EBR'ye yer: mantıksal bölüm boşluğun 1 MiB sonrasından başlar
@@ -319,11 +360,11 @@ qx.Class.define("ankamon.ui.disk.DiskModel", {
       const maxEnd = after ? after.end : part.end;
       // Araç yalnız tarama "yok" dediyse eksik sayılır (eski taramada anahtar hiç olmayabilir).
       const noTool = !raw && !!fs && !!fs.rtool && !!tools && tools[fs.rtool] === false ? fs.rtool : null;
-      const canGrow = raw || (!noTool && fs && (fs.grow === "online" || (fs.grow === "offline" && !part.busy)));
-      const canShrink = raw || (!noTool && fs && (fs.shrink === "online" || (fs.shrink === "offline" && !part.busy)));
+      const canGrow = raw || (!noTool && fs && (fs.grow === "online" || (fs.grow === "offline" && !busy)));
+      const canShrink = raw || (!noTool && fs && (fs.shrink === "online" || (fs.shrink === "offline" && !busy)));
       let minSize = canShrink ? Math.max(a, Math.ceil(((part.used || 0) * 1.1) / disk.sector / a) * a) : size;
       // Takası küçültmek için etkin olmamalı.
-      if (part.fs === "linux-swap" && part.swap) {
+      if (part.fs === "linux-swap" && part.swap && busy) {
         minSize = size;
       }
       minSize = Math.min(minSize, size);
@@ -367,13 +408,13 @@ qx.Class.define("ankamon.ui.disk.DiskModel", {
           }
           return `${name} dosya sistemi ${verb} (araç bu işlemi desteklemiyor)${L.canMove ? " — yalnız taşınabilir" : ""}.`;
         }
-        if (fs[kind] === "offline" && part.busy) {
+        if (fs[kind] === "offline" && this.locked(disk, part)) {
           return `Bölüm bağlı (${where}) — ${name} bağlıyken ${verb}; önce Bölüm ▸ Ayır.`;
         }
         return null;
       };
       let shrink = capability("shrink", "küçültülemez");
-      if (!shrink && part.fs === "linux-swap" && part.swap) {
+      if (!shrink && part.fs === "linux-swap" && part.swap && this.locked(disk, part)) {
         shrink = "Takas etkin — küçültmek için önce Bölüm ▸ Ayır (takası kapat).";
       }
       const minMib = Math.max(1, Math.ceil(L.minSize / a));

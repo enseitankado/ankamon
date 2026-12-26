@@ -110,9 +110,9 @@
       "packages": [
         "smartmontools"
       ],
-      "version": 1,
-      "date": "2026-12-21",
-      "sha256": "151f3ea9935f50369f40ab99a893283925370a4d39817e40d79bfea0db8b0b9a"
+      "version": 2,
+      "date": "2026-12-27",
+      "sha256": "81bc05ee3c9e813e5a99926d33b91e683637742580a739da7e49829e9e2930d1"
     }
   ]
 }
