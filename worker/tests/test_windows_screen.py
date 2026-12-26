@@ -311,7 +311,7 @@ class ExtScriptTest(unittest.TestCase):
 
     def test_stale_rdp_copy_is_stopped(self):
         # Uzak masaüstü oturumu için açılan winvnc kopyası oturum konsola geçince orada kalırsa hizmetin winvnc'si çalışmaz
-        # («ultravnc-not-listening», fanpc/eanpc 2026-12-26). Etkin uzak oturumdaki kopyaya dokunulmaz.
+        # («ultravnc-not-listening»; iki Windows bilgisayarda görüldü, 2026-12-26). Etkin uzak oturumdaki kopyaya dokunulmaz.
         pwsh = shutil.which("pwsh")
         ext = os.path.join(ROOT, "ext", "windows")
         if not pwsh or not os.path.exists(os.path.join(ext, "screen", "start.ps1")):
@@ -324,11 +324,11 @@ class ExtScriptTest(unittest.TestCase):
         listen = " rdp-tcp                                 65536  Listen"
         cases = {
             # oturum 1 konsola geçmiş, uzak oturum yok → kopya kapanır
-            "konsol": ([head, " services                                    0  Disc", ">console           fan                       1  Active", listen], "71"),
+            "konsol": ([head, " services                                    0  Disc", ">console           ali                       1  Active", listen], "71"),
             # etkin uzak oturum (Türkçe durum, boşluklu ad) → kopya kalır
             "uzak": ([head, " console                                     3  Bağ.", " rdp-tcp#12        Ali Veli                  1  Etkin", listen], ""),
             # başka kullanıcının uzak oturumu açık, kopya ise bağlantısı kesik oturumda → kapanır
-            "kesik": ([head, "                   fan                       1  Disc", " rdp-tcp#4         ean                       2  Active", listen], "71"),
+            "kesik": ([head, "                   ali                       1  Disc", " rdp-tcp#4         veli                      2  Active", listen], "71"),
             # adı «… 1» olan başka kullanıcı: ad oturum numarası sanılmaz → kapanır
             "adda sayi": ([head, " rdp-tcp#4         Sinif 1                   2  Active", listen], "71"),
             # kopya yokken qwinsta hiç çağrılmaz (Windows Home'da komut yok; betik hatayla dururdu)
