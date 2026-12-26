@@ -353,6 +353,10 @@ def _sweep(conn) -> None:
     nets = store.sync_networks(conn, ifaces.networks())
     # Kendiliğinden bulunan yabancı bloklar da aynı turda, görüldükleri arabirimden (kullanıcı isteği 2026-12-23).
     nets += store.discovered_for_sweep(conn, ifaces.physical_up())
+    # Taranmayacak ağların (sunucu ayrıldı, taraması kapalı) kayıtları son hallerinde donmasın (kullanıcı bildirimi 2026-12-27).
+    dropped = store.mark_unswept_offline(conn, nets)
+    if dropped:
+        log.info("taranmayan ağlarda %d cihaz çevrim dışı sayıldı (%d dakikadır görülmüyor)", dropped, store.UNOBSERVED_MINUTES)
     _set(conn, networks=len(nets))
     for index, net in enumerate(nets):
         try:

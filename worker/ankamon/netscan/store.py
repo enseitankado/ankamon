@@ -166,6 +166,42 @@ def discovered_for_sweep(conn, physical: list[str]) -> list[dict]:
     return out
 
 
+# Bu turda taranmayan ağdaki cihaz bu kadar dakikadır görülmüyorsa çevrim dışı sayılır (bkz. mark_unswept_offline). Hemen değil:
+# kısa bağlantı kopukluğu (kablo çıkıp takıldı, adres yenilendi) listeyi boşaltmasın. after_hours.FRESH ve MOVE_AFTER_MINUTES ile aynı.
+UNOBSERVED_MINUTES = 15
+
+
+def mark_unswept_offline(conn, swept: list[dict]) -> int:
+    """Bu turda taranmayan ağlardaki çevrim içi kayıtları, UNOBSERVED_MINUTES'tir görülmüyorlarsa çevrim dışı yapar; düşürülen
+    kayıt sayısını döner.
+
+    Çevrim içi kanıtı taramadaki ARP yanıtıdır, çevrim dışına düşüren de taramadır (apply_sweep, misses). Sunucu bir ağdan
+    ayrılınca (sync_networks attached=false), ağın taraması kapatılınca ya da bulunan bloğun arabirimi düşünce o ağ taranmaz ve
+    kayıtları son hallerinde donuyordu: sunucu iki ağdan ayrıldıktan 2,5 gün sonra Varlıklar'da 63 cihaz, Akıllı Tahtalar'da
+    yönetim bağlantısı kapalı tahtalar hâlâ çevrim içiydi (kullanıcı bildirimi 2026-12-27). Durumun değiştiği an son görüldüğü
+    andır; net_presence tetikleyicisi (göç 126) aralığı da orada kapatır. Sunucunun bağlı ağdaki kendi kartı (source = 'self')
+    açık kalır: o ağın taraması kapalı olsa da sunucu oradadır. Ağa yeniden bağlanınca ilk tarama cihazları yeniden yazar."""
+    rows = conn.execute(
+        """UPDATE net_devices d SET online = false, state_changed_at = COALESCE(d.last_seen_at, now())
+             FROM net_networks n
+            WHERE n.id = d.network_id AND d.online AND NOT (d.network_id = ANY(%s))
+              AND (d.last_seen_at IS NULL OR d.last_seen_at < now() - make_interval(mins => %s))
+              AND NOT (d.source = 'self' AND n.attached)
+        RETURNING n.cidr::text AS cidr, n.attached, n.scan_enabled""",
+        ([n["id"] for n in swept], UNOBSERVED_MINUTES)).fetchall()
+    if not rows:
+        return 0
+    per_net: dict[str, list[dict]] = {}
+    for r in rows:
+        per_net.setdefault(r["cidr"], []).append(r)
+    for cidr, items in sorted(per_net.items()):
+        why = ("sunucu bu ağa bağlı değil" if not items[0]["attached"]
+               else "ağın taraması kapalı" if not items[0]["scan_enabled"] else "ağ bu turda taranmadı")
+        activity.record(conn, f"Ağ: {cidr} taranmıyor ({why}) — {len(items)} cihaz çevrim dışı sayıldı")
+    bump(conn)
+    return len(rows)
+
+
 def reach_targets(conn) -> list[dict]:
     """IP ile ulaşılıp ulaşılmadığı yoklanacak varlıklar (göç 135): duyumla bulunan bloklarda, çevrim içi, REACH_MINUTES'tir
     bakılmamış ya da adresi son bakıştan sonra değişmiş olabilecek (ağ/adres değişince apply_sweep ip_reach_at'i boşaltır)."""
