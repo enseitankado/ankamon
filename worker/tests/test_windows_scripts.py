@@ -44,6 +44,16 @@ class WindowsScripts(unittest.TestCase):
                        and re.search(r"\s-(notin|in|shl|shr)\s|\sforeach\s*\([^)]*\)\s*\{[^{}]*\}\s*\|", line)]
             self.assertEqual(bad, [], rel)
 
+    def test_service_path_is_not_written_quoted_with_sc(self):
+        """Windows PowerShell yerel komuta giden bağımsız değişkendeki tırnakları düşürür: `sc.exe config … binPath= "`"<yol>`""` boşluklu
+        yolu tırnaksız kaydeder, yol sonra «C:\\Program» okunur (vaka 2026-12-26: yeniden ekleme düşüyordu)."""
+        bad = []
+        for path in glob.glob(os.path.join(_EXT, "**", "*.ps1"), recursive=True):
+            with open(path, encoding="utf-8-sig") as f:
+                bad += [f"{os.path.relpath(path, _EXT)}:{n}" for n, line in enumerate(f, 1) if not line.lstrip().startswith("#")
+                        and re.search(r"\bsc(\.exe)?\s+(config|create)\b.*binPath=\s*(\"`\"|\$)", line, re.I)]
+        self.assertEqual(bad, [])
+
     def test_light_probe_loads_no_module(self):
         """30 sn'de bir çalışan yoklama yalnız WMI okur; uyumluluk bölümü de sürüm denetiminin içindedir (kullanıcı isteği 2026-12-26:
         modül yükleyen komutlar yavaş dizüstünde yoklamayı 20 sn'lik sınırın üstüne çıkarıyordu)."""
