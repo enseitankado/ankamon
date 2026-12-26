@@ -31,16 +31,24 @@
  * Alt satırlar (port/paylaşım — "açık"/"paylaşım") renk almaz, metni olduğu gibi gösterilir. Değere
  * göre karar verir: Ağ "Çevrim içi"/"Çevrim dışı", Cihazlar "Çevrimiçi"/"Kapalı".
  *
+ * Varlıklar ve varlık gruplarında renksizdir (plain — kullanıcı isteği 2026-12-27: «durum hücresi siyah olsun, çevrimiçi de; yalnız
+ * yönetilebilirliği Evet olanlar yeşil»): yazı ve yuvarlak satırın kendi renginde, çevrim içi dolu, çevrim dışı boş yuvarlak. Yeşil
+ * yalnız «Yönetilebilir» sütunundadır (ui.table.ManageableRenderer).
+ *
  * İpucu (kullanıcı isteği 2026-11-10: Varlıklar, Akıllı Tahtalar ve varlık gruplarında Durum hücresinin ipucu = o satırın
  * "Son görülme" hücresi): seenColumn verilirse satırın o model sütunundaki değer title olarak yazılır (ui.ToolTipPolicy gösterir).
  */
 qx.Class.define("ankamon.ui.table.StatusRenderer", {
   extend: qx.ui.table.cellrenderer.Default,
 
-  /** @param seenColumn {Integer?} "Son görülme" değerinin tablo modelindeki sütun indeksi */
-  construct(seenColumn) {
+  /**
+   * @param seenColumn {Integer?} "Son görülme" değerinin tablo modelindeki sütun indeksi
+   * @param plain {Boolean?} renksiz: yazı ve yuvarlak satırın kendi renginde
+   */
+  construct(seenColumn, plain = false) {
     super();
     this.__seenColumn = seenColumn ?? null;
+    this.__plain = plain;
   },
 
   statics: {
@@ -71,11 +79,22 @@ qx.Class.define("ankamon.ui.table.StatusRenderer", {
       return color
         ? `<span style="color:${color}"><span style="font-size:10px;vertical-align:middle;margin-right:5px">&#9679;</span>${text}</span>`
         : text;
+    },
+
+    /** Renksiz gösterim: çevrim içi dolu, çevrim dışı boş yuvarlak + metin, hepsi satırın yazı renginde; diğer değerlerde yalnız metin. */
+    plainHtml(text, value) {
+      const S = ankamon.ui.table.StatusRenderer;
+      const online = S.ONLINE.includes(value);
+      return online || S.OFFLINE.includes(value)
+        ? '<span style="display:inline-block;box-sizing:border-box;width:7px;height:7px;margin-right:6px;border-radius:50%;' +
+          `vertical-align:middle;border:1px solid currentColor;${online ? "background:currentColor" : ""}"></span>${text}`
+        : text;
     }
   },
 
   members: {
     __seenColumn: null,
+    __plain: false,
 
     // overridden
     _getCellAttributes(cellInfo) {
@@ -86,7 +105,8 @@ qx.Class.define("ankamon.ui.table.StatusRenderer", {
     // overridden
     _getContentHtml(cellInfo) {
       const S = ankamon.ui.table.StatusRenderer;
-      return S.html(qx.bom.String.escape(this._formatValue(cellInfo)), S.colorOf(cellInfo.value));
+      const text = qx.bom.String.escape(this._formatValue(cellInfo));
+      return this.__plain ? S.plainHtml(text, cellInfo.value) : S.html(text, S.colorOf(cellInfo.value));
     }
   }
 });

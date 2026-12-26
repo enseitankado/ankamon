@@ -34,9 +34,13 @@ Satırlar:  NI ad|tür|operstate|carrier|mac|hız|sürücü|kalıcı_mac      ND
            NM ad|ipv4.method                               NW ad|ssid|sinyal|hız   (bağlı Wi-Fi)
            NR enabled|disabled  (Wi-Fi radyosu)
            UB NAME="sdb" TRAN="usb" …  (lsblk -P: takılı USB disk/flaş bellek)   UV sdb NAME="sdb1" …  (bölümleri)
+           SB NAME="sda" TRAN="sata" …  (dahili disk, aynı biçim)                SV sda NAME="sda1" …  (bölümleri)
 
 USB depolama (kullanıcı isteği 2026-11-23): Ekranlar alt barında Wi-Fi'nin sağında yeşil USB bellek simgesi, ipucunda
 aygıt ve bölüm özellikleri — yalnız takılıyken (ortamı olmayan kart okuyucu, boyut 0, sayılmaz). parse() → "usb": […].
+Dahili diskler (kullanıcı isteği 2026-12-27): aynı barda disk başına bir simge, aynı biçimde ipucu. parse() → "disks": […];
+aynı alanlar + kind (nvme|ssd|hdd|mmc|sd|virtual ya da ""). Bellekte ya da ağda duran aygıtlar (zram, ram, nbd), disket ve
+eMMC'nin açılış bölümleri disk sayılmaz.
 
 mac = arabirimin O ANKİ adresi; Wi-Fi'de NetworkManager tarama sırasında rastgele (yerel yönetimli) adres
 takar. kalıcı_mac (perm_mac) yalnız Wi-Fi'de: kartın fabrika adresi (/sys/class/ieee80211/<phy>/macaddress) —
@@ -61,28 +65,33 @@ for p in /sys/class/net/*; do
   [ $k = wifi ] && [ -n "$c" ] && nmcli -t -f IN-USE,SSID,SIGNAL,RATE dev wifi list ifname "$i" --rescan no 2>/dev/null | awk -F: -v i="$i" '$1 == "*" { print "NW " i "|" $2 "|" $3 "|" $4; exit }'
 done
 command -v nmcli >/dev/null 2>&1 && echo "NR $(nmcli radio wifi 2>/dev/null)"
-command -v lsblk >/dev/null 2>&1 && lsblk -dnP -b -o NAME,TRAN,TYPE,SIZE,VENDOR,MODEL,SERIAL,RM 2>/dev/null | while read -r l; do
-  case "$l" in *'TRAN="usb"'*'TYPE="disk"'*) ;; *) continue ;; esac
-  echo "UB $l"
+command -v lsblk >/dev/null 2>&1 && lsblk -dnP -b -o NAME,TRAN,TYPE,SIZE,VENDOR,MODEL,SERIAL,RM,ROTA 2>/dev/null | while read -r l; do
+  case "$l" in *'TRAN="usb"'*'TYPE="disk"'*) t=U ;; *'TYPE="disk"'*) t=S ;; *) continue ;; esac
   n=${l#NAME=\"}; n=${n%%\"*}
-  lsblk -nP -b -o NAME,TYPE,SIZE,LABEL,FSTYPE,MOUNTPOINT,FSUSED,FSAVAIL "/dev/$n" 2>/dev/null | sed "s|^|UV $n |"
+  case "$n" in zram*|ram*|fd*|nbd*|bcache*|mmcblk*boot*|mmcblk*rpmb) continue ;; mmcblk*) l="$l CARD=\"$(cat /sys/block/$n/device/type 2>/dev/null)\"" ;; esac
+  echo "${t}B $l"
+  lsblk -nP -b -o NAME,TYPE,SIZE,LABEL,FSTYPE,MOUNTPOINT,FSUSED,FSAVAIL "/dev/$n" 2>/dev/null | sed "s|^|${t}V $n |"
 done
 """
 
 # nmcli GENERAL.STATE sayısal kodları (NMDeviceState): 20 unavailable (rfkill/kapalı), 30 disconnected, 100 connected.
 _KINDS = ("ethernet", "wifi", "other")
 _MAC_RE = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
+# Sanal makine diski (SMART'ı yoktur; ipucunda «Sanal disk» yazar): sürücü adı ya da üreticinin verdiği model.
+_VIRTUAL_NAME = re.compile(r"^x?vd[a-z]+$")
+_VIRTUAL_MODEL = re.compile(r"\b(QEMU|VMware|VBOX|VirtualBox|Virtual (Disk|HD))\b", re.I)
 
 
 def parse(output: str) -> dict | None:
-    """Betik çıktısından {"wifi_radio": bool|None, "ifaces": [{...}]}; hiç arabirim yoksa None."""
+    """Betik çıktısından {"wifi_radio": bool|None, "ifaces": [{...}]} (varsa "usb" ve "disks" ile); hiçbiri yoksa None."""
     ifaces: dict[str, dict] = {}
     radio = None
     usb: dict[str, dict] = {}
+    internal: dict[str, dict] = {}
     for line in output.splitlines():
         tag, _, rest = line.partition(" ")
-        if tag in ("UB", "UV"):
-            _usb_line(usb, tag, rest)
+        if tag in ("UB", "UV", "SB", "SV"):
+            _disk_line(usb if tag[0] == "U" else internal, tag[1], rest, kinds=tag[0] == "S")
             continue
         if tag == "NI":
             f = (rest.split("|") + [""] * 8)[:8]
@@ -124,16 +133,14 @@ def parse(output: str) -> dict | None:
                     it["ipv6"].append(val)
         elif tag == "NR":
             radio = {"enabled": True, "disabled": False}.get(rest.strip())
-    usb_list = [d for d in usb.values() if d["size"]]
+    storage = {key: found for key, found in (("usb", [d for d in usb.values() if d["size"]]),
+                                             ("disks", [d for d in internal.values() if d["size"]])) if found}
     if not ifaces:
-        return {"wifi_radio": radio, "ifaces": [], "usb": usb_list} if usb_list else None
+        return {"wifi_radio": radio, "ifaces": [], **storage} if storage else None
     for it in ifaces.values():
         it["up"] = _is_up(it, radio)
     order = {k: n for n, k in enumerate(_KINDS)}
-    out = {"wifi_radio": radio, "ifaces": sorted(ifaces.values(), key=lambda x: (order[x["kind"]], x["name"]))}
-    if usb_list:
-        out["usb"] = usb_list
-    return out
+    return {"wifi_radio": radio, "ifaces": sorted(ifaces.values(), key=lambda x: (order[x["kind"]], x["name"])), **storage}
 
 
 def _kv(text: str) -> dict:
@@ -152,18 +159,34 @@ def _int(value) -> int | None:
     return int(value) if str(value or "").isdigit() else None
 
 
-def _usb_line(usb: dict, tag: str, rest: str) -> None:
-    """UB: USB disk; UV <disk>: diskin kendisi ve bölümleri (boyut, etiket, dosya sistemi, bağlama, dolu/boş)."""
-    if tag == "UB":
+def _disk_kind(f: dict) -> str:
+    """Dahili diskin türü (SB satırının alanlarından); bilinmiyorsa ""."""
+    name = f["NAME"]
+    if _VIRTUAL_NAME.match(name) or _VIRTUAL_MODEL.search(f"{f.get('VENDOR', '')} {f.get('MODEL', '')}"):
+        return "virtual"
+    if f.get("TRAN") == "nvme" or name.startswith("nvme"):
+        return "nvme"
+    if name.startswith("mmcblk"):
+        return "sd" if f.get("CARD") == "SD" else "mmc"
+    return {"0": "ssd", "1": "hdd"}.get(f.get("ROTA", ""), "")
+
+
+def _disk_line(found: dict, part: str, rest: str, kinds: bool = False) -> None:
+    """B: disk; V <disk>: diskin kendisi ve bölümleri (boyut, etiket, dosya sistemi, bağlama, dolu/boş). kinds: türü de yazılır."""
+    if part == "B":
         f = _kv(rest)
         if f.get("NAME"):
-            usb[f["NAME"]] = {"name": f["NAME"], "size": _int(f.get("SIZE")) or 0, "vendor": f.get("VENDOR", ""),
-                              "model": f.get("MODEL", ""), "serial": f.get("SERIAL", ""), "removable": f.get("RM") == "1",
-                              "parts": []}
+            found[f["NAME"]] = {"name": f["NAME"], "size": _int(f.get("SIZE")) or 0, "vendor": f.get("VENDOR", ""),
+                                "model": f.get("MODEL", ""), "serial": f.get("SERIAL", ""), "removable": f.get("RM") == "1",
+                                "parts": []}
+            if kinds:
+                found[f["NAME"]]["kind"] = _disk_kind(f)
+                if f.get("VENDOR") == "ATA":
+                    found[f["NAME"]]["vendor"] = ""   # SATA'da üretici değil, arabirimin adı
         return
     disk, _, rest = rest.partition(" ")
     f = _kv(rest)
-    d = usb.get(disk)
+    d = found.get(disk)
     if d is None or not f.get("NAME"):
         return
     if f.get("TYPE") == "disk" and not f.get("FSTYPE"):

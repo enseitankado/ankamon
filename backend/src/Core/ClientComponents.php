@@ -57,6 +57,28 @@ final class ClientComponents
     }
 
     /**
+     * Cihaz katılım betiğiyle istemci oldu: betiğin sürümü cihaz kaydına yazılır (kullanıcı isteği 2026-12-27 — Varlıklar, varlık
+     * grupları ve Cihaz ayrıntıları ▸ «İstemci sürümü»). Betik aynı izi cihaza da bırakır, ama Ankamon onu ancak bilgi kartı
+     * toplanınca okuyordu: yeni eklenen ya da güncellenen istemcinin sürümü günlerce boş ya da eski görünüyordu. Bilgi kartı
+     * toplanınca cihazdaki iz bunun yerine geçer (worker executor/components.py ile aynı biçim).
+     */
+    public static function recordEnroll(int $deviceId, string $family): void
+    {
+        $c = self::enrollComponent($family);
+        if ($c === null) {
+            return;
+        }
+        $mark = json_encode(['version' => (int) ($c['version'] ?? 0), 'date' => $c['date'] ?? null, 'installed_at' => time()]);
+        Db::exec(
+            "UPDATE devices SET facts = COALESCE(facts, '{}'::jsonb) || jsonb_build_object('components', jsonb_build_object(
+                 'marks', COALESCE(facts->'components'->'marks', '{}'::jsonb) || jsonb_build_object('katilim', ?::jsonb),
+                 'third', COALESCE(facts->'components'->'third', '{}'::jsonb)))
+              WHERE id = ?",
+            [$mark, $deviceId]
+        );
+    }
+
+    /**
      * Katılım betiğinin yer tutucuları: betik başarıyla bitince cihaza «sürüm|tarih|kurulma anı» izini yazar
      * (Linux /var/lib/ankamon/bilesenler/katilim, Windows HKLM\SOFTWARE\Ankamon\Bilesenler katilim).
      * @return array<string,string>

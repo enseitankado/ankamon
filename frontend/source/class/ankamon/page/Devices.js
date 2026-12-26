@@ -76,6 +76,9 @@ qx.Class.define("ankamon.page.Devices", {
       // KALICI KURAL (kullanıcı 2026-11-10): Durum = ağda canlı mı (Varlıklar'la aynı); SSH erişimi ayrı "Yönetilebilir".
       { id: "status", label: "Durum", width: 100, hint: "Çevrimiçi: cihaz ağda canlı (Varlıklar'daki durumla aynı — ağ taraması görüyor ya da uzaktan yönetim bağlantısı yanıt veriyor). Kapalı: ağda görülmüyor." },
       { id: "manageable", label: "Yönetilebilir", width: 120, choices: true, hint: ankamon.page.Devices.MANAGEABLE_HINT },
+      // İstemci sürümü (kullanıcı isteği 2026-12-27; 2026-12-22'den beri en sonda ve gizli «Kurulum sürümü» idi): cihazı Ankamon
+      // istemcisi yapan kurulum betiğinin sürümü. Kimliği yeni: eski kimlik (enroll_version) kullanıcıların gizli listesinde.
+      { id: "client_version", label: "İstemci sürümü", width: 115, choices: true, hint: ankamon.page.Devices.CLIENT_VERSION_HINT },
       { id: "name", label: "Takma ad / Ad" },
       { id: "hostname", label: "Bilgisayar adı", width: 150 },
       { id: "ip", label: "IP", width: 120 },
@@ -141,12 +144,7 @@ qx.Class.define("ankamon.page.Devices", {
       { id: "mac_vendor", label: "Marka (MAC)", hint: "Ağ kartını üreten firma — MAC adresinden bulunur; cihazın kendi markası olmayabilir", width: 170, hidden: true, choices: true },
       { id: "brand_model", label: "Marka / model", hint: "Cihazın kendi markası ve modeli (Cihaz ayrıntıları ▸ Marka / model): elle yazılan, yoksa otomatik bulunan, o da yoksa cihazın donanım bilgisi", width: 170, hidden: true },
       // Başarım skoru (kullanıcı isteği 2026-12-13): hazır komut «Başarım skorunu ölç» (7-Zip benchmark, MIPS); başta gizli.
-      { id: "perf_score", label: "Başarım", hint: ankamon.ui.network.PerfScore.COLUMN_HINT, width: 100, hidden: true },
-      // İstemciyi ekleyen kurulum (katılım) betiğinin sürümü (kullanıcı isteği 2026-12-22): son sürümün altındaysa hücrede ⬆,
-      // ipucunda eski → yeni gösterilir; «İstemci güncelle» ile güncellenir. Başta gizli.
-      { id: "enroll_version", label: "Kurulum sürümü", width: 130, hidden: true,
-        hint: "İstemciyi ekleyen kurulum (katılım) betiğinin bu cihazdaki sürümü. Son sürümün altındaysa ⬆ ile işaretlenir ve " +
-          "ipucunda eski → yeni gösterilir; hazır komut «İstemci güncelle» ile en güncel betikle yeniden kurulur." }
+      { id: "perf_score", label: "Başarım", hint: ankamon.ui.network.PerfScore.COLUMN_HINT, width: 100, hidden: true }
     ];
     // Eklentilerin sütunları (ankamon.ext.Extensions.addDeviceColumn — ör. ETAP eklentisinin Tahta sınıfı): "after" sütununun
     // hemen sağına; hücre değeri __load'da spec.value(device) ile aynı konuma girer (bkz. __extCells).
@@ -172,10 +170,12 @@ qx.Class.define("ankamon.page.Devices", {
     if (!embed) { // gömülü görünümde kutucuk sırasını Varlıklar grid'i belirler (bkz. __apply)
       ankamon.page.Base.rememberSort(this.__table, this.__columns, this.__table.getUserData("offset"), "devices.columns", this._user);
     }
-    // "Durum" sütunu: Çevrimiçi yeşil, Kapalı kırmızı (bkz. ui.table.StatusRenderer).
-    // İpucu: satırın "Son görülme" hücresi (kullanıcı isteği 2026-11-10).
+    // "Durum" sütunu renksiz, yalnız «Yönetilebilir: Evet» yeşil (kullanıcı isteği 2026-12-27; Varlıklar'la aynı — bkz.
+    // ui.table.StatusRenderer, ManageableRenderer). Durum ipucu: satırın "Son görülme" hücresi (kullanıcı isteği 2026-11-10).
     this.__table.getTableColumnModel().setDataCellRenderer(2 + this.__columns.findIndex(c => c.id === "status"),
-      new ankamon.ui.table.StatusRenderer(2 + this.__columns.findIndex(c => c.id === "seen")));
+      new ankamon.ui.table.StatusRenderer(2 + this.__columns.findIndex(c => c.id === "seen"), true));
+    this.__table.getTableColumnModel().setDataCellRenderer(2 + this.__columns.findIndex(c => c.id === "manageable"),
+      new ankamon.ui.table.ManageableRenderer());
     // "Oturum" sütunu: ekran kilitliyse "(kilitli)" ifadesi kırmızı+kalın (bkz. ui.table.SessionRenderer).
     this.__table.getTableColumnModel().setDataCellRenderer(2 + this.__columns.findIndex(c => c.id === "session"),
       new ankamon.ui.table.SessionRenderer());
@@ -207,8 +207,8 @@ qx.Class.define("ankamon.page.Devices", {
         const device = this.__devices && this.__devices.get(row[0]);
         return device && device.sensors_at ? "Son sensör verisi: " + ankamon.util.Format.ago(device.sensors_at) : null;
       },
-      // Kurulum betiği sürümü: eski → yeni ok işaretiyle açıklama (kullanıcı isteği 2026-12-22).
-      enroll_version: row => {
+      // İstemci sürümü: kurulu ve son sürüm, bilinmiyorsa nedeni (kullanıcı isteği 2026-12-22, 2026-12-27).
+      client_version: row => {
         const device = this.__devices && this.__devices.get(row[0]);
         return device ? ankamon.page.Devices.enrollVersionHint(device) : null;
       }
@@ -522,7 +522,7 @@ qx.Class.define("ankamon.page.Devices", {
 
     /** Alt bardaki göstergeler (sağ menüdeki sırayla) — anahtarlar screen/index.html Tile.setStats ile aynı. */
     STATS_ITEMS: [
-      ["net", "Ağ arabirimleri"], ["cpu", "İşlemci kullanımı"], ["temp", "İşlemci sıcaklığı"], ["mem", "Bellek (RAM)"],
+      ["net", "Ağ arabirimleri"], ["disks", "Disk simgeleri"], ["cpu", "İşlemci kullanımı"], ["temp", "İşlemci sıcaklığı"], ["mem", "Bellek (RAM)"],
       ["disk_temp", "Disk sıcaklığı (HDD)"], ["fan", "Fan hızı"], ["battery", "CMOS pili"]
     ],
 
@@ -723,34 +723,64 @@ qx.Class.define("ankamon.page.Devices", {
       return (device.alive ?? device.online) ? "Çevrimiçi" : "Kapalı";
     },
 
+    /** «İstemci sürümü» sütununun (iki grid) başlık ipucu. */
+    CLIENT_VERSION_HINT: "Cihazı Ankamon istemcisi yapan kurulum betiğinin bu cihazdaki sürümü. ⬆: daha yeni sürüm var; hazır komut " +
+      "«İstemci güncelle» istemciyi en güncel betikle yeniden kurar. Bilinmiyor: istemci sürüm takibinden önce ya da kurulum betiği " +
+      "kullanılmadan eklenmiş, veya sürümü henüz okunmamış.",
+
+    /** Cihaz kaydı Ankamon istemcisi mi (kaydı var ve onaylı; varlığı yalnız temsil eden satır ile onaysız kayıt değil). */
+    isClient(device) {
+      return !!device && !device.passive && !device.asset_only && device.ssh_auth !== "none";
+    },
+
     /**
-     * «Kurulum sürümü» hücresi (kullanıcı isteği 2026-12-22): istemciyi ekleyen kurulum (katılım) betiğinin bu cihazdaki kurulu
-     * sürümü. İz yoksa (istemci değil ya da sürümlemeden önce kurulmuş) boş; son sürümün altındaysa sürümün yanında ⬆ (ayrıntı
-     * ipucunda). DevicesApi/NetworkApi: enroll_version (kurulu) / enroll_latest (katalogdaki son). Tek kaynak: iki grid de kullanır.
+     * «İstemci sürümü» hücresi (kullanıcı isteği 2026-12-22, 2026-12-27): cihazı Ankamon istemcisi yapan kurulum (katılım) betiğinin
+     * bu cihazdaki sürümü. Son sürümün altındaysa yanında ⬆; izi olmayan istemcide «Bilinmiyor» (süzülüp toplu güncellenebilsin),
+     * istemci olmayan varlıkta boş. DevicesApi/NetworkApi: enroll_version (kurulu) / enroll_latest (katalogdaki son). Tek kaynak: iki
+     * grid ve Cihaz ayrıntıları kullanır.
+     * @param device {Map} cihaz kaydı ya da varlık satırı
+     * @param client {Boolean?} varlık istemci mi — varlık satırında çağıran söyler (isClient, bağlı cihaz kaydıyla)
      */
-    enrollVersionText(device) {
+    enrollVersionText(device, client = this.isClient(device)) {
       const v = device.enroll_version;
       if (v === null || v === undefined) {
-        return "";
+        return client ? "Bilinmiyor" : "";
       }
       const latest = device.enroll_latest;
       return latest !== null && latest !== undefined && v < latest ? `${v} ⬆` : String(v);
     },
 
-    /** «Kurulum sürümü» ipucu: kurulu ve son sürüm, eski → yeni ok işaretiyle (kullanıcı isteği 2026-12-22). */
-    enrollVersionHint(device) {
+    /** «İstemci sürümü» ipucu: kurulu ve son sürüm (eski → yeni), bilinmiyorsa nedeni ve ne yapılacağı; istemci değilse null. */
+    enrollVersionHint(device, client = this.isClient(device)) {
       const v = device.enroll_version;
       if (v === null || v === undefined) {
-        return null;   // iz yok: boş hücre, ipucu da yok
+        return client ? "Bu istemcinin kurulum sürümü bilinmiyor: sürüm takibi başlamadan (21.12.2026) ya da kurulum betiği kullanılmadan " +
+          "eklenmiş, veya sürümü henüz okunmamış. Hazır komut «İstemci güncelle» en güncel betikle yeniden kurar ve sürümü yazar." : null;
       }
       const latest = device.enroll_latest;
-      const latestDate = device.enroll_latest_date ? ` (${device.enroll_latest_date})` : "";
+      const latestDate = this.__dayText(device.enroll_latest_date);
       if (latest !== null && latest !== undefined && v < latest) {
         return `Kurulum betiği eski: sürüm ${v} → ${latest}${latestDate}. Hazır komut «İstemci güncelle» ile en güncel ` +
           "betikle istemcinin başına gidilmeden yeniden kurulur.";
       }
       return `İstemci en güncel kurulum betiğiyle kurulu: sürüm ${v}` +
         (latest !== null && latest !== undefined ? latestDate : "") + ".";
+    },
+
+    /** Cihaz ayrıntıları ▸ «İstemci sürümü» satırı: sürüm, tarihi ve güncel olup olmadığı (kullanıcı isteği 2026-12-27). */
+    enrollVersionInfo(device, client = this.isClient(device)) {
+      const v = device.enroll_version;
+      if (v === null || v === undefined) {
+        return client ? "Bilinmiyor — hazır komut «İstemci güncelle» güncel betikle kurunca yazılır" : "— (Ankamon istemcisi değil)";
+      }
+      const latest = device.enroll_latest;
+      return v + this.__dayText(device.enroll_date) + (latest === null || latest === undefined ? ""
+        : v < latest ? ` ⬆ — daha yeni sürüm var: ${latest}${this.__dayText(device.enroll_latest_date)}` : " — güncel");
+    },
+
+    /** «2026-12-25» → « (25.12.2026)»; tarih yoksa boş. */
+    __dayText(iso) {
+      return /^\d{4}-\d\d-\d\d$/.test(iso || "") ? ` (${iso.split("-").reverse().join(".")})` : "";
     },
 
     /** Ağ kartı bilgisi taze mi: okunma anı netifs_at (Windows'ta oturumdan daha seyrek okunur — göç 137), yoksa oturum yoklaması. */
@@ -1103,6 +1133,7 @@ qx.Class.define("ankamon.page.Devices", {
             device.id, wasChecked.has(device.id),
             ankamon.page.Devices.statusText(device),
             ankamon.page.Devices.manageableText(device),
+            ankamon.page.Devices.enrollVersionText(device),
             device.label || device.hostname || device.ip,
             device.hostname, device.ip, device.mac, device.wifi_mac || "", device.passive ? device.os_name || "" : ankamon.ui.devices.Platforms.label(ankamon.ui.devices.Platforms.familyOf(device)) + (device.os_name ? " — " + device.os_name : ""),
             ankamon.page.Devices.sessionText(device),
@@ -1124,8 +1155,7 @@ qx.Class.define("ankamon.page.Devices", {
             device.network_name || "",
             device.mac_vendor || "",
             ankamon.page.Devices.brandModel(device),
-            ankamon.ui.network.PerfScore.text(device),
-            ankamon.page.Devices.enrollVersionText(device)
+            ankamon.ui.network.PerfScore.text(device)
           ]
         };
       });
@@ -1409,6 +1439,12 @@ qx.Class.define("ankamon.page.Devices", {
             }
             ankamon.ui.DeviceOps.screen([device], this._user);
           }
+        } else if (e.data.type === "tm-details") {
+          // Önizlemesi sağlıklı gelmeyen kutucuğa çift tıklama: Cihaz ayrıntıları (kullanıcı isteği 2026-12-27).
+          const device = this.__devices.get(e.data.id);
+          if (device) {
+            this.__edit(device);
+          }
         } else if (e.data.type === "tm-files") {
           // Kutucuktaki klasör simgesi = sağ menü Dosyalar ▸ Dosya yöneticisi; oturum açık kullanıcı varsa onun masaüstünde
           // açılır (kullanıcı isteği 2026-11-23 — bkz. DeviceOps.filemanager desktopOf).
@@ -1422,6 +1458,9 @@ qx.Class.define("ankamon.page.Devices", {
             return;
           }
           ankamon.ui.DeviceOps.filemanager(device, device.session_username || null);
+        } else if (e.data.type === "tm-diskmenu") {
+          // Alt bardaki disk/USB simgesine sağ tıklama: o diskin hazır komutları (kullanıcı isteği 2026-12-27).
+          ankamon.ui.devices.DiskIconMenu.openAt(this.__devices.get(e.data.id), this._user, this.__iframeEl(), e.data);
         } else if (e.data.type === "tm-usb" || e.data.type === "tm-rbk") {
           ankamon.ui.DeviceOps.iconMessage(e.data, this.__devices.get(e.data.id), this._user, this.__iframeEl());
         } else if (e.data.type === "tm-exticon") {
@@ -2499,6 +2538,7 @@ qx.Class.define("ankamon.page.Devices", {
       const spec = { devices: this.__previewList(), q: "thumb", control, embed: true, files: this._can("filemanager"),
         sound: this._can("devices.sound"),
         rbk: this._can("devices.removable_backup"),
+        disks: ankamon.ui.devices.DiskIconMenu.allowed(this._user),
         accent: qx.theme.manager.Color.getInstance().resolve("primary") }; // seçim çerçevesi; tuval saydam: tema zemini görünür
       // Eklentiler spec'e kutucuk bayrağı katabilir (ör. mic/cam — yalnız eklenti etkinken; bkz. ext.Extensions).
       ankamon.ext.Extensions.handle("screen.previewFlags", spec, this._user);

@@ -250,9 +250,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .tile .stats .none { opacity: .55; }
   /* Ağ arabirimleri (bkz. Tile.netIcons): barın solunda; etkin olan bulunduğu ağın renginde (yoksa yeşil), değilse gri;
      ipucunda ağ, özellikler ve yapılandırma. */
-  .tile .stats .net { display: inline-flex; gap: 6px; align-items: center; }
+  .tile .stats .net { display: inline-flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; }
   .tile .stats .net svg { width: 15px; height: 15px; display: block; color: #6e7681; cursor: help; }
   .tile .stats .net svg.up { color: #3fb950; }
+  /* Sistemdeki diskler (kullanıcı isteği 2026-12-27 — bkz. Tile.diskIcons): griden (bağlı olmayan kart) ayırt edilen açık ton. */
+  .tile .stats .net svg.disk { color: #b6c2cf; }
   /* Taşınabilir disk yedekleme kurulu (kullanıcı isteği 2026-12-22 — bkz. Tile.netIcons, ui.homebackup.RemovablePanel). */
   .tile .stats .net svg.rbk { color: #58a6ff; }
   /* Alt bar her zaman görünür (ağ/Wi-Fi/USB simgeleri — kullanıcı isteği 2026-11-26); Ekranlar araç çubuğunun
@@ -432,6 +434,9 @@ const INSTALL_STAGES = {
 const SIZE_SETTLE_MS = 300;
 let sizeChangedAt = performance.now();
 const FINAL = new Set([4001, 4003, 4029, 4030, 4031, 4403, 4404]);
+// Görüntüsü olmayan kutucuk durumları: Müdahale ve tam ekran düğmeleri pasif (Tile.syncRemoteButtons), çift tıklama Cihaz
+// ayrıntıları'nı açar (Tile.openDetails).
+const NO_PREVIEW_STATES = ["error", "offline", "unsupported", "closing"];
 
 // Windows (UltraVNC, kullanıcı isteği 2026-12-09): köprünün kapanış nedenleri ASCII kısa addır (ext/windows/screen/start.ps1
 // stderr'i, worker screen/vncauth.py) — kullanıcıya Türkçe karşılığı gösterilir.
@@ -640,18 +645,32 @@ class Tile {
     // tarayıcının "dblclick"i ile YAKALANAMAZ: noVNC tuvalde basılınca bütün sayfayı kaplayan bir
     // yakalama katmanı açıyor, "dblclick" kutucuğa değil BODY'ye düşüyor (ölçüldü) — bu yüzden aşağıdaki
     // yakalama aşamasındaki pointerdown'dan (400 ms içinde iki basış) algılanır.
+    // Önizlemesi sağlıklı gelmeyen kutucukta (bkz. previewFailed) çift tıklama Cihaz ayrıntıları'nı açar: gösterilecek ekran yok,
+    // nedeni orada (kullanıcı isteği 2026-12-27).
     const viewDouble = e => embed && e.target.closest(".view");
+    // Müdahalede basış cihaza mı gidiyor: yalnız görüntünün üstünde ve görüntü varken (bağlantı koptuysa gidecek yer yok).
+    const toDevice = e => this.control && !this.previewFailed && !!e.target.closest(".view");
     this.el.addEventListener("dblclick", e => {
-      if (this.control || viewDouble(e) || this.remoteOff) return;
+      if (viewDouble(e)) return;
+      if (this.previewFailed) {
+        if (!e.target.closest("button, a, .rs, .net")) this.openDetails();
+        return;
+      }
+      if (this.control || this.remoteOff) return;
       toggleFullscreen(single ? null : this);
     });
     this.el.addEventListener("pointerdown", e => {
-      if (e.button !== 0 || this.control || !viewDouble(e) || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.button !== 0 || toDevice(e) || !viewDouble(e) || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.target.closest("[data-retry], [data-setup]")) return;   // iletideki bağlantıya basış çift tıklama sayılmaz
       const now = Date.now();
       if (now - (this.viewDownAt || 0) < 400) {
         this.viewDownAt = 0;
         if (this.isFs) {   // tam ekrandayken çift tıklama tam ekrandan çıkar
           toggleFullscreen(this);
+          return;
+        }
+        if (this.previewFailed) {
+          this.openDetails();
           return;
         }
         window.parent.postMessage({ type: "tm-show", id: this.device.id, nosession: this.state === "nosession" || (this.state === "live" && !!this.liveNoSession) }, location.origin);
@@ -661,42 +680,55 @@ class Tile {
     }, true);
     // Gömülü kipte sağ tık, Cihazlar grid'inin satır menüsüyle AYNI menüyü açar: menü üst sayfada
     // (qooxdoo, Devices.__rowMenu) kurulur — burada yalnız cihaz kimliği, o anki çoklu seçim ve konum
-    // iletilir (bkz. Devices.__openPreviewMenu). Müdahale kipinde sağ tık cihaza gider. Tam ekranda da çalışır (kullanıcı
-    // isteği 2026-12-20): tam ekran olan üst belgedir, menü onun içinde görüntünün üstünde açılır (bkz. toggleFullscreen).
+    // iletilir (bkz. Devices.__openPreviewMenu). Müdahale kipinde görüntüye sağ tık cihaza gider; üst ve alt barda menü yine açılır
+    // (kullanıcı isteği 2026-12-27). Tam ekranda da çalışır (kullanıcı isteği 2026-12-20): tam ekran olan üst belgedir, menü onun
+    // içinde görüntünün üstünde açılır (bkz. toggleFullscreen).
     if (spec.win) {
       // Ayrı ekran penceresi (DeviceOps.screen): aynı cihaz menüsü, yalnız bu cihaza.
       this.el.addEventListener("contextmenu", e => {
-        if (this.control) return;
+        if (toDevice(e)) return;
         e.preventDefault();
         e.stopPropagation();
-        window.parent.postMessage({ type: "tm-menu", id: this.device.id, ids: [this.device.id], x: e.clientX, y: e.clientY }, location.origin);
+        window.parent.postMessage(this.diskMenuMessage(e) ||
+          { type: "tm-menu", id: this.device.id, ids: [this.device.id], x: e.clientX, y: e.clientY }, location.origin);
       }, true);
     }
     if (embed) {
       // Yakalama aşamasında dinlenir: noVNC tuvali olayı kendisi durdurduğu için kabarcıklanma aşamasına ulaşmıyor.
       this.el.addEventListener("contextmenu", e => {
-        if (this.control) return;
+        if (toDevice(e)) return;
         e.preventDefault();
         e.stopPropagation();
         // Seçim dışı bir kutucuğa sağ tıklanırsa (çoğu dosya yöneticisindeki gibi) seçim ona
         // sıfırlanır; zaten seçimin bir parçasıysa (Shift/Ctrl ile yapılmış) seçim KORUNUR.
         if (!selected.has(this.device.id)) setSelected([this.device.id]);
-        // Alt barda sağ tık: hangi göstergelerin görüneceği (bkz. Devices.__openStatsMenu); başka yerde cihaz menüsü.
+        // Alt barda sağ tık: disk/USB simgesinde o diskin hazır komutları (kullanıcı isteği 2026-12-27), barın geri kalanında hangi
+        // göstergelerin görüneceği (bkz. Devices.__openStatsMenu); başka yerde cihaz menüsü.
         const type = e.target.closest && e.target.closest(".stats") ? "tm-statsmenu" : "tm-menu";
-        window.parent.postMessage(
+        window.parent.postMessage(this.diskMenuMessage(e) ||
           { type, id: this.device.id, ids: [...selected], x: e.clientX, y: e.clientY }, location.origin);
       }, true);
-      // Basınca seçilir (görüntü alanı dahil — müdahale kipinde değilse): düz basış bu kutucuğu TEK
+      // Basınca seçilir (görüntü alanı dahil): düz basış bu kutucuğu TEK
       // seçili yapar; Ctrl/⌘ tekli ekler/çıkarır; Shift, son seçilenden buna kadarki (görünür DOM
       // sırasındaki) aralığı seçer. "click" değil "pointerdown": noVNC tuvalde basılınca bütün sayfayı
       // kaplayan bir yakalama katmanı açıyor (novnc/core/util/events.js setCapture), bırakma o katmanda
       // olduğundan "click" kutucuğa hiç ulaşmıyor. Yakalama aşaması: tuvalin kendi dinleyicilerinden önce.
       // Zaten çoklu seçimin parçası olan kutucuğa düz basışta seçim hemen daraltılmaz — sürükleme
       // başlamazsa bırakınca daraltılır (Explorer'daki gibi; çoklu seçimi bozmadan sürüklenebilsin).
+      // Müdahale kipinde de seçilir (kullanıcı isteği 2026-12-27: kutucuk seçilemiyor, üstteki araç çubuğu pasif kalıyordu): görüntüye
+      // basış (fare ya da dokunma) hem cihaza gider hem kutucuğu seçer. O basışın Ctrl/Shift'i cihaza aittir, seçimin parçası olan
+      // kutucukta çoklu seçim bozulmaz. Üst ve alt bar her zamanki gibi davranır.
       this.makeResizable();
       this.el.addEventListener("pointerdown", e => {
-        if (e.button !== 0 || this.control || e.target.closest("button") || e.target.closest(".rs")) return;
+        if (e.button !== 0 || e.target.closest("button") || e.target.closest(".rs")) return;
         const id = this.device.id;
+        if (toDevice(e)) {
+          if (!selected.has(id)) {
+            selectAnchor = id;
+            setSelected([id]);
+          }
+          return;
+        }
         const ids = orderedIds();
         if (e.shiftKey && selectAnchor !== null && ids.includes(selectAnchor)) {
           const a = ids.indexOf(selectAnchor);
@@ -986,6 +1018,7 @@ class Tile {
     const hide = new Set(this.device.hide || []);
     const dnet = this.device.online === false ? null : this.device.net;
     const net = hide.has("net") ? null : dnet;
+    const disks = hide.has("disks") ? [] : (dnet && dnet.disks) || [];
     // Taşınabilir disk yedekleme kurulu: ipucu metni (cihaz kapalıyken de görünür — kurulum cihazda durur).
     const rbk = this.device.rbk || null;
     // Anahtarda ham dnet: eklenti simgeleri (bkz. registerTileIcons) de cihaz ağ verisinden çizilir, değişince yenilensin.
@@ -993,7 +1026,7 @@ class Tile {
     if (key === this.statsKey) return;
     this.statsKey = key;
     this.statsEl.textContent = "";
-    this.netIcons(net, rbk);
+    this.netIcons(net, rbk, disks);
     this.placeVol();
     if (!stats) {
       // "Cihaz kapalı" sensör verisi değil, Sensörler kapalıyken de görünür; "Ölçüm yok" sensör verisine aittir.
@@ -1051,9 +1084,10 @@ class Tile {
   /**
    * Alt barın soluna ağ arabirimi simgeleri: `net` {wifi_radio, ifaces: [{name, kind, up, …}]} (üst sayfadan —
    * worker executor/netif.py, ~30 sn'de bir) ya da null. Yeşil = etkin (kablolu: bağlantı var; Wi-Fi: kart açık),
-   * gri = değil. Üzerine gelince ipucu (title) kartın özelliklerini ve yapılandırmasını gösterir.
+   * gri = değil. Üzerine gelince ipucu (title) kartın özelliklerini ve yapılandırmasını gösterir. Kartların sağında `disks`:
+   * cihazın iç diskleri (bkz. diskIcons), sonra USB diskler.
    */
-  netIcons(net, rbk) {
+  netIcons(net, rbk, disks = []) {
     net = net || {};
     const box = document.createElement("span");
     box.className = "net";
@@ -1071,7 +1105,8 @@ class Tile {
       svg.appendChild(title);
       box.appendChild(svg);
     }
-    // Wi-Fi'nin sağında USB bellek (kullanıcı isteği 2026-11-23): yalnız takılı USB disk/flaş bellek varken, yeşil;
+    this.diskIcons(box, disks);
+    // Disklerin sağında USB bellek (kullanıcı isteği 2026-11-23): yalnız takılı USB disk/flaş bellek varken, yeşil;
     // ipucunda aygıt ve bölüm özellikleri (bkz. worker executor/netif.py "usb").
     if (net.usb && net.usb.length) {
       const tmp = document.createElement("span");
@@ -1080,8 +1115,10 @@ class Tile {
       svg.classList.add("up", "usb");
       const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
       const at = usbMounts(net.usb), open = embed ? spec.files : spec.win && spec.files;
-      title.textContent = usbHint(net.usb) + (open ? "\n\n" + (at.length ? "Çift tıklama: diski dosya yöneticisinde açar" : "Disk bağlı değil; dosya yöneticisinde açılamaz") : "");
+      title.textContent = usbHint(net.usb) + (open ? "\n\n" + (at.length ? "Çift tıklama: diski dosya yöneticisinde açar" : "Disk bağlı değil; dosya yöneticisinde açılamaz") : "") +
+        (spec.disks ? (open ? "\n" : "\n\n") + DISK_MENU_HINT : "");
       if (open && at.length) this.iconOpen(svg, { type: "tm-usb" });
+      if (spec.disks) svg.dataset.disk = "";
       svg.appendChild(title);
       box.appendChild(svg);
     }
@@ -1104,6 +1141,30 @@ class Tile {
       box.appendChild(svg);
     }
     if (box.childNodes.length) this.statsEl.appendChild(box);   // ağ/USB/eklenti/rbk hiçbiri yoksa boş kutu ekleme
+  }
+
+  /**
+   * Cihazın iç diskleri (kullanıcı isteği 2026-12-27): disk başına bir simge; ipucunda USB bellektekiyle aynı özellikler (bkz.
+   * diskHint, worker executor/netif.py "disks"), sağ tıkta o diskin hazır komutları (üst sayfa — ui.devices.DiskIconMenu).
+   */
+  diskIcons(box, disks) {
+    for (const d of disks) {
+      const tmp = document.createElement("span");
+      tmp.innerHTML = STAT_ICON.disk;
+      const svg = tmp.firstElementChild;
+      svg.classList.add("disk");
+      const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+      title.textContent = diskHint(d) + (spec.disks ? "\n\n" + DISK_MENU_HINT : "");
+      if (spec.disks) svg.dataset.disk = d.name;
+      svg.appendChild(title);
+      box.appendChild(svg);
+    }
+  }
+
+  /** Sağ tıklanan yer alt bardaki disk ya da USB simgesiyse üst sayfaya gidecek ileti, değilse null. disk: boşsa takılı USB diskler. */
+  diskMenuMessage(e) {
+    const svg = e.target.closest && e.target.closest("svg[data-disk]");
+    return svg ? { type: "tm-diskmenu", id: this.device.id, disk: svg.dataset.disk || null, x: e.clientX, y: e.clientY } : null;
   }
 
   /**
@@ -1234,6 +1295,7 @@ class Tile {
           : "Cihaz açık — yönetilemiyor (uzaktan yönetim bağlantısı yanıt vermiyor)");
       return;
     }
+    if (this.state === "offline") this.previewFailed = false;   // cihaz açıldı: ilk bağlantısı henüz denenmedi
     // Ekranı ayrı pencerede açık (bkz. "tm-popped"): aynı cihaza ikinci akış açılmaz; pencere kapanınca döner.
     const wasPopped = this.el.classList.contains("popped");
     const isPopped = popped.has(this.device.id);
@@ -1277,6 +1339,7 @@ class Tile {
     const pct = m && m[1] ? Math.min(100, +m[1]) : null;
     const stage = INSTALL_STAGES[(m && m[2]) || ""] || INSTALL_STAGES[""];
     this.quietRetry = true;
+    this.previewFailed = true;
     this.el.classList.remove("live", "error");
     let box = this.msg.querySelector(".inst");
     if (!box) {
@@ -1320,6 +1383,16 @@ class Tile {
     return c === "reboot" ? "Yeniden başlatılıyor…" : c === "shutdown" ? "Kapanıyor…" : "";
   }
 
+  /**
+   * Önizlemesi sağlıklı gelmeyen kutucuğa çift tıklama: üst sayfa Cihaz ayrıntıları'nı açar (kullanıcı isteği 2026-12-27).
+   * Hangi kutucuk: previewFailed — bağlantı hatası, kapalı, desteklenmeyen, kapanan ya da ekran programı kurulmayı bekleyen cihaz.
+   * Yeniden denenirken yazan «Bağlanıyor…» bunu değiştirmez. Oturumu kapalı Windows («nosession»), güç
+   * tasarrufundaki ve ayrı pencerede izlenen ekran arızalı sayılmaz; onlarda çift tıklama eski işini yapar.
+   */
+  openDetails() {
+    window.parent.postMessage({ type: "tm-details", id: this.device.id }, location.origin);
+  }
+
   setState(state, text) {
     // Kapanış/yeniden başlatma sürerken bağlantı hataları ve "Bağlanıyor…" yerine kapanış yazısı (bkz. closingText);
     // yeniden deneme olağan biçimde sürer (komut cihazda işlemediyse cihaz kapanmaz, akış kendiliğinden döner).
@@ -1333,6 +1406,7 @@ class Tile {
       this.quietRetry = false;
       this.vncClosedRun = 0;
     }
+    if (state !== "connecting") this.previewFailed = NO_PREVIEW_STATES.includes(state);
     this.el.classList.toggle("live", state === "live");
     this.el.classList.toggle("error", state === "error");
     if (text !== undefined) this.msg.innerHTML = text;
@@ -1345,7 +1419,7 @@ class Tile {
    * her zaman mümkündür: müdahale sürerken Müdahale düğmesi pasifleşmez.
    */
   syncRemoteButtons() {
-    const off = ["error", "offline", "unsupported", "closing"].includes(this.state);
+    const off = NO_PREVIEW_STATES.includes(this.state);
     this.remoteOff = off;
     this.el.querySelectorAll("button.ctl, button.fs").forEach(btn => {
       const lock = off && !(btn.classList.contains("ctl") && this.control);
@@ -2422,24 +2496,34 @@ function usbLabels(list) {
  * ardından her aygıt (üretici/model, boyut, seri) ve bölümleri (dosya sistemi, etiket, bağlama, dolu/boş).
  */
 function usbHint(list) {
-  const gb = b => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.round(b / 1e6) + " MB";
   const lines = [...usbLabels(list), "", list.length > 1 ? `Takılı USB depolama: ${list.length} aygıt` : "Takılı USB depolama"];
-  for (const d of list) {
-    // Windows'ta ad "PhysicalDrive<N>" (Windows eklentisinin probe.ps1'i — Disk Yönetimi'ndeki «Disk N»), Linux'ta /dev/sdX.
-    const dev = /^PhysicalDrive\d+$/.test(d.name) ? "Disk " + d.name.slice(13) : "/dev/" + d.name;
-    lines.push("", `${[d.vendor, d.model].filter(Boolean).join(" ") || "USB disk"} — ${dev}, ${gb(d.size)}` +
-      (d.removable ? " (çıkarılabilir)" : ""));
-    if (d.serial) lines.push(`Seri: ${d.serial}`);
-    if (!d.parts || !d.parts.length) lines.push("Bölüm/dosya sistemi yok");
-    for (const p of d.parts || []) {
-      let t = `• ${p.name}${p.name.endsWith(":") ? "" : ":"} ${p.fs ? p.fs.toUpperCase() : "dosya sistemi yok"}` + (p.label ? ` "${p.label}"` : "") + (p.size ? `, ${gb(p.size)}` : "");
-      if (p.mount) t += `\n   bağlı: ${p.mount}` + (p.used != null && p.avail != null ? ` — dolu ${gb(p.used)}, boş ${gb(p.avail)}` : "");
-      else t += " (bağlı değil)";
-      lines.push(t);
-    }
-  }
+  for (const d of list) lines.push("", ...diskLines(d, "USB disk"));
   return lines.join("\n");
 }
+/** Bir diskin ipucu satırları: üretici/model, ad, boyut; seri; bölümleri (dosya sistemi, etiket, bağlama, dolu/boş). */
+function diskLines(d, unnamed) {
+  const gb = b => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.round(b / 1e6) + " MB";
+  // Windows'ta ad "PhysicalDrive<N>" (Windows eklentisinin probe.ps1'i — Disk Yönetimi'ndeki «Disk N»), Linux'ta /dev/sdX.
+  const dev = /^PhysicalDrive\d+$/.test(d.name) ? "Disk " + d.name.slice(13) : "/dev/" + d.name;
+  const lines = [`${[d.vendor, d.model].filter(Boolean).join(" ") || unnamed} — ${dev}, ${gb(d.size)}` + (d.removable ? " (çıkarılabilir)" : "")];
+  if (d.serial) lines.push(`Seri: ${d.serial}`);
+  if (!d.parts || !d.parts.length) lines.push("Bölüm/dosya sistemi yok");
+  for (const p of d.parts || []) {
+    let t = `• ${p.name}${p.name.endsWith(":") ? "" : ":"} ${p.fs ? p.fs.toUpperCase() : "dosya sistemi yok"}` + (p.label ? ` "${p.label}"` : "") + (p.size ? `, ${gb(p.size)}` : "");
+    if (p.mount) t += `\n   bağlı: ${p.mount}` + (p.used != null && p.avail != null ? ` — dolu ${gb(p.used)}, boş ${gb(p.avail)}` : "");
+    else t += " (bağlı değil)";
+    lines.push(t);
+  }
+  return lines;
+}
+/** İç diskin türü (worker executor/netif.py _disk_kind); bilinmiyorsa yalnız "Disk". */
+const DISK_KIND = { nvme: "NVMe SSD", ssd: "SSD", hdd: "Sabit disk (HDD)", mmc: "Dahili bellek (eMMC)", sd: "SD kart", virtual: "Sanal disk" };
+/** İç disk simgesinin ipucu (kullanıcı isteği 2026-12-27): türü ve USB bellektekiyle aynı özellikler. */
+function diskHint(d) {
+  return [DISK_KIND[d.kind] || "Disk", "", ...diskLines(d, "Disk")].join("\n");
+}
+/** Disk/USB simgesinin ipucunun son satırı: sağ tıkla açılan hazır komutlar (yetkisi olana — spec.disks). */
+const DISK_MENU_HINT = "Sağ tıklama: SMART verisi, sıcaklık ve sağlık, disk editörü";
 /** Takılı USB disklerin bağlı (açılabilir) bölümleri. */
 function usbMounts(list) {
   return list.flatMap(d => (d.parts || []).filter(p => p.mount && p.mount !== "[SWAP]"));

@@ -94,14 +94,13 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
     this.__pause = new qx.ui.form.ToggleButton("Duraklat").set({ toolTipText: "Liste donar; kayıt arka planda sürer" });
     this.__pause.addListener("changeValue", e => {
       this.__pause.setLabel(e.getData() ? "Sürdür" : "Duraklat");
-      this.__trafficTab.setPaused(e.getData());
       if (!e.getData()) {
         this.__renderAll();
       }
     });
     bar.add(this.__pause);
-    const clear = new qx.ui.form.Button("Temizle").set({ toolTipText: "Bitmiş bağlantıları listeden kaldırır (açık olanlar kalır); Trafik sekmesinde akan yazıları siler" });
-    clear.addListener("execute", () => (tabs.getSelection()[0] === this.__trafficTab ? this.__trafficTab.clear() : store.clearFinished()));
+    const clear = new qx.ui.form.Button("Temizle").set({ toolTipText: "Bitmiş bağlantıları listeden kaldırır (açık olanlar kalır)" });
+    clear.addListener("execute", () => store.clearFinished());
     bar.add(clear);
     bar.add(new qx.ui.core.Spacer(), { flex: 1 });
     // Açık bağlantıların toplam anlık trafiği (kullanıcı isteği): ↓ alınan, ↑ gönderilen.
@@ -151,7 +150,15 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
     // --- Trafik (canlı içerik)
     this.__trafficTab = new ankamon.ui.ssh.TrafficTab();
     tabs.add(this.__trafficTab);
-    tabs.addListener("changeSelection", () => this.__openOnly.setEnabled(tabs.getSelection()[0] === sshPage));
+    // Üst çubuktaki «Duraklat» ile sekmenin kendi düğmesi aynı durumdur; Trafik açıkken yalnız sekmenin kendi «Duraklat» ve
+    // «Temizle»si görünür (kullanıcı isteği 2026-12-27).
+    this.__pause.bind("value", this.__trafficTab, "paused");
+    this.__trafficTab.bind("paused", this.__pause, "value");
+    tabs.addListener("changeSelection", () => {
+      const page = tabs.getSelection()[0];
+      this.__openOnly.setEnabled(page === sshPage);
+      [this.__pause, clear].forEach(b => b.setVisibility(page === this.__trafficTab ? "excluded" : "visible"));
+    });
     win.add(tabs, { flex: 1 });
 
     this.__onChanged = () => this.__render();

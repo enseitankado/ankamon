@@ -173,11 +173,11 @@ final class NetworkApi
                     CASE WHEN NOT b.asset_only THEN COALESCE(NULLIF(b.label, ''), b.hostname) END AS device_name,
                     -- Başarım skoru (göç 107): 7-Zip benchmark, MIPS; Varlıklar'ın başta gizli «Başarım» sütunu.
                     b.perf_score, extract(epoch FROM b.perf_at)::bigint AS perf_at,
-                    -- İstemci ekleme (katılım) betiğinin bu cihazdaki kurulu sürümü (Varlıklar'ın «Kurulum sürümü» sütunu, kullanıcı
-                    -- isteği 2026-12-22): aile (os_family) katalogdaki son sürümle karşılaştırılır — bkz. aşağıdaki PHP döngüsü.
+                    -- İstemci ekleme (katılım) betiğinin bu cihazdaki kurulu sürümü (Varlıklar'ın «İstemci sürümü» sütunu, kullanıcı
+                    -- isteği 2026-12-22): yalnız istemcide (kaldırılmış istemcinin kalan izi gösterilmez); aile (os_family) katalogdaki son sürümle karşılaştırılır — bkz. aşağıdaki PHP döngüsü.
                     device_os_family(b.id) AS os_family,
-                    b.facts#>>'{components,marks,katilim,version}' AS enroll_version,
-                    b.facts#>>'{components,marks,katilim,date}' AS enroll_date,
+                    CASE WHEN NOT b.asset_only THEN b.facts#>>'{components,marks,katilim,version}' END AS enroll_version,
+                    CASE WHEN NOT b.asset_only THEN b.facts#>>'{components,marks,katilim,date}' END AS enroll_date,
                     -- Keşif: satır listeye nasıl girdi (scan|syslog|manual|self). Taramayla açılmış ama cihaz daha önce
                     -- Cihazlar'a loglarından (syslog) ya da elle (manual) girmişse o ilk yol.
                     CASE WHEN d.source = 'scan' AND b.source IN ('syslog', 'manual') AND b.created_at < d.first_seen_at
@@ -219,7 +219,7 @@ final class NetworkApi
             $device['shares'] = json_decode((string) $device['shares'], true) ?: [];
             $device['discoveries'] = json_decode((string) $device['discoveries'], true) ?: [];
             $device['hw'] = json_decode((string) $device['hw'], true) ?: new \stdClass();
-            // «Kurulum sürümü» sütunu (kullanıcı isteği 2026-12-22): kurulu (cihaz izi) ve katalogdaki son sürüm, ikisi de
+            // «İstemci sürümü» sütunu (kullanıcı isteği 2026-12-22): kurulu (cihaz izi) ve katalogdaki son sürüm, ikisi de
             // tam sayı ya da null; ipucunda eski → yeni (frontend page.Devices.enrollVersionText/Hint).
             $installed = $device['enroll_version'] ?? null;
             $device['enroll_version'] = $installed !== null && ctype_digit((string) $installed) ? (int) $installed : null;

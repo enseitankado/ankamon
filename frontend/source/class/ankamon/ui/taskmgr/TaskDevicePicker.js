@@ -112,7 +112,7 @@ qx.Class.define("ankamon.ui.taskmgr.TaskDevicePicker", {
         }
         list.add(row);
       });
-      // Listede ara (kullanıcı isteği 2026-11-10 — bütün hazır seçenek listeleri gibi, bkz. page.Base __choicePopup): uymayan
+      // Listede ara (kullanıcı isteği 2026-11-10 — bütün hazır seçenek listeleri gibi, bkz. page.Base.openChoicePopup): uymayan
       // bilgisayarlar gizlenir, "Tümü" yalnız görünenlere uygulanır.
       const shown = () => checks.filter(c => c.getUserData("row").isVisible());
       const search = new qx.ui.form.TextField().set({ placeholder: "Listede ara…", liveUpdate: true });

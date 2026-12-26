@@ -136,6 +136,10 @@ qx.Class.define("ankamon.page.Network", {
       // page.Devices.manageableText (cihaz kaydı + SSH ile root girişi biliniyor; açık cihazda anlık durum, kapalı cihazda son bilinen).
       // Cihaz kaydı olmayan varlık (yazıcı, kamera…) Hayır. Cihaz kayıtları okunamıyorsa (yetki yok) boş.
       { id: "manageable", label: "Yönetilebilir", width: 105, choices: true, hint: ankamon.page.Devices.MANAGEABLE_HINT },
+      // İstemci sürümü (kullanıcı isteği 2026-12-27; 2026-12-22'den beri sonda ve gizli «Kurulum sürümü» idi): cihazı Ankamon
+      // istemcisi yapan kurulum betiğinin sürümü — grup grid'iyle aynı (tek kaynak page.Devices.enrollVersionText). Kimliği yeni:
+      // eski kimlik (enroll_version) kullanıcıların gizli sütun listesinde duruyor.
+      { id: "client_version", label: "İstemci sürümü", width: 115, choices: true, hint: ankamon.page.Devices.CLIENT_VERSION_HINT },
       // Ses (kullanıcı isteği 2026-11-26): Akıllı Tahtalar'daki Ses sütunuyla aynı kısa değer ("%65", "Sessiz", " ≤50") —
       // tek kaynak ui.devices.SoundControl.text/tip; yalnız cihaz kaydı olan satırlarda, diğerlerinde boş.
       { id: "sound", label: "Ses", hint: "Yönetilebilir cihazın son okunan sesi: %65 = düzey, Sessiz = ses kapalı, ≤50 = ses sınırı (ayrıntı ve okunma anı hücre ipucunda)",
@@ -191,11 +195,6 @@ qx.Class.define("ankamon.page.Network", {
       // Ayrı "Takma ad" (MAC kaydı) sütunu yok (kullanıcı isteği, 2026-10-19: "Takma ad / Ad" ile yineleniyordu);
       // MAC ↔ takma ad kaydı "Takma ad / Ad"ın kendisini besler — bkz. ui.network.Ops.deviceName (known_alias).
     ].concat(ankamon.ui.network.HardwareColumns.columns()).concat([
-      // İstemciyi ekleyen kurulum (katılım) betiğinin sürümü (kullanıcı isteği 2026-12-22): son sürümün altındaysa hücrede ⬆,
-      // ipucunda eski → yeni; «İstemci güncelle» ile güncellenir. En sona eklendi (alt satırlar sabit sıra); başta gizli.
-      { id: "enroll_version", label: "Kurulum sürümü", width: 130, hidden: true,
-        hint: "İstemciyi ekleyen kurulum (katılım) betiğinin bu cihazdaki sürümü. Son sürümün altındaysa ⬆ ile işaretlenir ve " +
-          "ipucunda eski → yeni gösterilir; hazır komut «İstemci güncelle» ile en güncel betikle yeniden kurulur." },
       // Erişim (kullanıcı isteği 2026-12-25): Durum ve Yönetilebilir'den ayrı, kendiliğinden belirlenir (göç 135). En sona eklendi.
       { id: "access", label: "Erişim", width: 120, choices: true,
         hint: "Ankamon varlığa IP ile ulaşabiliyor mu: «Yalnız görünür» varlık ağda ARP ile görülür ama IP ile ulaşılamaz" }
@@ -210,11 +209,13 @@ qx.Class.define("ankamon.page.Network", {
     // → ui.table.CheckRenderer) — kullanıcı isteği 2026-12-04.
     this.__table.setDataRowRenderer(new ankamon.ui.table.GroupRowRenderer(row => /^[hs]:/.test(String(row[0])), true, true));
     this.__table.getTableColumnModel().setDataCellRenderer(2, new ankamon.ui.table.ExpandArrowRenderer());
-    // "Durum" sütunu: çevrim içi yeşil, çevrim dışı kırmızı (bkz. ui.table.StatusRenderer).
-    // Sütun indeksi: id + onay kutusu (2) + "exp" (0) + "status" (1) = 3.
-    // İpucu: satırın "Son görülme" hücresi (kullanıcı isteği 2026-11-10; varlık grupları da bu grid).
+    // "Durum" sütunu renksiz, yalnız «Yönetilebilir: Evet» yeşil (kullanıcı isteği 2026-12-27; bkz. ui.table.StatusRenderer,
+    // ManageableRenderer). Sütun indeksi: id + onay kutusu (2) + "exp" (0) + "status" (1) = 3.
+    // Durum ipucu: satırın "Son görülme" hücresi (kullanıcı isteği 2026-11-10; varlık grupları da bu grid).
     this.__table.getTableColumnModel().setDataCellRenderer(3,
-      new ankamon.ui.table.StatusRenderer(2 + this.__columns.findIndex(c => c.id === "seen")));
+      new ankamon.ui.table.StatusRenderer(2 + this.__columns.findIndex(c => c.id === "seen"), true));
+    this.__table.getTableColumnModel().setDataCellRenderer(2 + this.__columns.findIndex(c => c.id === "manageable"),
+      new ankamon.ui.table.ManageableRenderer());
     // "Varlık türü" hücresine türe özgü minik ikon (bkz. ui.table.DeviceTypeRenderer).
     this.__table.getTableColumnModel().setDataCellRenderer(2 + this.__columns.findIndex(c => c.id === "type"),
       new ankamon.ui.table.DeviceTypeRenderer());
@@ -230,6 +231,11 @@ qx.Class.define("ankamon.page.Network", {
         // Onay bekleyen ve reddedilen istek: durum ve yapılacak iş (page.Devices.enrollStateHint).
         const managed = this.__managedFor(d);
         return this.__managed ? (!managed && ankamon.page.Devices.enrollStateHint(d)) || ankamon.page.Devices.manageableCellHint(managed) : null;
+      },
+      // İstemci sürümü: kurulu ve son sürüm, bilinmiyorsa nedeni (kullanıcı isteği 2026-12-22, 2026-12-27; tek kaynak page.Devices).
+      client_version: row => {
+        const d = deviceRow(row) && this.__devices && this.__devices.get(row[0]);
+        return d ? ankamon.page.Devices.enrollVersionHint(d, ankamon.page.Devices.isClient(this.__managedFor(d))) : null;
       },
       sound: row => {
         const b = deviceRow(row) && this.__devices && this.__managedFor(this.__devices.get(row[0]));
@@ -251,14 +257,6 @@ qx.Class.define("ankamon.page.Network", {
         return (d && HW[fn](d.hw)) || general;
       };
     });
-    // «Kurulum sürümü» hücresi: eski → yeni ok işaretiyle açıklama (kullanıcı isteği 2026-12-22; tek kaynak page.Devices).
-    const enrollCol = this.__columns.find(c => c.id === "enroll_version");
-    if (enrollCol) {
-      enrollCol.cellHint = row => {
-        const d = deviceRow(row) && this.__devices && this.__devices.get(row[0]);
-        return d ? ankamon.page.Devices.enrollVersionHint(d) : null;
-      };
-    }
     // Değerin zamanı (kullanıcı isteği 2026-12-21 — bkz. page.Devices.timedHint): donanım hücreleri cihazdan okunduğu an
     // (fiziksel Disk/RAM: phys_at, ötekiler: hw_at), Ağ etkinliği/akışı son gözlem anı (akış tazeyse flow_at, yoksa activity_at).
     const asset = row => (deviceRow(row) && this.__devices && this.__devices.get(row[0])) || null;
@@ -980,6 +978,7 @@ qx.Class.define("ankamon.page.Network", {
           d.id, wasChecked.has(d.id), (d.services.length + (d.shares ? d.shares.length : 0)) ? "▸" : "",
           d.online ? "Çevrim içi" : "Çevrim dışı",
           this.__manageableCell(d),
+          ankamon.page.Devices.enrollVersionText(d, ankamon.page.Devices.isClient(this.__managedFor(d))),
           this.__soundCell(d),
           Ops.deviceName(d), d.ip_mask || "", Ops.macText(d.mac, d.host_iface), d.vendor || (d.mac && /^.[26ae]/i.test(d.mac) ? "(rastgele MAC)" : ""),
           d.device_type || "", d.model || "", d.hostname || "", this.__osCell(d),
@@ -997,7 +996,7 @@ qx.Class.define("ankamon.page.Network", {
           d.network_name || "",
           ankamon.page.Network.brandModel(d),
           ankamon.ui.network.PerfScore.text(d)
-        ].concat(ankamon.ui.network.HardwareColumns.cells(d)).concat([ankamon.page.Devices.enrollVersionText(d), Ops.accessText(d)])
+        ].concat(ankamon.ui.network.HardwareColumns.cells(d)).concat([Ops.accessText(d)])
       }));
       this.__apply();
       this.__maybeGroupTip(data.devices);
@@ -1794,12 +1793,17 @@ qx.Class.define("ankamon.page.Network", {
       // Her ağın solunda kendi renginde ağ simgesi (kullanıcı isteği 2026-12-03): en kalabalık ağ yeşil; Ekranlar
       // kutucuklarındaki ağ simgeleri aynı renkleri kullanır (bkz. Ops.networkColors / colorNetifs).
       const colors = Ops.networkColors(nets);
+      // Sunucunun artık bağlı olmadığı ağ (kullanıcı isteği 2026-12-27): madde devre dışı maddelerin soluk rengiyle, simgesi gri
+      // çizilir. Alt menüsü yine açılır (ad ver, kayıtlarıyla sil); taranamayacağından «tarama kapalı» yazılmaz.
       const addNet = (target, net) => {
         const label = `${Ops.networkLabel(net)} (${net.online}/${net.devices})` + (net.attached ? "" : " — bağlı değil") +
           (Ops.isInterfaceNetwork(net) ? "" : ` — ${net.source === "dhcp" ? "DHCP" : "ARP"}${net.scan_iface ? `, ${net.scan_iface}` : ""}`) +
-          (net.scan_enabled ? "" : " — tarama kapalı");
-        const item = ankamon.ui.DeviceOps.menuButton(Ops.networkIcon(colors.get(net.id)), label, null,
+          (net.scan_enabled || !net.attached ? "" : " — tarama kapalı");
+        const item = ankamon.ui.DeviceOps.menuButton(Ops.networkIcon(net.attached ? colors.get(net.id) : "currentColor"), label, null,
           Ops.networkMenu(net, () => this.refresh()));
+        if (!net.attached) {
+          ankamon.ui.DeviceOps.fadeMenuButton(item);
+        }
         // İpucu: ağ adresi, maske, geçit, sunucunun IP'leri, DHCP ayarları alt alta (kullanıcı isteği 2026-12-23; bkz. Ops.networkTip).
         item.setToolTipText(Ops.networkTip(net));
         target.add(item);
@@ -1814,6 +1818,9 @@ qx.Class.define("ankamon.page.Network", {
           `Kapsam dışı ağlar — ARP duyumları (${sum("online")}/${sum("devices")})`, null, sub);
         parent.setToolTipText("Sunucunun hiçbir arabiriminin IP/maskesiyle kapsamadığı, kablodaki ARP ya da DHCP trafiğinden bulunan " +
           "adres blokları. Buradaki cihazlar ağda görünür ama sunucudan IP ile ulaşılamayabilir.");
+        if (heard.every(net => !net.attached)) {
+          ankamon.ui.DeviceOps.fadeMenuButton(parent);
+        }
         menu.add(parent);
       }
       // Hız testi (kullanıcı isteği 2026-12-14): ağa değil sunucunun bütün arabirimlerine ait olduğundan ağ listesinin altında.

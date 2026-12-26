@@ -33,9 +33,18 @@
  * Yalnız sekme görünürken yoklar; sunucudaki yakalama (worker/ankamon/trafficwatch.py) istek kesilince durur ve kaydını siler.
  * Yazının rengi yönü gösterir (↓ gelen, ↑ giden, ⇄ iç), renkli etiket veri türünü. Süzme istemcide, bellekteki son MAX_EVENTS
  * olay üzerinde. Kullanıcı yukarı kaydırınca akış yerinde durur (yenileri sayılır), en alta inince yeniden izler.
+ *
+ * Süzgeç satırının sağ ucunda «Duraklat» ve «Temizle» (kullanıcı isteği 2026-12-27). Duraklatma yalnız ekranı dondurur: yoklama
+ * sürer (kesilse sunucudaki yakalama 15 sn'de kapanır ve kaydını siler), yeni veri arkada toplanır, sürdürünce görünür. Pencerenin
+ * üst çubuğundaki «Duraklat» ile aynı durumdur (ActivityWindow paused'a bağlanır; o düğmeler bu sekmede görünmez).
  */
 qx.Class.define("ankamon.ui.ssh.TrafficTab", {
   extend: qx.ui.tabview.Page,
+
+  properties: {
+    /** Akış duraklatıldı mı: ekran donar, yeni veri arkada toplanır (düğme ve pencerenin üst çubuğu buna bağlıdır). */
+    paused: { check: "Boolean", init: false, event: "changePaused", apply: "_applyPaused" }
+  },
 
   statics: {
     __styled: false,
@@ -130,7 +139,11 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
     bar.add(caption("Tür:").set({ marginLeft: 6 }));
     T.KINDS.forEach(k => check(k.key, k.label, k.tip));
     check("size", "Okunamayan veri (yalnız boyutu)", "Şifreli ya da ikili veri: içeriği yerine ne kadar aktığı yazılır").set({ marginLeft: 6 });
-    this.add(bar);
+    // Süzgeçler satıra sığmazsa kendi içinde sarılır; düğmeler hep sağ uçta kalır.
+    const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(10));
+    row.add(bar, { flex: 1 });
+    row.add(this.__buttons());
+    this.add(row);
 
     this.__view = new qx.ui.core.Widget().set({ minHeight: 100, decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "app-border" }) });
     this.__view.addListenerOnce("appear", () => this.__build());
@@ -164,7 +177,11 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
     __ino: 0,
     __offset: 0,
     __filter: "",
-    __paused: false,
+    /** Duraklatma anındaki olaylar (null: akış sürüyor) ve o andan beri arkada toplanan kayıt sayısı. */
+    __frozen: null,
+    __held: 0,
+    __pauseButton: null,
+    __clearButton: null,
     __unseen: 0,
     __last: null,
     __failed: false,
@@ -179,9 +196,35 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
       }
     },
 
-    /** Duraklatınca ekran donar; akış arkada toplanır, sürdürünce görünür. */
-    setPaused(on) {
-      this.__paused = on;
+    /** Süzgeç satırının sağı: akışı duraklat/sürdür ve ekrandaki içeriği temizle (kullanıcı isteği 2026-12-27). */
+    __buttons() {
+      const icon = name => ankamon.ui.IconSet.svg(name, 14, "display:inline-block;vertical-align:-2px;margin-right:5px");
+      // alignY bottom: süzgeçler iki satıra sarılınca düğmeler son satırla («Okunamayan veri») aynı hizada durur.
+      const box = new qx.ui.container.Composite(new qx.ui.layout.HBox(6)).set({ alignY: "bottom", allowShrinkX: false });
+      const pause = this.__pauseButton = new qx.ui.form.ToggleButton().set({ rich: true, alignY: "middle", minWidth: 104 });
+      const label = on => {
+        pause.setLabel(icon(on ? "play" : "pause") + (on ? "Sürdür" : "Duraklat"));
+        pause.setToolTipText(on ? "Akışı sürdür: arkada toplanan veri de görünür" :
+          "Akışı duraklat: ekran donar, yeni veri arkada toplanır ve sürdürünce görünür");
+      };
+      label(false);
+      pause.addListener("changeValue", e => {
+        label(e.getData());
+        this.setPaused(e.getData());
+      });
+      this.addListener("changePaused", e => pause.setValue(e.getData()));
+      const clear = this.__clearButton = new qx.ui.form.Button(icon("broom") + "Temizle").set({ rich: true, alignY: "middle",
+        toolTipText: "Akan içeriği siler; akış sürer, yeni veri gelmeye devam eder" });
+      clear.addListener("execute", () => this.clear());
+      box.add(pause);
+      box.add(clear);
+      return box;
+    },
+
+    _applyPaused(on) {
+      // Duraklayınca ekrandaki akış anlık bir kopyada durur: süzgeç ve «Temizle» yalnız ona uygulanır, sonradan gelen görünmez.
+      this.__frozen = on ? this.__events.slice() : null;
+      this.__held = 0;
       if (!on) {
         this.__redraw();
       }
@@ -190,7 +233,12 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
 
     clear() {
       this.__events = [];
+      this.__held = 0;
+      if (this.__frozen) {
+        this.__frozen = [];
+      }
       this.__redraw();
+      this.__renderStatus();
     },
 
     __build() {
@@ -306,16 +354,18 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
       if (this.__events.length > T.MAX_EVENTS) {
         this.__events.splice(0, this.__events.length - T.MAX_EVENTS);
       }
-      if (this.__box && !this.__paused) {
+      if (this.isPaused()) {
+        this.__held += events.length;
+      } else if (this.__box) {
         this.__draw(events);
       }
     },
 
     __redraw() {
-      if (this.__box && !this.__paused) {
+      if (this.__box) {
         this.__box.textContent = "";
         this.__setUnseen(0);
-        this.__draw(this.__events, true);
+        this.__draw(this.__frozen || this.__events, true);
       }
     },
 
@@ -356,7 +406,8 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
       } else if (!box.childElementCount) {
         const empty = document.createElement("div");
         empty.className = "ank-trf-empty";
-        empty.textContent = this.__events.length ? "Süzgece uyan veri yok" : "Veri bekleniyor…";
+        empty.textContent = (this.__frozen || this.__events).length ? "Süzgece uyan veri yok" :
+          this.__frozen ? "Akış duraklatıldı; yeni veri «Sürdür»e basınca görünür" : "Veri bekleniyor…";
         box.appendChild(empty);
       }
       if (follow) {
@@ -444,7 +495,7 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
       } else if (!this.__ready) {
         parts.push("Yakalama başlatılıyor (birkaç saniye)…");
       } else {
-        parts.push(`${this.__paused ? "<b>Duraklatıldı</b> · " : ""}${this.__events.length} kayıt bellekte`);
+        parts.push(this.isPaused() ? `<b>Duraklatıldı</b> · ${this.__held} yeni kayıt arkada bekliyor` : `${this.__events.length} kayıt bellekte`);
         if (last.other) {
           parts.push(`sunucunun Ankamon'a ait olmayan ${F.bytes(last.other)} trafiği gösterilmez`);
         }
@@ -460,6 +511,7 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
   destruct() {
     this.__timer.stop();
     this.__timer.dispose();
-    this.__events = this.__names = this.__off = this.__copies = this.__box = this.__more = null;
+    this.__events = this.__frozen = this.__names = this.__off = this.__copies = this.__box = this.__more = null;
+    this.__pauseButton = this.__clearButton = null;
   }
 });

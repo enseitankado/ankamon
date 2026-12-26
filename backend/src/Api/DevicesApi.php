@@ -66,7 +66,7 @@ final class DevicesApi
             ORDER BY (d.mac = b.mac) IS TRUE DESC LIMIT 1) AS asset_model,
         b.ssh_ok, b.exporter_ok, b.facts - '{disk_layout,firmware_boot,uefi_vars,mem_spd,components}'::text[] AS facts, b.etap,
         -- İstemci ekleme (katılım) betiğinin bu cihazdaki kurulu sürümü ve tarihi (facts.components.marks.katilim; worker
-        -- executor/components.py). Grid'in «Kurulum sürümü» sütunu bunu katalogdaki son sürümle (enroll_latest) karşılaştırır.
+        -- executor/components.py). Grid'in «İstemci sürümü» sütunu bunu katalogdaki son sürümle (enroll_latest) karşılaştırır.
         b.facts#>>'{components,marks,katilim,version}' AS enroll_version,
         b.facts#>>'{components,marks,katilim,date}' AS enroll_date,
         -- Başarım skoru (göç 107, 7-Zip benchmark — MIPS) ve ölçüm ayrıntısı (sıkıştırma/açma derecesi, iş parçacığı, sürüm).
@@ -543,7 +543,7 @@ final class DevicesApi
     private static function deviceRowForPanel(array $device): array
     {
         $device['facts'] = json_decode((string) $device['facts'], true) ?: new \stdClass();
-        // İstemci ekleme betiği sürümü (Grid «Kurulum sürümü» sütunu, kullanıcı isteği 2026-12-22): kurulu (cihazdaki iz) ve
+        // İstemci ekleme betiği sürümü (Grid «İstemci sürümü» sütunu, kullanıcı isteği 2026-12-22): kurulu (cihazdaki iz) ve
         // katalogdaki son sürüm — ikisi de tam sayı ya da null. İpucunda eski → yeni gösterilir (frontend ServerGrid).
         $installed = $device['enroll_version'] ?? null;
         $device['enroll_version'] = $installed !== null && $installed !== '' && ctype_digit((string) $installed) ? (int) $installed : null;

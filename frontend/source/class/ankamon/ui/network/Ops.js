@@ -286,6 +286,9 @@ qx.Class.define("ankamon.ui.network.Ops", {
       const prefix = String(net.cidr || "").split("/")[1];
       const range = this.networkRange(net.cidr);
       const lines = [`<b>${esc(this.networkLabel(net))}</b>`];
+      if (!net.attached) {
+        lines.push("Sunucu bu ağa artık bağlı değil: ağ taranmaz, kayıtlar son bilinen durumlarıyla durur.");
+      }
       const ips = (net.local_ips && net.local_ips.length ? net.local_ips : net.local_ip ? [net.local_ip] : []);
       if (ips.length > 1) {
         lines.push("IP adresleri:");
@@ -293,7 +296,7 @@ qx.Class.define("ankamon.ui.network.Ops", {
       } else if (ips.length === 1) {
         lines.push(`IP adresi: <b>${esc(ips[0])}</b>`);
       } else {
-        lines.push(`IP adresi: — <span style="opacity:.75">(sunucunun bu blokta adresi yok${net.scan_iface ? `; ${esc(net.scan_iface)} üzerinden ARP ile taranıyor` : ""})</span>`);
+        lines.push(`IP adresi: — <span style="opacity:.75">(sunucunun bu blokta adresi yok${net.scan_iface ? `; ${esc(net.scan_iface)} üzerinden ARP ile ${net.attached ? "taranıyor" : "taranıyordu"}` : ""})</span>`);
       }
       lines.push(`Ağ adresi: ${esc(net.cidr)}`);
       if (range) {
@@ -638,7 +641,10 @@ qx.Class.define("ankamon.ui.network.Ops", {
       if (net.name) {
         item(`↺ Varsayılan ada dön (${def})`, () => patch({ name: "" }));
       }
-      item(net.scan_enabled ? "⏸ Bu ağı taramayı durdur" : "▸ Bu ağı taramaya başla", () => patch({ scan_enabled: !net.scan_enabled }));
+      // Sunucunun bağlı olmadığı ağ zaten taranmaz (netscan/store.py): tarama maddesi yalnız bağlı ağda (kullanıcı isteği 2026-12-27).
+      if (net.attached) {
+        item(net.scan_enabled ? "⏸ Bu ağı taramayı durdur" : "▸ Bu ağı taramaya başla", () => patch({ scan_enabled: !net.scan_enabled }));
+      }
       // Kendiliğinden bulunan blok (pasif ARP / DHCP — kullanıcı isteği 2026-12-23) bağlı görünse de silinebilir.
       const found = net.source && net.source !== "iface";
       if (!net.attached || found) {
@@ -646,8 +652,8 @@ qx.Class.define("ankamon.ui.network.Ops", {
         item("✕ Ağı ve cihaz kayıtlarını sil", async () => {
           const sure = await ankamon.ui.Dialog.confirm(
             `<b>${qx.bom.String.escape(this.networkLabel(net))}</b> ağı ve ${net.devices} cihaz kaydı silinsin mi?` +
-            (found ? "<br>Bu blok kendiliğinden bulunmuştu; yeniden kanıt görülürse (ARP / DHCP) yeniden eklenir. Kalıcı susturmak için " +
-              "silmek yerine «Bu ağı taramayı durdur»u seçin." : ""), "Sil");
+            (found ? "<br>Bu blok kendiliğinden bulunmuştu; yeniden kanıt görülürse (ARP / DHCP) yeniden eklenir." +
+              (net.attached ? " Kalıcı susturmak için silmek yerine «Bu ağı taramayı durdur»u seçin." : "") : ""), "Sil");
           if (sure) {
             try {
               await ankamon.io.Api.del("/network/networks/" + net.id);

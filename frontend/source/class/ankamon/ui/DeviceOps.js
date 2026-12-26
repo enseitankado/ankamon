@@ -486,6 +486,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // mic/cam) aşağıda "screen.previewFlags" kancasıyla eklenir.
         files: !!user && (user.is_admin || user.features.includes("filemanager")),
         rbk: !!user && (user.is_admin || user.features.includes("devices.removable_backup")),
+        disks: ankamon.ui.devices.DiskIconMenu.allowed(user),
         chat: ankamon.ui.chat.Window.openIds(), win: true };
       ankamon.ext.Extensions.handle("screen.previewFlags", spec, user);
       const hash = btoa(unescape(encodeURIComponent(JSON.stringify(spec))));
@@ -557,6 +558,18 @@ qx.Class.define("ankamon.ui.DeviceOps", {
             const rect = dom.getBoundingClientRect();
             menu.openAtPoint({ left: Math.round(rect.left + e.data.x), top: Math.round(rect.top + e.data.y) });
           }
+        } else if (e.data.type === "tm-details") {
+          // Görüntüsü gelmeyen cihaza çift tıklama: Cihaz ayrıntıları (kullanıcı isteği 2026-12-27; Ekranlar kutucuğundaki gibi).
+          const open = single !== null && this.__screenWins.get(single);
+          const target = (open && open.device) || devices.find(b => b.id === e.data.id);
+          if (target) {
+            this.editDevice(target, null, user);
+          }
+        } else if (e.data.type === "tm-diskmenu") {
+          // Alt bardaki disk/USB simgesine sağ tıklama: o diskin hazır komutları (kullanıcı isteği 2026-12-27).
+          const open = single !== null && this.__screenWins.get(single);
+          ankamon.ui.devices.DiskIconMenu.openAt((open && open.device) || devices.find(b => b.id === e.data.id), user,
+            frame.getContentElement().getDomElement(), e.data);
         } else if (e.data.type === "tm-usb" || e.data.type === "tm-rbk") {
           const open = single !== null && this.__screenWins.get(single);
           this.iconMessage(e.data, (open && open.device) || devices.find(b => b.id === e.data.id), user, frame.getContentElement().getDomElement());
@@ -1269,10 +1282,19 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       }
       // Devre dışı madde belirgin soluk (kullanıcı isteği): zengin (HTML) etikete temaların "disabled" yazı
       // rengi çoğu temada yansımıyor ya da normalden zor ayrılıyordu — opaklık temadan bağımsız.
-      const dim = () => btn.setOpacity(btn.getEnabled() ? 1 : this.DISABLED_OPACITY);
+      const dim = () => btn.setOpacity(btn.getEnabled() && !btn.getUserData("ankamon.faded") ? 1 : this.DISABLED_OPACITY);
       btn.addListener("changeEnabled", dim);
       dim();
       return btn;
+    },
+
+    /**
+     * menuButton maddesini devre dışı maddeler gibi soluk çizer ama kullanılabilir bırakır (kullanıcı isteği 2026-12-27: Varlıklar ▸
+     * Ağlar'da sunucunun artık bağlı olmadığı ağ). İşaret maddede durur: menüye eklenirken gelen "changeEnabled" soluğu silmesin.
+     */
+    fadeMenuButton(btn) {
+      btn.setUserData("ankamon.faded", true);
+      btn.setOpacity(this.DISABLED_OPACITY);
     },
 
     /**
@@ -2451,8 +2473,10 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      * penceresini; parametresizse action.json "confirm" verilmişse onay sorulur (menüden tek tıkla yeniden başlat/kapat
      * gibi işler kazara çalışmasın), sonra görev başlar ve canlı çıktı penceresi açılır.
      * @param action {Map} /api/actions öğesi
+     * @param preset {Map?} neyin üzerinde çalışacağı belli çağrı (ui.devices.DiskIconMenu — kullanıcı isteği 2026-12-27): {values: {DISK:
+     *   "sda"}, label: "Samsung… — /dev/sda", disk}. Parametre penceresi açılmaz; label onay sorusunda ve çıktı penceresinde yazar.
      */
-    async runReadyAction(action, devices, user) {
+    async runReadyAction(action, devices, user, preset = null) {
       const ids = devices.map(b => b.id);
       if (!ids.length) {
         return;
@@ -2463,21 +2487,22 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           ankamon.ui.Dialog.alert(`${esc(action.title)} tek cihazda çalışır — yalnız bir cihaz işaretleyin.`);
           return;
         }
-        this.openActionUi(action, devices[0]);
+        this.openActionUi(action, devices[0], preset);
         return;
       }
-      const caption = `Komut çıktısı — ${action.title}`;
-      const form = this.actionForm(action, devices, user);
+      const caption = `Komut çıktısı — ${action.title}` + (preset ? ` — ${preset.label}` : "");
+      const form = preset ? null : this.actionForm(action, devices, user);
       const description = ankamon.ui.devices.ReadyCommandCatalog.description(action, devices);
       if (!form) {
+        const values = preset ? preset.values : {};
+        const where = preset ? `yalnız <b>${esc(preset.label)}</b> için` : ids.length > 1 ? `<b>${ids.length} cihazda</b>` : "seçili cihazda";
         if (action.confirm && !await ankamon.ui.Dialog.confirm(
-          `<b>${esc(action.title)}</b> ${ids.length > 1 ? `<b>${ids.length} cihazda</b>` : "seçili cihazda"} çalıştırılsın mı?` +
-          (description ? `<br><br>${esc(description)}` : ""), "Çalıştır")) {
+          `<b>${esc(action.title)}</b> ${where} çalıştırılsın mı?` + (description ? `<br><br>${esc(description)}` : ""), "Çalıştır")) {
           return;
         }
-        const now = await this.scheduleOfflineOffer(devices, user, { type: "action", action: action.id, values: {} }, action.title);
+        const now = await this.scheduleOfflineOffer(devices, user, { type: "action", action: action.id, values }, action.title);
         if (now.length) {
-          this.__job({ type: "action", action: action.id, device_ids: now.map(b => b.id), values: {} }, caption);
+          this.__job({ type: "action", action: action.id, device_ids: now.map(b => b.id), values }, caption);
         }
         return;
       }
@@ -2517,10 +2542,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      * Kendi arayüzü olan hazır komutu (action.json "ui") tek cihazda açar — ör. "disk-editor" → ui.disk.DiskEditor.
      * @param action {Map} /api/actions öğesi
      * @param device {Map} hedef cihaz
+     * @param preset {Map?} bkz. runReadyAction; disk: arayüz açılınca seçilecek disk
      */
-    openActionUi(action, device) {
+    openActionUi(action, device, preset = null) {
       if (action.ui === "disk-editor") {
-        ankamon.ui.disk.DiskEditor.open(device);
+        ankamon.ui.disk.DiskEditor.open(device, preset && preset.disk);
       } else {
         ankamon.ui.Dialog.alert(`${action.title}: bu sürümde arayüzü yok.`);
       }

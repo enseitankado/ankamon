@@ -245,8 +245,9 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
     __rows: null,        // Seçili cihazlar: [{asset_id?, device_id?, name, ip, family, os, state, status: Label}]
     __grid: null,
     __summary: null,
-    __addButton: null,
+    __addBar: null,      // alt şerit: «Ekle» (ui.devices.EnrollAddBar)
     __running: false,
+    __batch: null,       // süren eklemenin satırları
     __accountJob: null,  // işlere eklenecek tek kullanımlık Windows hesabı ({account, password} ya da boş)
 
     /** Hedef varlık grubu (pencere zaten açıksa yeniden çizilir). */
@@ -284,6 +285,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         ? { state: "fail", text: "Yalnız görünür varlık: IP ile ulaşılamıyor, uzaktan eklenemez." } : { state: "pending" }));
       this.__renderRows();
       this.__tabs.setSelection([this.__selPage]);
+      this.__addBar.drawAttention();
     },
 
     __can(feature) {
@@ -358,12 +360,10 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       page.add(new qx.ui.container.Scroll(grid).set({ minHeight: 120, maxHeight: 380 }), { flex: 1 });
       this.__summary = new qx.ui.basic.Label("").set({ rich: true, wrap: true, textColor: "app-muted" });
       page.add(this.__summary);
-      const add = this.__addButton = new qx.ui.form.Button("Ekle").set({ enabled: false,
-        toolTipText: "Listedeki cihazları sırayla Ankamon istemcisi yapar (eklenmiş olanlar atlanır)" });
-      add.addListener("execute", () => this.__addSelected());
-      const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(8, "right"));
-      row.add(add);
-      page.add(row);
+      // «Ekle» vurgulu şeritte (kullanıcı isteği 2026-12-27; önceden sağ altta tek başına duran düz düğme gözden kaçıyordu).
+      this.__addBar = new ankamon.ui.devices.EnrollAddBar();
+      this.__addBar.addListener("enrollSelected", () => this.__addSelected());
+      page.add(this.__addBar);
       this.__renderRows();
     },
 
@@ -375,7 +375,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         grid.add(new qx.ui.basic.Label("Seçili cihaz yok. Varlıklar'da eklemek istediğiniz cihazları işaretleyip araç çubuğundaki " +
           "«Ekle»ye basın. Seçim yokken bir bilgisayarı eklemek için «Yükleme betiği» sekmesindeki komutu o bilgisayarda " +
           "çalıştırın.").set({ rich: true, wrap: true, textColor: "app-muted" }), { row: 0, column: 0, colSpan: 4 });
-        this.__addButton.setEnabled(false);
+        this.__syncAddBar();
         this.__summary.setValue("");
         return;
       }
@@ -406,7 +406,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
           r.osLabel.setValue(this.__osText(r));
         }
       })).catch(() => {});
-      this.__syncAddButton();
+      this.__syncAddBar();
       this.__fitWidth();
     },
 
@@ -430,6 +430,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       const extra = shown !== full && !String(detail).includes(full) ? full + (detail ? "\n\n" + detail : "") : detail;
       Object.assign(r, { state, text: shown, detail: extra });
       this.__showState(r);
+      this.__syncAddBar();
       this.__fitWidth();
     },
 
@@ -472,10 +473,14 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       ankamon.ui.WindowFocus.first(win, close).open();
     },
 
-    __syncAddButton() {
-      const left = (this.__rows || []).filter(r => r.state !== "ok" && !r.unreachable).length;
-      this.__addButton.setEnabled(!this.__running && left > 0);
-      this.__addButton.setLabel(this.__running ? "Ekleniyor…" : (this.__rows.some(r => r.state === "fail" && !r.unreachable) ? "Yeniden dene" : "Ekle"));
+    /** Alt şerit (ui.devices.EnrollAddBar): düğme, kalan/eklenemeyen sayısı, sürerken kaç cihazın bittiği. */
+    __syncAddBar() {
+      const rows = this.__rows || [];
+      const batch = (this.__running && this.__batch) || [];
+      const left = rows.filter(r => r.state !== "ok" && !r.unreachable);
+      this.__addBar.showState({ total: rows.length, left: left.length, failed: left.filter(r => r.state === "fail").length,
+        added: rows.filter(r => r.state === "ok").length, batch: batch.length,
+        finished: batch.filter(r => r.state === "ok" || r.state === "fail").length });
     },
 
     /**
@@ -507,7 +512,7 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
       }
       this.__accountJob = account.job;
       this.__running = true;
-      this.__syncAddButton();
+      this.__batch = rows;
       rows.forEach(r => this.__setState(r, "pending"));
       try {
         const entries = await this.__enrollEntries();
@@ -525,7 +530,8 @@ qx.Class.define("ankamon.ui.devices.EnrollDialog", {
         this.__accountJob = {};   // bir kereliğine girilen parola pencerede kalmasın
         if (!this.isDisposed()) {
           this.__running = false;
-          this.__syncAddButton();
+          this.__batch = null;
+          this.__syncAddBar();
           const ok = this.__rows.filter(r => r.state === "ok").length;
           const failed = this.__rows.filter(r => r.state === "fail");
           this.__summary.setValue(`${ok} cihaz Ankamon istemcisi` + (failed.length ? `, <b>${failed.length} cihaz eklenemedi</b> ` +

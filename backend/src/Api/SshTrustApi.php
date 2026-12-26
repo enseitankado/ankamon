@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\ClientComponents;
 use Ankamon\Core\ClientUnenrollItems;
 use Ankamon\Core\Db;
 use Ankamon\Core\Request;
@@ -213,6 +214,10 @@ final class SshTrustApi
         // bildirdiyse (komutla gelen istek); taramayla bulunan isteklerin değeri boştur ve var olan kayıt ezilmez.
         if ((string) $r['source'] === 'enroll' && trim((string) ($r['preexisting'] ?? ''), '{}') !== '') {
             Db::exec('UPDATE devices SET preexisting = ?::text[] WHERE id = ?', [$r['preexisting'], $id]);
+        }
+        // Katılım betiğiyle gelen istemcinin sürümü hemen bilinir (kullanıcı isteği 2026-12-27); taramayla bulunan istekte betik yoktur.
+        if ((string) $r['source'] === 'enroll') {
+            ClientComponents::recordEnroll($id, (string) $r['family']);
         }
         // Katılım komutuyla gelen ve anahtarla girilebilen: anahtar. Anahtarsız taranan cihaz: yöneticinin onayıyla parola.
         $auth = $r['key_ok'] ? 'key' : 'password';

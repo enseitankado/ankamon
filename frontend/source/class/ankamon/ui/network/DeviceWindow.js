@@ -105,6 +105,8 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
             ? " — cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi)"
             : " — yönetim servisi açık ama cihaz yönetici hesabıyla giriş reddediliyor (cihazın parolası farklı; Uzak bağlantı " +
               "sekmesinden bu cihaza özel bilgi girilebilir)") : "")]);
+      // Cihazı Ankamon istemcisi yapan kurulum betiğinin sürümü (kullanıcı isteği 2026-12-27; gridlerdeki sütunla tek kaynak).
+      general.push(["İstemci sürümü", ankamon.page.Devices.enrollVersionInfo(device)]);
       if (!asset) {
         general.push(["Son log", (lastLog ?? device.last_log_at) ? F.dateTime((lastLog ?? device.last_log_at) * 1000) : "—"]);
       }
@@ -154,6 +156,8 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         ["Durum", d.online ? "Çevrim içi" : "Çevrim dışı"],
         // Erişim (kullanıcı isteği 2026-12-25): kendiliğinden belirlenir, Durum ve Yönetilebilir'den ayrı.
         ["Erişim", (Ops.accessText(d) || "—") + (d.ip_reach_at ? ` (son yoklama: ${F.ago(d.ip_reach_at)})` : "")],
+        // Cihaz kaydı okunamadıysa (yalnız «Ağ» yetkisi) istemci sürümü varlık satırından; okunduysa deviceInfoRows yazar.
+        ...(!device && d.device_id ? [["İstemci sürümü", ankamon.page.Devices.enrollVersionInfo(d, true)]] : []),
         ["Takma ad / Ad", Ops.deviceName(d)],
         ["IP/Maske", d.ip_mask || d.ip || "—"],
         ["MAC", Ops.macText(d.mac, d.host_iface) || "—"],
@@ -352,6 +356,11 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       const general = rows.filter(r => !this.HARDWARE_ROWS.includes(r[0])).concat(deviceRows.general);
       const hardware = rows.filter(r => this.HARDWARE_ROWS.includes(r[0])).concat(deviceRows.hardware);
       const hints = asset ? this.infoHints(asset, device) : {};
+      const versionHint = device ? ankamon.page.Devices.enrollVersionHint(device)
+        : asset && asset.device_id ? ankamon.page.Devices.enrollVersionHint(asset, true) : null;
+      if (versionHint) {
+        hints["İstemci sürümü"] = versionHint;
+      }
       const copy = {};
       if (asset) {
         Object.assign(copy, { "IP/Maske": asset.ip, "MAC": asset.mac });
