@@ -6,7 +6,8 @@
 /**
  * Menü satırlarını canlı sürükleyerek sıralama (kullanıcı isteği 2026-12-20): satır (açıksa altındakilerle birlikte) imleci
  * izler, kardeşleri sürüklerken yer açar; bırakınca sıra kalıcı olur. Esc vazgeçer. Dokunmatikte uzun basınca başlar, kısa
- * kaydırma menüyü kaydırır. Yerleşik ağaç (ui.Shell) ve kart menü (ui.TazeNav) aynı nesneyi kullanır.
+ * kaydırma menüyü kaydırır. Yerleşik ağaç (ui.Shell), kart menü (ui.TazeNav) ve grid'in
+ * sütun seçicisi (ui.table.ColumnMenuSorter) aynı nesneyi kullanır.
  *
  * Sürüklerken belge yapısı değişmez, parçalar yalnız CSS transform ile kayar; sıra bırakınca host.commit'te değişir.
  */

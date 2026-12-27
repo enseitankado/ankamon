@@ -54,7 +54,7 @@ NAMES = {
     "printer": "devices/printer", "camera": "devices/camera-photo", "cameraVideo": "devices/camera-video", "tv": "devices/tv",
     "microphone": "devices/audio-input-microphone", "webcam": "devices/camera-web",
     "projector": "devices/display-projector", "router": "apps/preferences-system-network", "hub": "devices/usb-hub", "chip": "devices/computer-chip",
-    "cpu": "devices/cpu", "battery": "status/battery-full", "memory": "devices/ram", "disk": "devices/drive-harddisk", "keyboard": "devices/input-keyboard",
+    "cpu": "devices/cpu", "battery": "status/battery-full", "disk": "devices/drive-harddisk", "keyboard": "devices/input-keyboard",
     "mouse": "devices/input-mouse", "touch": "devices/input-touchpad", "phoneDesk": "actions/phone-oldschool",
     "network": "places/network-workgroup", "usb": "devices/drive-removable-media-usb", "wired": "devices/network-wired", "wifi": "devices/network-wireless",
     "globe": "actions/globe", "worldWww": "categories/preferences-system-network", "access": "devices/network-server",
@@ -89,10 +89,12 @@ NAMES = {
 # Elle çizilmiş 24×24 dolgu yolları (kümede uygun karşılığı olmayan simgeler). Üretici bunları da IconSet.js'e ve yazı tipine
 # yazar; tema deposundan GELMEZ. architecture: kat/bina planı — üstten görünüm (dış duvarlar, kapı boşluklu iç duvar ve sağ
 # kanadı bölen duvar; kullanıcı isteği 2026-12-22, eski «şehir silueti» yerine daha anlaşılır bir plan simgesi). plug: elektrik fişi —
-# dizüstü prize takılı (kullanıcı isteği 2026-12-27).
+# dizüstü prize takılı (kullanıcı isteği 2026-12-27). memory: yatay RAM modülü — üç yonga, altta çentikli temas uçları (kullanıcı isteği
+# 2026-12-27: kümenin kare çizimi işlemciye benziyordu).
 CUSTOM = {
     "architecture": "M2 2H22V3.5H2ZM2 20.5H22V22H2ZM2 2H3.5V22H2ZM20.5 2H22V22H20.5ZM11.25 3.5H12.75V10H11.25ZM11.25 13H12.75V20.5H11.25ZM12.75 11.25H20.5V12.75H12.75Z",
     "plug": "M7.25 1.5H9.25V7.5H7.25ZM14.75 1.5H16.75V7.5H14.75ZM4.5 7.5H19.5V9.5H18.5V12C18.5 15.25 16.1 17.95 13 18.42V22.5H11V18.42C7.9 17.95 5.5 15.25 5.5 12V9.5H4.5Z",
+    "memory": "M1 5H23V16.5H1ZM2.5 6.5V15H21.5V6.5ZM4.75 8.25H8V13.25H4.75ZM10.4 8.25H13.65V13.25H10.4ZM16 8.25H19.25V13.25H16ZM2.5 16.5H4V19H2.5ZM5.5 16.5H7V19H5.5ZM8.5 16.5H10V19H8.5ZM14 16.5H15.5V19H14ZM17 16.5H18.5V19H17ZM20 16.5H21.5V19H20Z",
 }
 
 # Metindeki simge karakteri → ad. Üçüncü değer: em'e göre boy (yazı içinde ok ve noktalar daha küçük).
@@ -117,7 +119,7 @@ CHARS = {
     "🎚": ("equalizer", 1), "ℹ": ("infoCircle", 1), "🏙": ("architecture", 1),
 }
 # Ekran izleyicisindeki sabitler → ad.
-SCREEN = {"KEYBOARD_ICON": "keyboard", "FOLDER_ICON": "folder", "CLOSE_ICON": "x", "MOUSE_ICON": "mouse", "SPEAKER_OFF": "volumeMuted",
+SCREEN = {"KEYBOARD_ICON": "keyboard", "CLOSE_ICON": "x", "MOUSE_ICON": "mouse", "SPEAKER_OFF": "volumeMuted",
           "SPEAKER_LOW": "volumeLow", "SPEAKER_ZERO": "volumeZero", "SPEAKER_ON": "volumeHigh"}
 UPM = 1000
 NS = "http://www.w3.org/2000/svg"

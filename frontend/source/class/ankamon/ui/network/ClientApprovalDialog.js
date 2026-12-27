@@ -26,9 +26,9 @@
  */
 
 /**
- * «İstemcileri onayla» penceresi (kullanıcı isteği 2026-12-25): katılmak isteyen bilgisayarlar onay kutularıyla listelenir;
- * işaretliler Onayla ile güvenilir istemci olur, Reddet ile geri çevrilir. Önceden pencerede yalnız «Onayla / Vazgeç» vardı:
- * eklenmesi istenmeyen bilgisayar listeden düşmüyor, araç çubuğundaki «İstemcileri onayla (1)» hiç kaybolmuyordu.
+ * «İstemcileri onayla» penceresi (kullanıcı isteği 2026-12-25): yönetim hizmeti yüklü, karar bekleyen bilgisayarlar onay kutulu bir
+ * grid'de listelenir (kullanıcı isteği 2026-12-27; önceden kaydırmalı alanda onay kutularıydı, pencere yalnız bir satır gösteriyordu);
+ * işaretliler Onayla ile güvenilir istemci olur, Reddet ile geri çevrilir. Süzgeçle gizlenen satıra karar uygulanmaz.
  *
  * Reddedilen bilgisayara bağlanılmaz ve yeniden sorulmaz; satırı Varlıklar'da işaretlenip bu pencere açılarak sonradan
  * onaylanabilir. Sunucu: POST /ssh-trust/requests/{id}/approve | reject.
@@ -37,43 +37,53 @@ qx.Class.define("ankamon.ui.network.ClientApprovalDialog", {
   type: "static",
 
   statics: {
-    LIST_HEIGHT: 300,
+    WIDTH: 860,
+    /** Grid'de kaydırmadan görünen satır sayısı: istek sayısı kadar, bu iki sınır arasında. */
+    ROWS: [4, 12],
+
+    COLUMNS: [
+      { id: "name", label: "Bilgisayar" },
+      { id: "ip", label: "IP adresi", width: 125 },
+      { id: "mac", label: "MAC adresi", width: 145 },
+      { id: "os", label: "İşletim sistemi", width: 150, choices: true },
+      { id: "how", label: "Nasıl bulundu", width: 190, choices: true }
+    ],
 
     /**
      * @param items {Array} [{id: istek kimliği, name, ip, mac, os, scan: ağ taramasıyla mı bulundu, rejected: daha önce reddedildi mi}]
+     * @param page {ankamon.page.Base} pencereyi açan sayfa (grid onun ortak tablo düzeniyle kurulur)
      * @return {Promise<Boolean>} en az bir istek için karar verildi (çağıran listesini tazeler); vazgeçilirse false
      */
-    open(items) {
+    open(items, page) {
       return new Promise(resolve => {
         const esc = t => qx.bom.String.escape(String(t || ""));
-        const win = ankamon.ui.Dialog.window("İstemcileri onayla", 560);
+        const bounds = qx.core.Init.getApplication().getRoot().getBounds() || { width: 1280, height: 800 };
+        const win = ankamon.ui.Dialog.window("İstemcileri onayla", Math.min(this.WIDTH, bounds.width - 40), { maximizable: true });
         const label = (html, extra) => new qx.ui.basic.Label(html).set(Object.assign({ rich: true, wrap: true }, extra));
-        win.add(label("İşaretli bilgisayarlar Ankamon'a eklensin mi? <b>Onayla</b>: güvenilir istemci olur ve uzaktan yönetilir. " +
-          "<b>Reddet</b>: eklenmez, Ankamon bağlanmaz ve yeniden sormaz."));
+        win.add(label(`Yönetim hizmeti yüklü <b>${items.length} istemci</b> bulundu. ${items.length > 1 ? "Bunları" : "Bunu"} yönetme ` +
+          "planınız varsa <b>Onayla</b>'ya tıklayın; ilgilenmiyorsanız <b>Reddet</b> deyin: Ankamon bağlanmaz ve yeniden sormaz. " +
+          "Aşağıdaki açıklamayı okuyun."));
 
-        const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(6));
-        const checks = items.map(item => {
-          const detail = [item.ip, item.mac, item.os].filter(Boolean).map(esc).join(" · ");
-          const how = item.rejected ? "daha önce reddedildi" : item.scan ? "ağ taramasında bulundu" : "katılım komutunu çalıştırdı";
-          const check = new qx.ui.form.CheckBox(`<b>${esc(item.name)}</b> — ${how}` +
-            (detail ? `<br><span style="opacity:.7">${detail}</span>` : "")).set({ rich: true, value: true });
-          check.addListener("changeValue", () => sync());
-          box.add(check);
-          return { item, check };
-        });
-        win.add(new qx.ui.container.Scroll(box).set({ maxHeight: this.LIST_HEIGHT }), { flex: 1 });
+        const byId = new Map(items.map(item => [item.id, item]));
+        const table = page._createTable(this.COLUMNS, { checkable: true, prefsKey: "enroll.approve.columns", filterable: true });
+        table.getTableModel().setData(items.map(item => [item.id, true, item.name || "", item.ip || "", item.mac || "", item.os || "",
+          item.rejected ? "Daha önce reddedildi" : item.scan ? "Ağ taramasında bulundu" : "Katılım komutunu çalıştırdı"]));
+        const [least, most] = this.ROWS;
+        const rows = Math.max(least, Math.min(items.length, most));
+        table.set({ minHeight: 160, height: Math.min(table.getHeaderCellHeight() + rows * table.getRowHeight() + 24, Math.max(160, bounds.height - 360)) });
+        win.add(table, { flex: 1 });
 
         // Ağ taramasıyla gelenlere Ankamon cihaz yönetici hesabıyla bağlanmayı dener (kullanıcı isteği 2026-12-09: onay bunu söyler).
-        if (items.some(item => item.scan)) {
-          win.add(label("Ağ taramasıyla bulunan cihazlara Ankamon, Sistem ▸ Ayarlar ▸ Cihaz erişimi'ndeki cihaz yönetici hesabıyla " +
-            "bağlanmayı dener (parola cihaza gönderilir). Cihazdaki parola farklıysa cihaz yönetilemez; yönetmeyeceğiniz cihazı " +
-            "(modem, başkasına ait bilgisayar…) reddedin.", { textColor: "app-muted" }));
-        }
+        win.add(label("Karar <b>işaretli</b> satırlara uygulanır. Onaylanan bilgisayar güvenilir istemci olur ve uzaktan yönetilir. Reddedileni " +
+          "sonradan onaylamak için satırını Varlıklar'da işaretleyip bu pencereyi yeniden açın." + (items.some(item => item.scan) ?
+            "<br><br>Ağ taramasında bulunanlara Ankamon, Sistem ▸ Ayarlar ▸ Cihaz erişimi'ndeki cihaz yönetici hesabıyla bağlanmayı dener " +
+            "(parola cihaza gönderilir). Cihazdaki parola farklıysa cihaz yönetilemez; yönetmeyeceğiniz cihazı (modem, başkasına ait " +
+            "bilgisayar…) reddedin." : ""), { textColor: "app-muted" }));
 
         const cancel = new qx.ui.form.Button("Vazgeç").set({ toolTipText: "Karar vermeden kapatır; istekler beklemede kalır" });
         const reject = new qx.ui.form.Button("Reddet");
         const approve = new qx.ui.form.Button("Onayla");
-        const chosen = () => checks.filter(c => c.check.getValue()).map(c => c.item);
+        const chosen = () => page._checkedIds(table).map(id => byId.get(id));
         let busy = false;
         let decided = false;
         const sync = () => {
@@ -82,6 +92,7 @@ qx.Class.define("ankamon.ui.network.ClientApprovalDialog", {
           reject.setEnabled(!busy && chosen().some(item => !item.rejected));
           cancel.setEnabled(!busy);
         };
+        table.getTableModel().addListener("dataChanged", sync);
         const decide = async what => {
           const list = chosen().filter(item => what === "approve" || !item.rejected);
           busy = true;

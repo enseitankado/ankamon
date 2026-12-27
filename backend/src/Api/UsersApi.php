@@ -177,6 +177,10 @@ final class UsersApi
         $target = Db::one('SELECT id, username FROM users WHERE id = ?', [$request->arg('id')])
             ?? throw ApiError::notFound();
         $isRoot = $target['username'] === Auth::ADMIN_USERNAME;
+        // Kapatma isteği sessizce yok sayılmaz, reddedilir (kullanıcı isteği 2026-12-27).
+        if ($isRoot && $request->has('is_active') && !$request->input('is_active')) {
+            throw ApiError::badRequest(Auth::ADMIN_USERNAME . ' hesabı devre dışı bırakılamaz.');
+        }
 
         if ($request->has('full_name')) {
             Db::exec('UPDATE users SET full_name = ? WHERE id = ?', [trim((string) $request->input('full_name')), $target['id']]);

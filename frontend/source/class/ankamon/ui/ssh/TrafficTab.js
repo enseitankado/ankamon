@@ -34,6 +34,10 @@
  * Yazının rengi yönü gösterir (↓ gelen, ↑ giden, ⇄ iç), renkli etiket veri türünü. Süzme istemcide, bellekteki son MAX_EVENTS
  * olay üzerinde. Kullanıcı yukarı kaydırınca akış yerinde durur (yenileri sayılır), en alta inince yeniden izler.
  *
+ * Süzgeç satırının başındaki «Kaynak» ve «Hedef» (kullanıcı isteği 2026-12-27) akışı ağ cihazına göre süzer: listede bellekteki
+ * kayıtlarda geçen cihazlar (adı bilinmiyorsa adresi) ve Ankamon'un kendisi vardır, birden çoğu seçilebilir. İkisi birlikte seçilirse
+ * yalnız o cihazlardan o cihazlara giden veri görünür.
+ *
  * Süzgeç satırının sağ ucunda «Duraklat» ve «Temizle» (kullanıcı isteği 2026-12-27). Duraklatma yalnız ekranı dondurur: yoklama
  * sürer (kesilse sunucudaki yakalama 15 sn'de kapanır ve kaydını siler), yeni veri arkada toplanır, sürdürünce görünür. Pencerenin
  * üst çubuğundaki «Duraklat» ile aynı durumdur (ActivityWindow paused'a bağlanır; o düğmeler bu sekmede görünmez).
@@ -52,6 +56,13 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
     MAX_EVENTS: 3000,
     /** Ekranda tutulan en çok satır (en eskiler düşer). */
     MAX_ROWS: 1200,
+    /** Kaynak/Hedef süzgecinde Ankamon'un kendi süreçlerinin tek adı. */
+    SELF: "Ankamon (bu sunucu)",
+    /** Kaynak/Hedef süzgeçleri: olayın hangi ucu, düğme adı, ipucu. */
+    ENDS: {
+      from: { label: "Kaynak", tip: "Yalnız seçilen cihazların gönderdiği veri" },
+      to: { label: "Hedef", tip: "Yalnız seçilen cihazlara giden veri" }
+    },
 
     /** Yönler: okuyucuya renk + ok + ad. */
     DIRS: {
@@ -118,6 +129,7 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
     this.__events = [];
     this.__names = {};
     this.__off = new Set();
+    this.__ends = { from: new Set(), to: new Set() };
     this.__copies = new WeakMap();
 
     const bar = new qx.ui.container.Composite(new qx.ui.layout.Flow(10, 4).set({ alignY: "middle" }));
@@ -131,8 +143,9 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
       bar.add(box);
       return box;
     };
+    Object.keys(T.ENDS).forEach(side => bar.add(this.__endButton(side)));
     this.__dirBoxes = {};
-    bar.add(caption("Yön:"));
+    bar.add(caption("Yön:").set({ marginLeft: 6 }));
     Object.entries(T.DIRS).forEach(([key, d]) => {
       this.__dirBoxes[key] = check(key, `${d.arrow} ${d.label}`, d.tip);
     });
@@ -165,6 +178,8 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
     __events: null,
     __names: null,
     __off: null,
+    /** Kaynak/Hedef süzgecinde seçili cihazlar ({from, to}: Set; boş: hepsi). */
+    __ends: null,
     __copies: null,
     __dirBoxes: null,
     __view: null,
@@ -196,11 +211,53 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
       }
     },
 
+    /** «Kaynak: hepsi ▾» / «Hedef: hepsi ▾»: basınca aramalı, çoklu seçimli cihaz listesi (page.Base.openChoicePopup). */
+    __endButton(side) {
+      const E = ankamon.ui.ssh.TrafficTab.ENDS[side];
+      const button = new qx.ui.form.Button().set({ alignY: "middle", padding: [3, 8], maxWidth: 260 });
+      const show = () => {
+        const chosen = [...this.__ends[side]];
+        button.set({ label: `${E.label}: ${!chosen.length ? "hepsi" : chosen.length === 1 ? chosen[0] : chosen.length + " cihaz"} ▾`,
+          toolTipText: E.tip + (chosen.length ? ". Seçili: " + chosen.join(", ") : ". Seçim yoksa hepsi görünür") });
+        if (chosen.length) {
+          button.setFont("bold");
+        } else {
+          button.resetFont();
+        }
+      };
+      button.addListener("execute", () => ankamon.page.Base.openChoicePopup(button, this.__endChoices(side), this.__ends[side], keys => {
+        this.__ends[side] = new Set(keys);
+        show();
+        this.__redraw();
+      }));
+      show();
+      return button;
+    },
+
+    /** Bellekteki kayıtların o ucundaki cihazlar ve kayıt sayıları; seçili olup artık kaydı kalmayan cihaz da listede durur. */
+    __endChoices(side) {
+      const SELF = ankamon.ui.ssh.TrafficTab.SELF;
+      const counts = new Map([...this.__ends[side]].map(name => [name, 0]));
+      (this.__frozen || this.__events).forEach(e => {
+        const name = this.__deviceOf(e[side]);
+        if (name) {
+          counts.set(name, (counts.get(name) || 0) + 1);
+        }
+      });
+      return [...counts].map(([name, n]) => ({ key: name, label: name, n }))
+        .sort((a, b) => (b.key === SELF) - (a.key === SELF) || a.key.localeCompare(b.key, "tr", { numeric: true }));
+    },
+
+    /** Ucun ağ cihazı: Ankamon'un süreciyse Ankamon, değilse cihazın adı ya da adresi; ucu yazılmayan kayıtta (ağ taraması) "". */
+    __deviceOf(end) {
+      return !end ? "" : end.service || end.proc ? ankamon.ui.ssh.TrafficTab.SELF : this.__names[end.ip] || end.ip || "";
+    },
+
     /** Süzgeç satırının sağı: akışı duraklat/sürdür ve ekrandaki içeriği temizle (kullanıcı isteği 2026-12-27). */
     __buttons() {
       const icon = name => ankamon.ui.IconSet.svg(name, 14, "display:inline-block;vertical-align:-2px;margin-right:5px");
       // alignY bottom: süzgeçler iki satıra sarılınca düğmeler son satırla («Okunamayan veri») aynı hizada durur.
-      const box = new qx.ui.container.Composite(new qx.ui.layout.HBox(6)).set({ alignY: "bottom", allowShrinkX: false });
+      const box = new qx.ui.container.Composite(new qx.ui.layout.HBox(6)).set({ alignY: "bottom", allowGrowY: false, allowShrinkX: false });
       const pause = this.__pauseButton = new qx.ui.form.ToggleButton().set({ rich: true, alignY: "middle", minWidth: 104 });
       const label = on => {
         pause.setLabel(icon(on ? "play" : "pause") + (on ? "Sürdür" : "Duraklat"));
@@ -332,6 +389,9 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
     __shown(e) {
       const off = this.__off;
       if (off.has(e.dir) || off.has(ankamon.ui.ssh.TrafficTab.kindOf(e).key) || (e.kind === "size" && off.has("size"))) {
+        return false;
+      }
+      if (["from", "to"].some(side => this.__ends[side].size && !this.__ends[side].has(this.__deviceOf(e[side])))) {
         return false;
       }
       return !this.__filter || this.__haystack(e).includes(this.__filter);
@@ -511,7 +571,7 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
   destruct() {
     this.__timer.stop();
     this.__timer.dispose();
-    this.__events = this.__frozen = this.__names = this.__off = this.__copies = this.__box = this.__more = null;
+    this.__events = this.__frozen = this.__names = this.__off = this.__ends = this.__copies = this.__box = this.__more = null;
     this.__pauseButton = this.__clearButton = null;
   }
 });

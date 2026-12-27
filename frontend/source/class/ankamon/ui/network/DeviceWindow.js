@@ -55,10 +55,17 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
     },
 
     /**
+     * Cihaz başına bir pencere (ui.SingleWindow): açıksa öne gelir, küçültülmüşse geri açılır.
      * @param opts {Map} {asset?: ağ envanteri satırı (NetworkApi devices), device?: cihaz ({id} yeter),
      *   user?: oturum sahibi (yoksa /auth/me), onSaved?: Function}
      */
-    async open(opts) {
+    open(opts) {
+      const deviceId = (opts.device && opts.device.id) || (opts.asset && opts.asset.device_id);
+      return ankamon.ui.SingleWindow.open(deviceId ? "device:" + deviceId : opts.asset ? "asset:" + opts.asset.id : null,
+        () => this.__open(opts));
+    },
+
+    async __open(opts) {
       let { asset = null, device = null, user = null } = opts;
       try {
         if (!user) {
@@ -75,9 +82,9 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         }
       } catch (e) {
         ankamon.ui.Dialog.error(e);
-        return;
+        return null;
       }
-      this.__show(asset, device, user, opts.onSaved);
+      return this.__show(asset, device, user, opts.onSaved);
     },
 
     /** Genel ▸ Bilgiler satırlarından Donanım sekmesine giden (donanımla ilgili) olanların adları (kullanıcı isteği 2026-12-15). */
@@ -607,6 +614,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       }
       ankamon.ui.Dialog.buttons(win, buttons);
       win.open();
+      return win;
     }
   }
 });

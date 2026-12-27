@@ -45,7 +45,8 @@ qx.Class.define("ankamon.ui.files.DirPicker", {
 
   /**
    * @param devices {Array} [{id, label|hostname|ip, online, os_family}] — aynı aileden
-   * @param opts {Map?} {height: liste yüksekliği, start: başlangıç sanal yolu (varsayılan "/")}
+   * @param opts {Map?} {height: liste yüksekliği, start: başlangıç sanal yolu (varsayılan "/"), arrow: true → «Ekle» gezginin altında
+   *   durmaz, yalnız sağa ok taşıyan düğme olur; çağıran onu gezginle kendi listesi arasına koyar (getAddButton — kullanıcı isteği 2026-12-27)}
    */
   construct(devices, opts = {}) {
     super(new qx.ui.layout.VBox(4));
@@ -101,9 +102,13 @@ qx.Class.define("ankamon.ui.files.DirPicker", {
     const foot = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
     this.__status = new qx.ui.basic.Label("").set({ textColor: "app-muted", font: "small", rich: true, allowShrinkX: true });
     foot.add(this.__status, { flex: 1 });
-    this.__add = new qx.ui.form.Button("Ekle").set({ allowGrowY: false, padding: [2, 10] });
+    this.__arrow = !!opts.arrow;
+    this.__add = new qx.ui.form.Button(this.__arrow ? ankamon.ui.IconSet.svg("arrowRight", 18) : "Ekle").set({ allowGrowY: false,
+      rich: this.__arrow, padding: this.__arrow ? [6, 8] : [2, 10] });
     this.__add.addListener("execute", () => this.__pickSelected());
-    foot.add(this.__add);
+    if (!this.__arrow) {
+      foot.add(this.__add);
+    }
     this.add(foot);
     this.__syncAdd();
   },
@@ -121,6 +126,7 @@ qx.Class.define("ankamon.ui.files.DirPicker", {
     __list: null,
     __status: null,
     __add: null,
+    __arrow: false,
 
     /** Listeyi ilk kez getirir (pencere açılır açılmaz ya da gezgin ilk göründüğünde çağrılır). */
     start() {
@@ -128,6 +134,11 @@ qx.Class.define("ankamon.ui.files.DirPicker", {
         this.__started = true;
         this.__load(this.__path);
       }
+    },
+
+    /** Sağa ok düğmesi (opts.arrow): seçili (seçim yoksa bulunulan) dizini ekler; yerini çağıran belirler. @return {qx.ui.form.Button} */
+    getAddButton() {
+      return this.__add;
     },
 
     /** @return {String} işletim sistemi ailesi (linux | windows) */
@@ -239,8 +250,14 @@ qx.Class.define("ankamon.ui.files.DirPicker", {
       // Windows'ta kök sürücü listesidir: yalnız bir sürücü seçiliyken eklenir.
       const ok = !this.__loading && (!!n || !(atRoot && this.__family === "windows"));
       this.__add.setEnabled(ok);
-      this.__add.setLabel(n ? "Seçili dizini ekle" : "Bu dizini ekle");
-      this.__add.setToolTipText(ok ? "Yol: " + this.__display(n ? this.__child(n) : this.__path) : null);
+      const what = n ? "Seçili dizini ekle" : "Bu dizini ekle";
+      const path = ok ? this.__display(n ? this.__child(n) : this.__path) : "";
+      if (this.__arrow) {
+        this.__add.setToolTipText(what + (path ? ": " + path : ""));
+      } else {
+        this.__add.setLabel(what);
+        this.__add.setToolTipText(path ? "Yol: " + path : null);
+      }
     },
 
     __pickSelected() {

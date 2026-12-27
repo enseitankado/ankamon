@@ -33,7 +33,7 @@
  *
  * Varlıklar ve varlık gruplarında renksizdir (plain — kullanıcı isteği 2026-12-27: «durum hücresi siyah olsun, çevrimiçi de; yalnız
  * yönetilebilirliği Evet olanlar yeşil»): yazı ve yuvarlak satırın kendi renginde, çevrim içi dolu, çevrim dışı boş yuvarlak. Yeşil
- * yalnız «Yönetilebilir» sütunundadır (ui.table.ManageableRenderer).
+ * yalnız çevrim içi cihazın «Yönetilebilir» hücresindedir (ui.table.ManageableRenderer).
  *
  * İpucu (kullanıcı isteği 2026-11-10: Varlıklar, Akıllı Tahtalar ve varlık gruplarında Durum hücresinin ipucu = o satırın
  * "Son görülme" hücresi): seenColumn verilirse satırın o model sütunundaki değer title olarak yazılır (ui.ToolTipPolicy gösterir).

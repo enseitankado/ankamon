@@ -130,7 +130,7 @@ qx.Class.define("ankamon.page.Network", {
     // live: değeri her taramada değişen sütun; liste ona göre sıralansa da Ekranlar kutucukları yer değiştirmez (kullanıcı
     // isteği 2026-12-23; bkz. __shownScope, page.Devices).
     this.__columns = [
-      { id: "exp", label: "", width: 30 },
+      { id: "exp", label: "", menuLabel: "▸ Servis satırlarını açan ok", width: 30 },
       { id: "status", label: "Durum", width: 90 },
       // Yönetilebilir (kullanıcı isteği 2026-11-24): Akıllı Tahtalar/grup grid'iyle AYNI ölçü ve metin — tek kaynak
       // page.Devices.manageableText (cihaz kaydı + SSH ile root girişi biliniyor; açık cihazda anlık durum, kapalı cihazda son bilinen).
@@ -209,13 +209,13 @@ qx.Class.define("ankamon.page.Network", {
     // → ui.table.CheckRenderer) — kullanıcı isteği 2026-12-04.
     this.__table.setDataRowRenderer(new ankamon.ui.table.GroupRowRenderer(row => /^[hs]:/.test(String(row[0])), true, true));
     this.__table.getTableColumnModel().setDataCellRenderer(2, new ankamon.ui.table.ExpandArrowRenderer());
-    // "Durum" sütunu renksiz, yalnız «Yönetilebilir: Evet» yeşil (kullanıcı isteği 2026-12-27; bkz. ui.table.StatusRenderer,
+    // "Durum" sütunu renksiz; çevrim içi cihazda «Yönetilebilir: Evet» hücresi yeşil (kullanıcı isteği 2026-12-27; bkz. ui.table.StatusRenderer,
     // ManageableRenderer). Sütun indeksi: id + onay kutusu (2) + "exp" (0) + "status" (1) = 3.
     // Durum ipucu: satırın "Son görülme" hücresi (kullanıcı isteği 2026-11-10; varlık grupları da bu grid).
     this.__table.getTableColumnModel().setDataCellRenderer(3,
       new ankamon.ui.table.StatusRenderer(2 + this.__columns.findIndex(c => c.id === "seen"), true));
     this.__table.getTableColumnModel().setDataCellRenderer(2 + this.__columns.findIndex(c => c.id === "manageable"),
-      new ankamon.ui.table.ManageableRenderer());
+      new ankamon.ui.table.ManageableRenderer(3));
     // "Varlık türü" hücresine türe özgü minik ikon (bkz. ui.table.DeviceTypeRenderer).
     this.__table.getTableColumnModel().setDataCellRenderer(2 + this.__columns.findIndex(c => c.id === "type"),
       new ankamon.ui.table.DeviceTypeRenderer());
@@ -1278,7 +1278,7 @@ qx.Class.define("ankamon.page.Network", {
         return;
       }
       const marked = new Set(this.__checkedDevices().filter(d => this.__enrollItem(d)).map(d => d.id));
-      if (await ankamon.ui.network.ClientApprovalDialog.open(list) && !this.isDisposed()) {
+      if (await ankamon.ui.network.ClientApprovalDialog.open(list, this) && !this.isDisposed()) {
         // Karar verilen satırların işareti kalkar: reddedilen satır işaretli kalınca düğme araç çubuğunda dururdu.
         for (let row = 0; row < this.__model.getRowCount(); row++) {
           if (this.__model.getValue(1, row) && marked.has(this.__model.getValue(0, row))) {

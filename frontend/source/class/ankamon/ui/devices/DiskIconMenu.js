@@ -51,12 +51,12 @@ qx.Class.define("ankamon.ui.devices.DiskIconMenu", {
     /**
      * @param device {Map|undefined} simgenin cihazı (netifs: worker executor/netif.py — disks, usb)
      * @param el {Element} iletiyi gönderen iframe (konum ona göre)
-     * @param data {Map} sayfanın iletisi {disk: disk adı ya da null (takılı USB diskler), x, y}
+     * @param data {Map} sayfanın iletisi {disk: simgenin diskinin adı, x, y}
      */
     async openAt(device, user, el, data) {
       const net = (device && device.online && device.netifs) || {};
-      const disks = data.disk ? (net.disks || []).filter(d => d.name === data.disk) : net.usb || [];
-      if (!disks.length || !el || !this.allowed(user)) {
+      const disk = [...(net.disks || []), ...(net.usb || [])].find(d => d.name === data.disk);
+      if (!disk || !el || !this.allowed(user)) {
         return;
       }
       const asked = ++this.__asked;
@@ -75,20 +75,12 @@ qx.Class.define("ankamon.ui.devices.DiskIconMenu", {
         return; // bu arada başka diske sağ tıklandı ya da sayfadan çıkıldı
       }
       const menu = new qx.ui.menu.Menu();
-      disks.forEach(disk => {
-        const label = this.label(disk);
-        // Birden çok USB disk takılıysa simge tektir: her diskin maddeleri kendi alt menüsünde.
-        const into = disks.length > 1 ? new qx.ui.menu.Menu() : menu;
-        if (into === menu) {
-          menu.add(new qx.ui.menu.Button(label).set({ enabled: false }));
-          menu.add(new qx.ui.menu.Separator());
-        } else {
-          menu.add(new qx.ui.menu.Button(label, null, null, into));
-        }
-        commands.forEach(action => into.add(ankamon.ui.DeviceOps.menuButton(this.COMMANDS[action.id], action.title, () =>
-          ankamon.ui.DeviceOps.runReadyAction(action, [device], user, { values: { DISK: disk.name }, label, disk }).catch(e =>
-            ankamon.ui.Dialog.error(e)))));
-      });
+      const label = this.label(disk);
+      menu.add(new qx.ui.menu.Button(label).set({ enabled: false }));
+      menu.add(new qx.ui.menu.Separator());
+      commands.forEach(action => menu.add(ankamon.ui.DeviceOps.menuButton(this.COMMANDS[action.id], action.title, () =>
+        ankamon.ui.DeviceOps.runReadyAction(action, [device], user, { values: { DISK: disk.name }, label, disk }).catch(e =>
+          ankamon.ui.Dialog.error(e)))));
       if (this.__menu) {
         const old = this.__menu;
         qx.event.Timer.once(() => old.destroy(), null, 0);

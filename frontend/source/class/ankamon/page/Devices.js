@@ -172,12 +172,12 @@ qx.Class.define("ankamon.page.Devices", {
     if (!embed) { // gömülü görünümde kutucuk sırasını Varlıklar grid'i belirler (bkz. __apply)
       ankamon.page.Base.rememberSort(this.__table, this.__columns, this.__table.getUserData("offset"), "devices.columns", this._user);
     }
-    // "Durum" sütunu renksiz, yalnız «Yönetilebilir: Evet» yeşil (kullanıcı isteği 2026-12-27; Varlıklar'la aynı — bkz.
+    // "Durum" sütunu renksiz; çevrim içi cihazda «Yönetilebilir: Evet» hücresi yeşil (kullanıcı isteği 2026-12-27; Varlıklar'la aynı — bkz.
     // ui.table.StatusRenderer, ManageableRenderer). Durum ipucu: satırın "Son görülme" hücresi (kullanıcı isteği 2026-11-10).
     this.__table.getTableColumnModel().setDataCellRenderer(2 + this.__columns.findIndex(c => c.id === "status"),
       new ankamon.ui.table.StatusRenderer(2 + this.__columns.findIndex(c => c.id === "seen"), true));
     this.__table.getTableColumnModel().setDataCellRenderer(2 + this.__columns.findIndex(c => c.id === "manageable"),
-      new ankamon.ui.table.ManageableRenderer());
+      new ankamon.ui.table.ManageableRenderer(2 + this.__columns.findIndex(c => c.id === "status")));
     // "Oturum" sütunu: ekran kilitliyse "(kilitli)" ifadesi kırmızı+kalın (bkz. ui.table.SessionRenderer).
     this.__table.getTableColumnModel().setDataCellRenderer(2 + this.__columns.findIndex(c => c.id === "session"),
       new ankamon.ui.table.SessionRenderer());
@@ -1469,23 +1469,10 @@ qx.Class.define("ankamon.page.Devices", {
           if (device) {
             this.__edit(device);
           }
-        } else if (e.data.type === "tm-files") {
-          // Kutucuktaki klasör simgesi = sağ menü Dosyalar ▸ Dosya yöneticisi; oturum açık kullanıcı varsa onun masaüstünde
-          // açılır (kullanıcı isteği 2026-11-23 — bkz. DeviceOps.filemanager desktopOf).
-          const device = this.__devices.get(e.data.id);
-          const P = ankamon.ui.devices.Platforms;
-          if (!device || !device.online || !this._can("filemanager")) {
-            return;
-          }
-          if (!P.supports("Dosya yöneticisi", P.familyOf(device))) {
-            ankamon.ui.Dialog.alert(`${P.label(P.familyOf(device))} cihazlarda dosya yöneticisi tanımlı değil.`);
-            return;
-          }
-          ankamon.ui.DeviceOps.filemanager(device, device.session_username || null);
         } else if (e.data.type === "tm-diskmenu") {
           // Alt bardaki disk/USB simgesine sağ tıklama: o diskin hazır komutları (kullanıcı isteği 2026-12-27).
           ankamon.ui.devices.DiskIconMenu.openAt(this.__devices.get(e.data.id), this._user, this.__iframeEl(), e.data);
-        } else if (e.data.type === "tm-usb" || e.data.type === "tm-rbk") {
+        } else if (ankamon.ui.DeviceOps.ICON_MESSAGES.includes(e.data.type)) {
           ankamon.ui.DeviceOps.iconMessage(e.data, this.__devices.get(e.data.id), this._user, this.__iframeEl());
         } else if (e.data.type === "tm-exticon") {
           // Eklenti kutucuk simgesine (ör. mic/cam) çift tıklama: eklenti kancası ele alır (bkz. ext.Extensions).
@@ -2496,8 +2483,6 @@ qx.Class.define("ankamon.page.Devices", {
           sound: ankamon.ui.devices.SoundControl.state(b),
           // Ses simgesinin ipucu: ayarlar + veri yaşı ya da bilinmeme nedeni (kullanıcı isteği 2026-11-26; SoundControl.tip).
           soundTip: ankamon.ui.devices.SoundControl.tip(b),
-          // Başlıktaki klasör simgesinin ipucu: oturum açık kullanıcı varsa dosya yöneticisi onun masaüstünde açılır.
-          session: b.online ? b.session_username || "" : "",
           // Alt bardaki ağ simgeleri ve güç tasarrufu yazısının altındaki TiHA otomatik kapatma geri sayımı
           // (bkz. migration 026, worker executor/netif.py + autoshutdown.py) — yalnız çevrimiçi cihazda.
           // Simgeler bulundukları ağın renginde (kullanıcı isteği 2026-12-03 — Varlıklar ▸ Ağlar menüsüyle aynı renkler).
@@ -2558,12 +2543,14 @@ qx.Class.define("ankamon.page.Devices", {
         return; // henüz çizilmedi: sonraki yoklamada
       }
       const control = this._user.is_admin || this._user.features.includes("screen.control");
-      // files: kutucuk başlığındaki klasör simgesi (dosya yöneticisi — sağ menüdeki "Dosya yöneticisi" ile aynı yetki).
+      // files: alt bardaki disk/USB simgesine çift tıklama (dosya yöneticisi — sağ menüdeki "Dosya yöneticisi" ile aynı yetki);
+      // wifi: Wi-Fi simgesine çift tıklamanın tanımlı olduğu işletim sistemi aileleri (bkz. DeviceOps.iconMessage).
       // sound: ses simgesine basınca Yönet ▸ Ses kontrolü alt menüsü açılır (yetki devices.sound — bkz. "tm-soundmenu").
       const spec = { devices: this.__previewList(), q: "thumb", control, embed: true, files: this._can("filemanager"),
         sound: this._can("devices.sound"),
         rbk: this._can("devices.removable_backup"),
         disks: ankamon.ui.devices.DiskIconMenu.allowed(this._user),
+        wifi: ankamon.ui.DeviceOps.wifiOnFamilies(this._user),
         accent: qx.theme.manager.Color.getInstance().resolve("primary") }; // seçim çerçevesi; tuval saydam: tema zemini görünür
       // Eklentiler spec'e kutucuk bayrağı katabilir (ör. mic/cam — yalnız eklenti etkinken; bkz. ext.Extensions).
       ankamon.ext.Extensions.handle("screen.previewFlags", spec, this._user);

@@ -121,6 +121,9 @@ qx.Class.define("ankamon.ui.table.GridExport", {
         }
         items.forEach((item, i) => menu.addAt(item, i));
       });
+      if (!exportOnly) {
+        ankamon.ui.table.ColumnMenuSorter.attach(table); // sütun maddeleri sürüklenerek sıralanır (kullanıcı isteği 2026-12-27)
+      }
     },
 
     /** Menü maddeleri (sırayla): [Yalnız işaretli satırlar], Yazdır…, Dışa aktar ▸, Panoya kopyala. */

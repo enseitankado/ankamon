@@ -51,7 +51,7 @@ qx.Class.define("ankamon.page.Users", {
         { icon: "plus", label: "Ekle", tip: "Yeni hesap ekle", handler: () => this.__edit(null) }].concat(user.is_admin ? [
         { icon: "edit", label: "Düzenle", tip: "Seçili hesabı düzenle (satıra çift tıklamak da aynı)",
           handler: () => this.__withSelected(target => this.__edit(target)) },
-        { icon: "trash", label: "Sil", tip: "Seçili hesabı sil", handler: () => this.__withSelected(target => this.__delete(target)) }] : [], [
+        { icon: "trash", label: "Sil", tip: this.self(arguments).DELETE_TIP, handler: () => this.__withSelected(target => this.__delete(target)) }] : [], [
         null, { icon: "refresh", label: "Yenile", tip: "Listeyi yeniden oku", handler: () => this.__loadUsers() }]));
       if (!user.is_admin) {
         bar.addControl(new qx.ui.basic.Label("Yalnız sizin eklediğiniz hesaplar listelenir; düzenleme ve silme yöneticidedir."));
@@ -59,6 +59,12 @@ qx.Class.define("ankamon.page.Users", {
       tab.add(bar);
       this.__createUsersTable();
       tab.add(this.__table, { flex: 1 });
+      if (user.is_admin) {
+        this.__deleteButton = bar.getUserData("tools")[2];
+        this.__deleteButton.setShowToolTipWhenDisabled(true);
+        this.__table.getSelectionModel().addListener("changeSelection", this.__syncDelete, this);
+        this.__table.getTableModel().addListener("dataChanged", this.__syncDelete, this);
+      }
       this.__tabs.add(tab);
     }
     if (this._can("logins")) {
@@ -70,7 +76,14 @@ qx.Class.define("ankamon.page.Users", {
     this.add(this.__tabs, { flex: 1 });
   },
 
+  statics: {
+    /** Sistem sahibi hesap (backend Core\Auth::ADMIN_USERNAME): silinemez, devre dışı bırakılamaz (kullanıcı isteği 2026-12-27). */
+    OWNER: "ankamon",
+    DELETE_TIP: "Seçili hesabı sil"
+  },
+
   members: {
+    __deleteButton: null,
     __tabs: null,
     __logins: null,
     __table: null,
@@ -136,6 +149,16 @@ qx.Class.define("ankamon.page.Users", {
       ]));
     },
 
+    /** «Sil», sistem sahibi hesap seçiliyken kapalıdır; nedeni ipucunda. */
+    __syncDelete() {
+      const U = ankamon.page.Users;
+      const ids = this._selectedIds(this.__table);
+      const target = ids.length === 1 && this.__users ? this.__users.get(ids[0]) : null;
+      const owner = !!target && target.username === U.OWNER;
+      this.__deleteButton.set({ enabled: !owner,
+        toolTipText: owner ? `${U.OWNER} hesabı sistemin sahibidir: silinemez ve devre dışı bırakılamaz` : U.DELETE_TIP });
+    },
+
     __withSelected(handler) {
       const ids = this._selectedIds(this.__table);
       if (ids.length !== 1) {
@@ -169,7 +192,11 @@ qx.Class.define("ankamon.page.Users", {
       form.password("password", "Parola", isNew ? "en az 8 karakter" : "değiştirmek için yazın");
       win.add(form);
 
-      // ankamon hesabı her şeye yetkilidir ve kapatılamaz.
+      // ankamon hesabı her şeye yetkilidir; silinemez ve kapatılamaz (sunucu da reddeder — Api\UsersApi).
+      if (target.is_admin) {
+        win.add(new qx.ui.basic.Label("Bu hesap sistemin sahibidir: bütün yetkileri açıktır, silinemez ve devre dışı bırakılamaz.").set({
+          rich: true, wrap: true, textColor: "app-muted" }));
+      }
       let picker = null;
       let active = null;
       let assets = null;

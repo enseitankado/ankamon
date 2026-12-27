@@ -445,7 +445,7 @@ qx.Class.define("ankamon.page.Base", {
           menu.add(new qx.ui.menu.Separator());
         }
         const reset = new qx.ui.menu.Button("Sütun sırasını sıfırla");
-        reset.setToolTipText("Sütun başlıklarını sürükleyerek sıralayabilirsiniz; bu seçenek varsayılan sıraya döndürür.");
+        reset.setToolTipText("Sütunları bu listede ya da grid başlığında sürükleyerek sıralayabilirsiniz; bu seçenek varsayılan sıraya döndürür.");
         reset.addListener("execute", () => {
           apply(build(defaultUserCols));
           self.savePref(user, orderKey, null);

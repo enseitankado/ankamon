@@ -336,12 +336,10 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      * açar (yeni sekme yerine — bkz. screen() ile aynı iframe/Window deseni). Açılış köprüsü
      * (/filemanager-open/) önce cihazı bu makineye bağlar (sshfs), sonra gezinmeye başlar.
      * @param device {Map} en az {id, label|hostname|ip}
-     * @param desktopOf {String?} bu kullanıcının masaüstü dizininde açılır (Ekranlar kutucuğundaki klasör simgesi, kullanıcı
-     *   isteği 2026-11-23): köprü dizini cihazın xdg-user-dirs ayarından bulur (Masaüstü/Desktop); bulunamazsa ev dizini,
-     *   o da yoksa /home. Verilmezse /home'da açılır.
-     * @param path {String?} cihazdaki bu dizinde açılır ("/media/ali/USB", "E:") — desktopOf'a üstün (USB simgesi, 2026-12-21)
+     * @param path {String?} cihazdaki bu dizinde açılır ("/media/ali/USB", "E:" — disk ve USB simgeleri, bkz. iconMessage);
+     *   verilmezse /home'da
      */
-    async filemanager(device, desktopOf = null, path = null) {
+    async filemanager(device, path = null) {
       let c;
       try {
         c = await ankamon.io.Api.get("/devices/" + device.id + "/filemanager");
@@ -353,7 +351,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       // Kimlik bilgisi URL'ye konmaz (API de döndürmez): bağlama köprüsü onu kendisi okur.
       const url = "/filemanager-open/?device=" + c.device +
         "&hostname=" + encodeURIComponent(c.hostname) + "&title=" + encodeURIComponent(name) +
-        (path ? "&path=" + encodeURIComponent(path) : desktopOf ? "&user=" + encodeURIComponent(desktopOf) : "") +
+        (path ? "&path=" + encodeURIComponent(path) : "") +
         // Dosya yöneticisi Ankamon'un geçerli dilinde açılır (kullanıcı isteği 2026-12-21; bkz. filemanager-open syncPrefs).
         "&lang=" + encodeURIComponent(qx.locale.Manager.getInstance().getLanguage() || "tr");
 
@@ -376,11 +374,26 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       win.open();
     },
 
+    /** Ekran sayfasının alt barındaki simgelere çift tıklama iletileri (bkz. iconMessage). */
+    ICON_MESSAGES: ["tm-disk", "tm-wifi", "tm-rbk"],
+
+    /** Wi-Fi simgesine çift tıklamayla çalışan hazır komut (actions/wifi-on). */
+    WIFI_ON_ACTION: "wifi-on",
+
     /**
-     * Ekran sayfasının alt barındaki USB / taşınabilir disk simgesine çift tıklama (kullanıcı isteği 2026-12-21).
-     * USB: diskin dizini dosya yöneticisinde; birden çok bağlı bölüm varsa menüden seçilir. Eklenti simgeleri (ör.
-     * mic/cam) "tm-exticon" olarak gelir ve "screen.iconMessage" kancasına gider (bkz. ext.Extensions).
-     * @param data {Map} sayfanın iletisi {type: "tm-usb"|"tm-rbk", x, y}
+     * Wi-Fi simgesine çift tıklamanın «Wi-Fi'yi aç» hazır komutunu çalıştırabileceği işletim sistemi aileleri; hazır komut yetkisi yoksa boş.
+     * Komutun kendisi tıklanınca katalogdan denetlenir (Windows'ta böyle bir hazır komut yok).
+     */
+    wifiOnFamilies(user) {
+      return user && (user.is_admin || (user.features || []).includes("actions")) ? ["linux"] : [];
+    },
+
+    /**
+     * Ekran sayfasının alt barındaki simgeye çift tıklama (kullanıcı isteği 2026-12-21, 2026-12-27). Disk ve USB: diskin dizini dosya
+     * yöneticisinde; birden çok bağlı bölüm varsa menüden seçilir. Wi-Fi: «Wi-Fi'yi aç» hazır komutu, çıktı penceresi açılmaz, sonucu
+     * bildirim söyler. Eklenti simgeleri (ör. mic/cam) "tm-exticon" olarak gelir ve "screen.iconMessage" kancasına gider (bkz.
+     * ext.Extensions).
+     * @param data {Map} sayfanın iletisi {type: ICON_MESSAGES öğesi, disk: disk adı (tm-disk), x, y}
      * @param frameEl {Element} iletiyi gönderen iframe (menünün konumu için)
      */
     iconMessage(data, device, user, frameEl) {
@@ -395,23 +408,33 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
         return;
       }
-      const mounts = [];
-      ((device.netifs || {}).usb || []).forEach(d => (d.parts || []).forEach(p => {
-        if (p.mount && p.mount !== "[SWAP]") {
-          mounts.push({ path: p.mount, label: [p.label, d.model, p.mount].filter(Boolean).join(" — ") });
+      if (data.type === "tm-wifi") {
+        if (this.wifiOnFamilies(user).includes(ankamon.ui.devices.Platforms.familyOf(device))) {
+          this.toastJob({ type: "action", action: this.WIFI_ON_ACTION, device_ids: [device.id], values: {} }, "Wi-Fi'yi aç",
+            "Wi-Fi'yi açma komutu gönderildi", { devices: [device], done: "Wi-Fi açık" });
         }
-      }));
-      if (!mounts.length || !can("filemanager")) {
+        return;
+      }
+      const net = device.netifs || {};
+      const disk = [...(net.disks || []), ...(net.usb || [])].find(d => d.name === data.disk);
+      if (!disk || !can("filemanager")) {
+        return;
+      }
+      // Açılış bölümleri (/boot, /boot/efi) dosya bakılacak yer değildir: başka bağlı bölüm varken menüyü kalabalıklaştırmasın.
+      const mounted = (disk.parts || []).filter(p => p.mount && p.mount !== "[SWAP]");
+      const useful = mounted.filter(p => !/^\/boot(\/|$)/.test(p.mount));
+      const mounts = (useful.length ? useful : mounted).map(p => ({ path: p.mount, label: [p.label, disk.model, p.mount].filter(Boolean).join(" — ") }));
+      if (!mounts.length) {
         return;
       }
       if (mounts.length === 1) {
-        this.filemanager(device, null, mounts[0].path);
+        this.filemanager(device, mounts[0].path);
         return;
       }
       const menu = new qx.ui.menu.Menu();
       mounts.forEach(m => {
         const item = new qx.ui.menu.Button(m.label);
-        item.addListener("execute", () => this.filemanager(device, null, m.path));
+        item.addListener("execute", () => this.filemanager(device, m.path));
         menu.add(item);
       });
       menu.addListener("disappear", () => qx.event.Timer.once(() => menu.destroy(), null, 0));
@@ -482,11 +505,12 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const sound = !!user && (user.is_admin || user.features.includes("devices.sound"));
       // win: ayrı pencere kipi (kapatma düğmesi, Esc ve sürükleme sayfadan — bkz. screen/index.html spec.win).
       const spec = { devices: list, q: list.length > 1 ? "thumb" : "view", control, manage, input, sound,
-        // Alt bardaki USB / taşınabilir disk simgelerine çift tıklama (bkz. iconMessage). Eklenti bayrakları (ör.
+        // Alt bardaki disk / USB / Wi-Fi / taşınabilir disk simgelerine çift tıklama (bkz. iconMessage). Eklenti bayrakları (ör.
         // mic/cam) aşağıda "screen.previewFlags" kancasıyla eklenir.
         files: !!user && (user.is_admin || user.features.includes("filemanager")),
         rbk: !!user && (user.is_admin || user.features.includes("devices.removable_backup")),
         disks: ankamon.ui.devices.DiskIconMenu.allowed(user),
+        wifi: this.wifiOnFamilies(user),
         chat: ankamon.ui.chat.Window.openIds(), win: true };
       ankamon.ext.Extensions.handle("screen.previewFlags", spec, user);
       const hash = btoa(unescape(encodeURIComponent(JSON.stringify(spec))));
@@ -570,7 +594,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           const open = single !== null && this.__screenWins.get(single);
           ankamon.ui.devices.DiskIconMenu.openAt((open && open.device) || devices.find(b => b.id === e.data.id), user,
             frame.getContentElement().getDomElement(), e.data);
-        } else if (e.data.type === "tm-usb" || e.data.type === "tm-rbk") {
+        } else if (this.ICON_MESSAGES.includes(e.data.type)) {
           const open = single !== null && this.__screenWins.get(single);
           this.iconMessage(e.data, (open && open.device) || devices.find(b => b.id === e.data.id), user, frame.getContentElement().getDomElement());
         } else if (e.data.type === "tm-exticon") {
@@ -1152,7 +1176,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      * pencereyi açar. Pencere olmadığından başarısızlık ayrıca bildirilir (__watchToastJob); görev başlatılamazsa hata penceresi.
      * @param body {Map} POST /jobs gövdesi  @param caption {String} çıktı penceresinin başlığı ve işin adı
      * @param text {String} bildirim metni ("Kapatma komutu gönderildi")
-     * @param opts {Map?} {devices: Array — hedef cihaz kayıtları (bildirimin ikinci satırında ad/sayı), intro: bkz. ui.Jobs.show}
+     * @param opts {Map?} {devices: Array — hedef cihaz kayıtları (bildirimin ikinci satırında ad/sayı), intro: bkz. ui.Jobs.show,
+     *   done: String — sonucu gönderildiği anda belli olmayan işte (ör. Wi-Fi'yi aç) iş başarıyla bitince gösterilecek bildirim}
      * @return {Promise} görev kimliği (başlatılamazsa reddedilir; hata zaten gösterilir)
      */
     toastJob(body, caption, text, opts = {}) {
@@ -1163,13 +1188,13 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const output = { label: "Çıktı", run: () => ankamon.ui.Jobs.show(job, caption, opts.intro ? { intro: opts.intro } : {}) };
       job.then(id => {
         ankamon.ui.Toast.show(`<b>${esc(text)}</b>` + (target ? `<br>${esc(target)}` : ""), { html: true, action: output });
-        this.__watchToastJob(id, caption, output);
+        this.__watchToastJob(id, caption, output, opts.done ? { text: opts.done, target } : null);
       }, e => ankamon.ui.Dialog.error(e));
       return job;
     },
 
-    /** Penceresiz işin sonucunu bekler; yapılamayan cihaz varsa uyarı bildirimi gösterir (başarı zaten bildirildi). */
-    async __watchToastJob(id, caption, output) {
+    /** Penceresiz işin sonucunu bekler; yapılamayan cihaz varsa uyarı, hepsi yapıldıysa ve istendiyse (done) bitti bildirimi gösterir. */
+    async __watchToastJob(id, caption, output, done = null) {
       const until = Date.now() + this.TOAST_JOB_WATCH_MS;
       let job = null;
       while (Date.now() < until) {
@@ -1184,10 +1209,13 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
       }
       const failed = ((job && job.targets) || []).filter(t => ["failed", "unreachable", "skipped"].includes(t.status));
+      const esc = qx.bom.String.escape;
       if (!failed.length) {
+        if (done && job && job.status === "done") {
+          ankamon.ui.Toast.show(`<b>${esc(done.text)}</b>` + (done.target ? `<br>${esc(done.target)}` : ""), { html: true, action: output });
+        }
         return;
       }
-      const esc = qx.bom.String.escape;
       const names = failed.slice(0, 3).map(t => esc(t.device || "#" + t.device_id)).join(", ") + (failed.length > 3 ? ` … +${failed.length - 3}` : "");
       // Tek cihazda nedeni de yazar: çıktının son dolu satırı.
       const reason = failed.length === 1 ? String(failed[0].output || "").trim().split("\n").pop().trim().slice(0, 200) : "";

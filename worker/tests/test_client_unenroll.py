@@ -76,6 +76,15 @@ class CatalogTest(unittest.TestCase):
         self.assertTrue(all(i.get("phase") == "final" for i in items[ids.index("account"):]))
         self.assertEqual(len(ids), len(set(ids)))
 
+    def test_screen_program_and_metrics_removed_by_default(self):
+        """İstemciyi kaldır penceresinde ekran paylaşım programı ve metrik izleme işaretli gelir; Ankamon'dan önce kurulu program korunur
+        (kullanıcı isteği 2026-12-27)."""
+        with _empty_ext():
+            items = {i["id"]: i for i in cu.load_items()}
+        self.assertTrue(items["screen_program"]["default"])
+        self.assertTrue(items["screen_program"]["keep_preexisting"])
+        self.assertTrue(items["sensors"]["default"])
+
     def test_family_scripts(self):
         with _empty_ext():
             items = {i["id"]: i for i in cu.load_items()}
