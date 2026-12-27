@@ -43,8 +43,8 @@ namespace Ankamon\Core;
  *    gönderir (EnrollApi::precheck). Paket kararını sunucu bu olgulardan verir: paket anahtarı = biçim/dağıtım/sürüm/paket
  *    mimarisi (deb/debian/bookworm/amd64, rpm/almalinux/9/x86_64, apk/alpine/3.21/x86_64, pacman/arch/rolling/x86_64,
  *    win/x64). Teşhis kesin değilse (paket biçimi ile araç çelişiyor, os-release yok, bilinmeyen mimari) karar BELIRSIZ:
- *    betik hiçbir şey kurmaz, olguları kullanıcıya gösterir. Desteklenmeyen sistemde (Windows 7 / Server 2008 R2,
- *    PowerShell 3 öncesi, .NET 4.5 öncesi) karar DESTEKSIZ.
+ *    betik hiçbir şey kurmaz, olguları kullanıcıya gösterir. Desteklenmeyen sistemde (ör. Windows 7 / Server
+ *    2008 R2'den eski; sınır eklentinin kararındadır, WindowsEnroll::decide) karar DESTEKSIZ.
  *
  * Windows'ta görünen ad CurrentBuildNumber tablosundan (ProductName Windows 11'de hâlâ "Windows 10" der), istemci/sunucu
  * ProductType'tan okunur; paket kararı ada değil yeteneğe bağlıdır (yapı, mimari, PowerShell, .NET). Yeni bir yapı adı

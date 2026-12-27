@@ -272,6 +272,12 @@ def unsupported_text(what: str, family: str) -> str:
             "(bkz. platforms/catalog.json — işletim sistemi Düzenle ▸ İşletim sistemi ile değiştirilebilir).")
 
 
+# Windows 7 / Server 2008 R2'de hiç bulunmayan komutların (zamanlanmış görev, güvenlik duvarı, bağlantı listesi) Ankamon'daki karşılıkları:
+# Windows eklentisinin «Windows 7 uyumluluk paketini kur» hazır komutu bu dizine koyar, PowerShell gerekince kendisi yükler (kullanıcı
+# isteği 2026-12-27). Modül yoluna yalnız Ankamon'un oturumları ekler; bilgisayardaki öteki programlar görmez. Dizin yoksa etkisizdir.
+POWERSHELL_MODULES = ("$m = \"$env:ProgramFiles\\Ankamon\\Moduller\"; if ((Test-Path $m) -and $env:PSModulePath -notlike \"*$m*\") "
+                      "{ $env:PSModulePath += \";$m\" }")
+
 # PowerShell betiklerinin ilk satırları: çıktı UTF-8. Windows 8/8.1 ve Server 2012/2012 R2'deki PowerShell 3-4 çıktı yazıcısını
 # betikten önce OEM kod sayfasıyla kurar ve OutputEncoding'i sonradan dinlemez: Türkçe çıktı «g�nderiliyor» oluyordu (Server
 # 2012 R2'de ölçüldü 2026-12-25). Yalnız o sürümlerde, kurulmuş yazıcının kodlaması yerinde değiştirilir; olmazsa eskisi sürer.
@@ -281,7 +287,7 @@ POWERSHELL_UTF8 = (
     "$w = $o.GetType().GetField('_out', $f).GetValue($o); $t.GetField('encoding', $f).SetValue($w, $u); "
     "$t.GetField('encoder', $f).SetValue($w, $u.GetEncoder()); $t.GetField('byteBuffer', $f).SetValue($w, "
     "(New-Object byte[] ($u.GetMaxByteCount($t.GetField('charLen', $f).GetValue($w))))) } } catch { } }\n"
-    "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8")
+    "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n" + POWERSHELL_MODULES)
 
 
 def powershell_command(script: str) -> str:
@@ -331,9 +337,12 @@ def powershell_agent(script: str) -> tuple[str, bytes]:
 POWERSHELL_LINE = 8000
 # Windows 8/8.1 ve Server 2012/2012 R2 ile gelen .NET 4.5'in konsol okuyucusu, girdi ~32 KB'ı geçince borudaki veriyi görmeyip
 # sonsuza dek bekliyor; bağlantı 75 sn sonra «bağlantı çıkış kodu 255» ile düşüyordu (Server 2012 R2'de ölçüldü 2026-12-24:
-# 160 KB'ta 3/3 takıldı, aynı boru doğrudan okununca 6/6 geçti). Yalnız o sürümlerde (6.2, 6.3) girdi tutamacı doğrudan okunur.
+# 160 KB'ta 3/3 takıldı, aynı boru doğrudan okununca 6/6 geçti). Windows 7 / Server 2008 R2'de de .NET 4 ile çalışan PowerShell (3-5.1)
+# aynı biçimde takılıyor: log istemcisi ve sensör kurulumu 180 sn sonra «zaman aşımı» ile bitiyordu (Windows 7 + PowerShell 5.1'de
+# ölçüldü 2026-12-27); PowerShell 2.0 (.NET 2.0) takılmaz. Windows 6.x'te .NET 4 varsa girdi tutamacı doğrudan okunur.
 POWERSHELL_BOOT = (
-    "$i = $null; $v = [Environment]::OSVersion.Version; if ($v.Major -eq 6 -and $v.Minor -ge 2) { "
+    POWERSHELL_MODULES + "; "
+    "$i = $null; if ([Environment]::OSVersion.Version.Major -eq 6 -and [Environment]::Version.Major -ge 4) { "
     "$h = [Console].GetProperty('ConsoleInputHandle', [Reflection.BindingFlags]'NonPublic,Static'); "
     "if ($h) { $i = New-Object IO.FileStream([IntPtr]$h.GetValue($null, $null), [IO.FileAccess]'Read') } }; "
     "if (!$i) { $i = [Console]::OpenStandardInput() }; "

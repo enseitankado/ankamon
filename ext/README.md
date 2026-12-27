@@ -52,7 +52,7 @@ ext/<ad>/
 ├── worker/
 │   ├── tasks.py                   TASKS = [run(conn) tanımlayan modüller]
 │   ├── job_hooks.py               JOB_DONE / JOB_FINISHED = {hazır işlem id: fn}
-│   ├── job_types.py               JOB_TYPES = {görev türü: fn(conn, job, hedef)}, JOB_RUNNERS (runner)
+│   ├── job_types.py               JOB_TYPES = {görev türü: fn(conn, job, hedef)}, JOB_RUNNERS, ACTION_RUNNERS (runner)
 │   ├── anomaly_rules.py           RULES = [sürekli izleme kuralları] (tür adları anomaly_kinds.json'da)
 │   ├── device_probes.py           cihaz yoklamalarına parçalar (ACCOUNT_PROBES, SESSION_PARTS, FACT_PARTS)
 │   ├── hw_identity.py             donanım sınıfı sağlayıcısı (MAC/anakart → bilinen akıllı tahta modeli)

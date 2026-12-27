@@ -61,7 +61,8 @@ _BOOT = "$s = $input | Out-String; iex ([Text.Encoding]::UTF8.GetString([Convert
 # DİKKAT: dış betikte tek tırnaklı here-string içine gömülür — hiçbir satır '@ ile başlamamalı; satır başı # yorum sayılıp atılır.
 _INNER = r"""
 param([string]$b)
-$u = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))
+# Ad $u OLMAZ: PowerShell harf büyüklüğü ayırmaz, aşağıdaki $U (sınıf) adresi eziyordu (2026-12-27).
+$adres = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))
 try {
   Add-Type -AssemblyName System.Windows.Forms
   Add-Type -Namespace AnkamonWebAc -Name U -MemberDefinition @"
@@ -79,7 +80,7 @@ public struct RECT { public int L, T, R, B; }
 "@
 } catch {
   # Kısıtlı dil kipi (AppLocker/WDAC): yerel çağrı yok — site yine açılır, tam ekran yapılamaz.
-  try { Start-Process $u } catch { exit 12 }
+  try { Start-Process $adres } catch { exit 12 }
   exit 13
 }
 $U = [AnkamonWebAc.U]
@@ -111,7 +112,7 @@ function Front($h) {
   return ($U::GetForegroundWindow() -eq $h)
 }
 $before = $U::GetForegroundWindow()
-try { Start-Process $u } catch { exit 12 }
+try { Start-Process $adres } catch { exit 12 }
 $win = [IntPtr]::Zero
 $t0 = Get-Date
 while (((Get-Date) - $t0).TotalSeconds -lt 12) {

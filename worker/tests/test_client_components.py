@@ -3,6 +3,7 @@
 """İstemci bileşen sürümleri (kullanıcı isteği 2026-12-21): katalog özetleri güncel mi (kaynak değişip sürüm artmadıysa düşer),
 cihaz izlerinin ayrıştırılması ve iz yazan betikler. python3 -I worker/tests/test_client_components.py"""
 
+import glob
 import importlib.util
 import json
 import os
@@ -39,7 +40,9 @@ class KatalogTest(unittest.TestCase):
             self.assertRegex(c["date"], r"^\d{4}-\d\d-\d\d$")
             self.assertTrue(c.get("title") and c.get("refresh"), key)
             if c.get("action"):
-                self.assertTrue(os.path.isdir(os.path.join(REPO, "actions", c["action"])), c["action"])
+                # Yalnız bir eklentide bulunan hazır işlem de olur (ör. windows-7-uyum).
+                self.assertTrue(glob.glob(os.path.join(REPO, "actions", c["action"])) or
+                                glob.glob(os.path.join(REPO, "ext", "*", "actions", c["action"])), c["action"])
         self.assertIn(("linux", "node-exporter"), seen)
         self.assertEqual(components.for_action("node-exporter", "linux")["id"], "node-exporter")
         self.assertIsNone(components.for_action("reboot", "linux"))

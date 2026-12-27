@@ -131,7 +131,7 @@ class LogClientCacheTest(unittest.TestCase):
             self.assertEqual(lcc.ready(), {})
 
     def test_pinned_hashes_are_sha256(self):
-        self.assertEqual(set(REAL_PINNED), {"x64", "x86", "arm64"})
+        self.assertEqual(set(REAL_PINNED), {"x64", "x86", "arm64", "eski-x64", "eski-x86"})   # eski-*: Windows 7 / Server 2008 R2
         for arch, (package, sha) in sorted(REAL_PINNED.items()):
             self.assertRegex(sha, r"^[0-9a-f]{64}$", arch)
             self.assertIn(package, ("win64", "win32", "winarm64"))
@@ -224,6 +224,11 @@ class LogClientScriptsTest(unittest.TestCase):
         self.assertIn("AddDays(-30)", ps)
         self.assertIn("Kaldirildi", self._read("client-unenroll/logs.ps1"))
         self.assertIn("Kaldirildi", ps)
+
+    def test_inputs_without_any_channel_are_left_out(self):
+        # Defender'ı olmayan Windows Server'da log istemcisi açılmıyordu (15007; 2026-12-27): süzgeç, girişler yazılmadan önce uygulanır.
+        text = open(os.path.join(EXT, "actions", "syslog-target", "run.ps1"), encoding="utf-8").read()
+        self.assertLess(text.index("AnkLog-KanalVar $_"), text.index("function AnkLog-Ayar"))
 
     def test_service_name_consistent(self):
         for rel in ("actions/syslog-target/run.ps1", "actions/syslog-test/run.ps1", "client-unenroll/logs.ps1"):

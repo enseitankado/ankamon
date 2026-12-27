@@ -114,7 +114,8 @@ def marker_value(component: dict, installed_at: int | None = None) -> str:
 
 
 def mark_body(component: dict, family: str) -> str | None:
-    """Cihaza izi yazan kısa betik (Linux: bash, Windows: PowerShell); başka aile için None. Kurulma anını cihazın saati verir."""
+    """Cihaza izi yazan kısa betik (Linux: bash, Windows: PowerShell); başka aile için None. Kurulma anını cihazın saati verir
+    (ToUnixTimeSeconds .NET 4.6 ister: Windows 7'nin PowerShell 2.0'ında iz hiç yazılmıyordu)."""
     cid = component["id"]
     value = marker_value(component)
     if family == "linux":
@@ -122,7 +123,7 @@ def mark_body(component: dict, family: str) -> str | None:
                 f"&& chmod 644 \"$d/{cid}.tmp\" && mv -f \"$d/{cid}.tmp\" \"$d/{cid}\"")
     if family == "windows":
         return (f"$k = '{WINDOWS_KEY}'; if (-not (Test-Path $k)) {{ New-Item -Path $k -Force | Out-Null }}; "
-                f"Set-ItemProperty -Path $k -Name '{cid}' -Value ('{value}' + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds())")
+                f"Set-ItemProperty -Path $k -Name '{cid}' -Value ('{value}' + [int64]([datetime]::UtcNow - [datetime]'1970-01-01').TotalSeconds)")
     return None
 
 

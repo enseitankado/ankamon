@@ -115,12 +115,12 @@ final class JobsApi
     /**
      * «İstemciyi kaldır» görevinin (göç 096) Ankamon'dan çıkarılmış hedefleri: cihaz kaydı silinince job_targets satırı
      * CASCADE gider; hedef görev penceresinde adıyla ve sonucuyla kalsın diye device_unenrollments'tan eklenir (UNION; yer
-     * tutucu: görev kimliği). $full: show() sütunları (çıktı, ilerleme), değilse events() sütunları.
+     * tutucu: görev kimliği). $full: show() sütunları (çıktı dahil), değilse events() sütunları.
      */
     private static function unenrolledTargets(bool $full): string
     {
         return " UNION ALL SELECT u.former_device_id, u.former_device_id, COALESCE(NULLIF(u.name, ''), host(u.ip)), host(u.ip),
-                    u.status, NULL::int" . ($full ? ', u.output, NULL::jsonb' : '') . '
+                    u.status, NULL::int" . ($full ? ', u.output' : '') . ', NULL::jsonb
              FROM device_unenrollments u WHERE u.job_id = ?';
     }
 
@@ -180,12 +180,13 @@ final class JobsApi
         );
         $targets = Db::all(
             "SELECT t.device_id, t.device_id AS board_id, COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip)) AS device, host(b.ip) AS ip,
-                    t.status, t.exit_code
+                    t.status, t.exit_code, CASE WHEN t.status = 'running' THEN t.progress END AS progress
              FROM job_targets t JOIN devices b ON b.id = t.device_id
              WHERE t.job_id = ?" . self::unenrolledTargets(false) . " ORDER BY device",
             [$job['id'], $job['id']]
         );
-        return ['job' => $job, 'targets' => $targets, 'events' => $events];
+        // Ara adım: canlı çıktı penceresi uzun adımlarda sırayı ve geçen süreyi gösterir (kullanıcı isteği 2026-12-27).
+        return ['job' => $job, 'targets' => self::decodeProgress($targets), 'events' => $events];
     }
 
     /**

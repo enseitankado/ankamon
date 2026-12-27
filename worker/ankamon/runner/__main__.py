@@ -91,6 +91,7 @@ _SERVER_TYPE_EXT: dict[str, str] = {}
 # Eklentilerin hazır işlem ortam sağlayıcıları (job_types.py SERVER_ENV = {ad: fn(aile) → {AD: değer}}; _load_ext_job_types
 # doldurur): action.json "server_env" adını çekirdek sağlayıcılarıyla birlikte arar (_SERVER_ENV; çekirdeğinki önce gelir).
 _EXT_SERVER_ENV: dict = {}
+_EXT_ACTION_RUNNERS: dict = {}     # eklentinin yürüttüğü hazır işlemler (job_types.py ACTION_RUNNERS)
 
 
 def _load_ext_job_types() -> tuple[dict, dict, dict, dict]:
@@ -106,6 +107,10 @@ def _load_ext_job_types() -> tuple[dict, dict, dict, dict]:
     etkin eklentilerin parçalarını çağırır (_run_server_parts).
     SERVER_ENV = {ad: fn(aile) → {AD: değer}}: hazır işlemin action.json "server_env" sağlayıcısı (ör. Windows eklentisinin
     log istemcisi önbelleği — «Log sunucusunu ayarla»nın Windows betiğine paket adresi ve özetleri); _EXT_SERVER_ENV'e yazılır.
+    ACTION_RUNNERS = {hazır işlem kimliği: fn(conn, job, hedef, user, password, body=, events=, run_action=) → sonuç}: tek bağlantıya
+    sığmayan hazır işlemin (ör. bilgisayarı yeniden başlatıp süren kurulum) bir cihazdaki yürütmesini eklenti üstlenir; form, onay,
+    zamanlama, süzgeç ve sonuç kaydı çekirdekte kalır (kullanıcı isteği 2026-12-27). body aile betiğidir; run_action(kimlik, değerler,
+    başlarken) aynı işte başka bir hazır işlemi çalıştırır → (başlık, sonuç). Sonuçta "mark": False → bileşen sürüm izi yazılmaz.
     CLIENT_LIFECYCLE = {aile: {"install": fn(conn, hedef) → sonuç, "update": fn(conn, hedef) → sonuç, "detect": fn(ip) → bool}}:
     «İstemci kur» / «İstemci güncelle» hazır komutlarının o aileye özel uygulaması (kullanıcı isteği 2026-12-25; Windows'unki Windows
     eklentisinde) — executor.client_lifecycle.FAMILIES'e yazılır (sözleşme orada).
@@ -135,6 +140,7 @@ def _load_ext_job_types() -> tuple[dict, dict, dict, dict]:
             for core_type, fn in (getattr(mod, "SERVER_JOB_PARTS", {}) or {}).items():
                 parts.setdefault(core_type, []).append((os.path.basename(os.path.dirname(worker_dir)), fn))
             _EXT_SERVER_ENV.update(getattr(mod, "SERVER_ENV", {}) or {})
+            _EXT_ACTION_RUNNERS.update(getattr(mod, "ACTION_RUNNERS", {}) or {})
             for family, impl in (getattr(mod, "CLIENT_LIFECYCLE", {}) or {}).items():
                 client_lifecycle.register(family, os.path.basename(os.path.dirname(worker_dir)), impl)
         except Exception:
@@ -235,6 +241,25 @@ def _job_text(job, family: str = "linux", disabled: frozenset[str] = frozenset()
             except Exception:  # noqa: BLE001 — sağlayıcı hatası işlemi düşürmesin (betik değişkensiz de çalışır)
                 log.exception("server_env sağlayıcısı hatası: %s", name)
     return script, env, timeout
+
+
+def _run_sub_action(conn, device: dict, user: str, password: str, family: str, disabled: frozenset[str], ev, action: str, values: dict,
+                    on_start) -> tuple[str, dict]:
+    """Eklentinin yürüttüğü hazır işlemin (ACTION_RUNNERS) aynı cihazda, aynı işin içinde çalıştırdığı başka hazır işlem: betik, ortam,
+    bileşen izi ve log denetimi tek başına çalıştırılmış gibidir. Döner: (işlemin adı, sonuç)."""
+    spec = {"type": "action", "title": action, "params": {"action": action, "values": values}}
+    title = _action_def(spec).get("title") or action
+    on_start(title)
+    body, env, timeout = _job_text(spec, family, disabled)
+    since = conn.execute("SELECT clock_timestamp() AS t").fetchone()["t"]
+    result = stream.run(device, user, password, body=body, env=env, timeout=timeout, events=ev, shell=platforms.shell(family) or "bash")
+    if result["status"] == "ok":
+        comp = components.for_action(action, family, disabled)
+        if comp and components.mark(device, user, password, comp, family, ev):
+            components.store_mark(conn, device["device_id"], comp)
+        if action in _LOG_ACTIONS:
+            _report_log_arrival(conn, device, family, env, since, ev)
+    return title, result
 
 
 def _platform_skip(job, family: str, disabled: frozenset[str] = frozenset()) -> str | None:
@@ -503,6 +528,11 @@ def _run_job(job) -> None:
                                     result = {"status": "unreachable", "rc": None, "output": f"Araç kopyalanamadı: {e}"}
                                     break
                             started_at = wconn.execute("SELECT clock_timestamp() AS t").fetchone()["t"]
+                            if result is None and action in _EXT_ACTION_RUNNERS:
+                                # Yürütmeyi eklenti üstlenir (bkz. _load_ext_job_types ACTION_RUNNERS)
+                                result = _EXT_ACTION_RUNNERS[action](
+                                    wconn, job, t, user, password, body=body, events=ev,
+                                    run_action=lambda a, v, s: _run_sub_action(wconn, t, user, password, family, disabled, ev, a, v, s))
                             if result is None and _use_gate(action, family):
                                 # Kullanıcı/oturum'un hazır işlemleri Ansible kapısından, betik standart girdiden (parola
                                 # komut satırına düşmez) — kullanıcı isteği 2026-12-10.
@@ -530,7 +560,7 @@ def _run_job(job) -> None:
                                         log.exception("işlem bitiş kancası hatası: %s", action)
                         # İstemci bileşeninin sürüm izi (kullanıcı isteği 2026-12-21; executor/components.py): işlem bir bileşen
                         # kuruyorsa (katalogdaki "action") cihaza sürüm/tarih izi yazılır, God mode ▸ İstemci sekmesi okur.
-                        if result["status"] == "ok":
+                        if result["status"] == "ok" and result.get("mark", True):
                             comp = components.for_action(action, family, disabled)
                             if comp and components.mark(t, user, password, comp, family, ev):
                                 components.store_mark(wconn, t["device_id"], comp)

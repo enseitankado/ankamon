@@ -70,9 +70,10 @@ class TaskmgrAgentLookupTest(unittest.TestCase):
         self.assertIn("ReadLine()", body)
 
     def test_bootstrap_avoids_net45_console_reader(self):
-        # Server 2012 R2: .NET 4.5 konsol okuyucusu ~32 KB'tan uzun betikte takılıyordu (2026-12-24); öteki sürümler eskisi gibi okur.
+        # .NET 4'ün Windows 6.x'teki konsol okuyucusu ~32 KB'tan uzun betikte takılıyordu (Server 2012 R2 2026-12-24, Windows 7 +
+        # PowerShell 5.1 2026-12-27); öteki sürümler eskisi gibi okur.
         boot = platforms.POWERSHELL_BOOT
-        self.assertIn("$v.Major -eq 6 -and $v.Minor -ge 2", boot)
+        self.assertIn("OSVersion.Version.Major -eq 6 -and [Environment]::Version.Major -ge 4", boot)
         self.assertIn("ConsoleInputHandle", boot)
         self.assertIn("if (!$i) { $i = [Console]::OpenStandardInput() }", boot)
 

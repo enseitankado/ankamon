@@ -64,5 +64,12 @@ syslog-target'ın Windows betiğine log istemcisi (Fluent Bit) paketinin adresin
 sürücüsü paketlerinin adresini ve özetlerini verir (`ext/windows/worker/hwmon_cache.py`). Eklenti kapalıysa sağlayıcı yoktur,
 işlem değişkensiz çalışır.
 
+Tek bağlantıya sığmayan işlem (ör. bilgisayarı yeniden başlatıp süren kurulum): eklenti bir hazır işlemin cihazdaki yürütmesini
+üstlenebilir — `ext/<ad>/worker/job_types.py` `ACTION_RUNNERS = {kimlik: fn(conn, job, hedef, user, password, body=, events=,
+run_action=) → {status, rc, output}}`. Form, onay, zamanlama, işletim sistemi süzgeci ve sonuç kaydı çekirdekte kalır;
+`run_action(kimlik, değerler, başlarken)` aynı işte başka bir hazır işlemi çalıştırır; sonuçta `"mark": False` bileşen izini
+yazdırmaz. Ör. `windows-7-uyum` (`ext/windows/worker/win7_uyum.py`). Uzun adımda çıktı satırı yerine hedefin ara adımı güncellenir
+(`executor/target_steps.py`): canlı çıktı penceresi adım çubuğunda gösterir.
+
 İstemcide kalıcı iz bırakan işlem `platforms/client-components.json`'a (ya da eklentinin kataloğuna) bileşen olarak yazılır;
 betiği değişince bileşenin sürümü artırılır (bkz. platforms/README.md «İstemci bileşenleri»).

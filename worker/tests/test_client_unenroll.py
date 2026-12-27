@@ -204,12 +204,15 @@ class PowerShell2Test(unittest.TestCase):
 
     def test_actions_avoid_powershell_5_only_calls(self):
         """Windows 8.1 / Server 2012 R2 (PowerShell 4) hazır komutları da çalıştırır (istemci denetimi 2026-12-25): orada
-        Invoke-RestMethod'un -UseBasicParsing parametresi, New-ScheduledTaskTrigger nesnesinin Delay özelliği yoktur."""
+        Invoke-RestMethod'un -UseBasicParsing parametresi, New-ScheduledTaskTrigger nesnesinin Delay özelliği yoktur. Aynı satırda
+        Windows 7 koşulu («-lt [version]'6.2'») olan satır sayılmaz: orada tetikleyiciyi Ankamon'un uyum modülü verir. Yalnız Windows
+        7'de çalışan windows-7-uyum da sayılmaz (tetikleyicisi COM nesnesi, Delay'i vardır)."""
         kok = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         kotu = re.compile(r"Invoke-RestMethod[^|]*-UseBasicParsing|\.Delay\s*=|::new\(", re.I)
-        for p in [p for d in ("actions/*", "agent", "session") for p in glob.glob(os.path.join(kok, "ext/windows", d, "*.ps1"))]:
+        for p in [p for d in ("actions/*", "agent", "session") for p in glob.glob(os.path.join(kok, "ext/windows", d, "*.ps1"))
+                  if "windows-7-uyum" not in p]:
             with open(p, encoding="utf-8-sig") as f:
-                satirlar = [n for n, x in enumerate(f, 1) if not x.lstrip().startswith("#") and kotu.search(x)]
+                satirlar = [n for n, x in enumerate(f, 1) if not x.lstrip().startswith("#") and "-lt [version]'6.2'" not in x and kotu.search(x)]
             self.assertEqual(satirlar, [], os.path.relpath(p, kok))
 
 

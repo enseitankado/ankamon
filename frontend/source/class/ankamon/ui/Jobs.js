@@ -91,6 +91,14 @@ qx.Class.define("ankamon.ui.Jobs", {
         row.add(barLabel);
         win.add(row);
       }
+      // Süren cihazın anlık adımı (worker job_targets.progress: adım sırası, yüzde, geçen süre): çıktı satırı üretmeyen uzun adımda
+      // pencere donmuş görünmesin (kullanıcı isteği 2026-12-27). Adım bildirmeyen görevlerde satır hiç görünmez.
+      const stepRow = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" })).set({ visibility: "excluded" });
+      const stepBar = new ankamon.ui.StepProgressBar().set({ height: 14, width: 180, allowGrowX: false });
+      const stepLabel = new qx.ui.basic.Label("");
+      stepRow.add(stepBar);
+      stepRow.add(stepLabel, { flex: 1 });
+      win.add(stepRow);
       let downloads = null;
       if (opts.downloads) {
         downloads = new qx.ui.basic.Label("").set({ rich: true, selectable: true, visibility: "excluded" });
@@ -212,6 +220,25 @@ qx.Class.define("ankamon.ui.Jobs", {
         render();
       });
 
+      const renderStep = targets => {
+        const withStep = targets.filter(t => t.status === "running" && t.progress && t.progress.text);
+        const t = withStep.find(x => x.device_id === selected) || withStep[0];
+        stepRow.setVisibility(t ? "visible" : "excluded");
+        if (!t) {
+          return;
+        }
+        // Çubuk yalnız adım sayısı biliniyorsa; seçilen cihaz değişince baştan başlar.
+        const p = t.progress;
+        const counted = p.n > 1;
+        stepBar.setVisibility(counted ? "visible" : "excluded");
+        if (counted) {
+          const m = ankamon.ui.StepProgressBar.measure([t]);
+          stepBar.track(m.base, m.ceil, t.device_id);
+        }
+        const others = withStep.length > 1 && selected === "all" ? ` · +${withStep.length - 1} cihaz` : "";
+        stepLabel.setValue((targets.length > 1 ? t.device + " — " : "") + (counted ? `Adım ${Math.min(p.i + 1, p.n)}/${p.n}: ` : "") + p.text + others);
+      };
+
       const tick = async () => {
         if (stop) {
           return;
@@ -320,6 +347,7 @@ qx.Class.define("ankamon.ui.Jobs", {
           render();
         }
 
+        renderStep(res.targets);
         const done = res.targets.filter(t => !["queued", "running"].includes(t.status)).length;
         const running = res.job.status === "queued" || res.job.status === "running";
         if (bar && res.targets.length) {
