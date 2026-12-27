@@ -88,9 +88,11 @@ NAMES = {
 
 # Elle çizilmiş 24×24 dolgu yolları (kümede uygun karşılığı olmayan simgeler). Üretici bunları da IconSet.js'e ve yazı tipine
 # yazar; tema deposundan GELMEZ. architecture: kat/bina planı — üstten görünüm (dış duvarlar, kapı boşluklu iç duvar ve sağ
-# kanadı bölen duvar; kullanıcı isteği 2026-12-22, eski «şehir silueti» yerine daha anlaşılır bir plan simgesi).
+# kanadı bölen duvar; kullanıcı isteği 2026-12-22, eski «şehir silueti» yerine daha anlaşılır bir plan simgesi). plug: elektrik fişi —
+# dizüstü prize takılı (kullanıcı isteği 2026-12-27).
 CUSTOM = {
     "architecture": "M2 2H22V3.5H2ZM2 20.5H22V22H2ZM2 2H3.5V22H2ZM20.5 2H22V22H20.5ZM11.25 3.5H12.75V10H11.25ZM11.25 13H12.75V20.5H11.25ZM12.75 11.25H20.5V12.75H12.75Z",
+    "plug": "M7.25 1.5H9.25V7.5H7.25ZM14.75 1.5H16.75V7.5H14.75ZM4.5 7.5H19.5V9.5H18.5V12C18.5 15.25 16.1 17.95 13 18.42V22.5H11V18.42C7.9 17.95 5.5 15.25 5.5 12V9.5H4.5Z",
 }
 
 # Metindeki simge karakteri → ad. Üçüncü değer: em'e göre boy (yazı içinde ok ve noktalar daha küçük).
@@ -204,7 +206,7 @@ qx.Class.define("ankamon.ui.IconSet", {{
     lines += [f'const MIC_ICON = "{svg("microphone")}";', f'const CAM_ICON = "{svg("webcam")}";']
     # Alt bar göstergeleri metin etiketi yerine simgeyle (kullanıcı isteği 2026-12-22; etiket ipucunda).
     lines += ["const STAT_ICON = {"] + [f'  {k}: "{svg(v)}",' for k, v in {"cpu": "cpu", "mem": "memory", "disk": "disk", "fan": "fan",
-                                                                         "battery": "battery"}.items()] + ["};"]
+                                                                         "battery": "battery", "plug": "plug"}.items()] + ["};"]
     page = ROOT / "docker/rootfs/screen/index.html"
     text, n = re.subn(r"(// <simge-seti>[^\n]*\n).*?(// </simge-seti>)", lambda m: m[1] + "\n".join(lines) + "\n" + m[2], page.read_text(), flags=re.S)
     assert n == 1, "screen/index.html simge bloğu bulunamadı"

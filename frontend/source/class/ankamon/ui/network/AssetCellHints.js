@@ -141,8 +141,8 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
       fan_rpm: "Fanın dakikadaki dönüş sayısı. Anakart sensör sürücüsü yüklüyse ('Metrik izlemeyi kur') okunur. 0 RPM: fan şu an " +
         "dönmüyor (dizüstülerde işlemci serinken olağandır). Dizüstülerde yalnız BIOS'u fan devrini bildiren modellerde gelir.",
       battery_v: "Anakarttaki saat pilinin (CMOS) voltajı. Düşükse (yaklaşık 2,8 V altı) tarih/BIOS ayarları kaybolabilir; anakart sensöründen okunur. " +
-        "Dizüstülerde bu sensör bulunmadığından boş kalır.",
-      charge: "Dizüstü pilinin doluluğu ve o an prize takılı olup olmadığı. 'Metrik izlemeyi kur' ile kurulan ölçüm programı bilgisayarın " +
+        "«ölçülemiyor»: bilgisayarın donanımı bu voltajı bildirmiyor (dizüstülerin çoğunda bu sensör yoktur).",
+      charge: "Dizüstü pilinin doluluğu; fiş simgesi: prize takılı. 'Metrik izlemeyi kur' ile kurulan ölçüm programı bilgisayarın " +
         "pil sürücüsünden okur. Pilsiz bilgisayarda boş kalır.",
       sensors: "Bu cihazdan sensör verisi (işlemci, bellek, disk, sıcaklık, fan…) geliyor mu? 'Metrik izlemeyi kur' ile cihaza " +
         "kurulan ölçüm programı (node_exporter) dakikada bir okunur. Var: son 24 saatte veri geldi. Yok: gelmedi (program " +

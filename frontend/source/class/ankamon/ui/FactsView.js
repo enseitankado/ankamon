@@ -177,8 +177,13 @@ qx.Class.define("ankamon.ui.FactsView", {
         const now = s.value === null ? '<span style="opacity:.6">şu an ölçüm yok</span>' : this.__badge(fmt(s.value) + note, kind(s.value));
         const range = s.min === null ? "" : ` &nbsp;·&nbsp; en düşük ${esc(fmt(s.min))}${when(s.min_at)}` +
           ` &nbsp;·&nbsp; en yüksek ${esc(fmt(s.max))}${when(s.max_at)}`;
-        row(label, { html: now + range });
+        const plug = ac > 0 ? ankamon.ui.IconSet.svg("plug", 14, "display:inline-block;vertical-align:-2px;margin-left:4px") : "";
+        row(label, { html: now + plug + range });
       });
+      // Dizüstülerin çoğunda voltajı ölçen yonga yoktur; boş bırakmak «gelmiyor» sanılıyordu (kullanıcı bildirimi 2026-12-27).
+      if (sensors.charge_pct && !sensors.battery_v) {
+        row("CMOS pili", "Ölçülemiyor: bu bilgisayarın donanımı BIOS pilinin voltajını bildirmiyor");
+      }
       if (!sensors.fan_rpm && !sensors.battery_v && !sensors.charge_pct) {
         row("Not", "Fan devri, CMOS pili ve anakart sıcaklığı için \"Metrik izlemeyi kur (fan/pil/anakart sensörleri dahil)\" hazır komutunu çalıştırın");
       }

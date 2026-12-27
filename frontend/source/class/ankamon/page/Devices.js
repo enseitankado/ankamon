@@ -130,7 +130,7 @@ qx.Class.define("ankamon.page.Devices", {
       { id: "case_temp", live: true, label: "Kasa", hint: "Kasa sıcaklığı", width: 100 },
       { id: "disk_temp", live: true, label: "Disk", hint: "Disk sıcaklığı", width: 100 },
       { id: "fan_rpm", live: true, label: "Fan", hint: "Fan devri", width: 90 },
-      { id: "battery_v", live: true, label: "CMOS pili", width: 80 },
+      { id: "battery_v", live: true, label: "CMOS pili", width: 90 },
       // Dizüstü pili (kullanıcı isteği 2026-12-27): "%98 · prizde" / "%64 · pilde"; pilsiz bilgisayarda boş.
       { id: "charge", live: true, label: "Pil", hint: "Dizüstü pilinin doluluğu", width: 100 },
       // Son 24 saatte sensör verisi geldi mi — Var/Yok (Varlıklar'la aynı ölçüt; backend Core\DeviceSensors::lastSeenAll).
@@ -184,6 +184,9 @@ qx.Class.define("ankamon.page.Devices", {
     // "Wi-Fi" sütunu: erişim noktası olarak ayarlanmış cihaz yeşil + ipucu (bkz. ui.table.WifiRenderer, 2026-11-24).
     this.__table.getTableColumnModel().setDataCellRenderer(2 + this.__columns.findIndex(c => c.id === "wifi"),
       new ankamon.ui.table.WifiRenderer());
+    // "Pil" sütunu: prize takılı dizüstünde fiş simgesi (bkz. ui.table.LaptopChargeRenderer, 2026-12-27).
+    this.__table.getTableColumnModel().setDataCellRenderer(2 + this.__columns.findIndex(c => c.id === "charge"),
+      new ankamon.ui.table.LaptopChargeRenderer());
     // Hücre ipuçları: sütunun görevi ve verinin kaynağı (kullanıcı isteği 2026-11-12; bkz. ui.network.AssetCellHints).
     // Özel çiziciler (Durum, Oturum) atandıktan SONRA: onların kendi ipucu açıklamanın üstünde kalır.
     ankamon.ui.network.AssetCellHints.apply(this.__columns, ankamon.ui.network.AssetCellHints.DEVICES, {
@@ -529,6 +532,14 @@ qx.Class.define("ankamon.page.Devices", {
       ["disk_temp", "Disk sıcaklığı (HDD)"], ["fan", "Fan hızı"], ["battery", "CMOS pili"],
       ["charge", "Dizüstü pili"]
     ],
+
+    /** «CMOS pili» sütunu: gerilim; dizüstü donanımı bildirmiyorsa boş yerine «ölçülemiyor» (kullanıcı isteği 2026-12-27). */
+    cmosText(m) {
+      if (m.battery_v === null || m.battery_v === undefined) {
+        return m.charge_pct === null || m.charge_pct === undefined ? "" : "ölçülemiyor";
+      }
+      return m.battery_v.toFixed(2) + " V";
+    },
 
     /** «Pil» sütunu: dizüstü pilinin doluluğu ve güç kaynağı (MetricsApi charge_pct, ac_online); pil yoksa boş. */
     chargeText(m) {
@@ -1160,7 +1171,7 @@ qx.Class.define("ankamon.page.Devices", {
             F.percent(m.cpu_percent), F.percent(m.mem_percent), F.percent(m.disk_percent),
             mbit(m.net_rx_mbit), mbit(m.net_tx_mbit),
             unit(m.cpu_temp, " °C"), unit(m.case_temp, " °C"), unit(m.disk_temp, " °C"),
-            unit(m.fan_rpm, " RPM"), m.battery_v === null || m.battery_v === undefined ? "" : m.battery_v.toFixed(2) + " V",
+            unit(m.fan_rpm, " RPM"), ankamon.page.Devices.cmosText(m),
             ankamon.page.Devices.chargeText(m),
             device.sensors_at ? "Var" : "Yok",
             F.ago(device.last_seen_at), F.ago(device.last_log_at),

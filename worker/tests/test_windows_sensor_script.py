@@ -101,6 +101,7 @@ class SensorScript(unittest.TestCase):
         with open(SCRIPT, encoding="utf-8-sig") as f:
             text = f.read()
         cls.helpers = _between(text, "function Esc(", "function Hizli")
+        cls.lhm = _between(text, "function YongaAilesi(", "$epoch = New-Object")
         cls.fan = ("using System; using System.IO; using System.Reflection; using System.Collections; using System.Text;\n"
                    "using System.Diagnostics; using System.Runtime.InteropServices; using System.Threading;\n"
                    + _between(text, "public static class AnkFan", '\n"@'))
@@ -138,6 +139,13 @@ class SensorScript(unittest.TestCase):
         self.assertEqual(self.ps(ask).strip(), "[]")
         self.assertEqual(self.ps(ask, SAHTE_DENETLEYICI="iaStorA").strip(), "[iaStorA sürücüsü]")
         self.assertEqual(self.ps(ask, SAHTE_SUZGEC="partmgr,veracrypt").strip(), "[veracrypt süzgeci]")
+
+    def test_cmos_battery_voltage_comes_from_the_super_io_chip(self):
+        # LibreHardwareMonitor BIOS pilini «CMOS Battery» ya da «VBat» diye adlandırır; ikisi de Linux'taki gibi in8 olur.
+        for chip, name, tag in (("Nuvoton NCT6779D", "CMOS Battery", "platform_nct67_lhm"), ("ITE IT8728F", "VBat", "platform_it87_lhm")):
+            rows = "`n".join("`t".join(r) for r in (("SuperIO", chip, "Voltage", "Vcore", "0", "0.9"), ("SuperIO", chip, "Voltage", name, "8", "3.05")))
+            out = self.ps(self.helpers + self.lhm + f'\n$b = New-Object Text.StringBuilder; LhmIsle $b "{rows}"; $b.ToString()')
+            self.assertEqual([x for x in out.splitlines() if x and not x.startswith("#")], [f'node_hwmon_in_volts{{chip="{tag}",sensor="in8"}} 3.05'])
 
     def test_battery_metrics(self):
         ask = MOCKS + self.helpers + "\n$script:pilTasarim = PilTasarim; $b = New-Object Text.StringBuilder; Pil $b; $b.ToString()"
