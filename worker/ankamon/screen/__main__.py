@@ -58,7 +58,7 @@ from psycopg.types.json import Jsonb
 from .. import activity, db, platforms
 from ..executor import inputlock
 from ..executor.jobs import _device_access
-from . import audio, chat, logon_wake, perf, rdp_shadow, remote, scope_guard, shared_feed, taskmgr, vncauth
+from . import audio, chat, logon_wake, perf, remote, scope_guard, shared_feed, taskmgr, vncauth
 from .. import ext
 from .. import session_lock_guard
 
@@ -117,20 +117,6 @@ VNC_AUTOINSTALL_KEY = "screen_vnc_autoinstall"
 VNC_AUTOINSTALL_TITLE = "Ekran istemcisini kur — otomatik"
 VNC_PROGRAM = {"linux": "x11vnc", "windows": "ultravnc"}
 VNC_RETRY_AFTER_FAIL_MIN = 10       # başarısız otomatik kurulum bu kadar dakika yeniden denenmez
-# Windows ekranında ana yol RDP gölge (RDP Shadow), yedek UltraVNC (kullanıcı isteği 2026-12-27; araştırma
-# ankamon-dev/hafiza/ankamon-ekran-rdp-golge.md). Varsayılan KAPALI: açıkken Windows cihazda açık oturum RDP ile alınır,
-# oturumsuzluk/giriş ekranı/hata durumunda otomatik UltraVNC'ye düşülür (bkz. rdp_shadow.py, _start_rdp_or_none).
-SCREEN_RDP_KEY = "screen_rdp"
-
-
-def _rdp_enabled() -> bool:
-    """screen_rdp ayarı açık mı (varsayılan kapalı): Windows ekranında RDP gölge ana yol olsun mu. Kapalıysa bugünkü
-    UltraVNC yolu kullanılır — davranış birebir değişmez."""
-    with db.connect() as conn:
-        row = conn.execute("SELECT value FROM settings WHERE key = %s", (SCREEN_RDP_KEY,)).fetchone()
-    return row is not None and row["value"] is True
-
-
 _PROGRESS_RE = re.compile(r"^İlerleme %(\d{1,3}) \(([a-z]+)\)$")
 
 
@@ -203,8 +189,8 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
     family = "linux"
     ext_script: str | None = None
     vnc_passwords: tuple[str, str] | None = None
-    rdp_on = False                                   # Windows ekranı RDP gölge yoluyla mı (ayar açık; bkz. SCREEN_RDP_KEY)
-    _rdp: rdp_shadow.RdpHandle | None = None          # müdahalede açık RDP tutamağı (on_close'ta kapatılır)
+    screen_source = None                             # Windows ekranının ana yolunu veren eklenti modülü (ör. ext/windows RDP gölge); yoksa None → VNC
+    _src_handle = None                               # müdahalede açık eklenti ekran kaynağı tutamağı (on_close'ta kapatılır)
     # Müdahale sırasında cihazın fare + dokunmatiğini tutan ve tahtada bilgi bandı açan, bu bağlantıya bağlı SSH süreci ve onu
     # canlı tutan sinyal görevi (kullanıcı isteği 2026-12-10; bkz. executor/inputlock.py session_grab_command).
     lockproc: asyncio.subprocess.Process | None = None
@@ -244,9 +230,12 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             self.close(remote.CLOSE_UNSUPPORTED, why)
             return
         self.vnc_passwords = vncauth.passwords(int(device_id)) if self.ext_script else None
-        # Windows ekranı RDP gölge yoluyla mı: eklentide shadow-davet.ps1 var ve screen_rdp ayarı açıksa. Kapalı/yoksa
-        # bugünkü UltraVNC yolu (rdp_shadow.open çağrılmaz). Oturumsuzluk/hata durumunda RDP de VNC'ye düşer.
-        self.rdp_on = bool(self.ext_script and remote.shadow_script(self.ext_script)) and await asyncio.to_thread(_rdp_enabled)
+        # Windows ekranının ana yolu bir eklenti ekran kaynağından gelebilir (ör. ext/windows RDP gölge): koşulları (betik +
+        # ayar) sağlayan kaynak varsa onunla açılır, olmazsa/olmadığında bugünkü VNC yoluna düşülür — yoksa davranış birebir aynı.
+        self.screen_source = None
+        if self.ext_script:
+            self.screen_source = await asyncio.to_thread(
+                ext.screen_source, family, self.ext_script, device.get("ext_off") or frozenset())
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
         target = f"{ssh_user}@{device['ip']}"
         # Önizleme kutucukları (onlarca cihaz) günlüğü doldurmasın; yalnız tek cihaz izlemesi ve
@@ -270,11 +259,11 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             if _streams + shared_feed.active_count() - 1 >= MAX_STREAMS:
                 raise shared_feed.FeedRefused(4029, "limit")
             step = feed.key[1]   # tazelenen yayın istenenden büyük basamakta olabilir (bkz. shared_feed._shared_key)
-            if self.rdp_on:
-                # Ana yol: RDP gölge. golge-rdp konteyner-içi RFB sunar; çoğaltıcı ona bağlanır (local_upstream). Oturum yok /
-                # davet alınamadı / ilk kare gelmedi → handle None, aşağıdaki UltraVNC yoluna düşülür (session daima None:
-                # RDP yalnız açık oturumda, giriş ekranı VNC'nin işi).
-                handle = await self._rdp_open(target, env, False)
+            if self.screen_source is not None:
+                # Ana yol: eklenti ekran kaynağı (ör. RDP gölge). Kaynak konteyner-içi RFB sunar; çoğaltıcı ona bağlanır
+                # (local_upstream). Oturum yok / kaynak açılamadı → handle None, aşağıdaki VNC yoluna düşülür (session daima
+                # None: kaynak yalnız açık oturumda, giriş ekranı VNC'nin işi).
+                handle = await self._source_open(target, env, False)
                 if handle is not None:
                     await feed.start(handle.port, remote.PROFILES[step]["wait"], handle.dim, None, env,
                                      local_upstream=handle.port, extra_procs=handle.procs,
@@ -341,22 +330,22 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
         limit = int(remote.PROFILES[profile]["max_width"])
         return f"{limit}/{width}" if width > limit else None
 
-    async def _rdp_open(self, target: str, env: dict, control: bool) -> rdp_shadow.RdpHandle | None:
-        """Windows ekranının ana yolu: RDP gölge. screen_rdp açıkken denenir; cihazda açık oturum yoksa / davet alınamazsa
-        / golge-rdp görüntü getiremezse None döner ve çağıran bugünkü UltraVNC yoluna düşer (bkz. rdp_shadow.open)."""
-        return await rdp_shadow.open(self.ext_script, self.family, target, env,
-                                     ["sshpass", "-e", "ssh", *_SSH_OPTS], self.vnc_passwords[0], control)
+    async def _source_open(self, target: str, env: dict, control: bool):
+        """Windows ekranının ana yolu bir eklenti ekran kaynağından (ör. ext/windows RDP gölge): bir tutamak döner (konteyner-içi
+        RFB portu + süreçler: .port .dim .procs + async close()) ya da uymuyorsa None → çağıran bugünkü VNC yoluna düşer."""
+        return await self.screen_source.open(self.family, self.ext_script, target, env,
+                                             ["sshpass", "-e", "ssh", *_SSH_OPTS], self.vnc_passwords[0], control)
 
-    async def _pump_rdp(self, reader: asyncio.StreamReader):
-        """Müdahalede RDP yolu: golge-rdp (konteyner-içi RFB) → WebSocket. Tarayıcı → golge-rdp yönü on_message'ta self.writer
-        ile gider (golge-rdp standart RFB girdisini kabul eder; gate/cfilter gerekmez — düz, parolasız loopback)."""
+    async def _pump_source(self, reader: asyncio.StreamReader):
+        """Müdahalede eklenti ekran kaynağı yolu: kaynağın konteyner-içi RFB'si → WebSocket. Tarayıcı → kaynak yönü
+        on_message'ta self.writer ile gider (kaynak standart RFB girdisini kabul eder; gate/cfilter gerekmez — düz loopback)."""
         try:
             while data := await reader.read(65536):
                 await self.write_message(data, binary=True)
         except (tornado.websocket.WebSocketClosedError, ConnectionError, OSError):
             pass
         if self.ws_connection is not None:
-            self.close(shared_feed.CLOSE_FEED_ENDED, "rdp")
+            self.close(shared_feed.CLOSE_FEED_ENDED, "source")
 
     async def _start_remote(self, device_id: int, device: dict, user: str, env: dict, target: str,
                             profile: str, control: bool) -> tuple[int, str | None, str | None]:
@@ -435,13 +424,13 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             return
         _streams += 1
         self.counted = True
-        if self.rdp_on:
-            # Müdahale ana yolu: RDP gölge (yönet). golge-rdp konteyner-içi RFB'yi girdi kabul ederek sunar; tarayıcı doğrudan
-            # ona bağlanır (düz RFB, loopback — gate/cfilter yok). Oturum yok / davet alınamadı → handle None, aşağıdaki
-            # UltraVNC müdahale yoluna düşülür. (Linux fare/dokunmatik kilidi Windows'ta yok; RDP oturumu zaten tektir.)
-            handle = await self._rdp_open(target, env, True)
+        if self.screen_source is not None:
+            # Müdahale ana yolu: eklenti ekran kaynağı (yönet; ör. RDP gölge). Kaynak konteyner-içi RFB'yi girdi kabul ederek
+            # sunar; tarayıcı doğrudan ona bağlanır (düz RFB, loopback — gate/cfilter yok). Oturum yok / kaynak açılamadı →
+            # handle None, aşağıdaki UltraVNC müdahale yoluna düşülür. (Linux fare/dokunmatik kilidi Windows'ta yok.)
+            handle = await self._source_open(target, env, True)
             if handle is not None:
-                self._rdp = handle
+                self._src_handle = handle
                 self.session_state = None
                 if self.ws_connection is None:
                     await handle.close()
@@ -451,10 +440,10 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
                     reader, self.writer = await asyncio.open_connection("127.0.0.1", handle.port)
                 except OSError:
                     await handle.close()
-                    self._rdp = None
-                    self.close(4005, "rdp")
+                    self._src_handle = None
+                    self.close(4005, "source")
                     return
-                asyncio.ensure_future(self._pump_rdp(reader))
+                asyncio.ensure_future(self._pump_source(reader))
                 return
         try:
             port, _dim, self.session_state = await self._start_remote(device_id, device, user, env, target, "view", True)
@@ -638,13 +627,13 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
         proc = self.proc
         if proc and proc.returncode is None:
             proc.kill()  # SSH kapanınca cihazdaki x11vnc stdin'i kapanır ve kendiliğinden çıkar
-        rdp, self._rdp = self._rdp, None
-        if rdp is not None:
-            # Müdahalede açık RDP yolu: golge-rdp düz RFB'yi feed'siz sunduğundan writer'ı _leave kapatmaz; burada kapatıp
-            # ssh -L + golge-rdp süreçlerini öldür (paylaşılan RDP yayınında ise süreçler feed.stop/extra_procs ile ölür).
+        src, self._src_handle = self._src_handle, None
+        if src is not None:
+            # Müdahalede açık eklenti ekran kaynağı yolu: kaynak düz RFB'yi feed'siz sunduğundan writer'ı _leave kapatmaz;
+            # burada kapatıp ssh -L + kaynak süreçlerini öldür (paylaşılan yayında ise süreçler feed.stop/extra_procs ile ölür).
             if self.writer is not None and not self.writer.is_closing():
                 self.writer.close()
-            asyncio.ensure_future(rdp.close())
+            asyncio.ensure_future(src.close())
         self._release_input_lock()
 
 

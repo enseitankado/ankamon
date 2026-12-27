@@ -128,7 +128,7 @@ class ScreenFeed:
         self._server: asyncio.base_events.Server | None = None
         self._reflector: asyncio.subprocess.Process | None = None
         self._tunnels: set[asyncio.subprocess.Process] = set()
-        self._extra_procs: list = []   # RDP yolu: ssh -L + golge-rdp (bkz. start local_upstream); yayın kapanınca öldürülür
+        self._extra_procs: list = []   # eklenti ekran kaynağı yolu (ör. RDP gölge): kaynağın süreçleri (bkz. start local_upstream); yayın kapanınca öldürülür
         self._linger: asyncio.TimerHandle | None = None
         self._writers: set[asyncio.StreamWriter] = set()
         self.login_error: vncauth.VncAuthError | None = None
@@ -147,9 +147,9 @@ class ScreenFeed:
         vnc_password: cihazdaki sunucu parolalıysa (Windows UltraVNC) tünel cihaza bu parolayla oturum açar, çoğaltıcıya
         «güvenlik yok» sunar (bkz. vncauth.py). scale: çoğaltıcının küçültmesi (x11vnc -scale; Windows'ta sunucu
         küçültmediğinden önizleme kutucukları burada küçültülür).
-        local_upstream: RDP gölge yolu — çoğaltıcı cihaza değil, bu konteyner-içi RFB portuna (golge-rdp sunar) bağlanır;
-        ssh tüneli ve VNC oturumu kurulmaz. extra_procs: o yolun süreçleri (ssh -L, golge-rdp); biri çıkınca ya da yayın
-        kapanınca öldürülür (bkz. rdp_shadow.py)."""
+        local_upstream: eklenti ekran kaynağı yolu (ör. RDP gölge) — çoğaltıcı cihaza değil, bu konteyner-içi RFB portuna
+        (kaynak sunar) bağlanır; ssh tüneli ve VNC oturumu kurulmaz. extra_procs: o yolun süreçleri; biri çıkınca ya da yayın
+        kapanınca öldürülür (kaynağı veren eklenti: ör. ext/windows/worker/rdp_shadow.py)."""
         self.source = (upstream, dim, session)
         self._extra_procs = extra_procs or []
 
@@ -203,8 +203,8 @@ class ScreenFeed:
             self._server = await asyncio.start_server(tunnel, "127.0.0.1", 0)
             local = self._server.sockets[0].getsockname()[1]
         else:
-            # RDP yolu: çoğaltıcı doğrudan golge-rdp'nin RFB portuna bağlanır (ssh tüneli/VNC oturumu yok). golge-rdp çıkınca
-            # (oturum bitti, bağlantı koptu) çoğaltıcı son kareyi sonsuza dek sunmasın: süreci izle, çıkınca yayını kapat.
+            # Eklenti ekran kaynağı yolu: çoğaltıcı doğrudan kaynağın konteyner-içi RFB portuna bağlanır (ssh tüneli/VNC oturumu
+            # yok). Kaynak çıkınca (oturum bitti, bağlantı koptu) çoğaltıcı son kareyi sonsuza dek sunmasın: süreci izle, çıkınca yayını kapat.
             local = local_upstream
             if self._extra_procs:
                 asyncio.ensure_future(self._watch_upstream(self._extra_procs[-1]))
@@ -254,14 +254,14 @@ class ScreenFeed:
         await self.stop()
 
     async def _watch_upstream(self, proc) -> None:
-        """RDP yolunda golge-rdp'yi izler: çıkınca (oturum bitti, bağlantı koptu, ilk kare gelmedi) yayın kapanır — çoğaltıcı
-        tek başına bunu fark edip son kareyi sonsuza dek sunmaktan vazgeçmez (bkz. _watch yorumu)."""
+        """Eklenti ekran kaynağı yolunda kaynağın sürecini izler: çıkınca (oturum bitti, bağlantı koptu, ilk kare gelmedi)
+        yayın kapanır — çoğaltıcı tek başına bunu fark edip son kareyi sonsuza dek sunmaktan vazgeçmez (bkz. _watch yorumu)."""
         try:
             await proc.wait()
         except ProcessLookupError:
             return
         if not self.ended:
-            log.info("%s: golge-rdp bitti, paylaşılan yayın kapanıyor (%s)", self.name, self.key[1])
+            log.info("%s: ekran kaynağı bitti, paylaşılan yayın kapanıyor (%s)", self.name, self.key[1])
             await self.stop()
 
     def track(self, writer: asyncio.StreamWriter) -> None:
@@ -281,7 +281,7 @@ class ScreenFeed:
         for proc in list(self._tunnels):
             if proc.returncode is None:
                 proc.kill()
-        for proc in self._extra_procs:   # RDP yolu: ssh -L + golge-rdp (bkz. rdp_shadow.py)
+        for proc in self._extra_procs:   # eklenti ekran kaynağı yolunun süreçleri (bkz. start extra_procs)
             if proc.returncode is None:
                 try:
                     proc.kill()

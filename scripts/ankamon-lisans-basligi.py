@@ -91,7 +91,7 @@ def ankamon_yorum_bicimi(yol):
     if ad in _NOKTALI_VIRGUL_DOSYALAR:
         return _NOKTALI_VIRGUL
     # .mjs/.cjs: ES/CommonJS modülü — JS yorumu (ör. ext/mimari geliştirme sunucusu ve testleri). .c/.h: C (ör.
-    # docker/screen-rdp/golge-rdp.c — RDP gölge köprüsü); C ailesi blok yorumu, denetim SPDX satırının varlığına bakar.
+    # ext/windows/screen/golge-rdp.c — RDP gölge köprüsü); C ailesi blok yorumu, denetim SPDX satırının varlığına bakar.
     if uz in (".js", ".mjs", ".cjs", ".css", ".php", ".c", ".h"):
         return _C_BLOK
     if uz in (".sql", ".lua"):  # .lua: ör. ext/windows log istemcisi süzgeci

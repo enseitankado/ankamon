@@ -140,18 +140,6 @@ RUN sed -i 's|https://|http://|' /etc/apk/repositories \
 # katmanın önbelleği bozulmasın.
 RUN apk add --no-cache x11vnc
 
-# Windows gölge oturumu (RDP Shadow) köprüsü (kullanıcı isteği 2026-12-27; araştırma ankamon-dev/hafiza/ankamon-ekran-rdp-golge.md):
-# golge-rdp, Windows'un YERLEŞİK RDP'siyle açık oturumu alıp 127.0.0.1'de RFB (VNC) sunar; çoğaltmayı yine x11vnc -reflect yapar.
-# UltraVNC'ye göre cihaz CPU'su ~yarı, kurulum gerektirmez; giriş/kilit ekranı ve oturumsuzlukta yedek UltraVNC yoludur
-# (worker/ankamon/screen/rdp_shadow.py). FreeRDP Apache-2.0, libvncserver GPL-2.0+; yalnız çalışma kütüphaneleri kalır (+~28 MiB).
-# Varsayılan KAPALI: köprü ancak `screen_rdp` ayarı açıkken bu ikiliyi kullanır; kapalıyken imajda durur ama yola girmez.
-COPY docker/screen-rdp/golge-rdp.c /tmp/golge-rdp.c
-RUN apk add --no-cache freerdp-libs libvncserver \
- && apk add --no-cache --virtual .golge-build gcc musl-dev pkgconf freerdp-dev libvncserver-dev \
- && cc -O2 -o /usr/local/bin/golge-rdp /tmp/golge-rdp.c $(pkg-config --cflags --libs freerdp3 freerdp-client3 winpr3 libvncserver) \
- && apk del .golge-build \
- && rm -f /tmp/golge-rdp.c
-
 # Yabancı blok keşfi (kullanıcı isteği 2026-12-23; worker netscan/discovery.py): pasif ARP dinleyicisi Python AF_PACKET ile
 # çalışır, DHCP yoklaması nmap'in broadcast-dhcp-discover betiğiyle (nmap-scripts yukarıda). tcpdump yakalanan ARP/DHCP
 # trafiğini yerinde doğrulamak için (ör. `tcpdump -ni eth0 arp or port 67`). Ayrı katman: üstteki büyük katman bozulmasın.
@@ -255,6 +243,12 @@ RUN { echo "/* Ankamon eklentilerinin ekran kutucuk simgesi betikleri (ext/<ad>/
       for f in /opt/ankamon/ext/*/screen/tile-icons.js; do [ -f "$f" ] || continue; printf '\n;/* %s */\n' "${f#/opt/ankamon/}"; cat "$f"; done; \
     } > /var/www/screen/ankamon-screen-ext.js \
  && for d in /opt/ankamon/ext/*/screen/pages; do [ -d "$d" ] || continue; cp -a "$d"/. /var/www/screen/; done
+
+# Eklentilerin imaj kurulum betikleri (ext/<ad>/image-setup.sh): eklentiye özgü paket/derleme (ör. ext/windows — Windows
+# ekranı "RDP gölge"/RDP Shadow için FreeRDP + golge-rdp; +~28 MiB, FreeRDP Apache-2.0, libvncserver GPL-2.0+). Çekirdek her
+# betiği derleme sırasında çalıştırır; eklenti yoksa hiçbir ek paket gelmez (28 MiB yalnız Windows eklentisi kuruluyken).
+# Betik başarısızsa derleme durur (bozuk eklenti yakalanır). Eklentiye özgü çalışma zamanı araçları böyle gelir; çekirdek sade kalır.
+RUN for s in /opt/ankamon/ext/*/image-setup.sh; do [ -f "$s" ] || continue; echo "ext image-setup: $s"; sh "$s" || exit 1; done
 
 # Sistem ▸ Yazılımlar: bileşen sürümleri imaj üretilirken bir kez toplanır (bkz. docker/rootfs/software-versions.py).
 COPY --from=frontend /out/frontend-versions.json /opt/ankamon/frontend-versions.json

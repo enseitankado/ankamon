@@ -197,6 +197,25 @@ def _only_when_active(name: str, route: tuple) -> tuple:
     return (pattern, type(handler.__name__, (handler,), {"prepare": prepare}), *rest)
 
 
+def screen_source(family: str, ext_script: str, disabled) -> object | None:
+    """Cihazın ANA ekran kaynağını sağlayan eklenti modülü (ör. Windows "RDP gölge" — ext/windows/worker/screen_source.py);
+    yoksa None → çekirdek bugünkü VNC yolunu kullanır. Modül: enabled(family, ext_script) -> bool (ayar/koşul; veritabanına
+    gidebilir, çağıran asyncio.to_thread ile sarar) ve async open(family, ext_script, target, env, ssh_base, password,
+    control) -> handle|None. handle: .port (konteyner-içi RFB), .dim (str|None), .procs (list), async close(). İlk enabled()
+    olan modül seçilir; devre dışı/eksik eklenti atlanır. Çekirdek hiçbir eklentiyi adıyla bilmez (bkz. screen/__main__.py)."""
+    for name, mod in modules("screen_source.py"):
+        if name in disabled:
+            continue
+        if not (callable(getattr(mod, "enabled", None)) and callable(getattr(mod, "open", None))):
+            continue
+        try:
+            if mod.enabled(family, ext_script):
+                return mod
+        except Exception:
+            log.exception("eklenti ekran kaynağı 'enabled' denetimi başarısız: %s", name)
+    return None
+
+
 def screen_kinds() -> dict:
     """Eklentilerin ekran köprüsü türleri: ext/<ad>/screen-kinds.json — {"<tür>": {"feature": "<yetki>", "consent": bool}}. Bu dosyada
     bildirilen tür "screen" yerine KENDİ yetkisini ister (backend Core\\\\ExtScreenKinds aynı dosyayı okur); consent: ekran izleme
