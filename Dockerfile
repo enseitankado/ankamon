@@ -140,6 +140,18 @@ RUN sed -i 's|https://|http://|' /etc/apk/repositories \
 # katmanın önbelleği bozulmasın.
 RUN apk add --no-cache x11vnc
 
+# Windows gölge oturumu (RDP Shadow) köprüsü (kullanıcı isteği 2026-12-27; araştırma ankamon-dev/hafiza/ankamon-ekran-rdp-golge.md):
+# golge-rdp, Windows'un YERLEŞİK RDP'siyle açık oturumu alıp 127.0.0.1'de RFB (VNC) sunar; çoğaltmayı yine x11vnc -reflect yapar.
+# UltraVNC'ye göre cihaz CPU'su ~yarı, kurulum gerektirmez; giriş/kilit ekranı ve oturumsuzlukta yedek UltraVNC yoludur
+# (worker/ankamon/screen/rdp_shadow.py). FreeRDP Apache-2.0, libvncserver GPL-2.0+; yalnız çalışma kütüphaneleri kalır (+~28 MiB).
+# Varsayılan KAPALI: köprü ancak `screen_rdp` ayarı açıkken bu ikiliyi kullanır; kapalıyken imajda durur ama yola girmez.
+COPY docker/screen-rdp/golge-rdp.c /tmp/golge-rdp.c
+RUN apk add --no-cache freerdp-libs libvncserver \
+ && apk add --no-cache --virtual .golge-build gcc musl-dev pkgconf freerdp-dev libvncserver-dev \
+ && cc -O2 -o /usr/local/bin/golge-rdp /tmp/golge-rdp.c $(pkg-config --cflags --libs freerdp3 freerdp-client3 winpr3 libvncserver) \
+ && apk del .golge-build \
+ && rm -f /tmp/golge-rdp.c
+
 # Yabancı blok keşfi (kullanıcı isteği 2026-12-23; worker netscan/discovery.py): pasif ARP dinleyicisi Python AF_PACKET ile
 # çalışır, DHCP yoklaması nmap'in broadcast-dhcp-discover betiğiyle (nmap-scripts yukarıda). tcpdump yakalanan ARP/DHCP
 # trafiğini yerinde doğrulamak için (ör. `tcpdump -ni eth0 arp or port 67`). Ayrı katman: üstteki büyük katman bozulmasın.

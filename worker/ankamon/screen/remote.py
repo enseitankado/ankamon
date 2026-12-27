@@ -40,6 +40,7 @@ boşta eşiği 60 sn olduğundan müdahale sırasında yeni kapatma penceresi a�
 
 from __future__ import annotations
 
+import base64
 import os
 import re
 import shlex
@@ -165,14 +166,44 @@ def session_script(start_script: str) -> str | None:
     return path if os.path.isfile(path) else None
 
 
+def shadow_script(start_script: str) -> str | None:
+    """Denetim betiğinin yanındaki RDP gölge daveti betiği (ext/windows/screen/shadow-davet.ps1); yoksa None. RDP yolu
+    (screen_rdp ayarı) ancak bu betik varsa denenir, yoksa bugünkü VNC yolu kullanılır (bkz. rdp_shadow.py)."""
+    path = os.path.join(os.path.dirname(start_script), "shadow-davet" + os.path.splitext(start_script)[1])
+    return path if os.path.isfile(path) else None
+
+
+# Gölge betiği gömülü C# (RpcShadow2) yüzünden -EncodedCommand ile komut satırına sığmaz (cmd.exe 8191 sınırı). open_url_windows
+# gibi: komut satırında yalnız bu küçük önyükleyici gider, betiğin kendisi SSH'nin standart girdisinden base64 (UTF-8) okunur.
+# Parola da betiğin içindedir (stdin'den) — cihazda `ps`'te görünmez.
+_SHADOW_BOOT = "$s = $input | Out-String; iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($s.Trim())))"
+
+
+def shadow_command(script_path: str, family: str, password: str, control: bool) -> tuple[str, bytes]:
+    """RDP gölge davetinin uzak komutu: tam satır yorumlar/boş satırlar atılır (ext_start_command gibi), @PW@ (NLA parolası)
+    ve @KONTROL@ (0 izle / 1 yönet) doldurulur. Döner: (komut satırı önyükleyici, SSH standart girdisine yazılacak base64
+    betik). Betik SESSION= / RDPTARGET= / RDPINVITE= / GOLGE= yazar (bkz. shadow-davet.ps1); daveti çözüp köprüyü kuran
+    rdp_shadow.py'dir."""
+    if not _VNC_PASSWORD.fullmatch(password):
+        raise ValueError("NLA parolası beklenen biçimde değil")
+    if platforms.shell(family) != "powershell":
+        raise ValueError(f"{family}: gölge betiği için kabuk tanımlı değil")
+    with open(script_path, encoding="utf-8-sig") as f:
+        lines = [ln.strip() for ln in f if ln.strip() and not ln.lstrip().startswith("#")]
+    body = "\n".join(lines).replace("@KONTROL@", "1" if control else "0").replace("@PW@", password)
+    return platforms.powershell_command(_SHADOW_BOOT), base64.b64encode(body.encode("utf-8")) + b"\n"
+
+
 def parse_port(output: str) -> int | None:
     m = _PORT.search(output)
     return int(m.group(1)) if m else None
 
 
 def no_session(output: str) -> bool:
-    """Windows: konsolda oturum açmış kullanıcı yok (start.ps1 «SESSION=none» ya da «SESSION=remote …») — UltraVNC giriş
-    ekranını yakalayamaz, düz mavi arka plan gelir; önizleme bunun yerine bilgi yazar."""
+    """Windows: konsolda oturum açmış kullanıcı yok (start.ps1 «SESSION=none» ya da «SESSION=remote …»). UltraVNC tarama
+    kipinde ([poll] EnableDriver=0) giriş/kilit ekranını yakalar (VM lab'de doğrulandı 2026-12-27); bu yüzden oturumsuzlukta
+    da akış kurulur, önizleme kutucuğu çift tıklamada oturum açmayı önerir (bkz. __main__._start_remote). RDP gölge yolu ise
+    oturumsuz ekranı GÖSTEREMEZ: o durumda rdp_shadow her zaman bu VNC yoluna düşer."""
     return bool(_NO_SESSION.search(output))
 
 
