@@ -25,9 +25,14 @@ $cfg = "$env:ProgramData\ssh\sshd_config"
 if (Test-Path -LiteralPath $cfg) {
   $enc = [Text.Encoding]::GetEncoding(28591)
   $old = [IO.File]::ReadAllText($cfg, $enc)
-  $new = $old -replace '(?m)^# Ankamon: yoklamalari engellenmesin\r?\nPerSourcePenaltyExemptList [^\r\n]*\r?\n', ''
+  # Cihazı başka bir Ankamon da yönetiyorsa listeden yalnız bu Ankamon'un adresi çıkar.
+  if ($env:ANKAMON_ORTAK -and $env:ANKAMON_IP) { $old = $old -replace "(?m)^(PerSourcePenaltyExemptList [^\r\n]*),$([regex]::Escape($env:ANKAMON_IP))(?=[,\s])", '$1' -replace "(?m)^(PerSourcePenaltyExemptList )$([regex]::Escape($env:ANKAMON_IP)),", '$1'; [IO.File]::WriteAllText($cfg, $old, $enc) }
+  $new = $old
+  if (-not $env:ANKAMON_ORTAK) { $new = $old -replace '(?m)^# Ankamon: yoklamalari engellenmesin\r?\nPerSourcePenaltyExemptList [^\r\n]*\r?\n', '' }
   if ($new -cne $old) { [IO.File]::WriteAllText($cfg, $new, $enc) }
 }
+# Ortak yönetimde OpenSSH ve «önceden vardı» kaydı öteki Ankamon için kalır.
+if ($env:ANKAMON_ORTAK) { "Ankamon'un bağlantı anahtarı silindi."; exit 0 }
 # Kullanıcının OpenSSH'ını katılım kendi kopyasına çevirdiyse eski hâline döner (ortak/openssh.ps1 «geri»; bağlantı kapandıktan sonra).
 $s = AnkSsh-Durum
 if ($s.Onceden -and $s.Kopya -and $s.Windows) {

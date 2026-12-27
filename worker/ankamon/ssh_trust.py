@@ -38,15 +38,19 @@ Modül paket içi içe aktarma YAPMAZ: webssh kancası (ayrı süreç) dosya yol
 
 from __future__ import annotations
 
+import base64
 import grp
+import hashlib
 import os
 import re
 import secrets
+import socket
 import subprocess
 
 SSH_DIR = "/data/ssh"
 KEY = SSH_DIR + "/ankamon_ed25519"
 CRED_KEY = SSH_DIR + "/cred.key"
+HOSTCTL_CURRENT = "/data/hostctl/current"
 CRED_DIR = "/run/ankamon/device-ssh"
 HOST_ALIAS = "ankamon-device"
 # _device_access: genel parola tanımlı değilken anahtarlı cihazlar yine yönetilsin; süzgeç bunu parola olarak göndermez.
@@ -84,9 +88,23 @@ def ensure_keys() -> None:
     os.chmod(KEY + ".pub", 0o644)
 
 
+def _server_name() -> str:
+    """tasks/server_name_hosts.server_name ile aynı kaynak (bu modül paket içi içe aktarma yapmaz)."""
+    try:
+        with open(HOSTCTL_CURRENT, encoding="utf-8") as f:
+            name = f.readline().strip().lower()
+    except OSError:
+        name = ""
+    name = (name or socket.gethostname().strip().lower()).split(".")[0]
+    return name if re.fullmatch(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?", name) else "ankamon"
+
+
 def public_key() -> str:
+    """İstemcilere dağıtılan satır; açıklaması «ankamon:<ad>:<kimlik>» (kullanıcı kararı 2026-12-27 — Core\\AnkamonKeyLabel ile aynı
+    biçim). Cihazdaki satırla karşılaştırma anahtar gövdesiyle yapılır: eski sürümler yalnız «ankamon» yazıyordu, ad da değişebilir."""
     with open(KEY + ".pub", encoding="ascii") as f:
-        return f.read().strip()
+        kind, blob = f.read().split()[:2]
+    return f"{kind} {blob} ankamon:{_server_name()}:{hashlib.sha256(base64.b64decode(blob)).hexdigest()[:8]}"
 
 
 def cred_key() -> str:

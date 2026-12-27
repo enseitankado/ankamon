@@ -30,6 +30,7 @@ declare(strict_types=1);
 
 namespace Ankamon\Api;
 
+use Ankamon\Core\AnkamonKeyLabel;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\AssetGroupScope;
 use Ankamon\Core\Audit;
@@ -501,9 +502,10 @@ SH;
      * Komutu sistem sahibi (ankamon) adına Ankamon'un kendisi üretir ve cihaz yönetici hesabıyla o bilgisayarda çalıştırır;
      * betik ve bildirim (done) elle katılımla aynıdır. Kod «Ankamon istemcisi ekle» penceresinde listelenmez (auto_client, göç 123).
      * @param string $serverHost cihazın Ankamon'a ulaştığı adres (betiği bu adresten çeker)
+     * @param bool $takeover başka bir Ankamon'un istemcisi devralınabilir (yalnız birinin elle başlattığı «İstemci kur»)
      * @return array{code: string, commands: array<string,string>, secret: string} secret: SSH etkinlik kaydında gizlensin diye
      */
-    public static function autoClientToken(string $deviceIp, string $serverHost): array
+    public static function autoClientToken(string $deviceIp, string $serverHost, bool $takeover = false): array
     {
         if (!filter_var($deviceIp, FILTER_VALIDATE_IP) || !filter_var($serverHost, FILTER_VALIDATE_IP)) {
             throw new \InvalidArgumentException('Geçersiz adres.');
@@ -513,13 +515,13 @@ SH;
             throw new \RuntimeException('Sistem sahibinin hesabı bulunamadı.');
         }
         $_SERVER['HTTP_HOST'] = str_contains($serverHost, ':') ? "[$serverHost]" : $serverHost;   // base(): betiğin adresi
-        $out = self::newToken(new Request(), $owner, 30, 1, true, $deviceIp, null, true);
+        $out = self::newToken(new Request(), $owner, 30, 1, true, $deviceIp, null, true, false, $takeover);
         return ['code' => $out['code'], 'commands' => $out['commands'],
             'secret' => (string) Db::value('SELECT secret FROM device_enroll_tokens WHERE code = ?', [$out['code']])];
     }
 
     private static function newToken(Request $request, array $user, int $minutes, int $uses, bool $autoApprove = false, ?string $bindIp = null,
-        ?int $groupId = null, bool $autoClient = false, bool $debug = false): array
+        ?int $groupId = null, bool $autoClient = false, bool $debug = false, bool $takeover = true): array
     {
         // Ankamon'un kendi çalıştırdığı kurulumun çıktısını insan izlemez, görev kaydına düşer: hep ayrıntılı.
         $debug = $debug || $autoClient;
@@ -542,9 +544,9 @@ SH;
         // createFromLogin/textEnroll herkese açıktır (oturum yok) → hiçbir zaman ayrıcalıklı değil → hidden = false.
         $hidden = Auth::privileged($user);
         Db::exec(
-            "INSERT INTO device_enroll_tokens (code, created_by, expires_at, max_uses, secret, auto_approve, bind_ip, hidden, group_id, auto_client, debug)
-             VALUES (?, ?, now() + make_interval(mins => ?), ?, ?, ?, ?::inet, ?, ?, ?, ?)",
-            [$code, $user['id'], $minutes, $uses, bin2hex(random_bytes(16)), $autoApprove, $bindIp, $hidden, $groupId, $autoClient, $debug]
+            "INSERT INTO device_enroll_tokens (code, created_by, expires_at, max_uses, secret, auto_approve, bind_ip, hidden, group_id, auto_client, debug, takeover)
+             VALUES (?, ?, now() + make_interval(mins => ?), ?, ?, ?, ?::inet, ?, ?, ?, ?, ?)",
+            [$code, $user['id'], $minutes, $uses, bin2hex(random_bytes(16)), $autoApprove, $bindIp, $hidden, $groupId, $autoClient, $debug, $takeover]
         );
         Audit::log($user, $request, 'device.enroll.token', $code,
             ['minutes' => $minutes, 'max_uses' => $uses, 'auto_approve' => $autoApprove, 'bind_ip' => $bindIp]
@@ -712,7 +714,7 @@ SH;
             return $base + ['ok' => false, 'reason' => 'Cihazın işletim sistemi tanınmadı ve uzaktan yönetim servisi (SSH) kapalı: ' .
                 'uzaktan kurulamaz. «Yükleme betiği» sekmesindeki komutu o bilgisayarda çalıştırın.'];
         }
-        if ($trust && $trust['auth'] === 'key' && !str_starts_with((string) $trust['key_error'], 'Anahtar reddediliyor')) {
+        if ($trust && $trust['auth'] === 'key' && !preg_match('/^(Anahtar reddediliyor|Başka bir Ankamon yönetiyor)/u', (string) $trust['key_error'])) {
             // Kayıt anahtarlı ama giriş şu an tutmuyorsa «zaten istemci» denmez: güvene dokunulmadan iş başlatılır, girişi o sınar.
             $refused = (bool) Db::value('SELECT ' . ClientInstallAccount::REFUSED_SQL . ' FROM devices b WHERE b.id = ?', [$deviceId]);
             return $base + ['ok' => true, 'device_id' => $deviceId, 'client' => !$refused];
@@ -743,14 +745,15 @@ SH;
                 $deviceId = (int) Db::value('INSERT INTO devices (label, hostname, mac, ip, source) VALUES (?, ?, ?::macaddr, ?::inet, ?) RETURNING id',
                     [$name, $a['hostname'] ?: null, $a['mac'] ?: null, $a['ip'], 'manual']);
             }
-            // Anahtarı reddeden cihaz (imajı yenilenmiş) parolaya döner: kurulum işi onu ilk kurulum gibi yeniden kurar. Anahtar
+            // Anahtarı reddeden (imajı yenilenmiş ya da başka bir Ankamon'a geçmiş) cihaz parolaya döner: kurulum işi onu ilk kurulum gibi yeniden kurar. Anahtar
             // durumu korunup yalnız hata silinseydi iş «zaten güncel» deyip hiçbir şey yapmadan başarı bildirirdi.
             Db::exec(
                 "INSERT INTO device_ssh_trust (device_id, auth, approved_by, approved_at, first_approved_at, hostkey_renew_due)
                  VALUES (?, 'password', ?, now(), now(), true)
                  ON CONFLICT (device_id) DO UPDATE SET
                    auth = CASE WHEN device_ssh_trust.auth = 'key'
-                                    AND COALESCE(device_ssh_trust.key_error, '') NOT LIKE 'Anahtar reddediliyor%' THEN 'key'
+                                    AND COALESCE(device_ssh_trust.key_error, '') NOT LIKE 'Anahtar reddediliyor%'
+                                    AND COALESCE(device_ssh_trust.key_error, '') NOT LIKE 'Başka bir Ankamon yönetiyor%' THEN 'key'
                                ELSE 'password' END,
                    key_tried_at = NULL, key_error = '', scanned_at = NULL,
                    approved_by = EXCLUDED.approved_by, approved_at = now(),
@@ -1007,7 +1010,7 @@ SH;
         if ($auto) {
             try {
                 $deviceId = SshTrustApi::approveRequest($request, null, $reqId, (string) $creator['username']);
-                self::plain(200, "Cihaz Ankamon'a eklendi ve artık yönetilebilir.\n" . self::recordSummary($hostname, $deviceId, $wired, $wireless));
+                self::plain(200, "Cihaz Ankamon'a eklendi ve artık yönetilebilir." . self::takenFrom($code, $macSet) . "\n" . self::recordSummary($hostname, $deviceId, $wired, $wireless));
             } catch (\Throwable $e) {
                 // Onay başarısız: istek bekliyor olarak kalsın, yönetici Varlıklar'dan onaylasın. Neden kayda geçer — sessizce
                 // yutulunca «yeni istemci onay bekliyor»un nedeni anlaşılamıyordu (kullanıcı bildirimi 2026-12-25).
@@ -1022,6 +1025,14 @@ SH;
         }
         self::plain(200, "Cihaz Ankamon'a bildirildi. Kısa süre içinde yönetilebilir olmazsa yönetici Varlıklar listesinden onaylayabilir.\n"
             . self::recordSummary($hostname, null, $wired, $wireless));
+    }
+
+    /** Sonuç cümlesinin eki: bilgisayar başka bir Ankamon'dan devralındıysa adı (kullanıcı kararı 2026-12-27; sorulmaz, söylenir). */
+    private static function takenFrom(string $code, string $macSet): string
+    {
+        $names = AnkamonKeyLabel::names((string) Db::value(
+            "SELECT facts->>'baska' FROM device_enroll_checks WHERE code = ? AND macs && ?::text[] ORDER BY id DESC LIMIT 1", [$code, $macSet]));
+        return $names ? ' Yönetimi ' . implode(', ', $names) . ' yerine artık bu Ankamon\'da.' : '';
     }
 
     /**
@@ -1063,6 +1074,7 @@ SH;
      *   SURESI-DOLDU  → komutun süresi doldu (yer ayrılmamışsa).
      *   DOLDU         → komutun cihaz sayısı doldu.
      *   GECERSIZ      → kod yok ya da iptal edilmiş.
+     *   BASKA-ANKAMON → bilgisayarı başka bir Ankamon yönetiyor ve bu komut devralamaz (takeover = false).
      *   MAC-YOK       → ağ kartı okunamadı (Ankamon bilgisayarı tanıyamaz; bildirim zaten kabul edilmezdi).
      *   DESTEKSIZ     → bu sistem desteklenmiyor (Windows 7 / Server 2008 R2 öncesi); kurulum yapılmaz.
      *   BELIRSIZ      → teşhis kesin değil (paket biçimi ile araç çelişiyor, os-release yok, mimari okunamadı); kurulum yapılmaz.
@@ -1078,7 +1090,7 @@ SH;
         $code = strtolower((string) $request->query('c'));
         $post = static fn(string $k): string => is_string($_POST[$k] ?? null) ? $_POST[$k] : '';
         $t = preg_match('/^[a-z0-9]{6}$/', $code) ? Db::one(
-            "SELECT code, max_uses, secret, revoked, created_by, group_id, expires_at > now() AS live, expires_at > now() - make_interval(mins => ?) AS in_grace,
+            "SELECT code, max_uses, secret, revoked, created_by, group_id, takeover, expires_at > now() AS live, expires_at > now() - make_interval(mins => ?) AS in_grace,
                     to_char(expires_at, 'DD.MM.YYYY HH24:MI') AS until FROM device_enroll_tokens WHERE code = ?",
             [self::PRECHECK_GRACE_MIN, $code]
         ) : null;
@@ -1125,6 +1137,18 @@ SH;
             Audit::log(null, $request, 'device.enroll.unsupported', $hostname . ' ' . $all[0],
                 ['code' => $code, 'karar' => 'DESTEKSIZ', 'sistem' => $system, 'neden' => $why, 'olgular' => $facts]);
             self::plain(200, "DESTEKSIZ\n$why\nBu bilgisayarda hiçbir değişiklik yapılmadı.\nSISTEM $system");
+        }
+        // Başka bir Ankamon'un istemcisi, bu Ankamon'un kendiliğinden ya da zamanlanmış çalıştırdığı kurulumla devralınmaz: iki
+        // Ankamon istemciyi birbirinden geri alıp dururdu (kullanıcı kararı 2026-12-27; göç 138). Nedeni cihaz güvenine yazılır.
+        $previous = AnkamonKeyLabel::names((string) ($facts['baska'] ?? ''));
+        if ($previous && !$yes($t['takeover'])) {
+            $who = implode(', ', $previous);
+            Audit::log(null, $request, 'device.enroll.other_ankamon', $hostname . ' ' . $all[0], ['code' => $code, 'yoneten' => $who]);
+            Db::exec("UPDATE device_ssh_trust t SET key_error = ?, key_tried_at = now() FROM devices b
+                       WHERE b.id = t.device_id AND (b.mac::text = ANY(?::text[]) OR b.wifi_mac::text = ANY(?::text[]))",
+                ["Başka bir Ankamon yönetiyor: $who. Devralmak için «İstemci kur» hazır komutunu elle çalıştırın.", $macSet, $macSet]);
+            self::plain(200, "BASKA-ANKAMON\nBu bilgisayarı başka bir Ankamon yönetiyor ($who); otomatik kurulum onu devralmaz.\n"
+                . "Bu bilgisayarda hiçbir değişiklik yapılmadı. Devralmak için «İstemci kur» hazır komutunu elle çalıştırın.");
         }
         $mine = Db::one('SELECT status, device_id FROM device_enroll_requests WHERE code = ? AND macs && ?::text[] ORDER BY id DESC LIMIT 1',
             [$code, $macSet]);

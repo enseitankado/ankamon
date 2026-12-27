@@ -14,9 +14,9 @@
         "openssh-server",
         "ethtool"
       ],
-      "version": 4,
-      "date": "2026-12-25",
-      "sha256": "84249a63e9f83cd094b10ad36273d2eba1812acf375efaf64c1d7378cad5baf1"
+      "version": 5,
+      "date": "2026-12-27",
+      "sha256": "0aee44f90eb4f44e276b5b7fa0ceef917bc423e8ea94298c68164eb76461ff14"
     },
     {
       "id": "node-exporter",

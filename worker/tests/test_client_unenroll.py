@@ -241,7 +241,7 @@ DEVICE = {"id": 7, "name": "etap-0a0b0c", "hostname": "etap-0a0b0c", "ip": "192.
 
 
 class FlowTest(unittest.TestCase):
-    def _run(self, wanted, results, force=False):
+    def _run(self, wanted, results, force=False, probe=None):
         """results: madde kimliği → stream.run durumu (verilmeyen ok); liste verilirse her denemede sıradaki."""
         ran = []
 
@@ -261,6 +261,8 @@ class FlowTest(unittest.TestCase):
                     mock.patch.object(cu, "common_env", return_value=dict(ENV)), \
                     mock.patch.object(cu, "_remove_record") as remove, \
                     mock.patch.object(cu, "RETRY_WAITS", (0, 0, 0)), \
+                    mock.patch.object(cu.client_takeover, "probe",
+                                      return_value=probe or {"done": True, "others": [], "status": "ok"}), \
                     mock.patch.object(stream, "run", side_effect=fake_run):
                 res = cu.unenroll_one(_Conn(), job, {"device_id": 7, "ip": DEVICE["ip"]}, "linux", items, frozenset(),
                                       "root", "-", _Ev())
@@ -301,6 +303,22 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(ran, ["screen"] + ["logs"] * 4)   # cihaz kapatılmış: vazgeçilir, kayıt kalır
         self.assertEqual(res["status"], "failed")
         remove.assert_not_called()
+
+    def test_shared_device_keeps_common_parts(self):
+        """Başka bir Ankamon da yönetiyorsa yalnız bu Ankamon'un izleri kaldırılır (kullanıcı kararı 2026-12-27)."""
+        res, ran, remove = self._run(["screen", "logs", "ca", "service", "keepers", "key"], {},
+                                     probe={"done": True, "others": ["ankamon:pi:12345678"], "status": "ok"})
+        self.assertEqual(ran, ["logs", "ca", "key"])
+        self.assertTrue(res["removed"])
+        self.assertIn("(pi)", res["output"])
+
+    def test_unreadable_owner_stops_removal(self):
+        bad = {"done": False, "others": [], "status": "failed"}
+        res, ran, remove = self._run(["screen", "key"], {}, probe=bad)
+        self.assertEqual((ran, res["status"], res["removed"]), ([], "failed", False))
+        remove.assert_not_called()
+        res, ran, remove = self._run(["screen", "key"], {}, probe=bad, force=True)
+        self.assertEqual(ran, ["screen", "key"])
 
     def test_nothing_selected_server_only(self):
         res, ran, remove = self._run([], {})

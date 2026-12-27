@@ -51,6 +51,8 @@ else
     echo "Cihazda Ankamon'un bağlantı anahtarı yok."
 fi
 
+# Cihazı başka bir Ankamon da yönetiyor: yönetim servisi ayarı onun da işine yarar, yerinde kalır (kullanıcı kararı 2026-12-27).
+[ -z "${ANKAMON_ORTAK:-}" ] || exit 0
 D=/etc/ssh/sshd_config.d/00-ankamon.conf
 CFG=/etc/ssh/sshd_config
 geri=$(mktemp -d)

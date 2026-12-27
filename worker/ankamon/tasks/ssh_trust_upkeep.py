@@ -42,7 +42,7 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 
 from .. import activity, ssh_trust
-from ..executor import ssh_key_jobs
+from ..executor import client_takeover, ssh_key_jobs
 from ..executor.jobs import _device_access
 from . import auto_client_enroll
 
@@ -61,6 +61,7 @@ def run(conn) -> None:
     _verify(conn)
     ssh_trust.sync(conn)
     _upgrade(conn)
+    _take_over(conn)
     _renew_first(conn)
     _key_check(conn)
 
@@ -114,18 +115,36 @@ def _upgrade(conn) -> None:
              FROM device_ssh_trust t JOIN devices b ON b.id = t.device_id
             WHERE t.auth = 'password' AND cardinality(t.host_keys) > 0 AND cardinality(t.pending_host_keys) = 0
               AND b.ssh_ok AND b.ip IS NOT NULL AND COALESCE(device_os_family(b.id), 'linux') = 'linux'
-              AND (t.key_tried_at IS NULL OR t.key_tried_at < now() - interval '1 hour')
-            ORDER BY t.key_tried_at NULLS FIRST LIMIT %s""", (BATCH,)).fetchall()
+              AND (t.key_tried_at IS NULL OR t.key_tried_at < now() - interval '1 hour') AND t.key_error NOT LIKE %s
+            ORDER BY t.key_tried_at NULLS FIRST LIMIT %s""", (ssh_key_jobs.OTHER_ANKAMON + "%", BATCH)).fetchall()
     if not rows:
         return
     user, password = _device_access(conn)
     targets = [{**r, **ssh_key_jobs.login_of(conn, r["device_id"])} for r in rows]
     with ThreadPoolExecutor(max_workers=BATCH) as pool:
-        for r, res in pool.map(lambda r: (r, ssh_key_jobs.install_key(r, user, password)), targets):
+        for r, res in pool.map(lambda r: (r, ssh_key_jobs.install_key(r, user, password, protect=True)), targets):
             ssh_key_jobs.store_install(conn, r["device_id"], res)
             if res["status"] == "ok":
                 activity.record(conn, f"Anahtarla girişe geçti: {r['name']} ({r['ip']})")
     ssh_trust.sync(conn)
+
+
+def _take_over(conn) -> None:
+    """Önceki Ankamon'un izleri, bu Ankamon'un anahtarıyla girilerek silinir (executor/client_takeover; göç 138); olmazsa 2 dk sonra yine."""
+    rows = conn.execute(
+        """SELECT t.device_id, t.takeover_from, host(b.ip) AS ip, device_os_family(b.id) AS family,
+                  COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip)) AS name
+             FROM device_ssh_trust t JOIN devices b ON b.id = t.device_id
+            WHERE t.takeover_due AND t.auth = 'key' AND cardinality(t.host_keys) > 0 AND cardinality(t.pending_host_keys) = 0
+              AND b.ip IS NOT NULL AND COALESCE(device_os_family(b.id), 'linux') IN ('linux', 'windows')
+              AND (t.takeover_tried_at IS NULL OR t.takeover_tried_at < now() - interval '2 minutes')
+            ORDER BY t.takeover_tried_at NULLS FIRST LIMIT 2""").fetchall()
+    for r in rows:
+        conn.execute("UPDATE device_ssh_trust SET takeover_tried_at = now() WHERE device_id = %s", (r["device_id"],))
+        try:
+            client_takeover.take_over(conn, dict(r))
+        except Exception:  # noqa: BLE001 — bir cihazın hatası bakım turunu durdurmasın
+            log.exception("istemci devralma: cihaz %s", r["device_id"])
 
 
 def _renew_first(conn) -> None:
@@ -158,17 +177,18 @@ def _key_check(conn) -> None:
     /root/.ssh/authorized_keys imajdakine döner ve Ankamon'un anahtarı silinir. SSH kimliği ise imajdan gelir ve birçok
     tahtada aynıdır; bu yüzden «kimlik değişti» uyarısı da çıkmaz. Sonuç: cihaz anahtar kipinde kalır, parola tasarım
     gereği gönderilmez, «Yönetilebilir» Hayır (anahtar) olur ve kendiliğinden düzelmez. Oturum yoklaması 3 dakikadır
-    tutmuyorsa anahtarla (parola göndermeden) 10 dakikada bir sınanır. Yalnız Linux: çare (_upgrade) yalnız orada işler. Ret notu SSH güveni penceresinde (Not), Cihaz
+    tutmuyorsa anahtarla (parola göndermeden) 10 dakikada bir sınanır. Windows'ta yalnız not yazılır (LOGIN_REFUSED). Ret notu SSH güveni penceresinde (Not), Cihaz
     ayrıntıları ▸ Uzak bağlantı'da ve Öneriler'de görünür. Çaresi yöneticinin «Parolaya izin ver» demesidir: _upgrade
     anahtarı yeniden kurar ve notu siler. Giriş yeniden tutarsa (anahtar elle eklendi) not burada silinir."""
     conn.execute(
         """UPDATE device_ssh_trust t SET key_error = '' FROM devices b
-            WHERE b.id = t.device_id AND t.auth = 'key' AND (t.key_error LIKE %s OR t.key_error LIKE %s)
-              AND b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes'""", (KEY_REJECTED + "%", LOGIN_REFUSED + "%"))
+            WHERE b.id = t.device_id AND t.auth = 'key' AND (t.key_error LIKE %s OR t.key_error LIKE %s OR t.key_error LIKE %s)
+              AND b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes'""", (KEY_REJECTED + "%", LOGIN_REFUSED + "%", ssh_key_jobs.OTHER_ANKAMON + "%"))
     rows = conn.execute(
-        """SELECT t.device_id, host(b.ip) AS ip FROM device_ssh_trust t JOIN devices b ON b.id = t.device_id
+        """SELECT t.device_id, t.key_error, host(b.ip) AS ip, device_os_family(b.id) AS family
+             FROM device_ssh_trust t JOIN devices b ON b.id = t.device_id
             WHERE t.auth = 'key' AND cardinality(t.host_keys) > 0 AND cardinality(t.pending_host_keys) = 0
-              AND b.online AND b.ssh_ok AND b.ip IS NOT NULL AND COALESCE(device_os_family(b.id), 'linux') = 'linux'
+              AND b.online AND b.ssh_ok AND b.ip IS NOT NULL AND COALESCE(device_os_family(b.id), 'linux') IN ('linux', 'windows')
               AND (b.session_checked_at IS NULL OR b.session_checked_at < now() - interval '3 minutes')
               AND (t.key_tried_at IS NULL OR t.key_tried_at < now() - interval '10 minutes')
             ORDER BY t.key_tried_at NULLS FIRST LIMIT %s""", (BATCH,)).fetchall()
@@ -179,8 +199,13 @@ def _key_check(conn) -> None:
         for r, res in pool.map(lambda r: (r, ssh_key_jobs.test_key(dict(r), user)), rows):
             if res["status"] == "ok":
                 error = ""
+            elif r["key_error"].startswith(ssh_key_jobs.OTHER_ANKAMON):
+                error = None   # nedeni biliniyor; üstüne yazılırsa otomatik kurulum yeniden denerdi
+            elif "Permission denied" in res["output"] and r["family"] == "windows":
+                # Otomatik kurulumu tetiklemeyen önek: Windows'ta ret kendiliğinden yeniden kurulumla sonuçlanmaz.
+                error = f"{LOGIN_REFUSED}: bilgisayar yeniden kurulmuş ya da yönetimi başka bir Ankamon'a geçmiş olabilir."
             elif "Permission denied" in res["output"]:
-                error = (f"{KEY_REJECTED}: cihazın imajı yenilenmiş olabilir. «Parolaya izin ver» denirse anahtar ortak "
+                error = (f"{KEY_REJECTED}: cihazın imajı yenilenmiş ya da yönetimi başka bir Ankamon'a geçmiş olabilir. «Parolaya izin ver» denirse anahtar ortak "
                          "parolayla yeniden kurulur.")
             else:
                 error = None  # kapanıyor, zaman aşımı…: karar verilmez

@@ -166,6 +166,8 @@ def fire(conn, s: dict, manual: bool, ids: list[int] | None = None) -> int | Non
             log.exception("zamanlanmış görev #%s: kayıtlı parola çözülemedi", s["id"])
             _skip(conn, s, manual, "Kayıtlı parola çözülemedi; görevi açıp parolayı yeniden yazın")
             return None
+        if s["job_type"] in ("client_install", "client_update", "auto_client_enroll"):
+            params = {**params, "scheduled": True}   # başka bir Ankamon'un istemcisini devralmaz (client_lifecycle.Target.takeover)
         job_id = conn.execute(
             "INSERT INTO jobs (type, title, params, created_by) VALUES (%s, %s, %s::jsonb, %s) RETURNING id",
             (s["job_type"], f"{s['job_title']} (zamanlanmış: {s['name']})"[:200], json.dumps(params),

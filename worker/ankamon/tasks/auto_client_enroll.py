@@ -32,6 +32,9 @@ KEY_REJECTED). Yalnız Linux ve Windows (katılım betiği olan aileler). Bu gö
 yazar; hesapları deneme ve katılım betiğini çalıştırma runner'da («İstemci kur» — executor/client_lifecycle.py) yapılır: betik dakikalar
 sürebilir, hızlı döngü beklemez. İş Görevler listesinde görünür.
 
+Başka bir Ankamon'un yönettiği cihaz aday değildir ve bu görev onu devralmaz (kullanıcı kararı 2026-12-27): iki Ankamon istemciyi
+birbirinden geri alıp dururdu. Betik böyle bir cihazda durur (EnrollApi::precheck «BASKA-ANKAMON»), nedeni key_error'a yazılır.
+
 Deneme aralığı deneme sayısıyla uzar (30 dk, 2 sa, 8 sa, sonra günde bir); başarıda sayaç sıfırlanır. Ayar kapalıyken eski
 davranış sürer: Linux cihazlara birincil hesapla yalnız anahtar kurulur (ssh_trust_upkeep._upgrade).
 """
@@ -42,6 +45,7 @@ import json
 import logging
 
 from .. import activity
+from ..executor.ssh_key_jobs import OTHER_ANKAMON
 
 log = logging.getLogger(__name__)
 BATCH = 8
@@ -66,13 +70,13 @@ def run(conn) -> None:
              FROM device_ssh_trust t JOIN devices b ON b.id = t.device_id
             WHERE t.auth <> 'none' AND cardinality(t.host_keys) > 0 AND cardinality(t.pending_host_keys) = 0
               AND b.online AND b.ssh_ok AND b.ip IS NOT NULL
-              AND (t.auth = 'password' OR t.key_error LIKE %(rejected)s)
+              AND (t.auth = 'password' OR t.key_error LIKE %(rejected)s) AND t.key_error NOT LIKE %(other)s
               AND COALESCE(device_os_family(b.id), 'linux') IN ('linux', 'windows')
               AND (t.auto_enroll_at IS NULL OR t.auto_enroll_at < now() - CASE
                      WHEN t.auto_enroll_tries <= 1 THEN interval '30 minutes' WHEN t.auto_enroll_tries = 2 THEN interval '2 hours'
                      WHEN t.auto_enroll_tries = 3 THEN interval '8 hours' ELSE interval '1 day' END)
             ORDER BY t.auto_enroll_at NULLS FIRST, t.device_id LIMIT %(batch)s""",
-        {"rejected": _KEY_REJECTED + "%", "batch": BATCH}).fetchall()
+        {"rejected": _KEY_REJECTED + "%", "other": OTHER_ANKAMON + "%", "batch": BATCH}).fetchall()
     if not rows:
         return
     ids = [r["device_id"] for r in rows]

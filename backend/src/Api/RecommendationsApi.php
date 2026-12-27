@@ -244,7 +244,8 @@ final class RecommendationsApi
                     ? 'Cihaz açık ve cihaz yönetim kimliği değişmemiş, ama Ankamon\'un anahtarıyla girişe izin vermiyor; bu yüzden yönetilemiyor. '
                     : 'Cihazlar açık ve cihaz yönetim kimlikleri değişmemiş, ama Ankamon\'un anahtarıyla girişe izin vermiyorlar; bu yüzden '
                       . 'yönetilemiyorlar. ')
-                . 'Genellikle cihaza imaj yüklendiği için olur: imaj Ankamon\'un anahtarını siler. Cihaz güveni '
+                . 'Genellikle cihaza imaj yüklendiği için olur: imaj Ankamon\'un anahtarını siler. Cihazın yönetimi '
+                . 'başka bir Ankamon\'a geçmiş de olabilir; o zaman cihazı buradan kaldırın. Cihaz güveni '
                 . 'penceresinde «Parolaya izin ver» derseniz Ankamon cihaza ortak parolayla bir kez girer, anahtarını yeniden '
                 . 'kurar ve yeniden anahtarla bağlanır. Cihazı yeniden kurmadıysanız önce kimin değiştirdiğini öğrenin.',
             'count' => $n,

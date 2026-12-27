@@ -58,7 +58,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .. import activity, platforms, ssh_trust
 from ..runner import stream
-from . import pkg_track, screenlock, target_steps, whoami
+from . import client_takeover, pkg_track, screenlock, target_steps, whoami
 from .jobs import ACTIONS_DIR, _device_access
 
 log = logging.getLogger(__name__)
@@ -187,6 +187,14 @@ def _ca_thumbprint() -> str:
         return ""
 
 
+def _ca_sha256() -> str:
+    try:
+        with open(CA_FILE, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except OSError:
+        return ""
+
+
 def common_env(device_ip: str | None, user: str) -> dict:
     """Her madde betiğine giden ortam (platforms/client-unenroll/items.json _comment)."""
     from ..tasks.server_name_hosts import server_name
@@ -201,7 +209,7 @@ def common_env(device_ip: str | None, user: str) -> dict:
     except OSError:
         pubkey = ""
     return {"ANKAMON_NAMES": f"{name} {name}.local" if name else "", "ANKAMON_IP": addr, "ANKAMON_PUBKEY": pubkey,
-            "ANKAMON_USER": user, "ANKAMON_CA_THUMBPRINT": _ca_thumbprint()}
+            "ANKAMON_USER": user, "ANKAMON_CA_THUMBPRINT": _ca_thumbprint(), "ANKAMON_CA_SHA256": _ca_sha256()}
 
 
 def plan(items: list[dict], wanted: set[str], family: str, disabled, env: dict,
@@ -266,6 +274,24 @@ def unenroll_one(conn, job: dict, t: dict, family: str, items: list[dict], disab
                 "removed": False}
     env = common_env(t.get("ip"), user)
     steps_plan = plan(items, wanted, family, disabled, env, frozenset(device.get("preexisting") or ()))
+    lines: list[str] = []
+    if steps_plan and t.get("ip"):
+        # Cihazı başka bir Ankamon da yönetiyorsa (kullanıcı kararı 2026-12-27) yönetim hesabı, servis, log istemcisi gibi parçalar
+        # ortaktır: yalnız bu Ankamon'un kendi izleri ("own_trace") kaldırılır, betikler ANKAMON_ORTAK=1 ile öyle davranır.
+        found = client_takeover.probe({"id": t["device_id"], "ip": t["ip"]}, family, env)
+        if not found["done"] and found["status"] not in ("unreachable", "timeout") and not force:
+            text = ("Cihazı başka bir Ankamon'un da yönetip yönetmediği okunamadı; ortak parçalar yanlışlıkla silinmesin diye kaldırma "
+                    "yapılmadı. Yeniden deneyin.")
+            ev.add("fail", text)
+            return {"status": "failed", "rc": None, "output": text, "removed": False}
+        others = client_takeover.names(found["others"])
+        if others:
+            env["ANKAMON_ORTAK"] = "1"
+            left = [i.get("title") or i["id"] for i, _ in steps_plan if not i.get("own_trace")]
+            steps_plan = [s for s in steps_plan if s[0].get("own_trace")]
+            lines.append(f"Bu cihazı başka bir Ankamon da yönetiyor ({', '.join(others)}): yalnız bu Ankamon'un izleri kaldırıldı."
+                         + (f" Ortak olduğu için bırakılanlar: {', '.join(left)}." if left else ""))
+            ev.add("info", lines[0])
     steps = target_steps.TargetSteps(conn, job["id"], t["device_id"], len(steps_plan) + 1)
     done: list[str] = []
     failed: list[str] = []
@@ -296,7 +322,6 @@ def unenroll_one(conn, job: dict, t: dict, family: str, items: list[dict], disab
                 failed.append(title)
                 if res["status"] == "unreachable":
                     reachable = False
-    lines = []
     if done:
         lines.append("Cihazda kaldırılanlar: " + ", ".join(done) + ".")
     if failed:

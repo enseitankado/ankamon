@@ -30,6 +30,8 @@ declare(strict_types=1);
 
 namespace Ankamon\Api;
 
+use Ankamon\Core\Actions;
+use Ankamon\Core\AnkamonKeyLabel;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\ClientComponents;
@@ -48,7 +50,7 @@ final class SshTrustApi
 
     public static function publicKey(): string
     {
-        return trim((string) @file_get_contents(self::DIR . '/ankamon_ed25519.pub'));
+        return AnkamonKeyLabel::stamp((string) @file_get_contents(self::DIR . '/ankamon_ed25519.pub'), Actions::serverName());
     }
 
     /** SSH açık kimlikleri (.pub satırları) → sıralı "tür anahtar" listesi (worker parse_host_keys ile aynı). */
@@ -231,6 +233,15 @@ final class SshTrustApi
                first_approved_at = COALESCE(device_ssh_trust.first_approved_at, now())",
             [$id, $auth, $r['host_keys'], $decidedBy]
         );
+        // Bilgisayarı daha önce başka bir Ankamon yönetiyordu (betiğin imzalı ön denetim olgusu «baska»): worker bu Ankamon'un
+        // anahtarıyla girip öncekinin izlerini siler (kullanıcı kararı 2026-12-27; executor/client_takeover.py, göç 138).
+        $others = $r['key_ok'] ? (string) Db::value(
+            "SELECT facts->>'baska' FROM device_enroll_checks WHERE code = ? AND macs && ?::text[] ORDER BY id DESC LIMIT 1",
+            [$r['code'], $r['macs']]) : '';
+        $previous = AnkamonKeyLabel::names($others);
+        if ($previous) {
+            Db::exec("UPDATE device_ssh_trust SET takeover_due = true, takeover_from = ?, takeover_tried_at = NULL WHERE device_id = ?", [$others, $id]);
+        }
         Db::exec(
             "UPDATE device_enroll_requests SET status = 'approved', decided_at = now(), decided_by = ?, device_id = ? WHERE id = ?",
             [$decidedBy, $id, $r['id']]
@@ -261,7 +272,7 @@ final class SshTrustApi
         // Açık onay: «İstemciyi kaldır» ile çıkarılmış bilgisayarsa yeniden eklenme engeli kalkar (göç 096).
         ClientUnenrollItems::readmit($id, $decidedBy);
         Audit::log($user, $request, 'device.ssh.approve', $r['hostname'] . ' ' . $r['mac1'],
-            ['device_id' => $id, 'auth' => $auth, 'by' => $decidedBy]);
+            ['device_id' => $id, 'auth' => $auth, 'by' => $decidedBy] + ($previous ? ['devralindi' => implode(', ', $previous)] : []));
         return [$r, $id];
     }
 

@@ -61,6 +61,8 @@ final class EnrollPlatform
     private const FACT_KEYS = [
         // ortak
         'family', 'kern',
+        // bilgisayarda anahtarı bulunan başka Ankamon'lar (anahtar açıklamaları, virgüllü — AnkamonKeyLabel::names)
+        'baska',
         // Windows (Windows eklentisinin katılım betiği)
         'build', 'ubr', 'ptype', 'dver', 'edition', 'arch', 'ps', 'net', 'curl',
         // Linux (enroll-linux.sh)
@@ -188,7 +190,7 @@ final class EnrollPlatform
             if (!in_array($k, self::FACT_KEYS, true) || isset($out[$k])) {
                 continue;
             }
-            $v = trim((string) preg_replace('/[^\p{L}\p{N} ._:+~\/()\-,]/u', '', mb_substr(substr($line, $eq + 1), 0, 120)));
+            $v = trim((string) preg_replace('/[^\p{L}\p{N} ._:+~\/()\-,]/u', '', mb_substr(substr($line, $eq + 1), 0, $k === 'baska' ? 400 : 120)));
             $out[$k] = $v;
         }
         return $out;

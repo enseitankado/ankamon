@@ -52,12 +52,20 @@ _FILES = ("ankamon_ed25519", "ankamon_ed25519.pub", "cred.key")
 # Anahtar kurulurken cihaz giriş parolasını reddetti (sshpass çıkış kodu 5): key_error bu notla başlar. Genel bakış ▸
 # Öneriler (RecommendationsApi passwordRejected) bu öneki arar: metni değiştirirsen orayı da değiştir.
 PASSWORD_REJECTED = "Parola reddediliyor"
+# Cihazı başka bir Ankamon yönetiyor (Api\\EnrollApi::precheck de aynı önekle yazar): kendiliğinden kurulum bu cihazı yeniden denemez.
+OTHER_ANKAMON = "Başka bir Ankamon yönetiyor"
 
 _INSTALL = r"""
 set -e; umask 077
 h=$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f6); [ -n "$h" ] || h=$HOME
 mkdir -p "$h/.ssh"; chmod 700 "$h/.ssh"; f="$h/.ssh/authorized_keys"; touch "$f"; chmod 600 "$f"
+b=${K#* }; b=${b%% *}
+if [ -n "${KORU:-}" ] && tr -d '\r' < "$f" | awk -v b="$b" '$1 ~ /^(ssh-ed25519|ssh-rsa)$/ && NF == 3 && $2 != b && ($3 == "ankamon" || $3 ~ /^ankamon:[A-Za-z0-9._-]+:[0-9a-f]+$/) { v = 1 } END { exit !v }'; then
+  echo "@BASKA-ANKAMON" >&2; exit 9
+fi
 if ! grep -qxF "$K" "$f"; then
+  # Aynı anahtarın eski açıklamalı satırı yenisiyle değişir.
+  t=$(mktemp "$f.XXXXXX"); grep -vF " $b" "$f" > "$t" || true; cat "$t" > "$f"; rm -f "$t"
   [ ! -s "$f" ] || [ -z "$(tail -c 1 "$f")" ] || echo >> "$f"
   printf '%s\n' "$K" >> "$f"
 fi
@@ -95,10 +103,11 @@ def _run(device: dict, user: str, password: str, remote: str, stdin: str = "", e
     return {"status": "unreachable" if rc in (5, 255) else "failed", "rc": rc, "output": err or out or "Başarısız."}
 
 
-def install_key(device: dict, user: str, password: str) -> dict:
-    """device["login_user"]: cihaza özel kullanıcı (göç 076; süzgeç onunla bağlanır). root değilse anahtar sudo ile genel
+def install_key(device: dict, user: str, password: str, protect: bool = False) -> dict:
+    """protect: başka bir Ankamon'un yönettiği cihaza dokunulmaz (kendiliğinden çalışan kurulum; kullanıcı kararı 2026-12-27).
+    device["login_user"]: cihaza özel kullanıcı (göç 076; süzgeç onunla bağlanır). root değilse anahtar sudo ile genel
     kullanıcıya (root) yazılır: Ankamon'un işlemleri root ister; sınama genel kullanıcıyla yapılır."""
-    script = "K=" + shlex.quote(ssh_trust.public_key()) + "\n" + _INSTALL
+    script = "K=" + shlex.quote(ssh_trust.public_key()) + ("; KORU=1" if protect else "; KORU=") + "\n" + _INSTALL
     remote, stdin = "sh -c " + shlex.quote(script), ""
     if device.get("login_user") and device["login_user"] != user:
         # sudo parolayı stdin'den okur (komut satırına yazılmaz); zaten root ise (uid 0) sudo gerekmez.
@@ -109,6 +118,8 @@ def install_key(device: dict, user: str, password: str) -> dict:
     res = _run(device, user, password, remote, stdin)
     if res["rc"] == 5:
         return {**res, "output": f"{PASSWORD_REJECTED}: {res['output']}"}
+    if res["rc"] == 9 and "@BASKA-ANKAMON" in res["output"]:
+        return {**res, "output": f"{OTHER_ANKAMON}: «İstemci kur» hazır komutuyla devralınabilir."}
     if res["status"] != "ok":
         if stdin and res["status"] == "failed":
             res["output"] = f"«{device['login_user']}» ile girildi ama yönetici (sudo) yetkisi alınamadı: " + res["output"].splitlines()[-1]
@@ -122,7 +133,7 @@ def install_key(device: dict, user: str, password: str) -> dict:
 
 def test_key(device: dict, user: str) -> dict:
     """Ankamon'un anahtarıyla giriş sınaması: parola gönderilmez (bkz. tasks/ssh_trust_upkeep._key_check)."""
-    return _run(device, user, "", "true", extra={"ANKAMON_SSH_FORCE_KEY": "1", "ANKAMON_SSH_GENERAL_USER": "1"}, timeout=15)
+    return _run(device, user, "", "echo ankamon", extra={"ANKAMON_SSH_FORCE_KEY": "1", "ANKAMON_SSH_GENERAL_USER": "1"}, timeout=15)
 
 def login_of(conn, device_id: int) -> dict:
     user = ssh_trust.login_user(conn, device_id)
@@ -145,6 +156,8 @@ def store_install(conn, device_id: int, res: dict) -> None:
 def job_install(conn, device: dict, user: str, password: str) -> dict:
     res = install_key({**device, **login_of(conn, device["device_id"])}, user, password)
     store_install(conn, device["device_id"], res)
+    if res["status"] == "ok":   # yönetici istedi: cihazda önceki bir Ankamon varsa izleri silinir (client_takeover)
+        conn.execute("UPDATE device_ssh_trust SET takeover_due = true, takeover_tried_at = NULL WHERE device_id = %s", (device["device_id"],))
     ssh_trust.sync(conn)
     return res
 

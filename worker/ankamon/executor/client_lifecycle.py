@@ -62,6 +62,7 @@ from typing import Callable
 
 from .. import device_admin_accounts, platforms, ssh_trust
 from . import ansible_gate, components
+from .ssh_key_jobs import OTHER_ANKAMON
 
 TOKEN_CLI = "/opt/ankamon/app/bin/auto-client-enroll-token.php"
 KEY_REJECTED = "Anahtar reddediliyor"   # tasks/ssh_trust_upkeep.KEY_REJECTED
@@ -69,7 +70,7 @@ KEY_REJECTED = "Anahtar reddediliyor"   # tasks/ssh_trust_upkeep.KEY_REJECTED
 # betik az önce çalıştı, kendiliğinden yinelemek bir şey düzeltmez (cihazdaki kısıt elle kaldırılır). Giriş tutunca
 # tasks/ssh_trust_upkeep siler.
 LOGIN_REFUSED = "Yönetim girişi reddediliyor"
-REFUSED = (KEY_REJECTED, LOGIN_REFUSED)
+REFUSED = (KEY_REJECTED, LOGIN_REFUSED, OTHER_ANKAMON)
 VERIFY_TRIES = 2
 VERIFY_GAP = 5          # sn; yeni açılan yönetim servisi ilk girişi kaçırabilir
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -94,6 +95,13 @@ class Target:
     params: dict = field(default_factory=dict)
     say: Callable[[str], None] | None = None
     lines: list[str] = field(default_factory=list)
+    installing: bool = False     # «İstemci kur» (güncelleme değil)
+
+    @property
+    def takeover(self) -> bool:
+        """Başka bir Ankamon'un istemcisi devralınabilir mi (kullanıcı kararı 2026-12-27): yalnız birinin elle başlattığı kurulumda.
+        Otomatik (tasks/auto_client_enroll) ve zamanlanmış kurulum ile güncelleme böyle cihaza dokunmaz."""
+        return self.installing and not (self.params.get("auto") or self.params.get("scheduled"))
 
     @property
     def keyed(self) -> bool:
@@ -253,6 +261,7 @@ def install(conn, target: dict, params: dict | None = None, say=None) -> dict:
     if not impl or not impl.get("install"):
         return {"status": "failed", "rc": None, "output": missing_message(family)}
     t.family = family
+    t.installing = True
     return _verified(conn, t, impl["install"](conn, t))
 
 
@@ -286,10 +295,10 @@ def server_addr(ip: str) -> str:
         return s.getsockname()[0]
 
 
-def token(ip: str, server: str) -> dict:
+def token(ip: str, server: str, takeover: bool = False) -> dict:
     """Tek kullanımlık, otomatik onaylı, cihazın adresine bağlı katılım komutu (elle katılımdaki «İstemci ekle» komutuyla aynı
     kaynak: Api\\EnrollApi::autoClientToken). İş bitince revoke ile iptal edilir."""
-    r = subprocess.run(["php", TOKEN_CLI, ip, server], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    r = subprocess.run(["php", TOKEN_CLI, ip, server, *(["devral"] if takeover else [])], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
     if r.returncode != 0:
         raise RuntimeError("Katılım komutu üretilemedi: " + (r.stderr.strip() or r.stdout.strip())[:300])
     return json.loads(r.stdout)

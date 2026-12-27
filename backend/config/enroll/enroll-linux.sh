@@ -109,7 +109,7 @@ ozet() {
   elif [ -n "$BULGULAR" ]; then
     printf '\n  \033[33mBu bilgisayarda dikkat edilen durumlar:\033[0m\n'
     printf '%s\n' "$BULGULAR" | while IFS= read -r satir; do printf '    \033[33m! %s\033[0m\n' "$satir"; done
-  elif [ -n "$ESKI" ]; then
+  elif [ -n "$ESKI" ] && [ -z "${BASKA:-}" ]; then
     printf '\n  \033[90mBu bilgisayarda yönetimi engelleyen bir ayar bulunamadı. Sorun büyük olasılıkla ağ tarafındadır\n  (adres değişikliği, kablo, ağ filtresi) ya da bilgisayar o sırada kapalı veya uykudaydı.\033[0m\n'
   fi
 }
@@ -738,6 +738,21 @@ ayar_dogrula() {
   fi
 }
 
+# Bu bilgisayarda anahtarı bulunan BAŞKA Ankamon'lar (kullanıcı kararı 2026-12-27): açıklaması tam olarak «ankamon» (eski sürüm) ya da
+# «ankamon:<ad>:<kimlik>» olan, gövdesi bu Ankamon'unkinden farklı satırlar; virgüllü. Kural platforms/client-takeover/devral.sh ile aynı.
+baska_ankamon() {
+  for bh in $( { echo /root; awk -F: '$6 ~ /^\/./ { print $6 }' /etc/passwd; } | sort -u); do
+    for bf in "$bh/.ssh/authorized_keys" "$bh/.ssh/authorized_keys2"; do
+      [ -f "$bf" ] && tr -d '\r' < "$bf"
+    done
+  done | awk -v b="$(printf '%s' "$PUBKEY" | awk '{ print $2 }')" '
+    /^[ \t]*#/ { next }
+    { k = 0; for (i = 1; i < NF; i++) if ($i ~ /^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp[0-9]+)$/) { k = i; break }
+      if (!k || NF != k + 2 || $(k + 1) == b || g[$NF]) next
+      if ($NF == "ankamon" || $NF ~ /^ankamon:[A-Za-z0-9._-]+:[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]$/) {
+        g[$NF] = 1; printf "%s%s", (n++ ? "," : ""), $NF } }'
+}
+
 # Ankamon'un anahtarı ve dosya izinleri ($home belli olduktan sonra, anahtar yazılmadan önce). Yönetim servisi ev dizini,
 # .ssh ya da anahtar dosyası başkalarınca yazılabiliyorsa / yabancı sahipliyse anahtarı SESSİZCE yok sayar.
 anahtar_teshis() {
@@ -745,7 +760,10 @@ anahtar_teshis() {
   if [ ! -f "$f" ]; then
     eksik "Ankamon'un yönetim anahtarı silinmişti (anahtar dosyası yoktu); yeniden ekleniyor." "Ankamon'un yönetim anahtarı ekleniyor."
   elif ! grep -qF "$(printf '%s' "$PUBKEY" | awk '{ print $2 }')" "$f"; then
-    eksik "Ankamon'un yönetim anahtarı silinmiş ya da Ankamon'un anahtarı değişmişti; yeniden ekleniyor." "Ankamon'un yönetim anahtarı ekleniyor."
+    if [ -n "$BASKA" ]; then info "Ankamon'un yönetim anahtarı ekleniyor."; else
+    eksik "Ankamon'un yönetim anahtarı silinmiş ya da Ankamon'un anahtarı değişmişti; yeniden ekleniyor." "Ankamon'un yönetim anahtarı ekleniyor."; fi
+  elif grep -qxF "$(printf '%s' "$PUBKEY" | awk '{ print $1, $2 }') ankamon" "$f"; then
+    info "Ankamon'un yönetim anahtarı zaten tanımlı."   # eski sürümün adsız açıklaması; satır aşağıda yenilenir
   elif ! grep -qxF "$PUBKEY" "$f"; then
     bulgu "Ankamon'un yönetim anahtarı dosyada değiştirilmişti (kısıt eklenmiş ya da satır bozulmuş); doğrusu ekleniyor."
   else
@@ -917,6 +935,8 @@ main() {
   macs=$(collect_macs)
   log "Kartlar: $macs"
   now "Bilgisayar tanınıyor ve komut denetleniyor..."
+  BASKA=$(baska_ankamon)
+  [ -z "$BASKA" ] || FACTS=$(printf '%s\nbaska=%s' "$FACTS" "$BASKA")
   sig=$(printf 'check\n%s\n%s\n%s' "$host" "$macs" "$FACTS" | hmac)
   post_done "phase=check" "hostname=$host" "family=linux" "macs=$macs" "facts=$FACTS" "sig=$sig"
   clr
@@ -932,7 +952,7 @@ main() {
         printf '     \033[90mKomut      : geçerli\033[0m\n'
       fi
       log "Paket: ${PAKET:--} — depo: ${DEPO:--}" ;;
-    200:ONAYLI|200:REDDEDILDI|200:SURESI-DOLDU|200:DOLDU|200:GECERSIZ|200:MAC-YOK|200:DESTEKSIZ|200:BELIRSIZ)
+    200:ONAYLI|200:REDDEDILDI|200:SURESI-DOLDU|200:DOLDU|200:GECERSIZ|200:MAC-YOK|200:DESTEKSIZ|200:BELIRSIZ|200:BASKA-ANKAMON)
       renk=33; [ "$karar" = ONAYLI ] && renk=32
       printf '\n'
       printf '%s\n' "$res" | sed '1d; /^SISTEM /d' | while IFS= read -r satir; do printf '   \033[%sm%s\033[0m\n' "$renk" "$satir"; done
@@ -953,7 +973,11 @@ main() {
       exit 1 ;;
   esac
 
-  [ -z "$ESKI" ] || [ -z "$AYRINTI" ] || printf '\n  Bu bilgisayar daha önce eklenmiş: yönetimi neyin bozduğu denetlenerek yeniden hazırlanıyor.\n'
+  if [ -n "$BASKA" ]; then
+    # Sorulmaz, yalnız söylenir (kullanıcı kararı 2026-12-27); debug'sız kodda sonuç satırında yazar.
+    info "Bu bilgisayarı şu an başka bir Ankamon yönetiyor ($(printf '%s' "$BASKA" | sed 's/ankamon:\([^:,]*\):[0-9a-f]*/\1/g; s/,/, /g')); yönetim bu Ankamon'a geçiyor."
+    info "Öncekinin erişimi, bu Ankamon yeni anahtarla girebildiğini görünce kaldırılır. Öteki SSH anahtarlarına dokunulmaz."
+  elif [ -n "$ESKI" ] && [ -n "$AYRINTI" ]; then printf '\n  Bu bilgisayar daha önce eklenmiş: yönetimi neyin bozduğu denetlenerek yeniden hazırlanıyor.\n'; fi
 
   step "Uzaktan açma özelliği hazırlanıyor"
   wol_teshis
@@ -989,6 +1013,8 @@ main() {
     f=$home/.ssh/authorized_keys
     mkdir -p "$home/.ssh" && touch "$f" || exit 1
     if ! grep -qxF "$PUBKEY" "$f"; then
+      # Bu Ankamon'un eski açıklamalı ya da bozulmuş satırı yenisiyle değişir.
+      t=$(mktemp) && { grep -vF "$(printf '%s' "$PUBKEY" | awk '{ print $2 }')" "$f" > "$t"; cat "$t" > "$f"; rm -f "$t"; }
       [ ! -s "$f" ] || [ -z "$(tail -c 1 "$f")" ] || echo >> "$f"
       printf '%s\n' "$PUBKEY" >> "$f" || exit 1
     fi

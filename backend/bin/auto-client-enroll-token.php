@@ -55,12 +55,12 @@ foreach (glob(EXT_DIR . '/*/backend/boot.php') ?: [] as $bootFile) {
 }
 \Ankamon\Core\JobTypes::$loading = '';
 
-if ($argc !== 3) {
-    fwrite(STDERR, "kullanım: auto-client-enroll-token.php <cihaz IP> <sunucu adresi>\n");
+if ($argc !== 3 && !($argc === 4 && $argv[3] === 'devral')) {
+    fwrite(STDERR, "kullanım: auto-client-enroll-token.php <cihaz IP> <sunucu adresi> [devral]\n");
     exit(2);
 }
 try {
-    echo json_encode(\Ankamon\Api\EnrollApi::autoClientToken($argv[1], $argv[2]), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
+    echo json_encode(\Ankamon\Api\EnrollApi::autoClientToken($argv[1], $argv[2], $argc === 4), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), "\n";
 } catch (\Throwable $e) {
     fwrite(STDERR, $e->getMessage() . "\n");
     exit(1);

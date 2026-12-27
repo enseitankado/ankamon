@@ -106,7 +106,7 @@ def installed_version(device: dict, user: str, password: str, env: dict) -> int 
 
 def _enroll(conn, t: cl.Target, device: dict, user: str, password: str, env: dict) -> dict:
     """Katılım betiğini SSH oturumunda çalıştırır (komut tek kullanımlık, bitince iptal)."""
-    tok = cl.token(t.ip, cl.server_addr(t.ip))
+    tok = cl.token(t.ip, cl.server_addr(t.ip), t.takeover)
     try:
         command = (tok.get("commands") or {}).get("linux")
         if not command:

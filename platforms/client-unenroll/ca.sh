@@ -5,6 +5,15 @@
 # ankamon.crt (Debian/Pardus/Ubuntu, RHEL/Fedora, Arch, openSUSE yolları) silinip depo yenilenir; tarayıcıların NSS
 # depolarından (Chromium ~/.pki/nssdb, Firefox profilleri) "Ankamon Yerel CA" takma adlı sertifika çıkarılır (certutil varsa).
 set -u
+# Cihazı başka bir Ankamon da yönetiyor (ANKAMON_ORTAK): dosya adı ortak olduğundan yalnız içeriği bu Ankamon'unsa silinir.
+if [ -n "${ANKAMON_ORTAK:-}" ]; then
+    bizim=
+    for f in /usr/local/share/ca-certificates/ankamon.crt /etc/pki/ca-trust/source/anchors/ankamon.crt \
+             /etc/ca-certificates/trust-source/anchors/ankamon.crt /etc/pki/trust/anchors/ankamon.crt; do
+        [ -f "$f" ] && [ "$(sha256sum "$f" | cut -d' ' -f1)" = "${ANKAMON_CA_SHA256:-}" ] && bizim=1
+    done
+    [ -n "$bizim" ] || { echo "Cihazdaki Ankamon sertifikası bu Ankamon'un değil; dokunulmadı."; exit 0; }
+fi
 sistem=
 f=/usr/local/share/ca-certificates/ankamon.crt
 [ -e "$f" ] && rm -f "$f" && update-ca-certificates >/dev/null 2>&1 && sistem=1
