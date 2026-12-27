@@ -779,7 +779,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
               rbk: device.removable_backup ? ankamon.ui.homebackup.RemovablePanel.describe(device.removable_backup) : null,
               hide: (bar.hidden || {})[id] || [], statsOn: bar.statsOn !== false,
               stats: m ? { cpu: m.cpu_percent ?? null, mem: m.mem_percent ?? null, temp: m.cpu_temp ?? m.temp_max ?? null,
-                disk_temp: m.disk_temp ?? null, fan: m.fan_rpm ?? null, battery: m.battery_v ?? null } : null }, location.origin);
+                disk_temp: m.disk_temp ?? null, fan: m.fan_rpm ?? null, battery: m.battery_v ?? null,
+                charge: m.charge_pct ?? null, ac: m.ac_online ?? null } : null }, location.origin);
           }
         }
       });

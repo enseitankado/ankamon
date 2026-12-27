@@ -34,17 +34,21 @@ namespace Ankamon\Core;
  * Cihaz sensörlerini (node_exporter hwmon + smartmon/nvme textfile) anlamlı göstergelere indirger:
  *   cpu_temp   işlemci (coretemp/k10temp)       device_temp  anakart (Super I/O temp1)
  *   acpi_temp  kasa içi (ACPI termal bölge)     disk_temp   disk (SMART 194/190, NVMe)
- *   fan_rpm    işlemci fanı (Super I/O)         battery_v   CMOS pili (Super I/O in8 = Vbat)
+ *   fan_rpm    işlemci fanı (Super I/O, ASUS dizüstünde EC)   battery_v   CMOS pili (Super I/O in8 = Vbat)
+ *   charge_pct dizüstü pilinin doluluğu (%)     charge_v    dizüstü pilinin gerilimi
+ *   ac_online  prize takılı mı (1/0)            charge_health   tam dolu kapasite / tasarım kapasitesi (%; yalnız withRange)
  * Super I/O değerleri cihazda sürücü yüklüyse gelir (bkz. actions/node-exporter, Super I/O adımı). Bir göstergeye
  * birden çok seri düşerse (ör. çekirdek başına sıcaklık, bağlı olmayan fan3 = 0) son değeri en yüksek
  * olan seçilir; en düşük/en yüksek değerler de o serinin kendisinden verilir.
  */
 final class DeviceSensors
 {
-    public const KEYS = ['cpu_temp', 'device_temp', 'acpi_temp', 'disk_temp', 'fan_rpm', 'battery_v'];
+    public const KEYS = ['cpu_temp', 'device_temp', 'acpi_temp', 'disk_temp', 'fan_rpm', 'battery_v', 'charge_pct', 'charge_v', 'ac_online', 'charge_health'];
 
     private const NAMES = "'node_hwmon_temp_celsius', 'node_hwmon_fan_rpm', 'node_hwmon_in_volts',
-        'smartmon_temperature_celsius_raw_value', 'smartmon_airflow_temperature_cel_raw_value', 'nvme_temperature_celsius'";
+        'smartmon_temperature_celsius_raw_value', 'smartmon_airflow_temperature_cel_raw_value', 'nvme_temperature_celsius',
+        'node_power_supply_capacity', 'node_power_supply_voltage_volt', 'node_power_supply_online', 'node_power_supply_energy_full',
+        'node_power_supply_energy_full_design', 'node_power_supply_charge_full', 'node_power_supply_charge_full_design'";
 
     // nct66 (Nuvoton NCT6683/6686/6687) ve w836 (Winbond) 2026-12-21'de eklendi (actions/node-exporter, kullanıcı isteği).
     private const SUPERIO = "(chip LIKE '%it87%' OR chip LIKE '%nct67%' OR chip LIKE '%nct66%' OR chip LIKE '%f71%' OR chip LIKE '%w836%')";
@@ -56,6 +60,12 @@ final class DeviceSensors
         WHEN name = 'node_hwmon_fan_rpm' THEN 'fan_rpm'
         WHEN name = 'node_hwmon_in_volts' THEN 'battery_v'
         WHEN name LIKE 'smartmon_%' OR name LIKE 'nvme_%' THEN 'disk_temp'
+        -- Dizüstü pili (node_exporter powersupplyclass; Windows'ta Ankamon'un sensör sunucusu) — kullanıcı isteği 2026-12-27.
+        WHEN name = 'node_power_supply_capacity' THEN 'charge_pct'
+        WHEN name = 'node_power_supply_voltage_volt' THEN 'charge_v'
+        WHEN name = 'node_power_supply_online' THEN 'ac_online'
+        WHEN name IN ('node_power_supply_energy_full', 'node_power_supply_charge_full') THEN 'charge_full'
+        WHEN name IN ('node_power_supply_energy_full_design', 'node_power_supply_charge_full_design') THEN 'charge_design'
         -- Çekirdeğin disk sıcaklıkları (hwmon): SATA drivetemp (scsi_…) ve NVMe (nvme_…) — kullanıcı isteği 2026-12-21.
         WHEN name = 'node_hwmon_temp_celsius' AND (chip LIKE 'scsi\\_%' OR chip LIKE 'nvme\\_%') THEN 'disk_temp'
     END";
@@ -189,6 +199,15 @@ final class DeviceSensors
         }
         foreach ($out as &$item) {
             unset($item['rank']);
+        }
+        unset($item);
+        // Pil sağlığı: tam dolu kapasite / tasarım kapasitesi. Eşitse yazılmaz: aşınmayı ölçmeyen BIOS'lar ikisine aynı sayıyı verir
+        // (on yıllık pil «%100 sağlam» görünürdü — ASUS X551MA, 2026-12-27).
+        $full = $out['charge_full']['value'] ?? null;
+        $design = $out['charge_design']['value'] ?? null;
+        unset($out['charge_full'], $out['charge_design']);
+        if ($full > 0 && $design > $full) {
+            $out['charge_health'] = ['value' => round(100 * $full / $design, 1), 'min' => null, 'max' => null, 'min_at' => null, 'max_at' => null, 'since' => null];
         }
         return $out;
     }

@@ -154,7 +154,7 @@ qx.Class.define("ankamon.page.Metrics", {
         { key: "node-exporter", devices: shown.filter(b => !b.has_data || (!b.has_device_sensors && !b.superio_done)),
           title: "Metrik izlemeyi kur (fan/pil/anakart sensörleri dahil)",
           what: "işlemci, bellek, disk, ağ, sıcaklık; anakartın donanım izleme yongası destekleniyorsa fan devri, " +
-            "CMOS pili ve anakart sıcaklığı da" }
+            "CMOS pili ve anakart sıcaklığı, dizüstüde pil doluluğu da" }
       ].filter(st => st.devices.length);
       const canRun = this._can("actions");
       const link = (attr, text) => `<span ${attr} style="color:#0b57d0;text-decoration:underline;cursor:pointer">${text}</span>`;

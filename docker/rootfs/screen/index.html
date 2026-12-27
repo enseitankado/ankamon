@@ -1008,12 +1008,12 @@ class Tile {
   }
 
   /**
-   * Alt bar: `stats` {cpu, mem, temp, disk_temp, fan, battery} (yüzde/°C/RPM/V, her biri null
-   * olabilir — fan/pil cihazda Super I/O sürücüsü yüklüyse gelir) ya da null (kapalı cihaz /
+   * Alt bar: `stats` {cpu, mem, temp, disk_temp, fan, battery, charge, ac} (yüzde/°C/RPM/V, her biri null
+   * olabilir — fan/CMOS pili cihazda Super I/O sürücüsü yüklüyse, charge/ac yalnız pilli dizüstüde gelir) ya da null (kapalı cihaz /
    * son 5 dakikada ölçüm yok — bkz. backend MetricsApi::latest). Ekranlar kutucuklarında ve tek cihaz penceresinde görünür (CSS).
    */
   setStats(stats) {
-    // device.hide: bu kullanıcının bu cihazda gizlediği göstergeler (cpu, temp, mem, disk_temp, fan, battery, net —
+    // device.hide: bu kullanıcının bu cihazda gizlediği göstergeler (cpu, temp, mem, disk_temp, fan, battery, charge, net —
     // alt bara sağ tıkla seçilir, sunucuda kullanıcı tercihi; bkz. Devices.__openStatsMenu).
     const hide = new Set(this.device.hide || []);
     const dnet = this.device.online === false ? null : this.device.net;
@@ -1047,13 +1047,18 @@ class Tile {
       ? `<span class="sens" title="${hint}"><span class="k">${STAT_ICON[icon]}</span>${parts.join(" - ")}</span>` : "";
     const show = (k, html) => hide.has(k) ? "" : html;
     const temp = v => Math.round(v) + " °C";
+    const laptop = (stats.charge ?? null) !== null;
     this.statsEl.insertAdjacentHTML("beforeend",
       item("cpu", "CPU: işlemci kullanımı - sıcaklığı", show("cpu", val(stats.cpu, "%" + Math.round(stats.cpu), 70, 90)),
         show("temp", val(stats.temp, temp(stats.temp ?? 0), 70, 85))) +
       item("mem", "RAM: bellek kullanımı", show("mem", val(stats.mem, "%" + Math.round(stats.mem), 80, 92))) +
       item("disk", "HDD: disk sıcaklığı", show("disk_temp", val(stats.disk_temp, temp(stats.disk_temp ?? 0), 50, 60))) +
       item("fan", "Fan: işlemci fanının dönüş hızı", show("fan", val(stats.fan, Math.round(stats.fan ?? 0) + " RPM", Infinity, Infinity))) +
-      item("battery", "Pil: anakart pilinin gerilimi", show("battery", val(stats.battery, (stats.battery ?? 0).toFixed(2) + " V", 2.8, 2.5, true))));
+      // Dizüstüde CMOS pili ölçülemez: yerine dizüstü pilinin doluluğu yazar (kullanıcı isteği 2026-12-27).
+      (laptop && (stats.battery ?? null) === null ? "" :
+        item("battery", "Pil: anakart pilinin gerilimi", show("battery", val(stats.battery, (stats.battery ?? 0).toFixed(2) + " V", 2.8, 2.5, true)))) +
+      (laptop ? item("battery", "Dizüstü pili: doluluğu" + (stats.ac === true ? " (prize takılı)" : stats.ac === false ? " (pilden çalışıyor)" : ""),
+        show("charge", val(stats.charge, "%" + Math.round(stats.charge), stats.ac ? -1 : 20, stats.ac ? -1 : 10, true))) : ""));
   }
 
   /**

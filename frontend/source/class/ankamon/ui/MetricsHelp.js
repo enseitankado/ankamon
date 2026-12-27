@@ -63,6 +63,13 @@ qx.Class.define("ankamon.ui.MetricsHelp", {
       smartmon_temperature_celsius_raw_value: ["Sıcaklık", "disk sıcaklığı (SMART 194)"],
       smartmon_airflow_temperature_cel_raw_value: ["Sıcaklık", "disk sıcaklığı (SMART 190, hava akışı)"],
       nvme_temperature_celsius: ["Sıcaklık", "NVMe disk sıcaklığı"],
+      node_power_supply_capacity: ["Dizüstü pili", "doluluk (%)"],
+      node_power_supply_voltage_volt: ["Dizüstü pili", "gerilim"],
+      node_power_supply_energy_full: ["Dizüstü pili", "tam dolu kapasite (Wh)"],
+      node_power_supply_energy_full_design: ["Dizüstü pili", "tasarım kapasitesi (Wh) — pil sağlığı buradan"],
+      node_power_supply_charge_full: ["Dizüstü pili", "tam dolu kapasite (Ah)"],
+      node_power_supply_charge_full_design: ["Dizüstü pili", "tasarım kapasitesi (Ah) — pil sağlığı buradan"],
+      node_power_supply_online: ["Dizüstü pili", "prize takılı mı (1/0)"],
       node_boot_time_seconds: ["Sistem", "açılış zamanı — çalışma süresi buradan"],
       node_time_seconds: ["Sistem", "cihazın saati"],
       node_timex_offset_seconds: ["Sistem", "saat (NTP) sapması"]

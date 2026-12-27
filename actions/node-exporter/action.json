@@ -1,6 +1,6 @@
 {
   "title": "Metrik izlemeyi kur (fan/pil/anakart sensörleri dahil)",
-  "description": "Cihaza sensör verisini sunan ölçüm servisini kurar; Ankamon bu porttan işlemci, bellek, disk, ağ ve sıcaklık bilgilerini okur. Linux'ta prometheus-node-exporter ve lm-sensors paketleri kurulur (TiHA'daki \"metrik izleme\" seçeneğiyle aynı); anakarttaki donanım izleme yongasının (Super I/O: ITE it87, Nuvoton nct6775/nct6683, Fintek f71882fg, Winbond w83627ehf) ve işlemci/disk sıcaklığının (coretemp, k10temp, drivetemp) çekirdek sürücüleri yüklenir ve açılışta kendiliğinden yüklenmesi sağlanır (/etc/modules-load.d/ankamon-sensors.conf). Windows'ta Ankamon'un sensör sunucusu ile açık kaynak LibreHardwareMonitorLib ve imzalı PawnIO sürücüsü Ankamon'un önbelleğinden kurulur. Böylece işlemci ve anakart sıcaklığı, fan devri ve CMOS (BIOS) pili gerilimi de uzaktan izlenir. Yonga desteklenmiyorsa bu kısım iz bırakmadan atlanır. Kurulu cihazda yeniden çalıştırmak güvenlidir. Linux'ta paket deposuna erişim gerekir.",
+  "description": "Cihaza sensör verisini sunan ölçüm servisini kurar; Ankamon bu porttan işlemci, bellek, disk, ağ ve sıcaklık bilgilerini okur. Linux'ta prometheus-node-exporter ve lm-sensors paketleri kurulur (TiHA'daki \"metrik izleme\" seçeneğiyle aynı); anakarttaki donanım izleme yongasının (Super I/O: ITE it87, Nuvoton nct6775/nct6683, Fintek f71882fg, Winbond w83627ehf) ve işlemci/disk sıcaklığının (coretemp, k10temp, drivetemp) çekirdek sürücüleri yüklenir ve açılışta kendiliğinden yüklenmesi sağlanır (/etc/modules-load.d/ankamon-sensors.conf). Windows'ta Ankamon'un sensör sunucusu ile açık kaynak LibreHardwareMonitorLib ve imzalı PawnIO sürücüsü Ankamon'un önbelleğinden kurulur. Böylece işlemci, anakart ve disk sıcaklığı, fan devri ve CMOS (BIOS) pili gerilimi de uzaktan izlenir; dizüstülerde pilin doluluğu ve gerilimi, ASUS dizüstülerde fan devri de gelir. Yonga desteklenmiyorsa bu kısım iz bırakmadan atlanır. Kurulu cihazda yeniden çalıştırmak güvenlidir. Linux'ta paket deposuna erişim gerekir.",
   "category": "Sensörler",
   "feature": "actions",
   "confirm": true,
@@ -18,15 +18,19 @@
       "key": "DISK_SMART",
       "label": "Disk sıcaklığı (Windows)",
       "type": "select",
-      "default": "hayir",
+      "default": "otomatik",
       "options": [
         {
+          "value": "otomatik",
+          "label": "Otomatik: Windows bildirmiyorsa ve güvenliyse SMART'tan oku (önerilen)"
+        },
+        {
           "value": "hayir",
-          "label": "Windows'un bildirdiği kadar (güvenli)"
+          "label": "Yalnız Windows'un bildirdiği kadar"
         },
         {
           "value": "evet",
-          "label": "Diskten doğrudan oku (5 dakikada bir SMART sorgusu)"
+          "label": "Her durumda diskten doğrudan oku (5 dakikada bir SMART sorgusu)"
         }
       ]
     }

@@ -176,7 +176,7 @@
           },
           "format": "time_series",
           "rawQuery": true,
-          "rawSql": "SELECT $__timeGroup(time, '5m') AS time,\n       concat_ws(' ', chip, sensor, type, zone) AS metric, avg(value) AS value\nFROM v_metrics WHERE $__timeFilter(time) AND device_id = $device AND name IN ('node_hwmon_temp_celsius', 'node_thermal_zone_temp')\nGROUP BY 1, 2 ORDER BY 1"
+          "rawSql": "SELECT $__timeGroup(time, '5m') AS time,\n       CASE WHEN name LIKE 'node_%' THEN concat_ws(' ', chip, sensor, type, zone) ELSE device END AS metric, avg(value) AS value\nFROM v_metrics WHERE $__timeFilter(time) AND device_id = $device\n  AND name IN ('node_hwmon_temp_celsius', 'node_thermal_zone_temp', 'smartmon_temperature_celsius_raw_value',\n               'smartmon_airflow_temperature_cel_raw_value', 'nvme_temperature_celsius')\nGROUP BY 1, 2 ORDER BY 1"
         }
       ]
     },
@@ -323,6 +323,105 @@
           "format": "time_series",
           "rawQuery": true,
           "rawSql": "SELECT $__timeGroup(time, '5m') AS time, device AS metric, avg(rate) AS value\nFROM (SELECT time, device,\n             (value - lag(value) OVER w) / NULLIF(extract(epoch FROM time - lag(time) OVER w), 0) AS rate\n      FROM v_metrics WHERE $__timeFilter(time) AND device_id = $device AND name = 'node_network_receive_bytes_total' \n      WINDOW w AS (PARTITION BY device ORDER BY time)) s\nWHERE rate >= 0 GROUP BY 1, 2 ORDER BY 1"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Fan devri",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ankamon"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "rotrpm",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ankamon"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroup(time, '5m') AS time, concat_ws(' ', chip, sensor) AS metric, avg(value) AS value\nFROM v_metrics WHERE $__timeFilter(time) AND device_id = $device AND name = 'node_hwmon_fan_rpm'\nGROUP BY 1, 2 ORDER BY 1"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Dizüstü pili (doluluk)",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ankamon"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true
+          },
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ankamon"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "rawSql": "SELECT $__timeGroup(time, '5m') AS time, device AS metric, avg(value) AS value\nFROM v_metrics WHERE $__timeFilter(time) AND device_id = $device AND name = 'node_power_supply_capacity'\nGROUP BY 1, 2 ORDER BY 1"
         }
       ]
     }

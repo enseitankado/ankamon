@@ -131,6 +131,8 @@ qx.Class.define("ankamon.page.Devices", {
       { id: "disk_temp", live: true, label: "Disk", hint: "Disk sıcaklığı", width: 100 },
       { id: "fan_rpm", live: true, label: "Fan", hint: "Fan devri", width: 90 },
       { id: "battery_v", live: true, label: "CMOS pili", width: 80 },
+      // Dizüstü pili (kullanıcı isteği 2026-12-27): "%98 · prizde" / "%64 · pilde"; pilsiz bilgisayarda boş.
+      { id: "charge", live: true, label: "Pil", hint: "Dizüstü pilinin doluluğu", width: 100 },
       // Son 24 saatte sensör verisi geldi mi — Var/Yok (Varlıklar'la aynı ölçüt; backend Core\DeviceSensors::lastSeenAll).
       { id: "sensors", label: "Sensörler", hint: "Sensör verisi geliyor mu (son 24 saat)", width: 90, choices: true },
       { id: "seen", live: true, label: "Son görülme", width: 120 },
@@ -226,7 +228,8 @@ qx.Class.define("ankamon.page.Devices", {
     };
     const column = id => this.__columns.find(c => c.id === id);
     [["cpu", "cpu"], ["mem", "mem"], ["disk", "disk"], ["net_rx", "net"], ["net_tx", "net"], ["temp", "cpu_temp"],
-      ["case_temp", "case_temp"], ["disk_temp", "disk_temp"], ["fan_rpm", "fan_rpm"], ["battery_v", "battery_v"]]
+      ["case_temp", "case_temp"], ["disk_temp", "disk_temp"], ["fan_rpm", "fan_rpm"], ["battery_v", "battery_v"],
+      ["charge", "charge_pct"]]
       .forEach(([id, key]) => ankamon.page.Devices.timedHint(column(id), metricTime(key), "Ölçüldü"));
     ["disk_total", "ram_total"].forEach(id => ankamon.page.Devices.timedHint(column(id), factTime("phys_at"), "Cihazdan okundu"));
     ["bios", "kernel", "board_model", "cpu_model", "cpu_phys_cores"]
@@ -523,8 +526,17 @@ qx.Class.define("ankamon.page.Devices", {
     /** Alt bardaki göstergeler (sağ menüdeki sırayla) — anahtarlar screen/index.html Tile.setStats ile aynı. */
     STATS_ITEMS: [
       ["net", "Ağ arabirimleri"], ["disks", "Disk simgeleri"], ["cpu", "İşlemci kullanımı"], ["temp", "İşlemci sıcaklığı"], ["mem", "Bellek (RAM)"],
-      ["disk_temp", "Disk sıcaklığı (HDD)"], ["fan", "Fan hızı"], ["battery", "CMOS pili"]
+      ["disk_temp", "Disk sıcaklığı (HDD)"], ["fan", "Fan hızı"], ["battery", "CMOS pili"],
+      ["charge", "Dizüstü pili"]
     ],
+
+    /** «Pil» sütunu: dizüstü pilinin doluluğu ve güç kaynağı (MetricsApi charge_pct, ac_online); pil yoksa boş. */
+    chargeText(m) {
+      if (m.charge_pct === null || m.charge_pct === undefined) {
+        return "";
+      }
+      return `%${Math.round(m.charge_pct)}` + (m.ac_online === null || m.ac_online === undefined ? "" : m.ac_online ? " · prizde" : " · pilde");
+    },
 
     /** Oturum yoklamasının ağ kartı bilgisi (netifs) bu kadar saniyeden eskiyse "Kablo" logdan kanıta bakar. */
     CABLE_FRESH_S: 300,
@@ -1149,6 +1161,7 @@ qx.Class.define("ankamon.page.Devices", {
             mbit(m.net_rx_mbit), mbit(m.net_tx_mbit),
             unit(m.cpu_temp, " °C"), unit(m.case_temp, " °C"), unit(m.disk_temp, " °C"),
             unit(m.fan_rpm, " RPM"), m.battery_v === null || m.battery_v === undefined ? "" : m.battery_v.toFixed(2) + " V",
+            ankamon.page.Devices.chargeText(m),
             device.sensors_at ? "Var" : "Yok",
             F.ago(device.last_seen_at), F.ago(device.last_log_at),
             device.location || "",
@@ -2486,7 +2499,8 @@ qx.Class.define("ankamon.page.Devices", {
           hw: this.__hwSummary(b.facts),
           stats: m ? {
             cpu: m.cpu_percent ?? null, mem: m.mem_percent ?? null, temp: m.cpu_temp ?? m.temp_max ?? null,
-            disk_temp: m.disk_temp ?? null, fan: m.fan_rpm ?? null, battery: m.battery_v ?? null
+            disk_temp: m.disk_temp ?? null, fan: m.fan_rpm ?? null, battery: m.battery_v ?? null,
+            charge: m.charge_pct ?? null, ac: m.ac_online ?? null
           } : null
         };
       });

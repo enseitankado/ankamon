@@ -35,6 +35,15 @@ KEEP = {
     "smartmon_temperature_celsius_raw_value": True,
     "smartmon_airflow_temperature_cel_raw_value": True,
     "nvme_temperature_celsius": True,
+    # Dizüstü pili (kullanıcı isteği 2026-12-27): doluluk %, gerilim, tam dolu / tasarım kapasitesi (Linux pilleri Wh ya da Ah verir)
+    # ve prize takılı mı. Windows'ta Ankamon'un sensör sunucusu aynı adlarla yazar. Bkz. apply().
+    "node_power_supply_capacity": True,
+    "node_power_supply_voltage_volt": True,
+    "node_power_supply_energy_full": True,
+    "node_power_supply_energy_full_design": True,
+    "node_power_supply_charge_full": True,
+    "node_power_supply_charge_full_design": True,
+    "node_power_supply_online": True,
     "node_thermal_zone_temp": True,
     "node_boot_time_seconds": True,
     "node_time_seconds": True,
@@ -83,6 +92,13 @@ def apply(metric):
     # Bağlı olmayan sensör girişleri (ör. it87 temp2 = -70) grafikleri ve en düşük değeri bozmasın.
     if name == "node_hwmon_temp_celsius" and value < -20:
         return None
+    # Yalnız bilgisayarın kendi pili (BAT0, CMB0…): kablosuz fare/klavye pilleri de aynı ölçümle gelir (hidpp_battery_0). Priz
+    # (AC, ADP1…) yalnız «online»dadır. Etiketi metrics_tag'de "device" sütununa yazılır.
+    if name.startswith("node_power_supply_"):
+        supply = tags.pop("power_supply") if "power_supply" in tags else ""
+        if name != "node_power_supply_online" and not supply.startswith("BAT") and not supply.startswith("CMB"):
+            return None
+        tags["device"] = supply
     # smartmon disk adını "disk" etiketiyle verir; metrics_tag'de karşılığı "device" sütunu.
     if name.startswith("smartmon_") and "disk" in tags:
         tags["device"] = tags.pop("disk")

@@ -138,8 +138,12 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
       temp: "İşlemcinin sıcaklığı. Cihazdaki ölçüm programı işlemcinin kendi sıcaklık sensörünü okur.",
       case_temp: "Kasanın (anakartın) sıcaklığı. Anakart sensörü varsa o, yoksa sistemin genel sıcaklık bölgesi okunur.",
       disk_temp: "Diskin sıcaklığı. Diskin kendi sağlık bilgisinden (SMART) okunur.",
-      fan_rpm: "Fanın dakikadaki dönüş sayısı. Anakart sensör sürücüsü yüklüyse ('Metrik izlemeyi kur') okunur.",
-      battery_v: "Anakarttaki saat pilinin (CMOS) voltajı. Düşükse (yaklaşık 2,8 V altı) tarih/BIOS ayarları kaybolabilir; anakart sensöründen okunur.",
+      fan_rpm: "Fanın dakikadaki dönüş sayısı. Anakart sensör sürücüsü yüklüyse ('Metrik izlemeyi kur') okunur. 0 RPM: fan şu an " +
+        "dönmüyor (dizüstülerde işlemci serinken olağandır). Dizüstülerde yalnız BIOS'u fan devrini bildiren modellerde gelir.",
+      battery_v: "Anakarttaki saat pilinin (CMOS) voltajı. Düşükse (yaklaşık 2,8 V altı) tarih/BIOS ayarları kaybolabilir; anakart sensöründen okunur. " +
+        "Dizüstülerde bu sensör bulunmadığından boş kalır.",
+      charge: "Dizüstü pilinin doluluğu ve o an prize takılı olup olmadığı. 'Metrik izlemeyi kur' ile kurulan ölçüm programı bilgisayarın " +
+        "pil sürücüsünden okur. Pilsiz bilgisayarda boş kalır.",
       sensors: "Bu cihazdan sensör verisi (işlemci, bellek, disk, sıcaklık, fan…) geliyor mu? 'Metrik izlemeyi kur' ile cihaza " +
         "kurulan ölçüm programı (node_exporter) dakikada bir okunur. Var: son 24 saatte veri geldi. Yok: gelmedi (program " +
         "kurulu değil ya da cihaz kapalı).",

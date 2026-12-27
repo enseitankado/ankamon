@@ -140,7 +140,11 @@ qx.Class.define("ankamon.ui.FactsView", {
       ["acpi_temp", "Kasa içi (ACPI)", "°C", 0, 50, 60, false],
       ["disk_temp", "Disk sıcaklığı", "°C", 0, 50, 60, false],
       ["fan_rpm", "İşlemci fanı", "RPM", 0, null, null, false],
-      ["battery_v", "CMOS pili", "V", 2, 2.8, 2.5, true]
+      ["battery_v", "CMOS pili", "V", 2, 2.8, 2.5, true],
+      // Dizüstü pili (kullanıcı isteği 2026-12-27). Doluluğa güç kaynağı eklenir (ac_online).
+      ["charge_pct", "Pil doluluğu", "%", 0, 20, 10, true],
+      ["charge_v", "Pil gerilimi", "V", 1, null, null, false],
+      ["charge_health", "Pil sağlığı", "%", 0, 60, 40, true]
     ],
 
     /**
@@ -164,16 +168,18 @@ qx.Class.define("ankamon.ui.FactsView", {
         if (!s) {
           return;
         }
-        const fmt = v => `${Number(v).toFixed(digits)} ${unit}`;
+        const fmt = v => unit === "%" ? `%${Number(v).toFixed(digits)}` : `${Number(v).toFixed(digits)} ${unit}`;
         const kind = v => warn === null ? "ok"
           : low ? (v <= crit ? "bad" : v <= warn ? "warn" : "ok") : (v >= crit ? "bad" : v >= warn ? "warn" : "ok");
         const when = t => (t ? ` <span style="opacity:.6">(${esc(F.dateTime(t * 1000).slice(0, 16))})</span>` : "");
-        const now = s.value === null ? '<span style="opacity:.6">şu an ölçüm yok</span>' : this.__badge(fmt(s.value), kind(s.value));
+        const ac = key === "charge_pct" && sensors.ac_online ? sensors.ac_online.value : null;
+        const note = key === "charge_health" ? " (ilk kapasitesine göre)" : ac === null ? "" : ac > 0 ? " · prize takılı" : " · pilden çalışıyor";
+        const now = s.value === null ? '<span style="opacity:.6">şu an ölçüm yok</span>' : this.__badge(fmt(s.value) + note, kind(s.value));
         const range = s.min === null ? "" : ` &nbsp;·&nbsp; en düşük ${esc(fmt(s.min))}${when(s.min_at)}` +
           ` &nbsp;·&nbsp; en yüksek ${esc(fmt(s.max))}${when(s.max_at)}`;
         row(label, { html: now + range });
       });
-      if (!sensors.fan_rpm && !sensors.battery_v) {
+      if (!sensors.fan_rpm && !sensors.battery_v && !sensors.charge_pct) {
         row("Not", "Fan devri, CMOS pili ve anakart sıcaklığı için \"Metrik izlemeyi kur (fan/pil/anakart sensörleri dahil)\" hazır komutunu çalıştırın");
       }
     },

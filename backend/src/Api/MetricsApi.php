@@ -148,6 +148,9 @@ final class MetricsApi
                 'disk_temp' => self::num($sensors[$id]['disk_temp'] ?? null, 0),
                 'fan_rpm' => self::num($sensors[$id]['fan_rpm'] ?? null, 0),
                 'battery_v' => self::num($sensors[$id]['battery_v'] ?? null, 2),
+                // Dizüstü pili (kullanıcı isteği 2026-12-27): doluluk % ve prize takılı mı; pilsiz bilgisayarda null.
+                'charge_pct' => self::num($sensors[$id]['charge_pct'] ?? null, 0),
+                'ac_online' => isset($sensors[$id]['charge_pct'], $sensors[$id]['ac_online']) ? $sensors[$id]['ac_online'] > 0 : null,
                 'uptime_seconds' => $row['boot_time'] ? max(0, time() - (int) $row['boot_time']) : null,
                 // Her değerin ölçüm anı (epoch sn): grid hücresinin ipucu değerin hangi zamana ait olduğunu söyler
                 // (kullanıcı isteği 2026-12-21). Ağ: son ölçüm aralığının bittiği an. Sensörler: seçilen sensörün son örneği.
@@ -161,6 +164,7 @@ final class MetricsApi
                     'disk_temp' => $sensorTimes[$id]['disk_temp'] ?? null,
                     'fan_rpm' => $sensorTimes[$id]['fan_rpm'] ?? null,
                     'battery_v' => $sensorTimes[$id]['battery_v'] ?? null,
+                    'charge_pct' => $sensorTimes[$id]['charge_pct'] ?? null,
                 ]),
             ];
         }
