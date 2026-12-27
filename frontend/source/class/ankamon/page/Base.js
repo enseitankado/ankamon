@@ -161,7 +161,20 @@ qx.Class.define("ankamon.page.Base", {
         popup.hide();
       });
       popup.add(clear);
-      popup.addListener("disappear", () => qx.event.Timer.once(() => popup.dispose(), this, 0));
+      // destroy: dispose() kapanan listeyi kökün çocukları arasında (yok edilmiş hâlde) bırakıyordu.
+      popup.addListener("disappear", () => qx.event.Timer.once(() => popup.destroy(), this, 0));
+      // ESC yalnız listeyi kapatır, odak listeyi açan düğmeye döner; liste bir penceredeyse pencereyi ikinci ESC kapatır (kalıcı kural:
+      // açılan her pencere ESC ile kapanır, bkz. ui.WindowEscClose — liste köke bağlı olduğundan orası onu görmez).
+      popup.addListener("keypress", e => {
+        if (e.getKeyIdentifier() !== "Escape") {
+          return;
+        }
+        e.stop();
+        popup.hide();
+        if (!button.isDisposed() && button.isFocusable()) {
+          button.focus();
+        }
+      });
       // Canlı konumlama yok: liste açıkken pencere kapanırsa (düğme yok edilince) qx konum güncellemesi "getDomElement
       // of null" hatası veriyordu (pencere tablolarında — bkz. filterTable).
       popup.placeToWidget(button, false);
