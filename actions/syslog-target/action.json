@@ -4,7 +4,7 @@
   "category": "Loglar",
   "feature": "actions",
   "confirm": true,
-  "timeout": 180,
+  "timeout": 600,
   "tracks_packages": true,
   "server_env": ["log_client"],
   "params": [
