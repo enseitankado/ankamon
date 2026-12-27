@@ -35,8 +35,12 @@ namespace Ankamon\Core;
  * Sunucu saati ile gerçek saat arasındaki fark (kullanıcı isteği 2026-12-24): alt çubuğun en sağındaki saatin ipucu, Ankamon
  * sunucusunun saati gerçek saatten kaymışsa uyarır. Gerçek saat önce SNTP ile (pool.ntp.org, UDP 123), ulaşılamazsa bir web
  * sunucusunun HTTP «Date» başlığıyla (±1 sn) alınır. /system/stats saniyede bir sorulduğundan sonuç dosyada saklanır ve en çok
- * CHECK_EVERY saniyede bir yenilenir; yenilemeyi tek istek yapar (kilit), ötekiler eski sonucu verir. Ölçülemezse de saklanır
- * (yeniden deneme FAIL_EVERY sonra), istek beklemez: zaman aşımları kısa.
+ * CHECK_EVERY saniyede bir yenilenir. Ölçülemezse de saklanır (yeniden deneme FAIL_EVERY sonra).
+ *
+ * Hiçbir istek ölçümü beklemez (kullanıcı isteği 2026-12-27): status() saklanan sonucu verir, süresi dolduysa ölçüm yanıt
+ * tarayıcıya gittikten sonra yapılır (refresh). İnternetsiz sunucuda dört adresin ad çözümü ve zaman aşımı ~20 sn sürüyor, o
+ * süre boyunca bir /system/stats isteği yanıtsız kalıyordu. Ölçüm worker'a bilerek konmadı: oradaki görevler sırayla çalışır,
+ * aynı bekleme cihaz durumlarını geciktirirdi.
  */
 final class ClockCheck
 {
@@ -47,6 +51,7 @@ final class ClockCheck
     private const HTTP_URLS = ['http://www.google.com/generate_204', 'http://detectportal.firefox.com/success.txt'];
     /** 1900 ile 1970 arasındaki saniye (NTP zaman ölçeği → Unix). */
     private const NTP_EPOCH = 2208988800;
+    private static bool $refreshPlanned = false;
 
     /**
      * @return array{offset: float|null, source: string|null, checked_at: int|null}
@@ -54,19 +59,39 @@ final class ClockCheck
      */
     public static function status(): array
     {
-        $now = time();
         $cached = self::read();
-        $age = $cached ? $now - (int) $cached['checked_at'] : PHP_INT_MAX;
-        $due = $cached === null || $age >= ($cached['offset'] === null ? self::FAIL_EVERY : self::CHECK_EVERY);
-        if ($due && ($lock = @fopen(self::FILE . '.lock', 'c'))) {
-            if (flock($lock, LOCK_EX | LOCK_NB)) {
-                $cached = self::measure();
-                @file_put_contents(self::FILE, json_encode($cached), LOCK_EX);
-                flock($lock, LOCK_UN);
-            }
-            fclose($lock);
+        if (!self::$refreshPlanned && self::isDue($cached)) {
+            self::$refreshPlanned = true;
+            register_shutdown_function(self::refresh(...));
         }
         return $cached ?? ['offset' => null, 'source' => null, 'checked_at' => null];
+    }
+
+    /** Ölçüm yok ya da süresi dolmuş mu? Sunucu saati geri alındıysa eski ölçüm «gelecekte» kalır: o da yenilenir. */
+    private static function isDue(?array $cached): bool
+    {
+        if ($cached === null) {
+            return true;
+        }
+        $age = time() - (int) $cached['checked_at'];
+        return $age < 0 || $age >= ($cached['offset'] === null ? self::FAIL_EVERY : self::CHECK_EVERY);
+    }
+
+    /** Yanıtı tarayıcıya gönderip bağlantıyı kapatır, sonra ölçer. Aynı anda tek istek ölçer (kilit), ötekiler hemen biter. */
+    private static function refresh(): void
+    {
+        if (function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request();
+        }
+        $lock = @fopen(self::FILE . '.lock', 'c');
+        if (!$lock) {
+            return;
+        }
+        // Kilit alınana dek başka bir istek ölçmüş olabilir: yeniden bak.
+        if (flock($lock, LOCK_EX | LOCK_NB) && self::isDue(self::read())) {
+            @file_put_contents(self::FILE, json_encode(self::measure()), LOCK_EX);
+        }
+        fclose($lock); // kilidi de bırakır
     }
 
     private static function read(): ?array
