@@ -13,10 +13,14 @@
 #
 # Çıkarılabilir diskler (kullanıcı isteği 2026-12-27): bölüm tablosu olmayan disk (dosya sistemi doğrudan diskte — çoğu USB bellek)
 # tek bölüm gibi işlenir (WHOLE); işlemler sürerken masaüstünün belleği yeniden bağlaması engellenir (automount_off).
+#
+# İlerleme (kullanıcı isteği 2026-12-28): işlemler Disk editörü penceresinin kendisinde izlenir (frontend ui/disk/ApplyPanel). Her
+# işlem ve adım "##DISK {json}" makine satırıyla bildirilir (runner "data" olayı, ham çıktıda görünmez): i = işlemin sırası, n = sayısı,
+# s = start | step | ok | fail, t = adımın adı, p = adımın yüzdesi (araç bildiriyorsa: bkz. Meter), c = aracın yazdığı ayrıntı.
 set -u
 command -v python3 >/dev/null 2>&1 || { echo "Bu cihazda python3 yok." >&2; exit 2; }
 LC_ALL=C python3 - <<'ANKAMON_DISK_PY'
-import base64, contextlib, json, os, re, shutil, signal, subprocess, sys, time
+import base64, contextlib, json, os, re, shutil, signal, subprocess, sys, threading, time
 
 class Fail(Exception):
     pass
@@ -24,10 +28,104 @@ class Fail(Exception):
 def log(msg):
     print(msg, flush=True)
 
-def run(*args, stdin=None, ok=(0,), quiet=False, check=True):
-    log("$ " + " ".join(args))
+NOW = {"i": 0, "n": 0}   # o an süren işlem (ilerleme satırları)
+
+def tell(s, **more):
+    log("##DISK " + json.dumps({**NOW, "s": s, **more}, ensure_ascii=False))
+
+# Araç → penceredeki adım adı.
+STEPS = {"parted": "Bölüm tablosu yazılıyor", "sfdisk": "Bölüm sınırları yazılıyor", "partx": "Bölümler sisteme bildiriliyor",
+         "wipefs": "Eski dosya sistemi izleri siliniyor", "e2fsck": "Dosya sistemi denetleniyor", "resize2fs": "Dosya sistemi yeniden boyutlandırılıyor",
+         "ntfsresize": "Dosya sistemi yeniden boyutlandırılıyor", "btrfs": "Dosya sistemi güncelleniyor", "xfs_growfs": "Dosya sistemi büyütülüyor",
+         "ntfsfix": "Dosya sistemi denetleniyor", "xfs_repair": "Dosya sistemi denetleniyor", "mkswap": "Takas alanı hazırlanıyor",
+         "swapon": "Takas alanı açılıyor", "swapoff": "Takas alanı kapatılıyor", "mount": "Bağlanıyor", "umount": "Ayrılıyor"}
+
+def step_name(args):
+    if "--move-data" in args:
+        return "Veriler yeni yerine taşınıyor"
+    if args[0].startswith("mkfs."):
+        return "Dosya sistemi oluşturuluyor"
+    if args[0].startswith("fsck."):
+        return "Dosya sistemi denetleniyor"
+    return STEPS.get(args[0], "Dosya sistemi bilgisi yazılıyor")
+
+class Meter:
+    """Uzun süren aracın çıktısından yüzde: satırlar \\n ile, ilerleme \\r ya da \\b ile ayrılır.
+    e2fsck -C 1      → "geçiş anlık en_çok aygıt" (5 geçiş; ağırlıkları e2fsck'in kendi tablosundan)
+    resize2fs -p     → "Begin pass N (max = …)" ve 40 karakterlik XXXX---- çubuğu (yüzde o geçişindir)
+    ntfsresize       → "12.34 percent completed";  sfdisk --move-data → "Moved … sectors (12.345%, 80.1 MiB/s)" """
+    PASSES = (0, 70, 90, 92, 95, 100)
+
+    def __init__(self, name):
+        self.name, self.lines, self.rest = name, [], ""
+        self.sent, self.at = None, 0.0
+
+    def report(self, pct, note=""):
+        """En çok saniyede bir ve yalnız değer değişince (uzun işte olay sayısı büyümesin)."""
+        value = (max(0, min(100, int(pct))), note.split(",")[0] if note else "")
+        if value != self.sent and (time.monotonic() - self.at >= 1 or value[0] == 100):
+            self.sent, self.at = value, time.monotonic()
+            tell("step", t=self.name, p=value[0], **({"c": note} if note else {}))
+
+    def piece(self, text, done):
+        """Bir parça: ilerlemeyse bildirilir, değilse çıktı satırıdır (done: ayırıcısı geldi)."""
+        bar = re.fullmatch(r"(X+)-*", text)
+        m = re.search(r"\b([1-5]) (\d+) (\d+) /dev/\S+$", text)
+        if m and int(m.group(3)) > 0:
+            n = int(m.group(1))
+            self.report(self.PASSES[n - 1] + (self.PASSES[n] - self.PASSES[n - 1]) * min(1, int(m.group(2)) / int(m.group(3))))
+            text = text[:m.start()]
+        elif re.search(r"([\d.]+) percent completed", text):
+            self.report(float(re.search(r"([\d.]+) percent completed", text).group(1)))
+            return
+        elif re.search(r"\(([\d.]+)%(?:, ([^)]*))?\)", text):
+            m = re.search(r"\(([\d.]+)%(?:, ([^)]*))?\)", text)
+            self.report(float(m.group(1)), m.group(2) or "")
+            return
+        elif bar:
+            self.report(len(bar.group(1)) * 100 / 40)
+            return
+        if done and text.strip(" -"):
+            self.lines.append(text.rstrip(" -"))
+
+    def feed(self, text):
+        parts = re.split(r"[\r\n\b]+", self.rest + text)
+        self.rest = parts.pop()
+        for part in parts:
+            self.piece(part, True)
+        if re.fullmatch(r"X+-*", self.rest):
+            self.piece(self.rest, False)   # resize2fs çubuğu ayırıcı koymadan uzar
+
+def run_long(args, stdin):
+    """Dakikalar sürebilen araç: çıktısı aktıkça okunur, yüzdesi bildirilir. Döner: (çıkış kodu, çıktı)."""
+    meter = Meter(step_name(args))
+    p = subprocess.Popen(args, stdin=subprocess.PIPE if stdin else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    timer = threading.Timer(6000, p.kill)
+    timer.daemon = True
+    timer.start()
     try:
-        r = subprocess.run(args, capture_output=True, text=True, input=stdin, timeout=6000)
+        if stdin:
+            with contextlib.suppress(BrokenPipeError):
+                p.stdin.write(stdin.encode())
+                p.stdin.close()
+        while True:
+            chunk = p.stdout.read1(65536)
+            if not chunk:
+                break
+            meter.feed(chunk.decode("utf-8", "replace"))
+        meter.feed("\n")
+        return p.wait(), "\n".join(meter.lines)
+    finally:
+        timer.cancel()
+
+def run(*args, stdin=None, ok=(0,), quiet=False, check=True, long=False):
+    log("$ " + " ".join(args))
+    tell("step", t=step_name(args))
+    try:
+        if long:
+            r = subprocess.CompletedProcess(args, *run_long(args, stdin), "")
+        else:
+            r = subprocess.run(args, capture_output=True, text=True, input=stdin, timeout=6000)
     except (OSError, subprocess.TimeoutExpired) as e:
         raise Fail(f"{args[0]} çalıştırılamadı: {e}")
     text = (r.stdout + r.stderr).strip()
@@ -226,7 +324,7 @@ def write_table(*args):
     settle()
 
 def sfdisk(*args, stdin=None):
-    run("sfdisk", "--no-reread", *args, stdin=stdin)
+    run("sfdisk", "--no-reread", *args, stdin=stdin, long="--move-data" in args)
     settle(int(args[args.index("-N") + 1]) if "-N" in args else None)
 
 PARTED_FS = {"ext2": "ext2", "ext3": "ext3", "ext4": "ext4", "btrfs": "btrfs", "xfs": "xfs", "f2fs": "ext4",
@@ -282,11 +380,14 @@ def mounted(path):
     finally:
         run("umount", d, check=False)
 
+def fsck_ext(path, *more):
+    run("e2fsck", "-f", "-y", *more, "-C", "1", path, ok=(0, 1), long=True)
+
 def grow_fs(path, fs):
     if fs in ("ext2", "ext3", "ext4"):
         if not busy(path):
-            run("e2fsck", "-f", "-y", path, ok=(0, 1))
-        run("resize2fs", path)
+            fsck_ext(path)
+        run("resize2fs", "-p", path, long=True)
     elif fs == "btrfs":
         with mounted(path) as d:
             run("btrfs", "filesystem", "resize", "max", d)
@@ -294,7 +395,7 @@ def grow_fs(path, fs):
         with mounted(path) as d:
             run("xfs_growfs", d)
     elif fs == "ntfs":
-        run("ntfsresize", "-f", "-f", path, stdin="y\n")
+        run("ntfsresize", "-f", "-f", path, stdin="y\n", long=True)
     elif fs == "linux-swap":
         remake_swap(path)
     elif fs in ("", "none", None):
@@ -305,11 +406,11 @@ def grow_fs(path, fs):
 def shrink_fs(path, fs, new_bytes):
     if fs in ("ext2", "ext3", "ext4"):
         not_busy(path, "küçültme")
-        run("e2fsck", "-f", "-y", path, ok=(0, 1))
-        run("resize2fs", path, f"{new_bytes // 1024}K")
+        fsck_ext(path)
+        run("resize2fs", "-p", path, f"{new_bytes // 1024}K", long=True)
     elif fs == "ntfs":
         not_busy(path, "küçültme")
-        run("ntfsresize", "-f", "-f", "-s", str(new_bytes), path, stdin="y\n")
+        run("ntfsresize", "-f", "-f", "-s", str(new_bytes), path, stdin="y\n", long=True)
     elif fs == "btrfs":
         with mounted(path) as d:
             run("btrfs", "filesystem", "resize", str(new_bytes), d)
@@ -503,8 +604,8 @@ def op_check(op):
     not_busy(path, "denetleme")
     fs = op_fs(op, path)
     if fs.startswith("ext"):
-        run("e2fsck", "-f", "-y", "-v", path, ok=(0, 1))
-        run("resize2fs", path)   # GParted gibi: dosya sistemini bölümü dolduracak kadar büyüt
+        fsck_ext(path, "-v")
+        run("resize2fs", "-p", path, long=True)   # GParted gibi: dosya sistemini bölümü dolduracak kadar büyüt
     elif fs == "fat32":
         run("fsck.vfat", "-a", "-w", "-v", path, ok=(0, 1))
     elif fs == "ntfs":
@@ -560,7 +661,7 @@ def op_uuid(op):
     not_busy(path, "yeni UUID")
     fs = op_fs(op, path)
     if fs.startswith("ext"):
-        run("e2fsck", "-f", "-y", path, ok=(0, 1))
+        fsck_ext(path)
         run("tune2fs", "-U", "random", path)
     elif fs == "fat32":
         run("fatlabel", "-i", "-r", path)
@@ -625,11 +726,15 @@ try:
             if fn is None:
                 raise Fail(f"Bilinmeyen işlem: {op.get('op')}")
             log(f"▸ {i}/{len(ops)}: {op.get('title') or op.get('op')}")
+            NOW.update(i=i, n=len(ops))
+            tell("start")
             fn(op)
             log("  ✓ tamam")
+            tell("ok")
         settle()
     log(f"Bütün işlemler uygulandı ({len(ops)}).")
 except Fail as e:
+    tell("fail", t=str(e))
     log(f"✗ {e}")
     log("Kalan işlemler uygulanmadı.")
     sys.exit(1)

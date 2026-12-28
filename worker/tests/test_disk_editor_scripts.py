@@ -242,6 +242,56 @@ class DiskEditorScripts(unittest.TestCase):
         self.assertIn("/media/ogretmen/BELLEK ayrılamadı", out)
         self.assertFalse([c for c in stick.calls if " rm " in c])
 
+    # İlerleme satırları (kullanıcı isteği 2026-12-28): işlemler ayrı pencerede değil, disk editörünün içinde adım adım gösterilir.
+    @staticmethod
+    def progress(out):
+        return [json.loads(l[7:]) for l in out.splitlines() if l.startswith("##DISK ")]
+
+    def test_progress_lines_name_every_operation_and_step(self):
+        code, out = self.apply(FakeStick(table="msdos"), {"op": "umount", "start": 2048}, {"op": "format", "start": 2048, "fs": "fat32", "label": "ders"})
+        self.assertEqual(code, 0, out)
+        seen = self.progress(out)
+        self.assertEqual([(e["i"], e["n"], e["s"]) for e in seen if e["s"] != "step"], [(1, 2, "start"), (1, 2, "ok"), (2, 2, "start"), (2, 2, "ok")])
+        steps = [(e["i"], e["t"]) for e in seen if e["s"] == "step"]
+        self.assertIn((1, "Ayrılıyor"), steps)
+        self.assertIn((2, "Dosya sistemi oluşturuluyor"), steps)
+
+    def test_progress_lines_tell_why_it_stopped(self):
+        stick = FakeStick(table="msdos")
+        stick.busy_umount = True
+        _, out = self.apply(stick, {"op": "umount", "start": 2048}, {"op": "delete", "start": 2048})
+        seen = self.progress(out)
+        self.assertEqual((seen[-1]["i"], seen[-1]["n"], seen[-1]["s"]), (1, 2, "fail"))
+        self.assertIn("ayrılamadı", seen[-1]["t"])
+        self.assertFalse([e for e in seen if e["i"] == 2])   # ikinci işlem hiç başlamadı
+
+    def test_percentages_are_read_from_the_tools_own_output(self):
+        """Biçimler araçların belgelerinden; çıktı rastgele yerden bölünmüş gelebilir."""
+        scope = {}
+        code = source("disk-editor-apply")
+        exec(compile(code[:code.index("def run_long(")], "ilerleme", "exec"), scope)  # pylint: disable=exec-used
+        clock = iter(range(100, 100000, 2))   # açılıştan beri geçen süre
+        cases = {
+            "e2fsck": ("e2fsck 1.47\nPass 1: Checking inodes\n1 50 100 /dev/sdb1\n1 100 100 /dev/sdb1\n3 1 2 /dev/sdb1\n5 10 10 /dev/sdb1\n", [35, 70, 91, 100], None),
+            "resize2fs": ("Begin pass 2 (max = 9)\nRelocating blocks             " + "X" * 10 + "-" * 30 + "\b" * 40 + "X" * 20 + "-" * 20 + "\n", None, None),
+            "ntfsresize": ("Relocating needed data ...\n10.50 percent completed\r55.00 percent completed\r100.00 percent completed\nUpdating\n", [10, 55, 100], None),
+            "sfdisk": ("Moved 100 from 800 sectors (12.500%, 80.1 MiB/s).\rMoved 800 from 800 sectors (100.000%, 81.0 MiB/s).\n", [12, 100], "80.1 MiB/s")}
+        for tool, (text, expect, note) in cases.items():
+            for size in (1, 7, len(text)):
+                with self.subTest(tool=tool, size=size), mock.patch("time.monotonic", lambda: next(clock)), contextlib.redirect_stdout(io.StringIO()) as out:
+                    meter = scope["Meter"]("adım")
+                    for i in range(0, len(text), size):
+                        meter.feed(text[i:i + size])
+                    meter.feed("\n")
+                seen = self.progress(out.getvalue())
+                self.assertTrue(all(0 <= e["p"] <= 100 for e in seen))
+                self.assertEqual([e["p"] for e in seen], sorted(e["p"] for e in seen))
+                if expect:
+                    self.assertEqual([e["p"] for e in seen], expect)
+                if note:
+                    self.assertEqual(seen[0]["c"], note)
+                self.assertFalse([l for l in meter.lines if "percent" in l or "%" in l or "/dev/" in l], meter.lines)   # ilerleme ham çıktıya karışmaz
+
 
 if __name__ == "__main__":
     unittest.main()

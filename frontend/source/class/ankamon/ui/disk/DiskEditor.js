@@ -31,8 +31,8 @@
  * GParted'in düzeni: üstte disk seçimi ve işlem düğmeleri, ortada diskin grafik çubuğu (bölümler orantılı, dosya sistemi
  * renkleriyle; dolu kısım koyu), altında bölüm tablosu, en altta bekleyen işlemler. İşlemler hemen yapılmaz: kuyruğa
  * alınır, çubuk/tablo "uygulanınca" hâlini gösterir (ui.disk.DiskModel.simulate); Geri al / Temizle / Uygula. Uygula,
- * kuyruğu cihaza tek görev olarak gönderir (hazır işlem disk-editor-apply — canlı çıktı penceresi), bitince disk yeniden
- * okunur. Okuma da bir görevdir (disk-editor). Çıkarılabilir diskte (USB bellek — kullanıcı isteği 2026-12-27) bağlı bölüm engel
+ * kuyruğu cihaza tek görev olarak gönderir (hazır işlem disk-editor-apply); ayrı pencere açılmaz, ilerleme bekleyen işlemler
+ * listesinin yerinde izlenir (ui.disk.ApplyPanel), bitince disk yeniden okunup güncel hâli gösterilir (kullanıcı isteği 2026-12-28). Okuma da bir görevdir (disk-editor). Çıkarılabilir diskte (USB bellek — kullanıcı isteği 2026-12-27) bağlı bölüm engel
  * değildir: işlemin önüne «Ayır» kendiliğinden girer (DiskModel.unmountOps). GParted'in kendisi kurulmaz: cihazda parted/sfdisk/mkfs/resize2fs/
  * ntfsresize/btrfs… doğrudan kullanılır (GParted de bunları çağırır); cihazda çalışırken yapılamayacak işlemler (bağlı
  * bölümü silme/küçültme/taşıma…) düğmede soluk, nedeni ipucunda.
@@ -57,7 +57,7 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
     this.set({ layout: new qx.ui.layout.VBox(4), contentPadding: [4, 6, 6, 6], showMaximize: true, allowMaximize: true });
 
     // Üst çubuk: disk seçimi + işlemler
-    const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(4).set({ alignY: "middle" }));
+    const bar = this.__bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(4).set({ alignY: "middle" }));
     this.__diskBox = new qx.ui.form.SelectBox().set({ width: 280 });
     this.__diskBox.addListener("changeSelection", () => this.__selectDisk());
     bar.add(this.__diskBox);
@@ -113,9 +113,9 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
     // Tıklama seçer; sürükleme fareyle boyutlandırır/taşır/yeni bölüm alanı seçer (kullanıcı isteği 2026-11-23) — bırakınca
     // ilgili pencere aynı değerlerle dolu açılır, işlem yine "Kuyruğa ekle" + "Uygula" ile (bkz. ui.disk.DiskBarDrag).
     this.__graph.addListenerOnce("appear", () => ankamon.ui.disk.DiskBarDrag.attach(this.__graph.getContentElement().getDomElement(), {
-      disk: () => this.__disk,
+      disk: () => this.__busy ? null : this.__disk,
       tools: () => (this.__scan && this.__scan.tools) || {},
-      select: i => this.__select(i),
+      select: i => this.__busy || this.__select(i),
       drop: (plan, res) => plan.mode === "create" ? this.__createDialog(res) : this.__resizeDialog(res),
       notify: text => this.__notify(text)
     }));
@@ -123,7 +123,7 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
     this.__graph.addListenerOnce("appear", () => this.__graph.getContentElement().getDomElement().addEventListener("contextmenu", e => {
       const box = e.target.closest && e.target.closest("[data-i]");
       e.preventDefault();
-      if (!box) {
+      if (!box || this.__busy) {
         return;
       }
       e.stopPropagation();
@@ -152,7 +152,7 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
     // Satıra sağ tık: o bölümün işlemleri (çubuktaki kutuyla aynı menü).
     table.addListener("cellContextmenu", e => {
       const row = e.getRow();
-      if (row === null || row === undefined || row < 0) {
+      if (row === null || row === undefined || row < 0 || this.__busy) {
         return;
       }
       table.getSelectionModel().setSelectionInterval(row, row);
@@ -166,6 +166,11 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
     this.add(this.__opsLabel);
     this.__opsList = new qx.ui.form.List().set({ height: 3 * 22 + 4 });
     this.add(this.__opsList);
+    // Uygulanan işlemlerin ilerlemesi: bekleyen işlemler listesinin yerinde (kullanıcı isteği 2026-12-28).
+    const panel = this.__panel = new ankamon.ui.disk.ApplyPanel().set({ visibility: "excluded" });
+    panel.addListener("dismiss", () => this.__showPanel(false));
+    panel.addListener("resized", () => this.isMaximized() || this.__fit(true));
+    this.add(panel);
 
     this.addListener("close", () => qx.event.Timer.once(() => {
       if (this.__menu) {
@@ -175,6 +180,17 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
       this.destroy();
     }, null, 0));
     this.addListener("beforeClose", e => {
+      if (this.__applying && !this.__closing) {
+        e.preventDefault();
+        ankamon.ui.Dialog.confirm("Disk işlemleri cihazda sürüyor. Pencereyi kapatmak işlemleri durdurmaz; bitince sonuç bildirim olarak görünür, " +
+          "Disk editörünü yeniden açarsanız ilerleme kaldığı yerden izlenir. Pencere kapatılsın mı?", "Kapat").then(ok => {
+          if (ok) {
+            this.__closing = true;
+            this.close();
+          }
+        });
+        return;
+      }
       if (this.__ops.length && !this.__closing) {
         e.preventDefault();
         ankamon.ui.Dialog.confirm(`${this.__ops.length} işlem uygulanmadı. Pencere kapatılsın mı? (işlemler atılır)`, "Kapat").then(ok => {
@@ -202,11 +218,25 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
         ankamon.ui.Dialog.alert("Disk editörü yalnız açık (çevrimiçi) cihazda çalışır.");
         return null;
       }
+      // Cihaz başına tek pencere: aynı diskte iki kuyruk olmasın. Bu cihazda süren işlem varsa ilerlemesi gösterilir.
+      const open = ankamon.ui.SingleWindow.front("disk-editor:" + device.id);
+      if (open) {
+        return open;
+      }
       const win = new ankamon.ui.disk.DiskEditor(device, disk);
+      ankamon.ui.SingleWindow.open("disk-editor:" + device.id, () => win);
       win.open();
-      win.reload();
+      const running = this.RUNNING.get(device.id);
+      if (running) {
+        win.__track(running);
+      } else {
+        win.reload();
+      }
       return win;
     },
+
+    /** Süren uygulama işleri: cihaz kimliği → {jobId (Promise), titles, from, disk}; pencere kapatılıp açılınca izleme sürsün. */
+    RUNNING: new Map(),
 
     /** Görevin çıktısındaki ANKAMON_DISK satırları → JSON (gzip+base64). */
     async decode(output) {
@@ -248,11 +278,34 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
     __menu: null,
     __fittedData: false,
     __measure: null,
+    __bar: null,
+    __panel: null,
+    __busy: false,
+    __applying: false,
+    /** __fit'in verdiği son boyut: farklıysa pencereyi kullanıcı boyutlandırmıştır. */
+    __fitted: null,
 
-    /** Diskleri cihazdan (yeniden) okur: disk-editor görevi, sonucu beklenir. */
+    /** Okuma ve uygulama sürerken disk düzenlenemez; ilerleme paneli ve pencerenin kendisi etkin kalır. */
+    __setBusy(on) {
+      this.__busy = on;
+      [this.__bar, this.__graph, this.__table, this.__opsList].forEach(w => w.setEnabled(!on));
+      this.__syncButtons();
+    },
+
+    /** Bekleyen işlemler listesi ↔ uygulama paneli. */
+    __showPanel(on) {
+      this.__panel.setVisibility(on ? "visible" : "excluded");
+      this.__opsLabel.setVisibility(on ? "excluded" : "visible");
+      this.__opsList.setVisibility(on ? "excluded" : "visible");
+      if (!this.isMaximized()) {
+        this.__fit(true);
+      }
+    },
+
+    /** Diskleri cihazdan (yeniden) okur: disk-editor görevi, sonucu beklenir. @return {Promise<Boolean>} okundu mu */
     async reload() {
       this.__diskInfo.setValue(ankamon.ui.JobSpinner.label("Diskler okunuyor…"));
-      this.setEnabled(false);
+      this.__setBusy(true);
       try {
         const id = (await ankamon.io.Api.post("/jobs", { type: "action", action: "disk-editor", device_ids: [this.__device.id] })).id;
         let target = null;
@@ -269,11 +322,16 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
         }
         this.__scan = await ankamon.ui.disk.DiskEditor.decode(target.output);
       } catch (e) {
-        this.setEnabled(true);
-        this.__diskInfo.setValue(`<span style="color:#c5221f">Diskler okunamadı: ${qx.bom.String.escape(e.message || String(e))}</span>`);
-        return;
+        if (!this.isDisposed()) {
+          this.__setBusy(false);
+          this.__diskInfo.setValue(`<span style="color:${ankamon.theme.SemanticColor.status("bad")}">Diskler okunamadı: ${qx.bom.String.escape(e.message || String(e))}</span>`);
+        }
+        return false;
       }
-      this.setEnabled(true);
+      if (this.isDisposed()) {
+        return false;
+      }
+      this.__setBusy(false);
       const keep = this.__base ? this.__base.path : null;
       const wanted = keep ? null : this.__wanted;
       this.__diskBox.removeAll().forEach(w => w.dispose());
@@ -296,14 +354,19 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
         this.__fittedData = true;
         this.__fit();
       }
+      return true;
     },
 
     /**
      * Pencereyi içeriğin kırpılmadan sığdığı en küçük boyuta getirir (kullanıcı isteği 2026-11-23): tablo sütunları
      * içeriğe göre daraltılır, tablo yüksekliği satır sayısına göre (en az 3, en çok 12 satır; fazlası kaydırılır), pencere
      * genişlik/yüksekliği verilmez — qx boyut ipucundan (getSizeHint) gelir; ekrana sığmazsa ekran kadar.
+     * @param stay {Boolean?} pencere yerinde kalır (ilerleme paneli açılıp kapanınca ortaya sıçramasın); ekrandan taşarsa yukarı alınır
      */
-    __fit() {
+    __fit(stay) {
+      if (!this.getBounds()) {
+        return;   // henüz çizilmedi: ilk görünüşte (appear) boyutlanır
+      }
       const t = this.__table;
       const Q = qx.ui.core.queue.Manager;
       this.__autoColumns();
@@ -313,6 +376,8 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
       const tb = t.getBounds();
       const cb = clip && clip.getBounds();
       const chrome = tb && cb ? tb.height - cb.height : 30;
+      const now = this.getBounds();
+      const resized = stay && this.__fitted && (now.width !== this.__fitted.width || now.height !== this.__fitted.height);
       // Not satırı iki satırlık kullanım notu kadar yer tutsun: tek satırlık bildirim gelince tablo yukarı kaymasın.
       const hb = this.__hint.getBounds();
       if (hb && this.__hint.getValue() === ankamon.ui.disk.DiskEditor.HINT) {
@@ -331,7 +396,20 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
       if (hint.height > root.height - 20) {
         this.setHeight(root.height - 20);
       }
-      this.center();
+      let height = Math.min(hint.height, root.height - 20);
+      if (resized) {
+        // Kullanıcının verdiği boyut korunur; yükseklik yalnız sığmıyorsa artar.
+        height = Math.min(Math.max(now.height, height), root.height - 20);
+        this.set({ width: now.width, height });
+      }
+      Q.flush();
+      const after = this.getBounds();
+      this.__fitted = resized ? this.__fitted : { width: after.width, height: after.height };
+      if (stay) {
+        this.moveTo(now.left, Math.max(0, Math.min(now.top, root.height - height - 10)));
+      } else {
+        this.center();
+      }
     },
 
     /** Tablo sütunları: başlık ve hücre yazılarının en genişine göre (kırpılmasın, boşluk kalmasın); tablo genişliği bunların toplamı. */
@@ -436,6 +514,9 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
 
     __setOps(ops) {
       this.__ops = ops;
+      if (ops.length && !this.__applying && this.__panel.isVisible()) {
+        this.__showPanel(false);   // yeni işlem kuyruğa girdi: önceki sonuç kapanır
+      }
       this.__render();
     },
 
@@ -542,6 +623,11 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
       const M = ankamon.ui.disk.DiskModel;
       const part = this.__part();
       const tools = (this.__scan && this.__scan.tools) || {};
+      if (this.__busy) {
+        // Düğmelerin etkinliği tek tek verildiğinden çubuğun kapalı olması onları kapatmaz.
+        Object.values(this.__buttons).concat(Object.values(this.__moreItems), this.__moreBtn, this.__mklabelBtn).forEach(w => w.setEnabled(false));
+        return;
+      }
       const set = (w, why) => w.set({ enabled: !!part && !why, toolTipText: why || w.getUserData("tip") || null });
       Object.entries(this.__buttons).forEach(([id, b]) => {
         if (["undo", "clear", "apply"].includes(id)) {
@@ -799,19 +885,68 @@ qx.Class.define("ankamon.ui.disk.DiskEditor", {
       const ok = await ankamon.ui.Dialog.confirm(`<b>${this.__ops.length} işlem</b> ${esc(this.__base.path)} üzerinde sırayla uygulanacak:<br>` +
         this.__ops.map((o, i) => `${i + 1}. ${esc(o.title)}`).join("<br>") +
         "<br><br><b>Bölüm işlemleri veri kaybına yol açabilir; önemli verileri önce yedekleyin.</b> İlk hatada durulur.", "Uygula");
-      if (!ok) {
+      if (!ok || this.isDisposed() || this.__busy || !this.__ops.length) {
         return;
       }
       const body = JSON.stringify(ankamon.ui.disk.DiskModel.payload(this.__base, this.__ops));
       const b64 = btoa(unescape(encodeURIComponent(body)));
-      const name = this.__device.label || this.__device.hostname || this.__device.ip;
-      this.__setOps([]);
-      ankamon.ui.Jobs.show(ankamon.io.Api.post("/jobs", { type: "action", action: "disk-editor-apply", device_ids: [this.__device.id],
-        values: { DISK_OPS: b64 } }).then(res => res.id), `Disk editörü — ${name}`, { onDone: () => {
+      const job = { titles: this.__ops.map(o => o.title), from: Date.now(), disk: this.__base.path };
+      job.jobId = ankamon.io.Api.post("/jobs", { type: "action", action: "disk-editor-apply", device_ids: [this.__device.id],
+        values: { DISK_OPS: b64 } }).then(res => res.id);
+      ankamon.ui.disk.DiskEditor.RUNNING.set(this.__device.id, job);
+      this.__track(job);
+    },
+
+    /**
+     * Uygulanan işi bu pencerede izler (ui.disk.ApplyPanel); bitince diski cihazdan yeniden okur, çubuk ve tablo güncel hâli gösterir.
+     * Pencere bu arada kapatıldıysa sonuç bildirim olarak görünür.
+     * @param job {Map} bkz. RUNNING
+     */
+    async __track(job) {
+      const D = ankamon.ui.disk.DiskEditor;
+      const device = this.__device;
+      const name = device.label || device.hostname || device.ip;
+      job.view = this;
+      this.__applying = true;
+      this.__setBusy(true);
+      this.__panel.start(job.titles, job.from);
+      this.__showPanel(true);
+      if (!this.__scan) {
+        this.__diskInfo.setValue("Disk işlemleri sürüyor; bitince disk okunup burada gösterilir.");
+      }
+      const forget = () => D.RUNNING.get(device.id) === job && D.RUNNING.delete(device.id);
+      let jobId;
+      try {
+        jobId = await job.jobId;
+      } catch (e) {
+        // Hiç başlamadı: kuyruk olduğu gibi kalır.
+        forget();
         if (!this.isDisposed()) {
-          this.reload();
+          this.__applying = false;
+          this.__showPanel(false);
+          this.__setBusy(false);
+          ankamon.ui.Dialog.error(e);
         }
-      } });
+        return;
+      }
+      const result = await this.__panel.follow(jobId);
+      forget();
+      if (this.isDisposed()) {
+        if (job.view === this) {   // pencere yeniden açıldıysa sonucu o gösterir
+          ankamon.ui.Toast.show(result.ok ? `${name}: ${job.disk} üzerinde ${result.total} disk işlemi uygulandı.`
+            : `${name}: disk işlemleri durdu (${result.applied}/${result.total} uygulandı). ${result.error}`, result.ok ? {} : { kind: "warn", ms: 30000 });
+        }
+        return;
+      }
+      this.__panel.refreshing(result);
+      this.__ops = [];   // simüle hâl bitti: bundan sonra cihazdan okunan gösterilir
+      this.__wanted = this.__base ? null : { name: job.disk.replace("/dev/", "") };
+      const read = await this.reload();
+      this.__applying = false;
+      if (!this.isDisposed()) {
+        this.__panel.finish(result, read);
+        this.__showPanel(true);
+      }
     }
   }
 });

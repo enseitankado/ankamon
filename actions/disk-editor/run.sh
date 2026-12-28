@@ -6,6 +6,8 @@
 # dosya sistemlerini (lsblk), bağlama noktalarını (findmnt), etkin takas alanlarını ve kullanılan alanı okur. Sonuç JSON →
 # gzip → base64, görev çıktısının satır sınırına (2000) sığsın diye parça parça "ANKAMON_DISK:" satırları; son satır
 # "ANKAMON_DISK_END". Hiçbir şeyi değiştirmez. ANKAMON_DISK_LOOP=1 ortamında loop aygıtları da listelenir (yalnız sınama).
+# Okumadan önce udev kuyruğunun boşalması beklenir (kullanıcı isteği 2026-12-28): işlemlerden hemen sonra okununca pencere aygıtın yeni
+# hâlini göstersin, eski etiketi ve dosya sistemini değil.
 set -u
 command -v python3 >/dev/null 2>&1 || { echo "Bu cihazda python3 yok; disk editörü çalışamaz." >&2; exit 2; }
 command -v parted >/dev/null 2>&1 || { echo "Bu cihazda parted yok; disk editörü çalışamaz." >&2; exit 2; }
@@ -18,6 +20,9 @@ def sh(*args, stdin=None):
         return r.returncode, r.stdout, r.stderr
     except (OSError, subprocess.TimeoutExpired) as e:
         return 127, "", str(e)
+
+if shutil.which("udevadm"):
+    sh("udevadm", "settle", "-t", "10")
 
 def num(s):
     s = (s or "").strip().rstrip("s")
