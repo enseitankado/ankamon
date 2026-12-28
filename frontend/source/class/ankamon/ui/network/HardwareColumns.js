@@ -155,6 +155,66 @@ qx.Class.define("ankamon.ui.network.HardwareColumns", {
       return [tech, modules].filter(Boolean).join(", ") || "Bellek türü ve hızı okunamadı.";
     },
 
+    /** Sade işlemci adı: marka simgeleri, "@ 2.40GHz" ve "CPU/APU …" ekleri atılmış ("Intel Core i3-4000M"). */
+    __cpuName(facts) {
+      return String(facts.cpu_model).replace(/\((R|TM|tm)\)/g, "").replace(/\s+@.*$/, "")
+        .replace(/\s+(CPU|APU)\b.*$/, "").replace(/\s+/g, " ").trim();
+    },
+
+    /** "2 çekirdek / 4 iş parçacığı", yalnız biri biliniyorsa "4 çekirdek"; bilinmiyorsa "". */
+    __cores(facts) {
+      const phys = facts.cpu_phys_cores, threads = facts.cpu_cores;
+      return phys && threads && phys !== threads ? `${phys} çekirdek / ${threads} iş parçacığı`
+        : threads || phys ? `${threads || phys} çekirdek` : "";
+    },
+
+    /**
+     * Ekranlar "Başarım" görünümünün üstündeki donanım satırı: işlemci modeli (çekirdek/iş parçacığı, en yüksek hız) Bilgi
+     * kartının topladığı facts'ten (worker executor/hwfacts.py); henüz toplanmamışsa null. RAM ve disk yalnız fiziksel
+     * donanımdan (phys_* — Cihaz ayrıntıları ▸ Donanım ile aynı). Örn. "Intel Core i3-4000M · 2 çekirdek / 4 iş parçacığı @
+     * 2.40 GHz · RAM 8 GB DDR3 · Disk 256 GB SSD (SAMSUNG MZ7TE256HMHP-000FH)".
+     */
+    summary(facts) {
+      if (!facts || !facts.cpu_model) {
+        return null;
+      }
+      const cores = this.__cores(facts);
+      const parts = [this.__cpuName(facts) + (cores ? ` · ${cores}` : "") +
+        (facts.cpu_max_mhz ? ` @ ${(facts.cpu_max_mhz / 1000).toFixed(2)} GHz` : "")];
+      const ram = this.ram(facts), disk = this.disk(facts);
+      if (ram) {
+        parts.push("RAM " + ram + (facts.phys_ram_type ? ` ${facts.phys_ram_type}` : ""));
+      }
+      if (disk) {
+        parts.push("Disk " + disk + (facts.phys_disk_kind ? ` ${facts.phys_disk_kind}` : "") +
+          (facts.phys_disk_model ? ` (${facts.phys_disk_model})` : ""));
+      }
+      return parts.join(" · ");
+    },
+
+    /**
+     * Ekran kutucuğunun alt barındaki işlemci ve RAM simgelerinin ipucuna giren donanım bilgisi (kullanıcı isteği 2026-12-28;
+     * docker/rootfs/screen/index.html Tile.setStats). Cihaz ayrıntıları ▸ Donanım ile aynı kaynaktan; okunmamış bilgi yazılmaz.
+     * @return {Map} {cpu: metin ya da "", mem: metin ya da ""} — satırlar "\n" ile ayrılır
+     */
+    tileHints(facts) {
+      const f = facts || {};
+      const cpu = f.cpu_model ? [
+        `İşlemci: ${this.__cpuName(f)}`,
+        this.__cores(f) && `Çekirdek: ${this.__cores(f)}`,
+        f.cpu_max_mhz && `En yüksek hız: ${(f.cpu_max_mhz / 1000).toFixed(2)} GHz`
+      ] : [];
+      const ram = this.ram(f);
+      const mem = ram ? [
+        `Takılı RAM: ${ram}` + (f.phys_ram_estimated ? " (tahmini)" : ""),
+        !f.phys_ram_estimated && (f.phys_ram_type || f.phys_ram_speed) &&
+          `Tür: ${[f.phys_ram_type, f.phys_ram_speed && `${f.phys_ram_speed} MHz`].filter(Boolean).join(" ")}`,
+        !f.phys_ram_estimated && Number(f.phys_ram_modules) > 0 && `Modül sayısı: ${f.phys_ram_modules}`,
+        f.mem_timing && `Zamanlama: ${f.mem_timing}`
+      ] : [];
+      return { cpu: cpu.filter(Boolean).join("\n"), mem: mem.filter(Boolean).join("\n") };
+    },
+
     /**
      * Grid'e eklenen sütun tanımları (hepsi başta gizli). Sırası cells() ile aynıdır; sütunlar grid'in SONUNA eklenir
      * (servis/paylaşım alt satırları sabit sütun sırası kullanır).

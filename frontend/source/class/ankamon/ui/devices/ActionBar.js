@@ -109,7 +109,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       // Grup görünümünde (kullanıcı isteği 2026-12-10 — ui.network.GroupMemberRemoval).
       "Gruptan çıkar": "record",
       // Grup görünümünde (kullanıcı isteği 2026-12-11 — ui.network.SubgroupCreateWindow).
-      "Alt grup oluştur…": "record",
+      "Alt grup oluştur…": "record", "Yeni grup oluştur…": "record",
       // Seçim düğmesi kalktı (kullanıcı isteği, 2026-11-05): işaretleme Ctrl+A / satır kutuları; bu maddeler çubukta yok.
       "Tümünü işaretle": "hidden", "İşaretleri kaldır": "hidden"
     },
@@ -829,8 +829,10 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
           return;
         }
         const leaf = [...this.__collect(menu).values()].flat().find(l => l.getUserData("ankamon.menuKey") === key);
-        if (leaf && leaf.getEnabled()) {
-          leaf.execute();
+        // Tek cihazda alt menülü madde (Dosya yöneticisi ▸ diskler): alt menünün varsayılan maddesi çalışır.
+        const item = leaf && leaf.getMenu() ? leaf.getMenu().getChildren().find(c => c.getUserData("ankamon.defaultItem")) : leaf;
+        if (item && item.getEnabled()) {
+          item.execute();
         }
         this.__dropMenu(menu);
       });

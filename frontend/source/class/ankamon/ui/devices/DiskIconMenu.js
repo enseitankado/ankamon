@@ -27,9 +27,10 @@
 
 /**
  * Ekranlar kutucuğunun ve ekran penceresinin alt barındaki disk ve USB simgelerinin sağ menüsü (kullanıcı isteği 2026-12-27;
- * docker/rootfs/screen/index.html "tm-diskmenu"): Disklerin SMART verisini oku, Sıcaklık ve disk sağlığı, Disk editörü.
+ * docker/rootfs/screen/index.html "tm-diskmenu"): Dosya yöneticisi (diskin dizininde — kullanıcı isteği 2026-12-28), Disklerin SMART
+ * verisini oku, Sıcaklık ve disk sağlığı, Disk editörü.
  *
- * Kendi işlevi yoktur: maddeler hazır komutların kendisidir (ReadyCommandCatalog — cihazın işletim sisteminde tanımlı olmayan ve yetki
+ * Kendi işlevi yoktur: Dosya yöneticisi çift tıklamanın yaptığı iştir (DeviceOps.filemanager), öteki maddeler hazır komutların kendisidir (ReadyCommandCatalog — cihazın işletim sisteminde tanımlı olmayan ve yetki
  * yetmeyen komut görünmez), DeviceOps.runReadyAction ile çalışır. Tıklanan disk komutun isteğe bağlı DISK parametresine yazılır
  * (actions/info-smart, actions/info-sensors); disk editörü o disk seçili açılır.
  */
@@ -43,9 +44,20 @@ qx.Class.define("ankamon.ui.devices.DiskIconMenu", {
     __menu: null,
     __asked: 0,
 
-    /** Menüyü açabilir mi: hazır komut yetkisi (komutların kendi yetkisi listede ayrıca süzülür). */
-    allowed(user) {
-      return !!user && (user.is_admin || (user.features || []).includes("actions"));
+    __can(user, feature) {
+      return !!user && (user.is_admin || (user.features || []).includes(feature));
+    },
+
+    /**
+     * Simgenin ipucunun son satırı: kullanıcının sağ tıkla açacağı menüde olabilecek işler; menüyü açamayan kullanıcıda "" (dosya
+     * yöneticisi ve hazır komut yetkileri; komutların kendi yetkisi listede ayrıca süzülür).
+     */
+    uses(user) {
+      const items = [
+        this.__can(user, "filemanager") && "dosya yöneticisi",
+        this.__can(user, "actions") && "SMART verisi, sıcaklık ve sağlık, disk editörü"
+      ].filter(Boolean);
+      return items.length ? "Sağ tıklama: " + items.join(", ") : "";
     },
 
     /**
@@ -56,28 +68,30 @@ qx.Class.define("ankamon.ui.devices.DiskIconMenu", {
     async openAt(device, user, el, data) {
       const net = (device && device.online && device.netifs) || {};
       const disk = [...(net.disks || []), ...(net.usb || [])].find(d => d.name === data.disk);
-      if (!disk || !el || !this.allowed(user)) {
+      if (!disk || !el || !this.uses(user)) {
         return;
       }
       const asked = ++this.__asked;
-      let commands;
+      let commands = [];
       try {
-        const Catalog = ankamon.ui.devices.ReadyCommandCatalog;
-        const actions = (await ankamon.io.Api.get("/actions")).actions || [];
-        await ankamon.ui.devices.Platforms.load().catch(() => {});
-        const listed = [].concat(...Catalog.groups(actions, [], [device]).map(g => g.items.map(i => i.model)));
-        commands = Object.keys(this.COMMANDS).map(id => listed.find(a => a.id === id)).filter(Boolean);
+        if (this.__can(user, "actions")) {
+          commands = await this.__commands(device);
+        }
       } catch (e) {
         ankamon.ui.Dialog.error(e);
         return;
       }
-      if (asked !== this.__asked || !commands.length || !el.isConnected) {
+      const files = this.__can(user, "filemanager") ? this.__filesButton(device, disk) : null;
+      if (asked !== this.__asked || !(files || commands.length) || !el.isConnected) {
         return; // bu arada başka diske sağ tıklandı ya da sayfadan çıkıldı
       }
       const menu = new qx.ui.menu.Menu();
       const label = this.label(disk);
       menu.add(new qx.ui.menu.Button(label).set({ enabled: false }));
       menu.add(new qx.ui.menu.Separator());
+      if (files) {
+        menu.add(files);
+      }
       commands.forEach(action => menu.add(ankamon.ui.DeviceOps.menuButton(this.COMMANDS[action.id], action.title, () =>
         ankamon.ui.DeviceOps.runReadyAction(action, [device], user, { values: { DISK: disk.name }, label, disk }).catch(e =>
           ankamon.ui.Dialog.error(e)))));
@@ -88,6 +102,32 @@ qx.Class.define("ankamon.ui.devices.DiskIconMenu", {
       this.__menu = menu;
       const rect = el.getBoundingClientRect();
       menu.openAtPoint({ left: Math.round(rect.left + data.x), top: Math.round(rect.top + data.y) });
+    },
+
+    /** Cihazda tanımlı ve kullanıcıya açık disk komutları (COMMANDS sırasıyla). */
+    async __commands(device) {
+      const Catalog = ankamon.ui.devices.ReadyCommandCatalog;
+      const actions = (await ankamon.io.Api.get("/actions")).actions || [];
+      await ankamon.ui.devices.Platforms.load().catch(() => {});
+      const listed = [].concat(...Catalog.groups(actions, [], [device]).map(g => g.items.map(i => i.model)));
+      return Object.keys(this.COMMANDS).map(id => listed.find(a => a.id === id)).filter(Boolean);
+    },
+
+    /** «Dosya yöneticisi» maddesi: tek bağlı bölümde doğrudan, birden çoğunda alt menüden; bağlı bölüm yoksa kapalı. */
+    __filesButton(device, disk) {
+      const Ops = ankamon.ui.DeviceOps;
+      const mounts = Ops.diskMounts(disk);
+      let sub = null;
+      if (mounts.length > 1) {
+        sub = new qx.ui.menu.Menu();
+        mounts.forEach(m => sub.add(Ops.menuButton(Ops.DISK_ICON, m.label, () => Ops.filemanager(device, m.path))));
+      }
+      const item = Ops.menuButton(ankamon.ui.Shell.ICON.filemanager, "Dosya yöneticisi",
+        mounts.length === 1 ? () => Ops.filemanager(device, mounts[0].path) : null, sub);
+      if (!mounts.length) {
+        item.set({ enabled: false, toolTipText: Ops.DISK_NOT_MOUNTED, showToolTipWhenDisabled: true });
+      }
+      return item;
     },
 
     /** Diskin adı: «Samsung SSD 870 — /dev/sda»; Windows'ta Disk Yönetimi'ndeki gibi «… — Disk 0». */

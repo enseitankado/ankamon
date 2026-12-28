@@ -117,6 +117,9 @@ _CONTROL_POST = """
 # İşlev cihazın işletim sisteminde tanımlı değil (platforms.unsupported_reason): ekran ve başarım soketleri SSH açmadan bu
 # kodla kapanır; /screen/ sayfası yeniden denemez.
 CLOSE_UNSUPPORTED = 4031
+# Ekran programı cihazın eksik bileşenleri yüzünden kurulamaz: önce betiğin adını verdiği hazır komut çalışmalı (ör. Windows 7
+# uyumluluk paketi; kullanıcı isteği 2026-12-28). Neden: "<hazır komut kimliği>[ running]".
+CLOSE_NEEDS_ACTION = 4033
 # Windows önizlemesi: konsolda oturum açık değil (no_session) — /screen/ sayfası bilgi yazar, seyrek yeniden dener.
 CLOSE_NO_SESSION = 4011
 # Cihazdaki VNC sunucusu art arda denemeler yüzünden bağlantıları geçici olarak engelliyor (UltraVNC «rejected to many
@@ -168,6 +171,21 @@ def session_script(start_script: str) -> str | None:
 def parse_port(output: str) -> int | None:
     m = _PORT.search(output)
     return int(m.group(1)) if m else None
+
+
+_NEED = re.compile(r"^NEED=([a-z0-9][a-z0-9-]{1,40})\s*$", re.M)
+
+
+def needs_script(script_path: str) -> str | None:
+    """Eklentinin start betiğinin yanındaki needs betiği (ör. ext/windows/screen/needs.ps1); yoksa None."""
+    path = os.path.join(os.path.dirname(script_path), "needs" + os.path.splitext(script_path)[1])
+    return path if os.path.isfile(path) else None
+
+
+def needed_action(output: str) -> str | None:
+    """Ekran programı kurulmadan önce çalışması gereken hazır komutun kimliği (eklentinin needs betiği «NEED=<id>» yazar)."""
+    m = _NEED.search(output)
+    return m.group(1) if m else None
 
 
 def no_session(output: str) -> bool:

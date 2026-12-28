@@ -281,10 +281,9 @@ qx.Class.define("ankamon.page.Devices", {
     }
     this.__table.addListener("cellDbltap", e => {
       const id = this.__table.getTableModel().getValue(0, e.getRow());
-      const device = this.__devices.get(id);
-      if (this._can("devices.manage") && device && !device.passive) {
-        this.__edit(device);
-      }
+      // Açık, kapalı ve Ankamon istemcisi olmayan bütün satırlarda Cihaz ayrıntıları (kullanıcı isteği 2026-12-28): pencerede ne
+      // düzenlenebildiğini kullanıcının yetkisi belirler, yetkisizde salt okunurdur.
+      this.__details(this.__devices.get(id));
     });
     // Satır sağ menüsü: ağaçtaki cihaz düğümüyle aynı menü (Web terminal / Komut çalıştır / Kapat / WoL)
     // + bu sayfaya özgü kayıt işlemleri (Düzenle / Sil) — bkz. __rowMenu. Sağ tıklanan satır onay
@@ -303,11 +302,13 @@ qx.Class.define("ankamon.page.Devices", {
         // Alt grup oluştur… (kullanıcı isteği 2026-12-11 — ui.network.SubgroupCreateWindow): pasif üye de alt gruba girebilir.
         const sub = device && ankamon.ui.network.SubgroupCreateWindow.menuButton(this.__group,
           this.__groupLeaveRows(device, [device]), this._user);
+        // Yeni grup oluştur… (kullanıcı isteği 2026-12-28): seçili satırlardan bağımsız.
+        const fresh = device && ankamon.ui.network.SubgroupCreateWindow.newButton(this.__group, this._user);
         // «İstemci ekle…» sağ menüden kalktı (kullanıcı isteği 2026-12-21): araç çubuğundaki «Ekle» düğmesinde.
         let menu = null;
-        if (leave || sub) {
+        if (leave || sub || fresh) {
           menu = new qx.ui.menu.Menu();
-          [leave, sub].filter(Boolean).forEach(item => menu.add(item));
+          [leave, sub, fresh].filter(Boolean).forEach(item => menu.add(item));
         }
         this.__table.setContextMenu(menu);
         return;
@@ -1465,10 +1466,7 @@ qx.Class.define("ankamon.page.Devices", {
           }
         } else if (e.data.type === "tm-details") {
           // Önizlemesi sağlıklı gelmeyen kutucuğa çift tıklama: Cihaz ayrıntıları (kullanıcı isteği 2026-12-27).
-          const device = this.__devices.get(e.data.id);
-          if (device) {
-            this.__edit(device);
-          }
+          this.__details(this.__devices.get(e.data.id));
         } else if (e.data.type === "tm-diskmenu") {
           // Alt bardaki disk/USB simgesine sağ tıklama: o diskin hazır komutları (kullanıcı isteği 2026-12-27).
           ankamon.ui.devices.DiskIconMenu.openAt(this.__devices.get(e.data.id), this._user, this.__iframeEl(), e.data);
@@ -2492,7 +2490,9 @@ qx.Class.define("ankamon.page.Devices", {
           // (bkz. DevicesApi removable_backup, ui.homebackup.RemovablePanel).
           rbk: b.removable_backup ? ankamon.ui.homebackup.RemovablePanel.describe(b.removable_backup) : null,
           hide: this.__statsHidden()[b.id] || [],
-          hw: this.__hwSummary(b.facts),
+          hw: ankamon.ui.network.HardwareColumns.summary(b.facts),
+          // İşlemci ve RAM simgelerinin ipucundaki donanım bilgisi (kullanıcı isteği 2026-12-28).
+          hwHint: ankamon.ui.network.HardwareColumns.tileHints(b.facts),
           stats: m ? {
             cpu: m.cpu_percent ?? null, mem: m.mem_percent ?? null, temp: m.cpu_temp ?? m.temp_max ?? null,
             disk_temp: m.disk_temp ?? null, fan: m.fan_rpm ?? null, battery: m.battery_v ?? null,
@@ -2502,54 +2502,19 @@ qx.Class.define("ankamon.page.Devices", {
       });
     },
 
-    /**
-     * Ekranlar "Başarım" görünümünün üstündeki donanım satırı: işlemci modeli (çekirdek/iş parçacığı,
-     * en yüksek hız) Bilgi kartının topladığı facts'ten (worker executor/hwfacts.py); henüz toplanmamışsa null. RAM ve disk
-     * yalnız fiziksel donanımdan (phys_* — Cihaz ayrıntıları ▸ Donanım ile aynı). Örn. "Intel Core i3-4000M · 2 çekirdek / 4 iş
-     * parçacığı @ 2.40 GHz · RAM 8 GB DDR3 · Disk 256 GB SSD (SAMSUNG MZ7TE256HMHP-000FH)".
-     */
-    __hwSummary(f) {
-      if (!f || !f.cpu_model) {
-        return null;
-      }
-      const model = String(f.cpu_model).replace(/\((R|TM|tm)\)/g, "").replace(/\s+@.*$/, "")
-        .replace(/\s+(CPU|APU)\b.*$/, "").replace(/\s+/g, " ").trim();
-      const phys = f.cpu_phys_cores, threads = f.cpu_cores;
-      let cpu = model;
-      if (phys && threads && phys !== threads) {
-        cpu += ` · ${phys} çekirdek / ${threads} iş parçacığı`;
-      } else if (threads || phys) {
-        cpu += ` · ${threads || phys} çekirdek`;
-      }
-      if (f.cpu_max_mhz) {
-        cpu += ` @ ${(f.cpu_max_mhz / 1000).toFixed(2)} GHz`;
-      }
-      const parts = [cpu];
-      const HW = ankamon.ui.network.HardwareColumns;
-      const ram = HW.ram(f), disk = HW.disk(f);
-      if (ram) {
-        parts.push("RAM " + ram + (f.phys_ram_type ? ` ${f.phys_ram_type}` : ""));
-      }
-      if (disk) {
-        parts.push("Disk " + disk + (f.phys_disk_kind ? ` ${f.phys_disk_kind}` : "") +
-          (f.phys_disk_model ? ` (${f.phys_disk_model})` : ""));
-      }
-      return parts.join(" · ");
-    },
-
     __startPreview() {
       const host = this.__frame.getContentElement().getDomElement();
       if (!host || !host.isConnected) {
         return; // henüz çizilmedi: sonraki yoklamada
       }
       const control = this._user.is_admin || this._user.features.includes("screen.control");
-      // files: alt bardaki disk/USB simgesine çift tıklama (dosya yöneticisi — sağ menüdeki "Dosya yöneticisi" ile aynı yetki);
+      // files: alt bardaki disk/USB simgesine çift tıklama (dosya yöneticisi yetkisi); disks: simgelerin sağ menüsünde olabilecekler;
       // wifi: Wi-Fi simgesine çift tıklamanın tanımlı olduğu işletim sistemi aileleri (bkz. DeviceOps.iconMessage).
       // sound: ses simgesine basınca Yönet ▸ Ses kontrolü alt menüsü açılır (yetki devices.sound — bkz. "tm-soundmenu").
       const spec = { devices: this.__previewList(), q: "thumb", control, embed: true, files: this._can("filemanager"),
         sound: this._can("devices.sound"),
         rbk: this._can("devices.removable_backup"),
-        disks: ankamon.ui.devices.DiskIconMenu.allowed(this._user),
+        disks: ankamon.ui.devices.DiskIconMenu.uses(this._user),
         wifi: ankamon.ui.DeviceOps.wifiOnFamilies(this._user),
         accent: qx.theme.manager.Color.getInstance().resolve("primary") }; // seçim çerçevesi; tuval saydam: tema zemini görünür
       // Eklentiler spec'e kutucuk bayrağı katabilir (ör. mic/cam — yalnız eklenti etkinken; bkz. ext.Extensions).
@@ -3112,6 +3077,19 @@ qx.Class.define("ankamon.page.Devices", {
       ankamon.ui.DeviceOps.editDevice(device, () => this.refresh(), this._user);
     },
 
+    /** Çift tıklamanın açtığı Cihaz ayrıntıları; cihaz kaydı olmayan (pasif) satırda ağ envanteri kaydıyla. */
+    __details(device) {
+      if (!device) {
+        return;
+      }
+      if (!device.passive) {
+        this.__edit(device);
+        return;
+      }
+      ankamon.ui.network.DeviceWindow.open({ assetId: ankamon.ui.network.GroupMemberRemoval.assetIds([device])[0], user: this._user,
+        onSaved: () => this.refresh() });
+    },
+
     /**
      * «Gruptan çıkar»ın satırları: sağ tıklanan satır işaretli çoklu seçimin parçasıysa işaretli BÜTÜN satırlar (cihaz kaydı
      * olmayan pasif satırlar dahil — araç çubuğu ve sağ menü onları dışarıda bırakır), değilse verilenler.
@@ -3172,6 +3150,11 @@ qx.Class.define("ankamon.page.Devices", {
       const sub = ankamon.ui.network.SubgroupCreateWindow.menuButton(this.__group, this.__groupLeaveRows(device, devices), this._user);
       if (sub) {
         tail.push(sub);
+      }
+      // Yeni grup oluştur… (kullanıcı isteği 2026-12-28): seçili istemcilerden bağımsız, boş da kurulabilen grup.
+      const fresh = ankamon.ui.network.SubgroupCreateWindow.newButton(this.__group, this._user);
+      if (fresh) {
+        tail.push(fresh);
       }
       if (this._can("devices.manage")) {
         tail.push(...ankamon.page.Devices.recordButtons(device, devices, this._user, () => this.refresh()));

@@ -36,7 +36,7 @@ Satırlar:  NI ad|tür|operstate|carrier|mac|hız|sürücü|kalıcı_mac      ND
            UB NAME="sdb" TRAN="usb" …  (lsblk -P: takılı USB disk/flaş bellek)   UV sdb NAME="sdb1" …  (bölümleri)
            SB NAME="sda" TRAN="sata" …  (dahili disk, aynı biçim)                SV sda NAME="sda1" …  (bölümleri)
 
-USB depolama (kullanıcı isteği 2026-11-23): Ekranlar alt barında Wi-Fi'nin sağında yeşil USB bellek simgesi, ipucunda
+USB depolama (kullanıcı isteği 2026-11-23): Ekranlar alt barında Wi-Fi'nin sağında USB bellek simgesi, ipucunda
 aygıt ve bölüm özellikleri — yalnız takılıyken (ortamı olmayan kart okuyucu, boyut 0, sayılmaz). parse() → "usb": […].
 Dahili diskler (kullanıcı isteği 2026-12-27): aynı barda disk başına bir simge, aynı biçimde ipucu. parse() → "disks": […];
 aynı alanlar + kind (nvme|ssd|hdd|mmc|sd|virtual ya da ""). Bellekte ya da ağda duran aygıtlar (zram, ram, nbd), disket ve

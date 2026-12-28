@@ -374,8 +374,59 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       win.open();
     },
 
+    /**
+     * Diskin dosya yöneticisinde açılabilen (bağlı) bölümleri: [{path, label}]. Açılış bölümleri (/boot, /boot/efi) dosya bakılacak
+     * yer değildir: başka bağlı bölüm varken menüyü kalabalıklaştırmasın.
+     * @param disk {Map} devices.netifs disks/usb öğesi (worker executor/netif.py)
+     */
+    diskMounts(disk) {
+      const mounted = (disk.parts || []).filter(p => p.mount && p.mount !== "[SWAP]");
+      const useful = mounted.filter(p => !/^\/boot(\/|$)/.test(p.mount));
+      return (useful.length ? useful : mounted)
+        .map(p => ({ path: p.mount, label: [p.label, disk.model, p.mount].filter(Boolean).join(" — ") }));
+    },
+
+    /** Dosya yöneticisi maddesi ve alt menüsündeki disklerin simgeleri («Ankamon Simge» yazı tipinden). */
+    DISK_ICON: "⛁",
+
+    /** Diski dosya yöneticisinde açamamanın nedeni (kapalı maddenin ipucu). */
+    DISK_NOT_MOUNTED: "Disk bağlı değil; dosya yöneticisinde açılamaz",
+
+    /**
+     * Araç çubuğunda Dosyalar ▸ Dosya yöneticisi alt menüsü (kullanıcı isteği 2026-12-28; yalnız TEK cihaz seçiliyken): başta
+     * kullanıcı dizinleri (eski davranış), altında cihazın sabit diskleri, sonra harici (USB) diskleri. Disk maddesi dosya
+     * yöneticisini o diskin dizininde açar; bağlı bölümü olmayan disk listede kalır ama kapalıdır.
+     * @return {qx.ui.menu.Menu|null} disk bilgisi yoksa null (madde alt menüsüz kalır)
+     */
+    filemanagerMenu(device) {
+      const net = device.netifs || {};
+      const groups = [[net.disks || [], "Sabit"], [net.usb || [], "Harici"]].filter(([disks]) => disks.length);
+      if (!groups.length) {
+        return null;
+      }
+      const menu = new qx.ui.menu.Menu();
+      const home = this.menuButton(ankamon.ui.Shell.ICON.filemanager, "Kullanıcı dizinleri", () => this.filemanager(device));
+      home.setUserData("ankamon.defaultItem", true); // çoklu seçimde "her cihazda aç" bunu çalıştırır (ActionBar.__runEach)
+      menu.add(home);
+      groups.forEach(([disks, kind]) => {
+        menu.add(new qx.ui.menu.Separator());
+        disks.forEach(disk => {
+          const mounts = this.diskMounts(disk);
+          (mounts.length ? mounts : [null]).forEach(m => {
+            const name = m ? m.label : ankamon.ui.devices.DiskIconMenu.label(disk) + " — bağlı değil";
+            const item = this.menuButton(this.DISK_ICON, `${kind}: ${name}`, m ? () => this.filemanager(device, m.path) : null);
+            if (!m) {
+              item.set({ enabled: false, toolTipText: this.DISK_NOT_MOUNTED, showToolTipWhenDisabled: true });
+            }
+            menu.add(item);
+          });
+        });
+      });
+      return menu;
+    },
+
     /** Ekran sayfasının alt barındaki simgelere çift tıklama iletileri (bkz. iconMessage). */
-    ICON_MESSAGES: ["tm-disk", "tm-wifi", "tm-rbk"],
+    ICON_MESSAGES: ["tm-disk", "tm-wifi", "tm-rbk", "tm-ready-command"],
 
     /** Wi-Fi simgesine çift tıklamayla çalışan hazır komut (actions/wifi-on). */
     WIFI_ON_ACTION: "wifi-on",
@@ -401,6 +452,16 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       if (!device || !device.online) {
         return;
       }
+      if (data.type === "tm-ready-command") {
+        // Kutucuktaki bağlantı (kullanıcı isteği 2026-12-28): cihazın istediği hazır komut Komut çalıştır penceresinde seçili gelir.
+        if (can("actions")) {
+          this.run([device], user, String(data.action || ""));
+        } else {
+          ankamon.ui.Dialog.alert("Hazır komut çalıştırma yetkiniz yok; yöneticinizden bu bilgisayarda «Windows 7 uyumluluk paketini kur» " +
+            "hazır komutunu çalıştırmasını isteyin.", "Hazır komut gerekli");
+        }
+        return;
+      }
       if (data.type === "tm-rbk") {
         // Taşınabilir disk yedekleme simgesi: Yedekle/Geri al penceresi Taşınabilir Disk sekmesiyle (kullanıcı isteği 2026-12-22).
         if (can("devices.removable_backup")) {
@@ -420,10 +481,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       if (!disk || !can("filemanager")) {
         return;
       }
-      // Açılış bölümleri (/boot, /boot/efi) dosya bakılacak yer değildir: başka bağlı bölüm varken menüyü kalabalıklaştırmasın.
-      const mounted = (disk.parts || []).filter(p => p.mount && p.mount !== "[SWAP]");
-      const useful = mounted.filter(p => !/^\/boot(\/|$)/.test(p.mount));
-      const mounts = (useful.length ? useful : mounted).map(p => ({ path: p.mount, label: [p.label, disk.model, p.mount].filter(Boolean).join(" — ") }));
+      const mounts = this.diskMounts(disk);
       if (!mounts.length) {
         return;
       }
@@ -470,7 +528,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         session: b.session_username || "", sound: ankamon.ui.devices.SoundControl.state(b),
         soundTip: ankamon.ui.devices.SoundControl.tip(b),
         // Alt bar (tek cihaz penceresi): ağ/Wi-Fi/USB simgeleri hemen; sensör verisi ilk tazelemede (syncScreenLocks).
-        online: b.online, net: b.online ? b.netifs || null : null, rbk: b.removable_backup ? ankamon.ui.homebackup.RemovablePanel.describe(b.removable_backup) : null,
+        online: b.online, hwHint: ankamon.ui.network.HardwareColumns.tileHints(b.facts), net: b.online ? b.netifs || null : null, rbk: b.removable_backup ? ankamon.ui.homebackup.RemovablePanel.describe(b.removable_backup) : null,
         // Başlıktaki giriş kilidi ve ses aktarımı düğmeleri yalnız işlevin tanımlı olduğu ailede (Windows'ta ekran izlenir ama
         // bunlar yok — kullanıcı isteği 2026-12-09; bkz. platforms/catalog.json input_lock, sound_control).
         caps: { input: ankamon.ui.devices.Platforms.supports("Klavyeyi kilitle", ankamon.ui.devices.Platforms.familyOf(b)),
@@ -509,7 +567,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // mic/cam) aşağıda "screen.previewFlags" kancasıyla eklenir.
         files: !!user && (user.is_admin || user.features.includes("filemanager")),
         rbk: !!user && (user.is_admin || user.features.includes("devices.removable_backup")),
-        disks: ankamon.ui.devices.DiskIconMenu.allowed(user),
+        disks: ankamon.ui.devices.DiskIconMenu.uses(user),
         wifi: this.wifiOnFamilies(user),
         chat: ankamon.ui.chat.Window.openIds(), win: true };
       ankamon.ext.Extensions.handle("screen.previewFlags", spec, user);
@@ -802,6 +860,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
             target.postMessage({ type: "tm-stats", id, online: !!device.online, net: device.online ? ankamon.ui.network.Ops.colorNetifs(device.netifs || null) : null,
               rbk: device.removable_backup ? ankamon.ui.homebackup.RemovablePanel.describe(device.removable_backup) : null,
               hide: (bar.hidden || {})[id] || [], statsOn: bar.statsOn !== false,
+              hwHint: ankamon.ui.network.HardwareColumns.tileHints(device.facts),
               stats: m ? { cpu: m.cpu_percent ?? null, mem: m.mem_percent ?? null, temp: m.cpu_temp ?? m.temp_max ?? null,
                 disk_temp: m.disk_temp ?? null, fan: m.fan_rpm ?? null, battery: m.battery_v ?? null,
                 charge: m.charge_pct ?? null, ac: m.ac_online ?? null } : null }, location.origin);
@@ -1860,7 +1919,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         const files = sub();
         const inBar = ankamon.ext.Extensions.buildingBar();
         if (inBar && can("filemanager")) {
-          subAdd(files, ICON.filemanager, "Dosya yöneticisi", () => this.filemanager(device));
+          // Tek cihazda alt menü: kullanıcı dizinleri + sabit ve harici diskler (kullanıcı isteği 2026-12-28).
+          const drives = devices.length === 1 ? this.filemanagerMenu(device) : null;
+          files.add(this.menuButton(ICON.filemanager, "Dosya yöneticisi", drives ? null : () => this.filemanager(device), drives));
           // İki panelli gezgin: bu cihazın kullanıcı dizinlerinden başka bir cihaza kopyalama.
           subAdd(files, ICON.copy, "Bilgisayarlar arasında kopyala", () => ankamon.ui.files.CopyWindow.open(device, user));
           // Toplu: bu bilgisayardan seçili cihazlardaki kullanıcıların bir konumuna (varsayılan Masaüstü) ve

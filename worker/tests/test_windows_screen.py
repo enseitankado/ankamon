@@ -250,6 +250,19 @@ class ExtScriptTest(unittest.TestCase):
         self.assertNotIn("@PW", body)
         self.assertFalse(re.search(r"(?m)^\s*#", body))
 
+    def test_missing_program_names_needed_action(self):
+        """Uyumluluk paketi eksik Windows 7'de kurulum denenmez, hazır komut önerilir (kullanıcı isteği 2026-12-28)."""
+        self.assertEqual(remote.needed_action("NEED=windows-7-uyum\r\n"), "windows-7-uyum")
+        self.assertIsNone(remote.needed_action("PORT=5900\nDIM=1x1\n"))
+        self.assertIsNone(remote.needed_action("NEED=../x\n"))
+        script = remote.needs_script(os.path.join(ROOT, "ext", "windows", "screen", "start.ps1"))
+        if not script:
+            self.skipTest("ext/windows yok (ayrı depo)")
+        self.assertLess(len(remote.ext_start_command(script, "windows", ("Ab3dE6gH", "Zx9wV8uT"))), 8191)
+        need = remote.needed_action("\n".join(re.findall(r"'(NEED=[^']+)'", _read(script))))
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "ext", "windows", "actions", need, "action.json")))
+        self.assertIn(f'"{need}": {{', _read(os.path.join(ROOT, "docker/rootfs/screen/index.html")))
+
     def test_ini_lists_match_agent(self):
         # UltraVNC ayarları iki yerde yazılır: her yayından önce screen/start.ps1, kurulumda ajanın $UvncIni'si — aynı olmalı.
         ext = os.path.join(ROOT, "ext", "windows")
@@ -391,7 +404,9 @@ class AutoinstallSettingTest(unittest.TestCase):
     def test_install_needs_consent_of_the_viewer(self):
         """Ayar açık olsa da kurulum ancak ekran izleme bildirimini onaylamış kullanıcının isteğiyle başlar (kullanıcı isteği 2026-12-24)."""
         from ankamon.screen import __main__ as screen_main
-        for family, consented in ((f, c) for f in ("linux", "windows") for c in (False, True)):
+        # Son durum: istemci Ankamon'dan kaldırılıyor — az önce kaldırılan program yeniden kurulmaz (kullanıcı isteği 2026-12-28).
+        for family, consented, removing in (("linux", False, None), ("linux", True, None), ("windows", False, None),
+                                            ("windows", True, None), ("windows", True, 41)):
             inserted = []
 
             class Conn:
@@ -410,6 +425,8 @@ class AutoinstallSettingTest(unittest.TestCase):
                     row = {"value": True} if "FROM settings" in sql else {"id": 7}
                     if "privacy_notice_dismissals" in sql:
                         row = {"?column?": 1} if consented else None
+                    elif "device_unenroll_job" in sql:
+                        row = {"job": removing}
                     elif "FROM jobs" in sql:
                         row = None
                     return mock.Mock(fetchone=lambda: row)
@@ -417,6 +434,9 @@ class AutoinstallSettingTest(unittest.TestCase):
             with mock.patch.object(screen_main.db, "connect", return_value=Conn()), \
                     mock.patch.object(screen_main.activity, "record"):
                 result = screen_main._autoinstall(1, "cihaz", "ali", family)
+            if removing:
+                self.assertEqual((result, inserted), ((4032, "unenroll"), []))
+                continue
             self.assertEqual(result, (4006, "job 7") if consented else (4404, "consent"))
             self.assertEqual(inserted, [{"action": "vnc-install", "values": {}, "auto": True}] if consented else [], family)
 

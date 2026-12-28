@@ -42,6 +42,8 @@ Kapanış kodları (tarayıcıdaki /screen/ sayfası bunları Türkçe iletiye �
   4010 paylaşılan yayın bitti/tazelendi (tarayıcı hemen yeniden bağlanır)
   4029 eşzamanlı izleme sınırı aşıldı (paylaşılan yayın + müdahale bağlantısı sayısı) · 4030 müdahale yetkisi yok
   4031 işlev cihazın işletim sisteminde tanımlı değil (neden "unsupported <aile adı>"; platforms/catalog.json) — SSH açılmaz
+  4033 ekran programı kurulamaz: cihazda önce bir hazır komut çalışmalı ("<id>[ running]", ör. Windows 7 uyumluluk paketi)
+  4032 istemci Ankamon'dan kaldırılıyor: bağlanılmaz, ekran programı kurulmaz (kullanıcı isteği 2026-12-28; ankamon/unenroll_lock.py)
 """
 
 from __future__ import annotations
@@ -55,7 +57,7 @@ import tornado.web
 import tornado.websocket
 from psycopg.types.json import Jsonb
 
-from .. import activity, db, platforms
+from .. import activity, db, platforms, unenroll_lock
 from ..executor import inputlock
 from ..executor.jobs import _device_access
 from . import audio, chat, logon_wake, perf, remote, scope_guard, shared_feed, taskmgr, vncauth
@@ -85,7 +87,7 @@ def _lookup(device_id: int):
     with db.connect() as conn:
         device = conn.execute(
             "SELECT host(ip) AS ip, coalesce(nullif(label, ''), hostname, host(ip)) AS name,"
-            " device_os_family(id) AS os_family FROM devices WHERE id = %s",
+            " device_os_family(id) AS os_family, device_unenroll_job(id) IS NOT NULL AS unenrolling FROM devices WHERE id = %s",
             (device_id,),
         ).fetchone()
         if not device or not device["ip"]:
@@ -152,6 +154,8 @@ def _autoinstall(device_id: int, name: str, username: str, family: str = "linux"
             return scope_guard.CONSENT_CLOSE_CODE, "consent"
         with conn.transaction():
             conn.execute("SELECT pg_advisory_xact_lock(hashtext('screen.vnc-install'), %s)", (device_id,))
+            if unenroll_lock.job_of(conn, device_id) is not None:   # az önce kaldırılan program yeniden kurulmasın
+                return unenroll_lock.CLOSE_CODE, unenroll_lock.CLOSE_REASON
             last = conn.execute(
                 """SELECT j.id, t.status, j.finished_at > now() - make_interval(mins => %s) AS recent
                    FROM jobs j JOIN job_targets t ON t.job_id = j.id
@@ -173,6 +177,17 @@ def _autoinstall(device_id: int, name: str, username: str, family: str = "linux"
             activity.record(conn, f"Ekranlar: {name} cihazında ekran paylaşım programı yok — otomatik kuruluyor")
     log.info("%s: %s yok, otomatik kurulum görevi #%s başlatıldı", name, program, job_id)
     return 4006, f"job {job_id}"
+
+
+def _needs_action(device_id: int, action: str) -> tuple[int, str]:
+    """Cihaz, ekran programından önce bir hazır komut istiyor (remote.needed_action): kapanış kodu ve nedeni; komut o an sürüyorsa
+    nedene " running" eklenir. Otomatik kurulum denenmez: bileşen eksikken her deneme başarısız olup «otomatik kurulamadı» yazardı."""
+    with db.connect() as conn:
+        active = conn.execute(
+            """SELECT 1 FROM jobs j JOIN job_targets t ON t.job_id = j.id
+                WHERE t.device_id = %s AND j.type = 'action' AND j.params->>'action' = %s
+                  AND j.status IN ('queued', 'running') AND t.status IN ('queued', 'running') LIMIT 1""", (device_id, action)).fetchone()
+    return remote.CLOSE_NEEDS_ACTION, action + (" running" if active else "")
 
 
 class ScreenSocket(tornado.websocket.WebSocketHandler):
@@ -213,6 +228,9 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             self.close(4001, "device")
             return
         device, ssh_user, password = found
+        if device["unenrolling"]:
+            self.close(unenroll_lock.CLOSE_CODE, unenroll_lock.CLOSE_REASON)
+            return
         # Köprünün uzak betikleri Linux'a özgü: Windows'ta SSH'in açtığı cmd.exe x11vnc betiğini tanımayıp «… is not
         # recognized as an internal or external command, operable program or batch file» diyordu (Windows grubunun
         # Ekranlar sekmesi, kullanıcı bildirimi 2026-12-09). İşlev cihazın ailesinde tanımlı değilse SSH açılmaz.
@@ -365,7 +383,10 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             err_text = "\n".join(ln for ln in err.decode(errors="replace").splitlines()
                                  if not ln.startswith(("#< CLIXML", "<Objs "))).strip()
             code, reason = self._close_reason(start.returncode or 4, err_text)
-            if code == 4004:
+            need = await self._needed_action(target, env) if code == 4004 else None
+            if need:
+                code, reason = await asyncio.to_thread(_needs_action, device_id, need)
+            elif code == 4004:
                 # Cihaz ağda ve SSH çalışıyor ama ekran programı (x11vnc / UltraVNC) yok: ayara göre arka planda kur.
                 code, reason = await asyncio.to_thread(_autoinstall, device_id, device["name"], user, self.family)
             else:
@@ -398,6 +419,17 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             proc.kill()
             raise shared_feed.FeedRefused(4002, "timeout")
         return proc, out, err
+
+    async def _needed_action(self, target: str, env: dict) -> str | None:
+        """Program yok: cihaz onu kurabilecek durumda mı (eklentinin screen/needs betiği). Döner: önce çalışması gereken hazır komut."""
+        path = remote.needs_script(self.ext_script) if self.ext_script else None
+        if not path:
+            return None
+        try:
+            proc, out, _err = await self._ssh(target, remote.ext_start_command(path, self.family, self.vnc_passwords), env)
+        except shared_feed.FeedRefused:
+            return None
+        return remote.needed_action(out.decode(errors="replace")) if proc.returncode == 0 else None
 
     async def _remote_session_port(self, target: str, env: dict) -> int | None:
         """Eklentinin screen/session.<uzantı> betiği (start betiğinin yanında; yoksa None): uzak masaüstü oturumunda ekran
@@ -583,6 +615,8 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             return 4005, hint.encode("ascii", "replace").decode()[:100]
         if rc in (5, 6):  # sshpass: parola reddedildi / anahtar sorunu
             return 4003, "auth"
+        if rc == 255 and unenroll_lock.TEXT[:20] in err:   # bağlantı kapısı reddetti (ankamon-sshpass.sh)
+            return unenroll_lock.CLOSE_CODE, unenroll_lock.CLOSE_REASON
         if rc == 255:
             # Anahtarı reddeden cihazda da ssh 255 ile çıkar; «kapalı ya da ağda değil» denmesin (kullanıcı bildirimi 2026-12-26).
             return (4003, "key") if "Permission denied" in err else (4002, "ssh")

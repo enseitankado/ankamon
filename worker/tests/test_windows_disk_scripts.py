@@ -134,6 +134,54 @@ class WindowsDiskScripts(unittest.TestCase):
                          [("PhysicalDrive2", True, ["BELLEK"])])   # boş yuva sayılmaz
         self.assertEqual((data["disks"][1]["serial"], data["disks"][1]["parts"][0]["used"]), ("ORN-1", 80000000000))
 
+    def test_detail_probe_finds_encrypted_and_uas_disks(self):
+        """VeraCrypt harfi bölüme bağlı görünmez (boyutu başlık kadar küçüktür); USB 3 (UAS) diski InterfaceType «SCSI» der.
+        Boyutu iki bölüme de uyan harf yanlış diske yazılmaz (kullanıcı bildirimi 2026-12-28)."""
+        with open(os.path.join(EXT, "session", "probe_ayrinti.ps1"), encoding="utf-8-sig") as f:
+            text = f.read()
+        start = text.index("  # Diskler ve sürücü harfi olan bölümleri")
+        mocks = r"""
+function Disk($i, $t, $b, $m) { Nesne @{ Index = $i; InterfaceType = $t; Size = $b; Model = "Disk $i"; SerialNumber = "ORN-$i"; MediaType = $m; PNPDeviceID = "$t\DISK" } }
+function Get-CimInstance([string]$ClassName, [string]$Namespace, [string]$Filter) {
+  switch ($ClassName) {
+    'Win32_DiskDrive' {
+      Disk 0 'SCSI' '500000000000' 'Fixed hard disk media'
+      Disk 1 'USB' '2000363420160' 'External hard disk media'
+      Disk 2 'SCSI' '494199498240' 'External hard disk media'
+      Disk 3 'USB' '1000000000000' 'External hard disk media'
+      Disk 4 'USB' '1000000000000' 'External hard disk media'
+    }
+    'Win32_LogicalDisk' {
+      foreach ($l in @(@('C:', '499000000000'), @('E:', '2000363913216'), @('H:', '494203301888'), @('K:', '999999000000'), @('O:', $null))) {
+        Nesne @{ DeviceID = $l[0]; Size = $l[1]; FreeSpace = $(if ($l[1]) { '1000' }); VolumeName = "ad$($l[0][0])"; FileSystem = 'NTFS' }
+      }
+    }
+    'Win32_LogicalDiskToPartition' {
+      foreach ($p in @(@('Disk #0, Partition #0', 'C:'), @('Disk #2, Partition #0', 'H:'))) {
+        Nesne @{ Antecedent = @{ DeviceID = $p[0] }; Dependent = @{ DeviceID = $p[1] } }
+      }
+    }
+    'Win32_DiskPartition' {
+      foreach ($p in @(@(0, '499000002560'), @(1, '2000364240896'), @(2, '494203305984'), @(3, '999999266240'), @(4, '999999266240'))) {
+        Nesne @{ DeviceID = "Disk #$($p[0]), Partition #0"; Size = $p[1] }
+      }
+    }
+    'MSFT_Disk' {
+      if ($Namespace -ne 'root/Microsoft/Windows/Storage') { throw "ad alanı: $Namespace" }
+      Nesne @{ Number = 0; BusType = 17 }
+      Nesne @{ Number = 2; BusType = 7 }
+    }
+    default { throw "beklenmeyen sınıf $ClassName" }
+  }
+}
+"""
+        rc, out, _ = self.pwsh(mocks + "$ErrorActionPreference = 'Stop'\n" + text[start:text.index("} catch { }", start)])
+        self.assertEqual(rc, 0)
+        data = netif.parse(out)
+        letters = {key: [(d["name"], [p["name"] for p in d["parts"]]) for d in data[key]] for key in ("disks", "usb")}
+        self.assertEqual(letters, {"disks": [("PhysicalDrive0", ["C:"])],
+                                   "usb": [("PhysicalDrive1", ["E:"]), ("PhysicalDrive2", ["H:"]), ("PhysicalDrive3", []), ("PhysicalDrive4", [])]})
+
     def test_smart_reads_all_or_only_the_chosen_disk(self):
         rc, out, called = self.action("info-smart")
         self.assertEqual((rc, called), (0, ["/dev/sda -d nvme", "/dev/sdb -d ata"]))

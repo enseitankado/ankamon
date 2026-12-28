@@ -96,6 +96,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   /* x11vnc otomatik kurulurken (4006): ev kullanıcısının anlayacağı sade açıklama + ilerleme çubuğu (bkz. Tile.showInstall). */
   .tile .msg .inst { max-width: 360px; line-height: 1.4; }
   .tile .msg .need { max-width: 420px; line-height: 1.5; }
+  .tile .msg .need a.act { text-decoration: underline; }
   .tile .msg .inst b { color: #fff; font-weight: 600; }
   .tile .msg .inst .bar { height: 6px; margin: 8px auto 4px; max-width: 240px; border-radius: 3px; background: rgba(255, 255, 255, .15); overflow: hidden; }
   .tile .msg .inst .bar > div { height: 100%; background: #4a9eff; border-radius: 3px; transition: width .6s ease; }
@@ -284,7 +285,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .tile .perf .k { color: #58a6ff; }
   .tile .perf .hi { color: #f85149; font-weight: 600; }
   .tile .perf .wait { grid-column: 1 / -1; opacity: .7; }
-  /* Donanım satırı (işlemci/RAM/disk — Devices.js __hwSummary): göstergelerin üstünde, en çok 2 satır. */
+  /* Donanım satırı (işlemci/RAM/disk — HardwareColumns.summary): göstergelerin üstünde, en çok 2 satır. */
   /* Alt iç boşluk YOK: overflow iç boşluğu kırpmaz, 3. satırın üst kenarı orada görünürdü. */
   .tile .perf .hw { grid-column: 1 / -1; margin-bottom: .45em; border-bottom: 1px solid #3a4250;
     color: #d2a8ff; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
@@ -408,6 +409,8 @@ const MESSAGES = {
   4403: "Bu cihazı görme yetkiniz kaldırıldı.",
   4404: "Ekran izleme onayınızı geri aldınız. Yeniden izlemek için Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme'den onaylayın.",
   4030: "Fare/klavye ile müdahale yetkiniz yok (yönetici \"Cihaz ekranını uzaktan yönetme\" yetkisini verebilir).",
+  // Köprü 4032: «İstemciyi kaldır» sürüyor; ekran programı yeniden kurulmaz (kullanıcı isteği 2026-12-28).
+  4032: "Bu istemci Ankamon'dan kaldırılıyor. Ekran izleme, uzaktan yönetim ve süren işlemler kapatıldı; kaldırma bitene dek yenisi başlatılamaz.",
   // İşlev cihazın işletim sisteminde tanımlı değil (köprü SSH açmadan kapatır; neden "unsupported <aile>", bkz. unsupportedText).
   4031: "Bu cihazın işletim sisteminde ekran izleme henüz desteklenmiyor.",
   4900: "Bağlantı zaman aşımına uğradı. Yeniden deneniyor…"   // istemci tarafı (bkz. Tile.CONNECT_TIMEOUT_MS)
@@ -424,6 +427,16 @@ const INSTALL_STAGES = {
   kurulum: "Kuruluyor…",
   bitti: "Tamamlandı, ekrana bağlanılıyor…"
 };
+// Köprü 4033 (neden "<hazır komut kimliği>[ running]"): ekran programı ancak o hazır komuttan sonra kurulabilir; cihaz eksikliği kendi
+// bildirdi (kullanıcı isteği 2026-12-28 — Windows 7'de «Ekran programı otomatik kurulamadı» yazmasın). Bağlantı komutun penceresini açar.
+const NEEDS_ACTION = {
+  "windows-7-uyum": {
+    text: "Bu bilgisayar Windows 7 kullanıyor ve uyumluluk paketi eksik; paket kurulmadan ekranı gösterilemez.",
+    hint: "Ekranı gösteren program, uyumluluk paketindeki Microsoft bileşenlerini (.NET Framework 4.8, PowerShell 5.1) ister. Paket kurulunca önizleme kendiliğinden gelir.",
+    link: "«Windows 7 uyumluluk paketini kur» hazır komutunu çalıştır",
+    running: "Windows 7 uyumluluk paketi kuruluyor; bitince önizleme kendiliğinden gelir."
+  }
+};
 // Kendiliğinden yeniden denenmez. 4004 (program yok) burada değil: seyrek denenir (Tile.NOT_INSTALLED_RETRY_MS) — otomatik
 // kurulum sonradan açılırsa ya da program elle kurulursa kutucuk sayfa yenilenmeden açılır.
 // Ortak kutucuk boyutu en son ne zaman değişti; önizleme bağlantısı boyut bu kadar süre değişmeden kurulmaz (bkz. Tile.connect).
@@ -432,7 +445,7 @@ let sizeChangedAt = performance.now();
 const FINAL = new Set([4001, 4003, 4029, 4030, 4031, 4403, 4404]);
 // Görüntüsü olmayan kutucuk durumları: Müdahale ve tam ekran düğmeleri pasif (Tile.syncRemoteButtons), çift tıklama Cihaz
 // ayrıntıları'nı açar (Tile.openDetails).
-const NO_PREVIEW_STATES = ["error", "offline", "unsupported", "closing"];
+const NO_PREVIEW_STATES = ["error", "offline", "unsupported", "closing", "unenroll"];
 
 // Windows (UltraVNC, kullanıcı isteği 2026-12-09): köprünün kapanış nedenleri ASCII kısa addır (ext/windows/screen/start.ps1
 // stderr'i, worker screen/vncauth.py) — kullanıcıya Türkçe karşılığı gösterilir.
@@ -446,10 +459,11 @@ const REASONS = {
   "vnc-closed": "cihazdaki ekran sunucusu bağlantıyı kapattı (bilgisayarda oturum değişirken olabilir); birkaç saniye içinde yeniden denenecek",
   "vnc-refused": "cihazdaki ekran sunucusu bağlantıyı reddetti"
 };
+/** Metni HTML'e ve çift tırnaklı özniteliğe (title="…") güvenle koyar. */
+const attr = v => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 /** Kısa bilgi metni; uzun açıklama üzerine gelince ipucu olarak çıkar (kullanıcı isteği 2026-12-13). */
 function hintText(short, long) {
-  const esc = v => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-  return `<span class="hint" title="${esc(long)}">${esc(short)}</span>`;
+  return `<span class="hint" title="${attr(long)}">${attr(short)}</span>`;
 }
 function reasonText(reason) {
   const r = String(reason || "").replace(/[<>&]/g, "");
@@ -558,10 +572,12 @@ class Tile {
     this.msg = this.el.querySelector(".msg");
     // Yazıdaki bağlantılar («Yeniden dene», «…tıklayın») katmandan dinlenir: yazı kapanış iletisiyle değişip geri konunca da çalışsın.
     this.msg.addEventListener("click", ev => {
-      const link = ev.target.closest("[data-retry], [data-setup]");
+      const link = ev.target.closest("[data-retry], [data-setup], [data-action]");
       if (!link) return;
       ev.preventDefault();
-      if ("setup" in link.dataset) this.openSetup(); else this.connect();
+      if ("setup" in link.dataset) this.openSetup();
+      else if (link.dataset.action) this.openReadyCommand(link.dataset.action);
+      else this.connect();
     });
     this.watchSize();
     this.state = "connecting";   // ilk yazı "Bağlanıyor…" (bkz. setState)
@@ -653,7 +669,7 @@ class Tile {
     });
     this.el.addEventListener("pointerdown", e => {
       if (e.button !== 0 || toDevice(e) || !viewDouble(e) || e.ctrlKey || e.metaKey || e.shiftKey) return;
-      if (e.target.closest("[data-retry], [data-setup]")) return;   // iletideki bağlantıya basış çift tıklama sayılmaz
+      if (e.target.closest("[data-retry], [data-setup], [data-action]")) return;   // iletideki bağlantıya basış çift tıklama sayılmaz
       const now = Date.now();
       if (now - (this.viewDownAt || 0) < 400) {
         this.viewDownAt = 0;
@@ -1010,7 +1026,8 @@ class Tile {
     // Taşınabilir disk yedekleme kurulu: ipucu metni (cihaz kapalıyken de görünür — kurulum cihazda durur).
     const rbk = this.device.rbk || null;
     // Anahtarda ham dnet: eklenti simgeleri (bkz. registerTileIcons) de cihaz ağ verisinden çizilir, değişince yenilensin.
-    const key = JSON.stringify([stats || null, dnet || null, [...hide], rbk]);
+    const hw = this.device.hwHint || {};   // {cpu, mem}: donanım satırları (ui.network.HardwareColumns.tileHints)
+    const key = JSON.stringify([stats || null, dnet || null, [...hide], rbk, hw]);
     if (key === this.statsKey) return;
     this.statsKey = key;
     this.statsEl.textContent = "";
@@ -1031,15 +1048,17 @@ class Tile {
     // Gizlenen parçalar atlanır; bir göstergenin bütün parçaları gizliyse o gösterge hiç yazılmaz.
     // .sens: Sensörler düğmesi kapalıyken CSS ile gizlenir (html.nostats), ağ simgeleri kalır.
     // Etiket metni yerine simge, metin ipucunda (kullanıcı isteği 2026-12-22: alt bar uzamasın).
+    // İşlemci ve RAM ipucunda donanım bilgisi de var (kullanıcı isteği 2026-12-28); cihazdan okunan metin kaçışlanır.
+    const withHw = (hint, lines) => hint + (lines ? "\n\n" + lines : "");
     const item = (icon, hint, ...parts) => (parts = parts.filter(Boolean)).length
-      ? `<span class="sens" title="${hint}"><span class="k">${STAT_ICON[icon]}</span>${parts.join(" - ")}</span>` : "";
+      ? `<span class="sens" title="${attr(hint)}"><span class="k">${STAT_ICON[icon]}</span>${parts.join(" - ")}</span>` : "";
     const show = (k, html) => hide.has(k) ? "" : html;
     const temp = v => Math.round(v) + " °C";
     const laptop = (stats.charge ?? null) !== null;
     this.statsEl.insertAdjacentHTML("beforeend",
-      item("cpu", "CPU: işlemci kullanımı - sıcaklığı", show("cpu", val(stats.cpu, "%" + Math.round(stats.cpu), 70, 90)),
+      item("cpu", withHw("CPU: işlemci kullanımı - sıcaklığı", hw.cpu), show("cpu", val(stats.cpu, "%" + Math.round(stats.cpu), 70, 90)),
         show("temp", val(stats.temp, temp(stats.temp ?? 0), 70, 85))) +
-      item("mem", "RAM: bellek kullanımı", show("mem", val(stats.mem, "%" + Math.round(stats.mem), 80, 92))) +
+      item("mem", withHw("RAM: bellek kullanımı", hw.mem), show("mem", val(stats.mem, "%" + Math.round(stats.mem), 80, 92))) +
       item("disk", "HDD: disk sıcaklığı", show("disk_temp", val(stats.disk_temp, temp(stats.disk_temp ?? 0), 50, 60))) +
       item("fan", "Fan: işlemci fanının dönüş hızı", show("fan", val(stats.fan, Math.round(stats.fan ?? 0) + " RPM", Infinity, Infinity))) +
       // Dizüstülerin çoğu CMOS pilinin gerilimini bildirmez: yerine dizüstü pilinin doluluğu yazar, prize takılıysa yanında fiş simgesi
@@ -1108,9 +1127,10 @@ class Tile {
       box.appendChild(svg);
     }
     this.diskIcons(box, disks);
-    // Disklerin sağında takılı USB disk/flaş bellekler (kullanıcı isteği 2026-11-23), yeşil; her aygıta ayrı simge (kullanıcı isteği
-    // 2026-12-27). İpucunda aygıt ve bölüm özellikleri (bkz. worker executor/netif.py "usb").
-    for (const d of net.usb || []) box.appendChild(this.diskIcon(USB_ICON, ["up", "usb"], d, usbHint(d)));
+    // Disklerin sağında takılı USB disk/flaş bellekler (kullanıcı isteği 2026-11-23); her aygıta ayrı simge (kullanıcı isteği
+    // 2026-12-27), öteki disklerle aynı renkte (kullanıcı isteği 2026-12-28; önceden yeşildi). Takılı aygıt yoksa simge de yoktur.
+    // İpucunda aygıt ve bölüm özellikleri (bkz. worker executor/netif.py "usb").
+    for (const d of net.usb || []) box.appendChild(this.diskIcon(USB_ICON, ["disk", "usb"], d, usbHint(d)));
     // USB'nin sağında eklenti simgeleri (ör. mikrofon/kamera): kayıtlı çizicilere bu kutuyu, kutucuğu ve spec'i verir
     // (bkz. registerTileIcons, docker/rootfs/screen/ankamon-screen-ext.js). Çizici kendi aygıt verisini this.device.net'ten alır.
     for (const fn of window.TILE_EXT_RENDERERS || []) {
@@ -1152,7 +1172,7 @@ class Tile {
     const open = inApp && spec.files, mounted = diskMounts(d).length > 0;
     const uses = [];
     if (open) uses.push(mounted ? "Çift tıklama: diski dosya yöneticisinde açar" : "Disk bağlı değil; dosya yöneticisinde açılamaz");
-    if (spec.disks) uses.push(DISK_MENU_HINT);
+    if (spec.disks) uses.push(spec.disks);
     const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
     title.textContent = [hint, ...(uses.length ? ["", ...uses] : [])].join("\n");
     svg.appendChild(title);
@@ -1366,6 +1386,22 @@ class Tile {
       '<br><a href="#" data-setup>Otomatik kurulumu açmak için tıklayın</a> · <a href="#" data-retry>Yeniden dene</a></div>');
     this.needsProgram = true;
     this.quietRetry = true;
+  }
+
+  /** Ekran programından önce bir hazır komut gerekiyor (4033; bkz. NEEDS_ACTION). Tanınmayan kimlikte genel yazı. */
+  showNeedsAction(reason) {
+    const [action, running] = String(reason || "").split(" ");
+    const need = NEEDS_ACTION[action] || { text: "Bu bilgisayarın ekranını göstermek için önce bir hazır komut çalıştırılmalı.",
+      hint: "", link: "Hazır komutu aç", running: "Gerekli hazır komut çalışıyor; bitince önizleme kendiliğinden gelir." };
+    this.setState("error", `<div class="need">${hintText(running ? need.running : need.text, need.hint)}` +
+      (running ? "" : `<br><a href="#" class="act" data-action="${attr(action)}">${attr(need.link)}</a>`) + "</div>");
+    this.quietRetry = true;
+  }
+
+  /** Hazır komutun penceresini üst sayfa açar (ui.DeviceOps.iconMessage): seçenekler ve onay oradadır. */
+  openReadyCommand(action) {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    window.parent.postMessage({ type: "tm-ready-command", id: this.device.id, action }, location.origin);
   }
 
   openSetup() {
@@ -1755,6 +1791,18 @@ class Tile {
     this.quietRetry = false;
     if (code === 4031) {
       this.setState("unsupported", noScreenMsg(unsupportedText(reason, "ekran izleme henüz desteklenmiyor")));
+      return;
+    }
+    if (code === 4032) {
+      // Kaldırılıyor: bitince cihaz listeden çıkar; tamamlanamazsa önizleme kendiliğinden geri gelir.
+      this.setState("unenroll", hintText("Bu istemci Ankamon'dan kaldırılıyor…", MESSAGES[4032]));
+      this.quietRetry = true;
+      this.timer = setTimeout(() => this.connect(), Tile.INSTALL_POLL_MS);
+      return;
+    }
+    if (code === 4033) {
+      this.showNeedsAction(reason);
+      this.timer = setTimeout(() => this.connect(), Tile.INSTALL_FAILED_RETRY_MS);
       return;
     }
     if (code === 4007) {
@@ -2515,8 +2563,6 @@ const DISK_KIND = { nvme: "NVMe SSD", ssd: "SSD", hdd: "Sabit disk (HDD)", mmc: 
 function diskHint(d) {
   return [DISK_KIND[d.kind] || "Disk", "", ...diskLines(d, "Disk")].join("\n");
 }
-/** Disk/USB simgesinin ipucunun son satırı: sağ tıkla açılan hazır komutlar (yetkisi olana — spec.disks). */
-const DISK_MENU_HINT = "Sağ tıklama: SMART verisi, sıcaklık ve sağlık, disk editörü";
 /** Diskin bağlı (dosya yöneticisinde açılabilir) bölümleri. */
 function diskMounts(d) {
   return (d.parts || []).filter(p => p.mount && p.mount !== "[SWAP]");
@@ -2927,7 +2973,8 @@ window.addEventListener("message", e => {
     // Ayrı ekran penceresinin alt barı: ağ/Wi-Fi/USB simgeleri ve (Ekranlar'ın Sensörler düğmesi açıksa) sensör verisi —
     // cihaz listesi tazelendikçe (bkz. DeviceOps.syncScreenLocks).
     const t = tiles.get(e.data.id);
-    t.device = Object.assign({}, t.device, { net: e.data.net || null, online: e.data.online, hide: e.data.hide || [], rbk: e.data.rbk || null });
+    t.device = Object.assign({}, t.device, { net: e.data.net || null, online: e.data.online, hide: e.data.hide || [], rbk: e.data.rbk || null,
+      hwHint: e.data.hwHint || null });
     document.documentElement.classList.toggle("nostats", e.data.statsOn === false);
     t.setStats(e.data.stats || null);
   } else if (e.data.type === "tm-sound" && tiles.has(e.data.id)) {

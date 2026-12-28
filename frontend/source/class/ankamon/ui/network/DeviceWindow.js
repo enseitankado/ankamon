@@ -56,12 +56,14 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
 
     /**
      * Cihaz başına bir pencere (ui.SingleWindow): açıksa öne gelir, küçültülmüşse geri açılır.
-     * @param opts {Map} {asset?: ağ envanteri satırı (NetworkApi devices), device?: cihaz ({id} yeter),
+     * @param opts {Map} {asset?: ağ envanteri satırı (NetworkApi devices), assetId?: satırı elde olmayan varlığın kimliği (grup
+     *   sayfasının pasif satırı), device?: cihaz ({id} yeter),
      *   user?: oturum sahibi (yoksa /auth/me), onSaved?: Function}
      */
     open(opts) {
       const deviceId = (opts.device && opts.device.id) || (opts.asset && opts.asset.device_id);
-      return ankamon.ui.SingleWindow.open(deviceId ? "device:" + deviceId : opts.asset ? "asset:" + opts.asset.id : null,
+      const assetId = opts.asset ? opts.asset.id : opts.assetId;
+      return ankamon.ui.SingleWindow.open(deviceId ? "device:" + deviceId : assetId ? "asset:" + assetId : null,
         () => this.__open(opts));
     },
 
@@ -74,6 +76,15 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         const can = f => user.is_admin || (user.features || []).includes(f);
         if (!asset && device && device.id && can("network")) {
           asset = (await ankamon.io.Api.get("/network/devices", { device: device.id })).devices[0] || null;
+        }
+        if (!asset && opts.assetId) {
+          asset = can("network")
+            ? (await ankamon.io.Api.get("/network/devices", { network: 0 })).devices.find(d => d.id === opts.assetId) || null : null;
+          if (!asset) {
+            ankamon.ui.Dialog.alert(can("network") ? "Bu varlık artık listede yok (silinmiş olabilir)."
+              : "Bu varlık Ankamon istemcisi değil; ayrıntılarını görmek için «Varlıklar» yetkisi gerekir.", "Cihaz ayrıntıları");
+            return null;
+          }
         }
         const deviceId = (device && device.id) || (asset && asset.device_id);
         if (deviceId && can("devices")) {   // yalnız «Ağ» yetkisi olan, varlığın envanter bilgisini görür
@@ -527,6 +538,13 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         win.add(new qx.ui.basic.Label("Bu cihaz ağ taramasında henüz görülmedi; yalnız cihaz kaydı gösteriliyor.")
           .set({ textColor: "app-muted", rich: true, wrap: true, padding: [0, 0, 4, 0] }));
       }
+      // Kapalı cihaz (kullanıcı isteği 2026-12-28): bilgilerin son okunan hâli olduğu yazılır, altta «Bilgisayarı aç» durur.
+      const off = device ? !(device.alive ?? device.online) : !!asset && !asset.online;
+      if (off) {
+        win.add(new qx.ui.basic.Label("Cihaz şu an kapalı ya da ağda değil: son okunan bilgiler gösteriliyor." +
+          (asset && asset.last_seen_at ? ` Son görülme: ${F.ago(asset.last_seen_at)}.` : ""))
+          .set({ textColor: "app-muted", rich: true, wrap: true, padding: [0, 0, 4, 0] }));
+      }
       if (feedStatus) {
         win.add(feedStatus);
       }
@@ -538,6 +556,12 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       let saved = false;
       if (onSaved) {
         win.addListenerOnce("close", () => saved || onSaved());
+      }
+      if (off && device && device.mac && can("power")) {
+        const wake = new qx.ui.form.Button("Bilgisayarı aç (WoL)").set({
+          toolTipText: "Bilgisayarı ağdan uyandırır; sonuç sağ alttaki bildirimde görünür" });
+        wake.addListener("execute", () => ankamon.ui.DeviceOps.wol([device], user));
+        buttons.push(wake);
       }
       // Loglar (kullanıcı isteği 2026-11-11: Cihazlar/Varlıklar sağ menüsünden buraya taşındı): Loglar sayfasını bu
       // cihaza süzülmüş açar (bkz. ui.Shell.OPEN_LOGS).
