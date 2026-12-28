@@ -1217,12 +1217,63 @@ qx.Class.define("ankamon.ui.DeviceOps", {
     wol(devices, user, sessionOps) {
       const ids = devices.map(b => b.id);
       if (ids.length) {
-        const job = this.toastJob({ type: "wol", device_ids: ids }, "Uyandırma (WoL)", "Uyandırma paketi gönderildi",
-          { intro: this.WOL_INTRO, devices });
-        if (sessionOps && sessionOps.wolSent) {
-          job.then(() => sessionOps.wolSent(devices)).catch(() => {});
-        }
+        // «Gönderildi» ancak iş bitince (kullanıcı bildirimi 2026-12-29): sunucu cihazın ağına bağlı değilse paket ona ulaşmaz.
+        this.toastJob({ type: "wol", device_ids: ids }, "Uyandırma (WoL)", "Uyandırma paketi gönderiliyor…",
+          { intro: this.WOL_INTRO, devices, done: "Uyandırma paketi gönderildi",
+            finished: job => {
+              const ok = new Set((job.targets || []).filter(t => t.status === "ok").map(t => t.device_id));
+              const sent = devices.filter(b => ok.has(b.id));
+              if (sent.length && sessionOps && sessionOps.wolSent) {
+                sessionOps.wolSent(sent);
+              }
+            } }).catch(() => {});
       }
+    },
+
+    /**
+     * Uyandırılabilecek (kapalı) cihazlar. Kablolu MAC yeter: Ankamon istemcisi olmayan varlık (passive) da uyandırılır (kullanıcı
+     * bildirimi 2026-12-29). Yönetilemeyen açık cihazda (ssh_blocked — sshView) portu yanıt veriyorsa açılacak bir şey yok.
+     * @param devices {Array} cihaz kayıtları (sshView'dan geçmiş olabilir)
+     */
+    wakeable(devices) {
+      return devices.map(b => (b.passive || b.ssh_blocked ? b : this.sshView(b)))
+        .filter(b => !b.read_only && (b.passive ? !!b.mac && !(b.alive ?? b.online) : !b.online && (!b.ssh_blocked || b.ssh_silent)));
+    },
+
+    /** «Bilgisayarı aç (WoL)» maddesi — TEK KAYNAK (cihaz menüsü, araç çubuğu, Varlıklar'ın sağ menüsü); kapalı cihaz yoksa pasif. */
+    wakeButton(devices, user, sessionOps = null) {
+      const off = this.wakeable(devices);
+      const button = this.menuButton(ankamon.ui.Shell.ICON.wol, "Bilgisayarı aç (WoL)" + (off.length > 1 ? ` (${off.length} cihaz)` : ""),
+        () => this.wol(off, user, sessionOps));
+      button.setEnabled(off.length > 0);
+      return button;
+    },
+
+    /**
+     * Seçimin tamamı istemci olmayan kapalı varlıklarsa araç çubuğunun menüsü: güç maddeleri (yalnız uyandırma açık) + tail.
+     * @param passive {Array} varlık kayıtları (passive)  @param tail {Array?} sayfaya özgü maddeler
+     */
+    passiveMenu(passive, user, sessionOps = null, tail = []) {
+      const menu = new qx.ui.menu.Menu();
+      if (user.is_admin || user.features.includes("power")) {
+        this.__powerItems([], user, sessionOps, passive).forEach(item => menu.add(item));
+      }
+      if (tail.length) {
+        menu.add(new qx.ui.menu.Separator());
+        tail.forEach(item => menu.add(item));
+      }
+      return menu;
+    },
+
+    /** Aç / kapat / yeniden başlat: her biri seçimin yalnız uygun kısmına; uygun cihaz yoksa madde görünür ama pasiftir. */
+    __powerItems(devices, user, sessionOps, passive) {
+      const ICON = ankamon.ui.Shell.ICON;
+      const on = devices.filter(b => b.online);
+      const n = on.length > 1 ? ` (${on.length} cihaz)` : "";
+      const shutdown = this.menuButton(ICON.shutdown, "Bilgisayarı kapat" + n, () => this.shutdown(on, user, sessionOps));
+      const reboot = this.menuButton(ICON.reboot, "Bilgisayarı yeniden başlat" + n, () => this.reboot(on, user, sessionOps));
+      [shutdown, reboot].forEach(b => b.setEnabled(on.length > 0));
+      return [this.wakeButton(devices.concat(passive), user, sessionOps), shutdown, reboot];
     },
 
     // Bildirimle izlenen işin sonucu bu aralıkla ve en çok bu kadar süre sorulur (bkz. __watchToastJob).
@@ -1236,7 +1287,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      * @param body {Map} POST /jobs gövdesi  @param caption {String} çıktı penceresinin başlığı ve işin adı
      * @param text {String} bildirim metni ("Kapatma komutu gönderildi")
      * @param opts {Map?} {devices: Array — hedef cihaz kayıtları (bildirimin ikinci satırında ad/sayı), intro: bkz. ui.Jobs.show,
-     *   done: String — sonucu gönderildiği anda belli olmayan işte (ör. Wi-Fi'yi aç) iş başarıyla bitince gösterilecek bildirim}
+     *   done: String — sonucu gönderildiği anda belli olmayan işte (ör. Wi-Fi'yi aç) iş başarıyla bitince gösterilecek bildirim,
+     *   finished: Function(job) — iş bitince (başarısız cihaz olsa da) çağrılır}
      * @return {Promise} görev kimliği (başlatılamazsa reddedilir; hata zaten gösterilir)
      */
     toastJob(body, caption, text, opts = {}) {
@@ -1247,13 +1299,13 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const output = { label: "Çıktı", run: () => ankamon.ui.Jobs.show(job, caption, opts.intro ? { intro: opts.intro } : {}) };
       job.then(id => {
         ankamon.ui.Toast.show(`<b>${esc(text)}</b>` + (target ? `<br>${esc(target)}` : ""), { html: true, action: output });
-        this.__watchToastJob(id, caption, output, opts.done ? { text: opts.done, target } : null);
+        this.__watchToastJob(id, caption, output, opts.done ? { text: opts.done, target } : null, opts.finished);
       }, e => ankamon.ui.Dialog.error(e));
       return job;
     },
 
     /** Penceresiz işin sonucunu bekler; yapılamayan cihaz varsa uyarı, hepsi yapıldıysa ve istendiyse (done) bitti bildirimi gösterir. */
-    async __watchToastJob(id, caption, output, done = null) {
+    async __watchToastJob(id, caption, output, done = null, finished = null) {
       const until = Date.now() + this.TOAST_JOB_WATCH_MS;
       let job = null;
       while (Date.now() < until) {
@@ -1267,6 +1319,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           break;
         }
       }
+      if (finished && job) {
+        finished(job);
+      }
       const failed = ((job && job.targets) || []).filter(t => ["failed", "unreachable", "skipped"].includes(t.status));
       const esc = qx.bom.String.escape;
       if (!failed.length) {
@@ -1276,8 +1331,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         return;
       }
       const names = failed.slice(0, 3).map(t => esc(t.device || "#" + t.device_id)).join(", ") + (failed.length > 3 ? ` … +${failed.length - 3}` : "");
-      // Tek cihazda nedeni de yazar: çıktının son dolu satırı.
-      const reason = failed.length === 1 ? String(failed[0].output || "").trim().split("\n").pop().trim().slice(0, 200) : "";
+      // Nedeni de yazar (çıktının son dolu satırı): tek cihazda ya da hepsinin nedeni aynıysa.
+      const reasons = new Set(failed.map(t => String(t.output || "").trim().split("\n").pop().trim().slice(0, 200)));
+      const reason = reasons.size === 1 ? [...reasons][0] : "";
       ankamon.ui.Toast.show(`<b>${esc(caption)}: ${failed.length > 1 ? `${failed.length} cihazda ` : ""}yapılamadı</b><br>${names}` +
         (reason ? `<br><span style="opacity:.8">${esc(reason)}</span>` : ""), { html: true, kind: "warn", ms: 12000, action: output });
     },
@@ -1416,15 +1472,16 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      * Yönetilemeyen cihaz (açık ama Ankamon SSH ile giriş yapamıyor — page.Devices.sshBlocked) menüye KAPALI cihaz olarak girer
      * (sshView; kullanıcı isteği 2026-12-04): SSH isteyen maddeler o cihaza uygulanmaz, yalnız o seçiliyse kapalıdır.
      * @param tail {Array?} son bölüme, Bilgi kartı'nın ardına eklenecek menü maddeleri
+     * @param passive {Array?} seçimdeki istemci olmayan kapalı varlıklar: yalnız «Bilgisayarı aç (WoL)» onlara da uygulanır
      * @return {qx.ui.menu.Menu}
      */
-    managedDeviceMenuBody(device, user, devices = [device], sessionOps = null, tail = [], scope = null) {
+    managedDeviceMenuBody(device, user, devices = [device], sessionOps = null, tail = [], scope = null, passive = []) {
       const view = devices.map(b => this.sshView(b));
       const anchor = view[devices.indexOf(device)] || this.sshView(device);
       // Çapa (menünün açık/kapalı cihaz dalı) yönetilemiyorsa seçimde yönetilebilir bir açık cihaz varsa o olur: işler ona uygulanır.
       device = anchor.online ? anchor : view.find(b => b.online) || anchor;
       devices = view;
-      const menu = this.menu(device, user, devices, sessionOps) || new qx.ui.menu.Menu();
+      const menu = this.menu(device, user, devices, sessionOps, passive) || new qx.ui.menu.Menu();
       const reachable = devices.some(b => b.online);
       // Eklentinin kendi grupları (parent çekirdekte bir grup değilse — ör. "Wi-Fi"): ad → alt menülü üst madde.
       const extGroups = new Map();
@@ -1587,7 +1644,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
     /** Devre dışı sağ menü maddelerinin opaklığı (bkz. menuButton). */
     DISABLED_OPACITY: 0.38,
 
-    menu(device, user, devices = [device], sessionOps = null) {
+    menu(device, user, devices = [device], sessionOps = null, passive = []) {
       const can = feature => user.is_admin || user.features.includes(feature);
       // İşletim sistemine göre (kullanıcı isteği 2026-11-12; platforms/README.md): pencere açan maddeler yalnız işlevin
       // uygulaması olan cihazlarla açılır (os); işi worker yapan maddelerde desteklemeyen hedefi worker "Atlandı" yazar.
@@ -1628,16 +1685,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         if (!can("power")) {
           return;
         }
-        // Yönetilemeyen açık cihaz (ssh_blocked — sshView) kapatılamaz; portu yanıt veriyorsa açılacak bir şey de yok.
-        const off = devices.filter(b => !b.online && (!b.ssh_blocked || b.ssh_silent));
-        const on = devices.filter(b => b.online);
-        const n = list => (list.length > 1 ? ` (${list.length} cihaz)` : "");
-        add(ICON.wol, "Bilgisayarı aç (WoL)" + n(off), () => this.wol(off, user, sessionOps));
-        menu.getChildren()[menu.getChildren().length - 1].setEnabled(off.length > 0);
-        add(ICON.shutdown, "Bilgisayarı kapat" + n(on), () => this.shutdown(on, user, sessionOps));
-        menu.getChildren()[menu.getChildren().length - 1].setEnabled(on.length > 0);
-        add(ICON.reboot, "Bilgisayarı yeniden başlat" + n(on), () => this.reboot(on, user, sessionOps));
-        menu.getChildren()[menu.getChildren().length - 1].setEnabled(on.length > 0);
+        this.__powerItems(devices, user, sessionOps, passive).forEach(item => menu.add(item));
       };
       const group = (icon, label, submenu) => {
         if (submenu.getChildren().length) {

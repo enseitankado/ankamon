@@ -343,13 +343,20 @@ qx.Class.define("ankamon.page.Network", {
     barRow.add(this.__assetBar);
     if (this._can("devices")) {
       this.__actionBar = new ankamon.ui.devices.ActionBar(
-        (device, devices) => {
+        (device, selected) => {
+          // İstemci olmayan kapalı varlıklar (passive) yalnız uyandırma için seçimdedir (kullanıcı bildirimi 2026-12-29).
+          const passive = selected.filter(b => b.passive);
+          const devices = selected.filter(b => !b.passive);
+          if (!devices.length) {
+            return ankamon.ui.DeviceOps.passiveMenu(passive, this._user, null,
+              this._can("devices.manage") ? [ankamon.page.Devices.addButton(this._user, () => this.refresh())] : []);
+          }
           const menu = ankamon.ui.DeviceOps.managedDeviceMenuBody(device, this._user, devices, null,
             // İstemciyi kaldır… (kullanıcı isteği 2026-12-10): satır menüsündeki maddenin aynası («Varlık» düğmesinde).
             // Düzenle / Sil / Varlık ekle: alt grup sayfalarının «Varlık» düğmesiyle aynı (kullanıcı isteği 2026-12-11).
             (this._can("devices.manage") ? ankamon.page.Devices.recordButtons(device, devices, this._user, () => this.refresh()) : [])
               .concat([ankamon.ui.network.ClientUnenrollWindow.menuButton(devices, this._user, () => this.refresh())].filter(Boolean)),
-            { all: () => this.__managedOf([...(this.__devices || new Map()).values()]) });
+            { all: () => this.__managedOf([...(this.__devices || new Map()).values()]) }, passive);
           if (this._can("devices.manage")) {
             menu.add(new qx.ui.menu.Separator());
             menu.add(ankamon.page.Devices.addButton(this._user, () => this.refresh()));
@@ -359,7 +366,10 @@ qx.Class.define("ankamon.page.Network", {
         // scope (eklenti menüleri): sayfanın o anki bütün yönetilebilir varlıkları (ör. Wi-Fi Monitör'ün çevrim içileri kendiliğinden
         // dahil etmesi). getAll/getListed verilmez: çubukta çevrim içi/dışı sayacı yok (kullanıcı isteği 2026-11-27) — sayılar grid'in
         // altındaki notta, o an görünen satırlardan (bkz. __updateNote); çubuk yalnız seçim sayısını gösterir.
-        () => this.__managedOf(this.__checkedDevices()));
+        () => {
+          const checked = this.__checkedDevices();
+          return this.__managedOf(checked).concat(this._can("power") ? ankamon.ui.DeviceOps.wakeable(this.__passiveOf(checked)) : []);
+        });
       barRow.add(this.__actionBar, { flex: 1 });
     } else {
       barRow.add(new qx.ui.core.Spacer(), { flex: 1 });
@@ -687,6 +697,7 @@ qx.Class.define("ankamon.page.Network", {
     __managed: null,
     __managedById: null,
     __managedByMac: null,
+    __passiveById: null,
 
     /**
      * Araç çubuğu için bütün cihaz kayıtları (LISTED süzgeci yok — türü ne olursa olsun; bkz. backend DevicesApi::index
@@ -697,11 +708,14 @@ qx.Class.define("ankamon.page.Network", {
         return;
       }
       try {
-        // Yalnız varlığı temsil eden kayıtlar (asset_only, göç 132) yönetilmez: araç çubuğuna ve «Yönetilebilir»e girmez.
+        // Yalnız varlığı temsil eden kayıtlar (asset_only, göç 132) yönetilmez: «Yönetilebilir»e girmez, araç çubuğunda yalnız
+        // uyandırılır (bkz. __passiveOf).
         const data = await ankamon.io.Api.get("/devices", { all: 1 });
         this.__managed = (data.devices || []).filter(b => !b.asset_only);
+        this.__passiveById = new Map((data.devices || []).filter(b => b.asset_only).map(b => [b.id, b]));
       } catch (e) {
         this.__managed = [];
+        this.__passiveById = new Map();
       }
       this.__managedById = new Map(this.__managed.map(b => [b.id, b]));
       this.__managedByMac = new Map();
@@ -802,6 +816,14 @@ qx.Class.define("ankamon.page.Network", {
         }
       });
       return [...out.values()];
+    },
+
+    /** İstemci olmayan varlıkların kayıtları (NetworkApi record_id): uyandırma görevi kayıt kimliğiyle verilir; açık/kapalı varlıktan. */
+    __passiveOf(assets) {
+      return assets.filter(d => !this.__managedFor(d)).map(d => {
+        const b = this.__passiveById && this.__passiveById.get(d.record_id);
+        return b ? Object.assign({}, b, { label: b.label || ankamon.ui.network.Ops.deviceName(d), mac: d.mac, ip: d.ip, alive: !!d.online }) : null;
+      }).filter(Boolean);
     },
 
     /**
@@ -1903,6 +1925,10 @@ qx.Class.define("ankamon.page.Network", {
       const unenroll = this.__managed
         ? ankamon.ui.network.ClientUnenrollWindow.menuButton(this.__managedOf(devices), this._user, () => this.refresh()) : null;
       add(ICON.info, "Cihaz ayrıntıları", () => this.__showDetails(device));
+      // Uyandırma (kullanıcı bildirimi 2026-12-29): istemci olsun olmasın seçimdeki kapalı varlıklar.
+      if (this.__managed && this._can("devices") && this._can("power")) {
+        menu.add(ankamon.ui.DeviceOps.wakeButton(this.__managedOf(devices).concat(this.__passiveOf(devices)), this._user));
+      }
       menu.add(new qx.ui.menu.Separator());
       if (device.services.length || (device.shares && device.shares.length)) {
         // "Ağ servislerini göster/gizle" (kullanıcı isteği 2026-11-26; eski adı "Ayrıntıları göster"): açık port ve paylaşım alt satırları.

@@ -557,10 +557,12 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       if (onSaved) {
         win.addListenerOnce("close", () => saved || onSaved());
       }
-      if (off && device && device.mac && can("power")) {
+      // İstemci olmayan varlıkta kaydının kimliğiyle (record_id) — kullanıcı bildirimi 2026-12-29.
+      const wakeTarget = device || (asset && asset.record_id ? Object.assign({}, asset, { id: asset.record_id }) : null);
+      if (off && wakeTarget && wakeTarget.mac && can("power")) {
         const wake = new qx.ui.form.Button("Bilgisayarı aç (WoL)").set({
           toolTipText: "Bilgisayarı ağdan uyandırır; sonuç sağ alttaki bildirimde görünür" });
-        wake.addListener("execute", () => ankamon.ui.DeviceOps.wol([device], user));
+        wake.addListener("execute", () => ankamon.ui.DeviceOps.wol([wakeTarget], user));
         buttons.push(wake);
       }
       // Loglar (kullanıcı isteği 2026-11-11: Cihazlar/Varlıklar sağ menüsünden buraya taşındı): Loglar sayfasını bu

@@ -48,14 +48,26 @@ def _magic(mac: str) -> bytes:
     return b"\xff" * 6 + raw * 16
 
 
-def _targets(ip: str | None) -> list[tuple[str | None, str]]:
+def _nets() -> list[tuple[str, ipaddress.IPv4Network]]:
+    return [(n["iface"], ipaddress.ip_network(n["cidr"])) for n in ifaces.networks()]
+
+
+def _off_network(ip: str | None, nets: list) -> bool:
+    """Cihazın son bilinen adresi sunucunun bağlı olduğu ağların hiçbirinde değil mi (IP ya da ağ bilinmiyorsa hüküm yok)."""
+    try:
+        return bool(ip and nets) and not any(ipaddress.ip_address(ip) in net for _, net in nets)
+    except ValueError:
+        return False
+
+
+def _targets(ip: str | None, nets: list | None = None) -> list[tuple[str | None, str]]:
     """[(arabirim, yayın adresi)] — bağlı her ağ; cihazın bilinen IP'sinin ağı önce.
 
     Yalnız kayıttaki IP'nin ağına göndermek yetmez: IP eskiyebilir (DHCP, kablo başka porta/VLAN'a). 2026-11-13'te
     «B Blok - Arge 1»in kaydı eski 10.255.187.x IP'sini taşıyordu, tahta 192.168.23.x'teydi: paket yalnız eth1'e gitti,
     tahta uyanmadı; bütün ağlara gönderilince uyandı. Sihirli paket yalnız MAC'i eşleşen kartı uyandırır, öteki ağlara
     gitmesi zararsızdır."""
-    nets = [(n["iface"], ipaddress.ip_network(n["cidr"])) for n in ifaces.networks()]
+    nets = _nets() if nets is None else nets
     if ip:
         try:
             addr = ipaddress.ip_address(ip)
@@ -71,7 +83,11 @@ def wake(mac: str, ip: str | None) -> tuple[bool, str]:
     """Verilen MAC'e sihirli paket gönderir. (başarı, ileti) döner.
 
     mac her zaman KABLOLU kartın MAC'idir (devices.mac); kablosuz MAC (devices.wifi_mac, göç 043) kullanılmaz:
-    kapalı cihazda Wi-Fi kartı ağa bağlı değildir, Wi-Fi WoL cihazlarda genelde desteklenmez."""
+    kapalı cihazda Wi-Fi kartı ağa bağlı değildir, Wi-Fi WoL cihazlarda genelde desteklenmez.
+
+    Cihaz sunucunun bağlı olmadığı bir ağda kayıtlıysa paket yine gönderilir (kayıttaki IP eskimiş olabilir) ama iş başarısız
+    sayılır (kullanıcı bildirimi 2026-12-29): paket yönlendiriciden geçmez, «gönderildi» yazması yanıltıyordu. Son satır nedendir,
+    bildirimde görünür (arayüz ui.DeviceOps.__watchToastJob) ve cihaza göre değişmez."""
     if not mac:
         return False, "Bu cihazın kablolu MAC adresi kayıtlı değil; uyandırma gönderilemez."
     try:
@@ -80,7 +96,8 @@ def wake(mac: str, ip: str | None) -> tuple[bool, str]:
         return False, f"Geçersiz MAC adresi: {mac}"
 
     sent = []
-    for iface, broadcast in _targets(ip):
+    nets = _nets()
+    for iface, broadcast in _targets(ip, nets):
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
             if iface:
@@ -96,6 +113,9 @@ def wake(mac: str, ip: str | None) -> tuple[bool, str]:
                         sent.append(f"{address}:{port}" + (f" ({iface})" if iface else ""))
                     except OSError as exc:
                         log.warning("WoL gönderilemedi (%s %s): %s", iface or "-", address, exc)
+    if sent and _off_network(ip, nets):
+        return False, (f"Cihazın son adresi {ip}; paket yalnız sunucunun bağlı olduğu ağlara çıktı: " + ", ".join(sent) + "\n"
+                       "Sunucu cihazın son görüldüğü ağa bağlı değil; uyandırma paketi oraya ulaşmaz.")
     if sent:
         return True, "Sihirli paket gönderildi: " + ", ".join(sent)
     return False, "Sihirli paket gönderilemedi."

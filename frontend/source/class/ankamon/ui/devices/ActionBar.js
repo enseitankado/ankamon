@@ -639,14 +639,25 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
     },
 
     __current() {
-      const devices = this.__getSelected();
+      const selected = this.__getSelected();
+      const devices = this.__targets(selected);
       const anchor = devices.find(b => b.online) || devices[0] || { id: 0, online: false, facts: {}, label: "" };
-      return { devices, none: !devices.length, menu: this.__menuFor(anchor, devices.length ? devices : [anchor]) };
+      return { devices, none: !devices.length, menu: this.__menuFor(anchor, selected.length ? selected : [anchor]) };
+    },
+
+    /**
+     * İşlemlerin uygulandığı cihazlar. Seçimdeki istemci olmayan kapalı varlıklar (passive) yalnız uyandırma içindir (kullanıcı
+     * bildirimi 2026-12-29): yanlarında istemci varken «tek cihaz» kuralına ve cihaz başına açılan pencerelere sayılmazlar.
+     */
+    __targets(selected) {
+      const managed = selected.filter(b => !b.passive);
+      return managed.length ? managed : selected;
     },
 
     /** Seçim ya da seçili cihazların durumu değiştiyse düğmelerin etkinliğini ve sayıyı tazeler. */
     refresh() {
-      const devices = this.__getSelected();
+      const selected = this.__getSelected();
+      const devices = this.__targets(selected);
       const all = this.__getAll ? this.__getAll() : null;
       if (all) {
         const chosen = new Set(devices.map(b => b.id));
@@ -660,7 +671,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
           onSel: all.filter(b => isOn(b) && chosen.has(b.id)).length, offSel: all.filter(b => !isOn(b) && chosen.has(b.id)).length };
       }
       // Yönetilebilirlik de anahtarda (kullanıcı isteği 2026-12-04): SSH girişi düşen/dönen cihazda düğmeler tazelensin.
-      const key = JSON.stringify([this.__totals, devices.map(b => [b.id, b.online, b.alive, b.session_username, b.session_locked, b.screen_locked, b.input_locks,
+      const key = JSON.stringify([this.__totals, selected.map(b => [b.id, b.online, b.alive, b.session_username, b.session_locked, b.screen_locked, b.input_locks,
         b.display_state, b.relay_source, b.relay_is_source, b.manageable, b.ssh_login_failing, b.ssh_slow, b.ssh_auth, b.ssh_identity_changed])]);
       if (key === this.__stateKey) {
         return;
@@ -725,7 +736,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
         this.__dropMenu(cur.menu);
       }
       this.__queueSeparators();
-      this.__selectedCount = devices.length;
+      this.__selectedCount = selected.length;
       this.__showCount();
     },
 
