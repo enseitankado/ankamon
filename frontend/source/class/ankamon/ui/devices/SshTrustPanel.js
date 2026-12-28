@@ -26,7 +26,7 @@
 
 /**
  * "SSH güveni" (kullanıcı isteği 2026-11-30; backend Api/SshTrustApi, göç 072): üstte onay bekleyen cihazlar, altta cihazların
- * bağlanma yöntemi (Onaysız / Parola / Anahtar), MAC adresi ve SSH kimliği. «settings.trust» görür; işlem düğmeleri
+ * bağlanma yöntemi (Parola / Anahtar / İzni kapalı), MAC adresi ve SSH kimliği. «settings.trust» görür; işlem düğmeleri
  * «settings.trust.manage» ister, Ankamon anahtarının kurtarma kopyası ve parola gösterme yalnız yöneticide (2026-12-22).
  *
  * 2026-12-07 (kullanıcı isteği): ayrı pencere değil, Sistem ▸ Ayarlar ▸ «Cihaz güveni» (eski adı «SSH güveni») sekmesidir (page.Settings bu paneli
@@ -40,6 +40,9 @@
  * hiçbiri), hazır seçenekli sütun süzgeçleri ve her hücrede değerin ne anlama geldiğini sade dille anlatan ipucu. Düğmeler
  * yalnız seçimde gerçekten işe yarayacakları bir cihaz varken açık. «Cihaza özel parola» bir pencere açar: parola verilir
  * (cihaz açıksa hemen denenir), gösterilir ya da silinir — ayrı «Cihaz yönetici parolasını göster» düğmesi kaldırıldı.
+ *
+ * 2026-12-29 (kullanıcı bildirimi): «Onaylı Cihazlar»da yalnız kararı verilmiş cihazlar durur (onaylı ya da izni kapatılmış). Hiç
+ * onaylanmamış kayıt orada «Onaysız» diye görünüyordu; artık onay bekleyenlerdedir, sorulamıyorsa nedeniyle onların altında yazar.
  */
 qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
   extend: qx.ui.container.Composite,
@@ -49,7 +52,7 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
     // Eski adı «SSH güveni» (kullanıcı isteği 2026-12-10: görünen metinde SSH yok); kayıtlı eski sekme tercihi page.Settings'te
     // yenisine eşlenir.
     TAB: "Cihaz güveni",
-    AUTH: { none: "Onaysız", password: "Parola", key: "Anahtar" },
+    AUTH: { none: "İzni kapalı", password: "Parola", key: "Anahtar" },
     // İşlemden sonra tablonun saniyede bir okunduğu süre; sonra 5 sn'de bir.
     FOLLOW_MS: 60000,
     // worker tasks/ssh_trust_upkeep.KEY_REJECTED: anahtar cihazda artık geçmiyor (imajı yenilenmiş).
@@ -71,7 +74,7 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
         "Kapalı": "Bilgisayar şu an kapalı ya da ağda görünmüyor. Bazı işlemler bilgisayar açılınca yapılabilir."
       },
       auth: {
-        "Onaysız": "Ankamon bu bilgisayara bağlanmıyor. Bağlanması için önce sizin izin vermeniz gerekir.",
+        "İzni kapalı": "Bağlanma izni kapatıldı; Ankamon bu bilgisayara bağlanmıyor. «Parolaya izin ver» ile yeniden açılır.",
         "Parola": "Ankamon bu bilgisayara kullanıcı adı ve parolayla giriyor. Anahtara geçince parola göndermesine gerek kalmaz.",
         "Anahtar": "Ankamon bu bilgisayara kendi dijital anahtarıyla giriyor; parola göndermez. En güvenli yol budur."
       },
@@ -167,8 +170,11 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
       { id: "os", label: "İşletim sistemi", width: 160, cellHint: H.os, choices: true }
     ], "settings.trust.requests", 150);
     this.add(this.__reqTable);
+    this.__unasked = new qx.ui.basic.Label("").set({ rich: true, wrap: true, textColor: "app-muted", visibility: "excluded" });
+    this.add(this.__unasked);
 
-    this.add(new qx.ui.basic.Label("<b>Onaylı Cihazlar</b>").set({ rich: true, marginTop: 4 }));
+    this.__devTitle = new qx.ui.basic.Label("").set({ rich: true, marginTop: 4 });
+    this.add(this.__devTitle);
     const mid = bar();
     // Düğme yalnız seçimde gerçekten işe yarayacağı bir cihaz varken açık (kullanıcı isteği 2026-12-22: durumla tutarlı).
     const has = test => devices => devices.some(test);
@@ -258,7 +264,7 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
 
   members: {
     __page: null, __timer: null, __data: null, __sig: null, __want: null, __ticks: 0, __followUntil: 0, __busy: null,
-    __reqTable: null, __reqNone: null, __reqBar: null, __devTable: null, __approve: null, __reject: null, __devButtons: null,
+    __reqTable: null, __reqNone: null, __reqBar: null, __unasked: null, __devTitle: null, __devTable: null, __approve: null, __reject: null, __devButtons: null,
     __recoveryLabel: null, __autoEnroll: null, __access: null,
 
     /**
@@ -342,6 +348,22 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
       return d.own_login ? `Var (${d.login_user || "ortak kullanıcı"})` : d.root_rotated_at ? "Ankamon verdi" : d.has_secret ? "Belirsiz" : "Yok";
     },
 
+    /**
+     * Ne onaylı ne onay bekleyen cihazlar: nedenine göre kümelenmiş HTML; yoksa "". Kaldırılmış istemciler yazılmaz (bilerek
+     * çıkarıldılar).
+     */
+    __unaskedText(res) {
+      const SHOWN = 8;
+      const asked = new Set(res.requests.map(r => r.device_id));
+      const groups = new Map();
+      res.devices.filter(d => d.auth === "none" && !["declined", "unenrolled"].includes(d.approval_state) && !asked.has(d.id)).forEach(d => {
+        const note = ankamon.page.Devices.approvalNote(d);
+        groups.set(note, (groups.get(note) || []).concat(d.name || d.ip || "#" + d.id));
+      });
+      return [...groups].map(([note, names]) => `<b>Onaylanmadı: ${qx.bom.String.escape(names.slice(0, SHOWN).join(", "))}` +
+        `${names.length > SHOWN ? ` ve ${names.length - SHOWN} cihaz daha` : ""}.</b> ${qx.bom.String.escape(note)}`).join("<br>");
+    },
+
     __render() {
       const res = this.__data;
       if (!res || this.isDisposed()) {
@@ -358,8 +380,12 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
         r.hostname || "", r.ip || "", r.macs.join(", "), r.seen_at ? F.dateTime(r.seen_at * 1000) : "",
         r.source === "enroll" ? `Katılım komutu (${r.code})` : (r.key_ok ? "Ağ taraması (anahtar var)" : "Ağ taraması"),
         r.device_id ? `${r.device_name || "#" + r.device_id} (${r.device_ip || "IP yok"})` : "Yeni cihaz", r.fingerprint, r.os]));
+      const unasked = this.__unaskedText(res);
+      this.__unasked.set({ value: unasked, visibility: unasked ? "visible" : "excluded" });
+      const decided = res.devices.filter(d => d.auth !== "none" || d.approval_state === "declined");
+      this.__devTitle.setValue(`<b>${decided.some(d => d.auth === "none") ? "Onaylı ve izni kapalı cihazlar" : "Onaylı Cihazlar"}</b>`);
       const busy = this.__busy || new Map();
-      this.__devTable.getTableModel().setData(res.devices.map(d => [d.id, false, d.name || "#" + d.id, d.ip || "",
+      this.__devTable.getTableModel().setData(decided.map(d => [d.id, false, d.name || "#" + d.id, d.ip || "",
         [d.mac, d.wifi_mac && d.wifi_mac !== d.mac ? `${d.wifi_mac} (Wi-Fi)` : ""].filter(Boolean).join(", "),
         d.online ? "Açık" : "Kapalı",
         ankamon.ui.devices.SshTrustPanel.AUTH[d.auth],
@@ -523,7 +549,7 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
       const clearable = devices.filter(d => d.own_login || d.has_secret);
       const clear = new qx.ui.form.Button("Parolayı sil").set({ enabled: clearable.length > 0,
         toolTip: ankamon.ui.ToolTipPolicy.wrapped("Özel parola kaldırılır; Ankamon bu bilgisayarlarda yeniden ortak hesap listesini kullanır. " +
-          "Yalnız parolayla bağlanılan bilgisayar onaysıza döner: «Parolaya izin ver» ile yeniden izin verilir.") });
+          "Yalnız parolayla bağlanılan bilgisayarın izni kapanır: «Parolaya izin ver» ile yeniden izin verilir.") });
       clear.addListener("execute", async () => {
         const generated = clearable.some(d => d.has_secret && !d.own_login);
         if (!await ankamon.ui.Dialog.confirm(`${clearable.length} cihazın özel parolası silinsin mi?` + (generated

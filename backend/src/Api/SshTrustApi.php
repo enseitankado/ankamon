@@ -93,6 +93,28 @@ final class SshTrustApi
         return "($alias.status = 'pending' AND ($alias.source <> 'scan' OR CASE WHEN $windows THEN $windowsOk ELSE $linuxOk END))";
     }
 
+    /**
+     * Cihaz kaydının (b) onay durumu; onaylıysa NULL (kullanıcı bildirimi 2026-12-29: kaydı kendiliğinden açılan ama hiç onaylanmamış
+     * bilgisayar «Onaylı Cihazlar»da «Onaysız» görünüyor, neden onay bekleyenlerde olmadığı da yazmıyordu). TEK KAYNAK: Cihaz güveni
+     * sekmesi ve «Yönetilebilir» ipucu (DevicesApi).
+     *   declined: yönetici bağlanma iznini kapattı | rejected: katılım isteği reddedildi | unenrolled: «İstemciyi kaldır» ile çıkarıldı |
+     *   no_windows_account / no_linux_account: o ailenin yönetici parolası tanımlı değil, onay sorulmaz (kullanıcı isteği 2026-12-09) |
+     *   service_closed: yönetim servisi yanıt vermiyor | soon: servis açık, isteği birazdan açılır (worker tasks/asset_ssh_check).
+     */
+    public const APPROVAL_STATE_SQL = "(SELECT CASE
+            WHEN COALESCE(st.auth, 'none') <> 'none' THEN NULL
+            WHEN st.approved_at IS NOT NULL THEN 'declined'
+            WHEN device_unenrolled(b.mac) THEN 'unenrolled'
+            WHEN (SELECT sq.status FROM device_enroll_requests sq WHERE b.mac::text = ANY(sq.macs) OR b.wifi_mac::text = ANY(sq.macs)
+                   ORDER BY sq.status = 'pending' DESC, sq.id DESC LIMIT 1) = 'rejected' THEN 'rejected'
+            WHEN device_os_family(b.id) = 'windows' OR EXISTS (SELECT 1 FROM net_devices sn WHERE sn.mac IN (b.mac, b.wifi_mac)
+                   AND sn.ssh_check = 'no_windows_account') THEN CASE
+                WHEN COALESCE((SELECT ss.value->>'password' FROM settings ss WHERE ss.key = 'windows_admin_access'), '') = '' THEN 'no_windows_account'
+                WHEN b.ssh_ok THEN 'soon' ELSE 'service_closed' END
+            WHEN COALESCE((SELECT ss.value->>'password' FROM settings ss WHERE ss.key = 'ssh_access'), '') = '' THEN 'no_linux_account'
+            WHEN b.ssh_ok THEN 'soon' ELSE 'service_closed' END
+        FROM (SELECT 1) one LEFT JOIN device_ssh_trust st ON st.device_id = b.id)";
+
     /** GET /api/ssh-trust — pencere verisi. */
     public function index(Request $request, array $user): array
     {
@@ -115,7 +137,8 @@ final class SshTrustApi
         $devices = Db::all(
             "SELECT b.id, COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip), b.mac::text) AS name, host(b.ip) AS ip, b.ssh_ok,
                     b.mac::text AS mac, b.wifi_mac::text AS wifi_mac,
-                    COALESCE(t.auth, 'none') AS auth, array_to_json(COALESCE(t.host_keys, '{}')) AS host_keys,
+                    COALESCE(t.auth, 'none') AS auth, " . self::APPROVAL_STATE_SQL . " AS approval_state,
+                    array_to_json(COALESCE(t.host_keys, '{}')) AS host_keys,
                     array_to_json(COALESCE(t.pending_host_keys, '{}')) AS pending_host_keys,
                     (t.root_secret IS NOT NULL) AS has_secret, extract(epoch FROM t.root_rotated_at)::bigint AS root_rotated_at,
                     (t.login_secret IS NOT NULL) AS own_login, COALESCE(t.login_user, '') AS login_user, b.online,
@@ -200,11 +223,13 @@ final class SshTrustApi
             // yazılınca olağan cihaz olur (tetikleyici, göç 132).
             Db::exec("UPDATE devices SET ip = COALESCE(?::inet, ip),
                         hostname = CASE WHEN asset_only THEN COALESCE(NULLIF(?, ''), hostname) ELSE hostname END,
-                        os_family = CASE WHEN asset_only THEN COALESCE(os_family, NULLIF(?, '')) ELSE os_family END,
+                        -- Taramada başlığından Windows olduğu anlaşılan bilgisayar «Linux» sanılıyor olabilir: güven kaydıyla aynı
+                        -- işlemde yazılır, araya giren worker turu ona Linux parolasıyla bağlanmasın.
+                        os_family = CASE WHEN asset_only OR ?::text = 'scan' THEN COALESCE(os_family, NULLIF(?, '')) ELSE os_family END,
                         source = CASE WHEN asset_only THEN ? ELSE source END,
                         wifi_mac = CASE WHEN asset_only AND ?::macaddr IS DISTINCT FROM mac THEN COALESCE(wifi_mac, ?::macaddr) ELSE wifi_mac END
                       WHERE id = ?",
-                [$r['ip_text'], (string) $r['hostname'], (string) $r['family'], $r['source'], $r['wifi1'], $r['wifi1'], $id]);
+                [$r['ip_text'], (string) $r['hostname'], $r['source'], (string) $r['family'], $r['source'], $r['wifi1'], $r['wifi1'], $id]);
         } else {
             $wifi = $r['wifi1'] !== $r['mac1'] ? $r['wifi1'] : null;
             $id = (int) Db::value(

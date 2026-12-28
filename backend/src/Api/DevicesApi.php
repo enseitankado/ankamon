@@ -145,6 +145,8 @@ final class DevicesApi
         (EXISTS (SELECT 1 FROM device_ssh_trust t WHERE t.device_id = b.id AND (t.root_secret IS NOT NULL OR t.login_secret IS NOT NULL))
          OR EXISTS (SELECT 1 FROM device_credentials c WHERE c.device_id = b.id AND c.root_password <> '')) AS ssh_own_password,
         EXISTS (SELECT 1 FROM device_ssh_trust t WHERE t.device_id = b.id AND cardinality(t.pending_host_keys) > 0) AS ssh_identity_changed,
+        -- Onaysız cihazda neden onaysız olduğu (kullanıcı bildirimi 2026-12-29); onaylıda NULL.
+        " . SshTrustApi::APPROVAL_STATE_SQL . " AS approval_state,
         -- Parolayla bağlanılan cihazın ailesine göre cihaz yönetici parolası (Windows: windows_admin_access, öteki: ssh_access)
         -- tanımlı değil (kullanıcı isteği 2026-12-09): «Hayır (parola)» ipucu «cihaz parolayı kabul etmiyor» yerine bunu söyler.
         (EXISTS (SELECT 1 FROM device_ssh_trust t WHERE t.device_id = b.id AND t.auth = 'password' AND t.login_secret IS NULL

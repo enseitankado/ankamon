@@ -613,6 +613,24 @@ qx.Class.define("ankamon.page.Devices", {
           "Ankamon'un bu bilgisayarı uzaktan güvenle yönetebilmesi için gerekir.") + `\n\n${how}`;
     },
 
+    /**
+     * Onaysız cihaz neden «Onay bekleyen cihazlar»da değil ve ne yapılır (SshTrustApi APPROVAL_STATE_SQL; kullanıcı bildirimi
+     * 2026-12-29). Aynı metin Cihaz güveni sekmesinin onaysızlar satırında da kullanılır.
+     */
+    approvalNote(device) {
+      const account = family => `${family} cihaz yönetici hesabının parolası tanımlı değil; bu yüzden onay sorulmuyor. Sistem ▸ Ayarlar ▸ ` +
+        "Cihaz erişimi'nde tanımlayın; bilgisayar birkaç dakika içinde Cihaz güveni sekmesinde onayınıza sunulur. Parola tanımlamadan " +
+        "eklemek için Ağ ▸ Varlıklar'da «Ekle»ye basıp çıkan komutu o bilgisayarda çalıştırın.";
+      return {
+        no_windows_account: "Windows yüklü ve " + account("Windows"),
+        no_linux_account: account("Linux"),
+        service_closed: "Yönetim servisi şu an yanıt vermiyor; yanıt verince Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesinde onayınıza sunulur.",
+        soon: "Birkaç dakika içinde Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesinde onayınıza sunulur.",
+        unenrolled: "«İstemciyi kaldır» ile çıkarıldığı için yeniden sorulmaz; eklemek için araç çubuğundaki «Ekle»ye basın.",
+        rejected: "Katılım isteği reddedildi; Ağ ▸ Varlıklar'da satırı işaretleyip «İstemcileri onayla» ile onaylayabilirsiniz."
+      }[device && device.approval_state] || "Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesinden onaylanır.";
+    },
+
     /** "Yönetilebilir" hücresinin ipucu: yalnız bu hücredeki değerin anlamı (kullanıcı isteği 2026-12-01). */
     manageableCellHint(device) {
       const text = this.manageableText(device);
@@ -629,7 +647,9 @@ qx.Class.define("ankamon.page.Devices", {
       const no = {
         "istemci değil": "Bu varlık Ankamon'a istemci olarak eklenmemiş; uzaktan yönetilemez. Eklemek için satırı işaretleyip araç " +
           "çubuğundaki «Ekle»ye basın.",
-        "onaysız": "Yönetici bu cihazı henüz onaylamadı; Ankamon bağlanmıyor. Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesinden onaylanır. " + own,
+        "onaysız": "Yönetici bu cihazı henüz onaylamadı; Ankamon bağlanmıyor. " + this.approvalNote(device) + " " + own,
+        "izni kapalı": "Yönetici Ankamon'un bu cihaza bağlanma iznini kapattı. Yeniden açmak için: Sistem ▸ Ayarlar ▸ Cihaz güveni " +
+          "sekmesinde cihazı seçip «Parolaya izin ver»e basın.",
         "yönetim kimliği değişti": "Cihaz kayıtlı olandan farklı bir cihaz yönetim kimliği gösteriyor; güvenlik için bağlanılmıyor. İmajı yenilendiyse yeni " +
           "cihaz yönetim kimliği Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesinden «Kimliği onayla» ile kabul edilir.",
         "yavaş yanıt veriyor": "Cihaz açık ve Ankamon'un bağlantısını kabul ediyor, ama oturum bilgisini süresinde veremiyor: bilgisayar " +
@@ -676,7 +696,7 @@ qx.Class.define("ankamon.page.Devices", {
       }
       const method = this.sshMethodText(device);
       if (device.ssh_auth === "none") {
-        return this.enrollStateText(device) || "Hayır (onaysız)";
+        return this.enrollStateText(device) || (device.approval_state === "declined" ? "Hayır (izni kapalı)" : "Hayır (onaysız)");
       }
       if (device.ssh_identity_changed) {
         return "Hayır (yönetim kimliği değişti)";

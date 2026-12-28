@@ -30,6 +30,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "worker"))
@@ -142,6 +143,92 @@ class ScanApprovalTest(unittest.TestCase):
         probe = [q for q in conn.queries if "SELECT d.id" in q]
         self.assertEqual(len(probe), 1)
         self.assertIn("device_scan_enroll_type_ok", probe[0])
+
+
+class ScanConn(FakeConn):
+    """Taramanın adayı tek varlık; sorgular parametreleriyle kaydedilir."""
+
+    def __init__(self, settings, os_guess="Linux (Pardus ETAP)"):
+        super().__init__(settings)
+        self.os_guess = os_guess
+        self.calls = []
+
+    def execute(self, sql, params=None):
+        self.calls.append((sql, params))
+        if "SELECT d.id" in sql:
+            return _Result([{"id": 7, "mac": "00:00:5e:00:53:07", "ip": "192.0.2.7", "hostname": "pc-7.lan", "os": self.os_guess}])
+        return super().execute(sql, params)
+
+    def params_of(self, start):
+        return [p for q, p in self.calls if q.lstrip().startswith(start)]
+
+
+class UndecidedDeviceTest(unittest.TestCase):
+    """Kullanıcı bildirimi 2026-12-29: kaydı kendiliğinden açılmış ama onaylanmamış bilgisayar ne onaylı ne onay bekliyordu."""
+
+    LINUX = {"ssh_access": {"user": "root", "password": "p1"}}
+    BOTH = {**LINUX, "windows_admin_access": {"user": "Administrator", "password": "w1"}}
+    WINDOWS_BANNER = "SSH-2.0-OpenSSH_for_Windows_9.5\r\n"
+
+    def _run(self, conn, banner, keys=("ssh-ed25519 AAAA",)):
+        with mock.patch.object(asset_ssh_check, "_banner", return_value=banner), \
+                mock.patch.object(asset_ssh_check.ssh_trust, "keyscan", return_value=list(keys)) as keyscan, \
+                mock.patch.object(asset_ssh_check, "_check_keys", side_effect=lambda rows, user: {r["id"]: "denied" for r in rows}) as tried, \
+                mock.patch.object(asset_ssh_check.activity, "record"):
+            asset_ssh_check.run(conn)
+        return keyscan, tried
+
+    def test_only_decided_records_are_skipped(self):
+        conn = ScanConn(self.LINUX)
+        self._run(conn, "SSH-2.0-OpenSSH_9.2p1\r\n")
+        query = next(q for q, _ in conn.calls if "SELECT d.id" in q)
+        self.assertIn("t.auth <> 'none' OR t.approved_at IS NOT NULL", query)
+        self.assertIn("NOT device_unenrolled(d.mac)", query)
+
+    def test_linux_request_keeps_guess(self):
+        conn = ScanConn(self.LINUX)
+        self._run(conn, "SSH-2.0-OpenSSH_9.2p1\r\n")
+        (_, os_name, family, macs, *_), = conn.params_of("INSERT INTO device_enroll_requests")
+        self.assertEqual((os_name, family, macs), ("Linux (Pardus ETAP)", None, ["00:00:5e:00:53:07"]))
+
+    def test_windows_banner_overrides_linux_guess(self):
+        conn = ScanConn(self.BOTH)
+        self._run(conn, self.WINDOWS_BANNER)
+        (_, os_name, family, *_), = conn.params_of("INSERT INTO device_enroll_requests")
+        self.assertEqual((os_name, family), ("Windows", "windows"))
+        # Yanlış aileyle açılmış eski istek de düzelir.
+        self.assertIn(("Windows", "00:00:5e:00:53:07"), [p for p in conn.params_of("UPDATE device_enroll_requests") if len(p) == 2])
+
+    def test_windows_without_account_is_noted_not_asked(self):
+        conn = ScanConn(self.LINUX)
+        keyscan, tried = self._run(conn, self.WINDOWS_BANNER)
+        self.assertEqual(conn.params_of("INSERT INTO device_enroll_requests"), [])
+        self.assertEqual(conn.params_of("UPDATE net_devices"), [(asset_ssh_check.NO_WINDOWS_ACCOUNT, 7)])
+        keyscan.assert_not_called()
+        tried.assert_not_called()
+
+    def test_closed_service_opens_nothing(self):
+        conn = ScanConn(self.BOTH)
+        self._run(conn, None)
+        self.assertEqual(conn.params_of("INSERT INTO device_enroll_requests"), [])
+        self.assertEqual(conn.params_of("UPDATE net_devices"), [("closed", 7)])
+
+
+class BannerTest(unittest.TestCase):
+    def _banner(self, **recv):
+        sock = mock.MagicMock()
+        sock.__enter__.return_value = sock
+        sock.recv = mock.Mock(**recv)
+        with mock.patch.object(asset_ssh_check.socket, "create_connection", return_value=sock):
+            return asset_ssh_check._banner("192.0.2.7")
+
+    def test_kinds(self):
+        self.assertEqual(self._banner(return_value=b"SSH-2.0-OpenSSH_9.2p1\r\n"), "SSH-2.0-OpenSSH_9.2p1\r\n")
+        self.assertEqual(self._banner(side_effect=TimeoutError()), "")           # yavaş cihaz: servis var
+        self.assertIsNone(self._banner(return_value=b""))                        # başlıksız kapanan: servis yok
+        self.assertIsNone(self._banner(return_value=b"SSH-2.0-Realtek\r\n"))    # kapalı bilgisayarın ağ kartı
+        with mock.patch.object(asset_ssh_check.socket, "create_connection", side_effect=ConnectionRefusedError()):
+            self.assertIsNone(asset_ssh_check._banner("192.0.2.7"))
 
 
 if __name__ == "__main__":
