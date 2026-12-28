@@ -24,20 +24,23 @@
 # kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
 
 """Kapalı bilgisayarın ağ kartı yanıtı (kullanıcı bildirimi 2026-12-28): uzaktan yönetimli (DASH) Realtek kart, bilgisayar kapalıyken
-bekleme gerilimiyle çalışır ve kendi yazılımıyla ağa yanıt verir — aynı MAC'le, çoğu kez BAŞKA bir IP'den. ARP ve ping yanıtlanır,
-22 bağlantıyı kabul edip tek bayt göndermeden kapatır, 623/664 (DASH) açıktır. Kapalı tahta bu yüzden «çevrim içi, Yönetilebilir:
-Hayır (anahtar)» görünüyor, kayıtlı adresi de kartın adresine dönüyordu.
+bekleme gerilimiyle çalışır ve kendi yazılımıyla ağa yanıt verir — aynı MAC'le, çoğu kez BAŞKA bir IP'den. Kapalı tahta bu yüzden
+«çevrim içi, Yönetilebilir: Hayır (anahtar)» görünüyor, kayıtlı adresi de kartın adresine dönüyordu.
 
-Karar üç kanıtın birlikte görülmesine bağlıdır: açık bir işletim sisteminde 22 ya SSH başlığı gönderir ya da bağlantıyı reddeder;
-yalnız ARP/ping yanıtı ya da yalnız yanıtsız yönetim servisi cihazı «kapalı» saydırmaz (o cihaz açıktır ama yönetilemiyordur).
+Karar iki kanıta dayanır (kartta 27 yoklamanın 27'sinde aynı): ping yanıtının TTL'i 128'den büyük (kartın gömülü ağ yazılımı 255; Linux ve
+macOS 64, Windows 128) ve DASH kapısı (623/664) açık. Kartın 22'deki davranışı KANIT YAPILMAZ: tek oturum kabul eder; duruma göre
+«SSH-2.0-Realtek» başlığı yollar, başlıksız kapatır, susar ya da reddeder. İlk kural yalnız başlıksız kapanmaya bakıyordu, tahta aynı
+gün yine «çevrim içi» göründü.
 """
 
 from __future__ import annotations
 
 import fcntl
 import logging
+import re
 import socket
 import struct
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
@@ -45,10 +48,14 @@ from . import probe
 
 log = logging.getLogger("ankamon.netscan")
 
-SSH_PORT = 22
 DASH_PORTS = (623, 664)
 CONNECT_TIMEOUT = 2.0
-BANNER_TIMEOUT = 3.0
+# İşletim sistemlerinin en büyük olağan başlangıç TTL'i; aynı ağ parçasında yolda azalmaz.
+OS_MAX_TTL = 128
+# Kartın SSH başlığı (tasks/device_status bununla «yönetim servisi yok» der).
+CARD_BANNER = b"SSH-2.0-Realtek"
+
+_proven: dict[str, str] = {}   # MAC → kart olduğu iki kanıtla görülen IP (bir kanıtın kaybolduğu turda karar korunur)
 
 # linux/sockios.h, linux/if_arp.h
 _SIOCDARP, _SIOCSARP = 0x8953, 0x8955
@@ -83,14 +90,14 @@ def _aimed_at(iface: str, ip: str, mac: str):
             pass   # kayıt bu arada kendiliğinden düşmüş
 
 
-def _closes_without_banner(ip: str) -> bool:
-    """22 bağlantıyı kabul edip hiçbir şey göndermeden kapatıyor mu. Yanıtın gecikmesi (yavaş cihaz) kanıt sayılmaz."""
+def _reply_ttl(ip: str) -> int | None:
+    """Ping yanıtının TTL'i; yanıt yoksa None."""
     try:
-        with socket.create_connection((ip, SSH_PORT), timeout=CONNECT_TIMEOUT) as sock:
-            sock.settimeout(BANNER_TIMEOUT)
-            return sock.recv(1) == b""
-    except OSError:
-        return False
+        out = subprocess.run(["ping", "-n", "-c", "3", "-i", "0.3", "-W", "1", ip], capture_output=True, text=True, timeout=6).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    m = re.search(r"\bttl=(\d+)", out)
+    return int(m[1]) if m else None
 
 
 def _dash_port_open(ip: str) -> bool:
@@ -103,25 +110,44 @@ def _dash_port_open(ip: str) -> bool:
     return False
 
 
+def looks_standby(ip: str) -> bool | None:
+    """Bu adresten yanıt veren, işletim sistemi değil kapalı bilgisayarın ağ kartı mı. None: kanıtlardan yalnız biri görüldü."""
+    ttl = _reply_ttl(ip)
+    if ttl is not None and ttl <= OS_MAX_TTL:
+        return False   # işletim sistemi yanıt veriyor
+    dash = _dash_port_open(ip)
+    if ttl is None and not dash:
+        return False
+    return True if ttl is not None and dash else None
+
+
 def standby_nic_answers(iface: str, ip: str, mac: str) -> bool:
-    """Bu adresten bu MAC ile yanıt veren, işletim sistemi değil kapalı bilgisayarın ağ kartı mı."""
+    """looks_standby, yoklama bu MAC'e yöneltilerek. Kanıtlardan biri bu turda kaybolduysa (paket kaybı) önceki kesin karar geçerlidir."""
     with _aimed_at(iface, ip, mac):
-        return _closes_without_banner(ip) and _dash_port_open(ip)
+        verdict = looks_standby(ip)
+    if verdict is None:
+        return _proven.get(mac) == ip
+    if verdict:
+        _proven[mac] = ip
+    else:
+        _proven.pop(mac, None)
+    return verdict
 
 
 def drop_standby(conn, net: dict, found: dict[str, str], spa: str | None = None) -> list[str]:
     """Taramada yanıt verenlerden kapalı bilgisayarların ağ kartlarını çıkarır (`found` yerinde değişir); çıkarılan MAC'leri döner.
 
-    Yalnız kayıtlı ve şu an giriş yapılamayan cihazlara bakılır: yönetilebilen cihaz zaten açıktır, boşuna bağlantı açılmaz.
+    Yalnız kayıtlı cihazlara bakılır; kendi adresinde yönetilebilen cihaz zaten açıktır, boşuna yoklanmaz.
     Kart, adresi kullanan başka bir cihazın önüne geçmiş olabilir (arp-scan bir adresten yalnız ilk yanıtı alır; vaka: aydınlatma
     anahtarı çalıştığı halde çevrim dışı yazılmıştı): o adreste kayıtlı öteki cihazlara doğrudan kendi MAC'leriyle sorulur."""
     if not found:
         return []
+    # Yönetilebilen cihaz da başka adreste görülürse bakılır: kapanışın ilk saniyelerinde son giriş hâlâ taze, kart ise yanıta başlamıştır.
     suspects = [r["mac"] for r in conn.execute(
-        """SELECT b.mac::text AS mac FROM devices b
-           WHERE b.mac = ANY(%s::macaddr[]) AND NOT b.asset_only
-             AND NOT COALESCE(b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes', false)""",
-        (list(found),)).fetchall()]
+        """SELECT b.mac::text AS mac, host(b.ip) AS ip,
+                  COALESCE(b.ssh_ok AND b.session_checked_at > now() - interval '3 minutes', false) AS manageable
+           FROM devices b WHERE b.mac = ANY(%s::macaddr[]) AND NOT b.asset_only""", (list(found),)).fetchall()
+        if not r["manageable"] or r["ip"] != found[r["mac"]]]
     if not suspects:
         return []
     with ThreadPoolExecutor(max_workers=16) as pool:

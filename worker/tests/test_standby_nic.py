@@ -23,8 +23,8 @@
 # korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
 # kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
 
-"""Kapalı bilgisayarın ağ kartı yanıtı (netscan/standby_nic, tasks/device_status; kullanıcı bildirimi 2026-12-28): kart 22'yi kabul edip
-başlıksız kapatır, 623/664 açıktır. Böyle yanıt cihazı çevrim içi göstermez; gerçek SSH, yavaş cihaz ve reddeden cihaz etkilenmez."""
+"""Kapalı bilgisayarın ağ kartı yanıtı (netscan/standby_nic, tasks/device_status; kullanıcı bildirimi 2026-12-28): karar TTL > 128 ile açık
+DASH kapısına dayanır, kartın 22'deki davranışına (başlık, sessizlik, ret) değil. Açık, yavaş ve pingi kapalı cihaz etkilenmez."""
 
 import asyncio
 import os
@@ -80,58 +80,85 @@ def closed_port():
 
 
 class SignatureTest(unittest.TestCase):
-    arp = None
+    def setUp(self):
+        standby_nic._proven.clear()
 
-    def verdict(self, ssh_port, dash_port):
-        with mock.patch.multiple(standby_nic, SSH_PORT=ssh_port, DASH_PORTS=(dash_port,), BANNER_TIMEOUT=0.3), \
-                mock.patch.object(standby_nic, "_arp_entry", side_effect=self.arp):
-            return standby_nic.standby_nic_answers("eth0", "127.0.0.1", BOARD)
+    def looks(self, ttl, dash):
+        with mock.patch.object(standby_nic, "_reply_ttl", return_value=ttl), \
+                mock.patch.object(standby_nic, "_dash_port_open", return_value=dash):
+            return standby_nic.looks_standby(IP)
 
-    def test_all_three_signs_needed(self):
-        with Server(None) as silent, Server(b"SSH-2.0-x\r\n") as ssh, Server(b"") as slow, Server(b"") as dash:
-            self.assertTrue(self.verdict(silent.port, dash.port))
-            self.assertFalse(self.verdict(silent.port, closed_port()))   # DASH yok: açık ama yönetilemeyen cihaz olabilir
-            self.assertFalse(self.verdict(ssh.port, dash.port))          # işletim sistemi açık
-            self.assertFalse(self.verdict(slow.port, dash.port))         # yavaş cihaz kapalı sayılmaz
-            self.assertFalse(self.verdict(closed_port(), dash.port))     # 22 reddediyor: işletim sistemi açık, servis kapalı
+    def answers(self, ttl, dash, arp=None, ip=IP):
+        with mock.patch.object(standby_nic, "_reply_ttl", return_value=ttl), \
+                mock.patch.object(standby_nic, "_dash_port_open", return_value=dash), \
+                mock.patch.object(standby_nic, "_arp_entry", side_effect=arp):
+            return standby_nic.standby_nic_answers("eth0", ip, BOARD)
+
+    def test_two_signs(self):
+        self.assertIs(self.looks(255, True), True)
+        self.assertIs(self.looks(64, True), False)      # Linux açık (kart DASH kapısını açık tutsa da)
+        self.assertIs(self.looks(128, True), False)     # Windows açık
+        self.assertIs(self.looks(None, False), False)   # pingi kapalı, açık cihaz
+        self.assertIsNone(self.looks(255, False))
+        self.assertIsNone(self.looks(None, True))
+
+    def test_lost_packet_keeps_the_verdict(self):
+        self.assertFalse(self.answers(None, True))      # hiç kanıtlanmadıysa tek iz yetmez
+        self.assertTrue(self.answers(255, True))
+        self.assertTrue(self.answers(None, True))
+        self.assertTrue(self.answers(255, False))
+        self.assertFalse(self.answers(None, True, ip="192.0.2.11"))   # başka adres: yeni karar
+        self.assertFalse(self.answers(64, True))        # bilgisayar açıldı
+        self.assertFalse(self.answers(None, True))
+
+    def test_ttl_and_ports_read(self):
+        out = "64 bytes from 192.0.2.10: seq=0 ttl=255 time=7.2 ms\n"
+        with mock.patch.object(standby_nic.subprocess, "run", return_value=mock.Mock(stdout=out)):
+            self.assertEqual(standby_nic._reply_ttl(IP), 255)
+        with mock.patch.object(standby_nic.subprocess, "run", return_value=mock.Mock(stdout="100% packet loss")):
+            self.assertIsNone(standby_nic._reply_ttl(IP))
+        with Server(b"") as dash:
+            for ports, want in (((closed_port(), dash.port), True), ((closed_port(),), False)):
+                with mock.patch.object(standby_nic, "DASH_PORTS", ports):
+                    self.assertEqual(standby_nic._dash_port_open("127.0.0.1"), want)
 
     def test_probe_aimed_at_the_card_and_entry_removed(self):
         calls = []
-        self.arp = lambda request, iface, ip, mac: calls.append((request, iface, ip, mac))
-        with Server(None) as silent, Server(b"") as dash:
-            self.assertTrue(self.verdict(silent.port, dash.port))
-        self.assertEqual(calls, [(standby_nic._SIOCSARP, "eth0", "127.0.0.1", BOARD),
-                                 (standby_nic._SIOCDARP, "eth0", "127.0.0.1", "00:00:00:00:00:00")])
+        self.assertTrue(self.answers(255, True, arp=lambda *a: calls.append(a)))
+        self.assertEqual(calls, [(standby_nic._SIOCSARP, "eth0", IP, BOARD), (standby_nic._SIOCDARP, "eth0", IP, "00:00:00:00:00:00")])
 
     def test_no_permission_still_probes(self):
-        self.arp = PermissionError("izin yok")
-        with Server(None) as silent, Server(b"") as dash:
-            self.assertTrue(self.verdict(silent.port, dash.port))
+        self.assertTrue(self.answers(255, True, arp=PermissionError("izin yok")))
 
 
 class DeviceStatusTest(unittest.TestCase):
-    def answers(self, port):
+    def answers(self, port, standby=False):
         async def go():
             return await device_status._device_ssh_port_answers("127.0.0.1", asyncio.Semaphore(1))
-        with mock.patch.multiple(device_status, SSH_PORT=port, TIMEOUT=0.3):
-            return asyncio.run(go())
+        with mock.patch.multiple(device_status, SSH_PORT=port, TIMEOUT=0.3), \
+                mock.patch.object(standby_nic, "looks_standby", return_value=standby) as looks:
+            return asyncio.run(go()), looks.called
 
     def test_port(self):
-        with Server(None) as silent, Server(b"SSH-2.0-x\r\n") as ssh, Server(b"") as slow:
-            self.assertFalse(self.answers(silent.port))
-            self.assertTrue(self.answers(ssh.port))
-            self.assertTrue(self.answers(slow.port))
-            self.assertFalse(self.answers(closed_port()))
+        with Server(None) as closes, Server(b"SSH-2.0-OpenSSH_9.2p1\r\n") as ssh, Server(b"SSH-2.0-Realtek\r\n") as card, \
+                Server(b"") as silent:
+            self.assertEqual(self.answers(ssh.port), (True, False))
+            self.assertEqual(self.answers(card.port), (False, False))
+            self.assertEqual(self.answers(closes.port), (False, False))
+            self.assertEqual(self.answers(silent.port, standby=False), (True, True))    # yavaş cihaz
+            self.assertEqual(self.answers(silent.port, standby=None), (True, True))     # tek iz: kart denmez
+            self.assertEqual(self.answers(silent.port, standby=True), (False, True))    # kartın tek oturumu dolu
+            self.assertEqual(self.answers(closed_port()), (False, False))
 
 
 class FakeConn:
-    def __init__(self, suspects, neighbours=()):
-        self.suspects, self.neighbours, self.calls = suspects, neighbours, []
+    def __init__(self, devices, neighbours=(), manageable=False, ip=IP):
+        self.devices = [{"mac": m, "ip": ip, "manageable": manageable} for m in devices]
+        self.neighbours, self.calls = [{"mac": m} for m in neighbours], []
 
     def execute(self, sql, args=()):
         self.calls.append((" ".join(sql.split()), args))
-        macs = self.suspects if "FROM devices" in sql else self.neighbours
-        return mock.Mock(fetchall=lambda: [{"mac": m} for m in macs])
+        return mock.Mock(fetchall=lambda: self.devices if "FROM devices" in sql else self.neighbours)
 
 
 class DropTest(unittest.TestCase):
@@ -158,12 +185,16 @@ class DropTest(unittest.TestCase):
         self.assertEqual((out, found), ([], {BOARD: IP}))
         ask.assert_not_called()
 
-    def test_manageable_devices_not_probed(self):
-        conn = FakeConn([])
+    def test_manageable_device_at_its_own_address_not_probed(self):
+        conn = FakeConn([BOARD], manageable=True)
         _out, sign, _ask = self.drop(conn, {BOARD: IP})
         sign.assert_not_called()
-        self.assertIn("session_checked_at > now() - interval '3 minutes'", conn.calls[0][0])
         self.assertIn("NOT b.asset_only", conn.calls[0][0])
+
+    def test_just_shut_down_card_at_another_address(self):
+        found = {BOARD: IP}
+        out, _sign, _ask = self.drop(FakeConn([BOARD], manageable=True, ip="192.0.2.99"), found)   # son giriş hâlâ taze
+        self.assertEqual((out, found), ([BOARD], {}))
 
 
 class ArpAskTest(unittest.TestCase):

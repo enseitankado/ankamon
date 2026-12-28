@@ -43,6 +43,8 @@ göstermenin önüne geçer, tek riski birkaç saniyelik ek gecikmedir.
 
 import asyncio
 
+from ..netscan import standby_nic
+
 TIMEOUT = 2.0
 CONCURRENCY = 64
 SSH_PORT = 22
@@ -70,18 +72,19 @@ async def _device_tcp_port_open(ip: str, port: int, limit: asyncio.Semaphore) ->
 
 
 async def _device_ssh_port_answers(ip: str, limit: asyncio.Semaphore) -> bool:
-    """SSH portunda gerçekten bir servis var mı: bağlantıyı kabul edip hiçbir şey göndermeden kapatan karşı uç SSH değildir.
-    Kapalı tahtanın ağ kartı böyle yanıt veriyor, tahta «açık» görünüyordu (kullanıcı bildirimi 2026-12-28; bkz.
-    netscan/standby_nic). Başlığı süresinde göndermeyen (yavaş, çok meşgul) cihaz eskisi gibi yanıt vermiş sayılır."""
+    """SSH portunda cihazın kendi yönetim servisi var mı. Kapalı tahtanın ağ kartı da 22'yi açar, tahta «açık» görünüyordu (kullanıcı
+    bildirimi 2026-12-28; bkz. netscan/standby_nic): kendi başlığını yollar, başlıksız kapatır ya da susar. Susan karşı uç kart değilse
+    (yavaş, çok meşgul cihaz) eskisi gibi yanıt vermiş sayılır."""
     async with limit:
         try:
             reader, writer = await asyncio.wait_for(asyncio.open_connection(ip, SSH_PORT), TIMEOUT)
         except (OSError, asyncio.TimeoutError):
             return False
         try:
-            return await asyncio.wait_for(reader.read(1), TIMEOUT) != b""
+            banner = await asyncio.wait_for(reader.read(64), TIMEOUT)
+            return banner != b"" and not banner.startswith(standby_nic.CARD_BANNER)
         except (OSError, asyncio.TimeoutError):
-            return True
+            return not await asyncio.to_thread(standby_nic.looks_standby, ip)
         finally:
             writer.close()
 
