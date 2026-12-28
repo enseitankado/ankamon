@@ -49,6 +49,7 @@ log = logging.getLogger("ankamon.unenroll_lock")
 SUFFIX = ".kaldiriliyor"
 ENV = "ANKAMON_UNENROLL"      # kapının tanıdığı çağrı: değeri kaldırma görevinin kimliği
 TEXT = "İstemci Ankamon'dan kaldırılıyor; bu istemcide işlem başlatılamaz."
+INTERRUPTED = "İstemci Ankamon'dan kaldırıldığı için işlem yarıda kesildi."
 CLOSE_CODE = 4032             # ekran köprüsü WebSocket kapanış kodu (docker/rootfs/screen/index.html)
 CLOSE_REASON = "unenroll"
 _TOOLS = frozenset({"ssh", "sshpass", "sshfs", "sftp", "scp"})
@@ -71,9 +72,18 @@ def jobs_of(conn, device_ids: list[int]) -> dict[int, int]:
     return {r["id"]: r["job"] for r in rows if r["job"] is not None}
 
 
-def _pids(ip: str, proc: str = "/proc") -> list[int]:
-    """Bu adrese açık bağlantı süreçleri (sshfs kendi ssh'ını başlatır; ikisi de adresi komut satırında taşır)."""
-    out = []
+def blocked(ip: str, gate_env: dict | None = None) -> bool:
+    """Bu çağrı için istemci kilitli mi (kaldırma görevinin kendi çağrısı değil)."""
+    try:
+        with open(_path(ip), encoding="utf-8") as f:
+            return f.read().strip() != (gate_env or {}).get(ENV)
+    except OSError:
+        return False
+
+
+def _pids(ip: str, proc: str = "/proc") -> dict[int, str]:
+    """Bu adrese açık bağlantı süreçleri → araç adı (sshfs kendi ssh'ını başlatır; ikisi de adresi komut satırında taşır)."""
+    out = {}
     for name in os.listdir(proc):
         if not name.isdigit() or int(name) == os.getpid():
             continue
@@ -82,29 +92,32 @@ def _pids(ip: str, proc: str = "/proc") -> list[int]:
                 argv = f.read().decode("utf-8", "replace").split("\0")
         except OSError:
             continue
-        if os.path.basename(argv[0]) not in _TOOLS:
+        tool = os.path.basename(argv[0])
+        if tool not in _TOOLS:
             continue
         # Hedef: "ip", "kullanıcı@ip", sshfs/scp'de "kullanıcı@ip:/yol". Uzak komutun metni aranmaz (içinde başka adres geçebilir).
         if any(a.rsplit("@", 1)[-1].split(":", 1)[0] == ip for a in argv[1:] if len(a) < 200 and " " not in a):
-            out.append(int(name))
+            out[int(name)] = tool
     return out
 
 
 def close_connections(ip: str) -> int:
-    """Adrese açık bağlantıları kapatır; kapatılan süreç sayısı."""
-    killed = 0
+    """Adrese açık bağlantıları kapatır; kapatılan bağlantı (ssh süreci) sayısı."""
+    closed: set[int] = set()
     for sig in (signal.SIGTERM, signal.SIGTERM, signal.SIGKILL):
         pids = _pids(ip)
         if not pids:
             break
-        for pid in pids:
+        # sshpass önce ve SIGKILL ile: SIGTERM'de 0 ile çıkıyor, yarıda kesilen görev «başarılı» yazılıyordu (sınama 2026-12-28).
+        for pid, tool in sorted(pids.items(), key=lambda p: p[1] != "sshpass"):
             try:
-                os.kill(pid, sig)
-                killed += sig == signal.SIGTERM
+                os.kill(pid, signal.SIGKILL if tool == "sshpass" else sig)
             except OSError:
-                pass
+                continue
+            if tool == "ssh":
+                closed.add(pid)
         time.sleep(0.5)
-    return killed
+    return len(closed)
 
 
 def begin(conn, device_id: int, ip: str, job_id: int, wait: float = 20) -> int:

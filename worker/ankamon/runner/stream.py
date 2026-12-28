@@ -261,8 +261,11 @@ def run(device: dict, user: str, password: str, *, body: str, env: dict | None, 
     if dropped:
         events.add("info", f"… {dropped} satır daha (gösterilmedi)")
 
+    from .. import unenroll_lock
     if timed_out:
         status, text, rc = "failed", f"Zaman aşımı: {timeout} sn içinde bitmedi, durduruldu.", None
+    elif rc != 0 and unenroll_lock.blocked(device["ip"], gate_env):
+        status, text, rc = "failed", unenroll_lock.INTERRUPTED if ready else unenroll_lock.TEXT, None
     elif old_powershell:
         status = "failed"
         text = ("Bu işlem cihazdaki PowerShell'de çalışmıyor: betik daha yeni bir sürüm istiyor (Windows 7 ve Server 2008 R2, PowerShell 2.0 "
@@ -298,6 +301,7 @@ def run_gate(device: dict, user: str, password: str, *, body: str, env: dict | N
     (executor/session_family.stdin_command). Çıktı iş bitince bir kerede gelir (Ansible canlı akış vermez); parola gibi değerler
     komut satırına ve süreç listesine düşmez. Kullanıcı isteği 2026-12-10: Kullanıcı/oturum menüsünün işlemleri Ansible
     altyapısıyla. Windows hazır komutları buradan geçmez: run() parolayı da standart girdiden verir ve canlı akar (2026-12-20)."""
+    from .. import unenroll_lock
     from ..executor import ansible_gate, session_family
     events.add("info", f"Bağlanılıyor: {device['ip']} …")
     events.flush()
@@ -307,8 +311,9 @@ def run_gate(device: dict, user: str, password: str, *, body: str, env: dict | N
                                connect_timeout=min(timeout, 10), secrets=secrets)
     elapsed = time.monotonic() - started
     rc = res.get("rc")
-    if res["status"] == "timeout":
-        text = f"Zaman aşımı: {timeout} sn içinde bitmedi, durduruldu."
+    if res["status"] == "timeout" or (rc != 0 and unenroll_lock.blocked(device["ip"])):
+        text = (f"Zaman aşımı: {timeout} sn içinde bitmedi, durduruldu." if res["status"] == "timeout"
+                else unenroll_lock.INTERRUPTED)
         events.add("fail", text)
         events.flush()
         return {"status": "failed", "rc": None, "output": text}

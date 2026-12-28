@@ -279,6 +279,20 @@ def parse_verify(text: str) -> tuple[dict[str, list[str]], list[str], bool]:
     return left, info, finished
 
 
+class _VerifyEvents:
+    """Teyit betiğinin makine satırları (KALDI|…, BILGI|…, TEYIT) görev çıktısında gösterilmez; sonucu düz cümleyle yazılır."""
+
+    def __init__(self, ev):
+        self._ev = ev
+
+    def add(self, kind: str, text: str) -> None:
+        if kind != "out" or not (text.startswith(("KALDI|", "BILGI|")) or text.strip() == "TEYIT"):
+            self._ev.add(kind, text)
+
+    def flush(self) -> None:
+        self._ev.flush()
+
+
 def _key_refused(device: dict, user: str, gate_env: dict) -> bool | None:
     """Anahtar silindikten sonra: cihaz Ankamon'un anahtarını artık kabul etmiyor mu (parola denenmez). None: bağlanılamadı."""
     res = ansible_gate.run_one({"id": device["device_id"], "ip": device["ip"]}, user, ssh_trust.NO_PASSWORD, command="exit 0", timeout=20,
@@ -395,10 +409,10 @@ def _unenroll(conn, job: dict, t: dict, family: str, items: list[dict], disabled
     checked = False                      # son teyit yapıldı ve iz kalmadı
     outputs: dict[str, str] = {}
 
-    def attempt(body: str, extra: dict, timeout: int) -> dict:
+    def attempt(body: str, extra: dict, timeout: int, events=ev) -> dict:
         """Betiği çalıştırır; en az bir madde başarılmışsa kopan bağlantı RETRY_WAITS aralıklarıyla yeniden denenir."""
         for wait in (*(RETRY_WAITS if done else ()), None):
-            res = stream.run(t, user, password, body=body, env={**env, **extra}, timeout=timeout, events=ev, shell=shell,
+            res = stream.run(t, user, password, body=body, env={**env, **extra}, timeout=timeout, events=events, shell=shell,
                              gate_env=gate_env)
             if res["status"] != "unreachable" or wait is None:
                 return res
@@ -409,7 +423,7 @@ def _unenroll(conn, job: dict, t: dict, family: str, items: list[dict], disabled
 
     def check(ids: list[str]) -> dict[str, list[str]] | None:
         """Son teyit: kaldırılan maddelerden cihazda izi kalanlar; betik çalışmadıysa None."""
-        res = attempt(verify, {"ANKAMON_MADDELER": " ".join(ids)}, 120)
+        res = attempt(verify, {"ANKAMON_MADDELER": " ".join(ids)}, 120, _VerifyEvents(ev))
         left, info, finished = parse_verify(res.get("full") or res["output"])
         if res["status"] != "ok" or not finished:
             return None

@@ -30,6 +30,7 @@ python3 -m unittest discover -s worker/tests"""
 import glob
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -284,7 +285,38 @@ class VerifyTest(unittest.TestCase):
                 os.makedirs(f"{d}/{pid}")
                 with open(f"{d}/{pid}/cmdline", "wb") as f:
                     f.write("\0".join(argv).encode() + b"\0")
-            self.assertEqual(sorted(unenroll_lock._pids("192.0.2.21", d)), [101, 102, 103])
+            self.assertEqual(unenroll_lock._pids("192.0.2.21", d), {101: "sshpass", 102: "ssh", 103: "sshfs"})
+
+    def test_machine_lines_are_not_shown_in_the_job_output(self):
+        ev = _Ev()
+        gizli = cu._VerifyEvents(ev)
+        for kind, text in (("out", "KALDI|hosts|x"), ("out", "BILGI|y"), ("out", "TEYIT"), ("out", "z"), ("err", "TEYIT edilemedi")):
+            gizli.add(kind, text)
+        self.assertEqual(ev.lines, [("out", "z"), ("err", "TEYIT edilemedi")])
+
+    def test_cut_connection_cannot_end_as_success(self):
+        """sshpass SIGTERM'de 0 ile çıkar: önce o, SIGKILL ile öldürülür; sayılan, bağlantıdır (ssh), süreç değil."""
+        kills, left = [], [{12: "ssh", 11: "sshpass", 13: "ssh", 14: "sshfs"}, {13: "ssh"}, {}]
+        with mock.patch.object(unenroll_lock, "_pids", side_effect=left), mock.patch.object(unenroll_lock.time, "sleep"), \
+                mock.patch.object(unenroll_lock.os, "kill", side_effect=lambda pid, sig: kills.append((pid, sig))):
+            self.assertEqual(unenroll_lock.close_connections("192.0.2.21"), 2)
+        self.assertEqual(kills[0], (11, signal.SIGKILL))
+        self.assertEqual(kills[1:], [(12, signal.SIGTERM), (13, signal.SIGTERM), (14, signal.SIGTERM), (13, signal.SIGTERM)])
+
+    def test_job_cut_by_the_removal_is_reported_as_interrupted(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(ssh_trust, "CRED_DIR", d):
+            ev = _Ev()
+            kos = lambda komut, **ek: stream.run({"ip": "192.0.2.21"}, "root", "x", body="true", env=None, timeout=20, events=ev, **ek)
+            with open(f"{d}/192.0.2.21.kaldiriliyor", "w", encoding="utf-8") as f:
+                f.write("41")
+            gercek = subprocess.Popen
+            for betik, kod in ((f"echo {stream._READY}; kill -9 $$", None), ("exit 255", None)):
+                with mock.patch.object(stream.subprocess, "Popen", lambda cmd, betik=betik, **kw: gercek(["sh", "-c", betik], **kw)):
+                    r = kos(betik)
+                    self.assertEqual((r["status"], r["rc"]), ("failed", kod))
+                    self.assertIn("kaldırıl", r["output"])
+                    # Kaldırma görevinin kendi çağrısında kendi hatası yazar.
+                    self.assertNotIn("kaldırıl", kos(betik, gate_env={unenroll_lock.ENV: "41"})["output"])
 
     def test_gate_refuses_everyone_but_the_removal_job(self):
         """docker/rootfs/ankamon-sshpass.sh: kilit dosyası varken yalnız aynı görev kimliğiyle gelen çağrı geçer."""
