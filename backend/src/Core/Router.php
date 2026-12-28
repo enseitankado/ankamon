@@ -77,6 +77,7 @@ final class Router
             }
             if (isset($opts['ext']) && $request->method !== 'GET') {
                 PrivilegedMode::guardRequest($request, $user);
+                ClientUnenrolling::guardRequest($request);
             }
             return (new $handler[0]())->{$handler[1]}($request, $user);
         }

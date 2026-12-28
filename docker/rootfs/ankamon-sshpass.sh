@@ -10,6 +10,8 @@
 #   auth = password    → parola (cihaza özel <ip> dosyası varsa o), yalnız sabitlenmiş kimliğe.
 #   <ip>.user          → cihaza özel kullanıcı adı (göç 076): çağıranınkinin yerine geçer. ANKAMON_SSH_GENERAL_USER=1 ve
 #                        ANKAMON_SSHPASS_DIRECT=1'de geçmez (genel kullanıcıyla sınama / elle girilen root parolası).
+#   <ip>.kaldiriliyor  → istemci Ankamon'dan kaldırılıyor (kullanıcı isteği 2026-12-28; ankamon/unenroll_lock.py): yalnız kaldırma görevi
+#                        (ANKAMON_UNENROLL = dosyadaki görev kimliği) bağlanır, ötekiler reddedilir (çıkış 255).
 # Dosyaları worker ankamon/ssh_trust.py yazar. ANKAMON_SSHPASS_DIRECT=1: yöneticinin elle girdiği parola (yine yalnız
 # sabitlenmiş kimliğe). ANKAMON_SSH_FORCE_KEY=1: anahtar denemesi (kurulumdan sonra doğrulama).
 # ssh'te ilk geçen -o geçerlidir: seçenekler aracın hemen ardına eklenir, çağıranınkiler onları değiştiremez.
@@ -35,6 +37,11 @@ done
 case "$tm_ip" in ""|*[!0-9.]*) tm_ip="" ;; esac
 case "$tm_tool" in
     ssh|sftp|scp)
+        if [ -n "$tm_ip" ] && [ -e "$G/$tm_ip.kaldiriliyor" ] \
+            && [ "${ANKAMON_UNENROLL:-}" != "$(cat "$G/$tm_ip.kaldiriliyor" 2>/dev/null)" ]; then
+            echo "İstemci Ankamon'dan kaldırılıyor; bu istemcide işlem başlatılamaz." >&2
+            exit 255
+        fi
         tm_auth=""
         [ -n "$tm_ip" ] && [ -r "$G/$tm_ip.auth" ] && tm_auth=$(cat "$G/$tm_ip.auth")
         tm_key="" tm_pin=1

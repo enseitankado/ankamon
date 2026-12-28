@@ -233,7 +233,8 @@ def sync(conn) -> None:
             wanted[r["ip"] + ".user"] = windows_user
             wanted.setdefault(r["ip"], windows_password or NO_PASSWORD)
     for name in os.listdir(CRED_DIR):
-        if name not in wanted and not name.endswith(".tmp"):
+        # .kaldiriliyor: kaldırılan istemcinin kilidi (unenroll_lock.py kendisi siler)
+        if name not in wanted and not name.endswith((".tmp", ".kaldiriliyor")):
             os.unlink(os.path.join(CRED_DIR, name))
     for name, text in wanted.items():
         _put(name, text)

@@ -124,4 +124,4 @@ if [ -e "$isaret" ]; then
         echo "Katılım sırasında üretilen sunucu anahtarı silindi: ${k##*/}"
     done
 fi
-rm -f /etc/ssh/ankamon-ssh-kurdu "$isaret"
+rm -f /etc/ssh/ankamon-ssh-kurdu "$isaret" /etc/ankamon-x11vnc-onceden

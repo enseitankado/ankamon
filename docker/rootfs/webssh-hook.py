@@ -168,6 +168,22 @@ def _close_out_of_scope():
         logging.warning("ankamon terminal kapsam denetimi: %s", exc)
 
 
+def _close_unenrolling():
+    """Ankamon'dan kaldırılmakta olan istemcinin açık terminallerini kapatır (kullanıcı isteği 2026-12-28; göç 139)."""
+    if not _workers or psycopg is None:
+        return
+    try:
+        with psycopg.connect(_DSN, autocommit=True) as conn:
+            rows = conn.execute("SELECT worker_id FROM webshell_sessions WHERE worker_id = ANY(%s) AND ended_at IS NULL"
+                                " AND device_id IS NOT NULL AND device_unenroll_job(device_id) IS NOT NULL", (list(_workers),)).fetchall()
+        for (worker_id,) in rows:
+            worker = _workers.get(worker_id)
+            if worker is not None:
+                worker.close(reason="istemci Ankamon'dan kaldırılıyor")
+    except Exception as exc:  # noqa: BLE001 — kanca webssh'i bozmamalı
+        logging.warning("ankamon terminal kaldırma kilidi: %s", exc)
+
+
 def _start_scope_check():
     """Denetim ilk terminal açılınca başlar: tornado döngüsü o anda kesin çalışıyordur."""
     if not getattr(_start_scope_check, "timer", None):
@@ -175,6 +191,8 @@ def _start_scope_check():
 
         _start_scope_check.timer = PeriodicCallback(_close_out_of_scope, _SCOPE_CHECK_MS)
         _start_scope_check.timer.start()
+        _start_scope_check.unenroll = PeriodicCallback(_close_unenrolling, 3_000)
+        _start_scope_check.unenroll.start()
 
 
 def startup():
@@ -222,7 +240,7 @@ def _install_ssh_trust():
                 """UPDATE webshell_sessions w SET ticket_used_at = now() FROM devices b, device_ssh_trust t
                     WHERE w.ticket_hash = %s AND w.ip = %s AND w.ticket_used_at IS NULL
                       AND w.requested_at > now() - interval '2 minutes' AND b.id = w.device_id AND t.device_id = b.id
-                      AND t.auth <> 'none' AND cardinality(t.host_keys) > 0
+                      AND t.auth <> 'none' AND cardinality(t.host_keys) > 0 AND device_unenroll_job(b.id) IS NULL
                 RETURNING b.id, t.auth, t.host_keys, device_os_family(b.id) AS family""",
                 (hashlib.sha256((password or "").encode()).hexdigest(), str(hostname))).fetchone()
             if not row or int(port) != 22:

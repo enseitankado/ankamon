@@ -51,7 +51,7 @@ import time
 
 import tornado.web
 
-from .. import activity, db, platforms, ssh_trust, sshactivity
+from .. import activity, db, platforms, ssh_trust, sshactivity, unenroll_lock
 from ..executor.jobs import _device_access
 from . import writes
 from .ownership import Fixer
@@ -113,7 +113,8 @@ def _rmdir_quiet(path: str) -> None:
 def _lookup(device_id: int):
     with db.connect() as conn:
         device = conn.execute(
-            "SELECT host(ip) AS ip, coalesce(nullif(label, ''), hostname, host(ip)) AS name FROM devices WHERE id = %s",
+            "SELECT host(ip) AS ip, coalesce(nullif(label, ''), hostname, host(ip)) AS name,"
+            " device_unenroll_job(id) IS NOT NULL AS unenrolling FROM devices WHERE id = %s",
             (device_id,),
         ).fetchone()
         if not device or not device["ip"]:
@@ -135,6 +136,9 @@ async def _mount(device_id: int, username: str) -> tuple[bool, str]:
         if looked_up is None:
             return False, "Cihaz bulunamadı ya da IP'si yok."
         device, ssh_user, password, trust = looked_up
+        if device.get("unenrolling"):   # sshfs bağlantı kapısından geçmez: burada denetlenir (kullanıcı isteği 2026-12-28)
+            await _unmount(device_id)
+            return False, unenroll_lock.TEXT
 
         old = _mount_paths.get(device_id)
         if old and old == _mount_point(device_id, device["name"], device["ip"]) and _is_mounted(old):
@@ -201,9 +205,11 @@ async def _unmount(device_id: int) -> None:
 
 
 async def _sweep() -> None:
-    """Boşta kalan bağları periyodik olarak ayırır."""
+    """Boşta kalan ve kopmuş (ör. istemci kaldırılırken kesilen) bağları periyodik olarak ayırır."""
     while True:
         await asyncio.sleep(60)
+        for device_id in [b for b, p in _mount_paths.items() if not _is_mounted(p)]:
+            await _unmount(device_id)
         deadline = time.monotonic() - IDLE_MINUTES * 60
         for device_id in [b for b, t in _last_used.items() if t < deadline]:
             log.info("boşta kalan cihaz #%s ayrılıyor", device_id)

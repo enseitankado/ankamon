@@ -109,6 +109,16 @@ kaldırır).
 - Her madde ayrı bir uzaktan yönetim bağlantısıdır: bağlantı anahtarı en son silinir; hesap ve yönetim servisi bağlantı
   kapandıktan ~60 sn sonra çalışacak biçimde ayrık kurulur. Windows betikleri `-EncodedCommand` ile gider (8000 karakter;
   yorumlar gönderilmeden atılır — `worker/tests/test_client_unenroll.py` sığdığını denetler).
+- **Kaldırma kilidi** (kullanıcı isteği 2026-12-28): görev sırada ya da çalışırken istemcide başka işlem başlatılamaz, sürenler
+  kesilir. Tek kaynak veritabanındaki `device_unenroll_job(cihaz)` işlevidir (göç 139). Backend `Core\ClientUnenrolling` yeni görevi,
+  terminali, dosya yöneticisini ve eklentilerin yazan rotalarını 409 ile reddeder; ekran, dosya yöneticisi ve terminal köprüleri
+  açık oturumu birkaç saniyede kapatır (ekran kapanış kodu 4032). Worker (`unenroll_lock.py`) cihaza giden bağlantıları sonlandırır ve
+  bağlantı kapısına (`docker/rootfs/ankamon-sshpass.sh`) işaret bırakır: kapıdan yalnız kaldırma görevinin kendisi geçer. Kapıdan
+  geçmeyen yeni bir bağlantı türü eklenirse aynı işlevi kendisi sormalıdır.
+- **Son teyit** (kullanıcı isteği 2026-12-28): `teyit<ek>` madde değildir; seçilen maddelerin izi kaldı mı diye cihaza bakar ve
+  `KALDI|<madde>|<ne>` satırları basar (`BILGI|…`: bilgi). Kalan iz için o madde bir kez daha çalıştırılır; yine kalırsa görev
+  başarısız olur, kayıt silinmez. Eklenti kendi ailesinin teyidini aynı adla ekler. Yeni madde eklenince teyit betiğine karşılığı da
+  yazılır. Bağlantı anahtarı ve yönetim servisi cihazın dışından denetlenir (anahtarla giriş reddedilmeli, servis kapanmalı).
 
 ## 5. İstemci bileşenleri — `client-components.json`
 

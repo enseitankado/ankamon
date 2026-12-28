@@ -8,7 +8,7 @@ set -u
 export DEBIAN_FRONTEND=noninteractive
 # Program katılımdan önce de kuruluydu: Ankamon'un kurmadığı programa dokunulmaz (normalde madde hiç sunulmaz; bu ikinci güvence).
 if [ -e /etc/ankamon-x11vnc-onceden ]; then
-    rm -f /etc/ankamon-x11vnc-onceden
+    # İşaret burada silinmez: kaldırma yarıda kalıp yeniden denenirse program Ankamon'unmuş gibi kaldırılırdı. En son key.sh siler.
     echo "Ekran paylaşım programı katılımdan önce de kuruluydu; kaldırılmadı."
     exit 0
 fi

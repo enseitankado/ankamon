@@ -43,6 +43,12 @@ tutulur). Sıra: 'remote' maddeler, sonra 'final' maddeler (hesap ve yönetim se
 kalan maddeler denenmez. Bir 'remote' madde başarısız olursa ya da cihaza ulaşılamazsa ve force yoksa 'final' maddeler
 çalıştırılmaz, kayıt SİLİNMEZ (Ankamon cihaza bağlanabildiği için yeniden denenebilir). Kayıt silinince job_targets satırı
 CASCADE gider: hedefin sonucu device_unenrollments'a yazılır, JobsApi görev penceresinde oradan gösterir.
+
+Kilit ve son teyit (kullanıcı isteği 2026-12-28): iş başlarken istemcideki açık bağlantılar (uzaktan yönetim, ekran izleme, terminal,
+dosya yöneticisi, süren görevler) kesilir ve kaldırma bitene dek yenisi açılmaz (ankamon/unenroll_lock.py). 'remote' maddeler bitince,
+geri dönüşü olmayan 'final' maddelerden ÖNCE, teyit betiği (platforms/client-unenroll/teyit<uzantı> + eklentilerinki) kaldırıldı denen
+izleri cihazda arar; izi kalan madde bir kez daha çalıştırılır, yine kalırsa başarısız sayılır. En sonda anahtarın artık kabul
+edilmediği ve kapatılacak yönetim servisinin kapandığı denetlenir.
 """
 
 from __future__ import annotations
@@ -52,13 +58,14 @@ import hashlib
 import json
 import logging
 import os
+import socket
 import ssl
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from .. import activity, platforms, ssh_trust
+from .. import activity, platforms, ssh_trust, unenroll_lock
 from ..runner import stream
-from . import client_takeover, pkg_track, screenlock, target_steps, whoami
+from . import ansible_gate, client_takeover, pkg_track, screenlock, target_steps, whoami
 from .jobs import ACTIONS_DIR, _device_access
 
 log = logging.getLogger(__name__)
@@ -69,6 +76,13 @@ CA_FILE = "/data/tls/ca.crt"   # docker/rootfs/services/tls.sh — Windows serti
 # Her madde ayrı bağlantıdır: yoğun bilgisayarda ya da zayıf Wi-Fi'da tek bir kopma işi yarıda bırakıyordu (istemci denetimi
 # 2026-12-25). En az bir madde başarılmışsa cihaz ayaktadır: kopan madde bu aralıklarla (sn) yeniden denenir — maddeler yinelenebilir.
 RETRY_WAITS = (5, 15, 30)
+
+# Son teyit: betiklerin adı ve çıktı biçimi (satır başına "KALDI|<madde>|<ne kaldı>", "BILGI|<metin>", en sonda "TEYIT").
+VERIFY = "teyit"
+# Yönetim servisi maddesinin betiği kapatmayı ayrık kurduğunda çıktısında bu geçer (service.sh / service.ps1); geçmiyorsa servis
+# bilerek açık bırakılmıştır ve kapanması beklenmez.
+SERVICE_SCHEDULED = "yaklaşık bir dakika sonra"
+SERVICE_WAIT = 150     # sn: servisin kapanması en çok bu kadar beklenir
 
 # Maddenin betiğinin önüne eklenen worker metni (tek kaynak başka modüldeyse): ekran kilidi executor/screenlock.py'nin kendi
 # açma betiğiyle açılır (klavye düzeni geri yüklemesi dahil) — platforms/client-unenroll/locks.sh ekranı bilmez.
@@ -231,6 +245,67 @@ def plan(items: list[dict], wanted: set[str], family: str, disabled, env: dict,
     return out
 
 
+def verify_body(family: str, disabled: frozenset[str] | set[str] = frozenset()) -> str | None:
+    """Teyit betiği: çekirdeğinki + kapalı olmayan eklentilerin aynı adlı betikleri art arda (Windows'un ekran, log… izleri Windows
+    eklentisindedir). Ailede hiçbiri yoksa None."""
+    suffix = _suffix(family)
+    if not suffix:
+        return None
+    paths = [os.path.join(items_dir(), VERIFY + suffix)] + [
+        p for p in sorted(glob.glob(os.path.join(_ext_dir(), "*", "client-unenroll", VERIFY + suffix)))
+        if os.path.basename(os.path.dirname(os.path.dirname(p))) not in disabled]
+    parts = [_read(p) for p in paths if os.path.isfile(p)]
+    if not parts:
+        return None
+    if platforms.shell(family) == "powershell":
+        return "\n".join(_strip_powershell_comments(p) for p in parts) + "\n'TEYIT'\nexit 0"
+    return "\n".join(parts) + "\necho TEYIT\nexit 0"
+
+
+def parse_verify(text: str) -> tuple[dict[str, list[str]], list[str], bool]:
+    """Teyit çıktısı → (madde → kalanlar, bilgi satırları, sonuna kadar çalıştı mı)."""
+    left: dict[str, list[str]] = {}
+    info: list[str] = []
+    finished = False
+    for line in (text or "").splitlines():
+        kind, _, rest = line.strip().partition("|")
+        if kind == "KALDI":
+            item, _, what = rest.partition("|")
+            left.setdefault(item, []).append(what)
+        elif kind == "BILGI" and rest:
+            info.append(rest)
+        elif line.strip() == "TEYIT":
+            finished = True
+    return left, info, finished
+
+
+def _key_refused(device: dict, user: str, gate_env: dict) -> bool | None:
+    """Anahtar silindikten sonra: cihaz Ankamon'un anahtarını artık kabul etmiyor mu (parola denenmez). None: bağlanılamadı."""
+    res = ansible_gate.run_one({"id": device["device_id"], "ip": device["ip"]}, user, ssh_trust.NO_PASSWORD, command="exit 0", timeout=20,
+                               connect_timeout=8, extra_env={**gate_env, "ANKAMON_SSH_FORCE_KEY": "1"})
+    if res["rc"] == 0:
+        return False
+    return True if "permission denied" in f"{res.get('stderr')} {res.get('output')}".lower() else None
+
+
+def _port_open(ip: str) -> bool:
+    try:
+        with socket.create_connection((ip, 22), timeout=3):
+            return True
+    except OSError:
+        return False
+
+
+def _service_closed(ip: str) -> bool:
+    """Kapatılması kurulan yönetim servisi kapandı mı (en çok SERVICE_WAIT sn beklenir)."""
+    deadline = time.monotonic() + SERVICE_WAIT
+    while _port_open(ip):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(5)
+    return True
+
+
 def _remove_record(conn, job: dict, device: dict, item_ids: list[str], remote: str, status: str, output: str) -> None:
     """Ankamon tarafı (tek işlem): kaldırma kaydı/engel, katılım istekleri, cihaz kaydı (CASCADE). Ardından süzgeç dosyaları
     hemen yenilenir (onaysız cihaza bağlanılmaz) ve worker'ın hızlı görevleri uyandırılır (Varlıklar, sensör hedefleri)."""
@@ -264,7 +339,23 @@ def _device_row(conn, device_id: int) -> dict | None:
 
 def unenroll_one(conn, job: dict, t: dict, family: str, items: list[dict], disabled, user: str, password: str,
                  ev: stream.Events) -> dict:
-    """Tek hedef. Döner: {"status", "rc", "output", "removed": bool}."""
+    """Tek hedef. Döner: {"status", "rc", "output", "removed": bool}. Bağlantılar kesilir, istemci iş bitene dek kilitlidir."""
+    ip = t.get("ip")
+    if not ip:
+        return _unenroll(conn, job, t, family, items, disabled, user, password, ev, {})
+    ev.add("info", "Bu istemcideki açık bağlantılar ve süren işlemler kapatılıyor…")
+    ev.flush()
+    try:
+        closed = unenroll_lock.begin(conn, t["device_id"], ip, job["id"])
+        ev.add("info", f"{closed} açık bağlantı kapatıldı; kaldırma bitene dek yenisi açılmaz." if closed
+               else "Açık bağlantı yok; kaldırma bitene dek yenisi açılmaz.")
+        return _unenroll(conn, job, t, family, items, disabled, user, password, ev, {unenroll_lock.ENV: str(job["id"])})
+    finally:
+        unenroll_lock.end(ip)
+
+
+def _unenroll(conn, job: dict, t: dict, family: str, items: list[dict], disabled, user: str, password: str,
+              ev: stream.Events, gate_env: dict) -> dict:
     params = job.get("params") or {}
     wanted = set(params.get("items") or [])
     force = bool(params.get("force"))
@@ -278,7 +369,7 @@ def unenroll_one(conn, job: dict, t: dict, family: str, items: list[dict], disab
     if steps_plan and t.get("ip"):
         # Cihazı başka bir Ankamon da yönetiyorsa (kullanıcı kararı 2026-12-27) yönetim hesabı, servis, log istemcisi gibi parçalar
         # ortaktır: yalnız bu Ankamon'un kendi izleri ("own_trace") kaldırılır, betikler ANKAMON_ORTAK=1 ile öyle davranır.
-        found = client_takeover.probe({"id": t["device_id"], "ip": t["ip"]}, family, env)
+        found = client_takeover.probe({"id": t["device_id"], "ip": t["ip"]}, family, env, gate_env)
         if not found["done"] and found["status"] not in ("unreachable", "timeout") and not force:
             text = ("Cihazı başka bir Ankamon'un da yönetip yönetmediği okunamadı; ortak parçalar yanlışlıkla silinmesin diye kaldırma "
                     "yapılmadı. Yeniden deneyin.")
@@ -292,7 +383,8 @@ def unenroll_one(conn, job: dict, t: dict, family: str, items: list[dict], disab
             lines.append(f"Bu cihazı başka bir Ankamon da yönetiyor ({', '.join(others)}): yalnız bu Ankamon'un izleri kaldırıldı."
                          + (f" Ortak olduğu için bırakılanlar: {', '.join(left)}." if left else ""))
             ev.add("info", lines[0])
-    steps = target_steps.TargetSteps(conn, job["id"], t["device_id"], len(steps_plan) + 1)
+    verify = verify_body(family, disabled) if steps_plan else None
+    steps = target_steps.TargetSteps(conn, job["id"], t["device_id"], len(steps_plan) + 1 + bool(verify))
     done: list[str] = []
     failed: list[str] = []
     not_tried: list[str] = []
@@ -300,7 +392,65 @@ def unenroll_one(conn, job: dict, t: dict, family: str, items: list[dict], disab
     if steps_plan and not reachable:
         ev.add("fail", "Cihazın IP adresi yok; cihazdaki izler kaldırılamaz.")
     shell = platforms.shell(family) or "bash"
+    checked = False                      # son teyit yapıldı ve iz kalmadı
+    outputs: dict[str, str] = {}
+
+    def attempt(body: str, extra: dict, timeout: int) -> dict:
+        """Betiği çalıştırır; en az bir madde başarılmışsa kopan bağlantı RETRY_WAITS aralıklarıyla yeniden denenir."""
+        for wait in (*(RETRY_WAITS if done else ()), None):
+            res = stream.run(t, user, password, body=body, env={**env, **extra}, timeout=timeout, events=ev, shell=shell,
+                             gate_env=gate_env)
+            if res["status"] != "unreachable" or wait is None:
+                return res
+            ev.add("info", f"Bağlantı kurulamadı ya da koptu; {wait} sn sonra yeniden denenecek.")
+            ev.flush()
+            time.sleep(wait)
+        return res
+
+    def check(ids: list[str]) -> dict[str, list[str]] | None:
+        """Son teyit: kaldırılan maddelerden cihazda izi kalanlar; betik çalışmadıysa None."""
+        res = attempt(verify, {"ANKAMON_MADDELER": " ".join(ids)}, 120)
+        left, info, finished = parse_verify(res.get("full") or res["output"])
+        if res["status"] != "ok" or not finished:
+            return None
+        for text in info:
+            if text not in lines:
+                lines.append(text)
+        return left
+
+    def verify_removed() -> None:
+        nonlocal checked, reachable
+        by_id = {i["id"]: (i, b) for i, b in steps_plan if i.get("phase") != "final" and (i.get("title") or i["id"]) in done}
+        if not verify or not by_id or not reachable:
+            return
+        steps.step("Son teyit")
+        ev.add("info", "── Son teyit: kaldırılan izler cihazda aranıyor")
+        left = check(list(by_id))
+        again = [k for k in left or {} if k in by_id]
+        for k in again:
+            item, body = by_id[k]
+            ev.add("info", f"── {item.get('title') or k}: iz kaldı ({'; '.join(left[k])}), yeniden kaldırılıyor")
+            attempt(body, item.get("env") or {}, int(item.get("timeout") or 120))
+        if again:
+            left = check(list(by_id))
+        if left is None:
+            lines.append("⚠ Son teyit yapılamadı; adımların kendisi başarıyla bitti.")
+            ev.add("info", lines[-1])
+            return
+        for k, what in left.items():
+            title = (by_id[k][0].get("title") if k in by_id else None) or k
+            if title in done:
+                done.remove(title)
+            failed.append(title)
+            lines.append(f"Son teyit: {title} cihazda duruyor ({'; '.join(what)}).")
+            ev.add("fail", lines[-1])
+        if not left:
+            checked = True
+            ev.add("ok", "Son teyit: kaldırılan izlerden cihazda kalan yok.")
+
     for phase in ("remote", "final"):
+        if phase == "final":
+            verify_removed()
         for item, body in (s for s in steps_plan if (s[0].get("phase") == "final") == (phase == "final")):
             title = item.get("title") or item["id"]
             if not reachable or (phase == "final" and failed and not force):
@@ -308,20 +458,33 @@ def unenroll_one(conn, job: dict, t: dict, family: str, items: list[dict], disab
                 continue
             steps.step(title)
             ev.add("info", f"── {title}")
-            for wait in (*(RETRY_WAITS if done else ()), None):
-                res = stream.run(t, user, password, body=body, env={**env, **(item.get("env") or {})},
-                                 timeout=int(item.get("timeout") or 120), events=ev, shell=shell)
-                if res["status"] != "unreachable" or wait is None:
-                    break
-                ev.add("info", f"Bağlantı kurulamadı ya da koptu; {wait} sn sonra yeniden denenecek.")
-                ev.flush()
-                time.sleep(wait)
+            res = attempt(body, item.get("env") or {}, int(item.get("timeout") or 120))
+            outputs[item["id"]] = res.get("output") or ""
             if res["status"] == "ok":
                 done.append(title)
+                if item["id"] == "key":
+                    refused = _key_refused(t, user, gate_env)
+                    if refused is False:
+                        done.remove(title)
+                        failed.append(title)
+                        lines.append("Son teyit: cihaz Ankamon'un anahtarını hâlâ kabul ediyor.")
+                        ev.add("fail", lines[-1])
+                    elif refused:
+                        ev.add("ok", "Son teyit: cihaz Ankamon'un anahtarını artık kabul etmiyor.")
             else:
                 failed.append(title)
                 if res["status"] == "unreachable":
                     reachable = False
+    if reachable and not failed and SERVICE_SCHEDULED in outputs.get("service", ""):
+        ev.add("info", "── Son teyit: yönetim servisinin kapanması bekleniyor (yaklaşık bir dakika)")
+        ev.flush()
+        if _service_closed(t["ip"]):
+            ev.add("ok", "Son teyit: yönetim servisi kapandı.")
+        else:
+            lines.append("⚠ Yönetim servisi beklenen sürede kapanmadı; cihazın başında denetleyin.")
+            ev.add("fail", lines[-1])
+    if checked:
+        lines.append("Son teyit yapıldı: kaldırılan izlerden cihazda kalan yok.")
     if done:
         lines.append("Cihazda kaldırılanlar: " + ", ".join(done) + ".")
     if failed:

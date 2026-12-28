@@ -50,6 +50,7 @@ qx.Class.define("ankamon.ui.taskmgr.Connection", {
       4004: "Cihazda python3 yok — görev yöneticisi çalışamıyor.",
       4005: "Cihazdaki görev yöneticisi ajanı beklenmedik biçimde kapandı.",
       4029: "Aynı anda açık görev yöneticisi sınırına ulaşıldı.",
+      4032: "Bu istemci Ankamon'dan kaldırılıyor; bağlantı kapatıldı.",
       1006: "Bağlantı koptu."
     }
   },

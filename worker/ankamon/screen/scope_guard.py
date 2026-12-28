@@ -38,6 +38,9 @@ Veritabanına ulaşılamazsa bağlantılara dokunulmaz.
 Ekran izleme onayı (KVKK bildirimi; Ayarlar ▸ Cihaz erişimi ▸ Ekran izleme, privacy_notice_dismissals «screen-monitoring»):
 kullanıcı onayını geri alınca açık ekran bağlantıları da kapanır. Görev yöneticisi, sohbet ve başarım akışı ekran görüntüsü
 taşımaz, onay istemez.
+
+Kaldırılan istemci (kullanıcı isteği 2026-12-28; ankamon/unenroll_lock.py): «İstemciyi kaldır» görevi sıraya girince o istemciye açık bütün
+bağlantılar (izleme, müdahale, ses, görev yöneticisi, sohbet, eklenti akışları) kim açmış olursa olsun birkaç saniyede kapanır.
 """
 
 from __future__ import annotations
@@ -47,7 +50,7 @@ import re
 
 import tornado.ioloop
 
-from .. import ext, session_lock_guard
+from .. import ext, session_lock_guard, unenroll_lock
 
 log = logging.getLogger("ankamon.screen.scope")
 
@@ -83,6 +86,8 @@ _CONSENT_SQL = """SELECT s.id FROM sessions s
                  SELECT 1 FROM privacy_notice_dismissals p WHERE p.user_id = s.user_id AND p.notice_key = %s)"""
 
 _timer = None
+_unenroll_timer = None
+UNENROLL_INTERVAL_MS = 3000
 
 
 def need(path: str, control: bool) -> tuple[int, int] | None:
@@ -173,10 +178,47 @@ def check_now() -> int:
     return closed
 
 
+def _load_unenrolling(device_ids: list[int]) -> set[int]:
+    """Kaldırılmakta olan istemciler; veritabanına ulaşılamazsa boş (bağlantılara dokunulmaz)."""
+    psycopg = session_lock_guard.psycopg
+    if psycopg is None:
+        return set()
+    try:
+        with psycopg.connect(session_lock_guard._DSN, autocommit=True) as conn:
+            return {r[0] for r in conn.execute(
+                "SELECT id FROM devices WHERE id = ANY(%s) AND device_unenroll_job(id) IS NOT NULL", (device_ids,)).fetchall()}
+    except Exception as exc:  # noqa: BLE001
+        log.warning("istemci kaldırma kilidi denetlenemedi: %s", exc)
+        return set()
+
+
+def close_unenrolling() -> int:
+    """Kaldırılmakta olan istemcilere açık bağlantıları kapatır; kapatılan sayısını döner."""
+    live = []
+    for handler in list(session_lock_guard._tracked):
+        m = _PATH.match(handler.request.path) if handler.ws_connection is not None else None
+        if m:
+            live.append((handler, int(m.group(2))))
+    gone = _load_unenrolling(sorted({d for _, d in live})) if live else set()
+    closed = 0
+    for handler, device_id in live:
+        if device_id in gone:
+            try:
+                handler.close(unenroll_lock.CLOSE_CODE, unenroll_lock.CLOSE_REASON)
+                closed += 1
+            except Exception:  # noqa: BLE001
+                pass
+    if closed:
+        log.info("istemci kaldırılıyor: %d ekran bağlantısı kapatıldı", closed)
+    return closed
+
+
 def install() -> None:
     """Bekçiyi başlatır (süreçte bir kez; olay döngüsü çalışırken çağrılır)."""
-    global _timer
+    global _timer, _unenroll_timer
     session_lock_guard.features_of = features_of
     if _timer is None:
         _timer = tornado.ioloop.PeriodicCallback(check_now, CHECK_INTERVAL_MS)
         _timer.start()
+        _unenroll_timer = tornado.ioloop.PeriodicCallback(close_unenrolling, UNENROLL_INTERVAL_MS)
+        _unenroll_timer.start()

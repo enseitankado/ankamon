@@ -36,6 +36,7 @@ use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
 use Ankamon\Core\ClientInstallAccount;
 use Ankamon\Core\ClientUnenrollItems;
+use Ankamon\Core\ClientUnenrolling;
 use Ankamon\Core\Db;
 use Ankamon\Core\DeviceAccounts;
 use Ankamon\Core\ExternalToolUpdates;
@@ -385,7 +386,7 @@ final class JobsApi
         // Sorun tespiti sayfasının "Şimdi tara"sı cihaz seçmez: o an çevrimiçi TÜM cihazlar.
         if ($type === 'diagnose' && !$deviceIds && $request->input('all_online')) {
             $deviceIds = array_map('intval', array_column(
-                Db::all('SELECT id FROM devices WHERE online AND ip IS NOT NULL AND NOT asset_only'), 'id'));
+                Db::all('SELECT id FROM devices WHERE online AND ip IS NOT NULL AND NOT asset_only AND device_unenroll_job(id) IS NULL'), 'id'));
             if (!$deviceIds) {
                 throw ApiError::badRequest('Şu an çevrimiçi cihaz yok; denetim için cihazların açık olması gerekir.');
             }
@@ -399,6 +400,8 @@ final class JobsApi
         if ($needsDevices && !$deviceIds) {
             throw ApiError::badRequest('En az bir cihaz seçin.');
         }
+        // Kaldırılmakta olan istemcide başka işlem (ikinci bir kaldırma dahil) başlatılamaz (kullanıcı isteği 2026-12-28).
+        ClientUnenrolling::guard($deviceIds);
         if (in_array($type, ['password_verify', 'password_change'], true) && count($deviceIds) !== 1) {
             throw ApiError::badRequest('Yönetici parolası cihaz başına ayrı ayarlanır: tek cihaz seçin.');
         }

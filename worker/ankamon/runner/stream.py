@@ -196,9 +196,10 @@ def _reader(pipe, kind: str, out: queue.Queue, powershell: bool = False) -> None
 
 
 def run(device: dict, user: str, password: str, *, body: str, env: dict | None, timeout: int,
-        events: Events, secrets: list | tuple = (), shell: str = "bash") -> dict:
+        events: Events, secrets: list | tuple = (), shell: str = "bash", gate_env: dict | None = None) -> dict:
     """Betiği çalıştırır; olayları `events`'e yazar. Döner: {"status", "rc", "output"} (job_targets için).
-    shell: hedefin kabuğu — "bash" (Linux/macOS) ya da "powershell" (Windows; bkz. remote_command)."""
+    shell: hedefin kabuğu — "bash" (Linux/macOS) ya da "powershell" (Windows; bkz. remote_command).
+    gate_env: bağlantı kapısına (docker/rootfs/ankamon-sshpass.sh) giden ek değişkenler, ör. kaldırma görevinin izni."""
     target = f"{user}@{device['ip']}"
     events.add("info", f"Bağlanılıyor: {device['ip']} …" + (" (PowerShell)" if shell == "powershell" else ""))
     started = time.monotonic()
@@ -206,7 +207,7 @@ def run(device: dict, user: str, password: str, *, body: str, env: dict | None, 
     events.flush()
     remote, feed = remote_command(body, env, shell, secret=bool(secrets))
     cmd = ["sshpass", "-e", "ssh", *_SSH_OPTS, target, remote]
-    penv = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
+    penv = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password, **(gate_env or {})}
     if secrets:
         # SSH etkinlik kaydı bu değerleri (düz ve kabuk tırnaklı yazımlarıyla) *** yapar (bkz. ankamon-sshpass.sh).
         penv["ANKAMON_SSHLOG_MASK"] = "\n".join(v for s in secrets for v in (str(s), shlex.quote(str(s))) if v)

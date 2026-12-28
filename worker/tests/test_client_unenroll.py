@@ -41,7 +41,7 @@ os.environ.setdefault("PLATFORMS_DIR", os.path.join(ROOT, "platforms"))
 os.environ.setdefault("ACTIONS_DIR", os.path.join(ROOT, "actions"))
 sys.path.insert(0, os.path.join(ROOT, "worker"))
 
-from ankamon import platforms  # noqa: E402
+from ankamon import platforms, ssh_trust, unenroll_lock  # noqa: E402
 from ankamon.executor import client_unenroll as cu  # noqa: E402
 from ankamon.runner import stream  # noqa: E402
 
@@ -225,6 +225,92 @@ class PowerShell2Test(unittest.TestCase):
             self.assertEqual(satirlar, [], os.path.relpath(p, kok))
 
 
+class VerifyTest(unittest.TestCase):
+    """Son teyit betikleri ve bağlantı kilidi (kullanıcı isteği 2026-12-28)."""
+
+    def _sh(self, kok, maddeler, **env):
+        with _empty_ext():
+            body = cu.verify_body("linux")
+        for d in ("/etc/", "/run/", "/var/", "/usr/"):
+            body = re.sub(rf"(?<![\w.}}/]){d}", f"{kok}{d}", body)
+        r = subprocess.run(["sh", "-c", body], capture_output=True, text=True, check=False,
+                           env={"PATH": os.environ["PATH"], "ANKAMON_MADDELER": maddeler, **ENV, **env})
+        return cu.parse_verify(r.stdout), r
+
+    def test_linux_leftovers(self):
+        with tempfile.TemporaryDirectory() as d:
+            def yaz(yol, metin=""):
+                os.makedirs(os.path.dirname(d + yol), exist_ok=True)
+                with open(d + yol, "w", encoding="utf-8") as f:
+                    f.write(metin)
+            hepsi = "screen logs hosts locks accounts keepers ca files"
+            (left, info, finished), r = self._sh(d, hepsi)
+            self.assertEqual((left, info, finished, r.returncode), ({}, [], True, 0), r.stderr)
+            yaz("/etc/rsyslog.d/90-tiha-remote.conf", '*.* action(type="omfwd" target="ankamon.local" port="514")\n')
+            yaz("/etc/hosts", "127.0.0.1 localhost\n192.0.2.10\tankamon\t# ankamon-sunucu-adi (…)\n")
+            yaz("/etc/systemd/system/ankamon-input-lock.service")
+            yaz("/etc/systemd/system/ankamon-ornek.service")
+            yaz("/var/lib/ankamon/kilitli-hesaplar/ogrenci")
+            yaz("/usr/local/share/ca-certificates/ankamon.crt", "x")
+            yaz("/var/log/ankamon-katilim.log")
+            (left, info, finished), r = self._sh(d, hepsi)
+            self.assertEqual(set(left), {"logs", "hosts", "locks", "accounts", "ca", "files"}, r.stderr)
+            self.assertIn("ankamon-ornek.service", info[0])
+            # Yalnız kaldırıldı denen maddelere bakılır; başka sunucuya giden log ayarı iz değildir.
+            yaz("/etc/rsyslog.d/90-tiha-remote.conf", '*.* action(type="omfwd" target="log.example.org" port="514")\n')
+            self.assertEqual(self._sh(d, "logs keepers")[0][0], {})
+            # Ortak yönetim: başka Ankamon'un sertifikası sayılmaz.
+            self.assertEqual(self._sh(d, "ca", ANKAMON_ORTAK="1", ANKAMON_CA_SHA256="0" * 64)[0][0], {})
+
+    def test_windows_scripts_use_the_same_output(self):
+        with mock.patch.dict(os.environ, {"EXT_DIR": os.path.join(ROOT, "ext")}):
+            body = cu.verify_body("windows")
+        self.assertTrue(body.rstrip().endswith("'TEYIT'\nexit 0"))
+        self.assertIn('"KALDI|$m|$ne"', body)
+
+    def test_service_scripts_announce_the_delay(self):
+        for name in ("service.sh", "service.ps1"):
+            with open(os.path.join(cu.items_dir(), name), encoding="utf-8") as f:
+                self.assertIn(cu.SERVICE_SCHEDULED, f.read(), name)
+
+    def test_lock_finds_only_connections_to_the_address(self):
+        with tempfile.TemporaryDirectory() as d:
+            for pid, argv in {101: ["/usr/bin/sshpass", "-e", "ssh", "-T", "root@192.0.2.21", "echo 1"],
+                              102: ["ssh", "-W", "127.0.0.1:5900", "root@192.0.2.21"],
+                              103: ["sshfs", "-o", "reconnect", "root@192.0.2.21:/", "/run/x"],
+                              104: ["ssh", "root@192.0.2.22", "ping 192.0.2.21"],
+                              105: ["ssh", "root@192.0.2.210"],
+                              106: ["python3", "-m", "ankamon.screen", "192.0.2.21"]}.items():
+                os.makedirs(f"{d}/{pid}")
+                with open(f"{d}/{pid}/cmdline", "wb") as f:
+                    f.write("\0".join(argv).encode() + b"\0")
+            self.assertEqual(sorted(unenroll_lock._pids("192.0.2.21", d)), [101, 102, 103])
+
+    def test_gate_refuses_everyone_but_the_removal_job(self):
+        """docker/rootfs/ankamon-sshpass.sh: kilit dosyası varken yalnız aynı görev kimliğiyle gelen çağrı geçer."""
+        with open(os.path.join(ROOT, "docker/rootfs/ankamon-sshpass.sh"), encoding="utf-8") as f:
+            kapi = f.read()
+        with tempfile.TemporaryDirectory() as d:
+            kapi = kapi.replace("G=/run/ankamon/device-ssh", f"G={d}").replace("/usr/bin/sshpass", "echo GECTI")
+            for ad, metin in {"192.0.2.21.auth": "key", "192.0.2.21.hosts": "x"}.items():
+                with open(f"{d}/{ad}", "w", encoding="utf-8") as f:
+                    f.write(metin)
+
+            def cagir(**env):
+                return subprocess.run(["sh", "-c", kapi, "sshpass", "-e", "ssh", "root@192.0.2.21", "true"], capture_output=True, text=True,
+                                      check=False, env={"PATH": os.environ["PATH"], "ANKAMON_SSHLOG": "0", **env})
+            self.assertIn("GECTI", cagir().stdout)
+            with mock.patch.object(ssh_trust, "CRED_DIR", d), mock.patch.object(unenroll_lock, "close_connections", return_value=0):
+                unenroll_lock.begin(_Conn(), 7, "192.0.2.21", 41)
+                r = cagir()
+                self.assertEqual((r.returncode, r.stdout), (255, ""))
+                self.assertIn("kaldırılıyor", r.stderr)
+                self.assertEqual(cagir(ANKAMON_UNENROLL="40").returncode, 255)
+                self.assertIn("GECTI", cagir(ANKAMON_UNENROLL="41").stdout)
+                unenroll_lock.clear()
+            self.assertIn("GECTI", cagir().stdout)
+
+
 class _Conn:
     def __init__(self):
         self.sql = []
@@ -253,26 +339,43 @@ DEVICE = {"id": 7, "name": "etap-0a0b0c", "hostname": "etap-0a0b0c", "ip": "192.
 
 
 class FlowTest(unittest.TestCase):
-    def _run(self, wanted, results, force=False, probe=None):
-        """results: madde kimliği → stream.run durumu (verilmeyen ok); liste verilirse her denemede sıradaki."""
+    def _run(self, wanted, results, force=False, probe=None, left=(), refused=True, closed=True):
+        """results: madde kimliği → stream.run durumu (verilmeyen ok); liste verilirse her denemede sıradaki. left: son teyidin her
+        çalışmada verdiği kalan maddeler. refused: silinen anahtar reddediliyor mu. closed: yönetim servisi kapandı mı."""
         ran = []
+        left = list(left)
+        self.checks = []       # teyide sorulan maddeler
+        self.gate = set()      # bağlantıların kapıya verdiği izin
 
-        def fake_run(t, user, password, *, body, env, timeout, events, secrets=(), shell="bash"):
+        def fake_run(t, user, password, *, body, env, timeout, events, secrets=(), shell="bash", gate_env=None):
+            self.gate.add((gate_env or {}).get(unenroll_lock.ENV))
+            if body == verify:
+                self.checks.append(env["ANKAMON_MADDELER"].split())
+                now = left.pop(0) if left else ()
+                if now is None:
+                    return {"status": "failed", "rc": 1, "output": "betik çalışmadı"}
+                return {"status": "ok", "rc": 0, "output": "\n".join([f"KALDI|{k}|/ornek/{k}" for k in now] + ["TEYIT"])}
             item = next(i for i, b in plan if b == body)
             ran.append(item["id"])
             status = results.get(item["id"], "ok")
             if isinstance(status, list):
                 status = status.pop(0) if status else "ok"
-            return {"status": status, "rc": 0 if status == "ok" else None, "output": status}
+            text = "Servis " + cu.SERVICE_SCHEDULED if item["id"] == "service" else status
+            return {"status": status, "rc": 0 if status == "ok" else None, "output": text}
 
         with _empty_ext():
             items = cu.load_items()
             plan = cu.plan(items, set(wanted), "linux", frozenset(), ENV)
+            verify = cu.verify_body("linux")
             job = {"id": 1, "params": {"items": wanted, "force": force}, "username": "ankamon"}
             with mock.patch.object(cu, "_device_row", return_value=dict(DEVICE)), \
                     mock.patch.object(cu, "common_env", return_value=dict(ENV)), \
                     mock.patch.object(cu, "_remove_record") as remove, \
                     mock.patch.object(cu, "RETRY_WAITS", (0, 0, 0)), \
+                    mock.patch.object(unenroll_lock, "begin", return_value=2) as self.begin, \
+                    mock.patch.object(unenroll_lock, "end") as self.end, \
+                    mock.patch.object(cu, "_key_refused", return_value=refused), \
+                    mock.patch.object(cu, "_service_closed", return_value=closed), \
                     mock.patch.object(cu.client_takeover, "probe",
                                       return_value=probe or {"done": True, "others": [], "status": "ok"}), \
                     mock.patch.object(stream, "run", side_effect=fake_run):
@@ -331,6 +434,48 @@ class FlowTest(unittest.TestCase):
         remove.assert_not_called()
         res, ran, remove = self._run(["screen", "key"], {}, probe=bad, force=True)
         self.assertEqual(ran, ["screen", "key"])
+
+    def test_connections_closed_first_and_lock_released(self):
+        """Kaldırma önce açık bağlantıları keser; kilit iş nasıl biterse bitsin kalkar (kullanıcı isteği 2026-12-28)."""
+        self._run(["screen", "key"], {})
+        self.assertEqual(self.begin.call_args.args[1:], (7, DEVICE["ip"], 1))
+        self.end.assert_called_once_with(DEVICE["ip"])
+        self.assertEqual(self.gate, {"1"})      # kapıdan yalnız kaldırma görevinin izniyle geçilir
+        self._run(["screen", "key"], {"screen": "failed"})
+        self.end.assert_called_once_with(DEVICE["ip"])
+
+    def test_final_check_runs_before_key_removal(self):
+        res, ran, remove = self._run(["screen", "logs", "service", "key"], {})
+        self.assertEqual(self.checks, [["screen", "logs"]])
+        self.assertIn("Son teyit yapıldı", res["output"])
+        self.assertTrue(res["removed"])
+
+    def test_leftover_is_removed_again(self):
+        res, ran, remove = self._run(["screen", "logs", "key"], {}, left=[["logs"], []])
+        self.assertEqual(ran, ["screen", "logs", "logs", "key"])
+        self.assertTrue(res["removed"])
+
+    def test_persistent_leftover_keeps_record_and_key(self):
+        res, ran, remove = self._run(["screen", "logs", "service", "key"], {}, left=[["logs"], ["logs"]])
+        self.assertEqual(ran, ["screen", "logs", "logs"])     # servis ve anahtar durur: yeniden denenebilir
+        self.assertEqual((res["status"], res["removed"]), ("failed", False))
+        self.assertIn("/ornek/logs", res["output"])
+        remove.assert_not_called()
+
+    def test_check_that_cannot_run_does_not_block(self):
+        res, ran, remove = self._run(["screen", "key"], {}, left=[None])
+        self.assertTrue(res["removed"])
+        self.assertIn("Son teyit yapılamadı", res["output"])
+
+    def test_key_still_accepted_keeps_record(self):
+        res, ran, remove = self._run(["screen", "key"], {}, refused=False)
+        self.assertEqual((res["status"], res["removed"]), ("failed", False))
+        remove.assert_not_called()
+
+    def test_service_that_stays_open_is_reported(self):
+        res, ran, remove = self._run(["service", "key"], {}, closed=False)
+        self.assertTrue(res["removed"])
+        self.assertIn("kapanmadı", res["output"])
 
     def test_nothing_selected_server_only(self):
         res, ran, remove = self._run([], {})

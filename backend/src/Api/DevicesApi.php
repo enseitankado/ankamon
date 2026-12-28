@@ -36,6 +36,7 @@ use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
 use Ankamon\Core\ClientComponents;
 use Ankamon\Core\ClientUnenrollItems;
+use Ankamon\Core\ClientUnenrolling;
 use Ankamon\Core\Db;
 use Ankamon\Core\DeviceAccounts;
 use Ankamon\Core\DeviceLogSensorStatus;
@@ -366,6 +367,7 @@ final class DevicesApi
     {
         $id = $request->arg('id');
         $device = Db::one('SELECT hostname FROM devices WHERE id = ?', [$id]) ?? throw ApiError::notFound();
+        ClientUnenrolling::guard([(int) $id]);
 
         // logs/metrics sıkıştırılmış chunk'larda durur; düz DELETE açma sınırına takılır (bkz. Storage).
         [$logsDeleted, $metricsDeleted] = Storage::delete([
@@ -394,6 +396,7 @@ final class DevicesApi
         if (!PrivilegedMode::active($user) && PrivilegedMode::isHiddenDevice((int) $device['id'])) {
             throw ApiError::notFound();
         }
+        ClientUnenrolling::guard([(int) $device['id']]);
         if (empty($device['ip'])) {
             throw ApiError::badRequest('Bu cihazın IP adresi yok; web terminal açılamaz.');
         }
@@ -438,6 +441,7 @@ final class DevicesApi
         $device = Db::one(
             "SELECT id, host(ip) AS ip FROM devices WHERE id = ?", [$request->arg('id')]
         ) ?? throw ApiError::notFound();
+        ClientUnenrolling::guard([(int) $device['id']]);
         if (empty($device['ip'])) {
             throw ApiError::badRequest('Bu cihazın IP adresi yok; dosya yöneticisi açılamaz.');
         }

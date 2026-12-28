@@ -267,6 +267,7 @@ qx.Class.define("ankamon.ui.chat.Window", {
         }
         link.state = "offline";
         link.detail = e.code === 4001 ? "Cihaz bulunamadı." : e.code === 4029 ? "Aynı anda sohbet sınırı aşıldı." :
+          e.code === 4032 ? "İstemci Ankamon'dan kaldırılıyor." :
           "Sunucuyla bağlantı koptu; yeniden deneniyor…";
         this.__renderStatus();
         if (e.code !== 4001) {

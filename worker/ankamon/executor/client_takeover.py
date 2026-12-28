@@ -46,12 +46,12 @@ def _script(name: str) -> str:
     return client_unenroll._strip_powershell_comments(body) if name.endswith(".ps1") else body
 
 
-def _run(device: dict, family: str, name: str, env: dict) -> dict:
-    """Betiği Ankamon'un anahtarıyla çalıştırır (parola gönderilmez)."""
+def _run(device: dict, family: str, name: str, env: dict, gate_env: dict | None = None) -> dict:
+    """Betiği Ankamon'un anahtarıyla çalıştırır (parola gönderilmez). gate_env: bağlantı kapısının ek değişkenleri."""
     shell = platforms.shell(family) or "bash"
     remote, feed = stream.remote_command(_script(name), env, shell)
     return ansible_gate.run_one(device, env["ANKAMON_USER"], ssh_trust.NO_PASSWORD, command=remote, stdin=feed, timeout=60,
-                                connect_timeout=8, extra_env={})
+                                connect_timeout=8, extra_env=gate_env or {})
 
 
 def parse(text: str) -> dict:
@@ -73,9 +73,9 @@ def parse(text: str) -> dict:
     return out
 
 
-def probe(device: dict, family: str, env: dict) -> dict:
+def probe(device: dict, family: str, env: dict, gate_env: dict | None = None) -> dict:
     """Cihazı başka bir Ankamon da yönetiyor mu (değişiklik yapılmaz). done False: okunamadı (status: unreachable → ulaşılamadı)."""
-    res = _run(device, family, "devral.ps1" if family == "windows" else "devral.sh", {**env, "ANKAMON_KIP": "yokla"})
+    res = _run(device, family, "devral.ps1" if family == "windows" else "devral.sh", {**env, "ANKAMON_KIP": "yokla"}, gate_env)
     found = parse(res.get("stdout") or "")
     return {**found, "done": res["rc"] == 0 and found["done"], "status": res["status"]}
 

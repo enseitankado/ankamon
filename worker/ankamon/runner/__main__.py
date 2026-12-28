@@ -46,7 +46,7 @@ from ..anomaly import after_hours_scan
 from ..anomaly import scan as anomaly_scan_mod
 from ..executor import auto_client_enroll, client_unenroll, components, linux_pkg_cache, pkg_track, screen_client_cache, sevenzip_cache, smart_cache
 from ..executor.jobs import _action_dir, _device_access, _claim, _targets, _write_one, _write_results
-from .. import platforms
+from .. import platforms, unenroll_lock
 from . import device_media_jobs, stream
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -448,14 +448,23 @@ def _run_job(job) -> None:
             ev.close()
             skipped_results[t["device_id"]] = {"status": "skipped", "rc": None, "output": text}
             _write_one(conn, job, t["device_id"], skipped_results[t["device_id"]], names.get(t["device_id"], ""))
+        # Kaldırılmakta olan istemcide başka işlem başlamaz (kullanıcı isteği 2026-12-28): zamanlanmış ve kendiliğinden açılan görevler
+        # dahil. İkinci kaldırma görevi de reddedilir (kilit ilk görevindir).
+        locked = unenroll_lock.jobs_of(conn, [t["device_id"] for t in runnable])
+        for t in [t for t in runnable if locked.get(t["device_id"], job["id"]) != job["id"]]:
+            runnable.remove(t)
+            _device_event(conn, job["id"], t["device_id"], "fail", unenroll_lock.TEXT)
+            skipped_results[t["device_id"]] = {"status": "failed", "rc": None, "output": unenroll_lock.TEXT}
+            _write_one(conn, job, t["device_id"], skipped_results[t["device_id"]], names.get(t["device_id"], ""))
         if family_skipped:
             by_family: dict[str, int] = {}
             for bid in family_skipped:
                 by_family[families[bid]] = by_family.get(families[bid], 0) + 1
             general.add("info", "İşletim sistemine göre atlanan: " + ", ".join(
                 f"{n} {platforms.label(f)}" for f, n in by_family.items()) + " cihaz (bu işlevin o sistemde uygulaması yok)")
-        if len(skipped_results) > len(family_skipped):
-            general.add("info", f"İşletim sistemi adına göre atlanan: {len(skipped_results) - len(family_skipped)} cihaz "
+        os_skipped = sum(r["status"] == "skipped" for r in skipped_results.values()) - len(family_skipped)
+        if os_skipped > 0:
+            general.add("info", f"İşletim sistemi adına göre atlanan: {os_skipped} cihaz "
                         "(işlem o sistem için değil)")
         targets = runnable
         general.flush()
@@ -1073,6 +1082,7 @@ def _run_job(job) -> None:
 def main() -> None:
     listen = db.connect()
     listen.execute("LISTEN ankamon_jobs")
+    unenroll_lock.clear()   # yarım kalan kaldırmanın kilidi: görevi aşağıda başarısız sayılır
     with db.connect() as conn:
         # Yürütücü bir görevin ortasında durduysa (yeniden başlatma) o görev sonsuza dek "çalışıyor" kalmasın.
         n = conn.execute(

@@ -174,7 +174,9 @@ qx.Class.define("ankamon.ui.network.ClientUnenrollWindow", {
       sync();
       win.add(serverOnly);
       win.add(force);
-      win.add(new qx.ui.basic.Label("Bir adım başarısız olursa kayıt silinmez, yeniden denenebilir. Geri alınamaz.")
+      win.add(new qx.ui.basic.Label("Başlarken açık ekran, terminal ve dosya bağlantıları kapatılır, süren işlemler durdurulur; bitene dek hiçbir kullanıcı bu " +
+        "istemcide işlem başlatamaz. En sonda geride iz kalmadığı cihazda denetlenir.<br>" +
+        "Bir adım başarısız olursa kayıt silinmez, yeniden denenebilir. Geri alınamaz.")
         .set({ rich: true, wrap: true, textColor: "app-muted" }));
 
       const cancel = new qx.ui.form.Button("Vazgeç");

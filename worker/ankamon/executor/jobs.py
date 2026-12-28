@@ -187,7 +187,7 @@ def _write_one(conn, job, device_id: int, result: dict, name: str) -> None:
                 f"[{fam}] {text}" for fam, text in (params.get("commands") or {}).items() if text)
         conn.execute(
             """INSERT INTO command_log (device_id, device_name, username, source, command, exit_code, status)
-               VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+               VALUES ((SELECT id FROM devices WHERE id = %s), %s, %s, %s, %s, %s, %s)""",   # görev sürerken kaldırılan istemci: NULL
             (device_id, name, job["username"] or "", job["type"], command_text or "", result["rc"], result["status"]))
 
 

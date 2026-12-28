@@ -90,7 +90,7 @@ _RAW_SSH_ARGS = ("-o ControlMaster=no -o ControlPath=none -o UserKnownHostsFile=
 # Süzgeçle ilgili ortam değişkenleri (ankamon-sshpass.sh): çağıran isterse Ansible sürecine, oradan ssh'e geçer.
 # ANKAMON_SSH_NOCAPTURE: süzgeç çıktının ilk 128 KB'ını SSH etkinlik kaydına alır; gizli değer okuyan işler bunu kapatır.
 FILTER_ENV = ("ANKAMON_SSH_PROBE", "ANKAMON_SSH_FORCE_KEY", "ANKAMON_SSH_GENERAL_USER", "ANKAMON_SSHPASS_DIRECT",
-              "ANKAMON_SSHLOG", "ANKAMON_SSHLOG_MASK", "ANKAMON_SSH_NOCAPTURE")
+              "ANKAMON_SSHLOG", "ANKAMON_SSHLOG_MASK", "ANKAMON_SSH_NOCAPTURE", "ANKAMON_UNENROLL")
 _NAME = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$")   # modül ve argüman adı (YAML'a olduğu gibi yazılır)
 
 
