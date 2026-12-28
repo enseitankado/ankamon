@@ -7,7 +7,8 @@
 # Engellenen commit'ler:
 #  - ext/ altında (ext/README.md dışında) dosya içerenler — eklentiler ayrı depolardır (bkz. ext/README.md);
 #  - .git/info/private-words'teki (satır başına bir, büyük/küçük harf duyarsız; depoda DEĞİL) bir kelimeyi
-#    commit mesajında ya da değişikliğinde içerenler.
+#    commit mesajında ya da EKLEDİĞİ (+) satırlarda içerenler. Context/silinen satırlar ve önceden var olup
+#    public'te zaten bulunan içerik engellemez; yalnız bu commit'in YENİ eklediği özel içerik engellenir.
 # Yalnız uzakta henüz olmayan commit'ler denetlenir. Engellenirse push hiç yapılmaz.
 remote="$1"
 words="${PRIVATE_WORDS:-$(git rev-parse --git-common-dir)/info/private-words}"
@@ -27,9 +28,13 @@ while read -r local_ref local_sha remote_ref remote_sha; do
       fail=1
     fi
     if [ -s "$words" ]; then
-      found=$(git show --format=%B -p "$c" | grep -o -i -F -f "$words" | sort -u | tr '\n' ' ')
+      # Yalnız commit mesajı + EKLENEN (+) satırlar taranır; context/silinen satırlar DEĞİL. Böylece önceden
+      # var olup public'te zaten bulunan içerik, yeni commit'in diff bağlamında görünse de push'u engellemez;
+      # yalnız bu commit'in YENİ eklediği özel içerik engellenir.
+      taranan=$( { git show -s --format=%B "$c"; git show --format= -p "$c" | grep '^+' | grep -v '^+++ '; } )
+      found=$(printf '%s\n' "$taranan" | grep -o -i -F -f "$words" | sort -u | tr '\n' ' ')
       if [ -n "$found" ]; then
-        echo "pre-push ENGEL: $(git log -1 --format='%h %s' "$c") — özel kelime: $found" >&2
+        echo "pre-push ENGEL: $(git log -1 --format='%h %s' "$c") — özel kelime (yeni eklenen): $found" >&2
         fail=1
       fi
     fi
