@@ -559,7 +559,7 @@ def _run_job(job) -> None:
                                     except Exception:
                                         log.exception("işlem bitiş kancası hatası: %s", action)
                         # İstemci bileşeninin sürüm izi (kullanıcı isteği 2026-12-21; executor/components.py): işlem bir bileşen
-                        # kuruyorsa (katalogdaki "action") cihaza sürüm/tarih izi yazılır, God mode ▸ İstemci sekmesi okur.
+                        # kuruyorsa (katalogdaki "action") cihaza sürüm/tarih izi yazılır, ilgili eklenti ▸ İstemci sekmesi okur.
                         if result["status"] == "ok" and result.get("mark", True):
                             comp = components.for_action(action, family, disabled)
                             if comp and components.mark(t, user, password, comp, family, ev):
@@ -721,7 +721,7 @@ def _run_job(job) -> None:
             # aynı desende PARALEL toplanır (bağımsız, kısa, tek betiklik sorgular).
             now_ts = int(time.time())
             cutoff = now_ts - hwfacts.CACHE_SECONDS
-            # refresh: önbelleği atla (God mode ▸ İstemci sekmesi «Cihazdan yeniden oku» — kullanıcı isteği 2026-12-21).
+            # refresh: önbelleği atla (ilgili eklenti ▸ İstemci sekmesi «Cihazdan yeniden oku» — kullanıcı isteği 2026-12-21).
             fresh = (job["params"] or {}).get("refresh") is True
             pending = []
             for t in targets:
