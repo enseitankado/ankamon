@@ -69,10 +69,27 @@ async def _device_tcp_port_open(ip: str, port: int, limit: asyncio.Semaphore) ->
         return True
 
 
+async def _device_ssh_port_answers(ip: str, limit: asyncio.Semaphore) -> bool:
+    """SSH portunda gerçekten bir servis var mı: bağlantıyı kabul edip hiçbir şey göndermeden kapatan karşı uç SSH değildir.
+    Kapalı tahtanın ağ kartı böyle yanıt veriyor, tahta «açık» görünüyordu (kullanıcı bildirimi 2026-12-28; bkz.
+    netscan/standby_nic). Başlığı süresinde göndermeyen (yavaş, çok meşgul) cihaz eskisi gibi yanıt vermiş sayılır."""
+    async with limit:
+        try:
+            reader, writer = await asyncio.wait_for(asyncio.open_connection(ip, SSH_PORT), TIMEOUT)
+        except (OSError, asyncio.TimeoutError):
+            return False
+        try:
+            return await asyncio.wait_for(reader.read(1), TIMEOUT) != b""
+        except (OSError, asyncio.TimeoutError):
+            return True
+        finally:
+            writer.close()
+
+
 async def _probe_device_ssh_and_exporter(devices: list[dict]) -> list[tuple]:
     limit = asyncio.Semaphore(CONCURRENCY)
     results = await asyncio.gather(*(
-        asyncio.gather(_device_tcp_port_open(b["ip"], SSH_PORT, limit), _device_tcp_port_open(b["ip"], b["exporter_port"], limit))
+        asyncio.gather(_device_ssh_port_answers(b["ip"], limit), _device_tcp_port_open(b["ip"], b["exporter_port"], limit))
         for b in devices
     ))
     return [(b["id"], ssh, exporter) for b, (ssh, exporter) in zip(devices, results)]

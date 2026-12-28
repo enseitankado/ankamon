@@ -48,7 +48,7 @@ import threading
 import time
 
 from .. import db, ssh_trust
-from . import activity, discovery, flows, ifaces, load, probe, store
+from . import activity, discovery, flows, ifaces, load, probe, standby_nic, store
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("ankamon.netscan")
@@ -342,6 +342,8 @@ def _sweep_one(conn, net: dict, index: int, count: int) -> None:
     swept = len(found)
     found.update({mac: ip for mac, ip in probe.arp_verify(net["iface"], sorted(candidates), spa=spa).items() if mac not in found})
     log.info("hedefli doğrulama %s: %d aday, %d yanıt daha", net["cidr"], len(candidates), len(found) - swept)
+    # Kapalı bilgisayarın ağ kartı da ARP'ye yanıt verebilir; o cihaz çevrim içi sayılmaz (kullanıcı bildirimi 2026-12-28).
+    standby_nic.drop_standby(conn, net, found, spa=spa)
     changes = store.apply_sweep(conn, net, found)
     ms = int((time.monotonic() - started) * 1000)
     conn.execute("UPDATE net_networks SET last_scan_ms = %s WHERE id = %s", (ms, net["id"]))

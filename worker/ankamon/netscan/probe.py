@@ -150,6 +150,14 @@ def arp_verify(iface: str, ips: list[str], spa: str | None = None) -> dict[str, 
     return found
 
 
+def arp_ask(iface: str, ip: str, mac: str, spa: str | None = None) -> bool:
+    """Adresi verilen MAC'teki cihaz kullanıyor mu: ARP sorusu yayın yerine doğrudan o MAC'e gider. Aynı adresi iki cihaz
+    kullanıyorsa yayında arp-scan yalnız ilk yanıtı alır, ikincisi görünmez kalır (bkz. standby_nic.drop_standby)."""
+    out = _run(["arp-scan", "-I", iface, "-q", "-x", "-r", "2", "-t", "1000", f"--destaddr={mac}"]
+               + ([f"--arpspa={spa}"] if spa else []) + [ip], timeout=15)
+    return any(line.split("\t")[1].lower() == mac.lower() for line in out.splitlines() if line.count("\t") >= 1)
+
+
 def neighbors(iface_names: list[str]) -> dict[str, str]:
     """{mac: ip} — çekirdeğin ARP tablosunda TAMAMLANMIŞ (flags 0x2) girdiler.
 
