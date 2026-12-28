@@ -115,7 +115,7 @@ final class NetDeviceGroupsApi
 
     /**
      * Gövde: {name, ids:[…], auto?:{vendors:[…]|null, type_rule:bool}, lost_grants?:'restore'|'forget'} — ids Tüm Varlıklar'da
-     * işaretli varlıklar. auto: otomatik üyelik kuralları (bkz. autoRules; göç 092) — üyeler yazıldıktan SONRA uygulanır, grubun
+     * işaretli varlıklar (boş dizi: üyesiz grup). auto: otomatik üyelik kuralları (bkz. autoRules; göç 092) — üyeler yazıldıktan SONRA uygulanır, grubun
      * türü işaretlilerin yarıdan çoğunun türüdür. lost_grants: bu adla silinmiş grubun yetkileri (bkz. lostGrants). Arayüz grubu
      * aşama aşama kurar (ilerleme çubuğu): önce yalnız ad + üyeler, sonra PATCH ile kurallar ve yetkiler.
      * parent_id (isteğe bağlı): grup o KÖK grubun alt grubu olur (göç 095; yalnız bir düzey — tetikleyici de denetler). Ad, üst
@@ -124,7 +124,8 @@ final class NetDeviceGroupsApi
     public function createDeviceGroup(Request $request, array $user): array
     {
         $name = self::groupName($request->input('name'));
-        $ids = self::deviceIds($request->input('ids'), false);
+        // Boş liste geçerli: «Yeni grup oluştur…» üyesiz grup da kurar (kullanıcı isteği 2026-12-28). Alan yoksa yine reddedilir.
+        $ids = self::deviceIds($request->input('ids'), true);
         $parentId = self::parentId($request->input('parent_id'));
         $rules = self::autoRules($request, $user);
         $lost = self::lostGrantsChoice($request, $user);

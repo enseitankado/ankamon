@@ -1633,10 +1633,20 @@ qx.Class.define("ankamon.page.Network", {
       }
       try {
         await ankamon.io.Api.del("/network/groups/" + group.id);
-        qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "network" });
+        // Alt grup silindiyse üst grubu açılır (kullanıcı isteği 2026-12-28), kök grup silindiyse Tüm Varlıklar.
+        const parent = group.parent_id && this.__groups.some(g => g.id === group.parent_id) ? group.parent_id : 0;
+        qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, { page: "network", group: parent });
         await this.__loadGroups();
       } catch (e) {
         ankamon.ui.Dialog.error(e);
+      }
+    },
+
+    /** «Yeni grup oluştur…» (kullanıcı isteği 2026-12-28): işaretli/seçili varlıklardan bağımsız grup (SubgroupCreateWindow). */
+    __addNewGroupItem(menu) {
+      const fresh = ankamon.ui.network.SubgroupCreateWindow.newButton(this.__groupId || 0, this._user);
+      if (fresh) {
+        menu.add(fresh);
       }
     },
 
@@ -1740,14 +1750,14 @@ qx.Class.define("ankamon.page.Network", {
       const devices = this.__groupSource();
       const count = devices.length > 1 ? ` (${devices.length} cihaz)` : "";
       const menu = new qx.ui.menu.Menu();
-      const fresh = new qx.ui.menu.Button("Yeni grup…" + count);
-      fresh.setEnabled(devices.length > 0);
-      fresh.addListener("execute", () => this.__createGroup(devices));
-      menu.add(fresh);
+      this.__addNewGroupItem(menu);
       if (devices.length) {
+        const fresh = new qx.ui.menu.Button("İşaretlilerden yeni grup…" + count);
+        fresh.addListener("execute", () => this.__createGroup(devices));
+        menu.add(fresh);
         this.__addGroupItems(menu, devices, count);
       } else {
-        const none = new qx.ui.menu.Button("Önce gruba girecek varlıkları işaretleyin");
+        const none = new qx.ui.menu.Button("İşaretlilerden grup kurmak için önce varlıkları işaretleyin");
         none.setEnabled(false);
         menu.add(none);
       }
@@ -1947,6 +1957,7 @@ qx.Class.define("ankamon.page.Network", {
         addIp("⟳", "Servisleri tara" + reachCount, () => this.__scanServices(reachable));
         // Varlık grupları: Gruba ekle ▸ (var olan gruplar + yeni grup), Gruptan çıkar ▸ (bkz. __addGroupItems).
         this.__addGroupItems(menu, devices, count);
+        this.__addNewGroupItem(menu);
         // «Düzenle» → «Varlığı düzenle» (kullanıcı isteği 2026-12-15: altındaki eklenti düzenleme maddelerinden ayrılsın).
         add(ICON.edit, "Varlığı düzenle" + count, () => this.__editMany(devices));
         extEdits.forEach(item => menu.add(item));

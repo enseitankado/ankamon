@@ -1770,6 +1770,11 @@ qx.Class.define("ankamon.ui.Shell", {
       if (sub) {
         menu.add(sub);
       }
+      // Yeni grup oluştur… (kullanıcı isteği 2026-12-28): grubun üyelerinden bağımsız, boş da kurulabilen grup.
+      const fresh = ankamon.ui.network.SubgroupCreateWindow.newButton(group.id, this.__user);
+      if (fresh) {
+        menu.add(fresh);
+      }
       // «İstemci ekle…» (2026-12-20'de eklenmişti) sağ menülerden kalktı (kullanıcı isteği 2026-12-21): grup sayfasının araç
       // çubuğundaki «Ekle» düğmesinde (page.Devices addTool), istemci yine o gruba girer.
       if (this.__user.is_admin || (this.__user.features || []).includes("network.manage")) {
@@ -1925,8 +1930,12 @@ qx.Class.define("ankamon.ui.Shell", {
       try {
         await ankamon.io.Api.del("/network/groups/" + id);
         const selected = this.__tree.getSelection()[0];
-        if (selected && selected.getUserData("assetGroup") === id) {
-          this.__openPage({ page: "network" }); // silinen grubun görünümü açıktı: Varlıklar (Network'teki silmeyle aynı)
+        const current = selected && selected.getUserData("assetGroup");
+        if (group.parent_id && this.__groupInfo.has(group.parent_id)) {
+          // Alt grup silindi: etkin grup (seçim) üst grubu olur, o an hangi sayfa açıksa açık olsun (kullanıcı isteği 2026-12-28).
+          this.__openPage({ page: "devices", group: group.parent_id });
+        } else if (current === id || children.some(c => c.id === current)) {
+          this.__openPage({ page: "network" }); // silinen grubun (ya da onunla silinen alt grubunun) görünümü açıktı: Varlıklar
         }
         const data = await ankamon.io.Api.get("/network/groups");
         qx.event.message.Bus.dispatchByName(ankamon.ui.network.Ops.GROUPS_CHANGED, { groups: data.groups || [] });

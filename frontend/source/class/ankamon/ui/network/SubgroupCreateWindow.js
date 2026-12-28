@@ -33,6 +33,10 @@
  * aynı ucu kullanır (POST /network/groups {parent_id}).
  * Yetki: network.manage (Varlıklar: Yönetir) ve grupta Değiştirme — kısıtlı kullanıcı alt grupta kendisine Değiştirme yetkisi alır
  * (NetDeviceGroupsApi::createDeviceGroup, göç 103). Yalnız bir alt düzey (göç 095); varlıklar üst grupta da kalır.
+ *
+ * «Yeni grup oluştur…» (kullanıcı isteği 2026-12-28): aynı menülerde, seçili istemcilerden bağımsız yeni grup — ayrı grup ya da
+ * bulunulan kök grubun altında; hiçbir varlık işaretli gelmez, üyesiz de kurulabilir. Varlık erişimi grupla sınırlı kullanıcı yalnız
+ * alt grup kurabilir (kök grubu kısıtsız kullanıcı kurar — AssetGroupScope::guard).
  */
 qx.Class.define("ankamon.ui.network.SubgroupCreateWindow", {
   type: "static",
@@ -40,6 +44,7 @@ qx.Class.define("ankamon.ui.network.SubgroupCreateWindow", {
   statics: {
     /** Menü etiketi = araç çubuğu anahtarı (ui.devices.ActionBar ITEMS). */
     LABEL: "Alt grup oluştur…",
+    LABEL_NEW: "Yeni grup oluştur…",
 
     /** Son okunan grup listesi (ui.network.Ops.GROUPS_CHANGED): madde üst grubu ve yetkiyi beklemeden bilsin. */
     __groups: null,
@@ -98,6 +103,20 @@ qx.Class.define("ankamon.ui.network.SubgroupCreateWindow", {
       return button;
     },
 
+    /**
+     * «Yeni grup oluştur…» maddesi: seçimden bağımsızdır, seçili satır sayısı yazılmaz. Yetki atomu yoksa null.
+     * @param groupId {Integer} bulunulan grup (0: grupsuz) — pencerede «bu grubun altında» seçeneği için
+     */
+    newButton(groupId, user) {
+      if (!this.allowed(user)) {
+        return null;
+      }
+      const button = ankamon.ui.DeviceOps.menuButton("＋", this.LABEL_NEW, () => this.openNew(groupId));
+      button.setToolTipText("Seçili istemcilerden bağımsız, yeni bir grup kurar. Varlıkları pencerede işaretleyebilir ya da grubu " +
+        "boş kurup sonra doldurabilirsiniz.");
+      return button;
+    },
+
     __explain(button, group, tip) {
       const reason = this.blockedReason(group);
       button.setEnabled(!reason);
@@ -112,21 +131,13 @@ qx.Class.define("ankamon.ui.network.SubgroupCreateWindow", {
      */
     async open(groupId, preselect = []) {
       const Dialog = ankamon.ui.Dialog;
-      let group;
-      let assets;
-      try {
-        const [groupData, deviceData] = await Promise.all([
-          ankamon.io.Api.get("/network/groups"),
-          ankamon.io.Api.get("/network/devices", { network: 0 })
-        ]);
-        this.__groups = groupData.groups || [];
-        group = this.__groups.find(g => g.id === groupId);
-        const byId = new Map((deviceData.devices || []).map(d => [d.id, d]));
-        assets = group ? group.members.map(id => byId.get(id)).filter(Boolean) : [];
-      } catch (e) {
-        Dialog.error(e);
+      const data = await this.__read();
+      if (!data) {
         return;
       }
+      const group = this.__groups.find(g => g.id === groupId);
+      const byId = new Map(data.assets.map(d => [d.id, d]));
+      const assets = group ? group.members.map(id => byId.get(id)).filter(Boolean) : [];
       if (!group) {
         Dialog.alert("Bu varlık grubu artık yok (başka bir oturumda silinmiş olabilir).", this.LABEL);
         return;
@@ -140,17 +151,84 @@ qx.Class.define("ankamon.ui.network.SubgroupCreateWindow", {
         Dialog.alert(`<b>${qx.bom.String.escape(group.name)}</b> grubunda alt gruba alınabilecek varlık yok.`, this.LABEL);
         return;
       }
-      this.__show(group, assets, new Set(preselect));
+      this.__show({
+        title: `${this.LABEL.replace("…", "")} — ${group.name}`,
+        text: `<b>${qx.bom.String.escape(group.name)}</b> grubunun altında, aşağıda işaretlediğiniz varlıklardan alt grup ` +
+          "kurulur. Varlıklar bu grupta da kalır; alt grubun altına grup açılamaz.",
+        placeholder: "Alt grup adı", places: [{ id: group.id }], assets, preselect: new Set(preselect), needMembers: true
+      });
     },
 
-    __show(group, assets, preselect) {
+    /**
+     * «Yeni grup oluştur…» penceresi: bütün varlıklar listelenir, hiçbiri işaretli gelmez.
+     * @param groupId {Integer?} bulunulan grup; alt grupsa onun üst grubu «altında» seçeneği olur
+     */
+    async openNew(groupId = 0) {
+      const data = await this.__read();
+      if (!data) {
+        return;
+      }
+      const esc = qx.bom.String.escape;
+      const byId = id => this.__groups.find(g => g.id === id);
+      const current = byId(groupId);
+      const root = current && current.parent_id ? byId(current.parent_id) : current;
+      const places = data.restricted ? [] : [{ id: 0, label: "Ayrı bir grup (Ağ menüsünde, öteki gruplarla aynı düzeyde)" }];
+      // Kısıtlı kullanıcı bulunulan grupta Değiştirme yetkisi yoksa, yetkisi olan öteki kök grupların altında kurabilir.
+      const parents = data.restricted ? this.__groups.filter(g => !this.blockedReason(g)) : [root].filter(g => g && !this.blockedReason(g));
+      parents.sort((a, b) => (b === root) - (a === root) || a.name.localeCompare(b.name, "tr"))
+        .forEach(g => places.push({ id: g.id, label: `«${esc(g.name)}» grubunun altında (alt grup)` }));
+      if (!places.length) {
+        ankamon.ui.Dialog.alert("Varlık erişiminiz gruplarla sınırlı: yeni grubu yalnız «Değiştirme» yetkiniz olan bir grubun altında " +
+          "kurabilirsiniz (Kullanıcılar ▸ varlık grubu yetkileri).", this.LABEL_NEW);
+        return;
+      }
+      this.__show({
+        title: this.LABEL_NEW.replace("…", ""),
+        text: "Yeni grup, seçili istemcilerden bağımsız kurulur. Aşağıdan varlık işaretlemek isteğe bağlıdır: boş kurulan gruba " +
+          "varlıklar sonradan Varlıklar ▸ Gruba ekle ile eklenir. Varlıklar bulundukları gruplarda da kalır.",
+        placeholder: "Grup adı", places, assets: data.assets, preselect: new Set(), needMembers: false
+      });
+    },
+
+    /** Gruplar ve varlıklar o anki haliyle. @return {Promise<Map|null>} {assets, restricted}; okunamadıysa null (hata gösterilir) */
+    async __read() {
+      try {
+        const [groupData, deviceData] = await Promise.all([
+          ankamon.io.Api.get("/network/groups"),
+          ankamon.io.Api.get("/network/devices", { network: 0 })
+        ]);
+        this.__groups = groupData.groups || [];
+        return { assets: deviceData.devices || [], restricted: groupData.can_auto_rules === false };
+      } catch (e) {
+        ankamon.ui.Dialog.error(e);
+        return null;
+      }
+    },
+
+    /**
+     * @param spec {Map} {title, text (HTML), placeholder, places: [{id: üst grup ya da 0, label: HTML}] (birden çoksa sorulur),
+     *   assets, preselect: Set, needMembers: en az bir varlık şart mı}
+     */
+    __show({ title, text, placeholder, places, assets, preselect, needMembers }) {
       const esc = qx.bom.String.escape;
       const Ops = ankamon.ui.network.Ops;
-      const win = ankamon.ui.Dialog.window(`${this.LABEL.replace("…", "")} — ${group.name}`, 520);
-      win.add(new qx.ui.basic.Label(`<b>${esc(group.name)}</b> grubunun altında, aşağıda işaretlediğiniz varlıklardan alt grup ` +
-        "kurulur. Varlıklar bu grupta da kalır; alt grubun altına grup açılamaz.").set({ rich: true, wrap: true }));
-      const name = new qx.ui.form.TextField("").set({ placeholder: "Alt grup adı" });
+      const win = ankamon.ui.Dialog.window(title, 520);
+      win.add(new qx.ui.basic.Label(text).set({ rich: true, wrap: true }));
+      const name = new qx.ui.form.TextField("").set({ placeholder });
       win.add(name);
+      const place = new qx.ui.form.RadioGroup();
+      if (places.length > 1) {
+        const where = new qx.ui.container.Composite(new qx.ui.layout.VBox(4));
+        places.forEach(p => {
+          const radio = new qx.ui.form.RadioButton(p.label);
+          radio.getChildControl("label").setRich(true);
+          radio.setUserData("place", p.id);
+          place.add(radio);
+          where.add(radio);
+        });
+        win.add(where);
+      }
+      const parentId = () => (places.length > 1 ? place.getSelection()[0].getUserData("place") : places[0].id);
 
       const tools = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
       const filter = new qx.ui.form.TextField("").set({ placeholder: "Süz…" });
@@ -208,7 +286,7 @@ qx.Class.define("ankamon.ui.network.SubgroupCreateWindow", {
           return;
         }
         const members = checked();
-        if (!members.length) {
+        if (needMembers && !members.length) {
           ankamon.ui.Dialog.alert("Alt gruba girecek en az bir varlık işaretleyin.", this.LABEL);
           return;
         }
@@ -218,7 +296,9 @@ qx.Class.define("ankamon.ui.network.SubgroupCreateWindow", {
         busy = true;
         ok.setEnabled(false);
         try {
-          const res = await ankamon.io.Api.post("/network/groups", { name: value, ids: members.map(a => a.id), parent_id: group.id });
+          const parent = parentId();
+          const res = await ankamon.io.Api.post("/network/groups", Object.assign({ name: value, ids: members.map(a => a.id) },
+            parent ? { parent_id: parent } : {}));
           win.close();
           await this.__afterCreate(res.id);
         } catch (e) {
@@ -241,7 +321,7 @@ qx.Class.define("ankamon.ui.network.SubgroupCreateWindow", {
       win.open();
     },
 
-    /** Sol menü yeni alt grupla beklemeden eşitlenir ve alt grubun sayfası açılır (sayaçla eşitlenmeyi beklemez). */
+    /** Sol menü yeni grupla beklemeden eşitlenir ve grubun sayfası açılır (sayaçla eşitlenmeyi beklemez). */
     async __afterCreate(id) {
       try {
         const groups = (await ankamon.io.Api.get("/network/groups")).groups || [];
