@@ -32,16 +32,21 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\Auth;
 use Ankamon\Core\BackupPolicy;
+use Ankamon\Core\BackupSections;
 use Ankamon\Core\DataStores;
 use Ankamon\Core\Request;
+use Ankamon\Core\RestoreOps;
 use Ankamon\Core\Settings;
+use Ankamon\Core\Storage;
 
 /**
  * Sistem ▸ Yedekler (kullanıcı isteği 2026-11-12): Ankamon'daki bütün yedeklemelerin tek kontrol paneli — plan
  * (aç/kapa, zamanlama, saklama), son sonuçlar, "Şimdi al" ve veri depolarının hangi yedeğe girdiği. Yedekleri
  * docker/backup/backup.sh (root) alır; plan settings.backup_policy, anlık istek settings.backup_run, son sonuçlar
  * /run/ankamon/backup-status.json, dosya listesi /run/ankamon/backups.json. Dosyaların kendisi Disk kullanımı ▸ Yedekler'de.
+ * Geri dönme ve başka yerdeki kopya (kullanıcı isteği 2026-12-29): Api\RestoreApi.
  */
 final class BackupsApi
 {
@@ -50,7 +55,7 @@ final class BackupsApi
     /** Yedek türleri; dosya önekleri (grafana yapılandırmayla birlikte alınır). */
     private const KINDS = ['config' => ['config', 'grafana'], 'full' => ['full'], 'files' => ['files'], 'home' => []];
 
-    public function index(): array
+    public function index(Request $request, array $user): array
     {
         $status = self::json(self::STATUS);
         $summary = self::json(self::SUMMARY);
@@ -72,6 +77,7 @@ final class BackupsApi
             }
         }
         $files['home'] = $home;
+        $owner = $user['username'] === Auth::ADMIN_USERNAME;
         return [
             'policy' => BackupPolicy::get(),
             'defaults' => BackupPolicy::defaults(),
@@ -79,7 +85,13 @@ final class BackupsApi
             'status' => $status ?: null,
             'files' => $files ?: new \stdClass(),
             // Yedek noktaları, yeniden eskiye (kullanıcı isteği 2026-12-29; docker/backup/yedek_noktasi.py ozet).
-            'points' => $summary['noktalar'] ?? [],
+            'points' => $points = $summary['noktalar'] ?? [],
+            // Bölüm bölüm yedek durumu, kopya yeri, kurtarma parolası ve son geri dönüş (Core\RestoreOps; işlemler: Api\RestoreApi).
+            'sections' => BackupSections::all($points),
+            'restore' => RestoreOps::overview($owner),
+            'owner' => $owner,
+            'next' => self::nextFull(BackupPolicy::get()),
+            'disk' => Storage::diskSpace(),
             'dir' => $summary['dir'] ?? '/data/backups',
             'stores' => DataStores::all(),
         ];
@@ -121,6 +133,16 @@ final class BackupsApi
         Settings::set('backup_run', ['kinds' => $kinds] + $pendingId);
         Audit::log($user, $request, 'backups.run', $kind);
         return ['ok' => true, 'queued' => $kinds];
+    }
+
+    /** Sıradaki günlük yedeğin zamanı (epoch); plan kapalıysa null. */
+    private static function nextFull(array $policy): ?int
+    {
+        if (!$policy['full']['enabled']) {
+            return null;
+        }
+        $at = strtotime('today ' . $policy['full']['at']);
+        return $at > time() ? $at : strtotime('tomorrow ' . $policy['full']['at']);
     }
 
     private static function json(string $path): array

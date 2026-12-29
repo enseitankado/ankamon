@@ -107,26 +107,14 @@ delete_logqueue() {
     echo "$n"
 }
 
-# export isteği (Disk kullanımı ▸ İndir): ilk satır tür (backups|logqueue), kalanlar adlar (silmedeki biçim).
-# İndirme dosyasını EXPORTS'a hazırlar ve adını basar; bir şey yoksa boş satır. Tek yedek dosyası kopyalanır (sabit bağlantı asıl
-# yedeğin izinlerini de açıyordu, eski tarihli olduğundan da indirilmeden silinebiliyordu), birden çoğu tar ile; kuyruk tar.gz ile (dosyalar root'a ait, 0600).
+# export isteği (Disk kullanımı ▸ İndir): ilk satır tür (logqueue), kalanlar adlar (silmedeki biçim).
+# İndirme dosyasını EXPORTS'a hazırlar ve adını basar; bir şey yoksa boş satır. Kuyruk tar.gz ile (dosyalar root'a ait, 0600). Yedekler
+# buradan çıkmaz: kurtarma parolasıyla kilitlenerek restore-ops'ta hazırlanır (worker/ankamon/restorepoint/package.py).
 export_files() {
     read -r kind
     id="$(date +%Y%m%d-%H%M%S)-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
     list=$(mktemp)
     case "$kind" in
-        backups)
-            while read -r name; do backup_files "$name"; done | sort -u > "$list"
-            count=$(wc -l < "$list")
-            if [ "$count" -eq 1 ]; then
-                f=$(cat "$list")
-                out="$id-$(basename "$f")"
-                cp "$f" "$EXPORTS/$out" || { rm -f "$EXPORTS/$out"; log "indirme hazırlanamadı: $out" >&2; }
-            elif [ "$count" -gt 1 ]; then
-                out="$id-yedekler.tar"
-                sed 's|.*/||' "$list" | tar -cf "$EXPORTS/$out" -C "$BACKUPS" -T -
-            fi
-            ;;
         logqueue)
             while read -r name; do
                 if [ "$name" = live ]; then

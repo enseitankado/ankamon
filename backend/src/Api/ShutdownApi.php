@@ -34,6 +34,7 @@ use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Db;
 use Ankamon\Core\Request;
+use Ankamon\Core\RestoreOps;
 use Ankamon\Core\Shutdown;
 
 /**
@@ -84,6 +85,7 @@ final class ShutdownApi
         if (Shutdown::active()) {
             throw new ApiError(409, 'Kapatma zaten sürüyor.');
         }
+        RestoreOps::guard('bitince kapatabilirsiniz.');
         if (!Shutdown::ready()) {
             throw new ApiError(503, 'Kapatma yürütücüsü (shutdown-ops servisi) çalışmıyor; Sistem ▸ Altyapı ▸ Servisler\'e bakın.');
         }

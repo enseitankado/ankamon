@@ -157,7 +157,7 @@ def _run_all(p: Progress, point: points.Point, req: dict) -> None:
     databases.load_side(point.path("grafana"), "grafana_geri", owner="grafana", cancel=p.check_cancel)
     skipped = datadirs.extract(point.path("files"), cancel=p.check_cancel) if point.has("files") else 0
     keys = _other_server_keys(point, req)
-    result = databases.neutralise("ankamon_geri")
+    result = databases.neutralise("ankamon_geri", str(req.get("kim") or ""), str(req.get("ip") or ""), point.stamp)
     bad, total = databases.secrets_readable("ankamon_geri", keys["cred.key"].decode().strip() if keys else ssh_trust.cred_key())
     result |= {"okunamayan_parola": bad, "parola": total, "atlanan_dosya": skipped, "yeni_sunucu": _foreign(point), "anahtar": bool(keys),
                "eksik_eklenti": point.missing_extensions(), "saklama": _retention_note(point)}

@@ -145,7 +145,7 @@ def stamp_text(stamp: str) -> str:
     """20261229-033000 → 29 Aralık 2026 03.30"""
     months = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık")
     at = datetime.datetime.strptime(stamp, "%Y%m%d-%H%M%S")
-    return f"{at.day} {months[at.month - 1]} {at.year} {at:%H.%M}"
+    return f"{at.day} {months[at.month - 1]} {at.year} {at:%H:%M}"
 
 
 def size_text(n: float) -> str:

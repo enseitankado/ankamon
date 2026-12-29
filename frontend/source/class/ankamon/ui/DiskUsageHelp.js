@@ -302,22 +302,19 @@ qx.Class.define("ankamon.ui.DiskUsageHelp", {
           };
         case "backups":
           return {
-            verdict: ["mid", "Kontrolsüz büyüyüp diski doldurur mu? Dosya sayısı sınırlı, boyut değil.",
-              `En çok <b>${esc(env("BACKUP_KEEP_FULL", "7"))} tam</b> ve <b>${esc(env("BACKUP_KEEP_CONFIG", "28"))} yapılandırma</b> ` +
-              "(ve Grafana) yedeği tutulur; yenisi alınınca en eskiler silinir. Ama tam yedek logları ve sensör verisini içerdiğinden " +
-              "veriyle birlikte büyür; yer ≈ tam yedek sayısı × son tam yedek boyutu. Yedek almadan önce boş alan denetlenmez."],
+            verdict: ["mid", "Kontrolsüz büyüyüp diski doldurur mu? Yedek sayısı sınırlı, boyut değil.",
+              "Kaç yedek saklanacağı <b>Sistem ▸ Yedekler ▸ Ayrıntılar</b>'dan ayarlanır; yenisi alınınca en eskiler silinir. Tam yedek logları ve " +
+              "sensör verisini de içerdiğinden veriyle birlikte büyür. Yer yetmezse yedek alınmaz, durumu Yedekler ekranında görünür."],
             rows: [
-              ["Ne?", "Veritabanı yedekleri (<code>pg_dump</code>, sıkıştırılmış). Tam: loglar + sensör dahil; Yapılandırma: cihazlar, " +
-                "kullanıcılar, ayarlar (log/sensör hariç); Grafana: panolar."],
-              ["Nerede?", "Sunucuda <code>data/backups</code>."],
-              ["Ne zaman?", `Yapılandırma + Grafana her <b>${esc(env("BACKUP_CONFIG_EVERY_HOURS", "6"))} saatte</b>; ` +
-                `tam yedek her gün <b>${esc(env("BACKUP_FULL_AT", "03:30"))}</b>'te (kaçırılırsa açılınca).`],
-              ["Saklama", `Son ${esc(env("BACKUP_KEEP_FULL", "7"))} tam, son ${esc(env("BACKUP_KEEP_CONFIG", "28"))} yapılandırma ve ` +
-                `son ${esc(env("BACKUP_KEEP_CONFIG", "28"))} Grafana yedeği (<code>BACKUP_KEEP_FULL</code>, <code>BACKUP_KEEP_CONFIG</code>).`]
+              ["Ne?", "Ankamon'un kendi yedekleri. Tam yedek ayarları, kayıtları, logları, ölçümleri ve dosyaları birlikte alır, alınınca açılıp denetlenir. " +
+                "Yapılandırma yedeği daha sık alınır; log ve sensör verisi içermez."],
+              ["Nerede?", "Bu bilgisayarın diskinde. Başka yerdeki kopyalar burada listelenmez."],
+              ["Silme", "Bir yedeğin parçaları birlikte silinir. En yeni sağlam yedek silinemez."],
+              ["İndirme", "Yalnız ankamon hesabıyla, kurtarma parolasıyla kilitli tek dosya olarak."]
             ],
             todo: [
-              "Disk daralırsa eski tam yedekleri silin ya da <code>BACKUP_KEEP_FULL</code>'u küçültün.",
-              "Yedeklerin başka bir diskte de durması önerilir (aynı diskteki yedek disk arızasına karşı korumaz)."
+              "Disk daralırsa eski tam yedekleri silin ya da saklanan yedek sayısını azaltın.",
+              "Başka yerde kopyası yoksa Sistem ▸ Yedekler'den kopya yeri ekleyin: aynı diskteki yedek disk arızasına karşı korumaz."
             ]
           };
         default:

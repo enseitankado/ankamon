@@ -112,6 +112,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         tech.push("Son deneme: " + new Date().toLocaleTimeString("tr-TR"));
         text("boot-down-tech", tech.join("\n"));
         countdown();
+        // Yedeğe dönüş sürüyorsa nedeni o (Sistem ▸ Yedekler; durum oturumsuz okunur).
+        fetch("/restore-status", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; }).then(function (s) {
+          if (s && s.kapsam === "hepsi" && (s.evre === "takas" || s.evre === "acilis")) {
+            text("boot-down-title", "Ankamon bir yedeğe dönüyor.");
+            text("boot-down-why", "Birkaç dakika içinde açılır; bu sayfa kendiliğinden yenilenir. Bilgisayarı kapatmayın.");
+          }
+        }).catch(function () { /* sunucu kapalı: ilk açıklama kalır */ });
       }
       function countdown() {
         clearInterval(tick);

@@ -190,6 +190,12 @@ qx.Class.define("ankamon.ui.Login", {
      * oturumsuz okunur (/shutdown-status): PHP durmuş olsa da çalışır. Oturumu kapatılmışsa (setNotice) o ileti yeter.
      */
     async __checkShutdown() {
+      const restore = await ankamon.ui.backup.RestoreProgress.loginNotice();
+      if (restore && !this.isDisposed() && !this.__notice.isVisible()) {
+        this.__notice.setValue(restore);
+        this.__notice.show();
+        return;
+      }
       const r = await ankamon.ui.system.ShutdownProgress.fetchStatus();
       const d = r.ok ? r.data : null;
       if (!d || !ankamon.ui.system.ShutdownProgress.ACTIVE.includes(d.phase) || this.__notice.isVisible()) {

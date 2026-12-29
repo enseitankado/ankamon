@@ -74,6 +74,14 @@ final class BackupStatsApi
         ] + \Ankamon\Core\BackupPolicy::summaryFields(); // saklama sayıları Sistem ▸ Yedekler planından
     }
 
+    /** Diskteki yedek dosyalarının adları; $kind verilirse yalnız o tür. @return list<string> */
+    public static function names(?string $kind = null): array
+    {
+        $data = json_decode((string) @file_get_contents(self::SUMMARY), true);
+        $names = array_map(static fn($f) => (string) $f['name'], is_array($data) ? ($data['files'] ?? []) : []);
+        return array_values(array_filter($names, static fn($n) => preg_match(self::NAME, $n) && ($kind === null || str_starts_with($n, "$kind-"))));
+    }
+
     /**
      * Kalıcı silme: names (virgüllü dosya adları), kind (full|config|grafana — o türün TÜM dosyaları;
      * servis o anki dosyaları siler, arayüzdeki liste eskimiş olsa bile) ya da all=1 (TÜM yedekler). Son sağlam yedek

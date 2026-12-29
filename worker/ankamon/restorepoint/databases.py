@@ -171,7 +171,7 @@ def secrets_readable(name: str, cred_key: str) -> tuple[int, int]:
     return bad, total
 
 
-def neutralise(name: str) -> dict:
+def neutralise(name: str, who: str = "", ip: str = "", target: str = "") -> dict:
     """Geri dönen veritabanı gerçek cihazlarda eski işleri başlatmasın: bekleyen/süren görevler kapanır, geçmiş zamanlamalar yeniden
     hesaplanır, «cihaz açılınca» görevleri durdurulur, oturumlar düşer. ankamon hesabının ŞİMDİKİ parolası korunur (eski parola
     unutulmuşsa sahibi dışarıda kalmasın)."""
@@ -188,6 +188,9 @@ def neutralise(name: str) -> dict:
         c.execute("UPDATE user_schedule_runs SET notify_pending = false WHERE notify_pending")
         c.execute("DELETE FROM settings WHERE key = 'backup_run'")
         c.execute("DELETE FROM sessions")
+        # Canlıdaki denetim kaydı geri dönüşle birlikte gider; dönülen veritabanı da kimin döndürdüğünü bilsin.
+        c.execute("INSERT INTO audit_log (user_id, username, action, target, detail, ip) VALUES ((SELECT id FROM users WHERE username = %s), %s,"
+                  " 'backups.restore', %s, '{}'::jsonb, NULLIF(%s, ''))", (who, who, target, ip))
         if current:
             c.execute("UPDATE users SET password_hash = %s, is_active = true WHERE username = 'ankamon'", (current["password_hash"],))
     return {"gorev": jobs, "zamanlama": waiting}

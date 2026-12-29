@@ -36,6 +36,7 @@ use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
+use Ankamon\Core\RestoreOps;
 use Ankamon\Core\ScreenConsent;
 use Ankamon\Core\Storage;
 
@@ -82,7 +83,8 @@ final class StorageExportApi
             'ntfy' => $this->named($request, 'ntfy', 'ntfy_messages', 'rule_name',
                 'sent_at, rule_name, topic, title, body, device_id, kind, status, error', 'sent_at'),
             'screenshots' => $this->screenshots($request),
-            'backups' => $this->rootExport('backups', self::backupNames($request)),
+            // Yedekte cihaz parolaları da var: Ankamon'un dışına yalnız kurtarma parolasıyla kilitli çıkar (kullanıcı isteği 2026-12-29).
+            'backups' => RestoreApi::sendFile((string) RestoreOps::call('package', ['dosyalar' => self::backupNames($request)], 900)['dosya']),
             'queue' => $this->rootExport('logqueue', self::queueNames($request)),
             default => throw ApiError::badRequest('Bilinmeyen veri türü: ' . $mode),
         };
@@ -94,20 +96,23 @@ final class StorageExportApi
 
     /**
      * İndirmek görmektir (yetki denetimi 2026-12-24): «Disk kullanımı: Yönetir» (logs.manage) silmeye yeter, ama dosyanın içeriğini
-     * kullanıcı asıl sayfasında göremiyorsa buradan da indiremez. Veritabanı yedekleri (cihaz parolalarını da taşır) ve başkalarının
-     * görev kayıtları yalnız yöneticide; log kuyruğu bütün tesisin ham logudur. Arayüz aynı eşlemeyle düğmeyi gizler
+     * kullanıcı asıl sayfasında göremiyorsa buradan da indiremez. Veritabanı yedekleri (cihaz parolalarını da taşır) yalnız ankamon
+     * hesabında, başkalarının görev kayıtları yalnız yöneticide; log kuyruğu bütün tesisin ham logudur. Arayüz aynı eşlemeyle düğmeyi gizler
      * (ui.DiskUsageTab EXPORT_NEEDS).
      */
     private const NEEDS = [
         'system' => ['logs.system'], 'command' => ['logs.command'], 'metrics' => ['metrics'], 'diagnose' => ['diagnose'],
         'chat' => ['logs'], 'movements' => ['logs', 'logs.system', 'logs.command'], 'ntfy' => ['anomalies.notify'],
-        'screenshots' => ['logs', 'screen'], 'queue' => ['logs.system', 'logs.command'], 'jobs' => null, 'backups' => null,
+        'screenshots' => ['logs', 'screen'], 'queue' => ['logs.system', 'logs.command'], 'jobs' => null, 'backups' => null,   // backups: RestoreOps::requireOwner
     ];
 
     private static function need(string $mode, array $user): void
     {
         if (!array_key_exists($mode, self::NEEDS)) {
             throw ApiError::badRequest('Bilinmeyen veri türü: ' . $mode);
+        }
+        if ($mode === 'backups') {
+            RestoreOps::requireOwner($user);
         }
         if (self::NEEDS[$mode] === null && empty($user['is_admin'])) {
             throw ApiError::forbidden('Bu verileri yalnız yönetici indirebilir.');
@@ -296,17 +301,15 @@ final class StorageExportApi
         header('X-Accel-Redirect: /_exports/' . rawurlencode($file));
     }
 
-    /** Yedekler sekmesinin kapsamı → storage-ops satırları (BackupStatsApi::delete ile aynı doğrulama). */
+    /** Yedekler sekmesinin kapsamı → dosya adları (BackupStatsApi::delete ile aynı doğrulama). */
     private static function backupNames(Request $request): array
     {
-        if ($request->query('all') === '1') {
-            return ['*'];
-        }
-        if (($kind = $request->query('kind')) !== null) {
-            if (!in_array($kind, BackupStatsApi::KINDS, true)) {
+        $kind = $request->query('kind');
+        if ($request->query('all') === '1' || $kind !== null) {
+            if ($kind !== null && !in_array($kind, BackupStatsApi::KINDS, true)) {
                 throw ApiError::badRequest('Geçersiz yedek türü: ' . $kind);
             }
-            return ["$kind:*"];
+            return BackupStatsApi::names($kind) ?: throw ApiError::notFound('İndirilecek dosya bulunamadı.');
         }
         $names = array_values(array_unique(array_filter(explode(',', (string) $request->query('names', '')))));
         foreach ($names as $name) {

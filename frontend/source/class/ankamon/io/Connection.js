@@ -97,14 +97,16 @@ qx.Class.define("ankamon.io.Connection", {
       if (up) {
         this.__restore();
       } else if (this.__since) {
-        this.__show();
         this.__later(this.PROBE_MS);
+        this.__show(await ankamon.ui.backup.RestoreProgress.isReplacing());
       }
     },
 
-    __show() {
-      if (!this.__notice && !ankamon.ui.system.RestartNotice.isOpen()) {
-        this.__notice = ankamon.ui.Toast.show("Sunucuya ulaşılamıyor. Bağlantı gelince sayfa kendiliğinden yenilenir; ekrandaki bilgiler eski olabilir.",
+    /** @param restoring {Boolean} Ankamon bir yedeğe dönüyor (nedeni bu; ilerleme penceresi açık olan sekmede ayrıca söylenmez) */
+    __show(restoring) {
+      if (this.__since && !this.__notice && !ankamon.ui.system.RestartNotice.isOpen() && !ankamon.ui.backup.RestoreProgress.isOpen()) {
+        this.__notice = ankamon.ui.Toast.show(restoring ? "Ankamon bir yedeğe dönüyor. Birkaç dakika içinde açılır; o zaman yeniden giriş yapın."
+          : "Sunucuya ulaşılamıyor. Bağlantı gelince sayfa kendiliğinden yenilenir; ekrandaki bilgiler eski olabilir.",
           { kind: "warn", sticky: true, action: { label: "Yeniden dene", run: () => this.__retry() } });
       }
     },
