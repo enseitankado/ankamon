@@ -56,6 +56,9 @@ import time
 DAMGA = re.compile(r"[0-9]{8}-[0-9]{6}")
 PARCALAR = {"full": "dump", "grafana": "dump", "files": "tar.gz"}  # noktanın parçaları: önek → uzantı
 UYGULAMA = "/opt/ankamon"
+GIRIS_ANAHTARI = "/data/ssh/ankamon_ed25519.pub"
+KAYNAKLAR = ("plan", "elle", "geri-donus")  # nokta nasıl alındı; geri-donus: geri dönmeden önceki durum (worker/ankamon/restorepoint)
+GERI_DONUS_GUN = 7  # geri dönmeden önce alınan nokta bu süre budanmaz: pişman olan ona dönebilsin
 SAATI_ILERI = 120  # son deneme bundan çok ilerideyse saat geri alınmıştır; o kayda bakılmaz (sn)
 
 
@@ -172,6 +175,7 @@ VERITABANI = """SELECT json_build_object(
   'postgresql', current_setting('server_version'),
   'timescaledb', (SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'),
   'gocler', (SELECT json_agg(name ORDER BY name) FROM schema_migrations),
+  'boyut', pg_database_size('ankamon'),
   'satirlar', json_build_object('users', (SELECT count(*) FROM users), 'devices', (SELECT count(*) FROM devices),
     'net_devices', (SELECT count(*) FROM net_devices), 'jobs', (SELECT count(*) FROM jobs)))"""
 
@@ -183,6 +187,15 @@ def veritabani_bilgisi() -> dict:
         return json.loads(r.stdout) if r.returncode == 0 else {}
     except ValueError:
         return {}
+
+
+def anahtar_izi() -> str:
+    """Cihazlara giriş anahtarının izi: yedek başka bir Ankamon kurulumundan mı, geri dönerken buna bakılır."""
+    try:
+        with open(GIRIS_ANAHTARI, encoding="ascii") as f:
+            return hashlib.sha256(f.read().split()[1].encode()).hexdigest()[:16]
+    except (OSError, IndexError):
+        return ""
 
 
 def yaz(dizin: str, damga: str) -> tuple[bool, str]:
@@ -199,7 +212,8 @@ def yaz(dizin: str, damga: str) -> tuple[bool, str]:
             hatalar.append(f"{ad}: {neden}")
         dosyalar.append({"ad": ad, "tur": onek, "boyut": os.path.getsize(yol), "sha256": ozeti(yol)})
     bildirim = {
-        "bicim": 1, "damga": damga, "alindi": int(time.time()), "dosyalar": dosyalar,
+        "bicim": 1, "damga": damga, "alindi": int(time.time()), "dosyalar": dosyalar, "anahtar_izi": anahtar_izi(),
+        "kaynak": os.environ.get("NOKTA_KAYNAK") if os.environ.get("NOKTA_KAYNAK") in KAYNAKLAR else "plan",
         "dosya_deposu": any(d["tur"] == "files" for d in dosyalar),
         "denetim": {"saglam": not hatalar, "zaman": int(time.time()), "ileti": "; ".join(hatalar)[:500]},
         "surumler": surumler(), "veritabani": veritabani_bilgisi(),
@@ -219,13 +233,18 @@ def yaz(dizin: str, damga: str) -> tuple[bool, str]:
 def buda(dizin: str, tur: str, adet: int, yeni: str) -> list[str]:
     """Türün en yeni `adet` yedeği kalır. Yeni alınan (saat geri gitmiş olsa da) ve son sağlam nokta silinmez; noktanın parçaları
     tam yedekle birlikte yaşar: pano ve dosya yedeklerinin kendi sayısı onları silmez."""
-    noktalar = {n["damga"] for n in bildirimler(dizin)}
+    hepsi = bildirimler(dizin)
+    noktalar = {n["damga"] for n in hepsi}
     nokta = son_saglam(dizin)
+    taze = time.time() - GERI_DONUS_GUN * 86400
+    guvenlik = {n["damga"] for n in hepsi if n.get("kaynak") == "geri-donus" and n.get("alindi", 0) > taze and n["damga"] != yeni}
     kalsin = {yeni} | ({nokta["damga"]} if nokta else set())
     uzanti = PARCALAR.get(tur, "dump")
     adaylar = damgalar(dizin, tur, uzanti)
     if tur != "full":
         adaylar = [d for d in adaylar if d not in noktalar]
+    else:
+        adaylar = [d for d in adaylar if d not in guvenlik]   # sayıya da girmez: olağan yedekleri eritmesin
     silinen = []
     for damga in adaylar[max(adet, 1):]:
         if damga in kalsin:
@@ -261,6 +280,9 @@ def ozet(dizin: str) -> dict:
             "damga": n["damga"], "alindi": n.get("alindi", 0), "boyut": sum(d["boyut"] for d in n["dosyalar"]),
             "saglam": bool(denetim.get("saglam")) and not eksik, "dosya_deposu": bool(n.get("dosya_deposu")),
             "ileti": f"silinmiş ya da değişmiş: {', '.join(eksik)}" if eksik else denetim.get("ileti", ""),
+            "kaynak": n.get("kaynak", "plan"), "satirlar": (n.get("veritabani") or {}).get("satirlar") or {},
+            "surum": ((n.get("surumler") or {}).get("ankamon") or {}).get("version", ""),
+            "eklentiler": sorted((n.get("surumler") or {}).get("eklentiler") or {}),
         })
     return {"noktalar": noktalar, "korunan": korunan(dizin)}
 

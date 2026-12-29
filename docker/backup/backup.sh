@@ -46,6 +46,8 @@ HERE=$(dirname "$0")
 STATUS=/run/ankamon/backup-status.json
 HOME_BACKUPS=/data/home-backups
 SONUCLAR="$DIR/son-sonuclar.json"
+# Geri dönüş motoruyla (worker/ankamon/restorepoint) ortak kilit: geri dönülürken yedek alınmaz, yedek alınırken geri dönülmez.
+KILIT=/run/ankamon/backup.lock
 mkdir -p "$DIR"
 
 log() { echo "$(date '+%F %T') $*"; }
@@ -244,6 +246,21 @@ home_backup() {
 # Yedekler sekmesinin okuduğu özet (/run/ankamon/backups.json; silen storage-ops servisi de aynı betiği çağırır).
 write_summary() { sh "$HERE/summary.sh"; }
 
+# backup.sh nokta geri-donus: geri dönmeden önce şu anki durumun yedek noktası (kullanıcı isteği 2026-12-29). Kilit çağıranda;
+# dosya deposu yedeği planda kapalı olsa da alınır. Hata iletisi stderr'e, çıkış kodu 1.
+if [ "${1:-}" = nokta ]; then
+    export NOKTA_KAYNAK="${2:-geri-donus}"
+    read_policy
+    FILES_ON=1
+    ERR=""
+    full_backup && grep -q denetlendi /tmp/backup.msg
+    nokta_sonucu=$?
+    write_summary
+    [ "$nokta_sonucu" = 0 ] || echo "${ERR:-$(cat /tmp/backup.msg)}" >&2
+    exit "$nokta_sonucu"
+fi
+exec 9>"$KILIT"
+flock 9
 rm -f "$DIR"/*.tmp
 chmod 600 "$DIR"/*.dump "$DIR"/*.tar.gz 2>/dev/null
 if [ -f "$SONUCLAR" ]; then
@@ -256,8 +273,11 @@ last_home=0
 read_policy
 log "yedekleme başladı (yapılandırma: ${CONFIG_EVERY} saatte bir, yedek noktası: her gün ${FULL_AT})"
 write_status
+flock -u 9
 tick=0
 while true; do
+    flock -n 9 || { sleep 5; continue; }   # yedekten dönülüyor
+    [ -f /run/ankamon/db-ready ] || { flock -u 9; sleep 5; continue; }
     read_policy
     # "Şimdi al" istekleri (Sistem ▸ Yedekler, Sistem ▸ Kapat): settings.backup_run = {"kinds": [...], "request": "<kimlik>"?}
     # — okunurken silinir. Kimlik varsa türlerin hepsi bitince durum dosyasına yazılır (DONE_REQUEST).
@@ -275,7 +295,9 @@ print(r if re.fullmatch(r"[A-Za-z0-9-]{1,64}", r) else "")' 2>/dev/null)
     case " $kinds " in *" full "*) [ "$FILES_ON" = 1 ] && kinds=$(echo " $kinds " | sed 's/ files / /') ;; esac   # nokta dosyaları da alır
     for k in $kinds; do
         log "elle istenen yedek: $k"
+        NOKTA_KAYNAK=elle; export NOKTA_KAYNAK
         run "$k"
+        unset NOKTA_KAYNAK
         write_summary
     done
     if [ -n "$request" ]; then
@@ -302,5 +324,6 @@ print(r if re.fullmatch(r"[A-Za-z0-9-]{1,64}", r) else "")' 2>/dev/null)
         write_summary
     fi
     tick=$((tick + 1))
+    flock -u 9
     sleep 10
 done
