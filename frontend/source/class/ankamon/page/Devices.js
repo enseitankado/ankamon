@@ -54,7 +54,7 @@ qx.Class.define("ankamon.page.Devices", {
   /**
    * @param user {Map} oturum kullanıcısı
    * @param embed {Map?} Ağ ▸ Varlıklar'ın ekran görünümü bu sayfayı gömer (kullanıcı isteği 2026-12-11 — kod kopyalanmaz):
-   *   {barHost: araç çubuğunun ekleneceği kap, assets: () → {rank: Map(cihaz kaydı → Varlıklar'daki sırası), sorted: sütunla sıralı mı,
+   *   {barHost: araç çubuğunun ekleneceği kap, counts: () → araç çubuğundaki sayılar (Varlıklar'ın listesinden), assets: () → {rank: Map(cihaz kaydı → Varlıklar'daki sırası), sorted: sütunla sıralı mı,
    *   live: ölçüm sütunuyla mı sıralı (o zaman rank varsayılan sıradır, sorted false)},
    *   onList: () → Liste düğmesine basıldı, onSelect: () → kutucuk seçimi değişti (Varlıklar'ın «Grup oluştur» düğmesi sayıyı gösterir)}
    */
@@ -64,7 +64,7 @@ qx.Class.define("ankamon.page.Devices", {
     this.__whoamiState = ankamon.page.Devices.TILE_STATES;
     // Üstteki düğme satırı (Yenile, Tümünü işaretle, İşaretleri kaldır, Ekle, Düzenle, Sil, Komut çalıştır,
     // Yansıt, Kapat, Uyandır) kaldırıldı (kullanıcı isteği): hepsi satır/kutucuk sağ menüsünde (bkz.
-    // __rowMenu — işaretleme orada; «Varlık ekle…» yalnız araç çubuğunun Varlık düğmesinde); sayfa REFRESH_MS'de bir kendiliğinden yenilenir.
+    // __rowMenu — işaretleme orada; «Varlık ekle…» araç çubuğunun Varlık düğmesinde ve boş alanın sağ menüsünde); sayfa REFRESH_MS'de bir kendiliğinden yenilenir.
     this._actions.exclude();
 
     // Sütun tanımları: hem tabloya hem de her sütunun altındaki süzgeç kutusuna aynı dizi verilir.
@@ -249,9 +249,10 @@ qx.Class.define("ankamon.page.Devices", {
       // yönetilebilir varlıklarda kullanılabilir (kullanıcı isteği 2026-11-23). İstisna uyandırma: kablolu MAC yettiğinden kapalı
       // pasif satır da girer, ona yalnız «Bilgisayarı aç (WoL)» sunulur; tek başına seçili çevrim içi pasif satıra da elle girişli
       // Web terminal (kullanıcı istekleri 2026-12-29 — bkz. __menuDevices, __rowMenu).
-      // getAll/getListed verilmez: çubukta çevrim içi/dışı/toplam sayacı yok (kullanıcı isteği 2026-11-27, Varlıklar'la aynı) —
-      // sayılar grid'in altındaki notta, o an görünen (süzülmüş) satırlardan; bkz. __updateNote.
-      () => this.__menuDevices(this._checkedIds(this.__table).map(id => this.__devices && this.__devices.get(id))));
+      // getAll/getListed verilmez: çubukta çevrim içi/dışı sayacı yok (kullanıcı isteği 2026-11-27, Varlıklar'la aynı); sağda toplam,
+      // süzülen ve seçili varlık sayısı var (kullanıcı isteği 2026-12-30). Gömülü görünümde sayılar Varlıklar'ın listesindendir.
+      () => this.__menuDevices(this._checkedIds(this.__table).map(id => this.__devices && this.__devices.get(id))),
+      { getCounts: () => (embed ? embed.counts() : this.__counts()) });
     // Ekle (kullanıcı isteği 2026-12-20): grup sayfasında da istemci ekleme komutu; istemci açık gruba konur. Varlıklar'a gömülü
     // görünümde yok — orada sayfanın kendi «Ekle» düğmesi var.
     if (!embed && ankamon.ui.devices.EnrollDialog.allowed(user)) {
@@ -289,8 +290,11 @@ qx.Class.define("ankamon.page.Devices", {
     // Satır sağ menüsü: ağaçtaki cihaz düğümüyle aynı menü (Web terminal / Komut çalıştır / Kapat / WoL)
     // + bu sayfaya özgü kayıt işlemleri (Düzenle / Sil) — bkz. __rowMenu. Sağ tıklanan satır onay
     // kutusuyla işaretli ÇOKLU seçimin bir parçasıysa, "Web terminal" o seçimin TÜMÜ için açılır.
+    // Satırların altındaki boş alanın kendi menüsü var (kullanıcı isteği 2026-12-30 — bkz. __emptyMenu).
+    this.__table.setContextMenuFromDataCellsOnly(false);
     this.__table.addListener("cellContextmenu", e => {
-      if (e.getRow() === null) {
+      if (e.getRow() === null || e.getRow() < 0) {
+        this.__table.setContextMenu(this.__emptyMenu());
         return;
       }
       const id = this.__table.getTableModel().getValue(0, e.getRow());
@@ -312,9 +316,10 @@ qx.Class.define("ankamon.page.Devices", {
         // Çevrim içi varlıkta, tek seçimde, elle girişli Web terminal (kullanıcı isteği 2026-12-29).
         const shell = device && ankamon.ui.DeviceOps.manualShellGroup(device, this._user, this.__groupLeaveRows(device, [device]).length);
         let menu = null;
-        if (shell || wake || leave || sub || fresh) {
+        const grouping = ankamon.ui.DeviceOps.groupMenuButton([leave, sub, fresh]);
+        if (shell || wake || grouping) {
           menu = new qx.ui.menu.Menu();
-          [shell, wake, leave, sub, fresh].filter(Boolean).forEach(item => menu.add(item));
+          [shell, wake, grouping].filter(Boolean).forEach(item => menu.add(item));
         }
         this.__table.setContextMenu(menu);
         return;
@@ -1004,7 +1009,6 @@ qx.Class.define("ankamon.page.Devices", {
     __timer: null,
     __table: null,
     __note: null,
-    __extraNote: "",
     __shownDevices: null,
     __columns: null,
     __filterFields: null,
@@ -1215,17 +1219,11 @@ qx.Class.define("ankamon.page.Devices", {
       this.__apply();
       this.__actionBar.refresh();
       this.__syncScreensButton(devices.devices);
-      const passive = devices.devices.filter(b => b.passive).length;
-      let note = "";
-      if (!devices.devices.length) {
-        note = group ? "Bu grupta varlık yok. Ağ ▸ Varlıklar'da işaretleyip sağ menüden gruba ekleyebilirsiniz."
+      // Yalnız liste boşken nedenini yazar; sayılar ve açıklamalar grid'in altında durmaz (kullanıcı isteği 2026-12-30).
+      const note = devices.devices.length ? ""
+        : group ? "Bu grupta varlık yok. Ağ ▸ Varlıklar'da işaretleyip sağ menüdeki Grup ▸ Gruba ekle ile ekleyebilirsiniz."
           : "Henüz kayıtlı cihaz yok. Cihazlar log göndermeye başladığında kendiliğinden listelenir; elle de ekleyebilirsiniz.";
-      } else if (passive) {
-        note = `${passive} varlık Ankamon istemcisi değil (Yönetilebilir: Hayır (istemci değil)): listede görünür, araç çubuğu ve sağ menü ` +
-          "yalnız yönetilebilir varlıklarda çalışır (kapalı olan uyandırılabilir, açık olana tek seçimde Web terminal ile girilebilir); Ekranlar'da kutucukları yoktur. Ayrıntıları Ağ ▸ Varlıklar'da.";
-      }
-      this.__extraNote = note;
-      this.__updateNote();
+      this.__note.set({ value: note, visibility: note ? "visible" : "excluded" });
     },
 
     /**
@@ -1276,19 +1274,41 @@ qx.Class.define("ankamon.page.Devices", {
     __extColumns: null,
 
     /**
-     * Alt not: grid'de O AN görünen (sütun süzgeçlerine uyan) satırların sayıları + boş liste / pasif varlık açıklaması.
-     * __apply her çalıştığında (süzgeç, veri yenileme) tazelenir (kullanıcı isteği 2026-11-27: araç çubuğundaki sayaç
-     * kaldırıldı, sayılar listede görünenle aynı olmalı). Çevrim içi = ağda canlı (alive), Durum sütunuyla aynı ölçü.
+     * Araç çubuğunun sağındaki sayılar (ui.devices.ActionBar getCounts): grubun/listenin bütün varlıkları ve sütun süzgeçlerine
+     * uyanlar. Çevrim içi = ağda canlı (alive), Durum sütunuyla aynı ölçü. @return {Map|null} liste henüz okunmadıysa null
      */
-    __updateNote() {
+    __counts() {
+      if (!this.__rows || this.__groupLoading) {
+        return null;
+      }
       const shown = this.__shownDevices || [];
       const online = shown.filter(b => !!(b.alive ?? b.online)).length;
-      // Süzgeç bütün satırları gizlese de "0 cihaz…" yazılır; yalnız grupta/listede hiç varlık yokken sayı yazılmaz.
-      const counts = (this.__rows || []).length ? `${shown.length} cihaz, ${online} çevrim içi, ${shown.length - online} çevrim dışı.` : "";
-      const note = [counts, this.__extraNote || ""].filter(Boolean).join(" ");
-      this.__note.setValue(note);
-      // Boş not yer kaplamasın: tablo pencerenin altına kadar uzansın (kullanıcı isteği).
-      this.__note.setVisibility(note ? "visible" : "excluded");
+      const passive = shown.filter(b => b.passive).length;
+      return {
+        total: this.__rows.length,
+        shown: shown.length,
+        filtered: this.__columns.some(c => this.__filterFields[c.id] && (this.__filterFields[c.id].getValue() || "").trim()),
+        tip: [`Süzülenlerin ${online} tanesi çevrim içi, ${shown.length - online} tanesi çevrim dışı`,
+          passive ? `${passive} tanesi Ankamon istemcisi değil` : ""].filter(Boolean)
+      };
+    },
+
+    /** Araç çubuğundaki sayıları tazeler (gömülü görünümde Varlıklar çağırır: süzgeç orada). */
+    refreshCounts() {
+      if (this.__actionBar) {
+        this.__actionBar.refreshCounts();
+      }
+    },
+
+    /** Boş alana sağ tık (kullanıcı isteği 2026-12-30): Varlık ekle… (satır menüsünde yok), Ağı tara, Listeyi tazele. */
+    __emptyMenu() {
+      const menu = new qx.ui.menu.Menu();
+      if (this._can("devices.manage")) {
+        menu.add(ankamon.page.Devices.addButton(this._user, () => this.refresh()));
+        menu.add(new qx.ui.menu.Separator());
+      }
+      ankamon.ui.DeviceOps.emptyAreaItems(this._user, () => this.refresh()).forEach(item => menu.add(item));
+      return menu;
     },
 
     /** Her sütunun altındaki metin kutularını (Excel tarzı sütun filtresi) uygular. */
@@ -1331,7 +1351,7 @@ qx.Class.define("ankamon.page.Devices", {
       // __shownDevices'ı __syncShownOrder tablonun satır sırasıyla kurar; burada süzgeç sırasıyla (sırasız) yeniden
       // yazmak, sütunla sıralı listede bir sonraki kutucuk güncellemesinde Ekranlar'ı sürükle-bırak sırasına döndürüyordu.
       this.__syncShownOrder();
-      this.__updateNote();
+      this.refreshCounts();
     },
 
     /**
@@ -3176,20 +3196,16 @@ qx.Class.define("ankamon.page.Devices", {
       // Araç çubuğunda Varlık düğmesinde (ActionBar ITEMS), Ekranlar kutucuğunda da (aynı menü).
       const leave = ankamon.ui.network.GroupMemberRemoval.menuButton(this.__group, this.__groupLeaveRows(device, devices.length ? devices : passive),
         this._user, () => this.__afterGroupLeave());
-      if (leave) {
-        tail.push(leave);
-      }
       // Alt grup oluştur… (kullanıcı isteği 2026-12-11): seçili satırlarla bu grubun altında alt grup — Varlıklar'a gitmeden;
       // grubu yalnız bu gruba yetkili kullanıcı da kurar (ui.network.SubgroupCreateWindow, göç 103).
       const sub = ankamon.ui.network.SubgroupCreateWindow.menuButton(this.__group,
         this.__groupLeaveRows(device, devices.length ? devices : passive), this._user);
-      if (sub) {
-        tail.push(sub);
-      }
       // Yeni grup oluştur… (kullanıcı isteği 2026-12-28): seçili istemcilerden bağımsız, boş da kurulabilen grup.
       const fresh = ankamon.ui.network.SubgroupCreateWindow.newButton(this.__group, this._user);
-      if (fresh) {
-        tail.push(fresh);
+      // Üçü de «Grup ▸» alt menüsünde (kullanıcı isteği 2026-12-30).
+      const grouping = ankamon.ui.DeviceOps.groupMenuButton([leave, sub, fresh]);
+      if (grouping) {
+        tail.push(grouping);
       }
       if (!devices.length) {
         // Yalnız istemci olmayan varlıklar seçili (araç çubuğu): uyandırma, Web terminal, grup maddeleri ve seçimsiz de duran «Varlık ekle…».

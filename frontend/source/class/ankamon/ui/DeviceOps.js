@@ -507,7 +507,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
 
     /**
      * Ekran sayfasının alt barındaki simgeye çift tıklama (kullanıcı isteği 2026-12-21, 2026-12-27). Disk ve USB: diskin dizini dosya
-     * yöneticisinde; birden çok bağlı bölüm varsa menüden seçilir. Wi-Fi: «Wi-Fi'yi aç» hazır komutu, çıktı penceresi açılmaz, sonucu
+     * yöneticisinde; birden çok bağlı bölüm varsa menüden seçilir, açılabilecek bölüm yoksa nedeni söylenir. Wi-Fi: «Wi-Fi'yi aç» hazır komutu, çıktı penceresi açılmaz, sonucu
      * bildirim söyler. Eklenti simgeleri (ör. mic/cam) "tm-exticon" olarak gelir ve "screen.iconMessage" kancasına gider (bkz.
      * ext.Extensions).
      * @param data {Map} sayfanın iletisi {type: ICON_MESSAGES öğesi, disk: disk adı (tm-disk), x, y}
@@ -549,6 +549,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       }
       const mounts = this.diskMounts(disk);
       if (!mounts.length) {
+        ankamon.ui.devices.DiskIconMenu.showNoFiles(device, disk, user);
         return;
       }
       if (mounts.length === 1) {
@@ -1502,6 +1503,44 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       btn.addListener("changeEnabled", dim);
       dim();
       return btn;
+    },
+
+    /**
+     * Sağ menünün «Grup ▸» maddesi (kullanıcı isteği 2026-12-30): grup üyeliği ve grup kurma maddeleri menünün ilk düzeyinde ayrı
+     * ayrı durmaz. Varlıklar, grup sayfaları, Ekranlar kutucuğu ve araç çubuğundaki Varlık düğmesi kullanır.
+     * @param items {Array} grup maddeleri; null olanlar (yetki yok / grup görünümü değil) atlanır
+     * @return {qx.ui.menu.Button|null} madde yoksa null
+     */
+    groupMenuButton(items) {
+      const shown = items.filter(Boolean);
+      if (!shown.length) {
+        return null;
+      }
+      const menu = new qx.ui.menu.Menu();
+      shown.forEach(item => menu.add(item));
+      return this.menuButton(ankamon.ui.Shell.GROUP_ICON, "Grup", null, menu);
+    },
+
+    /**
+     * Grid'in boş alanına sağ tık menüsünün ortak maddeleri (kullanıcı isteği 2026-12-30): Ağı tara (Varlıklar: Yönetir yetkisiyle)
+     * ve Listeyi tazele. @return {Array} menü maddeleri
+     */
+    emptyAreaItems(user, onRefresh, onScan) {
+      const items = [];
+      if (user.is_admin || user.features.includes("network.manage")) {
+        const scan = this.menuButton(ankamon.ui.IconSet.svg("radar", 15, "display:inline-block;vertical-align:-3px"), "Ağı tara", async () => {
+          if (await ankamon.ui.network.Ops.scanNow()) {
+            ankamon.ui.Toast.show("Ağ taraması başlatıldı; bulunan varlıklar listeye kendiliğinden eklenir.", { kind: "info" });
+            if (onScan) {
+              onScan();
+            }
+          }
+        });
+        scan.setToolTipText("Bütün ağlarda varlıkları, ardından çevrim içi olanların servislerini tarar.");
+        items.push(scan);
+      }
+      items.push(this.menuButton("↻", "Listeyi tazele", onRefresh));
+      return items;
     },
 
     /**

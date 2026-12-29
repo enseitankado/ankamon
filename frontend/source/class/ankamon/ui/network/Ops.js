@@ -584,12 +584,15 @@ qx.Class.define("ankamon.ui.network.Ops", {
       }
     },
 
-    /** «Şimdi tara»: bütün ağlarda varlık taraması, bitince çevrim içi cihazların servis taraması (bkz. NetworkApi::scan). */
+    /** «Şimdi tara»: bütün ağlarda varlık taraması, bitince çevrim içi cihazların servis taraması (bkz. NetworkApi::scan).
+     * @return {Promise<Boolean>} tarama isteği kabul edildi mi */
     async scanNow() {
       try {
         await ankamon.io.Api.post("/network/scan", { with_services: true });
+        return true;
       } catch (e) {
         ankamon.ui.Dialog.error(e);
+        return false;
       }
     },
 

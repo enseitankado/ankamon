@@ -238,8 +238,9 @@ o an kapalı olanlar "Çevrim dışı" olarak kalır. Cihaz kimliği MAC adresid
   atlanır. Cihazın alt ağacında portların yanında klasör/🖨 simgesiyle, `\\ad\paylaşım` yoluyla gösterilir;
   sağ menü "Ağ paylaşımlarını tara" ile hemen taranır. Ayar: `NETSCAN_SHARES_RESCAN_HOURS` (vars. 24).
 - Yetkiler: `network` (görüntüleme), `network.manage` (ekle/düzenle/sil, ağ adı, tarama).
-- **Varlık grupları**: sağ menü "Gruba ekle ▸" ve "Gruptan çıkar ▸" (seçili varlıkların üye olduğu gruplar; birden çok
-  grupta ise "Bütün gruplarından çıkar"). Üyelik, grup ya da grup yetkisi değişince veritabanındaki sayaç
+- **Varlık grupları**: sağ menü "Grup ▸" altında "Gruba ekle ▸", "Gruptan çıkar ▸" (seçili varlıkların üye olduğu gruplar;
+  birden çok grupta ise "Bütün gruplarından çıkar") ve "Yeni grup oluştur…". Listenin boş alanına sağ tıklayınca "Varlık ekle…",
+  "Ağı tara" ve "Listeyi tazele" gelir. Üyelik, grup ya da grup yetkisi değişince veritabanındaki sayaç
   (`asset_group_revision`, göç 083) ilerler; açık bütün oturumlar onu alt çubuğun saniyelik yoklamasıyla okur ve sol
   menüyü, Varlıklar'ı ve grup listesini hemen tazeler. Gruba yetkili kısıtlı kullanıcının ekranında gruba eklenen
   varlık anında belirir, çıkarılan anında kaybolur.

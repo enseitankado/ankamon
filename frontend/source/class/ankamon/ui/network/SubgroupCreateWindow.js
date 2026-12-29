@@ -185,7 +185,7 @@ qx.Class.define("ankamon.ui.network.SubgroupCreateWindow", {
       this.__show({
         title: this.LABEL_NEW.replace("…", ""),
         text: "Yeni grup, seçili istemcilerden bağımsız kurulur. Aşağıdan varlık işaretlemek isteğe bağlıdır: boş kurulan gruba " +
-          "varlıklar sonradan Varlıklar ▸ Gruba ekle ile eklenir. Varlıklar bulundukları gruplarda da kalır.",
+          "varlıklar sonradan Varlıklar ▸ Grup ▸ Gruba ekle ile eklenir. Varlıklar bulundukları gruplarda da kalır.",
         placeholder: "Grup adı", places, assets: data.assets, preselect: new Set(), needMembers: false
       });
     },

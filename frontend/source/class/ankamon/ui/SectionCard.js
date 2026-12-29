@@ -36,8 +36,7 @@ qx.Class.define("ankamon.ui.SectionCard", {
   /** @param opts {Map} {icon: IconSet adı, title, text?: durum satırı, tone?: ok | warn | bad | info} */
   construct(opts) {
     super(new qx.ui.layout.VBox(10));
-    this.set({ padding: [12, 14], backgroundColor: "surface", allowGrowX: true, allowGrowY: false,
-      decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "app-border", radius: 10 }) });
+    ankamon.ui.SectionCard.frame(this).set({ padding: [12, 14], allowGrowX: true, allowGrowY: false });
     this.__icon = opts.icon;
     this.__tone = opts.tone || "info";
     const head = this.__head = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
@@ -55,6 +54,14 @@ qx.Class.define("ankamon.ui.SectionCard", {
     this.setText(opts.text || "");
     this.__paint();
     ankamon.theme.SemanticColor.onThemeChange(this, () => this.__paint());
+  },
+
+  statics: {
+    /** Kartın çerçevesi ve zemini, başlıksız içerik için de (ör. Bildirimler'de araç çubuğu + grid). @return {qx.ui.container.Composite} */
+    frame(widget) {
+      return widget.set({ backgroundColor: "surface",
+        decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "app-border", radius: 10 }) });
+    }
   },
 
   members: {

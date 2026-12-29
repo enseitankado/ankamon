@@ -42,7 +42,10 @@
  * (cihaz açıksa hemen denenir), gösterilir ya da silinir — ayrı «Cihaz yönetici parolasını göster» düğmesi kaldırıldı.
  *
  * 2026-12-29 (kullanıcı bildirimi): «Onaylı Cihazlar»da yalnız kararı verilmiş cihazlar durur (onaylı ya da izni kapatılmış). Hiç
- * onaylanmamış kayıt orada «Onaysız» diye görünüyordu; artık onay bekleyenlerdedir, sorulamıyorsa nedeniyle onların altında yazar.
+ * onaylanmamış kayıt orada «Onaysız» diye görünüyordu; artık onay bekleyenlerdedir, sorulamıyorsa «Onaylanmamış cihazlar» grid'inde.
+ *
+ * 2026-12-30 (kullanıcı isteği): onaylanmamış cihazlar uzun bir yazı satırında değil, öteki iki bölümle aynı kalıpta kendi grid'inde
+ * (cihaz, adresleri, neden onaylanmadığı, ne yapılacağı); üç bölümün başlığında cihaz sayısı rozeti var.
  */
 qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
   extend: qx.ui.container.Composite,
@@ -57,6 +60,18 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
     FOLLOW_MS: 60000,
     // worker tasks/ssh_trust_upkeep.KEY_REJECTED: anahtar cihazda artık geçmiyor (imajı yenilenmiş).
     KEY_REJECTED: "Anahtar reddediliyor",
+    /** Onaylanmamış cihaz: approval_state (SshTrustApi::APPROVAL_STATE_SQL) → [neden, yapılacak iş]; uzun açıklaması page.Devices.approvalNote. */
+    REASONS: {
+      no_windows_account: ["Windows yönetici hesabı tanımlı değil", "Cihaz erişimi'nde Windows hesabının parolasını tanımlayın"],
+      no_linux_account: ["Linux yönetici hesabı tanımlı değil", "Cihaz erişimi'nde Linux hesabının parolasını tanımlayın"],
+      service_closed: ["Yönetim servisi yanıt vermiyor", "Yanıt verince kendiliğinden onayınıza sunulur"],
+      soon: ["Onay isteği hazırlanıyor", "Birkaç dakika içinde yukarıda onayınıza sunulur"],
+      rejected: ["Katılım isteği reddedildi", "Varlıklar'da satırı işaretleyip «İstemcileri onayla»ya basın"]
+    },
+    /** Hesap tanımlanınca çözülen nedenler («Cihaz erişimi» düğmesi). */
+    ACCOUNT_STATES: ["no_windows_account", "no_linux_account"],
+    /** Onaylanmamış cihazlar grid'i en çok bu kadar satır yüksekliğinde; fazlası içinde kayar. */
+    UNASKED_ROWS: 5,
     __wanted: null,
 
     /** Hücre ipuçları (kullanıcı isteği 2026-12-22: ortaokul öğrencisinin anlayacağı sadelikte). */
@@ -146,7 +161,7 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
     });
     this.add(auto);
 
-    this.add(new qx.ui.basic.Label("<b>Onay bekleyen cihazlar</b>").set({ rich: true, marginTop: 4 }));
+    this.__reqTitle = this.__heading();
     this.__reqNone = new qx.ui.basic.Label("Onay bekleyen cihaz yok.").set({ textColor: "app-muted" });
     this.add(this.__reqNone);
     const top = this.__reqBar = bar();
@@ -170,11 +185,9 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
       { id: "os", label: "İşletim sistemi", width: 160, cellHint: H.os, choices: true }
     ], "settings.trust.requests", 150);
     this.add(this.__reqTable);
-    this.__unasked = new qx.ui.basic.Label("").set({ rich: true, wrap: true, textColor: "app-muted", visibility: "excluded" });
-    this.add(this.__unasked);
+    this.__createUnasked(bar());
 
-    this.__devTitle = new qx.ui.basic.Label("").set({ rich: true, marginTop: 4 });
-    this.add(this.__devTitle);
+    this.__devTitle = this.__heading();
     const mid = bar();
     // Düğme yalnız seçimde gerçekten işe yarayacağı bir cihaz varken açık (kullanıcı isteği 2026-12-22: durumla tutarlı).
     const has = test => devices => devices.some(test);
@@ -223,7 +236,8 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
         choiceOf: v => String(v || "").replace(/ \(.*\)$/, "") },
       { id: "note", label: "Not", width: 220, cellHint: (row, value) => String(value || "").replace(/<[^>]*>/g, "").trim() ? H.note : null }
     ];
-    this.__devTable = this.__grid(devColumns, "settings.trust.devices", 220, true);
+    this.__devTable = this.__grid(devColumns, "settings.trust.devices", 220, table =>
+      table.getTableColumnModel().setDataCellRenderer(devColumns.length + 1, new qx.ui.table.cellrenderer.Html()));
     this.add(this.__devTable, { flex: 1 });
 
     const keyTools = [
@@ -254,6 +268,7 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
     });
     this.__timer.start();
     this.addListener("appear", () => this.__load());
+    ankamon.theme.SemanticColor.onThemeChange(this, () => this.__render());   // başlık rozetlerinin rengi
     this.__load();
   },
 
@@ -264,22 +279,113 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
 
   members: {
     __page: null, __timer: null, __data: null, __sig: null, __want: null, __ticks: 0, __followUntil: 0, __busy: null,
-    __reqTable: null, __reqNone: null, __reqBar: null, __unasked: null, __devTitle: null, __devTable: null, __approve: null, __reject: null, __devButtons: null,
+    __reqTable: null, __reqNone: null, __reqBar: null, __reqTitle: null, __unasked: null, __unaskedTitle: null,
+    __unaskedTable: null, __unaskedShow: null, __unaskedAccess: null, __devTitle: null, __devTable: null, __approve: null, __reject: null, __devButtons: null,
     __recoveryLabel: null, __autoEnroll: null, __access: null,
 
     /**
      * Satır başı onay kutulu (seçimin aynası), sütun süzgeçli (hazır seçenekler), hücre ipuçlu grid (page.Base._createTable).
      * Satırlar: [kimlik, işaret (false), …sütunlar].
      */
-    __grid(columns, key, height, htmlLast) {
+    __grid(columns, key, height, render) {
       const table = this.__page._createTable(columns, { prefsKey: key, filterable: true, checkSelection: true });
-      table.set({ height });
-      if (htmlLast) {
-        table.getTableColumnModel().setDataCellRenderer(columns.length + 1, new qx.ui.table.cellrenderer.Html());
+      table.set({ height, minHeight: Math.min(height, 180) });   // sığmazsa sekme kayar (page.Settings), tablolar ezilmez
+      if (render) {
+        render(table);   // hücre çizicileri ipuçlarından önce
       }
       ankamon.page.Base.setCellHints(table, columns);
       table.getSelectionModel().addListener("changeSelection", () => this.__update());
       return table;
+    },
+
+    /** Bölüm başlığı (metni ve sayı rozeti __setHeading ile). */
+    __heading(parent = this) {
+      const label = new qx.ui.basic.Label("").set({ rich: true, marginTop: 6 });
+      parent.add(label);
+      return label;
+    },
+
+    /** @param role {String} rozetin rengi: ok | warn | info | muted @param icon {String?} başlığın önünde simge (ui.IconSet) */
+    __setHeading(label, text, count, role, icon) {
+      const S = ankamon.theme.SemanticColor;
+      const color = S.status(role);
+      label.setValue((icon ? `<span style="color:${color}">${ankamon.ui.IconSet.svg(icon, 17, "display:inline-block;vertical-align:-3px;margin-right:6px")}</span>` : "") +
+        `<b>${qx.bom.String.escape(text)}</b><span style="display:inline-block;margin-left:8px;padding:0 8px;border-radius:9px;font-size:12px;` +
+        `line-height:18px;font-weight:600;font-variant-numeric:tabular-nums;background:${S.tint(role, 0.16)};color:${color}">${count}</span>`);
+    },
+
+    /** «Onaylanmamış cihazlar» bölümü: onay sorulamayan cihazlar, nedeni ve yapılacak işle; böyle cihaz yoksa bölüm görünmez. */
+    __createUnasked(bar) {
+      const P = ankamon.ui.devices.SshTrustPanel;
+      const H = P.HINTS;
+      const open = data => qx.event.message.Bus.dispatchByName(ankamon.ui.Shell.OPEN_PAGE, data);
+      const box = this.__unasked = new qx.ui.container.Composite(new qx.ui.layout.VBox(6)).set({ visibility: "excluded" });
+      this.__unaskedTitle = this.__heading(box);
+      if (this.__page._can("settings.accounts")) {
+        this.__unaskedAccess = bar.addTool({ icon: "key", label: "Cihaz erişimi", handler: () => open({ page: "settings", tab: "Cihaz erişimi" }),
+          tip: "Yönetici hesaplarının tanımlandığı sekmeyi açar. Hesap tanımlanınca bilgisayarlar birkaç dakika içinde onayınıza sunulur." });
+      }
+      if (this.__page._can("network")) {
+        this.__unaskedShow = bar.addTool({ icon: "externalLink", label: "Varlıklar'da göster", tip: "Seçili bilgisayarın Ağ ▸ Varlıklar'daki satırını açar",
+          handler: () => {
+            const [device] = this.__selectedUnasked();
+            if (device && device.mac) {
+              open({ page: "network", focusMac: device.mac });
+            }
+          } });
+        this.__unaskedShow.setEnabled(false);
+      }
+      if (this.__unaskedAccess || this.__unaskedShow) {
+        box.add(bar);
+      } else {
+        bar.destroy();
+      }
+      const note = row => {
+        const device = this.__data && this.__data.devices.find(d => d.id === row[0]);
+        return device ? ankamon.page.Devices.approvalNote(device) : null;
+      };
+      this.__unaskedTable = this.__grid([
+        { id: "name", label: "Cihaz", width: 170, cellHint: H.name },
+        { id: "ip", label: "IP adresi", width: 115, cellHint: H.ip },
+        { id: "mac", label: "MAC adresi", width: 135, cellHint: H.mac },
+        { id: "online", label: "Durum", width: 90, cellHint: (row, value) => H.online[value] || null, choices: true },
+        { id: "reason", label: "Neden onaylanmadı", width: 250, cellHint: note, choices: true },
+        { id: "todo", label: "Ne yapılmalı", width: 410, cellHint: note, choices: true }
+      ], "settings.trust.unasked", 120, table =>
+        ankamon.ui.anomaly.Notifications.colorStatus(table, "reason", { "^(?!Onay isteği)": "warn", "^Onay isteği": "info" }));
+      box.add(this.__unaskedTable);
+      this.add(box);
+    },
+
+    /** Ne onaylı ne onay bekleyen cihazlar. Kaldırılmış istemciler yazılmaz (bilerek çıkarıldılar). */
+    __unaskedDevices(res) {
+      const asked = new Set(res.requests.map(r => r.device_id));
+      return res.devices.filter(d => d.auth === "none" && !["declined", "unenrolled"].includes(d.approval_state) && !asked.has(d.id));
+    },
+
+    __selectedUnasked() {
+      const ids = new Set(this.__ids(this.__unaskedTable));
+      return this.__data ? this.__data.devices.filter(d => ids.has(d.id)) : [];
+    },
+
+    __renderUnasked(res) {
+      const P = ankamon.ui.devices.SshTrustPanel;
+      const devices = this.__unaskedDevices(res);
+      this.__unasked.setVisibility(devices.length ? "visible" : "excluded");
+      if (!devices.length) {
+        return;
+      }
+      this.__setHeading(this.__unaskedTitle, "Onaylanmamış cihazlar — Ankamon bunlara bağlanmıyor", devices.length, "warn", "warning");
+      const table = this.__unaskedTable;
+      const height = table.getHeaderCellHeight() + Math.min(devices.length, P.UNASKED_ROWS) * table.getRowHeight() + 20;   // 20: yatay kaydırma çubuğu
+      table.set({ height, minHeight: height });
+      table.getTableModel().setData(devices.map(d => {
+        const [reason, todo] = P.REASONS[d.approval_state] || ["Onaylanmadı", ankamon.page.Devices.approvalNote(d)];
+        return [d.id, false, d.name || "#" + d.id, d.ip || "", d.mac || "", d.online ? "Açık" : "Kapalı", reason, todo];
+      }));
+      if (this.__unaskedAccess) {
+        this.__unaskedAccess.setVisibility(devices.some(d => P.ACCOUNT_STATES.includes(d.approval_state)) ? "visible" : "excluded");
+      }
     },
 
     /** İstenen cihazları (show(ids), az önce onaylanan cihazlar) Onaylı Cihazlar tablosunda seçer ve ilkini görünür yapar. */
@@ -324,6 +430,10 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
       const devices = this.__selected();
       this.__approve.setEnabled(req);
       this.__reject.setEnabled(req);
+      if (this.__unaskedShow) {
+        const unasked = this.__selectedUnasked();
+        this.__unaskedShow.setEnabled(unasked.length === 1 && !!unasked[0].mac);
+      }
       this.__devButtons.forEach(([b, usable]) => b.setEnabled(devices.length > 0 && usable(devices)));
     },
 
@@ -348,22 +458,6 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
       return d.own_login ? `Var (${d.login_user || "ortak kullanıcı"})` : d.root_rotated_at ? "Ankamon verdi" : d.has_secret ? "Belirsiz" : "Yok";
     },
 
-    /**
-     * Ne onaylı ne onay bekleyen cihazlar: nedenine göre kümelenmiş HTML; yoksa "". Kaldırılmış istemciler yazılmaz (bilerek
-     * çıkarıldılar).
-     */
-    __unaskedText(res) {
-      const SHOWN = 8;
-      const asked = new Set(res.requests.map(r => r.device_id));
-      const groups = new Map();
-      res.devices.filter(d => d.auth === "none" && !["declined", "unenrolled"].includes(d.approval_state) && !asked.has(d.id)).forEach(d => {
-        const note = ankamon.page.Devices.approvalNote(d);
-        groups.set(note, (groups.get(note) || []).concat(d.name || d.ip || "#" + d.id));
-      });
-      return [...groups].map(([note, names]) => `<b>Onaylanmadı: ${qx.bom.String.escape(names.slice(0, SHOWN).join(", "))}` +
-        `${names.length > SHOWN ? ` ve ${names.length - SHOWN} cihaz daha` : ""}.</b> ${qx.bom.String.escape(note)}`).join("<br>");
-    },
-
     __render() {
       const res = this.__data;
       if (!res || this.isDisposed()) {
@@ -373,6 +467,7 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
       const esc = qx.bom.String.escape;
       // Seçim satır kimliğiyle korunur (page.Base checkSelection: veri yenilenince seçim kimlikle yeniden kurulur).
       const hasRequests = res.requests.length > 0;
+      this.__setHeading(this.__reqTitle, "Onay bekleyen cihazlar", res.requests.length, hasRequests ? "warn" : "muted");
       this.__reqNone.setVisibility(hasRequests ? "excluded" : "visible");
       this.__reqBar.setVisibility(hasRequests ? "visible" : "excluded");
       this.__reqTable.setVisibility(hasRequests ? "visible" : "excluded");
@@ -380,10 +475,9 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
         r.hostname || "", r.ip || "", r.macs.join(", "), r.seen_at ? F.dateTime(r.seen_at * 1000) : "",
         r.source === "enroll" ? `Katılım komutu (${r.code})` : (r.key_ok ? "Ağ taraması (anahtar var)" : "Ağ taraması"),
         r.device_id ? `${r.device_name || "#" + r.device_id} (${r.device_ip || "IP yok"})` : "Yeni cihaz", r.fingerprint, r.os]));
-      const unasked = this.__unaskedText(res);
-      this.__unasked.set({ value: unasked, visibility: unasked ? "visible" : "excluded" });
+      this.__renderUnasked(res);
       const decided = res.devices.filter(d => d.auth !== "none" || d.approval_state === "declined");
-      this.__devTitle.setValue(`<b>${decided.some(d => d.auth === "none") ? "Onaylı ve izni kapalı cihazlar" : "Onaylı Cihazlar"}</b>`);
+      this.__setHeading(this.__devTitle, decided.some(d => d.auth === "none") ? "Onaylı ve izni kapalı cihazlar" : "Onaylı Cihazlar", decided.length, "ok");
       const busy = this.__busy || new Map();
       this.__devTable.getTableModel().setData(decided.map(d => [d.id, false, d.name || "#" + d.id, d.ip || "",
         [d.mac, d.wifi_mac && d.wifi_mac !== d.mac ? `${d.wifi_mac} (Wi-Fi)` : ""].filter(Boolean).join(", "),

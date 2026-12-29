@@ -43,6 +43,7 @@ qx.Class.define("ankamon.ui.devices.DiskIconMenu", {
 
     __menu: null,
     __asked: 0,
+    __noFiles: null,
 
     __can(user, feature) {
       return !!user && (user.is_admin || (user.features || []).includes(feature));
@@ -102,6 +103,52 @@ qx.Class.define("ankamon.ui.devices.DiskIconMenu", {
       this.__menu = menu;
       const rect = el.getBoundingClientRect();
       menu.openAtPoint({ left: Math.round(rect.left + data.x), top: Math.round(rect.top + data.y) });
+    },
+
+    /**
+     * Çift tıklanan diskte dosya yöneticisinde açılabilecek bölüm yok (bölümlenmemiş, biçimlendirilmemiş ya da bağlı değil): nedeni,
+     * diskin bölümleri ve yapılabilecekler (kullanıcı bildirimi 2026-12-30: tıklama izleme ekranını büyütüyordu).
+     */
+    async showNoFiles(device, disk, user) {
+      const esc = qx.bom.String.escape;
+      const parts = disk.parts || [];
+      const files = parts.filter(p => p.fs && p.fs !== "swap");
+      const reason = !parts.length ? "Bu disk bölümlenmemiş: üzerinde bölüm ve dosya sistemi yok, açılacak dosya bulunmuyor."
+        : files.length ? "Bu diskin bölümleri bilgisayarda bağlı değil; bağlanmadan içindeki dosyalara ulaşılamaz."
+          : "Bu diskin bölümlerinde dosya tutulan bir dosya sistemi yok (biçimlendirilmemiş, şifreli ya da takas alanı olabilir).";
+      const size = b => (b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.round((b || 0) / 1e6) + " MB");
+      const rows = parts.map(p => `<li>${esc(p.name)}: ${esc(p.fs ? p.fs.toUpperCase() : "dosya sistemi yok")}` +
+        `${p.label ? ` «${esc(p.label)}»` : ""}${p.size ? `, ${size(p.size)}` : ""}</li>`).join("");
+      let editor = null;
+      if (this.__can(user, "actions")) {
+        editor = (await this.__commands(device).catch(() => [])).find(a => a.id === "disk-editor") || null;
+      }
+      if (this.__noFiles && !this.__noFiles.isDisposed()) {
+        this.__noFiles.close();
+      }
+      const label = this.label(disk);
+      const win = this.__noFiles = ankamon.ui.Dialog.window("Diskte açılabilecek dosya yok", 480);
+      win.add(new qx.ui.basic.Label(`<b>${esc(label)}</b><br><br>${reason}` + (rows ? `<ul style="margin:8px 0 0;padding-left:20px">${rows}</ul>` : ""))
+        .set({ rich: true, wrap: true, selectable: true }));
+      const button = (text, tip, run) => {
+        const b = new qx.ui.form.Button(text);
+        if (tip) {
+          b.setToolTipText(tip);
+        }
+        b.addListener("execute", () => {
+          win.close();
+          run();
+        });
+        return b;
+      };
+      const close = button("Kapat", null, () => {});
+      ankamon.ui.Dialog.buttons(win, [
+        editor && button("Disk editörü", "Diski bölümlemek ve biçimlendirmek için", () => ankamon.ui.DeviceOps.runReadyAction(editor, [device],
+          user, { values: { DISK: disk.name }, label, disk }).catch(e => ankamon.ui.Dialog.error(e))),
+        button("Dosya yöneticisini aç", "Bu disk değil, bilgisayarın kullanıcı dizinleri açılır", () => ankamon.ui.DeviceOps.filemanager(device)),
+        close
+      ].filter(Boolean));
+      ankamon.ui.WindowFocus.first(win, close).open();
     },
 
     /** Cihazda tanımlı ve kullanıcıya açık disk komutları (COMMANDS sırasıyla). */

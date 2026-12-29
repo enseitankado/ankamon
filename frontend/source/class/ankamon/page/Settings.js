@@ -208,7 +208,7 @@ qx.Class.define("ankamon.page.Settings", {
         const trustPage = this.__page(ankamon.ui.devices.SshTrustPanel.TAB);
         this.__trust = new ankamon.ui.devices.SshTrustPanel(this, settings.auto_enroll_approved !== false,
           { manage: this._can("settings.trust.manage"), admin: this._user.is_admin });
-        trustPage.add(this.__trust, { flex: 1 });
+        trustPage.add(new qx.ui.container.Scroll(this.__trust), { flex: 1 });   // bölümler kısa pencereye sığmazsa sekme kayar
         tabs.add(trustPage);
       }
 
