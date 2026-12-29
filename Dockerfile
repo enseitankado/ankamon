@@ -116,7 +116,7 @@ RUN cd compiled/build \
 # API jetonu yetki yükseltmesi) kapatır. 2.2.x-beta (cgo'suz yeniden yapı, «yükseltmeden önce veritabanını
 # yedekleyin» uyarılı) atlandı; Dependabot -stable etiketini yalnız yeni -stable sürümlerle günceller.
 # 2.x imajında arayüz ikiliye gömülü DEĞİL: ikili çalışma dizinine göre internal/web/dist'i sunar (bkz. filemanager.sh).
-FROM gtstef/filebrowser:2.1.0-stable@sha256:17de8d0ac6a6bcfd5ef9aca43d6c0aa2fd031a07d6ee9b8a3b7c6c646efe35bf AS filemanager
+FROM gtstef/filebrowser:2.1.1-stable@sha256:a4b5a66f29307f288f38e418a0bf0ed0bd28b47f0993131339d84de07550022b AS filemanager
 
 # ---------------------------------------------------------------- 1c) Ekran yansıtma aktarıcısı (MediaMTX):
 # resmi imajdan yalnız statik Go ikilisi alınır (Alpine deposunda paketi yok). Sürüm sabit tutulur.
