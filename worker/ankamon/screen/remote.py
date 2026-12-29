@@ -211,3 +211,18 @@ def parse_dim(output: str) -> str | None:
     """Cihaz ekranının gerçek çözünürlüğü ("1920x1080") — paylaşılan yayının masaüstü adı için."""
     m = _DIM.search(output)
     return m.group(1) if m else None
+
+
+def desktop_name(dim: str | None, session: str | None = None, source: str | None = None) -> str | None:
+    """Çoğaltıcının (x11vnc -reflect) tarayıcıya sunduğu VNC masaüstü adı. Tarayıcı (docker/rootfs/screen/index.html)
+    bu addan üç şeyi okur:
+      • gerçek çözünürlük ("ankamon-1920x1080"; önizleme -scale ile küçültülse de kutucuk oranı buradan gelir),
+      • görüntünün o anki KAYNAĞI ("-src:<ad>", ör. "rdp" = uzak masaüstü / "vnc" = ekran sunucusu); bir eklenti bunu
+        önizlemede rozetle gösterebilir — çekirdek adın ne anlama geldiğini bilmez, yalnız taşır,
+      • konsolda oturum yoksa durum ("-nosession" / "-remote:<kullanıcılar>").
+    Biçim: ankamon-<GxY>[-src:<kaynak>][-nosession|-remote:<kullanıcılar>]; hiçbiri yoksa None (ad verilmez). Kaynak adı
+    yalnız küçük harf/rakam olmalı ve oturumdan ÖNCE gelir (çözümleyici index.html regex'i böyle bekler)."""
+    if not (dim or session or source):
+        return None
+    src = f"-src:{source}" if source else ""
+    return f"ankamon-{dim or '0x0'}{src}" + (f"-{session}" if session else "")

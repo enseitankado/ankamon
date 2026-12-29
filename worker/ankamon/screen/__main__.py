@@ -283,16 +283,20 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
                 # None: kaynak yalnız açık oturumda, giriş ekranı VNC'nin işi).
                 handle = await self._source_open(target, env, False)
                 if handle is not None:
+                    # Kaynak kendi etiketini verir (ör. "rdp"); tarayıcıya masaüstü adıyla gider (bkz. shared_feed, remote.desktop_name).
                     await feed.start(handle.port, remote.PROFILES[step]["wait"], handle.dim, None, env,
                                      local_upstream=handle.port, extra_procs=handle.procs,
-                                     scale=self._reflect_scale(step, handle.dim), session=None)
+                                     scale=self._reflect_scale(step, handle.dim), session=None,
+                                     source_label=getattr(handle, "source", None))
                     return
             port, dim, session = await measure(step)
             try:
+                # Bugünkü VNC yolu (Linux x11vnc / Windows UltraVNC yedeği): kaynak etiketi "vnc".
                 await feed.start(port, remote.PROFILES[step]["wait"], dim,
                                  ["sshpass", "-e", "ssh", *_SSH_OPTS, "-W", f"127.0.0.1:{port}", target], env,
                                  vnc_password=self.vnc_passwords[1] if self.vnc_passwords else None,
-                                 scale=self._reflect_scale(step, dim) if self.vnc_passwords else None, session=session)
+                                 scale=self._reflect_scale(step, dim) if self.vnc_passwords else None, session=session,
+                                 source_label="vnc")
             except shared_feed.FeedRefused as e:
                 # Oturum yokken sunucu bağlantıyı hemen kapatıyorsa giriş ekranı yakalanamıyor (ör. dizüstünün kapağı kapalı,
                 # ekran kapalı: UltraVNC ekran boyutunu bozuk okuyup «Desktop init failed» der — fanpc 2026-12-13).
@@ -350,7 +354,8 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
 
     async def _source_open(self, target: str, env: dict, control: bool):
         """Windows ekranının ana yolu bir eklenti ekran kaynağından (ör. ext/windows RDP gölge): bir tutamak döner (konteyner-içi
-        RFB portu + süreçler: .port .dim .procs + async close()) ya da uymuyorsa None → çağıran bugünkü VNC yoluna düşer."""
+        RFB portu + süreçler: .port .dim .procs + async close(); isteğe bağlı .source = kaynak etiketi, ör. "rdp" — tarayıcıya
+        masaüstü adıyla gider) ya da uymuyorsa None → çağıran bugünkü VNC yoluna düşer."""
         return await self.screen_source.open(self.family, self.ext_script, target, env,
                                              ["sshpass", "-e", "ssh", *_SSH_OPTS], self.vnc_passwords[0], control)
 

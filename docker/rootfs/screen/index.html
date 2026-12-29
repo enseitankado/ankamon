@@ -1017,6 +1017,7 @@ class Tile {
    * son 5 dakikada ölçüm yok — bkz. backend MetricsApi::latest). Ekranlar kutucuklarında ve tek cihaz penceresinde görünür (CSS).
    */
   setStats(stats) {
+    this._lastStats = stats;   // kaynak (liveSource) bağlantıdan sonra gelince alt barı aynı veriyle yeniden çizdirmek için
     // device.hide: bu kullanıcının bu cihazda gizlediği göstergeler (cpu, temp, mem, disk_temp, fan, battery, charge, net —
     // alt bara sağ tıkla seçilir, sunucuda kullanıcı tercihi; bkz. Devices.__openStatsMenu).
     const hide = new Set(this.device.hide || []);
@@ -1536,12 +1537,21 @@ class Tile {
     // Ad «-nosession» / «-remote:<kullanıcılar>» ile bitiyorsa konsolda oturum yok, akış giriş/kilit ekranını gösterir
     // (kullanıcı isteği 2026-12-13): çift tıklama hesap seçip oturum açmayı önerir (tm-show nosession). Biri oturum açtı mı
     // köprü yayın açıkken denetler, açtıysa yayını yeniler (4010 — bkz. worker screen/shared_feed.py _recheck).
+    // Addaki «-src:<ad>» görüntünün o anki kaynağıdır (rdp/vnc — bkz. worker remote.desktop_name): liveSource'a yazılır,
+    // alt bardaki eklenti rozeti bunu okur (yalnız ilgili eklenti etkinken; çekirdek rozet çizmez, yalnız kaynağı taşır).
     this.liveNoSession = false;
+    this.liveSource = null;
     rfb.addEventListener("desktopname", e => {
-      const m = /^ankamon-(\d+)x(\d+)(?:-(nosession|remote:.*))?$/.exec((e.detail && e.detail.name) || "");
+      const m = /^ankamon-(\d+)x(\d+)(?:-src:([a-z0-9]+))?(?:-(nosession|remote:.*))?$/.exec((e.detail && e.detail.name) || "");
       if (m && this.token === token) {
-        this.liveNoSession = !!m[3];
-        this.liveElsewhere = /^remote/.test(m[3] || "");
+        this.liveNoSession = !!m[4];
+        this.liveElsewhere = /^remote/.test(m[4] || "");
+        const src = m[3] || null;
+        if (src !== this.liveSource) {
+          // Kaynak bağlantıdan SONRA (ServerInit) gelir: alt barı bir kez yeniden çizdir ki eklenti rozeti güncellensin.
+          this.liveSource = src;
+          if (this._lastStats !== undefined) { this.statsKey = null; this.setStats(this._lastStats); }
+        }
         if (+m[1]) {
           native = true;
           this.setResolution(+m[1], +m[2]);

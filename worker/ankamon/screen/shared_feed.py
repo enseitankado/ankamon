@@ -63,7 +63,7 @@ import os
 import re
 import resource
 
-from . import vncauth
+from . import remote, vncauth
 
 log = logging.getLogger("ankamon.screen.shared")
 
@@ -142,14 +142,17 @@ class ScreenFeed:
 
     async def start(self, upstream, wait_ms: int, dim: str | None, ssh_argv: list[str] | None, env: dict,
                     vnc_password: str | None = None, scale: str | None = None, session: str | None = None,
-                    local_upstream: int | None = None, extra_procs: list | None = None) -> None:
+                    local_upstream: int | None = None, extra_procs: list | None = None,
+                    source_label: str | None = None) -> None:
         """upstream: cihazdaki VNC sunucusunun portu. ssh_argv: `ssh -W 127.0.0.1:<port> hedef` komutu.
         vnc_password: cihazdaki sunucu parolalıysa (Windows UltraVNC) tünel cihaza bu parolayla oturum açar, çoğaltıcıya
         «güvenlik yok» sunar (bkz. vncauth.py). scale: çoğaltıcının küçültmesi (x11vnc -scale; Windows'ta sunucu
         küçültmediğinden önizleme kutucukları burada küçültülür).
         local_upstream: eklenti ekran kaynağı yolu (ör. RDP gölge) — çoğaltıcı cihaza değil, bu konteyner-içi RFB portuna
         (kaynak sunar) bağlanır; ssh tüneli ve VNC oturumu kurulmaz. extra_procs: o yolun süreçleri; biri çıkınca ya da yayın
-        kapanınca öldürülür (kaynağı veren eklenti: ör. ext/windows/worker/rdp_shadow.py)."""
+        kapanınca öldürülür (kaynağı veren eklenti: ör. ext/windows/worker/rdp_shadow.py).
+        source_label: görüntünün o anki kaynağı (ör. "rdp" / "vnc") — masaüstü adına "-src:<ad>" olarak girer; tarayıcıya
+        hangi yolla geldiğini bildirir (bkz. remote.desktop_name). Çekirdek adı yalnız taşır, anlamını bilmez."""
         self.source = (upstream, dim, session)
         self._extra_procs = extra_procs or []
 
@@ -210,10 +213,12 @@ class ScreenFeed:
                 asyncio.ensure_future(self._watch_upstream(self._extra_procs[-1]))
         argv = ["x11vnc", "-reflect", f"127.0.0.1:{local}", "-localhost", "-shared", "-forever", "-viewonly",
                 "-nopw", "-norc", "-nosel", "-nobell", "-q", "-wait", str(wait_ms), "-defer", str(wait_ms)]
-        if dim or session:
-            # Tarayıcı kutucuğun en-boy oranını ve gerçek çözünürlüğü masaüstü adından okur (bkz. remote.py); konsolda
-            # oturum yoksa ad «-nosession» / «-remote:<kullanıcılar>» ile biter (bkz. __main__._start_remote).
-            argv += ["-desktop", f"ankamon-{dim or '0x0'}" + (f"-{session}" if session else "")]
+        name = remote.desktop_name(dim, session, source_label)
+        if name:
+            # Masaüstü adı tarayıcıya üç şeyi taşır: gerçek çözünürlük (kutucuğun en-boy oranı), görüntünün kaynağı
+            # («-src:», ör. rdp/vnc) ve konsolda oturum yoksa durum («-nosession»/«-remote:<kullanıcılar>» — bkz.
+            # __main__._start_remote). Çözümleme ve biçim: remote.desktop_name + tarayıcı docker/rootfs/screen/index.html.
+            argv += ["-desktop", name]
         if scale:
             argv += ["-scale", scale]
         if vnc_password is not None:
