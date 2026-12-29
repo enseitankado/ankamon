@@ -149,11 +149,12 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         keys: ["termal", "termal.manage", "termal.olcum"] },
       { id: "windows", label: "Windows",
         hint: "Windows cihazlarda Yönet ▸ Windows: dosya temizliği, performans, mahremiyet, program kurulumu, Windows ayarları, "
-          + "onarım, yapışkan uygulama kaldırma — her biri ayrı görme / çalıştırma; agresif seçenekler ayrıca (eklenti)",
+          + "onarım, yapışkan uygulama kaldırma, masaüstü ve görev çubuğu — her biri ayrı görme / çalıştırma; agresif seçenekler "
+          + "ayrıca (eklenti)",
         keys: ["windows.use", "windows.temizlik", "windows.temizlik.manage", "windows.performans", "windows.performans.manage",
           "windows.mahremiyet", "windows.mahremiyet.manage", "windows.kurulum", "windows.kurulum.manage", "windows.ayarlar",
           "windows.ayarlar.manage", "windows.onarim", "windows.onarim.manage", "windows.kaldirma", "windows.kaldirma.manage",
-          "windows.aggressive"] },
+          "windows.masaustu", "windows.masaustu.manage", "windows.aggressive"] },
       { id: "tiha", label: "TiHA", hint: "TiHA sihirbazı: cihazlarda adımların durumu ve ayarları, uygulama ve geri alma (eklenti)",
         keys: ["tiha", "tiha.manage"] },
       { id: "etap", label: "Ahenk ve Web filtresi",

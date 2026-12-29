@@ -151,7 +151,7 @@ $ProgressPreference = 'SilentlyContinue'
 try { __UTF8__ } catch {}
 $who = (Get-CimInstance Win32_ComputerSystem).UserName
 if (-not $who) {
-  $p = Get-CimInstance Win32_Process -Filter "Name='explorer.exe'" | Select-Object -First 1
+  $p = Get-CimInstance Win32_Process -Filter "Name='explorer.exe' or Name='rs-shell.exe'" | Select-Object -First 1
   if ($p) { $o = Invoke-CimMethod -InputObject $p -MethodName GetOwner; if ($o.User) { $who = "$($o.Domain)\$($o.User)" } }
 }
 if (-not $who) { '@sonuc yok'; exit 0 }
