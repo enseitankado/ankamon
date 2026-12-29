@@ -79,7 +79,7 @@ final class BackupsApi
         $files['home'] = $home;
         $owner = $user['username'] === Auth::ADMIN_USERNAME;
         return [
-            'policy' => BackupPolicy::get(),
+            'policy' => $policy = BackupPolicy::get(),
             'defaults' => BackupPolicy::defaults(),
             'limits' => BackupPolicy::LIMITS,
             'status' => $status ?: null,
@@ -90,19 +90,20 @@ final class BackupsApi
             'sections' => BackupSections::all($points),
             'restore' => RestoreOps::overview($owner),
             'owner' => $owner,
-            'next' => self::nextFull(BackupPolicy::get()),
+            'next' => BackupPolicy::nextFull($policy),
+            'late' => BackupPolicy::lateSeconds($policy),
+            'weekend_closed' => BackupPolicy::weekendClosed(),
             'disk' => Storage::diskSpace(),
             'dir' => $summary['dir'] ?? '/data/backups',
             'stores' => DataStores::all(),
         ];
     }
 
-    /** PUT /api/backups/policy — {config:{enabled, every_hours, keep}, full:{enabled, at, keep}, files:{…}, home:{keep_hours}}. */
+    /** PUT /api/backups/policy — planın değişen alanları (biçim: Core\BackupPolicy). */
     public function update(Request $request, array $user): array
     {
         $body = $request->body();
-        $policy = BackupPolicy::get();
-        $days = $policy['full']['keep'];
+        $old = $policy = BackupPolicy::get();
         foreach ($policy as $kind => $fields) {
             foreach (array_keys($fields) as $field) {
                 if (!isset($body[$kind]) || !is_array($body[$kind]) || !array_key_exists($field, $body[$kind])) {
@@ -115,8 +116,8 @@ final class BackupsApi
                 $policy[$kind][$field] = $value;
             }
         }
-        if ($policy['full']['keep'] < $days && $user['username'] !== Auth::ADMIN_USERNAME) {   // başka yerdeki kopyaları da siler
-            throw ApiError::forbidden('Tam yedeklerin saklandığı gün sayısını yalnız ankamon hesabı azaltabilir.');
+        if (BackupPolicy::keepsLess($old, $policy) && $user['username'] !== Auth::ADMIN_USERNAME) {
+            throw ApiError::forbidden('Yedeklerin saklandığı gün sayısını yalnız ' . Auth::ADMIN_USERNAME . ' hesabı azaltabilir.');
         }
         Settings::set('backup_policy', $policy);
         Audit::log($user, $request, 'backups.policy', '', $policy);
@@ -137,16 +138,6 @@ final class BackupsApi
         Settings::set('backup_run', ['kinds' => $kinds] + $pendingId);
         Audit::log($user, $request, 'backups.run', $kind);
         return ['ok' => true, 'queued' => $kinds];
-    }
-
-    /** Sıradaki günlük yedeğin zamanı (epoch); plan kapalıysa null. */
-    private static function nextFull(array $policy): ?int
-    {
-        if (!$policy['full']['enabled']) {
-            return null;
-        }
-        $at = strtotime('today ' . $policy['full']['at']);
-        return $at > time() ? $at : strtotime('tomorrow ' . $policy['full']['at']);
     }
 
     private static function json(string $path): array

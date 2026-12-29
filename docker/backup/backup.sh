@@ -25,9 +25,10 @@
 # kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
 
 # Rutin yedekleme döngüsü — plan Sistem ▸ Yedekler'den yönetilir (settings.backup_policy; her turda policy.py okur).
+# Saklama her türde gündür; kurumun çalışmadığı günler sayılmaz (kullanıcı isteği 2026-12-30, yedek_noktasi.py saklanan_gunler).
 #   config-*.dump   : logs/metrics verisi hariç her şey (kullanıcılar, cihazlar, ayarlar); N saatte bir.
-#   grafana-*.dump  : Grafana veritabanı; yapılandırma yedeğiyle birlikte alınır, aynı sayıda saklanır.
-#   full-*.dump     : loglar ve sensör verisi dahil tam veritabanı yedeği; günde bir, belirlenen saatte.
+#   grafana-*.dump  : Grafana veritabanı; yapılandırma yedeğiyle birlikte alınır, aynı günler saklanır.
+#   full-*.dump     : loglar ve sensör verisi dahil tam veritabanı yedeği; seçili günlerde, belirlenen saatte.
 #   files-*.tar.gz  : /data altındaki dosya depoları (TLS anahtarları, dosya yöneticisi, araçlar, ekran görüntüleri…);
 #                     files-exclude.conf'takiler hariç — yeni açılan /data dizini kendiliğinden girer. Günde bir.
 #   nokta-*.json    : yedek noktası bildirimi (kullanıcı isteği 2026-12-29, yedek_noktasi.py). Günlük tam yedek, aynı damgalı
@@ -57,7 +58,8 @@ yedek_noktasi() { nice -n 10 python3 "$HERE/yedek_noktasi.py" "$@"; }
 sql() { psql -d ankamon -X -Atq -c "$1" 2>/dev/null; }
 
 read_policy() {
-    eval "$(sql "SELECT value::text FROM settings WHERE key = 'backup_policy'" | python3 "$HERE/policy.py")"
+    eval "$(sql "SELECT json_build_object('plan', (SELECT value FROM settings WHERE key = 'backup_policy'),
+        'saatler', (SELECT value->'work_hours' FROM settings WHERE key = 'organization'))::text" | python3 "$HERE/policy.py")"
 }
 
 # Tür başına son sonuç: <tür>_AT (epoch), <tür>_OK (1/0), <tür>_MSG; çalışan tür RUNNING.
@@ -110,8 +112,8 @@ dump() { # dump <çıktı dosyası> <veritabanı> [pg_dump seçenekleri…]
     fi
 }
 
-prune() { # prune <önek> <saklanacak adet> <yeni alınanın damgası>
-    yedek_noktasi buda "$DIR" "$1" "$2" "$3" | while read -r f; do
+prune() { # prune <önek> <saklanacak gün> <yeni alınanın damgası>
+    yedek_noktasi buda "$DIR" "$1" "$2" "$3" "$KAPALI_GUNLER" | while read -r f; do
         [ -n "$f" ] && log "silindi: $f"
     done
 }
@@ -140,9 +142,9 @@ config_backup() {
     ts=$(date +%Y%m%d-%H%M%S)
     # Hypertable verisi _timescaledb_internal şemasındaki parçalarda durur; onları dışarıda bırakmak yeter.
     dump "$DIR/config-$ts.dump" ankamon --exclude-table-data='_timescaledb_internal.*' || return 1
-    prune config "$CONFIG_KEEP" "$ts"
+    prune config "$CONFIG_DAYS" "$ts"
     dump "$DIR/grafana-$ts.dump" grafana || return 1
-    prune grafana "$CONFIG_KEEP" "$ts"
+    prune grafana "$CONFIG_DAYS" "$ts"
     echo "config-$ts.dump + grafana-$ts.dump" > /tmp/backup.msg
 }
 
@@ -157,8 +159,8 @@ full_backup() {
     [ "$BUDAMA" = 1 ] || return $noktanin_sonucu
     bozulan=$(yedek_noktasi yeniden-denetle "$DIR")
     [ -z "$bozulan" ] || log "HATA: $bozulan"
-    prune full "$FULL_KEEP" "$ts"
-    [ "$FILES_ON" != 1 ] || prune files "$FILES_KEEP" "$ts"   # eski sürümden kalan, noktaya bağlı olmayan arşivler
+    prune full "$FULL_DAYS" "$ts"
+    [ "$FILES_ON" != 1 ] || prune files "$FILES_DAYS" "$ts"   # eski sürümden kalan, noktaya bağlı olmayan arşivler
     return $noktanin_sonucu
 }
 
@@ -209,7 +211,7 @@ ext_excludes() {
 
 files_backup() {
     ts=$(date +%Y%m%d-%H%M%S)
-    files_arsivle "$ts" && prune files "$FILES_KEEP" "$ts"
+    files_arsivle "$ts" && prune files "$FILES_DAYS" "$ts"
 }
 
 files_arsivle() { # files_arsivle <damga>
@@ -278,7 +280,7 @@ else   # bu sürümün ilk açılışı: tam yedek hiç alınmamış sayılır, 
 fi
 last_home=0
 read_policy
-log "yedekleme başladı (yapılandırma: ${CONFIG_EVERY} saatte bir, yedek noktası: her gün ${FULL_AT})"
+log "yedekleme başladı (yapılandırma: ${CONFIG_EVERY} saatte bir, yedek noktası: ${FULL_AT}, son ${FULL_DAYS} gün saklanır)"
 write_status
 flock -u 9
 tick=0
@@ -318,7 +320,7 @@ print(r if re.fullmatch(r"[A-Za-z0-9-]{1,64}", r) else "")' 2>/dev/null)
             run config   # hata da zamanı ilerletir (result): sonraki deneme bir aralık sonra, sonuç panelde
         fi
         # Sunucu o saatte kapalıysa açıldığında telafi edilir — akşam saatinde de (yedek_noktasi.py zamani).
-        if [ "$FULL_ON" = 1 ] && yedek_noktasi zamani "$FULL_AT" "$full_AT"; then
+        if [ "$FULL_ON" = 1 ] && yedek_noktasi zamani "$FULL_AT" "$full_AT" "$FULL_WEEK"; then
             run full
         fi
         if [ "$FILES_ON" = 1 ] && [ "$FULL_ON" != 1 ] && yedek_noktasi zamani "$FILES_AT" "$files_AT"; then

@@ -26,7 +26,7 @@
  */
 
 /**
- * Ayarlar ▸ Ağ ▸ Bilgisayar adı ▸ «Linux cihazlara Ankamon'un adını otomatik tanıt» işaretinin «?» yardım penceresi
+ * Ayarlar ▸ Ağ ▸ Bilgisayar adı ▸ «Linux cihazlara adı otomatik tanıt» işaretinin «?» yardım penceresi
  * (kullanıcı isteği 2026-12-09: teknik bilgisi olmayan bir kullanıcının anlayacağı sadelikte). Metin koddaki davranışı anlatır;
  * davranış değişince burası da güncellenir: actions/server-name-hosts/run.sh (yalnız işaretli satır, auto'da önce ağdan sorma,
  * elle yazılmış çakışan satıra dokunmama), worker tasks/server_name_hosts.py (RECHECK_SECONDS 12 sa → «günde iki kez»,
@@ -86,7 +86,7 @@ qx.Class.define("ankamon.ui.system.ServerNameReachHelp", {
         <li>Bulamıyorsa o tek satırı yazar.</li>
         <li>Ankamon'un adı ya da adresi değişirse satırı kendisi düzeltir.</li>
         <li>Yalnız kendi yazdığı satıra dokunur. Cihazda başka biri aynı adı başka bir adrese yönlendiren bir satır yazmışsa onu
-        değiştirmez, bu ekranda turuncu bir uyarıyla gösterir; o satırı cihazda düzeltmek size kalır.</li>
+        değiştirmez, bu ekranda «Dikkat» satırıyla gösterir; o satırı cihazda düzeltmek size kalır.</li>
       </ul>
 
       <h3>Ne zaman çalışır?</h3>

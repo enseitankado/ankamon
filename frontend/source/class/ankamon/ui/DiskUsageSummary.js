@@ -55,6 +55,8 @@ qx.Class.define("ankamon.ui.DiskUsageSummary", {
     this.__status = new qx.ui.basic.Label("").set({ textColor: "app-muted", rich: true });
     bar.add(this.__status, { flex: 1 });
     this.add(bar);
+    this.add(new qx.ui.basic.Label("Ankamon'un diskte tuttuğu verilerin türlere göre dağılımı. Disk dolmaya başlarsa en çok yer kaplayan türe tıklayıp eski kayıtlarını silebilirsiniz.")
+      .set({ rich: true, wrap: true, allowGrowX: true }));
 
     this.__html = new qx.ui.embed.Html("").set({ overflowY: "auto" });
     this.add(this.__html, { flex: 1 });

@@ -29,7 +29,8 @@
  * Sistem ▸ Yedekler (kullanıcı isteği 2026-11-12; yeniden düzenlendi 2026-12-29): yedeklemenin ve geri dönmenin merkezi ekranı.
  *  - Durum: son sağlam yedek, başka yerdeki kopya, kurtarma parolası, her eklentinin verisi yedekte mi (ui.backup.StatusTab).
  *  - Geri dön: dönülebilecek yedekler; her şey ya da tek eklentinin verisi, dosyadan ya da kopya yerinden (ui.backup.RestoreTab).
- *  - Plan, saklama ve veri depoları «Ayrıntılar…»da (ui.backup.DetailsWindow).
+ *  - Ayarlar: hangi yedek ne sıklıkla alınır, kaç gün saklanır, hangi günler sayılmaz (ui.backup.SettingsTab; kullanıcı isteği 2026-12-30).
+ *  - Türlerin son sonuçları ve veri depoları «Ayrıntılar…»da (ui.backup.DetailsWindow).
  * Veri tutan her eklenti ext/<ad>/backup.json ile buraya bağlanır (ext/README.md «Yedek bildirimi»).
  * Yetki: "backups" görür, "backups.manage" planı değiştirir ve yedek aldırır; geri dönme, indirme ve kopya yeri yalnız ankamon hesabıyla
  * (backend Api\BackupsApi, Api\RestoreApi).
@@ -45,6 +46,7 @@ qx.Class.define("ankamon.page.Backups", {
     super(user, "Yedekler");
     this.__status = new ankamon.ui.backup.StatusTab(this);
     this.__restore = new ankamon.ui.backup.RestoreTab(this);
+    this.__settings = new ankamon.ui.backup.SettingsTab(this);
     const T = ankamon.ui.backup.Text;
     const strip = this.__strip = new qx.ui.container.Composite(new qx.ui.layout.HBox(12).set({ alignY: "middle" }))
       .set({ padding: [8, 12], backgroundColor: "surface", visibility: "excluded" });
@@ -56,6 +58,7 @@ qx.Class.define("ankamon.page.Backups", {
     this.__tabs = new qx.ui.tabview.TabView();
     this.__tabs.add(this.__status);
     this.__tabs.add(this.__restore);
+    this.__tabs.add(this.__settings);
     this.add(this.__tabs, { flex: 1 });
     this.__changed = () => this.refresh();
     qx.event.message.Bus.subscribe("ankamon.backup.changed", this.__changed);
@@ -73,6 +76,7 @@ qx.Class.define("ankamon.page.Backups", {
     __tabs: null,
     __status: null,
     __restore: null,
+    __settings: null,
     __timer: null,
     __data: null,
     __changed: null,
@@ -86,9 +90,9 @@ qx.Class.define("ankamon.page.Backups", {
       return this.__data;
     },
 
-    /** Shell OPEN_PAGE: {tab: "restore"} → Geri dön; {target: true} → Kopya yeri penceresi (öneriden). */
+    /** Shell OPEN_PAGE: {tab: "restore" | "settings"} → o sekme; {target: true} → Kopya yeri penceresi (öneriden). */
     async openWith(opts) {
-      this.__tabs.setSelection([opts.tab === "restore" ? this.__restore : this.__status]);
+      this.__tabs.setSelection([{ restore: this.__restore, settings: this.__settings }[opts.tab] || this.__status]);
       if (opts.target) {
         await this.refresh();
         if (this.__data && this.__data.owner && this.__data.restore.hazir) {
@@ -108,6 +112,7 @@ qx.Class.define("ankamon.page.Backups", {
       this.__strip.setVisibility(data.restoring && !ankamon.ui.backup.RestoreProgress.isOpen() ? "visible" : "excluded");
       this.__status.show_(data);
       this.__restore.show_(data);
+      this.__settings.show_(data);
       ankamon.ui.backup.DetailsWindow.show_(data);
     }
   }

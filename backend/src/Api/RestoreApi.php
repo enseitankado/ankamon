@@ -33,6 +33,7 @@ namespace Ankamon\Api;
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
+use Ankamon\Core\Db;
 use Ankamon\Core\Request;
 use Ankamon\Core\RestoreOps;
 use Ankamon\Core\Shutdown;
@@ -74,7 +75,7 @@ final class RestoreApi
     public function targetSave(Request $request, array $user): array
     {
         self::confirmed($request, $user);
-        $r = RestoreOps::call('target-save', ['hedef' => self::target($request)], 180);
+        $r = RestoreOps::call('target-save', ['hedef' => self::target($request)], 300);
         Audit::log($user, $request, 'backups.target', (string) $r['yer']);
         return $r;
     }
@@ -101,6 +102,47 @@ final class RestoreApi
     {
         RestoreOps::requireOwner($user);
         return RestoreOps::call('browse', self::source($request), 180);
+    }
+
+    /** POST /api/restore/folders — {target, path, create?} → {yol, adres, klasorler, paylasim}: «Gözat…»; hesap gerekiyorsa kod «giris». */
+    public function folders(Request $request, array $user): array
+    {
+        RestoreOps::requireOwner($user);
+        [$path, $create] = [$request->input('path', ''), $request->input('create', '')];
+        if (!is_string($path) || strlen($path) > 1000 || !is_string($create) || strlen($create) > 200) {
+            throw ApiError::badRequest('Klasör adı geçersiz.');
+        }
+        $target = self::target($request);
+        $r = RestoreOps::call('folders', ['hedef' => $target, 'yol' => $path, 'yeni' => $create], 300);
+        if ($create !== '') {
+            Audit::log($user, $request, 'backups.folder', mb_substr(trim("{$target['adres']} $path/$create"), 0, 200));
+        }
+        return $r;
+    }
+
+    /** POST /api/restore/disks → {diskler}: sunucuya takılı, Ankamon'un kurulu olmadığı diskler. */
+    public function disks(Request $request, array $user): array
+    {
+        RestoreOps::requireOwner($user);
+        return RestoreOps::call('disks', [], 120);
+    }
+
+    /** GET /api/restore/hosts?kind=smb|sftp → {hosts: [{ip, name}]}: ağ taramasında bu hizmeti açık görünen bilgisayarlar («Gözat…» listesi). */
+    public function hosts(Request $request, array $user): array
+    {
+        RestoreOps::requireOwner($user);
+        $ports = $request->query('kind') === 'sftp' ? '22' : '139, 445';
+        return ['hosts' => Db::all(
+            "SELECT DISTINCT ON (d.ip) host(d.ip) AS ip,
+                    COALESCE(NULLIF(b.label, ''), NULLIF(d.label, ''), NULLIF(k.label, ''), NULLIF(d.hostname, ''), NULLIF(b.hostname, ''), '') AS name
+             FROM net_devices d
+             LEFT JOIN devices b ON b.id = (SELECT x.id FROM devices x WHERE x.mac = d.mac OR x.wifi_mac = d.mac
+                                           ORDER BY x.asset_only, (x.mac = d.mac) IS TRUE DESC, x.id LIMIT 1)
+             LEFT JOIN net_known_aliases k ON k.mac = d.mac
+             WHERE d.online AND d.ip IS NOT NULL AND d.source <> 'self'
+               AND EXISTS (SELECT 1 FROM net_services s WHERE s.device_id = d.id AND s.proto = 'tcp' AND s.port IN ($ports))
+             ORDER BY d.ip, d.last_seen_at DESC NULLS LAST LIMIT 500"
+        )];
     }
 
     /** POST /api/restore/fetch — {target?, phrase?, set, stamp}: kopyayı getirir; ilerleme /api/backups ▸ restore.getirme. */

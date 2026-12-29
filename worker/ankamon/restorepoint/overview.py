@@ -14,9 +14,12 @@ FETCH = "/run/ankamon/restore/getirme.json"   # süren/son «Kopya yerinden al»
 
 def target_view(target: dict | None) -> dict | None:
     """Kopya yerinin parolasız hâli: ekran ve kurtarma kartı bunu gösterir."""
-    return target and {"tur": target["tur"], "yer": offsite.label(target), "port": target["port"], "klasor": target["klasor"],
-                       "adres": f"\\\\{target['sunucu']}\\{target['paylasim']}" if target["tur"] == "smb" else target["sunucu"],
-                       "kullanici": (target["alan"] + "\\" if target.get("alan") else "") + target["kullanici"]}
+    if not target:
+        return None
+    view = {"tur": target["tur"], "yer": offsite.label(target), "klasor": target["klasor"], "adres": offsite.address(target)}
+    if target["tur"] == "disk":
+        return view | {"disk": target["ad"]}
+    return view | {"port": target["port"], "kullanici": (target["alan"] + "\\" if target.get("alan") else "") + target["kullanici"]}
 
 
 def write() -> None:

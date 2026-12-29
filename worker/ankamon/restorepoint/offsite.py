@@ -23,7 +23,7 @@
 # korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
 # kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
 
-"""Yedek noktalarının başka yerdeki kopyası (kullanıcı isteği 2026-12-29): ağ paylaşımı (SMB) ya da SFTP sunucusu.
+"""Yedek noktalarının başka yerdeki kopyası (kullanıcı isteği 2026-12-29): ağ paylaşımı (SMB), SFTP sunucusu ya da takılı disk (disks.py).
 
 Taşıma ve şifreleme rclone'dur (crypt katmanı). crypt bozuk bloğu yakalar ama kesik ya da adı değiştirilmiş dosyayı yakalamaz (2026-12-29'da
 denendi); bu yüzden her dosya geri okunup karşılaştırılır (check --download), bildirim en son gönderilir ve getirilen dosya bildirimdeki
@@ -36,6 +36,7 @@ Ayarlar ortam değişkeniyle verilir (rclone.conf yazılmaz): komut satırında 
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import json
 import logging
@@ -48,7 +49,7 @@ import tempfile
 import time
 
 from . import COPY_STATE, OPENED, ROOT, STAMP, RestoreError, points, read_json, size_text, try_lock, write_json
-from . import lockbox
+from . import disks, lockbox
 
 log = logging.getLogger("ankamon.restorepoint")
 
@@ -61,18 +62,26 @@ SHORT = 90   # listeleme, sınama (sn)
 
 # ------------------------------------------------------------------ hedef
 
-def parse_target(req: dict) -> dict:
-    """İstekten hedef; değerler dar desenlerle doğrulanır. Parola boşsa kayıtlı parola kalır (adres ve kullanıcı aynıysa)."""
+SMB_ADDRESS = re.compile(r"(?:smb:)?[\\/]*([^\\/:*?\"<>|\s]+)(?:[\\/]([^\\/:*?\"<>|]+)((?:[\\/][^\\/:*?\"<>|]+)*))?[\\/]?")
+GUESTS = ("guest", "konuk", "misafir")   # parolasız paylaşımların hesabı
+
+
+def parse_place(req: dict) -> dict:
+    """Hedefin yeri ve hesabı, klasörü olmadan («Gözat…» da kullanır). SMB'de paylaşım ve hesap boş olabilir: önce konuk olarak denenir. Parola
+    boşsa kayıtlı parola kullanılır (adres ve kullanıcı aynıysa). alt: adresin içinde yazılmış alt klasör."""
     kind = req.get("tur")
-    text = {k: str(req.get(k) or "").strip() for k in ("adres", "kullanici", "klasor")}
+    text = {k: str(req.get(k) or "").strip() for k in ("adres", "kullanici")}
     password = str(req.get("parola") or "")
     if any(ord(c) < 32 for v in (*text.values(), password) for c in v):
         raise RestoreError("Alanlarda görünmeyen karakter olamaz.")
+    if kind == "disk":
+        disks.mount_point(text["adres"])
+        return {"tur": "disk", "kimlik": text["adres"], "ad": "", "klasor": "", "sunucu": "", "paylasim": "", "alt": "", "kullanici_verildi": True}
     if kind == "smb":
-        m = re.fullmatch(r"(?:smb:)?[\\/]{2}([^\\/:*?\"<>|\s]+)[\\/]([^\\/:*?\"<>|]+)((?:[\\/][^\\/:*?\"<>|]+)*)[\\/]?", text["adres"])
+        m = SMB_ADDRESS.fullmatch(text["adres"])
         if not m:
             raise RestoreError("Paylaşım adresi \\\\BİLGİSAYAR\\Paylaşım biçiminde olmalı.")
-        host, share, sub, port = m.group(1), m.group(2).strip(), m.group(3).replace("\\", "/").strip("/"), 445
+        host, share, sub, port = m.group(1), (m.group(2) or "").strip(), (m.group(3) or "").replace("\\", "/").strip("/"), 445
     elif kind == "sftp":
         host, share, sub = text["adres"], "", ""
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]{0,252}|[0-9A-Fa-f:]{3,45}", host):
@@ -82,21 +91,43 @@ def parse_target(req: dict) -> dict:
             raise RestoreError("Port 1–65535 arasında olmalı.")
     else:
         raise RestoreError("Kopya yeri türü geçersiz.")
-    folder = "/".join(p for p in f"{sub}/{text['klasor']}".replace("\\", "/").split("/") if p)
-    if not folder or ".." in folder.split("/") or not re.fullmatch(r"[^\x00-\x1f:*?\"<>|]{1,200}", folder):
-        raise RestoreError("Klasör adı geçersiz.")
-    if not text["kullanici"]:
-        raise RestoreError("Kullanıcı adı gerekli.")
+    if not text["kullanici"] and kind == "sftp":
+        raise RestoreError(f"{host} kullanıcı adı ve parola istiyor.", "giris")
     domain, _, user = text["kullanici"].rpartition("\\") if kind == "smb" else ("", "", text["kullanici"])
-    target = {"tur": kind, "sunucu": host, "port": port, "paylasim": share, "klasor": folder, "alan": domain, "kullanici": user}
+    target = {"tur": kind, "sunucu": host, "port": port, "paylasim": share, "klasor": "", "alan": domain, "kullanici": user or "guest",
+              "alt": sub, "kullanici_verildi": bool(user)}
+    old = lockbox.load().get("hedef") or {}
     if password:
         target["parola"] = lockbox.obscure(password)
-    else:
-        old = lockbox.load().get("hedef") or {}
-        if any(old.get(k) != target[k] for k in ("tur", "sunucu", "port", "kullanici")) or not old.get("parola"):
-            raise RestoreError("Parola gerekli.")
+    elif old.get("parola") and all(old.get(k) == target[k] for k in ("tur", "sunucu", "port", "kullanici")):
         target["parola"] = old["parola"]
+    elif kind == "smb" and target["kullanici"].lower() in GUESTS:
+        target["parola"] = ""
+    else:
+        raise RestoreError("Parola gerekli.", "giris")
     _not_self(host)
+    return target
+
+
+def parse_target(req: dict) -> dict:
+    """Kaydedilecek hedef: yer, hesap ve klasör eksiksiz olmalı. Değerler dar desenlerle doğrulanır."""
+    if req.get("tur") != "disk" and not str(req.get("kullanici") or "").strip():
+        raise RestoreError("Kullanıcı adı gerekli.")
+    target = parse_place(req)
+    if target["tur"] == "smb" and not target["paylasim"]:
+        raise RestoreError("Paylaşım adresi \\\\BİLGİSAYAR\\Paylaşım biçiminde olmalı.")
+    sub, _ = target.pop("alt"), target.pop("kullanici_verildi")
+    text = str(req.get("klasor") or "").strip().replace("\\", "/")
+    folder = "/".join(p for p in f"{sub}/{text}".split("/") if p)
+    if not folder or ".." in folder.split("/") or not re.fullmatch(r"[^\x00-\x1f:*?\"<>|]{1,200}", folder):
+        raise RestoreError("Klasör adı geçersiz.")
+    # SFTP'de «/» ile başlayan klasör sunucunun köküne, başlamayan hesabın ev dizinine göredir.
+    target["klasor"] = "/" + folder if target["tur"] == "sftp" and text.startswith("/") else folder
+    if target["tur"] == "disk":
+        disk = next((d for d in disks.listing() if d["kimlik"] == target["kimlik"]), None)
+        if disk is None or disk["engel"]:
+            raise RestoreError(f"«{disks.title(disk)}» kullanılamıyor: {disk['engel']}." if disk else "Seçilen disk takılı değil. Diski takın.")
+        target["ad"] = target["sunucu"] = disks.title(disk)
     return target
 
 
@@ -112,9 +143,40 @@ def _not_self(host: str) -> None:
 
 
 def label(target: dict) -> str:
+    if target["tur"] == "disk":
+        return f"{target['ad']} ▸ {target['klasor']}"
     if target["tur"] == "smb":
         return f"\\\\{target['sunucu']}\\{target['paylasim']}\\" + target["klasor"].replace("/", "\\")
-    return f"{target['sunucu']}/{target['klasor']}"
+    return f"{target['sunucu']}/{target['klasor'].lstrip('/')}"
+
+
+def address(target: dict) -> str:
+    """Kopya yeri penceresinin adres kutusundaki yazı."""
+    if target["tur"] == "disk":
+        return target["kimlik"]
+    if target["tur"] == "smb":
+        return f"\\\\{target['sunucu']}" + (f"\\{target['paylasim']}" if target["paylasim"] else "")
+    return target["sunucu"]
+
+
+def reach(target: dict):
+    """Takılı disk iş boyunca bağlı kalır; ağdaki yerlerde yapılacak bir şey yok."""
+    return disks.attached(target["kimlik"], target["ad"]) if target["tur"] == "disk" else contextlib.nullcontext()
+
+
+@contextlib.contextmanager
+def known_hosts(target: dict, req: dict | None = None, known: str | None = None):
+    """SFTP sunucusunun kimliğini yazan geçici dosyanın yolu (ötekilerde boş). known verilmezse sunucudan alınıp kayıtlı olanla karşılaştırılır."""
+    if target["tur"] != "sftp":
+        yield ""
+        return
+    if known is None:
+        known = pin_host(target)
+        _same_host(target, known, lockbox.load().get("hedef") or {}, req or {})
+    with tempfile.NamedTemporaryFile("w", suffix=".known_hosts") as f:
+        f.write(known)
+        f.flush()
+        yield f.name
 
 
 def pin_host(target: dict) -> str:
@@ -144,12 +206,20 @@ class Remote:
     def __init__(self, target: dict, phrase: str | None = None, known_hosts: str = "", subdir: str = ""):
         self.target = target
         path = "/".join(p for p in (target["klasor"], subdir) if p)
-        self.plain = f"hedef:{target['paylasim']}/{path}" if target["tur"] == "smb" else f"hedef:{path}"
-        self.root = f"hedef:{target['paylasim']}" if target["tur"] == "smb" else "hedef:"
+        # SMB'de kök paylaşım, takılı diskte bağlandığı dizin, SFTP'de hesabın ev dizinidir.
+        base = disks.mount_point(target["kimlik"]) if target["tur"] == "disk" else target["paylasim"]
+        self.plain = f"hedef:{base}/{path}" if base else f"hedef:{path}"
+        self.root = f"hedef:{base}"
+        self.local = f"{base}/{path}" if target["tur"] == "disk" else None
         self.env = crypt_env(self.plain, phrase) if phrase else {**os.environ, "RCLONE_CONFIG": "/dev/null", "GOMEMLIMIT": "64MiB"}
         c = "RCLONE_CONFIG_HEDEF_"
-        self.env |= {c + "TYPE": target["tur"], c + "HOST": target["sunucu"], c + "PORT": str(target["port"]),
-                     c + "USER": target["kullanici"], c + "PASS": target["parola"]}
+        if target["tur"] == "disk":
+            disks.inside(base, target["klasor"])
+            self.env[c + "TYPE"] = "local"
+            return
+        self.env |= {c + "TYPE": target["tur"], c + "HOST": target["sunucu"], c + "PORT": str(target["port"]), c + "USER": target["kullanici"]}
+        if target["parola"]:
+            self.env[c + "PASS"] = target["parola"]
         if target["tur"] == "smb":
             if target["alan"]:
                 self.env[c + "DOMAIN"] = target["alan"]
@@ -187,8 +257,13 @@ class Remote:
                 timer.stop()
             out.seek(0)
             if code:
-                raise RestoreError(explain("\n".join(errors[-12:]), self.target, timer.fired))
+                raise RestoreError(*reason("\n".join(errors[-12:]), self.target, timer.fired))
             return out.read().decode("utf-8", "replace")
+
+    def settle(self, name: str) -> None:
+        """Takılı diskte: karşılaştırma bellekteki kopyayı değil diske yazılanı okusun."""
+        if self.local:
+            disks.settle(f"{self.local}/{name}.bin")   # crypt dosya adına .bin ekler
 
 
 class _Killer:
@@ -216,25 +291,37 @@ def _loads(line: str) -> dict:
 
 
 def explain(text: str, target: dict | None, timed_out: bool = False) -> str:
-    """rclone'un İngilizce iletisi → kullanıcı metni. Bilinmeyeni gizlemez."""
+    return reason(text, target, timed_out)[0]
+
+
+def reason(text: str, target: dict | None, timed_out: bool = False) -> tuple[str, str]:
+    """rclone'un İngilizce iletisi → (kullanıcı metni, kod). Bilinmeyeni gizlemez. Kodlar: giris | izin | yanit-yok."""
     low, host = text.lower(), (target or {}).get("sunucu", "")
     share = (target or {}).get("paylasim", "")
-    for words, message in (
-        (("key mismatch", "key is unknown", "knownhosts"), "Sunucunun kimliği değişmiş; bağlanılmadı. Sunucu yenilendiyse kopya yerini açıp yeniden kaydedin."),
-        (("logon is invalid", "logon_failure", "unable to authenticate", "message type 51", "bad username", "account_", "account has been"), "Kullanıcı adı ya da parola kabul edilmedi."),
-        (("bad network name", "bad_network_name", "share name"), f"Bu bilgisayarda «{share}» adlı paylaşım yok."),
-        (("directory not found", "object not found"), f"Bu adreste «{(target or {}).get('klasor', '')}» klasörü yok. Klasör adını kurtarma kartındaki gibi yazın."),
-        (("disk was full", "disk_full", "no space left", "quota"), "Kopya yerinde yer kalmadı."),
-        (("access is denied", "access_denied", "permission denied"), "Klasöre yazılamıyor. Bu hesaba yazma izni verin."),
-        (("bad magic", "failed to authenticate decrypted block", "not an encrypted file"), "Bu parola yedeği açmıyor."),
+    if (target or {}).get("tur") == "disk":
+        for words, message in (
+            (("file too large",), "Disk FAT32 biçiminde: 4 GB'tan büyük dosya alamıyor. Diski NTFS ya da exFAT olarak biçimlendirin (içindekiler silinir) ya da başka disk seçin."),
+            (("read-only file system",), "Disk yazmaya karşı korumalı. Windows'ta düzgün çıkarılmamış olabilir: diski Windows'a takıp «Güvenle kaldır» ile çıkarın."),
+            (("input/output error", "transport endpoint", "no such device"), "Disk okunamıyor ya da yazılamıyor. Çıkarılmış ya da bozulmuş olabilir."),
+        ):
+            if any(w in low for w in words):
+                return message, ""
+    for words, message, code in (
+        (("key mismatch", "key is unknown", "knownhosts"), "Sunucunun kimliği değişmiş; bağlanılmadı. Sunucu yenilendiyse kopya yerini açıp yeniden kaydedin.", ""),
+        (("logon is invalid", "logon_failure", "unable to authenticate", "message type 51", "bad username", "account_", "account has been"), "Kullanıcı adı ya da parola kabul edilmedi.", "giris"),
+        (("bad network name", "bad_network_name", "share name"), f"Bu bilgisayarda «{share}» adlı paylaşım yok.", ""),
+        (("directory not found", "object not found"), f"Bu adreste «{(target or {}).get('klasor', '')}» klasörü yok. Klasör adını kurtarma kartındaki gibi yazın.", ""),
+        (("disk was full", "disk_full", "no space left", "quota"), "Kopya yerinde yer kalmadı.", ""),
+        (("access is denied", "access_denied", "permission denied"), "Klasöre yazılamıyor. Bu hesaba yazma izni verin.", "izin"),
+        (("bad magic", "failed to authenticate decrypted block", "not an encrypted file"), "Bu parola yedeği açmıyor.", ""),
         (("no such host", "connection refused", "i/o timeout", "no route to host", "network is unreachable", "connection reset", "timed out",
-          "deadline exceeded", "host is down"), f"{host} yanıt vermiyor. Bilgisayar açık mı, adres doğru mu?"),
+          "deadline exceeded", "host is down"), f"{host} yanıt vermiyor. Bilgisayar açık mı, adres doğru mu?", "yanit-yok"),
     ):
         if any(w in low for w in words):
-            return message
+            return message, code
     if timed_out:
-        return f"{host} yanıt vermeyi bıraktı; aktarım kesildi."
-    return "Kopya yeri hata verdi: " + (text.strip().splitlines() or ["bilinmeyen hata"])[-1][:300]
+        return f"{host} yanıt vermeyi bıraktı; aktarım kesildi.", "yanit-yok"
+    return "Kopya yeri hata verdi: " + (text.strip().splitlines() or ["bilinmeyen hata"])[-1][:300], ""
 
 
 # ------------------------------------------------------------------ kaydetme ve sınama
@@ -245,13 +332,12 @@ def save_target(req: dict) -> dict:
     if not secret.get("parola"):
         raise RestoreError("Önce kurtarma parolası belirleyin.", "phrase")
     target = parse_target(req)
-    known = pin_host(target) if target["tur"] == "sftp" else ""
-    if known:
-        _same_host(target, known, secret.get("hedef") or {}, req)
-    with tempfile.NamedTemporaryFile("w", suffix=".known_hosts") as kh:
-        kh.write(known)
-        kh.flush()
-        remote = Remote(target, known_hosts=kh.name)
+    known = ""
+    with reach(target), known_hosts(target, req) as known_file:
+        if known_file:
+            with open(known_file, encoding="utf-8") as f:
+                known = f.read()
+        remote = Remote(target, known_hosts=known_file)
         remote.run("mkdir", remote.plain)
         content = os.urandom(24).hex()
         name = f"{remote.plain}/ankamon-deneme-{content[:8]}.txt"
@@ -371,13 +457,17 @@ def send(force: bool = False) -> None:
 
 
 def _send_point(point: points.Point, secret: dict, state: dict) -> None:
-    from ..executor import ssh_key_jobs
     try:
         point.verify()   # diskte sonradan bozulan dosya «sağlam kopya» diye gönderilmesin
     except RestoreError as e:
         points.helper().bozuk_isaretle(points.BACKUPS, point.stamp, str(e))
         raise
-    remote = saved(secret["set"])
+    with reach(secret["hedef"]):
+        _send_files(saved(secret["set"]), point, secret, state)
+
+
+def _send_files(remote: Remote, point: points.Point, secret: dict, state: dict) -> None:
+    from ..executor import ssh_key_jobs
     files = [(f"{point.dir}/{d['ad']}", d["ad"]) for d in point.manifest["dosyalar"]]
     if os.path.exists(ssh_key_jobs.RECOVERY):   # giriş anahtarı: hep güncel kopya (parola değiştiyse noktanın içindeki eski kalır)
         files.append((ssh_key_jobs.RECOVERY, f"{points.KEY_PART}-{point.stamp}.enc"))
@@ -398,6 +488,7 @@ def _send_point(point: points.Point, secret: dict, state: dict) -> None:
         limit = 180 + size / 500_000
         remote.run("copyto", path, "kopya:" + name, timeout=limit, progress=progress)
         done += size
+        remote.settle(name)
         _compare(remote, path, name, limit, progress)
         done += size
     state |= {"son_damga": point.stamp, "son_zaman": int(time.time()), "set": secret["set"]}
@@ -437,15 +528,13 @@ def listing(remote: Remote) -> list[dict]:
 
 def _prune(remote: Remote, state: dict) -> None:
     from .. import db
-    keep = MIN_KEEP
     try:
         with db.connect() as conn:
-            row = conn.execute("SELECT value->'full'->>'keep' AS n FROM settings WHERE key = 'backup_policy'").fetchone()
-            keep = max(MIN_KEEP, int((row or {}).get("n") or 7))
+            plan, closed = points.plan(conn)
     except Exception:  # noqa: BLE001 — ayar okunamazsa silme yapılmaz, sonraki gönderimde yeniden denenir
-        log.exception("saklama sayısı okunamadı")
+        log.exception("saklama günü okunamadı")
         return
-    kept = points.helper().saklanacak([n["damga"] for n in state["noktalar"]], keep)
+    kept = points.helper().saklanacak([n["damga"] for n in state["noktalar"]], max(MIN_KEEP, plan["copy"]["days"]), None, closed)
     for old in [n for n in state["noktalar"] if n["damga"] not in kept]:
         # Önce bildirim: yarıda kesilirse kalan parçalar tam nokta gibi görünmez.
         remote.run("deletefile", f"kopya:nokta-{old['damga']}.json")
@@ -458,15 +547,13 @@ def _prune(remote: Remote, state: dict) -> None:
 def browse(req: dict) -> dict:
     """Kopya yerindeki bütün noktalar. Hedef verilmezse kayıtlı olan; parola verilmezse kayıtlı kurtarma parolası."""
     target, phrase, known = _source(req)
-    with tempfile.NamedTemporaryFile("w", suffix=".known_hosts") as kh:
-        kh.write(known)
-        kh.flush()
-        root = Remote(target, known_hosts=kh.name)
+    with reach(target), known_hosts(target, known=known) as known_file:
+        root = Remote(target, known_hosts=known_file)
         dirs = [i["Name"] for i in json.loads(root.run("lsjson", root.plain, "--dirs-only", "--no-modtime") or "[]")
                 if re.fullmatch(r"ankamon-\d{8}-[0-9a-f]{6}", i.get("Name", ""))]
         found, locked = [], 0
         for name in sorted(dirs, reverse=True):
-            remote = Remote(target, phrase, kh.name, name)
+            remote = Remote(target, phrase, known_file, name)
             items = listing(remote)
             if not items:
                 continue
@@ -515,10 +602,8 @@ def fetch(req: dict, report) -> str:
     shutil.rmtree(partial, ignore_errors=True)
     os.makedirs(partial, 0o700)
     try:
-        with tempfile.NamedTemporaryFile("w", suffix=".known_hosts") as kh:
-            kh.write(known)
-            kh.flush()
-            remote = Remote(target, phrase, kh.name, name)
+        with reach(target), known_hosts(target, known=known) as known_file:
+            remote = Remote(target, phrase, known_file, name)
             total = next((i["boyut"] for i in listing(remote) if i["damga"] == stamp), 0)
             if not total:
                 raise RestoreError("Bu kopya artık yok; listeyi yenileyin.")

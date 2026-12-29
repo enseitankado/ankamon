@@ -39,7 +39,7 @@ import subprocess
 import sys
 import time
 
-from . import (REQ_DIR, STAMP, RestoreError, container_id, engine, extensions, lockbox, nobody_gid, offsite, overview, package, points, prepare_dirs,
+from . import (REQ_DIR, STAMP, RestoreError, container_id, disks, engine, extensions, folders, lockbox, nobody_gid, offsite, overview, package, points, prepare_dirs,
                read_json, write_json)
 from .status import Progress, expire, journal, publish
 
@@ -118,6 +118,8 @@ OPS = {
     "target-save": (_target_save, lambda req: offsite.send(True)),
     "target-remove": (_target_remove, None),
     "browse": (offsite.browse, None),
+    "folders": (folders.folders, None),
+    "disks": (lambda req: {"diskler": disks.listing()}, None),
     "fetch": (lambda req: {}, _fetch),
     "package": (_package, None),
     "open-upload": (_open_upload, None),

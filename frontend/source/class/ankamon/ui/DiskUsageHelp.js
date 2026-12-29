@@ -303,7 +303,7 @@ qx.Class.define("ankamon.ui.DiskUsageHelp", {
         case "backups":
           return {
             verdict: ["mid", "Kontrolsüz büyüyüp diski doldurur mu? Yedek sayısı sınırlı, boyut değil.",
-              "Kaç yedek saklanacağı <b>Sistem ▸ Yedekler ▸ Ayrıntılar</b>'dan ayarlanır; yenisi alınınca en eskiler silinir. Tam yedek logları ve " +
+              "Kaç günün yedeğinin saklanacağı <b>Sistem ▸ Yedekler ▸ Ayarlar</b>'dan belirlenir; yenisi alınınca en eskiler silinir. Tam yedek logları ve " +
               "sensör verisini de içerdiğinden veriyle birlikte büyür. Yer yetmezse yedek alınmaz, durumu Yedekler ekranında görünür."],
             rows: [
               ["Ne?", "Ankamon'un kendi yedekleri. Tam yedek ayarları, kayıtları, logları, ölçümleri ve dosyaları birlikte alır, alınınca açılıp denetlenir. " +

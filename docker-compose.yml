@@ -47,8 +47,6 @@ services:
       # Yedekleme
       BACKUP_CONFIG_EVERY_HOURS: ${BACKUP_CONFIG_EVERY_HOURS:-6}
       BACKUP_FULL_AT: ${BACKUP_FULL_AT:-03:30}
-      BACKUP_KEEP_CONFIG: ${BACKUP_KEEP_CONFIG:-28}
-      BACKUP_KEEP_FULL: ${BACKUP_KEEP_FULL:-7}
     # Host ağı doğrudan kullanılır (bridge değil): Wake-on-LAN sihirli paketi (bkz. worker/ankamon/
     # executor/wol.py) bir UDP yayınıdır (broadcast) ve Docker'ın köprü ağından fiziksel LAN'a asla
     # çıkamaz (yalnızca köprünün kendi izole alt ağında kalır) — çekirdek, yönlendirilmiş (subnet)

@@ -82,7 +82,7 @@ qx.Class.define("ankamon.ui.devices.ClientLifecycleCommands", {
         out.push({
           id: "client-unenroll", key: "core:client-unenroll", label: "İstemciyi kaldır", category: this.CATEGORY,
           platforms: this.PLATFORMS,
-          hint: "İstemciyi Ankamon'dan sıfır iz bırakarak çıkarır: seçilen Ankamon izleri (ekran izleme, log, sensör, bağlantı " +
+          hint: "İstemciyi Ankamon'dan çıkarır: seçilen Ankamon izleri (ekran izleme, log, sensör, bağlantı " +
             "anahtarı, yönetim servisi…) cihazdan kaldırılır, cihaz kaydı ve cihaza özel parolası silinir. Varlık standart ağ " +
             "varlığı olarak kalır.",
           runNote: "Çalıştır, İstemciyi kaldır penceresini açar (kaldırılacak maddeler ve onay orada).",

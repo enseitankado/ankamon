@@ -27,6 +27,7 @@
 
   backup_failing       son tam yedek alınamadı/denetimden geçmedi ya da LATE süredir sağlam yedek yok (otomatik yedek kapalıysa sayılmaz)
   backup_copy_failing  başka yerdeki kopya COPY_LATE süredir gönderilemiyor
+Yedek her gün alınmıyorsa ikisi de plandaki en uzun ara kadar uzar (docker/backup/policy.py late_hours).
 
 Kaynak: yedekleme hizmetinin durum dosyaları (docker/backup/backup.sh, restorepoint/overview.py). Kayıt cihaza değil sunucuya aittir
 (host = "ankamon", device_id boş). Dosya yoksa ya da okunamazsa durum bilinmiyor sayılır: kayıt açılmaz, açık olan kapanmaz.
@@ -71,7 +72,7 @@ def _good(summary: dict | None) -> dict | None:
     return next((p for p in sound if not p.get("ileri")), sound[0] if sound else None)
 
 
-def backup_problem(summary: dict | None, status: dict | None, enabled: bool, now: datetime.datetime) -> str | None:
+def backup_problem(summary: dict | None, status: dict | None, enabled: bool, now: datetime.datetime, late: datetime.timedelta = LATE) -> str | None:
     """Sorunun metni; sorun yoksa "", bilinmiyorsa None."""
     if not enabled:
         return ""
@@ -89,12 +90,12 @@ def backup_problem(summary: dict | None, status: dict | None, enabled: bool, now
         # Programın ham iletisi (dosya yolu taşıyabilir) dış bildirim sunucusuna gitmez; ekranda Ayrıntılar'dadır.
         space = re.search(r"no space|disk full|yer (yok|kalmadı|yetersiz)", str(full.get("message") or ""), re.IGNORECASE)
         return f"{last}; " + ("diskte yer kalmadı" if space else "yedek dosyası yazılamadı")
-    if taken and now - taken > LATE:
+    if taken and now - taken > late:
         return last
     return ""
 
 
-def copy_problem(overview: dict | None, now: datetime.datetime, summary: dict | None = None) -> str | None:
+def copy_problem(overview: dict | None, now: datetime.datetime, summary: dict | None = None, late: datetime.timedelta = COPY_LATE) -> str | None:
     """Gönderme günlerdir hata veriyor ya da (hata kaydı olmasa da) son kopya son sağlam yedeğin günlerce gerisinde."""
     if overview is None:
         return None
@@ -103,17 +104,18 @@ def copy_problem(overview: dict | None, now: datetime.datetime, summary: dict | 
     if not overview.get("hedef"):
         return ""
     good = _at((_good(summary) or {}).get("alindi"))
-    if not (copy.get("hata") and first) and sent and good and good - sent > COPY_LATE:
+    if not (copy.get("hata") and first) and sent and good and good - sent > max(late, COPY_LATE):
         first = sent
     elif not copy.get("hata") or not first or now - first < COPY_LATE:
         return ""
     return f"{(now - first).days} gündür gönderilemiyor; " + (f"son kopya {sent.astimezone():%d.%m.%Y %H:%M}" if sent else "hiç kopya yok")
 
 
-def _enabled(conn) -> bool:
-    row = conn.execute("SELECT value FROM settings WHERE key = 'backup_policy'").fetchone()
-    full = ((row["value"] if row else None) or {}).get("full") or {}
-    return full.get("enabled", True) is not False
+def _plan(conn) -> tuple[bool, datetime.timedelta]:
+    """(otomatik yedek açık mı, bu kadar süredir yedek yoksa sorun var)"""
+    from ..restorepoint import points
+    plan, _ = points.plan(conn)
+    return plan["full"]["enabled"], datetime.timedelta(hours=points.helper("policy").late_hours(plan))
 
 
 def _state(conn, kind: str, problem: str | None, now: datetime.datetime):
@@ -133,12 +135,13 @@ def _now(conn) -> datetime.datetime:
 
 def _backup(conn, since):
     now = _now(conn)
-    return _state(conn, "backup_failing", backup_problem(_read(SUMMARY), _read(STATUS), _enabled(conn), now), now)
+    enabled, late = _plan(conn)
+    return _state(conn, "backup_failing", backup_problem(_read(SUMMARY), _read(STATUS), enabled, now, late), now)
 
 
 def _copy(conn, since):
     now = _now(conn)
-    return _state(conn, "backup_copy_failing", copy_problem(_read(OVERVIEW), now, _read(SUMMARY)), now)
+    return _state(conn, "backup_copy_failing", copy_problem(_read(OVERVIEW), now, _read(SUMMARY), _plan(conn)[1]), now)
 
 
 RULES = [types.SimpleNamespace(KIND="backup_failing", EVERY=EVERY, detect=_backup),

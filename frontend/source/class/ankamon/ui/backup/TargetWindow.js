@@ -46,7 +46,7 @@ qx.Class.define("ankamon.ui.backup.TargetWindow", {
       const T = ankamon.ui.backup.Text;
       const D = ankamon.ui.Dialog;
       const saved = restore.hedef;
-      const win = D.window("Kopya yeri", 540);
+      const win = D.window("Kopya yeri", 600);
       win.add(T.label("Yedeklerin bir kopyası buraya da gönderilir. Bu bilgisayardan ayrı duran, genellikle açık olan bir yer seçin."));
       const target = new ankamon.ui.backup.TargetForm(saved);
       win.add(target);
@@ -60,7 +60,11 @@ qx.Class.define("ankamon.ui.backup.TargetWindow", {
       const password = () => mine.getValue() || "";
       save.addListener("execute", async () => {
         const values = target.values();
-        const res = await T.busy([save, remove, cancel].filter(Boolean), status, "Bağlanılıyor, deneme dosyası yazılıp geri okunuyor…",
+        if (!values.adres) {
+          status.show_({ smb: "Paylaşım adresini yazın ya da «Gözat…» ile seçin.", sftp: "Sunucu adresini yazın ya da «Gözat…» ile seçin.", disk: "Önce bir disk seçin." }[values.tur]);
+          return;
+        }
+        const res = await T.busy([save, remove, cancel].filter(Boolean), status, `${values.tur === "disk" ? "Disk açılıyor" : "Bağlanılıyor"}, deneme dosyası yazılıp geri okunuyor…`,
           async () => {
             const send = extra => ankamon.io.Api.put("/restore/target", { target: Object.assign({}, values, extra), password: password() });
             try {

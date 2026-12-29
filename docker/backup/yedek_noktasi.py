@@ -64,14 +64,14 @@ SAATI_ILERI = 120  # son deneme bundan çok ilerideyse saat geri alınmıştır;
 
 # ------------------------------------------------------------------ zaman
 
-def zamani_geldi(saat: str, son_deneme: float, simdi: float) -> bool:
-    """Planlanan son an (bugünkü ya da dünkü saat) son denemeden sonraysa yedek alınır."""
+def zamani_geldi(saat: str, son_deneme: float, simdi: float, gunler: str = "1234567") -> bool:
+    """Planlanan son an (seçili hafta günlerinde o saat) son denemeden sonraysa yedek alınır. gunler: 1=Pzt … 7=Paz."""
     if son_deneme > simdi + SAATI_ILERI:
         return True
     an = datetime.datetime.fromtimestamp(simdi)
     ss, dd = map(int, saat.split(":"))
     plan = an.replace(hour=ss, minute=dd, second=0, microsecond=0)
-    if plan > an:
+    while plan > an or str(plan.isoweekday()) not in (gunler or "1234567"):
         plan -= datetime.timedelta(days=1)
     return son_deneme < plan.timestamp()
 
@@ -271,10 +271,39 @@ def yeniden_denetle(dizin: str) -> str:
 
 # ------------------------------------------------------------------ saklama
 
-def saklanacak(damgalar_: list[str], gun: int, saglamlar: set[str] | None = None) -> set[str]:
-    """Tam yedekte sayı gündür: yedeği olan son `gun` günün her birinden en yeni (sağlam) olan ve en yeni birkaç yedek kalır. Elle art arda
-    alınan yedekler eski günleri silmez (kullanıcı isteği 2026-12-29, güvenlik denetimi). İleri tarihliler kalır ama güne sayılmaz: saat
-    geri kalmışsa hepsi sağlam yedek olabilir."""
+def kapali_mi(gun: datetime.date, kapali: str) -> bool:
+    """Kurum o gün çalışmıyor mu. Metnin biçimi: policy.py."""
+    for parca in filter(None, kapali.split(",")):
+        ilk, _, son = parca.partition(":")
+        if parca == str(gun.isoweekday()) or parca == f"{gun:%m-%d}" or (son and ilk <= gun.isoformat() <= son):
+            return True
+    return False
+
+
+def gun_penceresi(gun: int, kapali: str, bugun: datetime.date, en_cok: int) -> int:
+    """Bugünden geriye `gun` çalışılan günü içine alan gün sayısı (dosya zamanıyla silinen ev dizini yedekleri için)."""
+    n = sayilan = 0
+    while sayilan < gun and n < en_cok:
+        sayilan += not kapali_mi(bugun - datetime.timedelta(days=n), kapali)
+        n += 1
+    return n
+
+
+def saklanan_gunler(gunler, gun: int, kapali: str = "") -> set[str]:
+    """Yedeği olan son `gun` çalışılan gün (kullanıcı isteği 2026-12-30: «son 3 güne kurumun çalışmadığı günler dahil değildir»). Aradaki
+    kapalı günlerin yedekleri onların yerini almaz, ayrıca kalır; uzun tatilde disk dolmasın diye onların da yalnız son `gun` tanesi."""
+    gun = max(gun, 1)
+    sirali = sorted(set(gunler), reverse=True)
+    kapali_olan = {g for g in sirali if kapali_mi(datetime.datetime.strptime(g, "%Y%m%d").date(), kapali)} if kapali else set()
+    acik = [g for g in sirali if g not in kapali_olan][:gun]
+    ara = [g for g in sirali if g in kapali_olan and (len(acik) < gun or g > acik[-1])][:gun]
+    return {*acik, *ara}
+
+
+def saklanacak(damgalar_: list[str], gun: int, saglamlar: set[str] | None = None, kapali: str = "") -> set[str]:
+    """Saklanan günlerin (saklanan_gunler) her birinden en yeni (sağlam) yedek ve en yeni birkaç yedek kalır. Elle art arda alınan yedekler
+    eski günleri silmez (kullanıcı isteği 2026-12-29, güvenlik denetimi). İleri tarihliler kalır ama güne sayılmaz: saat geri kalmışsa
+    hepsi sağlam yedek olabilir."""
     gelecek = {d for d in damgalar_ if ileri(d)}
     sirali = sorted(set(damgalar_) - gelecek, reverse=True)
     gunler: dict[str, str] = {}
@@ -282,12 +311,12 @@ def saklanacak(damgalar_: list[str], gun: int, saglamlar: set[str] | None = None
         g = d[:8]
         if g not in gunler or (saglamlar and gunler[g] not in saglamlar and d in saglamlar):
             gunler[g] = d
-    return {gunler[g] for g in sorted(gunler, reverse=True)[:max(gun, 1)]} | set(sirali[:min(3, max(gun, 1))]) | gelecek
+    return {gunler[g] for g in saklanan_gunler(gunler, gun, kapali)} | set(sirali[:min(3, max(gun, 1))]) | gelecek
 
 
-def buda(dizin: str, tur: str, adet: int, yeni: str) -> list[str]:
-    """Türün en yeni `adet` yedeği kalır; tam yedekte son `adet` gün (saklanacak). Yeni alınan (saat geri gitmiş olsa da) ve son sağlam nokta silinmez; noktanın parçaları
-    tam yedekle birlikte yaşar: pano ve dosya yedeklerinin kendi sayısı onları silmez."""
+def buda(dizin: str, tur: str, gun: int, yeni: str, kapali: str = "") -> list[str]:
+    """Türün saklanan günlerdeki yedekleri kalır; tam yedekte günde bir (saklanacak), ötekilerde o günlerin hepsi. Yeni alınan (saat geri gitmiş
+    olsa da) ve son sağlam nokta silinmez; noktanın parçaları tam yedekle birlikte yaşar: pano ve dosya yedeklerinin kendi günü onları silmez."""
     hepsi = bildirimler(dizin)
     noktalar = {n["damga"] for n in hepsi}
     nokta = son_saglam(dizin)
@@ -298,11 +327,13 @@ def buda(dizin: str, tur: str, adet: int, yeni: str) -> list[str]:
     adaylar = damgalar(dizin, tur, uzanti)
     if tur != "full":
         adaylar = [d for d in adaylar if d not in noktalar and not ileri(d)]
+        kalan_gunler = saklanan_gunler({d[:8] for d in adaylar}, gun, kapali)
+        kalsin |= {d for d in adaylar if d[:8] in kalan_gunler}
     else:
         adaylar = [d for d in adaylar if d not in guvenlik]   # sayıya da girmez: olağan yedekleri eritmesin
-        kalsin |= saklanacak(adaylar, adet, {n["damga"] for n in hepsi if saglam(dizin, n)})
+        kalsin |= saklanacak(adaylar, gun, {n["damga"] for n in hepsi if saglam(dizin, n)}, kapali)
     silinen = []
-    for damga in adaylar if tur == "full" else adaylar[max(adet, 1):]:
+    for damga in adaylar:
         if damga in kalsin:
             continue
         adlar = [f"{tur}-{damga}.{uzanti}"]
@@ -357,7 +388,7 @@ def durum(dosya: str) -> list[str]:
 def main(a: list[str]) -> int:
     komut = a[0] if a else ""
     if komut == "zamani":
-        return 0 if zamani_geldi(a[1], float(a[2]), time.time()) else 1
+        return 0 if zamani_geldi(a[1], float(a[2]), time.time(), *a[3:4]) else 1
     if komut == "yaz" and DAMGA.fullmatch(a[2]):
         tamam, ileti = yaz(a[1], a[2])
         print(ileti or "denetlendi")
@@ -365,7 +396,7 @@ def main(a: list[str]) -> int:
     if komut == "yeniden-denetle":
         print(yeniden_denetle(a[1]))
     elif komut == "buda" and a[2] in ("config", *PARCALAR):
-        print("\n".join(buda(a[1], a[2], int(a[3]), a[4])))
+        print("\n".join(buda(a[1], a[2], int(a[3]), a[4], *a[5:6])))
     elif komut == "ozet":
         print(json.dumps(ozet(a[1]), ensure_ascii=False)[1:-1])
     elif komut == "korunan":

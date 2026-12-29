@@ -173,9 +173,15 @@ data/         Çalışma verisi (depoya girmez)
   `BACKUP_CONFIG_EVERY_HOURS` saatte bir, tam yedek her gün `BACKUP_FULL_AT` saatinde. Tam yedek bir **yedek noktasıdır**:
   veritabanı (`full-*.dump`), panolar (`grafana-*.dump`) ve dosyalar (`files-*.tar.gz`) aynı damgayla alınır, baştan sona okunup
   denetlenir ve `nokta-*.json` bildirimi yazılır. En yeni sağlam nokta silinmez.
-- **Başka yerde kopya:** Sistem ▸ Yedekler'den ağdaki bir paylaşılan klasör ya da SFTP sunucusu gösterilir; her yedekten sonra
-  oraya kurtarma parolasıyla kilitli bir kopya gönderilir. Aynı diskteki yedek disk bozulmasına karşı korumaz: bunu mutlaka ekleyin ve
-  kurtarma parolasını bu bilgisayardan ayrı bir yerde yazılı tutun. Parola kaybolursa kopyalar açılamaz.
+- **Ayarlar:** Sistem ▸ Yedekler ▸ Ayarlar'dan hangi yedeğin hangi günler, hangi saatte alınacağı ve kaç günün yedeğinin saklanacağı
+  seçilir (`.env`'deki `BACKUP_*` değerleri yalnız ilk değerdir). Varsayılan **son 3 gündür** ve kurumun çalışmadığı günler (hafta sonu, resmî
+  tatiller, elle eklenen tatiller) bu sayıya girmez: tatil dönüşünde tatil öncesinin yedekleri yerinde durur.
+- **Başka yerde kopya:** Sistem ▸ Yedekler'den ağdaki bir paylaşılan klasör, bir SFTP sunucusu ya da bu bilgisayara takılı başka bir disk
+  (USB dahil) gösterilir; «Gözat…» klasörü gezdirerek seçtirir. Her yedekten sonra oraya kurtarma parolasıyla kilitli bir kopya gönderilir.
+  Aynı diskteki yedek disk bozulmasına karşı korumaz: bunu mutlaka ekleyin ve kurtarma parolasını bu bilgisayardan ayrı bir yerde yazılı
+  tutun. Parola kaybolursa kopyalar açılamaz.
+- Takılı diskleri ana makinedeki `ankamon-disk` yardımcısı (`scripts/ankamon-disk-host.py`) listeler ve yalnız kopya gönderilirken
+  konteynere bağlar; Ankamon'un kurulu olduğu disk listede çıkmaz.
 
 ### Yedeğe dönme
 

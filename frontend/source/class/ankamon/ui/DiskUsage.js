@@ -38,6 +38,20 @@ qx.Class.define("ankamon.ui.DiskUsage", {
   statics: {
     JOB_STATUS: { queued: "Kuyrukta", running: "Çalışıyor", done: "Tamamlandı", failed: "Hatalı" },
     BACKUP_KIND: { full: "Tam (loglar + sensör dahil)", config: "Yapılandırma", grafana: "Grafana", files: "Dosya depoları (/data)" },
+    /** Türün ekranında görünen kısa açıklama: ne olduğu ve neden tutulduğu (kullanıcı isteği 2026-12-30). Uzunu «?»de (ui.DiskUsageHelp). */
+    ABOUT: {
+      system: "Tahtaların ve bilgisayarların tuttuğu olay kayıtları: açılma, kapanma, oturum açma, hatalar. Bir cihaz sorun çıkardığında «ne oldu, ne zaman oldu?» sorusunun yanıtı burada aranır.",
+      command: "Ankamon'dan cihazlarda çalıştırılan komutların kaydı. Kimin, ne zaman, hangi cihazda ne yaptığı sonradan görülebilsin diye tutulur.",
+      queue: "Cihazlardan gelen logların veritabanına yazılmadan önce kısa süre beklediği yer. Veritabanı o an kapalıysa loglar kaybolmasın diye vardır; normalde boştur.",
+      metrics: "Cihazların sıcaklık, işlemci, bellek ve disk ölçümleri. Grafikler bunlardan çizilir; ısınan ya da diski dolan cihaz böyle erken fark edilir.",
+      jobs: "Cihazlara verdiğiniz işler (komut, kapatma, kurulum…) ve cihazlardan gelen sonuçlar. Bir iş başarısız olduğunda nedenine buradan bakılır.",
+      diagnose: "Cihazların düzenli bakım denetimlerinin sonuçları. Hangi cihazda ne sorun bulunduğu ve sonradan düzelip düzelmediği görülsün diye tutulur.",
+      backups: "Ankamon'un kendi verilerinin yedekleri. Bu bilgisayar bozulursa ya da bir şey yanlışlıkla silinirse eski duruma dönmek içindir.",
+      screenshots: "Cihazların ekranından elle çekilen görüntüler. Bir durumu belgelemek ve sonradan yeniden bakabilmek için tutulur.",
+      chat: "Cihazın başındaki kişilerle yapılan yazışmalar. Daha önce ne konuşulduğuna dönüp bakabilmek için tutulur.",
+      movements: "Loglardan ayıklanan önemli olaylar: kim oturum açtı, USB takıldı mı, cihaz ne zaman kapandı. Loglar süresi dolup silinse de cihazın geçmişi burada kalır.",
+      ntfy: "Telefona gönderilen uyarıların kaydı. Bir uyarının gidip gitmediği ve ne zaman gittiği buradan anlaşılır."
+    },
     BACKUP_GROUP: { full: "tam yedekler", config: "yapılandırma yedekleri", grafana: "Grafana yedekleri", files: "dosya yedekleri" },
 
     /**
@@ -47,7 +61,7 @@ qx.Class.define("ankamon.ui.DiskUsage", {
      */
     specs() {
       return [
-        this.__logSpec("system", "Sistem logları", "sistem log kaydı"),
+        this.__logSpec("system", "İstemci logları", "istemci log kaydı"),
         this.__logSpec("command", "Komut logları", "komut log kaydı"),
         this.__logQueueSpec(),
         this.__metricSpec(),
@@ -385,7 +399,7 @@ qx.Class.define("ankamon.ui.DiskUsage", {
             rows,
             info: this.__info(spec, data,
               `${data.total.n} dosya, ${F.bytes(data.total.bytes)} (${qx.bom.String.escape(data.dir)}; ` +
-              `saklanan: ${data.keep_full} tam, ${data.keep_config} yapılandırma, ${data.keep_files} dosya — plan: Sistem ▸ Yedekler)`)
+              `son ${data.days_full} günün yedeği saklanır — Sistem ▸ Yedekler ▸ Ayarlar)`)
           };
         },
         remove: async row => {

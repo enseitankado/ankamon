@@ -70,7 +70,7 @@ final class SchedulesApi
         'client_install' => 'İstemci kur',
         'client_update' => 'İstemci güncelle',
         'auto_client_enroll' => 'İstemci kur & güncelle',
-        'client_unenroll' => 'İstemciyi kaldır (sıfır iz)',
+        'client_unenroll' => 'İstemciyi kaldır',
         'diagnose' => 'Uzak bağlantı denetimi (tam)',
         'anomaly_scan' => 'Anomali taraması',
         'after_hours_scan' => 'Mesai dışında açık kalan cihazları bul',
