@@ -219,7 +219,7 @@ def screen_source(family: str, ext_script: str, disabled) -> object | None:
 def screen_kinds() -> dict:
     """Eklentilerin ekran köprüsü türleri: ext/<ad>/screen-kinds.json — {"<tür>": {"feature": "<yetki>", "consent": bool}}. Bu dosyada
     bildirilen tür "screen" yerine KENDİ yetkisini ister (backend Core\\\\ExtScreenKinds aynı dosyayı okur); consent: ekran izleme
-    onayı (KVKK) gerekir mi — bildirilmezse gerekir."""
+    onayı (KVKK) gerekir mi — bildirilmezse gerekir; runs_while_locked: akış oturum kilitliyken de sürer mi — bildirilmezse kesilir."""
     global _screen_kinds
     if _screen_kinds is None:
         found: dict = {}
@@ -244,6 +244,11 @@ def kind_features() -> dict:
 
 def no_consent_kinds() -> set:
     return {kind for kind, spec in screen_kinds().items() if spec.get("consent") is False}
+
+
+def runs_while_locked_kinds() -> set:
+    """Oturum kilitlenince KESİLMEYEN eklenti akışları (kullanıcı isteği 2026-12-29; bkz. session_lock_guard.runs_while_locked)."""
+    return {kind for kind, spec in screen_kinds().items() if spec.get("runs_while_locked") is True}
 
 
 def manage_kinds() -> set:

@@ -36,7 +36,8 @@ namespace Ankamon\Core;
  * Kilit sunucudadır: sessions.locked_at doluysa Auth::user() o oturumu (kilit açma/çıkış gibi 'locked' erişimli uçlar dışında)
  * TANIMAZ — Router 423 döner, nginx yetki uçları (auth_request: ekran, terminal, dosya yöneticisi, Grafana…) 401 alır, açık
  * WebSocket'leri köprüler keser (worker ankamon/session_lock_guard.py aynı ölçütü okur). Tarayıcıda kilit ekranını gizlemek ya da
- * çerezi curl ile kullanmak bu yüzden işe yaramaz.
+ * çerezi curl ile kullanmak bu yüzden işe yaramaz. Tek istisna: kilitliyken sürmesi istenen eklenti akışı (ExtScreenKinds
+ * «runs_while_locked», kullanıcı isteği 2026-12-29) — kilitlenmeden önce açtığı bağlantıyı sürdürür, yenisini açamaz.
  *
  * Ekran zaman aşımı (users.idle_lock_minutes, 0 = kapalı) da sunucuda uygulanır: ölçüt sessions.last_action_at — yalnız KULLANICI
  * kaynaklı etkinlikle ilerler. Arayüz her isteğe son fare/klavye/dokunma etkinliğinin yaşını (ms) INPUT_AGE_HEADER ile koyar;

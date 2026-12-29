@@ -340,12 +340,14 @@ final class AuthApi
      */
     public function screen(): array
     {
-        $user = Auth::user();
+        // Ekran göstermeyen eklenti akışı (ör. canlı Wi-Fi taraması) kendi yetkisini ister; ekran yetkisi vermez ve gerektirmez.
+        $own = ExtScreenKinds::get(ExtScreenKinds::kindOf(AssetGroupScope::proxiedPath()));
+        // Kilit ekranında sürmesi istenen akış (kullanıcı isteği 2026-12-29) kilitli oturumla da yeniden bağlanabilir; yetki, varlık grubu
+        // ve gizli cihaz denetimleri aynen geçerlidir. Kilitliyken yeni cihaz açılmasını ekran köprüsü engeller.
+        $user = Auth::user($own['runs_while_locked'] ?? false);
         if ($user === null) {
             throw new ApiError(401, 'Oturum açmanız gerekiyor.');
         }
-        // Ekran göstermeyen eklenti akışı (ör. canlı Wi-Fi taraması) kendi yetkisini ister; ekran yetkisi vermez ve gerektirmez.
-        $own = ExtScreenKinds::get(ExtScreenKinds::kindOf(AssetGroupScope::proxiedPath()));
         if (!Auth::can($user, $own['feature'] ?? 'screen')) {
             throw ApiError::forbidden();
         }

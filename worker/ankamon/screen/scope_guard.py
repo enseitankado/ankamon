@@ -115,6 +115,13 @@ def features_of(handler) -> tuple:
     return ("screen", "screen.control") if handler.get_argument("control", "0") == "1" else ("screen",)
 
 
+def runs_while_locked(handler) -> bool:
+    """Oturum kilitlenince kesilmeyen eklenti akışı mı (screen-kinds.json «runs_while_locked»; kullanıcı isteği 2026-12-29). Ekran, ses,
+    kamera, görev yöneticisi ve sohbet hiçbir zaman sayılmaz: onlar kendi yetkisini bildiren eklenti akışı değildir."""
+    m = _PATH.match(handler.request.path)
+    return bool(m) and m.group(1) in ext.runs_while_locked_kinds()
+
+
 def needs_consent(path: str) -> bool:
     """Bağlantı ekran görüntüsü, sesi ya da kamerası taşıyor mu (izleme onayı gerekir)."""
     m = _PATH.match(path)
@@ -217,6 +224,7 @@ def install() -> None:
     """Bekçiyi başlatır (süreçte bir kez; olay döngüsü çalışırken çağrılır)."""
     global _timer, _unenroll_timer
     session_lock_guard.features_of = features_of
+    session_lock_guard.runs_while_locked = runs_while_locked
     if _timer is None:
         _timer = tornado.ioloop.PeriodicCallback(check_now, CHECK_INTERVAL_MS)
         _timer.start()

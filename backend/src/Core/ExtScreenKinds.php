@@ -14,10 +14,14 @@ namespace Ankamon\Core;
  * KENDİ yetkisini ister; eskiden eklentinin yetkisi "screen"i de gerektirdiğinden, yalnız eklentiyi kullanması istenen kişi
  * bütün cihazların ekranını da izleyebiliyordu. Bildirilmeyen tür (kamera, mikrofon…) "screen" ister. Worker'daki eşi: ankamon/ext.py
  * screen_kinds().
+ *
+ * "runs_while_locked": true — akış Ankamon oturumu KİLİTLİYKEN de sürer (kullanıcı isteği 2026-12-29: uzun süren ölçüm kilit ekranında
+ * kesilmesin). Bildirilmezse kilitliyken reddedilir. Yalnız el sıkışmaya izin verir: ekran köprüsü kilitli oturumda ancak kilitlenmeden
+ * önce açılmış cihazın bağlantısını yeniler, yenisini açmaz (worker ankamon/session_lock_guard.py).
  */
 final class ExtScreenKinds
 {
-    /** @return ?array{feature: string, consent: bool} */
+    /** @return ?array{feature: string, consent: bool, runs_while_locked: bool} */
     public static function get(string $kind): ?array
     {
         if ($kind === '') {
@@ -27,7 +31,8 @@ final class ExtScreenKinds
             $spec = (json_decode((string) @file_get_contents($file), true) ?: [])[$kind] ?? null;
             if (is_array($spec) && is_string($spec['feature'] ?? null) && $spec['feature'] !== ''
                 && Extensions::active(basename(dirname($file)))) {
-                return ['feature' => $spec['feature'], 'consent' => ($spec['consent'] ?? true) !== false];
+                return ['feature' => $spec['feature'], 'consent' => ($spec['consent'] ?? true) !== false,
+                    'runs_while_locked' => ($spec['runs_while_locked'] ?? false) === true];
             }
         }
         return null;

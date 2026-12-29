@@ -674,7 +674,7 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
 async def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
     # Kilitlenen/kapanan Ankamon oturumunun açık bağlantıları (ekran, görev yöneticisi, sohbet, ses, eklentiler) kesilir
-    # (kullanıcı isteği 2026-11-27 — bkz. session_lock_guard).
+    # (kullanıcı isteği 2026-11-27 — bkz. session_lock_guard); kilitliyken sürmesini bildiren eklenti akışı dışında (2026-12-29).
     session_lock_guard.install()
     scope_guard.install()   # izlerken varlık grubu yetkisi alınan kullanıcının bağlantısı kapanır
     app = tornado.web.Application(
