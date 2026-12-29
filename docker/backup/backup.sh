@@ -30,20 +30,27 @@
 #   full-*.dump     : loglar ve sensör verisi dahil tam veritabanı yedeği; günde bir, belirlenen saatte.
 #   files-*.tar.gz  : /data altındaki dosya depoları (TLS anahtarları, dosya yöneticisi, araçlar, ekran görüntüleri…);
 #                     files-exclude.conf'takiler hariç — yeni açılan /data dizini kendiliğinden girer. Günde bir.
+#   nokta-*.json    : yedek noktası bildirimi (kullanıcı isteği 2026-12-29, yedek_noktasi.py). Günlük tam yedek, aynı damgalı
+#                     grafana-* ve files-* ile BİRLİKTE alınır, üçü de baştan sona okunup denetlenir; son sağlam nokta silinmez.
+#                     Tam yedek kapalıysa dosya yedeği kendi saatinde tek başına alınır.
 # Ev dizini yedeklerinin (/data/home-backups, "Yedekle/Geri al") saklama süresi de burada uygulanır (saatte bir).
 # "Şimdi al" istekleri settings.backup_run'dan okunur (backend Api\BackupsApi::run). Son sonuçlar
-# /run/ankamon/backup-status.json'a yazılır. Dosyalar önce .tmp olarak yazılır, diske eşitlenip yeniden adlandırılır:
+# /run/ankamon/backup-status.json'a, yeniden başlatınca silinmesin diye $DIR/son-sonuclar.json'a da yazılır. Dosyalar önce .tmp olarak yazılır, diske eşitlenip yeniden adlandırılır:
 # yarıda kesilen yedek geçerli görünmez.
 set -u
+umask 077   # dökümlerde parola özetleri ve anahtarlar var; arayüzün okuduğu durum dosyası açıkça 644 yapılır
 export PGAPPNAME=ankamon-backup   # adı «psql» olan oturumun hatası log penceresine yazılmaz (logwatch/rules.py)
 
 DIR="${BACKUP_DIR:-/backups}"
 HERE=$(dirname "$0")
 STATUS=/run/ankamon/backup-status.json
 HOME_BACKUPS=/data/home-backups
+SONUCLAR="$DIR/son-sonuclar.json"
 mkdir -p "$DIR"
 
 log() { echo "$(date '+%F %T') $*"; }
+
+yedek_noktasi() { nice -n 10 python3 "$HERE/yedek_noktasi.py" "$@"; }
 
 sql() { psql -d ankamon -X -Atq -c "$1" 2>/dev/null; }
 
@@ -70,6 +77,7 @@ write_status() {
         done
         printf '}\n'
     } > "$STATUS.tmp" && chmod 644 "$STATUS.tmp" && mv "$STATUS.tmp" "$STATUS"
+    if [ -z "$RUNNING" ]; then cp "$STATUS" "$SONUCLAR.tmp" && mv "$SONUCLAR.tmp" "$SONUCLAR"; fi
 }
 
 result() { # result <tür> <1|0> <ileti>
@@ -77,11 +85,19 @@ result() { # result <tür> <1|0> <ileti>
     eval "${1}_MSG=\$3"
 }
 
+yerine_koy() { # yerine_koy <dosya> — .tmp'yi diske eşitleyip asıl adını verir
+    sync "$1.tmp" 2>/dev/null || sync
+    mv "$1.tmp" "$1" && return 0
+    ERR="$(basename "$1") yerine konamadı"
+    log "HATA: $ERR"
+    rm -f "$1.tmp"
+    return 1
+}
+
 dump() { # dump <çıktı dosyası> <veritabanı> [pg_dump seçenekleri…]
     out=$1; db=$2; shift 2
     if pg_dump -Fc -Z 6 -d "$db" "$@" -f "$out.tmp" 2>/tmp/pg_dump.err; then
-        sync "$out.tmp" 2>/dev/null || sync
-        mv "$out.tmp" "$out"
+        yerine_koy "$out" || return 1
         log "tamam: $(basename "$out") ($(du -h "$out" | cut -f1))"
     else
         ERR="$(basename "$out") alınamadı: $(tail -n 3 /tmp/pg_dump.err | tr '\n' ' ')"
@@ -91,9 +107,9 @@ dump() { # dump <çıktı dosyası> <veritabanı> [pg_dump seçenekleri…]
     fi
 }
 
-prune() { # prune <önek> <saklanacak adet> <uzantı>
-    ls -1t "$DIR"/"$1"-*."$3" 2>/dev/null | tail -n +$(($2 + 1)) | while read -r f; do
-        rm -f "$f" && log "silindi: $(basename "$f")"
+prune() { # prune <önek> <saklanacak adet> <yeni alınanın damgası>
+    yedek_noktasi buda "$DIR" "$1" "$2" "$3" | while read -r f; do
+        [ -n "$f" ] && log "silindi: $f"
     done
 }
 
@@ -121,17 +137,44 @@ config_backup() {
     ts=$(date +%Y%m%d-%H%M%S)
     # Hypertable verisi _timescaledb_internal şemasındaki parçalarda durur; onları dışarıda bırakmak yeter.
     dump "$DIR/config-$ts.dump" ankamon --exclude-table-data='_timescaledb_internal.*' || return 1
+    prune config "$CONFIG_KEEP" "$ts"
     dump "$DIR/grafana-$ts.dump" grafana || return 1
-    prune config "$CONFIG_KEEP" dump
-    prune grafana "$CONFIG_KEEP" dump
+    prune grafana "$CONFIG_KEEP" "$ts"
     echo "config-$ts.dump + grafana-$ts.dump" > /tmp/backup.msg
 }
 
+# Tam yedek = yedek noktası: veritabanı + panolar + dosyalar aynı damgayla, sonra denetim ve bildirim. Dosya yedeğinin sonucu kendi
+# türüne de yazılır (Sistem ▸ Kapat ve Zamanlanmış görevler türleri ayrı izler). Dosyalar alınamazsa döküm yine geçerlidir ama
+# nokta sayılmaz: bildirimi yazılmaz. Budama sonuç ne olursa olsun çalışır: her gece bozulan yedekler diski doldurmasın.
 full_backup() {
     ts=$(date +%Y%m%d-%H%M%S)
+    yedek_noktasi_al "$ts"
+    noktanin_sonucu=$?
+    prune full "$FULL_KEEP" "$ts"
+    return $noktanin_sonucu
+}
+
+yedek_noktasi_al() { # yedek_noktasi_al <damga>
     dump "$DIR/full-$ts.dump" ankamon || return 1
-    prune full "$FULL_KEEP" dump
-    echo "full-$ts.dump" > /tmp/backup.msg
+    parcalar="full-$ts.dump"
+    dump "$DIR/grafana-$ts.dump" grafana || return 1
+    if [ "$FILES_ON" = 1 ]; then
+        if files_arsivle "$ts"; then
+            result files 1 "$(cat /tmp/backup.msg)"
+            parcalar="$parcalar + files-$ts.tar.gz"
+        else
+            result files 0 "$ERR"
+            echo "$parcalar (dosya yedeği alınamadı; yedek noktası oluşmadı)" > /tmp/backup.msg
+            return 0
+        fi
+    fi
+    if ! ileti=$(yedek_noktasi yaz "$DIR" "$ts"); then
+        ERR="yedek noktası $ts bozuk: $ileti"
+        log "HATA: $ERR"
+        return 1
+    fi
+    log "yedek noktası denetlendi: $ts"
+    echo "$parcalar — denetlendi" > /tmp/backup.msg
 }
 
 # /data'nın dosya yedeğine girecek alt dizinleri (files-exclude.conf'takiler hariç; gizli dizinler dahil).
@@ -158,6 +201,11 @@ ext_excludes() {
 
 files_backup() {
     ts=$(date +%Y%m%d-%H%M%S)
+    files_arsivle "$ts" && prune files "$FILES_KEEP" "$ts"
+}
+
+files_arsivle() { # files_arsivle <damga>
+    ts=$1
     out="$DIR/files-$ts.tar.gz"
     list=$(files_dirs)
     if [ -z "$list" ]; then
@@ -166,8 +214,7 @@ files_backup() {
     fi
     # shellcheck disable=SC2086,SC2046
     if tar -czf "$out.tmp" $(ext_excludes) -C /data $list 2>/tmp/tar.err; then
-        sync "$out.tmp" 2>/dev/null || sync
-        mv "$out.tmp" "$out"
+        yerine_koy "$out" || return 1
         log "tamam: $(basename "$out") ($(du -h "$out" | cut -f1)): $(echo $list)"
     else
         ERR="files-$ts.tar.gz alınamadı: $(tail -n 3 /tmp/tar.err | tr '\n' ' ')"
@@ -175,7 +222,6 @@ files_backup() {
         rm -f "$out.tmp"
         return 1
     fi
-    prune files "$FILES_KEEP" tar.gz
     echo "files-$ts.tar.gz ($(echo $list))" > /tmp/backup.msg
 }
 
@@ -199,16 +245,16 @@ home_backup() {
 write_summary() { sh "$HERE/summary.sh"; }
 
 rm -f "$DIR"/*.tmp
-config_AT=$(newest config dump)
-full_AT=$(newest full dump)
-files_AT=$(newest files tar.gz)
-last_full_day=""
-[ "$full_AT" -gt 0 ] && last_full_day=$(date -d "@$full_AT" +%Y%m%d)
-last_files_day=""
-[ "$files_AT" -gt 0 ] && last_files_day=$(date -d "@$files_AT" +%Y%m%d)
+chmod 600 "$DIR"/*.dump "$DIR"/*.tar.gz 2>/dev/null
+if [ -f "$SONUCLAR" ]; then
+    eval "$(yedek_noktasi durum "$SONUCLAR")"
+else   # bu sürümün ilk açılışı: tam yedek hiç alınmamış sayılır, ilk yedek noktası hemen oluşur
+    config_AT=$(newest config dump)
+    files_AT=$(newest files tar.gz)
+fi
 last_home=0
 read_policy
-log "yedekleme başladı (yapılandırma: ${CONFIG_EVERY} saatte bir, tam: her gün ${FULL_AT}, dosyalar: her gün ${FILES_AT})"
+log "yedekleme başladı (yapılandırma: ${CONFIG_EVERY} saatte bir, yedek noktası: her gün ${FULL_AT})"
 write_status
 tick=0
 while true; do
@@ -226,10 +272,10 @@ import json, re, sys
 t = sys.stdin.read().strip()
 r = str((json.loads(t).get("request") or "") if t else "")
 print(r if re.fullmatch(r"[A-Za-z0-9-]{1,64}", r) else "")' 2>/dev/null)
+    case " $kinds " in *" full "*) [ "$FILES_ON" = 1 ] && kinds=$(echo " $kinds " | sed 's/ files / /') ;; esac   # nokta dosyaları da alır
     for k in $kinds; do
         log "elle istenen yedek: $k"
         run "$k"
-        case $k in full) last_full_day=$(date +%Y%m%d) ;; files) last_files_day=$(date +%Y%m%d) ;; esac
         write_summary
     done
     if [ -n "$request" ]; then
@@ -238,18 +284,16 @@ print(r if re.fullmatch(r"[A-Za-z0-9-]{1,64}", r) else "")' 2>/dev/null)
     fi
     if [ $((tick % 6)) -eq 0 ]; then
         now=$(date +%s)
-        today=$(date +%Y%m%d)
-        if [ "$CONFIG_ON" = 1 ] && [ $((now - config_AT)) -ge $((CONFIG_EVERY * 3600)) ]; then
+        # Saat geri alındıysa (pili bitmiş anakart) ileri tarihli son deneme yedeği durdurmasın.
+        if [ "$CONFIG_ON" = 1 ] && { [ $((now - config_AT)) -ge $((CONFIG_EVERY * 3600)) ] || [ "$config_AT" -gt $((now + 120)) ]; }; then
             run config   # hata da zamanı ilerletir (result): sonraki deneme bir aralık sonra, sonuç panelde
         fi
-        # Sunucu o saatte kapalıysa açıldığında telafi edilir.
-        if [ "$FULL_ON" = 1 ] && [ "$today" != "$last_full_day" ] && [ "$(date +%H:%M)" \> "$FULL_AT" ]; then
+        # Sunucu o saatte kapalıysa açıldığında telafi edilir — akşam saatinde de (yedek_noktasi.py zamani).
+        if [ "$FULL_ON" = 1 ] && yedek_noktasi zamani "$FULL_AT" "$full_AT"; then
             run full
-            last_full_day=$today
         fi
-        if [ "$FILES_ON" = 1 ] && [ "$today" != "$last_files_day" ] && [ "$(date +%H:%M)" \> "$FILES_AT" ]; then
+        if [ "$FILES_ON" = 1 ] && [ "$FULL_ON" != 1 ] && yedek_noktasi zamani "$FILES_AT" "$files_AT"; then
             run files
-            last_files_day=$today
         fi
         if [ $((now - last_home)) -ge 3600 ]; then
             run home

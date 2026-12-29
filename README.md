@@ -169,10 +169,13 @@ data/         Çalışma verisi (depoya girmez)
   sunucu kapalıyken kendi kuyruklarında biriktirir.
 - Bütün servisler `restart: always` ile çalışır; sunucu açılınca yığın kendiliğinden kalkar.
 - `backup` servisi `data/backups` altına yazar: yapılandırma yedeği (`config-*.dump`, `grafana-*.dump`)
-  `BACKUP_CONFIG_EVERY_HOURS` saatte bir, tam yedek (`full-*.dump`) her gün `BACKUP_FULL_AT` saatinde.
-  Yedekleri başka bir diske almak için `.env` içinde `BACKUP_DIR` değiştirilir.
+  `BACKUP_CONFIG_EVERY_HOURS` saatte bir, tam yedek her gün `BACKUP_FULL_AT` saatinde. Tam yedek bir **yedek noktasıdır**:
+  veritabanı (`full-*.dump`), panolar (`grafana-*.dump`) ve dosyalar (`files-*.tar.gz`) aynı damgayla alınır, baştan sona okunup
+  denetlenir ve `nokta-*.json` bildirimi yazılır. En yeni sağlam nokta silinmez.
+- Yedekler veritabanıyla aynı disktedir; disk bozulmasına karşı `data/backups` dizinini düzenli olarak başka bir yere kopyalayın.
 
-Geri yükleme (tam yedekten):
+Geri yükleme (tam yedekten). **Dikkat:** bu tarif çalışan veritabanını önce siler, sonra yedeği yükler; yarıda kalırsa ikisi de
+eksik olur. Önce `data/backups` dizinini başka bir yere kopyalayın ve Ankamon kullanılmıyorken yapın:
 
 ```bash
 C=ankamon

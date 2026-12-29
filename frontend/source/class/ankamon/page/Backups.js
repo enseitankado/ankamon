@@ -30,6 +30,8 @@
  * paneli — backend Api/BackupsApi.php.
  *  - Yedeklemeler: her yedek türünün planı (açık/kapalı, zamanlama, saklanan adet/süre), diskteki dosyaları, son
  *    sonucu; çift tıklama / "Düzenle" planı değiştirir, "Şimdi al" yedeği hemen aldırır (yedekleme servisi ~10 sn içinde).
+ *  - Yedek noktası (kullanıcı isteği 2026-12-29): günlük tam yedek panolar ve dosyalarla birlikte alınır, baştan sona okunup
+ *    denetlenir (docker/backup/yedek_noktasi.py). En üstte geri dönülebilecek son sağlam nokta yazar.
  *  - Veri depoları: veritabanı ve /data altındaki her deponun hangi yedeğe girdiği. Yeni tablolar ve yeni /data dizinleri
  *    kendiliğinden yedeğe girer; tanımsız dizin uyarıyla görünür (bkz. backend Core\DataStores).
  * Yedek dosyalarının kendisi (listeleme, indirme, silme) Sistem ▸ Disk kullanımı ▸ Yedekler'de.
@@ -43,10 +45,10 @@ qx.Class.define("ankamon.page.Backups", {
     /** Tür → arayüz bilgisi; sıra tablodaki sıradır. "pre" yalnız bilgi (install.sh --update alır). */
     KINDS: [
       { key: "config", label: "Yapılandırma", scope: "Veritabanı (loglar ve sensör verisi hariç) + Grafana" },
-      { key: "full", label: "Tam veritabanı", scope: "Bütün veritabanı — loglar ve sensör verisi dahil" },
+      { key: "full", label: "Tam yedek", scope: "Bütün veritabanı (loglar ve sensör verisi dahil), panolar ve dosya depoları birlikte; alınınca denetlenir" },
       { key: "files", label: "Dosya depoları", scope: "/data altındaki dosyalar (TLS anahtarları, dosya yöneticisi, araçlar, ekran görüntüleri…)" },
       { key: "home", label: "Ev dizini yedekleri", scope: "Cihazlardan alınan ev dizini yedekleri (Yedekle/Geri al) — yalnız saklama süresi" },
-      { key: "pre", label: "Güncelleme öncesi", scope: "install.sh --update'in güncellemeden hemen önce aldığı tam yedek (elle silinir)" }
+      { key: "pre", label: "Güncelleme öncesi", scope: "Ankamon güncellenmeden hemen önce kendiliğinden alınan yedek" }
     ],
     STORE_BACKUP: { config: "Yapılandırma", full: "Tam", files: "Dosya" },
     /** Tür başına kendiliğinden yenileme (sn): yedek sürerken sonuç gelsin diye. */
@@ -68,6 +70,8 @@ qx.Class.define("ankamon.page.Backups", {
     }
 
     this.__summary = new qx.ui.basic.Label("").set({ rich: true, wrap: true, textColor: "app-muted", selectable: true });
+    this.__point = new qx.ui.basic.Label("").set({ rich: true, wrap: true, selectable: true });
+    this.add(this.__point);
     this.add(this.__summary);
 
     this.__table = this._createTable([
@@ -130,6 +134,7 @@ qx.Class.define("ankamon.page.Backups", {
 
   members: {
     __summary: null,
+    __point: null,
     __table: null,
     __stores: null,
     __timer: null,
@@ -149,8 +154,9 @@ qx.Class.define("ankamon.page.Backups", {
         const f = files[k];
         return f && f.count ? `${f.count} ${k === "home" ? "görev" : "dosya"}, ${F.bytes(f.bytes)}` : "—";
       };
+      // Yalnız oluşan yedeğin zamanı: başarısız deneme «Son sonuç»ta görünür, «Son yedek» sayılmaz.
       const lastText = k => {
-        const at = Math.max((st[k] && st[k].at) || 0, (files[k] && files[k].newest) || 0);
+        const at = (files[k] && files[k].newest) || 0;
         return at ? `${F.dateTime(at * 1000)} (${F.ago(at)})` : "—";
       };
       const resultText = k => {
@@ -159,16 +165,18 @@ qx.Class.define("ankamon.page.Backups", {
         }
         const s = st[k];
         if (!s || !s.at) {
-          return k === "pre" ? "—" : "bu açılıştan beri çalışmadı";
+          return k === "pre" ? "—" : "henüz çalışmadı";
         }
         return (s.ok ? "✓ " : "✗ HATA: ") + (s.message || "");
       };
       const plan = {
         config: [p.config.enabled, `${p.config.every_hours} saatte bir`, `son ${p.config.keep} yedek`],
         full: [p.full.enabled, `her gün ${p.full.at}`, `son ${p.full.keep} yedek`],
-        files: [p.files.enabled, `her gün ${p.files.at}`, `son ${p.files.keep} yedek`],
+        files: p.files.enabled && p.full.enabled
+          ? [true, `tam yedekle birlikte (${p.full.at})`, `son ${p.full.keep} yedek`]
+          : [p.files.enabled, `her gün ${p.files.at}`, `son ${p.files.keep} yedek`],
         home: [true, "saatte bir temizlik", `${p.home.keep_hours} saat`],
-        pre: [true, "her güncellemede (install.sh --update)", "elle silinir"]
+        pre: [true, "her güncellemede", "son 3 yedek"]
       };
       this.__table.getTableModel().setData(ankamon.page.Backups.KINDS.map(k => [
         k.key, k.label, plan[k.key][0] ? "Açık" : "Kapalı", plan[k.key][1], plan[k.key][2],
@@ -181,13 +189,33 @@ qx.Class.define("ankamon.page.Backups", {
       ]));
       const errors = ["config", "full", "files"].filter(k => st[k] && st[k].at && !st[k].ok);
       const esc = qx.bom.String.escape;
+      this.__point.setValue(this.__pointText(data.points || [], p));
       this.__summary.setValue(
         `Yedekler <b>${esc(data.dir)}</b> dizinine alınır (sunucunun diski; başka bir diske/makineye kopyalanması önerilir). ` +
         (st.running ? `<b>Şu an alınıyor: ${esc(this.__label(st.running))}.</b> ` : "") +
-        (errors.length ? `<span style="color:#c42b1c"><b>Hatalı yedek: ${esc(errors.map(k => this.__label(k)).join(", "))}</b></span> ` : "") +
-        (unknown.length ? `<span style="color:#b26b00">Tanımsız veri deposu: ${esc(unknown.map(s => s.location).join(", "))} (dosya yedeğine giriyor).</span> ` : "") +
+        (errors.length ? `<span style="color:${ankamon.theme.SemanticColor.status("bad")}"><b>Hatalı yedek: ${esc(errors.map(k => this.__label(k)).join(", "))}</b></span> ` : "") +
+        (unknown.length ? `<span style="color:${ankamon.theme.SemanticColor.status("warn")}">Tanımsız veri deposu: ${esc(unknown.map(s => s.location).join(", "))} (dosya yedeğine giriyor).</span> ` : "") +
         "Çift tıklama ya da Düzenle: planı değiştir · Şimdi al: yedeği hemen aldır.");
       this.__updateButtons();
+    },
+
+    /** Geri dönülebilecek son sağlam nokta; daha yenisi bozuksa o da söylenir. */
+    __pointText(points, policy) {
+      const F = ankamon.util.Format;
+      const color = role => ankamon.theme.SemanticColor.status(role);
+      const good = points.find(n => n.saglam);
+      const newest = points[0];
+      const broken = newest && !newest.saglam
+        ? ` <span style="color:${color("bad")}">Ondan sonraki yedek (${F.dateTime(newest.alindi * 1000)}) kullanılamaz: ${qx.bom.String.escape(newest.ileti || "denetimden geçmedi")}</span>`
+        : "";
+      if (!good) {
+        const why = policy.full.enabled ? "İlk tam yedek alınınca burada görünür." : "Tam yedek kapalı; açmadan geri dönülebilecek bir nokta oluşmaz.";
+        return `<b style="color:${color("warn")}">Denetlenmiş yedek yok.</b> ${why}${broken}`;
+      }
+      const count = points.filter(n => n.saglam).length;
+      return `<b style="color:${color("ok")}">Son sağlam yedek: ${F.dateTime(good.alindi * 1000)}</b> (${F.ago(good.alindi)}, ${F.bytes(good.boyut)}) — ` +
+        (good.dosya_deposu ? "veritabanı, panolar ve dosyalar birlikte" : "veritabanı ve panolar; dosya yedeği kapalı") +
+        ` · toplam ${count} sağlam yedek.${broken}`;
     },
 
     __label(key) {
@@ -247,6 +275,10 @@ qx.Class.define("ankamon.page.Backups", {
       }
       if ("at" in p) {
         form.text("at", "Her gün saat (SS:DD)", p.at, "03:30");
+        if (kind === "files" && this.__data.policy.full.enabled) {
+          win.add(new qx.ui.basic.Label("Tam yedek açıkken dosyalar onunla birlikte alınır; buradaki saat ve sayı yalnız tam yedek kapalıyken geçerlidir.")
+            .set({ rich: true, wrap: true }));
+        }
       }
       if ("keep" in p) {
         spin("keep", "Saklanacak yedek sayısı", p.keep, lim.keep);

@@ -1,0 +1,304 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Ankamon — Ağ Varlıkları İzleme ve Yönetim Merkezi
+# Copyright (C) 2026 Özgür Koca <ozgurkoca@gmail.com>
+# https://github.com/enseitankado/ankamon
+#
+# Bu program özgür yazılımdır: Free Software Foundation tarafından yayımlanan
+# GNU Affero Genel Kamu Lisansı'nın 3. sürümü ya da (tercihinize bağlı olarak)
+# daha sonraki herhangi bir sürümü koşulları altında yeniden dağıtabilir ve/veya
+# değiştirebilirsiniz.
+#
+# Bu program yararlı olması umuduyla dağıtılmaktadır, ancak HİÇBİR GARANTİSİ
+# YOKTUR; satılabilirlik veya belirli bir amaca uygunluk garantisi dahi
+# verilmez. Ayrıntılar için GNU Affero Genel Kamu Lisansı'na bakınız.
+#
+# Bu programla birlikte GNU Affero Genel Kamu Lisansı'nın bir kopyasını (LICENSE
+# dosyası) almış olmalısınız. Almadıysanız <https://www.gnu.org/licenses/>
+# adresine bakınız.
+#
+# Bu dosyadan (sınıf, işlev ya da işlev içi kod bloğu dahil) alınan her türlü
+# parça da AGPL-3.0-or-later ile lisanslıdır: parçayı kullanan türev eser aynı
+# lisansla yayımlanmalı, bu telif/atıf bildirimi ve değişiklik notu
+# korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
+# kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
+
+"""Yedek noktası (kullanıcı isteği 2026-12-29; tasarım: tek ve denetlenmiş geri dönüş noktası).
+
+Nokta = aynı damgayı taşıyan tam veritabanı + pano (grafana) dökümü + dosya arşivi ve bir bildirim: nokta-<damga>.json. Bildirim EN SON
+yazılır; dosyalar baştan sona okunmadan «sağlam» denmez. Yalnız içindekiler listesine bakmak (pg_restore -l) yetmez: kesik döküm
+o denetimden geçer (2026-12-29'da denendi).
+
+backup.sh ve storage-ops.sh çağırır (root):
+  zamani <SS:DD> <son deneme>            çıkış 0: günlük yedeğin zamanı geldi (kapalıyken kaçan yedek açılışta telafi edilir)
+  yaz <dizin> <damga>                    dosyaları denetler, bildirimi yazar; çıkış 1: bozuk
+  buda <dizin> <tür> <adet> <yeni damga> fazla yedekleri siler, adlarını basar
+  ozet <dizin>                           {"noktalar": […], "korunan": […]} (summary.sh)
+  korunan <dizin>                        silinemeyecek dosya adları (son sağlam nokta)
+  artik <dizin>                          dosyası kalmamış bildirimleri siler
+  durum <dosya>                          önceki açılışın son sonuçları, kabuk ataması olarak
+"""
+
+from __future__ import annotations
+
+import datetime
+import glob
+import hashlib
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tarfile
+import time
+
+DAMGA = re.compile(r"[0-9]{8}-[0-9]{6}")
+PARCALAR = {"full": "dump", "grafana": "dump", "files": "tar.gz"}  # noktanın parçaları: önek → uzantı
+UYGULAMA = "/opt/ankamon"
+SAATI_ILERI = 120  # son deneme bundan çok ilerideyse saat geri alınmıştır; o kayda bakılmaz (sn)
+
+
+# ------------------------------------------------------------------ zaman
+
+def zamani_geldi(saat: str, son_deneme: float, simdi: float) -> bool:
+    """Planlanan son an (bugünkü ya da dünkü saat) son denemeden sonraysa yedek alınır."""
+    if son_deneme > simdi + SAATI_ILERI:
+        return True
+    an = datetime.datetime.fromtimestamp(simdi)
+    ss, dd = map(int, saat.split(":"))
+    plan = an.replace(hour=ss, minute=dd, second=0, microsecond=0)
+    if plan > an:
+        plan -= datetime.timedelta(days=1)
+    return son_deneme < plan.timestamp()
+
+
+# ------------------------------------------------------------------ dosyalar
+
+def damgasi(ad: str, onek: str, uzanti: str) -> str | None:
+    m = re.fullmatch(rf"{onek}-({DAMGA.pattern})\.{re.escape(uzanti)}", ad)
+    return m.group(1) if m else None
+
+
+def damgalar(dizin: str, onek: str, uzanti: str) -> list[str]:
+    """Türün dosya damgaları, yeniden eskiye."""
+    bulunan = (damgasi(ad, onek, uzanti) for ad in os.listdir(dizin))
+    return sorted((d for d in bulunan if d), reverse=True)
+
+
+def bildirimler(dizin: str) -> list[dict]:
+    """Okunabilen bildirimler, yeniden eskiye."""
+    out = []
+    for damga in damgalar(dizin, "nokta", "json"):
+        try:
+            with open(os.path.join(dizin, f"nokta-{damga}.json"), encoding="utf-8") as f:
+                veri = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(veri, dict) and veri.get("damga") == damga and isinstance(veri.get("dosyalar"), list):
+            out.append(veri)
+    return out
+
+
+def eksikler(dizin: str, nokta: dict) -> list[str]:
+    """Silinmiş ya da boyutu değişmiş parçalar."""
+    out = []
+    for d in nokta["dosyalar"]:
+        try:
+            if os.path.getsize(os.path.join(dizin, d["ad"])) != d["boyut"]:
+                out.append(d["ad"])
+        except OSError:
+            out.append(d["ad"])
+    return out
+
+
+def saglam(dizin: str, nokta: dict) -> bool:
+    return bool((nokta.get("denetim") or {}).get("saglam")) and not eksikler(dizin, nokta)
+
+
+def son_saglam(dizin: str) -> dict | None:
+    return next((n for n in bildirimler(dizin) if saglam(dizin, n)), None)
+
+
+def korunan(dizin: str) -> list[str]:
+    nokta = son_saglam(dizin)
+    return [d["ad"] for d in nokta["dosyalar"]] if nokta else []
+
+
+# ------------------------------------------------------------------ denetim ve bildirim
+
+def ozeti(yol: str) -> str:
+    h = hashlib.sha256()
+    with open(yol, "rb") as f:
+        while parca := f.read(1 << 20):
+            h.update(parca)
+    return h.hexdigest()
+
+
+def bozuklugu(yol: str) -> str:
+    """Dosyayı baştan sona okur; sağlamsa boş metin, değilse neden."""
+    if yol.endswith(".dump"):
+        r = subprocess.run(["pg_restore", "-f", "/dev/null", yol], capture_output=True, text=True, errors="replace")
+        return "" if r.returncode == 0 else (r.stderr.strip().splitlines() or ["okunamadı"])[-1]
+    try:
+        with tarfile.open(yol, "r|gz") as arsiv:
+            adet = sum(1 for _ in arsiv)
+        return "" if adet else "arşiv boş"
+    except (tarfile.TarError, OSError, EOFError) as e:
+        return f"arşiv okunamadı: {e}"
+
+
+def oku_json(yol: str) -> dict:
+    try:
+        with open(yol, encoding="utf-8") as f:
+            veri = json.load(f)
+        return veri if isinstance(veri, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def surumler() -> dict:
+    """Noktayı alan kodun sürümü: geri dönerken «önce Ankamon'u güncelleyin» ve «şu eklenti kurulu değil» diyebilmek için."""
+    damga = oku_json(f"{UYGULAMA}/surum-damgasi.json")
+    ekler = {}
+    for yol in sorted(glob.glob(f"{UYGULAMA}/ext/*/extension.json")):
+        dizin = os.path.dirname(yol)
+        ekler[os.path.basename(dizin)] = {"baslik": oku_json(yol).get("title", ""),
+                                          "commit": oku_json(f"{dizin}/.installed").get("commit", "")}
+    return {"ankamon": {k: damga.get(k, "") for k in ("version", "commit")}, "eklentiler": ekler}
+
+
+VERITABANI = """SELECT json_build_object(
+  'postgresql', current_setting('server_version'),
+  'timescaledb', (SELECT extversion FROM pg_extension WHERE extname = 'timescaledb'),
+  'gocler', (SELECT json_agg(name ORDER BY name) FROM schema_migrations),
+  'satirlar', json_build_object('users', (SELECT count(*) FROM users), 'devices', (SELECT count(*) FROM devices),
+    'net_devices', (SELECT count(*) FROM net_devices), 'jobs', (SELECT count(*) FROM jobs)))"""
+
+
+def veritabani_bilgisi() -> dict:
+    """Sürümler, uygulanmış göçler ve satır sayıları (dökümden hemen sonra sayılır; döküm sürerken eklenenler kadar fazla olabilir)."""
+    r = subprocess.run(["psql", "-d", "ankamon", "-X", "-Atq", "-c", VERITABANI], capture_output=True, text=True, errors="replace")
+    try:
+        return json.loads(r.stdout) if r.returncode == 0 else {}
+    except ValueError:
+        return {}
+
+
+def yaz(dizin: str, damga: str) -> tuple[bool, str]:
+    dosyalar, hatalar = [], []
+    for onek, uzanti in PARCALAR.items():
+        ad = f"{onek}-{damga}.{uzanti}"
+        yol = os.path.join(dizin, ad)
+        if not os.path.isfile(yol):
+            if onek != "files":  # dosya yedeği kapalı olabilir; bildirimde görünür
+                hatalar.append(f"{ad}: yok")
+            continue
+        neden = bozuklugu(yol)
+        if neden:
+            hatalar.append(f"{ad}: {neden}")
+        dosyalar.append({"ad": ad, "tur": onek, "boyut": os.path.getsize(yol), "sha256": ozeti(yol)})
+    bildirim = {
+        "bicim": 1, "damga": damga, "alindi": int(time.time()), "dosyalar": dosyalar,
+        "dosya_deposu": any(d["tur"] == "files" for d in dosyalar),
+        "denetim": {"saglam": not hatalar, "zaman": int(time.time()), "ileti": "; ".join(hatalar)[:500]},
+        "surumler": surumler(), "veritabani": veritabani_bilgisi(),
+        "saklama_gun": {k: os.environ.get(k, "") for k in ("METRICS_RAW_DAYS", "METRICS_5M_DAYS", "METRICS_1H_DAYS", "LOG_DAYS")},
+    }
+    yol = os.path.join(dizin, f"nokta-{damga}.json")
+    with open(os.open(yol + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+        json.dump(bildirim, f, ensure_ascii=False, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(yol + ".tmp", yol)
+    return not hatalar, bildirim["denetim"]["ileti"]
+
+
+# ------------------------------------------------------------------ saklama
+
+def buda(dizin: str, tur: str, adet: int, yeni: str) -> list[str]:
+    """Türün en yeni `adet` yedeği kalır. Yeni alınan (saat geri gitmiş olsa da) ve son sağlam nokta silinmez; noktanın parçaları
+    tam yedekle birlikte yaşar: pano ve dosya yedeklerinin kendi sayısı onları silmez."""
+    noktalar = {n["damga"] for n in bildirimler(dizin)}
+    nokta = son_saglam(dizin)
+    kalsin = {yeni} | ({nokta["damga"]} if nokta else set())
+    uzanti = PARCALAR.get(tur, "dump")
+    adaylar = damgalar(dizin, tur, uzanti)
+    if tur != "full":
+        adaylar = [d for d in adaylar if d not in noktalar]
+    silinen = []
+    for damga in adaylar[max(adet, 1):]:
+        if damga in kalsin:
+            continue
+        adlar = [f"{tur}-{damga}.{uzanti}"]
+        if tur == "full" and damga in noktalar:
+            adlar = [f"nokta-{damga}.json"] + [f"{o}-{damga}.{u}" for o, u in PARCALAR.items()]
+        for ad in adlar:
+            try:
+                os.remove(os.path.join(dizin, ad))
+                silinen.append(ad)
+            except FileNotFoundError:
+                pass
+    return silinen
+
+
+def artik(dizin: str) -> list[str]:
+    """Bütün parçaları elle silinmiş noktanın bildirimi de gider."""
+    silinen = []
+    for n in bildirimler(dizin):
+        if not any(os.path.exists(os.path.join(dizin, d["ad"])) for d in n["dosyalar"]):
+            os.remove(os.path.join(dizin, f"nokta-{n['damga']}.json"))
+            silinen.append(f"nokta-{n['damga']}.json")
+    return silinen
+
+
+def ozet(dizin: str) -> dict:
+    noktalar = []
+    for n in bildirimler(dizin):
+        eksik = eksikler(dizin, n)
+        denetim = n.get("denetim") or {}
+        noktalar.append({
+            "damga": n["damga"], "alindi": n.get("alindi", 0), "boyut": sum(d["boyut"] for d in n["dosyalar"]),
+            "saglam": bool(denetim.get("saglam")) and not eksik, "dosya_deposu": bool(n.get("dosya_deposu")),
+            "ileti": f"silinmiş ya da değişmiş: {', '.join(eksik)}" if eksik else denetim.get("ileti", ""),
+        })
+    return {"noktalar": noktalar, "korunan": korunan(dizin)}
+
+
+# ------------------------------------------------------------------ son sonuçlar (yeniden başlatınca silinmesin)
+
+def durum(dosya: str) -> list[str]:
+    veri, out = oku_json(dosya), []
+    for tur in ("config", "full", "files", "home"):
+        s = veri.get(tur)
+        if isinstance(s, dict) and isinstance(s.get("at"), int) and s["at"] > 0:
+            out.append(f"{tur}_AT={s['at']} {tur}_OK={1 if s.get('ok') else 0} {tur}_MSG={shlex.quote(str(s.get('message') or ''))}")
+    return out
+
+
+def main(a: list[str]) -> int:
+    komut = a[0] if a else ""
+    if komut == "zamani":
+        return 0 if zamani_geldi(a[1], float(a[2]), time.time()) else 1
+    if komut == "yaz" and DAMGA.fullmatch(a[2]):
+        tamam, ileti = yaz(a[1], a[2])
+        print(ileti or "denetlendi")
+        return 0 if tamam else 1
+    if komut == "buda" and a[2] in ("config", *PARCALAR):
+        print("\n".join(buda(a[1], a[2], int(a[3]), a[4])))
+    elif komut == "ozet":
+        print(json.dumps(ozet(a[1]), ensure_ascii=False)[1:-1])
+    elif komut == "korunan":
+        print("\n".join(korunan(a[1])))
+    elif komut == "artik":
+        print("\n".join(artik(a[1])))
+    elif komut == "durum":
+        print("\n".join(durum(a[1])))
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
