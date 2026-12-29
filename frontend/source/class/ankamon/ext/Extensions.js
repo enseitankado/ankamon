@@ -54,6 +54,9 @@
  *    Varsayılan gizli ve kullanılamaz; işlendi ise (true) görünür.
  *  - "ext.privilegedFeature" (işlev anahtarı, ör. "wifi.frames"): eklentilerin ayrıcalıklı kipe bağlı işlevleri. Eklenti
  *    işlevi göstermeden/çalıştırmadan önce sorar; işlendi ise (true) gösterilir. Yanıtlayan yoksa işlev hiç görünmez.
+ *  - "device.networkBoot" (soru): eklentiden eklentiye — verilen cihazların açılışı uzaktan ağa (PXE) alınabilir mi (kullanıcı isteği
+ *    2026-12-29; soran Ağdan Kurulum, yanıtlayan ETAP). soru: {devices, user}; yanıtlayan supported (desteklenen cihazlar), note, revert
+ *    (kullanıcıya gösterilen açıklamalar) ve run(cihazlar) alanlarını doldurur. İşlendi (true): en az bir cihaz destekleniyor.
  * Kanca dışındaki eklenti noktaları: addMaintenanceTab (Bakım sekmesi), addPageTab (çekirdek sayfasına sekme — Sağlık),
  * addDeviceMenu (Cihazlar sağ menüsü
  * maddesi ve isteğe bağlı araç çubuğu düğmesi), addPage (sol menüde eklentinin kendi sayfası), addWifiTrustedAction

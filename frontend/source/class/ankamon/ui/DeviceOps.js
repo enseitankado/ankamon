@@ -2376,8 +2376,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const only = devices.length === 1 ? devices[0] : null;
       const target = only ? (only.label || only.name || only.hostname || only.ip || `#${only.id}`) : `${ids.length} cihaz`;
       const win = ankamon.ui.Dialog.window(`Komut çalıştır — ${target}`, 680);
-      win.add(new qx.ui.basic.Label(`<b>Hedefler:</b> ${qx.bom.String.escape(P.summary(devices))}`)
-        .set({ rich: true, toolTipText: "Cihazların işletim sistemi ailesi: komutlar ve hazır işlemler her cihaza kendi sistemine göre gönderilir." }));
+      // Hedefler: işletim sistemi simgeli minik kutular (kullanıcı isteği 2026-12-29).
+      win.add(new ankamon.ui.devices.CommandTargetBed(devices, 680 - 2 * win.getContentPaddingLeft()));
       // Düzen (kullanıcı isteği 2026-12-04): üstte komut yazım kutusu (serbest komut), altında hazır komutlar AĞACI — kategoriler
       // kendi renklerinde klasör, komutlar altlarında aynı renkte. Ağaçtan bir komut seçilince yazım kutusu kapanır (çalışacak olan
       // seçili hazır komuttur); listede seçili komuta yeniden tıklamak seçimi kaldırıp kutuyu açar (ayrı «Seçimi kaldır» düğmesi yok —
@@ -2644,9 +2644,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
         return;
       }
-      const P = ankamon.ui.devices.Platforms;
       const win = ankamon.ui.Dialog.window(`${action.title} — ${ids.length} cihaz`, 560);
-      win.add(new qx.ui.basic.Label(`<b>Hedefler:</b> ${esc(P.summary(devices))}`).set({ rich: true }));
+      win.add(new ankamon.ui.devices.CommandTargetBed(devices, 560 - 2 * win.getContentPaddingLeft()));
       win.add(new qx.ui.basic.Label(esc(description)).set({ rich: true, wrap: true, textColor: "app-muted" }));
       win.add(form);
       const runBtn = new qx.ui.form.Button("Çalıştır");
