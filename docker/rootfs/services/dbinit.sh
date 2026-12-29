@@ -44,6 +44,15 @@ for dbinit_pg_saniye in $(seq 1 "$dbinit_pg_bekleme"); do
 done
 pg_isready -q || { echo "ankamon: PostgreSQL ${dbinit_pg_bekleme} sn içinde açılmadı." >&2; exit 1; }
 
+# --- Yarım kalmış geri dönüş (Sistem ▸ Yedekler ▸ Geri dön, kullanıcı isteği 2026-12-29) ---
+# Elektrik kesintisi veritabanı adları ve dizinler yer değiştirirken geldiyse önceki duruma dönülür. Veritabanı yoksa aşağıda boşu
+# açıldığından ve servisler db-ready ile başladığından bundan ÖNCE çalışmalı; geri alınamazsa açılış durur (boş veriyle açılmasın).
+# Geri dönüş motorunun kendisi de dbinit'i çalıştırır: o sırada motor yaşadığından bu adım bir şey yapmaz.
+if [ -f /data/restore/gunluk.json ]; then
+    (cd /opt/ankamon/worker && PG_HOST=127.0.0.1 PG_PORT=5432 PG_DB=ankamon PG_USER=ankamon PG_PASSWORD="$POSTGRES_PASSWORD" \
+        python3 -m ankamon.restorepoint recover-boot) || { echo "ankamon: yarım kalan geri dönüş geri alınamadı; açılış durduruldu." >&2; exit 1; }
+fi
+
 # --- Eski ad göçü: tihamon -> ankamon (yeniden adlandırma; mevcut PGDATA'da BİR KEZ) ---
 # Yeni kurulumda superuser zaten 'ankamon' (POSTGRES_USER); eski kurulumda 'tihamon'. Eskiyse, eski
 # superuser'la bağlanıp rol+veritabanını yeniden adlandırırız. Kendi rolünü yeniden adlandıramadığından

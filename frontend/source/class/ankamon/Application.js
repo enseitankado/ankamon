@@ -240,9 +240,12 @@ qx.Class.define("ankamon.Application", {
       }
     },
 
-    /** Kökteki bütün qx pencereleri (Shell kapanınca kökte kalıyorlardı) kapatılır ve atılır. */
+    /**
+     * Kökteki bütün qx pencereleri (Shell kapanınca kökte kalıyorlardı) kapatılır ve atılır. "ankamon.surviveLogout" işaretliler kalır:
+     * yedeğe dönüş oturumları düşürür, sonucu giriş ekranının üstünde okunur (ui.backup.RestoreProgress).
+     */
     __closeAllWindows() {
-      this.getRoot().getChildren().filter(w => w instanceof qx.ui.window.Window).forEach(w => {
+      this.getRoot().getChildren().filter(w => w instanceof qx.ui.window.Window && !w.getUserData("ankamon.surviveLogout")).forEach(w => {
         try {
           w.close();
         } catch (e) {

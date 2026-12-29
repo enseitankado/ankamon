@@ -34,6 +34,7 @@ use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
 use Ankamon\Core\DeviceLogSensorStatus;
 use Ankamon\Core\Request;
+use Ankamon\Core\RestoreOps;
 use Ankamon\Core\Settings;
 
 /**
@@ -50,13 +51,13 @@ use Ankamon\Core\Settings;
  *  - ready: hazır işlemi devices için Komut çalıştır penceresinde seçili açar {id}
  *  - enroll: Ankamon istemcisi ekle penceresi (ui.devices.EnrollDialog)
  *  - sshtrust: Sistem ▸ Ayarlar ▸ Cihaz güveni sekmesi (ui.devices.SshTrustPanel.show); devices verilirse o cihazlar seçili açılır
- *  - page: sayfa açar {page, tab?, newRule?: {name, kinds} — Bildirimler'de hazır doldurulmuş kural penceresi}
+ *  - page: sayfa açar {page, tab?, target?: true — Yedekler'de Kopya yeri penceresi, newRule?: {name, kinds} — Bildirimler'de hazır doldurulmuş kural penceresi}
  *  - password: Profil penceresinin Hesap sekmesi, parola kutusu seçili (ui.profile.ProfileWindow)
  * Yetki: önerinin işlemi kullanıcının yetkisinde değilse öneri gösterilmez (ör. Cihaz erişimi yalnız yönetici).
  */
 final class RecommendationsApi
 {
-    private const RULES = ['initialPassword', 'accessPassword', 'sshApproval', 'sshKeyRejected', 'passwordRejected', 'sshRecovery', 'unmanagedComputers', 'noLogForwarding', 'noSensorData', 'wakeOnLanOff', 'syslogUnknownParam', 'newNetDeviceRule'];
+    private const RULES = ['initialPassword', 'accessPassword', 'sshApproval', 'sshKeyRejected', 'passwordRejected', 'backupCopy', 'sshRecovery', 'unmanagedComputers', 'noLogForwarding', 'noSensorData', 'wakeOnLanOff', 'syslogUnknownParam', 'newNetDeviceRule'];
     /** Uyarı kümesindeki kurallar (sınıf notu); sshApproval kümesini duruma göre kendisi verir. */
     private const ALERTS = ['sshKeyRejected', 'passwordRejected', 'noLogForwarding', 'noSensorData', 'syslogUnknownParam'];
     /** Yönetilebilir: SSH ile oturum açılabiliyor ve yoklama taze (DevicesApi "manageable" ile aynı). */
@@ -255,18 +256,36 @@ final class RecommendationsApi
         ];
     }
 
+    /**
+     * Yedekler yalnız bu bilgisayarda duruyor (kullanıcı isteği 2026-12-29: hem yerel hem uzak yedek olsun). Kopya yerini yalnız ankamon
+     * tanımlar; kurtarma parolası da o pencerede belirlenir (bu yüzden sshRecovery ayrıca önerilmez).
+     */
+    private function backupCopy(array $user): ?array
+    {
+        $o = RestoreOps::overview(false);
+        if ($user['username'] !== Auth::ADMIN_USERNAME || !$o['hazir'] || !empty($o['hedef'])) {
+            return null;
+        }
+        return [
+            'level' => 'warn',
+            'title' => 'Yedeklerin başka yerde kopyası yok',
+            'text' => 'Bu bilgisayar bozulursa yedekler de kaybolur. Ağdaki bir bilgisayarı ya da ağ diskini gösterin; her yedekten sonra oraya kilitli bir kopya gönderilir.',
+            'action' => ['type' => 'page', 'page' => 'backups', 'target' => true, 'label' => 'Kopya yeri ekle…'],
+        ];
+    }
+
     /** Anahtarın şifreli kurtarma kopyası alınmamış: sunucu kaybolursa anahtarlı cihazlara yeniden katılım gerekir. */
     private function sshRecovery(array $user): ?array
     {
-        if (!$user['is_admin'] || is_file('/data/ssh-recovery/ankamon-ssh.enc')
+        if (!$user['is_admin'] || is_file('/data/ssh-recovery/ankamon-ssh.enc') || $this->backupCopy($user) !== null
             || !Db::value("SELECT 1 FROM device_ssh_trust WHERE auth = 'key' LIMIT 1")) {
             return null;
         }
         return [
             'level' => 'warn',
             'title' => "Ankamon'un giriş anahtarının kurtarma kopyası yok",
-            'text' => 'Anahtar yedeklere açık olarak girmez. Sunucu bozulursa cihazlara yeniden erişebilmek için bir kurtarma parolası ' .
-                'belirleyip şifreli kopya alın; kopya dosya yedeğine girer.',
+            'text' => 'Anahtar yedeklere açık olarak girmez. Sunucu bozulursa cihazlara yeniden erişebilmek için ankamon hesabıyla ' .
+                'kurtarma parolası belirleyin; anahtar o parolayla kilitlenip yedeğe girer.',
             'action' => ['type' => 'sshtrust', 'label' => 'Cihaz güvenini aç…'],
         ];
     }

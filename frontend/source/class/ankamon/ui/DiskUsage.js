@@ -355,8 +355,11 @@ qx.Class.define("ankamon.ui.DiskUsage", {
         ],
         load: async () => {
           const data = await ankamon.io.Api.get("/storage/backups");
+          // En yeni sağlam yedek noktasının dosyaları silinmez (kullanıcı isteği 2026-12-29): toplu satırların sayısına da girmez.
+          const removable = data.files.filter(f => !f.protected);
+          const sum = files => files.reduce((total, f) => total + f.bytes, 0);
           const rows = [{
-            all: true, scope: { all: "1" }, name: "— Tüm yedekler —", n: data.total.n, bytes: data.total.bytes,
+            all: true, scope: { all: "1" }, name: "— Tüm yedekler —", n: removable.length, bytes: sum(removable),
             estimated: false, deletable: true, cells: ["— Tüm yedekler —", "", "", F.bytes(data.total.bytes)]
           }];
           // Tür grupları: o türün tüm dosyalarını tek satırdan silmek için (sunucu kind= ile o anki
@@ -366,16 +369,17 @@ qx.Class.define("ankamon.ui.DiskUsage", {
             if (!files.length) {
               return;
             }
-            const bytes = files.reduce((sum, f) => sum + f.bytes, 0);
+            const bytes = sum(files);
+            const free = files.filter(f => !f.protected);
             const name = `— Tüm ${ankamon.ui.DiskUsage.BACKUP_GROUP[kind]} (${files.length}) —`;
             rows.push({
-              groupAll: kind, scope: { kind }, name, n: files.length, bytes, estimated: false, deletable: true,
+              groupAll: kind, scope: { kind }, name, n: free.length, bytes: sum(free), estimated: false, deletable: true,
               cells: [name, kinds[kind], F.dateTime(Math.max(...files.map(f => f.mtime))), F.bytes(bytes)]
             });
           });
           data.files.forEach(f => rows.push({
-            group: f.kind, scope: { names: f.name }, name: f.name, n: 1, bytes: f.bytes, estimated: false, deletable: true,
-            cells: [f.name, kinds[f.kind] || f.kind, F.dateTime(f.mtime), F.bytes(f.bytes)]
+            group: f.kind, scope: { names: f.name }, name: f.name, n: 1, bytes: f.bytes, estimated: false, deletable: !f.protected,
+            cells: [f.protected ? `${f.name}  (en yeni sağlam yedek: silinmez)` : f.name, kinds[f.kind] || f.kind, F.dateTime(f.mtime), F.bytes(f.bytes)]
           }));
           return {
             rows,

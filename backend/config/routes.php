@@ -243,6 +243,23 @@ return [
     ['GET',    '/api/backups',           [Api\BackupsApi::class, 'index'],      'backups'],
     ['PUT',    '/api/backups/policy',    [Api\BackupsApi::class, 'update'],     'backups.manage'],
     ['POST',   '/api/backups/run',       [Api\BackupsApi::class, 'run'],        'backups.manage'],
+    // Yedeğe dönüş, başka yerde kopya, şifreli indirme/yükleme (kullanıcı isteği 2026-12-29). «send» dışındakiler ayrıca yalnız ankamon
+    // hesabına açık (RestoreOps::requireOwner); geri alınamayan ve sır gösterenler parolasını yeniden sorar.
+    ['POST',   '/api/restore/phrase',      [Api\RestoreApi::class, 'phraseSave'],   'backups.manage'],
+    ['POST',   '/api/restore/phrase/show', [Api\RestoreApi::class, 'phraseShow'],   'backups.manage'],
+    ['PUT',    '/api/restore/target',      [Api\RestoreApi::class, 'targetSave'],   'backups.manage'],
+    ['DELETE', '/api/restore/target',      [Api\RestoreApi::class, 'targetRemove'], 'backups.manage'],
+    ['POST',   '/api/restore/send',        [Api\RestoreApi::class, 'send'],         'backups.manage'],
+    ['POST',   '/api/restore/browse',      [Api\RestoreApi::class, 'browse'],       'backups.manage'],
+    ['POST',   '/api/restore/fetch',       [Api\RestoreApi::class, 'fetch'],        'backups.manage'],
+    ['POST',   '/api/restore/package',     [Api\RestoreApi::class, 'package'],      'backups.manage'],
+    ['GET',    '/api/restore/package',     [Api\RestoreApi::class, 'download'],     'backups.manage'],
+    ['GET',    '/api/restore/upload',      [Api\RestoreApi::class, 'uploadState'],  'backups.manage'],
+    ['PUT',    '/api/restore/upload',      [Api\RestoreApi::class, 'upload'],       'backups.manage'],
+    ['POST',   '/api/restore/open',        [Api\RestoreApi::class, 'open'],         'backups.manage'],
+    ['DELETE', '/api/restore/opened',      [Api\RestoreApi::class, 'dropOpened'],   'backups.manage'],
+    ['POST',   '/api/restore/start',       [Api\RestoreApi::class, 'start'],        'backups.manage'],
+    ['POST',   '/api/restore/cancel',      [Api\RestoreApi::class, 'cancel'],       'backups.manage'],
     ['GET',    '/api/system/overview',   [Api\SystemInfoApi::class, 'overview'], 'system.overview'],
     // Sistem ▸ Kapat (kullanıcı isteği 2026-12-09): kontrollü kapatma — önizleme, başlat, vazgeç (bkz. ShutdownApi, Core\Shutdown).
     ['POST',   '/api/system/host-shell', [Api\HostShellApi::class, 'open'],   'user'],

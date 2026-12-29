@@ -28,8 +28,8 @@
   ssh_root_rotate   anahtarlı cihazda root'a cihaza özel rastgele parola verir (şifreli saklanır)
   ssh_login_test    cihaza özel parolayla (Cihaz güveni ▸ Cihaza özel parola) cihaza girilebiliyor mu (kullanıcı isteği 2026-12-22)
   ssh_hostkey_renew cihazın SSH kimliğini yeniden üretir (aynı imajdan çıkan tahtalarda kimlik kopyadır) ve yenisini sabitler
-  ssh_key_recovery  anahtarların kurtarma parolasıyla şifreli kopyası → /data/ssh-recovery (yedeklere girer)
-  ssh_key_restore   o kopyayı geri yükler
+  ssh_key_restore   anahtarların kurtarma parolasıyla şifreli kopyasını geri yükler (kopyayı restorepoint/lockbox.py alır →
+                    /data/ssh-recovery, yedeklere girer)
 Parolalar komut satırına yazılmaz (stdin).
 """
 

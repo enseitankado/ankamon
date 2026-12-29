@@ -32,16 +32,21 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\Auth;
 use Ankamon\Core\BackupPolicy;
+use Ankamon\Core\BackupSections;
 use Ankamon\Core\DataStores;
 use Ankamon\Core\Request;
+use Ankamon\Core\RestoreOps;
 use Ankamon\Core\Settings;
+use Ankamon\Core\Storage;
 
 /**
  * Sistem ▸ Yedekler (kullanıcı isteği 2026-11-12): Ankamon'daki bütün yedeklemelerin tek kontrol paneli — plan
  * (aç/kapa, zamanlama, saklama), son sonuçlar, "Şimdi al" ve veri depolarının hangi yedeğe girdiği. Yedekleri
  * docker/backup/backup.sh (root) alır; plan settings.backup_policy, anlık istek settings.backup_run, son sonuçlar
  * /run/ankamon/backup-status.json, dosya listesi /run/ankamon/backups.json. Dosyaların kendisi Disk kullanımı ▸ Yedekler'de.
+ * Geri dönme ve başka yerdeki kopya (kullanıcı isteği 2026-12-29): Api\RestoreApi.
  */
 final class BackupsApi
 {
@@ -50,7 +55,7 @@ final class BackupsApi
     /** Yedek türleri; dosya önekleri (grafana yapılandırmayla birlikte alınır). */
     private const KINDS = ['config' => ['config', 'grafana'], 'full' => ['full'], 'files' => ['files'], 'home' => []];
 
-    public function index(): array
+    public function index(Request $request, array $user): array
     {
         $status = self::json(self::STATUS);
         $summary = self::json(self::SUMMARY);
@@ -72,12 +77,21 @@ final class BackupsApi
             }
         }
         $files['home'] = $home;
+        $owner = $user['username'] === Auth::ADMIN_USERNAME;
         return [
             'policy' => BackupPolicy::get(),
             'defaults' => BackupPolicy::defaults(),
             'limits' => BackupPolicy::LIMITS,
             'status' => $status ?: null,
             'files' => $files ?: new \stdClass(),
+            // Yedek noktaları, yeniden eskiye (kullanıcı isteği 2026-12-29; docker/backup/yedek_noktasi.py ozet).
+            'points' => $points = $summary['noktalar'] ?? [],
+            // Bölüm bölüm yedek durumu, kopya yeri, kurtarma parolası ve son geri dönüş (Core\RestoreOps; işlemler: Api\RestoreApi).
+            'sections' => BackupSections::all($points),
+            'restore' => RestoreOps::overview($owner),
+            'owner' => $owner,
+            'next' => self::nextFull(BackupPolicy::get()),
+            'disk' => Storage::diskSpace(),
             'dir' => $summary['dir'] ?? '/data/backups',
             'stores' => DataStores::all(),
         ];
@@ -88,6 +102,7 @@ final class BackupsApi
     {
         $body = $request->body();
         $policy = BackupPolicy::get();
+        $days = $policy['full']['keep'];
         foreach ($policy as $kind => $fields) {
             foreach (array_keys($fields) as $field) {
                 if (!isset($body[$kind]) || !is_array($body[$kind]) || !array_key_exists($field, $body[$kind])) {
@@ -99,6 +114,9 @@ final class BackupsApi
                 }
                 $policy[$kind][$field] = $value;
             }
+        }
+        if ($policy['full']['keep'] < $days && $user['username'] !== Auth::ADMIN_USERNAME) {   // başka yerdeki kopyaları da siler
+            throw ApiError::forbidden('Tam yedeklerin saklandığı gün sayısını yalnız ankamon hesabı azaltabilir.');
         }
         Settings::set('backup_policy', $policy);
         Audit::log($user, $request, 'backups.policy', '', $policy);
@@ -115,10 +133,20 @@ final class BackupsApi
         $pending = Settings::get('backup_run');
         $kinds = array_values(array_unique(array_merge(is_array($pending) ? ($pending['kinds'] ?? []) : [], [$kind])));
         // Bekleyen isteğin kimliği (Sistem ▸ Kapat'ın yedek isteği — bkz. backup.sh DONE_REQUEST) korunur.
-        $request = is_array($pending) && isset($pending['request']) ? ['request' => $pending['request']] : [];
-        Settings::set('backup_run', ['kinds' => $kinds] + $request);
+        $pendingId = is_array($pending) && isset($pending['request']) ? ['request' => $pending['request']] : [];
+        Settings::set('backup_run', ['kinds' => $kinds] + $pendingId);
         Audit::log($user, $request, 'backups.run', $kind);
         return ['ok' => true, 'queued' => $kinds];
+    }
+
+    /** Sıradaki günlük yedeğin zamanı (epoch); plan kapalıysa null. */
+    private static function nextFull(array $policy): ?int
+    {
+        if (!$policy['full']['enabled']) {
+            return null;
+        }
+        $at = strtotime('today ' . $policy['full']['at']);
+        return $at > time() ? $at : strtotime('tomorrow ' . $policy['full']['at']);
     }
 
     private static function json(string $path): array

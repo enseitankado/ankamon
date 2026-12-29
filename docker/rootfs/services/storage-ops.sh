@@ -68,14 +68,17 @@ backup_files() {
     done
 }
 
-# backups isteği: stdin'den adlar; silinen adedi basar.
+# backups isteği: stdin'den adlar; silinen adedi basar. Son sağlam yedek noktasının dosyaları silinmez (kullanıcı isteği 2026-12-29).
 delete_backups() {
     n=0
+    korunan=$(python3 /opt/ankamon/backup/yedek_noktasi.py korunan "$BACKUPS")
     while read -r name; do
         for f in $(backup_files "$name"); do
+            echo "$korunan" | grep -qxF "$(basename "$f")" && continue
             rm -f "$f" && n=$((n + 1)) && log "yedek silindi: $(basename "$f")" >&2
         done
     done
+    python3 /opt/ankamon/backup/yedek_noktasi.py artik "$BACKUPS" >/dev/null
     sh /opt/ankamon/backup/summary.sh
     echo "$n"
 }
@@ -104,26 +107,14 @@ delete_logqueue() {
     echo "$n"
 }
 
-# export isteği (Disk kullanımı ▸ İndir): ilk satır tür (backups|logqueue), kalanlar adlar (silmedeki biçim).
-# İndirme dosyasını EXPORTS'a hazırlar ve adını basar; bir şey yoksa boş satır. Tek yedek dosyası kopyalanmadan
-# sabit bağlantıyla (aynı disk), birden çoğu tar ile; kuyruk tar.gz ile (dosyalar root'a ait, 0600).
+# export isteği (Disk kullanımı ▸ İndir): ilk satır tür (logqueue), kalanlar adlar (silmedeki biçim).
+# İndirme dosyasını EXPORTS'a hazırlar ve adını basar; bir şey yoksa boş satır. Kuyruk tar.gz ile (dosyalar root'a ait, 0600). Yedekler
+# buradan çıkmaz: kurtarma parolasıyla kilitlenerek restore-ops'ta hazırlanır (worker/ankamon/restorepoint/package.py).
 export_files() {
     read -r kind
     id="$(date +%Y%m%d-%H%M%S)-$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
     list=$(mktemp)
     case "$kind" in
-        backups)
-            while read -r name; do backup_files "$name"; done | sort -u > "$list"
-            count=$(wc -l < "$list")
-            if [ "$count" -eq 1 ]; then
-                f=$(cat "$list")
-                out="$id-$(basename "$f")"
-                ln "$f" "$EXPORTS/$out" 2>/dev/null || cp "$f" "$EXPORTS/$out"
-            elif [ "$count" -gt 1 ]; then
-                out="$id-yedekler.tar"
-                sed 's|.*/||' "$list" | tar -cf "$EXPORTS/$out" -C "$BACKUPS" -T -
-            fi
-            ;;
         logqueue)
             while read -r name; do
                 if [ "$name" = live ]; then

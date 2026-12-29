@@ -77,11 +77,11 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
     // StorageExportApi; EXPORT_NEEDS). Eklenti sekmesi kendi indirme adresini spec.download(row) → url ile verir; ikisi de
     // yoksa düğme konmaz.
     const needs = ankamon.ui.DiskUsageTab.EXPORT_NEEDS[spec.mode];
-    const mayExport = needs === "admin" ? this.__user.is_admin : needs && needs.every(f => page._can(f));
+    const mayExport = needs === "admin" ? this.__user.is_admin : needs === "owner" ? this.__user.username === "ankamon" : needs && needs.every(f => page._can(f));
     if (this.__canManage && (typeof spec.download === "function" || mayExport)) {
       this.__downloadBtn = new qx.ui.form.Button(`${ankamon.ui.Shell.ICON.backup} Seçilenleri indir`).set({
         enabled: false, toolTipText: "Seçili satırların verisini bilgisayarınıza indirir (loglar/ölçümler gzip'li CSV, görevler NDJSON, " +
-          "ekran görüntüleri tar, yedekler kendi dosyası)"
+          "ekran görüntüleri tar, yedekler kurtarma parolasıyla kilitli .ankamon dosyası)"
       });
       this.__downloadBtn.addListener("execute", () => this.__downloadMany(this.__selected()));
       bar.add(this.__downloadBtn);
@@ -129,10 +129,10 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
   statics: {
     /**
      * Çekirdek indirme uç noktasının (GET /api/storage/export?mode=…) bildiği sekmeler ve indirilen verinin görme yetkileri
-     * (sunucudaki eşi StorageExportApi::NEEDS; "admin": yalnız yönetici).
+     * (sunucudaki eşi StorageExportApi::NEEDS; "admin": yalnız yönetici, "owner": yalnız ankamon hesabı).
      */
     EXPORT_NEEDS: { system: ["logs.system"], command: ["logs.command"], queue: ["logs.system", "logs.command"], metrics: ["metrics"],
-      jobs: "admin", diagnose: ["diagnose"], backups: "admin", screenshots: ["logs", "screen"], chat: ["logs"],
+      jobs: "admin", diagnose: ["diagnose"], backups: "owner", screenshots: ["logs", "screen"], chat: ["logs"],
       movements: ["logs", "logs.system", "logs.command"], ntfy: ["anomalies.notify"] },
 
     /**

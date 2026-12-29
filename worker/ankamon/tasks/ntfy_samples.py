@@ -48,6 +48,8 @@ _sig = None
 # Örnek cihaz ve türlere göre örnek ölçüm (anomali kaydının detail.text'i gibi).
 _DEVICE = {"label": "Lab-3 PC12", "hostname": "lab3-pc12", "ip": "10.0.3.12", "location": "B Blok · 2. kat · Bilgisayar Lab 3"}
 _MEASURE = {
+    "backup_failing": "son sağlam yedek 12.01.2026 03:30; diskte yer kalmadı",
+    "backup_copy_failing": "4 gündür gönderilemiyor; son kopya 12.01.2026 03:41",
     "no_login": "açılıştan beri en az 15 dk oturumsuz",
     "ntp_unsynced": "saat sunucudan 4 dk 12 sn ileride; NTP eşitlemesi kapalı",
     "cpu_cooling_weak": "%35 yükte işlemci 84 °C; aynı modeldekilerin ortalaması 58 °C",
@@ -76,6 +78,8 @@ def _anomaly(kind: str, now: datetime.datetime) -> dict:
     started = now - datetime.timedelta(minutes=37)
     a = {**_DEVICE, "kind": kind, "started_at": started, "ended_at": None,
          "detail": {"text": _MEASURE.get(kind, "")}}
+    if kind in text.SERVER_KINDS:
+        a |= {"label": "", "hostname": "", "ip": "", "location": "", "device_name": "Ankamon sunucusu"}
     if kind in _INSTANT:
         a["ended_at"] = started
         a["label"] = ""

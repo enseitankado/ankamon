@@ -21,5 +21,7 @@ SUMMARY=/run/ankamon/backups.json
         printf '%s{"name":"%s","bytes":%s,"mtime":%s}' "$sep" "$(basename "$f")" "$1" "$2"
         sep=","
     done
-    printf ']}\n'
+    # Yedek noktaları ve silinemeyecek dosyalar (bkz. yedek_noktasi.py ozet)
+    noktalar=$(python3 "$(dirname "$0")/yedek_noktasi.py" ozet "$DIR") || noktalar='"noktalar":[],"korunan":[]'
+    printf '],%s}\n' "$noktalar"
 } > "$SUMMARY.tmp" && chmod 644 "$SUMMARY.tmp" && mv "$SUMMARY.tmp" "$SUMMARY"

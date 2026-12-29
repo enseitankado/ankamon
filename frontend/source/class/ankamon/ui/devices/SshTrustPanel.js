@@ -231,12 +231,12 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
         tip: "Kurulum imajında cihaz yönetici hesabının yetkili anahtarlar dosyasına (/root/.ssh/authorized_keys) eklenirse " +
           "yeni cihazlar parolasız yönetilir" }
     ].concat(access.admin ? [
-      { icon: "save", label: "Kurtarma kopyası…", tip: "Ankamon'un giriş anahtarının parolayla şifreli kopyası alınır ve dosya yedeğine girer",
-        handler: () => this.__recovery("ssh_key_recovery", "Kurtarma kopyası al",
-          "Kurtarma parolası (en az 12 karakter). Ankamon bu parolayı saklamaz; kaybederseniz kopya açılamaz.") },
+      // Tek kurtarma parolası (kullanıcı isteği 2026-12-29): yedekleri de bu anahtarı da kilitler, Sistem ▸ Yedekler ile aynı pencere.
+      { icon: "key", label: "Kurtarma parolası…", tip: "Ankamon'un giriş anahtarı bu parolayla kilitlenip yedeğe girer; yedekler de aynı parolayla kilitlenir (Sistem ▸ Yedekler)",
+        handler: () => ankamon.ui.backup.PhraseWindow.openFrom(() => this.__changed()) },
       { icon: "undo", label: "Anahtarı geri yükle…", tip: "Yedekten gelen şifreli kopyadan", handler: async () => {
         if (await ankamon.ui.Dialog.confirm("Ankamon'un şu anki giriş anahtarının yerine kurtarma kopyasındaki yüklensin mi?", "Geri yükle")) {
-          this.__recovery("ssh_key_restore", "Geri yükle", "Kurtarma parolası");
+          this.__recovery();
         }
       } }] : []);
     this.__recoveryLabel = new qx.ui.basic.Label("").set({ rich: true, alignY: "middle", textColor: "app-muted" });
@@ -398,7 +398,7 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
         this.__applyWanted();
       }
       this.__recoveryLabel.setValue(res.recovery_at ? `Kurtarma kopyası: ${F.dateTime(res.recovery_at * 1000)}`
-        : "<span style=\"color:#c62828\">Anahtarın kurtarma kopyası yok</span>");
+        : `<span style="color:${ankamon.theme.SemanticColor.status("bad")}">Anahtarın kurtarma kopyası yok</span>`);
       this.__update();
     },
 
@@ -602,24 +602,15 @@ qx.Class.define("ankamon.ui.devices.SshTrustPanel", {
     },
 
     /** Parola ekranda görünmesin diye ayrı, küçük bir pencere (Dialog.prompt düz metin kutusudur). */
-    __recovery(type, caption, hint) {
-      const win = ankamon.ui.Dialog.window(caption, 420);
-      win.add(new qx.ui.basic.Label(hint).set({ rich: true, wrap: true }));
+    __recovery() {
+      const win = ankamon.ui.Dialog.window("Geri yükle", 420);
+      win.add(new qx.ui.basic.Label("Kopya alındığında geçerli olan kurtarma parolası").set({ rich: true, wrap: true }));
       const first = new qx.ui.form.PasswordField();
       win.add(first);
-      const second = new qx.ui.form.PasswordField().set({ placeholder: "Yeniden yazın" });
-      if (type === "ssh_key_recovery") {
-        win.add(second);
-      }
-      const ok = new qx.ui.form.Button(caption);
+      const ok = new qx.ui.form.Button("Geri yükle");
       ok.addListener("execute", () => {
-        const phrase = first.getValue() || "";
-        if (type === "ssh_key_recovery" && phrase !== (second.getValue() || "")) {
-          ankamon.ui.Dialog.alert("Parolalar aynı değil.");
-          return;
-        }
         win.close();
-        ankamon.ui.Jobs.show(ankamon.io.Api.post("/jobs", { type, passphrase: phrase }).then(r => r.id), caption,
+        ankamon.ui.Jobs.show(ankamon.io.Api.post("/jobs", { type: "ssh_key_restore", passphrase: first.getValue() || "" }).then(r => r.id), "Geri yükle",
           { onDone: () => this.__changed() });
       });
       const cancel = new qx.ui.form.Button("Vazgeç");

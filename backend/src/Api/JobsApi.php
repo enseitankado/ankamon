@@ -283,7 +283,6 @@ final class JobsApi
             // istekte gitmez, worker kayıtlı olanı okur — executor/ssh_key_jobs.test_login).
             'ssh_login_test' => ['settings.trust.manage', 'Cihaza özel parolayı dene', [], true],
             'ssh_hostkey_renew' => ['settings.trust.manage', 'Cihaz yönetim kimliğini yenile', [], true],
-            'ssh_key_recovery' => $this->sshRecoveryJob($request, 'Giriş anahtarının kurtarma kopyası'),
             'ssh_key_restore' => $this->sshRecoveryJob($request, 'Giriş anahtarını geri yükle'),
             // Anomaliler ▸ Bildirimler ▸ Deneme gönder (cihazsız; bkz. worker executor/ntfy.py).
             'ntfy_test' => ['anomalies.notify.manage', 'ntfy deneme bildirimi', [], false],

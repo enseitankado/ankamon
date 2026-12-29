@@ -61,7 +61,6 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     this.__testBtn.addListener("execute", () => this.__test());
     this.__topic.addListener("changeValue", () => this.__syncTopic());
     [suggest, this.__saveBtn, this.__testBtn].forEach(b => card.addToHead(b));
-    card.addHeadSpace();
     const help = new qx.ui.form.Button("Yardım").set({ toolTipText: "Nasıl kullanılır? Resimli anlatım." });
     help.addListener("execute", () => ankamon.ui.anomaly.NotifyHelp.open());
     card.addToHead(help);
@@ -80,13 +79,13 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     this.add(bar);
     // Birden çok bilgisayar/tür seçiliyse hücrede sayı, adların tamamı hücre ipucunda (kullanıcı isteği 2026-11-26).
     const ruleColumns = [
-      { id: "name", label: "Kural", width: 180 },
-      { id: "devices", label: "Bilgisayarlar", width: 160, cellHint: row => this.__ruleHint(row[0], "devices") },
+      { id: "name", label: "Kural", width: 150 },
+      { id: "devices", label: "Bilgisayarlar", width: 130, cellHint: row => this.__ruleHint(row[0], "devices") },
       { id: "kinds", label: "Anomali türleri", cellHint: row => this.__ruleHint(row[0], "kinds") },
-      { id: "mode", label: "Gönderim", width: 130 },
+      { id: "mode", label: "Gönderim", width: 145 },
       { id: "style", label: "Mesaj", width: 70 },
-      { id: "interval", label: "Sıklık / sınır", width: 190 },
-      { id: "max", label: "Saatte en çok", width: 100 },
+      { id: "interval", label: "Sıklık / sınır", width: 115, hint: "Anomali başlayınca gönderilenlerde: aynı bilgisayar ve tür için en çok ne kadar sık. Düzenli özette: özetin sıklığı." },
+      { id: "max", label: "Saatte en çok", width: 115 },
       { id: "on", label: "Durum", width: 70 }
     ];
     this.__ruleTable = page._createTable(ruleColumns, { prefsKey: "ntfy.rules.columns", filterable: true });
@@ -154,7 +153,7 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
 
     intervalText(mode, n) {
       if (mode === "live") {
-        return n ? `Aynı bilgisayar + tür: ${this.every(n)}` : "Tekrar sınırı yok";
+        return n ? this.every(n) : "Sınır yok";
       }
       return this.every(n);
     },

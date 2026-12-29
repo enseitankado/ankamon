@@ -56,11 +56,14 @@ final class BackupStatsApi
         if (!is_array($data) || !isset($data['files'])) {
             throw ApiError::notFound('Yedek özeti bulunamadı (yedekleme servisi çalışmıyor olabilir).');
         }
+        // Son sağlam yedek noktasının dosyaları: silinemez (kullanıcı isteği 2026-12-29; servis de atlar).
+        $protected = array_flip($data['korunan'] ?? []);
         $files = array_map(fn(array $f) => [
             'name' => (string) $f['name'],
             'kind' => strtok((string) $f['name'], '-'), // full | config | grafana | files
             'bytes' => (int) $f['bytes'],
             'mtime' => (int) $f['mtime'] * 1000,
+            'protected' => isset($protected[$f['name']]),
         ], $data['files']);
         usort($files, fn($a, $b) => $b['mtime'] <=> $a['mtime']);
         return [
@@ -71,10 +74,18 @@ final class BackupStatsApi
         ] + \Ankamon\Core\BackupPolicy::summaryFields(); // saklama sayıları Sistem ▸ Yedekler planından
     }
 
+    /** Diskteki yedek dosyalarının adları; $kind verilirse yalnız o tür. @return list<string> */
+    public static function names(?string $kind = null): array
+    {
+        $data = json_decode((string) @file_get_contents(self::SUMMARY), true);
+        $names = array_map(static fn($f) => (string) $f['name'], is_array($data) ? ($data['files'] ?? []) : []);
+        return array_values(array_filter($names, static fn($n) => preg_match(self::NAME, $n) && ($kind === null || str_starts_with($n, "$kind-"))));
+    }
+
     /**
      * Kalıcı silme: names (virgüllü dosya adları), kind (full|config|grafana — o türün TÜM dosyaları;
-     * servis o anki dosyaları siler, arayüzdeki liste eskimiş olsa bile) ya da all=1 (TÜM yedekler). Geri alınamaz;
-     * audit_log'a yazılır.
+     * servis o anki dosyaları siler, arayüzdeki liste eskimiş olsa bile) ya da all=1 (TÜM yedekler). Son sağlam yedek
+     * noktasının dosyaları hiçbirinde silinmez. Geri alınamaz; audit_log'a yazılır.
      */
     public function delete(Request $request, array $user): array
     {
@@ -96,6 +107,10 @@ final class BackupStatsApi
             }
             if (!$names) {
                 throw ApiError::badRequest('Silinecek yedek seçilmedi.');
+            }
+            $summary = json_decode((string) @file_get_contents(self::SUMMARY), true);
+            if (!array_diff($names, is_array($summary) ? ($summary['korunan'] ?? []) : [])) {
+                throw new ApiError(409, 'En yeni sağlam yedek silinmez: geri dönülebilecek son nokta odur. Yeni bir yedek alınınca silebilirsiniz.');
             }
         }
 

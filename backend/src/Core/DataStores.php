@@ -76,6 +76,8 @@ final class DataStores
         'grafana' => ['Grafana dosyaları', 'Grafana eklenti/oturum dosyaları (panolar grafana veritabanında)'],
         'postgres' => ['Veritabanı dosyaları', 'PostgreSQL veri dizini'],
         'backups' => ['Yedekler', 'Yedek dosyaları'],
+        // Sistem ▸ Yedekler ▸ Geri dön (kullanıcı isteği 2026-12-29, worker/ankamon/restorepoint): yedeğe girmez.
+        'restore' => ['Geri dönüş alanı', 'Yedeğe dönerken kullanılan geçici alan; başka yerden getirilen yedekler 24 saat durur'],
         'home-backups' => ['Ev dizini yedekleri', 'Cihaz ev dizini yedekleri (Yedekle/Geri al)'],
         'rsyslog' => ['Log kuyruğu', 'Veritabanına yazılmayı bekleyen loglar'],
         '.exports' => ['Geçici indirmeler', 'Disk kullanımı ▸ İndir dosyaları'],

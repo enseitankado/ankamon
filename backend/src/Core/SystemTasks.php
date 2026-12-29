@@ -56,6 +56,13 @@ final class SystemTasks
         $status = json_decode((string) @file_get_contents(self::BACKUP_STATUS), true) ?: [];
         foreach (self::BACKUPS as $kind => [$name, $detail]) {
             $p = $policy[$kind];
+            // Tam yedek açıkken dosyalar onunla birlikte alınır: tek yedek noktası (kullanıcı isteği 2026-12-29).
+            $withFull = $kind === 'files' && $p['enabled'] && $policy['full']['enabled'];
+            if ($withFull) {
+                $p['at'] = $policy['full']['at'];
+                $p['keep'] = $policy['full']['keep'];
+                $detail .= ' · tam yedekle birlikte alınır';
+            }
             $last = $status[$kind] ?? [];
             $at = (int) ($last['at'] ?? 0);
             $next = null;
@@ -107,6 +114,9 @@ final class SystemTasks
                 $at = (string) $changes['time_of_day'];
                 if (!BackupPolicy::isClock($at)) {
                     throw ApiError::badRequest('Saat SS:DD biçiminde olmalı.');
+                }
+                if ($kind === 'files' && $policy['full']['enabled'] && $at !== $policy['full']['at']) {
+                    throw ApiError::badRequest('Dosya yedeği tam yedekle birlikte alınıyor; saatini «Tam yedek al» görevinden değiştirin.');
                 }
                 $policy[$kind]['at'] = $at;
             }

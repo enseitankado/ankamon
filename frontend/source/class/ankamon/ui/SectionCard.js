@@ -45,10 +45,11 @@ qx.Class.define("ankamon.ui.SectionCard", {
     head.add(this.__tile);
     const names = new qx.ui.container.Composite(new qx.ui.layout.VBox(2)).set({ alignY: "middle", marginRight: 10, allowGrowY: false });
     this.__title = new qx.ui.basic.Label("").set({ rich: true, textColor: "text" });
-    this.__text = new qx.ui.basic.Label("").set({ rich: true, textColor: "app-muted" });
+    // Uzun durum yazısı bölünür: bölünmezse kartı genişletip düğmeleri ekrandan çıkarıyordu.
+    this.__text = new qx.ui.basic.Label("").set({ rich: true, wrap: true, allowGrowX: true, textColor: "app-muted" });
     names.add(this.__title);
     names.add(this.__text);
-    head.add(names);
+    head.add(names, { flex: 1 });
     this.add(head);
     this.setTitle(opts.title);
     this.setText(opts.text || "");
@@ -81,15 +82,10 @@ qx.Class.define("ankamon.ui.SectionCard", {
     /** Başlık satırına, adın sağına öğe ekler. @return {qx.ui.core.Widget} */
     addToHead(widget, options) {
       if (widget.setAlignY) {
-        widget.setAlignY("middle");
+        widget.set({ alignY: "middle", allowGrowY: false });   // durum yazısı iki satıra inince düğme uzamasın
       }
       this.__head.add(widget, options);
       return widget;
-    },
-
-    /** Sonraki başlık öğeleri sağa yaslanır. */
-    addHeadSpace() {
-      this.__head.add(new qx.ui.core.Spacer(), { flex: 1 });
     },
 
     __paint() {

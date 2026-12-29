@@ -82,10 +82,9 @@ qx.Class.define("ankamon.ui.SegmentBar", {
       const fill = S.resolve("primary", "#1a73e8");
       this.__buttons.forEach((b, key) => {
         const on = key === this.__selected;
-        b.set({
-          textColor: on ? S.readableOn(fill) : "text-primary-on-surface",
-          decorator: new qx.ui.decoration.Decorator().set({ radius: 5, backgroundColor: on ? fill : "transparent" })
-        });
+        b.setDecorator(new qx.ui.decoration.Decorator().set({ radius: 5, backgroundColor: on ? fill : "transparent" }));
+        // Renk etikete verilir: tema etikete kendi rengini yazdığından düğmeninki görünmüyor, seçili yazı koyu kalıyordu.
+        b.getChildControl("label").setTextColor(on ? S.readableOn(fill) : "text-primary-on-surface");
         b.getContentElement().setAttribute("aria-pressed", on ? "true" : "false");
       });
     }

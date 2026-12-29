@@ -174,6 +174,10 @@ RUN apk add --no-cache x11vnc
 # trafiğini yerinde doğrulamak için (ör. `tcpdump -ni eth0 arp or port 67`). Ayrı katman: üstteki büyük katman bozulmasın.
 RUN apk add --no-cache tcpdump
 
+# Yedeklerin başka yerdeki kopyası ve şifreli indirme (kullanıcı isteği 2026-12-29; worker/ankamon/restorepoint): ağ paylaşımı (SMB) ve
+# SFTP'yi çekirdek bağı olmadan tek araçla taşır, crypt katmanı kilitler. MIT lisanslı; ~115 MB (pxe eklentisi de bunu kullanır).
+RUN apk add --no-cache rclone
+
 # webssh'in kendi eşzamanlılık hatasını düzeltir (bkz. dosyanın başındaki açıklama) — /multishell/'in
 # aynı anda birden çok terminal açması bu olmadan arada bir "Websocket authentication failed" veriyordu.
 COPY docker/rootfs/webssh-race-fix.py /tmp/webssh-race-fix.py

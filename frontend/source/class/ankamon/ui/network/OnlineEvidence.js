@@ -81,7 +81,10 @@ qx.Class.define("ankamon.ui.network.OnlineEvidence", {
         lines.push(`Sensör verisi: ${when(sensors)}`);
       }
       if (asset?.state_changed_at) {
-        lines.push(`${online ? "Çevrim içi oldu" : "Çevrim dışı oldu"}: ${when(asset.state_changed_at)}`);
+        // An, ağ taramasının kendi geçişidir: cihaz taramada görünmezken yönetim bağlantısı «çevrim içi» diyebilir.
+        const scan = !!asset.online;
+        const label = scan === online ? (online ? "Çevrim içi oldu" : "Çevrim dışı oldu") : scan ? "Ağ taramasında göründü" : "Ağ taramasında görünmez oldu";
+        lines.push(`${label}: ${when(asset.state_changed_at)}`);
       }
       if (asset?.first_seen_at) {
         lines.push(`İlk görülme: ${when(asset.first_seen_at)}`);

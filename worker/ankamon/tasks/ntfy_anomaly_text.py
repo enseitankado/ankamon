@@ -75,6 +75,10 @@ EXPLAIN = {
                        "Cihazı tanıyorsanız Ankamon ▸ Varlıklar'da ad verin; tanımıyorsanız hangi prize ya da kablosuz ağa bağlandığını araştırın."),
     "after_hours_on": ("Cihaz tesisin mesai saatleri dışında çevrim içi görüldü (açık bırakılmış ya da mesai dışında açılmış).",
                        "Kullanılmıyorsa kapatın; yönetilen cihazlar Ankamon'dan uzaktan kapatılabilir."),
+    "backup_failing": ("Ankamon'un kendi verileri yedeklenemiyor; bilgisayar bozulursa son sağlam yedekten sonrası kaybolur.",
+                       "Diskte yer açın ve Ankamon ▸ Sistem ▸ Yedekler'de «Şimdi yedekle» deyin; nedeni orada yazar."),
+    "backup_copy_failing": ("Yedeklerin başka yerdeki kopyası günlerdir yenilenmiyor; bilgisayar bozulursa eski bir kopyaya dönülür.",
+                            "Kopya yerinin açık ve ulaşılır olduğunu denetleyin; nedeni Ankamon ▸ Sistem ▸ Yedekler'de yazar."),
     "cmos_battery_low": ("BIOS (CMOS) pilinin gerilimi 2,4 V'un altında.",
                          "BIOS pilini (CR2032) değiştirin; yoksa saat ve BIOS ayarları kaybolabilir."),
     "uefi_nvram_high": ("UEFI değişken deposunun boş alanı %10'un altında; firmware yeni değişken yazamayabilir.",
@@ -102,6 +106,8 @@ SHORT_ADVICE = {
     "clock_skew": "Saati ve NTP'yi düzeltin; BIOS pili zayıf olabilir.",
     "net_new_device": "Tanıyorsanız Varlıklar'da ad verin; tanımıyorsanız nereye bağlandığını araştırın.",
     "after_hours_on": "Kullanılmıyorsa kapatın.",
+    "backup_failing": "Sistem ▸ Yedekler'e bakın; diskte yer açmak gerekebilir.",
+    "backup_copy_failing": "Kopya yerinin açık olduğunu denetleyin (Sistem ▸ Yedekler).",
     "cmos_battery_low": "BIOS pilini (CR2032) değiştirin.",
     "uefi_nvram_high": "BIOS kurulumuna girip ayar değiştirmeden \"Save & Exit\" yapın.",
     "disk_health_bad": "Önce yedek alın, diski değiştirmeyi planlayın.",
@@ -110,6 +116,8 @@ SHORT_ADVICE = {
 STYLES = ("simple", "detailed")
 
 _WHERE = "Ankamon ▸ Sağlık ▸ Rapor"
+# Cihaza değil Ankamon sunucusuna ait türler (anomaly/backup_health.py).
+SERVER_KINDS = ("backup_failing", "backup_copy_failing")
 
 
 def ext_explanations() -> dict:
@@ -239,6 +247,7 @@ def live_message(a: dict, labels: dict, explain: dict, title_prefix: str, rule_n
     if advice:
         lines.append(f"Öneri: {advice}")
     lines.append("Bakılacak yer: Ankamon ▸ Varlıklar (MAC sütununda süzün)" if kind == "net_new_device"
+                 else "Bakılacak yer: Ankamon ▸ Sistem ▸ Yedekler" if kind in SERVER_KINDS
                  else f"Bakılacak yer: {_WHERE} (süzgeç: {short_name(a)})")
     lines.append(f"Kural: {rule_name}")
     return f"{title_prefix}{label} — {short_name(a)}", "\n".join(lines)
