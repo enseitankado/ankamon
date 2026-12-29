@@ -29,11 +29,12 @@ bağlıdır. Eklenti neyi tuttuğunu ext/<ad>/backup.json ile bildirir; bu ekran
 
   {"tables": ["…"],            geri getirilecek tablolar
    "dirs": ["…"],              /data/ext/<ad> altındaki dosya ya da dizin adları
+   "settings": ["…"],          ext.<ad>. ile başlamayan ayar anahtarları (ötekiler kendiliğinden girer)
    "after": ["<eklenti>"],     bu eklentinin kayıtları şu eklentininkilere bağlı: o döndürülürken bu da birlikte döner
    "skip": {"<tablo>": "neden", "dirs": "neden"}}   bilerek dışarıda bırakılanlar
 
 Hata: backup.json yok · göçlerin kurduğu tablo bildirilmemiş · bildirilen tablo hiçbir göçte yok · çekirdek tablosu ya da iki eklentide birden
-bildirilmiş tablo · kod /data/ext/<ad>'a yazıyor ama ne dirs ne skip.dirs var. Yalnız kurulu eklentilere bakar; çekirdek depoda eklenti yoksa geçer.
+bildirilmiş tablo · eklentinin yazdığı ayar anahtarı ext.<ad>. ile başlamıyor ve settings'te yok · kod /data/ext/<ad>'a yazıyor ama ne dirs ne skip.dirs var. Yalnız kurulu eklentilere bakar; çekirdek depoda eklenti yoksa geçer.
 
 Kullanım: python3 scripts/ankamon-yedek-bildirimi-denetimi.py [eklenti…]    (çıkış 1: hata var)
 """
@@ -65,6 +66,15 @@ def tables(migrations: Path) -> set[str]:
     return out
 
 
+def foreign_settings(ext: Path) -> set[str]:
+    """Eklentinin sabit adla YAZDIĞI, ext.<ad>. ile başlamayan ayarlar: tek başına geri dönerken bildirilmezse unutulur."""
+    out = set()
+    for path in ext.rglob("*.php"):
+        if not {"tests", ".git"} & set(path.relative_to(ext).parts):
+            out |= set(re.findall(r"Settings::set\(\s*'([a-z][a-z0-9_.]*)'\s*,", path.read_text(encoding="utf-8", errors="replace")))
+    return {k for k in out if not k.startswith(f"ext.{ext.name}.")}
+
+
 def writes_files(ext: Path) -> bool:
     needle = f"/data/ext/{ext.name}"
     dynamic = "'/data/ext/' . static::EKLENTI"   # demirbas/arizaservis ortak taban sınıfı
@@ -92,7 +102,7 @@ def main(only: list[str]) -> int:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             declared, skip = [str(t) for t in data["tables"]], data.get("skip") or {}
-            dirs = [str(d) for d in data["dirs"]]
+            dirs, settings = [str(d) for d in data["dirs"]], [str(s) for s in data.get("settings") or []]
         except (ValueError, KeyError, TypeError) as e:
             report(f"backup.json okunamadı: {e!r}")
             continue
@@ -109,6 +119,8 @@ def main(only: list[str]) -> int:
         for key, why in skip.items():
             if not str(why).strip():
                 report(f"skip «{key}» nedensiz")
+        for key in sorted(foreign_settings(ext) - set(settings)):
+            report(f"«{key}» ayarı bildirilmemiş: settings'e yazın")
         for d in dirs:
             if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", d):
                 report(f"dirs «{d}»: /data/ext/{ext.name} altındaki tek bir ad olmalı")

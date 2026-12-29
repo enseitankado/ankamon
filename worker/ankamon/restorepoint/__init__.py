@@ -73,11 +73,13 @@ EXT_NAME = re.compile(r"[a-z][a-z0-9_]{0,40}")
 
 
 class RestoreError(Exception):
-    """Kullanıcıya olduğu gibi gösterilen hata. code: arayüzün ayırt ettiği durum (ör. phrase)."""
+    """Kullanıcıya olduğu gibi gösterilen hata. code: arayüzün ayırt ettiği durum (ör. phrase). detail: programların ham iletisi; dosya
+    adı taşıyabilir, oturumsuz okunan duruma girmez, yalnız Yedekler ekranında görünür."""
 
-    def __init__(self, message: str, code: str = ""):
+    def __init__(self, message: str, code: str = "", detail: str = ""):
         super().__init__(message)
         self.code = code
+        self.detail = detail
 
 
 class Cancelled(Exception):
@@ -175,7 +177,7 @@ def process_start(pid: int) -> str:
 
 
 def extensions() -> dict[str, dict]:
-    """Kurulu eklentiler: ad → {title, tables, dirs, after}. backup.json yedekten değil kurulu eklentiden okunur."""
+    """Kurulu eklentiler: ad → {title, tables, dirs, settings, after}. backup.json yedekten değil kurulu eklentiden okunur."""
     out = {}
     base = APP + "/ext"
     for name in sorted(os.listdir(base) if os.path.isdir(base) else []):
@@ -188,6 +190,7 @@ def extensions() -> dict[str, dict]:
             "declared": bool(declared),
             "tables": [t for t in declared.get("tables", []) if re.fullmatch(r"[a-z_][a-z0-9_]*", str(t))],
             "dirs": [d for d in declared.get("dirs", []) if re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", str(d))],
+            "settings": [s for s in declared.get("settings", []) if re.fullmatch(r"[a-z][a-z0-9_.]*", str(s))],
             "after": [a for a in declared.get("after", []) if EXT_NAME.fullmatch(str(a))],
         }
     return out

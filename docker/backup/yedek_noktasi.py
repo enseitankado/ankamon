@@ -119,8 +119,15 @@ def saglam(dizin: str, nokta: dict) -> bool:
     return bool((nokta.get("denetim") or {}).get("saglam")) and not eksikler(dizin, nokta)
 
 
-def son_saglam(dizin: str) -> dict | None:
-    return next((n for n in bildirimler(dizin) if saglam(dizin, n)), None)
+def ileri(damga: str) -> bool:
+    """Damga şimdiden ileride: alınırken saat yanlıştı. Seçimlerde «en yeni» sayılırsa sonraki bütün yedekleri gölgeler."""
+    return damga > time.strftime("%Y%m%d-%H%M%S", time.localtime(time.time() + SAATI_ILERI))
+
+
+def son_saglam(dizin: str, kosul=lambda n: True) -> dict | None:
+    """En yeni sağlam nokta. İleri tarihli olan yalnız başkası yoksa (saat şu an geri de kalmış olabilir)."""
+    uygun = [n for n in bildirimler(dizin) if kosul(n) and saglam(dizin, n)]
+    return next((n for n in uygun if not ileri(n["damga"])), uygun[0] if uygun else None)
 
 
 def korunan(dizin: str) -> list[str]:
@@ -143,6 +150,10 @@ def bozuklugu(yol: str) -> str:
     if yol.endswith(".dump"):
         r = subprocess.run(["pg_restore", "-f", "/dev/null", yol], capture_output=True, text=True, errors="replace")
         return "" if r.returncode == 0 else (r.stderr.strip().splitlines() or ["okunamadı"])[-1]
+    # tarfile gzip'in sağlama toplamına bakmaz, bozuk başlığı da arşivin sonu sayar: önce sıkıştırma baştan sona denetlenir.
+    r = subprocess.run(["gzip", "-t", yol], capture_output=True, text=True, errors="replace")
+    if r.returncode:
+        return f"arşiv bozuk: {(r.stderr.strip().splitlines() or ['okunamadı'])[-1]}"
     try:
         with tarfile.open(yol, "r|gz") as arsiv:
             adet = sum(1 for _ in arsiv)
@@ -219,19 +230,63 @@ def yaz(dizin: str, damga: str) -> tuple[bool, str]:
         "surumler": surumler(), "veritabani": veritabani_bilgisi(),
         "saklama_gun": {k: os.environ.get(k, "") for k in ("METRICS_RAW_DAYS", "METRICS_5M_DAYS", "METRICS_1H_DAYS", "LOG_DAYS")},
     }
-    yol = os.path.join(dizin, f"nokta-{damga}.json")
+    bildirim_yaz(dizin, bildirim)
+    return not hatalar, bildirim["denetim"]["ileti"]
+
+
+def bildirim_yaz(dizin: str, bildirim: dict) -> None:
+    yol = os.path.join(dizin, f"nokta-{bildirim['damga']}.json")
     with open(os.open(yol + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
         json.dump(bildirim, f, ensure_ascii=False, indent=1)
         f.flush()
         os.fsync(f.fileno())
     os.replace(yol + ".tmp", yol)
-    return not hatalar, bildirim["denetim"]["ileti"]
+
+
+# ------------------------------------------------------------------ yeniden denetim
+
+def bozuk_isaretle(dizin: str, damga: str, neden: str) -> None:
+    for n in bildirimler(dizin):
+        if n["damga"] == damga:
+            bildirim_yaz(dizin, n | {"denetim": {"saglam": False, "zaman": int(time.time()), "ileti": neden[:500]}})
+
+
+def yeniden_denetle(dizin: str) -> str:
+    """Denetimi en eski olan sağlam noktanın dosyalarını yeniden okur: diskte sonradan bozulan yedek, dönülmek istendiği gün değil bugün anlaşılsın.
+    Her tam yedekte bir nokta; hepsine sırayla gelinir. Bozuksa nedeni döner, nokta artık sağlam sayılmaz."""
+    sirada = min((n for n in bildirimler(dizin) if saglam(dizin, n)), key=lambda n: (n["denetim"].get("zaman") or 0, n["damga"]), default=None)
+    if sirada is None or time.time() - (sirada["denetim"].get("zaman") or 0) < 43200:
+        return ""
+    for d in sirada["dosyalar"]:
+        try:
+            tamam = ozeti(os.path.join(dizin, d["ad"])) == d["sha256"]
+        except OSError:
+            tamam = False
+        if not tamam:
+            bozuk_isaretle(dizin, sirada["damga"], f"{d['ad']} diskte sonradan bozulmuş")
+            return f"yedek noktası {sirada['damga']} artık sağlam değil: {d['ad']} diskte bozulmuş"
+    bildirim_yaz(dizin, sirada | {"denetim": sirada["denetim"] | {"zaman": int(time.time())}})
+    return ""
 
 
 # ------------------------------------------------------------------ saklama
 
+def saklanacak(damgalar_: list[str], gun: int, saglamlar: set[str] | None = None) -> set[str]:
+    """Tam yedekte sayı gündür: yedeği olan son `gun` günün her birinden en yeni (sağlam) olan ve en yeni birkaç yedek kalır. Elle art arda
+    alınan yedekler eski günleri silmez (kullanıcı isteği 2026-12-29, güvenlik denetimi). İleri tarihliler kalır ama güne sayılmaz: saat
+    geri kalmışsa hepsi sağlam yedek olabilir."""
+    gelecek = {d for d in damgalar_ if ileri(d)}
+    sirali = sorted(set(damgalar_) - gelecek, reverse=True)
+    gunler: dict[str, str] = {}
+    for d in sirali:
+        g = d[:8]
+        if g not in gunler or (saglamlar and gunler[g] not in saglamlar and d in saglamlar):
+            gunler[g] = d
+    return {gunler[g] for g in sorted(gunler, reverse=True)[:max(gun, 1)]} | set(sirali[:min(3, max(gun, 1))]) | gelecek
+
+
 def buda(dizin: str, tur: str, adet: int, yeni: str) -> list[str]:
-    """Türün en yeni `adet` yedeği kalır. Yeni alınan (saat geri gitmiş olsa da) ve son sağlam nokta silinmez; noktanın parçaları
+    """Türün en yeni `adet` yedeği kalır; tam yedekte son `adet` gün (saklanacak). Yeni alınan (saat geri gitmiş olsa da) ve son sağlam nokta silinmez; noktanın parçaları
     tam yedekle birlikte yaşar: pano ve dosya yedeklerinin kendi sayısı onları silmez."""
     hepsi = bildirimler(dizin)
     noktalar = {n["damga"] for n in hepsi}
@@ -242,11 +297,12 @@ def buda(dizin: str, tur: str, adet: int, yeni: str) -> list[str]:
     uzanti = PARCALAR.get(tur, "dump")
     adaylar = damgalar(dizin, tur, uzanti)
     if tur != "full":
-        adaylar = [d for d in adaylar if d not in noktalar]
+        adaylar = [d for d in adaylar if d not in noktalar and not ileri(d)]
     else:
         adaylar = [d for d in adaylar if d not in guvenlik]   # sayıya da girmez: olağan yedekleri eritmesin
+        kalsin |= saklanacak(adaylar, adet, {n["damga"] for n in hepsi if saglam(dizin, n)})
     silinen = []
-    for damga in adaylar[max(adet, 1):]:
+    for damga in adaylar if tur == "full" else adaylar[max(adet, 1):]:
         if damga in kalsin:
             continue
         adlar = [f"{tur}-{damga}.{uzanti}"]
@@ -277,7 +333,7 @@ def ozet(dizin: str) -> dict:
         eksik = eksikler(dizin, n)
         denetim = n.get("denetim") or {}
         noktalar.append({
-            "damga": n["damga"], "alindi": n.get("alindi", 0), "boyut": sum(d["boyut"] for d in n["dosyalar"]),
+            "damga": n["damga"], "alindi": n.get("alindi", 0), "ileri": ileri(n["damga"]), "boyut": sum(d["boyut"] for d in n["dosyalar"]),
             "saglam": bool(denetim.get("saglam")) and not eksik, "dosya_deposu": bool(n.get("dosya_deposu")),
             "ileti": f"silinmiş ya da değişmiş: {', '.join(eksik)}" if eksik else denetim.get("ileti", ""),
             "kaynak": n.get("kaynak", "plan"), "satirlar": (n.get("veritabani") or {}).get("satirlar") or {},
@@ -306,7 +362,9 @@ def main(a: list[str]) -> int:
         tamam, ileti = yaz(a[1], a[2])
         print(ileti or "denetlendi")
         return 0 if tamam else 1
-    if komut == "buda" and a[2] in ("config", *PARCALAR):
+    if komut == "yeniden-denetle":
+        print(yeniden_denetle(a[1]))
+    elif komut == "buda" and a[2] in ("config", *PARCALAR):
         print("\n".join(buda(a[1], a[2], int(a[3]), a[4])))
     elif komut == "ozet":
         print(json.dumps(ozet(a[1]), ensure_ascii=False)[1:-1])

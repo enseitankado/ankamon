@@ -35,6 +35,8 @@ Ayarlar ortam değişkeniyle verilir (rclone.conf yazılmaz): komut satırında 
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import logging
 import os
@@ -53,7 +55,7 @@ log = logging.getLogger("ankamon.restorepoint")
 COMMON = ["--contimeout", "10s", "--timeout", "30s", "--retries", "1", "--low-level-retries", "2",
           "--transfers", "1", "--checkers", "1", "--buffer-size", "0"]
 SEND_LOCK = "/run/ankamon/yedek-kopya.lock"
-MIN_KEEP = 3
+MIN_KEEP = 3   # gün
 SHORT = 90   # listeleme, sınama (sn)
 
 
@@ -221,6 +223,7 @@ def explain(text: str, target: dict | None, timed_out: bool = False) -> str:
         (("key mismatch", "key is unknown", "knownhosts"), "Sunucunun kimliği değişmiş; bağlanılmadı. Sunucu yenilendiyse kopya yerini açıp yeniden kaydedin."),
         (("logon is invalid", "logon_failure", "unable to authenticate", "message type 51", "bad username", "account_", "account has been"), "Kullanıcı adı ya da parola kabul edilmedi."),
         (("bad network name", "bad_network_name", "share name"), f"Bu bilgisayarda «{share}» adlı paylaşım yok."),
+        (("directory not found", "object not found"), f"Bu adreste «{(target or {}).get('klasor', '')}» klasörü yok. Klasör adını kurtarma kartındaki gibi yazın."),
         (("disk was full", "disk_full", "no space left", "quota"), "Kopya yerinde yer kalmadı."),
         (("access is denied", "access_denied", "permission denied"), "Klasöre yazılamıyor. Bu hesaba yazma izni verin."),
         (("bad magic", "failed to authenticate decrypted block", "not an encrypted file"), "Bu parola yedeği açmıyor."),
@@ -243,6 +246,8 @@ def save_target(req: dict) -> dict:
         raise RestoreError("Önce kurtarma parolası belirleyin.", "phrase")
     target = parse_target(req)
     known = pin_host(target) if target["tur"] == "sftp" else ""
+    if known:
+        _same_host(target, known, secret.get("hedef") or {}, req)
     with tempfile.NamedTemporaryFile("w", suffix=".known_hosts") as kh:
         kh.write(known)
         kh.flush()
@@ -269,6 +274,30 @@ def save_target(req: dict) -> dict:
     if not old or label(old) != label(target):   # başka yer: oraya henüz hiçbir şey gönderilmedi
         write_json(COPY_STATE, {})
     return {"yer": label(target), "bos": free}
+
+
+def _marks(known: str) -> set[str]:
+    """known_hosts satırlarındaki anahtarların izleri (sunucunun kendi ekranında görünen biçimle aynı)."""
+    out = set()
+    for line in known.splitlines():
+        parts = line.split()
+        if len(parts) >= 3:
+            out.add("SHA256:" + base64.b64encode(hashlib.sha256(base64.b64decode(parts[2])).digest()).decode().rstrip("="))
+    return out
+
+
+def _same_host(target: dict, known: str, old: dict, req: dict) -> None:
+    """Kimliği sabitlenmiş sunucu değişmişse kayıtlı parola yeni kimliğe kendiliğinden gönderilmez: araya giren biri de olabilir."""
+    if old.get("tur") != "sftp" or (old["sunucu"], old["port"]) != (target["sunucu"], target["port"]) or not os.path.exists(lockbox.KNOWN_HOSTS):
+        return
+    with open(lockbox.KNOWN_HOSTS, encoding="utf-8") as f:
+        before = _marks(f.read())
+    now = _marks(known)
+    if not before or before & now:
+        return
+    if not (req.get("kimlik_onay") and req.get("parola")):
+        raise RestoreError(f"{target['sunucu']} sunucusunun kimliği değişmiş. Sunucuyu siz yenilediyseniz sunucu hesabının parolasını yeniden yazıp onaylayın; "
+                           f"yenilemediyseniz ağda araya giren biri olabilir. Yeni kimlik: {', '.join(sorted(now))}", "hostkey")
 
 
 def free_bytes(remote: Remote) -> int | None:
@@ -304,8 +333,9 @@ def due() -> str | None:
     state = read_json(COPY_STATE)
     h = points.helper()
     # Geri dönmeden önceki durumun noktası gönderilmez: çoğu kez bozuk veridir, uzaktaki sağlam günleri listeden düşürmesin.
-    good = next((n for n in h.bildirimler(points.BACKUPS) if n.get("kaynak") != "geri-donus" and h.saglam(points.BACKUPS, n)), None)
-    if not good or (state.get("son_damga") == good["damga"] and state.get("set") == secret.get("set")):
+    good = h.son_saglam(points.BACKUPS, lambda n: n.get("kaynak") != "geri-donus")
+    there = {state.get("son_damga"), *(n.get("damga") for n in state.get("noktalar") or [])}
+    if not good or (good["damga"] in there and state.get("set") == secret.get("set")):
         return None
     return good["damga"]
 
@@ -342,6 +372,11 @@ def send(force: bool = False) -> None:
 
 def _send_point(point: points.Point, secret: dict, state: dict) -> None:
     from ..executor import ssh_key_jobs
+    try:
+        point.verify()   # diskte sonradan bozulan dosya «sağlam kopya» diye gönderilmesin
+    except RestoreError as e:
+        points.helper().bozuk_isaretle(points.BACKUPS, point.stamp, str(e))
+        raise
     remote = saved(secret["set"])
     files = [(f"{point.dir}/{d['ad']}", d["ad"]) for d in point.manifest["dosyalar"]]
     if os.path.exists(ssh_key_jobs.RECOVERY):   # giriş anahtarı: hep güncel kopya (parola değiştiyse noktanın içindeki eski kalır)
@@ -410,11 +445,12 @@ def _prune(remote: Remote, state: dict) -> None:
     except Exception:  # noqa: BLE001 — ayar okunamazsa silme yapılmaz, sonraki gönderimde yeniden denenir
         log.exception("saklama sayısı okunamadı")
         return
-    for old in state["noktalar"][keep:]:
+    kept = points.helper().saklanacak([n["damga"] for n in state["noktalar"]], keep)
+    for old in [n for n in state["noktalar"] if n["damga"] not in kept]:
         # Önce bildirim: yarıda kesilirse kalan parçalar tam nokta gibi görünmez.
         remote.run("deletefile", f"kopya:nokta-{old['damga']}.json")
         remote.run("delete", "kopya:", "--max-depth", "1", "--include", f"/*-{old['damga']}.*")
-    state["noktalar"] = state["noktalar"][:keep]
+    state["noktalar"] = [n for n in state["noktalar"] if n["damga"] in kept]
 
 
 # ------------------------------------------------------------------ listeleme ve getirme (yeni bilgisayar)

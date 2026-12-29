@@ -61,7 +61,7 @@ _LABELS = {
     "subnet_changed": "Cihaz başka ağda", "clock_skew": "Cihaz saati yanlış",
     "power_loss": "Fişten çekme / elektrik kesintisi", "power_loss_possible": "Ani kapanma (olası elektrik kesintisi)",
     "power_outage_area": "Toplu elektrik kesintisi", "net_new_device": "Ağa yeni eklenen cihaz",
-    "after_hours_on": "Açık kalan cihaz",
+    "after_hours_on": "Açık kalan cihaz", "backup_failing": "Yedek alınamıyor", "backup_copy_failing": "Yedek kopyası gönderilemiyor",
 }
 
 
@@ -99,8 +99,8 @@ def _due(conn, rule) -> bool:
 
 # Cihaz kaydına değil ağ varlığına ait türler: bilgisayar seçiminden ve "aynı bilgisayar + tür" tekrar sınırından bağımsız
 # (her varlık için kayıt zaten bir tane; sınır, art arda gelen farklı yeni cihazları tek bildirime düşürürdü). Açık kalan
-# cihazın kapsamı kendi yapılandırmasındadır (Denetim türleri ▸ Açık kalan cihaz — dışlanan varlıklar).
-ASSET_KINDS = ["net_new_device", ntfy_after_hours.KIND]
+# cihazın kapsamı kendi yapılandırmasındadır (Denetim türleri ▸ Açık kalan cihaz — dışlanan varlıklar). Yedek türleri sunucunundur.
+ASSET_KINDS = ["net_new_device", ntfy_after_hours.KIND, *text.SERVER_KINDS]
 
 
 def _where(rule) -> tuple[str, list]:

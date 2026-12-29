@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import base64
 import os
+import re
 import secrets
 import subprocess
 import time
@@ -83,12 +84,21 @@ def phrase() -> str | None:
     return reveal(value) if value else None
 
 
-def set_phrase(text: str) -> dict:
-    """Parolayı kaydeder ve giriş anahtarının kurtarma kopyasını onunla yeniler."""
+def weak(text: str) -> bool:
+    """Kopyayı ele geçiren parolayı sınırsız deneyebilir: tekrar, sıralı dizi ve programın adı elenir."""
+    rest = re.sub(r"ankamon|yedek|parola|\s", "", text.lower())
+    steps = sum(abs(ord(b) - ord(a)) <= 1 or {a, b} == {"0", "9"} for a, b in zip(rest, rest[1:], strict=False))
+    return len(set(rest)) < 6 or len(rest) < 8 or steps > len(rest) * 0.6
+
+
+def set_phrase(text: str, chosen: bool = True) -> dict:
+    """Parolayı kaydeder ve giriş anahtarının kurtarma kopyasını onunla yeniler. chosen=False: eski Ankamon'dan gelen, zaten kullanılan parola."""
     if len(text) < MIN_LENGTH:
         raise RestoreError(f"Kurtarma parolası en az {MIN_LENGTH} karakter olmalı.")
     if any(ord(c) < 32 for c in text):
         raise RestoreError("Kurtarma parolasında satır sonu ya da görünmeyen karakter olamaz.")
+    if chosen and weak(text):
+        raise RestoreError("Bu parola kolay tahmin edilir. Birkaç ilgisiz sözcük yazın ya da «Rastgele»yi kullanın.")
     data = load()
     same = bool(data.get("parola")) and reveal(data["parola"]) == text
     ssh_trust.ensure_keys()

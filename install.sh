@@ -835,6 +835,10 @@ prepare_env() {
 # güncelleme yapılmaz. Son PRE_UPDATE_KEEP adet saklanır.
 pre_update_backup() {
     stack_running || { warn "Sistem çalışmıyor; güncelleme öncesi yedek atlandı (veriler data/ altında yerinde)."; return 0; }
+    # Yedeğe dönüş sürerken (Sistem ▸ Yedekler) konteyner değişirse iş yarıda kalır.
+    if grep -qE '"evre": "(hazirlik|takas|acilis)"' "$INSTALL_DIR/data/restore/gunluk.json" 2>/dev/null; then
+        die "Ankamon şu an bir yedeğe dönüyor; güncelleme yapılmadı. Bitince (Sistem ▸ Yedekler) yeniden deneyin."
+    fi
     local ts dir=/data/backups
     ts=$(date +%Y%m%d-%H%M%S)
     say "Güncelleme öncesi yedek alınıyor: data/backups/pre-update-$ts-*.dump"
@@ -1315,6 +1319,7 @@ echo "    Ad çözülmezse : yönetilen Linux cihazlara Ankamon adını kendisi 
 ADDRESSES=$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+(\.[0-9]+){3}$' | grep -v -E '^172\.(1[6-9]|2[0-9]|3[01])\.' | paste -sd ' ' - || true)
 echo "    Log sunucusu  : ${ADDRESSES:-${ADDRESS:-bu sunucu}} — port $SYSLOG_PORT (TCP/UDP); TiHA'nın \"Merkezi log sunucusu\" adımına tahtaların ağındaki adresi yazın"
 echo "    Veri ve yedek : $INSTALL_DIR/data"
+echo "    Eski yedekten : önceki Ankamon'unuzun yedeği varsa arayüzde Sistem ▸ Yedekler ▸ Geri dön"
 echo "    Güncelleme    : sudo $INSTALL_DIR/install.sh --update"
 exit 0
 }

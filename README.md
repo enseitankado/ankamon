@@ -136,7 +136,8 @@ Hepsi tek konteynerde, supervisord ile yönetilir (bkz. `docker/rootfs/superviso
 | telegraf | Cihazların node_exporter ucunu (`:9100`) okur, Postgres'e yazar | — |
 | llmnr | Windows bilgisayarların ad sorusunu (LLMNR, UDP 5355) yanıtlar | — |
 | grafana | Sensör grafikleri; oturumu Ankamon'dan devralır | `data/grafana`, Postgres |
-| backup | Rutin `pg_dump` yedekleri | `data/backups` |
+| backup | Günlük yedek noktası, yapılandırma yedekleri ve başka yerdeki kopya | `data/backups` |
+| restore-ops | Yedeğe dönüş, kopya yeri, kilitli indirme | `data/restore` |
 | dbinit | Açılışta bir kez: şema göçleri ve ankamon hesabı | — |
 
 Konteynerin PID 1'i `docker/rootfs/entrypoint.sh`'tir: veri dizinlerini hazırlar ve supervisord'yi devralır.
@@ -172,19 +173,24 @@ data/         Çalışma verisi (depoya girmez)
   `BACKUP_CONFIG_EVERY_HOURS` saatte bir, tam yedek her gün `BACKUP_FULL_AT` saatinde. Tam yedek bir **yedek noktasıdır**:
   veritabanı (`full-*.dump`), panolar (`grafana-*.dump`) ve dosyalar (`files-*.tar.gz`) aynı damgayla alınır, baştan sona okunup
   denetlenir ve `nokta-*.json` bildirimi yazılır. En yeni sağlam nokta silinmez.
-- Yedekler veritabanıyla aynı disktedir; disk bozulmasına karşı `data/backups` dizinini düzenli olarak başka bir yere kopyalayın.
+- **Başka yerde kopya:** Sistem ▸ Yedekler'den ağdaki bir paylaşılan klasör ya da SFTP sunucusu gösterilir; her yedekten sonra
+  oraya kurtarma parolasıyla kilitli bir kopya gönderilir. Aynı diskteki yedek disk bozulmasına karşı korumaz: bunu mutlaka ekleyin ve
+  kurtarma parolasını bu bilgisayardan ayrı bir yerde yazılı tutun. Parola kaybolursa kopyalar açılamaz.
 
-Geri yükleme (tam yedekten). **Dikkat:** bu tarif çalışan veritabanını önce siler, sonra yedeği yükler; yarıda kalırsa ikisi de
-eksik olur. Önce `data/backups` dizinini başka bir yere kopyalayın ve Ankamon kullanılmıyorken yapın:
+### Yedeğe dönme
 
-```bash
-C=ankamon
-docker compose exec -T $C psql -h 127.0.0.1 -U ankamon -d ankamon -c "SELECT timescaledb_pre_restore()"
-docker compose exec -T $C pg_restore -h 127.0.0.1 -U ankamon -d ankamon --clean --if-exists /dev/stdin < data/backups/full-….dump
-docker compose exec -T $C psql -h 127.0.0.1 -U ankamon -d ankamon -c "SELECT timescaledb_post_restore()"
-docker compose restart
-```
-(`PGPASSWORD` gerekiyorsa `.env` içindeki `POSTGRES_PASSWORD` ile verin.)
+Arayüzde **Sistem ▸ Yedekler ▸ Geri dön** (yalnız `ankamon` hesabı). Her şeye ya da yalnız bir eklentinin verisine dönülebilir. Dönmeden
+önce şu anki durum da yedeklenir; işlem yarıda kalırsa (elektrik kesintisi dahil) önceki duruma kendiliğinden dönülür.
+Disk bozulduğu için şu anki durum yedeklenemiyorsa işlem durur; ikinci denemede çıkan kutu işaretlenerek yine de dönülebilir
+(eski veriler 7 gün saklanır).
+
+| Ne oldu? | Ne yapılır? |
+|---|---|
+| Yanlışlıkla silindi, değiştirildi | Geri dön ▸ yedeği seçin ▸ «Bu yedeğe dön…»; yalnız bir eklentiyse «Yalnız bir eklentinin verisi» |
+| Disk ya da bilgisayar bozuldu | Yeni bilgisayara Ankamon kurun, `ankamon` ile girin, Geri dön ▸ «Kopya yerinden al…» ya da indirdiğiniz dosyayla «Yedek dosyasından dön…» |
+| Arayüz hiç açılmıyor | Aynı bilgisayara yeniden kurmak `data/` altındaki veriyi silmez: `sudo /opt/ankamon/install.sh`; sonra Geri dön |
+
+Yeni bilgisayarda `ankamon` hesabının o kurulumdaki parolası geçerli kalır; kurtarma parolası yazılırsa cihazlara erişim anahtarı da gelir.
 
 ## HTTPS ve ekran yansıtma
 
@@ -278,7 +284,7 @@ docker run --rm -e OWNER="$(id -u):$(id -g)" -v "$PWD/frontend:/f" \
 ```
 
 Tek konteynerde bir süreci yeniden başlatmak: `docker compose exec ankamon supervisorctl restart <ad>`
-(adlar: postgres, rsyslog, telegraf, grafana, php-fpm, nginx, worker, runner, mediamtx, backup).
+(adlar: postgres, rsyslog, telegraf, grafana, php-fpm, nginx, worker, runner, mediamtx, backup, restore-ops).
 
 Yeni şema değişikliği için `db/migrations/` altına sıradaki numarayla dosya ekleyin; uygulanmış dosyalar
 değiştirilmez.
@@ -290,7 +296,7 @@ cd /opt/ankamon && sudo docker compose down     # servisleri durdur (veriler dat
 sudo rm -rf /opt/ankamon                          # veriler ve yedekler DAHİL her şeyi sil
 ```
 
-Silmeden önce yedekleri saklamak için `data/backups/` dizinini başka bir yere kopyalayın.
+Silmeden önce yedeği saklamak için Sistem ▸ Yedekler ▸ Geri dön ekranından indirin (ya da başka yerde kopyası olduğunu denetleyin).
 
 ## Lisans
 

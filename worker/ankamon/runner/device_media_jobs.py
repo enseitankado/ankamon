@@ -42,7 +42,7 @@ from . import stream
 
 TYPES = ("screenshot", "input_lock", "relay_start", "relay_stop", "home_sizes",
          "password_status", "password_verify", "password_change", "open_url", "ntfy_test",
-         "ssh_key_install", "ssh_root_rotate", "ssh_login_test", "ssh_hostkey_renew", "ssh_key_recovery", "ssh_key_restore",
+         "ssh_key_install", "ssh_root_rotate", "ssh_login_test", "ssh_hostkey_renew", "ssh_key_restore",
          "auto_client_enroll", "client_install", "client_update",
          # Yedekle/Geri al ▸ Taşınabilir Disk (kullanıcı isteği 2026-12-22; bkz. executor/removable_backup.py).
          "removable_test", "removable_install", "removable_remove", "removable_status")
@@ -130,10 +130,9 @@ def run(conn, job, targets, names, results) -> None:
             last = conn.execute("SELECT error FROM ntfy_messages ORDER BY id DESC LIMIT 1").fetchone()
             raise RuntimeError(last["error"] if last else "Gönderilemedi.")
         return
-    if kind in ("ssh_key_recovery", "ssh_key_restore"):
+    if kind == "ssh_key_restore":
         # Cihazsız (ssh_trust); kurtarma parolası görev bitince silinir (scrub).
-        fn = ssh_key_jobs.recovery_save if kind == "ssh_key_recovery" else ssh_key_jobs.recovery_load
-        fn(params.get("new") or "")
+        ssh_key_jobs.recovery_load(params.get("new") or "")
         return
     if kind in ("client_install", "client_update", "auto_client_enroll"):
         # «İstemci kur» / «İstemci güncelle» hazır komutları (kullanıcı isteği 2026-12-25; executor/client_lifecycle.py, aileye özel

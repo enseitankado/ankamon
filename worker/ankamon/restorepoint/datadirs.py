@@ -39,12 +39,13 @@ import re
 import shutil
 import tarfile
 
-from . import APP, WORK, RestoreError
+from . import APP, ROOT, WORK, RestoreError
 
 log = logging.getLogger("ankamon.restorepoint")
 
 DATA = "/data"
 NEW, OLD, UNDONE = WORK + "/yeni", WORK + "/onceki", WORK + "/geri-alinan"
+KEPT = ROOT + "/saklanan"   # yedeklenemeden değiştirilen eski dizinler (engine.KEEP_DAYS); değişme zamanı süreyi başlatır
 # files-exclude.conf'takilere ek olarak hiç geri konmayanlar: donanıma/çalışan sisteme ait ya da ayrı yolla dönenler.
 NEVER = {"hostctl", "ssh", "ssh-recovery", "postgres", "backups", "restore", "home-backups", "rsyslog", ".exports", "netif", "telegraf", "grafana"}
 
@@ -84,7 +85,7 @@ def extract(archive: str, wanted=None, cancel=lambda: None) -> int:
         with tarfile.open(archive, "r|gz") as tar:
             tar.extractall(NEW, filter=keep)
     except (tarfile.TarError, EOFError, OSError) as e:
-        raise RestoreError(f"Dosya yedeği açılamadı: {e}") from e
+        raise RestoreError("Dosya yedeği açılamadı.", detail=str(e)) from e
     return skipped
 
 
@@ -117,7 +118,12 @@ def swap_in(paths: list[str]) -> None:
 
 
 def swap_back(paths: list[str]) -> None:
-    """Yinelenebilir: hangi dosyanın nerede olduğuna bakar. NEW'de duran yol hiç yerine konmamıştır."""
+    """Yinelenebilir: hangi dosyanın nerede olduğuna bakar. NEW'de duran yol hiç yerine konmamıştır. İş dizini silinmişse geri alınacak bir
+    şey de kalmamıştır: canlıdakiler yerinden oynatılmaz."""
+    if not os.path.isdir(NEW):
+        if paths:
+            log.error("önceki dosyalar bulunamadı; dosyalara dokunulmadı")
+        return
     for rel in reversed(paths):
         live, new, old = f"{DATA}/{rel}", f"{NEW}/{rel}", f"{OLD}/{rel}"
         if os.path.lexists(f"{UNDONE}/{rel}") and not os.path.lexists(old):
@@ -148,6 +154,22 @@ def _move(src: str, dst: str) -> None:
 
 def clean() -> None:
     shutil.rmtree(WORK, ignore_errors=True)
+
+
+def keep_old() -> None:
+    if os.path.isdir(OLD):
+        shutil.rmtree(KEPT, ignore_errors=True)
+        os.rename(OLD, KEPT)
+    os.makedirs(KEPT, 0o700, exist_ok=True)
+    os.utime(KEPT)
+
+
+def kept_since() -> float | None:
+    return os.path.getmtime(KEPT) if os.path.isdir(KEPT) else None
+
+
+def drop_kept() -> None:
+    shutil.rmtree(KEPT, ignore_errors=True)
 
 
 def tree_size(path: str) -> int:

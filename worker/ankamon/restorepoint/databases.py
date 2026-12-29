@@ -57,8 +57,9 @@ def connect(name: str, **kw) -> psycopg.Connection:
 
 
 def names() -> set[str]:
+    """Kullanılabilen veritabanları. Silinmesi yarıda kalan (datconnlimit = -2) sayılmaz: bağlanılamaz, yalnız yeniden silinebilir."""
     with connect("postgres") as c:
-        return {r["datname"] for r in c.execute("SELECT datname FROM pg_database")}
+        return {r["datname"] for r in c.execute("SELECT datname FROM pg_database WHERE datconnlimit <> -2")}
 
 
 def size(name: str = "ankamon") -> int:
@@ -67,10 +68,9 @@ def size(name: str = "ankamon") -> int:
 
 
 def drop(name: str) -> None:
+    """Bağlantıya kapalı ya da silinmesi yarıda kalmış olanı da siler; o yüzden önce ALTER DATABASE denenmez (yarım kalanda hata verir)."""
     with connect("postgres") as c:
-        if c.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone():
-            c.execute(sql.SQL("ALTER DATABASE {} WITH ALLOW_CONNECTIONS true").format(sql.Identifier(name)))
-            c.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
+        c.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
 
 
 def _env() -> dict:
@@ -139,7 +139,7 @@ def run_cancellable(args: list[str], what: str, cancel) -> None:
         if p.returncode:
             err.seek(0)
             lines = [x for x in err.read().splitlines() if x.strip()]
-            raise RestoreError(f"{what}: {(lines or ['bilinmeyen hata'])[0][:300]}")
+            raise RestoreError(f"{what}.", detail=(lines or ["bilinmeyen hata"])[0])
 
 
 def migrations(name: str) -> list[str]:
@@ -171,12 +171,33 @@ def secrets_readable(name: str, cred_key: str) -> tuple[int, int]:
     return bad, total
 
 
-def neutralise(name: str, who: str = "", ip: str = "", target: str = "") -> dict:
+def _keep_accounts(c, now: list[dict], same_server: bool) -> int:
+    """Hesapların şimdiki durumu geri dönüşle bozulmaz: ankamon'un parolası hep (eski parola unutulmuşsa sahibi dışarıda kalmasın); aynı
+    sunucuda herkesin parolası, üstelik o tarihten sonra kapatılmış ya da silinmiş hesaplar kapalı gelir (işten ayrılan eski parolasıyla
+    giremesin). Döner: kapalı bırakılan hesap sayısı."""
+    for u in now:
+        if u["username"] == "ankamon":
+            c.execute("UPDATE users SET password_hash = %s, is_active = true WHERE username = 'ankamon'", (u["password_hash"],))
+        elif same_server:
+            c.execute("UPDATE users SET password_hash = %s WHERE id = %s AND username <> 'ankamon'", (u["password_hash"], u["id"]))
+    if not same_server:
+        return 0
+    active = [u["id"] for u in now if u["is_active"]]
+    return c.execute("UPDATE users SET is_active = false WHERE is_active AND username <> 'ankamon' AND NOT id = ANY(%s::int[])", (active,)).rowcount
+
+
+def neutralise(name: str, who: str = "", ip: str = "", target: str = "", same_server: bool = True, damaged: bool = False) -> dict:
     """Geri dönen veritabanı gerçek cihazlarda eski işleri başlatmasın: bekleyen/süren görevler kapanır, geçmiş zamanlamalar yeniden
-    hesaplanır, «cihaz açılınca» görevleri durdurulur, oturumlar düşer. ankamon hesabının ŞİMDİKİ parolası korunur (eski parola
-    unutulmuşsa sahibi dışarıda kalmasın)."""
-    with connect("ankamon") as live:
-        current = live.execute("SELECT password_hash FROM users WHERE username = 'ankamon'").fetchone()
+    hesaplanır, «cihaz açılınca» görevleri durdurulur, oturumlar düşer. Hesaplar için _keep_accounts. damaged: şimdiki veritabanı bozuk olabilir."""
+    unread = False
+    try:
+        with connect("ankamon") as live:
+            accounts = live.execute("SELECT id, username, password_hash, is_active FROM users").fetchall()
+    except psycopg.Error:
+        if not damaged:
+            raise
+        log.exception("şimdiki hesaplar okunamadı; yedektekiler geçerli olacak")
+        accounts, same_server, unread = [], False, True
     note = "Yedeğe dönüldüğü için iptal edildi"
     with connect(name) as c, c.transaction():
         c.execute("UPDATE job_targets SET status = 'failed', finished_at = now(), output = COALESCE(NULLIF(output, ''), %s)"
@@ -191,18 +212,32 @@ def neutralise(name: str, who: str = "", ip: str = "", target: str = "") -> dict
         # Canlıdaki denetim kaydı geri dönüşle birlikte gider; dönülen veritabanı da kimin döndürdüğünü bilsin.
         c.execute("INSERT INTO audit_log (user_id, username, action, target, detail, ip) VALUES ((SELECT id FROM users WHERE username = %s), %s,"
                   " 'backups.restore', %s, '{}'::jsonb, NULLIF(%s, ''))", (who, who, target, ip))
-        if current:
-            c.execute("UPDATE users SET password_hash = %s, is_active = true WHERE username = 'ankamon'", (current["password_hash"],))
-    return {"gorev": jobs, "zamanlama": waiting}
+        closed = _keep_accounts(c, accounts, same_server)
+        others = c.execute("SELECT count(*) AS n FROM users WHERE is_active AND username <> 'ankamon'").fetchone()["n"]
+    return {"gorev": jobs, "zamanlama": waiting, "kapali_hesap": closed, "hesap": others, "hesap_okunamadi": unread}
 
 
 # ------------------------------------------------------------------ ad takası
 
 def _rename(pairs: list[tuple[str, str]]) -> None:
     """Hepsi tek işlemde. Önce bağlantı kapatılır ve oturumlar kesilir; TimescaleDB'nin arka plan işçileri hemen yeniden bağlanmaya çalışır."""
+    try:
+        _rename_all(pairs)
+    except BaseException:   # adlar değişmediyse eskisi bağlantıya kapalı kalmasın: Ankamon bir daha açılamazdı
+        for old in {old for old, _ in pairs} & names():
+            _allow(old)
+        raise
+
+
+def _allow(name: str, allow: bool = True) -> None:
+    with connect("postgres") as c:
+        c.execute(sql.SQL("ALTER DATABASE {} WITH ALLOW_CONNECTIONS {}").format(sql.Identifier(name), sql.SQL("true" if allow else "false")))
+
+
+def _rename_all(pairs: list[tuple[str, str]]) -> None:
     with connect("postgres") as c:
         for old, _ in pairs:
-            c.execute(sql.SQL("ALTER DATABASE {} WITH ALLOW_CONNECTIONS false").format(sql.Identifier(old)))
+            _allow(old, False)
         for attempt in range(20):
             c.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = ANY(%s) AND pid <> pg_backend_pid()", ([p[0] for p in pairs],))
             time.sleep(0.5)
@@ -213,18 +248,16 @@ def _rename(pairs: list[tuple[str, str]]) -> None:
                 break
             except psycopg.errors.ObjectInUse:
                 if attempt == 19:
-                    for old, _ in pairs:
-                        c.execute(sql.SQL("ALTER DATABASE {} WITH ALLOW_CONNECTIONS true").format(sql.Identifier(old)))
                     raise RestoreError("Veritabanının açık oturumları kapatılamadı.") from None
-        for _, new in pairs:
-            c.execute(sql.SQL("ALTER DATABASE {} WITH ALLOW_CONNECTIONS true").format(sql.Identifier(new)))
+    for _, new in pairs:
+        _allow(new)
 
 
 def swap_in(databases: list[str]) -> None:
+    """Önce drop_previous(strict=True) çağrılmış olmalı: geri alma <ad>_onceki'yi bu işin bıraktığını varsayar."""
     present = names()
     pairs = []
     for db in databases:
-        drop(f"{db}_onceki")
         if db in present:
             pairs.append((db, f"{db}_onceki"))
         pairs.append((f"{db}_geri", db))
@@ -240,8 +273,7 @@ def swap_back() -> None:
             pairs = [(db, f"{db}_iptal")] if db in present else []
             _rename([*pairs, (f"{db}_onceki", db)])
         elif db in present:   # takastan hemen önce kesilmiş olabilir
-            with connect("postgres") as c:
-                c.execute(sql.SQL("ALTER DATABASE {} WITH ALLOW_CONNECTIONS true").format(sql.Identifier(db)))
+            _allow(db)
     drop_side()
 
 
@@ -250,9 +282,33 @@ def drop_side() -> None:
         drop(name)
 
 
-def drop_previous() -> None:
+def drop_previous(strict: bool = False) -> None:
     for db in SWAPPED:
         try:
             drop(f"{db}_onceki")
         except psycopg.Error:
+            if strict:
+                raise
             log.exception("önceki veritabanı silinemedi: %s", db)
+
+
+def keep_previous() -> None:
+    """Şu anki durum yedeklenemeden dönüldüyse eski veritabanı bir süre ayrı adla, bağlantıya kapalı durur (engine.KEEP_DAYS)."""
+    present = names()
+    for db in SWAPPED:
+        if f"{db}_onceki" in present:
+            drop(f"{db}_saklanan")
+            _rename([(f"{db}_onceki", f"{db}_saklanan")])
+            _allow(f"{db}_saklanan", False)
+
+
+def drop_kept() -> None:
+    for db in SWAPPED:
+        drop(f"{db}_saklanan")
+
+
+def leftovers() -> bool:
+    """Biten işten kalmış önceki ya da yan veritabanı var mı (silinmesi yarıda kalmış olabilir)."""
+    wanted = [SIDE, *(f"{db}_{suffix}" for db in SWAPPED for suffix in ("onceki", "geri", "iptal"))]
+    with connect("postgres") as c:
+        return c.execute("SELECT 1 FROM pg_database WHERE datname = ANY(%s) LIMIT 1", (wanted,)).fetchone() is not None

@@ -185,6 +185,33 @@ final class AnomaliesApi
             'source_detail' => 'Elektrik kesintisi kayıtları, cihazların çevrim içi yoklaması (10 sn) ve fiziksel konum kodları.',
             'every' => '5 dk',
         ],
+        // Ankamon'un kendi yedekleri (kullanıcı isteği 2026-12-29; worker anomaly/backup_health.py, ekran Sistem ▸ Yedekler).
+        'backup_failing' => [
+            'detector' => 'Yedekleme hizmeti',
+            'trigger' => 'Son yedek alınamadı ya da 2 gündür sağlam yedek yok',
+            'delay' => 'En geç 5 dk',
+            'label' => 'Yedek alınamıyor',
+            'description' => 'Ankamon\'un kendi verilerinin yedeği alınamadı, alınan yedek denetimden geçmedi ya da 2 gündür sağlam yedek yok. Bilgisayar bozulursa son sağlam yedekten sonrası kaybolur. '
+                . 'Nedeni ve son sağlam yedeğin zamanı Sistem ▸ Yedekler\'de yazar; en sık neden diskte yer kalmamasıdır. Otomatik yedek kapatılmışsa kayıt yazılmaz. Sağlam bir yedek alınınca kayıt kapanır.',
+            'level' => 'bad',
+            'scan' => false,
+            'source' => 'Ankamon sunucusu',
+            'source_detail' => 'Yedekleme hizmetinin son sonucu ve denetlenmiş yedeklerin listesi (cihaza bağlanılmaz).',
+            'every' => '5 dk',
+        ],
+        'backup_copy_failing' => [
+            'detector' => 'Yedekleme hizmeti',
+            'trigger' => 'Başka yerdeki kopya 3 gündür gönderilemiyor',
+            'delay' => 'İlk başarısız denemeden 3 gün sonra',
+            'label' => 'Yedek kopyası gönderilemiyor',
+            'description' => 'Yedeklerin başka yerdeki kopyası (ağdaki paylaşılan klasör ya da SFTP sunucusu) 3 gündür yenilenemiyor. Kısa kesintiler sayılmaz; gönderme kendiliğinden yeniden denenir. '
+                . 'Kopya yerinin açık, parolasının geçerli ve diskinde yer olduğunu denetleyin; nedeni Sistem ▸ Yedekler\'de yazar. Kopya gönderilince kayıt kapanır.',
+            'level' => 'warn',
+            'scan' => false,
+            'source' => 'Ankamon sunucusu',
+            'source_detail' => 'Kopya göndermenin son sonucu (cihaza bağlanılmaz).',
+            'every' => '5 dk',
+        ],
         'net_new_device' => [
             'detector' => 'Ağ taraması',
             'trigger' => 'Bir MAC adresi ilk kez görüldü',

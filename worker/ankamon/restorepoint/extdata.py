@@ -75,6 +75,8 @@ def run(p: Progress, point: points.Point, req: dict) -> None:
     core = set(tables) & _core_tables()
     if core:
         raise RestoreError(f"Eklenti Ankamon'un kendi tablolarını bildirmiş: {', '.join(sorted(core))}")
+    if engine._foreign(point):   # cihaz numaraları her kurulumda başkadır: kayıtlar buradaki başka cihazlara bağlanırdı
+        raise RestoreError("Bu yedek başka bir Ankamon'dan; yalnız «Her şey» geri getirilebilir. Hiçbir şey değişmedi.")
     engine.check(p, point, 1.3)
     engine.safety_point(p)
 
@@ -82,6 +84,7 @@ def run(p: Progress, point: points.Point, req: dict) -> None:
     datadirs.clean()
     os.makedirs(WORK, 0o700)
     databases.load_side(point.dump, databases.SIDE, light=True, cancel=p.check_cancel)
+    _in_backup(point, known, names)
     wanted = {f"{n}/{d}": datadirs.ext_wanted(n, [d]) for n in names for d in known[n]["dirs"]}
     if wanted and point.has("files"):
         datadirs.extract(point.path("files"), lambda path: any(w(path) for w in wanted.values()), p.check_cancel)
@@ -95,14 +98,37 @@ def run(p: Progress, point: points.Point, req: dict) -> None:
     if p.data["programlar"]:
         engine._stop(p.data["programlar"])
     datadirs.swap_in(p.data["dizinler"])
-    result = _replace(tables, names, p.data["id"])
+    try:
+        result = _replace(tables, names, p.data["id"])
+    except (psycopg.errors.LockNotAvailable, psycopg.errors.DeadlockDetected) as e:
+        raise RestoreError("Bu eklentinin verisi şu an kullanılıyor. Birkaç dakika sonra yeniden deneyin.", detail=str(e)) from e
     if p.data["programlar"]:
         subprocess.run([*services.SUPERVISORCTL, "start", *p.data["programlar"]], capture_output=True, timeout=600)
     p.step("yerlestir", "tamam")
     p.phase("bitti", f"{p.data['baslik']} verisi {stamp_text(point.stamp)} tarihli yedekten geri getirildi.", **result,
             birlikte=[known[n]["title"] for n in names[1:]], dosyasiz=bool(wanted) and not point.has("files"))
-    databases.drop_side()
-    datadirs.clean()
+    engine._put_away(p)
+
+
+def _in_backup(point: points.Point, known: dict, names: list[str]) -> None:
+    """Yedek alındığında kurulu olmayan eklentinin verisi silinmesin: tabloları yedekte yoksa yerine konacak bir şey de yoktur."""
+    listed = (point.manifest.get("surumler") or {}).get("eklentiler")
+    with databases.connect(databases.SIDE) as side, databases.connect("ankamon") as live:
+        def rows(c, table: str) -> bool:
+            if not c.execute("SELECT to_regclass(%s) AS r", (f"public.{table}",)).fetchone()["r"]:
+                return False
+            return bool(c.execute(sql.SQL("SELECT EXISTS (SELECT 1 FROM {}) AS v").format(sql.Identifier(table))).fetchone()["v"])
+
+        for n in names:
+            tables = known[n]["tables"]
+            there = any(side.execute("SELECT to_regclass(%s) AS r", (f"public.{t}",)).fetchone()["r"] for t in tables) if tables else (
+                listed is None or n in listed)
+            if there:
+                continue
+            if n == names[0]:
+                raise RestoreError(f"Bu yedek alındığında {known[n]['title']} kurulu değildi; verisi yedekte yok. Hiçbir şey değişmedi.")
+            if any(rows(live, t) for t in tables):
+                raise RestoreError(f"{known[n]['title']} verisi buna bağlı ama bu yedekte yok; silinmesin diye durduruldu. Daha yeni bir yedek seçin.")
 
 
 def _programs(names: list[str]) -> list[str]:
@@ -148,8 +174,10 @@ def _replace(tables: list[str], names: list[str], run_id: str) -> dict:
             skipped = _settle(live, tables)
             _sequences(live, tables)
             for n in names:   # eklentinin ayarları da verisidir; açık/kapalı durumu şimdiki gibi kalır
-                rows = side.execute("SELECT key, value::text AS value FROM settings WHERE key LIKE %s AND key <> %s", (f"ext.{n}.%", f"ext.{n}.enabled")).fetchall()
-                live.execute("DELETE FROM settings WHERE key LIKE %s AND key <> %s", (f"ext.{n}.%", f"ext.{n}.enabled"))
+                mine = "((key LIKE %s AND key <> %s) OR key = ANY(%s))"
+                which = (f"ext.{n}.%", f"ext.{n}.enabled", extensions()[n]["settings"])
+                rows = side.execute("SELECT key, value::text AS value FROM settings WHERE " + mine, which).fetchall()
+                live.execute("DELETE FROM settings WHERE " + mine, which)
                 for r in rows:
                     live.execute("INSERT INTO settings (key, value) VALUES (%s, %s::jsonb)", (r["key"], r["value"]))
             live.execute("INSERT INTO settings (key, value) VALUES (%s, %s::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",

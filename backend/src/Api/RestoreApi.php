@@ -67,7 +67,7 @@ final class RestoreApi
         self::confirmed($request, $user);
         $r = RestoreOps::call('phrase-show');
         Audit::log($user, $request, 'backups.phrase.show', 'Kurtarma parolası');
-        return ['phrase' => $r['kurtarma_parolasi'], 'target' => $r['yer'] ?? null];
+        return ['phrase' => $r['kurtarma_parolasi'], 'target' => $r['hedef'] ?? null];
     }
 
     /** PUT /api/restore/target — {password, target:{tur, adres, port, klasor, kullanici, parola}}: yazıp okuyarak dener, geçerse kaydeder. */
@@ -212,9 +212,10 @@ final class RestoreApi
         }
         $source = self::place($request);
         // Kayıt önce: «geri dönmeden önce» noktasında kalır. Dönülen veritabanına aynı kaydı motor yazar.
-        Audit::log($user, $request, 'backups.restore', $stamp, ['kapsam' => $scope, 'kaynak' => $source]);
+        $unsafe = $scope === 'hepsi' && $request->input('without_safety') === true;   // şu anki durum yedeklenemese de (disk bozuksa) sür
+        Audit::log($user, $request, 'backups.restore', $stamp, ['kapsam' => $scope, 'kaynak' => $source] + ($unsafe ? ['yedeksiz' => true] : []));
         RestoreOps::call('restore', ['kaynak' => $source, 'damga' => $stamp, 'kapsam' => $scope, 'kim' => $user['username'],
-            'ip' => $request->ip(), 'kurtarma_parolasi' => (string) $request->input('phrase', '')]);
+            'ip' => $request->ip(), 'kurtarma_parolasi' => (string) $request->input('phrase', ''), 'yedeksiz' => $unsafe]);
         return ['ok' => true];
     }
 
@@ -245,7 +246,7 @@ final class RestoreApi
         if (!is_array($t)) {
             throw ApiError::badRequest('Kopya yeri verilmedi.');
         }
-        $out = ['port' => (int) ($t['port'] ?? 22)];
+        $out = ['port' => (int) ($t['port'] ?? 22), 'kimlik_onay' => ($t['kimlik_onay'] ?? false) === true];
         foreach (['tur' => 10, 'adres' => 300, 'klasor' => 200, 'kullanici' => 200, 'parola' => 300] as $key => $max) {
             $value = $t[$key] ?? '';
             if (!is_string($value) || strlen($value) > $max) {

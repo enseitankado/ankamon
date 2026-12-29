@@ -102,6 +102,7 @@ final class BackupsApi
     {
         $body = $request->body();
         $policy = BackupPolicy::get();
+        $days = $policy['full']['keep'];
         foreach ($policy as $kind => $fields) {
             foreach (array_keys($fields) as $field) {
                 if (!isset($body[$kind]) || !is_array($body[$kind]) || !array_key_exists($field, $body[$kind])) {
@@ -113,6 +114,9 @@ final class BackupsApi
                 }
                 $policy[$kind][$field] = $value;
             }
+        }
+        if ($policy['full']['keep'] < $days && $user['username'] !== Auth::ADMIN_USERNAME) {   // başka yerdeki kopyaları da siler
+            throw ApiError::forbidden('Tam yedeklerin saklandığı gün sayısını yalnız ankamon hesabı azaltabilir.');
         }
         Settings::set('backup_policy', $policy);
         Audit::log($user, $request, 'backups.policy', '', $policy);

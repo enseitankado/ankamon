@@ -25,7 +25,8 @@
 
 """Geri dönüşün canlı durumu ve evre günlüğü.
 
-PUBLIC_FILE'ı nginx /restore-status'tan oturumsuz verir (iş sürerken PHP ve veritabanı durur); kişisel veri ve dosya yolu içermez. JOURNAL diskte
+PUBLIC_FILE'ı nginx /restore-status'tan oturumsuz verir (iş sürerken PHP ve veritabanı durur); kişisel veri ve dosya yolu içermez, iş bittikten
+PUBLIC_FOR sonra silinir. Ham hata iletisi (ayrinti) yalnız JOURNAL'dadır. JOURNAL diskte
 kalır: elektrik kesilirse açılışta (dbinit) buna bakılıp yarım iş geri alınır, bitince son sonucun kaydıdır.
 Evreler: hazirlik (canlıya dokunulmadı) → takas (ad/dizin değişiyor) → acilis (yeni veriyle açılıyor) → bitti | vazgecildi | hata | geri-alindi | geri-alinamadi
 """
@@ -38,6 +39,7 @@ import time
 from . import (CANCEL_FILE, JOURNAL, PUBLIC_FILE, Cancelled, container_id, process_start, read_json, write_json)
 
 ACTIVE = ("hazirlik", "takas", "acilis")
+PUBLIC_FOR = 1800   # biten işin sonucu oturumsuz bu kadar okunur (sn); giriş ekranının açıklaması da bu süre görünür (RestoreProgress.loginNotice)
 PUBLIC_KEYS = ("id", "damga", "kapsam", "baslik", "evre", "adimlar", "ileti", "vazgecilebilir", "basladi", "bitti", "sonuc", "guncel")
 
 STEPS_ALL = (("denetle", "Yedek denetleniyor"), ("guvenlik", "Şu anki durum yedekleniyor"), ("hazirla", "Yedekteki veriler hazırlanıyor"),
@@ -60,6 +62,8 @@ class Progress:
             "ileti": "", "vazgecilebilir": True, "basladi": int(time.time()), "bitti": None, "sonuc": {},
             "motor": {"pid": os.getpid(), "baslangic": process_start(os.getpid()), "konteyner": container_id()},
             "programlar": [], "dizinler": [], "anahtar": False,
+            "takas": False,   # veritabanı adları değişmeye başladı mı: geri alma yalnız o zaman <ad>_onceki'yi yerine koyar
+            "sakla": False,   # şu anki durum yedeklenemeden dönülüyor: önceki veriler silinmez, saklanır
         })
         p.save()
         return p
@@ -77,8 +81,9 @@ class Progress:
                     s["ayrinti"] = detail
         self.save()
 
-    def phase(self, name: str, message: str = "", **result) -> None:
+    def phase(self, name: str, message: str = "", detail: str = "", **result) -> None:
         self.data["evre"] = name
+        self.data["ayrinti"] = detail[:500]
         self.data["ileti"] = message or self.data["ileti"]
         self.data["vazgecilebilir"] = name == "hazirlik"
         self.data["sonuc"] |= result
@@ -99,12 +104,25 @@ def publish(data: dict) -> None:
         write_json(PUBLIC_FILE, {k: data.get(k) for k in PUBLIC_KEYS}, 0o644)
 
 
+def expire() -> None:
+    """Biten işin durumu bir süre sonra oturumsuz okunamaz. Ankamon açılamadıysa kalır: başka yerde görülemez."""
+    data = journal()
+    done = data.get("bitti") or 0
+    if not active(data) and data.get("evre") != "geri-alinamadi" and not 0 <= time.time() - done < PUBLIC_FOR and os.path.exists(PUBLIC_FILE):
+        os.remove(PUBLIC_FILE)
+
+
 def journal() -> dict:
     return read_json(JOURNAL)
 
 
 def active(data: dict | None = None) -> bool:
     return (data if data is not None else journal()).get("evre") in ACTIVE
+
+
+def unresolved(data: dict) -> bool:
+    """Önceki duruma dönülemedi: gerçek veriler hâlâ yan adlarda. Açılışta yeniden denenir, o bitmeden yenisi başlamaz."""
+    return data.get("evre") == "geri-alinamadi"
 
 
 def engine_alive(data: dict) -> bool:

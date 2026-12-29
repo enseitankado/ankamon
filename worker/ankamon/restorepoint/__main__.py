@@ -27,7 +27,7 @@
 
   handle <istek.json>   PHP'nin bıraktığı istek; yanıt <istek>.done
   turn                  gönderilmemiş yedek noktası varsa kopyasını gönderir, eskimiş geçici dosyaları siler, özeti yazar
-  recover-boot          açılışta (dbinit) yarım kalmış geri dönüşü geri alır
+  recover-boot          açılışta (dbinit) yarım kalmış geri dönüşü geri alır; geri alma da yarım kaldıysa yeniden dener
   recover-live          motor süreci öldüyse geri alır
 """
 
@@ -41,7 +41,7 @@ import time
 
 from . import (REQ_DIR, STAMP, RestoreError, container_id, engine, extensions, lockbox, nobody_gid, offsite, overview, package, points, prepare_dirs,
                read_json, write_json)
-from .status import Progress, active, journal, publish
+from .status import Progress, expire, journal, publish
 
 log = logging.getLogger("ankamon.restorepoint")
 
@@ -55,12 +55,7 @@ def _phrase_show(req: dict) -> dict:
     phrase = lockbox.phrase()
     if not phrase:
         raise RestoreError("Kurtarma parolası belirlenmemiş.")
-    return {"kurtarma_parolasi": phrase, "yer": (overview_target() or {}).get("yer")}
-
-
-def overview_target() -> dict | None:
-    target = lockbox.load().get("hedef")
-    return {"yer": offsite.label(target)} if target else None
+    return {"kurtarma_parolasi": phrase, "hedef": overview.target_view(lockbox.load().get("hedef"))}
 
 
 def _target_save(req: dict) -> dict:
@@ -92,8 +87,7 @@ def _drop_opened(req: dict) -> dict:
 
 def _check_restore(req: dict) -> dict:
     """Başlamadan yanıtlanan denetimler; uzun olanlar adım 1'dedir."""
-    if active():
-        raise RestoreError("Bir geri dönüş zaten sürüyor.")
+    engine.claim()
     if req.get("kapsam") != "hepsi" and req.get("kapsam") not in extensions():
         raise RestoreError("Eklenti kurulu değil.")
     points.Point(str(req.get("kaynak")), str(req.get("damga")))
@@ -173,9 +167,10 @@ def main(argv: list[str]) -> int:
             engine.recover_boot()
         except Exception as e:  # noqa: BLE001 — dbinit durur: eksik veritabanının yerine boşu açılmasın
             log.exception("yarım kalan geri dönüş geri alınamadı")
-            Progress(journal()).phase("geri-alinamadi", f"Yarım kalan geri dönüş geri alınamadı: {e}")
+            Progress(journal()).phase("geri-alinamadi", "Yarım kalan geri dönüş geri alınamadı.", str(e))
             return 1
         publish(journal())
+        expire()
         return 0
     if command == "recover-live":
         engine.recover_live()
@@ -185,7 +180,12 @@ def main(argv: list[str]) -> int:
         return handle(argv[1])
     if command == "turn":
         points.clean_opened()
+        expire()
         _clean_requests(600)
+        try:
+            engine.sweep()
+        except Exception:  # noqa: BLE001 — kopya gönderimini durdurmasın; 10 dk sonra yeniden
+            log.exception("önceki geri dönüşün artıkları silinemedi")
         overview.write()
         offsite.send()
         overview.write()

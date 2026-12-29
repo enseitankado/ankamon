@@ -113,10 +113,10 @@ ext/<ad>/
   Sağlık ▸ Rapor'daki «Kullanıcı davranışları» süzgeci bu alanla çalışır (kalıcı kural, kullanıcı isteği 2026-12-29).
 - **Yedek bildirimi (zorunlu; kalıcı kural, kullanıcı isteği 2026-12-29):** `backup.json` eklentinin tuttuğu kullanıcı verisini
   bildirir; Sistem ▸ Yedekler ▸ Geri dön ekranında o eklentinin verisi tek başına son yedek noktasına bununla döndürülür:
-  `{"tables": ["…"], "dirs": ["…"], "after": ["<eklenti>"], "skip": {"<tablo>": "neden", "dirs": "neden"}}`.
+  `{"tables": ["…"], "dirs": ["…"], "after": ["<eklenti>"], "settings": ["…"], "skip": {"<tablo>": "neden", "dirs": "neden"}}`.
   `tables` eklentinin göçlerinin kurduğu tablolar; `dirs` `/data/ext/<ad>` altındaki dosya/dizin adları; `after` kayıtları bu
   eklentininkilere bağlı olduğu eklenti (o döndürülürken bu da birlikte döner — ör. arizaservis → demirbas); `skip` bilerek
-  dışarıda bırakılanlar, nedeniyle. Eklentinin `ext.<ad>.*` ayarları kendiliğinden girer. Verisi yoksa da dosya boş dizilerle
+  dışarıda bırakılanlar, nedeniyle. Eklentinin `ext.<ad>.*` ayarları kendiliğinden girer; başka adla yazdığı ayar varsa `settings`'e yazılır. Verisi yoksa da dosya boş dizilerle
   yazılır. Denetim: `python3 scripts/ankamon-yedek-bildirimi-denetimi.py` (canlıya alırken de çalışır, eksikte durur).
 - **Veri ve yedek:** eklentinin dosyaları `/data/ext/<ad>` altında (dosya yedeğine girer); yedek dışı kalacak yollar
   `files-exclude.conf`'ta (`<yol><TAB><neden>`, yol `/data`'ya göre, ör. `ext/<ad>/cache`) — `backup.sh` atlar, Sistem ▸

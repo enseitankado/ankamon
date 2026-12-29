@@ -111,6 +111,9 @@ final class RestoreOps
         if (!$owner && is_array($o['hedef'] ?? null)) {
             $o['hedef'] = array_intersect_key($o['hedef'], ['tur' => 1, 'yer' => 1]);
         }
+        if (!$owner && is_array($o['son'] ?? null)) {   // programların ham hata iletisi dosya adı taşıyabilir
+            unset($o['son']['ayrinti']);
+        }
         return $o + ['hazir' => $o !== []];
     }
 

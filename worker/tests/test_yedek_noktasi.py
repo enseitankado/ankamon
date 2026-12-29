@@ -152,6 +152,24 @@ class Noktalar(unittest.TestCase):
         self.assertEqual(["full-20261220-033000.dump", "full-20261223-033000.dump", "full-20261224-033000.dump"], self.adlar("full"))
         self.assertIn("full-20261220-033000.dump", yn.korunan(self.d))
 
+    def test_elle_alinan_yedekler_eski_gunleri_silmez(self):
+        for g in range(20, 27):
+            self.nokta(f"202612{g}-033000")
+        for s in range(10, 18):
+            self.nokta(f"20261227-{s}0000")
+            yn.buda(self.d, "full", 7, f"20261227-{s}0000")
+        self.assertEqual([f"full-202612{g}-033000.dump" for g in range(21, 27)] + [f"full-20261227-{s}0000.dump" for s in (15, 16, 17)], self.adlar("full"))
+
+    def test_gunun_bozuk_yedegi_saglamini_silmez(self):
+        self.nokta("20261227-033000")
+        self.nokta("20261228-033000")
+        for s in (10, 11, 12, 13):
+            self.bozuk.add(f"full-20261228-{s}0000.dump")
+            self.nokta(f"20261228-{s}0000")
+        yn.buda(self.d, "full", 3, "20261228-130000")
+        self.assertIn("full-20261228-033000.dump", self.adlar("full"))
+        self.assertNotIn("full-20261228-100000.dump", self.adlar("full"))
+
     def test_pano_ve_dosya_sayisi_noktayi_bozmaz(self):
         """Yapılandırma yedeği panoyu günde dört kez alır; onların sayısı dolunca noktanın panosu gitmemeli."""
         self.nokta("20261220-033000")
@@ -174,6 +192,46 @@ class Noktalar(unittest.TestCase):
         yn.buda(self.d, "full", 7, "20261229-033000")
         self.assertEqual(7, len(self.adlar("full")))
         self.assertNotIn("full-20261210-033000.dump", self.adlar("full"))
+
+    def test_ileri_tarihli_nokta_otekileri_golgelemez(self):
+        """Saat bir kez ileri gitti: o nokta «en yeni sağlam» sayılıp sonraki yedekleri gizlemez, güne de sayılmaz; tek başınaysa korunur."""
+        self.nokta("20990101-033000")
+        self.assertIn("full-20990101-033000.dump", yn.korunan(self.d))
+        for g in range(20, 24):
+            self.nokta(f"202612{g}-033000")
+        self.assertEqual("20261223-033000", yn.son_saglam(self.d)["damga"])
+        yn.buda(self.d, "full", 2, "20261223-033000")
+        self.assertEqual(["full-20261222-033000.dump", "full-20261223-033000.dump", "full-20990101-033000.dump"], self.adlar("full"))
+        self.assertEqual([True, False, False], [n["ileri"] for n in yn.ozet(self.d)["noktalar"]])
+
+    def test_sonradan_bozulan_nokta_yeniden_denetimde_yakalanir(self):
+        for g in (20, 21):
+            self.nokta(f"202612{g}-033000")
+        self.assertEqual("", yn.yeniden_denetle(self.d))   # yeni denetlenmiş: okunmaz
+        for n in yn.bildirimler(self.d):
+            yn.bildirim_yaz(self.d, n | {"denetim": n["denetim"] | {"zaman": 1000 + int(n["damga"][7])}})
+        yol = os.path.join(self.d, "full-20261220-033000.dump")
+        with open(yol, "r+b") as f:   # boyut aynı kalır
+            f.write(b"\xff")
+        self.assertIn("20261220-033000", yn.yeniden_denetle(self.d))
+        self.assertEqual([True, False], [n["saglam"] for n in yn.ozet(self.d)["noktalar"]])
+        self.assertEqual("", yn.yeniden_denetle(self.d))
+        self.assertGreater(yn.bildirimler(self.d)[0]["denetim"]["zaman"], 2000)
+
+    def test_bozuk_arsiv_yakalanir(self):
+        """tarfile gzip'in sağlama toplamına bakmıyor: tek bit bozulan arşiv «sağlam» görünüyordu."""
+        yol = os.path.join(self.d, "files-20261229-033000.tar.gz")
+        with tarfile.open(yol, "w:gz") as t:
+            bilgi = tarfile.TarInfo("files/a")
+            bilgi.size = 200_000
+            t.addfile(bilgi, io.BytesIO(os.urandom(200_000)))
+        self.assertEqual("", yn.bozuklugu(yol))
+        with open(yol, "r+b") as f:
+            f.seek(100_000)
+            b = f.read(1)
+            f.seek(100_000)
+            f.write(bytes([b[0] ^ 1]))
+        self.assertIn("bozuk", yn.bozuklugu(yol))
 
     def test_artik_bildirim(self):
         self.nokta("20261229-033000")

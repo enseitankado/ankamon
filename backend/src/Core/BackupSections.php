@@ -54,12 +54,13 @@ final class BackupSections
 
     /**
      * @param list<array<string,mixed>> $points yedek noktaları (yeniden eskiye)
-     * @return list<array{key:string, title:string, bytes:int, at:?int, state:string, notes:list<string>, with:list<string>}>
+     * @return list<array{key:string, title:string, at:?int, state:string, notes:list<string>, with:list<string>}>
      *   state: ok (tek başına da döner) | whole (yalnız «Her şey» ile) | partial (bir kısmı bilerek yedek dışı) | empty (veri tutmuyor) | none (yedek yok)
      */
     public static function all(array $points): array
     {
-        $good = array_values(array_filter($points, static fn($p) => !empty($p['saglam'])))[0] ?? null;
+        $sound = array_values(array_filter($points, static fn($p) => !empty($p['saglam'])));
+        $good = array_values(array_filter($sound, static fn($p) => empty($p['ileri'])))[0] ?? $sound[0] ?? null;   // ileri: saat yanlışken alınmış
         $manifests = self::manifests();
         $excluded = [];
         foreach (DataStores::extExcluded() as $path => [$why]) {
@@ -67,9 +68,8 @@ final class BackupSections
                 $excluded[explode('/', $path)[1] ?? ''][] = $why;
             }
         }
-        $sizes = self::sizes(array_merge(...array_values(array_column($manifests, 'tables')) ?: [[]]));
         $rows = [[
-            'key' => '', 'title' => 'Ankamon', 'bytes' => (int) ($good['boyut'] ?? 0), 'at' => $good['alindi'] ?? null,
+            'key' => '', 'title' => 'Ankamon', 'at' => $good['alindi'] ?? null,
             'state' => $good ? 'ok' : 'none', 'notes' => [], 'with' => [],
         ]];
         foreach (Extensions::all() as $name => $ext) {
@@ -79,7 +79,6 @@ final class BackupSections
             $rows[] = [
                 'key' => $name,
                 'title' => $ext['title'],
-                'bytes' => $m === null ? 0 : array_sum(array_intersect_key($sizes, array_flip($m['tables']))),
                 'at' => $included ? $good['alindi'] : null,
                 'state' => match (true) {
                     $m === null => 'whole',
@@ -96,16 +95,5 @@ final class BackupSections
             ];
         }
         return $rows;
-    }
-
-    /** @param list<string> $tables @return array<string,int> tablo → diskte kapladığı yer (olmayan tablo atlanır) */
-    private static function sizes(array $tables): array
-    {
-        if (!$tables) {
-            return [];
-        }
-        $rows = Db::all("SELECT relname, pg_total_relation_size(oid) AS bytes FROM pg_class
-                         WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND relname IN (" . implode(',', array_fill(0, count($tables), '?')) . ')', $tables);
-        return array_map('intval', array_column($rows, 'bytes', 'relname'));
     }
 }

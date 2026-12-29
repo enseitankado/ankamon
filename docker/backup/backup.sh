@@ -66,6 +66,7 @@ read_policy() {
 # zamanlanmış bir yedeği kendi isteği sanabiliyordu.
 RUNNING=""
 DONE_REQUEST=""
+BUDAMA=1
 for k in config full files home; do eval "${k}_AT=0 ${k}_OK=1 ${k}_MSG=''"; done
 
 json_str() { printf '%s' "$1" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()), end="")'; }
@@ -152,7 +153,12 @@ full_backup() {
     ts=$(date +%Y%m%d-%H%M%S)
     yedek_noktasi_al "$ts"
     noktanin_sonucu=$?
+    # Geri dönmeden önceki noktada budama yok: dönülmek istenen yedek en eskisiyse onu silerdi.
+    [ "$BUDAMA" = 1 ] || return $noktanin_sonucu
+    bozulan=$(yedek_noktasi yeniden-denetle "$DIR")
+    [ -z "$bozulan" ] || log "HATA: $bozulan"
     prune full "$FULL_KEEP" "$ts"
+    [ "$FILES_ON" != 1 ] || prune files "$FILES_KEEP" "$ts"   # eski sürümden kalan, noktaya bağlı olmayan arşivler
     return $noktanin_sonucu
 }
 
@@ -250,6 +256,7 @@ write_summary() { sh "$HERE/summary.sh"; }
 # dosya deposu yedeği planda kapalı olsa da alınır. Hata iletisi stderr'e, çıkış kodu 1.
 if [ "${1:-}" = nokta ]; then
     export NOKTA_KAYNAK="${2:-geri-donus}"
+    BUDAMA=0
     read_policy
     FILES_ON=1
     ERR=""

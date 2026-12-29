@@ -47,12 +47,14 @@ import time
 import urllib.error
 import urllib.request
 
+import psycopg
+
 from .. import ssh_trust
 from ..executor import ssh_key_jobs
 from ..shutdown import services
 from . import (APP, BACKUP_LOCK, DB_READY, ROOT, WORK, Cancelled, RestoreError, databases, datadirs, extensions, lockbox, points, size_text, stamp_text,
                try_lock)
-from .status import Progress, active, engine_alive, journal
+from .status import Progress, active, engine_alive, journal, unresolved
 
 log = logging.getLogger("ankamon.restorepoint")
 
@@ -61,10 +63,25 @@ FIRST = ["php-fpm"]
 DBINIT_LIMIT = 3600   # yavaş diskte göçler ve TimescaleDB yükseltmesi
 HEALTH_LIMIT = 240
 OLD_SSH = WORK + "/onceki-ssh"
+ENGINE_LOCK = "/run/ankamon/geri-donus.lock"
+UNEXPECTED = "Beklenmeyen bir hata oldu."
+KEEP_DAYS = 7   # yedeklenemeden değiştirilen eski veriler (bozuk veritabanı) bu kadar gün saklanır
+PG_WAIT = 600   # geri alma, çökmüş PostgreSQL'in kendini toparlamasını bu kadar bekler (sn)
+_claim = None
+
+
+def claim() -> None:
+    """Aynı anda tek geri dönüş: kilit bu süreç bitene dek tutulur (istek denetlenirken alınır; iki istek birlikte geçemesin)."""
+    global _claim
+    _claim = _claim or try_lock(ENGINE_LOCK)
+    if _claim is None or active():
+        raise RestoreError("Bir geri dönüş zaten sürüyor.")
+    if unresolved(journal()):   # yenisi başlasa önceki veritabanını silerdi
+        raise RestoreError("Önceki geri dönüş yarım kaldı. Bilgisayarı yeniden başlatın; açılırken önceki duruma dönülür.")
 
 
 def start(req: dict) -> None:
-    """Geri dönüşü baştan sona yürütür; her sonuç günlüğe yazılır, çağırana hata fırlatmaz."""
+    """Geri dönüşü baştan sona yürütür; her sonuç günlüğe yazılır, çağırana hata fırlatmaz. Önce claim() çağrılmış olmalı."""
     from . import extdata
     scope = req["kapsam"]
     title = "Her şey" if scope == "hepsi" else extensions()[scope]["title"]
@@ -79,11 +96,13 @@ def start(req: dict) -> None:
         _abandon(p, "vazgecildi", "Vazgeçildi. Hiçbir şey değişmedi.")
     except Exception as e:  # noqa: BLE001 — her hata sonuca dönüşür; yarım iş bırakılmaz
         log.exception("geri dönüş başarısız")
-        reason = str(e) if isinstance(e, RestoreError) else f"Beklenmeyen hata: {e}"
+        if not active(p.data):   # sonuç yazılmıştı: önceki veriler silinmiş olabilir, geri alma ASLA başlamaz
+            return
+        reason, detail = (str(e), e.detail) if isinstance(e, RestoreError) else (UNEXPECTED, f"{type(e).__name__}: {e}")
         if p.data["evre"] == "hazirlik":
-            _abandon(p, "hata", reason)
+            _abandon(p, "hata", reason, detail)
         else:
-            roll_back(p, reason)
+            roll_back(p, reason, detail)
     finally:
         if lock:
             lock.close()
@@ -98,14 +117,14 @@ def _wait_lock(p: Progress):
     return None
 
 
-def _abandon(p: Progress, phase: str, message: str) -> None:
+def _abandon(p: Progress, phase: str, message: str, detail: str = "") -> None:
     """Canlıya dokunulmamıştı: yalnız yan veritabanları ve yan dizin silinir."""
     try:
         databases.drop_side()
     except Exception:  # noqa: BLE001
         log.exception("yan veritabanı silinemedi")
     datadirs.clean()
-    p.phase(phase, message)
+    p.phase(phase, message, detail)
 
 
 # ------------------------------------------------------------------ ortak adımlar
@@ -118,22 +137,29 @@ def check(p: Progress, point: points.Point, factor: float) -> None:
         raise RestoreError(f"Bu yedek daha yeni bir Ankamon'dan ({version}). Önce bu Ankamon'u güncelleyin.")
     point.verify(p.check_cancel)
     databases.check_timescale(point.dump)
-    need = int(databases.size() * factor + sum(os.path.getsize(point.path(x)) * 3 for x in ("files",) if point.has(x)) + 200e6)
+    # Yeni bilgisayarda şimdiki veritabanı küçük, gelen büyük olabilir. Tek eklentide log ve ölçümler yüklenmez; şimdiki boyut ölçü alınır.
+    size = max(databases.size(), int((point.manifest.get("veritabani") or {}).get("boyut") or 0) if p.data["kapsam"] == "hepsi" else 0)
+    need = int(size * factor + sum(os.path.getsize(point.path(x)) * 3 for x in ("files",) if point.has(x)) + 200e6)
     free = shutil.disk_usage(ROOT).free
     if free < need:
         raise RestoreError(f"Geri dönmek için {size_text(need)} boş yer gerekiyor, {size_text(free)} var. Hiçbir şey değişmedi.")
     p.step("denetle", "tamam")
 
 
-def safety_point(p: Progress) -> None:
-    """Geri dönmeden önceki durum; 7 gün budanmaz. Yedek kilidi bizde olduğundan backup.sh ayrı kilit almaz."""
+def safety_point(p: Progress, required: bool = True) -> None:
+    """Geri dönmeden önceki durum; 7 gün budanmaz. Yedek kilidi bizde olduğundan backup.sh ayrı kilit almaz. required=False: diski bozulan
+    sunucuda şu anki durum hiç yedeklenemeyebilir; kullanıcı bunu ayrıca onayladıysa sürer, önceki veriler silinmeyip saklanır (KEEP_DAYS)."""
     p.step("guvenlik")
     databases_env = databases._env()
     r = subprocess.run(["sh", APP + "/backup/backup.sh", "nokta", "geri-donus"], env={**databases_env, "BACKUP_DIR": points.BACKUPS},
                        capture_output=True, text=True, errors="replace")
     if r.returncode:
         reason = (r.stderr.strip().splitlines() or r.stdout.strip().splitlines() or ["bilinmeyen hata"])[-1]
-        raise RestoreError(f"Şu anki durum yedeklenemedi, bu yüzden durduruldu: {reason[:300]}")
+        if required:
+            p.data["sonuc"]["yedeksiz_olur"] = p.data["kapsam"] == "hepsi"   # onay penceresinde «yine de dön» kutusu açılır
+            raise RestoreError("Şu anki durum yedeklenemedi, bu yüzden durduruldu.", detail=reason)
+        log.warning("şu anki durum yedeklenemedi, kullanıcının onayıyla sürüyor: %s", reason)
+        p.data["sakla"] = p.data["sonuc"]["yedeksiz"] = True
     p.check_cancel()
     p.step("guvenlik", "tamam")
 
@@ -144,10 +170,11 @@ def _run_all(p: Progress, point: points.Point, req: dict) -> None:
     if point.source == "ara":
         raise RestoreError("Bu yedekte loglar, ölçümler ve dosyalar yok; yalnız bir eklentinin verisi için kullanılabilir.")
     check(p, point, 2.2)
-    safety_point(p)
+    safety_point(p, required=req.get("yedeksiz") is not True)
 
     p.step("hazirla")
     datadirs.clean()
+    databases.drop_previous(strict=True)   # önceki işten kalmışsa geri alma onu bu işinki sanırdı
     os.makedirs(WORK, 0o700)
     databases.load_side(point.dump, "ankamon_geri", cancel=p.check_cancel)
     unknown = point.unknown_migrations(databases.migrations("ankamon_geri"))   # bildirim değil, veritabanının kendisi
@@ -157,7 +184,7 @@ def _run_all(p: Progress, point: points.Point, req: dict) -> None:
     databases.load_side(point.path("grafana"), "grafana_geri", owner="grafana", cancel=p.check_cancel)
     skipped = datadirs.extract(point.path("files"), cancel=p.check_cancel) if point.has("files") else 0
     keys = _other_server_keys(point, req)
-    result = databases.neutralise("ankamon_geri", str(req.get("kim") or ""), str(req.get("ip") or ""), point.stamp)
+    result = databases.neutralise("ankamon_geri", str(req.get("kim") or ""), str(req.get("ip") or ""), point.stamp, not _foreign(point), damaged=p.data["sakla"])
     bad, total = databases.secrets_readable("ankamon_geri", keys["cred.key"].decode().strip() if keys else ssh_trust.cred_key())
     result |= {"okunamayan_parola": bad, "parola": total, "atlanan_dosya": skipped, "yeni_sunucu": _foreign(point), "anahtar": bool(keys),
                "eksik_eklenti": point.missing_extensions(), "saklama": _retention_note(point)}
@@ -171,6 +198,8 @@ def _run_all(p: Progress, point: points.Point, req: dict) -> None:
     p.step("yerlestir")
     p.phase("takas", "Bilgisayarı kapatmayın.")
     _stop(p.data["programlar"])
+    p.data["takas"] = True
+    p.save()
     databases.swap_in(list(databases.SWAPPED))
     datadirs.swap_in(p.data["dizinler"])
     if keys:
@@ -184,7 +213,7 @@ def _run_all(p: Progress, point: points.Point, req: dict) -> None:
     open_up(p.data["programlar"])
     p.step("ac", "tamam")
     p.phase("bitti", f"{stamp_text(point.stamp)} tarihli yedeğe dönüldü.", **result)
-    _afterwards(str(req.get("kurtarma_parolasi") or "") if keys else "")
+    _afterwards(p, str(req.get("kurtarma_parolasi") or "") if keys else "")
 
 
 def _foreign(point: points.Point) -> bool:
@@ -252,18 +281,57 @@ def _retention_note(point: points.Point) -> list[str]:
     return out
 
 
-def _afterwards(phrase: str) -> None:
-    """Artık geri alma yok: önceki veritabanı ve dizinler silinir (hepsi «Geri dönmeden önce» noktasında duruyor)."""
+def _afterwards(p: Progress, phrase: str) -> None:
+    """Dönüş bitti, geri alma yok. Adımlar birbirinden bağımsızdır: birinin hatası günlüğe yazılır, sonucu ve ötekileri bozmaz."""
+    from . import overview
+
+    def phrase_kept() -> None:
+        if phrase and not lockbox.phrase():   # yeni bilgisayar: eski Ankamon'un kurtarma parolası geçerli kalır, eski kopyalar da onunla açılır
+            lockbox.set_phrase(phrase, chosen=False)
+        elif phrase:
+            ssh_key_jobs.recovery_save(lockbox.phrase())   # giriş anahtarı değişti; kurtarma kopyası bu Ankamon'un parolasıyla yenilenir
+
+    for work in (phrase_kept,
+                 lambda: subprocess.run([*services.SUPERVISORCTL, "signal", "HUP", "nginx"], capture_output=True, timeout=30),   # geri gelen sertifika
+                 lambda: _put_away(p), overview.write):
+        try:
+            work()
+        except Exception:  # noqa: BLE001
+            log.exception("geri dönüş bitti, sonraki işlerden biri yapılamadı")
+
+
+def _put_away(p: Progress) -> None:
+    """Önceki veritabanı ve dizinler silinir (hepsi «Geri dönmeden önce» noktasında duruyor); nokta alınamadıysa ayrı adla saklanır. Yinelenebilir."""
+    if p.data.get("sakla"):
+        databases.keep_previous()
+        datadirs.keep_old()
+        p.data["sakla"] = False
+        p.save()
     databases.drop_previous()
     databases.drop_side()
     datadirs.clean()
-    if phrase and not lockbox.phrase():   # yeni bilgisayar: eski Ankamon'un kurtarma parolası geçerli kalır, eski kopyalar da onunla açılır
-        lockbox.set_phrase(phrase)
-    elif phrase:
-        ssh_key_jobs.recovery_save(lockbox.phrase())   # giriş anahtarı değişti; kurtarma kopyası bu Ankamon'un parolasıyla yenilenir
-    subprocess.run([*services.SUPERVISORCTL, "signal", "HUP", "nginx"], capture_output=True, timeout=30)   # geri gelen sertifika
-    from . import overview
-    overview.write()
+
+
+def sweep() -> None:
+    """Biten işin artıkları: «bitti» yazıldıktan sonra, temizlenmeden elektrik kesilmiş olabilir. Saklanan eski verilerin süresi de burada dolar."""
+    data = journal()
+    kept = datadirs.kept_since()
+    old = kept is not None and time.time() - kept > KEEP_DAYS * 86400
+    if active(data) or unresolved(data) or not (old or os.path.isdir(WORK) or databases.leftovers()):
+        return
+    lock = try_lock(ENGINE_LOCK)
+    if lock is None:
+        return
+    try:
+        p = Progress(journal())
+        if active(p.data) or unresolved(p.data):
+            return
+        _put_away(p)
+        if old:
+            databases.drop_kept()
+            datadirs.drop_kept()
+    finally:
+        lock.close()
 
 
 # ------------------------------------------------------------------ servisler
@@ -311,12 +379,16 @@ def _health() -> None:
 
 # ------------------------------------------------------------------ geri alma
 
-def roll_back(p: Progress, reason: str) -> None:
+def roll_back(p: Progress, reason: str, detail: str = "") -> None:
     """Çalışan konteynerde geri alma: servisler durdurulur, adlar ve dizinler geri konur, Ankamon eski veriyle açılır."""
     p.data["ileti"] = "Önceki duruma dönülüyor…"
     p.save()
     programs = p.data["programlar"]
     try:
+        _wait_postgres()
+        if _already_done(p):
+            subprocess.run([*services.SUPERVISORCTL, "start", *programs], capture_output=True, timeout=600)
+            return
         subprocess.run([*services.SUPERVISORCTL, "stop", *programs, "dbinit"], capture_output=True, timeout=1800)
         _undo(p)
         if programs:
@@ -325,14 +397,43 @@ def roll_back(p: Progress, reason: str) -> None:
             open_up([])
     except Exception as e:  # noqa: BLE001
         log.exception("geri alma başarısız")
-        p.phase("geri-alinamadi", f"{reason} · Geri alma: {e}")
+        p.phase("geri-alinamadi", reason, f"{detail} · Geri alma: {e}".removeprefix(" · "))
         return
-    p.phase("geri-alindi", reason)
+    p.phase("geri-alindi", reason, detail)
     datadirs.clean()
 
 
+def _wait_postgres() -> None:
+    """Açılış sırasında çöken PostgreSQL kendini toparlayana dek bekler; hemen denemek geri almayı boşa düşürüyordu."""
+    deadline = time.monotonic() + PG_WAIT
+    while True:
+        try:
+            databases.names()
+            return
+        except psycopg.Error:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(2)
+
+
+def _already_done(p: Progress) -> bool:
+    """Tek eklentide kayıtlar tek işlemde yazılır. İşlem tamamlandıysa dönüş bitmiştir; dosyalar geri alınırsa kayıtlarla uyuşmazdı."""
+    from . import extdata
+    if p.data["kapsam"] == "hepsi" or not extdata.committed(p.data["id"]):
+        return False
+    p.phase("bitti", f"{p.data['baslik']} verisi {stamp_text(p.data['damga'])} tarihli yedekten geri getirildi.")
+    try:
+        _put_away(p)
+    except Exception:  # noqa: BLE001 — sweep() yeniden dener
+        log.exception("yan veritabanı silinemedi")
+    return True
+
+
 def _undo(p: Progress) -> None:
-    databases.swap_back()
+    if p.data.get("takas"):
+        databases.swap_back()
+    else:   # adlar hiç değişmedi: duran <ad>_onceki bu işin değildir
+        databases.drop_side()
     datadirs.swap_back(p.data.get("dizinler") or [])
     if p.data.get("anahtar"):
         _restore_keys()
@@ -341,21 +442,23 @@ def _undo(p: Progress) -> None:
 def recover_boot() -> None:
     """dbinit çağırır (PostgreSQL açık, öteki servisler henüz db-ready bekliyor). Motor bu konteynerde sürüyorsa dokunmaz."""
     data = journal()
-    if not active(data) or engine_alive(data):
+    if not active(data) and not unresolved(data):
+        try:
+            sweep()
+        except Exception:  # noqa: BLE001 — artık temizliği açılışı durdurmaz
+            log.exception("önceki geri dönüşün artıkları silinemedi")
+        return
+    if engine_alive(data):
         return
     p = Progress(data)
     why = "Elektrik kesildiği ya da Ankamon yeniden başladığı için yarıda kaldı."
     if data["evre"] == "hazirlik":
         _abandon(p, "hata", why + " Hiçbir şey değişmedi.")
         return
-    if data["kapsam"] != "hepsi":
-        from . import extdata
-        if extdata.committed(data["id"]):
-            p.phase("bitti", data["ileti"])
-            datadirs.clean()
-            return
+    if _already_done(p):
+        return
     _undo(p)
-    p.phase("geri-alindi", why)
+    p.phase("geri-alindi", why if active(data) else data["ileti"])
     datadirs.clean()
 
 
