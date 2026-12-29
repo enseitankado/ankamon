@@ -43,6 +43,7 @@ import os
 import subprocess
 import time
 
+from .. import platforms
 from . import hwfacts, target_steps
 
 # Kernel günlüğü SON 7 GÜNDEN okunur (yalnız bu açılıştan değil): disk takılıp cihaz yeniden
@@ -228,8 +229,10 @@ def _on_step(steps, rest: str) -> None:
 def _ssh(device: dict, user: str, password: str, timeout: int = 60, steps=None) -> dict:
     if not device.get("ip"):
         return {"status": "unreachable", "rc": None, "output": "Cihazın IP adresi yok."}
+    # Betik hesabın oturum kabuğunda DEĞİL bash/sh'ta çalışır (kullanıcı isteği 2026-12-29): oturum kabuğu zsh olan cihazda eşleşmeyen
+    # ilk joker (TPM yongası yokken /sys/class/tpm/tpm[0-9]*) bütün betiği kesiyor, cihaz hiç denetlenemeyip «ulaşılamadı» yazılıyordu.
     cmd = ["sshpass", "-e", "ssh", *hwfacts._SSH_OPTS, "-o", "ConnectTimeout=8",
-           f"{user}@{device['ip']}", SCRIPT]
+           f"{user}@{device['ip']}", platforms.posix_command(SCRIPT)]
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
     if steps:
         steps.step(_STEPS[0][1], index=0)

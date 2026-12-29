@@ -37,6 +37,8 @@ yükü, boş belleği ve ağ trafiğine bakılarak belirlenir:
   - süresi dolmuş   (≥ 7 gün):    gevşek eşikler (aşırı yük yoksa)
   - bir gün daha gecikmiş (≥ 8 gün): yalnız bellek kontrolü — "haftada en az bir kez" garantisi için
 Cihazlar yalnız açıkken taranabilir; açılmayan cihaz ilk açıldığı uygun anda taranır.
+Sorun tespitinin uygulaması olmayan işletim sistemi ailesi (platforms/catalog.json, ör. Windows) hiç sıraya konmaz (kullanıcı isteği
+2026-12-29): konunca görev «Atlandı» deyip 6 saatte bir «başarısız» yazılıyordu. Backend DiagnoseApi::schedule aynı ölçütü kullanır.
 Denetimi BAŞARISIZ olan cihaz (ör. root parolası genel paroladan farklı → "SSH parolası reddedildi") son
 denemesinin üzerinden RETRY_SECONDS (6 sa) geçmeden yeniden denenmez. Bu bekleme yokken başarılı denetimi hiç
 olmayan tek cihaz her TICK'te (1 dk) yeni bir "1 cihaz" taraması açıyordu — Bakım raporu listesi aynı
@@ -51,7 +53,7 @@ import logging
 import os
 import time
 
-from .. import activity
+from .. import activity, platforms
 
 log = logging.getLogger(__name__)
 
@@ -109,6 +111,11 @@ def _interval(conn) -> float:
     return days * 86400 if days > 0 else INTERVAL_SECONDS
 
 
+def _auto_diagnose_families() -> list[str]:
+    """Sorun tespitinin uygulaması olan işletim sistemi aileleri (katalog; eklenti aile eklerse kendiliğinden girer)."""
+    return [family for family in platforms.catalog()["families"] if platforms.job_supported("diagnose", family)]
+
+
 def run(conn) -> None:
     global _last_skip_log
     interval = _interval(conn)
@@ -125,7 +132,9 @@ def run(conn) -> None:
            LEFT JOIN job_targets t ON t.device_id = b.id
            LEFT JOIN jobs j ON j.id = t.job_id AND j.type = 'diagnose'
            WHERE b.online AND b.ip IS NOT NULL AND NOT b.asset_only
-           GROUP BY b.id"""
+             AND COALESCE(device_os_family(b.id), %s) = ANY(%s::text[])
+           GROUP BY b.id""",
+        (platforms.catalog().get("default_family", "linux"), _auto_diagnose_families()),
     ).fetchall()
     now = time.time()
     due = [(r["id"], now - (r["last"] or 0)) for r in rows

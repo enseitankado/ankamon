@@ -34,6 +34,7 @@ use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
 use Ankamon\Core\Db;
+use Ankamon\Core\Platforms;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
 
@@ -160,18 +161,21 @@ final class DiagnoseApi
 
     /**
      * Otomatik tarama takvimi: her cihazın son BAŞARILI denetimi + aralık. Zamanlayıcı aralığın %85'i
-     * dolunca kaynaklar müsait olan ilk anda tarar; aralık dolduğunda eşikleri gevşetir (bkz. worker).
+     * dolunca kaynaklar müsait olan ilk anda tarar; aralık dolduğunda eşikleri gevşetir (bkz. worker). Zamanlayıcının sıraya
+     * koymadığı aileler (Windows) sayılmaz: «henüz denetlenmedi» ya da «yeniden denenir» denmesin (kullanıcı isteği 2026-12-29).
      */
     private static function schedule(): array
     {
         $days = self::intervalDays();
+        $family = [(string) (Platforms::catalog()['default_family'] ?? 'linux'), '{' . implode(',', self::autoDiagnoseFamilies()) . '}'];
         $rows = Db::all(
             "SELECT b.id, extract(epoch FROM max(j.created_at))::bigint AS last
              FROM devices b
              LEFT JOIN job_targets t ON t.device_id = b.id AND t.status = 'ok'
              LEFT JOIN jobs j ON j.id = t.job_id AND j.type = 'diagnose'
-             WHERE NOT b.asset_only
-             GROUP BY b.id"
+             WHERE NOT b.asset_only AND COALESCE(device_os_family(b.id), ?) = ANY(?::text[])
+             GROUP BY b.id",
+            $family
         );
         $lasts = array_map(fn($r) => $r['last'] === null ? null : (int) $r['last'], $rows);
         // Son denemesi başarısız olan cihazlar (bağlanılamadı, parola reddedildi…): zamanlayıcı bunları
@@ -180,9 +184,10 @@ final class DiagnoseApi
             "SELECT device FROM (
                 SELECT DISTINCT ON (t.device_id) COALESCE(NULLIF(b.label, ''), b.hostname, host(b.ip)) AS device, t.status
                 FROM job_targets t JOIN jobs j ON j.id = t.job_id AND j.type = 'diagnose' JOIN devices b ON b.id = t.device_id
-                WHERE t.status NOT IN ('queued', 'running')
+                WHERE t.status NOT IN ('queued', 'running') AND COALESCE(device_os_family(b.id), ?) = ANY(?::text[])
                 ORDER BY t.device_id, t.finished_at DESC NULLS LAST, j.id DESC) x
-             WHERE status <> 'ok' ORDER BY device"
+             WHERE status <> 'ok' ORDER BY device",
+            $family
         );
         $never = count(array_filter($lasts, fn($l) => $l === null));
         $known = array_filter($lasts, fn($l) => $l !== null);
@@ -197,6 +202,20 @@ final class DiagnoseApi
             'next_from' => $known ? (int) (min($known) + $days * 86400 * 0.85) : null,
             'next_by' => $known ? (int) (min($known) + $days * 86400) : null,
         ];
+    }
+
+    /**
+     * Sorun tespitinin uygulaması olan işletim sistemi aileleri; worker diagnose_schedule._auto_diagnose_families ile aynı ölçüt.
+     * @return string[]
+     */
+    private static function autoDiagnoseFamilies(): array
+    {
+        foreach (Platforms::catalog()['functions'] ?? [] as $fn) {
+            if (in_array('diagnose', (array) ($fn['jobs'] ?? []), true)) {
+                return array_map('strval', array_keys((array) ($fn['impl'] ?? [])));
+            }
+        }
+        return (array) (Platforms::catalog()['unknown_function_families'] ?? ['linux']);
     }
 
     /** Otomatik SSH denetimi aralığı (gün): yöneticinin ayarı (settings.diagnose_interval_days), yoksa ortam değişkeni. */
