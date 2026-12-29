@@ -116,6 +116,8 @@ return [
     ['PATCH',  '/api/devices/{id}',       [Api\DevicesApi::class, 'update'],     'devices.manage'],
     ['DELETE', '/api/devices/{id}',       [Api\DevicesApi::class, 'delete'],     'devices.manage'],
     ['GET',    '/api/devices/{id}/shell', [Api\DevicesApi::class, 'shell'],      'shell'],
+    // Yönetilemeyen cihazda kullanıcının yazdığı ad ve parolayla web terminali (kullanıcı isteği 2026-12-29); parola buraya gelmez.
+    ['POST',   '/api/devices/{id}/shell', [Api\DevicesApi::class, 'shellManual'], 'shell'],
     ['GET',    '/api/devices/{id}/filemanager', [Api\DevicesApi::class, 'filemanager'], 'filemanager'],
     // İstemciyi kaldır onay penceresi (kullanıcı isteği 2026-12-10; göç 096): seçilen cihazlar ve kaldırılabilecek maddeler.
     // İşin kendisi POST /api/jobs {type: 'client_unenroll'} (aynı yetki — JobsApi::spec).

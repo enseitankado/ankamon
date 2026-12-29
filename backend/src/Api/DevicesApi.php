@@ -392,37 +392,13 @@ final class DevicesApi
      */
     public function shell(Request $request, array $user): array
     {
-        $device = Db::one(
-            "SELECT id, host(ip) AS ip, COALESCE(NULLIF(label,''), hostname, host(ip)) AS name FROM devices WHERE id = ?",
-            [$request->arg('id')]
-        ) ?? throw ApiError::notFound();
-        // Gizli cihaz, ayrıcalıklı olmayan kullanıcı için yok sayılır (sıradan "yok" yanıtı; bkz. Core\PrivilegedMode).
-        if (!PrivilegedMode::active($user) && PrivilegedMode::isHiddenDevice((int) $device['id'])) {
-            throw ApiError::notFound();
-        }
-        ClientUnenrolling::guard([(int) $device['id']]);
-        if (empty($device['ip'])) {
-            throw ApiError::badRequest('Bu cihazın IP adresi yok; web terminal açılamaz.');
-        }
+        $device = self::shellDevice($request, $user);
         $access = Settings::get('ssh_access');
         if (!Db::value("SELECT 1 FROM device_ssh_trust WHERE device_id = ? AND auth <> 'none' AND cardinality(host_keys) > 0", [$device['id']])) {
             throw ApiError::badRequest('Cihaz onaylanmamış ya da cihaz yönetim kimliği henüz kaydedilmemiş (Sistem ▸ Ayarlar ▸ Cihaz güveni).');
         }
 
-        // Tarayıcıya parola gitmez (kullanıcı isteği 2026-11-30): tek kullanımlık, 2 dakikalık bilet. Bağlantıyı anahtarla/parolayla
-        // webssh kancası kurar (docker/rootfs/webssh-hook.py).
-        $ticket = bin2hex(random_bytes(24));
-        Db::exec(
-            "INSERT INTO command_log (device_id, device_name, username, source, command, status)
-             VALUES (?, ?, ?, 'webshell', 'web terminal oturumu açıldı', 'ok')",
-            [$device['id'], $device['name'], $user['username']]
-        );
-        // Oturumlar sayfası için bekleyen oturum: webssh kancası bağlantı kurulunca başlangıcını,
-        // kapanınca bitişini yazar (bkz. db/migrations/011_webshell_sessions.sql).
-        Db::exec(
-            'INSERT INTO webshell_sessions (device_id, device_name, username, ip, ticket_hash) VALUES (?, ?, ?, ?, ?)',
-            [$device['id'], $device['name'], $user['username'], $device['ip'], hash('sha256', $ticket)]
-        );
+        $ticket = self::shellTicket($device, $user);
         Audit::log($user, $request, 'device.shell', $device['name']);
 
         return [
@@ -432,6 +408,74 @@ final class DevicesApi
             // webssh URL parametresinde parolayı base64 bekler; buradaki parola değil bilettir.
             'password' => base64_encode($ticket),
         ];
+    }
+
+    /**
+     * Web terminal, kullanıcının yazdığı hesapla (kullanıcı isteği 2026-12-29): Ankamon'un yönetemediği (onaysız, istemci olmayan,
+     * anahtarı/parolayı kabul etmeyen) çevrim içi cihaz için. Ankamon'un anahtarı ve kayıtlı parolaları bu yolda hiç kullanılmaz;
+     * kullanıcının parolası buraya gelmez, saklanmaz: tarayıcı onu biletle birlikte doğrudan terminal bağlantısında gönderir
+     * (docker/rootfs/webssh-hook.py). Gövde: {username, accept_new_identity?}.
+     */
+    public function shellManual(Request $request, array $user): array
+    {
+        $device = self::shellDevice($request, $user);
+        $login = trim((string) $request->input('username', ''));
+        if ($login === '' || mb_strlen($login) > 128 || preg_match('/[\x00-\x1F\x7F]/', $login) === 1) {
+            throw ApiError::badRequest('Cihazdaki kullanıcı adını yazın.');
+        }
+        $newIdentity = (bool) Db::value(
+            'SELECT cardinality(pending_host_keys) > 0 FROM device_ssh_trust WHERE device_id = ?', [$device['id']]);
+        if ($newIdentity && $request->input('accept_new_identity') !== true) {
+            throw new ApiError(409, 'Cihaz kayıtlı olandan farklı bir yönetim kimliği gösteriyor: imajı yenilenmiş ya da bu adreste başka '
+                . 'bir cihaz olabilir. Parolanızı göndermek için bunu onaylayın.');
+        }
+        $ticket = self::shellTicket($device, $user, $login, $newIdentity);
+        Audit::log($user, $request, 'device.shell', $device['name'], ['manual_user' => $login]);
+        return ['hostname' => $device['ip'], 'port' => 22, 'username' => $login, 'ticket' => $ticket];
+    }
+
+    /** Terminali açılacak cihaz: {id, ip, name}; görünmeyen, kaldırılmakta olan ya da IP'si olmayan cihazda hata. */
+    private static function shellDevice(Request $request, array $user): array
+    {
+        $device = Db::one(
+            "SELECT id, host(ip) AS ip, COALESCE(NULLIF(label,''), hostname, host(ip)) AS name, asset_only FROM devices WHERE id = ?",
+            [$request->arg('id')]
+        ) ?? throw ApiError::notFound();
+        // Gizli cihaz, ayrıcalıklı olmayan kullanıcı için yok sayılır (sıradan "yok" yanıtı; bkz. Core\PrivilegedMode).
+        if (!PrivilegedMode::active($user) && PrivilegedMode::isHiddenDevice((int) $device['id'])) {
+            throw ApiError::notFound();
+        }
+        if ($device['asset_only'] && !Auth::can($user, 'network')) {
+            throw ApiError::notFound();   // yönetilmeyen varlık: bkz. index()
+        }
+        ClientUnenrolling::guard([(int) $device['id']]);
+        if (empty($device['ip'])) {
+            throw ApiError::badRequest('Bu cihazın IP adresi yok; web terminal açılamaz.');
+        }
+        return $device;
+    }
+
+    /**
+     * Tek kullanımlık, 2 dakikalık terminal bileti: tarayıcıya cihaz parolası gitmez (kullanıcı isteği 2026-11-30), bağlantıyı webssh
+     * kancası kurar (docker/rootfs/webssh-hook.py). Açılış komut loguna işlenir.
+     * @param string|null $login elle girişte kullanıcının yazdığı hesap (göç 141); null: Ankamon'un kendi bağlantısı
+     */
+    private static function shellTicket(array $device, array $user, ?string $login = null, bool $newIdentity = false): string
+    {
+        $ticket = bin2hex(random_bytes(24));
+        Db::exec(
+            "INSERT INTO command_log (device_id, device_name, username, source, command, status) VALUES (?, ?, ?, 'webshell', ?, 'ok')",
+            [$device['id'], $device['name'], $user['username'],
+                'web terminal oturumu açıldı' . ($login === null ? '' : " (elle giriş: $login)")]
+        );
+        // Oturumlar sayfası için bekleyen oturum: webssh kancası bağlantı kurulunca başlangıcını,
+        // kapanınca bitişini yazar (bkz. db/migrations/011_webshell_sessions.sql).
+        Db::exec(
+            'INSERT INTO webshell_sessions (device_id, device_name, username, ip, ticket_hash, manual_user, manual_new_identity)
+             VALUES (?, ?, ?, ?, ?, ?, ?::boolean)',
+            [$device['id'], $device['name'], $user['username'], $device['ip'], hash('sha256', $ticket), $login, $newIdentity ? 't' : 'f']
+        );
+        return $ticket;
     }
 
     /**

@@ -209,13 +209,12 @@ qx.Class.define("ankamon.page.Network", {
     // → ui.table.CheckRenderer) — kullanıcı isteği 2026-12-04.
     this.__table.setDataRowRenderer(new ankamon.ui.table.GroupRowRenderer(row => /^[hs]:/.test(String(row[0])), true, true));
     this.__table.getTableColumnModel().setDataCellRenderer(2, new ankamon.ui.table.ExpandArrowRenderer());
-    // "Durum" sütunu renksiz; çevrim içi cihazda «Yönetilebilir: Evet» hücresi yeşil (kullanıcı isteği 2026-12-27; bkz. ui.table.StatusRenderer,
-    // ManageableRenderer). Sütun indeksi: id + onay kutusu (2) + "exp" (0) + "status" (1) = 3.
+    // "Durum" sütununun yazısı renksiz; çevrim içi ve «Yönetilebilir: Evet» cihazda yalnız baştaki yuvarlak yeşil (kullanıcı isteği
+    // 2026-12-29; bkz. ui.table.StatusRenderer). Sütun indeksi: id + onay kutusu (2) + "exp" (0) + "status" (1) = 3.
     // Durum ipucu: satırın "Son görülme" hücresi (kullanıcı isteği 2026-11-10; varlık grupları da bu grid).
     this.__table.getTableColumnModel().setDataCellRenderer(3,
-      new ankamon.ui.table.StatusRenderer(2 + this.__columns.findIndex(c => c.id === "seen"), true));
-    this.__table.getTableColumnModel().setDataCellRenderer(2 + this.__columns.findIndex(c => c.id === "manageable"),
-      new ankamon.ui.table.ManageableRenderer(3));
+      new ankamon.ui.table.StatusRenderer(2 + this.__columns.findIndex(c => c.id === "seen"), true,
+        2 + this.__columns.findIndex(c => c.id === "manageable")));
     // "Varlık türü" hücresine türe özgü minik ikon (bkz. ui.table.DeviceTypeRenderer).
     this.__table.getTableColumnModel().setDataCellRenderer(2 + this.__columns.findIndex(c => c.id === "type"),
       new ankamon.ui.table.DeviceTypeRenderer());
@@ -344,19 +343,20 @@ qx.Class.define("ankamon.page.Network", {
     if (this._can("devices")) {
       this.__actionBar = new ankamon.ui.devices.ActionBar(
         (device, selected) => {
-          // İstemci olmayan kapalı varlıklar (passive) yalnız uyandırma için seçimdedir (kullanıcı bildirimi 2026-12-29).
+          // İstemci olmayan varlıklar (passive) yalnız uyandırma ve — tek başına seçiliyse — elle girişli Web terminal için
+          // seçimdedir (kullanıcı istekleri 2026-12-29).
           const passive = selected.filter(b => b.passive);
           const devices = selected.filter(b => !b.passive);
           if (!devices.length) {
             return ankamon.ui.DeviceOps.passiveMenu(passive, this._user, null,
-              this._can("devices.manage") ? [ankamon.page.Devices.addButton(this._user, () => this.refresh())] : []);
+              this._can("devices.manage") ? [ankamon.page.Devices.addButton(this._user, () => this.refresh())] : [], selected.total);
           }
           const menu = ankamon.ui.DeviceOps.managedDeviceMenuBody(device, this._user, devices, null,
             // İstemciyi kaldır… (kullanıcı isteği 2026-12-10): satır menüsündeki maddenin aynası («Varlık» düğmesinde).
             // Düzenle / Sil / Varlık ekle: alt grup sayfalarının «Varlık» düğmesiyle aynı (kullanıcı isteği 2026-12-11).
             (this._can("devices.manage") ? ankamon.page.Devices.recordButtons(device, devices, this._user, () => this.refresh()) : [])
               .concat([ankamon.ui.network.ClientUnenrollWindow.menuButton(devices, this._user, () => this.refresh())].filter(Boolean)),
-            { all: () => this.__managedOf([...(this.__devices || new Map()).values()]) }, passive);
+            { all: () => this.__managedOf([...(this.__devices || new Map()).values()]) }, passive, selected.total);
           if (this._can("devices.manage")) {
             menu.add(new qx.ui.menu.Separator());
             menu.add(ankamon.page.Devices.addButton(this._user, () => this.refresh()));
@@ -368,7 +368,7 @@ qx.Class.define("ankamon.page.Network", {
         // altındaki notta, o an görünen satırlardan (bkz. __updateNote); çubuk yalnız seçim sayısını gösterir.
         () => {
           const checked = this.__checkedDevices();
-          return this.__managedOf(checked).concat(this._can("power") ? ankamon.ui.DeviceOps.wakeable(this.__passiveOf(checked)) : []);
+          return ankamon.ui.DeviceOps.selectionTargets(this.__managedOf(checked), this.__passiveOf(checked), this._user);
         });
       barRow.add(this.__actionBar, { flex: 1 });
     } else {

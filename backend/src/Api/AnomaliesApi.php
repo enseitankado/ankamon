@@ -151,7 +151,8 @@ final class AnomaliesApi
             'delay' => 'Cihaz yeniden açıldıktan sonra, genellikle 5–25 dk',
             'label' => 'Fişten çekme / elektrik kesintisi',
             'description' => 'Cihaz işletim sistemi kapatmadan güçsüz kaldı ve bu SMART ile TEYİT EDİLDİ: fişi ya da priz anahtarı çekildi, elektrik kesildi (güç düğmesine basılı tutarak kapatma da aynı görünür). Cihaz yeniden açılınca saptanır: önceki çalışmanın sonunda kapanış logu gelmemiş, cihazın kendi günlüğü kapanış izi olmadan bitmiş ve sistem diskinin SMART ani güç kaybı sayacı iki açılış arasında artmış. '
-                . 'Akıllı tahtanın "Zorla kapat" düğmesi ve otomatik kapanma ayarı da günlükte iz bırakmaz ama diski düzgün durdurur, sayaç artmaz — bunlar sayılmaz. SMART teyidi olmayan ani kapanmalar ayrı türdür (Ani kapanma — olası). Kayıt kesinti anından yeniden açılışa kadar sürer.',
+                . 'Akıllı tahtanın "Zorla kapat" düğmesi ve otomatik kapanma ayarı da günlükte iz bırakmaz ama diski düzgün durdurur, sayaç artmaz — bunlar sayılmaz. SMART teyidi olmayan ani kapanmalar ayrı türdür (Ani kapanma — olası). Kayıt kesinti anından yeniden açılışa kadar sürer; '
+                . 'ayrıntısında ve bildiriminde o sırada bir kullanıcının oturumunun açık olup olmadığı da yazar.',
             'level' => 'bad',
             'scan' => true,
             'source' => 'Log + Cihaz verisi',
@@ -165,7 +166,7 @@ final class AnomaliesApi
             'delay' => 'Cihaz yeniden açıldıktan sonra; yoklanamazsa 20 dk beklenir',
             'label' => 'Ani kapanma (olası elektrik kesintisi)',
             'description' => 'Cihaz kapanış izi bırakmadan kapandı ama SMART ile teyit edilemedi: disk ani güç kaybı sayacı sunmuyor ya da karşılaştırılacak önceki ölçüm yok. Elektrik kesintisi, fişten çekme ya da güç düğmesine basılı tutarak kapatma olabilir. '
-                . 'Cihazın otomatik kapanma ayarı (saatli ya da boşta kapanma) kapanışı açıklayabiliyorsa kayıt yazılmaz. Cihaz bir sonraki açılışında SMART ile teyit edilirse kayıt «Fişten çekme / elektrik kesintisi» türüne geçer.',
+                . 'Cihazın otomatik kapanma ayarı (saatli ya da boşta kapanma) kapanışı açıklayabiliyorsa kayıt yazılmaz. Cihaz bir sonraki açılışında SMART ile teyit edilirse kayıt «Fişten çekme / elektrik kesintisi» türüne geçer. Kaydın ayrıntısında o sırada bir kullanıcının oturumunun açık olup olmadığı da yazar.',
             'level' => 'warn',
             'scan' => false,
             'source' => 'Log + Cihaz verisi',

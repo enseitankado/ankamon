@@ -31,9 +31,10 @@
  * Alt satırlar (port/paylaşım — "açık"/"paylaşım") renk almaz, metni olduğu gibi gösterilir. Değere
  * göre karar verir: Ağ "Çevrim içi"/"Çevrim dışı", Cihazlar "Çevrimiçi"/"Kapalı".
  *
- * Varlıklar ve varlık gruplarında renksizdir (plain — kullanıcı isteği 2026-12-27: «durum hücresi siyah olsun, çevrimiçi de; yalnız
- * yönetilebilirliği Evet olanlar yeşil»): yazı ve yuvarlak satırın kendi renginde, çevrim içi dolu, çevrim dışı boş yuvarlak. Yeşil
- * yalnız çevrim içi cihazın «Yönetilebilir» hücresindedir (ui.table.ManageableRenderer).
+ * Varlıklar ve varlık gruplarında yazı renksizdir (plain — kullanıcı isteği 2026-12-27): yazı ve yuvarlak satırın kendi renginde,
+ * çevrim içi dolu, çevrim dışı boş yuvarlak. Yalnız çevrim içi VE «Yönetilebilir: Evet» cihazda yuvarlağın kendisi yeşildir; yeşil
+ * yuvarlak «şu an yönetilebilir» demektir (kullanıcı isteği 2026-12-29: önceden «Yönetilebilir» hücresinin zemini yeşildi, artık
+ * o hücre varsayılan renginde). Metnin tek kaynağı page.Devices.manageableText'tir.
  *
  * İpucu (kullanıcı isteği 2026-11-10: Varlıklar, Akıllı Tahtalar ve varlık gruplarında Durum hücresinin ipucu = o satırın
  * "Son görülme" hücresi): seenColumn verilirse satırın o model sütunundaki değer title olarak yazılır (ui.ToolTipPolicy gösterir).
@@ -44,11 +45,13 @@ qx.Class.define("ankamon.ui.table.StatusRenderer", {
   /**
    * @param seenColumn {Integer?} "Son görülme" değerinin tablo modelindeki sütun indeksi
    * @param plain {Boolean?} renksiz: yazı ve yuvarlak satırın kendi renginde
+   * @param manageableColumn {Integer?} (plain) «Yönetilebilir» değerinin model sütunu: çevrim içi cihazda «Evet» ise yuvarlak yeşil
    */
-  construct(seenColumn, plain = false) {
+  construct(seenColumn, plain = false, manageableColumn = null) {
     super();
     this.__seenColumn = seenColumn ?? null;
     this.__plain = plain;
+    this.__manageableColumn = manageableColumn;
   },
 
   statics: {
@@ -81,13 +84,17 @@ qx.Class.define("ankamon.ui.table.StatusRenderer", {
         : text;
     },
 
-    /** Renksiz gösterim: çevrim içi dolu, çevrim dışı boş yuvarlak + metin, hepsi satırın yazı renginde; diğer değerlerde yalnız metin. */
-    plainHtml(text, value) {
+    /**
+     * Renksiz gösterim: çevrim içi dolu, çevrim dışı boş yuvarlak + metin, hepsi satırın yazı renginde; diğer değerlerde yalnız metin.
+     * @param dot {String?} çevrim içi yuvarlağının rengi (verilmezse satırın yazı rengi)
+     */
+    plainHtml(text, value, dot = null) {
       const S = ankamon.ui.table.StatusRenderer;
       const online = S.ONLINE.includes(value);
       return online || S.OFFLINE.includes(value)
         ? '<span style="display:inline-block;box-sizing:border-box;width:7px;height:7px;margin-right:6px;border-radius:50%;' +
-          `vertical-align:middle;border:1px solid currentColor;${online ? "background:currentColor" : ""}"></span>${text}`
+          `vertical-align:middle;border:1px solid ${(online && dot) || "currentColor"};` +
+          `${online ? `background:${dot || "currentColor"}` : ""}"></span>${text}`
         : text;
     }
   },
@@ -95,6 +102,13 @@ qx.Class.define("ankamon.ui.table.StatusRenderer", {
   members: {
     __seenColumn: null,
     __plain: false,
+    __manageableColumn: null,
+
+    /** Yuvarlağın rengi: çevrim içi ve «Evet (…)» ise temanın durum yeşili, değilse null (satırın yazı rengi). */
+    __dotColor(cellInfo) {
+      const manageable = this.__manageableColumn === null || !cellInfo.rowData ? "" : cellInfo.rowData[this.__manageableColumn];
+      return String(manageable || "").startsWith("Evet") ? ankamon.theme.SemanticColor.status("ok") : null;
+    },
 
     // overridden
     _getCellAttributes(cellInfo) {
@@ -106,7 +120,7 @@ qx.Class.define("ankamon.ui.table.StatusRenderer", {
     _getContentHtml(cellInfo) {
       const S = ankamon.ui.table.StatusRenderer;
       const text = qx.bom.String.escape(this._formatValue(cellInfo));
-      return this.__plain ? S.plainHtml(text, cellInfo.value) : S.html(text, S.colorOf(cellInfo.value));
+      return this.__plain ? S.plainHtml(text, cellInfo.value, this.__dotColor(cellInfo)) : S.html(text, S.colorOf(cellInfo.value));
     }
   }
 });

@@ -64,7 +64,8 @@ _MEASURE = {
     "uefi_nvram_high": "boş alan %6 (4 KB / 64 KB)",
     "disk_health_bad": "SMART: 48 yeniden eşlenmiş sektör, 12 bekleyen sektör",
     "net_new_device": "MAC 3c:52:82:aa:10:5e (HP), ilk kez görüldü",
-    "power_loss": "SMART güç kaybı sayacı 1 arttı",
+    "power_loss": "Elektrik kesildi ya da fiş çekildi (SMART ile teyit edildi) · o sırada «ogretmen» oturumu açıktı (35 dk)",
+    "power_loss_possible": "Ani kapanma — olası elektrik kesintisi / fişten çekme · o sırada açık oturum yoktu",
 }
 # Bitmiş doğan (cihaz açılınca saptanan) türler ve anlık olaylar.
 _ENDED = {"power_loss", "power_loss_possible", "power_outage_area"}

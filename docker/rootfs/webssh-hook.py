@@ -82,7 +82,8 @@ def _ssh_log(entry):
 
 
 def opened(worker):
-    """Bu IP için henüz eşleşmemiş en eski isteği (son 2 dk) bu worker'a bağlar."""
+    """Terminali biletinin isteğine bağlar (connect'in bıraktığı _ankamon_session); yoksa bu IP için henüz eşleşmemiş en eski istek
+    (son 2 dk)."""
     _workers[worker.id] = worker
     _start_scope_check()
     try:
@@ -98,13 +99,17 @@ def opened(worker):
                   "tunnel": "", "cmd": "(web terminal — etkileşimli kabuk)"})
     except Exception as exc:  # noqa: BLE001
         logging.warning("ankamon ssh kaydı: %s", exc)
-    _exec(
-        """UPDATE webshell_sessions SET worker_id = %s, started_at = now()
-           WHERE id = (SELECT id FROM webshell_sessions
-                       WHERE ip = %s AND worker_id IS NULL AND requested_at > now() - interval '2 minutes'
-                       ORDER BY requested_at LIMIT 1)""",
-        (worker.id, str(worker.dst_addr[0])),
-    )
+    session = getattr(worker.ssh, "_ankamon_session", None)
+    if session is not None:
+        _exec("UPDATE webshell_sessions SET worker_id = %s, started_at = now() WHERE id = %s AND worker_id IS NULL", (worker.id, session))
+    else:
+        _exec(
+            """UPDATE webshell_sessions SET worker_id = %s, started_at = now()
+               WHERE id = (SELECT id FROM webshell_sessions
+                           WHERE ip = %s AND worker_id IS NULL AND requested_at > now() - interval '2 minutes'
+                           ORDER BY requested_at LIMIT 1)""",
+            (worker.id, str(worker.dst_addr[0])),
+        )
     # Bağlantısı hiç kurulamamış eski istekler birikmesin.
     _exec("DELETE FROM webshell_sessions WHERE worker_id IS NULL AND requested_at < now() - interval '1 day'")
 
@@ -219,9 +224,13 @@ def _is_host_shell(hostname, pkey):
 def _install_ssh_trust():
     """Web terminal bağlantısı (kullanıcı isteği 2026-11-30): tarayıcının verdiği parola tek kullanımlık BİLETTİR; cihaz biletten
     bulunur, sabitlenmiş kimlikle doğrulanır, anahtarla (ya da parolaya izinliyse parolayla) girilir. Biletsiz ya da başka
-    adrese bağlantı reddedilir (tek ayrık: sunucu kabuğu, bkz. _is_host_shell). Hata yutulmaz: güvensiz bağlanmaktansa hizmet kalkmasın."""
+    adrese bağlantı reddedilir (tek ayrık: sunucu kabuğu, bkz. _is_host_shell). Hata yutulmaz: güvensiz bağlanmaktansa hizmet kalkmasın.
+
+    Elle giriş (kullanıcı isteği 2026-12-29, göç 141): Ankamon'un yönetemediği cihazda parola alanı «bilet:parola»dır (parola yüzde
+    kodlu). Yalnız kullanıcının yazdığı parola gider; Ankamon'un anahtarı ve kayıtlı parolaları bu yolda okunmaz bile."""
     import hashlib
     import importlib.util
+    from urllib.parse import unquote
 
     import paramiko
     from paramiko.hostkeys import HostKeyEntry, HostKeys
@@ -232,16 +241,56 @@ def _install_ssh_trust():
     spec.loader.exec_module(trust)
     original = paramiko.SSHClient.connect
 
+    def pin(client, hostname, lines):
+        """Yalnız verilen kimlikler kabul edilir."""
+        keys = HostKeys()
+        for line in lines:
+            entry = HostKeyEntry.from_line(f"{hostname} {line}")
+            if entry is not None:
+                keys._entries.append(entry)
+        client._system_host_keys, client._host_keys, client._host_keys_filename = HostKeys(), keys, None
+        client.set_missing_host_key_policy(paramiko.RejectPolicy())
+
+    def manual_connect(client, hostname, port, ticket, typed, kwargs):
+        """Kullanıcının yazdığı hesapla bağlanır. Cihazın kimliği kayıtlıysa doğrulanır (değiştiğini kullanıcı onayladıysa görülen yeni
+        kimlik); hiç kayıtlı değilse ilk görülen kimlik kabul edilir, saklanmaz."""
+        with psycopg.connect(_DSN, autocommit=True, row_factory=dict_row) as conn:
+            row = conn.execute(
+                """UPDATE webshell_sessions w SET ticket_used_at = now() FROM devices b LEFT JOIN device_ssh_trust t ON t.device_id = b.id
+                    WHERE w.ticket_hash = %s AND w.ip = %s AND w.ticket_used_at IS NULL AND w.manual_user IS NOT NULL
+                      AND w.requested_at > now() - interval '2 minutes' AND b.id = w.device_id AND device_unenroll_job(b.id) IS NULL
+                RETURNING w.id AS session, w.manual_user,
+                          CASE WHEN w.manual_new_identity THEN t.pending_host_keys ELSE t.host_keys END AS host_keys""",
+                (hashlib.sha256(ticket.encode()).hexdigest(), str(hostname))).fetchone()
+        if not row or int(port) != 22 or not typed:
+            raise paramiko.AuthenticationException("Ankamon bileti geçersiz")
+        client._ankamon_session = row["session"]
+        if row["host_keys"]:
+            pin(client, hostname, row["host_keys"])
+        else:
+            pin(client, hostname, [])
+            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        try:
+            # Sunucudaki anahtarlar (ajan, ~/.ssh) da denenmez.
+            return original(client, hostname, port, row["manual_user"], typed, None, **dict(kwargs, allow_agent=False, look_for_keys=False))
+        except Exception:
+            # Kurulamayan bağlantının bekleyen kaydı kalmasın (yanlış parola bu yolda olağandır).
+            _exec("DELETE FROM webshell_sessions WHERE id = %s AND worker_id IS NULL", (row["session"],))
+            raise
+
     def connect(self, hostname, port=22, username=None, password=None, pkey=None, **kwargs):
         if _is_host_shell(hostname, pkey):
             return original(self, hostname, port, username, None, pkey, **kwargs)
+        ticket, manual, typed = (password or "").partition(":")
+        if manual:
+            return manual_connect(self, hostname, port, ticket, unquote(typed), kwargs)
         with psycopg.connect(_DSN, autocommit=True, row_factory=dict_row) as conn:
             row = conn.execute(
                 """UPDATE webshell_sessions w SET ticket_used_at = now() FROM devices b, device_ssh_trust t
-                    WHERE w.ticket_hash = %s AND w.ip = %s AND w.ticket_used_at IS NULL
+                    WHERE w.ticket_hash = %s AND w.ip = %s AND w.ticket_used_at IS NULL AND w.manual_user IS NULL
                       AND w.requested_at > now() - interval '2 minutes' AND b.id = w.device_id AND t.device_id = b.id
                       AND t.auth <> 'none' AND cardinality(t.host_keys) > 0 AND device_unenroll_job(b.id) IS NULL
-                RETURNING b.id, t.auth, t.host_keys, device_os_family(b.id) AS family""",
+                RETURNING w.id AS session, b.id, t.auth, t.host_keys, device_os_family(b.id) AS family""",
                 (hashlib.sha256((password or "").encode()).hexdigest(), str(hostname))).fetchone()
             if not row or int(port) != 22:
                 raise paramiko.AuthenticationException("Ankamon bileti geçersiz")
@@ -250,13 +299,8 @@ def _install_ssh_trust():
             general_user, general_password = trust.admin_access(conn, row["family"] if row["auth"] == "password" else None)
             own = trust.root_password(conn, row["id"]) if row["auth"] == "password" else None
             user = trust.login_user(conn, row["id"]) or general_user
-        keys = HostKeys()
-        for line in row["host_keys"]:
-            entry = HostKeyEntry.from_line(f"{hostname} {line}")
-            if entry is not None:
-                keys._entries.append(entry)
-        self._system_host_keys, self._host_keys, self._host_keys_filename = HostKeys(), keys, None
-        self.set_missing_host_key_policy(paramiko.RejectPolicy())
+        self._ankamon_session = row["session"]
+        pin(self, hostname, row["host_keys"])
         if row["auth"] == "key":
             password, pkey = None, paramiko.Ed25519Key.from_private_key_file(trust.KEY)
         else:

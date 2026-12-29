@@ -267,6 +267,77 @@ class AreaTest(unittest.TestCase):
         self.assertEqual(area._record(done, {}, T0, known)["started_at"], T0 - datetime.timedelta(minutes=1))
 
 
+class _SessionDb:
+    """device_sessions için sahte bağlantı: power_loss._SESSION koşullarını bellekteki satırlara uygular."""
+
+    def __init__(self, rows):
+        self.rows, self.result = rows, None
+
+    def execute(self, sql, args):
+        if sql is power_loss._ANY_SESSION:
+            self.result = self.rows[0] if self.rows else None
+            return self
+        assert sql is power_loss._SESSION
+        cut = args["cut"]
+        hits = [r for r in self.rows if r["started_at"] <= cut and (
+            r["ended_at"] is None or r["ended_at"] >= cut
+            or (r["ended_at"] >= args["slack"] and r["end_reason"] not in args["closed"]))]
+        self.result = max(hits, key=lambda r: r["started_at"]) if hits else None
+        return self
+
+    def fetchone(self):
+        return self.result
+
+
+class SessionAtCutTest(unittest.TestCase):
+    """Kesinti anındaki oturum durumu kayda ve bildirime yazılır (kullanıcı isteği 2026-12-29)."""
+
+    @staticmethod
+    def _row(started_min, ended_s, reason, user="matematik"):
+        return {"username": user, "started_at": T0 - datetime.timedelta(minutes=started_min), "end_reason": reason,
+                "ended_at": None if ended_s is None else T0 + datetime.timedelta(seconds=ended_s)}
+
+    def _at(self, *rows):
+        return power_loss.session_at(_SessionDb(list(rows)), 1, T0)
+
+    def test_open_session(self):
+        # Bitiş, sahadaki kayıtlarda kesinti anından 23 sn önce ile 6 sn sonra arasında; henüz kapatılmamış da olabilir.
+        for ended, reason in ((0, "auto_idle"), (-1, "power_loss"), (-23, "power_loss"), (6, "offline"), (None, None)):
+            detail, text = self._at(self._row(35, ended, reason))
+            self.assertIs(detail["session_open"], True, (ended, reason))
+            self.assertEqual(detail["session_user"], "matematik")
+            self.assertEqual(text, "o sırada «matematik» oturumu açıktı (35 dk)")
+
+    def test_no_open_session(self):
+        for row in (self._row(127, -5809, "shutdown"), self._row(60, -20, "logout"), self._row(60, -600, "offline"),
+                    self._row(-2, None, None)):   # sonuncusu yeniden açılıştan sonraki oturum
+            detail, text = self._at(row)
+            self.assertIs(detail["session_open"], False)
+            self.assertEqual(text, "o sırada açık oturum yoktu")
+
+    def test_unknown_without_session_records(self):
+        detail, text = self._at()
+        self.assertIsNone(detail["session_open"])
+        self.assertEqual(text, "oturum durumu bilinmiyor")
+
+    def test_record_and_notification_text(self):
+        boot = {"clean": False, "received": T0 + datetime.timedelta(minutes=12), "prev_at": T0 - datetime.timedelta(hours=1),
+                "prev_received": T0 - datetime.timedelta(hours=1), "at": T0 + datetime.timedelta(minutes=12), "host": "h", "ip": "192.0.2.7"}
+        old = {"booted_at": T0 - datetime.timedelta(hours=1), "unsafe_shutdowns": 7, "unsafe_attr": "235", "power_cycles": 10,
+               "disk_serial": "S1"}
+        new = dict(old, booted_at=boot["at"], unsafe_shutdowns=8, power_cycles=11, prev_clean=False, prev_ended_at=T0,
+                   prev_started_at=old["booted_at"], prev_last_line="", eta_shutdown={})
+        record = power_loss._evaluate(_SessionDb([self._row(35, 0, "auto_idle")]), {"id": 1, "host": "h", "name": "Tahta 1"},
+                                      boot["at"], boot, new, [old, new], T0 + datetime.timedelta(hours=1), TZ)
+        self.assertEqual(record["detail"]["confirm"], "smart")
+        self.assertEqual(record["detail"]["session_user"], "matematik")
+        from ankamon.tasks import ntfy_anomaly_text as text
+        for style in text.STYLES:
+            body = text.live_message(dict(record, kind="power_loss", label="Tahta 1"), {}, text.EXPLAIN, "", "Kural",
+                                     now=T0 + datetime.timedelta(hours=1), style=style)[1]
+            self.assertIn("o sırada «matematik» oturumu açıktı (35 dk)", body, style)
+
+
 class KindSplitAndNotifyTest(unittest.TestCase):
     """Teyitli/olası tür ayrımı ve bitmiş doğan kaydın canlı bildirimi (kullanıcı isteği 2026-11-27)."""
 

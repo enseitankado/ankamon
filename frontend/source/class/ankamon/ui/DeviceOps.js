@@ -207,6 +207,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      * Yeni sekme açmadan, uygulama içinde (büyütülebilir, küçültülebilir — bkz. ui.WindowDock) bir
      * pencerede iframe gösterir. webshell/webshellMulti ortak kullanır (bkz. screen()/filemanager() ile
      * aynı Grow+Iframe deseni; buradaki fark üstteki yazı boyutu çubuğu).
+     * @return {Map} {win, frame}
      */
     __terminalWindow(caption, url, devices) {
       const root = qx.core.Init.getApplication().getRoot();
@@ -285,6 +286,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       win.addListenerOnce("appear", () => win.center());
       root.add(win);
       win.open();
+      return { win, frame };
     },
 
     /** Web terminal yazı boyutu (px): kayıtlı seçim ya da xterm varsayılanı 15. */
@@ -329,6 +331,70 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       } catch (e) {
         ankamon.ui.Dialog.error(e);
       }
+    },
+
+    /**
+     * Yönetilemeyen (çevrim içi, «Yönetilebilir: Hayır») cihazda web terminali: kullanıcı adı ve parola sorulur (kullanıcı isteği
+     * 2026-12-29 — bkz. ui.ssh.ManualLogin). Giriş olmazsa pencere nedeniyle yeniden açılır. «Hazır komutlar» düğmesi yoktur: o
+     * komutlar yönetici hesabını varsayar, bir kısmı da görev olarak çalışır.
+     */
+    async webshellManual(device) {
+      const M = ankamon.ui.ssh.ManualLogin;
+      const name = device.label || device.hostname || device.ip;
+      let problem = null;
+      for (;;) {
+        const login = await M.ask(device, problem);
+        if (!login) {
+          return;
+        }
+        let c;
+        try {
+          c = await ankamon.io.Api.post("/devices/" + device.id + "/shell",
+            { username: login.username, accept_new_identity: login.acceptIdentity });
+        } catch (e) {
+          ankamon.ui.Dialog.error(e);
+          return;
+        }
+        const { win, frame } = this.__terminalWindow("Web terminal — " + name, M.url(c, login.password, name), null);
+        problem = await M.watch(frame);
+        if (!problem) {
+          return;
+        }
+        win.close();
+      }
+    },
+
+    /**
+     * Yönetilemeyen TEK cihaz seçiliyken «Komut çalıştır ▸ Web terminal…» (kullanıcı isteği 2026-12-29); uygun değilse null. Cihaz
+     * menüsü, istemci olmayan varlıkların menüsü (passiveMenu) ve ikisinden türeyen araç çubuğunun Komut düğmesi kullanır.
+     * @param device {Map} seçimdeki cihaz  @param total {Integer} işaretli cihaz ve varlıkların tamamı (bkz. selectionTargets)
+     */
+    manualShellGroup(device, user, total) {
+      if (total !== 1 || !ankamon.ui.ssh.ManualLogin.usable(device, user)) {
+        return null;
+      }
+      const ICON = ankamon.ui.Shell.ICON;
+      const item = this.menuButton(ICON.webshell, "Web terminal…", () => this.webshellManual(device));
+      item.setUserData("ankamon.menuKey", "Web terminal");
+      item.setToolTipText("Ankamon bu cihazı yönetemiyor: cihazdaki bir hesabın kullanıcı adı ve parolası sorulur.");
+      const commands = new qx.ui.menu.Menu();
+      commands.add(item);
+      return this.menuButton(ICON.run, "Komut çalıştır", null, commands);
+    },
+
+    /**
+     * İşaretli satırlardan menünün ve araç çubuğunun alacakları: istemciler + istemci olmayan varlıkların işe yarayanları
+     * (uyandırılabilecekler; tek başına seçiliyse elle girişle terminali açılabilen).
+     * @param managed {Array} işaretli istemciler  @param passive {Array} işaretli istemci olmayan varlıklar
+     * @return {Array} dizinin `total` alanı, dışarıda bırakılanlar dahil işaretlilerin sayısıdır: tek seçim isteyen iş ona bakar
+     */
+    selectionTargets(managed, passive, user) {
+      const total = managed.length + passive.length;
+      const power = user.is_admin || user.features.includes("power");
+      const out = managed.concat(passive.filter(b => (power && this.wakeable([b]).length > 0) ||
+        (total === 1 && ankamon.ui.ssh.ManualLogin.usable(b, user))));
+      out.total = total;
+      return out;
     },
 
     /**
@@ -1250,11 +1316,17 @@ qx.Class.define("ankamon.ui.DeviceOps", {
     },
 
     /**
-     * Seçimin tamamı istemci olmayan kapalı varlıklarsa araç çubuğunun menüsü: güç maddeleri (yalnız uyandırma açık) + tail.
+     * Seçimin tamamı istemci olmayan varlıklarsa araç çubuğunun menüsü: tek ve çevrim içiyse Web terminal (elle giriş), güç maddeleri
+     * (yalnız uyandırma açık) + tail.
      * @param passive {Array} varlık kayıtları (passive)  @param tail {Array?} sayfaya özgü maddeler
+     * @param total {Integer?} işaretlilerin tamamı (selectionTargets)
      */
-    passiveMenu(passive, user, sessionOps = null, tail = []) {
+    passiveMenu(passive, user, sessionOps = null, tail = [], total = passive.length) {
       const menu = new qx.ui.menu.Menu();
+      const shell = this.manualShellGroup(passive[0], user, total);
+      if (shell) {
+        menu.add(shell);
+      }
       if (user.is_admin || user.features.includes("power")) {
         this.__powerItems([], user, sessionOps, passive).forEach(item => menu.add(item));
       }
@@ -1473,15 +1545,23 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      * (sshView; kullanıcı isteği 2026-12-04): SSH isteyen maddeler o cihaza uygulanmaz, yalnız o seçiliyse kapalıdır.
      * @param tail {Array?} son bölüme, Bilgi kartı'nın ardına eklenecek menü maddeleri
      * @param passive {Array?} seçimdeki istemci olmayan kapalı varlıklar: yalnız «Bilgisayarı aç (WoL)» onlara da uygulanır
+     * @param total {Integer?} işaretlilerin tamamı (selectionTargets)
      * @return {qx.ui.menu.Menu}
      */
-    managedDeviceMenuBody(device, user, devices = [device], sessionOps = null, tail = [], scope = null, passive = []) {
+    managedDeviceMenuBody(device, user, devices = [device], sessionOps = null, tail = [], scope = null, passive = [],
+      total = devices.length + passive.length) {
       const view = devices.map(b => this.sshView(b));
       const anchor = view[devices.indexOf(device)] || this.sshView(device);
       // Çapa (menünün açık/kapalı cihaz dalı) yönetilemiyorsa seçimde yönetilebilir bir açık cihaz varsa o olur: işler ona uygulanır.
       device = anchor.online ? anchor : view.find(b => b.online) || anchor;
       devices = view;
       const menu = this.menu(device, user, devices, sessionOps, passive) || new qx.ui.menu.Menu();
+      // Çevrim içi ama yönetilemeyen tek cihazda (sshView onu kapalı gösterir) Web terminal elle girişle açılır (kullanıcı isteği
+      // 2026-12-29); açık cihazdaki gibi menünün başında.
+      const manual = this.manualShellGroup(device, user, total);
+      if (manual) {
+        menu.addAt(manual, 0);
+      }
       const reachable = devices.some(b => b.online);
       // Eklentinin kendi grupları (parent çekirdekte bir grup değilse — ör. "Wi-Fi"): ad → alt menülü üst madde.
       const extGroups = new Map();
@@ -1505,6 +1585,13 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
         const host = parent && menu.getChildren().find(c => c instanceof qx.ui.menu.Button && c.getMenu()
           && c.getUserData("ankamon.menuKey") === parent);
+        if (parent && this.SSH_GROUPS.includes(parent) && !reachable) {
+          // SSH isteyen gruba asılan eklenti maddesi (ör. Dosyalar ▸ Antivirüs taraması) grup yokken "Diğer"e düşüyordu ve
+          // kapalı/yönetilemeyen cihazda da açık kalıyordu (kullanıcı isteği 2026-12-04): seçimde açık, yönetilebilir cihaz yoksa
+          // kapalı. Grup yalnız elle girişli Web terminal için de kurulmuş olabilir (manualShellGroup): orada da kapalıdır.
+          item.setEnabled(false);
+          item.setToolTipText("Seçili cihaz kapalı ya da şu an yönetilemiyor (uzaktan yönetim bağlantısıyla giriş yapılamıyor)");
+        }
         if (host) {
           if (item.getUserData("ankamon.menuAfter")) {
             afterOthers.push([item, host.getMenu()]);
@@ -1518,12 +1605,6 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           return null;
         }
         if (parent && this.SSH_GROUPS.includes(parent)) {
-          if (!reachable) {
-            // SSH isteyen gruba asılan eklenti maddesi (ör. Dosyalar ▸ Antivirüs taraması) grup yokken "Diğer"e düşüyordu ve
-            // kapalı/yönetilemeyen cihazda da açık kalıyordu (kullanıcı isteği 2026-12-04): seçimde açık, yönetilebilir cihaz yoksa kapalı.
-            item.setEnabled(false);
-            item.setToolTipText("Seçili cihaz kapalı ya da şu an yönetilemiyor (uzaktan yönetim bağlantısıyla giriş yapılamıyor)");
-          }
           return item;
         }
         if (parent) {

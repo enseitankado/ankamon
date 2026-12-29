@@ -54,6 +54,8 @@ açıktı, yalnız rsyslog yeniden başlamıştı — iki satır aynı saniyede 
 olmuştu (filoda son 30 günde 6 yanlış kayıt).
 
 Kayıt: started_at = kesinti anı (journal'ın son satırı, yoksa sunucuya gelen son log), ended_at = yeniden açılış.
+O anda açık kullanıcı oturumu da kayda ve metnine yazılır (kullanıcı isteği 2026-12-29 — bkz. session_at); Rapor ve bildirimler
+aynı metni gösterir.
 Toplu kesinti (aynı bina/katta birden çok cihaz) bu kayıtlardan ayrıca türetilir (bkz. power_outage_area.py).
 """
 
@@ -151,6 +153,31 @@ SELECT end_reason FROM device_sessions
 WHERE device_id = %s AND end_reason IN ('auto_idle', 'auto_timed', 'shutdown', 'reboot')
   AND ended_at BETWEEN %s AND %s LIMIT 1
 """
+
+# Kesinti anındaki oturum. Güçsüz kalan cihazın oturumu kapanış mesajı bırakmaz: bitişi (son görülme ya da journal'ın son satırı)
+# kesinti anıyla birkaç saniye içinde örtüşür, SESSION_SLACK bu farkı karşılar. Kullanıcının çıkışı ya da düzenli kapanışla
+# (_CLOSED) biten oturum kesintiden bir saniye önce bile bitmişse açık sayılmaz.
+SESSION_SLACK = datetime.timedelta(minutes=3)
+_CLOSED = ["logout", "shutdown", "reboot"]
+_SESSION = """
+SELECT username, started_at FROM device_sessions
+WHERE device_id = %(device)s AND started_at <= %(cut)s
+  AND (ended_at IS NULL OR ended_at >= %(cut)s OR (ended_at >= %(slack)s AND NOT COALESCE(end_reason, '') = ANY(%(closed)s)))
+ORDER BY started_at DESC LIMIT 1
+"""
+_ANY_SESSION = "SELECT 1 FROM device_sessions WHERE device_id = %(device)s LIMIT 1"
+
+
+def session_at(conn, device_id, cut) -> tuple[dict, str]:
+    """Kesinti anında cihazda oturum açık mıydı → (detail alanları, metin). Cihazdan hiç oturum kaydı alınmamışsa bilinmiyor."""
+    args = {"device": device_id, "cut": cut, "slack": cut - SESSION_SLACK, "closed": _CLOSED}
+    row = conn.execute(_SESSION, args).fetchone()
+    if row:
+        return ({"session_open": True, "session_user": row["username"], "session_started_at": row["started_at"]},
+                f"o sırada «{row['username']}» oturumu açıktı ({_span(cut - row['started_at'])})")
+    if conn.execute(_ANY_SESSION, args).fetchone():
+        return {"session_open": False}, "o sırada açık oturum yoktu"
+    return {"session_open": None}, "oturum durumu bilinmiyor"
 
 
 def _span(delta: datetime.timedelta) -> str:
@@ -403,8 +430,9 @@ def _evaluate(conn, device, at, b, p, dev_probes, now, tz, fleet_conf=None):
         confirm = "log"
         head = f"Ani kapanma — olası elektrik kesintisi / fişten çekme (SMART teyidi yok: {why})"
         detail["smart_missing"] = why
-    detail.update(confirm=confirm, sources=sources,
-                  text=f"{head} · {_span(at - cut)} kapalı kaldı · " + "; ".join(sources))
+    session, session_text = session_at(conn, device["id"], cut)
+    detail.update(session, confirm=confirm, sources=sources,
+                  text=f"{head} · {session_text} · {_span(at - cut)} kapalı kaldı · " + "; ".join(sources))
     return {"host": device["host"], "device_id": device["id"], "device_name": device["name"],
             "started_at": cut, "ended_at": at, "detail": detail}
 

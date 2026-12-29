@@ -172,12 +172,11 @@ qx.Class.define("ankamon.page.Devices", {
     if (!embed) { // gömülü görünümde kutucuk sırasını Varlıklar grid'i belirler (bkz. __apply)
       ankamon.page.Base.rememberSort(this.__table, this.__columns, this.__table.getUserData("offset"), "devices.columns", this._user);
     }
-    // "Durum" sütunu renksiz; çevrim içi cihazda «Yönetilebilir: Evet» hücresi yeşil (kullanıcı isteği 2026-12-27; Varlıklar'la aynı — bkz.
-    // ui.table.StatusRenderer, ManageableRenderer). Durum ipucu: satırın "Son görülme" hücresi (kullanıcı isteği 2026-11-10).
+    // "Durum" sütununun yazısı renksiz; çevrim içi ve «Yönetilebilir: Evet» cihazda yalnız baştaki yuvarlak yeşil (kullanıcı isteği
+    // 2026-12-29; Varlıklar'la aynı — bkz. ui.table.StatusRenderer). Durum ipucu: satırın "Son görülme" hücresi (kullanıcı isteği 2026-11-10).
     this.__table.getTableColumnModel().setDataCellRenderer(2 + this.__columns.findIndex(c => c.id === "status"),
-      new ankamon.ui.table.StatusRenderer(2 + this.__columns.findIndex(c => c.id === "seen"), true));
-    this.__table.getTableColumnModel().setDataCellRenderer(2 + this.__columns.findIndex(c => c.id === "manageable"),
-      new ankamon.ui.table.ManageableRenderer(2 + this.__columns.findIndex(c => c.id === "status")));
+      new ankamon.ui.table.StatusRenderer(2 + this.__columns.findIndex(c => c.id === "seen"), true,
+        2 + this.__columns.findIndex(c => c.id === "manageable")));
     // "Oturum" sütunu: ekran kilitliyse "(kilitli)" ifadesi kırmızı+kalın (bkz. ui.table.SessionRenderer).
     this.__table.getTableColumnModel().setDataCellRenderer(2 + this.__columns.findIndex(c => c.id === "session"),
       new ankamon.ui.table.SessionRenderer());
@@ -248,7 +247,8 @@ qx.Class.define("ankamon.page.Devices", {
     this.__actionBar = new ankamon.ui.devices.ActionBar((device, devices) => this.__rowMenu(device, devices, this.__barSessionOps()),
       // Pasif satırlar (grubun cihaz kaydı olmayan üyeleri — bkz. setGroup) araç çubuğuna girmez: düğmeler yalnız
       // yönetilebilir varlıklarda kullanılabilir (kullanıcı isteği 2026-11-23). İstisna uyandırma: kablolu MAC yettiğinden kapalı
-      // pasif satır da girer, ona yalnız «Bilgisayarı aç (WoL)» sunulur (kullanıcı bildirimi 2026-12-29 — bkz. __rowMenu).
+      // pasif satır da girer, ona yalnız «Bilgisayarı aç (WoL)» sunulur; tek başına seçili çevrim içi pasif satıra da elle girişli
+      // Web terminal (kullanıcı istekleri 2026-12-29 — bkz. __menuDevices, __rowMenu).
       // getAll/getListed verilmez: çubukta çevrim içi/dışı/toplam sayacı yok (kullanıcı isteği 2026-11-27, Varlıklar'la aynı) —
       // sayılar grid'in altındaki notta, o an görünen (süzülmüş) satırlardan; bkz. __updateNote.
       () => this.__menuDevices(this._checkedIds(this.__table).map(id => this.__devices && this.__devices.get(id))));
@@ -309,10 +309,12 @@ qx.Class.define("ankamon.page.Devices", {
         // Uyandırma istemci olmayan varlıkta da (kullanıcı bildirimi 2026-12-29).
         const wake = device && this._can("power")
           ? ankamon.ui.DeviceOps.wakeButton(this.__groupLeaveRows(device, [device]), this._user) : null;
+        // Çevrim içi varlıkta, tek seçimde, elle girişli Web terminal (kullanıcı isteği 2026-12-29).
+        const shell = device && ankamon.ui.DeviceOps.manualShellGroup(device, this._user, this.__groupLeaveRows(device, [device]).length);
         let menu = null;
-        if (wake || leave || sub || fresh) {
+        if (shell || wake || leave || sub || fresh) {
           menu = new qx.ui.menu.Menu();
-          [wake, leave, sub, fresh].filter(Boolean).forEach(item => menu.add(item));
+          [shell, wake, leave, sub, fresh].filter(Boolean).forEach(item => menu.add(item));
         }
         this.__table.setContextMenu(menu);
         return;
@@ -1220,7 +1222,7 @@ qx.Class.define("ankamon.page.Devices", {
           : "Henüz kayıtlı cihaz yok. Cihazlar log göndermeye başladığında kendiliğinden listelenir; elle de ekleyebilirsiniz.";
       } else if (passive) {
         note = `${passive} varlık Ankamon istemcisi değil (Yönetilebilir: Hayır (istemci değil)): listede görünür, araç çubuğu ve sağ menü ` +
-          "yalnız yönetilebilir varlıklarda çalışır (kapalı olanlar uyandırılabilir); Ekranlar'da kutucukları yoktur. Ayrıntıları Ağ ▸ Varlıklar'da.";
+          "yalnız yönetilebilir varlıklarda çalışır (kapalı olan uyandırılabilir, açık olana tek seçimde Web terminal ile girilebilir); Ekranlar'da kutucukları yoktur. Ayrıntıları Ağ ▸ Varlıklar'da.";
       }
       this.__extraNote = note;
       this.__updateNote();
@@ -3156,12 +3158,13 @@ qx.Class.define("ankamon.page.Devices", {
       };
     },
 
-    /** Menünün ve araç çubuğunun alacağı satırlar: istemciler + uyandırılabilecek (kapalı) istemci olmayan varlıklar. */
+    /** Menünün ve araç çubuğunun alacağı satırlar (bkz. ui.DeviceOps.selectionTargets). */
     __menuDevices(rows) {
-      return rows.filter(b => b && (!b.passive || (this._can("power") && ankamon.ui.DeviceOps.wakeable([b]).length > 0)));
+      return ankamon.ui.DeviceOps.selectionTargets(rows.filter(b => b && !b.passive), rows.filter(b => b && b.passive), this._user);
     },
 
     __rowMenu(device, devices = [device], sessionOps = null) {
+      const total = devices.total ?? devices.length;
       const passive = devices.filter(b => b.passive);
       devices = devices.filter(b => !b.passive);
       device = device.passive && devices.length ? devices[0] : device;
@@ -3189,11 +3192,11 @@ qx.Class.define("ankamon.page.Devices", {
         tail.push(fresh);
       }
       if (!devices.length) {
-        // Yalnız istemci olmayan kapalı varlıklar seçili (araç çubuğu): uyandırma, grup maddeleri ve seçimsiz de duran «Varlık ekle…».
+        // Yalnız istemci olmayan varlıklar seçili (araç çubuğu): uyandırma, Web terminal, grup maddeleri ve seçimsiz de duran «Varlık ekle…».
         if (this._can("devices.manage")) {
           tail.push(ankamon.page.Devices.addButton(this._user, () => this.refresh()));
         }
-        return ankamon.ui.DeviceOps.passiveMenu(passive, this._user, sessionOps, tail);
+        return ankamon.ui.DeviceOps.passiveMenu(passive, this._user, sessionOps, tail, total);
       }
       if (this._can("devices.manage")) {
         tail.push(...ankamon.page.Devices.recordButtons(device, devices, this._user, () => this.refresh()));
@@ -3208,7 +3211,7 @@ qx.Class.define("ankamon.page.Devices", {
       // Kapsam (kullanıcı isteği 2026-11-27): eklenti maddeleri sayfanın o anki bütün cihazlarını sorabilsin — ör. Wi-Fi Monitör
       // "çevrim içi sensörleri otomatik dahil et" (grubun sonradan çevrim içi olan cihazları). Pasif (cihaz kaydı olmayan) satırlar hariç.
       const scope = { all: () => Array.from((this.__devices && this.__devices.values()) || []).filter(b => b && !b.passive) };
-      const menu = ankamon.ui.DeviceOps.managedDeviceMenuBody(device, this._user, devices, sessionOps, tail, scope, passive);
+      const menu = ankamon.ui.DeviceOps.managedDeviceMenuBody(device, this._user, devices, sessionOps, tail, scope, passive, total);
       // "Tümünü işaretle / İşaretleri kaldır" sağ menüden kalktı (kullanıcı isteği 2026-11-11): başlıktaki onay kutusu
       // görünen satırların hepsini işaretler/kaldırır. Elle cihaz ekleme yalnız araç çubuğunun Varlık düğmesinde; «Cihaz ekle…»
       // ve «İstemci ekle…» sağ menüden kalktı (kullanıcı isteği 2026-12-21 — istemci ekleme çubuktaki «Ekle» düğmesinde).
