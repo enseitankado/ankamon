@@ -32,7 +32,7 @@ qx.Class.define("ankamon.ui.backup.TargetWindow", {
   statics: {
     /** @param restore {Map} /api/backups ▸ restore @param done {Function} */
     open(restore, done) {
-      if (restore.parola.durum !== "var") {   // kilitsiz kopya gönderilmez: önce parola
+      if ((restore.parola || {}).durum !== "var") {   // kilitsiz kopya gönderilmez: önce parola
         ankamon.ui.backup.PhraseWindow.open(false, () => {
           done();
           this.__form(restore, done);
@@ -60,15 +60,29 @@ qx.Class.define("ankamon.ui.backup.TargetWindow", {
       const password = () => mine.getValue() || "";
       save.addListener("execute", async () => {
         const values = target.values();
-        const res = await T.busy([save, remove].filter(Boolean), status, "Bağlanılıyor, deneme dosyası yazılıp geri okunuyor…",
-          () => ankamon.io.Api.put("/restore/target", { target: values, password: password() }));
+        const res = await T.busy([save, remove, cancel].filter(Boolean), status, "Bağlanılıyor, deneme dosyası yazılıp geri okunuyor…",
+          async () => {
+            const send = extra => ankamon.io.Api.put("/restore/target", { target: Object.assign({}, values, extra), password: password() });
+            try {
+              return await send({});
+            } catch (e) {
+              if (!(e.data && e.data.code === "hostkey" && values.parola)) {
+                throw e;
+              }
+              if (!await D.confirm(`${T.esc(e.message)}<br><br>Bu yeni kimliği onaylıyor musunuz?`, "Onayla ve kaydet")) {
+                throw new Error("Kaydedilmedi: sunucunun yeni kimliği onaylanmadı.");
+              }
+              return send({ kimlik_onay: true });
+            }
+          });
         if (res === undefined) {
           return;
         }
         win.close();
         ankamon.ui.Toast.show("Kopya yeri kaydedildi. İlk kopya gönderiliyor." +
           (res.bos ? ` Orada ${ankamon.util.Format.bytes(res.bos)} boş yer var.` : "") +
-          (values.tur === "sftp" ? " Sunucunun kimliği kaydedildi; değişirse kopya gönderilmez, size haber verilir." : ""), { ms: 12000 });
+          (values.tur === "sftp" ? " Sunucunun kimliği kaydedildi; değişirse kopya gönderilmez, size haber verilir." : "") +
+          " Kurtarma kartını yeniden yazdırın: bu adres de kartta yazsın.", { ms: 15000 });
         done();
       });
       if (remove) {
@@ -81,7 +95,7 @@ qx.Class.define("ankamon.ui.backup.TargetWindow", {
           if (!await D.confirm(`<b>${T.esc(saved.yer)}</b> adresine artık kopya gönderilmeyecek. Oradaki ${n} kopya silinmez. Kaldırılsın mı?`, "Kaldır")) {
             return;
           }
-          if (await T.busy([save, remove], status, "Kaldırılıyor…", () => ankamon.io.Api.del("/restore/target", { password: password() })) !== undefined) {
+          if (await T.busy([save, remove, cancel], status, "Kaldırılıyor…", () => ankamon.io.Api.del("/restore/target", { password: password() })) !== undefined) {
             win.close();
             done();
           }

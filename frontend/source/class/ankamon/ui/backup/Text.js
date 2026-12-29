@@ -37,6 +37,11 @@ qx.Class.define("ankamon.ui.backup.Text", {
       elle: "«Şimdi yedekle» ile alındı.",
       "geri-donus": "Bir yedeğe dönülmeden hemen önceki durum. Yanlış yedeğe döndüyseniz buna dönebilirsiniz; 7 gün silinmez."
     },
+    /** Yedekleme programının ham iletisi → başlıkta kısa neden; ham hâli Ayrıntılar'da. */
+    reason: message => (/no space|disk full|yer (yok|kalmadı|yetersiz)/i.test(message || "") ? "diskte yer kalmadı"
+      : "yedek dosyası yazılamadı (ham ileti Ayrıntılar'da)"),
+
+    OWNER_ACTION: "Bunu yalnız ankamon hesabı yapabilir.",
     OWNER_ONLY: "Geri dönme, indirme ve yükleme yalnız ankamon hesabıyla yapılır.",
 
     esc: value => qx.bom.String.escape(String(value === null || value === undefined ? "" : value)),
@@ -78,7 +83,7 @@ qx.Class.define("ankamon.ui.backup.Text", {
 
     button(label, icon, tip) {
       const text = icon ? `<span style="white-space:nowrap">${this.icon(icon)} ${label}</span>` : label;
-      const b = new qx.ui.form.Button(text).set({ rich: true });
+      const b = new qx.ui.form.Button(text).set({ rich: true, showToolTipWhenDisabled: true });
       if (tip) {
         b.setToolTip(ankamon.ui.ToolTipPolicy.wrapped(tip));
       }
@@ -92,8 +97,18 @@ qx.Class.define("ankamon.ui.backup.Text", {
       return line;
     },
 
-    /** İşlem sürerken pencerenin düğmeleri kapanır; hata pencerede gösterilir. @return {Promise<*|undefined>} başarısızsa undefined */
-    async busy(buttons, status, message, work) {
+    /**
+     * İşlem sürerken pencerenin düğmeleri kapanır; hata pencerede gösterilir. @return {Promise<*|undefined>} başarısızsa undefined
+     * @param lock {Boolean?} pencere de kapatılamaz: iş yarıda bırakılamıyorsa kapatmak «vazgeçildi» sanılır (varsayılan evet)
+     */
+    async busy(buttons, status, message, work, lock = true) {
+      let win = lock ? status : null;
+      while (win && !(win instanceof qx.ui.window.Window)) {
+        win = win.getLayoutParent();
+      }
+      if (win) {
+        win.setAllowClose(false);
+      }
       const was = buttons.map(b => b.getEnabled());
       buttons.forEach(b => b.setEnabled(false));
       status.set({ textColor: "app-muted", value: message ? `${ankamon.ui.JobSpinner.html()} ${this.esc(message)}` : "", visibility: message ? "visible" : "excluded" });
@@ -109,6 +124,9 @@ qx.Class.define("ankamon.ui.backup.Text", {
         }
         return undefined;
       } finally {
+        if (win && !win.isDisposed()) {
+          win.setAllowClose(true);
+        }
         buttons.forEach((b, i) => !b.isDisposed() && b.setEnabled(was[i]));
       }
     }

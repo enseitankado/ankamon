@@ -38,17 +38,25 @@ qx.Class.define("ankamon.ui.backup.ConfirmWindow", {
      * @param source {String} yerel | acilan
      * @param sections {Map[]} /api/backups ▸ sections
      * @param phrase {String?} getirilirken yazılan kurtarma parolası (yeni bilgisayarda erişim anahtarını açar)
+     * @param last {Map?} son geri dönüşün sonucu: şu anki durum yedeklenemediği için durduysa «yine de dön» kutusu açılır
      */
-    open(point, source, sections, phrase) {
+    open(point, source, sections, phrase, last) {
       const T = ankamon.ui.backup.Text;
       const D = ankamon.ui.Dialog;
       const when = T.esc(T.stamp(point.damga));
       const win = D.window("Yedeğe dön", 580);
-      const restorable = sections.filter(s => s.key && s.restorable);
+      // Yalnız bu yedekte olanlar (yerel yedek adıyla, getirilmiş yedek başlığıyla bildirir): olmayanın verisi silinip yerine bir şey konmazdı.
+      const inside = point.eklentiler || [];
+      const restorable = sections.filter(s => s.key && s.restorable && (inside.includes(s.key) || inside.includes(s.title)));
       const needsPhrase = point.yabanci && point.anahtar && !phrase;
 
       const all = new qx.ui.form.RadioButton("Her şey").set({ model: "hepsi" });
-      const one = new qx.ui.form.RadioButton("Yalnız bir eklentinin verisi").set({ model: "one", enabled: restorable.length > 0 });
+      const one = new qx.ui.form.RadioButton("Yalnız bir eklentinin verisi").set({ model: "one", enabled: restorable.length > 0 && !point.yabanci, showToolTipWhenDisabled: true });
+      if (point.yabanci) {
+        one.setToolTipText("Bu yedek başka bir Ankamon'dan; cihaz numaraları farklı olduğundan yalnız «Her şey» geri getirilebilir.");
+      } else if (!restorable.length) {
+        one.setToolTipText("Bu yedekte tek başına geri getirilebilecek eklenti verisi yok.");
+      }
       const group = new qx.ui.form.RadioGroup(all, one);
       const pick = new qx.ui.form.SelectBox().set({ minWidth: 190, enabled: false });
       restorable.forEach(s => pick.add(new qx.ui.form.ListItem(s.title, null, s.key)));
@@ -59,6 +67,11 @@ qx.Class.define("ankamon.ui.backup.ConfirmWindow", {
       win.add(text);
       const understood = new qx.ui.form.CheckBox("");
       win.add(understood);
+      const stuck = !!last && last.evre === "hata" && !!(last.sonuc || {}).yedeksiz_olur;
+      const unsafe = new qx.ui.form.CheckBox("Şu anki durum yedeklenemezse de dön").set({ visibility: "excluded" });
+      unsafe.setToolTip(ankamon.ui.ToolTipPolicy.wrapped("Son denemede şu anki veriler okunamadığı için durulmuştu; disk ya da veritabanı bozuk olabilir. " +
+        "İşaretlerseniz yine de dönülür. Şu anki veriler listeye yedek olarak girmez, yalnız 7 gün bu bilgisayarda ayrıca saklanır."));
+      win.add(unsafe);
       const form = new ankamon.ui.Form();
       if (needsPhrase) {
         form.password("phrase", "Kurtarma parolası", "boş bırakılırsa cihazlara erişim anahtarı gelmez")
@@ -85,6 +98,8 @@ qx.Class.define("ankamon.ui.backup.ConfirmWindow", {
         text.setValue(s ? this.__one(s, when) : this.__all(point, when));
         understood.setLabel(s ? `${s.title} verisinin şu anki hâlinin silineceğini anladım` : `${T.stamp(point.damga)} tarihinden sonraki değişikliklerin gideceğini anladım`);
         understood.setValue(false);
+        unsafe.setVisibility(stuck && !s ? "visible" : "excluded");
+        unsafe.setValue(false);
         go.setLabel(`<span style="white-space:nowrap">${T.icon("undo")} ${s ? "Geri getir" : "Yedeğe dön"}</span>`);
         ready();
       };
@@ -98,7 +113,7 @@ qx.Class.define("ankamon.ui.backup.ConfirmWindow", {
       go.addListener("execute", async () => {
         const s = section();
         const res = await T.busy([go, cancel], status, "Başlatılıyor…", () => ankamon.io.Api.post("/restore/start", {
-          source, stamp: point.damga, scope: s ? s.key : "hepsi", password: password.getValue(),
+          source, stamp: point.damga, scope: s ? s.key : "hepsi", password: password.getValue(), without_safety: !s && !!unsafe.getValue(),
           phrase: phrase || (needsPhrase ? form.getField("phrase").getValue() || "" : "")
         }));
         if (res !== undefined) {
@@ -118,7 +133,7 @@ qx.Class.define("ankamon.ui.backup.ConfirmWindow", {
           "Şu anki durum yedeklenir. Yedeklenemezse işlem durur, hiçbir şey değişmez.",
           "Bu tarihten sonra eklenen ve değiştirilen <b>her şey gider</b>: cihazlar, kullanıcılar, ayarlar, loglar, ölçümler.",
           point.yabanci ? "Bundan sonra eski Ankamon'daki kullanıcılarla girilir. <b>ankamon</b> hesabının parolası şimdiki gibi kalır."
-            : "<b>ankamon</b> parolanız şimdiki gibi kalır; öteki kullanıcıların parolaları o tarihteki hâline döner.",
+            : "Herkesin parolası şimdiki gibi kalır. O tarihten sonra kapattığınız ya da sildiğiniz kullanıcılar kapalı gelir; yetkiler o tarihteki hâline döner.",
           "Bekleyen görevler iptal edilir; cihazlarda çalıştırılmaz.",
           "Ankamon birkaç dakika kapalı kalır, bütün oturumlar kapanır."
         ].concat(point.yabanci ? ["Eski Ankamon hâlâ çalışıyorsa kapatın; iki Ankamon aynı cihazları yönetmesin."] : [])

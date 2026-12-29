@@ -55,8 +55,9 @@ qx.Class.define("ankamon.ui.backup.StatusTab", {
     this.set({ layout: new qx.ui.layout.VBox(10), padding: 8 });
     const T = ankamon.ui.backup.Text;
     const hero = this.__hero = new ankamon.ui.SectionCard({ icon: "shield", title: "Yükleniyor…" });
-    hero.addHeadSpace();
-    const run = this.__run = hero.addToHead(T.button("Şimdi yedekle", "archive"));
+    const run = this.__run = hero.addToHead(T.button("Şimdi yedekle", "archive", page.canManage()
+      ? "Ayarlar, kayıtlar, loglar, ölçümler ve dosyalar birlikte yedeklenir. Ankamon bu sırada çalışmaya devam eder."
+      : "Yedek almak için bu ekranda «Yönetir» yetkisi gerekir."));
     run.addListener("execute", () => this.__backup());
     const more = hero.addToHead(T.button("Ayrıntılar…", null, "Yedek saati, kaç yedek saklanacağı ve yedeğe girmeyenler"));
     more.addListener("execute", () => ankamon.ui.backup.DetailsWindow.open(page));
@@ -70,7 +71,7 @@ qx.Class.define("ankamon.ui.backup.StatusTab", {
     [["here", "disk", "Bu bilgisayarda"], ["away", "server", "Başka yerde"], ["phrase", "key", "Kurtarma parolası"]].forEach(([key, icon, title], column) => {
       const card = new ankamon.ui.SectionCard({ icon, title }).set({ allowGrowY: true, width: 300, minWidth: 200 });
       const text = T.label("", { selectable: true });
-      const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8));
+      const bar = new qx.ui.container.Composite(new qx.ui.layout.Flow(8, 8));   // dar ekranda düğmeler alt satıra iner
       card.add(text, { flex: 1 });
       card.add(bar);
       cards.add(card, { row: 0, column });
@@ -84,7 +85,6 @@ qx.Class.define("ankamon.ui.backup.StatusTab", {
     this.__table = page._createTable([
       { id: "title", label: "Bölüm", width: 200 },
       { id: "at", label: "Son yedek", width: 230 },
-      { id: "size", label: "Boyut", width: 100 },
       { id: "state", label: "Durum", choices: true, cellHint: row => this.__hints[row[0]] || null }
     ], { prefsKey: "backups.sections.columns", filterable: true });
     this.add(this.__table, { flex: 1 });
@@ -104,7 +104,7 @@ qx.Class.define("ankamon.ui.backup.StatusTab", {
       const T = ankamon.ui.backup.Text;
       const F = ankamon.util.Format;
       const points = data.points || [];
-      const good = points.find(p => p.saglam);
+      const good = points.find(p => p.saglam && !p.ileri) || points.find(p => p.saglam);   // ileri: saat yanlışken alınmış
       const copy = data.restore.kopya || {};
       const target = data.restore.hedef;
       const running = (data.status || {}).running;
@@ -115,9 +115,7 @@ qx.Class.define("ankamon.ui.backup.StatusTab", {
 
       const manage = this.__page.canManage();
       const busy = !!running || Date.now() - this.__asked < 15000;
-      this.__run.setEnabled(manage && !busy);
-      this.__run.setToolTip(ankamon.ui.ToolTipPolicy.wrapped(manage ? "Ayarlar, kayıtlar, loglar, ölçümler ve dosyalar birlikte yedeklenir. Ankamon bu sırada çalışmaya devam eder."
-        : "Yedek almak için bu ekranda «Yönetir» yetkisi gerekir."));
+      this.__run.setEnabled(manage && !busy && !data.restoring);
 
       const sound = points.filter(p => p.saglam);
       const total = Object.entries(data.files || {}).reduce((sum, entry) => sum + (entry[0] === "home" ? 0 : entry[1].bytes || 0), 0);
@@ -135,7 +133,7 @@ qx.Class.define("ankamon.ui.backup.StatusTab", {
         const [label, hint] = S[s.state];
         this.__hints[i] = [hint, s.notes.length ? `Yedeğe girmeyen: ${s.notes.join(" · ")}` : "", s.with.length ? `Birlikte dönenler: ${s.with.join(", ")}` : "",
           s.key ? "" : "Kullanıcılar, cihazlar, ayarlar, görevler, loglar, ölçümler ve dosyalar."].filter(Boolean).join("\n");
-        return [i, s.title, s.at ? T.dateAgo(s.at) : "—", s.bytes ? F.bytes(s.bytes) : "—", running === "full" && s.state !== "empty" ? "Yedekleniyor" : label];
+        return [i, s.title, s.at ? T.dateAgo(s.at) : "—", running === "full" && s.state !== "empty" ? "Yedekleniyor" : label];
       });
       this.__table.getTableModel().setData(rows);
     },
@@ -145,28 +143,30 @@ qx.Class.define("ankamon.ui.backup.StatusTab", {
       const now = Date.now() / 1000;
       const last = (data.status || {}).full;
       const failed = last && last.at && !last.ok && (!good || last.at > good.alindi);
-      const newest = points[0];
+      const newest = points.find(p => !p.ileri) || points[0];
       const damaged = newest && !newest.saglam ? newest.ileti || "denetimden geçmedi" : "";
-      const reason = failed ? last.message : damaged;
+      const reason = failed ? T.reason(last.message) : damaged && "son yedek denetimden geçmedi (ayrıntısı Geri dön sekmesinde)";
+      const copied = points.find(p => p.damga === copy.son_damga);
+      const copyLate = !!good && !!copy.son_damga && good.alindi - (copied ? copied.alindi : copy.son_zaman || 0) > this.constructor.COPY_LATE_S;
       const when = good ? T.dateAgo(good.alindi) : "yok";
       let [tone, title, text] = ["ok", "Verileriniz güvende", `Son yedek: ${when} · Başka yerdeki kopya: ${T.stamp(copy.son_damga)}`];
-      if (!data.status && !points.length && !data.restore.hazir) {
+      if (!data.restore.hazir) {
         [tone, title, text] = ["info", "Yedek durumu okunamıyor", "Yedekleme hizmeti yanıt vermiyor. Sistem ▸ Altyapı ▸ Servisler'e bakın."];
       } else if (!data.policy.full.enabled) {
         [tone, title, text] = ["bad", "Otomatik yedek kapalı", `Son sağlam yedek: ${when}. Ayrıntılar'dan açın.`];
       } else if (reason || (good && now - good.alindi > this.constructor.LATE_S)) {
-        [tone, title, text] = ["bad", "Yedek alınamıyor", `Son sağlam yedek: ${when}. Neden: ${reason || "yedekleme iki gündür çalışmadı"}`];
+        [tone, title, text] = ["bad", "Yedek alınamıyor", `Son sağlam yedek: ${when}. Neden: ${reason || `yedekleme ${T.days(good.alindi)} gündür çalışmadı`}.`];
       } else if (!good) {
         [tone, title, text] = ["info", "Henüz yedek yok", `İlk yedek kendiliğinden alınacak: ${T.date(data.next)}`];
       } else if (!target) {
         [tone, title, text] = ["warn", "Yedek var, ama yalnız bu bilgisayarda", `Son yedek: ${when}. Bu bilgisayar bozulursa yedekler de kaybolur.`];
-      } else if (!copy.son_damga || (copy.ilk_hata && now - copy.ilk_hata > this.constructor.COPY_LATE_S)) {
+      } else if (!copy.son_damga || copyLate || (copy.ilk_hata && now - copy.ilk_hata > this.constructor.COPY_LATE_S)) {
         [tone, title, text] = ["warn", copy.son_damga ? "Yedek var, ama başka yerdeki kopya eski" : "Yedek var, ama başka yerde kopyası henüz yok",
           `Son yedek: ${when} · Son kopya: ${T.stamp(copy.son_damga)}`];
       }
       if (running) {
         const names = { config: "ayarlar ve kayıtlar", full: "bütün veriler", files: "dosyalar", denetim: "denetleniyor" };
-        text = `Yedekleniyor: ${names[running] || running}`;
+        [tone, title, text] = [tone === "ok" ? "ok" : "info", tone === "ok" ? title : "Yeni yedek alınıyor", `Yedekleniyor: ${names[running] || running}`];
       } else if (Date.now() - this.__asked < 15000) {
         text = "Yedekleme başlıyor…";
       }
@@ -178,9 +178,13 @@ qx.Class.define("ankamon.ui.backup.StatusTab", {
       const T = ankamon.ui.backup.Text;
       const F = ankamon.util.Format;
       const owner = data.owner;
+      if (!data.restore.hazir) {
+        this.__card("away", "info", "Şu an okunamıyor.", []);
+        return;
+      }
       const edit = () => ankamon.ui.backup.TargetWindow.open(data.restore, () => this.__page.refresh());
       if (!target) {
-        this.__card("away", "warn", "Kopya yok. Bu bilgisayar bozulur ya da çalınırsa yedekler de gider.",
+        this.__card("away", "warn", "Kopya yok. Bu bilgisayar bozulur ya da çalınırsa yedekler de gider." + (owner ? "" : ` ${T.OWNER_ACTION}`),
           owner ? [["Kopya yeri ekle…", "Ağdaki bir bilgisayara ya da ağ diskine her gece kendiliğinden kopya gönderilir.", edit]] : []);
         return;
       }
@@ -191,7 +195,7 @@ qx.Class.define("ankamon.ui.backup.StatusTab", {
       if (copy.suruyor) {
         [tone, text] = ["info", `${place}<br>Kopya gönderiliyor, %${copy.yuzde || 0}`];
       } else if (copy.hata) {
-        const old = Date.now() / 1000 - (copy.ilk_hata || 0) > 86400;
+        const old = Date.now() / 1000 - (copy.ilk_hata || 0) > this.constructor.COPY_LATE_S;
         [tone, text] = [old ? "bad" : "warn", old ? `${place}<br>${T.days(copy.ilk_hata)} gündür kopya gönderilemiyor. ${T.esc(copy.hata)}`
           : `${place}<br>Son deneme başarısız: ${T.esc(copy.hata)} Kendiliğinden yeniden denenecek.`];
         if (this.__page.canManage()) {
@@ -208,12 +212,14 @@ qx.Class.define("ankamon.ui.backup.StatusTab", {
       const P = ankamon.ui.backup.PhraseWindow;
       const state = data.restore.parola || { durum: "yok" };
       const done = () => this.__page.refresh();
-      if (state.durum === "var") {
+      if (!data.restore.hazir) {
+        this.__card("phrase", "info", "Şu an okunamıyor.", []);
+      } else if (state.durum === "var") {
         this.__card("phrase", "ok", `Belirlendi: ${T.date(state.zaman)}. Yazılı bir kopyasını ayrı bir yerde tutun.`,
           data.owner ? [["Göster / yazdır…", null, () => P.show()], ["Değiştir…", null, () => P.open(true, done)]] : []);
       } else {
         this.__card("phrase", "warn", state.durum === "yeniden" ? "Yeniden girin. Cihaz güveni'nde belirlenen parola yedekler için de gerekiyor."
-          : "Belirlenmedi. Yedekler başka yere kopyalanamaz ve indirilemez.", data.owner ? [[state.durum === "yeniden" ? "Gir…" : "Belirle…", null, () => P.open(false, done)]] : []);
+          : "Belirlenmedi. Yedekler başka yere kopyalanamaz ve indirilemez." + (data.owner ? "" : ` ${T.OWNER_ACTION}`), data.owner ? [[state.durum === "yeniden" ? "Gir…" : "Belirle…", null, () => P.open(false, done)]] : []);
       }
     },
 

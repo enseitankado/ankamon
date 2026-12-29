@@ -37,7 +37,7 @@ qx.Class.define("ankamon.ui.backup.SourceWindow", {
     open(page, restore, fetched) {
       const T = ankamon.ui.backup.Text;
       const D = ankamon.ui.Dialog;
-      const known = !!restore.hedef && restore.parola.durum === "var";
+      const known = !!restore.hedef && (restore.parola || {}).durum === "var";
       const win = D.window("Kopya yerinden al", 600);
       const intro = T.label(known ? `<b>${T.esc(restore.hedef.yer)}</b>` : "Eski Ankamon'un yedek kopyalarının durduğu yeri ve kurtarma parolasını yazın.");
       win.add(intro);
@@ -75,7 +75,7 @@ qx.Class.define("ankamon.ui.backup.SourceWindow", {
       table.getSelectionModel().addListener("changeSelection", () => take.setEnabled(!!chosen()));
 
       const browse = async () => {
-        const res = await T.busy([list, take], status, "Kopyalar listeleniyor…", () => ankamon.io.Api.post("/restore/browse", source()));
+        const res = await T.busy([list, take], status, "Kopyalar listeleniyor…", () => ankamon.io.Api.post("/restore/browse", source()), false);
         if (res === undefined || gone) {
           return;
         }
@@ -99,13 +99,20 @@ qx.Class.define("ankamon.ui.backup.SourceWindow", {
           await ankamon.io.Api.post("/restore/fetch", Object.assign({ set: row.set, stamp: row.damga }, from));
           await this.wait(row.damga, percent => !gone && status.set({ textColor: "app-muted", value: `${ankamon.ui.JobSpinner.html()} Getiriliyor… %${percent}`, visibility: "visible" }), () => gone);
           return true;
-        });
+        }, false);   // getirme sürerken pencere kapatılabilir; gelen yedek listede görünür
         if (ok && !gone) {
           win.close();
           fetched(row.damga, from.phrase || null);
         }
       });
       D.buttons(win, [cancel, list, take]);
+      if (!known) {
+        ankamon.ui.WindowEnterSave.attach(win, list);
+        win.setUserData("escDirty", () => {
+          const v = target.values();
+          return !gone && !!(v.adres || v.kullanici || v.parola || secret.getValue());
+        });
+      }
       win.open();
       if (known) {
         browse();

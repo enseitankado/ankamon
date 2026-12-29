@@ -50,11 +50,11 @@ qx.Class.define("ankamon.ui.backup.RestoreTab", {
     const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8));
     this.__go = T.button("Bu yedeğe dön…", "undo");
     this.__go.addListener("execute", () => this.__restore());
-    this.__get = T.button("İndir", "download", "Yedeği tek dosya olarak indirir. Dosya kurtarma parolasıyla kilitlidir; yeni bilgisayarda bu dosyayla geri dönülür.");
+    this.__get = T.button("İndir", "download");
     this.__get.addListener("execute", () => this.__download());
-    this.__file = T.button("Yedek dosyasından dön…", "upload", "Daha önce indirdiğiniz .ankamon dosyasını yükler.");
+    this.__file = T.button("Yedek dosyasından dön…", "upload");
     this.__file.addListener("execute", () => ankamon.ui.backup.UploadWindow.open((stamp, phrase) => this.__opened(stamp, phrase)));
-    this.__away = T.button("Kopya yerinden al…", "server", "Başka yerdeki kopyaları listeler. Yeni bilgisayara geçerken kullanılır.");
+    this.__away = T.button("Kopya yerinden al…", "server");
     this.__away.addListener("execute", () => ankamon.ui.backup.SourceWindow.open(page, this.__data.restore, (stamp, phrase) => this.__opened(stamp, phrase)));
     [this.__go, this.__get, this.__file, this.__away].forEach(b => bar.add(b));
     this.add(bar);
@@ -62,12 +62,12 @@ qx.Class.define("ankamon.ui.backup.RestoreTab", {
     const S = ankamon.theme.SemanticColor;
     const hint = key => row => (this.__rows[row[0]] || {})[key] || null;
     this.__table = page._createTable([
-      { id: "at", label: "Yedek", width: 220 },
-      { id: "how", label: "Nasıl alındı", width: 160, choices: true, cellHint: hint("howHint") },
-      { id: "where", label: "Nerede", width: 150, choices: true, cellHint: hint("whereHint") },
-      { id: "contents", label: "İçindekiler", width: 210 },
-      { id: "size", label: "Boyut", width: 100 },
-      { id: "state", label: "Durum", choices: true, cellHint: hint("stateHint") }
+      { id: "at", label: "Yedek", width: 140 },
+      { id: "state", label: "Durum", width: 150, choices: true, cellHint: hint("stateHint") },
+      { id: "how", label: "Nasıl alındı", width: 145, choices: true, cellHint: hint("howHint") },
+      { id: "where", label: "Nerede", width: 170, choices: true, cellHint: hint("whereHint") },
+      { id: "size", label: "Boyut", width: 80 },
+      { id: "contents", label: "İçindekiler" }
     ], { prefsKey: "backups.points.columns", filterable: true });
     const paint = new qx.ui.table.cellrenderer.Conditional();
     paint.addRegex("^Bozuk", null, S.live("bad"), null, null);
@@ -95,11 +95,13 @@ qx.Class.define("ankamon.ui.backup.RestoreTab", {
     __away: null,
     __table: null,
     __empty: null,
+    __packing: false,
 
     /** @param data {Map} GET /api/backups */
     show_(data) {
       const T = ankamon.ui.backup.Text;
       const F = ankamon.util.Format;
+      const keep = this.__chosen();   // __rows değişmeden: tablo eski listenin sırasını taşıyor
       this.__data = data;
       const copies = (data.restore.kopya || {}).noktalar || [];
       const away = new Set(copies.map(c => c.damga));
@@ -117,15 +119,16 @@ qx.Class.define("ankamon.ui.backup.RestoreTab", {
       const opened = (data.restore.acilan || []).map(p => row(Object.assign({ eksik: (p.eklentiler || []).filter(t => !titles.includes(t)) }, p), "acilan",
         "Buraya getirildi", "Kopya yerinden ya da dosyadan alındı. Kullanılmazsa 24 saat sonra silinir."));
       this.__rows = opened.concat(
-        local.map(p => row(p, "yerel", away.has(p.damga) ? "İkisinde de" : "Bu bilgisayarda", away.has(p.damga) ? `Bu bilgisayarda ve ${place}` : null)),
+        local.map(p => row(p, "yerel", away.has(p.damga) ? "Burada ve başka yerde" : "Bu bilgisayarda", away.has(p.damga) ? `Bu bilgisayarda ve ${place}` : null)),
         copies.filter(c => !here.has(c.damga)).map(c => row(c, "kopya", "Başka yerde", place))
       ).sort((a, b) => (a.point.damga < b.point.damga ? 1 : -1));
 
-      const keep = this.__chosen();
-      this.__table.getTableModel().setData(this.__rows.map((r, i) => [i, T.stamp(r.point.damga), r.how, r.where, T.contents(r.point.satirlar),
-        F.bytes(r.point.boyut || 0), r.state]));
+      this.__table.getTableModel().setData(this.__rows.map((r, i) => [i, T.stamp(r.point.damga), r.state, r.how, r.where,
+        F.bytes(r.point.boyut || 0), T.contents(r.point.satirlar)]));
       const again = keep ? this.__rows.findIndex(r => r.point.damga === keep.point.damga && r.source === keep.source) : -1;
-      if (again >= 0) {
+      if (again < 0) {
+        this.__table.getSelectionModel().resetSelection();
+      } else {
         const model = this.__table.getTableModel();
         for (let i = 0; i < model.getRowCount(); i++) {
           if (model.getValue(0, i) === again) {
@@ -149,8 +152,10 @@ qx.Class.define("ankamon.ui.backup.RestoreTab", {
       }
       const ok = last.evre === "bitti";
       const r = last.sonuc || {};
+      this.__last.setToolTipText(ok || !last.ayrinti ? null : last.ayrinti);
       this.__last.setValue(`<span style="color:${ankamon.theme.SemanticColor.status(ok ? "ok" : "warn")}">${T.icon(ok ? "check" : "warning")}</span> ` +
-        `${T.date(last.bitti)} — ${ok ? T.esc(last.ileti) : `Yedeğe dönülemedi, önceki durum korundu. Neden: ${T.esc(last.ileti)}`}` +
+        `${T.date(last.bitti)}: ${ok ? (last.kapsam === "hepsi" ? `${T.stamp(last.damga)} tarihli yedeğe dönüldü.` : `${T.esc(last.baslik)} verisi ${T.stamp(last.damga)} tarihli yedekten geri getirildi.`) : `Yedeğe dönülemedi, önceki durum korundu. Neden: ${T.esc(last.ileti)}${last.ayrinti ? " (ham ileti ipucunda)" : ""}`}` +
+        (ok && r.kapali_hesap ? ` ${r.kapali_hesap} kullanıcı kapalı geldi.` : "") +
         (ok && r.gorev ? ` ${r.gorev} bekleyen görev iptal edildi.` : "") +
         (ok && r.okunamayan_parola ? ` ${r.okunamayan_parola} kayıtlı parola okunamıyor; ilgili ayarlarda yeniden girin.` : "") +
         (ok && r.yeni_sunucu && !r.anahtar ? " Cihazlara erişim anahtarı gelmedi; cihazlara erişimi yeniden tanımlayın." : ""));
@@ -168,10 +173,15 @@ qx.Class.define("ankamon.ui.backup.RestoreTab", {
       const T = ankamon.ui.backup.Text;
       const row = this.__chosen();
       const owner = !!(this.__data && this.__data.owner);
-      const why = !owner ? T.OWNER_ONLY : !row ? "Önce listeden bir yedek seçin." : !row.usable ? row.stateHint : "";
+      const why = !owner ? T.OWNER_ONLY : !this.__data.restore.hazir ? "Yedekleme hizmeti yanıt vermiyor. Sistem ▸ Altyapı ▸ Servisler'e bakın."
+        : this.__data.restoring ? "Şu an bir yedeğe dönülüyor." : !row ? "Önce listeden bir yedek seçin." : !row.usable ? row.stateHint : "";
       this.__go.set({ enabled: !why, toolTipText: why || "Seçili yedeğe dönmek için onay penceresini açar." });
-      this.__get.setEnabled(owner && !!row && row.usable && row.source !== "kopya");
-      [this.__file, this.__away].forEach(b => b.setEnabled(owner));
+      const ready = owner && this.__data.restore.hazir && !this.__data.restoring;
+      this.__get.set({ enabled: ready && !!row && row.usable && row.source !== "kopya" && !this.__packing, toolTipText: why
+        || (row.source === "kopya" ? "Bu yedek başka yerde duruyor; önce «Bu yedeğe dön…» ile getirin."
+          : "Yedeği tek dosya olarak indirir. Dosya kurtarma parolasıyla kilitlidir; yeni bilgisayarda bu dosyayla geri dönülür.") });
+      this.__file.set({ enabled: ready, toolTipText: ready ? "Daha önce indirdiğiniz .ankamon dosyasını yükler." : why });
+      this.__away.set({ enabled: ready, toolTipText: ready ? "Başka yerdeki kopyaları listeler. Yeni bilgisayara geçerken kullanılır." : why });
     },
 
     __menu() {
@@ -186,8 +196,8 @@ qx.Class.define("ankamon.ui.backup.RestoreTab", {
         b.addListener("execute", fn);
         menu.add(b);
       };
-      item("Bu yedeğe dön…", "undo", row.usable, () => this.__restore());
-      item("İndir", "download", row.usable && row.source !== "kopya", () => this.__download());
+      item("Bu yedeğe dön…", "undo", this.__go.getEnabled(), () => this.__restore());
+      item("İndir", "download", this.__get.getEnabled(), () => this.__download());
       if (row.source === "acilan") {
         item("Listeden kaldır", "trash", true, async () => {
           try {
@@ -211,7 +221,7 @@ qx.Class.define("ankamon.ui.backup.RestoreTab", {
     },
 
     __confirm(row) {
-      ankamon.ui.backup.ConfirmWindow.open(row.point, row.source, this.__data.sections, this.__phrases[row.point.damga] || null);
+      ankamon.ui.backup.ConfirmWindow.open(row.point, row.source, this.__data.sections, this.__phrases[row.point.damga] || null, this.__data.restore.son);
     },
 
     async __fetchThenConfirm(row) {
@@ -258,6 +268,9 @@ qx.Class.define("ankamon.ui.backup.RestoreTab", {
 
     async __download() {
       const row = this.__chosen();
+      if (!row || this.__packing) {
+        return;
+      }
       if (this.__data.restore.parola.durum !== "var") {
         ankamon.ui.backup.PhraseWindow.open(false, async () => {
           await this.__page.refresh();
@@ -266,6 +279,8 @@ qx.Class.define("ankamon.ui.backup.RestoreTab", {
         return;
       }
       const toast = ankamon.ui.Toast.show("Yedek dosyası hazırlanıyor…", { kind: "info", sticky: true });
+      this.__packing = true;
+      this.__sync();
       try {
         const { file } = await ankamon.io.Api.post("/restore/package", { source: row.source, stamp: row.point.damga });
         ankamon.ui.DiskUsageTab.download(`/api/restore/package?file=${encodeURIComponent(file)}`, file);
@@ -273,6 +288,10 @@ qx.Class.define("ankamon.ui.backup.RestoreTab", {
         ankamon.ui.Dialog.error(e);
       } finally {
         ankamon.ui.Toast.hideToast(toast);
+        this.__packing = false;
+        if (!this.isDisposed()) {
+          this.__sync();
+        }
       }
     }
   }

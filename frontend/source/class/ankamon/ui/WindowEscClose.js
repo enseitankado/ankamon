@@ -49,7 +49,7 @@ qx.Class.define("ankamon.ui.WindowEscClose", {
 
   statics: {
     /** Bu etiketle başlayan bir düğmesi olan pencere "kaydedilecek veri" taşır. */
-    SAVE_LABELS: /^(Kaydet|Ekle|Uygula|Oluştur|Gönder|Değiştir|Güncelle)/,
+    SAVE_LABELS: /^(Kaydet|Dene ve kaydet|Ekle|Uygula|Oluştur|Gönder|Değiştir|Güncelle)/,
     /** Bu ipucuyla başlayan alanlar süzgeçtir, veri değil. */
     FILTER_HINT: /^(Süz|Ara\b|Ara…)/,
 

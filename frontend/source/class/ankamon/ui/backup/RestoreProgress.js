@@ -40,6 +40,8 @@ qx.Class.define("ankamon.ui.backup.RestoreProgress", {
     __last: null,
     __busy: false,
     __closed: null,
+    __cancelling: null,
+    __owner: false,
 
     /** @return {Promise<Map|null|undefined>} durum; null = hiç geri dönüş yok; undefined = ulaşılamadı */
     async read() {
@@ -51,15 +53,17 @@ qx.Class.define("ankamon.ui.backup.RestoreProgress", {
       }
     },
 
-    /** Süren geri dönüş varsa pencereyi açar (sayfa yenilendiyse ya da başka sekmeden başlatıldıysa). */
-    async resume() {
-      if (this.__win) {
-        return;
-      }
+    /**
+     * Süren geri dönüş varsa pencereyi açar (sayfa yenilendiyse ya da başka sekmeden başlatıldıysa); kullanıcı gizlediyse açmaz.
+     * @param owner {Boolean} ankamon hesabı mı (yalnız o vazgeçebilir) @return {Promise<Boolean>} geri dönüş sürüyor
+     */
+    async resume(owner) {
       const s = await this.read();
-      if (s && this.ACTIVE.includes(s.evre) && this.__closed !== s.id) {
-        this.open(false);
+      const active = !!s && this.ACTIVE.includes(s.evre);
+      if (active && !this.__win && this.__closed !== s.id) {
+        this.open(owner);
       }
+      return active;
     },
 
     /** Şu an veriler değiştiriliyor (Ankamon kapalı) ya da bu sekmede ilerleme penceresi açık mı. @return {Promise<Boolean>} */
@@ -89,10 +93,13 @@ qx.Class.define("ankamon.ui.backup.RestoreProgress", {
         ? `<b>${ankamon.ui.backup.Text.esc(s.ileti)}</b><br>Bütün oturumlar bu yüzden kapandı; yeniden giriş yapın.` : null;
     },
 
-    open() {
+    /** @param owner {Boolean} vazgeçebilir mi */
+    open(owner) {
       if (this.__win) {
         return;
       }
+      this.__owner = !!owner;
+      this.__closed = null;
       const T = ankamon.ui.backup.Text;
       const D = ankamon.ui.Dialog;
       this.__last = null;
@@ -103,9 +110,11 @@ qx.Class.define("ankamon.ui.backup.RestoreProgress", {
       ui.cancel = T.button("Vazgeç").set({ enabled: false });
       ui.cancel.addListener("execute", async () => {
         ui.cancel.setEnabled(false);
+        this.__cancelling = this.__last && this.__last.id;
         try {
           await ankamon.io.Api.post("/restore/cancel");
         } catch (e) {
+          this.__cancelling = null;
           D.error(e);
         }
       });
@@ -156,12 +165,13 @@ qx.Class.define("ankamon.ui.backup.RestoreProgress", {
       ui.steps.setValue(s.adimlar.map(a => `<div style="padding:3px 0;${a.durum === "bekliyor" ? "opacity:.55" : ""}">` +
         `<span style="display:inline-block;width:1.7em">${mark[a.durum] || "·"}</span>${a.durum === "suruyor" ? `<b>${T.esc(a.metin)}</b>` : T.esc(a.metin)}` +
         `${a.ayrinti ? ` <span style="opacity:.7">— ${T.esc(a.ayrinti)}</span>` : ""}</div>`).join(""));
-      ui.cancel.setVisibility(active && s.evre === "hazirlik" && s.kapsam === "hepsi" ? "visible" : "excluded");
-      ui.cancel.setEnabled(!!s.vazgecilebilir);
+      const cancelling = this.__cancelling === s.id;
+      ui.cancel.setVisibility(active && this.__owner && s.evre === "hazirlik" && s.kapsam === "hepsi" ? "visible" : "excluded");
+      ui.cancel.setEnabled(!!s.vazgecilebilir && !cancelling);
       const what = `<b style="font-size:15px">${T.esc(s.kapsam === "hepsi" ? T.stamp(s.damga) + " tarihli yedeğe dönülüyor" : s.baslik + " verisi geri getiriliyor")}</b>`;
       if (active) {
         ui.title.setValue(what);
-        ui.note.setValue(s.evre === "hazirlik" || s.kapsam !== "hepsi" ? "Ankamon şimdilik çalışıyor." + (s.kapsam === "hepsi" ? " İsterseniz vazgeçebilirsiniz." : "")
+        ui.note.setValue(cancelling && s.evre === "hazirlik" ? "<b>Vazgeçiliyor…</b> Süren adım bitince durur." : s.evre === "hazirlik" || s.kapsam !== "hepsi" ? "Ankamon şimdilik çalışıyor." + (s.kapsam === "hepsi" && this.__owner ? " İsterseniz vazgeçebilirsiniz." : "")
           : (/dönülüyor/.test(s.ileti || "") ? `<b>${T.esc(s.ileti)}</b> ` : "") + "Bilgisayarı kapatmayın. Elektrik kesilirse Ankamon açılınca önceki duruma kendiliğinden döner.");
         return;
       }
@@ -183,11 +193,15 @@ qx.Class.define("ankamon.ui.backup.RestoreProgress", {
         ui.note.setValue([
           r.gorev ? `${r.gorev} bekleyen görev iptal edildi.` : "",
           r.zamanlama ? `«Cihaz açılınca» çalışacak ${r.zamanlama} zamanlanmış görev durduruldu; gerekiyorsa yeniden açın.` : "",
+          r.kapali_hesap ? `Sonradan kapattığınız ya da sildiğiniz ${r.kapali_hesap} kullanıcı kapalı geldi; gerekiyorsa Kullanıcılar'dan açın.` : "",
+          r.yeni_sunucu && r.hesap ? `Eski Ankamon'daki ${r.hesap} kullanıcı da geldi; artık girmemesi gereken varsa Kullanıcılar'dan kapatın.` : "",
           "Bu tarihten sonra eklenen cihazları yeniden onaylamanız gerekebilir.",
           r.yeni_sunucu && !r.anahtar ? "<b>Cihazlara erişim anahtarı gelmedi</b>; cihazlara erişimi yeniden tanımlamanız gerekir (Ayarlar ▸ Cihaz erişimi)." : "",
           r.yeni_sunucu ? "Eski Ankamon hâlâ çalışıyorsa kapatın; iki Ankamon aynı cihazları yönetmesin." : "",
           (r.saklama || []).map(T.esc).join(" "),
-          "Önceki durum Geri dön listesinde «Geri dönmeden önce» adıyla duruyor."
+          r.hesap_okunamadi ? "Şu anki kullanıcı kayıtları okunamadı; herkes yedekteki parolasıyla girer." : "",
+          r.yedeksiz ? "Önceki durum yedeklenemedi; eski veriler 7 gün bu bilgisayarda saklanır. Gerekirse bu sürede destek alın."
+            : "Önceki durum Geri dön listesinde «Geri dönmeden önce» adıyla duruyor."
         ].filter(Boolean).join("<br>"));
         ui.close.setLabel("Giriş ekranına git");
         this.__win.addListener("close", () => window.location.reload());
@@ -204,11 +218,12 @@ qx.Class.define("ankamon.ui.backup.RestoreProgress", {
       } else if (s.evre === "geri-alinamadi") {
         this.__win.setCaption("Ankamon açılamadı");
         ui.title.setValue(title("bad", "Ankamon açılamadı."));
-        ui.note.setValue(`Verileriniz ve yedekleriniz diskte duruyor. Bilgisayarı yeniden başlatmayın, destek alın.<br>Neden: ${T.esc(s.ileti)}<br>Kayıt no: ${T.esc(s.id)}`);
+        ui.note.setValue(`Verileriniz ve yedekleriniz diskte duruyor. Bilgisayarı yeniden başlatın: açılırken önceki duruma dönülür. Düzelmezse destek alın.<br>Neden: ${T.esc(s.ileti)}<br>Kayıt no: ${T.esc(s.id)}`);
       } else {
         this.__win.setCaption("Yedeğe dönülemedi");
         ui.title.setValue(title("bad", "Yedeğe dönülemedi."));
-        ui.note.setValue(`${s.evre === "geri-alindi" ? "Önceki duruma dönüldü, veri kaybı yok." : "Hiçbir şey değişmedi."} Neden: ${T.esc(s.ileti)}`);
+        ui.note.setValue(`${s.evre === "geri-alindi" ? "Önceki duruma dönüldü, veri kaybı yok. " : /Hiçbir şey değişmedi/.test(s.ileti) ? "" : "Hiçbir şey değişmedi. "}Neden: ${T.esc(s.ileti)}` +
+          (r.yedeksiz_olur ? "<br>Şu anki veriler okunamıyor; disk ya da veritabanı bozuk olabilir. Yine de dönmek isterseniz yedeği yeniden seçin, açılan pencerede bunun kutusu çıkar." : ""));
       }
       qx.event.message.Bus.dispatchByName("ankamon.backup.changed", s);
     }

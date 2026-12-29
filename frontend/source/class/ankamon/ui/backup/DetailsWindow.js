@@ -65,7 +65,7 @@ qx.Class.define("ankamon.ui.backup.DetailsWindow", {
     const D = ankamon.ui.Dialog;
     const T = ankamon.ui.backup.Text;
     const win = this.__win = D.window("Yedekler — ayrıntılar", 1080);
-    win.add(T.label("<b>Yedek planı</b> — değiştirmek için çift tıklayın"));
+    win.add(T.label("<b>Yedek planı</b>" + (page.canManage() ? " — değiştirmek için çift tıklayın" : "")));
     const table = this.__table = page._createTable([
       { id: "label", label: "Yedek", width: 150 },
       { id: "on", label: "Durum", width: 70 },
@@ -142,8 +142,8 @@ qx.Class.define("ankamon.ui.backup.DetailsWindow", {
       const together = p.files.enabled && p.full.enabled;
       const plan = {
         config: [p.config.enabled, `${p.config.every_hours} saatte bir`, `son ${p.config.keep} yedek`],
-        full: [p.full.enabled, `her gün ${p.full.at}`, `son ${p.full.keep} yedek`],
-        files: together ? [true, `tam yedekle birlikte (${p.full.at})`, `son ${p.full.keep} yedek`] : [p.files.enabled, `her gün ${p.files.at}`, `son ${p.files.keep} yedek`],
+        full: [p.full.enabled, `her gün ${p.full.at}`, `son ${p.full.keep} gün`],
+        files: together ? [true, `tam yedekle birlikte (${p.full.at})`, `son ${p.full.keep} gün`] : [p.files.enabled, `her gün ${p.files.at}`, `son ${p.files.keep} yedek`],
         home: [true, "saatte bir temizlik", `${p.home.keep_hours} saat`],
         pre: [true, "her güncellemede", "son 3 yedek"]
       };
@@ -223,14 +223,14 @@ qx.Class.define("ankamon.ui.backup.DetailsWindow", {
         }
       }
       if ("keep" in p) {
-        spin("keep", "Saklanacak yedek sayısı", p.keep, lim.keep);
+        spin("keep", kind === "full" ? "Kaç gün saklansın" : "Saklanacak yedek sayısı", p.keep, lim.keep);
       }
       if ("keep_hours" in p) {
         spin("keep_hours", "Saklama süresi (saat)", p.keep_hours, lim.keep_hours);
       }
       win.add(form);
       win.add(new qx.ui.basic.Label("Kurulum varsayılanı: " + qx.bom.String.escape(Object.entries(def)
-        .map(([k, v]) => `${{ enabled: "açık", every_hours: "saat aralığı", at: "saat", keep: "adet", keep_hours: "saat" }[k] || k}: ${v === true ? "evet" : v === false ? "hayır" : v}`)
+        .map(([k, v]) => `${{ enabled: "açık", every_hours: "saat aralığı", at: "saat", keep: kind === "full" ? "gün" : "adet", keep_hours: "saat" }[k] || k}: ${v === true ? "evet" : v === false ? "hayır" : v}`)
         .join(", "))).set({ rich: true, wrap: true, textColor: "app-muted" }));
       const save = new qx.ui.form.Button("Kaydet");
       const cancel = new qx.ui.form.Button("Vazgeç");

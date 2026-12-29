@@ -90,16 +90,20 @@ qx.Class.define("ankamon.ui.backup.PhraseWindow", {
           status.set({ textColor: "error", value: problem, visibility: "visible" });
           return;
         }
-        const ok = await T.busy([save, print], status, "Kaydediliyor…",
+        const ok = await T.busy([save, print, cancel], status, "Kaydediliyor…",
           () => ankamon.io.Api.post("/restore/phrase", { phrase, password: mine.getValue() }));
         if (ok === undefined) {
           return;
         }
-        win.close();
         ankamon.ui.Toast.show("Kurtarma parolası kaydedildi.");
         if (printing) {
-          this.print(phrase, null);
+          try {   // kopya yeri de kartta yazsın
+            this.print(phrase, (await ankamon.io.Api.post("/restore/phrase/show", { password: mine.getValue() })).target);
+          } catch (e) {
+            this.print(phrase, null);
+          }
         }
+        win.close();
         if (done) {
           done();
         }
@@ -109,6 +113,25 @@ qx.Class.define("ankamon.ui.backup.PhraseWindow", {
       D.buttons(win, [cancel, print, save]);
       ankamon.ui.WindowEnterSave.attach(win, save);
       win.open();
+    },
+
+    /** Parolanın olup olmadığını kendisi okuyup pencereyi açar (Ayarlar ▸ Cihaz güveni'nden). @param done {Function?} */
+    async openFrom(done) {
+      const D = ankamon.ui.Dialog;
+      try {
+        const data = await ankamon.io.Api.get("/backups");
+        if (!data.owner) {
+          D.alert("Kurtarma parolasını yalnız <b>ankamon</b> hesabı belirler.", "Kurtarma parolası");
+          return;
+        }
+        if (!data.restore.hazir) {
+          D.alert("Yedekleme hizmeti yanıt vermiyor. Sistem ▸ Altyapı ▸ Servisler'e bakın.", "Kurtarma parolası");
+          return;
+        }
+        this.open(data.restore.parola.durum === "var", done);
+      } catch (e) {
+        D.error(e);
+      }
     },
 
     /** Kayıtlı parolayı gösterir (ankamon parolası sorulur). */
@@ -135,21 +158,25 @@ qx.Class.define("ankamon.ui.backup.PhraseWindow", {
       }
     },
 
-    /** Kurtarma kartı: gizli çerçevede yazdırılır, ekranda kalmaz. */
+    /** Kurtarma kartı: gizli çerçevede yazdırılır, ekranda kalmaz. Yeni bilgisayardaki «Kopya yerinden al» penceresinin sorduğu her şey yazar. */
     print(phrase, target) {
       const T = ankamon.ui.backup.Text;
       const frame = document.createElement("iframe");
       frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
       document.body.appendChild(frame);
       const row = (name, value) => `<tr><td>${name}</td><td><b>${T.esc(value)}</b></td></tr>`;
+      const blank = "____________________";
+      const place = target ? row(target.tur === "smb" ? "Paylaşım adresi" : "Sunucu (SFTP)", target.adres + (target.tur === "sftp" ? `, port ${target.port}` : "")) +
+        row("Klasör", target.klasor) + row("Kullanıcı adı", target.kullanici) + row("Bu hesabın parolası", blank)
+        : row("Kopya yeri", "henüz yok; belirleyince kartı yeniden yazdırın");
       const doc = frame.contentDocument;
       doc.open();
       doc.write(`<!doctype html><meta charset="utf-8"><title>Ankamon kurtarma kartı</title><style>body{font:15px/1.5 "Segoe UI",system-ui,sans-serif;margin:40px}` +
         `.c{border:2px solid #222;border-radius:10px;padding:22px 26px;max-width:620px}h1{font-size:21px;margin:0 0 12px}td{padding:3px 16px 3px 0;vertical-align:top}` +
         `.p{font:600 22px/1.4 ui-monospace,Consolas,monospace;letter-spacing:.5px;overflow-wrap:anywhere}</style><div class="c"><h1>Ankamon kurtarma kartı</h1><table>` +
         row("Sunucu", window.location.hostname) + row("Tarih", ankamon.util.Format.dateTime(Date.now())) +
-        `<tr><td>Kurtarma parolası</td><td class="p">${T.esc(phrase)}</td></tr>` + row("Kopya yeri", target || "yok") + "</table>" +
-        "<p>Bilgisayar bozulursa: yeni bilgisayara Ankamon kurun, ankamon hesabıyla girin, Sistem ▸ Yedekler ▸ Geri dön ekranını açın.</p>" +
+        `<tr><td>Kurtarma parolası</td><td class="p">${T.esc(phrase)}</td></tr>` + place + "</table>" +
+        "<p>Bilgisayar bozulursa: yeni bilgisayara Ankamon kurun, ankamon hesabıyla girin, Sistem ▸ Yedekler ▸ Geri dön ▸ «Kopya yerinden al…» ile buradaki bilgileri yazın.</p>" +
         "<p>Bu kâğıdı sunucudan ayrı, kilitli bir yerde saklayın.</p></div>");
       doc.close();
       window.setTimeout(() => {

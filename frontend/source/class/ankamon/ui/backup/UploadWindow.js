@@ -83,7 +83,7 @@ qx.Class.define("ankamon.ui.backup.UploadWindow", {
             }
             return { phrase: true, message: given ? e.message : "" };
           }
-        });
+        }, false);
         if (gone) {
           return;
         }

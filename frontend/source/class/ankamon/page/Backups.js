@@ -45,6 +45,14 @@ qx.Class.define("ankamon.page.Backups", {
     super(user, "Yedekler");
     this.__status = new ankamon.ui.backup.StatusTab(this);
     this.__restore = new ankamon.ui.backup.RestoreTab(this);
+    const T = ankamon.ui.backup.Text;
+    const strip = this.__strip = new qx.ui.container.Composite(new qx.ui.layout.HBox(12).set({ alignY: "middle" }))
+      .set({ padding: [8, 12], backgroundColor: "surface", visibility: "excluded" });
+    strip.add(new qx.ui.basic.Label(`${ankamon.ui.JobSpinner.html()} <b>Bir yedeğe dönülüyor.</b>`).set({ rich: true }));
+    const look = T.button("İlerlemeyi göster");
+    look.addListener("execute", () => ankamon.ui.backup.RestoreProgress.open(this.__data && this.__data.owner));
+    strip.add(look);
+    this.add(strip);
     this.__tabs = new qx.ui.tabview.TabView();
     this.__tabs.add(this.__status);
     this.__tabs.add(this.__restore);
@@ -61,6 +69,7 @@ qx.Class.define("ankamon.page.Backups", {
   },
 
   members: {
+    __strip: null,
     __tabs: null,
     __status: null,
     __restore: null,
@@ -82,18 +91,24 @@ qx.Class.define("ankamon.page.Backups", {
       this.__tabs.setSelection([opts.tab === "restore" ? this.__restore : this.__status]);
       if (opts.target) {
         await this.refresh();
-        if (this.__data && this.__data.owner) {
+        if (this.__data && this.__data.owner && this.__data.restore.hazir) {
           ankamon.ui.backup.TargetWindow.open(this.__data.restore, () => this.refresh());
         }
       }
     },
 
     async _refresh() {
-      const data = this.__data = await ankamon.io.Api.get("/backups");
+      const data = await ankamon.io.Api.get("/backups");
+      // Pencere gizlenmiş olsa da sürdüğü görünür; o sırada yedek alınmaz, başka yedeğe dönülmez.
+      data.restoring = await ankamon.ui.backup.RestoreProgress.resume(data.owner);
+      if (this.isDisposed()) {
+        return;
+      }
+      this.__data = data;
+      this.__strip.setVisibility(data.restoring && !ankamon.ui.backup.RestoreProgress.isOpen() ? "visible" : "excluded");
       this.__status.show_(data);
       this.__restore.show_(data);
       ankamon.ui.backup.DetailsWindow.show_(data);
-      ankamon.ui.backup.RestoreProgress.resume();
     }
   }
 });

@@ -61,7 +61,6 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     this.__testBtn.addListener("execute", () => this.__test());
     this.__topic.addListener("changeValue", () => this.__syncTopic());
     [suggest, this.__saveBtn, this.__testBtn].forEach(b => card.addToHead(b));
-    card.addHeadSpace();
     const help = new qx.ui.form.Button("Yardım").set({ toolTipText: "Nasıl kullanılır? Resimli anlatım." });
     help.addListener("execute", () => ankamon.ui.anomaly.NotifyHelp.open());
     card.addToHead(help);
