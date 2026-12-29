@@ -108,7 +108,9 @@ ext/<ad>/
   `OS_LABELS`; ağ keşfi MAC'in akıllı tahta olup olmadığına, `devices.etap`/`net_devices.etap` değerine ve tahtanın OS
   tahminine bununla karar verir (bkz. worker `netscan/hwclass.py`). Eklenti devre dışıyken sorulmaz.
 - **Sağlık türleri:** `anomaly_kinds.json` `{tür: {label, description, level, scan, source, source_detail, every, advice}}`
-  Sağlık kataloğu, Durum/Geçmiş ve ntfy bildirimleri için; kuralları `worker/anomaly_rules.py` `RULES`.
+  Sağlık kataloğu, Durum/Geçmiş ve ntfy bildirimleri için; kuralları `worker/anomaly_rules.py` `RULES`. Bulgu cihazın arızasından
+  değil başındaki kişinin davranışından doğuyorsa (açık bırakma, fiş/kablo çekme…) türe `"user_behavior": true` yazılır:
+  Sağlık ▸ Rapor'daki «Kullanıcı davranışları» süzgeci bu alanla çalışır (kalıcı kural, kullanıcı isteği 2026-12-29).
 - **Veri ve yedek:** eklentinin dosyaları `/data/ext/<ad>` altında (dosya yedeğine girer); yedek dışı kalacak yollar
   `files-exclude.conf`'ta (`<yol><TAB><neden>`, yol `/data`'ya göre, ör. `ext/<ad>/cache`) — `backup.sh` atlar, Sistem ▸
   Yedekler tabloda gösterir.

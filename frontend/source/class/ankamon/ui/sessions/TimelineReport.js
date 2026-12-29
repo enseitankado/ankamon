@@ -54,6 +54,7 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
     },
     PR_ON: "#34a853",
     PR_OFF: "#ee675c",
+    PR_BLIND: "#b8bec6",
     OFF_FILL: "#eceff1",
     /** Kâğıt boyutları (mm) ve kenar boşluğu. */
     PAPERS: { a4l: [297, 210, "A4 yatay", "A4", "landscape"], a4p: [210, 297, "A4 dikey", "A4", "portrait"],
@@ -300,7 +301,7 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
       if (row.presence) {
         s.on = 0;
         row.presence.forEach(p => {
-          const c = clip(p);
+          const c = p.on === null ? 0 : clip(p);   // null: ağ taranmıyordu, orana girmez
           s.known += c;
           s.on += p.on ? c : 0;
         });
@@ -434,7 +435,7 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
             const a = x(p.start);
             const b = x(p.end);
             if (b > a) {
-              out += this.__rect(a, y + barY + barH + 3 * k(), b - a, 4, p.on ? this.PR_ON : this.PR_OFF);
+              out += this.__rect(a, y + barY + barH + 3 * k(), b - a, 4, p.on === null ? this.PR_BLIND : p.on ? this.PR_ON : this.PR_OFF);
             }
           });
         }
@@ -505,6 +506,9 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
       }
       if (s.presence && data.byDevice) {
         items.push({ kind: "line", c: [this.PR_ON], text: "Alt bar: ağda çevrim içi" }, { kind: "line", c: [this.PR_OFF], text: "Alt bar: ağda çevrim dışı" });
+        if (data.rows.some(r => (r.presence || []).some(p => p.on === null))) {
+          items.push({ kind: "line", c: [this.PR_BLIND], text: "Alt bar: bilinmiyor (ağ taranmıyordu)" });
+        }
       }
       let x = 0;
       let y = top + 10;

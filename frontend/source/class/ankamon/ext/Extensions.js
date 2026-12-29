@@ -506,7 +506,7 @@ qx.Class.define("ankamon.ext.Extensions", {
     /**
      * Bir eklenti Sistem ▸ Disk kullanımı sayfasına kendi verisi için sekme ekler (Özet dilimi ve sol ağaç alt seçeneği
      * de kendiliğinden gelir). make() her çağrıda YENİ bir sekme tanımı döndürür — ui.DiskUsage.specs() biçiminde:
-     * {mode, label, noun, columns, size(), load(), remove(row), lastDisk(), help?(ctx), unit?} (ayrıntı: ui.DiskUsageTab,
+     * {mode, label, noun, columns, size(), load(), remove(row), download(row), lastDisk(), help?(ctx), unit?} (ayrıntı: ui.DiskUsageTab,
      * ui.DiskUsageHelp). mode çekirdek sekmelerle çakışmamalı (ör. "ext-<ad>"). init() içinde yalnız eklenti etkin ve
      * kullanıcı yetkiliyse çağrılmalı.
      */

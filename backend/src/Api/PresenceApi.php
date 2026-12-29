@@ -38,30 +38,57 @@ use Ankamon\Core\Request;
 /**
  * Cihazların ağda çevrim içi olduğu aralıklar (kullanıcı isteği 2026-12-21): Oturumlar ▸ Zaman çizelgesi'nde cihaz satırının
  * altındaki ince bar ve çizelge raporu. Kaynak ağ tarayıcısıdır (Varlıklar grid'ini besleyen net_devices.online); veritabanında
- * yalnız durum değişimleri aralık olarak tutulur — bkz. db/migrations/126_net_presence.sql. Cihazla eşleşme MAC (kablolu ya da
- * kablosuz) üzerinden; iki arabirimin aralıkları birleştirilir.
+ * yalnız durum değişimleri aralık olarak tutulur; arada taramada görünmeyen cihazın aralığı kesilmez — bkz.
+ * db/migrations/140_net_presence_compact.sql. Cihazla eşleşme MAC (kablolu ya da kablosuz) üzerinden; iki arabirimin aralıkları
+ * birleştirilir.
  *
  * GET /api/device-presence?from=&to=[&device_ids=1,2]
  * device: cihazın adı — aralıkta oturumu olmayan cihaz da çizelgede satır alır (kullanıcı isteği 2026-12-23).
- * Yanıt: {"devices":[{"device_id", "device", "since", "up":[[başlangıç, bitiş|null], …]}], "now"} — epoch saniye, artan sırada; bitiş null =
- * hâlâ çevrim içi. since: bu cihaz için bilginin başladığı an (öncesi bilinmiyor, çizelgede renksiz). Aralık dışı = çevrim dışı.
+ * Yanıt: {"devices":[{"device_id", "device", "since", "up":[[başlangıç, bitiş|null], …], "blind":[[başlangıç, bitiş|null], …]}], "now"} —
+ * epoch saniye, artan sırada; bitiş null = hâlâ sürüyor. since: bu cihaz için bilginin başladığı an (öncesi bilinmiyor, çizelgede
+ * renksiz). blind: cihazın ağının taranmadığı süreler (Ankamon kapalı, tarama ertelenmiş): cihazın durumu bilinmiyor, çevrim dışı
+ * değil (kullanıcı isteği 2026-12-29). up ve blind dışında kalan = çevrim dışı.
  */
 final class PresenceApi
 {
     /** Göç 126 PRESENCE_STALE ile aynı: son görülme bundan eskiyse açık aralık «sürüyor» sayılmaz (tarayıcı durmuş). */
     private const STALE_SECONDS = 1200;
+    /** Göç 140 net_scan_gap tetikleyicisiyle aynı: ağ bundan uzun süredir taranmadıysa durum bilinmiyor. */
+    private const BLIND_SECONDS = 600;
+
+    /**
+     * Taranmayan süreler, ağ başına: kayıtlı kesintiler (net_scan_gaps) ve hâlâ süren kesinti (bitiş null).
+     * @return array<int, list<array{int, ?int}>>
+     */
+    private static function blindByNetwork(int $from, int $to): array
+    {
+        $out = [];
+        foreach (Db::all(
+            'SELECT network_id, extract(epoch FROM started_at)::bigint AS a, extract(epoch FROM ended_at)::bigint AS b FROM net_scan_gaps
+              WHERE started_at <= to_timestamp(?) AND ended_at >= to_timestamp(?)
+             UNION ALL
+             SELECT id, extract(epoch FROM last_scan_at)::bigint, NULL FROM net_networks
+              WHERE last_scan_at < now() - make_interval(secs => ?) AND last_scan_at <= to_timestamp(?)
+             ORDER BY 1, 2',
+            [$to, $from, self::BLIND_SECONDS, $to]
+        ) as $row) {
+            $out[(int) $row['network_id']][] = [(int) $row['a'], $row['b'] === null ? null : (int) $row['b']];
+        }
+        return $out;
+    }
 
     /**
      * GET /api/network/devices/{id}/presence?days= — tek varlığın açık/kapalı tarihçesi (Cihaz ayrıntıları; kullanıcı isteği
      * 2026-12-25). index()'ten ayrı: orada yalnız yönetilen cihazlar vardır; bu uç yalnız görünür (ARP duyumu) varlık dahil bütün
      * Varlıklar satırları içindir ve «Ağ» yetkisi ister.
-     * Yanıt: {"since": bilginin başladığı an, "up": [[başlangıç, bitiş|null], …] (yeniden eskiye), "now"}
+     * Yanıt: {"since": bilginin başladığı an, "up": [[başlangıç, bitiş|null], …] (yeniden eskiye), "blind": taranmayan süreler
+     * (eskiden yeniye; bkz. sınıf açıklaması), "now"}
      */
     public function asset(Request $request, array $user): array
     {
         $days = $request->queryInt('days', 30, 1, 366);
         $device = Db::one(
-            "SELECT d.mac::text AS mac, d.online, extract(epoch FROM d.last_seen_at)::bigint AS last_seen_at,
+            "SELECT d.mac::text AS mac, d.network_id, d.online, extract(epoch FROM d.last_seen_at)::bigint AS last_seen_at,
                     extract(epoch FROM LEAST((SELECT min(p.started_at) FROM net_presence p WHERE p.mac = d.mac),
                         GREATEST((SELECT value FROM task_cursors WHERE name = 'net_presence.since'), d.first_seen_at)))::bigint AS since
                FROM net_devices d WHERE d.id = ?",
@@ -85,7 +112,8 @@ final class PresenceApi
                 $up[] = [$start, $end];
             }
         }
-        return ['since' => $device['since'] === null ? null : (int) $device['since'], 'up' => $up, 'now' => $now];
+        return ['since' => $device['since'] === null ? null : (int) $device['since'], 'up' => $up,
+            'blind' => self::blindByNetwork($now - $days * 86400, $now)[(int) $device['network_id']] ?? [], 'now' => $now];
     }
 
     public function index(Request $request, ?array $user = null): array
@@ -107,12 +135,15 @@ final class PresenceApi
 
         // Bilginin başladığı an: göçün anı ya da varlığın ilk görüldüğü an (hangisi sonraysa); daha önce açılmış aralık varsa o.
         $devices = [];
+        $blind = self::blindByNetwork($from, $to);
         foreach (Db::all(
             "SELECT d.id AS device_id, COALESCE(NULLIF(d.label, ''), d.hostname) AS device,
                     extract(epoch FROM LEAST(
                         (SELECT min(p.started_at) FROM net_presence p WHERE p.mac IN (d.mac, d.wifi_mac)),
                         GREATEST((SELECT value FROM task_cursors WHERE name = 'net_presence.since'), min(nd.first_seen_at))
-                    ))::bigint AS since
+                    ))::bigint AS since,
+                    -- İki arabirimi ayrı ağlarda olan cihazda son görüldüğü ağın taranıp taranmadığına bakılır.
+                    (array_agg(nd.network_id ORDER BY nd.last_seen_at DESC NULLS LAST))[1] AS network_id
              FROM devices d
              JOIN net_devices nd ON nd.mac IN (d.mac, d.wifi_mac)
              -- Yalnız varlığı temsil eden kayıtlar (yazıcı, telefon… — göç 132) zaman çizelgesine satır eklemez.
@@ -122,7 +153,7 @@ final class PresenceApi
         ) as $row) {
             if ($row['since'] !== null && (int) $row['since'] <= $to) {
                 $devices[(int) $row['device_id']] = ['device_id' => (int) $row['device_id'], 'device' => (string) $row['device'],
-                    'since' => (int) $row['since'], 'up' => []];
+                    'since' => (int) $row['since'], 'up' => [], 'blind' => $blind[(int) $row['network_id']] ?? []];
             }
         }
         if (!$devices) {

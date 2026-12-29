@@ -48,7 +48,7 @@
  * Satırların taşınabildiği ilk bakışta anlaşılsın diye (kullanıcı isteği 2026-12-26) her satır adının başında noktalı tutamak,
  * sütun başlığında ⇅ vardır; ikisinin de ipucu ne yapılacağını söyler (ORDER_HINT).
  *
- * İnce alt bar (kullanıcı isteği 2026-12-21): arka plan öğesi (type "background") className "tm-pr tm-pr-on|tm-pr-off" ile satırın
+ * İnce alt bar (kullanıcı isteği 2026-12-21): arka plan öğesi (type "background") className "tm-pr tm-pr-on|tm-pr-off|tm-pr-blind" ile satırın
  * ALTINDA PRESENCE_PX yüksekliğinde renkli şerit olarak çizilir (yazısız; bkz. CSS). Satırlara bu yer setData'nın `barPx`
  * argümanıyla ayrılır.
  *
@@ -241,6 +241,7 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
         border-radius: 1px; }
       .vis-item.vis-background.tm-pr-on::after, .tm-legend.tm-pr-on { background: #34a853; border-color: #34a853; }
       .vis-item.vis-background.tm-pr-off::after, .tm-legend.tm-pr-off { background: #ee675c; border-color: #ee675c; }
+      .vis-item.vis-background.tm-pr-blind::after, .tm-legend.tm-pr-blind { background: #b8bec6; border-color: #b8bec6; }
       .tm-legend.tm-pr { height: 6px !important; vertical-align: 2px !important; }
       .tm-orderable .vis-labelset .vis-label, .tm-orderable .vis-labelset .vis-label.draggable { cursor: grab; }
       .tm-orderable .vis-labelset .vis-label:hover { background: rgba(26,115,232,.06); }

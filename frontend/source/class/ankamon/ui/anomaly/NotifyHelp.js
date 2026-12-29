@@ -132,17 +132,19 @@ qx.Class.define("ankamon.ui.anomaly.NotifyHelp", {
         mark(550, 95, 2));
 
       const newRule = svg(150,
-        box(10, 10, 620, 130, "#fafafa") + t(28, 45, "Kurallar", bold) + btn(120, 22, 120, "Yeni kural") + mark(245, 22, 1) +
+        box(10, 10, 620, 130, "#fafafa") + btn(28, 22, 120, "Yeni kural") + mark(153, 22, 1) +
         box(28, 75, 584, 50, "#fff") + t(45, 106, "Kurallarınız burada listelenir", 'fill="#777"'));
 
       const check = (x, y, label, on) => `<rect x="${x}" y="${y}" width="18" height="18" fill="#fff" stroke="#444" stroke-width="2"/>` +
         (on ? `<path d="M${x + 3} ${y + 9}l5 5l8-10" stroke="#2e7d32" stroke-width="4" fill="none"/>` : "") + t(x + 28, y + 15, label);
+      const radio = (x, y, label, on) => `<circle cx="${x + 9}" cy="${y + 9}" r="9" fill="#fff" stroke="#444" stroke-width="2"/>` +
+        (on ? `<circle cx="${x + 9}" cy="${y + 9}" r="5" fill="#2e7d32"/>` : "") + t(x + 26, y + 15, label);
       const form = svg(340,
         box(10, 10, 620, 320, "#fafafa") + t(28, 40, "Yeni bildirim kuralı", bold) +
         t(28, 82, "Kural adı:") + box(140, 60, 330, 32, "#fff") + t(152, 82, "Bozulan bir şey olursa") + mark(490, 76, 1) +
-        box(28, 115, 280, 160, "#fff") + t(45, 142, "① Bilgisayarlar", bold) + check(45, 160, "Tüm cihazlar", true) + mark(285, 130, 2) +
-        box(332, 115, 280, 160, "#fff") + t(349, 142, "② Anomali türleri", bold) +
-        check(349, 160, "Disk arızası riski", true) + check(349, 192, "Disk sıcaklığı yüksek", true) +
+        box(28, 115, 280, 160, "#fff") + t(45, 142, "Hangi cihazlar", bold) + radio(45, 160, "Tüm cihazlar", true) + mark(285, 130, 2) +
+        box(332, 115, 280, 160, "#fff") + t(349, 142, "Hangi sorunlar", bold) +
+        radio(349, 160, "Seçtiklerim", true) + check(349, 192, "Disk arızası riski", true) +
         check(349, 224, "Oturumsuz açık", false) + mark(595, 130, 3) +
         btn(270, 285, 100, "Kaydet") + mark(385, 285, 4));
 
@@ -174,13 +176,13 @@ ${this.__step(4, "Yeni bir kural ekleyin",
     "<p>Kural, «hangi bilgisayarda hangi sorun olursa bana haber ver» demektir. <b>Yeni kural</b> düğmesine basın. " +
     "Kural eklemezseniz telefona mesaj gelmez.</p>", newRule)}
 ${this.__step(5, "Açılan pencereyi doldurun",
-    "<ol><li><b>Kural adı</b> yazın (istediğiniz bir ad).</li><li><b>Bilgisayarlar:</b> <i>Tüm cihazlar</i> işaretli kalsın.</li>" +
-    "<li><b>Anomali türleri:</b> haber almak istediğiniz sorunları işaretleyin. Hiçbirini işaretlemezseniz hepsi için haber gelir.</li>" +
+    "<ol><li><b>Kural adı</b> yazın (istediğiniz bir ad).</li><li><b>Hangi cihazlar:</b> <i>Tüm cihazlar</i> seçili kalsın.</li>" +
+    "<li><b>Hangi sorunlar:</b> <i>Seçtiklerim</i>'e basın, haber almak istediğiniz sorunları işaretleyin. <i>Tüm türler</i> seçili kalırsa hepsi için haber gelir.</li>" +
     "<li><b>Kaydet</b>'e basın.</li></ol><p>Diğer ayarlara dokunmanız gerekmez.</p>", form)}
 ${this.__step(6, "Bitti", "<p>Artık sorun çıkınca telefonunuza böyle bir mesaj gelir:</p>", done)}
 <div class="w"><b>Dikkat:</b> Kanal adı bir parola gibidir. Adı bilen herkes mesajları okuyabilir; kimseye söylemeyin.</div>
 <p><b>Mesaj gelmiyorsa:</b> telefonun interneti açık mı, iki taraftaki ad aynı mı, kural listesinde <b>Durum</b> açık mı bakın.
-Gönderilen mesajları <b>Gönderilen bildirimler…</b> düğmesinden görebilirsiniz.</p>
+Gönderilen mesajları <b>Gönderilenler</b> düğmesinden görebilirsiniz.</p>
 </div>`;
     }
   }

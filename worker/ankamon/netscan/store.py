@@ -39,6 +39,9 @@ log = logging.getLogger("ankamon.netscan")
 
 # Üst üste bu kadar taramada görülmeyen cihaz çevrimdışı sayılır (telefonlar uykuda ARP'yi kaçırabilir).
 MISSES_BEFORE_OFFLINE = 2
+# Çevrim dışı sayıldıktan sonra da bu sayının bir fazlasına kadar sayılır: en çok bu kadar taramada görünmeyen cihazın çevrim içi
+# aralığı kesilmez (göç 140 net_presence tetikleyicisi, MISS_TOLERANCE; kullanıcı isteği 2026-12-29). Sonrası yazılmaz (boşuna güncelleme).
+TOLERATED_MISSES = 3
 # Aday sorgularında: cihazın ağı cihaz ağı mı (Ayarlar ▸ Ağ arabirimleri; bkz. netroles) YA DA cihazın kendisi cihaz
 # (MAC'iyle sınıflandırılmış, elle cihaz seçilmiş ya da Cihazlar'da kayıtlı). Ayrıntılı taramalar (servis, paylaşım,
 # etkinlik, ad) idari ağdaki sıradan bilgisayarlara yapılmaz ama cihazlar hangi ağda olursa olsun taranır
@@ -280,6 +283,25 @@ def scannable(conn, detected: list[dict]) -> list[dict]:
     return _scannable(detected, netroles.roles(conn))
 
 
+def _answering_macs(conn) -> set[tuple[str, str]]:
+    """{(mac, ip)} — son bir dakikada yönetim ya da ölçüm bağlantısına yanıt veren cihazlar (kablolu ve kablosuz kart)."""
+    rows = conn.execute(
+        "SELECT mac::text AS mac, wifi_mac::text AS wifi_mac, host(ip) AS ip FROM devices"
+        " WHERE online AND NOT asset_only AND last_seen_at > now() - interval '60 seconds'").fetchall()
+    return {(mac, r["ip"]) for r in rows for mac in (r["mac"], r["wifi_mac"]) if mac and r["ip"]}
+
+
+def _missed_but_answering(conn, existing: dict[str, dict], found: dict[str, str]) -> dict[str, str]:
+    """Taramanın kaçırdığı ama o sırada yanıt veren çevrim içi cihazlar {mac: ip} (kullanıcı isteği 2026-12-29: arada taramada
+    görünmeyen cihaz yanlışlıkla çevrim dışı sayılmasın). Yanıt veren adres cihazın tarama kaydındaki adresle aynı olmalı ve o
+    adreste bu turda başka bir kart görülmemeli: adres başka cihaza geçmiş olabilir."""
+    missed = {mac: d for mac, d in existing.items() if d["online"] and mac not in found and d["ip"]}
+    if not missed:
+        return {}
+    answering, taken = _answering_macs(conn), set(found.values())
+    return {mac: d["ip"] for mac, d in missed.items() if (mac, d["ip"]) in answering and d["ip"] not in taken}
+
+
 def _devices(conn) -> dict[str, dict]:
     """MAC → cihaz. devices.mac kablolu kartın MAC'i; Wi-Fi kartının kalıcı MAC'i (wifi_mac, göç 043) de aynı
     cihaza düşer — cihaz ağa Wi-Fi ile de çıkabilir. Aynı adres iki cihazda varsa kablolu eşleşme kazanır."""
@@ -385,6 +407,7 @@ def apply_sweep(conn, net: dict, found: dict[str, str]) -> int:
     found.update(self_macs)
     first_scan = not existing
     changes = _adopt_moved(conn, net, found, existing)
+    found.update(_missed_but_answering(conn, existing, found))
 
     new = [mac for mac in found if mac not in existing]
     # Yeni cihazların adları paralel çözülür (ilk taramada yüzlerce cihaz olabilir; her biri ≤3 sn).
@@ -472,6 +495,8 @@ def apply_sweep(conn, net: dict, found: dict[str, str]) -> int:
                 changes += 1
             else:
                 conn.execute("UPDATE net_devices SET misses = %s WHERE id = %s", (misses, dev["id"]))
+        elif not dev["online"] and dev["source"] != "self" and MISSES_BEFORE_OFFLINE <= dev["misses"] <= TOLERATED_MISSES:
+            conn.execute("UPDATE net_devices SET misses = misses + 1 WHERE id = %s", (dev["id"],))
     conn.execute("UPDATE net_networks SET last_scan_at = now() WHERE id = %s", (net["id"],))
     if changes:
         bump(conn)

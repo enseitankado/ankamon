@@ -148,7 +148,9 @@ qx.Class.define("ankamon.ui.anomaly.ReportWindow", {
         g.open = g.open || !a.ended_at;
         groups.set(key, g);
       });
-      const summary = [...groups.values()].sort((a, b) => b.total - a.total);
+      // byDevice: cihaz adına göre (Rapor ▸ «Kullanıcı davranışları» — ekrandaki sırayla aynı).
+      const summary = [...groups.values()].sort((a, b) =>
+        (scope.byDevice ? String(a.device).localeCompare(String(b.device), "tr", { numeric: true }) : 0) || b.total - a.total);
       const hours = Array.from({ length: 24 }, (_, h) => ({ label: String(h).padStart(2, "0"), value: 0 }));
       rows.forEach(a => hours[new Date(a.started_at * 1000).getHours()].value++);
       const time = this.__timeline(rows, from, now);

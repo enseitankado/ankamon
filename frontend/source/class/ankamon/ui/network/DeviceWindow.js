@@ -112,7 +112,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       const general = [];
       if (!asset) {
         general.push(["IP adresi", device.ip || "—"], ["Kablolu MAC", device.mac || "—"], ["Bilgisayar adı", device.hostname || "—"],
-          ["Durum", (device.alive ?? device.online) ? "Çevrim içi" : "Çevrim dışı"]);
+          ["Durum", ankamon.ui.network.OnlineEvidence.text(null, device, lastLog)]);
       }
       // Kararlı ölçü + anlık not (tek kaynak page.Devices.manageableText/manageableNote — kullanıcı isteği 2026-11-24).
       general.push(["Yönetilebilir", ankamon.page.Devices.manageableText(device) + (ankamon.page.Devices.manageableNote(device)
@@ -164,14 +164,14 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
     },
 
     /** Genel sekmesindeki salt okunur bilgiler: [etiket, değer] (Ağ ▸ Varlıklar sütunlarıyla aynı içerik, tam tarihlerle). */
-    infoRows(d, device = null) {
+    infoRows(d, device = null, lastLog = null) {
       const F = ankamon.util.Format;
       const Ops = ankamon.ui.network.Ops;
       const when = secs => (secs ? `${F.ago(secs)} (${F.dateTime(secs * 1000)})` : "—");
       const discovery = (d.discoveries && d.discoveries.length ? d.discoveries : [d.discovery])
         .map(k => ankamon.page.Network.DISCOVERY[k] || k).filter(Boolean).join(", ");
       return [
-        ["Durum", d.online ? "Çevrim içi" : "Çevrim dışı"],
+        ["Durum", ankamon.ui.network.OnlineEvidence.text(d, device, lastLog)],
         // Erişim (kullanıcı isteği 2026-12-25): kendiliğinden belirlenir, Durum ve Yönetilebilir'den ayrı.
         ["Erişim", (Ops.accessText(d) || "—") + (d.ip_reach_at ? ` (son yoklama: ${F.ago(d.ip_reach_at)})` : "")],
         // Cihaz kaydı okunamadıysa (yalnız «Ağ» yetkisi) istemci sürümü varlık satırından; okunduysa deviceInfoRows yazar.
@@ -362,7 +362,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
 
       // Bilgi satırları iki gruba ayrılır (kullanıcı isteği 2026-12-15): donanımla ilgili olanlar «Donanım» sekmesinde, diğerleri
       // Genel ▸ Bilgiler'de. Cihaz kaydındaki bilgiler (eski Cihaz ▸ Cihaz bilgileri) de aynı iki gruba dağılır.
-      const rows = asset ? this.infoRows(asset, device) : [];
+      const rows = asset ? this.infoRows(asset, device, lastLog) : [];
       if (lastLog !== null) {
         rows.forEach(r => {
           if (r[0] === "Son log") {
@@ -374,6 +374,7 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       const general = rows.filter(r => !this.HARDWARE_ROWS.includes(r[0])).concat(deviceRows.general);
       const hardware = rows.filter(r => this.HARDWARE_ROWS.includes(r[0])).concat(deviceRows.hardware);
       const hints = asset ? this.infoHints(asset, device) : {};
+      hints["Durum"] = ankamon.ui.network.OnlineEvidence.hint(asset, device, lastLog);
       const versionHint = device ? ankamon.page.Devices.enrollVersionHint(device)
         : asset && asset.device_id ? ankamon.page.Devices.enrollVersionHint(asset, true) : null;
       if (versionHint) {

@@ -169,7 +169,8 @@ qx.Class.define("ankamon.ui.sessions.Users", {
       "box-sizing:border-box;border:1px solid;border-radius:2px;vertical-align:-2px;margin:0 4px 0 10px\"></span>";
     // Renk açıklamaları satırda çok yer kaplıyordu (kullanıcı bildirimi): üzerine gelince ipucunda, alt alta.
     const legend = Object.keys(S).map(k => chip("tm-s-" + k) + S[k]).concat(chip("tm-off") + "Cihaz kapalı",
-      chip("tm-pr tm-pr-on") + "Alt bar: ağda çevrim içi", chip("tm-pr tm-pr-off") + "Alt bar: ağda çevrim dışı")
+      chip("tm-pr tm-pr-on") + "Alt bar: ağda çevrim içi", chip("tm-pr tm-pr-off") + "Alt bar: ağda çevrim dışı",
+      chip("tm-pr tm-pr-blind") + "Alt bar: bilinmiyor (ağ taranmıyordu)")
       .map(line => `<div style="margin:2px 0">${line}</div>`).join("");
     checks.add(caption("ⓘ Renkler").set({
       marginLeft: 6, cursor: "help", toolTip: new qx.ui.tooltip.ToolTip(legend).set({ rich: true, showTimeout: 100 })
@@ -1001,7 +1002,8 @@ qx.Class.define("ankamon.ui.sessions.Users", {
 
     /**
      * Kayıtlı cihaz satırlarının altındaki ince bar: çevrim içi aralıkları ve aralarındaki çevrim dışı süreler (bilginin başladığı
-     * `since`tan önce bar yok). @param groups {Set} çizelgedeki cihaz satır anahtarları
+     * `since`tan önce bar yok). Ağın taranmadığı süre (Ankamon kapalıyken) çevrim dışı değil «bilinmiyor»dur, gri çizilir (kullanıcı
+     * isteği 2026-12-29). @param groups {Set} çizelgedeki cihaz satır anahtarları
      */
     __presenceItems(groups) {
       const c = this.__presence;
@@ -1016,14 +1018,34 @@ qx.Class.define("ankamon.ui.sessions.Users", {
         if (!groups.has(group)) {
           return;
         }
-        const push = (start, end, on, i) => {
+        // on: true çevrim içi, false çevrim dışı, null bilinmiyor.
+        const add = (start, end, on, i) => {
           if (end - start >= 1) {
             out.push({
-              id: `pr:${group}:${i}`, group, type: "background", className: "tm-pr tm-pr-" + (on ? "on" : "off"), _on: on,
+              id: `pr:${group}:${i}`, group, type: "background", className: "tm-pr tm-pr-" + (on === null ? "blind" : on ? "on" : "off"), _on: on,
               start: new Date(start * 1000), end: new Date(end * 1000),
-              title: `${on ? "Ağda çevrim içi" : "Ağda çevrim dışı"}: ${F.dateTime(start * 1000)} → ${F.dateTime(end * 1000)} (${F.duration(end - start)})`
+              title: `${on === null ? "Bilinmiyor, Ankamon bu sırada ağı taramıyordu" : on ? "Ağda çevrim içi" : "Ağda çevrim dışı"}: ` +
+                `${F.dateTime(start * 1000)} → ${F.dateTime(end * 1000)} (${F.duration(end - start)})`
             });
           }
+        };
+        const push = (start, end, on, i) => {
+          if (on) {
+            add(start, end, on, i);
+            return;
+          }
+          // Çevrim dışı süreden taranmayan bölümler ayrılır.
+          let at = start;
+          (d.blind || []).forEach(([a, b], n) => {
+            const s = Math.max(at, Math.min(a, end));
+            const e = Math.min(b === null ? end : b, end);
+            if (e > s) {
+              add(at, s, false, `${i}:${n}`);
+              add(s, e, null, `${i}:b${n}`);
+              at = e;
+            }
+          });
+          add(at, end, false, i);
         };
         let cursor = Math.max(c.from, d.since || 0);
         (d.up || []).forEach(([start, end], i) => {

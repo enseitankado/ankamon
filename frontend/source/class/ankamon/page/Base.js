@@ -1170,7 +1170,9 @@ qx.Class.define("ankamon.page.Base", {
      *   yüklenir (kullanıcı isteği 2026-11-10: cihaz grid'leri). true: tablonun prefsKey'i; Function: o anki görünümün
      *   anahtarı (ör. Ağ ▸ varlık grupları — görünüm değişince fields.restoreSaved() çağrılır). Kayıt "<anahtar>.filters".
      *   {persistSkip: [sütun id]} — saklanmayan sütunlar (bkz. filterPersistence).
-     * @return {Map} {columnId: TextField} — değerlerini okumak için (bkz. çağıranların __apply'ı)
+     * @return {Map} {columnId: TextField} — değerlerini okumak için (bkz. çağıranların __apply'ı). Sayılmayan (enumerable
+     *   olmayan) yardımcıları: openChoices(sütun id, düğme) o sütunun hazır listesini başka bir düğmenin altında açar,
+     *   onFilterChange(işlev) her süzgeç değişikliğinde çağrılır (bkz. ui.network.AssetToolbar.addColumnFilter).
      */
     /**
      * Kendi süzgeç mantığı olmayan grid'e sütun süzgeçleri + hazır değer listeleri (kullanıcı isteği 2026-11-10: BÜTÜN grid'ler
@@ -1250,7 +1252,12 @@ qx.Class.define("ankamon.page.Base", {
         B.openChoicePopup(button, keys.map(k => ({ key: k, label: counts.get(k).label || "(Boş)", n: counts.get(k).n })),
           chosen, selected => {
             // Kutuya değerlerin özgün yazımı (eşleşme büyük/küçük harf duyarsız — bkz. filterMatch).
-            fields[column.id].setValue(selected.length ? selected.map(k => `"${counts.get(k).label}"`).join(" | ") : "");
+            const field = fields[column.id];
+            field.setValue(selected.length ? selected.map(k => `"${counts.get(k).label}"`).join(" | ") : "");
+            // Gizli sütunun kutusu çizilmemiştir (yedek kutu, dinleyicisi yok): süzme elle tetiklenir.
+            if (field.getUserData("ankamon.undrawn")) {
+              changed();
+            }
           });
       };
       const openChoices = (column, index, button) => {
@@ -1278,7 +1285,16 @@ qx.Class.define("ankamon.page.Base", {
       const fields = {};
       columns.forEach(column => {
         fields[column.id] = new qx.ui.form.TextField();
+        fields[column.id].setUserData("ankamon.undrawn", true);
       });
+      const watchers = [];
+      const tellWatchers = () => watchers.forEach(fn => fn());
+      const helper = (name, value) => Object.defineProperty(fields, name, { value, enumerable: false });
+      helper("openChoices", (id, button) => {
+        const index = columns.findIndex(c => c.id === id);
+        openChoices(columns[index], index, button);
+      });
+      helper("onFilterChange", fn => watchers.push(fn));
       // Kalıcı süzgeçler: kayıtlı değerler yedek kutulara yazılır (gerçek kutu çizilince devralır ve süzer).
       let persist = null;
       if (opts.persist) {
@@ -1287,13 +1303,17 @@ qx.Class.define("ankamon.page.Base", {
           : () => (typeof opts.persist === "string" ? opts.persist : prefsKey);
         persist = B.filterPersistence(fields, keyOf, this._user, opts.persistSkip);
         persist.restore();
-        Object.defineProperty(fields, "restoreSaved", { value: () => persist.restore(), enumerable: false });
+        helper("restoreSaved", () => {
+          persist.restore();
+          tellWatchers();
+        });
       }
       const changed = e => {
         onChange.call(this, e);
         if (persist) {
           persist.save();
         }
+        tellWatchers();
       };
       const renderer = new ankamon.ui.table.FilterHeaderRenderer((col, field, button) => {
         const column = columns[col - offset];

@@ -80,6 +80,10 @@ qx.Class.define("ankamon.ui.anomaly.Summary", {
       const cmp = (a, b) => this.__rawOf(a)[key] - this.__rawOf(b)[key];
       model.setSortMethods(col, { ascending: cmp, descending: (a, b) => cmp(b, a) });
     });
+    // Cihaz adı: sayılar değerine göre ("Lab 2" < "Lab 10"); aynı cihazda en son başlayan bulgu üstte.
+    const byName = (a, b) => String(a[1]).localeCompare(String(b[1]), "tr", { numeric: true });
+    const newest = (a, b) => this.__rawOf(b).lastAt - this.__rawOf(a).lastAt;
+    model.setSortMethods(ankamon.ui.anomaly.Summary.DEVICE_COL, { ascending: (a, b) => byName(a, b) || newest(a, b), descending: (a, b) => byName(b, a) || newest(a, b) });
     const sm = this.__table.getSelectionModel();
     sm.addListener("changeSelection", () => {
       const row = sm.isSelectionEmpty() ? null : model.getRowData(sm.getLeadSelectionIndex());
@@ -93,7 +97,13 @@ qx.Class.define("ankamon.ui.anomaly.Summary", {
     this.add(this.__count);
   },
 
+  statics: {
+    DEVICE_COL: 1
+  },
+
   members: {
+    __behaviorOnly: false,
+    __sortBefore: null,
     __columns: null,
     __table: null,
     __raw: null,
@@ -131,6 +141,27 @@ qx.Class.define("ankamon.ui.anomaly.Summary", {
       this.__apply();
     },
 
+    /**
+     * Davranış süzgeci açılınca (kayıtları ui.anomaly.Records süzer) liste cihaz adına göre sıralanır; kapanınca önceki
+     * sıralama geri gelir (kullanıcı isteği 2026-12-29).
+     */
+    setBehaviorOnly(on) {
+      if (on === this.__behaviorOnly) {
+        return;
+      }
+      const model = this.__table.getTableModel();
+      this.__behaviorOnly = on;
+      this.__table.getSelectionModel().resetSelection();
+      if (on) {
+        this.__sortBefore = { column: model.getSortColumnIndex(), asc: model.isSortAscending() };
+        model.sortByColumn(ankamon.ui.anomaly.Summary.DEVICE_COL, true);
+      } else if (this.__sortBefore.column >= 0) {
+        model.sortByColumn(this.__sortBefore.column, this.__sortBefore.asc);
+      } else {
+        model.clearSorting();
+      }
+    },
+
     /** Bütün sütun süzgeçlerini ve satır seçimini temizler (sekmeye her giriş — bkz. ui.anomaly.Records). */
     clearFilters() {
       this.__table.getSelectionModel().resetSelection();
@@ -146,8 +177,9 @@ qx.Class.define("ankamon.ui.anomaly.Summary", {
 
     /** Etkin süzgeçler okunur metin olarak ("Anomali: disk · Şu an: Sürüyor"); süzgeç yoksa boş. */
     filterText() {
-      return this.__columns.map(c => [c.label, (this.__filterFields[c.id].getValue() || "").trim()])
-        .filter(pair => pair[1]).map(([label, text]) => `${label}: ${text}`).join(" · ");
+      return (this.__behaviorOnly ? ["Kullanıcı davranışları"] : []).concat(
+        this.__columns.map(c => [c.label, (this.__filterFields[c.id].getValue() || "").trim()])
+          .filter(pair => pair[1]).map(([label, text]) => `${label}: ${text}`)).join(" · ");
     },
 
     /** Sütun süzgeçlerini uygular (her süzgeç değişikliğinde ve yeni veride). */
@@ -161,7 +193,8 @@ qx.Class.define("ankamon.ui.anomaly.Summary", {
       const shown = this.__rows.filter(cells =>
         filters.every(f => ankamon.page.Base.filterMatch(cells[f.index], f.text)));
       this.__table.getTableModel().setData(shown);
-      this.__count.setValue(`${shown.length} / ${this.__rows.length} satır`);
+      this.__count.setValue(`${shown.length} / ${this.__rows.length} satır` + (this.__behaviorOnly
+        ? ` · ${new Set(shown.map(cells => cells[1])).size} cihaz · yalnız kullanıcı davranışları, cihaz adına göre` : ""));
     }
   }
 });

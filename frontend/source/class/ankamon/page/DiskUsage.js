@@ -27,9 +27,10 @@
 
 /**
  * Disk kullanımı ve veri silme (Sistem altında; 'logs.manage' yetkisiyle — eski açılır pencere,
- * kullanıcı isteğiyle sayfa oldu). İlk sekme "Özet": veri türlerinin kapladığı alan daire grafikte,
- * dilime tıklayınca ilgili sekme açılır (bkz. ui.DiskUsageSummary). Diğer sekmeler ui.DiskUsageTab
- * (türlere özgü kısımlar ui.DiskUsage.specs()).
+ * kullanıcı isteğiyle sayfa oldu). Solda veri türleri boyutlarıyla (ui.DiskUsageNav), sağda seçilen tür: "Özet" daire grafik
+ * (ui.DiskUsageSummary), ötekiler ui.DiskUsageTab (türlere özgü kısımlar ui.DiskUsage.specs()).
+ * Türler hâlâ bir TabView'ın sayfalarıdır (hatırlanan seçim, bağlantılar aynı kalır) ama sekme çubuğu gizlidir: eklentilerle
+ * on dörde varan sekme üstte iki satır tutuyordu (kullanıcı isteği 2026-12-29).
  */
 qx.Class.define("ankamon.page.DiskUsage", {
   extend: ankamon.page.Base,
@@ -47,12 +48,25 @@ qx.Class.define("ankamon.page.DiskUsage", {
       tab.setUserData("key", spec.mode);
       this.__tabs.add(tab);
     });
-    this._rememberTab(this.__tabs, "diskusage"); // son seçili sekme (bkz. Base._rememberTab)
-    this.add(this.__tabs, { flex: 1 });
+    this._rememberTab(this.__tabs, "diskusage"); // son seçili tür (bkz. Base._rememberTab)
+    // exclude() değil sıfır yükseklik: temaların sekme çizgisi canlandırması açılışta düğmenin konumunu okur; yerleşimden çıkan düğmede
+    // konum boştur ve hata verirdi. Görünmeyen düğmelere klavyeyle de gelinmez.
+    this.__tabs.getChildControl("bar").set({ minHeight: 0, height: 0, maxHeight: 0, padding: 0, margin: 0, decorator: null });
+    this.__tabs.getChildren().forEach(tab => tab.getButton().setFocusable(false));
+    this.__tabs.setContentPadding([0, 8, 8, 8]);
+    this.__nav = new ankamon.ui.DiskUsageNav(specs, mode => this.openWith({ tab: mode }));
+    const follow = () => this.__nav.select(this.__tabs.getSelection()[0].getUserData("key"));
+    this.__tabs.addListener("changeSelection", e => e.getData()[0] && follow());
+    follow();
+    const body = new qx.ui.container.Composite(new qx.ui.layout.HBox(4));
+    body.add(this.__nav);
+    body.add(this.__tabs, { flex: 1 });
+    this.add(body, { flex: 1 });
   },
 
   members: {
     __tabs: null,
+    __nav: null,
     __summary: null,
 
     /**

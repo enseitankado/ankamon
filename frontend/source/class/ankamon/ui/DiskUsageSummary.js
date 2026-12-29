@@ -82,12 +82,15 @@ qx.Class.define("ankamon.ui.DiskUsageSummary", {
   },
 
   statics: {
-    // Sekme sırasıyla dilim renkleri (açık ve koyu temada okunur, birbirinden ayrışan tonlar).
-    COLORS: ["#1f77b4", "#ff7f0e", "#9467bd", "#2ca02c", "#8c564b", "#d62728", "#17becf", "#bcbd22"],
+    // Tür sırasıyla dilim renkleri (açık ve koyu temada okunur, birbirinden ayrışan tonlar; eklentilerle 14 tür).
+    COLORS: ["#1f77b4", "#ff7f0e", "#9467bd", "#2ca02c", "#8c564b", "#d62728", "#17becf", "#bcbd22",
+      "#e377c2", "#7f7f7f", "#393b79", "#b5651d", "#637939", "#ad494a"],
     /** Tampon ömrü: bundan eskiyse Genel bakış arkada yeniden hesaplatır. */
     CACHE_MS: 15 * 60 * 1000,
     /** Bus mesajı: veri silindi, boyutlar değişti (bkz. invalidate). */
     CHANGED: "ankamon.diskUsageChanged",
+    /** Bus mesajı: boyutlar yeniden hesaplandı, veri compute() sonucu (sol liste tazelenir — ui.DiskUsageNav). */
+    UPDATED: "ankamon.diskUsageUpdated",
     __STORE: "ankamon.diskusage.summary",
     __cache: null,
     __pending: null,
@@ -122,7 +125,7 @@ qx.Class.define("ankamon.ui.DiskUsageSummary", {
           // Biri hata verirse diğerleri yine gösterilir (dilimi olmaz, listede "—").
           const results = await Promise.all(specs.map(spec => spec.size().catch(e => ({ error: e }))));
           const items = specs.map((spec, i) => ({
-            mode: spec.mode, label: spec.label, color: S.COLORS[i % 8],
+            mode: spec.mode, label: spec.label, color: S.COLORS[i % S.COLORS.length],
             bytes: results[i].error ? null : results[i].bytes, error: results[i].error ? String(results[i].error.message || results[i].error) : null
           }));
           const disk = (results.find(r => r.disk) || {}).disk || null;
@@ -136,6 +139,7 @@ qx.Class.define("ankamon.ui.DiskUsageSummary", {
           } catch (e) {
             // depolama dolu/kapalı: yalnız bellekte tampon
           }
+          qx.event.message.Bus.dispatchByName(S.UPDATED, res);
           return S.__cache;
         } finally {
           if (S.__pending === pending) {
@@ -194,13 +198,13 @@ qx.Class.define("ankamon.ui.DiskUsageSummary", {
       }
       const pct = it => it.bytes == null || !total ? "" : "%" + (it.bytes / total * 100).toFixed(1);
       const rows = items.map(it =>
-        `<tr data-mode="${it.mode}" style="cursor:pointer" title="${esc(it.label)}: ${it.error ? "okunamadı" : F.bytes(it.bytes)} — tıklayınca o sekme açılır">` +
+        `<tr data-mode="${it.mode}" style="cursor:pointer" title="${esc(it.label)}: ${it.error ? "okunamadı" : F.bytes(it.bytes)} — tıklayınca kayıtları açılır">` +
         `<td style="padding:${pad}"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;` +
         `background:${it.color};vertical-align:middle;margin-right:8px"></span>${esc(it.label)}</td>` +
         `<td style="padding:${pad};text-align:right;white-space:nowrap">${it.error ? "—" : F.bytes(it.bytes)}</td>` +
         `<td style="padding:${pad};text-align:right;opacity:.7">${pct(it)}</td></tr>`).join("");
       const diskRow = disk && disk.total != null && disk.free != null
-        ? `<tr style="opacity:.75"><td style="padding:${pad}" colspan="3">Disk (/data): toplam ${F.bytes(disk.total)}, boş ${F.bytes(disk.free)}</td></tr>` : "";
+        ? `<tr style="opacity:.75"><td style="padding:${pad}" colspan="3">Disk: toplam ${F.bytes(disk.total)}, boş ${F.bytes(disk.free)}</td></tr>` : "";
       return `<style>.tm-du .slice:hover{opacity:.8}.tm-du tr[data-mode]:hover{background:rgba(127,127,127,.15)}</style>` +
         `<div class="tm-du" style="display:flex;flex-wrap:wrap;gap:${R < 100 ? 16 : 32}px;align-items:center;padding:${R < 100 ? 4 : 12}px">` +
         `<svg width="${2 * C}" height="${2 * C}" viewBox="0 0 ${2 * C} ${2 * C}" role="img" aria-label="Disk kullanımı dağılımı">${svg}</svg>` +
@@ -229,10 +233,7 @@ qx.Class.define("ankamon.ui.DiskUsageSummary", {
         this.__html.setHtml(ankamon.ui.DiskUsageSummary.html(res.items, res.disk));
         const F = ankamon.util.Format;
         const total = res.items.reduce((sum, it) => sum + (it.bytes || 0), 0);
-        const disk = res.disk;
-        this.__status.setValue(`Toplam ${F.bytes(total)}` + (disk && disk.total != null && disk.free != null
-          ? ` · Disk (/data): toplam ${F.bytes(disk.total)}, boş ${F.bytes(disk.free)}` : "") +
-          " · bir dilime ya da satıra tıklayınca o sekme açılır");
+        this.__status.setValue(`Kayıtlar toplam ${F.bytes(total)} · bir dilime ya da satıra tıklayınca kayıtları açılır`);
       } catch (e) {
         this.__status.setValue("");
         ankamon.ui.Dialog.error(e);

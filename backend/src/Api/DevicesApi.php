@@ -97,6 +97,8 @@ final class DevicesApi
                 'protect', COALESCE((r.config->'archive'->>'protect')::boolean, false), 'installed_at', extract(epoch FROM r.installed_at)::bigint)
             FROM removable_backups r WHERE r.device_id = b.id) AS removable_backup,
         extract(epoch FROM b.last_seen_at)::bigint AS last_seen_at,
+        -- Ağ taramasının cihazı son gördüğü an (Cihaz ayrıntıları ▸ Durum; kullanıcı isteği 2026-12-29).
+        (SELECT extract(epoch FROM max(nd.last_seen_at))::bigint FROM net_devices nd WHERE nd.mac = b.mac OR nd.mac = b.wifi_mac) AS net_seen_at,
         -- Ağ sütunu (kullanıcı isteği 2026-11-27): IP'nin düştüğü ağın adı (kullanıcının verdiği ad, yoksa arabirim adı).
         " . NetworkApi::NETWORK_OF_IP_SQL . 'b.ip' . NetworkApi::NETWORK_OF_IP_END . " AS network_name,
         extract(epoch FROM GREATEST(b.last_log_at, rl.at))::bigint AS last_log_at,

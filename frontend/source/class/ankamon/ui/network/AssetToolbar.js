@@ -159,13 +159,46 @@ qx.Class.define("ankamon.ui.network.AssetToolbar", {
       return button;
     },
 
+    /**
+     * Grid sütununun hazır seçimli süzgecini araç çubuğundan da açan düğme (kullanıcı isteği 2026-12-29). Etkileşim iki
+     * yönlüdür: seçim sütun başlığındaki süzgeç kutusuna yazılır, kutu elle değişince ya da temizlenince düğmenin yazısı ve
+     * vurgusu da değişir. Tek kaynak kutudur; düğme ayrı durum tutmaz.
+     * @param spec {Map} {label, icon, tip?, fields: () → süzgeç kutuları (Base._addColumnFilters / filterTable; tablo çubuktan sonra
+     *   kurulabilir), column: sütun id}
+     * @return {qx.ui.toolbar.Button} tablo kurulunca bir kez button.getUserData("ankamon.syncFilter")() çağrılır
+     */
+    addColumnFilter(spec) {
+      const button = this.addTool({ label: spec.label, icon: spec.icon, menu: true, tip: spec.tip,
+        handler: b => spec.fields().openChoices(spec.column, b) });
+      let watching = false;
+      const sync = () => {
+        const fields = spec.fields();
+        if (!watching) {
+          watching = true;
+          fields.onFilterChange(sync);
+        }
+        if (button.isDisposed()) {
+          return;
+        }
+        const text = (fields[spec.column].getValue() || "").trim();
+        const chosen = ankamon.page.Base.parseChoices(text);
+        const short = value => (value.length > 20 ? value.slice(0, 19) + "…" : value);
+        this.setToolLabel(button, !text ? spec.label
+          : !chosen ? `${spec.label}: ${short(text)}`
+            : chosen.length === 1 ? short(chosen[0] || "(Boş)") : `${spec.label} (${chosen.length})`);
+        button.setToolTipText((spec.tip || "") + (text ? `\nSüzülüyor: ${text.replace(/"/g, "").replace(/\s*\|\s*/g, ", ")}` : ""));
+        this.__paintToggle(button, !!text);
+      };
+      button.setUserData("ankamon.syncFilter", sync);
+      return button;
+    },
+
     /** İki durumlu düğmenin basılı / normal görünümü (bkz. ActionBar.addViewControls). */
-    __paintToggle(button) {
+    __paintToggle(button, on = button.getValue()) {
       const mgr = qx.theme.manager.Color.getInstance();
       const accent = ["primary", "background-selected"].find(n => mgr.isDynamic(n)) || "#0067c0";
       const [r, g, b] = qx.util.ColorUtil.cssStringToRgb(mgr.resolve(accent));
       const onAccent = (r * 299 + g * 587 + b * 114) / 1000 >= 130 ? "#111111" : "white";
-      const on = button.getValue();
       button.setUserData("ankamon.checked", on);
       button.setBackgroundColor(on ? accent : "transparent");
       button.getChildControl("label").setTextColor(on ? onAccent : this.__colors.text);

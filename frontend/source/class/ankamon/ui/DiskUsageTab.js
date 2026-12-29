@@ -39,7 +39,8 @@
  *                       all?, group?, groupAll?, cells}] (cells: columns ile aynı sırada), info: durum satırı metni
  *   remove   {Function} async row => silinen kayıt sayısı
  *   onDeleted{Function?} silme bittikten sonra (ör. arkadaki log grid'ini tazelemek için)
- *   download {Function?} row => indirme adresi (eklenti sekmeleri; çekirdek sekmeler EXPORT_NEEDS ile /api/storage/export)
+ *   download {Function?} row => indirme adresi, birden çok dosyada [{url, name}] (yoksa null) — eklenti sekmeleri; çekirdek
+ *                       sekmeler EXPORT_NEEDS ile /api/storage/export. Silinebilen her satır indirilebilmelidir (kullanıcı isteği 2026-12-29)
  *
  * Yetki (kullanıcı isteği 2026-12-10): sayfayı "diskusage" açar (Görür); silme ve indirme Disk kullanımı'nın Yönetir'i
  * "logs.manage" — yalnız Görür'de bu düğmeler ve menü maddeleri yok (sunucu da 403 döner).
@@ -60,6 +61,8 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
     this.setPadding(8);
 
     const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
+    // Sekme çubuğu gizli (page.DiskUsage): açık türün adı burada.
+    bar.add(new qx.ui.basic.Label(spec.label).set({ font: "bold", marginRight: 6 }));
     // Yardım: bu verinin ne olduğu, nerede/ne kadar saklandığı, kendiliğinden temizlenip temizlenmediği (bkz. ui.DiskUsageHelp).
     const help = new qx.ui.form.Button("?").set({
       width: 30, minWidth: 30, padding: [3, 0], font: "bold",
@@ -88,12 +91,17 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
     if (this.__canManage) {
       bar.add(this.__deleteBtn);
     }
-    this.__status = new qx.ui.basic.Label("").set({ textColor: "app-muted", rich: true });
-    bar.add(this.__status, { flex: 1 });
     this.add(bar);
+    // Durum satırı düğmelerin altında: yanlarında dar kalınca birkaç satıra bölünüp düğmeleri dikeyde uzatıyordu.
+    this.__status = new qx.ui.basic.Label("").set({ textColor: "app-muted", rich: true, wrap: true, allowGrowX: true });
+    this.add(this.__status);
 
     const columns = spec.columns;
     this.__table = page._createTable(columns, { prefsKey: "disk." + (spec.mode || "tab") + ".columns" });
+    // Soldaki tür listesi yer kapladığından esneyen (genişliği verilmemiş) ad sütunu dar ekranda birkaç piksele iniyordu: okunur en az
+    // genişlik; sığmayan sütunlar yatay kaydırmayla görünür.
+    const sizes = this.__table.getTableColumnModel().getBehavior();
+    columns.forEach((c, i) => !c.width && sizes.setMinWidth(i + this.__table.getUserData("offset"), 200));
     // Görev kuyruğu / Bakım raporları: çalışan görevin durumunda dönen halka (DiskUsage.JOB_STATUS.running).
     const statusCol = columns.some(c => c.id === "status") ? this.__table.getTableModel().getColumnIndexById("status") : -1;
     if (statusCol >= 0) {
@@ -266,10 +274,19 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
      * o grubun tek tek satırları ayrıca indirilmez (silmeyle aynı kural — bkz. __deleteMany).
      */
     __downloadable(selected) {
-      const candidates = selected.filter(r => (r.scope || typeof this.__spec.download === "function") && r.n > 0);
+      const candidates = selected.filter(r => r.n > 0 && this.__urls(r).length > 0);
       const all = candidates.find(r => r.all);
       const groups = new Set(candidates.filter(r => r.groupAll).map(r => r.groupAll));
       return all ? [all] : candidates.filter(r => r.groupAll || !groups.has(r.group));
+    },
+
+    /** Satırın indirme adresleri: [{url, name}]; indirilemeyen satırda boş. */
+    __urls(row) {
+      if (typeof this.__spec.download !== "function") {
+        return row.scope ? [{ url: "/api/storage/export?" + new URLSearchParams(Object.assign({ mode: this.__spec.mode }, row.scope)).toString(), name: row.name }] : [];
+      }
+      const found = this.__spec.download(row);
+      return !found ? [] : Array.isArray(found) ? found : [{ url: found, name: row.name }];
     },
 
     /** Seçili kapsamları birer dosya olarak indirir (tarayıcının indirme listesine düşer). */
@@ -278,11 +295,9 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
       if (rows.length && this.__spec.showsScreens && !ankamon.ui.devices.EkranIzlemeKvkk.require(this.__user)) {
         return;
       }
-      rows.forEach((row, i) => {
-        const url = typeof this.__spec.download === "function" ? this.__spec.download(row)
-          : "/api/storage/export?" + new URLSearchParams(Object.assign({ mode: this.__spec.mode }, row.scope)).toString();
+      rows.flatMap(row => this.__urls(row)).forEach(({ url, name }, i) => {
         // Tarayıcılar art arda tetiklenen indirmeleri engelleyebilir: aralıklı.
-        qx.event.Timer.once(() => ankamon.ui.DiskUsageTab.download(url, row.name), this, i * 800);
+        qx.event.Timer.once(() => ankamon.ui.DiskUsageTab.download(url, name), this, i * 800);
       });
       if (rows.length) {
         this.__status.setValue(`İndirme başlatıldı: ${qx.bom.String.escape(rows.map(r => r.name).join(", "))} ` +
@@ -362,7 +377,7 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
           ? `<br>Disk: toplam ${F.bytes(disk.total)}, boş ${F.bytes(disk.free)}. ` +
             "<span style='opacity:.7'>(Silinen alan veritabanı tarafından yeniden kullanılır; dosya boyutu hemen küçülmeyebilir.)</span>"
           : "") +
-        (hadError ? "<br><span style='color:#c0392b'>Bazı kapsamlarda hata oluştu (yukarıya bakın).</span>" : "")
+        (hadError ? `<br><span style="color:${ankamon.theme.SemanticColor.status("bad")}">Bazı kapsamlarda hata oluştu (yukarıya bakın).</span>` : "")
       );
       closeBtn.setEnabled(true);
       if (deletedTotal || freed) {

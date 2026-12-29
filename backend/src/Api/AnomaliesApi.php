@@ -56,9 +56,15 @@ final class AnomaliesApi
      * source/source_detail/every: otomatik tespitin veri kaynağı ve sıklığı (Anlık sekmesi). Otomatik tespit cihaza
      * bağlanıp komut çalıştırmaz: worker 60 sn'lik turda kuralları Ankamon'daki veriden hesaplar, log tarayan
      * kurallar en çok 5 dk'da bir (EVERY). Kural ya da kaynağı değişirse burası da güncellenir.
+     *
+     * KALICI KURAL — user_behavior (kullanıcı isteği 2026-12-29): bulgu cihazın arızasından değil başındaki kişinin
+     * davranışından doğuyorsa (fişten çekme, açık bırakma, kablo çıkarma…) türe 'user_behavior' => true yazılır; Sağlık ▸
+     * Rapor'daki «Kullanıcı davranışları» süzgeci yalnız bu alana bakar. YENİ BİR TÜR EKLERKEN (çekirdekte burada, eklentide
+     * anomaly_kinds.json'da "user_behavior": true) bu soru mutlaka sorulur: davranış kaynaklı tür işaretlenmezse süzgeçte görünmez.
      */
     private const KINDS = [
         'no_login' => [
+            'user_behavior' => true,
             'detector' => 'Cihazın gönderdiği loglar',
             'trigger' => 'Cihaz açık, kimse oturum açmamış',
             'delay' => 'Açık kalma 15 dk\'yı geçince, en geç 1 dk içinde',
@@ -114,6 +120,7 @@ final class AnomaliesApi
             'every' => '60 sn',
         ],
         'net_link_lost' => [
+            'user_behavior' => true,
             'detector' => 'Cihazın gönderdiği loglar',
             'trigger' => 'Açık cihazın logları sonradan toplu gelmiş',
             'delay' => 'Bağlantı geri gelince, en geç 5 dk',
@@ -138,6 +145,7 @@ final class AnomaliesApi
             'every' => '5 dk',
         ],
         'power_loss' => [
+            'user_behavior' => true,
             'detector' => 'Cihazın gönderdiği loglar; uzaktan yönetim bağlantısıyla güç yoklaması (açılıştan sonra ve 30 dk\'da bir)',
             'trigger' => 'Kapanış izi yok ve diskin ani güç kaybı sayacı artmış',
             'delay' => 'Cihaz yeniden açıldıktan sonra, genellikle 5–25 dk',
@@ -151,6 +159,7 @@ final class AnomaliesApi
             'every' => '5 dk',
         ],
         'power_loss_possible' => [
+            'user_behavior' => true,
             'detector' => 'Cihazın gönderdiği loglar; güç yoklaması',
             'trigger' => 'Kapanış izi yok, sayaçla teyit edilemiyor',
             'delay' => 'Cihaz yeniden açıldıktan sonra; yoklanamazsa 20 dk beklenir',
@@ -193,6 +202,7 @@ final class AnomaliesApi
         // "Yapılandır…" (ui.anomaly.AfterHoursWindow, Api\AfterHoursWatchApi); kinds() çalışma durumunu ekler. Sayılar
         // AfterHoursWatchApi::LIMITS ve worker anomaly/after_hours.py, tasks/ntfy_after_hours.py ile aynı.
         'after_hours_on' => [
+            'user_behavior' => true,
             'detector' => 'Ağ taraması, loglar, 10 sn\'lik çevrim içi yoklaması',
             'trigger' => 'Çalışma saatleri dışında cihaz açık görülüyor',
             'delay' => 'Kapanıştan en az 30 dk sonra, 1 dk içinde',

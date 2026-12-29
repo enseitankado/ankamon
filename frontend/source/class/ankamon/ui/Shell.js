@@ -474,7 +474,7 @@ qx.Class.define("ankamon.ui.Shell", {
       // Kullanıcılar ve Ayarlar "Sistem"in altında (kullanıcı isteği).
       // Disk kullanımı ve veri silme (eski açılır pencere — kullanıcı isteği: Sistem altında sayfa).
       // Sistem'in alt seçenekleri simgesiz (kullanıcı isteği 2026-11-10: noIcon).
-      // Sekmeleri ağaçta alt seçenek DEĞİL (kullanıcı isteği 2026-11-27): yalnız sayfanın içindeki sekme çubuğunda.
+      // Sekmeleri ağaçta alt seçenek DEĞİL (kullanıcı isteği 2026-11-27): yalnız sayfanın solundaki veri türü listesinde (ui.DiskUsageNav).
       // defaultTab: menüden her açılışta Özet (hatırlanan son sekme değil); OPEN_PAGE {diskUsage: mode} yine o sekmeyi açar
       // (page.DiskUsage.openWith).
       // Görür "diskusage", Yönetir (silme, indirme) "logs.manage" — kullanıcı isteği 2026-12-10.

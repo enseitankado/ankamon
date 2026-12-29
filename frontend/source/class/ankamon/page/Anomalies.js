@@ -130,6 +130,19 @@ qx.Class.define("ankamon.page.Anomalies", {
     /** Eski sekme kimlikleri (sol menü, hatırlanan sekme, bağlantılar) → yenisi. */
     OLD_TABS: { "Anlık": "status", "diagnose": "reports", "catalog": "help", "summary": "Geçmiş", "Tarama": "reports" },
 
+    /**
+     * Kayıt, cihazın başındaki kişinin davranışından mı doğdu? Türün user_behavior alanına bakar (backend AnomaliesApi KINDS,
+     * eklentilerde anomaly_kinds.json — yeni türlerde de işaretlenir). Toplu elektrik kesintisinin parçası olan güç kaybı
+     * sayılmaz: fişi kimse çekmemiştir.
+     * @return {Function} kayıt → {Boolean}
+     */
+    behaviorTest(data) {
+      const outages = data.anomalies.filter(a => a.kind === "power_outage_area")
+        .map(a => ({ at: a.started_at, ids: new Set(((a.detail || {}).devices || []).map(d => d.id)) }));
+      return a => !!(data.kinds[a.kind] || {}).user_behavior &&
+        !(/^power_loss/.test(a.kind) && outages.some(o => o.ids.has(a.device_id) && Math.abs(o.at - a.started_at) <= 900));
+    },
+
     /** Kaydın ayrıntı metni (türe göre). */
     describe(a) {
       const d = a.detail || {};
@@ -269,13 +282,16 @@ qx.Class.define("ankamon.page.Anomalies", {
       }
       if (anomalies) {
         const { data, from } = anomalies;
+        const byUser = ankamon.page.Anomalies.behaviorTest(data);
         const rows = data.anomalies.map(a => Object.assign(a, {
+          userBehavior: byUser(a),
           kindLabel: (data.kinds[a.kind] || {}).label || a.kind,
           source: (data.kinds[a.kind] || {}).source || "",
           kindDesc: (data.kinds[a.kind] || {}).description || "",
           text: ankamon.page.Anomalies.describe(a)
         }));
         if (this.__history) {
+          this.__history.setKinds(data.kinds);
           this.__history.setData(rows, from, (ankamon.page.Anomalies.PERIODS.find(p => p[0] === this.__days) || [])[1]);
         }
         // Denetle ▸ ③ Sonuçlar: süren sürekli izleme bulguları da birleşik grid'de (kaynağı loglar/ölçümler).

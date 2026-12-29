@@ -27,7 +27,7 @@
 
 /**
  * Cihaz ayrıntıları ▸ Açık/kapalı (kullanıcı isteği 2026-12-25): varlığın ağda görüldüğü (açık) aralıklar, yeniden eskiye. Kaynak
- * ağ tarayıcısıdır (göç 126 net_presence, GET /network/devices/{id}/presence); yalnız görünür (ARP duyumu) varlıklar dahil bütün
+ * ağ tarayıcısıdır (göç 140 net_presence, GET /network/devices/{id}/presence); yalnız görünür (ARP duyumu) varlıklar dahil bütün
  * Varlıklar satırlarında aynıdır — cihaz kaydı ya da IP erişimi gerekmez.
  */
 qx.Class.define("ankamon.ui.network.PresenceHistory", {
@@ -59,9 +59,20 @@ qx.Class.define("ankamon.ui.network.PresenceHistory", {
      * Aralıkların özeti: pencere içinde toplam açık süre (sn) ve kapalıdan açığa geçiş sayısı.
      * @param up {Array} [[başlangıç, bitiş|null], …] @param from {Number} pencerenin başı @param now {Number}
      */
-    totals(up, from, now) {
+    totals(up, from, now, blind = []) {
       const seconds = up.reduce((sum, [a, b]) => sum + Math.max(0, (b === null ? now : b) - Math.max(a, from)), 0);
-      return { seconds, opened: up.filter(([a]) => a >= from).length };
+      const { startUnknown } = ankamon.ui.network.PresenceHistory;
+      return { seconds, opened: up.filter(([a]) => a >= from && !startUnknown(a, blind)).length };
+    },
+
+    /** Açılış anı bilinmiyor: cihaz, taranmayan sürenin (Ankamon kapalıydı) ardından ilk taramada açık bulundu. */
+    startUnknown(at, blind) {
+      return blind.some(span => span[1] !== null && Math.abs(at - span[1]) <= 60);
+    },
+
+    /** Kapanış anı bilinmiyor: cihaz, tarama durmadan hemen önce açıktı. */
+    endUnknown(at, blind) {
+      return blind.some(([a]) => Math.abs(at - a) <= 60);
     }
   },
 
@@ -88,7 +99,9 @@ qx.Class.define("ankamon.ui.network.PresenceHistory", {
       }
       const F = ankamon.util.Format;
       const from = Math.max(res.now - days * 86400, res.since || 0);
-      const sum = ankamon.ui.network.PresenceHistory.totals(res.up, from, res.now);
+      const { totals, startUnknown, endUnknown } = ankamon.ui.network.PresenceHistory;
+      const blind = res.blind || [];
+      const sum = totals(res.up, from, res.now, blind);
       this.__summary.setValue(res.up.length ? `Toplam <b>${F.span(sum.seconds)}</b> açık, ${sum.opened} kez açıldı.` : "");
       if (!res.up.length) {
         this.__list.setValue("Bu sürede açık görülmedi." + (res.since ? ` Kayıt başlangıcı: ${F.dateTime(res.since * 1000)}.` : ""));
@@ -98,8 +111,11 @@ qx.Class.define("ankamon.ui.network.PresenceHistory", {
       const row = (tag, cells) => "<tr>" + cells.map(c => `<${tag} style="${cell}">${c}</${tag}>`).join("") + "</tr>";
       this.__list.setValue('<table style="border-collapse:collapse;width:100%;font:inherit">' +
         row("th", ["Açıldı", "Kapandı", "Açık kaldığı süre"]) +
-        res.up.map(([a, b]) => row("td", [F.dateTime(a * 1000), b === null ? "açık" : F.dateTime(b * 1000),
+        res.up.map(([a, b]) => row("td", [
+          startUnknown(a, blind) ? `bilinmiyor (${F.dateTime(a * 1000)}'de açıktı)` : F.dateTime(a * 1000),
+          b === null ? "açık" : endUnknown(b, blind) ? `bilinmiyor (${F.dateTime(b * 1000)}'de açıktı)` : F.dateTime(b * 1000),
           F.span((b === null ? res.now : b) - a)])).join("") + "</table>" +
+        (blind.length ? '<p style="opacity:.75">«Bilinmiyor»: Ankamon o sırada ağı taramıyordu (kapalıydı ya da tarama ertelenmişti).</p>' : "") +
         (res.since ? `<p style="opacity:.75">Kayıt başlangıcı: ${F.dateTime(res.since * 1000)}. Saatler ağ taramasının durum ` +
           "değişimini gördüğü andır.</p>" : ""));
     }
