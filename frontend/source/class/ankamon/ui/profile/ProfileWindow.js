@@ -376,7 +376,13 @@ qx.Class.define("ankamon.ui.profile.ProfileWindow", {
       page.add(this.__note("Tema hesabınızda saklanır ve seçilince uygulanır (sayfa yeniden yüklenir; açık pencereler kapanır)."));
       box.addListener("changeSelection", async e => {
         const item = e.getData()[0];
-        if (!item || item.getModel() === user.theme) {
+        if (!item || item.getModel() === (user.theme || registry.DEFAULT)) {
+          return;
+        }
+        const base = (ankamon.ui.desktop.Cover.windowOf(box) || box).getUserData("escBase");
+        base && base.delete(box); // seçim kutusunun kendisi «kaydedilmemiş form» sayılmasın
+        if (ankamon.ui.desktop.Mode.isDesktop() && !await ankamon.ui.desktop.Mode.confirmLeave("Tema değiştirilsin mi? Sayfa yeniden yüklenecek.", "Değiştir")) {
+          box.setModelSelection([user.theme || registry.DEFAULT]);
           return;
         }
         box.setEnabled(false);
@@ -388,7 +394,7 @@ qx.Class.define("ankamon.ui.profile.ProfileWindow", {
           return;
         }
         // Canlı tema değişiminde tablo başlıkları eski renkte kalıyor (bkz. page.Settings __addThemeSection): yeniden yükle.
-        window.location.reload();
+        ankamon.ui.desktop.Mode.reload();
       });
       return page;
     },

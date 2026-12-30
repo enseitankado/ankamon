@@ -75,12 +75,20 @@ qx.Class.define("ankamon.ui.Dialog", {
       const font = this.__slimTitleFont;
       const proto = qx.ui.window.Window.prototype;
       const create = proto._createChildControlImpl;
+      // Masaüstünde pencereyi kapatmak cihazı kapatmakla karışmasın.
+      const TIPS = { "minimize-button": "Küçült (görev çubuğunda durur)", "maximize-button": "Ekranı kapla", "restore-button": "Önceki boyut",
+        "close-button": "Pencereyi kapat (cihaz kapanmaz)" };
       proto._createChildControlImpl = function (id, hash) {
         const control = create.call(this, id, hash);
         if (id === "captionbar") {
           control.setPadding(3, 8, 3, 10);
         } else if (id === "title") {
           control.set({ font, paddingRight: 10 });
+        } else if (TIPS[id] && ankamon.ui.desktop.Mode.isDesktop()) {
+          control.setToolTipText(TIPS[id]);
+          if (ankamon.theme.Registry.isTouch()) {
+            control.set({ minWidth: 44, minHeight: 36, center: true });
+          }
         }
         return control;
       };
@@ -195,10 +203,21 @@ qx.Class.define("ankamon.ui.Dialog", {
       });
     },
 
-    /** İlk odak olumsuz düğmededir: Enter yanlışlıkla onaylamaz (bkz. ui.WindowFocus). @return {Promise<Boolean>} */
+    /** İlk odak olumsuz düğmededir: Enter yanlışlıkla onaylamaz (bkz. ui.WindowFocus). opts.title: pencerenin başlığı (yoksa «Onay»). @return {Promise<Boolean>} */
     confirm(message, okLabel, opts) {
       return new Promise(resolve => {
-        const win = this.window("Onay", undefined, opts);
+        const win = this.window((opts && opts.title) || "Onay", undefined, opts);
+        if (ankamon.ui.desktop.Mode.isDesktop()) {
+          // Cevaplanmamış soru öteki pencerelerin arkasında kaybolmasın: üstte durur, küçülmez (komisyon bulgusu 2026-12-30).
+          win.setUserData("ankamon.question", true);
+          win.set({ alwaysOnTop: true, allowMinimize: false, showMinimize: false });
+          // Fare bastığı yerde kalınca arkadaki pencerenin ipucu sorunun üstünde açılmasın.
+          const tips = qx.ui.tooltip.Manager.getInstance();
+          tips.resetCurrent();
+          tips.setShowToolTips(false);
+          win.addListener("close", () => tips.setShowToolTips(!qx.core.Init.getApplication().getRoot().getWindows()
+            .some(w => w !== win && w.getUserData("ankamon.question") && w.isVisible())));
+        }
         let answer = false;
         win.add(new qx.ui.basic.Label(message).set({ rich: true, wrap: true }));
         // opts.cancelLabel: olumsuz düğmenin etiketi (varsayılan «Vazgeç»; ör. ertelenebilen soruda «Sonra»).

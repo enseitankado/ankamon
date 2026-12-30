@@ -204,7 +204,7 @@ qx.Class.define("ankamon.ui.backup.RestoreProgress", {
             : "Önceki durum Geri dön listesinde «Geri dönmeden önce» adıyla duruyor."
         ].filter(Boolean).join("<br>"));
         ui.close.setLabel("Giriş ekranına git");
-        this.__win.addListener("close", () => window.location.reload());
+        this.__win.addListener("close", () => ankamon.ui.desktop.Mode.reload());
       } else if (s.evre === "bitti") {
         this.__win.setCaption("Veri geri getirildi");
         ui.title.setValue(title("ok", s.ileti));

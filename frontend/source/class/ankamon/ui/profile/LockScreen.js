@@ -239,7 +239,9 @@ qx.Class.define("ankamon.ui.profile.LockScreen", {
       ankamon.io.Api.setClientLocked(true);
       const root = qx.core.Init.getApplication().getRoot();
       if (this.getLayoutParent() !== root) {
-        root.add(this, { left: 0, top: 0, right: 0, bottom: 0 });
+        // Masaüstünde kökün alt dolgusunda görev çubuğu durur: kilit onu da örter.
+        const M = ankamon.ui.desktop.Mode;
+        root.add(this, { left: 0, top: 0, right: 0, bottom: M.isDesktop() ? -M.barHeight() : 0 });
       }
       this.show();
       window.addEventListener("keydown", this.__keyGuard, true);

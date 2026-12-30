@@ -46,6 +46,9 @@ qx.Class.define("ankamon.ui.ThemePicker", {
   },
 
   statics: {
+    /** Oturum sahibinin tercihleri (masaüstü ön izlemesindeki duvar kâğıdı). */
+    prefs: null,
+
     /** Ön izlemenin gerçek genişliği (px); küçük kartta (en az 158 px — kullanıcı isteği 2026-12-23) genişliğe göre ölçeklenir (CSS). */
     WIDTH: 340,
 
@@ -116,6 +119,16 @@ qx.Class.define("ankamon.ui.ThemePicker", {
       ".ankp.kart.box .ankp-row.end{background:var(--k-box-bg);color:var(--k-box-fg);margin-top:5px}",
       ".ankp.kart.tiles .ankp-row i,.ankp.kart.duotone .ankp-row i{outline:3px solid #F0F2F6}.ankp.kart.duotone .ankp-row i{outline-color:var(--k-tile)}.ankp.kart.tiles .ankp-row.sel i{outline:0}",
       ".ankp.kart.hues .ankp-row.top i{width:12px;height:12px;border-radius:var(--k-disc-rad);opacity:1;box-shadow:var(--k-disc-sh)}",
+      /* Masaüstü modunda ön izleme (ui.desktop): duvar kâğıdı, simgeler, bir pencere, görev çubuğu */
+      ".ankp.masa .ankp-body{position:relative;background:var(--wall)}",
+      ".ankp-icons{flex:none;width:58px;padding:9px 0 0;display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--wall-fg);font-size:9px}",
+      ".ankp-icons i{display:block;width:21px;height:21px;margin:0 auto 3px;border-radius:6px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.35)}",
+      ".ankp-icons i::after{content:'';display:block;width:9px;height:9px;margin:0 auto;position:relative;top:6px;border-radius:2.5px;background:var(--deep)}",
+      ".ankp-win{flex:1;min-width:0;margin:9px 12px 10px 0;display:flex;flex-direction:column;border-radius:min(var(--corner),8px);overflow:hidden;background:var(--panel);border:1px solid var(--bd);border-top:2.5px solid var(--pri);box-shadow:0 5px 14px rgba(0,0,0,.35)}",
+      ".ankp-cap{flex:none;display:flex;align-items:center;height:16px;padding:0 6px;font-size:9.5px;font-weight:600}.ankp-cap i{margin-left:auto;font-style:normal;letter-spacing:4px;opacity:.75}",
+      ".ankp-win .ankp-main{padding:3px 7px 7px;gap:5px;background:none;border:0;box-shadow:none}",
+      ".ankp-task{flex:none;height:21px;display:flex;align-items:center;gap:7px;padding:0 7px;background:var(--bar);color:var(--bar-fg);font-size:10px;border-top:1px solid var(--bar-line)}",
+      ".ankp-task b{padding:2px 6px;border-radius:4px}.ankp-task span{padding:2px 8px;border-radius:4px;background:var(--bar-on);color:var(--bar-on-fg);border-bottom:2px solid var(--bar-acc)}.ankp-task em{margin-left:auto;font-style:normal}",
       ".ankp.kart .ankp-main{border:1px solid var(--stage-bd);border-radius:min(var(--k-rad),14px);background:var(--stage);box-shadow:var(--k-card-sh)}"
     ].join(""),
 
@@ -148,7 +161,7 @@ qx.Class.define("ankamon.ui.ThemePicker", {
       return rules.join("");
     },
 
-    /** @return {String} temanın ön izlemesi (HTML) */
+    /** @return {String} temanın ön izlemesi (HTML), o an geçerli görünüm modunda (ui.desktop.Mode) */
     preview(key) {
       const C = ankamon.ui.ThemePicker;
       const entry = ankamon.theme.Registry.THEMES[key];
@@ -196,14 +209,31 @@ qx.Class.define("ankamon.ui.ThemePicker", {
       } else {
         navHtml = row("<b>Genel bakış</b>") + row("<b>Ağ</b>") + row("Varlıklar", "kid sel") + row("Salonlar", "kid") + row("<b>Sağlık</b>") + row("<b>Sistem</b>");
       }
+      if (ankamon.ui.desktop.Mode.isDesktop()) {
+        const L = ankamon.ui.desktop.Look;
+        const dark = entry.ank ? !!spec.dark : C.__dark(surface);
+        const nav = entry.taze ? Object.assign({}, ankamon.ui.TazeNav.VARS, spec ? spec.nav.vars : null) : null;
+        const d = L.palette({ surface, primary, "app-header": vars.head, "app-nav": vars.nav, text: vars.text, "app-warn": vars.warn, "app-ok": vars.ok }, dark, nav);
+        const wall = L.wall((ankamon.ui.ThemePicker.prefs || {})[L.WALL_KEY], d);
+        Object.assign(vars, { wall: wall.css, "wall-fg": wall.dark ? "#ffffff" : "#15181c", deep: d.deep, bar: d.bar, "bar-fg": d.fg, "bar-line": d.line,
+          "bar-on": d.on, "bar-on-fg": d["on-fg"], "bar-acc": d.accent });
+        cls += " masa";
+      }
       const style = Object.keys(vars).map(k => `--${k}:${vars[k]}`).join(";") + (family ? `;font-family:${family}` : "");
       const line = (name, ip, state, label, c = "") => `<div class="${c}"><s>${name}</s><s>${ip}</s><s class="${state}">${label}</s></div>`;
+      const table = `<div class="ankp-table">${line("Ad", "IP", "", "Durum")}${line("Tahta-01", "10.0.0.11", "ok", "Açık")}` +
+        `${line("Tahta-02", "10.0.0.12", "ok", "Açık", "mark")}${line("Lab-07", "10.0.0.27", "warn", "Uyarı")}${line("Yazıcı", "10.0.0.40", "ok", "Açık")}</div>`;
+      const tools = '<div class="ankp-tools"><b>Varlıklar</b><span class="pv-button-box">Dışa aktar</span><span class="pv-primary-button-box">Tara</span></div>';
+      if (ankamon.ui.desktop.Mode.isDesktop()) {
+        return `<div class="${cls}" style="${qx.bom.String.escape(style)}"><div class="ankp-body"><div class="ankp-icons">` +
+          ["Varlıklar", "Salonlar", "Sağlık", "Ayarlar"].map(name => `<div><i></i>${name}</div>`).join("") + "</div>" +
+          `<div class="ankp-win"><div class="ankp-cap">Varlıklar<i>–▢✕</i></div><div class="ankp-main">${tools.replace("<b>Varlıklar</b>", "<b></b>")}${table}</div></div></div>` +
+          '<div class="ankp-task"><b>Başlat</b><span>Varlıklar</span><em>10:30</em></div></div>';
+      }
       return `<div class="${cls}" style="${qx.bom.String.escape(style)}">` +
         (entry.taze ? "" : '<div class="ankp-head">Ankamon<i>Çıkış</i></div>') +
         `<div class="ankp-body"><div class="ankp-nav">${navHtml}</div><div class="ankp-main">` +
-        '<div class="ankp-tools"><b>Varlıklar</b><span class="pv-button-box">Dışa aktar</span><span class="pv-primary-button-box">Tara</span></div>' +
-        `<div class="ankp-table">${line("Ad", "IP", "", "Durum")}${line("Tahta-01", "10.0.0.11", "ok", "Açık")}` +
-        `${line("Tahta-02", "10.0.0.12", "ok", "Açık", "mark")}${line("Lab-07", "10.0.0.27", "warn", "Uyarı")}${line("Yazıcı", "10.0.0.40", "ok", "Açık")}</div></div></div></div>`;
+        `${tools}${table}</div></div></div>`;
     }
   },
 

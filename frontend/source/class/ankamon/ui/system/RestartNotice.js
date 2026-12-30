@@ -92,7 +92,7 @@ qx.Class.define("ankamon.ui.system.RestartNotice", {
         if (!up) {
           this.__sawDown = true;
         } else if (this.__sawDown || Date.now() - this.__expiredAt > this.DOWN_WAIT_MS) {
-          window.location.reload();
+          ankamon.ui.desktop.Mode.reload();
         }
       } finally {
         this.__busy = false;

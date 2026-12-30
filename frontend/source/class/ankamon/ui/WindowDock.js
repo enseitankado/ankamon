@@ -103,7 +103,9 @@ qx.Class.define("ankamon.ui.WindowDock", {
     /** Pencereye küçültme düğmesi ekler, kipliliği kaldırır; küçültülünce şeride, geri açılınca/kapanınca şeritten. */
     __adopt(win) {
       win.setUserData("ankamon.dock", true);
-      win.set({ showMinimize: true, allowMinimize: true });
+      if (!win.getUserData("ankamon.question")) { // masaüstünde cevap bekleyen soru küçülmez (ui.Dialog.confirm)
+        win.set({ showMinimize: true, allowMinimize: true });
+      }
       // İstisna: açıkça kalıcı istenen pencere (bkz. ui.sessions.ScreenshotViewer).
       if (!win.getUserData("ankamon.keepModal")) {
         win.setModal(false);
@@ -122,6 +124,9 @@ qx.Class.define("ankamon.ui.WindowDock", {
     },
 
     __add(win) {
+      if (ankamon.ui.desktop.Mode.isDesktop()) {
+        return; // masaüstünde her pencerenin görev çubuğunda düğmesi var (ui.desktop.TaskBar)
+      }
       if (this.__buttons.has(win)) {
         return;
       }
@@ -147,6 +152,10 @@ qx.Class.define("ankamon.ui.WindowDock", {
 
     __restore(win) {
       if (win.isDisposed()) {
+        return;
+      }
+      if (ankamon.ui.desktop.Mode.isDesktop()) {
+        ankamon.ui.desktop.WindowArea.restore(win);
         return;
       }
       win.restore(); // gizliyse açar, eski konumuna koyar

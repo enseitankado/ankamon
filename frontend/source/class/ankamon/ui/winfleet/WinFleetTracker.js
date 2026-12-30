@@ -104,6 +104,10 @@ qx.Class.define("ankamon.ui.winfleet.WinFleetTracker", {
     workArea() {
       const root = qx.core.Init.getApplication().getRoot();
       const b = root.getBounds() || { width: window.innerWidth, height: window.innerHeight };
+      if (ankamon.ui.desktop.Mode.isDesktop()) {
+        // Görev çubuğunun boyu sabit: tarayıcı boyu değişirken çubuğun yeni yeri beklenmez.
+        return { left: 0, top: 0, width: b.width, height: b.height - ankamon.ui.desktop.Mode.barHeight() };
+      }
       let height = b.height;
       const bottom = this.__bottom;
       if (bottom && !bottom.isDisposed() && bottom.isSeeable()) {
@@ -204,10 +208,19 @@ qx.Class.define("ankamon.ui.winfleet.WinFleetTracker", {
       this.__notify.schedule();
     },
 
+    /** Saklanan düzen açılırken toplu açılış bildirimi çıkmaz (ui.desktop.Session). */
+    mute(on) {
+      this.__muted = on;
+    },
+    __muted: false,
+
     /** Yeni açılış: son BURST_WINDOW_MS içinde BURST_COUNT açılış → dalga; durulunca bir kez bildirim. */
     __countOpen(win) {
       const now = Date.now();
       win.setUserData("ankamon.winfleet.openedAt", now);
+      if (this.__muted) {
+        return;
+      }
       const opens = this.__opens;
       opens.push(now);
       while (opens.length && now - opens[0] > this.BURST_WINDOW_MS) {

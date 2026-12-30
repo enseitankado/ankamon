@@ -100,7 +100,7 @@ qx.Class.define("ankamon.ui.system.ExtensionOperation", {
           } else if (d.run.state === "ok") {
             finish(true);
             status.setValue('<span style="color:#1e8e3e">✓ Tamamlandı.</span> Sayfa yeni sürümle yeniden yükleniyor…');
-            window.setTimeout(() => window.location.reload(), 2500);
+            window.setTimeout(() => ankamon.ui.desktop.Mode.reload(), 2500);
           } else if (d.run.state === "error") {
             finish(false);
             status.setValue(`<span style="color:#c5221f">✗ ${esc(d.run.message || "İşlem tamamlanamadı.")}</span>`);

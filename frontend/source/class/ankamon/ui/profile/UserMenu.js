@@ -92,9 +92,22 @@ qx.Class.define("ankamon.ui.profile.UserMenu", {
         menu.add(b);
       });
     }
+    // Görünüm modu (ui.desktop.Mode): masaüstünde herkese dönüş; Standart'ta yalnız masaüstünü kullanmış olana geçiş.
+    const M = ankamon.ui.desktop.Mode;
+    if (M.isDesktop() || (this.__user.ui_prefs || {})[M.USED_KEY]) {
+      menu.addSeparator();
+      const mode = item(M.isDesktop() ? "Standart görünüme geç…" : "Masaüstü görünümüne geç");
+      mode.addListener("execute", () => M.isDesktop()
+        ? M.change(this.__user, "standard", null, "Geri dönmek için: adınıza tıklayın ▸ Masaüstü görünümüne geç.") : M.change(this.__user, "desktop"));
+      menu.add(mode);
+    }
     menu.addSeparator();
     const logout = item("Çıkış");
     logout.addListener("execute", async () => {
+      if (M.isDesktop() && !await M.confirmLeave("Ankamon'dan çıkılsın mı?", "Çık")) {
+        return;
+      }
+      qx.event.message.Bus.dispatchByName(ankamon.ui.desktop.Session.FLUSH);
       await ankamon.io.Api.post("/auth/logout").catch(() => null);
       qx.event.message.Bus.dispatchByName(ankamon.io.Api.UNAUTHORIZED);
     });

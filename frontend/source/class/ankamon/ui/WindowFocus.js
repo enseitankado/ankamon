@@ -90,7 +90,7 @@ qx.Class.define("ankamon.ui.WindowFocus", {
     },
 
     __focusFirst(win) {
-      if (win.isDisposed() || !win.isVisible() || !win.isActive() || document.activeElement instanceof HTMLIFrameElement) {
+      if (win.isDisposed() || !win.isVisible() || !win.isActive() || win.getUserData("ankamon.page") || document.activeElement instanceof HTMLIFrameElement) {
         return;
       }
       const focused = qx.ui.core.FocusHandler.getInstance().getFocusedWidget();

@@ -367,8 +367,12 @@ qx.Class.define("ankamon.page.Settings", {
     /** Tema seçimi: her temanın ön izlemesiyle (ui.ThemePicker — kullanıcı isteği 2026-12-20). */
     __addThemeSection(target) {
       const registry = ankamon.theme.Registry;
+      ankamon.ui.ThemePicker.prefs = this._user.ui_prefs; // ön izlemedeki duvar kâğıdı seçili olan
       const picker = new ankamon.ui.ThemePicker(registry.THEMES[this._user.theme] ? this._user.theme : registry.DEFAULT);
       picker.addListener("pick", async e => {
+        if (ankamon.ui.desktop.Mode.isDesktop() && !await ankamon.ui.desktop.Mode.confirmLeave("Tema değiştirilsin mi? Sayfa yeniden yüklenecek.", "Değiştir")) {
+          return;
+        }
         picker.setBusy(true);
         try {
           await ankamon.io.Api.put("/auth/theme", { theme: e.getData() });
@@ -389,10 +393,14 @@ qx.Class.define("ankamon.page.Settings", {
         } catch (storageErr) {
           // sessionStorage yoksa yalnız ilk sayfa açılır — tema yine uygulanır.
         }
-        window.location.reload();
+        ankamon.ui.desktop.Mode.reload();
       });
-      this.__section(target, "Görünüm", "Temayı seçmek için ön izlemesine tıklayın; üzerinde durunca büyür. Seçim hemen uygulanır (sayfa yeniden " +
-        "yüklenir) ve hesabınızda saklanır.", picker, 1190);
+      // Mod (kullanıcı isteği 2026-12-29) temadan ayrı seçilir ve bütün temalarda geçerlidir; ön izlemeler seçili moda göre çizilir.
+      const look = new qx.ui.container.Composite(new qx.ui.layout.VBox(16));
+      look.add(new ankamon.ui.desktop.Options(this._user));
+      look.add(picker);
+      this.__section(target, "Görünüm", "Önce düzeni, sonra temayı seçin; seçilen düzen bütün temalarda geçerlidir. Tema ön izlemesinin üzerinde " +
+        "durunca büyür. Seçim hemen uygulanır (sayfa yeniden yüklenir) ve hesabınızda saklanır.", look, 1190);
     },
 
     /**

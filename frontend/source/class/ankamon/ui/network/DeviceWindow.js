@@ -92,10 +92,16 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
           device = (await ankamon.io.Api.get("/devices/" + deviceId, { feeds: 1 })).device;
         }
       } catch (e) {
-        ankamon.ui.Dialog.error(e);
+        if (!opts.quiet) { // saklanan düzen açılırken (ui.desktop.Session) silinmiş cihaz sessizce atlanır
+          ankamon.ui.Dialog.error(e);
+        }
         return null;
       }
-      return this.__show(asset, device, user, opts.onSaved);
+      const win = this.__show(asset, device, user, opts.onSaved);
+      if (device && device.id) {
+        win.setUserData("ankamon.restore", { t: "device", id: device.id });
+      }
+      return win;
     },
 
     /** Genel ▸ Bilgiler satırlarından Donanım sekmesine giden (donanımla ilgili) olanların adları (kullanıcı isteği 2026-12-15). */

@@ -3077,6 +3077,17 @@ if (spec.win) {
   document.addEventListener("pointercancel", release, true);
 }
 
+// Ayrı pencere, Ankamon'un masaüstü modunda küçültülünce ya da örtülünce duraklar, görününce sürer (ui.desktop.Desktop __pauseScreens).
+// Müdahale sürerken duraklamaz: çalışan işlem kullanıcının gözü önünde olmasa da kesilmesin.
+if (!embed) {
+  window.addEventListener("message", e => {
+    if (e.source !== window.parent || e.origin !== location.origin || !e.data || e.data.type !== "tm-pause") return;
+    if (e.data.paused && [...tiles.values()].some(t => t.control)) return;
+    paused = !!e.data.paused;
+    tiles.forEach(t => t.refreshWanted());
+  });
+}
+
 let announceLive = false;
 if (embed) {
   // Üst sayfa (Cihazlar) grid'deki cihaz listesini her değiştiğinde gönderir.

@@ -106,6 +106,9 @@ qx.Class.define("ankamon.Application", {
       ankamon.ui.FocusRing.install();
       // Pencere açılınca ilk odak; sürüklerken Esc eski hâle döndürür (bkz. ui.WindowFocus).
       ankamon.ui.WindowFocus.install();
+      // Masaüstü modu (kullanıcı isteği 2026-12-29): pencere yaslama ve çift tık koruması; Standart modda etkisizdir (bkz. ui.desktop.Mode).
+      ankamon.ui.desktop.WindowArea.install();
+      ankamon.ui.desktop.Shield.install();
       // Bölme çizgileri klavyeyle de çalışır, çift tıkla varsayılan yerine döner (bkz. ui.SplitterKeys).
       ankamon.ui.SplitterKeys.install();
       // Kaydetme düğmesi yanıt gelene dek meşgul: ikinci basış ikinci kayıt oluşturmaz (bkz. ui.BusyButton).
@@ -155,7 +158,7 @@ qx.Class.define("ankamon.Application", {
       const reload = new qx.ui.form.Button("Yeniden yükle");
       reload.addListener("execute", () => win.close());
       ankamon.ui.Dialog.buttons(win, [reload]);
-      win.addListener("close", () => window.location.reload());
+      win.addListener("close", () => ankamon.ui.desktop.Mode.reload());
       win.open();
     },
 
@@ -169,6 +172,7 @@ qx.Class.define("ankamon.Application", {
         // Shell/sayfalar oluşturulmadan önce uygulanır ki ilk çizim doğrudan doğru temayla olsun.
         ankamon.theme.Registry.apply(user.theme);
         ankamon.theme.Registry.remember(user.username, user.theme);
+        ankamon.ui.desktop.Mode.start(user);
         // Eklentiler Shell'den ÖNCE başlar: sekme/kanca kayıtları (ör. Bakım sekmesi) sol ağaç kurulurken hazır olsun.
         await ankamon.ext.Extensions.start({ user, app: this });
         this.__show(new ankamon.ui.Shell(user));
@@ -261,6 +265,9 @@ qx.Class.define("ankamon.Application", {
       if (this.__view) {
         this.getRoot().remove(this.__view);
         this.__view.dispose();
+      }
+      if (view instanceof ankamon.ui.Login) {
+        ankamon.ui.desktop.Mode.stop(); // kabuk atıldıktan sonra: sıradaki kullanıcının modu __start'ta okunur
       }
       this.__view = view;
       // Kök'ün varsayılan düzeni Basic'tir; "left/top/right/bottom: 0" ile tam kaplama (stretch-anchor)

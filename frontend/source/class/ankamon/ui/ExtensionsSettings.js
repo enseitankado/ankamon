@@ -290,7 +290,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
     __afterToggle(reload) {
       if (reload) {
         // Eklentinin ön yüzü (sol menü, sekmeler, kancalar) yalnız sayfa açılırken kurulur (bkz. __frontendStale).
-        qx.event.Timer.once(() => window.location.reload(), null, 300);
+        qx.event.Timer.once(() => ankamon.ui.desktop.Mode.reload(), null, 300);
         return;
       }
       this._load();
@@ -787,7 +787,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
             // (Shell son açık sayfa ve sekmeyi hatırlar).
             reloading = true;
             save.setLabel("Kaydedildi ✓ — sayfa yenileniyor…");
-            qx.event.Timer.once(() => window.location.reload(), null, 700);
+            qx.event.Timer.once(() => ankamon.ui.desktop.Mode.reload(), null, 700);
             return;
           }
           // Onay penceresi yok (kullanıcı isteği 2026-12-12): düğme kısaca «Kaydedildi ✓» der.

@@ -93,9 +93,19 @@ qx.Class.define("ankamon.ui.StatusBar", {
     }
   },
 
-  /** @param user {Map?} oturum sahibi (panel düzeni ui_prefs'te; yetkiye göre paneller) */
-  construct(user) {
+  events: {
+    /** Sunucunun durumu değişti: {bad: String[], warn: String[]} — boşsa iyi (masaüstü görev çubuğundaki «Sunucu» düğmesi). */
+    changeServerState: "qx.event.type.Data"
+  },
+
+  /**
+   * @param user {Map?} oturum sahibi (panel düzeni ui_prefs'te; yetkiye göre paneller)
+   * @param desktop {Boolean?} masaüstü modu: çubuk görev çubuğundaki «Sunucu» düğmesinin açılır kutusudur (paneller alt alta;
+   *   pencereler, eklenti göstergeleri ve saat görev çubuğunda — ui.desktop.TaskBar)
+   */
+  construct(user, desktop = false) {
     super(new qx.ui.layout.VBox());
+    this.__desktop = desktop;
     this.__user = user || { ui_prefs: {}, features: [], is_admin: false };
     this.set({
       backgroundColor: "app-nav",
@@ -126,10 +136,16 @@ qx.Class.define("ankamon.ui.StatusBar", {
     // 0): onlarca pencere küçültülünce düğmeler çubuğu/panelleri sağa, ekran dışına itmez; sığmayanlar "+N" menüsünde.
     // Bütün açık pencereler (bkz. ui.winfleet.WinFleetTracker): "▣ N pencere" — toplu kapat/küçült/döşe, türe göre.
     this.__winFleet = new ankamon.ui.winfleet.WinFleetButton();
-    head.add(this.__winFleet);
-    ankamon.ui.winfleet.WinFleetTracker.setBottomWidget(this);
+    if (!desktop) {
+      head.add(this.__winFleet);
+    }
     this.__dock = new ankamon.ui.WindowDock();
     head.add(this.__dock, { flex: 1 });
+    if (desktop) {
+      this.__dock.exclude();
+    } else {
+      ankamon.ui.winfleet.WinFleetTracker.setBottomWidget(this);
+    }
     // Oturum açmış Ankamon kullanıcıları (kullanıcı isteği): sayı + üzerine gelince ayrıntı (bkz. __pollUsers).
     // Varsayılan gizli; bir eklenti "statusBar.usersVisible" kancasıyla açar (bkz. ext.Extensions). Gizliyken
     // de yoklama sürer: bu oturumun durumu (odak, açık sayfa) göstergeyi gören başkalarına bildirilir.
@@ -152,7 +168,8 @@ qx.Class.define("ankamon.ui.StatusBar", {
     // minWidth 0: panellerin toplamı (~960 px) çubuğa — dolayısıyla bütün arayüze — en küçük genişlik dayatıyordu; pencere
     // ondan darken arayüz taşıyor, Chrome kök katmanı sağa kaydırıp sol menüyü ekran dışına itiyordu (2026-11-24). Artık
     // dar pencerede sığmayan paneller kırpılır (sağ menüden azaltılabilir).
-    this.__panelBox = new qx.ui.container.Composite(new qx.ui.layout.HBox(4).set({ alignY: "middle" })).set({ minWidth: 0 });
+    this.__panelBox = new qx.ui.container.Composite(desktop ? new qx.ui.layout.VBox(4) : new qx.ui.layout.HBox(4).set({ alignY: "middle" }))
+      .set({ minWidth: 0 });
     head.add(this.__panelBox);
     this.__buildPanels();
     // En sağda sunucunun tarihi ve saati (kullanıcı isteği 2026-11-26): /system/stats her saniye sunucu saatini ve saat dilimini
@@ -257,6 +274,9 @@ qx.Class.define("ankamon.ui.StatusBar", {
       ind.timer.stop();
       ind.timer.dispose();
     });
+    if (this.__desktop) {
+      this.__winFleet.dispose(); // masaüstünde yerleşime hiç eklenmez
+    }
     if (this.__clockTimer) {
       this.__clockTimer.stop();
       this.__clockTimer.dispose();
@@ -401,12 +421,19 @@ qx.Class.define("ankamon.ui.StatusBar", {
           return;
         }
         const panel = new ankamon.ui.statusbar.MiniPanel(id, title, width);
-        if (entry.w) {
+        if (this.__desktop) {
+          panel.set({ width: 300, height: 26, cursor: "pointer" }); // açılır kutuda alt alta, sürüklenmez
+          panel.setUserData("savedWidth", entry.w); // Standart moddaki genişliği korunur
+        } else if (entry.w) {
           panel.setWidth(entry.w);
         }
         panel.setUserData("userOn", entry.on);
         this.__applyPanelGate(panel);
-        panel.addListener("dragStart", e => this.__onPanelDragStart(panel, e.getData()));
+        if (this.__desktop) {
+          panel.addListener("tap", () => panel.fireEvent("activate"));
+        } else {
+          panel.addListener("dragStart", e => this.__onPanelDragStart(panel, e.getData()));
+        }
         panel.addListener("resized", () => this.__savePanels());
         panel.addListener("activate", () => this.__onPanelActivate(id));
         this.__panels[id] = panel;
@@ -469,7 +496,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
       const value = this.__panelBox.getChildren().map(panel => ({
         id: panel.getPanelId(),
         on: panel.getUserData("userOn") !== false, // kancayla gizli (SSH, kanca kapalı) panelin tercihi korunur
-        w: panel.getWidth() !== panel.getDefaultWidth() ? panel.getWidth() : null
+        w: this.__desktop ? panel.getUserData("savedWidth") : panel.getWidth() !== panel.getDefaultWidth() ? panel.getWidth() : null
       }));
       // Yetkisiz olduğu için kurulmamış panellerin kaydı korunur (yetki gelince yeri bilinsin).
       ((this.__user.ui_prefs || {})[ankamon.ui.StatusBar.PREFS_KEY] || []).forEach(entry => {
@@ -612,7 +639,32 @@ qx.Class.define("ankamon.ui.StatusBar", {
 
     __panelOn(id) {
       const panel = this.__panels && this.__panels[id];
-      return !!panel && panel.getVisibility() === "visible";
+      return !!panel && panel.getVisibility() === "visible" && !this.__quiet;
+    },
+
+    __desktop: false,
+    __quiet: false,
+
+    /** Masaüstünde kutu kapalıyken sunucu durumu 5 sn'de bir okunur, tarama ve bağlantı panelleri yoklanmaz. */
+    setQuiet(quiet) {
+      if (this.__quiet !== quiet) {
+        this.__quiet = quiet;
+        this.__statsTimer.setInterval(quiet ? 5000 : ankamon.ui.StatusBar.STATS_INTERVAL_MS);
+        this.__updatePanelFeeds();
+        if (!quiet) {
+          this.__pollStats();
+        }
+      }
+    },
+
+    /** Eklentilerin süren iş göstergeleri (masaüstünde görev çubuğuna taşınır). @return {qx.ui.basic.Label[]} */
+    indicatorLabels() {
+      return this.__indicators.map(ind => ind.label);
+    },
+
+    /** Sunucu saati etiketi (masaüstünde görev çubuğuna taşınır). */
+    clockLabel() {
+      return this.__clock;
     },
 
     /** Görünen panellere göre yoklamalar: Ağ taraması (/network/state) ve SSH deposu yalnız panel açıkken. */
@@ -770,7 +822,11 @@ qx.Class.define("ankamon.ui.StatusBar", {
         lines.push(warn(`Bu bilgisayarın saati sunucudan ${fmtSec(skew)} ${skew > 0 ? "geri" : "ileri"}`));
       }
       this.__clock.setValue(`${bad ? "⚠ " : ""}${time.slice(0, 5)}`);
-      this.__clock.setTextColor(bad ? "app-warn" : "app-muted");
+      if (!this.__desktop || bad) {
+        this.__clock.setTextColor(bad ? "app-warn" : "app-muted");
+      } else {
+        this.__clock.setTextColor(ankamon.ui.desktop.Look.colors().fg);
+      }
       const tip = `<div style="white-space:nowrap">${lines.join("<br>")}</div>`;
       if (this.__clockTip !== tip) {
         this.__clockTip = tip;
@@ -1114,6 +1170,12 @@ qx.Class.define("ankamon.ui.StatusBar", {
       if (memWarn) {
         warnings.push(`RAM %${Math.round(s.mem_percent)} — ${SUSTAIN / 1000} sn'den uzun süredir %${THRESHOLD} üzerinde`);
       }
+      const S = ankamon.ui.statusbar.SensorHistory;
+      this.fireDataEvent("changeServerState", {
+        bad: warnings.slice(),
+        warn: [["cpu", "İşlemci"], ["board", "Anakart"], ["disk", "Disk"]].filter(([k]) => typeof temps[k] === "number" && temps[k] >= S.HOT[k])
+          .map(([k, name]) => `${name} sıcaklığı ${Math.round(temps[k])} °C`)
+      });
       // İpuçları neyin ölçüldüğünü açık söyler (kullanıcı isteği 2026-12-09): CPU/RAM/Disk yalnız Ankamon konteyneri,
       // Ağ ana makinenin tamamı (konteyner ana makinenin ağını kullanır) — bkz. backend SystemApi.
       const warnLine = text => (text ? `\n⚠ ${text}` : "");

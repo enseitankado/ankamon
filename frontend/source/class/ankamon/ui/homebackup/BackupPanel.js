@@ -180,7 +180,7 @@ qx.Class.define("ankamon.ui.homebackup.BackupPanel", {
       ankamon.ui.Jobs.show(
         ankamon.io.Api.post("/jobs", { type: "backup_home", usernames, device_ids: devices }).then(res => res.id),
         `Yedekle — ${usernames.length === 1 ? usernames[0] : usernames.length + " hesap"}` + (devices.length > 1 ? ` (${devices.length} cihaz)` : ""),
-        { progress: true, downloads: (jobId, name) => `/api/home-backups/${jobId}?file=${encodeURIComponent(name)}` });
+        { progress: true, downloads: ankamon.ui.Jobs.BACKUP_URL });
     }
   }
 });

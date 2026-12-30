@@ -114,8 +114,11 @@ qx.Class.define("ankamon.ui.WindowEscClose", {
       const active = root.getActiveWindow();
       const win = shown(active) ? active : root.getWindows().filter(shown)
         .sort((a, b) => (b.getZIndex() || 0) - (a.getZIndex() || 0))[0];
-      if (!win || !win.isAllowClose() || this.__asking === win) {
-        return false;
+      if (!win || !win.isAllowClose() || this.__asking === win || win.getUserData("ankamon.page")) {
+        return false; // masaüstünde öndeki pencere bir sayfaysa Esc hiçbir pencereyi kapatmaz
+      }
+      if (ankamon.ui.desktop.Mode.isDesktop() && ["terminal", "screen"].includes(win.getUserData("ankamon.live"))) {
+        return false; // görev çubuğundan dönülen terminalde Esc'e alışkanlıkla basılır: oturum sormadan gitmesin
       }
       this.__close(win);
       return true;
@@ -128,7 +131,7 @@ qx.Class.define("ankamon.ui.WindowEscClose", {
      */
     closeForBack() {
       const win = this.__windowOf(qx.ui.core.FocusHandler.getInstance().getFocusedWidget());
-      if (!win || !win.isVisible() || !win.isAllowClose() || win.getContentElement().getDomElement().querySelector("iframe")) {
+      if (!win || !win.isVisible() || !win.isAllowClose() || win.getUserData("ankamon.page") || win.getContentElement().getDomElement().querySelector("iframe")) {
         return false;
       }
       if (this.__asking !== win) {

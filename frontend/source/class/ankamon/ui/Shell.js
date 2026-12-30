@@ -46,14 +46,15 @@ qx.Class.define("ankamon.ui.Shell", {
   construct(user) {
     super(new qx.ui.layout.Dock());
     this.__user = user;
-    this.__pages = {};
-    this.__scrolls = {};
     this.setBackgroundColor("app-background");
     ankamon.ui.Shell.mergeExtensionPages();
 
     const header = this.__createHeader();
     this.add(header, { edge: "north" });
-    if (ankamon.theme.Registry.isTaze()) {
+    const desktop = ankamon.ui.desktop.Mode.isDesktop();
+    // Kart temasının menüsü ve içerik kartı yalnız Standart modda: masaüstünde gezinme Başlat'ta, sayfalar pencerelerde.
+    const taze = ankamon.theme.Registry.isTaze() && !desktop;
+    if (desktop || taze) {
       // Kart menülü temalarda üst çubuk yok (kullanıcı isteği 2026-12-20): logo, katlama, profil ve çıkış menü kartında
       // (ui.TazeNav); sekmeler sayfanın kendi sekme çubuğunda. Yol gösterimi gizli de olsa ağaca bağlı kalır.
       header.exclude();
@@ -72,12 +73,12 @@ qx.Class.define("ankamon.ui.Shell", {
     const navFilter = this.__createNavFilter(); // üstte menü arama kutusu (kullanıcı isteği 2026-12-10)
     this.__navPane.add(navFilter);
     this.__navPane.add(navTree, { flex: 1 });
-    if (!ankamon.theme.Registry.isTaze()) {
+    if (!taze) {
       // Boş yere (ve kendi menüsü olmayan satıra) sağ tık: menü ayarları (kullanıcı isteği 2026-12-20).
       this.__navPane.setContextMenu(this.navMenu());
       this.__navFilter.addListener("contextmenu", e => e.stopPropagation());
     }
-    if (ankamon.theme.Registry.isTaze()) {
+    if (taze) {
       // «Ankamon Taze»: ağaç gezinmenin modeli olarak kalır ama gizlenir; görünen menü ui.TazeNav'dır.
       navFilter.exclude();
       navTree.exclude();
@@ -92,8 +93,7 @@ qx.Class.define("ankamon.ui.Shell", {
       }
     }
     this.__stack = new qx.ui.container.Stack().set({ padding: [4, 10, 10, 10] }); // üstte az boşluk (kullanıcı isteği 2026-11-13: görünür alan)
-    this.__seen = {};
-    this.__switch = new ankamon.ui.PageSwitch(this.__stack); // geçişte içerik alanı hiç boş kalmaz (kullanıcı isteği 2026-12-23)
+    this.__place = ankamon.ui.Shell.createPlace(this.__stack);
     // flex ÇIPLAK SAYI olarak verilemez (qx.ui.core.Widget.__addHelper options'ı doğrudan
     // setLayoutProperties()'e geçirir, obje bekler) — bare "1" sessizce yok sayılıyordu, Stack
     // hiç flex almıyordu; bu da SplitPane'in dar pencerede navPane+stack toplamını (daralmayan
@@ -102,7 +102,7 @@ qx.Class.define("ankamon.ui.Shell", {
     // olarak ÇIPLAK SAYI bekler (genel Widget.add()'ın aksine) — obje verilirse {flex:{flex:N}} gibi
     // çift sarmalanıp flex'i etkisizleştirir (bkz. qx/ui/splitpane/Pane.js: add(widget, flex)).
     split.add(this.__navPane, 0);
-    if (ankamon.theme.Registry.isTaze()) {
+    if (taze) {
       // Kart temalarında sağdaki bütün sayfalar da menü gibi oval çerçeveli kartta (kullanıcı isteği 2026-12-20).
       this.__stack.setPadding([8, 12, 10, 12]);
       this.getContentElement().addClass("ank-shell ank-page"); // sayfa degradesi (theme.AnkamonSet stage.page)
@@ -129,13 +129,20 @@ qx.Class.define("ankamon.ui.Shell", {
     split.setUserData("ankamon.defaultSize", this.__defaultNavWidth()); // çizgiye çift tık (bkz. ui.SplitterKeys)
     this.add(split, { edge: "center" });
 
-    const statusBar = new ankamon.ui.StatusBar(user);
+    const statusBar = new ankamon.ui.StatusBar(user, desktop);
     statusBar.getContentElement().addClass("ankamon-statusbar"); // ekran yayılınca gizlenir (bkz. ui.devices.ScreenFrame.spread)
-    if (ankamon.theme.Registry.isTaze()) {
+    if (taze) {
       statusBar.setDecorator(null); // üst çizgi kartların oval çerçevesini kesmesin
       statusBar.getContentElement().addClass("ank-status"); // içindeki satır da aynı zeminde (bkz. TazeNav.dressStage)
     }
-    this.add(statusBar, { edge: "south" });
+    if (desktop) {
+      // Masaüstü: menü ağacı gezinmenin modeli olarak kalır (gizli); sayfalar pencerelerde, durum çubuğu görev çubuğunun içinde.
+      split.exclude();
+      this.__desktop = new ankamon.ui.desktop.Desktop(this, user, statusBar);
+      this.add(this.__desktop.getSurface(), { edge: "center" });
+    } else {
+      this.add(statusBar, { edge: "south" });
+    }
 
     // Bilerek yapılan yeniden yüklemeden (ör. Ayarlar'da tema değişimi) sonra aynı sayfaya dönülür
     // (kullanıcı isteği) — tek seferlik kayıt, okununca silinir; yoksa/izinsizse ağaçtaki ilk sayfa.
@@ -161,7 +168,9 @@ qx.Class.define("ankamon.ui.Shell", {
     const pageOf = id => ankamon.ui.Shell.PAGES.find(p => p.id === (id === "leagues" ? "sessions" : id));
     const reopenPage = reopen && pageOf(reopen);
     const lastPage = lastNav && lastNav.page && pageOf(lastNav.page);
-    if (reopenPage && this.__allowed(reopenPage)) {
+    if (this.__desktop) {
+      this.__desktop.start(reopenPage && this.__allowed(reopenPage) ? { page: reopen } : null);
+    } else if (reopenPage && this.__allowed(reopenPage)) {
       this.__openPage({ page: reopen });
     } else if (lastPage && this.__allowed(lastPage)) {
       this.__openPage(lastNav);
@@ -231,15 +240,34 @@ qx.Class.define("ankamon.ui.Shell", {
     // vurgu da o sekmenin yaprağına geçer.
     qx.event.message.Bus.subscribe(ankamon.page.Base.TAB_CHANGED, msg => {
       const { page: widget, tab } = msg.getData();
-      const id = Object.keys(this.__pages).find(k => this.__pages[k] === widget);
+      if (this.isDisposed()) {
+        return;
+      }
+      if (this.__desktop) {
+        this.__desktop.tabChanged(widget, tab); // her pencerenin kendi sekmesi var; ağaç yalnız öndekini izler
+        return;
+      }
+      const place = this.__place;
+      const id = Object.keys(place.pages).find(k => place.pages[k] === widget);
       const page = id && ankamon.ui.Shell.PAGES.find(p => p.id === id);
-      if (page && !this.isDisposed() && this.__switch.current() === this.__scrolls[id]) {
+      if (page && place.switch.current() === place.scrolls[id]) {
         this.__selectTabLeaf(page, tab);
       }
     });
   },
 
   statics: {
+    /**
+     * Sayfaların durduğu yer: Standart modda tek (bütün sayfalar aynı yığında), masaüstünde pencere başına bir tane.
+     * @param stack {qx.ui.container.Stack}
+     * @param user {Map?} sayfalara verilecek kullanıcı (masaüstünde pencerenin kendi tercih katmanıyla — ui.desktop.PageWindow)
+     * @return {Map} {stack, switch, user, pages, scrolls, seen} — son üçü sayfa kimliğine göre
+     */
+    createPlace(stack, user) {
+      // geçişte içerik alanı hiç boş kalmaz (kullanıcı isteği 2026-12-23)
+      return { stack, switch: new ankamon.ui.PageSwitch(stack), user: user || null, pages: {}, scrolls: {}, seen: {} };
+    },
+
     /** Sol menü yazı ailesi: ankamon-mimari css/app.css --font ile aynı sıra. */
     NAV_FONT_FAMILY: ["Segoe UI Variable Text", "Segoe UI", "system-ui", "-apple-system", "Helvetica Neue", "Noto Sans", "Arial", "sans-serif"],
 
@@ -337,6 +365,8 @@ qx.Class.define("ankamon.ui.Shell", {
     PRELOAD_REST: 10,
     /** Menüdeki bir seçim art arda birkaç düğüm seçebilir (klasör → yaprağı → sekmesi): geçmişe bu süre sonunda tek kayıt yazılır. */
     HISTORY_MS: 60,
+    /** Masaüstünde Geri'nin geriye doğru bakabildiği kayıt sayısı. */
+    TRAIL: 40,
     NAV_FONT_DEFAULT: 13,
     NAV_FONT_MIN: 10,
     NAV_FONT_MAX: 20,
@@ -529,8 +559,10 @@ qx.Class.define("ankamon.ui.Shell", {
 
   members: {
     __user: null,
-    __pages: null,
-    __scrolls: null,
+    /** Standart modda bütün sayfaların yeri (bkz. createPlace): seen, kapsamında (grup/ağ) verisi en az bir kez gelmiş sekmelerdir. */
+    __place: null,
+    /** Masaüstü modu (ui.desktop.Desktop); Standart modda null. */
+    __desktop: null,
     __stack: null,
     __tree: null,
     __navPane: null,
@@ -538,10 +570,6 @@ qx.Class.define("ankamon.ui.Shell", {
     __navCollapsed: false,
     __navFilter: null,
     __navHandled: false,
-    /** Sayfaları gösteren ve geçişte eski görüntüyü tutan nesne (ui.PageSwitch). */
-    __switch: null,
-    /** Sayfa kimliği → {scope, tabs}: o kapsamda (grup/ağ) verisi en az bir kez gelmiş sekmeler (bkz. __begin). */
-    __seen: null,
     /** __begin ile başlayıp __open'a verilmemiş geçiş: {page, instant, seen}. */
     __entering: null,
     __preloading: false,
@@ -550,6 +578,7 @@ qx.Class.define("ankamon.ui.Shell", {
     __title: null,
     /** Bu sekmenin geçmişindeki yerimiz; geri dönülemeyecek durumda (açık pencere, kilit) aynı yere dönmek için. */
     __historyAt: 0,
+    __trail: null,
     __historyTimer: null,
     __historyNav: null,
     /** Sıradaki geçmiş kaydı yeni giriş açmaz, bulunulan girişi günceller (ilk açılış, Geri/İleri ile gelinen sayfa). */
@@ -1066,56 +1095,7 @@ qx.Class.define("ankamon.ui.Shell", {
         if (this.__silentTree || !item || !item.getUserData("page")) {
           return;
         }
-        const group = item.getUserData("assetGroup") || 0;
-        if (item.getUserData("page").id === "devices" && !group) {
-          // "Ağ" kökünün kendi sayfası yok (Akıllı Tahtalar artık grup — 2026-11-23): Varlıklar açılır.
-          const assets = item.getChildren ? item.getChildren().find(n => this.__isAssetsNode(n)) : null;
-          if (assets) {
-            qx.event.Timer.once(() => this.__tree.setSelection([assets]), this, 0);
-          } else if (!this.__can("network")) {
-            // Cihaz yetkisi var, Varlıklar yetkisi yok: açılacak liste yoktur; boş sayfa yerine nedeni söylenir (yetki denetimi 2026-12-24).
-            ankamon.ui.Dialog.alert("Hesabınızda «Varlıklar» listesini görme yetkisi yok; cihazlara bu liste üzerinden ulaşılır. " +
-              "Yöneticinizden kullanıcı düzenleme penceresinde bu yetkiyi vermesini isteyin.", "Cihaz listesi kapalı");
-          }
-          return;
-        }
-        this.__justSelected = item; // bkz. __addRetap
-        qx.event.Timer.once(() => { this.__justSelected = null; }, this, 600);
-        // defaultTab (PAGES): sekmesi seçilmeden düğümün kendisine basılınca hatırlanan son sekme değil o sekme açılır.
-        const tab = item.getUserData("tab") || (!item.getUserData("selfLeaf") && item.getUserData("page").defaultTab) || null;
-        this.__begin(item.getUserData("page"), group, item.getUserData("network"), tab);
-        if (item.getUserData("page").id === "network") {
-          // "Ağ" kökü: bütün ağlar (0); alt düğüm: o ağ. Sayfa gösterilmeden önce (tek yenileme).
-          this.__widget(item.getUserData("page")).setNetwork(item.getUserData("network") || 0);
-          this.__widget(item.getUserData("page")).setGroup(0);
-        } else {
-          // Grup düğümü ve altındakiler (Oturumlar/Ahenk/Sensörler): sayfa o grubun cihazlarına süzülür; sayfa
-          // gösterilmeden önce (tek yenileme).
-          const widget = this.__widget(item.getUserData("page"));
-          if (typeof widget.setGroup === "function") {
-            widget.setGroup(group, this.__groupDevices(group));
-          }
-        }
-        if (tab) {
-          // Önce sekme seçilir, sonra sayfa gösterilir: sayfa açılınca doğrudan o sekmeyi yükler (tek yenileme).
-          this.__widget(item.getUserData("page")).selectTab(tab);
-        }
-        const widget = this.__open(item.getUserData("page"));
-        const self = item.getUserData("selfLeaf");
-        if (self) {
-          // Üst düğüm (ör. Cihazlar) = varsayılan alt seçeneği (Liste): vurgu ona geçer, sayfa zaten açıldı.
-          qx.event.Timer.once(() => {
-            this.__reveal(self);
-            this.__silentTree = true;
-            this.__tree.setSelection([self]);
-            this.__silentTree = false;
-          }, this, 0);
-        } else if (tab && !item.getUserData("tab")) {
-          qx.event.Timer.once(() => this.__selectTabLeaf(item.getUserData("page"), tab, group), this, 0);
-        } else if (!tab && this.__tabsOf(item.getUserData("page")).length) {
-          // Seçim olayının içinde ağaç seçimi değiştirilemiyor (geri alınıyor): bir sonraki turda.
-          qx.event.Timer.once(() => this.__selectTabLeaf(item.getUserData("page"), widget.currentTab(), group), this, 0);
-        }
+        this.__enter(item);
       });
       // Varlıklar zaten seçiliyken ona yeniden tıklamak bütün varlıkları gösterir (bkz. __showAllAssets).
       root.getItems(true).filter(n => this.__isAssetsNode(n)).forEach(n => n.addListener("tap", () => this.__showAllAssets(n)));
@@ -1441,7 +1421,8 @@ qx.Class.define("ankamon.ui.Shell", {
      * süzgeçleri yine uygulanır (page.Network setGroup).
      */
     __showAllAssets(item) {
-      const widget = this.__pages[item.getUserData("page").id];
+      const page = item.getUserData("page");
+      const widget = this.__placeOf(page).pages[page.id];
       if (widget && typeof widget.setGroup === "function" && this.__tree.isSelected(item)) {
         widget.setGroup(0);
       }
@@ -1586,6 +1567,106 @@ qx.Class.define("ankamon.ui.Shell", {
       return "page:" + (n.getUserData("page") ? n.getUserData("page").id : n.getLabel());
     },
 
+    // ---- Masaüstü modunun (ui.desktop) kullandığı yüzey: gezinme modeli, yetkiler ve sayfa açma Standart'la aynı yoldan. ----
+
+    /** Menü düğümünü açar; ağaçta seçili olsa da (penceresi kapatılmış ya da küçültülmüş olabilir). */
+    navOpen(item) {
+      this.__reveal(item);
+      this.__silentTree = true;
+      this.__tree.setSelection([item]);
+      this.__silentTree = false;
+      this.__enter(item);
+    },
+
+    /** Ağaçtaki seçimi öndeki pencerenin sayfasına taşır (sessizce); tarayıcı başlığı ve geçmişi de onu izler. */
+    navFollow({ page, tab, group }) {
+      const items = this.__tree.getRoot().getItems(true, true).filter(n => n.getUserData("page") && n.getUserData("page").id === page &&
+        (n.getUserData("assetGroup") || 0) === (group || 0) && !n.getUserData("group"));
+      const item = (tab && items.find(n => n.getUserData("tab") === tab)) || items.find(n => n.getUserData("self")) ||
+        items.find(n => !n.getUserData("tab"));
+      if (item && !this.__tree.isSelected(item)) {
+        this.__silentTree = true;
+        this.__tree.setSelection([item]);
+        this.__silentTree = false;
+      }
+    },
+
+    /** Bkz. OPEN_PAGE. @param data {Map} {page, tab?, group?, …} */
+    openPage(data) {
+      this.__openPage(data);
+    },
+
+    /** @return {Map|null} sayfa tanımı; kullanıcıya kapalıysa null */
+    navPage(id) {
+      const page = ankamon.ui.Shell.PAGES.find(p => p.id === id);
+      return page && this.__allowed(page) ? page : null;
+    },
+
+    /** Sayfanın sekmesinin adı (yoksa boş). */
+    navTabLabel(page, tab) {
+      const found = tab && this.__tabsOf(page).find(t => t.key === tab);
+      return found ? found.label : "";
+    },
+
+    /** @return {Map[]|null} varlık grupları (henüz yüklenmediyse null) */
+    navGroups() {
+      return this.__groupInfo ? [...this.__groupInfo.values()] : null;
+    },
+
+    /** Menü düğümünün sayfasını, grubu ve sekmesiyle açar (ağaçta seçim değişince; masaüstünde bkz. navOpen). */
+    __enter(item) {
+      const group = item.getUserData("assetGroup") || 0;
+      if (item.getUserData("page").id === "devices" && !group) {
+        // "Ağ" kökünün kendi sayfası yok (Akıllı Tahtalar artık grup — 2026-11-23): Varlıklar açılır.
+        const assets = item.getChildren ? item.getChildren().find(n => this.__isAssetsNode(n)) : null;
+        if (assets) {
+          qx.event.Timer.once(() => this.__tree.setSelection([assets]), this, 0);
+        } else if (!this.__can("network")) {
+          // Cihaz yetkisi var, Varlıklar yetkisi yok: açılacak liste yoktur; boş sayfa yerine nedeni söylenir (yetki denetimi 2026-12-24).
+          ankamon.ui.Dialog.alert("Hesabınızda «Varlıklar» listesini görme yetkisi yok; cihazlara bu liste üzerinden ulaşılır. " +
+            "Yöneticinizden kullanıcı düzenleme penceresinde bu yetkiyi vermesini isteyin.", "Cihaz listesi kapalı");
+        }
+        return;
+      }
+      this.__justSelected = item; // bkz. __addRetap
+      qx.event.Timer.once(() => { this.__justSelected = null; }, this, 600);
+      // defaultTab (PAGES): sekmesi seçilmeden düğümün kendisine basılınca hatırlanan son sekme değil o sekme açılır.
+      const tab = item.getUserData("tab") || (!item.getUserData("selfLeaf") && item.getUserData("page").defaultTab) || null;
+      this.__begin(item.getUserData("page"), group, item.getUserData("network"), tab);
+      if (item.getUserData("page").id === "network") {
+        // "Ağ" kökü: bütün ağlar (0); alt düğüm: o ağ. Sayfa gösterilmeden önce (tek yenileme).
+        this.__widget(item.getUserData("page")).setNetwork(item.getUserData("network") || 0);
+        this.__widget(item.getUserData("page")).setGroup(0);
+      } else {
+        // Grup düğümü ve altındakiler (Oturumlar/Ahenk/Sensörler): sayfa o grubun cihazlarına süzülür; sayfa
+        // gösterilmeden önce (tek yenileme).
+        const widget = this.__widget(item.getUserData("page"));
+        if (typeof widget.setGroup === "function") {
+          widget.setGroup(group, this.__groupDevices(group));
+        }
+      }
+      if (tab) {
+        // Önce sekme seçilir, sonra sayfa gösterilir: sayfa açılınca doğrudan o sekmeyi yükler (tek yenileme).
+        this.__widget(item.getUserData("page")).selectTab(tab);
+      }
+      const widget = this.__open(item.getUserData("page"));
+      const self = item.getUserData("selfLeaf");
+      if (self) {
+        // Üst düğüm (ör. Cihazlar) = varsayılan alt seçeneği (Liste): vurgu ona geçer, sayfa zaten açıldı.
+        qx.event.Timer.once(() => {
+          this.__reveal(self);
+          this.__silentTree = true;
+          this.__tree.setSelection([self]);
+          this.__silentTree = false;
+        }, this, 0);
+      } else if (tab && !item.getUserData("tab")) {
+        qx.event.Timer.once(() => this.__selectTabLeaf(item.getUserData("page"), tab, group), this, 0);
+      } else if (!tab && this.__tabsOf(item.getUserData("page")).length) {
+        // Seçim olayının içinde ağaç seçimi değiştirilemiyor (geri alınıyor): bir sonraki turda.
+        qx.event.Timer.once(() => this.__selectTabLeaf(item.getUserData("page"), widget.currentTab(), group), this, 0);
+      }
+    },
+
     /**
      * Zaten seçili düğüme tıklamak changeSelection üretmez; "tap" ile yakalanır ve sayfa yenilenir.
      * Seçimi az önce değiştiren tıklamanın kendi tap'i atlanır (changeSelection zaten activate etti).
@@ -1596,7 +1677,8 @@ qx.Class.define("ankamon.ui.Shell", {
           this.__justSelected = null;
           return;
         }
-        const widget = this.__pages[leaf.getUserData("page").id];
+        const page = leaf.getUserData("page");
+        const widget = this.__placeOf(page).pages[page.id];
         if (widget && this.__tree.isSelected(leaf)) {
           widget.refresh();
         }
@@ -1622,6 +1704,9 @@ qx.Class.define("ankamon.ui.Shell", {
      */
     __syncAssetGroups(groups) {
       this.__groupInfo = new Map(groups.map(g => [g.id, g]));
+      if (this.__desktop) {
+        qx.event.Timer.once(() => !this.isDisposed() && this.__desktop.groupsChanged(), this, 0); // ağaç da eşitlenince
+      }
       const network = this.__tree.getRoot().getItems(true).find(n => n.getUserData("page") && n.getUserData("page").id === "network" &&
         !n.getUserData("assetGroup"));
       const folder = network && network.getParent() instanceof qx.ui.tree.TreeFolder && network.getParent() !== this.__tree.getRoot()
@@ -1931,7 +2016,9 @@ qx.Class.define("ankamon.ui.Shell", {
         await ankamon.io.Api.del("/network/groups/" + id);
         const selected = this.__tree.getSelection()[0];
         const current = selected && selected.getUserData("assetGroup");
-        if (group.parent_id && this.__groupInfo.has(group.parent_id)) {
+        if (this.__desktop) {
+          // Masaüstünde silinen grubun penceresi bunu kendisi söyler (Desktop.groupsChanged), başka pencere açılmaz.
+        } else if (group.parent_id && this.__groupInfo.has(group.parent_id)) {
           // Alt grup silindi: etkin grup (seçim) üst grubu olur, o an hangi sayfa açıksa açık olsun (kullanıcı isteği 2026-12-28).
           this.__openPage({ page: "devices", group: group.parent_id });
         } else if (current === id || children.some(c => c.id === current)) {
@@ -2057,6 +2144,9 @@ qx.Class.define("ankamon.ui.Shell", {
       if (!page) {
         return;
       }
+      if (this.__desktop && this.__desktop.isSilent()) {
+        return; // geri yüklenen düzende arkadaki pencerenin içeriği yükleniyor: başlık ve geçmiş öndekinin
+      }
       const nav = { page: page.id };
       if (item.getUserData("tab") && !item.getUserData("group")) {
         nav.tab = item.getUserData("tab");
@@ -2066,6 +2156,9 @@ qx.Class.define("ankamon.ui.Shell", {
       }
       this.__recordHistory(nav);
       this.__showTitle(item, page);
+      if (this.__desktop) {
+        this.__desktop.noteNav(nav);
+      }
       try {
         sessionStorage.setItem(ankamon.ui.Shell.LAST_NAV_KEY, JSON.stringify(nav));
       } catch (e) {
@@ -2088,10 +2181,8 @@ qx.Class.define("ankamon.ui.Shell", {
     /** Bağlantı geri gelince açık sayfa yeniden okunur. */
     __refreshOpenPage() {
       if (!this.isDisposed()) {
-        const id = Object.keys(this.__pages).find(k => this.__pages[k].isSeeable());
-        if (id) {
-          this.__pages[id].refresh();
-        }
+        this.__places().flatMap(place => Object.values(place.pages))
+          .filter(page => page.isSeeable() && ankamon.ui.desktop.Cover.rate(page)).forEach(page => page.refresh());
       }
     },
 
@@ -2111,12 +2202,22 @@ qx.Class.define("ankamon.ui.Shell", {
       }
     },
 
+    /** Sayfanın duracağı yer (bkz. createPlace). */
+    __placeOf(page) {
+      return this.__desktop ? this.__desktop.placeOf(page) : this.__place;
+    },
+
+    __places() {
+      return this.__desktop ? this.__desktop.places() : [this.__place];
+    },
+
     /** Sayfa nesnesini (gerekirse oluşturup yığına ekleyerek) döner; GÖSTERMEZ. */
     __widget(page) {
-      let widget = this.__pages[page.id];
+      const place = this.__placeOf(page);
+      let widget = place.pages[page.id];
       if (!widget) {
-        widget = page.create(this.__user);
-        this.__pages[page.id] = widget;
+        widget = page.create(place.user || this.__user);
+        place.pages[page.id] = widget;
         // Pencere kısaysa (ör. dizüstü/küçük monitör) sayfa içeriği kesilmesin diye her sayfa bir
         // Scroll'a sarılır: ScrollPane içi Grow düzeni kullanır, içerik sığdığında çocuğu mevcut
         // alana GERDİĞİNDEN (bkz. qx.ui.core.scroll.ScrollPane) Cihazlar/Loglar gibi sayfalardaki
@@ -2124,8 +2225,8 @@ qx.Class.define("ankamon.ui.Shell", {
         // dikey kaydırma çubuğu belirir.
         const scroll = new qx.ui.container.Scroll();
         scroll.add(widget);
-        this.__scrolls[page.id] = scroll;
-        this.__stack.add(scroll);
+        place.scrolls[page.id] = scroll;
+        place.stack.add(scroll);
       }
       return widget;
     },
@@ -2136,15 +2237,19 @@ qx.Class.define("ankamon.ui.Shell", {
      * (kullanıcı isteği 2026-12-23) — kapsam değişince sayfa önceki verisini attığından o zaman yeniden beklenir.
      */
     __begin(page, group, network, tab) {
+      if (this.__desktop) {
+        this.__desktop.aim(page, group || 0, tab || null); // hangi pencerede: aynı sayfa ve grubunki, yoksa yenisi
+      }
       const widget = this.__widget(page);
+      const place = this.__placeOf(page);
       // Varlıklar'da grup, yüklü listenin süzgecidir (page.Network.setGroup); yalnız ağ değişince liste yeniden okunur.
       const scope = page.id === "network" ? `n${network || 0}` : `g${group || 0}`;
-      let seen = this.__seen[page.id];
+      let seen = place.seen[page.id];
       if (!seen || seen.scope !== scope) {
-        seen = this.__seen[page.id] = { scope, tabs: new Set() };
+        seen = place.seen[page.id] = { scope, tabs: new Set() };
       }
       const instant = widget.isReopenInstant() && seen.tabs.has(tab || widget.currentTab() || "");
-      this.__switch.prepare(this.__scrolls[page.id], instant);
+      place.switch.prepare(place.scrolls[page.id], instant);
       this.__entering = { page, instant, seen };
     },
 
@@ -2152,14 +2257,18 @@ qx.Class.define("ankamon.ui.Shell", {
     __open(page) {
       const widget = this.__widget(page);
       if (!this.__entering || this.__entering.page !== page) {
-        const seen = this.__seen[page.id];
+        const seen = this.__placeOf(page).seen[page.id];
         const scope = seen ? seen.scope : "g0";
         this.__begin(page, Number(scope.slice(1)), Number(scope.slice(1)));
       }
       const { instant, seen } = this.__entering;
       this.__entering = null;
-      this.__switch.open(this.__scrolls[page.id], instant);
-      this.__switch.settle(widget.activate(), ok => {
+      const place = this.__placeOf(page);
+      if (this.__desktop) {
+        this.__desktop.reveal(place); // pencere görünür ve öne gelir; sayfa onun içinde açılır
+      }
+      place.switch.open(place.scrolls[page.id], instant);
+      place.switch.settle(widget.activate(), ok => {
         if (ok) {
           seen.tabs.add(widget.currentTab() || "");
         }
@@ -2187,7 +2296,8 @@ qx.Class.define("ankamon.ui.Shell", {
         if (this.isDisposed()) {
           return;
         }
-        const page = ankamon.ui.Shell.PAGES.find(p => !this.__pages[p.id] && this.__allowed(p));
+        const ready = new Set(this.__places().flatMap(place => Object.keys(place.pages)));
+        const page = ankamon.ui.Shell.PAGES.find(p => !ready.has(p.id) && this.__allowed(p));
         if (!page) {
           return;
         }
@@ -2234,6 +2344,7 @@ qx.Class.define("ankamon.ui.Shell", {
     __startHistory() {
       const state = history.state;
       this.__historyAt = (state && state.ankAt) || 0;
+      this.__trail = new Map((state && state.ankTrail) || []);
       this.__onPopState = e => {
         const to = e.state;
         const from = this.__historyAt;
@@ -2252,6 +2363,23 @@ qx.Class.define("ankamon.ui.Shell", {
         const root = qx.core.Init.getApplication().getRoot();
         if (ankamon.io.Api.isClientLocked() || root.getWindows().some(w => w.getModal() && w.isVisible())) {
           history.go(from - to.ankAt);
+          return;
+        }
+        if (this.__desktop) {
+          // Masaüstünde Geri/İleri açık sayfa pencereleri arasında dolaşır; kapatılmış pencere atlanır, yeniden açılmaz. O yönde açık
+          // pencere kalmadıysa olduğu yerde durur (yoksa tek basışta Ankamon'dan çıkıyordu, komisyon bulgusu 2026-12-30).
+          (to.ankTrail || []).forEach(pair => this.__trail.set(pair[0], pair[1]));
+          this.__trail.set(at, to.ankNav);
+          let goal = at;
+          while (this.__trail.has(goal) && !this.__desktop.hasPage(this.__trail.get(goal))) {
+            goal += at < from ? -1 : 1;
+          }
+          if (goal !== at) {
+            history.go((this.__trail.has(goal) ? goal : from) - at);
+            return;
+          }
+          this.__historyAt = at;
+          this.__desktop.focusPage(to.ankNav);
           return;
         }
         this.__historyAt = to.ankAt;
@@ -2277,7 +2405,14 @@ qx.Class.define("ankamon.ui.Shell", {
         const same = history.state && JSON.stringify(history.state.ankNav) === JSON.stringify(this.__historyNav);
         if (!same) {
           this.__historyAt += replace ? 0 : 1;
-          history[replace ? "replaceState" : "pushState"]({ ankNav: this.__historyNav, ankAt: this.__historyAt }, "");
+          const entry = { ankNav: this.__historyNav, ankAt: this.__historyAt };
+          if (this.__desktop) {
+            // Kayıtların izi: Geri'ye basınca hangi eski kaydın penceresi açık, yenilenen sayfa da bilsin. İlerideki kayıtlar silinir.
+            this.__trail = new Map([...this.__trail].filter(pair => pair[0] < this.__historyAt).slice(-ankamon.ui.Shell.TRAIL));
+            this.__trail.set(this.__historyAt, this.__historyNav);
+            entry.ankTrail = [...this.__trail];
+          }
+          history[replace ? "replaceState" : "pushState"](entry, "");
         }
       }, ankamon.ui.Shell.HISTORY_MS);
     },
@@ -2457,6 +2592,10 @@ qx.Class.define("ankamon.ui.Shell", {
     }
     clearTimeout(this.__historyTimer);
     clearTimeout(this.__preloadTimer);
-    this._disposeObjects("__switch", "__autoFold");
+    if (this.__desktop) {
+      this.__desktop.dispose();
+    }
+    this.__place.switch.dispose();
+    this._disposeObjects("__autoFold");
   }
 });

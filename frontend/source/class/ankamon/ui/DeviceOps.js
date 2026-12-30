@@ -284,6 +284,10 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         win.destroy();
       });
       win.addListenerOnce("appear", () => win.center());
+      win.setUserData("ankamon.live", "terminal"); // sayfadan ayrılınca kopacak iş (ui.desktop.Mode.liveWork)
+      if (devices && devices.length) {
+        win.setUserData("ankamon.restore", { t: "terminal", ids: devices.map(d => d.id), caption });
+      }
       root.add(win);
       win.open();
       return { win, frame };
@@ -781,6 +785,13 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           win.center();
         }
       });
+      win.setUserData("ankamon.live", "screen");
+      win.setUserData("ankamon.restore", { t: "screen", ids: list.map(d => d.id), caption });
+      // Masaüstünde küçültülen ya da örtülen ekran bir süre sonra duraklar (bkz. ui.desktop.Desktop.__pauseScreens).
+      win.setUserData("ankamon.pause", paused => {
+        const target = !win.isDisposed() && frame.getWindow();
+        target && target.postMessage({ type: "tm-pause", paused }, location.origin);
+      });
       root.add(win);
       win.open();
       if (manage) {
@@ -845,6 +856,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const top = Math.min(area.height - 40, Math.max(0, d.y + st.dy));
       win.moveTo(Math.round(left), Math.round(top));
       win.setUserData("ankamon.screenCustom", true);
+      win.setUserData("ankamon.snap", null); // masaüstünde yarıya yaslıydı: artık serbest
     },
 
     /** Cihaz kimliği → {win, manage}: açık tek cihazlık ekran pencereleri (bkz. screen). */
@@ -1237,9 +1249,12 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       if (!ids.length) {
         return;
       }
-      if (ids.length > 1) {
-        const ok = await ankamon.ui.Dialog.confirm(
-          `<b>${ids.length} cihaz</b> kapatılsın mı? Her biri uzaktan yönetim bağlantısıyla tek tek kapatılacak.`, "Kapat");
+      const M = ankamon.ui.desktop.Mode;
+      if (ids.length > 1 || M.isDesktop()) {
+        // Masaüstünde birkaç pencere üst üste durur: hangi grubun hangi cihazı olduğu tek cihazda da söylenir.
+        const ok = await ankamon.ui.Dialog.confirm(M.isDesktop() ? M.deviceQuestion(devices, "kapatılsın mı?")
+          : `<b>${ids.length} cihaz</b> kapatılsın mı? Her biri uzaktan yönetim bağlantısıyla tek tek kapatılacak.`,
+        ids.length === 1 ? "Cihazı kapat" : M.isDesktop() ? `${ids.length} cihazı kapat` : "Kapat", M.isDesktop() ? { title: "Cihaz kapatma" } : undefined);
         if (!ok) {
           return;
         }
@@ -1261,9 +1276,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       if (!ids.length) {
         return;
       }
-      if (ids.length > 1) {
-        const ok = await ankamon.ui.Dialog.confirm(
-          `<b>${ids.length} cihaz</b> yeniden başlatılsın mı? Açık oturumlar kapanır.`, "Yeniden başlat");
+      const M = ankamon.ui.desktop.Mode;
+      if (ids.length > 1 || M.isDesktop()) {
+        const ok = await ankamon.ui.Dialog.confirm(M.isDesktop() ? M.deviceQuestion(devices, "yeniden başlatılsın mı? Açık oturumlar kapanır.")
+          : `<b>${ids.length} cihaz</b> yeniden başlatılsın mı? Açık oturumlar kapanır.`,
+        ids.length > 1 && M.isDesktop() ? `${ids.length} cihazı yeniden başlat` : "Yeniden başlat", M.isDesktop() ? { title: "Yeniden başlatma" } : undefined);
         if (!ok) {
           return;
         }

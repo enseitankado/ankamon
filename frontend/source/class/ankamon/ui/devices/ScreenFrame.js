@@ -49,6 +49,11 @@ qx.Class.define("ankamon.ui.devices.ScreenFrame", {
       return this.__owner === owner ? this.__iframe : null;
     },
 
+    /** @return {Object|null} iframe'i o an gösteren sayfa */
+    owner() {
+      return this.__owner;
+    },
+
     /** iframe, menüden başka sayfaya geçilirken ekranda tutulan eski sayfada mı duruyor (bkz. ui.PageSwitch). */
     isOnHeldPage() {
       return !!(this.__iframe && this.__iframe.closest("." + ankamon.ui.PageSwitch.HELD));
@@ -123,6 +128,13 @@ qx.Class.define("ankamon.ui.devices.ScreenFrame", {
       }
       if (el) {
         el.classList.toggle("ankamon-screen-expanded", on);
+        // Masaüstünde sayfa bir penceredir: yayılan ekranın penceresi ötekilerin ve görev çubuğunun üstüne çıkar.
+        const win = ankamon.ui.desktop.Mode.isDesktop() && ankamon.ui.desktop.Cover.windowOf(qx.ui.core.Widget.getWidgetByElement(el.parentNode));
+        if (win && !win.isDisposed()) {
+          on && win.setActive(true);
+          on ? win.setZIndex(460000) : win.setZIndex(100000);
+          on || win.setActive(true); // pencere yöneticisi sırayı yeniden kurar
+        }
       }
       document.documentElement.classList.toggle("ankamon-screen-spread", on);
     }

@@ -57,6 +57,9 @@ qx.Class.define("ankamon.ui.Jobs", {
     // gelen indirmeleri "çoklu indirme" saldırısı sayıp engelleyebiliyor (kullanıcı bildirdi).
     DOWNLOAD_GAP_MS: 3000,
 
+    /** Hesap yedeğinin dosyası (show'un opts.downloads'ı). */
+    BACKUP_URL: (jobId, name) => `/api/home-backups/${jobId}?file=${encodeURIComponent(name)}`,
+
     /**
      * @param jobOrPromise {Integer|Promise<Integer>} görev kimliği ya da onu döndüren istek (pencere
      *   istek sürerken açılır — "kuyruğa alınıyor" görünür)
@@ -77,7 +80,8 @@ qx.Class.define("ankamon.ui.Jobs", {
         width: Math.min(1000, bounds.width - 40),
         height: Math.min(620, bounds.height - 40)
       });
-      win.addListenerOnce("appear", () => win.center());
+      win.addListenerOnce("appear", () => opts.restored || win.center());
+      ankamon.ui.desktop.Mode.isDesktop() && win.setUserData("ankamon.windowKind", "Komut çıktısı"); // görev çubuğunda tek düğmede toplanır
 
       const status = new qx.ui.basic.Label("Görev kuyruğa alınıyor…").set({ rich: true });
       win.add(status);
@@ -128,7 +132,11 @@ qx.Class.define("ankamon.ui.Jobs", {
         jobId = await jobOrPromise;
       } catch (e) {
         status.setValue("Görev başlatılamadı: " + qx.bom.String.escape(e.message || String(e)));
-        return;
+        return win;
+      }
+      if (!win.isDisposed()) {
+        win.setUserData("ankamon.restore", Object.assign({ t: "job", id: jobId, caption: win.getCaption(), at: Date.now() },
+          opts.downloads ? { files: 1 } : {})); // bkz. ui.desktop.Session
       }
 
       const icon = ankamon.ui.Jobs.STATUS_ICON;
@@ -151,8 +159,8 @@ qx.Class.define("ankamon.ui.Jobs", {
       const renderDownloads = () => {
         const esc = qx.bom.String.escape;
         downloads.setVisibility(files.length ? "visible" : "excluded");
-        downloads.setValue("<b>İndirilecek yedekler</b> (otomatik başlamazsa adına tıklayın):<br>" + files.map(f =>
-          `${f.started ? "⬇" : f.auto ? "⏳" : "▫"} <a href="${esc(f.url)}" download="${esc(f.name)}">${esc(f.name)}</a> ` +
+        downloads.setValue(`<b>İndirilecek yedekler</b> (${opts.restored ? "indirmek için" : "otomatik başlamazsa"} adına tıklayın):<br>` + files.map(f =>
+          `${f.started ? "⬇" : f.auto && !opts.restored ? "⏳" : "▫"} <a href="${esc(f.url)}" download="${esc(f.name)}">${esc(f.name)}</a> ` +
           `(${F.bytes(f.size)}) — ${esc(f.device)}` + (f.note ? ` <i>· ${esc(f.note)}</i>` : "")).join("<br>"));
       };
       const pump = () => {
@@ -314,7 +322,7 @@ qx.Class.define("ankamon.ui.Jobs", {
                 url: opts.downloads(jobId, data.name), auto: data.auto !== false, started: false
               };
               files.push(f);
-              if (f.auto) {
+              if (f.auto && !opts.restored) { // yeniden açılan pencere dosyaları ikinci kez indirmez
                 queue.push(f);
               }
               renderDownloads();
@@ -350,6 +358,10 @@ qx.Class.define("ankamon.ui.Jobs", {
         renderStep(res.targets);
         const done = res.targets.filter(t => !["queued", "running"].includes(t.status)).length;
         const running = res.job.status === "queued" || res.job.status === "running";
+        ankamon.ui.desktop.TaskBar.progress(win, {
+          done, total: res.targets.length, over: !running, seen: (win.getUserData("ankamon.progress") || {}).seen || (opts.restored && !running),
+          failed: res.targets.filter(t => ["failed", "unreachable", "skipped"].includes(t.status)).length
+        });
         if (bar && res.targets.length) {
           // Toplam: biten cihaz %100, çalışan cihaz kendi yüzdesiyle, bekleyen %0 — eşit ağırlıklı.
           const sum = res.targets.reduce((acc, t) =>
@@ -372,6 +384,7 @@ qx.Class.define("ankamon.ui.Jobs", {
         }
       };
       tick();
+      return win;
     }
   }
 });

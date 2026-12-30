@@ -85,7 +85,7 @@ qx.Class.define("ankamon.ui.system.UpdateNotice", {
       later.setToolTipText("30 dakika sonra yeniden hatırlatılır");
       later.addListener("execute", () => win.close());
       const reload = new qx.ui.form.Button("Şimdi yenile");
-      reload.addListener("execute", () => window.location.reload());
+      reload.addListener("execute", () => ankamon.ui.desktop.Mode.reload());
       D.buttons(win, [later, reload]);
       win.addListener("close", () => {
         this.__snoozed = this.__shown;

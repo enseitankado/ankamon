@@ -383,10 +383,13 @@ qx.Class.define("ankamon.page.Devices", {
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT|IFRAME)$/.test(el.tagName))) {
         return;
       }
+      if (!ankamon.ui.desktop.Cover.isFront(this)) {
+        return;   // masaüstünde yalnız öndeki pencerenin sayfası
+      }
       const focused = qx.ui.core.FocusHandler.getInstance().getFocusedWidget();
       for (let w = focused; w; w = w.getLayoutParent()) {
-        if (w === this.__table || w instanceof qx.ui.window.Window) {
-          return;   // tablonun kendi işleyicisi / başka bir pencere (ör. terminal)
+        if (w === this.__table || (w instanceof qx.ui.window.Window && !qx.ui.core.Widget.contains(w, this))) {
+          return;   // tablonun kendi işleyicisi / başka bir pencere (ör. terminal); masaüstünde sayfanın kendi penceresi değil
         }
       }
       e.preventDefault();
@@ -1054,6 +1057,8 @@ qx.Class.define("ankamon.page.Devices", {
     __frame: null,
     /** Kullanıcının ekran izleme onayı yokken önizleme yerine gösterilen bilgi kutusu (bkz. __buildKvkkNotice, __checkScreens). */
     __kvkkNotice: null,
+    /** «Ekranlar şu an öteki pencerede» (masaüstü modunda iki pencere; bkz. __checkScreens). */
+    __elsewhere: null,
     __screensTimer: null,
     __screensHiddenAt: null,
     __screensRunning: false,
@@ -1436,6 +1441,8 @@ qx.Class.define("ankamon.page.Devices", {
       this.__kvkkNotice = this.__buildKvkkNotice();
       this.__kvkkNotice.exclude();
       page.add(this.__kvkkNotice, { flex: 1 });
+      this.__elsewhere = this.__buildElsewhere();
+      page.add(this.__elsewhere, { flex: 1 });
       this.__screenRes = new Map(); // cihaz id → ekran genişliği (px), bkz. "tm-res"
       this.__sizeRow = this.__createSizeRow();
       page.add(this.__sizeRow);
@@ -2324,7 +2331,18 @@ qx.Class.define("ankamon.page.Devices", {
         }
         return;
       }
-      const seen = opened && !document.hidden;
+      // Masaüstünde pencerenin tümü örtülüyse de bakılmıyor demektir (ui.desktop.Cover; Standart modda hep görünür sayılır).
+      const seen = opened && !document.hidden && ankamon.ui.desktop.Cover.rate(this) > 0;
+      // Kutucuklar sekmede tek yerde canlıdır (ui.devices.ScreenFrame): onları gösteren başka bir pencere açıkken çekilip alınmaz.
+      const other = seen && !this.__screensRunning && ankamon.ui.desktop.Mode.isDesktop() ? ankamon.ui.devices.ScreenFrame.owner() : null;
+      const elsewhere = !!other && other !== this && other.isShowingScreens();
+      if (this.__elsewhere.isVisible() !== elsewhere) {
+        this.__elsewhere.setVisibility(elsewhere ? "visible" : "excluded");
+        this.__frame.setVisibility(elsewhere ? "excluded" : "visible");
+      }
+      if (elsewhere) {
+        return;
+      }
       if (seen) {
         this.__screensHiddenAt = null;
         if (!this.__screensRunning) {
@@ -2343,6 +2361,29 @@ qx.Class.define("ankamon.page.Devices", {
           this.__pausePreview(true);
         }
       }
+    },
+
+    /** Ekranlar görünümü şu an bu sayfada canlı ve görünür mü. */
+    isShowingScreens() {
+      const page = this.__screensPage;
+      return !!page && !this.isDisposed() && this.__screensRunning && page.getVisibility() === "visible" && page.isSeeable() &&
+        ankamon.ui.desktop.Cover.rate(this) > 0;
+    },
+
+    __buildElsewhere() {
+      const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(12, "middle")).set({ visibility: "excluded", backgroundColor: "surface" });
+      box.add(new qx.ui.basic.Label("Ekranlar şu an öteki pencerede.").set({ font: "bold", alignX: "center" }));
+      box.add(new qx.ui.basic.Label("Cihazların yükünü artırmamak için ekranlar tek pencerede canlı izlenir.")
+        .set({ rich: true, wrap: true, textAlign: "center", alignX: "center", textColor: "app-muted" }));
+      const take = new qx.ui.form.Button("Buraya al").set({ allowGrowX: false, alignX: "center" });
+      take.addListener("execute", () => {
+        box.exclude();
+        this.__frame.show();
+        qx.ui.core.queue.Manager.flush();
+        this.__startPreview();
+      });
+      box.add(take);
+      return box;
     },
 
     /** KVKK onayı yokken çerçeve yerine bilgi kutusunu gösterir (show), aksi halde çerçeveye döner. */
@@ -2792,8 +2833,9 @@ qx.Class.define("ankamon.page.Devices", {
             delete map[bid];
           }
         });
-        const prefs = this._user.ui_prefs || (this._user.ui_prefs = {});
-        prefs["screens.stats"] = map;
+        [this._user, this._user.accountUser].filter(Boolean).forEach(u => {
+          (u.ui_prefs || (u.ui_prefs = {}))["screens.stats"] = map;
+        });
         ankamon.io.Api.put("/auth/prefs", { key: "screens.stats", value: map }).catch(e => ankamon.ui.Dialog.error(e));
         this.__pushPreview();
       };

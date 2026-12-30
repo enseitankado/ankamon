@@ -689,6 +689,7 @@ qx.Class.define("ankamon.page.Network", {
     __note: null,
     __timer: null,
     __polling: false,
+    __polls: 0,
     __assetBar: null,
     __fixingChecks: false,
     __netsMenu: null,
@@ -1338,7 +1339,8 @@ qx.Class.define("ankamon.page.Network", {
 
     /** Tarayıcı durumu + sürüm; sürüm değiştiyse listeyi hemen tazeler. Sayfa görünmüyorsa çalışmaz. */
     async __pollState() {
-      if (this.__polling || !this.isSeeable() || document.hidden) {
+      const every = this.isSeeable() && !document.hidden ? ankamon.ui.desktop.Cover.rate(this) : 0; // masaüstünde öndeki değilse seyrek
+      if (this.__polling || !every || ++this.__polls % every) {
         return;
       }
       this.__polling = true;

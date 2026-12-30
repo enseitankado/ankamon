@@ -590,12 +590,19 @@ qx.Class.define("ankamon.page.Base", {
 
     /** Tek bir arayüz tercihini sunucuya yazar (bkz. AuthApi::prefs); null anahtarı siler. */
     savePref(user, name, value) {
-      const prefs = user.ui_prefs || (user.ui_prefs = {});
-      if (value === null) {
-        delete prefs[name];
-      } else {
-        prefs[name] = value;
+      // Masaüstünde her sayfa penceresinin kendi tercih katmanı vardır (ui.desktop.PageWindow): değer o pencerede geçerli olur,
+      // hesaptaki değer de yeni açılacak pencerelerin başlangıcı olarak güncellenir.
+      if (user.accountUser) {
+        ankamon.ui.desktop.PageWindow.keepOthers(user, name); // öteki pencereler kendi gördükleri değerde kalır
       }
+      [user, user.accountUser].filter(Boolean).forEach(u => {
+        const prefs = u.ui_prefs || (u.ui_prefs = {});
+        if (value === null) {
+          delete prefs[name];
+        } else {
+          prefs[name] = value;
+        }
+      });
       ankamon.io.Api.put("/auth/prefs", { key: name, value }).catch(() => {
         // Kalıcılık kaybı önemsiz: bir sonraki değişiklikte yeniden gönderilir.
       });
@@ -709,9 +716,13 @@ qx.Class.define("ankamon.page.Base", {
      */
     _autoRefresh(ms, hidden) {
       const timer = new qx.event.Timer(ms);
+      // Masaüstünde tümüyle örtülen pencerenin sayfası yenilenmez, görünen ama öndeki olmayan 3 kat seyrek yenilenir.
+      const rate = () => (this.isSeeable() ? ankamon.ui.desktop.Cover.rate(this) : 0);
+      let ticks = 0;
       timer.addListener("interval", () => {
-        if (this.isSeeable()) {
-          if (!document.hidden) {
+        const every = rate();
+        if (every) {
+          if (!document.hidden && ++ticks % every === 0) {
             this.refresh();
           }
         } else if (hidden) {
@@ -722,12 +733,14 @@ qx.Class.define("ankamon.page.Base", {
       const catchUp = () => {
         if (this.isDisposed()) {
           document.removeEventListener("visibilitychange", catchUp);
-        } else if (this.isSeeable() && !document.hidden && this.__refreshedAt && Date.now() - this.__refreshedAt > ms) {
+          qx.event.message.Bus.unsubscribe(ankamon.ui.desktop.Cover.UNCOVERED, catchUp);
+        } else if (!document.hidden && this.__refreshedAt && Date.now() - this.__refreshedAt > ms && rate()) {
           this.refresh();
         }
       };
       this.addListener("appear", () => qx.event.Timer.once(catchUp, this, 0));
       document.addEventListener("visibilitychange", catchUp);
+      qx.event.message.Bus.subscribe(ankamon.ui.desktop.Cover.UNCOVERED, catchUp);
       return timer;
     },
 
