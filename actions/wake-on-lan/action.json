@@ -5,5 +5,6 @@
   "feature": "actions",
   "confirm": false,
   "timeout": 240,
+  "wol_upkeep": { "order": 20 },
   "params": []
 }

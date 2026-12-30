@@ -40,6 +40,7 @@ use Ankamon\Core\Request;
 use Ankamon\Core\ScreenConsent;
 use Ankamon\Core\Settings;
 use Ankamon\Core\SettingsAccess;
+use Ankamon\Core\WolUpkeep;
 
 /**
  * Sistem ayarları. Her bölüm kendi yetkisiyle okunur ve yazılır (kullanıcı isteği 2026-12-22; Core\SettingsAccess): show() yalnız
@@ -76,6 +77,10 @@ final class SettingsApi
             // tasks/auto_client_enroll). Varsayılan: açık.
             $out['auto_enroll_approved'] = Settings::get('auto_enroll_approved') !== false;
         }
+        if ($can('settings.wol')) {
+            // Uzaktan açmayı (WoL) açık tutan varsayılan zamanlanmış görev (kullanıcı isteği 2026-12-30): açık mı, ne zaman çalıştı.
+            $out['wol_upkeep'] = WolUpkeep::status();
+        }
         if ($can('settings.organization')) {
             $out['organization'] = Settings::get('organization');
         }
@@ -100,6 +105,7 @@ final class SettingsApi
         'admin_accounts' => 'settings.accounts.manage',
         'auto_enroll_approved' => 'settings.trust.manage',
         'screen_vnc_autoinstall' => 'settings.screen_install',
+        'wol_upkeep' => 'settings.wol',
         'server_name_hosts' => 'settings.network.manage',
         'organization' => 'settings.organization.manage',
     ];
@@ -136,6 +142,12 @@ final class SettingsApi
             }
             Settings::set('screen_vnc_autoinstall', (bool) $request->input('screen_vnc_autoinstall'));
             $changed[] = 'screen_vnc_autoinstall';
+        }
+        if ($request->input('wol_upkeep') !== null) {
+            $on = (bool) $request->input('wol_upkeep');
+            if (WolUpkeep::setEnabled($on)) {
+                $changed[] = 'wol_upkeep:' . ($on ? 'açık' : 'kapalı');
+            }
         }
         if (is_array($snh = $request->input('server_name_hosts'))) {
             $mode = (string) ($snh['mode'] ?? '');

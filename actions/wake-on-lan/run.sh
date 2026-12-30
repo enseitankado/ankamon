@@ -10,13 +10,18 @@
 #   5. doğrulama: arayüz, MAC, kartın desteklediği ve o anki Wake-on modu
 # Kaynak: https://github.com/enseitankado/tiha (8919ee0, 2026-09-30). WoL bayrağı kalıcı değildir; servis onu
 # her açılışta yeniden yazar. BIOS'taki "Wake on LAN" seçeneğine TiHA da bu işlem de dokunmaz.
+# Çıkış kodu 2: bu cihazda desteklenmiyor (kart sihirli paketi desteklemiyor, kablolu/kablosuz fiziksel kart yok ya da ethtool bu
+# dağıtımda kurulamıyor) — «Uzaktan açmayı (WoL) açık tut» görevi bunu hata saymaz (kullanıcı isteği 2026-12-30; actions/README.md).
 set -eu
 export DEBIAN_FRONTEND=noninteractive
 SCRIPT=/usr/local/sbin/tiha-wake-on-lan.sh
 UNIT=/etc/systemd/system/tiha-wake-on-lan.service
 
-if dpkg-query -W -f='${Status}' ethtool 2>/dev/null | grep -q "install ok installed"; then
+if [ -x /usr/sbin/ethtool ]; then
     echo "ethtool zaten kurulu."
+elif ! command -v apt-get >/dev/null 2>&1; then
+    echo "DESTEKLENMİYOR: ethtool kurulu değil ve bu dağıtımda kendiliğinden kurulamıyor (apt yok)."
+    exit 2
 else
     echo "ethtool kuruluyor…"
     apt-get install -y -q -o DPkg::Lock::Timeout=150 ethtool || { echo "HATA: ethtool kurulamadı (paket deposuna erişim gerekir)."; exit 1; }
@@ -90,8 +95,8 @@ if [ -z "$iface" ]; then
     for c in /sys/class/net/*; do n=$(basename "$c"); [ "$n" = lo ] && continue; [ -L "$c/device" ] || continue; iface=$n; break; done
 fi
 if [ -z "$iface" ]; then
-    echo "Birincil ağ arayüzü bulunamadı — WoL denetlenemedi."
-    exit 1
+    echo "DESTEKLENMİYOR: fiziksel ağ kartı bulunamadı."
+    exit 2
 fi
 mac=$(cat "/sys/class/net/$iface/address" 2>/dev/null || echo "?")
 info=$(/usr/sbin/ethtool "$iface" 2>/dev/null || true)
@@ -102,8 +107,8 @@ echo "Kartın desteklediği: ${supports:-bilinmiyor} · şu anki mod: ${current:
 journalctl -u tiha-wake-on-lan.service -n 1 --no-pager -o cat 2>/dev/null | sed 's/^/Servis günlüğü: /' || true
 case "$supports" in
     *g*) ;;
-    "") echo "UYARI: kart WoL desteği bildirmiyor — bu cihaz ağdan uyandırılamayabilir."; exit 1 ;;
-    *) echo "UYARI: kart sihirli paketle (g) uyandırmayı desteklemiyor."; exit 1 ;;
+    "") echo "UYARI: kart WoL desteği bildirmiyor — bu cihaz ağdan uyandırılamayabilir."; exit 2 ;;
+    *) echo "UYARI: kart sihirli paketle (g) uyandırmayı desteklemiyor."; exit 2 ;;
 esac
 if [ "$current" = g ] || echo "$current" | grep -q g; then
     echo "Tamam: cihaz sihirli paketle uyandırmaya hazır."

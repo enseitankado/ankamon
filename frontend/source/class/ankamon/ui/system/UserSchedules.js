@@ -255,7 +255,8 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
         add(s, [
           s.name, s.builtin ? "Ankamon (varsayılan)" : s.created_by || "(silinmiş hesap)",
           types[s.job_type] || ext[s.job_type] || s.job_type, this.__what(s),
-          s.target_mode === "none" ? "Ankamon" : s.target_mode === "all_online" ? "Çevrimiçi bütün cihazlar" + this.__osNote(s)
+          s.target_mode === "none" ? "Ankamon" : s.target_mode === "all_online" ? (s.job_type === "wol_upkeep" ? "Çevrimiçi bütün yönetilebilir cihazlar" : "Çevrimiçi bütün cihazlar") +
+              this.__osNote(s)
             : `${s.device_ids.length} cihaz: ${s.device_names || ""}`,
           this.__when(s), s.run_requested ? "şimdi (elle)…" : !s.enabled ? "—" : s.repeat === "when_online"
             ? `cihaz çevrimiçi olunca (${s.device_ids.length - (s.fired_device_ids || []).length} bekliyor)`
@@ -321,6 +322,9 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
       }
       if (s.job_type === "anomaly_scan") {
         return `${(r.kinds || []).length} denetim`;
+      }
+      if (s.job_type === "wol_upkeep") {
+        return "Önce BIOS, sonra işletim sistemi; yeni eklenen cihazda hemen";
       }
       if ((this.__ownerOnly || []).includes(s.job_type)) {
         return "Harici araç güncellemesi · yalnız ankamon hesabı görür";

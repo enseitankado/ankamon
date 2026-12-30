@@ -81,9 +81,9 @@
       "packages": [
         "ethtool"
       ],
-      "version": 2,
-      "date": "2026-12-25",
-      "sha256": "5e738166527ac7765382a607609611429884c8b9328fef363b6f79b77863357f"
+      "version": 3,
+      "date": "2026-12-30",
+      "sha256": "992053af473074450befba5cfe455e90b1455897ce22556320ceeff87b5666c1"
     },
     {
       "id": "server-name-hosts",

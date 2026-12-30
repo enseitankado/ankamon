@@ -197,12 +197,14 @@ def _write_results(conn, job, results: dict[int, dict], targets: list[dict]) -> 
     total = len(results)
     ok = sum(1 for r in results.values() if r["status"] == "ok")
     # İşletim sistemine göre atlananlar (işlevin o ailede uygulaması yok — bkz. platforms/README.md) başarısızlık sayılmaz.
+    # job["skipped_because"]: görevin kendi atlama nedeni (ör. executor/wol_upkeep.py «desteklenmiyor»); hepsi atlandıysa da hata değildir.
     skipped = sum(1 for r in results.values() if r["status"] == "skipped")
     ran = total - skipped
-    status = "done" if (ran and ok == ran) or not total else "failed"
+    because = job.get("skipped_because")
+    status = "done" if (ran and ok == ran) or not total or (because and not ran) else "failed"
     summary = f"{ok}/{ran} cihazda başarılı" if ran else ("Hiçbir hedefte uygulanamadı" if total else "Hedef cihaz yok.")
     if skipped:
-        summary += f" · {skipped} atlandı (işletim sistemi)"
+        summary += f" · {skipped} atlandı ({because or 'işletim sistemi'})"
     if job["type"] == "ntfy_test" and not total:
         summary = "Deneme bildirimi gönderildi (ntfy sunucusu kabul etti)."   # cihazsız görev: hata olsaydı failed olurdu
     if job.get("summary") and not total:

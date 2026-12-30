@@ -173,7 +173,7 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
         hint: "Kuruluş, cihaz yönetici hesapları, cihaz güveni, sunucunun ağı — bölüm başına Görür / Yönetir. Varlık erişimi gruplarla "
           + "sınırlı kullanıcıda geçmez (bu ayarlar bütün tesisi etkiler)",
         keys: ["settings.organization", "settings.organization.manage", "settings.accounts", "settings.accounts.manage",
-          "settings.trust", "settings.trust.manage", "settings.network", "settings.network.manage", "settings.screen_install"] },
+          "settings.trust", "settings.trust.manage", "settings.network", "settings.network.manage", "settings.screen_install", "settings.wol"] },
       // Sistem menüsünün eskiden yalnız yöneticiye açık ekranları (kullanıcı isteği 2026-12-10). Var olan hesapları düzenleme
       // burada yok: yalnız yöneticide.
       { id: "sunucu", label: "Ankamon sunucusu (Sistem menüsü)",
@@ -210,7 +210,8 @@ qx.Class.define("ankamon.ui.users.FeatureRolePicker", {
       "users.create": "Kullanıcı ekleme", "sessions.manage": "Oturum kayıtlarını silme", "leagues.exclude": "Sıralama dışı bırakma",
       "sessions.hosts": "Kayıtlı olmayan bilgisayarın kayıtlarını silme",
       "settings.organization": "Kuruluş", "settings.accounts": "Cihaz yönetici hesapları", "settings.trust": "Cihaz güveni",
-      "settings.network": "Sunucunun adı ve ağı", "settings.screen_install": "Ekran programını otomatik kurma"
+      "settings.network": "Sunucunun adı ve ağı", "settings.screen_install": "Ekran programını otomatik kurma",
+      "settings.wol": "Uzaktan açmayı (WoL) açık tutma"
     },
 
     /** Seçim sütununun genişliği: onay kutuları ve düzey düğmeleri satırdan satıra hizalı dursun. */

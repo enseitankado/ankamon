@@ -44,6 +44,7 @@ use Ankamon\Core\Platforms;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
 use Ankamon\Core\SystemTasks;
+use Ankamon\Core\WolUpkeep;
 
 /**
  * Kullanıcı tanımlı zamanlanmış görevler (Sistem ▸ Zamanlanmış görevler ▸ Görevler / Sonuçlar — kullanıcı isteği 2026-11-13;
@@ -75,6 +76,8 @@ final class SchedulesApi
         'anomaly_scan' => 'Anomali taraması',
         'after_hours_scan' => 'Mesai dışında açık kalan cihazları bul',
         'wol' => 'Uyandır (Wake-on-LAN)',
+        // Ankamon'un varsayılan görevi (göç 146, kullanıcı isteği 2026-12-30; Core\WolUpkeep, worker executor/wol_upkeep.py).
+        WolUpkeep::JOB_TYPE => WolUpkeep::TITLE,
         'wake' => 'Ekranı uyandır',
         'sleep' => 'Ekranı uyut',
         'logout' => 'Oturumu kapat',

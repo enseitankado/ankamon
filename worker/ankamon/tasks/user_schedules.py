@@ -38,6 +38,9 @@ kendiliğinden SİLİNİR (tükenen tek görev; kullanıcı isteği 2026-12-14 �
 Zaman: konteynerin yerel saati (TZ, varsayılan Europe/Istanbul). Worker kapalıyken kaçırılan çalıştırmalar
 birikmez: açılınca bir kez çalışır, sonraki zaman şimdiden hesaplanır. Hızlı turda (10 sn) çalışır.
 
+«Uzaktan açmayı (WoL) açık tut» (tasks/wol_upkeep.py, kullanıcı isteği 2026-12-30) yalnız yönetilebilir cihazlarda çalışır; yeni
+eklenen cihazda zamanı beklemeden, kendi turunda kuyruğa yazılır.
+
 Bildirim (notify — kullanıcı isteği 2026-12-20): işaretli görevin her çalıştırması bitince sonucu tek satırlık ntfy bildirimi
 olarak Sağlık ▸ Bildirimler'deki konuya gider (_send_notifications). Konu tanımlı değilse gönderilmez.
 """
@@ -50,6 +53,7 @@ import logging
 
 from .. import activity, asset_scope_access, ssh_trust
 from ..executor import ntfy
+from . import wol_upkeep
 
 log = logging.getLogger(__name__)
 
@@ -100,7 +104,8 @@ def _targets(conn, s: dict) -> list[int]:
         rows = conn.execute("SELECT id FROM devices WHERE id = ANY(%s::int[]) ORDER BY id", (s["device_ids"] or [],)).fetchall()
     else:
         return []
-    return [r["id"] for r in rows]
+    ids = [r["id"] for r in rows]
+    return wol_upkeep.manageable(conn, ids) if s["job_type"] == wol_upkeep.JOB_TYPE else ids
 
 
 def _creator_check(conn, s: dict, ids: list[int]) -> tuple[list[int], str | None]:
@@ -153,6 +158,8 @@ def fire(conn, s: dict, manual: bool, ids: list[int] | None = None) -> int | Non
     with conn.transaction():
         if s["target_mode"] != "none" and not ids:
             note = "Çalışma anında çevrimiçi cihaz yoktu" if s["target_mode"] == "all_online" else "Hedef cihazların hiçbiri artık kayıtlı değil"
+            if s["job_type"] == wol_upkeep.JOB_TYPE:
+                note = wol_upkeep.NO_TARGET
             _skip(conn, s, manual, note)
             return None
         ids, refused = _creator_check(conn, s, ids)
@@ -175,6 +182,8 @@ def fire(conn, s: dict, manual: bool, ids: list[int] | None = None) -> int | Non
         ).fetchone()["id"]
         if ids:
             conn.execute("INSERT INTO job_targets (job_id, device_id) SELECT %s, unnest(%s::int[])", (job_id, ids))
+            if s["job_type"] == wol_upkeep.JOB_TYPE:
+                wol_upkeep.mark(conn, job_id, ids)
         conn.execute("INSERT INTO user_schedule_runs (schedule_id, schedule_name, job_id, manual, notify_pending) VALUES (%s, %s, %s, %s, %s)",
                      (s["id"], s["name"], job_id, manual, bool(s.get("notify"))))
         conn.execute("UPDATE user_schedules SET last_run_at = now(), last_job_id = %s WHERE id = %s", (job_id, s["id"]))
@@ -276,10 +285,16 @@ def run(conn) -> None:
             log.exception("zamanlanmış görev #%s elle çalıştırılamadı", s["id"])
 
     _run_when_online(conn)
+    try:
+        wol_upkeep.run_newcomers(conn, _targets, fire)
+    except Exception:  # noqa: BLE001 — zamanlanmış görevler sürsün
+        log.exception("uzaktan açma görevi yeni cihazlar için açılamadı")
     # 'spread' (gün içine dağıtarak) burada değil, olağan turda: tasks/hardware_spread.
 
     # Zamanı gelenler.
     for s in conn.execute("SELECT * FROM user_schedules WHERE enabled AND next_run_at <= now() ORDER BY next_run_at").fetchall():
+        if s["job_type"] == wol_upkeep.JOB_TYPE and not wol_upkeep.settled():
+            continue
         nxt = next_after(s, now)
         # Önce sonraki zaman yazılır: görev yazılamasa da aynı zamanlama her turda yeniden denenmesin.
         conn.execute("UPDATE user_schedules SET next_run_at = %s, enabled = %s WHERE id = %s",

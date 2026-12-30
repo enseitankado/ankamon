@@ -44,7 +44,7 @@ from ..executor import (accounts, action_records, backup, device_password, cast,
 from ..anomaly import disk_health
 from ..anomaly import after_hours_scan
 from ..anomaly import scan as anomaly_scan_mod
-from ..executor import auto_client_enroll, client_unenroll, components, linux_pkg_cache, pkg_track, screen_client_cache, sevenzip_cache, smart_cache
+from ..executor import auto_client_enroll, client_unenroll, components, linux_pkg_cache, pkg_track, screen_client_cache, sevenzip_cache, smart_cache, wol_upkeep
 from ..executor.jobs import _action_dir, _device_access, _claim, _targets, _write_one, _write_results
 from .. import platforms, unenroll_lock
 from . import device_media_jobs, stream
@@ -244,13 +244,20 @@ def _job_text(job, family: str = "linux", disabled: frozenset[str] = frozenset()
 
 
 def _run_sub_action(conn, device: dict, user: str, password: str, family: str, disabled: frozenset[str], ev, action: str, values: dict,
-                    on_start) -> tuple[str, dict]:
-    """Eklentinin yürüttüğü hazır işlemin (ACTION_RUNNERS) aynı cihazda, aynı işin içinde çalıştırdığı başka hazır işlem: betik, ortam,
-    bileşen izi ve log denetimi tek başına çalıştırılmış gibidir. Döner: (işlemin adı, sonuç)."""
+                    on_start, prepared: dict | None = None) -> tuple[str, dict]:
+    """Bir işin içinde, aynı cihazda çalıştırılan başka hazır işlem (eklentinin yürüttüğü işlem — ACTION_RUNNERS; «Uzaktan açmayı açık
+    tut»un adımları — executor/wol_upkeep.py): betik, ortam, bileşen izi ve log denetimi tek başına çalıştırılmış gibidir. prepared:
+    işlemden önce cihaza kopyalanacak, sunucuda hazır araçlar {ad: tools.ensure sonucu}. Döner: (işlemin adı, sonuç)."""
     spec = {"type": "action", "title": action, "params": {"action": action, "values": values}}
     definition = _action_def(spec)
     title = definition.get("title") or action
     on_start(title)
+    for name, local in (prepared or {}).items():
+        try:
+            tools.upload(device, user, password, name, local, ev)
+        except (tools.ToolError, OSError, subprocess.TimeoutExpired) as e:
+            ev.add("fail", f"{tools.TOOLS[name]['title']} cihaza kopyalanamadı: {e}")
+            return title, {"status": "unreachable", "rc": None, "output": f"Araç kopyalanamadı: {e}"}
     body, env, timeout = _job_text(spec, family, disabled)
     since = conn.execute("SELECT clock_timestamp() AS t").fetchone()["t"]
     result = stream.run(device, user, password, body=body, env=env, timeout=timeout, events=ev, shell=platforms.shell(family) or "bash")
@@ -472,7 +479,7 @@ def _run_job(job) -> None:
         general.flush()
         # Komut/hazır işlemde cihazlar grup grup çalışır: sıra gelene kadar "queued" kalır, her cihaz
         # kendi işi başlarken "running" olur (canlı pencerede çalışan/sırada/biten ayrımı — bkz. ui/Jobs.js).
-        if job["type"] not in ("command", "action"):
+        if job["type"] not in ("command", "action", wol_upkeep.JOB_TYPE):
             conn.execute("UPDATE job_targets SET status = 'running', started_at = now() WHERE job_id = %s AND device_id = ANY(%s)",
                          (job["id"], [t["device_id"] for t in targets]))
         results: dict[int, dict] = dict(skipped_results)
@@ -1063,6 +1070,17 @@ def _run_job(job) -> None:
                 futures = {pool.submit(scan, t): t for t in targets}
                 for future in as_completed(futures):
                     results[futures[future]["device_id"]] = future.result()
+        elif job["type"] == wol_upkeep.JOB_TYPE:
+            # Uzaktan açmayı (WoL) açık tut (kullanıcı isteği 2026-12-30; executor/wol_upkeep.py, göç 146): cihaz başına önce BIOS, sonra
+            # işletim sistemi adımı; adımlar hazır komutlardır.
+            user, password = _device_access(conn)
+            if not password:
+                raise RuntimeError("Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi).")
+            wol_upkeep.run(conn, job, targets, names, results, families, disabled, general, access=(user, password),
+                           run_action=lambda c, t, family, ev, action, values, prepared: _run_sub_action(
+                               c, t, user, password, family, disabled, ev, action, values, lambda _title: None, prepared),
+                           write_one=_write_one, open_conn=_device_conn, close_conn=_device_conn_close,
+                           new_events=lambda c, device_id: stream.Events(c, job["id"], device_id))
         elif job["type"] == client_unenroll.JOB_TYPE:
             # İstemciyi kaldır (kullanıcı isteği 2026-12-10; bkz. executor/client_unenroll.py, göç 096): seçilen izler cihazdan
             # kaldırılır, sonra cihaz kaydı silinir (job_targets satırı CASCADE gider; sonuç device_unenrollments'ta).

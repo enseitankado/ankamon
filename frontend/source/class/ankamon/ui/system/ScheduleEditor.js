@@ -62,14 +62,14 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
       { id: "power", label: "Ekran ve güç", types: ["wol", "wake", "sleep", "screen_lock", "screen_unlock", "logout"] },
       { id: "ankamon", label: "Ankamon (varsayılan)",
         types: ["linux_pkg_cache_update", "screen_client_cache_update", "device_tools_update", "sevenzip_cache_update",
-          "smart_cache_update"] }
+          "smart_cache_update", "wol_upkeep"] }
     ],
 
     /**
-     * Yeni görevde seçilemeyen eski türler (kullanıcı isteği 2026-12-25: kur ve güncelle ayrı hazır komutlar oldu): yalnız onları
-     * kullanan eski zamanlanmış görev düzenlenirken listede görünür.
+     * Yeni görevde seçilemeyen türler, yalnız onları kullanan görev düzenlenirken listede görünür: eski türler (kullanıcı isteği
+     * 2026-12-25: kur ve güncelle ayrı hazır komutlar oldu) ve zaten tanımlı olan varsayılan görev (wol_upkeep, göç 146).
      */
-    LEGACY: ["auto_client_enroll", "windows_admin_install"],
+    LEGACY: ["auto_client_enroll", "windows_admin_install", "wol_upkeep"],
 
     /** Ayar istemeyen türlerde /api/jobs gövdesine eklenen sabit parametreler (kullanıcı isteği 2026-12-22). */
     FIXED_PARAMS: {
@@ -99,6 +99,10 @@ qx.Class.define("ankamon.ui.system.ScheduleEditor", {
         "Hız testi ▸ Geçmiş sekmesine ekler. Ölçüm ~15 sn/arabirim sürer ve hattı doldurur; sık aralıklar ağı yorar — saatte bir " +
         "ya da daha seyrek önerilir. Görev cihazlarda değil Ankamon sunucusunda çalışır (hedef seçilmez).",
       wol: "Kapalı cihazları Wake-on-LAN ile açar (cihazın BIOS'unda WoL açık olmalı).",
+      wol_upkeep: "Kapalı bilgisayarın Ankamon'dan açılabilmesi için gereken ayarı açık tutar: hedeflerden yalnız o an yönetilebilir " +
+        "olanlarda, önce BIOS'ta (yalnız desteklenen modeller), sonra işletim sisteminde. Yeni eklenen cihazda görevin zamanı " +
+        "beklenmeden çalışır. BIOS ayarı her modelde önce tek cihazda denenir; orada başarısız olursa o tur başka cihaza yazılmaz. " +
+        "Ayarlar ▸ Cihaz erişimi ▸ «Uzaktan açma (WoL)» bu görevi açar ve durdurur.",
       wake: "Güç tasarrufuna girmiş (kararmış) ekranı uyandırır.",
       sleep: "Ekranı DPMS ile kapatır; dokunulunca açılır.",
       logout: "Cihazda açık kullanıcı oturumunu kapatır.",

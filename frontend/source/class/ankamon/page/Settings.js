@@ -60,10 +60,10 @@ qx.Class.define("ankamon.page.Settings", {
      * tek başına kaldığında sekme çizilmez, bu yüzden ötekilerden biri varken listelenir.
      */
     TABS: [
-      ["Görünüm", ["settings.organization", "settings.accounts", "screen", "logs", "logs.manage", "settings.trust", "settings.network"]],
+      ["Görünüm", ["settings.organization", "settings.accounts", "settings.wol", "screen", "logs", "logs.manage", "settings.trust", "settings.network"]],
       ["Kuruluş", ["settings.organization"]],
       // screen, logs, logs.manage: ekran izleme onayı (ui.devices.EkranIzlemeKvkk.VIEW_FEATURES — kullanıcı isteği 2026-12-23).
-      ["Cihaz erişimi", ["settings.accounts", "screen", "logs", "logs.manage"]],
+      ["Cihaz erişimi", ["settings.accounts", "settings.wol", "screen", "logs", "logs.manage"]],
       ["Cihaz güveni", ["settings.trust"]],
       ["Ağ", ["settings.network"]]
     ]
@@ -196,6 +196,14 @@ qx.Class.define("ankamon.page.Settings", {
             `Cihazlar loglarını bu sunucunun <b>${settings.syslog_port}</b> numaralı portuna (TCP ya da UDP) gönderir. ` +
             `Sensör verisi cihazlardan <b>${settings.scrape_interval}</b> aralıkla okunur.`
           ).set({ rich: true, wrap: true, textColor: "app-muted" }));
+        }
+        if (this._can("settings.wol")) {
+          // Ağdan uyandırmayı BIOS'ta ve işletim sisteminde açık tutan varsayılan görevin anahtarı (kullanıcı isteği 2026-12-30).
+          const W = ankamon.ui.devices.WolUpkeepSetting;
+          const wol = new W(settings.wol_upkeep);
+          this.__section(access, W.TITLE, W.hint(settings.wol_upkeep), wol, 900);
+          saveTabs.add(accessPage);
+          collect.push(() => wol.changes());
         }
         // KVKK (ekran izleme) onay bölümü sayfanın sonunda (kullanıcı isteği 2026-12-24); bkz. __addScreenSection.
         if (ankamon.ui.devices.EkranIzlemeKvkk.VIEW_FEATURES.some(f => this._can(f))) {

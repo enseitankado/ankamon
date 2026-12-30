@@ -79,6 +79,16 @@ yok sayılır. İşi başlatan yol önemsizdir (elle, zamanlanmış görev, ekle
 değer için yazar: grid'de görünen odur. `pending` yazıp susan iş (bağlantı koptu, doğrulama tutmadı) eski değeri bozmaz, ipucunda
 «teyit edilmedi» görünür.
 
+Çıkış kodu `2`: işlem bu cihazda desteklenmiyor (model, ağ kartı ya da dağıtım uygun değil). Elle başlatılan işte olağan hata gibi
+görünür; aşağıdaki «Uzaktan açmayı (WoL) açık tut» görevi hata saymaz, o adımı atlanmış yazar. Betik 2'yi başka bir hata için kullanmaz.
+
+`wol_upkeep` (ör. `{"order": 20}`): işlem, «Uzaktan açmayı (WoL) açık tut» varsayılan zamanlanmış görevinin bir adımıdır (kullanıcı
+isteği 2026-12-30; göç 146, `worker/ankamon/executor/wol_upkeep.py`). Görev çevrim içi yönetilebilir cihazlarda bu işlemleri `order`
+sırasıyla art arda çalıştırır; eklenti kendi adımını aynı anahtarla ekler. `values`: işleme verilen parametreler. `devices` (ör.
+`[{"board": "14MB37C1", "bios": "L0.30"}]`): işlem yalnız bu anakart ve BIOS sürümünde çalışır, her modelde önce tek cihazda denenir ve
+orada başarısız olursa o tur ötekilere gönderilmez. BIOS'a yazan adımda zorunludur; yalnız gerçek tahtada yazıldıktan sonra ağdan
+açıldığı görülmüş modeller yazılır.
+
 Tek bağlantıya sığmayan işlem (ör. bilgisayarı yeniden başlatıp süren kurulum): eklenti bir hazır işlemin cihazdaki yürütmesini
 üstlenebilir — `ext/<ad>/worker/job_types.py` `ACTION_RUNNERS = {kimlik: fn(conn, job, hedef, user, password, body=, events=,
 run_action=) → {status, rc, output}}`. Form, onay, zamanlama, işletim sistemi süzgeci ve sonuç kaydı çekirdekte kalır;

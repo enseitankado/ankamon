@@ -101,6 +101,7 @@ $ozellikKatalogu = [
     'settings.network' => 'Ayarlar ▸ Ağ: sunucunun bilgisayar adını ve ağ kartlarını görme',
     'settings.network.manage' => 'Ayarlar ▸ Ağ: sunucunun bilgisayar adını değiştirme, ağ kartlarını açma/kapatma, cihazlara ad tanıtma (yanlış değişiklik panele erişimi kesebilir)',
     'settings.screen_install' => 'Ayarlar ▸ Cihaz erişimi ▸ Ekran paylaşımı: ekran paylaşım programının cihazlara otomatik kurulmasını açma/kapatma',
+    'settings.wol' => 'Ayarlar ▸ Cihaz erişimi ▸ Uzaktan açma (WoL): yönetilebilir cihazlarda ağdan uyandırmayı BIOS\'ta ve işletim sisteminde kendiliğinden açık tutan görevi açma/kapatma',
 ];
 
 // Eklentilerin kendi yetkileri: ext/<ad>/features.php aynı biçimde dizi döndürür (çekirdek hiçbir eklentiyi adıyla

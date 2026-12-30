@@ -47,6 +47,7 @@ use Ankamon\Core\ScreenConsent;
 use Ankamon\Core\Settings;
 use Ankamon\Core\Shutdown;
 use Ankamon\Core\SettingsAccess;
+use Ankamon\Core\WolUpkeep;
 
 /** Görev kuyruğu: API yalnız kuyruğa yazar; cihazlara bağlanan worker'dır. */
 final class JobsApi
@@ -209,6 +210,9 @@ final class JobsApi
             'action' => $this->actionJob($request, $user),
             'command' => $this->commandJob($request),
             'wol' => ['power', 'Uyandır (Wake-on-LAN)', [], true],
+            // Uzaktan açmayı (WoL) açık tut (kullanıcı isteği 2026-12-30; göç 146, worker executor/wol_upkeep.py): cihaz başına önce BIOS,
+            // sonra işletim sistemi adımı. Adımlar hazır komutlardır → onların yetkisi.
+            WolUpkeep::JOB_TYPE => ['actions', WolUpkeep::TITLE, [], true],
             // "screen" yetkisiyle: Ekranlar sekmesindeki önizlemelerin sağ menüsünden tetiklenir
             // (bkz. worker/ankamon/executor/whoami.py) — cihazda o an oturum açmış GERÇEK kullanıcıyı
             // SSH ile anlık sorgular (device_sessions'ın log tabanlı, bazen bayat kaydına güvenmez).
