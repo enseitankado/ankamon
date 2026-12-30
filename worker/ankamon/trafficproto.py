@@ -361,7 +361,10 @@ class Postgres(Decoder):
         if not value:
             return "''"
         text = readable(value)
-        return text if text is not None or binary else value.decode("utf-8", "replace") if value.isascii() else f"‹{size_text(len(value))} ikili›"
+        if text is not None:
+            return text
+        # Okunamayan ikili değer (ör. 16 baytlık interval) None dönüyordu: _query düşüyor, bağlantı «çözülemeyen veri»ye iniyordu (2026-12-30).
+        return value.decode("utf-8", "replace") if value.isascii() and not binary else f"‹{size_text(len(value))} ikili›"
 
     def _query(self, sql, params, size):
         if QUIET_SQL in sql:

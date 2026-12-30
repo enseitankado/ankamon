@@ -94,6 +94,17 @@ if [ "$(psql -d ankamon -tAc "SELECT extversion <> default_version FROM pg_exten
         || echo "ankamon: UYARI: TimescaleDB eklentisi yükseltilemedi; eski sürümle devam ediliyor." >&2
 fi
 
+# TimescaleDB yalnız 'ankamon'da gerekir. Eski kurulumlarda imajın ilk açılış betiği onu postgres ve template1'e de kurmuş, grafana da
+# template1'den kopyalanmış: yükseltilmediklerinden ilk günkü sürümde kalıyor, her birinin kendi zamanlayıcısı 6 saatte bir düşen bir iş
+# çalıştırıyordu («cannot drop portal "" while it is being set up», log penceresi 2026-12-30). Hypertable varsa dokunulmaz.
+for dbinit_fazla_db in template1 postgres grafana; do
+    [ "$(psql -X -d "$dbinit_fazla_db" -tAc "SELECT 1 FROM pg_extension WHERE extname = 'timescaledb'" 2>/dev/null)" = "1" ] || continue
+    [ "$(psql -X -d "$dbinit_fazla_db" -tAc "SELECT count(*) FROM _timescaledb_catalog.hypertable" 2>/dev/null)" = "0" ] || continue
+    echo "ankamon: $dbinit_fazla_db veritabanındaki kullanılmayan TimescaleDB kaldırılıyor…"
+    psql -X -d "$dbinit_fazla_db" -q -c "DROP EXTENSION timescaledb" \
+        || echo "ankamon: UYARI: $dbinit_fazla_db veritabanındaki TimescaleDB kaldırılamadı." >&2
+done
+
 # Göçler (migrations + roller + saklama süreleri) ve ankamon hesabı. İkisi de yeniden çalıştırılabilir.
 export PGDATABASE=ankamon
 PG_GRAFANA_PASSWORD="$PG_GRAFANA_PASSWORD" PG_READONLY_PASSWORD="$PG_READONLY_PASSWORD" \

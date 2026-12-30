@@ -25,15 +25,17 @@ GRANT SELECT (id, label, hostname, ip, mac, location, online, exporter_ok, last_
 -- Sensör panosunun grup süzgeci (göç 133): grup tablolarının kendisi okunmaz, yalnız bu işlev çağrılır.
 GRANT EXECUTE ON FUNCTION ankamon_group_devices(text) TO ankamon_ro;
 
--- Saklama süreleri: ham veri → 5 dk özet → saatlik özet; loglar.
-SELECT remove_retention_policy('metrics', if_exists => TRUE);
-SELECT add_retention_policy('metrics', make_interval(days => :metrics_raw_days));
-SELECT remove_retention_policy('metrics_5m', if_exists => TRUE);
-SELECT add_retention_policy('metrics_5m', make_interval(days => :metrics_5m_days));
-SELECT remove_retention_policy('metrics_1h', if_exists => TRUE);
-SELECT add_retention_policy('metrics_1h', make_interval(days => :metrics_1h_days));
-SELECT remove_retention_policy('logs', if_exists => TRUE);
-SELECT add_retention_policy('logs', make_interval(days => :log_days));
+-- Saklama süreleri: ham veri → 5 dk özet → saatlik özet; loglar. İlke yalnız yoksa ya da süresi değiştiyse yeniden kurulur: yeni ilke
+-- hemen çalışır, her açılışta kurulunca aşağıdaki yetki komutlarıyla aynı anda aynı tablolara dokunup «tuple concurrently updated» /
+-- «deadlock detected» ile düşüyordu (log penceresi, 2026-12-30).
+SELECT k.komut
+FROM (VALUES ('metrics', :metrics_raw_days), ('metrics_5m', :metrics_5m_days), ('metrics_1h', :metrics_1h_days), ('logs', :log_days)) AS s(ad, gun)
+CROSS JOIN LATERAL (VALUES (1, format('SELECT remove_retention_policy(%L, if_exists => TRUE)', s.ad)),
+                           (2, format('SELECT add_retention_policy(%L, make_interval(days => %s))', s.ad, s.gun))) AS k(sira, komut)
+WHERE NOT EXISTS (SELECT 1 FROM timescaledb_information.jobs j
+                  WHERE j.proc_name = 'policy_retention' AND j.hypertable_schema = 'public' AND j.hypertable_name = s.ad
+                    AND (j.config->>'drop_after')::interval = make_interval(days => s.gun))
+ORDER BY s.ad, k.sira \gexec
 
 -- Varlık grubu yetkileri (göç 063): yeni eklenen çekirdek/eklenti tablolarına da kapsam ilkeleri/gölge görünümleri.
 SELECT ankamon_scope_sync();

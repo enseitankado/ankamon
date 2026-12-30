@@ -49,16 +49,25 @@ NOISE = [
     # Grafana'nın önbellek/kısa adres tabloları: Postgres'in yazdığı yarış hataları zararsız.
     # dbinit 'ankamon' ile bağlanamazsa eski adı (tihamon → ankamon göçü) dener; rol yoksa göç gerekmez.
     ("postgres", r'cache_data_pkey|relation "short_url" does not exist|role "tihamon" does not exist'),
+    # Ankamon hiçbir yerde «postgres» rolüyle bağlanmaz (rol yoktur): konteynerde elle `psql`/`psql -U postgres` yazılmıştır. Bağlantı
+    # kurulmadığından app= boş gelir, MANUAL_APPS yakalayamaz.
+    ("postgres", r'^FATAL: role "(?:postgres|root)" does not exist'),
+    # PostgreSQL açılırken ona bağlanmayı deneyen her istemci (hazır mı diye bakan dbinit dahil) bu yanıtı alır; bekleyip yeniden dener.
+    # Açılamayan sunucu zaten servis durumuyla (BACKOFF/FATAL) kaydedilir.
+    ("postgres", r"^FATAL: the database system is (?:starting up|not yet accepting connections)"),
     # cacheDir hızı açılışta bir kez, bütün servisler SD kartı kullanırken ölçülür: önbelleğin yavaş görünmesi olağan.
     ("filemanager", r"is deprecated|cacheDir only has|cacheDir slow write speed|ffmpeg unavailable"),
     # Cihaz kapanınca, çevrim dışı sayılıp hedef listesinden düşene dek (bkz. tasks/telegraf_targets.py) okunamaması olağandır;
     # cihazın durumu zaten izlenir. Yalnız bağlantı hataları: bozuk ölçüm yanıtı yine kaydedilir.
     ("telegraf", r"\[inputs\.prometheus\].*error making HTTP request to .*(?:deadline exceeded|Client\.Timeout|connection refused|"
-                 r"connection reset|no route to host|network is unreachable|i/o timeout|EOF)"),
+                 r"connection reset|no route to host|network is unreachable|i/o timeout|EOF)|"
+                 r"\[inputs\.prometheus\].*error reading body: .*(?:deadline exceeded|Client\.Timeout|connection reset|unexpected EOF)"),
     # Tornado'nun ayar uyarısı; tornado kullanan her serviste (webssh, screen …) çıkar.
     ("*", r"websocket_ping_timeout"),
     # Windows olmayan cihazlar NetBIOS'a yanıt vermez; ad çözümü zaten başka yollarla denenir.
     ("netscan", r"zaman aşımı: nmblookup"),
+    # PHP havuzunun büyüdüğünü bildirir (sayfa açılışında olağan). Gerçek darboğaz ayrı satırdır ve kaydedilir: «reached pm.max_children».
+    ("php-fpm", r"^\[pool \w+\] seems busy"),
     # Görev hataları görev başlığıyla ve traceback'iyle zaten kaydedilir (activity.record); stderr kopyası atlanır.
     ("runner", r"^runner: görev #\d+ hatası"),
     ("worker", r"^executor\.jobs: görev #\d+ hatası"),

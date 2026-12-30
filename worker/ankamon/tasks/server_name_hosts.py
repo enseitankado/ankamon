@@ -64,6 +64,9 @@ RETRY_SECONDS = 1800
 BATCH = 30            # tur başına en çok cihaz (Ansible 20 paralel; auto kipinde cihaz mDNS yanıtını ≤8 sn bekler)
 TIMEOUT_SECONDS = 60
 _WRITTEN = ("yazildi", "guncel")
+# Cihaz kapandı ya da ağdan düştü («çevrim içi» bilgisi birkaç dakika geriden gelir): arıza değildir, RETRY_SECONDS sonra yeniden denenir.
+_GONE_RE = re.compile(r"timed out|zaman aşımı|unreachable|no route to host|connection (?:refused|reset|closed)|could not be sent|bağlanılamadı\.$|"
+                      r"failed to connect to the host via ssh:?\s*$", re.I)
 _STATE_RE = re.compile(r"^DURUM=(\w+) ADRES=(\S+) CAKISMA=([01])\s*$", re.M)
 
 
@@ -98,6 +101,11 @@ def _due(dev: dict, key: str, mode: str, now: int) -> bool:
         return now - at > RETRY_SECONDS
     booted = dev["booted_at"]
     return (booted is not None and booted.timestamp() > at) or now - at > RECHECK_SECONDS
+
+
+def _gone(status: str | None, msg: str) -> bool:
+    """Başarısızlık cihazın o anda ulaşılamaz oluşundan mı (giriş reddi ve onay eksikliği değil)."""
+    return status in ("unreachable", "timeout") and "permission denied" not in msg.lower() and (not msg or bool(_GONE_RE.search(msg)))
 
 
 def _store(conn, device_id: int, state: dict) -> None:
@@ -144,7 +152,7 @@ def run(conn) -> None:
 
     # Ankamon logs'a yalnız değişiklik düşer ("guncel"/"mdns" her yeniden doğrulamada tekrarlanır).
     changes = {"yazildi": 0, "kaldirildi": 0}
-    failed = 0
+    failed: list[str] = []   # "#<cihaz>: neden" — tek kayıtta toplanır, ayrıntıda gösterilir
     for addr, hosts in due.items():
         env = {"ANKAMON_NAMES": names, "ANKAMON_MODE": mode, "ANKAMON_IP": addr}
         results = ansible_gate.run([{"id": h["id"], "ip": h["ip"]} for h in hosts], user, password, body=script, env=env,
@@ -163,9 +171,10 @@ def run(conn) -> None:
                     changes[state["status"]] += 1
             else:
                 # Yeniden deneme (30 dk'da bir) aynı uyarıyı yinelemesin: yalnız yeni düşen cihaz sayılır/loglanır.
-                if not h["was_failed"]:
-                    failed += 1
-                    log.warning("cihaz #%s: sunucu adı hosts kaydı yazılamadı: %s", h["id"], (msg or "")[:200])
+                if _gone(res.get("status"), msg):
+                    log.info("cihaz #%s ulaşılamıyor, hosts kaydı sonra yazılacak: %s", h["id"], msg[:200])
+                elif not h["was_failed"]:
+                    failed.append(f"#{h['id']}: {msg[:200] or 'neden bildirilmedi'}")
                 state = {"key": h["key"], "status": "failed", "addr": addr, "conflict": False, "at": now,
                          "msg": msg or "Cihaza bağlanılamadı."}
             _store(conn, h["id"], state)
@@ -176,7 +185,7 @@ def run(conn) -> None:
     if changes["kaldirildi"]:
         parts.append(f"{changes['kaldirildi']} cihazdan kaldırıldı")
     if failed:
-        parts.append(f"{failed} cihazda yazılamadı")
+        parts.append(f"{len(failed)} cihazda yazılamadı")
     if parts:
         activity.record(conn, f"Sunucu adı ({name}) hosts kaydı: " + ", ".join(parts), "warn" if failed else "info",
-                        "worker")
+                        "worker", "\n".join(failed))

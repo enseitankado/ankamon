@@ -79,6 +79,23 @@ class RulesTest(unittest.TestCase):
                                                            "text format parsing error in line 3")), 1)
         self.assertEqual(len(self.seen("telegraf", '2026-12-24T14:33:11Z E! [agent] Error writing to outputs.postgresql: EOF')), 1)
 
+    def test_metrics_body_cut_by_powered_off_device_is_not_an_error(self):
+        self.assertEqual(self.seen("telegraf", SCRAPE + "error reading body: context deadline exceeded (Client.Timeout or context "
+                                                        "cancellation while reading body)"), [])
+
+    def test_waiting_for_postgres_and_manual_login_are_not_errors(self):
+        for text in ('role "postgres" does not exist', "the database system is starting up",
+                     "the database system is not yet accepting connections"):
+            self.assertEqual(self.seen("postgres", PG + "app=[unknown] FATAL:  " + text), [], text)
+        self.assertEqual(len(self.seen("postgres", PG + 'app=[unknown] FATAL:  role "ankamon" does not exist')), 1)
+        self.assertEqual(len(self.seen("postgres", PG + "app=[unknown] FATAL:  the database system is shutting down")), 1)
+
+    def test_growing_php_pool_is_not_an_error_but_full_pool_is(self):
+        head = "[30-Dec-2026 04:31:43] WARNING: [pool www] "
+        self.assertEqual(self.seen("php-fpm", head + "seems busy (you may need to increase pm.start_servers, or pm.min/max_spare_servers), "
+                                                     "spawning 8 children, there are 0 idle, and 8 total children"), [])
+        self.assertEqual(len(self.seen("php-fpm", head + "server reached pm.max_children setting (12), consider raising it")), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

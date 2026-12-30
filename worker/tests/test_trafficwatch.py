@@ -153,6 +153,16 @@ class SqlTest(Base):
         self.lo(41000, 5432, pg("P", b"\0SELECT 1 FROM devices WHERE id = $1\0\0\0") + bind("", "42") + pg("S", b""))
         self.assertEqual(self.done()[0]["text"], "SELECT 1 FROM devices WHERE id = $1\n— $1 = 42")
 
+    def test_unreadable_binary_parameter(self):
+        """16 baytlık ikili değer (interval) çözücüyü düşürüyordu: bağlantının sonraki sorguları da «çözülemeyen veri» oluyordu."""
+        value = struct.pack("!qii", 0, 0, 1)
+        body = b"\0\0" + struct.pack("!HHH", 1, 1, 1) + struct.pack("!i", len(value)) + value + struct.pack("!H", 0)
+        self.lo(41000, 5432, pg("P", b"\0SELECT now() - $1\0\0\0") + pg("B", body) + pg("S", b""))
+        self.lo(41000, 5432, pg("Q", b"SELECT 'sonraki'\0"))
+        first, second = self.done()
+        self.assertEqual(first["text"], "SELECT now() - $1\n— $1 = ‹16 bayt ikili›")
+        self.assertEqual(second["text"], "SELECT 'sonraki'")
+
     def test_message_split_across_packets(self):
         data = pg("Q", b"SELECT 'merhaba d\xc3\xbcnya'\0")
         for i in range(0, len(data), 7):

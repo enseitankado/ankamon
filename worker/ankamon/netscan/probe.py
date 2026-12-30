@@ -50,17 +50,36 @@ import xml.etree.ElementTree as ET
 log = logging.getLogger("ankamon.netscan")
 
 _LOW = ["nice", "-n", "19", "ionice", "-c3"]
+SWEEP_LIMIT = 600   # sn; tek ağın arp-scan üst süresi
 _MAC = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
 
 
-def _run(cmd: list[str], timeout: int) -> str:
+PAUSE_GAP = 45   # sn; süre sınırı bu kadardan çok aşıldıysa saat atlamıştır (aşağı bkz.)
+
+
+def log_timeout(what: str, limit: float, started: float) -> None:
+    """Zaman aşımını kaydeder. Sunucu uyutulup ya da sanal makine duraklatılıp uyandırıldığında süren her yoklama o anda «zaman aşımı»
+    verir; ağda sorun yoktur (28–29 Aralık'taki 13 uyarının tümü uyanma saniyesindeydi). Sınır anında işleyen bir sayaç onu en çok
+    birkaç saniye aşar; dakikalarca aşılmışsa makine durmuştur: uyarı değil bilgi yazılır, sonraki turda tarama yinelenir."""
+    over = time.monotonic() - started - limit
+    if over > PAUSE_GAP:
+        log.info("yarım kaldı: %s (sunucu ~%d sn uykudaydı ya da duraklatılmıştı)", what, over)
+    else:
+        log.warning("zaman aşımı: %s", what)
+
+
+def _run(cmd: list[str], timeout: int, no_answer: tuple[int, ...] = ()) -> str:
+    """no_answer: aracın «yanıt yok» anlamındaki çıkış kodları (hata değildir, kaydedilmez)."""
+    started = time.monotonic()
     try:
         proc = subprocess.run(_LOW + cmd, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        log.warning("zaman aşımı: %s", " ".join(cmd[:3]))
+        log_timeout(" ".join(cmd[:3]), timeout, started)
         return ""
     except OSError as exc:
         log.error("çalıştırılamadı: %s (%s)", cmd[0], exc)
+        return ""
+    if proc.returncode in no_answer:
         return ""
     if proc.returncode != 0:
         log.warning("%s çıkış kodu %s: %s", cmd[0], proc.returncode, (proc.stderr or "").strip()[:300])
@@ -74,8 +93,14 @@ def estimate_seconds(cidr: str) -> float:
     return hosts * 2 * 0.002 + 1.5
 
 
+# Ağ kartının gönderim kuyruğu doluyken arp-scan paketi gönderemez ve taramayı YARIDA bırakıp çıkar; o ana dek bulunanlar yazılır,
+# kalan adresler hiç sorulmaz. Yavaş yineleme kuyruğu doldurmaz.
+_SEND_FULL = ("Resource temporarily unavailable", "No buffer space available")
+_SLOW = "--bandwidth=64K"   # varsayılan 256K
+
+
 def arp_sweep(iface: str, cidr: str, on_progress=None, expected: float | None = None,
-              targets: list[str] | None = None, spa: str | None = None) -> dict[str, str]:
+              targets: list[str] | None = None, spa: str | None = None, slow: bool = False) -> dict[str, str]:
     """{mac: ip} — alt ağdaki ARP'ye yanıt veren bütün cihazlar (2 deneme).
 
     arp-scan ilerleme bildirmez ama hızı sabittir: ilerleme = geçen süre / beklenen süre (ağın önceki
@@ -86,7 +111,8 @@ def arp_sweep(iface: str, cidr: str, on_progress=None, expected: float | None = 
     # spa: ARP'nin gönderen adresi (arabirimin IPv4 adresi yoksa "0.0.0.0" — ARP yoklaması; arp-scan aksi halde başlamaz).
     targets = targets or [cidr]
     expected = expected or sum(estimate_seconds(t) for t in targets)
-    cmd = _LOW + ["arp-scan", "-I", iface, "-q", "-x", "-g", "-r", "2"] + ([f"--arpspa={spa}"] if spa else []) + targets
+    cmd = (_LOW + ["arp-scan", "-I", iface, "-q", "-x", "-g", "-r", "2"] + ([_SLOW] if slow else [])
+           + ([f"--arpspa={spa}"] if spa else []) + targets)
     found: dict[str, str] = {}
     try:
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
@@ -94,6 +120,7 @@ def arp_sweep(iface: str, cidr: str, on_progress=None, expected: float | None = 
         log.error("çalıştırılamadı: arp-scan (%s)", exc)
         return found
     started = time.monotonic()
+    limit = SWEEP_LIMIT * (4 if slow else 1)
     last_report = 0.0
     buf = ""
     fd = proc.stdout.fileno()
@@ -110,16 +137,21 @@ def arp_sweep(iface: str, cidr: str, on_progress=None, expected: float | None = 
                 if len(parts) >= 2 and _MAC.match(parts[1].lower()):
                     found.setdefault(parts[1].lower(), parts[0])
         elapsed = time.monotonic() - started
-        if elapsed > 600:
+        if elapsed > limit:
             proc.kill()
-            log.warning("zaman aşımı: arp-scan %s", cidr)
+            log_timeout(f"arp-scan {cidr}", limit, started)
             break
         if on_progress and elapsed - last_report >= 0.5:
             last_report = elapsed
             on_progress(min(0.99, elapsed / expected), len(found))
     proc.wait()
     if proc.returncode not in (0, None, -9):
-        log.warning("arp-scan çıkış kodu %s: %s", proc.returncode, (proc.stderr.read() or "").strip()[:300])
+        error = (proc.stderr.read() or "").strip()
+        if not slow and any(text in error for text in _SEND_FULL):
+            log.info("arp-scan %s: gönderim kuyruğu doldu, tarama yavaş yineleniyor", cidr)
+            again = arp_sweep(iface, cidr, on_progress, expected * 4, targets, spa, slow=True)
+            return {**found, **again}
+        log.warning("arp-scan çıkış kodu %s: %s", proc.returncode, error[:300])
     if on_progress:
         on_progress(1.0, len(found))
     return found
@@ -136,10 +168,13 @@ def arp_verify(iface: str, ips: list[str], spa: str | None = None) -> dict[str, 
     if not ips:
         return {}
     cmd = _LOW + ["arp-scan", "-I", iface, "-q", "-x", "-g", "-r", "2", "--bandwidth=32K"] + ([f"--arpspa={spa}"] if spa else []) + ["-f", "-"]
+    started, limit = time.monotonic(), 60 + len(ips)
     try:
-        proc = subprocess.run(cmd, input="\n".join(ips) + "\n", capture_output=True, text=True,
-                              timeout=60 + len(ips))
-    except (subprocess.TimeoutExpired, OSError) as exc:
+        proc = subprocess.run(cmd, input="\n".join(ips) + "\n", capture_output=True, text=True, timeout=limit)
+    except subprocess.TimeoutExpired:
+        log_timeout(f"hedefli ARP doğrulaması ({iface}, {len(ips)} adres)", limit, started)
+        return {}
+    except OSError as exc:
         log.warning("hedefli ARP doğrulaması yapılamadı: %s", exc)
         return {}
     found: dict[str, str] = {}
@@ -301,7 +336,7 @@ def netbios_name(ip: str) -> str:
     Çıktıda her NetBIOS adı 'AD   <tür> - [<GROUP>] B <ACTIVE>' satırıyla gelir. İş istasyonu adı,
     GROUP olmayan (benzersiz) <00> kayıttır; çalışma grubu ad(lar)ı <GROUP> ile işaretlidir, atlanır.
     """
-    out = _run(["nmblookup", "-A", ip], timeout=8)
+    out = _run(["nmblookup", "-A", ip], timeout=8, no_answer=(1,))   # 1: cihaz NetBIOS'a yanıt vermedi (Windows değil ya da kapalı)
     for line in out.splitlines():
         if "<00>" in line and "<GROUP>" not in line:
             name = line.split()[0].strip()

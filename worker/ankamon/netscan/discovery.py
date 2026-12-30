@@ -48,6 +48,8 @@ import threading
 import time
 import xml.etree.ElementTree as ET
 
+from .probe import log_timeout
+
 log = logging.getLogger("ankamon.netscan")
 
 ETH_P_ARP = 0x0806
@@ -224,8 +226,12 @@ def dhcp_discover(iface: str, timeout: int = 8) -> list[dict]:
     """Arabirimdeki DHCP sunucularının teklifleri (bkz. parse_dhcp_xml). nmap düşük öncelikte; hata → []."""
     cmd = ["nice", "-n", "19", "nmap", "-n", "-e", iface, "--script", "broadcast-dhcp-discover",
            "--script-args", f"broadcast-dhcp-discover.timeout={timeout}s", "-oX", "-"]
+    started = time.monotonic()
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 40)
+    except subprocess.TimeoutExpired:
+        log_timeout(f"DHCP yoklaması ({iface})", timeout + 40, started)
+        return []
     except (OSError, subprocess.SubprocessError) as exc:
         log.warning("DHCP yoklaması yapılamadı (%s): %s", iface, exc)
         return []

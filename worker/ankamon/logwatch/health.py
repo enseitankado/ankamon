@@ -16,8 +16,8 @@ import shutil
 
 CPU_WARN, CPU_CLEAR, CPU_MINUTES = 90.0, 70.0, 3  # son 3 dakikanın her biri ≥ %90
 MEM_WARN, MEM_ERROR, MEM_CLEAR = 90.0, 97.0, 80.0
-DISK_WARN_PCT, DISK_ERROR_PCT = 10.0, 3.0  # /data'da boş yer yüzdesi
-DISK_WARN_GB, DISK_ERROR_GB = 2.0, 0.5
+DISK_WARN_PCT, DISK_ERROR_PCT, DISK_CLEAR_PCT = 10.0, 3.0, 13.0  # /data'da boş yer yüzdesi
+DISK_WARN_GB, DISK_ERROR_GB, DISK_CLEAR_GB = 2.0, 0.5, 3.0
 PG_WARN, PG_CLEAR = 0.8, 0.6  # bağlantı sayısı / max_connections
 QUEUE_WARN_MB = 50  # rsyslog disk kuyruğu (veritabanına yazılamayan cihaz logları)
 SPOOL = "/data/rsyslog"
@@ -115,6 +115,9 @@ class Health:
         free_pct, free_gb = 100.0 * usage.free / usage.total, usage.free / 1024 ** 3
         level = ("error" if free_pct < DISK_ERROR_PCT or free_gb < DISK_ERROR_GB
                  else "warn" if free_pct < DISK_WARN_PCT or free_gb < DISK_WARN_GB else None)
+        prev = self._active.get("disk")
+        if prev and level != "error" and (free_pct < DISK_CLEAR_PCT or free_gb < DISK_CLEAR_GB):
+            return  # histerezis: sınırda gidip gelen boş yer (geçici dosya, yedek) aynı uyarıyı yinelemesin
         self._state(out, "disk", level,
                     f"Disk: /data'da boş yer azaldı — {free_gb:.1f} GB (%{free_pct:.0f}); veri kaybı riski",
                     "Sistem ▸ Disk kullanımı'ndan saklama süreleri kısaltılabilir ya da eski yedekler silinebilir.",

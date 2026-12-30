@@ -1012,8 +1012,9 @@ def _run_job(job) -> None:
             user, password = _device_access(conn)
             if not password:
                 raise RuntimeError("Cihaz yönetici parolası tanımlı değil (Sistem ▸ Ayarlar ▸ Cihaz erişimi).")
-            # Görev başında hepsi "running" işaretlendi; sırası gelmeyenler "Sırada" görünsün.
-            conn.execute("UPDATE job_targets SET status = 'queued' WHERE job_id = %s", (job["id"],))
+            # Görev başında hepsi "running" işaretlendi; sırası gelmeyenler "Sırada" görünsün. Yalnız onlar: yukarıda atlanan cihazın
+            # bitmiş satırı da kuyruğa dönüyor, bir daha kapanmıyor, sonraki açılışta «başarısız» sayılıyordu (2026-12-30).
+            conn.execute("UPDATE job_targets SET status = 'queued' WHERE job_id = %s AND status = 'running'", (job["id"],))
 
             def scan(t):
                 wconn = _device_conn()

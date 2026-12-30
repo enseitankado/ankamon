@@ -884,11 +884,18 @@ def activity_targets(conn, rescan_minutes: int) -> list[dict]:
     ).fetchall()
 
 
+def lock_in_order(conn, where: str, params: tuple) -> None:
+    """Birden çok cihazı tek işlemde güncelleyenler satırları önce kimlik sırasıyla kilitler. Ağ etkinliği, akış ve «son log» yazarları
+    aynı cihazları ayrı sıralarla güncelleyip birbirini bekliyor, PostgreSQL birini «deadlock detected» ile düşürüyordu (2026-12-30)."""
+    conn.execute(f"SELECT 1 FROM net_devices WHERE {where} ORDER BY id FOR NO KEY UPDATE", params)
+
+
 def apply_activity(conn, targets: list[dict], results: dict) -> None:
     """activity.sample_many sonucunu yazar: her örneklenen cihaza activity_at, pps (ölçülemezse NULL)."""
     if not targets:
         return
     with conn.transaction():
+        lock_in_order(conn, "id = ANY(%s)", ([dev["id"] for dev in targets],))
         for dev in targets:
             conn.execute(
                 "UPDATE net_devices SET activity_pps = %s, activity_at = now() WHERE id = %s",
@@ -902,6 +909,7 @@ def apply_flows(conn, results: dict) -> None:
     if not results:
         return
     with conn.transaction():
+        lock_in_order(conn, "mac = ANY(%s::macaddr[])", (list(results),))
         for mac, f in results.items():
             conn.execute(
                 "UPDATE net_devices SET flow_pps = %s, flow_kbps = %s, flow_proto = %s, flow_at = now()"

@@ -17,12 +17,18 @@ BACKFILL = "7 days"
 WINDOW = "5 minutes"
 _backfilled = False
 
+# Satırlar kimlik sırasıyla kilitlenir: netscan'in ağ etkinliği/akış yazarlarıyla kilitlenmesin (bkz. netscan/store.py lock_in_order).
 UPDATE = """
-    UPDATE net_devices d SET last_log_at = x.at
-    FROM (SELECT from_ip, max(received_at) AS at FROM logs
-          WHERE received_at > now() - %s::interval AND from_ip ~ '^[0-9]{1,3}(\\.[0-9]{1,3}){3}$'
-          GROUP BY from_ip) x
-    WHERE d.ip = x.from_ip::inet AND (d.last_log_at IS NULL OR d.last_log_at < x.at)
+    WITH x AS MATERIALIZED (
+        SELECT from_ip, max(received_at) AS at FROM logs
+        WHERE received_at > now() - %s::interval AND from_ip ~ '^[0-9]{1,3}(\\.[0-9]{1,3}){3}$'
+        GROUP BY from_ip
+    ), kilit AS MATERIALIZED (
+        SELECT d.id, x.at FROM net_devices d JOIN x ON d.ip = x.from_ip::inet
+        WHERE d.last_log_at IS NULL OR d.last_log_at < x.at
+        ORDER BY d.id FOR NO KEY UPDATE OF d
+    )
+    UPDATE net_devices d SET last_log_at = kilit.at FROM kilit WHERE d.id = kilit.id
 """
 
 

@@ -24,6 +24,25 @@ KEEP_ACTIVITY_DAYS = 14                 # ağ etkinliği (büyük JSON) bu kadar
 KEEP_DAYS = 730                         # koşular bu kadar günden eskiyse silinir
 WAIT_MAX = 900                          # sn; zamanlanmış ölçümün bitmesi için üst süre (PHP STALE_AFTER 600 + pay)
 STARTUP_GRACE = 20                      # sn; PHP SpeedTestApi::STARTUP_GRACE
+LINK_WAIT = 90                          # sn; hiçbir arabirimde bağlantı yokken beklenen süre (uykudan uyanma, açılış, kablo)
+
+
+def _open_lock():
+    """Kilit dosyası; root (runner) ve nobody (PHP) ortak kullanır. /tmp yapışkan olduğundan çekirdek (fs.protected_regular) başkasının
+    oluşturduğu dosyayı O_CREAT ile açmayı root'a da yasaklar: kilidi önce PHP oluşturduysa her zamanlanmış ölçüm «Permission denied»
+    ile düşüyordu, önce root oluşturduysa (0644) PHP açamıyordu (log penceresi, 2026-12-30). Var olan dosya bu yüzden O_CREAT'siz
+    açılır, yeni oluşturulan herkese yazılabilir yapılır."""
+    while True:
+        try:
+            return os.fdopen(os.open(LOCK, os.O_RDWR), "r+")
+        except FileNotFoundError:
+            pass
+        try:
+            fd = os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o666)
+        except FileExistsError:   # arada PHP oluşturdu
+            continue
+        os.fchmod(fd, 0o666)      # umask'tan bağımsız
+        return os.fdopen(fd, "r+")
 
 
 def _read() -> dict:
@@ -45,7 +64,7 @@ def _alive(state: dict) -> bool:
 
 def record(conn) -> bool:
     """Durum dosyasındaki BİTMİŞ ölçümü geçmişe yazar (zaten yazılmışsa dokunmaz). True: yeni kayıt eklendi."""
-    with open(LOCK, "a+") as lock:
+    with _open_lock() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         state = _read()
         if state.get("state") != "done" or state.get("recorded") or not state.get("started"):
@@ -67,8 +86,7 @@ def record(conn) -> bool:
                  r.get("down_mbps"), r.get("up_mbps"), r.get("remote_ip"), r.get("error")))
         if state.get("state") == "done" and _read().get("started") == state.get("started"):
             state["recorded"] = True
-            with open(speedtest.STATE, "w", encoding="utf-8") as f:
-                json.dump(state, f, ensure_ascii=False)
+            speedtest.write_state(state)
         return True
 
 
@@ -78,10 +96,30 @@ def prune(conn) -> None:
     conn.execute("DELETE FROM speedtest_runs WHERE started < extract(epoch FROM now() - %s * interval '1 day')", (KEEP_DAYS,))
 
 
+def _wait_link(say) -> None:
+    """Hiçbir arabirimde bağlantı + IPv4 yoksa LINK_WAIT kadar bekler. Sunucu uykudan uyanınca ya da yeni açılınca kaçan ölçüm hemen
+    çalışır, ağ kartı ise birkaç saniye sonra bağlanır; ölçüm bu arada boş bitip hata yazıyordu (2026-12-30)."""
+    deadline = time.monotonic() + LINK_WAIT
+    told = False
+    while not any(speedtest.link_info(n)["carrier"] and speedtest.ipv4_of(n) for n in speedtest.interfaces()):
+        if time.monotonic() >= deadline:
+            return   # ölçüm yine yapılır: arabirim başına neden (kablo yok, adres yok) sonuçta yazar
+        if not told:
+            told = True
+            say("info", "Ağ bağlantısı henüz yok; bağlanması bekleniyor.")
+        time.sleep(3)
+
+
+def _why_empty(results: list) -> str:
+    """Hiçbir arabirim ölçülemediyse nedenleri: «eth0: Bağlantı yok (kablo/Wi-Fi bağlı değil)»."""
+    return "; ".join(f"{r['name']}: {r['error']}" for r in results if r.get("name") and r.get("error"))
+
+
 def run_scheduled(conn, say) -> str:
     """Ölçümü başlatır (zaten sürüyorsa onu bekler), bitince geçmişe yazar. Döner: görev özeti."""
     started_here = False
-    with open(LOCK, "a+") as lock:
+    _wait_link(say)
+    with _open_lock() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         state = _read()
         if not (state.get("state") == "running" and _alive(state)):
@@ -89,8 +127,7 @@ def run_scheduled(conn, say) -> str:
                        "partial": None, "activity": [], "activity_windows": 0, "activity_note": "", "current": None, "current_ip": "",
                        "phase": "start", "phase_label": "Hazırlanıyor", "live": None,
                        "target": {"name": speedtest.TARGET_NAME, "host": speedtest.HOST, "ip": ""}, "results": []}
-            with open(speedtest.STATE, "w", encoding="utf-8") as f:
-                json.dump(initial, f, ensure_ascii=False)
+            speedtest.write_state(initial)   # yer değiştirerek yazar: dosyayı PHP oluşturduysa da yazılabilir (bkz. _open_lock)
             with open(speedtest.REQUEST, "w", encoding="utf-8") as f:
                 f.write(str(int(time.time())))
             started_here = True
@@ -106,11 +143,12 @@ def run_scheduled(conn, say) -> str:
     if _read().get("state") == "running":   # süreç ölmüş: yarım kalan ölçüm
         state = _read()
         state["state"], state["interrupted"] = "done", True
-        with open(speedtest.STATE, "w", encoding="utf-8") as f:
-            json.dump(state, f, ensure_ascii=False)
+        speedtest.write_state(state)
     record(conn)
     prune(conn)
-    results = [r for r in (_read().get("results") or []) if not r.get("skipped") and r.get("down_mbps") is not None]
+    measured = _read().get("results") or []
+    results = [r for r in measured if not r.get("skipped") and r.get("down_mbps") is not None]
     if not results:
-        raise RuntimeError("Hız testi hiçbir arabirimde ölçüm veremedi.")
+        why = _why_empty(measured)
+        raise RuntimeError("Hız testi hiçbir arabirimde ölçüm veremedi" + (f" ({why})" if why else "") + ".")
     return "; ".join(f"{r['name']}: ↓ {r['down_mbps']:.0f} Mb/s, ↑ {(r.get('up_mbps') or 0):.0f} Mb/s" for r in results)[:500]
