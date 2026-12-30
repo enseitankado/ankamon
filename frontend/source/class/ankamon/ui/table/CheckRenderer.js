@@ -33,12 +33,15 @@ qx.Class.define("ankamon.ui.table.CheckRenderer", {
       if (this.__uncheckable(cellInfo)) {
         return super._getCellStyle(cellInfo);
       }
-      // Beyaz, hafif kenarlıklı kare: bir onay kutusu olduğu ilk bakışta anlaşılsın (yalnız metin
-      // yüzmesin). Kare ortalanacak şekilde üstten/soldan küçük bir boşluk bırakılır.
+      // Beyaz, hafif kenarlıklı kare: bir onay kutusu olduğu ilk bakışta anlaşılsın (yalnız metin yüzmesin). Hücre mutlak
+      // konumludur, «margin: auto» onu ortalamaz: kutu sütunun sol kenarına yapışıyordu (kullanıcı isteği 2026-12-30). Boşluk
+      // hücrenin ölçüsünden hesaplanır; kutu başlıktaki kutunun altında durur, mobil temanın yüksek satırında da ortalıdır.
+      const size = 18;
+      const gap = full => Math.max(0, Math.floor(((Number(full) || 0) - size) / 2));
       return super._getCellStyle(cellInfo) +
         "text-align:center;line-height:18px;font-weight:bold;color:#0067c0;cursor:pointer;" +
         "background-color:#ffffff;border:1px solid #c0c0c0;border-radius:3px;" +
-        "width:18px;height:18px;margin:4px auto;box-sizing:border-box;";
+        `padding:0;width:${size}px;height:${size}px;margin:${gap((cellInfo.styleHeight || 28) - 1)}px 0 0 ${gap(cellInfo.styleWidth)}px;box-sizing:border-box;`;
     }
   }
 });

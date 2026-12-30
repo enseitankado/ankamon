@@ -68,6 +68,9 @@ final class DevicesApi
             ORDER BY (d.mac = b.mac) IS TRUE DESC LIMIT 1) AS mac_vendor,
         (SELECT COALESCE(NULLIF(d.model, ''), NULLIF(d.model_auto, '')) FROM net_devices d WHERE d.mac IN (b.mac, b.wifi_mac)
             ORDER BY (d.mac = b.mac) IS TRUE DESC LIMIT 1) AS asset_model,
+        -- Varlık türü (elle > otomatik): grup sayfalarının simge görünümlerinde simgeyi belirler (kullanıcı isteği 2026-12-30).
+        (SELECT COALESCE(NULLIF(d.device_type, ''), d.type_auto) FROM net_devices d WHERE d.mac IN (b.mac, b.wifi_mac)
+            ORDER BY (d.mac = b.mac) IS TRUE DESC LIMIT 1) AS device_type,
         b.ssh_ok, b.exporter_ok, b.facts - '{disk_layout,firmware_boot,uefi_vars,mem_spd,components}'::text[] AS facts, b.etap,
         -- İstemci ekleme (katılım) betiğinin bu cihazdaki kurulu sürümü ve tarihi (facts.components.marks.katilim; worker
         -- executor/components.py). Grid'in «İstemci sürümü» sütunu bunu katalogdaki son sürümle (enroll_latest) karşılaştırır.
@@ -101,6 +104,9 @@ final class DevicesApi
         (SELECT jsonb_build_object('period', r.config->'period', 'target', (r.config->'target') - 'password',
                 'protect', COALESCE((r.config->'archive'->>'protect')::boolean, false), 'installed_at', extract(epoch FROM r.installed_at)::bigint)
             FROM removable_backups r WHERE r.device_id = b.id) AS removable_backup,
+        -- Eklenme zamanı (kullanıcı isteği 2026-12-30): cihazın Ankamon'da ilk kez kimlik aldığı an — Varlıklar'la aynı (NetworkApi added_at).
+        extract(epoch FROM LEAST(b.created_at, (SELECT min(LEAST(nd.created_at, nd.first_seen_at)) FROM net_devices nd
+            WHERE nd.mac IN (b.mac, b.wifi_mac))))::bigint AS added_at,
         extract(epoch FROM b.last_seen_at)::bigint AS last_seen_at,
         -- Ağ taramasının cihazı son gördüğü an (Cihaz ayrıntıları ▸ Durum; kullanıcı isteği 2026-12-29).
         (SELECT extract(epoch FROM max(nd.last_seen_at))::bigint FROM net_devices nd WHERE nd.mac = b.mac OR nd.mac = b.wifi_mac) AS net_seen_at,
@@ -267,6 +273,7 @@ final class DevicesApi
                     " . NetworkApi::NETWORK_OF_IP_SQL . 'd.ip' . NetworkApi::NETWORK_OF_IP_END . " AS network_name,
                     COALESCE(NULLIF(d.device_type, ''), d.type_auto) AS device_type, d.os_guess AS os_name, d.online AS alive,
                     NULLIF(d.vendor, '') AS mac_vendor, COALESCE(NULLIF(d.model, ''), NULLIF(d.model_auto, '')) AS asset_model,
+                    extract(epoch FROM LEAST(d.created_at, d.first_seen_at))::bigint AS added_at,
                     extract(epoch FROM d.last_seen_at)::bigint AS last_seen_at, extract(epoch FROM d.last_log_at)::bigint AS last_log_at
              FROM net_device_group_members m JOIN net_devices d ON d.id = m.device_id
              WHERE m.group_id = ? AND NOT EXISTS (SELECT 1 FROM devices b WHERE d.mac IN (b.mac, b.wifi_mac))

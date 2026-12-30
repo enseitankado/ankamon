@@ -52,7 +52,8 @@ qx.Class.define("ankamon.ui.desktop.PageWindow", {
 
   statics: {
     /** Sayfanın görünümü (Liste, Ekranlar, eklenti görünümü): adlı düzenlerde de saklanır. */
-    VIEW_KEYS: { devices: ["devices.listView", "devices.planView"], network: ["network.listView", "network.planView"] },
+    VIEW_KEYS: { devices: ["devices.listView", "devices.planView", "devices.listMode"],
+      network: ["network.listView", "network.planView", "network.listMode"] },
     __live: [],
 
     /**

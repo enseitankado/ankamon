@@ -162,6 +162,9 @@ final class NetworkApi
                     -- Son log: cihazın IP'sinden (worker tasks/net_device_logs.py) ya da bağlı cihazın kaydından (ad eşleşmesi).
                     extract(epoch FROM GREATEST(d.last_log_at, b.last_log_at))::bigint AS last_log_at,
                     extract(epoch FROM d.first_seen_at)::bigint AS first_seen_at,
+                    -- Eklenme zamanı (kullanıcı isteği 2026-12-30): varlığın Ankamon'da ilk kez kimlik aldığı an (varlık ya da cihaz kaydından
+                    -- eskisi; first_seen_at birleştirilmiş eski kayıtların anını da taşır — göç 068). Grup grid'inde de aynı (DevicesApi).
+                    extract(epoch FROM LEAST(d.created_at, d.first_seen_at, b.created_at))::bigint AS added_at,
                     extract(epoch FROM d.last_seen_at)::bigint AS last_seen_at,
                     extract(epoch FROM d.state_changed_at)::bigint AS state_changed_at,
                     extract(epoch FROM d.services_scanned_at)::bigint AS services_scanned_at,

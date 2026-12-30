@@ -158,6 +158,7 @@ qx.Class.define("ankamon.page.Network", {
       { id: "ports", label: "Açık port", width: 80 },
       { id: "iface", label: "Ağ arabirimi", hint: "Sunucunun bu cihazı gördüğü ağ arabirimi", width: 110 },
       { id: "first", label: "İlk görülme", width: 110 },
+      ankamon.ui.network.AddedTime.column(),   // Eklenme zamanı (kullanıcı isteği 2026-12-30)
       { id: "seen", live: true, label: "Son görülme", width: 110 },
       // Cihaz log gönderiyorsa son gönderme anı (son 24 saatte "x saat y dakika önce", daha eskiyse tarih) — kullanıcı isteği 2026-11-09.
       { id: "lastlog", live: true, label: "Son log", hint: "Cihazın Ankamon'a son log gönderdiği an (son 24 saatte ne kadar önce, daha eskiyse tarih ve saat)", width: 140 },
@@ -243,6 +244,7 @@ qx.Class.define("ankamon.page.Network", {
         return b && !b.passive ? ankamon.ui.devices.SoundControl.tip(b) : null;
       },
       perf_score: (row, value) => ankamon.ui.network.PerfScore.cellHint(value),
+      added: row => ankamon.ui.network.AddedTime.cellHint(deviceRow(row) && this.__devices && this.__devices.get(row[0])),
       boot_order: row => ankamon.ui.network.BootSettings.cellHint(deviceRow(row) && this.__devices && this.__devices.get(row[0])),
       sensors: row => {
         const d = deviceRow(row) && this.__devices && this.__devices.get(row[0]);
@@ -383,7 +385,15 @@ qx.Class.define("ankamon.page.Network", {
     this.add(barRow);
     this.__barRow = barRow;
     const list = this.__listBox = new qx.ui.container.Composite(new qx.ui.layout.VBox(8));
-    list.add(this.__table, { flex: 1 });
+    // Liste'nin görünüm biçimleri: simgeler, döşe, içerik, ayrıntılar (kullanıcı isteği 2026-12-30). Servis ve paylaşım alt satırları
+    // yalnız ayrıntılarda; «Yalnız görünür» özet satırı simgelerin arasında tıklanan bir şerit olur.
+    this.__listModes = new ankamon.ui.network.AssetViewModes({ user, prefKey: "network.listMode", table: this.__table, columns: this.__columns,
+      asset: row => (typeof row[0] === "number" ? {}
+        : row[0] === ankamon.page.Network.VISIBLE_ROW ? { strip: `${row[2]} ${row[2 + this.__columns.findIndex(c => c.id === "name")]}`,
+          hint: "Tıklayınca açılır, yeniden tıklayınca kapanır. " + Ops.VISIBLE_ONLY_TIP }
+          : null) });
+    this.__listModes.addListener("changeMode", () => this.__syncServicesButton());
+    list.add(this.__listModes.getStage(), { flex: 1 });
     // Yalnız liste boşken nedenini yazar; sayılar ve açıklamalar grid'in altında durmaz (kullanıcı isteği 2026-12-30).
     this.__note = new qx.ui.basic.Label("").set({ textColor: "app-muted", rich: true, wrap: true, visibility: "excluded" });
     list.add(this.__note);
@@ -391,6 +401,12 @@ qx.Class.define("ankamon.page.Network", {
     // Alt grup sayfalarındaki görünüm bölümünün aynısı (kullanıcı isteği 2026-12-11): Liste · Ekranlar · Sensörler · Başarım.
     if (this.__actionBar && this._can("screen")) {
       this.__createViewControls();
+    } else if (this.__actionBar) {
+      this.__actionBar.addViewControls(ankamon.page.Devices.viewItems(this.__listModes).filter(item => item.id === "list"), () => {})
+        .get("list").setValue(true);
+    }
+    if (this.__actionBar) {
+      this.__listModes.restore();   // düğmesi olmayan (cihaz yetkisi yok) kullanıcı ayrıntılarda kalır
     }
 
     this.__timer = new qx.event.Timer(ankamon.page.Network.STATE_MS);
@@ -483,6 +499,8 @@ qx.Class.define("ankamon.page.Network", {
   members: {
     __barRow: null,
     __listBox: null,
+    /** Liste'nin görünüm biçimleri (ui.network.AssetViewModes). */
+    __listModes: null,
     __viewButtons: null,
     /** Gömülü ekran görünümü (page.Devices) ve araç çubuğunun kabı; ilk Ekranlar basışında kurulur. */
     __screens: null,
@@ -498,7 +516,7 @@ qx.Class.define("ankamon.page.Network", {
     __createViewControls() {
       // Eklenti görünümleri (kullanıcı isteği 2026-12-22 — Extensions.addAssetView, ör. Mimari) Ekranlar'ın yanında: gömülü ekran
       // görünümü o görünümle açılır (page.Devices selectView). Seçim tercihte: network.planView ("" = Ekranlar).
-      this.__viewButtons = this.__actionBar.addViewControls(ankamon.page.Devices.viewItems(), (id, on) => {
+      this.__viewButtons = this.__actionBar.addViewControls(ankamon.page.Devices.viewItems(this.__listModes), (id, on) => {
         const ext = ankamon.page.Devices.extView(id);
         if ((id === "screens" || ext) && on && this.__viewReady) {
           ankamon.page.Base.savePref(this._user, "network.listView", false);
@@ -541,7 +559,7 @@ qx.Class.define("ankamon.page.Network", {
         this.__screensBar = new qx.ui.container.Composite(new qx.ui.layout.HBox(0));
         this.__barRow.add(this.__screensBar, { flex: 1 });
         this.__screens = new ankamon.page.Devices(this._user, { barHost: this.__screensBar,
-          assets: () => this.__shownScope(), counts: () => this.__counts(), onList: () => this.__showList(), onSelect: () => this.__updateActionState() });
+          assets: () => this.__shownScope(), counts: () => this.__counts(), modes: this.__listModes, onList: () => this.__showList(), onSelect: () => this.__updateActionState() });
         this.add(this.__screens, { flex: 1 });
       }
       this.__actionBar.exclude();
@@ -1016,7 +1034,7 @@ qx.Class.define("ankamon.page.Network", {
           d.device_type || "", d.model || "", d.hostname || "", this.__osCell(d),
           d.services_scanned_at ? String(d.services.length) : "",
           d.iface || "",
-          F.ago(d.first_seen_at), d.online ? "şimdi" : F.ago(d.last_seen_at), ankamon.page.Network.logTime(d.last_log_at),
+          F.ago(d.first_seen_at), ankamon.ui.network.AddedTime.text(d), d.online ? "şimdi" : F.ago(d.last_seen_at), ankamon.page.Network.logTime(d.last_log_at),
           // Bütün keşif kaynakları; ilk sıradaki satırın listeye ilk giriş yolu (kullanıcı isteği 2026-11-09).
           [...new Set([d.discovery].concat(d.discoveries || []))].filter(Boolean)
             .map(k => ankamon.page.Network.DISCOVERY[k] || k).join(", "),
@@ -1118,12 +1136,14 @@ qx.Class.define("ankamon.page.Network", {
       const activityCol = 2 + this.__columns.findIndex(c => c.id === "activity");
       const detailCol = 2 + this.__columns.findIndex(c => c.id === "activity_detail");
       const perfCol = 2 + this.__columns.findIndex(c => c.id === "perf_score");
+      const addedCol = 2 + this.__columns.findIndex(c => c.id === "added");
       // Donanım sütunlarından sayı/zaman olanlar (Disk, RAM, Donanım alındı) gerçek değerine göre sıralanır.
       const hwKey = col >= 2 ? ankamon.ui.network.HardwareColumns.sortKey((this.__columns[col - 2] || {}).id) : null;
       if (col >= 2) {
         const key = col === ipMaskCol ? (r => ankamon.page.Network.ipKey(r.device.ip))
           : col === logCol ? (r => r.device.last_log_at || 0)
           : col === perfCol ? (r => r.device.perf_score || 0)
+          : col === addedCol ? (r => ankamon.ui.network.AddedTime.sortValue(r.device))
           : hwKey ? (r => hwKey(r.device))
           : (col === activityCol || col === detailCol) ? (r => ankamon.page.Network.activityKey(r.device))
           : (r => String(r.cells[col] ?? "").toLocaleLowerCase("tr"));
@@ -1283,9 +1303,9 @@ qx.Class.define("ankamon.page.Network", {
     /** Servisler: Ekranlar görünümünde anlamsız (alt satırlar listeye ait) — düğme kapalı. */
     __syncServicesButton() {
       if (this.__servicesButton) {
-        const off = this.__screensShown();
+        const off = this.__screensShown() || !this.__listModes.isTable();
         this.__servicesButton.setEnabled(!off);
-        this.__servicesButton.setToolTipText(off ? "Servisler yalnız Liste görünümünde kullanılır (port/servis alt satırları listededir)."
+        this.__servicesButton.setToolTipText(off ? "Servisler yalnız Liste ▸ Ayrıntılar görünümünde kullanılır (port/servis alt satırları tablodadır)."
           : this.__servicesButton.getUserData("ankamon.assetTool").tip);
       }
     },
@@ -1960,7 +1980,12 @@ qx.Class.define("ankamon.page.Network", {
       add(ICON.info, "Cihaz ayrıntıları", () => this.__showDetails(device));
       // Uyandırma (kullanıcı bildirimi 2026-12-29): istemci olsun olmasın seçimdeki kapalı varlıklar.
       if (this.__managed && this._can("devices") && this._can("power")) {
-        menu.add(ankamon.ui.DeviceOps.wakeButton(this.__managedOf(devices).concat(this.__passiveOf(devices)), this._user));
+        const managed = this.__managedOf(devices);
+        menu.add(ankamon.ui.DeviceOps.wakeButton(managed.concat(this.__passiveOf(devices)), this._user));
+        const restart = ankamon.ui.DeviceOps.foreignRebootButton(managed, this._user);
+        if (restart) {
+          menu.add(restart);
+        }
       }
       menu.add(new qx.ui.menu.Separator());
       if (device.services.length || (device.shares && device.shares.length)) {

@@ -428,8 +428,9 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
     },
 
     /**
-     * Çubuğun başına görünüm bölümü ekler. @param items {Array} [{id, label, icon, tip, group?}]: group verilenler aynı anda
-     * biri seçili iki durumlu, verilmeyenler açılıp kapanan düğmedir. @param onChange {Function} (id, açık mı)
+     * Çubuğun başına görünüm bölümü ekler. @param items {Array} [{id, label, icon, tip, group?, modes?}]: group verilenler aynı anda
+     * biri seçili iki durumlu, verilmeyenler açılıp kapanan düğmedir. modes (ui.network.AssetViewModes) verilen düğme tıklanınca
+     * görünüm biçimlerinin menüsünü açar (kullanıcı isteği 2026-12-30: «Liste»); simgesi o anki biçimindir. @param onChange {Function} (id, açık mı)
      * @return {Map} id → düğme (setValue, setEnabled)
      */
     addViewControls(items, onChange) {
@@ -456,10 +457,14 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       items.filter(item => !item.parent).forEach(item => {
         const icon = this.__svgIcon(item);
         const html = ankamon.ui.devices.ActionBar.toolHtml(icon, item.label);
-        const button = item.group ? new qx.ui.toolbar.RadioButton(html) : new qx.ui.toolbar.CheckBox(html);
+        const button = item.modes ? this.__modeButton(item, html)
+          : item.group ? new qx.ui.toolbar.RadioButton(html) : new qx.ui.toolbar.CheckBox(html);
         button.set({ rich: true, show: "label", center: true, padding: [4, 3], minWidth: 46, toolTipText: item.tip });
         this.__flatten(button);
         this.__registerTool(button, icon);
+        if (item.modes) {
+          this.__followMode(button, item);
+        }
         if (item.group) {
           radio.add(button);
         }
@@ -480,6 +485,26 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       });
       this.addAt(this.__separator(), at);
       return buttons;
+    },
+
+    /** Görünüm biçimleri menüsü açan düğme: biçim seçilince düğme de seçili olur (başka görünümdeyse Liste'ye geçilir). */
+    __modeButton(item, html) {
+      const button = new ankamon.ui.devices.ViewModeButton(html, () => item.modes.menu(() => button.setValue(true), button.getValue()));
+      return button;
+    },
+
+    /** Düğmenin simgesi ve ipucu seçili biçimi izler. */
+    __followMode(button, item) {
+      const show = () => {
+        const mode = item.modes.current();
+        const icon = this.__svgIcon({ icon: mode.icon });
+        button.setUserData("ankamon.fullLabel", ankamon.ui.devices.ActionBar.toolHtml(icon, item.label + " ▾"));
+        button.setUserData("ankamon.iconLabel", icon);
+        button.setLabel(button.getUserData(this.__iconOnly ? "ankamon.iconLabel" : "ankamon.fullLabel"));
+        button.setToolTipText(`${item.tip}. Şu anki görünüm: ${mode.label}. Tıklayınca simge, döşeme, liste, içerik ve ayrıntı görünümleri ile sıralama açılır.`);
+      };
+      item.modes.addListener("changeMode", show);
+      show();
     },
 
     /**

@@ -1360,14 +1360,38 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       return menu;
     },
 
+    /**
+     * Başka bir sistemle açık olduğu için yönetilemeyen cihazlardan (ör. ağdan kurulum ortamı) yeniden başlatılabilenler: yalnız o
+     * sistemi tanıyan eklenti yapar ("device.foreignReboot" kancası). @return {Map} {supported: [cihaz], run(cihazlar)}
+     */
+    __foreignReboot(devices, user) {
+      const query = { devices: devices.filter(b => !b.online && b.foreign_system), user, supported: [] };
+      return query.devices.length && ankamon.ext.Extensions.handle("device.foreignReboot", query) ? query : { supported: [] };
+    },
+
+    /** Varlıklar'ın sağ menüsü (güç maddelerinin tümü yalnız araç çubuğundadır): bu cihazlar için «yeniden başlat» ya da null. */
+    foreignRebootButton(devices, user) {
+      const { supported, run } = this.__foreignReboot(devices, user);
+      return supported.length ? this.menuButton(ankamon.ui.Shell.ICON.reboot, "Bilgisayarı yeniden başlat" +
+        (supported.length > 1 ? ` (${supported.length} cihaz)` : ""), () => run(supported)) : null;
+    },
+
     /** Aç / kapat / yeniden başlat: her biri seçimin yalnız uygun kısmına; uygun cihaz yoksa madde görünür ama pasiftir. */
     __powerItems(devices, user, sessionOps, passive) {
       const ICON = ankamon.ui.Shell.ICON;
+      const { supported: foreign, run } = this.__foreignReboot(devices, user);
       const on = devices.filter(b => b.online);
       const n = on.length > 1 ? ` (${on.length} cihaz)` : "";
       const shutdown = this.menuButton(ICON.shutdown, "Bilgisayarı kapat" + n, () => this.shutdown(on, user, sessionOps));
-      const reboot = this.menuButton(ICON.reboot, "Bilgisayarı yeniden başlat" + n, () => this.reboot(on, user, sessionOps));
-      [shutdown, reboot].forEach(b => b.setEnabled(on.length > 0));
+      const starts = on.length + foreign.length;
+      const reboot = this.menuButton(ICON.reboot, "Bilgisayarı yeniden başlat" + (starts > 1 ? ` (${starts} cihaz)` : ""), () => {
+        this.reboot(on, user, sessionOps);
+        if (foreign.length) {
+          run(foreign);
+        }
+      });
+      shutdown.setEnabled(on.length > 0);
+      reboot.setEnabled(starts > 0);
       return [this.wakeButton(devices.concat(passive), user, sessionOps), shutdown, reboot];
     },
 
@@ -2895,7 +2919,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
     /**
      * Komut çalıştır'da çevrimdışı varlık varsa sorar: «İlk çevrim içi olduklarında komut bir kez kendiliğinden çalışsın mı?»
      * (kullanıcı isteği 2026-12-14). Evet → TEK zamanlanmış görev (POST /api/schedules/when-online; hedef listesi tükenince
-     * görev kendiliğinden silinir) eklenir ve şimdi yalnız çevrimiçi olanlarda çalışılır; Hayır/yetki yok → eskisi gibi.
+     * görev kendiliğinden silinir) eklenir ve şimdi yalnız çevrimiçi olanlarda çalışılır. Pencere kapatılırsa da yalnız çevrimiçi
+     * olanlarda çalışılır, hiç yoksa iş başlatılmaz (kullanıcı isteği 2026-12-30: kapatınca boş komut çıktısı penceresi açılıyordu).
+     * Zamanlama yetkisi olmayana sorulmaz, komut hepsinde denenir.
      * @param job {Map} jobs gövdesi (device_ids hariç): {type:"action",action,values} | {type:"command",commands}
      * @return {Promise<Array>} komutun ŞİMDİ çalışacağı cihazlar (boşsa iş başlatılmaz)
      */
@@ -2906,17 +2932,24 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         return devices;
       }
       const esc = qx.bom.String.escape;
-      const names = offline.slice(0, 10).map(b => esc(b.label || b.hostname || b.ip || "#" + b.id)).join(", ") +
+      // Ağda açık olup yönetilemeyen cihaz (ör. kurulum ortamıyla açık) listede «Çevrimiçi» görünür: nedeni yanında yazar.
+      const reason = b => {
+        const why = b.alive && /^Hayır \((.*)\)$/.exec(ankamon.page.Devices.manageableText(b));
+        return why ? ` (açık ama yönetilemiyor: ${why[1]})` : "";
+      };
+      const names = offline.slice(0, 10).map(b => esc((b.label || b.hostname || b.ip || "#" + b.id) + reason(b))).join(", ") +
         (offline.length > 10 ? ` … (+${offline.length - 10})` : "");
       const online = devices.filter(b => b.online);
       const add = await ankamon.ui.Dialog.confirm(
-        `<b>Seçilenlerden ${offline.length} varlık çevrimdışı:</b> ${names}<br><br>Bu varlıklar ilk kez çevrimiçi olduklarında ` +
+        `<b>Seçilenlerden ${offline.length} varlık ${offline.some(b => b.alive) ? "şu an yönetilemiyor" : "çevrimdışı"}:</b> ${names}<br><br>` +
+        "Bu varlıklar ilk kez çevrimiçi olduklarında " +
         "komutun bir kez kendiliğinden çalıştırılması için zamanlanmış görev eklensin mi? Görev tek bir kayıttır; her varlıkta " +
         "çalışınca, hedef listesi tükenince kendiliğinden silinir. Bekleyenler: profil menüsü ▸ Bekleyen görevlerim." +
-        (online.length ? `<br><br>Komut şimdi yalnız çevrimiçi ${online.length} varlıkta çalışır.` : ""),
-        "Zamanlanmış görev ekle", { cancelLabel: "Ekleme" });
+        (online.length ? `<br><br>Görev eklense de eklenmese de komut şimdi yalnız çevrimiçi ${online.length} varlıkta çalışır.`
+          : "<br><br>Kapatırsanız komut hiçbir varlıkta çalışmaz."),
+        "Zamanlanmış görev ekle", { cancelLabel: "Kapat", cancelLast: true });
       if (!add) {
-        return devices;
+        return online;
       }
       try {
         await ankamon.io.Api.post("/schedules/when-online", {
@@ -2925,8 +2958,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         });
       } catch (e) {
         ankamon.ui.Dialog.error(e);
-        // 409: bu varlıklar için aynı görev zaten bekliyor (SchedulesApi::refuseDuplicate) — komut şimdi yalnız çevrim içi olanlarda çalışır.
-        return e.status === 409 ? online : devices;
+        // 409: bu varlıklar için aynı görev zaten bekliyor (SchedulesApi::refuseDuplicate). Her hatada komut şimdi yalnız çevrimiçi olanlarda çalışır.
+        return online;
       }
       ankamon.ui.CommandBadge.show("Çevrimiçi olunca çalışacak görev eklendi", { sub: `${offline.length} varlık` });
       return online;

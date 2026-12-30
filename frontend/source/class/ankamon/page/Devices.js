@@ -56,7 +56,7 @@ qx.Class.define("ankamon.page.Devices", {
    * @param embed {Map?} Ağ ▸ Varlıklar'ın ekran görünümü bu sayfayı gömer (kullanıcı isteği 2026-12-11 — kod kopyalanmaz):
    *   {barHost: araç çubuğunun ekleneceği kap, counts: () → araç çubuğundaki sayılar (Varlıklar'ın listesinden), assets: () → {rank: Map(cihaz kaydı → Varlıklar'daki sırası), sorted: sütunla sıralı mı,
    *   live: ölçüm sütunuyla mı sıralı (o zaman rank varsayılan sıradır, sorted false)},
-   *   onList: () → Liste düğmesine basıldı, onSelect: () → kutucuk seçimi değişti (Varlıklar'ın «Grup oluştur» düğmesi sayıyı gösterir)}
+   *   modes: Varlıklar'ın görünüm biçimleri (ui.network.AssetViewModes; «Liste» menüsü), onList: () → menüden biçim seçildi, onSelect: () → kutucuk seçimi değişti (Varlıklar'ın «Grup oluştur» düğmesi sayıyı gösterir)}
    */
   construct(user, embed = null) {
     super(user, "Cihazlar"); // başlık gösterilmez (page.Base); sayfa her varlık grubunun cihaz listesidir
@@ -135,6 +135,7 @@ qx.Class.define("ankamon.page.Devices", {
       { id: "charge", live: true, label: "Pil", hint: "Dizüstü pilinin doluluğu", width: 100 },
       // Son 24 saatte sensör verisi geldi mi — Var/Yok (Varlıklar'la aynı ölçüt; backend Core\DeviceSensors::lastSeenAll).
       { id: "sensors", label: "Sensörler", hint: "Sensör verisi geliyor mu (son 24 saat)", width: 90, choices: true },
+      ankamon.ui.network.AddedTime.column(),   // Eklenme zamanı: Varlıklar'daki sütunla aynı (kullanıcı isteği 2026-12-30)
       { id: "seen", live: true, label: "Son görülme", width: 120 },
       { id: "log", live: true, label: "Son log", width: 120 },
       // Fiziksel konum (kullanıcı isteği 2026-11-13): Varlıklar'daki ile aynı değer (bkz. ui.network.PhysicalLocation, göç 054).
@@ -170,6 +171,10 @@ qx.Class.define("ankamon.page.Devices", {
       ascending: (a, b) => ankamon.ui.network.PerfScore.sortValue(a[perfCol]) - ankamon.ui.network.PerfScore.sortValue(b[perfCol]),
       descending: (a, b) => ankamon.ui.network.PerfScore.sortValue(b[perfCol]) - ankamon.ui.network.PerfScore.sortValue(a[perfCol])
     });
+    const added = row => ankamon.ui.network.AddedTime.sortValue(this.__devices && this.__devices.get(row[0]));
+    this.__table.getTableModel().setSortMethods(2 + this.__columns.findIndex(c => c.id === "added"), {
+      ascending: (a, b) => added(a) - added(b), descending: (a, b) => added(b) - added(a)
+    });
     // Sütun başlığıyla sıralama kullanıcı adına sunucuda saklanır, sayfa açılınca geri yüklenir (kullanıcı isteği).
     if (!embed) { // gömülü görünümde kutucuk sırasını Varlıklar grid'i belirler (bkz. __apply)
       ankamon.page.Base.rememberSort(this.__table, this.__columns, this.__table.getUserData("offset"), "devices.columns", this._user);
@@ -201,6 +206,7 @@ qx.Class.define("ankamon.page.Devices", {
         return device && !device.passive ? ankamon.ui.devices.SoundControl.tip(device) : null;
       },
       perf_score: (row, value) => ankamon.ui.network.PerfScore.cellHint(value),
+      added: row => ankamon.ui.network.AddedTime.cellHint(this.__devices && this.__devices.get(row[0])),
       boot_order: row => ankamon.ui.network.BootSettings.cellHint(this.__devices && this.__devices.get(row[0])),
       disk_total: row => {
         const device = this.__devices && this.__devices.get(row[0]);
@@ -349,7 +355,13 @@ qx.Class.define("ankamon.page.Devices", {
     // "Liste" seçiliyken grid (araç çubuğunun başındaki görünüm bölümü). Sağ menü işlemleri işaretli cihazlara ikisinden de uygulanır. "screen" yetkisi yoksa yalnız grid.
     this.__views = new qx.ui.container.Stack();
     const listPage = new qx.ui.container.Composite(new qx.ui.layout.VBox(8)).set({ padding: [8, 8, 0, 8] });
-    listPage.add(this.__table, { flex: 1 });
+    // Liste'nin görünüm biçimleri: simgeler, döşe, içerik, ayrıntılar (kullanıcı isteği 2026-12-30). Gömülü görünümde liste Varlıklar'ındır.
+    this.__listModes = embed ? embed.modes : new ankamon.ui.network.AssetViewModes({ user, prefKey: "devices.listMode", table: this.__table,
+      columns: this.__columns, asset: row => {
+        const device = this.__devices && this.__devices.get(row[0]);
+        return device ? { type: device.device_type || (device.asset_is_board ? "Akıllı tahta" : "Bilgisayar") } : null;
+      } });
+    listPage.add(embed ? this.__table : this.__listModes.getStage(), { flex: 1 });
     this.__note = new qx.ui.basic.Label("").set({ textColor: "app-muted", rich: true, wrap: true, visibility: "excluded" });
     listPage.add(this.__note);
     this.__views.add(listPage);
@@ -361,6 +373,13 @@ qx.Class.define("ankamon.page.Devices", {
       if (this.__initialPlan) {
         this.__showPlanView(this.__initialPlan);
       }
+    } else if (!embed) {
+      // Ekran yetkisi olmayan kullanıcıda tek görünüm listedir; biçimini o da seçer.
+      this.__actionBar.addViewControls(ankamon.page.Devices.viewItems(this.__listModes).filter(item => item.id === "list"), () => {})
+        .get("list").setValue(true);
+    }
+    if (!embed) {
+      this.__listModes.restore();
     }
     this.add(this.__views, { flex: 1 });
 
@@ -427,9 +446,10 @@ qx.Class.define("ankamon.page.Devices", {
     /**
      * Görünüm bölümü: VIEW_ITEMS + eklentilerin görünümleri (Extensions.addAssetView — kullanıcı isteği 2026-12-22: Mimari, Liste ve
      * Ekranlar'ın yanında üçüncü görünüm). Eklenti görünümünün kimliği "ext:<key>".
+     * @param modes {ankamon.ui.network.AssetViewModes} «Liste» düğmesinin görünüm biçimleri (kullanıcı isteği 2026-12-30)
      */
-    viewItems() {
-      return ankamon.page.Devices.VIEW_ITEMS.concat(ankamon.ext.Extensions.assetViews().map(spec => ({
+    viewItems(modes) {
+      return ankamon.page.Devices.VIEW_ITEMS.map(item => (item.id === "list" ? Object.assign({ modes }, item) : item)).concat(ankamon.ext.Extensions.assetViews().map(spec => ({
         id: "ext:" + spec.key, label: spec.label, icon: spec.icon, group: true, tip: spec.tip, ext: spec
       })));
     },
@@ -991,6 +1011,8 @@ qx.Class.define("ankamon.page.Devices", {
     __viewButtons: null,
     __viewReady: false,
     __listPage: null,
+    /** Liste'nin görünüm biçimleri (ui.network.AssetViewModes; gömülüyken Varlıklar'ınki). */
+    __listModes: null,
     __actionBar: null,
     __onSelectAllKey: null,
 
@@ -1182,7 +1204,7 @@ qx.Class.define("ankamon.page.Devices", {
             unit(m.fan_rpm, " RPM"), ankamon.page.Devices.cmosText(m),
             ankamon.page.Devices.chargeText(m),
             device.sensors_at ? "Var" : "Yok",
-            F.ago(device.last_seen_at), F.ago(device.last_log_at),
+            ankamon.ui.network.AddedTime.text(device), F.ago(device.last_seen_at), F.ago(device.last_log_at),
             device.location || "",
             device.network_name || "",
             device.mac_vendor || "",
@@ -1588,7 +1610,7 @@ qx.Class.define("ankamon.page.Devices", {
       // açılışta kayıtlı görünümüne döner; Varlıklar'a gömülü görünümde seçimi Varlıklar yapar (selectView).
       const savedPlan = !list && !this.__embed ? ankamon.page.Devices.extView("ext:" + ((this._user.ui_prefs || {})["devices.planView"] || "")) : null;
       this.__initialPlan = savedPlan;
-      this.__viewButtons = this.__actionBar.addViewControls(ankamon.page.Devices.viewItems(), (id, on) => {
+      this.__viewButtons = this.__actionBar.addViewControls(ankamon.page.Devices.viewItems(this.__listModes), (id, on) => {
         if (!this.__viewReady) {
           return;     // açılışta kayıtlı seçim uygulanıyor: yeniden kaydedilmez
         }

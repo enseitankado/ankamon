@@ -30,7 +30,7 @@ final class ForeignSystem
     }
 
     /**
-     * Cihaz satırlarına foreign_system alanını ekler: {text, hint} ya da null. Eklentinin hatası cihaz listesini düşürmez.
+     * Cihaz satırlarına foreign_system alanını ekler: {text, hint, ext: bildiren eklenti} ya da null. Eklentinin hatası cihaz listesini düşürmez.
      * @param list<array<string, mixed>> $rows mac ve wifi_mac alanlı satırlar  @return list<array<string, mixed>>
      */
     public static function mark(array $rows): array
@@ -42,7 +42,7 @@ final class ForeignSystem
             }
             try {
                 foreach (($source['find'])() as $mac => $why) {
-                    $found[strtolower((string) $mac)] ??= ['text' => (string) $why['text'], 'hint' => (string) $why['hint']];
+                    $found[strtolower((string) $mac)] ??= ['text' => (string) $why['text'], 'hint' => (string) $why['hint'], 'ext' => $source['ext']];
                 }
             } catch (\Throwable $e) {
                 error_log('ForeignSystem ' . $source['ext'] . ': ' . $e->getMessage());

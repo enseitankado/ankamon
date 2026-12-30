@@ -203,7 +203,7 @@ qx.Class.define("ankamon.ui.Dialog", {
       });
     },
 
-    /** İlk odak olumsuz düğmededir: Enter yanlışlıkla onaylamaz (bkz. ui.WindowFocus). opts.title: pencerenin başlığı (yoksa «Onay»). @return {Promise<Boolean>} */
+    /** İlk odak olumsuz düğmededir: Enter yanlışlıkla onaylamaz (bkz. ui.WindowFocus). opts.title: pencerenin başlığı (yoksa «Onay»); opts.cancelLast: olumsuz düğme sağda (ör. «Kapat»). @return {Promise<Boolean>} */
     confirm(message, okLabel, opts) {
       return new Promise(resolve => {
         const win = this.window((opts && opts.title) || "Onay", undefined, opts);
@@ -229,7 +229,7 @@ qx.Class.define("ankamon.ui.Dialog", {
           win.close();
         });
         win.addListener("close", () => resolve(answer));
-        this.buttons(win, [cancel, ok]);
+        this.buttons(win, opts && opts.cancelLast ? [ok, cancel] : [cancel, ok]);
         ankamon.ui.WindowFocus.first(win, cancel).open();
       });
     }
