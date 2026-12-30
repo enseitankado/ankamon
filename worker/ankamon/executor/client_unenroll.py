@@ -86,7 +86,7 @@ SERVICE_WAIT = 150     # sn: servisin kapanması en çok bu kadar beklenir
 
 # Maddenin betiğinin önüne eklenen worker metni (tek kaynak başka modüldeyse): ekran kilidi executor/screenlock.py'nin kendi
 # açma betiğiyle açılır (klavye düzeni geri yüklemesi dahil) — platforms/client-unenroll/locks.sh ekranı bilmez.
-_PREFIXES = {("locks", "linux"): lambda: screenlock._UNLOCK,
+_PREFIXES = {("locks", "linux"): screenlock.unlock_script,
              ("logs", "linux"): lambda: pkg_track.REMOVE_FN,
              ("files", "linux"): lambda: pkg_track.REMOVE_FN + pkg_track.ENROLL_FN,
              ("service", "linux"): lambda: pkg_track.ENROLL_FN,

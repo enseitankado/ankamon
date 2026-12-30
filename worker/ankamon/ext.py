@@ -22,6 +22,9 @@ Cihaz yoklamalarına eklenti parçaları (ext/<ad>/worker/device_probes.py — h
     shutdown(çıktı) → otomatik kapanma geri sayımı ({"phase", "kind", "countdown", "dialog_at", "off_at"}) | None —
     Ekranlar önizlemesinin alt barı ve devices.autoshutdown. netifs(çıktı, netifs) → ağ arabirimi JSON'unu zenginleştirir
     (devices.netifs'e yazılır; ör. cihaza bağlı mikrofon/kamera aygıtları). Çekirdek bu alanları adıyla bilmez.
+    Betik eklentinin kendi ekran kilidi açıkken "L 1" satırı yazarsa cihaz "Kilitli" görünür (çekirdeğin kilidiyle aynı satır).
+  - UNLOCK_PARTS = [{"script"}]: Ekran ▸ "Kilidi aç" betiğine (executor/screenlock.py) eklenen kabuk parçası: eklentinin kendi
+    ekran kilidini açar, açtıysa was=1 yapar ("Ekran kilidi açıldı" yazılsın). Eklenti kapalıyken de çalışır: kilit cihazda kalmış olabilir.
   - screen_routes.py (ayrı dosya): ROUTES(lookup, ssh_opts) ek WebSocket yolları + isteğe bağlı MANAGE_KINDS kümesi
     (o yolların 'yönetme' düzeyi isteyen tür adları; bkz. ext.manage_kinds, screen/scope_guard.py).
   - FACT_PARTS = [{"script", "keys"}]: donanım bilgisi betiğine (executor/hwfacts.py) eklenen kabuk parçası; "KEY=değer"
@@ -122,6 +125,11 @@ def account_probes() -> list[dict]:
 def session_parts() -> list[dict]:
     """Oturum yoklamasına eklenti parçaları (bkz. modül notu SESSION_PARTS)."""
     return [p for p in _probe_parts("SESSION_PARTS") if isinstance(p.get("script"), str)]
+
+
+def unlock_parts() -> list[dict]:
+    """"Kilidi aç" betiğine eklenti parçaları (bkz. modül notu UNLOCK_PARTS)."""
+    return [p for p in _probe_parts("UNLOCK_PARTS") if isinstance(p.get("script"), str)]
 
 
 def fact_parts() -> list[dict]:

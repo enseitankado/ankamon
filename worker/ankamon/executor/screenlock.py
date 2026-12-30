@@ -57,6 +57,10 @@ cihazın kimliği (info.json, kilitlerken Ankamon'daki kayıttan): takma ad (kod
 satırları (ör. demirbaş numarası — ankamon.ext.device_identity_rows), bilgisayar adı, ETAP modeli/fazı, kablolu/kablosuz
 MAC ve IP — kilitli cihazı bulmak/bildirmek için.
 
+Eklenti aynı kilit ekranını kendi klasöründen, kendi yazısıyla çalıştırabilir (kullanıcı isteği 2026-12-30: ders arasında kendiliğinden
+kilitlenen cihaz): scripts_in(klasör) bekçiyi ve pencereyi o klasöre uyarlar, info.json'daki "title"/"sub" yazıları değiştirir.
+Eklentinin kendi kilidi "Kilidi aç"la da açılsın diye worker/device_probes.py UNLOCK_PARTS açma betiğine eklenir (bkz. ankamon/ext.py).
+
 Oturum yoklaması (executor/session_probe.py) SCRIPT'teki "L" satırıyla kilit durumunu okur
 (devices.screen_locked — göç 035); Cihazlar grid'inin "Oturum" hücresi "… / Kilitli" yazar.
 """
@@ -272,10 +276,10 @@ if icon is None:
     icon = Gtk.Label(label="\U0001F512")
     icon.get_style_context().add_class("ankamon-lock-title")
 box.pack_start(icon, False, False, 0)
-title = Gtk.Label(label="Kilitli")
+title = Gtk.Label(label=str(info.get("title") or "Kilitli"))
 title.get_style_context().add_class("ankamon-lock-title")
 box.pack_start(title, False, False, 0)
-sub = Gtk.Label(label="Cihaz kilitlenmiştir.")
+sub = Gtk.Label(label=str(info.get("sub") or "Cihaz kilitlenmiştir."))
 sub.get_style_context().add_class("ankamon-lock-sub")
 box.pack_start(sub, False, False, 0)
 code = info.get("code") or ""
@@ -414,6 +418,7 @@ _UNLOCK = r"""
 D=__DIR__
 was=$([ -e "$D/locked" ] && echo 1)
 rm -f "$D/locked"
+__EXT_UNLOCK__
 systemctl disable --now __UNIT__ >/dev/null 2>&1
 __XKB_RESTORE__
 rm -f /etc/systemd/system/__UNIT__
@@ -423,6 +428,17 @@ pkill -f "^/usr/bin/python3 $D/cover.py" 2>/dev/null
 rm -rf "$D"
 if [ -n "$was" ]; then echo "Ekran kilidi açıldı."; else echo "Cihazda ekran kilidi yoktu."; fi
 """.replace("__DIR__", DIR).replace("__UNIT__", UNIT).replace("__XKB_RESTORE__", _XKB_RESTORE)
+
+
+def scripts_in(directory: str) -> dict[str, str]:
+    """Bekçi ve kilit penceresi, başka bir klasörden çalışacak biçimde: {"lock.py", "cover.py"}. Klasörde "locked" dosyası durdukça
+    kilit açık kalır, yazılar ve kimlik info.json'dan okunur. Çalıştıran (ör. eklentinin cihazdaki hizmeti) bekçiyi kendisi başlatır."""
+    return {"lock.py": _DAEMON.replace(DIR, directory), "cover.py": _COVER.replace(DIR, directory)}
+
+
+def unlock_script() -> str:
+    """"Kilidi aç" betiği; eklentilerin kendi ekran kilitlerini açan parçaları da içinde (ext.unlock_parts)."""
+    return _UNLOCK.replace("__EXT_UNLOCK__", "\n".join(p["script"] for p in ext.unlock_parts()))
 
 
 def identities(conn, device_ids: list[int]) -> dict[int, dict]:
@@ -458,4 +474,4 @@ def lock(device: dict, user: str, password: str, identity: dict | None = None) -
 
 def unlock(device: dict, user: str, password: str) -> dict:
     """Ekran ▸ Kilidi aç. Döner: {"status", "rc", "output"}."""
-    return _ssh(device, user, password, _UNLOCK, timeout=20)
+    return _ssh(device, user, password, unlock_script(), timeout=20)

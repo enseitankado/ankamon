@@ -105,8 +105,12 @@ ext/<ad>/
 - **Cihaz yoklamalarına parça:** `worker/device_probes.py` — `ACCOUNT_PROBES = [{marker, shell, fact, parse(metin, ad_re) →
   (özet, {hesap: bayraklar})}]` hesap listesi betiğine eklenir (özet `devices.facts.<fact>`'e, bayraklar — pin/pw_change/admin —
   hesap öğelerine); `SESSION_PARTS = [{script, shutdown?(çıktı)}]` 30 sn'lik oturum yoklamasına (shutdown: otomatik kapanma
-  geri sayımı); `FACT_PARTS = [{script, keys: {SATIR_ADI: fact_anahtarı}}]` donanım bilgisine (`KEY=değer` satırları). Betikler
-  read-only olmalı ve `exit` etmemeli; parça eklenti devre dışıyken de çalışır (gösterim arayüzde süzülür).
+  geri sayımı; betik eklentinin kendi ekran kilidi açıkken `L 1` yazarsa cihaz «Kilitli» görünür); `UNLOCK_PARTS = [{script}]`
+  Ekran ▸ «Kilidi aç» betiğine (eklentinin kendi ekran kilidini açar, açtıysa `was=1` yapar); `FACT_PARTS = [{script, keys:
+  {SATIR_ADI: fact_anahtarı}}]` donanım bilgisine (`KEY=değer` satırları). Betikler `exit` etmemeli, `UNLOCK_PARTS` dışındakiler
+  read-only olmalı; parça eklenti devre dışıyken de çalışır (gösterim arayüzde süzülür).
+- **Eklentinin kendi ekran kilidi:** `ankamon.executor.screenlock.scripts_in(klasör)` çekirdeğin kilit ekranını (bekçi + pencere) eklentinin
+  cihazdaki klasöründen çalışacak biçimde verir; yazılar `info.json` `title` / `sub` ile değişir (örnek: ankamon-okul, teneffüs kilidi).
 - **Donanım sınıfı:** `worker/hw_identity.py` — `lookup(mac)`, `dedicated_oui(mac)`, `resolve(mac, anakart)`, `os_label(mac)`,
   `OS_LABELS`; ağ keşfi MAC'in akıllı tahta olup olmadığına, `devices.etap`/`net_devices.etap` değerine ve tahtanın OS
   tahminine bununla karar verir (bkz. worker `netscan/hwclass.py`). Eklenti devre dışıyken sorulmaz.
