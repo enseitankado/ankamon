@@ -31,6 +31,9 @@ Görev türü "diagnose" (bkz. runner, backend JobsApi). Her cihaza TEK SSH turu
 sistem denetimleri). Filo karşılaştırmaları (RAM/disk ortalaması, sıcaklık ortalaması) veritabanından:
 kayıtlı TÜM cihazların son donanım bilgisi ve son 24 saatin sensör verisi — yalnız seçilenler değil.
 
+Linux dışı aileler (kullanıcı isteği 2026-12-30: sorun kontrolü Windows istemcilerde de): betik ve değerlendirme eklentide —
+ext/<ad>/worker/diagnose_family.py (bkz. family_module). Aynı görev, aynı rapor biçimi, aynı otomatik takvim.
+
 Bulgu düzeyleri: ok (sorun yok), info (bilgi), warn (dikkat), bad (acil). Cihazın genel düzeyi en kötü
 bulgusudur. Sonuç job_targets.output'a JSON olarak yazılır: {"level", "checks": [{group, title, level,
 detail, advice}], "collected_at"}.
@@ -41,10 +44,11 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import time
 
-from .. import platforms
-from . import hwfacts, target_steps
+from .. import ext, platforms
+from . import hwfacts, session_family, target_steps
 
 # Kernel günlüğü SON 7 GÜNDEN okunur (yalnız bu açılıştan değil): disk takılıp cihaz yeniden
 # başlatılınca hata kanıtı önceki açılışta kalır — yine de görünmeli.
@@ -189,6 +193,27 @@ _STEPS = [
 STEP_COUNT = len(_STEPS)
 
 
+def family_module(family: str | None, disabled=frozenset()):
+    """Linux dışı ailenin sorun tespiti: kapalı olmayan bir eklentinin worker/diagnose_family.py modülü; yoksa None (işlev o ailede
+    yok). Modül: FAMILY (aile adı), SESSION_SCRIPT (ext/<ad>/session/ betiğinin adı — hwfacts satırları + DG_/DGS/DGP satırları +
+    "@@STEP <sıra> <ad>" işaretleri), STEPS (adım adları; ilki bağlantı, sonuncusu değerlendirme), TIMEOUT (sn), HISTORY (history'ye
+    ek seçenekler) ve evaluate(core, device_id, facts, output, fl, hist) → bulgular; core bu modüldür (ortak denetimler)."""
+    for name, mod in ext.modules("diagnose_family.py"):
+        if name not in disabled and getattr(mod, "FAMILY", None) == family and callable(getattr(mod, "evaluate", None)):
+            return mod
+    return None
+
+
+def supported(family: str | None, disabled=frozenset()) -> bool:
+    """Bu ailede sorun tespiti yapılabilir mi (Linux: çekirdek; öteki aileler: etkin bir eklentinin modülü)."""
+    return (family or "linux") == "linux" or family_module(family, disabled) is not None
+
+
+def step_count(family: str | None = None, disabled=frozenset()) -> int:
+    mod = None if (family or "linux") == "linux" else family_module(family, disabled)
+    return len(mod.STEPS) if mod else STEP_COUNT
+
+
 def _with_steps(script: str) -> str:
     for index, (anchor, text) in enumerate(_STEPS):
         if anchor is None:
@@ -226,34 +251,53 @@ def _on_step(steps, rest: str) -> None:
         steps.step(text, index=int(index))
 
 
-def _ssh(device: dict, user: str, password: str, timeout: int = 60, steps=None) -> dict:
+def _ssh(device: dict, user: str, password: str, timeout: int = 60, steps=None, remote: tuple[str, bytes] | None = None) -> dict:
+    """Denetim betiğini cihazda çalıştırır. remote: Linux dışı ailenin (komut, standart girdi) çifti; verilmezse Linux betiği."""
     if not device.get("ip"):
         return {"status": "unreachable", "rc": None, "output": "Cihazın IP adresi yok."}
     # Betik hesabın oturum kabuğunda DEĞİL bash/sh'ta çalışır (kullanıcı isteği 2026-12-29): oturum kabuğu zsh olan cihazda eşleşmeyen
     # ilk joker (TPM yongası yokken /sys/class/tpm/tpm[0-9]*) bütün betiği kesiyor, cihaz hiç denetlenemeyip «ulaşılamadı» yazılıyordu.
     cmd = ["sshpass", "-e", "ssh", *hwfacts._SSH_OPTS, "-o", "ConnectTimeout=8",
-           f"{user}@{device['ip']}", platforms.posix_command(SCRIPT)]
+           f"{user}@{device['ip']}", remote[0] if remote else platforms.posix_command(SCRIPT)]
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "SSHPASS": password}
     if steps:
         steps.step(_STEPS[0][1], index=0)
     try:
         rc, stdout, stderr = target_steps.marked_run(cmd, env=env, timeout=timeout, marker=_STEP_MARK,
-                                                     on_marker=lambda rest: _on_step(steps, rest))
+                                                     on_marker=lambda rest: _on_step(steps, rest),
+                                                     **({"input_bytes": remote[1]} if remote else {}))
     except subprocess.TimeoutExpired:
         return {"status": "failed", "rc": None, "output": f"Zaman aşımı ({timeout} sn) — cihaz yanıt vermiyor."}
     if rc == 5:
         return {"status": "unreachable", "rc": 5, "output": "Uzaktan yönetim bağlantısında parola reddedildi."}
     if rc != 0:
         err = stderr.decode("utf-8", "replace").strip()
+        if remote:
+            err = session_family.error_text(err)   # PowerShell'in CLIXML hata akışı okunur satırlara çevrilir
         return {"status": "unreachable", "rc": rc, "output": err or f"bağlantı çıkış kodu {rc}"}
     # Sunucunun saati SSH döner dönmez (cihazın DG_EPOCH'u betiğin son satırı): fark = saat sapması.
     return {"status": "ok", "rc": 0,
             "output": stdout.decode("utf-8", "replace") + f"\nDG_SERVER_EPOCH={int(time.time())}\n"}
 
 
+def dg_values(output: str) -> dict[str, str]:
+    """Betiğin "DG_<ANAHTAR>=değer" satırları."""
+    return dict(line.split("=", 1) for line in output.splitlines() if line.startswith("DG_") and "=" in line)
+
+
+def dg_int(values: dict, key: str) -> int | None:
+    return int(values[key]) if values.get(key, "").strip().isdigit() else None
+
+
+def _top(output: str) -> list[list[str]]:
+    """DGP satırları → [[%işlemci, süreç], …]."""
+    return [line.split(None, 2)[1:] for line in output.splitlines()
+            if line.startswith("DGP ") and len(line.split(None, 2)) == 3]
+
+
 def _extra(output: str) -> dict:
-    values = dict(line.split("=", 1) for line in output.splitlines() if line.startswith("DG_") and "=" in line)
-    num = lambda k: int(values[k]) if values.get(k, "").strip().isdigit() else None  # noqa: E731
+    values = dg_values(output)
+    num = lambda k: dg_int(values, k)  # noqa: E731
     try:
         load15 = float(values.get("DG_LOAD15", ""))
     except ValueError:
@@ -283,8 +327,7 @@ def _extra(output: str) -> dict:
         "upg_sample": split("DG_UPG_SAMPLE"),
         "apt_lists_at": num("DG_APT_LISTS_AT"),
         "sensors": _sensors(output),
-        "top": [line.split(None, 2)[1:] for line in output.splitlines()
-                if line.startswith("DGP ") and len(line.split(None, 2)) == 3],
+        "top": _top(output),
     }
 
 
@@ -316,9 +359,10 @@ def _sensors(output: str) -> dict:
     return {"superio": superio, "fans": fans, "vbat": vbat, "case": case}
 
 
-def history(conn, device_id: int) -> dict:
+def history(conn, device_id: int, acpi_zones: bool = True) -> dict:
     """Cihazın sensör geçmişi (veritabanı): fan başına bugüne dek en yüksek devir (fan "bağlı mı" —
-    hiç dönmemiş giriş boştur), son 24 saatte kasa içi en yüksek sıcaklık, son 15 dk işlemci kullanımı."""
+    hiç dönmemiş giriş boştur), son 24 saatte kasa içi en yüksek sıcaklık, son 15 dk işlemci kullanımı.
+    acpi_zones: ACPI termal bölgeleri kasa içi sayılsın mı (Windows'ta sayılmaz: dizüstülerde o bölge işlemcinin kendisidir)."""
     bid = str(device_id)
     fans = {r["sensor"]: float(r["mx"] or 0) for r in conn.execute(
         """SELECT t.sensor, greatest(max(h.max), (SELECT max(m.value) FROM metrics m WHERE m.tag_id = t.tag_id
@@ -330,8 +374,8 @@ def history(conn, device_id: int) -> dict:
         """SELECT max(m.value) AS mx FROM metrics m JOIN metrics_tag t USING (tag_id)
            WHERE t.device_id = %s AND t.name = 'node_hwmon_temp_celsius' AND m.time > now() - interval '24 hours'
              AND m.value > 0 AND m.value <= 120
-             AND ((t.sensor = 'temp1' AND t.chip ~ '(it87|nct6|f71|w836)') OR t.chip LIKE 'thermal_thermal_zone%%')""",
-        (bid,)).fetchone()
+             AND ((t.sensor = 'temp1' AND t.chip ~ '(it87|nct6|f71|w836)') OR (%s AND t.chip LIKE 'thermal_thermal_zone%%'))""",
+        (bid, acpi_zones)).fetchone()
     cpu = conn.execute(
         """SELECT 1 - avg(idle_rate) AS cpu FROM (
                SELECT t.cpu, (max(m.value) - min(m.value)) / NULLIF(extract(epoch FROM max(m.time) - min(m.time)), 0) AS idle_rate
@@ -392,13 +436,25 @@ def _gb(v) -> str:
     return f"{v / GIB:.1f} GB".replace(".", ",")
 
 
-def evaluate(device_id: int, facts: dict, extra: dict, fl: dict, hist: dict | None = None) -> list[dict]:
-    checks: list[dict] = []
+# Koşullar bölümünün başlığı (Yardım ▸ Denetim türleri'ndeki adla aynı).
+CONDITIONS = "Sistem çalışma koşulları"
+# Aşırı ısınma bulgularının ortak önerisi.
+HEAT_ADVICE = ("Soğutucu ve fan tozlanmış, termal macun kurumuş ya da fan arızalı/yavaş olabilir: cihazın içini "
+               "temizletin, fanın döndüğünü kontrol edin, gerekirse termal macunu yenileyin.")
 
+
+def adder(checks: list[dict]):
+    """add(bölüm, başlık, düzey, bulgu, öneri=None) — bulguyu listeye ekler."""
     def add(group, title, level, detail, advice=None):
         checks.append({"group": group, "title": title, "level": level, "detail": detail, "advice": advice})
+    return add
 
-    # 1) Donanım kapasitesi — filo ortalamasından %20+ düşük
+
+# ---- işletim sisteminden bağımsız denetimler: Linux'un evaluate'i ve eklentilerin diagnose_family modülleri kullanır ----
+
+def hardware_checks(checks: list[dict], facts: dict, fl: dict) -> None:
+    """Donanım kapasitesi — filo ortalamasından %20+ düşük RAM ve disk."""
+    add = adder(checks)
     g = "Donanım kapasitesi"
     for key, avg_key, n_key, label, advice in (
         ("mem_total_bytes", "mem_avg", "mem_n", "RAM",
@@ -416,14 +472,17 @@ def evaluate(device_id: int, facts: dict, extra: dict, fl: dict, hist: dict | No
         else:
             add(g, label, "ok", f"{_gb(val)} (cihazların ortalaması {_gb(avg)}).")
 
-    # 2) Disk sağlığı — SMART + son 7 günün çekirdek disk hataları
+
+def smart_checks(checks: list[dict], facts: dict, unreadable_advice: str) -> None:
+    """Disk sağlığı: SMART alanları (bkz. hwfacts._SMART_FIELDS)."""
+    add = adder(checks)
     g = "Disk sağlığı (SMART)"
     health = facts.get("smart_health")
     realloc, pending, uncorr = facts.get("smart_reallocated"), facts.get("smart_pending"), facts.get("smart_uncorrectable")
     life, stemp, hours = facts.get("smart_life_left_pct"), facts.get("smart_temp_c"), facts.get("smart_power_on_hours")
     if health is None and hours is None:
         add(g, "SMART", "info", "Okunamadı (smartctl yok ya da disk SMART desteklemiyor).",
-            "\"smartmontools\" paketini kurun; sanal ya da USB disklerde SMART okunamayabilir.")
+            unreadable_advice)
     else:
         if health == "failed":
             add(g, "Genel sağlık testi", "bad", "Disk kendi sağlık testinden GEÇEMEDİ — arıza yakın.",
@@ -453,29 +512,13 @@ def evaluate(device_id: int, facts: dict, extra: dict, fl: dict, hist: dict | No
             parts = [f"{hours:,} saat çalışmış".replace(",", ".") if hours is not None else None,
                      f"kalan ömür %{life}" if life is not None else None]
             add(g, "SMART", "ok", "Sağlıklı" + (" — " + ", ".join(p for p in parts if p) if any(parts) else "") + ".")
-    if extra.get("io_errors"):
-        add(g, "Çekirdek disk hataları (son 7 gün)", "bad",
-            f"{extra['io_errors']} disk G/Ç hatası kaydı. Son: {extra['io_sample'] or '—'}",
-            "Disk bir süre yanıt vermemiş (cihaz donmuş ya da uzaktan yönetim bağlantısına cevap vermemiş olabilir). SMART temiz olsa bile "
-            "SATA kablosu/bağlantısı, güç beslemesi ya da disk denetleyicisi sorunlu olabilir: kabloyu yeniden "
-            "takın ya da değiştirin; tekrarlarsa diski değiştirin.")
-    if extra.get("usb_io_errors"):
-        # Cihazın diskiyle ilgisi yok (bkz. _IO_AWK) ama bellekteki dosyalar bozulmuş olabilir: Dikkat (kullanıcı isteği
-        # 2026-11-09; önce Bilgi'ydi). Bellek kimliği ve birim adı günlükten (çekirdek USB satırları + udisksd).
-        devs = extra.get("usb_io_devices") or []
-        which = f" ({'; '.join(devs)})" if devs else ""
-        add(g, "USB bellek / harici disk hataları (son 7 gün)", "warn",
-            f"Cihaza takılan çıkarılabilir diskte{which} {extra['usb_io_errors']} G/Ç hatası kaydı; cihazın kendi diski "
-            f"değil. Son: {extra['usb_io_sample'] or '—'}",
-            "USB bellek ya da harici disk, yazma sürerken (ör. dosya kopyalandıktan hemen sonra) çıkarılmış. "
-            "Kullanıcılara belleği çıkarmadan önce \"Güvenli kaldır\"ı hatırlatın; bellekteki son kopyalanan dosyalar "
-            "bozulmuş olabilir. Hep aynı bellekte ya da aynı USB girişinde tekrarlıyorsa bellek ya da giriş arızalı olabilir.")
 
-    # 3) İşlemci sıcaklığı — son 24 saat ortalaması, filo ortalamasından %20+ yüksek
+
+def heat_checks(checks: list[dict], device_id: int, facts: dict, fl: dict) -> None:
+    """İşlemci sıcaklığı — son 24 saat ortalaması, filo ortalamasından %20+ yüksek ya da tehlikeli düzey."""
+    add = adder(checks)
     g = "İşlemci sıcaklığı"
     t = fl["temps"].get(str(device_id))
-    cause = ("Soğutucu ve fan tozlanmış, termal macun kurumuş ya da fan arızalı/yavaş olabilir: cihazın içini "
-             "temizletin, fanın döndüğünü kontrol edin, gerekirse termal macunu yenileyin.")
     if not t:
         cur = facts.get("cpu_temp_c")
         add(g, "Son 24 saat", "info",
@@ -487,23 +530,21 @@ def evaluate(device_id: int, facts: dict, extra: dict, fl: dict, hist: dict | No
         if fl["temp_n"] >= 2 and avg and t["avg"] > 1.2 * avg:
             add(g, "Son 24 saat", "warn",
                 f"{detail}; cihazların ortalaması {avg:.1f} °C — %{round(100 * t['avg'] / avg - 100)} daha sıcak.".replace(".", ",", 1),
-                cause)
+                HEAT_ADVICE)
         elif t["max"] >= 90:
-            add(g, "Son 24 saat", "bad", f"{detail} — tehlikeli düzey.", cause)
+            add(g, "Son 24 saat", "bad", f"{detail} — tehlikeli düzey.", HEAT_ADVICE)
         else:
             add(g, "Son 24 saat", "ok",
                 detail + (f" (cihazların ortalaması {avg:.1f} °C)".replace(".", ",", 1) if fl["temp_n"] >= 2 and avg else "") + ".")
-    if extra.get("throttle"):
-        add(g, "Isıdan yavaşlatma", "warn", f"Son 7 günde {extra['throttle']} kez işlemci aşırı ısındığı için yavaşlatılmış.", cause)
 
-    # 3b) Soğutma ve donanım sensörleri (Super I/O): fan, kasa içi sıcaklık, CMOS pili
-    hist = hist or {"fans": {}, "case_max24": None, "cpu15": None}
-    sens = extra.get("sensors") or {"superio": False, "fans": {}, "vbat": None, "case": []}
+
+def cooling_checks(checks: list[dict], facts: dict, sens: dict, hist: dict, no_fan: tuple) -> None:
+    """Soğutma ve donanım sensörleri (Super I/O): fan, kasa içi sıcaklık. no_fan: anakart yongası okunamıyorsa fan bulgusunun
+    (düzey, bulgu, öneri) üçlüsü."""
+    add = adder(checks)
     g = "Soğutma ve kasa"
-    no_sio = ("Anakartın donanım izleme yongası (Super I/O) sürücüsü yüklü değil; fan devri ve CMOS pili okunamıyor.",
-              "Komut çalıştır → hazır işlemlerden \"Metrik izlemeyi kur (fan/pil/anakart sensörleri dahil)\" komutunu bu cihaza uygulayın.")
     if not sens["superio"]:
-        add(g, "İşlemci fanı", "info", *no_sio)
+        add(g, "İşlemci fanı", *no_fan)
     else:
         cur_temp = facts.get("cpu_temp_c")
         temp_note = f" İşlemci şu an {cur_temp} °C." if cur_temp else ""
@@ -542,6 +583,87 @@ def evaluate(device_id: int, facts: dict, extra: dict, fl: dict, hist: dict | No
             add(g, "Kasa içi sıcaklık", "ok", detail)
     else:
         add(g, "Kasa içi sıcaklık", "info", "Kasa içi sıcaklık sensörü okunamadı.")
+
+
+def low_ram_check(checks: list[dict], facts: dict) -> None:
+    """Güncel masaüstüne yetmeyen RAM."""
+    add = adder(checks)
+    g = CONDITIONS
+    mem = facts.get("mem_total_bytes")
+    if mem and mem < 3.8 * GIB:
+        add(g, "Düşük RAM", "warn", f"{_gb(mem)} — güncel tarayıcı ve masaüstü için yetersiz.",
+            "En az 8 GB önerilir; geçici çözüm olarak açık sekme/uygulama sayısını sınırlayın.")
+
+
+def hdd_check(checks: list[dict], facts: dict) -> None:
+    """Sistem diski mekanik."""
+    add = adder(checks)
+    g = CONDITIONS
+    if facts.get("disk_rotational") == 1:
+        add(g, "Mekanik disk (HDD)", "warn", "Açılış, oturum açma ve uygulama başlatma belirgin biçimde yavaş.",
+            "SSD'ye geçiş bu cihazda en büyük hız kazancını sağlar.")
+
+
+def cpu_use_check(checks: list[dict], hist: dict, top_processes: list | None, advice: str) -> None:
+    """Son 15 dakikanın işlemci kullanımı."""
+    add = adder(checks)
+    g = CONDITIONS
+    if hist["cpu15"] is not None and hist["cpu15"] >= CPU_INFO_PCT:
+        top = ", ".join(f"{cmd} %{round(float(pct))}" for pct, cmd in top_processes or [] if pct.replace(".", "", 1).isdigit())
+        add(g, "Yüksek işlemci kullanımı", "info",
+            f"Son 15 dakikada ortalama %{hist['cpu15']:.0f}." + (f" Şu an en çok kullananlar: {top}." if top else ""),
+            advice)
+
+
+def nothing_wrong_check(checks: list[dict]) -> None:
+    """Koşullar bölümünde bulgu yoksa «sorun yok» satırı."""
+    add = adder(checks)
+    g = CONDITIONS
+    if not any(c["group"] == g for c in checks):
+        add(g, "Genel", "ok", "Sistemi zorlayan bir koşul bulunmadı.")
+
+
+def evaluate(device_id: int, facts: dict, extra: dict, fl: dict, hist: dict | None = None) -> list[dict]:
+    """Linux cihazın bulguları."""
+    checks: list[dict] = []
+    add = adder(checks)
+
+    # 1) Donanım kapasitesi
+    hardware_checks(checks, facts, fl)
+
+    # 2) Disk sağlığı — SMART + son 7 günün çekirdek disk hataları
+    g = "Disk sağlığı (SMART)"
+    smart_checks(checks, facts, "\"smartmontools\" paketini kurun; sanal ya da USB disklerde SMART okunamayabilir.")
+    if extra.get("io_errors"):
+        add(g, "Çekirdek disk hataları (son 7 gün)", "bad",
+            f"{extra['io_errors']} disk G/Ç hatası kaydı. Son: {extra['io_sample'] or '—'}",
+            "Disk bir süre yanıt vermemiş (cihaz donmuş ya da uzaktan yönetim bağlantısına cevap vermemiş olabilir). SMART temiz olsa bile "
+            "SATA kablosu/bağlantısı, güç beslemesi ya da disk denetleyicisi sorunlu olabilir: kabloyu yeniden "
+            "takın ya da değiştirin; tekrarlarsa diski değiştirin.")
+    if extra.get("usb_io_errors"):
+        # Cihazın diskiyle ilgisi yok (bkz. _IO_AWK) ama bellekteki dosyalar bozulmuş olabilir: Dikkat (kullanıcı isteği
+        # 2026-11-09; önce Bilgi'ydi). Bellek kimliği ve birim adı günlükten (çekirdek USB satırları + udisksd).
+        devs = extra.get("usb_io_devices") or []
+        which = f" ({'; '.join(devs)})" if devs else ""
+        add(g, "USB bellek / harici disk hataları (son 7 gün)", "warn",
+            f"Cihaza takılan çıkarılabilir diskte{which} {extra['usb_io_errors']} G/Ç hatası kaydı; cihazın kendi diski "
+            f"değil. Son: {extra['usb_io_sample'] or '—'}",
+            "USB bellek ya da harici disk, yazma sürerken (ör. dosya kopyalandıktan hemen sonra) çıkarılmış. "
+            "Kullanıcılara belleği çıkarmadan önce \"Güvenli kaldır\"ı hatırlatın; bellekteki son kopyalanan dosyalar "
+            "bozulmuş olabilir. Hep aynı bellekte ya da aynı USB girişinde tekrarlıyorsa bellek ya da giriş arızalı olabilir.")
+
+    # 3) İşlemci sıcaklığı
+    g = "İşlemci sıcaklığı"
+    heat_checks(checks, device_id, facts, fl)
+    if extra.get("throttle"):
+        add(g, "Isıdan yavaşlatma", "warn", f"Son 7 günde {extra['throttle']} kez işlemci aşırı ısındığı için yavaşlatılmış.", HEAT_ADVICE)
+
+    # 3b) Soğutma ve kasa
+    hist = hist or {"fans": {}, "case_max24": None, "cpu15": None}
+    sens = extra.get("sensors") or {"superio": False, "fans": {}, "vbat": None, "case": []}
+    no_fan = ("info", "Anakartın donanım izleme yongası (Super I/O) sürücüsü yüklü değil; fan devri ve CMOS pili okunamıyor.",
+              "Komut çalıştır → hazır işlemlerden \"Metrik izlemeyi kur (fan/pil/anakart sensörleri dahil)\" komutunu bu cihaza uygulayın.")
+    cooling_checks(checks, facts, sens, hist, no_fan)
 
     # BIOS (CMOS) pili burada denetlenmez: sürekli izlemede (anomali "BIOS pili zayıf", Ankamon'un 60 sn'de bir okuduğu
     # ölçümden) — aynı soruya iki ayrı cevap verilmesin (Cihaz sağlığı ▸ Denetimler).
@@ -586,17 +708,13 @@ def evaluate(device_id: int, facts: dict, extra: dict, fl: dict, hist: dict | No
             "Güncellemesi bekleyen paket yok." + stale,
             "Paket listesini yenilemek için \"Sistem güncelleme\" çalıştırın." if stale else None)
 
-    g = "Sistem çalışma koşulları"
+    g = CONDITIONS
     mem = facts.get("mem_total_bytes")
-    if mem and mem < 3.8 * GIB:
-        add(g, "Düşük RAM", "warn", f"{_gb(mem)} — güncel tarayıcı ve masaüstü için yetersiz.",
-            "En az 8 GB önerilir; geçici çözüm olarak açık sekme/uygulama sayısını sınırlayın.")
+    low_ram_check(checks, facts)
     if mem and mem < 8 * GIB and not extra.get("swap"):
         add(g, "Takas alanı yok", "warn", "RAM dolunca uygulamalar uyarısız kapanır.",
             "zram (sıkıştırılmış RAM takası) ya da bir takas dosyası etkinleştirin.")
-    if facts.get("disk_rotational") == 1:
-        add(g, "Mekanik disk (HDD)", "warn", "Açılış, oturum açma ve uygulama başlatma belirgin biçimde yavaş.",
-            "SSD'ye geçiş bu cihazda en büyük hız kazancını sağlar.")
+    hdd_check(checks, facts)
     if extra.get("root_ro"):
         add(g, "Salt-okunur dosya sistemi", "bad", "Kök dosya sistemi salt-okunur bağlı — genellikle disk hatası sonrası koruma.",
             "Cihazı yeniden başlatıp dosya sistemi denetimi (fsck) yaptırın; tekrarlıyorsa diski değiştirin.")
@@ -614,25 +732,24 @@ def evaluate(device_id: int, facts: dict, extra: dict, fl: dict, hist: dict | No
     if extra.get("load15") is not None and cores and extra["load15"] > cores:
         add(g, "Sürekli yüksek yük", "warn", f"Son 15 dk yük ortalaması {extra['load15']:.2f} ({cores} iş parçacığı).",
             "Arka planda takılı ya da ağır bir uygulama olabilir; Web terminalden \"top\" ile inceleyin.")
-    if hist["cpu15"] is not None and hist["cpu15"] >= CPU_INFO_PCT:
-        top = ", ".join(f"{cmd} %{round(float(pct))}" for pct, cmd in extra.get("top") or [] if pct.replace(".", "", 1).isdigit())
-        add(g, "Yüksek işlemci kullanımı", "info",
-            f"Son 15 dakikada ortalama %{hist['cpu15']:.0f}." + (f" Şu an en çok kullananlar: {top}." if top else ""),
-            "Takılı kalmış ya da ağır bir uygulama olabilir; gereksizse kapatın (Web terminal → top).")
+    cpu_use_check(checks, hist, extra.get("top"), "Takılı kalmış ya da ağır bir uygulama olabilir; gereksizse kapatın (Web terminal → top).")
     if extra.get("reboot_required"):
         add(g, "Yeniden başlatma bekliyor", "info", "Kurulan güncellemelerin etkinleşmesi için yeniden başlatma gerekiyor.")
     up = facts.get("uptime_seconds")
     if up and up > 30 * 86400:
         add(g, "Uzun süredir açık", "info", f"{up // 86400} gündür yeniden başlatılmamış.",
             "Bellek sızıntılarını ve bekleyen güncellemeleri temizlemek için ara sıra yeniden başlatın.")
-    if not any(c["group"] == g for c in checks):
-        add(g, "Genel", "ok", "Sistemi zorlayan bir koşul bulunmadı.")
+    nothing_wrong_check(checks)
     return checks
 
 
 def run(conn, device: dict, user: str, password: str, steps: target_steps.TargetSteps | None = None) -> dict:
     """Tek cihazı denetler. Döner: {"status", "rc", "output"} — output bulguların JSON'u (başarılıysa).
-    steps verilirse ara adımlar job_targets.progress'e yazılır (bkz. _STEPS)."""
+    steps verilirse ara adımlar job_targets.progress'e yazılır (bkz. _STEPS). device["family"] / device["disabled"]: işletim sistemi
+    ailesi ve kapalı eklentiler (runner)."""
+    family, disabled = device.get("family") or "linux", device.get("disabled") or frozenset()
+    if family != "linux":
+        return _run_family(conn, device, user, password, family, disabled, steps)
     res = _ssh(device, user, password, steps=steps)
     if res["status"] != "ok":
         return res
@@ -641,7 +758,32 @@ def run(conn, device: dict, user: str, password: str, steps: target_steps.Target
     now = int(time.time())
     facts = hwfacts.parse(res["output"])
     hwfacts.store(conn, device["device_id"], facts, now)
-    checks = evaluate(device["device_id"], facts, _extra(res["output"]), fleet(conn), history(conn, device["device_id"]))
+    return _report(evaluate(device["device_id"], facts, _extra(res["output"]), fleet(conn), history(conn, device["device_id"])), now)
+
+
+def _run_family(conn, device: dict, user: str, password: str, family: str, disabled, steps) -> dict:
+    """Linux dışı aile: eklentinin betiği standart girdiden gider (komut satırına sığmaz), değerlendirmesi de eklentidedir."""
+    mod = family_module(family, disabled)
+    body = session_family.script_body(mod.SESSION_SCRIPT, family, disabled) if mod else None
+    if body is None:
+        return {"status": "skipped", "rc": None, "output": platforms.unsupported_text("Sorun tespiti", family)}
+    remote = platforms.powershell_agent(session_family.powershell_payload(body)) if session_family.is_powershell(family) else \
+        (session_family.BASH_COMMAND, session_family.bash_payload(body).encode("utf-8"))
+    res = _ssh(device, user, password, timeout=mod.TIMEOUT, steps=steps, remote=remote)
+    if res["status"] != "ok":
+        return res
+    if steps:
+        steps.step(mod.STEPS[-1], index=len(mod.STEPS) - 1)
+    now = int(time.time())
+    facts = hwfacts.parse(res["output"])
+    if not facts.get("os_name"):   # betik yarıda kesildi: boş bilgiyle eldeki donanım bilgisinin üstüne yazma
+        return {"status": "failed", "rc": 0, "output": "Cihazdan denetim bilgisi okunamadı."}
+    hwfacts.store(conn, device["device_id"], facts, now)
+    hist = history(conn, device["device_id"], **getattr(mod, "HISTORY", {}))
+    return _report(mod.evaluate(sys.modules[__name__], device["device_id"], facts, res["output"], fleet(conn), hist), now)
+
+
+def _report(checks: list[dict], now: int) -> dict:
     level = max((c["level"] for c in checks), key=LEVELS.index, default="ok")
     return {"status": "ok", "rc": 0,
             "output": json.dumps({"level": level, "checks": checks, "collected_at": now}, ensure_ascii=False)}

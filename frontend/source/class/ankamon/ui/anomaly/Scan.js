@@ -424,7 +424,9 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
     async __loadDevices() {
       let data;
       try {
-        data = await ankamon.io.Api.get("/devices");
+        // Bütün yönetilen istemciler (kullanıcı isteği 2026-12-30: Windows istemciler de denetlenir; süzgeçsiz /devices yalnız akıllı
+        // tahtaları verir). Katalog: anlık yoklamanın hangi işletim sistemlerinde olduğu (bkz. __probeable).
+        [data] = await Promise.all([ankamon.io.Api.get("/devices", { all: 1 }), ankamon.ui.devices.Platforms.load().catch(() => {})]);
       } catch (e) {
         this.__selCount.setValue("Cihazlar alınamadı: " + (e.message || e));
         return;
@@ -432,7 +434,8 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
       if (this.isDisposed()) {
         return;
       }
-      this.__devices = data.devices.map(b => ({
+      this.__devices = data.devices.filter(b => !b.asset_only).map(b => ({
+        os_family: b.os_family,
         id: b.id,
         name: b.label || b.hostname || b.ip || ("#" + b.id),
         location: b.location || "",
@@ -501,16 +504,25 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
     __sshRow: null,
     __sshNote: null,
 
+    /** Sürekli izleme denetimlerinin anlık yoklanabildiği cihazlar: yoklama betiği yalnız katalogdaki ailelerde çalışır (Linux). */
+    __probeable(devices) {
+      const P = ankamon.ui.devices.Platforms;
+      const fn = (P.catalog().functions || []).find(f => (f.jobs || []).includes("anomaly_scan"));
+      return fn ? devices.filter(b => P.familyOf(b) in (fn.impl || {})) : devices;
+    },
+
     __updateButton() {
       const devices = (this.__devices || []).filter(b => this.__checked.has(b.id));
       const offline = devices.filter(b => !b.online).length;
-      this.__selCount.setValue(`${devices.length} cihaz seçili` +
-        (offline ? ` (${offline} tanesi çevrim dışı — taranamaz)` : ""));
+      const fullOnly = devices.length - this.__probeable(devices).length;
+      const notes = [offline ? `${offline} tanesi çevrim dışı — taranamaz` : "",
+        fullOnly && this.__selectedKinds().length ? `${fullOnly} tanesinde yalnız tam denetim yapılabilir` : ""].filter(Boolean);
+      this.__selCount.setValue(`${devices.length} cihaz seçili` + (notes.length ? ` (${notes.join("; ")})` : ""));
       const kinds = this.__selectedKinds().length + (this.__sshSelected() ? 1 : 0);
       // Bu Tara'nın Tam SSH denetimi sürerken de (yoklama bitmiş olsa bile) düğme "Taranıyor…" kalır.
       const running = (this.__job && ["queued", "running"].includes(this.__job.status)) || this.__stepRunning;
       this.__scanButton.set({
-        enabled: this.__canScan && !running && devices.length > 0 && kinds > 0,
+        enabled: this.__canScan && !running && devices.length > 0 && kinds > 0 && (this.__sshSelected() || fullOnly < devices.length),
         // "7 cihazda 9 denetim yap" (kullanıcı isteği 2026-11-24) — seçim değiştikçe güncellenir.
         label: running ? "Taranıyor…" : `${devices.length} cihazda ${kinds} denetim yap`,
         toolTipText: this.__canScan ? null : "Denetim başlatma yetkiniz yok (Sağlık ▸ Denetle: yalnız Görür). Sonuçları aşağıda görebilirsiniz."
@@ -548,9 +560,10 @@ qx.Class.define("ankamon.ui.anomaly.Scan", {
         this.__sshRow.setVisibility("excluded");
       }
       let res = null;
-      if (kinds.length) {
+      const probeIds = this.__probeable((this.__devices || []).filter(b => this.__checked.has(b.id))).map(b => b.id);
+      if (kinds.length && probeIds.length) {
         try {
-          res = await ankamon.io.Api.post("/jobs", { type: "anomaly_scan", device_ids: ids, kinds });
+          res = await ankamon.io.Api.post("/jobs", { type: "anomaly_scan", device_ids: probeIds, kinds });
         } catch (e) {
           ankamon.ui.Dialog.error(e);
         }

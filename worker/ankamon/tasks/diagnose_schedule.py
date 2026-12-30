@@ -54,6 +54,7 @@ import os
 import time
 
 from .. import activity, platforms
+from ..executor import diagnose
 
 log = logging.getLogger(__name__)
 
@@ -111,9 +112,11 @@ def _interval(conn) -> float:
     return days * 86400 if days > 0 else INTERVAL_SECONDS
 
 
-def _auto_diagnose_families() -> list[str]:
-    """Sorun tespitinin uygulaması olan işletim sistemi aileleri (katalog; eklenti aile eklerse kendiliğinden girer)."""
-    return [family for family in platforms.catalog()["families"] if platforms.job_supported("diagnose", family)]
+def _auto_diagnose_families(disabled=frozenset()) -> list[str]:
+    """Sorun tespitinin uygulaması olan işletim sistemi aileleri (katalog; eklenti aile eklerse kendiliğinden girer). Eklentisi kapalı
+    aile sıraya konmaz: worker kataloğu kapalı eklentiyi de içerir (backend DiagnoseApi::autoDiagnoseFamilies'te yalnız etkinler)."""
+    return [family for family in platforms.catalog()["families"]
+            if platforms.job_supported("diagnose", family) and diagnose.supported(family, disabled)]
 
 
 def run(conn) -> None:
@@ -134,7 +137,7 @@ def run(conn) -> None:
            WHERE b.online AND b.ip IS NOT NULL AND NOT b.asset_only
              AND COALESCE(device_os_family(b.id), %s) = ANY(%s::text[])
            GROUP BY b.id""",
-        (platforms.catalog().get("default_family", "linux"), _auto_diagnose_families()),
+        (platforms.catalog().get("default_family", "linux"), _auto_diagnose_families(platforms.disabled_extensions(conn))),
     ).fetchall()
     now = time.time()
     due = [(r["id"], now - (r["last"] or 0)) for r in rows

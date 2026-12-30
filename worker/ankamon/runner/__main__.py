@@ -1025,8 +1025,10 @@ def _run_job(job) -> None:
                         ev.add("info", "Denetleniyor…")
                         ev.flush()
                         try:
-                            steps = target_steps.TargetSteps(wconn, job["id"], t["device_id"], diagnose.STEP_COUNT)
-                            result = diagnose.run(wconn, t, user, password, steps=steps)
+                            steps = target_steps.TargetSteps(wconn, job["id"], t["device_id"],
+                                                             diagnose.step_count(families[t["device_id"]], disabled))
+                            result = diagnose.run(wconn, dict(t, family=families[t["device_id"]], disabled=disabled), user, password,
+                                                  steps=steps)
                         except Exception as e:  # bir cihazın hatası diğerlerinin taramasını düşürmesin
                             log.exception("bakım taraması: cihaz %s", t["device_id"])
                             result = {"status": "failed", "rc": None, "output": f"Denetim hatası: {e}"}
