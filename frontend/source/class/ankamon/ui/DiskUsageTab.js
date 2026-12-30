@@ -37,7 +37,7 @@
  *   noun     {String}   onay metninde kayıt türü, ör. "istemci log kaydı"
  *   columns  {Array}    _createTable sütunları (kimlik sütunu hariç)
  *   load     {Function} async () => {rows, info} — rows: [{name, n, bytes, estimated, deletable,
- *                       all?, group?, groupAll?, cells}] (cells: columns ile aynı sırada), info: durum satırı metni
+ *                       all?, group? (tek ya da dizi), groupAll?, cells}] (cells: columns ile aynı sırada), info: durum satırı metni
  *   remove   {Function} async row => silinen kayıt sayısı
  *   onDeleted{Function?} silme bittikten sonra (ör. arkadaki log grid'ini tazelemek için)
  *   download {Function?} row => indirme adresi, birden çok dosyada [{url, name}] (yoksa null) — eklenti sekmeleri; çekirdek
@@ -282,7 +282,7 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
       const candidates = selected.filter(r => r.n > 0 && this.__urls(r).length > 0);
       const all = candidates.find(r => r.all);
       const groups = new Set(candidates.filter(r => r.groupAll).map(r => r.groupAll));
-      return all ? [all] : candidates.filter(r => r.groupAll || !groups.has(r.group));
+      return all ? [all] : candidates.filter(r => r.groupAll || ![].concat(r.group).some(g => groups.has(g)));
     },
 
     /** Satırın indirme adresleri: [{url, name}]; indirilemeyen satırda boş. */
@@ -321,7 +321,7 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
       const candidates = selected.filter(r => r.deletable && r.n > 0);
       const all = candidates.find(r => r.all);
       const groups = new Set(candidates.filter(r => r.groupAll).map(r => r.groupAll));
-      const toDelete = all ? [all] : candidates.filter(r => r.groupAll || !groups.has(r.group));
+      const toDelete = all ? [all] : candidates.filter(r => r.groupAll || ![].concat(r.group).some(g => groups.has(g)));
       if (!toDelete.length) {
         return;
       }

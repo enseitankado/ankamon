@@ -23,13 +23,14 @@
 # korunmalıdır; değiştirilmiş sürüm ağ üzerinden hizmet olarak sunulursa
 # kullanıcılarına kaynak kodu sunulmalıdır (AGPLv3 madde 4, 5, 7(b) ve 13).
 
-"""Ana makinenin takılı diskleri (Sistem ▸ Yedekler ▸ Kopya yeri ▸ «Takılı disk»; kullanıcı isteği 2026-12-30).
+"""Ana makinenin takılı diskleri (Sistem ▸ Yedekler ▸ Kopya yeri ▸ «Takılı disk» ve Harici disk; kullanıcı isteği 2026-12-30).
 
 Konteyner ana makinenin disklerini göremez. İstek <hostctl>/disk-request dosyasına düşer (systemd ankamon-disk.path), yanıt
 disk-result'a yazılır; ikisi de JSON'dur ve «id» ile eşleşir:
 
   {"id", "op": "list"}            → {"id", "ok": true, "diskler": [{kimlik, ad, etiket, boyut, bicim, baglanti, engel}]}
   {"id", "op": "mount", "kimlik"} → disk çalışan Ankamon konteynerinde /mnt/ankamon-disk/<kimlik> altında görünür
+  {"id", "op": "health", "kimlik"} → {"id", "ok": true, "metin", "tur"} — smartctl çıktısı; Ankamon yorumlar (anomaly/disk_health.py)
 
 Ankamon'un, sistemin ya da takas alanının bulunduğu disk hiç listelenmez ve bağlanmaz. Disk ana makinede bağlı kalmaz: dosya sistemi
 kısa süre bağlanır, bağın kopyası konteynere taşınır (open_tree + move_mount, çekirdek 5.2+), ana makinedeki bağ hemen çözülür. Böylece
@@ -38,11 +39,14 @@ Kuran: scripts/ankamon-yardimci-kur.sh. Bağımsız değişken: <hostctl dizini>
 """
 
 import ctypes
+import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 KIMLIK = re.compile(r"[0-9A-Za-z-]{4,64}")
 HEDEF = "/mnt/ankamon-disk"      # konteynerin içinde
@@ -65,7 +69,7 @@ def calistir(*komut, sure=60):
 
 def agac():
     """lsblk ağacı; eski util-linux MOUNTPOINTS bilmez, gerek de yok."""
-    r = calistir("lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,SIZE,FSTYPE,LABEL,UUID,MODEL,VENDOR,TRAN,RM,RO")
+    r = calistir("lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,SIZE,FSTYPE,LABEL,UUID,MODEL,VENDOR,TRAN,RM,RO,ROTA")
     if r.returncode:
         raise Hata("Diskler okunamadı: " + (r.stderr.strip() or "lsblk çalışmadı")[:200])
     return json.loads(r.stdout).get("blockdevices") or []
@@ -120,7 +124,7 @@ def diskler(veri, agaci=None, sistem=None):
                 engel = "Yazmaya karşı korumalı"
             out.append({"kimlik": b.get("uuid") or "", "ad": model[:60] or "Disk", "etiket": (b.get("label") or "")[:60], "boyut": boyut,
                         "bicim": BICIMLER.get(fs, fs), "baglanti": "USB" if disk.get("tran") == "usb" or disk.get("rm") else "dahili",
-                        "engel": engel, "path": b["path"], "fs": fs})
+                        "engel": engel, "path": b["path"], "fs": fs, "disk": disk["path"], "doner": bool(disk.get("rota"))})
     kimlikler = [d["kimlik"] for d in out]
     for d in out:
         if not d["engel"] and kimlikler.count(d["kimlik"]) > 1:
@@ -212,6 +216,44 @@ def bagla(kimlik, veri):
     return None
 
 
+def smartctl(veri):
+    """(program, geçici dizin): kurulu smartctl; yoksa Ankamon'un kendi SMART önbelleğindeki paketten açılan. Sisteme bir şey kurulmaz."""
+    yol = shutil.which("smartctl", path="/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/sbin:/usr/local/bin")
+    if yol:
+        return yol, None
+    mimari = calistir("dpkg", "--print-architecture").stdout.strip() if shutil.which("dpkg") else ""
+    paketler = sorted(glob.glob(f"{veri}/smart-cache/apt/*/*/{mimari}/smartmontools_*_{mimari}.deb")) if mimari else []
+    if not paketler:
+        return None, None
+    gecici = tempfile.mkdtemp(prefix="ankamon-smart-")
+    calistir("dpkg-deb", "-x", paketler[-1], gecici)
+    yol = f"{gecici}/usr/sbin/smartctl"
+    return (yol if os.access(yol, os.X_OK) else None), gecici
+
+
+def saglik(kimlik, veri):
+    """Diskin SMART verisi. USB kutular köprü türü ister: önce kendiliğinden, tanınmazsa SAT ile denenir."""
+    disk = next((d for d in diskler(veri) if d["kimlik"] == kimlik), None)
+    if disk is None:
+        raise Hata("takılı değil")
+    yol, gecici = smartctl(veri)
+    try:
+        if not yol:
+            raise Hata("sunucuda SMART aracı yok (smartmontools)")
+        metin = ""
+        for tur in ([], ["-d", "sat"], ["-d", "sat,12"]):
+            try:
+                metin = calistir(yol, "-a", *tur, disk["disk"], sure=25).stdout
+            except subprocess.TimeoutExpired:
+                raise Hata("disk yanıt vermedi") from None
+            if "SMART overall-health" in metin or "SMART Health Status" in metin:
+                break
+        return {"metin": metin[:60000], "tur": "HDD" if disk["doner"] else "SSD"}
+    finally:
+        if gecici:
+            shutil.rmtree(gecici, ignore_errors=True)
+
+
 def main():
     ctl = sys.argv[1].rstrip("/")
     veri = os.path.dirname(ctl)
@@ -226,10 +268,12 @@ def main():
     yanit = {"id": str(istek.get("id", ""))[:64]}
     try:
         if istek.get("op") == "list":
-            yanit |= {"ok": True, "diskler": [{k: v for k, v in d.items() if k not in ("path", "fs")} for d in diskler(veri)]}
+            yanit |= {"ok": True, "diskler": [{k: v for k, v in d.items() if k not in ("path", "fs", "disk")} for d in diskler(veri)]}
         elif istek.get("op") == "mount" and KIMLIK.fullmatch(str(istek.get("kimlik", ""))):
             bagla(istek["kimlik"], veri)
             yanit["ok"] = True
+        elif istek.get("op") == "health" and KIMLIK.fullmatch(str(istek.get("kimlik", ""))):
+            yanit |= {"ok": True, **saglik(istek["kimlik"], veri)}
         else:
             raise Hata("Geçersiz istek")
     except (Hata, OSError, ValueError, subprocess.SubprocessError) as e:

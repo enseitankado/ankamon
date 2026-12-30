@@ -53,9 +53,9 @@ qx.Class.define("ankamon.ui.backup.RestoreTab", {
     this.__get = T.button("İndir", "download");
     this.__get.addListener("execute", () => this.__download());
     this.__file = T.button("Yedek dosyasından dön…", "upload");
-    this.__file.addListener("execute", () => ankamon.ui.backup.UploadWindow.open((stamp, phrase) => this.__opened(stamp, phrase)));
+    this.__file.addListener("execute", () => ankamon.ui.backup.UploadWindow.open((stamp, phrase) => this.fetched_(stamp, phrase)));
     this.__away = T.button("Kopya yerinden al…", "server");
-    this.__away.addListener("execute", () => ankamon.ui.backup.SourceWindow.open(page, this.__data.restore, (stamp, phrase) => this.__opened(stamp, phrase)));
+    this.__away.addListener("execute", () => ankamon.ui.backup.SourceWindow.open(page, this.__data.restore, (stamp, phrase) => this.fetched_(stamp, phrase)));
     [this.__go, this.__get, this.__file, this.__away].forEach(b => bar.add(b));
     this.add(bar);
 
@@ -244,7 +244,7 @@ qx.Class.define("ankamon.ui.backup.RestoreTab", {
         await ankamon.ui.backup.SourceWindow.wait(stamp, percent => !gone && text.setValue(`${ankamon.ui.JobSpinner.html()} Getiriliyor… %${percent}`), () => gone);
         if (!gone) {
           win.close();
-          this.__opened(stamp, null);
+          this.fetched_(stamp, null);
         }
       } catch (e) {
         if (!gone) {
@@ -255,7 +255,7 @@ qx.Class.define("ankamon.ui.backup.RestoreTab", {
     },
 
     /** Getirilen ya da yüklenen yedek listeye girince onay penceresi açılır. */
-    async __opened(stamp, phrase) {
+    async fetched_(stamp, phrase) {
       if (phrase) {
         this.__phrases[stamp] = phrase;
       }

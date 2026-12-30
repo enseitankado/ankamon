@@ -89,6 +89,8 @@ final class BackupsApi
             // Bölüm bölüm yedek durumu, kopya yeri, kurtarma parolası ve son geri dönüş (Core\RestoreOps; işlemler: Api\RestoreApi).
             'sections' => BackupSections::all($points),
             'restore' => RestoreOps::overview($owner),
+            // Harici diskteki yedekleme noktalarının kısa durumu (kullanıcı isteği 2026-12-30; ayrıntısı Api\BackupDisksApi).
+            'disks' => BackupDisksApi::summary(),
             'owner' => $owner,
             'next' => BackupPolicy::nextFull($policy),
             'late' => BackupPolicy::lateSeconds($policy),

@@ -39,7 +39,7 @@ import subprocess
 import sys
 import time
 
-from . import (REQ_DIR, STAMP, RestoreError, container_id, disks, engine, extensions, folders, lockbox, nobody_gid, offsite, overview, package, points, prepare_dirs,
+from . import (REQ_DIR, STAMP, RestoreError, container_id, diskpoints, disks, engine, extensions, folders, lockbox, nobody_gid, offsite, overview, package, points, prepare_dirs,
                read_json, write_json)
 from .status import Progress, expire, journal, publish
 
@@ -111,6 +111,22 @@ def _fetch(req: dict) -> None:
     write_json(overview.FETCH, state)
 
 
+def _disk_send(req: dict) -> None:
+    """«Şimdi gönder» ve yeni kurulan nokta: bekleme süresine bakılmaz."""
+    try:
+        diskpoints.send(diskpoints.row(req["disk_no"]))
+        diskpoints.scan()
+    except RestoreError as e:   # sonuç noktanın durumunda da yazar
+        log.warning("harici disk: %s", e)
+
+
+def _disk_save(req: dict) -> dict:
+    reply = diskpoints.save(req)
+    req["yeni"] = not req.get("disk_no")
+    req["disk_no"] = reply["disk_no"]
+    return reply
+
+
 # işlem → (eşzamanlı yanıt veren işlev, ardından süren iş)
 OPS = {
     "phrase-set": (_phrase_set, lambda req: offsite.send(True)),
@@ -120,6 +136,15 @@ OPS = {
     "browse": (offsite.browse, None),
     "folders": (folders.folders, None),
     "disks": (lambda req: {"diskler": disks.listing()}, None),
+    # Sistem ▸ Yedekler ▸ Harici disk (diskpoints.py)
+    "disk-scan": (diskpoints.scan, None),
+    "disk-files": (diskpoints.files, None),
+    "disk-save": (_disk_save, lambda req: _disk_send(req) if req["yeni"] else None),
+    "disk-remove": (diskpoints.remove, None),
+    "disk-send": (lambda req: {"disk_no": diskpoints.row(req.get("disk_no"))["id"]}, _disk_send),
+    "disk-inventory": (diskpoints.inventory, None),
+    "disk-delete": (diskpoints.delete, None),
+    "disk-put-back": (diskpoints.put_back, None),
     "fetch": (lambda req: {}, _fetch),
     "package": (_package, None),
     "open-upload": (_open_upload, None),
@@ -191,6 +216,10 @@ def main(argv: list[str]) -> int:
         overview.write()
         offsite.send()
         overview.write()
+        try:
+            diskpoints.turn()
+        except Exception:  # noqa: BLE001 — diskler okunamasa da sonraki turda yeniden denenir
+            log.exception("harici disklere bakılamadı")
         return 0
     if command == "init":
         prepare_dirs()
@@ -198,6 +227,7 @@ def main(argv: list[str]) -> int:
         copy = read_json(offsite.COPY_STATE)
         if copy.pop("suruyor", None):   # gönderirken kapanmış
             write_json(offsite.COPY_STATE, copy)
+        diskpoints.settle_interrupted()
         overview.write()
         log.info("hazır (%s)", container_id()[:8])
         return 0

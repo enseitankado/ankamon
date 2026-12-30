@@ -36,6 +36,7 @@ backup.sh ve storage-ops.sh çağırır (root):
   ozet <dizin>                           {"noktalar": […], "korunan": […]} (summary.sh)
   korunan <dizin>                        silinemeyecek dosya adları (son sağlam nokta)
   artik <dizin>                          dosyası kalmamış bildirimleri siler
+  diger <dizin>                          dökümler dışında yedeklerin diskte kapladığı yer, özetin "diger" alanı
   durum <dosya>                          önceki açılışın son sonuçları, kabuk ataması olarak
 """
 
@@ -374,6 +375,45 @@ def ozet(dizin: str) -> dict:
     return {"noktalar": noktalar, "korunan": korunan(dizin)}
 
 
+# ------------------------------------------------------------------ Disk kullanımı ▸ Yedekler: dökümlerin dışında kalanlar
+
+EV_DIZINLERI = "/data/home-backups"
+GERI_DONUS = "/data/restore"
+LISTEDE = (".dump", ".tar.gz")   # summary.sh'ın "files" listesine aldıkları
+
+
+def yer(yol: str) -> int:
+    """Dosyanın ya da ağacın diskte kapladığı bayt (bağlantılar izlenmez)."""
+    if os.path.islink(yol) or not os.path.isdir(yol):
+        try:
+            return os.lstat(yol).st_size
+        except OSError:
+            return 0
+    return sum(yer(os.path.join(kok, ad)) for kok, _, adlar in os.walk(yol) for ad in adlar)
+
+
+def diger(dizin: str) -> list[dict]:
+    """Yedeklerin özet listesinde olmayan her şeyi: nokta bildirimleri, tanınmayan dosyalar, ev dizini yedekleri, geri dönmek
+    için açılan yedekler (kullanıcı isteği 2026-12-30: Disk kullanımı'nda Sistem ▸ Yedekler'in bütün dosyaları görünsün)."""
+    out = []
+
+    def ekle(tur: str, ad: str, yol: str) -> None:
+        try:
+            zaman = int(os.stat(yol).st_mtime)
+        except OSError:
+            return   # bu arada silindi
+        out.append({"tur": tur, "name": ad, "bytes": yer(yol), "mtime": zaman})
+
+    for ad in sorted(os.listdir(dizin)):
+        if not ad.endswith(LISTEDE) and ad != "son-sonuclar.json" and os.path.isfile(os.path.join(dizin, ad)):
+            ekle("nokta" if damgasi(ad, "nokta", "json") else "other", ad, os.path.join(dizin, ad))
+    for tur, kok in (("home", EV_DIZINLERI), ("opened", f"{GERI_DONUS}/acilan"), ("opened", f"{GERI_DONUS}/gelen"), ("opened", f"{GERI_DONUS}/is")):
+        for ad in sorted(os.listdir(kok)) if os.path.isdir(kok) else []:
+            if tur != "home" or re.fullmatch(r"job-[0-9]+", ad):
+                ekle(tur, ad, os.path.join(kok, ad))
+    return out
+
+
 # ------------------------------------------------------------------ son sonuçlar (yeniden başlatınca silinmesin)
 
 def durum(dosya: str) -> list[str]:
@@ -403,6 +443,8 @@ def main(a: list[str]) -> int:
         print("\n".join(korunan(a[1])))
     elif komut == "artik":
         print("\n".join(artik(a[1])))
+    elif komut == "diger":
+        print(json.dumps({"diger": diger(a[1])}, ensure_ascii=False)[1:-1])
     elif komut == "durum":
         print("\n".join(durum(a[1])))
     else:

@@ -49,6 +49,8 @@ LOCKS = "/run/ankamon"
 ID = re.compile(r"[0-9A-Za-z-]{4,64}")
 WAIT = 60        # yavaş ya da uyuyan disk açılana dek (sn)
 MOUNT_WAIT = 200
+HEALTH_WAIT = 90
+HELPER = 2       # gereken yardımcı sürümü (scripts/ankamon-yardimci-kur.sh disk-helper'a yazar); 2: disk sağlığı
 UNAVAILABLE = "Takılı diskler bu sunucuda henüz kullanılamıyor. Sistem ▸ Güncelle'den Ankamon'u güncelleyip yeniden deneyin."
 
 
@@ -69,9 +71,18 @@ def _write(name: str, text: str) -> None:
     os.replace(path + ".tmp", path)
 
 
+def _helper_version() -> int:
+    try:
+        with open(f"{HOSTCTL}/disk-helper", encoding="ascii", errors="replace") as f:
+            return int(f.read().strip() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
 def ensure_helper() -> None:
-    """Yardımcı yoksa ana makineye kurdurur; kuramıyorsa kullanıcıya ne yapacağını söyler."""
-    if os.path.exists(f"{HOSTCTL}/disk-helper"):
+    """Yardımcı yoksa ya da eskiyse ana makineye kurdurur; kuramıyorsa kullanıcıya ne yapacağını söyler. Eski sürüm varsa onunla sürülür:
+    kopya gönderimi yalnız sağlık okunamıyor diye durmaz."""
+    if _helper_version() >= HELPER:
         return
     try:
         with open(f"{HOSTCTL}/features", encoding="utf-8") as f:
@@ -121,6 +132,21 @@ def listing() -> list[dict]:
     if not reply.get("ok"):
         raise RestoreError(str(reply.get("hata") or "Diskler okunamadı."))
     return reply["diskler"]
+
+
+def health(ident: str) -> dict:
+    """Diskin SMART özeti: {duzey: ok | info | warn | bad | yok, omur: kalan ömür % (SSD), ozet, sicaklik, saat, tur}. Okunamazsa duzey «yok»."""
+    from ..anomaly import disk_health
+    mount_point(ident)
+    reply = _ask("health", HEALTH_WAIT, kimlik=ident)
+    if not reply.get("ok"):
+        return {"duzey": "yok", "ozet": f"Disk sağlığı okunamadı: {reply.get('hata') or 'yanıt yok'}."}
+    result = disk_health.analyze("═══ disk ═══\n" + str(reply.get("metin") or ""))
+    disk = result["disks"][0] if result["disks"] else {}
+    if not result["readable"]:
+        return {"duzey": "yok", "ozet": "Bu disk sağlık bilgisi vermiyor. USB belleklerin ve bazı USB kutuların çoğunda böyledir; arıza göstergesi değildir.", "tur": reply.get("tur")}
+    return {"duzey": result["level"], "omur": disk.get("life_left"), "ozet": disk.get("summary") or "", "sicaklik": disk.get("temp"),
+            "saat": disk.get("hours"), "tur": reply.get("tur")}
 
 
 def title(disk: dict) -> str:

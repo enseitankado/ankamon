@@ -308,7 +308,8 @@ qx.Class.define("ankamon.ui.DiskUsageHelp", {
             rows: [
               ["Ne?", "Ankamon'un kendi yedekleri. Tam yedek ayarları, kayıtları, logları, ölçümleri ve dosyaları birlikte alır, alınınca açılıp denetlenir. " +
                 "Yapılandırma yedeği daha sık alınır; log ve sensör verisi içermez."],
-              ["Nerede?", "Bu bilgisayarın diskinde. Başka yerdeki kopyalar burada listelenmez."],
+              ["Başka neler var?", "Güncellemeden önce alınan yedekler, cihazlardan alınan ev dizini yedekleri ve geri dönmek için açılmış yedekler de bu listededir."],
+              ["Nerede?", "Bu bilgisayarın diskinde. Başka yerdeki ve harici diskteki kopyalar burada listelenmez; onlar Sistem ▸ Yedekler'dedir."],
               ["Silme", "Bir yedeğin parçaları birlikte silinir. En yeni sağlam yedek silinemez."],
               ["İndirme", "Yalnız ankamon hesabıyla, kurtarma parolasıyla kilitli tek dosya olarak."]
             ],

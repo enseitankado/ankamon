@@ -147,10 +147,13 @@ qx.Class.define("ankamon.ui.backup.StatusTab", {
       const newest = points.find(p => !p.ileri) || points[0];
       const damaged = newest && !newest.saglam ? newest.ileti || "denetimden geçmedi" : "";
       const reason = failed ? T.reason(last.message) : damaged && "son yedek denetimden geçmedi (ayrıntısı Geri dön sekmesinde)";
-      const copied = points.find(p => p.damga === copy.son_damga);
-      const copyLate = !!good && !!copy.son_damga && good.alindi - (copied ? copied.alindi : copy.son_zaman || 0) > this.__copyLate(data);
+      // Kopya yeri ve harici diskler birlikte: en yeni kopya hangisindeyse o sayılır (damgalar sıralanabilir metin).
+      const disks = data.disks.filter(d => d.stamp && d.stamp > (copy.son_damga || "")).sort((a, b) => (a.stamp < b.stamp ? 1 : -1));
+      const newestCopy = disks.length ? disks[0].stamp : copy.son_damga;
+      const copied = points.find(p => p.damga === newestCopy);
+      const copyLate = !!good && !!newestCopy && good.alindi - (copied ? copied.alindi : (disks.length ? disks[0].at : copy.son_zaman) || 0) > this.__copyLate(data);
       const when = good ? T.dateAgo(good.alindi) : "yok";
-      let [tone, title, text] = ["ok", "Verileriniz güvende", `Son yedek: ${when} · Başka yerdeki kopya: ${T.stamp(copy.son_damga)}`];
+      let [tone, title, text] = ["ok", "Verileriniz güvende", `Son yedek: ${when} · Başka yerdeki kopya: ${T.stamp(newestCopy)}`];
       if (!data.restore.hazir) {
         [tone, title, text] = ["info", "Yedek durumu okunamıyor", "Yedekleme hizmeti yanıt vermiyor. Sistem ▸ Altyapı ▸ Servisler'e bakın."];
       } else if (!data.policy.full.enabled) {
@@ -159,11 +162,11 @@ qx.Class.define("ankamon.ui.backup.StatusTab", {
         [tone, title, text] = ["bad", "Yedek alınamıyor", `Son sağlam yedek: ${when}. Neden: ${reason || `yedekleme ${T.days(good.alindi)} gündür çalışmadı`}.`];
       } else if (!good) {
         [tone, title, text] = ["info", "Henüz yedek yok", `İlk yedek kendiliğinden alınacak: ${T.date(data.next)}`];
-      } else if (!target) {
+      } else if (!target && !data.disks.length) {
         [tone, title, text] = ["warn", "Yedek var, ama yalnız bu bilgisayarda", `Son yedek: ${when}. Bu bilgisayar bozulursa yedekler de kaybolur.`];
-      } else if (!copy.son_damga || copyLate || (copy.ilk_hata && now - copy.ilk_hata > this.__copyLate(data))) {
-        [tone, title, text] = ["warn", copy.son_damga ? "Yedek var, ama başka yerdeki kopya eski" : "Yedek var, ama başka yerde kopyası henüz yok",
-          `Son yedek: ${when} · Son kopya: ${T.stamp(copy.son_damga)}`];
+      } else if (!newestCopy || copyLate || (!disks.length && copy.ilk_hata && now - copy.ilk_hata > this.__copyLate(data))) {
+        [tone, title, text] = ["warn", newestCopy ? "Yedek var, ama başka yerdeki kopya eski" : "Yedek var, ama başka yerde kopyası henüz yok",
+          `Son yedek: ${when} · Son kopya: ${T.stamp(newestCopy)}`];
       }
       if (running) {
         const names = { config: "ayarlar ve kayıtlar", full: "bütün veriler", files: "dosyalar", denetim: "denetleniyor" };
@@ -183,7 +186,15 @@ qx.Class.define("ankamon.ui.backup.StatusTab", {
         this.__card("away", "info", "Şu an okunamıyor.", []);
         return;
       }
+      const disks = data.disks.map(d => `<b>${T.esc(d.name)}</b> (harici disk)<br>` + (d.running ? `Gönderiliyor, %${d.percent || 0}`
+        : `${d.stamp ? `sonuncusu ${T.stamp(d.stamp)}` : "henüz yedek yok"}${d.paused ? " · durduruldu" : ""}`)).join("<br>");
+      const open = data.disks.length ? [["Harici diskler", null, () => this.__page.openWith({ tab: "disk" })]] : [];
       const edit = () => ankamon.ui.backup.TargetWindow.open(data.restore, () => this.__page.refresh());
+      if (!target && disks) {
+        this.__card("away", data.disks.some(d => d.stamp && !d.paused) ? "ok" : "warn", disks,
+          open.concat(owner ? [["Kopya yeri ekle…", "Ağdaki bir bilgisayara ya da ağ diskine de her yedekten sonra kendiliğinden kopya gönderilir.", edit]] : []));
+        return;
+      }
       if (!target) {
         this.__card("away", "warn", "Kopya yok. Bu bilgisayar bozulur ya da çalınırsa yedekler de gider." + (owner ? "" : ` ${T.OWNER_ACTION}`),
           owner ? [["Kopya yeri ekle…", "Ağdaki bir bilgisayara, ağ diskine ya da takılı bir USB diske her yedekten sonra kendiliğinden kopya gönderilir.", edit]] : []);
@@ -205,7 +216,7 @@ qx.Class.define("ankamon.ui.backup.StatusTab", {
       } else if (!copy.son_damga) {
         [tone, text] = ["info", `${place}<br>İlk kopya gönderilmeyi bekliyor.`];
       }
-      this.__card("away", tone, text, buttons);
+      this.__card("away", tone, disks ? `${text}<br>${disks}` : text, buttons.concat(open));
     },
 
     __phrase(data) {

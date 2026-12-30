@@ -22,5 +22,7 @@ SUMMARY=/run/ankamon/backups.json
     done
     # Yedek noktaları ve silinemeyecek dosyalar (bkz. yedek_noktasi.py ozet)
     noktalar=$(python3 "$(dirname "$0")/yedek_noktasi.py" ozet "$DIR") || noktalar='"noktalar":[],"korunan":[]'
-    printf '],%s}\n' "$noktalar"
+    # Dökümlerin dışındakiler: ev dizini yedekleri, geri dönmek için açılanlar, tanınmayanlar (yedek_noktasi.py diger)
+    diger=$(python3 "$(dirname "$0")/yedek_noktasi.py" diger "$DIR") || diger='"diger":[]'
+    printf '],%s,%s}\n' "$noktalar" "$diger"
 } > "$SUMMARY.tmp" && chmod 644 "$SUMMARY.tmp" && mv "$SUMMARY.tmp" "$SUMMARY"

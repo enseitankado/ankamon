@@ -30,7 +30,8 @@
 # /run/ankamon/storage-ops/<kimlik>.req dosyasına yazar, bu döngü (root) 2 sn'de bir okur, adları KATI
 # desenlerle doğrular (yalnız bilinen dosya/klasör adları — yol, joker kabul edilmez), siler ve silinen
 # adedi <kimlik>.done'a yazar (bkz. backend Core\Storage::rootRequest). İstek biçimi:
-#   1. satır: hedef — "backups", "logqueue" ya da "export" (indirme dosyası hazırla — bkz. export_files)
+#   1. satır: hedef — "backups", "homebackups", "logqueue" ya da "export" (indirme dosyası hazırla — bkz. export_files)
+#   homebackups: satır başına görev dizini (job-<sayı>) ya da "*" (cihazların ev dizini yedekleri)
 #   backups : satır başına dosya adı (config|full|grafana-YYYYMMDD-HHMMSS.dump, files-YYYYMMDD-HHMMSS.tar.gz),
 #             "*" (tümü) ya da "<tür>:*" (o türün tümü, ör. "full:*")
 #   logqueue: "live" (rsyslog'un bekleyen disk kuyruğu — rsyslog durdurulur, ankamon_pg.* silinir,
@@ -45,7 +46,10 @@ SPOOL=/data/rsyslog
 # backend StorageExportApi); 60 dakikadan eski olanlar döngüde silinir.
 EXPORTS=/data/.exports
 # Yedek dosyası adları (bkz. docker/backup/backup.sh): veritabanı dökümleri .dump, dosya yedeği .tar.gz.
-BACKUP_RE='^(config|full|grafana|files)-[0-9]{8}-[0-9]{6}\.(dump|tar\.gz)$'
+# pre-update-…: güncelleme öncesi yedekler (install.sh); other: dizinde duran, bunlara uymayan dosyalar.
+BACKUP_RE='^((config|full|grafana|files)-[0-9]{8}-[0-9]{6}\.(dump|tar\.gz)|pre-update-[A-Za-z0-9-]+\.dump)$'
+OTHER_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+HOME_BACKUPS=/data/home-backups
 
 log() { echo "$(date '+%F %T') storage-ops: $*"; }
 
@@ -53,13 +57,19 @@ mkdir -p "$REQ" && chown nobody:nobody "$REQ" && chmod 700 "$REQ"
 rm -f "$REQ"/*.req "$REQ"/*.done "$REQ"/*.tmp
 mkdir -p "$EXPORTS" && rm -f "$EXPORTS"/* && chown root:nginx "$EXPORTS" && chmod 750 "$EXPORTS"
 
-# Bir istek satırının (ad, "*" ya da "<tür>:*") karşılık geldiği yedek dosyalarını basar.
+# Bir istek satırının (ad, "*" ya da "<tür>:*") karşılık geldiği yedek dosyalarını basar. Nokta bildirimleri ve son sonuçlar
+# buradan silinmez: bildirim, parçaları silinince kendiliğinden gider (yedek_noktasi.py artik).
 backup_files() {
     name=$1
     for f in "$BACKUPS"/*; do
         [ -f "$f" ] || continue
         b=$(basename "$f")
-        echo "$b" | grep -Eq "$BACKUP_RE" || continue
+        case "$b" in nokta-*|son-sonuclar.json|*.tmp) continue ;; esac
+        if ! echo "$b" | grep -Eq "$BACKUP_RE"; then
+            echo "$b" | grep -Eq "$OTHER_RE" || continue
+            case "$name" in "*"|"other:*"|"$b") echo "$f" ;; esac
+            continue
+        fi
         case "$name" in
             "*") echo "$f" ;;
             *:\*) case "$b" in "${name%:*}"-*) echo "$f" ;; esac ;;
@@ -79,6 +89,22 @@ delete_backups() {
         done
     done
     python3 /opt/ankamon/backup/yedek_noktasi.py artik "$BACKUPS" >/dev/null
+    sh /opt/ankamon/backup/summary.sh
+    echo "$n"
+}
+
+# homebackups isteği: cihazların ev dizini yedekleri (Yedekle/Geri al), görev dizini başına bir satır; silinen adedi basar.
+delete_home_backups() {
+    n=0
+    while read -r name; do
+        for d in "$HOME_BACKUPS"/job-*; do
+            [ -d "$d" ] && [ ! -L "$d" ] || continue
+            b=$(basename "$d")
+            echo "$b" | grep -Eq '^job-[0-9]+$' || continue
+            [ "$name" = "*" ] || [ "$name" = "$b" ] || continue
+            rm -r -f -- "$d" && n=$((n + 1)) && log "ev dizini yedeği silindi: $b" >&2
+        done
+    done
     sh /opt/ankamon/backup/summary.sh
     echo "$n"
 }
@@ -146,6 +172,7 @@ while true; do
         target=$(head -n 1 "$req")
         case "$target" in
             backups) n=$(tail -n +2 "$req" | delete_backups) ;;
+            homebackups) n=$(tail -n +2 "$req" | delete_home_backups) ;;
             logqueue) n=$(tail -n +2 "$req" | delete_logqueue) ;;
             export) n=$(tail -n +2 "$req" | export_files) ;;
             *) n=0; log "bilinmeyen hedef: $target" ;;

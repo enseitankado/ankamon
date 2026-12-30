@@ -263,13 +263,14 @@ final class RecommendationsApi
     private function backupCopy(array $user): ?array
     {
         $o = RestoreOps::overview(false);
-        if ($user['username'] !== Auth::ADMIN_USERNAME || !$o['hazir'] || !empty($o['hedef'])) {
+        if ($user['username'] !== Auth::ADMIN_USERNAME || !$o['hazir'] || !empty($o['hedef'])
+            || Db::value('SELECT 1 FROM backup_disks WHERE NOT paused LIMIT 1')) {
             return null;
         }
         return [
             'level' => 'warn',
             'title' => 'Yedeklerin başka yerde kopyası yok',
-            'text' => 'Bu bilgisayar bozulursa yedekler de kaybolur. Ağdaki bir bilgisayarı ya da ağ diskini gösterin; her yedekten sonra oraya kilitli bir kopya gönderilir.',
+            'text' => 'Bu bilgisayar bozulursa yedekler de kaybolur. Ağdaki bir bilgisayarı, ağ diskini ya da takılı bir diski gösterin; her yedekten sonra oraya kilitli bir kopya gönderilir.',
             'action' => ['type' => 'page', 'page' => 'backups', 'target' => true, 'label' => 'Kopya yeri ekle…'],
         ];
     }

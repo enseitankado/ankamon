@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # Ana makine yardımcılarını kurar/yeniler: ankamon-update (Sistem ▸ Güncelle ve Eklentiler) ve ankamon-disk (Sistem ▸ Yedekler ▸ Kopya
-# yeri ▸ «Takılı disk»; scripts/ankamon-disk-host.py).
+# yeri ▸ «Takılı disk» ve Harici disk; scripts/ankamon-disk-host.py).
 # Kullanıcı isteği 2026-12-14: son kullanıcı sunucuda komut çalıştıramaz; yardımcı yoksa Ankamon kendisi kurmalı.
 #
 #   ankamon-yardimci-kur.sh <kurulum dizini> <hostctl dizini>      (root olarak)
@@ -81,7 +81,8 @@ if [ -f "$disk_src" ] && [ -x /usr/bin/python3 ]; then
     fi
     systemctl enable ankamon-disk.path >/dev/null 2>&1 || true
     if systemctl restart ankamon-disk.path; then
-        printf '1\n' > "$dir/disk-helper" && chmod 644 "$dir/disk-helper"
+        # Sayı yardımcının sürümüdür: Ankamon daha yenisini isterse bu betiği yeniden çalıştırtır (restorepoint/disks.py HELPER).
+        printf '2\n' > "$dir/disk-helper" && chmod 644 "$dir/disk-helper"
     else
         echo "ankamon-disk.path başlatılamadı (bkz. journalctl -u ankamon-disk)." >&2
     fi

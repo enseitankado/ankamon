@@ -338,18 +338,7 @@ def save_target(req: dict) -> dict:
             with open(known_file, encoding="utf-8") as f:
                 known = f.read()
         remote = Remote(target, known_hosts=known_file)
-        remote.run("mkdir", remote.plain)
-        content = os.urandom(24).hex()
-        name = f"{remote.plain}/ankamon-deneme-{content[:8]}.txt"
-        remote.run("rcat", name, stdin=content.encode())
-        try:
-            if remote.run("cat", name).strip() != content:
-                raise RestoreError("Yazılan deneme dosyası geri okunamadı.")
-        finally:
-            try:
-                remote.run("deletefile", name)
-            except RestoreError:
-                log.warning("deneme dosyası silinemedi: %s", name)
+        probe(remote)
         free = free_bytes(remote)
     if known:
         with os.fdopen(os.open(lockbox.KNOWN_HOSTS, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
@@ -360,6 +349,22 @@ def save_target(req: dict) -> dict:
     if not old or label(old) != label(target):   # başka yer: oraya henüz hiçbir şey gönderilmedi
         write_json(COPY_STATE, {})
     return {"yer": label(target), "bos": free}
+
+
+def probe(remote: Remote) -> None:
+    """Klasörü açar, deneme dosyası yazıp geri okur ve siler."""
+    remote.run("mkdir", remote.plain)
+    content = os.urandom(24).hex()
+    name = f"{remote.plain}/ankamon-deneme-{content[:8]}.txt"
+    remote.run("rcat", name, stdin=content.encode())
+    try:
+        if remote.run("cat", name).strip() != content:
+            raise RestoreError("Yazılan deneme dosyası geri okunamadı.")
+    finally:
+        try:
+            remote.run("deletefile", name)
+        except RestoreError:
+            log.warning("deneme dosyası silinemedi: %s", name)
 
 
 def _marks(known: str) -> set[str]:
@@ -463,15 +468,26 @@ def _send_point(point: points.Point, secret: dict, state: dict) -> None:
         points.helper().bozuk_isaretle(points.BACKUPS, point.stamp, str(e))
         raise
     with reach(secret["hedef"]):
-        _send_files(saved(secret["set"]), point, secret, state)
+        remote = saved(secret["set"])
+        send_files(remote, point, lambda percent: write_json(COPY_STATE, state | {"yuzde": percent}))
+        state |= {"son_damga": point.stamp, "son_zaman": int(time.time()), "set": secret["set"]}
+        state["noktalar"] = listing(remote)
+        _prune(remote, state)
+        state["bos"] = free_bytes(remote)
 
 
-def _send_files(remote: Remote, point: points.Point, secret: dict, state: dict) -> None:
+def point_files(point: points.Point) -> list[tuple[str, str]]:
+    """Noktanın gönderilecek dosyaları: (yol, ad). Bildirim EN SON: bildirimi olan kopya tamdır."""
     from ..executor import ssh_key_jobs
     files = [(f"{point.dir}/{d['ad']}", d["ad"]) for d in point.manifest["dosyalar"]]
     if os.path.exists(ssh_key_jobs.RECOVERY):   # giriş anahtarı: hep güncel kopya (parola değiştiyse noktanın içindeki eski kalır)
         files.append((ssh_key_jobs.RECOVERY, f"{points.KEY_PART}-{point.stamp}.enc"))
-    files.append((f"{point.dir}/nokta-{point.stamp}.json", f"nokta-{point.stamp}.json"))   # EN SON: bildirimi olan kopya tamdır
+    return files + [(f"{point.dir}/nokta-{point.stamp}.json", f"nokta-{point.stamp}.json")]
+
+
+def send_files(remote: Remote, point: points.Point, report) -> None:
+    """Noktayı gönderir ve geri okuyup karşılaştırır. report(yüzde) en sık 3 saniyede bir çağrılır."""
+    files = point_files(point)
     total, done = sum(os.path.getsize(p) for p, _ in files) or 1, 0
     remote.run("mkdir", "kopya:")
     remote.run("delete", "kopya:", "--max-depth", "1", "--include", "*.partial")
@@ -480,8 +496,7 @@ def _send_files(remote: Remote, point: points.Point, secret: dict, state: dict) 
     def progress(n: int) -> None:
         if time.monotonic() - last[0] >= 3:
             last[0] = time.monotonic()
-            state["yuzde"] = min(99, int((done + n) * 50 / total))
-            write_json(COPY_STATE, state)
+            report(min(99, int((done + n) * 50 / total)))
 
     for path, name in files:
         size = os.path.getsize(path)
@@ -491,10 +506,6 @@ def _send_files(remote: Remote, point: points.Point, secret: dict, state: dict) 
         remote.settle(name)
         _compare(remote, path, name, limit, progress)
         done += size
-    state |= {"son_damga": point.stamp, "son_zaman": int(time.time()), "set": secret["set"]}
-    state["noktalar"] = listing(remote)
-    _prune(remote, state)
-    state["bos"] = free_bytes(remote)
 
 
 def _compare(remote: Remote, path: str, name: str, limit: float, progress) -> None:
@@ -534,12 +545,21 @@ def _prune(remote: Remote, state: dict) -> None:
     except Exception:  # noqa: BLE001 — ayar okunamazsa silme yapılmaz, sonraki gönderimde yeniden denenir
         log.exception("saklama günü okunamadı")
         return
-    kept = points.helper().saklanacak([n["damga"] for n in state["noktalar"]], max(MIN_KEEP, plan["copy"]["days"]), None, closed)
-    for old in [n for n in state["noktalar"] if n["damga"] not in kept]:
-        # Önce bildirim: yarıda kesilirse kalan parçalar tam nokta gibi görünmez.
-        remote.run("deletefile", f"kopya:nokta-{old['damga']}.json")
-        remote.run("delete", "kopya:", "--max-depth", "1", "--include", f"/*-{old['damga']}.*")
-    state["noktalar"] = [n for n in state["noktalar"] if n["damga"] in kept]
+    state["noktalar"] = keep_points(remote, state["noktalar"], plan["copy"]["days"], closed)
+
+
+def keep_points(remote: Remote, there: list[dict], days: int, closed: str) -> list[dict]:
+    """Saklama süresi dolan noktaları siler; kalanları döner."""
+    kept = points.helper().saklanacak([n["damga"] for n in there], max(MIN_KEEP, days), None, closed)
+    for old in [n for n in there if n["damga"] not in kept]:
+        drop_point(remote, old["damga"])
+    return [n for n in there if n["damga"] in kept]
+
+
+def drop_point(remote: Remote, stamp: str) -> None:
+    """Önce bildirim: yarıda kesilirse kalan parçalar tam nokta gibi görünmez."""
+    remote.run("deletefile", f"kopya:nokta-{stamp}.json")
+    remote.run("delete", "kopya:", "--max-depth", "1", "--include", f"/*-{stamp}.*")
 
 
 # ------------------------------------------------------------------ listeleme ve getirme (yeni bilgisayar)

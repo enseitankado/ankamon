@@ -31,6 +31,7 @@ bağlıdır. Eklenti neyi tuttuğunu ext/<ad>/backup.json ile bildirir; bu ekran
    "dirs": ["…"],              /data/ext/<ad> altındaki dosya ya da dizin adları
    "settings": ["…"],          ext.<ad>. ile başlamayan ayar anahtarları (ötekiler kendiliğinden girer)
    "after": ["<eklenti>"],     bu eklentinin kayıtları şu eklentininkilere bağlı: o döndürülürken bu da birlikte döner
+   "copies": [{"key", "title", "dir", "about", "optional"}]   Sistem ▸ Yedekler ▸ Harici disk'e gönderilebilen dizinler (restorepoint/contents.py)
    "skip": {"<tablo>": "neden", "dirs": "neden"}}   bilerek dışarıda bırakılanlar
 
 Hata: backup.json yok · göçlerin kurduğu tablo bildirilmemiş · bildirilen tablo hiçbir göçte yok · çekirdek tablosu ya da iki eklentide birden
@@ -124,6 +125,10 @@ def main(only: list[str]) -> int:
         for d in dirs:
             if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", d):
                 report(f"dirs «{d}»: /data/ext/{ext.name} altındaki tek bir ad olmalı")
+        for c in data.get("copies") or []:
+            if not isinstance(c, dict) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,40}", str(c.get("key") or "")) or not str(c.get("title") or "").strip() \
+                    or not str(c.get("about") or "").strip() or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", str(c.get("dir") or "")):
+                report(f"copies {c!r}: key (küçük harf), title, about ve /data/ext/{ext.name} altındaki tek bir dizin adı (dir) gerekli")
         if writes_files(ext) and not dirs and "dirs" not in skip:
             report(f"kod /data/ext/{ext.name} dizinini kullanıyor ama dirs boş; yedeklenmeyecekse nedenini skip.dirs'e yazın")
     for line in errors:

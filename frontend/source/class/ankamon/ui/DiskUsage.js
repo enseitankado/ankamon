@@ -37,7 +37,8 @@ qx.Class.define("ankamon.ui.DiskUsage", {
 
   statics: {
     JOB_STATUS: { queued: "Kuyrukta", running: "Çalışıyor", done: "Tamamlandı", failed: "Hatalı" },
-    BACKUP_KIND: { full: "Tam (loglar + sensör dahil)", config: "Yapılandırma", grafana: "Grafana", files: "Dosya depoları (/data)" },
+    BACKUP_KIND: { full: "Tam (loglar + sensör dahil)", config: "Yapılandırma", grafana: "Grafana", files: "Dosya depoları (/data)",
+      pre: "Güncelleme öncesi", home: "Ev dizini (cihazlardan)", nokta: "Yedek noktası kaydı", opened: "Geri dönmek için açılan", other: "Diğer" },
     /** Türün ekranında görünen kısa açıklama: ne olduğu ve neden tutulduğu (kullanıcı isteği 2026-12-30). Uzunu «?»de (ui.DiskUsageHelp). */
     ABOUT: {
       system: "Tahtaların ve bilgisayarların tuttuğu olay kayıtları: açılma, kapanma, oturum açma, hatalar. Bir cihaz sorun çıkardığında «ne oldu, ne zaman oldu?» sorusunun yanıtı burada aranır.",
@@ -52,7 +53,12 @@ qx.Class.define("ankamon.ui.DiskUsage", {
       movements: "Loglardan ayıklanan önemli olaylar: kim oturum açtı, USB takıldı mı, cihaz ne zaman kapandı. Loglar süresi dolup silinse de cihazın geçmişi burada kalır.",
       ntfy: "Telefona gönderilen uyarıların kaydı. Bir uyarının gidip gitmediği ve ne zaman gittiği buradan anlaşılır."
     },
-    BACKUP_GROUP: { full: "tam yedekler", config: "yapılandırma yedekleri", grafana: "Grafana yedekleri", files: "dosya yedekleri" },
+    BACKUP_GROUP: { full: "tam yedekler", config: "yapılandırma yedekleri", grafana: "Grafana yedekleri", files: "dosya yedekleri",
+      pre: "güncelleme öncesi yedekler", home: "ev dizini yedekleri", other: "diğer dosyalar" },
+    /** İndirilebilen türler (BackupStatsApi NAME). */
+    BACKUP_EXPORT: ["full", "config", "grafana", "files", "pre"],
+    /** Yedek noktası nasıl alındı (yedek_noktasi.py KAYNAKLAR). */
+    BACKUP_SOURCE: { plan: "planlı", elle: "elle alındı", "geri-donus": "geri dönmeden önce" },
 
     /**
      * Sekme tanımları, sayfadaki sırasıyla (bkz. page.DiskUsage). Her tanımın `mode`'u sekmenin
@@ -363,22 +369,43 @@ qx.Class.define("ankamon.ui.DiskUsage", {
         mode: "backups", size: this.__sizer("/storage/backups"), label: "Yedekler", noun: "yedek dosyası",
         columns: [
           { id: "name", label: "Dosya" },
-          { id: "kind", label: "Tür", width: 200 },
+          { id: "kind", label: "Tür", width: 200, choices: true },
+          { id: "point", label: "Yedek noktası", width: 230, choices: true },
           { id: "time", label: "Alınma zamanı", width: 170 },
           { id: "size", label: "Boyut", width: 120 }
         ],
+        // Yalnız veritabanı dökümleri ve dosya yedekleri iner (kurtarma parolasıyla kilitli); gerisi kendi ekranından.
+        download: row => row.scope && row.downloadable
+          ? `/api/storage/export?${new URLSearchParams(Object.assign({ mode: "backups" }, row.scope))}` : null,
         load: async () => {
           const data = await ankamon.io.Api.get("/storage/backups");
+          const S = ankamon.ui.DiskUsage;
+          const stampOf = name => (/^(?:full|grafana|files|nokta)-([0-9]{8}-[0-9]{6})\./.exec(name) || [])[1];
+          const points = new Map((data.points || []).map(p => [p.stamp, p]));
+          const pointName = p => `${F.dateTime(p.at)} · ${S.BACKUP_SOURCE[p.source] || p.source}`;
+          const exportable = f => S.BACKUP_EXPORT.includes(f.kind);
           // En yeni sağlam yedek noktasının dosyaları silinmez (kullanıcı isteği 2026-12-29): toplu satırların sayısına da girmez.
           const removable = data.files.filter(f => !f.protected);
           const sum = files => files.reduce((total, f) => total + f.bytes, 0);
           const rows = [{
             all: true, scope: { all: "1" }, name: "— Tüm yedekler —", n: removable.length, bytes: sum(removable),
-            estimated: false, deletable: true, cells: ["— Tüm yedekler —", "", "", F.bytes(data.total.bytes)]
+            estimated: false, deletable: true, downloadable: true, cells: ["— Tüm yedekler —", "", "", "", F.bytes(data.total.bytes)]
           }];
+          // Yedek noktaları: Sistem ▸ Yedekler'deki yedekler, orada göründükleri gibi (kullanıcı isteği 2026-12-30).
+          points.forEach((p, stamp) => {
+            const files = data.files.filter(f => stampOf(f.name) === stamp);
+            const parts = files.filter(f => f.kind !== "nokta" && f.kind !== "config");
+            const free = parts.filter(f => !f.protected);
+            const name = `— Yedek noktası ${pointName(p)} (${parts.length} dosya) —` + (free.length ? "" : "  (en yeni sağlam yedek: silinmez)");
+            rows.push({
+              groupAll: "point:" + stamp, scope: { names: parts.map(f => f.name).join(",") }, name, n: parts.length, bytes: sum(files),
+              estimated: false, deletable: free.length > 0, downloadable: true,
+              cells: [name, "Yedek noktası", pointName(p), F.dateTime(p.at), F.bytes(sum(files))]
+            });
+          });
           // Tür grupları: o türün tüm dosyalarını tek satırdan silmek için (sunucu kind= ile o anki
           // dosyaları siler).
-          Object.keys(kinds).forEach(kind => {
+          Object.keys(S.BACKUP_GROUP).forEach(kind => {
             const files = data.files.filter(f => f.kind === kind);
             if (!files.length) {
               return;
@@ -388,13 +415,20 @@ qx.Class.define("ankamon.ui.DiskUsage", {
             const name = `— Tüm ${ankamon.ui.DiskUsage.BACKUP_GROUP[kind]} (${files.length}) —`;
             rows.push({
               groupAll: kind, scope: { kind }, name, n: free.length, bytes: sum(free), estimated: false, deletable: true,
-              cells: [name, kinds[kind], F.dateTime(Math.max(...files.map(f => f.mtime))), F.bytes(bytes)]
+              downloadable: S.BACKUP_EXPORT.includes(kind), cells: [name, kinds[kind], "", F.dateTime(Math.max(...files.map(f => f.mtime))), F.bytes(bytes)]
             });
           });
-          data.files.forEach(f => rows.push({
-            group: f.kind, scope: { names: f.name }, name: f.name, n: 1, bytes: f.bytes, estimated: false, deletable: !f.protected,
-            cells: [f.protected ? `${f.name}  (en yeni sağlam yedek: silinmez)` : f.name, kinds[f.kind] || f.kind, F.dateTime(f.mtime), F.bytes(f.bytes)]
-          }));
+          const why = { nokta: "dosyaları silinince gider", opened: "süresi dolunca kendiliğinden silinir", home: "şu an alınıyor" };
+          data.files.forEach(f => {
+            const p = points.get(stampOf(f.name));
+            const name = f.job ? `Görev #${f.job}` + (f.by ? ` · ${f.by}` : "") : f.name;
+            rows.push({
+              group: [f.kind].concat(p ? ["point:" + p.stamp] : []), scope: { names: f.name }, name, n: 1, bytes: f.bytes, estimated: false,
+              deletable: !f.protected, downloadable: exportable(f),
+              cells: [f.protected ? `${name}  (${why[f.kind] || "en yeni sağlam yedek: silinmez"})` : name, kinds[f.kind] || f.kind,
+                p ? pointName(p) : "", F.dateTime(f.mtime), F.bytes(f.bytes)]
+            });
+          });
           return {
             rows,
             info: this.__info(spec, data,

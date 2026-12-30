@@ -316,6 +316,23 @@ class Noktalar(unittest.TestCase):
         self.dosya("nokta-20261229-033000.json", b"{yarim")
         self.assertEqual({"noktalar": [], "korunan": []}, yn.ozet(self.d))
 
+    def test_dokumler_disindakiler(self):
+        """Disk kullanımı ▸ Yedekler: özet listesinin görmediği her yedek (kullanıcı isteği 2026-12-30)."""
+        self.nokta("20261229-033000")
+        self.dosya("filebrowser-1.5.8-database.db", b"x" * 40)
+        self.dosya("pre-update-20261229-221914-ankamon.dump", b"x")   # özetin asıl listesinde
+        self.dosya("son-sonuclar.json", b"{}")
+        ev, geri = os.path.join(self.d, "ev"), os.path.join(self.d, "geri")
+        for yol, boy in ((f"{ev}/job-12/a.tar.gz", 70), (f"{ev}/job-12/b.tar.gz", 30), (f"{ev}/restore-3/c.tar.gz", 5), (f"{geri}/acilan/20261228-033000/full.dump", 9)):
+            os.makedirs(os.path.dirname(yol), exist_ok=True)
+            with open(yol, "wb") as f:
+                f.write(b"x" * boy)
+        with mock.patch.multiple(yn, EV_DIZINLERI=ev, GERI_DONUS=geri):
+            bulunan = {(x["tur"], x["name"]): x["bytes"] for x in yn.diger(self.d)}
+        self.assertEqual({("nokta", "nokta-20261229-033000.json"), ("other", "filebrowser-1.5.8-database.db"), ("home", "job-12"),
+                          ("opened", "20261228-033000")}, set(bulunan))
+        self.assertEqual((40, 100, 9), (bulunan["other", "filebrowser-1.5.8-database.db"], bulunan["home", "job-12"], bulunan["opened", "20261228-033000"]))
+
 
 class SonSonuclar(unittest.TestCase):
     def test_kabuk_atamasi_guvenli(self):

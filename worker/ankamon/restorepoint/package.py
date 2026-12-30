@@ -46,7 +46,7 @@ from . import BACKUPS, EXPORTS, INBOX, OPENED, STAMP, RestoreError, lockbox, off
 
 DAMAGED = "Dosya eksik ya da bozuk. Yeniden indirip deneyin."
 UPLOAD_ID = re.compile(r"[0-9a-f]{32}")
-DISK_FILE = re.compile(r"(?:config|full|grafana)-{0}\.dump|files-{0}\.tar\.gz".format(STAMP.pattern))
+DISK_FILE = re.compile(r"(?:config|full|grafana)-{0}\.dump|files-{0}\.tar\.gz|pre-update-{0}-[A-Za-z0-9-]+\.dump".format(STAMP.pattern))
 
 
 def build(source: str, stamp: str) -> str:

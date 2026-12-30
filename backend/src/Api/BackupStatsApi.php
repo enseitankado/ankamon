@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\Audit;
+use Ankamon\Core\Db;
 use Ankamon\Core\Request;
 use Ankamon\Core\Storage;
 
@@ -46,8 +47,12 @@ use Ankamon\Core\Storage;
 final class BackupStatsApi
 {
     private const SUMMARY = '/run/ankamon/backups.json';
-    public const NAME = '/^(config|full|grafana|files)-[0-9]{8}-[0-9]{6}\.(dump|tar\.gz)$/';
-    public const KINDS = ['full', 'config', 'grafana', 'files'];
+    /** Veritabanı dökümleri ve dosya yedekleri: indirilebilen ve silinebilen adlar (pre-update: güncelleme öncesi, install.sh). */
+    public const NAME = '/^(?:(?:config|full|grafana|files)-[0-9]{8}-[0-9]{6}\.(?:dump|tar\.gz)|pre-update-[0-9]{8}-[0-9]{6}-[A-Za-z0-9-]+\.dump)$/';
+    public const KINDS = ['full', 'config', 'grafana', 'files', 'pre'];
+    /** Yedek dizininde duran, yukarıdakilere uymayan dosya (ör. eski bir aracın veritabanı kopyası); yalnız silinir. */
+    private const OTHER = '/^(?!nokta-|son-sonuclar\.json$)[A-Za-z0-9][A-Za-z0-9._-]*$/';
+    private const HOME = '/^job-([0-9]{1,18})$/';
 
     public function stats(Request $request): array
     {
@@ -60,18 +65,58 @@ final class BackupStatsApi
         $protected = array_flip($data['korunan'] ?? []);
         $files = array_map(fn(array $f) => [
             'name' => (string) $f['name'],
-            'kind' => strtok((string) $f['name'], '-'), // full | config | grafana | files
+            'kind' => preg_match(self::NAME, (string) $f['name']) ? strtok((string) $f['name'], '-') : 'other', // full | config | grafana | files | pre
             'bytes' => (int) $f['bytes'],
             'mtime' => (int) $f['mtime'] * 1000,
-            'protected' => isset($protected[$f['name']]),
+            'protected' => isset($protected[$f['name']]) || !preg_match(self::OTHER, (string) $f['name']),
         ], $data['files']);
+        // Dökümlerin dışındakiler (kullanıcı isteği 2026-12-30; bkz. yedek_noktasi.py diger): nokta bildirimleri, ev dizini
+        // yedekleri, geri dönmek için açılanlar, tanınmayan dosyalar.
+        $homes = self::homeJobs(array_column(array_filter($data['diger'] ?? [], static fn($f) => $f['tur'] === 'home'), 'name'));
+        foreach ($data['diger'] ?? [] as $f) {
+            $name = (string) $f['name'];
+            $files[] = [
+                'name' => $name, 'kind' => (string) $f['tur'], 'bytes' => (int) $f['bytes'], 'mtime' => (int) $f['mtime'] * 1000,
+                'protected' => match ($f['tur']) {
+                    'home' => !empty($homes[$name]['running']),   // yedek şu an alınıyor
+                    'other' => !preg_match(self::OTHER, $name),
+                    default => true,                              // bildirim parçalarıyla, açılan yedek süresi dolunca gider
+                },
+            ] + ($homes[$name] ?? []);
+        }
         usort($files, fn($a, $b) => $b['mtime'] <=> $a['mtime']);
         return [
             'files' => $files,
+            'points' => array_map(static fn($p) => ['stamp' => $p['damga'], 'at' => (int) $p['alindi'] * 1000, 'source' => $p['kaynak'], 'healthy' => $p['saglam']], $data['noktalar'] ?? []),
             'total' => ['n' => count($files), 'bytes' => array_sum(array_column($files, 'bytes'))],
             'dir' => $data['dir'] ?? '/data/backups',
             'disk' => Storage::diskSpace(),
         ] + \Ankamon\Core\BackupPolicy::summaryFields(); // saklama günleri Sistem ▸ Yedekler planından
+    }
+
+    /** Ev dizini yedeği dizinleri (job-<görev>) → görevi başlatan, görev no ve sürüyor mu. @param list<string> $dirs */
+    private static function homeJobs(array $dirs): array
+    {
+        $ids = [];
+        foreach ($dirs as $dir) {
+            if (preg_match(self::HOME, (string) $dir, $m)) {
+                $ids[$m[1]] = (string) $dir;
+            }
+        }
+        $out = [];
+        foreach ($ids ? Db::all("SELECT j.id, u.username, j.status IN ('queued', 'running') AS running FROM jobs j LEFT JOIN users u ON u.id = j.created_by
+                                 WHERE j.id = ANY(?::bigint[])", ['{' . implode(',', array_keys($ids)) . '}']) : [] as $row) {
+            $out[$ids[$row['id']]] = ['job' => (int) $row['id'], 'by' => $row['username'], 'running' => (bool) $row['running']];
+        }
+        return $out;
+    }
+
+    /** Silinebilecek ev dizini yedekleri: şu an alınmakta olanlar dışındakiler. @return list<string> */
+    private static function homeDirs(): array
+    {
+        $dirs = array_map('basename', glob('/data/home-backups/job-*', GLOB_ONLYDIR) ?: []);
+        $jobs = self::homeJobs($dirs);
+        return array_values(array_filter($dirs, static fn($dir) => preg_match(self::HOME, $dir) && empty($jobs[$dir]['running'])));
     }
 
     /** Diskteki yedek dosyalarının adları; $kind verilirse yalnız o tür. @return list<string> */
@@ -83,39 +128,50 @@ final class BackupStatsApi
     }
 
     /**
-     * Kalıcı silme: names (virgüllü dosya adları), kind (full|config|grafana — o türün TÜM dosyaları;
+     * Kalıcı silme: names (virgüllü dosya adları; job-<görev> ev dizini yedeğidir), kind (bir türün TÜM dosyaları;
      * servis o anki dosyaları siler, arayüzdeki liste eskimiş olsa bile) ya da all=1 (TÜM yedekler). Son sağlam yedek
-     * noktasının dosyaları hiçbirinde silinmez. Geri alınamaz; audit_log'a yazılır.
+     * noktasının dosyaları hiçbirinde silinmez; süren ev dizini yedeği de. Geri alınamaz; audit_log'a yazılır.
      */
     public function delete(Request $request, array $user): array
     {
         AnomaliesApi::requireFacilityWide($user);
         $kind = $request->query('kind');
+        $homes = [];
         if ($request->query('all') === '1') {
             $names = ['*'];
+            $homes = self::homeDirs();
+        } elseif ($kind === 'home') {
+            $names = [];
+            $homes = self::homeDirs();
         } elseif ($kind !== null) {
-            if (!in_array($kind, self::KINDS, true)) {
+            if (!in_array($kind, [...self::KINDS, 'other'], true)) {
                 throw ApiError::badRequest('Geçersiz yedek türü: ' . $kind);
             }
             $names = ["$kind:*"];
         } else {
             $names = array_values(array_unique(array_filter(explode(',', (string) $request->query('names', '')))));
             foreach ($names as $name) {
-                if (!preg_match(self::NAME, $name)) {
+                if (!preg_match(self::NAME, $name) && !preg_match(self::OTHER, $name)) {
                     throw ApiError::badRequest('Geçersiz yedek dosyası adı: ' . $name);
                 }
             }
             if (!$names) {
                 throw ApiError::badRequest('Silinecek yedek seçilmedi.');
             }
+            $homes = array_values(preg_grep(self::HOME, $names));
+            $names = array_values(array_diff($names, $homes));
+            $running = array_filter(self::homeJobs($homes), static fn($job) => $job['running']);
+            if ($running) {
+                throw new ApiError(409, 'Bu ev dizini yedeği şu an alınıyor. Bitince silebilirsiniz.');
+            }
             $summary = json_decode((string) @file_get_contents(self::SUMMARY), true);
-            if (!array_diff($names, is_array($summary) ? ($summary['korunan'] ?? []) : [])) {
+            if (!$homes && !array_diff($names, is_array($summary) ? ($summary['korunan'] ?? []) : [])) {
                 throw new ApiError(409, 'En yeni sağlam yedek silinmez: geri dönülebilecek son nokta odur. Yeni bir yedek alınınca silebilirsiniz.');
             }
         }
 
-        $deleted = Storage::rootRequest('backups', $names);
-        Audit::log($user, $request, 'backups.delete', '', ['names' => $names, 'deleted' => $deleted]);
+        $deleted = ($names ? Storage::rootRequest('backups', $names) : 0) + ($homes ? Storage::rootRequest('homebackups', $homes) : 0);
+        Audit::log($user, $request, 'backups.delete', '', ['names' => [...$names, ...$homes], 'deleted' => $deleted]);
         return ['ok' => true, 'deleted' => $deleted];
     }
 }
