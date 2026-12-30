@@ -915,7 +915,7 @@ main() {
   host=$(uname -n 2>/dev/null)
   probe
   os=$P_NAME
-  log "Katılım başladı: $host, $os"
+  log "Katılım başladı: $host, $os, betik sürümü $BILESEN_SURUM ($BILESEN_TARIH)"
   log "Yoklama: $(printf '%s' "$FACTS" | tr '\n' ' ')"
 
   if [ -n "$AYRINTI" ]; then
@@ -923,6 +923,7 @@ main() {
     printf '   \033[36m             ANKAMON  -  Bilgisayar Ekleme\033[0m\n'
     printf '   \033[36m==================================================\033[0m\n'
     printf '     \033[90mBilgisayar : %s\033[0m\n' "$host"
+    printf '     \033[90mBetik      : sürüm %s (%s)\033[0m\n' "$BILESEN_SURUM" "$BILESEN_TARIH"   # kullanıcı isteği 2026-12-30
     printf '     \033[90mLütfen işlem tamamlanana kadar bekleyin (birkaç dakika sürebilir)...\033[0m\n'
   else
     printf '\n'
