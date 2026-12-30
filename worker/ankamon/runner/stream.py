@@ -36,6 +36,8 @@ import subprocess
 import threading
 import time
 
+from ..executor.action_records import MAX_RECORDS, PREFIX as _RECORD_PREFIX
+
 _READY = "__ANKAMON_READY__"
 # PowerShell 7 hata metnindeki ANSI renk/biçim kodları (iş çıktısında okunmuyordu) — yalnız PowerShell hedefinde silinir.
 _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -222,6 +224,7 @@ def run(device: dict, user: str, password: str, *, body: str, env: dict | None, 
     ready = False
     open_pipes = 2
     kept: list[str] = []
+    records: list[str] = []
     dropped = 0
     err_tail: list[str] = []
     timed_out = old_powershell = False
@@ -247,6 +250,8 @@ def run(device: dict, user: str, password: str, *, body: str, env: dict | None, 
             continue
         if kind == "out" and _DATA_RE.match(line):
             events.add("data", line)  # makine satırı (bkz. _DATA_RE): sonuç metnine ve satır sınırına girmez
+            if line.startswith(_RECORD_PREFIX) and len(records) < MAX_RECORDS:
+                records.append(line)
             continue
         if kind == "err":
             err_tail = (err_tail + [line])[-5:]
@@ -292,7 +297,8 @@ def run(device: dict, user: str, password: str, *, body: str, env: dict | None, 
     if status != "ok":
         output = (output + "\n" + text).strip()
     # full: kesilmemiş çıktı (yalnız bitiş kancaları için; job_targets.output son 8000 karakterdir).
-    return {"status": status, "rc": rc, "output": output[-8000:], "full": output}
+    # records: cihaz kaydına yazılacak satırlar (executor/action_records.py).
+    return {"status": status, "rc": rc, "output": output[-8000:], "full": output, "records": records}
 
 
 def run_gate(device: dict, user: str, password: str, *, body: str, env: dict | None, timeout: int,
@@ -325,10 +331,13 @@ def run_gate(device: dict, user: str, password: str, *, body: str, env: dict | N
         return {"status": "unreachable", "rc": None, "output": text}
     events.add("info", f"Bağlandı — komut çalıştı ({elapsed:.1f} sn)")
     kept: list[str] = []
+    records: list[str] = []
     for kind, stream_text in (("out", res.get("stdout") or ""), ("err", res.get("stderr") or "")):
         for line in stream_text.splitlines():
             if kind == "out" and _DATA_RE.match(line):
                 events.add("data", line[:_MAX_DATA_LINE])
+                if line.startswith(_RECORD_PREFIX) and len(records) < MAX_RECORDS:
+                    records.append(line)
                 continue
             if len(kept) < _MAX_LINES:
                 kept.append(line[:_MAX_LINE])
@@ -345,4 +354,5 @@ def run_gate(device: dict, user: str, password: str, *, body: str, env: dict | N
     if status != "ok":
         output = (output + "\n" + text).strip()
     # full: kesilmemiş çıktı (yalnız bitiş kancaları için; job_targets.output son 8000 karakterdir).
-    return {"status": status, "rc": rc, "output": output[-8000:], "full": output}
+    # records: cihaz kaydına yazılacak satırlar (executor/action_records.py).
+    return {"status": status, "rc": rc, "output": output[-8000:], "full": output, "records": records}

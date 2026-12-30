@@ -242,6 +242,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
      her durumda altta, ağ/Wi-Fi/USB'nin sağında — bkz. Tile.placeVol). */
   html.embed .tile .stats, html.single .tile .stats { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 0 10px; align-items: center; padding: 2px 8px;
     min-height: 20px; box-sizing: border-box; background: #1f2630; font-size: 12px; white-space: nowrap; overflow: hidden; }
+  /* Alt barlar eşit boyda (kullanıcı isteği 2026-12-30: bütün kutucukların yüksekliği eşit olsun): dar kutucukta göstergeleri alt satıra
+     geçen barın yüksekliği hepsine verilir (bkz. syncBars). Kenarından tek tek boyutlandırılmış kutucuk (.own) kendi boyundadır. */
+  html.embed #grid:not(.plan) .tile:not(.own):not(.expanded) .stats { min-height: max(20px, var(--bar-h, 0px));
+    align-content: center; }
   .tile .stats .k { opacity: .65; margin-right: 3px; }
   /* Gösterge simgesi (kullanıcı isteği 2026-12-22: metin etiketi yerine; etiket ipucunda). */
   .tile .stats .k svg { width: 13px; height: 13px; display: inline-block; vertical-align: -2px; }
@@ -250,6 +254,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   .tile .stats .warn { color: #ffb74d; }
   .tile .stats .crit { color: #ff6b6b; font-weight: 600; }
   .tile .stats .none { opacity: .55; }
+  /* «Sensör izleme kurulu değil» (kullanıcı isteği 2026-12-30): basınca üst sayfa ne eksik olduğunu anlatır (bkz. Tile.setStats). */
+  .tile .stats button.nosens { padding: 0; border: 0; background: none; color: #6af; font: inherit; text-align: left; white-space: normal;
+    text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer; }
+  .tile .stats button.nosens:hover { color: #9cf; }
+  .tile .stats button.nosens:focus-visible { outline: 1px solid #9cf; outline-offset: 1px; }
   /* Ağ arabirimleri (bkz. Tile.netIcons): barın solunda; etkin olan bulunduğu ağın renginde (yoksa yeşil), değilse gri;
      ipucunda ağ, özellikler ve yapılandırma. */
   .tile .stats .net { display: inline-flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; }
@@ -662,11 +671,11 @@ class Tile {
     // yoktur (kullanıcı bildirimi 2026-12-30: bölümsüz diske çift tıklayınca izleme ekranı büyüyordu). Alt bar ölçümlerle yeniden
     // kurulunca "dblclick" simgeye değil üst öğeye düşebilir; bu yüzden son basışın simgede olup olmadığına da bakılır.
     this.el.addEventListener("pointerdown", e => {
-      this.iconPressAt = e.target.closest && e.target.closest(".net svg") ? Date.now() : 0;
+      this.iconPressAt = e.target.closest && e.target.closest(".net svg, .nosens") ? Date.now() : 0;
     }, true);
     this.el.addEventListener("dblclick", e => {
       if (viewDouble(e)) return;
-      if (e.target.closest(".net svg") || Date.now() - (this.iconPressAt || 0) < 600) return;
+      if (e.target.closest(".net svg, .nosens") || Date.now() - (this.iconPressAt || 0) < 600) return;
       if (this.previewFailed) {
         if (!e.target.closest("button, a, .rs, .net")) this.openDetails();
         return;
@@ -808,8 +817,8 @@ class Tile {
 
   /**
    * Gömülü kipte kutucuk kenarından boyutlandırılır (kullanıcı isteği): sağ kenar, alt kenar ya da köşe —
-   * hangisinden sürüklenirse sürüklensin en-boy oranı korunur (cihazın ekran çözünürlüğü, bkz.
-   * setResolution); yalnız ölçek değişir. Köşede iki yöndeki sürüklemeden büyük olanı geçerlidir.
+   * hangisinden sürüklenirse sürüklensin en-boy oranı korunur (bütün kutucuklarda ortak, bkz.
+   * updateWallAspect); yalnız ölçek değişir. Köşede iki yöndeki sürüklemeden büyük olanı geçerlidir.
    * Boyut (genişlik) cihaz başına bu tarayıcıda saklanır; alt slider (setTileSize reset) hepsini ortak boyuta döndürür.
    */
   makeResizable() {
@@ -850,27 +859,27 @@ class Tile {
     this.applySize();
   }
 
-  /** Kutucuğun kendi genişliği (yoksa ortak boyut — CSS --tile-min) ve görüntünün en-boy oranı (--ar). */
+  /** Kutucuğun kendi genişliği (yoksa ortak boyut — CSS --tile-min) ve görüntünün ortak en-boy oranı (--ar; bkz. updateWallAspect). */
   applySize() {
     const size = tileSizes[this.device.id];
+    const own = !!(size && size.w);
     const s = this.el.style;
-    if (size && size.w) s.setProperty("--w", size.w + "px"); else s.removeProperty("--w");
-    const res = tileRes[this.device.id];
-    if (uniformAr) s.setProperty("--ar", String(uniformAr));
-    else if (res) s.setProperty("--ar", res[0] + " / " + res[1]); else s.removeProperty("--ar");
+    if (own) s.setProperty("--w", size.w + "px"); else s.removeProperty("--w");
+    s.setProperty("--ar", String(wallAr));
+    if (this.el.classList.contains("own") !== own) {
+      this.el.classList.toggle("own", own);
+      syncBars();
+    }
   }
 
-  /** Görüntünün en-boy oranı (genişlik / yükseklik): eşit boyut kipinde ortak oran, yoksa cihazın bilinen çözünürlüğü,
-   *  o da yoksa 16:9. */
+  /** Görüntü alanının en-boy oranı (genişlik / yükseklik): bütün kutucuklarda aynı. */
   aspect() {
-    if (uniformAr) return uniformAr;
-    const res = tileRes[this.device.id];
-    return res ? res[0] / res[1] : 16 / 9;
+    return wallAr;
   }
 
   /**
-   * Cihazın ekran çözünürlüğü (VNC çerçeve boyutu — bağlanınca ve cihazda değişince): kutucuk oranı
-   * buna uyar, cihaz kapalıyken de son bilinen oran kullanılsın diye bu tarayıcıda saklanır; üst sayfaya
+   * Cihazın ekran çözünürlüğü (VNC çerçeve boyutu — bağlanınca ve cihazda değişince): kutucukların ortak oranı
+   * bunlardan bulunur (updateWallAspect), cihaz kapalıyken de son bilinen oran kullanılsın diye bu tarayıcıda saklanır; üst sayfaya
    * bildirilir (slider'ın yanındaki % değeri — bkz. Devices "tm-res").
    */
   setResolution(w, h) {
@@ -879,7 +888,7 @@ class Tile {
     if (!old || old[0] !== w || old[1] !== h) {
       tileRes[this.device.id] = [w, h];
       try { localStorage.setItem(TILE_RES_KEY, JSON.stringify(tileRes)); } catch (e) { /* kalıcılık önemsiz */ }
-      if (embed) this.applySize();
+      if (embed) updateWallAspect();
     }
     if (embed) window.parent.postMessage({ type: "tm-res", id: this.device.id, w, h }, location.origin);
   }
@@ -1035,16 +1044,18 @@ class Tile {
     const rbk = this.device.rbk || null;
     // Anahtarda ham dnet: eklenti simgeleri (bkz. registerTileIcons) de cihaz ağ verisinden çizilir, değişince yenilensin.
     const hw = this.device.hwHint || {};   // {cpu, mem}: donanım satırları (ui.network.HardwareColumns.tileHints)
-    const key = JSON.stringify([stats || null, dnet || null, [...hide], rbk, hw]);
+    const setup = this.device.sensorSetup || null;   // yalnız ölçüm yokken anlamlı (DevicesApi sensor_setup; bkz. sensorNone)
+    const key = JSON.stringify([stats || null, dnet || null, [...hide], rbk, hw, setup]);
     if (key === this.statsKey) return;
     this.statsKey = key;
+    syncBars();
     this.statsEl.textContent = "";
     this.netIcons(net, rbk, disks);
     this.placeVol();
     if (!stats) {
       // "Cihaz kapalı" sensör verisi değil, Sensörler kapalıyken de görünür; "Ölçüm yok" sensör verisine aittir.
-      this.statsEl.insertAdjacentHTML("beforeend", this.device.online === false
-        ? `<span class="none">Cihaz kapalı</span>` : `<span class="none sens">Ölçüm yok</span>`);
+      if (this.device.online === false) this.statsEl.insertAdjacentHTML("beforeend", `<span class="none">Cihaz kapalı</span>`);
+      else this.sensorNone(setup);
       return;
     }
     // Eşikler: warn/crit değerin üstünde ise renklenir; pilde ters (alt eşik) — CR2032 ~3 V, 2.5 V altı biter.
@@ -1077,6 +1088,30 @@ class Tile {
         ((stats.battery ?? null) === null ? ". BIOS (CMOS) pilinin voltajını bu bilgisayar bildirmiyor." : ""),
         show("charge", val(stats.charge, "%" + Math.round(stats.charge), stats.ac ? -1 : 20, stats.ac ? -1 : 10, true) +
           (stats.ac === true ? `<span class="plug">${STAT_ICON.plug}</span>` : ""))) : ""));
+  }
+
+  /**
+   * Açık cihazdan ölçüm gelmiyor: sensör izleme kurulu değilse bunu yazar, basınca üst sayfa ne eksik olduğunu ve kurulumu anlatır
+   * (kullanıcı isteği 2026-12-30; ui.devices.SensorSetupNotice). Kurulu olup veri göndermeyen, kapatılmış ya da durumu bilinmeyen
+   * cihazda «Ölçüm yok» kalır, nedeni ipucunda.
+   * @param setup {String?} missing | unsupported (bu işletim sisteminde kurulumu yok) | silent | disabled | null (bilinmiyor)
+   */
+  sensorNone(setup) {
+    if (setup !== "missing" && setup !== "unsupported") {
+      const why = setup === "silent" ? "Sensör izleme kurulu ama şu an veri gelmiyor."
+        : setup === "disabled" ? "Bu cihazda sensör verisi toplanması kapalı (Cihaz ayrıntıları)." : "Son 5 dakikada sensör verisi gelmedi.";
+      this.statsEl.insertAdjacentHTML("beforeend", `<span class="none sens" title="${attr(why)}">Ölçüm yok</span>`);
+      return;
+    }
+    const el = document.createElement(inApp ? "button" : "span");
+    el.className = "sens " + (inApp ? "nosens" : "none");
+    el.textContent = "Sensör izleme kurulu değil";
+    if (inApp) {
+      el.type = "button";
+      el.title = "Tıklayın: ne eksik, nasıl kurulur";
+      el.addEventListener("click", () => window.parent.postMessage({ type: "tm-sensor-setup", id: this.device.id }, location.origin));
+    }
+    this.statsEl.appendChild(el);
   }
 
   /**
@@ -2191,20 +2226,83 @@ try { smoothControl = localStorage.getItem(SMOOTH_KEY) !== "0"; } catch (e) { sm
 try { tileRes = JSON.parse(localStorage.getItem(TILE_RES_KEY) || "{}") || {}; } catch (e) { tileRes = {}; }
 try { tileSizes = JSON.parse(localStorage.getItem(TILE_SIZES_KEY) || "{}") || {}; } catch (e) { tileSizes = {}; }
 
-// Eşit boyut kipi (üst sayfada Boyut yazısına tık — kullanıcı isteği 2026-12-13): bütün kutucuklar aynı genişlik VE
-// yükseklikte. Yükseklik normalde cihazın ekran oranından gelir (5:4, 4:3, 16:9 → farklı boylar); bu kipte hepsine ortak
-// oran verilir — en dar (en uzun) ekranınki, böylece hiçbir görüntü kırpılmaz, genişler yanlardan boşluklu sığar.
-const UNIFORM_AR_KEY = "ankamon.screens.uniformAr";
-let uniformAr = 0;
-try { uniformAr = parseFloat(localStorage.getItem(UNIFORM_AR_KEY) || "") || 0; } catch (e) { uniformAr = 0; }
+/*
+ * Bütün kutucuklar aynı genişlik VE yükseklikte (kullanıcı isteği 2026-12-13 Boyut yazısına tıkla, 2026-12-30 boyut çubuğuyla da).
+ * Yükseklik iki şeyden geliyordu, ikisi de artık ortak: görüntünün oranı (her cihaz kendi ekranının oranındaydı: 16:9, 4:3, 5:4 → farklı
+ * boylar; updateWallAspect) ve alt barın satır sayısı (dar kutucukta göstergeler alta geçiyordu; syncBars). Tek ayrıksı durum
+ * kullanıcının kenarından tek tek boyutlandırdığı kutucuktur; Boyut çubuğu ya da yazısı onu da ortak boya döndürür.
+ */
+// Kutucukların ortak görüntü oranı. Son değer saklanır: sayfa açılırken kutucuklar önce başka boyda çizilip değişmesin.
+const WALL_AR_KEY = "ankamon.screens.uniformAr";
+let wallAr = 16 / 9;
+try { wallAr = parseFloat(localStorage.getItem(WALL_AR_KEY) || "") || wallAr; } catch (e) { /* varsayılan */ }
 
+/**
+ * Ortak oran: gösterilen cihazlarda en çok görülen ekran oranı (hiçbiri bilinmiyorsa 16:9). Başka orandaki ekran kırpılmaz, kutucuğun
+ * içine sığdırılır (noVNC scaleViewport), boşta kalan kenarları siyahtır. Eşitlikte önce geçerli oran korunur (liste tazelendikçe
+ * kutucuklar oynamasın), yoksa dar olan seçilir.
+ */
+function updateWallAspect() {
+  const counts = [];   // [{ar, n}] — yakın oranlar (1366×768 ile 1920×1080) bir sayılır
+  tiles.forEach((t, id) => {
+    const res = tileRes[id];
+    if (!res) return;
+    const ar = res[0] / res[1], same = counts.find(c => Math.abs(c.ar - ar) < c.ar * 0.02);
+    if (same) same.n++; else counts.push({ ar, n: 1 });
+  });
+  if (!counts.length && tiles.size === 0) return;
+  const now = c => Math.abs(c.ar - wallAr) < c.ar * 0.02;
+  counts.sort((a, b) => b.n - a.n || now(b) - now(a) || a.ar - b.ar);
+  const ar = counts.length ? counts[0].ar : 16 / 9;
+  if (ar === wallAr || (counts.length && now(counts[0]))) return;
+  wallAr = ar;
+  try { localStorage.setItem(WALL_AR_KEY, String(wallAr)); } catch (e) { /* kalıcılık önemsiz */ }
+  tiles.forEach(t => t.applySize());
+}
+
+/**
+ * Alt barların ortak yüksekliği (--bar-h): en çok satıra ihtiyaç duyan barınki. Bir ölçüm «%9»dan «%100»e çıkıp göstergeyi alta
+ * geçirdikçe bütün duvar oynamasın diye kendi başına yalnız büyür; küçülmesi yer değişince olur (reset: boyut çubuğu, pencere
+ * genişliği, Sensörler düğmesi, listeye giren/çıkan cihaz). Aynı anda gelen değişiklikler tek ölçümde toplanır.
+ */
+let barHeight = 0, barsReset = false, barsQueued = false;
+function syncBars(reset = false) {
+  if (!embed) return;
+  barsReset = barsReset || reset;
+  if (barsQueued) return;
+  barsQueued = true;
+  queueMicrotask(() => {
+    barsQueued = false;
+    if (plan || !grid.clientWidth) return;   // planda boy salondan gelir; görünmeyen sayfada ölçülemez (görününce ResizeObserver çağırır)
+    grid.style.setProperty("--bar-h", "0px");
+    let h = barsReset ? 0 : barHeight;
+    tiles.forEach(t => {
+      if (!t.big && !t.el.classList.contains("own")) h = Math.max(h, Math.ceil(t.statsEl.getBoundingClientRect().height));
+    });
+    barsReset = false;
+    barHeight = h;
+    grid.style.setProperty("--bar-h", h + "px");
+  });
+}
+if (embed) {
+  if ("ResizeObserver" in window) {
+    let gridWidth = 0;
+    new ResizeObserver(() => {
+      if (grid.clientWidth !== gridWidth) {
+        gridWidth = grid.clientWidth;
+        syncBars(true);
+      }
+    }).observe(grid);
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => syncBars(true));
+}
+
+/** Boyut yazısına tık («tm-equalize»): kenarından boyutlandırılmış kutucuklar da ortak boya döner. */
 function equalizeTiles() {
-  const ratios = [...tiles.keys()].map(id => tileRes[id]).filter(Boolean).map(r => r[0] / r[1]);
-  uniformAr = ratios.length ? Math.min(...ratios) : 16 / 9;
-  try { localStorage.setItem(UNIFORM_AR_KEY, String(uniformAr)); } catch (e) { /* kalıcılık önemsiz */ }
   tileSizes = {};
   saveTileSizes();
   tiles.forEach(t => t.applySize());
+  syncBars(true);
 }
 
 function saveTileSizes() {
@@ -2224,6 +2322,7 @@ function setTileSize(px, reset) {
     saveTileSizes();
     tiles.forEach(t => t.applySize());
   }
+  syncBars(true);   // genişlik değişti: göstergeler başka satır sayısına sığar
 }
 
 /**
@@ -2723,8 +2822,15 @@ function setDevices(list, closed = {}, loading = false) {
   if ([...selected].some(id => !ids.has(id))) {
     setSelected([...selected].filter(id => ids.has(id)), true); // grid zaten yalnız gösterilenleri tutar
   }
+  if (embed) {
+    updateWallAspect();
+    const shown = [...ids].sort((a, b) => a - b).join();
+    syncBars(shown !== shownIds);
+    shownIds = shown;
+  }
   if (plan) layoutPlan();
 }
+let shownIds = "";   // son listedeki cihazlar (bkz. syncBars)
 
 /*
  * Plan kipi (kullanıcı isteği 2026-12-22): üst sayfa ("tm-plan") bir binanın katlarını verir —
@@ -2764,6 +2870,7 @@ function setPlan(p) {
       t.el.classList.remove("noslot", "small", "tiny");
       ["--px", "--py", "--pw", "--ph"].forEach(k => t.el.style.removeProperty(k));
     });
+    syncBars(true);
     return;
   }
   if (plan.key !== prevKey) {
@@ -2991,7 +3098,7 @@ window.addEventListener("message", e => {
     // cihaz listesi tazelendikçe (bkz. DeviceOps.syncScreenLocks).
     const t = tiles.get(e.data.id);
     t.device = Object.assign({}, t.device, { net: e.data.net || null, online: e.data.online, hide: e.data.hide || [], rbk: e.data.rbk || null,
-      hwHint: e.data.hwHint || null });
+      hwHint: e.data.hwHint || null, sensorSetup: e.data.sensorSetup || null });
     document.documentElement.classList.toggle("nostats", e.data.statsOn === false);
     t.setStats(e.data.stats || null);
   } else if (e.data.type === "tm-sound" && tiles.has(e.data.id)) {
@@ -3150,6 +3257,7 @@ if (embed) {
       view.perf = !!e.data.perf;
       document.documentElement.classList.toggle("nostats", !view.stats);
       tiles.forEach(t => t.placeVol());   // alt bar açılıp kapandı: ses simgesi alta/başlığa
+      syncBars(true);
       tiles.forEach(t => t.syncPerf());
     }
   });

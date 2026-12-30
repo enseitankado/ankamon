@@ -126,6 +126,9 @@ return [
     // Ağ envanteri (sol menü "Ağ") — bkz. NetworkApi, worker/ankamon/netscan.
     ['GET',    '/api/network',               [Api\NetworkApi::class, 'index'],          'network'],
     ['GET',    '/api/network/state',         [Api\NetworkApi::class, 'state'],          'network'],
+    // Varlık silme (cihaz kaydı + ağ envanteri birlikte) ve log/ölçüm temizliğinin ilerlemesi: yetki satır başına, Core\AssetRemoval.
+    ['POST',   '/api/assets/removals',       [Api\AssetRemovalApi::class, 'remove'],   'user'],
+    ['GET',    '/api/assets/removals',       [Api\AssetRemovalApi::class, 'progress'], 'user'],
     ['GET',    '/api/network/devices',       [Api\NetworkApi::class, 'devices'],        'network'],
     ['POST',   '/api/network/devices',       [Api\NetworkApi::class, 'createDevice'],   'network.manage'],
     ['DELETE', '/api/network/devices',       [Api\NetworkApi::class, 'deleteDevices'],  'network.manage'],
@@ -243,6 +246,18 @@ return [
     ['GET',    '/api/backups',           [Api\BackupsApi::class, 'index'],      'backups'],
     ['PUT',    '/api/backups/policy',    [Api\BackupsApi::class, 'update'],     'backups.manage'],
     ['POST',   '/api/backups/run',       [Api\BackupsApi::class, 'run'],        'backups.manage'],
+    // Harici disk sekmesi (kullanıcı isteği 2026-12-30): takılı diskler ve diskteki yedekleme noktaları. Değiştirenler ve dosya adlarını
+    // gösterenler ayrıca yalnız ankamon hesabına açık; diskten silenler parolasını yeniden sorar.
+    ['GET',    '/api/backups/disks',                  [Api\BackupDisksApi::class, 'index'],     'backups'],
+    ['POST',   '/api/backups/disks/scan',             [Api\BackupDisksApi::class, 'scan'],      'backups'],
+    ['GET',    '/api/backups/disks/files',            [Api\BackupDisksApi::class, 'files'],     'backups.manage'],
+    ['POST',   '/api/backups/disks',                  [Api\BackupDisksApi::class, 'create'],    'backups.manage'],
+    ['PUT',    '/api/backups/disks/{id}',             [Api\BackupDisksApi::class, 'update'],    'backups.manage'],
+    ['DELETE', '/api/backups/disks/{id}',             [Api\BackupDisksApi::class, 'remove'],    'backups.manage'],
+    ['POST',   '/api/backups/disks/{id}/send',        [Api\BackupDisksApi::class, 'send'],      'backups.manage'],
+    ['GET',    '/api/backups/disks/{id}/inventory',   [Api\BackupDisksApi::class, 'inventory'], 'backups.manage'],
+    ['DELETE', '/api/backups/disks/{id}/inventory',   [Api\BackupDisksApi::class, 'delete'],    'backups.manage'],
+    ['POST',   '/api/backups/disks/{id}/put-back',    [Api\BackupDisksApi::class, 'putBack'],   'backups.manage'],
     // Yedeğe dönüş, başka yerde kopya, şifreli indirme/yükleme (kullanıcı isteği 2026-12-29). «send» dışındakiler ayrıca yalnız ankamon
     // hesabına açık (RestoreOps::requireOwner); geri alınamayan ve sır gösterenler parolasını yeniden sorar.
     ['POST',   '/api/restore/phrase',      [Api\RestoreApi::class, 'phraseSave'],   'backups.manage'],

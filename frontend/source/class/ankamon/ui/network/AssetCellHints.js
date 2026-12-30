@@ -43,6 +43,8 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
         "ama sunucunun o adres aralığında adresi yok ve varlık IP yoklamasına yanıt vermiyor. Açık/kapalı takibi, tarihçesi ve " +
         "envanter bilgileri sürer; ping, port taraması, web arayüzü ve istemci kurma kapalıdır.",
       exp: "Bu cihazın açık portları ve paylaşılan klasörleri varsa ▸ işaretine tıklayınca altında listelenir.",
+      boot_order: "Cihaz açılırken önce nereye bakıyor: disk, USB ya da ağ. Cihazın BIOS'undan okununca ya da ayarlanıp geri okununca " +
+        "yazılır; yazıldığı doğrulanamayan ayar burada görünmez. Boşsa bu cihazda hiç okunmadı (her modelde okunamaz).",
       status: "Cihaz şu an ağda mı? Ankamon ağı birkaç dakikada bir tarar (ARP/ping ile 'orada mısın?' diye sorar). " +
         "Yanıt veren cihaz 'Çevrim içi', son taramalarda görülmeyen 'Çevrim dışı' olur.",
       name: "Cihazı tanımamızı sağlayan ad. Sizin verdiğiniz takma ad varsa o, yoksa tesis envanterindeki ad, o da " +
@@ -98,6 +100,8 @@ qx.Class.define("ankamon.ui.network.AssetCellHints", {
 
     /** Ağ ▸ Akıllı Tahtalar (page.Devices) — Varlıklar'ın akıllı tahta alt kümesi. */
     DEVICES: {
+      boot_order: "Cihaz açılırken önce nereye bakıyor: disk, USB ya da ağ. Cihazın BIOS'undan okununca ya da ayarlanıp geri okununca " +
+        "yazılır; yazıldığı doğrulanamayan ayar burada görünmez. Boşsa bu cihazda hiç okunmadı (her modelde okunamaz).",
       status: "Cihaz şu an ağda mı? Varlıklar'daki durumla aynıdır: ağ taraması cihazı görüyorsa ya da uzaktan yönetim bağlantısı yanıt " +
         "veriyorsa 'Çevrimiçi', görülmüyorsa 'Kapalı'.",
       // manageable yok: hücre ipucu yalnız o hücrenin durumunu anlatır (page.Devices.manageableCellHint — kullanıcı isteği 2026-12-01).

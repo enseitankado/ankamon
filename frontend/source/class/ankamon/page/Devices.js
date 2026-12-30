@@ -146,7 +146,9 @@ qx.Class.define("ankamon.page.Devices", {
       { id: "mac_vendor", label: "Marka (MAC)", hint: "Ağ kartını üreten firma — MAC adresinden bulunur; cihazın kendi markası olmayabilir", width: 170, hidden: true, choices: true },
       { id: "brand_model", label: "Marka / model", hint: "Cihazın kendi markası ve modeli (Cihaz ayrıntıları ▸ Marka / model): elle yazılan, yoksa otomatik bulunan, o da yoksa cihazın donanım bilgisi", width: 170, hidden: true },
       // Başarım skoru (kullanıcı isteği 2026-12-13): hazır komut «Başarım skorunu ölç» (7-Zip benchmark, MIPS); başta gizli.
-      { id: "perf_score", label: "Başarım", hint: ankamon.ui.network.PerfScore.COLUMN_HINT, width: 100, hidden: true }
+      { id: "perf_score", label: "Başarım", hint: ankamon.ui.network.PerfScore.COLUMN_HINT, width: 100, hidden: true },
+      // Başlatma (kullanıcı isteği 2026-12-30): Varlıklar'daki sütunla aynı — BIOS'ta ayarlı açılış sırası.
+      ankamon.ui.network.BootSettings.column()
     ];
     // Eklentilerin sütunları (ankamon.ext.Extensions.addDeviceColumn — ör. ETAP eklentisinin Tahta sınıfı): "after" sütununun
     // hemen sağına; hücre değeri __load'da spec.value(device) ile aynı konuma girer (bkz. __extCells).
@@ -199,6 +201,7 @@ qx.Class.define("ankamon.page.Devices", {
         return device && !device.passive ? ankamon.ui.devices.SoundControl.tip(device) : null;
       },
       perf_score: (row, value) => ankamon.ui.network.PerfScore.cellHint(value),
+      boot_order: row => ankamon.ui.network.BootSettings.cellHint(this.__devices && this.__devices.get(row[0])),
       disk_total: row => {
         const device = this.__devices && this.__devices.get(row[0]);
         return device ? ankamon.ui.network.HardwareColumns.diskHint(device.facts) : null;
@@ -302,8 +305,9 @@ qx.Class.define("ankamon.page.Devices", {
       if (!device || device.passive) {
         // Yönetilemeyen varlık (cihaz kaydı yok): işleri Varlıklar'da; grup görünümünde yalnız «Gruptan çıkar» (kullanıcı
         // isteği 2026-12-10 — bkz. ui.network.GroupMemberRemoval).
-        const leave = device && ankamon.ui.network.GroupMemberRemoval.menuButton(this.__group,
-          this.__groupLeaveRows(device, [device]), this._user, () => this.__afterGroupLeave());
+        const chosen = device ? this.__groupLeaveRows(device, [device]) : [];
+        const leave = device && this.__leaveButton(chosen);
+        const removal = device && ankamon.ui.network.AssetRemovalWindow.menuButton(chosen, this._user, () => this.__afterGroupLeave());
         // Alt grup oluştur… (kullanıcı isteği 2026-12-11 — ui.network.SubgroupCreateWindow): pasif üye de alt gruba girebilir.
         const sub = device && ankamon.ui.network.SubgroupCreateWindow.menuButton(this.__group,
           this.__groupLeaveRows(device, [device]), this._user);
@@ -317,9 +321,9 @@ qx.Class.define("ankamon.page.Devices", {
         const shell = device && ankamon.ui.DeviceOps.manualShellGroup(device, this._user, this.__groupLeaveRows(device, [device]).length);
         let menu = null;
         const grouping = ankamon.ui.DeviceOps.groupMenuButton([leave, sub, fresh]);
-        if (shell || wake || grouping) {
+        if (shell || wake || grouping || removal) {
           menu = new qx.ui.menu.Menu();
-          [shell, wake, grouping].filter(Boolean).forEach(item => menu.add(item));
+          [shell, wake, grouping, removal].filter(Boolean).forEach(item => menu.add(item));
         }
         this.__table.setContextMenu(menu);
         return;
@@ -447,8 +451,8 @@ qx.Class.define("ankamon.page.Devices", {
         ankamon.ui.DeviceOps.menuButton(ICON.edit, "Düzenle" + count, () => (devices.length > 1
           ? ankamon.ui.network.DeviceBulkEdit.open({ devices, user, onSaved: onChange })
           : ankamon.ui.DeviceOps.editDevice(device, onChange, user))),
-        ankamon.ui.DeviceOps.menuButton(ICON.delete, "Sil" + count, () => ankamon.page.Devices.deleteRecords(devices, onChange))
-      ];
+        ankamon.ui.network.AssetRemovalWindow.menuButton(devices, user, onChange)
+      ].filter(Boolean);
     },
 
     /**
@@ -479,63 +483,6 @@ qx.Class.define("ankamon.page.Devices", {
     addButton(user, onChange) {
       return ankamon.ui.DeviceOps.menuButton(ankamon.ui.Shell.ICON.add || "＋", "Varlık ekle…",
         () => ankamon.ui.DeviceOps.editDevice(null, onChange, user));
-    },
-
-    /**
-     * Bir ya da daha fazla cihazı; loglarını ve sensör geçmişini de dahil ederek TAMAMEN siler
-     * (toolbar "Sil" düğmesi işaretli tüm cihazları, satır sağ menüsü tek cihazı [device] olarak
-     * gönderir) — bkz. backend DevicesApi::delete (logs + metrics). Silinen cihaz engellenmez: hâlâ
-     * log gönderiyorsa worker kaydı kendiliğinden yeniden açar.
-     *
-     * İlerleme penceresi her cihaz için ayrı bir satırla açılır ve kayıtlar SIRAYLA (paralel değil)
-     * silinir; her DELETE sonucu geldikçe o satır anlık "⏳ siliniyor…" → "✓/✕ ..." olarak güncellenir
-     * — sessizce yalnız listeyi yenileyip tek bir özet göstermek yerine.
-     */
-    async deleteRecords(devices, onChange) {
-      const esc = v => qx.bom.String.escape(String(v ?? "—"));
-      const name = b => b.label || b.hostname || b.ip || ("#" + b.id);
-      const question = devices.length === 1
-        ? `<b>${esc(name(devices[0]))}</b> kaydı, logları ve sensör geçmişiyle birlikte TAMAMEN silinsin mi? Bu işlem geri alınamaz.`
-        : `Seçili <b>${devices.length}</b> cihaz kaydı, logları ve sensör geçmişiyle birlikte TAMAMEN silinsin mi?<br>` +
-          `${devices.map(b => esc(name(b))).join(", ")}<br>Bu işlem geri alınamaz.`;
-      const sure = await ankamon.ui.Dialog.confirm(question, "Sil");
-      if (!sure) {
-        return;
-      }
-
-      const win = ankamon.ui.Dialog.window("Siliniyor…", 480);
-      const rowLabels = new Map();
-      devices.forEach(device => {
-        const label = new qx.ui.basic.Label(`⏳ <b>${esc(name(device))}</b> siliniyor…`).set({ rich: true, wrap: true });
-        win.add(label);
-        rowLabels.set(device.id, label);
-      });
-      win.open();
-
-      let ok = 0;
-      let failed = 0;
-      for (const device of devices) {
-        try {
-          const r = await ankamon.io.Api.del("/devices/" + device.id);
-          ok++;
-          rowLabels.get(device.id).setValue(
-            `✓ <b>${esc(name(device))}</b> silindi — ${r.logs_deleted ?? 0} log kaydı, ` +
-            `${r.metrics_deleted ?? 0} sensör ölçümü temizlendi.`);
-        } catch (e) {
-          failed++;
-          rowLabels.get(device.id).setValue(`✕ <b>${esc(name(device))}</b> silinemedi — Hata: ${esc(e.message || e)}`);
-        }
-        onChange();
-      }
-
-      win.add(new qx.ui.basic.Label(
-        failed
-          ? (ok ? `${ok} kayıt silindi, ${failed} kayıt silinemedi.` : `${failed} kayıt silinemedi.`)
-          : `${ok} kayıt, logları ve sensör geçmişiyle birlikte tamamen silindi.`
-      ).set({ rich: true, wrap: true, font: "bold" }));
-      const close = new qx.ui.form.Button("Tamam");
-      close.addListener("execute", () => win.close());
-      ankamon.ui.Dialog.buttons(win, [close]);
     },
 
     /** Cihaz ekle/düzenle MAC biçimi (DevicesApi::validatedDeviceFields ile aynı): de:ad:de:ad:de:ad. */
@@ -1215,7 +1162,8 @@ qx.Class.define("ankamon.page.Devices", {
             device.network_name || "",
             device.mac_vendor || "",
             ankamon.page.Devices.brandModel(device),
-            ankamon.ui.network.PerfScore.text(device)
+            ankamon.ui.network.PerfScore.text(device),
+            ankamon.ui.network.BootSettings.text(device)
           ]
         };
       });
@@ -2038,7 +1986,7 @@ qx.Class.define("ankamon.page.Devices", {
       const slider = new qx.ui.form.Slider().set({
         minimum: 140, maximum: 640, singleStep: 10, value: this.__loadTileSize() || 300, width: 200,
         height: 12, maxHeight: 12, allowGrowY: false, alignY: "middle", decorator: null, padding: 0,
-        toolTipText: "Bütün kutucukları aynı boyuta getirir (tek tek boyut: kutucuğun kenarından sürükleyin)"
+        toolTipText: "Bütün kutucukları aynı genişlik ve yüksekliğe getirir (tek tek boyut: kutucuğun kenarından sürükleyin)"
       });
       const knob = slider.getChildControl("knob").set({
         width: 12, height: 12, minWidth: 12, minHeight: 12, maxHeight: 12, decorator: null, alignY: "middle"
@@ -2073,8 +2021,8 @@ qx.Class.define("ankamon.page.Devices", {
       row.add(slider);
       this.__sizeLabel = new qx.ui.basic.Label("").set({ font: "small", textColor: "app-muted", minWidth: 36 });
       row.add(this.__sizeLabel);
-      // Tık (kullanıcı isteği 2026-12-13): bütün kutucuklar aynı genişlik ve yükseklikte (tek tek boyutlar silinir, farklı
-      // ekran oranlı cihazlar ortak orana — bkz. screen/index.html equalizeTiles). Çift tık: ayrıca varsayılan boyuta
+      // Tık (kullanıcı isteği 2026-12-13): tek tek boyutlar silinir, bütün kutucuklar ortak boya döner. Çubuk da aynısını yapar; ortak
+      // genişlik ve yükseklik (kullanıcı isteği 2026-12-30) screen/index.html updateWallAspect ve syncBars'ta. Çift tık: ayrıca varsayılan boyuta
       // (satırdaki ekran sayısı ekran çözünürlüğünden).
       [caption, this.__sizeLabel].forEach(label => {
         label.setCursor("pointer");
@@ -2580,6 +2528,8 @@ qx.Class.define("ankamon.page.Devices", {
           hw: ankamon.ui.network.HardwareColumns.summary(b.facts),
           // İşlemci ve RAM simgelerinin ipucundaki donanım bilgisi (kullanıcı isteği 2026-12-28).
           hwHint: ankamon.ui.network.HardwareColumns.tileHints(b.facts),
+          // Ölçüm yokken alt barda yazacak neden: «Sensör izleme kurulu değil» (kullanıcı isteği 2026-12-30 — bkz. Tile.sensorNone).
+          sensorSetup: b.online ? b.sensor_setup || null : null,
           stats: m ? {
             cpu: m.cpu_percent ?? null, mem: m.mem_percent ?? null, temp: m.cpu_temp ?? m.temp_max ?? null,
             disk_temp: m.disk_temp ?? null, fan: m.fan_rpm ?? null, battery: m.battery_v ?? null,
@@ -3188,7 +3138,13 @@ qx.Class.define("ankamon.page.Devices", {
       return checked.length > 1 && checked.some(b => b.id === device.id) ? checked : devices;
     },
 
-    /** Gruptan çıkarıldı: işaretler kalkar, liste hemen tazelenir (sol menü sunucu sayacıyla eşitlenir). */
+    /** «Gruptan çıkar» maddesi; gruplarla sınırlı kullanıcının kendi eklediği varlıkta yoktur, yerini «Sil» alır. */
+    __leaveButton(rows) {
+      return ankamon.ui.network.AssetRemovalWindow.replacesLeave(rows, this._user) ? null
+        : ankamon.ui.network.GroupMemberRemoval.menuButton(this.__group, rows, this._user, () => this.__afterGroupLeave());
+    },
+
+    /** Gruptan çıkarıldı ya da silindi: işaretler kalkar, liste hemen tazelenir (sol menü sunucu sayacıyla eşitlenir). */
     __afterGroupLeave() {
       if (this.__table) {
         this._checkAll(this.__table, false);
@@ -3236,12 +3192,12 @@ qx.Class.define("ankamon.page.Devices", {
       const tail = [];
       // Grup görünümünde «Gruptan çıkar» (kullanıcı isteği 2026-12-10; yetki network.manage — ui.network.GroupMemberRemoval).
       // Araç çubuğunda Varlık düğmesinde (ActionBar ITEMS), Ekranlar kutucuğunda da (aynı menü).
-      const leave = ankamon.ui.network.GroupMemberRemoval.menuButton(this.__group, this.__groupLeaveRows(device, devices.length ? devices : passive),
-        this._user, () => this.__afterGroupLeave());
+      const chosen = this.__groupLeaveRows(device, devices.length ? devices : passive);
+      const leave = this.__leaveButton(chosen);
       // Alt grup oluştur… (kullanıcı isteği 2026-12-11): seçili satırlarla bu grubun altında alt grup — Varlıklar'a gitmeden;
       // grubu yalnız bu gruba yetkili kullanıcı da kurar (ui.network.SubgroupCreateWindow, göç 103).
       const sub = ankamon.ui.network.SubgroupCreateWindow.menuButton(this.__group,
-        this.__groupLeaveRows(device, devices.length ? devices : passive), this._user);
+        chosen, this._user);
       // Yeni grup oluştur… (kullanıcı isteği 2026-12-28): seçili istemcilerden bağımsız, boş da kurulabilen grup.
       const fresh = ankamon.ui.network.SubgroupCreateWindow.newButton(this.__group, this._user);
       // Üçü de «Grup ▸» alt menüsünde (kullanıcı isteği 2026-12-30).
@@ -3250,7 +3206,12 @@ qx.Class.define("ankamon.page.Devices", {
         tail.push(grouping);
       }
       if (!devices.length) {
-        // Yalnız istemci olmayan varlıklar seçili (araç çubuğu): uyandırma, Web terminal, grup maddeleri ve seçimsiz de duran «Varlık ekle…».
+        // Yalnız istemci olmayan varlıklar seçili (araç çubuğu): uyandırma, Web terminal, grup maddeleri, Sil ve seçimsiz de duran
+        // «Varlık ekle…».
+        const removal = ankamon.ui.network.AssetRemovalWindow.menuButton(passive, this._user, () => this.__afterGroupLeave());
+        if (removal) {
+          tail.push(removal);
+        }
         if (this._can("devices.manage")) {
           tail.push(ankamon.page.Devices.addButton(this._user, () => this.refresh()));
         }
@@ -3258,6 +3219,12 @@ qx.Class.define("ankamon.page.Devices", {
       }
       if (this._can("devices.manage")) {
         tail.push(...ankamon.page.Devices.recordButtons(device, devices, this._user, () => this.refresh()));
+      } else {
+        // Cihaz kayıtlarını yönetemeyen kullanıcı da kendi eklediği varlığı siler (kullanıcı isteği 2026-12-30).
+        const own = ankamon.ui.network.AssetRemovalWindow.menuButton(devices, this._user, () => this.__afterGroupLeave());
+        if (own) {
+          tail.push(own);
+        }
       }
       // İstemciyi kaldır… (kullanıcı isteği 2026-12-10): Sil'in yanında; Ankamon izlerini cihazdan kaldırıp kaydı siler, cihaz
       // Varlıklar'da standart ağ varlığı olarak kalır (ui.network.ClientUnenrollWindow; Varlıklar'ın sağ menüsünde de).

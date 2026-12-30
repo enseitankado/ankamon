@@ -64,6 +64,21 @@ syslog-target'ın Windows betiğine log istemcisi (Fluent Bit) paketinin adresin
 sürücüsü paketlerinin adresini ve özetlerini verir (`ext/windows/worker/hwmon_cache.py`). Eklenti kapalıysa sağlayıcı yoktur,
 işlem değişkensiz çalışır.
 
+`records` (ör. `["boot_settings"]`): betiğin cihaz kaydına yazdırabileceği değer türleri (kullanıcı isteği 2026-12-30). Betik değeri
+makine satırı olarak yazar — `##KAYIT {"record": "boot_settings", …}`; satır iş çıktısında gösterilmez, tür burada yazılı değilse
+yok sayılır. İşi başlatan yol önemsizdir (elle, zamanlanmış görev, eklentinin açtığı görev); başarısız işin satırları da işlenir.
+`boot_settings` (`worker/ankamon/executor/boot_settings.py`, tablo `device_boot_settings`, Varlıklar ve gruplarda «Başlatma» sütunu):
+
+| `setting` | `verified` (okundu ya da yazılıp **geri okundu**) | `pending` (birazdan yazılacak) |
+|---|---|---|
+| `boot_order` | `"devices": ["usb", "disk", …]` — `disk`, `usb`, `network`, `cd`, `other`; denenme sırasıyla, kapalı olan yazılmaz | `"value": "usb"` — `disk`, `usb`, `network`, `disk_network`, `disk_only`, `cd` |
+| `wol` | `"value": true` | `"value": true` |
+| `timed_power_on` | `"value": {"on": true, "time": "07:45", "days": [1, …, 7], "armed": true}` ya da `{"on": false}` | aynı biçim |
+
+`"state"` bu ikisinden biri ya da `cancelled`dır (araç hiçbir şey yazmadığını söyledi). Betik `verified`'ı yalnız cihazdan okuduğu
+değer için yazar: grid'de görünen odur. `pending` yazıp susan iş (bağlantı koptu, doğrulama tutmadı) eski değeri bozmaz, ipucunda
+«teyit edilmedi» görünür.
+
 Tek bağlantıya sığmayan işlem (ör. bilgisayarı yeniden başlatıp süren kurulum): eklenti bir hazır işlemin cihazdaki yürütmesini
 üstlenebilir — `ext/<ad>/worker/job_types.py` `ACTION_RUNNERS = {kimlik: fn(conn, job, hedef, user, password, body=, events=,
 run_action=) → {status, rc, output}}`. Form, onay, zamanlama, işletim sistemi süzgeci ve sonuç kaydı çekirdekte kalır;

@@ -246,10 +246,10 @@ final class PrivilegedMode
             'ssh_identity_changed' => false, 'admin_password_missing' => false, 'approval_state' => 'service_closed',
             'session_username' => null, 'session_locked' => false, 'session_checked_at' => null, 'no_session_since' => null,
             'display_state' => null, 'screen_locked' => false, 'input_locks' => [],
-            'relay_source' => null, 'relay_is_source' => false, 'removable_backup' => null,
+            'relay_source' => null, 'relay_is_source' => false, 'removable_backup' => null, 'boot_settings' => null,
             'sound_muted' => null, 'sound_volume' => null, 'sound_limit' => null, 'sound_checked_at' => null,
             // SSH/sensör ile toplanan ayrıntı da Ankamon'un o cihaza eriştiğini ele verir: boşaltılır.
-            'facts' => new \stdClass(), 'netifs' => null, 'netifs_at' => null,
+            'facts' => new \stdClass(), 'netifs' => null, 'netifs_at' => null, 'sensor_setup' => null, 'sensors_at' => null,
         ]);
     }
 

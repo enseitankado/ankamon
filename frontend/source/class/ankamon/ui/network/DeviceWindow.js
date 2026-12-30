@@ -165,7 +165,8 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
       const PerfScore = ankamon.ui.network.PerfScore;
       const hint = PerfScore.infoHint(device ? Object.assign({}, d, {
         perf_score: device.perf_score, perf_at: device.perf_at, perf_detail: device.perf_detail }) : d);
-      return Object.assign(hint ? { "Başarım skoru": hint } : {},
+      const boot = ankamon.ui.network.BootSettings.cellHint(d);
+      return Object.assign(hint ? { "Başarım skoru": hint } : {}, boot ? { "Başlatma": boot } : {},
         ankamon.ui.network.Ops.visibleOnly(d) ? { "Erişim": ankamon.ui.network.Ops.VISIBLE_ONLY_TIP } : {});
     },
 
@@ -194,6 +195,8 @@ qx.Class.define("ankamon.ui.network.DeviceWindow", {
         // Başarım skoru (kullanıcı isteği 2026-12-13): 7-Zip benchmark, MIPS; ayrıntı cihaz kaydındadır (device.perf_detail).
         ["Başarım skoru", ankamon.ui.network.PerfScore.infoText(device ? Object.assign({}, d, {
           perf_score: device.perf_score, perf_at: device.perf_at, perf_detail: device.perf_detail }) : d)],
+        // Başlatma (kullanıcı isteği 2026-12-30): grid'deki sütunla aynı değer; BIOS ayarları hiç okunmadıysa satır yok.
+        ...(ankamon.ui.network.BootSettings.infoText(d) ? [["Başlatma", ankamon.ui.network.BootSettings.infoText(d)]] : []),
         ["Açık port", d.services_scanned_at ? String(d.services.length) : "taranmadı"],
         ["Ağ", d.network || "—"],
         ["Ağ arabirimi", d.iface || "—"],

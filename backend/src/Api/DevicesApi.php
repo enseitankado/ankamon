@@ -32,6 +32,7 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\AssetGroupScope;
+use Ankamon\Core\AssetRemoval;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
 use Ankamon\Core\ClientComponents;
@@ -39,6 +40,7 @@ use Ankamon\Core\ClientUnenrollItems;
 use Ankamon\Core\ClientUnenrolling;
 use Ankamon\Core\Db;
 use Ankamon\Core\DeviceAccounts;
+use Ankamon\Core\DeviceBootSettings;
 use Ankamon\Core\DeviceLogSensorStatus;
 use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
@@ -72,6 +74,8 @@ final class DevicesApi
         b.facts#>>'{components,marks,katilim,date}' AS enroll_date,
         -- Başarım skoru (göç 107, 7-Zip benchmark — MIPS) ve ölçüm ayrıntısı (sıkıştırma/açma derecesi, iş parçacığı, sürüm).
         b.perf_score, extract(epoch FROM b.perf_at)::bigint AS perf_at, b.perf_detail,
+        -- BIOS başlatma ayarları (göç 144, «Başlatma» sütunu — kullanıcı isteği 2026-12-30).
+        " . DeviceBootSettings::COLUMN_SQL . " AS boot_settings,
         b.session_username, b.session_locked, b.no_graphics, extract(epoch FROM b.session_checked_at)::bigint AS session_checked_at,
         -- Ekran kutucuğunda 'Oturumu açık kullanıcı yok (23 dk)': cihaz açık ve taze yoklama (5 dk, no_login
         -- anomalisiyle aynı) oturum görmüyorsa, oturumsuz durumun başı = cihazın son açık aralığının başı
@@ -215,14 +219,16 @@ final class DevicesApi
                 . ' ORDER BY b.label, b.hostname, b.ip');
         // Sensörler sütunu (Varlıklar'la aynı ölçüt — bkz. Core\DeviceSensors::lastSeenAll).
         $sensors = \Ankamon\Core\DeviceSensors::lastSeenAll();
+        // sensor_setup: Ekranlar'da kutucuğun alt barı «Sensör izleme kurulu değil» diyebilsin (kullanıcı isteği 2026-12-30).
+        $setup = DeviceLogSensorStatus::sensorSetup($devices);
         $rows = array_map(static fn(array $b) => self::visibleTo(self::deviceRowForPanel($b), $user)
-            + ['sensors_at' => $sensors[(int) $b['id']] ?? null], $devices);
+            + ['sensors_at' => $sensors[(int) $b['id']] ?? null, 'sensor_setup' => $setup[(int) $b['id']] ?? null], $devices);
         if ($group > 0) {
             $members = self::groupAssetsOfDevices($group);
             $rows = array_map(static fn(array $b) => $b + ['group_assets' => $members[(int) $b['id']] ?? []], $rows);
             // Cihaz kaydı olmayan üyeler ağ envanterinin satırlarıdır: «Ağ» yetkisi ister (yetki denetimi 2026-12-24).
             if ($assets) {
-                $rows = array_merge($rows, self::passiveGroupRows($group));
+                $rows = array_merge($rows, self::passiveGroupRows($group, $user));
             }
         }
         // Onaysız kayıtta bekleyen ya da reddedilmiş katılım isteği «Yönetilebilir» hücresinde görünür (kullanıcı isteği 2026-12-25).
@@ -252,7 +258,7 @@ final class DevicesApi
      * (passive: true, manageable: false — araç çubuğu ve sağ menü onlarda çalışmaz; Ekranlar'da kutucukları yok). Kimlik
      * varlık kimliğinin EKSİSİ (cihaz kimlikleriyle çakışmaz, işe/göreve gitmez). Alanlar cihaz satırıyla aynı anahtarlarda.
      */
-    private static function passiveGroupRows(int $group): array
+    private static function passiveGroupRows(int $group, ?array $user): array
     {
         $rows = Db::all(
             "SELECT -d.id AS id, d.hostname, d.mac::text AS mac, host(d.ip) AS ip,
@@ -267,13 +273,14 @@ final class DevicesApi
             [$group]
         );
         return array_map(static fn(array $r) => $r + [
+            'own' => AssetRemoval::isOwn($user, $r['mac']),
             'asset_is_board' => $r['device_type'] === self::DEVICE_TYPE, 'passive' => true, 'manageable' => false, 'ssh_auth' => 'none', 'ssh_own_password' => false, 'ssh_identity_changed' => false, 'online' => false, 'alive' => (bool) $r['alive'], 'net_online' => (bool) $r['alive'], 'wifi_mac' => null,
             'notes' => '', 'source' => 'network', 'monitor_enabled' => false, 'smart_board' => false, 'exporter_port' => null,
             'os_family' => null, 'os_source' => null, 'os_family_manual' => null, 'ssh_ok' => false, 'exporter_ok' => false,
             'facts' => new \stdClass(), 'etap' => null, 'session_username' => null, 'session_locked' => false,
             'session_checked_at' => null, 'no_session_since' => null, 'display_state' => null, 'netifs' => null, 'netifs_at' => null, 'ssh_slow' => false,
             'autoshutdown' => null, 'screen_locked' => false, 'input_locks' => [], 'relay_source' => null, 'sound_muted' => null, 'sound_volume' => null, 'sound_limit' => null, 'sound_checked_at' => null,
-            'relay_is_source' => false, 'removable_backup' => null, 'sensors_at' => null, 'group_assets' => [-(int) $r['id']],
+            'relay_is_source' => false, 'removable_backup' => null, 'boot_settings' => null, 'sensors_at' => null, 'sensor_setup' => null, 'group_assets' => [-(int) $r['id']],
         ], $rows);
     }
 
@@ -343,6 +350,7 @@ final class DevicesApi
         );
         // Cihaz ekle açık yeniden eklemedir: «İstemciyi kaldır» ile çıkarılmış MAC'in engeli kalkar (göç 096).
         ClientUnenrollItems::readmit((int) $id, (string) $user['username']);
+        AssetRemoval::recordAdder([$fields['mac'], $fields['wifi_mac'] ?? null], (int) $user['id']);
         Audit::log($user, $request, 'device.create', $fields['label'] . ' ' . $fields['mac']);
         return ['id' => $id];
     }
@@ -362,28 +370,17 @@ final class DevicesApi
     }
 
     /**
-     * Cihazı, loglarını ve sensör geçmişini TAMAMEN siler (geri alınamaz). `logs` tablosunda
-     * device_id yoktur; ilişki yalnız hostname eşleşmesiyle kurulur (bkz. sınıf başı not). Silinen
-     * cihaz engellenmez (kullanıcı isteği, 2026-10-22): hâlâ log gönderiyorsa worker
-     * (devices_from_logs) kaydı kendiliğinden yeniden açar.
+     * Cihazı ağ envanterindeki satırıyla birlikte siler; logları ve sensör geçmişi arka planda temizlenir (bkz. Core\AssetRemoval).
+     * Arayüz toplu ucu (POST /assets/removals) kullanır.
      */
     public function delete(Request $request, array $user): array
     {
-        $id = $request->arg('id');
-        $device = Db::one('SELECT hostname FROM devices WHERE id = ?', [$id]) ?? throw ApiError::notFound();
-        ClientUnenrolling::guard([(int) $id]);
-
-        // logs/metrics sıkıştırılmış chunk'larda durur; düz DELETE açma sınırına takılır (bkz. Storage).
-        [$logsDeleted, $metricsDeleted] = Storage::delete([
-            empty($device['hostname'])
-                ? ['DELETE FROM logs WHERE false', []]
-                : ['DELETE FROM logs WHERE lower(host) = lower(?)', [$device['hostname']]],
-            ['DELETE FROM metrics WHERE tag_id IN (SELECT tag_id FROM metrics_tag WHERE device_id = ?)', [(string) $id]],
-            ['DELETE FROM metrics_tag WHERE device_id = ?', [(string) $id]],
-            ['DELETE FROM devices WHERE id = ?', [$id]],
-        ]);
-        Audit::log($user, $request, 'device.delete', (string) $id);
-        return ['ok' => true, 'logs_deleted' => $logsDeleted, 'metrics_deleted' => $metricsDeleted];
+        $r = AssetRemoval::run($request, $user, [$request->arg('id')], []);
+        $item = $r['items'][0] ?? throw ApiError::notFound();
+        if (!$item['ok']) {
+            throw new ApiError(409, $item['reason']);
+        }
+        return ['ok' => true, 'batch' => $r['batch']];
     }
 
     /**
@@ -588,6 +585,8 @@ final class DevicesApi
             $row['removable_backup'] = null;
         }
         // Varlık grubunda yalnız Okuma düzeyi: arayüz işlem maddelerini kapalı gösterir (sunucu zaten reddeder).
+        // Kullanıcının kendi eklediği varlık (kullanıcı isteği 2026-12-30): grup görünümünde «Gruptan çıkar» yerine «Sil».
+        $row['own'] = AssetRemoval::isOwn($user, $row['mac'] ?? $row['wifi_mac'] ?? null);
         $row['read_only'] = AssetGroupScope::active() && !AssetGroupScope::allowsDevice((int) $row['id'], AssetGroupScope::MANAGE);
         return $row;
     }
@@ -610,6 +609,7 @@ final class DevicesApi
         $device['input_locks'] = json_decode((string) ($device['input_locks'] ?? '[]'), true) ?: [];
         $device['perf_detail'] = isset($device['perf_detail']) ? json_decode((string) $device['perf_detail'], true) : null;
         $device['removable_backup'] = isset($device['removable_backup']) ? json_decode((string) $device['removable_backup'], true) : null;
+        $device['boot_settings'] = DeviceBootSettings::row($device['boot_settings'] ?? null);
         return $device;
     }
 }

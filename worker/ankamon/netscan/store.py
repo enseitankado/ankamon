@@ -396,6 +396,23 @@ def _adopt_moved(conn, net: dict, found: dict[str, str], existing: dict[str, dic
     return moved
 
 
+def _hold_deleted(conn, net: dict, found: dict[str, str], self_macs) -> None:
+    """Kullanıcının sildiği ama ağda durmayı sürdüren cihaz listeye geri eklenmez (kullanıcı isteği 2026-12-30, göç 143): `found`dan
+    çıkarılır. Ağdan ayrıldığı görülünce bekletme biter; sonraki bağlanışında olağan yeni cihazdır."""
+    for r in conn.execute(
+            "SELECT mac::text AS mac, network_id, misses FROM asset_deletions WHERE network_id = %s OR mac = ANY(%s::macaddr[])",
+            (net["id"], list(found))).fetchall():
+        if r["mac"] in found:
+            if r["mac"] not in self_macs:
+                found.pop(r["mac"])
+            if r["misses"] or r["network_id"] != net["id"]:
+                conn.execute("UPDATE asset_deletions SET misses = 0, network_id = %s WHERE mac = %s::macaddr", (net["id"], r["mac"]))
+        elif r["misses"] + 1 > TOLERATED_MISSES:
+            conn.execute("DELETE FROM asset_deletions WHERE mac = %s::macaddr", (r["mac"],))
+        else:
+            conn.execute("UPDATE asset_deletions SET misses = misses + 1 WHERE mac = %s::macaddr", (r["mac"],))
+
+
 def apply_sweep(conn, net: dict, found: dict[str, str]) -> int:
     """Tek ağın varlık taraması sonucunu işler. {mac: ip}. Değişen (yeni/durum/IP/ad) cihaz sayısını döner."""
     devices = _devices(conn)
@@ -405,6 +422,7 @@ def apply_sweep(conn, net: dict, found: dict[str, str]) -> int:
     self_macs = {mac: ip for ip, (mac, _) in net["local_macs"].items()}
     found = dict(found)
     found.update(self_macs)
+    _hold_deleted(conn, net, found, self_macs)
     first_scan = not existing
     changes = _adopt_moved(conn, net, found, existing)
     found.update(_missed_but_answering(conn, existing, found))

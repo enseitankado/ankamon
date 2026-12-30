@@ -174,6 +174,9 @@ def run(conn) -> None:
         if conn.execute("SELECT device_unenrolled(%s::macaddr) AS u", (mac,)).fetchone()["u"]:
             log.debug("Ankamon'dan çıkarılmış istemcinin logu (kayıt açılmadı): %s (%s, MAC %s)", row["host"], ip, mac)
             continue
+        # Kullanıcının sildiği cihaz ağdan bir kez ayrılana dek logu yüzünden geri eklenmez (kullanıcı isteği 2026-12-30, göç 143).
+        if conn.execute("SELECT asset_deleted(%s::macaddr) AS d", (mac,)).fetchone()["d"]:
+            continue
         conn.execute(
             """INSERT INTO devices (hostname, ip, mac, source, last_log_at)
                VALUES (%(host)s, %(ip)s::inet, %(mac)s::macaddr, 'syslog', %(last_log_at)s)

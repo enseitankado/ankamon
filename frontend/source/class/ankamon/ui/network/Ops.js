@@ -555,35 +555,6 @@ qx.Class.define("ankamon.ui.network.Ops", {
       win.open();
     },
 
-    /** @return {Promise<Boolean>} silindiyse true */
-    /**
-     * Varlıkları Tüm Varlıklar'dan siler. @param groups {Array?} varlık grupları ({id, name, members}) — silinen
-     * varlıklar hangi gruplardaysa onlardan da düşeceği onay penceresinde yazılır (gruplar Tüm Varlıklar'dan türer).
-     */
-    async remove(devices, groups) {
-      const esc = v => qx.bom.String.escape(String(v ?? ""));
-      const names = devices.slice(0, 12).map(d => esc(this.deviceName(d))).join(", ") + (devices.length > 12 ? " …" : "");
-      const ids = new Set(devices.map(d => d.id));
-      const hit = (groups || []).map(g => ({ name: g.name, n: g.members.filter(id => ids.has(id)).length })).filter(g => g.n);
-      const groupNote = hit.length
-        ? "<br><br><b>Şu gruplardan da silinecek:</b> " +
-          hit.map(g => `${esc(g.name)}${devices.length > 1 ? ` (${g.n} varlık)` : ""}`).join(", ")
-        : "";
-      const sure = await ankamon.ui.Dialog.confirm(
-        `Seçili <b>${devices.length}</b> cihaz envanterden silinsin mi?<br>${names}${groupNote}<br><br>` +
-        "Cihaz ağda yeniden görülürse yeni kayıt olarak tekrar eklenir (takma ad/not ve grup üyeliği kaybolur).", "Sil");
-      if (!sure) {
-        return false;
-      }
-      try {
-        await ankamon.io.Api.del("/network/devices", { ids: devices.map(d => d.id) });
-        return true;
-      } catch (e) {
-        ankamon.ui.Dialog.error(e);
-        return false;
-      }
-    },
-
     /** «Şimdi tara»: bütün ağlarda varlık taraması, bitince çevrim içi cihazların servis taraması (bkz. NetworkApi::scan).
      * @return {Promise<Boolean>} tarama isteği kabul edildi mi */
     async scanNow() {

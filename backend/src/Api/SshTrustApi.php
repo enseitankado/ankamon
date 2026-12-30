@@ -33,6 +33,7 @@ namespace Ankamon\Api;
 use Ankamon\Core\Actions;
 use Ankamon\Core\AnkamonKeyLabel;
 use Ankamon\Core\ApiError;
+use Ankamon\Core\AssetRemoval;
 use Ankamon\Core\Audit;
 use Ankamon\Core\ClientComponents;
 use Ankamon\Core\ClientUnenrollItems;
@@ -211,11 +212,19 @@ final class SshTrustApi
         // Kablolu ve Wi-Fi MAC'ine ayrı ayrı açılmış varlık kayıtları (göç 132) tek kayda iner; olağan kayıtlara dokunulmaz.
         Db::value('SELECT claim_asset_device(?::text[], ?::inet)', [$r['macs'], $r['ip_text']]);
         $found = Db::all(
-            "SELECT id FROM devices WHERE COALESCE(mac::text, '') = ANY(?::text[]) OR COALESCE(wifi_mac::text, '') = ANY(?::text[]) FOR UPDATE",
+            "SELECT id, asset_only FROM devices WHERE COALESCE(mac::text, '') = ANY(?::text[]) OR COALESCE(wifi_mac::text, '') = ANY(?::text[]) FOR UPDATE",
             [$r['macs'], $r['macs']]
         );
         if (count($found) > 1) {
             throw ApiError::badRequest("Bu MAC adresleri birden çok kayıtlı cihaza ait; önce Varlıklar'da kayıtları düzeltin.");
+        }
+        // Ankamon'a yeni katılan istemcinin ekleyeni: komutu üreten, komutsuz (taramayla bulunan) istekte onaylayan kullanıcı. Zaten elle
+        // bir varlık grubuna alınmış cihaz başkasının düzenlediği varlıktır; ekleyeni yazılmaz.
+        if ((!$found || $found[0]['asset_only']) && !Db::value(
+            'SELECT 1 FROM net_device_group_members m JOIN net_devices d ON d.id = m.device_id WHERE d.mac::text = ANY(?::text[]) AND NOT m.auto LIMIT 1',
+            [$r['macs']])) {
+            $owner = (string) $r['code'] === '' ? null : Db::value('SELECT created_by FROM device_enroll_tokens WHERE code = ?', [$r['code']]);
+            AssetRemoval::recordAdder(self::textArray((string) $r['macs']), (int) ($owner ?? $user['id'] ?? 0) ?: null);
         }
         if ($found) {
             $id = (int) $found[0]['id'];

@@ -58,3 +58,8 @@ CREATE POLICY ankamon_ro_managed ON devices AS RESTRICTIVE FOR SELECT TO ankamon
 -- sütunu olmayan diğer tablolar (users, settings, sessions …) uygulama yolları gerektirdiğinden kapsamlı role açık kalır;
 -- onları rota erişim düzeyleri korur (bkz. scripts/ankamon-rota-yetki-denetimi.py).
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON user_asset_group_grants FROM ankamon_scoped;
+-- «Kim ekledi» ve silme kayıtları (göç 143) da kısıtlı rolün doğrudan yazmasına kapalı: yalnız asset_record_adder / asset_remove yazar.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON asset_adders, asset_deletions FROM ankamon_scoped;
+REVOKE UPDATE, DELETE, TRUNCATE ON asset_purges FROM ankamon_scoped;
+-- Yedek diskleri (göç 145) sistem ayarıdır: gruba sınırlı kullanıcının rolü değiştiremez.
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON backup_disks FROM ankamon_scoped;

@@ -39,8 +39,8 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .. import activity, db, speedtest_history
-from ..executor import (accounts, backup, device_password, cast, diagnose, display, home_restore, hwfacts, hwphys, screenlock, session_probe, soundstate,
-                        target_steps, tools, whoami, wol)
+from ..executor import (accounts, action_records, backup, device_password, cast, diagnose, display, home_restore, hwfacts, hwphys, screenlock,
+                        session_probe, soundstate, target_steps, tools, whoami, wol)
 from ..anomaly import disk_health
 from ..anomaly import after_hours_scan
 from ..anomaly import scan as anomaly_scan_mod
@@ -248,11 +248,13 @@ def _run_sub_action(conn, device: dict, user: str, password: str, family: str, d
     """Eklentinin yürüttüğü hazır işlemin (ACTION_RUNNERS) aynı cihazda, aynı işin içinde çalıştırdığı başka hazır işlem: betik, ortam,
     bileşen izi ve log denetimi tek başına çalıştırılmış gibidir. Döner: (işlemin adı, sonuç)."""
     spec = {"type": "action", "title": action, "params": {"action": action, "values": values}}
-    title = _action_def(spec).get("title") or action
+    definition = _action_def(spec)
+    title = definition.get("title") or action
     on_start(title)
     body, env, timeout = _job_text(spec, family, disabled)
     since = conn.execute("SELECT clock_timestamp() AS t").fetchone()["t"]
     result = stream.run(device, user, password, body=body, env=env, timeout=timeout, events=ev, shell=platforms.shell(family) or "bash")
+    action_records.store(conn, device["device_id"], ev.job_id, title, definition.get("records"), result.get("records"))
     if result["status"] == "ok":
         comp = components.for_action(action, family, disabled)
         if comp and components.mark(device, user, password, comp, family, ev):
@@ -567,6 +569,11 @@ def _run_job(job) -> None:
                                         _JOB_FINISHED_HOOKS[action](wconn, _legacy_target(t), user, password, job["id"], ev, result)
                                     except Exception:
                                         log.exception("işlem bitiş kancası hatası: %s", action)
+                        # Betiğin cihazdan teyit ettiği değerler cihaz kaydına (kullanıcı isteği 2026-12-30; executor/action_records.py).
+                        # Başarısız işte de: yarıda kalan yazma «teyit bekliyor» olarak görünür, eski değer korunur.
+                        if result.get("records") and action:
+                            action_records.store(wconn, t["device_id"], job["id"], job["title"], _action_def(job).get("records"),
+                                                 result["records"])
                         # İstemci bileşeninin sürüm izi (kullanıcı isteği 2026-12-21; executor/components.py): işlem bir bileşen
                         # kuruyorsa (katalogdaki "action") cihaza sürüm/tarih izi yazılır, ilgili eklenti ▸ İstemci sekmesi okur.
                         if result["status"] == "ok" and result.get("mark", True):

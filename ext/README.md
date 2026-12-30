@@ -35,6 +35,7 @@ söyler (kullanıcı isteği 2026-12-18). Yetki adları, menü yolları, veri ve
 eklentinin kendi README'sine yazılır. «Değişiklikten sonra sayfayı yenileyin» de yazılmaz: eklentinin ön yüz sınıfı
 (`ankamonext.<ad>.Extension`) varsa, «Etkin» değişip Kaydet'e basılınca sayfa kendiliğinden yenilenir (menü, sekme ve kancalar
 yalnız açılışta kurulur). Ayar etiketi (`settings[].label`) uzunsa formda iki satıra iner; sondaki parantezli açıklama soluk yazılır.
+`checkbox` ayarının metni kutunun sağında, formun bütün genişliğindedir.
 
 ## Yapı
 
@@ -117,7 +118,10 @@ ext/<ad>/
   `tables` eklentinin göçlerinin kurduğu tablolar; `dirs` `/data/ext/<ad>` altındaki dosya/dizin adları; `after` kayıtları bu
   eklentininkilere bağlı olduğu eklenti (o döndürülürken bu da birlikte döner — ör. arizaservis → demirbas); `skip` bilerek
   dışarıda bırakılanlar, nedeniyle. Eklentinin `ext.<ad>.*` ayarları kendiliğinden girer; başka adla yazdığı ayar varsa `settings`'e yazılır. Verisi yoksa da dosya boş dizilerle
-  yazılır. Denetim: `python3 scripts/ankamon-yedek-bildirimi-denetimi.py` (canlıya alırken de çalışır, eksikte durur).
+  yazılır. Kendi yedek ya da kayıt dosyası üreten eklenti onları `"copies": [{"key": "paketler", "title": "…", "dir": "yedekler", "about": "…",
+  "optional": false}]` ile bildirir (kullanıcı isteği 2026-12-30): `/data/ext/<ad>/<dir>` Sistem ▸ Yedekler ▸ Harici disk'te seçilebilir olur, takılı
+  diske kendiliğinden gönderilir ve oradan geri konur; başka kod gerekmez. `optional`: çok yer kaplayan, kullanıcı seçmedikçe gönderilmeyen.
+  Denetim: `python3 scripts/ankamon-yedek-bildirimi-denetimi.py` (canlıya alırken de çalışır, eksikte durur).
 - **Veri ve yedek:** eklentinin dosyaları `/data/ext/<ad>` altında (dosya yedeğine girer); yedek dışı kalacak yollar
   `files-exclude.conf`'ta (`<yol><TAB><neden>`, yol `/data`'ya göre, ör. `ext/<ad>/cache`) — `backup.sh` atlar, Sistem ▸
   Yedekler tabloda gösterir.
@@ -142,6 +146,8 @@ ext/<ad>/
   eklentiye özgü önek kullanın). `worker/job_hooks.py`: `JOB_DONE = {id: fn}` işlem 'ok' bitince,
   `JOB_FINISHED = {id: fn}` betik cihazda bittiğinde (başarısız olsa da; fn'e sonuç da verilir) çağrılır —
   büyük sonuçlar cihazdaki dosyadan okunup eklentinin tablosuna yazılır.
+  Cihazın BIOS başlatma ayarını (açılış sırası, ağdan uyandırma, saatle açılma) okuyan ya da değiştiren işlem, teyit ettiği değeri
+  `action.json` `"records"` ve `##KAYIT` satırıyla bildirir; Varlıklar'daki «Başlatma» sütunu bundan dolar (bkz. `actions/README.md`).
 - **Dış araçlar:** `worker/tools.json` — tek dosyalı araç (`repo`, `branch`, `file`, `remote_dir`) ya da
   `"kind": "archive"` ile çok dosyalı araç (`sources: [{repo, ref: "release"|<dal>, include, dest?}]`): sunucu
   günde en çok bir kez sürüm denetler, cihaza yalnız değişince SFTP ile koyar (`action.json` `"tools"`).

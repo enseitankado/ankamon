@@ -59,6 +59,8 @@ final class DeviceLogSensorStatus
     public const LOG_ACTION = 'syslog-target';
     /** «Metrik izlemeyi kur» (actions/node-exporter). */
     public const SENSOR_ACTION = 'node-exporter';
+    /** «Metrik izlemeyi kaldır» (actions/node-exporter-remove). */
+    private const SENSOR_REMOVE_ACTION = 'node-exporter-remove';
     /** Bu süre içinde log gelen cihaz «log alınıyor» sayılır. */
     public const WINDOW = '24 hours';
     /** Açılıştan sonra bu süre geçmeden «log gelmiyor» denmez. */
@@ -160,6 +162,82 @@ final class DeviceLogSensorStatus
             [$list]
         );
         return array_column(array_map(static fn($r) => ['ip' => (string) $r['ip'], 'at' => (int) $r['at']], $rows), 'at', 'ip');
+    }
+
+    /**
+     * Açık olduğu hâlde sensör sunucusu yanıt vermeyen cihazların kurulum durumu (kullanıcı isteği 2026-12-30: Ekranlar'da kutucuğun alt
+     * barında «Sensör izleme kurulu değil»). «Kurulu değil» yalnız kanıtla denir; kurulu olup veri göndermeyen, kapalı ya da şu an
+     * yönetilemeyen (doğrulanamayan) cihaz öyle görünmez. Kanıtlar, güçlüden zayıfa:
+     *   1. Kurulum izi yok ve son başarılı «Metrik izlemeyi kaldır» işinden sonra veri gelmemiş → missing.
+     *   2. Kurulum izi (facts.components.marks) ya da bilgi kartında okunan paket/kitaplık (…third) var → silent (kurulu, çalışmıyor).
+     *   3. Bileşenler cihazda okunmuş (third dolu) ve izleme bulunmamış; okumadan sonra da veri gelmemiş → missing.
+     *   4. Bileşenler hiç okunmamış: Ankamon bu cihazdan hiçbir zaman sensör verisi almadıysa → missing, aldıysa silent.
+     * Yanıt veren cihaz için sorgu yapılmaz: liste genellikle tek tük cihaza iner, hiç yoksa veri tabanına gidilmez.
+     * @param array<int,array<string,mixed>> $rows DevicesApi satırları (id, online, manageable, monitor_enabled, exporter_ok, os_family)
+     * @return array<int,string> cihaz → missing | silent | disabled («Sensör verisi toplansın» kapalı) | unsupported (bu işletim
+     *   sisteminde kurulumu yok); burada olmayan cihaz için söylenecek bir şey yoktur
+     */
+    public static function sensorSetup(array $rows): array
+    {
+        $families = null;
+        $out = $ask = [];
+        foreach ($rows as $row) {
+            if (empty($row['online']) || empty($row['manageable']) || !empty($row['exporter_ok'])) {
+                continue;
+            }
+            $families ??= self::families(self::SENSOR_ACTION);
+            $id = (int) $row['id'];
+            if (!in_array((string) ($row['os_family'] ?? '') ?: 'linux', $families, true)) {
+                $out[$id] = 'unsupported';
+            } elseif (empty($row['monitor_enabled'])) {
+                $out[$id] = 'disabled';
+            } else {
+                $ask[] = $id;
+            }
+        }
+        if (!$ask) {
+            return $out;
+        }
+        $facts = Db::all(
+            "SELECT b.id, b.facts #>> '{components,marks," . self::SENSOR_ACTION . "}' IS NOT NULL AS marked,
+                    COALESCE(b.facts #>> '{components,third,pkg:prometheus-node-exporter}', b.facts #>> '{components,third,lhm}') IS NOT NULL AS found,
+                    CASE WHEN COALESCE(b.facts #>> '{components,third}', '{}') NOT IN ('{}', '[]')
+                         THEN (b.facts->>'hw_collected_at')::numeric::bigint END AS read_at,
+                    g.tags IS NOT NULL AS had_data,
+                    CASE WHEN b.facts #>> '{components,marks," . self::SENSOR_ACTION . "}' IS NULL THEN
+                        extract(epoch FROM (SELECT max(l.at) FROM unnest(g.tags) AS v(tag),
+                            LATERAL (SELECT m.time AS at FROM metrics_1h m WHERE m.tag_id = v.tag ORDER BY m.time DESC LIMIT 1) l))::bigint END AS data_at,
+                    (SELECT extract(epoch FROM max(t.finished_at))::bigint FROM job_targets t JOIN jobs j ON j.id = t.job_id
+                      WHERE t.device_id = b.id AND t.status = 'ok' AND j.type = 'action' AND j.params->>'action' = '" . self::SENSOR_REMOVE_ACTION . "') AS removed_at
+               FROM devices b
+               LEFT JOIN LATERAL (SELECT array_agg(mt.tag_id) AS tags FROM metrics_tag mt
+                                   WHERE mt.device_id = b.id::text AND mt.name = 'node_boot_time_seconds') g ON true
+              WHERE b.id = ANY (?::int[])",
+            ['{' . implode(',', $ask) . '}']
+        );
+        foreach ($facts as $f) {
+            $out[(int) $f['id']] = self::sensorVerdict($f);
+        }
+        return $out;
+    }
+
+    /**
+     * sensorSetup kuralları (yukarıdaki sıra). data_at: verinin geldiği son saatin başı; izi olan cihazda gerekmez, sorulmaz (null).
+     * @param array{marked: mixed, found: mixed, read_at: mixed, had_data: mixed, data_at: mixed, removed_at: mixed} $f
+     */
+    public static function sensorVerdict(array $f): string
+    {
+        $dataAt = (int) ($f['data_at'] ?? 0);
+        if (empty($f['marked']) && $f['removed_at'] !== null && (int) $f['removed_at'] >= $dataAt) {
+            return 'missing';
+        }
+        if (!empty($f['marked']) || !empty($f['found'])) {
+            return 'silent';
+        }
+        if ($f['read_at'] !== null) {
+            return $dataAt < (int) $f['read_at'] ? 'missing' : 'silent';
+        }
+        return empty($f['had_data']) ? 'missing' : 'silent';
     }
 
     /**

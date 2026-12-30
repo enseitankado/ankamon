@@ -197,7 +197,9 @@ qx.Class.define("ankamon.page.Network", {
     ].concat(ankamon.ui.network.HardwareColumns.columns()).concat([
       // Erişim (kullanıcı isteği 2026-12-25): Durum ve Yönetilebilir'den ayrı, kendiliğinden belirlenir (göç 135). En sona eklendi.
       { id: "access", label: "Erişim", width: 120, choices: true,
-        hint: "Ankamon varlığa IP ile ulaşabiliyor mu: «Yalnız görünür» varlık ağda ARP ile görülür ama IP ile ulaşılamaz" }
+        hint: "Ankamon varlığa IP ile ulaşabiliyor mu: «Yalnız görünür» varlık ağda ARP ile görülür ama IP ile ulaşılamaz" },
+      // Başlatma (kullanıcı isteği 2026-12-30): BIOS'ta ayarlı açılış sırası, yalnız cihazdan teyit edilmiş değer. En sona eklendi.
+      ankamon.ui.network.BootSettings.column()
     ]);
     this.__model = new ankamon.ui.table.GroupModel(() => this.__apply());
     this.__table = this._createTable(this.__columns, { checkable: true, storageKey: "network.columns", model: this.__model, persistSort: true });
@@ -241,6 +243,7 @@ qx.Class.define("ankamon.page.Network", {
         return b && !b.passive ? ankamon.ui.devices.SoundControl.tip(b) : null;
       },
       perf_score: (row, value) => ankamon.ui.network.PerfScore.cellHint(value),
+      boot_order: row => ankamon.ui.network.BootSettings.cellHint(deviceRow(row) && this.__devices && this.__devices.get(row[0])),
       sensors: row => {
         const d = deviceRow(row) && this.__devices && this.__devices.get(row[0]);
         return d && d.sensors_at ? "Son sensör verisi: " + ankamon.util.Format.ago(d.sensors_at) : null;
@@ -356,8 +359,9 @@ qx.Class.define("ankamon.page.Network", {
           const menu = ankamon.ui.DeviceOps.managedDeviceMenuBody(device, this._user, devices, null,
             // İstemciyi kaldır… (kullanıcı isteği 2026-12-10): satır menüsündeki maddenin aynası («Varlık» düğmesinde).
             // Düzenle / Sil / Varlık ekle: alt grup sayfalarının «Varlık» düğmesiyle aynı (kullanıcı isteği 2026-12-11).
-            (this._can("devices.manage") ? ankamon.page.Devices.recordButtons(device, devices, this._user, () => this.refresh()) : [])
-              .concat([ankamon.ui.network.ClientUnenrollWindow.menuButton(devices, this._user, () => this.refresh())].filter(Boolean)),
+            (this._can("devices.manage") ? ankamon.page.Devices.recordButtons(device, devices, this._user, () => this.refresh())
+              : [ankamon.ui.network.AssetRemovalWindow.menuButton(devices, this._user, () => this.refresh())])
+              .concat([ankamon.ui.network.ClientUnenrollWindow.menuButton(devices, this._user, () => this.refresh())]).filter(Boolean),
             { all: () => this.__managedOf([...(this.__devices || new Map()).values()]) }, passive, selected.total);
           if (this._can("devices.manage")) {
             menu.add(new qx.ui.menu.Separator());
@@ -1024,7 +1028,7 @@ qx.Class.define("ankamon.page.Network", {
           d.network_name || "",
           ankamon.page.Network.brandModel(d),
           ankamon.ui.network.PerfScore.text(d)
-        ].concat(ankamon.ui.network.HardwareColumns.cells(d)).concat([Ops.accessText(d)])
+        ].concat(ankamon.ui.network.HardwareColumns.cells(d)).concat([Ops.accessText(d), ankamon.ui.network.BootSettings.text(d)])
       }));
       this.__apply();
       this.__maybeGroupTip(data.devices);
@@ -1408,11 +1412,12 @@ qx.Class.define("ankamon.page.Network", {
       ankamon.ui.network.DeviceBulkEdit.open({ assets: devices, user: this._user, onSaved: () => this.refresh() });
     },
 
-    async __remove(devices) {
-      if (await ankamon.ui.network.Ops.remove(devices, this.__groups)) {
+    /** «Sil» maddesi (ui.network.AssetRemovalWindow); silinince işaretler kalkar ve liste tazelenir. */
+    __removeButton(devices) {
+      return ankamon.ui.network.AssetRemovalWindow.menuButton(devices, this._user, () => {
         this._checkAll(this.__table, false);
         this.refresh();
-      }
+      }, this.__groups);
     },
 
     /**
@@ -2015,16 +2020,13 @@ qx.Class.define("ankamon.page.Network", {
         // «Düzenle» → «Varlığı düzenle» (kullanıcı isteği 2026-12-15: altındaki eklenti düzenleme maddelerinden ayrılsın).
         add(ICON.edit, "Varlığı düzenle" + count, () => this.__editMany(devices));
         extEdits.forEach(item => menu.add(item));
-        add(ICON.delete, "Sil" + count, () => this.__remove(devices));
-        if (unenroll) {
-          menu.add(unenroll);
-        }
+        [this.__removeButton(devices), unenroll].filter(Boolean).forEach(item => menu.add(item));
         // «Varlık ekle…» satır menüsünde yok, boş alana sağ tıkla açılan menüde (kullanıcı isteği 2026-12-30 — bkz. __emptyMenu).
-      } else if (unenroll || extEdits.length) {
-        menu.add(new qx.ui.menu.Separator());
-        extEdits.forEach(item => menu.add(item));
-        if (unenroll) {
-          menu.add(unenroll);
+      } else {
+        const rest = [...extEdits, this.__removeButton(devices), unenroll].filter(Boolean);
+        if (rest.length) {
+          menu.add(new qx.ui.menu.Separator());
+          rest.forEach(item => menu.add(item));
         }
       }
       // «İstemci ekle…» sağ menüden kalktı (kullanıcı isteği 2026-12-21): araç çubuğundaki «Ekle» düğmesinde.

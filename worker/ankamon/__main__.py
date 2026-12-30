@@ -39,7 +39,7 @@ import logging
 import select
 import time
 
-from . import config, db
+from . import asset_purge, config, db
 from .tasks import TASKS, asset_ssh_check, auto_client_enroll, device_sessions, device_status, server_name_network, session_probe, ssh_trust_upkeep, telegraf_targets, user_schedules
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -109,6 +109,7 @@ def main() -> None:
         "worker başladı (hızlı %d görev %d sn, diğer %d görev %d sn aralık)",
         len(_FAST_TASKS), config.STATUS_TICK_SECONDS, len(_OTHER_TASKS), config.TICK_SECONDS,
     )
+    asset_purge.start()
     next_tick = 0.0
     listen = _listen()
     while True:

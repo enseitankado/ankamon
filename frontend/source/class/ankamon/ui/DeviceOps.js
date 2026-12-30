@@ -496,7 +496,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
     },
 
     /** Ekran sayfasının alt barındaki simgelere çift tıklama iletileri (bkz. iconMessage). */
-    ICON_MESSAGES: ["tm-disk", "tm-wifi", "tm-rbk", "tm-ready-command"],
+    ICON_MESSAGES: ["tm-disk", "tm-wifi", "tm-rbk", "tm-ready-command", "tm-sensor-setup"],
 
     /** Wi-Fi simgesine çift tıklamayla çalışan hazır komut (actions/wifi-on). */
     WIFI_ON_ACTION: "wifi-on",
@@ -530,6 +530,11 @@ qx.Class.define("ankamon.ui.DeviceOps", {
           ankamon.ui.Dialog.alert("Hazır komut çalıştırma yetkiniz yok; yöneticinizden bu bilgisayarda «Windows 7 uyumluluk paketini kur» " +
             "hazır komutunu çalıştırmasını isteyin.", "Hazır komut gerekli");
         }
+        return;
+      }
+      if (data.type === "tm-sensor-setup") {
+        // Alt bardaki «Sensör izleme kurulu değil» yazısı (kullanıcı isteği 2026-12-30).
+        ankamon.ui.devices.SensorSetupNotice.open(device, user);
         return;
       }
       if (data.type === "tm-rbk") {
@@ -599,7 +604,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         session: b.session_username || "", sound: ankamon.ui.devices.SoundControl.state(b),
         soundTip: ankamon.ui.devices.SoundControl.tip(b),
         // Alt bar (tek cihaz penceresi): ağ/Wi-Fi/USB simgeleri hemen; sensör verisi ilk tazelemede (syncScreenLocks).
-        online: b.online, hwHint: ankamon.ui.network.HardwareColumns.tileHints(b.facts), net: b.online ? b.netifs || null : null, rbk: b.removable_backup ? ankamon.ui.homebackup.RemovablePanel.describe(b.removable_backup) : null,
+        online: b.online, sensorSetup: b.sensor_setup || null, hwHint: ankamon.ui.network.HardwareColumns.tileHints(b.facts), net: b.online ? b.netifs || null : null, rbk: b.removable_backup ? ankamon.ui.homebackup.RemovablePanel.describe(b.removable_backup) : null,
         // Başlıktaki giriş kilidi ve ses aktarımı düğmeleri yalnız işlevin tanımlı olduğu ailede (Windows'ta ekran izlenir ama
         // bunlar yok — kullanıcı isteği 2026-12-09; bkz. platforms/catalog.json input_lock, sound_control).
         caps: { input: ankamon.ui.devices.Platforms.supports("Klavyeyi kilitle", ankamon.ui.devices.Platforms.familyOf(b)),
@@ -939,7 +944,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
             target.postMessage({ type: "tm-stats", id, online: !!device.online, net: device.online ? ankamon.ui.network.Ops.colorNetifs(device.netifs || null) : null,
               rbk: device.removable_backup ? ankamon.ui.homebackup.RemovablePanel.describe(device.removable_backup) : null,
               hide: (bar.hidden || {})[id] || [], statsOn: bar.statsOn !== false,
-              hwHint: ankamon.ui.network.HardwareColumns.tileHints(device.facts),
+              hwHint: ankamon.ui.network.HardwareColumns.tileHints(device.facts), sensorSetup: device.sensor_setup || null,
               stats: m ? { cpu: m.cpu_percent ?? null, mem: m.mem_percent ?? null, temp: m.cpu_temp ?? m.temp_max ?? null,
                 disk_temp: m.disk_temp ?? null, fan: m.fan_rpm ?? null, battery: m.battery_v ?? null,
                 charge: m.charge_pct ?? null, ac: m.ac_online ?? null } : null }, location.origin);

@@ -117,6 +117,8 @@ ZAYIF_ROTA_IZINLERI: dict[str, dict[str, str]] = {
     "PATCH /api/auth/profile": {"neden": "Kendi profili (ad değişikliği mevcut parola ister)."},
     "GET /api/auth/profile/sessions": {"neden": "Kendi oturum geçmişi."},
     "GET /api/network/locations": {"neden": "Fiziksel konum hazır listesi: 'network' / 'devices' / 'demirbas' ister, RLS süzer.", "tur": "ic"},
+    "POST /api/assets/removals": {"neden": "Varlık silme: işleyici devices.manage / network.manage / devices.enroll'dan birini ister; satır başına yetki ve grup kapsamı (ya da kendi eklediği varlık) Core\\AssetRemoval'da, kısıtlı kullanıcıda ayrıca SQL asset_remove'da.", "tur": "ic"},
+    "GET /api/assets/removals": {"neden": "Silme sonrası temizliğin ilerlemesi: aynı atomlar; yalnız işi başlatan ve yöneticiler görür.", "tur": "ic"},
     "GET /api/device-health": {"neden": "Cihaz sağlığı: 'anomalies' ya da 'diagnose' ister (yola göre süzer).", "tur": "ic"},
     "GET /api/activity": {"neden": "Alt çubuk Ankamon logs: cihaz/kullanıcı olayları yalnız kısıtsız 'devices'/'network' sahibine.", "tur": "ic"},
     "GET /api/system/stats": {"neden": "Alt çubuk mini panelleri: sunucunun kendi CPU/RAM/disk/ağ oranları ve saati; cihaz verisi yok."},

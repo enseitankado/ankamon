@@ -32,11 +32,14 @@ namespace Ankamon\Api;
 
 use Ankamon\Core\ApiError;
 use Ankamon\Core\AssetGroupScope;
+use Ankamon\Core\AssetRemoval;
 use Ankamon\Core\Audit;
 use Ankamon\Core\Auth;
 use Ankamon\Core\ClientComponents;
 use Ankamon\Core\Db;
+use Ankamon\Core\DeviceBootSettings;
 use Ankamon\Core\DevicePing;
+use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
 
 /**
@@ -173,6 +176,8 @@ final class NetworkApi
                     CASE WHEN NOT b.asset_only THEN COALESCE(NULLIF(b.label, ''), b.hostname) END AS device_name,
                     -- Başarım skoru (göç 107): 7-Zip benchmark, MIPS; Varlıklar'ın başta gizli «Başarım» sütunu.
                     b.perf_score, extract(epoch FROM b.perf_at)::bigint AS perf_at,
+                    -- BIOS başlatma ayarları (göç 144): «Başlatma» sütunu, Varlıklar ve grup grid'lerinde aynı (kullanıcı isteği 2026-12-30).
+                    " . DeviceBootSettings::COLUMN_SQL . " AS boot_settings,
                     -- İstemci ekleme (katılım) betiğinin bu cihazdaki kurulu sürümü (Varlıklar'ın «İstemci sürümü» sütunu, kullanıcı
                     -- isteği 2026-12-22): yalnız istemcide (kaldırılmış istemcinin kalan izi gösterilmez); aile (os_family) katalogdaki son sürümle karşılaştırılır — bkz. aşağıdaki PHP döngüsü.
                     device_os_family(b.id) AS os_family,
@@ -219,6 +224,9 @@ final class NetworkApi
             $device['shares'] = json_decode((string) $device['shares'], true) ?: [];
             $device['discoveries'] = json_decode((string) $device['discoveries'], true) ?: [];
             $device['hw'] = json_decode((string) $device['hw'], true) ?: new \stdClass();
+            // Ankamon'un cihaza eriştiğini belli eder: gizli cihazda ayrıcalıksız kullanıcıya verilmez (bkz. Core\PrivilegedMode).
+            $device['boot_settings'] = !PrivilegedMode::active($user) && PrivilegedMode::isHiddenMac($device['mac'])
+                ? null : DeviceBootSettings::row($device['boot_settings'] ?? null);
             // «İstemci sürümü» sütunu (kullanıcı isteği 2026-12-22): kurulu (cihaz izi) ve katalogdaki son sürüm, ikisi de
             // tam sayı ya da null; ipucunda eski → yeni (frontend page.Devices.enrollVersionText/Hint).
             $installed = $device['enroll_version'] ?? null;
@@ -241,6 +249,7 @@ final class NetworkApi
         $hostMacs = self::hostMacs();
         foreach ($devices as &$device) {
             $device['sensors_at'] = $device['device_id'] !== null ? ($sensors[(int) $device['device_id']] ?? null) : null;
+            $device['own'] = AssetRemoval::isOwn($user, $device['mac']);   // kullanıcının kendi eklediği varlık (silebilir)
             $device['host_iface'] = $hostMacs[strtolower((string) $device['mac'])] ?? null;
         }
         unset($device);
@@ -319,6 +328,7 @@ final class NetworkApi
             array_values($fields)
         );
         Db::value('SELECT ensure_asset_devices()');   // elle eklenen varlığın cihaz kaydı da hemen açılır (göç 132)
+        AssetRemoval::recordAdder([$mac], (int) $user['id']);
         self::changed();
         Audit::log($user, $request, 'network.device.create', $mac);
         return ['id' => $id];
@@ -339,14 +349,15 @@ final class NetworkApi
         return ['ok' => true];
     }
 
-    /** Gövde: {ids:[…]}. Cihaz yeniden görülürse tarayıcı onu yeni kayıt olarak ekler. */
+    /** Gövde: {ids:[…]}. Bağlı cihaz kaydıyla birlikte siler (bkz. Core\AssetRemoval; arayüz POST /assets/removals kullanır). */
     public function deleteDevices(Request $request, array $user): array
     {
-        $ids = self::ids($request->input('ids'));
-        $n = Db::exec('DELETE FROM net_devices WHERE id = ANY(?::int[])', ['{' . implode(',', $ids) . '}']);
-        self::changed();
-        Audit::log($user, $request, 'network.device.delete', implode(',', $ids));
-        return ['ok' => true, 'deleted' => $n];
+        $r = AssetRemoval::run($request, $user, [], self::ids($request->input('ids')));
+        $refused = array_values(array_filter($r['items'], static fn(array $i): bool => !$i['ok']));
+        if ($refused && $r['removed'] === 0) {
+            throw new ApiError(409, $refused[0]['reason']);
+        }
+        return ['ok' => true, 'deleted' => $r['removed'], 'batch' => $r['batch']];
     }
 
     /** Ağın adı/notu/taramaya açık olup olmadığı. */
@@ -427,6 +438,8 @@ final class NetworkApi
             Audit::log($user, $request, 'network.scan.shares', implode(',', $ids));
         } else {
             AnomaliesApi::requireFacilityWide($user);   // bütün ağlar taranır
+            // Elle başlatılan tarama ağda ne varsa gösterir: silinip ağda kalmış cihazların bekletilmesi kalkar (göç 143).
+            Db::exec('DELETE FROM asset_deletions');
             // Varlıklar ▸ «Şimdi tara» (with_services): bütün ağlarda varlık taraması, bitince çevrim içi cihazların servis
             // taraması (kullanıcı isteği 2026-11-24 — ayrı «Servisleri tara» düğmesi kalktı; bkz. worker netscan).
             Db::exec($request->input('with_services')
