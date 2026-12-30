@@ -88,7 +88,7 @@ qx.Class.define("ankamon.page.Base", {
      * görünenleri seçer/kaldırır; gizlenen bir değerin seçimi korunur.
      * Tablosu olmayan ekranlar da kullanır (ör. Windows eklentisi ▸ Yapışkan uygulama kaldırma: kategori süzgeci).
      * @param button {qx.ui.core.Widget} listenin altında açılacağı düğme
-     * @param items {Array} [{key, label, n}] @param chosen {Set} seçili anahtarlar @param onSelect {Function} (keys)
+     * @param items {Array} [{key, label, n, tip?}] @param chosen {Set} seçili anahtarlar @param onSelect {Function} (keys)
      */
     openChoicePopup(button, items, chosen, onSelect) {
       const root = qx.core.Init.getApplication().getRoot().getBounds() || { width: 1280, height: 800 };
@@ -107,7 +107,7 @@ qx.Class.define("ankamon.page.Base", {
       };
       const list = new qx.ui.container.Composite(new qx.ui.layout.VBox(3));
       items.forEach(item => {
-        const check = new qx.ui.form.CheckBox(`${item.label}  (${item.n})`).set({ value: chosen.has(item.key), toolTipText: item.label });
+        const check = new qx.ui.form.CheckBox(`${item.label}  (${item.n})`).set({ value: chosen.has(item.key), toolTipText: item.tip || item.label });
         check.setUserData("key", item.key);
         check.setUserData("text", ankamon.page.Base.filterText(item.label));
         check.addListener("changeValue", () => {

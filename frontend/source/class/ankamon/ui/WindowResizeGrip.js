@@ -107,7 +107,9 @@ qx.Class.define("ankamon.ui.WindowResizeGrip", {
       const root = document.documentElement;
       const release = () => root.classList.remove("ankamon-pressed");
       window.addEventListener("pointerdown", () => root.classList.add("ankamon-pressed"), true);
-      ["pointerup", "pointercancel", "dragend", "blur"].forEach(type => window.addEventListener(type, release, true));
+      ["pointerup", "pointercancel", "dragend"].forEach(type => window.addEventListener(type, release, true));
+      // Yakalama değil: odaktaki kutunun basışta gelen "blur"u da pencereye uğrar, kural daha sürükleme başlarken kalkıyordu (2026-12-30).
+      window.addEventListener("blur", release);
       window.addEventListener("pointermove", e => {
         if (!e.buttons && root.classList.contains("ankamon-pressed")) {
           release();

@@ -117,6 +117,8 @@ qx.Class.define("ankamon.Application", {
       ankamon.ui.BrowserTraces.install();
       // Boyutlandırılabilir her pencerenin sağ alt köşesinde boyutlandırma tutamağı (bkz. ui.WindowResizeGrip).
       ankamon.ui.WindowResizeGrip.install();
+      // Pencere ya da bölme çizgisi sürüklenirken canlı veri ekrana yazılmaz, bırakınca uygulanır (bkz. ui.DragUpdateHold).
+      ankamon.ui.DragUpdateHold.install();
       // Pencere, menü ve açılır kutular kısa bir hareketle açılır (bkz. ui.Motion).
       ankamon.ui.Motion.install();
       // Bütün pencereler izlenir: alt çubukta "▣ N pencere" menüsü, Alt+Shift+W listesi, toplu açılış bildirimi.

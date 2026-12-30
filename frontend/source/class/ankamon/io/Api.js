@@ -243,7 +243,8 @@ qx.Class.define("ankamon.io.Api", {
       const url = this.__url(path, query);
       const early = this.__prefetched.get(url);
       this.__prefetched.delete(url);
-      const promise = early && Date.now() - early.at < this.PREFETCH_MS ? early.promise : this.request("GET", url);
+      // Kullanıcı pencere sürüklerken yanıt bekler: onu ekrana yazan kod sürüklemeyi takıyordu (bkz. ui.DragUpdateHold).
+      const promise = ankamon.ui.DragUpdateHold.settle(early && Date.now() - early.at < this.PREFETCH_MS ? early.promise : this.request("GET", url));
       const done = () => this.__reading.delete(promise);
       this.__reading.set(promise, ++this.__readSeq);
       promise.then(done, done);

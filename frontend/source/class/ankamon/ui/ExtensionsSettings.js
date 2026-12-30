@@ -822,12 +822,17 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       return this.__isOn(values.enabled) !== ankamon.ext.Extensions.enabled(ext.name) && !!qx.Class.getByName(`ankamonext.${ext.name}.Extension`);
     },
 
-    /** Ayar etiketi: SETTING_LABEL_WIDTH'ten uzunsa alt satıra iner (kutu daralmasın); sondaki parantezli açıklama soluk yazılır. */
-    __settingLabel(text) {
+    /** Ayar metni (HTML): sondaki parantezli açıklama soluk yazılır. */
+    __settingHtml(text) {
       const esc = qx.bom.String.escape;
       const m = /^(.*?\S)\s*(\([^()]*\))$/.exec(String(text).trim());
-      const html = m ? `${esc(m[1])} <span style="opacity:.65">${esc(m[2])}</span>` : esc(String(text));
-      return new qx.ui.basic.Label(html).set({ rich: true, wrap: true, maxWidth: ankamon.ui.ExtensionsSettings.SETTING_LABEL_WIDTH });
+      return m ? `${esc(m[1])} <span style="opacity:.65">${esc(m[2])}</span>` : esc(String(text));
+    },
+
+    /** Kutunun solundaki etiket: SETTING_LABEL_WIDTH'ten uzunsa alt satıra iner (kutu daralmasın). */
+    __settingLabel(text) {
+      return new qx.ui.basic.Label(this.__settingHtml(text)).set({ rich: true, wrap: true,
+        maxWidth: ankamon.ui.ExtensionsSettings.SETTING_LABEL_WIDTH });
     },
 
     /** Şemadan (ext.settings) alanları olan ankamon.ui.Form. Değerler ext.values'tan yüklenir. */
@@ -835,14 +840,14 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
       const form = new ankamon.ui.Form();
       ext.settings.forEach(param => {
         const key = param.key;
-        const label = this.__settingLabel(param.label || key);
+        const text = param.label || key;
         const value = ext.values ? ext.values[key] : undefined;
         const type = param.type || "text";
         if (type === "select") {
           const options = (param.options || []).map(o => ({ value: o.value, label: o.label }));
-          form.select(key, label, options, value != null ? value : param.default);
+          form.select(key, this.__settingLabel(text), options, value != null ? value : param.default);
         } else if (type === "checkbox") {
-          form.check(key, label, value === true || value === "1" || value === "true");
+          form.check(key, this.__settingHtml(text), this.__isOn(value), true); // metni kutunun yanında, tam genişlikte
         } else if (type === "password") {
           const field = new qx.ui.form.PasswordField().set({
             placeholder: value === "***" ? "kayıtlı — değiştirmek için yazın" : (param.placeholder || "")
@@ -850,7 +855,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
           if (value === "***") {
             field.setValue("***"); // dokunulmazsa sunucu mevcut parolayı korur
           }
-          form.addField(key, label, field);
+          form.addField(key, this.__settingLabel(text), field);
         } else { // text, number (sayı denetimi sunucuda)
           const field = new qx.ui.form.TextField(value != null ? String(value) : "").set({
             placeholder: param.placeholder || ""
@@ -865,7 +870,7 @@ qx.Class.define("ankamon.ui.ExtensionsSettings", {
             // Sunucu boş ayarı çekirdek ayarından doldurur (ExtensionsApi default_from); aynı değer kalırsa izlemeyi sürdürür.
             field.setToolTipText("Ayarlar ▸ Kuruluş'tan otomatik dolar; değiştirmezseniz oradaki değişikliği izler.");
           }
-          form.addField(key, label, field);
+          form.addField(key, this.__settingLabel(text), field);
         }
       });
       return form;

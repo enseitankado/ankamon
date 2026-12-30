@@ -32,13 +32,18 @@
  *
  * Yalnız sekme görünürken yoklar; sunucudaki yakalama (worker/ankamon/trafficwatch.py) istek kesilince durur ve kaydını siler.
  * Yazının rengi yönü gösterir (↓ gelen, ↑ giden, ⇄ iç), renkli etiket veri türünü. Süzme istemcide, bellekteki son MAX_EVENTS
- * olay üzerinde. Kullanıcı yukarı kaydırınca akış yerinde durur (yenileri sayılır), en alta inince yeniden izler.
+ * olay üzerinde. Kullanıcı yukarı kaydırınca akış yerinde durur (yenileri sayılır), en alta inince yeniden izler. Görünmeyen satırlar
+ * tarayıcıya çizdirilmez (content-visibility): 1200 satırın hepsini yerleştirmek her saniye arayüzü donduruyordu.
  *
- * Süzgeç satırının başındaki «Kaynak» ve «Hedef» (kullanıcı isteği 2026-12-27) akışı ağ cihazına göre süzer: listede bellekteki
- * kayıtlarda geçen cihazlar (adı bilinmiyorsa adresi) ve Ankamon'un kendisi vardır, birden çoğu seçilebilir. İkisi birlikte seçilirse
- * yalnız o cihazlardan o cihazlara giden veri görünür.
+ * Araç satırı (kullanıcı isteği 2026-12-30: eski onay kutusu yığını karışıktı), soldan sağa: «Kaynak ▾», «Hedef ▾» ve «Tür ▾» aynı
+ * çoklu seçim listesini açar (seçim yoksa hepsi görünür, seçilen ad düğmede yazar); yön için bitişik üç düğme (renkleri satırların
+ * rengidir); okunamayan verinin onay kutusu; en sağda akışın düğmeleri. Dar pencerede öbekler alt satıra iner, sağdaki düğmeler
+ * yalnız simgeye döner.
  *
- * Süzgeç satırının sağ ucunda «Duraklat» ve «Temizle» (kullanıcı isteği 2026-12-27). Duraklatma yalnız ekranı dondurur: yoklama
+ * «Kaynak» ve «Hedef» (kullanıcı isteği 2026-12-27) akışı ağ cihazına göre süzer: listede bellekteki kayıtlarda geçen cihazlar (adı
+ * bilinmiyorsa adresi) ve Ankamon'un kendisi vardır. İkisi birlikte seçilirse yalnız o cihazlardan o cihazlara giden veri görünür.
+ *
+ * Satırın sağ ucunda «Duraklat» ve «Temizle» (kullanıcı isteği 2026-12-27). Duraklatma yalnız ekranı dondurur: yoklama
  * sürer (kesilse sunucudaki yakalama 15 sn'de kapanır ve kaydını siler), yeni veri arkada toplanır, sürdürünce görünür. Pencerenin
  * üst çubuğundaki «Duraklat» ile aynı durumdur (ActivityWindow paused'a bağlanır; o düğmeler bu sekmede görünmez).
  */
@@ -58,10 +63,13 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
     MAX_ROWS: 1200,
     /** Kaynak/Hedef süzgecinde Ankamon'un kendi süreçlerinin tek adı. */
     SELF: "Ankamon (bu sunucu)",
-    /** Kaynak/Hedef süzgeçleri: olayın hangi ucu, düğme adı, ipucu. */
-    ENDS: {
-      from: { label: "Kaynak", tip: "Yalnız seçilen cihazların gönderdiği veri" },
-      to: { label: "Hedef", tip: "Yalnız seçilen cihazlara giden veri" }
+    /** Bu genişlikten dar sekmede sağdaki düğmeler yalnız simgedir (px). */
+    NARROW: 900,
+    /** Çoklu seçim süzgeçleri: düğme adı, birden çok seçimin birimi, ipucu. from/to: olayın o ucundaki cihaz; kind: verinin türü. */
+    PICKS: {
+      from: { label: "Kaynak", unit: "cihaz", tip: "Yalnız seçilen cihazların gönderdiği veri" },
+      to: { label: "Hedef", unit: "cihaz", tip: "Yalnız seçilen cihazlara giden veri" },
+      kind: { label: "Tür", unit: "tür", tip: "Yalnız seçilen türde veri" }
     },
 
     /** Yönler: okuyucuya renk + ok + ad. */
@@ -71,7 +79,7 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
       local: { arrow: "⇄", label: "İç", color: "#8250df", tip: "Ankamon'un kendi süreçleri arasındaki veri (ör. API → veritabanı)" }
     },
 
-    /** Tür kümeleri (süzgeç kutuları); protos: sunucunun yazdığı «proto» değerleri, vermeyen küme ötekileri toplar. */
+    /** Tür kümeleri («Tür ▾» listesi); protos: sunucunun yazdığı «proto» değerleri, vermeyen küme ötekileri toplar. */
     KINDS: [
       { key: "ssh", label: "Uzaktan yönetim", protos: ["SSH", "SSH komutu", "SSH çıktısı"], color: "#b35900", tip: "Cihazlara gönderilen komutlar ve çıktıları" },
       { key: "log", label: "Log", protos: ["Log"], color: "#1a7f37", tip: "Cihazlardan gelen log satırları" },
@@ -101,7 +109,8 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
     CSS: `
       .ank-trf { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; user-select: text;
         -webkit-user-select: text; line-height: 1.4; padding: 2px 6px 6px; box-sizing: border-box; }
-      .ank-trf-row { padding: 3px 0 4px 8px; border-left: 3px solid var(--c); margin: 3px 0; }
+      .ank-trf-row { padding: 3px 0 4px 8px; border-left: 3px solid var(--c); margin: 3px 0;
+        content-visibility: auto; contain-intrinsic-size: auto 3.4em; }
       .ank-trf-row.size { opacity: .72; padding-top: 1px; padding-bottom: 1px; }
       .ank-trf-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; }
       .ank-trf-time { opacity: .65; font-variant-numeric: tabular-nums; }
@@ -118,6 +127,9 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
       .ank-trf-more { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); border: 0; border-radius: 14px; padding: 5px 14px;
         cursor: pointer; font: inherit; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
       .ank-trf-empty { opacity: .7; padding: 18px; text-align: center; }
+      .ank-trf-status { position: absolute; inset: 0; display: flex; gap: 16px; justify-content: space-between; align-items: center;
+        white-space: nowrap; overflow: hidden; }
+      .ank-trf-status span { overflow: hidden; text-overflow: ellipsis; } .ank-trf-status span:first-child { flex: none; max-width: 100%; }
     `
   },
 
@@ -129,30 +141,17 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
     this.__events = [];
     this.__names = {};
     this.__off = new Set();
-    this.__ends = { from: new Set(), to: new Set() };
+    this.__picked = { from: new Set(), to: new Set(), kind: new Set() };
     this.__copies = new WeakMap();
 
-    const bar = new qx.ui.container.Composite(new qx.ui.layout.Flow(10, 4).set({ alignY: "middle" }));
-    const caption = text => new qx.ui.basic.Label(text).set({ textColor: "app-muted", alignY: "middle" });
-    const check = (key, label, tip) => {
-      const box = new qx.ui.form.CheckBox(label).set({ value: true, gap: 5, marginRight: 6, alignY: "middle", toolTipText: tip });
-      box.addListener("changeValue", e => {
-        this.__off[e.getData() ? "delete" : "add"](key);
-        this.__redraw();
-      });
-      bar.add(box);
-      return box;
-    };
-    Object.keys(T.ENDS).forEach(side => bar.add(this.__endButton(side)));
-    this.__dirBoxes = {};
-    bar.add(caption("Yön:").set({ marginLeft: 6 }));
-    Object.entries(T.DIRS).forEach(([key, d]) => {
-      this.__dirBoxes[key] = check(key, `${d.arrow} ${d.label}`, d.tip);
-    });
-    bar.add(caption("Tür:").set({ marginLeft: 6 }));
-    T.KINDS.forEach(k => check(k.key, k.label, k.tip));
-    check("size", "Okunamayan veri (yalnız boyutu)", "Şifreli ya da ikili veri: içeriği yerine ne kadar aktığı yazılır").set({ marginLeft: 6 });
-    // Süzgeçler satıra sığmazsa kendi içinde sarılır; düğmeler hep sağ uçta kalır.
+    // Öbekler satıra sığmazsa kendi içinde sarılır; akışın düğmeleri hep sağ üstte kalır.
+    const bar = new qx.ui.container.Composite(new qx.ui.layout.Flow(8, 6).set({ alignY: "middle" }));
+    Object.keys(T.PICKS).forEach(name => bar.add(this.__pickButton(name)));
+    bar.add(this.__dirBar().set({ marginLeft: 6 }));
+    const size = new qx.ui.form.CheckBox("Okunamayan veri").set({ value: true, gap: 5, marginLeft: 6, alignY: "middle",
+      toolTipText: "Şifreli ya da ikili veri de listelensin: içeriği yerine ne kadar aktığı yazılır" });
+    size.addListener("changeValue", e => this.__toggle("size", e.getData()));
+    bar.add(size);
     const row = new qx.ui.container.Composite(new qx.ui.layout.HBox(10));
     row.add(bar, { flex: 1 });
     row.add(this.__buttons());
@@ -161,7 +160,9 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
     this.__view = new qx.ui.core.Widget().set({ minHeight: 100, decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "app-border" }) });
     this.__view.addListenerOnce("appear", () => this.__build());
     this.add(this.__view, { flex: 1 });
-    this.__status = new qx.ui.basic.Label("").set({ textColor: "app-muted", rich: true, wrap: true });
+    // qx Label değil: her saniye değişen metni ölçmek bütün sayfayı yeniden yerleştiriyordu.
+    this.__status = new qx.ui.core.Widget().set({ height: 20, allowGrowY: false });
+    this.__status.addListenerOnce("appear", () => this.__renderStatus());
     this.add(this.__status);
 
     this.__timer = new qx.event.Timer(T.POLL_MS);
@@ -171,19 +172,27 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
       this.__poll();
     });
     this.addListener("disappear", () => this.__timer.stop());
+    this.addListener("resize", e => this.__fitButtons(e.getData().width));
     ankamon.theme.SemanticColor.onThemeChange(this, () => this.__paint());
   },
 
   members: {
     __events: null,
     __names: null,
+    /** Kapatılan yönler ve «size» (okunamayan veri). */
     __off: null,
-    /** Kaynak/Hedef süzgecinde seçili cihazlar ({from, to}: Set; boş: hepsi). */
-    __ends: null,
+    /** «Kaynak», «Hedef», «Tür» listelerinde seçilenler ({from, to, kind}: Set; boş: hepsi). */
+    __picked: null,
     __copies: null,
-    __dirBoxes: null,
+    __dirButtons: null,
     __view: null,
+    /** Kayan kutu ve içindeki satır listesi. */
     __box: null,
+    __list: null,
+    /** En altta mı izleniyor; __settling: satırlar az önce değişti, kaydırma olayı kullanıcıdan sayılmaz. */
+    __follow: true,
+    __settling: 0,
+    __observer: null,
     __more: null,
     __status: null,
     __timer: null,
@@ -195,8 +204,7 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
     /** Duraklatma anındaki olaylar (null: akış sürüyor) ve o andan beri arkada toplanan kayıt sayısı. */
     __frozen: null,
     __held: 0,
-    __pauseButton: null,
-    __clearButton: null,
+    __flowButtons: null,
     __unseen: 0,
     __last: null,
     __failed: false,
@@ -211,41 +219,90 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
       }
     },
 
-    /** «Kaynak: hepsi ▾» / «Hedef: hepsi ▾»: basınca aramalı, çoklu seçimli cihaz listesi (page.Base.openChoicePopup). */
-    __endButton(side) {
-      const E = ankamon.ui.ssh.TrafficTab.ENDS[side];
+    /** Yönü ya da okunamayan veriyi gösterir/gizler. */
+    __toggle(key, on) {
+      this.__off[on ? "delete" : "add"](key);
+      this.__redraw();
+    },
+
+    /** «Kaynak: hepsi ▾», «Hedef: hepsi ▾», «Tür: hepsi ▾»: basınca aramalı, çoklu seçimli liste (page.Base.openChoicePopup). */
+    __pickButton(name) {
+      const P = ankamon.ui.ssh.TrafficTab.PICKS[name];
       const button = new qx.ui.form.Button().set({ alignY: "middle", padding: [3, 8], maxWidth: 260 });
       const show = () => {
-        const chosen = [...this.__ends[side]];
-        button.set({ label: `${E.label}: ${!chosen.length ? "hepsi" : chosen.length === 1 ? chosen[0] : chosen.length + " cihaz"} ▾`,
-          toolTipText: E.tip + (chosen.length ? ". Seçili: " + chosen.join(", ") : ". Seçim yoksa hepsi görünür") });
-        if (chosen.length) {
+        const labels = this.__choices(name).filter(c => this.__picked[name].has(c.key)).map(c => c.label);
+        button.set({ label: `${P.label}: ${!labels.length ? "hepsi" : labels.length === 1 ? labels[0] : `${labels.length} ${P.unit}`} ▾`,
+          toolTipText: P.tip + (labels.length ? ". Seçili: " + labels.join(", ") : ". Seçim yoksa hepsi görünür") });
+        if (labels.length) {
           button.setFont("bold");
         } else {
           button.resetFont();
         }
       };
-      button.addListener("execute", () => ankamon.page.Base.openChoicePopup(button, this.__endChoices(side), this.__ends[side], keys => {
-        this.__ends[side] = new Set(keys);
-        show();
-        this.__redraw();
-      }));
+      button.addListener("execute", () => {
+        qx.ui.tooltip.Manager.getInstance().resetCurrent(); // düğmenin ipucu açılan listeyi örtmesin
+        ankamon.page.Base.openChoicePopup(button, this.__choices(name), this.__picked[name], keys => {
+          this.__picked[name] = new Set(keys);
+          show();
+          this.__redraw();
+        });
+      });
       show();
       return button;
     },
 
-    /** Bellekteki kayıtların o ucundaki cihazlar ve kayıt sayıları; seçili olup artık kaydı kalmayan cihaz da listede durur. */
-    __endChoices(side) {
-      const SELF = ankamon.ui.ssh.TrafficTab.SELF;
-      const counts = new Map([...this.__ends[side]].map(name => [name, 0]));
-      (this.__frozen || this.__events).forEach(e => {
-        const name = this.__deviceOf(e[side]);
-        if (name) {
-          counts.set(name, (counts.get(name) || 0) + 1);
+    /** Listenin seçenekleri ve bellekteki kayıt sayıları: türlerin hepsi; cihazlardan kaydı olanlar ve (kaydı kalmasa da) seçili olanlar. */
+    __choices(name) {
+      const T = ankamon.ui.ssh.TrafficTab;
+      const events = this.__frozen || this.__events;
+      const counts = new Map([...this.__picked[name]].map(key => [key, 0]));
+      events.forEach(e => {
+        const key = this.__keyOf(e, name);
+        if (key) {
+          counts.set(key, (counts.get(key) || 0) + 1);
         }
       });
-      return [...counts].map(([name, n]) => ({ key: name, label: name, n }))
-        .sort((a, b) => (b.key === SELF) - (a.key === SELF) || a.key.localeCompare(b.key, "tr", { numeric: true }));
+      if (name === "kind") {
+        return T.KINDS.map(k => ({ key: k.key, label: k.label, tip: k.tip, n: counts.get(k.key) || 0 }));
+      }
+      return [...counts].map(([key, n]) => ({ key, label: key, n }))
+        .sort((a, b) => (b.key === T.SELF) - (a.key === T.SELF) || a.key.localeCompare(b.key, "tr", { numeric: true }));
+    },
+
+    /** Kaydın o süzgeçteki değeri. */
+    __keyOf(event, name) {
+      return name === "kind" ? ankamon.ui.ssh.TrafficTab.kindOf(event).key : this.__deviceOf(event[name]);
+    },
+
+    /** Yön: bitişik üç düğme (ui.SegmentBar görünüşü), her biri ayrı açılıp kapanır. Açık olan satırlarının renginde. */
+    __dirBar() {
+      const T = ankamon.ui.ssh.TrafficTab;
+      const box = new qx.ui.container.Composite(new qx.ui.layout.HBox(1)).set({ padding: 2, allowGrowX: false, allowGrowY: false,
+        alignY: "middle", decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "app-border", radius: 7 }) });
+      this.__dirButtons = {};
+      Object.entries(T.DIRS).forEach(([key, d]) => {
+        const b = this.__dirButtons[key] = new qx.ui.form.ToggleButton(`${d.arrow} ${d.label}`).set({ appearance: "atom", value: true,
+          padding: [3, 9], cursor: "pointer" });
+        b.getContentElement().setAttribute("role", "button");
+        b.addListener("changeValue", e => {
+          this.__paintDir(key);
+          this.__toggle(key, e.getData());
+        });
+        box.add(b);
+      });
+      return box;
+    },
+
+    __paintDir(key) {
+      const b = this.__dirButtons[key];
+      const on = b.getValue();
+      const S = ankamon.theme.SemanticColor;
+      b.setDecorator(new qx.ui.decoration.Decorator().set({ radius: 5,
+        backgroundColor: on ? S.mix("surface", this.__colors[key], 0.13) : "transparent" }));
+      b.getChildControl("label").set({ textColor: on ? this.__colors[key] : "app-muted", font: on ? "bold" : "default" });
+      b.getContentElement().setStyle("textDecoration", on ? null : "line-through");
+      b.getContentElement().setAttribute("aria-pressed", on ? "true" : "false");
+      b.setToolTipText(ankamon.ui.ssh.TrafficTab.DIRS[key].tip + ". " + (on ? "Görünüyor, basınca gizlenir" : "Gizli, basınca görünür"));
     },
 
     /** Ucun ağ cihazı: Ankamon'un süreciyse Ankamon, değilse cihazın adı ya da adresi; ucu yazılmayan kayıtta (ağ taraması) "". */
@@ -253,29 +310,45 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
       return !end ? "" : end.service || end.proc ? ankamon.ui.ssh.TrafficTab.SELF : this.__names[end.ip] || end.ip || "";
     },
 
-    /** Süzgeç satırının sağı: akışı duraklat/sürdür ve ekrandaki içeriği temizle (kullanıcı isteği 2026-12-27). */
+    /** Araç satırının sağı: akışı duraklat/sürdür ve ekrandaki içeriği temizle (kullanıcı isteği 2026-12-27). */
     __buttons() {
-      const icon = name => ankamon.ui.IconSet.svg(name, 14, "display:inline-block;vertical-align:-2px;margin-right:5px");
-      // alignY bottom: süzgeçler iki satıra sarılınca düğmeler son satırla («Okunamayan veri») aynı hizada durur.
-      const box = new qx.ui.container.Composite(new qx.ui.layout.HBox(6)).set({ alignY: "bottom", allowGrowY: false, allowShrinkX: false });
-      const pause = this.__pauseButton = new qx.ui.form.ToggleButton().set({ rich: true, alignY: "middle", minWidth: 104 });
-      const label = on => {
-        pause.setLabel(icon(on ? "play" : "pause") + (on ? "Sürdür" : "Duraklat"));
-        pause.setToolTipText(on ? "Akışı sürdür: arkada toplanan veri de görünür" :
-          "Akışı duraklat: ekran donar, yeni veri arkada toplanır ve sürdürünce görünür");
-      };
-      label(false);
+      const box = new qx.ui.container.Composite(new qx.ui.layout.HBox(6)).set({ alignY: "top", allowGrowY: false, allowShrinkX: false });
+      const pause = new qx.ui.form.ToggleButton().set({ rich: true, padding: [3, 8] });
+      const clear = new qx.ui.form.Button().set({ rich: true, padding: [3, 8] });
+      this.__flowButtons = { pause, clear, narrow: false };
+      this.__labelButtons();
       pause.addListener("changeValue", e => {
-        label(e.getData());
         this.setPaused(e.getData());
+        this.__labelButtons();
       });
       this.addListener("changePaused", e => pause.setValue(e.getData()));
-      const clear = this.__clearButton = new qx.ui.form.Button(icon("broom") + "Temizle").set({ rich: true, alignY: "middle",
-        toolTipText: "Akan içeriği siler; akış sürer, yeni veri gelmeye devam eder" });
       clear.addListener("execute", () => this.clear());
       box.add(pause);
       box.add(clear);
       return box;
+    },
+
+    __labelButtons() {
+      const { pause, clear, narrow } = this.__flowButtons;
+      const label = (button, icon, text, tip) => button.set({
+        label: ankamon.ui.IconSet.svg(icon, 14, `display:inline-block;vertical-align:-2px;margin-right:${narrow ? 0 : 5}px`) + (narrow ? "" : text),
+        toolTipText: tip
+      }).getContentElement().setAttribute("aria-label", text);
+      if (pause.getValue()) {
+        label(pause, "play", "Sürdür", "Akışı sürdür: arkada toplanan veri de görünür");
+      } else {
+        label(pause, "pause", "Duraklat", "Akışı duraklat: ekran donar, yeni veri arkada toplanır ve sürdürünce görünür");
+      }
+      label(clear, "broom", "Temizle", "Akan içeriği siler; akış sürer, yeni veri gelmeye devam eder");
+      pause.setMinWidth(narrow ? 0 : 98); // «Duraklat» ↔ «Sürdür» değişince satır oynamasın
+    },
+
+    __fitButtons(width) {
+      const narrow = width < ankamon.ui.ssh.TrafficTab.NARROW;
+      if (narrow !== this.__flowButtons.narrow) {
+        this.__flowButtons.narrow = narrow;
+        this.__labelButtons();
+      }
     },
 
     _applyPaused(on) {
@@ -312,7 +385,14 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
       this.__box.setAttribute("aria-label", "Canlı trafik");
       this.__box.setAttribute("qxSelectable", "on"); // qx seçimi ve kopyalamayı engellemesin
       this.__box.addEventListener("wheel", e => e.stopPropagation(), { passive: true });
-      this.__box.addEventListener("scroll", () => this.__atEnd() && this.__setUnseen(0));
+      this.__box.addEventListener("scroll", () => {
+        if (this.__atEnd()) {
+          this.__follow = true;
+          this.__setUnseen(0);
+        } else if (!this.__settling) {
+          this.__follow = false;
+        }
+      });
       this.__box.addEventListener("click", e => {
         const button = e.target.closest(".ank-trf-copy");
         if (button) {
@@ -323,10 +403,17 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
       this.__more.className = "ank-trf-more";
       this.__more.hidden = true;
       this.__more.addEventListener("click", () => {
-        this.__box.scrollTop = this.__box.scrollHeight;
+        this.__follow = true;
+        this.__toEnd();
         this.__setUnseen(0);
       });
+      this.__list = document.createElement("div");
+      this.__box.appendChild(this.__list);
       root.append(this.__box, this.__more);
+      // Satırların gerçek yüksekliği ancak çizilince belli olur, pencere boyutu değişince de değişir: izlenen akış altta tutulur.
+      this.__observer = new ResizeObserver(() => this.__follow && this.__toEnd());
+      this.__observer.observe(this.__box);
+      this.__observer.observe(this.__list);
       this.__paint();
     },
 
@@ -339,7 +426,7 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
       this.__colors = { err: tone("#cf222e") };
       Object.entries(T.DIRS).forEach(([key, d]) => {
         this.__colors[key] = tone(d.color);
-        this.__dirBoxes[key].setTextColor(this.__colors[key]);
+        this.__paintDir(key);
       });
       T.KINDS.forEach(k => {
         this.__colors["k-" + k.key] = tone(k.color);
@@ -349,6 +436,8 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
         this.__box.style.setProperty("--err", this.__colors.err);
         this.__box.style.background = bg;
         this.__box.style.color = S.resolve("text-primary-on-surface", "#1f1f23");
+        const font = qx.theme.manager.Font.getInstance().resolve("default");
+        Object.assign(this.__box.style, font ? font.getStyles() : {}, { lineHeight: "1.4" });
         Object.assign(this.__more.style, { background: primary, color: S.readableOn(primary) });
         this.__redraw();
       }
@@ -388,10 +477,10 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
 
     __shown(e) {
       const off = this.__off;
-      if (off.has(e.dir) || off.has(ankamon.ui.ssh.TrafficTab.kindOf(e).key) || (e.kind === "size" && off.has("size"))) {
+      if (off.has(e.dir) || (e.kind === "size" && off.has("size"))) {
         return false;
       }
-      if (["from", "to"].some(side => this.__ends[side].size && !this.__ends[side].has(this.__deviceOf(e[side])))) {
+      if (Object.entries(this.__picked).some(([name, keys]) => keys.size && !keys.has(this.__keyOf(e, name)))) {
         return false;
       }
       return !this.__filter || this.__haystack(e).includes(this.__filter);
@@ -423,7 +512,7 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
 
     __redraw() {
       if (this.__box) {
-        this.__box.textContent = "";
+        this.__list.textContent = "";
         this.__setUnseen(0);
         this.__draw(this.__frozen || this.__events, true);
       }
@@ -439,39 +528,55 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
       this.__more.textContent = `↓ ${n} yeni satır`;
     },
 
+    __toEnd() {
+      this.__box.scrollTop = this.__box.scrollHeight;
+    },
+
+    /**
+     * Olayların satırlarını sona ekler, MAX_ROWS'u aşan eskileri düşürür. Burada yükseklik okunmaz (okumak yerleşimi hemen yaptırır):
+     * alta inme sonraki kareye ve gözlemciye kalır. Yukarıyı okuyanın yazısını düşen satırlar kaydırmaz: tarayıcı yerinde tutar
+     * (scroll anchoring; olmayan Safari'de elle).
+     */
     __draw(events, all) {
       const T = ankamon.ui.ssh.TrafficTab;
-      const box = this.__box;
-      const follow = all || this.__atEnd();
+      const list = this.__list;
+      this.__follow = all || this.__follow;
       const rows = events.filter(e => this.__shown(e)).slice(-T.MAX_ROWS);
       if (rows.length) {
-        const empty = box.querySelector(".ank-trf-empty");
+        const empty = list.querySelector(".ank-trf-empty");
         if (empty) {
           empty.remove();
         }
         const part = document.createDocumentFragment();
         rows.forEach(e => part.appendChild(this.__row(e)));
-        box.appendChild(part);
-        // Eskiler düşer; kullanıcı yukarıyı okuyorsa düşen satırların yüksekliği kadar geri kaydırılır (yazı kaymasın).
-        const extra = box.childElementCount - T.MAX_ROWS;
+        list.appendChild(part);
+        const extra = list.childElementCount - T.MAX_ROWS;
         if (extra > 0) {
-          const before = box.scrollHeight;
+          const manual = !this.__follow && !CSS.supports("overflow-anchor", "auto");
+          const before = manual ? this.__box.scrollHeight : 0;
           for (let i = 0; i < extra; i++) {
-            box.firstElementChild.remove();
+            list.firstElementChild.remove();
           }
-          if (!follow) {
-            box.scrollTop -= before - box.scrollHeight;
+          if (manual) {
+            this.__box.scrollTop -= before - this.__box.scrollHeight;
           }
         }
-      } else if (!box.childElementCount) {
+      } else if (!list.childElementCount) {
         const empty = document.createElement("div");
         empty.className = "ank-trf-empty";
         empty.textContent = (this.__frozen || this.__events).length ? "Süzgece uyan veri yok" :
           this.__frozen ? "Akış duraklatıldı; yeni veri «Sürdür»e basınca görünür" : "Veri bekleniyor…";
-        box.appendChild(empty);
+        list.appendChild(empty);
       }
-      if (follow) {
-        box.scrollTop = box.scrollHeight;
+      if (this.__follow) {
+        this.__settling++;
+        requestAnimationFrame(() => {
+          if (this.isDisposed()) {
+            return;
+          }
+          this.__follow && this.__toEnd();
+          requestAnimationFrame(() => this.__settling--);
+        });
       } else if (rows.length) {
         this.__setUnseen(this.__unseen + rows.length);
       }
@@ -546,32 +651,56 @@ qx.Class.define("ankamon.ui.ssh.TrafficTab", {
       return row;
     },
 
+    /** Alt satır: solda akışın durumu, sağda (sığarsa) ne gösterildiği. Tamamı ipucunda. */
     __renderStatus() {
+      const root = this.__status.getContentElement().getDomElement();
+      if (!root) {
+        return;
+      }
       const F = ankamon.util.Format;
+      const S = ankamon.theme.SemanticColor;
       const last = this.__last || {};
       const parts = [];
       if (this.__failed) {
-        parts.push(`<span style="color:${ankamon.theme.SemanticColor.status("bad")}">Sunucuya ulaşılamadı, yeniden deneniyor</span>`);
+        parts.push("Sunucuya ulaşılamadı, yeniden deneniyor");
       } else if (!this.__ready) {
         parts.push("Yakalama başlatılıyor (birkaç saniye)…");
       } else {
-        parts.push(this.isPaused() ? `<b>Duraklatıldı</b> · ${this.__held} yeni kayıt arkada bekliyor` : `${this.__events.length} kayıt bellekte`);
-        if (last.other) {
-          parts.push(`sunucunun Ankamon'a ait olmayan ${F.bytes(last.other)} trafiği gösterilmez`);
-        }
+        parts.push(this.isPaused() ? `Duraklatıldı · ${this.__held} yeni kayıt arkada bekliyor` : `${this.__events.length} kayıt bellekte`);
         if (last.dropped) {
           parts.push(`yoğunluktan ${last.dropped} paket kaçırıldı`);
         }
+        if (last.other) {
+          parts.push(`Ankamon'a ait olmayan ${F.bytes(last.other)} trafik gösterilmez`);
+        }
       }
-      parts.push("parola, çerez ve anahtarlar ‹gizli› yazılır", "yalnız bu sekme açıkken yakalanır, diske yazılmaz");
-      this.__status.setValue(parts.join(" · "));
+      const about = "Parola, çerez ve anahtarlar ‹gizli› yazılır · yalnız bu sekme açıkken yakalanır, diske yazılmaz";
+      let line = root.firstElementChild;
+      if (!line) {
+        line = document.createElement("div");
+        line.className = "ank-trf-status";
+        line.append(document.createElement("span"), document.createElement("span"));
+        root.appendChild(line);
+      }
+      const text = parts.join(" · ");
+      if (line.firstElementChild.textContent !== text) {
+        line.firstElementChild.textContent = text;
+        line.lastElementChild.textContent = about;
+        line.title = text + "\n" + about;
+      }
+      const font = qx.theme.manager.Font.getInstance().resolve("default");
+      Object.assign(line.style, font ? font.getStyles() : {}, { color: S.resolve("muted") });
+      line.firstElementChild.style.color = this.__failed ? S.status("bad") : "";
     }
   },
 
   destruct() {
     this.__timer.stop();
     this.__timer.dispose();
-    this.__events = this.__frozen = this.__names = this.__off = this.__ends = this.__copies = this.__box = this.__more = null;
-    this.__pauseButton = this.__clearButton = null;
+    if (this.__observer) {
+      this.__observer.disconnect();
+    }
+    this.__events = this.__frozen = this.__names = this.__off = this.__picked = this.__copies = this.__observer = null;
+    this.__box = this.__list = this.__more = this.__dirButtons = this.__flowButtons = null;
   }
 });

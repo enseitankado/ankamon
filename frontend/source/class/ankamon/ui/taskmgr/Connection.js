@@ -90,7 +90,8 @@ qx.Class.define("ankamon.ui.taskmgr.Connection", {
           }
           return;
         }
-        this.fireDataEvent("frame", f);
+        // Pencere sürüklenirken çerçeveler bekler (kullanıcı isteği 2026-12-30, bkz. ui.DragUpdateHold).
+        ankamon.ui.DragUpdateHold.run(() => !this.isDisposed() && this.fireDataEvent("frame", f));
       };
       ws.onclose = e => {
         if (this.__ws !== ws) {

@@ -75,11 +75,12 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
     // pencere ekrana sığarak açılır (sabit 1250×580 küçük ekranda sağ/alt kenarı dışarı taşırıyordu), içerik daralabilir
     // (üst satır ve tablolar küçük en-az boyutlu — yoksa pencere içeriğin en geniş hâlinden küçültülemiyordu).
     const root = qx.core.Init.getApplication().getRoot().getBounds() || { width: 1300, height: 700 };
-    win.set({ width: Math.min(1250, root.width - 40), height: Math.min(580, root.height - 40), minWidth: 480, minHeight: 260,
+    win.set({ width: Math.min(1250, root.width - 40), height: Math.min(580, root.height - 40), minWidth: 560, minHeight: 260,
       resizable: true, resizeSensitivity: 10, contentPadding: 8, layout: new qx.ui.layout.VBox(6) });
 
-    const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
-    this.__filter = new qx.ui.form.TextField().set({ placeholder: "Süz (cihaz, IP, kaynak, komut …)", width: 280, minWidth: 120 });
+    // Dar pencerede sığmayan denetim alt satıra iner (tek satır kalınca içerik, sekmelerle birlikte pencereden taşıyordu).
+    const bar = new qx.ui.container.Composite(new qx.ui.layout.Flow(8, 6).set({ alignY: "middle" }));
+    this.__filter = new qx.ui.form.TextField().set({ placeholder: "Süz (cihaz, IP, kaynak, komut …)", width: 280 });
     // Dolu süzgeç kutusu vurgu tonuna boyanır (kullanıcı isteği 2026-11-26, bkz. ui.table.ActiveFilterTint).
     ankamon.ui.table.ActiveFilterTint.attach(this.__filter);
     this.__filter.addListener("input", () => {
@@ -102,10 +103,10 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
     const clear = new qx.ui.form.Button("Temizle").set({ toolTipText: "Bitmiş bağlantıları listeden kaldırır (açık olanlar kalır)" });
     clear.addListener("execute", () => store.clearFinished());
     bar.add(clear);
-    bar.add(new qx.ui.core.Spacer(), { flex: 1 });
     // Açık bağlantıların toplam anlık trafiği (kullanıcı isteği): ↓ alınan, ↑ gönderilen.
-    this.__traffic = new qx.ui.basic.Label("Anlık trafik: ölçülüyor …").set({ rich: true, font: "bold", minWidth: 60, allowShrinkX: true });
-    bar.add(this.__traffic);
+    this.__traffic = new qx.ui.basic.Label("Anlık trafik: ölçülüyor …").set({ rich: true, wrap: false, font: "bold", textAlign: "right",
+      allowGrowX: true });
+    bar.add(this.__traffic, { stretch: true }); // satırın kalanını doldurur, yazı sağa yaslanır
     win.add(bar);
 
     const tabs = new qx.ui.tabview.TabView().set({ contentPadding: 4 });
@@ -156,9 +157,14 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
     this.__trafficTab.bind("paused", this.__pause, "value");
     tabs.addListener("changeSelection", () => {
       const page = tabs.getSelection()[0];
-      this.__openOnly.setEnabled(page === sshPage);
+      // Sekmede işi olmayan denetim görünmez (kullanıcı isteği 2026-12-30: önceden sönük duruyordu).
+      this.__openOnly.setVisibility(page === sshPage ? "visible" : "excluded");
       [this.__pause, clear].forEach(b => b.setVisibility(page === this.__trafficTab ? "excluded" : "visible"));
+      this.__page = page;
+      this.__renderAll();
     });
+    this.__sshPage = this.__page = sshPage;
+    this.__allPage = allPage;
     win.add(tabs, { flex: 1 });
 
     this.__onChanged = () => this.__render();
@@ -206,6 +212,10 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
     __tick: null,
     __connTimer: null,
     __onChanged: null,
+    /** Sekmeler ve açık olanı: tablo yalnız kendi sekmesi açıkken yenilenir. */
+    __sshPage: null,
+    __allPage: null,
+    __page: null,
     __hasOpen: false,
     __conns: null,
     __connNames: null,
@@ -227,6 +237,11 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
       const behavior = cm.getBehavior();
       columns.forEach((c, i) => behavior.setWidth(i + 1, c[2] || "1*"));
       return table;
+    },
+
+    /** Duraklatılınca tablo donar; duraklatılmışken ilk kez açılan sekmenin boş tablosu yine de dolar. */
+    __isFrozen(model) {
+      return this.__pause.getValue() && model.getRowCount() > 0;
     },
 
     __renderAll() {
@@ -267,7 +282,7 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
     },
 
     __render() {
-      if (this.__pause.getValue()) {
+      if (this.__isFrozen(this.__model) || this.__page !== this.__sshPage) {
         return;
       }
       const W = ankamon.ui.ssh.ActivityWindow;
@@ -319,7 +334,7 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
     },
 
     __renderConns() {
-      if (this.__pause.getValue()) {
+      if (this.__isFrozen(this.__cmodel)) {
         return;
       }
       const W = ankamon.ui.ssh.ActivityWindow;
@@ -331,6 +346,7 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
         this.__ccount.setValue("Bağlantı izleyici ilk ölçümü yapıyor (birkaç saniye) …");
         return;
       }
+      const listed = this.__page === this.__allPage; // anlık trafik toplamı her sekmede yazar
       const text = (this.__filter.getValue() || "").trim().toLocaleLowerCase("tr");
       const names = this.__connNames || {};
       let rin = 0, rout = 0, nout = 0;
@@ -341,6 +357,9 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
         rin += c.rate_in || 0;
         rout += c.rate_out || 0;
         nout += c.dir === "out" ? 1 : 0;
+        if (!listed) {
+          return;
+        }
         const row = [c.local + ">" + c.remote, c.dir === "out" ? "Giden" : "Gelen", c.service, names[c.rip] || "",
           c.remote, c.local, `${c.proc} (${c.pid})`, W.rate(c.rate_in), W.rate(c.rate_out), F.bytes(c.recv), F.bytes(c.sent)];
         if (text && !row.slice(1).join(" ").toLocaleLowerCase("tr").includes(text)) {
@@ -348,9 +367,12 @@ qx.Class.define("ankamon.ui.ssh.ActivityWindow", {
         }
         rows.push(row);
       });
-      this.__cmodel.setData(rows);
       this.__traffic.setValue(`Anlık trafik: ↓ ${W.rate(rin)} · ↑ ${W.rate(rout)} ` +
         `<span style="font-weight:normal;opacity:.75">(${conns.length} açık bağlantı)</span>`);
+      if (!listed) {
+        return;
+      }
+      this.__cmodel.setData(rows);
       this.__ccount.setValue(`${rows.length} bağlantı gösteriliyor · ${nout} giden, ${conns.length - nout} gelen · ` +
         "2 sn'de bir ölçülür");
     },

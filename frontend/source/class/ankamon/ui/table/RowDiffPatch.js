@@ -125,6 +125,11 @@ qx.Class.define("ankamon.ui.table.RowDiffPatch", {
         if (model[hold]) {
           return;
         }
+        // Pencere sürüklenirken gövde bekler, bırakınca son hâliyle bir kez çizilir (kullanıcı isteği 2026-12-30).
+        if (this.$$ankamonRows && ankamon.ui.DragUpdateHold.isActive()) {
+          ankamon.ui.DragUpdateHold.run(() => !this.isDisposed() && !table.isDisposed() && this.updateContent(true), this);
+          return;
+        }
         const el = this.getContentElement().getDomElement();
         const first = this.getFirstVisibleRow();
         const count = Math.max(0, Math.min(this.getVisibleRowCount(), model.getRowCount() - first));

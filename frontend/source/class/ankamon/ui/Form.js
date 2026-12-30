@@ -199,8 +199,18 @@ qx.Class.define("ankamon.ui.Form", {
       return this.__fields[key];
     },
 
-    check(key, label, value) {
-      return this.addField(key, label, new qx.ui.form.CheckBox().set({ value: !!value }));
+    /**
+     * Onay kutusu: metni kutunun hemen sağında, satır formun bütün genişliğini kullanır; sığmayan metin alt satıra iner (kullanıcı
+     * isteği 2026-12-30: uzun metin dar etiket sütununda üç satıra sıkışıyor, yanında boşluk kalıyordu). Metne basmak da işaretler.
+     * @param label {String} metin
+     * @param html {Boolean?} label hazır HTML (çağıran kaçışlar)
+     */
+    check(key, label, value, html) {
+      const box = new qx.ui.form.CheckBox().set({ value: !!value, rich: true, iconPosition: "top-left", allowGrowX: false });
+      box.setLabel(html ? label : qx.bom.String.escape(String(label)));
+      this.add(box, { row: this.__row++, column: 0, colSpan: 2 });
+      this.__fields[key] = box;
+      return box;
     },
 
     /** @param options {Array} [{value, label}] */
