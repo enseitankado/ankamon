@@ -42,6 +42,7 @@ use Ankamon\Core\Db;
 use Ankamon\Core\DeviceAccounts;
 use Ankamon\Core\DeviceBootSettings;
 use Ankamon\Core\DeviceLogSensorStatus;
+use Ankamon\Core\ForeignSystem;
 use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
 use Ankamon\Core\Settings;
@@ -235,7 +236,7 @@ final class DevicesApi
         $requests = SshTrustApi::openRequestsByMac(Auth::privileged($user));
         $rows = array_map(static fn(array $b) => $b + SshTrustApi::openRequestOf($requests, [$b['mac'], $b['wifi_mac']]), $rows);
         // Ayrıcalıklı olmayan kullanıcı için gizli cihazları "sıradan, yönetilemez" göster (bkz. Core\PrivilegedMode).
-        return ['devices' => PrivilegedMode::neutralizeDeviceRows($rows, $user)];
+        return ['devices' => PrivilegedMode::neutralizeDeviceRows(ForeignSystem::mark($rows), $user)];
     }
 
     /**
@@ -292,7 +293,7 @@ final class DevicesApi
             throw ApiError::notFound();   // yönetilmeyen varlık: bkz. index()
         }
         // Ayrıcalıklı olmayan kullanıcıya gizli cihaz "sıradan, yönetilemez" görünür (bkz. Core\PrivilegedMode).
-        $row = PrivilegedMode::neutralizeDeviceRows([self::visibleTo(self::deviceRowForPanel($device), $user)], $user)[0];
+        $row = PrivilegedMode::neutralizeDeviceRows(ForeignSystem::mark([self::visibleTo(self::deviceRowForPanel($device), $user)]), $user)[0];
         // ?feeds=1 (Cihaz ayrıntıları penceresi, kullanıcı isteği 2026-12-09): cihazdan log ve sensör verisi alınıyor mu
         // (Core\DeviceLogSensorStatus — log tablosuna bakar; ~60 ms, logu gelmeyen cihazda ~0,2 sn). Başka çağıranlar ödemez.
         if ($request->query('feeds')) {

@@ -716,7 +716,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       // Yönetilebilirlik de anahtarda (kullanıcı isteği 2026-12-04): SSH girişi düşen/dönen cihazda düğmeler tazelensin.
       // selected.total: çubuğa girmeyen işaretli varlıklar da sayılır (DeviceOps.selectionTargets) — tek seçim isteyen iş ona bağlıdır.
       const key = JSON.stringify([this.__totals, selected.total, selected.map(b => [b.id, b.online, b.alive, b.session_username, b.session_locked, b.screen_locked, b.input_locks,
-        b.display_state, b.relay_source, b.relay_is_source, b.manageable, b.ssh_login_failing, b.ssh_slow, b.ssh_auth, b.ssh_identity_changed])]);
+        b.display_state, b.relay_source, b.relay_is_source, b.manageable, b.ssh_login_failing, b.ssh_slow, b.ssh_auth, b.ssh_identity_changed, (b.foreign_system || {}).text])]);
       if (key === this.__stateKey) {
         return;
       }

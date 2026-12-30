@@ -100,6 +100,8 @@ ext/<ad>/
   `JOB_RUNNERS = {tür: fn(conn, job, hedefler, adlar, sonuçlar)}` — çekirdeğin `runner.device_media_jobs.parallel`
   yardımcısıyla (eşzamanlılık konteynerin boşluğuna göre; her hedefin sonucunu yazar). Sunucuda hedef süzgeci:
   `JobTypes::add(..., ['targets' => fn(cihazlar, parametreler) → cihazlar])` (ör. kaynak cihaz hedef olmaz).
+- **Cihaz başka bir sistemle açık:** `backend/boot.php`'den `Core\ForeignSystem::add(fn() → [mac => {text, hint}])` — cihaz şu an
+  kendi işletim sistemi dışında bir sistemle çalışıyorsa «Yönetilebilir» hücresi «Hayır (<text>)» yazar, ipucu `hint` olur.
 - **Cihaz yoklamalarına parça:** `worker/device_probes.py` — `ACCOUNT_PROBES = [{marker, shell, fact, parse(metin, ad_re) →
   (özet, {hesap: bayraklar})}]` hesap listesi betiğine eklenir (özet `devices.facts.<fact>`'e, bayraklar — pin/pw_change/admin —
   hesap öğelerine); `SESSION_PARTS = [{script, shutdown?(çıktı)}]` 30 sn'lik oturum yoklamasına (shutdown: otomatik kapanma

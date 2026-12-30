@@ -539,7 +539,9 @@ qx.Class.define("ankamon.page.Devices", {
       "• yönetim kimliği değişti: kayıtlı olandan farklı bir cihaz yönetim kimliği gösteriyor\n" +
       "• anahtar / parola / cihaza özel parola: cihaz açık ama bu yolla giriş yapılamıyor (girişi kabul etmiyor ya da yönetim " +
       "servisi yanıt vermiyor)\n" +
-      "• servis kapalı: yönetim servisine bugüne dek bağlanılamadı\n\n" +
+      "• servis kapalı: yönetim servisine bugüne dek bağlanılamadı\n" +
+      "• başka bir durum (ör. ağdan kurulumda): cihaz şu an kendi işletim sistemiyle çalışmıyor; kendi diskinden açılınca " +
+      "güncellenir\n\n" +
       "Onay bekliyor — katılım komutu çalıştırılmış, yöneticinin onayı bekleniyor.",
 
     /**
@@ -598,6 +600,10 @@ qx.Class.define("ankamon.page.Devices", {
       if (text === this.enrollStateText(device)) {
         return this.enrollStateHint(device);
       }
+      const foreign = this.foreignSystem(device);
+      if (foreign) {
+        return foreign.hint;
+      }
       const note = this.manageableNote(device);
       const yes = {
         "anahtar": "Ankamon bu cihazı yönetebiliyor. Parola kullanmadan, kendi anahtarıyla bağlanıyor.",
@@ -650,6 +656,7 @@ qx.Class.define("ankamon.page.Devices", {
      * 2026-11-24): daha önce en az bir kez başarılı oturum yoklaması (session_checked_at; worker tasks/session_probe yalnız
      * başarılı girişte yazar) varsa «Evet (yöntem)».
      * Giriş reddedilmeyip yoklama süresinde bitmiyorsa (DevicesApi ssh_slow) «yavaş yanıt veriyor» (kullanıcı isteği 2026-12-26).
+     * Cihaz kendi sistemi dışında bir sistemle açıksa neden odur, ör. «ağdan kurulumda» (kullanıcı isteği 2026-12-30).
      */
     manageableText(device) {
       if (!device || device.passive) {
@@ -658,6 +665,10 @@ qx.Class.define("ankamon.page.Devices", {
       const method = this.sshMethodText(device);
       if (device.ssh_auth === "none") {
         return this.enrollStateText(device) || (device.approval_state === "declined" ? "Hayır (izni kapalı)" : "Hayır (onaysız)");
+      }
+      const foreign = this.foreignSystem(device);
+      if (foreign) {
+        return `Hayır (${foreign.text})`;
       }
       if (device.ssh_identity_changed) {
         return "Hayır (yönetim kimliği değişti)";
@@ -672,6 +683,16 @@ qx.Class.define("ankamon.page.Devices", {
         return `Hayır (${method})`;
       }
       return device.session_checked_at ? `Evet (${method})` : "Hayır (servis kapalı)";
+    },
+
+    /**
+     * Onaylı ama şu an yönetilemeyen cihaz kendi işletim sistemi dışında bir sistemle mi açık: {text, hint} (backend
+     * Core\ForeignSystem — eklentiler bildirir) ya da null.
+     */
+    foreignSystem(device) {
+      return device && !device.passive && device.ssh_auth !== "none" && !(device.manageable ?? device.online)
+        ? device.foreign_system || null
+        : null;
     },
 
     /** manageableText "Evet" mi (yöntem parantezi sayılmadan). */
@@ -696,12 +717,16 @@ qx.Class.define("ankamon.page.Devices", {
 
     /** Cihaz açık, onaylı, kimliği aynı ama yönetim servisi yanıt vermiyor mu (giriş reddi değil). */
     serviceSilent(device) {
-      return !!device && !device.passive && device.ssh_auth !== "none" && !device.ssh_identity_changed &&
+      return !!device && !device.passive && device.ssh_auth !== "none" && !device.ssh_identity_changed && !this.foreignSystem(device) &&
         !(device.manageable ?? device.online) && !device.ssh_login_failing && !!(device.alive ?? device.online);
     },
 
     /** Yönetim bağlantısı yanıt vermiyorsa hücre ipucu / Cihaz ayrıntıları notu (anlık durum); değilse null. */
     manageableNote(device) {
+      const foreign = this.foreignSystem(device);
+      if (foreign) {
+        return foreign.hint;
+      }
       const silent = this.serviceSilent(device);
       if (!silent && (!device || device.passive || (device.manageable ?? device.online) || !this.manageableYes(device))) {
         return null;
