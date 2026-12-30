@@ -339,10 +339,12 @@ POWERSHELL_LINE = 8000
 # sonsuza dek bekliyor; bağlantı 75 sn sonra «bağlantı çıkış kodu 255» ile düşüyordu (Server 2012 R2'de ölçüldü 2026-12-24:
 # 160 KB'ta 3/3 takıldı, aynı boru doğrudan okununca 6/6 geçti). Windows 7 / Server 2008 R2'de de .NET 4 ile çalışan PowerShell (3-5.1)
 # aynı biçimde takılıyor: log istemcisi ve sensör kurulumu 180 sn sonra «zaman aşımı» ile bitiyordu (Windows 7 + PowerShell 5.1'de
-# ölçüldü 2026-12-27); PowerShell 2.0 (.NET 2.0) takılmaz. Windows 6.x'te .NET 4 varsa girdi tutamacı doğrudan okunur.
+# ölçüldü 2026-12-27); PowerShell 2.0 (.NET 2.0) takılmaz. Windows 10'da da oluyor (Windows istemcide sorun tespiti 300 sn'de zaman aşımına
+# düştü; 2026-12-30: hızlı bir bilgisayarda 67 KB'lık girdiyle 7/20 takıldı, doğrudan okununca üç bilgisayarda 0/60): .NET 4 olan her
+# Windows'ta girdi tutamacı doğrudan okunur.
 POWERSHELL_BOOT = (
     POWERSHELL_MODULES + "; "
-    "$i = $null; if ([Environment]::OSVersion.Version.Major -eq 6 -and [Environment]::Version.Major -ge 4) { "
+    "$i = $null; if ([Environment]::Version.Major -ge 4) { "
     "$h = [Console].GetProperty('ConsoleInputHandle', [Reflection.BindingFlags]'NonPublic,Static'); "
     "if ($h) { $i = New-Object IO.FileStream([IntPtr]$h.GetValue($null, $null), [IO.FileAccess]'Read') } }; "
     "if (!$i) { $i = [Console]::OpenStandardInput() }; "

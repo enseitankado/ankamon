@@ -71,9 +71,10 @@ class TaskmgrAgentLookupTest(unittest.TestCase):
 
     def test_bootstrap_avoids_net45_console_reader(self):
         # .NET 4'ün Windows 6.x'teki konsol okuyucusu ~32 KB'tan uzun betikte takılıyordu (Server 2012 R2 2026-12-24, Windows 7 +
-        # PowerShell 5.1 2026-12-27); öteki sürümler eskisi gibi okur.
+        # PowerShell 5.1 2026-12-27), Windows 10'da da ara sıra (7/20, 2026-12-30): .NET 4 olan her sürümde tutamaç doğrudan okunur.
         boot = platforms.POWERSHELL_BOOT
-        self.assertIn("OSVersion.Version.Major -eq 6 -and [Environment]::Version.Major -ge 4", boot)
+        self.assertIn("if ([Environment]::Version.Major -ge 4) {", boot)
+        self.assertNotIn("OSVersion", boot)
         self.assertIn("ConsoleInputHandle", boot)
         self.assertIn("if (!$i) { $i = [Console]::OpenStandardInput() }", boot)
 
