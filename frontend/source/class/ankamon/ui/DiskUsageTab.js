@@ -33,7 +33,8 @@
  * Türün kendine özgü kısmı (sütunlar, yükleme, silme isteği) `spec` ile verilir:
  *
  *   label    {String}   sekme başlığı
- *   noun     {String}   onay metninde kayıt türü, ör. "sistem log kaydı"
+ *   about    {String?}  ekrandaki kısa açıklama: veri ne, neden tutuluyor (çekirdek türler: ui.DiskUsage.ABOUT)
+ *   noun     {String}   onay metninde kayıt türü, ör. "istemci log kaydı"
  *   columns  {Array}    _createTable sütunları (kimlik sütunu hariç)
  *   load     {Function} async () => {rows, info} — rows: [{name, n, bytes, estimated, deletable,
  *                       all?, group?, groupAll?, cells}] (cells: columns ile aynı sırada), info: durum satırı metni
@@ -92,6 +93,10 @@ qx.Class.define("ankamon.ui.DiskUsageTab", {
       bar.add(this.__deleteBtn);
     }
     this.add(bar);
+    // Açıklama vermeyen eklentinin sekmesi de açıklamasız kalmaz (her sekmede «neden tutuluyor» yazar, kullanıcı isteği 2026-12-30).
+    const about = spec.about || ankamon.ui.DiskUsage.ABOUT[spec.mode] ||
+      `«${spec.label}» eklentisinin bu bilgisayarda tuttuğu veriler. Eklentinin ekranlarında gördüğünüz kayıtlar ve dosyalar buradan gelir.`;
+    this.add(new qx.ui.basic.Label(qx.bom.String.escape(about)).set({ rich: true, wrap: true, allowGrowX: true, selectable: true }));
     // Durum satırı düğmelerin altında: yanlarında dar kalınca birkaç satıra bölünüp düğmeleri dikeyde uzatıyordu.
     this.__status = new qx.ui.basic.Label("").set({ textColor: "app-muted", rich: true, wrap: true, allowGrowX: true });
     this.add(this.__status);

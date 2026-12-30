@@ -26,7 +26,7 @@
  */
 
 /**
- * Varlık grubu oluşturma günlüğü (kullanıcı isteği 2026-11-24): «Grup oluştur» / Gruba ekle ▸ Yeni grup… verilince
+ * Varlık grubu oluşturma günlüğü (kullanıcı isteği 2026-11-24): «Grup oluştur» / Grup ▸ Gruba ekle ▸ Yeni grup… verilince
  * modal pencere işin aşamalarını satır satır yazar (süren adımda dönen halka — ui.JobSpinner; biten ✓ + süre + ayrıntı;
  * hata ✗ kırmızı). Her şey başarılıysa HOLD_MS bekler, FADE_MS'lik CSS opaklık geçişiyle solup kendiliğinden kapanır;
  * hata olursa kaybolmaz, Kapat düğmesi çıkar. ESC her zaman kapatır (ui.WindowEscClose); kapanmış pencereye yazılmaz,

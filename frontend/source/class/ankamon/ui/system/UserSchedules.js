@@ -303,7 +303,7 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
 
     __systemWhen(t) {
       if (t.time_of_day) {
-        return `Her gün ${t.time_of_day}`;
+        return `${this.__daysText(t.weekdays || [1, 2, 3, 4, 5, 6, 7])} ${t.time_of_day}`;
       }
       const m = t.every_minutes;
       return "Her " + (m % 1440 === 0 ? `${m / 1440} gün` : m % 60 === 0 ? `${m / 60} saat` : `${m} dk`);
@@ -355,10 +355,12 @@ qx.Class.define("ankamon.ui.system.UserSchedules", {
         const m = s.interval_minutes;
         return "Her " + (m % 1440 === 0 ? `${m / 1440} gün` : m % 60 === 0 ? `${m / 60} saat` : `${m} dk`);
       }
-      const w = s.weekdays || [];
-      const days = w.length === 7 ? "Her gün" : w.join() === "1,2,3,4,5" ? "Hafta içi" : w.join() === "6,7" ? "Hafta sonu"
-        : w.map(d => D[d - 1]).join(", ");
-      return `${days} ${s.time_of_day}`;
+      return `${this.__daysText(s.weekdays || [])} ${s.time_of_day}`;
+    },
+
+    __daysText(w) {
+      const D = ankamon.ui.system.ScheduleEditor.DAYS;
+      return w.length === 7 ? "Her gün" : w.join() === "1,2,3,4,5" ? "Hafta içi" : w.join() === "6,7" ? "Hafta sonu" : w.map(d => D[d - 1]).join(", ");
     },
 
     __selected() {

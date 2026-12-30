@@ -83,7 +83,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       // extra Kilit (kullanıcı isteği 2026-12-21): Yönet ▸ Kilit alt menüsünün bir kopyası Güç'ün altında da (Güç maddelerinin ardında).
       { id: "power", label: "Güç", icon: "power", sep: true, extra: ["Kilit"] },
       // Görevler ve Sohbet düğmeleri Yönet'e, Bilgi düğmesi "Varlık"a (eski "Kayıt") taşındı (kullanıcı isteği 2026-11-26):
-      // Varlık ▸ Bilgi kartı, Logları göster, Gruptan çıkar (grup görünümünde), Düzenle, Sil, İstemciyi kaldır…, Varlık ekle…
+      // Varlık ▸ Bilgi kartı, Logları göster, Grup ▸ (Gruptan çıkar…), Düzenle, Sil, İstemciyi kaldır…, Varlık ekle…
       // («Cihaz ekle…» adı «Varlık ekle…» oldu ve madde yalnız bu düğmede — sağ menüden kalktı; kullanıcı isteği 2026-12-21).
       { id: "record", label: "Varlık", icon: "edit", noSelection: ["Varlık ekle…"] },
       { id: "other", label: "Diğer", icon: "dots" }
@@ -106,10 +106,9 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       "Düzenle": "record", "Sil": "record", "İstemciyi kaldır…": "record", "Varlık ekle…": "record",
       // Grup sayfalarında kendi düğmesi var («Ekle» — page.Devices), çubukta yinelenmez.
       "İstemci ekle…": "hidden",
-      // Grup görünümünde (kullanıcı isteği 2026-12-10 — ui.network.GroupMemberRemoval).
-      "Gruptan çıkar": "record",
-      // Grup görünümünde (kullanıcı isteği 2026-12-11 — ui.network.SubgroupCreateWindow).
-      "Alt grup oluştur…": "record", "Yeni grup oluştur…": "record",
+      // Grup ▸ Gruptan çıkar, Alt grup oluştur…, Yeni grup oluştur… (kullanıcı isteği 2026-12-30 — DeviceOps.groupMenuButton): sağ
+      // menüdeki alt menü Varlık düğmesinde de alt menü olarak durur.
+      "Grup": "record",
       // Seçim düğmesi kalktı (kullanıcı isteği, 2026-11-05): işaretleme Ctrl+A / satır kutuları; bu maddeler çubukta yok.
       "Tümünü işaretle": "hidden", "İşaretleri kaldır": "hidden"
     },
@@ -177,7 +176,9 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
    * @param config {Map?} groups/items/containers/perDevice (eklenti araç çubuğu); getAll: () → tüm cihazlar (verilirse
    *   durum yazısı üç satır: "● N çevrim içi (k seçili)" / "● M çevrim dışı (j seçili)" / "T toplam"; ipucunda ayrıntı);
    *   getListed: () → listede görünen bütün satırlar (cihaz kaydı olmayan pasif varlıklar dahil; verilirse sayılar
-   *   bunlardan — grid'in Durum sütunuyla aynı —, ipucu kaçının yönetilebilir cihaz olduğunu söyler)
+   *   bunlardan — grid'in Durum sütunuyla aynı —, ipucu kaçının yönetilebilir cihaz olduğunu söyler);
+   *   getCounts: () → {total, shown, filtered, tip} | null: çubuğun sağında Toplam / Süzülen / Seçili sayıları (Varlıklar ve grup
+   *   sayfaları — kullanıcı isteği 2026-12-30: grid'in altındaki sayı satırı kalktı). filtered: süzgeç açık mı; tip: ipucu satırları (HTML)
    */
   construct(getMenu, getSelected, config) {
     super(new qx.ui.layout.Flow(1, 2).set({ alignY: "middle" }));
@@ -217,6 +218,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
     this.__perDevice = config.perDevice || Bar.PER_DEVICE;
     this.__getAll = config.getAll || null;
     this.__getListed = config.getListed || null;
+    this.__getCounts = config.getCounts || null;
     this.__widgets = new Map();
     this.__tools = [];
     this.__arrowed = new Set();
@@ -253,6 +255,9 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
     __perDevice: null,
     __getAll: null,
     __getListed: null,
+    __getCounts: null,
+    __counts: null,
+    __countsKey: null,
     __totals: null,
     __widgets: null,
     __count: null,
@@ -336,11 +341,31 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
         });
         return;
       }
+      if (this.__getCounts) {
+        this.__showCounts(this.__counts, n);
+        return;
+      }
       const text = n ? `${n} seçili` : "Seçim yok";
       this.__count.set({
         value: this.__iconOnly ? String(n) : text,
         visibility: this.__iconOnly && !n ? "excluded" : "visible",
         toolTipText: n ? `${n} cihaz seçili` : "Cihaz seçili değil"
+      });
+    },
+
+    /** Toplam / Süzülen / Seçili alt alta: üç satır düğmenin yüksekliğini aşmaz, simge kipinde de aynı kalır (dar yer kaplar). */
+    __showCounts(counts, chosen) {
+      const c = counts || { total: "–", shown: "–" };   // liste daha okunmadı: yer tutar, çubuk oynamaz
+      const accent = `color:${ankamon.theme.SemanticColor.status("info")};font-weight:bold`;
+      const row = (label, value, style) => `<span>${label}</span><span style="text-align:right;${style}">${value}</span>`;
+      this.__count.set({
+        value: `<div style="display:inline-grid;grid-template-columns:auto auto;column-gap:7px;font-size:11px;line-height:13px;` +
+          `font-variant-numeric:tabular-nums;white-space:nowrap">${row("Toplam", c.total, "")}` +
+          `${row("Süzülen", c.shown, c.filtered ? accent : "")}${row("Seçili", chosen, chosen ? "font-weight:bold" : "")}</div>`,
+        visibility: "visible",
+        toolTipText: !counts ? "Liste yükleniyor" : [`Toplam: ${c.total} varlık`,
+          `Süzülen: ${c.shown} varlık` + (c.filtered ? " (sütun süzgeçlerine uyanlar)" : " (süzgeç yok, hepsi listede)"),
+          `Seçili: ${chosen} varlık`].concat(c.tip || []).join("<br>")
       });
     },
 
@@ -655,10 +680,27 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       return managed.length ? managed : selected;
     },
 
+    /** Sağdaki sayıları tazeler (getCounts): süzgeç değişince düğmeler ve menüler yeniden kurulmaz. */
+    refreshCounts(selected = this.__getSelected()) {
+      if (!this.__getCounts) {
+        return;
+      }
+      const counts = this.__getCounts();
+      const chosen = selected.total ?? selected.length;   // işaretlilerin tamamı (istemci olmayanlar da)
+      const key = JSON.stringify([counts, chosen]);
+      if (key !== this.__countsKey) {
+        this.__countsKey = key;
+        this.__counts = counts;
+        this.__selectedCount = chosen;
+        this.__showCount();
+      }
+    },
+
     /** Seçim ya da seçili cihazların durumu değiştiyse düğmelerin etkinliğini ve sayıyı tazeler. */
     refresh() {
       const selected = this.__getSelected();
       const devices = this.__targets(selected);
+      this.refreshCounts(selected);
       const all = this.__getAll ? this.__getAll() : null;
       if (all) {
         const chosen = new Set(devices.map(b => b.id));
@@ -738,7 +780,7 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
         this.__dropMenu(cur.menu);
       }
       this.__queueSeparators();
-      this.__selectedCount = selected.length;
+      this.__selectedCount = this.__getCounts ? selected.total ?? selected.length : selected.length;
       this.__showCount();
     },
 

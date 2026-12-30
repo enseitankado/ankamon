@@ -658,8 +658,15 @@ class Tile {
     const viewDouble = e => embed && e.target.closest(".view");
     // Müdahalede basış cihaza mı gidiyor: yalnız görüntünün üstünde ve görüntü varken (bağlantı koptuysa gidecek yer yok).
     const toDevice = e => this.control && !this.previewFailed && !!e.target.closest(".view");
+    // Alt bardaki simgelere (ağ, disk, USB, eklenti) çift tıklama hiçbir durumda tam ekran açmaz: simgenin kendi işi vardır ya da
+    // yoktur (kullanıcı bildirimi 2026-12-30: bölümsüz diske çift tıklayınca izleme ekranı büyüyordu). Alt bar ölçümlerle yeniden
+    // kurulunca "dblclick" simgeye değil üst öğeye düşebilir; bu yüzden son basışın simgede olup olmadığına da bakılır.
+    this.el.addEventListener("pointerdown", e => {
+      this.iconPressAt = e.target.closest && e.target.closest(".net svg") ? Date.now() : 0;
+    }, true);
     this.el.addEventListener("dblclick", e => {
       if (viewDouble(e)) return;
+      if (e.target.closest(".net svg") || Date.now() - (this.iconPressAt || 0) < 600) return;
       if (this.previewFailed) {
         if (!e.target.closest("button, a, .rs, .net")) this.openDetails();
         return;
@@ -1162,8 +1169,8 @@ class Tile {
   }
 
   /**
-   * Bir diskin (iç ya da USB) simgesi: çift tıklama diski dosya yöneticisinde açar (üst sayfa — DeviceOps.iconMessage; bağlı bölümü
-   * yoksa açılamaz), sağ tıklama o diskin hazır komutlarını gösterir (ui.devices.DiskIconMenu). İki davranış da ipucunda yazar.
+   * Bir diskin (iç ya da USB) simgesi: çift tıklama diski dosya yöneticisinde açar (üst sayfa — DeviceOps.iconMessage; açılabilecek
+   * bölümü yoksa üst sayfa nedenini ve yapılabilecekleri gösterir), sağ tıklama o diskin hazır komutlarını gösterir (ui.devices.DiskIconMenu). İki davranış da ipucunda yazar.
    */
   diskIcon(icon, classes, d, hint) {
     const tmp = document.createElement("span");
@@ -1172,12 +1179,12 @@ class Tile {
     svg.classList.add(...classes);
     const open = inApp && spec.files, mounted = diskMounts(d).length > 0;
     const uses = [];
-    if (open) uses.push(mounted ? "Çift tıklama: diski dosya yöneticisinde açar" : "Disk bağlı değil; dosya yöneticisinde açılamaz");
+    if (open) uses.push(mounted ? "Çift tıklama: diski dosya yöneticisinde açar" : "Bu diskte açılabilecek dosya yok (çift tıklama: nedeni)");
     if (spec.disks) uses.push(spec.disks);
     const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
     title.textContent = [hint, ...(uses.length ? ["", ...uses] : [])].join("\n");
     svg.appendChild(title);
-    if (open && mounted) this.iconOpen(svg, { type: "tm-disk", disk: d.name });
+    if (open) this.iconOpen(svg, { type: "tm-disk", disk: d.name });
     if (spec.disks) svg.dataset.disk = d.name;
     return svg;
   }

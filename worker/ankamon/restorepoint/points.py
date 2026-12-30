@@ -43,12 +43,20 @@ PART_NAME = re.compile(r"(?:nokta-{0}\.json|(?:full|grafana)-{0}\.dump|files-{0}
 KEEP_OPENED_HOURS = 24
 
 
-def helper():
-    """docker/backup/yedek_noktasi.py (imajda /opt/ankamon/backup) — bildirimi yazan kodla aynı okuma."""
-    spec = importlib.util.spec_from_file_location("ankamon_yedek_noktasi", APP + "/backup/yedek_noktasi.py")
+def helper(name: str = "yedek_noktasi"):
+    """docker/backup/<ad>.py (imajda /opt/ankamon/backup) — yedeği alan ve saklayan kodla aynı okuma."""
+    spec = importlib.util.spec_from_file_location(f"ankamon_{name}", f"{APP}/backup/{name}.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def plan(conn) -> tuple[dict, str]:
+    """Geçerli yedek planı ve kurumun çalışmadığı günler (docker/backup/policy.py plan, closed)."""
+    rows = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM settings WHERE key IN ('backup_policy', 'organization')").fetchall()}
+    policy = helper("policy")
+    p = policy.plan(rows.get("backup_policy"))
+    return p, policy.closed(p, (rows.get("organization") or {}).get("work_hours"))
 
 
 class Point:

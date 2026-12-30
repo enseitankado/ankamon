@@ -44,7 +44,7 @@ final class StoragePolicyApi
 {
     private const ENV = [
         'LOG_DAYS', 'METRICS_RAW_DAYS', 'METRICS_5M_DAYS', 'METRICS_1H_DAYS', 'SCRAPE_INTERVAL',
-        'BACKUP_CONFIG_EVERY_HOURS', 'BACKUP_FULL_AT', 'BACKUP_KEEP_CONFIG', 'BACKUP_KEEP_FULL', 'DIAGNOSE_INTERVAL_DAYS',
+        'DIAGNOSE_INTERVAL_DAYS',
     ];
 
     // Şablon (parolasız) — çalışan kopya /run/ankamon/rsyslog.conf'a yalnız sunucu adı/dizin işlenir.

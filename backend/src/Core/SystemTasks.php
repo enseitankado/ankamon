@@ -60,7 +60,8 @@ final class SystemTasks
             $withFull = $kind === 'files' && $p['enabled'] && $policy['full']['enabled'];
             if ($withFull) {
                 $p['at'] = $policy['full']['at'];
-                $p['keep'] = $policy['full']['keep'];
+                $p['week'] = $policy['full']['week'];
+                $p['days'] = $policy['full']['days'];
                 $detail .= ' · tam yedekle birlikte alınır';
             }
             $last = $status[$kind] ?? [];
@@ -70,16 +71,13 @@ final class SystemTasks
                 if (isset($p['every_hours'])) {
                     $next = $at ? $at + $p['every_hours'] * 3600 : time();
                 } else {
-                    $next = (int) strtotime('today ' . $p['at']);
-                    if ($next <= time()) {
-                        $next = (int) strtotime('tomorrow ' . $p['at']);
-                    }
+                    $next = BackupPolicy::nextFull(['full' => $p + ['week' => [1, 2, 3, 4, 5, 6, 7]]]);
                 }
             }
             $rows[] = [
-                'key' => "backup:$kind", 'kind' => 'backup', 'name' => $name, 'detail' => $detail . " · son {$p['keep']} yedek saklanır",
+                'key' => "backup:$kind", 'kind' => 'backup', 'name' => $name, 'detail' => $detail . " · son {$p['days']} gün saklanır",
                 'enabled' => $p['enabled'], 'every_minutes' => isset($p['every_hours']) ? $p['every_hours'] * 60 : null,
-                'time_of_day' => $p['at'] ?? null, 'next_run_at' => $next, 'last_run_at' => $at ?: null,
+                'time_of_day' => $p['at'] ?? null, 'weekdays' => $p['week'] ?? null, 'next_run_at' => $next, 'last_run_at' => $at ?: null,
                 'last_ok' => $at ? (bool) ($last['ok'] ?? true) : null, 'last_summary' => (string) ($last['message'] ?? ''),
                 'running' => ($status['running'] ?? '') === $kind, 'editable' => $editable,
             ];

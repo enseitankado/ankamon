@@ -71,7 +71,7 @@ final class BackupStatsApi
             'total' => ['n' => count($files), 'bytes' => array_sum(array_column($files, 'bytes'))],
             'dir' => $data['dir'] ?? '/data/backups',
             'disk' => Storage::diskSpace(),
-        ] + \Ankamon\Core\BackupPolicy::summaryFields(); // saklama sayıları Sistem ▸ Yedekler planından
+        ] + \Ankamon\Core\BackupPolicy::summaryFields(); // saklama günleri Sistem ▸ Yedekler planından
     }
 
     /** Diskteki yedek dosyalarının adları; $kind verilirse yalnız o tür. @return list<string> */

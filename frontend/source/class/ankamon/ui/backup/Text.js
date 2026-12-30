@@ -60,6 +60,13 @@ qx.Class.define("ankamon.ui.backup.Text", {
       return m ? `${m[3]}.${m[2]}.${m[1]} ${m[4]}:${m[5]}` : "—";
     },
 
+    /** Yedek günleri (1=Pzt … 7=Paz). */
+    week(days) {
+      const key = days.join("");
+      const names = ankamon.ui.system.ScheduleEditor.DAYS;
+      return key === "1234567" ? "her gün" : key === "12345" ? "hafta içi" : days.map(d => names[d - 1]).join(", ");
+    },
+
     days: seconds => Math.max(1, Math.floor((Date.now() / 1000 - seconds) / 86400)),
 
     /** Noktanın içeriği: «120 cihaz, 8 kullanıcı». */

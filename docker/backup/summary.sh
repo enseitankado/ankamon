@@ -12,8 +12,7 @@ DIR="${BACKUP_DIR:-/data/backups}"
 SUMMARY=/run/ankamon/backups.json
 
 {
-    printf '{"updated":%s,"dir":"%s","keep_full":%s,"keep_config":%s,"full_at":"%s","config_every_hours":%s,"files":[' \
-        "$(date +%s)" "$DIR" "${BACKUP_KEEP_FULL:-0}" "${BACKUP_KEEP_CONFIG:-0}" "${BACKUP_FULL_AT:-}" "${BACKUP_CONFIG_EVERY_HOURS:-0}"
+    printf '{"updated":%s,"dir":"%s","files":[' "$(date +%s)" "$DIR"
     sep=""
     for f in "$DIR"/*.dump "$DIR"/*.tar.gz; do
         [ -f "$f" ] || continue

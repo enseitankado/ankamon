@@ -31,30 +31,37 @@ declare(strict_types=1);
 namespace Ankamon\Core;
 
 /**
- * Yedekleme planı (Sistem ▸ Yedekler): settings.backup_policy. Verilmeyen alan kurulum varsayılanıdır — ortam
- * değişkenleri BACKUP_CONFIG_EVERY_HOURS, BACKUP_FULL_AT, BACKUP_KEEP_CONFIG, BACKUP_KEEP_FULL, HOME_BACKUP_KEEP_HOURS
- * (.env). Planı yedekleme servisi uygular: docker/backup/backup.sh her turda docker/backup/policy.py ile okur — AYNI
- * varsayılan ve sınırlar orada da; biri değişirse öteki de.
+ * Yedekleme planı (Sistem ▸ Yedekler ▸ Ayarlar): settings.backup_policy. Verilmeyen alan varsayılandır; yalnız ilk saat ve aralık kurulumdaki
+ * .env'den gelir (BACKUP_FULL_AT, BACKUP_CONFIG_EVERY_HOURS). Saklama her türde gündür, varsayılanı 3; kurumun çalışmadığı günler sayılmaz
+ * (kullanıcı isteği 2026-12-30). Planı yedekleme servisi uygular: docker/backup/policy.py — AYNI varsayılan ve sınırlar orada da; biri
+ * değişirse öteki de.
+ *
+ *   config {enabled, every_hours, days}   full {enabled, at, week: [1=Pzt … 7=Paz], days}   files {enabled, at, days}
+ *   copy {days}   home {days}   off {skip, dates: [{from, to, name}]}
  */
 final class BackupPolicy
 {
-    /** Tür → [alan → [en az, en çok]] (saat "HH:MM" ayrıca doğrulanır). */
+    /** Tür → [alan → [en az, en çok]] (öteki alanlar valid() içinde doğrulanır). */
     public const LIMITS = [
-        'config' => ['every_hours' => [1, 168], 'keep' => [1, 1000]],
-        'full' => ['keep' => [1, 365]],
-        'files' => ['keep' => [1, 365]],
-        'home' => ['keep_hours' => [1, 2160]],
+        'config' => ['every_hours' => [1, 168], 'days' => [1, 365]],
+        'full' => ['days' => [1, 365]],
+        'files' => ['days' => [1, 365]],
+        'copy' => ['days' => [3, 365]],
+        'home' => ['days' => [1, 90]],
     ];
+    private const MAX_HOLIDAYS = 60;
 
     public static function defaults(): array
     {
-        $int = static fn(string $name, int $default) => is_numeric(getenv($name)) ? (int) getenv($name) : $default;
+        $every = getenv('BACKUP_CONFIG_EVERY_HOURS');
         $at = getenv('BACKUP_FULL_AT');
         return [
-            'config' => ['enabled' => true, 'every_hours' => $int('BACKUP_CONFIG_EVERY_HOURS', 6), 'keep' => $int('BACKUP_KEEP_CONFIG', 28)],
-            'full' => ['enabled' => true, 'at' => is_string($at) && self::isClock($at) ? $at : '03:30', 'keep' => $int('BACKUP_KEEP_FULL', 7)],
-            'files' => ['enabled' => true, 'at' => '04:00', 'keep' => 7],
-            'home' => ['keep_hours' => $int('HOME_BACKUP_KEEP_HOURS', 72)],
+            'config' => ['enabled' => true, 'every_hours' => is_numeric($every) ? (int) $every : 6, 'days' => 3],
+            'full' => ['enabled' => true, 'at' => is_string($at) && self::isClock($at) ? $at : '03:30', 'week' => [1, 2, 3, 4, 5, 6, 7], 'days' => 3],
+            'files' => ['enabled' => true, 'at' => '04:00', 'days' => 3],
+            'copy' => ['days' => 3],
+            'home' => ['days' => 3],
+            'off' => ['skip' => true, 'dates' => []],
         ];
     }
 
@@ -76,11 +83,18 @@ final class BackupPolicy
 
     public static function valid(string $kind, string $field, mixed $value): bool
     {
-        if ($field === 'enabled') {
+        if ($field === 'enabled' || $field === 'skip') {
             return is_bool($value);
         }
         if ($field === 'at') {
             return is_string($value) && self::isClock($value);
+        }
+        if ($field === 'week') {
+            return is_array($value) && $value !== [] && array_is_list($value) && count($value) === count(array_unique($value, SORT_REGULAR))
+                && array_filter($value, static fn($d) => !is_int($d) || $d < 1 || $d > 7) === [];
+        }
+        if ($field === 'dates') {
+            return is_array($value) && array_is_list($value) && count($value) <= self::MAX_HOLIDAYS && array_filter($value, static fn($r) => !self::isHoliday($r)) === [];
         }
         [$min, $max] = self::LIMITS[$kind][$field] ?? [null, null];
         return $min !== null && is_int($value) && $value >= $min && $value <= $max;
@@ -91,19 +105,64 @@ final class BackupPolicy
         return (bool) preg_match('/^([01][0-9]|2[0-3]):[0-5][0-9]$/', $value);
     }
 
-    /**
-     * backups.json'daki eski (ortam değişkeninden) plan alanlarını geçerli planla değiştirir — Genel bakış, Sistem bilgisi
-     * ve Disk kullanımı ▸ Yedekler bunları gösterir.
-     */
+    /** {from, to, name}: ilk ve son gün "YYYY-AA-GG", ad en çok 60 karakter. */
+    private static function isHoliday(mixed $range): bool
+    {
+        $day = static fn(mixed $v): bool => is_string($v) && preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $v, $m) && checkdate((int) $m[2], (int) $m[3], (int) $m[1]);
+        return is_array($range) && $day($range['from'] ?? null) && $day($range['to'] ?? null) && $range['from'] <= $range['to']
+            && is_string($range['name'] ?? null) && mb_strlen($range['name']) <= 60 && array_diff_key($range, ['from' => 1, 'to' => 1, 'name' => 1]) === [];
+    }
+
+    /** Yeni plan daha az yedek mi saklar (silinen yedek geri gelmez; «copy» başka yerdekileri de siler). */
+    public static function keepsLess(array $old, array $new): bool
+    {
+        return $new['full']['days'] < $old['full']['days'] || $new['copy']['days'] < $old['copy']['days'] || ($old['off']['skip'] && !$new['off']['skip']);
+    }
+
+    /** Hafta sonu kurum kapalı mı (policy.py closed ile aynı): çalışma saatleri girilmemişse kapalı sayılır. */
+    public static function weekendClosed(): bool
+    {
+        $hours = FacilityWorkHours::get();
+        return $hours === null || ($hours['mode'] === 'split' && $hours['weekend'] === null);
+    }
+
+    /** Sıradaki tam yedeğin zamanı (epoch); kapalıysa null. */
+    public static function nextFull(array $policy): ?int
+    {
+        if (!$policy['full']['enabled']) {
+            return null;
+        }
+        for ($day = 0; $day <= 7; $day++) {
+            $at = strtotime("today +$day days {$policy['full']['at']}");
+            if ($at > time() && in_array((int) date('N', $at), $policy['full']['week'], true)) {
+                return $at;
+            }
+        }
+        return null;
+    }
+
+    /** Bu kadar saniyedir sağlam yedek yoksa «alınamıyor» (policy.py late_hours ile aynı): seçilmeyen günler kadar uzar. */
+    public static function lateSeconds(array $policy): int
+    {
+        $week = $policy['full']['week'];
+        sort($week);
+        $gap = 0;
+        foreach ($week as $i => $day) {
+            $gap = max($gap, ($week[$i + 1] ?? $week[0] + 7) - $day);
+        }
+        return ($gap + 1) * 86400;
+    }
+
+    /** Genel bakış ve Disk kullanımı ▸ Yedekler'in gösterdiği plan alanları (backups.json'a eklenir). */
     public static function summaryFields(): array
     {
         $p = self::get();
         return [
-            'keep_full' => $p['full']['keep'],
-            'keep_config' => $p['config']['keep'],
-            'keep_files' => $p['files']['keep'],
+            'days_full' => $p['full']['days'],
+            'days_config' => $p['config']['days'],
+            'days_files' => $p['files']['enabled'] && $p['full']['enabled'] ? $p['full']['days'] : $p['files']['days'],
             'full_at' => $p['full']['at'],
-            'files_at' => $p['files']['at'],
+            'files_at' => $p['files']['enabled'] && $p['full']['enabled'] ? $p['full']['at'] : $p['files']['at'],
             'config_every_hours' => $p['config']['every_hours'],
         ];
     }

@@ -66,7 +66,9 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     card.addToHead(help);
     this.add(card);
 
-    const bar = ankamon.ui.network.AssetToolbar.bar().set({ margin: [2, 0, 0, 0] });
+    // Araç çubuğu ve kurallar birlikte, konu kartıyla aynı çerçevede (kullanıcı isteği 2026-12-30).
+    const rules = ankamon.ui.SectionCard.frame(new qx.ui.container.Composite(new qx.ui.layout.VBox(10))).set({ padding: [12, 14] });
+    const bar = ankamon.ui.network.AssetToolbar.bar().set({ margin: 0 });
     const tool = (icon, label, tip, handler) => bar.addTool({ icon, label, tip, handler });
     tool("plus", "Yeni kural", "Hangi cihazlardaki hangi sorunların telefona bildirileceğini seçin", () => this.__edit(null)).setEnabled(canEdit);
     this.__editBtn = tool("edit", "Düzenle", "Seçili kuralı düzenler (satıra çift tıklamak da aynı)", () => this.__edit(this.__selectedRule()));
@@ -76,7 +78,7 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     tool("messages", "Gönderilenler", "Telefona gönderilmiş bildirimlerin kaydı ayrı pencerede açılır", () => this.__openMessages(canEdit));
     bar.addSeparator();
     this.__count = bar.addControl(new qx.ui.basic.Label(""));
-    this.add(bar);
+    rules.add(bar);
     // Birden çok bilgisayar/tür seçiliyse hücrede sayı, adların tamamı hücre ipucunda (kullanıcı isteği 2026-11-26).
     const ruleColumns = [
       { id: "name", label: "Kural", width: 150 },
@@ -115,7 +117,8 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
     this.__stack = new qx.ui.container.Stack();
     this.__stack.add(this.__ruleTable);
     this.__stack.add(this.__buildEmpty());
-    this.add(this.__stack, { flex: 1 });
+    rules.add(this.__stack, { flex: 1 });
+    this.add(rules, { flex: 1 });
     this.addListener("appear", () => this.load());
   },
 
@@ -212,8 +215,7 @@ qx.Class.define("ankamon.ui.anomaly.Notifications", {
 
     /** Hiç kural yokken tablonun yerinde: ne eksik ve nasıl tamamlanır. */
     __buildEmpty() {
-      const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(12, "middle")).set({ backgroundColor: "surface",
-        decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "app-border", radius: 10 }) });
+      const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(12, "middle"));
       box.add(new qx.ui.basic.Label('<div style="text-align:center"><div style="font-size:16px;font-weight:600;margin-bottom:6px">Henüz kural yok</div>' +
         "Telefona bildirim gitmesi için en az bir kural gerekir.<br>Kuralda hangi cihazlardaki hangi sorunların bildirileceğini seçersiniz.</div>")
         .set({ rich: true, textColor: "text", alignX: "center" }));

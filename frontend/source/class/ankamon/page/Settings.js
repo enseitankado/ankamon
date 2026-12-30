@@ -208,7 +208,7 @@ qx.Class.define("ankamon.page.Settings", {
         const trustPage = this.__page(ankamon.ui.devices.SshTrustPanel.TAB);
         this.__trust = new ankamon.ui.devices.SshTrustPanel(this, settings.auto_enroll_approved !== false,
           { manage: this._can("settings.trust.manage"), admin: this._user.is_admin });
-        trustPage.add(this.__trust, { flex: 1 });
+        trustPage.add(new qx.ui.container.Scroll(this.__trust), { flex: 1 });   // bölümler kısa pencereye sığmazsa sekme kayar
         tabs.add(trustPage);
       }
 
@@ -478,21 +478,23 @@ qx.Class.define("ankamon.page.Settings", {
      * auto/off, «?» → ui.system.ServerNameReachHelp; worker
      * tasks/server_name_hosts → actions/server-name-hosts; ad, adres ya da kip değişince kayıtlar kendiliğinden güncellenir).
      * "Şimdi denetle": POST /settings/name-check, sonra GET /settings/name-status checked_at ≥ requested_at olana dek yoklanır.
-     * Görünen metin sade (2026-11-27 kuralı): mDNS/Avahi/hosts yerine "ad duyurusu", "ad kaydı".
+     * Görünen metin sade (2026-11-27 kuralı): mDNS/Avahi/hosts yerine "ad duyurusu", "ad kaydı". Ekranda kısa sonuç, uzun açıklaması
+     * satırın ipucunda (kullanıcı isteği 2026-12-30).
      */
     __addNameReach(form, settings) {
       const esc = qx.bom.String.escape;
       const F = ankamon.util.Format;
       const name = (settings.server_hostname || {}).hostname || "";
       const box = new qx.ui.container.Composite(new qx.ui.layout.VBox(6)).set({ marginTop: 8 });
-      box.add(new qx.ui.basic.Label("<b>Ağda adla bulunma</b>").set({ rich: true }));
-      const status = new qx.ui.basic.Label().set({ rich: true, wrap: true, selectable: true });
+      box.add(new qx.ui.basic.Label("<b>Ağda adla bulunma</b>").set({ rich: true, alignX: "left",
+        toolTipText: "Cihazlar Ankamon'a ulaşmak ve loglarını göndermek için onu ağda adıyla arar. Bazı ağlarda araya giren ağ cihazları " +
+          "bu aramayı engeller. Burada her ağ için adın bulunup bulunmadığı görünür." }));
+      const status = new qx.ui.container.Composite(new qx.ui.layout.VBox(3));   // ağ başına bir satır, her birinin kendi ipucu
       box.add(status);
       const checkRow = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
       const checked = new qx.ui.basic.Label().set({ rich: true, textColor: "app-muted" });
       const check = new qx.ui.form.Button("Şimdi denetle").set({ allowGrowY: false });
-      check.setToolTipText("Ankamon, ağdaki bilgisayarlara adını iki yoldan sorar ve ad duyurularının ağda engellenip " +
-        "engellenmediğini ölçer. Birkaç saniye sürer; kendiliğinden de 6 saatte bir yapılır.");
+      check.setToolTipText("Adın ağda bulunup bulunmadığını şimdi yeniden dener. Birkaç saniye sürer; kendiliğinden de 6 saatte bir yapılır.");
       checkRow.add(checked);
       checkRow.add(check);
       box.add(checkRow);
@@ -500,7 +502,7 @@ qx.Class.define("ankamon.page.Settings", {
       // Tek işaret (kullanıcı isteği 2026-12-09; önceden Otomatik/Her zaman/Kapalı seçim listesi): işaretli = auto (varsayılan),
       // işaretsiz = off. «always» kipi yalnız API'de kaldı (PUT /settings server_name_hosts.mode); kayıtlıysa işaretli görünür.
       const modeRow = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
-      const auto = new qx.ui.form.CheckBox("Linux cihazlara Ankamon'un adını otomatik tanıt (önerilen)").set({
+      const auto = new qx.ui.form.CheckBox("Linux cihazlara adı otomatik tanıt (önerilen)").set({
         toolTipText: "Ankamon'u adıyla bulamayan Linux cihazlara Ankamon nerede olduğunu kendisi öğretir; böylece o cihazlar " +
           "loglarını gönderebilir. Ayrıntı için yandaki ? düğmesine tıklayın."
       });
@@ -514,21 +516,31 @@ qx.Class.define("ankamon.page.Settings", {
       box.add(modeRow);
       const summary = new qx.ui.basic.Label().set({ rich: true, wrap: true, selectable: true });
       box.add(summary);
+      const conflict = new qx.ui.basic.Label().set({ rich: true, wrap: true, selectable: true, marginTop: 12, visibility: "excluded",
+        toolTipText: "Bu cihazlarda birisi Ankamon'un adını elle başka bir adrese yönlendirmiş. O satır durdukça cihaz Ankamon'u bulamaz " +
+          "ve logları gelmez. Ankamon elle yazılmış satıra dokunmaz: satırı cihazda düzeltin ya da silin." });
+      box.add(conflict);
       form.add(box);
 
+      const S = ankamon.theme.SemanticColor;
+      const mark = (role, sign) => `<span style="color:${S.status(role)}">${sign}</span>`;
+      const windows = `Windows bilgisayarlar Ankamon'u kısa adıyla${name ? ` (${name})` : ""} yine bulur; Linux cihazlar için aşağıdaki seçeneği açık bırakın.`;
+      /** Ağın kısa sonucu ve ipucundaki açıklaması. @return {String[]} [html, ipucu] */
       const ifaceLine = i => {
-        const where = `<b>${esc(i.iface)}</b> ağı (${esc(i.addr || "")})`;
+        const where = `<b>${esc(i.iface)}</b>${i.addr ? ` (${esc(i.addr)})` : ""}`;
         switch (i.status) {
           case "tasiyor":
-            return `<span style="color:#188038">✓</span> ${where}: bilgisayarlar Ankamon'u ${name ? `<b>${esc(name)}</b> ` : ""}adıyla bulabiliyor.`;
+            return [`${mark("ok", "✓")} ${where}: Ankamon adıyla bulunuyor`,
+              `Bu ağdaki bilgisayarlar Ankamon'u ${name ? `«${name}» ` : ""}adıyla bulabiliyor. Yapmanız gereken bir şey yok.`];
           case "kismen":
-            return `<span style="color:#e37400">⚠</span> ${where}: ağ cihazları ad duyurularının bir kısmını engelliyor — ` +
-              `yanıt veren ${i.legacy} bilgisayardan ${i.filtered_count} tanesi Ankamon'un adını ağdan öğrenemiyor.`;
+            return [`${mark("warn", "⚠")} ${where}: bazı cihazlar adıyla bulamıyor`,
+              `Araya giren ağ cihazları ad duyurularının bir kısmını engelliyor: yanıt veren ${i.legacy} bilgisayardan ${i.filtered_count} tanesi ` +
+              `Ankamon'un adını ağdan öğrenemiyor. ${windows}`];
           case "suzuyor":
-            return `<span style="color:#e37400">⚠</span> ${where}: ağ cihazları ad duyurularını engelliyor — bu ağdaki ` +
-              "Linux cihazlar Ankamon'u adıyla bulamaz.";
+            return [`${mark("warn", "⚠")} ${where}: Linux cihazlar adıyla bulamıyor`, `Araya giren ağ cihazları ad duyurularını engelliyor. ${windows}`];
           default:
-            return `<span style="opacity:.7">–</span> ${where}: belirlenemedi (ağda yanıt veren bilgisayar yok).`;
+            return [`<span style="opacity:.7">–</span> ${where}: belirlenemedi`,
+              "Denetim sırasında bu ağda yanıt veren bilgisayar yoktu. Bilgisayarlar açıkken «Şimdi denetle»ye basın."];
         }
       };
       let modeLock = false;
@@ -541,12 +553,9 @@ qx.Class.define("ankamon.page.Settings", {
       const render = data => {
         const net = data.server_name_network || {};
         const ifaces = net.ifaces || [];
-        let text = ifaces.length ? ifaces.map(ifaceLine).join("<br>") : (net.error ? "Denetlenemedi." : "Henüz denetlenmedi.");
-        if (ifaces.some(i => i.status === "kismen" || i.status === "suzuyor")) {
-          text += `<br><span style="opacity:.85">Windows bilgisayarlar Ankamon'u kısa adıyla (<b>${esc(name)}</b>) yine bulur. ` +
-            "Linux cihazlar için aşağıdaki seçenek Ankamon'un adını cihazlara kendisinin tanıtmasını sağlar.</span>";
-        }
-        status.setValue(text);
+        const lines = ifaces.length ? ifaces.map(ifaceLine) : [[net.error ? "Denetlenemedi." : "Henüz denetlenmedi.", null]];
+        status.removeAll().forEach(w => w.destroy());
+        lines.forEach(([html, tip]) => status.add(new qx.ui.basic.Label(html).set({ rich: true, wrap: true, selectable: true, alignX: "left", toolTipText: tip })));
         checked.setValue(net.checked_at ? `Son denetim: ${esc(F.ago(net.checked_at))}` : "");
 
         const h = data.server_name_hosts || {};
@@ -563,19 +572,22 @@ qx.Class.define("ankamon.page.Settings", {
         if (c.mdns) {
           parts.push(`Adı ağdan bulan: <b>${c.mdns}</b> cihaz`);
         }
+        const failed = c.failed ? issues.filter(i => i.status === "failed").map(i => i.name) : [];
         if (c.failed) {
-          const failed = issues.filter(i => i.status === "failed");
-          parts.push(`Ulaşılamayan: <b>${c.failed}</b> cihaz` + (failed.length ? ` (${named(failed)})` : ""));
+          parts.push(`Ulaşılamayan: <b>${c.failed}</b> cihaz`);
         }
-        let sum = h.mode === "off"
-          ? "Kapalı: Ankamon cihazlara ad kaydı yazmaz, önceden yazdıklarını kaldırır."
-          : (parts.length ? parts.join(" · ") : "Henüz işlenen cihaz yok: açık ve yönetilebilir Linux cihazlar birkaç dakika içinde işlenir.");
+        const off = h.mode === "off";
+        summary.setValue(off ? "Kapalı" : (parts.length ? parts.join(" · ") : "Henüz adı tanıtılan cihaz yok"));
+        summary.setToolTipText(off ? "Ankamon cihazlara adını yazmaz, önceden yazdıklarını kaldırır."
+          : (parts.length ? "Adı tanıtılan: Ankamon'un adını kendisinin yazdığı cihazlar.\nAdı ağdan bulan: yardıma gerek duymayan cihazlar.\n" +
+            "Ulaşılamayan: o an bağlanılamayan cihazlar; yarım saat sonra yeniden denenir." + (failed.length ? `\nŞu an: ${failed.join(", ")}` : "")
+            : "Açık ve yönetilebilir Linux cihazlar birkaç dakika içinde işlenir."));
         const conflicted = issues.filter(i => i.conflict);
+        conflict.setVisibility(h.conflicts ? "visible" : "excluded");
         if (h.conflicts) {
-          sum += `<br><span style="color:#e37400">${h.conflicts} cihazda (${named(conflicted)}) adı başka bir adrese ` +
-            "yönlendiren, elle yazılmış bir satır var; Ankamon'un kaydı orada geçersiz kalır. O satırı cihazda düzeltin.</span>";
+          conflict.setValue(`<span style="color:${S.status("warn")}"><b>Dikkat:</b> ${h.conflicts} cihazda (${named(conflicted)}) adı başka bir adrese ` +
+            "yönlendiren, elle yazılmış bir satır var. O satırı cihazda düzeltin.</span>");
         }
-        summary.setValue(sum);
       };
       render(settings);
 

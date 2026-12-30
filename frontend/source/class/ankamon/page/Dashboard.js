@@ -938,10 +938,10 @@ qx.Class.define("ankamon.page.Dashboard", {
               `${F.bytes(g.bytes).padStart(9)}  ${muted(what)}\n`;
           };
           body = `<b>data/backups</b>: toplam <b>${F.bytes(b.bytes)}</b> · ${n(b.files)} dosya` +
-            pre(kind("full", `tam yedek (loglar + sensör dahil) · günde 1 (${esc(b.full_at)}), son ${b.keep_full} tutulur`) +
-              kind("config", `ayarlar/kullanıcılar/cihazlar · ${b.config_every_hours} saatte 1, son ${b.keep_config} tutulur`) +
+            pre(kind("full", `tam yedek (loglar + sensör dahil) · günde 1 (${esc(b.full_at)}), son ${b.days_full} gün tutulur`) +
+              kind("config", `ayarlar/kullanıcılar/cihazlar · ${b.config_every_hours} saatte 1, son ${b.days_config} gün tutulur`) +
               kind("grafana", "Grafana pano ayarları · config ile birlikte") +
-              kind("files", `/data dosya depoları (tar.gz) · günde 1 (${esc(b.files_at || "")}), son ${b.keep_files} tutulur`, true)) +
+              kind("files", `/data dosya depoları (tar.gz) · günde 1 (${esc(b.files_at || "")}), son ${b.days_files} gün tutulur`, true)) +
             muted("Plan: Sistem ▸ Yedekler") + "<br>" +
             (b.latest.full
               ? `Son tam yedek: ${esc(b.latest.full.name)} — ${F.bytes(b.latest.full.bytes)}, ` +

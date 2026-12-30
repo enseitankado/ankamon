@@ -166,7 +166,8 @@ qx.Class.define("ankamon.ui.backup.PhraseWindow", {
       document.body.appendChild(frame);
       const row = (name, value) => `<tr><td>${name}</td><td><b>${T.esc(value)}</b></td></tr>`;
       const blank = "____________________";
-      const place = target ? row(target.tur === "smb" ? "Paylaşım adresi" : "Sunucu (SFTP)", target.adres + (target.tur === "sftp" ? `, port ${target.port}` : "")) +
+      const place = target && target.tur === "disk" ? row("Takılı disk", target.disk) + row("Klasör", target.klasor)
+        : target ? row(target.tur === "smb" ? "Paylaşım adresi" : "Sunucu (SFTP)", target.adres + (target.tur === "sftp" ? `, port ${target.port}` : "")) +
         row("Klasör", target.klasor) + row("Kullanıcı adı", target.kullanici) + row("Bu hesabın parolası", blank)
         : row("Kopya yeri", "henüz yok; belirleyince kartı yeniden yazdırın");
       const doc = frame.contentDocument;

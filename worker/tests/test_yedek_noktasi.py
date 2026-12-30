@@ -43,6 +43,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 spec = importlib.util.spec_from_file_location("yedek_noktasi", os.path.join(ROOT, "docker", "backup", "yedek_noktasi.py"))
 yn = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(yn)
+spec = importlib.util.spec_from_file_location("policy", os.path.join(ROOT, "docker", "backup", "policy.py"))
+policy = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(policy)
 
 
 def an(gun, ss, dd=0):
@@ -66,6 +69,67 @@ class Zaman(unittest.TestCase):
 
     def test_saat_geri_alinirsa_yedek_durmaz(self):
         self.assertTrue(yn.zamani_geldi("03:30", an(29, 12), an(3, 12)))
+
+
+    def test_yalniz_secili_gunler(self):
+        """2026-12-28 Pazartesi. Plan Pzt ve Per: salı günü yeni yedek alınmaz, kaçan pazartesi yedeği salı telafi edilir."""
+        self.assertFalse(yn.zamani_geldi("03:30", an(28, 3, 31), an(29, 12), "14"))
+        self.assertTrue(yn.zamani_geldi("03:30", an(24, 3, 31), an(29, 12), "14"))
+        self.assertTrue(yn.zamani_geldi("03:30", an(28, 3, 31), an(31, 3, 30), "14"))
+
+
+class Saklama(unittest.TestCase):
+    """2026-12-28 Pazartesi; 26-27 hafta sonu."""
+    KAPALI = "6,7,01-01,2027-01-18:2027-01-29"
+
+    def test_kapali_gunler(self):
+        g = datetime.date.fromisoformat
+        for gun, kapali in (("2026-12-26", True), ("2026-12-28", False), ("2027-01-01", True), ("2027-01-18", True), ("2027-01-29", True), ("2027-02-01", False)):
+            self.assertEqual(kapali, yn.kapali_mi(g(gun), self.KAPALI), gun)
+        self.assertFalse(yn.kapali_mi(g("2026-12-26"), ""))
+
+    def test_hafta_sonu_sayiya_girmez(self):
+        gunler = [f"202612{g}" for g in range(20, 29)]
+        self.assertEqual({"20261228", "20261227", "20261226", "20261225", "20261224"}, yn.saklanan_gunler(gunler, 3, self.KAPALI))
+        self.assertEqual({"20261228", "20261227", "20261226"}, yn.saklanan_gunler(gunler, 3))
+
+    def test_uzun_tatilde_calisilan_gunler_kalir_disk_dolmaz(self):
+        gunler = ["20270113", "20270114", "20270115", *(f"202701{g}" for g in range(16, 30))]
+        kalan = yn.saklanan_gunler(gunler, 3, self.KAPALI)
+        self.assertEqual({"20270113", "20270114", "20270115", "20270127", "20270128", "20270129"}, kalan)
+
+    def test_hic_calisilan_gun_yoksa(self):
+        self.assertEqual({"20261226", "20261227"}, yn.saklanan_gunler(["20261226", "20261227"], 3, self.KAPALI))
+
+    def test_gun_penceresi(self):
+        g = datetime.date.fromisoformat
+        self.assertEqual(3, yn.gun_penceresi(3, "", g("2026-12-28"), 90))
+        self.assertEqual(5, yn.gun_penceresi(3, self.KAPALI, g("2026-12-28"), 90))
+        self.assertEqual(90, yn.gun_penceresi(3, "1,2,3,4,5,6,7", g("2026-12-28"), 90))
+
+
+class Plan(unittest.TestCase):
+    def test_varsayilan_uc_gun(self):
+        p = policy.plan(None)
+        self.assertEqual([3] * 5, [p[k]["days"] for k in ("config", "full", "files", "copy", "home")])
+        self.assertTrue(p["off"]["skip"])
+        self.assertEqual("6,7," + ",".join(policy.RESMI_TATILLER), policy.closed(p, None))
+
+    def test_bozuk_alanlar_varsayilana_doner(self):
+        p = policy.plan({"full": {"week": [8], "days": 0, "at": "25:00"}, "copy": {"days": 1}, "home": {"days": 400}, "off": {"dates": [{"from": "2027-02-01", "to": "2027-01-01"}, 5]}})
+        self.assertEqual(([1, 2, 3, 4, 5, 6, 7], 3, "03:30", 3, 3, []), (p["full"]["week"], p["full"]["days"], p["full"]["at"], p["copy"]["days"], p["home"]["days"], p["off"]["dates"]))
+
+    def test_calisma_saatleri_ve_tatiller(self):
+        p = policy.plan({"off": {"dates": [{"from": "2027-01-18", "to": "2027-01-29", "name": "Yarıyıl"}]}})
+        self.assertTrue(policy.closed(p, {"mode": "split", "weekend": None}).startswith("6,7,"))
+        self.assertTrue(policy.closed(p, {"mode": "same"}).startswith("01-01"))
+        self.assertTrue(policy.closed(p, {"mode": "same"}).endswith("2027-01-18:2027-01-29"))
+        self.assertEqual("", policy.closed(policy.plan({"off": {"skip": False}}), None))
+
+    def test_gecikme_siniri(self):
+        self.assertEqual(48, policy.late_hours(policy.plan(None)))
+        self.assertEqual(8 * 24, policy.late_hours(policy.plan({"full": {"week": [1]}})))
+        self.assertEqual(4 * 24, policy.late_hours(policy.plan({"full": {"week": [1, 2, 3, 4, 5]}})))
 
 
 class Noktalar(unittest.TestCase):
@@ -170,13 +234,20 @@ class Noktalar(unittest.TestCase):
         self.assertIn("full-20261228-033000.dump", self.adlar("full"))
         self.assertNotIn("full-20261228-100000.dump", self.adlar("full"))
 
-    def test_pano_ve_dosya_sayisi_noktayi_bozmaz(self):
-        """Yapılandırma yedeği panoyu günde dört kez alır; onların sayısı dolunca noktanın panosu gitmemeli."""
+    def test_ara_yedegin_gunu_noktayi_bozmaz(self):
+        """Yapılandırma yedeği panoyu günde birkaç kez alır; onların günü dolunca noktanın panosu gitmemeli."""
         self.nokta("20261220-033000")
-        for s in range(10, 16):
-            self.dosya(f"grafana-20261221-{s}0000.dump")
-        yn.buda(self.d, "grafana", 2, "20261221-150000")
-        self.assertEqual(["grafana-20261220-033000.dump", "grafana-20261221-140000.dump", "grafana-20261221-150000.dump"], self.adlar("grafana"))
+        for g in (21, 22, 23):
+            for s in (10, 16):
+                self.dosya(f"grafana-202612{g}-{s}0000.dump")
+        yn.buda(self.d, "grafana", 2, "20261223-160000")
+        self.assertEqual(["grafana-20261220-033000.dump"] + [f"grafana-202612{g}-{s}0000.dump" for g in (22, 23) for s in (10, 16)], self.adlar("grafana"))
+
+    def test_hafta_sonu_cuma_yedegini_silmez(self):
+        for g in range(22, 29):   # 28 Pazartesi
+            self.nokta(f"202612{g}-033000")
+        yn.buda(self.d, "full", 3, "20261228-033000", "6,7")
+        self.assertEqual([f"full-202612{g}-033000.dump" for g in range(24, 29)], self.adlar("full"))
 
     def test_saat_geri_giderse_yeni_yedek_silinmez(self):
         for g in (20, 21):

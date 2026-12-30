@@ -40,7 +40,7 @@ hesap bilgisidir (HOME_BACKUP_META, JSON: kimlikler, tam ad, kabuk, gruplar, par
 /etc/otp-secrets.json'daki değeri); yedek dosyası bu yüzden gizlidir. Elle geri yükleme:
   tar --extract --gzip --preserve-permissions --same-owner --acls --xattrs --anchored \\
       --exclude=.ankamon-hesap.json -f <dosya> -C /home
-Dosyalar BASE_DIR/job-<görev>/ altına yazılır, KEEP_HOURS sonra silinir (bkz. cleanup).
+Dosyalar BASE_DIR/job-<görev>/ altına yazılır, Sistem ▸ Yedekler ▸ Ayarlar'daki süre dolunca silinir (bkz. keep_hours, cleanup).
 
 Yalnız .tar.gz (Linux'a geri yükleme biçimi) üretilir — kullanıcı kararı; Windows için ayrı .zip
 kopyası bir süre üretildi, sonra kaldırıldı. Not: WinRAR tar'daki UTF-8 pax adlarını okumuyor, Türkçe
@@ -60,7 +60,7 @@ from . import session_family
 from .accounts import USERNAME_RE
 
 BASE_DIR = "/data/home-backups"
-KEEP_HOURS = int(os.environ.get("HOME_BACKUP_KEEP_HOURS", "72"))
+KEEP_HOURS = 72   # ayar okunamazsa (bkz. keep_hours)
 RESTORE_UPLOAD_KEEP_HOURS = 24  # yarım kalan "Geri al" yüklemeleri (bkz. home_restore.py) en çok bu kadar kalır
 TIMEOUT_SECONDS = 6 * 3600
 HOME_BACKUP_META = ".ankamon-hesap.json"
@@ -146,13 +146,15 @@ def job_dir(job_id: int) -> str:
 
 
 def keep_hours(conn) -> int:
-    """Ev dizini yedeklerinin saklama süresi (saat): Sistem ▸ Yedekler planı (settings.backup_policy.home.keep_hours),
-    yoksa KEEP_HOURS (HOME_BACKUP_KEEP_HOURS). Yedekleme servisi (docker/backup/backup.sh) de saatte bir aynı süreyle siler."""
+    """Ev dizini yedeklerinin saklama süresi (saat): Sistem ▸ Yedekler ▸ Ayarlar'daki gün sayısı, kurumun çalışmadığı günler sayılmadan.
+    Yedekleme servisi (docker/backup/backup.sh HOME_KEEP_HOURS) de saatte bir aynı süreyle siler."""
+    import datetime
+
+    from ..restorepoint import points
     try:
-        row = conn.execute("SELECT value->'home'->'keep_hours' AS h FROM settings WHERE key = 'backup_policy'").fetchone()
-        value = row and row["h"]
-        return int(value) if isinstance(value, int) and 1 <= value <= 2160 else KEEP_HOURS
-    except Exception:  # noqa: BLE001 — ayar okunamazsa kurulum varsayılanı
+        plan, closed = points.plan(conn)
+        return 24 * points.helper().gun_penceresi(plan["home"]["days"], closed, datetime.date.today(), points.helper("policy").EV_EN_COK)
+    except Exception:  # noqa: BLE001 — ayar okunamazsa varsayılan
         return KEEP_HOURS
 
 
