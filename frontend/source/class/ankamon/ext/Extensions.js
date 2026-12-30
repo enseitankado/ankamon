@@ -409,9 +409,10 @@ qx.Class.define("ankamon.ext.Extensions", {
 
     /**
      * Ağ ▸ Varlıklar sağ menüsünde «Varlığı düzenle»nin altına madde ekler (kullanıcı isteği 2026-12-15: Demirbaş eklentisinin
-     * «Demirbaş düzenle»si): {label, icon?, hint?, run({asset, device, user, refresh}) → Promise?}. Madde sağ tıklanan TEK
+     * «Demirbaş düzenle»si): {label, icon?, hint?, multi?, run({asset, device, user, refresh}) → Promise?}. Madde sağ tıklanan TEK
      * varlık içindir: asset ağ envanteri satırı, device cihaz kaydı (yoksa null), refresh() Varlıklar'ı tazeler (ör. kayıttan
-     * sonra). Çoklu seçimde etikete o varlığın adı eklenir.
+     * sonra). Çoklu seçimde etikete o varlığın adı eklenir. multi: true → madde seçili varlıkların TÜMÜ içindir (kullanıcı isteği
+     * 2026-12-30, Ağdan kurulum): run'a ayrıca assets: [{asset, device}] verilir, etikete varlık sayısı eklenir.
      * init() içinde yalnız eklenti etkin ve kullanıcı yetkiliyse çağrılmalı; kaydı yapan eklentinin adı spec.ext'e yazılır ve
      * eklenti sonradan pasif yapılırsa madde görünmez (bkz. assetEditActions).
      */

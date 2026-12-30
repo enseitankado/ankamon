@@ -2060,7 +2060,8 @@ qx.Class.define("ankamon.page.Network", {
 
     /**
      * Eklentilerin Varlıklar düzenleme maddeleri (ankamon.ext.Extensions.addAssetEditAction): sağ tıklanan varlık için; çoklu
-     * seçimde etikete o varlığın adı eklenir. Eklentiye varlık satırı ve — varsa — cihaz kaydı verilir.
+     * seçimde etikete o varlığın adı eklenir. Eklentiye varlık satırı ve — varsa — cihaz kaydı verilir. «multi» maddesi seçili
+     * varlıkların tümüne uygulanır (kullanıcı isteği 2026-12-30).
      */
     __assetEditItems(asset, assets) {
       const actions = ankamon.ext.Extensions.assetEditActions();
@@ -2068,11 +2069,12 @@ qx.Class.define("ankamon.page.Network", {
         return [];
       }
       const name = ankamon.ui.network.Ops.deviceName(asset) || asset.ip || asset.mac;
-      const suffix = assets.length > 1 ? ` (${name})` : "";
+      const suffix = multi => (assets.length < 2 ? "" : multi ? ` (${assets.length} cihaz)` : ` (${name})`);
       return actions.map(a => {
-        const item = ankamon.ui.DeviceOps.menuButton(a.icon || ankamon.ui.Shell.ICON.edit, a.label + suffix, async () => {
+        const item = ankamon.ui.DeviceOps.menuButton(a.icon || ankamon.ui.Shell.ICON.edit, a.label + suffix(a.multi), async () => {
           try {
-            await a.run({ asset, device: this.__managedFor(asset), user: this._user, refresh: () => this.refresh() });
+            await a.run({ asset, device: this.__managedFor(asset), user: this._user, refresh: () => this.refresh(),
+              ...(a.multi ? { assets: assets.map(d => ({ asset: d, device: this.__managedFor(d) })) } : {}) });
           } catch (e) {
             ankamon.ui.Dialog.error(e);
           }
