@@ -26,7 +26,7 @@
  */
 
 /**
- * Sistem ▸ Yedekler ▸ Ayarlar (kullanıcı isteği 2026-12-30): hangi yedek ne sıklıkla alınır, kaç günün yedeği saklanır, hangi günler sayılmaz.
+ * Sistem ▸ Yedekler ▸ Kurallar (kullanıcı isteği 2026-12-30; etiket «Ayarlar» iken 2026-12-31 «Kurallar» oldu): hangi yedek ne sıklıkla alınır, kaç günün yedeği saklanır, hangi günler sayılmaz.
  * Kaydedene kadar hiçbir şey değişmez; sayfanın kendiliğinden yenilenmesi yazılanı ezmez. Planı docker/backup/policy.py uygular, sınırlar
  * backend Core\BackupPolicy'dedir.
  */
@@ -40,7 +40,7 @@ qx.Class.define("ankamon.ui.backup.SettingsTab", {
 
   /** @param page {ankamon.page.Backups} */
   construct(page) {
-    super("Ayarlar");
+    super("Kurallar");
     this.setUserData("key", "settings");
     this.__page = page;
     this.set({ layout: new qx.ui.layout.VBox(10), padding: 8 });

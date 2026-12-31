@@ -30,7 +30,7 @@
  *  - Durum: son sağlam yedek, başka yerdeki kopya, kurtarma parolası, her eklentinin verisi yedekte mi (ui.backup.StatusTab).
  *  - Geri dön: dönülebilecek yedekler; her şey ya da tek eklentinin verisi, dosyadan ya da kopya yerinden (ui.backup.RestoreTab).
  *  - Harici disk: bu bilgisayara takılı diskler ve bunlardaki yedekleme noktaları (ui.backup.DiskTab; kullanıcı isteği 2026-12-30).
- *  - Ayarlar: hangi yedek ne sıklıkla alınır, kaç gün saklanır, hangi günler sayılmaz (ui.backup.SettingsTab; kullanıcı isteği 2026-12-30).
+ *  - Kurallar: hangi yedek ne sıklıkla alınır, kaç gün saklanır, hangi günler sayılmaz (ui.backup.SettingsTab; kullanıcı isteği 2026-12-30).
  *  - Türlerin son sonuçları ve veri depoları «Ayrıntılar…»da (ui.backup.DetailsWindow).
  * Veri tutan her eklenti ext/<ad>/backup.json ile buraya bağlanır (ext/README.md «Yedek bildirimi»).
  * Yetki: "backups" görür, "backups.manage" planı değiştirir ve yedek aldırır; geri dönme, indirme ve kopya yeri yalnız ankamon hesabıyla

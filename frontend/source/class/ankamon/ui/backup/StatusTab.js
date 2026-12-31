@@ -28,7 +28,7 @@
 /**
  * Sistem ▸ Yedekler ▸ Durum (kullanıcı isteği 2026-12-29): «bugün bilgisayar bozulsa ne kaybederim?» sorusunun yanıtı. Üstte tek cümlelik
  * sonuç ve «Şimdi yedekle»; altında yedeğin iki yeri ve kurtarma parolası; en altta her eklentinin verisinin yedekte olup olmadığı.
- * Saatler ve saklama Ayarlar sekmesinde (ui.backup.SettingsTab), veri depoları «Ayrıntılar…» penceresindedir (ui.backup.DetailsWindow).
+ * Saatler ve saklama Kurallar sekmesinde (ui.backup.SettingsTab), veri depoları «Ayrıntılar…» penceresindedir (ui.backup.DetailsWindow).
  */
 qx.Class.define("ankamon.ui.backup.StatusTab", {
   extend: qx.ui.tabview.Page,
@@ -157,7 +157,7 @@ qx.Class.define("ankamon.ui.backup.StatusTab", {
       if (!data.restore.hazir) {
         [tone, title, text] = ["info", "Yedek durumu okunamıyor", "Yedekleme hizmeti yanıt vermiyor. Sistem ▸ Altyapı ▸ Servisler'e bakın."];
       } else if (!data.policy.full.enabled) {
-        [tone, title, text] = ["bad", "Otomatik yedek kapalı", `Son sağlam yedek: ${when}. Ayarlar sekmesinden açın.`];
+        [tone, title, text] = ["bad", "Otomatik yedek kapalı", `Son sağlam yedek: ${when}. Kurallar sekmesinden açın.`];
       } else if (reason || (good && now - good.alindi > data.late)) {
         [tone, title, text] = ["bad", "Yedek alınamıyor", `Son sağlam yedek: ${when}. Neden: ${reason || `yedekleme ${T.days(good.alindi)} gündür çalışmadı`}.`];
       } else if (!good) {

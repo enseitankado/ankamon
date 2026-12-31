@@ -27,7 +27,7 @@
 
 /**
  * Yedekler ▸ Ayrıntılar (kullanıcı isteği 2026-12-29: karışık seçenekler tıklanınca açılır): her yedek türünün planı ve son sonucu, tek tek
- * «Şimdi al»; altında Ankamon'un veriyi tuttuğu her yer ve hangi yedeğe girdiği (backend Core\DataStores). Plan Ayarlar sekmesinde değişir.
+ * «Şimdi al»; altında Ankamon'un veriyi tuttuğu her yer ve hangi yedeğe girdiği (backend Core\DataStores). Plan Kurallar sekmesinde değişir.
  */
 qx.Class.define("ankamon.ui.backup.DetailsWindow", {
   extend: qx.core.Object,
@@ -86,7 +86,7 @@ qx.Class.define("ankamon.ui.backup.DetailsWindow", {
     this.__scope = T.label("", { textColor: "app-muted" });
     win.add(this.__scope);
     const bar = new qx.ui.container.Composite(new qx.ui.layout.HBox(8));
-    const edit = T.button("Ayarlar", "settings", "Yedek saatleri ve kaç gün saklanacağı.");
+    const edit = T.button("Kurallar", "settings", "Yedek saatleri ve kaç gün saklanacağı.");
     edit.addListener("execute", settings);
     this.__runBtn = T.button("Yalnız bunu al", "archive", "Yalnız seçili yedeği alır. Geri dönmek için «Şimdi yedekle» yeterlidir.");
     this.__runBtn.addListener("execute", () => this.__run(this.__selectedKind()));
