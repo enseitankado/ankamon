@@ -57,7 +57,10 @@ qx.Class.define("ankamon.ui.sessions.UsageRankings", {
     refresh.addListener("execute", () => this.load());
     bar.add(refresh);
     this.__by = this.__switch(bar, "Sıralanan:", U.BY, saved.by);
-    this.__measure = this.__switch(bar, "Ölçü:", U.MEASURES, saved.measure);
+    // «Teneffüsler» ölçüsü yalnız ETAP eklentisi kurulu ve etkinken (kurum okuldur); yoksa hiç çıkmaz (kullanıcı isteği 2026-12-31).
+    // ETAP kapalıyken kayıtlı ölçü «break» ise __switch bilinmeyen anahtarı seçmez, «Kullanım sıralaması»na düşer.
+    const measures = U.etapOn() ? U.MEASURES : U.MEASURES.filter(([k]) => k !== "break");
+    this.__measure = this.__switch(bar, "Ölçü:", measures, saved.measure);
     // Sıralama ölçütü yalnız Teneffüsler'de (bkz. __viewChanged).
     this.__sortBox = new qx.ui.container.Composite(new qx.ui.layout.HBox(8).set({ alignY: "middle" }));
     this.__sortBox.add(new qx.ui.basic.Label("Sırala:").set({ alignY: "middle" }));
@@ -107,6 +110,11 @@ qx.Class.define("ankamon.ui.sessions.UsageRankings", {
     VIEW_PREF: "sessions.usage",
     BY: [["users", "Kullanıcılar"], ["devices", "Bilgisayarlar"]],
     MEASURES: [["usage", "Kullanım sıralaması"], ["break", "Teneffüsler"]],
+
+    /** ETAP eklentisi kurulu ve etkin mi (kurum okul sayılır — teneffüs/ders saati sunumu yalnız o zaman anlamlı). */
+    etapOn() {
+      return !!qx.Class.getByName("ankamonext.etap.Extension") && ankamon.ext.Extensions.enabled("etap");
+    },
     BREAK_SORTS: [
       ["total", "Teneffüste açık kaldığı süre (toplam)"],
       ["session", "Teneffüste oturumu açıkken geçen süre"],

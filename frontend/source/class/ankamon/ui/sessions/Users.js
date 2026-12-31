@@ -153,6 +153,18 @@ qx.Class.define("ankamon.ui.sessions.Users", {
     });
     this.__groupBy.addListener("changeSelection", () => this.__presenceHide.setEnabled(this.__value(this.__groupBy) === "device"));
 
+    // Ders saati sunumu (kullanıcı isteği 2026-12-31): oturum ipucunda hangi derslere denk geldiği yalnız ETAP eklentisi
+    // kuruluysa ve etkinse anlamlıdır (kurum okuldur). Kutu varsayılan işaretli (sunum açık); ETAP yoksa hiç çıkmaz.
+    if (U.etapOn()) {
+      this.__lessonsCheck = check("ders saatleri",
+        "Oturumun üzerine gelince hangi derslere denk geldiği ipucunda gösterilir (ör. «1. ders: 5 dk sonra açıldı»). " +
+        "Ders saatleri Sistem ▸ Eklentiler ▸ ETAP ▸ Ders saatleri'nde tanımlanır.", prefs[U.PREF_LESSONS] !== true);
+      this.__lessonsCheck.addListener("changeValue", e => {
+        ankamon.page.Base.savePref(page._user, U.PREF_LESSONS, e.getData() ? null : true);
+        this.__render();
+      });
+    }
+
     const checks = flow().set({ padding: [4, 10], decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "app-border", radius: 7 }) });
     checks.add(caption("Yalnız:"));
     checks.add(this.__badOnly);
@@ -161,6 +173,9 @@ qx.Class.define("ankamon.ui.sessions.Users", {
     checks.add(this.__shortHide);
     checks.add(nights);
     checks.add(this.__presenceHide);
+    if (this.__lessonsCheck) {
+      checks.add(this.__lessonsCheck);
+    }
 
     // Kutu boyutu satır içi: Timeline CSS'i sonradan yüklendiğinden etiket genişliği o olmadan
     // ölçülür ve son maddeler kırpılırdı (renkler sınıftan gelir, ölçüyü etkilemez).
@@ -231,6 +246,14 @@ qx.Class.define("ankamon.ui.sessions.Users", {
     /** ui_prefs anahtarı: true = SHORT_MIN dakikadan kısa oturumlar gizlensin (varsayılan: gösterilir). */
     PREF_HIDE_SHORT: "timeline.short.hide",
     SHORT_MIN: 5,
+
+    /** ui_prefs anahtarı: true = ders saati sunumu kapalı (varsayılan: açık). Kutu yalnız ETAP etkinken görünür. */
+    PREF_LESSONS: "timeline.lessons.hide",
+
+    /** ETAP eklentisi kurulu ve etkin mi (kurum okul sayılır — ders saati sunumu yalnız o zaman anlamlı). */
+    etapOn() {
+      return !!qx.Class.getByName("ankamonext.etap.Extension") && ankamon.ext.Extensions.enabled("etap");
+    },
 
     /** ui_prefs anahtarı: true = «satırları sürükleyebilirsiniz» ipucu artık gösterilmez (denendi ya da kapatıldı). */
     PREF_ORDER_HINT: "timeline.rows.hintSeen",
@@ -315,6 +338,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
     __framed: false,
     __lessons: null,
     __lessonsAt: 0,
+    __lessonsCheck: null,
     __shots: null,
 
     /** Ekran görüntüleri (bkz. ankamon.ui.sessions.ScreenshotViewer): oturum kayıtlarından bağımsız, çizelgede işaret olarak. */
@@ -533,8 +557,12 @@ qx.Class.define("ankamon.ui.sessions.Users", {
       this.__timeline.setWindow(new Date((b.min - pad) * 1000), new Date((b.max + pad) * 1000));
     },
 
-    /** Ders saatleri (/lesson-times; düzenleyicisi eklentide — ext/etap): en çok dakikada bir yeniden okunur; değişince çizelge yeniden kurulur. */
+    /** Ders saatleri (/lesson-times; düzenleyicisi eklentide — ext/etap): en çok dakikada bir yeniden okunur; değişince çizelge yeniden kurulur.
+     * Ders saati sunumu kapalıysa (kutu yok ya da işaretsiz) hiç okunmaz. */
     async __loadLessons() {
+      if (!this.__lessonsCheck || !this.__lessonsCheck.getValue()) {
+        return;
+      }
       if (this.__lessonsAt && Date.now() - this.__lessonsAt < 60000) {
         return;
       }
@@ -558,6 +586,10 @@ qx.Class.define("ankamon.ui.sessions.Users", {
      * @return {String} HTML ("" — ders tanımlı değilse)
      */
     __lessonLines(s, end) {
+      // Ders saati sunumu yalnız ETAP etkinken (kutu var) ve kutu işaretliyken (kullanıcı isteği 2026-12-31).
+      if (!this.__lessonsCheck || !this.__lessonsCheck.getValue()) {
+        return "";
+      }
       const L = this.__lessons;
       if (!L || !L.lessons || !L.lessons.length) {
         return "";
