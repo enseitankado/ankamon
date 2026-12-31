@@ -390,6 +390,7 @@ qx.Class.define("ankamon.page.Devices", {
     // Varlık grubu üyeliği/yetkisi bu ya da başka bir oturumda değişti (kullanıcı isteği 2026-12-07): grup görünümünde gruba
     // eklenen varlık hemen listeye girer, çıkarılan düşer; kısıtlı kullanıcının cihaz listesi de kapsamla birlikte değişir.
     qx.event.message.Bus.subscribe(ankamon.ui.network.Ops.MEMBERSHIP_CHANGED, this.__onMembershipChanged, this);
+    qx.event.message.Bus.subscribe(ankamon.ui.devices.SensorSetupNotice.STARTED, this.__showSensors, this);
 
     this.__updateActionState(); // başlangıçta hiç satır işaretli değil: ilgili düğmeler devre dışı.
 
@@ -943,6 +944,7 @@ qx.Class.define("ankamon.page.Devices", {
   destruct() {
     qx.event.message.Bus.unsubscribe(ankamon.ui.network.JoinedClientNotices.CHANGED, this.__onClientsChanged, this);
     qx.event.message.Bus.unsubscribe(ankamon.ui.network.Ops.MEMBERSHIP_CHANGED, this.__onMembershipChanged, this);
+    qx.event.message.Bus.unsubscribe(ankamon.ui.devices.SensorSetupNotice.STARTED, this.__showSensors, this);
     qx.event.message.Bus.unsubscribe(ankamon.ui.PageSwitch.REVEALED, this.__checkScreens, this);
     if (this.__timer) {
       this.__timer.stop();
@@ -1992,6 +1994,16 @@ qx.Class.define("ankamon.page.Devices", {
     __planMenu: null,
     __sizeRow: null,
 
+    /** «Metrik izlemeyi kur» başlatıldı: ölçümler gelince görünsün diye «Sensörler» açılır (kullanıcı isteği 2026-12-31). */
+    __showSensors() {
+      const button = this.__viewButtons && this.__viewButtons.get("stats");
+      if (this.__viewReady && button) {
+        button.setValue(true);   // dinleyicisi görünümü ve hesaptaki seçimi yazar
+      } else {
+        ankamon.page.Base.savePref(this._user, "devices.screenStats", true);
+      }
+    },
+
     __loadScreenView() {
       const view = { stats: true, perf: false };
       try {
@@ -2547,6 +2559,8 @@ qx.Class.define("ankamon.page.Devices", {
           // Müdahale bandı (fare/dokunmatik kilidi) yalnız Linux cihazda (bkz. screen/index.html setControl).
           os_family: b.os_family || null,
           whoami: whoami.get(b.id) || null,
+          // Süren işin durumu, önizlemenin ortasında simgeyle: ağdan kurulumun aşaması (kullanıcı isteği 2026-12-31; Core\DeviceState).
+          activity: b.activity || null,
           // Kapatma/yeniden başlatma komutu cihaza ulaştı ("shutdown" | "reboot" | null): kutucuk bu sürede akış hatası,
           // "Bağlanıyor…" ya da «bağlantı yanıt vermiyor» yerine "Kapanıyor…"/"Yeniden başlatılıyor…" gösterir (kullanıcı isteği 2026-12-09).
           closing,

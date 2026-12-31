@@ -197,7 +197,8 @@ qx.Class.define("ankamon.ext.Extensions", {
      *     araç çubuğunda da o grubun düğmesinde görünür (grup yoksa — yetki/çevrimdışı — eklentinin kendi bölümüne).
      *   after: isteğe bağlı — parent grubunda hemen ardına girilecek kardeş maddenin menü anahtarı (ör. "TiHA"; eklenti
      *     kayıt sırasından bağımsız). O madde grupta yoksa grubun sonuna. parent verilmezse kardeş ana menüde aranır (kullanıcı
-     *     isteği 2026-12-26: Windows ▸ ana menüde Komut çalıştır'ın ardında); ana menüde yoksa eklentinin kendi bölümüne.
+     *     isteği 2026-12-26: Windows ▸); ana menüde yoksa eklentinin kendi bölümüne. Dizi de verilebilir (ör. ["Ekran", "Yönet"]):
+     *     menüde bulunan ilk kardeşin ardına girer.
      *   parentOnly: true → parent grubu menüde yoksa madde hiç eklenmez (eklentinin kendi bölümüne düşmez). Aynı maddenin
      *     ikinci bir gruptaki kopyası için (ör. Yönet ▸ Windows'un Komut çalıştır altındaki aynısı): grup yokken çift görünmesin.
      *   bar: {id, label, iconSvg|icon, mirror?, primary?, items?, menuOnly?, sep?, single?, hint?} — isteğe bağlı ayrı araç

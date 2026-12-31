@@ -47,6 +47,10 @@ final class SystemApi
     private const STATE_FILE = '/run/ankamon/php/sysstat-prev.json';
     // Önceki örnek bundan daha eskiyse oran hesaplanmaz (sayfa yeni açıldı ya da uzun duraklama).
     private const MAX_GAP_SECONDS = 10.0;
+    // Önceki örnek herkese ortaktır: iki oturum art arda sorunca aralık milisaniyelere iniyor, hız ya 0 ya da anlık sıçrama çıkıyordu.
+    // Bundan yakın istek son hesaplanan oranları alır, örnek yenilenmez.
+    private const MIN_GAP_SECONDS = 0.5;
+    private const RATES = ['cpu_percent', 'disk_read_mbps', 'disk_write_mbps', 'net_rx_mbit', 'net_tx_mbit'];
     // Bellek cgroup'u kapalı sunucuda süreç taraması bu sıklıkta yenilenir (bkz. processMemory).
     private const PROC_MEM_SECONDS = 3.0;
     // Sıcaklık sensörleri (worker serversensors.py 10 sn'de bir yazar); bundan eskiyse gösterilmez.
@@ -114,6 +118,9 @@ final class SystemApi
             'ui_version' => self::uiVersion(),
         ];
 
+        if ($valid && $elapsed < self::MIN_GAP_SECONDS) {
+            return array_replace($result, array_intersect_key((array) ($prev['rates'] ?? []), array_flip(self::RATES)));
+        }
         if ($valid) {
             // cpu.stat mikrosaniye cinsinden; nproc() çekirdeğe göre normalize edilip 0-100 aralığına getirilir.
             $result['cpu_percent'] = round(
@@ -130,6 +137,7 @@ final class SystemApi
             'io_rbytes' => $io['rbytes'], 'io_wbytes' => $io['wbytes'],
             'net_rx' => $net['rx'], 'net_tx' => $net['tx'],
             'proc_mem' => $mem['proc'],
+            'rates' => array_intersect_key($result, array_flip(self::RATES)),
         ]);
 
         return $result;

@@ -148,6 +148,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     text-align: center; padding: 12px; font-size: 13px; color: #fff; font-weight: 600; pointer-events: none;
     background: rgba(0, 0, 0, .82); }
   .tile.live.logonidle:not(.blank):not(.powersave) .logon { display: flex; }
+  /* Süren iş — ağdan kurulumun aşaması (kullanıcı isteği 2026-12-31; bkz. Tile.setActivity): simge ve durum yazısı ortada, «Cihaz
+     kapalı» gibi yazıların yerine. Cihaz henüz kendi sistemiyle açıkken görüntü arkada belli olur; müdahale sürerken örtmez. */
+  .tile .stage { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    text-align: center; padding: 12px; font-size: 14px; line-height: 1.4; color: #fff; font-weight: 600; pointer-events: none; background: rgba(0, 0, 0, .82); }
+  .tile .stage[hidden], .tile.control .stage, .tile.closed .stage { display: none; }
+  .tile .stage .ic { color: #6af; }
+  .tile .stage .ic svg { display: block; width: 46px; height: 46px; }
+  html.embed .tile .stage { gap: 7px; font-size: 13px; }
+  html.embed .tile .stage .ic svg { width: 34px; height: 34px; }
+  .tile.staged:not(.control) .msg, .tile.staged .whoami:not(.querying):not(.error) { display: none; }
   .tile.live.logonidle .view:has(> .perf:not([hidden])) .logon { display: none !important; }
   .tile .logon .wk { margin-top: 6px; font-weight: 400; font-size: 11px; color: #ccc; }
   .tile.live.logonidle .view, .tile.live.logonidle .view * { cursor: pointer !important; }
@@ -545,6 +555,11 @@ const STAT_ICON = {
 // Masaüstü/ekran gösterilemiyor durumunda mesajın üstündeki orta boy anlamlı simge (kullanıcı isteği 2026-12-22): «görünmeyen
 // göz» (ui.IconSet eyeOff — ekranı gösterilemiyor). Elle yazıldı; yukarıdaki üretilen simge-seti bloğunun dışında.
 const NOSCREEN_ICON = "<svg viewBox='0 0 24 24' fill='currentColor' aria-hidden='true'><path d='M4.05 2.98 2.98 4.05 19.95 21.02 21.01 19.96 4.04 2.98H4.05ZM12 3.06C10.29 3.06 8.65 3.39 7.15 3.97L8.29 5.12C9.46 4.72 10.71 4.5 12 4.5C16.95 4.51 21.27 7.59 22.5 12.01C22 13.77 21.01 15.29 19.7 16.52L20.76 17.58C22.29 16.18 23.44 14.4 24.02 12.37C24.08 12.14 24.08 11.89 24.02 11.65C22.61 6.61 17.66 3.07 12 3.06C12 3.06 12 3.06 12 3.06ZM3.23 6.42C1.71 7.83 0.56 9.6 -0.01 11.62C-0.08 11.86 -0.08 12.11 -0.02 12.35C1.39 17.39 6.34 20.93 12 20.94C12 20.94 12 20.94 12 20.94C13.7 20.94 15.34 20.61 16.84 20.02L15.7 18.89C14.54 19.28 13.29 19.5 12 19.5C7.05 19.49 2.73 16.41 1.5 11.99C1.99 10.23 2.99 8.71 4.3 7.49L3.23 6.42ZM12 7.5C11.61 7.5 11.21 7.55 10.83 7.65L12.19 9.01C13.69 9.1 14.9 10.31 14.99 11.81L16.34 13.16C16.44 12.78 16.5 12.39 16.5 12C16.5 9.51 14.49 7.5 12 7.5ZM7.66 10.84C7.56 11.22 7.5 11.61 7.5 12C7.5 14.49 9.51 16.5 12 16.5C12.39 16.5 12.78 16.45 13.16 16.34L11.81 14.99C10.3 14.89 9.11 13.7 9.01 12.19L7.66 10.84Z'/></svg>";
+// Süren işin simgesi (kullanıcı isteği 2026-12-31): kutucuğun ortasında, durum yazısının üstünde; aynı işin bütün aşamalarında aynıdır
+// (bkz. Tile.setActivity, backend Core\DeviceState). netboot: ağdan kurulum — sol menüsündeki simge (ui.IconSet download).
+const STATE_ICON = {
+  netboot: "<svg viewBox='0 0 24 24' fill='currentColor' aria-hidden='true'><path d='M4.5 1.5C2.84 1.5 1.5 2.84 1.5 4.5V19.5C1.5 21.16 2.84 22.5 4.5 22.5H18C19.66 22.5 21 21.16 21 19.5V7.5H19.5V19.5C19.5 20.33 18.83 21 18 21H4.5C3.67 21 3 20.33 3 19.5V4.5C3 3.67 3.67 3 4.5 3H15V1.5H4.5ZM10.5 6V15.13L7.8 12.43L6.74 13.49L11.25 18L15.76 13.49L14.7 12.43L12 15.13V6H10.5ZM21 9 19.5 7.5H16.5C15.67 7.5 15 6.83 15 6V3L13.5 1.5V6C13.5 7.66 14.84 9 16.5 9H21ZM15 1.5 13.94 2.56 21 9.62V7.5L15 1.5Z'/></svg>",
+};
 /** Mesajı orta boy «görünmeyen göz» simgesinin altına koyar (grafik oturum yok / ekran izleme desteklenmiyor). */
 function noScreenMsg(html) {
   return `<div class="noscr"><div class="nic">${NOSCREEN_ICON}</div><div>${html}</div></div>`;
@@ -573,7 +588,7 @@ class Tile {
       ${!embed && spec.input && caps.input !== false ? `<button class="lk" data-device="keyboard">${KEYBOARD_ICON}</button><button class="lk" data-device="mouse">${MOUSE_ICON}</button>` : ""}
       <button class="vol${spec.sound ? " menu" : ""}"></button>
       ${spec.control ? '<button class="ctl" title="Fare ve klavye ile cihazı yönet (aç/kapat). Varsayılan boyutta tarayıcıda tam ekran (ölçekli) açılır; sağ üstteki ⛶ fiziksel ekranı kaplar. Özel boyut verdiyseniz yerinde açılır.">🖱 Müdahale</button><button class="ql" hidden></button>' : ""}
-      <button class="fs" title="Tam ekran (fiziksel monitör; görüntü ekrana sığdırılır)">⛶</button>${spec.win && single ? `<button class="cls" title="Kapat (Esc)">${CLOSE_ICON}</button>` : ""}</div><div class="view"><div class="perf" hidden><div class="in"></div></div><div class="msg">Bağlanıyor…</div><div class="sleep"><div>Ekran güç tasarrufu kipinde<div class="sd"></div>${embed ? '<div class="wk">Uyandırmak için tıklayın</div>' : ""}</div></div><div class="logon"><div><span></span><div class="wk"></div></div></div>
+      <button class="fs" title="Tam ekran (fiziksel monitör; görüntü ekrana sığdırılır)">⛶</button>${spec.win && single ? `<button class="cls" title="Kapat (Esc)">${CLOSE_ICON}</button>` : ""}</div><div class="view"><div class="perf" hidden><div class="in"></div></div><div class="msg">Bağlanıyor…</div><div class="sleep"><div>Ekran güç tasarrufu kipinde<div class="sd"></div>${embed ? '<div class="wk">Uyandırmak için tıklayın</div>' : ""}</div></div><div class="logon"><div><span></span><div class="wk"></div></div></div><div class="stage" hidden><div class="ic"></div><div class="tx"></div></div>
       <div class="whoami" hidden></div></div><div class="stats"></div>`;
     this.showName();
     this.syncRemoteButtons();
@@ -599,6 +614,7 @@ class Tile {
     this.perfTimer = null;
     this.refreshNonce = device.refresh || 0;
     this.setWhoami(device.whoami);
+    this.setActivity(device.activity);
     this.setStats(device.stats);
     this.el.classList.toggle("powersave", !!device.powersave);
     this.tickShutdown();
@@ -929,6 +945,7 @@ class Tile {
     this.el._deviceId = device.id;
     this.showName();
     this.setWhoami(device.whoami);
+    this.setActivity(device.activity);
     this.setStats(device.stats);
     this.el.classList.toggle("powersave", !!device.powersave);
     this.showSound();
@@ -1309,6 +1326,19 @@ class Tile {
       const why = { 4008: "Cihazda ses sunucusu yok (oturum yok ya da ses kapalı).", 4002: "Cihaza ulaşılamadı.", 4003: "Uzaktan yönetim bağlantısında giriş reddedildi." };
       this.setAudio(false, why[e.code] || "Ses aktarımı kesildi.");
     };
+  }
+
+  /** Süren işin durumu (kullanıcı isteği 2026-12-31). @param activity {icon: STATE_ICON anahtarı, text} ya da null */
+  setActivity(activity) {
+    const el = this.el.querySelector(".stage");
+    el.hidden = !activity;
+    this.el.classList.toggle("staged", !!activity);
+    if (!activity) return;
+    if (el.dataset.icon !== activity.icon) {
+      el.dataset.icon = activity.icon;
+      el.querySelector(".ic").innerHTML = STATE_ICON[activity.icon] || "";
+    }
+    el.querySelector(".tx").textContent = activity.text;
   }
 
   setWhoami(whoami) {

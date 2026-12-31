@@ -57,6 +57,12 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
      * Yönet ▸ Kilit alt menüsüne alındı).
      */
     GROUPS: [
+      // Sıra sağ menüyle aynı: Yönet, Ekran, Komut (kullanıcı isteği 2026-12-31).
+      // Bilgisayarı kullan Yönet'ten Ekran'a taşındı, Yönet ▸ Ekranı göster kalktı (kullanıcı isteği 2026-12-13).
+      // Simge (kullanıcı isteği 2026-11-26): kaydırıcılar — alt menü uzaktan kumanda, ekran/giriş kilitleri, ses, web filtresi,
+      // Görev yöneticisi ve Sohbet gibi "denetim" işleri (fare simgesi yalnız uzaktan kumandayı anlatıyordu).
+      // Yönet de menuOnly (kullanıcı isteği 2026-11-27): düğme tek başına iş yapmaz, alt seçenekleri açar.
+      { id: "manage", label: "Yönet", icon: "adjustments", mirror: "Yönet", menuOnly: true },
       // single: true — kullanıcı isteği (2026-11-05): "Ekran düğmesi yalnızca tek cihaz seçili olduğunda kullanılabilir olsun";
       // Yansıt maddeleri bu düğmede birleşti, çoklu cihazda yansıtma/aktarma sağ menü "Ekran" grubundan yapılır.
       // Kullanıcı kararı (2026-11-05, iki istek çelişince soruldu): çoklu seçimde de açık — yansıt/görüntü al/aktar çoklu
@@ -65,11 +71,6 @@ qx.Class.define("ankamon.ui.devices.ActionBar", {
       // seçenekleri açar (birincil yine menünün başında).
       { id: "watch", label: "Ekran", icon: "deviceDesktop", primary: "Ekranı göster", single: "primary", mirror: "Ekran",
         extra: ["Ekranı göster"], menuOnly: true },
-      // Bilgisayarı kullan Yönet'ten Ekran'a taşındı, Yönet ▸ Ekranı göster kalktı (kullanıcı isteği 2026-12-13).
-      // Simge (kullanıcı isteği 2026-11-26): kaydırıcılar — alt menü uzaktan kumanda, ekran/giriş kilitleri, ses, web filtresi,
-      // Görev yöneticisi ve Sohbet gibi "denetim" işleri (fare simgesi yalnız uzaktan kumandayı anlatıyordu).
-      // Yönet de menuOnly (kullanıcı isteği 2026-11-27): düğme tek başına iş yapmaz, alt seçenekleri açar.
-      { id: "manage", label: "Yönet", icon: "adjustments", mirror: "Yönet", menuOnly: true },
       // Ayrı "Kilit" düğmesi kalktı (kullanıcı isteği 2026-12-09): maddeleri (ekran/giriş kilitleri, Oturumu kilitle) Yönet ▸ Kilit
       // alt menüsünde — Yönet sağ menünün aynası olduğundan alt menü düğmede kendiliğinden görünür (bkz. DeviceOps.menu locks).
       { id: "command", label: "Komut", icon: "terminal2", primary: "Hazır / Serbest komut çalıştır", sep: true, menuOnly: true },

@@ -80,7 +80,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
       ["cpu", "CPU", 124, null],
       ["ram", "RAM", 268, null],
       ["disk", "Disk", 240, null],
-      ["net", "Ağ trafiği", 180, null]
+      ["net", "Ağ trafiği", 262, null]
     ],
     PREFS_KEY: "statusbar.panels",
     /** Panele tıklanınca açılan kaynak kullanımı ayrıntısı (ui.statusbar.ServerUsageWindow; yalnız yönetici) — ipucu satırı. */
@@ -1148,7 +1148,10 @@ qx.Class.define("ankamon.ui.StatusBar", {
       const memText = s.mem_percent === null ? "—"
         : `${F.percent(s.mem_percent)} (${this.__formatMb(s.mem_used_mb)}${s.mem_total_mb ? " / " + this.__formatMb(s.mem_total_mb) : ""})`;
       const disk = s.disk_read_mbps === null ? "—" : `↓${s.disk_read_mbps.toFixed(1)} ↑${s.disk_write_mbps.toFixed(1)} MB/sn`;
-      const net = s.net_rx_mbit === null ? "—" : `↓${s.net_rx_mbit.toFixed(1)} ↑${s.net_tx_mbit.toFixed(1)} Mbit/sn`;
+      // Yön yazıyla da belirtilir (kullanıcı isteği 2026-12-31): Ankamon'a dosya yüklerken trafik sunucuya GELENdir (↓); yalnız ok varken
+      // ↑ yanındaki 1–2 Mbit'lik alındı yanıtları yüklemenin hızı sanılıyordu.
+      const mbit = v => v.toFixed(v >= 100 ? 0 : 1);
+      const net = s.net_rx_mbit === null ? "—" : `↓${mbit(s.net_rx_mbit)} gelen ↑${mbit(s.net_tx_mbit)} giden Mbit/sn`;
 
       const part = (warn, label, value) => warn
         ? `⚠ <span style="color:#e74c3c;font-weight:bold">${label} ${value}</span>`
@@ -1198,7 +1201,8 @@ qx.Class.define("ankamon.ui.StatusBar", {
         this.__tempLine(temps, "disk", "Disk sıcaklığı")));
       const ifaces = (s.net_ifaces || []).join(", ");
       P.net.setToolTipText(this.__usageTip("net",
-        `Ana makinenin bütün ağ kartlarının${ifaces ? " (" + ifaces + ")" : ""} alma (↓) / gönderme (↑) hızı. ` +
+        `Ana makinenin bütün ağ kartlarının${ifaces ? " (" + ifaces + ")" : ""} alma (↓ gelen) / gönderme (↑ giden) hızı. ` +
+        "Ankamon'a dosya yüklerken gelen, Ankamon'dan cihazlara dosya giderken giden artar. " +
         "Ankamon ana makinenin ağını paylaştığından öteki programların trafiği de dahildir."));
       // SSH panelinin "son 1 dk" sayısı yeni olay gelmese de azalsın.
       if (this.__panelOn("ssh")) {

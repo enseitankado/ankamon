@@ -44,7 +44,7 @@ from ..executor import (accounts, action_records, backup, device_password, cast,
 from ..anomaly import disk_health
 from ..anomaly import after_hours_scan
 from ..anomaly import scan as anomaly_scan_mod
-from ..executor import auto_client_enroll, client_unenroll, components, linux_pkg_cache, pkg_track, screen_client_cache, sevenzip_cache, smart_cache, wol_upkeep
+from ..executor import auto_client_enroll, client_unenroll, components, first_metrics, linux_pkg_cache, pkg_track, screen_client_cache, sevenzip_cache, smart_cache, wol_upkeep
 from ..executor.jobs import _action_dir, _device_access, _claim, _targets, _write_one, _write_results
 from .. import platforms, unenroll_lock
 from . import device_media_jobs, stream
@@ -268,6 +268,8 @@ def _run_sub_action(conn, device: dict, user: str, password: str, family: str, d
             components.store_mark(conn, device["device_id"], comp)
         if action in _LOG_ACTIONS:
             _report_log_arrival(conn, device, family, env, since, ev)
+        if action == first_metrics.ACTION:
+            first_metrics.measure(conn, device["device_id"], ev)
     return title, result
 
 
@@ -592,6 +594,9 @@ def _run_job(job) -> None:
                                 components.drop_mark(wconn, t["device_id"], gone)
                         if result["status"] == "ok" and action in _LOG_ACTIONS:
                             _report_log_arrival(wconn, t, family, env, started_at, ev)
+                        # Metrik izleme kuruldu: ilk ölçümler beklenmeden alınır (kullanıcı isteği 2026-12-31).
+                        if result["status"] == "ok" and action == first_metrics.ACTION:
+                            first_metrics.measure(wconn, t["device_id"], ev)
                         # Donanım değişikliklerini tara (hazır komut, Donanım sekmesindeki «Güncelle», «Şimdi çalıştır»): okunan
                         # değerler cihaz kaydına yazılır (executor/hwphys; kullanıcı isteği 2026-12-16).
                         if result["status"] == "ok" and action == hwphys.ACTION:

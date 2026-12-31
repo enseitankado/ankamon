@@ -102,6 +102,8 @@ ext/<ad>/
   `JobTypes::add(..., ['targets' => fn(cihazlar, parametreler) → cihazlar])` (ör. kaynak cihaz hedef olmaz).
 - **Cihaz başka bir sistemle açık:** `backend/boot.php`'den `Core\ForeignSystem::add(fn() → [mac => {text, hint}])` — cihaz şu an
   kendi işletim sistemi dışında bir sistemle çalışıyorsa «Yönetilebilir» hücresi «Hayır (<text>)» yazar, ipucu `hint` olur.
+- **Cihaz bir süreçten geçiyor:** `Core\DeviceState::add('<simge>', fn() → [mac => metin])` — Ekranlar kutucuğunun ortasında, görüntünün
+  yerine simge ve durum yazısı (ör. ağdan kurulum). Simgeler `docker/rootfs/screen/index.html` `STATE_ICON`'dadır.
 - **Cihaz yoklamalarına parça:** `worker/device_probes.py` — `ACCOUNT_PROBES = [{marker, shell, fact, parse(metin, ad_re) →
   (özet, {hesap: bayraklar})}]` hesap listesi betiğine eklenir (özet `devices.facts.<fact>`'e, bayraklar — pin/pw_change/admin —
   hesap öğelerine); `SESSION_PARTS = [{script, shutdown?(çıktı)}]` 30 sn'lik oturum yoklamasına (shutdown: otomatik kapanma
@@ -161,8 +163,9 @@ ext/<ad>/
   birleşir; kullanıcılara Kullanıcılar penceresinden verilir. Rotada erişim düzeyi olarak kullanılır.
 - **Cihazlar sağ menüsü / araç çubuğu:** `ankamon.ext.Extensions.addDeviceMenu({build, bar})` — madde grid
   satırı ve ekran kutucuğu menüsüne eklenir; `bar` verilirse araç çubuğunda düğme olur (`mirror`: maddenin alt
-  menüsü düğmenin menüsüdür). `parent` çekirdek grubuna (ör. "Komut çalıştır") koyar; `after` o grupta bir kardeşin
-  hemen ardına, `parentOnly` grup yoksa maddeyi hiç eklemez (aynı maddenin ikinci bir gruptaki kopyası için);
+  menüsü düğmenin menüsüdür). `parent` çekirdek grubuna (ör. "Komut çalıştır") koyar; `after` o grupta (`parent` yoksa
+  ana menüde) bir kardeşin hemen ardına — ad listesi verilirse menüde bulunan ilkinin —, `parentOnly` grup yoksa
+  maddeyi hiç eklemez (aynı maddenin ikinci bir gruptaki kopyası için);
   `platforms` (+ `platformsNote`: uyan cihaz yokken kapalı maddenin ipucu) işletim sistemine göre. `assetMenu: true`
   maddeyi Varlıklar'ın satır menüsüne de koyar; `barOnly: true` sağ menülerin hiçbirine koymaz, madde yalnız araç
   çubuğunda durur (çubuk menüyü `Extensions.forBar` içinde kurar; ör. Wi-Fi — sağ menü = çubuk kuralının istisnası).

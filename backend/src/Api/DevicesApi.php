@@ -42,6 +42,7 @@ use Ankamon\Core\Db;
 use Ankamon\Core\DeviceAccounts;
 use Ankamon\Core\DeviceBootSettings;
 use Ankamon\Core\DeviceLogSensorStatus;
+use Ankamon\Core\DeviceState;
 use Ankamon\Core\ForeignSystem;
 use Ankamon\Core\PrivilegedMode;
 use Ankamon\Core\Request;
@@ -242,7 +243,7 @@ final class DevicesApi
         $requests = SshTrustApi::openRequestsByMac(Auth::privileged($user));
         $rows = array_map(static fn(array $b) => $b + SshTrustApi::openRequestOf($requests, [$b['mac'], $b['wifi_mac']]), $rows);
         // Ayrıcalıklı olmayan kullanıcı için gizli cihazları "sıradan, yönetilemez" göster (bkz. Core\PrivilegedMode).
-        return ['devices' => PrivilegedMode::neutralizeDeviceRows(ForeignSystem::mark($rows), $user)];
+        return ['devices' => PrivilegedMode::neutralizeDeviceRows(DeviceState::mark(ForeignSystem::mark($rows)), $user)];
     }
 
     /**

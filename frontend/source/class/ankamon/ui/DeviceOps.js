@@ -1655,9 +1655,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const afterOthers = [];
       const own = ankamon.ext.Extensions.deviceMenuItems(device, devices, user, scope).map(item => {
         const parent = item.getUserData("ankamon.menuParent");
-        const after = item.getUserData("ankamon.menuAfter");
-        if (!parent && after && menu.getChildren().some(c => c.getUserData("ankamon.menuKey") === after)) {
-          afterOthers.push([item, menu]);   // ana menüde kardeşinin hemen ardında (ör. Windows ▸, Komut çalıştır'ın altında)
+        if (!parent && this.__siblingBefore(menu, item)) {
+          afterOthers.push([item, menu]);   // ana menüde kardeşinin hemen ardında (ör. Windows ▸, Ekran'ın altında)
           return null;
         }
         if (parent && menu.getChildren().some(c => c.getUserData("ankamon.consentGate") && c.getUserData("ankamon.menuKey") === parent)) {
@@ -1710,8 +1709,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         return item;
       }).filter(Boolean);
       afterOthers.forEach(([item, target]) => {
-        const after = item.getUserData("ankamon.menuAfter");
-        const anchor = target.getChildren().find(c => c.getUserData("ankamon.menuKey") === after);
+        const anchor = this.__siblingBefore(target, item);
         if (anchor) {
           target.addAfter(item, anchor);
         } else {
@@ -1735,6 +1733,17 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         last.forEach(item => menu.add(item));
       }
       return menu;
+    },
+
+    /** Eklenti maddesinin ardına gireceği kardeş: "after" listesinden menüde bulunan ilk ad (yetkiye göre bazı gruplar olmayabilir). */
+    __siblingBefore(menu, item) {
+      for (const key of [].concat(item.getUserData("ankamon.menuAfter") || [])) {
+        const sibling = menu.getChildren().find(c => c.getUserData("ankamon.menuKey") === key);
+        if (sibling) {
+          return sibling;
+        }
+      }
+      return null;
     },
 
     /**
@@ -1880,7 +1889,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // Komut menüsüne sabitlenen hazır komutlar (kullanıcı isteği 2026-11-23; Komut çalıştır penceresinde sabitlenir):
         // araç çubuğunun Komut düğmesi de bu alt menüden türer.
         ankamon.ui.devices.ReadyCommandPins.addMenuItems(commands, devices, user);
-        group(ICON.run, "Komut çalıştır" + count, commands);
+        // Sıra (kullanıcı isteği 2026-12-31): Yönet, Ekran, Windows (ext/windows, yalnız Windows cihazda), Komut çalıştır, …
 
         // Yönet ▸ Uyandır, Uyut, giriş kilitleri, Web Filtre ▸ …
         // Ekran ▸ Ekranı göster, Bilgisayarı kullan, Ekranı kilitle, Ekran kilidini aç, Ekranımı yansıt ▸ <kalite> + Ses, Ekran görüntüsü al, Ekranı başka bilgisayara aktar…, Ekran aktarımını
@@ -1917,6 +1926,15 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         // sanılmasın diye başlarında "Ekranı" var). Uyandır: güç tasarrufuna girmiş (önizlemede siyah) ekranı uyandırır — çoklu seçimde tüm açık
         // cihazlar (bkz. worker executor/display.py). Ekranlar önizlemesinde iş penceresi açılmaz.
         let wakeInto = null;
+        // Bilgisayarı kullan (fare/klavye ile müdahale) tek cihazda anlamlı: çoklu seçimde de yalnız sağ tıklanan cihaz. Yönet'in ilk
+        // maddesi (kullanıcı isteği 2026-12-31), Ekran'da Ekranı göster'in ardında (2026-12-14; araç çubuğu düğmeleri bu menülerin
+        // aynasıdır). Onaysız kullanıcıda da görünür; tıklayınca onay bölümüne gider (screen()).
+        const control = target => {
+          if (can("screen") && can("screen.control")) {
+            subAdd(target, ICON.screenControl, "Bilgisayarı kullan", () => this.screen([device], user, true));
+          }
+        };
+        control(screens);
         if (can("screen")) {
           // Ekran alt menüsünde de, Ekranı göster'in ardında (kullanıcı isteği 2026-12-23: uykudaki / güç korumasındaki ekranı uyandırma
           // Ekran'da aranıyor). Windows'taki uygulaması eklentide (ext/windows/session/wake.ps1 — executor/display.py).
@@ -1946,11 +1964,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         if (can("screen") && !gated) {
           subAdd(display, ICON.screen, "Ekranı göster" + count, () => this.screen(os("Ekranı göster", devices), user));
         }
-        if (can("screen") && can("screen.control")) {
-          // Fare/klavye ile müdahale tek cihazda anlamlı: çoklu seçimde de yalnız sağ tıklanan cihaz.
-          // Hem Ekran hem Yönet alt menüsünde (kullanıcı isteği 2026-12-14; araç çubuğu düğmeleri bu menülerin aynasıdır).
-          // Onaysız kullanıcıda da görünür; tıklayınca onay bölümüne gider (screen()).
-          (gated ? [screens] : [screens, display]).forEach(target => subAdd(target, ICON.screenControl, "Bilgisayarı kullan", () => this.screen([device], user, true)));
+        if (!gated) {
+          control(display);
         }
         if (wakeInto && !gated) {
           wakeInto(display);
@@ -2058,6 +2073,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         } else {
           group(ICON.screen, "Ekran" + count, display);
         }
+        group(ICON.run, "Komut çalıştır" + count, commands);
 
         // "Bilgi kartı" burada değil: Cihazlar sayfasındaki "Logları göster"in hemen altında (kullanıcı
         // isteği) — bkz. page.Devices __rowMenu.
@@ -2967,7 +2983,13 @@ qx.Class.define("ankamon.ui.DeviceOps", {
 
     /** Görevi kuyruğa yazar ve canlı çıktı penceresini İSTEK SÜRERKEN açar (beklemeden). */
     __job(body, caption) {
-      ankamon.ui.Jobs.show(ankamon.io.Api.post("/jobs", body).then(res => res.id), caption);
+      const Setup = ankamon.ui.devices.SensorSetupNotice;
+      ankamon.ui.Jobs.show(ankamon.io.Api.post("/jobs", body).then(res => {
+        if (body.type === "action" && body.action === Setup.ACTION) {
+          qx.event.message.Bus.dispatchByName(Setup.STARTED, null);
+        }
+        return res.id;
+      }), caption);
     },
 
     // "Oturum aç" hesap listesi, cihaz başına (tarayıcı tarafı; sunucu da 24 sa önbellekler —

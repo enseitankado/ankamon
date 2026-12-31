@@ -244,7 +244,7 @@ final class PrivilegedMode
             'online' => false, 'manageable' => false, 'ssh_ok' => false, 'exporter_ok' => false,
             'ssh_login_failing' => false, 'ssh_slow' => false, 'ssh_auth' => 'none', 'ssh_own_password' => false,
             'ssh_identity_changed' => false, 'admin_password_missing' => false, 'approval_state' => 'service_closed',
-            'foreign_system' => null,
+            'foreign_system' => null, 'activity' => null,
             'session_username' => null, 'session_locked' => false, 'session_checked_at' => null, 'no_session_since' => null,
             'display_state' => null, 'screen_locked' => false, 'input_locks' => [],
             'relay_source' => null, 'relay_is_source' => false, 'removable_backup' => null, 'boot_settings' => null,

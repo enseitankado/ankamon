@@ -66,9 +66,9 @@ qx.Class.define("ankamon.ui.table.FilterHeaderCell", {
     // Tuşlar da tabloya kabarmasın: qx Table keypress'te Boşluk'u (satır seçimi) ve ok/Home/End/PageUp
     // tuşlarını kendisi işleyip varsayılanı engelliyor — kutuya boşluk yazılamıyordu ("Arge 2" → "Arge2").
     // Tab hariç: Tab sırasını qx yönetir (qx.ui.core.FocusHandler). Durdurulunca tarayıcının sırası çalışıyor, son süzgeçten sonra grid
-    // atlanıyordu (2026-12-24).
+    // atlanıyordu (2026-12-24). Esc hariç: grid bir penceredeyse pencereyi kapatır (bkz. ui.WindowEscClose).
     ["keypress", "keydown"].forEach(type => this.__filterField.addListener(type, e => {
-      if (e.getKeyIdentifier() !== "Tab") {
+      if (!["Tab", "Escape"].includes(e.getKeyIdentifier())) {
         e.stopPropagation();
       }
     }));

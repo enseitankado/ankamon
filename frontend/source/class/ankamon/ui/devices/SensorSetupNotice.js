@@ -38,6 +38,9 @@ qx.Class.define("ankamon.ui.devices.SensorSetupNotice", {
     /** «Metrik izlemeyi kur» (actions/node-exporter; Windows betiği ext/windows'ta). */
     ACTION: "node-exporter",
 
+    /** Kurulum başlatıldı: Ekranlar'da «Sensörler» açılır, ölçümler gelince görünsün (kullanıcı isteği 2026-12-31; page.Devices). */
+    STARTED: "ankamon.sensorSetupStarted",
+
     /** Kurulumun o işletim sisteminde yaptığı iş. */
     WHAT: {
       linux: "Ölçüm servisi ve donanım sensörlerinin sürücüleri cihazın kendi paket deposundan kurulur; cihazın bu depoya erişebilmesi gerekir. " +
@@ -66,7 +69,7 @@ qx.Class.define("ankamon.ui.devices.SensorSetupNotice", {
         text("<b>Kurulunca ne görünür?</b><br>İşlemci kullanımı ve sıcaklığı, bellek kullanımı, disk sıcaklığı, fan devri, anakart (BIOS) pilinin " +
           "gerilimi; dizüstünde pilin doluluğu. Donanımın bildirmediği değer boş kalır.");
         text("<b>Kurulum ne yapar?</b><br>" + (this.WHAT[family] || "Cihaza ölçüm servisini kurar.") +
-          " İlk ölçümler birkaç dakika içinde gelir. «Metrik izlemeyi kaldır» hazır komutuyla geri alınır.");
+          " İlk ölçümler kurulum biter bitmez önizlemenin altında görünür. «Metrik izlemeyi kaldır» hazır komutuyla geri alınır.");
         if (!allowed) {
           text("<b>Kim kurabilir?</b><br>Yönetici ya da hazır komut çalıştırma yetkisi olan bir kullanıcı; sizde bu yetki yok. Bu cihazda " +
             "«Metrik izlemeyi kur» hazır komutunun çalıştırılmasını isteyin.");
