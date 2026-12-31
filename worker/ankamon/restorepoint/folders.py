@@ -32,7 +32,7 @@ from __future__ import annotations
 import json
 import re
 
-from . import RestoreError, offsite
+from . import RestoreError, lockbox, offsite
 
 # Paylaşım ve disk köklerinde kullanıcının işine yaramayan, sistemin kendi klasörleri.
 SKIP = re.compile(r"\..*|[$@#~].*|.*\$|System Volume Information|lost\+found|RECYCLER|found\.\d{3}", re.IGNORECASE)
@@ -48,8 +48,26 @@ def path_of(kind: str, value) -> str:
     return ("/" if kind == "sftp" and text.startswith("/") else "") + "/".join(parts)
 
 
+def _printer_shares(target: dict, names) -> list:
+    """SMB kökündeki paylaşımlardan yazıcı olanların adları (kullanıcı isteği 2026-12-31). rclone paylaşımları yalnız adıyla verir,
+    türünü (Disk/Printer) ayırmaz; yazıcı paylaşımı klasör sanılıp yanlışlıkla yedek yeri seçilmesin diye tür `smbclient -L` ile
+    ayrıca okunur ve yazıcılar arayüzde klasör değil yazıcı olarak gösterilip seçilemez yapılır. Tür alınamazsa boş liste döner —
+    paylaşımlar yine listelenir, yalnız tür bilgisi olmaz (yedek gezgininde gerileme olmaz)."""
+    try:
+        from ..netscan import probe
+        user = target.get("kullanici") or ""
+        kimlik = user if user and user.lower() not in offsite.GUESTS else None
+        parola = lockbox.reveal(target["parola"]) if target.get("parola") else ""
+        shares, _err = probe._smb_list(target.get("sunucu"), kimlik, parola or None)
+        var = {str(n).casefold() for n in names}
+        return [s["name"] for s in shares if s.get("stype") == "printer" and s["name"].casefold() in var]
+    except Exception:
+        return []
+
+
 def folders(req: dict) -> dict:
-    """{hedef, yol, yeni?} → {yol, adres, klasorler: [ad…], paylasim, fazla}. paylasim: liste bilgisayarın paylaşımlarıdır."""
+    """{hedef, yol, yeni?} → {yol, adres, klasorler: [ad…], paylasim, fazla, yazicilar}. paylasim: liste bilgisayarın paylaşımlarıdır;
+    yazicilar: bu paylaşımlardan yazıcı olanların adları (klasör değil; seçilemez)."""
     raw = req.get("hedef") or {}
     kind = raw.get("tur")
     target = offsite.parse_place(raw)
@@ -72,4 +90,6 @@ def folders(req: dict) -> dict:
                 raise RestoreError("Bu hesap bu klasörü göremiyor.", "giris" if kind != "disk" else "") from e
             raise
     names = sorted((i["Name"] for i in items if not SKIP.fullmatch(i.get("Name", ""))), key=str.casefold)
-    return {"yol": path, "adres": offsite.address(target), "klasorler": names[:MAX], "paylasim": shares, "fazla": len(names) > MAX}
+    shown = names[:MAX]
+    yazicilar = _printer_shares(target, shown) if shares else []
+    return {"yol": path, "adres": offsite.address(target), "klasorler": shown, "paylasim": shares, "fazla": len(names) > MAX, "yazicilar": yazicilar}

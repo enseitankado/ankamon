@@ -165,7 +165,8 @@ qx.Class.define("ankamon.ui.backup.FolderBrowser", {
         }
         if (!late()) {
           this.__target.adres = res.adres;
-          this.__show(res.paylasim ? "shares" : "folders", res.yol, res.klasorler.map(name => ({ value: name, label: name })), select);
+          const yazicilar = new Set(res.yazicilar || []);   // yazıcı paylaşımları klasör değil; simgesi ayrı, seçilemez (kullanıcı isteği 2026-12-31)
+          this.__show(res.paylasim ? "shares" : "folders", res.yol, res.klasorler.map(name => ({ value: name, label: name, yazici: yazicilar.has(name) })), select);
           if (res.fazla) {
             this.__note.setValue(`Çok fazla klasör var; ilk ${res.klasorler.length} tanesi gösteriliyor.`);
           }
@@ -220,9 +221,13 @@ qx.Class.define("ankamon.ui.backup.FolderBrowser", {
       const esc = qx.bom.String.escape;
       const wanted = (this.__search.getValue() || "").trim().toLocaleLowerCase("tr");
       const shown = this.__items.filter(i => !wanted || `${i.label} ${i.note || ""}`.toLocaleLowerCase("tr").includes(wanted));
-      const icon = ankamon.ui.IconSet.svg(this.__mode === "hosts" ? "computer" : "folder", 15, "display:inline-block;vertical-align:-3px;margin-right:6px;opacity:.75");
+      const iconStyle = "display:inline-block;vertical-align:-3px;margin-right:6px;opacity:.75";
       this.__list.removeAll();
-      shown.forEach(i => this.__list.add(new qx.ui.form.ListItem(icon + esc(i.label) + (i.note ? ` <span style="opacity:.65">${esc(i.note)}</span>` : ""), null, i.value).set({ rich: true })));
+      shown.forEach(i => {
+        const icon = ankamon.ui.IconSet.svg(this.__mode === "hosts" ? "computer" : i.yazici ? "printer" : "folder", 15, iconStyle);
+        const ek = i.yazici ? ` <span style="opacity:.6">(yazıcı)</span>` : (i.note ? ` <span style="opacity:.65">${esc(i.note)}</span>` : "");
+        this.__list.add(new qx.ui.form.ListItem(icon + esc(i.label) + ek, null, i.value).set({ rich: true, enabled: !i.yazici }));   // yazıcı paylaşımı seçilemez
+      });
       const picked = select && this.__list.getChildren().find(c => c.getModel() === select);
       if (picked) {
         this.__list.setSelection([picked]);
