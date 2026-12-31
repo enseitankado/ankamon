@@ -26,7 +26,7 @@
  */
 
 /**
- * Varlık listesinin görünüm biçimleri (kullanıcı isteği 2026-12-30): «Liste» düğmesinin menüsü ve seçilen biçimin gösterimi. Varlıklar
+ * Varlık listesinin görünüm biçimleri (kullanıcı isteği 2026-12-30): «Liste» düğmesinin ▾ menüsü ve seçilen biçimin gösterimi. Varlıklar
  * ve grup sayfaları aynı sınıfı kullanır; Varlıklar'ın Ekranlar görünümündeki «Liste» düğmesi de Varlıklar'ın nesnesine bağlıdır.
  *
  * getStage() sayfaya tablonun yerine konur: «Ayrıntılar» tablonun kendisidir, öteki biçimlerde tablonun gövdesinin üstünde simgeler
@@ -170,7 +170,7 @@ qx.Class.define("ankamon.ui.network.AssetViewModes", {
     },
 
     /**
-     * «Liste» düğmesinin menüsü. @param onPick {Function} biçim seçildi (başka bir görünümdeyse çağıran Liste'ye geçer)
+     * «Liste» düğmesinin ▾ kulakçığındaki menü. @param onPick {Function} biçim seçildi (başka bir görünümdeyse çağıran Liste'ye geçer)
      * @param listShown {Boolean} liste o an görünüyor mu: görünmüyorsa hiçbir biçim işaretli değildir
      */
     menu(onPick, listShown) {

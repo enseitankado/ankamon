@@ -26,23 +26,28 @@
  */
 
 /**
- * Araç çubuğunun menülü görünüm düğmesi (kullanıcı isteği 2026-12-30: «Liste» çok işlevli olsun): öteki görünüm düğmeleriyle aynı
- * kümede seçilir, ama tıklayınca doğrudan seçilmez, görünüm biçimlerinin menüsünü açar. Menüden bir biçim seçilince düğme de seçili
- * olur (bkz. ActionBar.addViewControls, ui.network.AssetViewModes.menu).
+ * «Liste» düğmesine bitişik ▾ kulakçığı: görünüm biçimlerinin menüsünü açar (kullanıcı isteği 2026-12-30: «Liste» çok işlevli olsun;
+ * 2026-12-31: düğmenin kendisi son kullanılan biçimi uygular, ötekiler kulakçıktan seçilir). Düğmeye sağ tıklayınca da açılır
+ * (bkz. ActionBar.addViewControls, ui.network.AssetViewModes.menu).
  */
-qx.Class.define("ankamon.ui.devices.ViewModeButton", {
-  extend: qx.ui.toolbar.RadioButton,
+qx.Class.define("ankamon.ui.devices.ViewModeArrow", {
+  extend: qx.ui.toolbar.Button,
 
   /** @param buildMenu {Function} () → qx.ui.menu.Menu: her açılışta yeniden kurulur (işaretli madde o anki biçim) */
-  construct(label, buildMenu) {
-    super(label);
+  construct(buildMenu) {
+    super("");
     this.__buildMenu = buildMenu;
-    // Menü açıkken düğmeye basınca menü yöneticisi onu kapatır; ardından gelen tıklama yeniden açmasın.
+    // Menü açıkken kulakçığa basınca menü yöneticisi onu kapatır; ardından gelen tıklama yeniden açmasın.
     this.addListener("pointerdown", () => {
       this.__wasOpen = !!(this.__menu && !this.__menu.isDisposed() && this.__menu.isVisible());
     }, this, true);
-    const content = this.getContentElement();
-    content.setAttribute("aria-haspopup", "menu");
+    this.addListener("execute", () => {
+      if (!this.__wasOpen) {
+        this.openMenu();
+      }
+      this.__wasOpen = false;
+    });
+    this.getContentElement().setAttribute("aria-haspopup", "menu");
   },
 
   members: {
@@ -50,12 +55,7 @@ qx.Class.define("ankamon.ui.devices.ViewModeButton", {
     __menu: null,
     __wasOpen: false,
 
-    // overridden: seçimi menü maddesi yapar
-    _onExecute() {
-      if (this.__wasOpen) {
-        this.__wasOpen = false;
-        return;
-      }
+    openMenu() {
       const old = this.__menu;
       this.__menu = this.__buildMenu();
       this.__menu.setOpener(this);

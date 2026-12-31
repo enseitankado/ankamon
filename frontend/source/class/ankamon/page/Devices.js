@@ -438,7 +438,7 @@ qx.Class.define("ankamon.page.Devices", {
      * parent: Sensörler ve Başarım Ekranlar'ın alt seçeneği — Ekranlar'ın ▾ menüsünde (kullanıcı isteği 2026-12-21).
      */
     VIEW_ITEMS: [
-      { id: "list", label: "Liste", icon: "list", group: true, tip: "Cihazları tablo olarak gösterir" },
+      { id: "list", label: "Liste", icon: "list", group: true, tip: "Cihazları liste olarak gösterir" },
       { id: "screens", label: "Ekranlar", icon: "layoutGrid", group: true, tip: "Cihazların canlı ekran kutucukları" },
       { id: "stats", parent: "screens", label: "Sensörler", icon: "temperature", tip: "Kutucukların alt barında, ağ simgelerinin sağında işlemci, bellek, disk sıcaklığı, fan ve pil voltajı" },
       { id: "perf", parent: "screens", label: "Başarım", icon: "gauge", tip: "Ekran alanında cihazın anlık işlemci çekirdekleri, bellek, görevler ve yük (htop gibi, saniyelik)" }
