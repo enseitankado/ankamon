@@ -58,6 +58,7 @@ const STEADY_MS = 3000;       // görüntü bu kadar durduysa sonraki kopuş yen
 const ELAPSED_AFTER_S = 3;    // geçen süre bundan sonra yazılır
 const DARK_PATIENCE_MS = 3000;   // ilk kare siyahsa gerçek görüntü bu kadar beklenir (Linux önizlemesinde ölçülen: en çok 2,3 sn)
 const DARK_SPARE = 12;           // boş karede imlecin örnekte kaplayabileceği nokta
+const RESIZE_COVER_MS = 1500;    // çözünürlük değişince yeni görüntü en çok bu kadar beklenir (önizlemede ölçülen: 0,6 sn)
 
 const TITLE = {
   control: "Müdahale hazırlanıyor",
@@ -143,6 +144,20 @@ export function onFirstPicture(rfb, wrap, done) {
     }
     return whole;
   };
+}
+
+/**
+ * Cihazın çözünürlüğü değişince akış yeni boyutta önce boş (siyah) kare gönderebilir; ekran kararmasın diye yeni görüntü çizilene dek son
+ * kare üstte kalır. noVNC boyutu değiştirmeden ÖNCE çağrılır. Örtü fareyi engellemez (bkz. tile-link.css).
+ */
+export function coverResize(rfb, wrap) {
+  const src = wrap.querySelector("canvas:not(.frozen)");
+  if (!src || !src.width || wrap.querySelector(".tl-over") || isDark(src, DARK_SPARE)) return;
+  const over = Object.assign(document.createElement("canvas"), { width: src.width, height: src.height, className: "tl-over" });
+  over.getContext("2d").drawImage(src, 0, 0);
+  wrap.appendChild(over);
+  setTimeout(() => over.remove(), RESIZE_COVER_MS);
+  onFirstPicture(rfb, wrap, () => over.remove());
 }
 
 export class TileLink {

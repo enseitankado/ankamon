@@ -391,7 +391,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <script type="module">
 import RFB from "./novnc/core/rfb.js";
-import { TileLink, isDark, onFirstPicture, watchStages } from "./tile-link.js";
+import { TileLink, coverResize, isDark, onFirstPicture, watchStages } from "./tile-link.js";
 
 const PROFILE = {
   view:  { quality: 6, compression: 2, retry: 4000 },
@@ -1705,13 +1705,14 @@ class Tile {
         }
       }
     });
+    let pictured = false;       // bu akışın ilk görüntüsü çizildi (bkz. arrived)
     const resize = rfb._resize.bind(rfb);
     rfb._resize = (w, h) => {
+      if (pictured) coverResize(rfb, wrap);
       resize(w, h);
       if (!native && this.token === token) this.setResolution(w, h);
     };
     // İlk görüntü çizildi: eski katman ve perde o an kalkar, fare ve klavye artık bu akıştadır.
-    let pictured = false;
     const arrived = () => {
       if (pictured || this.token !== token) return;
       pictured = true;

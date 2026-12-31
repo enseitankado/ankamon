@@ -52,6 +52,9 @@
   .tile .tl-step { display: none; }
 }
 
+/* Çözünürlük değişirken üstte kalan son kare (bkz. tile-link.js coverResize). */
+.tile .view > .screen > .tl-over { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; pointer-events: none; }
+
 /* Başlıktaki nokta: bağlantı kurulurken ya da yenilenirken dönen halka. */
 .tile.tl-busy .title .dot { box-sizing: border-box; width: 10px; height: 10px; margin: 0 -1px; border: 2px solid #6af; border-right-color: transparent;
   background: none; animation: whoami-job-spin .9s linear infinite; }
