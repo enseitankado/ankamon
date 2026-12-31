@@ -33,13 +33,17 @@ tünelin stdout'u WebSocket'e, tarayıcıdan gelen baytlar tünelin stdin'ine ya
 127.0.0.1'i dinler. `control=1` (fare/klavye ile müdahale) yalnız nginx'in oturumdan doldurduğu
 X-Auth-Control: 1 başlığı varsa ("screen.control" yetkisi) kabul edilir; yoksa 4030 ile kapanır.
 Tek cihaz izleme ve müdahale oturumları komut loglarına (source=screen) ve etkinlik günlüğüne yazılır.
+`stages=1`: bağlantı kurulurken yapılan iş aynı WebSocket'ten metin çerçevesiyle bildirilir (link_stage.py). `resume=1`: müdahale
+sırasında kopan bağlantı sürdürülüyor (oturum açıldı, kilitlendi, ağ dalgalandı) — bkz. _open_private. `left=1`: izleme, az önce
+biten müdahalenin yerine açılıyor.
 
 Kapanış kodları (tarayıcıdaki /screen/ sayfası bunları Türkçe iletiye çevirir):
   4001 cihaz yok/IP'si yok · 4002 SSH ile ulaşılamadı · 4003 SSH girişi reddedildi
   4004 cihazda x11vnc kurulu değil (otomatik kurulum kapalı; kutucuk ayara yönlendirir) · 4005 x11vnc hatası
   4006 x11vnc otomatik kuruluyor ("job <id>[ <yüzde> <aşama>]") · 4007 otomatik kurulum yakın zamanda başarısız oldu
   4009 cihazda grafik oturumu (X sunucusu) yok — masaüstüsüz cihaz; kurulum denenmez, arayüz net ileti gösterir
-  4010 paylaşılan yayın bitti/tazelendi (tarayıcı hemen yeniden bağlanır)
+  4010 paylaşılan yayın bitti/tazelendi (tarayıcı hemen yeniden bağlanır); müdahalede: ekran başka yoldan sürecek — neden "logon"
+       konsoldaki oturum değişti (parola yazıldı, oturum açılıyor), "locked" bilgisayar kilitlendi, "source" ekran kaynağı bitti
   4029 eşzamanlı izleme sınırı aşıldı (paylaşılan yayın + müdahale bağlantısı sayısı) · 4030 müdahale yetkisi yok
   4031 işlev cihazın işletim sisteminde tanımlı değil (neden "unsupported <aile adı>"; platforms/catalog.json) — SSH açılmaz
   4033 ekran programı kurulamaz: cihazda önce bir hazır komut çalışmalı ("<id>[ running]", ör. Windows 7 uyumluluk paketi)
@@ -49,9 +53,11 @@ Kapanış kodları (tarayıcıdaki /screen/ sayfası bunları Türkçe iletiye �
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
+from typing import NamedTuple
 
 import tornado.web
 import tornado.websocket
@@ -60,7 +66,8 @@ from psycopg.types.json import Jsonb
 from .. import activity, db, platforms, unenroll_lock
 from ..executor import inputlock
 from ..executor.jobs import _device_access
-from . import audio, chat, logon_wake, perf, remote, scope_guard, shared_feed, taskmgr, vncauth
+from . import (audio, chat, direct_login, link_stage, logon_wake, perf, remote, scope_guard, shared_feed, source_share, taskmgr,
+               vncauth)
 from .. import ext
 from .. import session_lock_guard
 
@@ -80,6 +87,36 @@ _SSH_OPTS = [
 ]
 
 _streams = 0
+
+# Windows'ta ekran sunucusunun dinlediği port (ext/windows/screen/start.ps1; uzak masaüstü oturumundaki kopyası başka portta).
+VNC_CONSOLE_PORT = 5900
+# Ekran sunucusuna denetim betiği beklenmeden bağlanma (bkz. direct_login.py): önizleme/büyük pencere için denenecek süre; müdahalede
+# betiğin de başlatılacağı gecikme. Sürdürülen müdahalede sunucu yeni oturumda yeniden açılıyordur, daha uzun beklenir.
+DIRECT_LOGIN_SECONDS = 3.0
+CONTROL_PATIENCE_SECONDS = 1.0
+RESUME_LOGIN_SECONDS = 12.0
+RESUME_PATIENCE_SECONDS = 3.0
+# left=1: kullanıcının bu cihazdaki müdahalesi az önce bitti; ekran kaynağını bırakması en çok bu kadar beklenir.
+HANDOVER_SECONDS = 2.5
+# Ekran sunucusu yok ya da kurulamıyor: müdahale, önizlemenin kullandığı ekran kaynağını devralır (bkz. _open_private).
+NO_SERVER_CODES = (4004, 4006, 4007, remote.CLOSE_NEEDS_ACTION)
+# Akışta bundan az bayt geldiyse görüntü hiç gelmemiştir (yalnız el sıkışma).
+NO_PICTURE_BYTES = 4096
+# Betik beklenmeden bağlanılan sunucu art arda bu kadar kez görüntü vermeden kapattıysa (oturum yok ve ekran kapalı, hizmet bozuk)
+# denetim betiğine dönülür: nedeni o bildirir. Sürdürülen müdahalede ilki eski oturumun kapanmakta olan süreci olabilir.
+MAX_FRUITLESS, MAX_FRUITLESS_RESUMED = 1, 2
+
+
+class RecentControl(NamedTuple):
+    """Kullanıcının cihazda az önce biten müdahalesi. Sürdürülen bağlantı komut loguna ikinci kez yazılmaz; süreyi tarayıcı değil
+    köprü tutar: `resume=1` yazan bir istek kayıttan kaçamaz."""
+    ended: float
+    port: int | None         # ekran sunucusunun portu; ekran kaynağından geldiyse None
+    fruitless: int = 0       # art arda görüntüsüz kapanan bağlantı
+
+
+RESUME_WINDOW_SECONDS = 60
+_recent_control: dict[tuple[str, int], RecentControl] = {}
 
 
 def _lookup(device_id: int):
@@ -210,9 +247,19 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
     # canlı tutan sinyal görevi (kullanıcı isteği 2026-12-10; bkz. executor/inputlock.py session_grab_command).
     lockproc: asyncio.subprocess.Process | None = None
     lockbeat: asyncio.Task | None = None
+    listener: link_stage.Listener | None = None      # pencere adımları istedi (stages=1): onları yazan işlev
+    stages: link_stage.Stages | None = None          # müdahalenin adımları (izlemede yayının kendisindedir)
+    control: tuple[tuple[str, int], int | None] | None = None   # açılmış müdahale: ((kullanıcı, cihaz), port) — bkz. _recent_control
+    src_watch: source_share.PauseWatch | None = None
+    opening: asyncio.Future | None = None            # açılmakta olan ekran kaynağı: tarayıcı kapatırsa yarıda kesilir
+    reserved_id: int | None = None                   # müdahale ekran kaynağını kendine ayırdı (source_share.reserve)
+    session_state: str | None = None                 # denetim betiğinin bildirdiği oturum durumu (bkz. _start_remote)
+    fruitless = 0                                    # bkz. RecentControl
 
     async def open(self, device_id: str):
         self.set_nodelay(True)
+        if self.get_argument("stages", "0") == "1":
+            self.listener = self._tell
         profile = self.get_argument("q", "view")
         if profile not in remote.PROFILES:
             profile = "view"
@@ -276,37 +323,11 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             # Yeni yayın eşzamanlı akış sınırına sayılır (kendisi zaten listede).
             if _streams + shared_feed.active_count() - 1 >= MAX_STREAMS:
                 raise shared_feed.FeedRefused(4029, "limit")
-            step = feed.key[1]   # tazelenen yayın istenenden büyük basamakta olabilir (bkz. shared_feed._shared_key)
-            if self.screen_source is not None:
-                # Ana yol: eklenti ekran kaynağı (ör. RDP gölge). Kaynak konteyner-içi RFB sunar; çoğaltıcı ona bağlanır
-                # (local_upstream). Oturum yok / kaynak açılamadı → handle None, aşağıdaki VNC yoluna düşülür (session daima
-                # None: kaynak yalnız açık oturumda, giriş ekranı VNC'nin işi).
-                handle = await self._source_open(target, env, False)
-                if handle is not None:
-                    # Kaynak kendi etiketini verir (ör. "rdp"); tarayıcıya masaüstü adıyla gider (bkz. shared_feed, remote.desktop_name).
-                    await feed.start(handle.port, remote.PROFILES[step]["wait"], handle.dim, None, env,
-                                     local_upstream=handle.port, extra_procs=handle.procs,
-                                     scale=self._reflect_scale(step, handle.dim), session=None,
-                                     source_label=getattr(handle, "source", None))
-                    return
-            port, dim, session = await measure(step)
-            try:
-                # Bugünkü VNC yolu (Linux x11vnc / Windows UltraVNC yedeği): kaynak etiketi "vnc".
-                await feed.start(port, remote.PROFILES[step]["wait"], dim,
-                                 ["sshpass", "-e", "ssh", *_SSH_OPTS, "-W", f"127.0.0.1:{port}", target], env,
-                                 vnc_password=self.vnc_passwords[1] if self.vnc_passwords else None,
-                                 scale=self._reflect_scale(step, dim) if self.vnc_passwords else None, session=session,
-                                 source_label="vnc")
-            except shared_feed.FeedRefused as e:
-                # Oturum yokken sunucu bağlantıyı hemen kapatıyorsa giriş ekranı yakalanamıyor (ör. dizüstünün kapağı kapalı,
-                # ekran kapalı: UltraVNC ekran boyutunu bozuk okuyup «Desktop init failed» der — fanpc 2026-12-13).
-                if session and e.code == 4005:
-                    raise shared_feed.FeedRefused(remote.CLOSE_NO_SESSION, "nodisplay") from None
-                raise
+            await self._open_feed(feed, int(device_id), env, target, measure)
 
         try:
             feed = await shared_feed.join(int(device_id), profile, self.get_argument("fresh", "0") == "1",
-                                          device["name"], opener, self.get_argument("down", "0") == "1", measure)
+                                          device["name"], opener, self.get_argument("down", "0") == "1", measure, self.listener)
         except shared_feed.FeedRefused as e:
             self.close(e.code, e.reason)
             return
@@ -325,6 +346,80 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             await asyncio.to_thread(_record, int(device_id), device["name"], user, False)
         asyncio.ensure_future(self._pump_shared(reader, device["name"]))
 
+    def _tell(self, state: dict) -> None:
+        """Bağlantının adımı tarayıcıya: metin çerçevesi (RFB hep ikilidir; bkz. link_stage.py)."""
+        if self.ws_connection is None:
+            return
+        try:
+            sent = self.write_message(json.dumps(state))
+        except tornado.websocket.WebSocketClosedError:
+            return
+        if sent is not None:
+            sent.add_done_callback(lambda f: f.cancelled() or f.exception())   # yazılırken kapandıysa log'a düşmesin
+
+    @staticmethod
+    def _tunnel(port: int, target: str) -> list[str]:
+        """Standart SSH tüneli: süreç stdin/stdout'u doğrudan cihazdaki ekran sunucusunun TCP bağlantısıdır."""
+        return ["sshpass", "-e", "ssh", *_SSH_OPTS, "-W", f"127.0.0.1:{port}", target]
+
+    async def _open_feed(self, feed: shared_feed.ScreenFeed, device_id: int, env: dict, target: str, measure):
+        """Paylaşılan yayını kurar: önce eklentinin ekran kaynağı (ör. RDP gölge), o yoksa ya da duraklamışsa ekran sunucusu (VNC)."""
+        step = feed.key[1]   # tazelenen yayın istenenden büyük basamakta olabilir (bkz. shared_feed._shared_key)
+        # Ekran sunucusunun bilinen durumu: denetim betiği beklenmeden bağlanılır. Yerine geçilen yayının durumu eskimiş olabilir.
+        known = shared_feed.running_server(device_id) if self.vnc_passwords and not feed.renewing else None
+        share = None
+        if self.screen_source is not None and (known is None or source_share.in_use(device_id)):
+            # Ana yol: eklenti ekran kaynağı. Kaynak konteyner-içi RFB sunar, çoğaltıcı ona bağlanır (local_upstream). Oturum yok /
+            # kaynak açılamadı → None, aşağıdaki VNC yoluna düşülür (giriş ekranı VNC'nin işi).
+            feed.stages.tell(step="source", source=self._source_label())
+            share = await source_share.acquire(device_id, feed, lambda: self._source_open(target, env, False),
+                                               HANDOVER_SECONDS if self.get_argument("left", "0") == "1" else 0)
+            if share is not None and not share.paused:
+                await self._feed_from_source(feed, share, env)
+                return
+            if share is not None:        # bilgisayar kilitli: kilit ekranı sunucudan gelir, kaynak kenarda bekler
+                known = (VNC_CONSOLE_PORT, share.handle.dim, None)
+        proc = None
+        if known is not None:
+            feed.stages.tell(step="login", source="vnc")
+            proc = await direct_login.login(self._tunnel(known[0], target), env, self.vnc_passwords[1], DIRECT_LOGIN_SECONDS)
+        if proc is None:
+            feed.stages.tell(step="prepare", source="vnc")
+            try:
+                known = await measure(step)
+            except shared_feed.FeedRefused as e:
+                if share is None or e.code == 4006:   # kurulum sürüyor: pencere ilerlemesini gösterir
+                    raise
+                # Kilit ekranını gösterecek program yok: duraklamış kaynağa bağlan, pencere bilgisayarın kilitli olduğunu yazar.
+                await self._feed_from_source(feed, share, env)
+                return
+            feed.stages.tell(step="login")
+        port, dim, session = known
+        try:
+            await feed.start(port, remote.PROFILES[step]["wait"], dim, self._tunnel(port, target), env,
+                             vnc_password=self.vnc_passwords[1] if self.vnc_passwords else None,
+                             scale=self._reflect_scale(step, dim) if self.vnc_passwords else None, session=session,
+                             source_label="vnc", upstream_proc=proc)
+        except shared_feed.FeedRefused as e:
+            # Oturum yokken sunucu bağlantıyı hemen kapatıyorsa giriş ekranı yakalanamıyor (ör. dizüstünün kapağı kapalı,
+            # ekran kapalı: UltraVNC ekran boyutunu bozuk okuyup «Desktop init failed» der — fanpc 2026-12-13).
+            if session and e.code == 4005:
+                raise shared_feed.FeedRefused(remote.CLOSE_NO_SESSION, "nodisplay") from None
+            raise
+        feed.stages.tell(step="", source="vnc", paused=False)
+
+    async def _feed_from_source(self, feed: shared_feed.ScreenFeed, share: source_share.Share, env: dict):
+        """Yayın eklentinin ekran kaynağından. Kaynağın adı (ör. "rdp") tarayıcıya masaüstü adıyla da gider (remote.desktop_name)."""
+        step, handle = feed.key[1], share.handle
+        await feed.start(handle.port, remote.PROFILES[step]["wait"], handle.dim, None, env, local_upstream=handle.port,
+                         scale=self._reflect_scale(step, handle.dim), session=None, source_label=share.label)
+        paused = bool(getattr(handle, "paused", False))
+        feed.stages.tell(step="wait" if paused and not share.paused else "", source=share.label, paused=paused)
+
+    def _source_label(self) -> str | None:
+        """Eklenti kaynağının adı (modülün LABEL'ı): bağlantı kurulmadan da hangi yolun denendiği söylenebilsin."""
+        return getattr(self.screen_source, "LABEL", None)
+
     async def _wake_logon(self, device: dict, env: dict, target: str):
         """Önizleme kutucuğuna basıldı, cihazda oturum yok (Windows): sönmüş karşılama ekranı bir kez uyandırılır, bağlantı
         hemen kapanır (bkz. logon_wake.py). Yalnız parolalı ekran sunucusu olan aile (Windows) için; görüntü akışı açılmaz.
@@ -334,8 +429,7 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             self.close(remote.CLOSE_UNSUPPORTED, "wake")
             return
         try:
-            await logon_wake.nudge(["sshpass", "-e", "ssh", *_SSH_OPTS, "-W", "127.0.0.1:5900", target], env,
-                                   self.vnc_passwords[0])
+            await logon_wake.nudge(self._tunnel(VNC_CONSOLE_PORT, target), env, self.vnc_passwords[0])
         except (vncauth.VncAuthError, ConnectionError, OSError, TimeoutError) as e:
             log.info("%s: karşılama ekranı uyandırılamadı: %s", device["name"], getattr(e, "reason", None) or type(e).__name__)
             if self.ws_connection is not None:
@@ -355,9 +449,13 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
     async def _source_open(self, target: str, env: dict, control: bool):
         """Windows ekranının ana yolu bir eklenti ekran kaynağından (ör. ext/windows RDP gölge): bir tutamak döner (konteyner-içi
         RFB portu + süreçler: .port .dim .procs + async close(); isteğe bağlı .source = kaynak etiketi, ör. "rdp" — tarayıcıya
-        masaüstü adıyla gider) ya da uymuyorsa None → çağıran bugünkü VNC yoluna düşer."""
-        return await self.screen_source.open(self.family, self.ext_script, target, env,
-                                             ["sshpass", "-e", "ssh", *_SSH_OPTS], self.vnc_passwords[0], control)
+        masaüstü adıyla gider) ya da uymuyorsa, hata verdiyse None → çağıran bugünkü VNC yoluna düşer."""
+        try:
+            return await self.screen_source.open(self.family, self.ext_script, target, env,
+                                                 ["sshpass", "-e", "ssh", *_SSH_OPTS], self.vnc_passwords[0], control)
+        except Exception:
+            log.exception("%s: ekran kaynağı açılamadı, ekran sunucusu denenecek", target.rsplit("@", 1)[-1])
+            return None
 
     async def _pump_source(self, reader: asyncio.StreamReader):
         """Müdahalede eklenti ekran kaynağı yolu: kaynağın konteyner-içi RFB'si → WebSocket. Tarayıcı → kaynak yönü
@@ -454,75 +552,193 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
         return port
 
     async def _open_private(self, device_id: int, device: dict, user: str, env: dict, target: str):
-        """Müdahale: yalnız bu kullanıcının bağlantısı (girdi kabul eden x11vnc + kendi SSH tüneli)."""
+        """Müdahale: yalnız bu kullanıcının bağlantısı.
+
+        En az bekletecek yol seçilir (kullanıcı bildirimi 2026-12-31: düğmeye basınca ekran 7 sn donuyordu — önizleme ekran kaynağını
+        kullanırken ikinci bağlantı 4 sn bekletilip reddediliyor, ardından denetim betiği çalışıyordu):
+          · cihazın ekranı şu an izleniyorsa ya da kopan müdahale sürdürülüyorsa doğrudan ekran sunucusu;
+          · değilse önce eklentinin ekran kaynağı, olmazsa ekran sunucusu;
+          · ekran sunucusu kurulu değilse ve kaynak önizlemedeyse kaynak önizlemeden alınıp müdahaleye verilir."""
         global _streams
+        if self.ws_connection is None:       # tarayıcı bu arada kapattı: on_close koştu, sayaç bir daha azalmazdı
+            return
         if _streams + shared_feed.active_count() >= MAX_STREAMS:
             self.close(4029, "limit")
             return
         _streams += 1
         self.counted = True
-        if self.screen_source is not None:
-            # Müdahale ana yolu: eklenti ekran kaynağı (yönet; ör. RDP gölge). Kaynak konteyner-içi RFB'yi girdi kabul ederek
-            # sunar; tarayıcı doğrudan ona bağlanır (düz RFB, loopback — gate/cfilter yok). Oturum yok / kaynak açılamadı →
-            # handle None, aşağıdaki UltraVNC müdahale yoluna düşülür. (Linux fare/dokunmatik kilidi Windows'ta yok.)
-            handle = await self._source_open(target, env, True)
-            if handle is not None:
-                self._src_handle = handle
-                self.session_state = None
-                if self.ws_connection is None:
-                    await handle.close()
-                    return
-                await asyncio.to_thread(_record, device_id, device["name"], user, True)
-                try:
-                    reader, self.writer = await asyncio.open_connection("127.0.0.1", handle.port)
-                except OSError:
-                    await handle.close()
-                    self._src_handle = None
-                    self.close(4005, "source")
-                    return
-                asyncio.ensure_future(self._pump_source(reader))
+        self.stages = link_stage.Stages()
+        if self.listener is not None:
+            self.stages.listen(self.listener)
+        last = _recent_control.get((user, device_id))
+        if last is not None and asyncio.get_running_loop().time() - last.ended >= RESUME_WINDOW_SECONDS:
+            last = None
+        resume = last is not None and self.get_argument("resume", "0") == "1"
+        self.fruitless = last.fruitless if last else 0
+        direct = self.vnc_passwords and self.fruitless < (MAX_FRUITLESS_RESUMED if resume else MAX_FRUITLESS)
+        port = self._server_port(device_id, last.port if last else None, resume) if direct else None
+        locked = False
+        if port is None and self.screen_source is not None:
+            opened = await self._control_source(device_id, device, user, env, target, resume)
+            if opened:
                 return
+            if opened is None:      # bilgisayar kilitli: önizlemedeki gibi, denetim betiği beklenmeden sunucuya bağlanılır
+                locked, port = True, VNC_CONSOLE_PORT
         try:
-            port, _dim, self.session_state = await self._start_remote(device_id, device, user, env, target, "view", True)
+            await self._control_server(device_id, device, user, env, target, port, resume)
         except shared_feed.FeedRefused as e:
-            self.close(e.code, e.reason)
-            return
+            # Sunucu yok: kaynak alınır (önizlemedeyse ondan), bilgisayar kilitliyse açılana dek onda beklenir. Sunucu kuruluyorsa
+            # (4006) kilitli bilgisayarda beklenmez: pencere kurulumun ilerlemesini gösterir, bitince kilit ekranı gelir.
+            installing = e.code == 4006
+            if (e.code in NO_SERVER_CODES and port is not None and not (locked and installing) and self.ws_connection is not None
+                    and self.screen_source is not None
+                    and await self._control_source(device_id, device, user, env, target, resume, wait_unlock=not installing)):
+                return
+            if self.ws_connection is not None:
+                self.close(e.code, e.reason)
+
+    def _server_port(self, device_id: int, last_port: int | None, resume: bool) -> int | None:
+        """Ekran sunucusunun çalıştığı bilinen port: cihazın sunucudan gelen yayını ya da kullanıcının az önceki müdahalesi. Ekran
+        kaynağı kullanımdaysa ya da müdahale sürdürülüyorsa sunucunun konsol portu. Bilinmiyorsa None: önce kaynak denenir."""
+        running = shared_feed.running_server(device_id)
+        if running is not None:
+            return running[0]
+        if last_port is None and (resume or source_share.in_use(device_id)):
+            return VNC_CONSOLE_PORT
+        return last_port
+
+    async def _started_control(self, device_id: int, device: dict, user: str, port: int | None, resume: bool):
+        """Müdahale açıldı: komut loguna yazılır (sürdürülen bağlantı ikinci kez yazılmaz; bkz. _recent_control)."""
+        self.control = ((user, device_id), port)
+        if not resume:
+            await asyncio.to_thread(_record, device_id, device["name"], user, True)
+
+    async def _control_source(self, device_id: int, device: dict, user: str, env: dict, target: str, resume: bool,
+                              wait_unlock: bool = False) -> bool | None:
+        """Müdahale eklentinin ekran kaynağından (ör. RDP gölge): kaynak konteyner-içi RFB'yi girdi kabul ederek sunar, tarayıcı
+        doğrudan ona bağlanır (düz RFB, loopback — gate/cfilter yok). Oturum yok ya da kaynak açılamadı → False; bilgisayar kilitli
+        (kilit ekranını yalnız ekran sunucusu gösterir) → None. wait_unlock: sunucu yok, kilitliyken de kaynakta kalınır.
+        (Linux fare/dokunmatik kilidi Windows'ta yok.)"""
+        self.stages.tell(step="source", source=self._source_label())
+        await source_share.reserve(device_id)
+        handle = None
+        try:
+            if self.ws_connection is not None:
+                self.opening = asyncio.ensure_future(self._source_open(target, env, True))
+                await asyncio.wait({self.opening})
+                if not self.opening.cancelled():         # on_close: tarayıcı beklemeden kapattı
+                    handle = self.opening.result()
+        finally:
+            self.opening = None
+            if handle is None:
+                source_share.release(device_id)
+        if handle is None:
+            return self.ws_connection is None
+        self._src_handle, self.reserved_id = handle, device_id       # bundan sonra _release_source bırakır
+        paused = bool(getattr(handle, "paused", False))
+        if self.ws_connection is None or (paused and not wait_unlock):
+            self._release_source()
+            return True if self.ws_connection is None else None
+        try:
+            reader, self.writer = await asyncio.open_connection("127.0.0.1", handle.port)
+        except OSError:
+            self._release_source()
+            self.close(4005, "source")
+            return True
+        self.fruitless = 0
+        await self._started_control(device_id, device, user, None, resume)
+        if self.ws_connection is None:
+            return True
+        self.stages.tell(step="", source=getattr(handle, "source", None), paused=paused)
+        self.src_watch = source_share.PauseWatch(
+            handle, lambda p: self.stages.tell(paused=p, step="wait" if p else ""),
+            lambda p: asyncio.ensure_future(self._leave_paused_source(env, target)) if p else None, known=paused)
+        asyncio.ensure_future(self._pump_source(reader))
+        return True
+
+    async def _leave_paused_source(self, env: dict, target: str) -> None:
+        """Müdahale edilen bilgisayar kilitlendi (ya da yönetici izni soruyor): kaynak o ekranı göstermez. Ekran sunucusu yanıt veriyorsa
+        bağlantı ondan sürer (pencere resume ile yeniden bağlanır); vermiyorsa kaynakta kalınır, pencere kilitli olduğunu yazar."""
+        proc = await direct_login.login(self._tunnel(VNC_CONSOLE_PORT, target), env, self.vnc_passwords[0], DIRECT_LOGIN_SECONDS)
+        if proc is not None and proc.returncode is None:
+            proc.kill()
+        if self.ws_connection is None or self.src_watch is None or not self.src_watch.paused:
+            return          # bu arada açıldı ya da bağlantı bitti
+        if proc is not None:
+            self.close(shared_feed.CLOSE_FEED_ENDED, "locked")
+        else:
+            self.stages.tell(step="")
+
+    def _release_source(self) -> None:
+        """Müdahalenin ekran kaynağını bırakır: süreçleri kapanır, yayınlar kaynağı yeniden kullanabilir."""
+        watch, self.src_watch = self.src_watch, None
+        if watch is not None:
+            watch.stop()
+        handle, self._src_handle = self._src_handle, None
+        device_id, self.reserved_id = self.reserved_id, None
+
+        async def done():
+            if handle is not None:
+                await handle.close()
+            if device_id is not None:
+                source_share.release(device_id)
+        if handle is not None or device_id is not None:
+            asyncio.ensure_future(done())
+
+    async def _control_server(self, device_id: int, device: dict, user: str, env: dict, target: str, port: int | None, resume: bool):
+        """Müdahale cihazdaki ekran sunucusundan (Linux: girdi kabul eden x11vnc; Windows: UltraVNC) kendi SSH tüneliyle.
+        port: sunucunun çalıştığı bilinen port — denetim betiği beklenmeden bağlanılır. Hata: FeedRefused."""
+        def prepare():
+            self.stages.tell(step="prepare", source="vnc")
+            return self._start_remote(device_id, device, user, env, target, "view", True)
+
+        if port is not None:
+            self.stages.tell(step="wait" if resume else "login", source="vnc")
+            self.proc, prepared = await direct_login.race(
+                direct_login.login(self._tunnel(port, target), env, self.vnc_passwords[0],
+                                   RESUME_LOGIN_SECONDS if resume else DIRECT_LOGIN_SECONDS),
+                prepare, RESUME_PATIENCE_SECONDS if resume else CONTROL_PATIENCE_SECONDS)
+        else:
+            prepared = await prepare()
         if self.ws_connection is None:  # tarayıcı bu arada kapattı; x11vnc -timeout ile kendisi biter
+            self._kill_proc()
             return
-        await asyncio.to_thread(_record, device_id, device["name"], user, True)
-        # Standart SSH tüneli: stdin/stdout doğrudan x11vnc'nin TCP bağlantısıdır.
-        self.proc = await asyncio.create_subprocess_exec(
-            "sshpass", "-e", "ssh", *_SSH_OPTS, "-W", f"127.0.0.1:{port}", target,
-            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            env=env,
-        )
+        if self.proc is None:
+            port, _dim, self.session_state = prepared
+            self.stages.tell(step="login")
+            self.proc = await asyncio.create_subprocess_exec(
+                *self._tunnel(port, target), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE, env=env)
+            if self.vnc_passwords:
+                # Windows: cihazdaki parolalı sunucuya tam yetki parolasıyla köprü oturum açar; tarayıcıya «güvenlik yok»
+                # sunulur (NoneGate, on_message) — parola tarayıcıya hiç gitmez.
+                try:
+                    await vncauth.upstream_login(self.proc.stdout, self.proc.stdin, self.vnc_passwords[0])
+                except (vncauth.VncAuthError, ConnectionError, OSError) as e:
+                    code, reason = (e.code, e.reason) if isinstance(e, vncauth.VncAuthError) else (4005, "vnc-closed")
+                    log.info("%s: cihazdaki VNC sunucusuna oturum açılamadı: %s", device["name"], reason)
+                    self._kill_proc()
+                    raise shared_feed.FeedRefused(code, reason) from None
+        await self._started_control(device_id, device, user, port, resume)
+        if self.ws_connection is None:
+            self._kill_proc()
+            return
+        self.stages.tell(step="", source="vnc", paused=False)
         if self.vnc_passwords:
-            # Windows: cihazdaki parolalı sunucuya tam yetki parolasıyla köprü oturum açar; tarayıcıya «güvenlik yok»
-            # sunulur (NoneGate, on_message) — parola tarayıcıya hiç gitmez.
-            try:
-                await vncauth.upstream_login(self.proc.stdout, self.proc.stdin, self.vnc_passwords[0])
-            except (vncauth.VncAuthError, ConnectionError, OSError) as e:
-                code, reason = (e.code, e.reason) if isinstance(e, vncauth.VncAuthError) else (4005, "vnc-closed")
-                log.info("%s: cihazdaki VNC sunucusuna oturum açılamadı: %s", device["name"], reason)
-                if self.proc.returncode is None:
-                    self.proc.kill()
-                if self.ws_connection is not None:
-                    self.close(code, reason)
-                return
-            if self.ws_connection is None:
-                self.proc.kill()
-                return
             self.gate = vncauth.NoneGate()
             self.cfilter = vncauth.ClientFilter(vncauth.CONTROL_DROP_ENCODINGS)
             try:
                 await self.write_message(self.gate.greeting(), binary=True)
             except tornado.websocket.WebSocketClosedError:   # tarayıcı tam bu sırada kapattı: olağan son
-                if self.proc.returncode is None:
-                    self.proc.kill()
+                self._kill_proc()
                 return
         elif self.family == "linux":
             await self._start_input_lock(device["name"], env, target)
         asyncio.ensure_future(self._pump(device["name"]))
+
+    def _kill_proc(self) -> None:
+        if self.proc is not None and self.proc.returncode is None:
+            self.proc.kill()
 
     async def _start_input_lock(self, name: str, env: dict, target: str):
         """Müdahale başladı (yalnız Linux): cihazın fare + dokunmatiği kilitlenir, klavye açık kalır; tahtanın ekranında
@@ -577,19 +793,21 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
             pass
         if self.ws_connection is None:
             return
-        short = asyncio.get_running_loop().time() - feed.started < 5
+        short = asyncio.get_running_loop().time() - feed.started < 5 and not feed.moved
         self.close(4005 if short else shared_feed.CLOSE_FEED_ENDED, "feed")
 
     async def _pump(self, name: str):
         """SSH stdout → WebSocket. write_message beklenir: yavaş istemci akışı doğal olarak frenler."""
         proc = self.proc
-        sent = 0
+        sent, began = 0, asyncio.get_running_loop().time()
         try:
             while True:
                 data = await proc.stdout.read(65536)
                 if not data:
                     break
                 sent += len(data)
+                if sent >= NO_PICTURE_BYTES:
+                    self.fruitless = 0
                 await self.write_message(data, binary=True)
         except tornado.websocket.WebSocketClosedError:
             pass
@@ -599,10 +817,16 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
         if self.ws_connection is None:  # istemci kapattı; olağan son
             return
         code, reason = self._close_reason(rc, err)
-        if getattr(self, "session_state", None) and sent < 4096:
+        if sent < NO_PICTURE_BYTES:
+            self.fruitless += 1
+        if self.session_state and sent < NO_PICTURE_BYTES:
             # Oturum yokken sunucu görüntü vermeden kapattı: giriş ekranı yakalanamıyor (ekran kapalı; bkz. opener).
             # Kısa aralıklı yeniden deneme UltraVNC'nin geçici engeline (4012) yol açıyordu.
             code, reason = remote.CLOSE_NO_SESSION, "nodisplay"
+        elif code == 1000 and self.vnc_passwords:
+            # Windows'ta sunucunun kapatması: konsola başka oturum geldi (parola yazıldı), sunucu orada yeniden açılıyor. Hemen
+            # kapandıysa eski oturumdaki kapanmakta olan sürece bağlanılmıştır; pencere kısa arayla yeniden dener.
+            code, reason = (4005, "vnc-closed") if asyncio.get_running_loop().time() - began < 2 else (shared_feed.CLOSE_FEED_ENDED, "logon")
         if code != 1000:
             log.info("%s: akış bitti (çıkış %s, %d bayt): %s", name, rc, sent, err[-200:])
         self.close(code, reason)
@@ -652,6 +876,8 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
     def _leave(self):
         feed, self.feed = self.feed, None
         if feed is not None:
+            if self.listener is not None:
+                feed.stages.unlisten(self.listener)
             if self.writer is not None:
                 feed.untrack(self.writer)
                 self.writer.close()
@@ -663,16 +889,17 @@ class ScreenSocket(tornado.websocket.WebSocketHandler):
         if self.counted:
             self.counted = False
             _streams -= 1
-        proc = self.proc
-        if proc and proc.returncode is None:
-            proc.kill()  # SSH kapanınca cihazdaki x11vnc stdin'i kapanır ve kendiliğinden çıkar
-        src, self._src_handle = self._src_handle, None
-        if src is not None:
-            # Müdahalede açık eklenti ekran kaynağı yolu: kaynak düz RFB'yi feed'siz sunduğundan writer'ı _leave kapatmaz;
-            # burada kapatıp ssh -L + kaynak süreçlerini öldür (paylaşılan yayında ise süreçler feed.stop/extra_procs ile ölür).
-            if self.writer is not None and not self.writer.is_closing():
-                self.writer.close()
-            asyncio.ensure_future(src.close())
+        self._kill_proc()  # SSH kapanınca cihazdaki x11vnc stdin'i kapanır ve kendiliğinden çıkar
+        if self.control is not None:
+            now = asyncio.get_running_loop().time()
+            for key in [k for k, last in _recent_control.items() if now - last.ended >= RESUME_WINDOW_SECONDS]:
+                del _recent_control[key]
+            _recent_control[self.control[0]] = RecentControl(now, self.control[1], self.fruitless)
+        if self.opening is not None:
+            self.opening.cancel()    # yarım kalan davet tek yeri tutmasın: önizleme aynı kaynağı hemen kullanabilsin
+        if self._src_handle is not None and self.writer is not None and not self.writer.is_closing():
+            self.writer.close()      # kaynak düz RFB'yi yayınsız sunduğundan bağlantıyı _leave kapatmaz
+        self._release_source()
         self._release_input_lock()
 
 

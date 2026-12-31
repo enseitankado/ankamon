@@ -1,0 +1,92 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Özgür Koca <ozgurkoca@gmail.com>
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+/* Ekran kutucuğunun bağlantı durumu ve başlığın sağ ucu (kullanıcı isteği 2026-12-31; bkz. tile-link.js, index.html Tile). */
+
+/* Perde: müdahale hazırlanırken ve kopan müdahale sürdürülürken son görüntü bulanıklaşır, ortada dönen halka ve yapılan iş yazar.
+   Bulanıklık görüntünün o an canlı olmadığını söyler; önizlemenin düşük çözünürlüğü de göze batmaz. */
+.tile .tl-veil { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; padding: 8px;
+  container-type: size; pointer-events: none; color: #fff; opacity: 1; transition: opacity .2s ease-out; }
+.tile .tl-veil[data-closing] { opacity: 0; }
+.tile .tl-veil[hidden] { display: none; }
+@starting-style { .tile .tl-veil { opacity: 0; } }
+.tile .tl-veil[data-look="card"] { background: rgba(6, 12, 20, .5); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.tile .tl-veil[data-look="lock"] { background: rgba(0, 0, 0, .82); }
+.tile .tl-veil[data-look="pill"] { align-items: flex-start; }
+
+.tile .tl-card { display: flex; align-items: center; gap: 14px; max-width: 100%; min-width: 0; line-height: 1.35; }
+.tile .tl-veil[data-look="card"] .tl-card { padding: 14px 22px 14px 18px; border-radius: 10px; background: rgba(20, 28, 40, .94);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .45); }
+.tile .tl-veil[data-look="pill"] .tl-card { gap: 8px; padding: 4px 14px 4px 8px; border-radius: 999px; background: rgba(20, 28, 40, .88); }
+.tile .tl-text { min-width: 0; }
+.tile .tl-veil[data-look="lock"] .tl-text { text-align: center; text-wrap: balance; }
+.tile .tl-text b { display: block; font-size: 15px; font-weight: 600; }
+.tile .tl-step { font-size: 13px; color: #c3ced9; }
+/* Sayı değiştikçe kart daralıp genişlemesin. */
+.tile .tl-time { margin-left: 6px; font-size: 13px; color: #8fa1b3; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tile .tl-time:empty { display: none; }
+.tile .tl-veil[data-look="pill"] :is(.tl-step, .tl-time) { display: none; }
+.tile .tl-veil[data-look="pill"] .tl-text b { font-size: 13px; }
+
+/* Süresi bilinmeyen iş: değersiz <progress> (ekran okuyucu «sürüyor» der), görünüşü dönen halka. */
+.tile .tl-ring { appearance: none; -webkit-appearance: none; flex: none; box-sizing: border-box; width: 32px; height: 32px; margin: 0;
+  border: 3px solid rgba(255, 255, 255, .22); border-top-color: #6af; border-radius: 50%; background: none; overflow: hidden;
+  forced-color-adjust: none; animation: whoami-job-spin .9s linear infinite; }
+.tile .tl-ring[hidden] { display: none; }
+.tile .tl-ring::-webkit-progress-bar { background: none; }
+.tile .tl-ring::-webkit-progress-value { background: none; }
+.tile .tl-ring::-moz-progress-bar { background: none; }
+.tile .tl-veil[data-look="pill"] .tl-ring { width: 16px; height: 16px; border-width: 2px; }
+
+/* Kutucuğun içinde (kullanıcı özel boyut verdiyse) açılan müdahale ve küçük salonlar. */
+@container (max-width: 330px) or (max-height: 150px) {
+  .tile .tl-card { gap: 9px; }
+  .tile .tl-veil[data-look="card"] .tl-card { padding: 8px 12px 8px 10px; border-radius: 8px; }
+  .tile .tl-ring { width: 22px; height: 22px; border-width: 2.5px; }
+  .tile .tl-text b { font-size: 13px; }
+  .tile :is(.tl-step, .tl-time) { font-size: 11.5px; }
+}
+@container (max-width: 190px) or (max-height: 80px) {
+  .tile .tl-step { display: none; }
+}
+
+/* Başlıktaki nokta: bağlantı kurulurken ya da yenilenirken dönen halka. */
+.tile.tl-busy .title .dot { box-sizing: border-box; width: 10px; height: 10px; margin: 0 -1px; border: 2px solid #6af; border-right-color: transparent;
+  background: none; animation: whoami-job-spin .9s linear infinite; }
+/* Görüntüsü henüz olmayan kutucuk: «Bağlanıyor…» yazısının yanında da. */
+.tile.tl-busy:not(.live) .msg::before { content: ""; flex: none; box-sizing: border-box; width: 16px; height: 16px; margin-right: 8px;
+  border: 2px solid rgba(255, 255, 255, .2); border-top-color: #6af; border-radius: 50%; animation: whoami-job-spin .9s linear infinite; }
+.tile.control.tl-busy .msg { display: none; }
+/* Fare ve klavye henüz cihaza gitmiyor. */
+.tile.control.tl-busy .view, .tile.control.tl-busy .view * { cursor: progress !important; }
+/* Kilitli bilgisayarın siyah görüntüsü «güç tasarrufu» sayılmasın. */
+.tile.tl-locked :is(.sleep, .logon) { display: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tile .tl-ring, .tile.tl-busy .title .dot, .tile.tl-busy .msg::before { animation-duration: 2.4s; }
+  .tile .tl-veil { transition-duration: .05s; }
+}
+
+/* Donmuş kare katmanının arkasındaki kopya: canlı tuval dururken altında kalır (bkz. Tile.keepFrame). */
+.tile .view > .screen { isolation: isolate; }
+.tile .view > .screen > .frozen { z-index: -1; }
+
+/* Başlık: takma adın hemen sağında eklenti yeri (bkz. registerTileTitle), kalan boşluk onun; dar kutucukta önce ad kısalır. */
+.tile .title { container: tile-title / inline-size; }
+.tile .title .name { flex: 0 1 auto; min-width: 0; }
+.tile .title .tl-slot { flex: 1 0 auto; display: flex; align-items: center; gap: 4px; }
+
+/* Küçült: müdahaledeki, tam ekrandaki ya da kenarından boyutlandırılmış kutucuk önizlemedeki yerine ve ortak boya döner. */
+.tile .title button.tile-home { display: inline-flex; align-items: center; justify-content: center; align-self: stretch; min-width: 26px; margin: -2px 0; }
+.tile .title button.tile-home svg { display: block; width: 12px; height: 12px; }
+.tile .title button.tile-home[aria-disabled="true"], .tile .title button.tile-home[aria-disabled="true"]:hover { opacity: .35; color: #ccc; cursor: default; }
+.tile .title button.tile-home:focus-visible { outline: 2px solid #6af; outline-offset: -2px; }
+/* Dar kutucuk: ada ve düğmelere yer kalsın. */
+@container tile-title (max-width: 260px) {
+  .tile .title button.ctl .lb { display: none; }
+}
+@container tile-title (max-width: 200px) {
+  .tile .title button.tile-home[aria-disabled="true"] { display: none; }
+}

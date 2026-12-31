@@ -645,7 +645,8 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         rbk: !!user && (user.is_admin || user.features.includes("devices.removable_backup")),
         disks: ankamon.ui.devices.DiskIconMenu.uses(user),
         wifi: this.wifiOnFamilies(user),
-        chat: ankamon.ui.chat.Window.openIds(), win: true };
+        chat: ankamon.ui.chat.Window.openIds(), win: true,
+        accent: qx.theme.manager.Color.getInstance().resolve("primary") };   // eklentilerin başlıktaki simgeleri temanın renginde
       ankamon.ext.Extensions.handle("screen.previewFlags", spec, user);
       const hash = btoa(unescape(encodeURIComponent(JSON.stringify(spec))));
       const caption = list.length > 1 ? `Ekranlar (${list.length} cihaz)`

@@ -53,6 +53,10 @@ büyük basamakta açık bir önizleme yayını varsa küçük kutucuk (alt grup
 süreç açtırmaz, ona katılır; tarayıcı görüntüyü kutuya sığdırır. Büyük basamak sonradan açılırsa küçüğün izleyicileri 4010 ile
 ona geçer ve küçük yayın kapanır: bir cihazın aynı anda tek önizleme yayını olur. Yetki yayında değil bağlantıda denetlenir: her izleyici
 kendi oturumuyla nginx auth_request'ten geçer, sonradan yetkisi alınanı scope_guard.py ayırır.
+
+Eklentinin ekran kaynağı (ör. RDP gölge) da cihaz başına tektir ve yayınlar onu paylaşır (source_share.py): cihazın önizlemesi ile
+büyük penceresi iki yayındır ama tek kaynağa bağlanır. Kaynak durunca (bilgisayar kilitlendi) ya da sürünce yayın kendini öbür yoldan
+yeniler (ScreenFeed.renew). Yayın kurulurken yapılan iş bekleyen pencerelere adım adım bildirilir (link_stage.py).
 """
 
 from __future__ import annotations
@@ -63,7 +67,7 @@ import os
 import re
 import resource
 
-from . import remote, vncauth
+from . import link_stage, remote, vncauth
 
 log = logging.getLogger("ankamon.screen.shared")
 
@@ -117,9 +121,11 @@ async def _until_first_ends(*directions) -> None:
 class ScreenFeed:
     """(cihaz, profil) başına tek yayın. start(): cihazda x11vnc + SSH tüneli + yerel çoğaltıcı."""
 
-    def __init__(self, key: tuple[int, str], name: str):
+    def __init__(self, key: tuple[int, str], name: str, opener=None, measure=None, renewing: bool = False):
         self.key = key
         self.name = name
+        self.opener, self.measure = opener, measure      # bkz. join; yayın kendini bunlarla yeniler (renew)
+        self.renewing = renewing                         # açık bir yayının yerine kuruluyor
         self.ready: asyncio.Future = asyncio.get_running_loop().create_future()
         self.port: int | None = None           # çoğaltıcının izleyicilere açık yerel portu
         self.viewers = 0
@@ -128,11 +134,16 @@ class ScreenFeed:
         self._server: asyncio.base_events.Server | None = None
         self._reflector: asyncio.subprocess.Process | None = None
         self._tunnels: set[asyncio.subprocess.Process] = set()
-        self._extra_procs: list = []   # eklenti ekran kaynağı yolu (ör. RDP gölge): kaynağın süreçleri (bkz. start local_upstream); yayın kapanınca öldürülür
         self._linger: asyncio.TimerHandle | None = None
         self._writers: set[asyncio.StreamWriter] = set()
         self.login_error: vncauth.VncAuthError | None = None
         self.source: tuple[int, str | None, str | None] | None = None   # yayının kurulduğu (port, çözünürlük, oturum durumu)
+        self.stages = link_stage.Stages()
+        # Eklentinin ekran kaynağı (bkz. source_share.Share.attach): yayın kaynaktan mı geliyor, kurulurken kaynak duraklamış mıydı.
+        self.share = None
+        self.on_source = False
+        self.pause_seen = False
+        self.moved = False             # bozulmadı, yerini yenisi aldı: izleyiciler beklemeden yeniden bağlanır
 
     def outdated(self, port: int, dim: str | None, session: str | None) -> bool:
         """Cihazda yeniden ölçülen durum yayının kurulduğundan farklı mı. Ölçülemeyen çözünürlük (monitör uyuyunca Windows
@@ -140,32 +151,57 @@ class ScreenFeed:
         old_port, old_dim, old_session = self.source
         return (port, session) != (old_port, old_session) or (dim is not None and dim != old_dim)
 
+    def renew(self) -> None:
+        """Yayını aynı açıcıyla yeniden kurar (kaynağın durumu değişti; bkz. source_share.Share): yenisi hazır olunca izleyiciler
+        ona geçer, kurulamazsa bu yayın sürer. Kurulmakta olan ya da yerine yenisi kurulan yayın yenilenmez: kurulan, hazır olunca
+        kaynağın durumuna kendisi bakar (bkz. _open)."""
+        if self.opener is not None and not self.ended and self.ready.done() and _feeds.get(self.key) is self:
+            _open(self.key, self.name, self.opener, self.measure, self)
+
+    def rest(self) -> None:
+        """İzleyici kalmadı: LINGER_SECONDS içinde kimse katılmazsa yayın kapanır."""
+        if self._linger is None and not self.ended:
+            self._linger = asyncio.get_running_loop().call_later(LINGER_SECONDS, lambda: asyncio.ensure_future(_expire(self)))
+
+    def wake(self) -> None:
+        if self._linger is not None:
+            self._linger.cancel()
+            self._linger = None
+
     async def start(self, upstream, wait_ms: int, dim: str | None, ssh_argv: list[str] | None, env: dict,
                     vnc_password: str | None = None, scale: str | None = None, session: str | None = None,
-                    local_upstream: int | None = None, extra_procs: list | None = None,
-                    source_label: str | None = None) -> None:
+                    local_upstream: int | None = None, source_label: str | None = None,
+                    upstream_proc: asyncio.subprocess.Process | None = None) -> None:
         """upstream: cihazdaki VNC sunucusunun portu. ssh_argv: `ssh -W 127.0.0.1:<port> hedef` komutu.
         vnc_password: cihazdaki sunucu parolalıysa (Windows UltraVNC) tünel cihaza bu parolayla oturum açar, çoğaltıcıya
         «güvenlik yok» sunar (bkz. vncauth.py). scale: çoğaltıcının küçültmesi (x11vnc -scale; Windows'ta sunucu
         küçültmediğinden önizleme kutucukları burada küçültülür).
         local_upstream: eklenti ekran kaynağı yolu (ör. RDP gölge) — çoğaltıcı cihaza değil, bu konteyner-içi RFB portuna
-        (kaynak sunar) bağlanır; ssh tüneli ve VNC oturumu kurulmaz. extra_procs: o yolun süreçleri; biri çıkınca ya da yayın
-        kapanınca öldürülür (kaynağı veren eklenti: ör. ext/windows/worker/rdp_shadow.py).
+        (kaynak sunar) bağlanır; ssh tüneli ve VNC oturumu kurulmaz. Kaynağın süreçleri ortak bağlantınındır (source_share.py).
+        upstream_proc: ssh_argv ile açılmış, parolayla oturumu açık bağlantı (bkz. direct_login.py) — tünel yenisini açmaz, bunu kullanır.
         source_label: görüntünün o anki kaynağı (ör. "rdp" / "vnc") — masaüstü adına "-src:<ad>" olarak girer; tarayıcıya
         hangi yolla geldiğini bildirir (bkz. remote.desktop_name). Çekirdek adı yalnız taşır, anlamını bilmez."""
         self.source = (upstream, dim, session)
-        self._extra_procs = extra_procs or []
+        self.on_source = local_upstream is not None
+        ready_proc = upstream_proc
+        if ready_proc is not None:
+            self._tunnels.add(ready_proc)      # çoğaltıcı hiç bağlanmazsa stop() kapatsın
 
         async def tunnel(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
             # Yerel uca yalnız çoğaltıcı bağlanır (tek bağlantı; cihazdaki x11vnc -once).
-            proc = await asyncio.create_subprocess_exec(
-                *ssh_argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL, env=env)
-            self._tunnels.add(proc)
+            nonlocal ready_proc
+            proc, ready_proc = ready_proc, None
+            logged_in = proc is not None
+            if proc is None:
+                proc = await asyncio.create_subprocess_exec(
+                    *ssh_argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL, env=env)
+                self._tunnels.add(proc)
             cfilter = None
             if vnc_password is not None:
                 try:
-                    await vncauth.upstream_login(proc.stdout, proc.stdin, vnc_password)
+                    if not logged_in:
+                        await vncauth.upstream_login(proc.stdout, proc.stdin, vnc_password)
                     rest = await vncauth.serve_none(reader, writer)
                     cfilter = vncauth.ClientFilter()
                     if rest:
@@ -207,10 +243,8 @@ class ScreenFeed:
             local = self._server.sockets[0].getsockname()[1]
         else:
             # Eklenti ekran kaynağı yolu: çoğaltıcı doğrudan kaynağın konteyner-içi RFB portuna bağlanır (ssh tüneli/VNC oturumu
-            # yok). Kaynak çıkınca (oturum bitti, bağlantı koptu) çoğaltıcı son kareyi sonsuza dek sunmasın: süreci izle, çıkınca yayını kapat.
+            # yok). Kaynak çıkınca (oturum bitti, bağlantı koptu) yayını ortak bağlantı kapatır (source_share.Share._watch_exit).
             local = local_upstream
-            if self._extra_procs:
-                asyncio.ensure_future(self._watch_upstream(self._extra_procs[-1]))
         argv = ["x11vnc", "-reflect", f"127.0.0.1:{local}", "-localhost", "-shared", "-forever", "-viewonly",
                 "-nopw", "-norc", "-nosel", "-nobell", "-q", "-wait", str(wait_ms), "-defer", str(wait_ms)]
         name = remote.desktop_name(dim, session, source_label)
@@ -258,17 +292,6 @@ class ScreenFeed:
             log.info("%s: paylaşılan yayın bitti (%s, %d izleyici)", self.name, self.key[1], self.viewers)
         await self.stop()
 
-    async def _watch_upstream(self, proc) -> None:
-        """Eklenti ekran kaynağı yolunda kaynağın sürecini izler: çıkınca (oturum bitti, bağlantı koptu, ilk kare gelmedi)
-        yayın kapanır — çoğaltıcı tek başına bunu fark edip son kareyi sonsuza dek sunmaktan vazgeçmez (bkz. _watch yorumu)."""
-        try:
-            await proc.wait()
-        except ProcessLookupError:
-            return
-        if not self.ended:
-            log.info("%s: ekran kaynağı bitti, paylaşılan yayın kapanıyor (%s)", self.name, self.key[1])
-            await self.stop()
-
     def track(self, writer: asyncio.StreamWriter) -> None:
         self._writers.add(writer)
 
@@ -279,19 +302,15 @@ class ScreenFeed:
         if self.ended:
             return
         self.ended = True
-        if self._linger:
-            self._linger.cancel()
+        self.wake()
         if self._reflector and self._reflector.returncode is None:
             self._reflector.kill()
         for proc in list(self._tunnels):
             if proc.returncode is None:
                 proc.kill()
-        for proc in self._extra_procs:   # eklenti ekran kaynağı yolunun süreçleri (bkz. start extra_procs)
-            if proc.returncode is None:
-                try:
-                    proc.kill()
-                except ProcessLookupError:
-                    pass
+        share, self.share = self.share, None
+        if share is not None:            # kaynağı başka yayın da kullanmıyorsa kapanır
+            share.detach(self)
         if self._server:
             self._server.close()
         for w in list(self._writers):   # izleyicilerin çoğaltıcıya bağlantısı: köprü 4010 ile kapatır
@@ -337,18 +356,28 @@ def _smaller_previews(key: tuple[int, str]) -> list[ScreenFeed]:
     return [feed for feed in feeds if feed is not None and feed.ready.done() and not feed.ended]
 
 
+def running_server(device_id: int) -> tuple[int, str | None, str | None] | None:
+    """Cihazın ekran sunucusundan şu an görüntü alan bir yayını varsa onun (port, çözünürlük, oturum durumu)su: sunucu çalışıyor
+    demektir, ikinci yayın ve müdahale denetim betiğini beklemeden bağlanabilir (bkz. direct_login.py)."""
+    for (device, _profile), feed in _feeds.items():
+        if device == device_id and feed.ready.done() and not feed.ended and not feed.on_source and feed.source:
+            return feed.source
+    return None
+
+
 def _open(key: tuple[int, str], name: str, opener, measure=None, old: ScreenFeed | None = None) -> ScreenFeed:
     """Yeni yayını kurmaya başlar (sonuç feed.ready). old: yerine geçtiği açık yayın — yenisi hazır olunca kapanır, kurulamazsa
     yerinde kalır. measure: bkz. _recheck."""
-    feed = ScreenFeed(key, name)
+    feed = ScreenFeed(key, name, opener, measure, renewing=old is not None)
+    # Kendini yenileyen yayını kimse beklemez, bekleyen pencere de kapanmış olabilir: kurulamama hatası log'a «never retrieved» düşmesin.
+    feed.ready.add_done_callback(lambda ready: ready.cancelled() or ready.exception())
     _feeds[key] = feed
 
     async def run():
         try:
             await opener(feed)
         except FeedRefused as e:
-            _forget(feed)
-            feed.ended = True
+            await feed.stop()          # kurulamadan bırakılan ortak kaynak da kapansın
             feed.ready.set_exception(e)
         except Exception as e:  # noqa: BLE001 — beklenmeyen hata da bekleyenleri bırakmasın
             log.exception("%s: paylaşılan yayın kurulamadı", name)
@@ -356,15 +385,18 @@ def _open(key: tuple[int, str], name: str, opener, measure=None, old: ScreenFeed
             feed.ready.set_exception(FeedRefused(4005, type(e).__name__))
         else:
             feed.ready.set_result(True)
-            if old is not None:
-                await old.stop()   # tazelendi: eskisindeki izleyiciler 4010 ile yenisine geçer
-            for smaller in _smaller_previews(feed.key):
-                await smaller.stop()
+            feed.rest()            # bekleyen izleyici join()'de iptal eder; kimse gelmezse yenilenen yayın açık kalmasın
+            for replaced in ([old] if old is not None else []) + _smaller_previews(feed.key):
+                replaced.moved = True
+                await replaced.stop()   # tazelendi: eskisindeki izleyiciler 4010 ile yenisine geçer
             if measure is not None and feed.source and feed.source[2]:
                 asyncio.ensure_future(_recheck(feed, opener, measure))
+            if feed.share is not None and not feed.share.fits(feed):
+                feed.renew()       # kurulurken kaynağın durumu değişti (kilitlendi / kilit açıldı)
             return
         if old is not None and not old.ended:
             _feeds.setdefault(key, old)   # izleyicileri duruyor: yeni gelen ona katılsın, akış sınırına sayılsın
+            old.stages.tell(step="")
 
     asyncio.ensure_future(run())
     return feed
@@ -398,10 +430,12 @@ async def _recheck(feed: ScreenFeed, opener, measure) -> None:
         return         # yenisi gerekiyorsa kendi denetimini kurdu
 
 
-async def join(device_id: int, profile: str, fresh: bool, name: str, opener, alone: bool = False, measure=None) -> ScreenFeed:
+async def join(device_id: int, profile: str, fresh: bool, name: str, opener, alone: bool = False, measure=None,
+               listener: link_stage.Listener | None = None) -> ScreenFeed:
     """Yayına izleyici olarak katılır (yoksa kurar). opener(feed): yayını başlatan eşyordam (bkz. __main__);
     basamak feed.key[1]'dir (istenenden büyük olabilir — bkz. _shared_key). measure: konsolda oturum yokken durumu
-    yeniden ölçen eşyordam (bkz. _recheck).
+    yeniden ölçen eşyordam (bkz. _recheck). listener: yayının adımlarını izleyen pencere (link_stage.py) — ayrılırken
+    feed.stages.unlisten ile bırakılır.
 
     Hata: FeedRefused. Dönen yayından ayrılırken leave() çağrılmalı.
     """
@@ -412,22 +446,22 @@ async def join(device_id: int, profile: str, fresh: bool, name: str, opener, alo
         old, feed = feed, None
     if feed is None or feed.ended:
         feed = _open(key, name, opener, measure, old)
+    if listener is not None:
+        feed.stages.listen(listener)
     await asyncio.shield(feed.ready)
     feed.viewers += 1
-    if feed._linger:
-        feed._linger.cancel()
-        feed._linger = None
+    feed.wake()
     return feed
 
 
 def leave(feed: ScreenFeed) -> None:
     feed.viewers -= 1
-    if feed.viewers <= 0 and not feed.ended:
-        loop = asyncio.get_running_loop()
-        feed._linger = loop.call_later(LINGER_SECONDS, lambda: asyncio.ensure_future(_expire(feed)))
+    if feed.viewers <= 0:
+        feed.rest()
 
 
 async def _expire(feed: ScreenFeed) -> None:
-    if feed.viewers <= 0:
+    feed.wake()
+    if feed.viewers <= 0 and not feed.ended:
         log.info("%s: paylaşılan yayın kapatıldı (izleyici kalmadı, %s)", feed.name, feed.key[1])
         await feed.stop()
