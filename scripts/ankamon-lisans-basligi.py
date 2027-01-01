@@ -26,8 +26,13 @@
 
 """Ankamon lisans başlığı aracı: dosyalara AGPL-3.0-or-later SPDX/telif başlığı ekler ya da denetler.
 
-    ankamon-lisans-basligi.py --ekle    [dosya…]   başlıksız dosyalara başlık ekler (dosya yoksa: tüm git dosyaları)
-    ankamon-lisans-basligi.py --denetle [dosya…]   başlıksız dosya varsa listeler, çıkış kodu 1 (pre-commit/CI)
+    ankamon-lisans-basligi.py --ekle    [dosya…]   başlıksız dosyaya başlık, yalnız telif satırı eksik olana o satırı
+                                                   ekler (dosya yoksa: tüm git dosyaları)
+    ankamon-lisans-basligi.py --denetle [dosya…]   başlığı, telif satırı eksik ya da lisansı yanlış dosya varsa nedeniyle
+                                                   listeler, çıkış kodu 1 (pre-commit/CI)
+
+Dosya başlığında GitHub'daki `reuse lint`in reddettiği her şeyi denetim de reddeder (kullanıcı isteği 2027-01-01): eskiden
+yalnız lisans satırının varlığına bakıyordu, telifi eksik ya da lisansı yanlış dosya ancak GitHub'da düşüyordu.
 
 Neden ayrı araç: `reuse annotate` Türkçe tam bildirimi, PHP'de `<?php`'den sonra, HTML'de doctype'tan sonra,
 Dockerfile ayrıştırıcı yönergesinden (`# syntax=`) sonra yerleştirme ve ";" yorumlu ini dosyaları gibi
@@ -54,6 +59,14 @@ ANKAMON_TELIF_SAHIBI = "Özgür Koca <ozgurkoca@gmail.com>"
 ANKAMON_DEPO_URL = os.environ.get("ANKAMON_DEPO_URL", "https://github.com/enseitankado/ankamon")
 ANKAMON_SPDX = "AGPL-3.0-or-later"
 ANKAMON_TAM_BASLIK_ESIGI = 40  # satır; daha kısa yardımcı dosyalar kısa başlık alır
+ANKAMON_BASLIK_ALANI = 40  # satır; başlık dosyanın başında aranır
+
+# `reuse lint` 6.2'nin telif ve lisans satırı kalıpları (copyright.py, extract.py); yoksayma bloğu da onunki gibi atlanır.
+_TELIF_SATIRI = re.compile(
+    r"(?:SPDX-(?:File|Snippet)CopyrightText:|Copyright(?:[ \t]*(?:©|\([Cc]\))|(?=\s))|©)[ \t]*(\S.*)")
+_LISANS_SATIRI = re.compile(r"SPDX-License-Identifier:[ \t]*(.*?)[ \t]*(?:\*/|-->)?[ \t]*$")
+_YOKSAYILAN_BLOK = re.compile(r"REUSE-Ignore[S]tart.*?(?:REUSE-Ignore[E]nd|\Z)", re.S)  # [E]: bu satır bloğu kapatmasın
+_BASLIK_YOK, _TELIF_YOK = "başlık yok", "telif satırı yok"
 
 ANKAMON_TAM_BILDIRIM = """\
 Bu program özgür yazılımdır: Free Software Foundation tarafından yayımlanan
@@ -91,7 +104,7 @@ def ankamon_yorum_bicimi(yol):
     if ad in _NOKTALI_VIRGUL_DOSYALAR:
         return _NOKTALI_VIRGUL
     # .mjs/.cjs: ES/CommonJS modülü — JS yorumu (ör. ext/mimari geliştirme sunucusu ve testleri). .c/.h: C (ör.
-    # ext/windows/screen/golge-rdp.c — RDP gölge köprüsü); C ailesi blok yorumu, denetim SPDX satırının varlığına bakar.
+    # ext/windows/screen/golge-rdp.c — RDP gölge köprüsü); C ailesi blok yorumu; denetim yorum biçimine bakmaz.
     if uz in (".js", ".mjs", ".cjs", ".css", ".php", ".c", ".h"):
         return _C_BLOK
     if uz in (".sql", ".lua"):  # .lua: ör. ext/windows log istemcisi süzgeci
@@ -123,8 +136,8 @@ def ankamon_lisans_metni_mi(yol):
 
 
 def _kalip_eslesir(yol, kalip):
-    # REUSE "**" = alt dizinler dahil; fnmatch "*" zaten "/" geçer, yeterli.
-    return fnmatch.fnmatch(yol, kalip.replace("**", "*"))
+    # REUSE "**" = alt dizinler dahil ("**/*.json" kökteki dosyayı da kapsar); fnmatch "*" zaten "/" geçer, yeterli.
+    return fnmatch.fnmatch(yol, kalip.replace("**/", "*").replace("**", "*"))
 
 
 def ankamon_telif_yili(kok, yol):
@@ -156,8 +169,55 @@ def ankamon_baslik_metni(bicim, tam, yil):
     return [(bicim + " " + s).rstrip() for s in govde]
 
 
-def ankamon_baslik_var_mi(metin):
-    return "SPDX-License-Identifier:" in "\n".join(metin.split("\n")[:40])
+def ankamon_telif_ve_lisanslar(satirlar):
+    """Satırlardaki telif bildirimleri ve lisans ifadeleri; ikisini birden taşıyan satırı reuse yalnız telif sayar."""
+    telifler, lisanslar = [], []
+    for satir in satirlar:
+        if telif := _TELIF_SATIRI.search(satir):
+            telifler.append(telif[1])
+        elif lisans := _LISANS_SATIRI.search(satir):
+            lisanslar.append(lisans[1])
+    return telifler, lisanslar
+
+
+def _metni_olmayan_lisanslar(kok, ifade):
+    """İfadede geçip metni LICENSES/ altında durmayan lisanslar («MIT OR Apache-2.0» iki lisanstır); bizimki aranmaz."""
+    return [k for k in re.findall(r"[^\s()]+", ifade) or [""] if k not in ("AND", "OR", "WITH", ANKAMON_SPDX)
+            and not os.path.isfile(os.path.join(kok, "LICENSES", k + ".txt"))]
+
+
+def ankamon_baslik_kusurlari(kok, metin):
+    """Başlıkta eksik ya da yanlış olanlar; başlık tamamsa boş liste.
+
+    Kendi dosyamız yalnız AGPL-3.0-or-later olur. Başka lisans, telif satırı başkasının olan ve lisansının metni LICENSES/
+    altında duran dosyada geçerlidir (ör. ui/IconSet.js: Fluent-icon-theme'in çizimleri, GPL-3.0-only)."""
+    satirlar = _YOKSAYILAN_BLOK.sub("", metin).split("\n")
+    telifler, lisanslar = ankamon_telif_ve_lisanslar(satirlar[:ANKAMON_BASLIK_ALANI])
+    if not lisanslar:
+        return [_BASLIK_YOK]
+    kusurlar = [] if telifler else [_TELIF_YOK]
+    bizim = all(ANKAMON_TELIF_SAHIBI.split(" <")[0] in t for t in telifler)
+    for lisans in lisanslar:
+        if bizim and lisans != ANKAMON_SPDX:
+            kusurlar.append(f"lisansı «{lisans}», «{ANKAMON_SPDX}» olmalı")
+        elif yok := _metni_olmayan_lisanslar(kok, lisans):
+            kusurlar.append(f"«{', '.join(yok)}» lisansının metni LICENSES/ altında yok")
+    # Gövdede geçen lisans satırını da (ör. başlık üreten betik, sınama örneği) reuse dosyanın lisansı sayar.
+    for lisans in ankamon_telif_ve_lisanslar(satirlar[ANKAMON_BASLIK_ALANI:])[1]:
+        if _metni_olmayan_lisanslar(kok, lisans):
+            kusurlar.append(f"gövdesinde «{lisans}» lisans satırı geçiyor, örnek ya da üretilecek başlıksa "
+                            "REUSE-Ignore" "Start … REUSE-Ignore" "End arasına alın")
+    return kusurlar
+
+
+def _eklenecek_telif_satiri(lisans_satiri, yil):
+    """Lisans satırının üstüne girecek telif satırı, aynı yorum biçiminde; satır yalın yorum değilse None: elle yazılır."""
+    onek = lisans_satiri.partition("SPDX-License-Identifier:")[0]
+    telif, isaret = f"{onek}SPDX-FileCopyrightText: {yil} {ANKAMON_TELIF_SAHIBI}", onek.strip()
+    if isaret in ("#", ";", "--", "//", "*", ""):
+        return telif
+    kapanis = {"/*": " */", "/**": " */", "<!--": " -->"}.get(isaret)
+    return telif + kapanis if kapanis else None
 
 
 def _ekleme_noktasi(yol, satirlar):
@@ -178,22 +238,32 @@ def _ekleme_noktasi(yol, satirlar):
 
 
 def ankamon_baslik_ekle(kok, yol):
+    """Eksik başlığı ya da telif satırını yazar; eklenenin adını döndürür (bir şey eklenmediyse None)."""
     tam_yol = os.path.join(kok, yol)
     with open(tam_yol, encoding="utf-8") as fh:
         metin = fh.read()
-    if ankamon_baslik_var_mi(metin):
-        return False
-    bicim = ankamon_yorum_bicimi(yol)
-    satirlar = metin.split("\n")
-    tam = (os.path.splitext(yol)[1] in _TAM_BASLIK_UZANTILAR and not yol.startswith("actions/")
-           and len(satirlar) >= ANKAMON_TAM_BASLIK_ESIGI)
-    baslik = ankamon_baslik_metni(bicim, tam, ankamon_telif_yili(kok, yol))
-    i = _ekleme_noktasi(yol, satirlar)
-    ayirici = [""] if len(satirlar) > i and satirlar[i].strip() else []
-    satirlar[i:i] = baslik + ayirici
+    kusurlar, satirlar = ankamon_baslik_kusurlari(kok, metin), metin.split("\n")
+    if kusurlar == [_TELIF_YOK]:  # lisansı başka olan dosya başkasının olabilir: ona bizim telifimiz yazılmaz
+        i = next(n for n, s in enumerate(satirlar) if _LISANS_SATIRI.search(s))
+        telif = _eklenecek_telif_satiri(satirlar[i], ankamon_telif_yili(kok, yol))
+        if telif is None:
+            return None
+        satirlar.insert(i, telif)
+        eklenen = "telif satırı"
+    elif kusurlar == [_BASLIK_YOK]:
+        bicim = ankamon_yorum_bicimi(yol)
+        tam = (os.path.splitext(yol)[1] in _TAM_BASLIK_UZANTILAR and not yol.startswith("actions/")
+               and len(satirlar) >= ANKAMON_TAM_BASLIK_ESIGI)
+        baslik = ankamon_baslik_metni(bicim, tam, ankamon_telif_yili(kok, yol))
+        i = _ekleme_noktasi(yol, satirlar)
+        ayirici = [""] if len(satirlar) > i and satirlar[i].strip() else []
+        satirlar[i:i] = baslik + ayirici
+        eklenen = "başlık"
+    else:
+        return None
     with open(tam_yol, "w", encoding="utf-8") as fh:
         fh.write("\n".join(satirlar))
-    return True
+    return eklenen
 
 
 def main(argv):
@@ -217,17 +287,19 @@ def main(argv):
         if ankamon_yorum_bicimi(yol) is None:
             eksik.append(f"{yol} (yorum biçimi bilinmiyor — başlık ekleyin ya da REUSE.toml'a yazın)")
             continue
-        if kip == "--ekle":
-            if ankamon_baslik_ekle(kok, yol):
-                print(f"başlık eklendi: {yol}")
-        else:
-            with open(os.path.join(kok, yol), encoding="utf-8") as fh:
-                if not ankamon_baslik_var_mi(fh.read()):
-                    eksik.append(yol)
+        if kip == "--ekle" and (eklenen := ankamon_baslik_ekle(kok, yol)):
+            print(f"{eklenen} eklendi: {yol}")
+        with open(os.path.join(kok, yol), encoding="utf-8") as fh:
+            kusurlar = ankamon_baslik_kusurlari(kok, fh.read())
+        if kusurlar:
+            eksik.append(f"{yol} ({'; '.join(kusurlar)})")
     if eksik:
-        print("Lisans başlığı eksik (scripts/ankamon-lisans-basligi.py --ekle <dosya>):", file=sys.stderr)
+        print("Lisans başlığı eksik ya da yanlış:", file=sys.stderr)
         for y in eksik:
             print(f"  {y}", file=sys.stderr)
+        print("Eksik satırı ekler: scripts/ankamon-lisans-basligi.py --ekle <dosya>. Yanlış lisans elle düzeltilir; dışarıdan "
+              "alınan dosya sahibinin telif satırını ve kendi lisansını taşır, lisansın metni LICENSES/ altında durur.",
+              file=sys.stderr)
         return 1
     return 0
 

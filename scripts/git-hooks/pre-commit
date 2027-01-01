@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Lisans başlığı güvencesi: eklenen/değiştirilen her dosya AGPL-3.0-or-later SPDX başlığı taşımalı
-# (yorum taşıyamayanlar REUSE.toml'da). Eksikse commit yapılmaz; düzeltme:
+# (yorum taşıyamayanlar REUSE.toml'da). Lisans ya da telif satırı eksikse, lisans yanlışsa commit yapılmaz; eksiği ekler:
 #   python3 scripts/ankamon-lisans-basligi.py --ekle <dosya>
 # Kurulum (depo kökünde, bir kez; pre-push ile birlikte): git config core.hooksPath scripts/git-hooks
 files=$(git diff --cached --name-only --diff-filter=AM)
