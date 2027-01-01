@@ -1,4 +1,6 @@
+-- SPDX-FileCopyrightText: 2026 Özgür Koca <ozgurkoca@gmail.com>
 -- SPDX-License-Identifier: AGPL-3.0-or-later
+
 -- Yönetilebilir cihaz etkin olunca (açılıp ağda görününce) ses durumu bir kez okunur (kullanıcı isteği 2026-12-21). Ses düzeyi
 -- sürekli yoklanmaz (kullanıcı isteği 2026-11-26, göç 069); okunmamış cihazda Ses sütunu ve Ekranlar'daki hoparlör simgesi
 -- «bilinmiyor» kalıyordu.

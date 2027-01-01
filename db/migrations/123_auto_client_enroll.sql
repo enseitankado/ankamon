@@ -1,4 +1,6 @@
+-- SPDX-FileCopyrightText: 2026 Özgür Koca <ozgurkoca@gmail.com>
 -- SPDX-License-Identifier: AGPL-3.0-or-later
+
 -- Onaylı cihazların otomatik istemci yapılması (kullanıcı isteği 2026-12-21; Ayarlar ▸ Cihaz erişimi ▸ Cihaz onayları ▸
 -- «Onaylı cihazlar otomatik olarak eklenir»). Onaylı ama yönetilemeyen cihaz, cihaz yönetici hesaplarıyla sırayla denenir;
 -- giren hesapla katılım betiği o bilgisayarda çalıştırılır ve cihaz anahtarlı olur (worker tasks/auto_client_enroll.py →

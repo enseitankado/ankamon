@@ -1,4 +1,6 @@
+-- SPDX-FileCopyrightText: 2026 Özgür Koca <ozgurkoca@gmail.com>
 -- SPDX-License-Identifier: AGPL-3.0-or-later
+
 -- Oturum kaydının kaynağı (kullanıcı isteği 2026-12-20: Oturumlar ▸ Zaman çizelgesi boş geliyordu).
 -- device_sessions yalnız lightdm'in PAM loglarından doluyordu: log göndermeyen cihazın (Windows, log yönlendirmesi
 -- kurulmamış ya da giriş ekranı lightdm olmayan Linux) oturumu hiç kaydedilmiyordu. Artık periyodik oturum yoklamasının

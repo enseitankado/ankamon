@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Özgür Koca <ozgurkoca@gmail.com>
-# SPDX-License-Identifier: AGPL-3.0-only
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Arayüz simge kümesini Fluent-icon-theme'den (GPL-3.0, github.com/vinceliuice/Fluent-icon-theme) üretir.
 
 Tek kaynak, üç çıktı:
