@@ -55,7 +55,7 @@ qx.Class.define("ankamon.ui.network.PhysicalLocation", {
     __cache: null,
     __cacheAt: 0,
 
-    /** GET /network/locations (30 sn önbellekli): {locations: [{value, count}], prefix, kilitler}. */
+    /** GET /network/locations (30 sn önbellekli): {locations: [{value, count}], prefix}. */
     async load(force = false) {
       const PL = ankamon.ui.network.PhysicalLocation;
       if (!force && PL.__cache && Date.now() - PL.__cacheAt < 30000) {
@@ -93,11 +93,6 @@ qx.Class.define("ankamon.ui.network.PhysicalLocation", {
           item.setToolTipText(`${l.count} cihazda kayıtlı`);
           box.add(item);
         });
-        // Tesis envanter numaraları kilitliyse (Mimari ▸ Dosya şeridi) yazılı numara değiştirilemez; serbest metin değişir.
-        const Kilit = ankamon.util.EnvanterNumaraKilidi;
-        if (Kilit.tesisEnvanterNo(value)) {
-          Kilit.kutuyuKilitle(box, res.kilitler, "tesis_envanter_no");
-        }
       });
       return box;
     }
