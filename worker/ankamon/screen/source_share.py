@@ -35,6 +35,12 @@ Duraklama: kaynak bağlı kaldığı halde görüntü vermeyebilir (Windows kili
 duraklat simgesi gönderir). Tutamak bunu bildirirse yayınlar yedek yoldan yeniden kurulur ve kilit ekranı görünür; kaynak kapatılmaz,
 kenarda bekler: kilit açılınca aynı bağlantıdan hemen sürer (yeni davet beklenmez). Bildirmeyen kaynak duraklamıyor sayılır.
 
+Hatırlanan ret (kullanıcı isteği 2027-01-02): kaynağın hiç olmadığı bilgisayarda her açılış aynı denemeyi baştan bekliyordu (gerçek bir
+bilgisayarda görüntüden önce 5–6 sn). Artık neden bilgisayardaysa hatırlanır (remember) ve görüntü doğrudan yedek yoldan açılır. Görüntü
+yedek yoldan sürerken kaynak arka planda, giderek seyrelen aralıkla yeniden denenir (retry_behind): kimse beklemez, olursa açık
+yayınlar ona geçer. Yedek yol da görüntü veremezse ret unutulur (forget), sonraki açılış yine kaynaktan başlar. Hafıza köprü
+sürecindedir; Ankamon yeniden başlayınca her bilgisayar bir kez daha denenir.
+
 Tutamak (kaynağın open() sonucu): .port .dim .procs, async close(); isteğe bağlı .source (ad), .paused, .watch(işlev).
 """
 
@@ -43,17 +49,61 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
+from typing import Callable
 
 log = logging.getLogger("ankamon.screen.source")
 
 # Kilitlenirken kaynak kısa süre içinde «durdu / sürüyor / durdu» diye gidip gelir (Windows 10'da ölçüldü 2026-12-31): yol ancak
 # durum bu kadar süre değişmeden kalınca değişir.
 SETTLE_SECONDS = 0.8
+# Kaynağın olmadığı cihaz önce HOLD_SECONDS, her yeni rette HOLD_GROWTH katı, en çok HOLD_MAX_SECONDS denenmez; değişmesi beklenmeyen
+# nedende (ör. eski Windows sürümü) doğrudan HOLD_LASTING_SECONDS.
+HOLD_SECONDS = float(os.environ.get("SCREEN_SOURCE_HOLD", "300"))
+HOLD_GROWTH = 3
+HOLD_MAX_SECONDS = 3600.0
+HOLD_LASTING_SECONDS = 6 * 3600.0
 
 _shares: dict[int, "Share"] = {}
 _locks: dict[int, asyncio.Lock] = {}
 _reserved: dict[int, int] = {}
 _refused: dict[int, float] = {}        # kaynağın en son açılamadığı an (o denemeyi bekleyenler yeniden denemesin)
+_refusals: dict[int, "Refusal"] = {}   # kaynağın olmadığı hatırlanan cihazlar
+_behind: set[int] = set()              # kaynağı şu an arka planda denenen cihazlar
+
+
+class Attempt:
+    """Kaynağın bir denemesinde çekirdekle alışverişi; kaynağın open()'ına `attempt` olarak verilir.
+
+    backup  yedek yolun cihaz betiği (None: istenmiyor). Kaynak olmuyorsa onu KENDİ açtığı bağlantıda çalıştırır (cihaza ikinci kez
+            bağlanılmaz, ikinci kabuk açılmaz): başlarken began() çağrılır, biten betiğin (çıkış kodu, çıktı, hata) üçlüsü result'a
+            yazılır. Yazılmadıysa (ör. bağlantı kurulamadı) betiği çekirdek kendisi çalıştırır.
+    refused kaynak olmadı ve nedeni cihazda: bir süre denenmesin. lasting: değişmesi beklenmiyor. Geçici nedende (oturum kapalı,
+            bağlantı kurulamadı) çağrılmaz; sonraki açılış kaynağı yine dener. Nedeni günlüğe kaynak yazar."""
+
+    def __init__(self, began: Callable[[], None] | None = None):
+        self.wants_backup = began is not None
+        self.began = began or (lambda: None)
+        self.backup: str | None = None
+        self.result: tuple[int, bytes, bytes] | None = None
+        self.denied = self.lasting = False
+
+    def refused(self, lasting: bool = False) -> None:
+        self.denied, self.lasting = True, lasting
+
+
+class Refusal:
+    """Kaynağın olmadığı bir cihaz: ne zamana dek denenmeyeceği ve görüntüsü bu sırada yedek yoldan süren bağlantılar."""
+
+    def __init__(self) -> None:
+        self.hold = self.until = 0.0
+        self.opener = None
+        self.waiting: list[tuple] = []          # (sürüyor mu, yayını yenileyen işlev | None)
+        self.task: asyncio.Future | None = None
+
+    def live(self) -> list[tuple]:
+        self.waiting = [entry for entry in self.waiting if entry[0]()]
+        return self.waiting
 
 
 class PauseWatch:
@@ -178,9 +228,10 @@ class Share:
 
 
 def in_use(device_id: int) -> bool:
-    """Kaynak bu cihaz için açık, açılıyor ya da bir müdahalede: ikinci bir bağlantı reddedilirdi."""
+    """Kaynak bu cihaz için açık, açılıyor ya da bir müdahalede: ikinci bir bağlantı reddedilirdi. Arka plandaki deneme sayılmaz:
+    sonucunu kimse beklemez (bkz. retry_behind)."""
     lock = _locks.get(device_id)
-    return device_id in _shares or device_id in _reserved or (lock is not None and lock.locked())
+    return device_id in _shares or device_id in _reserved or (lock is not None and lock.locked() and device_id not in _behind)
 
 
 async def acquire(device_id: int, feed, opener, patience: float = 0) -> Share | None:
@@ -221,3 +272,77 @@ def release(device_id: int) -> None:
         _reserved[device_id] = left
     else:
         _reserved.pop(device_id, None)
+
+
+def refused(device_id: int) -> bool:
+    """Kaynağın bu cihazda olmadığı hatırlanıyor: açılış onu denemeden yedek yola gider. Süre dolunca da hatırlanır; yeniden deneme
+    açılışta değil arka plandadır."""
+    return device_id in _refusals
+
+
+def remember(device_id: int, lasting: bool = False) -> float:
+    """Kaynak bu cihazda olmadı (bkz. Attempt.refused). Döner: kaç sn yeniden denenmeyeceği."""
+    refusal = _refusals.setdefault(device_id, Refusal())
+    refusal.hold = HOLD_LASTING_SECONDS if lasting else min(refusal.hold * HOLD_GROWTH or HOLD_SECONDS, HOLD_MAX_SECONDS)
+    refusal.until = asyncio.get_running_loop().time() + refusal.hold
+    return refusal.hold
+
+
+def forget(device_id: int) -> None:
+    """Kaynak açıldı ya da yedek yol da olmadı: sonraki açılış yine kaynaktan başlar."""
+    _refusals.pop(device_id, None)
+
+
+def retry_behind(device_id: int, opener, alive: Callable[[], bool], renew=None) -> None:
+    """Görüntü yedek yoldan açıldı. Kaynağın olmadığı hatırlanıyorsa, süresi dolunca arka planda yeniden denenir; hatırlanmıyorsa bir şey
+    yapılmaz. opener(): kaynağı açan eşyordam (reddi remember, başarıyı forget ile kendisi yazar). alive(): bağlantı sürüyor mu —
+    kimse bakmıyorsa cihaza bağlanılmaz. renew(): kaynak açılınca yayını ona geçirir (müdahalede yok: bağlantısı değişmez, yalnız
+    sonraki açılış kaynaktan başlar)."""
+    refusal = _refusals.get(device_id)
+    if refusal is None:
+        return
+    refusal.opener = opener
+    refusal.live().append((alive, renew))
+    if refusal.task is None or refusal.task.done():
+        refusal.task = asyncio.ensure_future(_retry(device_id, refusal))
+
+
+async def _retry(device_id: int, refusal: Refusal) -> None:
+    now = asyncio.get_running_loop().time
+    while True:
+        await asyncio.sleep(refusal.until - now())
+        if not refusal.live() or _refusals.get(device_id) is not refusal:
+            refusal.opener = None
+            return          # bakan kalmadı (sonraki açılış yeniden başlatır) ya da ret unutuldu
+        if now() < refusal.until:
+            continue        # süre uzamış
+        share = await _open_behind(device_id, refusal)
+        if share is not None:
+            break
+        if refusal.until <= now():          # yanıt alınamadı (oturum kapalı, cihaz meşgul): aynı aralıkla bir daha
+            refusal.until = now() + refusal.hold
+    moved = [feed for _alive, renew in refusal.live() if renew is not None and (feed := renew()) is not None]
+    for feed in moved:
+        log.info("%s: ekran kaynağı yeniden oluyor, yayın ona geçiyor (%s)", feed.name, feed.key[1])
+    if moved:
+        await asyncio.wait([feed.ready for feed in moved])
+    if not share.feeds:
+        share.end()         # kimse geçmedi (müdahale sürüyor, izleyenler gitti)
+
+
+async def _open_behind(device_id: int, refusal: Refusal) -> Share | None:
+    async with _locks.setdefault(device_id, asyncio.Lock()):
+        if device_id in _shares or device_id in _reserved:
+            return None
+        _behind.add(device_id)
+        try:
+            handle = await refusal.opener()
+        finally:
+            _behind.discard(device_id)
+        if handle is None:
+            return None
+        if device_id in _reserved:          # bu sırada bir müdahale kaynağı istedi
+            await handle.close()
+            return None
+        share = _shares[device_id] = Share(device_id, handle)
+        return share

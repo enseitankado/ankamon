@@ -151,12 +151,13 @@ class ScreenFeed:
         old_port, old_dim, old_session = self.source
         return (port, session) != (old_port, old_session) or (dim is not None and dim != old_dim)
 
-    def renew(self) -> None:
+    def renew(self) -> "ScreenFeed | None":
         """Yayını aynı açıcıyla yeniden kurar (kaynağın durumu değişti; bkz. source_share.Share): yenisi hazır olunca izleyiciler
-        ona geçer, kurulamazsa bu yayın sürer. Kurulmakta olan ya da yerine yenisi kurulan yayın yenilenmez: kurulan, hazır olunca
-        kaynağın durumuna kendisi bakar (bkz. _open)."""
+        ona geçer, kurulamazsa bu yayın sürer. Kurulmakta olan ya da yerine yenisi kurulan yayın yenilenmez (None): kurulan, hazır
+        olunca kaynağın durumuna kendisi bakar (bkz. _open)."""
         if self.opener is not None and not self.ended and self.ready.done() and _feeds.get(self.key) is self:
-            _open(self.key, self.name, self.opener, self.measure, self)
+            return _open(self.key, self.name, self.opener, self.measure, self)
+        return None
 
     def rest(self) -> None:
         """İzleyici kalmadı: LINGER_SECONDS içinde kimse katılmazsa yayın kapanır."""

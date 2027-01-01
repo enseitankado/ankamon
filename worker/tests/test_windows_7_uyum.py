@@ -324,12 +324,13 @@ class CoreScripts(unittest.TestCase):
     def test_module_covers_every_used_command(self):
         """Ankamon'un kullandığı görev, güvenlik duvarı ve bağlantı komutlarının hepsi uyum modülünde olmalı: yeni eklenen komut Windows 7'yi
         sessizce bozmasın. Katılım betiği ve bilgi toplama (facts, probe) kendi eski Windows yolunu kullanır. Sürüm kapısıyla Windows 7'de
-        çıkan betiğin (ör. RDP gölge daveti, Windows 8.1+) kapıdan sonrası sayılmaz; kapı kalkar ya da aşağı inerse sınama yine düşer."""
+        biten betiğin ya da işlevin (ör. RDP gölge daveti, Windows 8.1+) kapıdan sonrası sayılmaz; kapı kalkar ya da aşağı inerse sınama yine düşer."""
         module = set(re.findall(r"^function ([A-Z][a-z]+-\w+)", _read(w7.HERE, "AnkamonWin7.psm1"), re.M))
         used = re.compile(r"\b((?:Get|Set|New|Remove|Start|Stop|Enable|Disable|Register|Unregister)-(?:ScheduledTask\w*|NetFirewall\w+|NetTCP\w+|NetUDP\w+))\b")
         paths = [os.path.join(d, f) for base in (os.path.join(ROOT, "worker", "ankamon"), EXT) for d, _s, fs in os.walk(base) for f in fs
-                 if f.endswith((".ps1", ".py")) and "windows-7-uyum" not in d and os.sep + "." not in d[len(base):] and "enroll" not in d]
-        gate = re.compile(r"^if \(\$v\.Major -lt 6 -or \(\$v\.Major -eq 6 -and \$v\.Minor -lt [2-9]\)\) \{.*\bexit 0 \}\s*$", re.M)
+                 if f.endswith((".ps1", ".py")) and "windows-7-uyum" not in d and os.sep + "." not in d[len(base):] and "enroll" not in d
+                 and os.sep + "tests" not in d[len(base):]]       # sınamalar cihaza gitmez
+        gate = re.compile(r"^\s*if \(\$v\.Major -lt 6 -or \(\$v\.Major -eq 6 -and \$v\.Minor -lt [2-9]\)\) \{.*\b(?:exit 0|return) \}\s*$", re.M)
         missing = {}
         for p in paths:
             for name in used.findall("\n".join(x for x in gate.split(_read(p), maxsplit=1)[0].splitlines() if not x.lstrip().startswith("#"))):

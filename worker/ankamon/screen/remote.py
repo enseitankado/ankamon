@@ -149,16 +149,21 @@ def start_command(profile: str, control: bool = False) -> str:
 _VNC_PASSWORD = re.compile(r"[A-Za-z0-9]{8}")
 
 
-def ext_start_command(script_path: str, family: str, passwords: tuple[str, str]) -> str:
-    """Linux dışı ailenin 1. adım komutu: eklentinin denetim betiği (platforms.ext_screen_script) — tam satır yorumlar ve
-    boş satırlar atılır (Windows'ta komut satırı 8191 karakterle sınırlı), @PW@ / @PW2@ yerine cihaza özel tam yetki ve salt
-    izleme parolaları konur. Betik remote.py'deki gibi PORT=<n> ve DIM=<g>x<y> yazar, ekran sunucusu yoksa 127 ile çıkar."""
+def ext_script_body(script_path: str, passwords: tuple[str, str]) -> str:
+    """Eklentinin ekran betiğinin cihaza giden metni: tam satır yorumlar ve boş satırlar atılır (Windows'ta komut satırı 8191
+    karakterle sınırlı), @PW@ / @PW2@ yerine cihaza özel tam yetki ve salt izleme parolaları konur."""
     full, view = passwords
     if not (_VNC_PASSWORD.fullmatch(full) and _VNC_PASSWORD.fullmatch(view)):
         raise ValueError("VNC parolası beklenen biçimde değil")
     with open(script_path, encoding="utf-8-sig") as f:
         lines = [ln.strip() for ln in f if ln.strip() and not ln.lstrip().startswith("#")]
-    body = "\n".join(lines).replace("@PW2@", view).replace("@PW@", full)
+    return "\n".join(lines).replace("@PW2@", view).replace("@PW@", full)
+
+
+def ext_start_command(script_path: str, family: str, passwords: tuple[str, str]) -> str:
+    """Linux dışı ailenin 1. adım komutu: eklentinin denetim betiği (platforms.ext_screen_script). Betik remote.py'deki gibi PORT=<n>
+    ve DIM=<g>x<y> yazar, ekran sunucusu yoksa 127 ile çıkar."""
+    body = ext_script_body(script_path, passwords)
     if platforms.shell(family) != "powershell":
         raise ValueError(f"{family}: ekran betiği için kabuk tanımlı değil")
     return platforms.powershell_command(body)

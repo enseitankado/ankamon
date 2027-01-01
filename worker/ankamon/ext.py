@@ -209,8 +209,9 @@ def screen_source(family: str, ext_script: str, disabled) -> object | None:
     """Cihazın ANA ekran kaynağını sağlayan eklenti modülü (ör. Windows "RDP gölge" — ext/windows/worker/screen_source.py);
     yoksa None → çekirdek bugünkü VNC yolunu kullanır. Modül: enabled(family, ext_script) -> bool (ayar/koşul; veritabanına
     gidebilir, çağıran asyncio.to_thread ile sarar) ve async open(family, ext_script, target, env, ssh_base, password,
-    control) -> handle|None. handle: .port (konteyner-içi RFB), .dim (str|None), .procs (list), async close(). İlk enabled()
-    olan modül seçilir; devre dışı/eksik eklenti atlanır. Çekirdek hiçbir eklentiyi adıyla bilmez (bkz. screen/__main__.py)."""
+    control, attempt) -> handle|None. handle: .port (konteyner-içi RFB), .dim (str|None), .procs (list), async close(). attempt
+    isteğe bağlıdır (screen/source_share.py Attempt): olmazsa yedek betiği aynı bağlantıda çalıştırmak ve reddi bildirmek için. İlk
+    enabled() olan modül seçilir; devre dışı/eksik eklenti atlanır. Çekirdek hiçbir eklentiyi adıyla bilmez (bkz. screen/__main__.py)."""
     for name, mod in modules("screen_source.py"):
         if name in disabled:
             continue
