@@ -65,6 +65,9 @@ qx.Class.define("ankamon.ui.table.DeviceTypeRenderer", {
   },
 
   members: {
+    /** Simgenin genişliği: page.Base sütunu içeriğe göre açarken metne ekler, yoksa ad «Akıllı t…» diye kesilir. */
+    extraWidth: 20,
+
     // overridden
     _getContentHtml(cellInfo) {
       const text = qx.bom.String.escape(this._formatValue(cellInfo));

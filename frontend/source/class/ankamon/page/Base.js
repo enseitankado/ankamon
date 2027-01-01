@@ -989,6 +989,10 @@ qx.Class.define("ankamon.page.Base", {
         const tm = table.getTableModel();
         const measure = ankamon.page.Base._textWidth;
         const rows = Math.min(tm.getRowCount(), 500);
+        // Tabloyu pencereye sığdıran (ör. ext/pxe Sigdirici) içeriğin istediği genişliği buradan okur, sütuna üst sınır koyabilir.
+        const natural = {};
+        const limits = table.getUserData("maxWidths") || {};
+        table.setUserData("fitWidths", natural);
         columns.forEach((column, index) => {
           if (userWidths[column.id]) {
             return;
@@ -996,13 +1000,15 @@ qx.Class.define("ankamon.page.Base", {
           const col = index + offset;
           // Başlık: etiket (kalın olabilir) + sıralama oku + süzgeç kutusu için pay.
           let width = measure(column.label) * 1.1 + 34;
+          const extra = 22 + (columnModel.getDataCellRenderer(col).extraWidth || 0);
           for (let row = 0; row < rows; row++) {
             const value = tm.getValue(col, row);
             if (value !== null && value !== undefined && value !== "") {
-              width = Math.max(width, measure(String(value).replace(/<[^>]*>/g, "")) + 22);
+              width = Math.max(width, measure(String(value).replace(/<[^>]*>/g, "")) + extra);
             }
           }
-          width = Math.min(600, Math.max(50, Math.ceil(width)));
+          natural[column.id] = Math.min(600, Math.max(50, Math.ceil(width)));
+          width = Math.min(natural[column.id], limits[column.id] || 600);
           if (Math.abs(columnModel.getColumnWidth(col) - width) > 2) {
             behavior.setWidth(col, width);
           }
@@ -1038,8 +1044,10 @@ qx.Class.define("ankamon.page.Base", {
         if (table.getUserData("visibilityAuto")) {
           return; // sayfa veriye göre kendisi gösterdi/gizledi (ör. page.Devices Tahta sınıfı): tercih değildir
         }
+        // Dar tabloda yer açmak için kendiliğinden gizlenen sütunlar da tercih sayılmaz.
+        const auto = table.getUserData("autoHidden");
         const now = columns
-          .filter((column, index) => !columnModel.isColumnVisible(index + offset))
+          .filter((column, index) => !columnModel.isColumnVisible(index + offset) && !(auto && auto.has(column.id)))
           .map(column => column.id);
         this.__savePref(hiddenKey, now);
       });

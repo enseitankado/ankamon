@@ -38,22 +38,23 @@ namespace Ankamon\Core;
  *
  *   DeviceState::add('netboot', static fn(): array => ['<mac>' => 'Açılış menüsünde']);
  *
- * İlk değer simgedir (docker/rootfs/screen/index.html STATE_ICON); aynı işin bütün aşamalarında aynıdır. İşlev yalnız eklenti etkinken
- * ve liste başına bir kez çağrılır; gruplarla sınırlı kullanıcının veritabanı rolüyle çalışır.
+ * İlk değer simgedir (docker/rootfs/screen/index.html STATE_ICON); aynı işin bütün aşamalarında aynıdır. Üçüncü değer verilirse simgenin
+ * altında, durum yazısının üstünde işin adı olarak yazar (kullanıcı isteği 2027-01-01). Aynı cihazı birden çok kaynak bildirirse ilk
+ * kaydedilen geçerlidir. İşlev yalnız eklenti etkinken ve liste başına bir kez çağrılır; gruplarla sınırlı kullanıcının veritabanı rolüyle çalışır.
  */
 final class DeviceState
 {
-    /** @var list<array{ext: string, icon: string, find: callable(): array<string, string>}> */
+    /** @var list<array{ext: string, icon: string, caption: string, find: callable(): array<string, string>}> */
     private static array $sources = [];
 
     /** @param callable(): array<string, string> $find MAC → durum yazısı (düz metin) */
-    public static function add(string $icon, callable $find): void
+    public static function add(string $icon, callable $find, string $caption = ''): void
     {
-        self::$sources[] = ['ext' => JobTypes::$loading, 'icon' => $icon, 'find' => $find];
+        self::$sources[] = ['ext' => JobTypes::$loading, 'icon' => $icon, 'caption' => $caption, 'find' => $find];
     }
 
     /**
-     * Cihaz satırlarına activity alanını ekler: {icon, text} ya da null. Eklentinin hatası cihaz listesini düşürmez.
+     * Cihaz satırlarına activity alanını ekler: {icon, caption, text} ya da null. Eklentinin hatası cihaz listesini düşürmez.
      * @param list<array<string, mixed>> $rows mac ve wifi_mac alanlı satırlar  @return list<array<string, mixed>>
      */
     public static function mark(array $rows): array
@@ -65,7 +66,7 @@ final class DeviceState
             }
             try {
                 foreach (($source['find'])() as $mac => $text) {
-                    $found[strtolower((string) $mac)] ??= ['icon' => $source['icon'], 'text' => (string) $text];
+                    $found[strtolower((string) $mac)] ??= ['icon' => $source['icon'], 'caption' => $source['caption'], 'text' => (string) $text];
                 }
             } catch (\Throwable $e) {
                 error_log('DeviceState ' . $source['ext'] . ': ' . $e->getMessage());
