@@ -257,7 +257,9 @@ qx.Class.define("ankamon.ui.Shell", {
       const id = Object.keys(place.pages).find(k => place.pages[k] === widget);
       const page = id && ankamon.ui.Shell.PAGES.find(p => p.id === id);
       if (page && place.switch.current() === place.scrolls[id]) {
-        this.__selectTabLeaf(page, tab);
+        // Grubun ekranındaki sayfada (Oturumlar) yaprak o grubundur; verilmezse yol eski sekmede kalıyordu.
+        const node = this.__tree.getSelection()[0];
+        this.__selectTabLeaf(page, tab, (node && node.getUserData("page") === page && node.getUserData("assetGroup")) || 0);
       }
     });
   },
@@ -1734,7 +1736,7 @@ qx.Class.define("ankamon.ui.Shell", {
         // gösterilmeden önce (tek yenileme).
         const widget = this.__widget(item.getUserData("page"));
         if (typeof widget.setGroup === "function") {
-          widget.setGroup(group, this.__groupDevices(group));
+          widget.setGroup(group, this.__groupDevices(group), (this.navGroup(group) || {}).name);
         }
       }
       if (tab) {
@@ -2233,7 +2235,7 @@ qx.Class.define("ankamon.ui.Shell", {
       if (page.id === "network") {
         this.__widget(page).setGroup(data.group || 0); // {page: "network", group: id} — bkz. page.Network setGroup
       } else if (typeof this.__widget(page).setGroup === "function") {
-        this.__widget(page).setGroup(data.group || 0, this.__groupDevices(data.group));
+        this.__widget(page).setGroup(data.group || 0, this.__groupDevices(data.group), (this.navGroup(data.group) || {}).name);
       }
       const widget = this.__open(page);
       if (widget.openWith) {

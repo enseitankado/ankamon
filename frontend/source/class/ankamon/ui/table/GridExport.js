@@ -151,8 +151,7 @@ qx.Class.define("ankamon.ui.table.GridExport", {
       const copy = new qx.ui.menu.Button("Panoya kopyala");
       copy.setToolTipText("Sekmeyle ayrılmış (Excel/LibreOffice'e doğrudan yapıştırılır).");
       copy.addListener("execute", async () => {
-        const data = this.collect(table, await this.__withAllRows(table, opts()));
-        ankamon.util.Clipboard.copy(this.__delimited(data, "\t", false));
+        this.copyData(this.collect(table, await this.__withAllRows(table, opts())));
       });
       menu.push(copy);
       return menu;
@@ -302,7 +301,14 @@ qx.Class.define("ankamon.ui.table.GridExport", {
 
     /** @param format {String} FORMATS kimliği */
     async download(table, format, opts = {}) {
-      const data = this.collect(table, await this.__withAllRows(table, opts));
+      await this.downloadData(this.collect(table, await this.__withAllRows(table, opts)), format);
+    },
+
+    /**
+     * Grid dışı tabloyu dosya olarak verir (ör. Kullanımlar raporunun sıralamaları).
+     * @param data {Map} {title, at: Date, columns: [ad], rows: [[metin]], sort?} @param format {String} FORMATS kimliği
+     */
+    async downloadData(data, format) {
       const ext = this.FORMATS.find(f => f[0] === format)[2];
       const name = this.fileName(data, ext);
       try {
@@ -311,7 +317,7 @@ qx.Class.define("ankamon.ui.table.GridExport", {
           return;
         }
         if (format === "xlsx") {
-          this.__save(await this.__xlsx(data), name);
+          this.save(await this.__xlsx(data), name);
           return;
         }
         const [body, type] = {
@@ -322,13 +328,19 @@ qx.Class.define("ankamon.ui.table.GridExport", {
           json: () => [JSON.stringify(data.rows.map(r => Object.fromEntries(data.columns.map((c, i) => [c || `Sütun ${i + 1}`, r[i]]))), null, 1), "application/json"],
           md: () => [this.__md(data), "text/markdown"]
         }[format]();
-        this.__save(new Blob([body], { type: type + ";charset=utf-8" }), name);
+        this.save(new Blob([body], { type: type + ";charset=utf-8" }), name);
       } catch (e) {
         ankamon.ui.Dialog.alert("Dışa aktarılamadı: " + (e && e.message ? e.message : e));
       }
     },
 
-    __save(blob, name) {
+    /** Tabloyu sekmeyle ayrılmış metin olarak panoya koyar (Excel'e doğrudan yapıştırılır). @param data {Map} bkz. downloadData */
+    copyData(data) {
+      ankamon.util.Clipboard.copy(this.__delimited(data, "\t", false));
+    },
+
+    /** Dosyayı indirir. */
+    save(blob, name) {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = name;

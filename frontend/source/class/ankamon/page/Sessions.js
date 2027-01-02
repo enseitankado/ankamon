@@ -102,7 +102,7 @@ qx.Class.define("ankamon.page.Sessions", {
      * Oturumlar her varlık grubunun ekranında bir sekme (kök menüden kalktı 2026-11-23, grup menüsünden alt sekmeye 2027-01-02): liste ve zaman çizelgesi o
      * grubun cihazlarına süzülür. @param id {Integer} grup (0: hepsi) @param devices {Array} grubun cihaz kaydı kimlikleri
      */
-    setGroup(id, devices) {
+    setGroup(id, devices, name) {
       // Her grubun kendi süzgeçleri (kullanıcı isteği 2026-12-09): sekmeler her grupta aynı widget, değerler grup başına ayrılır.
       [this.__list, this.__movements, this.__chats].forEach(tab => tab.scopeFilters(id));
       this.__groupDevices = id ? new Set(devices || []) : null;
@@ -110,7 +110,7 @@ qx.Class.define("ankamon.page.Sessions", {
       this.__list.setGroupDevices(this.__groupDevices);
       this.__movements.setGroupDevices(this.__groupDevices);
       this.__chats.setGroupDevices(this.__groupDevices);
-      this.__usage.setGroupDevices(this.__groupDevices);
+      this.__usage.setGroupDevices(this.__groupDevices, name);
       this.__users.setGroupDevices(this.__groupDevices, id); // satır sırası grup başına
     },
 

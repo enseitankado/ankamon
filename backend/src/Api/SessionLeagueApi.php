@@ -52,7 +52,7 @@ final class SessionLeagueApi
 
     public function index(Request $request, ?array $user = null): array
     {
-        $limit = $request->queryInt('limit', 10, 1, 50);
+        $limit = $request->queryInt('limit', 10, 1, self::LEAGUE_MAX_ROWS);
         self::setDeviceScope($request);
         // Gizli cihazlar liglerde ayrıcalıklı olmayan kullanıcıya görünmez (host/device_id ile; bkz. Core\PrivilegedMode).
         self::$hideP = \Ankamon\Core\PrivilegedMode::excludeWhere($user,
@@ -64,14 +64,42 @@ final class SessionLeagueApi
         $leagueOut = LeagueExclusionsApi::leagueExcludedValues('session', $by === 'devices' ? 'device' : 'user');
         $today = new DateTimeImmutable((string) Db::value('SELECT current_date::text'));
         $periods = [];
-        foreach (self::leaguePeriods($today, Settings::get('school_calendar')) as $period) {
+        foreach (self::requestedPeriods($request, $today) as $period) {
             if ($by === 'devices') {
                 $period['title'] = str_replace('şampiyonu', 'şampiyon cihazı', $period['title']);
             }
             $periods[] = $period + self::leagueStandings($by, $period['from'], $period['to'], $limit, $leagueOut, $withOut);
         }
         return ['today' => $today->format('Y-m-d'), 'by' => $by, 'with_excluded' => $withOut,
-            'excluded' => $leagueOut, 'periods' => $periods];
+            'excluded' => $leagueOut, 'organization' => self::organizationName(), 'periods' => $periods];
+    }
+
+    /** Raporda en çok bu kadar satır istenir (ekrandaki kartlar 10 ister). */
+    public const LEAGUE_MAX_ROWS = 1000;
+
+    /** Raporun başlığındaki kuruluş adı (boş olabilir). */
+    public static function organizationName(): string
+    {
+        return trim((string) (Settings::get('organization')['name'] ?? ''));
+    }
+
+    /**
+     * İstenen dönemler: ?from=YYYY-AA-GG&to=YYYY-AA-GG (to dahil) verilirse yalnız o aralık — Kullanımlar raporunun
+     * «başka tarih aralığı» seçeneği (kullanıcı isteği 2027-01-02) — yoksa hazır dönemler (leaguePeriods).
+     */
+    public static function requestedPeriods(Request $request, DateTimeImmutable $today): array
+    {
+        $date = function (string $key) use ($request): ?DateTimeImmutable {
+            $text = (string) $request->query($key, '');
+            $value = DateTimeImmutable::createFromFormat('!Y-m-d', $text);
+            return $value && $value->format('Y-m-d') === $text ? $value : null;
+        };
+        [$from, $to] = [$date('from'), $date('to')];
+        if (!$from || !$to || $from > $to) {
+            return self::leaguePeriods($today, Settings::get('school_calendar'));
+        }
+        return [['key' => 'custom', 'title' => 'Seçilen aralık', 'label' => '', 'from' => $from->format('Y-m-d'),
+            'to' => $to->modify('+1 day')->format('Y-m-d')]];
     }
 
     /**

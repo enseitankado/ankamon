@@ -29,8 +29,8 @@
  * Oturumlar ▸ Zaman çizelgesi ▸ «Rapor…» (kullanıcı isteği 2026-12-21): görünen aralığın çizelgesi ön izlemeli, yazdırılabilir rapor
  * olarak. Satırlar ekrandaki sırayla (sürükleyip dizilen sıra) ve süzgeçlerle gelir (bkz. ui.sessions.Users.__openReport).
  *
- * Her kâğıt sayfası TEK bir SVG olarak çizilir (başlık, renk açıklaması, zaman ekseni, satırlar, sayfa numarası); ön izleme, yazdırma
- * ve PDF (pdfmake — ui.table.GridExport.loadPdfMake) aynı SVG'leri kullanır, üçü birebir aynı görünür. Satırlar sayfaya sığdığı kadar
+ * Pencere, yazdırma, PDF ve resim çıktısı ortaktır (ui.PaperReport); burada sayfaların SVG'si çizilir (başlık, renk açıklaması, zaman
+ * ekseni, satırlar). Satırlar sayfaya sığdığı kadar
  * bölünür, her sayfa eksenini yeniden çizer. Seçenekler (kâğıt, gece saatleri, çubuk yazıları, ağ durumu barı, kapalı gölgesi, satır
  * özeti) değişince ön izleme hemen yenilenir.
  *
@@ -40,9 +40,6 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
   type: "static",
 
   statics: {
-    INK: "#1f2933",
-    MUTED: "#5f6b7a",
-    GRID: "#e3e7ec",
     /** Çubuk renkleri [dolgu, kenar/yazı] — ui.sessions.Timeline.CSS "tm-s-<durum>" ile aynı. */
     COLORS: {
       ok: ["#ceead6", "#34a853", "#0d652d"],
@@ -56,30 +53,11 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
     PR_OFF: "#ee675c",
     PR_BLIND: "#b8bec6",
     OFF_FILL: "#eceff1",
-    /** Kâğıt boyutları (mm) ve kenar boşluğu. */
-    PAPERS: { a4l: [297, 210, "A4 yatay", "A4", "landscape"], a4p: [210, 297, "A4 dikey", "A4", "portrait"],
-      a3l: [420, 297, "A3 yatay", "A3", "landscape"] },
-    MARGIN_MM: 10,
-    PX_PER_MM: 96 / 25.4,
-
     /**
      * @param data {Map} {from, to: epoch sn, rows: [{key, label, bars: [{start, end, state, label}], presence: [{start, end, on}]|null,
      *   off: [{start, end}]}], byDevice, rowHeader, filter: süzgeç açıklaması, nightsHidden, states: {durum: açıklama}}
      */
     open(data) {
-      const root = qx.core.Init.getApplication().getRoot().getBounds() || { width: 1280, height: 800 };
-      const D = ankamon.ui.Dialog;
-      const win = D.window("Zaman çizelgesi raporu", Math.min(1240, root.width - 30), { maximizable: true });
-      win.set({ height: Math.min(900, root.height - 30), contentPadding: 10, resizable: true });
-      win.setLayout(new qx.ui.layout.VBox(8));
-
-      const body = new qx.ui.container.Composite(new qx.ui.layout.HBox(10));
-      const side = new qx.ui.container.Composite(new qx.ui.layout.VBox(6)).set({ width: 250, allowGrowX: false });
-      const label = t => new qx.ui.basic.Label(t).set({ font: "bold", marginTop: 6 });
-      const title = new qx.ui.form.TextField("Oturum zaman çizelgesi").set({ liveUpdate: true });
-      const note = new qx.ui.form.TextArea("").set({ placeholder: "Rapora eklenecek açıklama (isteğe bağlı)", height: 56, liveUpdate: true });
-      const paper = new qx.ui.form.SelectBox();
-      Object.entries(this.PAPERS).forEach(([id, p]) => paper.add(new qx.ui.form.ListItem(p[2], null, id)));
       const check = (text, value, enabled = true) => new qx.ui.form.CheckBox(text).set({ value: value && enabled, enabled });
       const opt = {
         nights: check(`Gece saatlerini gizle (${ankamon.ui.sessions.Timeline.nightHoursText()})`, !!data.nightsHidden),
@@ -89,129 +67,15 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
         legend: check("Renk açıklaması", true),
         table: check("Satır özeti tablosu", true)
       };
-      side.add(label("Başlık"));
-      side.add(title);
-      side.add(note);
-      side.add(label("Kâğıt"));
-      side.add(paper);
-      side.add(label("İçerik"));
-      Object.values(opt).forEach(c => side.add(c));
-      const pages = new qx.ui.basic.Label("").set({ rich: true, textColor: "app-muted", marginTop: 10, wrap: true });
-      side.add(pages);
-      body.add(side);
-
-      const frame = new qx.ui.embed.Html("").set({ allowGrowX: true, allowGrowY: true, minHeight: 200 });
-      frame.setHtml('<iframe title="Zaman çizelgesi raporu" style="width:100%;height:100%;border:0;background:#e8eaed"></iframe>');
-      body.add(frame, { flex: 1 });
-      win.add(body, { flex: 1 });
-
-      const settings = () => ({
-        title: title.getValue() || "Oturum zaman çizelgesi",
-        note: note.getValue() || "",
-        paper: paper.getSelection()[0].getModel(),
-        nights: opt.nights.getValue(),
-        labels: opt.labels.getValue(),
-        presence: opt.presence.getValue(),
-        off: opt.off.getValue(),
-        legend: opt.legend.getValue(),
-        table: opt.table.getValue()
+      return ankamon.ui.PaperReport.open({
+        caption: "Zaman çizelgesi raporu",
+        title: "Oturum zaman çizelgesi",
+        paper: "a4l",
+        controls: ["İçerik"].concat(Object.values(opt)),
+        settings: () => Object.fromEntries(Object.entries(opt).map(([key, box]) => [key, box.getValue()])),
+        pages: s => this.pages(data, s),
+        info: svgs => `${svgs.length} sayfa · ${data.rows.length} satır`
       });
-      let svgs = [];
-      let timer = null;
-      const draw = () => {
-        timer = null;
-        const node = this.__frame(frame);
-        if (!node) {
-          frame.addListenerOnce("appear", () => qx.event.Timer.once(draw, null, 0));
-          return;
-        }
-        const s = settings();
-        svgs = this.pages(data, s);
-        const scroll = node.contentWindow && node.contentWindow.document.scrollingElement ? node.contentWindow.document.scrollingElement.scrollTop : 0;
-        node.onload = () => {
-          node.onload = null;
-          if (node.contentWindow && node.contentWindow.document.scrollingElement) {
-            node.contentWindow.document.scrollingElement.scrollTop = scroll;
-          }
-        };
-        node.srcdoc = this.html(svgs, s);
-        pages.setValue(`${svgs.length} sayfa · ${data.rows.length} satır`);
-      };
-      const redraw = () => {
-        if (timer) {
-          clearTimeout(timer);
-        }
-        timer = setTimeout(draw, 150);
-      };
-      title.addListener("changeValue", redraw);
-      note.addListener("changeValue", redraw);
-      paper.addListener("changeSelection", redraw);
-      Object.values(opt).forEach(c => c.addListener("changeValue", redraw));
-
-      const close = new qx.ui.form.Button("Kapat");
-      close.addListener("execute", () => win.close());
-      const print = new qx.ui.form.Button("Yazdır…");
-      print.addListener("execute", () => {
-        const node = this.__frame(frame);
-        if (node && node.contentWindow) {
-          node.contentWindow.focus();
-          node.contentWindow.print();
-        }
-      });
-      const pdf = new qx.ui.form.Button("PDF indir");
-      pdf.addListener("execute", async () => {
-        pdf.set({ enabled: false, label: "Hazırlanıyor…" });
-        try {
-          const s = settings();
-          const pdfMake = await ankamon.ui.table.GridExport.loadPdfMake();
-          await pdfMake.createPdf(this.pdfDoc(this.pages(data, s), s)).download(
-            ankamon.ui.table.GridExport.fileName({ title: s.title, at: new Date() }, "pdf"));
-        } catch (e) {
-          D.alert("PDF oluşturulamadı: " + (e && e.message ? e.message : e));
-        } finally {
-          if (!pdf.isDisposed()) {
-            pdf.set({ enabled: true, label: "PDF indir" });
-          }
-        }
-      });
-      D.buttons(win, [close, print, pdf]);
-      win.addListener("close", () => timer && clearTimeout(timer));
-      win.open();
-      qx.event.Timer.once(draw, null, 0);
-      return win;
-    },
-
-    __frame(widget) {
-      const el = widget.getContentElement().getDomElement();
-      return el ? el.querySelector("iframe") : null;
-    },
-
-    __esc(v) {
-      return String(v === null || v === undefined ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-    },
-
-    /** SVG metni. @param o {Map?} {anchor, color, size, bold} */
-    __text(x, y, text, o = {}) {
-      return `<text x="${(+x).toFixed(1)}" y="${(+y).toFixed(1)}" font-family="Roboto, sans-serif" font-size="${o.size || 9}"` +
-        `${o.bold ? ' font-weight="bold"' : ""} fill="${o.color || this.MUTED}" text-anchor="${o.anchor || "start"}">${this.__esc(text)}</text>`;
-    },
-
-    /** Metnin yaklaşık genişliği (px; Roboto ortalaması) ve sığmayanı «…» ile kısaltma. */
-    __width(text, size) {
-      return String(text).length * size * 0.56;
-    },
-
-    __fit(text, size, room) {
-      const s = String(text);
-      const max = Math.floor(room / (size * 0.56));
-      if (max <= 0) {
-        return "";
-      }
-      return s.length > max ? s.slice(0, Math.max(1, max - 1)) + "…" : s;
-    },
-
-    __rect(x, y, w, h, fill, extra = "") {
-      return `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${Math.max(0, w).toFixed(2)}" height="${h.toFixed(2)}" fill="${fill}"${extra}/>`;
     },
 
     /**
@@ -317,9 +181,8 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
      */
     pages(data, s) {
       const F = ankamon.util.Format;
-      const P = this.PAPERS[s.paper] || this.PAPERS.a4l;
-      const W = Math.round((P[0] - 2 * this.MARGIN_MM) * this.PX_PER_MM);
-      const Hh = Math.round((P[1] - 2 * this.MARGIN_MM) * this.PX_PER_MM);
+      const P = ankamon.ui.PaperReport;
+      const [W, Hh] = P.size(s);
       const from = data.from;
       const to = Math.min(data.to, Math.max(data.from + 60, Date.now() / 1000 + 60));
       const mp = this.mapper(from, to, s.nights);
@@ -331,7 +194,7 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
         rowH = Math.max(baseH, Math.min(Math.round(baseH * 1.6), Math.floor(room / Math.max(1, data.rows.length))));
       };
       const k = () => rowH / baseH;
-      const labelW = Math.min(Math.round(W * 0.28), Math.max(90, 12 + Math.max(0, ...data.rows.map(r => this.__width(r.label, 9.5)))));
+      const labelW = Math.min(Math.round(W * 0.28), Math.max(90, 12 + Math.max(0, ...data.rows.map(r => P.width(r.label, 9.5)))));
       const plotX = labelW;
       const plotW = W - labelW - 4;
       const x = t => plotX + mp.f(t) / mp.total * plotW;
@@ -343,24 +206,24 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
       const info = [period, data.filter ? `Süzgeç: ${data.filter}` : "Süzgeç yok", `Oluşturma: ${at.toLocaleString("tr-TR")}`];
 
       // Başlık bloğu (ilk sayfa geniş, sonrakiler tek satır) ve renk açıklaması.
-      const noteLines = s.note ? this.__wrap(s.note, 10, W).slice(0, 4) : [];
+      const noteLines = s.note ? P.wrap(s.note, 10, W).slice(0, 4) : [];
       const head = first => {
         let out = "";
         let y = 0;
         if (first) {
-          out += this.__text(0, 18, s.title, { size: 17, bold: true, color: this.INK });
+          out += P.text(0, 18, s.title, { size: 17, bold: true, color: P.INK });
           y = 24;
           info.forEach(line => {
             y += 13;
-            out += this.__text(0, y, line, { size: 10 });
+            out += P.text(0, y, line, { size: 10 });
           });
           noteLines.forEach(line => {
             y += 13;
-            out += this.__text(0, y, line, { size: 10, color: this.INK });
+            out += P.text(0, y, line, { size: 10, color: P.INK });
           });
           y += 8;
         } else {
-          out += this.__text(0, 13, s.title, { size: 11, bold: true, color: this.INK }) + this.__text(W, 13, period, { size: 9, anchor: "end" });
+          out += P.text(0, 13, s.title, { size: 11, bold: true, color: P.INK }) + P.text(W, 13, period, { size: 9, anchor: "end" });
           y = 20;
         }
         if (s.legend) {
@@ -376,14 +239,14 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
         let out = "";
         tk.minor.forEach(m => {
           const px = x(m.t);
-          out += `<line x1="${px.toFixed(2)}" y1="${top + axisH - 6}" x2="${px.toFixed(2)}" y2="${bottom}" stroke="${this.GRID}" stroke-width="0.6"/>`;
+          out += `<line x1="${px.toFixed(2)}" y1="${top + axisH - 6}" x2="${px.toFixed(2)}" y2="${bottom}" stroke="${P.GRID}" stroke-width="0.6"/>`;
         });
         let lastEnd = -Infinity;
         tk.minor.forEach(m => {
           const px = x(m.t);
-          const w = this.__width(m.label, 8.5);
+          const w = P.width(m.label, 8.5);
           if (px - w / 2 > lastEnd + 4 && px + w / 2 < plotX + plotW + 2) {
-            out += this.__text(px, top + axisH - 9, m.label, { size: 8.5, anchor: "middle" });
+            out += P.text(px, top + axisH - 9, m.label, { size: 8.5, anchor: "middle" });
             lastEnd = px + w / 2;
           }
         });
@@ -392,29 +255,29 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
           const px = x(m.t);
           out += `<line x1="${px.toFixed(2)}" y1="${top}" x2="${px.toFixed(2)}" y2="${bottom}" stroke="#80868b" stroke-width="1"/>`;
           if (px > lastMajor + 4) {
-            out += this.__text(px + 3, top + 9, m.label, { size: 9, bold: true, color: this.INK });
-            lastMajor = px + 3 + this.__width(m.label, 9) + 6;
+            out += P.text(px + 3, top + 9, m.label, { size: 9, bold: true, color: P.INK });
+            lastMajor = px + 3 + P.width(m.label, 9) + 6;
           }
         });
         out += `<line x1="${plotX}" y1="${top + axisH - 0.5}" x2="${plotX + plotW}" y2="${top + axisH - 0.5}" stroke="#9aa5b1" stroke-width="1"/>`;
-        out += this.__text(4, top + axisH - 9, data.rowHeader, { size: 9.5, bold: true, color: this.INK });
+        out += P.text(4, top + axisH - 9, data.rowHeader, { size: 9.5, bold: true, color: P.INK });
         return out;
       };
 
       const row = (r, y, odd) => {
-        let out = odd ? this.__rect(0, y, W, rowH, "#1f2933", ' fill-opacity="0.035"') : "";
+        let out = odd ? P.rect(0, y, W, rowH, "#1f2933", ' fill-opacity="0.035"') : "";
         if (s.off) {
           r.off.forEach(o => {
             const a = x(o.start);
             const b = x(o.end);
             if (b > a) {
-              out += this.__rect(a, y, b - a, rowH, "#5f6368", ' fill-opacity="0.13"');
+              out += P.rect(a, y, b - a, rowH, "#5f6368", ' fill-opacity="0.13"');
             }
           });
         }
         const barY = 3 * k();
         const barH = 12 * k();
-        out += this.__text(4, y + barY + barH / 2 + 3.5, this.__fit(r.label, 9.5, labelW - 10), { size: 9.5, color: this.INK });
+        out += P.text(4, y + barY + barH / 2 + 3.5, P.fit(r.label, 9.5, labelW - 10), { size: 9.5, color: P.INK });
         r.bars.forEach(b => {
           if (b.end < from || b.start > to) {
             return;
@@ -424,9 +287,9 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
           const c = this.COLORS[b.state] || this.COLORS.web;
           out += `<rect x="${a.toFixed(2)}" y="${(y + barY).toFixed(2)}" width="${w.toFixed(2)}" height="${barH.toFixed(2)}" rx="2" fill="${c[0]}" stroke="${c[1]}" stroke-width="0.8"/>`;
           if (s.labels && w > 18) {
-            const t = this.__fit(b.label, 8, w - 6);
+            const t = P.fit(b.label, 8, w - 6);
             if (t && t !== "…") {
-              out += this.__text(a + 3, y + barY + barH / 2 + 3, t, { size: 8, color: c[2] });
+              out += P.text(a + 3, y + barY + barH / 2 + 3, t, { size: 8, color: c[2] });
             }
           }
         });
@@ -435,11 +298,11 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
             const a = x(p.start);
             const b = x(p.end);
             if (b > a) {
-              out += this.__rect(a, y + barY + barH + 3 * k(), b - a, 4, p.on === null ? this.PR_BLIND : p.on ? this.PR_ON : this.PR_OFF);
+              out += P.rect(a, y + barY + barH + 3 * k(), b - a, 4, p.on === null ? this.PR_BLIND : p.on ? this.PR_ON : this.PR_OFF);
             }
           });
         }
-        out += `<line x1="0" y1="${y + rowH - 0.25}" x2="${W}" y2="${y + rowH - 0.25}" stroke="${this.GRID}" stroke-width="0.5"/>`;
+        out += `<line x1="0" y1="${y + rowH - 0.25}" x2="${W}" y2="${y + rowH - 0.25}" stroke="${P.GRID}" stroke-width="0.5"/>`;
         return out;
       };
 
@@ -461,7 +324,7 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
           svg += row(r, top + axisH + k * rowH, (i + k) % 2 === 1);
         });
         if (!data.rows.length) {
-          svg += this.__text(plotX, top + axisH + 16, "Bu aralıkta süzgece uyan satır yok.", { size: 10 });
+          svg += P.text(plotX, top + axisH + 16, "Bu aralıkta süzgece uyan satır yok.", { size: 10 });
         }
         out.push(svg);
         i += per;
@@ -470,34 +333,12 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
       if (s.table && data.rows.length) {
         out.push(...this.__tablePages(data, s, W, Hh, from, to));
       }
-      return out.map((svg, n) => `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${Hh}" viewBox="0 0 ${W} ${Hh}">${svg}` +
-        this.__text(W / 2, Hh - 3, `${n + 1} / ${out.length}`, { size: 8.5, anchor: "middle" }) +
-        this.__text(W, Hh - 3, "Ankamon", { size: 8, anchor: "end" }) + "</svg>");
-    },
-
-    /** Açıklama metnini satırlara böler (yaklaşık genişlikle). */
-    __wrap(text, size, width) {
-      const max = Math.max(10, Math.floor(width / (size * 0.56)));
-      const lines = [];
-      String(text).split(/\n/).forEach(par => {
-        let line = "";
-        par.split(/\s+/).forEach(word => {
-          if ((line + " " + word).trim().length > max) {
-            if (line) {
-              lines.push(line);
-            }
-            line = word;
-          } else {
-            line = (line + " " + word).trim();
-          }
-        });
-        lines.push(line);
-      });
-      return lines;
+      return P.wrapPages(out, s);
     },
 
     /** Renk açıklaması (yalnız raporda bulunan durumlar), satır satır sığdırılarak. @return {Map} {svg, bottom} */
     __legend(data, s, W, top) {
+      const P = ankamon.ui.PaperReport;
       const used = new Set();
       data.rows.forEach(r => r.bars.forEach(b => used.add(b.state)));
       const items = Object.keys(this.COLORS).filter(k => used.has(k)).map(k => ({ kind: "bar", c: this.COLORS[k], text: data.states[k] || k }));
@@ -514,17 +355,17 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
       let y = top + 10;
       let svg = "";
       items.forEach(it => {
-        const w = 18 + this.__width(it.text, 9) + 14;
+        const w = 18 + P.width(it.text, 9) + 14;
         if (x + w > W && x > 0) {
           x = 0;
           y += 14;
         }
         if (it.kind === "line") {
-          svg += this.__rect(x, y - 5, 12, 4, it.c[0]);
+          svg += P.rect(x, y - 5, 12, 4, it.c[0]);
         } else {
           svg += `<rect x="${x}" y="${y - 8}" width="12" height="10" rx="2" fill="${it.c[0]}" stroke="${it.c[1]}" stroke-width="0.8"/>`;
         }
-        svg += this.__text(x + 16, y + 1, it.text, { size: 9, color: this.INK });
+        svg += P.text(x + 16, y + 1, it.text, { size: 9, color: P.INK });
         x += w;
       });
       return { svg, bottom: items.length ? y + 4 : top };
@@ -532,6 +373,7 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
 
     /** Satır özeti tablosu sayfaları. */
     __tablePages(data, s, W, Hh, from, to) {
+      const P = ankamon.ui.PaperReport;
       const F = ankamon.util.Format;
       const presence = s.presence && data.byDevice;
       const head = [data.rowHeader, "Oturum", "Oturum süresi", "Düzgün kapanmayan"].concat(presence ? ["Ağda çevrim içi", "Çevrim içi oranı"] : []);
@@ -563,18 +405,18 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
         return acc + w * W;
       }, 0);
       const line = (cells, y, o = {}) => {
-        let svg = o.fill ? this.__rect(0, y, W, rowH, o.fill) : "";
+        let svg = o.fill ? P.rect(0, y, W, rowH, o.fill) : "";
         cells.forEach((c, k) => {
           const right = k > 0;
           const tx = right ? xs[k] + widths[k] * W - 6 : 6;
-          svg += this.__text(tx, y + 12, this.__fit(c, 9, widths[k] * W - 12), { size: 9, color: this.INK, bold: o.bold, anchor: right ? "end" : "start" });
+          svg += P.text(tx, y + 12, P.fit(c, 9, widths[k] * W - 12), { size: 9, color: P.INK, bold: o.bold, anchor: right ? "end" : "start" });
         });
-        return svg + `<line x1="0" y1="${y + rowH - 0.25}" x2="${W}" y2="${y + rowH - 0.25}" stroke="${this.GRID}" stroke-width="0.5"/>`;
+        return svg + `<line x1="0" y1="${y + rowH - 0.25}" x2="${W}" y2="${y + rowH - 0.25}" stroke="${P.GRID}" stroke-width="0.5"/>`;
       };
       const all = rows.concat([total]);
       while (i < all.length) {
-        let svg = this.__text(0, 16, `${s.title} — satır özeti`, { size: 13, bold: true, color: this.INK });
-        svg += this.__text(0, 30, `${F.dateTime(from * 1000)} – ${F.dateTime(to * 1000)} · oturum ve çevrim içi süreleri yalnız bu aralık içinde sayılır`, { size: 9 });
+        let svg = P.text(0, 16, `${s.title} — satır özeti`, { size: 13, bold: true, color: P.INK });
+        svg += P.text(0, 30, `${F.dateTime(from * 1000)} – ${F.dateTime(to * 1000)} · oturum ve çevrim içi süreleri yalnız bu aralık içinde sayılır`, { size: 9 });
         let y = 40;
         svg += line(head, y, { fill: "#eef1f4", bold: true });
         y += rowH;
@@ -588,35 +430,6 @@ qx.Class.define("ankamon.ui.sessions.TimelineReport", {
         i += per;
       }
       return out;
-    },
-
-    // ---- ön izleme / yazdırma / PDF
-
-    html(svgs, s) {
-      const P = this.PAPERS[s.paper] || this.PAPERS.a4l;
-      const W = Math.round(P[0] * this.PX_PER_MM);
-      return `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>${this.__esc(s.title)}</title><style>
-:root{color-scheme:light}
-body{margin:0;padding:16px 0;background:#e8eaed;font-family:Roboto,"Segoe UI",system-ui,sans-serif}
-.page{box-sizing:border-box;width:${W}px;max-width:calc(100% - 32px);margin:0 auto 16px;padding:${(this.MARGIN_MM / P[0] * 100).toFixed(3)}%;
-  background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25)}
-.page svg{display:block;width:100%;height:auto}
-@page{size:${P[3]} ${P[4]};margin:${this.MARGIN_MM}mm}
-@media print{body{padding:0;background:#fff}.page{width:auto;max-width:none;margin:0;padding:0;box-shadow:none;break-after:page;
-  print-color-adjust:exact;-webkit-print-color-adjust:exact}.page:last-child{break-after:auto}}
-</style></head><body>${svgs.map(svg => `<div class="page">${svg}</div>`).join("")}</body></html>`;
-    },
-
-    pdfDoc(svgs, s) {
-      const P = this.PAPERS[s.paper] || this.PAPERS.a4l;
-      const pt = 72 / 25.4;
-      const margin = this.MARGIN_MM * pt;
-      return {
-        pageSize: P[3], pageOrientation: P[4], pageMargins: [margin, margin, margin, margin],
-        info: { title: "Ankamon — " + s.title, creator: "Ankamon" },
-        defaultStyle: { font: "Roboto" },
-        content: svgs.map((svg, i) => ({ svg, width: (P[0] - 2 * this.MARGIN_MM) * pt - 1, pageBreak: i ? "before" : undefined }))
-      };
     }
   }
 });

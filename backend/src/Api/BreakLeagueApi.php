@@ -63,7 +63,7 @@ final class BreakLeagueApi
 
     public function index(Request $request, ?array $user = null): array
     {
-        $limit = $request->queryInt('limit', 10, 1, 50);
+        $limit = $request->queryInt('limit', 10, 1, SessionLeagueApi::LEAGUE_MAX_ROWS);
         // Gizli cihazlar teneffüs liginde ayrıcalıklı olmayan kullanıcıya görünmez (bkz. Core\PrivilegedMode).
         self::$hide = \Ankamon\Core\PrivilegedMode::excludeWhere($user,
             \Ankamon\Core\PrivilegedMode::pDeviceId('device_id') . ' OR ' . \Ankamon\Core\PrivilegedMode::pHostname('host'));
@@ -76,7 +76,7 @@ final class BreakLeagueApi
         SessionLeagueApi::setDeviceScope($request); // varlık grubu kapsamı (?devices=) — bkz. SessionLeagueApi::scoped
         $leagueOut = LeagueExclusionsApi::leagueExcludedValues('break', $by === 'users' ? 'user' : 'device');
         $periods = [];
-        foreach (SessionLeagueApi::leaguePeriods($today, Settings::get('school_calendar')) as $period) {
+        foreach (SessionLeagueApi::requestedPeriods($request, $today) as $period) {
             $period['title'] = str_replace('şampiyonu', 'teneffüs şampiyonu', $period['title']);
             $periods[] = $period + ($by === 'users'
                 ? self::breakUserStandings($period['from'], $period['to'], $column, $limit, $leagueOut, $withOut)
@@ -90,6 +90,7 @@ final class BreakLeagueApi
             'devices' => (int) Db::value('SELECT count(*) FROM devices WHERE NOT asset_only'),
             'with_excluded' => $withOut,
             'excluded' => $leagueOut,
+            'organization' => SessionLeagueApi::organizationName(),
             'periods' => $periods,
         ];
     }

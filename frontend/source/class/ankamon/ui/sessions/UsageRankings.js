@@ -78,7 +78,20 @@ qx.Class.define("ankamon.ui.sessions.UsageRankings", {
       onChange: () => this.load()
     };
     this.__out = ankamon.ui.sessions.LeagueExclusions.toolbar(bar, exclusions);
-    this.add(bar);
+    // Yazıcı raporu (kullanıcı isteği 2027-01-02): Zaman çizelgesi'ndeki gibi satırın en sağında.
+    const report = new qx.ui.form.Button(`<span style="display:inline-flex;align-items:center;gap:6px">${ankamon.ui.IconSet.svg("printer", 15, "display:block")}Rapor…</span>`).set({
+      rich: true, padding: [4, 12], allowGrowY: false, alignY: "middle",
+      toolTipText: "Sıralamaları ön izlemeli rapor olarak yazdırın; PDF, resim ya da Excel olarak indirin"
+    });
+    report.addListener("execute", () => ankamon.ui.sessions.UsageReport.open({
+      by: this.__isDevices() ? "devices" : "users", measure: this.__isBreak() ? "break" : "usage", sort: this.__sortKey(),
+      withExcluded: this.__out.withExcluded(), breaks: U.etapOn(), devices: this.__groupDevices,
+      scope: this.__groupDevices === null ? "bütün bilgisayarlar" : this.__groupName || "seçili grup"
+    }));
+    const top = new qx.ui.container.Composite(new qx.ui.layout.HBox(12).set({ alignY: "top" }));
+    top.add(bar, { flex: 1 });
+    top.add(report);
+    this.add(top);
 
     const info = new qx.ui.container.Composite(new qx.ui.layout.HBox(16).set({ alignY: "middle" }));
     this.__legend = new qx.ui.basic.Label("").set({ rich: true, allowShrinkX: false });
@@ -155,6 +168,7 @@ qx.Class.define("ankamon.ui.sessions.UsageRankings", {
 
     /** Varlık grubunun cihaz kayıtları (Oturumlar her grubun ekranında sekme); null: bütün cihazlar. */
     __groupDevices: null,
+    __groupName: "",
 
     /** Yan yana düğmelerden biri basılı seçici. @return {qx.ui.form.RadioGroup} (düğmenin userData "key"i = seçenek anahtarı) */
     __switch(bar, label, options, selected) {
@@ -209,8 +223,9 @@ qx.Class.define("ankamon.ui.sessions.UsageRankings", {
       this.__viewChanged();
     },
 
-    /** Oturumlar bir varlık grubunun altında açıldı: yalnız o grubun cihazları. @param set {Set|null} cihaz kaydı kimlikleri */
-    setGroupDevices(set) {
+    /** Oturumlar bir varlık grubunun altında açıldı: yalnız o grubun cihazları. @param set {Set|null} cihaz kaydı kimlikleri @param name {String?} grubun adı (rapor) */
+    setGroupDevices(set, name) {
+      this.__groupName = name || "";
       // Boş grup "0" (hiçbir cihaz): boş değer sunucuda "kapsam yok" sayılır.
       const next = set ? [...set].join(",") || "0" : null;
       if (next === this.__groupDevices) {
