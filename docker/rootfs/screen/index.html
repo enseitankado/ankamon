@@ -3491,9 +3491,10 @@ if (embed) {
       tiles.forEach(t => t.syncPerf());
     }
   });
-  // Kutucuklara tıklayınca üst sayfadaki açık sağ menü kapansın (tıklama iframe'den dışarı çıkmaz).
+  // Kutucuklara tıklayınca üst sayfadaki açık sağ menü kapansın (tıklama iframe'den dışarı çıkmaz). Yakalama aşamasında: aynı basışın
+  // açtırdığı menüden (iki bölümlü diske çift tıklama — iconOpen) önce gitmeli, yoksa menüyü açıldığı an kapatır (kullanıcı bildirimi 2027-01-02).
   document.addEventListener("pointerdown", () =>
-    window.parent.postMessage({ type: "tm-click" }, location.origin));
+    window.parent.postMessage({ type: "tm-click" }, location.origin), true);
   // Boş alana sağ tık (kullanıcı isteği 2026-12-07): Liste ile ortak süzme ve sıralama menüsü (Devices.__openAreaMenu). Kutucuğun
   // kendi sağ tığı yakalama aşamasında durdurulur (Tile); buraya yalnız kutucuk dışındaki tıklar gelir.
   document.addEventListener("contextmenu", e => {
