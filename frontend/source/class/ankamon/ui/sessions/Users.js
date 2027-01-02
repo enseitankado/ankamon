@@ -31,11 +31,9 @@
  *
  * Veri /device-sessions'tan yalnız görünen aralık (iki yanında payla) için istenir; aralık dışına kaydırınca /
  * uzaklaştırınca yenisi yüklenir (bkz. reload, __ensure). Süzme ve özetleme istemcide yapılır.
- *  - Süzgeçler (Cihaz, Kullanıcı, Tür) aralık düğmelerinin satırında; zaman çizelgesini süzer. Eski özet tablosu
- *    (cihaz × kullanıcı × tür) kaldırıldı (kullanıcı isteği 2026-11-23) — süzgeç arayüzü aynı kaldı (__filters).
- *  - "Satırlar" (çizelgede cihazlar / kullanıcılar) aralık şeridinin satırında; bütün onay kutuları (yalnız düzgün kapanmayanlar /
- *    süren oturumlar; gizle: kısa oturumlar, gece saatleri, çevrim içi/dışı) altında tek çerçevede, özet onun altında haplar hâlinde
- *    (kullanıcı isteği 2026-12-26).
+ *  - Üst satırda yalnız her gün kullanılanlar durur: aralık, satırlar (cihazlar / kullanıcılar), ad arama, «Seçenekler» ve rapor.
+ *    Kalan süzgeçler ve görünüm seçimleri «Seçenekler» panelindedir; etkin süzgeçler çizelgenin üstünde ✕'lı rozet olur
+ *    (kullanıcı isteği 2027-01-02, bkz. ui.sessions.TimelineOptions). Özet haplar hâlinde (kullanıcı isteği 2026-12-26).
  *  - Aralık: hazır düğmeler + çizelgede sürükleme; tekerlek dikey kaydırır, Ctrl+tekerlek yakınlaştırır (bkz. Timeline).
  *    Özet HER ZAMAN görünen aralığa göre hesaplanır (aralığı taşan oturumların yalnız aralık içindeki süresi).
  *  - "Satırlar: Cihazlar" görünümünde cihazın KAPALI olduğu aralıklar satırda gri taralı arka plan
@@ -68,137 +66,60 @@ qx.Class.define("ankamon.ui.sessions.Users", {
     this.setLayout(new qx.ui.layout.VBox(6));
     this.setPadding(8);
 
-    // Yerleşim (kullanıcı isteği 2026-12-26): 1) süzgeçler — aralık şeridi, satırlar, süzme kutuları — ve sağda ayrı duran işlev
-    // düğmesi (Rapor); 2) bütün onay kutuları tek satırda («Yalnız» neyin gösterileceği, «Gizle» neyin atılacağı); 3) özet; çizelge.
+    // Yerleşim (kullanıcı isteği 2027-01-02: «seçenekler çok karışık»): üstte yalnız her gün kullanılanlar — aralık, satırlar, arama,
+    // «Seçenekler» ve rapor. Ötekiler Seçenekler panelindedir (ui.sessions.TimelineOptions); etkin süzgeç varsa rozetleri, altında özet.
     const U = ankamon.ui.sessions.Users;
-    const T = ankamon.ui.sessions.Timeline;
-    const prefs = page._user.ui_prefs || {};
-    const caption = text => new qx.ui.basic.Label(text).set({ alignY: "middle", textColor: "app-muted" });
-    const flow = () => new qx.ui.container.Composite(new qx.ui.layout.Flow(6, 6).set({ alignY: "middle" }));
-
     this.__ranges = new ankamon.ui.SegmentBar(U.RANGES);
     this.__ranges.addListener("pick", e => this.__pickRange(e.getData()));
-    this.__groupBy = this.__select([["device", "Cihazlar"], ["user", "Kullanıcılar"]]).set({ width: 112, alignY: "middle" });
-    this.__groupBy.addListener("changeSelection", () => this.__changed());
+    this.__groupBy = new ankamon.ui.SegmentBar([
+      { key: "device", label: "Cihazlar", tip: "Her satır bir cihaz: kimler kullandı" },
+      { key: "user", label: "Kullanıcılar", tip: "Her satır bir kullanıcı: hangi cihazları kullandı" }]);
+    this.__groupBy.addListener("pick", e => {
+      this.__setGroupBy(e.getData());
+      this.__changed();
+    });
 
-    // Süzgeçler (eski özet tablosunun Cihaz/Kullanıcı/Tür sütun süzgeçleri — aynı arayüz: getValue/setValue, Base.filterMatch
-    // sözdizimi; sağ menüdeki "Yalnız bu …" ve "Oturum geçmişi" bunları ayarlar).
-    const KIND = U.KIND;
-    const textFilter = (placeholder, hint) => {
-      const field = new qx.ui.form.TextField().set({ placeholder, width: 112, liveUpdate: true, toolTipText: hint, alignY: "middle" });
-      field.addListener("changeValue", () => this.__filtersChanged());
-      return field;
-    };
-    const kindBox = this.__select([["device", KIND.device], ["webshell", KIND.webshell], ["", "Tüm türler"]]).set({ width: 128, alignY: "middle" });
-    kindBox.addListener("changeSelection", () => this.__filtersChanged());
-    this.__filters = {
-      device: textFilter("Cihaz süz…", "Cihaz (ya da kayıtlı olmayan bilgisayar) adına göre süzer"),
-      user: textFilter("Kullanıcı süz…", "Oturumu açan kullanıcıya göre süzer"),
-      kind: {
-        getValue: () => {
-          const k = this.__value(kindBox);
-          return k ? `"${KIND[k]}"` : "";
-        },
-        setValue: v => this.__selectValue(kindBox, Object.keys(KIND).find(k => `"${KIND[k]}"` === v) || "")
-      }
-    };
+    this.__options = new ankamon.ui.sessions.TimelineOptions(page._user, {
+      lessons: U.etapOn(),
+      resetOrder: () => this.__resetOrder()
+    });
+    this.__filters = this.__options.filters();
+    this.__options.addListener("change", e => this.__optionChanged(e.getData()));
+    this.__setGroupBy("device");
 
-    // İşlev düğmesi: simgeli, süzgeçlerden çizgiyle ayrı, satırın en sağında (kullanıcı isteği 2026-12-22, 2026-12-26).
     const report = new qx.ui.form.Button(`<span style="display:inline-flex;align-items:center;gap:6px">${ankamon.ui.IconSet.svg("printer", 15, "display:block")}Rapor…</span>`).set({
       rich: true, padding: [4, 12], allowGrowY: false, alignY: "middle",
       toolTipText: "Görünen aralığın çizelgesini ön izlemeli rapor olarak yazdırın ya da PDF indirin"
     });
     report.addListener("execute", () => this.__openReport());
 
-    const filters = flow();
-    filters.add(this.__ranges);
-    filters.add(caption("Satırlar:").set({ marginLeft: 8 }));
-    filters.add(this.__groupBy);
-    filters.add(caption("Süz:").set({ marginLeft: 8 }));
-    filters.add(this.__filters.device);
-    filters.add(this.__filters.user);
-    filters.add(kindBox);
+    const filters = new qx.ui.container.Composite(new qx.ui.layout.Flow(12, 6).set({ alignY: "middle" }));
+    [this.__ranges, this.__groupBy, this.__options.getSearch(), this.__options.getButton()].forEach(w => filters.add(w));
     const topRow = new qx.ui.container.Composite(new qx.ui.layout.HBox(12).set({ alignY: "top" }));
     topRow.add(filters, { flex: 1 });
-    topRow.add(new qx.ui.core.Widget().set({ width: 1, height: 26, allowGrowY: false, backgroundColor: "app-border", alignY: "top", marginTop: 2 }));
     topRow.add(report);
 
-    // Onay kutuları. «Yalnız»dakiler birbirini dışlar: süren oturum «düzgün kapanmamış» olamaz.
-    // Kutu kendi yazısına yakın, komşusuna uzak: hangi kutunun hangi yazıya ait olduğu bir bakışta anlaşılsın.
-    const check = (label, tip, value) => new qx.ui.form.CheckBox(label).set({ value: !!value, gap: 5, marginRight: 10, alignY: "middle", toolTipText: tip });
-    this.__badOnly = check("düzgün kapanmayanlar", "Cihaz çevrim dışı kalınca, elektrik kesilince ya da aynı cihazda yeni oturum açılınca biten oturumlar");
-    this.__openOnly = check("süren oturumlar", "Şu an açık (kilitli olanlar dahil) oturumlar");
-    [[this.__badOnly, this.__openOnly], [this.__openOnly, this.__badOnly]].forEach(([box, other]) => box.addListener("changeValue", e => {
-      if (e.getData() && other.getValue()) {
-        other.setValue(false); // onun değişimi de çizdirir; aşağıdaki son hâliyle bir kez daha çizer
-      }
-      this.__changed();
-    }));
-    this.__shortHide = check(`${U.SHORT_MIN} dk'dan kısalar`, `${U.SHORT_MIN} dakikadan kısa süren (bitmiş) oturumlar çizelgeye ve özete alınmaz`, prefs[U.PREF_HIDE_SHORT] === true);
-    this.__shortHide.addListener("changeValue", e => {
-      ankamon.page.Base.savePref(page._user, U.PREF_HIDE_SHORT, e.getData() ? true : null);
-      this.__changed();
-    });
-    // Gece saatleri (kullanıcı isteği): varsayılan işaretli; seçim kullanıcı başına sunucuda (yalnız işaret kaldırılınca yazılır).
-    const nights = check(`gece saatleri (${T.nightHoursText()})`,
-      "Her günün bu saatleri çizelgede gösterilmez; gündüzler yan yana gelir, böylece görünen alan daha verimli kullanılır.", prefs[U.PREF_SHOW_NIGHTS] !== true);
-    // Cihazın çevrim içi/dışı barı (kullanıcı isteği 2026-12-24): varsayılan işaretli. İşaretliyken cihaz satırlarının altındaki ağ
-    // durumu barı çizilmez ve yalnız bu bar için eklenen (oturumsuz cihaz) satırlar gelmez.
-    this.__presenceHide = check("cihaz çevrim içi/dışı zamanları",
-      "Cihaz görünümünde her satırın altındaki ince bar: cihazın ağda çevrim içi (yeşil) ve çevrim dışı (kırmızı) olduğu zamanlar.", prefs[U.PREF_SHOW_PRESENCE] !== true);
-    this.__presenceHide.addListener("changeValue", e => {
-      ankamon.page.Base.savePref(page._user, U.PREF_SHOW_PRESENCE, e.getData() ? null : true);
-      this.__loadPresence();
-      this.__render();
-    });
-    this.__groupBy.addListener("changeSelection", () => this.__presenceHide.setEnabled(this.__value(this.__groupBy) === "device"));
-
-    // Ders saati sunumu (kullanıcı isteği 2026-12-31): oturum ipucunda hangi derslere denk geldiği yalnız ETAP eklentisi
-    // kuruluysa ve etkinse anlamlıdır (kurum okuldur). Kutu varsayılan işaretli (sunum açık); ETAP yoksa hiç çıkmaz.
-    if (U.etapOn()) {
-      this.__lessonsCheck = check("ders saatleri",
-        "Oturumun üzerine gelince hangi derslere denk geldiği ipucunda gösterilir (ör. «1. ders: 5 dk sonra açıldı»). " +
-        "Ders saatleri Sistem ▸ Eklentiler ▸ ETAP ▸ Ders saatleri'nde tanımlanır.", prefs[U.PREF_LESSONS] !== true);
-      this.__lessonsCheck.addListener("changeValue", e => {
-        ankamon.page.Base.savePref(page._user, U.PREF_LESSONS, e.getData() ? null : true);
-        this.__render();
-      });
-    }
-
-    const checks = flow().set({ padding: [4, 10], decorator: new qx.ui.decoration.Decorator().set({ width: 1, color: "app-border", radius: 7 }) });
-    checks.add(caption("Yalnız:"));
-    checks.add(this.__badOnly);
-    checks.add(this.__openOnly);
-    checks.add(caption("Gizle:").set({ marginLeft: 10 }));
-    checks.add(this.__shortHide);
-    checks.add(nights);
-    checks.add(this.__presenceHide);
-    if (this.__lessonsCheck) {
-      checks.add(this.__lessonsCheck);
-    }
-
-    // Kutu boyutu satır içi: Timeline CSS'i sonradan yüklendiğinden etiket genişliği o olmadan
+    // Özet solda, renk açıklaması sağda. Kutu boyutu satır içi: Timeline CSS'i sonradan yüklendiğinden etiket genişliği o olmadan
     // ölçülür ve son maddeler kırpılırdı (renkler sınıftan gelir, ölçüyü etkilemez).
     const S = U.STATES;
     const chip = cls => `<span class="tm-legend ${cls}" style="display:inline-block;width:12px;height:12px;` +
       "box-sizing:border-box;border:1px solid;border-radius:2px;vertical-align:-2px;margin:0 4px 0 10px\"></span>";
-    // Renk açıklamaları satırda çok yer kaplıyordu (kullanıcı bildirimi): üzerine gelince ipucunda, alt alta.
     const legend = Object.keys(S).map(k => chip("tm-s-" + k) + S[k]).concat(chip("tm-off") + "Cihaz kapalı",
       chip("tm-pr tm-pr-on") + "Alt bar: ağda çevrim içi", chip("tm-pr tm-pr-off") + "Alt bar: ağda çevrim dışı",
       chip("tm-pr tm-pr-blind") + "Alt bar: bilinmiyor (ağ taranmıyordu)")
       .map(line => `<div style="margin:2px 0">${line}</div>`).join("");
-    checks.add(caption("ⓘ Renkler").set({
-      marginLeft: 6, cursor: "help", toolTip: new qx.ui.tooltip.ToolTip(legend).set({ rich: true, showTimeout: 100 })
-    }));
-
-    // Özet ve — kullanıcı satır taşımayı bir kez deneyene ya da ✕'e basana dek — satırların taşınabildiğini söyleyen ipucu.
     this.__summary = new qx.ui.basic.Label("").set({ rich: true, alignY: "middle" });
+    this.__summary.addListener("tap", e => { // «düzgün kapanmadı» hapı: yalnız onları gösterir, yeniden basınca hepsini
+      if (e.getOriginalTarget().closest && e.getOriginalTarget().closest("[data-only]")) {
+        this.__options.setOnly(this.__options.isOnly("bad") ? "" : "bad");
+      }
+    });
     const info = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "middle" }));
-    info.add(this.__summary, { flex: 1 });
-    if (prefs[U.PREF_ORDER_HINT] !== true) {
-      this.__orderHint = this.__createOrderHint();
-      info.add(this.__orderHint);
-    }
+    info.add(this.__summary);
+    info.add(new qx.ui.core.Spacer(), { flex: 1 });
+    info.add(new qx.ui.basic.Label("ⓘ Renkler").set({
+      alignY: "middle", textColor: "app-muted", cursor: "help", toolTip: new qx.ui.tooltip.ToolTip(legend).set({ rich: true, showTimeout: 100 })
+    }));
 
     this.__timeline = new ankamon.ui.sessions.Timeline();
     this.__timeline.addListener("changeRange", e => {
@@ -213,59 +134,39 @@ qx.Class.define("ankamon.ui.sessions.Users", {
     this.__timeline.setOrderable(true);
     this.__timeline.addListener("groupOrder", e => {
       this.__saveOrder(e.getData().order);
-      this.__dismissOrderHint();
     });
     this.__timeline.addListener("groupContextmenu", e => {
       const data = e.getData();
       this.__openMenu(this.__groupMenu(data.group), data.event);
     });
-    this.__timeline.setNightsHidden(nights.getValue());
-    nights.addListener("changeValue", e => {
-      this.__timeline.setNightsHidden(e.getData());
-      ankamon.page.Base.savePref(page._user, U.PREF_SHOW_NIGHTS, e.getData() ? null : true);
-    });
+    this.__timeline.setNightsHidden(this.__options.isNightsHidden());
 
     const lower = new qx.ui.container.Composite(new qx.ui.layout.VBox(6)).set({ paddingTop: 6 });
     lower.add(topRow);
-    lower.add(checks);
+    lower.add(this.__options.getChips());
     lower.add(info);
     lower.add(this.__timeline, { flex: 1 });
     this.add(lower, { flex: 1 });
   },
 
   statics: {
-    /** Tür süzgecinin metinleri. */
-    KIND: { device: "Cihaz oturumu", webshell: "Web terminal" },
-
-    /** ui_prefs anahtarı: true = gece saatleri de gösterilsin (varsayılan: gizli). */
-    PREF_SHOW_NIGHTS: "timeline.nights.show",
-
-    /** ui_prefs anahtarı: true = cihazların çevrim içi/dışı barı da gösterilsin (varsayılan: gizli). */
-    PREF_SHOW_PRESENCE: "timeline.presence.show",
-
-    /** ui_prefs anahtarı: true = SHORT_MIN dakikadan kısa oturumlar gizlensin (varsayılan: gösterilir). */
-    PREF_HIDE_SHORT: "timeline.short.hide",
-    SHORT_MIN: 5,
-
-    /** ui_prefs anahtarı: true = ders saati sunumu kapalı (varsayılan: açık). Kutu yalnız ETAP etkinken görünür. */
-    PREF_LESSONS: "timeline.lessons.hide",
-
     /** ETAP eklentisi kurulu ve etkin mi (kurum okul sayılır — ders saati sunumu yalnız o zaman anlamlı). */
     etapOn() {
       return !!qx.Class.getByName("ankamonext.etap.Extension") && ankamon.ext.Extensions.enabled("etap");
     },
-
-    /** ui_prefs anahtarı: true = «satırları sürükleyebilirsiniz» ipucu artık gösterilmez (denendi ya da kapatıldı). */
-    PREF_ORDER_HINT: "timeline.rows.hintSeen",
 
     /** Hazır aralıklar (ui.SegmentBar). */
     RANGES: [
       { key: "today", label: "Bugün", tip: "Bugünün ilk oturumundan başlayarak 24 saat" },
       { key: "day", label: "Son 24 saat" },
       { key: "week", label: "Son 7 gün" },
-      { key: "days30", label: "Son 30 gün" },
-      { key: "month", label: "Bu ay" },
-      { key: "all", label: "Tümü", tip: "Süzgece uyan bütün kayıtları kapsayan aralık" }
+      {
+        label: "Diğer", tip: "Daha uzun aralıklar", menu: [
+          { key: "days30", label: "Son 30 gün" },
+          { key: "month", label: "Bu ay" },
+          { key: "all", label: "Tümü", tip: "Süzgece uyan bütün kayıtları kapsayan aralık" }
+        ]
+      }
     ],
 
     /** ui_prefs anahtarının öneki: satır sırası (dizi: satır anahtarları, yukarıdan aşağı) — ardından "<görünüm>.<grup>". */
@@ -311,8 +212,6 @@ qx.Class.define("ankamon.ui.sessions.Users", {
     __scopeId: 0,
     __presence: null,
     __presenceLoading: false,
-    /** «Cihaz çevrim içi/dışı zamanlarını gizle» kutusu. */
-    __presenceHide: null,
     /** Son çizimin satırları (Map anahtar → ad) ve öğeleri: rapor bunlardan kurulur. */
     __lastGroups: null,
     __lastItems: null,
@@ -322,10 +221,8 @@ qx.Class.define("ankamon.ui.sessions.Users", {
     __limited: false,
     __groupBy: null,
     __ranges: null,
-    __badOnly: null,
-    __openOnly: null,
-    __shortHide: null,
-    __orderHint: null,
+    /** İkinci derece seçenekler ve süzgeçler ({@link ankamon.ui.sessions.TimelineOptions}). */
+    __options: null,
     __summary: null,
     __timeline: null,
     __sessions: null,
@@ -338,7 +235,6 @@ qx.Class.define("ankamon.ui.sessions.Users", {
     __framed: false,
     __lessons: null,
     __lessonsAt: 0,
-    __lessonsCheck: null,
     __shots: null,
 
     /** Ekran görüntüleri (bkz. ankamon.ui.sessions.ScreenshotViewer): oturum kayıtlarından bağımsız, çizelgede işaret olarak. */
@@ -359,13 +255,14 @@ qx.Class.define("ankamon.ui.sessions.Users", {
     /** Süzgece uyan görüntülerin çizelge öğeleri; satırlar `groups`a eklenir (oturumu olmayan cihaz/kişi de görünsün). */
     __shotItems(groups, byDevice, sessionsOnly) {
       const f = this.__textFilters();
-      if (sessionsOnly || !ankamon.page.Base.filterMatch(ankamon.ui.sessions.Users.KIND.device, f.kind)) {
+      if (sessionsOnly || !ankamon.page.Base.filterMatch(ankamon.ui.sessions.TimelineOptions.KIND.device, f.kind)) {
         return [];
       }
       const F = ankamon.util.Format;
       const esc = qx.bom.String.escape;
       const M = ankamon.page.Base.filterMatch;
-      return (this.__shots || []).filter(s => M(s.device_name, f.device) && (!f.user || M(s.session_username || "", f.user))).map(s => {
+      return (this.__shots || []).filter(s => M(s.device_name, f.device) && (!f.user || M(s.session_username || "", f.user)) &&
+        (M(s.device_name, f.search) || M(s.session_username || "", f.search))).map(s => {
         const group = byDevice ? (s.device_id ? "b" + s.device_id : "h" + s.device_name) : "device:" + (s.session_username || "");
         if (!groups.has(group)) {
           groups.set(group, byDevice ? s.device_name : (s.session_username || "(oturum yok)"));
@@ -398,7 +295,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
         q.username = user;
       }
       const kind = this.__single("kind");
-      const key = Object.keys(ankamon.ui.sessions.Users.KIND).find(k => ankamon.ui.sessions.Users.KIND[k] === kind);
+      const key = Object.keys(ankamon.ui.sessions.TimelineOptions.KIND).find(k => ankamon.ui.sessions.TimelineOptions.KIND[k] === kind);
       if (key) {
         q.kind = key;
       }
@@ -465,7 +362,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
 
     /** Satır sırasının ui_prefs anahtarı (görünüm ve varlık grubu başına). */
     __orderKey() {
-      return ankamon.ui.sessions.Users.PREF_ROW_ORDER + (this.__value(this.__groupBy) === "device" ? "device" : "user") + "." +
+      return ankamon.ui.sessions.Users.PREF_ROW_ORDER + (this.__groupBy.getSelected() === "device" ? "device" : "user") + "." +
         (this.__scopeId || 0);
     },
 
@@ -522,25 +419,32 @@ qx.Class.define("ankamon.ui.sessions.Users", {
       }
     },
 
-    /** Çizelgenin üstünde, satırların taşınabildiğini söyleyen kapatılabilir ipucu (tutamaklar kalıcıdır — ui.sessions.Timeline). */
-    __createOrderHint() {
-      const S = ankamon.theme.SemanticColor;
-      const box = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" })).set({
-        padding: [2, 6, 2, 10], allowGrowY: false, alignY: "middle", backgroundColor: S.mix("surface", "primary", 0.12),
-        decorator: new qx.ui.decoration.Decorator().set({ radius: 10 }), toolTipText: ankamon.ui.sessions.Timeline.ORDER_HINT
-      });
-      box.add(new qx.ui.basic.Label("<b>⠿</b> Satırları adından tutup sürükleyerek sıralayabilirsiniz").set({ rich: true, alignY: "middle" }));
-      const close = new qx.ui.form.Button("✕").set({ appearance: "atom", padding: [0, 4], cursor: "pointer", alignY: "middle", toolTipText: "Bu ipucunu bir daha gösterme" });
-      close.addListener("execute", () => this.__dismissOrderHint());
-      box.add(close);
-      return box;
+    /** Satırlar: "device" (cihazlar) | "user" (kullanıcılar). */
+    __setGroupBy(key) {
+      this.__groupBy.select(key);
+      this.__options.setByDevice(key === "device");
     },
 
-    __dismissOrderHint() {
-      if (this.__orderHint) {
-        this.__orderHint.destroy();
-        this.__orderHint = null;
-        ankamon.page.Base.savePref(this.__page._user, ankamon.ui.sessions.Users.PREF_ORDER_HINT, true);
+    /** Satırlar yeniden ada göre dizilir. */
+    __resetOrder() {
+      ankamon.page.Base.savePref(this.__page._user, this.__orderKey(), null);
+      this.__render();
+    },
+
+    /** Seçenekler'de (ya da arama kutusunda) bir şey değişti. @param what {String} bkz. TimelineOptions "change" */
+    __optionChanged(what) {
+      if (what === "nights") {
+        this.__timeline.setNightsHidden(this.__options.isNightsHidden());
+        return;
+      }
+      if (what === "presence") {
+        this.__loadPresence();
+      } else if (what === "lessons") {
+        this.__loadLessons();
+      }
+      if (!this.__updatingOptions) {
+        this.__render();
+        this.__ensure();
       }
     },
 
@@ -558,9 +462,9 @@ qx.Class.define("ankamon.ui.sessions.Users", {
     },
 
     /** Ders saatleri (/lesson-times; düzenleyicisi eklentide — ext/etap): en çok dakikada bir yeniden okunur; değişince çizelge yeniden kurulur.
-     * Ders saati sunumu kapalıysa (kutu yok ya da işaretsiz) hiç okunmaz. */
+     * Ders saati sunumu kapalıysa hiç okunmaz. */
     async __loadLessons() {
-      if (!this.__lessonsCheck || !this.__lessonsCheck.getValue()) {
+      if (!this.__options.isLessonsShown()) {
         return;
       }
       if (this.__lessonsAt && Date.now() - this.__lessonsAt < 60000) {
@@ -586,8 +490,8 @@ qx.Class.define("ankamon.ui.sessions.Users", {
      * @return {String} HTML ("" — ders tanımlı değilse)
      */
     __lessonLines(s, end) {
-      // Ders saati sunumu yalnız ETAP etkinken (kutu var) ve kutu işaretliyken (kullanıcı isteği 2026-12-31).
-      if (!this.__lessonsCheck || !this.__lessonsCheck.getValue()) {
+      // Ders saati sunumu yalnız ETAP etkinken ve seçenek açıkken (kullanıcı isteği 2026-12-31).
+      if (!this.__options.isLessonsShown()) {
         return "";
       }
       const L = this.__lessons;
@@ -642,12 +546,12 @@ qx.Class.define("ankamon.ui.sessions.Users", {
     showUser(username, kind) {
       this.__updatingOptions = true;
       try {
-        this.__setFilter("kind", ankamon.ui.sessions.Users.KIND[kind === "webshell" ? "webshell" : "device"]);
+        this.__setFilter("kind", ankamon.ui.sessions.TimelineOptions.KIND[kind === "webshell" ? "webshell" : "device"]);
         this.__setFilter("user", username);
         this.__setFilter("device", "");
-        this.__selectValue(this.__groupBy, "device");
-        this.__badOnly.setValue(false);
-        this.__openOnly.setValue(false);
+        this.__setGroupBy("device");
+        this.__options.setOnly("");
+        this.__options.clearSearch();
       } finally {
         this.__updatingOptions = false;
       }
@@ -667,32 +571,14 @@ qx.Class.define("ankamon.ui.sessions.Users", {
         this.__setFilter("kind", "");
         this.__setFilter("user", "");
         this.__setFilter("device", device.name);
-        this.__selectValue(this.__groupBy, "user");
-        this.__badOnly.setValue(false);
-        this.__openOnly.setValue(false);
+        this.__setGroupBy("user");
+        this.__options.setOnly("");
+        this.__options.clearSearch();
       } finally {
         this.__updatingOptions = false;
       }
       this.__render();
       this.__fitAll().catch(e => ankamon.ui.Dialog.error(e));
-    },
-
-    __select(pairs) {
-      const box = new qx.ui.form.SelectBox();
-      pairs.forEach(([value, label]) => box.add(new qx.ui.form.ListItem(label, null, value)));
-      return box;
-    },
-
-    __value(box) {
-      const item = box.getSelection()[0];
-      return item ? item.getModel() : "";
-    },
-
-    __selectValue(box, value) {
-      const item = box.getSelectables(true).find(i => i.getModel() === value);
-      if (item) {
-        box.setSelection([item]);
-      }
     },
 
     __deviceKey(s) {
@@ -704,10 +590,10 @@ qx.Class.define("ankamon.ui.sessions.Users", {
       this.__filters[id].setValue(value ? `"${value}"` : "");
     },
 
-    /** Cihaz / Kullanıcı / Tür süzgeç metinleri (çizelgeyi süzenler). */
+    /** Cihaz / Kullanıcı / Tür süzgeç metinleri ve aranan ad (çizelgeyi süzenler). */
     __textFilters() {
       const get = id => (this.__filters[id].getValue() || "").trim();
-      return { device: get("device"), user: get("user"), kind: get("kind") };
+      return { device: get("device"), user: get("user"), kind: get("kind"), search: this.__options.getSearchText() };
     },
 
     /** Süzgeçte tek değer seçiliyse o değer (ör. hareketler için kullanıcı adı), yoksa null. */
@@ -718,22 +604,10 @@ qx.Class.define("ankamon.ui.sessions.Users", {
 
     __sessionMatches(s, f) {
       const M = ankamon.page.Base.filterMatch;
-      return M(s.device || s.host || "?", f.device) && M(s.username, f.user) &&
-        M(ankamon.ui.sessions.Users.KIND[s.kind] || s.kind, f.kind);
+      const device = s.device || s.host || "?";
+      return M(device, f.device) && M(s.username, f.user) && (M(device, f.search) || M(s.username, f.search)) &&
+        M(ankamon.ui.sessions.TimelineOptions.KIND[s.kind] || s.kind, f.kind);
     },
-
-    /** Süzgeç değişti: çizelge yeniden çizilir. */
-    __filtersChanged() {
-      if (this.__updatingOptions) {
-        return;
-      }
-      if (JSON.stringify(this.__textFilters()) !== this.__lastText) {
-        this.__render();
-        this.__ensure();
-      }
-    },
-
-    __lastText: null,
 
     __changed() {
       if (this.__updatingOptions) {
@@ -751,18 +625,17 @@ qx.Class.define("ankamon.ui.sessions.Users", {
       const S = ankamon.ui.sessions.Users;
       const esc = qx.bom.String.escape;
       const f = this.__textFilters();
-      this.__lastText = JSON.stringify(f);
-      const kind = /^"[^"|]*"$/.test(f.kind) ? (Object.keys(S.KIND).find(k => `"${S.KIND[k]}"` === f.kind) || "") : "";
-      const byDevice = this.__value(this.__groupBy) === "device";
-      const badOnly = this.__badOnly.getValue();
+      const kind = /^"[^"|]*"$/.test(f.kind) ? (Object.keys(ankamon.ui.sessions.TimelineOptions.KIND).find(k => `"${ankamon.ui.sessions.TimelineOptions.KIND[k]}"` === f.kind) || "") : "";
+      const byDevice = this.__groupBy.getSelected() === "device";
+      const badOnly = this.__options.isOnly("bad");
       const now = Date.now() / 1000;
 
-      const openOnly = this.__openOnly.getValue();
+      const openOnly = this.__options.isOnly("open");
       const sessionsOnly = badOnly || openOnly; // oturum arayan süzgeç: ekran görüntüsü ve oturumsuz cihaz satırı eklenmez
 
       this.__shown = this.__sessions.filter(s => (!badOnly || S.isBad(s)) && (!openOnly || !s.ended_at) && this.__sessionMatches(s, f));
-      const isShort = s => !!s.ended_at && s.ended_at - s.started_at < S.SHORT_MIN * 60;
-      this.__hiddenShort = this.__shortHide.getValue() ? this.__shown.filter(isShort) : [];
+      const isShort = s => !!s.ended_at && s.ended_at - s.started_at < ankamon.ui.sessions.TimelineOptions.SHORT_MIN * 60;
+      this.__hiddenShort = this.__options.isShortHidden() ? this.__shown.filter(isShort) : [];
       if (this.__hiddenShort.length) {
         this.__shown = this.__shown.filter(s => !isShort(s));
       }
@@ -795,7 +668,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
         };
       });
       items.push(...this.__shotItems(groups, byDevice, sessionsOnly));
-      const presence = byDevice && !this.__presenceHide.getValue();
+      const presence = byDevice && this.__options.isPresenceShown();
       if (byDevice) {
         if (presence) {
           this.__presenceRows(groups, f, sessionsOnly);
@@ -855,7 +728,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
       }
       const F = ankamon.util.Format;
       const S = ankamon.ui.sessions.Users;
-      const byDevice = this.__value(this.__groupBy) === "device";
+      const byDevice = this.__groupBy.getSelected() === "device";
       const from = this.__range.start.getTime() / 1000;
       const to = this.__range.end.getTime() / 1000;
       const now = Date.now() / 1000;
@@ -874,7 +747,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
 
       // Her değer kendi hapında (kullanıcı isteği 2026-12-26: uzun cümle yerine kompakt); yalnız sorun bildirenler renkli.
       const C = ankamon.theme.SemanticColor;
-      const pill = (html, tip, role) => `<span title="${qx.bom.String.escape(tip)}" style="display:inline-block;white-space:nowrap;padding:2px 9px;` +
+      const pill = (html, tip, role, attr = "") => `<span ${attr} title="${qx.bom.String.escape(tip)}" style="${attr ? "cursor:pointer;" : ""}display:inline-block;white-space:nowrap;padding:2px 9px;` +
         `margin:0 5px 0 0;border-radius:10px;background:${role ? C.tint(role, 0.13) : C.tint("app-muted", 0.13)}` +
         `${role ? `;color:${C.status(role)}` : ""}">${html}</span>`;
       const period = `<span title="${F.dateTime(from * 1000)} – ${F.dateTime(to * 1000)}" style="opacity:.75;white-space:nowrap;margin-left:3px">` +
@@ -886,14 +759,15 @@ qx.Class.define("ankamon.ui.sessions.Users", {
           pill(`Toplam <b>${F.duration(total)}</b>`, "Oturumların görünen aralığa düşen sürelerinin toplamı"),
           pill(`Ortalama <b>${F.duration(total / count)}</b>`, "Oturum başına ortalama süre"));
         if (bad) {
-          parts.push(pill(`⚠ <b>${bad}</b> düzgün kapanmadı`, "Cihaz çevrim dışı kalınca, elektrik kesilince ya da yeni oturum açılınca biten oturumlar", "error"));
+          parts.push(pill(`⚠ <b>${bad}</b> düzgün kapanmadı`, "Cihaz çevrim dışı kalınca, elektrik kesilince ya da yeni oturum açılınca biten oturumlar. " +
+            (this.__options.isOnly("bad") ? "Tıklayınca yeniden hepsi görünür." : "Tıklayınca yalnız bunlar görünür."), "error", "data-only"));
         }
       } else {
-        parts.push(pill("Bu aralıkta süzgece uyan oturum yok", "«Tümü» ile bütün kayıtları görebilirsiniz"));
+        parts.push(pill("Bu aralıkta süzgece uyan oturum yok", "Aralık düğmelerindeki «Diğer ▸ Tümü» bütün kayıtları gösterir"));
       }
       const short = (this.__hiddenShort || []).filter(inRange).length;
       if (short) {
-        parts.push(pill(`${short} kısa oturum gizli`, `${S.SHORT_MIN} dakikadan kısa oturumlar gizlendi («Gizle» kutusu)`));
+        parts.push(pill(`${short} kısa oturum gizli`, `${ankamon.ui.sessions.TimelineOptions.SHORT_MIN} dakikadan kısa oturumlar gizlendi (Seçenekler'den açılır)`));
       }
       if (this.__limited) {
         parts.push(pill("⚠ kayıt sınırı aşıldı", "En eski kayıtlar eksik: aralığı daraltın", "warn"));
@@ -918,7 +792,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
      * ya da hata verirse çizelge kapalı gölgesi olmadan çalışmaya devam eder.
      */
     async __loadUptime() {
-      if (this.__uptimeLoading || !this.__range || this.__value(this.__groupBy) !== "device") {
+      if (this.__uptimeLoading || !this.__range || this.__groupBy.getSelected() !== "device") {
         return;
       }
       const from = this.__range.start.getTime() / 1000;
@@ -985,7 +859,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
      * __loadUptime ile aynı önbellek kuralı: görünen aralık iki yanında birer aralık payla, 60 sn'den yeniyse yeniden istenmez.
      */
     async __loadPresence() {
-      if (this.__presenceLoading || !this.__range || this.__value(this.__groupBy) !== "device" || this.__presenceHide.getValue()) {
+      if (this.__presenceLoading || !this.__range || this.__groupBy.getSelected() !== "device" || !this.__options.isPresenceShown()) {
         return;
       }
       const from = this.__range.start.getTime() / 1000;
@@ -1020,13 +894,13 @@ qx.Class.define("ankamon.ui.sessions.Users", {
      */
     __presenceRows(groups, f, sessionsOnly) {
       const c = this.__presence;
-      if (!c || !c.devices || sessionsOnly || f.user || f.kind === `"${ankamon.ui.sessions.Users.KIND.webshell}"`) {
+      if (!c || !c.devices || sessionsOnly || f.user || f.kind === `"${ankamon.ui.sessions.TimelineOptions.KIND.webshell}"`) {
         return;
       }
       const matches = ankamon.page.Base.filterMatch;
       c.devices.forEach(d => {
         const key = "b" + d.device_id;
-        if (d.device && !groups.has(key) && matches(d.device, f.device) && (!this.__groupDevices || this.__groupDevices.has(d.device_id))) {
+        if (d.device && !groups.has(key) && matches(d.device, f.device) && matches(d.device, f.search) && (!this.__groupDevices || this.__groupDevices.has(d.device_id))) {
           groups.set(key, d.device);
         }
       });
@@ -1099,8 +973,7 @@ qx.Class.define("ankamon.ui.sessions.Users", {
         ankamon.ui.Dialog.alert("Çizelge henüz yüklenmedi.");
         return;
       }
-      const byDevice = this.__value(this.__groupBy) === "device";
-      const f = this.__textFilters();
+      const byDevice = this.__groupBy.getSelected() === "device";
       const items = this.__lastItems || [];
       const ids = this.__timeline.getGroupOrder().filter(id => this.__lastGroups.has(id));
       const sec = d => d.getTime() / 1000;
@@ -1110,25 +983,15 @@ qx.Class.define("ankamon.ui.sessions.Users", {
           key: id,
           label: this.__lastGroups.get(id),
           bars: mine.filter(i => i._state).map(i => ({ start: sec(i.start), end: sec(i.end), state: i._state, label: i._label })),
-          presence: byDevice && !this.__presenceHide.getValue() && id.startsWith("b") ? mine.filter(i => i._on !== undefined)
+          presence: byDevice && this.__options.isPresenceShown() && id.startsWith("b") ? mine.filter(i => i._on !== undefined)
             .map(i => ({ start: sec(i.start), end: sec(i.end), on: i._on })) : null,
           off: mine.filter(i => i.className === "tm-off").map(i => ({ start: sec(i.start), end: sec(i.end) }))
         };
       });
-      const filters = [["Cihaz", f.device], ["Kullanıcı", f.user], ["Tür", f.kind]].filter(p => p[1]).map(p => `${p[0]}: ${p[1]}`);
-      if (this.__badOnly.getValue()) {
-        filters.push("yalnız düzgün kapanmayanlar");
-      }
-      if (this.__openOnly.getValue()) {
-        filters.push("yalnız süren oturumlar");
-      }
-      if (this.__shortHide.getValue()) {
-        filters.push(`${ankamon.ui.sessions.Users.SHORT_MIN} dakikadan kısalar gizli`);
-      }
       ankamon.ui.sessions.TimelineReport.open({
         from: sec(w.start), to: sec(w.end), byDevice, rows,
         rowHeader: byDevice ? "Bilgisayar" : "Kullanıcı",
-        filter: filters.join(" · "),
+        filter: this.__options.describe().join(" · "),
         nightsHidden: this.__timeline.getNightsHidden(),
         states: ankamon.ui.sessions.Users.STATES
       });
@@ -1139,14 +1002,14 @@ qx.Class.define("ankamon.ui.sessions.Users", {
       if (!key) {
         return;
       }
-      if (this.__value(this.__groupBy) === "device") {
+      if (this.__groupBy.getSelected() === "device") {
         const s = (this.__sessions || []).find(x => this.__deviceKey(x) === key);
         this.__setFilter("device", s ? s.device || s.host : (this.__lastGroups && this.__lastGroups.get(key)) || key.slice(1));
       } else {
         const i = key.indexOf(":");
         this.__updatingOptions = true;
         try {
-          this.__setFilter("kind", ankamon.ui.sessions.Users.KIND[key.slice(0, i)] || "");
+          this.__setFilter("kind", ankamon.ui.sessions.TimelineOptions.KIND[key.slice(0, i)] || "");
         } finally {
           this.__updatingOptions = false;
         }
@@ -1212,16 +1075,13 @@ qx.Class.define("ankamon.ui.sessions.Users", {
      * @return {qx.ui.menu.Menu|null}
      */
     __groupMenu(key, forceDevice) {
-      const byDevice = forceDevice || this.__value(this.__groupBy) === "device";
+      const byDevice = forceDevice || this.__groupBy.getSelected() === "device";
       const ops = ankamon.ui.DeviceOps;
       const icon = ankamon.ui.Shell.ICON;
       const menu = new qx.ui.menu.Menu();
       const prefs = this.__page._user.ui_prefs || {};
       if (!forceDevice && prefs[this.__orderKey()]) {
-        menu.add(ops.menuButton("⇅", "Satır sırasını sıfırla (ada göre)", () => {
-          ankamon.page.Base.savePref(this.__page._user, this.__orderKey(), null);
-          this.__render();
-        }));
+        menu.add(ops.menuButton("⇅", "Satır sırasını sıfırla (ada göre)", () => this.__resetOrder()));
         menu.add(new qx.ui.menu.Separator());
       }
       if (byDevice) {

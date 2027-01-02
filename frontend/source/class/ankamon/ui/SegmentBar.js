@@ -32,6 +32,9 @@
  *
  * Seçili seçeneğe yeniden basmak da "pick" olayını verir (aralığı yeniden uygular). select(null): hiçbiri seçili değil
  * (ör. kullanıcı çizelgeyi elle kaydırdı).
+ *
+ * Az kullanılan seçenekler şeridi uzatmasın diye tek düğmenin menüsüne konabilir: {label, tip?, menu: [{key, label, tip?}]}. Menüden
+ * biri seçiliyken düğme onun adını taşır (kullanıcı isteği 2027-01-02: zaman çizelgesi rahatlatıldı).
  */
 qx.Class.define("ankamon.ui.SegmentBar", {
   extend: qx.ui.container.Composite,
@@ -41,7 +44,7 @@ qx.Class.define("ankamon.ui.SegmentBar", {
     pick: "qx.event.type.Data"
   },
 
-  /** @param items {Array} [{key, label, tip?}] */
+  /** @param items {Array} [{key, label, tip?} | {label, tip?, menu: [{key, label, tip?}]}] */
   construct(items) {
     super(new qx.ui.layout.HBox(1));
     this.set({
@@ -50,10 +53,17 @@ qx.Class.define("ankamon.ui.SegmentBar", {
     });
     this.__buttons = new Map();
     items.forEach(item => {
-      const b = new qx.ui.form.Button(item.label).set({ appearance: "atom", padding: [3, 10], cursor: "pointer", toolTipText: item.tip || null });
+      const b = new qx.ui.form.Button(item.menu ? item.label + " ▾" : item.label).set({
+        appearance: "atom", padding: [3, 10], cursor: "pointer", toolTipText: item.tip || null
+      });
       b.getContentElement().setAttribute("role", "button");
-      b.addListener("execute", () => this.fireDataEvent("pick", item.key));
-      this.__buttons.set(item.key, b);
+      if (item.menu) {
+        b.setUserData("ankamon.segmentMenu", item);
+        b.addListener("execute", () => this.__openMenu(b, item));
+      } else {
+        b.addListener("execute", () => this.fireDataEvent("pick", item.key));
+      }
+      this.__buttons.set(item.menu ? "menu:" + item.label : item.key, b);
       this.add(b);
     });
     this.__paint();
@@ -77,11 +87,32 @@ qx.Class.define("ankamon.ui.SegmentBar", {
       return this.__selected;
     },
 
+    __openMenu(button, item) {
+      const menu = new qx.ui.menu.Menu();
+      item.menu.forEach(sub => {
+        const entry = new qx.ui.menu.Button(sub.label).set({ toolTipText: sub.tip || null });
+        if (sub.key === this.__selected) {
+          entry.getChildControl("label").setFont("bold");
+        }
+        entry.addListener("execute", () => this.fireDataEvent("pick", sub.key));
+        menu.add(entry);
+      });
+      menu.addListenerOnce("disappear", () => qx.event.Timer.once(() => menu.destroy(), null, 0));
+      menu.setOpener(button);
+      menu.placeToWidget(button, true);
+      menu.show();
+    },
+
     __paint() {
       const S = ankamon.theme.SemanticColor;
       const fill = S.resolve("primary", "#1a73e8");
       this.__buttons.forEach((b, key) => {
-        const on = key === this.__selected;
+        const more = b.getUserData("ankamon.segmentMenu");
+        const sub = more && more.menu.find(x => x.key === this.__selected);
+        const on = more ? !!sub : key === this.__selected;
+        if (more) {
+          b.setLabel((sub ? sub.label : more.label) + " ▾");
+        }
         b.setDecorator(new qx.ui.decoration.Decorator().set({ radius: 5, backgroundColor: on ? fill : "transparent" }));
         // Renk etikete verilir: tema etikete kendi rengini yazdığından düğmeninki görünmüyor, seçili yazı koyu kalıyordu.
         b.getChildControl("label").setTextColor(on ? S.readableOn(fill) : "text-primary-on-surface");
