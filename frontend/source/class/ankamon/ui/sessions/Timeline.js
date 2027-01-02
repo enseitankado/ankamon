@@ -479,7 +479,7 @@ qx.Class.define("ankamon.ui.sessions.Timeline", {
       Object.assign(this.__headerEl.style, {
         width: left.offsetWidth + "px",
         height: top + "px",
-        display: this.__header ? "flex" : "none"
+        display: this.__header && left.offsetWidth >= ankamon.ui.sessions.Timeline.LABEL_MIN_PX / 2 ? "flex" : "none"      // satır yokken sütun da yok
       });
     },
 
