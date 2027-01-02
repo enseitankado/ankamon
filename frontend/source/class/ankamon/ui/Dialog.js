@@ -49,7 +49,13 @@ qx.Class.define("ankamon.ui.Dialog", {
       // çalışmaz — onay penceresi kapanıyor ama arkasındaki işlem (log silme vb.) hiç başlamıyordu.
       win.addListener("close", () => qx.event.Timer.once(() => win.destroy(), null, 0));
       win.addListenerOnce("appear", () => win.center());
-      qx.core.Init.getApplication().getRoot().add(win);
+      const root = qx.core.Init.getApplication().getRoot();
+      if (root.getWindows().some(w => w.isVisible() && w.isModal() && w.getUserData("ankamon.keepModal"))) {
+        // qx kipsiz pencereyi kiplinin altına koyar: kipli pencerenin sorduğu soru ya da hata arkada kalıyordu (kullanıcı bildirimi 2027-01-02).
+        win.setModal(true);
+        win.setUserData("ankamon.keepModal", true);
+      }
+      root.add(win);
       return win;
     },
 

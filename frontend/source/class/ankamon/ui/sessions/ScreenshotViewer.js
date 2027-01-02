@@ -422,8 +422,9 @@ qx.Class.define("ankamon.ui.sessions.ScreenshotViewer", {
       if (!shot) {
         return;
       }
-      const ok = await ankamon.ui.Dialog.confirm("Bu ekran görüntüsü kalıcı olarak silinsin mi?", "Sil");
-      if (!ok || this.isDisposed()) {
+      const onDeleted = this.__opts.onDeleted;
+      // Onay sürerken bu pencere kapatılmış olabilir: onaylanan silme yine yapılır (kullanıcı bildirimi 2027-01-02).
+      if (!await ankamon.ui.Dialog.confirm("Bu ekran görüntüsü kalıcı olarak silinsin mi?", "Sil")) {
         return;
       }
       try {
@@ -432,8 +433,11 @@ qx.Class.define("ankamon.ui.sessions.ScreenshotViewer", {
         ankamon.ui.Dialog.error(e);
         return;
       }
-      if (this.__opts.onDeleted) {
-        this.__opts.onDeleted();
+      if (onDeleted) {
+        onDeleted();
+      }
+      if (this.isDisposed()) {
+        return;
       }
       if (this.__items.size === 1) {
         this.close();
