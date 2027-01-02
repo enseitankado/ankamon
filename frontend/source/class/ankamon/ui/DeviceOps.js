@@ -551,9 +551,14 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
         return;
       }
+      if (!can("filemanager")) {
+        return;
+      }
       const net = device.netifs || {};
       const disk = [...(net.disks || []), ...(net.usb || [])].find(d => d.name === data.disk);
-      if (!disk || !can("filemanager")) {
+      if (!disk) {
+        // Disk verisi güncel değil (ör. cihazda oturum kapandı): kullanıcı dizinlerini aç (kullanıcı isteği 2027-01-02)
+        this.filemanager(device);
         return;
       }
       const mounts = this.diskMounts(disk);
