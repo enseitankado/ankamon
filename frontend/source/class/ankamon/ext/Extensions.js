@@ -228,6 +228,22 @@ qx.Class.define("ankamon.ext.Extensions", {
     },
 
     /**
+     * Anakartın BIOS ayarlarını uzaktan değiştirebilen eklenti (kullanıcı isteği 2027-01-02): maddeleri Yönet ▸ BIOS/Setup alt menüsüne girer
+     * (ui.devices.BiosSetupMenu). Birden çok eklenti kaydolabilir; menü cihazı tanıyanın maddelerini gösterir, her eklentinin ayrı menüsü olmaz.
+     * Maddelerin sonucu ui.devices.BiosSetupResultWindow'da görünür (betikteki «##BIOSEKRAN {json}» satırları orada anlatılır).
+     * @param spec {Map} {
+     *   modelOf: (cihaz) → {name, has: [ayar, …]} | null   cihazın tanınan modeli ve yapabildiği ayarlar; tanınmıyorsa null,
+     *   items: [[hazır komut kimliği, etiket, gereken ayar] | null, …]   null: ayırıcı,
+     *   reason: (cihaz) → String | null   neden desteklenmediği; cihaz eklentinin baktığı işletim sisteminde değilse null,
+     *   supported: () → [String]   desteklenen modellerin okunur adları,
+     *   narrow: isteğe bağlı (hazır komut, cihazlar) → hazır komut   parametre seçeneklerini cihazların yapabildiğine indirir
+     * }
+     */
+    addBiosProvider(spec) {
+      ankamon.ui.devices.BiosSetupMenu.register(spec);
+    },
+
+    /**
      * Araç çubuğu (ui.devices.ActionBar) sağ menüyü bunun içinde kurar: bu sürede deviceMenuItems barOnly kayıtları da kurar.
      * Menü eşzamanlı kurulur; iç içe çağrı güvenlidir.
      * @param build {Function} () → menü

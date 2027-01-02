@@ -1770,13 +1770,21 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
         let group = groups.get(parent);
         if (!group) {
-          group = this.menuButton(item.getUserData("ankamon.menuIcon"), parent, null, new qx.ui.menu.Menu());
+          // Çekirdeğin Yönet grubu (BIOS/Setup, kullanıcı isteği 2027-01-02) cihaz sağ menüsündeki simgesiyle.
+          group = this.menuButton(parent === "Yönet" ? ankamon.ui.Shell.ICON.screenControl : item.getUserData("ankamon.menuIcon"), parent, null,
+            new qx.ui.menu.Menu());
           group.setUserData("ankamon.extGroup", true);
           groups.set(parent, group);
           out.push(group);
         }
+        if (item.getEnabled() && this.SSH_GROUPS.includes(parent) && !view.some(b => b.online)) {     // zaten kapalıysa kendi nedeni kalır
+          item.set({ enabled: false, toolTipText: "Seçili cihaz kapalı ya da şu an yönetilemiyor", showToolTipWhenDisabled: true });
+        }
         group.getMenu().add(item);
       });
+      if (view.some(b => b.read_only)) {
+        groups.forEach(group => this.__lockForReadOnly(group.getMenu()));
+      }
       return out;
     },
 
@@ -2796,8 +2804,9 @@ qx.Class.define("ankamon.ui.DeviceOps", {
      * @param action {Map} /api/actions öğesi
      * @param preset {Map?} neyin üzerinde çalışacağı belli çağrı (ui.devices.DiskIconMenu — kullanıcı isteği 2026-12-27): {values: {DISK:
      *   "sda"}, label: "Samsung… — /dev/sda", disk}. Parametre penceresi açılmaz; label onay sorusunda ve çıktı penceresinde yazar.
+     * @param show {Function?} (görev kimliği sözü) → void: ham çıktı penceresi yerine çağıranın kendi sonuç penceresi (ör. ui.devices.BiosSetupMenu)
      */
-    async runReadyAction(action, devices, user, preset = null) {
+    async runReadyAction(action, devices, user, preset = null, show = null) {
       const ids = devices.map(b => b.id);
       if (!ids.length) {
         return;
@@ -2823,7 +2832,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
         const now = await this.scheduleOfflineOffer(devices, user, { type: "action", action: action.id, values }, action.title);
         if (now.length) {
-          this.__job({ type: "action", action: action.id, device_ids: now.map(b => b.id), values }, caption);
+          this.__job({ type: "action", action: action.id, device_ids: now.map(b => b.id), values }, caption, show);
         }
         return;
       }
@@ -2851,7 +2860,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         }
         const now = await this.scheduleOfflineOffer(devices, user, { type: "action", action: action.id, values }, action.title);
         if (now.length) {
-          this.__job({ type: "action", action: action.id, device_ids: now.map(b => b.id), values }, caption);
+          this.__job({ type: "action", action: action.id, device_ids: now.map(b => b.id), values }, caption, show);
         }
       });
       ankamon.ui.Dialog.buttons(win, [runBtn]);
@@ -2982,15 +2991,16 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       return online;
     },
 
-    /** Görevi kuyruğa yazar ve canlı çıktı penceresini İSTEK SÜRERKEN açar (beklemeden). */
-    __job(body, caption) {
+    /** Görevi kuyruğa yazar ve canlı çıktı penceresini (ya da verilen sonuç penceresini: show) İSTEK SÜRERKEN açar (beklemeden). */
+    __job(body, caption, show = null) {
       const Setup = ankamon.ui.devices.SensorSetupNotice;
-      ankamon.ui.Jobs.show(ankamon.io.Api.post("/jobs", body).then(res => {
+      const open = show || (job => ankamon.ui.Jobs.show(job, caption));
+      open(ankamon.io.Api.post("/jobs", body).then(res => {
         if (body.type === "action" && body.action === Setup.ACTION) {
           qx.event.message.Bus.dispatchByName(Setup.STARTED, null);
         }
         return res.id;
-      }), caption);
+      }));
     },
 
     // "Oturum aç" hesap listesi, cihaz başına (tarayıcı tarafı; sunucu da 24 sa önbellekler —

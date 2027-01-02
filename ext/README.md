@@ -169,6 +169,10 @@ ext/<ad>/
   `platforms` (+ `platformsNote`: uyan cihaz yokken kapalı maddenin ipucu) işletim sistemine göre. `assetMenu: true`
   maddeyi Varlıklar'ın satır menüsüne de koyar; `barOnly: true` sağ menülerin hiçbirine koymaz, madde yalnız araç
   çubuğunda durur (çubuk menüyü `Extensions.forBar` içinde kurar; ör. Wi-Fi — sağ menü = çubuk kuralının istisnası).
+- **BIOS ayarları:** `ankamon.ext.Extensions.addBiosProvider({modelOf(device), items, reason(device), supported(), narrow?})` — anakartın
+  BIOS ayarlarını uzaktan değiştiren hazır işlemleri Yönet ▸ BIOS/Setup alt menüsüne koyar (menü çekirdektedir, eklentiler paylaşır).
+  Sonuç sade bir pencerede görünür: işlem adımlarını ve sonucu `##BIOSEKRAN {json}` satırıyla bildirir
+  (biçimi: `frontend/source/class/ankamon/ui/devices/BiosSetupResultWindow.js`).
 - **Varlıklar / grup sayfası görünümü:** `ankamon.ext.Extensions.addAssetView({key, label, icon, tip, tabs(ctx), open(tabId,
   ctx, update), roomMenu?(room, ctx)})` — görünüm bölümüne (Liste | Ekranlar | …) bir düğme ekler. Görünüm Ekranlar'ın
   kutucuklarını (aynı iframe, bağlantı, seçim ve sağ menü) eklentinin verdiği bir planın salonlarına yerleştirir: `tabs`
