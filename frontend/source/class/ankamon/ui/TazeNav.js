@@ -531,7 +531,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
       }
       e.preventDefault();
       e.stopPropagation();
-      const host = item.getUserData("pathOnly") ? item.getParent() : item;
+      const host = ankamon.ui.Shell.menuNode(item);
       const folder = this.__kids(host).length > 0;
       if (e.key === "ArrowRight" && folder) {
         host.setOpen(true);
@@ -595,7 +595,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
     /** Seçim bu düğümde ya da (yalnız yol gösterimindeki) sekmesinde mi. */
     __isSelected(item) {
       const sel = this.__selection();
-      return !!sel && (sel === item || (!!sel.getUserData("pathOnly") && sel.getParent() === item));
+      return !!sel && ankamon.ui.Shell.menuNode(sel) === item;
     },
 
     __contains(item) {
@@ -735,7 +735,7 @@ qx.Class.define("ankamon.ui.TazeNav", {
           toggle();
         });
       } else if (group || (spec.expander === "solid" && depth > 1)) {
-        // Alt menüsü (Oturumlar, Ahenk…) olmayan grup: ok kadar boşluk — çevrim içi/toplam sayıları alt alta hizalı kalır.
+        // Alt menüsü (alt grup, Ahenk…) olmayan grup: ok kadar boşluk — çevrim içi/toplam sayıları alt alta hizalı kalır.
         this.__el("span", "atz-chev ghost", row).innerHTML = this.__svg("angleRight", 11);
       }
 

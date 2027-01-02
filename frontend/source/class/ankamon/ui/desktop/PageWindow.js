@@ -10,9 +10,17 @@
  *
  * Görünüm, sekme ve süzgeç PENCEREYE aittir: sayfaya kullanıcının kendisi değil, ondan türeyen bir katman verilir. Katmanda olmayan
  * tercih hesaptakinden okunur; pencerede değişen (page.Base.savePref) o pencerede kalır, hesaba da yeni pencerelerin başlangıcı olarak yazılır.
+ *
+ * Varlık grubunun ekranı tek penceredir: Cihazlar, Oturumlar ve Sensörler alttaki sekmelerle (ui.GroupScreenTabs) aynı pencerede değişir
+ * (kullanıcı isteği 2027-01-02); pencerenin sayfası o an açık sekmeninkidir (setPage).
  */
 qx.Class.define("ankamon.ui.desktop.PageWindow", {
   extend: qx.ui.window.Window,
+
+  events: {
+    /** Alttaki grup sekmesine basıldı: anahtarı (ui.Shell.groupScreens). */
+    groupScreen: "qx.event.type.Data"
+  },
 
   /**
    * @param page {Map} ui.Shell.PAGES tanımı
@@ -41,7 +49,12 @@ qx.Class.define("ankamon.ui.desktop.PageWindow", {
     layer.ui_prefs = this.__prefs;
     layer.accountUser = user;
     const stack = this.__stack = new qx.ui.container.Stack().set({ padding: [4, 10, 10, 10] });
-    this.add(stack);
+    const body = this.__body = new qx.ui.container.Composite(new qx.ui.layout.VBox(0));
+    body.add(stack, { flex: 1 });
+    this.__groupTabs = new ankamon.ui.GroupScreenTabs();
+    this.__groupTabs.addListener("pick", e => this.fireDataEvent("groupScreen", e.getData()));
+    body.add(this.__groupTabs);
+    this.add(body);
     this.__place = ankamon.ui.Shell.createPlace(stack, layer);
     this.__place.window = this;
     this.getContentElement().addClass("ank-win-page");
@@ -74,6 +87,8 @@ qx.Class.define("ankamon.ui.desktop.PageWindow", {
     __prefs: null,
     __shared: null,
     __stack: null,
+    __body: null,
+    __groupTabs: null,
     __place: null,
     /** Pencerenin kimliği «sayfa/grup»; henüz bir sayfaya verilmemiş (önceden kurulmuş) pencerede null. */
     __key: null,
@@ -82,6 +97,17 @@ qx.Class.define("ankamon.ui.desktop.PageWindow", {
 
     getPage() {
       return this.__page;
+    },
+
+    /** Grup penceresinde öteki alt sekmeye geçildi: pencere artık o sayfayı gösterir (öteki sayfa yerinde durur). */
+    setPage(page) {
+      this.__page = page;
+      this.setUserData("ankamon.page", page.id);
+    },
+
+    /** Alttaki grup sekmeleri (bkz. ui.GroupScreenTabs.present). */
+    presentGroupTabs(tabs, selected) {
+      this.__groupTabs.present(tabs, selected);
     },
 
     getPlace() {
@@ -138,7 +164,8 @@ qx.Class.define("ankamon.ui.desktop.PageWindow", {
     /** Pencerenin o an geçerli görünümü (elle seçilmemiş olsa da). */
     viewPrefs() {
       const out = {};
-      (ankamon.ui.desktop.PageWindow.VIEW_KEYS[this.__page.id] || []).forEach(key => {
+      const V = ankamon.ui.desktop.PageWindow.VIEW_KEYS;
+      (V[this.__page.id] || (this.getGroup() ? V.devices : [])).forEach(key => { // Oturumlar açıkken de grubun Liste/Ekranlar seçimi
         out[key] = this.__prefs[key] === undefined ? null : this.__prefs[key];
       });
       return out;
@@ -168,7 +195,7 @@ qx.Class.define("ankamon.ui.desktop.PageWindow", {
       const close = new qx.ui.form.Button("Pencereyi kapat").set({ allowGrowX: false, alignX: "center" });
       close.addListener("execute", () => this.close());
       box.add(close);
-      this.remove(this.__stack);
+      this.remove(this.__body);
       this.add(box);
     },
 
@@ -183,6 +210,9 @@ qx.Class.define("ankamon.ui.desktop.PageWindow", {
     this.__place.switch.dispose();
     if (this.__stack && !this.__stack.isDisposed()) {
       this.__stack.dispose();
+    }
+    if (this.__body && !this.__body.isDisposed()) {
+      this.__body.dispose();
     }
   }
 });

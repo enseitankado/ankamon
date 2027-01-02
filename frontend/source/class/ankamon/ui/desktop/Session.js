@@ -303,7 +303,7 @@ qx.Class.define("ankamon.ui.desktop.Session", {
       try {
         const wins = [];
         for (const spec of list.slice().sort((a, b) => (a.o || 0) - (b.o || 0))) { // görev çubuğundaki sıra korunur
-          const win = spec.t === "page" ? this.__desktop.restorePage(spec) : await this.__openOther(spec, reload);
+          const win = spec.t === "page" ? this.__desktop.restorePage(spec, wins.map(x => x.win)) : await this.__openOther(spec, reload);
           if (this.isDisposed()) {
             return;
           }

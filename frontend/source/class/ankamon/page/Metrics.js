@@ -287,7 +287,7 @@ qx.Class.define("ankamon.page.Metrics", {
     __group: 0,
 
     /**
-     * Sensörler her varlık grubunun ve alt grubun altında (kullanıcı isteği 2026-11-23): sayfa yalnız o grubun cihazlarını gösterir.
+     * Sensörler her varlık grubunun ve alt grubun ekranında bir sekme (kullanıcı isteği 2026-11-23, 2027-01-02): sayfa yalnız o grubun cihazlarını gösterir.
      * Grup değişince seçim «çevrim içi cihazlar»a döner ve önceki grubun panosu yenisi gelene dek gizlenir (kullanıcı isteği 2026-12-24).
      */
     setGroup(id) {

@@ -153,7 +153,7 @@ qx.Class.define("ankamon.ui.sessions.UsageRankings", {
      * çubuğunu yarım çizdirip ilk tıklamada sayfanın açılmasını engelliyordu. */
     __shown: false,
 
-    /** Varlık grubunun cihaz kayıtları (Oturumlar her grubun altında); null: bütün cihazlar. */
+    /** Varlık grubunun cihaz kayıtları (Oturumlar her grubun ekranında sekme); null: bütün cihazlar. */
     __groupDevices: null,
 
     /** Yan yana düğmelerden biri basılı seçici. @return {qx.ui.form.RadioGroup} (düğmenin userData "key"i = seçenek anahtarı) */

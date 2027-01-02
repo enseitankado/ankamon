@@ -28,10 +28,8 @@
 /**
  * Sol menü uzayınca kendiliğinden katlama (kullanıcı isteği 2026-12-23).
  *
- * Bir düğüm açılıp menü görünür alana sığmaz olunca, sığana dek sırayla katlanır:
- *   1. açık varlık gruplarının altındaki «Oturumlar» düğümleri,
- *   2. yetmezse açık varlık grupları (alt grup üstünden önce).
- * Aynı aşamada en eski açılan önce katlanır; gerekenden fazlası katlanmaz. Az önce açılan düğümün ve seçili sayfanın dalına
+ * Bir düğüm açılıp menü görünür alana sığmaz olunca, sığana dek açık varlık grupları sırayla katlanır (alt grup üstünden önce).
+ * En eski açılan önce katlanır; gerekenden fazlası katlanmaz. Az önce açılan düğümün ve seçili sayfanın dalına
  * dokunulmaz: katlanacak bir şey kalmadıysa kaydırma çubuğu çıkar (amaç çubuğu yasaklamak değil, eskiden açılmışları toplamak).
  *
  * Kullanıcının katlama tercihi (ui_prefs "nav.open") değişmez: kendiliğinden katlananlar ayrı tutulur (bu sekmenin
@@ -98,7 +96,7 @@ qx.Class.define("ankamon.ui.NavAutoFold", {
 
     /** Grup düğümleri yeniden kuruldu (tercihteki açık/kapalı durumla): kendiliğinden katlanmış olanlar yine katlanır. */
     reapply() {
-      const nodes = this.__candidates().flat().filter(n => this.__folded.has(this.__keyOf(n)) && !this.__holdsSelection(n));
+      const nodes = this.__candidates().filter(n => this.__folded.has(this.__keyOf(n)) && !this.__holdsSelection(n));
       this.__quiet(() => nodes.forEach(n => n.setOpen(false)));
     },
 
@@ -115,18 +113,15 @@ qx.Class.define("ankamon.ui.NavAutoFold", {
       if (opened.isDisposed()) {
         return;
       }
-      for (const stage of [0, 1]) {
-        const list = this.__candidates()[stage].filter(n => !this.__within(opened, n) && !this.__holdsSelection(n));
-        const at = n => this.__openedAt.get(this.__idOf(n)) || 0;
-        list.sort((a, b) => at(a) - at(b));
-        for (const node of list) {
-          if (this.__host.overflow() <= 0) {
-            break;
-          }
-          if (node.getOpen()) {
-            this.__quiet(() => node.setOpen(false));
-            this.__folded.add(this.__keyOf(node));
-          }
+      const at = n => this.__openedAt.get(this.__idOf(n)) || 0;
+      const list = this.__candidates().filter(n => !this.__within(opened, n) && !this.__holdsSelection(n)).sort((a, b) => at(a) - at(b));
+      for (const node of list) {
+        if (this.__host.overflow() <= 0) {
+          break;
+        }
+        if (node.getOpen()) {
+          this.__quiet(() => node.setOpen(false));
+          this.__folded.add(this.__keyOf(node));
         }
       }
       this.__save();
@@ -137,7 +132,7 @@ qx.Class.define("ankamon.ui.NavAutoFold", {
 
     /** Yer açıldı: kendiliğinden katlananlar, en son katlanandan başlayarak, menü sığdığı sürece geri açılır. */
     __restore() {
-      const all = this.__candidates(true).flat();
+      const all = this.__candidates(true);
       for (const key of [...this.__folded].reverse()) {
         const node = all.find(n => this.__keyOf(n) === key);
         if (!node) {
@@ -158,11 +153,10 @@ qx.Class.define("ankamon.ui.NavAutoFold", {
     },
 
     /**
-     * Katlanabilir düğümler: [«Oturumlar»lar, gruplar] — alt gruplar üstlerinden önce. Varsayılan yalnız görünür ve açık olanlar;
+     * Katlanabilir düğümler: varlık grupları — alt gruplar üstlerinden önce. Varsayılan yalnız görünür ve açık olanlar;
      * closed: kapalı olanlar da (geri açma).
      */
     __candidates(closed = false) {
-      const sessions = [];
       const groups = [];
       const visit = node => {
         if (!(node instanceof qx.ui.tree.TreeFolder) || node.getUserData("pathOnlyHost")) {
@@ -170,22 +164,18 @@ qx.Class.define("ankamon.ui.NavAutoFold", {
         }
         if (node.getOpen() || closed || node === this.__host.root()) {
           node.getChildren().forEach(visit);
-          const page = node.getUserData("page");
           if (node.getUserData("groupSig")) {
             groups.push(node);
-          } else if (node.getUserData("assetGroup") && page && page.id === "sessions") {
-            sessions.push(node);
           }
         }
       };
       visit(this.__host.root());
-      return [sessions, groups];
+      return groups;
     },
 
-    /** Oturumlar arası kimlik: "group.<id>" ya da "group.<id>.sessions"; katlanmayan düğümde null. */
+    /** Sayfa yenilense de değişmeyen kimlik: "group.<id>"; katlanmayan düğümde null. */
     __keyOf(node) {
-      const group = node.getUserData("assetGroup");
-      return group ? `group.${group}${node.getUserData("groupSig") ? "" : ".sessions"}` : null;
+      return node.getUserData("groupSig") ? `group.${node.getUserData("assetGroup")}` : null;
     },
 
     __idOf(node) {

@@ -1089,7 +1089,7 @@ qx.Class.define("ankamon.ui.StatusBar", {
 
     /**
      * Sensör verisi gelen cihazların imzası (GET /system/stats sensors_sig — kullanıcı isteği 2026-12-24): bir cihazdan ilk sensör
-     * verisi gelince değişir; SENSORS_CHANGED yayılır, sol menüde o cihazın grubunda ve alt grubunda «Sensörler» hemen belirir.
+     * verisi gelince değişir; SENSORS_CHANGED yayılır, o cihazın grubunun ve alt grubunun ekranında «Sensörler» sekmesi hemen belirir.
      * İmza yoksa (yetki yok) hiçbir şey yapılmaz.
      * @param sig {String|null|undefined}
      */

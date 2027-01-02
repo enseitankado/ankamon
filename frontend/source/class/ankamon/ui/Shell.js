@@ -102,16 +102,22 @@ qx.Class.define("ankamon.ui.Shell", {
     // olarak ÇIPLAK SAYI bekler (genel Widget.add()'ın aksine) — obje verilirse {flex:{flex:N}} gibi
     // çift sarmalanıp flex'i etkisizleştirir (bkz. qx/ui/splitpane/Pane.js: add(widget, flex)).
     split.add(this.__navPane, 0);
+    // Grup ekranının alt sekmeleri (Cihazlar | Oturumlar | Sensörler — kullanıcı isteği 2027-01-02): içerik alanının altında durur.
+    this.__groupTabs = new ankamon.ui.GroupScreenTabs();
+    this.__groupTabs.addListener("pick", e => this.openGroupScreen(this.__groupTabs.getUserData("ankamon.group"), e.getData()));
+    const content = new qx.ui.container.Composite(new qx.ui.layout.VBox(0));
+    content.add(this.__stack, { flex: 1 });
+    content.add(this.__groupTabs);
     if (taze) {
       // Kart temalarında sağdaki bütün sayfalar da menü gibi oval çerçeveli kartta (kullanıcı isteği 2026-12-20).
       this.__stack.setPadding([8, 12, 10, 12]);
       this.getContentElement().addClass("ank-shell ank-page"); // sayfa degradesi (theme.AnkamonSet stage.page)
       ankamon.ui.TazeNav.dressStage(this.__stack);
       const stage = new qx.ui.container.Composite(new qx.ui.layout.Grow()).set({ padding: [6, 6, 6, 2], backgroundColor: "app-nav" });
-      stage.add(this.__stack);
+      stage.add(content);
       split.add(stage, 1);
     } else {
-      split.add(this.__stack, 1);
+      split.add(content, 1);
     }
     // Ayırıcı bırakılınca SplitPane._finalizeSizes navPane.setWidth() çağırır → changeWidth (pointerup
     // olayı ayırıcının kendi katmanında durdurulur, Pane'e ulaşmaz). Pencere daralınca yalnız yerleşim
@@ -266,6 +272,15 @@ qx.Class.define("ankamon.ui.Shell", {
     createPlace(stack, user) {
       // geçişte içerik alanı hiç boş kalmaz (kullanıcı isteği 2026-12-23)
       return { stack, switch: new ankamon.ui.PageSwitch(stack), user: user || null, pages: {}, scrolls: {}, seen: {} };
+    },
+
+    /** Düğümün sol menüde görünen karşılığı: yalnız yol gösteriminde duran (pathOnly) sekmede onu taşıyan en yakın görünür düğüm. */
+    menuNode(item) {
+      let node = item;
+      while (node && node.getUserData("pathOnly") && node.getParent()) {
+        node = node.getParent();
+      }
+      return node;
     },
 
     /** Sol menü yazı ailesi: ankamon-mimari css/app.css --font ile aynı sıra. */
@@ -424,9 +439,11 @@ qx.Class.define("ankamon.ui.Shell", {
       // Sekmeleri ağaçta da (kullanıcı isteği: zaman çizelgesi sol menüden açılsın). key: Oturumlar sekmesinde
       // etiket, Zaman çizelgesinde userData "key" (eski adı "Kullanıcılar" — bkz. ui.sessions.Users).
       // groupScoped (kullanıcı isteği 2026-11-23): kökte değil, her varlık grubunun altında (grupta ≥1 yönetilebilir varlık
-      // varsa) — sayfa o grubun cihazlarına süzülür (setGroup). Bkz. __groupNode.
+      // varsa) — sayfa o grubun cihazlarına süzülür (setGroup). Bkz. __groupNode. 2027-01-02 (kullanıcı isteği): sol menüde
+      // görünmez, grubun ekranında alttaki sekmedir (groupScreens, ui.GroupScreenTabs); Sensörler de öyle.
       // defaultTab: Oturumlar düğümüne basınca her zaman Zaman çizelgesi açılır (hatırlanan son sekme değil).
-      { id: "sessions", label: "Oturumlar", feature: "logs", collapsed: true, groupScoped: true, noIcon: true, create: u => new ankamon.page.Sessions(u),
+      { id: "sessions", label: "Oturumlar", feature: "logs", collapsed: true, groupScoped: true, noIcon: true, tabsInPathOnly: true,
+        create: u => new ankamon.page.Sessions(u),
         defaultTab: "timeline",
         // Zaman çizelgesi ilk alt seçenek (kullanıcı isteği 2026-11-23; sayfadaki sekme sırası da — page.Sessions).
         tabs: [{ key: "timeline", label: "Zaman çizelgesi" }, { key: "Oturumlar", label: "Oturumlar" }, { key: "movements", label: "Hareketler" },
@@ -595,6 +612,8 @@ qx.Class.define("ankamon.ui.Shell", {
     __navMenu: null,
     __navPath: null,
     __pathOnlyHost: null,
+    /** Grup ekranının alt sekmeleri (ui.GroupScreenTabs); masaüstünde her pencerenin kendininki var. */
+    __groupTabs: null,
     __groupCountsLoad: null,
 
     /**
@@ -833,7 +852,7 @@ qx.Class.define("ankamon.ui.Shell", {
         (n.getVisibility() !== "excluded" || n.getUserData("pathOnly")) && this.__navFold(this.__navItemText(n)).includes(needle));
       if (hit) {
         // Sekme düğümü seçilir (sayfa o sekmeyle açılır); vurguyu görünür üst düğüm alır (bkz. __markPathOnlyHost).
-        this.__reveal(hit.getUserData("pathOnly") ? hit.getParent() : hit);
+        this.__reveal(ankamon.ui.Shell.menuNode(hit));
         this.__tree.setSelection([hit]);
       }
     },
@@ -1022,7 +1041,7 @@ qx.Class.define("ankamon.ui.Shell", {
     },
 
     __createTree() {
-      this.__tree = new qx.ui.tree.Tree().set({
+      this.__tree = new ankamon.ui.NavTree().set({
         hideRoot: true,
         // Kök gizliyken birinci düzey klasörlerin (Bakım, Ağ, Sistem) aç/kapa oku yalnız bununla
         // çizilir; katlanabilirlik görünür olsun (kullanıcı isteği — durum __rememberOpen'da saklanır).
@@ -1089,6 +1108,7 @@ qx.Class.define("ankamon.ui.Shell", {
       this.__tree.addListener("changeSelection", () => this.__tintNavSelection());
       qx.theme.manager.Color.getInstance().addListener("changeTheme", () => qx.event.Timer.once(() => this.__tintNavSelection(), this, 0));
       this.__tree.addListener("changeSelection", e => this.__markPathOnlyHost(e.getData()));
+      this.__tree.addListener("changeSelection", () => this.__updateGroupTabs());
       this.__installFoldOnRetap();
       this.__tree.addListener("changeSelection", e => {
         const item = e.getData()[0];
@@ -1131,7 +1151,7 @@ qx.Class.define("ankamon.ui.Shell", {
       if (this.__tree) {
         this.__keepReadable(this.__tree, "app-nav"); // «Dark» teması ağaca yazı rengi vermiyor, koyu üstüne siyahtı
       }
-      const item = this.__tree && this.__tree.getSelection()[0];
+      const item = this.__tree && ankamon.ui.Shell.menuNode(this.__tree.getSelection()[0]);
       if (!item || item.isDisposed()) {
         return;
       }
@@ -1311,14 +1331,7 @@ qx.Class.define("ankamon.ui.Shell", {
       // (bkz. __markPathOnlyHost). Alt sayfası olan düğümde uygulanmaz (alt sayfalar da gizlenirdi).
       const pathOnly = !!page.tabsInPathOnly && !children.length && !page.selfLeaf && (tabs.length || inlineTabs.length) > 0;
       if (pathOnly) {
-        node.setUserData("pathOnlyHost", true);
-        node.setOpenSymbolMode("never");
-        node.setOpen(false);
-        node.addListener("changeOpen", e => {
-          if (e.getData()) {
-            node.setOpen(false); // qx seçimde üst klasörleri açar (Tree._onChangeSelection), __reveal de: hep kapalı kalır
-          }
-        });
+        this.__sealFolder(node);
       }
       if (page.retap) {
         this.__addRetap(node);
@@ -1393,13 +1406,25 @@ qx.Class.define("ankamon.ui.Shell", {
       return node;
     },
 
+    /** Altındakilerin hiçbiri sol menüde görünmeyen düğüm (pathOnly): hep kapalı durur, aç/kapa oku yoktur. */
+    __sealFolder(node) {
+      node.setUserData("pathOnlyHost", true);
+      node.setOpenSymbolMode("never");
+      node.setOpen(false);
+      node.addListener("changeOpen", e => {
+        if (e.getData()) {
+          node.setOpen(false); // qx seçimde üst klasörleri açar (Tree._onChangeSelection), __reveal de: hep kapalı kalır
+        }
+      });
+    },
+
     /**
-     * Seçim sol menüde görünmeyen bir sekme yaprağındaysa (tabsInPathOnly — bkz. __buildNode) vurgu yaprağın düğümüne verilir
-     * (qx'in seçim görünümü "selected" durumudur); seçim başka yere geçince kaldırılır.
+     * Seçim sol menüde görünmeyen bir sekme yaprağındaysa (tabsInPathOnly — bkz. __buildNode; grup ekranının alt sekmeleri) vurgu
+     * menüde görünen en yakın üst düğüme verilir (qx'in seçim görünümü "selected" durumudur); seçim başka yere geçince kaldırılır.
      */
     __markPathOnlyHost(selection) {
       const item = selection[0];
-      const host = item && item.getUserData("pathOnly") ? item.getParent() : null;
+      const host = item && item.getUserData("pathOnly") ? ankamon.ui.Shell.menuNode(item) : null;
       if (this.__pathOnlyHost && this.__pathOnlyHost !== host && !selection.includes(this.__pathOnlyHost) && !this.__pathOnlyHost.isDisposed()) {
         this.__pathOnlyHost.removeState("selected");
       }
@@ -1407,6 +1432,73 @@ qx.Class.define("ankamon.ui.Shell", {
       if (host) {
         host.addState("selected");
       }
+    },
+
+    // ---- grup ekranının alt sekmeleri (kullanıcı isteği 2027-01-02) ----
+
+    /**
+     * Varlık grubunun ekranındaki sekmeler, çubuktaki sırayla. Oturumlar ve Sensörler yalnız koşulu sağlanınca vardır (bkz.
+     * __groupNode: ağaçta düğümü olan sekme burada da vardır, koşul tek yerde durur).
+     * @return {Array} [{key, label, icon, tip, page, tab?}] — grup yoksa boş
+     */
+    groupScreens(group) {
+      const info = group && this.navGroup(group);
+      if (!info) {
+        return [];
+      }
+      const nodes = this.__groupScreenNodes(group);
+      const has = (page, tab) => nodes.some(n => n.getUserData("page").id === page && (!tab || n.getUserData("tab") === tab));
+      return [{ key: "devices", label: "Cihazlar", icon: "smartBoard", page: "devices", tip: `${info.name} grubunun cihazları: liste ve ekranlar` }]
+        .concat(has("sessions") ? [{ key: "sessions", label: "Oturumlar", icon: ankamon.ui.TazeNav.ICONS.sessions || "history", page: "sessions",
+          tip: "Grubun cihazlarında kimin, ne zaman, ne kadar oturum açtığı: zaman çizelgesi, liste, kullanımlar" }] : [])
+        .concat(has("diagnose", "metrics") ? [{ key: "metrics", label: "Sensörler", icon: "temperature", page: "diagnose", tab: "metrics",
+          tip: "Grubun cihazlarının sıcaklık, işlemci, bellek, disk ve ağ grafikleri" }] : []);
+    },
+
+    /** Grup düğümünün menüde görünmeyen, ekranındaki sekmelere karşılık gelen alt düğümleri. */
+    __groupScreenNodes(group) {
+      const node = this.__tree.getRoot().getItems(true).find(n => n.getUserData("groupSig") && n.getUserData("assetGroup") === group);
+      return node ? node.getChildren().filter(n => n.getUserData("pathOnly")) : [];
+    },
+
+    /** Sayfa (ve sekmesi) grup ekranının hangi sekmesi; hiçbiri değilse null (ör. Ahenk). */
+    groupScreenKey(page, tab) {
+      return page === "devices" || page === "sessions" ? page : page === "diagnose" && (tab || "metrics") === "metrics" ? "metrics" : null;
+    },
+
+    /**
+     * Alt sekmeye basıldı: sayfası aynı grupla açılır. Oturumlar'a dönüşte o grupta en son bakılan iç sekme (ör. Kullanımlar)
+     * açılır, ilk gelişte Zaman çizelgesi.
+     * @param place {Map?} sayfaların yeri (masaüstünde çubuğun penceresininki — createPlace)
+     */
+    openGroupScreen(group, key, place = this.__place) {
+      const screen = this.groupScreens(group).find(s => s.key === key);
+      if (!screen) {
+        return;
+      }
+      const seen = place.seen[screen.page];
+      const widget = place.pages[screen.page];
+      const tab = screen.tab || (key === "sessions" ? (widget && seen && seen.scope === `g${group}` && widget.currentTab()) || "timeline" : null);
+      const nodes = this.__tree.getRoot().getItems(true).filter(n => n.getUserData("assetGroup") === group &&
+        n.getUserData("page") && n.getUserData("page").id === screen.page);
+      const node = nodes.find(n => (n.getUserData("tab") || null) === tab) || nodes[0];
+      if (node && this.__desktop) {
+        this.navOpen(node);
+      } else if (node && !this.__tree.isSelected(node)) {
+        this.__tree.setSelection([node]);
+      }
+    },
+
+    /** Standart modda alt sekme çubuğu: seçili düğümün grubuna ve sayfasına göre. */
+    __updateGroupTabs() {
+      const item = this.__tree && this.__tree.getSelection()[0];
+      if (!this.__groupTabs || this.__desktop) {
+        return;
+      }
+      const group = (item && item.getUserData("assetGroup")) || 0;
+      const key = item && item.getUserData("page") ? this.groupScreenKey(item.getUserData("page").id, item.getUserData("tab")) : null;
+      this.__groupTabs.setUserData("ankamon.group", group);
+      this.__groupTabs.present(group && key ? this.groupScreens(group) : [], key);
     },
 
     /** Ağ ▸ Varlıklar düğümü (bütün varlıklar). */
@@ -1774,6 +1866,7 @@ qx.Class.define("ankamon.ui.Shell", {
       }
       this.__styleNavLevels();
       this.__refreshTazeNav();
+      this.__updateGroupTabs();
       if (this.__navQuery) {
         this.__filterTree(this.__navFilter.getValue() || ""); // grup düğümleri yeniden kuruldu: menü araması sürüyorsa yeniden uygulanır
       }
@@ -1788,7 +1881,9 @@ qx.Class.define("ankamon.ui.Shell", {
     /**
      * Bir varlık grubunun düğümü (kullanıcı isteği 2026-11-23): kendisi page.Devices'ı o grupla açar; altında — yetki ve koşul
      * sağlanırsa, bu sırayla — Oturumlar (≥1 yönetilebilir varlık, yani cihaz kaydı olan üye), Ahenk
-     * ve öteki eklenti sekmeleri (≥1 akıllı tahta), Sensörler (≥1 cihazdan sensör verisi gelmiş). Bütün alt düğümler grubu
+     * ve öteki eklenti sekmeleri (≥1 akıllı tahta), Sensörler (≥1 cihazdan sensör verisi gelmiş). Oturumlar ve Sensörler menüde
+     * GÖRÜNMEZ (kullanıcı isteği 2027-01-02): grubun ekranında alttaki sekmelerdir (groupScreens); düğümleri yol gösterimi, Geri
+     * düğmesi ve bağlantılar için ağaçta durur (pathOnly). Bütün alt düğümler grubu
      * taşır (assetGroup): seçilince sayfa o grubun cihazlarına süzülür. "Yönetilebilir" = Ankamon'da cihaz kaydı var (anlık SSH
      * durumu değil — akşam tahtalar kapanınca menüler kaybolmasın).
      */
@@ -1806,10 +1901,16 @@ qx.Class.define("ankamon.ui.Shell", {
         this.__addRetap(n);
         return n;
       };
+      // Grubun ekranındaki sekmenin düğümü: menüde görünmez (bkz. yukarıdaki açıklama).
+      const screen = n => {
+        [n].concat(n.getItems ? n.getItems(true, true) : []).forEach(x => x.setUserData("pathOnly", true));
+        n.exclude();
+        subs.push(n);
+      };
       // Sıra (kullanıcı isteği 2026-11-23): Oturumlar, eklenti sekmeleri (Ahenk…), Sensörler.
       const sessions = pageOf("sessions");
       if (managed && allowed(sessions)) {
-        subs.push(this.__buildNode(sessions, () => [], 3));
+        screen(this.__buildNode(sessions, () => [], 3));
       }
       const diag = pageOf("diagnose");
       const diagTabs = allowed(diag) ? this.__tabsOf(diag) : [];
@@ -1818,7 +1919,7 @@ qx.Class.define("ankamon.ui.Shell", {
       }
       const metrics = diagTabs.find(t => t.key === "metrics");
       if (metrics && (group.sensors || 0) > 0) {
-        subs.push(leaf(diag, metrics.key, metrics.label));
+        screen(leaf(diag, metrics.key, metrics.label));
       }
       // Grup adının sağında üye sayısı (kullanıcı isteği 2026-12-07: «Akıllı Tahtalar (63)»); sayı değişince düğüm yeniden kurulur
       // (__groupSig üye sayısını içerir). Üstteki yol gösterimi (ShellNavPath) sayısız adı kullanır. 2026-12-10 (kullanıcı isteği):
@@ -1838,7 +1939,9 @@ qx.Class.define("ankamon.ui.Shell", {
       node.setUserData("groupTipPrefix", parent ? `${parent.name} grubunun alt grubu.` : "Varlıklar'da seçilen varlıklardan kurulmuş grup.");
       node.setUserData("groupTipSuffix",
         (children.length ? `\nAlt grupları: ${children.map(c => c.name).join(", ")}` : "") +
-        "\nTıklayınca grubun cihazları açılır; sağ tıkla düzenlenir, alt grup kurulur ya da silinir." +
+        "\nTıklayınca grubun cihazları açılır" +
+        (subs.some(n => n.getUserData("pathOnly")) ? "; oturumları ve sensörleri o ekranın altındaki sekmelerdedir." : ".") +
+        " Sağ tıkla düzenlenir, alt grup kurulur ya da silinir." +
         " Sürükleyerek menüdeki yeri değiştirilebilir." +
         this.__groupMissingSubsHint(group, { sessions, diag, metrics }));
       this.__labelGroupNode(node, group);
@@ -1875,8 +1978,10 @@ qx.Class.define("ankamon.ui.Shell", {
       // Alt gruplar (göç 095, yalnız bir düzey): grubun kendi seçeneklerinin ardında, her biri kendi Oturumlar/Sensörler
       // düğümleriyle; assetGroup'ları kendi id'leri (yukarıdaki döngüden SONRA eklenir — üstün id'si yazılmasın).
       children.forEach(child => node.add(this.__groupNode(child, devicesPage, [])));
-      if (subs.length || children.length) {
+      if (children.length || subs.some(n => !n.getUserData("pathOnly"))) {
         this.__rememberOpen(node, `group.${group.id}`);
+      } else if (subs.length) {
+        this.__sealFolder(node); // menüde altı yok: ok çizilmez
       }
       return node;
     },
@@ -1936,8 +2041,8 @@ qx.Class.define("ankamon.ui.Shell", {
     },
 
     /**
-     * Grup düğümü ipucunun "çıkmayan alt seçenekler" bölümü (kullanıcı isteği 2026-12-03): koşulu sağlanmadığı için
-     * düğümün altında görünmeyen Oturumlar / Ahenk (eklenti sekmeleri) / Sensörler ve nedenleri. Yalnız kullanıcının
+     * Grup düğümü ipucunun "çıkmayan sekmeler" bölümü (kullanıcı isteği 2026-12-03; 2027-01-02'den beri grubun ekranındaki
+     * sekmeler): koşulu sağlanmadığı için görünmeyen Oturumlar / Ahenk (eklenti sekmeleri) / Sensörler ve nedenleri. Yalnız kullanıcının
      * yetkisi olan seçenekler anılır (yetkisizlik ayrıca söylenmez); hepsi görünüyorsa boş dizgi döner.
      */
     __groupMissingSubsHint(group, { sessions, diag, metrics }) {
@@ -1955,7 +2060,7 @@ qx.Class.define("ankamon.ui.Shell", {
         lines.push(`• ${metrics.label}: grubun cihazlarından henüz sensör verisi gelmedi` +
           ((group.devices || []).length ? "." : " (sensör verisi yalnız Ankamon'a eklenmiş cihazlardan okunur)."));
       }
-      return lines.length ? "\n\nAlt seçenekler neden yok:\n" + lines.join("\n") : "";
+      return lines.length ? "\n\nGörünmeyen bölümler ve nedeni:\n" + lines.join("\n") : "";
     },
 
     /**
@@ -1980,7 +2085,7 @@ qx.Class.define("ankamon.ui.Shell", {
       // yanlar yazılmaz; yalnız ne silinir, ne kalır ve dikkat edilecekler. Başka grupta olmayan yönetilebilir cihaz uyarısı kırmızı.
       let html = `<b>${esc(group.name)}</b> grubu silinsin mi? Yalnız grup tanımı ve ${group.members.length} varlıkla ` +
         "üyelik bağlantıları silinir; varlıklar Varlıklar listesinde kalır, cihaz kayıtları, loglar, oturum geçmişi, " +
-        "sensör verisi, demirbaş kartları ve öteki gruplar silinmez. Grubun sol menü düğümü ve altındaki görünümler " +
+        "sensör verisi, demirbaş kartları ve öteki gruplar silinmez. Grubun sol menüdeki yeri ve ekranındaki bölümler " +
         `(${subs}) kaybolur. İşlem geri alınamaz: grubu yeniden kurmak için varlıkları Varlıklar'da yeniden seçip grup ` +
         "oluşturmak gerekir.";
       if (children.length) {

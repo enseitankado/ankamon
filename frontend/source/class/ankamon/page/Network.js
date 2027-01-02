@@ -1748,7 +1748,7 @@ qx.Class.define("ankamon.page.Network", {
       sub.setShowToolTipWhenDisabled(true);
       sub.setToolTipText(blocked ? blocked
         : checked.length ?`İşaretli ${checked.length} varlıktan «${group.name}» grubunun altında alt grup kurar; sol menüde bu grubun ` +
-          "altında kendi Oturumlar ve Sensörler seçenekleriyle görünür. Varlıklar bu grupta da kalır."
+          "altında, kendi ekranıyla (Cihazlar, Oturumlar, Sensörler) görünür. Varlıklar bu grupta da kalır."
           : "Önce alt gruba girecek varlıkları işaretleyin.");
       sub.addListener("execute", () => this.__createGroup(checked, group));
       menu.add(sub);

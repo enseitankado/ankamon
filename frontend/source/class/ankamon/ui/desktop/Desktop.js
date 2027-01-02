@@ -270,21 +270,26 @@ qx.Class.define("ankamon.ui.desktop.Desktop", {
 
     // ---- hangi pencerede (ui.Shell çağırır) ----
 
-    /** Sayfa penceresinin kimliği: Varlıklar'da grup yalnız süzgeçtir, gruba bağlı sayfalarda grup başına ayrı pencere. */
-    __winKey(page, group) {
-      return ankamon.ui.desktop.Desktop.keyOf(page.id, null, page.id === "devices" || page.groupScoped ? group : 0);
+    /**
+     * Sayfa penceresinin kimliği: Varlıklar'da grup yalnız süzgeçtir, gruba bağlı sayfalarda grup başına ayrı pencere. Grubun
+     * ekranındaki sekmeler (Cihazlar, Oturumlar, Sensörler) aynı penceredir (kullanıcı isteği 2027-01-02).
+     */
+    __winKey(page, group, tab) {
+      const scoped = page.id === "devices" || page.groupScoped;
+      const id = scoped && group && this.__shell.groupScreenKey(page.id, tab) ? "devices" : page.id;
+      return ankamon.ui.desktop.Desktop.keyOf(id, null, scoped ? group : 0);
     },
 
     aim(page, group, tab) {
       const D = ankamon.ui.desktop.Desktop;
       const want = this.__want;
       this.__want = null;
-      const key = this.__winKey(page, group);
+      const key = this.__winKey(page, group, tab);
       const same = this.__wins.filter(w => w.getKey() === key && !w.isGone());
       let win = want && want.win;
       if (!win && !(want && want.fresh)) {
         // Önce açık olan (en son kullanılanı), yoksa en son kapatılan.
-        const active = this.__aims[page.id];
+        const active = page.groupScoped || page.id === "devices" ? null : this.__aims[page.id]; // grup penceresinde en son kullanılan
         win = same.filter(w => this.__isOpen(w)).sort((a, b) => (b === active) - (a === active) || this.__rank(a) - this.__rank(b))[0] ||
           same.sort((a, b) => (b.getUserData("ankamon.closedAt") || 0) - (a.getUserData("ankamon.closedAt") || 0))[0];
       }
@@ -296,6 +301,10 @@ qx.Class.define("ankamon.ui.desktop.Desktop", {
           copy++;
         }
         win.assign(key, page.id === "network" ? 0 : group, copy);
+      }
+      if (win.getPage() !== page) {
+        win.setPage(page);
+        this.__setIcon(win);
       }
       if (!this.__isOpen(win)) {
         const open = this.__wins.filter(w => this.__isOpen(w));
@@ -314,12 +323,23 @@ qx.Class.define("ankamon.ui.desktop.Desktop", {
     __create(page, prefs) {
       const win = new ankamon.ui.desktop.PageWindow(page, this.__user, prefs);
       this.__wins.push(win);
-      win.setUserData("ankamon.icon", page.id === "devices" ? "smartBoard" : ankamon.ui.TazeNav.ICONS[page.id] || "extension");
+      this.__setIcon(win);
+      win.addListener("groupScreen", e => {
+        this.__want = { win };
+        this.__shell.openGroupScreen(win.getGroup(), e.getData(), win.getPlace());
+        this.__want = null;
+      });
       win.addListener("close", () => {
         win.setUserData("ankamon.closedAt", Date.now());
         this.__trim();
       });
       return win;
+    },
+
+    __setIcon(win) {
+      const id = win.getPage().id;
+      win.setUserData("ankamon.icon", id === "devices" ? "smartBoard" : ankamon.ui.TazeNav.ICONS[id] || "extension");
+      this.__taskBar && this.__taskBar.schedule();
     },
 
     /** Saklanan kapatılmış pencerelerin eskileri atılır. */
@@ -495,11 +515,14 @@ qx.Class.define("ankamon.ui.desktop.Desktop", {
         win.setCaption(text);
         this.__taskBar.schedule();
       }
+      const screen = info ? this.__shell.groupScreenKey(page.id, nav.tab) : null;
+      win.presentGroupTabs(screen ? this.__shell.groupScreens(win.getGroup()) : [], screen);
     },
 
     noteNav(nav) {
       const win = this.__aims[nav.page];
-      if (win && !win.isDisposed() && win.getKey() !== null && win.getGroup() === (nav.page === "network" ? 0 : nav.group || 0)) {
+      if (win && !win.isDisposed() && win.getKey() !== null && win.getPage().id === nav.page &&
+        win.getKey() === this.__winKey(win.getPage(), nav.page === "network" ? 0 : nav.group || 0, nav.tab)) {
         win.setNav(nav);
         this.__caption(win);
       }
@@ -533,7 +556,7 @@ qx.Class.define("ankamon.ui.desktop.Desktop", {
 
     __pageWin(nav) {
       const page = nav && this.__shell.navPage(nav.page);
-      const key = page && this.__winKey(page, nav.group || 0);
+      const key = page && this.__winKey(page, nav.group || 0, nav.tab);
       return (page && this.__wins.filter(w => w.getKey() === key && this.__isOpen(w)).sort((a, b) => this.__rank(a) - this.__rank(b))[0]) || null;
     },
 
@@ -546,6 +569,12 @@ qx.Class.define("ankamon.ui.desktop.Desktop", {
       const win = this.__pageWin(nav);
       if (!win) {
         return false;
+      }
+      if (win.getPage().id !== nav.page) {
+        this.__want = { win };
+        this.__shell.openPage(nav); // grup penceresinde öteki alt sekme
+        this.__want = null;
+        return true;
       }
       this.show(win);
       const widget = win.getWidget();
@@ -620,9 +649,9 @@ qx.Class.define("ankamon.ui.desktop.Desktop", {
         return;
       }
       const page = entry.item.getUserData("page");
-      const winKey = this.__winKey(page, entry.group);
+      const winKey = this.__winKey(page, entry.group, entry.tab);
       const open = this.__wins.filter(w => w.getKey() === winKey && this.__isOpen(w)).sort((a, b) => this.__rank(a) - this.__rank(b))[0];
-      if (!fresh && !entry.tab && open) {
+      if (!fresh && !entry.tab && open && (entry.page === "devices" || open.getPage() === page)) {
         this.show(open); // açık sayfa olduğu gibi öne gelir; sekmesi değişmez
         this.__hiddenBy = null;
         return;
@@ -644,16 +673,22 @@ qx.Class.define("ankamon.ui.desktop.Desktop", {
     /**
      * Saklanan düzendeki sayfa penceresi. Öndeki hemen yüklenir; ötekiler görünür olunca (bkz. __load).
      * @param spec {Map} {page, tab?, group?, copy?, prefs?}
+     * @param taken {Array?} bu düzende yeri dolmuş pencereler: grubun Cihazlar ve Oturumlar pencereleri ayrıyken saklanmış düzende
+     *   ikinci kayıt ötekinin penceresini almaz, kendi penceresiyle gelir
      * @return {ankamon.ui.desktop.PageWindow|null} yetkisi ya da grubu kalkmışsa null
      */
-    restorePage(spec) {
+    restorePage(spec, taken = []) {
       const page = this.__shell.navPage(spec.page);
       const scoped = page && (page.id === "devices" || page.groupScoped);
       if (!page || (scoped && !this.__shell.navGroup(spec.group))) {
         return null;
       }
-      const key = this.__winKey(page, spec.group || 0);
-      let win = this.__wins.find(w => w.getKey() === key && w.getCopy() === (spec.copy || 1) && !w.isGone());
+      const key = this.__winKey(page, spec.group || 0, spec.tab);
+      let copy = spec.copy || 1;
+      while (taken.some(w => w.getKey && w.getKey() === key && w.getCopy() === copy)) {
+        copy++;
+      }
+      let win = this.__wins.find(w => w.getKey() === key && w.getCopy() === copy && !w.isGone());
       if (win && spec.prefs) {
         const view = win.viewPrefs();
         const plain = v => (v === true || v === null || v === undefined ? "" : v); // Liste: true ya da hiç seçilmemiş
@@ -670,7 +705,11 @@ qx.Class.define("ankamon.ui.desktop.Desktop", {
           none[k] = null;
         });
         win = this.__create(page, Object.assign(none, spec.prefs));
-        win.assign(key, scoped ? spec.group : 0, spec.copy);
+        win.assign(key, scoped ? spec.group : 0, copy);
+      }
+      if (!win.getWidget() || win.getPage() !== page) {
+        win.setPage(page);
+        this.__setIcon(win);
         win.setNav(Object.assign({ page: page.id }, spec.tab ? { tab: spec.tab } : {}, scoped ? { group: spec.group } : {}));
         win.setUserData("ankamon.pending", true);
       }
@@ -830,7 +869,7 @@ qx.Class.define("ankamon.ui.desktop.Desktop", {
         return;
       }
       const nav = win.getNav();
-      const key = ankamon.ui.desktop.Desktop.keyOf(nav.page, null, nav.group);
+      const key = win.getKey();
       menu.addSeparator();
       if (this.canDuplicate(key)) {
         M.item(menu, "Yeni pencerede aç", () => {

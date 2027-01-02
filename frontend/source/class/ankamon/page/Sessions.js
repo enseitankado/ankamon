@@ -99,7 +99,7 @@ qx.Class.define("ankamon.page.Sessions", {
     __groupDevices: null,
 
     /**
-     * Oturumlar her varlık grubunun altında (kullanıcı isteği 2026-11-23 — kök menüden kalktı): liste ve zaman çizelgesi o
+     * Oturumlar her varlık grubunun ekranında bir sekme (kök menüden kalktı 2026-11-23, grup menüsünden alt sekmeye 2027-01-02): liste ve zaman çizelgesi o
      * grubun cihazlarına süzülür. @param id {Integer} grup (0: hepsi) @param devices {Array} grubun cihaz kaydı kimlikleri
      */
     setGroup(id, devices) {
