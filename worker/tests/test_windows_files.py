@@ -46,6 +46,7 @@ from ankamon.executor import home_restore, session_family  # noqa: E402
 from ankamon.files import bulk, copy, remote  # noqa: E402
 
 WIN = {"ip": "10.0.0.5", "user": "root", "password": "x", "family": "windows", "disabled": frozenset()}
+LINUX = {"ip": "192.0.2.6", "user": "root", "password": "x", "family": "linux", "disabled": frozenset()}
 
 
 @unittest.skipUnless(os.path.isdir(os.path.join(_ROOT, "ext", "windows", "session")), "Windows eklentisi yok")
@@ -76,6 +77,88 @@ class WindowsFiles(unittest.TestCase):
         row = {"targets": [{"dir": "/C:/Users/ean/Desktop"}]}
         self.assertEqual(bulk._failed_path(WIN, "Users/ean/Desktop/a.txt", row), "/C:/Users/ean/Desktop/a.txt")
         self.assertEqual(bulk._failed_path({"family": "linux"}, "home/ean/a", row), "/home/ean/a")
+
+    def test_absolute_path_per_family(self):
+        # Karışık seçim: Linux ve Windows cihazın yolu ayrı yazılır; yazılmayan ailenin cihazı atlanır (2027-01-02).
+        loc = bulk.check_location({"kind": "abs", "path": "/opt/paylasim", "paths": {"windows": "D:\\Ödev\\1. Dönem"}})
+        sel = {"logged": False, "names": []}
+        self.assertEqual(bulk._targets([], sel, loc, WIN)[0]["dir"], "/D:/Ödev/1. Dönem")
+        self.assertEqual(bulk._targets([], sel, loc, LINUX)[0]["dir"], "/opt/paylasim")
+        self.assertEqual(bulk.location_text(loc), "/opt/paylasim · /D:/Ödev/1. Dönem")
+        self.assertEqual(bulk._targets([], sel, bulk.check_location({"kind": "abs", "path": "/opt/paylasim"}), WIN), [])
+        only_win = bulk.check_location({"kind": "abs", "path": "", "paths": {"windows": "c:/Paylasim/"}})
+        self.assertEqual(bulk._targets([], sel, only_win, WIN)[0]["dir"], "/C:/Paylasim")
+        self.assertEqual(bulk._targets([], sel, only_win, LINUX), [])
+        for bad in ("/opt/x", "C:\\", "C:\\a\\..\\Windows", "\\\\sunucu\\x", "C:\\a?b", "C:\\son."):
+            with self.assertRaises(remote.RemoteError, msg=bad):
+                bulk.check_location({"kind": "abs", "path": "/opt", "paths": {"windows": bad}})
+        for bad in ("", "/", "opt"):
+            with self.assertRaises(remote.RemoteError, msg=bad):
+                bulk.check_location({"kind": "abs", "path": bad})
+
+    def test_known_folder_names_reach_the_real_folder(self):
+        user = {"name": "ean", "logged": True, "home": "/C:/Users/ean", "desktop": "/C:/Users/ean/OneDrive/Desktop",
+                "documents": "/C:/Users/ean/Documents", "downloads": "/D:/Inen"}
+        sel = {"logged": True, "names": []}
+        for path, want in (("Masaüstü/Ödevler", "/C:/Users/ean/OneDrive/Desktop/Ödevler"), ("Desktop", "/C:/Users/ean/OneDrive/Desktop"),
+                           ("İndirilenler/a", "/D:/Inen/a"), ("Belgeler/b/c", "/C:/Users/ean/Documents/b/c"), ("Projeler/x", "/C:/Users/ean/Projeler/x")):
+            loc = bulk.check_location({"kind": "sub", "path": path})
+            self.assertEqual(bulk._targets([user], sel, loc, WIN)[0]["dir"], want)
+
+    def test_distributed_names_are_adapted(self):
+        # Linux'tan gelen adlar: arşiv akarken yeniden adlandırılır, içerik ve öteki adlar aynı kalır, hiçbir dosya kaybolmaz.
+        import io
+        import tarfile
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            archive = os.path.join(d, "files.tar")
+            uzun = "u" * 120 + " ğüş.txt"
+            names = ["saat 10:30.txt", "k", "k/con.txt", "k/Not.txt", "k/not.txt", "k/alt.", "k/alt./a?b.txt", "k/a_b.txt", uzun]
+            with tarfile.open(archive, "w", format=tarfile.GNU_FORMAT) as tar:
+                for n in names:
+                    info = tarfile.TarInfo(n)
+                    if n in ("k", "k/alt."):
+                        info.type = tarfile.DIRTYPE
+                        tar.addfile(info)
+                    else:
+                        info.size = len(n.encode())
+                        tar.addfile(info, io.BytesIO(n.encode()))
+            job = {"options": {"names": ["k", "saat 10:30.txt", uzun]}, "events": [], "_cancel": False}
+            renames = bulk._adapted_names(job, WIN, archive)
+            self.assertEqual(renames, {"saat 10:30.txt": "saat 10_30.txt", "k/con.txt": "k/con_.txt", "k/not.txt": "k/not (2).txt",
+                                       "k/alt.": "k/alt_", "k/alt./a?b.txt": "k/alt_/a_b.txt"})
+            self.assertEqual(job["_family_names"], ["k", "saat 10_30.txt", uzun])
+            self.assertEqual([e for e in job["events"] if "uymuyordu" in str(e)], job["events"])
+            self.assertEqual(len(job["events"]), 1)
+            out = io.BytesIO()
+            bulk._write_renamed(archive, out, renames)
+            got = {m.name: m for m in tarfile.open(fileobj=io.BytesIO(out.getvalue())).getmembers()}
+            self.assertEqual(set(got), {renames.get(n, n) for n in names})
+            with tarfile.open(fileobj=io.BytesIO(out.getvalue())) as tar:
+                self.assertEqual(tar.extractfile("k/not (2).txt").read(), b"k/not.txt")
+                self.assertEqual(tar.extractfile("k/alt_/a_b.txt").read(), "k/alt./a?b.txt".encode())
+            # Uyan adlarda arşiv olduğu gibi gider.
+            self.assertEqual(bulk._rules("windows").adlar(["ödev (1).docx", "k", "k/.gizli"]), {})
+
+    def test_long_lists_do_not_ride_on_the_command_line(self):
+        sent = []
+        job = {"options": {"names": [f"ödev {i:04d} ğış.docx" for i in range(800)], "conflict": "overwrite"}, "_tag": "0" * 16, "_procs": set(),
+               "_dir": "/yok", "_cancel": False, "events": []}
+        row = {"targets": [{"dir": "/C:/x"}], "bytes": 0}
+
+        class Dur(Exception):
+            pass
+
+        def popen(_job, cmd, _env, _stdin):
+            sent.append(cmd[-1])
+            raise Dur
+        with mock.patch.object(remote, "_stage", lambda *a: None), mock.patch.object(bulk.os.path, "getsize", lambda p: 10), \
+                mock.patch.object(bulk, "_win_put", lambda j, *a: (j.update(_family_names=j["options"]["names"]), ("ankamon-dagit-0-1.bin", 10))[1]), \
+                mock.patch.object(bulk, "put_bytes", lambda a, data, tag="girdi": (sent.append(json.loads(data)), "ankamon-dagit-0-2.bin")[1]), \
+                mock.patch.object(bulk, "_popen", popen), self.assertRaises(Dur):
+            bulk._distribute_run(job, row, WIN, [{"owner": "", "dir": "/C:/x"}], None, "")
+        self.assertEqual((len(sent[0]["adlar"]), sent[0]["hedefler"]), (800, [{"owner": "", "dir": "/C:/x"}]))
+        self.assertLess(len(sent[1]), 8191)
 
     def test_windows_backup_meta(self):
         meta = {"format": 1, "family": "windows", "username": "Konferans Salonu", "gecos": "Konferans", "home": "C:\\Users\\Konferans Salonu"}

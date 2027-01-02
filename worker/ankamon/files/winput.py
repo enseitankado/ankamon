@@ -204,9 +204,9 @@ class WinPut:
         self._end()
 
 
-def put_bytes(access: dict, data: bytes) -> str:
+def put_bytes(access: dict, data: bytes, tag: str = "girdi") -> str:
     """Küçük girdi (yol listesi) → geçici dosyanın adı."""
-    put = WinPut(access)
+    put = WinPut(access, tag)
     try:
         put.write(data)
         return put.close()

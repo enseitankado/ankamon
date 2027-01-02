@@ -38,7 +38,7 @@ Toplu dağıtma/toplama (bkz. bulk.py; işler yalnız başlatan kullanıcıya g�
 POST /bulk/users      {devices:[…]}                → {devices:[{id, name, users:[…]|error}], limit}
 POST /bulk/upload                                 → {token}   (dağıtılacak dosyalar için yükleme alanı)
 PUT  /bulk/upload/<jeton>?path=<göreli yol>       ← dosya gövdesi (akış)
-POST /bulk/distribute {token, devices, users:{logged, names}, location:{kind, path}, conflict, relay} → {id}
+POST /bulk/distribute {token, devices, users:{logged, names}, location:{kind, path, paths:{aile: yol}}, conflict, relay} → {id}
 POST /bulk/collect    {devices, users, location, patterns:[…], excludes:[…], deep, skip_hidden, move, dry} → {id}
 GET  /bulk/<id>                                   → iş durumu (cihaz/hedef satırları, olaylar)
 POST /bulk/<id>/cancel | /bulk/<id>/discard | /bulk/<id>/resume | /bulk/<id>/revert

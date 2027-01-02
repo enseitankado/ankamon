@@ -39,11 +39,18 @@ qx.Class.define("ankamon.ui.files.BulkWindow", {
      * @param user {Map} oturum sahibi
      */
     async open(devices, user) {
+      const P = ankamon.ui.devices.Platforms;
       const name = b => b.label || b.hostname || b.ip || "#" + b.id;
-      let all = devices.filter(b => b.online).map(b => ({ id: b.id, name: name(b) }));
+      // Linux ve Windows cihazlar aynı listede (işlev ikisinde de var); uygulaması olmayan sistemler (ör. macOS) gösterilmez.
+      const rows = list => P.only("Dosyaları dağıt/topla", list.filter(b => b.online))
+        .map(b => ({ id: b.id, name: name(b), family: P.familyOf(b) }));
+      await P.load().catch(() => {});
+      let all = rows(devices);
       try {
-        const res = await ankamon.io.Api.get("/devices");
-        const online = res.devices.filter(b => b.online).map(b => ({ id: b.id, name: name(b) }));
+        // all=1: türü ne olursa olsun bütün cihaz kayıtları (yoksa yalnız tahtalar gelir, seçilmemiş Windows bilgisayarlar eksik kalırdı);
+        // yönetim onayı olmayanlar elenir, dosya aktarılamaz.
+        const res = await ankamon.io.Api.get("/devices?all=1");
+        const online = rows(res.devices.filter(b => !b.asset_only && b.ssh_auth !== "none"));
         all = online.concat(all.filter(b => !online.some(o => o.id === b.id)));
       } catch (e) {
         // Cihaz listesi okunamadı (ör. "devices" yetkisi yok): yalnız seçili cihazlar sunulur.

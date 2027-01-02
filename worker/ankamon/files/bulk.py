@@ -57,8 +57,10 @@ import subprocess
 import tarfile
 import threading
 import time
+import unicodedata
 import zipfile
 
+from .. import ext
 from .remote import RemoteError, check_name, check_path, is_win, ssh_command, win_ssh_command
 from .winput import WinPut, put_bytes
 
@@ -316,6 +318,41 @@ def check_rel(path: str) -> str:
     return "/".join(check_name(p) for p in parts)
 
 
+def _rules(family: str | None, disabled=frozenset()):
+    """Ailenin dosya kuralları (eklentinin worker/files_family.py dosyası, FAMILY değeriyle bulunur): yol(metin) ve adlar(yollar).
+    Yoksa None: yol ve adlar olduğu gibi kullanılır."""
+    for name, mod in ext.modules("files_family.py"):
+        if getattr(mod, "FAMILY", None) == (family or "linux") and name not in disabled:
+            return mod
+    return None
+
+
+def _family_path(family: str, text: str) -> str:
+    rules = _rules(family)
+    try:
+        return check_path(rules.yol(text) if rules else text.strip())
+    except ValueError as exc:
+        raise RemoteError(str(exc))
+
+
+def _abs_dir(access: dict, loc: dict) -> str:
+    """Mutlak konumun bu cihazdaki yolu; o aile için yol yazılmadıysa boş."""
+    family = access.get("family") or "linux"
+    return (loc.get("paths") or {}).get(family) or ("" if is_win(access) and not re.match(r"^/[A-Za-z]:/", loc["path"]) else loc["path"])
+
+
+# "Ev dizini altında…" yolunun ilk parçası bu adlardan biriyse kullanıcının gerçek klasörü demektir: Windows'ta diskteki ad
+# «Desktop»tır (ekranda «Masaüstü» yazar), OneDrive'a taşınmış da olabilir; Linux'ta dile göre değişir (2027-01-02).
+_KNOWN_DIRS = {"masaüstü": "desktop", "desktop": "desktop", "belgeler": "documents", "belgelerim": "documents", "documents": "documents",
+               "indirilenler": "downloads", "downloads": "downloads"}
+
+
+def _sub_dir(user: dict, path: str) -> str:
+    first, _, rest = path.partition("/")
+    known = _KNOWN_DIRS.get(unicodedata.normalize("NFC", first).replace("İ", "i").lower())
+    return posixpath.join(user[known], rest) if known and rest else user[known] if known else posixpath.join(user["home"], path)
+
+
 def check_location(loc) -> dict:
     if not isinstance(loc, dict):
         raise RemoteError("Konum seçilmedi.")
@@ -325,17 +362,25 @@ def check_location(loc) -> dict:
     if kind == "sub":
         return {"kind": kind, "path": check_rel(loc.get("path") or "")}
     if kind == "abs":
-        path = check_path(loc.get("path") or "")
+        # path: Linux; paths: {aile: yol} — aynı seçimde Linux ve Windows cihazlar olabilir, yolları aynı değildir (2027-01-02).
+        raw = loc.get("paths")
+        paths = {fam: _family_path(fam, text) for fam, text in (raw.items() if isinstance(raw, dict) else ())
+                 if isinstance(fam, str) and isinstance(text, str) and text.strip()}
+        path = ""
+        if loc.get("path") or not paths:
+            path = check_path(loc.get("path") or "")
         if path == "/":
             raise RemoteError("Kök dizin seçilemez.")
-        return {"kind": kind, "path": path}
+        return {"kind": kind, "path": path, "paths": paths}
     raise RemoteError("Geçersiz konum.")
 
 
 def location_text(loc: dict) -> str:
     if loc["kind"] in LOCATIONS:
         return LOCATIONS[loc["kind"]]
-    return ("~/" if loc["kind"] == "sub" else "") + loc["path"]
+    if loc["kind"] == "sub":
+        return "~/" + loc["path"]
+    return " · ".join(p for p in (loc["path"], *(loc.get("paths") or {}).values()) if p)
 
 
 def check_selection(sel) -> dict:
@@ -349,10 +394,11 @@ def check_selection(sel) -> dict:
     return {"logged": logged, "names": names}
 
 
-def _targets(users: list[dict], sel: dict, loc: dict) -> list[dict]:
+def _targets(users: list[dict], sel: dict, loc: dict, access: dict) -> list[dict]:
     """Bir cihazdaki hedefler: [{user, owner, dir}]. Mutlak yolda kullanıcıdan bağımsız tek hedef."""
     if loc["kind"] == "abs":
-        return [{"user": "", "owner": "", "dir": loc["path"]}]
+        path = _abs_dir(access, loc)
+        return [{"user": "", "owner": "", "dir": path}] if path else []
     out = []
     for u in users:
         if not ((sel["logged"] and u["logged"]) or u["name"] in sel["names"]):
@@ -360,7 +406,7 @@ def _targets(users: list[dict], sel: dict, loc: dict) -> list[dict]:
         if loc["kind"] == "home":
             d = u["home"]
         elif loc["kind"] == "sub":
-            d = posixpath.join(u["home"], loc["path"])
+            d = _sub_dir(u, loc["path"])
         else:
             d = u[loc["kind"]]
         out.append({"user": u["name"], "owner": u["name"], "dir": d})
@@ -648,9 +694,10 @@ def _resolve(job: dict, row: dict, access: dict) -> list[dict] | None:
     opts = job["options"]
     row["message"] = "Kullanıcılar okunuyor…"
     users = device_users(access) if opts["location"]["kind"] != "abs" else []
-    targets = _targets(users, opts["users"], opts["location"])
+    targets = _targets(users, opts["users"], opts["location"], access)
     if not targets:
-        why = ("oturumu açık kullanıcı yok" if opts["users"]["logged"] and not opts["users"]["names"]
+        why = ("bu işletim sistemi için yol yazılmadı" if opts["location"]["kind"] == "abs"
+               else "oturumu açık kullanıcı yok" if opts["users"]["logged"] and not opts["users"]["names"]
                else "seçilen kullanıcılar bu cihazda yok ya da oturumu açık değil")
         row["state"], row["message"] = "skipped", "Atlandı: " + why
         _event(job, "info", f"{row['name']}: atlandı — {why}.")
@@ -752,13 +799,13 @@ def revert(job_id: int, owner: str) -> dict:
     job = jobs.get(job_id)
     if not job or job["owner"] != owner or job["kind"] != "distribute" or job["state"] == "running":
         raise RemoteError("Geri alınacak dağıtma bulunamadı ya da hâlâ sürüyor.")
-    names = set(job["options"]["names"])
+    names = set(job["options"]["names"]) | set(job.get("_family_names") or ())
     work = []
     for b in job["devices"]:
         args = []
         for t in b["targets"]:
             for n in t.get("created") or []:
-                if n in names and "/" not in n and n not in (".", ".."):
+                if n in names and "/" not in n and "\\" not in n and n not in (".", ".."):
                     args += [t["dir"], n]
         if args:
             work.append((b, args))
@@ -769,8 +816,8 @@ def revert(job_id: int, owner: str) -> dict:
         try:
             acc = job["_access"][b["id"]]
             if is_win(acc):
-                out = _win_ssh(acc, "revert", {"ANKAMON_CIFTLER": json.dumps([args[i:i + 2] for i in range(0, len(args), 2)])},
-                               timeout=600).decode("utf-8-sig", "replace")
+                pairs = json.dumps([args[i:i + 2] for i in range(0, len(args), 2)], ensure_ascii=False).encode()
+                out = _win_ssh(acc, "revert", {"ANKAMON_GIRDI": put_bytes(acc, pairs)}, timeout=600).decode("utf-8-sig", "replace")
             else:
                 out = _ssh(acc, _REVERT, *args, timeout=600).decode("utf-8", "replace")
             return b, out.count("DEL\t"), None
@@ -902,17 +949,64 @@ def _distribute_device(job: dict, row: dict, access: dict) -> None:
     _finish_row(job, row, "hedef")
 
 
-def _win_put(job: dict, row: dict, access: dict, archive: str) -> str:
-    """Arşivi Windows cihaza SFTP ile yazar (bkz. winput.py); ilerleme row["bytes"]. Döner: cihazdaki geçici dosyanın adı."""
+_names_lock = threading.Lock()   # ad uyarlaması iş başına bir kez hesaplansın (cihazlar koşut yürür)
+
+
+def _adapted_names(job: dict, access: dict, archive: str) -> dict[str, str]:
+    """Arşivdeki yollardan bu ailede açılamayacak olanların yeni adları {eski: yeni} (ör. Linux'tan gelen «saat 10:30.txt»
+    Windows'ta). İş başına bir kez hesaplanır; uyarlanan ad varsa olaylarda yazar."""
+    rules = _rules(access.get("family"), access.get("disabled") or frozenset())
+    with _names_lock:
+        if "_renames" not in job:
+            with tarfile.open(archive) as tar:
+                renames = rules.adlar(tar.getnames()) if rules else {}
+            job["_family_names"] = [renames.get(n, n) for n in job["options"]["names"]]
+            job["_renames"] = renames
+            own = [(a, b) for a, b in renames.items() if posixpath.basename(a) != posixpath.basename(b)]
+            if own:
+                shown = ", ".join(f"«{posixpath.basename(a)}» → «{posixpath.basename(b)}»" for a, b in own[:3])
+                _event(job, "warn", f"{len(own)} ad Windows'a uymuyordu, Windows cihazlarda değiştirilerek yazılıyor: {shown}"
+                                    + (" …" if len(own) > 3 else "."))
+    return job["_renames"]
+
+
+class _PutWriter:
+    """tarfile'ın yazdığını WinPut'a aktarır; ilerlemeyi ve toplam baytı sayar, iptalde keser."""
+
+    def __init__(self, put: WinPut, job: dict, row: dict):
+        self.put, self.job, self.row, self.size = put, job, row, 0
+
+    def write(self, data: bytes) -> int:
+        if self.job["_cancel"]:
+            raise RemoteError("İptal edildi.")
+        self.put.write(data)
+        self.size += len(data)
+        self.row["bytes"] += len(data)
+        return len(data)
+
+
+def _write_renamed(archive: str, out, renames: dict[str, str]) -> None:
+    """Arşivi adları değiştirerek akıtır (diske ikinci kopya yazılmaz)."""
+    with tarfile.open(archive) as src, tarfile.open(fileobj=out, mode="w|", format=tarfile.GNU_FORMAT) as dst:
+        for member in src:
+            data = src.extractfile(member) if member.isfile() else None
+            member.name = renames.get(member.name, member.name)
+            dst.addfile(member, data)
+
+
+def _win_put(job: dict, row: dict, access: dict, archive: str) -> tuple[str, int]:
+    """Arşivi Windows cihaza SFTP ile yazar (bkz. winput.py); ilerleme row["bytes"]. Döner: (cihazdaki geçici dosyanın adı, bayt)."""
+    renames = _adapted_names(job, access, archive)
     put = WinPut(access, "dagit-" + job["_tag"], job["_procs"].add)
     try:
-        with open(archive, "rb") as fh:
-            while chunk := fh.read(CHUNK):
-                if job["_cancel"]:
-                    raise RemoteError("İptal edildi.")
-                put.write(chunk)
-                row["bytes"] += len(chunk)
-        return put.close()
+        out = _PutWriter(put, job, row)
+        if renames:
+            _write_renamed(archive, out, renames)
+        else:
+            with open(archive, "rb") as fh:
+                while chunk := fh.read(CHUNK):
+                    out.write(chunk)
+        return put.close(), out.size
     except BaseException:
         put.abort()
         raise
@@ -932,15 +1026,18 @@ def _distribute_run(job: dict, row: dict, access: dict, targets: list[dict], src
                       else f"Sunucudan gönderiliyor ({len(targets)} hedef)…")
     win = is_win(access)
     if win:
-        girdi = _win_put(job, row, access, archive)
+        girdi, size = _win_put(job, row, access, archive)
+        # Ad ve hedef listesi de dosyayla gider: komut satırı sınırı (cmd.exe 8191 karakter) çok dosyada aşılıyordu (2027-01-02).
+        liste = json.dumps({"adlar": job["_family_names"], "hedefler": [{"owner": t["owner"], "dir": t["dir"]} for t in targets]},
+                           ensure_ascii=False).encode()
         cmd, env = win_ssh_command(access, "distribute", {
-            "ANKAMON_GIRDI": girdi, "ANKAMON_MOD": job["options"]["conflict"], "ANKAMON_BOYUT": str(os.path.getsize(archive)), "ANKAMON_ETIKET": job["_tag"],
-            "ANKAMON_ADLAR": json.dumps(job["options"]["names"]), "ANKAMON_HEDEFLER": json.dumps([{"owner": t["owner"], "dir": t["dir"]} for t in targets])})
+            "ANKAMON_GIRDI": girdi, "ANKAMON_LISTE": put_bytes(access, liste, "dagit-" + job["_tag"]),
+            "ANKAMON_MOD": job["options"]["conflict"], "ANKAMON_BOYUT": str(size), "ANKAMON_ETIKET": job["_tag"]})
     else:
         cmd, env = ssh_command(access, _DISTRIBUTE, *args)
     proc = _popen(job, cmd, env, subprocess.DEVNULL if win else subprocess.PIPE)
     lines: list[str] = []
-    names = set(job["options"]["names"])
+    names = set(job["_family_names"] if win else job["options"]["names"])
     created = {t["dir"]: t.setdefault("created", []) for t in row["targets"]}
 
     def reader() -> None:
@@ -1273,7 +1370,7 @@ def archive_name(job: dict) -> str:
     elif loc["kind"] in LOCATIONS:
         main = LOCATIONS[loc["kind"]]
     else:
-        main = posixpath.basename(loc["path"].rstrip("/")) or "kok"
+        main = posixpath.basename((loc["path"] or next(iter((loc.get("paths") or {}).values()), "")).rstrip("/")) or "kok"
     stamp = time.strftime("%Y-%m-%d_%H.%M", time.localtime(job["finished"] or time.time()))
     return _safe_dirname(f"{who}_{main}_{stamp}")
 

@@ -53,6 +53,9 @@ qx.Class.define("ankamon.ui.files.BulkPanel", {
       ["sub", "Ev dizini altında…"], ["abs", "Mutlak yol (kullanıcıdan bağımsız)…"]
     ],
 
+    /** Mutlak yolun örneği; aynı seçimde Linux ve Windows cihazlar varsa her sisteme kendi yolu yazılır (kullanıcı isteği 2027-01-02). */
+    PATH_EXAMPLES: { linux: "/opt/paylasim", windows: "C:\\Paylasim" },
+
     /** Topla ▸ "Yalnız şu türlerdeki dosyalar" kategorileri: [etiket, uzantılar]. */
     TYPES: {
       docs: ["Belgeler", ["pdf", "doc", "docx", "odt", "rtf", "txt"]],
@@ -116,6 +119,8 @@ qx.Class.define("ankamon.ui.files.BulkPanel", {
     __dropTarget: null,
     __location: null,
     __locationPath: null,
+    __absBox: null,
+    __absPaths: null,
     __logged: null,
     __userBox: null,
     __userScroll: null,
@@ -268,7 +273,8 @@ qx.Class.define("ankamon.ui.files.BulkPanel", {
       col.add(filter);
       const list = this.__checkList(null);
       this.__deviceBoxes = devices.map(b => {
-        const cb = new qx.ui.form.CheckBox(b.name).set({ value: selected.includes(b.id) });
+        const P = ankamon.ui.devices.Platforms;
+        const cb = new qx.ui.form.CheckBox(`${b.name}  — ${P.label(b.family)}`).set({ value: selected.includes(b.id) });
         cb.setUserData("device", b);
         cb.addListener("changeValue", this.__devicesChanged, this);
         list.box.add(cb);
@@ -302,12 +308,38 @@ qx.Class.define("ankamon.ui.files.BulkPanel", {
       return this.__deviceBoxes.filter(cb => cb.getValue()).map(cb => cb.getUserData("device"));
     },
 
+    /** Seçili cihazların işletim sistemi aileleri (katalog sırasıyla). */
+    __selectedFamilies() {
+      return ankamon.ui.devices.Platforms.counts(this.__selectedDevices().map(b => ({ os_family: b.family }))).map(([f]) => f);
+    },
+
+    /** Mutlak yol alanları: seçili cihazların her işletim sistemi için bir tane; hiç cihaz seçili değilse Linux. */
+    __updateAbsFields() {
+      const families = this.__selectedFamilies();
+      Object.keys(this.__absPaths).forEach(f =>
+        this.__absPaths[f].getLayoutParent().setVisibility((families.length ? families : ["linux"]).includes(f) ? "visible" : "excluded"));
+      this.__updateWhat();
+    },
+
+    /** Yazılan mutlak yollar: {aile: yol}, yalnız seçili sistemler. */
+    __absValues() {
+      const out = {};
+      Object.keys(this.__absPaths).forEach(f => {
+        const value = (this.__absPaths[f].getValue() || "").trim();
+        if (value && this.__absPaths[f].getLayoutParent().isVisible()) {
+          out[f] = value;
+        }
+      });
+      return out;
+    },
+
     __updateDeviceCount() {
       this.__deviceCount.setValue(`${this.__selectedDevices().length} / ${this.__deviceBoxes.length} çevrimiçi bilgisayar seçili`);
     },
 
     __devicesChanged() {
       this.__updateDeviceCount();
+      this.__updateAbsFields();
       // Kutular art arda işaretlenirken her tıklamada sorgu atılmasın.
       if (this.__usersTimer) {
         this.__usersTimer.stop();
@@ -553,18 +585,35 @@ qx.Class.define("ankamon.ui.files.BulkPanel", {
       this.__location = new qx.ui.form.SelectBox().set({ width: 280 });
       ankamon.ui.files.BulkPanel.LOCATIONS.forEach(([key, label]) =>
         this.__location.add(new qx.ui.form.ListItem(label, null, key)));
-      this.__locationPath = new qx.ui.form.TextField().set({ visibility: "hidden" });
+      this.__locationPath = new qx.ui.form.TextField().set({
+        visibility: "hidden", placeholder: "ör. Masaüstü/Ödevler",
+        toolTipText: "Masaüstü, Belgeler ve İndirilenler ile başlayan yol, Linux'ta da Windows'ta da kullanıcının gerçek klasörüne gider."
+      });
+      const P = ankamon.ui.devices.Platforms;
+      const examples = ankamon.ui.files.BulkPanel.PATH_EXAMPLES;
+      this.__absBox = new qx.ui.container.Composite(new qx.ui.layout.HBox(10).set({ alignY: "middle" })).set({ visibility: "excluded" });
+      this.__absPaths = {};
+      Object.keys(examples).forEach(f => {
+        const box = new qx.ui.container.Composite(new qx.ui.layout.HBox(6).set({ alignY: "middle" }));
+        box.add(new qx.ui.basic.Label(P.label(f) + ":").set({ alignY: "middle" }));
+        this.__absPaths[f] = new qx.ui.form.TextField().set({ placeholder: "ör. " + examples[f], minWidth: 120 });
+        this.__absPaths[f].addListener("input", this.__updateWhat, this);
+        box.add(this.__absPaths[f], { flex: 1 });
+        this.__absBox.add(box, { flex: 1 });
+      });
       this.__location.addListener("changeSelection", () => {
         const kind = this.__locationKind();
-        this.__locationPath.setVisibility(kind === "sub" || kind === "abs" ? "visible" : "hidden");
-        this.__locationPath.setPlaceholder(kind === "sub" ? "ör. Masaüstü/Ödevler" : "ör. /opt/paylasim");
+        this.__locationPath.setVisibility(kind === "sub" ? "visible" : kind === "abs" ? "excluded" : "hidden");
+        this.__absBox.setVisibility(kind === "abs" ? "visible" : "excluded");
         const users = kind !== "abs";
         this.__logged.setEnabled(users);
         this.__userScroll.setEnabled(users);
       });
       row.add(this.__location);
       row.add(this.__locationPath, { flex: 1 });
+      row.add(this.__absBox, { flex: 1 });
       parent.add(row);
+      this.__updateAbsFields();
     },
 
     __locationKind() {
@@ -710,8 +759,9 @@ qx.Class.define("ankamon.ui.files.BulkPanel", {
 
       const flags = new qx.ui.container.Composite(new qx.ui.layout.HBox(16));
       this.__deep = new qx.ui.form.CheckBox("Alt klasörlerin içindekiler de (klasör yapısı korunur)").set({ value: true });
-      this.__skipJunk = new qx.ui.form.CheckBox("Kısayolları (.desktop) ve gizli dosyaları alma").set({
-        value: true, toolTipText: "Masaüstündeki uygulama kısayolları ve nokta ile başlayan ayar dosyaları/klasörleri"
+      this.__skipJunk = new qx.ui.form.CheckBox("Kısayolları ve gizli dosyaları alma").set({
+        value: true, toolTipText: "Masaüstündeki kısayollar (Linux: .desktop, Windows: .lnk ve .url), nokta ile başlayan ayar " +
+          "dosyaları/klasörleri ve Windows'ta gizli işaretli öğeler"
       });
       flags.add(this.__deep);
       flags.add(this.__skipJunk);
@@ -747,7 +797,7 @@ qx.Class.define("ankamon.ui.files.BulkPanel", {
       const skip = this.__skipJunk.getValue();
       return {
         mode, what, deep,
-        body: { patterns, excludes: skip ? ["*.desktop"] : [], deep, skip_hidden: skip }
+        body: { patterns, excludes: skip ? ["*.desktop", "*.lnk", "*.url"] : [], deep, skip_hidden: skip }
       };
     },
 
@@ -759,8 +809,8 @@ qx.Class.define("ankamon.ui.files.BulkPanel", {
       const w = this.__whatRequest();
       this.__deep.setEnabled(w.mode !== "all");
       const kind = this.__locationKind();
-      const loc = kind === "sub" || kind === "abs"
-        ? `“${esc((this.__locationPath.getValue() || "").trim() || "…")}”${kind === "sub" ? " (ev dizini altında)" : ""}`
+      const loc = kind === "abs" ? `“${Object.values(this.__absValues()).join("” / “") || "…"}”`
+        : kind === "sub" ? `“${(this.__locationPath.getValue() || "").trim() || "…"}” (ev dizini altında)`
         : this.__location.getSelection()[0].getLabel();
       const who = kind === "abs" ? "" : " seçili kullanıcıların";
       if (!w.what) {
@@ -811,11 +861,13 @@ qx.Class.define("ankamon.ui.files.BulkPanel", {
     __request() {
       const kind = this.__locationKind();
       const location = { kind };
-      if (kind === "sub" || kind === "abs") {
+      if (kind === "sub") {
         location.path = (this.__locationPath.getValue() || "").trim();
         if (!location.path) {
-          throw new Error(kind === "sub" ? "Ev dizini altındaki yolu yazın." : "Mutlak yolu yazın (/ ile başlayan).");
+          throw new Error("Ev dizini altındaki yolu yazın.");
         }
+      } else if (kind === "abs") {
+        Object.assign(location, this.__absLocation());
       }
       const devices = this.__selectedDevices().map(b => b.id);
       if (!devices.length) {
@@ -834,6 +886,20 @@ qx.Class.define("ankamon.ui.files.BulkPanel", {
       return { devices, users, location };
     },
 
+    /** Mutlak konum: path = Linux yolu, paths = öteki sistemlerin yolları. Seçili her sistem için yol istenir. */
+    __absLocation() {
+      const P = ankamon.ui.devices.Platforms;
+      const values = this.__absValues();
+      const FORM = { linux: /^\/./, windows: /^[A-Za-z]:[\\/]+[^\\/]/ };
+      this.__selectedFamilies().forEach(f => {
+        if (!values[f] || (FORM[f] && !FORM[f].test(values[f]))) {
+          throw new Error(`${P.label(f)} cihazlar için klasörün tam yolunu yazın (ör. ${ankamon.ui.files.BulkPanel.PATH_EXAMPLES[f] || "/opt/paylasim"}).`);
+        }
+      });
+      const { linux, ...paths } = values;
+      return { path: linux || "", paths };
+    },
+
     /** @param dry {Boolean} Topla ▸ Önizle: yalnız sayılır, hiçbir şey aktarılmaz/silinmez. */
     async __start(dry) {
       let req;
@@ -845,7 +911,7 @@ qx.Class.define("ankamon.ui.files.BulkPanel", {
       }
       const esc = qx.bom.String.escape;
       const where = this.__location.getSelection()[0].getLabel().replace("…", "") +
-        (req.location.path ? ` “${esc(req.location.path)}”` : "");
+        [req.location.path, ...Object.values(req.location.paths || {})].filter(Boolean).map(p => ` “${esc(p)}”`).join(" /");
       this.__dirHandle = null;
       if (this.__mode === "collect" && !dry && this.__delivery.getSelection()[0].getModel() === "folder") {
         // Klasör seçici kullanıcı hareketi ister: başka bir await'ten önce açılır.
