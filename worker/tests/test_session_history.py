@@ -50,5 +50,20 @@ class SessionAge(unittest.TestCase):
         self.assertIsNone(session_probe.session_age("", None))
 
 
+class UpSeconds(unittest.TestCase):
+    """Cihazın açık olduğu süre (kullanıcı isteği 2027-01-02): "UP <saniye>" satırı her aileden aynı biçimde gelir."""
+
+    def test_line(self):
+        self.assertEqual(session_probe.up_seconds(_session("ali", age=120) + "\nM On\nUP 4521\nL 1"), 4521)
+        self.assertEqual(session_probe.parse(_session("ali", age=120) + "\nUP 4521"), ("ali", False))
+
+    def test_unreadable(self):
+        for text in ("", "UP ", "UP abc", "UPS 12"):
+            self.assertIsNone(session_probe.up_seconds(text))
+
+    def test_linux_script_prints_it(self):
+        self.assertIn('echo "UP $(cut -d. -f1 /proc/uptime', session_probe._SCRIPT)
+
+
 if __name__ == "__main__":
     unittest.main()

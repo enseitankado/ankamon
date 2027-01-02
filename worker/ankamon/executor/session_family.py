@@ -32,8 +32,8 @@ Linux'un betikleri çekirdekte (executor/whoami.py, accounts.py, session_probe.p
 
 - ``whoami``  : açık oturumların kullanıcı adları, oturum açma sırasıyla (ilk açan önce) ", " ile ayrılmış tek satır; boş = yok.
 - ``probe``   : Oturum sütunu yoklaması — loginctl biçiminde ("S", "Name=…", "Class=user", "Active=yes|no", "LockedHint=yes|no"
-                satırları; bkz. session_probe.parse), istenirse "M On|Off" (ekran gücü).
-- ``probe_ayrinti``: isteğe bağlı; ``probe``un satırları + yavaş okunan ayrıntılar (NI/ND/NM/NW, SB/SV, UB/UV, AL, MC/CM, MU/CU). Varsa ``probe`` hafif
+                satırları; bkz. session_probe.parse), istenirse "M On|Off" (ekran gücü) ve "UP <saniye>" (cihazın açık olduğu süre).
+- ``probe_ayrinti``: isteğe bağlı; ``probe``un satırları + yavaş okunan ayrıntılar (NI/ND/NM/NW, SB/SV, UB/UV, AL, MC/CM, MU/CU, UP). Varsa ``probe`` hafif
                 kalır (yalnız oturum) ve çekirdek ayrıntıyı daha seyrek ister (tasks/session_probe.py; kullanıcı isteği 2026-12-26).
 - ``accounts``: oturum açabilen yerel hesaplar, satır başına "ad<TAB>tam ad<TAB>kilitli(0|1)".
 - ``login``  : ANKAMON_KULLANICI hesabıyla konsolda oturum açar; hesabın parolası ANKAMON_PAROLA ile gelir (Ankamon'da saklanmaz —

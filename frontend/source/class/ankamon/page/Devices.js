@@ -2569,6 +2569,8 @@ qx.Class.define("ankamon.page.Devices", {
           // "Oturumu açık kullanıcı yok (23 dk)": oturumsuz durumun başladığı an (epoch sn; bkz. DevicesApi
           // no_session_since) — kutucuk süreyi kendisi sayar.
           noSessionSince: b.online ? b.no_session_since || null : null,
+          // Cihazın açıldığı an (epoch sn): başlıktaki adın ipucu (kullanıcı isteği 2027-01-02; bkz. Tile.nameTip).
+          bootAt: b.boot_at || null,
           refresh: (this.__tileRefresh && this.__tileRefresh.get(b.id)) || 0,
           // Monitör DPMS ile kapalı (bkz. 025_device_display_state.sql): kutucukta "Ekran güç tasarrufu kipinde".
           powersave: !!b.online && ["Off", "Standby", "Suspend"].includes(b.display_state),

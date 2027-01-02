@@ -93,6 +93,9 @@ final class DevicesApi
                  (SELECT max(u.started_at) FROM device_uptime u WHERE lower(u.host) = lower(b.hostname)),
                  (SELECT max(s.ended_at) FROM device_sessions s WHERE s.device_id = b.id)))::bigint
         END AS no_session_since,
+        -- Cihazın açıldığı an (göç 148): yalnız açık cihazda ve bu açılışta okunduysa (kullanıcı isteği 2027-01-02).
+        CASE WHEN b.online AND b.boot_read_at >= COALESCE(b.online_since, '-infinity')
+             THEN extract(epoch FROM b.boot_at)::bigint END AS boot_at,
         b.display_state, b.netifs, extract(epoch FROM b.netifs_at)::bigint AS netifs_at, b.autoshutdown, b.screen_locked, array_to_json(b.input_locks) AS input_locks,
         -- Ses durumu (göç 059, worker executor/soundstate.py — yalnız istenince okunur: Ses kontrolü işleminden sonra / Ses durumunu
         -- oku; okunma anı sound_checked_at, göç 069): sessiz mi, düzey %; NULL = bilinmiyor.
@@ -287,7 +290,7 @@ final class DevicesApi
             'notes' => '', 'source' => 'network', 'monitor_enabled' => false, 'smart_board' => false, 'exporter_port' => null,
             'os_family' => null, 'os_source' => null, 'os_family_manual' => null, 'ssh_ok' => false, 'exporter_ok' => false,
             'facts' => new \stdClass(), 'etap' => null, 'session_username' => null, 'session_locked' => false,
-            'session_checked_at' => null, 'no_session_since' => null, 'display_state' => null, 'netifs' => null, 'netifs_at' => null, 'ssh_slow' => false,
+            'session_checked_at' => null, 'no_session_since' => null, 'boot_at' => null, 'display_state' => null, 'netifs' => null, 'netifs_at' => null, 'ssh_slow' => false,
             'autoshutdown' => null, 'screen_locked' => false, 'input_locks' => [], 'relay_source' => null, 'sound_muted' => null, 'sound_volume' => null, 'sound_limit' => null, 'sound_checked_at' => null,
             'relay_is_source' => false, 'removable_backup' => null, 'boot_settings' => null, 'sensors_at' => null, 'sensor_setup' => null, 'group_assets' => [-(int) $r['id']],
         ], $rows);

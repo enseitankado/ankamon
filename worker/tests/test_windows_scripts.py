@@ -34,7 +34,7 @@ class WindowsScripts(unittest.TestCase):
         """Windows 7 / Server 2008 R2'de de çalışması gereken betiklerde PowerShell 3 söz dizimi olmamalı: betiğin tamamı
         ayrıştırılamaz (sınama 2026-12-24: cihaz kuruluyor ama «Yönetilebilir: Hayır» kalıyordu)."""
         for rel in ("enroll/enroll-windows.ps1", "session/eski_windows.ps1", "session/facts.ps1", "session/diagnose.ps1", "session/probe.ps1",
-                    "session/probe_oturum.ps1", "session/probe_ayrinti.ps1",
+                    "session/probe_oturum.ps1", "session/probe_acilis.ps1", "session/probe_ayrinti.ps1",
                     "session/whoami.ps1", "session/accounts.ps1", "actions/syslog-target/run.ps1", "actions/wake-on-lan/run.ps1"):
             path = os.path.join(_EXT, rel)
             if not os.path.isfile(path):

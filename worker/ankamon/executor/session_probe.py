@@ -37,6 +37,9 @@ Oturum başına "Age=<saniye>" (oturum ne kadar önce açıldı) da okunur: log 
 tutulur (tasks/device_sessions.from_probe). Süre cihazın kendi saatinde hesaplanır, saati yanlış cihazda da doğrudur.
 Saat pili olmayan cihaz (ör. Raspberry Pi) eski saatle açılıp oturumdan sonra ağ saatine geçer; bu yüzden süre, saat
 değişiminden etkilenmeyen açılış sayacını (oturumun açılışından beri geçen süre) aşamaz.
+
+"UP <saniye>" satırı: cihaz kaç saniyedir açık (devices.boot_at, göç 148 — ekran kutucuğunda cihaz adının ipucu; kullanıcı isteği
+2027-01-02). Süre okunduğundan saati yanlış cihazda da doğrudur. Linux'ta /proc/uptime; öteki aileler aynı satırı kendi betiğiyle yazar.
 """
 
 from __future__ import annotations
@@ -65,6 +68,7 @@ set -- $(ps -eo args= | awk -v vt="vt${vt#tty}" '
 [ -n "$1" ] && echo "M $(DISPLAY="$1" XAUTHORITY="$2" xset q 2>/dev/null | awk '/Monitor is/ { print $3 }')"
 # Ekranda Xorg yok ve hiçbir X soketi de yok (Xwayland/Xvnc dahil): masaüstüsüz cihaz (screen/remote.py ile aynı ölçüt).
 [ -z "$1" ] && ! ls /tmp/.X11-unix/X* >/dev/null 2>&1 && echo "X none"
+echo "UP $(cut -d. -f1 /proc/uptime 2>/dev/null)"
 """ + netif.SCRIPT + screenlock.SCRIPT + inputlock.SCRIPT + soundstate.LIMIT_SCRIPT
 # Aynı SSH turunda: ağ arabirimleri (NI/ND/NM/NW/NR satırları, bkz. executor/netif.py), Ankamon ekran kilidi (L satırı,
 # bkz. executor/screenlock.py), ses SINIRI (AL satırı, bkz. executor/soundstate.py — ses düzeyi burada okunmaz: kullanıcı
@@ -115,6 +119,14 @@ def _user_sessions(output: str) -> list[dict]:
             if " " not in key:  # loginctl anahtarları boşluksuz; ek bölümlerin satırları (SD …) karışmasın
                 sessions[-1][key] = value
     return [s for s in sessions if s.get("Class") == "user" and s.get("Name") and s.get("Name") != "lightdm"]
+
+
+def up_seconds(output: str) -> int | None:
+    """Betiğin "UP <saniye>" satırı: cihazın açık olduğu süre; okunamadıysa None."""
+    for line in output.splitlines():
+        if line.startswith("UP ") and line[3:].strip().isdigit():
+            return int(line[3:])
+    return None
 
 
 def parse(output: str) -> tuple[str | None, bool]:
@@ -221,21 +233,27 @@ def _result(res: dict) -> dict:
             "netifs": netifs, "shutdown": _shutdown(out),
             "no_graphics": "X none" in out.splitlines(),
             "screen_locked": "L 1" in out.splitlines(), "input_locks": inputlock.parse(out),
-            "sound": soundstate.parse(out), "error": ""}
+            "sound": soundstate.parse(out), "up": up_seconds(out), "error": ""}
 
 
 def store_extras(conn, device_id: int, res: dict) -> None:
     """Ağ arabirimleri, otomatik kapatma, ekran kilidi ve ses sınırını yazar (ses düzeyi/sessiz burada değil — soundstate.store) (bkz. göç 026, 035, 059, 060; None =
     bilinmiyor/yok). Wi-Fi kartının kalıcı MAC'i okunduysa Cihazlar ▸ Kablosuz MAC'e (devices.wifi_mac, göç 043)
-    de yazılır — donanımdan okunan değer elle girileni günceller; kart okunamadıysa eski değer kalır."""
+    de yazılır — donanımdan okunan değer elle girileni günceller; kart okunamadıysa eski değer kalır.
+    Açılış anı (göç 148) cihazın açık kaldığı süreden hesaplanır; yoklamalar arasındaki bir iki saniyelik oynama yazılmaz, yoksa
+    ekran kutucukları her turda yenilenirdi. Süre okunamadıysa eski değer ve okunma anı kalır."""
     sound = res.get("sound") or {}
+    up = res.get("up")
     conn.execute(
         "UPDATE devices SET netifs = %s::jsonb, autoshutdown = %s::jsonb, screen_locked = %s, input_locks = %s,"
-        " wifi_mac = COALESCE(%s::macaddr, wifi_mac), sound_limit = %s, no_graphics = %s, netifs_at = now() WHERE id = %s",
+        " wifi_mac = COALESCE(%s::macaddr, wifi_mac), sound_limit = %s, no_graphics = %s, netifs_at = now(),"
+        " boot_at = CASE WHEN %s::bigint IS NULL OR abs(extract(epoch FROM boot_at - (now() - make_interval(secs => %s::bigint)))) < 90"
+        "                THEN boot_at ELSE now() - make_interval(secs => %s::bigint) END,"
+        " boot_read_at = CASE WHEN %s::bigint IS NULL THEN boot_read_at ELSE now() END WHERE id = %s",
         (json.dumps(res.get("netifs")) if res.get("netifs") else None,
          json.dumps(res.get("shutdown")) if res.get("shutdown") else None,
          bool(res.get("screen_locked")), res.get("input_locks") or [], netif.wifi_mac(res.get("netifs")),
-         sound.get("limit"), res.get("no_graphics"), device_id))
+         sound.get("limit"), res.get("no_graphics"), up, up, up, up, device_id))
 
 
 def store_failure(conn, device_id: int, res: dict) -> None:

@@ -601,7 +601,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
       const list = devices.map(b => ({ id: b.id, name: b.label || b.hostname || b.ip || "#" + b.id, locks: b.input_locks || [],
         // İşletim sistemi ailesi: müdahale bandı (fare/dokunmatik kilidi) yalnız Linux cihazda (bkz. screen/index.html setControl).
         os_family: b.os_family || null,
-        session: b.session_username || "", sound: ankamon.ui.devices.SoundControl.state(b),
+        session: b.session_username || "", bootAt: b.boot_at || null, sound: ankamon.ui.devices.SoundControl.state(b),
         soundTip: ankamon.ui.devices.SoundControl.tip(b),
         // Alt bar (tek cihaz penceresi): ağ/Wi-Fi/USB simgeleri hemen; sensör verisi ilk tazelemede (syncScreenLocks).
         online: b.online, sensorSetup: b.sensor_setup || null, hwHint: ankamon.ui.network.HardwareColumns.tileHints(b.facts), net: b.online ? b.netifs || null : null, rbk: b.removable_backup ? ankamon.ui.homebackup.RemovablePanel.describe(b.removable_backup) : null,
@@ -932,7 +932,7 @@ qx.Class.define("ankamon.ui.DeviceOps", {
         const target = open.frame.getWindow();
         if (device && target) {
           // Pencerede qx başlık çubuğu yok: "/ ali oturumu" görüntünün üstündeki koyu barda (bkz. screen/index.html showName).
-          target.postMessage({ type: "tm-session", id, session: device.session_username || "" }, location.origin);
+          target.postMessage({ type: "tm-session", id, session: device.session_username || "", bootAt: device.boot_at || null }, location.origin);
           target.postMessage({ type: "tm-locks", id, locks: device.input_locks || [] }, location.origin);
           // Başlıktaki ses simgesi (kullanıcı isteği 2026-11-24): durum her tazelemede; simgenin menüsü güncel cihazla açılır.
           open.device = device;

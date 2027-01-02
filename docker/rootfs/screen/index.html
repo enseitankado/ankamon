@@ -1007,7 +1007,24 @@ class Tile {
       sess.textContent = ` / ${session} oturumu`;
       el.appendChild(sess);
     }
-    if (spec.win) el.title = name + (session ? ` / ${session} oturumu` : "");   // dar pencerede kesilen ad tam okunsun
+    // İpucu (dar kutucukta kesilen adın tamamı, açılış zamanı) fare üstüne gelince yazılır: süre o anki süredir.
+    el.onmouseenter = () => { el.title = this.nameTip(name + (session ? ` / ${session} oturumu` : "")); };
+  }
+
+  /**
+   * Başlıktaki adın ipucu (kullanıcı isteği 2027-01-02): cihaz ne zaman açıldı, kaç saat/dakikadır açık. device.bootAt (epoch sn; üst
+   * sayfadan — DevicesApi boot_at): Linux'ta çekirdeğin, Windows'ta Windows eklentisinin yoklaması okur.
+   */
+  nameTip(name) {
+    const d = this.device;
+    if (d.online === false) return name;
+    if (!d.bootAt) return name + "\nAçılış zamanı bilinmiyor";
+    const at = new Date(d.bootAt * 1000), min = Math.max(0, Math.floor((Date.now() - at) / 60000));
+    const days = Math.floor(min / 1440), hours = Math.floor(min % 1440 / 60), rest = min % 60;
+    const span = [days ? days + " gün" : "", hours ? hours + " saat" : "", rest ? rest + " dakika" : ""].filter(Boolean).join(" ");
+    const suffix = rest ? "dır" : hours ? "tir" : "dür";   // dakikadır / saattir / gündür
+    return name + "\nAçıldı: " + at.toLocaleString("tr-TR", { day: "numeric", month: "long", year: "numeric", weekday: "long", hour: "2-digit", minute: "2-digit" }) +
+      "\n" + (span ? span + suffix + " açık" : "Az önce açıldı");
   }
 
   /**
@@ -3323,10 +3340,9 @@ window.addEventListener("message", e => {
   } else if (e.data.type === "tm-session" && tiles.has(e.data.id) && !embed) {
     // Ayrı ekran penceresi: barda "/ ali oturumu" (bkz. Tile.showName, DeviceOps.syncScreenLocks).
     const t = tiles.get(e.data.id);
-    if ((t.device.session || "") !== (e.data.session || "")) {
-      t.device = Object.assign({}, t.device, { session: e.data.session || "" });
-      t.showName();
-    }
+    const other = (t.device.session || "") !== (e.data.session || "");
+    t.device = Object.assign({}, t.device, { session: e.data.session || "", bootAt: e.data.bootAt || null });
+    if (other) t.showName();
   }
 });
 
